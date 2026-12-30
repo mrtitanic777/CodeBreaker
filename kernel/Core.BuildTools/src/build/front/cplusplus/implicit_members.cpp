@@ -74,12 +74,18 @@ private:
         return make_.index(array, make_.integer(unit_.types.basic(TypeKind::Int), n, f_.at), f_.at);
     }
 
+    // A base or member as it is reached here.
+    QualifiedType part(QualifiedType type) const {
+        QualifiedType out = type.type;
+        out.qualifiers.distance = f_.of->distance;
+        return out;
+    }
     void base(ClassDeclaration& of) {
         MemberInitializer m{.at = f_.at};
         m.base = of.type;
         // (a base that is abstract is no object of its own)
         const bool was_abstract = std::exchange(of.is_abstract, false);
-        m.value = value(means_.construct(of.type, {means_.to_base(that(), of, false)}, f_.at));
+        m.value = value(means_.construct(part(of.type), {means_.to_base(that(), of, false)}, f_.at));
         of.is_abstract = was_abstract;
         f_.initializers.push_back(m);
     }
@@ -108,7 +114,7 @@ private:
                 i->elements.push_back({n, nullptr, first_value(element(from, n), a->element)});
             return i;
         }
-        if (by_function) return value(means_.construct(type.type, {from}, f_.at));
+        if (by_function) return value(means_.construct(part(type), {from}, f_.at));
         return value(type->kind == TypeKind::Array ? from : loaded(from));
     }
 

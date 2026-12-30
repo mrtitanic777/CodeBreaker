@@ -59,6 +59,7 @@ struct Attributes {
 
 struct ValueDeclaration : Declaration {
     QualifiedType type;
+    QualifiedType in_cpp;               // what it was before C++ was made C (cplusplus/lowering.cpp); no type: the same
     Storage storage = Storage::None;
     Linkage linkage = Linkage::C;
     Attributes attributes;
@@ -74,6 +75,7 @@ struct VariableDeclaration : ValueDeclaration {
     Initializer* initializer = nullptr;
     Position end;                       // the , or ; behind its first value
     bool is_defined = false;            // not only `extern int x;`
+    bool is_pascal = false;             // _pascal, by its own word or by /Gc (16 bits): a C name in capital letters
     bool leaves_const_out = false;          // defined without the const that an earlier declaration said
     bool is_local = false;              // in a function (a static one has storage Static)
     int block = 1;                      // ... of the blocks begun in it so far, the last one: 1 is the body (part of a static one's name in C++)
@@ -165,6 +167,7 @@ struct FunctionDeclaration : ValueDeclaration {
     bool is_static_member = false;
     bool is_virtual = false;
     bool is_pure = false;                   // = 0
+    bool is_for_far = false;                // 16 bits: its `this` is far or huge; it stands beside the one for near ones
     bool is_explicit = false;
     int vtable_slot = -1;                   // its place in the table of the class that declared it first
     FunctionDeclaration* overrides = nullptr;
@@ -180,6 +183,7 @@ struct FunctionDeclaration : ValueDeclaration {
     FunctionDeclaration() : ValueDeclaration(DeclarationKind::Function) {}
     static bool is(DeclarationKind k) { return k == DeclarationKind::Function; }
     const FunctionType* function_type() const { return static_cast<const FunctionType*>(type.type); }
+    const FunctionType* type_in_source() const { return static_cast<const FunctionType*>(in_cpp.type != nullptr ? in_cpp.type : type.type); }
 };
 
 struct OverloadsDeclaration : Declaration {
@@ -250,6 +254,8 @@ struct ClassDeclaration : Declaration {
     std::vector<FunctionDeclaration*> vtable;   // of its first base's and its own virtual functions
     Inheritance inheritance = Inheritance::Unspecified;     // in the body: as its bases are listed
     bool inheritance_is_fixed = false;      // it was said, or a pointer to a member of it was made in its body
+    bool inheritance_is_said = false;       // by __single_inheritance and so on, /vmg or #pragma pointers_to_members
+    bool has_displacements = true;          // #pragma vtordisp, where it is defined
     Distance distance = Distance::Default;  // class _far C: what leads to one without a word of its own is far
 
     // What it has, for the members that are made when nobody writes them.

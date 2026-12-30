@@ -1,4 +1,6 @@
 #include "build/resources.hpp"
+#include "build/own_front.hpp"
+#include "build/own_tools.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -492,9 +494,10 @@ cb::Result<void> RcPlan::add_string_table(const fr::Resource& r, std::vector<Tab
     try {
         const std::vector<std::string> strings = fr::strings(r.data, mode_ != Text::Narrow);
         const std::int64_t first = 16 * (static_cast<std::int64_t>(std::get<std::uint32_t>(r.name)) - 1);
+        const bool is_miscounted = !own_front::wanted();      // (by wrc, in UTF-8; not by our own compiler)
         for (std::size_t i = 0; i < strings.size(); ++i) {
             if (strings[i].empty()) continue;
-            cb::Result<std::string> q = quoted(strings[i], mode_, true);
+            cb::Result<std::string> q = quoted(strings[i], mode_, is_miscounted);
             if (!q.ok()) {
                 if (is_beyond_latin1(q.error())) return Failure(q.shared_error());
                 return raw(r, &How::fallback);
@@ -849,8 +852,19 @@ RcFiles write_rc(const Module& module, const stdfs::path& outdir, const std::set
 
 // ---- compiling, and reading what the compiler wrote --------------------------------------------------------------------
 
+Compiled compile_own(const stdfs::path& rc, const stdfs::path& res, Text text) {
+    std::vector<std::string> arguments = {"--module", "-r", "-fo", fs::to_text(stdfs::absolute(res))};
+    if (text != Text::Narrow) arguments.insert(arguments.end(), {"-c", text == Text::Unicode ? "65001" : "28591"});    // (UTF-8; Latin-1, which write_rc's octal numbers are)
+    arguments.push_back(fs::to_text(rc.filename()));
+    const auto target = text == Text::Narrow ? x86cc::Target::i86 : x86cc::Target::i386;
+    x86cc::Run ran = own_tools::run(own_tools::Tool::ResourceCompiler, target, arguments, stdfs::absolute(rc).parent_path(), {});
+    if (ran.exit_code != 0) return {std::nullopt, std::move(ran.out)};
+    return {res, std::move(ran.out)};
+}
+
 Compiled compile_rc(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::path& rc, Text text, bool microsoft) {
     const bool wide = text != Text::Narrow;   // (the resource compiler and the environment of the class it is for)
+    if (own_front::wanted()) return compile_own(rc, rc.parent_path() / (rc.stem().string() + (microsoft ? ".res" : "_link.res")), text);
     const stdfs::path wrc = open_watcom.tool("wrc");
     if (wrc.empty()) throw ToolError("wrc", 0, "", "OpenWatcom's resource compiler is not set up (settings.json: openwatcom)");
     const stdfs::path res = rc.parent_path() / (rc.stem().string() + (microsoft ? ".res" : "_link.res"));
@@ -1011,15 +1025,21 @@ ImageGroups image_groups(std::span<const fr::Resource> found) {
     return out;
 }
 
-// The compiler's message "(<line>): Error!": the first line number it names, or 0.
-std::size_t error_line(std::string_view log) {
-    constexpr std::string_view marker = "): Error!";
+// The line number before the first `marker`, or 0.
+std::size_t line_before(std::string_view log, std::string_view marker) {
     for (std::size_t at = log.find(marker); at != std::string_view::npos; at = log.find(marker, at + 1)) {
         std::size_t start = at;
         while (start > 0 && log[start - 1] >= '0' && log[start - 1] <= '9') --start;
         if (start == at || start == 0 || log[start - 1] != '(') continue;
         return text::parse_int<std::size_t>(log.substr(start, at - start)).value_or(0);
     }
+    return 0;
+}
+
+// The first line that the compiler has something against: wrc says "(<line>): Error!", ours "(<line>) : error", as Microsoft's RC does.
+std::size_t error_line(std::string_view log) {
+    for (const std::string_view marker : {"): Error!", ") : error", ") : fatal error"})
+        if (const std::size_t line = line_before(log, marker)) return line;
     return 0;
 }
 
@@ -1149,9 +1169,20 @@ cli::Command command(const Environment& environment) {
         "write a module's resources as an .rc script and files, compile them back and compare",
         {cli::Positional{"module", "a corpus name or a file", true, true},
          cli::Option{"--out", "", "where the resources go (default: the module's project folder, assets/resources)",
-                     cli::Arg::Value, "DIR"}},
+                     cli::Arg::Value, "DIR"},
+         cli::Option{"--compile", "", "compile the .rc script of a 16-bit module instead (--out: the .res)"}},
         [environment](const cli::Args& args) {
             const std::optional<std::string> out = args.value("out");
+            if (args.flag("compile")) {
+                if (args.values("module").size() != 1) throw UsageError("resources --compile SCRIPT.rc [--out FILE.res]");
+                const stdfs::path rc = fs::from_text(args.values("module").front());
+                stdfs::path res = rc;
+                res.replace_extension(".res");
+                const Compiled made = compile_own(rc, out ? fs::from_text(*out) : res);
+                if (made.res) return 0;
+                cb::out("{}{}", made.log, kEol);
+                return 1;
+            }
             int bad = 0;
             for (const std::string& name : args.values("module")) {
                 const std::optional<stdfs::path> path = environment.retail ? environment.retail(name) : std::nullopt;

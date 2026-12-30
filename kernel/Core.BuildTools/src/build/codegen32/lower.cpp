@@ -4,6 +4,7 @@
 #include <bit>
 #include <limits>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include "build/codegen32/in_order.hpp"
@@ -51,12 +52,17 @@ public:
 
     Unit run() {
         u_.favour_size = f_.favour_size;
+        u_.asks_frame = f_.keeps_frame;
         u_.labels = f_.labels;
         exit_ = new_label();
         about_the_locals();
         for (std::size_t i = 0; i < f_.body.size(); ++i) {
             if (two_stores(i)) i += 4;      // (the label after them is still to come)
-            else statement(f_.body[i], i + 1 == f_.body.size());
+            else {
+                const std::size_t before = u_.code.size();
+                statement(f_.body[i], i + 1 == f_.body.size());
+                tell_line(u_.code, before, f_.body[i].line);
+            }
         }
         Ins& label = emit(Mop::Label);
         label.label = exit_;
@@ -90,7 +96,8 @@ private:
         for (const Step& s : f_.body) look(s.value);
         for (std::size_t i = 0; i < f_.locals.size(); ++i) {
             const Local& l = f_.locals[i];
-            registers_.push_back(in_register_[i] ? u_.make({l.declared, static_cast<int>(i), false}) : kNoReg);
+            const bool is_at_home = l.parameter && l.passed < 0 && !is_changed(static_cast<int>(i));
+            registers_.push_back(in_register_[i] ? u_.make({.name = l.declared, .local = static_cast<int>(i), .variable = is_at_home ? -1 : static_cast<int>(i)}) : kNoReg);
         }
         for (std::size_t i = 0; i < f_.locals.size(); ++i) {
             const Local& l = f_.locals[i];
@@ -102,12 +109,15 @@ private:
             else if (in_register_[i]) emit(Mop::Mov, in(registers_[i]), home, l.size);
         }
     }
+    // Whether a variable that nothing has the address of is written.
+    bool is_changed(int local) const { return changed_.contains(local); }
     void look(const Node* n) {
         if (n == nullptr) return;
         if (n->op == Op::Copy || n->op == Op::Record || n->op == Op::MakeFar || n->op == Op::SegmentOf || n->op == Op::SegmentRegister) throw NotYet("a record or a segment");
         const bool whole = (n->op == Op::Load || n->op == Op::Assign || n->op == Op::Update) && n->a->op == Op::LocalAddress && n->a->value == 0
                            && size_of(n->type) == f_.locals[static_cast<std::size_t>(n->a->local)].size;
         const bool direct = (n->op == Op::Load || n->op == Op::Assign || n->op == Op::Update) && n->a->op == Op::LocalAddress;
+        if (direct && n->op != Op::Load) changed_.insert(n->a->local);
         if (direct && !whole) in_register_[static_cast<std::size_t>(n->a->local)] = false;
         if (n->op == Op::LocalAddress) {      // (where it goes is not followed)
             in_register_[static_cast<std::size_t>(n->local)] = false;
@@ -218,23 +228,25 @@ private:
                 m->b = f_.constant(type, is_power(t.times) ? log_of(t.times) : t.times);
                 t.key = key_of(f_, m);
             }
-            if (t.times < 0) t.key = key_of_negated(t.key);
+            if (is_less(t.times)) t.key = key_of_negated(t.key);
         }
         // Of equal ones the later goes first; not the first two of a longer sum, nor those taken away.
         if (s.terms.size() == 2) std::ranges::reverse(s.terms);
-        else if (s.terms.size() > 2 && std::ranges::all_of(s.terms, [](const Term& t) { return t.times > 0; })) {
+        else if (s.terms.size() > 2 && std::ranges::all_of(s.terms, [](const Term& t) { return !is_less(t.times); })) {
             std::rotate(s.terms.begin(), s.terms.begin() + 2, s.terms.end());
             std::reverse(s.terms.begin(), s.terms.end() - 2);
         }
         std::ranges::stable_sort(s.terms, [](const Term& a, const Term& b) { return a.key > b.key; });
-        const auto first = std::ranges::find_if(s.terms, [](const Term& t) { return t.times > 0; });
+        const auto first = std::ranges::find_if(s.terms, [](const Term& t) { return !is_less(t.times); });
         if (first != s.terms.end()) std::rotate(s.terms.begin(), first, first + 1);
     }
+    // Whether a term is taken away. (-2^31 times is 2^31 times: added.)
+    static bool is_less(std::int32_t times) { return times < 0 && times != std::numeric_limits<std::int32_t>::min(); }
     static bool is_scale(std::int32_t times) { return times == 1 || times == 2 || times == 4 || times == 8; }
 
     // A term by itself, as many times as it counts (without its sign).
     Operand term(const Term& t, int size) {
-        const std::int32_t times = std::abs(t.times);
+        const std::int32_t times = is_less(t.times) ? -t.times : t.times;
         if (times == 1) return value(t.node);
         const Operand v = value(t.node);
         if (v.is_immediate()) return number(wrap_mul(v.value, times));
@@ -358,7 +370,7 @@ private:
     Operand added(Sum s, int size, bool leads) {
         if (s.has_address()) throw NotYet("an address in a sum");
         if (s.terms.empty()) return number(s.number);
-        if (s.terms[0].times < 0) {
+        if (is_less(s.terms[0].times)) {
             if (s.number != 0) {      // 5 - a - b
                 const Reg r = copy_of(number(s.number), size);
                 for (const Term& t : s.terms) emit(Mop::Sub, in(r), term(t, size), size);
@@ -404,7 +416,7 @@ private:
             r = lea(x, y, 1, 0);
             from = 2;
         } else r = copy_of(term(s.terms[0], size), size);
-        for (std::size_t i = from; i < before; ++i) emit(s.terms[i].times < 0 ? Mop::Sub : Mop::Add, in(r), term(s.terms[i], size), size);
+        for (std::size_t i = from; i < before; ++i) emit(is_less(s.terms[i].times) ? Mop::Sub : Mop::Add, in(r), term(s.terms[i], size), size);
         if (ends_in_lea) {
             const Reg z = in_register(value(last.node));
             return in(lea(r, z, last.times, s.number));
@@ -479,7 +491,8 @@ private:
             return in(r);
         }
         case Op::Mul: case Op::And: case Op::Or: case Op::Xor: return binary(n);
-        case Op::Shl: case Op::Shr: return shift(n);
+        case Op::Shl: case Op::Shr: case Op::RotateLeft: case Op::RotateRight: return shift(n);
+        case Op::Absolute: return without_sign(value(n->a));
         case Op::Div: case Op::Mod: return divide(n);
         case Op::Assign: return assign(n);
         case Op::Update: return update(n, true);
@@ -555,12 +568,12 @@ private:
     }
     Operand shift(Node* n) {
         const int size = size_of(n->type);
-        const Mop op = n->op == Op::Shl ? Mop::Shl : is_signed(n->type) ? Mop::Sar : Mop::Shr;
+        const Mop op = n->op == Op::RotateLeft ? Mop::Rol : n->op == Op::RotateRight ? Mop::Ror : n->op == Op::Shl ? Mop::Shl : is_signed(n->type) ? Mop::Sar : Mop::Shr;
         if (n->b->op == Op::Constant) {
             const Reg r = copy_of(value(n->a), size);
             const int count = n->b->value & 31;
             if (op == Mop::Shl) shift_by(r, count, size);
-            else emit(op, in(r), number(count), size);
+            else if (count != 0 || (op != Mop::Rol && op != Mop::Ror)) emit(op, in(r), number(count), size);
             return in(r);
         }
         Operand count;
@@ -929,15 +942,35 @@ private:
         return a == Op::Not || a == Op::Compare || a == Op::AndAnd || a == Op::OrOr;
     }
     static bool turns(const Node* n) { return n->op == Op::Not || n->relation == Relation::Equal; }
-    static bool is_plain(const Node* n) {
-        while (goes_deeper(n)) n = n->a;
+    // The condition that decided_by() finds in a comparison with 0; null: none.
+    static const Node* condition_in(const Node* n) {
+        if (n->op != Op::Compare || (n->relation != Relation::Equal && n->relation != Relation::NotEqual) || n->b->op != Op::Constant || n->b->value != 0) return nullptr;
+        for (const Node* a = n->a;; a = a->b) {
+            while (a->op == Op::Cast && is_truth(a->a)) a = a->a;
+            if (is_truth(a)) return a;
+            if (a->op != Op::Comma) return nullptr;
+        }
+    }
+    // Whether branch() makes one comparison and one jump of it, the jump last.
+    bool is_plain(const Node* n) const {
+        while (true) {
+            const Node* in = goes_deeper(n) ? n->a : f_.shortest ? condition_in(n) : nullptr;
+            if (in == nullptr) break;
+            n = in;
+        }
         return n->op != Op::AndAnd && n->op != Op::OrOr && n->op != Op::Constant && n->op != Op::Comma;
+    }
+    // Takes back the jump that branch() has ended with.
+    Ins last_jump() {
+        const Ins jump = u_.code.back();
+        if (jump.op != Mop::JumpIf) throw NotYet("a condition of more than one jump");
+        u_.code.pop_back();
+        return jump;
     }
     // A comparison and its jump with a number put in `r` between them.
     void branch_with(Node* n, int to, bool when, Reg r, std::int32_t v) {
         branch(n, to, when);
-        const Ins jump = u_.code.back();
-        u_.code.pop_back();
+        const Ins jump = last_jump();
         emit(Mop::Mov, in(r), number(v));
         u_.code.push_back(jump);
     }
@@ -1036,7 +1069,10 @@ private:
         const bool negative = c->relation == Relation::Less || c->relation == Relation::LessEqual;
         const Node *minus = negative ? n->b : n->c, *plain = negative ? n->c : n->b;
         if (minus->op != Op::Negate || !same_tree(minus->a, plain) || !same_tree(plain, c->a)) return std::nullopt;
-        emit(Mop::Mov, in(EAX), value(c->a));
+        return without_sign(value(c->a));
+    }
+    Operand without_sign(const Operand& v) {
+        emit(Mop::Mov, in(EAX), v);
         emit(Mop::Cdq);
         emit(Mop::Xor, in(EAX), in(EDX));
         emit(Mop::Sub, in(EAX), in(EDX));
@@ -1076,8 +1112,7 @@ private:
         put_in_order(f_, s[0].value);
         const int size = size_of(s[1].value->type);
         branch(s[0].value, s[5].label, !s[0].when);
-        const Ins jump = u_.code.back();
-        u_.code.pop_back();
+        const Ins jump = last_jump();
         const Operand m = memory(s[1].value->a);
         emit(Mop::Mov, m, number(s[1].value->b->value), size);
         u_.code.push_back(jump);
@@ -1148,6 +1183,7 @@ private:
     Function& f_;
     Unit u_;
     std::vector<bool> in_register_;
+    std::set<int> changed_;            // the locals that are written by their names
     std::vector<Reg> registers_;       // of each local; kNoReg: it is in memory
     int exit_ = 0;
     int pushed_ = 0;

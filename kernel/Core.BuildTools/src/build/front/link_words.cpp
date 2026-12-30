@@ -1,6 +1,7 @@
 #include "build/front/link_words.hpp"
 
 #include <functional>
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <set>
@@ -35,7 +36,8 @@ std::string place(const std::string& given) {
 
 class Translation {
 public:
-    Translation(const std::string& program, bool is_16, const std::string& library) : program_(without_folder(program)), library_(without_folder(library)), is_16_(is_16) {}
+    Translation(const LinkFiles& files, bool is_16)
+        : program_(without_folder(files.program)), library_(without_folder(files.library)), exports_(without_folder(files.exports)), order_(without_folder(files.order)), is_16_(is_16) {}
 
     std::string run(const std::string& said) {
         std::istringstream in(said);
@@ -48,6 +50,14 @@ public:
                 missing_exports_.push_back(*name);
                 continue;
             }
+            if (const auto name = between(line, ": symbol ", " not found for ordering")) {
+                out_ += order_ + " : warning LNK4037: \"" + *name + "\" does not exist; ignored\n";
+                continue;
+            }
+            if (const auto name = between(line, ": symbol ", " cannot be ordered")) {
+                out_ += order_ + " : warning LNK4065: \"" + *name + "\" cannot be ordered; ignored\n";
+                continue;
+            }
             if (is_16_ && line.find("W1023: no starting address found") != std::string::npos) {
                 has_start_ = false;
                 continue;
@@ -55,6 +65,12 @@ public:
             if (!defined_twice(line) && !not_exported(line) && !undefined(line)) out_ += line + "\n";
         }
         // LINK makes the import library first and ends when that fails.
+        if (!missing_exports_.empty() && !exports_.empty()) {
+            std::ranges::sort(missing_exports_);
+            for (const std::string& name : missing_exports_) say_undefined(exports_, name);
+            placed_.insert(missing_exports_.begin(), missing_exports_.end());
+            return out_ + program_ + " : error LNK1120: " + std::to_string(placed_.size()) + " unresolved externals\n";
+        }
         if (!missing_exports_.empty()) {
             out_ = before_places_;
             for (const std::string& name : missing_exports_) say_undefined("LINK", name);
@@ -126,7 +142,7 @@ private:
         ++errors_;
     }
 
-    std::string program_, library_, out_, before_places_;     // (before_places_: what stood before the first missing name)
+    std::string program_, library_, exports_, order_, out_, before_places_;     // (before_places_: what stood before the first missing name)
     std::vector<std::string> missing_exports_;
     bool is_16_ = false, stops_ = false, has_start_ = true;
     int twice_ = 0, errors_ = 0;
@@ -135,11 +151,11 @@ private:
 
 }  // namespace
 
-std::string in_words_of_link(const std::string& said, const std::string& program, bool is_16, const std::string& library) { return Translation(program, is_16, library).run(said); }
+std::string in_words_of_link(const std::string& said, const LinkFiles& files, bool is_16) { return Translation(files, is_16).run(said); }
 
 int exit_code_of_link(const std::string& words) {
     // (measured, each of them: the last error's place among LINK's messages)
-    static const std::map<std::string, int, std::less<>> kCodes = {{"1104", 9}, {"1106", 10}, {"1107", 12}, {"1117", 21}, {"1120", 24}, {"1136", 34}, {"1137", 35}, {"1141", 38}, {"1147", 43}, {"1169", 64}, {"1561", 94}};
+    static const std::map<std::string, int, std::less<>> kCodes = {{"1104", 9}, {"1106", 10}, {"1107", 12}, {"1117", 21}, {"1119", 23}, {"1120", 24}, {"1121", 25}, {"1122", 26}, {"1131", 32}, {"1132", 33}, {"1136", 34}, {"1137", 35}, {"1141", 38}, {"1146", 42}, {"1147", 43}, {"1152", 48}, {"1159", 54}, {"1169", 64}, {"1561", 94}};
     constexpr std::string_view kError = " : error LNK";
     const std::size_t at = words.rfind(kError);
     if (at == std::string::npos) return 2;

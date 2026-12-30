@@ -30,6 +30,7 @@
 ****************************************************************************/
 
 
+#include <algorithm>
 #include <cstring>
 #include "build/x86link/link/linkstd.h"
 #include "build/x86link/link/link.hpp"   /* CodeBreaker: the link's state, wlink() */
@@ -98,6 +99,14 @@ static unsigned NumberBuf(Link& link,  unsigned *start, unsigned limit, map_entr
     return( size );
 }
 
+static bool IsOldDevice( const Link& link )
+/***************************************
+ * CodeBreaker, OPTION LIKELINK32: neither static nor dynamic was said: what LINK makes with /EXETYPE:DEV386
+ */
+{
+    return( link.LikeLink32 && (link.FmtData.u.os2fam.flags & (VIRT_DEVICE | PHYS_DEVICE)) == 0 );
+}
+
 static unsigned WriteObjectTables(Link& link,  os2_flat_header *header, unsigned long loc )
 /******************************************************************************
  * write the object table and the object page map
@@ -116,8 +125,7 @@ static unsigned WriteObjectTables(Link& link,  os2_flat_header *header, unsigned
     header->objtab_off = loc;
     numpages = 0;
     numobjects = 0;
-    objrec.reserved = 0;
-    if( link.DataGroup != nullptr ) {
+    if( link.DataGroup != nullptr && !link.LikeLink32 ) {
         header->autodata_obj = link.DataGroup->addr.seg;
     } else {
         header->autodata_obj = 0;
@@ -133,6 +141,7 @@ static unsigned WriteObjectTables(Link& link,  os2_flat_header *header, unsigned
             header->start_obj = link.StartInfo.addr.seg;
             header->eip = link.StartInfo.addr.off - group->addr.off;
         }
+        objrec.reserved = 0;
         objrec.size = group->totalsize;
         objrec.addr = group->linear;
         if( link.FmtData.type & MK_WIN_VXD ) {
@@ -143,6 +152,13 @@ static unsigned WriteObjectTables(Link& link,  os2_flat_header *header, unsigned
             // shifted their relocated code -- e.g. VKD's Define_Hot_Key handler
             // that lives in object 2 -- so a peer's VxDCall into it faulted.
             objrec.addr = 0;
+            if( link.LikeLink32 ) {     /* CodeBreaker: LINK has the section's name there, and bases for a device of Windows 3.x */
+                const char *const its_name = group == link.DataGroup ? ".data" : group->sym->name.u.ptr;
+                memcpy( &objrec.reserved, its_name, std::min( strlen( its_name ), sizeof( objrec.reserved ) ) );
+                if( IsOldDevice(link) ) {
+                    objrec.addr = ( numobjects + 1 ) * FLAT_GRANULARITY;
+                }
+            }
         }
         objrec.flags = 0;
         /*
@@ -190,6 +206,9 @@ static unsigned WriteObjectTables(Link& link,  os2_flat_header *header, unsigned
         objrec.mapsize = PAGE_COUNT( group->size );
         WriteLoad(link,  &objrec, sizeof( object_record ) );
         numpages += objrec.mapsize;
+        if( link.LikeLink32 && (group->segflags & SEG_PRELOAD) ) {
+            header->num_preload += objrec.mapsize;
+        }
         numobjects++;
     }
     header->num_objects = numobjects;
@@ -326,7 +345,7 @@ static unsigned long WriteFlatEntryTable(Link& link)
                     // 32-bit entry
                     bundle_item.e32_flags = (start->iopl_words << IOPL_WORD_SHIFT);
                     if( start->isexported )
-                        bundle_item.e32_flags |= ENTRY_EXPORTED;
+                        bundle_item.e32_flags |= link.LikeLink32 ? ENTRY_EXPORTED | ENTRY_SHARED : ENTRY_EXPORTED;
                     bundle_item.e32_offset = start->addr.off;
                     WriteLoad(link,  &bundle_item, sizeof( flat_bundle_entry32 ) );
                 }
@@ -479,7 +498,7 @@ void FiniOS2FlatLoadFile(Link& link)
      * do resident names table (true value)
      */
     curr_loc += ResNonResNameTable(link,  true );
-    exe_head.rsrc_off = exe_head.resname_off;
+    exe_head.rsrc_off = link.LikeLink32 ? 0 : exe_head.resname_off;
     exe_head.num_rsrcs = 0;
     exe_head.entry_off = curr_loc;
     curr_loc += WriteFlatEntryTable(link);
@@ -499,10 +518,14 @@ void FiniOS2FlatLoadFile(Link& link)
     exe_head.impproc_off = curr_loc - 1;
     curr_loc += ImportProcTable(link,  &count );
     exe_head.fixup_size = curr_loc - exe_head.fixpage_off;
-    curr_loc = NullAlign(link,  4 );    /* align to dword boundary */
+    curr_loc = NullAlign(link,  link.LikeLink32 ? OSF_DEF_PAGE_SIZE : 4 );    /* align to dword boundary (CodeBreaker: LINK to a page) */
     exe_head.page_off = curr_loc;
     if( link.FmtData.type & MK_WIN_VXD ) {
-        SetHeaderVxDInfo(link, &exe_head);
+        if( link.LikeLink32 ) {
+            exe_head.r.vxd.DDK_version = 0x30B;     /* (CodeBreaker: whatever the device says) */
+        } else {
+            SetHeaderVxDInfo(link, &exe_head);
+        }
     }
     last_page = WriteDataPages(link,  curr_loc );
     if( link.FmtData.type & (MK_OS2_LE | MK_WIN_VXD) ) {
@@ -561,6 +584,8 @@ void FiniOS2FlatLoadFile(Link& link)
             exe_head.flags |= VXD_DEVICE_DRIVER_DYNAMIC;
         } else if( link.FmtData.u.os2fam.flags & PHYS_DEVICE ) {
             exe_head.flags |= VXD_DEVICE_DRIVER_STATIC;
+        } else if( IsOldDevice(link) ) {
+            exe_head.flags |= OSF_IS_DLL;
         } else if( flatState().vxdIsDynamic ) {
             /* DDB has DDB_DYNAMIC_VXD set -> dynamically loadable (VXDLDR) */
             exe_head.flags |= VXD_DEVICE_DRIVER_DYNAMIC;
@@ -611,7 +636,8 @@ void FiniOS2FlatLoadFile(Link& link)
         exe_head.heapsize  = link.FmtData.u.os2fam.heapsize;
     }
     exe_head.page_size = OSF_DEF_PAGE_SIZE;
-    exe_head.num_preload = 0;       /* NYI: we should fill in this one correctly */
+    if( !link.LikeLink32 )
+        exe_head.num_preload = 0;       /* NYI: we should fill in this one correctly */
     exe_head.num_inst_preload = 0;  /* NYI: should fill in correctly */
     exe_head.num_inst_demand = 0;   /* NYI: should fill in correctly */
     SeekLoad(link,  stub_len );

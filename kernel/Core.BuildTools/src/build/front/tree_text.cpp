@@ -124,6 +124,10 @@ std::string text_of(const Expression* e) {
     case ExpressionKind::Dependent: return "(dependent)";
     case ExpressionKind::State: return "(state " + std::to_string(static_cast<const StateExpression*>(e)->state) + ")";
     case ExpressionKind::RunCleanup: return "(cleanup " + std::to_string(static_cast<const RunCleanupExpression*>(e)->index) + ")";
+    case ExpressionKind::ArgumentObject: {
+        const auto* a = static_cast<const ArgumentObjectExpression*>(e);
+        return "(argument " + text_of(a->where) + " " + text_of(a->make) + ")";
+    }
     case ExpressionKind::FramePlace: {
         const auto* p = static_cast<const FramePlaceExpression*>(e);
         if (p->of == FramePlaceExpression::Of::Local) return "(place " + name_of(p->local) + ")";

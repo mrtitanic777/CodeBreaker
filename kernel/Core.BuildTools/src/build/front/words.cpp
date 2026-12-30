@@ -62,7 +62,10 @@ Words::Words(Arena& arena, const Target& target) {
             for (const Spelled& s : kMicrosoft16)
                 if (s.word == Word::Near || s.word == Word::Far || s.word == Word::Huge || s.word == Word::Pascal || s.word == Word::Interrupt) add(s);
     } else {
-        for (const Spelled& s : kMicrosoft32) microsoft(s);
+        // (1.10 had no __int8 ... __int64; a rebuild's C is written with them)
+        const auto is_new = [](Word w) { return w == Word::Int8 || w == Word::Int16 || w == Word::Int32 || w == Word::Int64; };
+        for (const Spelled& s : kMicrosoft32)
+            if (target.version >= 900 || target.in_omf || !is_new(s.word)) microsoft(s);
         if (target.in_omf) microsoft({"segname", Word::SegmentName});
     }
     if (!target.is_cpp()) return;

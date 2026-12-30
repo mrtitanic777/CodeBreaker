@@ -205,12 +205,18 @@ bool readMResDir(Link& link,  FILE *fp, WResDir dir, bool *dup_discarded, bool i
         if( !error ) {
             if( type_id->IsName
               || type_id->ID.Num != static_cast<uint_16>( RESOURCE2INT( RT_NAMETABLE ) ) ) {
+                /* the language stands in the header of 32 bits only */
+                WResLangType lang;
+                lang.lang = msheader->LanguageId & 0x3FF;
+                lang.sublang = static_cast<uint_8>( msheader->LanguageId >> 10 );
                 error = WResAddResource2(link,  type_id, res_id, msheader->MemoryFlags,
-                            WRESTELL(link,  fp ), msheader->Size, dir, nullptr,
+                            WRESTELL(link,  fp ), msheader->Size, dir, iswin32 ? &lang : nullptr,
                             &wind_dup, fileinfo );
                 if( error
                   && !WResIsEmptyWindow( wind_dup ) ) {
                     error = false;
+                    if( WResIsEmptyWindow( dir->Duplicate ) )
+                        dir->Duplicate = wind_dup;
                     if( dup_discarded != nullptr ) {
                         *dup_discarded = true;
                     }

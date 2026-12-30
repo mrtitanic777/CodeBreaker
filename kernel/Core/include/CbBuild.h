@@ -163,13 +163,18 @@ CB_API CbStatus CB_CALL BdCompileSource(uint32_t compiler, CbToolRun* run, const
 /* One link. */
 CB_API CbStatus CB_CALL BdLinkProgram(CbToolRun* run);
 
-/* WinCompiler's own LINK and LIB, called as makefiles call Microsoft's: their arguments and exit codes, for 16-bit and for 32-bit
-   programs. The linker reads the variables LINK and LIB. Files are read and written on the disk alone: no `files`, no `wrote`. */
+/* WinCompiler's own LINK, LIB, IMPLIB and RC, called as makefiles call Microsoft's: their arguments and exit codes, for 16-bit and for 32-bit
+   programs. The linker reads the variables LINK and LIB, the resource compiler INCLUDE. Files are read and written on the disk alone: no `files`, no `wrote`. */
 #define CB_LINKER_OWN_16 ((uint32_t)16)
 #define CB_LINKER_OWN_32 ((uint32_t)32)
 #define CB_LIBRARIAN_OWN_16 ((uint32_t)116)
 #define CB_LIBRARIAN_OWN_32 ((uint32_t)132)
-/* One run of the tool CB_LINKER_OWN_* or CB_LIBRARIAN_OWN_*. */
+#define CB_IMPORT_LIBRARIAN_OWN_16 ((uint32_t)316)
+#define CB_RESOURCE_COMPILER_OWN_16 ((uint32_t)216)
+#define CB_RESOURCE_COMPILER_OWN_32 ((uint32_t)232)
+/* OpenWatcom's assembler (wasm), with its arguments; its exit code is the number of errors. It takes `files` and `wrote`. */
+#define CB_ASSEMBLER_X86 ((uint32_t)86)
+/* One run of the tool CB_LINKER_OWN_*, CB_LIBRARIAN_OWN_*, CB_IMPORT_LIBRARIAN_OWN_16, CB_RESOURCE_COMPILER_OWN_* or CB_ASSEMBLER_X86. */
 CB_API CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run);
 
 /* The assembler reads and writes no file itself: a run is wholly in memory. */

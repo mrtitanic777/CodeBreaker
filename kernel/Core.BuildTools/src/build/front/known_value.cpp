@@ -150,8 +150,9 @@ private:
             left->number += adds ? right->number : -right->number;
             return left;
         }
-        // Two places in one variable.
-        if (left->is_address() && right->is_address() && left->declaration == right->declaration && left->text == right->text && subtracts) {
+        // Two places in one variable, or two numbers made pointers.
+        const bool are_numbers = b.left->type->is_pointer() && left->of == Of::Number && right->of == Of::Number;
+        if ((are_numbers || (left->is_address() && right->is_address() && left->declaration == right->declaration && left->text == right->text)) && subtracts) {
             const auto* p = as<PointerType>(b.left->type.type);
             const std::int64_t size = p != nullptr ? static_cast<std::int64_t>(types_.size_of(p->to)) : 1;
             return size == 0 ? std::nullopt : std::optional(KnownValue{.of = Of::Number, .number = (left->number - right->number) / size});

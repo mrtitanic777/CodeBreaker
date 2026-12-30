@@ -7,6 +7,53 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Converted Xbox 360 games: most of the faults reported on GitHub are fixed** (2026-12-29, issues 4 to 8, 10 and 12 to 18). A game converted before has to be converted again for the first point.
+  - Converting: `dcbz128` clears 128 bytes, not 32; `vmaddfp128` and `vnmsubfp128` mixed up two operands; a switch whose index is also kept elsewhere has its
+    cases found (MS.PAC-MAN stopped when a game was started); the update programs on a disc are left alone.
+  - Sound: it goes on when the device changes, no longer breaks up when the computer is busy, no longer stops for a quarter of a second, and `CB_AUDIO_MUTE` no longer
+    leaves the game muted in Windows' mixer.
+  - Picture: gamma textures, 2x MSAA positions, 16-bit and stacked textures, and no wait for the graphics card at each visibility test. The first time a scene is seen, the last picture stays
+    until most of its shaders are compiled, on more of the processor, instead of a black scene that fills in.
+  - System calls: two saves at once, presence, muted players, session details and search, system link, tasks, and another player's achievements answer as they should. A race that
+    ended a game while memory was watched, and a crash of the profiler, are gone.
+  - A game started from a dashboard finds the Guide there, and goes back to the dashboard. Its window has the game's name.
+- **The `switch` of a DOS program is read in its own segment** (2026-12-29): its table was looked for in the 64K that the code's address lies in, right only for a program
+  whose segments begin there. NET.EXE of Windows 95 lost three functions to it; its SELECT.EXE has 10 switches now, where 3 were found.
+- **A local's far address given to a function is both of its words** (2026-12-29): the stack's segment, pushed as it is, was taken for a register saved, and the call had the
+  offset alone. Open Watcom's compiler made up for it, others passed too little.
+- **A decompiled file says which functions have no C, and why** (2026-12-29), in a list at its end.
+- **A rebuilt 16-bit program's data segments are loaded as the original's** (2026-12-29): the linker made them fixed and not shared, since only two of the classes in the automatic
+  one were named. SUWIN's and DEFRAG's are moveable, and SUWIN has one data segment for all its tasks.
+- **A 16-bit build says which calls a function lost** (2026-12-29): the calls of each function rebuilt from C are read beside the original's, all of them, also where no input of the
+  check gets to. The report names a call that is gone, one that can no longer come where it did, and a loop with no way out.
+- **What follows an `int 3` in a function is no longer lost** (2026-12-29): the decompiler took the stop for a debugger as the function's end. NETDI of Windows 95 goes on
+  after it, to close its file. Where only filler or another function follows, the function still ends there.
+- **The 16-bit check finds a loop that never ends** (2026-12-29): a run that was cut off counted as the same as the original's when it had done nothing differently so
+  far. Setup of Windows 95 hung in two such functions. Where the original returned, the rebuilt function now gets 16 times as long, and has to return as well.
+- **Converting an Xbox 360 game compiles it too** (2026-12-29): the project was written and the compile left to its `Build-` script. The window and `convert`
+  show how far the compile is and say whether there is a game to start. Without Visual Studio or clang-cl the game is still converted, and what to install is said.
+- **A cancel while a conversion's source is compiled stops only the compile** (2026-12-29): it threw the finished source away as well. Java games too.
+- **A 32-bit function gives its result back where it ended in a bare `return;`** (2026-12-29): one that hands on what a call gave it, or uses the value for something else
+  first, was written without it, and its callers got whatever was in the register (`MFCANS32.DLL`'s memory function, called 156 times; a list search of `MFC40.DLL`).
+  In eight files of Windows 95, 137 such functions had a caller that uses the result; 3 are left. The check finds C wrong that gives nothing back where a caller in the
+  program reads it.
+- **A method that only hands its object on to another call is seen to take it** (2026-12-29): `push ecx` before a call was read as room for a local, and the callers gave
+  the method no object. Wang Imaging of Windows 95 crashed as it opened a picture; its `SetProperty` functions are of this shape, as in other MFC programs.
+- **A 16-bit module's own function addresses follow a function that moved, also at offset 0** (2026-12-29): instructions kept from the original that give a far address
+  named its segment but left an offset of 0 to 9 a number, so a callback could go to another function. `USER.EXE`, `MNMNET_.DLL` and `TYPELIB.DLL` of Windows 95 had
+  five such places. The report of a build says when an address could not be followed.
+- **`Build.cmd` says when a build of chosen targets failed** (2026-12-29): it came back as 0, a build that worked, to whatever had run it. The test programs of one
+  area each (`cb_tests_core` and others) link again.
+- **A conversion always says whether the program was compiled, and whether it is ready to run** (2026-12-29), in the window, on the command line and in the log: "Compiled: yes,
+  build/lz32.dll. Ready to run: ...", "Compiled: not attempted. ..." with why and what to do, or "Compiled: attempted, and it failed. ...". It said only how many files were
+  written, which for a 64-bit program or an Xbox 360 game left one to guess. A .NET program that is built again is kept, in the `build` folder; it was thrown away.
+- **An Xbox 360 game's `Build-` script says how it ended** (2026-12-29) and waits for a key. Without Visual Studio where it was converted, or without its Clang, its window
+  closed without a word. It looks for the Visual Studio of the computer it runs on, and `Play-` says when the game has not been built yet.
+- **CodeBreaker keeps a log of its runs, `codebreaker.log`** (2026-12-29), in the state folder (`work/state`, or the work folder's `codebreaker`): each start of the
+  window or a command, the files converted, warnings and errors, how the run ended and how long it took, and a crash with where it was. At 4 MB it becomes
+  `codebreaker.old.log`, in place of the one before. `CB_LOG_FILE`, or the setting `log_file`, puts it elsewhere; `0` keeps none.
+- **Checking a big 32-bit file no longer stops now and then with "the judge stopped before it answered"** (2026-12-29): `SHDOCVW.DLL`, `MSJAVA.DLL` and
+  `DECPSMW4.DLL` of Windows 95 did. A function that jumps back past address 0 made the emulator library read through what was left of a table. Such a run ends there now.
 - **Correct functions that call `wsprintf` are no longer found wrong** (2026-12-29): the emulator took the arguments of such a call off the stack a second time when
   the caller did so a few instructions later instead of at once.
 - **The check of 32-bit programs turns away fewer correct functions** (2026-12-29): the sizes of 283 calls' arguments are right now (`PtInRect` and others that
@@ -21,6 +68,21 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **`build --microsoft` links every 32-bit file of Windows 95 that was tried, 632 of 632** (2026-12-29): `KERNEL32.DLL`, whose first words
   the 16-bit kernel reads, and `IR41_32.AX`, whose MMX the assembler of the time does not know, were among the last. A short jump kept as its
   bytes no longer lands two bytes off, and numbers among the code that read as instructions keep their bytes.
+  Found in Windows 95: a word that is pushed stays a word (a double word was a blue screen in `KERNEL32.DLL`), and what all processes share is
+  a section of its own where a module has other data too (`SHELL32.DLL`, whose own data was shared as well).
+  Several numbers exported for one function are all there: the linker kept one, and `GDI32.DLL` could not load. The exports and the imports are compared after each link:
+  a function imported from a module with a dot in its name, `WINSPOOL.DRV`, had part of the module in its own, and `MFC30.DLL` did not load.
+  A C++ method whose declaration had a space before its bracket was called without its object, and Paint ended in `MFC30.DLL`'s status bar.
+  A function whose C leaves out the result it is declared with stays the original's instructions: `MFC40.DLL` gave a program a number where it asked for an address.
+  A code section the module looks for by its name is kept: `KERNEL32.DLL` gives its `_INIT` back when it has started, and without one it gave back other pages of Windows'.
+  A call to code that stands among the data is a direct call for Microsoft's assembler too: it had made 14 of `KERNEL32.DLL`'s calls through what is there, and programs of Windows 95 ended in a blue or black screen.
+- **C++ of the 1990s comes back as C++** (2026-12-29): the classes of an MFC program without type information are named by the records MFC keeps of them
+  (`CWnd`, `CDialog`, and what the program derives from them). What Visual C++ 2 and 4 call to destroy a function's objects is shown where it is called, and a
+  destructor that nothing but such pieces reach is found: `CB32.EXE` of Windows 95 had 41 loops without an end in place of them, and has 12. A call through a pointer in
+  a 32-bit program is given arguments of 32 bits. `CB_CPP_BEFORE_1998=1` writes C++ that Visual C++ 2 and 4 read: of `CB32.EXE` and `WB32.EXE`
+  24 class files each were tried with 4.0, and all compile.
+- **A 32-bit build says how much of its assembly is the compiler's own** (2026-12-29): the pieces that destroy a function's objects when a C++
+  exception goes through it. Nobody wrote them. Of `WORDPAD.EXE`'s 1,463 functions kept as instructions they are 316.
 - **DOS programs that end at once no longer crash the rebuilt Windows 95** (2026-12-29): in `WINOA386.MOD`, code that no list of functions names jumps into the
   middle of a function that had become C and was placed elsewhere. Such a function stays assembly now. C is also refused again where a call passes a value
   in a register or changes the data segment, which C cannot say: those rules had stopped finding anything without a word. New ones refuse a 32-bit register passed as

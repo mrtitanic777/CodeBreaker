@@ -127,7 +127,7 @@ QualifiedType Cplusplus::record(Parser& p, ClassKey key, Position at, Specifiers
     }
     if (inheritance != Inheritance::Unspecified && !c->is_defined) {
         c->inheritance = inheritance;
-        c->inheritance_is_fixed = true;
+        c->inheritance_is_fixed = c->inheritance_is_said = true;
     }
     if (m.qualifiers.distance != Distance::Default) c->distance = m.qualifiers.distance;
     add(c->attributes, m.attributes);
@@ -205,6 +205,7 @@ void Cplusplus::take_distance_of_bases(ClassDeclaration& c) {
 void Cplusplus::read_class(Parser& p, ClassDeclaration& c) {
     c.is_being_defined = true;
     c.packing = p.packing();
+    c.has_displacements = unit_.has_displacements;
     ++classes_;
     Scope* const declared_in = std::exchange(declared_in_, nullptr);
     Scope* const declared_from = std::exchange(declared_from_, nullptr);
@@ -254,6 +255,7 @@ void Cplusplus::finish_class(Parser&, ClassDeclaration& c) {
     if (!c.has_destructor)
         if (FunctionDeclaration* const f = destructor_of(c)) c.in_order.push_back(f);
     lay_out(c, unit_.types);
+    check_member_pointers(c, c.at);
     // (Visual C++ 4.0 only says so where an object is made)
     if (unit_.target.version < 1000 && needs_first_values(c)) {
         const char* const key = c.key == ClassKey::Union ? "union" : c.key == ClassKey::Class ? "class" : "struct";
@@ -495,6 +497,7 @@ void Cplusplus::read_member(Parser& p, ClassDeclaration& c, Access access) {
             v->name = d.name;
             v->type = d.type;
             v->linkage = Linkage::Cpp;
+            v->is_pascal = p.is_pascal(d);
             v->storage = Storage::Extern;
             v->access = access;
             v->attributes = s.modifiers.attributes;
@@ -551,13 +554,15 @@ bool means_the_same_call(const Unit& unit, const FunctionDeclaration& f, const F
     if (before.is_interrupt || now.is_interrupt) return true;
     const bool is_member = f.of != nullptr;
     const bool class_says_it = is_member && f.of->attributes.is_export;
-    if (unit.target.is_16() && !class_says_it && unit.target.of_code(before.distance) != unit.target.of_code(now.distance))
+    if (unit.target.is_16() && !class_says_it &&
+        unit.target.of_code(before.distance) != unit.target.of_code(now.distance))
         return false;
-    if (is_member) return unit.target.is_16() || now.convention == Convention::Default || now.convention == before.convention;
+    if (is_member)
+        return unit.target.is_16() || now.convention == Convention::Default || now.convention == before.convention;
     return convention_of(unit, before, f.name) == convention_of(unit, now, f.name);
 }
 
-}  // namespace
+} // namespace
 
 FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s, const Declarator& d) {
     in_first_value_.reset();
@@ -589,14 +594,33 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
     // (without a result's type it is an int, and Microsoft's compilers say nothing)
     const QualifiedType whole(unit_.types.function(type));
 
+    // (in 16 bits a function for far objects and one for near ones are two)
+    const bool is_for_far =
+        unit_.target.is_16() && of != nullptr &&
+        unit_.target.of_data(type.of_this.distance != Distance::Default ? type.of_this.distance : of->distance) !=
+            Distance::Near;
+
+    // (nor is an operator new that gives far memory the one that gives near memory)
+    const auto makes_elsewhere = [&](const FunctionDeclaration& f) {
+        if (!unit_.target.is_16() || of != nullptr || f.of != nullptr || d.op != Operator::New || f.op != d.op)
+            return false;
+        const auto there = [&](const FunctionType& one) {
+            const auto* const memory = as<PointerType>(one.result.type);
+            return memory != nullptr ? unit_.target.of_data(memory->to.qualifiers.distance) : Distance::Default;
+        };
+        return there(type) != there(*f.function_type());
+    };
+
     // The one it is, when it was declared before.
     const auto goes_with = [&](const FunctionDeclaration& f) {
         const FunctionType& other = *f.function_type();
         if (f.special != d.special || f.op != d.op || f.is_implicit) return false;
         if (linkage_ == Linkage::C && f.linkage == Linkage::C && of == nullptr) return true;
         if (d.special == SpecialMember::Conversion && !means.same(type.result, other.result, true)) return false;
-        const bool same_this = f.is_static_member || (type.of_this.is_const == other.of_this.is_const &&
-                                                      type.of_this.is_volatile == other.of_this.is_volatile);
+        if (makes_elsewhere(f)) return false;
+        const bool same_this =
+            f.is_static_member || (type.of_this.is_const == other.of_this.is_const &&
+                                   type.of_this.is_volatile == other.of_this.is_volatile && is_for_far == f.is_for_far);
         return same_this && type.variadic == other.variadic &&
                std::ranges::equal(type.parameters, other.parameters,
                                   [&](QualifiedType a, QualifiedType b) { return means.same(a, b); });
@@ -645,6 +669,7 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
         f->of = of;
         f->special = d.special;
         f->op = d.op;
+        f->is_for_far = is_for_far;
         const bool is_main = of == nullptr && d.name != nullptr && *d.name == "main" && p.scope()->outer() == nullptr;
         f->linkage = of != nullptr ? Linkage::Cpp : is_main ? Linkage::C : linkage_;
         f->parameters = d.parameters;
@@ -668,9 +693,12 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
                     "'" + name_of(*f) +
                         "' : cannot overload static and non-static member functions with the same parameter types");
         }
+        const bool is_for_other_memory = std::ranges::any_of(functions_of(known), [&](const FunctionDeclaration* one) {
+            return makes_elsewhere(*one) && one->function_type()->parameters == type.parameters;
+        });
         if (as<ClassDeclaration>(known) != nullptr && known->name == d.name)
             scope->add(f);
-        else
+        else if (!is_for_other_memory) // (which one `new` calls the thing decides, not its name)
             add_function(unit_.arena, *scope, f);
         if (is_member_here) of->in_order.push_back(f);
         if (of == nullptr && p.scope() != scope && p.scope()->kind() != ScopeKind::Class) p.scope()->add(f);
@@ -732,7 +760,9 @@ VariableDeclaration* Cplusplus::declare_variable(Parser& p, const Specifiers& s,
         none->type = d.type;
         return none;
     }
-    if (p.goes_with(v, d.type, d.name, d.at))
+    if (v->is_pascal != p.is_pascal(d))
+        p.other_modifiers(d.name, d.at);
+    else if (p.goes_with(v, d.type, d.name, d.at))
         v->type = p.expressions().merged(v->type, d.type);
     if (d.type.qualifiers.distance != Distance::Default) v->type.qualifiers.distance = d.type.qualifiers.distance;
     if (s.storage == Storage::Extern && d.of->kind() != ScopeKind::Class) return v;
@@ -847,6 +877,7 @@ void Cplusplus::read_declaration(Parser& p) {
 bool Cplusplus::external_declaration(Parser& p) {
     in_first_value_.reset();
     declared_in_ = declared_from_ = nullptr;
+    check_member_pointers(p.peek().at);
     means(p);
     if (read_linkage(p)) return true;
     if (p.at(Word::Namespace)) return read_namespace(p), true;

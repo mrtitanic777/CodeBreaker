@@ -94,6 +94,7 @@ struct Candidate {
 enum class Mode {
     Flat32,   // 32-bit code, flat model
     Real16,   // 16-bit real-mode code
+    Own16,    // the same, asked of CodeBreaker's own assembler (own_assembler.hpp): no program is started
 };
 
 // Remembers what probes have established, in a file the instances of CodeBreaker share. One Prober per file: its

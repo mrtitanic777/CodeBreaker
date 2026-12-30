@@ -294,6 +294,7 @@ corpus.
 | Write console source | `Source/src/console_writer.cpp` and `config/platforms/<name>.json` (46) | WonderSwan, PS4, PS5, Xbox One also need a `Formats.Platforms` descriptor |
 | Compile C for x86 | x86cc: OpenWatcom's `wcc`/`wcc386` in the program | x64 uses MSVC |
 | Link x86 | x86link: OpenWatcom's `wlink` in the program | |
+| Assemble files for `wasm` | x86masm: OpenWatcom's `wasm` in the program, with `CB_OWN_FRONT=1` | |
 | Run DOS tools and programs | The DOS executive, `subsystems/Verify.Exact` | |
 | Recompile Xbox 360 | The p-code translator, `subsystems/Recompile` ([recompiler](../xbox360/recompiler.md)) | |
 

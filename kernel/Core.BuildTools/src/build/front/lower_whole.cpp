@@ -3,12 +3,14 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string_view>
 #include <utility>
 
 #include "build/front/assembler.hpp"
+#include "build/front/library_functions.hpp"
 #include "build/front/placing.hpp"
 
 namespace cb::build::front {
@@ -48,14 +50,17 @@ std::optional<Math> math_of(std::string_view name) {
 class WholeLowering {
 public:
     WholeLowering(Unit& unit, const FunctionDeclaration& function)
-        : unit_(unit), types_(unit.types), target_(unit.target), function_(function), out_(std::make_unique<LoweredWhole>()), f_(out_->function) {}
+        : unit_(unit), types_(unit.types), target_(unit.target), function_(function), out_(std::make_unique<LoweredWhole>()), f_(out_->function) {
+        out_->joins_texts = target_.joins_texts;
+    }
 
     std::unique_ptr<LoweredWhole> run() {
         about_the_function();
+        f_.end_line = out_->lines.of(function_.end);
         inner(function_.body);
         if (f_.body.empty() || (f_.body.back().kind != Step::Kind::Return && f_.body.back().kind != Step::Kind::Jump)) {
             step(Step::Kind::Return);
-            f_.body.back().line = static_cast<int>(function_.end.line);
+            f_.body.back().line = out_->lines.of(function_.end);
         }
         if (!f_.scopes.empty()) leave_scopes();
         if (function_.frame != nullptr) bodies_of_the_frame(*function_.frame);
@@ -96,7 +101,7 @@ private:
         std::vector<Symbol>& all = in.symbols;
         for (std::size_t i = 0; i < all.size(); ++i) {
             const Symbol& known = all[i];
-            const bool same_text = s.text == known.text || (s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes);
+            const bool same_text = s.text == known.text || (in.joins_texts && s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes);
             if (known.kind == s.kind && known.declaration == s.declaration && known.name == s.name && same_text && known.size == s.size &&
                 std::bit_cast<std::uint64_t>(known.number) == std::bit_cast<std::uint64_t>(s.number))
                 return static_cast<SymbolId>(i + 1);
@@ -358,7 +363,14 @@ private:
             if (type == WholeType::Record) n->size = bytes_of(e->type);
             return n;
         }
-        case ExpressionKind::Call: return call(static_cast<const CallExpression*>(e));
+        case ExpressionKind::Call: return call(static_cast<const CallExpression*>(e), is_used);
+        case ExpressionKind::ArgumentObject: {
+            const auto* o = static_cast<const ArgumentObjectExpression*>(e);
+            Node* const n = make(Op::MakeArgument, WholeType::Record, address(o->where), value(o->make, false));
+            if (has_alloca(n->b)) throw NotTaken("_alloca in an argument that is an object");
+            n->size = bytes_of(o->type);
+            return n;
+        }
         case ExpressionKind::State: {
             const auto* s = static_cast<const StateExpression*>(e);
             return numbered(Op::State, s->state, s->is_whole ? 4 : 1);
@@ -413,7 +425,7 @@ private:
         case UnaryOperator::Plus: return value(u->operand);
         case UnaryOperator::Minus: return make(Op::Negate, type, cast(value(u->operand), type));
         case UnaryOperator::Complement: return make(Op::Complement, type, cast(value(u->operand), type));
-        case UnaryOperator::Not: return cast(make(Op::Not, WholeType::I32, value(u->operand)), type);
+        case UnaryOperator::Not: return cast(make(Op::Not, WholeType::I32, only_whether(value(u->operand))), type);
         case UnaryOperator::AddressOf: return address(u->operand);
         case UnaryOperator::Dereference:     // (nobody wants what is there: it is read all the same when it is volatile)
             return u->type.qualifiers.is_volatile && u->type->is_scalar() ? load(led_to(u->operand), u->type) : led_to(u->operand);
@@ -466,6 +478,7 @@ private:
             Node* const left = cast(value(b->left), of);
             Node* const n = make(Op::Compare, WholeType::I32, left, cast(value(b->right), of));
             n->relation = *relation;
+            if ((*relation == codegen32::Relation::Equal || *relation == codegen32::Relation::NotEqual) && n->b->op == Op::Constant && n->b->value == 0) only_whether(left);
             return cast(n, type);
         }
         const Op op = binary_of(b->op);
@@ -501,7 +514,7 @@ private:
 
     // ---- calls
     // What the compiler does itself whatever is said about it, or with /Oi.
-    Node* known_function(const CallExpression* c) {
+    Node* known_function(const CallExpression* c, bool is_used) {
         const auto* r = as<ReferenceExpression>(c->function);
         const auto* f = r != nullptr ? as<FunctionDeclaration>(r->declaration) : nullptr;
         if (f == nullptr || f->storage == Storage::Static || f->is_defined) return nullptr;
@@ -522,6 +535,8 @@ private:
             return cast(n, type_of(c->type.type));
         }
         if (!r->in_place) return nullptr;
+        // (without optimization only /Oi asks for them)
+        if (const auto known = library_function(*f); known && (f_.optimize || target_.intrinsics)) return in_place(*known, c, is_used);
         const auto math = math_of(name);
         if (!math || count == 0 || type_of(c->type.type) != WholeType::F64) return nullptr;
         const bool takes_two = *math == Math::Atan2 || *math == Math::Pow || *math == Math::Fmod;
@@ -531,15 +546,144 @@ private:
         if (takes_two) n->b = value(c->arguments[1]);
         return n;
     }
+    // A value that is asked for more than once, or after memory has changed: the address of a name as it is, all else in a variable, which `first` sets.
+    std::function<Node*()> kept(Node* v, Node*& first) {
+        if (v->op == Op::Constant || v->op == Op::LocalAddress || v->op == Op::GlobalAddress) return [this, v] {
+            Node* const again = make(v->op, v->type);
+            *again = *v;
+            return again;
+        };
+        const int local = static_cast<int>(f_.locals.size());
+        f_.locals.emplace_back();
+        const auto at = [this, local] {
+            Node* const a = make(Op::LocalAddress, WholeType::U32);
+            a->local = local;
+            return a;
+        };
+        first = after(first, make(Op::Assign, WholeType::U32, at(), v));
+        return [this, at] { return make(Op::Load, WholeType::U32, at()); };
+    }
+    // A value that is asked for once: worked out now when that may do something, so that the arguments have their order.
+    Node* settled(Node* v, Node*& first) { return only_reads(v) ? v : kept(v, first)(); }
+    static bool only_reads(const Node* n) {
+        while (n->op == Op::Cast || n->op == Op::Load) n = n->a;
+        return n->op == Op::Constant || n->op == Op::LocalAddress || n->op == Op::GlobalAddress;
+    }
+    Node* after(Node* first, Node* then) { return first == nullptr ? then : make(Op::Comma, then->type, first, then); }
+    Node* length_of(Node* text) { return make(Op::Length, WholeType::U32, text); }
+    // From `from` to `to`, so many bytes: a number of them as a value or as a record of that size.
+    Node* moved(Node* to, Node* from, Node* count) {
+        const std::int64_t n = count->op == Op::Constant ? count->value : -1;
+        if (n == 0) return nullptr;
+        if (n < 0) {
+            Node* const m = make(Op::Move, WholeType::Void, to, from);
+            m->c = count;
+            m->size = 1;
+            m->in_fours = true;
+            return m;
+        }
+        const WholeType type = n == 1 ? WholeType::U8 : n == 2 ? WholeType::U16 : n == 4 ? WholeType::U32 : WholeType::Record;
+        Node* const what = make(Op::Load, type, from);
+        Node* const m = make(Op::Assign, type, to, what);
+        if (type == WholeType::Record) what->size = m->size = static_cast<int>(n);
+        return m;
+    }
+    Node* filled(Node* at, Node* with, Node* count) {
+        with = cast(with, WholeType::U8);
+        const std::int64_t n = count->op == Op::Constant ? count->value : -1;
+        if (n == 0) return nullptr;
+        if (n == 1) return make(Op::Assign, WholeType::U8, at, with);
+        with = with->op == Op::Constant ? constant(WholeType::U32, static_cast<std::uint64_t>(with->value) * 0x0101'0101) : make(Op::Mul, WholeType::U32, cast(with, WholeType::U32), constant(WholeType::U32, 0x0101'0101));
+        if (n == 2 || n == 4) return make(Op::Assign, n == 2 ? WholeType::U16 : WholeType::U32, at, cast(with, n == 2 ? WholeType::U16 : WholeType::U32));
+        Node* const m = make(Op::Fill, WholeType::Void, at, with);
+        m->c = count;
+        m->size = 1;
+        m->in_fours = true;
+        return m;
+    }
+    // The bytes of a text that stands in the call, with its 0.
+    static std::optional<std::uint32_t> known_length(const Expression* e) {
+        while (const auto* c = as<CastExpression>(e)) e = c->operand;
+        const auto* const t = as<TextExpression>(e);
+        if (t == nullptr || t->is_wide) return std::nullopt;
+        const std::size_t end = t->bytes.find('\0');
+        return end == std::string::npos ? std::nullopt : std::optional(static_cast<std::uint32_t>(end + 1));
+    }
+    // A function of the library done here.
+    Node* in_place(LibraryFunction function, const CallExpression* c, bool is_used) {
+        using enum LibraryFunction;
+        const WholeType type = type_of(c->type.type);
+        const auto argument = [&](std::size_t i, WholeType t) { return cast(value(c->arguments[i]), t); };
+        const auto address_in = [&](std::size_t i) { return argument(i, WholeType::U32); };
+        switch (function) {
+        case Abs: return cast(make(Op::Absolute, WholeType::I32, argument(0, WholeType::I32)), type);
+        case RotateLeft: case RotateRight: {
+            Node *what = argument(0, WholeType::U32), *first = nullptr;
+            Node* const by = argument(1, WholeType::U32);
+            if (!only_reads(by)) what = settled(what, first);
+            return cast(after(first, make(function == RotateLeft ? Op::RotateLeft : Op::RotateRight, WholeType::U32, what, by)), type);
+        }
+        case Strlen:
+            if (const auto n = known_length(c->arguments[0])) return constant(type, *n - 1);
+            return cast(make(Op::Sub, WholeType::U32, length_of(address_in(0)), constant(WholeType::U32, 1)), type);
+        case Strcmp: {
+            Node* const one = address_in(0);
+            return cast(make(Op::CompareStrings, WholeType::I32, one, address_in(1)), type);
+        }
+        case Memcmp: {
+            Node* const n = make(Op::CompareBytes, WholeType::I32, address_in(0));
+            n->b = address_in(1);
+            n->c = address_in(2);
+            return cast(n, type);
+        }
+        default: break;
+        }
+        // Those that give their first argument back: it is worked out first when that is wanted, else last; the others from the last to the first.
+        Node* first = nullptr;
+        std::function<Node*()> to;
+        if (is_used) to = kept(address_in(0), first);
+        const auto find_to = [&](bool once) {
+            if (is_used) return;
+            Node* const v = address_in(0);
+            if (once) to = [v] { return v; };
+            else to = kept(v, first);
+        };
+        Node* n = nullptr;
+        if (function == Memset || function == Memcpy) {
+            Node* const count = settled(address_in(2), first);
+            Node* const other = settled(argument(1, WholeType::U32), first);
+            find_to(true);
+            n = function == Memset ? filled(to(), other, count) : moved(to(), other, count);
+            if (n == nullptr && !is_used) n = to();
+        } else {
+            const auto length = known_length(c->arguments[1]);
+            const auto from = kept(address_in(1), first);
+            find_to(function == Strcpy);
+            Node* const at = function == Strcpy ? to() : make(Op::Add, WholeType::U32, to(), make(Op::Sub, WholeType::U32, length_of(to()), constant(WholeType::U32, 1)));
+            n = moved(at, from(), length ? constant(WholeType::U32, *length) : length_of(from()));
+        }
+        n = n == nullptr ? first : after(first, n);
+        if (!is_used) return n;
+        return cast(n == nullptr ? to() : make(Op::Comma, WholeType::U32, n, to()), type);
+    }
+    // Of a comparison only whether it is 0 counts.
+    static Node* only_whether(Node* n) {
+        if (n->op == Op::CompareBytes) n->in_fours = true;
+        return n;
+    }
     Node* constant_of_scope(Op op, WholeType type) {
         Node* const n = make(op, WholeType::I32);
         n->value = handled_;
         return cast(n, type);
     }
 
-    Node* call(const CallExpression* c) {
+    static bool has_alloca(const Node* n) {
+        if (n == nullptr) return false;
+        return n->op == Op::Alloca || has_alloca(n->a) || has_alloca(n->b) || has_alloca(n->c) || std::ranges::any_of(n->arguments, [](const Node* a) { return has_alloca(a); });
+    }
+    Node* call(const CallExpression* c, bool is_used) {
         if (c->is_virtual) throw NotTaken("a virtual call");
-        if (Node* const known = known_function(c)) return known;
+        if (Node* const known = known_function(c, is_used)) return known;
         const FrontType* of = c->function->type.type;
         if (const auto* p = as<PointerType>(of)) of = p->to.type;
         const auto* function = as<FunctionType>(of);
@@ -559,6 +703,7 @@ private:
         n->fastcall = how.fastcall;
         n->this_in_ecx = how.this_in_ecx;
         n->passing = how.passing;
+        if (n->passing != nullptr && std::ranges::any_of(n->arguments, [](const Node* a) { return a->op == Op::MakeArgument; })) throw NotTaken("an object as an argument of a function with a convention of its own");
         n->a = c->function->type->is_function() ? address(c->function) : value(c->function);
         return n;
     }
@@ -580,7 +725,7 @@ private:
             if ((i->value != 0) == when) step(Step::Kind::Jump, label);
             return;
         }
-        Node* const v = value(test);
+        Node* const v = only_whether(value(test));
         step(Step::Kind::Branch, label, v).when = when;
     }
     void loop_body(const Statement* s, Loop& loop) {
@@ -594,19 +739,19 @@ private:
             Node* const v = value(e, false);
             step(Step::Kind::Evaluate, -1, v);
         };
-        if (s->kind != StatementKind::Compound && s->kind != StatementKind::Label && s->kind != StatementKind::Case && s->kind != StatementKind::Default) line_ = line_of(s);
+        if (s->kind != StatementKind::Compound && s->kind != StatementKind::Label && s->kind != StatementKind::Case && s->kind != StatementKind::Default) line_ = out_->lines.of(s);
         switch (s->kind) {
         case StatementKind::Empty: break;
         case StatementKind::Expression: evaluated(static_cast<const ExpressionStatement*>(s)->expression); break;
         case StatementKind::Declaration:
             for (const Declaration* d : static_cast<const DeclarationStatement*>(s)->declarations)
                 if (const auto* v = as<VariableDeclaration>(d); v != nullptr && v->is_local && v->storage != Storage::Static && v->initializer != nullptr) {
-                    if (v->end.line != 0) line_ = line_of(v->end);
+                    if (v->end.line != 0) line_ = out_->lines.of(v->end);
                     initialize(v);
                 }
             break;
         case StatementKind::Compound:
-            compound(static_cast<const CompoundStatement*>(s)->statements);
+            block(*static_cast<const CompoundStatement*>(s));
             break;
         case StatementKind::If: {
             const auto* i = static_cast<const IfStatement*>(s);
@@ -618,7 +763,7 @@ private:
                 break;
             }
             const int end = new_label();
-            line_ = line_of(i->at_else);
+            line_ = out_->lines.of(i->at_else);
             step(Step::Kind::Jump, end);
             step(Step::Kind::Label, otherwise);
             inner(i->otherwise);
@@ -632,7 +777,7 @@ private:
                 // (it has the line of the whole head)
                 if (const auto* e = as<ExpressionStatement>(f->first)) evaluated(e->expression);
                 else inner(f->first);
-                line_ = line_of(s);
+                line_ = out_->lines.of(s);
             }
             Loop loop{new_label(), new_label(), nullptr};
             const int top = f != nullptr && f->step != nullptr ? new_label() : loop.continue_label;
@@ -641,7 +786,7 @@ private:
             loop_body(w != nullptr ? w->body : f->body, loop);
             if (top != loop.continue_label) {
                 step(Step::Kind::Label, loop.continue_label);
-                line_ = line_of(s);
+                line_ = out_->lines.of(s);
                 evaluated(f->step);
             }
             step(Step::Kind::Jump, top);
@@ -655,7 +800,7 @@ private:
             step(Step::Kind::Label, top);
             loop_body(w->body, loop);
             step(Step::Kind::Label, loop.continue_label);
-            line_ = line_of(w);
+            line_ = out_->lines.of(w);
             branch(w->test, top, true);
             step(Step::Kind::Label, loop.break_label);
             break;
@@ -703,6 +848,20 @@ private:
         line_ = 0;
     }
 
+    void block(const CompoundStatement& c) {
+        std::vector<LoweredWhole::Block>& blocks = out_->blocks;
+        const bool has_names = c.scope != nullptr && std::ranges::any_of(c.scope->all(), [](const Declaration* d) { return as<VariableDeclaration>(d) != nullptr; });
+        const bool is_told = !f_.optimize && (blocks.empty() || has_names);
+        const int around = block_;
+        if (is_told) {
+            blocks.push_back({c.scope, blocks.empty() ? -1 : around});
+            block_ = static_cast<int>(blocks.size()) - 1;
+            out_->lines.enter(block_);
+        }
+        compound(c.statements);
+        block_ = around;
+        out_->lines.enter(around);
+    }
     void compound(const std::vector<Statement*>& all) {
         for (std::size_t i = 0; i < all.size(); ++i) {
             if (all[i]->kind != StatementKind::Assembly) {
@@ -713,7 +872,7 @@ private:
             std::vector<const AssemblyStatement*> together;
             for (; i < all.size() && all[i]->kind == StatementKind::Assembly; ++i) together.push_back(static_cast<const AssemblyStatement*>(all[i]));
             --i;
-            line_ = static_cast<int>(together.front()->at.line);
+            line_ = out_->lines.of(together.front()->at);
             assembly(together);
             line_ = 0;
         }
@@ -1014,6 +1173,7 @@ private:
     Loop* loops_ = nullptr;
     int labels_ = 0;
     int line_ = 0;              // of the statement whose first step is not made yet
+    int block_ = 0;             // of the code that is made now (LoweredWhole::blocks)
     int scope_ = -1;            // the __try around this
     int handled_ = -1;          // the one whose filter or handler this is
     int leave_label_ = 0;

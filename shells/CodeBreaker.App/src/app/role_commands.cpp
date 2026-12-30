@@ -4,10 +4,12 @@
 //     codebreaker disassemble FILE --cpu NAME [--offset N] [--base A]    ROM or raw bytes as the processor it names (--list: them all)
 //     codebreaker assemble SOURCE --cpu NAME [-o OUT]                    source for any processor to its bytes
 //     codebreaker assemble SOURCE -f obj [-o OUT]                        x86 source to an object file for `link`
+//     codebreaker assemble SOURCE --target i86 [-o OUT]                  the same from 16-bit source in MASM's words
 //     codebreaker compile SOURCE.c [--target i86|i386] [compiler args]   C to an object (OpenWatcom's wcc / wcc386, in this program)
 //     codebreaker compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]  Swift to a Windows program (CodeBreaker's own Swift compiler)
 //     codebreaker link <linker args>                                      objects to a program (OpenWatcom's wlink, in this program)
-//     codebreaker cl|link|lib [--target i86|i386] ARGUMENTS               WinCompiler's own tools, called as Microsoft's cl, LINK and LIB are
+//     codebreaker cl|link|lib|rc [--target i86|i386] ARGUMENTS            WinCompiler's own tools, called as Microsoft's cl, LINK, LIB and RC are
+//     codebreaker implib ARGUMENTS                                        ... and as its IMPLIB: the import library of 16-bit DLLs
 //     codebreaker decompile FILE                                          any program to source (a module to C; anything else as `convert`)
 //
 // Each is the front door of its role: the backends behind it (source/processors' rows, x86cc, x86link, the decompiler's lanes) are
@@ -52,6 +54,7 @@
 #include "knowledge/package.hpp"
 #include "source/isa.hpp"
 #include "source/processors.hpp"
+#include "toolchain/asm/own_assembler.hpp"
 #include "toolchain/x86asm/x86asm.hpp"
 #include "engine/code_reader.hpp"
 
@@ -252,9 +255,9 @@ int assemble_object(const stdfs::path& src, const std::optional<std::string>& wa
 }
 
 int assemble(std::span<const std::string> args) {
-    const Words w = take(args, {"--cpu", "--out", "-o", "-f"}, {"--list", "--help", "--sleigh"});
+    const Words w = take(args, {"--cpu", "--out", "-o", "-f", "--target"}, {"--list", "--help", "--sleigh"});
     if (w.flags.contains("--list")) return list_processors();
-    constexpr const char* usage = "assemble SOURCE --cpu NAME [-o OUT] | assemble SOURCE -f obj [-o OUT]   (assemble --list: the processors; x86 NASM is the default for .asm/.nasm)";
+    constexpr const char* usage = "assemble SOURCE --cpu NAME [-o OUT] | assemble SOURCE -f obj [-o OUT] | assemble SOURCE --target i86 [-o OUT]   (assemble --list: the processors; x86 NASM is the default for .asm/.nasm)";
     if (w.flags.contains("--help")) {
         out_text(std::string(usage) + "\n");
         return kExitOk;
@@ -265,6 +268,16 @@ int assemble(std::span<const std::string> args) {
     if (const auto format = value(w, "-f")) {   // an object file (OMF), as the module builds' own pieces are made
         if (*format != "obj" || w.values.contains("--cpu")) throw UsageError(usage);
         return assemble_object(src, value(w, "--out", "-o"));
+    }
+    if (const auto target = value(w, "--target")) {   // MASM's words for 16 bits, as the module builds write their pieces
+        if (*target != "i86" || w.values.contains("--cpu")) throw UsageError(usage);
+        const build::assembly::Assembled made = build::assembly::assemble_own(fs::read_text(src), fs::to_text(src.filename()));
+        if (!made.object) throw Error(made.log);
+        stdfs::path out = src;
+        out.replace_extension(".obj");
+        if (const auto o = value(w, "--out", "-o")) out = *o;
+        fs::write_file(out, *made.object);
+        return kExitOk;
     }
     std::string cpu_name;
     if (auto c = value(w, "--cpu")) cpu_name = *c;
@@ -349,7 +362,7 @@ int compile(std::span<const std::string> args) {
     return run.exit_code;
 }
 
-// cl, link and lib: WinCompiler's own tools for a makefile, with the arguments, variables, messages and exit codes of Microsoft's.
+// cl, link, lib, implib and rc: WinCompiler's own tools for a makefile, with the arguments, variables, messages and exit codes of Microsoft's.
 int own_tool(build::own_tools::Tool tool, const char* usage, std::span<const std::string> args) {
     const build::own_tools::Call call = build::own_tools::call_of(args);
     if (call.arguments.empty() || call.arguments[0] == "--help") throw UsageError(usage);
@@ -365,6 +378,14 @@ int cl(std::span<const std::string> args) {
 
 int lib(std::span<const std::string> args) {
     return own_tool(build::own_tools::Tool::Librarian, "lib [--target i86|i386] ARGUMENTS   (objects to a library, with the arguments of Microsoft's LIB: `lib /out:a.lib a.obj b.obj`)", args);
+}
+
+int implib(std::span<const std::string> args) {
+    return own_tool(build::own_tools::Tool::ImportLibrarian, "implib [/noi] [/nowep] LIBRARY DLL-OR-DEF ...   (the import library of 16-bit DLLs, with the arguments of Microsoft's IMPLIB: `implib shapes.lib shapes.dll`; for 32 bits: `lib /def:shapes.def`)", args);
+}
+
+int rc(std::span<const std::string> args) {
+    return own_tool(build::own_tools::Tool::ResourceCompiler, "rc [--target i86|i386] ARGUMENTS   (a resource script to a .res file, with the arguments of Microsoft's RC: `rc /fo a.res a.rc`; with --target i86 also into a program: `rc a.res a.exe`)", args);
 }
 
 int link(std::span<const std::string> args) {
@@ -477,6 +498,8 @@ void register_role_commands(CommandTable& table, std::shared_ptr<base::Corpus> c
     table.set("link", link);
     table.set("cl", cl);
     table.set("lib", lib);
+    table.set("implib", implib);
+    table.set("rc", rc);
     // decompile FILE: a DOS or Windows module through the decompiler's lanes (as it was); any other program (a console ROM, an Xbox
     // 360 game, a Java or .NET program) through `convert`, which knows every lane. A folder is every module in it, unless a lane takes it whole (a Java
     // game's folder)

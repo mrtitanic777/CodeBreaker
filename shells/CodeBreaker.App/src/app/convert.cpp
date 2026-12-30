@@ -1,5 +1,8 @@
 // app/convert.cpp -- the conversion state machine (see convert.hpp): stages, honest percentages, staging, cancel and clean-up.
 #include "app/convert.hpp"
+#include "app/run_log.hpp"
+#include "core/fs.hpp"
+#include "core/log.hpp"
 #include "core/text.hpp"
 
 #include <algorithm>
@@ -7,6 +10,7 @@
 #include <chrono>
 #include <cstdio>
 #include <deque>
+#include <format>
 #include <fstream>
 #include <set>
 #include <system_error>
@@ -227,6 +231,8 @@ public:
     }
     void note(std::string_view text) override { note_ = std::string(text); }
     const std::string& noted() const { return note_; }
+    void compiled(Compiled c) override { compiled_ = std::move(c); }
+    const Compiled& was_compiled() const { return compiled_; }
     void functions(std::vector<FunctionRecord> records, bool can_recheck) override {
         functions_ = std::move(records);
         can_recheck_ = can_recheck;
@@ -323,6 +329,7 @@ private:
     int last_percent_ = 0;
     std::vector<State> passed_;
     std::string note_;
+    Compiled compiled_;
     std::vector<FunctionRecord> functions_;
     bool can_recheck_ = false;
     // the character stream
@@ -351,7 +358,9 @@ std::vector<stdfs::path> cv_files_under(const stdfs::path& folder) {
 
 }  // namespace
 
-Outcome convert(const Request& request, const Planner& planner, const ProgressFn& progress, const std::atomic<bool>& cancel) {
+namespace {
+
+Outcome cv_convert(const Request& request, const Planner& planner, const ProgressFn& progress, const std::atomic<bool>& cancel) {
     Outcome outcome;
     cv_Machine machine(progress, cancel);
     stdfs::path out, staging;
@@ -428,10 +437,17 @@ Outcome convert(const Request& request, const Planner& planner, const ProgressFn
                         machine.enter(State::Building);
                         try {
                             route.build(machine, out);
-                        } catch (const Cancelled&) {
-                            throw;
+                        } catch (const Cancelled&) {   // the source is whole, and may have taken long: only the compile stops
+                            Compiled stopped = machine.was_compiled();
+                            if (stopped.state != Compiled::State::Stopped) stopped.words.clear();
+                            stopped.state = Compiled::State::Stopped;
+                            stopped.program.clear();
+                            machine.compiled(std::move(stopped));
                         } catch (const std::exception& e) {
                             outcome.state = State::Failed;
+                            if (machine.was_compiled().state != Compiled::State::NotTried || machine.was_compiled().words.empty())
+                                machine.compiled({Compiled::State::Failed, {}, {}});   // (the message says why)
+                            outcome.compiled = machine.was_compiled();
                             outcome.message = std::string(e.what()) + " The source is in " + std::string(reinterpret_cast<const char*>(out.u8string().c_str())) + ".";
                             out_made = false;   // (kept: the source is good, only its build is not)
                         }
@@ -441,6 +457,7 @@ Outcome convert(const Request& request, const Planner& planner, const ProgressFn
                         outcome.output = out;
                         outcome.files = files.size();
                         outcome.checked = machine.noted();
+                        outcome.compiled = machine.was_compiled();
                         outcome.functions = machine.recorded();
                         outcome.can_recheck = machine.can_recheck();
                     }
@@ -463,6 +480,36 @@ Outcome convert(const Request& request, const Planner& planner, const ProgressFn
     if (outcome.state != State::Done) outcome.output.clear();
     machine.final_state(outcome.state, outcome.state == State::Done ? 100 : 0, outcome.message);
     outcome.stages = machine.passed();
+    return outcome;
+}
+
+}  // namespace
+
+std::string compiled_words(const Compiled& compiled) {
+    std::string said;
+    switch (compiled.state) {
+        case Compiled::State::Built: said = compiled.program.empty() ? "Compiled: yes." : "Compiled: yes, " + fs::to_text(compiled.program) + "."; break;
+        case Compiled::State::Failed: said = "Compiled: attempted, and it failed."; break;
+        case Compiled::State::NotTried: said = "Compiled: not attempted."; break;
+        case Compiled::State::Stopped: said = "Compiled: no, you stopped it."; break;
+    }
+    return said + " " + (!compiled.words.empty() ? compiled.words
+                         : compiled.state == Compiled::State::Built ? std::string("Whether it runs as the original does was not checked.")
+                                                                    : std::string("There is source code only, no program to run."));
+}
+
+// The conversion, with a line in codebreaker.log as it begins and one as it ends.
+Outcome convert(const Request& request, const Planner& planner, const ProgressFn& progress, const std::atomic<bool>& cancel) {
+    const std::string input = fs::to_text(request.input);
+    log::record("convert: " + input);
+    const auto started = std::chrono::steady_clock::now();
+    Outcome outcome = cv_convert(request, planner, progress, cancel);
+    std::string line = std::format("convert: {}: {} after {}", input, state_name(outcome.state), log_seconds(std::chrono::steady_clock::now() - started));
+    if (!outcome.route.empty()) line += ", route " + outcome.route;
+    if (outcome.state == State::Done) line += std::format(", {} files in {}", outcome.files, fs::to_text(outcome.output));
+    if (!outcome.message.empty()) line += ": " + outcome.message;
+    if (outcome.state == State::Done) line += "\n" + compiled_words(outcome.compiled);
+    log::record(line);
     return outcome;
 }
 

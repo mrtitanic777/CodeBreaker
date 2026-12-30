@@ -840,6 +840,22 @@ bool failure_repeats(std::string_view text, bool one_thread) {
 
 }  // namespace
 
+void Decompiler::not_made(Va va, std::string_view name, std::string_view said) const {
+    std::string_view why = said;
+    if (why.starts_with(kBlockOfNothing)) why.remove_prefix(kBlockOfNothing.size());
+    while (!why.empty() && (why.front() == ':' || why.front() == ' ')) why.remove_prefix(1);
+    why = why.substr(0, why.find("*/"));
+    std::string line;   // (what it said in several lines, in one)
+    for (const std::string_view part : text::split(why, '\n')) {
+        const std::string_view t = text::trim(part);
+        if (t.empty() || t == "...") continue;
+        if (!line.empty()) line += ' ';
+        line += t;
+    }
+    const std::scoped_lock hold(not_made_lock_);
+    not_made_[va] = {std::string(name), line.substr(0, 200)};
+}
+
 // The native program on a description as a whole (or on `only`). The description holds the module's bytes and every fact given
 // with them, so what the program says of it is kept under its hash: a module is decompiled once.
 Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description, std::span<const Va> only,
@@ -895,6 +911,7 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
         if (t.empty() || t.starts_with(kBlockOfNothing)) {
             const bool repeats = failure_repeats(t, context_.settings.threads.empty() || context_.settings.threads == "1");
             if (!repeats) cut_short_ = true;
+            not_made(b.va, b.name, t);
             if (!(retried && t.starts_with(kTooLong)) && repeats) result.failed.try_emplace(b.va, b.name);
             continue;
         }
@@ -943,6 +960,7 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
         if (p[0] == "F" && p.size() > 2) {
             fn_line[hex_field(p[1], "function address")] = std::string(ln);
             name_line[std::string(p[2])] = std::string(ln);
+            if (p.size() > 4 && p[4] == "inline") base_lines.emplace_back(ln);   // (shown inside its callers, whose text does not name it: every function's)
         } else if (p[0] == "X" && p.size() > 2) {
             name_line[std::string(p[2])] = std::string(ln);
             base_lines.emplace_back(ln);   // (an import: every caller's as well)
@@ -1071,10 +1089,16 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
         }
         cache->keep("decompiled_fn", entry_key(va), fn_packed(entries));
     };
+    // (a failed one's entry has what was said of it beside its name)
+    const auto why_failed = [&](Va va) {
+        const std::scoped_lock hold(not_made_lock_);
+        const auto it = not_made_.find(va);
+        return it == not_made_.end() ? std::string() : it->second.why;
+    };
     if (cache != nullptr) {
         const base::cache::Cache::Together one_go(*cache, "decompiled_fn");
         for (const auto& [va, name] : out.failed)   // (it fails each time: not tried again on these lines)
-            if (fn_line.contains(va) && !out.by_va.contains(va)) keep(va, FnEntry{name, "", "1", std::string(kEveryLine), all_lines()});
+            if (fn_line.contains(va) && !out.by_va.contains(va)) keep(va, FnEntry{name + "\t" + why_failed(va), "", "1", std::string(kEveryLine), all_lines()});
         for (const auto& [va, name] : out.by_va) {   // (kept for the next time, with their lines)
             if (!fn_line.contains(va)) continue;
             const std::string text = out.texts.at(name).text();
@@ -1108,7 +1132,9 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
     }
     for (auto& [va, r] : reused) {
         if (r.text.empty()) {   // (failed, as it did then)
-            out.failed[va] = r.name;
+            const std::string name = r.name.substr(0, r.name.find('\t'));
+            out.failed[va] = name;
+            not_made(va, name, std::string_view(r.name).substr(std::min(name.size() + 1, r.name.size())));
             continue;
         }
         out.texts.insert_or_assign(r.name, std::move(r.text));
@@ -1116,6 +1142,10 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
     }
     out.order.clear();
     for (const auto& [va, name] : out.by_va) out.order.push_back(name);
+    {
+        const std::scoped_lock hold(not_made_lock_);
+        for (const auto& [va, name] : out.by_va) not_made_.erase(va);
+    }
     return out;
 }
 

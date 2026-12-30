@@ -695,7 +695,30 @@ namespace xui
     {
         if (const char* v = Setting("XUI_ASSETS"))
             return v;
-        return "system_ui";
+        // Beside the title; else beside the dashboard that started it, or in the dashboard's folder of the games folder the
+        // title is installed in (<games>\\<title ID>\\<version>: 360 Reborn's layout).
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        const fs::path own = "system_ui";
+        if (fs::is_directory(own, ec))
+            return own;
+        std::vector<fs::path> places;
+        if (const wchar_t* dashboard = _wgetenv(L"XBOX360RECOMP_DASHBOARD"); dashboard && *dashboard)
+            places.push_back(fs::path(dashboard).parent_path());
+        fs::path at = fs::current_path(ec);
+        for (int i = 0; i < 4 && at.has_relative_path(); i++, at = at.parent_path())
+            places.push_back(at);
+        for (const fs::path& place : places)
+        {
+            if (fs::is_directory(place / own, ec))
+                return place / own;
+            for (const fs::path& games : { place / "FFFE07D1", place / "games" / "FFFE07D1" })
+                for (fs::directory_iterator it(games, ec), end; !ec && it != end; it.increment(ec))
+                    if (fs::is_directory(it->path() / own, ec))
+                        return it->path() / own;
+            ec.clear();
+        }
+        return own;
     }
 
     int RunXuiTests()

@@ -18,6 +18,7 @@
 #include "build/source_form.hpp"
 #include "decompile/calls16.hpp"
 #include "decompile/period16.hpp"
+#include "base/config.hpp"
 #include "core/crypto.hpp"
 #include "toolchain/msc6.hpp"
 #include "core/env.hpp"
@@ -31,6 +32,7 @@
 #include "core/ascii.hpp"
 #include "decompile/describe.hpp"
 #include "formats/omf.hpp"
+#include "symbols/prototypes.hpp"
 #include "l2/l2.hpp"
 #include "l2/native_l2.hpp"
 
@@ -418,7 +420,16 @@ void compile_functions(Ctx16& c) {
     for (const auto& [seg, names] : c.by_segment) {
         const functions::Compiled& done = compiled[i++];
         for (const auto& [name, stem] : done.stems) c.stems[name] = std::format("s{:02d}/{}", seg, stem);
-        for (const auto& [name, why] : done.dropped) b.rejected.insert_or_assign(name, why);
+        for (const auto& [name, why] : done.dropped) {
+            b.rejected.insert_or_assign(name, why);
+            if (done.stems.contains(name)) continue;
+            // (its own first lines do not compile either: a stand-in with the header's declaration. The original's instructions take the place of
+            // a function that has an object, and a call of one that has none cannot be linked)
+            const std::optional<std::string> text = stand_in_from_header(c.mheader, "_" + name);
+            const std::string file = std::format("f{:04d}", std::ranges::find(names, name) - names.begin());
+            if (text && c.builder().compile(c.cc, c.flags_for(seg), c.folder / std::format("s{:02d}", seg), file, *text).empty())
+                c.stems[name] = std::format("s{:02d}/{}", seg, file);
+        }
     }
     fs::write_text(c.folder / "m.h", c.mheader);   // for what is compiled beside the functions
     if (env::flag("CB_L2CC_MEASURE")) measure_through_l2(c);
@@ -1170,6 +1181,7 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     source_form::Input in;
     in.build_folder = c.folder;
     in.module = b.name;
+    in.own_front = own_front::wanted();
     const std::string linked = fs::read_text(c.folder / "m.lnk");
     for (std::string_view line : text::lines(linked)) in.link_lines.emplace_back(line);
     in.made = [&c](const stdfs::path& object) { return c.builder().made(object); };
@@ -1216,8 +1228,10 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     in.local_types = c.m.local_types;
     in.import_sdk = c.m.import_sdk;
     // the SDK's structures, as OpenWatcom's 16-bit windows.h declares them
-    if (const stdfs::path h = c.services.open_watcom.root() / "h" / "win" / "win16.h"; stdfs::is_regular_file(h))
-        in.sdk_structures = source_form::sdk_structures(fs::read_text(h));
+    // (without its folder, the one CodeBreaker carries)
+    stdfs::path windows_h = c.services.open_watcom.root() / "h" / "win" / "win16.h";
+    if (!stdfs::is_regular_file(windows_h)) windows_h = symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root()) / "win" / "win16.h";
+    if (stdfs::is_regular_file(windows_h)) in.sdk_structures = source_form::sdk_structures(fs::read_text(windows_h));
     in.pascal_imports = c.m.pascal_imports;
     const source_form::SourceForm form = source_form::write(in);
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)
@@ -1370,7 +1384,18 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
                     if (const auto text = c.texts.find(name); text != c.texts.end() && reads_code_data(text->second, seg)) b.code_data_readers[n].insert(name);
         }
     }
-    const Assembler assembler(s, c.wasm, env, folder);
+    const Assembler assembler(s, c.wasm, env, folder, own_front::wanted());   // (with our own front end, our own assembler)
+    // What the build writes in assembly itself.
+    const auto assemble_part = [&](const std::string& stem, const std::string& text) -> ToolRun {
+        if (assembler.own()) {
+            const Assembler::Result r = assembler.assemble(stem, text);
+            return {r.code, r.message, {}};
+        }
+        fs::write_text(folder / (stem + ".asm"), text);
+        ToolRun r = run_tool(c.wasm, {"-q", "-fo=" + stem + ".obj", stem + ".asm"}, folder, env, std::chrono::minutes(10));
+        if (r.code == 0) c.builder().note_made(folder / (stem + ".obj"), {fs::to_text(c.wasm.stem()), {"-q"}, stem + ".asm", text, folder});
+        return r;
+    };
     const ReadInPlaceFn read_in_place = [&](std::uint32_t seg, const CodeDataInPlace& layout) -> std::optional<std::map<std::string, std::string>> {
         for (const auto& [name, text] : c.texts) {   // (C of another segment has the other layout)
             const auto own = c.segment_of.find(name);
@@ -1440,7 +1465,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         if (header.flags & 0x0008) lines.push_back("option protmode");
         if (!(header.flags & 0x0300)) lines.push_back("option noapptype");
     }
-    lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win16)));   // lib286/win: the real library, not the stub above it
+    if (!own_front::wanted()) lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win16)));   // lib286/win: the real library, not the stub above it
     const std::uint32_t cs = header.cs_ip >> 16, ip = header.cs_ip & 0xFFFF;
     const auto entry = cs != 0 ? c.at.find(Place{cs, ip}) : c.at.end();
     const bool entry_rebuilt = entry != c.at.end() && c.publics.contains(entry->second);
@@ -1483,10 +1508,8 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const std::string routines = self_loading && !c.by_segment.empty() ? ct::interrupt_routines(vectors, std::format("CODE{}", c.by_segment.rbegin()->first), "MCODE")
                                                                                      : ct::interrupt_routines(vectors);
         interrupts_last = self_loading;
-        fs::write_text(folder / "interrupts.asm", routines);
-        const ToolRun r = run_tool(c.wasm, {"-q", "-fo=interrupts.obj", "interrupts.asm"}, folder, env, std::chrono::minutes(10));
+        const ToolRun r = assemble_part("interrupts", routines);
         if (r.code == 0) {
-            c.builder().note_made(folder / "interrupts.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "interrupts.asm", routines, folder});
             if (!interrupts_last) lines.push_back("file interrupts.obj");
         } else {
             b.error = "the interrupt routines: " + trimmed_tail(!r.out.empty() ? r.out : r.err, 200);
@@ -1650,9 +1673,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         }
         src.push_back("end");
         src.push_back("");
-        fs::write_text(folder / "constants.asm", text::join(src, "\n"));
-        if (run_tool(c.wasm, {"-q", "-fo=constants.obj", "constants.asm"}, folder, env, std::chrono::minutes(10)).code == 0) {
-            c.builder().note_made(folder / "constants.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "constants.asm", text::join(src, "\n"), folder});
+        if (assemble_part("constants", text::join(src, "\n")).code == 0) {
             lines.push_back("file constants.obj");
         } else {
             constants.clear();
@@ -1667,9 +1688,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         std::string src = "; the emulator's fix-ups: the values are the loader's to add\n";
         for (const char* name : {"FIARQQ", "FISRQQ", "FICRQQ", "FIERQQ", "FIDRQQ", "FIWRQQ"}) src += std::format("public {0}\n{0} equ 0\n", name);
         src += "end\n";
-        fs::write_text(folder / "emulator.asm", src);
-        if (run_tool(c.wasm, {"-q", "-fo=emulator.obj", "emulator.asm"}, folder, env, std::chrono::minutes(10)).code == 0) {
-            c.builder().note_made(folder / "emulator.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "emulator.asm", src, folder});
+        if (assemble_part("emulator", src).code == 0) {
             lines.push_back("file emulator.obj");
         }
     }
@@ -1741,7 +1760,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             }
         }
     }
-    lines.push_back("library clibm.lib");
+    if (!own_front::wanted()) lines.push_back("library clibm.lib");   // (else every routine our code calls is among ours)
     const auto stand_in = [&](const std::string& symbol) { return stand_in_from_header(c.mheader, symbol); };
     const auto compile_extra = [&](const std::string& stem, const std::string& text) { return c.extra(stem, text); };
     std::optional<stdfs::path> image = link_resolving(b, *services_.builder, wlink, env, folder, lines, stand_in, compile_extra);
@@ -1865,9 +1884,11 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         for (const auto& [name, published] : b.publics) symbols.insert(published.symbol);
         const std::vector<std::string> names = names_without_place(read_text_lossy(folder / "m.map"), symbols);
         if (!names.empty()) b.left_out.push_back(std::format("A PLACE FOR {} OF ITS NAMES (0000:0000 in the image): {}", names.size(), text::join(names, ", ")));
-        const std::vector<std::string> numbers = numbers_of_moved(b.kept_numbers, read_text_lossy(folder / "m.map"));
-        if (!numbers.empty()) b.left_out.push_back(std::format("THE NEW PLACE OF THE FUNCTION IN {} FAR ADDRESSES KEPT AS NUMBERS: {}", numbers.size(), text::join(numbers, ", ")));
     }
+    std::error_code map_error;
+    b.moved_numbers.clear();   // (a module is made in rounds: the last one's count)
+    if (image && !b.kept_numbers.empty() && stdfs::is_regular_file(folder / "m.map", map_error))
+        b.moved_numbers = numbers_of_moved(b.kept_numbers, read_text_lossy(folder / "m.map"));
     if (image && b.data_error.empty()) {   // is the data where the code expects it?
         std::string map_text;
         std::error_code ec;

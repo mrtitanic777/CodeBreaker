@@ -2,6 +2,9 @@
 // try block with three handlers -- std::invalid_argument, std::exception and Fault, each by reference -- and nothing else catches.
 #include "symbols/cpp_eh.hpp"
 
+#include <algorithm>
+#include <set>
+
 #include "core/testing.hpp"
 
 namespace eh = cb::symbols::cpp_eh;
@@ -26,7 +29,31 @@ CB_TEST("symbols.cpp_eh.the_try_blocks_and_handlers_of_a_32_bit_program_are_read
     }
 });
 
+CB_TEST("symbols.cpp_eh.the_pieces_that_clean_up_after_an_exception_are_the_unwind_maps_actions", [] {
+    const cb::formats::pe::Image image = cb::formats::pe::Image::open(cb::testing::data_path("decompile/testdata/native_cpp/errors_x86_Od.exe"));
+    const std::set<std::uint64_t> pieces = eh::x86::cleanups(image);
+    CB_CHECK(!pieces.empty());
+    // none is a handler, and each is in the code
+    for (const eh::Function& f : eh::x86::find(image).functions)
+        for (const eh::TryBlock& t : f.tries)
+            for (const eh::Handler& h : t.handlers) CB_CHECK(!pieces.contains(h.handler));
+    for (const std::uint64_t at : pieces) {
+        const auto sections = image.sections();
+        const std::uint64_t rva = at - image.header().image_base;
+        CB_CHECK(std::ranges::any_of(sections, [&](const auto& s) { return s.is_code() && rva >= s.virtual_address && rva < s.virtual_address + s.virtual_size; }));
+    }
+});
+
+CB_TEST("symbols.cpp_eh.a_clean_up_piece_says_which_destructor_it_jumps_to", [] {
+    const cb::formats::pe::Image image = cb::formats::pe::Image::open(cb::testing::data_path("decompile/testdata/native_cpp/errors_x86_Od.exe"));
+    const std::set<std::uint64_t> pieces = eh::x86::cleanups(image);
+    const std::map<std::uint64_t, std::uint64_t> destructors = eh::x86::destructors(image);
+    CB_CHECK(!destructors.empty());
+    for (const auto& [piece, to] : destructors) CB_CHECK(pieces.contains(piece) && !pieces.contains(to));
+});
+
 CB_TEST("symbols.cpp_eh.a_program_that_is_not_32_bit_x86_has_none", [] {
+    CB_CHECK(eh::x86::cleanups(cb::formats::pe::Image::open(cb::testing::data_path("symbols/testdata/x64_classes/shapes.exe"))).empty());
     CB_CHECK(eh::x86::find(cb::formats::pe::Image::open(cb::testing::data_path("symbols/testdata/x64_classes/shapes.exe"))).functions.empty());
 });
 

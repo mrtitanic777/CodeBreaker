@@ -20,6 +20,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "build/module.hpp"
@@ -51,6 +52,31 @@ std::string masm_line(std::string_view line);
 // The build's header (m.h) as Microsoft's compiler takes it: `imports` are the C names of the functions other modules have. A C++ method, which
 // OpenWatcom is told of by a `#pragma aux`, is a __fastcall whose second argument, the one in EDX, means nothing.
 std::string header_for(std::string_view header, const std::set<std::string>& imports, bool has_int64);
+// The text of a C file that defines a function, its heading as `header` (the build's, with its pragmas) says it takes its arguments.
+std::string function_for(std::string_view text, std::string_view header);
+// A C file whose functions the compiler puts in the code section `section`.
+std::string in_section(std::string_view text, std::string_view section);
+// An object whose section `section` is code, as the compiler marks one: MASM 6.11 marks every segment but its own .CODE as data, and the linker
+// makes two sections of one name that are not alike.
+Bytes marked_as_code(Bytes object, std::string_view section);
+// Whether the function a C file defines is declared with a result and has a `return;` without one: what the original left in EAX there, its C
+// does not say. It is right only by what the compiler it was checked with happens to leave there.
+bool leaves_out_its_result(std::string_view text);
+
+// The module and the function (a name or a number) of an import as the linker's list says them: `'WINSPOOL.DRV'.'ClosePrinter'`, `'KERNEL32'.35`.
+std::pair<std::string, std::string> imported_from(std::string_view s);
+
+// An export: its number, its name ("" = by number alone) and the symbol it is.
+struct Exported {
+    std::uint32_t ordinal = 0;
+    std::string name, symbol;
+};
+// The .DEF's lines for them. Microsoft's linker takes two lines with one name for one export, so numbers that share a function each get a name
+// (KERNEL32's 1 to 9). A name with an @ is written with a $, and noted in `linked_as`: {as written: the name}.
+std::vector<std::string> export_lines(const std::vector<Exported>& exports, std::map<std::string, std::string>& linked_as);
+
+// The C of a variable all processes share, when a module has others too: in a section of its own (`CBSHARED`). Any other text comes back as it is.
+std::string shared_apart(std::string_view definition);
 
 // The names in each piece the assembly source is cut into for the linker, one source each. A function whose instructions run on into the
 // next one (`mov cl, 10` before the body that several share) is one piece with it: the linker fills up between pieces, and the filling would run.
@@ -87,6 +113,7 @@ struct Made {
     std::size_t resources = 0, resources_same = 0;
     std::vector<std::string> notes;
     std::vector<std::string> kept_c, refused_c;          // the functions whose C the compiler took, and those whose it did not
+    std::vector<std::string> without_result;             // not given to it: their C leaves out their result (leaves_out_its_result)
     std::vector<std::string> problems;                   // what kept it from linking
     std::vector<std::string> assembled_different;        // pieces whose bytes MASM wrote otherwise
     std::string report(const Tools& tools) const;

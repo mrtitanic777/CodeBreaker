@@ -4,6 +4,7 @@
 #include <map>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #include "build/front/object_file.hpp"
 
@@ -176,6 +177,17 @@ private:
         if (file_.is_32) Record(RecordType::Group).index(name_number("FLAT")).write(out_);
     }
 
+    // The symbols that something in this file refers to, or that stand in for another.
+    std::vector<bool> needed_symbols() const {
+        std::vector<bool> out(file_.symbols.size());
+        for (const ObjectFile::Section& s : file_.sections)
+            for (const ObjectFile::Reference& r : s.references)
+                if (r.symbol >= 0) out[static_cast<std::size_t>(r.symbol)] = true;
+        for (const ObjectFile::Symbol& s : file_.symbols)
+            if (s.kind == ObjectFile::Symbol::Kind::External && s.stand_in >= 0) out[static_cast<std::size_t>(s.stand_in)] = true;
+        return out;
+    }
+
     void externals() {
         external_.assign(file_.symbols.size(), 0);
         unsigned next = 1;
@@ -202,10 +214,12 @@ private:
             c.write(out_);
             external_[i] = next++;
         }
-        // What the linker keeps once is reached through its name in this file too.
+        // What the linker keeps once is reached through its name in this file too. In 16 bits only what is needed is named,
+        // as Visual C++ 1.52c does it: LINK leaves out a function that nobody needs unless its own file names it here.
+        const std::vector<bool> needed = needed_symbols();
         Record common(RecordType::CommonExternals);
         for (std::size_t i = 0; i < file_.symbols.size(); ++i) {
-            if (!is_common(file_.symbols[i])) continue;
+            if (!is_common(file_.symbols[i]) || (!file_.is_32 && !needed[i])) continue;
             if (common.length() + 4 > kMostData) {
                 common.write(out_);
                 common = Record(RecordType::CommonExternals);
@@ -337,15 +351,18 @@ private:
 
     void lines(int number, const ObjectFile::Section& s) {
         for (std::size_t at = 0; at < s.lines.size();) {
+            const std::uint32_t file = s.lines[at].file;
+            if (std::exchange(last_file_, file) != file) Record(RecordType::Header).name(file_.source_of(s.lines[at])).write(out_);
             Record r(wide(s.is_common ? RecordType::CommonLines : RecordType::Lines));
             if (s.is_common) r.byte(at == 0 ? 0 : 1).index(name_number(name_in(number).name));
             else r.index(0).index(segment_[static_cast<std::size_t>(number)]);
-            for (; at < s.lines.size() && r.length() < kMostData; ++at) r.word(s.lines[at].line).offset(s.lines[at].at, file_.is_32);
+            for (; at < s.lines.size() && s.lines[at].file == file && r.length() < kMostData; ++at) r.word(s.lines[at].line).offset(s.lines[at].at, file_.is_32);
             r.write(out_);
         }
     }
 
     const ObjectFile& file_;
+    std::uint32_t last_file_ = 0;           // the one that the lines written last are of
     std::vector<std::uint8_t> out_;
     std::map<std::string, unsigned> names_;
     std::vector<std::string> in_order_;

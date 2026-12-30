@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -10,13 +12,16 @@
 
 #include "build/codegen16/codegen16.hpp"
 #include "build/codegen32/codegen32.hpp"
+#include "build/front/assembly_call.hpp"
 #include "build/front/compile.hpp"
 #include "build/front/cplusplus/cplusplus.hpp"
 #include "build/front/librarian.hpp"
 #include "build/front/link_line.hpp"
 #include "build/tool_files.hpp"
 #include "core/env.hpp"
+#include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/process.hpp"
 
 namespace cb::build::tools {
 namespace {
@@ -39,6 +44,26 @@ std::vector<std::string> folders_of(std::string_view all) {
     return out;
 }
 
+// MASM as the caller has it, in one of the folders of PATH: masm.exe, or else ml.exe.
+std::optional<std::pair<int, std::string>> assemble_in(const std::filesystem::path& folder, const Environment& variables, const std::vector<std::string>& arguments) {
+    for (const bool is_ml : {false, true}) {
+        std::vector<std::string> all = is_ml ? front::ml_arguments(arguments) : arguments;
+        all.insert(all.begin(), is_ml ? "ml.exe" : "masm.exe");
+        try {
+            process::ProcessSpec started;
+            started.argv = std::move(all);
+            started.cwd = folder;
+            started.env = variables;
+            started.err = process::Capture::Merge;
+            const process::ProcessResult done = process::run(started);
+            return std::pair(static_cast<int>(done.exit_code), std::string(done.out.begin(), done.out.end()));
+        } catch (const ToolError&) {
+            // (it is not there)
+        }
+    }
+    return std::nullopt;
+}
+
 front::Host host_in(const std::filesystem::path& folder, const Environment& variables) {
     front::Host host;
     host.read = [folder](const std::string& name) -> std::optional<std::string> {
@@ -49,6 +74,12 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
         if (!file) return std::nullopt;
         return std::string(std::istreambuf_iterator<char>(file), {});
     };
+    host.changed = [folder](const std::string& name) -> std::optional<std::time_t> {
+        std::error_code error;
+        const auto when = std::filesystem::last_write_time(folder / name, error);
+        constexpr std::int64_t kTicks = 10'000'000;      // (of a second)
+        return error ? std::nullopt : std::optional(static_cast<std::time_t>(fs::kept_time(when) / kTicks));
+    };
     host.write = [folder](const std::string& name, const std::vector<std::uint8_t>& bytes) {
         std::ofstream file(folder / name, std::ios::binary);
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -58,6 +89,7 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
         std::error_code error;
         std::filesystem::remove(folder / name, error);
     };
+    host.assemble = [folder, variables](const std::vector<std::string>& arguments) { return assemble_in(folder, variables, arguments); };
     host.standard_folders = folders_of(value_of(variables, "INCLUDE"));
     host.library_folders = folders_of(value_of(variables, "LIB"));
     host.link = [folder](const std::vector<std::string>& directives, const std::vector<std::pair<std::string, std::vector<std::uint8_t>>>& more) {
@@ -76,8 +108,10 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
         if (!made.fault.empty() && env::flag("CB_OWN_CODE_WHY")) std::fprintf(stderr, "the function of line %d: %s\n", f.line, made.fault.c_str());
         return made;
     };
-    host.generators_32.optimizing = [](codegen16::Function& f) { return codegen32::generate(f); };
+    // (CB_OWN_CODE_WHOLE=1: every function by the generator that takes them all, to test it)
+    if (value_of(variables, "CB_OWN_CODE_WHOLE") != "1") host.generators_32.optimizing = [](codegen16::Function& f) { return codegen32::generate(f); };
     host.generators_32.whole = [](codegen32::whole::Function& f) { return codegen32::whole::generate(f); };
+    host.generators_32.is_whole_better = [](codegen32::whole::Function& f) { return codegen32::whole::is_better_in_loops(f); };
     host.cpp = [](front::Unit& u, const std::string& source) { return front::cplusplus::make_cpp_parts(u, source); };
     return host;
 }
@@ -103,5 +137,7 @@ Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::file
 }
 
 Run library_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder) { return run_of(front::run_librarian(arguments, machine_of(bits), host_in(folder, {}))); }
+
+Run import_library_c(const std::vector<std::string>& arguments, const std::filesystem::path& folder) { return run_of(front::run_import_librarian16(arguments, host_in(folder, {}))); }
 
 }  // namespace cb::build::tools

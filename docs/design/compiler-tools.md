@@ -2,7 +2,7 @@
 
 # Compiler tools
 
-CodeBreaker makes programs without any other compiler installed: an assembler, two C compilers and a linker are inside its kernel, `Core.dll`.
+CodeBreaker makes programs without any other compiler installed: two assemblers, two C compilers and a linker are inside its kernel, `Core.dll`.
 This page says what each one is, where its source came from, how it is checked, and what it cannot do.
 
 ## At a glance
@@ -11,30 +11,32 @@ This page says what each one is, where its source came from, how it is checked, 
 |---|---|---|---|
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
 | x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
+| x86masm | Assemble files as OpenWatcom's `wasm` does | The same objects as `wasm.exe` for 5,535 files that builds wrote | Used only with `CB_OWN_FRONT=1` |
 | x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
-| WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link` and `lib` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
+| WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib`, `implib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
 
-**Jump to:** [The three engines](#the-three-engines) · [x86asm](#x86asm-the-assembler) · [x86link](#x86link-the-linker) ·
-[x86cc](#x86cc-the-c-compilers) · [WinCompiler](#wincompiler) · [Compiling from L2](#compiling-from-l2) · [Limits](#limits)
+**Jump to:** [The engines](#the-engines) · [x86asm](#x86asm-the-assembler) · [x86link](#x86link-the-linker) ·
+[x86masm](#x86masm-the-assembler-for-open-watcoms-files) · [x86cc](#x86cc-the-c-compilers) · [WinCompiler](#wincompiler) · [Compiling from L2](#compiling-from-l2) · [Limits](#limits)
 
-## The three engines
+## The engines
 
-x86asm, x86link and x86cc each copy a tool whose behaviour was the standard for CodeBreaker's output. Builds are compared byte for byte with the original
+x86asm, x86link, x86masm and x86cc each copy a tool whose behaviour was the standard for CodeBreaker's output. Builds are compared byte for byte with the original
 programs they rebuild, so "a valid program" is not enough: the engine has to make every choice the old tool made.
 
 | Engine | Where its source came from | Licence of that source |
 |---|---|---|
 | x86asm | A C++ port of NASM 3.02's files, one module per NASM file, plus CodeBreaker's MASM-compatible mode | NASM's, BSD-2-Clause (`kernel/Core.Assembler/src/x86asm/LICENSE.txt`) |
 | x86link | OpenWatcom's own `wlink` source and the support libraries it uses, then made typed C++ | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86link/LICENSE.txt`) |
+| x86masm | OpenWatcom's own `wasm` source, made typed C++ | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86masm/LICENSE.txt`) |
 | x86cc | OpenWatcom's own `wcc` and `wcc386` source, built as libraries | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86cc/LICENSE.txt`) |
 
-The complete source of the two OpenWatcom engines, with CodeBreaker's changes, is in their folders above; each has an
+The complete source of the three OpenWatcom engines, with CodeBreaker's changes, is in their folders above; each has an
 `OPEN_WATCOM.md` notice. They came from CodeBreaker's fork of OpenWatcom v2
 (<https://github.com/mrtitanic777/open-watcom-v2>, branch `codebreaker`, itself from
 <https://github.com/open-watcom/open-watcom-v2>). Every change is in the Git history of those folders and of the fork.
 
-All three run inside the program, with no process of their own, and a run's state is one object. x86asm runs wholly in memory and
+All run inside the program, with no process of their own, and a run's state is one object. x86asm runs wholly in memory and
 several runs can go at once. x86cc and x86link work in a folder given to each run, and several of their runs can go at once too,
 each on its own thread. Both also take files in memory: a 32-bit build, and the build each check makes, gives them its sources and
 objects that way, because a virus scanner spent more time on those thousands of small files than the compiler did. `CB_BUILD_FILES=1` writes them
@@ -46,7 +48,7 @@ codebreaker compile SOURCE.c [--target i86|i386]
 codebreaker link <wlink's arguments>
 ```
 
-`codebreaker cl`, `link` and `lib` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
+`codebreaker cl`, `link`, `lib`, `implib` and `rc` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
 Any other caller that names `wlink`, `wcc` or `wcc386` is answered in-process. `CB_WLINK=exe` and `CB_WCC=exe` start the real
 programs instead.
@@ -86,6 +88,12 @@ choices, multi-pass jump sizing, record order in OMF and COFF objects).
 - **Instruction cases:** about 15,000 encodings (`encode_cases.inc`, `encode_masm_cases.inc`).
 - **NASM's own MASM-mode tests:** 85 fixtures and golden bytes in `subsystems/Build/tests/testdata/masm`.
 
+**For 16-bit pieces** (`subsystems/Toolchain/src/asm/own_assembler.cpp`, `codebreaker assemble FILE --target i86`): the module builds write
+their pieces in MASM's words with segments, `assume`, `extrn` and `dup`. It turns those lines into what x86asm reads, asks for the encoding
+that MASM and `wasm` take where two exist, and joins the two halves of a far address into one relocation. All 1,874 pieces of eight Windows
+modules came out with `wasm`'s bytes and relocations. The records of the objects are not always the same: `wasm` also lists outside names
+that nothing uses.
+
 The Python scripts that once made the generated tables cannot run again (their NASM inputs are gone); they are kept at tag v3.0.0
 in `docs/history/x86asm-generators`.
 
@@ -97,7 +105,7 @@ the lane kit, the VxD and DOS writers).
 | Output | `system` or `format` | Inputs |
 |---|---|---|
 | DOS `.exe`, `.com` | `format dos`, `format dos com` | OMF from `wcc` and `wasm`, OpenWatcom's 16-bit C library |
-| Win16 NE | `system windows`, `system windows dll` | OMF, import libraries, `export`/`import`, resources from `wrc` |
+| Win16 NE | `system windows`, `system windows dll` | OMF, import libraries, `export`/`import`, resources from `wrc` or our own compiler |
 | Win32 PE | `system nt`, `system nt_dll`, `format windows nt` | OMF from `wcc386`, import libraries |
 | VxD LE | `format windows vxd [virtdevice]` | OMF from `wasm` |
 
@@ -138,11 +146,15 @@ The following options make a link look like Microsoft's LINK had made it. WinCom
 
 | Option | Bits | What it does |
 |---|---|---|
-| `likelink32` | 32 | Names, order and header of the sections as LINK 2.50's; data without a value in `.bss`; a jump only for imported functions that are called by their own name; exports numbered in the order of their names; C++ exports found by their plain names; a function that the program and a DLL both define keeps both, the DLL's reached through its address; a library that is not there is always an error |
-| `unusedcomdats` | 32 | Leaves out functions and data that nothing refers to, where the compiler put each apart (LINK's `/OPT:REF`) |
+| `likelink32` | 32 | Names, order and header of the sections as LINK 2.50's; data without a value in `.bss`; a jump only for imported functions that are called by their own name; exports numbered in the order of their names; C++ exports found by their plain names; a function that the program and a DLL both define keeps both, the DLL's reached through its address; a library that is not there is always an error; the list of `impfile` has a line of its own form for each export; with `format windows vxd`, the header and the objects as LINK's `/VXD` |
+| `unusedcomdats` | both | Leaves out functions and data that nothing refers to, where the compiler put each apart (LINK's `/OPT:REF`). With `likelink` (16 bits) it is LINK 5.60's rule: what no object names as an external one goes. With `likelink32` a variable without a value goes too |
 | `onedefinition` | 32 | Says which module had a name first when it is defined twice |
 | `leaveoutlib='NAME'` | 32 | Does not take this library though an object asks for it |
 | `sectionflags='NAME:HEX'` | 32 | Keeps a section of the objects apart and gives it these flags |
+| `mergesection='A:B'` | 32 | Puts one section into another (LINK's `/MERGE`) |
+| `firstcomdat='SYMBOL'` | 32 | This function stands before the others; given once for each, in their order (`/ORDER`) |
+| `headercomment='TEXT'` | 32 | A text behind the table of sections (`/COMMENT`) |
+| `noobjectexports` | 32 | The exports that objects ask for are ignored (a `.exp` file says them all) |
 | `rdata` | 32 | Data that is only read gets a section of its own |
 | `likelink` | 16 | Libraries' modules in the library's order, COMMON segments whole, true lengths of segments, offsets within the module written in |
 | `upperexports` | 16 | Exported names in upper case, numbered as LINK numbers them |
@@ -166,6 +178,21 @@ once per process.
 Two bugs of `wlink.exe` itself: `debug watcom` (every format) and `option incremental` (11 formats) crash it. The typed linker is
 meant to report them as errors; whether it does is not recorded. Two deliberate differences: every command source is read whole, and
 a link given no command reads an empty one (`wlink` read the host's command line).
+
+## x86masm: the assembler for Open Watcom's files
+
+`kernel/Core.BuildTools/src/build/x86masm`. The builds of DOS programs, drivers (VxD) and 32-bit modules write some pieces in the
+language of OpenWatcom's assembler. With `CB_OWN_FRONT=1` any caller that names `wasm` is answered inside the program, and with
+`CB_WASM=exe` the real one is started again. Without `CB_OWN_FRONT` nothing changes: `wasm.exe` is started.
+
+It takes `wasm`'s arguments and gives its messages, with their numbers, and its exit code, which is the number of errors. Options come from the
+command line alone: neither `@file` nor the variable `WASM` is read. C++ code calls `build::tools::assemble`, other programs
+`BdRunOwnTool` with `CB_ASSEMBLER_X86` (`CbBuild.h`); sources and objects may be in memory.
+
+The compilers of x86cc have an assembler of their own for `_asm`, made from the same source with other parts left out. The two share the
+table of instructions and some of the messages, and nothing else (`OPEN_WATCOM.md` says why). x86asm is another assembler again: NASM's.
+
+**Proof.** The objects are compared byte for byte with `wasm.exe`'s, together with messages and exit codes.
 
 ## x86cc: the C compilers
 
@@ -290,7 +317,7 @@ nor Visual Studio: the program uses only `kernel32.dll`, and `--c` writes it as 
 
 1. `Language.Swift` reads the source and works out every type. A generic function is made once for each set of types it is used with.
 2. The typed program becomes a C-shaped L2 unit, and that C text (`backends/c_l2`).
-3. x86cc compiles it with `config/swift/runtime.c`, and x86link links them (`build/swift_program.hpp`).
+3. WinCompiler (`codebreaker cl`) compiles it with `config/swift/runtime.c`, and x86link links them (`build/swift_program.hpp`).
 
 Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say what it did not let go of; the tests require nothing.
 
@@ -303,11 +330,11 @@ Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say wha
 
 ## Limits
 
-- x86link and x86cc run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm
+- x86link, x86cc and x86masm run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm
   makes the same files on another system is not recorded.
 - x86asm's captured cases are local files outside the repository and cannot be captured again.
-- `wasm`, OpenWatcom's assembler, is still started by the DOS, VxD and Win16 builds. x86asm's MASM mode largely overlaps its dialect
-  and could replace it after proof; not started.
+- `wasm`, OpenWatcom's assembler, is still started by the DOS and VxD builds, and by the Win16 builds unless `CB_OWN_FRONT=1` is set. With it, x86asm
+  assembles the pieces of a Win16 build (`own_assembler`, below); the DOS and VxD builds could follow after the same proof.
 - x86cc is still OpenWatcom's code. WinCompiler is CodeBreaker's own, and module builds use it only when a variable asks for it.
 - The L2 compile declines what it cannot lower (macros it does not read: `?:`, `sizeof`, `#`, strings) and uses the text path. Line
   numbers (`-d1` and up) are not lowered.

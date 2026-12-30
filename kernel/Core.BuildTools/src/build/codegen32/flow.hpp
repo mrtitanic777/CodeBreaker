@@ -37,6 +37,8 @@ struct Block {
 
 // The blocks in the order of the code, with what is wanted at their ends.
 std::vector<Block> blocks_of(const std::vector<Ins>& code, std::size_t registers, int labels);
+// Whether something looks at the flags as they are after instruction `at`, past labels and on both ways of a jump.
+bool flags_wanted_after(const std::vector<Ins>& code, std::size_t at);
 // Takes one instruction back: what is wanted before it, given what is after.
 void step_back(const Ins& i, RegisterSet& live);
 

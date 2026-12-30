@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "build/front/command_line.hpp"
+#include "build/front/dll_exports.hpp"
 #include "build/front/preprocessor.hpp"
 
 namespace cb::build::front {
@@ -15,11 +16,17 @@ namespace cb::build::front {
 struct LinkPlan {
     std::vector<std::string> directives;    // one a line
     std::string program;                    // the file that is made
-    std::string import_library;             // of a library with exports: made from what the linker lists in `import_list`
+    std::string import_library;             // of a library with exports: made from what the linker lists in `import_list` (link_exports.hpp)
     std::string import_list;
+    std::string exports_file;               // the .exp file that is made with it
+    DllExports exports;                     // both of them, but for the exports themselves
+    std::string used_exports;               // the .exp file that was among the objects: nothing of the three above is made
+    std::string differs;                    // a warning that comes when they were made
+    std::string order_file;                 // /ORDER
     std::vector<std::string> said;          // errors: nothing is linked
     std::vector<std::string> warnings;
     bool is_one_segment = false;            // a .com file: nothing in it may name a segment
+    bool has_debug_information = false;     // the linker puts it in; it is to be packed (code_view_packing.hpp)
     std::vector<std::pair<std::string, std::vector<std::uint8_t>>> files;       // more objects the directives name: in memory
 };
 
@@ -32,8 +39,7 @@ LinkPlan plan_link16(const CommandLine& command, const std::vector<std::string>&
 // The words of a definition file, line by line: "..." and '...' are one, `=` hangs on what stands beside it, and ; begins a comment.
 std::vector<std::vector<std::string>> lines_of_definitions(std::string_view text);
 
-// The library a program that uses a DLL is linked with, from the linker's list of its exports (lines ++'_name'.'file.dll'..'name').
-// Empty when there is no export.
-std::vector<std::uint8_t> import_library(std::string_view list, int version);
+// A definition file's DESCRIPTION: what stands between the first ' and the last, or all of the line up to a comment, " with it.
+std::string description_of(std::string_view definitions);
 
 }  // namespace cb::build::front

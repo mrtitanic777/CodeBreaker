@@ -25,6 +25,7 @@
 #include "decompile/c_text.hpp"
 #include "decompile/period16.hpp"
 #include "formats/omf.hpp"
+#include "toolchain/asm/own_assembler.hpp"
 
 namespace cb::build::functions {
 
@@ -277,6 +278,7 @@ const std::vector<std::string>& cflags32() {
         for (const std::string_view f : decompile::c_text::cflags()) out.emplace_back(f);
         if (with_wincompiler())
             for (const char* f : {"-4r", "-zmss", "-oilr", "-oh"}) out.emplace_back(f);
+        if (const auto version = env::get("CB_OWN_FRONT_VC"); version && own_front::wanted()) out.push_back("-vc=" + *version);
         return out;
     }();
     return flags;
@@ -615,13 +617,18 @@ CompileOutcome run_compile(const Compiler& cc, std::span<const std::string> cfla
 std::vector<std::string> run_never_set(const Compiler& cc, std::span<const std::string> cflags, const stdfs::path& outdir,
                                        std::string_view stem, std::string_view text) {
     static const Regex never_set(R"(W200: '(\w+)' has been referenced but never assigned a value)");
+    const std::string name = std::string(stem) + "_w.c";
+    write_source(outdir / name, std::string(kHeaderInclude) + std::string(text) + "\n");
+    if (own_front::takes(cc.exe)) {
+        std::vector<std::string> names = own_front::never_set(cc.exe, cflags, name, outdir, cc.env);
+        remove_quietly(outdir / name);
+        return names;
+    }
     std::vector<std::string> args;
     for (const std::string& f : cflags)
         if (!f.starts_with("-w")) args.push_back(f);
     args.push_back("-w2");
     args.push_back("-zs");
-    const std::string name = std::string(stem) + "_w.c";
-    write_source(outdir / name, std::string(kHeaderInclude) + std::string(text) + "\n");
     args.push_back(name);
     const process::ProcessResult r = run_tool(cc.exe, args, outdir, cc.env, std::chrono::minutes(10));
     remove_quietly(outdir / name);
@@ -1041,7 +1048,7 @@ std::vector<std::string> FunctionBuilder::never_set_kept(const Compiler& cc, std
     flags.push_back("-zs");
     std::optional<std::string> key;
     if (cache && header && !header->empty())
-        key = KeyBuilder().add("wcc-never-set").add(tool_inputs(cc, "WCC")).add(std::span<const std::string>(flags)).add(*header).add(text).finish();
+        key = KeyBuilder().add(own_front::takes(cc.exe) ? "own-never-set " + std::string(own_front::identity()) : std::string("wcc-never-set")).add(tool_inputs(cc, "WCC")).add(std::span<const std::string>(flags)).add(*header).add(text).finish();
     if (key) {
         if (const auto had = cache->get("never_set", *key)) {   // (the names come out of its warnings: the stem is not in them)
             std::vector<std::string> names;
@@ -1153,8 +1160,7 @@ struct ReleaseMemory {
 };
 
 void require_tool(const stdfs::path& exe, const char* what) {
-    std::error_code ec;
-    if (exe.empty() || !stdfs::exists(exe, ec)) throw UsageError(std::string(what) + " is not set up (settings.json: openwatcom)");
+    if (!toolchain::watcom::can_start(exe)) throw UsageError(std::string(what) + " is not set up (settings.json: openwatcom)");
 }
 
 bool contains_name(const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); }
@@ -1182,8 +1188,10 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     for (const auto& [n, image] : in.segments)   // other segments the code reads from
         data.push_back(std::format("uint1 __based(__segname(\"CODEBREAKER_SEGMENT_{0}\")) codebreaker_segment_{0}[] = {{\n{1}\n}};", n, chunked(image)));
     const std::string data_problem = compile(wcc, cflags16(), outdir, "data", text::join(data, "\n"));
-    std::vector<std::string> lines = {"system windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok",
-                                      "libpath " + fs::to_text(tools.lib_dir)};
+    // (with our own front end every routine our code calls is among ours, and the system is said here: wlink.lnk, which has it, is Open Watcom's)
+    const bool is_own = own_front::wanted();
+    std::vector<std::string> lines = {is_own ? "format windows dll" : "system windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok"};
+    lines.push_back(is_own ? "option stack=8k, heapsize=1k" : "libpath " + fs::to_text(tools.lib_dir));
     std::vector<std::pair<int, std::string>> images;   // (first in their segments: at offset 0)
     for (const auto& [seg, image] : in.code_image) {
         const std::string stem = std::format("image{:02}", seg);
@@ -1212,14 +1220,22 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
             if (assembled || compile(wcc, cflags16(), outdir, "longs", long_routines_source(wanted, true)).empty()) lines.push_back("file longs.obj");
         }
     }
-    lines.push_back("library clibm.lib");
+    if (!is_own) lines.push_back("library clibm.lib");
     // The link lines for the routines the interrupt helpers call, when the module's C takes an interrupt (the helpers
     // are in the header): without them a helper's call went to 0:0.
     if (!in.interrupts.empty() && tools.interrupt_routines) {
         write_source(outdir / "interrupts.asm", tools.interrupt_routines(in.interrupts));
-        const std::vector<std::string> args = {"-q", "-fo=interrupts.obj", "interrupts.asm"};
-        const process::ProcessResult r = run_tool(tools.wasm, args, outdir, wcc.env, kAssemblerTimeout);
-        if (r.exit_code == 0) lines.push_back("file interrupts.obj");
+        if (own_front::wanted()) {
+            const assembly::Assembled made = assembly::assemble_own(tools.interrupt_routines(in.interrupts), "interrupts.asm");
+            if (made.object) {
+                fs::write_file(outdir / "interrupts.obj", *made.object);
+                lines.push_back("file interrupts.obj");
+            }
+        } else {
+            const std::vector<std::string> args = {"-q", "-fo=interrupts.obj", "interrupts.asm"};
+            const process::ProcessResult r = run_tool(tools.wasm, args, outdir, wcc.env, kAssemblerTimeout);
+            if (r.exit_code == 0) lines.push_back("file interrupts.obj");
+        }
     }
     // a C name compiled as __stdcall with an open argument list is the symbol `_name`
     // (one declared __pascal, called in the SDK's order, is NAME: decompile/calls16)
@@ -1396,13 +1412,17 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
     Built32 built;
     built.objects = impl_->note_objects(outdir, stems, dropped, labels, gone);
     // undefsok: a call to a function that is not there is left unresolved (it then fails its test)
-    std::vector<std::string> lines = {"system nt_dll", "name m.dll", "option quiet", "option undefsok"};
+    std::vector<std::string> lines = {"name m.dll", "option quiet", "option undefsok"};
+    if (own_front::wanted()) lines.insert(lines.begin(), {"format windows nt dll", "runtime windows=4.0"});
+    else lines.insert(lines.begin(), "system nt_dll");   // (from Open Watcom's wlink.lnk: the same, with its libraries)
     lines.insert(lines.end(), tools.link_head.begin(), tools.link_head.end());
     for (const std::string& n : in.order)
         if (stems.contains(n)) lines.push_back("file " + stems.at(n) + ".obj");
-    for (const std::string& x : tools.runtime_lines)
-        if (!x.empty()) lines.push_back(x);
-    lines.push_back("library math387r.lib");   // sin, sqrt ... for a function that uses them
+    if (!own_front::wanted()) {   // (else the routines our code calls are ours: library_routines32)
+        for (const std::string& x : tools.runtime_lines)
+            if (!x.empty()) lines.push_back(x);
+        lines.push_back("library math387r.lib");   // sin, sqrt ... for a function that uses them
+    }
     std::set<std::string> seen;
     std::vector<std::string> exports;
     std::vector<std::string> lacking;   // ( the module's own functions its C calls and the build does not have)

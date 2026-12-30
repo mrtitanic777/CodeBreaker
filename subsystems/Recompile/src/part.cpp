@@ -1,11 +1,13 @@
 // part.cpp -- what Recompile brings to CodeBreaker: its commands and the files it understands (base/part.hpp).
 // cb-unity: alone (a program without parts must not link in what this one needs)
+#include <algorithm>
 #include <fstream>
 #include <utility>
 
 #include "base/config.hpp"
 #include "base/part.hpp"
 #include "core/fs.hpp"
+#include "core/text.hpp"
 #include "recompile/command.hpp"
 #include "recompile/sdk_import.hpp"
 #include "recompile/title.hpp"
@@ -16,6 +18,7 @@ namespace cb::parts {
 namespace stdfs = std::filesystem;
 using convert::NotConvertible;
 using convert::Plan;
+using convert::Compiled;
 using convert::Reporter;
 using convert::Route;
 using convert::State;
@@ -58,12 +61,12 @@ bool xbox360_title(const stdfs::path& input) {
 }
 
 // An Xbox 360 title as `convert --project` writes it: the whole program recompiled to C++ on CodeBreaker's Xbox 360 runtime, a project
-// with its Build- and Play- scripts and the title's files in assets/.
+// with its Build- and Play- scripts and the title's files in assets/; then the project is built where it lies.
 Route xbox360_route() {
     Route route;
     route.name = "xbox360-project";
     route.stages = {State::Opening, State::Translating};
-    route.weights = {{State::Opening, 10}, {State::Translating, 90}};
+    route.weights = {{State::Opening, 2}, {State::Translating, 20}, {State::Building, 75}};
     route.run = [](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
         r.enter(State::Opening);
         r.count(1, 1, fs::to_text(input.filename()));
@@ -71,12 +74,40 @@ Route xbox360_route() {
         const std::vector<std::string> args = {fs::to_text(input), "-o", fs::to_text(work)};
         std::string said;
         const int code = recompile::command::recompile_project(args, recompile::command::Environment{config::current()}, [&](std::string_view line) {
-            said += std::string(line) + "\n";
+            // (where the project is and its scripts: said of the folder it is written in before it moves to its own)
+            if (!line.starts_with("  -> ") && !line.starts_with("  build: ") && !line.starts_with("  play: ")) said += std::string(line) + "\n";
             r.count(0, 1, line);
         });
         r.check();
         if (code != 0) throw NotConvertible(said.empty() ? std::string("The Xbox 360 title could not be recompiled.") : said);
         r.note(said);
+    };
+    // A build that cannot be made or fails leaves the project, which is whole: the person is told, and can run its Build- script.
+    route.build = [](Reporter& r, const stdfs::path& out) {
+        r.compiled({Compiled::State::Stopped, {}, "The C++ project is complete: its Build- script goes on from where this stopped."});
+        r.count(0, 1, "setting up the build");
+        recompile::x360project::BuildProgress progress;
+        const recompile::x360project::BuildResult built =
+            recompile::command::build_project(out, recompile::command::Environment{config::current()}, [&](std::string_view line) {
+                r.check();
+                if (progress.read(line)) r.count(progress.done, std::max<std::size_t>(progress.total, 1), progress.detail);
+            });
+        if (built.ok) {
+            stdfs::path program, play;
+            for (const stdfs::directory_entry& entry : stdfs::directory_iterator(out)) {
+                const std::string file = fs::to_text(entry.path().filename());
+                if (!file.starts_with("Play-") || !file.ends_with(".bat")) continue;
+                play = entry.path().filename();
+                program = stdfs::path("build") / fs::from_text(file.substr(5, file.size() - 9) + ".exe");
+            }
+            r.compiled({Compiled::State::Built, program, "Ready to try: start " + fs::to_text(play) + ". It has not been run yet, and not every game plays through."});
+        } else if (built.no_tools) {
+            r.compiled({Compiled::State::NotTried, {}, built.why + " Then run the Build- script in the game's folder."});
+        } else {
+            const std::string words = built.first_error.empty() ? std::string("The compiler stopped without naming an error.")
+                                                                : "The first error: " + std::string(text::trim(built.first_error));
+            r.compiled({Compiled::State::Failed, {}, words + " (All it said is in reports/build.log.) The C++ project is complete: its Build- script tries again."});
+        }
     };
     return route;
 }
@@ -85,7 +116,7 @@ std::optional<Plan> claim_last(const convert::File& file) {
     if (!xbox360_title(file.path)) return std::nullopt;
     Plan plan;
     plan.what = file.format.empty() ? "Xbox 360 game" : file.format;
-    plan.language = "An Xbox 360 game: it comes back as a C++ project that builds and runs on a PC (Build- and Play- scripts beside it).";
+    plan.language = "An Xbox 360 game: it comes back as a C++ project for a PC and is compiled (Build- and Play- scripts beside it).";
     plan.route = xbox360_route();
     return plan;
 }

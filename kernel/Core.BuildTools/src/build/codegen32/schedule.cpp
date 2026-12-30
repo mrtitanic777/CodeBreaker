@@ -118,7 +118,7 @@ Pairs pairs_of(const Ins& i) {
         if (i.a.is_memory()) return Pairs::Never;
         break;
     case Mop::Call: case Mop::CallThrough: case Mop::Jump: case Mop::JumpIf: case Mop::JumpTable: return Pairs::Second;
-    case Mop::Shl: case Mop::Shr: case Mop::Sar: return i.b.is_immediate() ? Pairs::First : Pairs::Never;
+    case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rol: case Mop::Ror: return i.b.is_immediate() ? Pairs::First : Pairs::Never;
     case Mop::Adc: case Mop::Sbb: return Pairs::First;
     case Mop::Test:
         if (i.a.is_memory() || (i.b.is_immediate() && i.a.reg != EAX)) return Pairs::Never;
@@ -269,6 +269,7 @@ private:
             return 0;
         }
         if (adder.op == Mop::Push || is_reg(adder.a, ESP)) {
+            if (is_reg(reader.b, ESP)) return std::nullopt;      // (the address of an argument that is made in its place)
             if (adder.op != Mop::Push && ((adder.op != Mop::Add && adder.op != Mop::Sub) || !adder.b.is_number())) return std::nullopt;
             if (m->local < 0 || moves_stack(reader) || is_call(reader)) return std::nullopt;
             // (what is below the stack's end is no longer the function's own)
@@ -326,8 +327,9 @@ private:
             return change;
         }
         const Reg s = copy.b.reg;
+        if (s == ESP && r != EBP) return std::nullopt;      // (ESP may have moved since)
         if (to.is_register()) {
-            if (reader.op == Mop::Shl || reader.op == Mop::Shr || reader.op == Mop::Sar || reader.op == Mop::Div || reader.op == Mop::Idiv || reader.op == Mop::MovZero || reader.op == Mop::MovSign
+            if (is_shift(reader.op) || reader.op == Mop::Div || reader.op == Mop::Idiv || reader.op == Mop::MovZero || reader.op == Mop::MovSign
                 || to.high || (reader.size == 1 && (kWithBytes & bit(s)) == 0)) return std::nullopt;
         }
         return change;
@@ -743,7 +745,7 @@ private:
 };
 
 // Whether what the flags say at `at` is still asked for after it.
-bool flags_wanted_after(const std::vector<Ins>& code, std::size_t at) {
+bool flags_wanted_in_region(const std::vector<Ins>& code, std::size_t at) {
     for (std::size_t i = at + 1; i < code.size(); ++i) {
         const Effects e = effects_of(code[i]);
         if (e.reads_flags) return true;
@@ -773,7 +775,7 @@ void schedule(Unit& u) {
         // (what the run-time library is told of the state holds for all that comes after it and for nothing before)
         const Operand& to = next.ins.a;
         const bool is_state = to.is_memory() && to.local >= 0 && u.slots[static_cast<std::size_t>(to.local)].is_fixed;
-        next.last = ends_region(next.ins) || is_state || (items.size() >= kLongest && !flags_wanted_after(u.code, i));
+        next.last = ends_region(next.ins) || is_state || (items.size() >= kLongest && !flags_wanted_in_region(u.code, i));
         items.push_back(next);
         if (next.last) finish();
     }

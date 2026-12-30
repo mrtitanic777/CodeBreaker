@@ -12,6 +12,7 @@
 // See docs/development/cpp-guide.md, section 12.
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <string>
@@ -27,8 +28,14 @@ void set_level(Level l);
 bool set_level_by_name(std::string_view name);
 // Read CB_LOG and CB_LOG_TIME. Called once at startup by the application.
 void init_from_env();
-// Also write every line to this file (appending); an empty path stops.
-void set_file(const std::filesystem::path& p);
+// Also write to this file (appending), each line with its date, time and process: what stderr is given, warnings and errors whatever the
+// level, and what record() says. Several processes may share it. A file that would pass `max_bytes` (0: no limit) is first renamed to
+// old_file(p), in place of the one before, so the two together stay within about twice the limit. An empty path stops.
+void set_file(const std::filesystem::path& p, std::uint64_t max_bytes = 0);
+std::filesystem::path file();
+std::filesystem::path old_file(const std::filesystem::path& p);   // run.log -> run.old.log
+// Write to the file only (nothing without one): what happened, which nobody needs on the console.
+void record(std::string_view message);
 // Add a timestamp to each line.
 void set_timestamps(bool on);
 

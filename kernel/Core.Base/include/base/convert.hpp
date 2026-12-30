@@ -70,6 +70,15 @@ struct FunctionRecord {
     friend bool operator==(const FunctionRecord&, const FunctionRecord&) = default;
 };
 
+// Whether the source was compiled into a program again, for the person: every conversion says so (Outcome::compiled). A route that reports nothing did
+// not try.
+struct Compiled {
+    enum class State { NotTried, Built, Failed, Stopped };   // Stopped: the person cancelled while it was compiled
+    State state = State::NotTried;
+    std::filesystem::path program;   // Built: where it is in the output folder ("build/lz32.dll"); empty when it was not kept
+    std::string words;               // whole sentences. Built: whether it is ready to run, and what it needs. Else: why there is none, and what to do for one
+};
+
 // What a route tells the machine while it works.
 class Reporter {
 public:
@@ -82,6 +91,8 @@ public:
     virtual void check() = 0;
     // A sentence for the person about how the result was proved (it reaches Outcome::checked). Only the last one is kept.
     virtual void note(std::string_view) {}
+    // Whether the source was compiled again, and what came of it. Only the last one is kept.
+    virtual void compiled(Compiled) {}
     // A line of what is being produced right now, for the window's character stream (Progress::lines). The machine already streams the
     // source files a route writes into its staging folder; a route calls this only for output that never becomes a file.
     virtual void preview(std::string_view) {}
@@ -97,6 +108,7 @@ struct Route {
     std::map<State, double> weights;          // the share of the run a stage takes; those not named have the default (see default_weight)
     std::function<void(Reporter&, const std::filesystem::path& input, const std::filesystem::path& work)> run;
     // Set: the Building stage after Writing, run on the output folder once every file is in it (throws to fail the run).
+    // Cancelled while it runs, the run ends Done with the source: only the compile was stopped (Compiled::State::Stopped).
     std::function<void(Reporter&, const std::filesystem::path& out)> build;
 };
 

@@ -37,7 +37,7 @@ enum class Mop : std::uint8_t {
     Div, Idiv,        // EDX:EAX by a
     Cdq,
     ZeroEdx,          // EDX = 0, before Div
-    Shl, Shr, Sar,    // by b: a number or CL
+    Shl, Shr, Sar, Rol, Ror,    // by b: a number or CL
     MovZero, MovSign, // a = b, of `size` bytes, made wider without or with its sign
     Lea, Push,
     Call,             // of `symbol`
@@ -57,6 +57,7 @@ enum class Mop : std::uint8_t {
 enum class Condition : std::uint8_t {
     Overflow, NoOverflow, Below, AboveEqual, Equal, NotEqual, BelowEqual, Above, Sign, NoSign, Parity, NoParity, Less, GreaterEqual, LessEqual, Greater,
 };
+constexpr bool is_shift(Mop op) { return op == Mop::Shl || op == Mop::Shr || op == Mop::Sar || op == Mop::Rol || op == Mop::Ror; }
 constexpr Condition opposite(Condition c) { return static_cast<Condition>(static_cast<std::uint8_t>(c) ^ 1); }
 Condition condition_of(Relation r, bool with_sign);
 
@@ -95,6 +96,7 @@ struct Ins {
     RegSet changes = 0;             // Float: EAX, when it leaves a comparison in the flags by way of it. Raw: the registers it writes; none: not told, and it stays in the code of whole.cpp. Call: those besides EAX, ECX, EDX
     int pops = 0;                   // Return: the bytes of arguments it takes off the stack; Call, CallThrough: those the function called takes off
     std::vector<std::uint8_t> bytes;    // Raw, Float
+    bool is_assembly = false;       // Raw: written in assembly by the C itself. Its flags, ESI and EDI go on from one piece to the next
     struct Patch {                  // ... `size` of them: a number, or an address of `symbol`, `relative` to the byte behind it
         std::size_t at = 0;
         bool relative = false;
@@ -107,9 +109,16 @@ struct Ins {
     };
     std::vector<Patch> patches;
     int extension = 0;
-    bool written = false;           // a Jump that the C has as it is: it stays, if it goes to the next instruction too
+    bool written = false;           // a Jump or JumpIf of assembly: it stays as it is, if it goes to the next instruction too
     int part = 0;                   // which part of the function it is in; 0: none that is called
     int pushed = 0;                 // the bytes that are on the stack below the frame when it begins
+    struct Told {                   // for a debugger alone: no code depends on it, and two instructions are the same without it
+        int line = 0;               // of the source; 0: that of the one before
+        enum class Way : std::uint8_t { None, In, Out };
+        Way way = Way::None;        // it belongs to the way into the function, or out of it
+        friend bool operator==(const Told&, const Told&) { return true; }
+    };
+    Told told;
 
     // Whether they are the same instruction: every pass that asks goes by this, and everything said above counts, bytes and relocations too.
     friend bool operator==(const Ins&, const Ins&) = default;
@@ -142,6 +151,10 @@ bool may_fault(const Ins& i);
 void jump_to_last_calls(std::vector<Ins>& code, int Ins::* taken);
 
 MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, std::vector<std::uint32_t>* places = nullptr);
+// Those of `code` from `first` on that have no line yet get this one.
+void tell_line(std::vector<Ins>& code, std::size_t first, int line);
+// The ways out get the line of the function's end.
+void tell_end_line(std::vector<Ins>& code, int line);
 
 // The code as text, a line for each instruction: for finding faults.
 std::string text_of(const std::vector<Ins>& code);

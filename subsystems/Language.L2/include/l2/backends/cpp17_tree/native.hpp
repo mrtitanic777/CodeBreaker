@@ -24,6 +24,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "l2/ir.hpp"
@@ -43,6 +44,8 @@ struct Span {
 // they call it.
 struct Options {
     std::set<std::string> as_c, as_text;
+    bool before_1998 = false;   // the C++ that Visual C++ 2 and 4 read: (T)x casts, 0, int and unsigned int, no `override`, no member templates
+    int word = 8;               // the bytes of an argument a call through an untyped pointer is given: 4 in a 32-bit program
 };
 
 struct Output {
@@ -61,5 +64,9 @@ struct Output {
 // The units' declarations as one C++17 translation unit: forward declarations, the classes (bases first), globals, prototypes, then
 // every body out of line.
 Output write(std::span<ir::Node* const> units, const Options& options = {});
+
+// A line of today's C++ in the words of the C++ before 1998: `nullptr` is 0, `std::uint32_t` unsigned int, `static_cast<T>(x)` ((T)(x)). A text's and
+// a character's words are left alone, and so is a comment's.
+std::string before_1998(std::string_view line);
 
 }  // namespace cb::translate::cpp17tree::native

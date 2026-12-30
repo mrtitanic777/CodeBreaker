@@ -72,7 +72,9 @@ public:
     // 60: a rebuild is also run with other values on the stack nothing has written; one that follows them where the original does not is different.
     // 62: a call that fills a structure (GetClientRect, GetTextMetricsA) does so in every run, with other values each time.
     // 63: an import that removes no arguments (wsprintfA) removes none where its caller does so a few instructions later.
-    static constexpr int kRev = 63;
+    // 64: a run ends where it goes to the last page of the addresses (a jump back past address 0 ended it or not, by the time of day).
+    // 65: C that gives no value where a caller reads the original's is wrong (it was a limit of the verdict).
+    static constexpr int kRev = 65;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -108,8 +110,9 @@ public:
     // the limit, and the registers EBX ESI EDI EBP held at entry.
     // What a function returns, by its declaration: a 32-bit value (EAX), a 64-bit one (EDX:EAX) or a floating-point one (ST0).
     // Nothing: its C gives no value (`return;`). What the original leaves in EAX then says nothing about the C, and kLeaves is among the verdict's limits:
-    // whoever puts that C in place of the original looks whether a caller reads it.
-    enum class Result : std::uint8_t { Word, Pair, Float, Nothing };
+    // whoever puts that C in place of the original looks whether a caller reads it. Lost: the same, where a caller in the module itself is known to
+    // read it: its C is wrong.
+    enum class Result : std::uint8_t { Word, Pair, Float, Nothing, Lost };
     static constexpr std::string_view kLeaves = "leaves-a-value";
     static constexpr std::string_view kNoHandler = "handler-not-run";   // it has a `__try`, and no run came to what is behind its `__except`
     // The Result of a declaration such as "uint8 __stdcall f(uint4 a);" (a pointer, or a type not known, is a Word).
@@ -205,6 +208,8 @@ public:
         // The calls through a pointer of a module's code, by the call's address: the dwords the callee takes off (0 where the caller does). Those
         // nothing says it of are left out.
         std::function<std::map<std::uint64_t, std::int64_t>(const std::filesystem::path& module)> pointer_calls = {};
+        // The functions of a module whose result a caller in it reads.
+        std::function<std::vector<std::uint64_t>(const std::filesystem::path& module)> results_read = {};
         emulate::pcode::LifterSet* lifters = nullptr;                // none: inputs are guessed, not found path by path
         lane_common::FingerprintStore fingerprints = {};             // unset: nothing is kept
         std::function<std::optional<std::string>(const std::filesystem::path&)> content_sha = {};   // the corpus's SHA-256

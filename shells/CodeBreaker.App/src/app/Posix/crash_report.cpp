@@ -4,6 +4,7 @@
 
 #include <dlfcn.h>
 #include <execinfo.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -12,6 +13,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
+#include <string>
 
 namespace cb::app {
 
@@ -21,12 +24,27 @@ namespace {
 // write(2) from a stack of its own, because the thread's may be what ran out.
 constexpr int kSignals[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL};
 alignas(16) char g_stack[128 * 1024];
+char g_file[4096] = "";   // the file a crash is also written to
+int g_open = -1;          // (while a crash is reported)
 
 template <class... A>
 void say(const char* format, A... args) {
     char line[512];
     const int n = std::snprintf(line, sizeof line, format, args...);
-    if (n > 0 && ::write(STDERR_FILENO, line, std::min(static_cast<std::size_t>(n), sizeof line - 1)) < 0) return;
+    if (n <= 0) return;
+    const std::size_t size = std::min(static_cast<std::size_t>(n), sizeof line - 1);
+    for (const int to : {STDERR_FILENO, g_open})
+        if (to >= 0 && ::write(to, line, size) < 0) continue;   // (nothing to be done about it)
+}
+
+void open_file() {
+    if (g_file[0] == 0) return;
+    g_open = ::open(g_file, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644);
+    if (g_open < 0) return;
+    // (the time in seconds since 1970: the calendar's functions take a lock, which the crashed thread may hold)
+    char stamp[64];
+    const int n = std::snprintf(stamp, sizeof stamp, "@%lld [%ld] ", static_cast<long long>(::time(nullptr)), static_cast<long>(::getpid()));
+    if (n > 0 && ::write(g_open, stamp, static_cast<std::size_t>(n)) < 0) return;
 }
 
 // A module and an offset into it, which `addr2line -e <module> <offset>` names.
@@ -73,6 +91,7 @@ unsigned long number_of(int signal, std::uintptr_t address, std::uintptr_t sp) {
 }
 
 void report_crash(int signal, siginfo_t* what, void* raw) {
+    open_file();
     const Place at = place_of(*static_cast<const ucontext_t*>(raw));
     const auto address = reinterpret_cast<std::uintptr_t>(what->si_addr);
     const bool sent = what->si_code <= 0;   // (by kill: no address goes with it)
@@ -87,11 +106,19 @@ void report_crash(int signal, siginfo_t* what, void* raw) {
     from = from < count ? from + 1 : std::min(count, 2);
     say("called from\n");
     for (int i = from; i < count && i < from + 32; ++i) say_where(frames[i]);
+    if (g_open >= 0) ::close(g_open);
+    g_open = -1;
     // the process ends as it would have (SA_RESETHAND gave the signal back): by the signal, with the system's core dump
     if (sent) ::raise(signal);
 }
 
 }  // namespace
+
+void crashes_to_file(const std::filesystem::path& file) {
+    const std::string name = file.string();
+    if (name.size() < sizeof g_file) std::memcpy(g_file, name.c_str(), name.size() + 1);
+    else g_file[0] = 0;
+}
 
 void report_crashes() {
     void* first[1];

@@ -489,6 +489,7 @@ namespace platform
         const int host = priority == ThreadPriority::kTimeCritical ? THREAD_PRIORITY_TIME_CRITICAL
             : priority == ThreadPriority::kHighest                 ? THREAD_PRIORITY_HIGHEST
             : priority == ThreadPriority::kAboveNormal             ? THREAD_PRIORITY_ABOVE_NORMAL
+            : priority == ThreadPriority::kBelowNormal             ? THREAD_PRIORITY_BELOW_NORMAL
                                                                    : THREAD_PRIORITY_NORMAL;
         return SetThreadPriority(thread, host) != FALSE;
     }

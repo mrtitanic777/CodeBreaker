@@ -38,13 +38,16 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -1161,6 +1164,63 @@ namespace
         kernel::CallGuest(call, callback);
     }
 
+    uint32_t CreateOrOpen(const std::string& root, const ContentData& data, uint64_t xuid, uint32_t title,
+                          uint32_t flags, uint32_t dispositionPtr, uint32_t licensePtr, uint32_t overlapped,
+                          std::optional<std::vector<uint8_t>>& createdItem);
+
+    // An asynchronous request for a root name still in use: a title that saves twice at once (Gears of War 3, an
+    // achievement and a chapter together) names the same root in both. The request stays pending, and XamContentClose
+    // of that root opens it, so neither save is lost; after kRootWait it fails with ERROR_ALREADY_EXISTS. What XAM
+    // itself does here is not established. (Guarded by g_contentMutex.)
+    struct WaitingForRoot
+    {
+        uint64_t id = 0;
+        std::string root;
+        uint32_t overlapped = 0;
+        std::function<uint32_t(std::optional<std::vector<uint8_t>>& createdItem)> open;
+    };
+    std::vector<WaitingForRoot> g_waitingForRoot;
+    constexpr auto kRootWait = std::chrono::seconds(10);
+
+    void WaitForRoot(WaitingForRoot request)
+    {
+        static uint64_t ids = 0;
+        const uint64_t id = request.id = ++ids;
+        kernel::BeginOverlapped(request.overlapped);
+        g_waitingForRoot.push_back(std::move(request));
+        std::thread([id] {
+            std::this_thread::sleep_for(kRootWait);
+            std::lock_guard lock(g_contentMutex);
+            const auto it = std::find_if(g_waitingForRoot.begin(), g_waitingForRoot.end(),
+                                         [&](const WaitingForRoot& w) { return w.id == id; });
+            if (it == g_waitingForRoot.end())
+                return;
+            Log("XamContentCreate: root \"{}\" was not closed for 10 s; the waiting request fails", it->root);
+            const uint32_t overlapped = it->overlapped;
+            g_waitingForRoot.erase(it);
+            Finish(overlapped, kErrorAlreadyExists);
+        }).detach();
+    }
+
+    // Opens the oldest request that waited for `root` (just closed, g_contentMutex not held).
+    void OpenWaiting(PPCContext& ctx, const std::string& root)
+    {
+        WaitingForRoot request;
+        {
+            std::lock_guard lock(g_contentMutex);
+            const auto it = std::find_if(g_waitingForRoot.begin(), g_waitingForRoot.end(),
+                                         [&](const WaitingForRoot& w) { return Lower(w.root) == Lower(root); });
+            if (it == g_waitingForRoot.end())
+                return;
+            request = std::move(*it);
+            g_waitingForRoot.erase(it);
+        }
+        std::optional<std::vector<uint8_t>> created;
+        request.open(created);
+        if (created)
+            NotifyContentChange(ctx, 0, *created);
+    }
+
     // XamContentCreateEx / XamContentCreateInternal after their argument checks: creates or opens the package of
     // `xuid` and `title` and links "<root>:" to it. Returns the import's result.
     uint32_t CreateOrOpen(const std::string& root, const ContentData& data, uint64_t xuid, uint32_t title,
@@ -1175,7 +1235,20 @@ namespace
 
         std::lock_guard lock(g_contentMutex);
         if (g_mounted.contains(Lower(root)))
-            Fatal("XamContentCreate: root \"{}\" is already mounted (behaviour not established)", root);
+        {
+            // (A completion routine runs on the thread that made the request, which cannot be done from the close.)
+            if (overlapped && mem.Read32(overlapped + 0x10) == 0)
+            {
+                Log("XamContentCreate: root \"{}\" is in use; the request waits for it to be closed", root);
+                WaitForRoot({ 0, root, overlapped, [=](std::optional<std::vector<uint8_t>>& item) {
+                                 return CreateOrOpen(root, data, xuid, title, flags, dispositionPtr, licensePtr,
+                                                     overlapped, item);
+                             } });
+                return kernel::kErrorIoPending;
+            }
+            Log("XamContentCreate: root \"{}\" is in use", root);
+            return fail(kErrorAlreadyExists);
+        }
 
         const uint32_t deviceId = data.deviceId ? data.deviceId : kHardDriveId;
         const fs::path package = PackageOn(deviceId, xuid, title, data.type, data.fileName);
@@ -1437,7 +1510,11 @@ GUEST_IMPORT(XamProfileOpen)
 
     std::lock_guard lock(g_contentMutex);
     if (g_mounted.contains(Lower(root)))
-        Fatal("XamProfileOpen: root \"{}\" is already mounted (behaviour not established)", root);
+    {
+        Log("XamProfileOpen: root \"{}\" is in use", root);
+        ctx.r3.u64 = kErrorAlreadyExists;
+        return;
+    }
     const std::string name = std::format("{:016X}", xuid);
     // On whichever device holds it (kernel/profile_location.h): a folder, or an STFS package's mirror (written back
     // on XamProfileClose).
@@ -1523,7 +1600,11 @@ namespace
 
         std::lock_guard lock(g_contentMutex);
         if (g_mounted.contains(Lower(root)))
-            Fatal("XamContentOpenFile: root \"{}\" is already mounted (behaviour not established)", root);
+        {
+            Log("XamContentOpenFile: root \"{}\" is in use", root);
+            ctx.r3.u64 = Finish(overlapped, kErrorAlreadyExists);
+            return;
+        }
         const std::string device = std::format("Content{}", g_nextDevice++);
         vfs::MountDevice(device, package, true);
         vfs::CreateLink("\\??\\" + root + ":", device + ":");
@@ -1577,7 +1658,7 @@ GUEST_IMPORT(XamContentClose)
 {
     auto& mem = guest::g_memory;
     const std::string root = ctx.r3.u32 ? std::string(reinterpret_cast<const char*>(mem.Translate(ctx.r3.u32))) : "";
-    std::lock_guard lock(g_contentMutex);
+    std::unique_lock lock(g_contentMutex);
     const auto it = g_mounted.find(Lower(root));
     if (it == g_mounted.end())
     {
@@ -1590,6 +1671,8 @@ GUEST_IMPORT(XamContentClose)
     vfs::UnmountDevice(it->second.device);
     g_mounted.erase(it);
     ctx.r3.u64 = Finish(ctx.r4.u32, kernel::kErrorSuccess);
+    lock.unlock();
+    OpenWaiting(ctx, root);
 }
 
 // DWORD XamProfileClose(LPCSTR RootName): XamContentClose(RootName, NULL).

@@ -1,4 +1,4 @@
-Play-logan.bat 153 4a989f7011f7c65d0a10012653bd3b9fa51b6699
+Play-logan.bat 307 a0a5924d0b196ed19f3e29cc8203d7f083006989
 src/default.xex 2891776 5db6833ff9cf1abf93ab0023b88e1c4f10eba9f4
 src/header.bin 8192 0feeb946a7341e186c818c1fb60dcf5ab733183b
 src/image.bin 2883584 8455391e3af3ee8593c866d48b41cd2f5bbcf9e9
@@ -19,16 +19,16 @@ src/ppc/ppc_recomp.16.cpp 2160533 be8c3b373587d4cb5e6bb63a0b78a5cf71d541c7
 src/ppc/ppc_recomp.17.cpp 1332987 436239b8a58089f1d3d9b7f7094bc3f31b9534df
 src/ppc/ppc_recomp.18.cpp 1238816 bc6d1efa114516bfd094cf5bedb74fb13267cfa0
 src/ppc/ppc_recomp.19.cpp 1067604 085f49a77e4acc6695814fa50f99cedfe2e30c34
-src/ppc/ppc_recomp.2.cpp 1888730 42411ab8566f628f78370c2af0fa9123b16a2738
+src/ppc/ppc_recomp.2.cpp 1888746 4f720f84c46bb1eac231d8ce2c1edcb09f39325b
 src/ppc/ppc_recomp.20.cpp 1389521 257993b38d72990fcf41ff3b01a99f1eeaecc538
 src/ppc/ppc_recomp.21.cpp 861526 995165af5c9614611c587936e48378bc705f1e87
-src/ppc/ppc_recomp.22.cpp 780589 3fa13fdfc65674817f4f14675d40b9b863a60612
+src/ppc/ppc_recomp.22.cpp 780627 280c00b1e19628855485ecbdb7ce0bbbb2c39732
 src/ppc/ppc_recomp.3.cpp 2088065 00e2200269a7cce4cd51f3d3b1ebf218306204d3
 src/ppc/ppc_recomp.4.cpp 2543961 ba01caa313f753f7019bb26c562f6aa0f4f61c8d
 src/ppc/ppc_recomp.5.cpp 1451015 d8fb9b3d507a30e2c80467a420048d81989963f5
 src/ppc/ppc_recomp.6.cpp 1600950 1bc9f687a4e851930fa680a962a9b7dafa19c353
 src/ppc/ppc_recomp.7.cpp 2632128 b3f20ba73a16c141b30b403dbe48209a5826f0ba
 src/ppc/ppc_recomp.8.cpp 2928175 bd07a22d1805f704ef8ed8f93f25a06e8ce7be08
-src/ppc/ppc_recomp.9.cpp 1546302 b45edf269da9335fd5e720be80a01b683c56f4d5
+src/ppc/ppc_recomp.9.cpp 1546304 ba6af226d2d053b347241a3855ea4475c149270f
 src/ppc/ppc_recomp_shared.h 183450 12d01c74c30c15f5e893edaeb956c7187fb41db8
 src/switch_tables.toml 73536 bb9d8a4d16753f031b7cd0142832619ff2e05767

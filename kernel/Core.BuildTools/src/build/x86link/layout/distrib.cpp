@@ -208,6 +208,9 @@ static void KillUnrefedSyms(Link& link,  void *_sym )
     segdata     *seg;
 
     seg = sym->p.seg;
+    if( link.LikeLink32 && link.OnlyComdats && IS_SYM_NICOMDEF( sym ) && (sym->info & SYM_DEFINED) && seg != nullptr ) {
+        MarkDead(link,  seg );      /* CodeBreaker: (no module has it among its segments) */
+    }
     if( ( seg != nullptr )
       && !IS_SYM_IMPORTED( sym )
        && !IS_SYM_ALIAS( sym )

@@ -10,6 +10,7 @@
 #include "core/log.hpp"
 #include "decompile/describe_internal.hpp"
 #include "formats/read.hpp"
+#include "symbols/cpp_eh.hpp"
 #include "symbols/demangle.hpp"
 
 namespace cb::decompile::describe {
@@ -50,6 +51,25 @@ std::string zeros_file(const std::filesystem::path& outdir, std::int64_t size) {
     if (!std::filesystem::is_regular_file(path, ec) || static_cast<std::int64_t>(std::filesystem::file_size(path, ec)) < size)
         fs::write_file(path, Bytes(static_cast<std::size_t>(std::max<std::int64_t>(size, 1 << 20)), 0));
     return native_path(path).string();
+}
+
+// The pieces that destroy a function's objects (its exception table names them) and that work on the frame of the function they are part of:
+// Visual C++ 2 and 4 call them from that function as well, where it ends. Read as functions of their own they take an EBP nobody gave them.
+// (Not one that jumps to what is not among `functions`: the destructor there would be shown as a part of each function that has such an object.)
+std::set<std::uint64_t> pieces_on_frame(const formats::pe::Image& image, std::span<const Va> functions) {
+    std::set<std::uint64_t> pieces = symbols::cpp_eh::x86::cleanups(image);
+    if (pieces.empty()) return pieces;
+    const std::set<std::uint64_t> known(functions.begin(), functions.end());
+    const std::map<std::uint64_t, std::uint64_t> jumps = symbols::cpp_eh::x86::destructors(image);
+    std::erase_if(pieces, [&](std::uint64_t va) {
+        if (const auto to = jumps.find(va); to != jumps.end() && !known.contains(to->second)) return true;
+        const auto code = image.read_rva(va - image.header().image_base, 2);
+        if (!code || code->size() < 2) return true;
+        const std::uint8_t op = (*code)[0], modrm = (*code)[1];
+        const bool on_frame = (modrm & 7) == 5 && ((modrm >> 6) == 1 || (modrm >> 6) == 2);   // ([ebp + n])
+        return !(on_frame && (op == 0x8B || op == 0x8D || op == 0xFF || op == 0x83 || op == 0xF6));
+    });
+    return pieces;
 }
 
 std::int64_t get32(const Bytes& img, std::int64_t off) {
@@ -218,7 +238,7 @@ bool caller_cleans(std::string_view name) {
 // Write the description of a PE module for the native program: its processor, where its bytes sit in memory, and the facts
 // about `functions` (addresses) and its imports.
 PeDescription describe32(const std::filesystem::path& module, const formats::pe::Image& image, std::span<const Va> functions,
-                         const std::filesystem::path& outdir, Knowledge& knowledge, const PowerPcFacts* ppc) {
+                         const std::filesystem::path& outdir, Knowledge& knowledge, const PowerPcFacts* ppc, bool fold_pieces) {
     const formats::pe::Header& header = image.header();
     const std::optional<std::string_view> arch = language_of_machine(header.machine);
     if (!arch) throw UnsupportedError(kPe, 0, std::format("{}: no language for machine type {:#x}", module.filename().string(), header.machine));
@@ -270,6 +290,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         }
     }
     std::vector<std::string> lines;
+    std::set<std::uint64_t> frame_pieces;
     lines.push_back("arch\t" + std::string(*arch));
     const std::string mpath = native_path(module).string();
     if (!x86) {
@@ -297,6 +318,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         // Control Flow Guard's slots: a call through the dispatch slot is a call of what RAX holds (decompiler.cc, unguardCalls)
         if (const std::optional<formats::pe::GuardCf> g = image.guard_cf())
             lines.push_back(std::format("cfg\t{}\t{}", hx(g->check_slot_va), hx(g->dispatch_slot_va)));
+        if (x86 && !x64 && fold_pieces) frame_pieces = pieces_on_frame(image, functions);
     }
     // Functions that take an argument in ECX and nothing else in a register: a C++ member function's object. Read from the code
     // (ECX is used before anything is put in it), and said to the decompiler, which otherwise shows the object as a variable
@@ -313,10 +335,20 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
                                   module.filename().string(), e.what()));
             conventions = {};
         }
+        // (a destructor that only clean-up pieces jump to: they put its object in ECX)
+        if (!x64 && fold_pieces)
+            for (const auto& [piece, destructor] : symbols::cpp_eh::x86::destructors(image)) {
+                conventions.thiscall.insert(static_cast<Va>(destructor));
+                conventions.fastcall.erase(static_cast<Va>(destructor));
+            }
     }
     for (Va va : functions)
         if (conventions.thiscall.contains(va)) out.in_ecx.insert(out.names.at(va));
     for (Va va : functions) {
+        if (frame_pieces.contains(static_cast<std::uint64_t>(va))) {   // (a part of the function that calls it: shown there)
+            lines.push_back(std::format("F\t{}\t{}\t-1\tinline", hx(va), out.names.at(va)));
+            continue;
+        }
         std::optional<std::int64_t> pop;
         if (x86 && !x64) pop = knowledge.pe_function_pop(module, static_cast<std::uint32_t>(va - static_cast<Va>(header.image_base)));
         // (one that never returns has no `ret` to read: what its own code reads is what it is given. MPREXE's loop for its threads takes its object in
@@ -337,6 +369,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         const auto flt = conventions.floats.find(va);
         const std::string result = flt != conventions.floats.end() && pop ? std::format("{}\t{}f", *convention ? "" : "\t", flt->second) : "";
         lines.push_back(std::format("F\t{}\t{}\t{}{}{}", hx(va), out.names.at(va), pop ? *pop : -1, convention, result));
+        if (conventions.results_kept.contains(va)) lines.push_back("resultread\t" + hx(va));
         // (a register it reads that nobody gives it, where any value does: 0, for this function)
         if (const auto any = conventions.any_value.find(va); any != conventions.any_value.end())
             for (const std::string& reg : any->second) lines.push_back(std::format("regat\t{}\t{}\t0", hx(va), text::upper(reg)));
@@ -736,6 +769,8 @@ DosDescription describe_dos(const formats::dos::Program& program, const std::fil
                                     analyze::dos_functions::name_of(fn.distance), four.contains(va) ? "\t4" : ""));
     }
     for (const std::string& o : dos_pointer_calls(program, *found)) lines.push_back(o);
+    // (the segment each runs in: its address does not tell it, and what the code reads through CS -- the table of a switch -- lies in it)
+    for (const auto& [va, fn] : found->functions) lines.push_back(std::format("regat\t{}\tCS\t{}", hx(fn.address), hx(fn.cs >> 4)));
     std::int64_t k = 0;
     for (const formats::dos::Span& span : program.spans) d.spans[++k] = {span.address, span.length};
     d.image = program.image;

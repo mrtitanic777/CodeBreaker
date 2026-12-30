@@ -175,4 +175,44 @@ CB_TEST("codegen32.the_last_call_of_a_stub_is_a_jump_when_the_shortest_code_is_a
     CB_CHECK(holds(made(true, true), 0, {0x6A, 0x01, 0xE8, 0, 0, 0, 0, 0xC3}));      // (the argument is on the stack: it stays a call)
 });
 
+// f(T(1), 5): the object is made where f finds it, and its address there is what the constructor is given.
+CB_TEST("codegen32.an_argument_is_made_in_its_place", [] {
+    enum class With { Nothing, Alloca, Convention };
+    const auto made = [](bool optimize, With what) {
+        Function f;
+        f.optimize = f.gives_registers = optimize;
+        f.locals.resize(1);
+        const auto place = [&] {
+            Node* n = f.make(Op::LocalAddress, Type::U32);
+            n->local = 0;
+            return n;
+        };
+        const auto called = [&](SymbolId symbol) {
+            Node* to = f.make(Op::GlobalAddress, Type::U32);
+            to->symbol = symbol;
+            return f.make(Op::Call, Type::Void, to);
+        };
+        Node* constructor = called(7);
+        constructor->this_in_ecx = constructor->callee_pops = true;
+        constructor->arguments = {f.make(Op::Load, Type::U32, place()), f.constant(Type::I32, 1)};
+        if (what == With::Alloca) constructor->arguments[1] = f.make(Op::Alloca, Type::U32, f.constant(Type::U32, 8));
+        Node* argument = f.make(Op::MakeArgument, Type::Record, place(), constructor);
+        argument->size = 7;
+        Node* n = called(8);
+        n->arguments = {argument, f.constant(Type::I32, 5)};
+        const Passing own;
+        if (what == With::Convention) n->passing = &own;
+        f.routine = [](const char*) { return SymbolId{9}; };
+        f.body.push_back(step(Step::Kind::Evaluate, -1, n));
+        const MachineCode code = generate(f).code;
+        return std::string(code.bytes.begin(), code.bytes.end());
+    };
+    // push 5; sub esp,8; mov [ebp-4],esp
+    CB_CHECK(made(false, With::Nothing).find("\x6A\x05\x83\xEC\x08\x89\x65\xFC") != std::string::npos);
+    // push 5; sub esp,8; mov ecx,esp; push 1
+    CB_CHECK(made(true, With::Nothing).find("\x6A\x05\x83\xEC\x08\x8B\xCC\x6A\x01\xE8") != std::string::npos);
+    CB_CHECK_THROWS_AS(std::logic_error, made(false, With::Alloca));
+    CB_CHECK_THROWS_AS(std::logic_error, made(false, With::Convention));
+});
+
 }  // namespace cb::build::codegen32::whole

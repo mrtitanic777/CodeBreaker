@@ -5,6 +5,7 @@
 // Design notes: the library's errors are LibraryError (Declined, Cpp17Declined) carrying the back end's own word; the facts a
 // function is written with are typed (Given, Left); the schema is read once per distinct text.
 #include "core/dynlib.hpp"
+#include "l2/backends/cpp17_tree/native.hpp"
 #include "l2/native_l2.hpp"
 
 #include <cstdlib>
@@ -100,6 +101,16 @@ CB_TEST("translate.native_l2.numbers_in_their_natural_base", [] {
     for (const auto& [value, text] : cases) CB_CHECK_EQ(lib->expr(lit(value)), std::string(text));
     CB_CHECK_EQ(lib->expr(Json{{"node", "Lit"}, {"type", ptr(Json{{"kind", "i16"}}, "flat")}, {"value", 0}}), std::string("0x0"));
     CB_CHECK_EQ(lib->expr(lit(0xff0f, "u32", "0xff0fU")), std::string("0xff0fU"));   // the spelling, where L2 has it
+});
+
+CB_TEST("translate.native_l2.a_line_of_cpp_before_1998", [] {
+    using cb::translate::cpp17tree::native::before_1998;
+    CB_CHECK_EQ(before_1998("std::uint32_t f(std::uint8_t *a, bool b) {"), std::string("unsigned int f(unsigned char *a, int b) {"));
+    CB_CHECK_EQ(before_1998("p = nullptr; q = static_cast<std::int32_t>(g(static_cast<std::int16_t>(x), \")\"));"), std::string("p = 0; q = ((int)(g(((short)(x)), \")\")));"));
+    CB_CHECK_EQ(before_1998("return (f(), std::uint64_t(0)) & 255ull;"), std::string("return (f(), ((unsigned __int64)0)) & 255ui64;"));
+    CB_CHECK_EQ(before_1998("class A : public ::B { void f() override; };"), std::string("class A : public B { void f(); };"));
+    CB_CHECK_EQ(before_1998("p->::B::f(); A::g();"), std::string("p->B::f(); A::g();"));
+    CB_CHECK_EQ(before_1998("s = \"std::nullptr true\"; c = '\\''; // true, std::int32_t"), std::string("s = \"std::nullptr true\"; c = '\\''; // true, std::int32_t"));
 });
 
 CB_TEST("translate.native_l2.brackets_and_conditions", [] {

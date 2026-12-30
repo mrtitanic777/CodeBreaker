@@ -12,6 +12,7 @@
 #include "build/l2cc/measure.hpp"
 #include "build/library_routines32.hpp"
 #include "build/module_internal.hpp"
+#include "build/own_front.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
@@ -26,8 +27,25 @@
 #include "formats/pe_functions.hpp"
 #include "l2/l2.hpp"
 #include "l2/native_l2.hpp"
+#include "symbols/cpp_eh.hpp"
 
 namespace cb::build::module {
+
+std::optional<internal::Pieces32::Section> internal::section_found_by_name(const formats::pe::Image& pe) {
+    const std::uint64_t base = pe.header().image_base;
+    for (const formats::pe::Section& named : pe.sections()) {
+        if (!named.is_code() || named.name.size() < 2 || named.name[0] != '_') continue;
+        for (const formats::pe::Section& of : pe.sections()) {
+            if (of.is_code() || (of.characteristics & 0x80000000u) == 0) continue;   // (IMAGE_SCN_MEM_WRITE)
+            const ByteView bytes = pe.section_data(of);
+            const std::string_view all(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+            const std::size_t k = all.find(named.name);
+            if (k != std::string_view::npos && k + named.name.size() < all.size() && all[k + named.name.size()] == 0)
+                return Pieces32::Section{named.name, base + named.virtual_address, base + named.virtual_address + std::max(named.virtual_size, named.raw_size)};
+        }
+    }
+    return std::nullopt;
+}
 
 using namespace internal;
 
@@ -702,6 +720,10 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         header = m.preamble;
         exported.clear();
     }
+    // (CB_C_FROM=<folder>: as in a 16-bit build, <name>.c there is compiled in place of the function's own text)
+    if (const std::optional<std::string> from = env::get("CB_C_FROM"); from && !from->empty())
+        for (const std::string& n : placed)
+            if (const stdfs::path given = stdfs::path(*from) / (n + ".c"); stdfs::exists(given)) texts[n] = fs::read_text(given);
     functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
     b.refused = compiled.dropped;
     std::vector<std::string> asm_lines;
@@ -754,20 +776,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         };
         std::map<std::uint64_t, std::string> wanted;
         for (const auto& [start, why] : by_code) wanted[start] = function(start).value_or(std::string());
-        // A section the module looks for by its name, which stands among its data, keeps it: KERNEL32 finds `_INIT` in its own header.
-        std::optional<Pieces32::Section> kept;
-        for (const formats::pe::Section& named : pe.sections()) {
-            if (!named.is_code() || named.name.size() < 2 || named.name[0] != '_' || kept) continue;
-            const std::string_view name(named.name);
-            for (const formats::pe::Section& of : pe.sections()) {
-                if (of.is_code() || (of.characteristics & 0x80000000u) == 0) continue;   // (IMAGE_SCN_MEM_WRITE)
-                const ByteView bytes = pe.section_data(of);
-                const std::string_view all(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-                const std::size_t k = all.find(name);
-                if (k != std::string_view::npos && k + name.size() < all.size() && all[k + name.size()] == 0)
-                    kept = {named.name, image_base + named.virtual_address, image_base + named.virtual_address + std::max(named.virtual_size, named.raw_size)};
-            }
-        }
+        const std::optional<Pieces32::Section> kept = section_found_by_name(pe);
         const auto before_data = [&](std::uint64_t address) -> std::optional<std::string> {
             static constexpr std::uint64_t kBefore = 0x2000;   // (a window's own messages begin at 400h, so four bytes each at 1000h)
             const formats::pe::Section *in = nullptr, *next = nullptr;
@@ -804,6 +813,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             b.assembly_refused["(the module)"] = failed;
         } else {
             asm_lines = made.link;
+            const std::set<std::uint64_t> cleanups = symbols::cpp_eh::x86::cleanups(pe);
             for (const auto& [start, symbol] : made.symbols) {
                 const auto name = at.find(start);
                 if (name == at.end()) continue;
@@ -811,7 +821,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                 compiled.stems.erase(name->second);
                 compiled.dropped.erase(name->second);
                 const auto why = by_code.find(start);
-                b.assembled[name->second] = why != by_code.end() ? why->second : "another of them goes on into it";
+                std::string reason = why != by_code.end() ? why->second : "another of them goes on into it";
+                if (cleanups.contains(start)) {
+                    ++b.assembled_cleanups;
+                    reason.insert(0, "the compiler's own, it cleans up after a C++ exception: ");
+                }
+                b.assembled[name->second] = std::move(reason);
             }
         }
         // The front of a module that always lies at one address, when it is a table and no function: another module reads it there by number
@@ -898,9 +913,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       "name m.dll",
                                       "option quiet, map, caseexact",
                                       std::format("option modname='{}'", iface.name),
-                                      std::format("option offset=0x{:X}", image_base),
-                                      "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)),
-                                      "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path())};   // (the libraries of floating point)
+                                      std::format("option offset=0x{:X}", image_base)};
+    const bool has_library = !own_front::wanted();   // (else the routines our code calls are ours: library_routines32)
+    if (has_library) {
+        lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)));
+        lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path()));   // (the libraries of floating point)
+    }
     // The original's DOS part, where it is a program of its own and not the usual message: XCOPY32 and REGEDIT are used from DOS as well.
     constexpr std::uint32_t kMessageEnds = 0x200;
     const Bytes program = fs::read_file(original);
@@ -1020,7 +1038,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         }
     }
     for (std::string_view x : text::split(toolchain::watcom::kRuntimeLibrary, '\n')) {
-        if (!text::trim(x).empty()) lines.emplace_back(text::trim(x));
+        if (has_library && !text::trim(x).empty()) lines.emplace_back(text::trim(x));
     }
     const auto link = [&] {
         return link_resolving(b, builder, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
@@ -1030,6 +1048,13 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         std::ranges::replace(lines, std::format("option offset=0x{:X}", image_base), std::format("option offset=0x{:X}", *moved));
         b.absent.clear();
         image = link();
+    }
+    // (a program that calls a stand-in runs, and does something else. The usual build still delivers it and says so in its report)
+    if (own_front::wanted() && image) {
+        if (const std::string missing = missing_functions(b); !missing.empty()) {
+            b.error = missing;
+            return std::nullopt;
+        }
     }
     if (image && all_shared) share_imports(*image);
     if (image) move_exports(*image, further);

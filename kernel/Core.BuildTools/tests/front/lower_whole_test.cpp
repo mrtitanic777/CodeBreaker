@@ -47,7 +47,8 @@ Made made_of(const std::string& source, const std::vector<std::string>& switches
         return true;
     };
     host.cpp = [](Unit& unit, const std::string& path) { return cplusplus::make_cpp_parts(unit, path); };
-    host.generators_32 = {[](cb::build::codegen16::Function& f) { return cb::build::codegen32::generate(f); }, [](cb::build::codegen32::whole::Function& f) { return cb::build::codegen32::whole::generate(f); }};
+    host.generators_32 = {[](cb::build::codegen16::Function& f) { return cb::build::codegen32::generate(f); }, [](cb::build::codegen32::whole::Function& f) { return cb::build::codegen32::whole::generate(f); },
+                          [](cb::build::codegen32::whole::Function& f) { return cb::build::codegen32::whole::is_better_in_loops(f); }};
     std::vector<std::string> arguments = switches;
     arguments.insert(arguments.end(), {"/c", "/Zl", "a.c"});
     made.said = compile(CommandLine::parse(arguments, Machine::Bits32, host.read), host).out;
@@ -75,6 +76,42 @@ CB_TEST("front_lower_whole.every_kind_of_c_is_taken", [] {
         }
 });
 
+// What is volatile, named by assembly or read after setjmp stays in memory, and everything else has registers: the code is shorter than without optimization.
+CB_TEST("front_lower_whole.other_variables_have_registers_beside_one_that_stays", [] {
+    for (const char* source : {
+             "volatile int v; extern int g(int); __int64 f(int n) { int i, s = 0; __int64 a = n; for (i = 0; i < n; i++) s += g(i) * i; v = s; return a + v; }",
+             "void *_alloca(unsigned); extern int g(int); int f(int n) { char *p = (char *)_alloca(n); int i, s = 0; for (i = 0; i < n; i++) s += g(i) * i; return s + p[1]; }",
+             "extern int g(int); int f(int n) { int i, s = 0, k; for (i = 0; i < n; i++) s += g(i) * i; __asm mov k, 5\n return s + k; }",
+             "extern int g(int); __int64 f(int n) { int i, s = 0; int b[2000]; for (i = 0; i < n; i++) s += g(i) * i; b[n] = s; return (__int64)s + b[2]; }",
+         })
+        for (const char* how : {"/O2", "/O1"}) {
+            const Made m = made_of(source, {how});
+            CB_CHECK_EQ(m.said, std::string("a.c\n"));
+            CB_CHECK(m.code().size() + 6 < made_of(source, {"/Od"}).code().size());
+        }
+    // two readings of a volatile are two
+    const auto readings = [](const char* type) {
+        const Made m = made_of(std::string(type) + " int v; double d; int f(void) { d = v; return v; }", {"/O1"});
+        int n = 0;
+        for (std::size_t i = 0; i + 6 <= m.code().size(); ++i) n += m.code()[i] == 0xA1 || (m.code()[i] == 0xDB && m.code()[i + 1] == 0x05);
+        return n;
+    };
+    CB_CHECK_EQ(readings("volatile"), 2);
+    // the registers that assembly writes are saved, and its local is where its bytes say: [ebp-4]
+    const Made code = made_of("int f(int n) { int k; __asm { mov esi, n\n mov k, esi }\n return k; }", {"/O2"});
+    CB_CHECK(code.holds({0x56}) && code.holds({0x8B, 0x75, 0x08, 0x89, 0x75, 0xFC}) && code.holds({0x5E, 0xC9, 0xC3}));
+});
+
+// /Oy-: EBP is the frame's in every function that names something on the stack.
+CB_TEST("front_lower_whole.a_frame_that_is_asked_for", [] {
+    for (const char* how : {"/O2", "/O1"}) {
+        CB_CHECK(made_of("int f(int x) { return x + 1; }", {how, "/Oy-"}).holds({0x55, 0x8B, 0x44, 0x24, 0x08, 0x8B, 0xEC, 0x40, 0x5D, 0xC3}));
+        CB_CHECK(!made_of("int f(int x) { return x + 1; }", {how}).holds({0x55}));
+        CB_CHECK(!made_of("extern int g(int); void f(int unused) { g(1); }", {how, "/Oy-"}).holds({0x8B, 0xEC}));
+        CB_CHECK(made_of("extern __int64 g(int); __int64 f(int n) { return g(n) + n; }", {how, "/Oy-"}).holds({0x8B, 0xEC}));
+    }
+});
+
 CB_TEST("front_lower_whole.try_has_its_table", [] {
     const Made m = made_of("extern int g(void); int f(int n) { __try { __try { if (n) return 1; g(); } __finally { n = g(); } } __except (g()) { n++; } return n; }", {"/O2"});
     CB_CHECK_EQ(m.said, std::string("a.c\n"));
@@ -86,7 +123,9 @@ CB_TEST("front_lower_whole.a_function_with_exceptions_has_variables_in_registers
     for (const char* how : {"/O2", "/O1", "/Ox"}) {
         const Made m = made_of(loop, {how});
         CB_CHECK(!m.code().empty());
-        CB_CHECK(m.code().size() + 20 < made_of(loop, {"/Od"}).code().size());
+        auto itself = m.code();
+        while (!itself.empty() && itself.back() == 0x90) itself = itself.first(itself.size() - 1);     // (/Ox fills a function up to 16 bytes, /Od does not)
+        CB_CHECK(itself.size() + 20 < made_of(loop, {"/Od"}).code().size());
         CB_CHECK(m.holds({0xC9, 0xC3}));
         // what a handler reads is in memory when the call may raise something
         CB_CHECK(made_of("extern int g(int); int f(void) { int last = 5; __try { g(1); last = 6; g(2); last = 7; } __except (1) { return last; } return 0; }", {how}).holds({6, 0, 0, 0}));
@@ -144,6 +183,32 @@ CB_TEST("front_lower_whole.a_loop_is_tested_at_its_end", [] {
     }
 });
 
+// Loops that fill or copy are string instructions, as with Visual C++ 2.0. What would come out differently stays a loop.
+CB_TEST("front_lower_whole.filling_and_copying_loops_are_string_instructions", [] {
+    const std::string names = "extern char c[], d[]; extern short s[]; extern int a[], b[], n; extern volatile int v[];\n";
+    const auto is = [&](const std::string& body, const char* how, std::initializer_list<std::uint8_t> bytes) { return made_of(names + body, {how}).holds(bytes); };
+    const auto has_none = [&](const std::string& body, const char* how) { return !is(body, how, {0xF3, 0xA4}) && !is(body, how, {0xF3, 0xA5}) && !is(body, how, {0xF3, 0xAA}) && !is(body, how, {0xF3, 0xAB}); };
+    for (const char* how : {"/O2", "/O1", "/Ox"}) {
+        CB_CHECK(is("void f(void) { int i; for (i = 0; i < 1000; i++) a[i] = 0; }", how, {0xB9, 0xE8, 0x03, 0, 0, 0xF3, 0xAB}));      // mov ecx,1000; rep stosd
+        CB_CHECK(is("void f(void) { int i; for (i = 999; i >= 0; i--) a[i] = 0; }", how, {0xB9, 0xE8, 0x03, 0, 0, 0xF3, 0xAB}));
+        CB_CHECK(is("void f(void) { int *p; for (p = a; p < a + 1000; p++) *p = 0; }", how, {0xB9, 0xE8, 0x03, 0, 0, 0xF3, 0xAB}));
+        CB_CHECK(is("void f(int k) { int i; for (i = 0; i < k; i++) a[i] = b[i]; }", how, {0xF3, 0xA5}));
+        CB_CHECK(is("void f(int *p, int k) { while (k > 0) { *p = 7; p = p + 1; k--; } }", how, {0xF3, 0xAB}));
+        CB_CHECK(has_none("void f(int k) { int i; for (i = 0; i < k; i++) a[i + 1] = a[i]; }", how));      // each one is the first one
+        CB_CHECK(has_none("void f(int k) { int i; for (i = 0; i < k; i++) v[i] = 0; }", how));
+        CB_CHECK(has_none("void f(int *p) { int i; for (i = 0; i < n; i++) p[i] = 0; }", how));            // n may be one of them
+        CB_CHECK(has_none("void f(int k) { int i; __try { for (i = 0; i < k; i++) a[i] = 0; } __except (1) { n = i; } }", how));
+        CB_CHECK(has_none("void f(int k) { int i = 0; do a[i++] = 0; while (i < k); }", how));             // once at least
+    }
+    CB_CHECK(is("void f(int k) { int i; for (i = 0; i < k; i++) c[i] = 1; }", "/O2", {0xF3, 0xAB, 0x8B, 0xCA, 0x83, 0xE1, 0x03, 0xF3, 0xAA}));
+    CB_CHECK(is("void f(int k) { int i; for (i = 0; i < k; i++) s[i] = 1; }", "/O2", {0xD1, 0xE9, 0xF3, 0xAB, 0x13, 0xC9, 0xF3, 0x66, 0xAB}));
+    // by pointers the bytes go one after the other, and only where that is the shortest
+    const std::string by_pointers = "void f(char *p, char *q, int k) { int i; for (i = 0; i < k; i++) p[i] = q[i]; }", downwards = "void f(char *p, char *q, int k) { while (k-- > 0) p[k] = q[k]; }";
+    CB_CHECK(has_none(by_pointers, "/O2") && is(by_pointers, "/O1", {0xF3, 0xA4}));
+    CB_CHECK(has_none(downwards, "/O2") && is(downwards, "/O1", {0xFD, 0xF3, 0xA4, 0xFC}));
+    CB_CHECK(has_none("void f(int k) { int i; for (i = 0; i < k; i++) a[i] = 0; }", "/Od"));
+});
+
 // An address with a product in it goes along with the loop's counter: no product is made in the loop.
 CB_TEST("front_lower_whole.addresses_go_along_with_the_counter", [] {
     const std::string inner = "extern double a[60][60], b[60][60]; double f(int i, int j) { double t = 0; int k; for (k = 0; k < 60; k++) t += a[i][k] * b[k][j]; return t; }";
@@ -154,6 +219,15 @@ CB_TEST("front_lower_whole.addresses_go_along_with_the_counter", [] {
     // (a counter that is changed in another way too stays as it is)
     const std::string other = "struct r { double x, y; int k; }; extern struct r t[]; int g(int); void f(int n) { int i; for (i = 0; i < n; i++) { t[i].x += t[i].y * 0.5; i = g(i); } }";
     CB_CHECK(!made_of(other, {"/O2"}).holds({0x83, 0xC0, 0x18}) && !made_of(other, {"/O2"}).holds({0x83, 0xC6, 0x18}));
+});
+
+// Loops of integers too, which the optimizing generator would have multiply each time; where size counts, the shorter code of the two is taken.
+CB_TEST("front_lower_whole.addresses_of_integers_go_along_too", [] {
+    const std::string records = "struct r { int x, y, k; }; extern struct r t[]; int f(int n) { int i, s = 0; for (i = 0; i < n; i++) s += t[i].x ^ t[i].y; return s; }";
+    const auto steps_by_12 = [](const Made& m) { return m.holds({0x83, 0xC0, 0x0C}) || m.holds({0x83, 0xC1, 0x0C}) || m.holds({0x83, 0xC2, 0x0C}) || m.holds({0x83, 0xC6, 0x0C}); };
+    CB_CHECK(steps_by_12(made_of(records, {"/O2"})));
+    const std::string plain = "extern int t[]; int f(int n) { int i, s = 0; for (i = 0; i < n; i++) s += t[i]; return s; }";
+    CB_CHECK(made_of(plain, {"/O1"}).code().size() <= 32);
 });
 
 // A double that an innermost loop works on is on the coprocessor's stack there, but with /Op, across a call, and where an exception may want it.

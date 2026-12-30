@@ -32,6 +32,8 @@
 
 #include <string.h>
 #include <algorithm>
+#include <map>
+#include <string>
 #include <utility>
 #include <vector>
 #include "build/x86link/link/linkstd.h"
@@ -146,7 +148,7 @@ static bool CanPack(Link& link,  seg_leader *seg1, seg_leader *seg2 )
         // default does) collapsed VKD to 2 objects and diverged VMM's device-init;
         // never-packing over-split it to 11 (DDB/table in their own object). Pack
         // iff same class -> reproduces the retail per-class object layout.
-        return( seg1->class_ == seg2->class_ );
+        return( seg1->class_ == seg2->class_ && ( !link.LikeLink32 || seg1->group == seg2->group ) );   // (CodeBreaker: there each section is a group already)
     }
     if( seg1->info & SEGINF_CODE ) {
         if( seg2->combine == COMBINE_INVALID ) {
@@ -425,12 +427,15 @@ static void OrderAsLink32(Link& link, const std::vector<group_entry *> &met)
         }
         return( group == link.DataGroup ? 3 : group == link.IDataGroup ? 4 : 5 );
     };
+    const auto goes = [&](const group_entry *group) {       // (what a device throws away when it has begun is at its end)
+        return( (link.FmtData.type & MK_WIN_VXD) && group->leaders != nullptr && (group->leaders->segflags & SEG_DISCARD) ? 6 : place( group ) );
+    };
     std::vector<group_entry *> all;
 
     for( group_entry *group = link.Groups; group != nullptr; group = group->next ) {
         all.push_back( group );
     }
-    std::ranges::stable_sort( all, {}, [&](group_entry *group) { return( std::pair( place( group ), std::ranges::find( met, group ) - met.begin() ) ); } );
+    std::ranges::stable_sort( all, {}, [&](group_entry *group) { return( std::pair( goes( group ), std::ranges::find( met, group ) - met.begin() ) ); } );
     group_entry **next = &link.Groups;
     for( group_entry *group : all ) {
         *next = group;
@@ -439,10 +444,75 @@ static void OrderAsLink32(Link& link, const std::vector<group_entry *> &met)
     *next = nullptr;
 }
 
+static std::string SectionOf(Link& link, const group_entry *group)
+{
+    const char *const name = group->sym->name.u.ptr;
+    return( group == link.DataGroup ? ".data" : strcmp( name, AutoGrpName ) == 0 ? ".text" : name );
+}
+
+static void MergeSections(Link& link)
+/************************************
+ * CodeBreaker, OPTION MERGESECTION: what is in one section becomes part of another, which keeps its access; one that is not there yet is
+ * the first of those that go into it, with another name
+ */
+{
+    std::map<std::string, group_entry *>    sections;
+    std::vector<group_entry *>              all;
+
+    for( group_entry *group = link.Groups; group != nullptr; group = group->next ) {
+        all.push_back( group );
+        sections.try_emplace( SectionOf(link, group ), group );
+    }
+    std::ranges::stable_partition( all, [](const group_entry *group) { return( (group->segflags & SEG_DATA) == 0 ); } );   // (code goes first)
+    for( group_entry *&group : all ) {
+        const std::string from = SectionOf(link, group );
+        std::string into = from;
+        // (one may be merged into another that is merged itself, but not for ever)
+        for( std::size_t steps = link.SectionsMerged.size(); steps != 0; --steps ) {
+            const auto said = link.SectionsMerged.find( into );
+            if( said == link.SectionsMerged.end() ) {
+                break;
+            }
+            into = said->second;
+        }
+        if( into == from ) {
+            continue;
+        }
+        if( group == link.DataGroup ) {
+            link.DataGroup = nullptr;
+        }
+        if( const auto [there, is_new] = sections.try_emplace( into, group ); is_new ) {
+            group->sym->name.u.ptr = AddBufferStringTable(link,  &link.PermStrings, into.c_str(), into.size() + 1 );
+            group->sym->namelen_cmp = into.size();
+            group->isautogrp = false;
+        } else {
+            group_entry *const target = there->second;
+            WalkLeaders(link,  [&](seg_leader *seg) {
+                if( seg->group == group ) {
+                    seg->group = target;
+                    seg->segflags = target->leaders->segflags;
+                }
+            } );
+            group = nullptr;
+        }
+    }
+    group_entry **next = &link.Groups;
+    for( group_entry *group : all ) {
+        if( group != nullptr ) {
+            *next = group;
+            next = &group->next;
+        }
+    }
+    *next = nullptr;
+}
+
 void AutoGroup(Link& link)
 /********************/
 {
     WalkAllSects(link,  bind_link( link, AutoGroupSect ) );
+    if( !link.SectionsMerged.empty() ) {
+        MergeSections(link);
+    }
     std::vector<group_entry *> met;
     for( group_entry *group = link.Groups; group != nullptr; group = group->next ) {
         met.push_back( group );

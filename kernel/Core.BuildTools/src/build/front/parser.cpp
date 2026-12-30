@@ -5,6 +5,7 @@
 #include <string_view>
 #include <utility>
 
+#include "build/front/cplusplus/representations.hpp"
 #include "build/front/literals.hpp"
 #include "build/front/source.hpp"
 #include "build/front/warnings.hpp"
@@ -274,6 +275,8 @@ void Parser::pragma(const Pragma& p) {
         std::string all;
         for (std::size_t n = 1; n < given.size(); ++n) all += text(n);     // (texts that stand beside each other)
         unit_.comments.push_back({kind, all});
+    } else if (name == "message") {
+        // (the preprocessor has said it)
     } else if (name == "check_pointer") {
         if (is_on(0)) refused();
     } else if (name == "init_seg") {
@@ -294,8 +297,11 @@ void Parser::pragma(const Pragma& p) {
             else if (where == "lib") unit_.diagnostics.warning(p.at, 4073, 3, "initializers put in library initialization area");
         }
     } else if (name == "vtordisp" || name == "pointers_to_members") {
-        if (unit_.target.is_cpp()) refused();
-        else unit_.diagnostics.warning(p.at, 4068, 1, "unknown pragma");
+        std::vector<std::string> words;
+        for (std::size_t n = 0; n < given.size(); ++n) words.push_back(text(n));
+        if (!unit_.target.is_cpp()) unit_.diagnostics.warning(p.at, 4068, 1, "unknown pragma");
+        else if (p.tokens.size() < 2 || !p.tokens[1].is(Mark::LeftParenthesis)) refused();
+        else if (!(name == "vtordisp" ? cplusplus::read_vtordisp(unit_, words) : cplusplus::read_pointers_to_members(unit_, words, p.at))) refused();
     } else if (name == "same_seg") {
         unit_.diagnostics.warning(p.at, 4143, 1, "pragma 'same_seg' not supported; use __based allocation");
     } else {

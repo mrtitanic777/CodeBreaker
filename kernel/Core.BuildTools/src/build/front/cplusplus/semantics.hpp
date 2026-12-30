@@ -33,6 +33,7 @@ public:
     struct Way {
         Fit fit = Fit::None;
         bool adds_qualifiers = false;
+        bool makes_far = false;                 // a near object for a function that is for far ones
         bool to_void = false;                   // any pointer to void *
         bool as_temporary = false;              // a reference to an object of its own
         bool is_ambiguous = false;              // several functions could do it
@@ -124,6 +125,15 @@ public:
         return known != wholes_.end() ? known->second : nullptr;
     }
     bool same_member(QualifiedType a, QualifiedType b) const; // with the const and volatile of a function
+    // Whether `this` of a function can lead to such an object: a near one has no segment.
+    bool reaches(const FunctionDeclaration& f, QualifiedType object) const;
+    // Whether what lies on the stack is far though the model's data are near (/Aw, /Au).
+    static bool stack_is_far(const Target& target) {
+        return target.is_16() && target.stack_is_elsewhere && !target.far_data();
+    }
+    static Distance written_distance(const Qualifiers& q);     // also by what it is based on
+    static QualifiedType innermost_object(QualifiedType type); // of an array the element, with how far it is alone
+    bool makes_far(const FunctionDeclaration& f, QualifiedType object) const; // of a near object
     bool same(QualifiedType a, QualifiedType b, bool with_qualifiers = false) const {
         return make_.same(a, b, with_qualifiers);
     }
@@ -135,6 +145,15 @@ private:
     Way way_of_pointers(QualifiedType from, QualifiedType to) const;
     Way way_through_functions(Expression* e, QualifiedType to);
     Way way_of_object(Expression* object, const FunctionDeclaration& f);
+    // Where a function's `this` leads, and where an object is: Near or not. Far and huge are the same to a function.
+    bool is_near_this(const FunctionDeclaration& f) const;
+    bool is_near_object(QualifiedType type) const;
+    static Distance distance_of_object(QualifiedType type); // as it is written, or as its class is
+    Distance distance_of_place(const Expression* e) const;  // never Default
+    bool makes_temporary(const Expression* e, const Way& w) const;
+    Expression* on_the_stack(Expression* made); // refuses an object whose constructor cannot reach it there
+    // The type of a parameter as such an argument takes it: what only copies bytes reads them from far memory too.
+    QualifiedType parameter_for(const FunctionDeclaration& f, std::size_t i, const Expression* argument) const;
     struct Candidate {
         FunctionDeclaration* function = nullptr;
         std::vector<Way> ways; // the object's, then the arguments'

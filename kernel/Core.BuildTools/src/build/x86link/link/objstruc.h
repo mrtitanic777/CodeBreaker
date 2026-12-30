@@ -409,6 +409,8 @@ typedef struct mod_entry {
     module_flags        flags_mod;
     file_format         flags_fmt;
     void                *lines;
+    char                *source_name;   // the file it was compiled from, as the object says it: nullptr where nothing does
+    const char          *line_source;   // the file that the lines read now are of: nullptr where it is source_name
     omf_dbg_type        omfdbg;
     union {
         arcdata         *arclist;   // segment definition data.

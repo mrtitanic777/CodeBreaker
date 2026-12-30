@@ -170,6 +170,7 @@ struct Run {
     std::vector<uc_hook> hooks;
     int64_t pending = -1;                                    // a call whose destination is the next instruction
     int zeros = 0;
+    std::uint64_t ran_to = 0;                                // the end of the instruction or straight run that ran last
     bool skip_set = false;
     uint64_t skip = 0;
     bool switched = false;

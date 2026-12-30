@@ -34,6 +34,7 @@ Set them the same way in the runs you compare.
 | `CB_CALLER_RESULTS` | flag | Describe: take a callee's result from how its callers use it (on by default; 0 turns it off) |
 | `CB_CODE_DATA` | flag | Keep data read through CS inside its code segment in 16-bit C (on by default; 0 moves every such segment's code into the data) |
 | `CB_CONTINUE_UNIMPLEMENTED` | flag | Game runtime: go on after a call that is not implemented instead of stopping *(game runtime)* |
+| `CB_CPP_BEFORE_1998` | flag | Write a C++ program in the C++ that Visual C++ 2 and 4 read (before 1998): (T)x casts, 0, no override |
 | `CB_CPP_CHECK` | flag | Compile the decompiled C++ and move the functions that do not compile down a tier (on by default; 0 runs no compiler and moves nothing) |
 | `CB_CPP_TEXT` | flag | Write a C++ program through the C++ text writer instead of L2 |
 | `CB_C_FROM` | text | Module build experiment: a folder of <function>.c files compiled in place of the decompiler's C for those functions |
@@ -99,7 +100,8 @@ Set them the same way in the runs you compare.
 | `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
-| `CB_OWN_FRONT` | flag | 16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators (docs/development/own-compiler.md) |
+| `CB_OWN_FRONT` | flag | module builds: WinCompiler's own front end and generators compile the functions' C, with its own resource compiler and assembler (docs/development/own-compiler.md) |
+| `CB_OWN_FRONT_VC` | text | with CB_OWN_FRONT: the version of Visual C++ 32-bit code is made for: 11, 20 (the default), 21 or 40 |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
 | `CB_PCODE_EXCEPT` | text | Xbox 360 recompile (xenon-recompile): do not translate these PowerPC mnemonics (comma-separated) |
@@ -115,6 +117,7 @@ Set them the same way in the runs you compare.
 | `CB_STRUCTS` | flag | The decompiler engine recovers structures from memory accesses (0 turns it off) *(decompiler engine)* |
 | `CB_THREADS` | number | Decompiler engine: how many functions it works on at once (default 1) *(decompiler engine)* |
 | `CB_TIGHT_FRAME` | text | Module build: where a function rebuilt from C leaves room, the assembly after it moves up (on, the default), keeps its place (off), or moves up only in these segments (numbers, comma-separated) |
+| `CB_WASM` | text | With CB_OWN_FRONT, set to exe: run the real wasm.exe instead of the assembler inside CodeBreaker |
 | `CB_WCC` | text | Set to exe: run the real wcc.exe / wcc386.exe instead of CodeBreaker's own compiler |
 | `CB_WINCOMPILER` | flag | 16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md) |
 | `CB_WINCOMPILER_OD` | flag | with CB_WINCOMPILER or CB_OWN_FRONT: 16-bit code without optimization, for a module that Microsoft C made at /Od |
@@ -215,7 +218,7 @@ The output is the same.
 | `CB_HOST_1X` | flag | Render at one sample per pixel instead of the title's multisampling *(game runtime)* |
 | `CB_JOBS` | number | How many jobs run at once (default: the processor count less two, and no more than three quarters of the memory hold at half a gigabyte each) |
 | `CB_LITTLE_MEMORY` | flag | Do without what is held only to be faster (default: on a computer with less than 1 GB of memory); the output is the same |
-| `CB_LOCAL_MEMORY` | flag | Keep render targets in the graphics card's own memory *(game runtime)* |
+| `CB_LOCAL_MEMORY` | flag | The graphics card's copy of the console's memory is in its own memory, on unless `0` *(game runtime)* |
 | `CB_LOW_LOAD` | flag | Keep the machine usable: cap parallel jobs and lower their priority |
 | `CB_NAMES_NOT_FROM` | path | A file of module hashes, one a line, whose functions' names other modules are not given; set for the workers of a folder being decompiled, so that no file's names go by which was first |
 | `CB_NORMAL_PRIORITY` | flag | Do not raise the game runtime's process priority *(game runtime)* |
@@ -269,6 +272,7 @@ Logs, traces, dumps and kept scratch files.
 | `CB_L2CC_MEASURE` | flag | Keep the C written by the L2 C compiler check, to measure it |
 | `CB_LANE_KIT_TRACE` | flag | Trace the lane kit's argument-count lookups |
 | `CB_LOG` | text | Log level (error, warn, info, debug, trace); the game runtime: the log file |
+| `CB_LOG_FILE` | path | The file CodeBreaker records its runs in (default: codebreaker.log in the state folder); 0 keeps none |
 | `CB_LOG_TIME` | flag | Put a time on every log line |
 | `CB_MEMORY_DUMP` | text | Game runtime: dump guest memory (address:size) *(game runtime)* |
 | `CB_NET_DEBUG` | flag | Game runtime: log network traffic *(game runtime)* |
@@ -505,7 +509,7 @@ Not CodeBreaker's: it reads them to find things.
 | `FORCE` | text | The Open Watcom compiler's FORCE variable (a file to include first) |
 | `GDK_SCALE` | number | How large the window's things are where the desktop sets no Xft.dpi (Linux) |
 | `HOME` | path | The user's home folder (not Windows) |
-| `INCLUDE` | list | Folders cl.exe and the Open Watcom compilers search for headers (passed on to the compilers CodeBreaker runs) |
+| `INCLUDE` | list | Folders cl.exe and the Open Watcom compilers search for headers (passed on to the compilers CodeBreaker runs; `codebreaker cl` and `codebreaker rc` read it too) |
 | `JAVA_HOME` | path | The Java development kit folder |
 | `JRT_MAIN` | text | Read by the Java programs CodeBreaker writes as C or C++: the name of the main class to run *(programs CodeBreaker writes)* |
 | `LANG` | text | The user's language, for the C# documentation provider |

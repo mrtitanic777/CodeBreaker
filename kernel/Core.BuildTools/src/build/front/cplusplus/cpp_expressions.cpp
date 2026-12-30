@@ -122,6 +122,18 @@ Expression* Cplusplus::without_object(Parser& p, const Found& found, std::uint32
         if (--before == 0) return nullptr;
         p.rewind(before - 1);
         const TokenKind kind = p.peek().kind;
+        if (p.at(Mark::RightParenthesis)) { // (a type) &A::k
+            int open = 0;
+            for (std::uint32_t at_bracket = before - 1;; --at_bracket) {
+                p.rewind(at_bracket);
+                open += p.at(Mark::RightParenthesis) ? 1 : p.at(Mark::LeftParenthesis) ? -1 : 0;
+                if (open == 0 || at_bracket == 0) break;
+            }
+            const bool is_cast = open == 0 && p.starts_type(1);
+            p.rewind(here);
+            if (is_cast) return nullptr;
+            p.rewind(before - 1);
+        }
         const bool is_operand = p.at_name() || p.at(Word::This) || p.at(Mark::RightParenthesis) ||
                                 p.at(Mark::RightBracket) || kind == TokenKind::Number || kind == TokenKind::Character;
         p.rewind(here);
@@ -342,22 +354,24 @@ Expression* Cplusplus::read_named_cast(Parser& p) {
 // ---- new and delete
 
 Expression* Cplusplus::default_made(Parser& p, QualifiedType type, Position at) {
-    QualifiedType element = type;
-    while (const auto* const a = as<ArrayType>(element.type)) element = a->element;
+    const QualifiedType element = Semantics::innermost_object(type);
     if (!element->is_class()) return nullptr;
-    Expression* const e = means(p).construct(element.type, {}, at);
+    Expression* const e = means(p).construct(element, {}, at);
     if (is_error(e)) return e;
     const auto* const c = as<ConstructExpression>(e);
     return c != nullptr && c->constructor == nullptr ? nullptr : e;
 }
 
 void Cplusplus::uses_destructor(Parser& p, QualifiedType type, Position at) {
-    while (const auto* const a = as<ArrayType>(type.type)) type = a->element;
-    const ClassDeclaration* const c = class_of(type);
+    QualifiedType element = type;
+    while (const auto* const a = as<ArrayType>(element.type)) element = a->element;
+    const ClassDeclaration* const c = class_of(element);
     if (c == nullptr) return;
     FunctionDeclaration* const f = destructor_of(*c);
     if (f == nullptr) return;
     f->is_used = true;
+    if (!is_trivial(*f) && !means(p).reaches(*f, type))
+        unit_.diagnostics.error(at, 2262, "'" + text_of_class(*c) + "' : cannot be destroyed");
     means(p).check_access(*f, c, c, at);
 }
 
@@ -434,9 +448,9 @@ Expression* Cplusplus::read_new(Parser& p, bool is_global) {
         return wrong(p, at, 2538, "'new' : cannot specify initializer for arrays");
     if (element->is_class()) {
         if (e->count != nullptr) {
-            e->value = default_made(p, element, at);
+            e->value = default_made(p, type, at);
         } else {
-            Expression* const made = means.construct(element, std::move(arguments), at);
+            Expression* const made = means.construct(Semantics::innermost_object(type), std::move(arguments), at);
             const auto* const c = as<ConstructExpression>(made);
             e->value = c != nullptr && c->constructor == nullptr ? nullptr : made;
         }
@@ -450,7 +464,7 @@ Expression* Cplusplus::read_new(Parser& p, bool is_global) {
     }
     if ((e->value != nullptr && is_error(e->value)) || (e->count != nullptr && is_error(e->count)))
         return p.expressions().error(at);
-    if (e->count != nullptr) uses_destructor(p, element, at);
+    if (e->count != nullptr) uses_destructor(p, type, at);
 
     // The function that gives the memory: the class's, when it is one object, or that of the whole program.
     const auto functions = [&](Operator op) -> Found {
@@ -517,6 +531,10 @@ Expression* Cplusplus::read_delete(Parser& p, bool is_global) {
         else
             uses_destructor(p, pointer->to, at);
         if (c->is_defined) e->destructor = destructor_of(*c);
+        // (with the destructor goes the memory: it would be given back as far memory)
+        if (e->destructor != nullptr && !is_trivial(*e->destructor) && means.makes_far(*e->destructor, pointer->to))
+            unit_.diagnostics.error(
+                at, 2668, "'" + text_of_class(*c) + "::~" + *c->name + "' : ambiguous call to overloaded function");
     }
     const Name name = operator_name(unit_.arena, Operator::Delete);
     Found found{unit_.file_scope->find(name), nullptr, false};
@@ -745,6 +763,14 @@ Expression* Cplusplus::unary(Parser& p, UnaryOperator op, Expression* operand, P
     case UnaryOperator::PreDecrement: e = overloaded(Operator::Decrement); break;
     case UnaryOperator::PostIncrement: e = overloaded(Operator::Increment, true); break;
     case UnaryOperator::PostDecrement: e = overloaded(Operator::Decrement, true); break;
+    }
+    if (e == nullptr && is_object && (op == UnaryOperator::PostIncrement || op == UnaryOperator::PostDecrement)) {
+        const bool adds = op == UnaryOperator::PostIncrement;
+        e = overloaded(adds ? Operator::Increment : Operator::Decrement);
+        if (e != nullptr && !is_error(e))
+            unit_.diagnostics.warning(at, adds ? 4620 : 4621, 1,
+                                      std::string("no postfix form of 'operator ") + (adds ? "++" : "--") +
+                                          "' found for type '" + text_of(operand->type) + "', using prefix form");
     }
     if (e != nullptr) return e;
     if (op >= UnaryOperator::PreIncrement) {

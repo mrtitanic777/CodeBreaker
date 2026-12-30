@@ -205,24 +205,9 @@ void *CarveAlloc(Link& link,  carve_t carver )
 void *CarveZeroAlloc(Link& link,  carve_t carver )
 /************************************/
 {
-    void            **p;
+    void    *p = CarveAlloc( link, carver );
 
-    if( carver->free_list == nullptr ) {
-        MakeFreeList( carver, newBlk(link,  carver ), 0 );
-    }
-    p = static_cast<void **>( remove_from_free( carver ) );
-    DbgAssert( ( carver->elm_size / sizeof( *p ) ) <= 16 );
-    /*
-     * clear the element's words (wlink's carved elements are at most 16 words;
-     * a larger one was left as it was)
-     */
-    const unsigned  words = carver->elm_size / sizeof( *p );
-
-    if( words <= 16 ) {
-        for( unsigned i = 0; i < words; ++i ) {
-            p[i] = nullptr;
-        }
-    }
+    std::memset( p, 0, carver->elm_size );      // CodeBreaker: all of it, also of more than 16 words
     return( p );
 }
 

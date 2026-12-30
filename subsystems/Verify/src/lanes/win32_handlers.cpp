@@ -112,7 +112,7 @@ std::optional<Handlers> handlers(const Context& context, const Win32Lane::Item& 
             how.arguments.erase(how.arguments.begin());
         }
     }
-    const ex::Tried tried = ex::compare({original, item.va, {*code}}, {rebuilt, entry, own_code(context, *dll, alone, entry)}, ways, item.result != Win32Lane::Result::Nothing);
+    const ex::Tried tried = ex::compare({original, item.va, {*code}}, {rebuilt, entry, own_code(context, *dll, alone, entry)}, ways, item.result != Win32Lane::Result::Nothing && item.result != Win32Lane::Result::Lost);
     return Handlers{tried.handled > 0, tried.difference};
 }
 

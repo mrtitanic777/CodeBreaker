@@ -310,7 +310,7 @@ GUEST_IMPORT(KeSetBasePriorityThread)
     mem.Write8(thread + kernel::kthread::kBasePriority, uint8_t(int8_t(ctx.r4.u32)));
     // A thread raising itself to time-critical (16 and up) holds the audio pass back until it lowers itself again.
     if (thread == CurrentKThread(ctx))
-        kernel::SetTimeCriticalAudioExclusion(int32_t(ctx.r4.u32) >= 16);
+        kernel::SetTimeCriticalAudioExclusion(int32_t(ctx.r4.u32) >= 16, thread);
     ctx.r3.u64 = uint32_t(int32_t(previous));
 }
 

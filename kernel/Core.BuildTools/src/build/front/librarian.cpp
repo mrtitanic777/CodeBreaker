@@ -10,6 +10,8 @@
 #include <utility>
 
 #include "build/front/archive.hpp"
+#include "build/front/dll_exports.hpp"
+#include "build/front/dll_library.hpp"
 #include "build/front/link_line.hpp"
 #include "build/front/link_words.hpp"
 
@@ -62,6 +64,21 @@ std::optional<std::vector<Symbol>> symbols_of(const Bytes& object) {
     return out;
 }
 
+// What it has for the linker: options. (symbols_of has looked at it.)
+std::string options_in(const Bytes& object) {
+    constexpr std::size_t kHeader = 20, kSection = 40;
+    const std::string all(object.begin(), object.end());
+    const auto number = [&](std::size_t at, int size) {
+        std::size_t v = 0;
+        for (int i = 0; i < size; ++i) v |= static_cast<std::size_t>(object[at + static_cast<std::size_t>(i)]) << (8 * i);
+        return v;
+    };
+    std::string out;
+    for (std::size_t i = 0, at = kHeader + number(16, 2); i < number(2, 2); ++i, at += kSection)
+        if (all.compare(at, 8, ".drectve") == 0) out += all.substr(std::min(number(at + 20, 4), all.size()), number(at + 16, 4)) + " ";
+    return out;
+}
+
 struct Member {
     ArchiveMember file;
     std::string library;        // it was in; empty: an object file of the command line
@@ -103,6 +120,7 @@ private:
         const std::size_t colon = std::min(a.find(':'), a.size());
         const std::string name = lower_case(std::string_view(a).substr(1, colon - 1)), value = colon == a.size() ? "" : a.substr(colon + 1);
         const bool needs_value = name == "out" || name == "remove" || name == "extract";
+        const bool is_of_dll = colon < a.size() && (name == "def" || name == "export" || name == "include" || name == "name");
         if ((needs_value && value.empty()) || (name == "list" && !value.empty())) {
             fail("LIB : error LNK1117: syntax error in option \"" + a.substr(1) + "\"");
         } else if (name == "out") {
@@ -113,17 +131,33 @@ private:
             extracted_.push_back(value);
         } else if (name == "list") {
             is_listed_ = true;
-        } else if (name == "def" || name == "export" || name == "include" || name == "name") {
-            fail("LIB : fatal error LNK1000: /" + a.substr(1, colon - 1) + " is not built in: LINK makes the library of a DLL");
-        } else if (name != "nologo" && name != "verbose" && name != "machine" && name != "subsystem" && name != "debugtype") {
+        } else if (is_of_dll) {
+            if (name == "def") {
+                is_of_dll_ = true;
+                dll_.definitions = value;
+            } else if (name == "name") {
+                dll_.name = value;
+            } else {
+                (name == "export" ? dll_.exports : dll_.wanted).push_back(value);
+            }
+        } else if (name == "machine" && !value.empty()) {
+            if (lower_case(value) == "ix86" || lower_case(value) == "i386") has_machine_ = true;
+            else say("LIB : warning LNK4012: invalid value \"" + value + "\", must be IX86, MIPS, or M68K; option ignored");
+        } else if (name == "debugtype") {
+            has_debug_information_ = lower_case(value) != "coff";
+        } else if (name != "nologo" && name != "name" && name != "verbose" && name != "machine" && name != "subsystem") {
             say("LIB : warning LNK4044: unrecognized option \"" + a.substr(1) + "\"; ignored");
         }
     }
 
     void work() {
-        if (files_.empty()) return;
+        if (files_.empty() && !is_of_dll_) return;
         read_files();
         if (has_failed_) return;
+        if (is_of_dll_) {
+            library_of_dll();
+            return;
+        }
         if (!extracted_.empty()) {
             extract();
             return;
@@ -144,6 +178,39 @@ private:
         if (!host_.write(made, make_archive(all))) cannot_open(made);
     }
 
+    void library_of_dll() {
+        for (const Member& m : members_) {
+            ObjectNames names{m.said(), {}, {}};
+            const std::vector<Symbol> symbols = *symbols_of(m.file.bytes);
+            for (const Symbol& s : symbols) names.defined.push_back(s.name);
+            if (m.library.empty()) names.for_linker = options_in(m.file.bytes);
+            (m.library.empty() ? dll_.objects : dll_.libraries).push_back(std::move(names));
+        }
+        if (dll_.objects.empty() && !has_machine_) say("LIB : warning LNK4068: /MACHINE not specified; defaulting to IX86");
+        if (dll_.objects.empty() && !dll_.libraries.empty()) say("LIB : warning LNK4001: no object files specified; libraries used");
+        if (!extracted_.empty()) return fail("LIB : error LNK1131: no library file specified");
+        const auto without_ending = [](const std::string& file) { return file.substr(0, file.size() - extension(file).size()); };
+        const std::string from = !dll_.definitions.empty() ? dll_.definitions : dll_.objects.empty() ? "" : dll_.objects[0].file;
+        dll_.library = !made_.empty() || from.empty() ? made_ : without_ending(from) + ".lib";
+        DllDefinitions definitions;
+        if (!dll_.definitions.empty()) {
+            const auto text = host_.read(dll_.definitions);
+            if (!text) return cannot_open(dll_.definitions);
+            definitions = read_dll_definitions(*text, dll_.definitions);
+        }
+        if (!definitions.is_wrong) {
+            if (dll_.library.empty()) return fail("LIB : error LNK1159: no output file specified");
+            complete(definitions, dll_);
+        }
+        for (const std::string& line : definitions.said) say(line);
+        has_failed_ |= definitions.is_wrong;
+        if (has_failed_) return;
+        const std::string for_dll = without_ending(dll_.library) + ".exp";
+        say("   Creating library " + dll_.library + " and object " + for_dll + " ...");
+        if (!host_.write(dll_.library, import_library_of(definitions.dll, has_debug_information_))) cannot_open(dll_.library);
+        else if (!host_.write(for_dll, exports_object_of(definitions.dll))) cannot_open(for_dll);
+    }
+
     static bool is_same(const Member& m, const std::string& name) { return lower_case(m.file.name) == lower_case(name); }
 
     // Object files first, then what the libraries hold; an object file takes the place of the member of its name.
@@ -161,7 +228,7 @@ private:
             } else if (std::ranges::any_of(members_, [&](const Member& m) { return is_same(m, file); })) {
                 say(file + " : warning LNK4042: object specified more than once; extras ignored");
             } else {
-                members_.push_back({{file, {text->begin(), text->end()}, {}}, ""});
+                members_.push_back({{file, {text->begin(), text->end()}, {}, "100666"}, ""});
             }
         }
         const std::size_t objects = members_.size();
@@ -207,7 +274,8 @@ private:
     Compiled out_;
     std::vector<std::string> files_, removed_, extracted_;
     std::string made_;
-    bool is_listed_ = false, has_failed_ = false;
+    DllLibraryRequest dll_;
+    bool is_listed_ = false, has_failed_ = false, is_of_dll_ = false, has_machine_ = false, has_debug_information_ = false;
     std::vector<Member> members_;       // in the order LIB lists them
 };
 

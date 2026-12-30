@@ -7,6 +7,7 @@
 
 #include "build/codegen16/codegen16.hpp"
 #include "build/codegen32/whole.hpp"
+#include "build/front/listing_notes.hpp"
 #include "build/front/object_file.hpp"
 #include "build/front/unit.hpp"
 
@@ -19,6 +20,7 @@ struct ModuleOptions {
     bool line_numbers = false;              // /Zd
     bool symbols = false;                   // /Z7, /Zi: names, types and places for a debugger
     std::string object;                     // the object file's name, which stands among them
+    ListingNotes* notes = nullptr;          // /Fa and its like: filled with what a listing needs; the object file is the same with and without
     std::vector<std::string> libraries;     // the ones the program is linked with when nothing else is said
 };
 
@@ -27,6 +29,8 @@ struct Generators {
     std::function<codegen16::Result(codegen16::Function&)> optimizing;
     // 32 bits: the one that takes every function, for what the other refuses, /Od and __try.
     std::function<codegen32::whole::Result(codegen32::whole::Function&)> whole;
+    // Whether that one is the better of the two: codegen32::whole::is_better_in_loops.
+    std::function<bool(codegen32::whole::Function&)> is_whole_better = {};
 };
 
 // What cannot be made is said among the unit's diagnostics.

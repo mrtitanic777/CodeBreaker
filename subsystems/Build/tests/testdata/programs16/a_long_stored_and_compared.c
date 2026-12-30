@@ -22,6 +22,6 @@ int by_halves(void)
 int both(void) { kept = left; if (kept < other) { *(int *)&right = (int)kept; ((int *)&right)[1] = (int)((unsigned long)kept >> 16); } return (int)right; }
 void _far start(void)
 {
-    static long values[3] = { 0x12345678L, 0x23456L, -70000L }; int i;
-    for (i = 0; i < 3; i++) { left = values[i]; right = 0x11111L; results[n++] = bounded(); results[n++] = by_halves(); results[n++] = both(); results[n++] = (unsigned)(right >> 16); results[n++] = (unsigned)(other >> 16); }
+    static long values[3] = { 0x12345678L, 0x23456L, -70000L }; int i, got;
+    for (i = 0; i < 3; i++) { left = values[i]; right = 0x11111L; got = bounded(); results[n++] = got; got = by_halves(); results[n++] = got; got = both(); results[n++] = got; results[n++] = (unsigned)(right >> 16); results[n++] = (unsigned)(other >> 16); }
 }

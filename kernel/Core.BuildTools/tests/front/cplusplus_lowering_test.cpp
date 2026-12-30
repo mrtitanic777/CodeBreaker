@@ -132,8 +132,8 @@ CB_TEST("front_cplusplus_lowering.calls", [] {
         "{ (call {constructor} (& b)); (= $T1 (call f (& b) 1)); (call {destructor} (& b)); return (value $T1); }");
     CB_CHECK_EQ(made(r, "?give@@YA?AUA@@H@Z"),
                 "{ (call {constructor} (value $result) (value k)); return (value $result); }");
-    CB_CHECK_EQ(made(r, "?call@@YAXXZ"), "{ (call put (value (* (, (call give (& $T2) 5) (& $T2)))) (as 'const int *' "
-                                         "(, (= $T3 7) (& $T3)))); }");
+    CB_CHECK_EQ(made(r, "?call@@YAXXZ"),
+                "{ (call put (argument $T2 (call give (value $T2) 5)) (as 'const int *' (, (= $T3 7) (& $T3)))); }");
     CB_CHECK_EQ(made(r, "?pm@@3PQA@@HQ1@"), "4");
 });
 
@@ -336,6 +336,7 @@ CB_TEST("front_cplusplus.lowering.functions_apart_in_32_bits", [] {
         std::string all;
         for (std::size_t i = 0, table = dword(8); i < dword(12); i += 1 + byte(table + i * kSymbol + kMore)) {
             const std::size_t at = table + i * kSymbol, section = byte(at + kPlace);
+            if (b.compare(at, 8, ".debug$F") == 0) continue;      // (the record of its frame, for a debugger)
             if (byte(at + kStorage) != kStatic || byte(at + kMore) != 1 || section == 0 || section > byte(2)) continue;
             if ((dword(kHeader + (section - 1) * kSection + kMarks) & kComdat) != 0)
                 all += std::to_string(byte(at + kSymbol + kSelection));
@@ -531,4 +532,175 @@ CB_TEST("front_cplusplus.lowering.a_virtual_destructor_called_by_hand", [] {
     CB_CHECK_EQ(r.said(), "");
     const std::string body = made(r, "?f@@YAXPAUS@@@Z");
     CB_CHECK(body.find("(value s) 0'unsigned int')") != std::string::npos);
+});
+
+CB_TEST("front_cplusplus.bodies_without_braces", [] {
+    // Each is a block: what it declares is unknown behind it, and it counts in the names of static variables.
+    const auto numbers = [](const std::string& body) {
+        return Reading("int k;\nvoid f() { " + body + " }", target_of(900)).numbers();
+    };
+    CB_CHECK_EQ(numbers("if (k) for (int i = 0; i < 2; i++); i = 1;"), "2065");
+    CB_CHECK_EQ(numbers("int i = 7; if (k) for (int i = 0; i < 2; i++); while (k) int i = 3; i = 1;"), "");
+    CB_CHECK_EQ(numbers("for (int i = 0; i < 2; i++); i = 1;"), "");
+    for (const int version : {800, 900}) {
+        const auto name = [&](const std::string& before) {
+            const Reading r("int k; void u(int&); void f() { " + before + " { static int z; u(z); } }",
+                            target_of(version), true);
+            for (const ValueDeclaration* const d : r.unit.defined)
+                if (d->name != nullptr && *d->name == "z" && d->link_name != nullptr) return d->link_name->substr(0, 5);
+            return std::string("none");
+        };
+        CB_CHECK_EQ(name(""), "?z@?2");
+        CB_CHECK_EQ(name("if (k) k = 1;"), "?z@?3");
+        CB_CHECK_EQ(name("if (k) k = 1; else k = 2;"), "?z@?4");
+        CB_CHECK_EQ(name("while (k) if (k) { k--; }"), "?z@?4");
+        CB_CHECK_EQ(name("for (;k;) { k--; }"), "?z@?3");
+        CB_CHECK_EQ(name("switch (k) case 1: { k = 1; }"), "?z@?4");
+    }
+});
+
+CB_TEST("front_cplusplus.only_the_prefix_form", [] {
+    const std::string source = "struct I { I& operator++(); I& operator--(); }; void f(I& i) { i++; i--; ++i; }";
+    CB_CHECK_EQ(Reading(source, target_of(900)).numbers(), "4620 4621");
+});
+
+CB_TEST("front_cplusplus.lists_of_what_has_constructors", [] {
+    const auto numbers = [](const std::string& source) { return Reading(source, target_of(900)).numbers(); };
+    const std::string p = "struct P { int x; P(int); }; ";
+    CB_CHECK(numbers(p + "struct Q { int a; P p; }; Q q = { 1, 2 };").find("2552") != std::string::npos);
+    CB_CHECK_EQ(numbers("struct G { int x; ~G(); }; struct Q { int a; G g; }; Q q = { 1, { 2 } };"), "");
+    // What the list leaves out is constructed, in one go.
+    const Reading r("struct A { int n; A(); A(int); }; void f() { A a[6] = { 1, 2 }; }", target_of(900), true);
+    CB_CHECK_EQ(r.said(), "");
+    CB_CHECK_EQ(made(r, "?f@@YAXXZ"),
+                "{ (= (* (as 'struct $B24 *' (& a))) (value $Z24_4)); (call {constructor} (as 'struct A *' (& a)) 1); "
+                "(call {constructor} (as 'struct A *' (+ (as 'char *' (& a)) 4)) 2); (call ??_H@YGXPAXIHP6EX0@Z@Z (as "
+                "'void *' (as 'struct A *' (+ (as 'char *' (& a)) 8))) 4'unsigned int' 4 (as 'void (*)(void *)' "
+                "(address {constructor}))); }");
+});
+
+CB_TEST("front_cplusplus.lowering.casts_and_places", [] {
+    const std::string classes = "struct B { virtual int f(); }; struct D : B { int f(); };\n"
+                                "struct S { unsigned a : 3; int b : 5; int c; }; S& at(S*);\n";
+    const auto of = [&](const std::string& f) {
+        const Reading r(classes + f, target_of(900), true);
+        return r.said() + made(r, r.unit.defined.back()->link_name != nullptr ? *r.unit.defined.back()->link_name : "");
+    };
+    CB_CHECK_EQ(of("int f(D& d) { return ((B&)d).f(); }"),
+                "{ return (call (value (* (value (* (as 'int (***)(struct B *)' (as 'struct B *' (value d))))))) (as "
+                "'struct B *' (value d))); }");
+    CB_CHECK_EQ(of("int f(D d) { return d.f(); }"), "{ return (call f (& d)); }");
+    CB_CHECK_EQ(of("void f(S* s) { (at(s).a += 2) += 1; }"),
+                "{ (+= 'unsigned int' (. (* (, (, (= $T1 (call at (value s))) (+= 'unsigned int' (. (* (value $T1)) a) "
+                "2'unsigned int')) (value $T1))) a) 1'unsigned int'); }");
+    CB_CHECK_EQ(of("int f(S* s, int t) { return t ? s->a : (at(s), s->b); }"),
+                "{ return (as 'int' (? (value t) (value (. (* (value s)) a)) (as 'unsigned int' (value (. (* (, (call "
+                "at (value s)) (value s))) b))))); }");
+});
+
+CB_TEST("front_cplusplus.lowering.far_references_to_near_objects", [] {
+    Target medium = target_of(800);
+    medium.model = Model::Medium;
+    const Reading r("int g(const int _far&); int v; int f() { return g(v); }", medium, true);
+    CB_CHECK_EQ(r.said(), "");
+    const std::string code = made(r, *r.unit.defined.back()->link_name);
+    CB_CHECK(code.find("(as 'const int _far *' (& v))") != std::string::npos);
+});
+
+// (cl 1.52c, 2.0 and 4.0 refuse the first one, C2664; the language allows it)
+CB_TEST("front_cplusplus.lowering.references_to_functions", [] {
+    const auto of = [](const std::string& f) {
+        const Reading r("int g(int); int apply(int (&work)(int), int n);\n" + f, target_of(900), true);
+        return r.said() + made(r, r.unit.defined.back()->link_name != nullptr ? *r.unit.defined.back()->link_name : "");
+    };
+    CB_CHECK_EQ(of("int f() { return apply(g, 4); }"), "{ return (call apply (& g) 4); }");
+    CB_CHECK_EQ(of("int (&f())(int) { return g; }"), "{ return (& g); }");
+});
+
+CB_TEST("front_cplusplus.lowering.arguments_that_are_destroyed_when_another_throws", [] {
+    const Reading r("struct T { int n; T(int); ~T(); }; int may(); void take(T, int);\nvoid f() { take(T(1), may()); }",
+                    with_exceptions(900), true);
+    CB_CHECK_EQ(r.said(), "");
+    CB_CHECK_EQ(made(r, "?f@@YAXXZ"),
+                "{ (= $T2 0); (state 0); (, (= $T2 0) (call take (argument $T1 (, (, (call {constructor} (value $T1) "
+                "1) (= $T2 1)) (= $T2 0))) (call may))); (state -1); }");
+    // (with registers the number is worked out behind the object: only then is that the called function's)
+    Target registers = with_exceptions(900);
+    registers.convention = Convention::Fastcall;
+    const Reading fast(
+        "struct T { int n; T(int); ~T(); }; int may(); void take(T, int);\nvoid f() { take(T(1), may()); }", registers,
+        true);
+    CB_CHECK_EQ(fast.said(), "");
+    CB_CHECK(made(fast, "?f@@YIXXZ")
+                 .find("(argument $T1 (, (call {constructor} (value $T1) 1) (= $T2 1))) (, (= $T3 "
+                       "(call may)) (, (= $T2 0) (value $T3)))") != std::string::npos);
+    const Reading base("struct T { int n; T(int); ~T(); }; int may(const T&); struct B { B(int); ~B(); };\n"
+                       "struct D : B { int k; D(); }; D::D() : B(1), k(may(T(2))) { }",
+                       with_exceptions(900), true);
+    CB_CHECK_EQ(base.said(), "");
+    CB_CHECK_EQ(made(base, "??0D@@QAE@XZ"),
+                "{ (call {constructor} (as 'struct B *' (value this)) 1); (state 0); (= $T2 0); (state 1); (, (, (= "
+                "$T3 (, (= $T2 0) (= (. (* (value this)) k) (call may (as 'const struct T *' (, (, (call {constructor} "
+                "(& $T1) 2) (= $T2 1)) (& $T1))))))) (? (value $T2) (, (= $T2 0) (call {destructor} (& $T1))) (void "
+                "0))) (value $T3)); (state 0); (state -1); return (value this); }");
+});
+
+CB_TEST("front_cplusplus.lowering.the_object_comes_after_guarded_arguments", [] {
+    const Reading r(
+        "struct T { int n; T(int); ~T(); }; struct S { void m(T); }; S& self();\nvoid f() { self().m(T(1)); }",
+        with_exceptions(900), true);
+    CB_CHECK_EQ(r.said(), "");
+    const std::string body = made(r, "?f@@YAXXZ");
+    // (the object is the first argument, whose turn comes last; behind it the flag says the called function has the
+    // other)
+    CB_CHECK_EQ(body, "{ (= $T3 0); (state 0); (, (= $T3 0) (call m (, (, (= $T1 (call self)) (= $T3 0)) (value $T1)) "
+                      "(argument $T2 (, (call {constructor} (value $T2) 1) (= $T3 1))))); (state -1); }");
+});
+
+CB_TEST("front_cplusplus.lowering.a_destructor_called_by_hand_and_virtual_bases", [] {
+    const std::string source = "struct V { ~V(); }; struct C : virtual V { ~C(); };\n";
+    for (const int version : {800, 900, 1000}) {
+        const Reading r(source + "void f(C* p) { p->~C(); }\nvoid g(C* p) { p->C::~C(); }", target_of(version), true);
+        CB_CHECK_EQ(r.said(), "");
+        std::string both;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (d->name != nullptr && (*d->name == "f" || *d->name == "g")) both += made(r, *d->link_name);
+        // (2.0 leaves the virtual bases alone)
+        const std::string direct = "{ (call {destructor} (value p)); }";
+        const std::string whole =
+            version == 800 ? "{ (call ??_DC@@QACXXZ (value p)); }" : "{ (call ??_DC@@QAEXXZ (value p)); }";
+        CB_CHECK_EQ(both, (version == 900 ? direct : whole) + direct);
+    }
+});
+
+CB_TEST("front_cplusplus.lowering.objects_made_among_the_arguments", [] {
+    // An object that a constructor makes may know its own address: it is made where the function called finds it.
+    const auto call = [](const std::string& members, const std::string& argument) {
+        const Reading r("struct M { int k; " + members + " }; int take(int, M); int f(M& a) { return take(1, " +
+                            argument + "); }",
+                        target_of(800), true);
+        CB_CHECK_EQ(r.said(), "");
+        return made(r, "?f@@YAHAAUM@@@Z");
+    };
+    CB_CHECK_EQ(call("M(const M&);", "a"), "{ return (call take 1 (argument $T1 (call {constructor} (as 'const struct "
+                                           "M *' (value a)) (value $T1)))); }");
+    CB_CHECK_EQ(call("M(int); ~M();", "M(2)"),
+                "{ return (call take 1 (argument $T1 (call {constructor} 2 (value $T1)))); }");
+    // (bytes are enough)
+    CB_CHECK_EQ(call("~M();", "a").find("(argument "), std::string::npos);
+    CB_CHECK_EQ(call("M(int);", "M(2)").find("(argument "), std::string::npos);
+});
+
+// The object is made in the variable that stands for the parameter; no such argument may be left without its call.
+CB_TEST("front_cplusplus_lowering.objects_for_inline_functions", [] {
+    const char* const source =
+        "struct M { M* me; int k; M(int); M(const M&); }; M now(); int out(int, M);\n"
+        "inline int one(M m) { return m.me == &m; } inline int more(M m, int n) { while (n--) m.k++; return one(m); }\n"
+        "int a(M& m) { return one(m) || one(now()) || one(M(3)); }\n"
+        "int b(M& m, int n) { return n ? more(m, n) : out(one(m), now()); }\n";
+    for (const int version : {800, 900, 1000})
+        for (const char* const optimizing : {"/Od", "/O1", "/Ox", "/Oxb2"}) {
+            if (version == 800 && std::string(optimizing) == "/O1") continue; // (1.52c has no such switch)
+            CB_CHECK_EQ(through_the_generators(source, version, nullptr, optimizing), "a.cpp\n");
+        }
 });

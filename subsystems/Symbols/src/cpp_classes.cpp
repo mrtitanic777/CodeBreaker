@@ -791,6 +791,143 @@ Classes find_classes(const formats::pe::Image& image) {
     return out;
 }
 
+namespace {
+
+struct MfcRecord {
+    std::string name;
+    std::uint32_t base = 0;        // the base's record (0: none, or one of another module)
+    std::vector<VTable> tables;    // the tables whose first function returns this record
+};
+
+// { name, object size, schema, constructor, base }: the records something returns, by address
+std::map<std::uint32_t, MfcRecord> mfc_records(const X64Memory& m, const RttiView& view, const std::map<std::uint32_t, std::uint32_t>& returns) {
+    std::map<std::uint32_t, MfcRecord> out;
+    const std::uint64_t base = m.image_base();
+    std::vector<std::uint32_t> pending;
+    for (const auto& [function, record] : returns) pending.push_back(record);
+    while (!pending.empty()) {
+        const std::uint32_t at = pending.back();
+        pending.pop_back();
+        if (out.contains(at)) continue;
+        const auto name = view.u32(at), size = view.u32(at + 4ull), schema = view.u32(at + 8ull), create = view.u32(at + 12ull), parent = view.u32(at + 16ull);
+        if (!name || !size || !schema || !create || !parent || *name < base || *size < 4 || *size > 0x10000 || (*schema > 0x1000 && *schema != 0xFFFF)) continue;
+        if (*create != 0 && !m.is_code_va(*create)) continue;
+        const std::optional<std::string> text = m.text(*name - base, 64);
+        const auto word = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || (c >= '0' && c <= '9'); };
+        if (!text || text->size() < 2 || (text->front() >= '0' && text->front() <= '9') || !std::ranges::all_of(*text, word)) continue;
+        std::uint32_t up = *parent;
+        if (up != 0 && m.is_code_va(up)) {   // (a DLL of MFC: a function that returns the base's record)
+            const auto returned = returns.find(up);
+            up = returned != returns.end() ? returned->second : 0;
+        }
+        out[at] = MfcRecord{*text, up, {}};
+        if (up != 0) pending.push_back(up);
+    }
+    for (auto& [at, r] : out)
+        if (!out.contains(r.base)) r.base = 0;
+    return out;
+}
+
+}  // namespace
+
+std::size_t add_mfc_classes(const formats::pe::Image& image, Classes& classes) {
+    if (image.header().machine != kMachineX86) return 0;
+    const X64Memory m(image);
+    const RttiView view = x86_view(m);
+    const std::uint64_t base = m.image_base();
+    const auto u32 = [](ByteView b, std::size_t k) { return static_cast<std::uint32_t>(b[k] | (b[k + 1] << 8) | (b[k + 2] << 16)) | (static_cast<std::uint32_t>(b[k + 3]) << 24); };
+    std::map<std::uint32_t, std::uint32_t> returns;   // `mov eax, address` / `ret`: the function and what it returns
+    std::set<std::uint32_t> stored;                   // what the code stores into an object: `mov [reg + n], address`
+    for (const formats::pe::Section& s : image.sections()) {
+        if (!s.is_code()) continue;
+        const ByteView code = image.section_data(s);
+        const std::uint32_t at = static_cast<std::uint32_t>(base + s.virtual_address);
+        for (std::size_t k = 0; k + 10 <= code.size(); ++k) {
+            if (code[k] == 0xB8 && code[k + 5] == 0xC3) returns[at + static_cast<std::uint32_t>(k)] = u32(code, k + 1);
+            if (code[k] != 0xC7 || (code[k + 1] & 0x38) != 0 || (code[k + 1] & 7) == 4) continue;
+            const int mod = code[k + 1] >> 6;
+            if (mod == 0 && (code[k + 1] & 7) != 5) stored.insert(u32(code, k + 2));
+            if (mod == 1) stored.insert(u32(code, k + 3));
+            if (mod == 2) stored.insert(u32(code, k + 6));
+        }
+    }
+    std::map<std::uint32_t, MfcRecord> records = mfc_records(m, view, returns);
+    for (const std::uint32_t at : stored) {
+        const auto first = view.u32(at);
+        const auto returned = first && m.is_code_va(*first) ? returns.find(*first) : returns.end();
+        if (returned == returns.end() || !records.contains(returned->second)) continue;
+        VTable t;
+        t.address = at;
+        for (std::uint32_t slot = at; slot == at || !stored.contains(slot); slot += 4) {
+            const auto v = view.u32(slot);
+            if (!v || !m.is_code_va(*v)) break;
+            t.slots.push_back(*v);
+        }
+        records.at(returned->second).tables.push_back(std::move(t));
+    }
+    // a class's own table is the one most like its base's own: a class derived from it has replaced more
+    std::map<std::uint32_t, std::size_t> own;
+    const std::function<const VTable*(std::uint32_t, int)> own_table = [&](std::uint32_t at, int depth) -> const VTable* {
+        MfcRecord& r = records.at(at);
+        if (r.tables.empty()) return nullptr;
+        if (const auto done = own.find(at); done != own.end()) return &r.tables[done->second];
+        if (const Class* named = classes.classes.find(".?AV" + r.name + "@@"); named != nullptr && named->primary() != nullptr)   // (its type information says which)
+            for (std::size_t k = 0; k < r.tables.size(); ++k)
+                if (r.tables[k].address == named->primary()->address) return own[at] = k, &r.tables[k];
+        const VTable* parent = r.base != 0 && depth < 64 ? own_table(r.base, depth + 1) : nullptr;
+        std::size_t best = 0, most = 0;
+        for (std::size_t k = 0; k < r.tables.size(); ++k) {
+            const VTable& t = r.tables[k];
+            std::size_t alike = 1;
+            if (parent != nullptr)
+                for (std::size_t n = 0; n < std::min(t.slots.size(), parent->slots.size()); ++n) alike += t.slots[n] == parent->slots[n] ? 1 : 0;
+            if (parent == nullptr || t.slots.size() < parent->slots.size())
+                for (const VTable& other : r.tables)
+                    for (std::size_t n = 0; n < std::min(t.slots.size(), other.slots.size()); ++n) alike += t.slots[n] == other.slots[n] ? 1 : 0;
+            if (alike > most) most = alike, best = k;
+        }
+        own[at] = best;
+        return &r.tables[best];
+    };
+    std::set<std::uint32_t> known;   // (the tables the type information names)
+    for (const auto& [key, c] : classes.classes)
+        for (const VTable& t : c.vtables) known.insert(t.address);
+    std::size_t added = 0;
+    const auto add = [&](const std::string& name, std::uint32_t parent, const VTable* table) {
+        const std::string key = ".?AV" + name + "@@";
+        if (classes.classes.contains(key) || (table != nullptr && known.contains(table->address))) return;
+        Class c;
+        c.name = name;
+        c.decorated = key;
+        std::vector<std::uint32_t> chain;
+        for (std::uint32_t up = parent; up != 0 && chain.size() < 64; up = records.at(up).base) chain.push_back(up);
+        for (std::size_t k = 0; k < chain.size(); ++k) {
+            BaseClass b;
+            b.name = records.at(chain[k]).name;
+            b.decorated = ".?AV" + b.name + "@@";
+            b.contained = static_cast<std::uint32_t>(chain.size() - k - 1);
+            b.direct = k == 0;
+            c.bases.push_back(std::move(b));
+        }
+        if (table != nullptr) c.vtables.push_back(*table);
+        classes.classes.insert_or_assign(key, std::move(c));
+        ++added;
+    };
+    for (const auto& [at, r] : records) {
+        const VTable* mine = own_table(at, 0);
+        add(r.name, r.base, mine);
+        for (const VTable& t : r.tables)
+            if (&t != mine) add(std::format("{}_{:x}", r.name, t.address), at, &t);
+    }
+    if (added == 0) return 0;
+    rtti_order_tables(classes);
+    classes.functions.clear();
+    classes.slot_functions.clear();
+    classes.found.clear();
+    rtti_name_functions(classes);
+    return added;
+}
+
 std::set<std::uint32_t> table_slots(const formats::pe::Image& image) {
     std::set<std::uint32_t> out;
     for (const auto& [key, cls] : find_classes(image).classes)

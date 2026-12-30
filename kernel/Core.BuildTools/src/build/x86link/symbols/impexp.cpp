@@ -160,11 +160,13 @@ void AddToExportList(Link& link,  entry_export *exp )
             }
         }
     }
-    if( IS_SYM_VF_REF( exp->sym ) ) {
-        ClearRefInfo( exp->sym );
+    if( !exp->ispassedon ) {
+        if( IS_SYM_VF_REF( exp->sym ) ) {
+            ClearRefInfo( exp->sym );
+        }
+        exp->sym->e.export_ = exp;
+        exp->sym->info |= SYM_EXPORTED;
     }
-    exp->sym->e.export_ = exp;
-    exp->sym->info |= SYM_EXPORTED;
     if( place == nullptr )
         place = owner;
     DEBUG(( DBG_NEW, "%s", exp->name ));
@@ -210,16 +212,33 @@ std::vector<entry_export *> ExportsAsLink(Link& link)
     return( all );
 }
 
-// CodeBreaker: whether `full` is `name` as C decorates it: _name, or _name@8; with `is_cpp` also as C++ does: ?name@...
+// CodeBreaker: whether `full` is `name` as C decorates it: _name, or _name@8; with `is_cpp` also as C++ does, ?name@..., and as a __fastcall function: @name@8
 static bool IsDecorated( std::string_view full, std::string_view name, bool is_cpp )
 /*********************************************************************************/
 {
     if( is_cpp && full.size() > name.size() + 1 && full[0] == '?' && full.substr( 1, name.size() ) == name && full[name.size() + 1] == '@' )
         return( true );
-    if( full.size() <= name.size() || full[0] != '_' || full.substr( 1, name.size() ) != name )
+    const bool is_fast = is_cpp && full.starts_with( '@' );
+    if( full.size() <= name.size() || (full[0] != '_' && !is_fast) || full.substr( 1, name.size() ) != name )
         return( false );
     const std::string_view rest = full.substr( 1 + name.size() );
-    return( rest.empty() || (rest.size() > 1 && rest[0] == '@' && rest.find_first_not_of( "0123456789", 1 ) == std::string_view::npos) );
+    return( (rest.empty() && !is_fast) || (rest.size() > 1 && rest[0] == '@' && rest.find_first_not_of( "0123456789", 1 ) == std::string_view::npos) );
+}
+
+std::string ImportedName( const entry_export *exp )
+/*************************************************/
+// CodeBreaker: the symbol a program has for the export, as LIB 2.50 gives it to the import library: the name in place of the function's own
+{
+    const std::string_view  name = exp->name.u.ptr;
+    const std::string_view  full = exp->ispassedon ? std::string_view() : exp->sym->name.u.ptr;
+
+    if( name.find( '@' ) != std::string_view::npos || name.starts_with( '?' ) )
+        return( std::string( name ) );
+    std::string imported = ( full.starts_with( '?' ) || full.starts_with( '@' ) ? std::string( full.substr( 0, 1 ) ) : "_" ).append( name );
+    const std::size_t rest = full.find( '@', 1 );
+    if( rest != std::string_view::npos )
+        imported += full.substr( rest );
+    return( imported );
 }
 
 void MatchExports(Link& link)
@@ -230,7 +249,7 @@ void MatchExports(Link& link)
     if( (link.FmtData.type & MK_PE) == 0 )
         return;
     for( entry_export *exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
-        if( exp->sym == nullptr || (exp->sym->info & SYM_DEFINED) )
+        if( exp->sym == nullptr || exp->ispassedon || (exp->sym->info & SYM_DEFINED) )
             continue;
         symbol *found = nullptr;
         bool   is_one = true;
@@ -291,6 +310,9 @@ entry_export *AllocExport(Link& link,  const char *name, size_t len )
     exp->isprivate = false;
     exp->isiopl = false;
     exp->isnodata = false;
+    exp->isdata = false;
+    exp->isconstant = false;
+    exp->ispassedon = false;
     if( name == nullptr ) {
         exp->name.u.ptr = nullptr;
     } else {
@@ -304,6 +326,7 @@ entry_export *AllocExport(Link& link,  const char *name, size_t len )
         exp->name.u.ptr = AddSymbolStringTable(link,  &link.PermStrings, name, len );
     }
     exp->impname = nullptr;
+    exp->sym = nullptr;
     exp->iopl_words = 0;
     exp->ordinal = 0;
     return( exp );

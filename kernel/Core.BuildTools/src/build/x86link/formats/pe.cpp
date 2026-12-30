@@ -167,7 +167,9 @@ static void FindNamesUsed(Link& link)
         }
     }
     for( const entry_export *exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
-        use( exp->sym );
+        if( !exp->ispassedon ) {
+            use( exp->sym );
+        }
     }
     if( link.StartInfo.type == START_IS_SYM ) {
         use( link.StartInfo.targ.sym );
@@ -523,7 +525,7 @@ static unsigned WriteDataPages(Link& link,  pe_exe_header *pehdr, pe_object *obj
         ++object;
     }
     if( code_base == 0xFFFFFFFFUL ) {
-        code_base = 0;
+        code_base = link.LikeLink32 && link.Groups != nullptr ? link.Groups->linear : 0;
     }
     if( data_base == 0xFFFFFFFFUL ) {
         data_base = 0;
@@ -703,10 +705,10 @@ static unsigned WriteExportInfo(Link& link,  pe_object *object, unsigned file_al
     for( exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
         high_ord = exp->ordinal;
         ++num_entries;
-        if( !exp->isprivate ) {
-            if( link.LikeLink32 && !exp->isresident ) {
-                AddImpLibEntry(link,  exp->impname != nullptr ? exp->impname : exp->sym->name.u.ptr, nullptr, exp->ordinal, false );
-            } else if( exp->impname != nullptr ) {
+        if( link.LikeLink32 ) {
+            ListExport(link,  exp );
+        } else if( !exp->isprivate ) {
+            if( exp->impname != nullptr ) {
                 AddImpLibEntry(link,  exp->impname, exp->name.u.ptr, 0, true );
             } else {
                 AddImpLibEntry(link,  exp->sym->name.u.ptr, exp->name.u.ptr, 0, true );
@@ -731,12 +733,22 @@ static unsigned WriteExportInfo(Link& link,  pe_object *object, unsigned file_al
     NullAlign(link,  sizeof( pe_va ) );
     /* write the export address table */
     i = 0;
+    pe_va passed_on = dir.ordinal_table_rva + num_entries * sizeof( unsigned_16 );      /* (CodeBreaker: their texts stand behind the names) */
+    for( exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
+        if( !link.LikeLink32 || !exp->isanonymous ) {
+            passed_on += strlen( exp->name.u.ptr ) + 1;
+        }
+    }
     next_ord = dir.ordinal_base;
     for( exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
         if( !link.LikeLink32 || !exp->isanonymous ) {
             sort[i++] = exp;
         }
         eat = exp->addr.off;
+        if( exp->ispassedon ) {
+            eat = passed_on;
+            passed_on += strlen( exp->impname ) + 1;
+        }
         if( next_ord < exp->ordinal ) {
             PadLoad(link,  ( exp->ordinal - next_ord ) * sizeof( pe_va ) );
         }
@@ -759,6 +771,12 @@ static unsigned WriteExportInfo(Link& link,  pe_object *object, unsigned file_al
     for( i = 0; i < num_entries; ++i ) {
         exp = sort[i];
         WriteLoad(link,  exp->name.u.ptr, strlen( exp->name.u.ptr ) + 1 );
+    }
+    for( exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
+        if( exp->ispassedon ) {
+            WriteLoad(link,  exp->impname, strlen( exp->impname ) + 1 );
+            eat += strlen( exp->impname ) + 1;
+        }
     }
     size = eat - object->rva;
     object->physical_size = __ROUND_UP_SIZE( size, file_align );
@@ -922,6 +940,48 @@ static unsigned WritePEResources(Link& link,  pe_exe_header *pehdr, pe_object *o
     return( object->physical_size );
 }
 
+/* CodeBreaker: the records of the functions that are in the program, as LINK 2.0 has them there: by address, each function's once (of a COMDAT the
+   first that came). A program without them has no such table. */
+static void MakeFrameTable(Link& link)
+{
+    for( const FrameOfFunction &f : link.FramesTold ) {
+        const segdata   *seg = f.sym != nullptr ? f.sym->p.seg : f.seg;
+        unsigned_32     begin;
+        unsigned_32     into;
+
+        if( f.sym != nullptr
+          && ( ( f.sym->info & SYM_DEFINED ) == 0
+            || IS_SYM_IMPORTED( f.sym ) ) )
+            continue;
+        if( seg == nullptr
+          || seg->isdead )
+            continue;
+        const seg_leader *leader = seg->u.leader;
+        if( leader == nullptr
+          || leader->group == nullptr )
+            continue;
+        if( f.sym != nullptr ) {
+            begin = FindLinearAddr(link,  &f.sym->addr );
+        } else {
+            begin = leader->group->linear + SEG_GROUP_DELTA( leader ) + seg->a.delta + f.off;
+        }
+        FrameRecord record = f.record;
+        memcpy( &into, record.data(), sizeof( into ) );
+        begin += into;
+        memcpy( record.data(), &begin, sizeof( begin ) );
+        link.FrameTable.push_back( record );
+    }
+    const auto place = []( const FrameRecord &r ) {
+        unsigned_32 at;
+
+        memcpy( &at, r.data(), sizeof( at ) );
+        return( at );
+    };
+    std::ranges::stable_sort( link.FrameTable, {}, place );
+    const auto again = std::ranges::unique( link.FrameTable, {}, place );
+    link.FrameTable.erase( again.begin(), again.end() );
+}
+
 static unsigned WriteDebugTable(Link& link,  pe_object *object, const char *symfilename,
                 unsigned file_align, unsigned time_stamp, pe_dir_entry *entry )
 /***********************************************************************************/
@@ -930,8 +990,9 @@ static unsigned WriteDebugTable(Link& link,  pe_object *object, const char *symf
     unsigned        size;
 
     if( symfilename == nullptr ) {
-        /* two entries */
-        size = 2 * sizeof( debug_directory );
+        MakeFrameTable(link);
+        /* two entries, or three */
+        size = ( link.FrameTable.empty() ? 2 : 3 ) * sizeof( debug_directory );
     } else {
         /* one entry */
         size = sizeof( debug_directory );
@@ -952,6 +1013,15 @@ static unsigned WriteDebugTable(Link& link,  pe_object *object, const char *symf
     dir.data_seek = object->physical_offset + object->physical_size;
     WriteLoad(link,  &dir, sizeof( debug_directory ) );
 
+    const unsigned_32 frames_size = static_cast<unsigned_32>( link.FrameTable.size() * sizeof( FrameRecord ) );
+    if( frames_size != 0 ) {
+        /* write debug dir entry for DEBUG_TYPE_FPO */
+        dir.debug_type = DEBUG_TYPE_FPO;
+        dir.debug_size = frames_size;
+        dir.data_seek += sizeof( debug_misc_dbgdata );
+        WriteLoad(link,  &dir, sizeof( debug_directory ) );
+    }
+
     /* remember current file offset of this directory entry for later use */
     link.CVDebugDirEntryPos = PosLoad(link);
 
@@ -964,7 +1034,7 @@ static unsigned WriteDebugTable(Link& link,  pe_object *object, const char *symf
         dir.debug_type = DEBUG_TYPE_CODEVIEW;
         dir.debug_size = link.CVSize;
         dir.data_rva = 0;
-        dir.data_seek = object->physical_offset + object->physical_size + sizeof( debug_misc_dbgdata );
+        dir.data_seek = object->physical_offset + object->physical_size + sizeof( debug_misc_dbgdata ) + frames_size;
         WriteLoad(link,  &dir, sizeof( debug_directory ) );
     }
 
@@ -1126,6 +1196,14 @@ static unsigned FindNumObjects(Link& link)
       || link.FmtData.u.pe.resources != nullptr )
         ++num_objects;
     return( num_objects );
+}
+
+static unsigned CommentSize(const Link& link)
+/********************************************
+ * CodeBreaker, OPTION HEADERCOMMENT: it stands behind the table of sections
+ */
+{
+    return( link.HeaderComment.empty() ? 0 : static_cast<unsigned>( link.HeaderComment.size() + 1 ) );
 }
 
 static unsigned long CalcPEChecksum( unsigned long __wCrc, unsigned short *__pwBuffer, unsigned long __dwCount )
@@ -1501,6 +1579,9 @@ void FiniPELoadFile(Link& link)
         memset( objects.data(), 0, num_objects * sizeof( pe_object ) );
         /* leave space for the header and object table */
         PadLoad(link,  head_size + num_objects * sizeof( pe_object ) );
+        if( !link.HeaderComment.empty() ) {
+            WriteLoad(link,  link.HeaderComment.c_str(), CommentSize(link) );
+        }
         GenPETransferTable(link);
         WriteImportInfo(link);
         SetMiscTableEntries(link,  &pehdr );
@@ -1541,7 +1622,8 @@ void FiniPELoadFile(Link& link)
         }
         NullAlign(link,  file_align ); /* pad out last page */
         PE32( pehdr ).image_size = image_size;
-        PE32( pehdr ).headers_size = objects[0].physical_offset;
+        const auto in_file = std::ranges::find_if( objects, [&](const pe_object &object) { return( !link.LikeLink32 || object.physical_offset != 0 ); } );
+        PE32( pehdr ).headers_size = in_file == objects.end() ? 0 : in_file->physical_offset;     /* (CodeBreaker: .bss may be the first) */
     }
     DBIWrite(link);
     SeekLoad(link,  stub_len );
@@ -1631,7 +1713,9 @@ static unsigned getStubSize(Link& link)
             MemFree( link.FmtData.u.os2fam.stub_file_name );
             link.FmtData.u.os2fam.stub_file_name = MemStrdupSafe(link,  fullname.data() );
             QRead(link,  the_file, &dosheader, sizeof( dos_exe_header ), link.FmtData.u.os2fam.stub_file_name );
-            if( dosheader.signature == EXESIGN_DOS ) {
+            if( dosheader.signature == EXESIGN_DOS && link.FmtData.u.os2fam.stub_verbatim ) {
+                stub_len = QFileSize( the_file );
+            } else if( dosheader.signature == EXESIGN_DOS ) {
                 code_start = dosheader.hdr_size * 16U;
                 read_len = dosheader.file_size * 512U - (-dosheader.mod_size & 0x1ff) - code_start;
                 // make sure reloc_size is a multiple of 16.
@@ -1658,6 +1742,7 @@ unsigned long GetPEHeaderSize(Link& link)
     } else {
         size += PE32_SIZE;
     }
+    size += CommentSize(link);
     return( __ROUND_UP_SIZE( size, link.FmtData.objalign ) );
 }
 
@@ -1835,6 +1920,8 @@ static void CreateTransferSegment(Link& link,  class_entry *class_ )
     }
     WALK_IMPORT_SYMBOLS( sym ) {
         RegisterImport(link,  sym->p.import_dll );
+    }
+    WALK_STUB_SYMBOLS( sym ) {      /* (CodeBreaker: those whose names are written at the end) */
         DBIAddGlobal(link,  sym );
     }
     size += st.NumLocalImports * sizeof( pe_va );
@@ -1912,6 +1999,9 @@ void AllocPETransferTable(Link& link)
     group = lead->group;
     seg = group->addr.seg;
     off = group->addr.off + group->totalsize;
+    if( !link.SectionsMerged.empty() ) {        // (CodeBreaker: another section's data may stand behind the jumps)
+        off = lead->seg_addr.off + piece->a.delta + piece->length;
+    }
     // now calc addresses for imported local symbols
     for( loc_imp = st.PELocalImpList; loc_imp != nullptr; loc_imp = loc_imp->next ) {
         off -= sizeof( pe_va );

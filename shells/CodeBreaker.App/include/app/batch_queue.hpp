@@ -26,6 +26,7 @@ struct Item {
     std::uint64_t files = 0;           // files written
     std::string message;               // why a file could not be converted
     std::string checked;               // how a translation was proved
+    std::string compiled;              // whether the source was compiled into a program, and whether that is ready to run (convert::compiled_words)
     std::string chip;                  // what it became ("C", "C++17")
     std::vector<convert::FunctionRecord> functions;   // the functions the route named (see convert::Outcome::functions)
     bool can_recheck = false;

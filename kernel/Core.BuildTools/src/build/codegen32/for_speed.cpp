@@ -2,19 +2,11 @@
 
 #include <algorithm>
 
+#include "build/codegen32/flow.hpp"
+
 namespace cb::build::codegen32 {
 
 namespace {
-
-// Whether something after instruction `at` looks at the flags as they are before it. (A comparison and what looks at it stand in one block.)
-bool flags_wanted(const std::vector<Ins>& code, std::size_t at) {
-    for (std::size_t k = at + 1; k < code.size() && code[k].op != Mop::Label; ++k) {
-        const Effects e = effects_of(code[k]);
-        if (e.reads_flags) return true;
-        if (e.writes_flags || ends_block(code[k].op)) return false;
-    }
-    return false;
-}
 
 Ins make(Mop op, Operand a, Operand b, const Ins& like, int size = 4) {
     Ins i;
@@ -35,7 +27,7 @@ void shift_in_copying(Unit& u) {
         if (i.op != Mop::Mov || i.size != 4 || !i.a.is_register() || !i.b.is_register() || i.a.reg == i.b.reg || i.b.reg == ESP) continue;
         const bool doubled = next.op == Mop::Add && next.b.is_register() && next.b.reg == i.a.reg;
         const bool shifted = next.op == Mop::Shl && next.b.is_immediate() && next.b.value >= 1 && next.b.value <= 3;
-        if ((!doubled && !shifted) || next.size != 4 || !next.a.is_register() || next.a.reg != i.a.reg || flags_wanted(u.code, at + 1)) continue;
+        if ((!doubled && !shifted) || next.size != 4 || !next.a.is_register() || next.a.reg != i.a.reg || flags_wanted_after(u.code, at + 1)) continue;
         Operand m;
         m.kind = Operand::Kind::Memory;
         m.index = i.b.reg;
@@ -50,7 +42,7 @@ void widen_in_two_steps(Unit& u) {
     for (std::size_t at = 0; at < u.code.size(); ++at) {
         const Ins& i = u.code[at];
         const bool has_part = i.size == 2 || (i.a.is_register() && (kWithBytes & bit(i.a.reg)) != 0 && (!i.b.is_register() || (kWithBytes & bit(i.b.reg)) != 0));
-        if (i.op != Mop::MovZero || !has_part || flags_wanted(u.code, at)) {
+        if (i.op != Mop::MovZero || !has_part || flags_wanted_after(u.code, at)) {
             code.push_back(i);
             continue;
         }

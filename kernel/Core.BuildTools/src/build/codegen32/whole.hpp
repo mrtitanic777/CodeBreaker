@@ -41,6 +41,11 @@ enum class Op : std::uint8_t {
     Update,           // at the address a: itself `binary` b, worked out as `wide`. Its value is the new one, or the old one with `old_value`
     Negate, Complement, Not,
     Add, Sub, Mul, Div, Mod, And, Or, Xor, Shl, Shr,   // both sides of `type`; a shift's b is a U32
+    Absolute,         // a without its sign, an I32
+    RotateLeft, RotateRight,    // the 32 bits of a moved round by b places, a U32
+    Length,           // how many bytes from the address a on are not 0, and one more: a U32
+    CompareStrings,   // of the texts at a and b: -1, 0 or 1
+    CompareBytes,     // of c bytes at a and b: -1, 0 or 1; `in_fours`: only whether it is 0 counts
     Compare,          // a `relation` b, both of one type: 0 or 1
     AndAnd, OrOr,
     Choose,           // a ? b : c
@@ -54,6 +59,9 @@ enum class Op : std::uint8_t {
     ExceptionInfo,    // in a filter: the address of the two pointers
     State,            // C++: `value` is the state from here on, written with `size` bytes: 4, or 1 when the old and the new one are both known and 0 to 255
     RunCleanup,       // C++: the body of the cleanup `value` runs here
+    Fill,             // from the address a on: c times the low `size` bytes (1, 2, 4) of b
+    Move,             // from the address a on: c times `size` bytes from the address b on, one after the other. Both only as a whole statement
+    MakeArgument,     // only as an argument of a Call, a Record: `size` bytes of the stack are its place, whose address goes into the U32 at the address a; then b makes it there
 };
 
 enum class Math : std::uint8_t { Fabs, Sqrt, Sin, Cos, Tan, Atan, Atan2, Log, Log10, Exp, Pow, Fmod, Acos, Asin, Cosh, Sinh, Tanh };
@@ -120,6 +128,8 @@ struct Node {
     Relation relation = Relation::Equal;
     Math math = Math::Fabs;
     bool old_value = false;         // Update
+    bool downwards = false;         // Move: each lies below the one before
+    bool in_fours = false;          // Fill, Move: it may be done four bytes at once; b of a Fill has them all
     bool is_volatile = false;
     bool callee_pops = false;       // Call
     bool this_in_ecx = false;       // Call: thiscall, the first argument in ECX
@@ -194,7 +204,7 @@ struct Function {
     bool favour_size = false;
     bool gives_registers = false;   // with `optimize`: what the frame would hold gets registers (shorten.hpp)
     bool shortest = false;          // with `gives_registers` and `favour_size`: shorter than Microsoft's compiler makes it
-    bool traced = false;            // a debugger is told of each line and of where each variable is: nothing is joined, and all stays in the frame
+    bool traced = false;            // every variable stays in the frame and every line apart, for a debugger that is told no other places (our own front end tells what there is)
     bool returns_twice = false;             // it calls setjmp: its variables stay in memory
     bool old_handler = false;       // Visual C++ 1.10: the scopes are for _except_handler2, not _except_handler3
     bool cpp_frame = false;         // C++: states to unwind; not together with `scopes` or Alloca. Every local is in memory
@@ -225,6 +235,7 @@ struct Function {
 struct ScopeEntry {
     int parent = -1;
     std::uint32_t filter = 0, handler = 0;
+    std::uint32_t end = 0;      // of the part that the library calls, a filter or the body of a __finally; 0: not known
     bool is_finally = false;
 };
 
@@ -243,6 +254,9 @@ struct Result {
 
 // Throws std::logic_error for a tree that is no C function.
 Result generate(Function& function, std::string* steps = nullptr);
+
+// Whether generate() makes more of one of its loops than the optimizing generator: a string instruction, or addresses that go along with the counter.
+bool is_better_in_loops(Function& function);
 
 constexpr bool in_registers(int record_size) { return record_size == 1 || record_size == 2 || record_size == 4 || record_size == 8; }
 

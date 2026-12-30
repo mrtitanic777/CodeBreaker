@@ -299,6 +299,7 @@ private:
         if (to == 4 && from == 4) {
             // (only these look at the sign of their own type)
             if (a->op == Op::Shr || a->op == Op::Div || a->op == Op::Mod || a->op == Op::Load || a->op == Op::Cast) return n;
+            if (a->op == Op::Update && (a->binary == Op::Shr || a->binary == Op::Div || a->binary == Op::Mod)) return n;
             a->type = n->type;
             return a;
         }

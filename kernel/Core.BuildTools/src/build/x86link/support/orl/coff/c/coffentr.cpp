@@ -382,9 +382,6 @@ orl_return COFFENTRY CoffNoteSecScan( coff_sec_handle hnd, orl_note_callbacks *c
 const char * COFFENTRY CoffSymbolGetName( coff_symbol_handle coff_symbol_hnd )
 /****************************************************************************/
 {
-    if( coff_symbol_hnd->type & ORL_SYM_TYPE_FILE ) {
-        return reinterpret_cast<const coff_sym_file *>( coff_symbol_hnd->symbol + 1 )->filename;
-    }
     return coff_symbol_hnd->name;
 }
 

@@ -17,6 +17,7 @@
 #include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "decompile/data.hpp"
 #include "formats/pe.hpp"
 #include "symbols/libraries/coff.hpp"
 
@@ -26,6 +27,8 @@ namespace {
 
 namespace stdfs = std::filesystem;
 namespace coff = symbols::libraries::coff;
+
+constexpr std::string_view kSharedSection = "CBSHARED";   // what all processes share, where a module has other data too
 
 bool name_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '@' || c == '?' || c == '$'; }
 bool all_hex(std::string_view s) { return !s.empty() && std::ranges::all_of(s, [](unsigned char c) { return std::isxdigit(c) != 0; }); }
@@ -146,18 +149,41 @@ std::string method_call(std::string_view name, std::size_t parameters) {
     return std::format("#define {}({}) ({})({})\n", name, text::join(names, ","), name, text::join(given, ","));
 }
 
+// A declaration with its bracket right behind the name: some are written `int4 f (int4 self);`, and what is known of f was not found for them.
+std::string closed_up(std::string_view line) {
+    const std::size_t open = line.find('(');
+    if (!line.ends_with(");") || open == std::string_view::npos || open < 2 || line[open - 1] != ' ' || !name_char(line[open - 2]) || line.starts_with("#") || line.starts_with("typedef"))
+        return std::string(line);
+    if (open + 1 < line.size() && line[open + 1] == '*') return std::string(line);   // (a pointer to a function)
+    std::size_t end = open;
+    while (end > 0 && line[end - 1] == ' ') --end;
+    return std::string(line.substr(0, end)) + std::string(line.substr(open));
+}
+
 // The functions of the header a `#pragma aux` speaks of.
 std::map<std::string, Convention> conventions_of(std::string_view header) {
     std::map<std::string, Convention> out;
-    std::string_view before;
+    std::string before;
     for (const std::string_view line : text::lines(header)) {
         if (line.starts_with("#pragma aux ")) {
             const std::string_view name = line.substr(12, line.find(' ', 12) - 12);
             if (before.find(std::string(name) + "(") != std::string_view::npos) out[std::string(name)] = convention_of(line, before);
+            else if (line.find(" parm ") != std::string_view::npos) out.try_emplace(std::string(name));   // (not lost: C that calls it does not compile)
         }
-        before = line;
+        before = closed_up(line);
     }
     return out;
+}
+
+// Where `name` and the bracket of its parameters are in a function's text, what is between them (a space, a line's end) taken out.
+std::size_t close_heading(std::string& text, const std::string& name) {
+    for (std::size_t at = text.find(name); at != std::string::npos; at = text.find(name, at + 1)) {
+        const std::size_t end = at + name.size(), open = text.find_first_not_of(" \t\r\n", end);
+        if ((at > 0 && name_char(text[at - 1])) || open == std::string::npos || text[open] != '(') continue;
+        text.erase(end, open - end);
+        return at;
+    }
+    return std::string::npos;
 }
 
 // ---- the original's bytes ---------------------------------------------------------------------------------------------------
@@ -210,10 +236,23 @@ struct Lines {
     std::map<std::uint64_t, std::string> exports;   // {ordinal: the symbol}
     std::set<std::string> files;                    // the objects, "f0003"
     std::string entry, module, resources;
-    bool shared_data = false, shared_bss = false;
+    bool shared_data = false, shared_bss = false;   // all it writes is every process's
+    bool shared_apart = false;                      // some of it is: that has a segment of its own (SHELL32)
 };
 
 std::string unquoted(std::string_view s) { return std::string(text::trim(s, "' ")); }
+
+}  // namespace
+
+std::pair<std::string, std::string> imported_from(std::string_view s) {
+    std::size_t dot = s.find("'.");   // (behind the module's quote: a module's own name may have a dot)
+    if (dot != std::string_view::npos) ++dot;
+    else dot = s.rfind('.');
+    if (dot == std::string_view::npos) return {};
+    return {unquoted(s.substr(0, dot)), unquoted(s.substr(dot + 1))};
+}
+
+namespace {
 
 Lines read_lines(std::string_view text) {
     Lines out;
@@ -223,9 +262,11 @@ Lines read_lines(std::string_view text) {
             return line.starts_with(prefix) ? std::optional(line.substr(prefix.size())) : std::nullopt;
         };
         if (const auto rest = after("import ")) {   // import '_X@0' 'KERNEL32'.'CloseHandle'    import '_X@0' 'KERNEL32'.35
-            const std::size_t space = rest->find(' '), dot = rest->find('.', space == std::string_view::npos ? 0 : space);
-            if (space == std::string_view::npos || dot == std::string_view::npos) continue;
-            Lines::Imported i{unquoted(rest->substr(0, space)), unquoted(rest->substr(space, dot - space)), unquoted(rest->substr(dot + 1)), 0};
+            const std::size_t space = rest->find(' ');
+            if (space == std::string_view::npos) continue;
+            const auto [module, name] = imported_from(rest->substr(space));
+            if (name.empty()) continue;
+            Lines::Imported i{unquoted(rest->substr(0, space)), module, name, 0};
             if (all_digits(i.name)) {
                 i.number = static_cast<std::uint16_t>(text::parse_int<int>(i.name).value_or(0));
                 i.name.clear();
@@ -247,7 +288,8 @@ Lines read_lines(std::string_view text) {
         } else if (const auto r = after("option resource=")) {
             out.resources = unquoted(*r);
         } else if (line.starts_with("segment ") && line.ends_with(" shared")) {
-            (line.find("'BSS'") != std::string_view::npos ? out.shared_bss : out.shared_data) = true;
+            if (line.find(decompile::data::kSharedSegment) != std::string_view::npos) out.shared_apart = true;
+            else (line.find("'BSS'") != std::string_view::npos ? out.shared_bss : out.shared_data) = true;
         }
     }
     return out;
@@ -522,7 +564,8 @@ std::string operand(std::string_view mnemonic, std::string_view s) {
     if (s.size() == 3 && s.starts_with("st") && std::isdigit(static_cast<unsigned char>(s[2]))) return std::format("st({})", s[2]);
     if (is_register(s)) return std::string(s);
     const std::string value = expression(s);
-    if (is_branch(mnemonic)) return distance + value;
+    // (code among the data, KERNEL32's ways into VWIN32: the symbol is declared DWORD, and MASM would call through it, not to it)
+    if (is_branch(mnemonic)) return (distance.empty() && value.find("codebreaker_data") != std::string::npos ? "NEAR PTR " : distance) + value;
     return is_symbol(value) ? "OFFSET " + value : value;
 }
 
@@ -652,9 +695,12 @@ std::string as_said(std::string_view mnemonic, const std::vector<std::string_vie
         const std::string value = expression(s.substr(s.rfind(' ') + 1));
         return !value.empty() && (std::isdigit(static_cast<unsigned char>(value[0])) != 0 || value[0] == '-') ? (word ? "dw " : "dd ") + value : std::string();
     };
-    if (mnemonic == "push" && o.size() == 1 && o[0].starts_with("strict dword ")) {
-        const std::string value = number_behind(o[0], false);
-        return value.empty() ? std::string() : "    db 68h\r\n    " + value;
+    // (a word pushed: MASM would push a double word, and all that stands on the stack behind it be two bytes off. KERNEL32's QT_Thunk)
+    if (mnemonic == "push" && o.size() == 1 && (o[0].starts_with("strict ") || o[0].starts_with("word ")) && o[0].find('[') == std::string_view::npos) {
+        const bool word = o[0].find("word ") != std::string_view::npos && o[0].find("dword ") == std::string_view::npos;
+        if (!word && o[0].find("dword ") == std::string_view::npos) return {};
+        const std::string value = number_behind(o[0], word);
+        return value.empty() ? std::string() : std::format("    db {}68h\r\n    {}", word ? "66h, " : "", value);
     }
     if (o.size() != 2) return {};
     static constexpr std::array<std::string_view, 8> kArithmetic = {"add", "or", "adc", "sbb", "and", "sub", "xor", "cmp"};
@@ -786,13 +832,94 @@ std::string masm_line(std::string_view line) {
     return out;
 }
 
+// The function a C file defines: the name before the first bracket at the start of a line -- or of the next, where the name ends its line.
+std::string function_defined(std::string_view text) {
+    std::string_view before;
+    for (const std::string_view line : text::lines(text)) {
+        const bool goes_on = line.starts_with(" ") && text::trim(line).starts_with("(") && !before.empty();
+        if (!goes_on && (line.empty() || line[0] == '#' || line[0] == '/' || line[0] == ' ' || line[0] == '{')) continue;
+        const std::string_view heading = goes_on ? before : line.substr(0, line.find('('));
+        if (!goes_on && (line.find('(') == std::string_view::npos || line.ends_with(";"))) {
+            before = line.ends_with(";") ? std::string_view() : line;
+            continue;
+        }
+        const std::string_view named = text::trim(heading);
+        std::size_t from = named.size();
+        while (from > 0 && name_char(named[from - 1])) --from;
+        return std::string(named.substr(from));
+    }
+    return {};
+}
+
+// A function's text with its heading as its convention has it. (The heading may take several lines.)
+std::string defined_as(std::string text, const std::string& name, const Convention& c) {
+    const std::size_t at = close_heading(text, name);
+    if (at == std::string::npos) return text;
+    const std::size_t line = text.rfind('\n', at) + 1, end = text.find(')', at);
+    std::string heading = fast_heading(std::string_view(text).substr(line, end + 1 - line), name, c.object);
+    if (c.object) heading = "#undef " + name + "\n" + heading + "\n" + method_call(name, c.parameters);
+    text.replace(line, end + 1 - line, heading);
+    return text;
+}
+
+std::string in_section(std::string_view text, std::string_view section) {
+    const std::size_t include = text.find("#include");   // (behind the header, which may have code of its own)
+    const std::size_t at = include == std::string_view::npos ? 0 : std::min(text.size(), text.find('\n', include) == std::string_view::npos ? text.size() : text.find('\n', include) + 1);
+    return std::string(text.substr(0, at)) + std::format("#pragma code_seg(\"{}\")\n", section) + std::string(text.substr(at));
+}
+
+Bytes marked_as_code(Bytes object, std::string_view section) {
+    constexpr std::size_t kHead = 20, kSection = 40, kName = 8, kFlags = 36;
+    constexpr std::uint32_t kCode = 0x60300020;   // (code, read and run, at every fourth byte)
+    if (object.size() < kHead) return object;
+    const std::size_t count = object[2] | static_cast<std::size_t>(object[3]) << 8, optional = object[16] | static_cast<std::size_t>(object[17]) << 8;
+    for (std::size_t n = 0; n < count; ++n) {
+        const std::size_t at = kHead + optional + kSection * n;
+        if (at + kSection > object.size()) break;
+        std::string name;
+        for (std::size_t k = 0; k < kName && object[at + k] != 0; ++k) name += static_cast<char>(object[at + k]);
+        if (name == section) set32(object, at + kFlags, kCode);
+    }
+    return object;
+}
+
+bool leaves_out_its_result(std::string_view text) {
+    const std::string name = function_defined(text);
+    const std::size_t body = text.find("\n{");
+    if (name.empty() || body == std::string_view::npos) return false;
+    std::size_t at = text.rfind(name, body);   // (what stands before the name, back to the line that is none of the heading's)
+    if (at == std::string_view::npos) return false;
+    std::string_view result;
+    for (std::size_t end = at; result.empty();) {
+        const std::size_t line = text.rfind('\n', end == 0 ? 0 : end - 1);
+        result = text::trim(text.substr(line == std::string_view::npos ? 0 : line + 1, end - (line == std::string_view::npos ? 0 : line + 1)));
+        if (line == std::string_view::npos) break;
+        end = line;
+    }
+    if (result.starts_with("static ")) result = text::trim(result.substr(7));
+    if (result.empty() || (result.starts_with("void") && result.find('*') == std::string_view::npos && (result.size() == 4 || !name_char(result[4])))) return false;
+    for (std::size_t k = text.find("return", body); k != std::string_view::npos; k = text.find("return", k + 6)) {
+        const std::size_t next = text.find_first_not_of(" \t\r\n", k + 6);
+        if (!name_char(text[k - 1]) && next != std::string_view::npos && text[next] == ';') return true;
+    }
+    return false;
+}
+
+std::string function_for(std::string_view text, std::string_view header) {
+    const std::string name = function_defined(text);
+    const std::map<std::string, Convention> conventions = conventions_of(header);
+    const auto c = conventions.find(name);
+    return c != conventions.end() && c->second.said ? defined_as(std::string(text), name, c->second) : std::string(text);
+}
+
 std::string header_for(std::string_view header, const std::set<std::string>& imports, bool has_int64) {
     std::string out;
     if (!has_int64) out += std::string(kEight) + " { unsigned long low, high; };\n";
     out += "#ifdef CODEBREAKER_DATA\n#define CODEBREAKER_IMPORT\n#else\n#define CODEBREAKER_IMPORT __declspec(dllimport)\n#endif\n";
     // (where OpenWatcom is told of a segment, Microsoft's linker is told of a section, or the place does not matter)
     int depth = 0;
-    const std::string text = c_text(header, has_int64);
+    std::string text;
+    for (const std::string& as_c = c_text(header, has_int64); const std::string_view line : text::lines(as_c)) text += closed_up(line) + "\n";
     const std::map<std::string, Convention> conventions = conventions_of(text);
     bool unsaid = false;
     for (const std::string_view line : text::lines(text)) {
@@ -1121,19 +1248,6 @@ Tools tools_for(int linker_major, int linker_minor, const stdfs::path& compilers
 
 namespace {
 
-// The name of the function a C file defines: the word in front of the first `(` of its heading.
-std::string function_defined(std::string_view text) {
-    for (const std::string_view line : text::lines(text)) {
-        if (line.empty() || line[0] == '#' || line[0] == '/' || line[0] == ' ' || line[0] == '{') continue;
-        const std::size_t open = line.find('(');
-        if (open == std::string_view::npos || line.ends_with(";")) continue;
-        std::size_t from = open;
-        while (from > 0 && name_char(line[from - 1])) --from;
-        return std::string(line.substr(from, open - from));
-    }
-    return {};
-}
-
 // The C name in a linker symbol: `_CloseHandle@4`, and `@method@8` of a __fastcall.
 std::string c_name(std::string_view symbol) {
     if (!symbol.starts_with("_") && !symbol.starts_with("@")) return std::string(symbol);
@@ -1142,6 +1256,39 @@ std::string c_name(std::string_view symbol) {
     return std::string(at != std::string_view::npos && at > 0 && all_digits(symbol.substr(at + 1)) ? symbol.substr(0, at) : symbol);
 }
 
+}  // namespace
+
+std::vector<std::string> export_lines(const std::vector<Exported>& exports, std::map<std::string, std::string>& linked_as) {
+    std::set<std::string> taken;
+    for (const Exported& e : exports) taken.insert(e.name);
+    std::vector<std::string> out;
+    for (const Exported& e : exports) {
+        std::string name = e.name.empty() ? e.symbol : e.name;
+        if (e.name.empty() && !taken.insert(name).second) name = std::format("codebreaker_export_{}", e.ordinal);   // (it goes by its number alone, so this is seen nowhere)
+        if (!e.name.empty() && name.find('@') != std::string::npos) {
+            std::ranges::replace(name, '@', '$');
+            linked_as.emplace(name, e.name);
+        }
+        out.push_back(std::format("    {}{} @{}{}", name, e.symbol == name ? "" : "=" + e.symbol, e.ordinal, e.name.empty() ? " NONAME" : ""));
+    }
+    return out;
+}
+
+// (Microsoft's compilers name a section for what is initialised between two pragmas, where OpenWatcom's is told of each variable)
+std::string shared_apart(std::string_view definition) {
+    const std::string based = std::format(" __based(__segname(\"{}\"))", decompile::data::kSharedSegment);
+    const std::size_t at = definition.find(based);
+    if (at == std::string_view::npos) return std::string(definition);
+    std::string out = text::replace_all(definition, based, "");
+    const std::size_t line = out.rfind('\n', at) + 1, end = out.find("\n};\n", line);
+    if (end == std::string::npos) throw Error("a shared variable that is not initialised");
+    out.insert(end + 4, "#pragma data_seg()\n");
+    out.insert(line, std::format("#pragma data_seg(\"{}\")\n", kSharedSection));
+    return out;
+}
+
+namespace {
+
 // The data's C: a section's zeros behind what it holds in memory are the file's filling, and an uninitialised one gets no bytes.
 // A section that holds one text and zeros, and that nothing refers to, is the linker's own: the DESCRIPTION of the .DEF.
 struct Data {
@@ -1149,7 +1296,7 @@ struct Data {
 };
 Data data_for(std::string_view source, const formats::pe::Image& original, const std::set<std::string>& used, bool has_int64, std::string_view header) {
     std::string whole = c_text(source, has_int64);
-    whole = text::replace_all(text::replace_all(whole, " __based(__segname(\"CODEBREAKER_SHARED\"))", ""), " __based(__segname(\"_CODE\"))", "");
+    whole = text::replace_all(whole, " __based(__segname(\"_CODE\"))", "");
     whole = text::replace_all(whole, "(void *)sub_", "(void *)&sub_");   // (one whose convention cannot be said is an object of no known type to these compilers)
     constexpr std::string_view kUnsaid = "extern struct codebreaker_unsaid ";
     for (const std::string_view line : text::lines(header))
@@ -1165,6 +1312,9 @@ Data data_for(std::string_view source, const formats::pe::Image& original, const
         from = next == std::string::npos ? whole.size() : next;
     }
     for (std::string& part : parts) {
+        const std::string apart = shared_apart(part);
+        const bool shared = apart != part;
+        if (shared) part = apart;
         if (!part.starts_with("/* section ")) {
             out.text += part;
             continue;
@@ -1175,7 +1325,7 @@ Data data_for(std::string_view source, const formats::pe::Image& original, const
         const auto section = std::ranges::find(original.sections(), name, &formats::pe::Section::name);
         const bool whole_section = part.find(" + 0x0:") != std::string::npos && section != original.sections().end();
         const std::size_t open = part.find(" = {\n");
-        if (whole_section && name == ".bss" && open != std::string::npos && part.find("    { 0 },\n};", open) == open + 5) {
+        if (whole_section && !shared && name == ".bss" && open != std::string::npos && part.find("    { 0 },\n};", open) == open + 5) {
             part = part.substr(0, open) + ";\n\n";
         } else if (whole_section && name == ".rdata" && !used.contains("_" + variable)) {
             const ByteView raw = original.section_data(*section);
@@ -1352,6 +1502,8 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         const auto e = exported.find(name);
         return e == exported.end() ? std::nullopt : std::optional(e->second);
     };
+    const std::optional<internal::Pieces32::Section> kept = internal::section_found_by_name(original);
+    const auto in_kept = [&](std::optional<std::uint64_t> place) { return kept && place && base + *place >= kept->from && base + *place < kept->to; };
     struct Item {
         std::string stem, name;
         std::optional<std::uint64_t> place;   // RVA
@@ -1359,6 +1511,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         bool ok = false, same = false;
         std::string problem;
         Bytes object;
+        bool no_result = false;   // (its C leaves it out: not compiled)
     };
     std::vector<Item> items;
     std::uint64_t last = 0;
@@ -1367,18 +1520,20 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         if (stem.size() < 2 || stem[0] != 'f' || !all_digits(std::string_view(stem).substr(1))) continue;
         std::string text = c_text(internal::read_text_lossy(from / (stem + ".c")), tools.has_int64);
         const std::string name = function_defined(text);
-        if (const auto c = conventions.find(name); c != conventions.end() && c->second.said) {   // (its heading may take several lines)
-            const std::size_t at = text.find(name + "("), line = text.rfind('\n', at) + 1, end = text.find(')', at);
-            std::string heading = fast_heading(std::string_view(text).substr(line, end + 1 - line), name, c->second.object);
-            if (c->second.object) heading = "#undef " + name + "\n" + heading + "\n" + method_call(name, c->second.parameters);
-            text.replace(line, end + 1 - line, heading);
-        }
+        const bool no_result = leaves_out_its_result(text);
+        if (const auto c = conventions.find(name); c != conventions.end() && c->second.said) text = defined_as(text, name, c->second);
+        if (in_kept(place_of(name))) text = in_section(text, kept->name);
         fs::write_text(folder / (stem + ".c"), text);
         Item i;
         i.stem = stem;
         i.name = name;
         i.place = place_of(name);
         i.c = true;
+        if (no_result) {
+            i.no_result = true;
+            i.problem = stem + ": its C leaves out its result";
+            made.without_result.push_back(name);
+        }
         last = i.place.value_or(last);   // (the files are in the order of their addresses)
         order.emplace_back(last, items.size());
         items.push_back(std::move(i));
@@ -1424,9 +1579,14 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
             return;
         }
         i.object = fs::read_file(folder / (i.stem + ".obj"));
+        if (!i.c && in_kept(i.place)) {
+            i.object = marked_as_code(std::move(i.object), kept->name);
+            fs::write_file(folder / (i.stem + ".obj"), i.object);
+        }
         if (i.place) i.same = same_code(i.object, original, *i.place);
     };
     parallel::parallel_for(pool, first_piece, [&](std::size_t n) {
+        if (items[n].no_result) return;
         std::vector<std::string> args = {"-nologo", "-c"};
         args.insert(args.end(), tools.flags.begin(), tools.flags.end());
         args.push_back(items[n].stem + ".c");
@@ -1562,10 +1722,18 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
             if (!given.contains(x)) text.push_back(std::format(" EXTRN {}:{}", x, x.starts_with("__imp_") || x.find("codebreaker_data") != std::string::npos ? "DWORD" : "NEAR"));
         for (const std::string& x : given) text.push_back(" PUBLIC " + x);
         text.insert(text.end(), {" .CODE", " ASSUME fs:NOTHING, gs:NOTHING"});
+        bool apart = false;
         for (const std::size_t n : which) {
+            if (const bool now = in_kept(items[first_piece + n].place); now != apart) {
+                if (now) text.push_back(std::format("{} SEGMENT DWORD PUBLIC 'CODE'", kept->name));
+                else text.insert(text.end(), {kept->name + " ENDS", " .CODE"});
+                text.emplace_back(" ASSUME fs:NOTHING, gs:NOTHING");
+                apart = now;
+            }
             if (which.size() > 1) text.emplace_back(" ALIGN 4");   // (what each has as an object of its own)
             text.insert(text.end(), written[n].begin(), written[n].end());
         }
+        if (apart) text.push_back(kept->name + " ENDS");
         text.emplace_back(" END");
         fs::write_text(folder / (stem + ".asm"), text::join(text, "\r\n") + "\r\n");
     };
@@ -1576,7 +1744,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         if (!i.ok) i.problem = pieces[n].symbol + ", " + i.problem;
     });
     for (std::size_t n = 0; n < first_piece; ++n)
-        if (!items[n].name.empty()) (items[n].ok ? made.kept_c : made.refused_c).push_back(items[n].name);
+        if (!items[n].name.empty() && !items[n].no_result) (items[n].ok ? made.kept_c : made.refused_c).push_back(items[n].name);
     for (std::size_t n = first_piece; n < items.size(); ++n) {
         if (items[n].ok) note_symbols(items[n].object);
         if (items[n].ok && !items[n].same) made.assembled_different.push_back(pieces[n - first_piece].symbol);
@@ -1617,17 +1785,10 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     if (!data.description.empty()) def.push_back("DESCRIPTION '" + data.description + "'");
     if (!lines.exports.empty()) def.emplace_back("EXPORTS");
     std::map<std::string, std::string> linked_as;   // {what a decorated export is called in the .DEF: its name}
-    for (const formats::pe::Export& e : original.exports()) {
-        const auto symbol = lines.exports.find(e.ordinal);
-        if (symbol == lines.exports.end()) continue;
-        const std::string internal = c_name(symbol->second);   // (the linker finds `_Name@4` by `Name`)
-        std::string name = e.name.value_or(internal);
-        if (e.name && name.find('@') != std::string::npos) {
-            std::ranges::replace(name, '@', '$');
-            linked_as.emplace(name, *e.name);
-        }
-        def.push_back(std::format("    {}{} @{}{}", name, internal == name ? "" : "=" + internal, e.ordinal, e.name ? "" : " NONAME"));
-    }
+    std::vector<Exported> asked_for;
+    for (const formats::pe::Export& e : original.exports())
+        if (const auto symbol = lines.exports.find(e.ordinal); symbol != lines.exports.end()) asked_for.push_back({static_cast<std::uint32_t>(e.ordinal), e.name.value_or(""), c_name(symbol->second)});   // (the linker finds `_Name@4` by `Name`)
+    for (std::string& line : export_lines(asked_for, linked_as)) def.push_back(std::move(line));
     fs::write_text(folder / "m.def", text::join(def, "\r\n") + "\r\n");
     if (!lines.resources.empty()) {
         if (tools.resources.empty()) {
@@ -1670,6 +1831,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         const std::string stem = std::format("j{:04}", n);
         write_pieces(stem, joined[n]);
         if (const Ran r = run(tools.assembler, {"-nologo", "-c", "-coff", "-Cp", stem + ".asm"}, folder, tools); !r.ok) not_joined[n] = stem + ": " + errors_of(r.said);
+        else if (kept) fs::write_file(folder / (stem + ".obj"), marked_as_code(fs::read_file(folder / (stem + ".obj")), kept->name));
     });
     for (const std::string& problem : not_joined)
         if (!problem.empty()) made.problems.push_back(problem);
@@ -1696,6 +1858,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     else if (original.header().is_dll()) link.emplace_back("-NOENTRY");
     if (lines.shared_data) link.emplace_back("-SECTION:.data,RWS");
     if (lines.shared_bss) link.emplace_back("-SECTION:.bss,RWS");
+    if (lines.shared_apart) link.push_back(std::format("-SECTION:{},RWS", kSharedSection));
     link.insert(link.end(), objects.begin(), objects.end());
     link.emplace_back("data.obj");
     if (!imports.empty()) link.emplace_back("imports.obj");
@@ -1705,6 +1868,32 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     const Ran r = run(tools.linker / "LINK.EXE", {"@m.rsp"}, folder, tools);
     if (const stdfs::path image = folder / b.name; r.ok && stdfs::is_regular_file(image, ec)) {
         finish(image, linked_as);
+        if (kept) {
+            const formats::pe::Image linked = formats::pe::Image::open(image);
+            if (std::ranges::count(linked.sections(), kept->name, &formats::pe::Section::name) != 1) {
+                made.problems.push_back(std::format("the linked file has not one section {}, which the module looks for", kept->name));
+                return made;
+            }
+        }
+        // (a linker leaves an export out without a word, and only the program that needs it notices)
+        std::map<std::uint32_t, std::string> there;
+        for (const formats::pe::Export& e : formats::pe::Image::open(image).exports()) there.emplace(static_cast<std::uint32_t>(e.ordinal), e.name.value_or(""));
+        std::vector<std::string> lacking;
+        for (const Exported& e : asked_for)
+            if (const auto at = there.find(e.ordinal); at == there.end() || at->second != e.name) lacking.push_back(std::format("{}{}", e.ordinal, e.name.empty() ? "" : " " + e.name));
+        if (!lacking.empty()) {
+            made.problems.push_back(std::format("{} exports are not in the linked file as they are in the original: {}", lacking.size(), text::join(lacking, ", ").substr(0, 300)));
+            return made;
+        }
+        std::set<std::string> theirs_named;   // (and an import of a name the module has not is a program that does not start)
+        for (const formats::pe::Import& i : original.imports()) theirs_named.insert(text::lower(i.dll) + " " + i.name);
+        std::vector<std::string> strange;
+        for (const formats::pe::Import& i : formats::pe::Image::open(image).imports())
+            if (!theirs_named.contains(text::lower(i.dll) + " " + i.name) && !(library && text::lower(i.dll) == "kernel32.dll")) strange.push_back(i.dll + " " + i.name);   // (the compiler's library has calls of its own)
+        if (!strange.empty()) {
+            made.problems.push_back(std::format("{} imports of the linked file are not in the original: {}", strange.size(), text::join(strange, ", ").substr(0, 300)));
+            return made;
+        }
         made.image = image;
         made.size = fs::file_size(image);
         const std::vector<formats::resources::Resource> theirs = resources::read_module(b.original).resources;

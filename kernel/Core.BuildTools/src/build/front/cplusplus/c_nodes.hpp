@@ -28,6 +28,7 @@ public:
     // `void (*)()`, for tables: no call goes through one before it is made another.
     const Type* code_pointer(Distance distance = Distance::Default);
     // A pointer to bytes, as far as this one leads.
+    const Type* pointer_like(const Expression* pointer, QualifiedType to); // to something else that is as far away
     const Type* byte_pointer(const Type* like);
     const Type* pointer_to(QualifiedType to) { return unit_.types.pointer_to(to); }
     // A record of so many bytes, to copy with.
@@ -41,7 +42,8 @@ public:
     Expression* name(ValueDeclaration* d); // the place; its type is that of C
     Expression* load(Expression* place);
     Expression* address(Expression* place);
-    Expression* at(Expression* pointer); // *pointer
+    Expression* at(Expression* pointer);                      // *pointer
+    Expression* behind(Expression* first, Expression* place); // the place, when `first` is done
     Expression* pointer(Expression* e, const Type* to);
     Expression* plus(Expression* pointer, Expression* bytes); // as a pointer to bytes
     Expression* plus(Expression* pointer, std::int64_t bytes);
@@ -98,5 +100,6 @@ private:
 
 // Whether a node of C can be worked out twice, and gives the same as long as nobody assigns to its variables.
 bool is_simple(const Expression* e);
+bool is_bit_field(const Expression* place); // it has no address
 
 } // namespace cb::build::front::cplusplus

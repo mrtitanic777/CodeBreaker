@@ -100,7 +100,8 @@ struct FunctionType {
 
 // What an address is counted from: _based(...).
 struct Base {
-    enum class Kind : std::uint8_t { Void, Self, Segment, SegmentOf, Pointer };
+    // (16 bits tell near pointers, the address of a variable and the value of a number apart)
+    enum class Kind : std::uint8_t { Void, Self, Segment, SegmentOf, Pointer, NearPointer, Address, Number };
     Kind kind = Kind::Void;
     Name name = {}; // of the segment or the pointer
     bool operator==(const Base&) const = default;

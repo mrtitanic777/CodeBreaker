@@ -22,9 +22,9 @@ namespace cb::build::codegen32 {
 namespace {
 
 constexpr std::array<Reg, 4> kHolding{EAX, ECX, EDX, EBX};
+constexpr std::array<Reg, 2> kCopying{ESI, EDI};
 
 bool is_call(const Ins& i) { return i.op == Mop::Call || i.op == Mop::CallThrough; }
-bool is_shift(const Ins& i) { return i.op == Mop::Shl || i.op == Mop::Shr || i.op == Mop::Sar; }
 
 // The code with values in place of registers, but where an instruction asks for one by its number.
 class Freed {
@@ -51,9 +51,11 @@ public:
 
 private:
     void make() {
+        is_split_.clear();
         u_.labels = made_.labels;
         u_.favour_size = made_.favour_size;
         u_.shortest = made_.shortest;
+        u_.asks_frame = made_.asks_frame;
         u_.keeps_frame = made_.keeps_frame;
         u_.loads_may_fault = made_.loads_may_fault;
         u_.ways_in = made_.ways_in;
@@ -61,6 +63,10 @@ private:
             u_.slots.push_back({.size = p.size, .parameter = p.parameter, .offset = p.parameter ? p.at - 8 : p.is_fixed ? p.at : 0, .is_array = p.is_fixed, .is_fixed = p.is_fixed});
         choose_parts();
         for (Reg& r : now_) r = u_.make();
+        has_assembly_ = std::ranges::any_of(made_.code, &Ins::is_assembly);
+        for (Reg& r : copying_) r = has_assembly_ ? u_.make() : kNoReg;
+        if (has_assembly_)
+            for (const Reg r : {EAX, ECX, EDX}) copy(now_[r], r);     // (assembly may begin with what arrives there)
         entry();
         for (const Ins& i : made_.code) instruction(i);
         for (const Reg r : kHolding)
@@ -70,6 +76,8 @@ private:
         end.pops = made_.pops;
         end.takes = made_.result;
         u_.code.push_back(end);
+        // (several values: nowhere)
+        for (const int p : is_split_) u_.kept.push_back({.variable = p});
     }
 
     using Part = std::pair<int, int>;       // a place, and which four bytes of it
@@ -131,7 +139,7 @@ private:
     void choose_parts() {
         const auto is_handlers = [&](int part) { return part > 0 && made_.is_handler[static_cast<std::size_t>(part)]; };
         for (std::size_t p = 0; p < made_.places.size(); ++p) {
-            u_.slots[p].is_array = u_.slots[p].is_array || has_address_[p];
+            u_.slots[p].is_array = u_.slots[p].is_array || has_address_[p] || made_.places[p].is_volatile;
             u_.slots[p].stays = made_.places[p].may_be_caught && std::ranges::all_of(named_in_[p], is_handlers);
         }
         for (auto& [part, k] : parts_) {
@@ -140,6 +148,8 @@ private:
             k.again = k.reached && k.written == 0 && (u_.slots[place].parameter || made_.places[place].passed != kNoReg) && !has_address_[place];
             if (!k.whole || u_.slots[place].is_array || u_.slots[place].stays || (k.reached && !k.again) || (k.written != 0 && k.read > k.written)) continue;
             k.value = u_.make({.local = u_.slots[place].parameter ? part.first : -1});
+            if (made_.places[place].size > 4) is_split_.insert(part.first);
+            else if (k.written != 0 || !u_.slots[place].parameter) u_.value(k.value).variable = part.first;
             k.never_set = k.written == 0 && !u_.slots[place].parameter && made_.places[place].passed == kNoReg;
         }
         // (a call may run one of the parts, which changes what is in memory)
@@ -214,22 +224,30 @@ private:
         else if (is_call(i)) {
             given = i.takes;
             made = bit(EAX) | bit(EDX) | i.changes;
+            if (has_assembly_) made |= bit(ECX);      // (what it held is gone)
             i.pops = std::exchange(i.pushed, 0);
         } else if (i.op == Mop::Raw) {
             given = i.takes;
             made = i.changes;
-        } else if (is_shift(i) && i.b.is_register()) {
+        } else if (is_shift(i.op) && i.b.is_register()) {
             given = bit(ECX);
             i.b = in(ECX);
         } else if (i.op == Mop::ReturnPart) given = i.takes;
         for (const Reg r : kHolding)
             if (given & bit(r)) copy(r, now_[r]);
+        if (i.is_assembly) {
+            for (std::size_t k = 0; k < kCopying.size(); ++k)
+                if (i.takes & bit(kCopying[k])) copy(kCopying[k], copying_[k]);
+        }
         // (who called the part finds these as they were)
         if (i.op == Mop::ReturnPart) i.takes |= bit(EBX) | bit(ESI) | bit(EDI);
         const int label = i.op == Mop::Label ? i.label : -1;
+        const std::vector<Reg> written = has_assembly_ ? effects_of(i).writes : std::vector<Reg>{};
         u_.code.push_back(std::move(i));
         for (const Reg r : kHolding)
             if (made & bit(r)) copy(now_[r], r);
+        for (std::size_t k = 0; k < kCopying.size(); ++k)
+            if (std::ranges::find(written, kCopying[k]) != written.end()) copy(copying_[k], kCopying[k]);
         if (label >= 0 && std::ranges::find(made_.ways_in, label) != made_.ways_in.end())
             for (const auto& [part, k] : parts_)
                 if (k.value != kNoReg && k.again) load(part, k);
@@ -240,7 +258,10 @@ private:
     std::map<Part, Known> parts_;
     std::vector<std::set<int>> named_in_;      // of each place: the parts of the function
     std::vector<bool> has_address_;
+    std::set<int> is_split_;                    // the places whose bytes are several values
     std::array<Reg, 4> now_{};          // the value that stands for each of kHolding
+    std::array<Reg, 2> copying_{};      // ... and of kCopying, for assembly alone
+    bool has_assembly_ = false;
 };
 
 }  // namespace
@@ -249,7 +270,7 @@ private:
 void test_in_memory(Unit& u) {
     for (const Block& b : blocks_of(u.code, u.values.size() + kFirstVirtual, u.labels)) {
         if (b.end - b.begin < 3 || u.code[b.end - 1].op != Mop::JumpIf) continue;
-        if (b.end < u.code.size() && u.code[b.end].op == Mop::JumpIf) continue;      // (it looks at the same flags)
+        if (flags_wanted_after(u.code, b.end - 1)) continue;      // (another jump looks at the same comparison)
         Ins &load = u.code[b.end - 3], &look = u.code[b.end - 2], &jump = u.code[b.end - 1];
         if (load.op != Mop::MovZero || !load.b.is_memory() || load.b.is_volatile || !look.a.is_register() || look.a != load.a || b.live_out.has(load.a.reg)) continue;
         const bool with_itself = look.op == Mop::Test && look.b == look.a, with_number = look.b.is_number() && look.b.value >= 0 && look.b.value < (load.size == 1 ? 0x100 : 0x10000);
@@ -328,6 +349,9 @@ std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
             take_turns(u);
             widen_in_two_steps(u);
         }
+        u.check_stack = made.check_stack;
+        made.is_large = !u.keeps_frame && u.check_stack == 0 && is_over_a_page(u);
+        if (made.is_large) throw NotYet("a frame of more than a page");
         if (u.keeps_frame) u.framed = true;
         else add_entry_and_exit(u);
         show("folded", u);
@@ -339,6 +363,8 @@ std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
         } else place_operands(u);
         if (!u.keeps_frame) jump_to_last_calls(u.code, &Ins::pops);     // (else its way out is not there yet)
         if (u.shortest) say_shorter(u.code);
+        made.homes = homes_of(u, made.places.size());
+        made.no_frame = no_frame_of(u);
         made.labels = u.labels;
         return std::move(u.code);
     } catch (const NotYet& e) {

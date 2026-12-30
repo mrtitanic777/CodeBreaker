@@ -12,7 +12,7 @@ change made to it, how its SLEIGH descriptions were checked, and how to rebase. 
 |---|---|
 | Where is it from? | Ghidra's decompiler core, Apache License 2.0, vendored as source |
 | What base? | Core: master `f0774b72f2` (2026-09-01), 12.2-DEV. Language files: release 12.1.3 |
-| What did we change? | 28 changes to the core (C1 to C28) and 17 to the language files (L1 to L17) |
+| What did we change? | 28 changes to the core (C1 to C28) and 18 to the language files (L1 to L18) |
 | How are they marked? | A `CodeBreaker:` comment at the place in the source, plus an entry on this page |
 | Can IDs change? | No. Change IDs (`C1`, `L5`) are cited from the code and stay stable |
 
@@ -359,6 +359,7 @@ added or fixed were committed without IDs: the `*exact` variants for the 6502, Z
 | L15 | The x86 instruction sets that were missing: XOP, FMA4, TBM, LWP, AMX, AVX-VNNI-INT8/16, Key Locker and others |
 | L16 | APX, AVX10.2 and the newest AMX; EVEX fields, displacement scales and LOCK read as the processor does |
 | L17 | `VERR` and `VERW` name the selector they test (`src/x86/map1.sinc`): without it the C tested nothing, in every Windows 95 pointer check |
+| L18 | The Xbox 360's `dcbzl` (`dcbz128`) is `dataCacheLineClearToZero`, which clears 128 bytes, not `dcbz`'s 32 (`src/ppc/ppc_embedded.sinc`); `vmaddfp128` and `vnmsubfp128` add and subtract the old `vD` instead of multiplying by it (`src/ppc/vmx128.sinc`, written from `vmx128.cpp`) |
 
 ### L1 to L6: x86 and PowerPC basics
 
@@ -647,7 +648,7 @@ Six steps. Each change above is small and marked, so re-applying them is mechani
 
 1. Clone upstream: `git clone --filter=blob:none --no-checkout https://github.com/NationalSecurityAgency/ghidra.git`.
 2. Copy its `cpp/` over `core/cpp` and its language files over ours.
-   - Re-apply C1 to C28 and L1 to L17; each is small and marked (`git grep -l CodeBreaker -- kernel/Core.Decompiler/src/decompile/engine/core`, and the
+   - Re-apply C1 to C28 and L1 to L18; each is small and marked (`git grep -l CodeBreaker -- kernel/Core.Decompiler/src/decompile/engine/core`, and the
      entries above).
    - Drop any change upstream has fixed itself, C2, C6, C7, C9, C10, C21, C23 and C24 first.
    - Keep our `languages/src` additions (the `*exact` and Xenon descriptions).

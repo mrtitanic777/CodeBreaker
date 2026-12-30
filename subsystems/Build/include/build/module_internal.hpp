@@ -21,6 +21,7 @@
 #include "build/module.hpp"
 #include "decompile/describe.hpp"
 #include "formats/ne.hpp"
+#include "formats/pe.hpp"
 
 namespace cb::build::module::internal {
 
@@ -114,6 +115,10 @@ std::optional<stdfs::path> link_resolving(Built& b, functions::FunctionBuilder& 
 // declared -- the function a call to an undeclared name assumes.
 std::optional<std::string> stand_in_from_header(std::string_view header, std::string_view symbol);
 
+// The functions that the linked image lacks, each with the reason: refused by the compiler with nothing in their place, called but in no object, or
+// left unresolved. "" when it lacks none.
+std::string missing_functions(const Built& b);
+
 // The original's DOS part (the bytes before its NE header) as a stub for the linker: its MZ header made to say just that much.
 // -> the file's name in `folder`, or nullopt.
 std::optional<std::string> write_dos_stub(const stdfs::path& original, const stdfs::path& folder);
@@ -122,9 +127,11 @@ std::optional<std::string> write_dos_stub(const stdfs::path& original, const std
 // one, is not assembled again.
 class Assembler {
 public:
-    Assembler(const Services& services, stdfs::path exe, Env env, stdfs::path folder)
-        : services_(services), exe_(std::move(exe)), env_(std::move(env)), folder_(std::move(folder)) {}
-    bool available() const { return !exe_.empty(); }
+    Assembler(const Services& services, stdfs::path exe, Env env, stdfs::path folder, bool own = false)
+        : services_(services), exe_(std::move(exe)), env_(std::move(env)), folder_(std::move(folder)), own_(own) {}
+    bool available() const { return own_ || !exe_.empty(); }
+    // Whether it is CodeBreaker's own (toolchain/asm/own_assembler), and no program is started.
+    bool own() const { return own_; }
     const stdfs::path& exe() const { return exe_; }
     const stdfs::path& folder() const { return folder_; }
     const Env& env() const { return env_; }
@@ -145,6 +152,7 @@ private:
     stdfs::path exe_;
     Env env_;
     stdfs::path folder_;
+    bool own_ = false;
 };
 
 // The functions of a 32-bit module's listing, cut out of it.
@@ -250,6 +258,10 @@ private:
     Read bytes_;
     std::map<std::uint64_t, std::size_t> at_;   // address -> its label's line
 };
+
+// A code section the module looks for by its name, which stands among its data: KERNEL32 finds `_INIT` in its own header and gives its pages back
+// when it has started. It does not look at the answer: without that section it gives back whatever pages its stack names.
+std::optional<Pieces32::Section> section_found_by_name(const formats::pe::Image& pe);
 // Whether the header declares (`#pragma aux name .. parm .. [ecx] [edx] value ..`) that a function takes an argument in that register.
 bool takes_register(std::string_view header, std::string_view name, std::string_view in);
 // Whether a C text calls `name` with fewer arguments than `words`.

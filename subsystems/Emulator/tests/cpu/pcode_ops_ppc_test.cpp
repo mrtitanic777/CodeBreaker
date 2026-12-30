@@ -841,7 +841,7 @@ CB_TEST("emulate.pcode_ops_ppc.vector_compares_with_the_record_bit_set_cr6", [] 
 
 
 // VMX128 (the Xbox 360's Xenon description): the floating point forms whose operands come from vD as well, the dot products, and the left and right loads and stores.
-// No second source exists for the formulas of vmaddfp128 and vmaddcfp128 beyond the manual's: they are the ones the Xenia emulator uses (vD = vA vB + vD, and vD = vA vD + vB).
+// The formulas are those of the XDK's instruction reference: vmaddfp128 is vA vB + vD, vnmsubfp128 is -(vA vB - vD), vmaddcfp128 is vA vD + vB.
 CB_TEST("emulate.pcode_ops_ppc.vmx128_floating_point_and_memory_operations", [] {
     std::mt19937 rng(0x128);
     Rig rig(po::Flavor::Xenon);
@@ -865,7 +865,7 @@ CB_TEST("emulate.pcode_ops_ppc.vmx128_floating_point_and_memory_operations", [] 
                     case 2: put_flt(want, i, x * y); break;                    // vmulfp128
                     case 3: put_flt(want, i, cb::emulate::fused_multiply_add(x, y, z)); break;       // vmaddfp128: vA * vB + vD
                     case 4: put_flt(want, i, cb::emulate::fused_multiply_add(x, z, y)); break;       // vmaddcfp128: vA * vD + vB
-                    case 5: put_flt(want, i, -cb::emulate::fused_multiply_add(x, z, -y)); break;     // vnmsubfp128: -(vA * vD - vB)
+                    case 5: put_flt(want, i, -cb::emulate::fused_multiply_add(x, y, -z)); break;     // vnmsubfp128: -(vA * vB - vD)
                     default: break;
                 }
             }

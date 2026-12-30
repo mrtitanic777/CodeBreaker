@@ -175,6 +175,9 @@ static void ProcTHEADR(Link& link)
 {
     int     sym_len;
 
+    if( link.ObjBuff < link.EOObjRec && link.ObjBuff + 1 + link.ObjBuff[0] <= link.EOObjRec ) {
+        SetSourceName( link, std::string_view( reinterpret_cast<const char *>( link.ObjBuff + 1 ), link.ObjBuff[0] ) );
+    }
     switch( link.CurrMod->omfdbg ) {
     case OMF_DBG_CODEVIEW:
         sym_len = *link.ObjBuff++;
@@ -715,6 +718,9 @@ static void UseSymbols(Link& link,  bool static_sym, bool iscextdef )
         newnode->entry = sym;
         newnode->isweak = false;
         DefineReference(link,  sym );
+        if( link.OnlyComdats && link.LikeLink ) {   // (CodeBreaker: named is needed: LINK looks no further)
+            DataRef(link,  sym );
+        }
         SkipIdx(link);/*  skip type index */
     }
 }

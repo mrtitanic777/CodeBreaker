@@ -36,6 +36,15 @@ CB_TEST("front_object_file.what_is_kept_once_in_omf", [] {
     CB_CHECK(has({0x84, 1, 0x56, 1}));          // the call reaches it by its name
     f.symbols[1].is_far = true;
     CB_CHECK(has({0xC2, 11, 0, 0, 0x11, 2, 0, 0, 0, 7, 0x33, 0xC0, 0xC3}));
+    // What nobody in the file needs is not named: LINK leaves such a function out. One that stands in for another is.
+    f.sections[0].references.clear();
+    CB_CHECK(!has({0xBC}));
+    ObjectFile::Symbol other;
+    other.name = "other";
+    other.kind = ObjectFile::Symbol::Kind::External;
+    other.stand_in = 1;
+    f.symbols.push_back(other);
+    CB_CHECK(has({0xBC, 3, 0, 7, 0}));
 });
 
 // Offsets of 4 bytes, record types that are odd, and every place reached in the flat model.

@@ -11,7 +11,10 @@
 #include <system_error>
 #include <utility>
 
-#include "build/front/archive.hpp"
+#include "build/front/dll_definitions.hpp"
+#include "build/front/link_exports.hpp"
+#include "build/front/link_line.hpp"
+#include "build/front/object_writer.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -54,27 +57,6 @@ std::optional<std::uint32_t> number_of(std::string_view s) {
     return v;
 }
 
-// A definition file's DESCRIPTION: what stands between the first ' and the last, or all of the line up to a comment, " with it.
-std::string description_of(std::string_view definitions) {
-    std::string out;
-    while (!definitions.empty()) {
-        const std::size_t end = std::min(definitions.find('\n'), definitions.size());
-        std::string_view line = definitions.substr(0, end);
-        definitions.remove_prefix(std::min(end + 1, definitions.size()));
-        if (line.ends_with('\r')) line.remove_suffix(1);
-        constexpr std::string_view kSpace = " \t", kWord = "description";
-        const auto skip_space = [&] { line.remove_prefix(std::min(line.find_first_not_of(kSpace), line.size())); };
-        skip_space();
-        if (lower_case(line.substr(0, kWord.size())) != kWord) continue;
-        line.remove_prefix(kWord.size());
-        if (!line.empty() && kSpace.find(line[0]) == std::string_view::npos && line[0] != '\'' && line[0] != '"') continue;
-        skip_space();
-        if (line.starts_with('\'') && line.rfind('\'') != 0) out = line.substr(1, line.rfind('\'') - 1);
-        else out = line.substr(0, line.find(';'));
-    }
-    return out;
-}
-
 // An object file with this among its constants.
 std::vector<std::uint8_t> object_of_constants(std::string_view text);
 
@@ -91,7 +73,11 @@ public:
         is_library_ = command_.link.is_library;
         if (command_.link.stack != 0) sizes("stack", "stack", std::to_string(command_.link.stack));
         is_debugged_ = command_.line_numbers;             // (cl hands /DEBUG on with /Zd, /Zi and /Z7)
-        for (const std::string& a : command_.link.arguments) argument(a);
+        for (const std::string& a : command_.link.arguments)
+            if (!a.empty() && a[0] != '/' && a[0] != '-' && lower_case(extension(a)) == ".exp") objects_.push_back(a);
+        take_exports_file();
+        for (const std::string& a : command_.link.arguments)
+            if (std::ranges::find(objects_, a) == objects_.end() && a != out_.used_exports) argument(a);
         std::set<std::string> seen;
         std::erase_if(objects_, [&](const std::string& o) {
             const bool again = !seen.insert(lower_case(o)).second;
@@ -99,19 +85,29 @@ public:
             return again;
         });
         if (definitions_.empty()) definitions_ = command_.link.definitions;
+        if (!out_.used_exports.empty()) {
+            if (!definitions_.empty()) warning(4052, "using .EXP file; ignoring .DEF file \"" + definitions_ + "\"");
+            const auto says_exports = [&](const std::string& o) { return exports_something(read_(o).value_or("")); };
+            if (!definitions_.empty() || !exports_.empty() || std::ranges::any_of(objects_, says_exports)) warning(4077, "exports file \"" + out_.used_exports + "\" used; ignoring other export specifications");
+            definitions_.clear();
+        }
         if (!definitions_.empty()) {
             const std::size_t before = out_.said.size();
             read_definitions();
             if (out_.said.size() != before) error(1141, "failure during build of exports file");
         }
         look_at_objects();
+        if (out_.used_exports.empty()) find_exports();
         if (objects_.empty()) error(1561, "entry point must be defined");
         names();
+        if (is_driver_) return plan_driver(folders);
 
         std::vector<std::string> d;
         d.push_back("option quiet, caseexact");
         d.push_back(std::string("format windows nt") + (is_library_ ? " dll" : ""));
         d.push_back("option rdata, likelink32");
+        out_.has_debug_information = is_debugged_ && has_code_view_;
+        if (out_.has_debug_information) d.push_back("debug codeview all");
         if (is_incremental_ && leaves_out_ == true) out_.warnings.push_back("LINK : warning LNK4075: ignoring /INCREMENTAL due to /OPT specification");
         if (leaves_out_.value_or(!is_debugged_ && !is_incremental_)) d.push_back("option unusedcomdats");
         d.push_back("option onedefinition");
@@ -119,7 +115,7 @@ public:
         const std::string start = entry();
         d.push_back("disable 1171");       // (a function of the library that its import library also has)
         const bool is_first = command_.target.version < 1000;     // (the numbers of LINK 2.50, Visual C++ 2.0's; 4.0's was not there to be asked)
-        if (version_.empty()) version_ = is_first ? "3.10" : "4.0";
+        if (version_.empty()) version_ = subsystem_ == "posix" ? "19.90" : is_first ? "3.10" : "4.0";
         d.push_back("runtime " + subsystem_ + "=" + version_);
         if (is_first) d.push_back("option osversion=1.0, linkversion=2.50");
         d.push_back("option heapsize=0x100000");
@@ -130,7 +126,18 @@ public:
         if (!resources_.empty()) d.push_back("option resource=" + in_marks(resources_));
         if (command_.link.map || map_) d.push_back("option map=" + in_marks(map_name()));
         if (!out_.import_list.empty()) d.push_back("option impfile=" + in_marks(out_.import_list));
+        for (const auto& [from, to] : merged_) d.push_back("option mergesection=" + in_marks(from + ":" + to));
+        for (const std::string& c : comments_) d.push_back("option headercomment=" + in_marks(c));
+        add_files(d, folders);
+        out_.directives = std::move(d);
+        return std::move(out_);
+    }
+
+private:
+    void add_files(std::vector<std::string>& d, const std::vector<std::string>& folders) {
         d.insert(d.end(), more_.begin(), more_.end());
+        for (const std::string& name : first_) d.push_back("option firstcomdat=" + in_marks(name));
+        if (!stub_.empty()) d.push_back("option stub=" + in_marks(stub_) + ", stubverbatim");
         for (const std::string& o : objects_) d.push_back("file " + in_marks(o));
         if (!description_.empty()) {
             constexpr const char* kObject = "description.obj";       // in memory only
@@ -141,11 +148,107 @@ public:
         for (const std::string& l : libraries_)
             if (!read_(l) && std::ranges::none_of(folders, [&](const std::string& f) { return read_(f + "/" + l).has_value(); })) error(1104, "cannot open file \"" + l + "\"");
         for (const std::string& l : libraries_) d.push_back("library " + in_marks(l));
+    }
+
+    // A driver for Windows 3.x and 95 (/VXD): a linear executable (LE), without a place to start and without an import library.
+    LinkPlan plan_driver(const std::vector<std::string>& folders) {
+        std::vector<std::string> d;
+        d.push_back("option quiet, caseexact");
+        d.push_back("format windows vxd" + driver_kind_);
+        d.push_back("option likelink32");
+        d.push_back("option onedefinition");
+        if (leaves_out_.value_or(!is_debugged_ && !is_incremental_)) d.push_back("option unusedcomdats");
+        d.push_back("segment type code loadoncall");
+        d.push_back("segment type data loadoncall");
+        if (!description_.empty()) d.push_back("option description " + in_marks(std::exchange(description_, {}).c_str()));
+        d.push_back(takes_two_ ? "option redefsok" : "option noredefsok");
+        d.push_back("name " + in_marks(out_.program));
+        if (command_.link.map || map_) d.push_back("option map=" + in_marks(map_name()));
+        for (const auto& [from, to] : merged_) d.push_back("option mergesection=" + in_marks(from + ":" + to));
+        out_.import_library.clear();
+        out_.import_list.clear();
+        if (!out_.differs.empty()) out_.warnings.push_back(std::exchange(out_.differs, {}));
+        add_files(d, folders);
         out_.directives = std::move(d);
         return std::move(out_);
     }
 
-private:
+    // A .exp file among the objects says all the exports and, for the program, what stood in the definition file it was made from.
+    void take_exports_file() {
+        for (auto o = objects_.begin(); o != objects_.end();) {
+            const auto bytes = read_(*o);
+            const auto exports = bytes ? read_exports_object(*bytes) : std::nullopt;
+            if (!exports) {
+                ++o;
+                continue;
+            }
+            if (!out_.used_exports.empty()) {
+                error(2005, base_name(exports->dll) + "_EXPORTS already defined in " + out_.used_exports, *o);
+                return error(1169, "one or more multiply defined symbols found", out_.program.empty() ? exports->dll : out_.program);
+            }
+            out_.used_exports = *o;
+            description_ = exports->description;
+            for (const std::string& word : words_of(exports->for_linker)) {
+                constexpr std::string_view kProgram = "-out:", kVersion = "-version:";
+                const std::string lower = lower_case(word);
+                if (lower.starts_with(kProgram)) out_.exports.dll = word.substr(kProgram.size());
+                else if (lower.starts_with(kVersion)) argument("-version:" + in_tens(std::string_view(word).substr(kVersion.size())));
+                else argument(word);
+            }
+            more_.push_back("option modname=" + in_marks(exports->dll));
+            for (const Export& e : exports->all) more_.push_back(export_directive(e));
+            more_.push_back("option noobjectexports");
+            o = objects_.erase(o);
+        }
+    }
+    // 0x1.0x14 is 1.20
+    static std::string in_tens(std::string_view version) {
+        std::string out;
+        while (!version.empty()) {
+            const std::size_t dot = std::min(version.find('.'), version.size());
+            out += (out.empty() ? "" : ".") + std::to_string(number_of(version.substr(0, dot)).value_or(0));
+            version.remove_prefix(std::min(dot + 1, version.size()));
+        }
+        return out;
+    }
+
+    // /ORDER:@FILE: a line for each function, by its name in C or its whole one in C++; what is behind it does not count. A second file is taken instead of the first.
+    void read_order(const std::string& name) {
+        const auto text = read_(name);
+        if (!text) return error(1104, "cannot open file \"" + name + "\"");
+        out_.order_file = name;
+        first_.clear();
+        std::string_view rest = *text;
+        while (!rest.empty()) {
+            std::string_view line = rest.substr(0, rest.find('\n'));
+            rest.remove_prefix(std::min(line.size() + 1, rest.size()));
+            constexpr std::string_view kSpace = " \t\r";
+            line.remove_prefix(std::min(line.find_first_not_of(kSpace), line.size()));
+            line = line.substr(0, line.find_first_of(" \t\r;"));
+            if (!line.empty()) first_.push_back(line.starts_with('?') || line.starts_with('@') ? std::string(line) : "_" + std::string(line));
+        }
+    }
+
+    // A program for MS-DOS that stands in front: one with the header of new ones (its relocations are behind it).
+    void take_stub(const std::string& name) {
+        constexpr std::size_t kHeader = 0x40, kRelocations = 0x18;
+        const auto bytes = read_(name);
+        if (!bytes) return error(1104, "cannot open file \"" + name + "\"");
+        if (bytes->size() < kHeader || !bytes->starts_with("MZ") || number_at(*bytes, kRelocations, 2) < kHeader) return error(1132, "invalid format for MS-DOS stub file \"" + name + "\"");
+        stub_ = name;
+    }
+
+    // FROM=TO
+    void merge(const std::string& names, const std::string& option) {
+        const std::size_t equals = names.find('=');
+        if (equals == std::string::npos || equals == 0 || equals + 1 == names.size()) return error(1117, "syntax error in option \"" + option + "\"");
+        const std::string from = names.substr(0, equals), to = names.substr(equals + 1);
+        // (these are the linker's own: there is nothing of the objects in them)
+        static const std::set<std::string> kMade = {".idata", ".edata", ".reloc", ".rsrc"};
+        if (kMade.contains(from) || kMade.contains(to)) return error(1117, "option \"" + option + "\" is not supported");
+        if (from != to) merged_[from] = to;
+    }
+
     void error(int number, const std::string& text, const std::string& in = "LINK") { out_.said.push_back(in + " : error LNK" + std::to_string(number) + ": " + text); }
     void warning(int number, const std::string& text, const std::string& in = "LINK") { out_.warnings.push_back(in + " : warning LNK" + std::to_string(number) + ": " + text); }
 
@@ -190,7 +293,9 @@ private:
     void file(const std::string& name) {
         const std::string e = lower_case(extension(name));
         if (e == ".lib") libraries_.push_back(name);
-        else if (e == ".res") resources_ = name;
+        else if (e == ".res" && resources_.empty()) resources_ = name;
+        else if (e == ".res" && resources_ == name) out_.warnings.push_back(name + " : warning LNK4042: object specified more than once; extras ignored");
+        else if (e == ".res") out_.warnings.push_back(name + " : warning LNK4059: " + resources_ + " already specified; additional resource file ignored");
         else objects_.push_back(name);
     }
 
@@ -206,6 +311,10 @@ private:
             return n.value_or(0);
         };
         const auto wrong = [&] { error(1117, "syntax error in option \"" + a.substr(1) + "\""); };
+        const auto has_value = [&] {
+            if (value.empty()) error(1146, "no argument specified with option \"" + a + "\"");
+            return !value.empty();
+        };
         const auto check_sizes = [&] {
             const std::size_t comma = std::min(value.find(','), value.size());
             if (comma != 0) number(std::string_view(value).substr(0, comma));
@@ -252,6 +361,9 @@ private:
             else wrong();
         } else if (name == "debug") {
             is_debugged_ = true;
+        } else if (name == "debugtype") {
+            has_code_view_ = lower_case(value) != "coff";
+            if (!has_code_view_) out_.warnings.push_back("LINK : warning: " + a + " : not done by this linker: the program has no debug information");
         }
         else if (name == "fixed") option("norelocs");
         else if (name == "subsystem") subsystem(value);
@@ -270,10 +382,28 @@ private:
             is_incremental_ = which != "no";       // (nothing is left out then, and that is all of it here)
         } else if (name == "release") {
             option("checksum");
-        } else if (static const std::set<std::string> kNotYet = {"comment", "driver", "exetype", "mac", "macdata", "macres", "merge", "order", "profile", "stub", "vxd"}; kNotYet.contains(name)) {
+        } else if (name == "comment") {
+            if (has_value()) comments_.push_back(value);
+        } else if (name == "exetype") {
+            const std::string kind = lower_case(value);
+            if (!has_value()) return;
+            if (kind != "dev386" && kind != "dynamic") return wrong();
+            driver_kind_ = kind == "dynamic" ? " dynamic" : "";
+        } else if (name == "merge") {
+            merge(value, a.substr(1));
+        } else if (name == "order" && value.starts_with('@')) {
+            read_order(value.substr(1));
+        } else if (name == "stub" && colon < a.size()) {
+            if (value.empty()) wrong();
+            else take_stub(value);
+        } else if (name == "vxd" && colon < a.size()) {
+            warning(4056, "extra arguments ignored for option \"" + a + "\"");
+        } else if (name == "vxd") {
+            is_driver_ = true;
+        } else if (static const std::set<std::string> kNotYet = {"mac", "macdata", "macres", "profile"}; kNotYet.contains(name)) {
             // (LINK does something with them that this one does not)
             error(1117, "option \"" + a.substr(1) + "\" is not supported");
-        } else if (name != "nologo" && name != "debugtype" && name != "pdb" && name != "verbose" && name != "warn") {
+        } else if (name != "nologo" && name != "pdb" && name != "verbose" && name != "warn") {
             // (those change how it links or what a debugger is told, not what the program does)
             out_.warnings.push_back("LINK : warning LNK4044: unrecognized option \"" + a.substr(1) + "\"; ignored");
         }
@@ -298,9 +428,7 @@ private:
             version_ = value.substr(comma + 1);
             check_version(version_);
         }
-        if (subsystem_ == "posix") {
-            error(1117, "option \"subsystem:" + value + "\" is not supported");
-        } else if (subsystem_ != "console" && subsystem_ != "windows" && subsystem_ != "native") {
+        if (subsystem_ != "posix" && subsystem_ != "console" && subsystem_ != "windows" && subsystem_ != "native") {
             warning(4011, "unknown subsystem " + subsystem_ + "; default assumed");
             subsystem_.clear();
         }
@@ -323,7 +451,7 @@ private:
         const std::size_t equals = std::min(words[0].find('='), words[0].size());
         const std::string name = words[0].substr(0, equals), internal = equals < words[0].size() ? words[0].substr(equals + 1) : "";
         std::string ordinal;
-        bool is_private = false, has_name = true;
+        bool is_private = false, has_name = true, is_data = false, is_constant = false;
         for (std::size_t i = 1; i < words.size(); ++i) {
             const std::string w = lower_case(words[i]);
             if (w.starts_with('@')) {
@@ -334,25 +462,75 @@ private:
             }
             else if (w == "noname") has_name = false;
             else if (w == "private") is_private = true;
-            else if (w != "data" && w != "constant" && w != "residentname" && !w.empty()) error(1122, "invalid keyword \"" + words[i] + "\"", definitions_.empty() ? "LINK" : definitions_);
+            else if (w == "data") is_data = true;
+            else if (w == "constant") is_constant = true;
+            else if (w != "residentname" && !w.empty()) error(1122, "invalid keyword \"" + words[i] + "\"", definitions_.empty() ? "LINK" : definitions_);
         }
-        std::string d = "export " + in_marks(name) + ordinal;
-        if (!internal.empty()) d += "=" + in_marks(internal);
-        if (!has_name) d += " noname";
-        if (is_private) d += " private";
-        more_.push_back(d);
+        exports_.push_back({name, ordinal, internal, std::string(has_name ? "" : " noname") + (is_private ? " private" : "") + (is_data ? " data" : "") + (is_constant ? " constant" : "")});
         has_exports_ = true;
+    }
+
+    // An export's name is the source's: the objects have it as C or C++ writes it. A function of C goes ahead of C++'s; two of C++ are one too many.
+    void find_exports() {
+        std::map<std::string, std::string> all;         // who defines a name: the first object
+        for (const std::string& o : objects_)
+            for (const std::string& n : defined_names(read_(o).value_or(""))) all.try_emplace(n, o);
+        bool is_clear = true;
+        std::map<std::string, std::string> numbered;
+        for (const Wanted& e : exports_) {
+            if (e.ordinal.empty() || numbered.try_emplace(e.ordinal, e.name).first->second == e.name) continue;
+            error(1121, "duplicate ordinal number \"" + e.ordinal.substr(1) + "\"", definitions_);
+            return error(1141, "failure during build of exports file");
+        }
+        for (Wanted& e : exports_) {
+            const std::string& wanted = e.internal.empty() ? e.name : e.internal;
+            const bool is_passed_on = !wanted.starts_with('?') && wanted.find('.') != std::string::npos;        // OTHER.name
+            if (!wanted.empty() && !is_passed_on && !all.contains(wanted)) {
+                std::vector<std::string> of_c, of_cpp;
+                for (const auto& [n, object] : all) {
+                    if (is_name_of_c(n, wanted)) of_c.push_back(n);
+                    else if (n.starts_with("?" + wanted + "@")) of_cpp.push_back(n);
+                }
+                if (of_c.size() == 1 && !of_cpp.empty()) {
+                    e.internal = of_c[0];
+                } else if (of_c.empty() && of_cpp.size() > 1) {
+                    const std::string in = definitions_;
+                    warning(4022, "cannot find unique match for symbol \"" + wanted + "\"", in);
+                    for (const std::string& n : of_cpp) warning(4002, n + " defined in " + all[n], in);
+                    is_clear = false;
+                }
+            }
+            more_.push_back("export " + in_marks(e.name) + e.ordinal + (e.internal.empty() ? "" : "=" + in_marks(e.internal)) + e.marks);
+        }
+        if (is_clear) return;
+        error(1152, "cannot resolve one or more undecorated symbols");
+        error(1141, "failure during build of exports file");
+    }
+    // _name, _name@8
+    static bool is_name_of_c(std::string_view full, std::string_view name) {
+        if (!full.starts_with('_') || full.substr(1, name.size()) != name) return false;
+        const std::string_view rest = full.substr(1 + name.size());
+        return rest.empty() || (rest.size() > 1 && rest[0] == '@' && rest.find_first_not_of("0123456789", 1) == std::string_view::npos);
     }
 
     void read_definitions() {
         const auto text = read_(definitions_);
         if (!text) return error(1104, "cannot open file \"" + definitions_ + "\"");
         description_ = description_of(*text);
+        out_.exports = read_dll_definitions(*text, definitions_).dll;       // (what goes on to the .exp file)
+        out_.exports.all.clear();
+        if (is_driver_ && !out_.exports.dll.empty()) out_.exports.dll = base_name(out_.exports.dll) + ".386";
         std::string part;
         for (std::vector<std::string>& l : lines_of_definitions(*text)) {
             if (l.empty()) continue;
             const std::string first = lower_case(l[0]);
             static const std::set<std::string> kParts = {"name", "library", "description", "stacksize", "heapsize", "exports", "sections", "segments", "imports", "version", "exetype", "code", "data", "stub", "subsystem", "protmode"};
+            if (is_driver_ && first == "vxd") {
+                l.erase(l.begin());
+                if (!l.empty()) out_.exports.dll = l[0] + ".386";
+                if (l.size() > 1 && lower_case(l[1]) == "dynamic") driver_kind_ = " dynamic";
+                continue;
+            }
             if (kParts.contains(first)) {
                 part = first;
                 l.erase(l.begin());
@@ -365,8 +543,9 @@ private:
             } else if (part == "name" || part == "library") {
                 if (part == "library") is_library_ = true;
                 for (const std::string& w : l) {
+                    if (is_driver_) continue;
                     if (lower_case(w).starts_with("base=")) base_ = number_of(std::string_view(w).substr(5));
-                    else option("modname=" + in_marks(extension(w).empty() ? w + (part == "library" ? ".dll" : ".exe") : w));
+                    else option("modname=" + in_marks(extension(w).empty() ? w + (part == "library" ? ".dll" : ".EXE") : w));
                 }
             } else if (part == "stacksize" || part == "heapsize") {
                 sizes(part == "stacksize" ? "stack" : "heapsize", part == "stacksize" ? "stack" : "heap", l.size() > 1 ? l[0] + "," + l[1] : l[0]);
@@ -376,6 +555,11 @@ private:
                 // (description_of)
             } else if (part == "subsystem") {
                 subsystem(l[0]);
+            } else if (is_driver_ && (part == "sections" || part == "segments")) {
+                put_segment_of_driver(l);
+            } else if (is_driver_ && part == "exetype") {
+                if (lower_case(l[0]) == "dev386") driver_kind_.clear();
+                else warning(4017, "EXETYPE statement not supported; ignored", definitions_);
             } else if (part == "sections" || part == "segments") {
                 std::string letters;
                 bool is_known = true;
@@ -396,11 +580,40 @@ private:
         }
     }
 
+    // NAME CLASS 'CLASS' PRELOAD ...: the segments of one class and one kind become one object of the file.
+    void put_segment_of_driver(const std::vector<std::string>& words) {
+        const bool has_class = words.size() > 2 && lower_case(words[1]) == "class";
+        std::string kind, letters;
+        for (std::size_t i = has_class ? 3 : 1; i < words.size(); ++i) {
+            static const std::map<std::string, std::string> kKinds = {{"preload", " preload"}, {"discardable", " discardable"}, {"resident", " resident"}, {"shared", " shared"}};
+            const auto known = kKinds.find(lower_case(words[i]));
+            if (known == kKinds.end() || kind.find(known->second) != std::string::npos) continue;
+            kind += known->second;
+            letters += known->first[0];
+        }
+        if (!has_class && kind.empty()) return;
+        const std::string its_class = has_class ? words[2] : "vxd" + letters;
+        const auto [part, is_new] = parts_of_driver_.try_emplace(its_class + kind);
+        if (is_new) {
+            const auto same = std::ranges::count_if(parts_of_driver_, [&](const auto& p) { return p.second == its_class || p.second.starts_with(its_class + "."); });
+            part->second = same == 0 ? its_class : its_class + "." + std::to_string(same);
+        }
+        merged_.try_emplace(words[0], part->second);
+        if (!kind.empty()) more_.push_back("segment " + in_marks(words[0]) + kind);
+    }
+
     // The program's name, and those beside it.
     void names() {
         std::string name = !program_.empty() ? program_ : command_.link.program;
         const char* const ending = is_library_ ? ".dll" : ".exe";
-        if (name.empty() || name.ends_with('/') || name.ends_with('\\')) {
+        const std::string& said = out_.exports.dll;            // (in the definitions or in the .exp file)
+        const auto file_of = [](const std::string& path) { return lower_case(std::string_view(path).substr(path.find_last_of("/\\:") + 1)); };
+        const bool is_other = !said.empty() && !name.empty() && file_of(name) != file_of(said);
+        std::string beside = name;         // what the names of the other files are made of
+        if (name.empty() && !said.empty()) {
+            if (!objects_.empty()) beside = base_name(objects_[0]);
+            name = said;
+        } else if (name.empty() || name.ends_with('/') || name.ends_with('\\')) {
             if (objects_.empty()) return;
             name += base_name(objects_[0]);
             name += ending;
@@ -408,9 +621,19 @@ private:
             name += ending;
         }
         out_.program = name;
-        const std::string stem = name.substr(0, name.size() - extension(name).size());
-        if (out_.import_library.empty() && (is_library_ || has_exports_)) out_.import_library = stem + ".lib";
-        if (!out_.import_library.empty()) out_.import_list = stem + ".imp";
+        if (beside.empty() || beside.ends_with('/') || beside.ends_with('\\')) beside = name;
+        const auto stem_of = [](const std::string& path) { return path.substr(0, path.size() - extension(path).size()); };
+        if (out_.exports.dll.empty()) out_.exports.dll = name.substr(name.find_last_of("/\\:") + 1);
+        if (!out_.used_exports.empty()) {
+            if (is_other) out_.warnings.insert(out_.warnings.begin(), out_.used_exports + " : warning LNK4070: /OUT:" + said + " directive in .EXP differs from output filename \"" + name + "\"; ignoring directive");
+            out_.import_library.clear();
+            return;
+        }
+        if (out_.import_library.empty() && (is_library_ || has_exports_)) out_.import_library = stem_of(beside) + ".lib";
+        if (out_.import_library.empty()) return;
+        out_.exports_file = stem_of(out_.import_library) + ".exp";
+        out_.import_list = stem_of(name) + ".imp";
+        if (is_other) out_.differs = file_of(out_.exports_file) + " : warning LNK4070: /OUT:" + said + " directive in .EXP differs from output filename \"" + name + "\"; ignoring directive";
     }
 
     std::string map_name() const {
@@ -422,9 +645,13 @@ private:
     // Where it starts: the library's function for the program's kind, which the program's own function tells.
     std::string entry() {
         std::string own;
+        bool are_all_there = !objects_.empty();
         for (const std::string& o : objects_) {
             const auto bytes = read_(o);
-            if (!bytes) continue;           // (the linker says so)
+            if (!bytes) {           // (the linker says so)
+                are_all_there = false;
+                continue;
+            }
             const std::set<std::string> names = defined_names(*bytes);
             for (const auto& [name, start] : {std::pair{"_WinMain@16", "_WinMainCRTStartup"}, {"_wWinMain@16", "_wWinMainCRTStartup"}, {"_main", "_mainCRTStartup"}, {"_wmain", "_wmainCRTStartup"}})
                 if (own.empty() && names.contains(name)) own = start;
@@ -436,7 +663,10 @@ private:
         if (!entry_.empty()) return with_subsystem("_" + entry_, own);
         if (is_library_) return with_subsystem("__DllMainCRTStartup@12", own);
         if (subsystem_ == "native") return "_NtProcessStartup";
-        if (own.empty()) own = subsystem_ == "windows" ? "_WinMainCRTStartup" : "_mainCRTStartup";      // (from a library; or it is missing, and the linker says so)
+        if (subsystem_ == "posix") return "___PosixProcessStartup";
+        // (without /SUBSYSTEM an object tells it, no library)
+        if (own.empty() && subsystem_.empty() && are_all_there) error(1561, "entry point must be defined");
+        if (own.empty()) own = subsystem_ == "windows" ? "_WinMainCRTStartup" : "_mainCRTStartup";      // (from a library; or the linker says that it is missing)
         return with_subsystem(own, own);
     }
     std::string with_subsystem(std::string start, const std::string& own) {
@@ -444,205 +674,58 @@ private:
         return start;
     }
 
+    struct Wanted {
+        std::string name, ordinal, internal, marks;
+    };
+
     const CommandLine& command_;
     const ReadFile& read_;
+    std::vector<Wanted> exports_;
     LinkPlan out_;
     std::vector<std::string> objects_, libraries_, more_;
-    std::string program_, definitions_, resources_, entry_, subsystem_, version_, description_;
+    std::string program_, definitions_, resources_, entry_, subsystem_, version_, description_, stub_;
+    std::vector<std::string> comments_, first_;     // /COMMENT, /ORDER
+    std::map<std::string, std::string> merged_;     // /MERGE
     std::optional<std::string> map_;
     std::optional<std::uint32_t> base_;
     std::optional<bool> leaves_out_;                // what nothing refers to; /DEBUG and /INCREMENTAL:YES keep it unless /OPT:REF is said
     bool is_incremental_ = false;
-    bool is_debugged_ = false, takes_two_ = false;
+    bool is_debugged_ = false, has_code_view_ = true, takes_two_ = false;
     bool is_library_ = false, has_entry_ = true, has_exports_ = false;
+    bool is_driver_ = false;
+    std::string driver_kind_ = " static";           // nothing: a device of Windows 3.x (/EXETYPE:DEV386)
+    std::map<std::string, std::string> parts_of_driver_;        // class and kind of its segments, and the section they are put in
 };
 
-// ---- an import library
-
-using Bytes = std::vector<std::uint8_t>;
-
-void put(Bytes& to, std::uint32_t v, int size) {
-    for (int i = 0; i < size; ++i) to.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
-}
-void put(Bytes& to, std::string_view text) { to.insert(to.end(), text.begin(), text.end()); }
-
-// A small object file: sections with relocations, and symbols.
-class SmallObject {
-public:
-    static constexpr std::uint32_t kData = 0xC0000040, kCode = 0x60000020, kAlign2 = 0x00200000, kAlign4 = 0x00300000;
-    static constexpr int kAddress = 6, kWithoutBase = 7;        // kinds of relocation
-    static constexpr int kExternal = 2, kStatic = 3, kSection = 104;      // (the last: the section wherever it begins)
-
-    int section(std::string name, Bytes bytes, std::uint32_t kind) {
-        sections_.push_back({std::move(name), std::move(bytes), kind, {}});
-        return static_cast<int>(sections_.size());
-    }
-    int symbol(std::string name, int section, int storage = kExternal) {
-        symbols_.push_back({std::move(name), section, storage});
-        return static_cast<int>(symbols_.size()) - 1;
-    }
-    void relocate(int section, std::uint32_t at, int symbol, int kind) { sections_[static_cast<std::size_t>(section) - 1].relocations.push_back({at, symbol, kind}); }
-
-    // The names others see, for the library's index.
-    std::vector<std::string> names() const {
-        std::vector<std::string> out;
-        for (const Symbol& s : symbols_)
-            if (s.section > 0 && s.storage == kExternal) out.push_back(s.name);
-        return out;
-    }
-
-    Bytes bytes() const {
-        std::uint32_t at = 20 + 40 * static_cast<std::uint32_t>(sections_.size());
-        std::uint32_t symbols = at;
-        for (const Section& s : sections_) symbols += static_cast<std::uint32_t>(s.bytes.size() + 10 * s.relocations.size());
-        Bytes out, names;
-        put(out, 0x14C, 2);
-        put(out, static_cast<std::uint32_t>(sections_.size()), 2);
-        put(out, 0, 4);
-        put(out, symbols, 4);
-        put(out, static_cast<std::uint32_t>(symbols_.size()), 4);
-        put(out, 0, 2);
-        put(out, 0x100, 2);                 // for 32-bit machines
-        for (const Section& s : sections_) {
-            std::string name = s.name;
-            name.resize(8);
-            put(out, name);
-            put(out, 0, 4);
-            put(out, 0, 4);
-            const auto size = static_cast<std::uint32_t>(s.bytes.size()), count = static_cast<std::uint32_t>(s.relocations.size());
-            put(out, size, 4);
-            put(out, at, 4);
-            put(out, count != 0 ? at + size : 0, 4);
-            put(out, 0, 4);
-            put(out, count, 2);
-            put(out, 0, 2);
-            put(out, s.kind, 4);
-            at += size + 10 * count;
-        }
-        for (const Section& s : sections_) {
-            out.insert(out.end(), s.bytes.begin(), s.bytes.end());
-            for (const Relocation& r : s.relocations) {
-                put(out, r.at, 4);
-                put(out, static_cast<std::uint32_t>(r.symbol), 4);
-                put(out, static_cast<std::uint32_t>(r.kind), 2);
-            }
-        }
-        for (const Symbol& s : symbols_) {
-            if (s.name.size() <= 8) {
-                std::string name = s.name;
-                name.resize(8);
-                put(out, name);
-            } else {
-                put(out, 0, 4);
-                put(out, static_cast<std::uint32_t>(4 + names.size()), 4);
-                put(names, s.name);
-                names.push_back(0);
-            }
-            put(out, 0, 4);
-            put(out, static_cast<std::uint32_t>(s.section), 2);
-            put(out, 0, 2);
-            put(out, static_cast<std::uint32_t>(s.storage), 1);
-            put(out, 0, 1);
-        }
-        put(out, static_cast<std::uint32_t>(4 + names.size()), 4);
-        out.insert(out.end(), names.begin(), names.end());
-        return out;
-    }
-
-private:
-    struct Relocation {
-        std::uint32_t at;
-        int symbol, kind;
-    };
-    struct Section {
-        std::string name;
-        Bytes bytes;
-        std::uint32_t kind;
-        std::vector<Relocation> relocations;
-    };
-    struct Symbol {
-        std::string name;
-        int section, storage;
-    };
-    std::vector<Section> sections_;
-    std::vector<Symbol> symbols_;
-};
-
-Bytes text_bytes(std::string_view s) {
-    Bytes out(s.begin(), s.end());
-    out.push_back(0);
-    if (out.size() % 2 != 0) out.push_back(0);
-    return out;
-}
-
-// The table of what is taken from one DLL is put together from the parts of the library's members: .idata$2 its entry, $3 the end of
-// the entries, $4 and $5 the two lists, $6 the names, $7 what ties a function to the entry.
-// LINK 2.50's libraries and those of Visual C++ 4.0 name the entries differently, and both kinds in one program would make
-// two ends of the table. LINK 2.50 also keeps parts of one name apart when their kinds differ: an entry of another kind than those of its
-// own libraries comes behind the end, where Windows does not look.
-struct TableNames {
-    bool is_first = true;       // LINK 2.50's
-    std::string of(const std::string& stem) const { return is_first ? stem + "_IMPORT_DESCRIPTOR" : "__IMPORT_DESCRIPTOR_" + stem; }
-    std::string end() const { return is_first ? "NULL_IMPORT_DESCRIPTOR" : "__NULL_IMPORT_DESCRIPTOR"; }
-    std::uint32_t kind() const { return SmallObject::kData | (is_first ? 8 : SmallObject::kAlign4); }        // (8: nothing is put between them)
-};
-
-SmallObject descriptor(const std::string& dll, const std::string& stem, TableNames names) {
-    using O = SmallObject;
-    O o;
-    const int entry = o.section(".idata$2", Bytes(20), names.kind()), name = o.section(".idata$6", text_bytes(dll), O::kData | O::kAlign2);
-    o.symbol(names.of(stem), entry);
-    if (names.is_first) o.symbol(".idata$2", entry, O::kSection);        // (where LINK 2.50 lets the table begin)
-    const int its_name = o.symbol(".idata$6", name, O::kStatic);
-    const int lookup = o.symbol(".idata$4", 0, O::kSection), addresses = o.symbol(".idata$5", 0, O::kSection);
-    o.symbol(names.end(), 0);
-    o.symbol("\x7F" + stem + "_NULL_THUNK_DATA", 0);
-    o.relocate(entry, 12, its_name, O::kWithoutBase);
-    o.relocate(entry, 0, lookup, O::kWithoutBase);
-    o.relocate(entry, 16, addresses, O::kWithoutBase);
-    return o;
-}
 std::vector<std::uint8_t> object_of_constants(std::string_view text) {
-    constexpr std::uint32_t kConstants = 0x40000040, kAlign16 = 0x00500000;
-    SmallObject o;
-    o.section(".rdata", Bytes(text.begin(), text.end()), kConstants | kAlign16);
+    constexpr std::uint32_t kAlign16 = 0x00500000;
+    ObjectWriter o;
+    o.section(".rdata", {text.begin(), text.end()}, ObjectWriter::kConstants | kAlign16);
     return o.bytes();
 }
 
-SmallObject last_descriptor(TableNames names) {
-    SmallObject o;
-    o.symbol(names.end(), o.section(".idata$3", Bytes(20), names.kind()));
-    return o;
-}
-SmallObject end_of_lists(const std::string& stem) {
-    SmallObject o;
-    o.symbol("\x7F" + stem + "_NULL_THUNK_DATA", o.section(".idata$5", Bytes(4), SmallObject::kData | SmallObject::kAlign4));
-    o.section(".idata$4", Bytes(4), SmallObject::kData | SmallObject::kAlign4);
-    return o;
-}
-// By its name, or by its number when `external` is empty.
-SmallObject imported(const std::string& symbol, const std::string& external, std::uint32_t number, const std::string& stem, TableNames names) {
-    using O = SmallObject;
-    O o;
-    const int code = o.section(".text", {0xFF, 0x25, 0, 0, 0, 0}, O::kCode | O::kAlign2);
-    Bytes entry_bytes;
-    put(entry_bytes, external.empty() ? 0x80000000u | number : 0, 4);
-    const int addresses = o.section(".idata$5", entry_bytes, O::kData | O::kAlign4), lookup = o.section(".idata$4", entry_bytes, O::kData | O::kAlign4);
-    o.symbol(symbol, code);
-    const int address = o.symbol("__imp_" + symbol, addresses), entry = o.symbol(names.of(stem), 0);
-    o.relocate(code, 2, address, O::kAddress);
-    if (!names.is_first) o.relocate(o.section(".idata$7", Bytes(4), O::kData | O::kAlign4), 0, entry, O::kWithoutBase);
-    if (external.empty()) return o;
-    Bytes hint(2);
-    const Bytes text = text_bytes(external);
-    hint.insert(hint.end(), text.begin(), text.end());
-    const int its_name = o.symbol(".idata$6", o.section(".idata$6", hint, O::kData | O::kAlign2), O::kStatic);
-    o.relocate(addresses, 0, its_name, O::kWithoutBase);
-    o.relocate(lookup, 0, its_name, O::kWithoutBase);
-    return o;
-}
-
 }  // namespace
+
+// A definition file's DESCRIPTION: what stands between the first ' and the last, or all of the line up to a comment, " with it.
+std::string description_of(std::string_view definitions) {
+    std::string out;
+    while (!definitions.empty()) {
+        const std::size_t end = std::min(definitions.find('\n'), definitions.size());
+        std::string_view line = definitions.substr(0, end);
+        definitions.remove_prefix(std::min(end + 1, definitions.size()));
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        constexpr std::string_view kSpace = " \t", kWord = "description";
+        const auto skip_space = [&] { line.remove_prefix(std::min(line.find_first_not_of(kSpace), line.size())); };
+        skip_space();
+        if (lower_case(line.substr(0, kWord.size())) != kWord) continue;
+        line.remove_prefix(kWord.size());
+        if (!line.empty() && kSpace.find(line[0]) == std::string_view::npos && line[0] != '\'' && line[0] != '"') continue;
+        skip_space();
+        if (line.starts_with('\'') && line.rfind('\'') != 0) out = line.substr(1, line.rfind('\'') - 1);
+        else out = line.substr(0, line.find(';'));
+    }
+    return out;
+}
 
 std::vector<std::vector<std::string>> lines_of_definitions(std::string_view text) {
     std::vector<std::vector<std::string>> lines(1);
@@ -690,35 +773,5 @@ std::vector<std::vector<std::string>> lines_of_definitions(std::string_view text
 }
 
 LinkPlan plan_link(const CommandLine& command, const std::vector<std::string>& objects, const std::vector<std::string>& folders, const ReadFile& read) { return Planning(command, read).run(objects, folders); }
-
-std::vector<std::uint8_t> import_library(std::string_view list, int version) {
-    const TableNames table{version < 1000};
-    std::vector<ArchiveMember> members;
-    std::string dll;
-    const auto add = [&](const SmallObject& o) { members.push_back({dll, o.bytes(), o.names()}); };
-    while (!list.empty()) {
-        const std::size_t end = std::min(list.find('\n'), list.size());
-        const std::string_view line = list.substr(0, end);
-        list.remove_prefix(std::min(end + 1, list.size()));
-        std::vector<std::string> parts;         // those between ' and '
-        for (std::size_t at = line.find('\''); at != std::string_view::npos;) {
-            const std::size_t close = line.find('\'', at + 1);
-            if (close == std::string_view::npos) break;
-            parts.emplace_back(line.substr(at + 1, close - at - 1));
-            at = line.find('\'', close + 1);
-        }
-        if (parts.size() != 2 && parts.size() != 3) continue;
-        const std::string stem = base_name(parts[1]);
-        if (dll.empty()) {
-            dll = parts[1];
-            add(descriptor(dll, stem, table));
-            add(last_descriptor(table));
-            add(end_of_lists(stem));
-        }
-        const std::string_view number = line.substr(std::min(line.rfind('.'), line.size() - 1) + 1);
-        add(imported(parts[0], parts.size() == 3 ? parts[2] : "", parts.size() == 3 ? 0 : number_of(number.substr(0, number.find('\r'))).value_or(0), stem, table));
-    }
-    return members.empty() ? std::vector<std::uint8_t>() : make_archive(members);
-}
 
 }  // namespace cb::build::front

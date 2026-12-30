@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <utility>
@@ -52,6 +54,8 @@ private:
         near_.assign(n, {});
         joined_.resize(n);
         uses_.assign(n, 0);
+        costs_.assign(n, 0);
+        const std::vector<int> weights = weights_of_places();
         needs_byte_.assign(n, false);
         names_.assign(n, -2);
         for (Reg r = 0; r < n; ++r) joined_[r] = r;
@@ -67,16 +71,36 @@ private:
                     for (const Reg other : e.writes) meet(w, other);
                 }
                 step_back(ins, live);
-                for (const Reg r : e.reads) ++uses_[r];
+                for (const Reg r : e.reads) {
+                    ++uses_[r];
+                    costs_[r] += weights[i];
+                }
                 if (ins.size == 1)
                     for (const Operand* o : {&ins.a, &ins.b})
                         if (o->is_register() && !(o == &ins.a && (ins.op == Mop::MovZero || ins.op == Mop::MovSign)) && !(ins.op == Mop::Mov && ins.a.is_register() && ins.b.is_register())
-                            && !(o == &ins.b && (ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar))) needs_byte_[o->reg] = true;
+                            && !(o == &ins.b && is_shift(ins.op))) needs_byte_[o->reg] = true;
             }
         }
         // (what is there from the start is written by nothing)
         blocks.front().live_in.each([&](Reg a) { blocks.front().live_in.each([&](Reg b) { meet(a, b); }); });
     }
+    // How much a load at each instruction costs: for speed eight times as much in a loop.
+    std::vector<int> weights_of_places() const {
+        std::vector<int> weights(u_.code.size(), 1);
+        if (u_.favour_size) return weights;
+        std::map<int, std::pair<std::size_t, std::size_t>> loops;       // by their labels
+        for (std::size_t i = 0; i < u_.code.size(); ++i) {
+            const Ins& ins = u_.code[i];
+            if (ins.op == Mop::Label) loops[ins.label] = {i, i};
+            if (ins.op != Mop::Jump && ins.op != Mop::JumpIf) continue;
+            if (const auto loop = loops.find(ins.label); loop != loops.end()) loop->second.second = i;
+        }
+        for (const auto& [label, loop] : loops)
+            if (loop.second > loop.first)
+                for (std::size_t i = loop.first; i <= loop.second; ++i) weights[i] = std::min(weights[i] * 8, 1 << 15);
+        return weights;
+    }
+    bool has_frame() const { return u_.keeps_frame || u_.asks_frame; }
     void meet(Reg a, Reg b) {
         if (a == b || a == ESP || b == ESP) return;
         near_[a].insert(b);
@@ -116,6 +140,7 @@ private:
                     names_[a] = x_stays ? x.name : y_stays ? y.name : -1;
                 }
                 uses_[a] += uses_[b];
+                costs_[a] += costs_[b];
             }
         }
         return joined;
@@ -139,11 +164,11 @@ private:
             auto best = left.end();
             int most = -1;
             for (auto i = left.begin(); i != left.end(); ++i)
-                if (const int d = degree(*i); d < (u_.keeps_frame ? kColoursBesideFrame : kColours) && d >= most) {
+                if (const int d = degree(*i); d < (has_frame() ? kColoursBesideFrame : kColours) && d >= most) {
                     most = d;
                     best = i;
                 }
-            if (best == left.end()) best = std::ranges::min_element(left, {}, [&](Reg r) { return u_.value(r).no_spill ? 1e9 : static_cast<double>(uses_[r]) / degree(r); });
+            if (best == left.end()) best = std::ranges::min_element(left, {}, [&](Reg r) { return u_.value(r).no_spill ? 1e18 : static_cast<double>(costs_[r]) / degree(r); });
             for (const Reg k : near_[*best]) --degrees[k];
             taken.push_back(*best);
             left.erase(best);
@@ -155,7 +180,7 @@ private:
         for (std::size_t i = taken.size(); i-- > 0;) {
             const Reg r = taken[i];
             RegSet open = static_cast<RegSet>(needs_byte_[r] ? kWithBytes : 0xFF & ~bit(ESP));
-            if (u_.keeps_frame) open &= static_cast<RegSet>(~bit(EBP));
+            if (has_frame()) open &= static_cast<RegSet>(~bit(EBP));
             for (const Reg k : near_[r])
                 if (chosen_[k] != kNoReg) open &= static_cast<RegSet>(~bit(chosen_[k]));
             const auto free = std::ranges::find_if(kOrder, [&](Reg k) { return (open & bit(k)) != 0; });
@@ -169,6 +194,8 @@ private:
     bool uses_or_near(Reg r) const { return uses_[r] > 0 || !near_[r].empty() || std::ranges::any_of(u_.code, [&](const Ins& i) { return i.a.is_register() && find(i.a.reg) == r; }); }
 
     void write() {
+        for (Reg r = kFirstVirtual; r < count(); ++r)
+            if (const int v = u_.value(r).variable; v >= 0 && chosen_[find(r)] != kNoReg) u_.kept.push_back({.variable = v, .reg = chosen_[find(r)]});
         for (Ins& i : u_.code) {
             each_register(i, [&](Reg& r) { r = chosen_[find(r)]; });
             // (a byte is moved between registers with all that is above it)
@@ -189,7 +216,7 @@ private:
         // One that is used by the instruction after the one that makes it holds no register for longer than its loads and stores would.
         const std::vector<bool> brief = brief_ones();
         if (!std::ranges::all_of(all, [&](Reg r) { return brief[r]; })) std::erase_if(all, [&](Reg r) { return brief[r]; });
-        return *std::ranges::min_element(all, {}, [&](Reg r) { return static_cast<double>(uses_[r]) / static_cast<double>(near_[find(r)].size() + 1); });
+        return *std::ranges::min_element(all, {}, [&](Reg r) { return static_cast<double>(costs_[r]) / static_cast<double>(near_[find(r)].size() + 1); });
     }
     std::vector<bool> brief_ones() {
         std::vector<std::size_t> first(count(), u_.code.size()), last(count(), 0);
@@ -218,6 +245,7 @@ private:
             home.local = static_cast<int>(u_.slots.size());
             u_.slots.push_back({.is_spill = true});
         }
+        if (const int variable = u_.value(v).variable; variable >= 0) u_.kept.push_back({.variable = variable, .slot = home.local});
         std::vector<Ins> code;
         Reg at_hand = kNoReg;       // it has the value, from the instruction before
         for (Ins i : u_.code) {
@@ -260,6 +288,7 @@ private:
     std::vector<std::set<Reg>> near_;
     std::vector<Reg> joined_, chosen_;
     std::vector<int> uses_, names_;
+    std::vector<std::int64_t> costs_;       // of its loads, were it in memory
     std::vector<bool> needs_byte_;
     Reg failed_ = kNoReg;
     std::vector<Reg> all_failed_;       // the others

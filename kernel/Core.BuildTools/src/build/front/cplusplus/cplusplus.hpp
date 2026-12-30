@@ -42,6 +42,7 @@ public:
     void before_body(Parser& p, FunctionDeclaration* f) override;
     bool initialize(Parser& p, VariableDeclaration* v) override;
     Initializer* element(Parser& p, QualifiedType type) override;
+    Initializer* left_out(Parser& p, QualifiedType type) override;
 
     bool is_declaration(Parser& p) override;
     Statement* statement(Parser& p) override;
@@ -127,8 +128,10 @@ private:
     void read_outside(Parser& p, ClassDeclaration& c, const Outside& o);
     void read_made_head(Parser& p, TemplateDeclaration& t, FunctionDeclaration& f, TokenRange tokens);
     void read_made_body(Parser& p, TemplateDeclaration& t, const TemplateDeclaration::Made& made);
-    bool is_made(const ClassDeclaration& c) const;        // of a template, or in such a class
-    bool is_whole(Parser& p, QualifiedType type);         // no class that is only named; a template's is made
+    bool is_made(const ClassDeclaration& c) const; // of a template, or in such a class
+    bool is_whole(Parser& p, QualifiedType type);  // no class that is only named; a template's is made
+    void check_member_pointers(Position at);
+    void check_member_pointers(const ClassDeclaration& c, Position at);
     bool has_known_form(QualifiedType type, Position at); // a pointer to a member of a class nobody knows has none
     ClassDeclaration* make_class(Parser& p, TemplateDeclaration& t, std::vector<TemplateArgument*> arguments,
                                  Position at);
@@ -148,8 +151,10 @@ private:
     Expression* default_made(Parser& p, QualifiedType type, Position at); // null: nothing is done
     Expression* made_of(Parser& p, QualifiedType type, std::vector<Expression*> arguments, bool is_given, Position at);
     Initializer* first_value(Parser& p, Expression* e);
+    void lies_on_the_stack(ValueDeclaration& v) const;
     bool read_first_value(Parser& p, VariableDeclaration* v); // false: the parser of C reads it
     void set_first_value(Parser& p, VariableDeclaration* v, Expression* e);
+    void reaches_parts(Parser& p, const FunctionDeclaration& destructor);
     void uses_destructor(Parser& p, QualifiedType type, Position at);
     Expression* wrong(Parser& p, Position at, int number, const std::string& text);
 
