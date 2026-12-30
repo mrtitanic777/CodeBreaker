@@ -29,6 +29,7 @@ void *memmove(void *to, const void *from, unsigned count) {
 
 char *_strdup(const char *text);
 int printf(const char *format, ...);
+extern char **environ;                                  /* (declared by the program, as many did) */
 struct _iobuf *fopen(const char *path, const char *mode);
 int fgetc(struct _iobuf *stream);
 int _open(const char *path, int how, ...);
@@ -53,6 +54,8 @@ int main(void) {
     f = _open("own_names.c", 0);
     number(_read(f, &c, 1));
     number(c);
+    line();
+    number(environ != 0 && environ[0] != 0);
     line();
     printf("%d %s\n", fgetc(fopen("own_names.c", "r")), "by stdio");
     number(used == 8);                          /* (the copy) */

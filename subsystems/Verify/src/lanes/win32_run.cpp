@@ -100,6 +100,12 @@ std::pair<std::uint64_t, std::uint64_t> Win32Lane::Context::image_span(const std
     return span;
 }
 
+bool Win32Lane::Context::in_data(std::uint64_t address) const {
+    const std::lock_guard<std::mutex> guard(lock);
+    if (!data_) data_ = writable(original);
+    return std::ranges::any_of(*data_, [&](const auto& s) { return s.first <= address && address < s.second; });
+}
+
 std::vector<std::pair<std::uint64_t, std::uint64_t>> Win32Lane::Context::writable(const stdfs::path& module) const {
     std::vector<std::pair<std::uint64_t, std::uint64_t>> out;
     try {
@@ -530,6 +536,14 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
     const emu::Trace& trace = *trace_of(run);
     inside = context.note_run(rebuild_of.value_or(func), trace.record);
     const bool wild = trace.record.bogus_stubs.value_or(0) != 0 || trace.record.ran_into_zeros;
+    // Nor is a run of the ORIGINAL that went on in the module's data one: a program that keeps code there has it in its file, and the run finds zeros or
+    // landing pads. (A rebuilt body that goes there where the original did not has gone somewhere wrong, as above.)
+    const bool in_data = std::ranges::any_of(run.path, [&](std::uint64_t a) { return context.in_data(a); });
+    if (in_data && !rebuild_of) {
+        compare::Fingerprint fp;
+        fp.err = "call-into-data";
+        return fp;
+    }
     if (wild && !rebuild_of) {
         compare::Fingerprint fp;
         fp.err = "call-into-nothing";
@@ -560,7 +574,7 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
         if (const emulate::Register* st0 = run.results.find("ST0"); st0 != nullptr && std::holds_alternative<double>(*st0))
             fp.ret_float = std::bit_cast<std::uint64_t>(std::get<double>(*st0));
     }
-    if (wild) fp.exit = std::string(compare::kExitWildCall);
+    if (wild || in_data) fp.exit = std::string(compare::kExitWildCall);
     return fp;
 }
 
