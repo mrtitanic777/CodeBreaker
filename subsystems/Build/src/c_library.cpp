@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <format>
+#include <future>
 #include <iterator>
 #include <map>
 #include <string_view>
@@ -189,6 +190,25 @@ std::set<std::string> missing(std::span<const Bytes> objects) {
     return wanted;
 }
 
+namespace {
+
+// Compiles the sources into the folder. Two threads share them, which takes a little more than half the time.
+void compile(const std::vector<std::string>& files, const stdfs::path& to) {
+    const auto every_second = [&](std::size_t first) {
+        std::vector<std::string> words = {"/nologo", "/c", "/O1", "/W3", "/Zl"};
+        for (std::size_t i = first; i < files.size(); i += 2) words.push_back(files[i]);
+        const ToolOutcome done = own_tools::run(own_tools::Tool::Compiler, Processor::i386, words, to, {{"INCLUDE", fs::to_text(include_folder())}});
+        if (done.exit_code != 0) throw Error(std::format("CodeBreaker's C library does not compile:\n{}", done.out));
+    };
+    // (it is waited for when this half throws, too: the folder must not go before)
+    std::future<void> other;
+    if (files.size() > 1) other = std::async(std::launch::async, every_second, 1);
+    every_second(0);
+    if (other.valid()) other.get();
+}
+
+}  // namespace
+
 std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::string>& also, System system) {
     const std::vector<Source>& all = sources(system);
     std::map<std::string, std::size_t, std::less<>> source_of;
@@ -224,10 +244,9 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
         for (const std::string& name : wanted)
             if (const auto found = source_of.find(name); found != source_of.end() && taken.insert(found->second).second) round.push_back(found->second);
         if (round.empty()) break;
-        std::vector<std::string> words = {"/nologo", "/c", "/O1", "/W3", "/Zl"};
-        for (const std::size_t i : round) words.push_back(fs::to_text((root / all[i].name).make_preferred()));
-        const ToolOutcome done = own_tools::run(own_tools::Tool::Compiler, Processor::i386, words, place.path(), {{"INCLUDE", fs::to_text(include_folder())}});
-        if (done.exit_code != 0) throw Error(std::format("CodeBreaker's C library does not compile:\n{}", done.out));
+        std::vector<std::string> files;
+        for (const std::size_t i : round) files.push_back(fs::to_text((root / all[i].name).make_preferred()));
+        compile(files, place.path());
         for (const std::size_t i : round) {
             made.push_back(fs::read_file(place.path() / stdfs::path(all[i].name).filename().replace_extension(".obj")));
             out.push_back({all[i].name, made.back()});
