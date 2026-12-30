@@ -1124,6 +1124,7 @@ struct AsCParts {
     bool dos = false;   // a real-mode program: its C made compilable as a whole (c_text_dos)
     c_text_dos::Layout dos_layout;   // and its source files, where it names them
     OrderedMap<std::uint64_t, std::string> pe_places;   // a 32-bit x86 module: each function's address (pe_split)
+    std::string data;                                   // ... and the definitions of its variables and tables
     std::string cpp_file;                               // an x64 C++ program: the one .cpp file its source is
     std::size_t native_written = 0, native_kept_c = 0, native_kept_raw = 0;
     std::string native_companion;     // ... the functions it holds, and those of them left as stubs
@@ -1359,6 +1360,7 @@ void Decompiler::as_c_x86(AsCParts& p, const std::filesystem::path& module) {
     header = made.header();
     total = made.by_va().size();
     pe_places = made.by_va();
+    context_.environment->finish(module, {texts, order, header, pe_places, p.data});
 }
 
 // The functions a C++ program's code calls that no unwind table or table of the classes started (a constructor that stores one table and returns
@@ -1559,6 +1561,7 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
             text += text::trim(*body);
         }
         text += "\n";
+        if (!p.data.empty()) text += "\n/* ---- variables and tables ---- */\n\n" + p.data;
     }
     std::vector<std::pair<std::string, std::string>> files, class_files;
     if (!cpp_file.empty()) {
@@ -1594,6 +1597,10 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
             }
             const pe_split::Split split = pe_split::plan(functions, objects, runtime, base);
             files = pe_split::source_files(base, "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n" + header + "\n", split, functions);
+            if (!p.data.empty()) {
+                files.emplace(files.end() - 1, base + "_data.c", std::format("/* {0}_data.c -- the program's variables and tables, in its order */\n\n#include \"{0}.h\"\n\n{1}", base, p.data));
+                files.back().second += std::format("{:<10}  {}\n", "data", base + "_data.c");
+            }
         }
     }
     if (const std::scoped_lock hold(not_made_lock_); !not_made_.empty()) {

@@ -30,7 +30,10 @@ HeaderFolders HeaderFolders::standard(const std::filesystem::path& openwatcom_ro
     };
     HeaderFolders f;
     f.w32 = existing({compiler("nt"),
-                      reference_root / "WIN32SDK" / "MSTOOLS" / "INCLUDE", reference_root / "Microsoft Windows 95 DDK" / "INC32"});
+                      reference_root / "WIN32SDK" / "MSTOOLS" / "INCLUDE", reference_root / "Microsoft Windows 95 DDK" / "INC32",
+                      reference_root / "sdk" / "MSTOOLS" / "INCLUDE", reference_root / "ddk" / "ddk" / "inc",   // (Windows NT 4's kits)
+                      reference_root / "ddk" / "ddk" / "src" / "storage" / "inc", reference_root / "ddk" / "ddk" / "src" / "video" / "inc",
+                      reference_root / "ddk" / "ddk" / "src" / "network" / "inc"});
     f.w16 = existing({compiler("win"), reference_root / "Microsoft Windows 95 DDK" / "INC16"});
     f.w64 = windows_sdk_include();
     return f;

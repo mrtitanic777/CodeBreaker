@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "decompile/c_text.hpp"
 #include "decompile/decompiler.hpp"
+#include "engine/decompile_many.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "java/production.hpp"
 #include "source/console_writer.hpp"
@@ -251,7 +252,10 @@ static std::map<std::string, std::pair<std::string, std::string>> identify(LaneK
     return kit.impl_->environment().identify(module);
 }
 
-static void workers(jobs::WorkerKinds& kinds) { kinds.add("lane-build", kit_build_share); }
+static void workers(jobs::WorkerKinds& kinds) {
+    kinds.add("lane-build", kit_build_share);
+    decompile_many::register_worker_kind(kinds);   // (it decompiles: the judge must not have it)
+}
 
 };
 

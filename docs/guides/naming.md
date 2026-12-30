@@ -29,6 +29,26 @@ module's exports sit at the places it gives them; a `.DBG` file (Windows NT's, o
 time. A `.DBG` file also lists the object files the module was linked from, so the C written for it is split into the files its makers had
 (`subsystems/Symbols/src/names_symbols.cpp`, `read_dbg`).
 
+### Names made up for the C
+
+The readable C of a 32-bit Windows program (`convert`, `decompile`) has no `sub_<address>` in it: `source::plain_names` (`subsystems/Source/src/plain_names.cpp`)
+calls a function that nothing names after what the code shows, the best evidence first:
+
+| Name | Because the function |
+|---|---|
+| `print_format`, `format_to` | takes a text with `%` in it, and arguments after it |
+| `msg_<Words>` | uses that text |
+| `do_<Function>_<Function>` | calls those functions of Windows |
+| `<Caller>_part2`, `<Caller>_helper1` | is called by that function only, or first of all |
+| `callback1` | is not called by name; its address is in a table or passed on |
+| `program_entry`, `dll_entry` | is where Windows starts the program |
+| `not_called1` | is not called at all |
+
+These are not proposals and not facts: they are only in the text of the C, a comment over each says that it is made up, from what, and at which address the
+function is, and neither the judge nor the names kept for a module see them. Variables are treated alike (`subsystems/Source/src/plain_data.cpp`): the name in a `.DBG` file,
+else the parameter they are passed as (`g_FileName`), the function that uses them (`WinMain_data`), or `shared_<address>` and `table_<address>`. What they hold at the start is in
+`<program>_data.c`.
+
 ## How a name spreads
 
 The same function is linked into many modules. A function's **body** is a digest of its bytes with everything the linker fills in left out

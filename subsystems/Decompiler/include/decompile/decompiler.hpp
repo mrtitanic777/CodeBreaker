@@ -161,6 +161,19 @@ public:
     // The functions of an x64 module that are a runtime library's (Visual C++'s start-up code, the Universal CRT), by signature:
     // {address: what}. Nothing identified by default.
     virtual std::map<Va, LibraryFunction> pe_library(const std::filesystem::path&) { return {}; }
+    // A 32-bit program's C is finished, for a person to read: names, types and the program's data may be written into it. `data` is the definitions of
+    // its variables, a source file of their own. (The C that is built and judged does not pass here.) Nothing by default.
+    struct Finished {
+        OrderedMap<std::string, std::string>& texts;      // function -> its C
+        std::vector<std::string>& order;
+        std::string& header;
+        OrderedMap<std::uint64_t, std::string>& places;   // address -> function
+        std::string& data;
+    };
+    virtual void finish(const std::filesystem::path& module, const Finished& source) {
+        (void)module;
+        (void)source;
+    }
     virtual std::map<Va, std::string> program_names(const std::filesystem::path& module) {
         (void)module;
         return {};
