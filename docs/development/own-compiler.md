@@ -141,6 +141,7 @@ out other than you asked.
 | `/Gc` | `_pascal` where nothing is written |
 | `/Gt`, `/NT`, `/FPi`, `/FPi87`, `/FPa`, `/FPc`, `/FPc87` | Which data is far, the name of the code segment, floating point |
 | `/ML`, `/MT`, `/MD` | A large model with its own stack, for DLLs |
+| `/Ta FILE`, `/MA OPTION`, and files that end in `.asm` | Assembler files, and options for them ([below](#assembler-files)) |
 
 **32 bits only**
 
@@ -152,6 +153,12 @@ out other than you asked.
 | `/GX`, `/GR` | C++ exceptions; type information at run time |
 | `/Op` | Floating-point numbers rounded at each step |
 | `/vc11`, `/vc20`, `/vc21`, `/vc40` | Ours: the version of Visual C++, 1.10, 2.0 (the default), 2.1 or 4.0. It decides `_MSC_VER`, the words of the language, how classes lie and are named, and the tables of exceptions. 1.10 has no `/GX` and no `__int64`, and only 4.0 has `/GR`. 2.1 is 2.0 here: Microsoft's 2.1 also puts a test for the first Pentiums' faulty division around each division of floating numbers, which ours does not |
+
+### Assembler files
+
+CodeBreaker has no assembler for MASM's language. In 16 bits `cl` does what that of 1.52c does: it starts `masm.exe`, or `ml.exe` when there is only that one, from a folder in `PATH`, with the definitions, the header folders, `/Zi` or `/Zd` and each `/MA` option of its own command line; `/Fs` makes the listing. The object is then linked with the others. When neither program is there, that is error D2027. In 32 bits an `.asm` file is ignored with warnings D4024 and D4027, as by the `cl` of 2.0: assemble it first and name the object.
+
+### Switches with a meaning of their own
 
 **Our own:** `/Oh` makes the shortest code, also where Microsoft's is longer. `/NF` makes objects for a module build ([below](#module-builds)). `/NC` names the class of the code segment.
 
