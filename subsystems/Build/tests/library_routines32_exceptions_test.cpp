@@ -137,6 +137,39 @@ void program() {
     CB_CHECK_EQ(wrong.exit, 3);
 });
 
+// setjmp in a function of C++: a longjmp to it destroys what was made since, in the functions between and in its own.
+CB_TEST("library_routines32.a_longjmp_destroys_what_it_leaves", [] {
+    if (!sys::kWindows) return;
+    const Ran ran = run(R"(
+extern "C" { int __cdecl _setjmp(int*); void __cdecl longjmp(int*, int); }
+int place[16];
+void far_away(int k) { T t(9); longjmp(place, k); }
+void plain() { int r = _setjmp(place); if (r) { say("plain", r); return; } far_away(0); }
+void objects() { T a(1); int r = _setjmp(place); if (r) { say("back", r); return; } T b(2); { T c(4); far_away(5); } }
+void tries() { T a(1); try { int r = _setjmp(place); if (r == 0) { T b(2); far_away(6); } say("in", r); throw r; } catch (int i) { say("caught", i); } }
+void handlers() { try { throw T(3); } catch (T& t) { int r = _setjmp(place); if (r == 0) { T b(2); try { throw 1; } catch (int) { T c(5); far_away(7); } } say("in", r); say("still", t.n); } }
+void leaves() { T a(1); int r = _setjmp(place); if (r) { say("left", r); return; } try { throw T(3); } catch (T& t) { T b(2); far_away(8); } }
+void blocks() { int r = _setjmp(place); if (r) { say("blocks", r); return; } __try { __try { far_away(7); } __finally { say("finally "); } } __except (1) { say("wrong "); } }
+void plain_again() { int r = _setjmp(place); if (r) { say("again", r); return; } far_away(4); }
+void program() { plain(); say("\n"); objects(); say("\n"); tries(); say("\n"); handlers(); say("\n"); leaves(); say("\n"); blocks(); plain_again(); }
+)");
+    CB_CHECK_EQ(ran.out,
+                "+9 -9 plain1 \n+1 +2 +4 +9 -9 -4 -2 back5 -1 \n+1 +2 +9 -9 -2 in6 caught6 -1 \n+3 +2 +5 +9 -9 -5 -2 in7 still3 -3 \n+1 +3 +2 +9 -9 -2 -3 left8 -1 \n+9 -9 finally blocks7 +9 -9 again4 ");
+    CB_CHECK_EQ(ran.exit, 0);
+});
+
+CB_TEST("library_routines32.of_an_array_what_was_made_is_destroyed", [] {
+    if (!sys::kWindows) return;
+    const Ran ran = run(R"(
+int made, stops;
+struct E { int n; E() : n(++made) { if (n == stops) throw n; say("+", n); } ~E() { say("-", n); if (n == 10) throw n; } };
+void array(int stop) { made = 0; stops = stop; try { E all[4]; say("all "); } catch (int i) { say("caught", i); } say("\n"); }
+void program() { array(0); array(3); array(1); try { made = 7; stops = 0; E all[4]; } catch (int i) { say("caught", i); } }
+)");
+    CB_CHECK_EQ(ran.out, "+1 +2 +3 +4 all -4 -3 -2 -1 \n+1 +2 -2 -1 caught3 \ncaught1 \n+8 +9 +10 +11 -11 -10 -9 -8 caught10 ");
+    CB_CHECK_EQ(ran.exit, 0);
+});
+
 CB_TEST("library_routines32.each_thread_has_its_own_exceptions", [] {
     if (!sys::kWindows) return;
     const Ran ran = run(R"(

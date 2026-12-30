@@ -595,6 +595,200 @@ constexpr std::string_view kUnhandled = R"(    mov eax, [esp+4]
     ret 4
 )";
 
+// What setjmp keeps (the library's headers say so): 0 EBP, 4 EBX, 8 EDI, 12 ESI, 16 ESP, 20 where it was called, 24 the first of the system's records,
+// 28 the state of the function that one is of, 32 a mark, 36 what leaves that function's states, 40 more for it. The last three with _setjmp3 alone.
+constexpr std::string_view kSetJump = R"(    mov edx, [esp+4]
+    mov dword [edx+32], 0
+    mov ecx, [fs:0]
+    mov eax, -1
+    cmp ecx, eax
+    je .keep
+    mov eax, [ecx+12]
+.keep:
+    mov [edx+28], eax
+    jmp codebreaker_keep_place
+)";
+// (the buffer, how many more, what leaves the states, the state, more for it)
+constexpr std::string_view kSetJump3 = R"(    mov edx, [esp+4]
+    mov dword [edx+32], 56433230h
+    xor eax, eax
+    mov [edx+36], eax
+    dec eax
+    mov [edx+28], eax
+    mov ecx, [esp+8]
+    test ecx, ecx
+    jz .keep
+    mov eax, [esp+12]
+    mov [edx+36], eax
+    dec ecx
+    jz .keep
+    mov eax, [esp+16]
+    mov [edx+28], eax
+.more:
+    dec ecx
+    jz .keep
+    cmp ecx, 6
+    ja .more
+    mov eax, [esp+16+ecx*4]
+    mov [edx+36+ecx*4], eax
+    jmp .more
+.keep:
+    jmp codebreaker_keep_place
+)";
+constexpr std::string_view kKeepPlace = R"(    mov [edx], ebp
+    mov [edx+4], ebx
+    mov [edx+8], edi
+    mov [edx+12], esi
+    mov [edx+16], esp
+    mov eax, [esp]
+    mov [edx+20], eax
+    mov eax, [fs:0]
+    mov [edx+24], eax
+    xor eax, eax
+    ret
+)";
+constexpr std::string_view kLongJump = R"(    mov ebx, [esp+4]
+    mov edi, [esp+8]
+    mov esi, [ebx+24]
+    cmp esi, [fs:0]
+    je .left
+    push esi
+    call __global_unwind2
+    pop eax
+.left:
+    cmp esi, -1
+    je .goes
+    cmp dword [ebx+32], 56433230h
+    jne .old
+    mov eax, [ebx+36]
+    test eax, eax
+    jz .goes
+    push ebx
+    call eax
+    jmp .goes
+.old:
+    push dword [ebx+28]
+    push esi
+    call __local_unwind2
+    add esp, 8
+.goes:
+    mov eax, edi
+    cmp eax, 1
+    adc eax, 0
+    mov edx, ebx
+    mov ebp, [edx]
+    mov ebx, [edx+4]
+    mov edi, [edx+8]
+    mov esi, [edx+12]
+    mov esp, [edx+16]
+    pop ecx
+    jmp [edx+20]
+)";
+constexpr std::string_view kLeaveTries = R"(    mov eax, [esp+4]
+    push dword [eax+28]
+    push dword [eax+24]
+    call __local_unwind2
+    add esp, 8
+    ret 4
+)";
+// (setjmp in a handler finds the record of that, not the function's)
+constexpr std::string_view kLeaveStates = R"(    mov eax, [esp+4]
+    mov ecx, [eax+24]
+    cmp dword [ecx+4], codebreaker_caught
+    jne .function
+    mov ecx, [ecx+20]
+.function:
+    push dword [eax+28]
+    push dword [eax+40]
+    push ecx
+    call codebreaker_unwind_to
+    add esp, 12
+    ret 4
+)";
+
+// Arrays of objects, with a record of ours in the system's list: 0 the one before, 4 codebreaker_in_array, 8 the array, 12 the size of an object, 16 how
+// many there are to be destroyed, 20 what destroys one. (array, size, how many, what makes one, what destroys one)
+constexpr std::string_view kMakeArray = R"(    push ebp
+    mov ebp, esp
+    push dword [ebp+24]
+    push 0
+    push dword [ebp+12]
+    push dword [ebp+8]
+    push dword codebreaker_in_array
+    push dword [fs:0]
+    mov [fs:0], esp
+    push ebx
+    push esi
+    mov esi, [ebp+8]
+    mov ebx, [ebp+16]
+.next:
+    dec ebx
+    js .done
+    mov ecx, esi
+    call dword [ebp+20]
+    inc dword [ebp-8]
+    add esi, [ebp+12]
+    jmp .next
+.done:
+    pop esi
+    pop ebx
+    pop dword [fs:0]
+    mov esp, ebp
+    pop ebp
+    ret 20
+)";
+// (array, size, how many, what destroys one)
+constexpr std::string_view kDestroyArray = R"(    push ebp
+    mov ebp, esp
+    push dword [ebp+20]
+    push dword [ebp+16]
+    push dword [ebp+12]
+    push dword [ebp+8]
+    push dword codebreaker_in_array
+    push dword [fs:0]
+    mov [fs:0], esp
+    push esp
+    call codebreaker_destroy_left
+    pop eax
+    pop dword [fs:0]
+    mov esp, ebp
+    pop ebp
+    ret 16
+)";
+constexpr std::string_view kDestroyLeft = R"(    push ebx
+    mov ebx, [esp+8]
+    cmp dword [ebx+20], 0
+    je .done
+.next:
+    cmp dword [ebx+16], 0
+    jle .done
+    dec dword [ebx+16]
+    mov ecx, [ebx+16]
+    imul ecx, [ebx+12]
+    add ecx, [ebx+8]
+    call dword [ebx+20]
+    jmp .next
+.done:
+    pop ebx
+    ret
+)";
+constexpr std::string_view kInArray = R"(    mov eax, [esp+4]
+    test dword [eax+4], 6
+    jz .done
+    mov eax, [esp+8]
+    push dword codebreaker_nothing_thrown
+    push dword [fs:0]
+    mov [fs:0], esp
+    push eax
+    call codebreaker_destroy_left
+    pop eax
+    pop dword [fs:0]
+    pop eax
+.done:
+    mov eax, 1
+    ret
+)";
+
 constexpr std::string_view kTerminate = R"(    mov eax, [codebreaker_on_terminate]
     test eax, eax
     jz .end
@@ -631,6 +825,16 @@ std::vector<Routine> exception_routines() {
     };
     add("__CxxThrowException@8", kThrow, {"codebreaker_caught", "codebreaker_unhandled", "codebreaker_unhandled_before", "?terminate@@YAXXZ", "_RaiseException@16", "_SetUnhandledExceptionFilter@4"});
     add("___CxxFrameHandler", kFrameHandler, {"codebreaker_catches", "codebreaker_catch", "codebreaker_unwind_to", "codebreaker_translate"});
+    add("__setjmp", kSetJump, {"codebreaker_keep_place"});
+    add("__setjmp3", kSetJump3, {"codebreaker_keep_place"});
+    add("codebreaker_keep_place", kKeepPlace);
+    add("_longjmp", kLongJump, {"__global_unwind2", "__local_unwind2"});
+    add("__seh_longjmp_unwind@4", kLeaveTries, {"__local_unwind2"});
+    add("___CxxLongjmpUnwind@4", kLeaveStates, {"codebreaker_caught", "codebreaker_unwind_to"});
+    add("??_L@YGXPAXIHP6EX0@Z1@Z", kMakeArray, {"codebreaker_in_array"});
+    add("??_M@YGXPAXIHP6EX0@Z@Z", kDestroyArray, {"codebreaker_in_array", "codebreaker_destroy_left"});
+    add("codebreaker_in_array", kInArray, {"codebreaker_nothing_thrown", "codebreaker_destroy_left"});
+    add("codebreaker_destroy_left", kDestroyLeft);
     add("codebreaker_translate", kTranslate, {"codebreaker_translator_place", "_TlsGetValue@4"});
     add("?_set_se_translator@@YAP6AXIPAU_EXCEPTION_POINTERS@@@ZP6AXI0@Z@Z", kSetTranslator,
         {"codebreaker_translator_place", "codebreaker_translator_lock", "_Sleep@4", "_TlsAlloc@0", "_TlsGetValue@4", "_TlsSetValue@8"});

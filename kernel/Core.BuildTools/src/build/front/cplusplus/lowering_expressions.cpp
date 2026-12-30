@@ -748,7 +748,11 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
     } else {
         need(*f);
         made = c_.call(f, std::move(arguments), result);
-        static_cast<ReferenceExpression*>(static_cast<CallExpression*>(made)->function)->in_place = in_place;
+        auto* const call = static_cast<CallExpression*>(made);
+        static_cast<ReferenceExpression*>(call->function)->in_place = in_place;
+        const std::string_view name = f->of == nullptr && f->name != nullptr ? std::string_view(*f->name) : "";
+        if (!unit_.target.is_16() && call->arguments.size() == 1 && (name == "_setjmp" || name == "setjmp" || name == "_setjmpex"))
+            now_.return_places.push_back({call, now_.state});
     }
     // (a small record in registers)
     if (where != nullptr && !h.hidden) made = c_.assign(c_.at((*where)()), made);

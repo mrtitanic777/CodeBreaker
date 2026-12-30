@@ -148,6 +148,7 @@ private:
     int new_state(int to, Statement* action);
     void enter(int state, Statements& out);
 
+    void tell_return_places(VariableDeclaration* table);
     void finish_frame(FunctionDeclaration& f);
     void structured_try(Position at);
     Expression* thrown(ThrowExpression* e);
@@ -293,6 +294,11 @@ private:
         };
         std::vector<State> states;
         std::vector<ExpressionStatement*> state_changes;
+        struct ReturnPlace { // a call of setjmp, and the state it is in
+            CallExpression* call = nullptr;
+            int state = -1;
+        };
+        std::vector<ReturnPlace> return_places;
         CppFrame* frame = nullptr;
         struct Try {
             int low = 0, high = 0, handlers_high = 0;
