@@ -206,7 +206,9 @@
 #define    MSG_FIXUP_MISSING_THREAD             175 + MSG_BASE
 #define    MSG_TRACE_SYM_NOT_FOUND              176 + MSG_BASE
 #define    MSG_TMP_ALREADY_EXISTS               177 + MSG_BASE
-#define    MSG_MAX_ERR_MSG_NUM                  177 + MSG_BASE
+#define    MSG_ORDER_SYM_NOT_FOUND              178 + MSG_BASE
+#define    MSG_ORDER_SYM_NOT_COMDAT             179 + MSG_BASE
+#define    MSG_MAX_ERR_MSG_NUM                  179 + MSG_BASE
 
 #define    MSG_FILE_REC_NAME_0                  227 + MSG_BASE
 #define    MSG_FILE_REC_NAME_1                  228 + MSG_BASE

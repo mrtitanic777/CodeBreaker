@@ -320,6 +320,37 @@ static bool ProcSectionFlags(Link& link) {
     return true;
 }
 
+// CodeBreaker: MERGESECTION='NAME:OTHER': the objects' sections of this name are part of the other one.
+static bool ProcMergeSection(Link& link) {
+    if (!have_equals(Want::include_dot)) return false;
+    const std::string text(reader().text());
+    const std::size_t colon = text.find(':');
+    if (colon == std::string::npos) return false;
+    link.SectionsMerged[text.substr(0, colon)] = text.substr(colon + 1);
+    return true;
+}
+
+// CodeBreaker: FIRSTCOMDAT='SYMBOL': what these symbols name stands first in its section, in the order of these options, as LINK does with /ORDER.
+static bool ProcFirstComdat(Link& link) {
+    if (!have_equals(Want::include_dot)) return false;
+    link.FunctionOrder.emplace_back(reader().text());
+    return true;
+}
+
+// CodeBreaker: HEADERCOMMENT='TEXT': stands behind the table of sections; a second one behind the first, with a zero between.
+static bool ProcHeaderComment(Link& link) {
+    if (!have_equals(Want::include_dot)) return false;
+    if (!link.HeaderComment.empty()) link.HeaderComment += '\0';
+    link.HeaderComment += reader().text();
+    return true;
+}
+
+// CodeBreaker: what the objects themselves export (-export: in .drectve) is not exported; EXPORT directives say all.
+static bool ProcNoObjectExports(Link& link) {
+    link.TakesObjectExports = false;
+    return true;
+}
+
 // CodeBreaker: LEAVEOUTLIB='NAME': a library of this name that an object asks for is not taken.
 static bool ProcLeaveOutLib(Link& link) {
     if (!have_equals(Want::include_dot)) return false;
@@ -358,7 +389,7 @@ constexpr Entry MainOptions[] = {
     {"NOAPPType",           ProcNoAppType,              MK_NE},
     {"SELECTORFixups",      ProcSelectorFixups,         MK_NE},
     {"UPPEREXPorts",        ProcUpperExports,           MK_NE},
-    {"STUBVERBatim",        ProcStubVerbatim,           MK_NE},
+    {"STUBVERBatim",        ProcStubVerbatim,           MK_NE | MK_PE | MK_WIN_VXD},
     {"ENTRYOFFsets",        ProcEntryOffsets,           MK_NE},
     {"REALMODE",            ProcRealMode,               MK_NE},
     {"RESALIGNment",        ProcResAlignment,           MK_NE},
@@ -374,8 +405,12 @@ constexpr Entry MainOptions[] = {
     {"NOLARGEaddressaware", ProcNoLargeAddressAware,    MK_PE},
     {"RDATA",               ProcRdata,                  MK_PE},
     {"SECTIONFLAGS",        ProcSectionFlags,           MK_PE},
-    {"LEAVEOUTLIB",         ProcLeaveOutLib,            MK_PE},
-    {"LIKELINK32",          ProcLikeLink32,             MK_PE},
+    {"MERGESECTION",        ProcMergeSection,           MK_PE | MK_WIN_VXD},
+    {"FIRSTCOMDAT",         ProcFirstComdat,            MK_PE | MK_WIN_VXD},
+    {"HEADERCOMMENT",       ProcHeaderComment,          MK_PE},
+    {"NOOBJECTEXPORTS",     ProcNoObjectExports,        MK_PE | MK_WIN_VXD},
+    {"LEAVEOUTLIB",         ProcLeaveOutLib,            MK_PE | MK_WIN_VXD},
+    {"LIKELINK32",          ProcLikeLink32,             MK_PE | MK_WIN_VXD},
     {"MIXed1632",           ProcMixed1632,              MK_OS2_FLAT | MK_WIN_VXD},
 };
 
@@ -450,7 +485,20 @@ bool ProcNoName(Link& link) {
     return true;
 }
 
+// CodeBreaker: DATA and CONSTANT of a definition file: only the list of exports has them (with OPTION LIKELINK32)
+bool ProcExpData(Link& link) {
+    link.FmtData.u.os2fam.exports->isdata = true;
+    return true;
+}
+
+bool ProcExpConstant(Link& link) {
+    link.FmtData.u.os2fam.exports->isconstant = true;
+    return true;
+}
+
 constexpr Entry Exp_Keywords[] = {
+    {"DATA",        ProcExpData,        MK_PE},
+    {"CONSTANT",    ProcExpConstant,    MK_PE},
     {"NONAME",      ProcNoName,         MK_PE},
     {"INTERNAL",    ProcExpInternal,    MK_NE},
     {"RESident",    ProcExpResident,    MK_NE | MK_OS2_FLAT},
@@ -477,7 +525,13 @@ bool getexport(Link& link) {
     }
     if (r.get(Sep::equals, Want::include_dot)) {
         const std::string_view s = r.text();
-        exp->sym = SymOp(link, ST_CREATE_REFERENCE, s.data(), s.size());
+        // (CodeBreaker, OPTION LIKELINK32: OTHER.name is a function of another DLL)
+        if (link.LikeLink32 && !s.starts_with('?') && s.find('.') != std::string_view::npos) {
+            exp->ispassedon = true;
+            exp->impname = MemToStringSafe(link, s.data(), s.size());
+        } else {
+            exp->sym = SymOp(link, ST_CREATE_REFERENCE, s.data(), s.size());
+        }
         if (r.get(Sep::equals, Want::include_dot)) {
             const std::string_view i = r.text();
             exp->impname = MemToStringSafe(link, i.data(), i.size());
@@ -485,7 +539,7 @@ bool getexport(Link& link) {
     } else {
         exp->sym = RefISymbol(link, exp->name.u.ptr);
     }
-    exp->sym->info |= SYM_1_DCE_REF;        // make sure it is not removed
+    if (!exp->ispassedon) exp->sym->info |= SYM_1_DCE_REF;        // make sure it is not removed
     if (exp->ordinal == 0) {
         exp->isresident = true;             // no ordinal spec'd so must be kept resident
     }
