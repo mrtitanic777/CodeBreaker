@@ -51,6 +51,7 @@ inline constexpr std::string_view kBaseOption = "option offset=0x6E000000\n";
 
 // Build scratch lives in the temp dir, not beside the source (it grew to many thousands of files under
 // src/targets/win95 and slowed every search of the repo): <temp>/codebreaker/bodyverify/<parts...>.
+// It goes when the program ends (scratch_folder.hpp): nothing a later run is to find again belongs here, but in the cache. CB_BUILD_FILES keeps it.
 std::filesystem::path scratch_dir(std::span<const std::string_view> parts = {});
 
 // The from-source OpenWatcom release tree.

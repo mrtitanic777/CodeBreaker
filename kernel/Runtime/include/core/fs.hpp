@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <system_error>
 #include <optional>
 #include <string>
@@ -102,6 +103,10 @@ void copy_tree(const stdfs::path& from, const stdfs::path& to);
 // Delete a file or a whole tree, also clearing read-only attributes. Returns the number of entries removed
 // (0 if it did not exist).
 std::uint64_t remove_tree(const stdfs::path& p);
+// The same as long as `goes_on` says so, asked before each entry. What cannot be removed stays, and the rest goes all the same. Whether nothing is left.
+bool remove_tree_while(const stdfs::path& p, const std::function<bool()>& goes_on);
+// A symbolic link, a junction or another reparse point: what is in it is somewhere else. (The standard library does not know a junction.)
+bool is_link(const stdfs::path& p);
 
 // A read-only view of a whole file, mapped into memory (for ISOs, packages, big inputs). Empty files are
 // allowed and give an empty view.

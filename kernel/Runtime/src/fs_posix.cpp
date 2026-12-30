@@ -384,6 +384,33 @@ std::uint64_t remove_entry(const stdfs::path& p) {
 
 std::uint64_t remove_tree(const stdfs::path& p) { return remove_entry(p); }
 
+bool remove_tree_while(const stdfs::path& p, const std::function<bool()>& goes_on) {
+    struct stat st{};
+    if (::lstat(p.c_str(), &st) != 0) return errno == ENOENT;
+    if (!goes_on()) return false;
+    if (!S_ISDIR(st.st_mode)) return ::unlink(p.c_str()) == 0 || errno == ENOENT;
+    ::chmod(p.c_str(), st.st_mode | S_IRWXU);
+    std::vector<std::string> names;
+    if (DIR* dir = ::opendir(p.c_str())) {
+        while (const dirent* e = ::readdir(dir)) {
+            const std::string_view name = e->d_name;
+            if (name != "." && name != "..") names.emplace_back(name);
+        }
+        ::closedir(dir);
+    }
+    bool is_empty = true;
+    for (const std::string& name : names) {
+        if (!goes_on()) return false;
+        is_empty = remove_tree_while(p / name, goes_on) && is_empty;
+    }
+    return is_empty && (::rmdir(p.c_str()) == 0 || errno == ENOENT);
+}
+
+bool is_link(const stdfs::path& p) {
+    struct stat st{};
+    return ::lstat(p.c_str(), &st) == 0 && S_ISLNK(st.st_mode);
+}
+
 // ---- MappedFile ------------------------------------------------------------------------------------------------
 
 MappedFile::MappedFile(const stdfs::path& p) {
