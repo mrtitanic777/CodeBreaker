@@ -35,8 +35,8 @@ std::vector<string> names_in(string_view type) {
 }
 
 bool is_word_of_c(string_view word) {
-    static const std::set<string_view> words = {"void", "char",   "short", "int",  "long",    "float",     "double", "signed", "unsigned", "const",
-                                                "far",  "struct", "union", "enum", "__int64", "volatile", "CONST",  "VOID",   "FAR"};
+    static const std::set<string_view> words = {"void", "char",   "short", "int",  "long",    "float",    "double", "signed", "unsigned", "const", "far",   "near",
+                                                "huge", "struct", "union", "enum", "__int64", "volatile", "CONST",  "VOID",   "FAR",      "NEAR",  "_huge", "register"};
     return words.contains(word) || (word.front() >= '0' && word.front() <= '9');
 }
 
@@ -47,16 +47,19 @@ string declared(string_view type, string_view before, string_view name, string_v
     return out + string(after);
 }
 
-// A number as C writes it: the lists have it without a sign.
+// A number as C writes it: the lists have it without a sign; an L stays, a long is another type in 16 bits.
 string number(string_view text) {
+    const bool is_long = text.ends_with('L');
+    if (is_long) text.remove_suffix(1);
+    const char* const last = is_long ? "L" : "";
     const auto value = text::parse_int<std::int64_t>(text, 10);
     if (!value) throw FormatError("windows declarations", 0, std::format("'{}' is no number", text));
-    if (*value < 0) return std::format("({})", *value);
-    return *value < 10 ? std::format("{}", *value) : std::format("0x{:X}", *value);
+    if (*value < 0) return std::format("({}{})", *value, last);
+    return *value < 10 ? std::format("{}{}", *value, last) : std::format("0x{:X}{}", *value, last);
 }
 
-string guard_of(string_view header) {   // programs ask for the first
-    if (header == "windows.h") return "_WINDOWS_";
+string guard_of(string_view header, bool is_16) {   // programs ask for the first
+    if (header == "windows.h") return is_16 ? "_INC_WINDOWS" : "_WINDOWS_";
     string name = "_INC_WINDOWS_" + text::upper(header);
     std::replace_if(name.begin(), name.end(), [](char c) { return !is_name_char(c); }, '_');
     return name;
@@ -70,8 +73,15 @@ WindowsHeaders WindowsHeaders::read(const std::filesystem::path& folder) {
     return parse(fs::read_text(list), fs::read_text(more));
 }
 
-WindowsHeaders WindowsHeaders::parse(string_view functions_and_numbers, string_view declared_text) {
+WindowsHeaders WindowsHeaders::read16(const std::filesystem::path& folder) {
+    const auto list = folder / "windows16.txt", more = folder / "declared16.txt";
+    if (!fs::is_file(list) || !fs::is_file(more)) return {};
+    return parse(fs::read_text(list), fs::read_text(more), true);
+}
+
+WindowsHeaders WindowsHeaders::parse(string_view functions_and_numbers, string_view declared_text, bool is_16) {
     WindowsHeaders out;
+    out.is_16_ = is_16;
     const auto lines = [](string_view text, const auto& each) {
         std::size_t number = 0;
         for (string_view line : text::split(text, '\n')) {
@@ -174,28 +184,35 @@ string WindowsHeaders::body_of(const Entry& record, int depth) const {
     return out + margin.substr(4) + "}";
 }
 
+// The lines before and after a record that is packed in another way than the text around it. (The 16-bit compiler keeps no stack of them.)
+string WindowsHeaders::packed(const string& packing, const string& record) const {
+    if (packing == (is_16_ ? "" : "8")) return record;
+    return is_16_ ? std::format("#pragma pack({})\n{}#pragma pack()\n", packing, record) : std::format("#pragma pack(push, {})\n{}#pragma pack(pop)\n", packing, record);
+}
+
 void WindowsHeaders::write(string& out, const Entry& e) const {
     const string& name = e.cells[0];
     switch (e.kind) {
         case 'T': {
             if (e.cell(5) == "strict") out += std::format("#ifndef STRICT\ntypedef FARPROC {};\n#else\n", name);
             const Entry* within = nameless_in(e.cell(2));
-            const string packing = within != nullptr && within->kind == 'R' ? within->cell(3) : "8";
-            if (packing != "8") out += std::format("#pragma pack(push, {})\n", packing);
-            out += "typedef " + declared(written_out(e.cell(2), 0), e.cell(3), name, e.cell(4)) + ";\n";
-            if (packing != "8") out += "#pragma pack(pop)\n";
+            const string packing = within != nullptr && within->kind == 'R' ? within->cell(3) : is_16_ ? "" : "8";
+            out += packed(packing, "typedef " + declared(written_out(e.cell(2), 0), e.cell(3), name, e.cell(4)) + ";\n");
             if (e.cell(5) == "strict") out += "#endif\n";
             return;
         }
         case 'H':
+            if (is_16_) {
+                const bool is_far = e.cell(2) == "far";
+                out += std::format("#ifdef STRICT\ntypedef const struct {0}__ {{ int none; }} {1} *{0};\n#else\ntypedef {2} {0};\n#endif\n", name, is_far ? "__far" : "__near",
+                                   is_far ? "DWORD" : "UINT");
+                return;
+            }
             out += std::format("#ifdef STRICT\ntypedef struct {0}__ {{ int none; }} *{0};\n#else\ntypedef HANDLE {0};\n#endif\n", name);
             return;
         case 'R': {
             if (name.starts_with('#')) return;
-            const bool packed = e.cell(3) != "8";
-            if (packed) out += std::format("#pragma pack(push, {})\n", e.cell(3));
-            out += std::format("{} {} {};\n", e.cell(2), name, body_of(e, 0));
-            if (packed) out += "#pragma pack(pop)\n";
+            out += packed(e.cell(3), std::format("{} {} {};\n", e.cell(2), name, body_of(e, 0)));
             return;
         }
         case 'E':
@@ -229,11 +246,12 @@ std::optional<string> WindowsHeaders::text(string_view file) const {
     const auto found = headers_.find(asked);
     if (found == headers_.end()) return std::nullopt;
     const Header& header = found->second;
-    const string guard = guard_of(found->first);
+    const string guard = guard_of(found->first, is_16_);
     string out = std::format("#ifndef {0}\n#define {0}\n", guard);
     for (const Needed& n : header.needs)
         if (n.when.empty()) out += std::format("#include <{}>\n", n.header);
-    out += "#ifdef __cplusplus\nextern \"C\" {\n#endif\n#pragma pack(push, 8)\n";
+    out += "#ifdef __cplusplus\nextern \"C\" {\n#endif\n";
+    if (!is_16_) out += "#pragma pack(push, 8)\n";
     for (const std::vector<string>& c : header.numbers) out += std::format("#define {} {}\n", c[1], number(c[2]));
     std::map<string_view, const Entry*> wide;
     for (const Entry* e : header.entries)
@@ -253,7 +271,8 @@ std::optional<string> WindowsHeaders::text(string_view file) const {
     for (const std::vector<string>& c : header.functions) {
         string parameters;
         for (std::size_t k = 8; k < c.size(); k += 2) parameters += (parameters.empty() ? "" : ", ") + c[k];
-        out += std::format("__declspec(dllimport) {} __{} {}({});\n", c[2], c[3], c[1], parameters.empty() ? "void" : parameters);
+        const string head = is_16_ ? std::format("{} __far __{}", c[2], c[3] == "cdecl" ? "cdecl" : "pascal") : std::format("__declspec(dllimport) {} __{}", c[2], c[3]);
+        out += std::format("{} {}({});\n", head, c[1], parameters.empty() ? "void" : parameters);
     }
     string narrow, broad;
     for (const Entry* e : header.entries) {
@@ -262,7 +281,8 @@ std::optional<string> WindowsHeaders::text(string_view file) const {
         broad += std::format("#define {0} {0}W\n", e->cells[0]);
     }
     if (!narrow.empty()) out += "#ifdef UNICODE\n" + broad + "#else\n" + narrow + "#endif\n";
-    out += "#pragma pack(pop)\n#ifdef __cplusplus\n}\n#endif\n";
+    if (!is_16_) out += "#pragma pack(pop)\n";
+    out += "#ifdef __cplusplus\n}\n#endif\n";
     for (const Needed& n : header.needs) {
         if (n.when == "after") out += std::format("#include <{}>\n", n.header);
         if (n.when == "full") out += std::format("#ifndef WIN32_LEAN_AND_MEAN\n#include <{}>\n#endif\n", n.header);

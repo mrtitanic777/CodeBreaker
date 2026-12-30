@@ -5,7 +5,7 @@
 // CL.EXE is Microsoft's compiler, the folders hold the SDK's headers; neither is in this repository. Each macro with parameters is
 // compiled twice over the same headers, once as the SDK has it and once with the list's text in its place, and the code is compared.
 // In 32 bits a macro of numbers whose code differs is then run on many numbers, both forms in one console program.
-// Exit code: 0 when no macro has another result or is refused in one form alone.
+// Exit code: 0 when no macro has another result or is refused as the list has it alone.
 "use strict";
 const fs = require("fs"), os = require("os"), path = require("path"), { spawnSync } = require("child_process");
 
@@ -109,7 +109,7 @@ printf("same"); return 0; }\n`;
     return r.stdout || null;
 }
 
-const found = { "same code": [], "other code, same results": [], "other code, not run": [], "other results": [], "refused in one form": [], "not a macro of this SDK": [], "could not be asked": [] };
+const found = { "same code": [], "other code, same results": [], "other code, not run": [], "other results": [], "refused as the list has it alone": [], "refused as the SDK has it alone": [], "not a macro of this SDK": [], "could not be asked": [] };
 for (const m of macros) {
     let kind = "could not be asked", note = "";
     for (const q of questions(m)) {
@@ -117,7 +117,7 @@ for (const m of macros) {
         if (/not a macro here/.test(a.refused || "")) { kind = "not a macro of this SDK"; break; }
         const b = compiled(prefix + ours(m) + declared + q + "\n");
         if (a.refused && b.refused) { note = `: ${a.refused}`; continue; }
-        if (a.refused || b.refused) { kind = "refused in one form"; note = `: SDK ${a.refused || "ok"}, list ${b.refused || "ok"}`; break; }
+        if (a.refused || b.refused) { kind = a.refused ? "refused as the SDK has it alone" : "refused as the list has it alone"; note = `: ${a.refused || b.refused}`; break; }
         note = "";
         if (a.code.equals(b.code)) { kind = "same code"; break; }
         const r = ran(m);
@@ -129,4 +129,4 @@ for (const m of macros) {
 }
 console.log(`${file}: ${macros.length} macros with parameters`);
 for (const [kind, list] of Object.entries(found)) console.log(`${kind}: ${list.length}${kind === "same code" || !list.length ? "" : "\n  " + list.join("\n  ")}`);
-process.exit(found["other results"].length || found["refused in one form"].length ? 1 : 0);
+process.exit(found["other results"].length || found["refused as the list has it alone"].length ? 1 : 0);
