@@ -287,8 +287,9 @@ struct ArgumentSizes::Impl {
             // "5": a return address popped into one 32-bit register -- Win95 USER's IsWindow; "6": SetTimer, KillTimer and DestroyIcon as published;
             // "7": a stub that jumps far to its body in another segment -- Win95 KEYBOARD.1, Inquire;
             // "8": a module that is not there has the sizes ordinal_names.json gives; "9": an export that takes its arguments off the stack and puts others on
-            // it -- Win95 USER.55, EnumChildWindows; "10": VkKeyScan and MapVirtualKey as published)
-            const std::string scope = "10:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
+            // it -- Win95 USER.55, EnumChildWindows; "10": VkKeyScan and MapVirtualKey as published; "11": what a program with "10" kept beside an older ordinal_names.json --
+            // USER.47 as removing none -- is not taken over: a remembered size goes before the table, so a corrected table needs a new number here)
+            const std::string scope = "11:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
             memory16 = symbols::win16_memory(kb, scope);
         }
         return *memory16;
