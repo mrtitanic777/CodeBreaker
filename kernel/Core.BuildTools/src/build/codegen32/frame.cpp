@@ -1,6 +1,7 @@
 #include "build/codegen32/frame.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <stdexcept>
 #include <utility>
@@ -76,6 +77,7 @@ void add_entry_and_exit(Unit& u) {
     for (const Ins& i : u.code)
         for (const Reg r : effects_of(i).writes) written |= bit(r);
     u.framed = (written & bit(EBP)) == 0 && wants_frame(u);
+    for (const Reg r : kKept) u.saved |= static_cast<RegSet>(written & bit(r));
     std::vector<Ins> code;
     const auto put = [&](Mop op, Operand a, Operand b = {}) {
         Ins i;
@@ -138,8 +140,8 @@ std::vector<codegen16::MachineCode::Home> homes_of(Unit& u, std::size_t count) {
     using Home = codegen16::MachineCode::Home;
     const auto of_slot = [&](std::size_t i) -> Home {
         const Slot& s = u.slots[i];
-        if (!u.framed || (!s.parameter && !s.has_room && !s.is_fixed)) return {};
-        return {Home::Kind::Frame, s.parameter ? 8 + s.offset : s.offset - u.room};
+        if ((!s.parameter && !s.has_room && !s.is_fixed)) return {};
+        return {Home::Kind::Frame, s.parameter ? (u.framed ? 8 : 4) + s.offset : s.offset - u.room};
     };
     std::vector<Home> homes(count);
     std::vector<bool> is_known(count, false);
@@ -155,6 +157,17 @@ std::vector<codegen16::MachineCode::Home> homes_of(Unit& u, std::size_t count) {
     for (std::size_t v = 0; v < count; ++v)
         if (!is_known[v]) homes[v] = of_slot(v);
     return homes;
+}
+
+std::optional<codegen16::MachineCode::NoFrame> no_frame_of(const Unit& u) {
+    if (u.framed) return std::nullopt;
+    codegen16::MachineCode::NoFrame stack;
+    stack.room = u.room;
+    for (const Slot& s : u.slots)
+        if (s.parameter) stack.parameters = std::max(stack.parameters, s.offset + ((s.size + 3) & ~3));
+    stack.saved = std::popcount(static_cast<unsigned>(u.saved));
+    stack.saves_ebp = (u.saved & bit(EBP)) != 0;
+    return stack;
 }
 
 void place_operands(Unit& u) {

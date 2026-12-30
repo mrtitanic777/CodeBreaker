@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <optional>
 #include <vector>
 
 #include "build/codegen16/tree.hpp"
@@ -32,6 +33,14 @@ struct MachineCode {
         friend bool operator==(const Home&, const Home&) = default;
     };
     std::vector<Home> homes;
+    // 32 bits, a function without EBP as its frame: what lies on the stack, in bytes, so that a debugger finds who called it. A Home in the frame is then
+    // counted from the return address.
+    struct NoFrame {
+        std::int32_t room = 0, parameters = 0;
+        int saved = 0;          // the registers that are kept for the caller
+        bool saves_ebp = false;
+    };
+    std::optional<NoFrame> no_frame;
     // The code of the blocks (Function::blocks), without that of the blocks in them. Only for code that is not optimized.
     struct Block {
         int number;

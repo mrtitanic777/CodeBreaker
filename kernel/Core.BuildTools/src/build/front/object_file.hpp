@@ -13,6 +13,7 @@ struct ObjectFile {
         enum class Kind : std::uint8_t {
             Offset16, Segment, FarPointer, Relative16,      // 16 bits; Relative16: from the end of the place on
             Offset32, Relative32, SectionIndex, SectionOffset,
+            Image32,            // from where the program begins in memory
         };
         std::uint32_t at = 0;
         Kind kind = Kind::Offset16;

@@ -345,6 +345,7 @@ std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
         if (!u.keeps_frame) jump_to_last_calls(u.code, &Ins::pops);     // (else its way out is not there yet)
         if (u.shortest) say_shorter(u.code);
         made.homes = homes_of(u, made.places.size());
+        made.no_frame = no_frame_of(u);
         made.labels = u.labels;
         return std::move(u.code);
     } catch (const NotYet& e) {

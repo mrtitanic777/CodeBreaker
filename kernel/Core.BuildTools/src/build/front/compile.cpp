@@ -3,6 +3,7 @@
 #include <exception>
 #include <utility>
 
+#include "build/front/assembly_call.hpp"
 #include "build/front/code_view_packing.hpp"
 #include "build/front/inline_expansion.hpp"
 #include "build/front/unreachable.hpp"
@@ -25,11 +26,15 @@ public:
             if (s.starts_with("Command line error") || (s.starts_with("LINK : ") && s.find("error L") != std::string::npos)) result_.exit_code = 2;
         }
         if (result_.exit_code != 0) return std::move(result_);
+        if (command_.has_nothing_to_do) return std::move(result_);
         if (command_.sources.empty() && !command_.link.is_called_itself && (command_.link.pieces.empty() || command_.only_compiles)) {
             say("Command line error D2003 : missing source filename");
             result_.exit_code = 2;
         }
-        for (const CommandLine::Source& s : command_.sources) one(s);
+        for (const CommandLine::Source& s : command_.sources) {
+            if (s.is_assembly) assemble(s);
+            else one(s);
+        }
         if (result_.exit_code == 0 && !command_.only_compiles && command_.action == CommandLine::Action::Compile) link();
         if (result_.exit_code != 0 && command_.link.is_called_itself && !command_.target.is_16()) result_.exit_code = exit_code_of_link(result_.out);
         return std::move(result_);
@@ -74,6 +79,13 @@ private:
         const std::string why = pack_code_view(bytes);
         if (why.empty()) write(program, bytes);
         else say("LINK : warning: " + program + " : debug information not packed: " + why);
+    }
+
+    void assemble(const CommandLine::Source& source) {
+        const auto done = host_.assemble ? host_.assemble(masm_arguments(command_, source, host_.standard_folders)) : std::nullopt;
+        if (!done) say("Command line error D2027 : cannot execute 'masm.exe'");
+        else result_.out += done->second;
+        if (!done || done->first != 0) result_.exit_code = 2;
     }
 
     void one(const CommandLine::Source& source) {
