@@ -59,6 +59,7 @@ void results_off_a_locked_disk() {
 void state_beside_input(const std::vector<std::string>& args) {
     const cb::config::Config& config = cb::config::current();
     if (config.work_folder() || config.path("state")) return;
+    if (!args.empty() && args[0] == "update") return;   // (its files are CodeBreaker's own, a package's Core.dll: nothing is made of them)
     for (const std::string& a : args) {
         if (a.empty() || a[0] == '-') continue;
         std::error_code ec;
