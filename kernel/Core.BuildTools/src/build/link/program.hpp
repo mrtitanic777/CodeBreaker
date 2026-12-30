@@ -25,6 +25,7 @@ struct Symbol {
         std::size_t module = 0;
         std::optional<std::size_t> segment;             // none: `offset` is a number of its own
         std::uint32_t offset = 0;
+        std::uint16_t paragraph = 0;                    // of a number: where in memory it is counted from
     };
     std::optional<Place> place;
     const ImportedName* import = nullptr;               // a DLL has it

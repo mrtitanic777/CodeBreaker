@@ -128,14 +128,14 @@ void Program::define(std::size_t m) {
                 left_out_.emplace(m, *p.segment);               // (the first one is kept)
             } else if (apart(*s.place) && s.place->module != m && !are_two_only) {
                 left_out_.emplace(s.place->module, *s.place->segment);      // (one that stands with others goes before)
-                s.place = Symbol::Place{m, p.segment, p.offset};
+                s.place = Symbol::Place{m, p.segment, p.offset, p.paragraph};
             } else {
                 say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("file {}: redefinition of {}{} ignored", module.called(), p.name, plan_.names_first_definition ? " by " + modules_[s.place->module].called() : ""));
             }
             continue;
         }
         s.name = p.name;
-        s.place = Symbol::Place{m, p.segment, p.offset};
+        s.place = Symbol::Place{m, p.segment, p.offset, p.paragraph};
         s.import = nullptr;                 // (the program's own goes before a DLL's)
     }
     for (const Alias& a : module.aliases) define(a);
@@ -184,7 +184,7 @@ void Program::ask(std::size_t m) {
     const ObjectModule& module = modules_[m];
     externals_.resize(std::max(externals_.size(), m + 1));
     const auto tie = [&](const PublicName& p) {
-        local_.push_back(std::make_unique<Symbol>(Symbol{.name = p.name, .place = Symbol::Place{m, p.segment, p.offset}, .import = nullptr, .users = {m}}));
+        local_.push_back(std::make_unique<Symbol>(Symbol{.name = p.name, .place = Symbol::Place{m, p.segment, p.offset, p.paragraph}, .import = nullptr, .users = {m}}));
         externals_[m].push_back(local_.back().get());
     };
     for (const ExternalName& e : module.externals) {

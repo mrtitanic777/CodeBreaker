@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "build/link/fault.hpp"
+#include "build/link/fixed_names.hpp"
 #include "build/link/near_calls.hpp"
 #include "build/link/output.hpp"
 
@@ -73,7 +74,7 @@ private:
         const Symbol& s = p_.external(module, r.index);
         if (!s.place) return {.is_missing = true};
         const auto at = p_.location(s);
-        if (!at) return {.linear = s.place->offset, .is_number = true};
+        if (!at) return {.linear = s.place->offset, .frame = s.place->paragraph, .is_number = true};
         return {.linear = p_.linear(*at), .frame = p_.paragraph(at->loaded)};
     }
 
@@ -90,11 +91,12 @@ private:
         if (is_com_ && plan_.is_like_link && data && !to.is_number && !is_of_itself) to.frame = p_.paragraph(*data);
 
         const std::uint32_t value = to.linear + f.displacement;
-        if (f.is_relative) return add(at, f.place, to.is_number ? value - offset_of(where) - size_of(f.place) : value - linear - size_of(f.place));
+        if (f.is_relative && !(to.is_number && plan_.is_like_link)) return add(at, f.place, to.is_number ? value - offset_of(where) - size_of(f.place) : value - linear - size_of(f.place));
         const std::uint32_t offset = value - to.frame * kParagraph;
         const bool has_selector = f.place == Fixup::Place::Selector || f.place == Fixup::Place::Far16 || f.place == Fixup::Place::Far32;
         if (has_selector && is_raw_) throw Fault(fault::kNotFlat, std::format("file {}: invalid relocation for flat memory model at {:08x}", p_.modules()[module].called(), linear));
-        if (constexpr std::uint32_t kMost = 0xFFFF; f.place == Fixup::Place::Offset16 && !is_raw_ && !to.is_number && offset + number_at(image_, at, 2) > kMost && static_cast<std::int32_t>(value) >= 0 && to.linear - to.frame * kParagraph > kMost)
+        if (to.is_number) return put_fixed_name(image_, at, f, {value, to.frame}, plan_.is_like_link, p_.combined(module, segment).is_code);
+        if (constexpr std::uint32_t kMost = 0xFFFF; f.place == Fixup::Place::Offset16 && !is_raw_ && offset + number_at(image_, at, 2) > kMost && static_cast<std::int32_t>(value) >= 0 && to.linear - to.frame * kParagraph > kMost)
             say_(fault::kNotInFrame, std::format("file {}: cannot reference address {:04x}:{:04x} from frame {:04x}", p_.modules()[module].called(), to.linear / kParagraph, to.linear % kParagraph, to.frame));
         if (!has_selector) return add(at, f.place, offset);
 
@@ -103,13 +105,12 @@ private:
             const std::uint16_t own = p_.paragraph(where.loaded);
             const std::uint32_t there = place(value) + number_at(image_, at, 2);
             const bool is_in_code = p_.combined(module, segment).is_code && f.offset != 0;
-            const bool may_be_near = !plan_.keeps_far_calls && f.place == Fixup::Place::Far16 && !to.is_number && is_in_code && (is_com_ || to.frame == own);
+            const bool may_be_near = !plan_.keeps_far_calls && f.place == Fixup::Place::Far16 && is_in_code && (is_com_ || to.frame == own);
             if (may_be_near && near_calls_.make_near(image_, 0, at, there)) return;
             const auto part = f.place == Fixup::Place::Far16 ? Fixup::Place::Offset16 : Fixup::Place::Offset32;
             add(at, part, offset);
             selector_at += size_of(part);
         }
-        if (to.is_number) return put_at(image_, selector_at, 0, 2);
         add(selector_at, Fixup::Place::Selector, to.frame);
         if (is_com_) return say_(kNoSegments, std::format("file {}: segment relocation at {:04x}:{:04x}", p_.modules()[module].called(), p_.paragraph(where.loaded), offset_of(where)));
         const std::uint16_t frame = plan_.is_like_link ? p_.paragraph(module, segment) : p_.paragraph(where.loaded);
