@@ -193,6 +193,17 @@ void TestOwnResourceCompiler() {
     }
 }
 
+// OpenWatcom's assembler: an object, and the number of errors as the exit code
+void TestAssemblerForFiles() {
+    const Folder folder("wasm");
+    folder.Write("a.asm", "_TEXT segment\n mov ax, 1234h\n_TEXT ends\n end\n");
+    folder.Write("b.asm", "_TEXT segment\n nonsense here\n_TEXT ends\n end\n");
+    const auto assemble = [&](const std::vector<const char*>& arguments) { return Run(folder, arguments, [](CbToolRun& run) { return BdRunOwnTool(CB_ASSEMBLER_X86, &run); }); };
+    EXPECT(assemble({"-q", "-fo=a.obj", "a.asm"}).exitCode == 0 && folder.Read("a.obj").find("\xB8\x34\x12") != std::string::npos);
+    const Said wrong = assemble({"-q", "b.asm"});
+    EXPECT(wrong.status == CB_STATUS_SUCCESS && wrong.exitCode == 1 && wrong.errors.find("b.asm(2): Error!") != std::string::npos);
+}
+
 struct Assembled {
     Said said;
     std::vector<std::string> asked;
@@ -377,6 +388,7 @@ int RunBuildTests() {
         TestOwnCompiler();
         TestOwnLinkerAndLibrarian();
         TestOwnResourceCompiler();
+        TestAssemblerForFiles();
         TestBodies();
         TestAtTheSameTime();
         TestAssembleCrash();

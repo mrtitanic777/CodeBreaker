@@ -245,7 +245,7 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 | Resources, in 16-bit and 32-bit builds | WinCompiler's [resource compiler](#resources) | `codebreaker rc --target i86 --module /fo MODULE.res MODULE.rc` |
 | The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
 
-The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. The builds still need Open Watcom's folder, for its library and headers. 32-bit builds still start its assembler.
+The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. The builds still need Open Watcom's folder, for its library and headers. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. 32-bit builds still start its resource compiler.
 
 `--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
 Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
@@ -266,6 +266,7 @@ All of it is in `kernel/Core.BuildTools/src/build`. A generator takes a function
 | `codegen32` | `codegen32`: the optimizing generator, for integers and pointers. `whole`: the complete one, for `/Od`, floating point, `__int64`, records as values, `__try`, C++ unwinding and whatever the other refuses. `whole_strings`, `whole_loops`: what is done for its loops before. `shorten`: gives its code registers. |
 | `rc` | The resource compiler. `preprocess`, `script_text`, `reader`: the script. `menu`, `dialog`, `images`, `version_info`, `data`: the statements. `resource_file`: `.res` files. `bind`: resources into a 16-bit program. `command_line`, `command`, `messages`: RC. |
 | `x86link` | The linker ([compiler tools](../design/compiler-tools.md#x86link-the-linker)) |
+| `x86masm` | Open Watcom's assembler for files ([compiler tools](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files)) |
 
 The rules the generators follow to make Microsoft's instructions are on a [page of their own](own-compiler-rules.md).
 
