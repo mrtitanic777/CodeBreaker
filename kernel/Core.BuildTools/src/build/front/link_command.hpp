@@ -33,6 +33,9 @@ LinkPlan plan_link16(const CommandLine& command, const std::vector<std::string>&
 // The words of a definition file, line by line: "..." and '...' are one, `=` hangs on what stands beside it, and ; begins a comment.
 std::vector<std::vector<std::string>> lines_of_definitions(std::string_view text);
 
+// A definition file's DESCRIPTION: what stands between the first ' and the last, or all of the line up to a comment, " with it.
+std::string description_of(std::string_view definitions);
+
 // The library a program that uses a DLL is linked with, from the linker's list of its exports (lines ++'_name'.'file.dll'..'name').
 // Empty when there is no export.
 std::vector<std::uint8_t> import_library(std::string_view list, int version);

@@ -226,7 +226,7 @@ void Preprocessor::define_predefined() {
     if (t.char_is_unsigned) define("_CHAR_UNSIGNED=1");
     if (!t.is_16()) {
         define("_WIN32=1");
-        define("_INTEGRAL_MAX_BITS=64");
+        if (t.version >= 900) define("_INTEGRAL_MAX_BITS=64");
         define(std::format("_M_IX86={}", std::max(t.processor, 3) * 100));
         if (t.exceptions && t.is_cpp()) define("_CPPUNWIND=1");
         if (t.type_information && t.is_cpp()) define("_CPPRTTI=1");

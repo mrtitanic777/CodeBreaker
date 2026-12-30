@@ -278,6 +278,7 @@ const std::vector<std::string>& cflags32() {
         for (const std::string_view f : decompile::c_text::cflags()) out.emplace_back(f);
         if (with_wincompiler())
             for (const char* f : {"-4r", "-zmss", "-oilr", "-oh"}) out.emplace_back(f);
+        if (const auto version = env::get("CB_OWN_FRONT_VC"); version && own_front::wanted()) out.push_back("-vc=" + *version);
         return out;
     }();
     return flags;

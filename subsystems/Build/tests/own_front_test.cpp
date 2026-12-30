@@ -25,6 +25,7 @@ CB_TEST("own_front.the_switches_of_wcc_are_written_as_those_of_cl", [] {
                 "/c /NF /D_WINDOWS /AMw /Gz /Zl /w /Gs /G3 /Os /Oh /NTCODE3 /NCMCODE f0001.c");
     CB_CHECK_EQ(as_cl(x86cc::Target::i386, {"-bt=nt", "-zq", "-w0", "-s", "-zastd=c99", "-ecd", "f0001.c"}), "/c /NF /w /Gs /Gz f0001.c /J");
     CB_CHECK_EQ(as_cl(x86cc::Target::i386, {"-bt=nt", "-s", "-ecd", "-4r", "-zmss", "-oilr", "f0001.c"}), "/c /NF /Gs /Gz /G4 /O1 /Oi f0001.c /J");
+    CB_CHECK_EQ(as_cl(x86cc::Target::i386, {"-ecd", "-vc=40", "-j", "f0001.c"}), "/c /NF /Gz /vc40 f0001.c");
     // (as the makefile of a module's source has them)
     CB_CHECK_EQ(as_cl(x86cc::Target::i86, {"-mm", "-j", "-i=.", "-fo=s03\\ReadHeader.obj", "s03\\ReadHeader.c"}), "/c /NF /AM /I. /Fos03\\ReadHeader.obj s03\\ReadHeader.c");
 });
@@ -36,6 +37,7 @@ CB_TEST("own_front.the_compiler_knows_every_switch_that_is_written", [] {
     for (const char* compiler : {"wcc", "wcc386"}) {
         std::vector<std::string> all = {"-ecc", "-ecd", "-os", "-oh", "-ot", "-od", "-ox", "-of+", "-zc", "-obmilr", "-zmsc", "-zmss", "-oilr", "-3", "-4", "-5", "-dNAME=1", "-j", "-zfp", "-zgp", "-zastd=c99", "-e=20"};
         if (std::string_view(compiler) == "wcc") all.insert(all.end(), {"-mm", "-mc", "-ml", "-mh", "-zu", "-zW", "-fpi87", "-nt=CODE3", "-nc=MCODE", "-0", "-1", "-2"});
+        if (std::string_view(compiler) == "wcc386") all.insert(all.end(), {"-vc=11", "-vc=20", "-vc=21", "-vc=40"});
         for (const std::string& s : all) {
             std::vector<std::string> arguments = {"-zq", "-w0", "-s", "-zl", s, "a.c"};
             if (std::string_view(compiler) == "wcc" && !s.starts_with("-m")) arguments.insert(arguments.begin(), "-ms");

@@ -4,6 +4,7 @@
 #include <bit>
 #include <limits>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include "build/codegen32/in_order.hpp"
@@ -56,7 +57,11 @@ public:
         about_the_locals();
         for (std::size_t i = 0; i < f_.body.size(); ++i) {
             if (two_stores(i)) i += 4;      // (the label after them is still to come)
-            else statement(f_.body[i], i + 1 == f_.body.size());
+            else {
+                const std::size_t before = u_.code.size();
+                statement(f_.body[i], i + 1 == f_.body.size());
+                tell_line(u_.code, before, f_.body[i].line);
+            }
         }
         Ins& label = emit(Mop::Label);
         label.label = exit_;
@@ -90,7 +95,8 @@ private:
         for (const Step& s : f_.body) look(s.value);
         for (std::size_t i = 0; i < f_.locals.size(); ++i) {
             const Local& l = f_.locals[i];
-            registers_.push_back(in_register_[i] ? u_.make({l.declared, static_cast<int>(i), false}) : kNoReg);
+            const bool is_at_home = l.parameter && l.passed < 0 && !is_changed(static_cast<int>(i));
+            registers_.push_back(in_register_[i] ? u_.make({.name = l.declared, .local = static_cast<int>(i), .variable = is_at_home ? -1 : static_cast<int>(i)}) : kNoReg);
         }
         for (std::size_t i = 0; i < f_.locals.size(); ++i) {
             const Local& l = f_.locals[i];
@@ -102,12 +108,15 @@ private:
             else if (in_register_[i]) emit(Mop::Mov, in(registers_[i]), home, l.size);
         }
     }
+    // Whether a variable that nothing has the address of is written.
+    bool is_changed(int local) const { return changed_.contains(local); }
     void look(const Node* n) {
         if (n == nullptr) return;
         if (n->op == Op::Copy || n->op == Op::Record || n->op == Op::MakeFar || n->op == Op::SegmentOf || n->op == Op::SegmentRegister) throw NotYet("a record or a segment");
         const bool whole = (n->op == Op::Load || n->op == Op::Assign || n->op == Op::Update) && n->a->op == Op::LocalAddress && n->a->value == 0
                            && size_of(n->type) == f_.locals[static_cast<std::size_t>(n->a->local)].size;
         const bool direct = (n->op == Op::Load || n->op == Op::Assign || n->op == Op::Update) && n->a->op == Op::LocalAddress;
+        if (direct && n->op != Op::Load) changed_.insert(n->a->local);
         if (direct && !whole) in_register_[static_cast<std::size_t>(n->a->local)] = false;
         if (n->op == Op::LocalAddress) {      // (where it goes is not followed)
             in_register_[static_cast<std::size_t>(n->local)] = false;
@@ -1173,6 +1182,7 @@ private:
     Function& f_;
     Unit u_;
     std::vector<bool> in_register_;
+    std::set<int> changed_;            // the locals that are written by their names
     std::vector<Reg> registers_;       // of each local; kNoReg: it is in memory
     int exit_ = 0;
     int pushed_ = 0;
