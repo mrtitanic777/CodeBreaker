@@ -427,7 +427,7 @@ CB_TEST("front_lower_whole.what_is_left_in_a_register", [] {
 // A rebuilt module's: the C does not say who takes the arguments off the stack.
 CB_TEST("front_lower_whole.a_call_that_may_take_its_arguments", [] {
     const auto sets_stack = [](const std::string& c, const std::vector<std::string>& how) {
-        const std::array<std::uint8_t, 4> way_out{0x8D, 0x65, 0xFC, 0x5E};      // lea esp,[ebp-4] / pop esi
+        const std::array<std::uint8_t, 4> way_out{0x8D, 0x65, 0xFC, 0x5E};      // lea esp,[ebp-4] / pop esi: it is saved above the variables
         const Made m = made_of("typedef int code(); extern code *p; int __cdecl g(); int __stdcall h(int);\n" + c, how);
         return std::search(m.object.begin(), m.object.end(), way_out.begin(), way_out.end()) != m.object.end();
     };

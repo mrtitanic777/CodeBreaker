@@ -78,15 +78,18 @@ bool begins_frame(const Ins& i) { return i.op == Mop::Mov && i.a.is_register() &
 bool ends_frame(const Ins& i) { return i.op == Mop::Mov && i.a.is_register() && i.a.reg == ESP; }
 
 // A call was made of which the C does not say who takes its arguments off the stack: ESP may be anywhere below the frame, or in it, from there on. What is
-// on the stack is reached from EBP alone, and ESP is set again on the way out.
+// on the stack is reached from EBP alone, and ESP is set again on the way out. The registers are saved above the variables, and there is room below these:
+// what is pushed when ESP is too high goes there.
+constexpr int kSpare = 16;
 bool loses_stack(const Unit& u) { return u.framed && std::ranges::any_of(u.code, &Ins::pops_unknown); }
+int saved_above(const Unit& u) { return loses_stack(u) ? 4 * std::popcount(static_cast<unsigned>(u.saved & ~bit(EBP))) : 0; }
 
 }  // namespace
 
-bool is_over_a_page(Unit& u) { return lay_out(u) >= kPage; }
+bool is_over_a_page(Unit& u) { return lay_out(u) + (std::ranges::any_of(u.code, &Ins::pops_unknown) ? kSpare : 0) >= kPage; }
 
 void add_entry_and_exit(Unit& u) {
-    const int room = lay_out(u);
+    int room = lay_out(u);
     RegSet written = 0;
     for (const Ins& i : u.code)
         for (const Reg r : effects_of(i).writes) written |= bit(r);
@@ -100,6 +103,9 @@ void add_entry_and_exit(Unit& u) {
         i.b = b;
         code.push_back(i);
     };
+    const int above = saved_above(u);
+    const bool sets_stack = loses_stack(u);
+    if (sets_stack) room += kSpare;
     u.entry = room;
     const auto tell = [&](std::size_t from, Ins::Told::Way way) {
         for (std::size_t i = from; i < code.size(); ++i) code[i].told.way = way;
@@ -109,6 +115,14 @@ void add_entry_and_exit(Unit& u) {
         put(Mop::Push, in(EBP));
         put(Mop::Mov, in(EBP), in(ESP));
     }
+    const auto save = [&] {
+        for (const Reg r : kKept)
+            if (written & bit(r)) {
+                put(Mop::Push, in(r));
+                u.entry += 4;
+            }
+    };
+    if (sets_stack) save();
     if (room >= kPage && u.check_stack == 0) throw NotYet("a frame of more than a page");
     if (room >= kPage) {
         put(Mop::Mov, in(EAX), number(room));
@@ -117,28 +131,22 @@ void add_entry_and_exit(Unit& u) {
         code.back().takes = bit(EAX);
         code.back().pops = -room;
     } else if (room != 0) put(Mop::Sub, in(ESP), number(room));
-    for (const Reg r : kKept)
-        if (written & bit(r)) {
-            put(Mop::Push, in(r));
-            u.entry += 4;
-        }
+    if (!sets_stack) save();
     tell(0, Ins::Told::Way::In);
-    const bool sets_stack = loses_stack(u);
-    const int kept = 4 * std::popcount(static_cast<unsigned>(written & (bit(EBX) | bit(ESI) | bit(EDI))));
     for (const Ins& i : u.code) {
         const std::size_t before = code.size();
         if (i.op == Mop::Return) {
-            if (sets_stack && kept != 0) {
+            if (sets_stack && above != 0) {
                 Operand top;
                 top.kind = Operand::Kind::Memory;
                 top.base = EBP;
-                top.value = -(room + kept);
+                top.value = -above;
                 put(Mop::Lea, in(ESP), top);
             }
             for (std::size_t k = kKept.size(); k-- > 0;)
                 if (written & bit(kKept[k])) put(Mop::Pop, in(kKept[k]));
-            if ((room != 0 || (sets_stack && kept == 0)) && u.framed) put(Mop::Mov, in(ESP), in(EBP));
-            else if (room != 0) put(Mop::Add, in(ESP), number(room));
+            if (sets_stack ? above == 0 : room != 0 && u.framed) put(Mop::Mov, in(ESP), in(EBP));
+            else if (room != 0 && !sets_stack) put(Mop::Add, in(ESP), number(room));
             if (u.framed) put(Mop::Pop, in(EBP));
         }
         code.push_back(i);
@@ -200,7 +208,7 @@ std::optional<codegen16::MachineCode::NoFrame> no_frame_of(const Unit& u) {
 }
 
 void place_operands(Unit& u) {
-    const int room = lay_out(u);
+    const int room = lay_out(u) + saved_above(u);       // from EBP down to the lowest variable
     u.room = room;
     std::vector<int> at_label(static_cast<std::size_t>(u.labels), -1);
     int depth = 0;      // the bytes between ESP and the return address

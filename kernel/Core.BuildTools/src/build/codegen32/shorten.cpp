@@ -328,7 +328,9 @@ void say_shorter(std::vector<Ins>& code) {
     code = std::move(now);
 }
 
-std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
+namespace {
+
+std::optional<std::vector<Ins>> shorten_once(FramedCode& made, std::string* steps) {
     const auto show = [&](const char* step, const Unit& u) {
         if (steps != nullptr) *steps += std::string("-- ") + step + "\n" + text_of(u.code);
     };
@@ -375,6 +377,23 @@ std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
         if (steps != nullptr) *steps += std::string("-- not shortened: ") + e.what() + "\n";
         return std::nullopt;
     }
+}
+
+}  // namespace
+
+std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
+    const bool may_choose = made.shortest && !made.keeps_frame && !made.asks_frame;
+    if (!may_choose) return shorten_once(made, steps);
+    // A register more, or EBP for what is on the stack, which is 1 to 4 bytes shorter each time: whichever is the shorter code.
+    FramedCode framed = made;
+    std::optional<std::vector<Ins>> code = shorten_once(made, steps);
+    if (!code || !made.no_frame || made.no_frame->room == 0) return code;
+    framed.asks_frame = true;
+    std::optional<std::vector<Ins>> other = shorten_once(framed, steps);
+    const auto size = [](const std::vector<Ins>& c, int labels) { return encode(c, labels, false).bytes.size(); };
+    if (!other || size(*other, framed.labels) >= size(*code, made.labels)) return code;
+    made = std::move(framed);
+    return other;
 }
 
 }  // namespace cb::build::codegen32
