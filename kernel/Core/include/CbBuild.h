@@ -65,7 +65,7 @@ typedef struct CbToolRun {
 #define CB_COMPILER_I86 ((uint32_t)16)
 #define CB_COMPILER_I386 ((uint32_t)32)
 /* WinCompiler's own compiler, for 16-bit and for 32-bit code. It takes the switches of Microsoft's cl, finds <...> in the folders
-   of the variable INCLUDE, and reads and writes files on the disk alone: no `files`, no `wrote`, no bodies. */
+   of the variable INCLUDE, and writes to the disk alone. `files` are headers and sources it reads from memory: no `wrote`, no bodies. */
 #define CB_COMPILER_OWN_16 ((uint32_t)116)
 #define CB_COMPILER_OWN_32 ((uint32_t)132)
 

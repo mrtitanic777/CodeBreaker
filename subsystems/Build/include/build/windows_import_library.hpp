@@ -1,0 +1,21 @@
+// build/windows_import_library.hpp -- the import libraries of Windows (kernel32.lib, libw.lib) made from CodeBreaker's lists when a link asks for one.
+#pragma once
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "build/tool_run.hpp"
+
+namespace cb::build {
+
+// What our librarians make a library of.
+struct ImportLibrarySource {
+    std::string c;                          // 32 bits: functions with the names and arguments of the DLL's; empty in 16 bits
+    std::vector<std::string> definitions;   // a definition file for each DLL (32 bits: one)
+};
+// ... for the library of this name; nothing when the lists know no such DLL.
+std::optional<ImportLibrarySource> windows_import_library(std::string_view library, Processor target);
+
+}  // namespace cb::build
