@@ -71,6 +71,18 @@ CB_TEST("front_librarian.members_come_go_and_are_replaced", [] {
     CB_CHECK_EQ(f.lib({"/list", "two.lib"}), std::string("a.obj\nb.obj\n"));
 });
 
+// A weak external (as in OLDNAMES.LIB) gives its name to those who look in the library: the member is taken, and with it the other name.
+CB_TEST("front_librarian.a_second_name_is_found", [] {
+    const Folder f("second-name", Bits::ThirtyTwo);
+    f.objects({"int _one = 5;\n", "extern int one;\nint start(void) { return one; }\n"});
+    // _one, which is __one if nothing else has it
+    const std::string symbols = std::string("_one\0\0\0\0\0\0\0\0\0\0\0\0", 16) + "i\x01" + std::string("\2\0\0\0\3\0\0\0\0\0\0\0\0\0\0\0\0\0", 18) +
+                                std::string("__one\0\0\0\0\0\0\0\0\0\0\0", 16) + std::string("\2\0", 2);
+    cb::fs::write_text(f.path / "second.obj", std::string("\x4c\1\0\0\0\0\0\0\x14\0\0\0\3\0\0\0\0\0\0\0", 20) + symbols + std::string("\4\0\0\0", 4));
+    CB_CHECK_EQ(f.lib({"/out:t.lib", "a.obj", "second.obj"}), std::string());
+    CB_CHECK_EQ(f.link({"/entry:start", "/subsystem:console", "/out:t.exe", "b.obj", "t.lib"}), std::string());
+});
+
 CB_TEST("front_librarian.what_is_wrong_is_said_as_LIB_says_it", [] {
     const Folder f("wrong", Bits::ThirtyTwo);
     f.objects({"int one(void) { return 1; }\nint many;\n", "int one(void) { return 2; }\nint many;\n"});
