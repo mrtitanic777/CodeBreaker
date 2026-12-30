@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <format>
 
+#include "toolchain/asm/assembly.hpp"
 #include "toolchain/x86asm/x86asm.hpp"
 #include "core/cli.hpp"
 #include "core/error.hpp"
@@ -127,7 +128,13 @@ std::optional<std::string> masm_line(const Emission& code, std::uint32_t object,
     // A far absolute jmp or call is `ljmp seg:off` in capstone, neither MASM nor NASM, and mostly appears where data was walked as
     // code: byte-preserve it rather than emit what cannot be assembled.
     if (insn.mnemonic == "ljmp" || insn.mnemonic == "lcall") return std::nullopt;
-    if (is_string_operation(mnemonic)) return "        " + std::string(text::rtrim(mnemonic));   // `lodsb al,[esi]` -> `lodsb`
+    if (is_string_operation(mnemonic)) {   // `lodsb al,[esi]` -> `lodsb`, which cannot say another segment
+        if (has_segment_prefix(insn)) return std::nullopt;
+        return "        " + std::string(text::rtrim(mnemonic));
+    }
+    if (insn.operands.starts_with("ptr ") || insn.operands.find(", ptr ") != std::string::npos) {   // (fldenv, les: the assembler wants a size, or no `ptr`)
+        return "        " + build::assembly::instruction(mnemonic, insn.operands);
+    }
     const auto [operands, resolved] = operand_text(insn, object, [&](const Place& p) -> std::optional<std::string> {
         const std::string* label = code.label_at(p);
         return label ? std::optional<std::string>(*label) : std::nullopt;
@@ -164,9 +171,11 @@ bool has_absolute_memory(const Instruction& insn) {
 }
 
 bool has_segment_prefix(const Instruction& insn) {
-    if (insn.raw.empty()) return false;
-    const std::uint8_t first = insn.raw.front();
-    return first == 0x2E || first == 0x26 || first == 0x36 || first == 0x3E || first == 0x64 || first == 0x65;
+    for (const std::uint8_t b : insn.raw) {
+        if (b == 0x2E || b == 0x26 || b == 0x36 || b == 0x3E || b == 0x64 || b == 0x65) return true;
+        if (b != 0x66 && b != 0x67 && b != 0xF0 && b != 0xF2 && b != 0xF3) return false;   // (the other prefixes may stand in front of it)
+    }
+    return false;
 }
 
 // ---- the object, as MASM source ---------------------------------------------------------------------------------------------

@@ -89,6 +89,8 @@ CB_TEST("source.x86_flat.operands_are_spelled_for_nasm", [] {
     CB_CHECK_EQ(nasm_operands("ax, word ptr ds:[bx + 4]"), "ax, word [ds:bx + 4]");
     CB_CHECK_EQ(nasm_operands("es:[di], al"), "[es:di], al");
     CB_CHECK_EQ(nasm_operands("ax, bx"), "ax, bx");
+    CB_CHECK_EQ(nasm_operands("ptr [ebp - 0x1c]"), "[ebp - 0x1c]");
+    CB_CHECK_EQ(nasm_operands("bx, ptr es:[di]"), "bx, [es:di]");
     CB_CHECK_EQ(nasm_operands(""), "");
 });
 
