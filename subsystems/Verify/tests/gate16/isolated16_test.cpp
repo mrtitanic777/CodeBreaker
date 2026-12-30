@@ -255,6 +255,44 @@ CB_TEST("verify.isolated16.a_byte_handed_out_is_a_byte_and_a_record_over_a_segme
         CB_CHECK_EQ(got.name + " " + std::string(word(got.verdict)), got.name + " " + std::string(word(store::Verdict::Equivalent)));
 });
 
+// A register the C did not set for an interrupt, and reads after it, holds what the original's holds: not what the build's code had in it before.
+CB_TEST("verify.isolated16.a_register_not_set_for_an_interrupt_is_as_the_function_was_entered", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, const Bytes& code) {
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        // push bp / mov bp, sp / mov bp, [bp+4] / mov ax, [bp] / int 2Fh / mov [bp], ax / mov [bp+2], bx / pop bp / ret 4
+        const Bytes routine{0x55, 0x8B, 0xEC, 0x8B, 0x6E, 0x04, 0x8B, 0x46, 0x00, 0xCD, 0x2F, 0x89, 0x46, 0x00, 0x89, 0x5E, 0x02, 0x5D, 0xC2, 4, 0};
+        std::copy(routine.begin(), routine.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + 0x30));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _asks\n0004:0000016a  _codebreaker_int2f\n");
+        return file;
+    };
+    // mov ax, 1600h / int 2Fh / mov ax, bx / inc ax / retf
+    const sfs::path original = module_of("original", {0xB8, 0x00, 0x16, 0xCD, 0x2F, 0x8B, 0xC3, 0x40, 0xCB});
+    // enter 14h, 0 / mov word [bp-14h], 1600h / mov word [bp-2], 1 / mov bx, 77h / lea ax, [bp-14h] / push ss / push ax / call routine / mov ax, [bp-12h] / inc ax / leave / retf;
+    // the wrong one reads AX
+    const auto ours = [&](const std::string& label, std::uint8_t read) {
+        return module_of(label, {0xC8, 0x14, 0, 0, 0xC7, 0x46, 0xEC, 0x00, 0x16, 0xC7, 0x46, 0xFE, 1, 0, 0xBB, 0x77, 0, 0x8D, 0x46, 0xEC, 0x16, 0x50, 0xE8, 0x17, 0,
+                                 0x8B, 0x46, read, 0x40, 0xC9, 0xCB});
+    };
+    Isolated16Options options;
+    options.workers = 1;
+    options.tables.emplace();
+    options.tables->funcs.insert_or_assign("asks", IsolatedTables::Function{0, true});
+    options.tables->place["asks"] = {4, 0x13A};
+    const auto judge = [&](const sfs::path& image) {
+        options.image = image;
+        return gate.check(original, image.parent_path(), {"asks"}, options).at(0).verdict;
+    };
+    CB_CHECK(judge(ours("ours", 0xEE)) == store::Verdict::Equivalent);
+    CB_CHECK(judge(ours("other", 0xEC)) == store::Verdict::Divergent);
+});
+
 // An input that names what one call left in a local, on which the original makes another call too: what that one leaves is made up and told to the build, whose
 // locals are elsewhere and hold other bytes (NETDI's 36:29D2).
 CB_TEST("verify.isolated16.a_local_an_input_does_not_name_is_filled_on_both_sides", [] {

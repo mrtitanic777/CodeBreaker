@@ -1721,17 +1721,35 @@ private:
         return false;
     }
 
-    void interrupt_registers(ImportHit& hit) {
+    // The registers a rebuild's own routine takes the interrupt in that its C did not set hold what the function was entered with, as they do in an original
+    // that leaves them alone: what the build's code before the call had in them is nothing the C says. (PIFMGR's 2:0724 asks INT 2Fh for Windows' version and
+    // hands on BX, which nothing set: the C was right with a compiler that did not use BX before it)
+    void leave_unset_registers() {
         const RegIds& r = regs();
-        for (const int id : {r.eax, r.ebx, r.ecx, r.edx, r.esi, r.edi, r.ds, r.es}) hit.registers.push_back(static_cast<std::uint16_t>(uc_.reg_read(id)));
-        hit.registers_set = 0xFF;
+        const std::optional<std::uint16_t> set = routine_sets();
+        if (!set) return;
+        const EntryRegisters& e = rec_.entry_regs;
+        const std::array<std::pair<int, std::uint16_t>, 5> held{{{r.ebx, e.bx}, {r.ecx, e.cx}, {r.edx, e.dx}, {r.esi, e.si}, {r.edi, e.di}}};
+        for (std::size_t k = 0; k < held.size(); ++k)   // (the mask's bits: AX BX CX DX SI DI)
+            if (!(*set >> (k + 1) & 1)) uc_.reg_write(held[k].first, held[k].second);
+    }
+
+    // Which registers the C set for the interrupt that is taken now, where one of the rebuild's own routines takes it (Setup::interrupt_routines).
+    std::optional<std::uint16_t> routine_sets() {
+        const RegIds& r = regs();
         constexpr std::uint32_t kIntAt = 0x60;   // (the routine's INT comes before this many of its bytes: decompile/c_text interrupt_routines)
         const std::uint32_t eip = static_cast<std::uint32_t>(uc_.reg_read(r.eip) & 0xFFFF), cs = static_cast<std::uint32_t>(uc_.reg_read(r.cs));
         for (const auto& [segment, offset] : setup_.interrupt_routines) {
             if (segment == 0 || segment > mod_->bases.size() || mod_->selector_of(segment) != cs || eip < offset || eip - offset > kIntAt) continue;
-            hit.registers_set = word_at(uc_, kStackBase + ((uc_.reg_read(r.ebp) + 18) & 0xFFFF));
-            break;
+            return static_cast<std::uint16_t>(word_at(uc_, kStackBase + ((uc_.reg_read(r.ebp) + 18) & 0xFFFF)));
         }
+        return std::nullopt;
+    }
+
+    void interrupt_registers(ImportHit& hit) {
+        const RegIds& r = regs();
+        for (const int id : {r.eax, r.ebx, r.ecx, r.edx, r.esi, r.edi, r.ds, r.es}) hit.registers.push_back(static_cast<std::uint16_t>(uc_.reg_read(id)));
+        hit.registers_set = routine_sets().value_or(0xFF);
     }
 
     void flags(bool carry, bool zero) {
@@ -1796,6 +1814,7 @@ private:
             uc_.emu_stop();
             return;
         }
+        if (setup_.interrupts && taken(number)) leave_unset_registers();
         if (setup_.interrupts && number != 0x21 && taken(number)) {
             answer_interrupt(number, n);
             return;
