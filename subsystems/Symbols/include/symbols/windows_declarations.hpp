@@ -16,6 +16,11 @@
 //     C  name  number  header  "later" for one no header of 1995 has and by which no number is to be named
 //
 // The order of the entries is the order the readers go through them in.
+//
+// Where two headers declare a name differently, the Windows 95 SDK decides, then the Windows 95 DDK, then Visual C++ 2.0; the Windows 10 SDK
+// only for what none of them has. In 16 bits it is the DDK, then Visual C++ 1.52c. The offsets and sizes of the structures are what a
+// compiler of the time answers for them (a newer one for the Windows 10 SDK's); a union or a bit field is left out, and what no compiler
+// answered stands without a layout.
 #pragma once
 
 #include <cstdint>
