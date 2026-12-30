@@ -21,7 +21,7 @@ struct Reference {
 
 struct Fixup {
     // What is written at the place.
-    enum class Place : std::uint8_t { LowByte, HighByte, Offset16, Selector, Far16, Offset32, Far32 };
+    enum class Place : std::uint8_t { LowByte, HighByte, Offset16, Selector, Far16, Offset32, Far32, FromBase32 };       // (the last: from the program's base on)
     Place place = Place::Offset16;
     bool is_relative = false;               // to the end of the place
     std::uint32_t offset = 0;               // in the segment
@@ -37,7 +37,8 @@ constexpr std::uint32_t size_of(Fixup::Place place) {
     case Fixup::Place::Offset16:
     case Fixup::Place::Selector: return 2;
     case Fixup::Place::Far16:
-    case Fixup::Place::Offset32: return 4;
+    case Fixup::Place::Offset32:
+    case Fixup::Place::FromBase32: return 4;
     case Fixup::Place::Far32: return 6;
     }
     return 0;

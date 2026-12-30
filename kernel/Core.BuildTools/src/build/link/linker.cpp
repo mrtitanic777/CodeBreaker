@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <ctime>
 #include <format>
 #include <optional>
 #include <set>
@@ -17,6 +18,7 @@
 #include "build/link/new_executable.hpp"
 #include "build/link/omf_reader.hpp"
 #include "build/link/output.hpp"
+#include "build/link/portable_executable.hpp"
 #include "build/link/program.hpp"
 #include "build/tool_files.hpp"
 #include "core/fs.hpp"
@@ -27,17 +29,17 @@ namespace {
 namespace stdfs = std::filesystem;
 
 // The program for DOS in front of a program for Windows when none was named: it says one line and ends.
-Bytes usual_stub(bool is_library, const std::string& system) {
+Bytes usual_stub(const std::string& said) {
     constexpr std::size_t kHeader = 0x40;
-    const std::string line = std::format("This {} {}.\r\n$", is_library ? "is a library for" : "needs", system);
+    const std::string line = said + ".\r\n$";
     Bytes out = to_bytes("MZ");
     for (const int word : {0, 1, 0, 4, 0, 0xFFFF, 0, 0xB8, 0, 0, 0, 0x40}) put(out, static_cast<std::uint32_t>(word), 2);
     out.resize(kHeader);
     // push cs / pop ds / mov dx, 0Eh / mov ah, 9 / int 21h / mov ax, 4C01h / int 21h
     append(out, Bytes{0x0E, 0x1F, 0xBA, 0x0E, 0x00, 0xB4, 0x09, 0xCD, 0x21, 0xB8, 0x01, 0x4C, 0xCD, 0x21});
     append(out, as_bytes(line));
-    fill_up_to(out, 16);
-    out[2] = out[0x3C] = static_cast<std::uint8_t>(out.size());
+    constexpr std::size_t kParagraph = 16;
+    out[2] = static_cast<std::uint8_t>((out.size() + kParagraph - 1) / kParagraph * kParagraph);
     return out;
 }
 
@@ -51,7 +53,8 @@ public:
         std::string text;
         for (const std::string& a : arguments) (text += a) += ' ';
         Plan plan = read_directives(text, [&](const std::string& name) { return read(name); });
-        if (plan.format != Format::Windows && plan.format != Format::WindowsLibrary) throw Fault(fault::kNotSupported, "this linker does not know the format yet");
+        const bool is_nt = plan.format == Format::Nt || plan.format == Format::NtLibrary;
+        if (!is_nt && plan.format != Format::Windows && plan.format != Format::WindowsLibrary) throw Fault(fault::kNotSupported, "this linker does not know the format yet");
         disabled_ = plan.disabled;
         complete(plan);
         std::vector<ObjectModule> modules;
@@ -75,7 +78,7 @@ public:
         if (p.map) write(*p.map, as_bytes(map_file(program, p.output, libraries.all())));
         const auto resources = p.resources.empty() ? Bytes() : read(p.resources);
         if (!resources) throw Fault(fault::kNoResource, std::format("cannot open {} : no such file", p.resources));
-        write(p.output, new_executable(program, stub(p), *resources));
+        write(p.output, is_nt ? portable_executable(program, stub(p), *resources, static_cast<std::uint32_t>(std::time(nullptr))) : new_executable(program, stub(p), *resources));
     }
 
 private:
@@ -91,7 +94,7 @@ private:
     }
     // The names that were left to us.
     static void complete(Plan& plan) {
-        const bool is_library = plan.format == Format::WindowsLibrary;
+        const bool is_library = plan.format == Format::WindowsLibrary || plan.format == Format::NtLibrary;
         if (plan.output.empty() && !plan.objects.empty()) plan.output = fs::to_text(fs::from_text(plan.objects.front()).stem());
         if (!plan.keeps_names && !has_ending(plan.output)) plan.output += is_library ? ".dll" : ".exe";
         const stdfs::path output = fs::from_text(plan.output);
@@ -113,7 +116,12 @@ private:
             if (auto file = read(plan.stub)) return std::move(*file);
             say(1093, std::format("cannot open {}", plan.stub));
         }
-        return usual_stub(plan.format == Format::WindowsLibrary, plan.system_name);
+        switch (plan.format) {
+        case Format::Nt: return usual_stub("This needs Windows 95");
+        case Format::NtLibrary: return usual_stub("This is a library for Windows NT or 95");
+        case Format::WindowsLibrary: return usual_stub("This is a library for " + plan.system_name);
+        default: return usual_stub("This needs " + plan.system_name);
+        }
     }
     std::optional<Bytes> read(const std::string& name) const {
         const stdfs::path path = folder_ / fs::from_text(name);

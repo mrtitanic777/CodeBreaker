@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "build/link/fault.hpp"
+#include "build/link/import_module.hpp"
 #include "build/link/table_of_link.hpp"
 
 namespace cb::build::linking {
@@ -49,6 +50,7 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
     take_stand_ins();
     if (plan_.leaves_out_functions) leave_out_unused();
     make_commons();
+    if (is_flat()) make_imports();
     combine();
     put_in_order();
     load();
@@ -299,6 +301,27 @@ void Program::make_commons() {
     externals_.emplace_back();
 }
 
+// The functions of DLLs get their places in a module of our own: the jump to it, and for __imp_NAME the place with its address.
+void Program::make_imports() {
+    std::vector<const ImportedName*> all;
+    const auto take = [&](const std::vector<ImportedName>& some) {
+        for (const ImportedName& i : some)
+            if (const Symbol* const s = symbol(i.name); s != nullptr && s->import == &i) all.push_back(&i);
+    };
+    take(plan_.imports);
+    for (const ObjectModule& m : modules_) take(m.imports);
+    if (all.empty()) return;
+    ImportModule made = import_module(all);
+    imports_ = modules_.size();
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        symbols_.at(key(all[i]->name)).place = Symbol::Place{*imports_, ImportModule::kJumps, made.jumps[i]};
+        const auto address = symbols_.find(key("__imp_" + all[i]->name));
+        if (address != symbols_.end() && address->second.is_missing()) address->second.place = Symbol::Place{*imports_, ImportModule::kTables, made.addresses[i]};
+    }
+    modules_.push_back(std::move(made.module));
+    externals_.emplace_back();
+}
+
 // Puts the segments of one name, class and group together; what stands apart comes behind the rest of its segment.
 void Program::combine() {
     placed_.resize(modules_.size());
@@ -423,7 +446,8 @@ void Program::load() {
             const std::uint32_t limit = (s.is_code ? plan_.packed_code : plan_.packed_data).value_or(0xFFFF);
             const std::uint32_t together = up_to(last.size, s.alignment) + s.size;
             const bool may_pack = s.is_code || plan_.packed_data || !plan_.is_like_link;        // (LINK packs data only when it was told to)
-            goes_along = !s.group.empty() ? s.group == before->group : before->group.empty() && s.is_code == last.is_code && may_pack && (last.size == 0 || together <= limit);
+            if (is_flat()) goes_along = before->group == s.group && s.is_code == last.is_code && s.traits == last.traits;
+            else goes_along = !s.group.empty() ? s.group == before->group : before->group.empty() && s.is_code == last.is_code && may_pack && (last.size == 0 || together <= limit);
         }
         if (!goes_along) loaded_.push_back({.combined = {}, .is_code = s.is_code, .is_32 = s.is_32, .traits = s.traits});
         LoadedSegment& l = loaded_.back();
@@ -438,6 +462,13 @@ void Program::load() {
         l.is_code &= s.is_code;             // (a group of both is data)
         l.combined.push_back(i);
     }
+    if (!is_flat()) return;
+    constexpr std::uint32_t kPage = 0x1000;
+    std::uint32_t next = kPage;
+    for (LoadedSegment& l : loaded_) {
+        l.address = next;
+        next = up_to(next + std::max(l.size, 1u), kPage);
+    }
 }
 
 Location Program::location(std::size_t module, std::size_t segment, std::uint32_t offset) const {
@@ -446,6 +477,24 @@ Location Program::location(std::size_t module, std::size_t segment, std::uint32_
     const auto [combined, part] = *placed;
     const CombinedSegment& s = segments_[combined];
     return {s.loaded, s.offset + s.parts[part].offset + offset};
+}
+
+// Where the program begins to run.
+std::optional<Location> Program::start() const {
+    if (!plan_.start.empty()) {
+        const Symbol* const s = symbol(plan_.start);
+        return s == nullptr ? std::nullopt : location(*s);
+    }
+    for (std::size_t m = 0; m < modules_.size(); ++m) {
+        const auto& start = modules_[m].start;
+        if (!start) continue;
+        std::optional<Location> at;
+        if (start->target.kind == Reference::Kind::Segment) at = location(m, start->target.index, 0);
+        else if (start->target.kind == Reference::Kind::External) at = location(external(m, start->target.index));
+        if (at) at->offset += start->displacement;
+        return at;
+    }
+    return std::nullopt;
 }
 
 std::optional<Location> Program::location(const Symbol& symbol) const {

@@ -17,6 +17,7 @@ enum class Format : std::uint8_t { Dos, DosCom, RawBinary, Windows, WindowsLibra
 // How the loader is to treat a segment, as far as it was said.
 struct SegmentTraits {
     std::optional<bool> is_preloaded, is_moveable, is_discardable, is_shared, is_read_only, is_32, is_io_privileged;
+    bool operator==(const SegmentTraits&) const = default;
 
     // What `other` says goes before what was said here.
     void take(const SegmentTraits& other) {
@@ -77,7 +78,11 @@ struct Plan {
     bool has_dos_order = false;             // code, data, and the data group with BSS and STACK at its end
 
     std::optional<Version> version;         // of Windows, that the program is for
-    std::uint32_t heap_size = 0;
+    std::uint32_t heap_size = 0, heap_commit = 0, stack_commit = 0;
+    std::optional<std::uint32_t> base;      // of a program for Windows NT: where it wants to be in memory
+    std::uint16_t subsystem = 0;            // its number in the PE file
+    Version subsystem_version;
+    std::optional<Version> system_version, linker_version;
     std::optional<std::uint32_t> stack_size;
     std::uint32_t alignment = 0;            // of what stands in the file; 0: the smallest that does
     std::uint32_t resource_alignment = 0;

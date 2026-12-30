@@ -135,6 +135,7 @@ private:
             {{"format", 4}, &Directives::format},      {{"name", 1}, &Directives::name},           {{"file", 1}, &Directives::file},       {{"library", 1}, &Directives::library},
             {{"libpath", 4}, &Directives::libpath},    {{"option", 2}, &Directives::options},      {{"import", 3}, &Directives::import},   {{"export", 3}, &Directives::exported},
             {{"segment", 3}, &Directives::segment},    {{"order", 3}, &Directives::order},         {{"disable", 4}, &Directives::disable},
+            {{"runtime", 2}, &Directives::runtime}, {{"commit", 3}, &Directives::commit},
             {{"alias", 2}, &Directives::alias}, {{"libfile", 4}, &Directives::first_file}, {{"optlib", 3}, &Directives::library}, {{"sort", 3}, &Directives::sort},
             {{"reference", 3}, &Directives::reference}, {{"path", 1}, &Directives::one_word}, {{"language", 4}, &Directives::one_word}, {{"modtrace", 4}, &Directives::names_only},
             {{"symtrace", 4}, &Directives::names_only}, {{"modfile", 4}, &Directives::names_only},
@@ -254,6 +255,22 @@ private:
             plan_.segment_rules.push_back(std::move(r));
         });
     }
+    // The part of Windows NT that a program is for: windows=4.0
+    void runtime() {
+        constexpr std::pair<Word, std::uint16_t> kAll[] = {{{"native", 3}, 1}, {{"windows", 3}, 2}, {{"console", 3}, 3}, {{"posix", 3}, 7}, {{"os2", 3}, 5}, {{"dosstyle", 3}, 0}};
+        const std::string said = word("=");
+        const auto found = std::ranges::find_if(kAll, [&](const auto& k) { return is(said, k.first); });
+        if (found == std::end(kAll)) throw Fault(fault::kUnknownDirective, "the runtime " + said + " is not known");
+        plan_.subsystem = found->second;
+        if (takes('=')) plan_.subsystem_version = version_number();
+    }
+    void commit() {
+        each([&] {
+            if (takes({"stack", 2})) plan_.stack_commit = value();
+            else if (takes({"heap", 1})) plan_.heap_commit = value();
+            else throw Fault(fault::kUnknownDirective, "commit is for the stack or the heap");
+        });
+    }
     void order() {
         while (takes({"clname", 3})) {
             ClassOrder c{.name = word(), .segments = {}};
@@ -288,12 +305,16 @@ private:
         plan_.start = std::move(name);
     }
     void description() { plan_.description = word(); }
-    void version() {
-        if (!takes('=')) throw Fault(fault::kUnknownDirective, "a value is missing after an option");
+    Version version_number() {
         Version v;
         v.major = static_cast<std::uint16_t>(number(word(".")));
         if (takes('.')) v.minor = static_cast<std::uint16_t>(number(word(".")));
-        plan_.version = v;
+        return v;
+    }
+    template <std::optional<Version> Plan::* Member>
+    void version() {
+        if (!takes('=')) throw Fault(fault::kUnknownDirective, "a value is missing after an option");
+        plan_.*Member = version_number();
     }
     static std::span<const Option> all_options() {
         using D = Directives;
@@ -306,7 +327,10 @@ private:
             {{"undefsok", 3}, &D::set<&Plan::allows_undefined, true>},
             {{"modname", 4}, &D::set_text<&Plan::module_name>},
             {{"description", 3}, &D::description},
-            {{"version", 4}, &D::version},
+            {{"version", 4}, &D::version<&Plan::version>},
+            {{"osversion", 9}, &D::version<&Plan::system_version>},
+            {{"linkversion", 11}, &D::version<&Plan::linker_version>},
+            {{"offset", 3}, &D::set_number<&Plan::base>},
             {{"heapsize", 1}, &D::set_number<&Plan::heap_size>},
             {{"stack", 2}, &D::set_number<&Plan::stack_size>},
             {{"start", 3}, &D::start},

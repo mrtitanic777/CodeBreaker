@@ -56,6 +56,7 @@ struct CombinedSegment {
 struct LoadedSegment {
     std::vector<std::size_t> combined;
     std::uint32_t size = 0, stored = 0;
+    std::uint32_t address = 0;                          // of flat programs: from the base on
     std::uint32_t stack = 0;                            // so much of `size` is the stack, whose room the loader of Windows makes
     bool is_code = false, is_32 = false;
     SegmentTraits traits;
@@ -83,10 +84,15 @@ public:
     // The symbol that an external of a module is.
     const Symbol& external(std::size_t module, std::size_t index) const { return *externals_[module][index]; }
 
+    std::optional<Location> start() const;
+    // All of it is one space of 32 bits.
+    bool is_flat() const { return plan_.format == Format::Nt || plan_.format == Format::NtLibrary; }
     std::optional<Location> location(const Symbol& symbol) const;                      // none: imported, not defined, or a number
     Location location(std::size_t module, std::size_t segment, std::uint32_t offset) const;
     // One of the variables that no module defined and several may have asked for.
     bool is_common(const Symbol& symbol) const { return symbol.place && symbol.place->module == commons_; }
+    // The module of our own with the tables of imports.
+    bool is_imports(std::size_t module) const { return module == imports_; }
     // It was left out, for another module has it as well or because nothing asks for it.
     bool is_left_out(std::size_t module, std::size_t segment) const { return !placed_[module][segment]; }
     std::uint32_t stack_size() const { return stack_size_; }
@@ -109,6 +115,7 @@ private:
     void take_stand_ins();
     void leave_out_unused();
     void make_commons();
+    void make_imports();
     void combine();
     void combine(std::size_t module, std::size_t segment);
     void put_in_order();
@@ -133,6 +140,7 @@ private:
     };
     std::vector<std::vector<std::optional<Placed>>> placed_;                    // by module and segment
     std::set<std::pair<std::size_t, std::size_t>> left_out_;                    // module and segment
+    std::optional<std::size_t> imports_;                // as well
     std::optional<std::size_t> commons_;                // the module of our own that has them
     std::vector<LoadedSegment> loaded_;
     std::uint32_t stack_size_ = 0;

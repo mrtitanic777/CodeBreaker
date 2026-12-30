@@ -309,7 +309,8 @@ private:
         case Fixup::Place::Offset16: return Source::Offset16;
         case Fixup::Place::Offset32: return Source::Offset32;
         case Fixup::Place::Far32: return Source::Far32;
-        case Fixup::Place::HighByte: break;
+        case Fixup::Place::HighByte:
+        case Fixup::Place::FromBase32: break;
         }
         throw Fault(fault::kNotSupported, "the loader of Windows cannot put in the high byte of an address");
     }
@@ -551,7 +552,7 @@ private:
         put(h, automatic_ ? static_cast<std::uint32_t>(*automatic_ + 1) : 0, 2);
         put(h, plan_.heap_size, 2);
         put(h, p_.stack_size(), 2);
-        const auto start = start_address();
+        const auto start = p_.start();
         put(h, start ? start->offset : 0, 2);
         put(h, start ? static_cast<std::uint32_t>(start->loaded + 1) : 0, 2);
         put(h, 0, 2);
@@ -575,22 +576,6 @@ private:
         put(h, static_cast<std::uint32_t>(v.major << 8 | v.minor), 2);
         std::ranges::copy(h, out.begin() + static_cast<std::ptrdiff_t>(ne));
         if (!plan_.stub_as_it_is && !stub_.empty()) put_at(out, kNewHeader, static_cast<std::uint32_t>(ne), 4);
-    }
-    std::optional<Location> start_address() const {
-        if (!plan_.start.empty()) {
-            const Symbol* const s = p_.symbol(plan_.start);
-            return s == nullptr ? std::nullopt : p_.location(*s);
-        }
-        for (std::size_t m = 0; m < p_.modules().size(); ++m) {
-            const auto& start = p_.modules()[m].start;
-            if (!start) continue;
-            std::optional<Location> at;
-            if (start->target.kind == Reference::Kind::Segment) at = p_.location(m, start->target.index, 0);
-            else if (start->target.kind == Reference::Kind::External) at = p_.location(p_.external(m, start->target.index));
-            if (at) at->offset += start->displacement;
-            return at;
-        }
-        return std::nullopt;
     }
 
     const Program& p_;
