@@ -6,11 +6,17 @@
 
 namespace cb::toolchain {
 
-bool has_own_stack_segment(std::string_view microsoft_switches) {
-    for (const std::string_view word : text::split_ws(microsoft_switches))
-        if (word.size() >= 3 && word.size() <= 5 && (word[0] == '/' || word[0] == '-') && word[1] == 'A' && (word.back() == 'w' || word.back() == 'u')) return true;
-    return false;
+namespace {
+// Whether a memory model (/AMw, /Alfu) ends in one of these letters.
+bool model_ends_in(std::string_view microsoft_switches, std::string_view letters) {
+    return std::ranges::any_of(text::split_ws(microsoft_switches), [&](std::string_view word) {
+        return word.size() >= 3 && word.size() <= 5 && (word[0] == '/' || word[0] == '-') && word[1] == 'A' && letters.find(word.back()) != std::string_view::npos;
+    });
 }
+}  // namespace
+
+bool has_own_stack_segment(std::string_view microsoft_switches) { return model_ends_in(microsoft_switches, "wu"); }
+bool loads_data_segment(std::string_view microsoft_switches) { return model_ends_in(microsoft_switches, "u"); }
 
 std::vector<std::string> compiler_arguments(std::string_view microsoft_switches) {
     // (dos: no Windows prolog -- /Gw gives -zW; no __WATCOMC__: headers ask it for what Microsoft C has a word for, such as _fastcall)
