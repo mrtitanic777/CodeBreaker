@@ -27,7 +27,7 @@ It is part of the kernel (`Core.dll`) and starts no other program. The module bu
 | Same instructions as Microsoft's | 12,248 of 14,885 functions | 615 of 806 functions |
 
 The last row counts our own small test functions, each once for every set of switches it is compiled with. The others are made with other instructions.
-The 16-bit number is with Open Watcom's front end before our generators; with our own front end it is 12,260. Against Visual C++ 4.0 the 32-bit code agrees in 581 of 806.
+The 16-bit number is with Open Watcom's front end before our generators; with our own front end it is 12,260. Against Visual C++ 4.0 the 32-bit code agrees in 571 of 806.
 
 ## Calling it
 
@@ -124,7 +124,7 @@ out other than you asked.
 | `/c`, `/Zs` | Compile only; check only |
 | `/E`, `/EP`, `/P`, `/D`, `/U`, `/u`, `/I`, `/X`, `/FI` | The preprocessor |
 | `/Fo`, `/Fe`, `/Fm` | Names of the object, the program and the map |
-| `/Od`, `/O1`, `/O2`, `/Os`, `/Ot`, `/Ox`, `/Oi`, `/Ob0` to `/Ob2`, `/Oy` | Optimizing. Without any `/O` the code is not optimized. |
+| `/Od`, `/O1`, `/O2`, `/Os`, `/Ot`, `/Ox`, `/Oi`, `/Ob0` to `/Ob2`, `/Oy` | Optimizing. Without any `/O` the code is not optimized. In 32 bits `/Oy-` gives EBP to the frame in every function that has something on the stack, as in 2.0. |
 | `/Gd`, `/Gr` | The calling convention where none is written: `__cdecl`, `__fastcall` |
 | `/Gs`, `/Ge`, `/Gy` | Checks of the stack; every function apart, so that the linker can leave it out |
 | `/J`, `/Zp`, `/Za`, `/Ze`, `/Zl` | `char` without sign, packing of records, without and with Microsoft's extensions, no library names in the object |
@@ -175,7 +175,7 @@ convention (C2373).
 **C++.** Classes with single, multiple and virtual inheritance, overloading, operators, references, templates of classes and functions, `new` and `delete`, pointers to members, nested classes and static members.
 In 32 bits also exceptions with `/GX`. Object layout, tables and decorated names are Microsoft's, so objects of both compilers work together.
 
-**`_asm`.** In 16 and in 32 bits, with C's names in it, up to the instructions the processor switch allows; `_emit` for the rest.
+**`_asm`.** In 16 and in 32 bits, with C's names in it, up to the instructions the processor switch allows; `_emit` for the rest. In 32 bits the function around it is optimized: the variables it names stay in memory, and its jumps stay as they are written. A function with `loop` or `jecxz` in its assembly is not optimized.
 
 **Pragmas**
 
@@ -244,9 +244,20 @@ Different from Microsoft's:
 |---|---|
 | `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
 | `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. |
-| `CB_OWN_FRONT_VC=40` | Beside `CB_OWN_FRONT`: the version of Visual C++ for 32-bit code, as `/vc` says it to `cl` |
+| `CB_OWN_FRONT_VC=40` | Beside `CB_OWN_FRONT`: the version of Visual C++ for 32-bit code, as `/vc` says it to `cl`. The instructions of C are the same for all of them; what changes is said at `/vc` |
 | `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
+
+Which version a Windows module was made with cannot be told from its header alone: it names the linker. The first three rows are measured by linking with each, the others are read from the 636 32-bit modules of Windows 95 and what was installed with it, by the C library they use.
+
+| Linker in the header | Comes with | Modules |
+|---|---|---|
+| 2.23 | Visual C++ 1.10 | 5 |
+| 2.50 | Visual C++ 2.0 | 269 |
+| 2.55 | Visual C++ 2.1 | 90 |
+| 2.60 | Not clear: `CRTDLL`, `MSVCRT20`, one with `MFC40` | 62 |
+| 3.00 | Visual C++ 4.0 (`MSVCRT40`) | 46 |
+| 3.10 | After 4.0 (`MSVCRT40`, `MFC40`) | 160 |
 
 Whichever compiler is used, a function whose C is not proved to do what the original does keeps the original's instructions.
 

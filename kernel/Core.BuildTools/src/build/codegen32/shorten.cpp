@@ -22,6 +22,7 @@ namespace cb::build::codegen32 {
 namespace {
 
 constexpr std::array<Reg, 4> kHolding{EAX, ECX, EDX, EBX};
+constexpr std::array<Reg, 2> kCopying{ESI, EDI};
 
 bool is_call(const Ins& i) { return i.op == Mop::Call || i.op == Mop::CallThrough; }
 
@@ -54,6 +55,7 @@ private:
         u_.labels = made_.labels;
         u_.favour_size = made_.favour_size;
         u_.shortest = made_.shortest;
+        u_.asks_frame = made_.asks_frame;
         u_.keeps_frame = made_.keeps_frame;
         u_.loads_may_fault = made_.loads_may_fault;
         u_.ways_in = made_.ways_in;
@@ -61,6 +63,10 @@ private:
             u_.slots.push_back({.size = p.size, .parameter = p.parameter, .offset = p.parameter ? p.at - 8 : p.is_fixed ? p.at : 0, .is_array = p.is_fixed, .is_fixed = p.is_fixed});
         choose_parts();
         for (Reg& r : now_) r = u_.make();
+        has_assembly_ = std::ranges::any_of(made_.code, &Ins::is_assembly);
+        for (Reg& r : copying_) r = has_assembly_ ? u_.make() : kNoReg;
+        if (has_assembly_)
+            for (const Reg r : {EAX, ECX, EDX}) copy(now_[r], r);     // (assembly may begin with what arrives there)
         entry();
         for (const Ins& i : made_.code) instruction(i);
         for (const Reg r : kHolding)
@@ -133,7 +139,7 @@ private:
     void choose_parts() {
         const auto is_handlers = [&](int part) { return part > 0 && made_.is_handler[static_cast<std::size_t>(part)]; };
         for (std::size_t p = 0; p < made_.places.size(); ++p) {
-            u_.slots[p].is_array = u_.slots[p].is_array || has_address_[p];
+            u_.slots[p].is_array = u_.slots[p].is_array || has_address_[p] || made_.places[p].is_volatile;
             u_.slots[p].stays = made_.places[p].may_be_caught && std::ranges::all_of(named_in_[p], is_handlers);
         }
         for (auto& [part, k] : parts_) {
@@ -218,6 +224,7 @@ private:
         else if (is_call(i)) {
             given = i.takes;
             made = bit(EAX) | bit(EDX) | i.changes;
+            if (has_assembly_) made |= bit(ECX);      // (what it held is gone)
             i.pops = std::exchange(i.pushed, 0);
         } else if (i.op == Mop::Raw) {
             given = i.takes;
@@ -228,12 +235,19 @@ private:
         } else if (i.op == Mop::ReturnPart) given = i.takes;
         for (const Reg r : kHolding)
             if (given & bit(r)) copy(r, now_[r]);
+        if (i.is_assembly) {
+            for (std::size_t k = 0; k < kCopying.size(); ++k)
+                if (i.takes & bit(kCopying[k])) copy(kCopying[k], copying_[k]);
+        }
         // (who called the part finds these as they were)
         if (i.op == Mop::ReturnPart) i.takes |= bit(EBX) | bit(ESI) | bit(EDI);
         const int label = i.op == Mop::Label ? i.label : -1;
+        const std::vector<Reg> written = has_assembly_ ? effects_of(i).writes : std::vector<Reg>{};
         u_.code.push_back(std::move(i));
         for (const Reg r : kHolding)
             if (made & bit(r)) copy(now_[r], r);
+        for (std::size_t k = 0; k < kCopying.size(); ++k)
+            if (std::ranges::find(written, kCopying[k]) != written.end()) copy(copying_[k], kCopying[k]);
         if (label >= 0 && std::ranges::find(made_.ways_in, label) != made_.ways_in.end())
             for (const auto& [part, k] : parts_)
                 if (k.value != kNoReg && k.again) load(part, k);
@@ -246,6 +260,8 @@ private:
     std::vector<bool> has_address_;
     std::set<int> is_split_;                    // the places whose bytes are several values
     std::array<Reg, 4> now_{};          // the value that stands for each of kHolding
+    std::array<Reg, 2> copying_{};      // ... and of kCopying, for assembly alone
+    bool has_assembly_ = false;
 };
 
 }  // namespace
@@ -333,6 +349,9 @@ std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
             take_turns(u);
             widen_in_two_steps(u);
         }
+        u.check_stack = made.check_stack;
+        made.is_large = !u.keeps_frame && u.check_stack == 0 && is_over_a_page(u);
+        if (made.is_large) throw NotYet("a frame of more than a page");
         if (u.keeps_frame) u.framed = true;
         else add_entry_and_exit(u);
         show("folded", u);

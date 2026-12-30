@@ -91,7 +91,7 @@ public:
             if (std::optional<std::vector<Ins>> code = shortened(steps, behind_handler)) {
                 tell_end_line(*code, f_.end_line);
                 Result out;
-                if (has_exceptions()) out = with_places(around(std::move(*code), behind_handler), steps);
+                if (is_kept_) out = with_places(around(std::move(*code), behind_handler), steps);
                 else out.code = encode(*code, labels_, !f_.favour_size);
                 for (const int r : rooms_of_locals_) out.code.homes.push_back(homes_[static_cast<std::size_t>(r)]);
                 out.code.no_frame = no_frame_;
@@ -177,6 +177,9 @@ private:
         std::vector<Ins> handler;
         if (f_.cpp_frame) handler.assign(code_.begin() + static_cast<std::ptrdiff_t>(handler_at_), code_.begin() + static_cast<std::ptrdiff_t>(behind_handler));
         framed_ = true;
+        used_ = 0;
+        for (const Ins& i : body)
+            for (const Reg r : effects_of(i).writes) used_ |= bit(r);
         saved_ = saved();
         std::vector<Ins> code = entry(false);
         for (Ins& i : code) i.told.way = Ins::Told::Way::In;
@@ -194,30 +197,54 @@ private:
     }
     // Why the function's code cannot go by way of shorten.hpp, as far as that is known before there is any; null: nothing is against it.
     const char* why_not_shortened() const {
-        return !f_.gives_registers || !f_.optimize || f_.traced ? "not asked for" : f_.returns_twice ? "setjmp" : has_exceptions() && (f_.old_handler || f_.passing != nullptr) ? "__try"
-               : f_.naked || f_.framed ? "a frame that is asked for" : !arrives_simply() ? "a convention of its own"
-               : std::ranges::any_of(f_.pool, [](const Node& n) { return n.is_volatile; }) ? "volatile" : nullptr;
+        return !f_.gives_registers || !f_.optimize || f_.traced ? "not asked for" : has_exceptions() && (f_.old_handler || f_.passing != nullptr) ? "__try"
+               : f_.naked ? "naked" : !arrives_simply() ? "a convention of its own" : nullptr;
     }
 
     std::optional<std::vector<Ins>> shortened(std::string* steps, std::size_t behind_handler) {
         const char* const known = why_not_shortened();
-        const char* const stays = known != nullptr ? known : has_code_ ? "__asm" : moves_stack_ ? "_alloca" : nullptr;
+        const char* const stays = known != nullptr ? known : has_hidden_jump_ ? "a jump inside of assembly" : (has_code_ || moves_stack_) && f_.passing != nullptr ? "a convention of its own" : nullptr;
         if (stays != nullptr) {
             if (steps != nullptr) *steps += std::string("-- not shortened: ") + stays + "\n";
             return std::nullopt;
         }
+        FramedCode made = framed(behind_handler, has_exceptions() || has_code_ || moves_stack_);
+        std::optional<std::vector<Ins>> code = shorten(made, steps);
+        if (!code && made.is_large && f_.passing == nullptr) {
+            made = framed(behind_handler, false);
+            made.check_stack = f_.routine("_chkstk");
+            code = shorten(made, steps);
+        }
+        if (!code) return code;
+        labels_ = made.labels;
+        homes_ = std::move(made.homes);
+        no_frame_ = made.no_frame;
+        is_kept_ = made.keeps_frame;
+        if (is_kept_) {
+            size_ = made.size;
+            for (std::size_t i = 0; i < f_.locals.size(); ++i) offsets_[i] = made.places[static_cast<std::size_t>(rooms_of_locals_[i])].at;
+        }
+        return code;
+    }
+    // The code as shorten.hpp takes it.
+    FramedCode framed(std::size_t behind_handler, bool keeps_frame) {
         FramedCode made;
         made.code = code_;
         made.places = rooms_;
+        made.keeps_frame = keeps_frame;
+        mark_volatile(made);
+        RegSet kept = 0;        // (EBX, ESI and EDI are the same in all of its assembly, when that writes them)
+        for (const Ins& i : made.code)
+            if (i.is_assembly) kept |= i.changes & (bit(EBX) | bit(ESI) | bit(EDI));
+        for (Ins& i : made.code)
+            if (i.is_assembly) i.takes |= kept;
         if (has_exceptions()) {
             if (f_.cpp_frame) made.code.erase(made.code.begin() + static_cast<std::ptrdiff_t>(handler_at_), made.code.begin() + static_cast<std::ptrdiff_t>(behind_handler));
             const bool copies = std::ranges::any_of(made.code, [](const Ins& i) { return i.op == Mop::Raw && (i.changes & (bit(ESI) | bit(EDI))) != 0; });
             for (Ins& i : made.code)
                 if (i.op == Mop::CallLabel) call_of_part(i, copies);
-            made.keeps_frame = true;
             made.loads_may_fault = !f_.scopes.empty();
-            made.size = first_size();
-            made.places.push_back({.at = -made.size, .size = made.size, .is_fixed = true});
+            made.places.push_back({.at = -first_size(), .size = first_size(), .is_fixed = true});
             made.ways_in = goes_on_;
             for (const std::vector<int>* labels : {&filters_, &handlers_, &cleanups_, &catches_})
                 std::ranges::copy_if(*labels, std::back_inserter(made.ways_in), [](int l) { return l >= 0; });
@@ -236,19 +263,38 @@ private:
         else if (f_.result != Type::Void && !is_float(f_.result)) made.result = bit(EAX);
         made.favour_size = f_.favour_size;
         made.shortest = f_.shortest;
+        made.asks_frame = f_.framed;
         made.pops = f_.pops + (f_.pops_pointer && pointer ? 4 : 0);
-        std::optional<std::vector<Ins>> code = shorten(made, steps);
-        if (code) {
-            labels_ = made.labels;
-            homes_ = std::move(made.homes);
-            no_frame_ = made.no_frame;
-        }
-        if (code && has_exceptions()) {
-            size_ = made.size;
-            for (std::size_t i = 0; i < f_.locals.size(); ++i) offsets_[i] = made.places[static_cast<std::size_t>(rooms_of_locals_[i])].at;
-        }
-        return code;
+        return made;
     }
+    // What stays in memory, and each access that has to be made as it is.
+    void mark_volatile(FramedCode& made) const {
+        made.size = has_exceptions() ? first_size() : 0;
+        std::vector<bool> stays(f_.locals.size(), f_.returns_twice);
+        bool has_volatile = f_.returns_twice;
+        for (const Node& n : f_.pool) {
+            if (!n.is_volatile) continue;
+            has_volatile = true;
+            if (n.a != nullptr && n.a->op == Op::LocalAddress && n.a->local >= 0) stays[static_cast<std::size_t>(n.a->local)] = true;
+        }
+        for (std::size_t i = 0; i < f_.locals.size(); ++i) {
+            FramedCode::Place& p = made.places[static_cast<std::size_t>(rooms_of_locals_[i])];
+            const bool is_named = is_named_in_code(i);
+            p.is_volatile = stays[i] || is_named;
+            if (!is_named || p.parameter) continue;
+            p.is_fixed = true;      // (its bytes say where it is)
+            made.size = std::max(made.size, -p.at);
+        }
+        if (!has_volatile) return;
+        // (what is no place of the frame may be volatile, all of it: the code does not say which)
+        for (Ins& i : made.code)
+            for (Operand* o : {&i.a, &i.b, &i.c}) {
+                if (!o->is_memory()) continue;
+                const auto room = o->base != EBP ? made.places.end() : std::ranges::find_if(made.places, [&](const FramedCode::Place& p) { return o->value >= p.at && o->value < p.at + p.size; });
+                o->is_volatile = room == made.places.end() || room->is_volatile;
+            }
+    }
+    bool is_named_in_code(std::size_t local) const { return local < named_in_code_.size() && named_in_code_[local]; }
     // As bytes: what a part does to the frame and to the registers is what any of them does.
     static void call_of_part(Ins& i, bool copies) {
         const int to = i.label;
@@ -386,12 +432,23 @@ private:
         const bool pushed = pointer && !pointer_in_register();
         if (pointer) result_place_ = pushed ? frame(8) : frame(room(4));
         if (pushed) rooms_.push_back({.at = 8, .size = 4, .parameter = true});
-        for (const Local& l : f_.locals) {
-            const bool on_stack = l.parameter && l.passed < 0 && l.parts.empty();
-            offsets_.push_back(on_stack ? 8 + (pushed ? 4 : 0) + l.offset : room(l.size));
-            if (on_stack) rooms_.push_back({.at = offsets_.back(), .size = std::max((l.size + 3) & ~3, 4), .parameter = true});
-            rooms_of_locals_.push_back(static_cast<int>(rooms_.size()) - 1);
-        }
+        named_in_code_.assign(f_.locals.size(), false);
+        for (const Node& n : f_.pool)
+            if (n.op == Op::InPlace)
+                for (const InPlaceCode::Patch& p : n.code->patches)
+                    if (p.local >= 0) named_in_code_[static_cast<std::size_t>(p.local)] = true;
+        offsets_.resize(f_.locals.size());
+        rooms_of_locals_.resize(f_.locals.size());
+        // (those that code names are together: their places are settled before the others')
+        for (const bool named : {true, false})
+            for (std::size_t i = 0; i < f_.locals.size(); ++i) {
+                if (named_in_code_[i] != named) continue;
+                const Local& l = f_.locals[i];
+                const bool on_stack = l.parameter && l.passed < 0 && l.parts.empty();
+                offsets_[i] = on_stack ? 8 + (pushed ? 4 : 0) + l.offset : room(l.size);
+                if (on_stack) rooms_.push_back({.at = offsets_[i], .size = std::max((l.size + 3) & ~3, 4), .parameter = true});
+                rooms_of_locals_[i] = static_cast<int>(rooms_.size()) - 1;
+            }
         if (f_.passing != nullptr && !in_usual_place(f_.passing->result, f_.result, result_bytes(f_.result, f_.result_size))) result_waits_ = room(8);
         for (std::size_t i = 0; i < f_.scopes.size(); ++i) {
             filters_.push_back(labels_++);
@@ -2320,10 +2377,17 @@ private:
         return bytes;
     }
     void put_code(const InPlaceCode& c) {
+        // What EAX, ECX and EDX hold goes on into it from the statement before and from one piece to the next, but not from several ways that meet.
+        bool goes_on = code_.size() <= 1 || code_.back().op != Mop::Label;
         Ins now;
         now.op = Mop::Raw;
         const auto done = [&] {
             if (now.bytes.empty()) return;
+            now.part = part_;
+            now.is_assembly = true;
+            now.takes = goes_on ? kLostInCall : RegSet{0};
+            goes_on = true;
+            now.changes = static_cast<RegSet>(kLostInCall | (c.writes & (bit(EBX) | bit(ESI) | bit(EDI))));
             code_.push_back(std::exchange(now, Ins{}));
             now.op = Mop::Raw;
         };
@@ -2354,6 +2418,7 @@ private:
                 now.bytes.push_back(static_cast<std::uint8_t>(value));
             } else {
                 const int size = p.section ? 2 : p.size;
+                has_hidden_jump_ = has_hidden_jump_ || p.label >= 0;
                 now.patches.push_back({now.bytes.size(), p.relative, p.symbol, value, p.label, size, p.section});
                 now.bytes.resize(now.bytes.size() + static_cast<std::size_t>(size));
             }
@@ -2370,10 +2435,8 @@ private:
         copy(p.at - (conditional ? 2 : 1));
         done();
         if (conditional) jump_if(static_cast<Condition>(c.bytes[p.at - 1] & 0x0F), p.label);
-        else {
-            jump(p.label);
-            code_.back().written = true;
-        }
+        else jump(p.label);
+        code_.back().written = true;
         return true;
     }
 
@@ -2652,6 +2715,8 @@ private:
     bool is_shortened_ = false;        // ... unless something against it is met on the way
     PlacesOfScopes at_ = kNew;
     Operand result_place_;             // where the address is that a record goes to
+    std::vector<bool> named_in_code_;       // of each local
+    bool has_hidden_jump_ = false, is_kept_ = false;
     bool has_code_ = false, saves_all_ = false, moves_stack_ = false, framed_ = true;
     std::vector<int> filters_, handlers_, codes_, ends_;
 };
