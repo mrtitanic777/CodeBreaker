@@ -6,8 +6,8 @@ Watcom Public License version 1.0 (`LICENSE.txt` in this folder). The original f
 (the "Copyright (c) 2002-... The Open Watcom Contributors / Portions Copyright (c) 1983-2002 Sybase, Inc." header).
 
 **Where the source is.** The complete source of this linker, with every change CodeBreaker made, is this folder: it
-is in the repository (https://github.com/mrtitanic777/CodeBreaker, `kernel/Core.BuildTools/src/build/x86link`) and in every CodeBreaker
-download (`kernel\Core.BuildTools\src\build\x86link`). The Open Watcom tree it came from is the fork
+is in the repository (https://github.com/mrtitanic777/CodeBreaker, `kernel/Core.BuildTools/src/build/x86link`) and in the
+"Source code" of every release. The Open Watcom tree it came from is the fork
 https://github.com/mrtitanic777/open-watcom-v2 (branch `codebreaker`), itself from
 https://github.com/open-watcom/open-watcom-v2. `Core.dll` contains this code in object form.
 

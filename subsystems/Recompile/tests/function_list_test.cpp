@@ -125,6 +125,24 @@ CB_TEST("recompile.function_list.seh_functions_keep_non_volatile_registers_in_th
     CB_CHECK(list.non_volatile_in_context == expected);
 });
 
+CB_TEST("recompile.function_list.a_branch_into_another_function_gives_it_an_entry_there", [] {
+    ListImage m = list_image();
+    // +0x1C0, as given, is two functions; the second is reached only by the branch at the end of a function the gaps find (+0x160).
+    // +0x034, a catch block, goes back to +0x018 of its own function.
+    m.put(kListBase + 0x160, {li_word(3, 3), 0x48000000u | (0x1C8 - 0x164)});
+    m.put(kListBase + 0x1C8, {li_word(3, 4), kListBlr});
+    m.put(kListBase + 0x38, 0x48000000u | ((0x18u - 0x38u) & 0x3FFFFFC));
+    dc::ListOptions o = list_options();
+    o.functions = {{kListBase + 0x1C0, 0x10}};
+    const dc::FunctionList list = dc::function_list(m.memory, list_imports(), o);
+    const dc::Symbols::Symbol* tail = list.symbols.find(kListBase + 0x1C8);
+    const dc::Symbols::Symbol* back = list.symbols.find(kListBase + 0x18);
+    CB_CHECK(tail != nullptr && tail->size == 8 && tail->name == "sub_820001C8");
+    CB_CHECK(back != nullptr && back->size == 0x28);   // to its function's end
+    std::set<std::uint32_t> bases;
+    for (const dc::ListedFunction& f : list.functions) CB_CHECK(bases.insert(f.base).second);   // none twice
+});
+
 CB_TEST("recompile.function_list.analyze_follows_blocks_as_xenonanalyse_did", [] {
     ListImage m;
     m.memory.base = kListBase;

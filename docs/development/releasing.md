@@ -67,30 +67,23 @@ codebreaker regress slow
 ```
 
 ```powershell
+.\Build.cmd gcc32 Release codebreaker CodeBreaker.Start.exe cb_window_starter Discovery.exe
+```
+
+```powershell
 tools\Scripts\src\package_release.cmd X.Y.Z
 ```
 
-This makes `build\release\CodeBreaker-X.Y.Z-win64.zip` from the **committed** source and the programs in `build`. Files marked
-`export-ignore` in `.gitattributes`, such as the tests, are left out. `decompiler.exe` is made again, optimized by a profile of itself (about
-two minutes, [speed](speed.md)). Packaging stops if:
+This makes `build\release\CodeBreaker-X.Y.Z.zip`, the one download for Windows. It holds the 64-bit and the 32-bit program and the starter
+that picks one ([USB stick](../guides/usb.md)), and no source code: besides the programs only the files they read, listed in
+`tools/Scripts/src/package/files.txt` and taken from the **commit**. When a program starts reading another file of the repository, add it to
+that list. The C++ among them is what gets compiled into converted programs. The 64-bit `decompiler.exe` is made again, optimized by a
+profile of itself (about two minutes, [speed](speed.md)). Packaging stops if:
 
-- the `keys` folder, the source or a program is missing
-- the source in the package does not configure
+- a program or a listed file is missing
+- a program doesn't start, or is not version X.Y.Z
 - the package contains a `.key` file, or anything but the README in `keys`
-- the packaged program doesn't start
 - the optimized `decompiler.exe` answers otherwise than the built one
-
-Then make the USB download. It needs the 32-bit program as well, and puts both beside the starter ([USB stick](../guides/usb.md)):
-
-```powershell
-.\Build.cmd gcc32 Release codebreaker CodeBreaker.Start.exe cb_window_starter
-```
-
-```powershell
-tools\Scripts\src\make_usb.cmd build\release\CodeBreaker-X.Y.Z-usb
-```
-
-Zip that folder as `build\release\CodeBreaker-X.Y.Z-usb.zip`.
 
 The Linux download is made by GitHub's Linux build of the same commit, once its tests pass. Fetch it from that run:
 
@@ -110,7 +103,7 @@ Before you publish:
 4. Write down each ZIP's SHA-256:
 
 ```powershell
-Get-FileHash build\release\CodeBreaker-X.Y.Z-*.zip
+Get-FileHash build\release\CodeBreaker-X.Y.Z*.zip
 ```
 
 ## 4. Publish it
@@ -140,7 +133,7 @@ git push origin vX.Y.Z
 ```
 
 ```powershell
-gh release create vX.Y.Z build\release\CodeBreaker-X.Y.Z-win64.zip build\release\CodeBreaker-X.Y.Z-usb.zip build\release\CodeBreaker-X.Y.Z-linux-x64.zip --title "CodeBreaker X.Y.Z" --notes-file NOTES.md --latest
+gh release create vX.Y.Z build\release\CodeBreaker-X.Y.Z.zip build\release\CodeBreaker-X.Y.Z-linux-x64.zip --title "CodeBreaker X.Y.Z" --notes-file NOTES.md --latest
 ```
 
 ## 5. Check it

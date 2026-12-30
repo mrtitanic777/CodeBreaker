@@ -6,15 +6,17 @@ One stick for any Windows computer from Windows XP on: the program at its top fi
 
 ## Make the stick
 
-Build both programs and the starter, commit (the source on the stick is HEAD's), and make the folder:
+Unzip the [Windows download](https://github.com/mrtitanic777/CodeBreaker/releases/latest) and copy what is in it to the stick.
+
+To make that download yourself, build both programs and the starter, commit, and package them:
 
 ```powershell
-.\Build.cmd msvc Release codebreaker
+.\Build.cmd msvc Release codebreaker cb_lane_worker cb_observe_worker
 .\Build.cmd gcc32 Release codebreaker CodeBreaker.Start.exe cb_window_starter Discovery.exe
-tools\Scripts\src\make_usb.cmd
+tools\Scripts\src\package_release.cmd X.Y.Z
 ```
 
-Copy what is in `build\usb` to the top of the stick. `gcc32` is MSYS2's 32-bit MinGW (`CB_MINGW32`, default `C:\msys64\mingw32`), because
+`gcc32` is MSYS2's 32-bit MinGW (`CB_MINGW32`, default `C:\msys64\mingw32`), because
 Microsoft's current compiler no longer makes programs for Windows XP.
 
 ## Use it

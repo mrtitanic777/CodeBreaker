@@ -326,6 +326,17 @@ GUEST_IMPORT(KeSetPriorityThread)
     ctx.r3.u64 = uint32_t(int32_t(previous));
 }
 
+// BOOLEAN KeSetDisableBoostThread(PKTHREAD Thread, BOOLEAN Disable): whether a wait that ends leaves the thread's priority
+// alone (SetThreadPriorityBoost), returning the previous setting. Host scheduling is not changed, as above.
+GUEST_IMPORT(KeSetDisableBoostThread)
+{
+    auto& mem = guest::g_memory;
+    const uint32_t flag = ctx.r3.u32 + kernel::kthread::kDisableBoost;
+    const uint8_t previous = mem.Read8(flag);
+    mem.Write8(flag, uint8_t(ctx.r4.u32));
+    ctx.r3.u64 = previous;
+}
+
 // VOID KeEnableFpuExceptions(BOOLEAN Enable): records the flag on the thread. Host FP exceptions stay masked.
 GUEST_IMPORT(KeEnableFpuExceptions)
 {

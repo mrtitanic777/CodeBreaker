@@ -1,6 +1,6 @@
 #!/bin/bash
-# package_linux.sh VERSION [build folder] -- the Linux download, build/release/CodeBreaker-VERSION-linux-x64.zip: the committed source
-# without its tests, as in Windows' package (package_release.cmd), plus what runs it:
+# package_linux.sh VERSION [build folder] -- the Linux download, build/release/CodeBreaker-VERSION-linux-x64.zip: the files
+# the program reads (package/files.txt, as in Windows' package) and the programs, no source code:
 #
 #     install.sh   puts CodeBreaker in the applications menu
 #     bin/         codebreaker, the libraries it loads and the programs it starts
@@ -27,9 +27,11 @@ fail() {
 [ ! -e "$out" ] && [ ! -e "$out.zip" ] || fail "$out or its .zip is there already: delete it first"
 
 mkdir -p "$release"
-git -C "$root" archive --format=tar --prefix="$name/" HEAD | tar -x -C "$release"
+mapfile -t files < <(tr -d '\r' <"$here/package/files.txt")
+git -C "$root" archive --format=tar --prefix="$name/" HEAD -- "${files[@]}" | tar -x -C "$release"
 find "$out" -mindepth 1 -type d -empty -print0 | sort -rz | xargs -0r rmdir -p --ignore-fail-on-non-empty   # (tests' folders, left empty)
-[ -f "$out/CMakeLists.txt" ] || fail "the package has no source"
+[ ! -e "$out/CMakeLists.txt" ] || fail "the package holds the source"
+cp "$here/package/README.txt" "$out/"
 
 mkdir "$out/bin"
 programs=(codebreaker Judge Worker cb_lane_worker.exe cb_observe_worker.exe decompiler pcodecheck libunicorn.so CodeBreaker.so Core.so Platform.so

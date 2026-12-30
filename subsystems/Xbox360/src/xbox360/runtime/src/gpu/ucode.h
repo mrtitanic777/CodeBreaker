@@ -29,6 +29,10 @@ namespace gpu::ucode
         bool writesPointSize = false;               // oPts
         bool writesDepth = false;
         bool memoryExport = false;                  // eA / eM# written
+        // The constants (as c#, before the shader's window) that the instructions writing eA add last: the stream
+        // constants, which name the memory written. kUnknownStream: one that is relative or not a constant.
+        std::vector<uint32_t> exportStreams;
+        static constexpr uint32_t kUnknownStream = 0xFFFFFFFFu;
         bool kills = false;
         bool usesCalls = false;                     // call / ret
         bool usesLoops = false;

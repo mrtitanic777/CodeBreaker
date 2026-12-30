@@ -6,8 +6,8 @@ CodeBreaker's programs. They are Covered Code under the Sybase Open Watcom Publi
 Watcom Contributors / Portions Copyright (c) 1983-2002 Sybase, Inc." header).
 
 **Where the source is.** The complete source of these compilers, with every change CodeBreaker made, is this folder:
-it is in the repository (https://github.com/mrtitanic777/CodeBreaker, `kernel/Core.BuildTools/src/build/x86cc`) and in every CodeBreaker
-download (`kernel\Core.BuildTools\src\build\x86cc`). The Open Watcom tree they came from is the fork
+it is in the repository (https://github.com/mrtitanic777/CodeBreaker, `kernel/Core.BuildTools/src/build/x86cc`) and in the
+"Source code" of every release. The Open Watcom tree they came from is the fork
 https://github.com/mrtitanic777/open-watcom-v2 (branch `codebreaker`), itself from
 https://github.com/open-watcom/open-watcom-v2. `Core.dll` contains this code in object form.
 

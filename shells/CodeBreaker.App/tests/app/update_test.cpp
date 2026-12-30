@@ -16,10 +16,10 @@ namespace stdfs = std::filesystem;
 std::string ut_answer(const std::string& version, const std::string& digest = std::string(64, 'a')) {
     const std::string base = "https://github.com/mrtitanic777/CodeBreaker/releases/download/v" + version + "/CodeBreaker-" + version;
     const auto asset = [&](const char* kind, int size) {
-        return "{\"name\":\"CodeBreaker-" + version + "-" + kind + ".zip\",\"size\":" + std::to_string(size) + ",\"digest\":\"sha256:" + digest + "\",\"browser_download_url\":\"" + base + "-" + kind + ".zip\"}";
+        return "{\"name\":\"CodeBreaker-" + version + kind + ".zip\",\"size\":" + std::to_string(size) + ",\"digest\":\"sha256:" + digest + "\",\"browser_download_url\":\"" + base + kind + ".zip\"}";
     };
     return "{\"tag_name\":\"v" + version + "\",\"html_url\":\"https://github.com/mrtitanic777/CodeBreaker/releases/tag/v" + version +
-           "\",\"body\":\"## What's new in " + version + "\\r\\n\\r\\n- Faster\\r\\n\",\"assets\":[" + asset("usb", 7) + "," + asset("linux-x64", 6) + "," + asset("win64", 5) + "]}";
+           "\",\"body\":\"## What's new in " + version + "\\r\\n\\r\\n- Faster\\r\\n\",\"assets\":[" + asset("", 7) + "," + asset("-linux-x64", 6) + "," + asset("-win64", 5) + "]}";
 }
 
 // An installation of one version, as a package unpacks to, with its list.
@@ -80,7 +80,7 @@ CB_TEST("app.update.a_release_gives_the_package_for_the_installation", [] {
     CB_CHECK_EQ(zip.version, "4.1.0");
     CB_CHECK(zip.url.ends_with("CodeBreaker-4.1.0-win64.zip") && zip.size == 5 && zip.sha256 == std::string(64, 'a'));
     CB_CHECK(zip.notes == std::vector<std::string>{"Faster"});
-    CB_CHECK(read_release(ut_answer("4.1.0"), Layout::Usb).url.ends_with("-usb.zip"));
+    CB_CHECK(read_release(ut_answer("4.1.0"), Layout::Usb).url.ends_with("CodeBreaker-4.1.0.zip"));
     CB_CHECK(read_release(ut_answer("4.1.0"), Layout::Linux).url.ends_with("CodeBreaker-4.1.0-linux-x64.zip"));
     CB_CHECK(read_release(ut_answer("4.1.0"), Layout::Checkout).url.empty());
     CB_CHECK(read_release(ut_answer("4.1.0", "short"), Layout::Package).url.empty());   // nothing to check it by: not offered
