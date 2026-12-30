@@ -135,6 +135,9 @@ using Describer = std::function<Described(const std::filesystem::path& module_pa
 std::map<std::string, std::string> mismatches(const Described& original, const Described& built, std::string_view link_map,
                                               std::span<const std::string> names, const std::map<std::string, std::size_t>& lengths = {});
 
+// A name without the linker's decoration: "@n" at the end (the stack bytes of a __stdcall name), then a leading "_".
+std::string_view undecorated(std::string_view name);
+
 // The bytes from each name an object of the link gives (`m.lnk` of the build's folder) to the end of that object's code.
 std::map<std::string, std::size_t> lengths_in_objects(const std::filesystem::path& folder);
 

@@ -943,6 +943,11 @@ add_executable(cb_observe_worker EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Engine/s
 cb_apply_flags(cb_observe_worker)
 target_link_libraries(cb_observe_worker PRIVATE cb_engine cb_core)
 cb_copy_prebuilt_dlls(cb_observe_worker)
+# cb_calls16 (engine/calls16_main.cpp): the calls of a finished 16-bit module beside the original's, without compiling it again; built on request.
+add_executable(cb_calls16 EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Engine/src/calls16_main.cpp)
+cb_apply_flags(cb_calls16)
+target_link_libraries(cb_calls16 PRIVATE cb_engine cb_verify cb_decompile cb_core)
+cb_copy_prebuilt_dlls(cb_calls16)
 if(TARGET cb_tests)
   add_dependencies(cb_tests cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker decompiler pcodecheck)
 endif()
