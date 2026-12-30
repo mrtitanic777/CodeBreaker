@@ -1,7 +1,12 @@
 // Modules put together: who has each name, what is taken out of libraries, and in which order everything stands.
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include "small_coff.hpp"
 #include "small_objects.hpp"
 
+#include "build/link/fault.hpp"
 #include "build/link/table_of_link.hpp"
 #include "core/testing.hpp"
 
@@ -129,6 +134,57 @@ CB_TEST("link.program.the_address_of_a_function_of_the_program_itself", [] {
     CB_CHECK_EQ(sections.at("__imp_c"), "0002:0000");
     CB_CHECK_EQ(sections.at("__imp_b"), "0002:0004");
     CB_CHECK_EQ(linked(kLibrary, {module("a", {"__imp_b"}), module("b")}).program->undefined().size(), 1u);        // (16 bits know no such places)
+});
+
+// OLDNAMES.LIB: each member says that a name is another one's second name, and names no machine.
+CB_TEST("link.program.second_names_out_of_a_library", [] {
+    CoffObject asks, has, second;
+    const int code = asks.section(".text", CoffObject::kCode, Bytes{0xE8, 0, 0, 0, 0, 0xC3}, 16);
+    asks.symbol("start", code, 0);
+    asks.refers(code, 1, asks.symbol("_old", 0, 0), CoffObject::kRelative);
+    has.symbol("__new", has.section(".text", CoffObject::kCode, Bytes{0xC3}, 16), 0);
+    second.section(".text", CoffObject::kCode, {}, 16);
+    second.second_name("_old", "__new");
+    Bytes of_no_machine = second.done();
+    linking::put_at(of_no_machine, 0, 0, 2);
+    CB_CHECK(!linking::is_coff(of_no_machine) && linking::is_coff_member(of_no_machine));
+
+    const Bytes old_names = archive({{"_old", of_no_machine}}), functions = archive({{"__new", has.done()}});
+    for (const std::string directives : {"format windows nt option start=start ", "format windows nt option rdata, likelink32, start=start "})
+        for (const auto& libraries : {std::vector<Bytes>{functions, old_names}, std::vector<Bytes>{old_names, functions}}) {
+            const Linked l = linked(directives, {asks.done()}, libraries);
+            CB_CHECK(l.program->undefined().empty());
+            CB_CHECK(l.at("__new") != "none");
+            CB_CHECK_EQ(l.at("_old"), l.at("__new"));
+        }
+});
+
+// A library whose index lists what the member does not define: the member comes once, and the name stays missing.
+CB_TEST("link.program.a_module_comes_out_of_a_library_once", [] {
+    CoffObject other;
+    other.symbol("_other", other.section(".text", CoffObject::kCode, Bytes{0xC3}, 16), 0);
+    for (const std::string directives : {"format windows nt ", "format windows nt option rdata, likelink32 "}) {
+        CoffObject asks;
+        const int code = asks.section(".text", CoffObject::kCode, Bytes{0xE8, 0, 0, 0, 0, 0xC3}, 16);
+        asks.refers(code, 1, asks.symbol("_f", 0, 0), CoffObject::kRelative);
+        const Linked l = linked(directives, {asks.done()}, {archive({{"_f", other.done()}})});
+        CB_CHECK_EQ(l.program->undefined().size(), 1u);
+        CB_CHECK_EQ(std::ranges::count(l.program->modules(), "m.obj", &linking::ObjectModule::name), 1);
+    }
+});
+
+// A library is named with the ending that is looked for.
+CB_TEST("link.program.a_library_that_is_not_there", [] {
+    CoffObject o;
+    o.section(".drectve", CoffObject::kForLinker, cb::to_bytes("-defaultlib:LIBC "));
+    o.symbol("start", o.section(".text", CoffObject::kCode, Bytes{0xC3}, 16), 0);
+    std::string said;
+    try {
+        linked("format windows nt option rdata, likelink32, start=start ", {o.done()});
+    } catch (const linking::Fault& f) {
+        said = f.what();
+    }
+    CB_CHECK_EQ(said, "cannot open LIBC.lib : no such file");
 });
 
 // Each name comes out of the first library that has it, in the order in which the names were asked for.

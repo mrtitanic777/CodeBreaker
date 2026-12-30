@@ -32,6 +32,8 @@ std::string plain_library_name(std::string_view path) {
     return name;
 }
 
+std::string library_file_name(const std::string& name) { return std::filesystem::path(name).extension().empty() ? name + ".lib" : name; }
+
 bool Library::is_one(ByteView file) { return as_text(file).starts_with(kArchive) || (!file.empty() && file[0] == kLibraryBegin); }
 
 Library::Library(std::string name, Bytes file, bool is_case_exact) : name_(std::move(name)), file_(std::move(file)), is_case_exact_(is_case_exact) {
@@ -158,15 +160,14 @@ std::optional<std::size_t> Library::find_import(const std::string& symbol) const
 ObjectModule Library::module(std::size_t number) const {
     const Extent& e = modules_.at(number);
     const ByteView bytes = ByteView(file_).subspan(e.begin, e.end - e.begin);
-    ObjectModule m = is_coff(bytes) ? read_coff(bytes, name_) : read_omf(bytes, name_);
+    ObjectModule m = (is_archive_ ? is_coff_member(bytes) : is_coff(bytes)) ? read_coff(bytes, name_) : read_omf(bytes, name_);
     if (is_archive_) m.name = e.name;
     m.is_member = true;
     return m;
 }
 
 bool Libraries::add(const std::string& name) {
-    const bool has_ending = !std::filesystem::path(name).extension().empty();
-    const std::string file = has_ending ? name : name + ".lib";
+    const std::string file = library_file_name(name);
     if (std::ranges::any_of(all_, [&](const Library& l) { return upper(l.name()) == upper(file); })) return true;
     auto bytes = read_(file);
     std::string path = file;
