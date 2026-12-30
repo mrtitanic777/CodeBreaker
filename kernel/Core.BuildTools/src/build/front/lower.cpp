@@ -2136,8 +2136,8 @@ private:
     void body() {
         if (f_.quick && function_.body->scope != nullptr) declare(*function_.body->scope);
         out_.blocks.push_back(function_.body->scope);
-        f_.line = line_of(function_.body->at);
-        f_.end_line = line_of(function_.end);
+        f_.line = out_.lines.of(function_.body->at);
+        f_.end_line = out_.lines.of(function_.end);
         compound(function_.body->statements, true);
         line_ = f_.end_line;
         drop(end_label_);
@@ -2158,20 +2158,20 @@ private:
 
     // (a loop's test and what it does each time, and a switch's comparisons, have the line where what is inside ends)
     void at_the_end_of(const Statement* s) {
-        if (const auto* c = as<CompoundStatement>(s)) line_ = line_of(c->end);
+        if (const auto* c = as<CompoundStatement>(s)) line_ = out_.lines.of(c->end);
     }
     static bool is_only_around_others(StatementKind k) { return k == StatementKind::Compound || k == StatementKind::Label || k == StatementKind::Case || k == StatementKind::Default; }
 
     void statement(const Statement* s) {
         const bool is_last = std::exchange(is_last_, false);
-        if (!is_only_around_others(s->kind)) line_ = line_of(s);
+        if (!is_only_around_others(s->kind)) line_ = out_.lines.of(s);
         switch (s->kind) {
         case StatementKind::Empty: break;
         case StatementKind::Expression: evaluate(value(static_cast<const ExpressionStatement*>(s)->expression, false)); break;
         case StatementKind::Declaration:
             for (const Declaration* d : static_cast<const DeclarationStatement*>(s)->declarations)
                 if (const auto* v = as<VariableDeclaration>(d); v != nullptr && v->is_local && v->storage != Storage::Static && v->initializer != nullptr) {
-                    if (v->end.line != 0) line_ = line_of(v->end);
+                    if (v->end.line != 0) line_ = out_.lines.of(v->end);
                     initialize(v);
                 }
             break;
@@ -2195,7 +2195,7 @@ private:
             inner(i->then);
             int end = 0;
             if (f_.quick) is_dead_ = false;     // (the jump over the other part is there after a return too)
-            if (i->otherwise != nullptr && i->at_else.line != 0) line_ = line_of(i->at_else);
+            if (i->otherwise != nullptr && i->at_else.line != 0) line_ = out_.lines.of(i->at_else);
             if (i->otherwise != nullptr && !is_dead_) jump(end = new_label());
             drop(otherwise);
             if (i->otherwise != nullptr) inner(i->otherwise);
@@ -2210,7 +2210,7 @@ private:
                 if (const auto* e = as<ExpressionStatement>(f->first)) evaluate(value(e->expression, false));
                 else inner(f->first);
                 is_last_ = false;
-                line_ = line_of(s);
+                line_ = out_.lines.of(s);
             }
             Loop loop;
             const int top = new_label();
@@ -2221,7 +2221,7 @@ private:
                 if (!branch(test, loop.break_label, false)) loop.break_label = 0;
             }
             loop_body(w != nullptr ? w->body : f->body, loop);
-            if (f != nullptr && !f_.quick) line_ = line_of(f);          // (with optimization they have the loop's own)
+            if (f != nullptr && !f_.quick) line_ = out_.lines.of(f);          // (with optimization they have the loop's own)
             if (f != nullptr && f->step != nullptr) evaluate(value(f->step, false));
             jump(top);
             drop(loop.break_label);
@@ -2233,7 +2233,7 @@ private:
             const int top = new_label();
             drop(top);
             loop_body(w->body, loop);
-            line_ = line_of(w);
+            line_ = out_.lines.of(w);
             branch(w->test, top, true);
             drop(loop.break_label);
             break;
@@ -2513,16 +2513,21 @@ std::optional<Relation> relation_of(BinaryOperator op) {
     }
 }
 
-int line_of(const Position& at) { return static_cast<int>(at.line); }
-
 // (what the compiler made itself may have no end)
-int line_of(const Statement* s) {
-    const auto either = [&](const Position& end) { return line_of(end.line != 0 ? end : s->at); };
+Position place_of(const Statement* s) {
+    const auto either = [&](const Position& end) { return end.line != 0 ? end : s->at; };
     if (const auto* i = as<IfStatement>(s)) return either(i->head_end);
     if (const auto* f = as<ForStatement>(s)) return either(f->head_end);
     if (const auto* w = as<SwitchStatement>(s)) return either(w->head_end);
     if (const auto* w = as<WhileStatement>(s); w != nullptr && s->kind == StatementKind::While) return either(w->head_end);
     return either(s->end);
+}
+
+int LineNumbers::of(const Position& at) {
+    if (!at.is_known()) return 0;
+    const auto [place, is_new] = known_.try_emplace({at.file, at.line}, static_cast<int>(places_.size()) + 1);
+    if (is_new) places_.push_back(at);
+    return place->second;
 }
 
 SymbolId Lowered::symbol(const Symbol& s, int order) {

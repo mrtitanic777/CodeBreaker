@@ -23,6 +23,7 @@ struct ObjectFile {
     struct Line {
         std::uint32_t at = 0;
         std::uint32_t line = 0;
+        std::uint32_t file = 0;     // 0: of `source`; else other_sources[file - 1]
     };
     struct Section {
         enum class Kind : std::uint8_t { Code, Data, Constants, Zero, Debug, Directives };  // (Debug: CodeView's)
@@ -62,6 +63,8 @@ struct ObjectFile {
     };
 
     std::string source;             // the name of the source file
+    std::vector<std::string> other_sources;     // ... and of the files read into it that lines are of
+    const std::string& source_of(const Line& l) const { return l.file == 0 ? source : other_sources.at(l.file - 1); }
     bool is_32 = false;             // as_omf: segments of 32 bits, reached in the flat model
     std::vector<Section> sections;
     std::vector<Symbol> symbols;

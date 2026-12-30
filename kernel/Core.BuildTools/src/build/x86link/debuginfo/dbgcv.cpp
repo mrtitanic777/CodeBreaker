@@ -30,9 +30,13 @@
 ****************************************************************************/
 
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 #include "build/x86link/link/linkstd.h"
 #include "build/x86link/link/link.hpp"   /* CodeBreaker: the link's state */
 #include "exepe.h"
@@ -53,59 +57,12 @@
 struct cvmodinfo {
     unsigned_32         pubsize;
     virt_mem            segloc;
-    unsigned_16         numlines;
     unsigned_16         modidx;
+    bool                has_lines;
     unsigned_16         numsegs;
 };
 
-#include "pushpck1.h"
-
-// Cheesy implementation of sstSrcModule structures.
-// Only allow one file and one segment.
-struct offset_range {
-    unsigned_32         start;
-    unsigned_32         end;
-};
-
-struct cheesy_module_header {
-    unsigned_16         cFile;
-    unsigned_16         cSeg;
-    unsigned_32         baseSrcFile[1];
-    offset_range        range[1];
-    unsigned_16         seg[1];
-    unsigned_16         pad;
-};
-
-struct cheesy_file_table {
-    unsigned_16         cSeg;
-    unsigned_16         pad;
-    unsigned_32         baseSrcLn[1];
-    offset_range        range[1];
-    unsigned_8          name[1];        /* variable sized */
-};
-
-struct cheesy_mapping_table {
-    unsigned_16         Seg;
-    unsigned_16         cPair;
-//  unsigned_32         offset[];
-//  unsigned_32         linenumber[];
-};
-
-#include "poppck.h"
-
 namespace {
-
-// global information needed to keep track of line number information
-
-struct cvlineinfo {
-    virt_mem            linestart;
-    virt_mem            offbase;
-    virt_mem            numbase;
-    offset_range        range;
-    unsigned_32         prevaddr;
-    unsigned_16         seg;
-    bool                needsort;
-};
 
 // split codeview up into a number of different "sections" to keep track
 // of where we write bits of the information.
@@ -126,7 +83,6 @@ struct CvState {
     std::array<virt_mem_ptr, kNumCvSects> sect_addrs;
     virt_mem        cv_base;
     unsigned        temp_index;
-    cvlineinfo      line_info;
 
     virt_mem_ptr& at( CvSect s ) { return sect_addrs[static_cast<std::size_t>( s )]; }
 };
@@ -243,18 +199,171 @@ void CVP1ModuleScanned( void )
 {
 }
 
-static void CVAddLines(Link& link,  lineinfo *info )
-/**************************************/
-// called during pass 1 linnum processing
+// ---- CodeBreaker: the lines of a module (sstSrcModule), of any number of files and segments
+
+namespace {
+
+struct SourceLine {
+    offset              off;            // in its segment
+    unsigned_16         number;
+};
+
+// Lines of one file that follow each other in one piece of code.
+struct SourceRun {
+    unsigned_16             seg;
+    offset                  end;        // its last byte
+    std::vector<SourceLine> lines;
+};
+
+struct SourceFile {
+    std::string_view        name;       // as long as the table can say it
+    std::vector<SourceRun>  runs;
+};
+
+using SourceFiles = std::vector<SourceFile>;
+
+std::size_t FileOf( SourceFiles &files, const mod_entry *mod, const lineinfo *info )
 {
-    link.CurrMod->u3.cv->numlines += DBICalcLineQty( info );
+    const char              *of_module = mod->source_name != nullptr ? mod->source_name : mod->name.u.ptr;
+    const std::string_view  name = std::string_view( info->source != nullptr ? info->source : of_module ).substr( 0, 255 );
+    const auto              known = std::ranges::find( files, name, &SourceFile::name );
+
+    if( known != files.end() )
+        return static_cast<std::size_t>( known - files.begin() );
+    files.push_back( { name, {} } );
+    return files.size() - 1;
 }
 
-// The file of the module's lines, as long as the table can say it.
-static std::string_view SourceName( const mod_entry *mod )
+// The places are right once addresses are given out; what is there, and so its size, is known before.
+SourceFiles LinesOf( Link &link, const mod_entry *mod )
 {
-    return std::string_view( mod->source_name != nullptr ? mod->source_name : mod->name.u.ptr ).substr( 0, 255 );
+    struct Entry {
+        SourceLine      line;
+        const lineinfo  *info;
+    };
+    std::vector<std::pair<segdata *, std::vector<Entry>>>   pieces;     // as they come
+    std::unordered_map<const segdata *, std::size_t>        known;
+
+    DBILineWalk( static_cast<lineinfo *>( mod->lines ), [&]( lineinfo *info ) {
+        const auto  [place, is_new] = known.try_emplace( info->seg, pieces.size() );
+
+        if( is_new )
+            pieces.emplace_back( info->seg, std::vector<Entry>{} );
+        std::vector<Entry>  &entries = pieces[place->second].second;
+        const bool          is_32 = ( info->size & LINE_IS_32BIT ) != 0;
+        const std::size_t   each = is_32 ? sizeof( ln_off_386 ) : sizeof( ln_off_286 );
+
+        for( std::size_t at = 0; at + each <= ( info->size & ~static_cast<std::size_t>( LINE_IS_32BIT ) ); at += each ) {
+            if( is_32 ) {
+                ln_off_386  pair;
+
+                std::memcpy( &pair, info->data + at, sizeof( pair ) );
+                entries.push_back( { { pair.off, pair.linnum }, info } );
+            } else {
+                ln_off_286  pair;
+
+                std::memcpy( &pair, info->data + at, sizeof( pair ) );
+                entries.push_back( { { pair.off, pair.linnum }, info } );
+            }
+        }
+    } );
+
+    SourceFiles files;
+
+    for( auto &[piece, entries] : pieces ) {
+        const offset        base = piece->a.delta + piece->u.leader->seg_addr.off;
+        const unsigned_16   seg = GetCVSegment( link, piece->u.leader );
+
+        std::ranges::stable_sort( entries, {}, []( const Entry &e ) { return e.line.off; } );
+        for( std::size_t i = 0; i < entries.size(); ) {
+            const std::size_t   file = FileOf( files, mod, entries[i].info );
+            SourceRun   run{ seg, 0, {} };
+
+            while( i < entries.size() && FileOf( files, mod, entries[i].info ) == file ) {
+                run.lines.push_back( { base + entries[i].line.off, entries[i].line.number } );
+                ++i;
+            }
+            run.end = ( i < entries.size() ? base + entries[i].line.off : base + piece->length ) - 1;
+            files[file].runs.push_back( std::move( run ) );
+        }
+    }
+    return files;
 }
+
+// The table as it stands in the program: its files, each with its runs, each with its lines; all places in it are counted from its beginning.
+class LineTable {
+public:
+    explicit LineTable( const SourceFiles &files )
+    {
+        std::size_t runs = 0;
+
+        for( const SourceFile &f : files )
+            runs += f.runs.size();
+        word( files.size() );
+        word( runs );
+        const std::size_t   places_of_files = bytes_.size();
+        for( std::size_t i = 0; i < files.size(); ++i )
+            dword( 0 );
+        for( const SourceFile &f : files )
+            ranges( f );
+        for( const SourceFile &f : files )
+            for( const SourceRun &r : f.runs )
+                word( r.seg );
+        fill();
+        for( std::size_t i = 0; i < files.size(); ++i ) {
+            set( places_of_files + 4 * i );
+            file( files[i] );
+        }
+    }
+
+    const std::vector<unsigned_8> &bytes() const { return bytes_; }
+
+private:
+    void byte( std::size_t v ) { bytes_.push_back( static_cast<unsigned_8>( v & 0xFF ) ); }
+    void word( std::size_t v ) { byte( v ); byte( v >> 8 ); }
+    void dword( std::size_t v ) { word( v ); word( v >> 16 ); }
+    void fill() { while( bytes_.size() % 4 != 0 ) byte( 0 ); }
+    void set( std::size_t place )       // to where the table ends now
+    {
+        for( std::size_t i = 0; i < 4; ++i )
+            bytes_[place + i] = static_cast<unsigned_8>( bytes_.size() >> 8 * i & 0xFF );
+    }
+    void ranges( const SourceFile &f )
+    {
+        for( const SourceRun &r : f.runs ) {
+            dword( r.lines.front().off );
+            dword( r.end );
+        }
+    }
+    void file( const SourceFile &f )
+    {
+        word( f.runs.size() );
+        word( 0 );
+        const std::size_t   places_of_runs = bytes_.size();
+        for( std::size_t i = 0; i < f.runs.size(); ++i )
+            dword( 0 );
+        ranges( f );
+        byte( f.name.size() );
+        bytes_.insert( bytes_.end(), f.name.begin(), f.name.end() );
+        fill();
+        for( std::size_t i = 0; i < f.runs.size(); ++i ) {
+            const SourceRun &r = f.runs[i];
+
+            set( places_of_runs + 4 * i );
+            word( r.seg );
+            word( r.lines.size() );
+            for( const SourceLine &l : r.lines )
+                dword( l.off );
+            for( const SourceLine &l : r.lines )
+                word( l.number );
+            fill();
+        }
+    }
+
+    std::vector<unsigned_8> bytes_;
+};
+
+}  // namespace
 
 void CVP1ModuleFinished( Link& link, mod_entry *obj )
 /***************************************/
@@ -262,7 +371,6 @@ void CVP1ModuleFinished( Link& link, mod_entry *obj )
 {
     CvState     &st = state();
     size_t      namelen;
-    unsigned_32 temp;
     unsigned_32 size;
 
     if( MOD_NOT_DEBUGGABLE( obj ) )
@@ -271,7 +379,11 @@ void CVP1ModuleFinished( Link& link, mod_entry *obj )
     link.CurrMod = obj;
     obj->u3.cv->modidx = st.temp_index;
     if( link.CurrMod->flags_dbi & DBI_LINE ) {
-        DBILineWalk( reinterpret_cast<lineinfo *>( obj->lines ), bind_link( link, CVAddLines ) );
+        if( const SourceFiles files = LinesOf( link, obj ); !files.empty() ) {
+            obj->u3.cv->has_lines = true;
+            AddSubSection( false );
+            st.at( CvSect::misc ).vm_offs += LineTable( files ).bytes().size();
+        }
     }
     Ring2Walk( obj->publist, bind_link( link, DBIModGlobal ) );
     namelen = std::string_view( obj->name.u.ptr ).size();
@@ -285,14 +397,6 @@ void CVP1ModuleFinished( Link& link, mod_entry *obj )
         AddSubSection( false );
         st.at( CvSect::misc ).vm_offs += sizeof( unsigned_32 );
         obj->u3.cv->pubsize += sizeof( unsigned_32 );
-    }
-    if( obj->u3.cv->numlines > 0 ) {
-        AddSubSection( false );
-        temp = sizeof( cheesy_module_header );
-        temp += __ROUND_UP_SIZE_DWORD( sizeof( cheesy_file_table ) + SourceName( obj ).size() );
-        temp += sizeof( cheesy_mapping_table );
-        temp += __ROUND_UP_SIZE_DWORD( obj->u3.cv->numlines * ( sizeof( unsigned_32 ) + sizeof( unsigned_16 ) ) );
-        st.at( CvSect::misc ).vm_offs += temp;
     }
 }
 
@@ -328,100 +432,16 @@ void CVAddModule(Link& link,  mod_entry *obj, section *sect )
     DumpInfo( CvSect::module, obj->name.u.ptr, namelen );
 }
 
-static int RelocCompare( virt_mem a, virt_mem b )
-/***********************************************/
-{
-    unsigned_32 a32;
-    unsigned_32 b32;
-
-    GET32INFO( a, a32 );
-    GET32INFO( b, b32 );
-    return( static_cast<int>( static_cast<unsigned_32>( static_cast<signed_32>( a32 ) - b32 ) ) );
-}
-
-static void SwapRelocs( virt_mem a, virt_mem b )
-/**********************************************/
-{
-    const cvlineinfo &line_info = state().line_info;
-    virt_mem    diffa;
-    virt_mem    diffb;
-    unsigned_16 a16;
-    unsigned_16 b16;
-    unsigned_32 a32;
-    unsigned_32 b32;
-
-    GET32INFO( a, a32 );
-    GET32INFO( b, b32 );
-    PUT32INFO( a, b32 );
-    PUT32INFO( b, a32 );
-    diffa = line_info.numbase + static_cast<unsigned_32>( ( ( a - line_info.offbase ) / sizeof( unsigned_32 ) ) * sizeof( unsigned_16 ) );
-    diffb = line_info.numbase + static_cast<unsigned_32>( ( ( b - line_info.offbase ) / sizeof( unsigned_32 ) ) * sizeof( unsigned_16 ) );
-    GET16INFO( diffa, a16 );
-    GET16INFO( diffb, b16 );
-    PUT16INFO( diffa, b16 );
-    PUT16INFO( diffb, a16 );
-}
-
-static void SortRelocs(Link& link)
-/****************************/
-{
-    cvlineinfo &line_info = state().line_info;
-
-    line_info.offbase -= link.CurrMod->u3.cv->numlines * sizeof( unsigned_32 );
-    line_info.numbase -= link.CurrMod->u3.cv->numlines * sizeof( unsigned_16 );
-    VMemQSort( line_info.offbase, link.CurrMod->u3.cv->numlines, sizeof( unsigned_32 ), SwapRelocs, RelocCompare );
-}
-
-static void GenSrcModHeader(Link& link)
-/*********************************/
-// emit header for line number information now that we know where everything
-// is.
-{
-    cvlineinfo                  &line_info = state().line_info;
-    cheesy_module_header        mod_hdr;
-    cheesy_file_table           file_tbl;
-    cheesy_mapping_table        map_tbl;
-    unsigned                    adjust;
-
-    if( line_info.linestart == 0 )
-        return;
-    std::memset( &mod_hdr, 0, sizeof( mod_hdr ) );
-    mod_hdr.cFile = 1;
-    mod_hdr.cSeg = 1;
-    mod_hdr.range[0] = line_info.range;
-    mod_hdr.baseSrcFile[0] = sizeof( mod_hdr );
-    mod_hdr.seg[0] = line_info.seg;
-    mod_hdr.pad = 0;
-    PutInfo( line_info.linestart, &mod_hdr, sizeof( mod_hdr ) );
-    line_info.linestart += sizeof( mod_hdr );
-    file_tbl.cSeg = 1;
-    file_tbl.pad = 0;
-    file_tbl.range[0] = line_info.range;
-    file_tbl.name[0] = static_cast<unsigned_8>( SourceName( link.CurrMod ).size() );
-    file_tbl.baseSrcLn[0] = sizeof( mod_hdr ) + __ROUND_UP_SIZE_DWORD( sizeof( file_tbl ) + file_tbl.name[0] );
-    PutInfo( line_info.linestart, &file_tbl, sizeof( file_tbl ) );
-    line_info.linestart += sizeof( file_tbl );
-    PutInfo( line_info.linestart, SourceName( link.CurrMod ).data(), file_tbl.name[0] );
-    line_info.linestart += file_tbl.name[0];
-    adjust = file_tbl.baseSrcLn[0] - sizeof( mod_hdr ) - sizeof( file_tbl ) - file_tbl.name[0];
-    if( adjust != 0 ) {
-        PutInfoNulls( line_info.linestart, adjust );
-        line_info.linestart += adjust;
-    }
-    map_tbl.Seg = mod_hdr.seg[0];
-    map_tbl.cPair = link.CurrMod->u3.cv->numlines;
-    PutInfo( line_info.linestart, &map_tbl, sizeof( map_tbl ) );
-    line_info = cvlineinfo{};
-}
-
 void CVGenModule(Link& link)
 /**********************/
 // generate an sstSrcModule
 {
-    if( state().line_info.needsort ) {
-        SortRelocs(link);
-    }
-    GenSrcModHeader(link);
+    if( !link.CurrMod->u3.cv->has_lines )
+        return;
+    const LineTable table( LinesOf( link, link.CurrMod ) );
+
+    GenSubSection( link, sstSrcModule, static_cast<unsigned_32>( table.bytes().size() ) );
+    DumpInfo( CvSect::misc, table.bytes().data(), table.bytes().size() );
 }
 
 void CVAddLocal( seg_leader *seg, offset length )
@@ -502,81 +522,6 @@ void CVGenGlobal(Link& link,  symbol *sym, section *sect )
     if( pad > 0 ) {
         buf = 0;
         DumpInfo( CvSect::misc, &buf, pad );
-    }
-}
-
-void CVGenLines(Link& link,  lineinfo *info )
-/*******************************/
-// called during pass 2 linnum processing
-{
-    CvState                     &st = state();
-    cvlineinfo                  &line_info = st.line_info;
-    ln_off_pair _WCUNALIGNED    *pair;
-    unsigned_32                 temp_off;
-    unsigned_16                 temp_num;
-    offset                      adjust;
-    unsigned long               cvsize;
-    unsigned                    size;
-    unsigned                    item_size;
-    segdata                     *seg;
-
-    seg = info->seg;
-
-    if( (link.CurrMod->flags_dbi & DBI_LINE) == 0 )
-        return;
-    adjust = seg->a.delta + seg->u.leader->seg_addr.off;
-    if( line_info.offbase == 0 ) { // this is our first time through.
-        virt_mem_ptr &misc = st.at( CvSect::misc );
-
-        line_info.seg = GetCVSegment(link,  seg->u.leader );
-        line_info.linestart = misc.vm_ptr;
-        cvsize = sizeof( cheesy_module_header ) + sizeof( cheesy_mapping_table )
-            + __ROUND_UP_SIZE_DWORD( sizeof( cheesy_file_table ) + SourceName( link.CurrMod ).size() );
-        line_info.offbase = misc.vm_ptr + cvsize;
-        line_info.numbase = line_info.offbase + link.CurrMod->u3.cv->numlines * sizeof( unsigned_32 );
-        cvsize += link.CurrMod->u3.cv->numlines * sizeof( unsigned_32 );
-        cvsize += __ROUND_UP_SIZE_DWORD( link.CurrMod->u3.cv->numlines * sizeof( unsigned_16 ) );
-        GenSubSection(link,  sstSrcModule, cvsize );
-        misc.vm_ptr += cvsize;
-        line_info.range.start = adjust;
-        line_info.range.end = adjust + seg->length;
-    } else {
-        if( line_info.range.start > adjust ) {
-            line_info.range.start = adjust;
-        }
-        if( line_info.range.end < adjust + seg->length ) {
-            line_info.range.end = adjust + seg->length;
-        }
-    }
-    if( info->size & LINE_IS_32BIT ) {
-        item_size = sizeof( ln_off_386 );
-    } else {
-        item_size = sizeof( ln_off_286 );
-    }
-    pair = reinterpret_cast<ln_off_pair *>( info->data );
-    for( size = info->size & ~LINE_IS_32BIT; size > 0; size -= item_size ) {
-        if( info->size & LINE_IS_32BIT ) {
-            pair->_386.off += adjust;
-            if( pair->_386.off < line_info.prevaddr ) {
-                line_info.needsort = true;
-            }
-            line_info.prevaddr = pair->_386.off;
-            _HostU32toTarg( pair->_386.off, temp_off );
-            _HostU16toTarg( pair->_386.linnum, temp_num );
-        } else {
-            pair->_286.off += adjust;
-            if( pair->_286.off < line_info.prevaddr ) {
-                line_info.needsort = true;
-            }
-            line_info.prevaddr = pair->_286.off;
-            _HostU16toTarg( pair->_286.off, temp_off );
-            _HostU16toTarg( pair->_286.linnum, temp_num );
-        }
-        PutInfo( line_info.offbase, &temp_off, sizeof( unsigned_32 ) );
-        PutInfo( line_info.numbase, &temp_num, sizeof( unsigned_16 ) );
-        line_info.offbase += sizeof( unsigned_32 );
-        line_info.numbase += sizeof( unsigned_16 );
-        pair = reinterpret_cast<ln_off_pair *>( reinterpret_cast<char *>( pair ) + item_size );
     }
 }
 

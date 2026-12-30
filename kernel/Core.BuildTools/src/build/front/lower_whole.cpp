@@ -60,7 +60,7 @@ public:
         inner(function_.body);
         if (f_.body.empty() || (f_.body.back().kind != Step::Kind::Return && f_.body.back().kind != Step::Kind::Jump)) {
             step(Step::Kind::Return);
-            f_.body.back().line = static_cast<int>(function_.end.line);
+            f_.body.back().line = out_->lines.of(function_.end);
         }
         if (!f_.scopes.empty()) leave_scopes();
         if (function_.frame != nullptr) bodies_of_the_frame(*function_.frame);
@@ -739,14 +739,14 @@ private:
             Node* const v = value(e, false);
             step(Step::Kind::Evaluate, -1, v);
         };
-        if (s->kind != StatementKind::Compound && s->kind != StatementKind::Label && s->kind != StatementKind::Case && s->kind != StatementKind::Default) line_ = line_of(s);
+        if (s->kind != StatementKind::Compound && s->kind != StatementKind::Label && s->kind != StatementKind::Case && s->kind != StatementKind::Default) line_ = out_->lines.of(s);
         switch (s->kind) {
         case StatementKind::Empty: break;
         case StatementKind::Expression: evaluated(static_cast<const ExpressionStatement*>(s)->expression); break;
         case StatementKind::Declaration:
             for (const Declaration* d : static_cast<const DeclarationStatement*>(s)->declarations)
                 if (const auto* v = as<VariableDeclaration>(d); v != nullptr && v->is_local && v->storage != Storage::Static && v->initializer != nullptr) {
-                    if (v->end.line != 0) line_ = line_of(v->end);
+                    if (v->end.line != 0) line_ = out_->lines.of(v->end);
                     initialize(v);
                 }
             break;
@@ -763,7 +763,7 @@ private:
                 break;
             }
             const int end = new_label();
-            line_ = line_of(i->at_else);
+            line_ = out_->lines.of(i->at_else);
             step(Step::Kind::Jump, end);
             step(Step::Kind::Label, otherwise);
             inner(i->otherwise);
@@ -777,7 +777,7 @@ private:
                 // (it has the line of the whole head)
                 if (const auto* e = as<ExpressionStatement>(f->first)) evaluated(e->expression);
                 else inner(f->first);
-                line_ = line_of(s);
+                line_ = out_->lines.of(s);
             }
             Loop loop{new_label(), new_label(), nullptr};
             const int top = f != nullptr && f->step != nullptr ? new_label() : loop.continue_label;
@@ -786,7 +786,7 @@ private:
             loop_body(w != nullptr ? w->body : f->body, loop);
             if (top != loop.continue_label) {
                 step(Step::Kind::Label, loop.continue_label);
-                line_ = line_of(s);
+                line_ = out_->lines.of(s);
                 evaluated(f->step);
             }
             step(Step::Kind::Jump, top);
@@ -800,7 +800,7 @@ private:
             step(Step::Kind::Label, top);
             loop_body(w->body, loop);
             step(Step::Kind::Label, loop.continue_label);
-            line_ = line_of(w);
+            line_ = out_->lines.of(w);
             branch(w->test, top, true);
             step(Step::Kind::Label, loop.break_label);
             break;
@@ -858,7 +858,7 @@ private:
             std::vector<const AssemblyStatement*> together;
             for (; i < all.size() && all[i]->kind == StatementKind::Assembly; ++i) together.push_back(static_cast<const AssemblyStatement*>(all[i]));
             --i;
-            line_ = static_cast<int>(together.front()->at.line);
+            line_ = out_->lines.of(together.front()->at);
             assembly(together);
             line_ = 0;
         }

@@ -41,7 +41,6 @@ extern void     CVGenModule(Link& link);
 extern void     CVAddLocal( seg_leader *, offset );
 extern void     CVAddGlobal(Link& link,  symbol * );
 extern void     CVGenGlobal(Link& link,  symbol *, section * );
-extern void     CVGenLines(Link& link,  lineinfo * );
 extern void     CVAddAddrInfo( Link& link, seg_leader * );
 extern void     CVGenAddrInfo(Link& link,  seg_leader * );
 extern void     CVAddrStart(Link& link);
