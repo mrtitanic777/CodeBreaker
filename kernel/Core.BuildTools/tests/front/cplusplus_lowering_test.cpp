@@ -598,6 +598,15 @@ CB_TEST("front_cplusplus.lowering.casts_and_places", [] {
                 "at (value s)) (value s))) b))))); }");
 });
 
+CB_TEST("front_cplusplus.lowering.far_references_to_near_objects", [] {
+    Target medium = target_of(800);
+    medium.model = Model::Medium;
+    const Reading r("int g(const int _far&); int v; int f() { return g(v); }", medium, true);
+    CB_CHECK_EQ(r.said(), "");
+    const std::string code = made(r, *r.unit.defined.back()->link_name);
+    CB_CHECK(code.find("(as 'const int _far *' (& v))") != std::string::npos);
+});
+
 // (cl 1.52c, 2.0 and 4.0 refuse the first one, C2664; the language allows it)
 CB_TEST("front_cplusplus.lowering.references_to_functions", [] {
     const auto of = [](const std::string& f) {

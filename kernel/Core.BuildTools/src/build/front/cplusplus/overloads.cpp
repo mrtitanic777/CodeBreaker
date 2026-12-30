@@ -122,18 +122,18 @@ bool Semantics::is_near_this(const FunctionDeclaration& f) const {
     const Distance own = f.function_type()->of_this.distance;
     return unit_.target.of_data(own != Distance::Default ? own : f.of->distance) == Distance::Near;
 }
+Distance Semantics::written_distance(const Qualifiers& q) {
+    if (q.based == nullptr || q.based->kind == Based::Kind::Void) return q.distance;
+    // (as far as the pointer it is counted from leads; what lies in a segment that is named is far)
+    const auto* const from =
+        q.based->kind == Based::Kind::Pointer ? as<PointerType>(q.based->expression->type.type) : nullptr;
+    return from != nullptr ? from->to.qualifiers.distance : Distance::Far;
+}
 QualifiedType Semantics::innermost_object(QualifiedType type) {
-    const auto written = [](const Qualifiers& q) {
-        if (q.based == nullptr || q.based->kind == Based::Kind::Void) return q.distance;
-        // (as far as the pointer it is counted from leads; what lies in a segment that is named is far)
-        const auto* const from =
-            q.based->kind == Based::Kind::Pointer ? as<PointerType>(q.based->expression->type.type) : nullptr;
-        return from != nullptr ? from->to.qualifiers.distance : Distance::Far;
-    };
-    Distance distance = written(type.qualifiers);
+    Distance distance = written_distance(type.qualifiers);
     while (const auto* const a = as<ArrayType>(type.type)) {
         type = a->element;
-        if (distance == Distance::Default) distance = written(type.qualifiers);
+        if (distance == Distance::Default) distance = written_distance(type.qualifiers);
     }
     QualifiedType object = type.type;
     object.qualifiers.distance = distance;

@@ -113,6 +113,44 @@ CB_TEST("front.cplusplus.far_objects.in_named_segments", [] {
     CB_CHECK_EQ(errors("extern int* p; void g(int&); void a(int _based(p)* q) { g(*q); }", "/AM"), "");
 });
 
+// With /Aw and /Au the stack is not in the data segment. (cl 1.52c takes an array's name for a near pointer and near
+// constructors for objects without a name, and loses the segment.)
+CB_TEST("front.cplusplus.far_objects.on_a_stack_elsewhere", [] {
+    for (const char* const model : {"/ASw", "/AMw", "/AMu"}) {
+        CB_CHECK_EQ(errors("void g(int&); void a() { int x; g(x); }", model), "2664");
+        CB_CHECK_EQ(errors("void g(int&); void a(int x) { g(x); }", model), "2664");
+        CB_CHECK_EQ(errors("void g(int*); void a() { int _near x; g(&x); }", model), "2664");
+        CB_CHECK_EQ(errors("void g(int*); void a() { int x[2]; g(x); }", model), "2664");
+        CB_CHECK_EQ(errors("void g(const long&); void a(int n) { g(n); }", model), "2664");
+        CB_CHECK_EQ(errors("void a() { int x; int* p = &x; }", model), "2440");
+        CB_CHECK_EQ(errors("struct A { int k; A(); }; void a() { A x; }", model), "2512");
+        CB_CHECK_EQ(errors("struct A { int k; void m(); }; void a(A x) { x.m(); }", model), "2662");
+        CB_CHECK_EQ(errors("struct A { int k; A(int); }; void g(A); void a() { g(3); }", model), "2512");
+        CB_CHECK_EQ(errors("void g(int*); void g(int&); int v; void a() { static int x; g(x); g(&x); g(v); }", model),
+                    "");
+        CB_CHECK_EQ(
+            errors("struct A { int k; A(int); }; A x = 3; A y(4); A z = A(5); void a() { static A s(3); }", model), "");
+        CB_CHECK_EQ(
+            errors("struct A { int k[4]; }; A g(); A v; void a(A* p) { A x = *p; *p = x; v = g(); x = g(); }", model),
+            "");
+    }
+    CB_CHECK_EQ(errors("void g(int&); void a() { int x; g(x); }", "/AM"), "");
+    CB_CHECK_EQ(errors("void g(int&); void a() { int x; g(x); }", "/ALw"), "");
+});
+
+CB_TEST("front.cplusplus.far_objects.addresses_in_named_segments", [] {
+    const std::string there = "int _based(_segname(\"MINE\")) ";
+    CB_CHECK_EQ(errors(there + "v; void g(int*); void a() { g(&v); }", "/AM"), "2664");
+    CB_CHECK_EQ(errors(there + "v; void g(int*); void g(int _far*); void a() { g(&v); }", "/AM"), "");
+    CB_CHECK_EQ(errors("void g(" + there + "*); void a(int* p) { g(p); }", "/AM"), "2664");
+    CB_CHECK_EQ(errors("void g(int*); void a(int _based(void)* p) { g(p); }", "/AM"), "2664");
+    // (as MFC 2.5 does it)
+    CB_CHECK_EQ(errors("typedef unsigned _based(_segname(\"_CODE\")) InCode;\n"
+                       "void a() { static const InCode all[] = {1, 2, 3}; const InCode* p; p = all; }",
+                       "/AM"),
+                "");
+});
+
 CB_TEST("front.cplusplus.far_objects.names_in_named_segments", [] {
     const auto name = [](const std::string& declared) {
         Target t = Target::of_switches("/AM", Machine::Bits16);
@@ -125,6 +163,10 @@ CB_TEST("front.cplusplus.far_objects.names_in_named_segments", [] {
     CB_CHECK_EQ(name("int _based(_segname(\"MINE\")) v;"), "?v@@3HE");
     CB_CHECK_EQ(name("char _based(_segname(\"MINE\")) v[5];"), "?v@@3QEDE");
     CB_CHECK_EQ(name("int _based(_segname(\"MINE\"))* v;"), "?v@@3PM7MINE@HM71");
+    // (what a pointer is based on)
+    CB_CHECK_EQ(name("extern int _far w; int _based((_segment)w)* v;"), "?v@@3PMHM");
+    CB_CHECK_EQ(name("extern int* w; int _based(w)* v;"), "?v@@3PM2HM2");
+    CB_CHECK_EQ(name("extern int _far* w; int _based(w)* v;"), "?v@@3PM3HM3");
 });
 
 } // namespace
