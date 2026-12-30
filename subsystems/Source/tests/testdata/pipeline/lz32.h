@@ -198,7 +198,7 @@ int4 __cdecl sub_001400();
 int4 __cdecl sub_001406();
 int4 __cdecl sub_00140C();
 int4 __cdecl sub_001412();
-int sub_00141E(void);
+xunknown4 sub_00141E(void);
 int4 __cdecl sub_001424();
 int4 sub_001430(int4 a1);
 int4 sub_001436(int4 a1);

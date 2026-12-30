@@ -524,11 +524,13 @@ int4 __cdecl sub_001412(void)
 }
 
 /* [VERIFIED (weak)] sub_00141E  @ bfea141e -- an API call was compared by name only (100% ran) */
-int sub_00141E(void)
+xunknown4 sub_00141E(void)
 
 {
-  KERNEL32_ord_90();
-  return;
+  xunknown4 xVar1;
+  
+  xVar1 = KERNEL32_ord_90();
+  return xVar1;
 }
 
 /* [VERIFIED] sub_001424  @ bfea1424 -- 100% of it exercised; no caller here uses what it returns */
