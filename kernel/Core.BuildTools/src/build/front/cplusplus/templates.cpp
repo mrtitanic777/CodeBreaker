@@ -31,6 +31,7 @@ const Declaration* declaration_in(const Expression* e) {
 }
 
 bool are_same(const TemplateArgument& a, const TemplateArgument& b) {
+    // (as they are written: the linker's name of what is made has the arguments in it)
     if (a.type || b.type) return a.type.type == b.type.type && a.type.qualifiers == b.type.qualifiers;
     if (a.of != b.of) return false;
     const auto *const x = as<IntegerExpression>(a.value), *const y = as<IntegerExpression>(b.value);

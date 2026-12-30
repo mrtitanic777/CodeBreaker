@@ -2,6 +2,7 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/text.hpp"
 
 using namespace cb::build::compare;
 
@@ -367,4 +368,21 @@ CB_TEST("build.compare.compiler_run_32.library_functions_done_in_place", [] {
         "int f10(int a, int b) { fresh(a, b); memcpy(to(), from(), many(a)); if (memcpy(to(), from(), many(b)) != t + 40) return 1; strcpy(to(), from()); return sum(_rotl(many(a), many(b))); }\n"
         "int f11(int a, int b) { double x = a; int i; fresh(a, b); for (i = 0; i < 6; i++) { x = x * 0.5 + strlen(u + i); memset(t + i, i + b, 5); x += t[i + 4]; } return (int)x + sum(i); }\n",
         {0x62DFB27EU, 0xBB43C2A0U, 0x6A72D98EU, 0x5F0C3934U, 0xC9F7C75DU, 0xF382E72EU, 0x40F788B1U, 0x6688825CU, 0xECD1F063U, 0x90E2A3D1U, 0x5B358F01U, 0x1F96EDDBU}, MadeBy::OwnFront);
+});
+
+// A rebuilt module's calls of which nothing says who takes the arguments off the stack: ESP is where it was behind each, or a loop of them would write over
+// the variables, the registers saved and the way back.
+CB_TEST("build.compare.compiler_run_32.calls_of_unknown_convention", [] {
+    const auto folder = cb::testing::data_path("build/testdata/front");
+    const std::string source = cb::fs::read_text(folder / "unknown_calls.c"), list = cb::fs::read_text(folder / "unknown_calls.results");
+    std::vector<std::uint32_t> wanted;
+    for (const std::string_view line : cb::text::lines(list))
+        if (const auto v = cb::text::parse_int<std::uint32_t>(line, 10)) wanted.push_back(*v);
+    CB_CHECK_EQ(wanted.size(), std::size_t{30});
+    for (const bool all_to_one : {false, true})
+        for (const std::string_view switches : {"/O1 /Oh /NF /J /Gs", "/O1 /Oh /NF /J /Gs /Gz", "/O2 /Oh /NF /J", "/O2 /Oh /NF /J /Gz"}) {
+            const RunResult32 made = run_program_32(source, wanted.size(), switches, MadeBy::OwnFront, cb::fs::ScopedTempDir("run32").path(), {}, all_to_one);
+            CB_CHECK_EQ(made.failed, std::string());
+            CB_CHECK(made.results == wanted);
+        }
 });

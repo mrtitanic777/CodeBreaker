@@ -14,7 +14,7 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::uint8_t kHeader = 0x80, kComment = 0x88, kEnd = 0x8A, kExternal = 0x8C, kPublic = 0x90, kLines = 0x94, kNames = 0x96, kSegment = 0x98, kGroup = 0x9A, kFixups = 0x9C,
                        kData = 0xA0, kCommon = 0xB0;
 constexpr std::uint8_t kWide = 1;                    // a record's kind, when its numbers are of 32 bits
-constexpr std::uint8_t kDependency = 0xE9, kDefaultLibrary = 0x9F, kPassTwo = 0xA2, kDataInCode = 0xFD, kLinkerDirective = 0xFE, kWeak = 0xA8;
+constexpr std::uint8_t kDependency = 0xE9, kDefaultLibrary = 0x9F, kPassTwo = 0xA2, kDataInCode = 0xFD, kLinkerDirective = 0xFE, kWeak = 0xA8, kOmfExtension = 0xA0, kExport = 2, kDebuggerForm = 0xA1;
 constexpr std::size_t kUsualLongest = 1000;          // of a record of names, as MASM has it; our builds take them whole
 
 class Records {
@@ -46,6 +46,8 @@ void put_plain(Bytes& to, std::uint32_t number, unsigned size) {
     for (unsigned i = 0; i < size; ++i) to.push_back(static_cast<std::uint8_t>(number >> (8 * i)));
 }
 
+bool is_of_16_bits(const Symbol& s) { return s.segment != nullptr && !s.segment->is_32; }
+
 // How long a common variable is.
 void put_length(Bytes& to, std::uint32_t n) {
     const unsigned size = n < 0x80 ? 0 : n < 0x10000 ? 2 : n < 0x1000000 ? 3 : 4;
@@ -62,6 +64,7 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
     Bytes body;
     put_text(body, module_name);
     r.put(kHeader, body);
+    if (settings_.has_types) r.put(kComment, {0, kDebuggerForm, 1, 'C', 'V'});
     if (!sources.empty()) {
         for (const SourceFile& s : sources) {
             body = {0x80, kDependency};
@@ -97,14 +100,13 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
         }
         return number;
     };
-    const auto shown = [&](const std::string& text) { return letters_ == Settings::Case::Capitals ? in_capitals(text) : text; };
     auto next_group = groups.begin();
     const auto name_groups = [&](int before) {
         for (; next_group != groups.end() && (sources.empty() || (*next_group)->segments_before <= before); ++next_group) name(shown((*next_group)->name));
     };
     for (const Segment* s : segments) {
         name_groups(s->number - 1);
-        name(s->class_name, true);
+        name(shown(s->class_name), true);
         name(shown(s->name));
     }
     name_groups(static_cast<int>(segments.size()));
@@ -130,7 +132,7 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
         const bool needs_wide = s->is_32 && (s->size > 0xFFFF || !sources.empty());
         put_plain(body, s->size, needs_wide ? 4 : 2);
         put_index(body, name(shown(s->name)));
-        put_index(body, name(s->class_name, true));
+        put_index(body, name(shown(s->class_name), true));
         put_index(body, 1);
         r.put(needs_wide ? kSegment | kWide : kSegment, body);
         if (is_among(s->is_instruction, true) && !sources.empty()) r.put(kComment, {0x80, kLinkerDirective, 'O', static_cast<std::uint8_t>(s->number)});
@@ -175,6 +177,14 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
         number_of_external[s] = ++next;
     }
     flush(are_common ? kCommon : kExternal);
+    for (const Symbol* s : externals_) {            // (the name taken when nobody has another one may be one of this file)
+        const auto other = s->second.empty() ? symbols_.end() : symbols_.find(key(s->second));
+        if (other == symbols_.end() || !other->second->is_public || number_of_external.contains(other->second.get())) continue;
+        put_text(body, written_name(*other->second));
+        body.push_back(0);
+        number_of_external[other->second.get()] = ++next;
+    }
+    flush(kExternal);
 
     // Those others may use: one record for each run in the same segment. (Our builds' objects have at most so many in one.)
     const std::size_t most = sources.empty() ? SIZE_MAX : 101;
@@ -210,6 +220,12 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
         body.push_back(0);
     }
     end_publics();
+    for (const Symbol* s : exports_) {
+        body = {0, kOmfExtension, kExport, static_cast<std::uint8_t>(std::min(s->parameter_bytes / (is_of_16_bits(*s) ? 2 : 4), 31u))};
+        put_text(body, written_name(*s));
+        body.push_back(0);
+        r.put(kComment, body);
+    }
     for (const std::string& library : libraries_) {
         body = {0x80, kDefaultLibrary};
         body.insert(body.end(), library.begin(), library.end());
@@ -224,7 +240,7 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
         put_index(body, number_of_external[other->second.get()]);
         r.put(kComment, body);
     }
-    r.put(kComment, {0, kPassTwo, 1});
+    if (settings_.is_for_builds || !entry_) r.put(kComment, {0, kPassTwo, 1});      // (the place to start at stands behind it)
 
     // MASM's way: the place of the name stands in the fixup, only what is added to it in the bytes.
     const auto is_apart = [&](const Fixup& f) { return sources.empty() && f.origin != 0; };
@@ -269,11 +285,13 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
             for (unsigned i = 0; i < width; ++i) bytes[f.at + i] = static_cast<std::uint8_t>(plus >> (8 * i));
         }
     }
-    for (const Piece& piece : pieces_) {
+    std::map<const Segment*, bool> has_instructions;
+    for (const Segment* s : segments) has_instructions[s] = is_among(s->is_instruction, true);
+    for (const Piece& piece : pieces_to_write()) {
         const Segment* const s = piece.segment;
         if (piece.is_data_place) {
             // (far calls into the segment itself may become near ones, wherever there are instructions, and not data)
-            if (sources.empty() || !is_among(s->is_instruction, true)) continue;
+            if (sources.empty() || !has_instructions[s]) continue;
             const bool needs_wide = piece.end > 0xFFFF;
             body = {0x80, kDataInCode, static_cast<std::uint8_t>(needs_wide ? 'S' : 's')};
             put_index(body, s->number);
@@ -288,7 +306,7 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
             std::uint32_t end = piece.end;
             // (no place to be filled in is cut in two)
             for (auto f = next_fixup; f != fixups.end() && f->at < end; ++f)
-                if (f->at + f->width() > end) end = f->at;
+                if (f->at + f->width() > end) end = f->at > at ? f->at : f->at + f->width();
             const bool needs_wide = at > 0xFFFF;
             body.clear();
             put_index(body, s->number);
@@ -320,28 +338,45 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
             at = end;
         }
     }
+    // (the lines of a file that was included stand behind its name)
+    const std::string* file = &settings_.source_name;
+    const auto now_of = [&](const std::string* next) {
+        if (next == nullptr || next == file) return;
+        file = next;
+        Bytes name_of_file;
+        put_text(name_of_file, next == &settings_.source_name ? module_name : *next);
+        r.put(kHeader, name_of_file);
+    };
     for (const Segment* s : segments) {
         if (s->lines.empty()) continue;
+        const bool is_wide = s->size > 0xFFFF || (s->is_32 && settings_.is_for_builds);
         body.clear();
         for (std::size_t line = 0; line < s->lines.size(); ++line) {
+            if (s->lines[line].file != nullptr && s->lines[line].file != file) {
+                if (!body.empty()) r.put(is_wide ? kLines | kWide : kLines, body);
+                body.clear();
+                now_of(s->lines[line].file);
+            }
             if (body.empty()) {
                 put_index(body, s->group != nullptr ? number_of_group(s->group) : 0);
                 put_index(body, s->number);
             }
             put_plain(body, s->lines[line].line, 2);
-            put_plain(body, s->lines[line].at, s->is_32 ? 4 : 2);
+            put_plain(body, s->lines[line].at, is_wide ? 4 : 2);
             if (body.size() > kLongest) {
-                r.put(s->is_32 ? kLines | kWide : kLines, body);
+                r.put(is_wide ? kLines | kWide : kLines, body);
                 body.clear();
             }
         }
-        if (!body.empty()) r.put(s->is_32 ? kLines | kWide : kLines, body);
+        if (!body.empty()) r.put(is_wide ? kLines | kWide : kLines, body);
     }
+    now_of(&settings_.source_name);
 
     if (!entry_) {
         r.put(kEnd, {0});
     } else {
-        const Fixup f = const_cast<Assembler*>(this)->fixup_of(*entry_, 0, Fixup::Kind::Far16, false);
+        Fixup f = const_cast<Assembler*>(this)->fixup_of(*entry_, 0, Fixup::Kind::Far16, false);
+        if (sources.empty() && f.frame_group != nullptr && f.frame_group->is_flat) f.frame_group = nullptr;
         body.clear();
         auto [how, frame, target] = put_target(body, f, 0xC1);
         // (here the distance is written behind it)

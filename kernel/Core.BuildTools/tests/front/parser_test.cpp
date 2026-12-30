@@ -64,6 +64,26 @@ CB_TEST("front_parser.where_a_member_is_is_a_constant", [] {
     CB_CHECK_EQ(Reading(record + "struct S s; char v[(unsigned)&s.b];").said(), "a.c(2) : error C2057: expected constant expression");
 });
 
+// Decompiled C does not say what a pointer's function is called with, and has labels at the end of a block: a module rebuilt (/NF) takes both.
+CB_TEST("front_parser.what_only_a_rebuild_takes", [] {
+    const std::string pointer = "typedef int code(); char *__cdecl g(char *); code *p; void f(void) { p = g; }";
+    const std::string compared = "typedef int code(); int __cdecl g(int); code *p; int f(void) { return p == g; }";
+    const std::string label = "int f(int a) { switch (a) { case 0: break; case 1: } return 1; }";
+    const std::string attributes = " C2152: '=' : pointers to functions with different attributes", nothing = " C2143: syntax error : missing ';' before '}'";
+    const auto said = [](const std::string& text, const char* switches, Machine machine = Machine::Bits32) {
+        const Reading r(text, Target::of_switches(switches, machine));
+        return std::to_string(r.unit.diagnostics.errors()) + " " + r.said();
+    };
+    CB_CHECK(said(pointer, "/O1 /Gz").starts_with("1 a.c(1) : error" + attributes));
+    CB_CHECK(said(pointer, "/NF /O1 /Gz").starts_with("0 a.c(1) : warning" + attributes));
+    CB_CHECK(said(compared, "/O1 /Gz").starts_with("1 a.c(1) : error C2152: '=='"));
+    CB_CHECK(said(compared, "/NF /O1 /Gz").starts_with("0 a.c(1) : warning C2152: '=='"));
+    for (const Machine m : {Machine::Bits16, Machine::Bits32}) {
+        CB_CHECK_EQ(said(label, "/O1", m), "1 a.c(1) : error" + nothing);
+        CB_CHECK_EQ(said(label, "/NF /O1", m), "0 a.c(1) : warning" + nothing);
+    }
+});
+
 CB_TEST("front_parser.what_c_only_warns_of", [] {
     const std::string f = "int *p; char *q; void *w; int f(void) { return (int)(p - q); }";
     CB_CHECK_EQ(Reading(f).said(), "a.c(1) : warning C4049: '-' : indirection to different types");

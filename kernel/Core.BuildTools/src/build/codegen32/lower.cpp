@@ -784,6 +784,8 @@ private:
         c.takes = takes;
         const int bytes = pushed_ - before;
         c.pops = n->callee_pops ? bytes : 0;
+        c.pops_unknown = n->pops_unknown && bytes != 0;
+        u_.asks_frame = u_.asks_frame || c.pops_unknown;
         if (n->callee_pops) pushed_ = before;
         else if (bytes != 0) {
             emit(Mop::Add, in(ESP), number(bytes));

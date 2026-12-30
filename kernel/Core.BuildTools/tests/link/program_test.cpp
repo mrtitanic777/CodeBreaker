@@ -44,6 +44,18 @@ CB_TEST("link.program.segments_of_one_name_go_together", [] {
     CB_CHECK_EQ(l.program->loaded()[0].size, 9u);
 });
 
+CB_TEST("link.program.an_empty_segment_moves_the_next_one_in_microsofts_link", [] {
+    const auto object = [](std::string_view name, Bytes bytes, std::uint8_t alignment) {
+        Object o(name);
+        const int code = o.segment("_TEXT", "CODE", static_cast<std::uint32_t>(bytes.size()), alignment);
+        o.defines(name, code, 0);
+        return o.done();
+    };
+    const std::vector<Bytes> objects = {object("a", Bytes(3), Object::kWord), object("b", {}, Object::kWord), object("c", Bytes(1), Object::kByte)};
+    CB_CHECK_EQ(linked(kLibrary, objects).at("c"), "0001:0003");
+    CB_CHECK_EQ(linked("format windows dll option likelink ", objects).at("c"), "0001:0004");
+});
+
 CB_TEST("link.program.two_definitions", [] {
     const Linked l = linked(kLibrary, {module("a"), module("a")});
     CB_CHECK_EQ(l.said, "1027 file 2.obj(2.obj): redefinition of a ignored;");
@@ -57,8 +69,14 @@ CB_TEST("link.program.only_what_is_asked_for_comes_out_of_a_library", [] {
     CB_CHECK(l.program->undefined().empty());
     const Linked missing = linked(kLibrary, {module("a", {"x"})}, {library({module("b")})});
     CB_CHECK_EQ(missing.program->undefined().at(0)->name, "x");
-    // LINK has them in the order of the library
-    CB_CHECK_EQ(names(linked("format windows dll option likelink ", {module("a", {"d"})}, {library({module("b"), module("c"), module("d", {"b"})})})), "a b d ");
+    // LINK takes what is missing at one time, and with it what those need as far as the library says it: both in the order of the library
+    const std::vector<Bytes> objects = {module("b"), module("c"), module("d", {"b"})};
+    const auto by_link = [&](const Bytes& from, const std::string& more = "") { return names(linked("format windows dll option likelink " + more, {module("a", {"d"})}, {from})); };
+    CB_CHECK_EQ(by_link(library(objects)), "a d b ");
+    CB_CHECK_EQ(by_link(library(objects, {{}, {}, {0}})), "a b d ");
+    CB_CHECK_EQ(by_link(library(objects, {{}, {}, {0}}), "option noextdictionary "), "a d b ");
+    // (a module that the program has in place of the library's does not come along)
+    CB_CHECK_EQ(names(linked("format windows dll option likelink ", {module("a", {"d"}), module("b")}, {library(objects, {{}, {}, {0}})})), "a b d ");
 });
 
 CB_TEST("link.program.names_apart_from_their_segment", [] {

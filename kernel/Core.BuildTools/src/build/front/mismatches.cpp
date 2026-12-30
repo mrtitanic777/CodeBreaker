@@ -135,7 +135,7 @@ Mismatches::Found Mismatches::look_at_functions(const FunctionType& to, const Fu
 Mismatches::Found Mismatches::look(QualifiedType to, QualifiedType from, bool is_first, Seen& seen, Position at) const {
     seen.drops_const |= from.qualifiers.is_const && !to.qualifiers.is_const;
     seen.drops_volatile |= from.qualifiers.is_volatile && !to.qualifiers.is_volatile;
-    if (to.type == from.type) return Found::Same;
+    if (are_same(to.type, from.type)) return Found::Same;
     if (const auto *const a = as<PointerType>(to.type), *const b = as<PointerType>(from.type); a != nullptr && b != nullptr) {
         const Found inside = look(a->to, b->to, false, seen, at);
         const Target& t = unit_.target;
@@ -200,7 +200,9 @@ Mismatches::Added Mismatches::of_pointers(QualifiedType to, QualifiedType from, 
     }
     const Found found = any ? Found::Same : look(x, y, true, seen, at);
     if (seen.other_attributes) {
-        d.error(at, 2152, std::format("'{}' : pointers to functions with different attributes", place));
+        const std::string text = std::format("'{}' : pointers to functions with different attributes", place);
+        if (unit_.target.is_rebuild) d.warning(at, 2152, 1, text);      // (decompiled C does not say what a pointer's function is called with)
+        else d.error(at, 2152, text);
         return Added::Nothing;
     }
     if (use == Use::Converted && (seen.drops_const || seen.drops_volatile)) {

@@ -59,7 +59,9 @@ CB_TEST("front_run.the_32_bit_compiler_takes_them_too", [] {
     for (const char* name : {"statements.c", "expressions.c", "wide.c", "assembly.c", "blocks.c"})
         for (const char* how : {"/O2", "/O1", "/Od"}) {
             const auto r = cb::build::tools::compile_c(cb::build::tools::Bits::ThirtyTwo, {"/c", "/Zl", how, "/D_far=", "/Dfar=", "/D_pascal=__stdcall", "/Fo" + (out.path() / "o.obj").string(), name}, folder);
-            CB_CHECK_EQ(r.out, std::string(name) + "\n");
+            // (what Visual C++ 2.0 and 4.0 say of it, word for word: a function defined in the old way has no list of parameters)
+            const std::string said = std::string_view(name) == "expressions.c" ? "expressions.c(21) : warning C4113: 'int (__cdecl *)(void)' differs in parameter lists from 'int (__cdecl *)(int ,int )'\n" : "";
+            CB_CHECK_EQ(r.out, std::string(name) + "\n" + said);
             CB_CHECK_EQ(r.exit_code, 0);
         }
 });

@@ -83,6 +83,22 @@ CB_TEST("link.ne.a_call_in_the_segment_becomes_a_near_one", [] {
     CB_CHECK_EQ(file("format windows dll option nofarcalls ", {object}).relocations(1), "03000300ff000100");
 });
 
+CB_TEST("link.ne.a_near_call_leaves_the_instruction_before_it", [] {
+    const auto made = [](Bytes code, std::initializer_list<std::uint32_t> calls) {
+        Object o("a");
+        const int text = o.segment("ONE", "CODE", static_cast<std::uint32_t>(code.size()));
+        const int self = o.external("self");
+        o.defines("self", text, 0);
+        o.data(text, code);
+        for (const std::uint32_t at : calls) o.refers(at, 3, self);
+        return file("format windows dll ", {o.done()}).segment_bytes(1);
+    };
+    // mov ax,9000h: its last byte is no nop (and the file ends at an even place)
+    CB_CHECK_EQ(made({0xB8, 0x00, 0x90, 0x9A, 0, 0, 0, 0, 0xCB}, {4}), "b800900e3ee8f8ffcb00");
+    // the nop between two calls in a row is ours
+    CB_CHECK_EQ(made({0x55, 0x55, 0x9A, 0, 0, 0, 0, 0x9A, 0, 0, 0, 0, 0xCB}, {3, 8}), "55550ee8faff360e3ee8f4ffcb00");
+});
+
 CB_TEST("link.ne.exports", [] {
     const File f = file("format windows dll export callee.3, caller resident ", {caller("callee"), callee()});
     CB_CHECK_EQ(f.table(0x26, 0x28), "015400000663616c6c6572010000");
@@ -110,4 +126,28 @@ CB_TEST("link.ne.too_much_data", [] {
     const Bytes object = o.done();
     CB_CHECK(!file("format windows dll option heapsize=5533 ", {object}).bytes.empty());
     CB_CHECK_THROWS_AS(linking::Fault, file("format windows dll option heapsize=5534 ", {object}));
+});
+
+CB_TEST("link.ne.a_selector_of_what_may_move", [] {
+    Object o("a");
+    const int text = o.code("ONE", Bytes{0xB8, 0, 0, 0xCB});
+    const int other = o.external("callee");
+    o.record(0x9D, {0xC8, 1, 0x56, static_cast<std::uint8_t>(other)});
+    static_cast<void>(text);
+    const Bytes made = o.done();
+    CB_CHECK_EQ(file("format windows dll option packcode=0 ", {made, callee()}).relocations(1), "02000100ff000100");                    // by its entry
+    CB_CHECK_EQ(file("format windows dll option packcode=0, selectorfixups ", {made, callee()}).relocations(1), "0200010002000000");
+});
+
+// An export that the object asks for says how many words of parameters it has.
+CB_TEST("link.ne.the_parameters_of_an_export", [] {
+    Object o("a");
+    o.defines("callee", o.code("ONE", Bytes{0xCB}), 0);
+    Bytes words{0x80, 0xA0, 2, 5, 6};
+    for (const char c : std::string_view("callee")) words.push_back(static_cast<std::uint8_t>(c));
+    words.push_back(0);
+    o.record(0x88, words);
+    const Bytes made = o.done();
+    CB_CHECK_EQ(file("format windows dll ", {made}).table(0x04, 0x2C).substr(0, 16), "01ff2bcd3f010000");
+    CB_CHECK_EQ(file("format windows dll option upperexports ", {made}).table(0x04, 0x2C).substr(0, 16), "01ff03cd3f010000");           // (as LINK)
 });

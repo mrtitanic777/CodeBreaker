@@ -57,7 +57,7 @@ QualifiedType named_type(const TypeTable& types, const Expression* e) {
     if (const auto* const c = as<CastExpression>(e)) {
         if (c->is_written) return type;
         const QualifiedType inner = named_type(types, c->operand);
-        return c->cast == CastKind::LvalueToValue || inner.type == type.type ||
+        return c->cast == CastKind::LvalueToValue || are_same(inner.type, type.type) ||
                        (inner->is_integer() && type->is_integer() && number_rank(inner.type) >= 3 && number_rank(type.type) >= 3 &&
                         types.is_unsigned(inner.type) == types.is_unsigned(type.type))
                    ? inner
@@ -98,6 +98,20 @@ QualifiedType named_operand(const TypeTable& types, const Expression* e) {
 
 // The type of a value before the language made it larger.
 const Type* own_type(const Expression* e) { return behind_own_casts(e)->type.type; }
+
+// The type by which it has a sign or none beside another number (measured in C and C++ with 1.52c, 2.0 and 4.0): that before the promotion, for 32 bits
+// also behind a written cast to int, and in C++ two small numbers of `?:` are not made larger.
+const Type* type_with_sign(const Unit& unit, const Expression* e) {
+    e = behind_own_casts(e);
+    if (!unit.target.is_16())
+        for (const auto* c = as<CastExpression>(e); c != nullptr && c->type->kind == TypeKind::Int; c = as<CastExpression>(e)) e = behind_own_casts(c->operand);
+    if (const auto* const c = as<ConditionalExpression>(e); c != nullptr && c->then_was != nullptr && unit.target.is_cpp()) {
+        const Type *const a = c->then_was, *const b = c->otherwise_was;
+        const int x = number_rank(a), y = number_rank(b), of_int = number_rank(unit.types.basic(TypeKind::Int));
+        if (a->is_integer() && b->is_integer() && x < of_int && y < of_int) return x > y || (x == y && unit.types.is_unsigned(a)) ? a : b;
+    }
+    return e->type.type;
+}
 
 // Whether 1.52c works it out as a short number, for which it needs no conversion: an int is as long.
 bool is_short_to_16_bits(const Expression* e) {
@@ -193,9 +207,12 @@ void Warnings::of_conversion(const Expression* from, QualifiedType to, std::stri
 }
 
 void Warnings::of_signs(const Expression* left, const Expression* right, std::string_view sign, Position at) const {
-    // (as they are after the promotion; a constant is not looked at)
     if (as<IntegerExpression>(left) != nullptr || as<IntegerExpression>(right) != nullptr) return;
-    if (!left->type->is_integer() || !right->type->is_integer() || unit_.types.is_unsigned(left->type.type) == unit_.types.is_unsigned(right->type.type)) return;
+    if (!left->type->is_integer() || !right->type->is_integer()) return;
+    const auto is_unsigned = [&](const Type* t) { return unit_.types.is_unsigned(t); };
+    if (is_unsigned(left->type.type) == is_unsigned(right->type.type)) return;
+    const Expression* const with_sign = is_unsigned(left->type.type) ? right : left;
+    if (is_unsigned(type_with_sign(unit_, with_sign))) return;
     unit_.diagnostics.warning(at, 4018, 3, std::format("'{}' : signed/unsigned mismatch", sign));
 }
 

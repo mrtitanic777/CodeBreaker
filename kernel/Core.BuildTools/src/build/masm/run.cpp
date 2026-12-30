@@ -35,6 +35,7 @@ constexpr std::pair<int, std::string_view> kTexts[] = {
     {2009, "syntax error in expression"},
     {2013, "cannot override the segment this instruction needs"},
     {2015, "segment attribute cannot change : {}"},
+    {2016, "PTR needs a type before it"},
     {2022, "instruction operands must be the same size"},
     {2023, "instruction operand must have size"},
     {2025, "operand must be a relocatable expression"},
@@ -58,7 +59,7 @@ constexpr std::pair<int, std::string_view> kTexts[] = {
     {2059, "too many arguments"},
     {2060, "type is wrong size for register"},
     {2062, "invalid condition for .UNTILCXZ"},
-    {2063, "invalid group : {}"},
+    {2063, "ALIGN needs a power of 2 : {}"},
     {2066, "invalid number of repetitions"},
     {2070, "invalid instruction operands"},
     {2071, "initializer or operand too large for specified size"},
@@ -88,13 +89,16 @@ constexpr std::pair<int, std::string_view> kTexts[] = {
     {2144, "cannot nest procedures"},
     {2148, "invalid symbol type in expression : {}"},
     {2151, "invalid distance"},
+    {2145, "EXPORT must be FAR : {}"},
     {2154, "syntax error in control-flow directive"},
     {2157, "missing right parenthesis"},
     {2164, "structure value must be in brackets"},
-    {2189, "invalid alignment"},
+    {2189, "the segment is aligned less than that : {}"},
     {2190, "INVOKE requires prototype for procedure : {}"},
     {2199, "not supported in this object format : {}"},
+    {2214, "GROUP is not allowed with /coff"},
     {4006, "too many arguments in macro call"},
+    {4022, "with /coff the place where the program starts needs a name that begins with _ : {}"},
 };
 
 std::string text_of(const Message& m) {
@@ -151,7 +155,9 @@ std::uint32_t changed_at(const std::string& name) {
 struct Plan {
     Settings settings;
     std::vector<std::string> sources;
-    std::string object;
+    std::string object, listing;            // /Fo, /Fl
+    std::string warnings;
+    bool lists_first_pass = false, lists_times = false;     // /Sf, /Sc
     bool is_for_builds = false, only_checks = false, is_compile_only = false, is_quiet = false, warnings_are_errors = false, ignores_include = false;
     std::string refusal;
 };
@@ -209,6 +215,10 @@ Plan plan_of(std::vector<std::string> arguments) {
         if (o == "c") plan.is_compile_only = true;
         else if (o == "nologo") plan.is_quiet = true;
         else if (o.starts_with("Fo")) plan.object = o.size() > 2 ? std::string(o.substr(2)) : value(2);
+        else if (o.starts_with("Fl")) {
+            s.listing.is_made = true;
+            plan.listing = o.substr(2);
+        } else if (o == "FPi") s.is_emulated = true;
         else if (o.starts_with("D")) {
             const std::string one = value(1);
             const std::size_t equals = one.find('=');
@@ -221,6 +231,7 @@ Plan plan_of(std::vector<std::string> arguments) {
         else if (o == "Gc") s.language = Convention::Pascal;
         else if (o == "Gz") s.language = Convention::StdCall;
         else if (o == "Zd") s.has_lines = true;
+        else if (o == "Zi") s.has_lines = s.has_types = true;
         else if (o == "Zf") s.makes_all_public = true;
         else if (o == "Zm") s.is_510 = true;
         else if (o == "Zs") plan.only_checks = true;
@@ -233,9 +244,25 @@ Plan plan_of(std::vector<std::string> arguments) {
         else if (o.size() == 2 && o[0] == 'W' && o[1] >= '0' && o[1] <= '3') s.warning_level = o[1] - '0';
         else if (o == "X") plan.ignores_include = true;
         else if (o.starts_with("Ta")) plan.sources.push_back(value(2));
-        else if (o == "omf" || o.starts_with("H") || (o.starts_with("S") && o.size() <= 2)) continue;     // (what a listing shows; no listing is made)
+        else if (o == "coff" || o == "omf") s.is_coff = o == "coff";
+        else if (o == "Sa") s.listing.shows_all = true;
+        else if (o == "Sg") s.listing.shows_written = true;
+        else if (o == "Sx") s.listing.shows_skipped = true;
+        else if (o == "Sn") s.listing.has_names = false;
+        else if (o == "Sf") plan.lists_first_pass = true;
+        else if (o == "Sc") plan.lists_times = true;
+        else if (o.starts_with("St")) s.listing.title = value(2);
+        else if (o.starts_with("Ss")) s.listing.subtitle = value(2);
+        else if (o.starts_with("Sl") || o.starts_with("Sp")) {
+            const std::int64_t n = number_of(value(2), 10).value_or(-1);
+            const bool is_width = o[1] == 'l';
+            if (n == 0 || (n >= (is_width ? 60 : 10) && n <= 255)) (is_width ? s.listing.width : s.listing.length) = static_cast<unsigned>(n);
+            else plan.warnings += std::format("ASM : warning A4008: value not allowed, there is no limit : /{}\n", o.substr(0, 2));
+        } else if (o.starts_with("H")) continue;    // (how long outside names may be: ours have no limit)
         else refuse(a);
     }
+    if (s.listing.is_made && plan.lists_first_pass) refuse("/Sf");
+    if (s.listing.is_made && plan.lists_times) refuse("/Sc");
     return plan;
 }
 
@@ -259,6 +286,7 @@ Result assemble(const std::vector<std::string>& arguments, const Environment& en
     if (!plan.refusal.empty()) return fail("A1013: not supported : " + plan.refusal);
     if (plan.sources.empty()) return fail("A1017: missing source filename");
     if (!plan.is_compile_only && !plan.only_checks) return fail("A1013: not supported : linking (give /c, then use the linker)");
+    result.out += plan.warnings;
     if (!plan.ignores_include)
         if (const auto folders = environment("INCLUDE"))
             for (std::string_view rest = *folders; !rest.empty();) {
@@ -274,20 +302,37 @@ Result assemble(const std::vector<std::string>& arguments, const Environment& en
         Settings settings = plan.settings;
         settings.source_name = name;
         const int level = settings.warning_level;
+        const bool is_coff = settings.is_coff;
         Assembler assembler(std::move(settings), read_file);
         bool is_right = assembler.assemble(*text);
         result.out += assembler.output();
+        const auto as_line = [](const Message& m) {
+            const std::string_view how = m.number < 2000 ? "fatal error" : m.is_error() ? "error" : "warning";
+            const std::string where = m.line == 0 ? m.file : std::format("{}({})", m.file, m.line);
+            return std::format("{} : {} A{}: {}", where, how, m.number, text_of(m));
+        };
         for (const Message& m : assembler.messages()) {
             if (!m.is_error() && level == 0) continue;
             if (!m.is_error() && plan.warnings_are_errors) is_right = false;
-            const std::string_view how = m.number < 2000 ? "fatal error" : m.is_error() ? "error" : "warning";
             // (our builds look for the line and the word, and count the errors)
             if (plan.is_for_builds) result.err += std::format("{}({}): {}! {}{}: {}\n", m.file, m.line, m.is_error() ? "Error" : "Warning", m.is_error() ? 'E' : 'W', m.number, text_of(m));
-            else if (m.line == 0) result.out += std::format("{} : {} A{}: {}\n", m.file, how, m.number, text_of(m));
-            else result.out += std::format("{}({}) : {} A{}: {}\n", m.file, m.line, how, m.number, text_of(m));
+            else result.out += as_line(m) + "\n";
         }
-        std::string object = plan.object;
-        if (object.empty() || object.ends_with('\\') || object.ends_with('/')) object += std::filesystem::path(name).filename().replace_extension(".obj").string();
+        // A file that is made has the source's name, unless it was given another.
+        const auto made_name = [&](const std::string& given, const char* extension) {
+            const bool is_folder = given.empty() || given.ends_with('\\') || given.ends_with('/');
+            return is_folder ? given + std::filesystem::path(name).filename().replace_extension(extension).string() : given;
+        };
+        if (plan.settings.listing.is_made) {
+            const sys::LocalTime now = sys::local_time();
+            const Listing::Heading heading{.program = "CodeBreaker's assembler",
+                                           .when = std::format("{:02}/{:02}/{:02} {:02}:{:02}:{:02}", now.month, now.day, now.year % 100, now.hour, now.minute, now.second),
+                                           .source = name};
+            const std::string listing = assembler.listing(heading, as_line);
+            const std::string file = made_name(plan.listing, ".lst");
+            if (!write_file(file, std::span(reinterpret_cast<const std::uint8_t*>(listing.data()), listing.size()))) return fail("A1000: cannot open file : " + file);
+        }
+        const std::string object = made_name(plan.object, ".obj");
         if (!is_right) {
             std::error_code ignored;            // (an object of an earlier run is not taken for this one's)
             if (!plan.only_checks) std::filesystem::remove(fs::from_text(tool_folder::resolve(object.c_str())), ignored);
@@ -300,7 +345,8 @@ Result assemble(const std::vector<std::string>& arguments, const Environment& en
             sources.push_back({full_name(name), changed_at(name)});
             for (const std::string& one : assembler.included()) sources.push_back({full_name(one), changed_at(one)});
         }
-        const std::vector<std::uint8_t> bytes = assembler.object_file(plan.is_for_builds ? full_name(name) : name, sources);
+        if (!is_coff) assembler.add_debug_segments(object);
+        const std::vector<std::uint8_t> bytes = is_coff ? assembler.coff_file(name, object) : assembler.object_file(plan.is_for_builds ? full_name(name) : name, sources);
         if (!write_file(object, bytes)) return fail("A1000: cannot open file : " + object);
     }
     return result;

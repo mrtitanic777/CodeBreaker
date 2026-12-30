@@ -16,9 +16,13 @@ bool is_unsigned_kind(TypeKind k) {
     }
 }
 
+// (as they are written, too)
+bool is_one(QualifiedType a, QualifiedType b) { return a.type == b.type && a.qualifiers == b.qualifiers; }
+bool are_one(const std::vector<QualifiedType>& a, const std::vector<QualifiedType>& b) { return std::ranges::equal(a, b, is_one); }
+
 bool same(const FunctionType& a, const FunctionType& b) {
-    return a.result == b.result && a.parameters == b.parameters && a.has_prototype == b.has_prototype && a.variadic == b.variadic && a.convention == b.convention && a.distance == b.distance && a.is_interrupt == b.is_interrupt &&
-           a.of_this == b.of_this && a.throws_listed == b.throws_listed && a.throws == b.throws && a.rules == b.rules && a.record_as_in_c == b.record_as_in_c;
+    return is_one(a.result, b.result) && are_one(a.parameters, b.parameters) && are_one(a.written, b.written) && a.has_prototype == b.has_prototype && a.variadic == b.variadic && a.convention == b.convention && a.distance == b.distance && a.is_interrupt == b.is_interrupt &&
+           a.of_this == b.of_this && a.throws_listed == b.throws_listed && are_one(a.throws, b.throws) && a.rules == b.rules && a.record_as_in_c == b.record_as_in_c;
 }
 
 const char* name_of(TypeKind k) {
@@ -221,6 +225,8 @@ TypeTable::QualifiedKey TypeTable::key(QualifiedType t) const {
 
 namespace {
 
+QualifiedType itself(QualifiedType t) { return {t.type->itself(), t.qualifiers}; }
+
 // What leads to an object of `class _far C` is far when nothing else is written.
 QualifiedType as_led_to(QualifiedType to) {
     if (const auto* c = as<ClassType>(to.type); c != nullptr && to.qualifiers.distance == Distance::Default) to.qualifiers.distance = c->declaration->distance;
@@ -232,14 +238,20 @@ QualifiedType as_led_to(QualifiedType to) {
 const PointerType* TypeTable::pointer_to(QualifiedType to) {
     to = as_led_to(to);
     const PointerType*& known = pointers_[key(to)];
-    if (known == nullptr) known = arena_.make<PointerType>(to);
-    return known;
+    if (known != nullptr) return known;
+    auto* const made = arena_.make<PointerType>(to);
+    known = made;
+    if (to->plain != nullptr) made->plain = pointer_to(itself(to));
+    return made;
 }
 const ReferenceType* TypeTable::reference_to(QualifiedType to) {
     to = as_led_to(to);
     const ReferenceType*& known = references_[key(to)];
-    if (known == nullptr) known = arena_.make<ReferenceType>(to);
-    return known;
+    if (known != nullptr) return known;
+    auto* const made = arena_.make<ReferenceType>(to);
+    known = made;
+    if (to->plain != nullptr) made->plain = reference_to(itself(to));
+    return made;
 }
 // The first pointer to a member of a class fixes how all of them are made; a pragma after it changes nothing.
 void TypeTable::settle(ClassDeclaration& c) const {
@@ -256,21 +268,42 @@ const MemberPointerType* TypeTable::member_pointer(const Type* of, QualifiedType
     // (Visual C++ 4.0 waits until it asks for the size of one)
     if (const auto* c = as<ClassType>(of); c != nullptr && target_.version < 1000) settle(*c->declaration);
     const MemberPointerType*& known = member_pointers_[{of, key(to)}];
-    if (known == nullptr) known = arena_.make<MemberPointerType>(of, to);
-    return known;
+    if (known != nullptr) return known;
+    auto* const made = arena_.make<MemberPointerType>(of, to);
+    known = made;
+    if (to->plain != nullptr) made->plain = member_pointer(of, itself(to));
+    return made;
 }
 const ArrayType* TypeTable::array_of(QualifiedType element, std::optional<std::uint32_t> count, const Expression* bound) {
     if (bound != nullptr) return arena_.make<ArrayType>(element, count, bound);     // (each is its own)
     const ArrayType*& known = arrays_[{key(element), count ? static_cast<std::int64_t>(*count) : -1}];
-    if (known == nullptr) known = arena_.make<ArrayType>(element, count);
-    return known;
+    if (known != nullptr) return known;
+    auto* const made = arena_.make<ArrayType>(element, count);
+    known = made;
+    if (element->plain != nullptr) made->plain = array_of(itself(element), count);
+    return made;
 }
 const FunctionType* TypeTable::function(const FunctionType& like) {
+    if (!like.written.empty() && are_one(like.written, like.parameters)) {      // (nothing is written that the type does not say)
+        FunctionType shorter = like;
+        shorter.written.clear();
+        return function(shorter);
+    }
     const auto [first, last] = functions_.equal_range(like.result.type);
     for (auto it = first; it != last; ++it)
         if (same(*it->second, like)) return it->second;
-    const FunctionType* const made = arena_.make<FunctionType>(like);
+    auto* const made = arena_.make<FunctionType>(like);
+    made->plain = nullptr;
     functions_.emplace(like.result.type, made);
+    const auto has_plain = [](QualifiedType t) { return t->plain != nullptr; };
+    if (has_plain(like.result) || !like.written.empty() || std::ranges::any_of(like.parameters, has_plain) || std::ranges::any_of(like.throws, has_plain)) {
+        FunctionType plain = like;
+        plain.result = itself(like.result);
+        plain.written.clear();
+        std::ranges::transform(like.parameters, plain.parameters.begin(), itself);
+        std::ranges::transform(like.throws, plain.throws.begin(), itself);
+        made->plain = function(plain);
+    }
     return made;
 }
 const ClassType* TypeTable::class_type(ClassDeclaration* declaration) {

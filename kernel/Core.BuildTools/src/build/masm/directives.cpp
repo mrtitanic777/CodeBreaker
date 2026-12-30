@@ -39,6 +39,7 @@ int assumed_place(int reg) {
 
 Assembler::Assembler(Settings settings, FileReader read_file)
     : settings_(std::move(settings)), read_file_(std::move(read_file)), encoder_(std::make_unique<InstructionEncoder>()) {
+    if (settings_.listing.is_made) listing_.emplace(settings_.listing);
     const auto add = [&](std::string_view name, Type::Kind kind, std::uint32_t size, Distance distance = Distance::None) {
         auto type = std::make_unique<Type>();
         type->kind = kind;
@@ -62,12 +63,14 @@ Assembler::~Assembler() = default;
 void Assembler::one_pass(const std::vector<std::string>& lines) {
     has_ended_ = false;
     source_ = nullptr;
+    if (listing_) listing_->begin();
     conditions_.clear();
     comment_until_ = 0;
     segment_ = nullptr;
     open_.clear();
     externals_.clear();
     publics_.clear();
+    exports_.clear();
     assumed_ = {};
     assumed_types_.clear();
     radix_ = 10;
@@ -82,17 +85,21 @@ void Assembler::one_pass(const std::vector<std::string>& lines) {
     open_types_.clear();
     jumps_ = 0;
     pieces_.clear();
+    code_ranges_.clear();
+    is_run_open_ = false;
     open_piece_.reset();
     open_data_.reset();
     entry_.reset();
     has_ljmp_ = is_scoped_ = true;
     has_old_structures_ = has_old_macros_ = settings_.is_510;
+    is_emulated_ = settings_.is_emulated;
     has_no_prologue_ = has_no_epilogue_ = offsets_of_segment_ = are_offsets_flat_ = are_procedures_private_ = false;
     usual_width_.reset();
     no_keywords_.clear();
     letters_ = settings_.letters;
     earlier_types_ = std::exchange(types_, {});
     pointers_.clear();
+    later_targets_.clear();
     encoder_->set_processor(cpu_, true);
     encoder_->set_waits(true);
     for (const auto& s : segments_) {
@@ -100,6 +107,7 @@ void Assembler::one_pass(const std::vector<std::string>& lines) {
         s->bytes.clear();
         s->is_written.clear();
         s->is_instruction.clear();
+        s->is_written_twice = false;
         s->fixups.clear();
         s->lines.clear();
         s->group = nullptr;
@@ -121,6 +129,8 @@ void Assembler::one_pass(const std::vector<std::string>& lines) {
     play(source);
     end_piece();
     end_data();
+    end_run();
+    for (const auto& [pointer, name] : later_targets_) pointer->target = type_named(name);
     if (procedure_) report({1010, procedure_->name});
     if (!open_types_.empty()) report({1010, open_types_.back().type->name});
     if (!blocks_.empty()) report({1010, ".if"});
@@ -168,6 +178,7 @@ void Assembler::define_label(std::string_view name, const Type* type, std::uint3
     }
     const bool was_soft = s.is_soft && s.pass == pass_;
     if (s.kind != Symbol::Kind::Label || s.segment != &in || s.value != in.at || !are_alike(s.type, type) || s.count != count) has_moved_ = true;
+    if (listing_) listing_->defined(key(name));
     s.kind = Symbol::Kind::Label;
     s.is_soft = false;
     s.name = std::string(name);
@@ -188,6 +199,7 @@ void Assembler::define_number(std::string_view name, std::int64_t value, bool is
     if (s.pass == pass_ && s.kind != Symbol::Kind::None && s.kind != Symbol::Kind::Number && !s.is_soft) throw Fault{2005, std::string(name)};
     if (s.pass == pass_ && s.kind == Symbol::Kind::Number && !s.is_changeable && s.value != value) throw Fault{2005, std::string(name)};
     if (!is_changeable && (s.kind != Symbol::Kind::Number || s.value != value)) has_moved_ = true;
+    if (listing_) listing_->defined(key(name));
     s.kind = Symbol::Kind::Number;
     s.name = std::string(name);
     s.pass = pass_;
@@ -205,16 +217,25 @@ void Assembler::define_value(const std::string& name, const Value& v, bool is_ch
         return;
     }
     if (v.kind != Value::Kind::Address || v.segment == nullptr || v.has_registers() || v.is_segment_itself || v.external != nullptr) throw Fault{2026, ""};
+    Symbol& s = symbol(name);
+    const bool had_moved = has_moved_;
+    if (is_changeable && s.is_changeable && s.pass == pass_) {      // given again with `=`
+        s.kind = Symbol::Kind::None;
+        s.is_changed = true;
+    }
     Segment* const now = std::exchange(segment_, v.segment);
     const std::uint32_t at = std::exchange(v.segment->at, static_cast<std::uint32_t>(v.number));
     define_label(name, v.type, 1, false);
     v.segment->at = at;
     segment_ = now;
+    s.is_changeable = is_changeable;
+    if (s.is_changed) has_moved_ = had_moved;                       // (its values differ in every pass)
 }
 
 void Assembler::define_text(std::string_view name, std::string text) {
     Symbol& s = symbol(name);
     if (s.pass == pass_ && s.kind != Symbol::Kind::None && s.kind != Symbol::Kind::Text) throw Fault{2005, std::string(name)};
+    if (listing_) listing_->defined(key(name));
     s.kind = Symbol::Kind::Text;
     s.name = std::string(name);
     s.pass = pass_;
@@ -231,7 +252,9 @@ std::string Assembler::written_name(const Symbol& s) const {
     if (letters_ == Settings::Case::Capitals) name = in_capitals(name);
     switch (s.convention) {
     case Convention::C: return "_" + name;
-    case Convention::StdCall: return std::format("_{}@{}", name, s.parameter_bytes);
+    case Convention::StdCall:               // (what is said to be a procedure has its arguments' size behind it)
+        if (!settings_.is_for_builds && !s.is_procedure && s.prototype == nullptr) return "_" + name;
+        return std::format("_{}@{}", name, s.parameter_bytes);
     case Convention::Pascal: case Convention::Fortran: case Convention::Basic: return in_capitals(name);
     default: return name;
     }
@@ -290,12 +313,14 @@ Group& Assembler::group_named(const std::string& name) {
 }
 
 void Assembler::open_segment(Segment& s) {
+    end_run();
     open_.push_back(&s);
     segment_ = &s;
     encoder_->set_width(s.is_32);
 }
 
 void Assembler::close_segment() {
+    end_run();
     open_.pop_back();
     segment_ = open_.empty() ? nullptr : open_.back();
     if (segment_ != nullptr) encoder_->set_width(segment_->is_32);
@@ -384,7 +409,7 @@ void Assembler::simple_segment(std::string_view directive, Cursor& c) {
         Segment* const s = go_to("STACK", "STACK", Combine::Stack, model_ == Model::Flat ? 2 : 4, !is_stack_far_);
         open_segment(*s);
         s->at = s->size;
-        if (s->size == 0) put_nothing(static_cast<std::uint32_t>(size));
+        if (s->size == 0 && !settings_.is_coff) put_nothing(static_cast<std::uint32_t>(size));      // (with /coff the linker is told how large it is)
         close_segment();
         return;
     }
@@ -520,7 +545,7 @@ int Assembler::override_of(const Value& v) {
 }
 
 void Assembler::align(std::uint32_t to) {
-    if (to == 0 || (to & (to - 1)) != 0) throw Fault{2063, ""};
+    if (to == 0 || (to & (to - 1)) != 0) throw Fault{2063, std::to_string(to)};
     Segment& s = here();
     if (to > 1u << s.alignment && !s.is_absolute) throw Fault{2189, std::to_string(to)};
     std::uint32_t left = (to - s.at % to) % to;
@@ -537,7 +562,9 @@ void Assembler::origin(Cursor& c) {
     const Value v = expression(c);
     Segment& s = here();
     if (v.segment != nullptr && v.segment != &s && !v.is_unknown) throw Fault{2047, ""};
-    s.at = static_cast<std::uint32_t>(v.number) & (s.is_32 ? 0xFFFFFFFFu : 0xFFFFu);
+    // (ML begins at 0 again without a word: what is written there would lie over the first instructions)
+    if (v.number > 0 && is_beyond(s, static_cast<std::size_t>(v.number))) throw Fault{2103, s.name};
+    s.at = static_cast<std::uint32_t>(v.number) & (s.is_32 || v.number > 0 ? 0xFFFFFFFFu : 0xFFFFu);
     s.size = std::max(s.size, s.at);
 }
 
@@ -587,6 +614,8 @@ void Assembler::externals(Cursor& c, std::string_view directive) {
     do {
         Convention language = language_;
         takes_language(c, language);
+        Distance distance = Distance::None;
+        if (directive == "comm") takes_distance(c, distance);
         const Word w = c.take();
         if (w.kind != Word::Kind::Name) throw Fault{2008, w.text};
         std::string second;
@@ -595,12 +624,9 @@ void Assembler::externals(Cursor& c, std::string_view directive) {
             if (!c.take_mark(")")) throw Fault{2157, ""};
         }
         if (directive == "comm") {
-            Distance distance = Distance::None;
-            takes_distance(c, distance);
-            const std::string name = w.kind == Word::Kind::Name && distance != Distance::None && c.peek().kind == Word::Kind::Name && !c.is_mark(":") ? c.take().text : w.text;
-            Symbol& s = symbol(name);
+            Symbol& s = symbol(w.text);
             if (!c.take_mark(":")) throw Fault{2008, c.peek().text};
-            s.name = name;
+            s.name = w.text;
             const Type* const type = take_type(c);
             if (type == nullptr) throw Fault{2008, c.peek().text};
             s.kind = Symbol::Kind::Common;
@@ -614,6 +640,19 @@ void Assembler::externals(Cursor& c, std::string_view directive) {
             continue;
         }
         if (!c.take_mark(":")) throw Fault{2008, c.peek().text};
+        if (c.take_name("proto")) {
+            // (a prototype, and all that follows are its arguments)
+            const Convention usual = std::exchange(language_, language);
+            prototype_statement(w.text, c);
+            language_ = usual;
+            Symbol& s = symbol(w.text);
+            if (!is_soft && s.kind == Symbol::Kind::External) {
+                use_external(s);
+                s.is_soft = false;
+                s.second = second;
+            }
+            continue;
+        }
         const Type* type = nullptr;
         bool is_number = false;
         if (c.take_name("abs")) is_number = true;
@@ -705,7 +744,7 @@ void Assembler::option(Cursor& c, const std::string&) {
             while (!c.is_end() && !c.take_mark(">")) no_keywords_.insert(c.take().small);
         } else if (name == "m510" || name == "oldmacros" || name == "oldstructs" || name == "expr16" || name == "expr32" || name == "emulator" || name == "noemulator" ||
                    name == "readonly" || name == "noreadonly" || name == "nom510" || name == "nooldmacros" || name == "nooldstructs" || name == "nosignextend" || name == "setif2") {
-            if (name == "emulator") throw Fault{2199, "EMULATOR"};
+            if (name == "emulator" || name == "noemulator") is_emulated_ = name == "emulator";
             if (name == "m510" || name == "nom510") {
                 is_scoped_ = name != "m510";
                 has_old_structures_ = has_old_macros_ = name == "m510";
@@ -724,9 +763,12 @@ bool Assembler::directive(const std::string& line, Cursor& c) {
     if (c.peek().kind != Word::Kind::Name) return false;
     const std::string name = c.peek().small;
     // (a name of the source's own that is called like one: `name proc`, `page equ`)
-    if (is_among(kSaidOnly, std::string_view(name))) return true;
-    if (no_keywords_.contains(name)) return false;
     const std::string_view rest = trimmed(std::string_view(line).substr(c.peek().end));
+    if (is_among(kSaidOnly, std::string_view(name))) {
+        if (listing_) listing_directive(name, rest);
+        return true;
+    }
+    if (no_keywords_.contains(name)) return false;
     const auto done = [&] {
         if (!c.is_end()) throw Fault{2008, c.peek().text};
         return true;
@@ -744,7 +786,9 @@ bool Assembler::directive(const std::string& line, Cursor& c) {
         if (is_among(kSimpleSegments, std::string_view(name))) {
             std::string full = name;
             if ((name == ".data" || name == ".fardata") && c.take_mark("?")) full += '?';
+            const Listing::Silence silence(full == ".stack" ? told() : nullptr);
             simple_segment(full, c);
+            list_place();
             return done();
         }
         if (name == ".model") {
@@ -836,6 +880,12 @@ bool Assembler::directive(const std::string& line, Cursor& c) {
     if (name == "end") {
         c.take();
         if (!c.is_end()) entry_ = operand(c);
+        if (settings_.is_coff && entry_ && entry_->symbol != nullptr) {
+            // (the linker sees its name)
+            Symbol& start = symbol(entry_->symbol->name);
+            if (start.convention == Convention::None) start.convention = language_;
+            if (!written_name(start).starts_with('_')) warn(4022, start.name);
+        }
         has_ended_ = true;
         if (procedure_) {
             const std::string open = procedure_->name;
@@ -867,6 +917,7 @@ bool Assembler::directive(const std::string& line, Cursor& c) {
     }
     if (name == "align" || name == "even") {
         c.take();
+        const Listing::Silence silence(told());
         align(name == "even" ? 2 : c.is_end() ? 1u << here().alignment : static_cast<std::uint32_t>(number(c)));
         return done();
     }
@@ -931,15 +982,20 @@ bool Assembler::named_directive(const std::string& line, Cursor& c) {
     if (how == "segment") {
         c.at += 2;
         segment_statement(name, c);
+        list_place();
         return done();
     }
     if (how == "ends") {
         c.at += 2;
         if (open_.empty() || !same_name(open_.back()->name, name)) throw Fault{1010, name};
+        const Segment& closed = *open_.back();
         close_segment();
+        if (segment_ != nullptr) list_place();
+        else if (listing_) listing_->place(closed.at, are_places_wide());
         return done();
     }
     if (how == "group") {
+        if (settings_.is_coff) throw Fault{2214, ""};
         c.at += 2;
         Group& g = group_named(name);
         do {
@@ -954,10 +1010,12 @@ bool Assembler::named_directive(const std::string& line, Cursor& c) {
     if (how == "proc") {
         c.at += 2;
         procedure_statement(name, c);
+        list_place();
         return done();
     }
     if (how == "endp") {
         c.at += 2;
+        list_place();
         end_procedure(name);
         return done();
     }
@@ -972,6 +1030,7 @@ bool Assembler::named_directive(const std::string& line, Cursor& c) {
         if (type == nullptr) throw Fault{2008, c.peek().text};
         if (type->kind == Type::Kind::Code && type->name == "proc") type = is_far(usual_distance()) ? &kFar : &kNear;
         define_label(name == "@@" ? "@@" + std::to_string(++unnamed_) : name, type, 1, false);
+        list_place();
         return done();
     }
     if (how == "struc" || how == "struct" || how == "union") {
@@ -1024,6 +1083,7 @@ bool Assembler::named_directive(const std::string& line, Cursor& c) {
 void Assembler::warn(int number, const std::string& about) {
     const std::string file = known_text("@filecur").value_or(settings_.source_name);
     messages_.push_back({file, source_ != nullptr ? source_->line : 0, number, about});
+    if (listing_) listing_->message(messages_.size() - 1);
 }
 
 void Assembler::report(const Fault& f) {
@@ -1036,6 +1096,7 @@ void Assembler::report(const Fault& f) {
         break;
     }
     messages_.push_back({file, line, f.number, f.about});
+    if (listing_) listing_->message(messages_.size() - 1);
 }
 
 }  // namespace cb::build::own_masm

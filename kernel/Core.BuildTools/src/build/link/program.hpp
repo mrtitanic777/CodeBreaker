@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "build/link/library.hpp"
@@ -30,7 +31,7 @@ struct Symbol {
     std::vector<std::size_t> users;                     // the modules that ask for it, each once
     bool is_wanted = false;                             // the directives ask for it: the start, an export
     bool may_be_common = false;                         // a module has it as a variable that any may define
-    bool can_wait = false;                              // it is looked for in the libraries when nothing else is missing
+    bool is_reached = false;                            // something that is in the program refers to it (of COFF objects)
     bool has_stand_in = false;                          // a module says what to take when nothing defines it
 
     bool is_missing() const { return !place && import == nullptr; }
@@ -54,8 +55,11 @@ struct CombinedSegment {
 
 // What the loader knows as one segment.
 struct LoadedSegment {
+    std::string name;                                   // of a section of a COFF program
     std::vector<std::size_t> combined;
     std::uint32_t size = 0, stored = 0;
+    std::uint32_t address = 0;                          // of flat programs: from the base on
+    std::uint32_t section_flags = 0;                    // of a COFF program
     std::uint32_t stack = 0;                            // so much of `size` is the stack, whose room the loader of Windows makes
     bool is_code = false, is_32 = false;
     SegmentTraits traits;
@@ -77,18 +81,41 @@ public:
     const std::vector<ObjectModule>& modules() const { return modules_; }
     const std::vector<CombinedSegment>& segments() const { return segments_; }
     const std::vector<LoadedSegment>& loaded() const { return loaded_; }
+    // Where the first of them stands in a program for Windows NT: behind the headers, that may be large.
+    std::uint32_t first_address() const { return first_address_; }
+    std::size_t section_count() const { return section_count_; }                        // of a COFF program, with those that were left out
+    void begin_at(std::uint32_t address);
+
+    // In a program for DOS or a raw image: the place in memory from the program's beginning on, and the paragraphs that a segment register holds for a
+    // loaded segment and for a module's segment.
+    std::uint32_t linear(const Location& at) const;
+    std::uint16_t paragraph(std::size_t loaded) const;
+    const CombinedSegment& combined(std::size_t module, std::size_t segment) const { return segments_[placed_[module][segment]->segment]; }
+    std::uint16_t paragraph(std::size_t module, std::size_t segment) const;
+    struct Stack {
+        std::uint16_t segment = 0, end = 0;
+    };
+    std::optional<Stack> stack() const;
     const std::map<std::string, Symbol>& symbols() const { return symbols_; }
 
     const Symbol* symbol(const std::string& name) const;
     // The symbol that an external of a module is.
     const Symbol& external(std::size_t module, std::size_t index) const { return *externals_[module][index]; }
 
+    std::optional<Location> start() const;
+    bool is_driver() const { return plan_.format == Format::WindowsDriver; }
+    bool is_for_dos() const { return plan_.format == Format::Dos || plan_.format == Format::DosCom || plan_.format == Format::RawBinary; }
+    // All of it is one space of 32 bits.
+    bool is_flat() const { return plan_.format == Format::Nt || plan_.format == Format::NtLibrary; }
     std::optional<Location> location(const Symbol& symbol) const;                      // none: imported, not defined, or a number
     Location location(std::size_t module, std::size_t segment, std::uint32_t offset) const;
     // One of the variables that no module defined and several may have asked for.
     bool is_common(const Symbol& symbol) const { return symbol.place && symbol.place->module == commons_; }
+    // The module of our own with the tables of imports.
+    bool is_imports(std::size_t module) const { return module == imports_; }
     // It was left out, for another module has it as well or because nothing asks for it.
     bool is_left_out(std::size_t module, std::size_t segment) const { return !placed_[module][segment]; }
+    bool is_double(std::size_t module, std::size_t segment) const { return doubles_.contains({module, segment}); }
     std::uint32_t stack_size() const { return stack_size_; }
     bool has_stack() const { return has_stack_; }                                      // a module has a segment for it, or its size was said
     std::optional<std::size_t> group(const std::string& name) const;                   // its loaded segment
@@ -96,36 +123,50 @@ public:
     std::vector<const Symbol*> undefined() const;
 
 private:
+    void link_sections(Libraries& libraries);
     std::string key(const std::string& name) const;
     void define(std::size_t module);
     void define(const Alias& alias);
     Symbol& asked(const std::string& name);
     void ask(std::size_t module);
     void bring(ObjectModule module, Libraries& libraries);
+    void take_wishes_of(std::size_t module);
     void take_libraries_of(std::size_t module, Libraries& libraries);
     bool take_once(std::size_t library, Libraries& libraries);
+    bool take_wave(std::size_t library, Libraries& libraries);
     void resolve(Libraries& libraries);
-    void sort_library_modules();
     void take_stand_ins();
     void leave_out_unused();
     void make_commons();
+    void resolve_in_turn(Libraries& libraries);
+    void leave_out_unreached();
+    void make_common_section();
+    void name_exports();
+    bool find_export(PlannedExport& e) const;
+    void check_first_functions() const;
+    std::string merged_into(const std::string& section) const;
+    void make_sections();
+    void sort_imports(CombinedSegment& segment);
+    void find_asked_sections();
+    void place_parts(CombinedSegment& segment, std::uint32_t begin);
+    void make_imports();
     void combine();
     void combine(std::size_t module, std::size_t segment);
     void put_in_order();
     void load();
+    void load_for_dos();
+    void name_ends_of_data();
 
     Plan plan_;
     Say say_;
     std::vector<ObjectModule> modules_;
     std::map<std::string, Symbol> symbols_;             // by key()
-    struct Taken {
-        std::size_t round = 0, library = 0, number = 0;                         // (the number in the library)
-        auto operator<=>(const Taken&) const = default;
-    };
-    std::vector<Taken> taken_from_;                     // of the modules behind those given
-    std::size_t round_ = 0;
+    std::set<std::pair<std::size_t, std::size_t>> taken_;                       // library and number: what take_wave() has brought
+    std::vector<Symbol*> asked_in_turn_;                // each symbol once, in the order in which they were asked for
+    std::vector<std::size_t> source_;                   // of each module: 0 for the objects given, else the number of the library from 1 on
     std::map<std::string, std::string> aliases_;        // by key(): the other name
     std::vector<std::unique_ptr<Symbol>> local_;
+    std::vector<std::pair<std::size_t, Symbol*>> asked_sections_;               // a module, and the section of its name that it asks for
     std::vector<std::vector<Symbol*>> externals_;       // by module
     std::vector<CombinedSegment> segments_;
     struct Placed {
@@ -133,9 +174,12 @@ private:
     };
     std::vector<std::vector<std::optional<Placed>>> placed_;                    // by module and segment
     std::set<std::pair<std::size_t, std::size_t>> left_out_;                    // module and segment
+    std::set<std::pair<std::size_t, std::size_t>> doubles_;                     // those of them that another module has as well
+    std::optional<std::size_t> imports_;                // as well
+    std::size_t section_count_ = 0;
     std::optional<std::size_t> commons_;                // the module of our own that has them
     std::vector<LoadedSegment> loaded_;
-    std::uint32_t stack_size_ = 0;
+    std::uint32_t stack_size_ = 0, first_address_ = 0;
     bool has_stack_ = false;
 };
 

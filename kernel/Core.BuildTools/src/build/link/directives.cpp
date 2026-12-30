@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "build/link/fault.hpp"
+#include "build/link/library.hpp"
 
 namespace cb::build::linking {
 namespace {
@@ -53,6 +54,7 @@ private:
         while (at_ < text_.size()) {
             if (text_[at_] == '#') at_ = std::min(text_.find('\n', at_), text_.size());
             else if (is_blank(text_[at_])) ++at_;
+            else if (text_[at_] == '^' && (at_ + 1 == text_.size() || is_blank(text_[at_ + 1]))) ++at_;       // (the line goes on)
             else break;
         }
     }
@@ -135,6 +137,7 @@ private:
             {{"format", 4}, &Directives::format},      {{"name", 1}, &Directives::name},           {{"file", 1}, &Directives::file},       {{"library", 1}, &Directives::library},
             {{"libpath", 4}, &Directives::libpath},    {{"option", 2}, &Directives::options},      {{"import", 3}, &Directives::import},   {{"export", 3}, &Directives::exported},
             {{"segment", 3}, &Directives::segment},    {{"order", 3}, &Directives::order},         {{"disable", 4}, &Directives::disable},
+            {{"debug", 1}, &Directives::debug},        {{"runtime", 2}, &Directives::runtime},    {{"commit", 3}, &Directives::commit},       {{"system", 2}, &Directives::system},
             {{"alias", 2}, &Directives::alias}, {{"libfile", 4}, &Directives::first_file}, {{"optlib", 3}, &Directives::library}, {{"sort", 3}, &Directives::sort},
             {{"reference", 3}, &Directives::reference}, {{"path", 1}, &Directives::one_word}, {{"language", 4}, &Directives::one_word}, {{"modtrace", 4}, &Directives::names_only},
             {{"symtrace", 4}, &Directives::names_only}, {{"modfile", 4}, &Directives::names_only},
@@ -149,9 +152,14 @@ private:
         } else if (is(said, {"raw", 3}) && takes({"bin", 3})) {
             plan_.format = Format::RawBinary;
         } else if (is(said, {"windows", 3})) {
-            if (takes({"nt", 2})) plan_.format = takes({"dll", 3}) ? Format::NtLibrary : Format::Nt;
-            else if (takes({"vxd", 3})) plan_.format = Format::WindowsDriver;
-            else plan_.format = takes({"dll", 3}) ? Format::WindowsLibrary : Format::Windows;
+            if (takes({"nt", 2})) return format_nt();
+            if (takes({"vxd", 3})) {
+                plan_.format = Format::WindowsDriver;
+                if (takes({"dynamic", 3})) plan_.is_dynamic_driver = true;
+                else if (takes({"static", 4})) plan_.is_dynamic_driver = false;
+                return;
+            }
+            plan_.format = takes({"dll", 3}) ? Format::WindowsLibrary : Format::Windows;
             if (plan_.format == Format::WindowsLibrary && takes({"initinstance", 5})) plan_.starts_each_instance = true;
             else if (plan_.format == Format::WindowsLibrary) takes({"initglobal", 5});
             if (plan_.format == Format::Windows && takes({"memory", 3})) plan_.runs_in_protected_mode = true;
@@ -159,6 +167,36 @@ private:
         } else {
             throw Fault(fault::kNotSupported, "this linker does not know the format " + said);
         }
+    }
+    void format_nt() {
+        plan_.format = takes({"dll", 3}) ? Format::NtLibrary : Format::Nt;
+        if (plan_.format != Format::NtLibrary) return;
+        for (;;) {
+            if (takes({"initinstance", 5})) plan_.starts_each_instance = true;
+            else if (takes({"terminstance", 5})) plan_.ends_each_instance = true;
+            else if (takes({"initthread", 5})) plan_.starts_each_thread = true;
+            else if (takes({"termthread", 5})) plan_.ends_each_thread = true;
+            else if (!takes({"initglobal", 5}) && !takes({"termglobal", 5})) break;
+        }
+    }
+    // The short names of what is linked most.
+    void system() {
+        struct System {
+            std::string_view name, directives;
+        };
+        static constexpr System kAll[] = {
+            {"nt", "runtime console=4.0 format windows nt"},
+            {"nt_win", "runtime windows=4.0 format windows nt"},
+            {"win95", "runtime windows=4.0 format windows nt"},
+            {"nt_dll", "runtime windows=4.0 format windows nt dll"},
+            {"win_vxd", "format windows vxd"},
+            {"windows", "option nocaseexact, stack=8k, heapsize=1k, osname='Windows 16-bit' format windows"},
+            {"dos", "format dos"},
+        };
+        const std::string said = word();
+        const auto found = std::ranges::find_if(kAll, [&](const System& s) { return is(said, {s.name, s.name.size()}); });
+        if (found == std::end(kAll)) throw Fault(fault::kNotSupported, "this linker does not know the system " + said);
+        text_.insert(at_, std::string(" ") += found->directives);       // (what follows may say more of the format)
     }
     void name() { plan_.output = word(); }
     void file() {
@@ -224,6 +262,9 @@ private:
                 else if (takes({"nodata", 6})) e.has_no_data = true;
                 else if (takes({"internal", 8})) e.is_entry_only = true;
                 else if (takes({"private", 3})) e.is_private = true;
+                else if (takes({"noname", 6})) e.has_no_name = true;
+                else if (takes({"data", 4})) e.is_data = true;
+                else if (takes({"constant", 8})) e.is_constant = true;
                 else break;
             }
             plan_.exports.push_back(std::move(e));
@@ -244,7 +285,9 @@ private:
                 {{"readonly", 5}, {&SegmentTraits::is_read_only, true}},       {{"readwrite", 5}, {&SegmentTraits::is_read_only, false}},
                 {{"executeonly", 8}, {&SegmentTraits::is_read_only, true}},    {{"executeread", 8}, {&SegmentTraits::is_read_only, false}},
                 {{"iopl", 1}, {&SegmentTraits::is_io_privileged, true}},       {{"noiopl", 3}, {&SegmentTraits::is_io_privileged, false}},
-                {{"use32", 5}, {&SegmentTraits::is_32, true}},
+                {{"use32", 5}, {&SegmentTraits::is_32, true}},               {{"resident", 3}, {&SegmentTraits::is_resident, true}},
+                {{"conforming", 3}, {&SegmentTraits::is_conforming, true}},  {{"nonconforming", 4}, {&SegmentTraits::is_conforming, false}},
+                {{"pageable", 4}, {&SegmentTraits::is_pageable, true}},        {{"nonpageable", 6}, {&SegmentTraits::is_pageable, false}},
             };
             for (bool found = true; found;) {
                 found = false;
@@ -252,6 +295,27 @@ private:
                     if (takes(w)) t.*trait.first = trait.second, found = true;
             }
             plan_.segment_rules.push_back(std::move(r));
+        });
+    }
+    // The part of Windows NT that a program is for: windows=4.0
+    void runtime() {
+        constexpr std::pair<Word, std::uint16_t> kAll[] = {{{"native", 3}, 1}, {{"windows", 3}, 2}, {{"console", 3}, 3}, {{"posix", 3}, 7}, {{"os2", 3}, 5}, {{"dosstyle", 3}, 0}};
+        const std::string said = word("=");
+        const auto found = std::ranges::find_if(kAll, [&](const auto& k) { return is(said, k.first); });
+        if (found == std::end(kAll)) throw Fault(fault::kUnknownDirective, "the runtime " + said + " is not known");
+        plan_.subsystem = found->second;
+        if (takes('=')) plan_.subsystem_version = version_number();
+    }
+    void debug() {
+        if (!takes({"codeview", 2})) throw Fault(fault::kNotSupported, "this linker does not know the kind of information for debuggers");
+        takes({"all", 3});
+        plan_.has_code_view = true;
+    }
+    void commit() {
+        each([&] {
+            if (takes({"stack", 2})) plan_.stack_commit = value();
+            else if (takes({"heap", 1})) plan_.heap_commit = value();
+            else throw Fault(fault::kUnknownDirective, "commit is for the stack or the heap");
         });
     }
     void order() {
@@ -275,6 +339,23 @@ private:
     void set_text() {
         plan_.*Member = text_value();
     }
+    template <auto Member>
+    void add_text() {
+        (plan_.*Member).push_back(text_value());
+    }
+    // NAME:REST
+    std::pair<std::string, std::string> pair_value() {
+        const std::string both = text_value();
+        const std::size_t colon = both.find(':');
+        if (colon == std::string::npos) throw Fault(fault::kUnknownDirective, both + " is not a pair");
+        return {both.substr(0, colon), both.substr(colon + 1)};
+    }
+    void merge() { plan_.merged_sections.push_back(pair_value()); }
+    void flags_of_section() {
+        const auto [name, flags] = pair_value();
+        plan_.section_flags.emplace_back(name, number("0x" + flags));
+    }
+    void leave_out_library() { plan_.libraries_left_out.push_back(plain_library_name(text_value())); }
     void map() {
         plan_.map = takes('=') && !ends_line() ? word() : std::string();
     }
@@ -288,12 +369,16 @@ private:
         plan_.start = std::move(name);
     }
     void description() { plan_.description = word(); }
-    void version() {
-        if (!takes('=')) throw Fault(fault::kUnknownDirective, "a value is missing after an option");
+    Version version_number() {
         Version v;
         v.major = static_cast<std::uint16_t>(number(word(".")));
         if (takes('.')) v.minor = static_cast<std::uint16_t>(number(word(".")));
-        plan_.version = v;
+        return v;
+    }
+    template <std::optional<Version> Plan::* Member>
+    void version() {
+        if (!takes('=')) throw Fault(fault::kUnknownDirective, "a value is missing after an option");
+        plan_.*Member = version_number();
     }
     static std::span<const Option> all_options() {
         using D = Directives;
@@ -306,7 +391,11 @@ private:
             {{"undefsok", 3}, &D::set<&Plan::allows_undefined, true>},
             {{"modname", 4}, &D::set_text<&Plan::module_name>},
             {{"description", 3}, &D::description},
-            {{"version", 4}, &D::version},
+            {{"version", 4}, &D::version<&Plan::version>},
+            {{"osversion", 9}, &D::version<&Plan::system_version>},
+            {{"linkversion", 11}, &D::version<&Plan::linker_version>},
+            {{"offset", 3}, &D::set_number<&Plan::base>},
+            {{"objalign", 4}, &D::set_number<&Plan::section_alignment>},
             {{"heapsize", 1}, &D::set_number<&Plan::heap_size>},
             {{"stack", 2}, &D::set_number<&Plan::stack_size>},
             {{"start", 3}, &D::start},
@@ -316,6 +405,8 @@ private:
             {{"packdata", 5}, &D::set_number<&Plan::packed_data>},
             {{"resource", 3}, &D::set_text<&Plan::resources>},
             {{"dosseg", 4}, &D::set<&Plan::has_dos_order, true>},
+            {{"maxalloc", 8}, &D::set_number<&Plan::most_memory>},
+            {{"fullheader", 5}, &D::set<&Plan::has_full_header, true>},
             {{"nostub", 6}, &D::set<&Plan::has_stub, false>},
             {{"osname", 3}, &D::set_text<&Plan::system_name>},
             {{"noextension", 5}, &D::set<&Plan::keeps_names, true>},
@@ -325,6 +416,7 @@ private:
             {{"redefsok", 5}, &D::set<&Plan::allows_two_definitions, true>},
             {{"noredefsok", 7}, &D::set<&Plan::allows_two_definitions, false>},
             {{"upperexports", 12}, &D::set<&Plan::has_upper_case_exports, true>},
+            {{"noextdictionary", 6}, &D::set<&Plan::uses_extended_dictionaries, false>},
             {{"likelink", 8}, &D::set<&Plan::is_like_link, true>},
             {{"unusedcomdats", 13}, &D::set<&Plan::leaves_out_functions, true>},
             {{"stub", 4}, &D::set_text<&Plan::stub>},
@@ -352,6 +444,20 @@ private:
             {{"rwreloccheck", 2}, &D::nothing},
             {{"implib", 4}, &D::nothing},
             {{"oldlibrary", 4}, &D::nothing},
+            {{"nostdcall", 5}, &D::nothing},
+            // As the command `link` for 32 bits wants it.
+            {{"likelink32", 10}, &D::set<&Plan::is_like_link_32, true>},
+            {{"rdata", 5}, &D::nothing},
+            {{"onedefinition", 13}, &D::set<&Plan::names_first_definition, true>},
+            {{"noobjectexports", 15}, &D::set<&Plan::takes_object_exports, false>},
+            {{"norelocs", 5}, &D::set<&Plan::has_relocations, false>},
+            {{"checksum", 5}, &D::set<&Plan::has_check_sum, true>},
+            {{"impfile", 4}, &D::set_text<&Plan::export_list>},
+            {{"mergesection", 12}, &D::merge},
+            {{"sectionflags", 12}, &D::flags_of_section},
+            {{"firstcomdat", 11}, &D::add_text<&Plan::first_functions>},
+            {{"headercomment", 13}, &D::add_text<&Plan::comments>},
+            {{"leaveoutlib", 11}, &D::leave_out_library},
         };
         return kAll;
     }

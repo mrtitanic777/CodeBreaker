@@ -76,9 +76,12 @@ void Assembler::play(Source& source) {
     while (source.next < source.lines->size() && !source.is_left && !has_ended_) {
         source.line = static_cast<std::uint32_t>(source.next + 1);
         std::string line = (*source.lines)[source.next++];
+        const Listed listed(*this, line);
         // (a line that ends with \ goes on)
-        for (std::string_view shown = trimmed(without_comment(line)); shown.ends_with('\\') && source.next < source.lines->size(); shown = trimmed(without_comment(line)))
+        for (std::string_view shown = trimmed(without_comment(line)); shown.ends_with('\\') && source.next < source.lines->size(); shown = trimmed(without_comment(line))) {
+            if (listing_) listing_->go_on((*source.lines)[source.next]);
             line = std::string(shown.substr(0, shown.size() - 1)) + " " + (*source.lines)[source.next++];
+        }
         try {
             statement(line);
         } catch (const Fault& f) {
@@ -112,7 +115,11 @@ void Assembler::statement(std::string_view line) {
         if (rest.substr(1).find(rest[0]) == std::string_view::npos) comment_until_ = rest[0];
         return;
     }
-    if (condition_statement(line) || !is_active()) return;
+    if (condition_statement(line)) return;
+    if (!is_active()) {
+        if (listing_) listing_->skipped();
+        return;
+    }
     active_statement(std::string(line), 0);
 }
 
@@ -125,6 +132,7 @@ bool Assembler::condition_statement(std::string_view line) {
     if (word == "else" || word == "endif") {
         if (conditions_.empty()) throw Fault{1008, word};
         Condition& c = conditions_.back();
+        if (listing_ && !c.is_outer_active) listing_->skipped();
         if (word == "endif") {
             conditions_.pop_back();
             return true;
@@ -141,6 +149,7 @@ bool Assembler::condition_statement(std::string_view line) {
     if (is_else && conditions_.empty()) throw Fault{1008, word};
     const bool outer = is_else ? conditions_.back().is_outer_active : is_active();
     const bool is_asked = outer && !(is_else && (conditions_.back().was_true || conditions_.back().had_else));
+    if (listing_ && !outer) listing_->skipped();
     // (it stands even when what it asks is wrong: its ENDIF comes)
     if (is_else) conditions_.back().is_active = false;
     else conditions_.push_back({false, false, outer});
@@ -265,6 +274,7 @@ void Assembler::active_statement(std::string line, int depth) {
             if (!open_types_.empty()) throw Fault{2008, name};
             if (procedure_ && !procedure_->is_begun) begin_procedure();
             define_label(name, &kPlace, 1, procedure_.has_value() && is_scoped_ && !is_outside);
+            list_place();
             if (!after.empty()) active_statement(std::string(after), depth);
             return;
         }
@@ -307,8 +317,10 @@ bool Assembler::text_statement(std::string_view line) {
         Cursor c{words_of(expanded(rest))};
         const Value v = expression(c);
         if (!c.is_end()) throw Fault{2008, c.peek().text};
+        if (listing_ && std::ranges::any_of(c.words, [](const Word& w) { return w.text == "$"; })) list_place();
         if (v.is_unknown && !v.is_number()) return true;        // (a place that comes later: known in the next pass)
         define_value(name, v, true);
+        list_value(name, false);
         return true;
     }
     if (how == "textequ" || how == "catstr") {
@@ -316,11 +328,13 @@ bool Assembler::text_statement(std::string_view line) {
         if (!rest.empty())
             for (const std::string& one : text_items(rest)) all += one;
         define_text(name, all);
+        list_value(name, false);
         return true;
     }
     if (how == "equ") {
         if (rest.starts_with('<') && end_of_literal(rest, 0) == rest.size()) {
             define_text(name, text_of_literal(rest.substr(1, rest.size() - 2)));
+            list_value(name, true);
             return true;
         }
         // A number when it is one, a place without registers when it is that, and else a text.
@@ -334,17 +348,21 @@ bool Assembler::text_statement(std::string_view line) {
                 if (v.is_number() || (v.kind == Value::Kind::Address && v.segment != nullptr && v.part == Value::Part::Place && !v.has_registers() && v.frame_register == 0 && !v.is_segment_itself &&
                     v.external == nullptr)) {
                     define_value(name, v, false);
+                    if (listing_ && std::ranges::any_of(c.words, [](const Word& w) { return w.text == "$"; })) list_place();
+                    list_value(name, true);
                     return true;
                 }
             }
         } catch (const Fault&) {
         }
         define_text(name, std::string(rest));
+        list_value(name, true);
         return true;
     }
     const std::vector<std::string_view> parts = at_commas(rest);
     if (how == "sizestr") {
         define_number(name, static_cast<std::int64_t>(text_item(rest).size()), true);
+        list_value(name, false);
         return true;
     }
     if (how == "instr") {
@@ -356,6 +374,7 @@ bool Assembler::text_statement(std::string_view line) {
         if (start < 1 || start > static_cast<std::int64_t>(in.size()) + 1) throw Fault{2091, ""};
         const std::size_t at = in.find(what, static_cast<std::size_t>(start - 1));
         define_number(name, at == std::string::npos || what.empty() ? 0 : static_cast<std::int64_t>(at) + 1, true);
+        list_value(name, false);
         return true;
     }
     if (how == "substr") {
@@ -365,6 +384,7 @@ bool Assembler::text_statement(std::string_view line) {
         const std::int64_t length = parts.size() > 2 ? number_in(expanded(parts[2])) : rest_of;
         if (start < 1 || length < 0 || length > rest_of) throw Fault{2091, ""};
         define_text(name, in.substr(static_cast<std::size_t>(start - 1), static_cast<std::size_t>(length)));
+        list_value(name, false);
         return true;
     }
     return false;
@@ -411,11 +431,7 @@ std::optional<std::string> Assembler::known_text(std::string_view name) {
     if (small == "@version") return "611";
     if (small == "@wordsize") return is_wide() ? "4" : "2";
     if (small == "@line") return std::to_string(source_ != nullptr ? source_->line : 0);
-    if (small == "@filecur") {
-        for (const Source* s = source_; s != nullptr; s = s->caller)
-            if (s->file != nullptr) return *s->file;
-        return settings_.source_name;
-    }
+    if (small == "@filecur") return source_ != nullptr && file_source().file != nullptr ? *file_source().file : settings_.source_name;
     if (small == "@filename") {
         const std::string_view all = file_name(settings_.source_name);
         return in_capitals(all.substr(0, all.find('.')));
@@ -427,6 +443,7 @@ std::optional<std::string> Assembler::known_text(std::string_view name) {
     if (model_ == Model::None) return std::nullopt;
     const bool is_far_code = is_memory_model(Model::Medium, Model::Large, Model::Huge);
     if (small == "@model") return std::to_string(static_cast<int>(model_));
+    if (small == "@interface") return std::to_string(static_cast<int>(language_));
     if (small == "@codesize") return is_far_code ? "1" : "0";
     if (small == "@datasize") return model_ == Model::Huge ? "2" : is_memory_model(Model::Compact, Model::Large, Model::Large) ? "1" : "0";
     if (small == "@data") return model_ == Model::Flat ? "FLAT" : "DGROUP";
@@ -436,8 +453,8 @@ std::optional<std::string> Assembler::known_text(std::string_view name) {
         std::string_view module_name = file_name(settings_.source_name);
         return is_far_code ? in_capitals(module_name.substr(0, module_name.find('.'))) + "_TEXT" : "_TEXT";
     }
-    if (small == "@fardata") return "FAR_DATA";
-    if (small == "@fardata?") return "FAR_BSS";
+    if (small == "@fardata") return model_ == Model::Flat ? "FLAT" : "FAR_DATA";
+    if (small == "@fardata?") return model_ == Model::Flat ? "FLAT" : "FAR_BSS";
     return std::nullopt;
 }
 
@@ -467,7 +484,12 @@ std::optional<std::string> Assembler::function_text(const std::string& small, st
         return in.substr(static_cast<std::size_t>(start - 1), static_cast<std::size_t>(std::clamp<std::int64_t>(length, 0, most)));
     }
     if (small == "@environ") return std::string();
-    if (Symbol* const s = find_defined(name); s != nullptr && s->kind == Symbol::Kind::Macro) return call_macro(*s, arguments);
+    if (Symbol* const s = find_defined(name); s != nullptr && s->kind == Symbol::Kind::Macro) {
+        const std::size_t listed = listing_ ? listing_->count() : 0;
+        std::string result = call_macro(*s, arguments);
+        if (listing_) listing_->put_before(listed);
+        return result;
+    }
     is_known = false;
     return std::nullopt;
 }
@@ -543,6 +565,7 @@ std::vector<std::string> Assembler::take_body() {
     int depth = 0;
     for (Source& s = *source_; s.next < s.lines->size();) {
         const std::string& line = (*s.lines)[s.next++];
+        if (listing_) listing_->add(line, origin_now(false));
         std::string_view rest = trimmed(line);
         // (a name may still be in parts here: VxD_&&name&&_SEG)
         const auto part = [&] {
@@ -591,11 +614,13 @@ void Assembler::define_macro(const std::string& name, std::string_view parameter
     while (!macro->lines.empty()) {
         std::string_view rest = trimmed(without_comment(macro->lines.front()));
         if (rest.empty() && macro->lines.size() > 1) {
+            macro->first_lines.push_back(macro->lines.front());
             macro->lines.erase(macro->lines.begin());
             continue;
         }
         if (in_small(take_word(rest)) != "local") break;
         for (const std::string_view local : at_commas(rest)) macro->locals.emplace_back(local);
+        macro->first_lines.push_back(macro->lines.front());
         macro->lines.erase(macro->lines.begin());
     }
     for (const std::string& line : macro->lines) {
@@ -759,6 +784,11 @@ std::string Assembler::call_macro(const Symbol& symbol, std::string_view text) {
     Source inner;
     inner.lines = &lines;
     inner.is_macro = true;
+    if (listing_) {
+        Listing::Origin origin = origin_now(false);
+        ++origin.depth;
+        for (const std::string& line : macro->first_lines) listing_->add(line, origin);
+    }
     play(inner);
     return inner.result;
 }
@@ -846,6 +876,11 @@ void Assembler::include_file(std::string_view name) {
     inner.lines = &known->second;
     inner.file = &known->first;
     play(inner);
+    if (listing_) {                         // (an empty line stands where the file ends)
+        Listing::Origin origin = origin_now(false);
+        origin.is_included = true;
+        listing_->add("", origin);
+    }
 }
 
 bool Assembler::assemble(const std::string& text) {

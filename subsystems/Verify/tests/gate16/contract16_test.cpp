@@ -250,12 +250,28 @@ CB_TEST("verify.gate16.contract16.arguments_left_far_from_the_end_are_told_by_ho
     const std::string map = "0001:0000       _callee\r\n0001:0004       caller\r\n";
     const Described takes_off = module("83c402", "5dc3");
     // LEAVE, `mov sp, bp` and `lea sp, [bp-2]` set the stack right
-    for (const std::string_view end : {"c9c3", "8be55dc3", "8d66fe1f5dc3"}) CB_CHECK(mismatches(takes_off, module("", end), map, kNames).empty());
-    // a frame that ends by popping BP alone returns to a wrong place; so does one that jumps, whose end is not seen here
+    // (and past one jump: `jmp $+3 / nop / leave`)
+    for (const std::string_view end : {"c9c3", "8be55dc3", "8d66fe1f5dc3", "eb0190c9c3", "eb01908be55dc3"}) CB_CHECK(mismatches(takes_off, module("", end), map, kNames).empty());
+    // a frame that ends by popping BP alone returns to a wrong place; so does one that jumps to such an end
     for (const std::string_view end : {"5dc3", "1f5dc3", "eb005dc3"}) {
         const auto found = mismatches(takes_off, module("", end), map, kNames);
         CB_CHECK_EQ(found.size(), 1u);
         if (found.contains("caller")) CB_CHECK_EQ(found.at("caller"), "after calling callee the original takes off [2] bytes, ours [0]");
+    }
+});
+
+CB_TEST("verify.gate16.contract16.a_segment_pushed_first_is_an_argument_when_the_frames_end_takes_it_off", [] {
+    // push bp / mov bp, sp / push ds / push 1 / call callee, then `add sp, 4` or `mov sp, bp` (DEFRAG's 4:AEF2)
+    const Bytes taken_off = module_image({0x55, 0x8B, 0xEC, 0x1E, 0x6A, 0x01, 0xE8, 0x37, 0x00, 0x83, 0xC4, 0x04, 0x5D, 0xC3});
+    const Bytes left = module_image({0x55, 0x8B, 0xEC, 0x1E, 0x6A, 0x01, 0xE8, 0x37, 0x00, 0x8B, 0xE5, 0x5D, 0xC3});
+    CB_CHECK(mismatches(described(taken_off), described(left), kMap, kNames).empty());
+    // without the segment, or with DS saved there and given back, it is one word less
+    const Bytes one_word = module_image({0x55, 0x8B, 0xEC, 0x6A, 0x01, 0xE8, 0x38, 0x00, 0x8B, 0xE5, 0x5D, 0xC3});
+    const Bytes saved = module_image({0x55, 0x8B, 0xEC, 0x1E, 0x6A, 0x01, 0xE8, 0x37, 0x00, 0x8D, 0x66, 0xFE, 0x1F, 0x5D, 0xC3});
+    for (const Bytes& fewer : {one_word, saved}) {
+        const auto found = mismatches(described(taken_off), described(fewer), kMap, kNames);
+        CB_CHECK_EQ(found.size(), 1u);
+        if (found.contains("caller")) CB_CHECK_EQ(found.at("caller"), "it pushes [2] argument bytes for callee, the original [4]");
     }
 });
 

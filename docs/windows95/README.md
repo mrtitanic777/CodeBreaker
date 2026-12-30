@@ -14,10 +14,11 @@ signed: [how that check works and what was done](signed-encryption.md).
 | Question | Answer |
 |---|---|
 | Do the 15 modules of Setup's mini-Windows work rebuilt? | Yes: `regress all15 --runs 2` passed on 4.0.0 (2026-12-24) |
-| Do all 22 Setup modules install Windows? | The last recorded `regress install` passed on 2026-12-23, one run, before 4.0.0's final build. Not run on 4.0.0 |
+| Does a whole install work with rebuilt files? | Yes: with 471 rebuilt programs and libraries, Setup to the desktop (2026-12-29, one run); 49 of 50 programs behave as with Microsoft's files ([details](#a-whole-install-2026-12-29)) |
+| How much of the 146 16-bit files is C? | 18,026 of 28,746 functions (63%, 2026-12-29). The build runs each beside the original's code and keeps the assembly where they differ |
 | How much of the 15 is C? | 1,023 of 3,798 functions (27%); USER.EXE 758, GDI.EXE 158 (2026-12-24) |
 | Is the rest hand-written? | No. It mixes hand-written assembly with compiled functions whose C is not trusted yet |
-| What about the rest of Windows 95? | About 1,150 more modules are in the source tree as older decompiler output; none is rebuilt that way |
+| What about the source tree? | About 1,150 modules are there as older decompiler output; the rebuilt files are not made from it |
 | Drivers? | 222 re-assemble byte for byte; 13 have booted rebuilt ([Drivers](#drivers)) |
 
 ## The aim
@@ -56,6 +57,20 @@ The screenshots below are from 2026-11-14.
 | Welcome | License | Wizard | Copying | Desktop |
 |---|---|---|---|---|
 | ![Setup's Welcome dialog](../images/win95-setup-welcome.png) | ![Setup's License page](../images/win95-setup-license.png) | ![Setup's wizard](../images/win95-setup-wizard.png) | ![Setup copying files](../images/win95-setup-copy.png) | ![The desktop](../images/win95-desktop.png) |
+
+### A whole install, 2026-12-29
+
+Setup ran from a CD with rebuilt files to the desktop in 21 minutes, in QEMU without Windows' hypervisor.
+
+- **Rebuilt:** 471 different files, of 16 and 32 bits. That is what a base install has, without the drivers, `IO.SYS` and `COMMAND.COM`.
+  Seven more are rebuilt but stay Microsoft's here, because they lie inside installers on the CD (`REGSVR32.EXE`, `RICHED20.DLL` and others).
+- **Programs:** 50 were opened and closed afterwards. 49 cover the same part of the screen and end the same way as with Microsoft's files.
+  `XCOPY32` differs: its window has another size.
+- **Used, not only opened:** WordPad and Notepad (typing, saving, finding), the control panels, the Briefcase, setting up file sharing, adding a printer, and
+  the [encryption provider](signed-encryption.md).
+- **One run.** The rule for a regression is two.
+
+Opening a program says little: a crash box is a window too. The test's pictures were looked at, and compared with Microsoft's.
 
 ### Exactly what is rebuilt
 
@@ -372,7 +387,8 @@ Each rebuilt driver reached `INITCOMPLETESUCCESS` except the two never loaded. `
 
 ## Limits
 
-- Only the 15 boot modules have been run on 4.0.0. Setup's seven programs, the full install and the drivers have not.
+- The rebuilt drivers have not been booted since 2026-10-28, and `IO.SYS` and `COMMAND.COM` are Microsoft's in every run.
+- Going online and a real web page in Internet Explorer have not been tried with the rebuilt files.
 - The other 1,150 modules in the tree (most not self-contained, mostly unnamed) are not rebuilt or run as part of anything.
 - The hand-assembly classification is a heuristic.
 

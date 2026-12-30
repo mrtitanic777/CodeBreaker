@@ -326,7 +326,7 @@ decorated::FunctionType LinkerNames::function_type(const front::FunctionType& f,
                                                    const ClassDeclaration* member_of) const {
     decorated::FunctionType out;
     out.result = type(f.result);
-    for (const QualifiedType& p : f.parameters) out.parameters.push_back(type(p));
+    for (const QualifiedType& p : f.written.empty() ? f.parameters : f.written) out.parameters.push_back(type(p));
     out.open_ended = f.variadic;
     front::Convention convention = f.convention;
     if (convention == front::Convention::Default) {
@@ -385,7 +385,8 @@ decorated::Function LinkerNames::parts_of(const FunctionDeclaration& f) const {
         out.name = around(f.scope, 1);
         std::erase_if(out.name, [](const Part& p) { return p.local.has_value(); }); // (declared in a function's body)
     }
-    if (out.special == Special::None) out.name.push_back(part(f, f.template_arguments));
+    // (an instance of a function template has the name of a plain function: all it is made for is in its parameters)
+    if (out.special == Special::None) out.name.push_back(part(f, {}));
     return out;
 }
 

@@ -40,8 +40,14 @@ Parser::Parser(Unit& unit, TokenList tokens, CppParts* cpp)
 
 void Parser::next() {
     const std::size_t taken = at_ == UINT32_MAX ? 0 : at_ + 1;      // (a #pragma behind what is taken now holds for what follows)
-    for (++at_; at_ < end_ && tokens_.tokens[at_].kind == TokenKind::Pragma; ++at_)
-        if (at_ >= furthest_) pragma(tokens_.pragmas[tokens_.tokens[at_].value]);
+    for (++at_; at_ < end_ && tokens_.tokens[at_].kind == TokenKind::Pragma; ++at_) {
+        if (at_ < furthest_) continue;
+        // (a #pragma warning before it holds for it already, but not for what is still being read)
+        const std::size_t before = unit_.diagnostics.treatments();
+        unit_.diagnostics.go_to(unit_.diagnostics.treatments_at(at_));
+        pragma(tokens_.pragmas[tokens_.tokens[at_].value]);
+        unit_.diagnostics.go_to(before);
+    }
     if (at_ < end_ && words_.of(tokens_.tokens[at_]) == Word::Obsolete) {
         if (at_ >= furthest_) of_obsolete_word(tokens_.tokens[at_]);
         furthest_ = std::max(furthest_, at_ + 1);
@@ -257,7 +263,7 @@ void Parser::pragma(const Pragma& p) {
         else if (!pushes && !pops) packing_ = unit_.target.packing;
     } else if (name == "alloc_text") {
         for (std::size_t n = 1; n < given.size(); ++n) {
-            if (cpp_ == nullptr && !unit_.target.is_rebuild && scope_->find(given[n].text) == nullptr) unit_.diagnostics.error(p.at, 2157, std::format("'{}' : must be declared before use in pragma list", *given[n].text));
+            if (cpp_ == nullptr && !unit_.target.is_rebuild && find(given[n].text) == nullptr) unit_.diagnostics.error(p.at, 2157, std::format("'{}' : must be declared before use in pragma list", *given[n].text));
             placed_.push_back({given[n].text, segment()});
         }
     } else if (name == "code_seg") {

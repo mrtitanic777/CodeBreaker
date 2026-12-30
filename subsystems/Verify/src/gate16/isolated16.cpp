@@ -97,6 +97,15 @@ bool iso_goes_round(const w16::Trace16& t) {
     return std::any_of(ends.begin(), ends.end(), [&](std::uint64_t segment) { return starts.contains(segment); });
 }
 
+// Whether a run read one of these bytes of its data segment by itself, as the characters of a text are read.
+bool iso_reads_as_text(const w16::Trace16* t, const std::set<std::uint32_t>& bytes) {
+    if (t == nullptr || !t->layout.data_base) return false;
+    const std::uint64_t base = *t->layout.data_base;
+    return std::any_of(t->observed.mem_reads.begin(), t->observed.mem_reads.end(), [&](const auto& read) {
+        return read.size == 1 && read.addr >= base && read.addr < base + 0x10000 && bytes.contains(static_cast<std::uint32_t>(read.addr - base));
+    });
+}
+
 bool iso_same_input(const Vector16& a, const Vector16& b) {
     if (a.args != b.args || a.stub_ret != b.stub_ret || a.vary != b.vary || a.answers != b.answers || a.mem.size() != b.mem.size()) return false;
     for (std::size_t i = 0; i < a.mem.size(); ++i) {
@@ -159,6 +168,24 @@ std::map<std::string, core16::SegOff> built_places(const stdfs::path& folder) {
         const auto seg = text::parse_int<std::uint32_t>(m->group(1), 16);
         const auto off = text::parse_int<std::uint32_t>(m->group(2), 16);
         if (seg && off) out.try_emplace(std::string(m->group(3)), core16::SegOff{*seg, *off});
+    }
+    return out;
+}
+
+// ---- what a run is given ----------------------------------------------------------------------------------------------------------------------
+
+Bytes behind_pointers(std::uint32_t seed) {
+    Bytes out(0x10000);
+    std::uint32_t h = seed * 0x9E3779B1u;
+    for (std::size_t i = 0; i + 1 < out.size(); i += 2) {
+        h = h * 1664525u + 1013904223u;
+        const std::uint32_t kind = h >> 29, some = (h >> 8) & 0xFFFF;
+        std::uint32_t word = kind < 3 ? w16::kSafeSelector : kind < 5 ? w16::kOtherSelector : kind == 5 ? 0 : kind == 6 ? some & 0xFF : some & 0x7FFE;
+        // (never the selector the addresses of imports are in: a number before it that is some import's place names one import in the original and another
+        // in the build, and SUWIN's 2:3592, which copies memory, "stored" USER's 125 on one side and USER's 39 on the other)
+        if (word == w16::kImportSelector) word = 0;
+        out[i] = static_cast<std::uint8_t>(word);
+        out[i + 1] = static_cast<std::uint8_t>(word >> 8);
     }
     return out;
 }
@@ -921,25 +948,11 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     // -- SUWIN's 4:2406, whose C compared strings through the wrong segment -- in few)
     std::vector<Vector16> varied_runs;
     if (!env::flag("CB_NO_VARIED")) {
-        // What is behind the pointers, another for each run: most words a scratch segment's selector (one of two), so that two words anywhere are often a far pointer
-        // back into it (a record's pointer to a record, a list's next); of the others some 0, some small, the rest places in it.
-        const auto behind = [](std::uint32_t seed) {
-            Bytes out(0x10000);
-            std::uint32_t h = seed * 0x9E3779B1u;
-            for (std::size_t i = 0; i + 1 < out.size(); i += 2) {
-                h = h * 1664525u + 1013904223u;
-                const std::uint32_t kind = h >> 29, some = (h >> 8) & 0xFFFF;
-                const std::uint32_t word = kind < 3 ? w16::kSafeSelector : kind < 5 ? w16::kOtherSelector : kind == 5 ? 0 : kind == 6 ? some & 0xFF : some & 0x7FFE;
-                out[i] = static_cast<std::uint8_t>(word);
-                out[i + 1] = static_cast<std::uint8_t>(word >> 8);
-            }
-            return out;
-        };
         // The arguments, pushed in order: far pointers (selector, offset) from the last word back, the same a word off, and a mixture. The last word pushed is
         // the first a function finds; a word that is no selector, loaded as one, ends the run.
         const std::size_t count = lanes::win16_vectors().front().args.size();
         for (std::uint32_t k = 0; k < 48; ++k) {
-            const Bytes words = behind(k + 101);
+            const Bytes words = behind_pointers(k + 101);
             Vector16 v;
             for (std::size_t i = 0; i < count; ++i) {
                 // (never 0: a null pointer read before it is tested -- SUWIN's 4:4504 -- faults on the machine, and here does not; the inputs of zeros have it)
@@ -951,8 +964,8 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             v.vary = k + 1;
             v.noisy = !data.empty() && k % 2 == 1;
             v.guided = true;
-            v.mem.push_back({w16::kScratchBase, behind(k + 1)});
-            v.mem.push_back({w16::kOtherBase, behind(k + 201)});
+            v.mem.push_back({w16::kScratchBase, behind_pointers(k + 1)});
+            v.mem.push_back({w16::kOtherBase, behind_pointers(k + 201)});
             varied_runs.push_back(std::move(v));
         }
     }
@@ -1000,6 +1013,18 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             if (built != built_at.end() && built->second.first == static_cast<std::uint32_t>(place.seg)) moved.emplace_back(site, built->second.second);
         }
     }
+    // (the bytes of those pointers that are 0 on one side alone, where a text read on over them ends on that side; and the byte before each such pointer, where
+    // it can end on both)
+    std::set<std::uint32_t> ends_one_text, before_pointers;
+    for (const auto& [site, off] : moved)
+        for (std::uint32_t i = 0; i < 2; ++i)
+            if ((data[site + i] == 0) != (((off >> (8 * i)) & 0xFF) == 0)) {
+                ends_one_text.insert(site + i);
+                if (site > 0) before_pointers.insert(site - 1);
+            }
+    if (!before_pointers.empty())
+        for (const formats::ne::InternalPlace& p : nef.internal_places(*seg))
+            for (std::uint32_t i = 0; i < (p.source == 5 ? 2u : 4u); ++i) before_pointers.erase(p.site + i);
     Bytes data_ours = data, noisy_ours = noisy;
     for (const auto& [site, off] : moved)
         for (Bytes* const image : {&data_ours, &noisy_ours}) {
@@ -1587,6 +1612,27 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 }
             }
             if (const std::optional<std::string> d = gate_difference(fa.print, fb)) {
+                // (a text with no end in the patterned data is read on over the pointers in it: they are other numbers in the build, and one with a byte that is 0
+                // ends it on that side alone. SYSDETMG's 5:60DA adds to a text, and its copy ended at the address of a function that lay at 6:2100 in the build.
+                // With the text ended before such a pointer, on both sides, the two do the same, or they differ)
+                if (v.noisy && !v.context && !before_pointers.empty() && iso_reads_as_text(orig_trace.get(), ends_one_text) && iso_reads_as_text(ours_trace.get(), ends_one_text)) {
+                    const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
+                    const Bytes whole_noisy = noisy, whole_ours = noisy_ours;
+                    for (const std::uint32_t at : before_pointers) noisy[at] = noisy_ours[at] = 0;
+                    bool same = false;
+                    try {
+                        const GatePrint theirs = original_run(v, noisy, nullptr).print;
+                        same = !gate_difference(theirs, ours_run(v, noisy));
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                    }
+                    noisy = whole_noisy;
+                    noisy_ours = whole_ours;
+                    if (same) return std::nullopt;
+                    last_orig = kept_orig;
+                    last_ours = kept_ours;
+                }
                 if (!v.context && (d->starts_with("returns: ") || !v.answers.empty())) {
                     const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
                     try {

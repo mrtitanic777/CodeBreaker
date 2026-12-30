@@ -86,7 +86,7 @@ void add_entry_and_exit(Unit& u) {
     RegSet written = 0;
     for (const Ins& i : u.code)
         for (const Reg r : effects_of(i).writes) written |= bit(r);
-    u.framed = u.asks_frame ? uses_stack(u) : (written & bit(EBP)) == 0 && wants_frame(u);
+    u.framed = u.asks_frame ? uses_stack(u) || std::ranges::any_of(u.code, &Ins::pops_unknown) : (written & bit(EBP)) == 0 && wants_frame(u);
     for (const Reg r : kKept) u.saved |= static_cast<RegSet>(written & bit(r));
     std::vector<Ins> code;
     const auto put = [&](Mop op, Operand a, Operand b = {}) {
@@ -187,11 +187,12 @@ std::optional<codegen16::MachineCode::NoFrame> no_frame_of(const Unit& u) {
 }
 
 void place_operands(Unit& u) {
-    const int room = lay_out(u);
+    const int room = lay_out(u);       // from EBP down to the lowest variable
     u.room = room;
     std::vector<int> at_label(static_cast<std::size_t>(u.labels), -1);
     int depth = 0;      // the bytes between ESP and the return address
     bool known = true, framed = false;
+    std::vector<std::pair<std::size_t, int>> lost;      // behind which instruction ESP is set again, and the depth there
     const auto reach = [&](int label) {
         int& there = at_label[static_cast<std::size_t>(label)];
         if (there >= 0 && there != depth) throw std::logic_error("two depths of the stack at one place");
@@ -224,7 +225,10 @@ void place_operands(Unit& u) {
         switch (i.op) {
         case Mop::Push: depth += 4; break;
         case Mop::Pop: depth -= 4; break;
-        case Mop::Call: case Mop::CallThrough: depth -= i.pops; break;
+        case Mop::Call: case Mop::CallThrough:
+            depth -= i.pops;
+            if (i.pops_unknown) lost.emplace_back(static_cast<std::size_t>(&i - u.code.data()), depth);
+            break;
         case Mop::Add: if (i.a.is_register() && i.a.reg == ESP) depth -= i.b.value; break;
         case Mop::Sub: if (i.a.is_register() && i.a.reg == ESP) depth += i.b.value; break;
         case Mop::Jump: reach(i.label); known = false; break;
@@ -236,6 +240,29 @@ void place_operands(Unit& u) {
         case Mop::Return: known = false; break;
         default: break;
         }
+    }
+    set_stack(u.code, lost);
+}
+
+void set_stack(std::vector<Ins>& code, const std::vector<std::pair<std::size_t, int>>& lost) {
+    for (std::size_t n = lost.size(); n-- > 0;) {
+        auto [at, depth] = lost[n];
+        const auto next = code.begin() + static_cast<std::ptrdiff_t>(at) + 1;
+        Ins set;
+        set.op = Mop::Lea;
+        set.a = in(ESP);
+        set.told = code[at].told;
+        const bool takes_off = next != code.end() && next->op == Mop::Add && next->a.is_register() && next->a.reg == ESP && next->b.is_number();
+        if (takes_off) depth -= next->b.value;
+        set.b.kind = Operand::Kind::Memory;
+        set.b.base = EBP;
+        set.b.value = 4 - depth;
+        if (depth == 4) {
+            set.op = Mop::Mov;
+            set.b = in(EBP);
+        }
+        if (takes_off) *next = std::move(set);
+        else code.insert(next, std::move(set));
     }
 }
 

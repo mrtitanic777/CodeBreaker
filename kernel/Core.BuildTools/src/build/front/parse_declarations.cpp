@@ -506,6 +506,7 @@ std::vector<ParameterDeclaration*> Parser::parse_parameters(FunctionType& type, 
         ParameterDeclaration* const p = added(d.name, d.type, d.at);
         p->storage = s.storage;
         type.parameters.emplace_back(p->type.type);
+        if (unit_.target.is_cpp()) type.written.push_back(p->written);
         if (unit_.target.is_cpp() && accept(Mark::Assign)) p->default_value = parse_assignment();
         if (unit_.target.is_cpp() && at(Mark::Ellipsis)) continue;
         if (!accept(Mark::Comma)) break;
@@ -886,7 +887,11 @@ void Parser::parse_external_declaration() {
     if (cpp_ != nullptr && cpp_->external_declaration(*this)) return;
     const std::uint32_t start = at_;
     const Specifiers s = parse_specifiers();
-    if (at(Mark::Semicolon)) return Warnings(unit_).of_empty_declaration(s.type, s.defined, take().at);
+    if (at(Mark::Semicolon)) {
+        if (cpp_ == nullptr || cpp_->nameless_union(*this, s) == nullptr) Warnings(unit_).of_empty_declaration(s.type, s.defined, peek().at);
+        next();
+        return;
+    }
     for (bool is_first = true;; is_first = false) {
         Declarator d = parse_declarator(s, DeclaratorUse::Named);
         if (d.name == nullptr && d.special == SpecialMember::None) {
@@ -1015,7 +1020,7 @@ Initializer* Parser::parse_element(QualifiedType& type) {
             bool is_whole = false;
             {
                 const Diagnostics::Silence silence(unit_.diagnostics);
-                is_whole = parse_assignment()->type.type == type.type;
+                is_whole = are_same(parse_assignment()->type.type, type.type);
             }
             rewind(start);
             if (is_whole) {

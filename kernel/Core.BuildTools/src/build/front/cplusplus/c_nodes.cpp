@@ -183,7 +183,7 @@ Expression* CNodes::behind(Expression* first, Expression* place) {
 
 Expression* CNodes::at(Expression* pointer) {
     if (auto* const u = as<UnaryExpression>(pointer); u != nullptr && u->op == UnaryOperator::AddressOf)
-        if (u->operand->type.type == static_cast<const PointerType*>(pointer->type.type)->to.type) return u->operand;
+        if (are_same(u->operand->type.type, static_cast<const PointerType*>(pointer->type.type)->to.type)) return u->operand;
     auto* const e = node<UnaryExpression>(nullptr);
     e->op = UnaryOperator::Dereference;
     e->operand = pointer;
@@ -193,9 +193,9 @@ Expression* CNodes::at(Expression* pointer) {
 }
 
 Expression* CNodes::pointer(Expression* e, const Type* to) {
-    if (e->type.type == to) return e;
+    if (are_same(e->type.type, to)) return e;
     if (auto* const c = as<CastExpression>(e);
-        c != nullptr && c->cast == CastKind::Pointer && c->operand->type.type == to)
+        c != nullptr && c->cast == CastKind::Pointer && are_same(c->operand->type.type, to))
         return c->operand;
     CastKind kind = CastKind::Pointer;
     if (e->type->is_integer()) {

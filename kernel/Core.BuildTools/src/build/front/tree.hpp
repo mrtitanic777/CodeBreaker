@@ -120,6 +120,7 @@ struct ConditionalExpression : Expression {
     Expression* test = nullptr;
     Expression* then = nullptr;
     Expression* otherwise = nullptr;
+    const Type *then_was = nullptr, *otherwise_was = nullptr;   // their types before they were made one
     ConditionalExpression() : Expression(ExpressionKind::Conditional) {}
     static bool is(ExpressionKind k) { return k == ExpressionKind::Conditional; }
 };

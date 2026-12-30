@@ -28,6 +28,7 @@ public:
         : unit_(unit), source_(std::move(source)), makes_c_(makes_c) {}
 
     bool external_declaration(Parser& p) override;
+    VariableDeclaration* nameless_union(Parser& p, const Specifiers& specifiers) override;
     QualifiedType record(Parser& p, ClassKey key, Position at, Specifiers& specifiers) override;
     QualifiedType named_type(Parser& p) override;
     bool starts_type(const Parser& p, std::size_t ahead) const override;
@@ -61,6 +62,7 @@ public:
     Expression* cast(Parser& p, QualifiedType to, Expression* e, Position at) override;
     Expression* convert(Parser& p, Expression* e, QualifiedType to, Expressions::For why) override;
     Expression* test(Parser& p, Expression* e) override;
+    Expression* switched(Parser& p, Expression* e) override;
     Expression* full(Parser& p, Expression* e) override;
     void end_of_unit(Parser& p) override;
     std::vector<const FunctionDeclaration*> unused_members() const override;
@@ -146,6 +148,7 @@ private:
     Expression* read_delete(Parser& p, bool is_global);
     Expression* read_named_cast(Parser& p);
     Expression* read_made(Parser& p); // T(x)
+    Expression* read_made_of(Parser& p, QualifiedType type, Position at); // (x), behind the type
     Expression* named(Parser& p, const Found& found, Position at, bool is_qualified);
     Expression* without_object(Parser& p, const Found& found, std::uint32_t start, Position at, bool is_qualified);
     Expression* default_made(Parser& p, QualifiedType type, Position at); // null: nothing is done
@@ -175,6 +178,7 @@ private:
     Scope* declared_from_ = nullptr; // where that is written
     // The scope of A for the first value of A::x, while the parser of C reads it.
     std::optional<Parser::InScope> in_first_value_;
+    int unions_ = 0; // without a name, that are variables
     int classes_ = 0; // begun and not ended
     int makings_ = 0; // of templates, one in the other
     struct Waiting {

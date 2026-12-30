@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <filesystem>
 #include <iterator>
 #include <optional>
 #include <set>
@@ -9,6 +10,7 @@
 #include <utility>
 
 #include "build/front/link_command.hpp"
+#include "core/env.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -181,8 +183,8 @@ public:
         if (is_windows && !has_description_) d.push_back("option description " + in_marks(base_name(out_.program) + ".exe"));
         if (!order_.empty()) {
             d.push_back("order clname CODE" + order_);
-            if (!says_packing_) d.push_back("option packcode=0");
         }
+        if (!says_packing_ && (!is_windows || !order_.empty())) d.push_back("option packcode=0");      // (LINK packs a program for DOS only when it was told to)
         if (stack_ != 0) d.push_back("option stack=" + std::to_string(stack_));
         if (map_) d.push_back("option map=" + in_marks(map_name()));
         d.insert(d.end(), more_.begin(), more_.end());
@@ -193,7 +195,8 @@ public:
         }
         if (has_zeros && !first_code) d.push_back(zeros());
         // (the C library's start of a .com file, all of it and before everything else: the program begins at its first byte)
-        if (is_tiny && has_c_library(asked_for)) d.insert(std::ranges::find_if(d, [](const std::string& l) { return l.starts_with("file "); }), "file " + in_marks(place_of("crtcom.lib", folders)));
+        const auto is_start = [](const std::string& file) { return upper_case(std::filesystem::path(file).filename().string()) == "CRTCOM.LIB"; };
+        if (is_tiny && has_c_library(asked_for) && std::ranges::none_of(objects_, is_start)) d.insert(std::ranges::find_if(d, [](const std::string& l) { return l.starts_with("file "); }), "file " + in_marks(place_of("crtcom.lib", folders)));
         for (const std::string& f : folders) d.push_back("libpath " + in_marks(f));
         for (const std::string& l : libraries_) d.push_back("library " + in_marks(l));
         out_.directives = std::move(d);
@@ -284,6 +287,14 @@ private:
         else if (option == "CODEVIEW" || option == "CO") out_.has_debug_information = true;
         else if (option == "DOSSEG") more_.emplace_back("option dosseg");
         else if (option == "NONULLSDOSSEG") zeros_ = false;
+        // (x86link knows neither of the two)
+        else if (option == "NOEXTDICTIONARY" && env::flag("CB_NEW_LINKER")) more_.emplace_back("option noextdictionary");
+        else if (option == "CPARMAXALLOC" && env::flag("CB_NEW_LINKER")) {
+            constexpr std::uint32_t kMost = 0xFFFF;
+            const std::uint32_t most = value.empty() ? kMost + 1 : number();
+            if (most > kMost) error(1009, given.substr(1) + " : /CPARM : illegal value");
+            else if (most != 0) more_.push_back("option maxalloc=" + std::to_string(most));
+        }
         else if (is_beyond(option)) error(1002, given + " : not done by this linker");
         else if (const std::string_view why = what_is_missing(option); !why.empty()) out_.warnings.push_back("LINK : warning: " + given + " : not done by this linker: " + std::string(why));
     }

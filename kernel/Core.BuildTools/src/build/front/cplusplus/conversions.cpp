@@ -1,6 +1,8 @@
 // How a value of one type becomes one of another in C++ (see semantics.hpp).
 #include <algorithm>
 #include <format>
+#include <functional>
+#include <iterator>
 #include <utility>
 
 #include "build/front/cplusplus/class_layout.hpp"
@@ -202,7 +204,7 @@ Semantics::Way Semantics::way_to_value(Expression* e, const Type* to, bool funct
     }
     const auto *const a = as<MemberPointerType>(from), *const b = as<MemberPointerType>(to);
     if (a != nullptr && b != nullptr && !same_member(a->to, b->to)) return {};
-    if (from == to || same(from, to)) return {.fit = Fit::Exact};
+    if (same(from, to)) return {.fit = Fit::Exact};
     if (to->is_arithmetic() && from->is_arithmetic()) {
         if (to->kind == TypeKind::Enum) return {};
         const bool promotes = from->is_integer() ? unit_.types.promoted(from) == to
@@ -343,31 +345,86 @@ Semantics::Way Semantics::way_through_functions(Expression* e, QualifiedType to)
             }
         }
     }
-    const ClassDeclaration* const from = class_of(e->type);
-    if (from != nullptr) {
-        if (complete) complete(*from);
-        // (those of the bases as well, but for one that is written again)
-        std::vector<const ClassDeclaration*> classes{from};
-        std::vector<FunctionDeclaration*> seen;
-        for (std::size_t i = 0; i < classes.size(); ++i) {
-            const ClassDeclaration& c = *classes[i];
-            for (const BaseClass& b : c.bases)
-                if (const ClassDeclaration* const base = class_of(b.type);
-                    base != nullptr && std::ranges::find(classes, base) == classes.end())
-                    classes.push_back(base);
-            if (c.members == nullptr) continue;
-            for (FunctionDeclaration* f : functions_of(c.members->find(conversion_name(unit_.arena)))) {
-                const QualifiedType result = f->function_type()->result;
-                const bool hidden = std::ranges::any_of(
-                    seen, [&](const FunctionDeclaration* s) { return same(s->function_type()->result, result, true); });
-                if (hidden || !keeps(e->type.qualifiers, f->function_type()->of_this)) continue;
-                seen.push_back(f);
-                const bool more_const = adds(e->type.qualifiers, f->function_type()->of_this);
-                consider(f, way(imagined(result, e->at), to, false), more_const ? 1 : 0);
-            }
-        }
+    if (class_of(e->type) != nullptr) {
+        const Way w = way_by_conversions(e, to);
+        if (w.is_possible()) consider(w.through, Way{.fit = w.after, .steps = w.after_steps}, 0);
+        if (w.is_ambiguous && best.through == w.through) best.is_ambiguous = true;
     }
     return best;
+}
+
+// Whether the function may make this object something else: before 4.0 the object's const does not count for it.
+bool Semantics::may_convert(QualifiedType object, const FunctionDeclaration& f) const {
+    return unit_.target.version < 1000 || keeps(object.qualifiers, f.function_type()->of_this);
+}
+
+// To become const is less than to become a base, whichever that is. Before 4.0 it does not matter.
+int Semantics::changes_of_object(QualifiedType object, const FunctionDeclaration& f) const {
+    if (unit_.target.version < 1000) return 0;
+    return (f.of != class_of(object) ? 2 : 0) + (adds(object.qualifiers, f.function_type()->of_this) ? 1 : 0);
+}
+
+// The conversion functions of a class and its bases, but for one that a derived class writes again. Of two for the same
+// type 4.0 looks at both, those before it at the last.
+std::vector<FunctionDeclaration*> Semantics::conversions_of(QualifiedType object) const {
+    std::vector<FunctionDeclaration*> all;
+    std::vector<const ClassDeclaration*> classes{class_of(object)};
+    for (std::size_t i = 0; i < classes.size(); ++i) {
+        const ClassDeclaration& c = *classes[i];
+        for (const BaseClass& b : c.bases)
+            if (const ClassDeclaration* const base = class_of(b.type); base != nullptr && std::ranges::find(classes, base) == classes.end()) classes.push_back(base);
+        if (c.members == nullptr) continue;
+        for (FunctionDeclaration* const f : functions_of(c.members->find(conversion_name(unit_.arena)))) {
+            if (!may_convert(object, *f)) continue;
+            const auto known = std::ranges::find_if(all, [&](const FunctionDeclaration* one) {
+                return same(one->function_type()->result, f->function_type()->result, true);
+            });
+            if (known == all.end() || ((*known)->of == f->of && unit_.target.version >= 1000)) all.push_back(f);
+            else if ((*known)->of == f->of) *known = f;
+        }
+    }
+    return all;
+}
+
+// Which conversion function makes the best of an object. 4.0 looks first at how much the object must change for it,
+// then at how its result fits; those before it take one whose result fits exactly, and no other is better than the next.
+Semantics::Way Semantics::way_by_conversions(Expression* e, QualifiedType to, bool is_beside) {
+    if (complete) complete(*class_of(e->type));
+    const bool is_40 = unit_.target.version >= 1000;
+    const auto* const reference = as<ReferenceType>(to.type);
+    const QualifiedType wanted = reference != nullptr ? reference->to : to;
+    const auto* const pointer = as<PointerType>(wanted.type);
+    const bool is_to_void = pointer != nullptr && pointer->to->is_void();
+    const bool all_the_same = unit_.target.version < 900 && is_to_void && !is_beside;
+    const auto rank = [&](const Way& w, QualifiedType result) {
+        const int adds_const = w.adds_qualifiers ? 1 : 0;
+        const bool is_exact = w.fit == Fit::Exact && (!w.adds_qualifiers || w.as_temporary);
+        // (a value for a value, a reference for a reference)
+        if (is_exact && !all_the_same) return (as<ReferenceType>(result.type) != nullptr) == (reference != nullptr) ? 0 : 1;
+        if (!is_40) return 2;
+        if (is_to_void) return 1000 + adds_const;
+        if (w.fit == Fit::Exact) return 2;
+        if (w.steps > 0) return 10 + 2 * w.steps + adds_const;
+        return wanted->kind == TypeKind::Int && result->is_floating() ? 4 : 3;
+    };
+    struct Found {
+        FunctionDeclaration* function;
+        Way way;
+        int of_object, of_result;
+        bool operator<(const Found& other) const {
+            return of_object != other.of_object ? of_object < other.of_object : of_result < other.of_result;
+        }
+    };
+    std::vector<Found> all;
+    for (FunctionDeclaration* const f : conversions_of(e->type)) {
+        const QualifiedType result = f->function_type()->result;
+        const Way w = way(imagined(result, e->at), to, false);
+        if (w.is_possible()) all.push_back({f, w, changes_of_object(e->type, *f), rank(w, result)});
+    }
+    if (all.empty()) return {};
+    const Found& best = *std::ranges::min_element(all, std::less<>());
+    const bool is_ambiguous = std::ranges::any_of(all, [&](const Found& one) { return &one != &best && !(best < one); });
+    return {.fit = Fit::User, .is_ambiguous = is_ambiguous, .through = best.function, .after = best.way.fit, .after_steps = best.way.steps * 2 + best.of_object};
 }
 
 // ---- making it so
@@ -482,7 +539,7 @@ Expression* Semantics::made_through(Expression* e, QualifiedType to, const Way& 
         c->at = e->at;
         return c;
     }
-    Expression* const made = call(w.through, as_object(e), {}, e->at);
+    Expression* const made = converted_by(w.through, e);
     return is_error(made) ? made : converted(made, to, way(made, to, false));
 }
 
@@ -549,13 +606,13 @@ Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w, 
     if (w.fit == Fit::User) return made_through(e, to, w);
     if (type->kind == TypeKind::MemberPointer) {
         e = make_.value(e);
-        if (e->type.type == type) return e;
+        if (are_same(e->type.type, type)) return e;
         CastExpression* const c =
             make_.cast_node(is_null(e) ? CastKind::NullPointer : CastKind::MemberPointer, type, e);
         return c;
     }
     e = make_.value(e);
-    if (e->type.type == type) return e;
+    if (are_same(e->type.type, type)) return e;
     if (type->is_pointer() && e->type->is_pointer()) {
         const ClassDeclaration* const base = class_of(static_cast<const PointerType*>(type)->to);
         const ClassDeclaration* const from = class_of(static_cast<const PointerType*>(e->type.type)->to);
@@ -643,7 +700,14 @@ Expression* Semantics::cast(QualifiedType to, Expression* e, Position at, CastWo
     }
     if (how != CastWord::Reinterpret && how != CastWord::Const) {
         if (const Way w = way(e, to); w.is_possible() && !w.is_ambiguous) return written(converted(e, to, w, false));
-        if (ClassDeclaration* const c = class_of(to)) return construct({c->type, {}}, {e}, at);
+        ClassDeclaration* const c = class_of(to);
+        // (4.0: a cast to a class may use a conversion function that is not for a const object)
+        if (c != nullptr && unit_.target.version >= 1000 && e->is_lvalue && class_of(e->type) != nullptr && class_of(e->type) != c && (e->type.qualifiers.is_const || e->type.qualifiers.is_volatile)) {
+            QualifiedType free = e->type;
+            free.qualifiers.is_const = free.qualifiers.is_volatile = false;
+            return cast(to, cast(unit_.types.reference_to(free), e, at), at, how);
+        }
+        if (c != nullptr) return construct({c->type, {}}, {e}, at);
     }
     // What a pointer to a member is made into may have another class or another type of member, not both.
     const auto* const to_member = as<MemberPointerType>(to.type);
@@ -726,7 +790,7 @@ std::vector<FunctionDeclaration*> Semantics::functions_to_scalars(const Expressi
         for (FunctionDeclaration* f : functions_of(classes[i]->members->find(conversion_name(unit_.arena)))) {
             const Type* result = f->function_type()->result.type;
             if (const auto* const r = as<ReferenceType>(result)) result = r->to.type;
-            if (!result->is_scalar() || !keeps(e->type.qualifiers, f->function_type()->of_this)) continue;
+            if (!result->is_scalar() || !may_convert(e->type, *f)) continue;
             // (of two that differ in const the one for this object; one a derived class writes again)
             const auto known = std::ranges::find_if(all, [&](const FunctionDeclaration* one) {
                 return same(one->function_type()->result, f->function_type()->result);
@@ -740,23 +804,112 @@ std::vector<FunctionDeclaration*> Semantics::functions_to_scalars(const Expressi
     return all;
 }
 
-Expression* Semantics::built_in_operand(Expression* e, bool wants_integer) {
-    if (is_error(e) || class_of(e->type) == nullptr) return e;
-    std::vector<FunctionDeclaration*> all = functions_to_scalars(e);
-    if (wants_integer)
-        std::erase_if(all, [](const FunctionDeclaration* f) {
-            const QualifiedType result = f->function_type()->result;
-            const auto* const r = as<ReferenceType>(result.type);
-            return !(r != nullptr ? r->to.type : result.type)->is_integer();
-        });
-    if (all.empty()) return e;
-    if (all.size() > 1)
-        return wrong(e->at, 2593, std::format("'{}' : ambiguous conversion to a built-in type", text_of(e->type)));
-    return call(all.front(), as_object(e), {}, e->at);
+Expression* Semantics::converted_by(FunctionDeclaration* f, Expression* e) {
+    Expression* object = as_object(e);
+    if (!is_error(object) && !keeps(object->type.qualifiers, f->function_type()->of_this)) {
+        QualifiedType type = object->type;
+        type.qualifiers.is_const = type.qualifiers.is_volatile = false;
+        CastExpression* const c = make_.cast_node(CastKind::Qualifiers, type, object);
+        c->is_lvalue = true;
+        object = c;
+    }
+    return call(f, object, {}, e->at);
 }
 
-Expression* Semantics::test(Expression* e) {
-    return make_.test(built_in_operand(e));
+namespace {
+
+QualifiedType made_by(const FunctionDeclaration* f) {
+    const QualifiedType result = f->function_type()->result;
+    const auto* const r = as<ReferenceType>(result.type);
+    return r != nullptr ? r->to : result;
+}
+
+bool is_taken(Semantics::Takes what, const Type* type) {
+    using enum Semantics::Takes;
+    const auto* const pointer = as<PointerType>(type);
+    switch (what) {
+    case Any: return true;
+    case Condition: return pointer == nullptr || !pointer->to.qualifiers.is_const;
+    case Logical: return true;
+    case Address: return pointer != nullptr && !pointer->to->is_void();
+    case Number:
+    case Switched: return type->is_arithmetic();
+    case Integer: return type->is_integer();
+    case Sum: return pointer == nullptr || !pointer->to->is_void();
+    }
+    return true;
+}
+
+} // namespace
+
+// The one of several that an operator takes, or null. For 4.0 it is the one for which the object changes least,
+// when what it makes could also be made what the others do (`may_differ`: or not).
+FunctionDeclaration* Semantics::best_conversion(QualifiedType object, std::span<FunctionDeclaration* const> all, bool may_differ) {
+    if (all.size() == 1) return all.front();
+    if (unit_.target.version < 1000) return nullptr;
+    const auto changes = [&](const FunctionDeclaration* f) { return changes_of_object(object, *f); };
+    const auto best = std::ranges::min_element(all, {}, changes);
+    const bool is_best = std::ranges::all_of(all, [&](const FunctionDeclaration* f) {
+        return f == *best || (changes(f) > changes(*best) && (may_differ || way(imagined(made_by(*best), {}), made_by(f).type, false).is_possible()));
+    });
+    return is_best ? *best : nullptr;
+}
+
+Expression* Semantics::built_in_operand(Expression* e, Takes what) {
+    if (is_error(e) || class_of(e->type) == nullptr) return e;
+    std::vector<FunctionDeclaration*> all = conversions_of(e->type);
+    std::erase_if(all, [](const FunctionDeclaration* f) { return !made_by(f)->is_scalar(); });
+    std::vector<FunctionDeclaration*> taken;
+    std::ranges::copy_if(all, std::back_inserter(taken), [&](const FunctionDeclaration* f) { return is_taken(what, made_by(f).type); });
+    if (taken.empty() && what != Takes::Integer) taken = std::move(all);
+    if (taken.empty()) return e;
+    if (what == Takes::Logical || what == Takes::Switched) {
+        // (a floating number only when nothing else is there that needs no more than it does)
+        const auto changes = [&](const FunctionDeclaration* f) { return changes_of_object(e->type, *f); };
+        const std::vector<FunctionDeclaration*> others = taken;
+        std::erase_if(taken, [&](const FunctionDeclaration* f) {
+            return made_by(f)->is_floating() && std::ranges::any_of(others, [&](const FunctionDeclaration* g) {
+                return !made_by(g)->is_floating() && changes(g) <= changes(f);
+            });
+        });
+    }
+    FunctionDeclaration* const f = best_conversion(e->type, taken, what == Takes::Condition);
+    if (f == nullptr)
+        return wrong(e->at, 2593, std::format("'{}' : ambiguous conversion to a built-in type", text_of(e->type)));
+    return converted_by(f, e);
+}
+
+// Beside a pointer an object becomes what that is, or something that it could be made.
+Expression* Semantics::operand_beside(Expression* e, BinaryOperator op, const Expression* other, bool is_left) {
+    if (is_error(e) || class_of(e->type) == nullptr) return e;
+    const bool compares = op >= BinaryOperator::Less && op <= BinaryOperator::NotEqual;
+    const bool adds_up = op == BinaryOperator::Add || op == BinaryOperator::Subtract;
+    if (!compares && !adds_up) return built_in_operand(e, Takes::Number);
+    const auto* const array = as<ArrayType>(other->type.type);
+    const Type* const beside = array != nullptr ? unit_.types.pointer_to(array->element) : other->type.type;
+    if (beside->is_arithmetic()) return built_in_operand(e, compares || (op == BinaryOperator::Subtract && !is_left) ? Takes::Number : Takes::Sum);
+    if (!beside->is_pointer()) return built_in_operand(e);
+    if (op == BinaryOperator::Add) return built_in_operand(e, Takes::Integer);
+    if (!compares && !is_left) return built_in_operand(e);
+    if (const Way w = way_by_conversions(e, beside, true); w.is_possible() && !w.is_ambiguous) return converted_by(w.through, e);
+    else if (!w.is_possible()) {
+        std::vector<FunctionDeclaration*> nearest;
+        Way least;
+        for (FunctionDeclaration* const f : conversions_of(e->type)) {
+            const Way back = made_by(f)->is_pointer() ? way(imagined(beside, e->at), made_by(f).type, false) : Way{};
+            if (!back.is_possible()) continue;
+            const int order = nearest.empty() ? -1 : compare(back, least);
+            if (order < 0) nearest.clear(), least = back;
+            if (order <= 0) nearest.push_back(f);
+        }
+        if (!nearest.empty())
+            if (FunctionDeclaration* const f = best_conversion(e->type, nearest, true)) return converted_by(f, e);
+    }
+    return built_in_operand(e);
+}
+
+Expression* Semantics::test(Expression* e, Takes what) {
+    return make_.test(built_in_operand(e, what));
 }
 
 } // namespace cb::build::front::cplusplus

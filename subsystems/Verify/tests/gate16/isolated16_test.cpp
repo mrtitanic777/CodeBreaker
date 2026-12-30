@@ -425,6 +425,79 @@ CB_TEST("verify.isolated16.the_image_defaults_to_the_file_named_as_the_original_
     CB_CHECK_THROWS_AS(UsageError, (void)Isolated16(w.spec()).check(iso_module(), own, {"f0"}));
 });
 
+// Over the patterned data a text has no end and is copied on over a pointer to one of the module's functions: another number in the build, whose low byte is 0
+// there. That is no difference; copying from one place further is. (SYSDETMG's 5:60DA, which hands on an address of its own as well)
+CB_TEST("verify.isolated16.a_text_read_on_over_a_pointer_ends_at_the_same_place_on_both_sides", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    Bytes module = fs::read_file(iso_module());
+    const std::vector<formats::ne::Segment> segments = formats::ne::Module::open(module).segments();
+    const std::size_t code_at = segments[3].file_offset;
+    // the data segment, the last, put at the file's end: 200h bytes, a far pointer at 100h to the function at 4:0181 (a fix-up of its selector)
+    constexpr std::size_t kData = 0x200, kPointer = 0x100;
+    const std::size_t header = module[0x3C] | static_cast<std::size_t>(module[0x3D]) << 8, align = module[header + 0x32];
+    const std::size_t row = header + (module[header + 0x22] | static_cast<std::size_t>(module[header + 0x23]) << 8) + (segments.size() - 1) * 8;
+    module.resize(((module.size() >> align) + 1) << align, 0);
+    const std::size_t data_at = module.size();
+    const auto word = [&](std::size_t at, std::size_t value) {
+        module[at] = static_cast<std::uint8_t>(value);
+        module[at + 1] = static_cast<std::uint8_t>(value >> 8);
+    };
+    module.resize(data_at + kData + 10, 0);
+    word(row, data_at >> align);
+    word(row + 2, kData);
+    word(row + 4, segments.back().flags | 0x100);
+    word(row + 6, kData);
+    word(data_at + kPointer, 0x181);
+    word(data_at + kPointer + 2, 0xFFFF);
+    const Bytes fix_up{1, 0, 2, 0, 0x02, 0x01, 4, 0, 0, 0};
+    std::copy(fix_up.begin(), fix_up.end(), module.begin() + static_cast<std::ptrdiff_t>(data_at + kData));
+    const auto module_of = [&](const std::string& label, std::uint8_t place, std::uint8_t from, std::string_view other) {
+        // push bp / mov bp, sp / push si / push di / mov word [4], place / mov [6], cs / les di, [bp+6] / mov si, from / again: mov al, [si] / mov es:[di], al /
+        // inc si / inc di / or al, al / jnz again / xor ax, ax / pop di / pop si / pop bp / retf 4
+        const Bytes code{0x55, 0x8B, 0xEC, 0x56, 0x57, 0xC7, 0x06, 4, 0, place, 1, 0x8C, 0x0E, 6, 0, 0xC4, 0x7E, 6, 0xBE, from, 0,
+                         0x8A, 0x04, 0x26, 0x88, 0x05, 0x46, 0x47, 0x0A, 0xC0, 0x75, 0xF5, 0x33, 0xC0, 0x5F, 0x5E, 0x5D, 0xCA, 4, 0};
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(code_at + 0x100 + place));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", std::format("0004:000001{:02x}  _adds\n0004:0000{}  _other\n", place, other));
+        return file;
+    };
+    const sfs::path original = module_of("original", 0x3A, 0x10, "0181");
+    Isolated16Options options;
+    options.workers = 1;
+    options.tables.emplace();
+    options.tables->funcs.insert_or_assign("adds", IsolatedTables::Function{4, true});
+    options.tables->funcs.insert_or_assign("other", IsolatedTables::Function{0, true});
+    options.tables->place["adds"] = {4, 0x13A};
+    options.tables->place["other"] = {4, 0x181};
+    const auto judge = [&](const sfs::path& image) {
+        options.image = image;
+        return gate.check(original, image.parent_path(), {"adds"}, options).at(0).verdict;
+    };
+    CB_CHECK(judge(module_of("moved", 0x42, 0x10, "0183")) == store::Verdict::Equivalent);     // (no zero in the pointer)
+    CB_CHECK(judge(module_of("ends", 0x42, 0x10, "0100")) == store::Verdict::Equivalent);
+    CB_CHECK(judge(module_of("further", 0x42, 0x11, "0100")) == store::Verdict::Divergent);
+});
+
+// (a copy of such memory would store "a pointer to an import", another one in the original and in the build: SUWIN's 2:3592)
+CB_TEST("verify.isolated16.what_lies_behind_a_pointer_is_never_an_imports_address", [] {
+    std::size_t scratch = 0;
+    for (std::uint32_t seed = 1; seed <= 256; ++seed) {
+        const Bytes bytes = behind_pointers(seed);
+        CB_CHECK_EQ(bytes.size(), std::size_t(0x10000));
+        std::size_t imports = 0;
+        for (std::size_t i = 0; i < bytes.size(); i += 2) {
+            const unsigned word = bytes[i] | static_cast<unsigned>(bytes[i + 1]) << 8;
+            imports += word == w16::kImportSelector;
+            scratch += word == w16::kSafeSelector || word == w16::kOtherSelector;
+        }
+        CB_CHECK_EQ(imports, std::size_t(0));
+    }
+    CB_CHECK(scratch > 256 * 0x8000 / 2);   // (more than half of the words lead back into it)
+});
+
 CB_TEST("verify.isolated16.the_linker_map_gives_each_name_its_first_place", [] {
     fs::ScopedTempDir dir("cb-isolated16-map");
     fs::write_text(dir.path() / "m.map",

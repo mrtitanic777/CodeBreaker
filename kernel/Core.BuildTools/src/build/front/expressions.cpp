@@ -226,7 +226,7 @@ std::optional<std::int64_t> Expressions::constant(const Expression* e) const {
 
 bool Expressions::same(QualifiedType a, QualifiedType b, bool with_qualifiers) const {
     if (with_qualifiers && (a.qualifiers.is_const != b.qualifiers.is_const || a.qualifiers.is_volatile != b.qualifiers.is_volatile)) return false;
-    if (a.type == b.type) return true;
+    if (are_same(a.type, b.type)) return true;
     if (a->kind != b->kind) {
         // (an enum is the integer it is kept as)
         const auto number = [&](const Type* t) { return as<EnumType>(t) != nullptr ? static_cast<const EnumType*>(t)->declaration->number : t; };
@@ -261,7 +261,7 @@ Expressions::Likeness Expressions::likeness(QualifiedType before, QualifiedType 
     // (measured with 1.52c and 2.0: a pointer's own const is not looked at)
     const bool one_way = (one_kind && before->is_pointer()) || (a.is_const == b.is_const && a.is_volatile == b.is_volatile);
     Likeness inside = Likeness::Same;
-    if (before.type == now.type) {
+    if (are_same(before.type, now.type)) {
         // nothing more to look at
     } else if (!one_kind) {
         // In C integers of one size go together; in 32 bits those with and without a sign do as well.
@@ -296,7 +296,7 @@ Expressions::Likeness Expressions::likeness(QualifiedType before, QualifiedType 
 }
 
 QualifiedType Expressions::merged(QualifiedType a, QualifiedType b) {
-    if (a.type == b.type || a->kind != b->kind) return a;
+    if (are_same(a.type, b.type) || a->kind != b->kind) return a;
     if (const auto* x = as<ArrayType>(a.type)) {
         const auto* y = static_cast<const ArrayType*>(b.type);
         return {unit_.types.array_of(merged(x->element, y->element), x->count ? x->count : y->count), a.qualifiers};
@@ -317,7 +317,7 @@ Expression* Expressions::convert(Expression* e, QualifiedType to, For why, Misma
     using enum Mismatches::Added;
     e = value(e);
     const Type* const type = to.type;
-    if (is_error(e) || type->is_error() || e->type.type == type) return e;
+    if (is_error(e) || type->is_error() || are_same(e->type.type, type)) return e;
     Diagnostics& say = unit_.diagnostics;
     const char* const place = why == For::Argument ? (unit_.target.is_cpp() || unit_.target.version >= 1000 ? "function" : "argument") : why == For::Return ? "return" : why == For::Initializer ? "initializing" : "=";
     const Type* const from = e->type.type;
@@ -858,6 +858,8 @@ Expression* Expressions::conditional(Expression* tested, Expression* then, Expre
     e->test = tested;
     e->then = then;
     e->otherwise = otherwise;
+    e->then_was = a;
+    e->otherwise_was = b;
     e->type = type;
     e->at = at;
     return e;

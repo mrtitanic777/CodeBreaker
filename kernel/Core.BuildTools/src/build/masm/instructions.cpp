@@ -26,7 +26,7 @@ public:
     std::string_view fullname() const override { return "kept"; }
     std::string_view shortname() const override { return "bin"; }
     std::string_view extension() const override { return ""; }
-    unsigned flags() const override { return 0; }
+    unsigned flags() const override { return OFMT_KEEP_ADDR; }      // (numbers come as such, not as bytes)
     int maxbits() const override { return 32; }
     const std::vector<std::string>& stdmac() const override {
         static const std::vector<std::string> kNone;
@@ -39,8 +39,15 @@ public:
             out.bytes.insert(out.bytes.end(), bytes, bytes + d.size);
             return;
         }
-        if (d.type == OUT_ADDRESS || d.type == OUT_SEGMENT || d.type == OUT_RELADDR)
-            out.references.push_back({static_cast<std::uint32_t>(out.bytes.size()), static_cast<std::uint32_t>(d.size), static_cast<int>(d.tsegment)});
+        const InstructionEncoder::Reference one{static_cast<std::uint32_t>(out.bytes.size()), static_cast<std::uint32_t>(d.size), static_cast<int>(d.tsegment)};
+        const bool is_relative = d.type == OUT_RELADDR;
+        out.numbers.push_back(one);
+        if ((d.type == OUT_ADDRESS && d.tsegment == NO_SEG) || (is_relative && d.tsegment == d.loc.segment)) {
+            const std::uint64_t number = d.toffset - (is_relative ? static_cast<std::uint64_t>(d.relbase) : 0);
+            for (std::uint64_t i = 0; i < d.size; ++i) out.bytes.push_back(static_cast<std::uint8_t>(i < 8 ? number >> (8 * i) : 0));
+            return;
+        }
+        if (d.type == OUT_ADDRESS || d.type == OUT_SEGMENT || is_relative) out.references.push_back(one);
         out.bytes.insert(out.bytes.end(), d.size, 0);
     }
     void symdef(std::string_view, std::int32_t, std::int64_t, int, std::string_view) override {}
@@ -153,6 +160,7 @@ Fixup Assembler::fixup_of(const Value& v, std::uint32_t at, Fixup::Kind kind, bo
     // An offset is counted from what is flat, or from the group its segment is in; a call of another file's name from that name's own.
     const Segment* const in = v.segment != nullptr ? v.segment : v.external != nullptr ? v.external->segment : nullptr;
     if (is_relative && v.external != nullptr) return f;
+    if (v.external != nullptr && v.external->type == nullptr && !settings_.is_for_builds) return f;      // (a number of another file)
     if (kind != Fixup::Kind::Segment && (v.is_flat || model_ == Model::Flat || are_offsets_flat_ || (in != nullptr && in->is_flat))) {
         const auto flat = std::ranges::find_if(groups_, [](const auto& g) { return g->is_flat; });
         if (flat != groups_.end()) f.frame_group = flat->get();
@@ -162,9 +170,48 @@ Fixup Assembler::fixup_of(const Value& v, std::uint32_t at, Fixup::Kind kind, bo
     return f;
 }
 
+// Where there is no coprocessor, the emulator's library makes interrupts of its instructions: the linker adds the value that it gives these names to
+// the first two bytes, and with a segment register written out to the two behind the first, too.
+void Assembler::mark_for_emulator(std::string_view name, std::uint32_t from) {
+    constexpr std::string_view kMarks[] = {"FIARQQ", "FICRQQ", "FIDRQQ", "FIERQQ", "FISRQQ", "FIWRQQ", "FJARQQ", "FJCRQQ", "FJSRQQ"};
+    for (const std::string_view mark : kMarks) {        // (all of them, also when this instruction needs none)
+        Symbol& s = symbol(mark);
+        if (s.pass == pass_ && s.kind == Symbol::Kind::External && !s.is_soft) continue;
+        if (s.pass == pass_ && s.kind != Symbol::Kind::None && !s.is_soft) throw Fault{2005, std::string(mark)};
+        s = {.name = std::string(mark), .kind = Symbol::Kind::External, .pass = pass_};
+        externals_.push_back(&s);
+    }
+    if (name.starts_with("fn") && name != "fnop") return;
+    Segment& s = here();
+    const auto mark = [&](std::string_view with, std::uint32_t at) {
+        // (added to what stands there)
+        s.fixups.push_back({.at = at, .external = &symbol(with), .plus = s.bytes[at] | std::uint32_t{s.bytes[at + 1]} << 8});
+        keep_whole(at, at + 2);
+    };
+    if (name == "fwait") return mark("FIWRQQ", from);
+    for (std::uint32_t at = from + 1; at < std::min(from + 4, s.at); ++at) {
+        const std::uint8_t b = s.bytes[at];
+        if (b == 0x26 || b == 0x64 || b == 0x65) return mark("FIERQQ", from);
+        if (b != 0x2E && b != 0x36 && b != 0x3E) {
+            if (b == 0x67) continue;
+            break;
+        }
+        mark(b == 0x2E ? "FICRQQ" : b == 0x36 ? "FISRQQ" : "FIARQQ", from);
+        return mark(b == 0x2E ? "FJCRQQ" : b == 0x36 ? "FJSRQQ" : "FJARQQ", from + 1);
+    }
+    mark("FIDRQQ", from);
+}
+
 void Assembler::refer(const Value& v, std::uint32_t at, Fixup::Kind kind, bool is_relative) {
     Segment& s = here();
+    if (settings_.is_coff && kind != Fixup::Kind::Offset16 && kind != Fixup::Kind::Offset32) throw Fault{2004, ""};
+    if (!settings_.is_for_builds) {
+        // (half of a place of 32 bits has to be asked for)
+        const Segment* const in = v.segment != nullptr ? v.segment : v.external != nullptr ? v.external->segment : &s;
+        if (kind == Fixup::Kind::Offset16 && !is_relative && v.part != Part::LowWord && (in != nullptr ? in->is_32 : s.is_32)) throw Fault{2071, ""};
+    }
     s.fixups.push_back(fixup_of(v, at, kind, is_relative));
+    list_reference(s.fixups.back());
     keep_whole(at, at + s.fixups.back().width());
     if (v.external != nullptr) use_external(const_cast<Symbol&>(*v.external));
 }
@@ -262,6 +309,7 @@ bool Assembler::jump_to_name(const std::string& name, const Value& to) {
         if (is_here || to.is_unknown) {
             if ((by < -128 || by > 127) && !to.is_unknown && !has_moved_) throw Fault{2075, std::to_string(by > 0 ? by - 127 : -128 - by)};
             s.bytes[s.at - 1] = static_cast<std::uint8_t>(by);
+            if (listing_) listing_->correct(s.at - 1, s.bytes[s.at - 1]);
         } else {
             refer(to, s.at - 1, Fixup::Kind::Low8, true);
         }
@@ -300,6 +348,7 @@ constexpr std::pair<std::string_view, std::pair<int, int>> kPrefixes[] = {
 constexpr std::string_view kStrings[] = {"movs", "cmps", "stos", "lods", "scas", "ins", "outs", "xlat"};
 
 // Those whose memory operand has no size that matters.
+constexpr std::string_view kFarLoads[] = {"lds", "les", "lss", "lfs", "lgs"};
 constexpr std::string_view kSizeless[] = {"lea",  "lds",   "les",    "lss",     "lfs",   "lgs",    "lgdt",   "lidt",  "sgdt",   "sidt",  "bound",  "invlpg", "fldenv", "fstenv", "fnstenv",
                                           "fsave", "fnsave", "frstor", "fxsave", "fxrstor", "cmpxchg8b"};
 constexpr std::string_view kWordStatus[] = {"fldcw", "fstcw", "fnstcw", "fstsw", "fnstsw", "lldt", "ltr", "sldt", "str", "verr", "verw", "lmsw", "smsw"};
@@ -523,7 +572,24 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
                     const bool is_shift = name == "shl" || name == "shr" || name == "sar" || name == "rol" || name == "ror" || name == "rcl" || name == "rcr" || name == "in" || name == "out";
                     if (!is_shift && (v.number >= most || v.number < -most)) throw Fault{2071, ""};
                 }
-                const bool is_long = (v.is_late || v.is_difference) && !settings_.is_for_builds;
+                bool is_long = (v.is_late || v.is_difference) && !settings_.is_for_builds;
+                if (name == "push" && pushed == 0) {
+                    // PUSH WORD PTR 5 and PUSH DWORD PTR 5 hold the whole number, not a byte of it.
+                    const std::uint32_t said = v.has_own_type && v.type != nullptr ? v.type->size : 0;
+                    if (said == 1) op.offset = static_cast<std::int8_t>(v.number);
+                    if (said == 2) op.offset = static_cast<std::int16_t>(v.number);
+                    if (said == 4) op.offset = static_cast<std::int32_t>(v.number);
+                    is_long |= said == 2 || said == 4;
+                    if (said == 2 || said == 4) pushed = said;
+                    // (in 16 bits a negative number is a word, 0FFFFFFFFh is -1, and 0FFFFh a word)
+                    if (said == 0 && !wide && !settings_.is_for_builds) {
+                        if (v.number < 0 || (v.number >= 0xFFFF8000LL && v.number <= 0xFFFFFFFFLL)) {
+                            op.offset = static_cast<std::int16_t>(v.number);
+                            pushed = 2;
+                        }
+                        is_long |= v.number >= 0xFF80 && v.number <= 0xFFFF;
+                    }
+                }
                 if (is_long) op.type |= opf::IMM_KNOWN | opf::UDWORD | opf::SDWORD;      // (no byte that would be made wide)
                 else set_size_known(op);
                 // ADD AX, 5 with the number in a byte, though that is no shorter than the form for AX alone
@@ -532,7 +598,8 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
                 else if (v.has_own_type && v.type != nullptr) op.type |= size_flag(v.type->size) | opf::STRICT_;
                 if (name == "push") {
                     std::uint32_t width = pushed;
-                    if (width == 0 && !wide && (v.number > 0xFFFF || v.number < -0x8000) && cpu_ >= 3) width = 4;
+                    // (wasm takes any negative number for one of 32 bits: sources written for it mean that)
+                    if (width == 0 && !wide && !v.has_own_type && (v.number > 0xFFFF || v.number < (settings_.is_for_builds ? 0 : -0x8000)) && cpu_ >= 3) width = 4;
                     if (width != 0) op.type |= size_flag(width);
                 }
             }
@@ -541,6 +608,11 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
         }
 
         // A place in memory.
+        if (!settings_.is_for_builds && v.type != nullptr && i == 1 && values[0].kind == Kind::Register && is_among(kFarLoads, std::string_view(name))) {
+            // (wasm takes any size here, and so do the builds)
+            if (v.type->kind == Type::Kind::Code) throw Fault{2070, name};
+            if (v.type->size != size_of_register(values[0].reg) + 2) throw Fault{2022, name};
+        }
         op.type = opf::MEMORY_ANY;
         std::uint32_t size = v.type != nullptr && !is_sizeless ? v.type->size : 0;
         if (size == 0 && !is_sizeless)      // MOV [BX], WORD PTR 5
@@ -570,7 +642,7 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
                 }
             }
         }
-        if (const int reg = override_of(v)) {
+        if (const int reg = name == "lea" && v.frame_register == 0 && !settings_.is_for_builds ? 0 : override_of(v)) {      // (LEA reads nothing)
             ins.prefixes[PPS_SEG] = reg;
             if (reg == R_FS) op.eaflags |= EAF_FS;
             if (reg == R_GS) op.eaflags |= EAF_GS;
@@ -635,11 +707,23 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
         both = static_cast<std::uint8_t>((both & 0xC0) | (both & 7) << 3 | (both >> 3 & 7));
     }
     Segment& s = here();
-    const bool is_coprocessor = !made.bytes.empty() && name[0] == 'f' && !name.starts_with("fn");
+    const bool is_coprocessor = !made.bytes.empty() && name[0] == 'f' && (!name.starts_with("fn") || (name == "fnop" && !settings_.is_for_builds));
     const bool has_wait = !made.bytes.empty() && made.bytes[0] == 0x9B;
-    if (is_coprocessor && encoder_->waits() && !has_wait) put_number(0x9B, 1);
+    if (has_wait && made.bytes.size() > 3 && made.bytes[2] == 0x67) std::swap(made.bytes[1], made.bytes[2]);       // (the width of the address stands before the segment)
+    const bool is_emulated = name[0] == 'f' && is_emulated_ && !s.is_32;
+    const std::uint32_t before = s.at;
+    if (is_emulated && name == "fwait") put_number(0x90, 1);
+    else if (is_coprocessor && (encoder_->waits() || is_emulated) && !has_wait) put_number(0x9B, 1);
     const std::uint32_t start = s.at;
-    put_bytes(made.bytes);
+    // (each number by itself: the listing shows it whole)
+    std::uint32_t done = 0;
+    for (const InstructionEncoder::Reference& r : made.numbers) {
+        put_bytes(std::span(made.bytes).subspan(done, r.at - done));
+        put_bytes(std::span(made.bytes).subspan(r.at, r.size), true);
+        done = r.at + r.size;
+    }
+    put_bytes(std::span(made.bytes).subspan(done));
+    if (is_emulated) mark_for_emulator(name, before);
     for (const InstructionEncoder::Reference& r : made.references) {
         const std::size_t which = static_cast<std::size_t>(r.target) / 2;
         if (which == 0 || which > targets.size()) continue;

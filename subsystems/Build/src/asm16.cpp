@@ -1095,8 +1095,7 @@ std::string Function::mnemonic(std::uint32_t at) const {
         }
     }
     shown = default_ds(shown);
-    const std::string line = std::format("{} {}", pad_right(std::string(assembly::mnemonic(i.mnemonic)), 6), assembly::operands(shown));
-    return std::string(text::rtrim(line));
+    return assembly::instruction(i.mnemonic, shown);
 }
 
 bool Function::stays_inside(std::uint32_t at, std::uint32_t lo, std::uint32_t hi) const {

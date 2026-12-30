@@ -10,6 +10,7 @@
 #include <string_view>
 #include <utility>
 
+#include "build/codegen32/frame.hpp"
 #include "build/codegen32/shorten.hpp"
 #include "build/codegen32/switches.hpp"
 #include "build/codegen32/whole_loops.hpp"
@@ -102,8 +103,10 @@ public:
             }
         for (Ins& i : code_)
             for (Operand* o : {&i.a, &i.b, &i.c}) o->local = -1;
-        framed_ = !f_.optimize || f_.cpp_frame || f_.framed || !f_.scopes.empty() || moves_stack_ || has_code_ || arrives_in_ebp();
+        const bool sets_stack = std::ranges::any_of(code_, &Ins::pops_unknown);
+        framed_ = sets_stack || keeps_stack_ || !f_.optimize || f_.cpp_frame || f_.framed || !f_.scopes.empty() || moves_stack_ || has_code_ || arrives_in_ebp();
         saved_ = saved();
+        if (sets_stack) set_stack_in(code_, 4 + size_ + 4 * static_cast<int>(saved_.size()));
         std::vector<Ins> code = f_.naked ? std::vector<Ins>{} : entry();
         code.insert(code.end(), std::make_move_iterator(code_.begin()), std::make_move_iterator(code_.end()));
         if (!f_.naked) {
@@ -265,7 +268,7 @@ private:
         else if (f_.result != Type::Void && !is_float(f_.result)) made.result = bit(EAX);
         made.favour_size = f_.favour_size;
         made.shortest = f_.shortest;
-        made.asks_frame = f_.framed;
+        made.asks_frame = f_.framed || std::ranges::any_of(made.code, &Ins::pops_unknown);
         made.pops = f_.pops + (f_.pops_pointer && pointer ? 4 : 0);
         return made;
     }
@@ -681,6 +684,20 @@ private:
             default: break;
             }
         }
+    }
+    // (where nothing but its own calls moves ESP, from `depth` at the beginning)
+    static void set_stack_in(std::vector<Ins>& code, int depth) {
+        std::vector<std::pair<std::size_t, int>> lost;
+        for (std::size_t at = 0; at < code.size(); ++at) {
+            const Ins& i = code[at];
+            const bool of_stack = i.a.is_register() && i.a.reg == ESP && i.b.is_number();
+            if (i.op == Mop::Push) depth += 4;
+            else if (i.op == Mop::Pop) depth -= 4;
+            else if (of_stack && (i.op == Mop::Add || i.op == Mop::Sub)) depth += i.op == Mop::Sub ? i.b.value : -i.b.value;
+            else if (i.op == Mop::Call || i.op == Mop::CallThrough) depth -= i.pushed;
+            if (i.pops_unknown) lost.emplace_back(at, depth);
+        }
+        set_stack(code, lost);
     }
     static void without_needless_jumps(std::vector<Ins>& code) {
         std::vector<Ins> now;
@@ -2156,6 +2173,27 @@ private:
         return f_.make(Op::Load, n->type, at);
     }
 
+    // Whether ESP is not always as far from EBP as the code says: with _alloca, and in what the exceptions' dispatcher calls. A call that leaves it somewhere
+    // has what it was in the frame.
+    bool moves_stack_itself() {
+        if (!may_move_stack_)
+            may_move_stack_ = !is_shortened_ || has_exceptions() || std::ranges::any_of(f_.pool, [](const Node& n) { return n.op == Op::Alloca || n.op == Op::InPlace; });
+        return *may_move_stack_;
+    }
+    int place_of_stack() {
+        keeps_stack_ = true;
+        if (stacks_kept_ == stacks_.size()) {
+            stacks_.push_back(room(4));
+            rooms_.back().is_volatile = true;
+        }
+        return stacks_[stacks_kept_++];
+    }
+    Operand kept_stack(int at) const {
+        Operand o = frame(at);
+        o.is_volatile = true;
+        return o;
+    }
+
     // Called; the result is in its registers. For a record: where it is in the frame, or 0 when EAX says it.
     int calls(const Node* n) {
         nothing_is_live();
@@ -2174,6 +2212,8 @@ private:
             if (in_a_register(arguments[i])) passed.push_back(i);
             else if (n->this_in_ecx) break;
         }
+        const int before = n->pops_unknown && moves_stack_itself() ? place_of_stack() : 0;
+        if (before != 0) emit(Mop::Mov, kept_stack(before), in(ESP));
         int bytes = 0;
         for (std::size_t i = arguments.size(); i-- > 0;)
             if (std::ranges::find(passed, i) == passed.end()) bytes += push(arguments[i]);
@@ -2202,7 +2242,11 @@ private:
         if (named) call(function->symbol, n->callee_pops ? bytes : 0);
         else emit(Mop::CallThrough, direct(function->a)).pushed = n->callee_pops ? bytes : 0;
         code_.back().takes = given;
-        if (!n->callee_pops) take_off(bytes);
+        code_.back().pops_unknown = n->pops_unknown && bytes != 0 && before == 0;
+        if (before != 0) {
+            emit(Mop::Mov, in(ESP), kept_stack(before));
+            --stacks_kept_;
+        } else if (!n->callee_pops) take_off(bytes);
         if (n->type != Type::Record || by_place) return 0;
         store_result(place_of, n->size);
         return place_of;
@@ -2720,6 +2764,10 @@ private:
     std::vector<bool> named_in_code_;       // of each local
     bool has_hidden_jump_ = false, is_kept_ = false;
     bool has_code_ = false, saves_all_ = false, moves_stack_ = false, framed_ = true;
+    std::vector<int> stacks_;       // where ESP is kept while a call is made that may leave it elsewhere, for each that is made inside of another's arguments
+    std::size_t stacks_kept_ = 0;
+    std::optional<bool> may_move_stack_;
+    bool keeps_stack_ = false;
     std::vector<int> filters_, handlers_, codes_, ends_;
 };
 

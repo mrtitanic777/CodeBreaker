@@ -70,4 +70,8 @@ struct PlainRules {
 };
 std::optional<PlainRules> as_plain(const CallRules& rules);
 
+// Whether nothing says who takes the arguments of this call off the stack: it goes through a pointer to a function without a prototype, as those of a
+// rebuilt module do where the decompiler does not know what is called. The convention of its type is then only the one that is usual.
+bool is_convention_unknown(const CallExpression& call, const FunctionType& type);
+
 }  // namespace cb::build::front

@@ -31,7 +31,7 @@ The 16-bit number is with Open Watcom's front end before our generators; with ou
 
 ## Calling it
 
-Six commands stand for `cl`, `link`, `lib`, `implib`, `ml` and `rc`. They take the arguments of Microsoft's:
+Seven commands stand for `cl`, `link`, `lib`, `implib`, `ml`, `rc` and `nmake`. They take the arguments of Microsoft's:
 
 ```text
 codebreaker cl /O2 /MT hello.c user32.lib /link /subsystem:console
@@ -49,7 +49,7 @@ codebreaker lib --target i86 shapes.lib +circle +square;
 codebreaker rc --target i86 hello.rc hello.exe
 ```
 
-`codebreaker implib shapes.lib shapes.dll` makes the import library of 16-bit DLLs, from the DLLs or their definition files; it needs no `--target`. In 32 bits `lib /def:shapes.def` does that. `codebreaker ml /c /Fo draw.obj draw.asm` assembles a source in MASM's language, for 16 and 32 bits alike.
+`codebreaker implib shapes.lib shapes.dll` makes the import library of 16-bit DLLs, from the DLLs or their definition files; it needs no `--target`. In 32 bits `lib /def:shapes.def` does that. `codebreaker ml /c /Fo draw.obj draw.asm` assembles a source in MASM's language, for 16 and 32 bits alike. With `/FPi` its 16-bit floating point instructions can also be done by the emulator's library, on a PC without a coprocessor. `/coff` makes the object that `link` for Windows NT and 95 takes beside those of `cl`; without it the object is in the older format, OMF.
 
 `codebreaker link` also takes Open Watcom's directives (`link system dos file a.obj`): it looks at the first word, or at the first word of the file that `@NAME` names. With `--target` it is always LINK's.
 
@@ -70,7 +70,7 @@ the call count there. Inside the kernel they are `compile_c`, `link_c`, `library
 
 ## Building a project
 
-A makefile that names its tools by macros needs only other values for them. You need the headers and libraries of the Visual C++ the project was written for, and an `nmake` (any version; CodeBreaker has none).
+`codebreaker nmake` works through a makefile as Microsoft's NMAKE does. You need the headers and libraries of the Visual C++ the project was written for.
 
 1. Open a command line in the project's folder and name the headers and libraries:
 
@@ -79,18 +79,31 @@ A makefile that names its tools by macros needs only other values for them. You 
    set LIB=C:\msvc20\lib
    ```
 
-2. Run `nmake` with our commands in the place of the tools. The macros on its command line win over those in the makefile:
+2. Run it, for a 16-bit project with `--target i86`:
 
    ```text
-   nmake "CC=codebreaker cl" "CPP=codebreaker cl" "LINK32=codebreaker link" "AR=codebreaker lib" "RC=codebreaker rc"
+   codebreaker nmake /f hello.mak
+   codebreaker nmake --target i86 /f hello16.mak
    ```
 
-   For a 16-bit project the values are `codebreaker cl --target i86` and so on.
+Where a command of the makefile begins with `cl`, `link`, `lib`, `implib`, `ml`, `rc`, `bscmake` or `nmake`, with `.exe` or without, CodeBreaker does it itself. Everything else goes to `cmd.exe`, in
+other systems to `sh`. A tool that is named with its folder (`c:\msvc\bin\cl`) is started from there. `cd` and `set` hold for the commands that follow.
 
-Look into the makefile for the macros' names: those that Visual C++ wrote have `CPP` and `LINK32` with `/nologo` or `cl.exe` in the value, and a rule may call `cl` or `link` without a macro; then change it there.
+These parts of NMAKE work: macros and `$(NAME:from=to)`, the macros of a target (`$@`, `$*`, `$**`, `$?`, `$<`, with D, B, F and R), rules such as `{src}.c{out}.obj:`, `::`, `!IF` and the other
+directives, files written in the makefile (`<<`), `TOOLS.INI` and the options of `nmake /?`. The exit code is 0, 1 when `/K` went on after an error, 2 after an error, and 255 when `/Q` found something old.
+Not there: a makefile from the keyboard (`/f -`), and other tools that a makefile may call, such as `mapsym`. The makefiles that Visual C++ wrote also make a `.bsc` file for its browser.
+CodeBreaker has no browser: `bscmake` says so in one line, makes no file and ends with 0. That step is therefore done again at each run; nothing else is.
+
+With another `nmake` our commands are named by macros. Those on its command line win over those in the makefile:
+
+```text
+nmake "CC=codebreaker cl" "CPP=codebreaker cl" "LINK32=codebreaker link" "AR=codebreaker lib" "RC=codebreaker rc"
+```
+
+For a 16-bit project the values are `codebreaker cl --target i86` and so on. Look into the makefile for the macros' names: those that Visual C++ wrote have `CPP` and `LINK32` with `/nologo` or `cl.exe` in the value, and a rule may call `cl` or `link` without a macro; then change it there.
 Do not give a macro the name `LINK` or `CL` when a variable of that name is set: `nmake` hands its macros on to the variables, and `cl` and `link` read these as switches.
 
-A whole makefile, for 32 bits:
+A whole makefile for that, for 32 bits:
 
 ```make
 CC     = codebreaker cl
@@ -156,7 +169,7 @@ out other than you asked.
 
 ### Assembler files
 
-In 16 bits `cl` assembles `.asm` files as that of 1.52c does, with [our own assembler](../design/compiler-tools.md#masm-the-assembler-for-files) in the place of `masm.exe`. It gets the definitions, the header folders, `/Zi` or `/Zd` and each `/MA` option of its own command line; `/Fs` makes the listing. The object is then linked with the others. For what ours does not make, a listing or CodeView's records, `cl` starts `masm.exe`, or `ml.exe`, from a folder in `PATH`; when neither is there, error A1013 says what was asked for. In 32 bits an `.asm` file is ignored with warnings D4024 and D4027, as by the `cl` of 2.0: assemble it first and name the object.
+In 16 bits `cl` assembles `.asm` files as that of 1.52c does, with [our own assembler](../design/compiler-tools.md#masm-the-assembler-for-files) in the place of `masm.exe`. It gets the definitions, the header folders, `/Zi` or `/Zd` and each `/MA` option of its own command line; `/Fs` makes the listing. The object is then linked with the others. For what ours does not make, such as a listing with instruction times, `cl` starts `masm.exe`, or `ml.exe`, from a folder in `PATH`; when neither is there, error A1013 says what was asked for. In 32 bits an `.asm` file is ignored with warnings D4024 and D4027, as by the `cl` of 2.0: assemble it first and name the object.
 
 ### Switches with a meaning of their own
 
@@ -164,7 +177,8 @@ In 16 bits `cl` assembles `.asm` files as that of 1.52c does, with [our own asse
 
 **Listings.** `/Fa` writes the code as an assembler's source, `/Fc` with its bytes and the source's lines, `/Fl` with its bytes; in 32 bits `/FA`, `/FAc`, `/FAs` and `/FAcs` choose the form and `/Fa` the name. In 16 bits `/Fs` writes the source with numbered lines, messages, and the names and places of variables. The form is that of 1.52c in 16 bits and of 2.0 in 32. The object file is the same with and without a listing. MASM 6 assembles the `/Fa` file; it may choose a shorter form of an instruction.
 
-**Taken without effect,** because they only concern speed of compiling or listings: precompiled headers (`/Yc`, `/Yu`, `/YX`), `/Gm`, `/Gi`, `/V`, `/nologo`, browse files (`/FR`).
+**Taken without effect,** because they only concern speed of compiling or listings: precompiled headers (`/Yc`, `/Yu`, `/YX`), `/Gm`, `/Gi`, `/V`, `/nologo`. `/FR` and `/Fr` make an empty `.sbr` file, so that a makefile
+finds the file it asks for; there is nothing in it for a browser.
 
 **Refused:** `/Gh`, `/GT`, `/GZ`, `/Zr`, `/Zc`, `/Zg`, `/Mq` (QuickWin), `/ND`, `/NM`, `/NQ`, `/NV`, `/vm...` but `/vmb`, `/vd0`, `/H` with a number, `/QI...`, `/Oq` (p-code), and mixed models with near code and huge data.
 

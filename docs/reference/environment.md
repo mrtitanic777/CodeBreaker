@@ -100,6 +100,7 @@ Set them the same way in the runs you compare.
 | `CB_OWN_CODE_SHOW` | flag | WinCompiler: print the 32-bit instructions after each step |
 | `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
+| `CB_OWN_CODE_COFF` | flag | WinCompiler: 32-bit code for a rebuild (/NF) in a COFF object, not in OMF (for tests) |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
 | `CB_OWN_FRONT` | flag | module builds: WinCompiler's own front end and generators compile the functions' C, with its own resource compiler and assembler (docs/development/own-compiler.md) |
 | `CB_OWN_FRONT_VC` | text | with CB_OWN_FRONT: the version of Visual C++ 32-bit code is made for: 11, 20 (the default), 21 or 40 |
@@ -521,6 +522,7 @@ Not CodeBreaker's: it reads them to find things.
 | `LIB` | list | Folders of libraries the Microsoft linker searches (CodeBreaker adds to it for the programs it builds) |
 | `LINK` | text | Options the Microsoft linker reads from the environment (`codebreaker link` reads them too, as `codebreaker cl` reads those of CL) |
 | `LOCALAPPDATA` | path | The user's local application data folder (Windows) |
+| `ML` | text | Options `codebreaker ml` reads from the environment, as Microsoft's assembler does |
 | `PATH` | list | Where programs are found (CodeBreaker also puts toolchain folders in front for the programs it runs) |
 | `PATHEXT` | list | The file extensions that make a file a program (Windows) |
 | `PROCESSOR_ARCHITEW6432` | text | The computer's own processor, seen from a 32-bit program on 64-bit Windows |

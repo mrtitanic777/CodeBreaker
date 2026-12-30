@@ -99,9 +99,11 @@ struct Segment {
     std::vector<std::uint8_t> bytes;
     std::vector<bool> is_written;           // for each byte: a value was given (not `?`)
     std::vector<bool> is_instruction;       // ... and it was one of an instruction
+    bool is_written_twice = false;          // ORG went back over bytes that had a value
     std::vector<Fixup> fixups;
     struct Line {
         std::uint32_t at, line;
+        const std::string* file = nullptr;
     };
     std::vector<Line> lines;
     std::uint32_t line_seen = 0;
@@ -122,6 +124,7 @@ struct Macro {
     };
     std::vector<Parameter> parameters;
     std::vector<std::string> locals;
+    std::vector<std::string> first_lines;   // LOCAL and what stands before it, as in the source
     std::vector<std::string> lines;
     bool is_function = false;               // it has EXITM with a value
 };
@@ -131,7 +134,7 @@ struct Symbol {
     std::string name;
     Kind kind = Kind::None;
     int pass = 0;                           // the pass that defined it last
-    bool is_public = false, is_changeable = false, is_procedure = false, is_used = false, is_export = false;
+    bool is_public = false, is_changeable = false, is_changed = false, is_procedure = false, is_used = false, is_export = false;
     bool is_difference = false;             // a number that is the distance of two places
     bool is_soft = false;                   // EXTERNDEF, PROTO: an external name only when it is used and not defined
     std::int64_t value = 0;                 // a number; the offset of a label; of a local variable from BP
@@ -143,7 +146,9 @@ struct Symbol {
     std::string text;                       // Text
     std::shared_ptr<const Macro> macro;
     std::shared_ptr<const Type> prototype;  // of a procedure
-    std::uint32_t parameter_bytes = 0;      // of a procedure
+    int prototype_pass = 0;                 // when it was last said
+    std::uint32_t parameter_bytes = 0, size = 0;    // of a procedure
+    std::uint32_t first_instruction = 0;    // ... behind what saves registers and makes room
     bool is_far_common = false;
     std::string second;                     // EXTERN a (b): the name taken when nobody has it
     int number = 0;                         // among the external names, from 1
