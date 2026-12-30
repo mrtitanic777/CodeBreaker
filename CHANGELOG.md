@@ -9,6 +9,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 - **Windows NT's symbol files (`.DBG`) are read** (2026-12-30). Put them in the `reference` folder: a module's functions get the names Microsoft gave them, private ones too, and its C is
   split into the source files it was built from. They are used only for the very build they were made with, and also work where the code was reordered after linking (WIN32K.SYS).
+- **Windows 95: WordPad prints** (2026-12-30). A negative 32-bit number whose digits do not fit a signed 16-bit `int` is written with its `L` in 16-bit C: without it the compiler read `-0x8001` as
+  32767, and the rebuilt GDI refused every page it played back to a printer.
 - **Converted Xbox 360 games: sound that got stuck, and games that waited for it** (2026-12-30). Two of a game's sound threads using the sound decoder at the same time could read a context half
   written, or lose a command; the sound then looped or stopped, and loading could wait for it without end. Minecraft: Story Mode showed a black screen instead of its episode. A game
   converted before only has to be built again.
