@@ -44,6 +44,14 @@ CB_TEST("symbols.cpp_eh.the_pieces_that_clean_up_after_an_exception_are_the_unwi
     }
 });
 
+CB_TEST("symbols.cpp_eh.a_clean_up_piece_says_which_destructor_it_jumps_to", [] {
+    const cb::formats::pe::Image image = cb::formats::pe::Image::open(cb::testing::data_path("decompile/testdata/native_cpp/errors_x86_Od.exe"));
+    const std::set<std::uint64_t> pieces = eh::x86::cleanups(image);
+    const std::map<std::uint64_t, std::uint64_t> destructors = eh::x86::destructors(image);
+    CB_CHECK(!destructors.empty());
+    for (const auto& [piece, to] : destructors) CB_CHECK(pieces.contains(piece) && !pieces.contains(to));
+});
+
 CB_TEST("symbols.cpp_eh.a_program_that_is_not_32_bit_x86_has_none", [] {
     CB_CHECK(eh::x86::cleanups(cb::formats::pe::Image::open(cb::testing::data_path("symbols/testdata/x64_classes/shapes.exe"))).empty());
     CB_CHECK(eh::x86::find(cb::formats::pe::Image::open(cb::testing::data_path("symbols/testdata/x64_classes/shapes.exe"))).functions.empty());

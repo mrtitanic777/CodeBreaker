@@ -201,6 +201,12 @@ using cpp_classes::BaseClass;
 // locator pointer is the word before it). Empty for an image that is not x86 or has none.
 Classes find_classes(const formats::pe::Image& image);
 
+// Add the classes MFC's own records name (CRuntimeClass: the name, the object's size, the base's record), which a program built without run-time type
+// information has too: a class's table is the one whose first function returns its record. A table of a class that declares no record begins with
+// its base's: it is a class of its own, named by the base and the table's address (CDialog_42d0c0). The names already in `classes` are kept.
+// How many were added.
+std::size_t add_mfc_classes(const formats::pe::Image& image, Classes& classes);
+
 // The functions the classes' virtual tables hold: functions whether or not anything calls them directly (the starts the
 // analyses and carves add to the ones they find). Empty for an image that is not x86 or has no run-time type information.
 std::set<std::uint32_t> table_slots(const formats::pe::Image& image);

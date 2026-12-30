@@ -15,6 +15,8 @@
 
 #include "decompile/describe.hpp"
 
+#include <algorithm>
+#include <format>
 #include <map>
 #include <string>
 
@@ -22,6 +24,7 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "formats/xboxone_test_image.hpp"
+#include "symbols/cpp_eh.hpp"
 
 namespace dsc = cb::decompile::describe;
 namespace formats = cb::formats;
@@ -1492,6 +1495,28 @@ CB_TEST("decompile.describe.a_64_bit_module_is_x64_and_its_imports_are_typed_fro
     CB_CHECK(text.find("\tvoid\t4u:dwMilliseconds\n") != string::npos);         // its declaration, the annotation dropped
     CB_CHECK(text.find("F\t140001000\tsub_001000\t-1\n") != string::npos);    // the callee pops nothing: no count, no model
     CB_CHECK(text.find("__thiscall") == string::npos && text.find("__fastcall") == string::npos);
+});
+
+CB_TEST("decompile.describe.a_piece_that_cleans_up_after_an_exception_is_part_of_the_function_that_calls_it", [] {
+    cb::fs::ScopedTempDir dir("describe_pieces");
+    const std::filesystem::path file = cb::testing::data_path("decompile/testdata/native_cpp/errors_x86_Od.exe");
+    const auto image = formats::pe::Image::open(file);
+    const auto jumps = cb::symbols::cpp_eh::x86::destructors(image);
+    CB_CHECK(!jumps.empty());
+    const auto [piece, destructor] = *jumps.begin();
+    const std::string folded = std::format("F\t{:x}\tsub_{:06X}\t-1\tinline\n", piece, piece - image.header().image_base);
+    const auto text_of = [&](std::vector<dsc::Va> functions, bool fold = true) {
+        std::ranges::sort(functions);
+        Declares knowledge;
+        return cb::fs::read_text(dsc::describe32(file, image, functions, dir.path(), knowledge, nullptr, fold).path);
+    };
+    CB_CHECK(text_of({static_cast<dsc::Va>(piece), static_cast<dsc::Va>(destructor)}).find(folded) != string::npos);
+    const string takes = text_of({static_cast<dsc::Va>(piece), static_cast<dsc::Va>(destructor)});   // (its object is in ECX: the piece puts it there)
+    const std::size_t line = takes.find(std::format("F\t{:x}\t", destructor));
+    CB_CHECK(line != string::npos && takes.substr(line, takes.find('\n', line) - line).ends_with("\t__thiscall"));
+    CB_CHECK(text_of({static_cast<dsc::Va>(piece), static_cast<dsc::Va>(destructor)}, false).find("\tinline\n") == string::npos);
+    // (the destructor is not known as a function: folded, it would be written out in every function that has such an object)
+    CB_CHECK(text_of({static_cast<dsc::Va>(piece)}).find("\tinline\n") == string::npos);
 });
 
 CB_TEST("decompile.describe.a_decorated_name_says_the_prototype_of_an_x64_function", [] {

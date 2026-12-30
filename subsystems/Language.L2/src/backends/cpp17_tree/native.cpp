@@ -143,6 +143,84 @@ int binary_precedence(std::string_view op) {
     return 12;
 }
 
+}  // namespace
+
+std::string before_1998(std::string_view s) {
+    static const std::map<std::string, std::string, std::less<>> words = {
+        {"int8_t", "signed char"}, {"int16_t", "short"}, {"int32_t", "int"}, {"int64_t", "__int64"}, {"uint8_t", "unsigned char"}, {"uint16_t", "unsigned short"}, {"uint32_t", "unsigned int"},
+        {"uint64_t", "unsigned __int64"}, {"uintptr_t", "unsigned int"}, {"nullptr_t", "void *"}, {"nullptr", "0"}, {"bool", "int"}, {"true", "1"}, {"false", "0"}};
+    const auto letter = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    const auto closing = [&](std::size_t at, char open, char close) {   // where the bracket at `at` closes
+        int depth = 0;
+        for (std::size_t i = at; i < s.size(); ++i) {
+            if (s[i] == '"' || (s[i] == '\'' && open == '(')) {
+                const char quote = s[i];
+                for (++i; i < s.size() && s[i] != quote; ++i) i += s[i] == '\\';
+            } else if (s[i] == open) {
+                ++depth;
+            } else if (s[i] == close && --depth == 0) {
+                return i;
+            }
+        }
+        return std::string_view::npos;
+    };
+    std::string out;
+    for (std::size_t i = 0; i < s.size();) {
+        if (s[i] == '"' || s[i] == '\'') {
+            const std::size_t from = i;
+            const char quote = s[i];
+            for (++i; i < s.size() && s[i] != quote; ++i) i += s[i] == '\\';
+            i = std::min(i + 1, s.size());
+            out += s.substr(from, i - from);
+            continue;
+        }
+        if (s.substr(i, 2) == "//") return out += s.substr(i);
+        if (s.substr(i, 2) == "::" && (out.empty() || (!letter(out.back()) && (out.back() != '>' || out.ends_with("->"))))) {   // (a name of the whole program's: there is no other it could be)
+            i += 2;
+            continue;
+        }
+        if (!letter(s[i])) {
+            out += s[i++];
+            continue;
+        }
+        std::size_t end = i;
+        while (end < s.size() && letter(s[end])) ++end;
+        std::string_view word = s.substr(i, end - i);
+        if (word == "std" && s.substr(end, 2) == "::") {
+            i = end + 2;
+            continue;
+        }
+        if ((word == "static_cast" || word == "reinterpret_cast") && end < s.size() && s[end] == '<') {
+            const std::size_t type_end = closing(end, '<', '>');
+            const std::size_t value_end = type_end != std::string_view::npos && type_end + 1 < s.size() && s[type_end + 1] == '(' ? closing(type_end + 1, '(', ')') : std::string_view::npos;
+            if (value_end != std::string_view::npos) {
+                const std::string type = before_1998(s.substr(end + 1, type_end - end - 1)), value = before_1998(s.substr(type_end + 2, value_end - type_end - 2));
+                out += "((" + type + ")(" + value + "))";
+                i = value_end + 1;
+                continue;
+            }
+        }
+        if (word == "override") {
+            while (!out.empty() && out.back() == ' ') out.pop_back();
+        } else if (word.size() > 3 && word.ends_with("ull") && std::isdigit(static_cast<unsigned char>(word[0])) != 0) {
+            out += std::string(word.substr(0, word.size() - 3)) + "ui64";
+        } else if (const auto it = words.find(word); it != words.end()) {
+            out += it->second;
+            if (s.substr(end, 3) == "(0)" && word == "uint64_t") {   // (`std::uint64_t(0)`: two words make no conversion)
+                out.resize(out.size() - it->second.size());
+                out += "((" + it->second + ")0)";
+                end += 3;
+            }
+        } else {
+            out += word;
+        }
+        i = end;
+    }
+    return out;
+}
+
+namespace {
+
 class Writer {
 public:
     Writer(std::span<Node* const> units, const Options& options) : units_(units), options_(options) {}
@@ -236,7 +314,8 @@ private:
     // ---- text
     std::string out_;
     int depth_ = 0;
-    void line(const std::string& s) { out_ += std::string(static_cast<std::size_t>(depth_) * 4, ' ') + s + "\n"; }
+    void line(const std::string& s) { out_ += std::string(static_cast<std::size_t>(depth_) * 4, ' ') + (old() ? before_1998(s) : s) + "\n"; }
+    bool old() const { return options_.before_1998 && !c_mode_; }
     void blank() {
         if (!out_.empty() && out_.back() == '\n' && (out_.size() < 2 || out_[out_.size() - 2] != '\n')) out_ += "\n";
     }
@@ -288,7 +367,34 @@ private:
         while (const auto* cast = ir::get<ir::Cast>(x)) x = cast->x;   // (the address as it is: the class the program throws may not be one C declares)
         return "_CxxThrowException((void *)(" + expr(x, kAssign + 1) + "), 0)";
     }
-    std::string mk_cast(const std::string& type, const std::string& x) const { return c_mode_ ? "((" + type + ")(" + x + "))" : "cb_cast<" + type + ">(" + x + ")"; }
+    std::string mk_cast(const std::string& type, const std::string& x) const { return c_mode_ || options_.before_1998 ? "((" + type + ")(" + x + "))" : "cb_cast<" + type + ">(" + x + ")"; }
+    // a store into a place whose type is not known here (or not the value's): the value converted to what the place is
+    std::string stored(Node* place, Node* value) {
+        if (old()) {
+            const Node* bare = value;
+            while (const auto* cast = ir::get<ir::Cast>(bare)) bare = cast->x;
+            const auto* name = ir::get<ir::Name>(bare);
+            const bool function = name != nullptr && name->sym && (name->sym->kind == ir::SymKind::Function || (name->sym->name.starts_with("sub_") && !global_types_.contains(name->sym->name)));   // (no template takes a function of C)
+            const TypeP held = type_of(place);
+            if (held && (is_fnptr(held) || (is_ptr(held) && std::get<ir::PtrType>(held->body).to && std::holds_alternative<ir::FnType>(std::get<ir::PtrType>(held->body).to->body))))   // (nor a pointer to a function by reference)
+                return "cb_set(*(void **)&(" + expr(place, kAssign + 1) + "), (void *)(" + expr(value, kAssign + 1) + "))";
+            return "cb_set(" + expr(place, kAssign + 1) + ", " + (function ? "(void *)" + name->sym->name : expr(value, kAssign + 1)) + ")";
+        }
+        return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(value, kAssign + 1) + ")";
+    }
+    // a function the C library's headers declare: they are read before 1998's C++ without a namespace to keep the program's own declaration in, so a call goes
+    // through its address, as the function of any arguments the code takes it for
+    bool in_headers(const std::string& name) const {
+        static const std::set<std::string> names = {
+            "_CxxThrowException", "_errno", "_exit", "_filbuf", "_flsbuf", "_itoa", "_ltoa", "_ultoa", "_isctype", "_memccpy", "_memicmp", "_purecall", "_snprintf", "_splitpath", "_makepath", "_strdup", "_stricmp",
+            "_strlwr", "_strnicmp", "_strrev", "_strupr", "_vsnprintf", "_wcsicmp", "abort", "abs", "atexit", "atof", "atoi", "atol", "bsearch", "calloc", "exit", "fclose", "fflush", "fgetc", "fgets", "fopen", "fprintf",
+            "fputc", "fputs", "fread", "free", "fseek", "ftell", "fwrite", "getenv", "isalnum", "isalpha", "isdigit", "islower", "isprint", "isspace", "isupper", "isxdigit", "labs", "ldiv", "malloc", "mbstowcs", "mbtowc",
+            "memchr", "memcmp", "memcpy", "memmove", "memset", "printf", "putenv", "qsort", "rand", "realloc", "remove", "rename", "setlocale", "sprintf", "srand", "sscanf", "strcat", "strchr", "strcmp", "strcoll", "strcpy",
+            "strcspn", "strdup", "strerror", "strlen", "strncat", "strncmp", "strncpy", "strpbrk", "strrchr", "strspn", "strstr", "strtod", "strtok", "strtol", "strtoul", "system", "tolower", "toupper", "vfprintf",
+            "vsprintf", "wcscat", "wcschr", "wcscmp", "wcscpy", "wcslen", "wcsncmp", "wcsncpy", "wcsrchr", "wcstombs", "wctomb"};
+        return old() && names.contains(name);
+    }
+    std::string outside() const { return c_mode_ || options_.before_1998 ? "" : "cbx::"; }   // (where what the program names and does not hold is declared)
     // a goto from outside a try block to a label inside it (C++ refuses the jump): the goto sets a flag and goes to a label before the try, whose first statement jumps on to the label
     std::map<const Node*, std::string> redirected_gotos_;      // the goto -> its label
     std::map<const Node*, std::vector<std::string>> try_entries_;   // the try -> the labels inside it that are jumped to from outside
@@ -324,9 +430,15 @@ private:
     bool wide_arrays_ = false;                      // (the one being written is one)
     std::set<std::string> pseudo_;                  // what the engine names for a processor instruction (cpuid, a vector operation): there is no function of that name
     std::string stdcall_word() const { return std::string(c_mode_ ? "uint32_t" : "std::uint32_t"); }
+    std::string argument_word() const { return strip_std(options_.word == 4 ? "std::uint32_t" : "std::uint64_t"); }
+    std::string result_word() const { return strip_std(options_.word == 4 && old() ? "std::uint32_t" : "std::uint64_t"); }
     bool used_end_label_ = false;
     void collect_externals();
     void write_helpers();
+    void write_joins();
+    void write_support();
+    void write_support_before_1998();
+    void write_vcall_before_1998();
 
     void collect_units();
     void walk_types(Node* root);
@@ -362,6 +474,7 @@ std::string Writer::base_type(const TypeP& t) {
 
 // A processor register's bytes: an array of 16 or 32 unknown bytes (the engine's `xunknown1 [16]`). It is a value in C++ (copied, passed, returned), as the register is.
 bool Writer::is_vector_array(const TypeP& t) const {
+    if (options_.before_1998) return false;   // (no processor of the time had such a register: a buffer)
     const auto* a = t ? std::get_if<ir::ArrayType>(&t->body) : nullptr;
     if (a == nullptr || !a->count) return false;
     if (*a->count != 16 && *a->count != 32 && !(wide_arrays_ && *a->count >= 2 && *a->count <= 64)) return false;   // (a processor register's width: other sizes are buffers the program takes the address of, unless the function makes values of them)
@@ -682,7 +795,7 @@ void Writer::write_class(Node* node) {
             line(method_head(c, *md, true) + ";");
         }
     }
-    if (std::find(c.mods.begin(), c.mods.end(), "default_ctor") != c.mods.end()) line(leaf_of(qname) + "() = default;");
+    if (std::find(c.mods.begin(), c.mods.end(), "default_ctor") != c.mods.end()) line(leaf_of(qname) + (old() ? "() {}" : "() = default;"));
     --depth_;
     line("};");
     for (std::size_t i = 0; i < spaces.size(); ++i) line("}");
@@ -816,7 +929,8 @@ bool Writer::write_function_body(Node* node, bool want_head) {
         depth_ = mark_depth;
     };
     try {
-        if (want_head) line(std::string(c_unit_ && !c_mode_ ? "extern " + std::string(1, '"') + "C" + std::string(1, '"') + " " : "") + decl(m.ret ? m.ret : ir::void_type(), m.name.value_or("f") + "(" + params_text(m.params, true) + ")") + " {");
+        // (before 1998: said by the prototype alone, or the templates the body is the first to use would be C's too)
+        if (want_head) line(std::string(c_unit_ && !c_mode_ && !old() ? "extern " + std::string(1, '"') + "C" + std::string(1, '"') + " " : "") + decl(m.ret ? m.ret : ir::void_type(), m.name.value_or("f") + "(" + params_text(m.params, true) + ")") + " {");
         ++depth_;
         used_end_label_ = false;
         for (const auto& [label, tr] : label_try_) line("bool cb_go_" + label + " = false;");
@@ -1125,13 +1239,13 @@ std::string Writer::value_call(Node* e) {
     if (fn == nullptr || (fn->result.type && !std::holds_alternative<ir::VoidType>(fn->result.type->body))) return {};
     std::string ps;
     for (std::size_t i = 0; i < fn->params.size(); ++i) ps += (i ? ", " : "") + type_text(fn->params[i].type);
-    for (std::size_t i = fn->params.size(); i < call->args.size(); ++i) ps += (i ? ", " : "") + strip_std("std::uint64_t");
+    for (std::size_t i = fn->params.size(); i < call->args.size(); ++i) ps += (i ? ", " : "") + argument_word();
     std::string given;   // (each argument as the kind of word the pointer's type says it is)
     for (std::size_t i = 0; i < call->args.size(); ++i) {
         const TypeP pt = i < fn->params.size() ? fn->params[i].type : TypeP();
-        given += (i ? ", " : "") + mk_cast(pt ? type_text(pt) : strip_std("std::uint64_t"), expr(call->args[i], kAssign + 1));
+        given += (i ? ", " : "") + mk_cast(pt ? type_text(pt) : argument_word(), expr(call->args[i], kAssign + 1));
     }
-    return mk_cast(strip_std("std::uint64_t") + " (*)(" + ps + ")", expr(target)) + "(" + given + ")";
+    return mk_cast(result_word() + " (*)(" + ps + ")", expr(target)) + "(" + given + ")";
 }
 
 // A sum or difference into a place that is a pointer: whatever the variable the engine added to was kept as, the sum is converted to the place's type.
@@ -1169,7 +1283,7 @@ std::string Writer::cast_text(Node* e) {
     }
     const std::string t = type_text(to);
     if (c.conv && *c.conv == ir::ConvKind::Bitcast && to) {   // (the same bytes as another type, a float's as a number or a number's as a float: not the value converted)
-        if (!c_mode_) return "cb_bits<" + t + ">(" + expr(c.x, kAssign + 1) + ")";
+        if (!c_mode_) return (old() ? "cb_bits((" + t + " *)0, " : "cb_bits<" + t + ">(") + expr(c.x, kAssign + 1) + ")";
         if (from) return "(((union { " + type_text(from) + " from_; " + t + " to_; }){ " + expr(c.x, kAssign + 1) + " }).to_)";
     }
     if (const std::string vc = value_call(c.x); !vc.empty()) {
@@ -1327,7 +1441,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     if (e == nullptr) return "";
     prec = kPrimary;
     if (const auto* n = ir::get<ir::Name>(e)) {
-        if (n->sym && !c_mode_ && extern_variables_.contains(n->sym->name)) return "cbx::" + n->sym->name;
+        if (n->sym && !c_mode_ && extern_variables_.contains(n->sym->name)) return outside() + n->sym->name;
         return n->sym ? n->sym->name : std::string("_");
     }
     if (ir::is<ir::Lit>(e)) {
@@ -1683,7 +1797,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             const bool address = ir::is<ir::AddressOf>(v) || (amp != nullptr && amp->op == "&" && !amp->postfix);
             const bool number = ir::is<ir::Lit>(v) && !is_zero_lit(const_cast<Node*>(v)) && !std::holds_alternative<std::string>(ir::get<ir::Lit>(v)->value);
             const TypeP want = type_of(a->target);
-            if (address || (number && (!want || is_ptr(want)))) return expr(place, kUnary) + " = " + (c_mode_ ? expr(a->value) : "cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")");
+            if (address || (number && (!want || is_ptr(want)))) return c_mode_ ? expr(place, kUnary) + " = " + expr(a->value) : stored(place, a->value);
         }
         Node* bare_value = a->value;   // (the value without the conversions the engine put around it)
         while (true) {
@@ -1693,13 +1807,13 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         }
         if (!a->op && !c_mode_ && ir::is<ir::Lit>(bare_value) && !is_zero_lit(bare_value) && !std::holds_alternative<std::string>(ir::get<ir::Lit>(bare_value)->value) && (ir::is<ir::Index>(place) || ir::is<ir::Select>(place) || ir::is<ir::Unary>(place))) {   // (a number into a place that is a pointer)
             const TypeP want = type_of(place);
-            if (want && is_ptr(want)) return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")";
+            if (want && is_ptr(want)) return stored(place, a->value);
         }
         if (!a->op && !c_mode_ && ir::is<ir::Name>(place) && !is_zero_lit(bare_value)) {   // (a number into a variable kept as a pointer -- a slot the compiler reused for both: ImageFont's pxStack_1e0)
             const TypeP want = type_of(place);
             const TypeP vt = type_of(bare_value);
             if (want && is_ptr(want) && vt && is_prim(vt) && !is_ptr(vt) && !std::holds_alternative<ir::VoidType>(vt->body))
-                return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")";
+                return stored(place, a->value);
         }
         if (!a->op && !c_mode_) {   // (a register's bytes stored at an address inside an array: the bytes at that address)
             const auto* sum = ir::get<ir::Binary>(place);
@@ -1719,7 +1833,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             const std::string helper = callee != nullptr && callee->sym ? callee->sym->name : call != nullptr && call->sym ? call->sym->name : std::string();
             const TypeP want = type_of(a->target);
             if (!helper.empty() && (helper.starts_with("SUB") || helper.starts_with("ZEXT") || helper.starts_with("SEXT") || helper.starts_with("CONCAT")) && want && is_ptr(want))
-                return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")";
+                return stored(place, a->value);
         }
         if (!a->op && !c_mode_) {   // (what the program says is a pointer where a number is, or the other way, or one whose kind is not known here: converted to what the target is)
             const TypeP want = type_of(a->target);
@@ -1729,7 +1843,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             const bool scalar_want = want && (is_prim(want) || is_scalar_class(want) || is_ptr(want) || is_fnptr(want));
             if (!ir::is<ir::Lit>(a->value) && (!want || !have || addressy(want) != addressy(have) || (addressy(want) && !(*want == *have))) && (!want || scalar_want) && !(want && have && std::holds_alternative<ir::VoidType>(have->body))) {
                 if (!(have && std::holds_alternative<ir::RecordType>(have->body)))
-                    return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")";
+                    return stored(place, a->value);
             }
         }
         if (!a->op && c_mode_) {   // (a number stored into an array -- the bytes of a value the engine kept in a stack slot: C does not assign arrays; the number's bytes are copied)
@@ -1886,7 +2000,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     std::string adapted;
                     const std::size_t want = extern_arity_[nm->sym->name];
                     for (std::size_t i = 0; i < want; ++i) adapted += (i ? ", " : "") + (i < c->args.size() ? mk_cast(stdcall_word(), expr(c->args[i], kAssign + 1)) : std::string("0"));
-                    const std::string call = (c_mode_ ? "" : "cbx::") + nm->sym->name + "(" + adapted + ")";
+                    const std::string call = outside() + nm->sym->name + "(" + adapted + ")";
                     const TypeP rt = e->type;
                     if (rt && (is_ptr(rt) || is_fnptr(rt) || is_prim(rt) || is_scalar_class(rt)) && e != statement_call_) {
                         prec = kPostfix;
@@ -1895,7 +2009,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     return call;
                 }
                 if (extern_functions_.contains(nm->sym->name) && !c_mode_) {   // (what the library gives back, as the kind of thing the program took it for)
-                    const std::string call = "cbx::" + nm->sym->name + "(" + a + ")";
+                    const std::string call = in_headers(nm->sym->name) ? "((" + result_word() + " (*)(...))" + nm->sym->name + ")(" + a + ")" : outside() + nm->sym->name + "(" + a + ")";
                     const TypeP rt = e->type;
                     if (rt && (is_ptr(rt) || is_fnptr(rt) || is_prim(rt) || is_scalar_class(rt)) && e != statement_call_) {
                         prec = kPostfix;
@@ -1916,7 +2030,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     else ft = std::get_if<ir::FnType>(&std::get<ir::PtrType>(held->body).to->body);
                     if (ft != nullptr && !ft->variadic && c->args.size() > ft->params.size()) known = false;
                 }
-                if (!known && !c_mode_) return "(" + mk_cast("std::uint64_t (*)(...)", expr(fx)) + ")(" + a + ")";
+                if (!known && !c_mode_) return "(" + mk_cast(result_word() + " (*)(...)", expr(fx)) + ")(" + a + ")";
                 if (!known) return "((uint64_t (*)())(" + expr(fx) + "))(" + a + ")";
             }
             return expr(c->target, kPostfix) + "(" + a + ")";
@@ -1947,6 +2061,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         }
         if (name == "cb_vcall") {
             std::string targs = c->typeargs.empty() ? "void" : (std::holds_alternative<TypeP>(c->typeargs[0]) ? type_text(std::get<TypeP>(c->typeargs[0])) : "void");
+            if (old()) return targs == "void" ? "cb_vcall(" + a + ")" : mk_cast(targs, "cb_vcall(" + a + ")");
             return "cb_vcall<" + targs + ">(" + a + ")";
         }
         if ((name == "memcpy" || name == "memmove" || name == "memset") && !c->args.empty()) {   // (the places are numbers or pointers of any type: cb_ptr takes either)
@@ -1975,7 +2090,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 std::string typed;
                 for (std::size_t i = 0; i < more->params.size(); ++i) {
                     const auto* pp = ir::get<ir::Param>(more->params[i]);
-                    typed += (i ? ", " : "") + (i < c->args.size() ? coerced(c->args[i], pp != nullptr ? pp->type : TypeP(), kAssign + 1) : std::string("{} /* not given */"));
+                    typed += (i ? ", " : "") + (i < c->args.size() ? coerced(c->args[i], pp != nullptr ? pp->type : TypeP(), kAssign + 1) : std::string(old() ? "0 /* not given */" : "{} /* not given */"));
                 }
                 a = typed;
             }
@@ -2031,14 +2146,17 @@ void Writer::write_helpers() {
         for (Node* root : *roots)
             for (Node* x : ir::walk(root))
                 if (const auto* cs = ir::get<ir::Cast>(x); cs != nullptr && cs->conv && *cs->conv == ir::ConvKind::Bitcast) bits = true;
-    if (bits) emit("template <class To, class From> inline To cb_bits(const From& from) { To to{}; std::memcpy(&to, &from, sizeof(To) < sizeof(From) ? sizeof(To) : sizeof(From)); return to; }");
+    if (bits && old()) emit("template <class To, class From> inline To cb_bits(To *, const From &from) { To to; memset(&to, 0, sizeof(To)); memcpy(&to, &from, sizeof(To) < sizeof(From) ? sizeof(To) : sizeof(From)); return to; }");
+    else if (bits) emit("template <class To, class From> inline To cb_bits(const From& from) { To to{}; std::memcpy(&to, &from, sizeof(To) < sizeof(From) ? sizeof(To) : sizeof(From)); return to; }");
     if (names.contains("LOCK")) emit("inline void LOCK() {}");
     if (names.contains("UNLOCK")) emit("inline void UNLOCK() {}");
     if (names.contains("NAN")) {
         emit("#undef NAN");
         emit("template <class T> inline bool NAN(T x) { return x != x; }");
     }
-    if (names.contains("ROUND")) emit("template <class T> inline T ROUND(T x) { return std::round(x); }");
+    if (names.contains("ROUND") && old())   // (to the nearest, a half to the even one, as the processor does)
+        emit("template <class T> inline T ROUND(T x) { double r = floor((double)x + 0.5); if (r - (double)x == 0.5 && fmod(r, 2.0) != 0.0) r -= 1.0; return (T)r; }");
+    else if (names.contains("ROUND")) emit("template <class T> inline T ROUND(T x) { return std::round(x); }");
     if (names.contains("ABS")) emit("template <class T> inline T ABS(T x) { return x < 0 ? -x : x; }");
     if (names.contains("POPCOUNT")) emit("template <class T> inline int POPCOUNT(T x) { int n = 0; for (std::uint64_t v = static_cast<std::uint64_t>(x); v != 0; v &= v - 1) ++n; return n; }");
     for (const std::string& n : names) {
@@ -2077,7 +2195,7 @@ void Writer::write_helpers() {
             if (n.starts_with("ZEXT") && from >= 1 && from <= 8 && (to == 16 || to == 32))   // (a number as a processor register's bytes: the rest zero)
                 emit("template <class T> inline cb_bytes<" + std::to_string(to) + "> " + n + "(T x) { return cb_bytes<" + std::to_string(to) + ">(static_cast<std::uint64_t>(x) & " + (from >= 8 ? std::string("~0ull") : std::to_string((1ull << (8 * from)) - 1) + "ull") + "); }");
             if (n.starts_with("SUB") && to >= 1 && to <= 8)
-                emit("template <class T> inline std::uint64_t " + n + "(const T& x, unsigned offset) { std::uint64_t r = 0; std::memcpy(&r, reinterpret_cast<const unsigned char*>(&x) + offset, " + std::to_string(to) + "); return r; }");
+                emit("template <class T> inline std::uint64_t " + n + "(const T& x, " + (old() ? "int" : "unsigned") + " offset) { std::uint64_t r = 0; std::memcpy(&r, reinterpret_cast<const unsigned char*>(&x) + offset, " + std::to_string(to) + "); return r; }");
             if (!n.starts_with("SUB") && from >= 1 && from <= 8 && to <= 8) {
                 const std::string u = "std::uint" + std::to_string(8 * from) + "_t", i2 = "std::int" + std::to_string(8 * from) + "_t";
                 if (n.starts_with("ZEXT")) emit("template <class T> inline std::uint64_t " + n + "(T x) { return static_cast<std::uint64_t>(static_cast<" + u + ">(static_cast<std::uint64_t>(x))); }");
@@ -2087,9 +2205,14 @@ void Writer::write_helpers() {
     }
     if (!extern_functions_.empty() || !extern_variables_.empty()) {
         emit("// what the program names that is not in it: the library's functions (an import is called by its name) and the registers the engine kept as variables");
-        emit("namespace cbx {");
+        if (!old()) emit("namespace cbx {");
         for (const std::string& f : extern_functions_) {
             if (pseudo_.contains(f)) continue;   // (no such function: a function that calls it is kept as the decompiler's C)
+            if (f == "_CxxThrowException" && old()) {   // (the compiler has it declared)
+                emit("extern \"C\" void __stdcall _CxxThrowException(void *, const struct _s__ThrowInfo *);");
+                continue;
+            }
+            if (in_headers(f)) continue;
             if (stdcall_.contains(f)) {   // (a 32-bit import: the bytes of its arguments are in its name)
                 std::string ps;
                 for (std::size_t i = 0; i < extern_arity_[f]; ++i) ps += (i ? ", " : "") + std::string("std::uint32_t");
@@ -2099,8 +2222,8 @@ void Writer::write_helpers() {
             }
         }
         for (const std::string& v : extern_variables_)
-            emit(c_unit_ ? "extern " + std::string(1, '"') + "C" + std::string(1, '"') + " std::uint64_t " + v + ";" : "inline std::uint64_t " + v + " = 0;");
-        emit("}");
+            emit(c_unit_ ? "extern " + std::string(1, '"') + "C" + std::string(1, '"') + " std::uint64_t " + v + ";" : (old() ? "static" : "inline") + std::string(" std::uint64_t ") + v + " = 0;");
+        if (!old()) emit("}");
     }
     if (any || !extern_functions_.empty() || !extern_variables_.empty()) blank();
 }
@@ -2196,6 +2319,7 @@ void Writer::write_c_helpers() {
 // What links: the functions kept as the decompiler's text and the processor's instructions, and every function of the libraries the program carries that the unit does not hold,
 // resolve to a function that says so if one of them is ever reached (/ALTERNATENAME applies only to a symbol nothing defines).
 void Writer::write_link_aliases() {
+    if (old()) return;   // (no linker of the time resolves one name to another)
     std::set<std::string> runtime_;   // (the runtime's and the start-up code's own functions the program's code calls: the unit holds none of them)
     for (const std::string& n : extern_functions_)   // (what the linker finds in the libraries it is given stays what it finds; the rest -- library code the program carries and the unit does not hold -- resolves to the function)
         if (!stdcall_.contains(n) && !pseudo_.contains(n)) runtime_.insert(n);
@@ -2311,6 +2435,122 @@ void Writer::write_c_unit() {
     counted_to_ = counted_lines_ = 0;
 }
 
+// The engine's joins of two pieces of a value (CONCAT44(high, low): the high piece's bytes, then the low's).
+void Writer::write_joins() {
+    std::set<std::string> joins;
+    const auto collect = [&](Node* root) {
+        for (Node* x : ir::walk(root))
+            if (const auto* call = ir::get<ir::Call>(x)) {
+                const auto* t = call->target != nullptr ? ir::get<ir::Name>(call->target) : nullptr;
+                const std::string name = call->sym ? call->sym->name : (t != nullptr && t->sym ? t->sym->name : std::string());
+                if (name.size() == 8 && name.starts_with("CONCAT") && name[6] >= '1' && name[6] <= '7' && name[7] >= '1' && name[7] <= '7') joins.insert(name);
+            }
+    };
+    for (Node* n : functions_) collect(n);
+    for (Node* n : classes_) collect(n);
+    for (const std::string& name : joins) {
+        const int low = name[7] - '0';
+        line("inline std::uint64_t " + name + "(std::uint64_t high, std::uint64_t low = 0) { return (high << " + std::to_string(8 * low) + ") | (low & " + (low >= 8 ? std::string("~0ull") : std::to_string((1ull << (8 * low)) - 1) + "ull") + "); }");
+    }
+    if (!joins.empty()) blank();
+}
+
+// What the expressions are written with: conversions, and bytes of a value.
+void Writer::write_support() {
+    line("// a number from a pointer or from a number: the cast that fits the operand (reinterpret_cast refuses a number from a number)");
+    line("template <class To, class From> To cb_cast(From value) {");
+    line("    if constexpr (std::is_same_v<From, std::nullptr_t>) { (void)value; return To{}; }   // (the engine's null where a number is: its zero)");
+    line("    else if constexpr (std::is_class_v<To> && !std::is_convertible_v<From, To>) { To r{}; std::memcpy(&r, &value, sizeof(To) < sizeof(From) ? sizeof(To) : sizeof(From)); return r; }   // (a structure the program kept a number as: its bytes)");
+    line("    else if constexpr (std::is_class_v<From> && std::is_arithmetic_v<To>) { To r{}; std::memcpy(&r, &value, sizeof(To) < sizeof(From) ? sizeof(To) : sizeof(From)); return r; }   // (a number the program kept in a structure: its bytes)");
+    line("    else if constexpr ((std::is_pointer_v<From> && std::is_floating_point_v<To>) || (std::is_floating_point_v<From> && std::is_pointer_v<To>)) return (To)(std::uintptr_t)(value);   // (the number the engine's word for it says: through the integer)");
+    line("    else if constexpr (std::is_pointer_v<From> || std::is_pointer_v<To>) return (To)(value);");
+    line("    else return static_cast<To>(value);");
+    line("}");
+    blank();
+    write_joins();
+    line("// bytes of a value (the engine's x._1_7_): `bytes` bytes of it from byte `from`");
+    line("template <class T> std::uint64_t cb_part(T value, unsigned from, unsigned bytes) {");
+    line("    if constexpr (std::is_pointer_v<T> || std::is_integral_v<T> || std::is_enum_v<T>) {");
+    line("        std::uint64_t whole;");
+    line("        if constexpr (std::is_pointer_v<T>) whole = reinterpret_cast<std::uintptr_t>(value); else whole = static_cast<std::uint64_t>(value);");
+    line("        return (whole >> (8 * from)) & (bytes >= 8 ? ~0ull : ((1ull << (8 * bytes)) - 1));");
+    line("    } else {   // (a floating-point number or a structure: its bytes)");
+    line("        std::uint64_t r = 0;");
+    line("        if (from < sizeof(T)) std::memcpy(&r, reinterpret_cast<const unsigned char*>(&value) + from, (bytes < 8 ? bytes : 8) < sizeof(T) - from ? (bytes < 8 ? bytes : 8) : sizeof(T) - from);");
+    line("        return r;");
+    line("    }");
+    line("}");
+    blank();
+    line("// a store into bytes of a variable (the engine's x._0_1_ = v)");
+    line("template <class T, class V> void cb_put(T& target, unsigned from, unsigned bytes, V value) {");
+    line("    std::uint64_t piece = 0;");
+    line("    if constexpr (std::is_pointer_v<V>) piece = reinterpret_cast<std::uintptr_t>(value);");
+    line("    else if constexpr (std::is_integral_v<V> || std::is_enum_v<V>) piece = static_cast<std::uint64_t>(value);");
+    line("    else std::memcpy(&piece, &value, sizeof(V) < 8 ? sizeof(V) : 8);   // (a floating-point number's bytes)");
+    line("    if constexpr (std::is_pointer_v<T> || std::is_integral_v<T> || std::is_enum_v<T>) {");
+    line("        std::uint64_t whole;");
+    line("        if constexpr (std::is_pointer_v<T>) whole = reinterpret_cast<std::uintptr_t>(target); else whole = static_cast<std::uint64_t>(target);");
+    line("        const std::uint64_t mask = (bytes >= 8 ? ~0ull : ((1ull << (8 * bytes)) - 1)) << (8 * from);");
+    line("        whole = (whole & ~mask) | ((piece << (8 * from)) & mask);");
+    line("        if constexpr (std::is_pointer_v<T>) target = reinterpret_cast<T>(static_cast<std::uintptr_t>(whole)); else target = static_cast<T>(whole);");
+    line("    } else {   // (a floating-point number or a structure: its bytes)");
+    line("        if (from < sizeof(T)) std::memcpy(reinterpret_cast<unsigned char*>(&target) + from, &piece, (bytes < 8 ? bytes : 8) < sizeof(T) - from ? (bytes < 8 ? bytes : 8) : sizeof(T) - from);");
+    line("    }");
+    line("}");
+    blank();
+    line("// a pointer as the number it is, for a comparison with a number");
+    line("template <class T> auto cb_num(T value) { if constexpr (std::is_pointer_v<T>) return reinterpret_cast<std::uintptr_t>(value); else if constexpr (std::is_same_v<T, std::nullptr_t>) return std::uintptr_t{0}; else return value; }");
+    blank();
+    line("// an address given as a number or as a pointer of any type, for the library's functions of memory");
+    line("struct cb_address {");
+    line("    const void* where;");
+    line("    template <class T> operator T*() const { return const_cast<T*>(static_cast<const T*>(where)); }");
+    line("};");
+    line("inline cb_address cb_ptr(std::uint64_t number) { return {reinterpret_cast<const void*>(static_cast<std::uintptr_t>(number))}; }");
+    line("inline cb_address cb_ptr(const void* pointer) { return {pointer}; }");
+    blank();
+}
+
+// The same in the C++ before 1998: a template's arguments come from the call's alone, and no type can be asked what it is.
+void Writer::write_support_before_1998() {
+    write_joins();
+    line("// the value converted to what the place is");
+    line("template <class T, class V> inline T &cb_set(T &place, V value) { place = (T)value; return place; }");
+    line("// bytes of a value (the engine's x._1_7_): `bytes` bytes of it from byte `from`");
+    line("template <class T> inline std::uint64_t cb_part(T value, int from, int bytes) { std::uint64_t r = 0; if (from < (int)sizeof(T)) memcpy(&r, (char *)&value + from, bytes < (int)sizeof(T) - from ? bytes : (int)sizeof(T) - from); return r; }");
+    line("// a store into bytes of a variable (the engine's x._0_1_ = v)");
+    line("template <class T, class V> inline void cb_put(T &target, int from, int bytes, V value) { std::uint64_t piece = 0; memcpy(&piece, &value, sizeof(V) < 8 ? sizeof(V) : 8); if (from < (int)sizeof(T)) memcpy((char *)&target + from, &piece, bytes < (int)sizeof(T) - from ? bytes : (int)sizeof(T) - from); }");
+    line("// an object made where its memory is");
+    line("inline void *operator new(size_t, void *place) { return place; }");
+    line("// a pointer as the number it is, for a comparison with a number");
+    line("inline unsigned int cb_num(const volatile void *value) { return (unsigned int)value; }");
+    for (const char* type : {"char", "signed char", "unsigned char", "short", "unsigned short", "int", "unsigned int", "long", "unsigned long", "__int64", "unsigned __int64", "float", "double"})
+        line(std::format("inline {0} cb_num({0} value) {{ return value; }}", type));
+    line("// an address given as a number or as a pointer, for the library's functions of memory");
+    line("inline void *cb_ptr(const volatile void *pointer) { return (void *)pointer; }");
+    for (const char* type : {"int", "unsigned int", "unsigned long", "unsigned __int64"}) line(std::format("inline void *cb_ptr({} number) {{ return (void *)(unsigned int)number; }}", type));
+    blank();
+}
+
+// A call through an object's table, for up to ten arguments: the function as a member of a class of nothing (the object goes in ECX, which no pointer to a function says).
+void Writer::write_vcall_before_1998() {
+    line("// a call through the object's table: slot `slot` of the table its first word points to (the class of the object is not known here)");
+    line("class cb_object {};");
+    for (int count = 0; count <= 10; ++count) {
+        std::string kinds, words, takes, gives;
+        for (int i = 0; i < count; ++i) {
+            const std::string comma = i ? ", " : "", number = std::to_string(i);
+            kinds += comma + "class A" + number;
+            words += comma + "unsigned int";
+            takes += ", A" + number + " a" + number;
+            gives += comma + "(unsigned int)a" + number;
+        }
+        line("template <class O" + (count ? ", " + kinds : std::string()) + "> inline unsigned int cb_vcall(O object, int slot" + takes + ") { union { void *address; unsigned int (cb_object::*function)(" + words +
+             "); } u; u.address = (*(void ***)object)[slot]; return (((cb_object *)object)->*u.function)(" + gives + "); }");
+    }
+    blank();
+}
+
 Output Writer::run() {
     collect_units();
     // what the companion holds: what the options name, and what the writer cannot write (found by writing each body once where nothing is kept)
@@ -2342,16 +2582,20 @@ Output Writer::run() {
     }
     c_unit_ = !moved_.empty() || !raw_.empty();
     line("// A C++ program recovered from its binary: the classes from its run-time type information, their members from the code.");
-    line("#include <cctype>");   // (toupper, isdigit ...: the library functions the writer leaves undeclared, as it does printf)
-    line("#include <cstddef>");
-    line("#include <cstdint>");
-    line("#include <cstdio>");
-    line("#include <cstdlib>");
-    line("#include <cstring>");
-    line("#include <limits>");
-    line("#include <new>");
-    line("#include <type_traits>");
-    line("#include <stdexcept>");   // (the program's catches name the library's exceptions)
+    if (old()) {
+        for (const char* header : {"ctype", "math", "stddef", "stdio", "stdlib", "string"}) line(std::string("#include <") + header + ".h>");
+    } else {
+        line("#include <cctype>");   // (toupper, isdigit ...: the library functions the writer leaves undeclared, as it does printf)
+        line("#include <cstddef>");
+        line("#include <cstdint>");
+        line("#include <cstdio>");
+        line("#include <cstdlib>");
+        line("#include <cstring>");
+        line("#include <limits>");
+        line("#include <new>");
+        line("#include <type_traits>");
+        line("#include <stdexcept>");   // (the program's catches name the library's exceptions)
+    }
     bool library = false;
     const auto is_library_call = [](const Node* x) {
         const auto* c = ir::get<ir::Call>(x);
@@ -2398,75 +2642,8 @@ Output Writer::run() {
         for (const std::string& h : headers) line("#include <" + h + ">");
     }
     blank();
-    line("// a number from a pointer or from a number: the cast that fits the operand (reinterpret_cast refuses a number from a number)");
-    line("template <class To, class From> To cb_cast(From value) {");
-    line("    if constexpr (std::is_same_v<From, std::nullptr_t>) { (void)value; return To{}; }   // (the engine's null where a number is: its zero)");
-    line("    else if constexpr (std::is_class_v<To> && !std::is_convertible_v<From, To>) { To r{}; std::memcpy(&r, &value, sizeof(To) < sizeof(From) ? sizeof(To) : sizeof(From)); return r; }   // (a structure the program kept a number as: its bytes)");
-    line("    else if constexpr (std::is_class_v<From> && std::is_arithmetic_v<To>) { To r{}; std::memcpy(&r, &value, sizeof(To) < sizeof(From) ? sizeof(To) : sizeof(From)); return r; }   // (a number the program kept in a structure: its bytes)");
-    line("    else if constexpr ((std::is_pointer_v<From> && std::is_floating_point_v<To>) || (std::is_floating_point_v<From> && std::is_pointer_v<To>)) return (To)(std::uintptr_t)(value);   // (the number the engine's word for it says: through the integer)");
-    line("    else if constexpr (std::is_pointer_v<From> || std::is_pointer_v<To>) return (To)(value);");
-    line("    else return static_cast<To>(value);");
-    line("}");
-    blank();
-    {   // the engine's joins of two pieces of a value (CONCAT44(high, low): the high piece's bytes, then the low's)
-        std::set<std::string> joins;
-        const auto collect = [&](Node* root) {
-            for (Node* x : ir::walk(root))
-                if (const auto* call = ir::get<ir::Call>(x)) {
-                    const auto* t = call->target != nullptr ? ir::get<ir::Name>(call->target) : nullptr;
-                    const std::string name = call->sym ? call->sym->name : (t != nullptr && t->sym ? t->sym->name : std::string());
-                    if (name.size() == 8 && name.starts_with("CONCAT") && name[6] >= '1' && name[6] <= '7' && name[7] >= '1' && name[7] <= '7') joins.insert(name);
-                }
-        };
-        for (Node* n : functions_) collect(n);
-        for (Node* n : classes_) collect(n);
-        for (const std::string& name : joins) {
-            const int low = name[7] - '0';
-            line("inline std::uint64_t " + name + "(std::uint64_t high, std::uint64_t low = 0) { return (high << " + std::to_string(8 * low) + ") | (low & " + (low >= 8 ? std::string("~0ull") : std::to_string((1ull << (8 * low)) - 1) + "ull") + "); }");
-        }
-        if (!joins.empty()) blank();
-    }
-    line("// bytes of a value (the engine's x._1_7_): `bytes` bytes of it from byte `from`");
-    line("template <class T> std::uint64_t cb_part(T value, unsigned from, unsigned bytes) {");
-    line("    if constexpr (std::is_pointer_v<T> || std::is_integral_v<T> || std::is_enum_v<T>) {");
-    line("        std::uint64_t whole;");
-    line("        if constexpr (std::is_pointer_v<T>) whole = reinterpret_cast<std::uintptr_t>(value); else whole = static_cast<std::uint64_t>(value);");
-    line("        return (whole >> (8 * from)) & (bytes >= 8 ? ~0ull : ((1ull << (8 * bytes)) - 1));");
-    line("    } else {   // (a floating-point number or a structure: its bytes)");
-    line("        std::uint64_t r = 0;");
-    line("        if (from < sizeof(T)) std::memcpy(&r, reinterpret_cast<const unsigned char*>(&value) + from, (bytes < 8 ? bytes : 8) < sizeof(T) - from ? (bytes < 8 ? bytes : 8) : sizeof(T) - from);");
-    line("        return r;");
-    line("    }");
-    line("}");
-    blank();
-    line("// a store into bytes of a variable (the engine's x._0_1_ = v)");
-    line("template <class T, class V> void cb_put(T& target, unsigned from, unsigned bytes, V value) {");
-    line("    std::uint64_t piece = 0;");
-    line("    if constexpr (std::is_pointer_v<V>) piece = reinterpret_cast<std::uintptr_t>(value);");
-    line("    else if constexpr (std::is_integral_v<V> || std::is_enum_v<V>) piece = static_cast<std::uint64_t>(value);");
-    line("    else std::memcpy(&piece, &value, sizeof(V) < 8 ? sizeof(V) : 8);   // (a floating-point number's bytes)");
-    line("    if constexpr (std::is_pointer_v<T> || std::is_integral_v<T> || std::is_enum_v<T>) {");
-    line("        std::uint64_t whole;");
-    line("        if constexpr (std::is_pointer_v<T>) whole = reinterpret_cast<std::uintptr_t>(target); else whole = static_cast<std::uint64_t>(target);");
-    line("        const std::uint64_t mask = (bytes >= 8 ? ~0ull : ((1ull << (8 * bytes)) - 1)) << (8 * from);");
-    line("        whole = (whole & ~mask) | ((piece << (8 * from)) & mask);");
-    line("        if constexpr (std::is_pointer_v<T>) target = reinterpret_cast<T>(static_cast<std::uintptr_t>(whole)); else target = static_cast<T>(whole);");
-    line("    } else {   // (a floating-point number or a structure: its bytes)");
-    line("        if (from < sizeof(T)) std::memcpy(reinterpret_cast<unsigned char*>(&target) + from, &piece, (bytes < 8 ? bytes : 8) < sizeof(T) - from ? (bytes < 8 ? bytes : 8) : sizeof(T) - from);");
-    line("    }");
-    line("}");
-    blank();
-    line("// a pointer as the number it is, for a comparison with a number");
-    line("template <class T> auto cb_num(T value) { if constexpr (std::is_pointer_v<T>) return reinterpret_cast<std::uintptr_t>(value); else if constexpr (std::is_same_v<T, std::nullptr_t>) return std::uintptr_t{0}; else return value; }");
-    blank();
-    line("// an address given as a number or as a pointer of any type, for the library's functions of memory");
-    line("struct cb_address {");
-    line("    const void* where;");
-    line("    template <class T> operator T*() const { return const_cast<T*>(static_cast<const T*>(where)); }");
-    line("};");
-    line("inline cb_address cb_ptr(std::uint64_t number) { return {reinterpret_cast<const void*>(static_cast<std::uintptr_t>(number))}; }");
-    line("inline cb_address cb_ptr(const void* pointer) { return {pointer}; }");
-    blank();
+    if (old()) write_support_before_1998();
+    else write_support();
     {   // (the processor's vector registers and instructions the code reaches)
         const auto vector_name = [](const std::string& n) {
             std::string kind;
@@ -2493,7 +2670,11 @@ Output Writer::run() {
         for (Node* g : globals_)
             if (const auto* f = ir::get<ir::FieldDecl>(g); f != nullptr) vector_types_ = vector_types_ || is_vector_array(f->type);
         vector_types_ = vector_types_ || !wide_functions_.empty();
-        if (!vector_used_.empty() || vector_types_) {
+        if (old() && vector_types_) {
+            line("// bytes that are one value");
+            line("template <int N> struct cb_bytes { std::uint8_t b[N]; operator std::uint8_t *() { return b; } };");
+            blank();
+        } else if (!vector_used_.empty() || vector_types_) {
             line("// processor registers and instructions");
             const auto block = [&](const std::string& text) {
                 for (std::size_t from = 0; from < text.size();) {
@@ -2512,7 +2693,9 @@ Output Writer::run() {
     bool vcall = false;
     for (Node* n : functions_) for (Node* x : ir::walk(n)) if (const auto* c = ir::get<ir::Call>(x)) vcall = vcall || (c->sym && c->sym->name == "cb_vcall");
     for (Node* n : classes_) for (Node* x : ir::walk(n)) if (const auto* c = ir::get<ir::Call>(x)) vcall = vcall || (c->sym && c->sym->name == "cb_vcall");
-    if (vcall) {
+    if (vcall && old()) {
+        write_vcall_before_1998();
+    } else if (vcall) {
         line("// a call through the object's table: slot `slot` of the table its first word points to (the class of the object is not known here)");
         line("#if defined(_M_IX86)");
         line("#define CB_THISCALL __thiscall");

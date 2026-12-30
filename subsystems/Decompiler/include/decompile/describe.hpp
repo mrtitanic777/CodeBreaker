@@ -386,8 +386,10 @@ std::map<std::string, std::string> import_names16(const formats::ne::Module& mod
 bool caller_cleans(std::string_view name);
 // Write the description of a PE module for the native program. `ppc` is given for a PowerPC image. UnsupportedError for a
 // machine type with no language.
+// `fold_pieces`: the pieces that clean up after a C++ exception are shown in the functions that call them, and not by themselves (for C++, whose
+// compiler makes them again; C that is linked with the rest needs each).
 PeDescription describe32(const std::filesystem::path& module, const formats::pe::Image& image, std::span<const Va> functions,
-                         const std::filesystem::path& outdir, Knowledge& knowledge, const PowerPcFacts* ppc = nullptr);
+                         const std::filesystem::path& outdir, Knowledge& knowledge, const PowerPcFacts* ppc = nullptr, bool fold_pieces = false);
 
 // --- NE: finding functions and how they return ---------------------------------------------------------------------
 // Every function start that can be established, and whether it is far or near.

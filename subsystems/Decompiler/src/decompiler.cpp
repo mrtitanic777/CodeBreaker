@@ -943,6 +943,7 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
         if (p[0] == "F" && p.size() > 2) {
             fn_line[hex_field(p[1], "function address")] = std::string(ln);
             name_line[std::string(p[2])] = std::string(ln);
+            if (p.size() > 4 && p[4] == "inline") base_lines.emplace_back(ln);   // (shown inside its callers, whose text does not name it: every function's)
         } else if (p[0] == "X" && p.size() > 2) {
             name_line[std::string(p[2])] = std::string(ln);
             base_lines.emplace_back(ln);   // (an import: every caller's as well)

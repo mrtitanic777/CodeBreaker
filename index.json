@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 140,
-      "lines": 25687,
-      "publicHeaderLines": 8482,
+      "lines": 25688,
+      "publicHeaderLines": 8483,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1267,10 +1267,10 @@
       "exports": [],
       "linked": true,
       "files": 120,
-      "lines": 43909,
-      "publicHeaderLines": 4047,
+      "lines": 44011,
+      "publicHeaderLines": 4050,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 3642
+      "largestFileLines": 3654
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1711,8 +1711,8 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 27925,
-      "publicHeaderLines": 3843,
+      "lines": 28126,
+      "publicHeaderLines": 3850,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2779
     },
@@ -1917,8 +1917,8 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 16812,
-      "publicHeaderLines": 2839,
+      "lines": 17030,
+      "publicHeaderLines": 2850,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1656291,
+    "lines": 1656813,
     "exports": 114
   }
 }

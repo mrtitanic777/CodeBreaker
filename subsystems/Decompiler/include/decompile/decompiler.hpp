@@ -446,6 +446,7 @@ private:
 
     Context context_;
     std::shared_ptr<Arena> arena_ = std::make_shared<Arena>();
+    bool fold_pieces_ = false;   // describe32's `fold_pieces`, while the C++ writer has the program described
     // arena_, for a result that holds nodes of it; and the end of one: with a module's source made and no such result left, the nodes made so
     // far are let go. A decompiler lives as long as its program, and the window's and the server's do many modules.
     std::shared_ptr<Arena> trees_home() const;

@@ -632,6 +632,20 @@ CB_TEST("decompile.decompiler.a_function_is_kept_for_each_description_it_was_mad
     CB_CHECK_EQ(f.runs().size(), std::size_t{2});
 });
 
+CB_TEST("decompile.decompiler.a_function_shown_inside_others_belongs_to_what_each_is_made_from", [] {
+    // (its caller's text does not name it: what was kept from before it was folded was given again)
+    Fixture f;
+    const string head = "arch\tx86:LE:32:default:windows\nF\t401000\tcaller\t-1\n";
+    cb::fs::write_text(f.description, head + "F\t401010\tpiece\t-1\n");
+    (void)f.decompiler.run(f.description, vector<dc::Va>{0x401000});
+    CB_CHECK_EQ(f.runs().size(), std::size_t{1});
+    cb::fs::write_text(f.description, head + "F\t401010\tpiece\t-1\tinline\n");
+    (void)f.decompiler.run(f.description, vector<dc::Va>{0x401000});
+    CB_CHECK_EQ(f.runs().size(), std::size_t{2});   // (made again)
+    (void)f.decompiler.run(f.description, vector<dc::Va>{0x401000});
+    CB_CHECK_EQ(f.runs().size(), std::size_t{2});   // (and kept)
+});
+
 CB_TEST("decompile.decompiler.run_the_environment", [] {
     // the notes ask for L2, and are kept apart from a run that did not ask
     Fixture f;
