@@ -3,8 +3,9 @@
   "kind": "lib",
   "layer": "core",
   "prefix": "",
-  "description": "The build tools inside the kernel: OpenWatcom's C compilers, assembler and linker, run in the process.",
+  "description": "The build tools inside the kernel: OpenWatcom's C compilers and linker, and WinCompiler with its assembler, run in the process.",
   "dependencies": [
+    "Core.Assembler.lib",
     "Runtime.lib"
   ],
   "exports": [],

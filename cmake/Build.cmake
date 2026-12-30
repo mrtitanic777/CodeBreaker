@@ -909,7 +909,7 @@ target_link_libraries(cb_analyze PUBLIC cb_base cb_core cb_formats cb_jobs cb_kn
 target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_conform cb_core cb_coverage cb_decompile cb_engine cb_exact cb_files cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_xna)
 target_link_libraries(cb_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_cache PUBLIC cb_core cb_database)
-target_link_libraries(cb_build_tools PUBLIC cb_core)
+target_link_libraries(cb_build_tools PUBLIC cb_assembler cb_core)
 target_link_libraries(cb_assembler PUBLIC cb_core)
 target_link_libraries(cb_knowledge_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_database PUBLIC cb_core cb_sqlite3)

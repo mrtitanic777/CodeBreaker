@@ -1,4 +1,5 @@
-// Tests of Open Watcom's assembler as the kernel holds it (build/x86masm, through build/tools.hpp).
+// Tests of our own assembler (build/masm, through build/tools.hpp), called as our module builds call it and as ML is called. The bytes were compared with
+// those of Microsoft's MASM 6.13.
 #include <atomic>
 #include <string>
 #include <string_view>
@@ -14,7 +15,7 @@ namespace {
 
 // A folder of its own, gone at the end.
 struct Folder {
-    explicit Folder(const std::string& name) : at(std::filesystem::temp_directory_path() / ("cb_x86masm_" + name)) {
+    explicit Folder(const std::string& name) : at(std::filesystem::temp_directory_path() / ("cb_masm_" + name)) {
         std::filesystem::remove_all(at);
         std::filesystem::create_directories(at);
     }
@@ -150,6 +151,73 @@ CB_TEST("build_tools.the_assembler_returns_the_number_of_errors", [] {
     CB_CHECK(!std::filesystem::exists(folder.at / "t.obj"));
     CB_CHECK(tools::assemble({"-q", "none.asm"}, folder.at).exit_code != 0);
     CB_CHECK(tools::assemble({"-q", "-nosuchoption", "t.asm"}, folder.at).exit_code != 0);
+});
+
+constexpr const char* HIGH_LEVEL = "        .386\n"
+                                   "        .model  flat, stdcall\n"
+                                   "point   struc\n"
+                                   "across  dd      1\n"
+                                   "down    dd      ?\n"
+                                   "point   ends\n"
+                                   "twice   macro   what:req, times:=<1>\n"
+                                   "        rept    times\n"
+                                   "        add     what, what\n"
+                                   "        endm\n"
+                                   "        endm\n"
+                                   "sum     proto   a:dword, b:dword\n"
+                                   "        .data\n"
+                                   "here    point   <3, 4>\n"
+                                   "        .code\n"
+                                   "shown   proc    c uses esi edi, count:dword, where:ptr point\n"
+                                   "        local   total:dword\n"
+                                   "        mov     esi, where\n"
+                                   "        mov     edi, (point ptr [esi]).down\n"
+                                   "        .if     edi > 5 && count != 0\n"
+                                   "        invoke  sum, edi, addr total\n"
+                                   "        .elseif edi == 2\n"
+                                   "        twice   edi, 2\n"
+                                   "        .else\n"
+                                   "        mov     edi, here.across\n"
+                                   "        .endif\n"
+                                   "        .while  edi\n"
+                                   "        dec     edi\n"
+                                   "        .endw\n"
+                                   "        mov     eax, edi\n"
+                                   "        ret\n"
+                                   "shown   endp\n"
+                                   "        end\n";
+
+CB_TEST("build_tools.the_assembler_takes_what_ml_is_given", [] {
+    const Folder folder("ml");
+    fs::write_text(folder.at / "t.asm", HIGH_LEVEL);
+    const tools::Run run = tools::assemble({"/nologo", "/c", "/Fomade.obj", "t.asm"}, folder.at);
+    CB_CHECK_EQ(run.out, "");
+    CB_CHECK_EQ(run.exit_code, 0);
+    const Bytes bytes = fs::read_file(folder.at / "made.obj");
+    const std::string code = code_of(std::string(bytes.begin(), bytes.end()));
+    CB_CHECK(code.find("0300000004000000") != std::string::npos);
+    CB_CHECK(code.find("558BEC83C4FC56578B750C8B7E0483FF057612837D0800740C8D45FC5057E800000000EB1183FF02750603FF03FFEB068B3D00000000EB014F0BFF75FB8BC75F5EC9C3") != std::string::npos);
+});
+
+CB_TEST("build_tools.the_assembler_says_errors_as_ml_does", [] {
+    const Folder folder("ml_errors");
+    fs::write_text(folder.at / "t.asm", "        .model  small\n        .code\n        mov     ax, nowhere\n        end\n");
+    const tools::Run run = tools::assemble({"/nologo", "/c", "t.asm"}, folder.at);
+    CB_CHECK_EQ(run.exit_code, 1);
+    CB_CHECK(run.out.find("t.asm(3) : error A2006: ") != std::string::npos);
+    CB_CHECK(!std::filesystem::exists(folder.at / "t.obj"));
+    // (what it cannot do yet is refused)
+    CB_CHECK(tools::assemble({"/nologo", "/c", "/coff", "t.asm"}, folder.at).out.find("A1013") != std::string::npos);
+});
+
+// The distance of two places is written as wide as the instruction, a number that is known as short as it goes.
+CB_TEST("build_tools.the_assembler_chooses_the_width_of_numbers_as_ml_does", [] {
+    const Folder folder("widths");
+    fs::write_text(folder.at / "t.asm", "        .386\nT       segment use32\none:    nop\n        nop\ntwo:\nfar_by  equ     two-one\nknown   equ     3\n"
+                                        "        add     esi, far_by\n        add     esi, known\n        push    far_by\n        mov     eax, [esi+far_by]\nT       ends\n        end\n");
+    CB_CHECK_EQ(tools::assemble({"/nologo", "/c", "t.asm"}, folder.at).exit_code, 0);
+    const Bytes bytes = fs::read_file(folder.at / "t.obj");
+    CB_CHECK_EQ(code_of(std::string(bytes.begin(), bytes.end())), "909081C60200000083C60368020000008B4602");
 });
 
 // Many runs at once, some with errors between them: each writes what the first, alone, wrote.
