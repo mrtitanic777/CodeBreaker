@@ -19,15 +19,14 @@ namespace {
 constexpr std::uint32_t kPage = 0x1000;
 constexpr std::uint32_t up_to(std::uint32_t v, std::uint32_t unit) { return (v + unit - 1) / unit * unit; }
 
-namespace section_flags {
-constexpr std::uint32_t kCode = 0x20, kData = 0x40, kNoData = 0x80, kDiscardable = 0x2000000, kStays = 0x8000000, kShared = 0x10000000, kExecutable = 0x20000000, kReadable = 0x40000000, kWritable = 0x80000000;
-}
 namespace program_flags {
-constexpr std::uint32_t kExecutable = 0x2, kIsLittle = 0x80, kIs32 = 0x100, kLibrary = 0x2000;
+constexpr std::uint32_t kIsFixed = 0x1, kExecutable = 0x2, kHasNoLines = 0x4, kHasNoLocals = 0x8, kIsLittle = 0x80, kIs32 = 0x100, kLibrary = 0x2000;
 }
 // The parts of a program that the loader finds by their number.
 enum class Part : std::uint8_t { Exports, Imports, Resources, Exceptions, Security, Relocations };
 constexpr std::size_t kParts = 16;
+
+constexpr std::uint8_t kStop = 0xCC;                // LINK fills the gaps in code with it
 
 struct Section {
     std::string name;
@@ -39,7 +38,7 @@ struct Section {
 class Writer {
 public:
     Writer(const Program& program, ByteView stub, ByteView resources, std::uint32_t time)
-        : p_(program), plan_(program.plan()), stub_(stub), resources_(resources), time_(time), is_library_(plan_.format == Format::NtLibrary) {}
+        : p_(program), plan_(program.plan()), stub_(stub), resources_(resources), time_(time), is_library_(plan_.format == Format::NtLibrary), is_like_link_(plan_.is_like_link_32) {}
 
     Bytes run() {
         for (const LoadedSegment& l : p_.loaded()) add(l);
@@ -73,6 +72,10 @@ private:
     }
     void add(const LoadedSegment& l) {
         using namespace section_flags;
+        if (is_like_link_) {
+            sections_.push_back({.name = l.name, .address = l.address, .size = l.size, .flags = l.section_flags, .bytes = Bytes(l.size, l.is_code ? kStop : 0)});
+            return;
+        }
         const CombinedSegment& first = p_.segments()[l.combined.front()];
         const bool can_write = !l.is_code && !l.traits.is_read_only.value_or(false);
         sections_.push_back({.name = first.group.empty() ? "AUTO" : first.group,
@@ -86,8 +89,8 @@ private:
         const std::uint32_t at = next_address();
         // (x86link gives the resources with what fills up their section)
         const auto size = static_cast<std::uint32_t>(bytes.size());
-        if (part) parts_[index(*part)] = {at, part == Part::Resources ? up_to(size, unit()) : size};
-        sections_.push_back({.name = std::move(name), .address = at, .flags = kData | kReadable | flags, .bytes = std::move(bytes)});
+        if (part) parts_[index(*part)] = {at, part == Part::Resources && !is_like_link_ ? up_to(size, unit()) : size};
+        sections_.push_back({.name = std::move(name), .address = at, .size = is_like_link_ ? size : 0, .flags = kData | kReadable | flags, .bytes = std::move(bytes)});
     }
 
     std::uint32_t address(const Location& at) const { return p_.loaded()[at.loaded].address + at.offset; }
@@ -132,6 +135,7 @@ private:
         std::vector<PlannedExport> all = plan_.exports;
         for (const ObjectModule& m : p_.modules())
             for (const ExportedName& e : m.exports) {
+                if (!plan_.takes_object_exports) continue;
                 if (std::ranges::find_if(all, [&](const PlannedExport& p) { return p.name == e.name || p.internal == e.internal; }) != all.end()) continue;
                 PlannedExport more;
                 static_cast<ExportedName&>(more) = e;
@@ -140,18 +144,23 @@ private:
         if (all.empty()) return;
         std::vector<ExportEntry> entries;
         for (const PlannedExport& e : all) {
+            if (!e.passed_on.empty()) {
+                entries.push_back({.name = e.name, .ordinal = e.ordinal, .passed_on = e.passed_on});
+                continue;
+            }
             const Symbol* const s = p_.symbol(e.internal);
             if (s == nullptr || !s->place) throw Fault(fault::kNoExport, std::format("exported symbol {} not found", e.internal));
             const auto at = p_.location(*s);
-            entries.push_back({e.name, at ? address(*at) : s->place->offset, e.ordinal});
+            entries.push_back({.name = e.has_no_name ? std::string() : e.name, .address = at ? address(*at) : s->place->offset, .ordinal = e.ordinal, .passed_on = {}});
         }
         const std::uint32_t at = next_address();
-        add(Part::Exports, ".edata", 0, export_table(std::move(entries), plan_.module_name, at));
+        add(Part::Exports, ".edata", 0, export_table(std::move(entries), plan_.module_name, at, is_like_link_ ? std::optional(time_) : std::nullopt));
     }
 
     // Blocks of 4 KB, each with the places in it that hold an address; in a block they stand in the order in which they were written.
     void relocations() {
-        if (relocated_.empty()) return;
+        if ((relocated_.empty() && !is_like_link_) || !plan_.has_relocations) return;
+        if (is_like_link_) std::ranges::sort(relocated_);
         constexpr std::uint32_t kWhole32 = 0x3000;
         constexpr std::size_t kLot = 256;
         std::ranges::stable_sort(relocated_, {}, [](std::uint32_t at) { return at / kPage; });
@@ -165,7 +174,7 @@ private:
             while (end < relocated_.size() && relocated_[end] / kPage == page) ++end;
             // (x86link has them in lots of 256, the last lot first)
             for (std::size_t to = end; to > i;) {
-                const std::size_t from = i + (to - i - 1) / kLot * kLot;
+                const std::size_t from = is_like_link_ ? i : i + (to - i - 1) / kLot * kLot;
                 for (std::size_t k = from; k < to; ++k) put(out, kWhole32 | relocated_[k] % kPage, 2);
                 to = from;
             }
@@ -173,23 +182,41 @@ private:
             fill_up_to(out, 4);
             put_at(out, begin + 4, static_cast<std::uint32_t>(out.size() - begin), 4);
         }
+        if (is_like_link_ && out.empty()) {
+            put(out, 0, 4);
+            put(out, 8, 4);
+        }
+        const std::uint32_t room = is_like_link_ ? room_for_relocations() : 0;
         add(Part::Relocations, ".reloc", section_flags::kDiscardable, std::move(out));
+        if (is_like_link_) sections_.back().size = room;
+    }
+    // LINK 2.50 makes its room before it knows which pages have relocations and what is left out: two bytes for each, and ten for each page.
+    std::uint32_t room_for_relocations() const {
+        std::uint32_t count = 0, pages = 0;
+        for (const ObjectModule& m : p_.modules())
+            for (const ObjectSegment& s : m.segments)
+                count += static_cast<std::uint32_t>(std::ranges::count_if(s.fixups, [](const Fixup& f) { return f.place == Fixup::Place::Offset32 && !f.is_relative; }));
+        for (const Section& s : sections_) pages += up_to(s.size, kPage) / kPage;
+        count = std::max(count, 1u);
+        return 2 * count + 10 * std::min(count, pages);
     }
 
     Bytes file() const {
         constexpr std::uint32_t kHeads = 0x18 + 0xE0, kSectionHead = 40;
         const std::uint32_t unit = this->unit();
         Bytes out(stub_.begin(), stub_.end());
-        fill_up_to(out, 8);
+        fill_up_to(out, is_like_link_ ? 16 : 8);
         const std::size_t pe = out.size();
         if (pe >= 0x40) put_at(out, 0x3C, static_cast<std::uint32_t>(pe), 4);
         const std::uint32_t heads_size = up_to(static_cast<std::uint32_t>(pe) + kHeads + kSectionHead * static_cast<std::uint32_t>(sections_.size()), unit);
-        std::uint32_t code_size = 0, data_size = 0;
+        std::uint32_t code_size = 0, data_size = 0, no_data_size = 0;
         Bytes heads, contents;
         for (const Section& s : sections_) {
-            const auto stored = up_to(static_cast<std::uint32_t>(s.bytes.size()), unit);
+            const std::uint32_t given = is_like_link_ && s.name == ".reloc" ? s.size : static_cast<std::uint32_t>(s.bytes.size());
+            const auto stored = up_to(given, unit);
             const bool is_code = (s.flags & section_flags::kCode) != 0;
             if (is_code) code_size += stored;
+            else if ((s.flags & section_flags::kNoData) != 0) no_data_size += up_to(s.size, unit);
             else if (s.size != 0) data_size += stored;
             Bytes name = to_bytes(std::string_view(s.name).substr(0, 8));
             name.resize(8);
@@ -203,15 +230,19 @@ private:
             put(heads, 0, 4);
             put(heads, s.flags, 4);
             append(contents, s.bytes);
-            contents.resize(up_to(static_cast<std::uint32_t>(contents.size()), unit));
+            contents.resize(contents.size() - s.bytes.size() + stored);
         }
-        head(out, code_size, data_size, heads_size);
+        head(out, code_size, data_size, no_data_size, heads_size);
         append(out, heads);
+        for (const std::string& c : plan_.comments) {
+            append(out, as_bytes(c));
+            out.push_back(0);
+        }
         out.resize(heads_size);
         append(out, contents);
         return out;
     }
-    void head(Bytes& out, std::uint32_t code_size, std::uint32_t data_size, std::uint32_t heads_size) const {
+    void head(Bytes& out, std::uint32_t code_size, std::uint32_t data_size, std::uint32_t no_data_size, std::uint32_t heads_size) const {
         using namespace program_flags;
         constexpr std::uint32_t kI386 = 0x14C, kOptionalSize = 0xE0, kMagic = 0x10B;
         append(out, Bytes{'P', 'E', 0, 0});
@@ -221,7 +252,7 @@ private:
         put(out, 0, 4);                                 // (no symbols)
         put(out, 0, 4);
         put(out, kOptionalSize, 2);
-        put(out, kExecutable | kIsLittle | kIs32 | (is_library_ ? kLibrary : 0), 2);
+        put(out, kExecutable | (is_like_link_ ? kHasNoLines | kHasNoLocals : kIsLittle) | kIs32 | (plan_.has_relocations ? 0 : kIsFixed) | (is_library_ ? kLibrary : 0), 2);
 
         const auto first = [&](bool is_code) {
             const auto s = std::ranges::find_if(p_.loaded(), [&](const LoadedSegment& l) { return l.is_code == is_code; });
@@ -233,7 +264,7 @@ private:
         put(out, linker.minor, 1);
         put(out, code_size, 4);
         put(out, data_size, 4);
-        put(out, 0, 4);
+        put(out, no_data_size, 4);
         const auto start = p_.start();
         put(out, start ? address(*start) : 0, 4);
         put(out, first(true), 4);
@@ -267,7 +298,7 @@ private:
     const Plan& plan_;
     ByteView stub_, resources_;
     std::uint32_t time_;
-    bool is_library_;
+    bool is_library_, is_like_link_;
     std::vector<Section> sections_;                     // first the loaded segments, in their order
     std::array<std::pair<std::uint32_t, std::uint32_t>, kParts> parts_{};
     std::vector<std::uint32_t> relocated_;

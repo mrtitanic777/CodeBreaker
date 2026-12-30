@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "build/link/fault.hpp"
+#include "build/link/library.hpp"
 
 namespace cb::build::linking {
 namespace {
@@ -136,7 +137,7 @@ private:
             {{"format", 4}, &Directives::format},      {{"name", 1}, &Directives::name},           {{"file", 1}, &Directives::file},       {{"library", 1}, &Directives::library},
             {{"libpath", 4}, &Directives::libpath},    {{"option", 2}, &Directives::options},      {{"import", 3}, &Directives::import},   {{"export", 3}, &Directives::exported},
             {{"segment", 3}, &Directives::segment},    {{"order", 3}, &Directives::order},         {{"disable", 4}, &Directives::disable},
-            {{"runtime", 2}, &Directives::runtime},    {{"commit", 3}, &Directives::commit},       {{"system", 2}, &Directives::system},
+            {{"debug", 1}, &Directives::debug},        {{"runtime", 2}, &Directives::runtime},    {{"commit", 3}, &Directives::commit},       {{"system", 2}, &Directives::system},
             {{"alias", 2}, &Directives::alias}, {{"libfile", 4}, &Directives::first_file}, {{"optlib", 3}, &Directives::library}, {{"sort", 3}, &Directives::sort},
             {{"reference", 3}, &Directives::reference}, {{"path", 1}, &Directives::one_word}, {{"language", 4}, &Directives::one_word}, {{"modtrace", 4}, &Directives::names_only},
             {{"symtrace", 4}, &Directives::names_only}, {{"modfile", 4}, &Directives::names_only},
@@ -256,6 +257,9 @@ private:
                 else if (takes({"nodata", 6})) e.has_no_data = true;
                 else if (takes({"internal", 8})) e.is_entry_only = true;
                 else if (takes({"private", 3})) e.is_private = true;
+                else if (takes({"noname", 6})) e.has_no_name = true;
+                else if (takes({"data", 4})) e.is_data = true;
+                else if (takes({"constant", 8})) e.is_constant = true;
                 else break;
             }
             plan_.exports.push_back(std::move(e));
@@ -296,6 +300,11 @@ private:
         plan_.subsystem = found->second;
         if (takes('=')) plan_.subsystem_version = version_number();
     }
+    void debug() {
+        if (!takes({"codeview", 2})) throw Fault(fault::kNotSupported, "this linker does not know the kind of information for debuggers");
+        takes({"all", 3});
+        plan_.has_code_view = true;
+    }
     void commit() {
         each([&] {
             if (takes({"stack", 2})) plan_.stack_commit = value();
@@ -324,6 +333,23 @@ private:
     void set_text() {
         plan_.*Member = text_value();
     }
+    template <auto Member>
+    void add_text() {
+        (plan_.*Member).push_back(text_value());
+    }
+    // NAME:REST
+    std::pair<std::string, std::string> pair_value() {
+        const std::string both = text_value();
+        const std::size_t colon = both.find(':');
+        if (colon == std::string::npos) throw Fault(fault::kUnknownDirective, both + " is not a pair");
+        return {both.substr(0, colon), both.substr(colon + 1)};
+    }
+    void merge() { plan_.merged_sections.push_back(pair_value()); }
+    void flags_of_section() {
+        const auto [name, flags] = pair_value();
+        plan_.section_flags.emplace_back(name, number("0x" + flags));
+    }
+    void leave_out_library() { plan_.libraries_left_out.push_back(plain_library_name(text_value())); }
     void map() {
         plan_.map = takes('=') && !ends_line() ? word() : std::string();
     }
@@ -410,6 +436,19 @@ private:
             {{"implib", 4}, &D::nothing},
             {{"oldlibrary", 4}, &D::nothing},
             {{"nostdcall", 5}, &D::nothing},
+            // As the command `link` for 32 bits wants it.
+            {{"likelink32", 10}, &D::set<&Plan::is_like_link_32, true>},
+            {{"rdata", 5}, &D::nothing},
+            {{"onedefinition", 13}, &D::set<&Plan::names_first_definition, true>},
+            {{"noobjectexports", 15}, &D::set<&Plan::takes_object_exports, false>},
+            {{"norelocs", 5}, &D::set<&Plan::has_relocations, false>},
+            {{"checksum", 5}, &D::set<&Plan::has_check_sum, true>},
+            {{"impfile", 4}, &D::set_text<&Plan::export_list>},
+            {{"mergesection", 12}, &D::merge},
+            {{"sectionflags", 12}, &D::flags_of_section},
+            {{"firstcomdat", 11}, &D::add_text<&Plan::first_functions>},
+            {{"headercomment", 13}, &D::add_text<&Plan::comments>},
+            {{"leaveoutlib", 11}, &D::leave_out_library},
         };
         return kAll;
     }

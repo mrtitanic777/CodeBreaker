@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "build/link/library.hpp"
@@ -31,6 +32,7 @@ struct Symbol {
     bool is_wanted = false;                             // the directives ask for it: the start, an export
     bool may_be_common = false;                         // a module has it as a variable that any may define
     bool can_wait = false;                              // it is looked for in the libraries when nothing else is missing
+    bool is_reached = false;                            // something that is in the program refers to it (of COFF objects)
     bool has_stand_in = false;                          // a module says what to take when nothing defines it
 
     bool is_missing() const { return !place && import == nullptr; }
@@ -54,9 +56,11 @@ struct CombinedSegment {
 
 // What the loader knows as one segment.
 struct LoadedSegment {
+    std::string name;                                   // of a section of a COFF program
     std::vector<std::size_t> combined;
     std::uint32_t size = 0, stored = 0;
     std::uint32_t address = 0;                          // of flat programs: from the base on
+    std::uint32_t section_flags = 0;                    // of a COFF program
     std::uint32_t stack = 0;                            // so much of `size` is the stack, whose room the loader of Windows makes
     bool is_code = false, is_32 = false;
     SegmentTraits traits;
@@ -102,12 +106,14 @@ public:
     std::vector<const Symbol*> undefined() const;
 
 private:
+    void link_sections(Libraries& libraries);
     std::string key(const std::string& name) const;
     void define(std::size_t module);
     void define(const Alias& alias);
     Symbol& asked(const std::string& name);
     void ask(std::size_t module);
     void bring(ObjectModule module, Libraries& libraries);
+    void take_wishes_of(std::size_t module);
     void take_libraries_of(std::size_t module, Libraries& libraries);
     bool take_once(std::size_t library, Libraries& libraries);
     void resolve(Libraries& libraries);
@@ -115,6 +121,14 @@ private:
     void take_stand_ins();
     void leave_out_unused();
     void make_commons();
+    void resolve_in_turn(Libraries& libraries);
+    void leave_out_unreached();
+    void make_common_section();
+    std::string merged_into(const std::string& section) const;
+    void make_sections();
+    void sort_imports(CombinedSegment& segment);
+    void find_asked_sections();
+    void place_parts(CombinedSegment& segment, std::uint32_t begin);
     void make_imports();
     void combine();
     void combine(std::size_t module, std::size_t segment);
@@ -131,8 +145,11 @@ private:
     };
     std::vector<Taken> taken_from_;                     // of the modules behind those given
     std::size_t round_ = 0;
+    std::vector<Symbol*> asked_in_turn_;                // each symbol once, in the order in which they were asked for
+    std::vector<std::size_t> source_;                   // of each module: 0 for the objects given, else the number of the library from 1 on
     std::map<std::string, std::string> aliases_;        // by key(): the other name
     std::vector<std::unique_ptr<Symbol>> local_;
+    std::vector<std::pair<std::size_t, Symbol*>> asked_sections_;               // a module, and the section of its name that it asks for
     std::vector<std::vector<Symbol*>> externals_;       // by module
     std::vector<CombinedSegment> segments_;
     struct Placed {

@@ -34,6 +34,10 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
         s.import = &i;
     }
     for (const Alias& a : plan_.aliases) define(a);
+    if (plan_.is_like_link_32) {
+        link_sections(libraries);
+        return;
+    }
     std::vector<std::string> wanted = plan_.wanted;
     if (!plan_.start.empty()) wanted.push_back(plan_.start);
     for (const PlannedExport& e : plan_.exports) wanted.push_back(e.internal);
@@ -56,6 +60,26 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
     load();
 }
 
+// The same for objects with sections, in the order of LINK 2.50.
+void Program::link_sections(Libraries& libraries) {
+    for (std::size_t m = 0; m < modules_.size(); ++m) define(m);
+    for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
+    for (std::size_t m = 0; m < modules_.size(); ++m) take_wishes_of(m);
+    const auto want = [&](const std::string& name) { asked(name).is_wanted = true; };
+    if (!plan_.start.empty()) want(plan_.start);
+    for (const std::string& name : plan_.wanted) want(name);
+    for (const PlannedExport& e : plan_.exports)
+        if (e.passed_on.empty()) want(e.internal);
+    for (const std::string& name : plan_.libraries)
+        if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+    for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
+    resolve_in_turn(libraries);
+    take_stand_ins();
+    make_common_section();
+    if (plan_.leaves_out_functions && !commons_) leave_out_unreached();
+    make_sections();
+}
+
 std::string Program::key(const std::string& name) const { return plan_.is_case_exact ? name : upper(name); }
 
 const Symbol* Program::symbol(const std::string& name) const {
@@ -72,13 +96,16 @@ void Program::define(std::size_t m) {
         Symbol& s = symbols_[key(p.name)];
         if (s.place) {
             const auto apart = [&](const Symbol::Place& at) { return at.segment && modules_[at.module].segments[*at.segment].apart; };
-            if (p.segment && module.segments[*p.segment].apart && module.segments[*p.segment].apart->choice != Apart::Choice::Only) {
+            const auto& mine = p.segment ? module.segments[*p.segment].apart : std::optional<Apart>();
+            const bool are_two_only = plan_.is_like_link_32 && mine && mine->choice == Apart::Choice::Only;
+            const bool is_larger = mine && mine->choice == Apart::Choice::Largest && apart(*s.place) && modules_[s.place->module].segments[*s.place->segment].size < module.segments[*p.segment].size;
+            if (mine && mine->choice != Apart::Choice::Only && !is_larger) {
                 left_out_.emplace(m, *p.segment);               // (the first one is kept)
-            } else if (apart(*s.place) && s.place->module != m) {
+            } else if (apart(*s.place) && s.place->module != m && !are_two_only) {
                 left_out_.emplace(s.place->module, *s.place->segment);      // (one that stands with others goes before)
                 s.place = Symbol::Place{m, p.segment, p.offset};
             } else {
-                say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("file {}: redefinition of {} ignored", module.called(), p.name));
+                say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("file {}: redefinition of {} ignored{}", module.called(), p.name, plan_.names_first_definition ? " by " + modules_[s.place->module].called() : ""));
             }
             continue;
         }
@@ -121,7 +148,10 @@ Symbol& Program::asked(const std::string& name) {
         mine = key(as);
     }
     Symbol& s = symbols_[mine];
-    if (s.name.empty()) s.name = as;
+    if (s.name.empty()) {
+        s.name = as;
+        asked_in_turn_.push_back(&s);
+    }
     return s;
 }
 
@@ -134,6 +164,12 @@ void Program::ask(std::size_t m) {
         externals_[m].push_back(local_.back().get());
     };
     for (const ExternalName& e : module.externals) {
+        if (e.is_section) {
+            local_.push_back(std::make_unique<Symbol>(Symbol{.name = e.name, .place = std::nullopt, .import = nullptr, .users = {m}}));
+            externals_[m].push_back(local_.back().get());
+            asked_sections_.emplace_back(m, local_.back().get());
+            continue;
+        }
         if (e.is_local) {
             const auto own = std::ranges::find_if(module.publics, [&](const PublicName& p) { return p.is_local && p.name == e.name; });
             if (own == module.publics.end()) throw Fault(fault::kUndefined, std::format("{} is an undefined reference", e.name));
@@ -149,14 +185,26 @@ void Program::ask(std::size_t m) {
         Symbol& s = asked(e.name);
         if (s.users.empty() || s.users.back() != m) s.users.push_back(m);
         s.may_be_common |= e.common_size.has_value();
-        s.has_stand_in |= e.otherwise.has_value();
+        s.has_stand_in |= e.otherwise.has_value() && !e.is_in_libraries;
         externals_[m].push_back(&s);
     }
 }
 
+// What an object itself says of names: those that are to be there, and those that it gives to others.
+void Program::take_wishes_of(std::size_t m) {
+    for (const std::string& name : modules_[m].wanted) asked(name).is_wanted = true;
+    if (plan_.start.empty() && !modules_[m].entry.empty()) {
+        plan_.start = "_" + modules_[m].entry;
+        asked(plan_.start).is_wanted = true;
+    }
+    if (!plan_.takes_object_exports) return;
+    for (const ExportedName& e : modules_[m].exports) asked(e.internal).is_wanted = true;
+}
+
 void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
     if (!plan_.uses_default_libraries) return;
-    for (const std::string& name : modules_[m].libraries) libraries.add(name);
+    for (const std::string& name : modules_[m].libraries)
+        if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end()) libraries.add(name);
 }
 
 void Program::bring(ObjectModule module, Libraries& libraries) {
@@ -164,6 +212,7 @@ void Program::bring(ObjectModule module, Libraries& libraries) {
     const std::size_t m = modules_.size() - 1;
     define(m);
     ask(m);
+    if (plan_.is_like_link_32) take_wishes_of(m);
     take_libraries_of(m, libraries);
 }
 

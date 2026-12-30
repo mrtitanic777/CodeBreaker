@@ -11,6 +11,7 @@
 #include <system_error>
 #include <utility>
 
+#include "build/link/coff_reader.hpp"
 #include "build/link/directives.hpp"
 #include "build/link/fault.hpp"
 #include "build/link/library.hpp"
@@ -62,8 +63,9 @@ public:
             const std::string file = plan.keeps_names || has_ending(name) ? name : name + ".obj";
             const auto bytes = read(file);
             if (!bytes) throw Fault(fault::kNotFound, std::format("cannot open {} : no such file", file));
-            if (!is_omf(*bytes)) throw Fault(fault::kBadObject, file + " is not an object file");
-            modules.push_back(read_omf(*bytes, file));
+            if (is_coff(*bytes)) modules.push_back(read_coff(*bytes, file));
+            else if (is_omf(*bytes)) modules.push_back(read_omf(*bytes, file));
+            else throw Fault(fault::kBadObject, file + " is not an object file");
         }
         Libraries libraries([&](const std::string& name) { return read(name); }, plan.library_folders, plan.is_case_exact);
         const Program program(std::move(plan), std::move(modules), libraries, [&](int number, const std::string& said) { say(number, said); });
@@ -121,7 +123,7 @@ private:
             say(1093, std::format("cannot open {}", plan.stub));
         }
         switch (plan.format) {
-        case Format::Nt: return usual_stub("This needs Windows 95");
+        case Format::Nt: return usual_stub(plan.is_like_link_32 ? "This program is one for Windows NT and 95" : "This needs Windows 95");
         case Format::NtLibrary: return usual_stub("This is a library for Windows NT or 95");
         case Format::WindowsLibrary: return usual_stub("This is a library for " + plan.system_name);
         default: return usual_stub("This needs " + plan.system_name);
