@@ -627,9 +627,25 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
                                   [&](QualifiedType a, QualifiedType b) { return means.same(a, b); });
     };
     Declaration* const known = scope->find(d.name);
+    // f(int*) and f(int* const) are two functions to Microsoft's compilers. A declaration beside one written otherwise still
+    // goes with it, but not a second body, nor a second member of a class.
+    const auto points_alike = [&](const FunctionDeclaration& one) {
+        const auto as_written = [](const FunctionType& a) { return a.written.empty() ? a.parameters : a.written; };
+        return std::ranges::equal(as_written(type), as_written(*one.function_type()), [](QualifiedType a, QualifiedType b) {
+            return as<PointerType>(a.type) == nullptr || as<PointerType>(b.type) == nullptr ||
+                   (a.qualifiers.is_const == b.qualifiers.is_const && a.qualifiers.is_volatile == b.qualifiers.is_volatile);
+        });
+    };
     FunctionDeclaration* f = nullptr;
-    for (FunctionDeclaration* one : functions_of(known))
-        if (f == nullptr && goes_with(*one)) f = one;
+    for (FunctionDeclaration* one : functions_of(known)) {
+        if (!goes_with(*one)) continue;
+        if (points_alike(*one)) {
+            f = one;
+            break;
+        }
+        const bool is_second = is_member_here || (one->is_defined && p.at(Mark::LeftBrace));
+        if (f == nullptr && !is_second) f = one;
+    }
     // A function made of a template that is written here for these arguments.
     if (f == nullptr && known != nullptr && !is_member_here && of == nullptr && reading_template_ == nullptr) {
         std::vector<Declaration*> all;

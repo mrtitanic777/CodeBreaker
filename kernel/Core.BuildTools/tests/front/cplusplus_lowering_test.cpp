@@ -172,6 +172,23 @@ CB_TEST("front.cplusplus.lowering.a_virtual_function_is_overridden_by_one_writte
     }
 });
 
+// Two bodies whose pointers differ in their own const are two functions, and no call can tell them apart.
+CB_TEST("front.cplusplus.lowering.a_pointers_own_const_makes_a_function_of_its_own", [] {
+    for (const int version : {800, 900, 1000}) {
+        const Reading r("void d(int*) {} void d(int* const) {} struct C { int m(int*) { return 1; } int m(int* const) { return 2; } };\n"
+                        "void e(int* const p); void e(int* p) { *p = 1; } void g(int* p) { e(p); }", target_of(version), true);
+        const LinkerNames writer(r.unit);
+        CB_CHECK_EQ(r.said(), "");
+        std::vector<std::string> names;
+        for (const ValueDeclaration* const d : r.unit.defined)
+            if (const auto* const f = as<FunctionDeclaration>(d); f != nullptr && *f->name == "d") names.push_back(writer.of(*f));
+        CB_CHECK_EQ(names.size(), std::size_t{2});
+        CB_CHECK(names.front() != names.back());
+        CB_CHECK_EQ(Reading("void d(int*) {} void d(int* const) {} void g(int* p) { d(p); }", target_of(version)).said().empty(), false);
+        CB_CHECK(Reading("void d(int*) {} void d(int*) {}", target_of(version)).said().contains("C2084"));
+    }
+});
+
 // (as 2.0 and 4.0 write them)
 CB_TEST("front.cplusplus.lowering.an_instance_of_a_function_template_has_a_plain_name", [] {
     for (const int version : {900, 1000}) {
