@@ -188,6 +188,13 @@ CB_TEST("symbols.sdk_structs.reading_folders", [] {
     cb::fs::write_text(tmp.path() / "c" / "loop.h", "typedef struct tagLOOP { struct tagLOOP inner; } LOOP;\n");
     const std::vector<std::filesystem::path> loop = {tmp.path() / "c"};
     CB_CHECK(ss::StructTable(ss::read_headers(loop, {})).layout("LOOP") == nullptr);
+    // a FILETIME is eight bytes made of two numbers of four: it lies at a multiple of four, a LARGE_INTEGER at one of eight
+    cb::fs::write_text(tmp.path() / "e" / "times.h", "typedef struct tagTIMES { DWORD a; FILETIME t; } TIMES;\ntypedef struct tagLARGE { DWORD a; LARGE_INTEGER n; } LARGE;\n");
+    const std::vector<std::filesystem::path> times = {tmp.path() / "e"};
+    const ss::StructTable tt(ss::read_headers(times, {}));
+    CB_CHECK(tt.layout("TIMES")->fields == (Fields{F(0, 4, "a", "uint4"), F(4, 8, "t", "uint8")}));
+    CB_CHECK_EQ(tt.layout("TIMES")->size, 12u);
+    CB_CHECK_EQ(tt.layout("LARGE")->size, 16u);
     // comments are not code
     cb::fs::write_text(tmp.path() / "d" / "comments.h",
                        "/* typedef struct tagHIDDEN { BYTE x; } HIDDEN; */\n// typedef struct tagTOO { BYTE x; } TOO;\n"

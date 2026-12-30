@@ -348,7 +348,7 @@ private:
                     n = *size;
                     if (n != 1 && n != 2 && n != 4 && n != 8) return std::nullopt;
                     ctype = std::format("{}{}", is_signed_type(base) ? "int" : "uint", n);
-                    alignment = n;
+                    alignment = base == "FILETIME" ? 4 : n;   // (two numbers of 4 bytes)
                 }
                 const std::int64_t align = std::min<std::int64_t>({alignment, raw.pack, 8});
                 off = (off + align - 1) / align * align;

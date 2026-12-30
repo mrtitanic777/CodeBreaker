@@ -63,7 +63,7 @@ CB_TEST("source.windows_declarations.the_shipped_list_is_whole", [] {
     };
     const std::vector<Expected> lists = {
         {list::list32(shipped()), 11308, 12929, 7056, 0, 47119,
-         "58868891fc15f2cb87f8053456ecf0358dc2cad40a5ec6051f685d8fed1dff8f"},
+         "831f59a3e876f03e73b07abd2e407a42658ce280f761089808b4ea2c9ee33a7f"},
         {list::list16(shipped()), 2226, 0, 0, 72, 7483,
          "40bea2ecf485eae43c60343b321a5f6651a3bf97d3c4dae6ef67fabba0be054f"}};
     for (const Expected& e : lists) {
@@ -95,6 +95,8 @@ CB_TEST("source.windows_declarations.known_entries", [] {
     CB_CHECK_EQ(size("WNDCLASSA"), 40u);
     CB_CHECK_EQ(size("PRINTDLGA"), 66u);       // (packed to one byte)
     CB_CHECK_EQ(size("WAVEFORMATEX"), 18u);
+    CB_CHECK_EQ(size("WIN32_FIND_DATAA"), 320u);        // (a FILETIME lies at a multiple of four)
+    CB_CHECK_EQ(size("BY_HANDLE_FILE_INFORMATION"), 52u);
     CB_CHECK_EQ(*w32.structures.pointers.find("LPRECT"), "RECT");
     const auto rect = std::find_if(w16.declared.begin(), w16.declared.end(), [](const auto& s) { return s.name == "RECT"; });
     CB_CHECK(rect != w16.declared.end());
@@ -128,5 +130,7 @@ CB_TEST("source.windows_declarations.are_enough_for_the_names_of_windows", [] {
     CB_CHECK_EQ(sdk.constant("SendMessageA", "Msg", 0x4E).value_or(""), "WM_NOTIFY");
     CB_CHECK_EQ(sdk.constant("SendMessageA", "Msg", 0x219).value_or(""), "WM_DEVICECHANGE");
     CB_CHECK_EQ(sdk.constant("MessageBoxA", "uType", 0x40000).value_or(""), "MB_TOPMOST");
+    CB_CHECK_EQ(sdk.value("TBN_BEGINDRAG").value_or(0), 0xFFFFFD43u);
+    CB_CHECK_EQ(sdk.constant("RegSetValueExA", "dwType", 1).value_or(""), "REG_SZ");
     CB_CHECK(!sdk.constant("VirtualAlloc", "flProtect", 0x40000));
 });

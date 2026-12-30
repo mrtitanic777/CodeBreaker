@@ -1042,7 +1042,7 @@ F	mmioRenameA	MMRESULT	stdcall	WINAPI	mmsystem.h	winmm.dll		LPCSTR	pszFileName	L
 F	mmioRenameW	MMRESULT	stdcall	WINAPI	mmsystem.h	winmm.dll		LPCWSTR	pszFileName	LPCWSTR	pszNewFileName	LPCMMIOINFO	pmmioinfo	DWORD	fdwRename
 F	mmioClose	MMRESULT	stdcall	WINAPI	mmsystem.h	winmm.dll		HMMIO	hmmio	UINT	fuClose
 F	mmioRead	LONG	stdcall	WINAPI	mmsystem.h	winmm.dll		HMMIO	hmmio	HPSTR	pch	LONG	cch
-F	mmioWrite	LONG	stdcall	WINAPI	mmsystem.h	winmm.dll		HMMIO	hmmio	const char _huge *	pch	LONG	cch
+F	mmioWrite	LONG	stdcall	WINAPI	mmsystem.h	winmm.dll		HMMIO	hmmio	const char *	pch	LONG	cch
 F	mmioSeek	LONG	stdcall	WINAPI	mmsystem.h	winmm.dll		HMMIO	hmmio	LONG	lOffset	int	iOrigin
 F	mmioGetInfo	MMRESULT	stdcall	WINAPI	mmsystem.h	winmm.dll		HMMIO	hmmio	LPMMIOINFO	pmmioinfo	UINT	fuInfo
 F	mmioSetInfo	MMRESULT	stdcall	WINAPI	mmsystem.h	winmm.dll		HMMIO	hmmio	LPCMMIOINFO	pmmioinfo	UINT	fuInfo
@@ -13270,10 +13270,10 @@ S	IOSPACE_EX	24	4	0	4	-	Address	uint4	4	4	-	Length	uint4	8	4	-	Data	uint4	12	4	-
 S	_tagIOSPACE_EX	24	4	0	4	-	Address	uint4	4	4	-	Length	uint4	8	4	-	Data	uint4	12	4	-	InterfaceType	uint4	16	4	-	BusNumber	uint4	20	4	-	AddressSpace	uint4
 S	PHYSICAL	16	8	0	8	-	Address	uint8	8	4	-	BufLen	uint4	12	1	-	Buf	uint1[1]
 S	_tagPHYSICAL	16	8	0	8	-	Address	uint8	8	4	-	BufLen	uint4	12	1	-	Buf	uint1[1]
-S	FMS_GETFILESELA	280	8	0	8	-	ftTime	uint8	8	4	-	dwSize	uint4	12	1	-	bAttr	uint1	13	260	-	szName	int1[260]
-S	_FMS_GETFILESELA	280	8	0	8	-	ftTime	uint8	8	4	-	dwSize	uint4	12	1	-	bAttr	uint1	13	260	-	szName	int1[260]
-S	FMS_GETFILESELW	536	8	0	8	-	ftTime	uint8	8	4	-	dwSize	uint4	12	1	-	bAttr	uint1	14	520	-	szName	uint2[260]
-S	_FMS_GETFILESELW	536	8	0	8	-	ftTime	uint8	8	4	-	dwSize	uint4	12	1	-	bAttr	uint1	14	520	-	szName	uint2[260]
+S	FMS_GETFILESELA	276	4	0	8	-	ftTime	uint8	8	4	-	dwSize	uint4	12	1	-	bAttr	uint1	13	260	-	szName	int1[260]
+S	_FMS_GETFILESELA	276	4	0	8	-	ftTime	uint8	8	4	-	dwSize	uint4	12	1	-	bAttr	uint1	13	260	-	szName	int1[260]
+S	FMS_GETFILESELW	536	4	0	8	-	ftTime	uint8	8	4	-	dwSize	uint4	12	1	-	bAttr	uint1	14	520	-	szName	uint2[260]
+S	_FMS_GETFILESELW	536	4	0	8	-	ftTime	uint8	8	4	-	dwSize	uint4	12	1	-	bAttr	uint1	14	520	-	szName	uint2[260]
 S	FMS_GETDRIVEINFOA	412	4	0	4	-	dwTotalSpace	uint4	4	4	-	dwFreeSpace	uint4	8	260	-	szPath	int1[260]	268	14	-	szVolume	int1[14]	282	128	-	szShare	int1[128]
 S	_FMS_GETDRIVEINFOA	412	4	0	4	-	dwTotalSpace	uint4	4	4	-	dwFreeSpace	uint4	8	260	-	szPath	int1[260]	268	14	-	szVolume	int1[14]	282	128	-	szShare	int1[128]
 S	FMS_GETDRIVEINFOW	812	4	0	4	-	dwTotalSpace	uint4	4	4	-	dwFreeSpace	uint4	8	520	-	szPath	uint2[260]	528	28	-	szVolume	uint2[14]	556	256	-	szShare	uint2[128]
@@ -13331,8 +13331,8 @@ S	RIP_INFO	8	4	0	4	-	dwError	uint4	4	4	-	dwType	uint4
 S	_RIP_INFO	8	4	0	4	-	dwError	uint4	4	4	-	dwType	uint4
 S	OFSTRUCT	136	2	0	1	-	cBytes	uint1	1	1	-	fFixedDisk	uint1	2	2	-	nErrCode	uint2	4	2	-	Reserved1	uint2	6	2	-	Reserved2	uint2	8	128	-	szPathName	int1[128]
 S	_OFSTRUCT	136	2	0	1	-	cBytes	uint1	1	1	-	fFixedDisk	uint1	2	2	-	nErrCode	uint2	4	2	-	Reserved1	uint2	6	2	-	Reserved2	uint2	8	128	-	szPathName	int1[128]
-S	BY_HANDLE_FILE_INFORMATION	56	8	0	4	-	dwFileAttributes	uint4	8	8	-	ftCreationTime	uint8	16	8	-	ftLastAccessTime	uint8	24	8	-	ftLastWriteTime	uint8	32	4	-	dwVolumeSerialNumber	uint4	36	4	-	nFileSizeHigh	uint4	40	4	-	nFileSizeLow	uint4	44	4	-	nNumberOfLinks	uint4	48	4	-	nFileIndexHigh	uint4	52	4	-	nFileIndexLow	uint4
-S	_BY_HANDLE_FILE_INFORMATION	56	8	0	4	-	dwFileAttributes	uint4	8	8	-	ftCreationTime	uint8	16	8	-	ftLastAccessTime	uint8	24	8	-	ftLastWriteTime	uint8	32	4	-	dwVolumeSerialNumber	uint4	36	4	-	nFileSizeHigh	uint4	40	4	-	nFileSizeLow	uint4	44	4	-	nNumberOfLinks	uint4	48	4	-	nFileIndexHigh	uint4	52	4	-	nFileIndexLow	uint4
+S	BY_HANDLE_FILE_INFORMATION	52	4	0	4	-	dwFileAttributes	uint4	4	8	-	ftCreationTime	uint8	12	8	-	ftLastAccessTime	uint8	20	8	-	ftLastWriteTime	uint8	28	4	-	dwVolumeSerialNumber	uint4	32	4	-	nFileSizeHigh	uint4	36	4	-	nFileSizeLow	uint4	40	4	-	nNumberOfLinks	uint4	44	4	-	nFileIndexHigh	uint4	48	4	-	nFileIndexLow	uint4
+S	_BY_HANDLE_FILE_INFORMATION	52	4	0	4	-	dwFileAttributes	uint4	4	8	-	ftCreationTime	uint8	12	8	-	ftLastAccessTime	uint8	20	8	-	ftLastWriteTime	uint8	28	4	-	dwVolumeSerialNumber	uint4	32	4	-	nFileSizeHigh	uint4	36	4	-	nFileSizeLow	uint4	40	4	-	nNumberOfLinks	uint4	44	4	-	nFileIndexHigh	uint4	48	4	-	nFileIndexLow	uint4
 S	TIME_ZONE_INFORMATION	172	4	0	4	-	Bias	int4	4	64	-	StandardName	uint2[32]	68	16	-	StandardDate	struct SYSTEMTIME	84	4	-	StandardBias	int4	88	64	-	DaylightName	uint2[32]	152	16	-	DaylightDate	struct SYSTEMTIME	168	4	-	DaylightBias	int4
 S	_TIME_ZONE_INFORMATION	172	4	0	4	-	Bias	int4	4	64	-	StandardName	uint2[32]	68	16	-	StandardDate	struct SYSTEMTIME	84	4	-	StandardBias	int4	88	64	-	DaylightName	uint2[32]	152	16	-	DaylightDate	struct SYSTEMTIME	168	4	-	DaylightBias	int4
 S	WIN32_STREAM_ID	24	8	0	4	-	dwStreamId	uint4	4	4	-	dwStreamAttributes	uint4	8	8	-	Size	uint8	16	4	-	dwStreamNameSize	uint4	20	2	-	cStreamName	uint2[1]
@@ -13341,10 +13341,10 @@ S	STARTUPINFOA	68	4	0	4	-	cb	uint4	4	4	-	lpReserved	uint4	8	4	-	lpDesktop	uint4	
 S	_STARTUPINFOA	68	4	0	4	-	cb	uint4	4	4	-	lpReserved	uint4	8	4	-	lpDesktop	uint4	12	4	-	lpTitle	uint4	16	4	-	dwX	uint4	20	4	-	dwY	uint4	24	4	-	dwXSize	uint4	28	4	-	dwYSize	uint4	32	4	-	dwXCountChars	uint4	36	4	-	dwYCountChars	uint4	40	4	-	dwFillAttribute	uint4	44	4	-	dwFlags	uint4	48	2	-	wShowWindow	uint2	50	2	-	cbReserved2	uint2	52	4	-	lpReserved2	uint4	56	4	-	hStdInput	uint4	60	4	-	hStdOutput	uint4	64	4	-	hStdError	uint4
 S	STARTUPINFOW	68	4	0	4	-	cb	uint4	4	4	-	lpReserved	uint4	8	4	-	lpDesktop	uint4	12	4	-	lpTitle	uint4	16	4	-	dwX	uint4	20	4	-	dwY	uint4	24	4	-	dwXSize	uint4	28	4	-	dwYSize	uint4	32	4	-	dwXCountChars	uint4	36	4	-	dwYCountChars	uint4	40	4	-	dwFillAttribute	uint4	44	4	-	dwFlags	uint4	48	2	-	wShowWindow	uint2	50	2	-	cbReserved2	uint2	52	4	-	lpReserved2	uint4	56	4	-	hStdInput	uint4	60	4	-	hStdOutput	uint4	64	4	-	hStdError	uint4
 S	_STARTUPINFOW	68	4	0	4	-	cb	uint4	4	4	-	lpReserved	uint4	8	4	-	lpDesktop	uint4	12	4	-	lpTitle	uint4	16	4	-	dwX	uint4	20	4	-	dwY	uint4	24	4	-	dwXSize	uint4	28	4	-	dwYSize	uint4	32	4	-	dwXCountChars	uint4	36	4	-	dwYCountChars	uint4	40	4	-	dwFillAttribute	uint4	44	4	-	dwFlags	uint4	48	2	-	wShowWindow	uint2	50	2	-	cbReserved2	uint2	52	4	-	lpReserved2	uint4	56	4	-	hStdInput	uint4	60	4	-	hStdOutput	uint4	64	4	-	hStdError	uint4
-S	WIN32_FIND_DATAA	328	8	0	4	-	dwFileAttributes	uint4	8	8	-	ftCreationTime	uint8	16	8	-	ftLastAccessTime	uint8	24	8	-	ftLastWriteTime	uint8	32	4	-	nFileSizeHigh	uint4	36	4	-	nFileSizeLow	uint4	40	4	-	dwReserved0	uint4	44	4	-	dwReserved1	uint4	48	260	-	cFileName	int1[260]	308	14	-	cAlternateFileName	int1[14]
-S	_WIN32_FIND_DATAA	328	8	0	4	-	dwFileAttributes	uint4	8	8	-	ftCreationTime	uint8	16	8	-	ftLastAccessTime	uint8	24	8	-	ftLastWriteTime	uint8	32	4	-	nFileSizeHigh	uint4	36	4	-	nFileSizeLow	uint4	40	4	-	dwReserved0	uint4	44	4	-	dwReserved1	uint4	48	260	-	cFileName	int1[260]	308	14	-	cAlternateFileName	int1[14]
-S	WIN32_FIND_DATAW	600	8	0	4	-	dwFileAttributes	uint4	8	8	-	ftCreationTime	uint8	16	8	-	ftLastAccessTime	uint8	24	8	-	ftLastWriteTime	uint8	32	4	-	nFileSizeHigh	uint4	36	4	-	nFileSizeLow	uint4	40	4	-	dwReserved0	uint4	44	4	-	dwReserved1	uint4	48	520	-	cFileName	uint2[260]	568	28	-	cAlternateFileName	uint2[14]
-S	_WIN32_FIND_DATAW	600	8	0	4	-	dwFileAttributes	uint4	8	8	-	ftCreationTime	uint8	16	8	-	ftLastAccessTime	uint8	24	8	-	ftLastWriteTime	uint8	32	4	-	nFileSizeHigh	uint4	36	4	-	nFileSizeLow	uint4	40	4	-	dwReserved0	uint4	44	4	-	dwReserved1	uint4	48	520	-	cFileName	uint2[260]	568	28	-	cAlternateFileName	uint2[14]
+S	WIN32_FIND_DATAA	320	4	0	4	-	dwFileAttributes	uint4	4	8	-	ftCreationTime	uint8	12	8	-	ftLastAccessTime	uint8	20	8	-	ftLastWriteTime	uint8	28	4	-	nFileSizeHigh	uint4	32	4	-	nFileSizeLow	uint4	36	4	-	dwReserved0	uint4	40	4	-	dwReserved1	uint4	44	260	-	cFileName	int1[260]	304	14	-	cAlternateFileName	int1[14]
+S	_WIN32_FIND_DATAA	320	4	0	4	-	dwFileAttributes	uint4	4	8	-	ftCreationTime	uint8	12	8	-	ftLastAccessTime	uint8	20	8	-	ftLastWriteTime	uint8	28	4	-	nFileSizeHigh	uint4	32	4	-	nFileSizeLow	uint4	36	4	-	dwReserved0	uint4	40	4	-	dwReserved1	uint4	44	260	-	cFileName	int1[260]	304	14	-	cAlternateFileName	int1[14]
+S	WIN32_FIND_DATAW	592	4	0	4	-	dwFileAttributes	uint4	4	8	-	ftCreationTime	uint8	12	8	-	ftLastAccessTime	uint8	20	8	-	ftLastWriteTime	uint8	28	4	-	nFileSizeHigh	uint4	32	4	-	nFileSizeLow	uint4	36	4	-	dwReserved0	uint4	40	4	-	dwReserved1	uint4	44	520	-	cFileName	uint2[260]	564	28	-	cAlternateFileName	uint2[14]
+S	_WIN32_FIND_DATAW	592	4	0	4	-	dwFileAttributes	uint4	4	8	-	ftCreationTime	uint8	12	8	-	ftLastAccessTime	uint8	20	8	-	ftLastWriteTime	uint8	28	4	-	nFileSizeHigh	uint4	32	4	-	nFileSizeLow	uint4	36	4	-	dwReserved0	uint4	40	4	-	dwReserved1	uint4	44	520	-	cFileName	uint2[260]	564	28	-	cAlternateFileName	uint2[14]
 S	OSVERSIONINFOA	148	4	0	4	-	dwOSVersionInfoSize	uint4	4	4	-	dwMajorVersion	uint4	8	4	-	dwMinorVersion	uint4	12	4	-	dwBuildNumber	uint4	16	4	-	dwPlatformId	uint4	20	128	-	szCSDVersion	int1[128]
 S	_OSVERSIONINFOA	148	4	0	4	-	dwOSVersionInfoSize	uint4	4	4	-	dwMajorVersion	uint4	8	4	-	dwMinorVersion	uint4	12	4	-	dwBuildNumber	uint4	16	4	-	dwPlatformId	uint4	20	128	-	szCSDVersion	int1[128]
 S	OSVERSIONINFOW	276	4	0	4	-	dwOSVersionInfoSize	uint4	4	4	-	dwMajorVersion	uint4	8	4	-	dwMinorVersion	uint4	12	4	-	dwBuildNumber	uint4	16	4	-	dwPlatformId	uint4	20	256	-	szCSDVersion	uint2[128]
@@ -15899,16 +15899,16 @@ S	GROUP_INFO_3	16	4	0	4	-	grpi3_name	uint4	4	4	-	grpi3_comment	uint4	8	4	-	grpi3
 S	_GROUP_INFO_3	16	4	0	4	-	grpi3_name	uint4	4	4	-	grpi3_comment	uint4	8	4	-	grpi3_group_sid	uint4	12	4	-	grpi3_attributes	uint4
 S	NET_VALIDATE_PASSWORD_HASH	8	4	0	4	-	Length	uint4	4	4	-	Hash	uint4
 S	_NET_VALIDATE_PASSWORD_HASH	8	4	0	4	-	Length	uint4	4	4	-	Hash	uint4
-S	NET_VALIDATE_PERSISTED_FIELDS	48	8	0	4	-	PresentFields	uint4	8	8	-	PasswordLastSet	uint8	16	8	-	BadPasswordTime	uint8	24	8	-	LockoutTime	uint8	32	4	-	BadPasswordCount	uint4	36	4	-	PasswordHistoryLength	uint4	40	4	-	PasswordHistory	uint4
-S	_NET_VALIDATE_PERSISTED_FIELDS	48	8	0	4	-	PresentFields	uint4	8	8	-	PasswordLastSet	uint8	16	8	-	BadPasswordTime	uint8	24	8	-	LockoutTime	uint8	32	4	-	BadPasswordCount	uint4	36	4	-	PasswordHistoryLength	uint4	40	4	-	PasswordHistory	uint4
+S	NET_VALIDATE_PERSISTED_FIELDS	40	4	0	4	-	PresentFields	uint4	4	8	-	PasswordLastSet	uint8	12	8	-	BadPasswordTime	uint8	20	8	-	LockoutTime	uint8	28	4	-	BadPasswordCount	uint4	32	4	-	PasswordHistoryLength	uint4	36	4	-	PasswordHistory	uint4
+S	_NET_VALIDATE_PERSISTED_FIELDS	40	4	0	4	-	PresentFields	uint4	4	8	-	PasswordLastSet	uint8	12	8	-	BadPasswordTime	uint8	20	8	-	LockoutTime	uint8	28	4	-	BadPasswordCount	uint4	32	4	-	PasswordHistoryLength	uint4	36	4	-	PasswordHistory	uint4
 S	NET_VALIDATE_OUTPUT_ARG	-
 S	_NET_VALIDATE_OUTPUT_ARG	-
-S	NET_VALIDATE_AUTHENTICATION_INPUT_ARG	56	8	0	48	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	48	1	-	PasswordMatched	uint1
-S	_NET_VALIDATE_AUTHENTICATION_INPUT_ARG	56	8	0	48	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	48	1	-	PasswordMatched	uint1
-S	NET_VALIDATE_PASSWORD_CHANGE_INPUT_ARG	72	8	0	48	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	48	4	-	ClearPassword	uint4	52	4	-	UserAccountName	uint4	56	8	-	HashedPassword	struct NET_VALIDATE_PASSWORD_HASH	64	1	-	PasswordMatch	uint1
-S	_NET_VALIDATE_PASSWORD_CHANGE_INPUT_ARG	72	8	0	48	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	48	4	-	ClearPassword	uint4	52	4	-	UserAccountName	uint4	56	8	-	HashedPassword	struct NET_VALIDATE_PASSWORD_HASH	64	1	-	PasswordMatch	uint1
-S	NET_VALIDATE_PASSWORD_RESET_INPUT_ARG	72	8	0	48	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	48	4	-	ClearPassword	uint4	52	4	-	UserAccountName	uint4	56	8	-	HashedPassword	struct NET_VALIDATE_PASSWORD_HASH	64	1	-	PasswordMustChangeAtNextLogon	uint1	65	1	-	ClearLockout	uint1
-S	_NET_VALIDATE_PASSWORD_RESET_INPUT_ARG	72	8	0	48	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	48	4	-	ClearPassword	uint4	52	4	-	UserAccountName	uint4	56	8	-	HashedPassword	struct NET_VALIDATE_PASSWORD_HASH	64	1	-	PasswordMustChangeAtNextLogon	uint1	65	1	-	ClearLockout	uint1
+S	NET_VALIDATE_AUTHENTICATION_INPUT_ARG	44	4	0	40	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	40	1	-	PasswordMatched	uint1
+S	_NET_VALIDATE_AUTHENTICATION_INPUT_ARG	44	4	0	40	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	40	1	-	PasswordMatched	uint1
+S	NET_VALIDATE_PASSWORD_CHANGE_INPUT_ARG	60	4	0	40	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	40	4	-	ClearPassword	uint4	44	4	-	UserAccountName	uint4	48	8	-	HashedPassword	struct NET_VALIDATE_PASSWORD_HASH	56	1	-	PasswordMatch	uint1
+S	_NET_VALIDATE_PASSWORD_CHANGE_INPUT_ARG	60	4	0	40	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	40	4	-	ClearPassword	uint4	44	4	-	UserAccountName	uint4	48	8	-	HashedPassword	struct NET_VALIDATE_PASSWORD_HASH	56	1	-	PasswordMatch	uint1
+S	NET_VALIDATE_PASSWORD_RESET_INPUT_ARG	60	4	0	40	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	40	4	-	ClearPassword	uint4	44	4	-	UserAccountName	uint4	48	8	-	HashedPassword	struct NET_VALIDATE_PASSWORD_HASH	56	1	-	PasswordMustChangeAtNextLogon	uint1	57	1	-	ClearLockout	uint1
+S	_NET_VALIDATE_PASSWORD_RESET_INPUT_ARG	60	4	0	40	-	InputPersistedFields	struct NET_VALIDATE_PERSISTED_FIELDS	40	4	-	ClearPassword	uint4	44	4	-	UserAccountName	uint4	48	8	-	HashedPassword	struct NET_VALIDATE_PASSWORD_HASH	56	1	-	PasswordMustChangeAtNextLogon	uint1	57	1	-	ClearLockout	uint1
 S	NETLOGON_INFO_4	8	4	0	4	-	netlog4_trusted_dc_name	uint4	4	4	-	netlog4_trusted_domain_name	uint4
 S	_NETLOGON_INFO_4	8	4	0	4	-	netlog4_trusted_dc_name	uint4	4	4	-	netlog4_trusted_domain_name	uint4
 S	MapiFileDescW	24	4	0	4	-	ulReserved	uint4	4	4	-	flFlags	uint4	8	4	-	nPosition	uint4	12	4	-	lpszPathName	uint4	16	4	-	lpszFileName	uint4	20	4	-	lpFileType	uint4
@@ -17413,8 +17413,8 @@ S	SECPKG_NEGO2_INFO	20	4	0	16	-	AuthScheme	uint1[16]	16	4	-	PackageFlags	uint4
 S	_SECPKG_NEGO2_INFO	20	4	0	16	-	AuthScheme	uint1[16]	16	4	-	PackageFlags	uint4
 S	SECPKG_TARGETINFO	8	4	0	4	-	DomainSid	uint4	4	4	-	ComputerName	uint4
 S	_SECPKG_TARGETINFO	8	4	0	4	-	DomainSid	uint4	4	4	-	ComputerName	uint4
-S	SECPKG_NTLM_TARGETINFO	48	8	0	4	-	Flags	uint4	4	4	-	MsvAvNbComputerName	uint4	8	4	-	MsvAvNbDomainName	uint4	12	4	-	MsvAvDnsComputerName	uint4	16	4	-	MsvAvDnsDomainName	uint4	20	4	-	MsvAvDnsTreeName	uint4	24	4	-	MsvAvFlags	uint4	32	8	-	MsvAvTimestamp	uint8	40	4	-	MsvAvTargetName	uint4
-S	_SECPKG_NTLM_TARGETINFO	48	8	0	4	-	Flags	uint4	4	4	-	MsvAvNbComputerName	uint4	8	4	-	MsvAvNbDomainName	uint4	12	4	-	MsvAvDnsComputerName	uint4	16	4	-	MsvAvDnsDomainName	uint4	20	4	-	MsvAvDnsTreeName	uint4	24	4	-	MsvAvFlags	uint4	32	8	-	MsvAvTimestamp	uint8	40	4	-	MsvAvTargetName	uint4
+S	SECPKG_NTLM_TARGETINFO	40	4	0	4	-	Flags	uint4	4	4	-	MsvAvNbComputerName	uint4	8	4	-	MsvAvNbDomainName	uint4	12	4	-	MsvAvDnsComputerName	uint4	16	4	-	MsvAvDnsDomainName	uint4	20	4	-	MsvAvDnsTreeName	uint4	24	4	-	MsvAvFlags	uint4	28	8	-	MsvAvTimestamp	uint8	36	4	-	MsvAvTargetName	uint4
+S	_SECPKG_NTLM_TARGETINFO	40	4	0	4	-	Flags	uint4	4	4	-	MsvAvNbComputerName	uint4	8	4	-	MsvAvNbDomainName	uint4	12	4	-	MsvAvDnsComputerName	uint4	16	4	-	MsvAvDnsDomainName	uint4	20	4	-	MsvAvDnsTreeName	uint4	24	4	-	MsvAvFlags	uint4	28	8	-	MsvAvTimestamp	uint8	36	4	-	MsvAvTargetName	uint4
 S	SecPkgContext_SaslContext	4	4	0	4	-	SaslContext	uint4
 S	_SecPkgContext_SaslContext	4	4	0	4	-	SaslContext	uint4
 S	SECURITY_USER_DATA	-
@@ -17530,8 +17530,8 @@ S	DS_REPL_ATTR_VALUE_META_DATA_2	-
 S	_DS_REPL_ATTR_VALUE_META_DATA_2	-
 S	DS_REPL_ATTR_VALUE_META_DATA_EXT	-
 S	_DS_REPL_ATTR_VALUE_META_DATA_EXT	-
-S	DS_REPL_QUEUE_STATISTICSW	56	8	0	8	-	ftimeCurrentOpStarted	uint8	8	4	-	cNumPendingOps	uint4	16	8	-	ftimeOldestSync	uint8	24	8	-	ftimeOldestAdd	uint8	32	8	-	ftimeOldestMod	uint8	40	8	-	ftimeOldestDel	uint8	48	8	-	ftimeOldestUpdRefs	uint8
-S	_DS_REPL_QUEUE_STATISTICSW	56	8	0	8	-	ftimeCurrentOpStarted	uint8	8	4	-	cNumPendingOps	uint4	16	8	-	ftimeOldestSync	uint8	24	8	-	ftimeOldestAdd	uint8	32	8	-	ftimeOldestMod	uint8	40	8	-	ftimeOldestDel	uint8	48	8	-	ftimeOldestUpdRefs	uint8
+S	DS_REPL_QUEUE_STATISTICSW	52	4	0	8	-	ftimeCurrentOpStarted	uint8	8	4	-	cNumPendingOps	uint4	12	8	-	ftimeOldestSync	uint8	20	8	-	ftimeOldestAdd	uint8	28	8	-	ftimeOldestMod	uint8	36	8	-	ftimeOldestDel	uint8	44	8	-	ftimeOldestUpdRefs	uint8
+S	_DS_REPL_QUEUE_STATISTICSW	52	4	0	8	-	ftimeCurrentOpStarted	uint8	8	4	-	cNumPendingOps	uint4	12	8	-	ftimeOldestSync	uint8	20	8	-	ftimeOldestAdd	uint8	28	8	-	ftimeOldestMod	uint8	36	8	-	ftimeOldestDel	uint8	44	8	-	ftimeOldestUpdRefs	uint8
 S	IObjectSafetyVtbl	-
 S	DSOP_UPLEVEL_FILTER_FLAGS	12	4	0	4	-	flBothModes	uint4	4	4	-	flMixedModeOnly	uint4	8	4	-	flNativeModeOnly	uint4
 S	_DSOP_UPLEVEL_FILTER_FLAGS	12	4	0	4	-	flBothModes	uint4	4	4	-	flMixedModeOnly	uint4	8	4	-	flNativeModeOnly	uint4
@@ -18226,8 +18226,8 @@ S	CSFV	-
 S	_CSFV	-
 S	SHELLSTATEA	-
 S	SHELLSTATEW	-
-S	ENUMSHELLIMAGESTOREDATA	528	8	0	520	-	szPath	uint2[260]	520	8	-	ftTimeStamp	uint8
-S	_EnumImageStoreDATAtag	528	8	0	520	-	szPath	uint2[260]	520	8	-	ftTimeStamp	uint8
+S	ENUMSHELLIMAGESTOREDATA	528	4	0	520	-	szPath	uint2[260]	520	8	-	ftTimeStamp	uint8
+S	_EnumImageStoreDATAtag	528	4	0	520	-	szPath	uint2[260]	520	8	-	ftTimeStamp	uint8
 S	BANDINFOSFB	36	4	0	4	-	dwMask	uint4	4	4	-	dwStateMask	uint4	8	4	-	dwState	uint4	12	4	-	crBkgnd	uint4	16	4	-	crBtnLt	uint4	20	4	-	crBtnDk	uint4	24	2	-	wViewMode	uint2	26	2	-	wAlign	uint2	28	4	p	psf	uint4	32	4	-	pidl	uint4
 S	SHCOLUMNINFO	-
 S	SHCOLUMNINIT	528	4	0	4	-	dwFlags	uint4	4	4	-	dwReserved	uint4	8	520	-	wszFolder	uint2[260]
@@ -18365,8 +18365,8 @@ S	IMofCompilerVtbl	-
 S	OVERLAPPED_ENTRY	-
 S	_OVERLAPPED_ENTRY	-
 S	DISK_SPACE_INFORMATION	96	8	0	8	-	ActualTotalAllocationUnits	uint8	8	8	-	ActualAvailableAllocationUnits	uint8	16	8	-	ActualPoolUnavailableAllocationUnits	uint8	24	8	-	CallerTotalAllocationUnits	uint8	32	8	-	CallerAvailableAllocationUnits	uint8	40	8	-	CallerPoolUnavailableAllocationUnits	uint8	48	8	-	UsedAllocationUnits	uint8	56	8	-	TotalReservedAllocationUnits	uint8	64	8	-	VolumeStorageReserveAllocationUnits	uint8	72	8	-	AvailableCommittedAllocationUnits	uint8	80	8	-	PoolAvailableAllocationUnits	uint8	88	4	-	SectorsPerAllocationUnit	uint4	92	4	-	BytesPerSector	uint4
-S	WIN32_FILE_ATTRIBUTE_DATA	40	8	0	4	-	dwFileAttributes	uint4	8	8	-	ftCreationTime	uint8	16	8	-	ftLastAccessTime	uint8	24	8	-	ftLastWriteTime	uint8	32	4	-	nFileSizeHigh	uint4	36	4	-	nFileSizeLow	uint4
-S	_WIN32_FILE_ATTRIBUTE_DATA	40	8	0	4	-	dwFileAttributes	uint4	8	8	-	ftCreationTime	uint8	16	8	-	ftLastAccessTime	uint8	24	8	-	ftLastWriteTime	uint8	32	4	-	nFileSizeHigh	uint4	36	4	-	nFileSizeLow	uint4
+S	WIN32_FILE_ATTRIBUTE_DATA	36	4	0	4	-	dwFileAttributes	uint4	4	8	-	ftCreationTime	uint8	12	8	-	ftLastAccessTime	uint8	20	8	-	ftLastWriteTime	uint8	28	4	-	nFileSizeHigh	uint4	32	4	-	nFileSizeLow	uint4
+S	_WIN32_FILE_ATTRIBUTE_DATA	36	4	0	4	-	dwFileAttributes	uint4	4	8	-	ftCreationTime	uint8	12	8	-	ftLastAccessTime	uint8	20	8	-	ftLastWriteTime	uint8	28	4	-	nFileSizeHigh	uint4	32	4	-	nFileSizeLow	uint4
 S	CREATEFILE2_EXTENDED_PARAMETERS	24	4	0	4	-	dwSize	uint4	4	4	-	dwFileAttributes	uint4	8	4	-	dwFileFlags	uint4	12	4	-	dwSecurityQosFlags	uint4	16	4	-	lpSecurityAttributes	uint4	20	4	-	hTemplateFile	uint4
 S	_CREATEFILE2_EXTENDED_PARAMETERS	24	4	0	4	-	dwSize	uint4	4	4	-	dwFileAttributes	uint4	8	4	-	dwFileFlags	uint4	12	4	-	dwSecurityQosFlags	uint4	16	4	-	lpSecurityAttributes	uint4	20	4	-	hTemplateFile	uint4
 S	WIN32_FIND_STREAM_DATA	-
@@ -21908,12 +21908,12 @@ S	_CRYPT_PKCS8_IMPORT_PARAMS	24	4	0	8	-	PrivateKey	struct CRYPT_DIGEST_BLOB	8	4	
 S	CRYPT_PRIVATE_KEY_BLOB_AND_PARAMS	24	4	0	8	-	PrivateKey	struct CRYPT_DIGEST_BLOB	8	4	-	pResolvehCryptProvFunc	uint4	12	4	-	pVoidResolveFunc	uint4	16	4	-	pDecryptPrivateKeyFunc	uint4	20	4	-	pVoidDecryptFunc	uint4
 S	CRYPT_PKCS8_EXPORT_PARAMS	20	4	0	4	-	hCryptProv	uint4	4	4	-	dwKeySpec	uint4	8	4	-	pszPrivateKeyObjId	uint4	12	4	-	pEncryptPrivateKeyFunc	uint4	16	4	-	pVoidEncryptFunc	uint4
 S	_CRYPT_PKCS8_EXPORT_PARAMS	20	4	0	4	-	hCryptProv	uint4	4	4	-	dwKeySpec	uint4	8	4	-	pszPrivateKeyObjId	uint4	12	4	-	pEncryptPrivateKeyFunc	uint4	16	4	-	pVoidEncryptFunc	uint4
-S	CERT_INFO	112	8	0	4	-	dwVersion	uint4	4	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	12	12	-	SignatureAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	24	8	-	Issuer	struct CERT_NAME_BLOB	32	8	-	NotBefore	uint8	40	8	-	NotAfter	uint8	48	8	-	Subject	struct CERT_NAME_BLOB	56	24	-	SubjectPublicKeyInfo	struct CERT_PUBLIC_KEY_INFO	80	12	-	IssuerUniqueId	struct CRYPT_BIT_BLOB	92	12	-	SubjectUniqueId	struct CRYPT_BIT_BLOB	104	4	-	cExtension	uint4	108	4	-	rgExtension	uint4
-S	_CERT_INFO	112	8	0	4	-	dwVersion	uint4	4	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	12	12	-	SignatureAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	24	8	-	Issuer	struct CERT_NAME_BLOB	32	8	-	NotBefore	uint8	40	8	-	NotAfter	uint8	48	8	-	Subject	struct CERT_NAME_BLOB	56	24	-	SubjectPublicKeyInfo	struct CERT_PUBLIC_KEY_INFO	80	12	-	IssuerUniqueId	struct CRYPT_BIT_BLOB	92	12	-	SubjectUniqueId	struct CRYPT_BIT_BLOB	104	4	-	cExtension	uint4	108	4	-	rgExtension	uint4
-S	CRL_ENTRY	24	8	0	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	8	8	-	RevocationDate	uint8	16	4	-	cExtension	uint4	20	4	-	rgExtension	uint4
-S	_CRL_ENTRY	24	8	0	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	8	8	-	RevocationDate	uint8	16	4	-	cExtension	uint4	20	4	-	rgExtension	uint4
-S	CRL_INFO	56	8	0	4	-	dwVersion	uint4	4	12	-	SignatureAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	16	8	-	Issuer	struct CERT_NAME_BLOB	24	8	-	ThisUpdate	uint8	32	8	-	NextUpdate	uint8	40	4	-	cCRLEntry	uint4	44	4	-	rgCRLEntry	uint4	48	4	-	cExtension	uint4	52	4	-	rgExtension	uint4
-S	_CRL_INFO	56	8	0	4	-	dwVersion	uint4	4	12	-	SignatureAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	16	8	-	Issuer	struct CERT_NAME_BLOB	24	8	-	ThisUpdate	uint8	32	8	-	NextUpdate	uint8	40	4	-	cCRLEntry	uint4	44	4	-	rgCRLEntry	uint4	48	4	-	cExtension	uint4	52	4	-	rgExtension	uint4
+S	CERT_INFO	112	4	0	4	-	dwVersion	uint4	4	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	12	12	-	SignatureAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	24	8	-	Issuer	struct CERT_NAME_BLOB	32	8	-	NotBefore	uint8	40	8	-	NotAfter	uint8	48	8	-	Subject	struct CERT_NAME_BLOB	56	24	-	SubjectPublicKeyInfo	struct CERT_PUBLIC_KEY_INFO	80	12	-	IssuerUniqueId	struct CRYPT_BIT_BLOB	92	12	-	SubjectUniqueId	struct CRYPT_BIT_BLOB	104	4	-	cExtension	uint4	108	4	-	rgExtension	uint4
+S	_CERT_INFO	112	4	0	4	-	dwVersion	uint4	4	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	12	12	-	SignatureAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	24	8	-	Issuer	struct CERT_NAME_BLOB	32	8	-	NotBefore	uint8	40	8	-	NotAfter	uint8	48	8	-	Subject	struct CERT_NAME_BLOB	56	24	-	SubjectPublicKeyInfo	struct CERT_PUBLIC_KEY_INFO	80	12	-	IssuerUniqueId	struct CRYPT_BIT_BLOB	92	12	-	SubjectUniqueId	struct CRYPT_BIT_BLOB	104	4	-	cExtension	uint4	108	4	-	rgExtension	uint4
+S	CRL_ENTRY	24	4	0	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	8	8	-	RevocationDate	uint8	16	4	-	cExtension	uint4	20	4	-	rgExtension	uint4
+S	_CRL_ENTRY	24	4	0	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	8	8	-	RevocationDate	uint8	16	4	-	cExtension	uint4	20	4	-	rgExtension	uint4
+S	CRL_INFO	56	4	0	4	-	dwVersion	uint4	4	12	-	SignatureAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	16	8	-	Issuer	struct CERT_NAME_BLOB	24	8	-	ThisUpdate	uint8	32	8	-	NextUpdate	uint8	40	4	-	cCRLEntry	uint4	44	4	-	rgCRLEntry	uint4	48	4	-	cExtension	uint4	52	4	-	rgExtension	uint4
+S	_CRL_INFO	56	4	0	4	-	dwVersion	uint4	4	12	-	SignatureAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	16	8	-	Issuer	struct CERT_NAME_BLOB	24	8	-	ThisUpdate	uint8	32	8	-	NextUpdate	uint8	40	4	-	cCRLEntry	uint4	44	4	-	rgCRLEntry	uint4	48	4	-	cExtension	uint4	52	4	-	rgExtension	uint4
 S	CERT_OR_CRL_BLOB	12	4	0	4	-	dwChoice	uint4	4	4	-	cbEncoded	uint4	8	4	p	pbEncoded	uint4
 S	_CERT_OR_CRL_BLOB	12	4	0	4	-	dwChoice	uint4	4	4	-	cbEncoded	uint4	8	4	p	pbEncoded	uint4
 S	CERT_OR_CRL_BUNDLE	8	4	0	4	-	cItem	uint4	4	4	-	rgItem	uint4
@@ -21929,8 +21929,8 @@ S	_CTL_USAGE	8	4	0	4	-	cUsageIdentifier	uint4	4	4	p	rgpszUsageIdentifier	uint4
 S	CERT_ENHKEY_USAGE	8	4	0	4	-	cUsageIdentifier	uint4	4	4	p	rgpszUsageIdentifier	uint4
 S	CTL_ENTRY	16	4	0	8	-	SubjectIdentifier	struct CRYPT_DATA_BLOB	8	4	-	cAttribute	uint4	12	4	-	rgAttribute	uint4
 S	_CTL_ENTRY	16	4	0	8	-	SubjectIdentifier	struct CRYPT_DATA_BLOB	8	4	-	cAttribute	uint4	12	4	-	rgAttribute	uint4
-S	CTL_INFO	80	8	0	4	-	dwVersion	uint4	4	8	-	SubjectUsage	struct CTL_USAGE	12	8	-	ListIdentifier	struct CRYPT_DATA_BLOB	20	8	-	SequenceNumber	struct CRYPT_INTEGER_BLOB	32	8	-	ThisUpdate	uint8	40	8	-	NextUpdate	uint8	48	12	-	SubjectAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	60	4	-	cCTLEntry	uint4	64	4	-	rgCTLEntry	uint4	68	4	-	cExtension	uint4	72	4	-	rgExtension	uint4
-S	_CTL_INFO	80	8	0	4	-	dwVersion	uint4	4	8	-	SubjectUsage	struct CTL_USAGE	12	8	-	ListIdentifier	struct CRYPT_DATA_BLOB	20	8	-	SequenceNumber	struct CRYPT_INTEGER_BLOB	32	8	-	ThisUpdate	uint8	40	8	-	NextUpdate	uint8	48	12	-	SubjectAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	60	4	-	cCTLEntry	uint4	64	4	-	rgCTLEntry	uint4	68	4	-	cExtension	uint4	72	4	-	rgExtension	uint4
+S	CTL_INFO	72	4	0	4	-	dwVersion	uint4	4	8	-	SubjectUsage	struct CTL_USAGE	12	8	-	ListIdentifier	struct CRYPT_DATA_BLOB	20	8	-	SequenceNumber	struct CRYPT_INTEGER_BLOB	28	8	-	ThisUpdate	uint8	36	8	-	NextUpdate	uint8	44	12	-	SubjectAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	56	4	-	cCTLEntry	uint4	60	4	-	rgCTLEntry	uint4	64	4	-	cExtension	uint4	68	4	-	rgExtension	uint4
+S	_CTL_INFO	72	4	0	4	-	dwVersion	uint4	4	8	-	SubjectUsage	struct CTL_USAGE	12	8	-	ListIdentifier	struct CRYPT_DATA_BLOB	20	8	-	SequenceNumber	struct CRYPT_INTEGER_BLOB	28	8	-	ThisUpdate	uint8	36	8	-	NextUpdate	uint8	44	12	-	SubjectAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	56	4	-	cCTLEntry	uint4	60	4	-	rgCTLEntry	uint4	64	4	-	cExtension	uint4	68	4	-	rgExtension	uint4
 S	CRYPT_TIME_STAMP_REQUEST_INFO	24	4	0	4	-	pszTimeStampAlgorithm	uint4	4	4	-	pszContentType	uint4	8	8	-	Content	struct CRYPT_OBJID_BLOB	16	4	-	cAttribute	uint4	20	4	-	rgAttribute	uint4
 S	_CRYPT_TIME_STAMP_REQUEST_INFO	24	4	0	4	-	pszTimeStampAlgorithm	uint4	4	4	-	pszContentType	uint4	8	8	-	Content	struct CRYPT_OBJID_BLOB	16	4	-	cAttribute	uint4	20	4	-	rgAttribute	uint4
 S	CRYPT_ENROLLMENT_NAME_VALUE_PAIR	8	4	0	4	-	pwszName	uint4	4	4	-	pwszValue	uint4
@@ -21945,8 +21945,8 @@ S	CERT_EXTENSIONS	8	4	0	4	-	cExtension	uint4	4	4	-	rgExtension	uint4
 S	_CERT_EXTENSIONS	8	4	0	4	-	cExtension	uint4	4	4	-	rgExtension	uint4
 S	CERT_AUTHORITY_KEY_ID_INFO	24	4	0	8	-	KeyId	struct CRYPT_DATA_BLOB	8	8	-	CertIssuer	struct CERT_NAME_BLOB	16	8	-	CertSerialNumber	struct CRYPT_INTEGER_BLOB
 S	_CERT_AUTHORITY_KEY_ID_INFO	24	4	0	8	-	KeyId	struct CRYPT_DATA_BLOB	8	8	-	CertIssuer	struct CERT_NAME_BLOB	16	8	-	CertSerialNumber	struct CRYPT_INTEGER_BLOB
-S	CERT_PRIVATE_KEY_VALIDITY	16	8	0	8	-	NotBefore	uint8	8	8	-	NotAfter	uint8
-S	_CERT_PRIVATE_KEY_VALIDITY	16	8	0	8	-	NotBefore	uint8	8	8	-	NotAfter	uint8
+S	CERT_PRIVATE_KEY_VALIDITY	16	4	0	8	-	NotBefore	uint8	8	8	-	NotAfter	uint8
+S	_CERT_PRIVATE_KEY_VALIDITY	16	4	0	8	-	NotBefore	uint8	8	8	-	NotAfter	uint8
 S	CERT_KEY_ATTRIBUTES_INFO	24	4	0	8	-	KeyId	struct CRYPT_DATA_BLOB	8	12	-	IntendedKeyUsage	struct CRYPT_BIT_BLOB	20	4	-	pPrivateKeyUsagePeriod	uint4
 S	_CERT_KEY_ATTRIBUTES_INFO	24	4	0	8	-	KeyId	struct CRYPT_DATA_BLOB	8	12	-	IntendedKeyUsage	struct CRYPT_BIT_BLOB	20	4	-	pPrivateKeyUsagePeriod	uint4
 S	CERT_POLICY_ID	8	4	0	4	-	cCertPolicyElementId	uint4	4	4	p	rgpszCertPolicyElementId	uint4
@@ -22052,8 +22052,8 @@ S	CMC_DATA_INFO	32	4	0	4	-	cTaggedAttribute	uint4	4	4	-	rgTaggedAttribute	uint4	
 S	_CMC_DATA_INFO	32	4	0	4	-	cTaggedAttribute	uint4	4	4	-	rgTaggedAttribute	uint4	8	4	-	cTaggedRequest	uint4	12	4	-	rgTaggedRequest	uint4	16	4	-	cTaggedContentInfo	uint4	20	4	-	rgTaggedContentInfo	uint4	24	4	-	cTaggedOtherMsg	uint4	28	4	-	rgTaggedOtherMsg	uint4
 S	CMC_RESPONSE_INFO	24	4	0	4	-	cTaggedAttribute	uint4	4	4	-	rgTaggedAttribute	uint4	8	4	-	cTaggedContentInfo	uint4	12	4	-	rgTaggedContentInfo	uint4	16	4	-	cTaggedOtherMsg	uint4	20	4	-	rgTaggedOtherMsg	uint4
 S	_CMC_RESPONSE_INFO	24	4	0	4	-	cTaggedAttribute	uint4	4	4	-	rgTaggedAttribute	uint4	8	4	-	cTaggedContentInfo	uint4	12	4	-	rgTaggedContentInfo	uint4	16	4	-	cTaggedOtherMsg	uint4	20	4	-	rgTaggedOtherMsg	uint4
-S	CMC_PEND_INFO	16	8	0	8	-	PendToken	struct CRYPT_DATA_BLOB	8	8	-	PendTime	uint8
-S	_CMC_PEND_INFO	16	8	0	8	-	PendToken	struct CRYPT_DATA_BLOB	8	8	-	PendTime	uint8
+S	CMC_PEND_INFO	16	4	0	8	-	PendToken	struct CRYPT_DATA_BLOB	8	8	-	PendTime	uint8
+S	_CMC_PEND_INFO	16	4	0	8	-	PendToken	struct CRYPT_DATA_BLOB	8	8	-	PendTime	uint8
 S	CMC_ADD_EXTENSIONS_INFO	20	4	0	4	-	dwCmcDataReference	uint4	4	4	-	cCertReference	uint4	8	4	p	rgdwCertReference	uint4	12	4	-	cExtension	uint4	16	4	-	rgExtension	uint4
 S	_CMC_ADD_EXTENSIONS_INFO	20	4	0	4	-	dwCmcDataReference	uint4	4	4	-	cCertReference	uint4	8	4	p	rgdwCertReference	uint4	12	4	-	cExtension	uint4	16	4	-	rgExtension	uint4
 S	CMC_ADD_ATTRIBUTES_INFO	20	4	0	4	-	dwCmcDataReference	uint4	4	4	-	cCertReference	uint4	8	4	p	rgdwCertReference	uint4	12	4	-	cAttribute	uint4	16	4	-	rgAttribute	uint4
@@ -22094,8 +22094,8 @@ S	OCSP_RESPONSE_INFO	16	4	0	4	-	dwStatus	uint4	4	4	-	pszObjId	uint4	8	8	-	Value	
 S	_OCSP_RESPONSE_INFO	16	4	0	4	-	dwStatus	uint4	4	4	-	pszObjId	uint4	8	8	-	Value	struct CRYPT_OBJID_BLOB
 S	OCSP_BASIC_SIGNED_RESPONSE_INFO	40	4	0	8	-	ToBeSigned	struct CRYPT_DER_BLOB	8	32	-	SignatureInfo	struct OCSP_SIGNATURE_INFO
 S	_OCSP_BASIC_SIGNED_RESPONSE_INFO	40	4	0	8	-	ToBeSigned	struct CRYPT_DER_BLOB	8	32	-	SignatureInfo	struct OCSP_SIGNATURE_INFO
-S	OCSP_BASIC_REVOKED_INFO	16	8	0	8	-	RevocationDate	uint8	8	4	-	dwCrlReasonCode	uint4
-S	_OCSP_BASIC_REVOKED_INFO	16	8	0	8	-	RevocationDate	uint8	8	4	-	dwCrlReasonCode	uint4
+S	OCSP_BASIC_REVOKED_INFO	12	4	0	8	-	RevocationDate	uint8	8	4	-	dwCrlReasonCode	uint4
+S	_OCSP_BASIC_REVOKED_INFO	12	4	0	8	-	RevocationDate	uint8	8	4	-	dwCrlReasonCode	uint4
 S	CERT_SUPPORTED_ALGORITHM_INFO	32	4	0	12	-	Algorithm	struct CRYPT_ALGORITHM_IDENTIFIER	12	12	-	IntendedKeyUsage	struct CRYPT_BIT_BLOB	24	8	-	IntendedCertPolicies	struct CERT_POLICIES_INFO
 S	_CERT_SUPPORTED_ALGORITHM_INFO	32	4	0	12	-	Algorithm	struct CRYPT_ALGORITHM_IDENTIFIER	12	12	-	IntendedKeyUsage	struct CRYPT_BIT_BLOB	24	8	-	IntendedCertPolicies	struct CERT_POLICIES_INFO
 S	CERT_TPM_SPECIFICATION_INFO	12	4	0	4	-	pwszFamily	uint4	4	4	-	dwLevel	uint4	8	4	-	dwRevision	uint4
@@ -22136,8 +22136,8 @@ S	CMSG_KEY_TRANS_RECIPIENT_INFO	-
 S	_CMSG_KEY_TRANS_RECIPIENT_INFO	-
 S	CMSG_RECIPIENT_ENCRYPTED_KEY_INFO	-
 S	_CMSG_RECIPIENT_ENCRYPTED_KEY_INFO	-
-S	CMSG_MAIL_LIST_RECIPIENT_INFO	48	8	0	4	-	dwVersion	uint4	4	8	-	KeyId	struct CRYPT_DATA_BLOB	12	12	-	KeyEncryptionAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	24	8	-	EncryptedKey	struct CRYPT_DATA_BLOB	32	8	-	Date	uint8	40	4	-	pOtherAttr	uint4
-S	_CMSG_MAIL_LIST_RECIPIENT_INFO	48	8	0	4	-	dwVersion	uint4	4	8	-	KeyId	struct CRYPT_DATA_BLOB	12	12	-	KeyEncryptionAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	24	8	-	EncryptedKey	struct CRYPT_DATA_BLOB	32	8	-	Date	uint8	40	4	-	pOtherAttr	uint4
+S	CMSG_MAIL_LIST_RECIPIENT_INFO	44	4	0	4	-	dwVersion	uint4	4	8	-	KeyId	struct CRYPT_DATA_BLOB	12	12	-	KeyEncryptionAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	24	8	-	EncryptedKey	struct CRYPT_DATA_BLOB	32	8	-	Date	uint8	40	4	-	pOtherAttr	uint4
+S	_CMSG_MAIL_LIST_RECIPIENT_INFO	44	4	0	4	-	dwVersion	uint4	4	8	-	KeyId	struct CRYPT_DATA_BLOB	12	12	-	KeyEncryptionAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	24	8	-	EncryptedKey	struct CRYPT_DATA_BLOB	32	8	-	Date	uint8	40	4	-	pOtherAttr	uint4
 S	CMSG_KEM_RECIPIENT_INFO	-
 S	_CMSG_KEM_RECIPIENT_INFO	-
 S	CMSG_CTRL_VERIFY_SIGNATURE_EX_PARA	20	4	0	4	-	cbSize	uint4	4	4	-	hCryptProv	uint4	8	4	-	dwSignerIndex	uint4	12	4	-	dwSignerType	uint4	16	4	p	pvSigner	uint4
@@ -22223,12 +22223,12 @@ S	CRYPT_PASSWORD_CREDENTIALSA	12	4	0	4	-	cbSize	uint4	4	4	-	pszUsername	uint4	8	
 S	_CRYPT_PASSWORD_CREDENTIALSA	12	4	0	4	-	cbSize	uint4	4	4	-	pszUsername	uint4	8	4	-	pszPassword	uint4
 S	CRYPT_PASSWORD_CREDENTIALSW	12	4	0	4	-	cbSize	uint4	4	4	-	pszUsername	uint4	8	4	-	pszPassword	uint4
 S	_CRYPT_PASSWORD_CREDENTIALSW	12	4	0	4	-	cbSize	uint4	4	4	-	pszUsername	uint4	8	4	-	pszPassword	uint4
-S	CRYPTNET_URL_CACHE_PRE_FETCH_INFO	40	8	0	4	-	cbSize	uint4	4	4	-	dwObjectType	uint4	8	4	-	dwError	uint4	12	4	-	dwReserved	uint4	16	8	-	ThisUpdateTime	uint8	24	8	-	NextUpdateTime	uint8	32	8	-	PublishTime	uint8
-S	_CRYPTNET_URL_CACHE_PRE_FETCH_INFO	40	8	0	4	-	cbSize	uint4	4	4	-	dwObjectType	uint4	8	4	-	dwError	uint4	12	4	-	dwReserved	uint4	16	8	-	ThisUpdateTime	uint8	24	8	-	NextUpdateTime	uint8	32	8	-	PublishTime	uint8
-S	CRYPTNET_URL_CACHE_FLUSH_INFO	16	8	0	4	-	cbSize	uint4	4	4	-	dwExemptSeconds	uint4	8	8	-	ExpireTime	uint8
-S	_CRYPTNET_URL_CACHE_FLUSH_INFO	16	8	0	4	-	cbSize	uint4	4	4	-	dwExemptSeconds	uint4	8	8	-	ExpireTime	uint8
-S	CRYPTNET_URL_CACHE_RESPONSE_INFO	32	8	0	4	-	cbSize	uint4	4	2	-	wResponseType	uint2	6	2	-	wResponseFlags	uint2	8	8	-	LastModifiedTime	uint8	16	4	-	dwMaxAge	uint4	20	4	-	pwszETag	uint4	24	4	-	dwProxyId	uint4
-S	_CRYPTNET_URL_CACHE_RESPONSE_INFO	32	8	0	4	-	cbSize	uint4	4	2	-	wResponseType	uint2	6	2	-	wResponseFlags	uint2	8	8	-	LastModifiedTime	uint8	16	4	-	dwMaxAge	uint4	20	4	-	pwszETag	uint4	24	4	-	dwProxyId	uint4
+S	CRYPTNET_URL_CACHE_PRE_FETCH_INFO	40	4	0	4	-	cbSize	uint4	4	4	-	dwObjectType	uint4	8	4	-	dwError	uint4	12	4	-	dwReserved	uint4	16	8	-	ThisUpdateTime	uint8	24	8	-	NextUpdateTime	uint8	32	8	-	PublishTime	uint8
+S	_CRYPTNET_URL_CACHE_PRE_FETCH_INFO	40	4	0	4	-	cbSize	uint4	4	4	-	dwObjectType	uint4	8	4	-	dwError	uint4	12	4	-	dwReserved	uint4	16	8	-	ThisUpdateTime	uint8	24	8	-	NextUpdateTime	uint8	32	8	-	PublishTime	uint8
+S	CRYPTNET_URL_CACHE_FLUSH_INFO	16	4	0	4	-	cbSize	uint4	4	4	-	dwExemptSeconds	uint4	8	8	-	ExpireTime	uint8
+S	_CRYPTNET_URL_CACHE_FLUSH_INFO	16	4	0	4	-	cbSize	uint4	4	4	-	dwExemptSeconds	uint4	8	8	-	ExpireTime	uint8
+S	CRYPTNET_URL_CACHE_RESPONSE_INFO	28	4	0	4	-	cbSize	uint4	4	2	-	wResponseType	uint2	6	2	-	wResponseFlags	uint2	8	8	-	LastModifiedTime	uint8	16	4	-	dwMaxAge	uint4	20	4	-	pwszETag	uint4	24	4	-	dwProxyId	uint4
+S	_CRYPTNET_URL_CACHE_RESPONSE_INFO	28	4	0	4	-	cbSize	uint4	4	2	-	wResponseType	uint2	6	2	-	wResponseFlags	uint2	8	8	-	LastModifiedTime	uint8	16	4	-	dwMaxAge	uint4	20	4	-	pwszETag	uint4	24	4	-	dwProxyId	uint4
 S	CRYPT_RETRIEVE_AUX_INFO	48	4	0	4	-	cbSize	uint4	4	4	p	pLastSyncTime	uint4	8	4	-	dwMaxUrlRetrievalByteCount	uint4	12	4	-	pPreFetchInfo	uint4	16	4	-	pFlushInfo	uint4	20	4	p	ppResponseInfo	uint4	24	4	-	pwszCacheFileNamePrefix	uint4	28	4	-	pftCacheResync	uint4	32	4	-	fProxyCacheRetrieval	int4	36	4	-	dwHttpStatusCode	uint4	40	4	p	ppwszErrorResponseHeaders	uint4	44	4	p	ppErrorContentBlob	uint4
 S	_CRYPT_RETRIEVE_AUX_INFO	48	4	0	4	-	cbSize	uint4	4	4	p	pLastSyncTime	uint4	8	4	-	dwMaxUrlRetrievalByteCount	uint4	12	4	-	pPreFetchInfo	uint4	16	4	-	pFlushInfo	uint4	20	4	p	ppResponseInfo	uint4	24	4	-	pwszCacheFileNamePrefix	uint4	28	4	-	pftCacheResync	uint4	32	4	-	fProxyCacheRetrieval	int4	36	4	-	dwHttpStatusCode	uint4	40	4	p	ppwszErrorResponseHeaders	uint4	44	4	p	ppErrorContentBlob	uint4
 S	CRYPT_ASYNC_RETRIEVAL_COMPLETION	8	4	0	4	-	pfnCompletion	uint4	4	4	-	pvCompletion	uint4
@@ -22297,8 +22297,8 @@ S	CRYPT_TIMESTAMP_RESPONSE	32	4	0	4	-	dwStatus	uint4	4	4	-	cFreeText	uint4	8	4	p
 S	_CRYPT_TIMESTAMP_RESPONSE	32	4	0	4	-	dwStatus	uint4	4	4	-	cFreeText	uint4	8	4	p	rgFreeText	uint4	12	12	-	FailureInfo	struct CRYPT_BIT_BLOB	24	8	-	ContentInfo	struct CRYPT_DER_BLOB
 S	CRYPT_TIMESTAMP_ACCURACY	12	4	0	4	-	dwSeconds	uint4	4	4	-	dwMillis	uint4	8	4	-	dwMicros	uint4
 S	_CRYPT_TIMESTAMP_ACCURACY	12	4	0	4	-	dwSeconds	uint4	4	4	-	dwMillis	uint4	8	4	-	dwMicros	uint4
-S	CRYPT_TIMESTAMP_INFO	80	8	0	4	-	dwVersion	uint4	4	4	-	pszTSAPolicyId	uint4	8	12	-	HashAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	20	8	-	HashedMessage	struct CRYPT_DER_BLOB	28	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	40	8	-	ftTime	uint8	48	4	-	pvAccuracy	uint4	52	4	-	fOrdering	int4	56	8	-	Nonce	struct CRYPT_DER_BLOB	64	8	-	Tsa	struct CRYPT_DER_BLOB	72	4	-	cExtension	uint4	76	4	-	rgExtension	uint4
-S	_CRYPT_TIMESTAMP_INFO	80	8	0	4	-	dwVersion	uint4	4	4	-	pszTSAPolicyId	uint4	8	12	-	HashAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	20	8	-	HashedMessage	struct CRYPT_DER_BLOB	28	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	40	8	-	ftTime	uint8	48	4	-	pvAccuracy	uint4	52	4	-	fOrdering	int4	56	8	-	Nonce	struct CRYPT_DER_BLOB	64	8	-	Tsa	struct CRYPT_DER_BLOB	72	4	-	cExtension	uint4	76	4	-	rgExtension	uint4
+S	CRYPT_TIMESTAMP_INFO	76	4	0	4	-	dwVersion	uint4	4	4	-	pszTSAPolicyId	uint4	8	12	-	HashAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	20	8	-	HashedMessage	struct CRYPT_DER_BLOB	28	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	36	8	-	ftTime	uint8	44	4	-	pvAccuracy	uint4	48	4	-	fOrdering	int4	52	8	-	Nonce	struct CRYPT_DER_BLOB	60	8	-	Tsa	struct CRYPT_DER_BLOB	68	4	-	cExtension	uint4	72	4	-	rgExtension	uint4
+S	_CRYPT_TIMESTAMP_INFO	76	4	0	4	-	dwVersion	uint4	4	4	-	pszTSAPolicyId	uint4	8	12	-	HashAlgorithm	struct CRYPT_ALGORITHM_IDENTIFIER	20	8	-	HashedMessage	struct CRYPT_DER_BLOB	28	8	-	SerialNumber	struct CRYPT_INTEGER_BLOB	36	8	-	ftTime	uint8	44	4	-	pvAccuracy	uint4	48	4	-	fOrdering	int4	52	8	-	Nonce	struct CRYPT_DER_BLOB	60	8	-	Tsa	struct CRYPT_DER_BLOB	68	4	-	cExtension	uint4	72	4	-	rgExtension	uint4
 S	CRYPT_TIMESTAMP_CONTEXT	12	4	0	4	-	cbEncoded	uint4	4	4	p	pbEncoded	uint4	8	4	-	pTimeStamp	uint4
 S	_CRYPT_TIMESTAMP_CONTEXT	12	4	0	4	-	cbEncoded	uint4	4	4	p	pbEncoded	uint4	8	4	-	pTimeStamp	uint4
 S	CRYPT_TIMESTAMP_PARA	24	4	0	4	-	pszTSAPolicyId	uint4	4	4	-	fRequestCerts	int4	8	8	-	Nonce	struct CRYPT_INTEGER_BLOB	16	4	-	cExtension	uint4	20	4	-	rgExtension	uint4
@@ -24034,14 +24034,14 @@ S	DRIVER_INFO_5A	36	4	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	
 S	_DRIVER_INFO_5A	36	4	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	dwDriverAttributes	uint4	28	4	-	dwConfigVersion	uint4	32	4	-	dwDriverVersion	uint4
 S	DRIVER_INFO_5W	36	4	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	dwDriverAttributes	uint4	28	4	-	dwConfigVersion	uint4	32	4	-	dwDriverVersion	uint4
 S	_DRIVER_INFO_5W	36	4	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	dwDriverAttributes	uint4	28	4	-	dwConfigVersion	uint4	32	4	-	dwDriverVersion	uint4
-S	DRIVER_INFO_6A	80	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	48	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4
-S	_DRIVER_INFO_6A	80	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	48	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4
-S	DRIVER_INFO_6W	80	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	48	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4
-S	_DRIVER_INFO_6W	80	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	48	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4
-S	DRIVER_INFO_8A	120	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	48	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4	80	4	-	pszPrintProcessor	uint4	84	4	-	pszVendorSetup	uint4	88	4	-	pszzColorProfiles	uint4	92	4	-	pszInfPath	uint4	96	4	-	dwPrinterDriverAttributes	uint4	100	4	-	pszzCoreDriverDependencies	uint4	104	8	-	ftMinInboxDriverVerDate	uint8	112	8	-	dwlMinInboxDriverVerVersion	uint8
-S	_DRIVER_INFO_8A	120	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	48	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4	80	4	-	pszPrintProcessor	uint4	84	4	-	pszVendorSetup	uint4	88	4	-	pszzColorProfiles	uint4	92	4	-	pszInfPath	uint4	96	4	-	dwPrinterDriverAttributes	uint4	100	4	-	pszzCoreDriverDependencies	uint4	104	8	-	ftMinInboxDriverVerDate	uint8	112	8	-	dwlMinInboxDriverVerVersion	uint8
-S	DRIVER_INFO_8W	120	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	48	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4	80	4	-	pszPrintProcessor	uint4	84	4	-	pszVendorSetup	uint4	88	4	-	pszzColorProfiles	uint4	92	4	-	pszInfPath	uint4	96	4	-	dwPrinterDriverAttributes	uint4	100	4	-	pszzCoreDriverDependencies	uint4	104	8	-	ftMinInboxDriverVerDate	uint8	112	8	-	dwlMinInboxDriverVerVersion	uint8
-S	_DRIVER_INFO_8W	120	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	48	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4	80	4	-	pszPrintProcessor	uint4	84	4	-	pszVendorSetup	uint4	88	4	-	pszzColorProfiles	uint4	92	4	-	pszInfPath	uint4	96	4	-	dwPrinterDriverAttributes	uint4	100	4	-	pszzCoreDriverDependencies	uint4	104	8	-	ftMinInboxDriverVerDate	uint8	112	8	-	dwlMinInboxDriverVerVersion	uint8
+S	DRIVER_INFO_6A	80	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	44	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4
+S	_DRIVER_INFO_6A	80	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	44	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4
+S	DRIVER_INFO_6W	80	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	44	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4
+S	_DRIVER_INFO_6W	80	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	44	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4
+S	DRIVER_INFO_8A	120	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	44	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4	80	4	-	pszPrintProcessor	uint4	84	4	-	pszVendorSetup	uint4	88	4	-	pszzColorProfiles	uint4	92	4	-	pszInfPath	uint4	96	4	-	dwPrinterDriverAttributes	uint4	100	4	-	pszzCoreDriverDependencies	uint4	104	8	-	ftMinInboxDriverVerDate	uint8	112	8	-	dwlMinInboxDriverVerVersion	uint8
+S	_DRIVER_INFO_8A	120	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	44	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4	80	4	-	pszPrintProcessor	uint4	84	4	-	pszVendorSetup	uint4	88	4	-	pszzColorProfiles	uint4	92	4	-	pszInfPath	uint4	96	4	-	dwPrinterDriverAttributes	uint4	100	4	-	pszzCoreDriverDependencies	uint4	104	8	-	ftMinInboxDriverVerDate	uint8	112	8	-	dwlMinInboxDriverVerVersion	uint8
+S	DRIVER_INFO_8W	120	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	44	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4	80	4	-	pszPrintProcessor	uint4	84	4	-	pszVendorSetup	uint4	88	4	-	pszzColorProfiles	uint4	92	4	-	pszInfPath	uint4	96	4	-	dwPrinterDriverAttributes	uint4	100	4	-	pszzCoreDriverDependencies	uint4	104	8	-	ftMinInboxDriverVerDate	uint8	112	8	-	dwlMinInboxDriverVerVersion	uint8
+S	_DRIVER_INFO_8W	120	8	0	4	-	cVersion	uint4	4	4	-	pName	uint4	8	4	-	pEnvironment	uint4	12	4	-	pDriverPath	uint4	16	4	-	pDataFile	uint4	20	4	-	pConfigFile	uint4	24	4	-	pHelpFile	uint4	28	4	-	pDependentFiles	uint4	32	4	-	pMonitorName	uint4	36	4	-	pDefaultDataType	uint4	40	4	-	pszzPreviousNames	uint4	44	8	-	ftDriverDate	uint8	56	8	-	dwlDriverVersion	uint8	64	4	-	pszMfgName	uint4	68	4	-	pszOEMUrl	uint4	72	4	-	pszHardwareID	uint4	76	4	-	pszProvider	uint4	80	4	-	pszPrintProcessor	uint4	84	4	-	pszVendorSetup	uint4	88	4	-	pszzColorProfiles	uint4	92	4	-	pszInfPath	uint4	96	4	-	dwPrinterDriverAttributes	uint4	100	4	-	pszzCoreDriverDependencies	uint4	104	8	-	ftMinInboxDriverVerDate	uint8	112	8	-	dwlMinInboxDriverVerVersion	uint8
 S	FORM_INFO_2A	-
 S	_FORM_INFO_2A	-
 S	FORM_INFO_2W	-
@@ -47869,16 +47869,16 @@ C	HBN_DRAGGING	258	commctrl.h
 C	HBN_ENDDRAG	259	commctrl.h
 C	HBN_BEGINADJUST	273	commctrl.h
 C	HBN_ENDADJUST	274	commctrl.h
-C	TBN_BEGINDRAG	513	commctrl.h
-C	TBN_ENDDRAG	515	commctrl.h
-C	TBN_BEGINADJUST	516	commctrl.h
+C	TBN_BEGINDRAG	4294966595	commctrl.h
+C	TBN_ENDDRAG	4294966594	commctrl.h
+C	TBN_BEGINADJUST	4294966593	commctrl.h
 C	TBN_ADJUSTINFO	517	commctrl.h
-C	TBN_ENDADJUST	518	commctrl.h
-C	TBN_RESET	519	commctrl.h
-C	TBN_QUERYINSERT	520	commctrl.h
-C	TBN_QUERYDELETE	521	commctrl.h
-C	TBN_TOOLBARCHANGE	522	commctrl.h
-C	TBN_CUSTHELP	523	commctrl.h
+C	TBN_ENDADJUST	4294966592	commctrl.h
+C	TBN_RESET	4294966591	commctrl.h
+C	TBN_QUERYINSERT	4294966590	commctrl.h
+C	TBN_QUERYDELETE	4294966589	commctrl.h
+C	TBN_TOOLBARCHANGE	4294966588	commctrl.h
+C	TBN_CUSTHELP	4294966587	commctrl.h
 C	CCS_NOHILITE	16	commctrl.h
 C	SST_RESOURCE	1	commctrl.h
 C	SST_FORMAT	2	commctrl.h
@@ -48777,8 +48777,8 @@ C	PROCESSOR_PPC_601	601	winnt.h
 C	PROCESSOR_PPC_603	603	winnt.h
 C	PROCESSOR_PPC_604	604	winnt.h
 C	PROCESSOR_PPC_620	620	winnt.h
-C	HKEY_PERFORMANCE_TEXT	2147483728	winreg.h
-C	HKEY_PERFORMANCE_NLSTEXT	2147483744	winreg.h
+C	HKEY_PERFORMANCE_TEXT	2147483728	winreg.h	later
+C	HKEY_PERFORMANCE_NLSTEXT	2147483744	winreg.h	later
 C	NETBIOS_REGISTERING	0	wsnetbs.h
 C	NETBIOS_REGISTERED	4	wsnetbs.h
 C	NETBIOS_DEREGISTERED	5	wsnetbs.h
@@ -77248,13 +77248,13 @@ C	REG_LATEST_FORMAT	2	winnt.h
 C	REG_NO_COMPRESSION	4	winnt.h
 C	REG_NO_LAZY_FLUSH	4	winnt.h
 C	REG_FORCE_RESTORE	8	winnt.h
-C	REG_APP_HIVE	16	winnt.h
-C	REG_PROCESS_PRIVATE	32	winnt.h
-C	REG_START_JOURNAL	64	winnt.h
-C	REG_HIVE_EXACT_FILE_GROWTH	128	winnt.h
-C	REG_HIVE_NO_RM	256	winnt.h
-C	REG_HIVE_SINGLE_LOG	512	winnt.h
-C	REG_BOOT_HIVE	1024	winnt.h
+C	REG_APP_HIVE	16	winnt.h	later
+C	REG_PROCESS_PRIVATE	32	winnt.h	later
+C	REG_START_JOURNAL	64	winnt.h	later
+C	REG_HIVE_EXACT_FILE_GROWTH	128	winnt.h	later
+C	REG_HIVE_NO_RM	256	winnt.h	later
+C	REG_HIVE_SINGLE_LOG	512	winnt.h	later
+C	REG_BOOT_HIVE	1024	winnt.h	later
 C	REG_LOAD_HIVE_OPEN_HANDLE	2048	winnt.h	later
 C	REG_FLUSH_HIVE_FILE_GROWTH	4096	winnt.h	later
 C	REG_OPEN_READ_ONLY	8192	winnt.h	later
@@ -77262,8 +77262,8 @@ C	REG_IMMUTABLE	16384	winnt.h	later
 C	REG_NO_IMPERSONATION_FALLBACK	32768	winnt.h	later
 C	REG_FORCE_UNLOAD	1	winnt.h	later
 C	REG_NOTIFY_THREAD_AGNOSTIC	268435456	winnt.h	later
-C	REG_QWORD	11	winnt.h
-C	REG_QWORD_LITTLE_ENDIAN	11	winnt.h
+C	REG_QWORD	11	winnt.h	later
+C	REG_QWORD_LITTLE_ENDIAN	11	winnt.h	later
 C	SERVICE_USER_SERVICE	64	winnt.h	later
 C	SERVICE_USERSERVICE_INSTANCE	128	winnt.h	later
 C	SERVICE_PKG_SERVICE	512	winnt.h	later
@@ -77341,9 +77341,9 @@ C	RRF_SUBKEY_WOW6432KEY	131072	winreg.h	later
 C	RRF_WOW64_MASK	196608	winreg.h	later
 C	RRF_NOEXPAND	268435456	winreg.h
 C	RRF_ZEROONFAILURE	536870912	winreg.h
-C	REG_PROCESS_APPKEY	1	winreg.h
+C	REG_PROCESS_APPKEY	1	winreg.h	later
 C	REG_USE_CURRENT_SECURITY_CONTEXT	2	winreg.h	later
-C	REG_MUI_STRING_TRUNCATE	1	winreg.h
+C	REG_MUI_STRING_TRUNCATE	1	winreg.h	later
 C	REG_SECURE_CONNECTION	1	winreg.h	later
 C	REG_ALLOW_TRANSPORT_FALLBACK	2	winreg.h	later
 C	REG_ALLOW_UNSECURE_CONNECTION	4	winreg.h	later
@@ -78387,7 +78387,7 @@ C	SEF_MACL_VALID_FLAGS	1792	winnt.h
 C	CTMF_VALID_FLAGS	3	winnt.h	later
 C	WRITE_NV_MEMORY_FLAG_PERSIST	3	winnt.h	later
 C	FILL_NV_MEMORY_FLAG_PERSIST	3	winnt.h	later
-C	REG_OPEN_LEGAL_OPTION	28	winnt.h
+C	REG_OPEN_LEGAL_OPTION	28	winnt.h	later
 C	SERVICE_USER_SHARE_PROCESS	96	winnt.h	later
 C	SERVICE_USER_OWN_PROCESS	80	winnt.h	later
 C	CM_SERVICE_VALID_PROMOTION_MASK	511	winnt.h
