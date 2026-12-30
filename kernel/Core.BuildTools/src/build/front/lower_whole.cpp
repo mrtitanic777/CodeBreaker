@@ -117,7 +117,11 @@ private:
 
     int local(const VariableDeclaration* v) {
         const auto [known, is_new] = out_->locals.emplace(v, static_cast<int>(f_.locals.size()));
-        if (is_new) f_.locals.emplace_back().size = bytes_of(v->type);
+        if (is_new) {
+            codegen32::whole::Local& l = f_.locals.emplace_back();
+            l.size = bytes_of(v->type);
+            if (l.size == 4 && v->name != nullptr) l.left_over = codegen32::left_over_of(*v->name).value_or(codegen32::LeftOver{});
+        }
         return known->second;
     }
 
