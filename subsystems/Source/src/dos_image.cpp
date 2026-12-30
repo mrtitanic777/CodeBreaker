@@ -259,7 +259,7 @@ std::optional<std::string> DosImage::mnemonic(std::uint32_t at) const {
         o = text::replace_all(o, marker, segment_at(*i.where));
     }
     o = say_data_segment(o);
-    return std::string(text::rtrim(left(build::assembly::mnemonic(i.mnemonic), 6) + " " + build::assembly::operands(i.mnemonic, o)));
+    return build::assembly::instruction(i.mnemonic, o);
 }
 
 std::vector<std::string> DosImage::raw_lines(std::uint32_t at) const {

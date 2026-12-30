@@ -92,17 +92,6 @@ std::string operands(std::string_view text) {
     return out;
 }
 
-std::string operands(std::string_view name, std::string_view text) {
-    static constexpr std::string_view kFarPointers[] = {"les", "lds", "lss", "lfs", "lgs"}, kTables[] = {"lgdt", "lidt", "sgdt", "sidt"}, kPtr = "ptr ";
-    const std::size_t comma = text.find(", ");
-    const std::size_t at = text.starts_with(kPtr) ? 0 : comma != std::string_view::npos && text.substr(comma + 2).starts_with(kPtr) ? comma + 2 : std::string_view::npos;
-    if (at == std::string_view::npos) return operands(text);
-    std::string_view size;   // (none is right too for what has only one: fldenv [bx])
-    if (std::ranges::find(kFarPointers, name) != std::end(kFarPointers)) size = text.starts_with('e') ? "fword ptr " : "dword ptr ";
-    else if (std::ranges::find(kTables, name) != std::end(kTables)) size = "fword ptr ";
-    return operands(std::format("{}{}{}", text.substr(0, at), size, text.substr(at + kPtr.size())));
-}
-
 std::string_view mnemonic(std::string_view name) {
     for (const auto& [from, to] : kSpelling) {
         if (name == from) return to;
@@ -125,6 +114,26 @@ std::optional<StringOp> string_op(std::string_view text) {
         }
     }
     return std::nullopt;
+}
+
+std::string instruction(std::string_view name, std::string_view text) {
+    static constexpr std::string_view kFarPointers[] = {"les", "lds", "lss", "lfs", "lgs"}, kTables[] = {"lgdt", "lidt", "sgdt", "sidt"},
+                                      kFloating[] = {"fadd", "fmul", "fsub", "fsubr", "fdiv", "fdivr"}, kPtr = "ptr ";
+    const auto is_one_of = [name](const auto& names) { return std::ranges::find(names, name) != std::end(names); };
+    std::string word(mnemonic(name)), shown(text);
+    const std::size_t comma = text.find(", "), second = comma == std::string_view::npos ? text.size() : comma + 2;
+    if (const auto op = string_op(std::string(name) + " "); op && !text.empty()) {
+        // the size is said by the operand; the accumulator is not said
+        word = std::string(op->prefix) + std::string(op->op);
+        if (op->op == "lods" || op->op == "scas") shown = text.substr(second < text.size() ? second : 0);
+        else if (op->op == "stos") shown = text.substr(0, comma);
+    } else if (is_one_of(kFloating) && text.starts_with("st(") && second == text.size()) {
+        shown = "st, " + shown;
+    } else if (const std::size_t at = text.starts_with(kPtr) ? 0 : second; text.substr(at).starts_with(kPtr)) {
+        const std::string_view size = is_one_of(kFarPointers) ? (text.starts_with('e') ? "fword ptr " : "dword ptr ") : is_one_of(kTables) ? "fword ptr " : "";   // (fldenv has only one)
+        shown = std::format("{}{}{}", text.substr(0, at), size, text.substr(at + kPtr.size()));
+    }
+    return std::string(text::rtrim(std::format("{:<6} {}", word, operands(shown))));
 }
 
 std::vector<std::string> data_lines(ByteView data, std::size_t per_line) {

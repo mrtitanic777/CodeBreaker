@@ -64,10 +64,6 @@ inline constexpr std::string_view kConditions[] = {"o", "no", "b", "ae", "e", "n
 // (not part of a longer word) is one.
 std::string operands(std::string_view text);
 
-// The operands of the instruction `name` the same way, with the size a decoder leaves out: "les", "di, ptr [bx]" -> "di, dword ptr [bx]".
-// No assembler takes `ptr` without one.
-std::string operands(std::string_view name, std::string_view text);
-
 // The assembler's name for a decoder's mnemonic ("pushal" -> "pushad", "int3" -> "int 3"); a name that is the same
 // in both is returned as it is.
 std::string_view mnemonic(std::string_view name);
@@ -80,6 +76,10 @@ struct StringOp {
 };
 // nullopt when `text` does not begin with one (the rest of the text may carry operands).
 std::optional<StringOp> string_op(std::string_view text);
+
+// A decoder's instruction in the words that every assembler takes: "les", "di, ptr [bx]" -> "les    di, dword ptr [bx]" (a `ptr` needs a size),
+// "lodsw", "ax, word ptr es:[si]" -> "lods   word ptr es:[si]", "fmul", "st(5)" -> "fmul   st, st(5)".
+std::string instruction(std::string_view name, std::string_view operands);
 
 // Bytes as `db` lines of `per_line` values; runs of five or more printable characters (other than the quote) as quoted
 // text, at most 60 to a line.
