@@ -71,7 +71,7 @@ public:
     build::functions::FunctionBuilder& builder();
     // The lifters of the path explorer; null when the program is not where the settings say.
     emulate::pcode::LifterSet* lifters();
-    // Where a run keeps its work (build/watcom::scratch_dir()).
+    // Where a run keeps its work (toolchain::scratch_dir()).
     std::filesystem::path scratch() const;
 
     // ---- the lanes ------------------------------------------------------------------------------------------------------

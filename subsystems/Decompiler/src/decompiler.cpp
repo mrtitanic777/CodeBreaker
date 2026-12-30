@@ -15,7 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "toolchain/watcom.hpp"
+#include "toolchain/scratch.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -301,7 +301,7 @@ Decompiler::Decompiler(Context context) : context_(std::move(context)) {
 }
 
 std::filesystem::path Decompiler::scratch_for(std::initializer_list<std::string_view> parts) const {
-    if (context_.scratch.empty()) return toolchain::watcom::scratch_dir(std::span<const std::string_view>(parts.begin(), parts.size()));
+    if (context_.scratch.empty()) return toolchain::scratch_dir(std::span<const std::string_view>(parts.begin(), parts.size()));
     std::filesystem::path p = context_.scratch;
     for (const std::string_view part : parts) p /= std::string(part);
     return p;
