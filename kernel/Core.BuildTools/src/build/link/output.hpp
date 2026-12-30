@@ -26,6 +26,8 @@ inline void put_text(Bytes& out, std::string_view text) {
     out.push_back(static_cast<std::uint8_t>(text.size()));
     append(out, as_bytes(text));
 }
+// The next multiple of `unit`.
+constexpr std::uint32_t up_to(std::uint32_t v, std::uint32_t unit) { return (v + unit - 1) / unit * unit; }
 inline void fill_up_to(Bytes& out, std::size_t unit) {
     while (out.size() % unit != 0) out.push_back(0);
 }

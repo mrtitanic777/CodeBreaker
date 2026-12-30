@@ -67,6 +67,7 @@ struct Plan {
     std::string stub;                       // the program for DOS in front
     std::string system_name = "Microsoft Windows";      // that our own stub asks for
     bool has_stub = true;
+    bool has_full_header = false;           // of a program for DOS: 40h bytes, as newer programs have it
     bool stub_as_it_is = false;             // its header is not touched
     std::string module_name, description;
     std::string start;
@@ -115,6 +116,7 @@ struct Plan {
     std::string export_list;                // a file that names the exports, for the import library
     bool takes_object_exports = true;
     bool has_relocations = true, has_check_sum = false;
+    bool uses_extended_dictionaries = true; // (when it is like LINK)
     bool leaves_out_functions = false;      // what nothing refers to
     enum class AutomaticData : std::uint8_t { None, One, Many };       // the data group: one for all, or one for each time the program runs
     std::optional<AutomaticData> automatic_data;

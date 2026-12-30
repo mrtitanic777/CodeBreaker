@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "build/front/link_command.hpp"
+#include "core/env.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -181,8 +182,8 @@ public:
         if (is_windows && !has_description_) d.push_back("option description " + in_marks(base_name(out_.program) + ".exe"));
         if (!order_.empty()) {
             d.push_back("order clname CODE" + order_);
-            if (!says_packing_) d.push_back("option packcode=0");
         }
+        if (!says_packing_ && (!is_windows || !order_.empty())) d.push_back("option packcode=0");      // (LINK packs a program for DOS only when it was told to)
         if (stack_ != 0) d.push_back("option stack=" + std::to_string(stack_));
         if (map_) d.push_back("option map=" + in_marks(map_name()));
         d.insert(d.end(), more_.begin(), more_.end());
@@ -284,6 +285,8 @@ private:
         else if (option == "CODEVIEW" || option == "CO") out_.has_debug_information = true;
         else if (option == "DOSSEG") more_.emplace_back("option dosseg");
         else if (option == "NONULLSDOSSEG") zeros_ = false;
+        // (x86link knows no such dictionaries)
+        else if (option == "NOEXTDICTIONARY" && env::flag("CB_NEW_LINKER")) more_.emplace_back("option noextdictionary");
         else if (is_beyond(option)) error(1002, given + " : not done by this linker");
         else if (const std::string_view why = what_is_missing(option); !why.empty()) out_.warnings.push_back("LINK : warning: " + given + " : not done by this linker: " + std::string(why));
     }

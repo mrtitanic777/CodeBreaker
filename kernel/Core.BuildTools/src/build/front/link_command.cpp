@@ -654,6 +654,8 @@ private:
     std::string entry() {
         std::string own;
         bool are_all_there = !objects_.empty();
+        // (what the command says goes before the objects, and they before its /NOENTRY)
+        for (auto o = objects_.begin(); entry_.empty() && o != objects_.end(); ++o) entry_ = entry_of_object(read_(*o).value_or(""));
         for (const std::string& o : objects_) {
             const auto bytes = read_(o);
             if (!bytes) {           // (the linker says so)
@@ -667,7 +669,7 @@ private:
                 for (const std::string& n : names)
                     if (n == entry_ || n == "_" + entry_ || (n.starts_with("_" + entry_ + "@") && n.find('@', entry_.size() + 2) == std::string::npos)) return with_subsystem(n, own);
         }
-        if (!has_entry_) return with_subsystem("", own);
+        if (!has_entry_ && entry_.empty()) return with_subsystem("", own);
         if (!entry_.empty()) return with_subsystem("_" + entry_, own);
         if (is_library_) return with_subsystem("__DllMainCRTStartup@12", own);
         if (subsystem_ == "native") return "_NtProcessStartup";
