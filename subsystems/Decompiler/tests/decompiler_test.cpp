@@ -1303,6 +1303,29 @@ CB_TEST("decompile.decompiler.a_result_its_callers_read_is_given_back", [] {
     CB_CHECK_EQ(returns_nothing(texts.at("used_before")) ? texts.at("used_before") : string(), string());
 });
 
+// What follows an `int 3` is the function's, unless it is filler: the program stops there for a debugger and goes on (NETDI's 2:0688 closes its file after one).
+CB_TEST("decompile.decompiler.a_function_goes_on_after_a_breakpoint", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // 401000: int 3 / mov dword ptr [403000h], 55h / ret;  401010: cmp dword ptr [esp + 4], 0 / jne +1 / ret / int 3 / (int 3s) / 401020: mov dword ptr [403000h], 66h / ret
+    cb::Bytes code(0x30, 0xCC);
+    const auto put = [&](std::size_t at, const cb::Bytes& bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x01, {0xC7, 0x05, 0x00, 0x30, 0x40, 0x00, 0x55, 0x00, 0x00, 0x00, 0xC3});
+    put(0x10, {0x83, 0x7C, 0x24, 0x04, 0x00, 0x75, 0x01, 0xC3});
+    put(0x20, {0xC7, 0x05, 0x00, 0x30, 0x40, 0x00, 0x66, 0x00, 0x00, 0x00, 0xC3});
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t30\nF\t401000\tgoes_on\t0\nF\t401010\tstops\t0\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    CB_CHECK_EQ(dt_has(texts.at("goes_on"), "0x55") ? string() : texts.at("goes_on"), string());
+    CB_CHECK_EQ(dt_has(texts.at("stops"), "0x66") ? texts.at("stops") : string(), string());
+});
+
 // A double computed on the stack and passed by its two words is a double (the 3D savers' sprintf of their speed: made a whole number, its bits were read as one).
 CB_TEST("decompile.decompiler.a_double_passed_by_its_two_words_is_declared_a_double", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");

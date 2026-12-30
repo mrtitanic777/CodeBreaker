@@ -114,6 +114,7 @@ private:
   void newAddress(PcodeOp *from,const Address &to);	///< Register a new (non fall-thru) flow target
   void deleteRemainingOps(list<PcodeOp *>::const_iterator oiter);
   PcodeOp *xrefControlFlow(list<PcodeOp *>::const_iterator oiter,bool &startbasic,bool &isfallthru,FuncCallSpecs *fc);
+  bool comesBack(const Address &curaddr,const PcodeOp *ret) const;	///< Whether a trap is followed by more of the function
   bool processInstruction(const Address &curaddr,bool &startbasic);
   void fallthru(void);					///< Process (the next) sequence of instructions in fall-thru order
   PcodeOp *findRelTarget(PcodeOp *op,Address &res) const;

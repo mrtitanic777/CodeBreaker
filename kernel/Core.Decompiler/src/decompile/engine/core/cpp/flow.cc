@@ -409,6 +409,31 @@ PcodeOp *FlowInfo::xrefControlFlow(list<PcodeOp *>::const_iterator oiter,bool &s
   return op;
 }
 
+/// \brief Whether a trap instruction, described as a call and a return, is followed by more of the function (CodeBreaker, not in upstream Ghidra)
+///
+/// `int 3` stands where a program stops for a debugger and goes on, and where nothing gets to: between functions, and after a call that does not return.
+/// More of it, a filler, another function or the end of the program after it is the second. (NETDI's 2:0688 closes its file after one: it was lost.)
+/// \param curaddr is the address of the one-byte instruction
+/// \param ret is the return its description ends with
+bool FlowInfo::comesBack(const Address &curaddr,const PcodeOp *ret) const
+
+{
+  if (glb->loader->getArchType().compare(0,4,"x86:") != 0) return false;
+  if (!ret->getIn(0)->isConstant() || ret->getIn(0)->getOffset() != 0) return false;
+  const Address next( curaddr + 1 );
+  if (next < curaddr || !(next < eaddr)) return false;
+  if (data.getScopeLocal()->getParent()->queryFunction(next) != (Funcdata *)0) return false;
+  uint1 bytes[2] = { 0, 0 };
+  try {
+    glb->loader->loadFill(bytes,1,curaddr);
+    glb->loader->loadFill(bytes+1,1,next);
+  }
+  catch(DataUnavailError &) {
+    return false;
+  }
+  return bytes[0] == 0xcc && bytes[1] != 0xcc && bytes[1] != 0x90 && bytes[1] != 0;
+}
+
 /// \brief Generate p-code for a single machine instruction and process discovered flow information
 ///
 /// P-code is generated (to the raw \e dead list in PcodeOpBank). Errors for unimplemented
@@ -526,6 +551,9 @@ bool FlowInfo::processInstruction(const Address &curaddr,bool &startbasic)
     if (pCodeOverride != (const Override::Record *)0)
       pCodeOverride->performOverride(curaddr,data);
     else {
+      PcodeOp *trap = *(--obank.endDead());
+      if (step == 1 && trap->code() == CPUI_RETURN && trap->getAddr() == curaddr && comesBack(curaddr,trap))
+	data.opDestroyRaw(trap);
       // Changed for CodeBreaker (not in upstream Ghidra): a jump to the start of ANOTHER known
       // function is a call to it followed by a return (a tail call, or a thunk to an import).
       // The Ghidra application supplies this as a flow override per instruction; here the
