@@ -1457,6 +1457,9 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
     auto halves_text = [](const X& off, const std::string& p, const std::string& target) {
         std::string sum_ = pointer_cast(off) ? written(at(off, "x"), &off) : expr(off);
         std::string q = re::escape(p);
+        // ((int2)((T *)p + 8) with p's own segment is that place in p's segment: the cast is of a sum, and goes with it -- NETDI's 17:06CE passed
+        // `(BYTE __far *)((int)((BYTE __far *)a3 + 8))`, a number that DS made far)
+        sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*\\((?=\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)?" + q + "\\b)").sub_fn([](const re::Match&) { return std::string("(uint1 __far *)("); }, sum_);
         // ((int2)(T *)p + 6 with p's own segment is p's segment at its offset + 6: the bytes past p, not the number alone -- SUWIN's
         // 8:0000 read `es:[bx + 6]` of the record it was passed as `(T __far *)((int)(T __far *)p + 6)`, segment 0)
         sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)?" + q + "\\b").sub_fn(

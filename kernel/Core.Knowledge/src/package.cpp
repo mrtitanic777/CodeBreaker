@@ -82,7 +82,7 @@ Knowledge::Knowledge(Store& store, HeaderFolders headers) : store_(store), impl_
         return all;
     };
     const HeaderFolders& h = impl_->folders;
-    const std::string windows = paths(h.w16) + "|" + paths(h.w32);
+    const std::string windows = paths({h.declarations}) + "|" + paths(h.w16) + "|" + paths(h.w32);
     store_.keep_apart({"win32", "prototype"}, windows);
     store_.keep_apart({"win16", "prototype"}, windows);
     store_.keep_apart({"windows", "prototype.spelling"}, windows);

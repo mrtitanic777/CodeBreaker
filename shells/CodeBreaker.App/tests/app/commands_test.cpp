@@ -123,7 +123,13 @@ CB_TEST("app.commands.catalog_lists_every_command", [] {
                               "port",
                               "port-check",
                               "update",
-                              "version"};
+                              "version",
+                              "cl",
+                              "link",
+                              "lib",
+                              "implib",
+                              "ml",
+                              "rc"};
     std::set<std::string> have;
     for (const CommandDoc& d : command_docs()) {
         CB_CHECK(have.insert(std::string(d.name)).second); // no name twice
@@ -135,7 +141,7 @@ CB_TEST("app.commands.catalog_lists_every_command", [] {
         CB_CHECK(have.count(n) == 1);
     const CommandDoc* d = find_command_doc("flat-thunk");
     CB_CHECK(d != nullptr);
-    CB_CHECK(d->synopsis == "flat-thunk <module> [--recover DIR] [--build DIR] [--ow-build DIR]");
+    CB_CHECK(d->synopsis == "flat-thunk <module> [--recover DIR] [--build DIR] [--own-build DIR]");
     CB_CHECK(find_command_doc("no-such-command") == nullptr);
 });
 

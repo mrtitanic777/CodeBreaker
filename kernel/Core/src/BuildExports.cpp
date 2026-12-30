@@ -135,7 +135,7 @@ extern "C" CbStatus CB_CALL BdQueryTools(CbBuildInfo* info) {
 namespace {
 
 CbStatus CompileWithOwn(tools::Bits bits, CbToolRun* run, const CbBodySource* bodies) {
-    if (!IsRun(run) || bodies != nullptr || run->fileCount != 0 || run->wrote != nullptr) {
+    if (!IsRun(run) || bodies != nullptr || run->wrote != nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     return RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
