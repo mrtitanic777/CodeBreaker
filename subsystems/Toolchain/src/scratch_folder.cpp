@@ -13,6 +13,7 @@
 #include "core/error.hpp"
 #include "core/file_lock.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 
 namespace cb::toolchain {
 
@@ -21,6 +22,13 @@ namespace stdfs = std::filesystem;
 namespace {
 
 constexpr int kMost = 64;
+
+// Whether nobody may wait for a thread's end where this code is in a library (cbsdk.dll, libcbsdk.so), whose variables end when it is unloaded.
+// Windows: they end under the loader's lock, which a thread needs to end, and the thread may be the very one that unloads the DLL. It is left to
+// itself, which is safe because the UCRT's _beginthreadex, which std::thread of Visual C++ starts it with, holds the DLL until the thread's end.
+// (MinGW's std::thread does not hold it.) Elsewhere nothing holds the library when a host calls dlclose, but a thread ends without the loader's
+// lock: there it is waited for.
+constexpr bool kLeavesThread = sys::kWindows;
 
 stdfs::path with_ending(const stdfs::path& folder, const char* ending) {
     stdfs::path out = folder;
@@ -45,9 +53,8 @@ void clear(const stdfs::path& folder, const std::function<bool()>& goes_on) {
 
 }  // namespace
 
-// What the thread that clears works with. It is the thread's as much as the folder's, for nobody may join that thread: this code is in a DLL too
-// (cbsdk.dll), whose variables end under the loader's lock. A thread needs that lock to end, it may be the very one that unloads the DLL, and when a
-// process ends it is killed without a word. So the folder waits for the work alone, and not for ever.
+// What the thread that clears works with. It is the thread's as much as the folder's: where the thread is left to itself, the folder waits for the
+// work alone, and not for ever, since Windows kills the threads of a process that ends without a word.
 struct ScratchFolder::Clearing {
     stdfs::path parent;
     int number;                                 // of the program's own folder
@@ -82,19 +89,26 @@ ScratchFolder::ScratchFolder(stdfs::path parent, bool keeps) : parent_(std::move
     }
     if (!is_there(mark_of(folder_))) put_aside();
     if (keeps_) fs::write_text(mark_of(folder_), "CB_BUILD_FILES kept these files. No program uses or empties this folder until it is deleted.\n");
-    std::thread([work = clearing_] {
+    thread_ = std::thread([work = clearing_] {
         try {
             work->run();
         } catch (const std::exception&) {   // (what is left there waits for the next program)
         }
         work->is_done = true;
-    }).detach();
+    });
 }
 
 ScratchFolder::~ScratchFolder() {
     if (!clearing_) return;
     clearing_->stopped = true;
-    clearing_->wait(std::chrono::seconds(1));   // (it stops after the file it is at)
+    if (thread_.joinable()) {               // (it stops after the file it is at)
+        if (kLeavesThread) {
+            clearing_->wait(std::chrono::seconds(1));
+            thread_.detach();
+        } else {
+            thread_.join();
+        }
+    }
     if (!keeps_ && !fs::is_link(parent_)) clear(folder_, [] { return true; });
     if (clearing_->is_done) clearing_->lock.reset();        // (else the thread lets go of it)
 }

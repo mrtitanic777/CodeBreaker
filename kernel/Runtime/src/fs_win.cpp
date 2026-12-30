@@ -377,7 +377,7 @@ bool remove_entry_while(const stdfs::path& p, DWORD attributes, const std::funct
     if (is_dir && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
         bool is_empty = true;
         WIN32_FIND_DATAW data{};
-        HANDLE find = FindFirstFileExW(native(p / L"*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+        HANDLE find = FindFirstFileW(native(p / L"*").c_str(), &data);
         if (find != INVALID_HANDLE_VALUE) {
             do {
                 const std::wstring_view name = data.cFileName;

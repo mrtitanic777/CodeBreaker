@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <thread>
 
 namespace cb::toolchain {
 
@@ -30,6 +31,7 @@ private:
     std::filesystem::path parent_, folder_;
     bool keeps_ = false;
     std::shared_ptr<Clearing> clearing_;        // none: every folder is taken, and this one is not the program's own
+    std::thread thread_;
 };
 
 }  // namespace cb::toolchain
