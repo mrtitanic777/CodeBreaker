@@ -6,6 +6,7 @@
 
 #include "build/front/assembly_call.hpp"
 #include "build/front/code_view_packing.hpp"
+#include "build/front/exe_packing.hpp"
 #include "build/front/inline_expansion.hpp"
 #include "build/front/unreachable.hpp"
 #include "build/front/link_command.hpp"
@@ -68,6 +69,10 @@ private:
         if (has_failed || plan.import_list.empty()) result_.out += words;
         if (has_failed && exit_code == 0 && host_.remove) host_.remove(plan.program);
         if (!has_failed && plan.has_debug_information) pack_debug_information(plan.program);
+        if (!has_failed && plan.is_packed && !pack(plan)) {
+            if (host_.remove) host_.remove(plan.program);
+            failed("LINK : fatal error L4050: file not suitable for /EXEPACK; relink without");
+        }
         if (plan.is_one_segment && said.find("W1019") != std::string::npos) failed("LINK : fatal error L1127: far segment references not allowed with /TINY");
         if (plan.import_list.empty()) return;
         const std::string list = host_.read(plan.import_list).value_or("");
@@ -96,6 +101,16 @@ private:
         const std::string why = pack_code_view(bytes);
         if (why.empty()) write(program, bytes);
         else say("LINK : warning: " + program + " : debug information not packed: " + why);
+    }
+
+    // /EXEPACK
+    bool pack(const LinkPlan& plan) {
+        const auto text = host_.read(plan.program);
+        if (!text || plan.is_one_segment) return false;
+        std::vector<std::uint8_t> bytes(text->begin(), text->end());
+        if (pack_program(bytes) != Packing::Done) return false;
+        write(plan.program, bytes);
+        return true;
     }
 
     void assemble(const CommandLine::Source& source) {

@@ -160,6 +160,7 @@ public:
         const bool is_tiny = is_tiny_ || (command_.target.model == Model::Tiny && !is_windows);
         name_program(is_tiny);
         out_.is_one_segment = is_tiny;
+        if (is_windows && std::exchange(out_.is_packed, false)) warning(4056, "/EXEPACK valid only for real-mode MS-DOS programs; ignored");
 
         std::vector<std::string> d;
         d.push_back(std::string("option quiet, nodefaultlibs, noredefsok, likelink, unusedcomdats") + (is_exact_ ? ", caseexact" : ", nocaseexact") + (translates_ || is_tiny ? "" : ", nofarcalls"));
@@ -285,6 +286,7 @@ private:
         }
         else if (option == "PACKDATA" && !value.empty()) more_.push_back("option packdata=" + std::to_string(number()));
         else if (option == "CODEVIEW" || option == "CO") out_.has_debug_information = true;
+        else if (option == "EXEPACK") out_.is_packed = true;
         else if (option == "DOSSEG") more_.emplace_back("option dosseg");
         else if (option == "NONULLSDOSSEG") zeros_ = false;
         // (x86link knows neither of the two)
@@ -300,7 +302,6 @@ private:
     }
     // Options the program runs without, but whose work is not there afterwards.
     static std::string_view what_is_missing(std::string_view option) {
-        if (option == "EXEPACK") return "the program is not packed";
         if (option == "LINENUMBERS") return "the map has no line numbers";
         if (option == "PMTYPE") return "the program is marked as one for windows";
         return {};
