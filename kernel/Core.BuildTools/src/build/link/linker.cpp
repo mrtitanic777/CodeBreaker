@@ -69,7 +69,7 @@ public:
             else throw Fault(fault::kBadObject, file + " is not an object file");
         }
         Libraries libraries([&](const std::string& name) { return read(name); }, plan.library_folders, plan.is_case_exact);
-        const Program program(std::move(plan), std::move(modules), libraries, [&](int number, const std::string& said) { say(number, said); });
+        Program program(std::move(plan), std::move(modules), libraries, [&](int number, const std::string& said) { say(number, said); });
         const Plan& p = program.plan();
         missing(program);
         if (p.format == Format::Windows) {
@@ -78,13 +78,15 @@ public:
             if (p.start.empty() && std::ranges::none_of(program.modules(), [](const ObjectModule& m) { return m.start.has_value(); })) say(1023, "no starting address found, using 0001:0000");
         }
         if (has_failed_) return;
+        const Bytes stub = this->stub(p);
+        if (is_nt) program.begin_at(first_address(program, stub.size()));
         if (p.map) write(*p.map, as_bytes(map_file(program, p.output, libraries.all())));
         for (const PlannedExport& e : p.exports)                // (LINK 2.50 says nothing of them and leaves them out)
             if (!e.passed_on.empty()) run_.err += std::format("LINK : warning: \"{}\" is passed on to {}; LINK 2.50 leaves such an export out\n", e.name, e.passed_on);
         if (!p.export_list.empty()) write(p.export_list, as_bytes(export_list(exports_of(program))));
         const auto resources = p.resources.empty() ? Bytes() : read(p.resources);
         if (!resources) throw Fault(fault::kNoResource, std::format("cannot open {} : no such file", p.resources));
-        write(p.output, is_nt ? portable_executable(program, stub(p), *resources, static_cast<std::uint32_t>(std::time(nullptr))) : new_executable(program, stub(p), *resources));
+        write(p.output, is_nt ? portable_executable(program, stub, *resources, static_cast<std::uint32_t>(std::time(nullptr))) : new_executable(program, stub, *resources));
     }
 
 private:

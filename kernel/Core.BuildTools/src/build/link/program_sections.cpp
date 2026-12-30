@@ -233,7 +233,7 @@ void Program::make_sections() {
 
     std::vector<CombinedSegment> sorted;
     std::vector<std::size_t> now(segments_.size());
-    std::uint32_t next = plan_.section_alignment;
+    std::uint32_t next = first_address_ = plan_.section_alignment;
     for (const Section& s : all) {
         LoadedSegment l{.name = s.name, .address = next, .section_flags = s.flags, .is_code = (s.flags & kCode) != 0, .is_32 = true};
         for (const std::size_t k : s.combined) {

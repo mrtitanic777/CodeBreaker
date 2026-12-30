@@ -82,6 +82,9 @@ public:
     const std::vector<ObjectModule>& modules() const { return modules_; }
     const std::vector<CombinedSegment>& segments() const { return segments_; }
     const std::vector<LoadedSegment>& loaded() const { return loaded_; }
+    // Where the first of them stands in a program for Windows NT: behind the headers, that may be large.
+    std::uint32_t first_address() const { return first_address_; }
+    void begin_at(std::uint32_t address);
     const std::map<std::string, Symbol>& symbols() const { return symbols_; }
 
     const Symbol* symbol(const std::string& name) const;
@@ -165,7 +168,7 @@ private:
     std::optional<std::size_t> imports_;                // as well
     std::optional<std::size_t> commons_;                // the module of our own that has them
     std::vector<LoadedSegment> loaded_;
-    std::uint32_t stack_size_ = 0;
+    std::uint32_t stack_size_ = 0, first_address_ = 0;
     bool has_stack_ = false;
 };
 

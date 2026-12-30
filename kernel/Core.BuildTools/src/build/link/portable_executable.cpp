@@ -29,6 +29,17 @@ constexpr std::size_t kParts = 16;
 
 constexpr std::uint8_t kStop = 0xCC;                // LINK fills the gaps in code with it
 
+constexpr std::uint32_t kPlaceOfHead = 8;           // the header of the program stands at a multiple of it
+
+// All that stands before the first section, in the file.
+std::uint32_t headers_size(const Plan& plan, std::size_t stub_size, std::size_t sections) {
+    constexpr std::uint32_t kHeads = 0x18 + 0xE0, kSectionHead = 40, kUnit = 0x200;
+    // (LINK 2.50 keeps room for one more section)
+    std::size_t size = up_to(static_cast<std::uint32_t>(stub_size), kPlaceOfHead) + kHeads + kSectionHead * (sections + (plan.is_like_link_32 ? 1 : 0));
+    for (const std::string& c : plan.comments) size += c.size() + 1;
+    return up_to(static_cast<std::uint32_t>(size), plan.alignment == 0 ? kUnit : plan.alignment);
+}
+
 struct Section {
     std::string name;
     std::uint32_t address = 0, size = 0;            // as loaded; the size may be left out, then that in the file counts
@@ -68,7 +79,7 @@ public:
 private:
     static constexpr std::size_t index(Part p) { return static_cast<std::size_t>(p); }
     std::uint32_t next_address() const {
-        if (sections_.empty()) return plan_.section_alignment;
+        if (sections_.empty()) return p_.first_address();
         const Section& last = sections_.back();
         return up_to(last.address + std::max(last.size, static_cast<std::uint32_t>(last.bytes.size())), plan_.section_alignment);
     }
@@ -197,13 +208,12 @@ private:
     }
 
     Bytes file() const {
-        constexpr std::uint32_t kHeads = 0x18 + 0xE0, kSectionHead = 40;
         const std::uint32_t unit = this->unit();
         Bytes out(stub_.begin(), stub_.end());
-        fill_up_to(out, 8);
+        fill_up_to(out, kPlaceOfHead);
         const std::size_t pe = out.size();
         if (pe >= 0x40) put_at(out, 0x3C, static_cast<std::uint32_t>(pe), 4);
-        const std::uint32_t heads_size = up_to(static_cast<std::uint32_t>(pe) + kHeads + kSectionHead * static_cast<std::uint32_t>(sections_.size()), unit);
+        const std::uint32_t heads_size = headers_size(plan_, stub_.size(), sections_.size());
         std::uint32_t code_size = 0, data_size = 0, no_data_size = 0;
         Bytes heads, contents;
         for (const Section& s : sections_) {
@@ -300,6 +310,13 @@ private:
 };
 
 }  // namespace
+
+std::uint32_t first_address(const Program& program, std::size_t stub_size) {
+    const Plan& plan = program.plan();
+    const auto parts = std::ranges::count_if(program.loaded(), [](const LoadedSegment& l) { return l.size != 0; });
+    const std::size_t sections = static_cast<std::size_t>(parts) + !exports_of(program).empty() + !plan.resources.empty() + plan.has_relocations + !plan.description.empty();
+    return up_to(headers_size(plan, stub_size, sections), plan.section_alignment);
+}
 
 Bytes portable_executable(const Program& program, ByteView stub, ByteView resources, std::uint32_t time) { return Writer(program, stub, resources, time).run(); }
 

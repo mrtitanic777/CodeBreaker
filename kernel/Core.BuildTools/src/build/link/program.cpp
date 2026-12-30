@@ -524,11 +524,16 @@ void Program::load() {
         l.combined.push_back(i);
     }
     if (!is_flat()) return;
-    std::uint32_t next = plan_.section_alignment;
+    std::uint32_t next = first_address_ = plan_.section_alignment;
     for (LoadedSegment& l : loaded_) {
         l.address = next;
         next = up_to(next + l.size, plan_.section_alignment);
     }
+}
+
+void Program::begin_at(std::uint32_t address) {
+    for (LoadedSegment& l : loaded_) l.address += address - first_address_;
+    first_address_ = address;
 }
 
 Location Program::location(std::size_t module, std::size_t segment, std::uint32_t offset) const {
