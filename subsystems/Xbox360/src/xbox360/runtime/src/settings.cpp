@@ -81,7 +81,10 @@ namespace
             << "fps_bar = " << (d.frameRateBar ? "true" : "false") << "\n"
             << "; Vertical blanks a second the game is given: 0 = refresh_rate, as on a console; a number; or display = twice\n"
             << "; the monitor's refresh rate. More than 60 can make a game run faster than 60 frames/s, or too fast\n"
-            << "vblank_rate = 0\n\n"
+            << "vblank_rate = 0\n"
+            << "; How the game's drawing is done: auto; host = the graphics card's own depth test and blending wherever they fit,\n"
+            << "; faster in some games, with small differences possible; rov = everything as exactly as the console\n"
+            << "render_path = auto\n\n"
             << "; PC only: your own console's decrypted keyvault (KV.bin, 0x4000 bytes). Packages written to a\n"
             << "; storage device are then signed with your console's key, so your console accepts them. Empty: unsigned\n"
             << "; console_keyvault = C:\\path\\to\\KV.bin\n"
@@ -218,6 +221,12 @@ void LoadSettings(const std::string& directory)
     boolean("fullscreen", s.fullscreen);
     boolean("vsync", s.vsync);
     boolean("fps_bar", s.frameRateBar);
+    if (auto it = values.find("render_path"); it != values.end())
+    {
+        if (it->second != "auto" && it->second != "host" && it->second != "rov")
+            Fatal("console_settings.ini: render_path is auto, host or rov, not {}", it->second);
+        s.renderPath = it->second;
+    }
     if (auto it = values.find("vblank_rate"); it != values.end())
     {
         const char* text = it->second.c_str();

@@ -99,7 +99,7 @@ Set them the same way in the runs you compare.
 | `CB_PLAIN` | flag | Verify lanes: judge plainly, with no searches |
 | `CB_PORT_RULES` | text | Which port rewrite rules are on: a list of rule names, '-name' drops one (all are on by default) |
 | `CB_PROTOTYPES` | flag | Write function prototypes at the top of 16-bit C (on by default; 0 leaves them out) |
-| `CB_RENDER_PATH` | text | Game runtime: 'rov' selects the ROV output-merger path *(game runtime)* |
+| `CB_RENDER_PATH` | text | Game runtime: auto, host or rov, instead of `render_path` in console_settings.ini *(game runtime)* |
 | `CB_SELECTOR_STRUCTS` | flag | Write accesses through a segment selector as structure fields in 16-bit C (on by default; 0 turns it off) |
 | `CB_SEQ` | text | Win16 judge: 'chain' runs the module's other functions for real on both sides, so what one message leaves for the next is carried |
 | `CB_SERVICE` | text | Use the background service: on, off, or auto (the default: use it when it runs) |

@@ -415,7 +415,7 @@ namespace
     {
         auto& mem = guest::g_memory;
         constexpr uint32_t kXgi = 0xFB, kInsufficientBuffer = 0x8007007A;
-        const uint32_t object = Alloc(4), info = Alloc(0x3C), nonce = Alloc(8), users = Alloc(8), slots = Alloc(8), args = Alloc(0x20);
+        const uint32_t object = Alloc(4), info = Alloc(0x3C), nonce = Alloc(8), users = Alloc(8), slots = Alloc(8), args = Alloc(0x40);
         const uint32_t size = Alloc(4), details = Alloc(0x100);
         const auto send = [&](uint32_t message, std::initializer_list<uint32_t> words) {
             uint32_t at = args;
@@ -435,6 +435,20 @@ namespace
                     std::memcmp(mem.Translate(details + 0x38), mem.Translate(info), 0x3C) == 0 &&
                     mem.Read32(details + 0x7C) == details + 0x80 && mem.Read32(details + 0x88) == 0 && mem.Read32(details + 0x8C) == 1,
                 "XSessionGetDetails: slots, nonce, session and member");
+        // Two remote players join too, and the session is registered for arbitration.
+        const uint32_t remote = Alloc(16), results = Alloc(0xE08);
+        mem.Write64(remote, 0x0009000012345678ull);
+        mem.Write64(remote + 8, 0x0009000087654321ull);
+        mem.Write32(slots, 0);
+        t.Check(send(0xB0012, { object, 2, remote, 0, slots }) == 0, "XSessionJoin: two remote players");
+        t.Check(send(0xB001A, { object, 0, mem.Read32(nonce), mem.Read32(nonce + 4), 300, 0x40, results, 0 }) == kInsufficientBuffer,
+                "XSessionArbitrationRegister: a buffer that is too small");
+        t.Check(send(0xB001A, { object, 0, mem.Read32(nonce), mem.Read32(nonce + 4), 300, 0xE08, results, 0 }) == 0 &&
+                    mem.Read32(results) == 3 && mem.Read32(results + 4) == results + 8 && mem.Read32(results + 0x10) == 1 &&
+                    mem.Read32(results + 0x14) == 1 && mem.Read32(results + 0x18) == results + 0x50 &&
+                    mem.Read64(results + 0x50) == mem.Read64(results + 8) && mem.Read64(results + 0x20) == 0x0009000012345678ull &&
+                    mem.Read64(mem.Read32(results + 0x38 + 0x10)) == 0x0009000087654321ull,
+                "XSessionArbitrationRegister: three consoles with a player each");
         t.Check(send(0xB0011, { object }) == 0 && send(0xB001D, { object, size, details }) == 0x80070057,
                 "XSessionDelete: the session is unknown afterwards");
     }

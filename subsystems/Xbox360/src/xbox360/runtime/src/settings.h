@@ -73,6 +73,8 @@ struct ConsoleSettings
     // twice the refresh rate of the window's monitor, so that a title that waits for two of them runs at the monitor's rate.
     // The title is still told refresh_rate, and one that counts blanks as time runs too fast with more of them.
     float vblankRate = 0;
+    // How draws reach the EDRAM (gpu/renderer.cpp): "auto", "host" (host render targets for all they can do) or "rov".
+    std::string renderPath = "auto";
 
     // The user's own console's decrypted keyvault (0x4000 bytes): CON packages the runtime writes are signed with
     // its key (kernel/stfs_mount.h), so a stock console accepts them. Empty: written unsigned. Read in place, never

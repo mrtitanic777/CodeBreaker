@@ -343,6 +343,13 @@ namespace gpu::ucode
                 }
                 if (alu.vectorDestRelative())
                     c.Error("relative vector destination while exporting");
+                if (alu.vectorDest() == 32 && alu.vectorMask())
+                {
+                    const int last = int(VectorOperandCount(alu.vectorOp())); // mad eA, index, (0, 1, 0, 0), stream
+                    const uint32_t stream = alu.isTemp(last) || alu.constantRelative(last) ? Analysis::kUnknownStream : alu.reg(last);
+                    if (std::find(c.analysis.exportStreams.begin(), c.analysis.exportStreams.end(), stream) == c.analysis.exportStreams.end())
+                        c.analysis.exportStreams.push_back(stream);
+                }
                 std::string vectorMask = ".", scalarMask = ".";
                 for (uint32_t i = 0; i < 4; i++)
                 {

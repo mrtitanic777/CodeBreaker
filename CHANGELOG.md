@@ -17,6 +17,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Converted Xbox 360 games: a settings panel in the window** (2026-12-30, issues 6 to 8 and 10). F2, or BACK and START held together, opens it: vsync, a bar with the frame rate (F3), full screen
   (F11). Each change is kept. `vblank_rate` in `console_settings.ini` lets a game run faster than 60 frames a second. The program waits less for the graphics card, and `CB_FAULT_DUMP`,
   `CB_GPU_TRACE_CONSTANTS` and `CB_CORES` are new switches. A game converted before only has to be built again.
+- **Converted Xbox 360 games: shaders that write to memory** (2026-12-30, issue 12). Unreal Engine 3 moves its textures that way, and they came out scrambled. Every format is written; what
+  a pixel shader writes is still left out, and said in the log. `render_path = host` in `console_settings.ini` can make games that use the 24-bit depth buffer a lot faster. A game converted
+  before only has to be built again.
+- **Converted Xbox 360 games: `XSessionArbitrationRegister` answers** (2026-12-30, issue 17): a match with ranking found random memory instead of its players.
 - **Converted Xbox 360 games: `GetFileInformationByHandle` and `SetThreadPriorityBoost` work** (2026-12-30).
 
 ## 4.0.2 — 2026-12-30

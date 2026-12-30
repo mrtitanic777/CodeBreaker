@@ -292,8 +292,8 @@ namespace gpu
         }
         std::vector<uint8_t> bytecode;
         std::string errors;
-        const char* target = shader.stage != ucode::Stage::kVertex ? "ps_5_1" : options.domain ? "ds_5_1" : "vs_5_1";
-        const std::string name = std::format("{}_{:016X}", ucode::StageName(shader.stage), shader.hash);
+        const char* target = shader.stage != ucode::Stage::kVertex ? "ps_5_1" : options.memoryExport ? "cs_5_1" : options.domain ? "ds_5_1" : "vs_5_1";
+        const std::string name = std::format("{}_{:016X}{}", ucode::StageName(shader.stage), shader.hash, options.memoryExport ? "_export" : "");
         const bool ok = CompileHlsl(translated.hlsl, target, name.c_str(), bytecode, errors);
         if (!ok || !DumpDirectory().empty())
         {

@@ -106,7 +106,7 @@ front-buffer format (shown as `k_8_8_8_8`). `CB_GPU_STRICT=1` stops there instea
 | Textures | Implemented: 2D `k_8`, `k_8_8`, `k_8_8_8_8`, `k_16_16`, packed 16-bit, DXT, `k_24_8`, float formats. Others (such as `k_2_10_10_10`, `k_10_11_11`, newer block formats) sample a magenta placeholder |
 | Resolves | 3D destinations, formats below or above 32 bits a pixel, float packs, some endian modes |
 | Present | Front-buffer formats other than `k_8_8_8_8` and `k_2_10_10_10` |
-| Draws | Some primitive types and tessellation modes, memexport, some vertex textures, a few PM4 packets |
+| Draws | Some primitive types and tessellation modes, memory export from pixel shaders and tessellated ones, some vertex textures, a few PM4 packets |
 | Audio | Uncommon system-UI sound formats; XMA edge cases only checked locally against the SDK's decoder. Some games' WMA Pro streams do not decode |
 | Input | Kinect, chatpad, guitars and other peripherals are reported absent |
 | LIVE | Offline unless you name a server (`liveServer` in `console_settings.ini`); no server ships |
@@ -119,7 +119,8 @@ rounding).
 The window's own settings are in a panel: F2, or BACK and START held together for half a second. It has vsync, a bar with the frame
 rate (F3) and full screen (F11), and saves each change in `console_settings.ini`. `vblank_rate` in that file gives the game more
 vertical blanks than a console's 60 a second (a number, or `display`: twice the monitor's rate); some games then run faster than 60
-frames a second, others too fast.
+frames a second, others too fast. `render_path = host` draws with the graphics card's own depth test and blending wherever they fit:
+faster in games that use the 24-bit depth buffer a lot, with small differences possible.
 
 ### 2.3 Running with nothing of Microsoft's
 
