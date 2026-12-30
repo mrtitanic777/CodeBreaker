@@ -126,12 +126,32 @@ std::filesystem::path choose_runtime(const std::optional<std::filesystem::path>&
 
 struct BuildResult {
     bool ok = false;
+    bool no_tools = false;                  // nothing was compiled: what it needs (Visual Studio, clang-cl) is not on this computer
+    std::string why;                        // not ok: the script's reason, a sentence; empty when it gave none
+    std::string first_error;                // the first error line of the output; empty when it has none
     std::vector<std::string> tail;          // the error lines (else the last lines) of the build's output, 12 at most
     std::chrono::milliseconds elapsed{0};   // how long the build took
     std::chrono::milliseconds cpu{0};       // the CPU time its compilers and linker took (0 where the platform does not say)
 };
 // Runs Build-<name>.bat with at most `jobs` compiles at once; the whole output goes to reports/build.log.
 BuildResult build(const std::filesystem::path& out_dir, std::string_view name, unsigned jobs = 4);
+// The same for someone who watches: `on_line` gets each line as it is printed, and an empty one a few times a second while nothing is. What it
+// throws (a person cancelled) ends the build and everything it started. (`cpu` stays 0.)
+using OnLine = std::function<void(std::string_view line)>;
+BuildResult build(const std::filesystem::path& out_dir, std::string_view name, unsigned jobs, const OnLine& on_line);
+
+// How far a build is, read from Ninja's "[12/345] ..." lines. The runtime's own build runs inside the title's and counts for itself: its lines
+// give a detail and do not move the title's count.
+class BuildProgress {
+public:
+    // -> whether `line` said something new
+    bool read(std::string_view line);
+    std::size_t done = 0, total = 0;        // of the title's build
+    std::string detail;                     // what is being compiled, for a person
+
+private:
+    bool runtime_seen_ = false;             // the runtime's build has begun: another total is its own
+};
 
 struct CheckResult {
     std::size_t frames = 0;                 // the highest frame the GPU reported presenting

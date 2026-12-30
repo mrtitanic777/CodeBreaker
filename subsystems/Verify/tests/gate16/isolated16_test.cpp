@@ -575,3 +575,45 @@ CB_TEST("verify.isolated16.an_input_as_a_verdict_names_it", [] {
     v.vary = 7;   // (told by its seed, not by the 64 KB behind its pointers)
     CB_CHECK_EQ(gate_input_text(v), "varied 7, args 10 20 ffff 4");
 });
+
+// A loop of ours with no end, or one that only takes longer than a run may: the first passed, its run cut off with nothing done differently (SETUPX's 25:0838, where
+// Setup of Windows 95 hung).
+CB_TEST("verify.isolated16.a_loop_with_no_end_is_not_the_same", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, const Bytes& body) {
+        // push bp / mov bp, sp / push si / the body / mov ax, result / pop si / leave / retf 4
+        Bytes code{0x55, 0x8B, 0xEC, 0x56};
+        code.insert(code.end(), body.begin(), body.end());
+        const Bytes leave{0x5E, 0xC9, 0xCA, 0x04, 0x00};
+        code.insert(code.end(), leave.begin(), leave.end());
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _text\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", {0xB9, 0x04, 0, 0xE2, 0xFE, 0xB8, 0x07, 0});   // mov cx, 4 / loop $ / mov ax, 7
+    const auto beside = [&](const sfs::path& retail, const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        options.tables->funcs.insert_or_assign("text", IsolatedTables::Function{4, true});
+        options.tables->place["text"] = {4, 0x13A};
+        return gate.check(retail, ours.parent_path(), {"text"}, options).at(0);
+    };
+    const auto judge = [&](const sfs::path& ours) { return beside(original, ours); };
+    CB_CHECK(judge(original).verdict == store::Verdict::Equivalent);
+    const Isolated16Answer endless = judge(module_of("endless", {0xEB, 0xFE, 0x90, 0xB8, 0x07, 0}));   // jmp $
+    // (nor where the original faults: mov ax, 1234h / mov es, ax)
+    const sfs::path faulting = module_of("faulting", {0xB8, 0x34, 0x12, 0x8E, 0xC0, 0x90});
+    CB_CHECK(beside(faulting, w.dir.path() / "endless" / "lz.dll").why.ends_with("ends: original fault, ours never"));
+    CB_CHECK(endless.verdict == store::Verdict::Divergent);
+    CB_CHECK(endless.why.ends_with("ends: original ret, ours never"));
+    CB_CHECK(judge(module_of("longer", {0xB9, 0, 0, 0xE2, 0xFE, 0xB8, 0x07, 0})).verdict == store::Verdict::Equivalent);      // mov cx, 0: 65,536 rounds
+    CB_CHECK(judge(module_of("longer_wrong", {0xB9, 0, 0, 0xE2, 0xFE, 0xB8, 0x08, 0})).verdict == store::Verdict::Divergent);
+});

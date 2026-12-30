@@ -430,8 +430,9 @@ CB_TEST("verify.win32.c_that_reads_what_nothing_gave_is_not_the_same", [] {
     Win32Lane::Services services{.lifters = &lifters};
     services.tracer.resolve = [](std::string_view name) { return stdfs::path(std::string(name)); };
     const Win32Lane::Context context(services, original);
-    const auto judged = [&](const std::filesystem::path& rebuilt) {
+    const auto judged = [&](const std::filesystem::path& rebuilt, Win32Lane::Result result = Win32Lane::Result::Word) {
         Win32Lane::Item item;
+        item.result = result;
         item.key = std::format("{:x}", at), item.va = at, item.dll = rebuilt, item.entry = at;
         return Win32Lane::judge_function(context, item);
     };
@@ -441,6 +442,13 @@ CB_TEST("verify.win32.c_that_reads_what_nothing_gave_is_not_the_same", [] {
     const cb::store::Judgement reads = judged(with("reads.dll", {0x8B, 0x44, 0x24, 0xE0, 0xC3}));   // mov eax, [esp-20h]; ret
     CB_CHECK(reads.verdict == cb::store::Verdict::Divergent);
     CB_CHECK_EQ(reads.reason, std::string("reads-what-nothing-gave"));
+    // C that gives nothing back where the original gives 0: a limit of the verdict, and wrong where a caller reads it
+    const cb::store::Judgement nothing = judged(with("other.dll", {0xB8, 0x07, 0x00, 0x00, 0x00, 0xC3}), Win32Lane::Result::Nothing);   // mov eax, 7; ret
+    CB_CHECK(nothing.verdict == cb::store::Verdict::Equivalent || nothing.verdict == cb::store::Verdict::Consistent);
+    CB_CHECK(std::ranges::find(nothing.limits, std::string(Win32Lane::kLeaves)) != nothing.limits.end());
+    const cb::store::Judgement lost = judged(with("same.dll", {0x33, 0xC0, 0xC3}), Win32Lane::Result::Lost);
+    CB_CHECK(lost.verdict == cb::store::Verdict::Divergent);
+    CB_CHECK_EQ(lost.reason, std::string("result-lost"));
 });
 
 // A call that is sent to the original's function gets there with nothing of the caller's in EAX (KERNEL32's bff7426d gives back the EAX it was called with).
@@ -496,7 +504,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 64 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 65 compare "));
     CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 0 0 0 0 ret 0]") != std::string::npos);

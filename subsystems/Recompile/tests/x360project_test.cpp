@@ -331,6 +331,7 @@ CB_TEST("recompile.x360project.build_reports_errors_first", [] {
     const BuildResult bad = build(dir.path(), "t", 3);
     CB_CHECK(!bad.ok);
     CB_CHECK((bad.tail == std::vector<std::string>{"a.cpp(3): error C2065: x"}));
+    CB_CHECK_EQ(bad.first_error, "a.cpp(3): error C2065: x");
     CB_CHECK(has(fs::read_text(dir.path() / "reports" / "build.log"), "jobs=3\ncompiling\na.cpp(3): error C2065: x"));
     std::string many = "@echo off\r\n";
     for (int i = 0; i < 20; ++i) many += "echo line " + std::to_string(i) + "\r\n";
@@ -339,6 +340,39 @@ CB_TEST("recompile.x360project.build_reports_errors_first", [] {
     CB_CHECK(good.ok);
     CB_CHECK_EQ(good.tail.size(), 12u);        // no errors: the last twelve lines
     CB_CHECK_EQ(good.tail.back(), "line 19");
+});
+
+CB_TEST("recompile.x360project.a_watched_build_gives_its_lines_and_stops_when_told", [] {
+    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files and Windows programs");
+    fs::ScopedTempDir dir{"cbbuild"};
+    fs::write_text(dir.path() / "Build-t.bat", "@echo off\r\necho [1/2] a\r\necho.\r\necho NOT BUILT: t is not ready to run.\r\necho No compiler here.\r\nexit /b 2\r\n");
+    std::vector<std::string> lines;
+    const BuildResult none = build(dir.path(), "t", 2, [&](std::string_view line) {
+        if (!line.empty()) lines.emplace_back(line);
+    });
+    CB_CHECK(!none.ok && none.no_tools);
+    CB_CHECK_EQ(none.why, "No compiler here.");
+    CB_CHECK(none.first_error.empty());
+    CB_CHECK((lines == std::vector<std::string>{"[1/2] a", "NOT BUILT: t is not ready to run.", "No compiler here."}));
+    // a build that prints nothing for a minute ends at once when the watcher throws
+    fs::write_text(dir.path() / "Build-u.bat", "@echo off\r\nping -n 60 127.0.0.1 >nul\r\n");
+    const auto began = std::chrono::steady_clock::now();
+    CB_CHECK_THROWS_AS(std::runtime_error, (void)build(dir.path(), "u", 2, [](std::string_view) { throw std::runtime_error("stop"); }));
+    CB_CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(20));
+});
+
+CB_TEST("recompile.x360project.the_runtimes_own_build_does_not_move_the_games_count", [] {
+    BuildProgress p;
+    CB_CHECK(!p.read("-- Configuring done"));
+    CB_CHECK(!p.read("[ 42%] Building"));
+    CB_CHECK(p.read("[0/2] Re-checking globbed directories..."));
+    CB_CHECK(p.read("[1/60] The shared Xbox 360 runtime (C:/x)"));
+    CB_CHECK(p.read("[140/150] Building CXX object kernel.obj"));
+    CB_CHECK(p.done == 1 && p.total == 60);
+    CB_CHECK_EQ(p.detail, "the Xbox 360 runtime, 140 of 150 (once for all games)");
+    CB_CHECK(p.read("[30/60] Building CXX object ppc_1.obj"));
+    CB_CHECK(p.done == 30 && p.total == 60);
+    CB_CHECK_EQ(p.detail, "30 of 60");
 });
 
 CB_TEST("recompile.x360project.the_log_says_how_far_the_title_got", [] {

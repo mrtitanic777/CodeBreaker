@@ -336,6 +336,7 @@ CB_TEST("front_cplusplus.lowering.functions_apart_in_32_bits", [] {
         std::string all;
         for (std::size_t i = 0, table = dword(8); i < dword(12); i += 1 + byte(table + i * kSymbol + kMore)) {
             const std::size_t at = table + i * kSymbol, section = byte(at + kPlace);
+            if (b.compare(at, 8, ".debug$F") == 0) continue;      // (the record of its frame, for a debugger)
             if (byte(at + kStorage) != kStatic || byte(at + kMore) != 1 || section == 0 || section > byte(2)) continue;
             if ((dword(kHeader + (section - 1) * kSection + kMarks) & kComdat) != 0)
                 all += std::to_string(byte(at + kSymbol + kSelection));
