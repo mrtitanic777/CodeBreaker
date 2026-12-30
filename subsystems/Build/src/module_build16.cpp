@@ -1129,6 +1129,31 @@ private:
 
 }  // namespace
 
+std::vector<std::string> internal::data_segment_lines(const Segments& segs, const formats::ne::Header& header) {
+    const auto options = [](std::uint32_t flags) {
+        std::vector<std::string> out;
+        for (const SegmentOption& o : kSegmentOptions) {
+            const char* pick = (flags & o.bit) ? o.set : o.clear;
+            if (*pick != 0) out.push_back(pick);
+        }
+        return text::join(out, " ");
+    };
+    constexpr std::uint16_t kLibrary = 0x8000, kDataMask = 3, kSingleData = 1;
+    std::vector<std::string> lines;
+    // (a program's is MULTIPLE where nothing is said; SUWIN's is SINGLE)
+    if (!(header.flags & kLibrary) && (header.flags & kDataMask) == kSingleData) lines.push_back("option oneautodata");
+    for (const auto& [n, sg] : segs) {
+        if (!sg.is_data()) continue;
+        const std::string how = options(sg.flags);
+        // The automatic one is a group, and one part that is fixed makes all of it fixed: every class in it is named, CONST too, which is empty.
+        if (n == header.autodata_segment)
+            for (const char* part : {"BEGDATA", "DATA", "BSS", "CONST", "STACK"}) lines.push_back(std::format("segment class '{}' {}", part, how));
+        else
+            lines.push_back(std::format("segment 'CODEBREAKER_SEGMENT_{}' {}", n, how));
+    }
+    return lines;
+}
+
 namespace {
 
 // The module's source form (build/source_form.hpp), from what this build linked: <folder>/source. The names it writes are the symbol tables'
@@ -1525,13 +1550,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     // segments by number, never through the entry table, and Windows 1 moves a moveable segment under a far call made that way (USER's
     // MSTOTICS calling __U4D hung at the MS-DOS Executive)
     if (c.ne.header().linker_version < 5) lines.push_back("segment class 'CODE' fixed preload");
-    if (const auto auto_seg = c.segs.find(c.autodata); auto_seg != c.segs.end()) {   // the data segment, loaded as the original's
-        const std::uint32_t flags = auto_seg->second.flags;
-        std::vector<std::string> how;
-        for (int i = 0; i < 2; ++i) how.push_back((flags & kSegmentOptions[i].bit) ? kSegmentOptions[i].set : kSegmentOptions[i].clear);
-        lines.push_back("segment class 'DATA' " + text::join(how, " "));
-        lines.push_back("segment class 'BSS' " + text::join(how, " "));
-    }
+    for (std::string& line : data_segment_lines(c.segs, c.ne.header())) lines.push_back(std::move(line));
     // the original's DOS part (its stub -- KRNL386's is its real-mode start, which finds the NE header by its own length and runs from the whole file
     // DOS loads)
     if (const auto stub = write_dos_stub(original, folder)) {
@@ -1845,9 +1864,11 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         for (const auto& [name, published] : b.publics) symbols.insert(published.symbol);
         const std::vector<std::string> names = names_without_place(read_text_lossy(folder / "m.map"), symbols);
         if (!names.empty()) b.left_out.push_back(std::format("A PLACE FOR {} OF ITS NAMES (0000:0000 in the image): {}", names.size(), text::join(names, ", ")));
-        const std::vector<std::string> numbers = numbers_of_moved(b.kept_numbers, read_text_lossy(folder / "m.map"));
-        if (!numbers.empty()) b.left_out.push_back(std::format("THE NEW PLACE OF THE FUNCTION IN {} FAR ADDRESSES KEPT AS NUMBERS: {}", numbers.size(), text::join(numbers, ", ")));
     }
+    std::error_code map_error;
+    b.moved_numbers.clear();   // (a module is made in rounds: the last one's count)
+    if (image && !b.kept_numbers.empty() && stdfs::is_regular_file(folder / "m.map", map_error))
+        b.moved_numbers = numbers_of_moved(b.kept_numbers, read_text_lossy(folder / "m.map"));
     if (image && b.data_error.empty()) {   // is the data where the code expects it?
         std::string map_text;
         std::error_code ec;

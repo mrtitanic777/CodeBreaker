@@ -69,7 +69,7 @@ private:
         }
         return b.live_out.has(r) ? std::nullopt : end;
     }
-    static bool is_shift_by(const Ins& i, Reg r) { return (i.op == Mop::Shl || i.op == Mop::Shr || i.op == Mop::Sar) && i.b.is_register() && i.b.reg == r; }
+    static bool is_shift_by(const Ins& i, Reg r) { return is_shift(i.op) && i.b.is_register() && i.b.reg == r; }
 
     bool is_free(const Block& b, std::size_t at, std::size_t end, Reg r) const {
         RegisterSet live = b.live_out;

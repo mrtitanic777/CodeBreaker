@@ -50,6 +50,11 @@ void mt_write(const std::filesystem::path& p, const Bytes& bytes) { fs::write_fi
 
 }  // namespace
 
+CB_TEST("build.module.a_far_address_kept_as_a_number_is_right_only_while_its_function_is_there", [] {
+    const std::vector<Built::KeptNumber> kept{{"1:0004 to 6:0000", "_sub_6_0000", 6, 0}, {"1:0014 to 6:0010", "_sub_6_0010", 6, 0x10}};
+    CB_CHECK(internal::numbers_of_moved(kept, "0006:70ec*      _sub_6_0000\n0006:0010       _sub_6_0010\n") == std::vector<std::string>{"1:0004 to 6:0000"});
+});
+
 CB_TEST("build.module.name_function_pointer_stores_writes_the_two_words_as_the_functions_address", [] {
     const auto lookup = [](std::uint64_t va) -> std::optional<std::string> {
         if (va == 0x10481587) return "BEAR306";
@@ -283,6 +288,28 @@ CB_TEST("build.module.a_name_without_a_place_is_told", [] {
     const std::vector<std::string> names = internal::names_without_place(map, {"_sub_2_6801", "_sub_2_0000"});
     const std::vector<std::string> expected{"_sub_2_6801", "_codebreaker_code_6"};
     CB_CHECK(names == expected);
+});
+
+CB_TEST("build.module.the_data_segments_are_loaded_as_the_originals", [] {
+    internal::Segments segs;
+    segs[1].flags = 0x1C50;   // code: not told here
+    segs[2].flags = 0x0C71;
+    segs[3].flags = 0x0D01;
+    formats::ne::Header header;
+    header.autodata_segment = 3;
+    header.flags = 0x0301;
+    const std::vector<std::string> expected{"option oneautodata",
+                                            "segment 'CODEBREAKER_SEGMENT_2' preload moveable shared",
+                                            "segment class 'BEGDATA' loadoncall fixed nonshared",
+                                            "segment class 'DATA' loadoncall fixed nonshared",
+                                            "segment class 'BSS' loadoncall fixed nonshared",
+                                            "segment class 'CONST' loadoncall fixed nonshared",
+                                            "segment class 'STACK' loadoncall fixed nonshared"};
+    CB_CHECK(internal::data_segment_lines(segs, header) == expected);
+    header.flags = 0x0302;
+    CB_CHECK_EQ(internal::data_segment_lines(segs, header).size(), expected.size() - 1);
+    header.flags = 0x8301;   // a library's is single without a word
+    CB_CHECK_EQ(internal::data_segment_lines(segs, header).size(), expected.size() - 1);
 });
 
 CB_TEST("build.module.the_data_of_a_code_segment_is_laid_out_as_the_original_has_it", [] {

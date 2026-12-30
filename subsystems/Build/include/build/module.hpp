@@ -71,6 +71,7 @@
 
 #include "decompile/origin.hpp"
 #include "decompile/data.hpp"
+#include "build/calls_compared.hpp"
 #include "build/definitions.hpp"
 #include "build/functions.hpp"
 #include "build/resources.hpp"
@@ -138,6 +139,7 @@ struct Built {
     std::vector<std::string> absent;                   // called, but nothing reconstructed: stand-ins too
     OrderedMap<std::string, std::string> assembled;    // {function: why} rejected C, written as its own instructions
     OrderedMap<std::string, std::string> refused;      // {function: why} every one whose C the compiler rejected, whatever stands in its place
+    std::size_t assembled_cleanups = 0;                // of these, the compiler's own: they clean up after a C++ exception, and nobody wrote them
     OrderedMap<std::string, std::string> assembly_refused;   // why a rejected function could not be
     std::vector<std::string> undefined;                // left unresolved in the image
     std::shared_ptr<const decompile::data::Data> data;
@@ -165,6 +167,7 @@ struct Built {
     std::vector<CodeDataSegment> code_data;
     std::vector<Dispute> disputes;
     std::optional<std::string> contract_error;         // the call-contract check failed
+    calls_compared::Compared calls;                    // 16-bit: what its functions from C can call, read beside the original's
     std::optional<std::string> gate_error;             // the gate could not run some functions
     std::vector<core16::SegOff> hidden;                // functions the description does not have
     std::vector<std::string> lead_ins;                 // 16-bit: object stems linked first into their segment, in order
@@ -182,6 +185,7 @@ struct Built {
         std::uint32_t segment = 0, offset = 0;
     };
     std::vector<KeptNumber> kept_numbers;
+    std::vector<std::string> moved_numbers;   // those of them whose function is elsewhere in the image: they go to whatever stands there now
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> mid_entries;   // 16-bit: (segment, offset) entered mid-run -> its label
     OrderedMap<std::string, std::string> resident_overflow;   // {function: why its C finds no room: below where a segment is cut, or in its 64K}
     std::vector<FrameFit> frame_fit;

@@ -7,6 +7,9 @@
 
 namespace cb::app::window::ui {
 
+constexpr const char* kWwPictureCompiled =
+    "Compiled: yes, build/lz32.dll. Ready to run: it is the original byte for byte. It needs the files the original has beside it (DLLs, data).";
+
 namespace {
 
 // The sample the Board states draw: six thousand made-up cards (the screenshot shows no one's own files), some converted, one failed.
@@ -260,6 +263,7 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
         m.file_name = "lz32.dll";
         m.output_path = "C:\\CodeBreaker\\Converted\\lz32";   // (a sample: the screenshot shows no one's own folders)
         m.done_note = "12 files written.";
+        m.done_compiled = kWwPictureCompiled;
         m.status_text = "Done";
     } else if (state == "unsupported") {
         m.view = View::Unsupported;
@@ -297,6 +301,7 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
         m.done_file_name = "lz32.dll";
         m.output_path = "C:\\CodeBreaker\\Converted\\lz32";
         m.done_note = "12 files written.";
+        m.done_compiled = kWwPictureCompiled;
         m.status_text = "Done";
         m.preview_files = {{"lz32.c", false}, {"lz32.asm", false}, {"lz32.inc", false}, {"lz32.def", false}, {"lz32.rc", false}, {"build.cmd", true}};
         m.preview_lines = {"/* lz32.dll -- decompiled by CodeBreaker */",
@@ -333,6 +338,7 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
         m.done_file_name = "lz32.dll";
         m.output_path = "C:\\CodeBreaker\\Converted\\lz32";
         m.done_note = "12 files written.";
+        m.done_compiled = kWwPictureCompiled;
         m.status_text = "Done";
         m.hot = Control::OutputBox;
         m.drag_out = true;
@@ -343,6 +349,7 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
         m.done_file_name = "lz32.dll";
         m.output_path = "C:\\CodeBreaker\\Converted\\lz32";
         m.done_note = "12 files written.";
+        m.done_compiled = kWwPictureCompiled;
         m.status_text = "Done";
         m.preview_files = {{"lz32.c", false}, {"lz32.asm", false}, {"lz32.inc", false}, {"lz32.def", false}, {"lz32.rc", false}, {"build.cmd", true}};
         const char* names[] = {"LZStart", "LZInit", "LZOpenFileA", "LZSeek", "LZRead", "LZCopy", "LZClose", "CopyLZFile", "GetExpandedNameA", "lz_decode_block", "lz_fill_buffer"};

@@ -41,6 +41,11 @@ enum class Op : std::uint8_t {
     Update,           // at the address a: itself `binary` b, worked out as `wide`. Its value is the new one, or the old one with `old_value`
     Negate, Complement, Not,
     Add, Sub, Mul, Div, Mod, And, Or, Xor, Shl, Shr,   // both sides of `type`; a shift's b is a U32
+    Absolute,         // a without its sign, an I32
+    RotateLeft, RotateRight,    // the 32 bits of a moved round by b places, a U32
+    Length,           // how many bytes from the address a on are not 0, and one more: a U32
+    CompareStrings,   // of the texts at a and b: -1, 0 or 1
+    CompareBytes,     // of c bytes at a and b: -1, 0 or 1; `in_fours`: only whether it is 0 counts
     Compare,          // a `relation` b, both of one type: 0 or 1
     AndAnd, OrOr,
     Choose,           // a ? b : c

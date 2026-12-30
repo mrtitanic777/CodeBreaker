@@ -14,6 +14,8 @@
 #include "emulate/emulator.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
@@ -49,7 +51,7 @@ constexpr std::uint32_t kSleepSlot = kBase + 0x2050;       // the import address
 
 // The functions of the module, as offsets in its code section.
 constexpr std::uint32_t kAdd = 0x00, kSleepy = 0x20, kLoop = 0x50, kInvalid = 0x70, kClobber = 0x90, kReadMem = 0xB0, kCaller = 0x100,
-                        kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0, kLeft = 0xC8, kRemovedLater = 0x1E0, kPopped = 0x1F4;
+                        kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0, kLeft = 0xC8, kRemovedLater = 0x1E0, kPopped = 0x1F4, kBackward = 0x170;
 
 // The code section of the main module.
 Bytes emu_main_text() {
@@ -85,6 +87,8 @@ Bytes emu_main_text() {
     emu_place(t, kLeft, {0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0xC3});
     emu_place(t, kRemovedLater, {0x6A, 0x02, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8D, 0x44, 0x24, 0x08, 0x83, 0xC4, 0x08, 0xC3});
     emu_place(t, kPopped, {0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0xC3});
+    // writes `xor eax,eax ; jz -46h` 10h bytes into the page at 0 and goes there: the jump is to FFFFFFCEh
+    emu_place(t, kBackward, {0x55, 0x8B, 0xEC, 0xC7, 0x05, 0x10, 0x00, 0x00, 0x00, 0x31, 0xC0, 0x74, 0xBA, 0x6A, 0x10, 0xC3});
     return t;
 }
 
@@ -399,6 +403,18 @@ CB_TEST("emulate.emulator.what_a_caller_takes_off_later_is_not_taken_off_twice",
         const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, o);
         CB_CHECK(t.exit == Exit::Returned);
         CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
+    }
+});
+
+// Unicorn resizes a table of its own at most every 100 ms: a jump back past address 0 crashed it when that happened in the middle of one.
+CB_TEST("emulate.emulator.a_jump_back_past_address_0_ends_the_run_whenever_it_comes", [] {
+    Modules mods;
+    Tracer tracer(mods.environment());
+    for (int i = 0; i < 6; ++i) {
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{kBackward}});
+        CB_CHECK(t.exit == Exit::Faulted);
+        CB_CHECK_EQ(t.fault, std::string("Invalid memory fetch (UC_ERR_FETCH_UNMAPPED)"));
+        std::this_thread::sleep_for(std::chrono::milliseconds(110));
     }
 });
 

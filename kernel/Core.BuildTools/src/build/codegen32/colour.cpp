@@ -78,7 +78,7 @@ private:
                 if (ins.size == 1)
                     for (const Operand* o : {&ins.a, &ins.b})
                         if (o->is_register() && !(o == &ins.a && (ins.op == Mop::MovZero || ins.op == Mop::MovSign)) && !(ins.op == Mop::Mov && ins.a.is_register() && ins.b.is_register())
-                            && !(o == &ins.b && (ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar))) needs_byte_[o->reg] = true;
+                            && !(o == &ins.b && is_shift(ins.op))) needs_byte_[o->reg] = true;
             }
         }
         // (what is there from the start is written by nothing)

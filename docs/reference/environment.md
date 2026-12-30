@@ -99,7 +99,7 @@ Set them the same way in the runs you compare.
 | `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
-| `CB_OWN_FRONT` | flag | 16-bit and 32-bit builds: the functions' C is read by WinCompiler's own front end, and compiled by its own generators; resources go through its own resource compiler, and 16-bit builds also use its own assembler (docs/development/own-compiler.md) |
+| `CB_OWN_FRONT` | flag | module builds: WinCompiler's own front end and generators compile the functions' C; its own resource compiler makes the resources, and in 16 bits its own assembler the rest (docs/development/own-compiler.md) |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
 | `CB_PCODE_EXCEPT` | text | Xbox 360 recompile (xenon-recompile): do not translate these PowerPC mnemonics (comma-separated) |
@@ -269,6 +269,7 @@ Logs, traces, dumps and kept scratch files.
 | `CB_L2CC_MEASURE` | flag | Keep the C written by the L2 C compiler check, to measure it |
 | `CB_LANE_KIT_TRACE` | flag | Trace the lane kit's argument-count lookups |
 | `CB_LOG` | text | Log level (error, warn, info, debug, trace); the game runtime: the log file |
+| `CB_LOG_FILE` | path | The file CodeBreaker records its runs in (default: codebreaker.log in the state folder); 0 keeps none |
 | `CB_LOG_TIME` | flag | Put a time on every log line |
 | `CB_MEMORY_DUMP` | text | Game runtime: dump guest memory (address:size) *(game runtime)* |
 | `CB_NET_DEBUG` | flag | Game runtime: log network traffic *(game runtime)* |
