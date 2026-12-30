@@ -581,7 +581,7 @@ struct KnowledgeParts {
     knowledge::Knowledge* base;
 
     KnowledgeParts(const base::Corpus& corpus, knowledge::Knowledge& kb)
-        : win32(symbols::win32_memory(kb)),
+        : win32(symbols::win32_memory(kb, win16_scope(corpus))),
           win16(symbols::win16_memory(kb, win16_scope(corpus))),
           modules(std::make_shared<CorpusModules>(corpus)),
           ordinals(*modules, shipped_tables(kb), [&kb](std::string_view name) { return symbols::spelling(kb, name); }),

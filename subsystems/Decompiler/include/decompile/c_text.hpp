@@ -280,6 +280,9 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
 // A 32-bit function's C without the upper halves of what its caller had in EBX, ESI and EDI: `mov si, ax / push esi` pushes a short, and what is above it
 // is nobody's. They are written as 0; the name they came from goes when nothing else reads it.
 std::string without_leftover_halves(std::string text);
+// ... with what it reads through FS (the thread's block, the processor's in the kernel) read by the header's helpers: `fs_dword(0x18)` for
+// `*(int4 *)(unaff_FS_OFFSET + 0x18)`, which read a variable nobody gave. A store, and the chain of exception frames at FS:0, stay as they were.
+std::string with_fs_reads(std::string text);
 // The same from what the decompiler already made of them.
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, Decompiled made);
 

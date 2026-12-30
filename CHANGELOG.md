@@ -11,6 +11,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   `print_format`, `do_CreateFile_ReadFile`, `WinMain_part2`) and no longer `sub_4019CB`; a comment over it says the name is made up, from what, and where the function is. This needs no
   symbols, SDK or DDK. Variables have names, texts stand where they are used, parameters have Windows' types (`HWND hWnd`), and the program's tables are in a new file, `<program>_data.c`.
   The headers of the Windows NT 4 SDK and DDK are read when they are in the `reference` folder.
+- **A Windows version's programs are decompiled with its own DLLs' argument sizes** (2026-12-30). The size of a DLL function's arguments, once read, was used for
+  every Windows: Windows 95's `RtlAllocateHeap` takes 8 bytes and Windows NT 4's 12, so NT 4's programs asked for memory without saying how much.
+- **C reads the thread's block through FS** (2026-12-30): `fs_dword(0x18)`, a helper in the program's header, where it read a variable nobody had set (261 programs of Windows NT 4).
+  WSHNETBS.DLL's C, built with Visual C++ 4.0, now answers as the original does in 20,200 calls.
 - **A C++ program with a very long expression no longer ends CodeBreaker** (2026-12-30). CRTDLL, MSVCRT and MSVCRT20 of Windows NT 4 did (exception 0xC00000FD).
 - **Judge.exe has no decompiler in it again** (2026-12-30). Decompiling whole folders had brought it in two days before.
 - **Windows 95: NetMeeting's 16-bit programs find the end of their lists** (2026-12-30). The offset of a place in another segment, compared with a near pointer in 16-bit C, never matched, and a
