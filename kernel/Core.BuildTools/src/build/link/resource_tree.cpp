@@ -75,7 +75,7 @@ private:
 // Folders in three levels (kinds, names, languages), the lower levels behind the higher; then the records of the data, the texts, the data.
 class Tree {
 public:
-    Tree(ByteView file, std::uint32_t address, std::uint32_t time) : file_(file), all_(Reader(file).run()), address_(address), time_(time) {}
+    Tree(ByteView file, std::uint32_t address, std::uint32_t time, bool keeps_order) : file_(file), all_(Reader(file).run()), address_(address), time_(time), keeps_order_(keeps_order) {}
 
     Bytes run() {
         constexpr std::uint32_t kRecord = 16;
@@ -90,6 +90,16 @@ public:
         texts_at_ = record + resources * kRecord;
         gather_texts();
         std::uint32_t data_at = (texts_at_ + static_cast<std::uint32_t>(texts_.size()) + 3) & ~3u;
+        if (keeps_order_) data_at = (data_at + 15) & ~15u;
+        std::vector<Data> in_order;
+        each([&](const Data& d) { in_order.push_back(d); });
+        if (keeps_order_) std::ranges::sort(in_order, {}, &Data::begin);
+        std::map<std::uint32_t, std::uint32_t> places;                  // of the data: by where it begins in the file
+        const std::uint32_t data_begins = data_at;
+        for (const Data& d : in_order) {
+            places[d.begin] = data_at;
+            data_at = (data_at + d.size + 3) & ~3u;
+        }
 
         head(all_);
         for (const auto& [kind, called] : all_) {
@@ -113,17 +123,16 @@ public:
                 }
             }
         each([&](const Data& d) {
-            put(out_, address_ + data_at, 4);
+            put(out_, address_ + places.at(d.begin), 4);
             put(out_, d.size, 4);
             put(out_, 0, 8);
-            data_at = (data_at + d.size + 3) & ~3u;
         });
         append(out_, texts_);
-        fill_up_to(out_, 4);
-        each([&](const Data& d) {
+        out_.resize(data_begins);
+        for (const Data& d : in_order) {
             append(out_, file_.subspan(d.begin, d.size));
             fill_up_to(out_, 4);
-        });
+        }
         return std::move(out_);
     }
 
@@ -143,6 +152,17 @@ private:
             put(texts_, static_cast<std::uint32_t>(n.text.size()), 2);
             for (const char16_t c : n.text) put(texts_, c, 2);
         };
+        if (keeps_order_) {
+            std::map<std::uint32_t, std::pair<const Name*, const Name*>> in_order;              // by where the data begins
+            for (const auto& [kind, called] : all_)
+                for (const auto& [name, languages] : called)
+                    for (const auto& [language, data] : languages) in_order.emplace(data.begin, std::pair(&kind, &name));
+            for (const auto& [begin, names] : in_order) {
+                text(*names.first);
+                text(*names.second);
+            }
+            return;
+        }
         for (const auto& [kind, called] : all_) text(kind);
         for (const auto& [kind, called] : all_)
             for (const auto& [name, languages] : called) text(name);
@@ -167,6 +187,7 @@ private:
     ByteView file_;
     Kinds all_;
     std::uint32_t address_, time_;
+    bool keeps_order_;
     std::uint32_t texts_at_ = 0;
     Bytes texts_, out_;
     std::map<std::u16string, std::uint32_t> places_;
@@ -174,6 +195,6 @@ private:
 
 }  // namespace
 
-Bytes resource_tree(ByteView file, std::uint32_t address, std::uint32_t time) { return Tree(file, address, time).run(); }
+Bytes resource_tree(ByteView file, std::uint32_t address, std::uint32_t time, bool keeps_order) { return Tree(file, address, time, keeps_order).run(); }
 
 }  // namespace cb::build::linking

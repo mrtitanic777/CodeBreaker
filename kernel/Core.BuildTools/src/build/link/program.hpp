@@ -99,6 +99,7 @@ public:
     bool is_imports(std::size_t module) const { return module == imports_; }
     // It was left out, for another module has it as well or because nothing asks for it.
     bool is_left_out(std::size_t module, std::size_t segment) const { return !placed_[module][segment]; }
+    bool is_double(std::size_t module, std::size_t segment) const { return doubles_.contains({module, segment}); }
     std::uint32_t stack_size() const { return stack_size_; }
     bool has_stack() const { return has_stack_; }                                      // a module has a segment for it, or its size was said
     std::optional<std::size_t> group(const std::string& name) const;                   // its loaded segment
@@ -124,6 +125,7 @@ private:
     void resolve_in_turn(Libraries& libraries);
     void leave_out_unreached();
     void make_common_section();
+    void name_exports();
     std::string merged_into(const std::string& section) const;
     void make_sections();
     void sort_imports(CombinedSegment& segment);
@@ -157,6 +159,7 @@ private:
     };
     std::vector<std::vector<std::optional<Placed>>> placed_;                    // by module and segment
     std::set<std::pair<std::size_t, std::size_t>> left_out_;                    // module and segment
+    std::set<std::pair<std::size_t, std::size_t>> doubles_;                     // those of them that another module has as well
     std::optional<std::size_t> imports_;                // as well
     std::optional<std::size_t> commons_;                // the module of our own that has them
     std::vector<LoadedSegment> loaded_;

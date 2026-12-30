@@ -14,7 +14,7 @@ Bytes export_table(std::vector<ExportEntry> entries, const std::string& library,
     std::map<std::uint16_t, const ExportEntry*> by_ordinal;
     for (const ExportEntry& e : entries)
         if (e.ordinal && !by_ordinal.emplace(*e.ordinal, &e).second) throw Fault(fault::kNotSupported, std::format("two exports have the ordinal {}", *e.ordinal));
-    std::uint16_t next = 1;
+    std::uint16_t next = time && !by_ordinal.empty() ? by_ordinal.begin()->first : std::uint16_t{1};          // (LINK 2.50 goes on from the first one said)
     for (ExportEntry& e : entries) {
         if (e.ordinal) continue;
         while (by_ordinal.contains(next)) ++next;

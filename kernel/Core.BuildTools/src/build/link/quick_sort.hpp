@@ -46,7 +46,7 @@ void quick_sort(std::vector<T>& all, const Compare& compare) {
         // Those equal to the middle one are where they belong.
         std::size_t behind = high + 1;
         while (behind > middle + 1 && order(behind - 1, middle) == 0) --behind;
-        if (behind == middle + 1)
+        if (behind <= middle + 1)
             while (behind > begin && order(behind - 1, middle) == 0) --behind;
         if (behind > begin) parts.emplace_back(begin, behind);
         if (low < end) parts.emplace_back(low, end);

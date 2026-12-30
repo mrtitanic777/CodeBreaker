@@ -84,7 +84,7 @@ struct Plan {
     std::optional<std::uint32_t> base;      // of a program for Windows NT: where it wants to be in memory
     std::uint32_t section_alignment = 0x1000;
     std::uint16_t subsystem = 2;            // its number in the PE file
-    Version subsystem_version{3, 10};
+    std::optional<Version> subsystem_version;
     std::optional<Version> system_version, linker_version;
     std::optional<std::uint32_t> stack_size;
     std::uint32_t alignment = 0;            // of what stands in the file; 0: the smallest that does

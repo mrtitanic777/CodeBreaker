@@ -115,7 +115,7 @@ public:
         const std::string start = entry();
         d.push_back("disable 1171");       // (a function of the library that its import library also has)
         const bool is_first = command_.target.version < 1000;     // (the numbers of LINK 2.50, Visual C++ 2.0's; 4.0's was not there to be asked)
-        if (version_.empty()) version_ = subsystem_ == "posix" ? "19.90" : is_first ? "3.10" : "4.0";
+        if (version_.empty()) version_ = subsystem_ == "posix" ? "19.90" : is_first && subsystem_ == "native" ? "1.0" : is_first ? "3.10" : "4.0";
         d.push_back("runtime " + subsystem_ + "=" + version_);
         if (is_first) d.push_back("option osversion=1.0, linkversion=2.50");
         d.push_back("option heapsize=0x100000");

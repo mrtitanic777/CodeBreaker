@@ -17,6 +17,7 @@ namespace cb::build::linking {
 namespace {
 
 constexpr std::uint32_t kPage = 0x1000;
+constexpr std::uint16_t kNative = 1;                // the subsystem of drivers
 constexpr std::uint32_t up_to(std::uint32_t v, std::uint32_t unit) { return (v + unit - 1) / unit * unit; }
 
 namespace program_flags {
@@ -52,13 +53,14 @@ public:
         for (std::size_t i = 0; i < p_.loaded().size(); ++i) sections_[i].bytes.resize(p_.loaded()[i].stored);
         if (const auto tables = p_.group(".idata")) parts_[index(Part::Imports)] = {sections_[*tables].address, sections_[*tables].size};
         exports();
+        if (is_like_link_) resources();
         relocations();
         if (!plan_.description.empty()) {
             Bytes text = to_bytes(plan_.description);
             text.push_back(0);
             add(std::nullopt, ".desc", 0, std::move(text));
         }
-        if (!resources_.empty()) add(Part::Resources, ".rsrc", 0, resource_tree(resources_, next_address(), time_));
+        if (!is_like_link_) resources();
         std::erase_if(sections_, [](const Section& s) { return s.size == 0 && s.bytes.empty(); });
         return file();
     }
@@ -93,11 +95,16 @@ private:
         sections_.push_back({.name = std::move(name), .address = at, .size = is_like_link_ ? size : 0, .flags = kData | kReadable | flags, .bytes = std::move(bytes)});
     }
 
+    void resources() {
+        if (!resources_.empty()) add(Part::Resources, ".rsrc", 0, resource_tree(resources_, next_address(), time_, is_like_link_));
+    }
+
     std::uint32_t address(const Location& at) const { return p_.loaded()[at.loaded].address + at.offset; }
 
     void fix(std::size_t module, std::size_t segment, const Fixup& f) {
         const Location at = p_.location(module, segment, f.offset);
         std::optional<Location> target;
+        bool stands_at_base = false;
         std::uint32_t number = f.displacement;                              // what is added when the target is a number of its own
         switch (f.target.kind) {
         case Reference::Kind::Segment: target = p_.location(module, f.target.index, 0); break;
@@ -106,21 +113,26 @@ private:
             break;
         case Reference::Kind::External: {
             const Symbol& s = p_.external(module, f.target.index);
-            if (!s.place) return;                                           // (undefined, and that was allowed)
+            if (!s.place) {                                                 // (undefined, and that was allowed)
+                if (!is_like_link_) return;
+                stands_at_base = true;                                      // (LINK 2.50 takes the place where the program begins)
+                break;
+            }
             target = p_.location(s);
             if (!target) number += s.place->offset;
             break;
         }
         }
         const std::uint32_t place = address(at), to = target ? address(*target) + number : number;
+        const bool has_place = target || stands_at_base;
         const int size = static_cast<int>(size_of(f.place));
         const auto add = [&](std::uint32_t v) { put_at(sections_[at.loaded].bytes, at.offset, number_at(sections_[at.loaded].bytes, at.offset, size) + v, size); };
-        if (f.is_relative) return add(target ? to - place - size_of(f.place) : to - base() - place - size_of(f.place));
+        if (f.is_relative) return add(has_place ? to - place - size_of(f.place) : to - base() - place - size_of(f.place));
         switch (f.place) {
         case Fixup::Place::FromBase32: return add(to);
         case Fixup::Place::Offset32:
-            if (target) relocated_.push_back(place);
-            return add(target ? to + base() : to);
+            if (has_place) relocated_.push_back(place);
+            return add(has_place ? to + base() : to);
         case Fixup::Place::LowByte:
         case Fixup::Place::Offset16: return add(target ? to + base() : to);
         default: throw Fault(fault::kNotSupported, std::format("file {}: a kind of address that a program for Windows NT does not have", p_.modules()[module].called()));
@@ -136,7 +148,7 @@ private:
         for (const ObjectModule& m : p_.modules())
             for (const ExportedName& e : m.exports) {
                 if (!plan_.takes_object_exports) continue;
-                if (std::ranges::find_if(all, [&](const PlannedExport& p) { return p.name == e.name || p.internal == e.internal; }) != all.end()) continue;
+                if (std::ranges::find_if(all, [&](const PlannedExport& p) { return p.name == e.name || (p.internal == e.internal && !is_like_link_); }) != all.end()) continue;
                 PlannedExport more;
                 static_cast<ExportedName&>(more) = e;
                 all.push_back(std::move(more));
@@ -194,9 +206,11 @@ private:
     std::uint32_t room_for_relocations() const {
         std::uint32_t count = 0, pages = 0;
         for (const ObjectModule& m : p_.modules())
-            for (const ObjectSegment& s : m.segments)
+            for (const ObjectSegment& s : m.segments) {
+                if (p_.is_double(static_cast<std::size_t>(&m - p_.modules().data()), static_cast<std::size_t>(&s - m.segments.data()))) continue;
                 count += static_cast<std::uint32_t>(std::ranges::count_if(s.fixups, [](const Fixup& f) { return f.place == Fixup::Place::Offset32 && !f.is_relative; }));
-        for (const Section& s : sections_) pages += up_to(s.size, kPage) / kPage;
+            }
+        for (const Section& s : sections_) pages += up_to(s.size, plan_.section_alignment) / kPage;
         count = std::max(count, 1u);
         return 2 * count + 10 * std::min(count, pages);
     }
@@ -272,7 +286,7 @@ private:
         put(out, base(), 4);
         put(out, plan_.section_alignment, 4);
         put(out, unit(), 4);
-        for (const Version& v : {system, own, plan_.subsystem_version}) {
+        for (const Version& v : {system, own, plan_.subsystem_version.value_or(is_like_link_ && plan_.subsystem == kNative ? Version{1, 0} : Version{3, 10})}) {
             put(out, v.major, 2);
             put(out, v.minor, 2);
         }

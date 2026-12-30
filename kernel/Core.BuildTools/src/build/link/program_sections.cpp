@@ -33,7 +33,34 @@ std::uint32_t flags_of(const ObjectSegment& s) {
     return name == ".text" ? kCode | kExecutable | kReadable : name == ".bss" ? kNoData | kReadable | kWritable : name == ".rdata" ? kData | kReadable : kData | kReadable | kWritable;
 }
 
+bool is_import_table(const std::string& section) { return section == ".idata$4" || section == ".idata$5"; }
+
 }  // namespace
+
+// The directives name an export as the source has it; the module has it as _name, _name@4, @name@4 or ?name@@... And DLL.NAME is a function of another DLL.
+void Program::name_exports() {
+    const auto has = [&](const std::string& name) {
+        const auto at = symbols_.find(key(name));
+        return at != symbols_.end() && at->second.place;
+    };
+    for (PlannedExport& e : plan_.exports) {
+        if (has(e.internal)) continue;
+        if (!e.internal.starts_with('?') && e.internal.find('.') != std::string::npos) {
+            e.passed_on = e.internal;
+            continue;
+        }
+        if (has("_" + e.internal)) {
+            e.internal.insert(0, 1, '_');
+            continue;
+        }
+        for (const std::string& begin : {"_" + e.internal + "@", "@" + e.internal + "@", "?" + e.internal + "@@"}) {
+            const auto at = std::ranges::find_if(symbols_, [&](const auto& s) { return s.second.place && s.second.name.starts_with(begin); });
+            if (at == symbols_.end()) continue;
+            e.internal = at->second.name;
+            break;
+        }
+    }
+}
 
 // Goes through the names in the order in which they were asked for; what a module that is taken asks for comes behind them, and is looked for in
 // the same library when it is its turn.
@@ -159,8 +186,9 @@ void Program::make_sections() {
         placed_[m].resize(modules_[m].segments.size());
         for (std::size_t i = 0; i < modules_[m].segments.size(); ++i) {
             const ObjectSegment& s = modules_[m].segments[i];
-            if (left_out_.contains({m, i}) || s.size == 0) continue;
-            const std::string full = section_name(s), source = whole_name(full), name = merged_into(source);
+            const std::string full = section_name(s);
+            if ((left_out_.contains({m, i}) && !is_import_table(full)) || s.size == 0) continue;
+            const std::string source = whole_name(full), name = merged_into(source);
             auto at = std::ranges::find(all, name, &Section::name);
             if (at == all.end()) at = all.insert(all.end(), {.name = name, .sources = {name}});
             if (source == name && at->flags == 0) at->flags = flags_of(s);
@@ -180,7 +208,7 @@ void Program::make_sections() {
         if (s.flags == 0) s.flags = flags_of(modules_[segments_[s.combined.front()].parts.front().module].segments[segments_[s.combined.front()].parts.front().segment]);
         std::ranges::stable_sort(s.combined, {}, [&](std::size_t k) { return std::pair(std::ranges::find(s.sources, whole_name(segments_[k].name)) - s.sources.begin(), segments_[k].name); });
         for (const auto& [name, flags] : plan_.section_flags)
-            if (name == s.name) s.flags = flags;
+            if (name == s.name) s.flags = flags | (s.flags & (kCode | kData | kNoData));
     }
     std::ranges::stable_sort(all, {}, [](const Section& s) {
         constexpr std::string_view kOrder[] = {".bss", ".rdata", ".data", ".idata"};
@@ -188,7 +216,7 @@ void Program::make_sections() {
     });
 
     for (CombinedSegment& c : segments_)
-        if (c.name == ".idata$4" || c.name == ".idata$5") sort_imports(c);
+        if (is_import_table(c.name)) sort_imports(c);
 
     std::vector<CombinedSegment> sorted;
     std::vector<std::size_t> now(segments_.size());
@@ -220,6 +248,12 @@ void Program::make_sections() {
 void Program::sort_imports(CombinedSegment& c) {
     const auto dll = [&](const CombinedSegment::Part& p) -> const std::string& { return modules_[p.module].name; };
     quick_sort(c.parts, [&](const CombinedSegment::Part& a, const CombinedSegment::Part& b) { return dll(a).compare(dll(b)); });
+    // (LINK 2.50 sorts before it leaves out)
+    std::erase_if(c.parts, [&](const CombinedSegment::Part& p) {
+        if (!left_out_.contains({p.module, p.segment})) return false;
+        placed_[p.module][p.segment].reset();
+        return true;
+    });
     const auto is_end = [&](const CombinedSegment::Part& p) {
         return std::ranges::any_of(modules_[p.module].publics, [](const PublicName& name) { return name.name.starts_with('\x7F'); });
     };

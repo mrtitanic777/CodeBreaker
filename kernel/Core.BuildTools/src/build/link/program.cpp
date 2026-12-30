@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <iterator>
 #include <numeric>
 #include <utility>
 
@@ -64,6 +65,7 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
 void Program::link_sections(Libraries& libraries) {
     for (std::size_t m = 0; m < modules_.size(); ++m) define(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
+    name_exports();
     for (std::size_t m = 0; m < modules_.size(); ++m) take_wishes_of(m);
     const auto want = [&](const std::string& name) { asked(name).is_wanted = true; };
     if (!plan_.start.empty()) want(plan_.start);
@@ -75,6 +77,7 @@ void Program::link_sections(Libraries& libraries) {
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
     resolve_in_turn(libraries);
     take_stand_ins();
+    doubles_ = left_out_;
     make_common_section();
     if (plan_.leaves_out_functions && !commons_) leave_out_unreached();
     make_sections();
@@ -295,6 +298,10 @@ void Program::leave_out_unused() {
 
 std::vector<const Symbol*> Program::undefined() const {
     std::vector<const Symbol*> out;
+    if (plan_.is_like_link_32) {
+        std::ranges::copy_if(asked_in_turn_, std::back_inserter(out), [](const Symbol* s) { return s->is_missing() && (s->is_wanted || !s->users.empty()); });
+        return out;
+    }
     for (const auto& [name, s] : symbols_)
         if (s.is_missing() && (s.is_wanted || !s.users.empty())) out.push_back(&s);
     return out;
