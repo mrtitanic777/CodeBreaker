@@ -37,7 +37,7 @@ const Calls& calls() {
     return found;
 }
 
-owide::Run run(const char* tool, const std::vector<std::string>& args, const stdfs::path& folder, const Environment& environment,
+ToolOutcome run(const char* tool, const std::vector<std::string>& args, const stdfs::path& folder, const Environment& environment,
                const std::function<CbStatus(CbToolRun&)>& call, MemoryFiles* files) {
     if (!calls().available) throw Error(std::string(tool) + ": the build tools are the kernel's (Core.dll), and this program has none with them");
     std::vector<const char*> arguments;
@@ -47,10 +47,10 @@ owide::Run run(const char* tool, const std::vector<std::string>& args, const std
     std::error_code ec;
     const std::string where = fs::to_text(folder.empty() ? stdfs::current_path(ec) : folder);
     struct Told {
-        owide::Run done;
+        ToolOutcome done;
         MemoryFiles* files;
     } told{{}, files};
-    owide::Run& done = told.done;
+    ToolOutcome& done = told.done;
     std::vector<CbToolFile> given;
     if (files != nullptr)
         for (const auto& [name, bytes] : files->given) given.push_back({name.c_str(), bytes.data(), bytes.size()});
@@ -70,7 +70,7 @@ owide::Run run(const char* tool, const std::vector<std::string>& args, const std
         };
     request.context = &told;
     request.text = [](void* context, std::uint32_t stream, const char* text, std::size_t size) {
-        owide::Run& r = static_cast<Told*>(context)->done;
+        ToolOutcome& r = static_cast<Told*>(context)->done;
         (stream == CB_TOOL_OUTPUT ? r.out : r.err).assign(text, size);
     };
     const CbStatus status = call(request);
@@ -92,7 +92,7 @@ void install(const char* choice, std::vector<std::pair<std::string, RunFn>> prog
         if (const auto pick = env::get(choice); pick && *pick == "exe") return std::nullopt;
         if (!calls().available) return std::nullopt;   // (the kernel is loaded by the first run, not by the program's start)
         const auto started = std::chrono::steady_clock::now();
-        const owide::Run r = (*fn)(std::vector<std::string>(spec.argv.begin() + 1, spec.argv.end()),
+        const ToolOutcome r = (*fn)(std::vector<std::string>(spec.argv.begin() + 1, spec.argv.end()),
                                    spec.cwd ? *spec.cwd : stdfs::current_path(), spec.env);
         process::ProcessResult out;
         out.exit_code = static_cast<std::uint32_t>(r.exit_code);

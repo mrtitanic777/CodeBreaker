@@ -15,11 +15,11 @@ namespace cb::build::own_front {
 
 namespace {
 
-std::optional<x86cc::Target> target_of(const std::filesystem::path& compiler) {
+std::optional<Processor> target_of(const std::filesystem::path& compiler) {
     std::string name = text::lower(fs::to_text(compiler.filename()));
     if (name.ends_with(".exe")) name.resize(name.size() - 4);
-    if (name == "wcc") return x86cc::Target::i86;
-    if (name == "wcc386") return x86cc::Target::i386;
+    if (name == "wcc") return Processor::i86;
+    if (name == "wcc386") return Processor::i386;
     return std::nullopt;
 }
 
@@ -35,15 +35,15 @@ constexpr std::pair<std::string_view, std::string_view> kSwitches[] = {
 }  // namespace
 
 // A run in which the compiler itself broke is one that failed, like an error in the C: only this function is refused, and the module goes on.
-x86cc::Run compile_as_cl(x86cc::Target target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
+ToolOutcome compile_as_cl(Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
                          const std::map<std::string, std::string>& environment) {
-    if (!x86cc::available()) throw Error("the own compiler is the kernel's (Core.dll), and this program has none with it");
+    if (!tool_calls::calls().available) throw Error("the own compiler is the kernel's (Core.dll), and this program has none with it");
     try {
         return tool_calls::run("the own compiler", arguments, folder, environment, [&](CbToolRun& given) {
-            return tool_calls::calls().compile(target == x86cc::Target::i86 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given, nullptr);
+            return tool_calls::calls().compile(target == Processor::i86 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given, nullptr);
         });
     } catch (const Error& e) {
-        x86cc::Run broken;
+        ToolOutcome broken;
         broken.exit_code = 2;
         broken.out = std::string("fatal error C1001: ") + e.what();
         return broken;
@@ -66,7 +66,7 @@ void install_assembler() {
 
 std::string_view identity() { return tool_calls::calls().own_compiler; }
 
-std::vector<std::string> switches(x86cc::Target target, std::span<const std::string> wcc) {
+std::vector<std::string> switches(Processor target, std::span<const std::string> wcc) {
     std::vector<std::string> out = {"/c", "/NF"};     // (the rebuild links and reads OMF, wcc386's own format, and has no C library for floating numbers)
     bool has_signed_characters = false, has_other_stack = false;
     for (const std::string& s : wcc) {
@@ -103,31 +103,31 @@ std::vector<std::string> switches(x86cc::Target target, std::span<const std::str
             if (s.starts_with("/A")) s += 'w';
     }
     if (!has_signed_characters) out.emplace_back("/J");   // (wcc's char has no sign, cl's has)
-    if (target == x86cc::Target::i386) std::erase_if(out, [](const std::string& s) { return s.starts_with("/A"); });
+    if (target == Processor::i386) std::erase_if(out, [](const std::string& s) { return s.starts_with("/A"); });
     return out;
 }
 
-x86cc::Run compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
+ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
                    const std::map<std::string, std::string>& environment) {
-    const x86cc::Target target = target_of(compiler).value();
+    const Processor target = target_of(compiler).value();
     std::vector<std::string> arguments;
     try {
         arguments = switches(target, wcc);
         arguments.emplace_back("/D__WATCOMC__");   // (by that name the decompiler's C asks whether #pragma aux is understood)
     } catch (const Error& e) {   // (one function's own switch: that function is refused)
-        x86cc::Run refused;
+        ToolOutcome refused;
         refused.exit_code = 2;
         refused.out = std::string("Command line error D2021 : ") + e.what();
         return refused;
     }
-    x86cc::Run run = compile_as_cl(target, arguments, folder, environment);
+    ToolOutcome run = compile_as_cl(target, arguments, folder, environment);
     if (run.out.find("D4002") != std::string::npos) run.exit_code = 2;   // (a switch it passed over: the code is not what was asked for)
     return run;
 }
 
 std::vector<std::string> never_set(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::string& source,
                                    const std::filesystem::path& folder, const std::map<std::string, std::string>& environment) {
-    const x86cc::Target target = target_of(compiler).value();
+    const Processor target = target_of(compiler).value();
     std::vector<std::string> arguments;
     try {
         arguments = switches(target, wcc);
@@ -135,7 +135,7 @@ std::vector<std::string> never_set(const std::filesystem::path& compiler, std::s
         return {};
     }
     arguments.insert(arguments.end(), {"/NV", "/D__WATCOMC__", source});
-    const x86cc::Run run = compile_as_cl(target, arguments, folder, environment);
+    const ToolOutcome run = compile_as_cl(target, arguments, folder, environment);
     static const Regex named(R"( : never set: (\w+)$)");
     std::set<std::string> found;
     for (const std::string_view line : text::lines(run.out))

@@ -51,9 +51,9 @@ std::map<std::string, std::string> variables() {
     return out;
 }
 
-x86cc::Run run(Tool tool, x86cc::Target target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
+ToolOutcome run(Tool tool, Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
                const std::map<std::string, std::string>& environment) {
-    const bool is_16 = target == x86cc::Target::i86;
+    const bool is_16 = target == Processor::i86;
     const char* const name = tool == Tool::Compiler ? "the compiler" : tool == Tool::Linker ? "the linker" : tool == Tool::Librarian || tool == Tool::ImportLibrarian ? "the librarian" : "the resource compiler";
     return tool_calls::run(name, arguments, folder, environment, [&](CbToolRun& given) {
         const tool_calls::Calls& calls = tool_calls::calls();
@@ -73,7 +73,7 @@ Call call_of(std::span<const std::string> arguments) {
     if (!arguments.empty() && arguments[0] == "--target") {
         const std::string name = arguments.size() < 2 ? "" : text::lower(arguments[1]);
         if (name != "i86" && name != "i386") throw UsageError(std::format("--target is i86 (16-bit) or i386 (32-bit), not '{}'", name));
-        if (name == "i86") out.target = x86cc::Target::i86;
+        if (name == "i86") out.target = Processor::i86;
         out.has_target = true;
         arguments = arguments.subspan(2);
     }
