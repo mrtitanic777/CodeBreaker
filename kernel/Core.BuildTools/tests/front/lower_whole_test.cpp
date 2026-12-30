@@ -423,3 +423,39 @@ CB_TEST("front_lower_whole.what_is_left_in_a_register", [] {
     // one that has a value is a variable as any other
     CB_CHECK(has(made_of("int f(void) { int in_EAX = 5; return in_EAX; }", {"/O1"}), {0xB8, 0x05, 0x00, 0x00, 0x00, 0xC3}));
 });
+
+// setjmp's name is _setjmp in the library's header; what is called is _setjmp3, with what longjmp needs to leave the blocks of __try (as cl 2.0 and 4.0).
+CB_TEST("front_lower_whole.setjmp_is_told_the_try", [] {
+    const std::string head = "int __cdecl _setjmp(int *); int __cdecl _setjmpex(int *); int b[16]; int g(int);\n";
+    const auto count = [](const Made& m, const std::string& text) {
+        int n = 0;
+        const std::string all(m.object.begin(), m.object.end());
+        for (std::size_t at = all.find(text); at != std::string::npos; at = all.find(text, at + 1)) ++n;
+        return n;
+    };
+    for (const char* const how : {"/O2", "/O1", "/Od"}) {
+        for (const char* const version : {"/vc20", "/vc40"}) {
+            const Made plain = made_of(head + "int f(int x) { return _setjmp(b) ? x : g(x); }", {how, version});
+            CB_CHECK_EQ(plain.said, std::string("a.c\n"));
+            CB_CHECK(plain.has("__setjmp3") && !plain.has("__seh_longjmp_unwind"));
+            CB_CHECK(plain.holds({0x6A, 0x00, 0x68, 0x00, 0x00, 0x00, 0x00, 0xE8}));    // push 0 / push offset b / call
+            // The level of the block it stands in, or -1: behind them, in a handler, in the second of two, in one within another.
+            const auto level = [&](const std::string& body, std::uint8_t number) {
+                const Made m = made_of(head + "int f(int x) { " + body + " return x; }", {how, version});
+                CB_CHECK_EQ(m.said, std::string("a.c\n"));
+                CB_CHECK_EQ(count(m, "__seh_longjmp_unwind@4"), 1);
+                CB_CHECK(m.holds({0x6A, number, 0x68, 0x00, 0x00, 0x00, 0x00, 0x6A, 0x02, 0x68, 0x00, 0x00, 0x00, 0x00, 0xE8}));
+            };
+            level("__try { x = _setjmp(b); } __finally { g(1); }", 0);
+            level("__try { g(1); } __finally { g(2); } x = _setjmp(b);", 0xFF);
+            level("__try { g(1); } __except (1) { x = _setjmp(b); }", 0xFF);
+            level("__try { g(1); } __finally { g(2); } __try { x = _setjmp(b); } __except (1) { g(3); }", 1);
+            level("__try { __try { g(1); } __finally { x = _setjmp(b); } } __except (1) { g(3); }", 0);
+            level("if (x) { __try { __try { x = _setjmp(b); } __finally { g(2); } } __except (1) { g(3); } }", 1);
+        }
+        // Not through a pointer, not _setjmpex, not in a module that is rebuilt.
+        CB_CHECK(!made_of(head + "int f(void) { int (__cdecl *p)(int *) = _setjmp; return p(b); }", {how}).has("__setjmp3"));
+        CB_CHECK(!made_of(head + "int f(void) { return _setjmpex(b); }", {how}).has("__setjmp3"));
+        CB_CHECK(!made_of(head + "int f(void) { return _setjmp(b); }", {how, "/NF"}).has("_setjmp3"));
+    }
+});
