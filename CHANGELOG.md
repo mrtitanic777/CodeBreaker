@@ -14,6 +14,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   its `switch`, the second stopped the game when it got there. A game converted before has to be converted again.
 - **Converted Xbox 360 games: far fewer freezes the first time a scene is seen, and new objects no longer start black** (2026-12-30). The graphics driver's own compiles (pipelines) are done on other
   threads, as the shaders' were, and while a new object's shaders are compiled the window keeps its last picture, for half a second at most. A game converted before only has to be built again.
+- **Converted Xbox 360 games: a settings panel in the window** (2026-12-30, issues 6 to 8 and 10). F2, or BACK and START held together, opens it: vsync, a bar with the frame rate (F3), full screen
+  (F11). Each change is kept. `vblank_rate` in `console_settings.ini` lets a game run faster than 60 frames a second. The program waits less for the graphics card, and `CB_FAULT_DUMP`,
+  `CB_GPU_TRACE_CONSTANTS` and `CB_CORES` are new switches. A game converted before only has to be built again.
 - **Converted Xbox 360 games: `GetFileInformationByHandle` and `SetThreadPriorityBoost` work** (2026-12-30).
 
 ## 4.0.2 — 2026-12-30

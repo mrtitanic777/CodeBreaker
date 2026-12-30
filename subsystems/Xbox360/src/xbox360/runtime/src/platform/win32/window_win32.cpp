@@ -279,6 +279,19 @@ namespace platform::window
 
     bool Fullscreen() { return g_window.fullscreen; }
 
+    double DisplayRefreshRate()
+    {
+        MONITORINFOEXW monitor{};
+        monitor.cbSize = sizeof(monitor);
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        const bool named = g_window.hwnd &&
+            GetMonitorInfoW(MonitorFromWindow(g_window.hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
+        // (0 and 1 stand for "the hardware's default")
+        return EnumDisplaySettingsW(named ? monitor.szDevice : nullptr, ENUM_CURRENT_SETTINGS, &mode) &&
+                mode.dmDisplayFrequency > 1 ? double(mode.dmDisplayFrequency) : 60.0;
+    }
+
     void CaptureMouse(bool capture)
     {
         Window& w = g_window;

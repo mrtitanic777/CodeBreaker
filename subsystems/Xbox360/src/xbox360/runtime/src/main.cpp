@@ -60,6 +60,7 @@ namespace
                 thread && thread->context ? thread->context->r1.u32 : 0, platform::HostStack(fault));
         if (!violation || target == nullptr)
             return platform::FaultAction::kPass;
+        kernel::WriteFaultDump(thread ? thread->context : nullptr);
         // The recompiled function the fault is in: the one whose host code starts nearest below rip.
         uint32_t function = 0;
         uintptr_t best = 0;
@@ -135,6 +136,9 @@ int RunTitleHost(const std::filesystem::path& folder)
     std::filesystem::current_path(folder);
     platform::AddFaultHandler(GuestFaultHandler, true);
     LoadSettings(folder.string());
+    // CB_CORES=1 spreads the busy threads over the processor's cores (platform.h).
+    if (const char* v = std::getenv("CB_CORES"); v && v[0] == '1' && !logging::InHostProcess())
+        Log("Processor: {}", platform::SpreadOverCores() ? "one thread to a core" : "the threads are left to Windows");
 
     // The title's own files are its game: device (and the disc drive it was read from).
     vfs::MountDevice("game", folder, true);

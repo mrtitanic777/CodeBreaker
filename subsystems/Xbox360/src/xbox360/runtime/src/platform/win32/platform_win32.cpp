@@ -6,11 +6,13 @@
 #include <conio.h>
 #include <mmsystem.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <format>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "winmm.lib")
@@ -128,6 +130,36 @@ namespace platform
     void RaiseProcessPriority()
     {
         SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+    }
+
+    bool SpreadOverCores()
+    {
+        ULONG size = 0;
+        GetSystemCpuSetInformation(nullptr, 0, &size, GetCurrentProcess(), 0);
+        std::vector<uint8_t> buffer(size);
+        if (size == 0 || !GetSystemCpuSetInformation(reinterpret_cast<SYSTEM_CPU_SET_INFORMATION*>(buffer.data()), size,
+                                                     &size, GetCurrentProcess(), 0))
+            return false;
+        std::vector<ULONG> first; // each core's first logical processor
+        std::vector<std::pair<WORD, BYTE>> cores;
+        size_t logical = 0;
+        for (size_t at = 0; at + sizeof(SYSTEM_CPU_SET_INFORMATION) <= size;)
+        {
+            const auto& info = *reinterpret_cast<const SYSTEM_CPU_SET_INFORMATION*>(buffer.data() + at);
+            if (info.Size == 0)
+                break;
+            at += info.Size;
+            if (info.Type != CpuSetInformation)
+                continue;
+            logical++;
+            const std::pair<WORD, BYTE> core{ info.CpuSet.Group, info.CpuSet.CoreIndex };
+            if (std::find(cores.begin(), cores.end(), core) != cores.end())
+                continue;
+            cores.push_back(core);
+            first.push_back(info.CpuSet.Id);
+        }
+        return first.size() >= 6 && logical > first.size() &&
+               SetProcessDefaultCpuSets(GetCurrentProcess(), first.data(), ULONG(first.size()));
     }
 
     std::string CodeAddressName(const void* address)

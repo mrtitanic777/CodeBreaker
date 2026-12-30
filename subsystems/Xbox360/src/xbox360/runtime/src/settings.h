@@ -64,6 +64,15 @@ struct ConsoleSettings
     // PC only (not a console setting): the window starts windowed (true: borderless full screen); F11 / Alt+Enter
     // switch.
     bool fullscreen = false;
+    // PC only: the window waits for the monitor's refresh (false: a frame is shown at once, and can tear). The panel on F2
+    // switches it (gpu/host_panel.h).
+    bool vsync = true;
+    // PC only: the frame rate bar over the picture; F3 switches it.
+    bool frameRateBar = false;
+    // PC only: the vertical blanks a second the title is given. 0: refresh_rate, as on a console; a number; or -1 ("display"):
+    // twice the refresh rate of the window's monitor, so that a title that waits for two of them runs at the monitor's rate.
+    // The title is still told refresh_rate, and one that counts blanks as time runs too fast with more of them.
+    float vblankRate = 0;
 
     // The user's own console's decrypted keyvault (0x4000 bytes): CON packages the runtime writes are signed with
     // its key (kernel/stfs_mount.h), so a stock console accepts them. Empty: written unsigned. Read in place, never
@@ -79,5 +88,8 @@ struct ConsoleSettings
 const ConsoleSettings& Settings();
 // Loads (or creates with defaults) the settings file in the given directory.
 void LoadSettings(const std::string& directory);
+// Sets `key` in console_settings.ini and leaves the rest of the file as it is; Settings() is not changed. False when the
+// file cannot be written.
+bool SaveSetting(const std::string& key, const std::string& value);
 // The directory holding console_settings.ini and the console's writable data (content/).
 const std::filesystem::path& DataDirectory();

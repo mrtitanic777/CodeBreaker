@@ -200,6 +200,7 @@ The output is the same.
 | `CB_ASYNC_SHADERS` | flag | Translate shaders and build pipelines on background threads (on by default; 0 turns it off) *(game runtime)* |
 | `CB_BUILD_JOBS` | number | How many compile jobs a build runs at once: a recompiled title's build (set by CodeBreaker), and tools/Scripts/src/build_linux.sh (default 8) |
 | `CB_BUILD_THREADS` | flag | Module build: build the modules on threads, not one process at a time |
+| `CB_CORES` | flag | Keep the busy threads on a processor core each (off by default; no faster in MS.PAC-MAN) *(game runtime)* |
 | `CB_DECOMPILER_PROCESS` | flag | Start decompiler.exe for every function instead of asking the kernel for a few at a time (the C is the same) |
 | `CB_DXC` | flag | Compile shaders with DXC (on by default; 0 uses the older compiler) *(game runtime)* |
 | `CB_GATE_JOBS` | number | How many gate cases run at once (default 8) *(helper program)* |
@@ -244,6 +245,7 @@ Logs, traces, dumps and kept scratch files.
 | `CB_DUMP_PCODE` | flag | Decompiler engine: write the final p-code, one operation per line (with --at) *(decompiler engine)* |
 | `CB_EDRAM_DUMP` | number | Game runtime: dump the EDRAM of this frame *(game runtime)* |
 | `CB_EDRAM_DUMP_AT` | text | Game runtime: dump the EDRAM before draws, as frame:draw;frame:draw *(game runtime)* |
+| `CB_FAULT_DUMP` | path | Game runtime: when a memory fault ends the game, write its memory to this file (runs of pages: address and length, 32 bits each, then the bytes) and log the registers *(game runtime)* |
 | `CB_FRAME_LOG` | number | Game runtime: log frames slower than this many milliseconds (default 100) *(game runtime)* |
 | `CB_FRONT_DUMP` | number | Game runtime: dump the front buffer of this frame *(game runtime)* |
 | `CB_GO_KEEP` | path | Go lane: keep the written sources in this folder |
@@ -252,6 +254,7 @@ Logs, traces, dumps and kept scratch files.
 | `CB_GPU_STATS` | flag | Game runtime: GPU statistics at the end of each frame *(game runtime)* |
 | `CB_GPU_STRICT` | flag | Game runtime: stop on a GPU case not implemented, instead of logging it once and leaving out that draw, resolve, packet or overlay *(game runtime)* |
 | `CB_GPU_TRACE` | text | Game runtime: trace the draws of frames <first>-<last> *(game runtime)* |
+| `CB_GPU_TRACE_CONSTANTS` | flag | Game runtime: with CB_GPU_TRACE, also write each draw's shader constants *(game runtime)* |
 | `CB_HOST_LOG` | number | Game runtime: log what the host renderer does in this frame *(game runtime)* |
 | `CB_INVERT_DEBUG` | flag | Invert: say what Microsoft C 6 said when a function does not compile |
 | `CB_JAVAJUDGE_TIMES` | flag | Java judge: print how long each step took *(tests)* |
