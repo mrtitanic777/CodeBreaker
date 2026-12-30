@@ -573,6 +573,52 @@ CB_TEST("verify.win32.a_register_nobody_declared_is_still_found", [] {
     CB_CHECK(cb::store::is_good(judged(Win32Lane::kInEdx)));
 });
 
+// Code a program keeps in its data is not what a run finds there (zeros, or landing pads): an input that leads there says nothing of either build.
+CB_TEST("verify.win32.a_run_into_the_modules_data_is_no_observation", [] {
+    using cb::formats::pe::Image;
+    cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(cb::fs::executable_path().parent_path(), cb::testing::data_path("decompile/engine/languages")));
+    if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) throw cb::testing::Skipped("no x86 lifter");
+    const cb::fs::ScopedTempDir dir("cb_win32_in_data");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0, data = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && at == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x20) at = functions[i];
+    for (const cb::formats::pe::Section& s : image.sections())
+        if (data == 0 && (s.characteristics & 0x80000000u) != 0 && !s.is_code()) data = static_cast<std::uint32_t>(image.header().image_base + s.virtual_address);
+    CB_CHECK(at != 0 && data != 0);
+    if (at == 0 || data == 0) return;
+    const auto with = [&](const char* name, const cb::Bytes& code) {
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+        for (const cb::formats::pe::Section& s : image.sections())
+            if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(code, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        cb::fs::write_file(dir.path() / name, bytes);
+        return dir.path() / name;
+    };
+    const std::uint8_t b0 = std::uint8_t(data), b1 = std::uint8_t(data >> 8), b2 = std::uint8_t(data >> 16), b3 = std::uint8_t(data >> 24);
+    // where the word of the data is not 0: go there; else, for the second pair, back with 0
+    const auto judged = [&](const cb::Bytes& original, const cb::Bytes& rebuilt) {
+        Win32Lane::Services services{.lifters = &lifters};
+        services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+        const Win32Lane::Context context(services, with("original.dll", original));
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = with("m.dll", rebuilt), item.entry = at;
+        return Win32Lane::judge_function(context, item);
+    };
+    const cb::Bytes always = {0xB8, b0, b1, b2, b3, 0xFF, 0xE0};                                                            // mov eax, data; jmp eax
+    const cb::Bytes sometimes = {0xB8, b0, b1, b2, b3, 0x83, 0x38, 0x00, 0x74, 0x02, 0xFF, 0xE0, 0x31, 0xC0, 0xC3};         // ... cmp dword [eax], 0; je +2; jmp eax; xor eax, eax; ret
+    const cb::store::Judgement never = judged(always, always);
+    CB_CHECK(never.verdict == cb::store::Verdict::Inconclusive);
+    CB_CHECK(never.reason.find("call-into-data") != std::string::npos);
+    CB_CHECK(cb::store::is_good(judged(sometimes, {0x31, 0xC0, 0xC3}).verdict));                                            // (by its other inputs)
+    CB_CHECK(judged(sometimes, {0x31, 0xC0, 0x40, 0xC3}).verdict == cb::store::Verdict::Divergent);
+    // a rebuild that goes there where the original does not is different, not excused: always, and on some inputs only
+    CB_CHECK(judged({0x31, 0xC0, 0xC3}, always).verdict == cb::store::Verdict::Divergent);
+    CB_CHECK(judged({0x31, 0xC0, 0xC3}, sometimes).verdict == cb::store::Verdict::Divergent);
+});
+
 // What the registry is told, and the profile every verdict's signature carries.
 CB_TEST("verify.win32.the_kind", [] {
     Win32Lane::Services services{.lifters = nullptr};
@@ -582,7 +628,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 69 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 70 compare "));
     CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 0 0 0 0 ret 0]") != std::string::npos);

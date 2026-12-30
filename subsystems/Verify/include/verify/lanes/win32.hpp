@@ -79,7 +79,9 @@ public:
     // 68: _ftol, _CIpow and the others with their numbers on the coprocessor's stack take nothing off the other (TWAIN_32 7CBF4DD7).
     // 69: what is called in place of a function found different keeps every register its declaration says holds an argument, EAX and EDX alone too
     // (KERNEL32's bff7427b takes one in EDX: it was given the value of no meaning).
-    static constexpr int kRev = 69;
+    // 70: an input that leads the original into one of its writable data sections is no observation (KERNEL32's thunks have code in .data, where a run finds
+    // zeros or landing pads: both builds ran those as instructions).
+    static constexpr int kRev = 70;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
