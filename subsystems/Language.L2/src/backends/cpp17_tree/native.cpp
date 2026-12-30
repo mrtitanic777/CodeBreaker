@@ -190,6 +190,11 @@ std::string before_1998(std::string_view s) {
             i = end + 2;
             continue;
         }
+        if (word == "cb_whole" && s.substr(end, 2) == "::") {   // (a function of the whole program's where a method has its name)
+            out += "::";
+            i = end + 2;
+            continue;
+        }
         if ((word == "static_cast" || word == "reinterpret_cast") && end < s.size() && s[end] == '<') {
             const std::size_t type_end = closing(end, '<', '>');
             const std::size_t value_end = type_end != std::string_view::npos && type_end + 1 < s.size() && s[type_end + 1] == '(' ? closing(type_end + 1, '(', ')') : std::string_view::npos;
@@ -395,6 +400,9 @@ private:
         return old() && names.contains(name);
     }
     std::string outside() const { return c_mode_ || options_.before_1998 ? "" : "cbx::"; }   // (where what the program names and does not hold is declared)
+    // the same for a call of `name`: a method of that name (MFC's CDC::SaveDC, whose code calls Windows' SaveDC) would be found first
+    std::string outside(const std::string& name) const { return old() && !c_mode_ && method_names_.contains(name) ? "cb_whole::" : outside(); }
+    std::set<std::string> method_names_;
     // a goto from outside a try block to a label inside it (C++ refuses the jump): the goto sets a flag and goes to a label before the try, whose first statement jumps on to the label
     std::map<const Node*, std::string> redirected_gotos_;      // the goto -> its label
     std::map<const Node*, std::vector<std::string>> try_entries_;   // the try -> the labels inside it that are jumped to from outside
@@ -588,6 +596,8 @@ void Writer::collect_units() {
     for (Node* c : classes_) {
         const auto* d = ir::get<ir::ClassDecl>(c);
         class_by_name_[d->qname.value_or(d->name.value_or(""))] = c;
+        for (Node* member : d->members)
+            if (const auto* m = ir::get<ir::MethodDecl>(member); m != nullptr && m->name) method_names_.insert(*m->name);
     }
     for (Node* f : functions_) function_by_name_[ir::get<ir::MethodDecl>(f)->name.value_or("")] = f;
     for (Node* g : globals_)
@@ -2015,7 +2025,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     std::string adapted;
                     const std::size_t want = extern_arity_[nm->sym->name];
                     for (std::size_t i = 0; i < want; ++i) adapted += (i ? ", " : "") + (i < c->args.size() ? mk_cast(stdcall_word(), expr(c->args[i], kAssign + 1)) : std::string("0"));
-                    const std::string call = outside() + nm->sym->name + "(" + adapted + ")";
+                    const std::string call = outside(nm->sym->name) + nm->sym->name + "(" + adapted + ")";
                     const TypeP rt = e->type;
                     if (rt && (is_ptr(rt) || is_fnptr(rt) || is_prim(rt) || is_scalar_class(rt)) && e != statement_call_) {
                         prec = kPostfix;
@@ -2024,7 +2034,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     return call;
                 }
                 if (extern_functions_.contains(nm->sym->name) && !c_mode_) {   // (what the library gives back, as the kind of thing the program took it for)
-                    const std::string call = in_headers(nm->sym->name) ? "((" + result_word() + " (*)(...))" + nm->sym->name + ")(" + a + ")" : outside() + nm->sym->name + "(" + a + ")";
+                    const std::string call = in_headers(nm->sym->name) ? "((" + result_word() + " (*)(...))" + nm->sym->name + ")(" + a + ")" : outside(nm->sym->name) + nm->sym->name + "(" + a + ")";
                     const TypeP rt = e->type;
                     if (rt && (is_ptr(rt) || is_fnptr(rt) || is_prim(rt) || is_scalar_class(rt)) && e != statement_call_) {
                         prec = kPostfix;

@@ -106,11 +106,12 @@ struct Cls {
     std::vector<Node*> members;
     bool has_ctor = false;
     std::int64_t size = 0;
+    std::int64_t align = 0;   // (its largest member's: what its size is a multiple of)
     std::int64_t room = 0;                  // the least room a function's frame gives an object of it (0: none seen): no object is bigger
     Node* node = nullptr;
 };
 
-enum class Role { Free, Virtual, Ctor, Dtor, Init, Wrapper, Thunk };
+enum class Role { Free, Virtual, Ctor, Dtor, Init, Wrapper, Thunk, Method };   // (Method: of a class, and in no table)
 
 struct Fn {
     std::string name;
@@ -394,6 +395,8 @@ private:
     void gather_frame_objects();
     void outline_inlined_constructors();
     void local_objects();
+    void adopt_methods();
+    void return_nothing();
     std::map<std::pair<std::size_t, std::size_t>, std::size_t> family_params_;   // parameters (besides `this`) of each virtual function's slot
     std::map<std::pair<std::size_t, std::size_t>, std::size_t> family_weight_;   // how many classes declare it
     std::set<std::pair<std::size_t, std::size_t>> dtor_family_;
@@ -1740,10 +1743,12 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
                     return ir::is<ir::This>(a);
                 }())
                 return mk_.empty();   // (a destructor runs its bases' by itself)
-            if (target.role == Role::Virtual || target.role == Role::Dtor) {
+            if (target.role == Role::Method && call->args.empty() && c.this_sym != nullptr)   // (the object is still in its register)
+                call->args.push_back(make_this(class_ptr(static_cast<std::size_t>(c.cls - classes_.data()))));
+            if (target.role == Role::Virtual || target.role == Role::Dtor || target.role == Role::Method) {
                 if (call->args.empty()) return nullptr;
                 ir::Call m;
-                m.target = ir::is<ir::This>(call->args[0]) ? call->args[0] : mk_.cast(call->args[0], class_ptr(target.cls));
+                m.target = ir::is<ir::This>(call->args[0]) && target.role != Role::Method ? call->args[0] : mk_.cast(call->args[0], class_ptr(target.cls));
                 m.sym = ir::make_sym(ir::SymKind::Method, target.member, classes_[target.cls].cpp, false);
                 m.args.assign(call->args.begin() + 1, call->args.end());
                 m.form = ir::CallForm::Direct;
@@ -3337,6 +3342,7 @@ void Recoverer::finish_roles() {
             case Role::Ctor: f.member = classes_[f.cls].leaf; break;
             case Role::Init: f.member = "ctor_" + rva; break;
             case Role::Dtor: f.member = "~" + classes_[f.cls].leaf; break;
+            case Role::Method: f.member = f.name; break;
             default: break;
         }
     }
@@ -3366,6 +3372,102 @@ void Recoverer::finish_roles() {
     }
     for (const Fn& f : fns_)
         if (f.role == Role::Ctor) classes_[f.cls].has_ctor = true;
+    adopt_methods();
+}
+
+// The methods no table holds (32-bit: the object comes in ECX). A class's functions hand their own object on to them: such a function is a method of the
+// class, or of the base all of the classes that do so have in common.
+void Recoverer::adopt_methods() {
+    if (pointer_ != 4) return;
+    const auto bare = [](const Node* x) {
+        x = strip(x);
+        while (const auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
+        return x;
+    };
+    const auto object_of = [](const Fn& f) -> std::string {   // (the parameter that is the object, by the engine's name for the one in ECX)
+        const auto* m = ir::get<ir::MethodDecl>(f.tree);
+        const auto* p = m != nullptr && !m->params.empty() ? ir::get<ir::Param>(m->params[0]) : nullptr;
+        const auto* q = m != nullptr && m->params.size() > 1 ? ir::get<ir::Param>(m->params[1]) : nullptr;
+        if (q != nullptr && q->sym && q->sym->name == "second") return {};   // (two registers: a __fastcall function, not a method)
+        return p != nullptr && p->sym && (p->sym->name == "this" || p->sym->name == "self") ? p->sym->name : std::string();
+    };
+    const auto common = [&](std::size_t a, std::size_t b) -> std::optional<std::size_t> {
+        for (std::optional<std::size_t> x = a; x; x = classes_[*x].base)
+            for (std::optional<std::size_t> y = b; y; y = classes_[*y].base)
+                if (*x == *y) return x;
+        return std::nullopt;
+    };
+    std::set<Va> not_one;
+    for (const Fn& f : fns_)
+        if (f.role != Role::Free || f.printf || f.synthetic || !f.thunk_to.empty() || !f.stores.empty() || object_of(f).empty()) not_one.insert(f.va);
+    // (one whose address is taken is called by who knows whom: a plain function)
+    struct Handed {
+        std::size_t by = 0;   // the function that calls, by its place in fns_
+        Va to = 0;
+    };
+    std::vector<Handed> handed;
+    for (std::size_t i = 0; i < fns_.size(); ++i) {
+        const Fn& f = fns_[i];
+        const std::string own = object_of(f);
+        std::set<const Node*> called;
+        for (const Node* n : ir::walk(f.tree))
+            if (const auto* c = ir::get<ir::Call>(n); c != nullptr && c->target != nullptr) {
+                called.insert(strip(c->target));
+                const auto to = callee(c->target);
+                if (to && !own.empty() && !c->args.empty() && is_name(bare(c->args[0]), own)) handed.push_back({i, *to});
+            }
+        for (const Node* n : ir::walk(f.tree))
+            if (ir::is<ir::Name>(n) && !called.contains(n))
+                if (const auto to = callee(n)) not_one.insert(*to);
+    }
+    // (the destructors the compiler made only hand the object on to a base's: local_objects() knows them)
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (const Fn& f : fns_) {
+            if (not_one.contains(f.va)) continue;
+            std::size_t calls = 0, others = 0;
+            for (const Node* st : ir::statements(ir::get<ir::MethodDecl>(f.tree)->body)) {
+                if (ir::is<ir::Local>(st) || ir::is<ir::Return>(st) || ir::is<ir::Comment>(st)) continue;
+                const auto* e = ir::get<ir::ExprStmt>(st);
+                const auto* c = e != nullptr ? ir::get<ir::Call>(bare(e->expr)) : nullptr;
+                const auto to = c != nullptr && c->args.size() == 1 ? callee(c->target) : std::nullopt;
+                const auto it = to ? fn_at_.find(*to) : fn_at_.end();
+                if (it != fn_at_.end() && (fns_[it->second].role == Role::Dtor || (fns_[it->second].role == Role::Free && not_one.contains(*to) && !object_of(fns_[it->second]).empty()))) ++calls;
+                else ++others;
+            }
+            if (calls == 1 && others == 0) not_one.insert(f.va), grew = true;
+        }
+    }
+    std::size_t adopted = 0;
+    for (std::size_t round = 0; round < 64; ++round) {
+        std::map<Va, std::optional<std::size_t>> of;
+        for (const Handed& h : handed) {
+            const Fn& by = fns_[h.by];
+            if (not_one.contains(h.to) || by.secondary || by.this_cls || by.role == Role::Free || by.role == Role::Wrapper || by.role == Role::Thunk) continue;
+            const auto [at, first] = of.try_emplace(h.to, by.cls);
+            if (!first && at->second) at->second = common(*at->second, by.cls);
+        }
+        bool changed = false;
+        for (const auto& [va, cls] : of) {
+            const auto it = fn_at_.find(va);
+            if (it == fn_at_.end()) continue;
+            Fn& f = fns_[it->second];
+            if (!cls) {   // (classes with nothing in common hand their objects to it)
+                not_one.insert(va);
+                changed = changed || f.role == Role::Method;
+                f.role = Role::Free;
+            } else if (f.role != Role::Method || f.cls != *cls) {
+                f.role = Role::Method;
+                f.cls = *cls;
+                f.member = f.name;
+                changed = true;
+            }
+        }
+        if (!changed) break;
+    }
+    for (const Fn& f : fns_)
+        if (f.role == Role::Method) ++adopted;
+    if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: %zu functions are methods of the class whose functions hand them their object\n", adopted);
 }
 
 namespace {
@@ -3387,8 +3489,62 @@ TypeP family_type(const std::vector<TypeP>& seen) {
 
 }  // namespace
 
+// A 32-bit function whose every return gives back EAX as it found it (`return in_EAX`) gives nothing back, where no call takes a value from it: `void`.
+void Recoverer::return_nothing() {
+    if (pointer_ != 4) return;
+    const auto bare = [](const Node* x) {
+        x = strip(x);
+        while (const auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
+        return x;
+    };
+    const auto nothing = [&](const Fn& f) {
+        const auto* m = ir::get<ir::MethodDecl>(f.tree);
+        if (m == nullptr || f.printf || f.synthetic || !f.thunk_to.empty()) return false;
+        if (f.role != Role::Free && f.role != Role::Method && f.role != Role::Virtual) return false;
+        std::size_t returned = 0, named = 0, others = 0;
+        for (const Node* n : ir::walk(f.tree)) {
+            if (is_name(n, "in_EAX")) ++named;
+            if (const auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && l->sym->name == "in_EAX" && l->init != nullptr) ++others;
+            if (const auto* r = ir::get<ir::Return>(n); r != nullptr && r->expr != nullptr) {
+                if (is_name(bare(r->expr), "in_EAX")) ++returned;
+                else ++others;
+            }
+        }
+        return returned > 0 && named == returned && others == 0;
+    };
+    std::set<Va> valued;   // (a call of it, or its address, is a value somewhere)
+    for (const Fn& f : fns_) {
+        std::set<const Node*> alone, called;
+        for (const Node* n : ir::walk(f.tree))
+            if (const auto* e = ir::get<ir::ExprStmt>(n)) alone.insert(bare(e->expr));
+        for (const Node* n : ir::walk(f.tree))
+            if (const auto* c = ir::get<ir::Call>(n); c != nullptr && c->target != nullptr && alone.contains(n)) called.insert(strip(c->target));
+        for (const Node* n : ir::walk(f.tree))
+            if (ir::is<ir::Name>(n) && !called.contains(n))
+                if (const auto to = callee(n)) valued.insert(*to);
+    }
+    std::set<std::pair<std::size_t, std::size_t>> gives;   // (the virtual functions one of whose implementations gives a value back)
+    for (const Fn& f : fns_)
+        if (const auto* m = ir::get<ir::MethodDecl>(f.tree); f.role == Role::Virtual && m != nullptr && m->ret && !std::holds_alternative<ir::VoidType>(m->ret->body) && (valued.contains(f.va) || !nothing(f)))
+            gives.insert(decl_of(f).family);
+    std::size_t made = 0;
+    for (Fn& f : fns_) {
+        if (!nothing(f) || valued.contains(f.va) || (f.role == Role::Virtual && gives.contains(decl_of(f).family))) continue;
+        auto* m = ir::get<ir::MethodDecl>(f.tree);
+        for (Node* n : ir::walk(f.tree))
+            if (auto* r = ir::get<ir::Return>(n)) r->expr = nullptr;
+        auto& body = body_list(*m);
+        std::erase_if(body, [](const Node* st) { const auto* l = ir::get<ir::Local>(st); return l != nullptr && l->sym && l->sym->name == "in_EAX"; });
+        if (!body.empty() && ir::is<ir::Return>(body.back())) body.pop_back();
+        m->ret = ir::void_type();
+        ++made;
+    }
+    if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: %zu functions give nothing back\n", made);
+}
+
 Recovered Recoverer::assemble() {
     Recovered out;
+    return_nothing();
     // ---- signatures: one per virtual slot family
     struct Sig {
         TypeP ret;
@@ -3429,7 +3585,7 @@ Recovered Recoverer::assemble() {
     if (env::get("CB_CPP_L2_TRACE").has_value())
         for (const Fn& f : fns_)
             std::fprintf(stderr, "cpp_l2: %s va=%llx role=%d cls=%s stores=%zu printf=%d\n", f.name.c_str(), static_cast<unsigned long long>(f.va), static_cast<int>(f.role),
-                         f.role == Role::Free ? "-" : classes_[f.cls].cpp.c_str(), f.stores.size(), f.printf ? 1 : 0);
+                         f.role == Role::Free || f.cls >= classes_.size() ? "-" : classes_[f.cls].cpp.c_str(), f.stores.size(), f.printf ? 1 : 0);
     // ---- the slots that are a destructor: any class's function there is a deleting destructor (or a thunk to one)
     std::set<std::pair<std::size_t, std::size_t>> dtor_families;
     for (const Cls& k : classes_)
@@ -3622,6 +3778,8 @@ Recovered Recoverer::assemble() {
                 m->ret = TypeP();
                 add_method(&f, "ctor", {});
                 ++stats_.constructors;
+            } else if (f.role == Role::Method) {
+                add_method(&f, "method", {});
             } else if (f.role == Role::Init) {
                 m->ret = class_ptr(i);
                 add_method(&f, "method", {});
@@ -4001,9 +4159,12 @@ Recovered Recoverer::layout_and_unit() {
         std::int64_t align = pointer_;
         if (k.base) {
             cur = classes_[*k.base].size;
-            align = std::max<std::int64_t>(align, 8);
+            align = std::max(align, classes_[*k.base].align);
         }
-        for (const auto& [b, mdisp] : k.secondary) cur = std::max(cur, mdisp + classes_[b].size);
+        for (const auto& [b, mdisp] : k.secondary) {
+            cur = std::max(cur, mdisp + classes_[b].size);
+            align = std::max(align, classes_[b].align);
+        }
         std::vector<Node*> fields;
         for (auto& [off, f] : k.fields) {
             const std::int64_t a = align_of(f.bytes);
@@ -4041,6 +4202,7 @@ Recovered Recoverer::layout_and_unit() {
             fields.push_back(mk_.make(std::move(pad)));
             cur = whole;
         }
+        k.align = align;
         k.size = (cur + align - 1) / align * align;
         k.members.insert(k.members.begin(), fields.begin(), fields.end());
     }

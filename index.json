@@ -1267,10 +1267,10 @@
       "exports": [],
       "linked": true,
       "files": 122,
-      "lines": 45224,
+      "lines": 45386,
       "publicHeaderLines": 4079,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 4406
+      "largestFileLines": 4568
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1464,10 +1464,10 @@
       "exports": [],
       "linked": true,
       "files": 249,
-      "lines": 69306,
-      "publicHeaderLines": 8572,
+      "lines": 69313,
+      "publicHeaderLines": 8573,
       "largestFile": "src/windows16.cpp",
-      "largestFileLines": 2018
+      "largestFileLines": 2024
     },
     {
       "binary": "Engine.lib",
@@ -1711,10 +1711,10 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 28141,
+      "lines": 28247,
       "publicHeaderLines": 3850,
-      "largestFile": "src/backends/cpp17_tree/native.cpp",
-      "largestFileLines": 2793
+      "largestFile": "src/backends/c/passes2.cpp",
+      "largestFileLines": 2826
     },
     {
       "binary": "Language.Python.lib",
@@ -2026,10 +2026,10 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31553,
-      "publicHeaderLines": 5070,
+      "lines": 31669,
+      "publicHeaderLines": 5073,
       "largestFile": "src/gate16/isolated16.cpp",
-      "largestFileLines": 1736
+      "largestFileLines": 1790
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1667501,
+    "lines": 1667892,
     "exports": 114
   }
 }
