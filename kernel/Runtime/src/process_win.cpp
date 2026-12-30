@@ -330,7 +330,7 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe, 
     // The program path goes in as the command line's first token so that batch files and the CRT's argv[0] work.
     std::vector<std::string> argv = as_started(spec.argv);
     argv[0] = win::from_wide(program->native());   // (backslashes: cmd.exe reads a "/" in its own name as a switch)
-    std::wstring cmdline = win::to_wide(command_line(argv));
+    std::wstring cmdline = win::to_wide(spec.as_written.empty() ? command_line(argv) : command_line(argv) + " " + spec.as_written);
     cmdline.push_back(L'\0');
     const std::wstring block = env_block(env);
 

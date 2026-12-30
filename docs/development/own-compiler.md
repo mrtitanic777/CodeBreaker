@@ -31,7 +31,7 @@ The 16-bit number is with Open Watcom's front end before our generators; with ou
 
 ## Calling it
 
-Six commands stand for `cl`, `link`, `lib`, `implib`, `ml` and `rc`. They take the arguments of Microsoft's:
+Seven commands stand for `cl`, `link`, `lib`, `implib`, `ml`, `rc` and `nmake`. They take the arguments of Microsoft's:
 
 ```text
 codebreaker cl /O2 /MT hello.c user32.lib /link /subsystem:console
@@ -70,7 +70,7 @@ the call count there. Inside the kernel they are `compile_c`, `link_c`, `library
 
 ## Building a project
 
-A makefile that names its tools by macros needs only other values for them. You need the headers and libraries of the Visual C++ the project was written for, and an `nmake` (any version; CodeBreaker has none).
+`codebreaker nmake` works through a makefile as Microsoft's NMAKE does. You need the headers and libraries of the Visual C++ the project was written for.
 
 1. Open a command line in the project's folder and name the headers and libraries:
 
@@ -79,18 +79,31 @@ A makefile that names its tools by macros needs only other values for them. You 
    set LIB=C:\msvc20\lib
    ```
 
-2. Run `nmake` with our commands in the place of the tools. The macros on its command line win over those in the makefile:
+2. Run it, for a 16-bit project with `--target i86`:
 
    ```text
-   nmake "CC=codebreaker cl" "CPP=codebreaker cl" "LINK32=codebreaker link" "AR=codebreaker lib" "RC=codebreaker rc"
+   codebreaker nmake /f hello.mak
+   codebreaker nmake --target i86 /f hello16.mak
    ```
 
-   For a 16-bit project the values are `codebreaker cl --target i86` and so on.
+Where a command of the makefile begins with `cl`, `link`, `lib`, `implib`, `ml`, `rc` or `nmake`, with `.exe` or without, CodeBreaker does it itself. Everything else goes to `cmd.exe`, in
+other systems to `sh`. A tool that is named with its folder (`c:\msvc\bin\cl`) is started from there. `cd` and `set` hold for the commands that follow.
 
-Look into the makefile for the macros' names: those that Visual C++ wrote have `CPP` and `LINK32` with `/nologo` or `cl.exe` in the value, and a rule may call `cl` or `link` without a macro; then change it there.
+These parts of NMAKE work: macros and `$(NAME:from=to)`, the macros of a target (`$@`, `$*`, `$**`, `$?`, `$<`, with D, B, F and R), rules such as `{src}.c{out}.obj:`, `::`, `!IF` and the other
+directives, files written in the makefile (`<<`), `TOOLS.INI` and the options of `nmake /?`. The exit code is 0, 1 when `/K` went on after an error, 2 after an error, and 255 when `/Q` found something old.
+Not there: a makefile from the keyboard (`/f -`), and other tools that a makefile may call, such as `bscmake` and `mapsym`. The makefiles that Visual C++ 2.0 wrote make a `.bsc` file for its browser
+too; ask for the program by the name it has there: `codebreaker nmake /f hello.mak "CFG=Win32 (80x86) Release" ".\WinRel/hello.exe"`.
+
+With another `nmake` our commands are named by macros. Those on its command line win over those in the makefile:
+
+```text
+nmake "CC=codebreaker cl" "CPP=codebreaker cl" "LINK32=codebreaker link" "AR=codebreaker lib" "RC=codebreaker rc"
+```
+
+For a 16-bit project the values are `codebreaker cl --target i86` and so on. Look into the makefile for the macros' names: those that Visual C++ wrote have `CPP` and `LINK32` with `/nologo` or `cl.exe` in the value, and a rule may call `cl` or `link` without a macro; then change it there.
 Do not give a macro the name `LINK` or `CL` when a variable of that name is set: `nmake` hands its macros on to the variables, and `cl` and `link` read these as switches.
 
-A whole makefile, for 32 bits:
+A whole makefile for that, for 32 bits:
 
 ```make
 CC     = codebreaker cl
