@@ -626,7 +626,7 @@ std::string gate_input_text(const Vector16& v) {
     for (std::size_t i = 0; i < v.args.size() && i < 4; ++i) words.push_back(std::format("{:x}", v.args[i]));
     std::string out = "args " + text::join(words, " ");
     if (v.registers) out += std::format(", AX={:x} DX={:x} BX={:x}", (*v.registers)[0], (*v.registers)[1], (*v.registers)[2]);
-    for (const auto& [call, answer] : v.answers) out += std::format(", {} answers {:x}", call, answer);
+    for (const auto& [call, answer] : v.answers) out += call.starts_with("=") ? std::format(", {}={:x}", call.substr(1), answer) : std::format(", {} answers {:x}", call, answer);
     if (v.vary != 0) return std::format("varied {}{}, {}", v.vary, v.noisy ? " over patterned data" : "", out);
     if (v.guided) {
         std::vector<std::string> extra;

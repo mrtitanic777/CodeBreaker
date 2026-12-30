@@ -99,6 +99,19 @@ CB_TEST("link.ne.a_near_call_leaves_the_instruction_before_it", [] {
     CB_CHECK_EQ(made({0x55, 0x55, 0x9A, 0, 0, 0, 0, 0x9A, 0, 0, 0, 0, 0xCB}, {3, 8}), "55550ee8faff360e3ee8f4ffcb00");
 });
 
+CB_TEST("link.ne.a_name_with_a_paragraph_of_its_own", [] {
+    Object o("a");
+    const int text = o.code("TEXT", Bytes{0xBA, 2, 0, 0x9A, 3, 0, 4, 0, 0xCB});
+    const int huge = o.external("huge");
+    o.refers(1, 2, huge);
+    o.refers(4, 3, huge);
+    o.defines_in_memory("huge", 0xA0, 5);
+    const Bytes object = o.done(text);
+    // (the loader has nothing to do for either)
+    CB_CHECK_EQ(file("format windows ", {object}).segment_bytes(1), "baa000" "9a0800a000" "cb00");
+    CB_CHECK_EQ(file("format windows option likelink ", {object}).segment_bytes(1), "ba0200" "cc03000400" "cb");
+});
+
 CB_TEST("link.ne.exports", [] {
     const File f = file("format windows dll export callee.3, caller resident ", {caller("callee"), callee()});
     CB_CHECK_EQ(f.table(0x26, 0x28), "015400000663616c6c6572010000");

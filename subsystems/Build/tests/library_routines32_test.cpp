@@ -108,6 +108,11 @@ CB_TEST("library_routines32.those_the_compiler_calls_by_itself", [] {
     for (const std::string_view name : {"_ftol", "_sin", "_floor", "__purecall", "_main"}) CB_CHECK(!build::is_compilers_routine32(name));   // (called where the C says so, or no routine)
 });
 
+CB_TEST("library_routines32.imports_that_the_compiler_calls", [] {
+    const std::vector<std::string> imports = {"_ftol", "_CIpow", "_CInothing", "_except_handler3", "floor", "HeapAlloc"};
+    CB_CHECK(build::imported_routines32(imports) == std::vector<std::string>({"_ftol", "_CIpow"}));
+});
+
 // A block with a __finally inside a block with an __except: leaving both runs the __finally once, and it is told so.
 CB_TEST("library_routines32.a_finally_is_called_when_its_block_is_left", [] {
     const std::set<std::string> names = {"__local_unwind2", "__abnormal_termination", "codebreaker_unwinding"};

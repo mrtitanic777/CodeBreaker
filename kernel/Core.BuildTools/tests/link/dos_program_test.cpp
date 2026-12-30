@@ -73,6 +73,26 @@ CB_TEST("link.dos.as_microsofts_link", [] {
     CB_CHECK_EQ(f.word(8), 0x20u);                      // a whole sector
 });
 
+// Loads the offset and the paragraph of a name in memory, and calls it.
+Bytes user_of_memory() {
+    Object o("a");
+    const int text = o.code("TEXT", Bytes{0xB8, 1, 0, 0xBA, 2, 0, 0x9A, 3, 0, 4, 0, 0xCB});
+    const int huge = o.external("huge");
+    o.refers(1, 1, huge);
+    o.refers(4, 2, huge);
+    o.refers(7, 3, huge);
+    o.defines_in_memory("huge", 0xA0, 5);
+    return o.done(text);
+}
+
+CB_TEST("link.dos.a_name_with_a_paragraph_of_its_own", [] {
+    const File f = file("format dos ", {user_of_memory()});
+    CB_CHECK_EQ(f.image(), "b80600" "baa000" "9a0800a000" "cb");
+    CB_CHECK_EQ(f.word(6), 0u);                         // (it stays where it is, wherever the program is loaded)
+    // Microsoft's LINK knows the number alone: a paragraph stays as the object has it, and a far call becomes a breakpoint.
+    CB_CHECK_EQ(file("format dos option likelink ", {user_of_memory()}).image().substr(0, 24), "b80600" "ba0200" "cc03000400" "cb");
+});
+
 CB_TEST("link.dos.stack", [] {
     CB_CHECK_EQ(file("format dos option stack=0x800 ", {start(), function()}).word(0x10), 0x800u);
     CB_CHECK_EQ(file("format dos ", {start(0x20), function()}).word(0x10), 0x1000u);          // (too small to be meant)
