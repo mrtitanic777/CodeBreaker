@@ -49,8 +49,9 @@ Expression* Cplusplus::made_of(Parser& p, QualifiedType type, std::vector<Expres
         if (is_error(a)) return a;
     const bool is_reference = type->kind == TypeKind::Reference;
     if (type->is_class())
-        return is_given && !arguments.empty() ? means.construct(type.type, std::move(arguments), at)
-                                              : default_made(p, type, at);
+        return is_given && !arguments.empty()
+                   ? means.construct(Semantics::innermost_object(type), std::move(arguments), at)
+                   : default_made(p, type, at);
     if (type->kind == TypeKind::Array) {
         if (!arguments.empty()) return wrong(p, at, 2536, "cannot specify explicit initializer for arrays");
         return default_made(p, type, at);
@@ -113,12 +114,12 @@ bool Cplusplus::read_first_value(Parser& p, VariableDeclaration* v) {
         std::vector<Expression*> arguments = p.parse_arguments();
         Expression* const e = made_of(p, v->type, std::move(arguments), true, at);
         if (e != nullptr) set_first_value(p, v, e);
-        if (c != nullptr) uses_destructor(p, element, v->at);
+        if (c != nullptr) uses_destructor(p, v->type, v->at);
         return true;
     }
     if (p.at(Mark::Assign)) {
         const bool has_list = p.peek(1).is(Mark::LeftBrace);
-        if (c != nullptr) uses_destructor(p, element, v->at);
+        if (c != nullptr) uses_destructor(p, v->type, v->at);
         if (has_list && c != nullptr && !is_aggregate(*c) && v->type->is_class()) {
             unit_.diagnostics.error(v->at, 2552,
                                     "'" + *v->name + "' : nonaggregates cannot be initialized with initializer list");
@@ -156,7 +157,7 @@ bool Cplusplus::read_first_value(Parser& p, VariableDeclaration* v) {
         }
         if (element.qualifiers.is_const && needs_first_values(*c)) stays_without_value();
         if (Expression* const e = default_made(p, v->type, v->at)) set_first_value(p, v, e);
-        uses_destructor(p, element, v->at);
+        uses_destructor(p, v->type, v->at);
         return true;
     }
     if (element.qualifiers.is_const && !v->leaves_const_out && !v->is_implicit && !v->type->is_error())
@@ -197,6 +198,25 @@ Initializer* Cplusplus::left_out(Parser& p, QualifiedType type) {
 
 // ---- constructors
 
+// A destructor for far objects cannot destroy bases and members whose own one is for near objects.
+void Cplusplus::reaches_parts(Parser& p, const FunctionDeclaration& f) {
+    const Distance own = f.function_type()->of_this.distance;
+    const Distance distance = own != Distance::Default ? own : f.of->distance;
+    const auto check = [&](QualifiedType part) {
+        part = Semantics::innermost_object(part);
+        part.qualifiers.distance = distance;
+        const ClassDeclaration* const c = class_of(part);
+        const FunctionDeclaration* const one = c != nullptr ? destructor_of(*c) : nullptr;
+        if (one != nullptr && !is_trivial(*one) && !means(p).reaches(*one, part))
+            unit_.diagnostics.error(f.at, 2262, "'" + text_of_class(*c) + "' : cannot be destroyed");
+    };
+    for (const BaseClass& b : f.of->bases) check(b.type);
+    for (const Declaration* d : f.of->in_order)
+        if (const auto* const field = as<FieldDeclaration>(d);
+            field != nullptr && field->type->kind != TypeKind::Reference)
+            check(field->type);
+}
+
 void Cplusplus::before_body(Parser& p, FunctionDeclaration* f) {
     if (f->special != SpecialMember::Constructor || f->of == nullptr) {
         if (p.at(Mark::Colon)) {
@@ -205,9 +225,13 @@ void Cplusplus::before_body(Parser& p, FunctionDeclaration* f) {
                 "'" + *f->name + "' : constructor initializer lists are only allowed on constructor definitions");
             while (!p.at(Mark::LeftBrace) && !p.peek().is_end()) p.take();
         }
+        if (f->special == SpecialMember::Destructor && f->of != nullptr && unit_.target.is_16()) reaches_parts(p, *f);
         return;
     }
     const ClassDeclaration& c = *f->of;
+    // (bases and members are as far away as the whole object)
+    const Distance own = f->function_type()->of_this.distance;
+    const Distance distance = own != Distance::Default ? own : c.distance;
     struct Given {
         Position at;
         const ClassDeclaration* base = nullptr;
@@ -274,14 +298,15 @@ void Cplusplus::before_body(Parser& p, FunctionDeclaration* f) {
                                         "' : must be initialized in constructor base/member initializer list");
             return;
         }
-        QualifiedType element = type;
-        while (const auto* const a = as<ArrayType>(element.type)) element = a->element;
+        QualifiedType whole = type;
+        if (type->kind != TypeKind::Reference) whole.qualifiers.distance = distance;
+        const QualifiedType element = Semantics::innermost_object(whole);
         if (element->is_class()) uses_destructor(p, element, at);
         // (a base that is abstract is no object of its own)
         ClassDeclaration* const made = base != nullptr ? class_of(base) : nullptr;
         const bool was_abstract = made != nullptr && std::exchange(made->is_abstract, false);
         Expression* const e =
-            made_of(p, type, is_given ? std::move(it->arguments) : std::vector<Expression*>{}, is_given, at);
+            made_of(p, whole, is_given ? std::move(it->arguments) : std::vector<Expression*>{}, is_given, at);
         if (made != nullptr) made->is_abstract = was_abstract;
         if (e != nullptr && is_error(e)) return;
         // (a member nobody makes is still destroyed when the constructor throws)

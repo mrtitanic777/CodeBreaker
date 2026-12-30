@@ -504,7 +504,7 @@ private:
             if (e.library == Library::Strlen) return copy(in(CX));
             return copy(in(AX, size == 1 ? Operand::Part::Low : Operand::Part::Word));
         }
-        case Op::MakeFar: case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::FloatStep: break;
+        case Op::MakeFar: case Op::Copy: case Op::Fill: case Op::Move: case Op::Record: case Op::MakeArgument: case Op::FloatStep: break;
         case Op::FloatStatus: {
             if (e.symbol != 0) {
                 float_routine(e.symbol, {});
@@ -2177,6 +2177,7 @@ private:
     }
     int push(const Node& e) {
         if (e.op == Op::Record) return push_record(e);
+        if (e.op == Op::MakeArgument) return make_argument(e);
         if (is_pair(e.type)) {
             Pair p;
             if (e.op == Op::Cast && size_of(e.a->type) == 2 && !is_signed(e.a->type)) {
@@ -2529,6 +2530,14 @@ private:
         else if (stack_source) push_pop(SS, DS);
         move_string(bytes);
         if (other_segment) emit(Mop::Pop, 2, in(DS));
+        return bytes;
+    }
+
+    int make_argument(const Node& e) {
+        const int bytes = (e.value + 1) & ~1;
+        emit(Mop::Sub, 2, in(SP), immediate(bytes));
+        emit(Mop::Mov, 2, place(*e.a), in(SP));
+        evaluate(*e.b);
         return bytes;
     }
 

@@ -57,6 +57,9 @@ void for_each_part(Expression& e, const std::function<void(Expression*&)>& visit
     case ExpressionKind::Construct: return all(static_cast<ConstructExpression&>(e).arguments);
     case ExpressionKind::Temporary: return one(static_cast<TemporaryExpression&>(e).value);
     case ExpressionKind::WithTemporaries: return one(static_cast<WithTemporariesExpression&>(e).value);
+    case ExpressionKind::ArgumentObject:
+        one(static_cast<ArgumentObjectExpression&>(e).where);
+        return one(static_cast<ArgumentObjectExpression&>(e).make);
     case ExpressionKind::Dependent:
         one(static_cast<DependentExpression&>(e).object);
         return all(static_cast<DependentExpression&>(e).parts);
@@ -96,6 +99,7 @@ Expression* node_again(Arena& arena, const Expression* e) {
     case ExpressionKind::State: return again(static_cast<const StateExpression*>(e));
     case ExpressionKind::RunCleanup: return again(static_cast<const RunCleanupExpression*>(e));
     case ExpressionKind::FramePlace: return again(static_cast<const FramePlaceExpression*>(e));
+    case ExpressionKind::ArgumentObject: return again(static_cast<const ArgumentObjectExpression*>(e));
     }
     return nullptr;
 }

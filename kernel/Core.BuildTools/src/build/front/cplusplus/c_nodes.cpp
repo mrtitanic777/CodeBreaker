@@ -89,6 +89,11 @@ const Type* CNodes::code_pointer(Distance distance) {
     return pointer_to(unit_.types.function(f));
 }
 
+const Type* CNodes::pointer_like(const Expression* pointer, QualifiedType to) {
+    if (const auto* const p = as<PointerType>(pointer->type.type); p != nullptr)
+        to.qualifiers.distance = p->to.qualifiers.distance;
+    return pointer_to(to);
+}
 const Type* CNodes::byte_pointer(const Type* like) {
     QualifiedType to = basic(TypeKind::Char);
     if (const auto* const p = as<PointerType>(like); p != nullptr && !p->to->is_function()) {

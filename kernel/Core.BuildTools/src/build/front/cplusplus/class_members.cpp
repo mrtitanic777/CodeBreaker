@@ -233,6 +233,11 @@ FunctionDeclaration* copy_constructor_of(const ClassDeclaration& c) {
     return found;
 }
 
+bool is_more_than_bytes(const ClassDeclaration& c) {
+    const FunctionDeclaration* const copy = copy_constructor_of(c);
+    return destructor_of(c) != nullptr || (copy != nullptr && !is_trivial(*copy));
+}
+
 bool is_trivial(const FunctionDeclaration& f) {
     if (!f.is_implicit || f.of == nullptr) return false;
     const ClassDeclaration& c = *f.of;

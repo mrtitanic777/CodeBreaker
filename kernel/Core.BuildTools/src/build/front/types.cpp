@@ -241,9 +241,20 @@ const ReferenceType* TypeTable::reference_to(QualifiedType to) {
     if (known == nullptr) known = arena_.make<ReferenceType>(to);
     return known;
 }
+// The first pointer to a member of a class fixes how all of them are made; a pragma after it changes nothing.
+void TypeTable::settle(ClassDeclaration& c) const {
+    if (c.inheritance_is_fixed) return;
+    if (member_form_ == MemberPointers::OfClass) {
+        c.inheritance_is_fixed = c.is_being_defined || c.is_defined;
+        return;
+    }
+    c.inheritance = member_form_ == MemberPointers::Single ? Inheritance::Single : member_form_ == MemberPointers::Multiple ? Inheritance::Multiple : Inheritance::Unspecified;
+    c.inheritance_is_fixed = c.inheritance_is_said = true;
+    settled_.push_back(&c);
+}
 const MemberPointerType* TypeTable::member_pointer(const Type* of, QualifiedType to) {
     // (Visual C++ 4.0 waits until it asks for the size of one)
-    if (const auto* c = as<ClassType>(of); c != nullptr && target_.version < 1000) c->declaration->inheritance_is_fixed |= c->declaration->is_being_defined;
+    if (const auto* c = as<ClassType>(of); c != nullptr && target_.version < 1000) settle(*c->declaration);
     const MemberPointerType*& known = member_pointers_[{of, key(to)}];
     if (known == nullptr) known = arena_.make<MemberPointerType>(of, to);
     return known;
@@ -315,7 +326,7 @@ Layout TypeTable::layout_of(QualifiedType t) const {
     case TypeKind::MemberPointer: {
         const auto* m = static_cast<const MemberPointerType*>(t.type);
         const auto* c = as<ClassType>(m->of);
-        if (c != nullptr) c->declaration->inheritance_is_fixed |= c->declaration->is_being_defined;
+        if (c != nullptr) settle(*c->declaration);
         const Inheritance how = c != nullptr ? c->declaration->inheritance : Inheritance::Unspecified;
         // The words beside the address of a function; a member's offset is a word itself, and the first of those takes no more.
         const int more = how == Inheritance::Single ? 0 : how == Inheritance::Multiple ? 1 : how == Inheritance::Virtual ? 2 : 3;

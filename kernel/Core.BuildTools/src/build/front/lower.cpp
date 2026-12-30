@@ -976,7 +976,19 @@ private:
         n->value = size;
         return n;
     }
+    Node* argument_object(const ArgumentObjectExpression* e) {
+        if (!target_.is_16()) throw NotTaken("an object made among the arguments");
+        Node* const to = address(e->where);
+        Node* const make_it = value(e->make, false);
+        Node* const n = make(Op::MakeArgument, Type16::Void, to, make_it);
+        // (what the generator puts there is the offset)
+        if (type_of(e->where->type.type) == Type16::Far) n->b = make(Op::Comma, make_it->type, put_at(further(to, 2), Type16::U16, segment_register(kSS), true), make_it);
+        n->value = bytes_of(e->type);
+        n->is_volatile = true;
+        return n;
+    }
     Node* record_argument(const Expression* e) {
+        if (const auto* made = as<ArgumentObjectExpression>(e)) return argument_object(made);
         const int size = bytes_of(e->type);
         Node* first = nullptr;
         Node* const from = record_place(record_address(e), first);
