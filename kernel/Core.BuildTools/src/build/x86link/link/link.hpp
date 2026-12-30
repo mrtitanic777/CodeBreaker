@@ -83,6 +83,10 @@ struct Link {
     std::optional<std::set<const symbol *>> StubsUsed; /* CodeBreaker, OPTION LIKELINK32: the functions of DLLs that are called by their own name and need a jump */
     std::vector<std::string> LibsLeftOut;   /* CodeBreaker: see OPTION LEAVEOUTLIB */
     std::map<std::string, unsigned_32> SectionFlags; /* CodeBreaker: see OPTION SECTIONFLAGS */
+    std::map<std::string, std::string> SectionsMerged; /* CodeBreaker: see OPTION MERGESECTION */
+    std::vector<std::string> FunctionOrder; /* CodeBreaker: see OPTION FIRSTCOMDAT */
+    std::string HeaderComment; /* CodeBreaker: see OPTION HEADERCOMMENT */
+    bool TakesObjectExports = true; /* CodeBreaker: see OPTION NOOBJECTEXPORTS */
     stateflag LinkState;   /* flags to indicate linker state           */
     char           * MapFName;   /* name of map file                         */
     FILE           * MapFile;   /* handle of map file                       */

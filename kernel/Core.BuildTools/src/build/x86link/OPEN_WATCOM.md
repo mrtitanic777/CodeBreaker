@@ -26,7 +26,12 @@ that no object names as an external one is left out; and a named backpatch recor
 names every source file that a module's code comes from, each with its runs of code, for all segments of the module (`debuginfo/dbgcv.cpp`,
 `debuginfo/dbgcv.h`, `debuginfo/dbgcomm.h`, `debuginfo/dbgall.cpp`, `link/objstruc.h`, `objects/objorl.cpp`, `support/orl/coff/c/cofflwlv.cpp`), and an element asked for
 empty is cleared whole, whatever its size (`base/carve.cpp`). The names of the jumps to functions of DLLs stand in the place that is
-counted for them, not over the names of the modules after it (`debuginfo/dbgcv.cpp`, `formats/pe.cpp`). Every individual change, with its date and author,
+counted for them, not over the names of the modules after it (`debuginfo/dbgcv.cpp`, `formats/pe.cpp`). On the same day the linker
+learned the options MERGESECTION, FIRSTCOMDAT, HEADERCOMMENT and NOOBJECTEXPORTS; and with OPTION LIKELINK32 it takes exports that are passed on to another
+DLL, the marks DATA and CONSTANT, a stub as it is and VxDs in the form of Microsoft's LINK 2.50, lists the exports in a form of its own, and leaves
+out communal variables that nothing refers to (`directives/common.cpp`, `directives/os2.cpp`, `formats/flat.cpp`, `formats/os2.cpp`, `formats/output.cpp`, `formats/output.h`,
+`formats/pe.cpp`, `layout/autogrp.cpp`, `layout/distrib.cpp`, `layout/objcalc.cpp`, `link/link.hpp`, `messages/lnkerror.msg`, `messages/wlmsgs.rh`, `objects/objorl.cpp`,
+`symbols/impexp.cpp`, `symbols/impexp.h`, `symbols/objpass1.cpp`). Every individual change, with its date and author,
 is in the Git history of this folder (`git log -- kernel/Core.BuildTools/src/build/x86link`) and of the fork.
 
 Open Watcom's licence applies to the Open Watcom files and to the changes made to them; CodeBreaker's licence

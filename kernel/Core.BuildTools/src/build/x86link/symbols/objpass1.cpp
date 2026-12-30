@@ -970,6 +970,12 @@ symbol *MakeCommunalSym(Link& link,  symbol *sym, offset size, bool isfar, byte 
         if( IS_SYM_IMPORTED( sym ) ) {
             sym = HashReplace(link,  sym );
         }
+        /* CodeBreaker: LINK 2.50 leaves out a variable without a value too when nothing refers to it: who does is said by the symbol */
+        const bool may_be_left_out = link.LikeLink32 && link.OnlyComdats && !isfar && !IS_SYM_VF_REF( sym );
+        void *const edges = may_be_left_out ? sym->p.edges : nullptr;
+        if( may_be_left_out ) {
+            sym->p.edges = nullptr;
+        }
         ClearSymUnion(link,  sym );
         SET_SYM_TYPE( sym, symtype );
         sym->info |= SYM_DEFINED;
@@ -977,6 +983,13 @@ symbol *MakeCommunalSym(Link& link,  symbol *sym, offset size, bool isfar, byte 
             sym->info |= SYM_FAR_COMMUNAL;
         }
         AllocCommunal(link,  sym, size );
+        if( may_be_left_out ) {
+            segdata *const seg = sym->p.seg;
+            seg->iscdat = true;
+            sym->p.edges = edges;
+            DefStripSym(link,  sym, seg );
+            sym->p.seg = seg;
+        }
         sym->addr.off = 0;
         sym->mod = link.CurrMod;
         Ring2Append( &link.CurrMod->publist, sym );

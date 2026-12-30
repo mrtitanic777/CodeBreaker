@@ -33,9 +33,15 @@
 #include <string.h>
 #include <stdlib.h>
 #include <limits.h>
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <map>
+#include <ranges>
+#include <set>
+#include <string>
 #include <string_view>
+#include <vector>
 #include "build/x86link/link/linkstd.h"
 #include "build/x86link/link/link.hpp"   /* CodeBreaker: the link's state */
 #include "pcobj.h"
@@ -193,9 +199,50 @@ static void CalcSeg(Link& link,  seg_leader *seg )
     RingWalk( seg->pieces, bind_link( link, AddUpSegData ) );
 }
 
+static void PutComdatsFirst(Link& link)
+/**************************************
+ * CodeBreaker, OPTION FIRSTCOMDAT
+ */
+{
+    std::set<std::string_view>                              seen;
+    std::map<seg_leader *, std::vector<const segdata *>>    first;
+
+    for( const std::string &name : link.FunctionOrder ) {
+        const symbol *const sym = FindISymbol(link,  name.c_str() );
+        if( sym == nullptr || (sym->info & (SYM_DEFINED | SYM_DEAD)) == 0 ) {
+            LnkMsg(link,  WRN+MSG_ORDER_SYM_NOT_FOUND, "s", name.c_str() );
+        } else if( !IS_SYM_COMDAT( sym ) ) {
+            LnkMsg(link,  WRN+MSG_ORDER_SYM_NOT_COMDAT, "s", name.c_str() );
+        }
+    }
+    /* (of a name that is there twice the last place counts) */
+    for( const std::string &name : link.FunctionOrder | std::views::reverse ) {
+        const symbol *const sym = FindISymbol(link,  name.c_str() );
+        if( seen.insert( name ).second && sym != nullptr && (sym->info & SYM_DEFINED) && IS_SYM_COMDAT( sym ) && sym->p.seg != nullptr && !sym->p.seg->isdead ) {
+            first[sym->p.seg->u.leader].push_back( sym->p.seg );
+        }
+    }
+    for( const auto &[leader, segs] : first ) {
+        const auto place = [&](const segdata *seg) { return( segs.rend() - std::find( segs.rbegin(), segs.rend(), seg ) ); };
+        std::vector<segdata *> all;
+        segdata *seg = leader->pieces;
+        do {
+            seg = seg->next;
+            all.push_back( seg );
+        } while( seg != leader->pieces );
+        std::ranges::stable_sort( all, [&](const segdata *a, const segdata *b) { return( place( a ) > place( b ) ); } );
+        for( segdata *next : all ) {
+            seg = seg->next = next;
+        }
+        seg->next = all.front();
+        leader->pieces = seg;
+    }
+}
+
 void CalcSegSizes(Link& link)
 /******************************/
 {
+    PutComdatsFirst(link);
     WalkLeaders(link,  bind_link( link, CalcSeg ) );
 }
 
