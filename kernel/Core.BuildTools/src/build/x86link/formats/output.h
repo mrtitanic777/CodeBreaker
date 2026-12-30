@@ -69,6 +69,8 @@ extern bool             WriteGroup(Link& link,  group_entry * );
 extern unsigned_32      MemorySize(Link& link);
 extern unsigned_32      AppendToLoadFile(Link& link,  const char * );
 extern void             AddImpLibEntry(Link& link,  const char *, const char *, ordinal_t ordinal, bool by_name );
+struct entry_export;
+extern void             ListExport(Link& link,  const entry_export * );
 extern void             BuildImpLib(Link& link);
 extern void             SetStartSym(Link& link,  const char * );
 extern offset           CalcGroupSize(Link& link,  group_entry * );

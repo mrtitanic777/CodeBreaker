@@ -21,7 +21,12 @@ stopped adding the displacement of its target to the segment (`objects/omfreloc.
 says it was compiled from, and those of Microsoft's COFF objects are counted from the function's beginning; the list of segments
 there leaves out the empty ones it does not count. With OPTION LIKELINK, OPTION UNUSEDCOMDATS works for 16 bits too: a COMDAT
 that no object names as an external one is left out; and a named backpatch record may name a static function, or one left out (`debuginfo/dbgall.cpp`,
-`debuginfo/dbgcv.cpp`, `directives/common.cpp`, `objects/objomf.cpp`, `objects/objorl.cpp`, `objects/objstrip.cpp`, `support/orl/coff/c/cofflwlv.cpp`, `support/orl/coff/c/coffentr.cpp`). Every individual change, with its date and author,
+`debuginfo/dbgcv.cpp`, `directives/common.cpp`, `objects/objomf.cpp`, `objects/objorl.cpp`, `objects/objstrip.cpp`, `support/orl/coff/c/cofflwlv.cpp`, `support/orl/coff/c/coffentr.cpp`). On the same day the linker
+learned the options MERGESECTION, FIRSTCOMDAT, HEADERCOMMENT and NOOBJECTEXPORTS; and with OPTION LIKELINK32 it takes exports that are passed on to another
+DLL, the marks DATA and CONSTANT, a stub as it is and VxDs in the form of Microsoft's LINK 2.50, lists the exports in a form of its own, and leaves
+out communal variables that nothing refers to (`directives/common.cpp`, `directives/os2.cpp`, `formats/flat.cpp`, `formats/os2.cpp`, `formats/output.cpp`, `formats/output.h`,
+`formats/pe.cpp`, `layout/autogrp.cpp`, `layout/distrib.cpp`, `layout/objcalc.cpp`, `link/link.hpp`, `messages/lnkerror.msg`, `messages/wlmsgs.rh`, `objects/objorl.cpp`,
+`symbols/impexp.cpp`, `symbols/impexp.h`, `symbols/objpass1.cpp`). Every individual change, with its date and author,
 is in the Git history of this folder (`git log -- kernel/Core.BuildTools/src/build/x86link`) and of the fork.
 
 Open Watcom's licence applies to the Open Watcom files and to the changes made to them; CodeBreaker's licence

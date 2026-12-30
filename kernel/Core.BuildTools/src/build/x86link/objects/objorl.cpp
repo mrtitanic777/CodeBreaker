@@ -33,6 +33,7 @@
 
 #include <string.h>
 #include <array>
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -304,11 +305,26 @@ orl_return NullFunc( Link&, orl_sec_handle )
     return ORL_OKAY;
 }
 
+// CodeBreaker: the export that was made last
+entry_export *NewestExport(Link& link)
+{
+    entry_export *newest = nullptr;
+    for( entry_export *e = link.FmtData.u.os2fam.exports; e != nullptr; e = e->next ) {
+        if( newest == nullptr || e->made > newest->made ) {
+            newest = e;
+        }
+    }
+    return newest;
+}
+
 orl_return ExportCallback( const char *name, void *cookie )
 {
     Link& link = *static_cast<Link *>( cookie );
     // CodeBreaker: name[=internalname][,@ordinal[,NONAME]][,PRIVATE][,DATA]. As Microsoft's LINK has it, `_name` is exported as `name`, any
     // other decorated name as it is, and an export of a definition file stands before the object's own.
+    if( !link.TakesObjectExports ) {
+        return ORL_OKAY;
+    }
     std::string_view text = name;
     const std::size_t comma = text.find( ',' );
     std::string_view options = comma == std::string_view::npos ? std::string_view() : text.substr( comma + 1 );
@@ -333,7 +349,19 @@ orl_return ExportCallback( const char *name, void *cookie )
         ordinal = strtoul( options.data() + 1, nullptr, 10 );
         flags = 0x80;                       // (an ordinal was given)
     }
+    const entry_export *const before = link.LikeLink32 ? NewestExport(link) : nullptr;
     HandleExport(link,  &expname, &intname, flags, static_cast<ordinal_t>( ordinal ) );
+    if( entry_export *const made = link.LikeLink32 ? NewestExport(link) : nullptr; made != before ) {
+        for( std::size_t at = 0; at < options.size(); ) {
+            const std::size_t end = std::min( options.find( ',', at ), options.size() );
+            const std::string word( options.substr( at, end - at ) );
+            made->isdata |= stricmp( word.c_str(), "DATA" ) == 0;
+            made->isconstant |= stricmp( word.c_str(), "CONSTANT" ) == 0;
+            made->isprivate |= stricmp( word.c_str(), "PRIVATE" ) == 0;
+            made->isanonymous |= stricmp( word.c_str(), "NONAME" ) == 0;
+            at = end + 1;
+        }
+    }
     return ORL_OKAY;
 }
 
