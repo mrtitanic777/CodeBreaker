@@ -88,13 +88,16 @@ constexpr std::pair<int, std::string_view> kTexts[] = {
     {2144, "cannot nest procedures"},
     {2148, "invalid symbol type in expression : {}"},
     {2151, "invalid distance"},
+    {2145, "EXPORT must be FAR : {}"},
     {2154, "syntax error in control-flow directive"},
     {2157, "missing right parenthesis"},
     {2164, "structure value must be in brackets"},
     {2189, "invalid alignment"},
     {2190, "INVOKE requires prototype for procedure : {}"},
     {2199, "not supported in this object format : {}"},
+    {2214, "GROUP is not allowed with /coff"},
     {4006, "too many arguments in macro call"},
+    {4022, "with /coff the place where the program starts needs a name that begins with _ : {}"},
 };
 
 std::string text_of(const Message& m) {
@@ -234,7 +237,8 @@ Plan plan_of(std::vector<std::string> arguments) {
         else if (o.size() == 2 && o[0] == 'W' && o[1] >= '0' && o[1] <= '3') s.warning_level = o[1] - '0';
         else if (o == "X") plan.ignores_include = true;
         else if (o.starts_with("Ta")) plan.sources.push_back(value(2));
-        else if (o == "omf" || o.starts_with("H") || (o.starts_with("S") && o.size() <= 2)) continue;     // (what a listing shows; no listing is made)
+        else if (o == "coff" || o == "omf") s.is_coff = o == "coff";
+        else if (o.starts_with("H") || (o.starts_with("S") && o.size() <= 2)) continue;     // (what a listing shows; no listing is made)
         else refuse(a);
     }
     return plan;
@@ -275,6 +279,7 @@ Result assemble(const std::vector<std::string>& arguments, const Environment& en
         Settings settings = plan.settings;
         settings.source_name = name;
         const int level = settings.warning_level;
+        const bool is_coff = settings.is_coff;
         Assembler assembler(std::move(settings), read_file);
         bool is_right = assembler.assemble(*text);
         result.out += assembler.output();
@@ -301,7 +306,7 @@ Result assemble(const std::vector<std::string>& arguments, const Environment& en
             sources.push_back({full_name(name), changed_at(name)});
             for (const std::string& one : assembler.included()) sources.push_back({full_name(one), changed_at(one)});
         }
-        const std::vector<std::uint8_t> bytes = assembler.object_file(plan.is_for_builds ? full_name(name) : name, sources);
+        const std::vector<std::uint8_t> bytes = is_coff ? assembler.coff_file(name) : assembler.object_file(plan.is_for_builds ? full_name(name) : name, sources);
         if (!write_file(object, bytes)) return fail("A1000: cannot open file : " + object);
     }
     return result;

@@ -207,7 +207,7 @@ CB_TEST("build_tools.the_assembler_says_errors_as_ml_does", [] {
     CB_CHECK(run.out.find("t.asm(3) : error A2006: ") != std::string::npos);
     CB_CHECK(!std::filesystem::exists(folder.at / "t.obj"));
     // (what it cannot do yet is refused)
-    CB_CHECK(tools::assemble({"/nologo", "/c", "/coff", "t.asm"}, folder.at).out.find("A1013") != std::string::npos);
+    CB_CHECK(tools::assemble({"/nologo", "/c", "/Zi", "t.asm"}, folder.at).out.find("A1013") != std::string::npos);
 });
 
 // /FPi: each instruction of the coprocessor has a name of the emulator's library in a place to be filled in; those that do not wait have none.
@@ -225,6 +225,37 @@ CB_TEST("build_tools.the_assembler_marks_what_the_emulator_does_as_ml_does", [] 
         if (r.kind == 0x9C) marks += static_cast<int>(r.bytes.size() / 4);
     }
     CB_CHECK_EQ(marks, 4);
+});
+
+// /coff: the object for Windows NT's linkers.
+CB_TEST("build_tools.the_assembler_makes_coff_objects", [] {
+    const Folder folder("coff");
+    fs::write_text(folder.at / "t.asm", "        .386\n        .model  flat, stdcall\nother   proto   :dword\n        includelib kernel32.lib\n        .data\n        dd      1\nplace   dd      offset place\n"
+                                        "        .data?\nmore    dd      ?\n        .code\nstart:  mov     eax, more\n        invoke  other, 2\n        end     start\n");
+    const tools::Run run = tools::assemble({"/nologo", "/c", "/coff", "t.asm"}, folder.at);
+    CB_CHECK_EQ(run.exit_code, 0);
+    const Bytes bytes = fs::read_file(folder.at / "t.obj");
+    const auto number = [&](std::size_t at, unsigned size) {
+        std::uint32_t n = 0;
+        for (unsigned i = 0; i < size; ++i) n |= std::uint32_t{bytes.at(at + i)} << (8 * i);
+        return n;
+    };
+    CB_CHECK_EQ(number(0, 2), 0x14CU);
+    CB_CHECK_EQ(number(2, 2), 4U);          // .text, .data, .bss and what is said to the linker
+    const std::string text(bytes.begin(), bytes.end());
+    CB_CHECK_EQ(text.substr(20, 8), std::string(".text\0\0\0", 8));
+    CB_CHECK_EQ(number(20 + 36, 4), 0x60300020U);
+    CB_CHECK_EQ(number(20 + 32, 2), 2U);    // relocations: MORE and OTHER
+    const std::size_t code = number(20 + 20, 4), relocations = number(20 + 24, 4);
+    CB_CHECK_EQ(number(code, 1), 0xA1U);
+    CB_CHECK_EQ(number(relocations + 8, 2), 6U);
+    CB_CHECK_EQ(number(relocations + 18, 2), 0x14U);
+    CB_CHECK_EQ(number(number(60 + 20, 4) + 4, 4), 4U);     // (PLACE is four bytes into its section)
+    CB_CHECK(text.find("_other@4") != std::string::npos);
+    CB_CHECK(text.find("-defaultlib:kernel32.lib -entry:start ") != std::string::npos);
+    // Groups and segments' numbers are not in this format.
+    fs::write_text(folder.at / "g.asm", "        .386\nA       segment use32\nA       ends\nG       group   A\n        end\n");
+    CB_CHECK(tools::assemble({"/nologo", "/c", "/coff", "g.asm"}, folder.at).out.find("g.asm(4) : error A2214: ") != std::string::npos);
 });
 
 // The distance of two places is written as wide as the instruction, a number that is known as short as it goes.

@@ -11,7 +11,7 @@ This page says what each one is, where its source came from, how it is checked, 
 |---|---|---|---|
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
 | x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
-| masm | Assemble files in the language of Microsoft's MASM 6 (`codebreaker ml`) | The same objects as `wasm.exe` for 5,535 files that builds wrote; the same code as ML 6.13 for the driver sources it takes | No COFF objects, CodeView or listings |
+| masm | Assemble files in the language of Microsoft's MASM 6 (`codebreaker ml`) | The same objects as `wasm.exe` for 5,535 files that builds wrote; the same code as ML 6.13 for the driver sources it takes | No CodeView or listings |
 | x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
 | WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib`, `implib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
@@ -188,7 +188,8 @@ MMX. The object is OMF. A source is read again until no name moves any more, so 
 It is called in one of two ways:
 
 - **As ML:** `codebreaker ml /c /Cx /Fo a.obj a.asm`, with ML's arguments, messages (`a.asm(3) : error A2006: undefined symbol : x`) and the variables `ML` and
-  `INCLUDE`. `cl` calls it for `.asm` files. The objects follow ML 6.13: the same segments, code and relocations.
+  `INCLUDE`. `cl` calls it for `.asm` files. The objects follow ML 6.13: the same segments, code and relocations,
+  in OMF or, with `/coff`, in COFF.
   With `/FPi` or `OPTION EMULATOR` each 16-bit floating point instruction carries a relocation to one of the emulator library's names (`FIDRQQ` and so on), which
   the linker makes an interrupt of.
 - **As the module builds do** (`-zq -fo=a.obj a.asm`): DOS programs, drivers (VxD) and 32-bit modules write some pieces for OpenWatcom's `wasm`. With

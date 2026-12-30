@@ -99,19 +99,21 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     p.key = key(name);
     p.distance = usual_distance();
     p.convention = language_;
-    bool is_public = !are_procedures_private_ && (!settings_.is_for_builds || language_ != Convention::None), is_said_private = false;
+    bool is_public = !are_procedures_private_ && (!settings_.is_for_builds || language_ != Convention::None), is_said_private = false, is_export = false;
     for (;;) {
         if (takes_distance(c, p.distance) || takes_language(c, p.convention)) continue;
         if (c.take_name("public")) is_public = true;
         else if (c.take_name("private")) is_said_private = true;
-        else if (c.take_name("export")) is_public = true;
+        else if (c.take_name("export")) is_public = is_export = true;
         else if (c.take_mark("<")) {        // arguments of the prologue
             while (!c.is_end() && !c.take_mark(">"))
-                if (c.take().small == "loadds") p.loads_ds = true;
+                if (const std::string how = c.take().small; how == "loadds") p.loads_ds = p.wants_frame = true;
+                else if (how == "forceframe") p.wants_frame = true;
         } else break;
     }
     if (c.take_name("uses"))
         while (c.peek().kind == Word::Kind::Name) p.saved.push_back(c.take().small);
+    if (is_export && !is_wide() && !is_far(p.distance)) throw Fault{2145, name};
     c.take_mark(",");
     while (!c.is_end()) {
         Prototype::Parameter one;
@@ -136,6 +138,7 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
         s.is_public = true;
         if (!is_among(publics_, &s)) publics_.push_back(&s);
     }
+    if (is_export) exports_.push_back(&s);
     const std::uint32_t word = is_wide() ? 4 : 2;
     for (const auto& one : p.parameters)
         if (one.type != nullptr) p.parameter_bytes += (std::max(one.type->size, 1u) + word - 1) / word * word;
@@ -144,7 +147,7 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     prototype->kind = Type::Kind::Procedure;
     prototype->prototype = {p.distance, p.convention, p.parameters};
     s.prototype = std::move(prototype);
-    p.is_begun = p.parameters.empty() && p.saved.empty() && !p.loads_ds;
+    p.is_begun = p.parameters.empty() && p.saved.empty() && !p.loads_ds && !p.wants_frame;
     procedure_ = std::move(p);
 
     // The parameters' places: above the saved BP and the way back.
@@ -202,7 +205,7 @@ void Assembler::begin_procedure() {
     const std::uint32_t word = wide ? 4 : 2;
     const char* const bp = wide ? "ebp" : "bp";
     const char* const sp = wide ? "esp" : "sp";
-    p.has_frame = !p.parameters.empty() || p.local_bytes != 0;
+    p.has_frame = !p.parameters.empty() || p.local_bytes != 0 || (p.wants_frame && !settings_.is_for_builds);
     if (p.has_frame) {
         write(std::format("push {}", bp));
         write(std::format("mov {}, {}", bp, sp));

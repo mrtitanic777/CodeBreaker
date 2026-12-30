@@ -153,6 +153,7 @@ Fixup Assembler::fixup_of(const Value& v, std::uint32_t at, Fixup::Kind kind, bo
     // An offset is counted from what is flat, or from the group its segment is in; a call of another file's name from that name's own.
     const Segment* const in = v.segment != nullptr ? v.segment : v.external != nullptr ? v.external->segment : nullptr;
     if (is_relative && v.external != nullptr) return f;
+    if (v.external != nullptr && v.external->type == nullptr && !settings_.is_for_builds) return f;      // (a number of another file)
     if (kind != Fixup::Kind::Segment && (v.is_flat || model_ == Model::Flat || are_offsets_flat_ || (in != nullptr && in->is_flat))) {
         const auto flat = std::ranges::find_if(groups_, [](const auto& g) { return g->is_flat; });
         if (flat != groups_.end()) f.frame_group = flat->get();
@@ -196,6 +197,12 @@ void Assembler::mark_for_emulator(std::string_view name, std::uint32_t from) {
 
 void Assembler::refer(const Value& v, std::uint32_t at, Fixup::Kind kind, bool is_relative) {
     Segment& s = here();
+    if (settings_.is_coff && kind != Fixup::Kind::Offset16 && kind != Fixup::Kind::Offset32) throw Fault{2004, ""};
+    if (!settings_.is_for_builds) {
+        // (half of a place of 32 bits has to be asked for)
+        const Segment* const in = v.segment != nullptr ? v.segment : v.external != nullptr ? v.external->segment : &s;
+        if (kind == Fixup::Kind::Offset16 && !is_relative && v.part != Part::LowWord && (in != nullptr ? in->is_32 : s.is_32)) throw Fault{2071, ""};
+    }
     s.fixups.push_back(fixup_of(v, at, kind, is_relative));
     keep_whole(at, at + s.fixups.back().width());
     if (v.external != nullptr) use_external(const_cast<Symbol&>(*v.external));
@@ -602,7 +609,7 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
                 }
             }
         }
-        if (const int reg = override_of(v)) {
+        if (const int reg = name == "lea" && v.frame_register == 0 && !settings_.is_for_builds ? 0 : override_of(v)) {      // (LEA reads nothing)
             ins.prefixes[PPS_SEG] = reg;
             if (reg == R_FS) op.eaflags |= EAF_FS;
             if (reg == R_GS) op.eaflags |= EAF_GS;

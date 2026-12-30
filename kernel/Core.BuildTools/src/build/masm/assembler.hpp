@@ -8,6 +8,7 @@
 //     procedures.cpp    PROC, LOCAL, INVOKE, .IF and the like, written out as plain lines
 //     instructions.cpp  instructions and jumps
 //     object_file.cpp   the object file
+//     object_coff.cpp   ... for Windows NT's linkers (/coff)
 //     run.cpp           the command line
 #pragma once
 
@@ -43,6 +44,7 @@ struct Settings {
     bool has_lines = false, has_types = false;     // /Zd, /Zi
     bool makes_all_public = false;          // /Zf
     bool is_emulated = false;               // /FPi
+    bool is_coff = false;                   // /coff
     bool is_for_builds = false;             // our builds' way: a procedure is public only when it is said, and so on
 };
 
@@ -90,6 +92,7 @@ public:
         std::uint32_t time = 0;             // as DOS writes it, the date in the upper half
     };
     std::vector<std::uint8_t> object_file(const std::string& module_name, std::span<const SourceFile> sources) const;
+    std::vector<std::uint8_t> coff_file(const std::string& module_name) const;                                          // (object_coff.cpp)
     const std::vector<std::string>& included() const { return included_; }
 
 private:
@@ -160,6 +163,8 @@ private:
     void define_text(std::string_view name, std::string text);
     void use_external(Symbol& s);
     std::string written_name(const Symbol& s) const;    // as the linker sees it
+    // A segment's or a group's: in capitals unless names are kept as they are.
+    std::string shown(const std::string& name) const { return letters_ == Settings::Case::Keep ? name : in_capitals(name); }
 
     // ---- Directives (directives.cpp)
     bool directive(const std::string& line, Cursor& c);
@@ -225,7 +230,7 @@ private:
         std::vector<Prototype::Parameter> parameters;
         std::uint32_t parameter_bytes = 0, local_bytes = 0;
         bool is_begun = true;               // its first instructions are written
-        bool has_frame = false, loads_ds = false;
+        bool has_frame = false, loads_ds = false, wants_frame = false;
     };
     struct Block {                          // .IF, .WHILE, .REPEAT
         enum class Kind : std::uint8_t { If, While, Repeat } kind;
@@ -284,7 +289,7 @@ private:
     char comment_until_ = 0;
     Segment* segment_ = nullptr;
     std::vector<Segment*> open_;
-    std::vector<Symbol*> externals_, publics_;
+    std::vector<Symbol*> externals_, publics_, exports_;
     struct Assumed {
         enum class Kind : std::uint8_t { Nothing, Segment, Group, Flat, External } kind = Kind::Nothing;
         const Segment* segment = nullptr;
