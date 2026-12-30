@@ -50,15 +50,10 @@ x86cc::Run run_own(x86cc::Target target, const std::vector<std::string>& argumen
 }  // namespace
 
 bool wanted() {
-    static const bool is_wanted = env::flag("CB_OWN_FRONT");
-    return is_wanted;
+    return toolchain::watcom::is_replaced();
 }
 
 bool takes(const std::filesystem::path& compiler) { return wanted() && target_of(compiler).has_value(); }
-
-std::filesystem::path tool(const toolchain::watcom::OpenWatcom& open_watcom, std::string_view name) {
-    return wanted() ? fs::from_text(std::string(name) + ".exe") : open_watcom.tool(name);
-}
 
 void install_assembler() {
     if (!wanted()) return;

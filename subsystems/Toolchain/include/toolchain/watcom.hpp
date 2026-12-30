@@ -53,6 +53,11 @@ inline constexpr std::string_view kBaseOption = "option offset=0x6E000000\n";
 // src/targets/win95 and slowed every search of the repo): <temp>/codebreaker/bodyverify/<parts...>.
 std::filesystem::path scratch_dir(std::span<const std::string_view> parts = {});
 
+// CB_OWN_FRONT, read once: this program does the work of `wcc`, `wcc386`, `wlink` and `wasm` itself (process::run answers them by their file name).
+bool is_replaced();
+// Whether `program` can be started: a file, or the bare name of one that this program does the work of.
+bool can_start(const std::filesystem::path& program);
+
 // The from-source OpenWatcom release tree.
 class OpenWatcom {
 public:
@@ -70,7 +75,8 @@ public:
     // The absolute path of a tool ('wcc', 'wcc386', 'wlink', 'wasm', 'wrc'; `.exe` is added; on Linux
     // its Linux program first), or empty when
     // OpenWatcom is not built. Absolute because Windows CreateProcess searches the CALLER's PATH, not the
-    // environment passed in.
+    // environment passed in. Where this program does its work (is_replaced) it is the name alone, and
+    // nothing of the folder is needed.
     std::filesystem::path tool(std::string_view name) const;
     // The C compiler for a target.
     std::filesystem::path cc(Target target) const { return tool(target == Target::Win16 ? "wcc" : "wcc386"); }

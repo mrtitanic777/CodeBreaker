@@ -62,6 +62,10 @@ Tools tools_from_settings(const stdfs::path& checkout_root, std::string_view ope
     const stdfs::path tree = openwatcom_setting.empty() ? checkout_root / "toolchains" / "openwatcom"
                                                         : fs::from_text(openwatcom_setting).parent_path();
     Tools tools;
+    if (toolchain::watcom::is_replaced()) {
+        const toolchain::watcom::OpenWatcom ours{tree / "rel"};
+        return {.wasm = ours.tool("wasm"), .wlink = ours.tool("wlink"), .watcom = ours.root()};
+    }
     tools.wasm = tree / "bld" / "wasm" / "nt386" / "wasm.exe";
     tools.wlink = toolchain::watcom::OpenWatcom(tree / "rel").bin_dir() / "wlink.exe";
     tools.watcom = tree / "rel";
@@ -71,7 +75,7 @@ Tools tools_from_settings(const stdfs::path& checkout_root, std::string_view ope
 Result build_vxd(const Environment& env, const le::Module& driver, std::string_view name, const stdfs::path& out, bool byte_exact) {
     const Tools& tools = env.tools;
     Result result;
-    if (!is_file(tools.wasm) || !is_file(tools.wlink)) {
+    if (!toolchain::watcom::can_start(tools.wasm) || !toolchain::watcom::can_start(tools.wlink)) {
         result.error = "OpenWatcom wasm/wlink not built";
         return result;
     }

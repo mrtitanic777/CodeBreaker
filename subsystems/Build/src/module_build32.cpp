@@ -12,6 +12,7 @@
 #include "build/l2cc/measure.hpp"
 #include "build/library_routines32.hpp"
 #include "build/module_internal.hpp"
+#include "build/own_front.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
@@ -912,9 +913,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       "name m.dll",
                                       "option quiet, map, caseexact",
                                       std::format("option modname='{}'", iface.name),
-                                      std::format("option offset=0x{:X}", image_base),
-                                      "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)),
-                                      "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path())};   // (the libraries of floating point)
+                                      std::format("option offset=0x{:X}", image_base)};
+    const bool has_library = !own_front::wanted();   // (else the routines our code calls are ours: library_routines32)
+    if (has_library) {
+        lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)));
+        lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path()));   // (the libraries of floating point)
+    }
     // The original's DOS part, where it is a program of its own and not the usual message: XCOPY32 and REGEDIT are used from DOS as well.
     constexpr std::uint32_t kMessageEnds = 0x200;
     const Bytes program = fs::read_file(original);
@@ -1034,7 +1038,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         }
     }
     for (std::string_view x : text::split(toolchain::watcom::kRuntimeLibrary, '\n')) {
-        if (!text::trim(x).empty()) lines.emplace_back(text::trim(x));
+        if (has_library && !text::trim(x).empty()) lines.emplace_back(text::trim(x));
     }
     const auto link = [&] {
         return link_resolving(b, builder, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
