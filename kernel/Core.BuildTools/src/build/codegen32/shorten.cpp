@@ -24,7 +24,6 @@ namespace {
 constexpr std::array<Reg, 4> kHolding{EAX, ECX, EDX, EBX};
 
 bool is_call(const Ins& i) { return i.op == Mop::Call || i.op == Mop::CallThrough; }
-bool is_shift(const Ins& i) { return i.op == Mop::Shl || i.op == Mop::Shr || i.op == Mop::Sar; }
 
 // The code with values in place of registers, but where an instruction asks for one by its number.
 class Freed {
@@ -51,6 +50,7 @@ public:
 
 private:
     void make() {
+        is_split_.clear();
         u_.labels = made_.labels;
         u_.favour_size = made_.favour_size;
         u_.shortest = made_.shortest;
@@ -70,6 +70,8 @@ private:
         end.pops = made_.pops;
         end.takes = made_.result;
         u_.code.push_back(end);
+        // (several values: nowhere)
+        for (const int p : is_split_) u_.kept.push_back({.variable = p});
     }
 
     using Part = std::pair<int, int>;       // a place, and which four bytes of it
@@ -140,6 +142,8 @@ private:
             k.again = k.reached && k.written == 0 && (u_.slots[place].parameter || made_.places[place].passed != kNoReg) && !has_address_[place];
             if (!k.whole || u_.slots[place].is_array || u_.slots[place].stays || (k.reached && !k.again) || (k.written != 0 && k.read > k.written)) continue;
             k.value = u_.make({.local = u_.slots[place].parameter ? part.first : -1});
+            if (made_.places[place].size > 4) is_split_.insert(part.first);
+            else if (k.written != 0 || !u_.slots[place].parameter) u_.value(k.value).variable = part.first;
             k.never_set = k.written == 0 && !u_.slots[place].parameter && made_.places[place].passed == kNoReg;
         }
         // (a call may run one of the parts, which changes what is in memory)
@@ -218,7 +222,7 @@ private:
         } else if (i.op == Mop::Raw) {
             given = i.takes;
             made = i.changes;
-        } else if (is_shift(i) && i.b.is_register()) {
+        } else if (is_shift(i.op) && i.b.is_register()) {
             given = bit(ECX);
             i.b = in(ECX);
         } else if (i.op == Mop::ReturnPart) given = i.takes;
@@ -240,6 +244,7 @@ private:
     std::map<Part, Known> parts_;
     std::vector<std::set<int>> named_in_;      // of each place: the parts of the function
     std::vector<bool> has_address_;
+    std::set<int> is_split_;                    // the places whose bytes are several values
     std::array<Reg, 4> now_{};          // the value that stands for each of kHolding
 };
 
@@ -339,6 +344,7 @@ std::optional<std::vector<Ins>> shorten(FramedCode& made, std::string* steps) {
         } else place_operands(u);
         if (!u.keeps_frame) jump_to_last_calls(u.code, &Ins::pops);     // (else its way out is not there yet)
         if (u.shortest) say_shorter(u.code);
+        made.homes = homes_of(u, made.places.size());
         made.labels = u.labels;
         return std::move(u.code);
     } catch (const NotYet& e) {

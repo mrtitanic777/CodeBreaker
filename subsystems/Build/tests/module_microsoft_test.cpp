@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -76,6 +77,9 @@ CB_TEST("build.module_microsoft.an_instruction_as_masm_writes_it", [] {
         {"    cmp word [ebp + 0xc], strict word 0xffff", "    db 066h, 081h, 07Dh, 00Ch\r\n    dw 0FFFFh"},
         {"    add ecx, strict dword 0x1", "    db 081h, 0C1h\r\n    dd 1h"},
         {"    push strict dword 0x1", "    db 68h\r\n    dd 1h"},
+        {"    push strict word 0", "    db 66h, 68h\r\n    dw 0"},
+        {"    push word [ebp + 0x8]", "    push WORD PTR [ebp + 8h]"},
+        {"    push word 0x5", "    db 66h, 68h\r\n    dw 5h"},
         {"    mov eax, strict dword 0x1", "    mov eax, 1h"},
         {"    cmp eax, strict dword _codebreaker_data_3", "    cmp eax, OFFSET _codebreaker_data_3"},
         {"    pand mm0, qword [eax*8 + _codebreaker_data_3]", "    db 00Fh, 0DBh, 004h, 0C5h\r\n    dd OFFSET _codebreaker_data_3"},
@@ -116,6 +120,16 @@ CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
     CB_CHECK(with.find("int4 __fastcall sub_002000(int4 self,int codebreaker_edx,int4 a1);\n#define sub_002000(p0,p1) (sub_002000)(p0,0,p1)\n") != std::string::npos);
     CB_CHECK(with.find("int4 __fastcall sub_003000(int4 self);\n") != std::string::npos);
     CB_CHECK(with.find("extern struct codebreaker_unsaid sub_004000;\n") != std::string::npos);
+    // (a declaration with a space before its bracket: CControlBar::CalcInsideRect of MFC30.DLL lost its object, and Paint did not start; a convention no
+    // declaration is found for is said, not lost)
+    const std::string spaced = microsoft::header_for("int4 sub_005000 (int4 self,int4 a1);\n#pragma aux sub_005000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\nint4 (*table)(int4 a);\n"
+                                                     "int4 sub_006000(int4 a);\nint4 sub_007000(int4 a);\n#pragma aux sub_006000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\n", {}, true);
+    CB_CHECK(spaced.find("int4 __fastcall sub_005000(int4 self,int codebreaker_edx,int4 a1);\n#define sub_005000(p0,p1) (sub_005000)(p0,0,p1)\n") != std::string::npos);
+    CB_CHECK(spaced.find("int4 (*table)(int4 a);") != std::string::npos);
+    CB_CHECK_EQ(microsoft::function_for("int4 \nsub_005000\n          (int4 self,\n          int4 a1)\n{\n  return a1;\n}\n",
+                                        "int4 sub_005000 (int4 self,int4 a1);\n#pragma aux sub_005000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\n"),
+                std::string("int4 \n#undef sub_005000\n__fastcall sub_005000(int4 self,int codebreaker_edx,int4 a1)\n#define sub_005000(p0,p1) (sub_005000)(p0,0,p1)\n\n{\n  return a1;\n}\n"));
+    CB_CHECK(spaced.find("extern struct codebreaker_unsaid sub_006000;\n") != std::string::npos);
     // (_setjmp is built into the compilers, which take one declaration of it: MSVCRT20.DLL of Windows 95 has its own)
     const std::string jumps = microsoft::header_for("int4 __cdecl _setjmp(int4 a);\n#pragma aux _setjmp \"_*\" parm caller [eax] value [eax] modify exact [eax ecx edx];\n", {}, true);
     CB_CHECK(jumps.find("extern struct codebreaker_unsaid _setjmp;") == std::string::npos);
@@ -125,6 +139,28 @@ CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
     const std::string without = microsoft::header_for(header, {}, false);
     CB_CHECK(without.find("typedef struct codebreaker_eight uint8;") != std::string::npos);
     CB_CHECK(without.find("__int64") == std::string::npos);
+});
+
+CB_TEST("build.module_microsoft.a_module_s_name_may_have_a_dot", [] {
+    using Import = std::pair<std::string, std::string>;
+    CB_CHECK(microsoft::imported_from(" 'WINSPOOL.DRV'.'ClosePrinter'") == (Import{"WINSPOOL.DRV", "ClosePrinter"}));
+    CB_CHECK(microsoft::imported_from(" 'KERNEL32'.'CloseHandle'") == (Import{"KERNEL32", "CloseHandle"}));
+    CB_CHECK(microsoft::imported_from(" 'WINSPOOL.DRV'.203") == (Import{"WINSPOOL.DRV", "203"}));
+    CB_CHECK(microsoft::imported_from(" KERNEL32.35") == (Import{"KERNEL32", "35"}));
+});
+
+CB_TEST("build.module_microsoft.every_number_of_a_function_is_exported", [] {
+    std::map<std::string, std::string> linked_as;
+    const std::vector<std::string> expected = {"    sub_0013D4 @1 NONAME", "    codebreaker_export_2=sub_0013D4 @2 NONAME", "    codebreaker_export_3=Beep @3 NONAME", "    Beep @4", "    ?ed$8=sub_002000 @5"};
+    CB_CHECK(microsoft::export_lines({{1, "", "sub_0013D4"}, {2, "", "sub_0013D4"}, {3, "", "Beep"}, {4, "Beep", "Beep"}, {5, "?ed@8", "sub_002000"}}, linked_as) == expected);
+    CB_CHECK(linked_as == (std::map<std::string, std::string>{{"?ed$8", "?ed@8"}}));
+});
+
+CB_TEST("build.module_microsoft.what_all_processes_share_is_a_section_of_its_own", [] {
+    const std::string shared = "#pragma pack(push, 1)\nstruct layout_of_d {\n    int a;\n};\n#pragma pack(pop)\nstruct layout_of_d __based(__segname(\"CODEBREAKER_SHARED\")) d = {\n    { 1 },\n};\n\n";
+    CB_CHECK_EQ(microsoft::shared_apart(shared),
+                std::string("#pragma pack(push, 1)\nstruct layout_of_d {\n    int a;\n};\n#pragma pack(pop)\n#pragma data_seg(\"CBSHARED\")\nstruct layout_of_d d = {\n    { 1 },\n};\n#pragma data_seg()\n\n"));
+    CB_CHECK_EQ(microsoft::shared_apart("struct layout_of_e e = {\n    { 1 },\n};\n"), std::string("struct layout_of_e e = {\n    { 1 },\n};\n"));
 });
 
 CB_TEST("build.module_microsoft.an_import_table_as_an_object", [] {

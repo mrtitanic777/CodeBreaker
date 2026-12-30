@@ -177,6 +177,8 @@ std::string log = text::from_latin1(r.out);
 - **Results go to stdout (`cb::out`), everything else to stderr (`cb::log`).**
 - Output other programs read is a promise: keep it byte for byte.
 - `CB_LOG` sets the level (`error`, `warn`, `info`, `debug`); `CB_LOG_TIME=1` adds times.
+- `cb::log::record` writes to `codebreaker.log` only: what happened in a run (`app/run_log.hpp`), not what the user must read. Warnings and errors
+  go there by themselves.
 
 ## 13. Names and layout
 

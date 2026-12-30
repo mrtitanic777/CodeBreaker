@@ -76,10 +76,12 @@ public:
                 lines.emplace_back(labels_++, s.line);
                 label(lines.back().first);
             }
+            const std::size_t before = code_.size();
             for (const KeptFloats& k : loops_)
                 if (k.begin == at) begin_keeping(k);
             statement(s);
             if (keeping_ != nullptr && keeping_->end == at) end_keeping(s.kind != Step::Kind::Jump);
+            tell_line(code_, before, s.line);
         }
         if (f_.cpp_frame) handler_of_cpp();
         const std::size_t behind_handler = code_.size();
@@ -87,10 +89,14 @@ public:
         if (f_.end_line != 0 && has_lines) lines.emplace_back(exit_, f_.end_line);
         if (f_.gives_registers && !f_.traced)
             if (std::optional<std::vector<Ins>> code = shortened(steps, behind_handler)) {
-                if (has_exceptions()) return with_places(around(std::move(*code), behind_handler), steps);
+                tell_end_line(*code, f_.end_line);
                 Result out;
-                out.code = encode(*code, labels_, !f_.favour_size);
-                out.end = static_cast<std::uint32_t>(out.code.bytes.size());
+                if (has_exceptions()) out = with_places(around(std::move(*code), behind_handler), steps);
+                else out.code = encode(*code, labels_, !f_.favour_size);
+                for (const int r : rooms_of_locals_) out.code.homes.push_back(homes_[static_cast<std::size_t>(r)]);
+                for (const MachineCode::Line& l : out.code.lines) out.lines.push_back({l.at, l.line});
+                out.body = out.code.body;
+                out.end = std::max(out.code.body, out.code.end);
                 return out;
             }
         for (Ins& i : code_)
@@ -102,6 +108,7 @@ public:
         if (!f_.naked) {
             code_.clear();
             leave();
+            tell_line(code_, 0, f_.end_line);
             code.insert(code.end(), std::make_move_iterator(code_.begin()), std::make_move_iterator(code_.end()));
         }
         if (f_.optimize) without_needless_jumps(code);
@@ -110,6 +117,8 @@ public:
         std::vector<std::uint32_t> at;
         Result out = with_places(code, steps, &at);
         for (const auto& [l, line] : lines) out.lines.push_back({at[static_cast<std::size_t>(l)], line});
+        if (!has_lines)
+            for (const MachineCode::Line& l : out.code.lines) out.lines.push_back({l.at, l.line});
         out.body = at[static_cast<std::size_t>(body)];
         out.end = at[static_cast<std::size_t>(exit_)];
         return out;
@@ -148,10 +157,13 @@ private:
         framed_ = true;
         saved_ = saved();
         std::vector<Ins> code = entry(false);
+        for (Ins& i : code) i.told.way = Ins::Told::Way::In;
         for (Ins& i : body)
             if (i.op == Mop::Return) {
                 code_.clear();
                 leave();
+                tell_line(code_, 0, i.told.line);
+                for (Ins& o : code_) o.told.way = Ins::Told::Way::Out;
                 std::ranges::move(code_, std::back_inserter(code));
             } else code.push_back(std::move(i));
         std::ranges::move(handler, std::back_inserter(code));
@@ -204,7 +216,10 @@ private:
         made.shortest = f_.shortest;
         made.pops = f_.pops + (f_.pops_pointer && pointer ? 4 : 0);
         std::optional<std::vector<Ins>> code = shorten(made, steps);
-        if (code) labels_ = made.labels;
+        if (code) {
+            labels_ = made.labels;
+            homes_ = std::move(made.homes);
+        }
         if (code && has_exceptions()) {
             size_ = made.size;
             for (std::size_t i = 0; i < f_.locals.size(); ++i) offsets_[i] = made.places[static_cast<std::size_t>(rooms_of_locals_[i])].at;
@@ -622,10 +637,11 @@ private:
     static bool loses(const Node* n) {
         if (n == nullptr) return false;
         switch (n->op) {
-        case Op::Call: case Op::InPlace: case Op::Math: case Op::Alloca: case Op::RunCleanup: return true;
+        case Op::Call: case Op::InPlace: case Op::Math: case Op::Alloca: case Op::RunCleanup: case Op::Fill: case Op::Move:
+        case Op::Absolute: case Op::Length: case Op::CompareStrings: case Op::CompareBytes: return true;
         case Op::Div: case Op::Mod: if (!is_float(n->type)) return true; break;
         case Op::Mul: if (is_long(n->type)) return true; break;
-        case Op::Shl: case Op::Shr: if (is_long(n->type) || n->b->op != Op::Constant) return true; break;
+        case Op::Shl: case Op::Shr: case Op::RotateLeft: case Op::RotateRight: if (is_long(n->type) || n->b->op != Op::Constant) return true; break;
         case Op::Update: if (!in_place(n)) return true; break;
         case Op::Assign: if (n->type == Type::Record || n->a->op == Op::BitField) return true; break;
         case Op::Compare: if (is_float(n->a->type)) return true; break;
@@ -789,7 +805,11 @@ private:
             return r;
         }
         case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor: case Op::Mul: return arithmetic(n->op, n->a, n->b, size);
-        case Op::Shl: case Op::Shr: return shift(n, size);
+        case Op::Shl: case Op::Shr: case Op::RotateLeft: case Op::RotateRight: return shift(n, size);
+        case Op::Absolute: return without_sign(n);
+        case Op::Length: return length(n);
+        case Op::CompareStrings: return compare_strings(n);
+        case Op::CompareBytes: return compare_bytes(n, n->in_fours);
         case Op::Div: case Op::Mod: return divide(n);
         case Op::Compare: case Op::AndAnd: case Op::OrOr: case Op::Not: return truth(n);
         case Op::Choose: {
@@ -879,7 +899,7 @@ private:
         return t;
     }
     Reg shift(const Node* n, int size) {
-        const Mop op = n->op == Op::Shl ? Mop::Shl : is_signed(n->type) ? Mop::Sar : Mop::Shr;
+        const Mop op = n->op == Op::RotateLeft ? Mop::Rol : n->op == Op::RotateRight ? Mop::Ror : n->op == Op::Shl ? Mop::Shl : is_signed(n->type) ? Mop::Sar : Mop::Shr;
         const int bytes = op == Mop::Shl ? 4 : size;
         if (const Node* count = f_.gives_registers ? bare(n->b) : n->b; count->op == Op::Constant) {
             const Reg r = ints(n->a);
@@ -1470,9 +1490,73 @@ private:
         code_.back().takes = moved | takes_too | (fills ? bit(EAX) : 0);
         code_.back().changes = moved;
     }
+    Reg without_sign(const Node* n) {
+        move_to(EAX, ints(n->a));
+        take(EDX);
+        emit(Mop::Cdq);
+        emit(Mop::Xor, in(EAX), in(EDX));
+        emit(Mop::Sub, in(EAX), in(EDX));
+        release(EDX);
+        return EAX;
+    }
+    // What is worked out before the registers are given to a string instruction.
+    Operand ready(const Node* n) { return is_leaf(n) ? leaf(n) : frame(count_aside(n)); }
+    // Machine code that takes some registers and leaves others changed, with its result in `result`.
+    Reg code_with_result(std::vector<std::uint8_t> bytes, RegSet takes, RegSet changes, Reg result) {
+        raw(std::move(bytes));
+        code_.back().takes = takes;
+        code_.back().changes = changes;
+        return take(result);
+    }
+    Reg length(const Node* n) {
+        const Operand at = ready(n->a);
+        nothing_is_live();
+        emit(Mop::Mov, in(EDI), at);
+        // or ecx,-1; xor eax,eax; repne scasb; not ecx
+        return code_with_result({0x83, 0xC9, 0xFF, 0x33, 0xC0, 0xF2, 0xAE, 0xF7, 0xD1}, bit(EDI), bit(EAX) | bit(ECX) | bit(EDI), ECX);
+    }
+    // Two bytes each time round, as Visual C++ does it.
+    Reg compare_strings(const Node* n) {
+        const Operand one = ready(n->a), other = ready(n->b);
+        nothing_is_live();
+        emit(Mop::Mov, in(EAX), one);
+        emit(Mop::Mov, in(ECX), other);
+        return code_with_result({
+            0x8A, 0x10,                 // next: mov dl,[eax]
+            0x3A, 0x11,                 // cmp dl,[ecx]
+            0x75, 0x1A,                 // jne differ
+            0x0A, 0xD2,                 // or dl,dl
+            0x74, 0x12,                 // je same
+            0x8A, 0x50, 0x01,           // mov dl,[eax+1]
+            0x3A, 0x51, 0x01,           // cmp dl,[ecx+1]
+            0x75, 0x0E,                 // jne differ
+            0x83, 0xC0, 0x02,           // add eax,2
+            0x83, 0xC1, 0x02,           // add ecx,2
+            0x0A, 0xD2,                 // or dl,dl
+            0x75, 0xE4,                 // jne next
+            0x33, 0xC0,                 // same: xor eax,eax
+            0xEB, 0x05,                 // jmp end
+            0x1B, 0xC0,                 // differ: sbb eax,eax
+            0x83, 0xD8, 0xFF,           // sbb eax,-1
+        }, bit(EAX) | bit(ECX), bit(EAX) | bit(ECX) | bit(EDX), EAX);
+    }
+    Reg compare_bytes(const Node* n, bool in_fours) {
+        const Operand one = ready(n->a), other = ready(n->b), count = ready(n->c);
+        nothing_is_live();
+        emit(Mop::Mov, in(ESI), one);
+        emit(Mop::Mov, in(EDI), other);
+        if (!in_fours || n->c->op == Op::Constant) {
+            emit(Mop::Mov, in(ECX), count);
+            // xor eax,eax; repe cmpsb; je end; sbb eax,eax; sbb eax,-1. (No bytes at all are the same: the flags are those of the xor.)
+            return code_with_result({0x33, 0xC0, 0xF3, 0xA6, 0x74, 0x05, 0x1B, 0xC0, 0x83, 0xD8, 0xFF}, bit(ECX) | bit(ESI) | bit(EDI), bit(EAX) | bit(ECX) | bit(ESI) | bit(EDI), EAX);
+        }
+        emit(Mop::Mov, in(EDX), count);
+        // xor eax,eax; mov ecx,edx; shr ecx,2; repe cmpsd; jne differ; mov ecx,edx; and ecx,3; repe cmpsb; je end; differ: inc eax
+        return code_with_result({0x33, 0xC0, 0x8B, 0xCA, 0xC1, 0xE9, 0x02, 0xF3, 0xA7, 0x75, 0x09, 0x8B, 0xCA, 0x83, 0xE1, 0x03, 0xF3, 0xA6, 0x74, 0x01, 0x40},
+                                bit(EDX) | bit(ESI) | bit(EDI), bit(EAX) | bit(ECX) | bit(ESI) | bit(EDI), EAX);
+    }
     // Op::Fill and Op::Move.
     void strings(const Node* n) {
-        const auto ready = [&](const Node* x) { return is_leaf(x) ? leaf(x) : frame(count_aside(x)); };
         const bool fills = n->op == Op::Fill;
         const Operand to = ready(n->a), from = ready(n->b), times = ready(n->c);
         nothing_is_live();
@@ -2282,6 +2366,7 @@ private:
         case Op::Assign: assign(n, false); return;
         case Op::Update: update(n, false); return;
         case Op::Fill: case Op::Move: return strings(n);
+        case Op::Absolute: case Op::Length: return effects(n->a);
         case Op::Choose: {
             const int other = labels_++, end = labels_++;
             branch(n->a, other, false);
@@ -2528,6 +2613,7 @@ private:
     const KeptFloats* keeping_ = nullptr;           // ... the one that it is in
     std::vector<std::pair<int, int>> ways_out_;     // ... a label outside, and where what is kept is stored for it
     int size_ = 0;                     // of the frame
+    std::vector<MachineCode::Home> homes_;      // of the rooms, when the code went by way of shorten.hpp
     std::vector<int> offsets_;         // of each local from EBP
     std::vector<FramedCode::Place> rooms_;      // everything that has a place in the frame
     std::vector<int> rooms_of_locals_;

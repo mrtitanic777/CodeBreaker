@@ -54,27 +54,6 @@ std::optional<std::uint32_t> number_of(std::string_view s) {
     return v;
 }
 
-// A definition file's DESCRIPTION: what stands between the first ' and the last, or all of the line up to a comment, " with it.
-std::string description_of(std::string_view definitions) {
-    std::string out;
-    while (!definitions.empty()) {
-        const std::size_t end = std::min(definitions.find('\n'), definitions.size());
-        std::string_view line = definitions.substr(0, end);
-        definitions.remove_prefix(std::min(end + 1, definitions.size()));
-        if (line.ends_with('\r')) line.remove_suffix(1);
-        constexpr std::string_view kSpace = " \t", kWord = "description";
-        const auto skip_space = [&] { line.remove_prefix(std::min(line.find_first_not_of(kSpace), line.size())); };
-        skip_space();
-        if (lower_case(line.substr(0, kWord.size())) != kWord) continue;
-        line.remove_prefix(kWord.size());
-        if (!line.empty() && kSpace.find(line[0]) == std::string_view::npos && line[0] != '\'' && line[0] != '"') continue;
-        skip_space();
-        if (line.starts_with('\'') && line.rfind('\'') != 0) out = line.substr(1, line.rfind('\'') - 1);
-        else out = line.substr(0, line.find(';'));
-    }
-    return out;
-}
-
 // An object file with this among its constants.
 std::vector<std::uint8_t> object_of_constants(std::string_view text);
 
@@ -193,7 +172,9 @@ private:
     void file(const std::string& name) {
         const std::string e = lower_case(extension(name));
         if (e == ".lib") libraries_.push_back(name);
-        else if (e == ".res") resources_ = name;
+        else if (e == ".res" && resources_.empty()) resources_ = name;
+        else if (e == ".res" && resources_ == name) out_.warnings.push_back(name + " : warning LNK4042: object specified more than once; extras ignored");
+        else if (e == ".res") out_.warnings.push_back(name + " : warning LNK4059: " + resources_ + " already specified; additional resource file ignored");
         else objects_.push_back(name);
     }
 
@@ -692,6 +673,27 @@ SmallObject imported(const std::string& symbol, const std::string& external, std
 }
 
 }  // namespace
+
+// A definition file's DESCRIPTION: what stands between the first ' and the last, or all of the line up to a comment, " with it.
+std::string description_of(std::string_view definitions) {
+    std::string out;
+    while (!definitions.empty()) {
+        const std::size_t end = std::min(definitions.find('\n'), definitions.size());
+        std::string_view line = definitions.substr(0, end);
+        definitions.remove_prefix(std::min(end + 1, definitions.size()));
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        constexpr std::string_view kSpace = " \t", kWord = "description";
+        const auto skip_space = [&] { line.remove_prefix(std::min(line.find_first_not_of(kSpace), line.size())); };
+        skip_space();
+        if (lower_case(line.substr(0, kWord.size())) != kWord) continue;
+        line.remove_prefix(kWord.size());
+        if (!line.empty() && kSpace.find(line[0]) == std::string_view::npos && line[0] != '\'' && line[0] != '"') continue;
+        skip_space();
+        if (line.starts_with('\'') && line.rfind('\'') != 0) out = line.substr(1, line.rfind('\'') - 1);
+        else out = line.substr(0, line.find(';'));
+    }
+    return out;
+}
 
 std::vector<std::vector<std::string>> lines_of_definitions(std::string_view text) {
     std::vector<std::vector<std::string>> lines(1);

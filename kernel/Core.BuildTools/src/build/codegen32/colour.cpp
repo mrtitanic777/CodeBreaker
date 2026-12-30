@@ -78,7 +78,7 @@ private:
                 if (ins.size == 1)
                     for (const Operand* o : {&ins.a, &ins.b})
                         if (o->is_register() && !(o == &ins.a && (ins.op == Mop::MovZero || ins.op == Mop::MovSign)) && !(ins.op == Mop::Mov && ins.a.is_register() && ins.b.is_register())
-                            && !(o == &ins.b && (ins.op == Mop::Shl || ins.op == Mop::Shr || ins.op == Mop::Sar))) needs_byte_[o->reg] = true;
+                            && !(o == &ins.b && is_shift(ins.op))) needs_byte_[o->reg] = true;
             }
         }
         // (what is there from the start is written by nothing)
@@ -193,6 +193,8 @@ private:
     bool uses_or_near(Reg r) const { return uses_[r] > 0 || !near_[r].empty() || std::ranges::any_of(u_.code, [&](const Ins& i) { return i.a.is_register() && find(i.a.reg) == r; }); }
 
     void write() {
+        for (Reg r = kFirstVirtual; r < count(); ++r)
+            if (const int v = u_.value(r).variable; v >= 0 && chosen_[find(r)] != kNoReg) u_.kept.push_back({.variable = v, .reg = chosen_[find(r)]});
         for (Ins& i : u_.code) {
             each_register(i, [&](Reg& r) { r = chosen_[find(r)]; });
             // (a byte is moved between registers with all that is above it)
@@ -242,6 +244,7 @@ private:
             home.local = static_cast<int>(u_.slots.size());
             u_.slots.push_back({.is_spill = true});
         }
+        if (const int variable = u_.value(v).variable; variable >= 0) u_.kept.push_back({.variable = variable, .slot = home.local});
         std::vector<Ins> code;
         Reg at_hand = kNoReg;       // it has the value, from the instruction before
         for (Ins i : u_.code) {

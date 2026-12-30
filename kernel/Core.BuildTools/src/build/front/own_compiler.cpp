@@ -84,7 +84,8 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
         if (!made.fault.empty() && env::flag("CB_OWN_CODE_WHY")) std::fprintf(stderr, "the function of line %d: %s\n", f.line, made.fault.c_str());
         return made;
     };
-    host.generators_32.optimizing = [](codegen16::Function& f) { return codegen32::generate(f); };
+    // (CB_OWN_CODE_WHOLE=1: every function by the generator that takes them all, to test it)
+    if (value_of(variables, "CB_OWN_CODE_WHOLE") != "1") host.generators_32.optimizing = [](codegen16::Function& f) { return codegen32::generate(f); };
     host.generators_32.whole = [](codegen32::whole::Function& f) { return codegen32::whole::generate(f); };
     host.generators_32.is_whole_better = [](codegen32::whole::Function& f) { return codegen32::whole::is_better_in_loops(f); };
     host.cpp = [](front::Unit& u, const std::string& source) { return front::cplusplus::make_cpp_parts(u, source); };
@@ -112,5 +113,7 @@ Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::file
 }
 
 Run library_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder) { return run_of(front::run_librarian(arguments, machine_of(bits), host_in(folder, {}))); }
+
+Run import_library_c(const std::vector<std::string>& arguments, const std::filesystem::path& folder) { return run_of(front::run_import_librarian16(arguments, host_in(folder, {}))); }
 
 }  // namespace cb::build::tools

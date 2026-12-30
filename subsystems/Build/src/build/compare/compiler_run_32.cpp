@@ -660,6 +660,9 @@ public:
         emu::unicorn::check(uc.uc_mem_map(engine_.get(), kSharedAt, kSharedSize, UC_PROT_ALL), "uc_mem_map");
         emu::unicorn::check(uc.uc_mem_map(engine_.get(), kStackAt, kStackSize, UC_PROT_ALL), "uc_mem_map");
         emu::unicorn::check(uc.uc_mem_map(engine_.get(), kImageAt, kImageSize, UC_PROT_ALL), "uc_mem_map");
+        // (as Windows begins a program: 53 bits. Unset it is 0, which the first (int)x would put back as 24 bits)
+        const std::uint16_t control = 0x27F;
+        emu::unicorn::check(uc.uc_reg_write(engine_.get(), UC_X86_REG_FPCW, &control), "uc_reg_write");
         lay_out(object);
         Bytes memory(kSharedSize, 0x55);
         std::mt19937 random(12345);
@@ -794,17 +797,17 @@ Bytes compiled(const RandomFunctions& program, std::string_view switches, MadeBy
         why = microsoft_object(microsoft, folder, "r.c", switches);
         return why.empty() ? fs::read_file(folder / "O.OBJ") : Bytes{};
     }
+    std::map<std::string, std::string> environment;
+    if (program.all_to_one_generator && maker != MadeBy::OpenWatcom) environment["CB_OWN_CODE_WHOLE"] = "1";
     if (maker == MadeBy::OwnFront) {
         std::vector<std::string> own{"/c", "/Zl", "/For.obj", "r.c"};
         for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
-        const tools::Run made = tools::compile_c(tools::Bits::ThirtyTwo, own, folder);
+        const tools::Run made = tools::compile_c(tools::Bits::ThirtyTwo, own, folder, environment);
         if (made.exit_code == 0) return fs::read_file(folder / "r.obj");
         why = made.out;
         return {};
     }
     std::vector<std::string> args = toolchain::compiler_arguments_32(switches);
-    std::map<std::string, std::string> environment;
-    if (program.all_to_one_generator && maker != MadeBy::OpenWatcom) environment["CB_OWN_CODE_WHOLE"] = "1";
     if (maker == MadeBy::OpenWatcom) {
         std::erase_if(args, [](const std::string& a) { return a.starts_with("-zms") || a.starts_with("-o"); });
         args.emplace_back("-od");

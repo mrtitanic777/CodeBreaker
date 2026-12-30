@@ -1,4 +1,4 @@
-// app/role_commands.hpp -- the front door of each role: disassemble, assemble, compile, link (and cl, lib), and decompile for any input
+// app/role_commands.hpp -- the front door of each role: disassemble, assemble, compile, link (and cl, lib, implib, rc), and decompile for any input
 // (app/role_commands.cpp says what each takes).
 #pragma once
 
@@ -9,7 +9,7 @@
 
 namespace cb::app::roles {
 
-// Sets disassemble, assemble, compile, link, cl and lib, and puts the any-input route in front of decompile (which must be set already).
+// Sets disassemble, assemble, compile, link, cl, lib, implib and rc, and puts the any-input route in front of decompile (which must be set already).
 // `table` must outlive its commands.
 void register_role_commands(CommandTable& table, std::shared_ptr<base::Corpus> corpus);
 

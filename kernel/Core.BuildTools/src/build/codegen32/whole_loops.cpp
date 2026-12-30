@@ -207,9 +207,10 @@ private:
                 return;
             }
         }
-        const bool of_place = n->op == Op::Load || n->op == Op::Assign || n->op == Op::Update || n->op == Op::BitField || n->op == Op::Fill || n->op == Op::Move;
+        const bool of_place = n->op == Op::Load || n->op == Op::Assign || n->op == Op::Update || n->op == Op::BitField || n->op == Op::Fill || n->op == Op::Move
+                              || n->op == Op::Length || n->op == Op::CompareStrings || n->op == Op::CompareBytes;
         for (Node** x : {&n->a, &n->b, &n->c})
-            if (*x != nullptr) find_uses(*x, (of_place && x == &n->a) || (n->op == Op::Move && x == &n->b), simple, uses);
+            if (*x != nullptr) find_uses(*x, (of_place && x == &n->a) || ((n->op == Op::Move || n->op == Op::CompareStrings || n->op == Op::CompareBytes) && x == &n->b), simple, uses);
         for (Node*& x : n->arguments) find_uses(x, false, simple, uses);
     }
 

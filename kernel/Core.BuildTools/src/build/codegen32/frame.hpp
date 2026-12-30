@@ -12,4 +12,8 @@ void place_operands(Unit& u);
 // ... from EBP, of a function that keeps its frame: `above` bytes below it are taken. How many are when all has its place.
 int place_from_ebp(Unit& u, int above);
 
+// Where each of the first `count` slots, or what stands for it, is when all is in its place: for a debugger. A place on a stack that has no EBP is not told:
+// it would need the records of frames without one (.debug$F), which are not made.
+std::vector<codegen16::MachineCode::Home> homes_of(Unit& u, std::size_t count);
+
 }  // namespace cb::build::codegen32

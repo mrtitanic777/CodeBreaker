@@ -8,8 +8,8 @@ using namespace cb::build::compare;
 namespace {
 
 // Functions f0, f1... of two numbers, each called with twenty pairs: one number for all that each gives, as Visual C++ 2.0's code gives them.
-void gives(const std::string& functions, const std::vector<std::uint32_t>& wanted) {
-    std::string source = functions + "unsigned results[" + std::to_string(wanted.size()) + "];\n"
+void gives(const std::string& functions, const std::vector<std::uint32_t>& wanted, MadeBy maker = MadeBy::Own) {
+    std::string source = functions + "unsigned results[" + std::to_string(wanted.size()) + "] = {0};\n"
                          "static int kA[5] = {(int)0x80000005, -8, 0, 1, 200}, kB[4] = {0x7FFFFFF0, 1, 4, 200};\n"
                          "void start(void) { int i, j; for (i = 0; i < 5; i++) for (j = 0; j < 4; j++) { int a = kA[i], b = kB[j];\n";
     for (std::size_t f = 0; f < wanted.size(); ++f) source += "results[" + std::to_string(f) + "] = results[" + std::to_string(f) + "] * 31 + f" + std::to_string(f) + "(a, b);\n";
@@ -17,13 +17,29 @@ void gives(const std::string& functions, const std::vector<std::uint32_t>& wante
     for (const bool all_to_one : {false, true})
         for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) {
             const cb::fs::ScopedTempDir folder("run32");
-            const RunResult32 made = run_program_32(source, wanted.size(), switches, MadeBy::Own, folder.path(), {}, all_to_one);
+            const RunResult32 made = run_program_32(source, wanted.size(), switches, maker, folder.path(), {}, all_to_one);
             CB_CHECK_EQ(made.failed, std::string());
             CB_CHECK(made.results == wanted);
         }
 }
 
 }  // namespace
+
+// Asked for one generator, both front ends give every function to that one: its code is not the other's.
+CB_TEST("build.compare.compiler_run_32.one_generator_for_all_is_obeyed", [] {
+    const std::string source = "unsigned results[1] = {0}; int f(int a, int b) { if (a > b) a = a * b + 3; return a - b; } void start(void) { results[0] = f(7, 5); }";
+    for (const MadeBy maker : {MadeBy::Own, MadeBy::OwnFront}) {
+        cb::Bytes objects[2];
+        for (const bool all_to_one : {false, true}) {
+            const cb::fs::ScopedTempDir folder("run32");
+            const RunResult32 made = run_program_32(source, 1, "/O1", maker, folder.path(), {}, all_to_one);
+            CB_CHECK_EQ(made.failed, std::string());
+            CB_CHECK(made.results == std::vector<std::uint32_t>{33});
+            objects[all_to_one ? 1 : 0] = cb::fs::read_file(folder.path() / "r.obj");
+        }
+        CB_CHECK_NE(objects[0].size(), objects[1].size());
+    }
+});
 
 // What the code of our 32-bit compiler does is what Open Watcom's own does: every level of C, for size, for speed and as short as it can be.
 CB_TEST("build.compare.compiler_run_32.random_functions", [] {
@@ -325,4 +341,30 @@ CB_TEST("build.compare.compiler_run_32.two_to_the_31_times_and_arguments_in_regi
         "int f6(int a, int b) { __int64 q = a; q *= 3; return g((int)(q - b), b); }\n"
         "int f7(int a, int b) { __int64 q = a; q += b; return g((int)(q - a) + (int)(q - b), (int)q); }\n",
         {0x6DDB7D97U, 0x0U, 0x92248269U, 0x6FF4FBD7U, 0x1C686DFBU, 0x80000000U, 0x1664D74FU, 0x8FEACB03U});
+});
+
+// The functions of the library that 32-bit code does where they are called, with the order in which their arguments are worked out.
+CB_TEST("build.compare.compiler_run_32.library_functions_done_in_place", [] {
+    gives(
+        "typedef unsigned size_t; size_t strlen(const char *); char *strcpy(char *, const char *); char *strcat(char *, const char *); int strcmp(const char *, const char *);\n"
+        "void *memcpy(void *, const void *, size_t); void *memset(void *, int, size_t); int memcmp(const void *, const void *, size_t);\n"
+        "int abs(int); long labs(long); unsigned _rotl(unsigned, int); unsigned _rotr(unsigned, int); unsigned long _lrotl(unsigned long, int); unsigned long _lrotr(unsigned long, int);\n"
+        "#pragma intrinsic(strlen, strcpy, strcat, strcmp, memcpy, memset, memcmp, abs, labs, _rotl, _rotr, _lrotl, _lrotr)\n"
+        "static char t[128], u[128]; static int seen;\n"
+        "static void fresh(int a, int b) { int i; for (i = 0; i < 128; i++) { t[i] = (char)(i * 7 + a | 1); u[i] = (char)(i * 13 ^ b | 2); } t[(a & 31) + 1] = 0; u[(b & 31) + 1] = 0; seen = 0; }\n"
+        "static int sum(int h) { int i; for (i = 0; i < 128; i++) h = h * 33 ^ t[i] ^ u[i] << 7; return h + seen; }\n"
+        "static char *to(void) { seen = seen * 10 + 1; return t + 40; } static char *from(void) { seen = seen * 10 + 2; return u; } static int many(int n) { seen = seen * 10 + 3; return n & 31; }\n"
+        "int f0(int a, int b) { fresh(a, b); return strlen(t) * 1000 + (strlen(u) + 1) * a + strlen(\"four\"); }\n"
+        "int f1(int a, int b) { char *r; fresh(a, b); r = strcpy(t + 40, u); strcpy(t + 80, \"a text of more than sixteen\"); return sum(r - t); }\n"
+        "int f2(int a, int b) { char *r; fresh(a, b); r = strcat(t, u); strcat(u, \"xyz\"); return sum(r - t); }\n"
+        "int f3(int a, int b) { fresh(a, b); return strcmp(t, u) * 100 + strcmp(u, t) * 10 + (strcmp(t, t) == 0) + (strcmp(\"ab\", \"ab\\377\") < 0 ? 5 : 7); }\n"
+        "int f4(int a, int b) { char *r; fresh(a, b); memcpy(t + 40, u, b & 31); r = memcpy(t + 80, u, a & 31); return sum(r - t); }\n"
+        "int f5(int a, int b) { fresh(a, b); memcpy(t, u, 1); memcpy(t + 8, u, 2); memcpy(t + 16, u, 3); memcpy(t + 24, u, 4); memcpy(t + 32, u, 16); memcpy(t + 50, u, 43); memcpy(t + 2, u, 0); return sum(0); }\n"
+        "int f6(int a, int b) { char *r; fresh(a, b); memset(t, b, a & 31); r = memset(u, a, b & 31); memset(t + 40, b, 7); memset(t + 50, 0, 43); memset(t + 100, a, 4); return sum(r - u); }\n"
+        "int f7(int a, int b) { fresh(a, b); memcpy(u, t, 9); return memcmp(t, u, a & 31) * 1000 + memcmp(u, t, b & 31) * 100 + (memcmp(t, u, a & 31) == 0) * 10 + !memcmp(t, u, 9) + (memcmp(t, u, 16) ? 3 : 0); }\n"
+        "int f8(int a, int b) { return abs(a) + abs(a - b) * 3 - (int)labs(b) / 5; }\n"
+        "int f9(int a, int b) { return _rotl(a, b) ^ _rotr(b, a) + _rotl(a, 7) - _rotr(b, 1) ^ _lrotl(a, 0) ^ _lrotr(b, 31); }\n"
+        "int f10(int a, int b) { fresh(a, b); memcpy(to(), from(), many(a)); if (memcpy(to(), from(), many(b)) != t + 40) return 1; strcpy(to(), from()); return sum(_rotl(many(a), many(b))); }\n"
+        "int f11(int a, int b) { double x = a; int i; fresh(a, b); for (i = 0; i < 6; i++) { x = x * 0.5 + strlen(u + i); memset(t + i, i + b, 5); x += t[i + 4]; } return (int)x + sum(i); }\n",
+        {0x62DFB27EU, 0xBB43C2A0U, 0x6A72D98EU, 0x5F0C3934U, 0xC9F7C75DU, 0xF382E72EU, 0x40F788B1U, 0x6688825CU, 0xECD1F063U, 0x90E2A3D1U, 0x5B358F01U, 0x1F96EDDBU}, MadeBy::OwnFront);
 });

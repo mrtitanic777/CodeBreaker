@@ -19,9 +19,11 @@
 
 #include "app/commands.hpp"
 #include "app/native_commands.hpp"
+#include "app/run_log.hpp"
 #include "app/window.hpp"
 #include "base/config.hpp"
 #include "build/capture.hpp"
+#include "build/own_front.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "formats/pklite.hpp"
 #include "build/x86link/x86link.hpp"
@@ -58,7 +60,7 @@ void results_off_a_locked_disk() {
 void state_beside_input(const std::vector<std::string>& args) {
     const cb::config::Config& config = cb::config::current();
     if (config.work_folder() || config.path("state")) return;
-    if (!args.empty() && (args[0] == "cl" || args[0] == "link" || args[0] == "lib")) return;     // (a makefile's folder holds what its tools make, nothing else)
+    if (!args.empty() && (args[0] == "cl" || args[0] == "link" || args[0] == "lib" || args[0] == "implib" || args[0] == "rc")) return;     // (a makefile's folder holds what its tools make, nothing else)
     for (const std::string& a : args) {
         if (a.empty() || a[0] == '-') continue;
         std::error_code ec;
@@ -82,7 +84,10 @@ int cb::app::run_program(int argc, char** argv, const std::function<void(Command
     cb::build::x86link::install();   // wlink runs in this program (x86link), not as wlink.exe
     cb::decompile::install_capstone_provider();   // the Capstone API is answered by CodeBreaker's own disassembler
     cb::build::x86cc::install();     // and wcc / wcc386 (x86cc), not as wcc.exe / wcc386.exe
+    cb::build::own_front::install_assembler();   // with CB_OWN_FRONT=1, wasm too
     cb::build::capture::install();   // CB_WLINK_CAPTURE / CB_WCC_CAPTURE: keep the cases of those tools (nothing when neither is set)
+    // a process this program started writes to its log (a worker that crashes says so there); the first one settles where that is below
+    if (cb::env::is_set("CB_LOG_FILE")) cb::app::open_run_log(cb::config::current());
     if (const int code = cb_host_main_hook(argc, argv); code >= 0) return code;   // a worker process: its share, then exit
 
     std::vector<std::string> args(argv + 1, argv + argc);
@@ -93,9 +98,11 @@ int cb::app::run_program(int argc, char** argv, const std::function<void(Command
         break;
     }
     results_off_a_locked_disk();
+    cb::app::open_run_log(cb::config::current());   // (before state_beside_input: one log, not one beside every file)
+    const cb::app::RunRecord run(args);
     // no command: the window
-    if (!has_command && cb::app::window::available()) return cb::app::window::run({}, true);
+    if (!has_command && cb::app::window::available()) return run.finish(cb::app::window::run({}, true));
     // no command, help, or a word that is no command: the table prints the catalog or the usage
     state_beside_input(args);
-    return cb::app::run_native_command(args, add_commands);
+    return run.finish(cb::app::run_native_command(args, add_commands));
 }

@@ -19,6 +19,7 @@ struct Lane {
     std::string switches;
     run::MadeBy maker;
     bool whole = false;
+    bool long_long = false;   // numbers of 8 bytes in 16-bit code: our own front end, for a 80386
 };
 
 std::vector<std::string> wrong_ones(const std::vector<Lane>& lanes, std::uint32_t programs) {
@@ -31,7 +32,7 @@ std::vector<std::string> wrong_ones(const std::vector<Lane>& lanes, std::uint32_
         const std::size_t kind = i / lanes.size() % kKinds;
         const auto seed = static_cast<std::uint32_t>(1 + i / lanes.size() / kKinds + 100 * (i % lanes.size()));
         const cb::fs::ScopedTempDir folder("cbkind");
-        const std::string said = run::wrong_in(run::random_kind(seed, static_cast<run::Kind>(kind), lane.word), lane.word, lane.switches, lane.maker, folder.path(), {}, lane.whole);
+        const std::string said = run::wrong_in(run::random_kind(seed, static_cast<run::Kind>(kind), lane.word, false, lane.long_long), lane.word, lane.switches, lane.maker, folder.path(), {}, lane.whole);
         if (said.empty()) return;
         const std::lock_guard lock(adding);
         wrong.push_back(std::string(run::kKindNames[kind]) + ", " + std::to_string(8 * lane.word) + " bits, " + lane.switches + ", seed " + std::to_string(seed) + ":\n" + said);
@@ -52,7 +53,7 @@ CB_TEST("random_kinds.a_seed_gives_one_program", [] {
 });
 
 CB_TEST("random_kinds.16_bit_code_gives_what_the_programs_say", [] {
-    CB_CHECK(wrong_ones({{2, "/AM /G2s /Ox /Ob2", run::MadeBy::OwnFront}, {2, "/AS /G3s /O1", run::MadeBy::OwnFront}, {2, "/AL /G2s /Od", run::MadeBy::OwnFront}, {2, "/AM /G2s /Oxs", run::MadeBy::Own}}, 3).empty());
+    CB_CHECK(wrong_ones({{2, "/AM /G2s /Ox /Ob2", run::MadeBy::OwnFront}, {2, "/AS /G3s /O1", run::MadeBy::OwnFront, false, true}, {2, "/AL /G2s /Od", run::MadeBy::OwnFront}, {2, "/AM /G2s /Oxs", run::MadeBy::Own}}, 3).empty());
 });
 
 CB_TEST("random_kinds.32_bit_code_gives_what_the_programs_say", [] {
@@ -65,4 +66,10 @@ CB_TEST("random_kinds.ends_that_are_nearly_the_same", [] {
         const cb::fs::ScopedTempDir folder("cbkind");
         CB_CHECK_EQ(run::wrong_in(run::random_kind(seed, run::Kind::Endings, 4), 4, "/O1", run::MadeBy::OwnFront, folder.path()), std::string());
     }
+});
+
+// A goto past the test of a switch that nothing comes back to: its cases are left out, and the generator looked for them.
+CB_TEST("random_kinds.a_switch_whose_test_is_not_come_to", [] {
+    const cb::fs::ScopedTempDir folder("cbkind");
+    CB_CHECK_EQ(run::wrong_in(run::random_kind(2080, run::Kind::Jumps, 4), 4, "/O2", run::MadeBy::OwnFront, folder.path()), std::string());
 });

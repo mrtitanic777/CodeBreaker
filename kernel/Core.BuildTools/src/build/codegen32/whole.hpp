@@ -41,6 +41,11 @@ enum class Op : std::uint8_t {
     Update,           // at the address a: itself `binary` b, worked out as `wide`. Its value is the new one, or the old one with `old_value`
     Negate, Complement, Not,
     Add, Sub, Mul, Div, Mod, And, Or, Xor, Shl, Shr,   // both sides of `type`; a shift's b is a U32
+    Absolute,         // a without its sign, an I32
+    RotateLeft, RotateRight,    // the 32 bits of a moved round by b places, a U32
+    Length,           // how many bytes from the address a on are not 0, and one more: a U32
+    CompareStrings,   // of the texts at a and b: -1, 0 or 1
+    CompareBytes,     // of c bytes at a and b: -1, 0 or 1; `in_fours`: only whether it is 0 counts
     Compare,          // a `relation` b, both of one type: 0 or 1
     AndAnd, OrOr,
     Choose,           // a ? b : c
@@ -199,7 +204,7 @@ struct Function {
     bool favour_size = false;
     bool gives_registers = false;   // with `optimize`: what the frame would hold gets registers (shorten.hpp)
     bool shortest = false;          // with `gives_registers` and `favour_size`: shorter than Microsoft's compiler makes it
-    bool traced = false;            // a debugger is told of each line and of where each variable is: nothing is joined, and all stays in the frame
+    bool traced = false;            // every variable stays in the frame and every line apart, for a debugger that is told no other places (our own front end tells what there is)
     bool returns_twice = false;             // it calls setjmp: its variables stay in memory
     bool old_handler = false;       // Visual C++ 1.10: the scopes are for _except_handler2, not _except_handler3
     bool cpp_frame = false;         // C++: states to unwind; not together with `scopes` or Alloca. Every local is in memory

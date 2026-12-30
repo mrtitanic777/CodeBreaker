@@ -24,6 +24,10 @@ bool wanted();
 // Whether it is wanted, and `compiler` is wcc or wcc386 (with or without .exe), which it stands in for.
 bool takes(const std::filesystem::path& compiler);
 
+// From now on process::run runs `wasm` / `wasm.exe` inside this program (Core.dll's CB_ASSEMBLER_X86) where it is wanted, unless CB_WASM=exe.
+// The program calls it at startup.
+void install_assembler();
+
 // What it is made of, for the keys of cached compiles.
 std::string_view identity();
 

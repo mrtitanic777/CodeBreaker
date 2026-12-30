@@ -29,6 +29,20 @@ CB_TEST("app.window_layout.the_running_clock_and_the_time_taken", [] {
     CB_CHECK(wl_near(l.elapsed.right(), l.bar.right()));
 });
 
+CB_TEST("app.window_layout.whether_there_is_a_program_to_run_has_lines_of_its_own", [] {
+    for (const bool preview : {false, true}) {
+        Model model;
+        if (preview) model.preview_files.emplace_back();
+        CB_CHECK(wl_near(compute_layout(View::Done, 1180, 700, 0, extras_for(model, View::Done)).compiled.h, 0));   // (a folder opened from Recent)
+        model.done_compiled = "Compiled: not attempted.";
+        const Layout l = compute_layout(View::Done, 1180, 700, 0, extras_for(model, View::Done));
+        CB_CHECK(l.compiled.h >= 34 && l.compiled.w >= 500);
+        CB_CHECK(l.compiled.y >= l.detail.bottom() && l.compiled.y >= (preview ? l.open_folder.bottom() : 0));
+        CB_CHECK(l.compiled.bottom() <= (preview ? l.tabs.y : l.output_label.y));
+        CB_CHECK(l.browse.bottom() <= l.right_card.bottom());
+    }
+});
+
 CB_TEST("app.window_layout.one_card_the_page_s_whole_width_program_then_source_in_its_place", [] {
     const Layout l = compute_layout(View::Idle, 1180, 700);
     CB_CHECK(wl_near(l.title_bar.h, 48));

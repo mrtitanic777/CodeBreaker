@@ -47,7 +47,7 @@ using NodeP = std::shared_ptr<Node>;
 struct Place {
     std::string before, after;
     Type type;
-    int slot = 0, mask = 0, stride = 0, width = 0;   // width: of a bit field
+    int slot = 0, mask = 0, stride = 0, width = 0;   // width: of a bit field; a mask below 0: the index as it is, of so many elements
     bool is_global = false;
     NodeP index;
 };
@@ -86,16 +86,21 @@ struct Writer {
         const std::string_view sign = t.is_signed ? "" : "unsigned ";
         if (t.bytes == 1) return t.is_signed ? "char" : "unsigned char";
         if (t.bytes == word) return t.is_signed ? "int" : "unsigned";
-        return std::string(sign) + (t.bytes == 2 ? "short" : t.bytes == 4 ? "long" : "__int64");
+        return std::string(sign) + (t.bytes == 2 ? "short" : t.bytes == 4 ? "long" : word == 2 ? "long long" : "__int64");
     }
     std::string number(std::int64_t v, Type t) const {
+        if (t.bytes == 8 && word == 2) {        // (no number of the C is as big)
+            const std::uint64_t bits = static_cast<std::uint64_t>(v);
+            const std::string low = std::format("(unsigned long long)0x{:X}UL", bits & 0xFFFFFFFFu);
+            return std::format("({}){}", name(t), bits >> 32 == 0 ? low.substr(20) : std::format("((unsigned long long)0x{:X}UL << 32 | {})", bits >> 32, low));
+        }
         const std::string_view end = t.bytes == 8 ? (t.is_signed ? "i64" : "ui64") : t.bytes > word ? (t.is_signed ? "L" : "UL") : t.is_signed ? "" : "U";
         if (!t.is_signed) return std::format("{}{}", static_cast<std::uint64_t>(v), end);
         if (v >= 0) return std::format("{}{}", v, end);
         const std::int64_t least = held(std::int64_t{1} << (8 * std::max(t.bytes, word) - 1), {std::max(t.bytes, word), true});
         return v == least ? std::format("(-{}{} - 1)", -(v + 1), end) : std::format("(-{}{})", -v, end);
     }
-    std::string text(const Place& p) const { return p.before + (p.index ? std::format("({}) & {}", text(*p.index), p.mask) : "") + p.after; }
+    std::string text(const Place& p) const { return p.before + (!p.index ? "" : p.mask < 0 ? text(*p.index) : std::format("({}) & {}", text(*p.index), p.mask)) + p.after; }
     std::string text(const std::vector<Argument>& arguments) const {
         std::string all;
         for (const Argument& a : arguments) all += (all.empty() ? "" : ", ") + (a.whole ? text(a.whole->at) : text(*a.value));
@@ -125,7 +130,12 @@ public:
     Run(int word, std::vector<Value> globals) : word_(word), globals_(std::move(globals)) {}
 
     Value& at(const Place& p, Frame& f) {
-        const int more = p.index ? static_cast<int>(value(*p.index, f).i & p.mask) * p.stride : 0;
+        int more = 0;
+        if (p.index) {
+            const std::int64_t i = value(*p.index, f).i;
+            if (p.mask < 0 && (i < 0 || i >= -p.mask)) throw TooLong{};     // (past the end: another program)
+            more = static_cast<int>(p.mask < 0 ? i : i & p.mask) * p.stride;
+        }
         return (p.is_global ? globals_ : f.slots).at(static_cast<std::size_t>(p.slot + more));
     }
     Value value(Node& n, Frame& f);
@@ -359,7 +369,8 @@ std::vector<Value> Run::called(const Function& f, const std::vector<Argument>& a
 
 class Maker {
 public:
-    Maker(std::uint32_t seed, Kind kind, int word, bool own_stack) : random_(seed), kind_(kind), word_(word), own_stack_(own_stack) {}
+    Maker(std::uint32_t seed, Kind kind, int word, bool own_stack, bool long_long)
+        : random_(seed), kind_(kind), word_(word), own_stack_(own_stack), has_eight_(word == 4 || long_long), has_floats_(seed % 2 != 0), has_wide_(seed % 4 == 0) {}
 
     std::optional<KindProgram> run();
 
@@ -368,7 +379,8 @@ private:
     int pick(int n) { return static_cast<int>(random_() % static_cast<std::uint32_t>(n)); }
     template <class T>
     const T& any(const std::vector<T>& of) { return of[static_cast<std::size_t>(pick(static_cast<int>(of.size())))]; }
-    bool has(Kind k) const { return kind_ == k || kind_ == Kind::All; }
+    // (the loops with several ways in are for numbers of all kinds)
+    bool has(Kind k) const { return kind_ == k || kind_ == Kind::All || (kind_ == Kind::Jumps && ((k == Kind::Floats && has_floats_) || (k == Kind::Wide && has_wide_))); }
 
     Type int_type() const { return {word_, true}; }
     Type widest(Type a) const { return a.bytes < word_ ? int_type() : a; }
@@ -380,7 +392,7 @@ private:
     }
     Type whole_type() {
         const bool is_wide = has(Kind::Wide) && pick(2) == 0;
-        const int bytes = is_wide ? (word_ == 4 && pick(3) != 0 ? 8 : 4) : pick(8) == 0 ? 4 : pick(2) ? word_ : pick(2) ? 1 : 2;
+        const int bytes = is_wide ? (has_eight_ && pick(3) != 0 ? 8 : 4) : pick(8) == 0 ? 4 : pick(2) ? word_ : pick(2) ? 1 : 2;
         return {bytes, pick(3) != 0};
     }
     Type type() { return has(Kind::Floats) && pick(3) == 0 ? Type{pick(2) ? 4 : 8, true, true} : whole_type(); }
@@ -409,7 +421,7 @@ private:
     }
     NodeP cast(NodeP v, Type t, bool is_silent) {
         // (of an unsigned number of 8 bytes Visual C++ 2.0 makes no floating one)
-        if (t.is_float && v->type == Type{8, false}) v = cast(v, {8, true}, false);
+        if (word_ == 4 && t.is_float && v->type == Type{8, false}) v = cast(v, {8, true}, false);
         if (is_silent && v->type.is_float == t.is_float && (t.is_float || v->type == t)) return v;
         NodeP n = make(Op::Cast, t, {std::move(v)});
         n->is_silent = is_silent;
@@ -571,7 +583,7 @@ private:
         case 4: case 5: return cast(a(), whole_type(), false);
         case 6: return choose(depth, floats);
         case 7: case 8: return test(depth - 1);
-        case 9: return binary(Op::Mul, cast(a(), {has(Kind::Wide) && word_ == 4 ? 8 : 4, pick(2) == 0}, false), a());
+        case 9: return binary(Op::Mul, cast(a(), {has(Kind::Wide) && has_eight_ ? 8 : 4, pick(2) == 0}, false), a());
         default: return binary(kPlain[pick(10)], a(), a());
         }
     }
@@ -1136,6 +1148,361 @@ private:
              }});
     }
 
+    // --- gotos into the middle of loops and switches, loops with two ways in, cases inside loops ---
+    // A tree of statements, from which the C is written, and laid out as steps with places for the labels, by which it is worked out: no block of it
+    // has one way in only.
+    struct Jumping;
+    using JumpList = std::vector<Jumping>;
+    struct Jumping {
+        enum class What : std::uint8_t { Plain, Label, Goto, If, Loop, Switch, Case, Break, Continue, Leave, Guard, Set } what = What::Plain;
+        enum class Form : std::uint8_t { While, Do, For } form = Form::While;
+        enum class Test : std::uint8_t { True, False, Counter, Unknown, Upwards } test = Test::True;
+        Block block;                    // Plain
+        std::optional<Statement> leaves;
+        NodeP of;                       // If, Goto (none: always), Loop, Switch
+        int label = -1;                 // Label, Goto, Case
+        std::optional<Place> counter;   // Loop, Guard, Set; Goto: it goes there only so many times
+        int number = 0, again = 0;      // Set: the value; Upwards: how far; Case: its number, below 0 the default; again: what a `for` adds to `sum`
+        JumpList then, otherwise;
+    };
+    using Jumpings = Jumping::What;
+    struct Steps {
+        std::vector<std::function<int(Run&, Frame&)>> all;      // each gives the next one's number, or -1: the function is left
+        std::shared_ptr<std::vector<int>> places = std::make_shared<std::vector<int>>();
+        int next() const { return static_cast<int>(all.size()) + 1; }
+        int new_label() {
+            places->push_back(-1);
+            return static_cast<int>(places->size()) - 1;
+        }
+        void here(int label) { places->at(static_cast<std::size_t>(label)) = static_cast<int>(all.size()); }
+        void go(int label) {
+            all.push_back([to = places, label](Run&, Frame&) { return to->at(static_cast<std::size_t>(label)); });
+        }
+        void go_if(std::function<bool(Run&, Frame&)> test, bool when, int label) {
+            all.push_back([to = places, label, test = std::move(test), when, after = next()](Run& r, Frame& f) { return test(r, f) == when ? to->at(static_cast<std::size_t>(label)) : after; });
+        }
+        void plain(std::function<void(Run&, Frame&)> what) {
+            all.push_back([what = std::move(what), after = next()](Run& r, Frame& f) {
+                what(r, f);
+                return after;
+            });
+        }
+    };
+    static std::int64_t& in_frame(const Place& p, Frame& f) { return f.slots.at(static_cast<std::size_t>(p.slot)).i; }
+    static std::function<bool(Run&, Frame&)> loop_test(const Jumping& j) {
+        using Test = Jumping::Test;
+        return [test = j.test, c = *j.counter, of = j.of, most = j.number](Run& r, Frame& f) {
+            if (test == Test::True || test == Test::False) return test == Test::True;
+            if (test == Test::Upwards) return in_frame(c, f) < most;
+            return in_frame(c, f)-- > 0 && (test == Test::Counter || r.value(*of, f).i != 0);
+        };
+    }
+    void lay_out(const JumpList& list, Steps& to, const Place& sum, int breaks, int continues) {
+        for (const Jumping& j : list) {
+            const auto is_set = [of = j.of](Run& r, Frame& f) { return r.value(*of, f).i != 0; };
+            switch (j.what) {
+            case Jumpings::Plain: to.plain([block = j.block](Run& r, Frame& f) { run_block(block, r, f); }); break;
+            case Jumpings::Label: case Jumpings::Case: to.here(j.label); break;
+            case Jumpings::Goto:
+                if (j.counter) to.go_if([c = *j.counter](Run&, Frame& f) { return in_frame(c, f)-- > 0; }, true, j.label);
+                else if (j.of) to.go_if(is_set, true, j.label);
+                else to.go(j.label);
+                break;
+            case Jumpings::If: {
+                const int otherwise = to.new_label(), end = to.new_label();
+                to.go_if(is_set, false, otherwise);
+                lay_out(j.then, to, sum, breaks, continues);
+                to.go(end);
+                to.here(otherwise);
+                lay_out(j.otherwise, to, sum, breaks, continues);
+                to.here(end);
+                break;
+            }
+            case Jumpings::Loop: {
+                const int top = to.new_label(), again = to.new_label(), end = to.new_label();
+                const bool is_for = j.form == Jumping::Form::For, is_do = j.form == Jumping::Form::Do;
+                if (is_for && j.test == Jumping::Test::Upwards) to.plain([c = *j.counter](Run&, Frame& f) { in_frame(c, f) = 0; });
+                to.here(top);
+                if (!is_do) {
+                    if (!is_for) to.here(again);
+                    to.go_if(loop_test(j), false, end);
+                }
+                lay_out(j.then, to, sum, end, again);
+                if (is_for || is_do) to.here(again);
+                if (is_do) to.go_if(loop_test(j), true, top);
+                else {
+                    if (is_for && j.again != 0) to.plain([sum, by = j.again, t = sum.type](Run&, Frame& f) { in_frame(sum, f) = held(in_frame(sum, f) + by, t); });
+                    if (is_for && j.test == Jumping::Test::Upwards) to.plain([c = *j.counter](Run&, Frame& f) { ++in_frame(c, f); });
+                    to.go(top);
+                }
+                to.here(end);
+                break;
+            }
+            case Jumpings::Switch: {
+                const int end = to.new_label();
+                std::map<std::int64_t, int> cases;
+                find_cases(j.then, cases);
+                const auto rest = cases.find(-1);
+                to.all.push_back([places = to.places, of = j.of, cases, otherwise = rest == cases.end() ? end : rest->second](Run& r, Frame& f) {
+                    const auto c = cases.find(r.value(*of, f).i);
+                    return places->at(static_cast<std::size_t>(c == cases.end() ? otherwise : c->second));
+                });
+                lay_out(j.then, to, sum, end, continues);
+                to.here(end);
+                break;
+            }
+            case Jumpings::Break: to.go(breaks); break;
+            case Jumpings::Continue: to.go(continues); break;
+            case Jumpings::Leave:
+                to.all.push_back([leaves = *j.leaves](Run& r, Frame& f) {
+                    leaves.run(r, f);
+                    return -1;
+                });
+                break;
+            case Jumpings::Guard: to.go_if([c = *j.counter](Run&, Frame& f) { return in_frame(c, f)-- <= 0; }, true, breaks); break;
+            case Jumpings::Set: to.plain([c = *j.counter, v = j.number](Run&, Frame& f) { in_frame(c, f) = v; }); break;
+            }
+        }
+    }
+    static void find_cases(const JumpList& list, std::map<std::int64_t, int>& cases) {
+        for (const Jumping& j : list) {
+            if (j.what == Jumpings::Case) cases.emplace(j.number, j.label);
+            if (j.what == Jumpings::Switch) continue;
+            find_cases(j.then, cases);
+            find_cases(j.otherwise, cases);
+        }
+    }
+    static void write_jumps(const JumpList& list, Writer& w, const std::string& labels, const std::string& sum) {
+        ++w.indent;
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const Jumping& j = list[i];
+            const std::string c = j.counter ? j.counter->before : "", of = j.of ? w.text(*j.of) : "", none = i + 1 == list.size() ? ";" : "";     // (a label stands before a statement)
+            switch (j.what) {
+            case Jumpings::Plain:
+                for (const Statement& s : *j.block) s.write(w);
+                break;
+            case Jumpings::Label: w.line(std::format("{}{}:{}", labels, j.label, none)); break;
+            case Jumpings::Case: w.line(j.number < 0 ? "default:" + none : std::format("case {}:{}", j.number, none)); break;
+            case Jumpings::Goto: w.line(std::format("{}goto {}{};", j.counter ? std::format("if ({}-- > 0) ", c) : j.of ? std::format("if ({}) ", of) : "", labels, j.label)); break;
+            case Jumpings::If:
+                w.line(std::format("if ({}) {{", of));
+                write_jumps(j.then, w, labels, sum);
+                if (!j.otherwise.empty()) {
+                    w.line("} else {");
+                    write_jumps(j.otherwise, w, labels, sum);
+                }
+                w.line("}");
+                break;
+            case Jumpings::Loop: {
+                using Test = Jumping::Test;
+                const bool is_for = j.form == Jumping::Form::For, upwards = j.test == Test::Upwards;
+                const std::string test = j.test == Test::True ? (is_for && j.number % 2 != 0 ? "" : "1") : j.test == Test::False ? "0" : upwards ? std::format("{} < {}", c, j.number)
+                                       : j.test == Test::Counter ? c + "-- > 0" : std::format("{}-- > 0 && {}", c, of);
+                const std::string add = j.again != 0 ? std::format("{} += {}", sum, j.again) : "";
+                w.line(j.form == Jumping::Form::Do ? "do {" : !is_for ? std::format("while ({}) {{", test)
+                       : std::format("for ({}; {}; {}{}{}) {{", upwards ? c + " = 0" : "", test, add, upwards && !add.empty() ? ", " : "", upwards ? c + "++" : ""));
+                write_jumps(j.then, w, labels, sum);
+                w.line(j.form == Jumping::Form::Do ? std::format("}} while ({});", test) : "}");
+                break;
+            }
+            case Jumpings::Switch:
+                w.line(std::format("switch ({}) {{", of));
+                write_jumps(j.then, w, labels, sum);
+                w.line("}");
+                break;
+            case Jumpings::Break: w.line("break;"); break;
+            case Jumpings::Continue: w.line("continue;"); break;
+            case Jumpings::Leave: j.leaves->write(w); break;
+            case Jumpings::Guard: w.line(std::format("if ({}-- <= 0) break;", c)); break;
+            case Jumpings::Set: w.line(std::format("{} = {};", c, j.number)); break;
+            }
+        }
+        --w.indent;
+    }
+
+    struct Making {
+        Steps steps;
+        std::vector<std::pair<Place, int>> counters;    // and what they begin with
+    };
+    // A counter, which everything in the piece may read.
+    Place counter(Making& m, int first) {
+        const Place c = inner_variable("c", int_type());
+        m.counters.emplace_back(c, first);
+        counters_.push_back(c);
+        return c;
+    }
+    // What a loop that goes upwards does with the elements it comes past.
+    void past_elements(const Place& c) {
+        const Place& all = any(arrays_);
+        Place p = all;
+        p.mask = -(all.mask + 1);
+        p.index = load(c, word_);
+        if (!is_pure_ && pick(3) == 0) return assign({p}, value(1, p.type.is_float));
+        for (const Place& v : variables_)
+            if (v.type.is_float == p.type.is_float) return assign({v}, binary(pick(3) ? Op::Add : Op::Sub, load(v, word_), load(p, word_)));
+        assignment();
+    }
+    // `cases`: the numbers the switch around has no case for yet.
+    JumpList jump_list(Making& m, int depth, bool in_loop, bool breakable, std::vector<int>* cases, const Place* upwards) {
+        JumpList out;
+        const auto add = [&](Jumpings what) -> Jumping& {
+            out.emplace_back();
+            out.back().what = what;
+            return out.back();
+        };
+        for (int n = 1 + pick(3); n > 0; --n) {
+            if (cases != nullptr && !cases->empty() && pick(2)) {
+                Jumping& c = add(Jumpings::Case);
+                const auto which = cases->begin() + pick(static_cast<int>(cases->size()));
+                c.number = *which;
+                c.label = m.steps.new_label();
+                cases->erase(which);
+            }
+            const int kind = pick(depth > 0 ? 12 : 7);
+            if (kind < 4) {
+                add(Jumpings::Plain).block = inside([&] {
+                    for (int k = 1 + pick(2); k > 0; --k) {
+                        if (upwards != nullptr && pick(2)) past_elements(*upwards);
+                        else assignment();
+                    }
+                });
+            } else if (kind == 4 || kind == 7) {
+                Jumping j;
+                j.what = Jumpings::If;
+                j.of = test(1);
+                j.then = jump_list(m, depth - 1, in_loop, breakable, cases, upwards);
+                if (pick(2)) j.otherwise = jump_list(m, depth - 1, in_loop, breakable, cases, upwards);
+                out.push_back(std::move(j));
+            } else if (kind < 7) {      // a way out, seldom without a test
+                Jumping way;
+                way.what = in_loop && pick(2) ? Jumpings::Continue : breakable && pick(4) ? Jumpings::Break : Jumpings::Leave;
+                if (way.what == Jumpings::Leave) way.leaves = give();
+                if (pick(5) == 0) out.push_back(std::move(way));
+                else {
+                    Jumping& j = add(Jumpings::If);
+                    j.of = test(1);
+                    j.then.push_back(std::move(way));
+                }
+            } else if (kind < 11) out.push_back(jump_loop(m, depth, cases, out));
+            else {
+                std::vector<int> mine = {-1, 0, 1, 2, 3, 4, 5, 6, 7};
+                mine.resize(static_cast<std::size_t>(4 + pick(6)));
+                Jumping j;
+                j.what = Jumpings::Switch;
+                j.of = binary(Op::And, simple(), number(7, int_type()));
+                j.then = jump_list(m, depth - 1, in_loop, true, &mine, upwards);
+                for (JumpList more = jump_list(m, depth - 1, in_loop, true, &mine, upwards); Jumping& k : more) j.then.push_back(std::move(k));
+                out.push_back(std::move(j));
+            }
+        }
+        return out;
+    }
+    Jumping jump_loop(Making& m, int depth, std::vector<int>* cases, JumpList& before) {
+        using Test = Jumping::Test;
+        Jumping j;
+        j.what = Jumpings::Loop;
+        j.form = static_cast<Jumping::Form>(pick(3));
+        const int test_kind = pick(10);
+        j.test = test_kind < 4 ? Test::True : test_kind == 4 ? Test::False : test_kind < 7 ? Test::Counter : Test::Unknown;
+        if (j.form == Jumping::Form::For && pick(2)) j.test = Test::Upwards;
+        const bool upwards = j.test == Test::Upwards;
+        j.number = upwards ? 2 + pick(6) : pick(2);
+        j.again = pick(2) * (1 + pick(5));
+        if (j.test == Test::Unknown) j.of = test(1);
+        const Place c = counter(m, upwards ? pick(j.number) : 1 + pick(5));
+        j.counter = c;
+        if (!upwards && pick(2)) {
+            Jumping& set = before.emplace_back();
+            set.what = Jumpings::Set;
+            set.counter = c;
+            set.number = 1 + pick(5);
+        }
+        j.then = jump_list(m, depth - 1, true, true, cases, upwards ? &c : nullptr);
+        if (j.test == Test::True) {     // (one that is passed by, so that the loop never ends, makes the whole program anew)
+            Jumping guard;
+            guard.what = Jumpings::Guard;
+            guard.counter = c;
+            j.then.insert(j.then.begin() + (pick(3) ? 0 : pick(static_cast<int>(j.then.size()) + 1)), std::move(guard));
+        }
+        return j;
+    }
+    static void all_lists(JumpList& list, bool in_loop, std::vector<std::pair<JumpList*, bool>>& out) {
+        out.emplace_back(&list, in_loop);
+        for (Jumping& j : list) {
+            const bool inside = in_loop || j.what == Jumpings::Loop || j.what == Jumpings::Switch;
+            if (j.what == Jumpings::If || j.what == Jumpings::Loop || j.what == Jumpings::Switch) all_lists(j.then, inside, out);
+            if (!j.otherwise.empty()) all_lists(j.otherwise, inside, out);
+        }
+    }
+    void put_somewhere(JumpList& list, bool in_loop, Jumping what) {
+        std::vector<std::pair<JumpList*, bool>> lists;
+        all_lists(list, false, lists);
+        if (in_loop && std::ranges::any_of(lists, &std::pair<JumpList*, bool>::second)) std::erase_if(lists, [](const auto& l) { return !l.second; });
+        JumpList& to = *any(lists).first;
+        to.insert(to.begin() + pick(static_cast<int>(to.size()) + 1), std::move(what));
+    }
+    // A goto to a place before it counts how often it goes there.
+    void count_backwards(JumpList& list, Making& m, std::set<int>& seen) {
+        for (Jumping& j : list) {
+            if (j.what == Jumpings::Label) seen.insert(j.label);
+            if (j.what == Jumpings::Goto && seen.contains(j.label)) {
+                j.of = nullptr;
+                j.counter = counter(m, 1 + pick(4));
+            }
+            count_backwards(j.then, m, seen);
+            count_backwards(j.otherwise, m, seen);
+        }
+    }
+    void jumps() {
+        const auto outer = counters_.size();
+        Making m;
+        const Place sum = inner_variable("u", {word_, false});
+        counters_.push_back(sum);
+        const auto list = std::make_shared<JumpList>();
+        list->push_back(jump_loop(m, 2, nullptr, *list));
+        for (Jumping& j : jump_list(m, 2, false, false, nullptr, nullptr)) list->push_back(std::move(j));
+        for (int n = 1 + pick(3); n > 0; --n) {
+            const int label = m.steps.new_label();
+            Jumping to;
+            to.what = Jumpings::Label;
+            to.label = label;
+            put_somewhere(*list, pick(5) != 0, std::move(to));
+            for (int ways = 1 + pick(2); ways > 0; --ways) {
+                Jumping from;
+                from.what = Jumpings::Goto;
+                from.label = label;
+                if (pick(3)) from.of = test(1);
+                if (pick(2)) list->insert(list->begin(), std::move(from));      // (into the loop from before it)
+                else put_somewhere(*list, false, std::move(from));
+            }
+        }
+        std::set<int> seen;
+        count_backwards(*list, m, seen);
+        lay_out(*list, m.steps, sum, -1, -1);
+        const Place to = variables_.front();
+        const std::string labels = fresh("in") + "_";
+        counters_.resize(outer);
+        put({[=, counters = m.counters](Writer& w) {
+                 std::string all = std::format("{{ unsigned {} = 0;", sum.before);
+                 for (const auto& [c, first] : counters) all += std::format(" int {} = {};", c.before, first);
+                 w.line(all);
+                 write_jumps(*list, w, labels, sum.before);
+                 w.line(std::format("{0} = ({1})({0} + {2}); }}", to.before, w.name(to.type), sum.before));
+             },
+             [=, steps = m.steps, counters = m.counters](Run& r, Frame& f) {
+                 in_frame(sum, f) = 0;
+                 for (const auto& [c, first] : counters) in_frame(c, f) = first;
+                 for (int at = 0; at < static_cast<int>(steps.all.size());) {
+                     r.step();
+                     at = steps.all[static_cast<std::size_t>(at)](r, f);
+                     if (at < 0) return Flow::Return;
+                 }
+                 std::int64_t& v = in_frame(to, f);
+                 v = held(v + in_frame(sum, f), to.type);
+                 return Flow::Next;
+             }});
+    }
+
     void statement(int depth) {
         if (kind_ == Kind::All ? pick(3) == 0 : pick(2) == 0)
             switch (kind_ == Kind::All ? static_cast<Kind>(pick(static_cast<int>(Kind::All))) : kind_) {
@@ -1152,6 +1519,7 @@ private:
             case Kind::Endings:
                 if (!is_pure_) return endings();
                 break;
+            case Kind::Jumps: if (depth > 0) return jumps(); break;
             case Kind::Inline: return call_statement();
             default: break;
             }
@@ -1280,6 +1648,7 @@ private:
         const bool is_inline = has(Kind::Inline) && pick(3) != 0;
         f.is_pure = is_pure_ = pick(2) == 0;
         result_ = f.result = type();
+        if (word_ == 2 && result_.bytes == 8 && !result_.is_float) result_.bytes = f.result.bytes = 4;      // (no function of 16 bits gives such a number)
         record_ = f.record = has(Kind::Records) && pick(3) == 0 ? pick(static_cast<int>(records_.size())) : has(Kind::BitFields) && pick(5) == 0 ? pick(static_cast<int>(records_.size())) : -1;
         const Writer w{word_, {}, 0};
         std::string parameters;
@@ -1436,7 +1805,7 @@ private:
     std::mt19937 random_;
     Kind kind_;
     int word_;
-    bool own_stack_;
+    bool own_stack_, has_eight_, has_floats_, has_wide_;
     std::string head_, kept_convention_;
     std::vector<Record> records_;
     std::vector<Value> memory_;             // the globals' first values
@@ -1534,10 +1903,10 @@ std::string wrong_in(const KindProgram& program, int word, std::string_view swit
     return out;
 }
 
-KindProgram random_kind(std::uint32_t seed, Kind kind, int word, bool own_stack) {
+KindProgram random_kind(std::uint32_t seed, Kind kind, int word, bool own_stack, bool long_long) {
     // (one that takes too long to work out is made anew)
     for (std::uint32_t again = 0;; ++again)
-        if (auto made = Maker(seed + again * 1'000'003u, kind, word, own_stack).run()) return std::move(*made);
+        if (auto made = Maker(seed + again * 1'000'003u, kind, word, own_stack, long_long).run()) return std::move(*made);
 }
 
 }  // namespace cb::build::compare

@@ -12,7 +12,6 @@ namespace {
 using codegen16::Fixup;
 
 constexpr bool is_arithmetic(Mop op) { return op <= Mop::Cmp; }
-constexpr bool is_shift(Mop op) { return op == Mop::Shl || op == Mop::Shr || op == Mop::Sar; }
 constexpr bool fits_byte(std::int32_t v) { return v >= -128 && v <= 127; }
 
 class Encoder {
@@ -25,9 +24,12 @@ public:
         for (;;) {
             out_ = {};
             grew_ = false;
+            last_way_ = Ins::Told::Way::None;
             for (std::size_t i = 0; i < code.size(); ++i) {
                 at_ = i;
+                const auto here = static_cast<std::uint32_t>(out_.bytes.size());
                 one(code[i]);
+                if (out_.bytes.size() != here) tell(code[i].told, here);
             }
             tables(code);
             if (!grew_ && places_ == before_) return std::move(out_);
@@ -38,6 +40,14 @@ public:
     const std::vector<std::uint32_t>& places() const { return places_; }
 
 private:
+    // Where the code of each line begins, the way in ends and the last way out begins.
+    void tell(const Ins::Told& told, std::uint32_t here) {
+        const auto now = static_cast<std::uint32_t>(out_.bytes.size());
+        if (told.line != 0 && (out_.lines.empty() || out_.lines.back().line != told.line)) out_.lines.push_back({here, told.line});
+        if (told.way == Ins::Told::Way::In) out_.body = now;
+        if (told.way == Ins::Told::Way::Out && last_way_ != Ins::Told::Way::Out) out_.end = here;
+        last_way_ = told.way;
+    }
     void tables(const std::vector<Ins>& code) {
         const auto here = [&] { return static_cast<std::int32_t>(out_.bytes.size()); };
         std::map<SymbolId, std::int32_t> at;
@@ -250,8 +260,8 @@ private:
             break;
         case Mop::Cdq: byte(0x99); break;
         case Mop::ZeroEdx: byte(0x2B); byte(0xD2); break;      // (sub edx,edx)
-        case Mop::Shl: case Mop::Shr: case Mop::Sar: {
-            const int extension = i.op == Mop::Shl ? 4 : i.op == Mop::Shr ? 5 : 7;
+        case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rol: case Mop::Ror: {
+            const int extension = i.op == Mop::Shl ? 4 : i.op == Mop::Shr ? 5 : i.op == Mop::Sar ? 7 : i.op == Mop::Rol ? 0 : 1;
             if (i.b.is_register()) group(0xD2, extension, i);
             else if (i.b.value == 1) group(0xD0, extension, i);
             else {
@@ -324,6 +334,7 @@ private:
     std::vector<bool> long_;
     std::size_t at_ = 0;
     bool grew_ = false;
+    Ins::Told::Way last_way_ = Ins::Told::Way::None;       // of the instruction before
     const bool even_tables_;
 };
 
@@ -357,7 +368,7 @@ Operand number(std::int32_t value) {
 bool writes_first(const Ins& i) {
     if (is_arithmetic(i.op)) return i.op != Mop::Cmp;
     switch (i.op) {
-    case Mop::Mov: case Mop::Inc: case Mop::Dec: case Mop::Neg: case Mop::Not: case Mop::Imul: case Mop::Shl: case Mop::Shr: case Mop::Sar:
+    case Mop::Mov: case Mop::Inc: case Mop::Dec: case Mop::Neg: case Mop::Not: case Mop::Imul: case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rol: case Mop::Ror:
     case Mop::MovZero: case Mop::MovSign: case Mop::Lea: case Mop::Pop: return true;
     case Mop::Float: return i.a.is_memory() && (i.bytes[0] == 0xD9 || i.bytes[0] == 0xDD) && (i.extension == 2 || i.extension == 3);      // (fst, fstp)
     default: return false;
@@ -366,7 +377,7 @@ bool writes_first(const Ins& i) {
 bool reads_first(const Ins& i) {
     if (is_arithmetic(i.op)) return !((i.op == Mop::Xor || i.op == Mop::Sbb) && i.a.is_register() && i.a == i.b);     // (0, or the carry spread)
     switch (i.op) {
-    case Mop::Test: case Mop::Inc: case Mop::Dec: case Mop::Neg: case Mop::Not: case Mop::Div: case Mop::Idiv: case Mop::Shl: case Mop::Shr: case Mop::Sar:
+    case Mop::Test: case Mop::Inc: case Mop::Dec: case Mop::Neg: case Mop::Not: case Mop::Div: case Mop::Idiv: case Mop::Shl: case Mop::Shr: case Mop::Sar: case Mop::Rol: case Mop::Ror:
     case Mop::Push: case Mop::CallThrough: case Mop::JumpTable: return true;
     case Mop::Imul: return !i.c.is_immediate();
     case Mop::Float: return i.a.is_memory() && !writes_first(i);
@@ -454,9 +465,20 @@ MachineCode encode(const std::vector<Ins>& code, int labels, bool even_tables, s
     return made;
 }
 
+void tell_line(std::vector<Ins>& code, std::size_t first, int line) {
+    for (std::size_t i = first; i < code.size(); ++i)
+        if (code[i].told.line == 0) code[i].told.line = line;
+}
+
+void tell_end_line(std::vector<Ins>& code, int line) {
+    if (line == 0) return;
+    for (Ins& i : code)
+        if (i.told.way == Ins::Told::Way::Out || i.op == Mop::Return) i.told.line = line;
+}
+
 std::string text_of(const std::vector<Ins>& code) {
-    static constexpr const char* kNames[] = {"add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "mov", "test", "inc", "dec", "neg", "not", "imul", "div", "idiv", "cdq", "zero-edx", "shl", "shr", "sar",
-                                             "movzx", "movsx", "lea", "push", "call", "call-through", "jmp", "j", "label", "ret", "jump-table", "make-frame", "drop-frame", "pop", "nothing", "call-label", "raw", "jump-away", "float"};
+    static constexpr const char* kNames[] = {"add", "or", "adc", "sbb", "and", "sub", "xor", "cmp", "mov", "test", "inc", "dec", "neg", "not", "imul", "div", "idiv", "cdq", "zero-edx", "shl", "shr", "sar", "rol", "ror",
+                                             "movzx", "movsx", "lea", "push", "call", "call-through", "jmp", "j", "label", "ret", "jump-table", "make-frame", "drop-frame", "pop", "nothing", "ret-part", "call-label", "raw", "jump-away", "float"};
     static constexpr const char* kRegisters[] = {"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
     const auto reg = [](Reg r) { return r < kFirstVirtual ? std::string(kRegisters[r]) : std::format("v{}", r); };
     const auto operand = [&](const Operand& o) -> std::string {

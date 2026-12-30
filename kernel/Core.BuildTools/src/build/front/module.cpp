@@ -341,6 +341,7 @@ private:
             const std::uint32_t start = place(f, in, made.code, l.symbols);
             if (has_floats || f.drops_float) has_floats_ = true;
             if (debug_) describe(f, l, made.code);
+            if (options_.line_numbers && !is_16_ && (made.code.lines.empty() || made.code.lines.front().at != 0)) at(in).lines.push_back({start, f.body->at.line});      // (the way in)
             if (options_.line_numbers)
                 for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
             return {};
@@ -349,7 +350,7 @@ private:
         }
     }
     bool is_whole_better(const FunctionDeclaration& f, const codegen16::Function& function) {
-        if (!generators_.is_whole_better || is_16_ || debug_ || options_.line_numbers) return false;
+        if (!generators_.is_whole_better || is_16_) return false;
         std::set<int> met;
         const bool has_loop = std::ranges::any_of(function.body, [&](const codegen16::Step& s) {
             if (s.kind == codegen16::Step::Kind::Label) met.insert(s.label);
@@ -366,7 +367,6 @@ private:
     std::string whole(const FunctionDeclaration& f, const Where& its_section) {
         try {
             const std::unique_ptr<LoweredWhole> l = lower_whole(unit_, f);
-            l->function.traced = debug_ || options_.line_numbers;
             has_floats_ |= std::ranges::any_of(l->function.pool, [](const codegen32::whole::Node& n) { return codegen32::whole::is_float(n.type); });
             const codegen32::whole::Result made = generators_.whole(l->function);
             const int in = its_section();
@@ -419,17 +419,20 @@ private:
         std::ranges::sort(all);
         return all;
     }
-    void describe(const FunctionDeclaration& f, const Lowered& l, const codegen16::MachineCode& code) {
-        CodeView::Function d = described(f, code.bytes.size());
-        d.body = code.body;
-        d.end = std::max(code.body, code.end);
-        for (const auto& [number, v] : by_number(l.locals)) {
+    static void put_homes(CodeView::Function& d, const std::map<const VariableDeclaration*, int>& locals, const codegen16::MachineCode& code) {
+        for (const auto& [number, v] : by_number(locals)) {
             if (static_cast<std::size_t>(number) >= code.homes.size()) continue;
             using Home = codegen16::MachineCode::Home;
             const Home& h = code.homes[static_cast<std::size_t>(number)];
             if (h.kind == Home::Kind::Nowhere) continue;
             d.variables.push_back({v, {h.kind == Home::Kind::Frame ? CodeView::Place::Kind::Frame : CodeView::Place::Kind::Register, h.at}});
         }
+    }
+    void describe(const FunctionDeclaration& f, const Lowered& l, const codegen16::MachineCode& code) {
+        CodeView::Function d = described(f, code.bytes.size());
+        d.body = code.body;
+        d.end = std::max(code.body, code.end);
+        put_homes(d, l.locals, code);
         if (!code.blocks.empty()) {
             const std::vector<int>& outer = l.function.blocks;
             for (std::size_t i = 0; i < l.blocks.size(); ++i) d.blocks.push_back({l.blocks[i], outer.at(i), 0, 0});
@@ -448,7 +451,8 @@ private:
         CodeView::Function d = described(f, made.code.bytes.size());
         d.body = made.body;
         d.end = made.end;
-        for (const auto& [number, v] : by_number(l.locals))
+        if (!made.code.homes.empty()) put_homes(d, l.locals, made.code);
+        else for (const auto& [number, v] : by_number(l.locals))
             if (static_cast<std::size_t>(number) < made.places.size()) d.variables.push_back({v, {CodeView::Place::Kind::Frame, made.places[static_cast<std::size_t>(number)]}});
         debug_->function(d);
     }

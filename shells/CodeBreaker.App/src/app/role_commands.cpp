@@ -8,7 +8,8 @@
 //     codebreaker compile SOURCE.c [--target i86|i386] [compiler args]   C to an object (OpenWatcom's wcc / wcc386, in this program)
 //     codebreaker compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]  Swift to a Windows program (CodeBreaker's own Swift compiler)
 //     codebreaker link <linker args>                                      objects to a program (OpenWatcom's wlink, in this program)
-//     codebreaker cl|link|lib [--target i86|i386] ARGUMENTS               WinCompiler's own tools, called as Microsoft's cl, LINK and LIB are
+//     codebreaker cl|link|lib|rc [--target i86|i386] ARGUMENTS            WinCompiler's own tools, called as Microsoft's cl, LINK, LIB and RC are
+//     codebreaker implib ARGUMENTS                                        ... and as its IMPLIB: the import library of 16-bit DLLs
 //     codebreaker decompile FILE                                          any program to source (a module to C; anything else as `convert`)
 //
 // Each is the front door of its role: the backends behind it (source/processors' rows, x86cc, x86link, the decompiler's lanes) are
@@ -361,7 +362,7 @@ int compile(std::span<const std::string> args) {
     return run.exit_code;
 }
 
-// cl, link and lib: WinCompiler's own tools for a makefile, with the arguments, variables, messages and exit codes of Microsoft's.
+// cl, link, lib, implib and rc: WinCompiler's own tools for a makefile, with the arguments, variables, messages and exit codes of Microsoft's.
 int own_tool(build::own_tools::Tool tool, const char* usage, std::span<const std::string> args) {
     const build::own_tools::Call call = build::own_tools::call_of(args);
     if (call.arguments.empty() || call.arguments[0] == "--help") throw UsageError(usage);
@@ -377,6 +378,14 @@ int cl(std::span<const std::string> args) {
 
 int lib(std::span<const std::string> args) {
     return own_tool(build::own_tools::Tool::Librarian, "lib [--target i86|i386] ARGUMENTS   (objects to a library, with the arguments of Microsoft's LIB: `lib /out:a.lib a.obj b.obj`)", args);
+}
+
+int implib(std::span<const std::string> args) {
+    return own_tool(build::own_tools::Tool::ImportLibrarian, "implib [/noi] [/nowep] LIBRARY DLL-OR-DEF ...   (the import library of 16-bit DLLs, with the arguments of Microsoft's IMPLIB: `implib shapes.lib shapes.dll`; for 32 bits: `lib /def:shapes.def`)", args);
+}
+
+int rc(std::span<const std::string> args) {
+    return own_tool(build::own_tools::Tool::ResourceCompiler, "rc [--target i86|i386] ARGUMENTS   (a resource script to a .res file, with the arguments of Microsoft's RC: `rc /fo a.res a.rc`; with --target i86 also into a program: `rc a.res a.exe`)", args);
 }
 
 int link(std::span<const std::string> args) {
@@ -489,6 +498,8 @@ void register_role_commands(CommandTable& table, std::shared_ptr<base::Corpus> c
     table.set("link", link);
     table.set("cl", cl);
     table.set("lib", lib);
+    table.set("implib", implib);
+    table.set("rc", rc);
     // decompile FILE: a DOS or Windows module through the decompiler's lanes (as it was); any other program (a console ROM, an Xbox
     // 360 game, a Java or .NET program) through `convert`, which knows every lane. A folder is every module in it, unless a lane takes it whole (a Java
     // game's folder)
