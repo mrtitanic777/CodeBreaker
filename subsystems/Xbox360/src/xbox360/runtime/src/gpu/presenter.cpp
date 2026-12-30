@@ -56,6 +56,56 @@ float4 PixelMain(Interpolants i) : SV_Target
 {
     return float4(frameTexture.Sample(frameSampler, offset + i.uv * scale).rgb * brightness, alpha);
 }
+
+// An enlarged picture (console_settings.ini, upscaler): Lanczos over the 4x4 texels around the pixel, drawn out along the
+// edge that runs through them, so that slanted edges come out smooth and not as steps. What it gives stays between the
+// four nearest texels: no light or dark seams beside an edge.
+float4 EnlargeMain(Interpolants i) : SV_Target
+{
+    int2 size;
+    frameTexture.GetDimensions(size.x, size.y);
+    const float2 at = i.uv * size - 0.5;
+    const int2 base = int2(floor(at));
+    const float2 f = at - base;
+    float3 c[4][4];
+    float l[4][4];
+    int x, y;
+    [unroll] for (y = 0; y < 4; y++)
+        [unroll] for (x = 0; x < 4; x++)
+        {
+            c[y][x] = frameTexture.Load(int3(clamp(base + int2(x - 1, y - 1), int2(0, 0), size - 1), 0)).rgb;
+            l[y][x] = dot(c[y][x], float3(0.299, 0.587, 0.114));
+        }
+    // The brightness slopes at the four nearest texels: xx, yy and xy of their products, by nearness.
+    float3 slopes = 0;
+    [unroll] for (y = 1; y < 3; y++)
+        [unroll] for (x = 1; x < 3; x++)
+        {
+            const float2 g = float2(l[y][x + 1] - l[y][x - 1], l[y + 1][x] - l[y - 1][x]);
+            slopes += float3(g * g, g.x * g.y) * (x == 1 ? 1 - f.x : f.x) * (y == 1 ? 1 - f.y : f.y);
+        }
+    // The direction across the edge, and how much of an edge it is: 0 (flat, or slopes every way) to 1.
+    const float sum = slopes.x + slopes.y, difference = length(float2(slopes.x - slopes.y, 2 * slopes.z));
+    const float edge = sum > 1e-4 ? (difference / sum) * (difference / sum) * saturate(sum * 100) : 0;
+    const float angle = difference > 1e-6 ? 0.5 * atan2(2 * slopes.z, slopes.x - slopes.y) : 0;
+    const float2 across = float2(cos(angle), sin(angle));
+    float3 colour = 0;
+    float weights = 0;
+    [unroll] for (y = 0; y < 4; y++)
+        [unroll] for (x = 0; x < 4; x++)
+        {
+            const float2 d = float2(x - 1, y - 1) - f;
+            const float2 turned = float2(dot(d, across), dot(d, float2(-across.y, across.x)) * lerp(1, 0.5, edge));
+            const float r = max(length(turned), 1e-3) * 3.14159265;
+            // Lanczos of radius 2, and down to nothing before the texel leaves the 4x4: no jump from pixel to pixel.
+            const float2 rim = saturate((2 - abs(d)) * 2);
+            const float w = r < 6.2831853 ? 2 * sin(r) * sin(r / 2) / (r * r) * rim.x * rim.y : 0;
+            colour += c[y][x] * w;
+            weights += w;
+        }
+    const float3 low = min(min(c[1][1], c[1][2]), min(c[2][1], c[2][2])), high = max(max(c[1][1], c[1][2]), max(c[2][1], c[2][2]));
+    return float4(clamp(colour / weights, low, high) * brightness, alpha);
+}
 )";
 
         // ---- Guest-output textures, shared by the renderer (writer) and the window (reader) ------------------
@@ -313,7 +363,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                 list_->Close();
                 CreatePipeline();
                 CreatePanel();
-                host_panel::Start(Settings().vsync, Settings().frameRateBar, Settings().fullscreen, window::Hosted());
+                host_panel::Start(Settings().vsync, Settings().upscaler, Settings().frameRateBar, Settings().fullscreen, window::Hosted());
 
                 window::Show();
                 redrawPending_ = true; // a black frame until the title's first one
@@ -389,6 +439,9 @@ float4 PixelMain(Interpolants i) : SV_Target
                 pso.RTVFormats[0] = kFormat;
                 pso.SampleDesc.Count = 1;
                 CheckHr(device_->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&pipeline_)), "presenter pipeline");
+                ps = Compile("EnlargeMain", "ps_5_0");
+                pso.PS = { ps->GetBufferPointer(), ps->GetBufferSize() };
+                CheckHr(device_->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&enlargePipeline_)), "presenter upscaler pipeline");
             }
 
             // The panel's picture (host_panel.h) and an upload buffer for each frame.
@@ -589,7 +642,13 @@ float4 PixelMain(Interpolants i) : SV_Target
                     const float aspect = display.videoWidth && display.videoHeight
                         ? float(display.videoWidth) / float(display.videoHeight) : float(shownWidth_) / float(shownHeight_);
                     const float w = std::min(windowW, windowH * aspect), h = w / aspect;
+                    const bool enlarge = host_panel::Upscaler() && w >= float(shownWidth_) && h >= float(shownHeight_) &&
+                                         (w > float(shownWidth_) || h > float(shownHeight_));
+                    if (enlarge)
+                        list_->SetPipelineState(enlargePipeline_.Get());
                     DrawPicture(uint32_t(shown_), (windowW - w) / 2, (windowH - h) / 2, w, h, brightness);
+                    if (enlarge)
+                        list_->SetPipelineState(pipeline_.Get());
                     Transition(texture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
                 }
                 DrawPanel(frame, windowW, windowH, brightness);
@@ -644,7 +703,7 @@ float4 PixelMain(Interpolants i) : SV_Target
             ID3D12Fence* fence_ = nullptr;
             uint64_t fenceValue_ = 0;
             ComPtr<ID3D12RootSignature> rootSignature_;
-            ComPtr<ID3D12PipelineState> pipeline_;
+            ComPtr<ID3D12PipelineState> pipeline_, enlargePipeline_;
 
             int shown_ = -1;
             ComPtr<ID3D12Resource> shownTexture_;

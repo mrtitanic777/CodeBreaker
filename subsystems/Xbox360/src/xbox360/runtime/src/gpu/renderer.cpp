@@ -319,6 +319,9 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             bool hashValid = false;         // false when the bytes were not readable on the CPU then (pending resolve)
             bool dirty = true;              // not untiled since creation or since a resolve wrote over it
             uint64_t validatedFrame = ~0ull;
+            uint64_t version = 0;           // of its watched pages when they were hashed (guest::WatchedVersion)
+            bool versionValid = false;
+            uint32_t sameChecks = 0, watchAfter = 4; // hashes in a row that found the same bytes; watched from this many on
             D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
         };
 
@@ -547,6 +550,7 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             void EnsureResident(uint32_t start, uint32_t size);
             void SetSystemState(D3D12_RESOURCE_STATES state);
             uint64_t memoryUploaded_ = 0; // bytes, for the frame log
+            uint32_t texturesHashed_ = 0; // for the frame log
             ComPtr<ID3D12Resource> edram_;
             // Host index lists for fans and quad lists over vertex positions 0..count-1: the same for every draw, so
             // built once for the largest count (VGT_DRAW_INITIATOR's 16-bit NumIndices).
@@ -561,6 +565,7 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             UINT srvNext_ = kFixedSrvs, samplerNext_ = 0;
             std::map<std::vector<ID3D12Resource*>, UINT> srvTables_;
             std::map<std::vector<uint8_t>, UINT> samplerTables_;
+            bool samplersMayOverlap_ = false; // resource binding tier 3
 
             std::vector<ComPtr<ID3D12Resource>> uploadPages_;
             std::vector<uint8_t*> uploadMapped_;
@@ -910,6 +915,9 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             CheckHr(device_->CreateDescriptorHeap(&samplerDesc, IID_PPV_ARGS(&samplerHeap_)), "sampler heap");
             D3D12_DESCRIPTOR_HEAP_DESC nullDesc = { D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kTableSize };
             CheckHr(device_->CreateDescriptorHeap(&nullDesc, IID_PPV_ARGS(&nullHeap_)), "null SRV heap");
+            D3D12_FEATURE_DATA_D3D12_OPTIONS binding = {};
+            samplersMayOverlap_ = SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &binding, sizeof(binding))) &&
+                                  binding.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3;
             D3D12_DESCRIPTOR_HEAP_DESC defaultSamplerDesc = { D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 1 };
             CheckHr(device_->CreateDescriptorHeap(&defaultSamplerDesc, IID_PPV_ARGS(&defaultSamplerHeap_)), "sampler staging heap");
             srvSize_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -1175,7 +1183,8 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                                    timestampFrequency_ ? double(ticks) * 1000.0 / double(timestampFrequency_) : 0.0);
             }
             if (g_localMemory)
-                out += std::format("{:.1f} MB copied to video memory; ", double(std::exchange(memoryUploaded_, 0)) / 1048576.0);
+                out += std::format("{:.1f} MB copied to video memory, {} texture checks; ",
+                                   double(std::exchange(memoryUploaded_, 0)) / 1048576.0, std::exchange(texturesHashed_, 0));
             return out;
         }
 
@@ -1317,9 +1326,13 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             uploadPage_ = 0;
             uploadOffset_ = 0;
             srvNext_ = kFixedSrvs;
-            samplerNext_ = 0;
             srvTables_.clear();
-            samplerTables_.clear();
+            // Sampler tables never change, so they stay until the heap is full.
+            if (samplerNext_ + 2 * kTableSize > kSamplerHeapSize)
+            {
+                samplerNext_ = 0;
+                samplerTables_.clear();
+            }
         }
 
         uint64_t Renderer::SubmitPending()
@@ -1599,6 +1612,18 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                     h = h * 0x100000001B3ull ^ HashBytes(guest::g_memory.Translate(guest::kPhysicalWindow64k + start), end - start);
                 return h;
             };
+            // While its pages are watched and nothing wrote to them, the bytes need no look at all.
+            auto version = [&](uint64_t& sum) {
+                sum = 0;
+                for (const auto& [start, end] : texture.layout.extents)
+                {
+                    uint64_t v = 0;
+                    if (end > start && !guest::WatchedVersion(start, end - start, v))
+                        return false;
+                    sum += v;
+                }
+                return true;
+            };
             const bool pending = OverlapsPendingResolve(texture.layout);
             const bool logged = frame_ >= g_textureLog.first && frame_ <= g_textureLog.second;
             if (logged)
@@ -1610,13 +1635,29 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                 UntileTexture(texture);
                 texture.dirty = false;
                 texture.hashValid = !pending;
+                texture.versionValid = !pending && version(texture.version); // (before the hash: memory.h)
                 if (!pending)
                     texture.hash = hash();
                 texture.validatedFrame = frame_;
             }
+            else if (uint64_t now = 0; texture.validatedFrame != frame_ && !pending && texture.hashValid && texture.versionValid &&
+                                       version(now) && now == texture.version)
+                texture.validatedFrame = frame_;
             else if (texture.validatedFrame != frame_ && !pending)
             {
+                // Pages the title wrote to without changing the texture (another object beside it) are watched again
+                // once the bytes have stayed the same for a while, and later each time that it was for nothing.
+                if (g_localMemory && texture.sameChecks >= texture.watchAfter)
+                {
+                    for (const auto& [start, end] : texture.layout.extents)
+                        EnsureResident(start, end - start);
+                    texture.sameChecks = 0;
+                    texture.watchAfter = std::min(texture.watchAfter * 2, 256u);
+                }
+                texture.versionValid = version(texture.version);
                 const uint64_t h = hash();
+                texturesHashed_++;
+                texture.sameChecks = texture.hashValid && h == texture.hash ? texture.sameChecks + 1 : 0;
                 if (logged && (!texture.hashValid || h != texture.hash))
                     Log("texlog   untile: {}", texture.hashValid ? "bytes changed" : "no hash yet");
                 if (!texture.hashValid || h != texture.hash)
@@ -1877,8 +1918,10 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             if (it != samplerTables_.end())
                 return gpuHandle(it->second);
             const UINT index = samplerNext_;
-            samplerNext_ += kTableSize;
-            for (UINT i = 0; i < kTableSize; i++)
+            // On binding tier 3 the slots a shader does not use may hold anything: only its own are taken.
+            const UINT slots = samplersMayOverlap_ ? UINT(descs.size()) : kTableSize;
+            samplerNext_ += slots;
+            for (UINT i = 0; i < slots; i++)
             {
                 D3D12_CPU_DESCRIPTOR_HANDLE handle = samplerHeap_->GetCPUDescriptorHandleForHeapStart();
                 handle.ptr += SIZE_T(index + i) * samplerSize_;
@@ -2791,16 +2834,12 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             vsOptions.registerCount = (program & 0x3F) + 1;
             vsOptions.domain = tessellated ? 1 : 0;
             vsOptions.volumeAs2D = volumeAs2D(*vs);
+            // Not there while it is still compiling (shader_cache.h): the draw goes on until its pixel shader has been
+            // asked for too, so that the two compile at the same time.
             const HostShader* hostVsReady = TryCompiledShader(*vs, vsOptions);
-            if (!hostVsReady)
-            {
-                skippedDraws_++;
-                return; // its vertex shader is still compiling (shader_cache.h)
-            }
-            const HostShader& hostVs = *hostVsReady;
-            if (hostVs.bytecode.empty())
+            if (hostVsReady && hostVsReady->bytecode.empty())
                 return; // it did not translate or compile (logged by gpu::Unsupported)
-            if (tessellated && !hostVs.textures.empty())
+            if (tessellated && hostVsReady && !hostVsReady->textures.empty())
             {
                 Unsupported("a tessellated vertex shader that samples textures (the vertex texture tables are visible "
                       "to the vertex stage only); the draw is left out");
@@ -2992,7 +3031,13 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                     return; // it did not translate or compile (logged by gpu::Unsupported)
                 psBytecode = &hostPs->bytecode;
             }
-            else
+            if (!hostVsReady)
+            {
+                skippedDraws_++;
+                return;
+            }
+            const HostShader& hostVs = *hostVsReady;
+            if (!runsShader)
             {
                 static const std::vector<uint8_t> kNoPixelShader;
                 psBytecode = host ? &kNoPixelShader : &OutputMergerOnlyShader(om);
@@ -4051,6 +4096,36 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
         // resolve overwrites it in the same frame and must be uploaded again with the new data.
         // Memory export: a vertex shader that writes two elements a vertex, drawn with export mode 7, against the bytes
         // the format, number type, swap and endian mode give; past the stream's count nothing may be written.
+        // guest::WatchedVersion, which spares a texture's hash while nothing wrote to it.
+        int WatchedVersionTests()
+        {
+            constexpr uint32_t kAt = 0x00710000, kSize = 0x3000;
+            if (!guest::WriteTracking())
+                return 0;
+            int failures = 0;
+            const auto check = [&](bool ok, const char* what) {
+                if (!ok)
+                    Log("Watched version test: FAILED: {}", what);
+                failures += !ok;
+            };
+            uint8_t* page = guest::g_memory.Translate(guest::kPhysicalWindow64k + kAt + 0x1000);
+            const uint8_t before = *page;
+            std::vector<std::pair<uint32_t, uint32_t>> runs;
+            uint64_t a = 0, b = 0;
+            *page = before; // stale, whatever it was
+            check(!guest::WatchedVersion(kAt, kSize, a), "a range with a stale page has no version");
+            guest::WatchStalePages(kAt, kSize, runs);
+            check(guest::WatchedVersion(kAt, kSize, a) && guest::WatchedVersion(kAt, kSize, b) && a == b, "the same version while nothing writes");
+            *page = uint8_t(before + 1);
+            check(!guest::WatchedVersion(kAt, kSize, b), "no version after a write");
+            guest::WatchStalePages(kAt, kSize, runs);
+            check(guest::WatchedVersion(kAt, kSize, b) && a != b, "another version when it is watched again");
+            guest::MarkPhysicalStale(kAt + 0x2000, 4);
+            check(!guest::WatchedVersion(kAt, kSize, a), "no version when the copy is behind");
+            *page = before;
+            return failures;
+        }
+
         int Renderer::MemoryExportTests()
         {
             constexpr uint32_t kDest = 0x00700000, kBytes = 512, kVertices = 7, kCount = 2 * kVertices - 1;
@@ -4201,7 +4276,7 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
 
         int Renderer::SelfTest()
         {
-            int failures = MemoryExportTests();
+            int failures = WatchedVersionTests() + MemoryExportTests();
             auto check = [&](bool ok, const std::string& what) {
                 if (!ok)
                 {

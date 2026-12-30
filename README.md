@@ -356,15 +356,15 @@ own: the drawing of its window, the cryptography, secure downloads and the proce
 ## Tested with Windows 95
 
 The strongest test is to put rebuilt code back into a real operating system. In this one, Windows 95 starts Setup and
-installs all the way to the desktop with **22 rebuilt modules**: 15 from Setup's startup files, plus Setup's own seven programs.
+installs all the way to the desktop with **471 rebuilt programs and libraries**: the 16-bit and 32-bit files of a base install, without its
+drivers and DOS part. Of 50 programs opened afterwards, 49 behave as with Microsoft's own files.
 
 <img src="docs/images/readme/windows95.gif" width="900" alt="Animated slideshow of Windows 95 running on rebuilt modules: Setup starts, shows the license page, gets ready to copy, copies files and reaches the desktop.">
 
-<sub>These screenshots are from November 14, 2026. The latest full install to the desktop was on December 21, 2026 (one run), with 468 of the
-473 functions of SUWIN, Setup's main program, built from C.</sub>
+<sub>These screenshots are from November 14, 2026. The latest full install to the desktop was on December 29, 2026 (one run).</sub>
 
-**That doesn't mean Windows 95 is all C.** In the [last full count of these modules](docs/windows95/README.md#latest-state) (2026-11-23, before SUWIN came back as C), 9% of their 8,727 functions
-were C, 51% were assembly that looks hand-written (a heuristic), and 40% were compiled code kept as instructions. The other Windows 95 modules are still in progress.
+**That doesn't mean Windows 95 is all C.** Of the 28,746 functions in the 146 rebuilt 16-bit files, [63% are C](docs/windows95/README.md#at-a-glance) (2026-12-29).
+The rest is assembly: some of it was written that way, and some was compiled code whose C isn't trusted yet.
 
 ## Get started
 
