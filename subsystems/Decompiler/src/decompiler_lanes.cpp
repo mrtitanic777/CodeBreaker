@@ -1160,18 +1160,18 @@ void as_c_x64_classes(AsCParts& p, const formats::pe::Image& image, const symbol
             if (notes.l2 != nullptr) trees[n] = notes.l2;
         const std::map<std::string, std::string> std_calls = lanes_std_calls(checkout);
         // every function the description names (the identified library functions among them, by the name the engine writes for them)
-        std::map<Va, std::string> all_names = d.names;
+        std::map<Va, std::string> all_names = d.names, slots;   // (`slots`: the imports by theirs)
         const std::string described = fs::read_text(d.path);
         for (const std::string_view line : text::lines(described)) {
-            if (!line.starts_with("F	")) continue;
+            if (!line.starts_with("F	") && !line.starts_with("I	")) continue;
             const std::vector<std::string_view> fields = text::split(line, '	');
             if (fields.size() > 2)
-                if (const auto va = text::parse_int<std::uint64_t>(fields[1], 16)) all_names[static_cast<Va>(*va)] = std::string(fields[2]);
+                if (const auto va = text::parse_int<std::uint64_t>(fields[1], 16)) (line[0] == 'I' ? slots : all_names)[static_cast<Va>(*va)] = std::string(fields[2]);
         }
         std::map<std::string, std::string> c_texts;   // (the decompiler's C of each, kept with it)
         for (const std::string& n : order)
             if (const std::string* t = texts.find(n)) c_texts.emplace(n, *t);
-        const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &all_names, &r.by_va, &trees, &std_calls, arena, stem, &c_texts, true, true});
+        const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &all_names, &r.by_va, &trees, &std_calls, arena, stem, &c_texts, true, true, nullptr, &slots});
         if (l2.unit != nullptr) {
             {
                 NativeText made = lanes_native_text(l2.unit, false, check_scratch);
@@ -1293,6 +1293,18 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
     }
     std::map<Va, std::string> identified_names;
     for (const auto& [va, what] : identified) identified_names[va] = what.name;
+    std::map<Va, std::string> slots;   // the imports by their slots, as the description names them
+    for (const formats::pe::Import& i : image.imports()) {
+        std::string name = text::sanitize_identifier(i.name);
+        if (i.name.empty() || i.name[0] == '#') {
+            const std::string library = text::upper(i.dll.substr(0, i.dll.rfind('.')));
+            const std::int64_t number = i.name.empty() ? 0 : text::parse_int<std::int64_t>(std::string_view(i.name).substr(1)).value_or(0);
+            const auto known = std::ranges::find_if(raw_out.numbered, [&](const auto& n) { return n.second.module == library && n.second.number == number; });
+            if (known == raw_out.numbered.end()) continue;
+            name = known->first;
+        }
+        slots.try_emplace(static_cast<Va>(i.slot_va), std::move(name));
+    }
     const auto attempt = [&](bool by_name, bool c_library) {
         by_name_erased.clear();
         std::map<std::string, translate::ir::Node*> kept = trees;
@@ -1311,7 +1323,7 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
                     const auto named = identified.find(va);
                     names[va] = text::sanitize_identifier(named != identified.end() ? named->second.name : identified.at(va - 2).name);
                 }
-        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true, !by_name, &context_.environment->knowledge(), &identified_names});
+        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true, !by_name, &context_.environment->knowledge(), &slots, &identified_names});
     };
     cpp_l2::Recovered l2 = attempt(uses_std, !library_c.empty());
     if (uses_std && l2.stats.std_unwritten > 0) {

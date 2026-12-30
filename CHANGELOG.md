@@ -16,6 +16,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   split into the source files it was built from. They are used only for the very build they were made with, and also work where the code was reordered after linking (WIN32K.SYS).
 - **Windows 95: WordPad prints** (2026-12-30). A negative 32-bit number whose digits do not fit a signed 16-bit `int` is written with its `L` in 16-bit C: without it the compiler read `-0x8001` as
   32767, and the rebuilt GDI refused every page it played back to a printer.
+- **The address of something imported is written as that, not as a made-up number** (2026-12-29): `return -475715312;` was the decompiler's own placeholder for it.
+  376 places in 28 files of Windows 95 had one, most of them in programs made with MFC. The C reads the import's slot, the C++ names the import, and a rebuilt program
+  reads its own slot.
 - **Converted Xbox 360 games: sound that got stuck, and games that waited for it** (2026-12-30). Two of a game's sound threads using the sound decoder at the same time could read a context half
   written, or lose a command; the sound then looped or stopped, and loading could wait for it without end. Minecraft: Story Mode showed a black screen instead of its episode. A game
   converted before only has to be built again.

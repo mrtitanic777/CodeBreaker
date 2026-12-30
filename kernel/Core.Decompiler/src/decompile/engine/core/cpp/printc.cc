@@ -1237,6 +1237,9 @@ bool PrintC::enteredSegment(const Varnode *vn,const char *only) const
 
 thread_local bool PrintC::dataSegmentKnown = false;
 thread_local uintb PrintC::dataSegment = 0;
+thread_local const vector<uintb> *PrintC::importSlots = (const vector<uintb> *)0;
+thread_local uintb PrintC::importBase = 0;
+thread_local set<uintb> PrintC::importsRead;
 
 /// CodeBreaker: the data and stack segments as the function was entered with them, or the
 /// module's data segment as a constant (DS is given one value throughout), are the ones C's near
@@ -1516,6 +1519,16 @@ void PrintC::push_integer(uintb val,int4 sz,bool sign,tagtype tag,
   bool force_unsigned_token;
   bool force_sized_token;
 
+  // CodeBreaker: the made-up address of an import, as a number, is what its slot holds: written as a read of the slot. `mov eax,[slot] / ret` gave back
+  // the made-up address itself (every MFC class that hands out its base's CRuntimeClass, a variable of MFC's DLL).
+  if (importSlots != (const vector<uintb> *)0 && tag != casetoken && val >= importBase && ((val - importBase) & 0xf) == 0 &&
+      (val - importBase) >> 4 < importSlots->size() && sz == glb->getDefaultCodeSpace()->getAddrSize()) {
+    importsRead.insert((*importSlots)[(val - importBase) >> 4]);
+    ostringstream s;
+    s << "iRam" << hex << setfill('0') << setw(2 * sz) << (*importSlots)[(val - importBase) >> 4];
+    pushAtom(Atom(s.str(),vartoken,EmitMarkup::var_color,op,vn));
+    return;
+  }
   force_unsigned_token = false;
   force_sized_token = false;
   if ((vn != (const Varnode *)0)&&(!vn->isAnnotation())) {

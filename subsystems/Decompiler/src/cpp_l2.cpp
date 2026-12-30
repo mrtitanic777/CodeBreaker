@@ -993,6 +993,10 @@ Node* Recoverer::global_for(const std::string& name, const TypeP& type) {
     if (hex.empty() || hex.find_first_not_of("0123456789abcdef") != std::string::npos) return nullptr;
     const auto va = text::parse_int<std::uint64_t>(hex, 16);
     if (!va) return nullptr;
+    // (an import's slot, read as a number: the address of what the program imports, by its name -- MFC's CRuntimeClass that a class hands out)
+    if (in_.import_slots != nullptr)
+        if (const auto it = in_.import_slots->find(static_cast<Va>(*va)); it != in_.import_slots->end())
+            return mk_.cast(mk_.name(ir::make_sym(ir::SymKind::Function, it->second, std::nullopt, true), ir::any_type()), type ? type : ir::class_type(pointer_ == 8 ? "int8" : "int4"));
     const std::string key = std::format("g{:x}", *va);
     if (const auto it = global_syms_.find(key); it != global_syms_.end()) return mk_.name(it->second, it->second->type);
     if (const auto* vec = type ? std::get_if<ir::ArrayType>(&type->body) : nullptr; vec != nullptr && vec->count && (*vec->count == 16 || *vec->count == 32) && vec->elem) {   // (a constant of a vector register: its bytes, all of them)

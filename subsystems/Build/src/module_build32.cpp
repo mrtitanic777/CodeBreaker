@@ -649,6 +649,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     if (!exported.empty()) attempts.push_back(exported);
     attempts.emplace_back();
     std::shared_ptr<decompile::data::Data> d;
+    std::vector<std::string> slot_lines;   // the imports whose slot the C reads as a number, for the linker
     std::map<std::string, std::map<std::string, std::string, std::less<>>> relocated_words;   // (by function: l2cc::BuiltFunction::words)
     // What the functions use that no data section holds: texts and tables the compiler kept beside the code (SHELL32's C used 1100 of them at the
     // original's addresses, where its image has something else).
@@ -695,6 +696,17 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const decompile::data::Relocated relocated = decompile::data::relocate_header(m.preamble, *d);
         header = relocated.text + middle_declarations;
         b.lost_addresses = relocated.lost.size();   // globals that are in no carried section
+        // An import's slot read as a number (the address of a variable of MFC's): the linker's own slot, by its name `__imp_` and the import's symbol.
+        slot_lines.clear();
+        for (const formats::pe::Import& i : pe.imports()) {
+            const std::string place = std::format(")0x{:08x})", i.slot_va);
+            if (i.name.empty() || header.find(place) == std::string::npos) continue;
+            const std::string symbol = std::format("_codebreaker_slot_{}", slot_lines.size());
+            header = text::replace_all(header, place, ")&_imp_" + symbol + ")") + "extern int _imp_" + symbol + ";\n";
+            const std::string file = text::upper(i.dll.substr(0, i.dll.rfind('.')));
+            slot_lines.push_back(i.name[0] == '#' ? std::format("import '{}' '{}'.{}", symbol, file, i.name.substr(1)) : std::format("import '{}' '{}'.'{}'", symbol, file, i.name));
+            if (b.lost_addresses > 0) --b.lost_addresses;
+        }
         fs::write_text(folder / "m.h", header);
         std::vector<std::string> data_flags(cflags.begin(), cflags.end());
         data_flags.push_back("-d" + std::string(decompile::data::kDefinesShared));
@@ -969,6 +981,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     const std::set<std::string> import_names(m.imports.begin(), m.imports.end());
     std::set<std::string> seen;
     lines.insert(lines.end(), asm_lines.begin(), asm_lines.end());
+    lines.insert(lines.end(), slot_lines.begin(), slot_lines.end());
     for (const std::string& o : objects) {
         const Bytes obj = builder.object(folder / o);
         std::vector<std::string> binds = s.import_lines32 ? s.import_lines32(obj, original, import_names) : std::vector<std::string>();
