@@ -20,6 +20,7 @@
 #include "decompile/engine/core/cpp/loadimage.hh"
 #include "decompile/engine/sla_globals.hh"
 #include "decompile/engine/core/cpp/sleigh.hh"
+#include "decompile/engine/core/cpp/specfile.hh"
 
 namespace cb::decompile::sleigh {
 namespace {
@@ -1386,7 +1387,7 @@ struct Assembler::Impl {
 
 Assembler::Assembler(const std::filesystem::path& sla, const std::vector<std::pair<std::string, int>>& context) : impl_(std::make_unique<Impl>()) {
     cb::decompile::sleigh::initialize_core();
-    if (!std::filesystem::is_regular_file(sla)) throw std::runtime_error("no processor description " + sla.string());
+    if (!ghidra::SpecFile::there(sla.string())) throw std::runtime_error("no processor description " + sla.string());
     impl_->initial = context;
     impl_->trans = std::make_unique<Sleigh>(&impl_->window, &impl_->context);
     try {

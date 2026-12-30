@@ -195,12 +195,10 @@ std::optional<int> tc_version(const Tool& t, const stdfs::path& home) {
 
 std::vector<Tool> load_catalog(const stdfs::path& dir) {
     std::vector<Tool> out;
-    std::error_code ec;
-    if (!tc_is_dir(dir)) return out;
-    for (stdfs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-        if (it->path().extension() != ".json") continue;
+    for (const stdfs::path& file : fs::files_in(dir)) {
+        if (file.extension() != ".json") continue;
         try {
-            const Json j = json::load(it->path());
+            const Json j = json::load(file);
             if (!j.is_object()) continue;
             Tool t = tc_tool(j);
             if (!t.id.empty()) out.push_back(std::move(t));

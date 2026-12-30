@@ -1348,6 +1348,11 @@ private:
             uc_.reg_write(r.ecx, kEntryCx);
             uc_.reg_write(r.edx, kEntryDx);
         }
+        if (setup_.registers) {
+            uc_.reg_write(r.eax, (*setup_.registers)[0]);
+            uc_.reg_write(r.edx, (*setup_.registers)[1]);
+            uc_.reg_write(r.ebx, (*setup_.registers)[2]);
+        }
         for (const auto& [name, reg] : {std::pair{"=AX", r.eax}, {"=DX", r.edx}, {"=BX", r.ebx}})
             if (const auto told = setup_.answers.find(name); told != setup_.answers.end()) {
                 uc_.reg_write(reg, told->second & 0xFFFF);
@@ -1498,7 +1503,8 @@ private:
                 const std::uint32_t made = ((h >> 7) ^ (0x9E37u * static_cast<std::uint32_t>(i + 1))) & 0xFFFF;
                 const std::string told = hands_out_ ? std::format("{}#{}>{}+0b", callee.name, asked_[callee.name], i) : std::string();
                 const bool room = setup_.byte_locals.contains(below_bp(words[i]));
-                const std::size_t size = (i < 32 && (callee.writes_byte >> i & 1)) || room || (hands_out_ && setup_.answers.contains(told)) ? 1 : 2;
+                // (a word at the segment's last byte has one byte there: GDI's 34:88E6, its frame at an odd place, ended the run it was judged by)
+                const std::size_t size = (i < 32 && (callee.writes_byte >> i & 1)) || room || (hands_out_ && setup_.answers.contains(told)) || words[i] == 0xFFFF ? 1 : 2;
                 if (room) rec_.answered.emplace_back(told, made & 0xFF);
                 const std::array<std::uint8_t, 2> bytes{static_cast<std::uint8_t>(made), static_cast<std::uint8_t>(made >> 8)};
                 uc_.mem_write(kStackBase + words[i], ByteView(bytes.data(), size));

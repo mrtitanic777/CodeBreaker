@@ -43,11 +43,12 @@ namespace platform
             return m;
         }
 
-        // The module this file is linked into: the runtime's.
+        // The title's program: the module of what SetProgram was given; until then the runtime's own.
+        constinit std::atomic<HMODULE> g_program = nullptr;
         HMODULE ProgramModule()
         {
-            static const HMODULE self = ModuleOf(reinterpret_cast<const void*>(&ProgramModule));
-            return self;
+            const HMODULE program = g_program;
+            return program ? program : ModuleOf(reinterpret_cast<const void*>(&ProgramModule));
         }
 
         DWORD ToHostProtect(Protection protection, bool guard)
@@ -65,6 +66,11 @@ namespace platform
     }
 
     // ---- the program ----
+
+    void SetProgram(const void* address)
+    {
+        g_program = ModuleOf(address);
+    }
 
     std::filesystem::path ProgramPath()
     {
@@ -443,11 +449,11 @@ namespace platform
         if (!fault.system)
             return {};
         CONTEXT context = *static_cast<EXCEPTION_POINTERS*>(fault.system)->ContextRecord;
-        const uintptr_t module = ProgramBase();
         std::string out;
         for (int i = 0; i < 24 && context.Rip; i++)
         {
-            out += std::format(" +{:X}", context.Rip - module);
+            const void* at = reinterpret_cast<const void*>(context.Rip);   // (the program's own by its offset, others by their module too)
+            out += ModuleOf(at) == ProgramModule() ? std::format(" +{:X}", context.Rip - ProgramBase()) : " " + CodeAddressName(at);
             DWORD64 imageBase = 0;
             RUNTIME_FUNCTION* entry = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr);
             if (!entry)

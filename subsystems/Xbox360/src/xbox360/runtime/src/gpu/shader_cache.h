@@ -3,6 +3,7 @@
 #include "gpu/ucode.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -59,4 +60,14 @@ namespace gpu
     // Waits until every shader PrefetchShaders queued is compiled (start-up: nothing plays before, so no first draw
     // waits for a compile and the boot animation's picture keeps up with its sound).
     void WaitForPrefetchedShaders();
+
+    // Compiles ahead of time, into shader_cache/, the pixel shaders found in the title itself, so that their first draws
+    // only read them. In `image` (the title's program in memory): on a thread of its own, whenever the compile workers have
+    // nothing that a draw waits for. (A vertex shader is rewritten by the title's D3D for each vertex declaration it is used
+    // with: what a file holds is not what is drawn.)
+    void CompileShadersAhead(const uint8_t* image, size_t size);
+    // CB_BUILD_SHADERS=1, or a file or folder: those of the image and of every file there (1: the title's own folder), now,
+    // with every processor at low priority; goes on where an earlier run stopped. Files are searched as they are: a tool that
+    // unpacks a title's archives can write the shaders it finds, one after another, to a file. Returns the number that failed.
+    int BuildShaders(const uint8_t* image, size_t size, const std::filesystem::path& files);
 }

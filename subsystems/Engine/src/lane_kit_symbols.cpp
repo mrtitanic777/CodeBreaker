@@ -28,6 +28,10 @@
 #include "formats/pe_functions.hpp"
 #include "platforms/decoder.hpp"
 #include "naming/identify.hpp"
+#include "engine/analysis/function_evidence.hpp"
+#include "analyze/strings.hpp"
+#include "naming/proposals.hpp"
+#include "source/plain_names.hpp"
 #include "source/readable.hpp"
 #include "toolchain/watcom.hpp"
 #include "symbols/runtime_library.hpp"
@@ -144,12 +148,14 @@ public:
         return out;
     }
 
-private:
+    // The SDK's constants, prototypes and structures, read when first asked for.
     const source::readable::Sdk& sdk() {
         std::lock_guard hold(sdk_lock_);
         if (!sdk_) sdk_ = std::make_unique<source::readable::Sdk>(source::readable::Sdk::read(folders_, symbols::prototypes_of(kb_)));
         return *sdk_;
     }
+
+private:
     symbols::prototypes::HeaderFolders folders_;
     std::mutex conventions_lock_;
     std::string conventions_key_;   // the module conventions_ is of
@@ -375,6 +381,12 @@ std::optional<std::string> KitEnvironment::answers_from(const stdfs::path& modul
     parts.push_back(symbols::prototypes::stamp(headers));
     parts.push_back(symbols::prototypes::stamp64(headers));
     for (const auto& [address, name] : program_names(module)) parts.push_back(std::to_string(address) + "=" + name);
+    try {
+        naming::Workbench bench(symbols::Environment{&impl_->corpus, &impl_->config});
+        for (const stdfs::path& file : bench.namer().symbol_files(module)) parts.push_back(fs::to_text(file) + "=" + base::cache::tool_id(file));
+    } catch (const Error&) {   // (no reference folder: no symbol files)
+        parts.emplace_back("no symbol files");
+    }
     return base::cache::key({parts});
 }
 
@@ -474,6 +486,57 @@ std::map<decompile::decompiler::Va, std::string> KitEnvironment::recovered_names
         out.clear();
     }
     return out;
+}
+
+std::vector<std::pair<std::string, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>>> KitEnvironment::linked_objects(const stdfs::path& module) {
+    std::vector<std::pair<std::string, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>>> out;
+    try {
+        naming::Workbench bench(symbols::Environment{&impl_->corpus, &impl_->config});
+        for (const naming::names::LinkedObject& object : bench.namer().linked_objects(module)) {
+            auto& spans = out.emplace_back(object.name, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>{}).second;
+            for (const auto& [at, size] : object.spans) spans.emplace_back(static_cast<decompile::decompiler::Va>(at), size);
+        }
+    } catch (const Error&) {   // (a module the namer cannot read)
+        out.clear();
+    }
+    return out;
+}
+
+// A 32-bit program's C as a person reads it (source/plain_names): what its symbol files, its strings and the naming rules say of it, written in.
+void KitEnvironment::finish(const stdfs::path& module, const Finished& source) {
+    (void)knowledge();   // (it holds the SDK)
+    const formats::pe::Image pe = formats::pe::Image::open(module);
+    const analyze::Image image = analyze::image::load_pe(pe, decompile::environment::function_starts(pe));
+    source::plain_names::Evidence evidence;
+    evidence.sdk = &impl_->describing->sdk();
+    evidence.image = &pe;
+    evidence.string_at = [&image](std::uint32_t address) -> std::optional<source::plain_names::Text> {
+        const auto found = analyze::strings::string_at(image, static_cast<analyze::Va>(address));
+        if (!found) return std::nullopt;
+        return source::plain_names::Text{found->text, found->encoding == analyze::strings::Encoding::Wide};
+    };
+    try {
+        naming::Workbench bench(symbols::Environment{&impl_->corpus, &impl_->config});
+        for (const auto& [address, name] : bench.namer().debug_names(module)) evidence.symbols.emplace(static_cast<std::uint32_t>(address), name.name);
+    } catch (const Error&) {   // (no symbol file that reads)
+    }
+    if (std::ranges::any_of(source.order, [](const std::string& name) { return source::plain_names::is_placeholder(name); })) {
+        try {
+            analysis::report::Environment asked;
+            asked.state = impl_->config.state();
+            asked.knowledge = &knowledge();
+            for (const symbols::FunctionEvidence& e : analysis::function_evidence::of_module(module, asked))
+                if (const std::optional<store::Proposal> p = naming::proposals::by_rules(e))
+                    evidence.suggested.emplace(static_cast<std::uint32_t>(e.address), source::plain_names::Suggested{p->name, p->evidence});
+        } catch (const Error&) {   // (a module the analyses cannot read: the names come from its C alone)
+        }
+    }
+    source::plain_names::Program program{std::move(source.texts), std::move(source.order), std::move(source.header), std::move(source.places)};
+    source.data = source::plain_names::write(program, evidence).data_file;
+    source.texts = std::move(program.texts);
+    source.order = std::move(program.order);
+    source.header = std::move(program.header);
+    source.places = std::move(program.places);
 }
 
 std::map<std::string, std::pair<std::string, std::string>> KitEnvironment::identify(const stdfs::path& module) {

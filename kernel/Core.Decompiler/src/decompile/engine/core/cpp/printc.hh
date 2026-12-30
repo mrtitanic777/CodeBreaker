@@ -348,6 +348,9 @@ public:
   bool frameAddress(const Varnode *vn) const;	///< CodeBreaker: an address in a frame (this function's, or BP's)?
   static thread_local bool dataSegmentKnown;			///< CodeBreaker: the module's data segment is given
   static thread_local uintb dataSegment;			///< CodeBreaker: ... and is this selector
+  static thread_local const vector<uintb> *importSlots;		///< CodeBreaker: the import slots, by the number of their made-up address
+  static thread_local set<uintb> importsRead;			///< CodeBreaker: ... those written as a read of the slot
+  static thread_local uintb importBase;				///< CodeBreaker: ... the first of those addresses (10h bytes to each)
   virtual void opCpoolRefOp(const PcodeOp *op);
   virtual void opNewOp(const PcodeOp *op);
   virtual void opInsertOp(const PcodeOp *op);

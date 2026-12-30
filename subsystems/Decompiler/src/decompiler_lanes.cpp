@@ -431,7 +431,7 @@ std::vector<std::string> lanes_omitted(const cpp_l2::Stats& stats, const std::ve
 std::map<std::string, std::string> lanes_std_calls(const std::filesystem::path& checkout) {
     std::map<std::string, std::string> out;
     const std::filesystem::path table = checkout / "config" / "symbols" / "std_calls.txt";
-    const std::string table_text = std::filesystem::exists(table) ? fs::read_text(table) : std::string();
+    const std::string table_text = fs::is_file(table) ? fs::read_text(table) : std::string();
     for (const std::string_view line : text::lines(table_text)) {
         const std::size_t tab = line.find('\t');
         if (!line.empty() && line[0] != '#' && tab != std::string_view::npos) out[std::string(line.substr(0, tab))] = std::string(text::trim(line.substr(tab + 1)));
@@ -1124,6 +1124,7 @@ struct AsCParts {
     bool dos = false;   // a real-mode program: its C made compilable as a whole (c_text_dos)
     c_text_dos::Layout dos_layout;   // and its source files, where it names them
     OrderedMap<std::uint64_t, std::string> pe_places;   // a 32-bit x86 module: each function's address (pe_split)
+    std::string data;                                   // ... and the definitions of its variables and tables
     std::string cpp_file;                               // an x64 C++ program: the one .cpp file its source is
     std::size_t native_written = 0, native_kept_c = 0, native_kept_raw = 0;
     std::string native_companion;     // ... the functions it holds, and those of them left as stubs
@@ -1159,18 +1160,18 @@ void as_c_x64_classes(AsCParts& p, const formats::pe::Image& image, const symbol
             if (notes.l2 != nullptr) trees[n] = notes.l2;
         const std::map<std::string, std::string> std_calls = lanes_std_calls(checkout);
         // every function the description names (the identified library functions among them, by the name the engine writes for them)
-        std::map<Va, std::string> all_names = d.names;
+        std::map<Va, std::string> all_names = d.names, slots;   // (`slots`: the imports by theirs)
         const std::string described = fs::read_text(d.path);
         for (const std::string_view line : text::lines(described)) {
-            if (!line.starts_with("F	")) continue;
+            if (!line.starts_with("F	") && !line.starts_with("I	")) continue;
             const std::vector<std::string_view> fields = text::split(line, '	');
             if (fields.size() > 2)
-                if (const auto va = text::parse_int<std::uint64_t>(fields[1], 16)) all_names[static_cast<Va>(*va)] = std::string(fields[2]);
+                if (const auto va = text::parse_int<std::uint64_t>(fields[1], 16)) (line[0] == 'I' ? slots : all_names)[static_cast<Va>(*va)] = std::string(fields[2]);
         }
         std::map<std::string, std::string> c_texts;   // (the decompiler's C of each, kept with it)
         for (const std::string& n : order)
             if (const std::string* t = texts.find(n)) c_texts.emplace(n, *t);
-        const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &all_names, &r.by_va, &trees, &std_calls, arena, stem, &c_texts, true, true});
+        const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &all_names, &r.by_va, &trees, &std_calls, arena, stem, &c_texts, true, true, nullptr, &slots});
         if (l2.unit != nullptr) {
             {
                 NativeText made = lanes_native_text(l2.unit, false, check_scratch);
@@ -1292,6 +1293,18 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
     }
     std::map<Va, std::string> identified_names;
     for (const auto& [va, what] : identified) identified_names[va] = what.name;
+    std::map<Va, std::string> slots;   // the imports by their slots, as the description names them
+    for (const formats::pe::Import& i : image.imports()) {
+        std::string name = text::sanitize_identifier(i.name);
+        if (i.name.empty() || i.name[0] == '#') {
+            const std::string library = text::upper(i.dll.substr(0, i.dll.rfind('.')));
+            const std::int64_t number = i.name.empty() ? 0 : text::parse_int<std::int64_t>(std::string_view(i.name).substr(1)).value_or(0);
+            const auto known = std::ranges::find_if(raw_out.numbered, [&](const auto& n) { return n.second.module == library && n.second.number == number; });
+            if (known == raw_out.numbered.end()) continue;
+            name = known->first;
+        }
+        slots.try_emplace(static_cast<Va>(i.slot_va), std::move(name));
+    }
     const auto attempt = [&](bool by_name, bool c_library) {
         by_name_erased.clear();
         std::map<std::string, translate::ir::Node*> kept = trees;
@@ -1310,7 +1323,7 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
                     const auto named = identified.find(va);
                     names[va] = text::sanitize_identifier(named != identified.end() ? named->second.name : identified.at(va - 2).name);
                 }
-        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true, !by_name, &context_.environment->knowledge(), &identified_names});
+        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true, !by_name, &context_.environment->knowledge(), &slots, &identified_names});
     };
     cpp_l2::Recovered l2 = attempt(uses_std, !library_c.empty());
     if (uses_std && l2.stats.std_unwritten > 0) {
@@ -1359,6 +1372,7 @@ void Decompiler::as_c_x86(AsCParts& p, const std::filesystem::path& module) {
     header = made.header();
     total = made.by_va().size();
     pe_places = made.by_va();
+    context_.environment->finish(module, {texts, order, header, pe_places, p.data});
 }
 
 // The functions a C++ program's code calls that no unwind table or table of the classes started (a constructor that stores one table and returns
@@ -1559,6 +1573,7 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
             text += text::trim(*body);
         }
         text += "\n";
+        if (!p.data.empty()) text += "\n/* ---- variables and tables ---- */\n\n" + p.data;
     }
     std::vector<std::pair<std::string, std::string>> files, class_files;
     if (!cpp_file.empty()) {
@@ -1584,8 +1599,20 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
             const std::string base = stem.substr(0, stem.rfind('.'));
             std::set<pe_split::Va> runtime;
             for (const Va va : context_.environment->runtime_functions(module)) runtime.insert(static_cast<pe_split::Va>(va));
-            const pe_split::Split split = pe_split::plan(functions, pe_split::codeview_modules(carve.image()), runtime, base);
+            std::vector<pe_split::Module> objects = pe_split::codeview_modules(carve.image());
+            if (objects.empty()) {   // (not in the program itself: in a symbol file of its own)
+                for (auto& [object, spans] : context_.environment->linked_objects(module)) {
+                    pe_split::Module made{std::move(object), {}};
+                    for (const auto& [at, size] : spans) made.code.emplace_back(static_cast<pe_split::Va>(at), size);
+                    objects.push_back(std::move(made));
+                }
+            }
+            const pe_split::Split split = pe_split::plan(functions, objects, runtime, base);
             files = pe_split::source_files(base, "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n" + header + "\n", split, functions);
+            if (!p.data.empty()) {
+                files.emplace(files.end() - 1, base + "_data.c", std::format("/* {0}_data.c -- the program's variables and tables, in its order */\n\n#include \"{0}.h\"\n\n{1}", base, p.data));
+                files.back().second += std::format("{:<10}  {}\n", "data", base + "_data.c");
+            }
         }
     }
     if (const std::scoped_lock hold(not_made_lock_); !not_made_.empty()) {

@@ -79,6 +79,9 @@ namespace
             << "vsync = " << (d.vsync ? "true" : "false") << "\n"
             << "; PC window: enlarge the picture along its edges, smoother than evenly; F2 has a panel for it\n"
             << "upscaler = " << (d.upscaler ? "true" : "false") << "\n"
+            << "; PC window: make a picture between every two of the game's, when the monitor shows at least twice as many (a game of\n"
+            << "; 30 frames/s on 60 Hz): smoother, but shown half a frame later, and not always right; F2 has a panel for it\n"
+            << "frame_generation = " << (d.frameGeneration ? "true" : "false") << "\n"
             << "; PC window: a bar with the frame rate; F3 switches it\n"
             << "fps_bar = " << (d.frameRateBar ? "true" : "false") << "\n"
             << "; Vertical blanks a second the game is given: 0 = refresh_rate, as on a console; a number; or display = twice\n"
@@ -223,6 +226,7 @@ void LoadSettings(const std::string& directory)
     boolean("fullscreen", s.fullscreen);
     boolean("vsync", s.vsync);
     boolean("upscaler", s.upscaler);
+    boolean("frame_generation", s.frameGeneration);
     boolean("fps_bar", s.frameRateBar);
     if (auto it = values.find("render_path"); it != values.end())
     {

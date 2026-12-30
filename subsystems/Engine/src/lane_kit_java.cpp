@@ -40,9 +40,8 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::java_lane() {
     }
     const config::Config& config = impl_->config;
     if (!kit_host_cxx(config)) return nullptr;   // no compiler: the lane has no profile
+    if (!fs::is_folder(config.checkout_root() / "config" / "java")) return nullptr;
     const java::JavaData data(config.checkout_root() / "config" / "java");
-    std::error_code ec;
-    if (!stdfs::is_directory(data.root(), ec)) return nullptr;
 
     // What the lane is told of where things are, when it needs them (a profile, a build).
     auto tools = [config, data]() -> verify::lanes::JavaLane::Tools {

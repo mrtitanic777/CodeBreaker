@@ -6,6 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "base/shipped.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
@@ -123,7 +124,7 @@ Score judge_module(const Environment& environment, const host_cxx::Cxx& cxx, con
     fs::write_text(source, main_text);
     std::string log;
     checking(0, 4, "Building the C++ translation");
-    score.compiles = host_cxx::build_program(cxx, checkout / "config" / "translate" / "runtime" / "cpp17", source, exe, log);
+    score.compiles = host_cxx::build_program(cxx, shipped::on_disk(checkout / "config" / "translate" / "runtime" / "cpp17"), source, exe, log);
     if (!*score.compiles) {
         score.detail = "compile: " + clip(log, 700);
         return score;

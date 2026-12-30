@@ -72,7 +72,7 @@ struct Headers {
 };
 
 // A change of the reader, to be part of every stamp.
-inline constexpr int kReaderRevision = 7;
+inline constexpr int kReaderRevision = 8;
 
 // Text that differs whenever the reader or a header folder (its .h count and its modification time) does.
 std::string stamp(const HeaderFolders& folders);

@@ -15,6 +15,7 @@
 #include "decompile/engine/core/cpp/opcodes.hh"
 #include "decompile/engine/sla_globals.hh"
 #include "decompile/engine/core/cpp/sleigh.hh"
+#include "decompile/engine/core/cpp/specfile.hh"
 #include "decompile/engine/core/cpp/slghpatexpress.hh"
 #include "decompile/engine/core/cpp/slghsymbol.hh"
 #include "decompile/engine/sleigh_compiled.hh"
@@ -552,7 +553,7 @@ struct Reader::Impl {
 
 Reader::Reader(const std::filesystem::path& sla, const std::vector<std::pair<std::string, int>>& context) : impl_(std::make_unique<Impl>()) {
     cb::decompile::sleigh::initialize_core();
-    if (!std::filesystem::is_regular_file(sla)) throw std::runtime_error("no processor description " + sla.string());
+    if (!ghidra::SpecFile::there(sla.string())) throw std::runtime_error("no processor description " + sla.string());
     impl_->trans = std::make_unique<Translator>(&impl_->window, &impl_->context);
     try {
         cb::decompile::sleigh::name_description(impl_->store, sla);

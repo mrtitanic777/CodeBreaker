@@ -1,9 +1,9 @@
 #!/bin/bash
-# package_linux.sh VERSION [build folder] -- the Linux download, build/release/CodeBreaker-VERSION-linux-x64.zip: the files
-# the program reads (package/files.txt, as in Windows' package) and the programs, no source code:
+# package_linux.sh VERSION [build folder] -- the Linux download, build/release/CodeBreaker-VERSION-linux-x64.zip, no source code:
 #
 #     install.sh   puts CodeBreaker in the applications menu
-#     bin/         codebreaker, the libraries it loads and the programs it starts
+#     bin/         codebreaker, the libraries it loads and the programs it starts; the files they read (package/files.txt, as in Windows' package)
+#                  are built into its Core.so
 #
 # Build first (build_linux.sh) and commit: the package is made from HEAD and the built program. It deletes nothing: when there is a
 # package of that version already, it stops. GitHub's Linux build makes one of every push (.github/workflows/build.yml).
@@ -27,10 +27,20 @@ fail() {
 [ ! -e "$out" ] && [ ! -e "$out.zip" ] || fail "$out or its .zip is there already: delete it first"
 
 mkdir -p "$release"
-mapfile -t files < <(tr -d '\r' <"$here/package/files.txt")
-git -C "$root" archive --format=tar --prefix="$name/" HEAD -- "${files[@]}" | tar -x -C "$release"
-find "$out" -mindepth 1 -type d -empty -print0 | sort -rz | xargs -0r rmdir -p --ignore-fail-on-non-empty   # (tests' folders, left empty)
-[ ! -e "$out/CMakeLists.txt" ] || fail "the package holds the source"
+take() {   # LIST FOLDER: the files package/LIST.txt names, as the commit has them
+    local -a files
+    mapfile -t files < <(tr -d '\r' <"$here/package/$1.txt")
+    mkdir -p "$2"
+    git -C "$root" archive --format=tar HEAD -- "${files[@]}" | tar -x -C "$2"
+}
+stage="$(mktemp -d)"
+trap 'rm -rf "${stage:?}"' EXIT
+take files "$stage/files"
+take licenses "$stage/licenses"
+take loose "$out"
+[ ! -e "$stage/files/CMakeLists.txt" ] || fail "the package holds the source"
+[ -z "$(find "$stage" -name '*.key')" ] || fail "a .key file must not be in the package"
+"$built/codebreaker" update --write-licenses "$stage/licenses" "$out/LICENSES.txt"
 cp "$here/package/README.txt" "$out/"
 
 mkdir "$out/bin"
@@ -51,6 +61,7 @@ for file in "${programs[@]}"; do
     done < <(awk '$1 == "NEEDED" {print $2}' <<<"$needs")
     if path="$(grep -E '^ +(RUNPATH|RPATH)' <<<"$needs")" && [[ "$path" != *' $ORIGIN' ]]; then fail "$file looks for its libraries in ${path##* }"; fi
 done
+"$built/codebreaker" update --write-data "$stage/files" "$out/bin/Core.so"   # (last: strip would take it out)
 cp "$root"/thirdparty/Bundled/bin/*.txt "$out/bin/"   # (the libraries' licences)
 cp "$root/NOTICE" "$out/bin/NOTICE.txt"
 install -m 755 "$here/linux/install.sh" "$out/install.sh"

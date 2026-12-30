@@ -26,6 +26,7 @@
 #include "decompile/engine/core/cpp/pcoderaw.hh"
 #include "decompile/engine/sla_globals.hh"
 #include "decompile/engine/core/cpp/sleigh.hh"
+#include "decompile/engine/core/cpp/specfile.hh"
 #include "decompile/engine/pcode_wide_float.hh"
 
 namespace cb::decompile::sleigh {
@@ -1264,7 +1265,7 @@ Emulator::Emulator(const std::filesystem::path& sla, const std::vector<std::pair
     cb::decompile::sleigh::initialize_core();
     Impl& o = *impl_;
     o.self = this;
-    if (!std::filesystem::is_regular_file(sla)) throw std::runtime_error("no processor description " + sla.string());
+    if (!ghidra::SpecFile::there(sla.string())) throw std::runtime_error("no processor description " + sla.string());
     o.trans = std::make_unique<ghidra::Sleigh>(&o.image, &o.context);
     try {
         cb::decompile::sleigh::name_description(o.store, sla);

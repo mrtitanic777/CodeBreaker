@@ -15,6 +15,7 @@
  */
 #include "decompile/engine/core/cpp/sleigh_arch.hh"
 #include "decompile/engine/core/cpp/inject_sleigh.hh"
+#include "decompile/engine/core/cpp/specfile.hh"
 
 namespace ghidra {
 
@@ -121,7 +122,7 @@ const CompilerTag &LanguageDescription::getCompiler(const string &nm) const
 void SleighArchitecture::loadLanguageDescription(const string &specfile,ostream &errs)
 
 {
-  ifstream s(specfile.c_str());
+  SpecFile s(specfile);
   if (!s) return;
 
   XmlDecode decoder((const AddrSpaceManager *)0);

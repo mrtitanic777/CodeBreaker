@@ -159,16 +159,10 @@ Description parse_description(std::string_view text, std::string_view file, std:
 
 std::vector<stdfs::path> description_files(const stdfs::path& root) {
     std::vector<stdfs::path> out;
-    std::error_code ec;
-    for (stdfs::directory_iterator folders(root, ec), end; !ec && folders != end; folders.increment(ec)) {
-        std::error_code is_dir_ec;
-        if (!folders->is_directory(is_dir_ec)) continue;
-        if (!is_platform_folder(fs::to_text(folders->path().filename()))) continue;
-        std::error_code inner_ec;
-        for (stdfs::directory_iterator files(folders->path(), inner_ec), done; !inner_ec && files != done; files.increment(inner_ec)) {
-            std::error_code file_ec;
-            if (files->is_regular_file(file_ec) && files->path().extension() == ".json") out.push_back(files->path());
-        }
+    for (const stdfs::path& folder : fs::folders_in(root)) {
+        if (!is_platform_folder(fs::to_text(folder.filename()))) continue;
+        for (const stdfs::path& file : fs::files_in(folder))
+            if (file.extension() == ".json") out.push_back(file);
     }
     std::sort(out.begin(), out.end());
     return out;
