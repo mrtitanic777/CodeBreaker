@@ -30,8 +30,10 @@ private:
     void line(std::string_view text) { (out_ += text) += '\n'; }
     void title(std::string_view text) { out_ += std::format("\n\n{}\n{}\n\n", text, std::string(text.size(), '-')); }
     std::string place(const Location& at) const {
+        if (p_.plan().format == Format::RawBinary) return std::format("{:08x}", p_.linear(at));
+        if (p_.is_for_dos()) return std::format("{:04x}:{:04x}", p_.paragraph(at.loaded), p_.linear(at) - p_.paragraph(at.loaded) * 16u);
         if (p_.is_flat()) return std::format("{:08x}", p_.plan().base_address() + p_.loaded()[at.loaded].address + at.offset);
-        return std::format("{:04x}:{:04x}", at.loaded + 1, at.offset);
+        return std::format("{:04x}:{:0{}x}", at.loaded + 1, at.offset, p_.is_driver() ? 8 : 4);
     }
 
     void groups() {
@@ -91,10 +93,10 @@ private:
     void numbers() {
         title("Sizes");
         std::uint32_t memory = 0;
-        for (const LoadedSegment& l : p_.loaded()) memory += l.size;
+        for (const LoadedSegment& l : p_.loaded()) memory = p_.is_for_dos() ? std::max(memory, l.address + l.size - p_.first_address()) : memory + l.size;
         line(std::format("Stack size:  {0:0{1}x} ({0}.)", p_.stack_size(), p_.is_flat() && p_.stack_size() != 0 ? 8 : 4));
         line(std::format("Memory size:  {0:04x} ({0}.)", memory));
-        if (const auto start = p_.is_flat() ? p_.start() : std::nullopt) line("Entry point address: " + place(*start));
+        if (const auto start = p_.is_flat() || p_.is_for_dos() ? p_.start() : std::nullopt) line("Entry point address: " + place(*start));
     }
 
     const Program& p_;

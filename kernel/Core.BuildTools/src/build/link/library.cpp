@@ -32,6 +32,8 @@ std::string plain_library_name(std::string_view path) {
     return name;
 }
 
+bool Library::is_one(ByteView file) { return as_text(file).starts_with(kArchive) || (!file.empty() && file[0] == kLibraryBegin); }
+
 Library::Library(std::string name, Bytes file, bool is_case_exact) : name_(std::move(name)), file_(std::move(file)), is_case_exact_(is_case_exact) {
     is_archive_ = as_text(file_).starts_with(kArchive);
     if (is_archive_) {
@@ -60,7 +62,35 @@ void Library::read_modules() {
         modules_.push_back({at, at + size, {}});
         at = (at + size + page - 1) / page * page;
     }
+    read_extended_dictionary(page);
 }
+
+// It stands behind the dictionary: for each module its page and where its list is; a list is a count and so many places in this table.
+void Library::read_extended_dictionary(std::size_t page) {
+    constexpr std::uint8_t kExtendedDictionary = 0xF2;
+    constexpr std::size_t kBlock = 512, kHead = 5, kEntry = 4;
+    const std::size_t begin = number_at(file_, 3, 4) + number_at(file_, 7, 2) * kBlock;
+    if (begin + kHead > file_.size() || file_[begin] != kExtendedDictionary) return;
+    const ByteView table = ByteView(file_).subspan(begin + kHead);
+    const auto word = [&](std::size_t at) { return at + 2 <= table.size() ? std::optional<std::size_t>(number_at(table, at, 2)) : std::nullopt; };
+    std::map<std::size_t, std::size_t> module_at;
+    for (std::size_t m = 0; m < modules_.size(); ++m) module_at.emplace(modules_[m].begin / page, m);
+
+    const std::size_t count = number_at(file_, begin + 3, 2);
+    std::vector<std::optional<std::size_t>> module(count);              // which one each entry is for
+    for (std::size_t i = 0; i < count; ++i)
+        if (const auto at = word(i * kEntry); at && module_at.contains(*at)) module[i] = module_at.at(*at);
+    needs_.resize(modules_.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto list = word(i * kEntry + 2);
+        if (!module[i] || !list) continue;
+        const std::size_t size = word(*list).value_or(0);
+        for (std::size_t k = 1; k <= size; ++k)
+            if (const auto other = word(*list + 2 * k); other && *other < count && module[*other]) needs_[*module[i]].push_back(*module[*other]);
+    }
+}
+
+std::vector<std::size_t> Library::needs(std::size_t number) const { return needs_.empty() ? std::vector<std::size_t>() : needs_.at(number); }
 
 // An archive has members, each with a head of texts. The first lists the names that the others define, with the place of the member for each; one
 // may have the long names of members.

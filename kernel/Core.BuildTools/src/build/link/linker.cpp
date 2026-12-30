@@ -13,9 +13,11 @@
 
 #include "build/link/coff_reader.hpp"
 #include "build/link/directives.hpp"
+#include "build/link/dos_program.hpp"
 #include "build/link/export_table.hpp"
 #include "build/link/fault.hpp"
 #include "build/link/library.hpp"
+#include "build/link/linear_executable.hpp"
 #include "build/link/map_file.hpp"
 #include "build/link/new_executable.hpp"
 #include "build/link/omf_reader.hpp"
@@ -51,12 +53,16 @@ class Link {
 public:
     Link(Run& run, const stdfs::path& folder) : run_(run), folder_(folder) {}
 
+    // A library in the place of an object: all that it has, as the start of a .com file (crtcom.lib) is given.
+    static void take_all(const Library& library, std::vector<ObjectModule>& modules) {
+        for (std::size_t i = 0; i < library.size(); ++i) modules.push_back(library.module(i));
+    }
+
     void go(const std::vector<std::string>& arguments) {
         std::string text;
         for (const std::string& a : arguments) (text += a) += ' ';
         Plan plan = read_directives(text, [&](const std::string& name) { return read(name); });
         const bool is_nt = plan.format == Format::Nt || plan.format == Format::NtLibrary;
-        if (!is_nt && plan.format != Format::Windows && plan.format != Format::WindowsLibrary) throw Fault(fault::kNotSupported, "this linker does not know the format yet");
         disabled_ = plan.disabled;
         complete(plan);
         std::vector<ObjectModule> modules;
@@ -66,16 +72,17 @@ public:
             if (!bytes) throw Fault(fault::kNotFound, std::format("cannot open {} : no such file", file));
             if (is_coff(*bytes)) modules.push_back(read_coff(*bytes, file));
             else if (is_omf(*bytes)) modules.push_back(read_omf(*bytes, file));
+            else if (Library::is_one(*bytes)) take_all(Library(file, *bytes, plan.is_case_exact), modules);
             else throw Fault(fault::kBadObject, file + " is not an object file");
         }
         Libraries libraries([&](const std::string& name) { return read(name); }, plan.library_folders, plan.is_case_exact);
         Program program(std::move(plan), std::move(modules), libraries, [&](int number, const std::string& said) { say(number, said); });
         const Plan& p = program.plan();
         missing(program);
-        if (p.format == Format::Windows) {
-            if (!program.has_stack()) say(1014, "stack segment not found");
-            if (program.stack_size() < 512) say(1172, "stack size is less than 512 bytes");
-            if (p.start.empty() && std::ranges::none_of(program.modules(), [](const ObjectModule& m) { return m.start.has_value(); })) say(1023, "no starting address found, using 0001:0000");
+        if (p.format == Format::Windows || program.is_for_dos()) {
+            if (p.format == Format::Windows ? !program.has_stack() : p.format != Format::DosCom && !program.stack()) say(1014, "stack segment not found");
+            if (p.format == Format::Windows ? program.stack_size() < 512 : p.stack_size && *p.stack_size < 512) say(1172, "stack size is less than 512 bytes");
+            if (p.start.empty() && std::ranges::none_of(program.modules(), [](const ObjectModule& m) { return m.start.has_value(); })) say(1023, std::string("no starting address found, using ") + (p.format == Format::Windows ? "0001:0000" : p.format == Format::RawBinary ? "00000000" : "0000:0000"));
         }
         if (has_failed_) return;
         const Bytes stub = this->stub(p);
@@ -84,6 +91,8 @@ public:
         for (const PlannedExport& e : p.exports)                // (LINK 2.50 says nothing of them and leaves them out)
             if (!e.passed_on.empty()) run_.err += std::format("LINK : warning: \"{}\" is passed on to {}; LINK 2.50 leaves such an export out\n", e.name, e.passed_on);
         if (!p.export_list.empty()) write(p.export_list, as_bytes(export_list(exports_of(program))));
+        if (program.is_for_dos()) return write(p.output, dos_program(program, [&](int number, const std::string& said) { say(number, said); }));
+        if (program.is_driver()) return write(p.output, linear_executable(program, stub));
         const auto resources = p.resources.empty() ? Bytes() : read(p.resources);
         if (!resources) throw Fault(fault::kNoResource, std::format("cannot open {} : no such file", p.resources));
         write(p.output, is_nt ? portable_executable(program, stub, *resources, static_cast<std::uint32_t>(std::time(nullptr))) : new_executable(program, stub, *resources));
@@ -104,7 +113,7 @@ private:
     static void complete(Plan& plan) {
         const bool is_library = plan.format == Format::WindowsLibrary || plan.format == Format::NtLibrary;
         if (plan.output.empty() && !plan.objects.empty()) plan.output = fs::to_text(fs::from_text(plan.objects.front()).stem());
-        if (!plan.keeps_names && !has_ending(plan.output)) plan.output += is_library ? ".dll" : ".exe";
+        if (!plan.keeps_names && !has_ending(plan.output)) plan.output += is_library ? ".dll" : plan.format == Format::DosCom ? ".com" : plan.format == Format::RawBinary ? ".bin" : plan.format == Format::WindowsDriver ? ".vxd" : ".exe";
         const stdfs::path output = fs::from_text(plan.output);
         if (plan.map && plan.map->empty()) plan.map = fs::to_text(output.stem()) + ".map";
         else if (plan.map && !has_ending(*plan.map)) *plan.map += ".map";
@@ -114,7 +123,7 @@ private:
         }
         if (plan.module_name.empty()) plan.module_name = fs::to_text(output.stem()).substr(0, 8);      // (as long as names of files were)
         std::ranges::transform(plan.module_name, plan.module_name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        if (plan.description.empty()) plan.description = fs::to_text(output.filename());
+        if (plan.description.empty() && plan.format != Format::WindowsDriver) plan.description = fs::to_text(output.filename());
     }
     void missing(const Program& program) {
         auto all = program.undefined();
@@ -139,6 +148,7 @@ private:
         switch (plan.format) {
         case Format::Nt: return usual_stub("This needs Windows 95");
         case Format::NtLibrary: return usual_stub("This is a library for Windows NT or 95");
+        case Format::WindowsDriver: return usual_stub("This is a driver for Windows");
         case Format::WindowsLibrary: return usual_stub("This is a library for " + plan.system_name);
         default: return usual_stub("This needs " + plan.system_name);
         }

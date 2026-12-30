@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "build/link/fault.hpp"
+#include "build/link/output.hpp"
 #include "build/link/program.hpp"
 #include "build/link/quick_sort.hpp"
 
@@ -19,7 +20,6 @@ namespace {
 using namespace section_flags;
 constexpr std::uint32_t kAccess = kExecutable | kReadable | kWritable;
 
-constexpr std::uint32_t up_to(std::uint32_t v, std::uint32_t unit) { return (v + unit - 1) / unit * unit; }
 // .text$b is a part of .text
 std::string whole_name(const std::string& name) { return name.substr(0, name.find('$', 1)); }
 
@@ -192,12 +192,15 @@ void Program::make_sections() {
         std::vector<std::size_t> combined;
     };
     std::vector<Section> all;
+    std::set<std::string> names;
+    if (commons_) names.insert(merged_into(".bss"));
     placed_.resize(modules_.size());
     for (std::size_t m = 0; m < modules_.size(); ++m) {
         placed_[m].resize(modules_[m].segments.size());
         for (std::size_t i = 0; i < modules_[m].segments.size(); ++i) {
             const ObjectSegment& s = modules_[m].segments[i];
             const std::string full = section_name(s);
+            if (s.size != 0) names.insert(merged_into(whole_name(full)));
             if ((left_out_.contains({m, i}) && !is_import_table(full)) || s.size == 0) continue;
             const std::string source = whole_name(full), name = merged_into(source);
             auto at = std::ranges::find(all, name, &Section::name);
@@ -215,9 +218,11 @@ void Program::make_sections() {
             segments_[*c].parts.push_back({m, i, 0});
         }
     }
+    section_count_ = names.size();
     for (Section& s : all) {
+        // (in a driver the code of an object comes first)
+        std::ranges::stable_sort(s.combined, {}, [&](std::size_t k) { return std::tuple(is_driver() && !segments_[k].is_code, std::ranges::find(s.sources, whole_name(segments_[k].name)) - s.sources.begin(), segments_[k].name); });
         if (s.flags == 0) s.flags = flags_of(modules_[segments_[s.combined.front()].parts.front().module].segments[segments_[s.combined.front()].parts.front().segment]);
-        std::ranges::stable_sort(s.combined, {}, [&](std::size_t k) { return std::pair(std::ranges::find(s.sources, whole_name(segments_[k].name)) - s.sources.begin(), segments_[k].name); });
         for (const auto& [name, flags] : plan_.section_flags)
             if (name == s.name) s.flags = flags | (s.flags & (kCode | kData | kNoData | ((flags & kAccess) == 0 ? kAccess : 0)));
     }
@@ -225,6 +230,18 @@ void Program::make_sections() {
         constexpr std::string_view kOrder[] = {".bss", ".rdata", ".data", ".idata"};
         return (s.flags & kCode) != 0 ? 0 : 1 + (std::ranges::find(kOrder, s.name) - std::begin(kOrder));
     });
+
+    // (the directives name the segments of the objects, and what is thrown away stands behind the rest)
+    const auto traits_of = [&](const Section& s) {
+        SegmentTraits traits;
+        if ((s.flags & kDiscardable) != 0) traits.is_discardable = true;
+        if ((s.flags & kShared) != 0) traits.is_shared = true;
+        if ((s.flags & kWritable) == 0 && (s.flags & kCode) == 0) traits.is_read_only = true;
+        for (const SegmentRule& r : plan_.segment_rules)
+            if (r.by == SegmentRule::By::Name && std::ranges::find(s.sources, r.name) != s.sources.end()) traits.take(r.traits);
+        return traits;
+    };
+    if (is_driver()) std::ranges::stable_partition(all, [&](const Section& s) { return !traits_of(s).is_discardable.value_or(false); });
 
     for (CombinedSegment& c : segments_)
         if (is_import_table(c.name)) sort_imports(c);
@@ -246,6 +263,7 @@ void Program::make_sections() {
             if (c.stored != 0) l.stored = c.offset + c.stored;
             sorted.push_back(std::move(c));
         }
+        if (is_driver()) l.traits = traits_of(s);
         next = up_to(next + l.size, plan_.section_alignment);
         loaded_.push_back(std::move(l));
     }

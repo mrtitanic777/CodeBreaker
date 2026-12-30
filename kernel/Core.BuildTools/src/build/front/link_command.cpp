@@ -151,6 +151,12 @@ private:
     }
 
     // A driver for Windows 3.x and 95 (/VXD): a linear executable (LE), without a place to start and without an import library.
+    std::string entry_of_driver() const {
+        for (const std::string& o : objects_)
+            for (const std::string& n : defined_names(read_(o).value_or("")))
+                if (is_entry(n)) return n;
+        return entry_;
+    }
     LinkPlan plan_driver(const std::vector<std::string>& folders) {
         std::vector<std::string> d;
         d.push_back("option quiet, caseexact");
@@ -165,6 +171,7 @@ private:
         d.push_back("name " + in_marks(out_.program));
         if (command_.link.map || map_) d.push_back("option map=" + in_marks(map_name()));
         for (const auto& [from, to] : merged_) d.push_back("option mergesection=" + in_marks(from + ":" + to));
+        if (!entry_.empty()) d.push_back("option start=" + in_marks(entry_of_driver()));
         out_.import_library.clear();
         out_.import_list.clear();
         if (!out_.differs.empty()) out_.warnings.push_back(std::exchange(out_.differs, {}));
@@ -651,9 +658,12 @@ private:
     }
 
     // Where it starts: the library's function for the program's kind, which the program's own function tells.
+    bool is_entry(const std::string& name) const { return name == entry_ || name == "_" + entry_ || (name.starts_with("_" + entry_ + "@") && name.find('@', entry_.size() + 2) == std::string::npos); }
     std::string entry() {
         std::string own;
         bool are_all_there = !objects_.empty();
+        // (what the command says goes before the objects, and they before its /NOENTRY)
+        for (auto o = objects_.begin(); entry_.empty() && o != objects_.end(); ++o) entry_ = entry_of_object(read_(*o).value_or(""));
         for (const std::string& o : objects_) {
             const auto bytes = read_(o);
             if (!bytes) {           // (the linker says so)
@@ -665,9 +675,9 @@ private:
                 if (own.empty() && names.contains(name)) own = start;
             if (!entry_.empty())
                 for (const std::string& n : names)
-                    if (n == entry_ || n == "_" + entry_ || (n.starts_with("_" + entry_ + "@") && n.find('@', entry_.size() + 2) == std::string::npos)) return with_subsystem(n, own);
+                    if (is_entry(n)) return with_subsystem(n, own);
         }
-        if (!has_entry_) return with_subsystem("", own);
+        if (!has_entry_ && entry_.empty()) return with_subsystem("", own);
         if (!entry_.empty()) return with_subsystem("_" + entry_, own);
         if (is_library_) return with_subsystem("__DllMainCRTStartup@12", own);
         if (subsystem_ == "native") return "_NtProcessStartup";

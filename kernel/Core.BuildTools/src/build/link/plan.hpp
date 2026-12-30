@@ -16,7 +16,7 @@ enum class Format : std::uint8_t { Dos, DosCom, RawBinary, Windows, WindowsLibra
 
 // How the loader is to treat a segment, as far as it was said.
 struct SegmentTraits {
-    std::optional<bool> is_preloaded, is_moveable, is_discardable, is_shared, is_read_only, is_32, is_io_privileged, is_pageable;
+    std::optional<bool> is_preloaded, is_moveable, is_discardable, is_shared, is_read_only, is_32, is_io_privileged, is_pageable, is_resident, is_conforming;
     bool operator==(const SegmentTraits&) const = default;
 
     // What `other` says goes before what was said here.
@@ -33,6 +33,8 @@ struct SegmentTraits {
         one(is_32, other.is_32);
         one(is_io_privileged, other.is_io_privileged);
         one(is_pageable, other.is_pageable);
+        one(is_resident, other.is_resident);
+        one(is_conforming, other.is_conforming);
     }
 };
 struct SegmentRule {
@@ -67,6 +69,7 @@ struct Plan {
     std::string stub;                       // the program for DOS in front
     std::string system_name = "Microsoft Windows";      // that our own stub asks for
     bool has_stub = true;
+    bool has_full_header = false;           // of a program for DOS: 40h bytes, as newer programs have it
     bool stub_as_it_is = false;             // its header is not touched
     std::string module_name, description;
     std::string start;
@@ -102,6 +105,8 @@ struct Plan {
     bool has_no_application_type = false;
     bool starts_each_instance = false;      // the start of a DLL runs for each program that uses it
     bool ends_each_instance = false, starts_each_thread = false, ends_each_thread = false;     // (of Windows NT)
+    std::uint32_t most_memory = 0xFFFF;     // of a program for DOS, in paragraphs
+    std::optional<bool> is_dynamic_driver;  // it may be loaded when Windows runs already; not said: its own block tells it
     bool is_font = false, runs_in_protected_mode = false;       // (programs of Windows 2: `memory`, `font`)
     bool keeps_far_calls = false;
     bool has_upper_case_exports = false;
@@ -115,6 +120,7 @@ struct Plan {
     std::string export_list;                // a file that names the exports, for the import library
     bool takes_object_exports = true;
     bool has_relocations = true, has_check_sum = false;
+    bool uses_extended_dictionaries = true; // (when it is like LINK)
     bool leaves_out_functions = false;      // what nothing refers to
     enum class AutomaticData : std::uint8_t { None, One, Many };       // the data group: one for all, or one for each time the program runs
     std::optional<AutomaticData> automatic_data;

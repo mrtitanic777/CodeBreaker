@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <iterator>
+#include <set>
 #include <utility>
 
 #include "build/masm/assembler.hpp"
@@ -71,11 +73,11 @@ bool is_bracketed(std::string_view text) { return text.size() >= 2 && ((text.fro
 
 }  // namespace
 
-void Assembler::put_bytes(std::span<const std::uint8_t> bytes) {
+void Assembler::put_bytes(std::span<const std::uint8_t> bytes, bool is_number) {
     if (bytes.empty()) return;
     Segment& s = here();
     const std::size_t end = std::size_t{s.at} + bytes.size();
-    if (!s.is_32 && end > 0x10000) throw Fault{2103, s.name};
+    if (is_beyond(s, end)) throw Fault{2103, s.name};
     if (s.bytes.size() < end) {
         s.bytes.resize(end);
         s.is_written.resize(end);
@@ -94,6 +96,16 @@ void Assembler::put_bytes(std::span<const std::uint8_t> bytes) {
             end_data();
         }
     }
+    if (listing_) {
+        listing_->place(s.at, s.is_32);
+        if (is_number) listing_->number(s.at, bytes);
+        else listing_->bytes(s.at, bytes, in_instruction_);
+    }
+    if (const auto from = s.is_written.begin() + s.at; std::find(from, from + static_cast<std::ptrdiff_t>(bytes.size()), true) != from + static_cast<std::ptrdiff_t>(bytes.size())) {
+        // (what is written last stands: a place the linker was to fill in there is none any more)
+        s.is_written_twice = true;
+        std::erase_if(s.fixups, [&](const Fixup& f) { return f.at < end && f.at + f.width() > s.at; });
+    }
     std::ranges::copy(bytes, s.bytes.begin() + s.at);
     std::fill_n(s.is_written.begin() + s.at, bytes.size(), true);
     std::fill_n(s.is_instruction.begin() + s.at, bytes.size(), in_instruction_);
@@ -103,6 +115,36 @@ void Assembler::put_bytes(std::span<const std::uint8_t> bytes) {
     }
     s.at = static_cast<std::uint32_t>(end);
     s.size = std::max(s.size, s.at);
+}
+
+std::vector<Assembler::Piece> Assembler::pieces_to_write() const {
+    std::vector<Piece> out;
+    std::set<const Segment*> done;
+    for (const Piece& p : pieces_) {
+        if (p.is_data_place || !p.segment->is_written_twice) {
+            out.push_back(p);
+            continue;
+        }
+        if (!done.insert(p.segment).second) continue;
+        // All of this segment at once, in the order of the places.
+        std::vector<Piece> own;
+        std::ranges::copy_if(pieces_, std::back_inserter(own), [&](const Piece& other) { return other.segment == p.segment && !other.is_data_place; });
+        std::ranges::sort(own, {}, &Piece::start);
+        std::vector<Fixup> fixups = p.segment->fixups;
+        std::ranges::sort(fixups, {}, &Fixup::at);
+        for (std::size_t i = 0; i < own.size();) {
+            std::uint32_t start = own[i].start, end = own[i].end;
+            for (++i; i < own.size() && own[i].start <= end; ++i) end = std::max(end, own[i].end);
+            while (start < end) {
+                std::uint32_t cut = std::min(end, start + kLongestPiece);
+                const auto behind = std::ranges::lower_bound(fixups, cut, {}, &Fixup::at);
+                if (behind != fixups.begin() && std::prev(behind)->at > start && std::prev(behind)->at + std::prev(behind)->width() > cut) cut = std::prev(behind)->at;
+                out.push_back({p.segment, start, cut});
+                start = cut;
+            }
+        }
+    }
+    return out;
 }
 
 void Assembler::keep_whole(std::uint32_t from, std::uint32_t end) {
@@ -129,7 +171,8 @@ void Assembler::end_data() {
 
 void Assembler::put_nothing(std::uint32_t size) {
     Segment& s = here();
-    if (!s.is_32 && std::size_t{s.at} + size > 0x10000) throw Fault{2103, s.name};
+    if (is_beyond(s, std::size_t{s.at} + size)) throw Fault{2103, s.name};
+    list_place();
     s.at += size;
     s.size = std::max(s.size, s.at);
 }
@@ -137,7 +180,7 @@ void Assembler::put_nothing(std::uint32_t size) {
 void Assembler::put_number(std::int64_t value, std::uint32_t size) {
     std::uint8_t bytes[16] = {};
     for (std::uint32_t i = 0; i < size && i < 16; ++i) bytes[i] = static_cast<std::uint8_t>(i < 8 ? value >> (8 * i) : value < 0 ? -1 : 0);
-    put_bytes(std::span(bytes).first(std::min(size, 16u)));
+    put_bytes(std::span(bytes).first(std::min(size, 16u)), true);
 }
 
 void Assembler::put_real(std::string_view text, bool is_negative, std::uint32_t size) {
@@ -148,10 +191,10 @@ void Assembler::put_real(std::string_view text, bool is_negative, std::uint32_t 
         if (text.size() != size * 2) throw Fault{2104, std::string(text)};
         std::uint8_t bytes[10] = {};
         for (std::uint32_t i = 0; i < size; ++i) bytes[i] = static_cast<std::uint8_t>(number_of(std::string(text.substr(text.size() - 2 * i - 2, 2)), 16).value_or(0));
-        put_bytes(std::span(bytes).first(size));
+        put_bytes(std::span(bytes).first(size), true);
         return;
     }
-    put_bytes(encoder_->real(text, is_negative, size));
+    put_bytes(encoder_->real(text, is_negative, size), true);
 }
 
 void Assembler::put_value(const Value& v, std::uint32_t size) {
@@ -173,7 +216,7 @@ void Assembler::put_value(const Value& v, std::uint32_t size) {
     const std::uint8_t kEmpty[8] = {};
     const auto refer_at = [&](Fixup::Kind kind, std::uint32_t width) {
         if (size < width) throw Fault{2071, ""};
-        put_bytes(std::span(kEmpty).first(width));
+        put_bytes(std::span(kEmpty).first(width), true);
         refer(v, at, kind, false);
         if (size > width) put_number(0, size - width);
     };
@@ -223,11 +266,24 @@ std::uint32_t Assembler::put_items(const Type& type, const std::vector<Item>& it
             if (times < 0 || times > 0x7FFFFFFF) throw Fault{2066, ""};
             // (nothing at all, many times: no byte is written)
             if (one.repeated.size() == 1 && !one.repeated[0].is_repetition && one.repeated[0].text.empty() && !type.is_structure()) {
+                if (listing_ && times != 0) {
+                    list_place();
+                    listing_->open_repetition(static_cast<std::uint32_t>(times), here().is_32);
+                    list_nothing(type.size);
+                    listing_->close_repetition();
+                }
                 put_nothing(static_cast<std::uint32_t>(times) * type.size);
                 count += static_cast<std::uint32_t>(times);
                 continue;
             }
-            for (std::int64_t i = 0; i < times; ++i) count += put_items(type, one.repeated);
+            if (listing_ && times != 0) {   // (the first time is shown)
+                list_place();
+                listing_->open_repetition(static_cast<std::uint32_t>(times), here().is_32);
+            }
+            if (times != 0) count += put_items(type, one.repeated);
+            if (listing_ && times != 0) listing_->close_repetition();
+            const Listing::Silence silence(told());
+            for (std::int64_t i = 1; i < times; ++i) count += put_items(type, one.repeated);
             continue;
         }
         if (type.size == 1 && !type.is_structure() && type.kind != Type::Kind::Record && is_quoted_whole(one.text)) {
@@ -262,7 +318,10 @@ void Assembler::put_item(const Type& type, std::string_view text) {
         }
         return put_number(all, type.size);
     }
-    if (text.empty() || text == "?") return put_nothing(type.size);
+    if (text.empty() || text == "?") {
+        list_nothing(type.size);
+        return put_nothing(type.size);
+    }
     Cursor c{words_of(text)};
     // (DT 1234 is in packed decimals when it is written so: a whole number is one)
     if (type.size == 10 && type.kind == Type::Kind::Number && c.peek().kind == Word::Kind::Number && c.peek(1).kind == Word::Kind::End && radix_ == 10 &&
@@ -270,7 +329,7 @@ void Assembler::put_item(const Type& type, std::string_view text) {
         std::uint8_t bytes[10] = {};
         std::string_view digits = c.peek().text;
         for (std::size_t i = 0; i < digits.size() && i < 18; ++i) bytes[i / 2] = static_cast<std::uint8_t>(bytes[i / 2] | (digits[digits.size() - 1 - i] - '0') << (i % 2 * 4));
-        return put_bytes(bytes);
+        return put_bytes(bytes, true);
     }
     if (is_quoted_whole(text) && type.size > 1) {
         const std::string characters = unquoted(text);
@@ -291,28 +350,58 @@ void Assembler::put_structure(const Type& type, std::string_view inside) {
         const Field& f = type.fields[i];
         const std::string_view given = i < values.size() ? values[i] : std::string_view();
         const std::uint32_t at = start + f.offset;
-        while (s.at < at) put_number(0, 1);
-        if (f.type->is_structure() && f.count == 1) {
-            // (a structure's own first values stand where it was made part of this one)
-            const std::string_view of_field = trimmed(f.start);
-            const std::string_view text = !given.empty() ? given : of_field;
-            put_item(*f.type, text);
-        } else {
-            std::string_view text = given.empty() ? std::string_view(f.start) : given;
-            std::string kept(text);
-            if (!given.empty() && is_bracketed(given) && f.type->kind != Type::Kind::Record) kept = std::string(trimmed(given.substr(1, given.size() - 2)));
-            const std::uint32_t before = s.at;
-            put_items(*f.type, items_of(kept));
-            const std::uint32_t put = s.at - before;
-            if (put > f.size) throw Fault{2036, f.name};
-            // (a shorter text is filled up with blanks, other values with nothing)
-            if (put < f.size) {
-                const bool is_text = !given.empty() && is_quoted_whole(trimmed(kept));
-                for (std::uint32_t k = put; k < f.size; ++k) put_number(is_text ? ' ' : 0, 1);
-            }
-        }
+        fill_up_to(at);
+        put_field(f, given);
     }
-    while (s.at < start + type.size) put_number(0, 1);
+    fill_up_to(start + type.size);
+}
+
+void Assembler::put_field(const Field& f, std::string_view given) {
+    if (f.type->is_structure() && f.count == 1) {
+        // (a structure's own first values stand where it was made part of this one)
+        put_item(*f.type, !given.empty() ? given : trimmed(f.start));
+        return;
+    }
+    Segment& s = here();
+    std::string kept(given.empty() ? std::string_view(f.start) : given);
+    if (!given.empty() && is_bracketed(given) && f.type->kind != Type::Kind::Record) kept = std::string(trimmed(given.substr(1, given.size() - 2)));
+    const bool is_text = is_quoted_whole(trimmed(kept));
+    // (the listing shows a text as something said once)
+    const bool is_said_once = listing_ && is_text && f.type->size == 1 && f.count > 1;
+    if (is_said_once) {
+        list_place();
+        listing_->open_repetition(1, s.is_32);
+    }
+    const std::uint32_t before = s.at;
+    put_items(*f.type, items_of(kept));
+    const std::uint32_t put = s.at - before;
+    if (put > f.size) throw Fault{2036, f.name};
+    // A shorter text is filled up with blanks, other values with nothing.
+    if (!given.empty() && is_text) {
+        for (std::uint32_t k = put; k < f.size; ++k) put_number(' ', 1);
+    } else if (put < f.size) {
+        if (listing_) {
+            listing_->open_repetition((f.size - put) / f.type->size, s.is_32);
+            list_nothing(f.type->size);
+            listing_->close_repetition();
+        }
+        fill_up_to(before + f.size);
+    }
+    if (is_said_once) listing_->close_repetition();
+}
+
+// Bytes of nothing that the listing does not show.
+void Assembler::fill_up_to(std::uint32_t at) {
+    const Listing::Silence silence(told());
+    while (here().at < at) put_number(0, 1);
+}
+
+// Shows a place without a value.
+void Assembler::list_nothing(std::uint32_t size) {
+    if (!listing_) return;
+    list_place();
+    const std::vector<std::uint8_t> nothing(size);
+    listing_->number(here().at, nothing);
 }
 
 std::uint32_t Assembler::length_of(const Type& type, const std::vector<Item>& items) const {
@@ -333,6 +422,8 @@ void Assembler::data(const std::string& label, const Type& type, std::string_vie
     }
     const std::uint32_t count = length_of(type, items);
     define_label(label, &type, count, false);
+    list_place();
+    if (listing_) listing_->names_data();
     Symbol& s = symbol(label);
     const std::uint32_t first = items[0].is_repetition ? static_cast<std::uint32_t>(number_in(items[0].text)) : 1;
     s.first_count = first;
@@ -359,7 +450,7 @@ void Assembler::structure_statement(const std::string& name, bool is_union, Curs
         s.pass = pass_;
         s.type = type.get();
     }
-    open_types_.push_back({type.get(), name, alignment});
+    open_types_.push_back({type.get(), name, alignment, listing_ ? listing_->current() : nullptr});
     types_.push_back(std::move(type));
 }
 
@@ -407,7 +498,7 @@ bool Assembler::in_structure(const std::string& line, Cursor& c) {
     return false;
 }
 
-void Assembler::add_field(const std::string& name, const Type& type, std::string_view list) {
+void Assembler::add_field(const std::string& name, const Type& type, std::string_view list, bool is_whole_structure) {
     OpenType& open = open_types_.back();
     Type& in = *open.type;
     const std::vector<Item> items = items_of(list);
@@ -428,6 +519,7 @@ void Assembler::add_field(const std::string& name, const Type& type, std::string
     }
     in.alignment = std::max(in.alignment, to);
     in.fields.push_back(std::move(f));
+    if (!is_whole_structure) list_field(in.fields.back());
 }
 
 void Assembler::end_structure() {
@@ -435,9 +527,12 @@ void Assembler::end_structure() {
     open_types_.pop_back();
     Type& type = *done.type;
     type.size = (type.size + type.alignment - 1) / type.alignment * type.alignment;
-    if (open_types_.empty()) return;
+    if (open_types_.empty()) {
+        if (listing_) listing_->place_of(done.listed, type.size, are_places_wide());
+        return;
+    }
     // A part of the one around it, or (without a name) its fields are that one's.
-    add_field(done.field, type, "<>");
+    add_field(done.field, type, "<>", true);
     open_types_.back().type->fields.back().is_group = done.field.empty();
 }
 

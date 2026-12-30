@@ -18,7 +18,6 @@ namespace {
 
 constexpr std::uint32_t kPage = 0x1000;
 constexpr std::uint16_t kNative = 1;                // the subsystem of drivers
-constexpr std::uint32_t up_to(std::uint32_t v, std::uint32_t unit) { return (v + unit - 1) / unit * unit; }
 
 namespace program_flags {
 constexpr std::uint32_t kIsFixed = 0x1, kExecutable = 0x2, kHasNoLines = 0x4, kHasNoLocals = 0x8, kIsLittle = 0x80, kIs32 = 0x100, kLibrary = 0x2000;

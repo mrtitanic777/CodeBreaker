@@ -812,6 +812,29 @@ CB_TEST("front_compile.a_cast_is_a_place_when_it_is_no_larger", [] {
     for (const char* wrong : {"(int)c = 5;", "(long)i = 5;", "(unsigned)(char)i = 7;", "*(&(long)i) = 3;", "(char)(i + 1) = 2;"}) CB_CHECK(!takes(wrong, Machine::Bits16));
 });
 
+// (the pragma is read with the brace before it, while the function is still open)
+CB_TEST("front_compile.alloc_text_behind_a_function", [] {
+    CB_CHECK_EQ(run({"/c", "a.c"}, {{"a.c", "int _far f(int);\nint g(int a) { return a; }\n#pragma alloc_text(FIXED, f)\nint _far f(int a) { return a; }\n"}}).out, "a.c\n");
+    CB_CHECK(run({"/c", "a.c"}, {{"a.c", "int g(int a) { return a; }\n#pragma alloc_text(FIXED, f)\nint _far f(int a) { return a; }\n"}}).out.find("error C2157: 'f'") != std::string::npos);
+});
+
+CB_TEST("front_compile.a_browser_file_that_is_asked_for_is_empty", [] {
+    const std::map<std::string, std::string> files = {{"d/a.c", "int a;\n"}, {"b.c", "int b;\n"}, {"bad.c", "int b = ;\n"}};
+    const auto made = [&](std::vector<std::string> arguments) {
+        arguments.insert(arguments.begin(), "/c");
+        std::string all;
+        for (const auto& [name, bytes] : run(arguments, files, Machine::Bits32, true).written) all += name + (bytes.empty() ? "- " : " ");
+        return all;
+    };
+    CB_CHECK_EQ(made({"/FR", "d/a.c"}), "a.obj a.sbr- ");
+    CB_CHECK_EQ(made({"/Frout/", "/Foout/", "d/a.c", "b.c"}), "out/a.obj out/a.sbr- out/b.obj out/b.sbr- ");
+    CB_CHECK_EQ(made({"/FRn", "b.c"}), "b.obj n.sbr- ");
+    CB_CHECK_EQ(made({"/FRn.q", "b.c"}), "b.obj n.q- ");
+    CB_CHECK_EQ(made({"/FR", "/Zs", "b.c"}), "b.sbr- ");
+    CB_CHECK_EQ(made({"/FR", "bad.c"}), "");
+    CB_CHECK_EQ(run({"/c", "/FRn", "d/a.c", "b.c"}, files).out, "Command line error D2036 : '/FRn' not allowed with multiple source files\n");
+});
+
 CB_TEST("front_compile.what_is_not_taken_behind_a_near32_pointer", [] {
     const auto made = [](const char* switches, const std::string& text) { return run({"/c", switches, "a.c"}, {{"a.c", "struct s { int a, b, c; unsigned d : 3; } g; " + text}}); };
     CB_CHECK_EQ(made("/G3", "int f(struct s __near32 *p) { return p->b; }").exit_code, 0);

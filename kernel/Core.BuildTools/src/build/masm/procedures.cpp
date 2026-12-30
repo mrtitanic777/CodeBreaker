@@ -201,6 +201,7 @@ void Assembler::begin_procedure() {
     Procedure& p = *procedure_;
     p.is_begun = true;
     if (has_no_prologue_) return;
+    const std::size_t listed = listing_ ? listing_->count() : 0;
     const bool wide = is_wide();
     const std::uint32_t word = wide ? 4 : 2;
     const char* const bp = wide ? "ebp" : "bp";
@@ -218,13 +219,17 @@ void Assembler::begin_procedure() {
         write("mov ds, ax");
     }
     for (const std::string& reg : p.saved) write("push " + reg);
+    if (listing_) listing_->put_before(listed);     // (they stand before the instruction that is the first of the source's)
 }
 
 // RET in a procedure with a frame takes it down. True: it is written.
 bool Assembler::return_statement(const std::string& small, Cursor& c) {
     const bool wide = here().is_32;
     const auto put = [&](std::initializer_list<int> bytes) {
-        for (const int b : bytes) put_number(b, 1);
+        for (const int b : bytes) {
+            const auto byte = static_cast<std::uint8_t>(b);
+            put_bytes(std::span(&byte, 1));
+        }
     };
     if (small == "iret" || small == "iretd") {
         if (!c.is_end()) throw Fault{2008, c.peek().text};
@@ -236,6 +241,7 @@ bool Assembler::return_statement(const std::string& small, Cursor& c) {
     if (!c.is_end()) taken = number(c);
     if (!c.is_end()) throw Fault{2008, c.peek().text};
     bool is_far_one = small == "retf" || (small == "ret" && procedure_ && is_far(procedure_->distance));
+    std::optional<Listed> listed;           // (RET itself is one of the lines written here, when there are others)
     if (small == "ret" && procedure_ && !has_no_epilogue_) {
         const Procedure& p = *procedure_;
         for (auto reg = p.saved.rbegin(); reg != p.saved.rend(); ++reg) write("pop " + *reg);
@@ -249,6 +255,7 @@ bool Assembler::return_statement(const std::string& small, Cursor& c) {
             }
         }
         if (taken < 0 && is_cleaned_by_callee(p.convention) && p.parameter_bytes != 0) taken = p.parameter_bytes;
+        if (p.has_frame || p.loads_ds || !p.saved.empty()) listed.emplace(*this, taken > 0 ? std::format("ret {}", taken) : "ret", true);
     }
     if (taken < 0 || (taken == 0 && small == "ret")) {
         put({is_far_one ? 0xCB : 0xC3});
@@ -261,6 +268,7 @@ bool Assembler::return_statement(const std::string& small, Cursor& c) {
 
 void Assembler::end_procedure(const std::string& name) {
     if (!procedure_ || !same_name(procedure_->name, name)) throw Fault{1010, name};
+    if (segment_ != nullptr) symbol(name).size = segment_->at - static_cast<std::uint32_t>(symbol(name).value);
     procedure_.reset();
 }
 

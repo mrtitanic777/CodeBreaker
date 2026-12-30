@@ -86,13 +86,13 @@ the call count there. Inside the kernel they are `compile_c`, `link_c`, `library
    codebreaker nmake --target i86 /f hello16.mak
    ```
 
-Where a command of the makefile begins with `cl`, `link`, `lib`, `implib`, `ml`, `rc` or `nmake`, with `.exe` or without, CodeBreaker does it itself. Everything else goes to `cmd.exe`, in
+Where a command of the makefile begins with `cl`, `link`, `lib`, `implib`, `ml`, `rc`, `bscmake` or `nmake`, with `.exe` or without, CodeBreaker does it itself. Everything else goes to `cmd.exe`, in
 other systems to `sh`. A tool that is named with its folder (`c:\msvc\bin\cl`) is started from there. `cd` and `set` hold for the commands that follow.
 
 These parts of NMAKE work: macros and `$(NAME:from=to)`, the macros of a target (`$@`, `$*`, `$**`, `$?`, `$<`, with D, B, F and R), rules such as `{src}.c{out}.obj:`, `::`, `!IF` and the other
 directives, files written in the makefile (`<<`), `TOOLS.INI` and the options of `nmake /?`. The exit code is 0, 1 when `/K` went on after an error, 2 after an error, and 255 when `/Q` found something old.
-Not there: a makefile from the keyboard (`/f -`), and other tools that a makefile may call, such as `bscmake` and `mapsym`. The makefiles that Visual C++ 2.0 wrote make a `.bsc` file for its browser
-too; ask for the program by the name it has there: `codebreaker nmake /f hello.mak "CFG=Win32 (80x86) Release" ".\WinRel/hello.exe"`.
+Not there: a makefile from the keyboard (`/f -`), and other tools that a makefile may call, such as `mapsym`. The makefiles that Visual C++ wrote also make a `.bsc` file for its browser.
+CodeBreaker has no browser: `bscmake` says so in one line, makes no file and ends with 0. That step is therefore done again at each run; nothing else is.
 
 With another `nmake` our commands are named by macros. Those on its command line win over those in the makefile:
 
@@ -177,7 +177,8 @@ In 16 bits `cl` assembles `.asm` files as that of 1.52c does, with [our own asse
 
 **Listings.** `/Fa` writes the code as an assembler's source, `/Fc` with its bytes and the source's lines, `/Fl` with its bytes; in 32 bits `/FA`, `/FAc`, `/FAs` and `/FAcs` choose the form and `/Fa` the name. In 16 bits `/Fs` writes the source with numbered lines, messages, and the names and places of variables. The form is that of 1.52c in 16 bits and of 2.0 in 32. The object file is the same with and without a listing. MASM 6 assembles the `/Fa` file; it may choose a shorter form of an instruction.
 
-**Taken without effect,** because they only concern speed of compiling or listings: precompiled headers (`/Yc`, `/Yu`, `/YX`), `/Gm`, `/Gi`, `/V`, `/nologo`, browse files (`/FR`).
+**Taken without effect,** because they only concern speed of compiling or listings: precompiled headers (`/Yc`, `/Yu`, `/YX`), `/Gm`, `/Gi`, `/V`, `/nologo`. `/FR` and `/Fr` make an empty `.sbr` file, so that a makefile
+finds the file it asks for; there is nothing in it for a browser.
 
 **Refused:** `/Gh`, `/GT`, `/GZ`, `/Zr`, `/Zc`, `/Zg`, `/Mq` (QuickWin), `/ND`, `/NM`, `/NQ`, `/NV`, `/vm...` but `/vmb`, `/vd0`, `/H` with a number, `/QI...`, `/Oq` (p-code), and mixed models with near code and huge data.
 

@@ -206,7 +206,10 @@ private:
                 for (const std::string& name : never_set(unit)) say(source.path + " : never set: " + name);
             return;
         }
-        if (unit.diagnostics.errors() != 0 || command_.action == Action::CheckOnly) return;
+        if (unit.diagnostics.errors() != 0) return;
+        // What BSCMAKE leaves behind when it has read one: a makefile that asks for the file finds it, and there is nothing in it.
+        if (command_.browser_file) write(command_.browser_file_of(source), {});
+        if (command_.action == Action::CheckOnly) return;
         warn_of_uninitialized(unit);
         expand_inline(unit);
         leave_out_unreachable(unit);

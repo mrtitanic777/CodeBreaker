@@ -259,6 +259,63 @@ CB_TEST("build_tools.the_assembler_makes_coff_objects", [] {
 });
 
 // The distance of two places is written as wide as the instruction, a number that is known as short as it goes.
+CB_TEST("build_tools.the_assembler_writes_listings", [] {
+    const Folder folder("listing");
+    fs::write_text(folder.at / "i.inc", "five equ 5\n");
+    fs::write_text(folder.at / "t.asm", "  title The title\n.386\n.model flat, stdcall\ninclude i.inc\ntwice macro what\n  nop\n  if what\n  push what\n  endif\nendm\n"
+                                        "pair struct\none dw 7\ntwo db 3 dup (?)\npair ends\n.data\nv dd v, 1\n db 2 dup (1, 2)\np pair <>\n.code\nstart: mov eax, v\n"
+                                        "twice five\nif 0\n never\nendif\nf proc uses ebx, a:dword\n mov eax, a\n ret\nf endp\n mov ax, es:[ebx]\nend start\n");
+    const auto listed = [&](std::vector<std::string> options) {
+        options.insert(options.begin(), {"/nologo", "/c", "/Fl"});
+        options.push_back("t.asm");
+        CB_CHECK_EQ(tools::assemble(options, folder.at).exit_code, 0);
+        const Bytes bytes = fs::read_file(folder.at / "t.lst");
+        std::string out;                    // (tabs as blanks)
+        std::size_t column = 0;
+        for (const auto b : bytes) {
+            const char c = static_cast<char>(b);
+            if (c == '\t') {
+                out.append(8 - column % 8, ' ');
+                column += 8 - column % 8;
+            } else if (c != '\r') {
+                out += c;
+                column = c == '\n' ? 0 : column + 1;
+            }
+        }
+        return out;
+    };
+    const auto has = [](const std::string& all, std::string_view what) {
+        const bool is_there = all.find(what) != std::string::npos;
+        if (!is_there) CB_CHECK_EQ(all, std::string(what));
+    };
+    const std::string plain = listed({});
+    has(plain, "\nThe title                                                    Page 1 - 1\n");
+    has(plain, "\n = 00000005                   C five equ 5\n");
+    has(plain, "\n 00000005                       pair struct\n 00000000  0007                 one dw 7\n 00000002  00000003 [           two db 3 dup (?)\n            00\n           ]\n");
+    has(plain, "\n 00000000 00000000 R            v dd v, 1\n           00000001\n 00000008  00000002 [            db 2 dup (1, 2)\n            01 02\n           ]\n");
+    has(plain, "\n 00000000  A1 00000000 R        start: mov eax, v\n");
+    has(plain, "                                twice five\n 00000005  90                1    nop\n 00000006  6A 05             1    push five\n");
+    has(plain, "                                if 0\n                                endif\n");
+    has(plain, "\n 0000000C  8B 45 08              mov eax, a\n                                 ret\n 00000014                       f endp\n 00000014  66| 26: 8B 03         mov ax, es:[ebx]\n");
+    has(plain, "Symbols 2 - 1\n");
+    has(plain, "\nf  . . . . . . . . . . . . . . .        P Near   00000008 _TEXT Length= 0000000C Public STDCALL\n  a  . . . . . . . . . . . . . .        DWord    bp + 00000008\n");
+    has(plain, "           0 Warnings\n           0 Errors\n");
+    const std::string all = listed({"/Sa", "/Sn", "/Stanother"});
+    has(all, "\nanother  ");
+    has(all, " never\n");
+    has(all, "\n 00000008  55              *        push ebp\n");
+    CB_CHECK(all.find("Symbols") == std::string::npos);
+    // The place with `=`, given again.
+    fs::write_text(folder.at / "t.asm", ".386\n.model flat\n.data\naa db 1\nx = $\nx = x + 2\ny equ $-aa\n dd x\nend\n");
+    const std::string again = listed({});
+    has(again, "\n 00000001 = 00000001            x = $\n = 00000003                     x = x + 2\n 00000001 = 00000001            y equ $-aa\n 00000001  00000003 R            dd x\n");
+    // Errors stand under their lines; what cannot be shown is refused.
+    fs::write_text(folder.at / "t.asm", ".386\n.model flat\n.code\nmov eax, nobody\nend\n");
+    CB_CHECK_EQ(tools::assemble({"/nologo", "/c", "/Flother.txt", "t.asm"}, folder.at).exit_code, 1);
+    has(fs::read_text(folder.at / "other.txt"), "mov eax, nobody\r\nt.asm(4) : error A2006: undefined symbol : nobody\r\n");
+    CB_CHECK(tools::assemble({"/nologo", "/c", "/Fl", "/Sc", "t.asm"}, folder.at).out.find("A1013") != std::string::npos);
+});
+
 CB_TEST("build_tools.the_assembler_chooses_the_width_of_numbers_as_ml_does", [] {
     const Folder folder("widths");
     fs::write_text(folder.at / "t.asm", "        .386\nT       segment use32\none:    nop\n        nop\ntwo:\nfar_by  equ     two-one\nknown   equ     3\n"
@@ -268,7 +325,72 @@ CB_TEST("build_tools.the_assembler_chooses_the_width_of_numbers_as_ml_does", [] 
     CB_CHECK_EQ(code_of(std::string(bytes.begin(), bytes.end())), "909081C60200000083C60368020000008B4602");
 });
 
+// WORD PTR and DWORD PTR say how much is pushed, and that the number is written whole.
+CB_TEST("build_tools.the_assembler_pushes_as_much_as_is_said", [] {
+    const Folder folder("pushes");
+    const auto code = [&](std::string_view width) {
+        fs::write_text(folder.at / "t.asm", "        .386\nT       segment " + std::string(width) + "\n        push    5\n        push    word ptr 5\n        push    dword ptr 5\n        push    word ptr -1\n"
+                                            "        push    dword ptr -2+1\n        push    byte ptr -1\n        pushw   5\n        pushd   5\n        push    0FFFFFFFFh\nT       ends\n        end\n");
+        CB_CHECK_EQ(tools::assemble({"/nologo", "/c", "t.asm"}, folder.at).exit_code, 0);
+        const Bytes bytes = fs::read_file(folder.at / "t.obj");
+        return code_of(std::string(bytes.begin(), bytes.end()));
+    };
+    CB_CHECK_EQ(code("use16"), "6A05" "680500" "666805000000" "68FFFF" "6668FFFFFFFF" "6AFF" "6A05" "666A05" "6AFF");
+    CB_CHECK_EQ(code("use32"), "6A05" "66680500" "6805000000" "6668FFFF" "68FFFFFFFF" "6AFF" "666A05" "6A05" "6AFF");
+});
+
+// A source written for wasm: a negative number without a size is one of 32 bits, in 16-bit code too.
+CB_TEST("build_tools.the_assembler_for_builds_pushes_negative_numbers_as_wasm_does", [] {
+    const Folder folder("pushes_for_builds");
+    const auto code = [&](std::string_view processor) {
+        fs::write_text(folder.at / "t.asm", "        " + std::string(processor) + "\nT       segment use16\n        push    -1\n        push    -300\n        push    word ptr -1\n        pushw   -1\n        push    0FFFFh\n        push    5\nT       ends\n        end\n");
+        CB_CHECK_EQ(tools::assemble({"-zq", "-fo=t.obj", "t.asm"}, folder.at).exit_code, 0);
+        const Bytes bytes = fs::read_file(folder.at / "t.obj");
+        return code_of(std::string(bytes.begin(), bytes.end()));
+    };
+    CB_CHECK_EQ(code(".386"), "666AFF" "6668D4FEFFFF" "68FFFF" "6AFF" "6AFF" "6A05");
+    CB_CHECK_EQ(code(".286"), "6AFF" "68D4FE" "68FFFF" "6AFF" "6AFF" "6A05");
+});
+
 // Many runs at once, some with errors between them: each writes what the first, alone, wrote.
+// ML goes on at 0 without a word where ORG leads beyond the segment; we say what it says of data there.
+CB_TEST("build_tools.a_16_bit_segment_of_more_than_64_kb", [] {
+    const Folder folder("beyond");
+    const auto source = [](const std::string& text) { return ".386\n_TEXT segment para public use16 'CODE'\nassume cs:_TEXT\n" + text + "_TEXT ends\nend\n"; };
+    const auto as_ml = [&](const std::string& text) {
+        fs::write_text(folder.at / "m.asm", source(text));
+        return tools::assemble({"/nologo", "/c", "m.asm"}, folder.at);
+    };
+    for (const char* const text : {"org 10020h\nnop\n", "org 0FFF0h\nnop\norg $+20h\nnop\n", "org 0FFFFh\nmov al, 1\n", "db 0C000h dup (1)\ndb 0C000h dup (2)\n", "org 10000h\nnop\n"}) {
+        const tools::Run made = as_ml(text);
+        CB_CHECK_EQ(made.exit_code, 1);
+        CB_CHECK(made.out.find("error A2103: segment exceeds 64K limit : _TEXT") != std::string::npos);
+    }
+    for (const char* const text : {"org 0FFFFh\nnop\n", "org 10000h\n", "org -1\nnop\n"}) CB_CHECK_EQ(as_ml(text).exit_code, 0);
+    // For builds, as wasm: from there on the records have places of 32 bits.
+    const std::string object = assembled(folder, source("nop\norg 10020h\nl1: nop\npublic l1\nmov ax, offset l1\n")).object;
+    std::string wide;
+    for (const Record& r : records_of(object))
+        if (r.kind == 0xA1 || r.kind == 0x91) wide += std::string(r.bytes) + "|";
+    CB_CHECK_EQ(wide, std::string("\x00\x01\x02l1\x20\x00\x01\x00\x00|\x01\x20\x00\x01\x00\x90\xB8\x20\x00|", 21));
+});
+
+// (this went on for ever, with more memory at each turn)
+CB_TEST("build_tools.code_that_org_writes_over_stands_once", [] {
+    const Folder folder("over");
+    const std::string head = ".386\n_TEXT segment para public use16 'CODE'\nassume cs:_TEXT\nx1 dw 0\n", tail = "_TEXT ends\nend\n";
+    const std::string object = assembled(folder, head + "org 10h\nmov ax, offset x1\norg 11h\nnop\norg 0Fh\nmov bx, offset x1\nmov cx, offset x1\n" + tail).object;
+    CB_CHECK_EQ(code_of(object), "0000BB0000B90000");
+    std::size_t places = 0;
+    for (const Record& r : records_of(object))
+        if (r.kind == 0x9C) places += r.bytes.size();
+    CB_CHECK_EQ(places, std::size_t{8});            // two, of 4 bytes each
+    // Many instructions far from each other: the object grows with their number.
+    std::string many = head;
+    for (int i = 1; i <= 5000; ++i) many += "org " + std::to_string(32 * i) + "\nmov ax, offset x1\n";
+    CB_CHECK_EQ(code_of(assembled(folder, many + tail).object).size(), std::size_t{4 + 5000 * 6});
+});
+
 CB_TEST("build_tools.assemblers_at_the_same_time_write_what_one_alone_writes", [] {
     const Folder folder("same");
     const std::string alone = assembled(folder, SIXTEEN).object;
