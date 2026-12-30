@@ -1054,7 +1054,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     // (a program that calls a stand-in, or has 0 for its data, runs and does something else. The usual build still delivers it and says so in its report)
     if (own_front::wanted() && image) {
         if (const std::string missing = missing_parts(b); !missing.empty()) {
-            b.error = missing;
+            b.error = missing + " (CB_OWN_FRONT=0 builds the module as before, with these parts missing)";
             return std::nullopt;
         }
     }
