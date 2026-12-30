@@ -31,10 +31,11 @@ constexpr std::uint8_t kStop = 0xCC;                // LINK fills the gaps in co
 constexpr std::uint32_t kPlaceOfHead = 8;           // the header of the program stands at a multiple of it
 
 // All that stands before the first section, in the file.
-std::uint32_t headers_size(const Plan& plan, std::size_t stub_size, std::size_t sections) {
+std::uint32_t headers_size(const Program& program, std::size_t stub_size, std::size_t sections) {
+    const Plan& plan = program.plan();
     constexpr std::uint32_t kHeads = 0x18 + 0xE0, kSectionHead = 40, kUnit = 0x200;
-    // (LINK 2.50 keeps room for one more section)
-    std::size_t size = up_to(static_cast<std::uint32_t>(stub_size), kPlaceOfHead) + kHeads + kSectionHead * (sections + (plan.is_like_link_32 ? 1 : 0));
+    // (LINK 2.50 leaves the room of the sections that nobody refers to)
+    std::size_t size = up_to(static_cast<std::uint32_t>(stub_size), kPlaceOfHead) + kHeads + kSectionHead * (sections + (plan.is_like_link_32 ? program.sections_left_out() : 0));
     for (const std::string& c : plan.comments) size += c.size() + 1;
     return up_to(static_cast<std::uint32_t>(size), plan.alignment == 0 ? kUnit : plan.alignment);
 }
@@ -222,7 +223,7 @@ private:
         fill_up_to(out, kPlaceOfHead);
         const std::size_t pe = out.size();
         if (pe >= 0x40) put_at(out, 0x3C, static_cast<std::uint32_t>(pe), 4);
-        const std::uint32_t heads_size = headers_size(plan_, stub_.size(), sections_.size());
+        const std::uint32_t heads_size = headers_size(p_, stub_.size(), sections_.size());
         std::uint32_t code_size = 0, data_size = 0, no_data_size = 0;
         Bytes heads, contents;
         for (const Section& s : sections_) {
@@ -268,10 +269,15 @@ private:
         put(out, kOptionalSize, 2);
         put(out, kExecutable | (is_like_link_ ? kHasNoLines | kHasNoLocals : kIsLittle) | kIs32 | (plan_.has_relocations ? 0 : kIsFixed) | (is_library_ ? kLibrary : 0), 2);
 
-        const auto first = [&](bool is_code) {
+        const auto first = [&](bool is_code, std::uint32_t if_none) {
             const auto s = std::ranges::find_if(p_.loaded(), [&](const LoadedSegment& l) { return l.is_code == is_code; });
-            return s == p_.loaded().end() ? 0 : s->address;
+            return s == p_.loaded().end() ? if_none : s->address;
         };
+        // (LINK 2.50: where code would begin, and what comes behind the code)
+        const std::uint32_t code_at = first(true, is_like_link_ ? plan_.section_alignment : 0);
+        std::uint32_t code_end = code_at;
+        for (const Section& s : sections_)
+            if ((s.flags & section_flags::kCode) != 0) code_end = std::max(code_end, up_to(s.address + s.size, plan_.section_alignment));
         const Version linker = plan_.linker_version.value_or(Version{2, 18}), system = plan_.system_version.value_or(Version{1, 11}), own = plan_.version.value_or(Version{});
         put(out, kMagic, 2);
         put(out, linker.major, 1);
@@ -281,8 +287,8 @@ private:
         put(out, no_data_size, 4);
         const auto start = p_.start();
         put(out, start ? address(*start) : 0, 4);
-        put(out, first(true), 4);
-        put(out, first(false), 4);
+        put(out, code_at, 4);
+        put(out, first(false, is_like_link_ ? code_end : 0), 4);
         put(out, base(), 4);
         put(out, plan_.section_alignment, 4);
         put(out, unit(), 4);
@@ -324,7 +330,7 @@ std::uint32_t first_address(const Program& program, std::size_t stub_size) {
     const Plan& plan = program.plan();
     const auto parts = std::ranges::count_if(program.loaded(), [](const LoadedSegment& l) { return l.size != 0; });
     const std::size_t sections = static_cast<std::size_t>(parts) + !exports_of(program).empty() + !plan.resources.empty() + plan.has_relocations + !plan.description.empty();
-    return up_to(headers_size(plan, stub_size, sections), plan.section_alignment);
+    return up_to(headers_size(program, stub_size, sections), plan.section_alignment);
 }
 
 Bytes portable_executable(const Program& program, ByteView stub, ByteView resources, std::uint32_t time) { return Writer(program, stub, resources, time).run(); }

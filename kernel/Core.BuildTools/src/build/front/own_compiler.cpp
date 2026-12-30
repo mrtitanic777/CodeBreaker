@@ -45,7 +45,7 @@ std::vector<std::string> folders_of(std::string_view all) {
     return out;
 }
 
-// Our own assembler. What it refuses (a listing, CodeView's records) goes to MASM as the caller has it, in one of the folders of PATH: masm.exe, or else ml.exe.
+// Our own assembler. What it refuses (a listing of some kinds) goes to MASM as the caller has it, in one of the folders of PATH: masm.exe, or else ml.exe.
 std::pair<int, std::string> assemble_in(const std::filesystem::path& folder, const Environment& variables, const std::vector<std::string>& arguments) {
     Run own = assemble(front::ml_arguments(arguments), folder, variables);
     if (own.out.find("fatal error A1013") == std::string::npos) return {own.exit_code, std::move(own.out)};
@@ -131,7 +131,10 @@ front::Machine machine_of(Bits bits) { return bits == Bits::Sixteen ? front::Mac
 
 Run compile_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables) {
     const front::Host host = host_in(folder, variables);
-    return run_of(front::compile(front::CommandLine::parse(arguments, machine_of(bits), host.read, value_of(variables, "CL")), host));
+    front::CommandLine line = front::CommandLine::parse(arguments, machine_of(bits), host.read, value_of(variables, "CL"));
+    // (CB_OWN_CODE_COFF=1: the code of a rebuild in an object that the tests can run)
+    if (value_of(variables, "CB_OWN_CODE_COFF") == "1") line.target.in_omf = false;
+    return run_of(front::compile(line, host));
 }
 
 Run link_c(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables) {

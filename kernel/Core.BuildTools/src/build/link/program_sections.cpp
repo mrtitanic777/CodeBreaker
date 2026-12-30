@@ -218,7 +218,7 @@ void Program::make_sections() {
             segments_[*c].parts.push_back({m, i, 0});
         }
     }
-    section_count_ = names.size();
+    sections_left_out_ = names.size() - all.size();
     for (Section& s : all) {
         // (in a driver the code of an object comes first)
         std::ranges::stable_sort(s.combined, {}, [&](std::size_t k) { return std::tuple(is_driver() && !segments_[k].is_code, std::ranges::find(s.sources, whole_name(segments_[k].name)) - s.sources.begin(), segments_[k].name); });

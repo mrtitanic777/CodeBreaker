@@ -67,6 +67,9 @@ CB_TEST("link.le.what_the_drivers_block_says", [] {
     CB_CHECK_EQ(f.field(0xC0), 0x030A1234u);
     CB_CHECK_EQ(f.field(0x10), 0x38000u);               // it may be loaded later
     CB_CHECK_EQ(linking::number_at(linking::linear_executable(*linked("format windows vxd static export T_DDB.1 ", {driver()}).program, Bytes(0x80)), 0x90, 4), 0x28000u);
+    const auto flags = [](const std::string& kind) { return linking::number_at(linking::linear_executable(*linked("format windows vxd " + kind + " export T_DDB.1 ", {driver()}).program, Bytes(0x80)), 0x90, 4); };
+    CB_CHECK_EQ(flags("physdevice"), 0x28000u);         // (other words for static and dynamic)
+    CB_CHECK_EQ(flags("virtdevice"), 0x38000u);
     bool is_refused = false;
     try {
         file("", {driver()});

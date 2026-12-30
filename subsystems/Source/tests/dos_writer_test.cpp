@@ -61,7 +61,7 @@ CB_TEST("source.dos_writer.a_com_file_builds_back_the_same_and_its_source_is_the
     CB_CHECK(r.linked);
     CB_CHECK_EQ(r.kind, "com");
     CB_CHECK_EQ(r.instructions, 1062u);
-    CB_CHECK_EQ(r.raw, 10u);
+    CB_CHECK_EQ(r.raw, 7u);
     CB_CHECK_EQ(r.data, 2809u);
     CB_CHECK_EQ(r.rounds, 1u);
     CB_CHECK(r.notes.empty());
@@ -82,7 +82,7 @@ CB_TEST("source.dos_writer.an_exepacked_program_is_laid_out_as_the_original_and_
     CB_CHECK(r.same);
     CB_CHECK_EQ(r.kind, "mz");
     CB_CHECK_EQ(r.instructions, 2098u);
-    CB_CHECK_EQ(r.raw, 17u);
+    CB_CHECK_EQ(r.raw, 13u);
     CB_CHECK_EQ(r.data, 7077u);
     CB_CHECK_EQ(r.functions.size(), 61u);
     // the file as the original has it: EXEPACKed again, behind the header's own data
@@ -262,7 +262,7 @@ CB_TEST("source.dos_writer.a_driver_with_a_vxd_is_put_together_as_the_original_i
     CB_CHECK_EQ(r.kind, "driver+vxd");
     CB_CHECK(asked == dir.path() / "vxd");
     CB_CHECK_EQ(r.instructions, 7136u);
-    CB_CHECK_EQ(r.raw, 128u);
+    CB_CHECK_EQ(r.raw, 65u);
     CB_CHECK_EQ(r.data, 38379u);
     CB_CHECK_EQ(r.parts.size(), 2u);
     CB_CHECK(r.parts[0].name == "drvspace" && r.parts[0].same && r.parts[1].name == "vxd");
@@ -347,7 +347,7 @@ CB_TEST("source.dos_writer.the_command_prints_what_was_done_and_exits_by_whether
     const std::vector<std::string> args = {"choice", "--out", fs::to_text(dir.path() / "o")};
     CB_CHECK_EQ(command(args, env, say), 0);
     CB_CHECK(std::ranges::any_of(lines, [](const std::string& l) {
-        return l == "choice.com: 1062 instructions, 10 (0%) written as bytes; 2809 bytes of data; 1 round; builds back THE SAME";
+        return l == "choice.com: 1062 instructions, 7 (0%) written as bytes; 2809 bytes of data; 1 round; builds back THE SAME";
     }));
     CB_CHECK(lines.back() == "  source: " + fs::to_text(dir.path() / "o" / "choice.asm"));
     // with no --out the folder is <state>/dos_source/<name>

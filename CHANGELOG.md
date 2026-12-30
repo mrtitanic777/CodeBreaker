@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Assembly source of DOS programs and drivers is written in words every assembler takes** (2026-12-30): `les di, dword ptr [si]`, `lods word ptr es:[si]`, `fmul st, st(5)`. The first had
+  no size, which no assembler takes, so such instructions were written as bytes. `DRVSPACE.BIN` has 65 instructions as bytes now, 128 before.
 - **`codebreaker nmake` works through a makefile** (2026-12-30), called as Microsoft's NMAKE is: macros, rules for file name extensions, `!IF` and the other directives,
   files written in the makefile, `TOOLS.INI`. The `cl`, `link`, `lib`, `implib`, `ml` and `rc` in it are CodeBreaker's own; `--target i86` makes them build for 16 bits.
 - **Converted Xbox 360 games: sound that got stuck, and games that waited for it** (2026-12-30). Two of a game's sound threads using the sound decoder at the same time could read a context half
@@ -39,7 +41,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   an array of another structure no longer stops the writing.
 - **`codebreaker ml`: an assembler of our own for the language of Microsoft's MASM 6** (2026-12-29), called as ML is (`ml /c /Fo a.obj a.asm`): macros, structures,
   `PROC` with arguments, `INVOKE`, `.IF`, 16 and 32 bits. `codebreaker cl` takes `.asm` files with it, where it needed Microsoft's program before, and module builds with
-  `CB_OWN_FRONT=1` use it in the place of Open Watcom's assembler, which is no longer part of CodeBreaker. It makes OMF objects, COFF objects with `/coff` and listings with `/Fl`; no CodeView yet.
+  `CB_OWN_FRONT=1` use it in the place of Open Watcom's assembler, which is no longer part of CodeBreaker. It makes OMF objects, COFF objects with `/coff`, listings with `/Fl` and CodeView records with `/Zi`.
   `/FPi` marks floating point instructions for the emulator's library, as ML does.
 - **Converted Xbox 360 games: most of the faults reported on GitHub are fixed** (2026-12-29, issues 4 to 8, 10 and 12 to 18). A game converted before has to be converted again for the first point.
   - Converting: `dcbz128` clears 128 bytes, not 32; `vmaddfp128` and `vnmsubfp128` mixed up two operands; a switch whose index is also kept elsewhere has its

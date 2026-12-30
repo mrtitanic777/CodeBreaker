@@ -103,6 +103,7 @@ struct Segment {
     std::vector<Fixup> fixups;
     struct Line {
         std::uint32_t at, line;
+        const std::string* file = nullptr;
     };
     std::vector<Line> lines;
     std::uint32_t line_seen = 0;
@@ -145,7 +146,9 @@ struct Symbol {
     std::string text;                       // Text
     std::shared_ptr<const Macro> macro;
     std::shared_ptr<const Type> prototype;  // of a procedure
+    int prototype_pass = 0;                 // when it was last said
     std::uint32_t parameter_bytes = 0, size = 0;    // of a procedure
+    std::uint32_t first_instruction = 0;    // ... behind what saves registers and makes room
     bool is_far_common = false;
     std::string second;                     // EXTERN a (b): the name taken when nobody has it
     int number = 0;                         // among the external names, from 1

@@ -348,6 +348,7 @@ constexpr std::pair<std::string_view, std::pair<int, int>> kPrefixes[] = {
 constexpr std::string_view kStrings[] = {"movs", "cmps", "stos", "lods", "scas", "ins", "outs", "xlat"};
 
 // Those whose memory operand has no size that matters.
+constexpr std::string_view kFarLoads[] = {"lds", "les", "lss", "lfs", "lgs"};
 constexpr std::string_view kSizeless[] = {"lea",  "lds",   "les",    "lss",     "lfs",   "lgs",    "lgdt",   "lidt",  "sgdt",   "sidt",  "bound",  "invlpg", "fldenv", "fstenv", "fnstenv",
                                           "fsave", "fnsave", "frstor", "fxsave", "fxrstor", "cmpxchg8b"};
 constexpr std::string_view kWordStatus[] = {"fldcw", "fstcw", "fnstcw", "fstsw", "fnstsw", "lldt", "ltr", "sldt", "str", "verr", "verw", "lmsw", "smsw"};
@@ -607,6 +608,11 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
         }
 
         // A place in memory.
+        if (!settings_.is_for_builds && v.type != nullptr && i == 1 && values[0].kind == Kind::Register && is_among(kFarLoads, std::string_view(name))) {
+            // (wasm takes any size here, and so do the builds)
+            if (v.type->kind == Type::Kind::Code) throw Fault{2070, name};
+            if (v.type->size != size_of_register(values[0].reg) + 2) throw Fault{2022, name};
+        }
         op.type = opf::MEMORY_ANY;
         std::uint32_t size = v.type != nullptr && !is_sizeless ? v.type->size : 0;
         if (size == 0 && !is_sizeless)      // MOV [BX], WORD PTR 5

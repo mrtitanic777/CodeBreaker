@@ -152,10 +152,11 @@ Expression* Parser::parse_test(bool jumps_when) {
     return e;
 }
 
-// What stands behind a label: there must be something.
+// What stands behind a label: there must be something, but for decompiled C.
 Statement* Parser::labelled() {
     if (!at(Mark::RightBrace)) return parse_statement();
-    expect(Mark::Semicolon);
+    if (unit_.target.is_rebuild) unit_.diagnostics.warning(peek().at, 2143, 1, "syntax error : missing ';' before '}'");
+    else expect(Mark::Semicolon);
     return make<Statement>(peek().at, StatementKind::Empty);
 }
 

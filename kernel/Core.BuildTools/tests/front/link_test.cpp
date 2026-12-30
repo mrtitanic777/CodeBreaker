@@ -177,7 +177,7 @@ CB_TEST("front_link.sections_have_the_attributes_they_are_given", [] {
         f.write("a.def", "LIBRARY a\n" + definitions);
         std::vector<std::string> all = {"/LD", "/Zl", "a.c", "a.def", "/link", "/entry:start"};
         all.insert(all.end(), more.begin(), more.end());
-        CB_CHECK_EQ(f.run(all), std::string("a.c\n"));
+        CB_CHECK_EQ(f.run(all), std::string("a.c\n   Creating library a.lib and object a.exp ...\n"));
         const std::string library = f.read("a.dll");
         return std::vector<std::uint32_t>{kind_of_section(library, ".text"), kind_of_section(library, ".data"), kind_of_section(library, ".shared")};
     };
@@ -911,6 +911,43 @@ CB_TEST("front_link.a_res_file_brings_its_resources_with_their_languages", [] {
 });
 
 // (measured with Visual C++ 1.52c)
+// (measured with LINK 2.50)
+// LINK 2.50 makes a library and an .exp file for every definition file, also when nothing is exported.
+CB_TEST("front_link.definitions_without_exports", [] {
+    const Folder f("no-exports");
+    f.write("a.c", "int f(void) { return 1; }\n");
+    f.write("a.def", "STACKSIZE 65536\n");
+    f.run({"/c", "/Zl", "a.c"}, 0, Bits::ThirtyTwo);
+    const auto run = link_c(Bits::ThirtyTwo, {"/nologo", "/machine:ix86", "/subsystem:console", "/entry:f", "/def:a.def", "a.obj"}, f.path);
+    CB_CHECK_EQ(run.out, "   Creating library a.lib and object a.exp ...\n");
+    CB_CHECK_EQ(run.exit_code, 0);
+    CB_CHECK(f.read("a.lib").starts_with("!<arch>\n"));
+    CB_CHECK(f.read("a.exp").find("a_EXPORTS") != std::string::npos);
+    // CL gives the program its first file's name, LINK takes that of the definitions.
+    f.write("b.def", "NAME other\n");
+    const std::string named = "a.exp : warning LNK4070: /OUT:other.EXE directive in .EXP differs from output filename \"a.exe\"; ignoring directive\n";
+    CB_CHECK_EQ(f.run({"/Zl", "a.c", "b.def", "/link", "/subsystem:console", "/entry:f"}), "a.c\n   Creating library a.lib and object a.exp ...\n" + named);
+    CB_CHECK(f.read("a.exe").starts_with("MZ"));
+});
+
+CB_TEST("front_link.a_dll_of_resources_only", [] {
+    const Folder f("resources-only");
+    rc::Options options;
+    options.is_32 = true;
+    const auto resources = rc::compile("1 RCDATA { \"abc\" }\n", "a.rc", options, [](const std::string&) { return std::optional<cb::Bytes>(); });
+    f.write("a.res", std::string(resources.res->begin(), resources.res->end()));
+    const std::string unsaid = "LINK : warning LNK4068: /MACHINE not specified; defaulting to IX86\n";
+    const auto run = link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "a.res"}, f.path);
+    CB_CHECK_EQ(run.out, unsaid);
+    CB_CHECK_EQ(run.exit_code, 0);
+    const std::string made = f.read("a.dll");
+    CB_CHECK(made.find(".rsrc") != std::string::npos);
+    CB_CHECK_EQ(number(made, number(made, 0x3C) + 0x28), std::size_t{0});           // no beginning
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/machine:ix86", "/dll", "/noentry", "a.res"}, f.path).out, std::string());
+    // /NOENTRY is for DLLs only.
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/noentry", "a.res"}, f.path).out, unsaid + "LINK : error LNK1561: entry point must be defined\n");
+});
+
 CB_TEST("front_link.far_data_of_more_than_64_kb_takes_several_segments", [] {
     const Folder f("huge");
     const auto segments = [&](const char* text) {
