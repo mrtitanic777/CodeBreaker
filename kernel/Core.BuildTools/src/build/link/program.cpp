@@ -45,7 +45,7 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
         asked(name).is_wanted = true;
     }
     for (const std::string& name : plan_.libraries)
-        if (!libraries.add(name) && plan_.is_like_link) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+        if (!libraries.add(name) && plan_.is_like_link) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
     for (std::size_t m = 0; m < modules_.size(); ++m) define(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
@@ -103,7 +103,7 @@ void Program::link_sections(Libraries& libraries) {
     for (const PlannedExport& e : plan_.exports)
         if (e.passed_on.empty()) want(e.internal);
     for (const std::string& name : plan_.libraries)
-        if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+        if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
     libraries_searched_ = libraries.all().size();
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
     resolve_in_turn(libraries);
@@ -120,7 +120,16 @@ std::string Program::key(const std::string& name) const { return plan_.is_case_e
 
 const Symbol* Program::symbol(const std::string& name) const {
     std::string mine = key(name);
-    for (auto other = aliases_.find(mine); other != aliases_.end() && !symbols_.contains(mine); other = aliases_.find(mine)) mine = key(other->second);
+    // (who asked before the alias was known has left the symbol there, without a place)
+    const auto is_there = [&] {
+        const auto at = symbols_.find(mine);
+        return at != symbols_.end() && !at->second.is_missing();
+    };
+    for (std::size_t steps = 0; steps <= aliases_.size() && !is_there(); ++steps) {     // (they may lead round in a circle)
+        const auto other = aliases_.find(mine);
+        if (other == aliases_.end()) break;
+        mine = key(other->second);
+    }
     const auto at = symbols_.find(mine);
     return at == symbols_.end() ? nullptr : &at->second;
 }
@@ -242,7 +251,7 @@ void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
     if (!plan_.uses_default_libraries) return;
     for (const std::string& name : modules_[m].libraries)
         if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && plan_.is_like_link_32)
-            throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+            throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
 }
 
 void Program::bring(ObjectModule module, std::size_t library, Libraries& libraries) {
@@ -274,7 +283,7 @@ bool Program::take_by_name(Libraries& libraries) {
         if (!s.is_missing() || s.may_be_common || (s.has_stand_in && !s.is_wanted) || (s.users.empty() && !s.is_wanted)) continue;
         for (std::size_t l = 0; l < libraries.all().size(); ++l) {
             const auto at = module_with(s.name, libraries.all()[l]);
-            if (!at) continue;
+            if (!at || !taken_.emplace(l, *at).second) continue;
             bring(libraries.all()[l].module(*at), l, libraries);
             has_taken = true;
             break;
