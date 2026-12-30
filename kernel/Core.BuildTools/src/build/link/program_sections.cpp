@@ -86,7 +86,7 @@ void Program::resolve_in_turn(Libraries& libraries) {
                 const Symbol& s = *asked_in_turn_[i];
                 if (!is_open(s)) continue;
                 const auto at = libraries.all()[l].find(s.name);
-                if (!at) continue;
+                if (!at || !taken_.emplace(l, *at).second) continue;
                 bring(libraries.all()[l].module(*at), l, libraries);
                 has_taken = true;
             }

@@ -30,7 +30,7 @@ namespace relocation {
 constexpr std::uint32_t kAbsolute = 0, kDir16 = 1, kRel16 = 2, kDir32 = 6, kDir32NoBase = 7, kSectionNumber = 0xA, kSection32 = 0xB, kRel32 = 0x14;
 }
 // What a weak external's record says: which names are looked for in the libraries before the other one is taken.
-constexpr std::uint32_t kNotInLibraries = 1;
+constexpr std::uint32_t kNotInLibraries = 1, kAlias = 3;
 // Of a symbol: it is a function.
 constexpr std::uint32_t kIsFunction = 0x20;
 
@@ -202,6 +202,10 @@ private:
         if (s.storage == storage::kWeak && s.section == section_number::kUndefined && s.more != 0) {
             const std::size_t more = symbols_ + (record + 1) * kSymbolSize, other = number(more, 4);
             if (other >= symbol_count_ || other == record) damaged();
+            if (number(more + 4, 4) == kAlias) {        // (another name for all modules, as OLDNAMES.LIB gives them)
+                module_.aliases.push_back({s.name, symbol(other).name});
+                return mine;
+            }
             const std::size_t stand_in = external(other);
             module_.externals[mine].otherwise = stand_in;
             module_.externals[mine].is_in_libraries = number(more + 4, 4) != kNotInLibraries;
@@ -373,6 +377,11 @@ ExportedName read_export(std::string_view text) {
 }  // namespace
 
 bool is_coff(ByteView file) { return file.size() >= kHeaderSize && number_at(file, 0, 2) == kI386; }
+
+bool is_coff_member(ByteView member) {
+    constexpr std::uint32_t kNoMachine = 0, kShortImport = 0xFFFF;
+    return is_coff(member) || (member.size() >= kHeaderSize && number_at(member, 0, 2) == kNoMachine && number_at(member, 2, 2) != kShortImport);
+}
 
 ObjectModule read_coff(ByteView file, const std::string& name) { return Reader(file, name).run(); }
 
