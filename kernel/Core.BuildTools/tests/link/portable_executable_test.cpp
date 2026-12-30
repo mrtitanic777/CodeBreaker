@@ -5,6 +5,7 @@
 
 #include "build/link/output.hpp"
 #include "core/testing.hpp"
+#include "small_coff.hpp"
 #include "small_objects.hpp"
 
 using namespace small_objects;
@@ -41,6 +42,24 @@ CB_TEST("link.pe.the_first_section_stands_behind_the_headers", [] {
         CB_CHECK(h.first - h.size < kPage);
     }
     CB_CHECK_EQ(heads(0x80, "short").first, kPage);
+});
+
+CB_TEST("link.pe.variables_of_each_thread", [] {
+    constexpr std::uint32_t kThreadData = 0x78 + 9 * 8;
+    CoffObject o;
+    const int code = o.section(".text", CoffObject::kCode, Bytes{0xB8, 0, 0, 0, 0, 0xC3}, 16);
+    o.section(".tls", CoffObject::kData, Bytes{1, 2, 3, 4}, 4);
+    const int variable = o.section(".tls$b", CoffObject::kData, Bytes{5, 6, 7, 8}, 4);
+    const int table = o.section(".rdata", CoffObject::kData, Bytes(24), 4);
+    o.symbol("start", code, 0);
+    o.symbol("__tls_used", table, 0);
+    o.refers(code, 1, o.symbol("_mine", variable, 0), CoffObject::kFromSection);
+    const auto made = linked("format windows nt option rdata, likelink32, start=start ", {o.done()});
+    const Bytes file = linking::portable_executable(*made.program, Bytes(0x80), {}, 0);
+    const std::uint32_t at = linking::number_at(file, 0x3C, 4);
+    CB_CHECK(linking::number_at(file, at + kThreadData, 4) != 0);
+    CB_CHECK_EQ(linking::number_at(file, at + kThreadData + 4, 4), 24u);
+    CB_CHECK(cb::as_text(file).find(std::string("\xB8\x04\0\0\0\xC3", 6)) != std::string_view::npos);
 });
 
 CB_TEST("link.pe.a_long_comment_stays_whole", [] {

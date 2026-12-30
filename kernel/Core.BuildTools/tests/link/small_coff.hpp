@@ -16,7 +16,7 @@ class CoffObject {
 public:
     static constexpr std::uint32_t kCode = 0x60000020, kData = 0xC0000040, kZeros = 0xC0000080, kApart = 0x1000, kForLinker = 0xA00;
     static constexpr std::uint8_t kExternal = 2, kStatic = 3;
-    static constexpr std::uint16_t kAddress = 6, kRelative = 0x14;
+    static constexpr std::uint16_t kAddress = 6, kFromSection = 0xB, kRelative = 0x14;
 
     // Its number, from 1 on. `alignment`: a power of two, up to 64.
     int section(std::string_view name, std::uint32_t flags, Bytes bytes, std::uint32_t alignment = 1) {
