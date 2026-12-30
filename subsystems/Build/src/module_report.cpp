@@ -38,6 +38,20 @@ std::string origins_of_code(const Built& b) {
     return out;
 }
 
+// What the compiler had against each function whose C it refused and that has the original's instructions, a line each.
+std::vector<std::string> refusals_of(const Built& b) {
+    constexpr std::size_t kNamed = 40, kLongest = 160;
+    std::vector<std::string> out;
+    std::size_t more = 0;
+    for (const auto& [name, why] : b.refused) {
+        if (!b.assembled.contains(name)) continue;
+        if (out.size() == kNamed) ++more;
+        else out.push_back(std::format("              the compiler refused {}: {}", name, why.substr(0, kLongest)));
+    }
+    if (more != 0) out.push_back(std::format("              and {} more", more));
+    return out;
+}
+
 // What the image lacks although it was linked, or the check of it, a line for each: a build without its data is no success, whatever its size and exports are.
 std::vector<std::string> lacks_of(const Built& b) {
     std::vector<std::string> out;
@@ -68,6 +82,7 @@ std::string Built::report() const {
                                   assembled_cleanups == 0 ? std::string()
                                                           : std::format(", {} of them the compiler's own pieces that clean up after a C++ exception", assembled_cleanups)));
     out.push_back(origins_of_code(*this));
+    std::ranges::move(refusals_of(*this), std::back_inserter(out));
     std::ranges::move(lacks_of(*this), std::back_inserter(out));
     if (!undefined.empty()) out.push_back("  undefined   " + text::join(undefined, ", ") + ": in none of the objects, and 0 in the image");
     if (!data_error.empty()) {
