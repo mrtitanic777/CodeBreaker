@@ -215,6 +215,13 @@ Semantics::Way Semantics::way_to_reference(Expression* e, QualifiedType to, bool
     if ((fits_directly || !path.path.empty()) && keeps(e->type.qualifiers, to.qualifiers)) {
         w.fit = fits_directly ? Fit::Exact : Fit::Standard;
         w.steps = path.path.empty() ? 0 : static_cast<int>(path.path.size()) - 1;
+        const Distance place = distance_of_place(e), wanted = unit_.target.of_data(distance_of_object(to));
+        if (unit_.target.is_16() && !to->is_function()) {
+            // (a near reference has no segment, and Microsoft makes no copy for it)
+            const bool is_place = is_lvalue || as<AssignExpression>(e) != nullptr;
+            if (is_place && wanted == Distance::Near && place != Distance::Near) return {};
+            w.makes_far = wanted != Distance::Near && place == Distance::Near;
+        }
         if (is_lvalue) return w;
         // (Microsoft lets a function change an object nobody has a name for)
         w.as_temporary = true;
@@ -228,6 +235,36 @@ Semantics::Way Semantics::way_to_reference(Expression* e, QualifiedType to, bool
     w = way_to_value(e, to.type, functions_too);
     w.as_temporary = true;
     return w;
+}
+
+// How far the object is that as_lvalue() finds: an assignment has the type of the value alone.
+Distance Semantics::distance_of_place(const Expression* e) const {
+    if (!e->is_lvalue) {
+        if (const auto* const a = as<AssignExpression>(e)) return distance_of_place(a->to);
+        if (const auto* const u = as<UnaryExpression>(e);
+            u != nullptr && (u->op == UnaryOperator::PreIncrement || u->op == UnaryOperator::PreDecrement))
+            return distance_of_place(u->operand);
+        if (const auto* const c = as<CastExpression>(e); c != nullptr && c->cast == CastKind::LvalueToValue)
+            return distance_of_place(c->operand);
+        if (const auto* const b = as<BinaryExpression>(e); b != nullptr && b->op == BinaryOperator::Comma)
+            return distance_of_place(b->right);
+        if (const auto* const c = as<ConditionalExpression>(e)) {
+            const Distance then = distance_of_place(c->then);
+            return then != Distance::Near ? then : distance_of_place(c->otherwise);
+        }
+    }
+    return unit_.target.of_data(distance_of_object(e->type));
+}
+
+QualifiedType Semantics::parameter_for(const FunctionDeclaration& f, std::size_t i, const Expression* argument) const {
+    const QualifiedType declared = f.function_type()->parameters[i];
+    const auto* const r = as<ReferenceType>(declared.type);
+    if (!unit_.target.is_16() || r == nullptr || !is_trivial(f) || !is_near_object(r->to) ||
+        distance_of_place(argument) == Distance::Near)
+        return declared;
+    QualifiedType far = r->to;
+    far.qualifiers.distance = Distance::Far;
+    return unit_.types.reference_to(far);
 }
 
 // What as_lvalue() can make a place again: a = b, ++a, (a, b), and t ? a : b of one type.

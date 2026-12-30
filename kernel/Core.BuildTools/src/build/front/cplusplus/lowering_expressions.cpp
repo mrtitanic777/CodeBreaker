@@ -590,7 +590,7 @@ void Lowering::keep_what_makes(const CallExpression& e, bool is_argument) {
 }
 
 Expression* Lowering::argument(Expression* e) {
-    if (e->is_lvalue) return c_.address(place(e)); // (for a reference)
+    if (e->is_lvalue || e->type->is_function()) return c_.address(place(e)); // (for a reference)
     if (!e->type->is_class()) return value(e);
     // An object of the function that is called, which destroys it.
     if (const auto* const c = as<CastExpression>(e); c != nullptr && c->cast == CastKind::LvalueToValue)

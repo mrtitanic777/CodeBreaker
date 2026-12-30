@@ -1,5 +1,6 @@
 // Tests of member functions for near and for far objects in 16 bits: what a near `this` cannot reach is refused, and
 // two functions may differ in that alone. The errors are those of cl 1.52c, but for what `delete` says (see there).
+#include "build/front/cplusplus/linker_names.hpp"
 #include "core/testing.hpp"
 #include "cplusplus_reading.hpp"
 
@@ -74,6 +75,56 @@ CB_TEST("front.cplusplus.far_objects.two_functions", [] {
     CB_CHECK_EQ(errors("struct D { int f() _near; int f(); };", "/AS"), "2535");
     CB_CHECK_EQ(errors("struct D { int f() _near; int f(); };", "/AL"), "");
     CB_CHECK_EQ(errors(kBoth + "int F::g() { return 3; }", "/AS"), "2511");
+});
+
+// A near reference has no segment. cl 1.52c takes a far object by value and an element of a far array all the same, and
+// loses the segment.
+CB_TEST("front.cplusplus.far_objects.near_references", [] {
+    const std::string own = "struct A { int k; A(const A&); A& operator=(const A&); };\n";
+    for (const char* const model : {"/AS", "/AM"}) {
+        CB_CHECK_EQ(errors("void g(const int&); void a(int _far* p) { g(*p); }", model), "2664");
+        CB_CHECK_EQ(errors("void g(int&); int _far v; void a() { g(v); }", model), "2664");
+        CB_CHECK_EQ(errors("void g(int&); void a(int _far* p) { g(*p = 3); }", model), "2664");
+        CB_CHECK_EQ(errors("void g(int&); void a(int _far* p) { g(p[3]); }", model), "2664");
+        CB_CHECK_EQ(errors("void a(int _far* p) { int& r = *p; r = 1; }", model), "2440");
+        CB_CHECK_EQ(errors("struct A { int k[3]; }; void g(A&); void a(A _far* p, A* n) { g(*p = *n); }", model),
+                    "2664");
+        CB_CHECK_EQ(
+            errors("struct A { int k; }; struct B : A {}; void g(const A&); void a(B _far* p) { g(*p); }", model),
+            "2664");
+        CB_CHECK_EQ(errors(own + "void a(A* n, A _far* p) { *n = *p; }", model), "2664");
+        CB_CHECK_EQ(errors(own + "void g(A); void a(A _far* p) { g(*p); }", model), "2664");
+        CB_CHECK_EQ(errors("void g(int&); void g(int _far&); void a(int _far* p, int* n) { g(*p); g(*n); }", model),
+                    "");
+        CB_CHECK_EQ(errors("void g(const long&); void g(void (&)()); void h(); void a() { g(5); g(h); }", model), "");
+    }
+    CB_CHECK_EQ(errors(own + "void g(const A&); void a(A _far* p, A* n) { g(*p); *n = *p; }", "/AL"), "");
+});
+
+// So it is with what lies in a segment that is named, and with what is counted from a far pointer.
+CB_TEST("front.cplusplus.far_objects.in_named_segments", [] {
+    const std::string there = "_based(_segname(\"MINE\")) ";
+    CB_CHECK_EQ(errors("int " + there + "v; void g(const int&); void a() { g(v); }", "/AM"), "2664");
+    CB_CHECK_EQ(errors("int " + there + "v; void g(const int _far&); void a() { g(v); }", "/AM"), "");
+    CB_CHECK_EQ(errors("struct A { int k; A(); }; A " + there + "v;", "/AM"), "2512");
+    CB_CHECK_EQ(errors("struct A { int k; void m(); }; A " + there + "v; void a() { v.m(); }", "/AM"), "2662");
+    CB_CHECK_EQ(errors("struct A { int k[3]; }; A " + there + "v; void a(A* p) { v = *p; *p = v; }", "/AM"), "");
+    CB_CHECK_EQ(errors("extern int _far* p; void g(int&); void a(int _based(p)* q) { g(*q); }", "/AM"), "2664");
+    CB_CHECK_EQ(errors("extern int* p; void g(int&); void a(int _based(p)* q) { g(*q); }", "/AM"), "");
+});
+
+CB_TEST("front.cplusplus.far_objects.names_in_named_segments", [] {
+    const auto name = [](const std::string& declared) {
+        Target t = Target::of_switches("/AM", Machine::Bits16);
+        t.version = 800;
+        t.language = Language::Cpp;
+        Reading r(declared, t);
+        const auto* const v = as<VariableDeclaration>(r.unit.file_scope->find(r.unit.arena.name("v")));
+        return v != nullptr ? LinkerNames(r.unit).of(*v) : std::string();
+    };
+    CB_CHECK_EQ(name("int _based(_segname(\"MINE\")) v;"), "?v@@3HE");
+    CB_CHECK_EQ(name("char _based(_segname(\"MINE\")) v[5];"), "?v@@3QEDE");
+    CB_CHECK_EQ(name("int _based(_segname(\"MINE\"))* v;"), "?v@@3PM7MINE@HM71");
 });
 
 } // namespace

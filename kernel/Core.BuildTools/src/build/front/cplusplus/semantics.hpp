@@ -143,6 +143,10 @@ private:
     // Where a function's `this` leads, and where an object is: Near or not. Far and huge are the same to a function.
     bool is_near_this(const FunctionDeclaration& f) const;
     bool is_near_object(QualifiedType type) const;
+    static Distance distance_of_object(QualifiedType type); // as it is written, or as its class is
+    Distance distance_of_place(const Expression* e) const;  // never Default
+    // The type of a parameter as such an argument takes it: what only copies bytes reads them from far memory too.
+    QualifiedType parameter_for(const FunctionDeclaration& f, std::size_t i, const Expression* argument) const;
     struct Candidate {
         FunctionDeclaration* function = nullptr;
         std::vector<Way> ways; // the object's, then the arguments'
