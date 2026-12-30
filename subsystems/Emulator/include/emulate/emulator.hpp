@@ -130,7 +130,7 @@ struct TraceOptions {
     std::function<bool(const native_trace::ImportName&)> uncounted;
     std::function<bool(const native_trace::ImportName&)> counted_by_call;   // stand-ins whose arguments `pad_count` counts, call by call
     std::optional<native_trace::GivenBack> given_back;   // what they give back through pointers to local variables
-    std::function<std::int64_t(const native_trace::ImportName&, std::int64_t argument)> fills;   // the structures they fill (native_trace::Options)
+    std::function<native_trace::Options::Filled(const native_trace::ImportName&, std::int64_t argument)> fills;   // the structures they fill (native_trace::Options)
     std::int64_t stub_cleanup = 0;
     ImportArgc argc;                                     // empty: the Tracer's default
     bool stub_ret_unique = false;                        // each stand-in returns its own marker
