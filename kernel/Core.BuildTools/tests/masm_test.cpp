@@ -397,6 +397,30 @@ CB_TEST("build_tools.the_assembler_pushes_as_much_as_is_said", [] {
     CB_CHECK_EQ(code("use32"), "6A05" "66680500" "6805000000" "6668FFFF" "68FFFFFFFF" "6AFF" "666A05" "6A05" "6AFF");
 });
 
+// (each asked of ML 6.13 and of wasm; what both refuse is refused in both ways of calling)
+CB_TEST("build_tools.the_assembler_counts_the_operands_of_strings_and_the_coprocessor", [] {
+    const Folder folder("counts");
+    const auto said = [&](std::string_view line, bool is_for_builds) {
+        fs::write_text(folder.at / "t.asm", "        .386\n        .387\nD       segment use16\nb       db 0\nw       dw 0\nD       ends\nT       segment use16\n        assume cs:T, ds:D\n        " + std::string(line) + "\nT       ends\n        end\n");
+        const tools::Run run = is_for_builds ? tools::assemble({"-zq", "-fo=t.obj", "t.asm"}, folder.at) : tools::assemble({"/nologo", "/c", "t.asm"}, folder.at);
+        const std::string output = run.out + run.err;
+        const std::size_t at = output.find(is_for_builds ? " E2" : " A2");
+        return run.exit_code == 0 ? std::string() : at == std::string::npos ? output : output.substr(at + 2, 4);
+    };
+    struct Case {
+        std::string_view line, as_ml, for_builds;
+    };
+    for (const Case& c : std::initializer_list<Case>{
+             {"lodsw ax, word ptr es:[si]", "2141", "2141"}, {"lods ax, word ptr es:[si]", "2008", "2008"}, {"lodsw word ptr es:[si]", "", ""}, {"lods word ptr es:[si]", "", ""}, {"stos ax", "2070", "2070"},
+             {"lodsw byte ptr [si]", "2070", ""}, {"movs word ptr es:[di]", "2008", "2008"}, {"movs byte ptr es:[di], word ptr [si]", "2070", ""}, {"rep movs w, w", "", ""}, {"ins byte ptr es:[di], ax", "2070", ""},
+             {"outs dx, byte ptr [si]", "", ""}, {"xlat ax", "2150", "2150"}, {"xlat es:[bx]", "", ""}, {"fmul st(5)", "2152", "2152"}, {"fadd st(1)", "2152", "2152"}, {"fdivr st", "2152", "2152"},
+             {"faddp st(1)", "2152", "2152"}, {"faddp", "2152", ""}, {"fadd", "", ""}, {"fadd st(1), st", "", ""}, {"fmulp st(1), st", "", ""}, {"fcom st(1)", "", ""}, {"fcom st, st(1)", "2152", "2152"},
+             {"fxch st, st(1)", "2152", "2152"}, {"fxch st(2)", "", ""}, {"fmul dword ptr [bx]", "", ""}}) {
+        CB_CHECK_EQ(std::string(c.line) + ": " + said(c.line, false), std::string(c.line) + ": " + std::string(c.as_ml));
+        CB_CHECK_EQ(std::string(c.line) + " (for builds): " + said(c.line, true), std::string(c.line) + " (for builds): " + std::string(c.for_builds));
+    }
+});
+
 // A source written for wasm: a negative number without a size is one of 32 bits, in 16-bit code too.
 CB_TEST("build_tools.the_assembler_for_builds_pushes_negative_numbers_as_wasm_does", [] {
     const Folder folder("pushes_for_builds");
