@@ -47,6 +47,7 @@ struct CombinedSegment {
     std::string name, class_name, group;                // `group` empty: it is in none
     std::vector<Part> parts;
     std::uint32_t alignment = 1, size = 0;
+    std::uint32_t next = 0;                             // where the next part may begin: an empty one moves it, and not the size (but LINK's)
     std::uint32_t stored = 0;                           // so much of it has bytes
     bool is_code = false, is_32 = false;
     SegmentTraits traits;
@@ -138,7 +139,8 @@ private:
     void bring(ObjectModule module, std::size_t library, Libraries& libraries);
     void take_wishes_of(std::size_t module);
     void take_libraries_of(std::size_t module, Libraries& libraries);
-    bool take_once(std::size_t library, Libraries& libraries);
+    std::optional<std::size_t> module_with(const std::string& name, const Library& library) const;
+    bool take_by_name(Libraries& libraries);
     bool take_wave(std::size_t library, Libraries& libraries);
     void resolve(Libraries& libraries);
     void take_stand_ins();
