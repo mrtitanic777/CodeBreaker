@@ -32,6 +32,12 @@ std::string_view to_text(CompareOp op) {
     return kNames[static_cast<std::size_t>(op)];
 }
 
+bool takes_numbers(std::string_view import) {
+    static constexpr std::string_view kNames[] = {"_ftol", "_CIacos", "_CIasin", "_CIatan", "_CIatan2", "_CIcos", "_CIcosh", "_CIexp",
+                                                  "_CIfmod", "_CIlog", "_CIlog10", "_CIpow", "_CIsin", "_CIsinh", "_CIsqrt", "_CItan", "_CItanh"};
+    return std::ranges::find(kNames, import) != std::end(kNames);
+}
+
 // ---- the cache -----------------------------------------------------------------------------------------------
 
 struct TraceCache::Impl {
@@ -188,6 +194,7 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
         };
     if (o.fills) r.fills = [this](std::int64_t place, std::int64_t argument) { return impl_->options.fills(impl_->name_at(place), argument); };
     if (o.counted_by_call) r.counted_by_call = [this](std::int64_t place) { return impl_->options.counted_by_call(impl_->name_at(place)); };
+    r.on_number_stack = [this](std::int64_t place) { return takes_numbers(impl_->name_at(place).name); };
     if (o.uncounted) r.uncounted = [this](std::int64_t place) { return impl_->options.uncounted(impl_->name_at(place)); };
     r.stub_cleanup = o.stub_cleanup;
     r.gov_n = o.governor->n;

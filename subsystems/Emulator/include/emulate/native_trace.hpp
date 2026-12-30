@@ -150,6 +150,10 @@ public:
     std::unique_ptr<Impl> impl_;
 };
 
+// Is the import one of the C library's routines that have their numbers on the coprocessor's stack (_ftol, _CIpow)? What was pushed before such a call is
+// for another: they take nothing off.
+bool takes_numbers(std::string_view import);
+
 // How many dwords the callee of a call into the pads takes off, by the address the call returns to and the pad's number; -1: not known.
 using PadCount = std::function<std::int64_t(std::uint64_t ret, std::int64_t pad)>;
 
