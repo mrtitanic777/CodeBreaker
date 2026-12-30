@@ -87,9 +87,7 @@ void Program::resolve_in_turn(Libraries& libraries) {
                 if (!is_open(s)) continue;
                 const auto at = libraries.all()[l].find(s.name);
                 if (!at) continue;
-                bring(libraries.all()[l].module(*at), libraries);
-                source_.resize(modules_.size(), 0);
-                source_.back() = l + 1;
+                bring(libraries.all()[l].module(*at), l, libraries);
                 has_taken = true;
             }
         }

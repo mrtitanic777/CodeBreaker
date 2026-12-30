@@ -377,15 +377,17 @@ std::uint32_t mark_of(std::string_view name) {
     return sum ^ end;
 }
 
-// Records one behind the other, each at a double word and none over the end of a page: a debugger reads them page by page.
+// Records one behind the other, each at a double word. In the tables of names none goes over the end of a page: a debugger reads them page by page.
 class Records {
 public:
+    explicit Records(bool has_pages) : has_pages_(has_pages) {}
     std::uint32_t put(Bytes r) {
         r.resize((r.size() + 3) / 4 * 4);
         write(r, 0, size_of(r) - 2, 2);
         constexpr std::size_t kPage = 0x1000;
+        constexpr std::size_t kEnd = 8;             // (so much stays free behind the last record of a page, as CVPACK has it)
         const std::size_t left = kPage - bytes_.size() % kPage;
-        if (r.size() > left) filler(left, 0);
+        if (has_pages_ && r.size() + kEnd > left) filler(left, 0);
         const std::uint32_t at = size_of(bytes_);
         add(bytes_, r);
         return at;
@@ -399,6 +401,7 @@ public:
     Bytes& bytes() { return bytes_; }
 
 private:
+    bool has_pages_;
     Bytes bytes_;
 };
 
@@ -473,7 +476,7 @@ private:
         if (at) by_address_.push_back({at->segment, {place, at->offset}});
     }
 
-    Records records_;
+    Records records_{true};
     std::set<Bytes> seen_;
     std::vector<Entry> by_name_;
     std::vector<std::pair<std::uint16_t, Entry>> by_address_;
@@ -616,12 +619,16 @@ private:
     void symbols_of(std::uint16_t module, const std::vector<Entry>& sections, const std::vector<std::uint16_t>& types) {
         std::vector<Bytes> records;
         std::vector<std::uint16_t> code;            // the segments with functions, in their order
-        int depth = 0;
+        int depth = 0, left_out = 0;                // (how deep it is in a function that is not in the program: another module has it as well)
         for (const Entry& e : sections) {
             if (e.kind != kSymbols) continue;
             for_each_record(without_signature(e.bytes), [&](View given) {
                 const std::uint16_t kind = word(given, 2);
                 if (kind == kSearch || kind == kSkip || kind == kAlign) return;
+                if (const auto at = address_of(given); left_out != 0 || (depth == 0 && begins(kind) && at && at->segment == 0)) {
+                    left_out += begins(kind) ? 1 : kind == kEnd ? -1 : 0;
+                    return;
+                }
                 Bytes r(given.begin(), given.end());
                 for (const std::size_t at : parts_of(r).types) {
                     const std::uint16_t type = word(r, at);
@@ -635,9 +642,9 @@ private:
                 records.push_back(std::move(r));
             });
         }
-        if (depth != 0) throw Unpackable("a block does not end");
+        if (depth != 0 || left_out != 0) throw Unpackable("a block does not end");
         if (records.empty()) return;
-        Records out;
+        Records out(false);
         add(out.bytes(), kSignature, 4);
         std::map<std::uint16_t, std::uint32_t> last;        // where the next function of a segment is to be written
         for (const std::uint16_t segment : code) {

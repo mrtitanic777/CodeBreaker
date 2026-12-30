@@ -74,7 +74,7 @@ void put_record(Bytes& to, std::uint8_t kind, std::string_view body) {
 Bytes zeros_before_code() {
     using namespace std::string_view_literals;
     Bytes out;
-    put_record(out, 0x80, "\5zeros"sv);
+    put_record(out, 0x80, "\1 "sv);                      // (a blank for a name: a debugger is not told of it)
     put_record(out, 0x96, "\0\5_TEXT\4CODE"sv);
     put_record(out, 0x98, "\x48\x10\0\2\3\1"sv);        // (of whole words, public)
     put_record(out, 0xA0, std::string("\1\0\0", 3) + std::string(16, '\0'));
@@ -127,6 +127,7 @@ public:
         std::optional<std::size_t> first_code;
         for (std::size_t i = 0; i < objects_.size(); ++i) {
             if (extension(objects_[i]).empty()) objects_[i] += ".obj";
+            if (lower_case(extension(objects_[i])) == ".lib") objects_[i] = place_of(objects_[i], folders);
             const auto bytes = read_(objects_[i]);
             if (!bytes) {
                 error(1093, objects_[i] + " : object file not found");

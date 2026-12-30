@@ -455,6 +455,33 @@ CB_TEST("emulate.emulator.registers_saved_before_an_import_are_not_given_to_it",
     }
 });
 
+CB_TEST("emulate.emulator.the_routines_with_their_numbers_on_the_coprocessor", [] {
+    for (const std::string_view name : {"_ftol", "_CIpow", "_CIatan2", "_CIsqrt"}) CB_CHECK(nt::takes_numbers(name));
+    for (const std::string_view name : {"ftol", "_ftol2", "_CItmainthing", "_CI", "_CIpow2", "pow", "Sleep", ""}) CB_CHECK(!nt::takes_numbers(name));
+});
+
+// _ftol has its number on the coprocessor's stack: what was pushed before it is for the next call.
+CB_TEST("emulate.emulator.a_routine_with_its_number_on_the_coprocessor_takes_nothing_off", [] {
+    Bytes code(0x200, 0xCC);
+    // push ebp / mov ebp,esp / push ebx / push 1 / call [the slot] / inc eax / pop ecx, ebx, ebp / ret
+    emu_place(code, 0, {0x55, 0x8B, 0xEC, 0x53, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x40, 0x59, 0x5B, 0x5D, 0xC3});
+    Modules mods;
+    Bytes module = emu_pe(kBase, code, kText, true);
+    const char name[] = "_ftol";
+    std::copy(name, name + sizeof name, module.begin() + 0x472);   // (where Sleep was)
+    fs::write_file(mods.main_path, module);
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    for (const std::optional<std::int64_t> known : {std::optional<std::int64_t>(), std::optional<std::int64_t>(0)}) {
+        o.argc = [&](const nt::ImportName&) { return known; };
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{0}}, o);
+        CB_CHECK(t.exit == Exit::Returned);
+        CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
+        CB_CHECK(t.saved_regs == kSavedSentinels);
+    }
+});
+
 // Unicorn resizes a table of its own at most every 100 ms: a jump back past address 0 crashed it when that happened in the middle of one.
 CB_TEST("emulate.emulator.a_jump_back_past_address_0_ends_the_run_whenever_it_comes", [] {
     Modules mods;
