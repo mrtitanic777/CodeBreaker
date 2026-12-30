@@ -187,9 +187,19 @@ CB_TEST("c_library.a_program_may_have_names_of_its_own", [] {
     }
 });
 
+// Nothing stays in the temporary folder.
+CB_TEST("c_library.nothing_stays_behind", [] {
+    if (!own_tools::available()) return;
+    const fs::ScopedTempDir place("cb-clib-test");
+    const std::string folder = fs::to_text(place.path());
+    const fs::ScopedEnv windows("TMP", folder), older("TEMP", folder), others("TMPDIR", folder);
+    CB_CHECK(!c_library::needed({}, {"_strlen"}, c_library::System::Win32).empty());
+    CB_CHECK(std::filesystem::is_empty(place.path()));
+});
+
 CB_TEST("c_library.a_program_with_names_of_its_own_links_and_runs", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    CB_CHECK_EQ(output_of(program("own_names"), "own_names"), "exit 0\n 0 [copied< 0>] 1 1aabcdf 2 3 3 98mine 1 47\n 1\n47 by stdio\n");
+    CB_CHECK_EQ(output_of(program("own_names"), "own_names"), "exit 0\n 0 [copied< 0>] 1 1aabcdf 2 3 3 98mine 1 47\n 1\n 1\n47 by stdio\n");
 });
 
 // What these write was recorded with Microsoft's library of Visual C++ 2.0.
@@ -213,7 +223,7 @@ still here
 
 CB_TEST("c_library.programs_do_as_with_microsofts", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams"}) {
+    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order"}) {
         const std::string expected = fs::read_text(testing::data_path("build/testdata/c_library") / (std::string(name) + ".expected"));
         CB_CHECK_EQ(output_of(program(name), name), expected);
     }
@@ -238,8 +248,8 @@ errors at once
 0.1000000000000000055511151 99999999999999991611392
 602 602
 0 -1 0 -1 1 0 -1 0
-1
-0
+0 1
+1 1 1 1 2.5 1 1 75 1 1 333.33333333333331 1 1 9007199254740994 1 
 )");
 });
 
