@@ -122,8 +122,11 @@ constexpr std::string_view kFirstRecord = "__except_list";   // the word at FS:0
 
 }  // namespace
 
-std::set<std::string> library_routines32_missing(std::span<const Bytes> objects) {
+std::set<std::string> library_routines32_missing(std::span<const Bytes> objects, std::span<const std::string> lines) {
     std::set<std::string> held, wanted;
+    constexpr std::string_view kImport = "import '";
+    for (const std::string& line : lines)
+        if (line.starts_with(kImport)) held.insert(line.substr(kImport.size(), line.find('\'', kImport.size()) - kImport.size()));
     for (const Bytes& object : objects) {
         auto [publics, externals] = formats::omf::names_of(object);
         held.merge(publics);

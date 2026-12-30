@@ -10,8 +10,9 @@
 
 namespace cb::build {
 
-// Those of the routines that these objects (OMF) call and none of them holds, with the ones they call themselves.
-std::set<std::string> library_routines32_missing(std::span<const Bytes> objects);
+// Those of the routines that these objects (OMF) call and none of them holds, with the ones they call themselves. One that a line of the link imports
+// (import 'NAME' ...) is the import's: the program has it from its own C library.
+std::set<std::string> library_routines32_missing(std::span<const Bytes> objects, std::span<const std::string> lines);
 
 // The assembly file with them, for CodeBreaker's assembler. With __global_unwind2 the program must have KERNEL32's RtlUnwind, as _RtlUnwind@16.
 std::string library_routines32_source(const std::set<std::string>& names);

@@ -1453,7 +1453,7 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
         std::vector<Bytes> made;
         for (const std::string& n : in.order)
             if (stems.contains(n)) made.push_back(object(outdir / (stems.at(n) + ".obj")));
-        if (const std::set<std::string> wanted = library_routines32_missing(made); !wanted.empty()) {
+        if (const std::set<std::string> wanted = library_routines32_missing(made, lines); !wanted.empty()) {
             fs::write_file(outdir / "library.obj", library_routines32_object(wanted));
             lines.push_back("file library.obj");
             if (const std::string unwinds = "import '_RtlUnwind@16' 'KERNEL32'.'RtlUnwind'"; wanted.contains("__global_unwind2") && seen.insert(unwinds).second) lines.push_back(unwinds);
