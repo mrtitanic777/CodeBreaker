@@ -175,6 +175,20 @@ CB_TEST("front_cplusplus.which_conversion_of_a_class_is_taken", [] {
     }
 });
 
+CB_TEST("front_cplusplus.a_union_without_a_name_is_a_variable", [] {
+    for (const int version : {800, 900, 1000}) {
+        CB_CHECK_EQ(numbers("static union { long a; int b; struct { char low, high; } parts; }; int* p = &b;\n"
+                            "int f() { a = 2; { union { long a; union { int c; char d; }; }; c = 1; a = d; } parts.low = 1; return b + ::b; }\n"
+                            "int g() { static union { int c; char d; }; return ++c; }", version), "");
+        CB_CHECK_EQ(numbers("union { long a; int b; }; int f() { return b; }", version), "2646");
+        CB_CHECK_EQ(numbers("int f() { extern union { long a; int b; }; return b; }", version), "2646");
+        CB_CHECK_EQ(numbers("int a; static union { long a; int b; };", version), "2371");
+        CB_CHECK_EQ(numbers("static struct { long a; int b; }; int f() { return b; }", version), "2065");
+    }
+    const std::string text = body("int f() { union { long a; int b; }; a = 2; return b; }", "f");
+    CB_CHECK(text.find(" a)") != std::string::npos && text.find(" b)") != std::string::npos);
+});
+
 CB_TEST("front_cplusplus.modifiers_begin_a_declarator", [] {
     CB_CHECK_EQ(
         numbers("int f(void (_cdecl*)(void)); int g(void (_far _pascal*)(void)); int s = sizeof(int (_cdecl*)(int));",

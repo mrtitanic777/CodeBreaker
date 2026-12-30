@@ -281,6 +281,8 @@ public:
 
     // template, namespace, using, extern "C": all of it.
     virtual bool external_declaration(Parser& p) = 0;
+    // `static union { ... };` at its ;: the variable whose members are names here; null: it is none.
+    virtual VariableDeclaration* nameless_union(Parser& p, const Specifiers& specifiers) = 0;
     // Behind struct, union or class: the name and what follows it, up to the last }.
     virtual QualifiedType record(Parser& p, ClassKey key, Position at, Specifiers& specifiers) = 0;
     // A type that begins with a name: A::B, List<int>, T, typename T::x. It takes nothing when it is none.

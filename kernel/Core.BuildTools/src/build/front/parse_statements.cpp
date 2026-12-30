@@ -117,7 +117,11 @@ Statement* Parser::parse_declaration_statement() {
     auto* out = make<DeclarationStatement>(peek().at);
     const Specifiers s = parse_specifiers();
     if (at(Mark::Semicolon)) {
-        Warnings(unit_).of_empty_declaration(s.type, s.defined, take().at);
+        if (VariableDeclaration* const v = cpp_ != nullptr ? cpp_->nameless_union(*this, s) : nullptr) {
+            out->declarations.push_back(v);
+            if (v->storage != Storage::Static) variables_.push_back(v);
+        } else Warnings(unit_).of_empty_declaration(s.type, s.defined, peek().at);
+        next();
         return out;
     }
     do {

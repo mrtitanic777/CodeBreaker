@@ -28,6 +28,7 @@ public:
         : unit_(unit), source_(std::move(source)), makes_c_(makes_c) {}
 
     bool external_declaration(Parser& p) override;
+    VariableDeclaration* nameless_union(Parser& p, const Specifiers& specifiers) override;
     QualifiedType record(Parser& p, ClassKey key, Position at, Specifiers& specifiers) override;
     QualifiedType named_type(Parser& p) override;
     bool starts_type(const Parser& p, std::size_t ahead) const override;
@@ -176,6 +177,7 @@ private:
     Scope* declared_from_ = nullptr; // where that is written
     // The scope of A for the first value of A::x, while the parser of C reads it.
     std::optional<Parser::InScope> in_first_value_;
+    int unions_ = 0; // without a name, that are variables
     int classes_ = 0; // begun and not ended
     int makings_ = 0; // of templates, one in the other
     struct Waiting {

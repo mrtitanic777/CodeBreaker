@@ -887,7 +887,11 @@ void Parser::parse_external_declaration() {
     if (cpp_ != nullptr && cpp_->external_declaration(*this)) return;
     const std::uint32_t start = at_;
     const Specifiers s = parse_specifiers();
-    if (at(Mark::Semicolon)) return Warnings(unit_).of_empty_declaration(s.type, s.defined, take().at);
+    if (at(Mark::Semicolon)) {
+        if (cpp_ == nullptr || cpp_->nameless_union(*this, s) == nullptr) Warnings(unit_).of_empty_declaration(s.type, s.defined, peek().at);
+        next();
+        return;
+    }
     for (bool is_first = true;; is_first = false) {
         Declarator d = parse_declarator(s, DeclaratorUse::Named);
         if (d.name == nullptr && d.special == SpecialMember::None) {

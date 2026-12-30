@@ -93,6 +93,9 @@ Expression* Cplusplus::named(Parser& p, const Found& found, Position at, bool is
         e->type = unit_.types.template_parameter(t);
         return e;
     }
+    if (const auto* const field = as<FieldDeclaration>(d))
+        if (VariableDeclaration* const whole = means.variable_of(field))
+            return means.member(p.expressions().reference(whole, at), d, class_of(whole->type), at, false);
     if (!ValueDeclaration::is(d->kind) && d->kind != DeclarationKind::Enumerator)
         return wrong(p, at, 2275, "'" + *d->name + "' : illegal use of this type as an expression");
     Expression* const e = p.expressions().reference(d, at);
@@ -276,7 +279,7 @@ Expression* Cplusplus::primary(Parser& p) {
     const Declaration* const d = found.declaration;
     const auto* const v = as<ValueDeclaration>(d);
     const bool is_plain_one = d == nullptr || d->kind == DeclarationKind::Enumerator ||
-                              (v != nullptr && as<ReferenceType>(v->type.type) == nullptr);
+                              (v != nullptr && v->kind != DeclarationKind::Field && as<ReferenceType>(v->type.type) == nullptr);
     return found.in == nullptr && is_plain_one ? nullptr : read_name(p);
 }
 
