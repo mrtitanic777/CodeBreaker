@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "build/codegen32/left_over.hpp"
 #include "build/codegen32/unit.hpp"
 
 namespace cb::build::codegen32 {
@@ -13,6 +14,7 @@ namespace cb::build::codegen32 {
 struct FramedCode {
     struct Place {
         int at = 0, size = 0;       // from EBP
+        LeftOver left_over;         // what a variable stands for that nothing gives a value
         bool parameter = false;
         Reg passed = kNoReg;        // the register it arrives in
         bool is_fixed = false;      // the run-time library knows where it is

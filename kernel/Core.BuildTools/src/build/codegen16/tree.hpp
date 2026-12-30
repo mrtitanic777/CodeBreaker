@@ -193,6 +193,8 @@ struct Local {
     int declared = 0;               // where its declaration stands among all others
     int block = 0;                  // the block it is declared in (Function::blocks)
     int offset = 0;                 // a parameter: its place after the return address
+    int left_in = -1;               // no parameter, and nothing gives it a value: the register whose content it stands for (codegen32/left_over.hpp)
+    bool left_by_call = false;      // ... as the call before leaves it
     int passed = -1;                // ... or the register it arrives in (Reg::AX, DX or BX; 4 bytes in DX:AX are AX); -1: the stack
     bool is_volatile = false;
     bool wants_register = false;    // of the register class

@@ -69,6 +69,10 @@ private:
             for (const Reg r : {EAX, ECX, EDX}) copy(now_[r], r);     // (assembly may begin with what arrives there)
         entry();
         for (const Ins& i : made_.code) instruction(i);
+        std::vector<LeftValue> left;
+        for (const auto& [part, k] : parts_)
+            if (const LeftOver& l = made_.places[static_cast<std::size_t>(part.first)].left_over; l.reg >= 0 && k.never_set) left.push_back({k.value, l});
+        take_left_over(u_, left);
         for (const Reg r : kHolding)
             if (made_.result & bit(r)) copy(r, now_[r]);
         Ins end;
@@ -210,7 +214,7 @@ private:
             const auto part = parts_.find({o->local, o->value});
             if (part == parts_.end() || part->second.value == kNoReg) continue;
             // What the C never sets is 0 where it is asked for: it would keep a register from the beginning of the function.
-            if (part->second.never_set) put(Mop::Mov, in(part->second.value), number(0));
+            if (part->second.never_set && made_.places[static_cast<std::size_t>(o->local)].left_over.reg < 0) put(Mop::Mov, in(part->second.value), number(0));
             *o = in(part->second.value);
         }
         each_register(i, [&](Reg& r) {
