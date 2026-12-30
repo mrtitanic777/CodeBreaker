@@ -22,6 +22,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Converted Xbox 360 games: shaders that write to memory** (2026-12-30, issue 12). Unreal Engine 3 moves its textures that way, and they came out scrambled. Every format is written; what
   a pixel shader writes is still left out, and said in the log. `render_path = host` in `console_settings.ini` can make games that use the 24-bit depth buffer a lot faster. A game converted
   before only has to be built again.
+- **Converted Xbox 360 games: smoother edges in a large window** (2026-12-30, issue 11). `Smooth edges when enlarged` in the F2 panel (`upscaler` in `console_settings.ini`, off by default)
+  enlarges the picture along its edges instead of evenly.
+- **Converted Xbox 360 games: less waiting for shaders, less work per frame** (2026-12-30, issues 8, 16 and 19). Shaders compiled in an earlier run are read by threads of their own and never
+  wait behind a compile; both shaders of a draw compile at the same time; a texture nothing wrote to is not compared again each frame (Ms. Pac-Man: 42 checks in 600 frames); and sampler
+  tables stay, where a full heap made the game wait for the graphics card.
 - **Converted Xbox 360 games: `XSessionArbitrationRegister` answers** (2026-12-30, issue 17): a match with ranking found random memory instead of its players.
 - **Converted Xbox 360 games: `GetFileInformationByHandle` and `SetThreadPriorityBoost` work** (2026-12-30).
 

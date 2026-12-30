@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <format>
 #include <map>
+#include <optional>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -209,7 +210,7 @@ public:
         if (automatic_) {
             // (the loader makes the heap in the segment as well)
             constexpr std::uint32_t kMost = 0xFFFD;
-            const std::uint32_t all = loaded(*automatic_).size - loaded(*automatic_).stack + p_.stack_size() + plan_.heap_size;
+            const std::uint32_t all = loaded(*automatic_).size - loaded(*automatic_).stack + p_.stack_size() + plan_.heap_size.value_or(0);
             if (all > kMost) throw Fault(fault::kTooMuchData, std::format("default data segment exceeds maximum size by {} bytes", all - kMost));
         }
         fill_segments();
@@ -309,7 +310,9 @@ private:
         case Fixup::Place::Offset16: return Source::Offset16;
         case Fixup::Place::Offset32: return Source::Offset32;
         case Fixup::Place::Far32: return Source::Far32;
-        case Fixup::Place::HighByte: break;
+        case Fixup::Place::HighByte:
+        case Fixup::Place::FromBase32:
+        case Fixup::Place::FromSection32: break;
         }
         throw Fault(fault::kNotSupported, "the loader of Windows cannot put in the high byte of an address");
     }
@@ -427,10 +430,15 @@ private:
         if (!plan_.is_like_link && std::abs(static_cast<std::int64_t>(target.offset) - at.offset) > kReach) return false;
         if (plan_.is_like_link && what == kCallFar) return write({kNop, kPushCs, kCallNear}, 2), true;
         if (what == kCallFar) {
-            if ((at.offset & 1) != 0) bytes[write({kPushCs, kCallNear, 0}, 1)] = kNop;
-            else write({kPushCs, kDs, kCallNear}, 2);
-            // (a nop before the call becomes part of it, as x86link has it)
-            if ((at.offset & 1) == 0 && at.offset >= 2 && bytes[at.offset - 2] == kNop) bytes[at.offset - 2] = kSs;
+            if ((at.offset & 1) != 0) {
+                const std::size_t rest = write({kPushCs, kCallNear, 0}, 1);
+                bytes[rest] = kNop;
+                last_nop_ = {at.loaded, static_cast<std::uint32_t>(rest)};
+                return true;
+            }
+            write({kPushCs, kDs, kCallNear}, 2);
+            // (the nop behind the call before becomes part of this one, as x86link has it; another byte 90h may be the end of an instruction)
+            if (last_nop_ && last_nop_->loaded == at.loaded && last_nop_->offset + 2 == at.offset) bytes[last_nop_->offset] = kSs;
             return true;
         }
         if (what == kJumpFar) {
@@ -549,9 +557,9 @@ private:
         put(h, static_cast<std::uint32_t>((is_library_ ? kLibrary : 0) | (plan_.has_no_application_type ? 0 : kUsesWindows) | (plan_.is_protected_mode_only ? kProtectedMode : 0) |
                                           (plan_.starts_each_instance ? kStartsEach : 0) | (!automatic_ ? 0 : automatic_data() == Plan::AutomaticData::One ? kSingleData : kMultipleData)), 2);
         put(h, automatic_ ? static_cast<std::uint32_t>(*automatic_ + 1) : 0, 2);
-        put(h, plan_.heap_size, 2);
+        put(h, plan_.heap_size.value_or(0), 2);
         put(h, p_.stack_size(), 2);
-        const auto start = start_address();
+        const auto start = p_.start();
         put(h, start ? start->offset : 0, 2);
         put(h, start ? static_cast<std::uint32_t>(start->loaded + 1) : 0, 2);
         put(h, 0, 2);
@@ -576,22 +584,6 @@ private:
         std::ranges::copy(h, out.begin() + static_cast<std::ptrdiff_t>(ne));
         if (!plan_.stub_as_it_is && !stub_.empty()) put_at(out, kNewHeader, static_cast<std::uint32_t>(ne), 4);
     }
-    std::optional<Location> start_address() const {
-        if (!plan_.start.empty()) {
-            const Symbol* const s = p_.symbol(plan_.start);
-            return s == nullptr ? std::nullopt : p_.location(*s);
-        }
-        for (std::size_t m = 0; m < p_.modules().size(); ++m) {
-            const auto& start = p_.modules()[m].start;
-            if (!start) continue;
-            std::optional<Location> at;
-            if (start->target.kind == Reference::Kind::Segment) at = p_.location(m, start->target.index, 0);
-            else if (start->target.kind == Reference::Kind::External) at = p_.location(p_.external(m, start->target.index));
-            if (at) at->offset += start->displacement;
-            return at;
-        }
-        return std::nullopt;
-    }
 
     const Program& p_;
     const Plan& plan_;
@@ -601,6 +593,7 @@ private:
     ResourceTable resources_;
     std::optional<std::size_t> automatic_;
     std::vector<Bytes> bytes_;                              // of the loaded segments
+    std::optional<Location> last_nop_;                      // behind the last far call that became a near one
     std::vector<RelocationList> relocations_;
     EntryTable entries_;
     std::vector<Export> exports_;

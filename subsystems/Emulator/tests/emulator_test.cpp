@@ -51,7 +51,9 @@ constexpr std::uint32_t kSleepSlot = kBase + 0x2050;       // the import address
 
 // The functions of the module, as offsets in its code section.
 constexpr std::uint32_t kAdd = 0x00, kSleepy = 0x20, kLoop = 0x50, kInvalid = 0x70, kClobber = 0x90, kReadMem = 0xB0, kCaller = 0x100,
-                        kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0, kLeft = 0xC8, kRemovedLater = 0x1E0, kPopped = 0x1F4, kBackward = 0x170;
+                        kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0, kLeft = 0xC8, kRemovedLater = 0x1E0, kPopped = 0x1F4, kBackward = 0x170, kPassedOn = 0xBC,
+                        kRoom = 0xD4, kGivenBehindRoom = 0xEB, kPoppedAtOnce = 0x10B,
+                        kLosesSaved = 0x14B, kRemovesTwice = 0x78, kReturnsWrong = 0x98;
 
 // The code section of the main module.
 Bytes emu_main_text() {
@@ -87,6 +89,20 @@ Bytes emu_main_text() {
     emu_place(t, kLeft, {0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0xC3});
     emu_place(t, kRemovedLater, {0x6A, 0x02, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8D, 0x44, 0x24, 0x08, 0x83, 0xC4, 0x08, 0xC3});
     emu_place(t, kPopped, {0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0xC3});
+    // jmp [Sleep slot], and a function that has room for variables, saves registers and calls it:
+    // push ebp / mov ebp,esp / sub esp,12 / push ebx, esi, edi / call / pop edi, esi, ebx / add esp,12 / pop ebp / ret
+    emu_place(t, kPassedOn, {0xFF, 0x25, 0x50, 0x20, 0x40, 0x00});
+    emu_place(t, kRoom, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C, 0x53, 0x56, 0x57, 0xE8, 0xDA, 0xFF, 0xFF, 0xFF, 0x5F, 0x5E, 0x5B, 0x83, 0xC4, 0x0C, 0x5D, 0xC3});
+    // ... / sub esp,4 / push ebx / push 1 / call [Sleep slot] / pop ebx / add esp,4 / ...: the 1 is given
+    emu_place(t, kGivenBehindRoom, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x04, 0x53, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x5B, 0x83, 0xC4, 0x04, 0x5D, 0xC3});
+    // ... / push 1 / call [Sleep slot] / pop ecx / inc eax / ...: the caller removes it
+    emu_place(t, kPoppedAtOnce, {0x55, 0x8B, 0xEC, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0x40, 0x5D, 0xC3});
+    // Three faulty ones. ... / push ebx / xor ebx,ebx / push 1 / call [Sleep slot] / pop ecx, ecx / ...: EBX is not given back
+    emu_place(t, kLosesSaved, {0x55, 0x8B, 0xEC, 0x53, 0x33, 0xDB, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0x59, 0x5D, 0xC3});
+    // ... / push 1 / call [Sleep slot] / pop ecx, ecx / ...: it removes more than it gave
+    emu_place(t, kRemovesTwice, {0x55, 0x8B, 0xEC, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0x59, 0x5D, 0xC3});
+    // ... / push 1 / call [Sleep slot] / pop ecx / pop ebp / ret 8: it takes off arguments that it has not
+    emu_place(t, kReturnsWrong, {0x55, 0x8B, 0xEC, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0x5D, 0xC2, 0x08, 0x00});
     // writes `xor eax,eax ; jz -46h` 10h bytes into the page at 0 and goes there: the jump is to FFFFFFCEh
     emu_place(t, kBackward, {0x55, 0x8B, 0xEC, 0xC7, 0x05, 0x10, 0x00, 0x00, 0x00, 0x31, 0xC0, 0x74, 0xBA, 0x6A, 0x10, 0xC3});
     return t;
@@ -415,6 +431,28 @@ CB_TEST("emulate.emulator.a_jump_back_past_address_0_ends_the_run_whenever_it_co
         CB_CHECK(t.exit == Exit::Faulted);
         CB_CHECK_EQ(t.fault, std::string("Invalid memory fetch (UC_ERR_FETCH_UNMAPPED)"));
         std::this_thread::sleep_for(std::chrono::milliseconds(110));
+    }
+});
+
+// Nothing says how many arguments the import takes: what was pushed is counted, but for the registers the function saves below its variables. What is
+// popped directly after the call is the caller's to remove.
+CB_TEST("emulate.emulator.what_an_import_was_given_when_nothing_says_it", [] {
+    Modules mods;
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    o.argc = [](const nt::ImportName&) { return std::optional<std::int64_t>(); };
+    for (const std::uint32_t function : {kRoom, kGivenBehindRoom, kPoppedAtOnce}) {
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, o);
+        CB_CHECK_EQ(t.func_off, function);
+        CB_CHECK(t.exit == Exit::Returned);
+        CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
+        CB_CHECK(t.saved_regs == kSavedSentinels);
+    }
+    for (const std::uint32_t function : {kLosesSaved, kRemovesTwice, kReturnsWrong}) {
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, o);
+        CB_CHECK_EQ(t.func_off, function);
+        CB_CHECK(t.exit != Exit::Returned || t.esp_delta.value_or(0) != 4u || t.saved_regs != kSavedSentinels);
     }
 });
 

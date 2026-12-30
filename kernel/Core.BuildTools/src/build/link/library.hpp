@@ -7,11 +7,15 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "build/link/object_module.hpp"
 
 namespace cb::build::linking {
+
+// A library's name as two of them are compared: without its folder and .lib, in small letters.
+std::string plain_library_name(std::string_view path);
 
 class Library {
 public:
@@ -25,13 +29,16 @@ public:
 
 private:
     void read_modules();
+    void read_archive();
     std::string key(const std::string& symbol) const;
 
     std::string name_;
     Bytes file_;
     bool is_case_exact_;
+    bool is_archive_ = false;                           // of COFF objects
     struct Extent {
         std::size_t begin = 0, end = 0;
+        std::string name;                               // in an archive
     };
     std::vector<Extent> modules_;
     std::map<std::string, std::size_t> defines_;        // by key()

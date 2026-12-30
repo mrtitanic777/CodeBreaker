@@ -395,6 +395,12 @@ CB_TEST("front.cplusplus.names.types_kept_for_exceptions_and_typeid", [] {
     CB_CHECK_EQ(type_descriptor_name(t, Visual20), "_.?AUT@@");
     CB_CHECK_EQ(type_descriptor_name(integer(), Visual40), "??_R0H@8");
     CB_CHECK_EQ(kept_type_name(t, Visual40), ".?AUT@@");
+    // An array or a function itself is marked, in a template's arguments too.
+    const TypeRef texts = make::array(to(character(), kConst), 3), number = function({integer()}, integer());
+    CB_CHECK_EQ(kept_type_name(texts, Visual40), ".$$BY02QAD");
+    CB_CHECK_EQ(type_descriptor_name(number, Visual40), "??_R0$$A6AHH@Z@8");
+    CB_CHECK_EQ(kept_type_name(to(number), Visual40), ".P6AHH@Z");
+    CB_CHECK_EQ(kept_type_name(make::named(Tag::Struct, {Part("V", {{number}})}), Visual40), ".?AU?$V@$$A6AHH@Z@@");
     CB_CHECK_EQ(catchable_type_name(t, 16, {}, Copying::Constructor, Visual40), "__CT??_R0?AUT@@@8T::T16");
     CB_CHECK_EQ(catchable_type_name(t, 16, {}, Copying::Constructor, Visual20), "__CT.?AUT@@T::T16");
     CB_CHECK_EQ(catchable_type_name(s2, 8, {.member = 0, .table = 12, .entry = 4}, Copying::Constructor, Visual40),

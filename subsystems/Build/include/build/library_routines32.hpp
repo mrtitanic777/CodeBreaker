@@ -6,6 +6,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/bytes.hpp"
@@ -31,5 +32,10 @@ void library_routines32_import_lines(const std::set<std::string>& names, std::ve
 std::string library_routines32_source(const std::set<std::string>& names, ObjectForm form = ObjectForm::Omf);
 // ... and assembled.
 Bytes library_routines32_object(const std::set<std::string>& names, ObjectForm form = ObjectForm::Omf);
+
+// For a link of Microsoft's objects of 32 bits that failed: those of the routines that the linker's messages name, with the ones they call themselves.
+std::set<std::string> library_routines32_named(std::string_view messages);
+// ... and routines as a library (.lib) with a member for each, to be searched behind all others.
+Bytes library_routines32_archive(const std::set<std::string>& names);
 
 }  // namespace cb::build
