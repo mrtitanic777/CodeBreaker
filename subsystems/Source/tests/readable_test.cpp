@@ -123,6 +123,22 @@ CB_TEST("source.readable.one_function", [] {
     CB_CHECK(source::readable::calls_hint(*m.sdk, kSample).starts_with("memory and windows: LocalAlloc, ShowWindow"));
 });
 
+// The words of 16-bit calls lie as on the stack: neither a function's own head, nor a call to one, nor a call with a word too many names anything, a number neither.
+CB_TEST("source.readable.words_that_do_not_line_up_name_nothing", [] {
+    Machine m;
+    translate::l2::Made stored("m", "");
+    stored.add("LZCOPY", "int4 __stdcall16far __export LZCOPY(a1,a2)\nint2 a1;\nint2 a2;\n{\n  return sub_7(a2,a1);\n}\n");
+    stored.add("COPYLZFILE", "int4 __stdcall16far __export COPYLZFILE(a1,a2)\nint2 a1;\nint2 a2;\n{\n  LZCOPY(a1,a2);\n  return 0;\n}\n");
+    stored.add("sub_9", "int2 __stdcall16near sub_9(a1,a2,a3)\nint2 a1;\nint2 a2;\nint2 a3;\n{\n  _lread(0xe,a1,a2,a3);\n  LZClose(a3);\n  return a1;\n}\n");
+    stored.add("sub_10", "int2 __stdcall16near sub_10(void)\n\n{\n  LocalAlloc(0x40,100);\n  return GlobalAlloc(0x100,0,0x42);\n}\n");
+    const auto pass = source::readable::make_pass(*m.sdk, stored, strings_at({}));
+    CB_CHECK(pass->function("LZCOPY").find("LZCOPY(a1,a2)") != std::string::npos);
+    CB_CHECK(pass->function("COPYLZFILE").find("  LZCOPY(a1,a2);") != std::string::npos);
+    CB_CHECK(pass->function("sub_9").find("_lread(0xe,a1,a2,hFile);") != std::string::npos);
+    CB_CHECK(pass->function("sub_10").find("GlobalAlloc(0x100,0,0x42);") != std::string::npos);
+    CB_CHECK(pass->function("sub_10").find("LocalAlloc(LMEM_ZEROINIT,100);") != std::string::npos);
+});
+
 CB_TEST("source.readable.comparisons_fields_and_strings", [] {
     Machine m;
     translate::l2::Made stored("m", "");

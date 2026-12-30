@@ -4,6 +4,7 @@
 #include <bit>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <set>
 #include <unordered_map>
 
@@ -517,15 +518,34 @@ std::optional<std::string> single_callee(const std::vector<std::string>& values)
     return *callee.begin();
 }
 
-// {placeholder: name} for one function's locals and parameters.
-std::map<std::string, std::string> local_names(const Sdk& sdk, std::string_view text) {
+// Whether argument k of `call` is parameter k of `prototype`. A 16-bit call may be written with a word for each half of a far pointer or a
+// long, and then in the order of the stack: its count differs, and no position says which parameter it is.
+bool lines_up(const Call& call, const Prototype& prototype) {
+    const std::size_t declared = prototype.parameters.size();
+    if (declared != 0 && prototype.parameters.back().type == "...") return call.args.size() + 1 >= declared;
+    return call.args.size() == declared;
+}
+
+// Whether `text` defines a function of 16-bit code (the convention in its head says so).
+bool is_16bit(std::string_view text) {
+    static const Regex convention(R"(\b__\w+16(?:near|far)\b)");
+    return convention.test(text.substr(0, text.find('{')));
+}
+
+// {placeholder: name} for one function's locals and parameters. `source_of` gives the text of a function of the same module, or null.
+std::map<std::string, std::string> local_names(const Sdk& sdk, std::string_view text,
+                                               const std::function<const std::string*(const std::string&)>& source_of) {
     std::set<std::string> used;
     const std::vector<Word> words = words_of(text);
     for (const Word& w : words) used.emplace(w.text);
     std::map<std::string, std::set<std::string>> as_param;   // var -> the parameter names it is passed as
+    const std::size_t body = text.find('{');
     for (const Call& call : calls(text)) {
+        if (body != std::string_view::npos && call.start < body) continue;   // the function's own head
         const Prototype* p = sdk.prototype(call.function);
-        if (!p) continue;
+        if (!p || !lines_up(call, *p)) continue;
+        const std::string* own = source_of(call.function);
+        if (own && is_16bit(*own)) continue;   // (its parameters are numbered as they lie on the stack)
         for (std::size_t k = 0; k < call.args.size(); ++k) {
             const auto m = bare_name_form().search(text::trim(call.args[k]));
             if (!m) continue;
@@ -623,7 +643,7 @@ std::map<std::string, std::string> struct_vars(const Sdk& sdk, std::string_view 
     std::map<std::string, std::set<std::optional<std::string>>> seen;
     for (const Call& call : calls(text)) {
         const Prototype* p = sdk.prototype(call.function);
-        if (!p) continue;
+        if (!p || !lines_up(call, *p)) continue;
         for (std::size_t k = 0; k < call.args.size(); ++k) {
             const auto m = bare_name_form().search(call.args[k]);
             if (!m || k >= p->parameters.size()) continue;
@@ -650,7 +670,7 @@ public:
         const std::string* source = texts_.find(name);
         if (!source) throw NotFoundError(stdfs::path(name), 2, "no such function in the module");
         std::string text = constants_in(*source);
-        std::map<std::string, std::string> names = local_names(sdk_, text);
+        std::map<std::string, std::string> names = local_names(sdk_, text, [this](const std::string& called) { return texts_.find(called); });
         for (const auto& [from, to] : globals_) names[from] = to;
         text = rename_words(text, names);
         text = compared_in(std::move(text));
@@ -784,7 +804,7 @@ private:
         std::vector<std::pair<std::string, std::set<std::pair<std::string, std::string>>>> families_used;   // var -> (function, parameter); first met first
         for (const Call& call : calls(text)) {
             const Prototype* p = sdk_.prototype(call.function);
-            if (!p) continue;
+            if (!p || !lines_up(call, *p)) continue;
             for (std::size_t k = 0; k < call.args.size(); ++k) {
                 const auto m = bare_name_form().search(call.args[k]);
                 if (!m || k >= p->parameters.size()) continue;
@@ -859,7 +879,7 @@ private:
         std::vector<std::pair<std::size_t, std::string>> edits;   // where, what is put there
         for (const Call& call : calls(text)) {
             const Prototype* p = sdk_.prototype(call.function);
-            if (!p) continue;
+            if (!p || !lines_up(call, *p)) continue;
             std::size_t pos = call.start;
             std::optional<std::size_t> format_at;
             std::string format;
@@ -963,7 +983,7 @@ private:
         std::vector<Edit> edits;
         for (const Call& call : calls(text)) {
             const Prototype* p = sdk_.prototype(call.function);
-            if (!p) continue;
+            if (!p || !lines_up(call, *p)) continue;
             std::size_t pos = call.start;
             for (std::size_t k = 0; k < call.args.size(); ++k) {
                 const std::string& arg = call.args[k];
