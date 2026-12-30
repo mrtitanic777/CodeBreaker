@@ -28,6 +28,8 @@ public:
     std::size_t size() const { return modules_.size(); }
     // The number of the module that has the name; the numbers are in the order of the file.
     std::optional<std::size_t> find(const std::string& symbol) const;
+    // The same for a function that the module does not have itself, but says to be in a DLL.
+    std::optional<std::size_t> find_import(const std::string& symbol) const;
     ObjectModule module(std::size_t number) const;
     // Which modules this one needs, as the library's extended dictionary says it. It does not know all of them, and not every library has one.
     std::vector<std::size_t> needs(std::size_t number) const;
@@ -49,6 +51,7 @@ private:
     std::vector<Extent> modules_;
     std::vector<std::vector<std::size_t>> needs_;       // by module; empty: there is no extended dictionary
     std::map<std::string, std::size_t> defines_;        // by key()
+    std::map<std::string, std::size_t> imports_;        // those of defines_ that are in DLLs
 };
 
 // The libraries of a link, in the order in which they are searched.
