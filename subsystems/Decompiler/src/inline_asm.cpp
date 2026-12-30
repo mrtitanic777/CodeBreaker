@@ -149,9 +149,10 @@ std::string operands_text(const Instruction& i) {
         else s.erase(*at, 4);
     }
     if (i.op_str.starts_with("st(") && i.op_str.find(',') == std::string::npos) {
-        for (const std::string_view two : {"fadd", "fmul", "fsub", "fsubr", "fdiv", "fdivr"}) {
-            if (i.mnemonic == two) s.insert(0, "st, ");   // (these take both registers)
-        }
+        static constexpr std::array<std::string_view, 6> kInto = {"fadd", "fmul", "fsub", "fsubr", "fdiv", "fdivr"};   // (these take both registers)
+        static constexpr std::array<std::string_view, 6> kPopping = {"faddp", "fmulp", "fsubp", "fsubrp", "fdivp", "fdivrp"};
+        if (std::ranges::find(kInto, i.mnemonic) != kInto.end()) s.insert(0, "st, ");
+        if (std::ranges::find(kPopping, i.mnemonic) != kPopping.end()) s += ", st";
     }
     // a direct memory operand: the module's data (DS: the inline assembler takes [n] for an immediate)
     for (const Operand& op : i.operands) {

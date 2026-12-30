@@ -155,8 +155,9 @@ CB_TEST("decompile.inline_asm.operands", [] {
                 "        movs byte ptr es:[di], byte ptr ss:[si]\n        lods byte ptr cs:[si]\n        repe cmps word ptr es:[si], word ptr es:[di]\n"
                 "        stosw\n        lodsw\n  }\n}");
     // the floating instructions: no bare `ptr`, and both registers
-    CB_CHECK_EQ(say({kPro + "d927" + "d8cd" + "dccd" + kEpi}),
-                "int2 __near __cdecl f()\n{\n  _asm {\n        fldenv [bx]\n        fmul st, st(5)\n        fmul st(5), st(0)\n  }\n}");
+    CB_CHECK_EQ(say({kPro + "d927" + "d8cd" + "dccd" + "dec1" + "dee2" + kEpi}),
+                "int2 __near __cdecl f()\n{\n  _asm {\n        fldenv [bx]\n        fmul st, st(5)\n        fmul st(5), st(0)\n"
+                "        faddp st(1), st\n        fsubrp st(2), st\n  }\n}");
     // `les`/`lds` take `dword ptr`; a direct memory operand is the module's data, ds:[n]
     CB_CHECK_EQ(say({kPro + "c41fc57704c43e0a00" + kEpi}),
                 "int2 __near __cdecl f()\n{\n  _asm {\n        les bx, dword ptr [bx]\n        lds si, dword ptr [bx + 4]\n"
