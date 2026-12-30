@@ -522,6 +522,7 @@ Not CodeBreaker's: it reads them to find things.
 | `LIB` | list | Folders of libraries the Microsoft linker searches (CodeBreaker adds to it for the programs it builds) |
 | `LINK` | text | Options the Microsoft linker reads from the environment (`codebreaker link` reads them too, as `codebreaker cl` reads those of CL) |
 | `LOCALAPPDATA` | path | The user's local application data folder (Windows) |
+| `ML` | text | Options `codebreaker ml` reads from the environment, as Microsoft's assembler does |
 | `PATH` | list | Where programs are found (CodeBreaker also puts toolchain folders in front for the programs it runs) |
 | `PATHEXT` | list | The file extensions that make a file a program (Windows) |
 | `PROCESSOR_ARCHITEW6432` | text | The computer's own processor, seen from a 32-bit program on 64-bit Windows |

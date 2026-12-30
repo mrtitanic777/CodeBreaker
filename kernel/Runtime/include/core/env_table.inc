@@ -304,6 +304,7 @@
 {"WATCOM", P, Y, "The Open Watcom folder the Open Watcom tools themselves read (a capture records it; CodeBreaker sets it for the tools it runs)"},
 {"CL", T, Y, "Options cl.exe reads from the environment (passed on to the compiler CodeBreaker runs)"},
 {"LINK", T, Y, "Options the Microsoft linker reads from the environment (`codebreaker link` reads them too, as `codebreaker cl` reads those of CL)"},
+{"ML", T, Y, "Options `codebreaker ml` reads from the environment, as Microsoft's assembler does"},
 {"WCC", T, Y, "Options the Open Watcom 16-bit C compiler reads from the environment"},
 {"WCC386", T, Y, "Options the Open Watcom 32-bit C compiler reads from the environment"},
 {"FORCE", T, Y, "The Open Watcom compiler's FORCE variable (a file to include first)"},

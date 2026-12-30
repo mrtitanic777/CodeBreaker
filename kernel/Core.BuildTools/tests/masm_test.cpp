@@ -339,6 +339,19 @@ CB_TEST("build_tools.the_assembler_pushes_as_much_as_is_said", [] {
     CB_CHECK_EQ(code("use32"), "6A05" "66680500" "6805000000" "6668FFFF" "68FFFFFFFF" "6AFF" "666A05" "6A05" "6AFF");
 });
 
+// A source written for wasm: a negative number without a size is one of 32 bits, in 16-bit code too.
+CB_TEST("build_tools.the_assembler_for_builds_pushes_negative_numbers_as_wasm_does", [] {
+    const Folder folder("pushes_for_builds");
+    const auto code = [&](std::string_view processor) {
+        fs::write_text(folder.at / "t.asm", "        " + std::string(processor) + "\nT       segment use16\n        push    -1\n        push    -300\n        push    word ptr -1\n        pushw   -1\n        push    0FFFFh\n        push    5\nT       ends\n        end\n");
+        CB_CHECK_EQ(tools::assemble({"-zq", "-fo=t.obj", "t.asm"}, folder.at).exit_code, 0);
+        const Bytes bytes = fs::read_file(folder.at / "t.obj");
+        return code_of(std::string(bytes.begin(), bytes.end()));
+    };
+    CB_CHECK_EQ(code(".386"), "666AFF" "6668D4FEFFFF" "68FFFF" "6AFF" "6AFF" "6A05");
+    CB_CHECK_EQ(code(".286"), "6AFF" "68D4FE" "68FFFF" "6AFF" "6AFF" "6A05");
+});
+
 // Many runs at once, some with errors between them: each writes what the first, alone, wrote.
 CB_TEST("build_tools.assemblers_at_the_same_time_write_what_one_alone_writes", [] {
     const Folder folder("same");

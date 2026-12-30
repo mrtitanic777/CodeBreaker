@@ -597,7 +597,8 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
                 else if (v.has_own_type && v.type != nullptr) op.type |= size_flag(v.type->size) | opf::STRICT_;
                 if (name == "push") {
                     std::uint32_t width = pushed;
-                    if (width == 0 && !wide && !v.has_own_type && (v.number > 0xFFFF || v.number < -0x8000) && cpu_ >= 3) width = 4;
+                    // (wasm takes any negative number for one of 32 bits: sources written for it mean that)
+                    if (width == 0 && !wide && !v.has_own_type && (v.number > 0xFFFF || v.number < (settings_.is_for_builds ? 0 : -0x8000)) && cpu_ >= 3) width = 4;
                     if (width != 0) op.type |= size_flag(width);
                 }
             }
