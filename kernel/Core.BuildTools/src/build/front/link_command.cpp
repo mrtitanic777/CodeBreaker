@@ -115,7 +115,7 @@ public:
         const std::string start = entry();
         d.push_back("disable 1171");       // (a function of the library that its import library also has)
         const bool is_first = command_.target.version < 1000;     // (the numbers of LINK 2.50, Visual C++ 2.0's; 4.0's was not there to be asked)
-        if (version_.empty()) version_ = subsystem_ == "posix" ? "19.90" : is_first ? "3.10" : "4.0";
+        if (version_.empty()) version_ = subsystem_ == "posix" ? "19.90" : is_first && subsystem_ == "native" ? "1.0" : is_first ? "3.10" : "4.0";
         d.push_back("runtime " + subsystem_ + "=" + version_);
         if (is_first) d.push_back("option osversion=1.0, linkversion=2.50");
         d.push_back("option heapsize=0x100000");
@@ -541,11 +541,16 @@ private:
             } else if (part == "exports") {
                 put_export(l);
             } else if (part == "name" || part == "library") {
+                const char* const ending = is_library_ ? ".dll" : ".exe";       // (as /DLL was given or not)
                 if (part == "library") is_library_ = true;
                 for (const std::string& w : l) {
                     if (is_driver_) continue;
-                    if (lower_case(w).starts_with("base=")) base_ = number_of(std::string_view(w).substr(5));
-                    else option("modname=" + in_marks(extension(w).empty() ? w + (part == "library" ? ".dll" : ".EXE") : w));
+                    if (lower_case(w).starts_with("base=")) {
+                        base_ = number_of(std::string_view(w).substr(5));
+                        continue;
+                    }
+                    names_module_ = true;
+                    if (part == "library" && extension(w).empty()) usual_ending_ = ending;
                 }
             } else if (part == "stacksize" || part == "heapsize") {
                 sizes(part == "stacksize" ? "stack" : "heapsize", part == "stacksize" ? "stack" : "heap", l.size() > 1 ? l[0] + "," + l[1] : l[0]);
@@ -605,6 +610,9 @@ private:
     // The program's name, and those beside it.
     void names() {
         std::string name = !program_.empty() ? program_ : command_.link.program;
+        // (LIBRARY without an ending: that of the program's file, whatever it is; NAME without one: .EXE)
+        if (!usual_ending_.empty()) out_.exports.dll = base_name(out_.exports.dll) + (extension(name).empty() ? usual_ending_ : std::string(extension(name)));
+        if (names_module_) option("modname=" + in_marks(out_.exports.dll));
         const char* const ending = is_library_ ? ".dll" : ".exe";
         const std::string& said = out_.exports.dll;            // (in the definitions or in the .exp file)
         const auto file_of = [](const std::string& path) { return lower_case(std::string_view(path).substr(path.find_last_of("/\\:") + 1)); };
@@ -691,6 +699,8 @@ private:
     std::optional<bool> leaves_out_;                // what nothing refers to; /DEBUG and /INCREMENTAL:YES keep it unless /OPT:REF is said
     bool is_incremental_ = false;
     bool is_debugged_ = false, has_code_view_ = true, takes_two_ = false;
+    std::string usual_ending_;               // of the name that LIBRARY gives without one
+    bool names_module_ = false;              // the definitions say the program's name
     bool is_library_ = false, has_entry_ = true, has_exports_ = false;
     bool is_driver_ = false;
     std::string driver_kind_ = " static";           // nothing: a device of Windows 3.x (/EXETYPE:DEV386)

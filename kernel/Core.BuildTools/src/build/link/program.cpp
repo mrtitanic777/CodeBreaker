@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <iterator>
 #include <numeric>
 #include <utility>
 
 #include "build/link/fault.hpp"
+#include "build/link/import_module.hpp"
 #include "build/link/table_of_link.hpp"
 
 namespace cb::build::linking {
@@ -33,6 +35,10 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
         s.import = &i;
     }
     for (const Alias& a : plan_.aliases) define(a);
+    if (plan_.is_like_link_32) {
+        link_sections(libraries);
+        return;
+    }
     std::vector<std::string> wanted = plan_.wanted;
     if (!plan_.start.empty()) wanted.push_back(plan_.start);
     for (const PlannedExport& e : plan_.exports) wanted.push_back(e.internal);
@@ -49,9 +55,32 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
     take_stand_ins();
     if (plan_.leaves_out_functions) leave_out_unused();
     make_commons();
+    if (is_flat()) make_imports();
     combine();
     put_in_order();
     load();
+}
+
+// The same for objects with sections, in the order of LINK 2.50.
+void Program::link_sections(Libraries& libraries) {
+    for (std::size_t m = 0; m < modules_.size(); ++m) define(m);
+    for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
+    name_exports();
+    for (std::size_t m = 0; m < modules_.size(); ++m) take_wishes_of(m);
+    const auto want = [&](const std::string& name) { asked(name).is_wanted = true; };
+    if (!plan_.start.empty()) want(plan_.start);
+    for (const std::string& name : plan_.wanted) want(name);
+    for (const PlannedExport& e : plan_.exports)
+        if (e.passed_on.empty()) want(e.internal);
+    for (const std::string& name : plan_.libraries)
+        if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+    for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
+    resolve_in_turn(libraries);
+    take_stand_ins();
+    doubles_ = left_out_;
+    make_common_section();
+    if (plan_.leaves_out_functions && !commons_) leave_out_unreached();
+    make_sections();
 }
 
 std::string Program::key(const std::string& name) const { return plan_.is_case_exact ? name : upper(name); }
@@ -70,13 +99,18 @@ void Program::define(std::size_t m) {
         Symbol& s = symbols_[key(p.name)];
         if (s.place) {
             const auto apart = [&](const Symbol::Place& at) { return at.segment && modules_[at.module].segments[*at.segment].apart; };
-            if (p.segment && module.segments[*p.segment].apart && module.segments[*p.segment].apart->choice != Apart::Choice::Only) {
+            const auto& mine = p.segment ? module.segments[*p.segment].apart : std::optional<Apart>();
+            // (the jump to a DLL's function: the program has one of that name of its own)
+            const bool is_jump = plan_.is_like_link_32 && mine && std::ranges::any_of(module.publics, [&](const PublicName& n) { return n.name == "__imp_" + p.name; });
+            const bool are_two_only = plan_.is_like_link_32 && !is_jump && mine && mine->choice == Apart::Choice::Only;
+            const bool is_larger = mine && mine->choice == Apart::Choice::Largest && apart(*s.place) && modules_[s.place->module].segments[*s.place->segment].size < module.segments[*p.segment].size;
+            if (mine && (mine->choice != Apart::Choice::Only || is_jump) && !is_larger) {
                 left_out_.emplace(m, *p.segment);               // (the first one is kept)
-            } else if (apart(*s.place) && s.place->module != m) {
+            } else if (apart(*s.place) && s.place->module != m && !are_two_only) {
                 left_out_.emplace(s.place->module, *s.place->segment);      // (one that stands with others goes before)
                 s.place = Symbol::Place{m, p.segment, p.offset};
             } else {
-                say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("file {}: redefinition of {} ignored", module.called(), p.name));
+                say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("file {}: redefinition of {}{} ignored", module.called(), p.name, plan_.names_first_definition ? " by " + modules_[s.place->module].called() : ""));
             }
             continue;
         }
@@ -119,7 +153,10 @@ Symbol& Program::asked(const std::string& name) {
         mine = key(as);
     }
     Symbol& s = symbols_[mine];
-    if (s.name.empty()) s.name = as;
+    if (s.name.empty()) {
+        s.name = as;
+        asked_in_turn_.push_back(&s);
+    }
     return s;
 }
 
@@ -132,6 +169,12 @@ void Program::ask(std::size_t m) {
         externals_[m].push_back(local_.back().get());
     };
     for (const ExternalName& e : module.externals) {
+        if (e.is_section) {
+            local_.push_back(std::make_unique<Symbol>(Symbol{.name = e.name, .place = std::nullopt, .import = nullptr, .users = {m}}));
+            externals_[m].push_back(local_.back().get());
+            asked_sections_.emplace_back(m, local_.back().get());
+            continue;
+        }
         if (e.is_local) {
             const auto own = std::ranges::find_if(module.publics, [&](const PublicName& p) { return p.is_local && p.name == e.name; });
             if (own == module.publics.end()) throw Fault(fault::kUndefined, std::format("{} is an undefined reference", e.name));
@@ -147,14 +190,27 @@ void Program::ask(std::size_t m) {
         Symbol& s = asked(e.name);
         if (s.users.empty() || s.users.back() != m) s.users.push_back(m);
         s.may_be_common |= e.common_size.has_value();
-        s.has_stand_in |= e.otherwise.has_value();
+        s.has_stand_in |= e.otherwise.has_value() && !e.is_in_libraries;
         externals_[m].push_back(&s);
     }
 }
 
+// What an object itself says of names: those that are to be there, and those that it gives to others.
+void Program::take_wishes_of(std::size_t m) {
+    for (const std::string& name : modules_[m].wanted) asked(name).is_wanted = true;
+    if (plan_.start.empty() && !modules_[m].entry.empty()) {
+        plan_.start = "_" + modules_[m].entry;
+        asked(plan_.start).is_wanted = true;
+    }
+    if (!plan_.takes_object_exports) return;
+    for (const ExportedName& e : modules_[m].exports) asked(e.internal).is_wanted = true;
+}
+
 void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
     if (!plan_.uses_default_libraries) return;
-    for (const std::string& name : modules_[m].libraries) libraries.add(name);
+    for (const std::string& name : modules_[m].libraries)
+        if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && plan_.is_like_link_32)
+            throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
 }
 
 void Program::bring(ObjectModule module, Libraries& libraries) {
@@ -162,6 +218,7 @@ void Program::bring(ObjectModule module, Libraries& libraries) {
     const std::size_t m = modules_.size() - 1;
     define(m);
     ask(m);
+    if (plan_.is_like_link_32) take_wishes_of(m);
     take_libraries_of(m, libraries);
 }
 
@@ -244,6 +301,10 @@ void Program::leave_out_unused() {
 
 std::vector<const Symbol*> Program::undefined() const {
     std::vector<const Symbol*> out;
+    if (plan_.is_like_link_32) {
+        std::ranges::copy_if(asked_in_turn_, std::back_inserter(out), [](const Symbol* s) { return s->is_missing() && (s->is_wanted || !s->users.empty()); });
+        return out;
+    }
     for (const auto& [name, s] : symbols_)
         if (s.is_missing() && (s.is_wanted || !s.users.empty())) out.push_back(&s);
     return out;
@@ -296,6 +357,27 @@ void Program::make_commons() {
         own.segments.push_back(std::move(near_data));
     }
     modules_.push_back(std::move(own));
+    externals_.emplace_back();
+}
+
+// The functions of DLLs get their places in a module of our own: the jump to it, and for __imp_NAME the place with its address.
+void Program::make_imports() {
+    std::vector<const ImportedName*> all;
+    const auto take = [&](const std::vector<ImportedName>& some) {
+        for (const ImportedName& i : some)
+            if (const Symbol* const s = symbol(i.name); s != nullptr && s->import == &i) all.push_back(&i);
+    };
+    take(plan_.imports);
+    for (const ObjectModule& m : modules_) take(m.imports);
+    if (all.empty()) return;
+    ImportModule made = import_module(all);
+    imports_ = modules_.size();
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        symbols_.at(key(all[i]->name)).place = Symbol::Place{*imports_, ImportModule::kJumps, made.jumps[i]};
+        const auto address = symbols_.find(key("__imp_" + all[i]->name));
+        if (address != symbols_.end() && address->second.is_missing()) address->second.place = Symbol::Place{*imports_, ImportModule::kTables, made.addresses[i]};
+    }
+    modules_.push_back(std::move(made.module));
     externals_.emplace_back();
 }
 
@@ -413,6 +495,7 @@ void Program::load() {
     has_stack_ = plan_.stack_size || own_stack != 0;
     constexpr std::uint32_t kLeastStack = 0x200, kUsualStack = 0x1000;
     if (plan_.format == Format::Windows) stack_size_ = plan_.stack_size.value_or(own_stack >= kLeastStack ? own_stack : kUsualStack);
+    if (plan_.format == Format::Nt) stack_size_ = plan_.stack_size.value_or(0x100000);
     const bool is_windows_16 = plan_.format == Format::Windows || plan_.format == Format::WindowsLibrary;
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         CombinedSegment& s = segments_[i];
@@ -423,7 +506,8 @@ void Program::load() {
             const std::uint32_t limit = (s.is_code ? plan_.packed_code : plan_.packed_data).value_or(0xFFFF);
             const std::uint32_t together = up_to(last.size, s.alignment) + s.size;
             const bool may_pack = s.is_code || plan_.packed_data || !plan_.is_like_link;        // (LINK packs data only when it was told to)
-            goes_along = !s.group.empty() ? s.group == before->group : before->group.empty() && s.is_code == last.is_code && may_pack && (last.size == 0 || together <= limit);
+            if (is_flat()) goes_along = before->group == s.group && s.is_code == last.is_code && s.traits == last.traits;
+            else goes_along = !s.group.empty() ? s.group == before->group : before->group.empty() && s.is_code == last.is_code && may_pack && (last.size == 0 || together <= limit);
         }
         if (!goes_along) loaded_.push_back({.combined = {}, .is_code = s.is_code, .is_32 = s.is_32, .traits = s.traits});
         LoadedSegment& l = loaded_.back();
@@ -435,9 +519,21 @@ void Program::load() {
         l.size = s.offset + s.size;
         constexpr std::uint32_t kMost = 0x10000;
         if (!s.is_32 && is_windows_16 && l.size > kMost) say_(fault::kTooLarge, std::format("size of segment {} exceeds 64k by {} bytes", s.name, l.size - kMost));
+        if (is_flat() && s.is_32 != l.is_32) say_(fault::kMixedSizes, std::format("cannot combine 32-bit segments ({}) with 16-bit segments ({})", s.is_32 ? s.name : segments_[l.combined.front()].name, s.is_32 ? segments_[l.combined.front()].name : s.name));
         l.is_code &= s.is_code;             // (a group of both is data)
         l.combined.push_back(i);
     }
+    if (!is_flat()) return;
+    std::uint32_t next = first_address_ = plan_.section_alignment;
+    for (LoadedSegment& l : loaded_) {
+        l.address = next;
+        next = up_to(next + l.size, plan_.section_alignment);
+    }
+}
+
+void Program::begin_at(std::uint32_t address) {
+    for (LoadedSegment& l : loaded_) l.address += address - first_address_;
+    first_address_ = address;
 }
 
 Location Program::location(std::size_t module, std::size_t segment, std::uint32_t offset) const {
@@ -446,6 +542,24 @@ Location Program::location(std::size_t module, std::size_t segment, std::uint32_
     const auto [combined, part] = *placed;
     const CombinedSegment& s = segments_[combined];
     return {s.loaded, s.offset + s.parts[part].offset + offset};
+}
+
+// Where the program begins to run.
+std::optional<Location> Program::start() const {
+    if (!plan_.start.empty()) {
+        const Symbol* const s = symbol(plan_.start);
+        return s == nullptr ? std::nullopt : location(*s);
+    }
+    for (std::size_t m = 0; m < modules_.size(); ++m) {
+        const auto& start = modules_[m].start;
+        if (!start) continue;
+        std::optional<Location> at;
+        if (start->target.kind == Reference::Kind::Segment) at = location(m, start->target.index, 0);
+        else if (start->target.kind == Reference::Kind::External) at = location(external(m, start->target.index));
+        if (at) at->offset += start->displacement;
+        return at;
+    }
+    return std::nullopt;
 }
 
 std::optional<Location> Program::location(const Symbol& symbol) const {
