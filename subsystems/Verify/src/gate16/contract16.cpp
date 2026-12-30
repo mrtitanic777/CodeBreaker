@@ -310,6 +310,80 @@ std::map<std::size_t, Pushed> stack_at_calls(const std::vector<Insn>& ins, unsig
     return out;
 }
 
+// The bytes pushed for each call on every way that leads to it, the jumps back and the loops followed as well: SYSDM's 3:1CE0 comes to one call with twelve
+// bytes and with sixteen. A call is left out where a byte is not accounted for on some way: a function with a table's jump has none at all, and a callee that
+// takes nothing off has none while something pushed before an earlier call is still there.
+std::map<std::size_t, std::set<std::int64_t>> pushed_on_each_way(const std::vector<Insn>& ins, unsigned segment, std::uint64_t prologue, const Removes& removes) {
+    struct Way {
+        std::vector<std::int64_t> pend;
+        std::size_t older = 0;   // (how many of them were there at an earlier call)
+        bool known = true;
+        auto operator<=>(const Way&) const = default;
+    };
+    constexpr std::size_t kMost = 64;   // (ways to one place, and pushes on one: a loop that pushes has no end)
+    if (std::any_of(ins.begin(), ins.end(), [](const Insn& i) { return i.is_jump && !i.first_is_imm; })) return {};
+    std::map<std::uint64_t, std::size_t> at;
+    for (std::size_t k = 0; k < ins.size(); ++k) at.emplace(ins[k].address, k);
+    const auto start = at.lower_bound(prologue);
+    if (start == at.end()) return {};
+
+    std::vector<std::set<Way>> seen(ins.size());
+    std::vector<std::pair<std::size_t, Way>> open;
+    bool too_many = false;
+    const auto go = [&](std::size_t k, const Way& way) {
+        if (k >= ins.size() || !seen[k].insert(way).second) return;
+        too_many = too_many || seen[k].size() > kMost || way.pend.size() > kMost;
+        open.emplace_back(k, way);
+    };
+    std::map<std::size_t, std::set<std::int64_t>> out;
+    std::set<std::size_t> uncertain;
+    go(start->second, {});
+    while (!open.empty()) {
+        if (too_many) return {};
+        auto [k, way] = std::move(open.back());
+        open.pop_back();
+        const Insn& i = ins[k];
+        const std::string& m = i.mnemonic;
+        if (i.is_ret || m == "ret" || m == "retf" || m == "iret" || m == "int3") continue;
+        if (i.is_jump) {
+            if (const auto to = at.find(static_cast<std::uint64_t>(i.first_imm) & 0xFFFF); to != at.end()) go(to->second, way);
+            if (m != "jmp" && m != "ljmp") go(k + 1, way);
+            continue;
+        }
+        if (m == "push") {
+            const bool half = i.op_str == "cs" && k + 1 < ins.size() && ins[k + 1].mnemonic == "call";   // (of the return address)
+            way.pend.push_back(half ? 0 : i.first_size == 4 ? 4 : 2);
+        } else if (m == "pop") {
+            take_off(way.pend, i.first_size == 4 ? 4 : 2);
+        } else if (m == "add" && sp_amount(i)) {
+            take_off(way.pend, *sp_amount(i));
+        } else if (i.is_call) {
+            if (!way.pend.empty() && way.pend.back() == 0) way.pend.pop_back();
+            way.older = std::min(way.older, way.pend.size());
+            const auto key = callee_key(i, segment);
+            const std::optional<std::int64_t> removed = key && removes ? removes(*key) : std::nullopt;
+            const std::int64_t total = total_of(way.pend);
+            if (!way.known || (way.older > 0 && removed.value_or(0) <= 0))
+                uncertain.insert(k);
+            else
+                out[k].insert(removed.value_or(0) > 0 ? std::min(*removed, total) : total);
+            const bool cleaned = k + 1 < ins.size() && ins[k + 1].mnemonic == "add" && starts_with_sp_comma(ins[k + 1]);
+            if (removed.value_or(-1) >= 0)
+                take_off(way.pend, *removed);
+            else if (!cleaned)
+                way = {{}, 0, false};   // (it may have removed what was pushed, or not)
+            way.older = way.pend.size();
+        } else if (!i.writes_sp || *i.writes_sp) {
+            way = {{}, 0, false};   // (the frame's end, room made on the way, or what the decoder cannot read)
+        }
+        way.older = std::min(way.older, way.pend.size());
+        go(k + 1, way);
+    }
+    if (too_many) return {};
+    for (const std::size_t k : uncertain) out.erase(k);
+    return out;
+}
+
 // What the prologue is: the instructions at the start of a function that set up its frame, not its arguments.
 std::uint64_t prologue_end(const std::vector<Insn>& ins, std::uint64_t lo) {
     std::uint64_t prologue = lo;
@@ -392,6 +466,7 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
     // (and a push a jump lands on starts a new count -- as describe counts the bytes pushed for a call through a pointer)
     const std::uint64_t prologue = prologue_end(ins, lo);
     const std::map<std::size_t, Pushed> stack = stack_at_calls(ins, segment, prologue, removes);
+    const std::map<std::size_t, std::set<std::int64_t>> ways = pushed_on_each_way(ins, segment, prologue, removes);
 
     // (the words pushed last in the prologue can be the first call's arguments: SUWIN's 2:0C08 is `enter / push ds / push 8b6h ...`, a far pointer.
     // Only a register the function does not give back as it returns -- SYSDETMG's 4:95B0 pops DS after a string it copies --, and only where its own return is seen -- KEYBOARD's 9:0A16 ends in a jump to a tail that pops them --:
@@ -434,7 +509,31 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
         return nullptr;
     };
 
-    bool left = false;   // (an earlier call's arguments may still be on the stack)
+    // (whether each word the prologue pushes is BP or a register given back: another may be the first call's argument, as COMMDLG's 3:0A38, `push si / mov ax, 170h /
+    // push ds / push ax`, a pointer GetProfileString takes, "pushed fourteen" of its eighteen)
+    const bool entry_is_clear = std::all_of(ins.begin(), ins.end(), [&](const Insn& p) {
+        return p.address >= prologue || p.mnemonic != "push" || p.op_str == "bp" || restored_at_return(ins, p.op_str);
+    });
+    // (a register put away behind the prologue lies among what is pushed)
+    const auto saves_before = [&](std::size_t k) {
+        return std::any_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [&](const Insn& p) {
+            return p.address >= prologue && p.mnemonic == "push" && (p.op_str == "ds" || p.op_str == "es" || p.op_str == "si" || p.op_str == "di") && restored_at_return(ins, p.op_str);
+        });
+    };
+    // (whether the call behind the one at `k` takes more than is pushed between the two: the rest was pushed before `k`, for the later call. SETUP4 pushes
+    // ImageList_Create's first argument before the call that gives the second)
+    const auto pushed_for_later = [&](std::size_t k) {
+        for (std::size_t q = k + 1; q < ins.size(); ++q) {
+            if (ins[q].is_jump || ins[q].is_ret) return false;
+            if (!ins[q].is_call) continue;
+            const auto next = callee_key(ins[q], segment);
+            std::int64_t takes = next && removes ? removes(*next).value_or(0) : 0;
+            if (takes <= 0 && q + 1 < ins.size() && ins[q + 1].mnemonic == "add") takes = sp_amount(ins[q + 1]).value_or(0);
+            return stack.contains(q) && takes > stack.at(q).bytes;
+        }
+        return false;
+    };
+
     for (std::size_t k = 0; k < ins.size(); ++k) {
         const Insn& i = ins[k];
         // (a target of 0 is printed `0`, not `0x0`: every call to a segment's first function -- SUWIN's helpers at 7:0000
@@ -444,13 +543,9 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
             // (through a pointer: the callee is not known, but every byte pushed is, with no call before it that may have left some and no register
             // put away among the pushes: MSGSRV32's 1:0D9C pushes a far pointer and a word, its C the pointer's offset and the word, and no run
             // told them apart, the function called being one of its arguments)
-            left = left || i.is_call;
             if (!i.is_call || !stack.contains(k) || !stack.at(k).exact || put_away) continue;
-            const bool saves = std::any_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [&](const Insn& p) {
-                return p.address >= prologue && p.mnemonic == "push" && (p.op_str == "ds" || p.op_str == "es" || p.op_str == "si" || p.op_str == "di") && restored_at_return(ins, p.op_str);
-            });
             const bool first_call = std::none_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [](const Insn& p) { return p.is_call; });
-            if (!saves) out.push_back({std::string(kThroughPointer), {}, stack.at(k).bytes + (first_call ? prologue_pushes : 0), true});
+            if (!saves_before(k)) out.push_back({std::string(kThroughPointer), {}, stack.at(k).bytes + (first_call ? prologue_pushes : 0), true, {}});
             continue;
         }
         const std::optional<std::string> callee = name_of(*key);
@@ -530,8 +625,6 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
         // -- the frame's LEAVE taking them -- all still pushed; a callee that removes none and is followed by no cleanup
         // says nothing of its own)
         const std::int64_t took = removes ? removes(*key).value_or(0) : 0;
-        const bool others = left;
-        left = left || (total != 0 && took <= 0 && !at_leave && !(off.kind == TakenOff::Kind::Bytes && off.bytes > 0));
         if (!callee || callee->empty())
             continue;
         std::optional<std::int64_t> args;
@@ -548,12 +641,9 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
         std::optional<std::int64_t> pushed;
         // (a callee whose return is not seen, a jump into 32-bit code: all that is pushed for it, as through a pointer. KRNL386's 2:564C gives 3:4194
         // three far pointers, its C gave one near one, and Windows never came up)
-        if (took < 0 && !args && pushed_here.exact && !put_away) {
-            const bool saves = std::any_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [&](const Insn& p) {
-                return p.address >= prologue && p.mnemonic == "push" && (p.op_str == "ds" || p.op_str == "es" || p.op_str == "si" || p.op_str == "di") && restored_at_return(ins, p.op_str);
-            });
-            if (!saves) pushed = total;
-        }
+        // (only where every byte is accounted for: nothing says how many of them are its own)
+        const std::set<std::int64_t> on_ways = ways.contains(k) ? ways.at(k) : std::set<std::int64_t>{};
+        if (took < 0 && !args && pushed_here.exact && !put_away && entry_is_clear && on_ways == std::set{total} && !saves_before(k) && !pushed_for_later(k)) pushed = total;
         if (args) {
             if (*args <= total) {
                 pushed = *args;
@@ -567,8 +657,13 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
                 pushed = -total;
             }
         }
-        const bool counted = args && pushed && *pushed >= 0 && pushed_here.exact && (took > 0 || off.bytes > 0 || !others);
-        out.push_back({*callee, std::move(off), pushed, at_leave, counted});
+        // (each way's: what the callee removes; what the caller takes off by a number, the same as was pushed; or, for a callee known to remove nothing, all that the
+        // frame's end takes off)
+        const bool as_taken_off = args && std::all_of(on_ways.begin(), on_ways.end(), [&](std::int64_t n) { return n == *args; });
+        const bool by_number = off.bytes > 0 && nxt->mnemonic == "add";
+        const bool at_end = off.bytes == 0 && at_leave && removes && removes(*key) == 0 && entry_is_clear && !saves_before(k);
+        const bool counted = args && !put_away && (took > 0 ? as_taken_off || entry_is_clear : by_number ? as_taken_off : at_end);
+        out.push_back({*callee, std::move(off), pushed, at_leave, counted ? on_ways : std::set<std::int64_t>{}});
     }
     return out;
 }
@@ -692,8 +787,8 @@ std::string list_text(const std::set<std::int64_t>& values) {
 
 std::map<std::string, std::string> mismatches(const Described& original, const Described& built, std::string_view link_map,
                                               std::span<const std::string> names, const std::map<std::string, std::size_t>& lengths) {
-    const DescribedFacts facts_o = parse_description(original.description);
-    const DescribedFacts facts_u = parse_description(built.description);
+    DescribedFacts facts_o = parse_description(original.description);
+    DescribedFacts facts_u = parse_description(built.description);
     platforms::DecoderSet decoders;
     const platforms::Decoder& cs = decoders.get(platforms::Arch::X86, 16, true);
 
@@ -755,6 +850,16 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
         return it == symbols.at.end() ? std::nullopt : std::optional<std::string>(it->second);
     };
 
+    // (what a function of another module removes is a guess where that module is not there, made from what its callers here push, for each of the two modules by itself:
+    // MNMTDDN's UT_READPROFINT removed sixteen bytes in the original and eighteen in the build, a local's room counted. It is one function: what they do not agree on is
+    // not known)
+    std::map<std::string, std::set<std::optional<std::int64_t>>> imports;
+    for (const DescribedFacts* facts : {&facts_o, &facts_u})
+        for (const auto& [address, removed] : facts->pops)
+            if (address >= kFirstImport) imports[facts->names.at(address)].insert(removed);
+    for (DescribedFacts* facts : {&facts_o, &facts_u})
+        for (auto& [address, removed] : facts->pops)
+            if (address >= kFirstImport && imports.at(facts->names.at(address)).size() > 1) removed.reset();
     const Removes removes_o = removes_of(original, facts_o);
     const Removes removes_u = removes_of(built, facts_u);
     const std::set<std::string_view> wanted(names.begin(), names.end());
@@ -781,12 +886,17 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
 
             std::map<std::string, std::set<TakenOff>> a, b;     // callee -> what the caller takes off after it
             std::map<std::string, std::set<std::int64_t>> pa, pb;   // callee -> the argument bytes pushed for it
-            std::map<std::string, std::vector<std::optional<std::int64_t>>> each_a, each_b;   // callee -> the same of each call; none where it is not certain
+            std::map<std::string, std::set<std::int64_t>> each_a, each_b;   // callee -> the same on each way to each call
+            std::set<std::string> uncertain;                                // (the callees with a call where that is not known)
+            const auto each_way = [&uncertain](std::map<std::string, std::set<std::int64_t>>& each, const Call& c) {
+                if (c.on_each_way.empty()) uncertain.insert(c.callee);
+                each[c.callee].insert(c.on_each_way.begin(), c.on_each_way.end());
+            };
             for (const Call& c : calls(cs, original_image, static_cast<unsigned>(o.segment), o.offset, o.end, original_name,
                                        removes_o)) {
                 TakenOff t = c.at_leave ? TakenOff{TakenOff::Kind::Leave, 0, {}} : c.taken_off;
                 a[c.callee].insert(std::move(t));
-                each_a[c.callee].push_back(c.counted ? c.pushed : std::nullopt);
+                each_way(each_a, c);
                 // (at-least counts, negative, say too little to compare)
                 if (c.pushed && *c.pushed >= 0)
                     pa[c.callee].insert(*c.pushed);
@@ -794,7 +904,7 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
             for (const Call& c : calls(cs, image, static_cast<unsigned>(segment), offset, hi, built_name, removes_u)) {
                 TakenOff t = c.at_leave ? TakenOff{TakenOff::Kind::Leave, 0, {}} : c.taken_off;
                 b[c.callee].insert(std::move(t));
-                each_b[c.callee].push_back(c.counted ? c.pushed : std::nullopt);
+                each_way(each_b, c);
                 if (c.pushed && *c.pushed >= 0)   // (ours counted from a join: not compared)
                     pb[c.callee].insert(*c.pushed);
             }
@@ -826,28 +936,12 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
                                             list_text(taken_a), list_text(taken_b));
                     break;
                 }
-                // (call by call where every one is counted on both sides: DSKMAINT's 3:0664 gives wsprintf twelve bytes in one branch and fourteen in the
-                // other, its C fourteen in both, and all of them together were "fourteen" on both sides. In the order of their numbers, as the compilers
-                // put the branches in their own; one that joins or repeats calls has another number of them, and only the numbers compare)
-                std::vector<std::optional<std::int64_t>>& ea = each_a[callee];
-                std::vector<std::optional<std::int64_t>>& eb = each_b[callee];
-                const auto all_counted = [](const auto& each) { return std::all_of(each.begin(), each.end(), [](const auto& n) { return n.has_value(); }); };
-                if (callee != kThroughPointer && all_counted(ea) && all_counted(eb)) {
-                    std::sort(ea.begin(), ea.end());
-                    std::sort(eb.begin(), eb.end());
-                    if (ea.size() != eb.size()) {
-                        ea.erase(std::unique(ea.begin(), ea.end()), ea.end());
-                        eb.erase(std::unique(eb.begin(), eb.end()), eb.end());
-                    }
-                    if (ea != eb) {
-                        const auto each_text = [](const auto& each) {
-                            std::string text;
-                            for (const auto& n : each) text += std::format("{}{}", text.empty() ? "" : ", ", *n);
-                            return "[" + text + "]";
-                        };
-                        out[name] = std::format("it pushes {} argument bytes for {}, the original {}", each_text(eb), callee, each_text(ea));
-                        break;
-                    }
+                // (way by way where every one is known on both sides: DSKMAINT's 3:0664 gives wsprintf twelve bytes in one branch and fourteen in the other, its C
+                // fourteen in both, and all of them together were "fourteen" on both sides. Which numbers there are, not how often: each compiler joins and repeats
+                // calls in its own way)
+                if (callee != kThroughPointer && !uncertain.contains(callee) && each_a[callee] != each_b[callee]) {
+                    out[name] = std::format("it pushes {} argument bytes for {}, the original {}", list_text(each_b[callee]), callee, list_text(each_a[callee]));
+                    break;
                 }
                 // (and fewer argument bytes pushed than the original pushes: SUWIN's sub_8_0634 gave sub_8_0A6A one near
                 // pointer for its two far ones -- the second, a 260-byte buffer the caller never reads, dropped -- and a

@@ -2,8 +2,8 @@
 // link list) and the objects it names; IMAGE is the module built, by default the file in FOLDER named as the original.
 //
 // It prints the functions kept as C whose calls are not the original's: those a check let through that was less exact than this one. IT CANNOT FIND the functions such a
-// check refused wrongly: they are the original's instructions in the finished module, and only a new build tries their C again. Nor does it see two branches that
-// give one function each other's number of bytes: the calls compare in the order of those numbers, as compilers put branches in their own order.
+// check refused wrongly: they are the original's instructions in the finished module, and only a new build tries their C again. Nor does it see branches that
+// give one function another branch's number of bytes: the calls compare by which numbers there are, as each compiler orders, joins and repeats them in its own way.
 //
 // Exit code: 0 none, 1 some, 2 it could not be done.
 #include <algorithm>
