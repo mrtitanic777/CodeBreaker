@@ -235,6 +235,7 @@ struct Function {
 struct ScopeEntry {
     int parent = -1;
     std::uint32_t filter = 0, handler = 0;
+    std::uint32_t end = 0;      // of the part that the library calls, a filter or the body of a __finally; 0: not known
     bool is_finally = false;
 };
 

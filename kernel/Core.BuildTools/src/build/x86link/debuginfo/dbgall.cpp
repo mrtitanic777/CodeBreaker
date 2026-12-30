@@ -638,6 +638,9 @@ void DBIWrite(Link& link)
             CVWriteDebugTypeMisc(link,  link.SymFileName );
         } else {
             CVWriteDebugTypeMisc(link,  link.Root->outfile->fname );
+            // CodeBreaker: DEBUG_TYPE_FPO, the frames of functions without EBP (formats/pe.cpp)
+            if( !link.FrameTable.empty() )
+                WriteLoad(link,  link.FrameTable.data(), link.FrameTable.size() * sizeof( FrameRecord ) );
         }
     }
     if( link.SymFileName != nullptr ) {

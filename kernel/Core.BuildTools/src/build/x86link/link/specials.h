@@ -71,6 +71,7 @@ SPECIAL( CommunalSegName,       "c_common" );
 SPECIAL( CoffTextSegName,       ".text" );
 SPECIAL( CoffDebugSymName,      ".debug$S" );
 SPECIAL( CoffDebugTypeName,     ".debug$T" );
+SPECIAL( CoffDebugFrameName,    ".debug$F" );
 SPECIAL( CoffDebugPrefix,       ".debug" );
 SPECIAL( CoffIDataSegName,      ".idata" );
 SPECIAL( CoffRdataSegName,      ".rdata" );

@@ -51,6 +51,7 @@ struct Unit {
         int slot = -1;
     };
     std::vector<Kept> kept;
+    RegSet saved = 0;       // the registers kept for the caller, but EBP as the frame's
     int room = 0;           // the bytes of the slots, when they are laid out from ESP
     int entry = 0;          // the bytes on the stack below the return address between statements
 

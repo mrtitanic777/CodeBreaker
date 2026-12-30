@@ -60,6 +60,7 @@ Result generate(Function& function, std::string* steps) {
         tell_end_line(u.code, function.end_line);
         out.code = encode(u.code, u.labels, !u.favour_size);
         out.code.homes = homes_of(u, function.locals.size());
+        out.code.no_frame = no_frame_of(u);
         out.made = true;
     } catch (const std::exception& e) {
         out.why = e.what();
