@@ -62,6 +62,7 @@
 {"CB_SERVICE", T, R, "Use the background service: on, off, or auto (the default: use it when it runs)"},
 {"CB_NO_HOST_SCAN", F, R, "Do not look on this computer for tools to fill unset settings (for runs that must not depend on the machine)"},
 {"CB_NO_CACHE", F, R, "Do not read or write the build cache (results are the same, only slower; set it to rule the cache out)"},
+{"CB_NEW_LINKER", F, R, "Link with the linker of our own instead of x86link, where it knows the format (to compare them)"},
 {"CB_X360_CONVERTED", P, R, "XAM's own modules, recompiled: the dashboard's SystemUpdate/converted folder (Xbox 360 recompile tests)", "tests"},
 {"CB_KIT_*", P, R, "CB_KIT_<NAME>: the folder of the old compiler kit <NAME> (CB_KIT_MSC300, CB_KIT_MSPASCAL, ...); overrides the settings' kits"},
 {"CB_*", T, R, "CB_<SETTING>: any setting of settings.json by its upper-case name (CB_STATE, CB_CACHE_MAX_GB, CB_TARGET, ...) overrides the file"},
