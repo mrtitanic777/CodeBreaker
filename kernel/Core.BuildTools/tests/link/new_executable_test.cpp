@@ -1,0 +1,113 @@
+// The NE file, read back.
+#include "small_objects.hpp"
+
+#include "build/link/fault.hpp"
+#include "core/testing.hpp"
+
+using namespace small_objects;
+
+namespace {
+
+struct File {
+    Bytes bytes;
+    std::uint32_t header() const { return linking::number_at(bytes, 0x3C, 4); }
+    std::uint32_t word(std::size_t at) const { return linking::number_at(bytes, header() + at, 2); }
+    std::string table(std::size_t from_field, std::size_t to_field) const { return hex(ByteView(bytes).subspan(header() + word(from_field), word(to_field) - word(from_field))); }
+    // Of the segment, from 1 on: its length, flags and least size.
+    std::string segment(std::size_t n) const {
+        const std::size_t at = word(0x22) + 8 * (n - 1);
+        return std::format("{:x} {:x} {:x}", word(at + 2), word(at + 4), word(at + 6));
+    }
+    std::size_t segment_at(std::size_t n) const { return static_cast<std::size_t>(word(word(0x22) + 8 * (n - 1))) << word(0x32); }
+    std::string segment_bytes(std::size_t n) const { return hex(ByteView(bytes).subspan(segment_at(n), word(word(0x22) + 8 * (n - 1) + 2))); }
+    // Eight bytes each.
+    std::string relocations(std::size_t n) const {
+        const std::size_t at = segment_at(n) + word(word(0x22) + 8 * (n - 1) + 2);
+        return hex(ByteView(bytes).subspan(at + 2, 8 * linking::number_at(bytes, at, 2)));
+    }
+};
+
+File file(const std::string& directives, const std::vector<Bytes>& objects) { return {linking::new_executable(*linked("option modname=T, description 'T' " + directives, objects).program, Bytes(0x40), {})}; }
+
+// Code that has a far pointer to `target` in it, and data.
+Bytes caller(std::string_view target, Bytes code = {0xB8, 0, 0, 0, 0, 0xCB}) {
+    Object o("a");
+    const int text = o.segment("ONE", "CODE", static_cast<std::uint32_t>(code.size())), data = o.segment("_DATA", "DATA", 3);
+    o.group("DGROUP", {data});
+    const int other = o.external(target);
+    o.defines("caller", text, 0);
+    o.data(text, code);
+    o.refers(1, 3, other);
+    o.data(data, Bytes{7});
+    return o.done();
+}
+Bytes callee() {
+    Object o("b");
+    const int text = o.code("TWO", Bytes{0x90, 0xCB});
+    o.defines("callee", text, 1);
+    return o.done();
+}
+
+}  // namespace
+
+CB_TEST("link.ne.segments_and_a_far_pointer", [] {
+    const File f = file("format windows dll option packcode=0 segment type data fixed ", {caller("callee"), callee()});
+    CB_CHECK_EQ(f.word(0), 0x454Eu);
+    CB_CHECK_EQ(f.word(0x1C), 3u);                                      // segments
+    CB_CHECK_EQ(f.word(0x0E), 3u);                                      // the automatic data
+    CB_CHECK_EQ(f.segment(1), "6 d60 6");
+    CB_CHECK_EQ(f.relocations(1), "0300010002000100");                  // far, in the program: segment 2, offset 1
+    CB_CHECK_EQ(f.segment_bytes(1), "b8ffff0000cb");                    // (the end of the chain)
+    const File moveable = file("format windows dll option packcode=0 ", {caller("callee"), callee()});
+    CB_CHECK_EQ(moveable.relocations(1), "03000100ff000100");           // by the first entry
+    CB_CHECK_EQ(moveable.table(0x04, 0x2C).substr(0, 16), "01ff00cd3f020100");
+});
+
+CB_TEST("link.ne.imports", [] {
+    const File f = file("format windows dll import far_one KERNEL.5 import two USER.Two ", {caller("far_one")});
+    CB_CHECK_EQ(f.word(0x1E), 2u);
+    CB_CHECK_EQ(f.relocations(1), "0301010001000500");
+    CB_CHECK_EQ(file("format windows dll import two USER.Two ", {caller("two")}).relocations(1), "0302010001000100");
+});
+
+CB_TEST("link.ne.a_call_in_the_segment_becomes_a_near_one", [] {
+    Object o("a");
+    const int text = o.segment("ONE", "CODE", 8);
+    const int other = o.external("self");
+    o.defines("self", text, 0);
+    o.data(text, Bytes{0x55, 0x90, 0x9A, 0, 0, 0, 0, 0xCB});
+    o.refers(3, 3, other);
+    const Bytes object = o.done();
+    CB_CHECK_EQ(file("format windows dll ", {object}).segment_bytes(1), "55900ee8faff90cb");
+    CB_CHECK_EQ(file("format windows dll ", {object}).segment(1), "8 c70 8");       // (no relocations)
+    CB_CHECK_EQ(file("format windows dll option nofarcalls ", {object}).relocations(1), "03000300ff000100");
+});
+
+CB_TEST("link.ne.exports", [] {
+    const File f = file("format windows dll export callee.3, caller resident ", {caller("callee"), callee()});
+    CB_CHECK_EQ(f.table(0x26, 0x28), "015400000663616c6c6572010000");
+    CB_CHECK_THROWS_AS(linking::Fault, file("format windows dll export nobody ", {callee()}));
+    CB_CHECK_THROWS_AS(linking::Fault, file("format windows dll export caller.3, callee.3 ", {caller("callee"), callee()}));
+});
+
+CB_TEST("link.ne.details_of_microsofts_link", [] {
+    Object o("a");
+    const int data = o.segment("_DATA", "DATA", 5);
+    o.group("DGROUP", {data});
+    o.data(data, Bytes{1, 2, 0, 0});
+    const Bytes object = o.done();
+    CB_CHECK_EQ(file("format windows dll ", {object}).segment(1).substr(0, 1), "4");
+    const File f = file("format windows dll option likelink ", {object});
+    CB_CHECK_EQ(f.segment(1).substr(0, 1), "2");                        // (zeros at the end are not in the file)
+    CB_CHECK_EQ(f.segment(1).back(), '5');
+    CB_CHECK_EQ(f.word(2), 0x3C05u);                                    // version 5.60
+});
+
+CB_TEST("link.ne.too_much_data", [] {
+    Object o("a");
+    const int data = o.segment("_DATA", "DATA", 60000);
+    o.group("DGROUP", {data});
+    const Bytes object = o.done();
+    CB_CHECK(!file("format windows dll option heapsize=5533 ", {object}).bytes.empty());
+    CB_CHECK_THROWS_AS(linking::Fault, file("format windows dll option heapsize=5534 ", {object}));
+});

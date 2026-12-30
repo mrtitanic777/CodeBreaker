@@ -14,6 +14,7 @@
 
 #include "build/codegen16/build_tree.hpp"
 #include "build/codegen16/wide_numbers.hpp"
+#include "build/codegen32/left_over.hpp"
 #include "build/front/assembler.hpp"
 #include "build/front/call_rules.hpp"
 #include "build/front/library_functions.hpp"
@@ -275,6 +276,11 @@ private:
         l.type = !is_scalar || l.size > 4 ? Type16::Void : l.size == 1 ? Type16::U8 : l.size == 2 ? Type16::U16 : Type16::Void;
         if (is_scalar && l.size <= 4 && !target_.is_16()) l.type = type_of(v->type.type);
         if (v->type->is_pointer() && target_.is_16() && type_of(v->type.type) == Type16::Far) l.type = Type16::Far;
+        if (!target_.is_16() && is_scalar && l.size == 4 && v->name != nullptr)
+            if (const auto left = codegen32::left_over_of(*v->name)) {
+                l.left_in = left->reg;
+                l.left_by_call = left->by_call;
+            }
         f_.locals.push_back(l);
         const int n = static_cast<int>(f_.locals.size()) - 1;
         locals_.emplace(v, n);
