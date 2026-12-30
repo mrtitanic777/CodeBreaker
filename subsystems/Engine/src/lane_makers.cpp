@@ -7,6 +7,7 @@
 #include <set>
 
 #include "build/module.hpp"
+#include "build/own_front.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "decompile/c_text.hpp"
@@ -74,6 +75,10 @@ static void win32(LaneKit& kit, verify::lanes::Win32Lane::Services& services) {
         const std::set<decompile::c_text::Va> found = env.knowledge().conventions(module).hand_on;
         return std::vector<std::uint64_t>(found.begin(), found.end());
     };
+    services.results_read = [&env](const stdfs::path& module) {
+        const std::set<decompile::c_text::Va> found = env.knowledge().conventions(module).results_read;
+        return std::vector<std::uint64_t>(found.begin(), found.end());
+    };
     services.pointer_calls = [&env](const stdfs::path& module) {
         std::map<std::uint64_t, std::int64_t> out;
         for (const auto& [site, call] : env.knowledge().conventions(module).pointer_calls)
@@ -110,9 +115,9 @@ static void win16(LaneKit& kit, verify::lanes::Win16LaneSpec& spec) {
     };
     // OpenWatcom's 16-bit tools
     build::functions::Tools16 tools;
-    tools.wcc = {ow.tool("wcc"), ow.environment(toolchain::watcom::Target::Win16)};
-    tools.wlink = ow.tool("wlink");
-    tools.wasm = ow.tool("wasm");
+    tools.wcc = {build::own_front::tool(ow, "wcc"), ow.environment(toolchain::watcom::Target::Win16)};
+    tools.wlink = build::own_front::tool(ow, "wlink");
+    tools.wasm = build::own_front::tool(ow, "wasm");
     tools.lib_dir = ow.lib_dir(toolchain::watcom::Target::Win16);
     tools.interrupt_routines = [](const std::set<int>& vectors) {
         return decompile::c_text::interrupt_routines({vectors.begin(), vectors.end()});

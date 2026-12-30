@@ -42,6 +42,7 @@ struct Unit {
     bool shortest = false;  // shorter than Microsoft's compiler makes it
     bool calls = false;
     bool framed = false;    // EBP points at the frame
+    bool asks_frame = false;        // ... if anything on the stack is named, and never holds a value (/Oy-)
     bool keeps_frame = false;       // EBP is the frame's whatever is done: a function with exceptions
     bool loads_may_fault = false;   // ... and one of them may be handled: such a load is made though nothing wants it, and does not change places with a store
     std::vector<int> ways_in;       // labels that are come to from outside, with no register but EBP as it was
@@ -51,6 +52,8 @@ struct Unit {
         int slot = -1;
     };
     std::vector<Kept> kept;
+    RegSet saved = 0;       // the registers kept for the caller, but EBP as the frame's
+    SymbolId check_stack = 0;       // _chkstk, for a frame of more than a page
     int room = 0;           // the bytes of the slots, when they are laid out from ESP
     int entry = 0;          // the bytes on the stack below the return address between statements
 

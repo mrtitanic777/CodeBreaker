@@ -140,6 +140,30 @@ std::set<std::uint64_t> cleanups(const formats::pe::Image& image) {
     return out;
 }
 
+std::map<std::uint64_t, std::uint64_t> destructors(const formats::pe::Image& image) {
+    std::map<std::uint64_t, std::uint64_t> out;
+    const Memory m(image);
+    const auto sections = image.sections();
+    for (const std::uint64_t piece : cleanups(image)) {
+        // (what puts the object's address in ECX, and the jump: `lea` or `mov ecx, [ebp + n]`, `add ecx, n`, each with a byte or four)
+        for (std::uint64_t at = piece; at < piece + 24;) {
+            const auto code = image.read_rva(at - m.base, 5);
+            if (!code || code->size() < 5) break;
+            const std::uint8_t op = (*code)[0], modrm = (*code)[1];
+            if (op == 0xE9) {
+                const std::uint32_t to = static_cast<std::uint32_t>(at) + 5 + ((*code)[1] | (*code)[2] << 8 | (*code)[3] << 16 | static_cast<std::uint32_t>((*code)[4]) << 24);
+                if (std::ranges::any_of(sections, [&](const auto& s) { return s.is_code() && to >= m.base + s.virtual_address && to < m.base + s.virtual_address + s.virtual_size; }))
+                    out.emplace(piece, to);
+                break;
+            }
+            if (((op == 0x8D || op == 0x8B) && modrm == 0x4D) || (op == 0x83 && modrm == 0xC1)) at += 3;
+            else if (((op == 0x8D || op == 0x8B) && modrm == 0x8D) || (op == 0x81 && modrm == 0xC1)) at += 6;
+            else break;
+        }
+    }
+    return out;
+}
+
 }  // namespace cb::symbols::cpp_eh::x86
 
 namespace cb::symbols::cpp_eh::x64 {

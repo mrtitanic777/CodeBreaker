@@ -1,6 +1,7 @@
 #include "build/codegen32/frame.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <stdexcept>
 #include <utility>
@@ -65,17 +66,28 @@ bool wants_frame(const Unit& u) {
             if (o->is_memory() && o->local >= 0) named += !u.slots[static_cast<std::size_t>(o->local)].parameter || i.op == Mop::Push || i.op == Mop::Lea;
     return named > 3;
 }
+constexpr int kPage = 4096;
+
+// A frame that is asked for is made when something on the stack is named.
+bool uses_stack(Unit& u) {
+    bool is_named = false;
+    each_slot(u, [&](Operand&, Slot&) { is_named = true; });
+    return is_named;
+}
 bool begins_frame(const Ins& i) { return i.op == Mop::Mov && i.a.is_register() && i.a.reg == EBP && i.b.is_register() && i.b.reg == ESP; }
 bool ends_frame(const Ins& i) { return i.op == Mop::Mov && i.a.is_register() && i.a.reg == ESP; }
 
 }  // namespace
+
+bool is_over_a_page(Unit& u) { return lay_out(u) >= kPage; }
 
 void add_entry_and_exit(Unit& u) {
     const int room = lay_out(u);
     RegSet written = 0;
     for (const Ins& i : u.code)
         for (const Reg r : effects_of(i).writes) written |= bit(r);
-    u.framed = (written & bit(EBP)) == 0 && wants_frame(u);
+    u.framed = u.asks_frame ? uses_stack(u) : (written & bit(EBP)) == 0 && wants_frame(u);
+    for (const Reg r : kKept) u.saved |= static_cast<RegSet>(written & bit(r));
     std::vector<Ins> code;
     const auto put = [&](Mop op, Operand a, Operand b = {}) {
         Ins i;
@@ -93,8 +105,14 @@ void add_entry_and_exit(Unit& u) {
         put(Mop::Push, in(EBP));
         put(Mop::Mov, in(EBP), in(ESP));
     }
-    if (room >= 4096) throw NotYet("a frame of more than a page");      // (__chkstk: whole.cpp)
-    if (room != 0) put(Mop::Sub, in(ESP), number(room));
+    if (room >= kPage && u.check_stack == 0) throw NotYet("a frame of more than a page");
+    if (room >= kPage) {
+        put(Mop::Mov, in(EAX), number(room));
+        put(Mop::Call, {});
+        code.back().symbol = u.check_stack;
+        code.back().takes = bit(EAX);
+        code.back().pops = -room;
+    } else if (room != 0) put(Mop::Sub, in(ESP), number(room));
     for (const Reg r : kKept)
         if (written & bit(r)) {
             put(Mop::Push, in(r));
@@ -138,8 +156,8 @@ std::vector<codegen16::MachineCode::Home> homes_of(Unit& u, std::size_t count) {
     using Home = codegen16::MachineCode::Home;
     const auto of_slot = [&](std::size_t i) -> Home {
         const Slot& s = u.slots[i];
-        if (!u.framed || (!s.parameter && !s.has_room && !s.is_fixed)) return {};
-        return {Home::Kind::Frame, s.parameter ? 8 + s.offset : s.offset - u.room};
+        if ((!s.parameter && !s.has_room && !s.is_fixed)) return {};
+        return {Home::Kind::Frame, s.parameter ? (u.framed ? 8 : 4) + s.offset : s.offset - u.room};
     };
     std::vector<Home> homes(count);
     std::vector<bool> is_known(count, false);
@@ -155,6 +173,17 @@ std::vector<codegen16::MachineCode::Home> homes_of(Unit& u, std::size_t count) {
     for (std::size_t v = 0; v < count; ++v)
         if (!is_known[v]) homes[v] = of_slot(v);
     return homes;
+}
+
+std::optional<codegen16::MachineCode::NoFrame> no_frame_of(const Unit& u) {
+    if (u.framed) return std::nullopt;
+    codegen16::MachineCode::NoFrame stack;
+    stack.room = u.room;
+    for (const Slot& s : u.slots)
+        if (s.parameter) stack.parameters = std::max(stack.parameters, s.offset + ((s.size + 3) & ~3));
+    stack.saved = std::popcount(static_cast<unsigned>(u.saved));
+    stack.saves_ebp = (u.saved & bit(EBP)) != 0;
+    return stack;
 }
 
 void place_operands(Unit& u) {

@@ -30,6 +30,7 @@
 #include "recompile/discover.hpp"
 #include "recompile/project.hpp"
 #include "recompile/switches.hpp"
+#include "recompile/x360project.hpp"
 
 namespace cb::recompile::command {
 
@@ -55,6 +56,8 @@ disassemble::VectorDecoder vector_decoder();
 
 int recompile(std::span<const std::string> args, const Environment& environment);
 int recompile_project(std::span<const std::string> args, const Environment& environment);
+// The project in `folder` built (x360project::build), or why it cannot be on this computer (no_tools and why).
+x360project::BuildResult build_project(const std::filesystem::path& folder, const Environment& environment, const x360project::OnLine& on_line);
 // The same, each line of output given to `say` (convert's Xbox 360 route) instead of printed.
 int recompile_project(std::span<const std::string> args, const Environment& environment, const std::function<void(std::string_view)>& say);
 int xenon_recompile(std::span<const std::string> args, const Environment& environment);

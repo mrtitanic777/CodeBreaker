@@ -41,6 +41,9 @@ struct Folder {
     stdfs::path path;
 };
 
+// What LINK says of a library's exports.
+std::string made_with(const std::string& stem) { return "   Creating library " + stem + ".lib and object " + stem + ".exp ...\n"; }
+
 std::uint32_t number(const std::string& bytes, std::size_t at, int size = 4) {
     std::uint32_t v = 0;
     for (int i = 0; i < size; ++i) v |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes.at(at + static_cast<std::size_t>(i)))) << (8 * i);
@@ -75,7 +78,7 @@ CB_TEST("front_link.a_library_and_a_program_that_uses_it", [] {
     f.write("a.c", "__declspec(dllexport) int __stdcall twice(int a) { return a * 2; }\n__declspec(dllexport) int counter = 7;\n"
                    "int plain(int a) { return a + counter; }\nint __stdcall start(void *h, int why, void *r) { return 1; }\n");
     f.write("a.def", "LIBRARY a ; its name\nEXPORTS\n plain @5\n");
-    CB_CHECK_EQ(f.run({"/LD", "/Zl", "a.c", "a.def", "/link", "/entry:start"}), std::string("a.c\n"));
+    CB_CHECK_EQ(f.run({"/LD", "/Zl", "a.c", "a.def", "/link", "/entry:start"}), std::string("a.c\n") + made_with("a"));
     const std::string library = f.read("a.dll");
     for (const std::string name : {"_twice@4", "counter", "plain"}) CB_CHECK(library.find('\0' + name + '\0') != std::string::npos);
     CB_CHECK(f.has("a.lib") && !f.has("a.imp"));
@@ -133,7 +136,7 @@ CB_TEST("front_link.functions_nobody_calls_are_left_out", [] {
     const auto kept = [&](std::vector<std::string> more) {
         std::vector<std::string> all = {"/Zl", "/Gy", "/Od", "a.c", "/link", "/entry:start", "/subsystem:console", "/export:exported"};
         all.insert(all.end(), more.begin(), more.end());
-        CB_CHECK_EQ(f.run(all), std::string("a.c\n"));
+        CB_CHECK_EQ(f.run(all), std::string("a.c\n") + made_with("a"));
         const std::string program = f.read("a.exe");
         std::string out;
         for (char n = 1; n <= 6; ++n)
@@ -192,7 +195,7 @@ CB_TEST("front_link.exports_have_the_numbers_of_LINK", [] {
     const Folder f("exports32");
     f.write("a.c", "__declspec(dllexport) int zz(void) { return 1; }\nint a(void) { return 1; }\nint b(void) { return 2; }\nint c(void) { return 3; }\nint d(void) { return 4; }\nint __stdcall start(void *h, int r, void *p) { return 1; }\n");
     f.write("a.def", "LIBRARY a\nEXPORTS\n d\n b @1 NONAME\n a @2\n");
-    CB_CHECK_EQ(f.run({"/LD", "/Zl", "a.c", "a.def", "/link", "/entry:start"}), std::string("a.c\n"));
+    CB_CHECK_EQ(f.run({"/LD", "/Zl", "a.c", "a.def", "/link", "/entry:start"}), std::string("a.c\n") + made_with("a"));
     const std::string library = f.read("a.dll");
     const auto raw = [&](std::uint32_t address) {
         const std::size_t pe = number(library, 0x3C);
@@ -620,9 +623,122 @@ CB_TEST("front_link.the_description_is_among_the_constants", [] {
 CB_TEST("front_link.options_that_are_not_done_are_errors", [] {
     const Folder f("refused");
     f.write("c.c", "int start(void) { return 3; }\n");
-    for (const char* const option : {"/merge:.rdata=.text", "/order:@list", "/stub:stub.exe"})
+    for (const char* const option : {"/profile", "/mac:init", "/merge:.idata=.text"})
         CB_CHECK(f.run({"/Zl", "c.c", "/link", "/entry:start", option}, 2).find("is not supported") != std::string::npos);
     CB_CHECK(f.run({"/Zl", "c.c", "/link", "/entry:start", "/unknown"}).find("LNK4044") != std::string::npos);
+});
+
+// (all of these as LINK 2.50 has them)
+CB_TEST("front_link.sections_are_merged", [] {
+    const Folder f("merged");
+    f.write("a.c", "const int c = 5; int v = 6; int z;\nint start(void) { z = c; return z + v; }\n");
+    f.run({"/c", "/Zl", "a.c"});
+    const auto sections = [&](std::vector<std::string> options) {
+        options.insert(options.begin(), {"/nologo", "/entry:start", "/subsystem:console", "/out:a.exe", "a.obj"});
+        CB_CHECK_EQ(link_c(Bits::ThirtyTwo, options, f.path).exit_code, 0);
+        return sections_of(f.read("a.exe"));
+    };
+    CB_CHECK_EQ(sections({}), std::string(".text 60000020, .bss C0000080, .rdata 40000040, .data C0000040, .reloc 42000040"));
+    CB_CHECK_EQ(sections({"/merge:.rdata=.data"}), std::string(".text 60000020, .bss C0000080, .data C0000040, .reloc 42000040"));
+    CB_CHECK_EQ(sections({"/merge:.data=.rdata"}), std::string(".text 60000020, .bss C0000080, .rdata 40000040, .reloc 42000040"));
+    CB_CHECK_EQ(sections({"/merge:.rdata=.data", "/merge:.data=.text"}), std::string(".text 60000020, .bss C0000080, .reloc 42000040"));
+    CB_CHECK_EQ(sections({"/merge:.rdata=.mine", "/merge:.none=.data"}), std::string(".text 60000020, .bss C0000080, .data C0000040, .mine 40000040, .reloc 42000040"));
+    // (the code away from the first place: the headers are still as long as they are)
+    CB_CHECK_EQ(sections({"/merge:.text=.data"}), std::string(".bss C0000080, .rdata 40000040, .data C0000040, .reloc 42000040"));
+    const std::string program = f.read("a.exe");
+    CB_CHECK_EQ(number(program, number(program, 0x3C) + 84), 0x200u);
+    // jumps to a DLL's functions, and data behind them
+    f.write("d.c", "__declspec(dllexport) int far_away(void) { return 1; }\n");
+    f.run({"/LD", "/Zl", "d.c", "/link", "/noentry"});
+    f.write("b.c", "int far_away(void);\nconst int many[100] = {1};\nint start(void) { return far_away() + many[1]; }\n");
+    f.run({"/c", "/Zl", "b.c"});
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/entry:start", "/subsystem:console", "/merge:.rdata=.text", "b.obj", "d.lib"}, f.path).exit_code, 0);
+    const std::string jumping = f.read("b.exe");
+    const std::size_t code = number(jumping, number(jumping, 0x3C) + 248 + 20), jump = jumping.find("\xFF\x25", code);
+    CB_CHECK(jump != std::string::npos && jump < code + 0x40);
+});
+
+CB_TEST("front_link.functions_are_put_in_the_order_of_a_file", [] {
+    const Folder f("ordered");
+    f.write("a.c", "int one(void) { return 0x1111; }\nint two(void) { return 0x2222; }\nint start(void) { return one() + two(); }\n");
+    f.write("order.txt", "; the first\ntwo ; is this\nnix\nstart\n");
+    f.run({"/c", "/Zl", "/Gy", "a.c"});
+    const auto made = link_c(Bits::ThirtyTwo, {"/nologo", "/entry:start", "/subsystem:console", "/order:@order.txt", "/comment:hello", "/comment:you", "a.obj"}, f.path);
+    CB_CHECK_EQ(made.out, std::string("order.txt : warning LNK4037: \"_nix\" does not exist; ignored\n"));
+    const std::string program = f.read("a.exe");
+    CB_CHECK(program.find("\x22\x22") < program.find("\x11\x11"));
+    CB_CHECK(program.find(std::string("hello\0you", 9)) < number(program, number(program, 0x3C) + 84));
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/entry:start", "/order:@none.txt", "a.obj"}, f.path).exit_code, 9);
+});
+
+CB_TEST("front_link.a_program_for_dos_and_one_for_posix", [] {
+    const Folder f("stub");
+    f.write("a.c", "int start(void) { return 1; }\n");
+    f.run({"/c", "/Zl", "a.c"});
+    std::string stub = "MZ" + std::string(0x4E, '\0') + "STUB";
+    stub[0x18] = 0x40;
+    f.write("s.exe", stub);
+    f.write("bad.exe", "MZ");
+    const auto link = [&](const char* option) { return link_c(Bits::ThirtyTwo, {"/nologo", "/entry:start", "/subsystem:posix", option, "a.obj"}, f.path); };
+    CB_CHECK_EQ(link("/stub:s.exe").exit_code, 0);
+    const std::string program = f.read("a.exe");
+    CB_CHECK_EQ(program.substr(0x50, 4), std::string("STUB"));
+    CB_CHECK_EQ(number(program, 0x3C), 0x58u);
+    CB_CHECK_EQ(number(program, 0x58 + 92, 2), 7u);
+    CB_CHECK_EQ(link("/stub:bad.exe").out, std::string("LINK : error LNK1132: invalid format for MS-DOS stub file \"bad.exe\"\n"));
+});
+
+CB_TEST("front_link.a_device_of_windows", [] {
+    const Folder f("device");
+    f.write("a.c", "#pragma data_seg(\"_LDATA\")\nint DDB = 1;\n#pragma data_seg()\n#pragma code_seg(\"_LTEXT\")\nint start(void) { return DDB; }\n");
+    f.write("a.def", "VXD DEVICE\nSEGMENTS\n _LTEXT CLASS 'LCODE' PRELOAD\n _LDATA CLASS 'LCODE' PRELOAD\nEXPORTS\n _DDB @1\n");
+    f.run({"/c", "/Zl", "a.c"});
+    const auto link = [&](std::vector<std::string> more) {
+        more.insert(more.begin(), {"/nologo", "/vxd", "/out:device.386", "a.obj"});
+        CB_CHECK_EQ(link_c(Bits::ThirtyTwo, more, f.path).out, std::string());
+        const std::string device = f.read("device.386");
+        const std::size_t header = number(device, 0x3C), objects = header + number(device, header + 0x40);
+        CB_CHECK_EQ(device.substr(header, 2), std::string("LE"));
+        return std::format("{:X} {} {}", number(device, header + 0x10), number(device, header + 0x44), device.substr(objects + 20, 4));
+    };
+    CB_CHECK_EQ(link({"/def:a.def"}), std::string("28000 1 LCOD"));
+    CB_CHECK_EQ(link({"/exetype:dynamic", "/opt:noref"}), std::string("38000 2 _LTE"));
+});
+
+CB_TEST("front_link.an_exp_file_says_the_exports", [] {
+    const Folder f("exp");
+    f.write("a.c", "int one(void) { return 1; }\nint two(void) { return 2; }\nint value = 3;\n");
+    f.write("a.def", "LIBRARY a\nDESCRIPTION 'about it'\nEXPORTS\n one @5\n two @7 NONAME\n value DATA\n far=OTHER.name\n");
+    f.run({"/c", "/Zl", "a.c"});
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "/def:a.def", "a.obj"}, f.path).out, made_with("a"));
+    const auto table = [&] {
+        const std::string dll = f.read("a.dll");
+        const std::size_t at = dll.find(std::string("a.dll\0", 6));
+        return at == std::string::npos ? std::string() : dll.substr(at, 0x60);
+    };
+    const std::string first = table();
+    CB_CHECK(first.find("OTHER.name") != std::string::npos);
+    std::error_code error;
+    stdfs::remove(f.path / "a.dll", error);
+    stdfs::remove(f.path / "a.lib", error);
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/noentry", "/export:one", "a.obj", "a.exp"}, f.path).out, std::string("LINK : warning LNK4077: exports file \"a.exp\" used; ignoring other export specifications\n"));
+    CB_CHECK(!first.empty() && table() == first && !f.has("a.lib"));
+    CB_CHECK(f.read("a.dll").find("about it") != std::string::npos);
+    CB_CHECK_EQ(link_c(Bits::ThirtyTwo, {"/nologo", "/dll", "/noentry", "/export:one,@3", "/export:two,@3", "a.obj"}, f.path).exit_code, 38);
+});
+
+CB_TEST("front_link.variables_nobody_uses_are_left_out", [] {
+    const Folder f("unused-variables");
+    f.write("a.c", "int used[100], alone[5000], lost[7000];\nint nobody(void) { return lost[1]; }\nint start(void) { return used[1]; }\n");
+    f.run({"/c", "/Zl", "/Gy", "a.c"});
+    const auto size = [&](const char* option) {
+        link_c(Bits::ThirtyTwo, {"/nologo", "/entry:start", "/subsystem:console", option, "a.obj"}, f.path);
+        const std::string program = f.read("a.exe");
+        const std::size_t header = number(program, 0x3C);
+        return number(program, header + 24 + number(program, header + 20, 2) + 40 + 8);        // (.bss is the second)
+    };
+    CB_CHECK_EQ(size("/opt:ref"), 400u);
+    CB_CHECK_EQ(size("/opt:noref"), 48400u);
 });
 
 CB_TEST("front_link.an_object_that_is_not_there_is_said_in_links_words", [] {
@@ -681,7 +797,7 @@ CB_TEST("front_link.exports_are_found_by_their_plain_names", [] {
         return link_c(Bits::ThirtyTwo, arguments, f.path);
     };
     const auto made = link({"/def:t.def"});
-    CB_CHECK_EQ(made.out, std::string());
+    CB_CHECK_EQ(made.out, made_with("t"));
     CB_CHECK_EQ(made.exit_code, 0);
     const std::string library = f.read("t.dll");
     CB_CHECK(library.find(std::string("\0f\0m\0", 5)) != std::string::npos);
@@ -720,7 +836,7 @@ CB_TEST("front_link.a_default_library_may_be_left_out", [] {
 CB_TEST("front_link.the_address_of_an_import_is_not_that_of_the_programs_own_function", [] {
     const Folder f("own-and-imported");
     f.write("d.c", "__declspec(dllexport) int f(int a) { return a + 1; }\n");
-    CB_CHECK_EQ(f.run({"/LD", "/Zl", "d.c", "/link", "/noentry"}), std::string("d.c\n"));
+    CB_CHECK_EQ(f.run({"/LD", "/Zl", "d.c", "/link", "/noentry"}), std::string("d.c\n") + made_with("d"));
     f.write("a.c", "__declspec(dllimport) int f(int);\nint g(void) { return f(1); }\n");
     f.write("b.c", "int g(void);\nint f(int a) { return a + g(); }\nint start(void) { return f(2); }\n");
     f.run({"/c", "/Zl", "a.c", "b.c"});

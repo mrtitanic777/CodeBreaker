@@ -358,8 +358,6 @@ static void DBIGenLines(Link& link,  mod_entry *mod )
         DBILineWalk( static_cast<lineinfo *>( mod->lines ), bind_link( link, ODBIGenLines ) );
     } else if( link.LinkFlags & LF_DWARF_DBI_FLAG ) {
         DBILineWalk( static_cast<lineinfo *>( mod->lines ), bind_link( link, DwarfGenLines ) );
-    } else if( link.LinkFlags & LF_CV_DBI_FLAG ) {
-        DBILineWalk( static_cast<lineinfo *>( mod->lines ), bind_link( link, CVGenLines ) );
     } else if( link.LinkFlags & LF_HLL_DBI_FLAG ) {
         DBILineWalk( static_cast<lineinfo *>( mod->lines ), HllGenLines);
     }
@@ -476,6 +474,7 @@ void DBIAddLines(Link& link,  segdata *seg, const void *line, size_t size, bool 
     info = static_cast<lineinfo *>( PermAlloc( link, sizeof( lineinfo ) + size - 1 ) );
     info->seg = seg;
     info->size = size;
+    info->source = link.CurrMod->line_source;
     if( is32bit )
         info->size |= LINE_IS_32BIT;
     memcpy( info->data, line, size );
@@ -484,13 +483,25 @@ void DBIAddLines(Link& link,  segdata *seg, const void *line, size_t size, bool 
 
 void SetSourceName( Link& link, std::string_view name )
 /*****************************************************/
-// the module's lines are of this file: the first one that is named
+// the lines that follow are of this file; the first one that is named is the module's
 {
-    if( !( link.LinkFlags & LF_ANY_DBI_FLAG ) || name.empty() || link.CurrMod->source_name != nullptr )
+    if( !( link.LinkFlags & LF_ANY_DBI_FLAG ) || name.empty() )
         return;
-    link.CurrMod->source_name = static_cast<char *>( PermAlloc( link, name.size() + 1 ) );
-    memcpy( link.CurrMod->source_name, name.data(), name.size() );
-    link.CurrMod->source_name[name.size()] = '\0';
+    mod_entry &mod = *link.CurrMod;
+    if( mod.source_name != nullptr && name == mod.source_name ) {
+        mod.line_source = nullptr;
+        return;
+    }
+    if( mod.line_source != nullptr && name == mod.line_source )
+        return;
+    char *const copy = static_cast<char *>( PermAlloc( link, name.size() + 1 ) );
+    memcpy( copy, name.data(), name.size() );
+    copy[name.size()] = '\0';
+    if( mod.source_name == nullptr ) {
+        mod.source_name = copy;
+    } else {
+        mod.line_source = copy;
+    }
 }
 
 unsigned DBICalcLineQty( lineinfo *info )
@@ -638,6 +649,9 @@ void DBIWrite(Link& link)
             CVWriteDebugTypeMisc(link,  link.SymFileName );
         } else {
             CVWriteDebugTypeMisc(link,  link.Root->outfile->fname );
+            // CodeBreaker: DEBUG_TYPE_FPO, the frames of functions without EBP (formats/pe.cpp)
+            if( !link.FrameTable.empty() )
+                WriteLoad(link,  link.FrameTable.data(), link.FrameTable.size() * sizeof( FrameRecord ) );
         }
     }
     if( link.SymFileName != nullptr ) {

@@ -59,6 +59,7 @@ struct Attributes {
 
 struct ValueDeclaration : Declaration {
     QualifiedType type;
+    QualifiedType in_cpp;               // what it was before C++ was made C (cplusplus/lowering.cpp); no type: the same
     Storage storage = Storage::None;
     Linkage linkage = Linkage::C;
     Attributes attributes;
@@ -182,6 +183,7 @@ struct FunctionDeclaration : ValueDeclaration {
     FunctionDeclaration() : ValueDeclaration(DeclarationKind::Function) {}
     static bool is(DeclarationKind k) { return k == DeclarationKind::Function; }
     const FunctionType* function_type() const { return static_cast<const FunctionType*>(type.type); }
+    const FunctionType* type_in_source() const { return static_cast<const FunctionType*>(in_cpp.type != nullptr ? in_cpp.type : type.type); }
 };
 
 struct OverloadsDeclaration : Declaration {

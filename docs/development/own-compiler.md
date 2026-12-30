@@ -27,7 +27,7 @@ It is part of the kernel (`Core.dll`) and starts no other program. The module bu
 | Same instructions as Microsoft's | 12,248 of 14,885 functions | 615 of 806 functions |
 
 The last row counts our own small test functions, each once for every set of switches it is compiled with. The others are made with other instructions.
-The 16-bit number is with Open Watcom's front end before our generators; with our own front end it is 12,260. Against Visual C++ 4.0 the 32-bit code agrees in 581 of 806.
+The 16-bit number is with Open Watcom's front end before our generators; with our own front end it is 12,260. Against Visual C++ 4.0 the 32-bit code agrees in 571 of 806.
 
 ## Calling it
 
@@ -124,7 +124,7 @@ out other than you asked.
 | `/c`, `/Zs` | Compile only; check only |
 | `/E`, `/EP`, `/P`, `/D`, `/U`, `/u`, `/I`, `/X`, `/FI` | The preprocessor |
 | `/Fo`, `/Fe`, `/Fm` | Names of the object, the program and the map |
-| `/Od`, `/O1`, `/O2`, `/Os`, `/Ot`, `/Ox`, `/Oi`, `/Ob0` to `/Ob2`, `/Oy` | Optimizing. Without any `/O` the code is not optimized. |
+| `/Od`, `/O1`, `/O2`, `/Os`, `/Ot`, `/Ox`, `/Oi`, `/Ob0` to `/Ob2`, `/Oy` | Optimizing. Without any `/O` the code is not optimized. In 32 bits `/Oy-` gives EBP to the frame in every function that has something on the stack, as in 2.0. |
 | `/Gd`, `/Gr` | The calling convention where none is written: `__cdecl`, `__fastcall` |
 | `/Gs`, `/Ge`, `/Gy` | Checks of the stack; every function apart, so that the linker can leave it out |
 | `/J`, `/Zp`, `/Za`, `/Ze`, `/Zl` | `char` without sign, packing of records, without and with Microsoft's extensions, no library names in the object |
@@ -141,6 +141,7 @@ out other than you asked.
 | `/Gc` | `_pascal` where nothing is written |
 | `/Gt`, `/NT`, `/FPi`, `/FPi87`, `/FPa`, `/FPc`, `/FPc87` | Which data is far, the name of the code segment, floating point |
 | `/ML`, `/MT`, `/MD` | A large model with its own stack, for DLLs |
+| `/Ta FILE`, `/MA OPTION`, and files that end in `.asm` | Assembler files, and options for them ([below](#assembler-files)) |
 
 **32 bits only**
 
@@ -153,9 +154,17 @@ out other than you asked.
 | `/Op` | Floating-point numbers rounded at each step |
 | `/vc11`, `/vc20`, `/vc21`, `/vc40` | Ours: the version of Visual C++, 1.10, 2.0 (the default), 2.1 or 4.0. It decides `_MSC_VER`, the words of the language, how classes lie and are named, and the tables of exceptions. 1.10 has no `/GX` and no `__int64`, and only 4.0 has `/GR`. 2.1 is 2.0 here: Microsoft's 2.1 also puts a test for the first Pentiums' faulty division around each division of floating numbers, which ours does not |
 
+### Assembler files
+
+CodeBreaker has no assembler for MASM's language. In 16 bits `cl` does what that of 1.52c does: it starts `masm.exe`, or `ml.exe` when there is only that one, from a folder in `PATH`, with the definitions, the header folders, `/Zi` or `/Zd` and each `/MA` option of its own command line; `/Fs` makes the listing. The object is then linked with the others. When neither program is there, that is error D2027. In 32 bits an `.asm` file is ignored with warnings D4024 and D4027, as by the `cl` of 2.0: assemble it first and name the object.
+
+### Switches with a meaning of their own
+
 **Our own:** `/Oh` makes the shortest code, also where Microsoft's is longer. `/NF` makes objects for a module build ([below](#module-builds)). `/NC` names the class of the code segment.
 
-**Taken without effect,** because they only concern speed of compiling or listings: precompiled headers (`/Yc`, `/Yu`, `/YX`), `/Gm`, `/Gi`, `/V`, `/nologo`, browse files (`/FR`), listings (`/Fa`, `/Fc`).
+**Listings.** `/Fa` writes the code as an assembler's source, `/Fc` with its bytes and the source's lines, `/Fl` with its bytes; in 32 bits `/FA`, `/FAc`, `/FAs` and `/FAcs` choose the form and `/Fa` the name. In 16 bits `/Fs` writes the source with numbered lines, messages, and the names and places of variables. The form is that of 1.52c in 16 bits and of 2.0 in 32. The object file is the same with and without a listing. MASM 6 assembles the `/Fa` file; it may choose a shorter form of an instruction.
+
+**Taken without effect,** because they only concern speed of compiling or listings: precompiled headers (`/Yc`, `/Yu`, `/YX`), `/Gm`, `/Gi`, `/V`, `/nologo`, browse files (`/FR`).
 
 **Refused:** `/Gh`, `/GT`, `/GZ`, `/Zr`, `/Zc`, `/Zg`, `/Mq` (QuickWin), `/ND`, `/NM`, `/NQ`, `/NV`, `/vm...` but `/vmb`, `/vd0`, `/H` with a number, `/QI...`, `/Oq` (p-code), and mixed models with near code and huge data.
 
@@ -168,7 +177,7 @@ convention (C2373).
 **C++.** Classes with single, multiple and virtual inheritance, overloading, operators, references, templates of classes and functions, `new` and `delete`, pointers to members, nested classes and static members.
 In 32 bits also exceptions with `/GX`. Object layout, tables and decorated names are Microsoft's, so objects of both compilers work together.
 
-**`_asm`.** In 16 and in 32 bits, with C's names in it, up to the instructions the processor switch allows; `_emit` for the rest.
+**`_asm`.** In 16 and in 32 bits, with C's names in it, up to the instructions the processor switch allows; `_emit` for the rest. In 32 bits the function around it is optimized: the variables it names stay in memory, and its jumps stay as they are written. A function with `loop` or `jecxz` in its assembly is not optimized.
 
 **Pragmas**
 
@@ -186,17 +195,21 @@ inline. A function stays a call when it calls itself, takes a variable number of
 
 The command line of `link` is LINK's: for 32 bits files and options in any order, for 16 bits `objects,program,map,libraries,definitions;`. A module-definition file (`.def`) works for both. In 16 bits `/EXEPACK`, `/LINENUMBERS` and `/PMTYPE` give a warning that they are not done.
 
-`/DEBUG` (32 bits) and `/CODEVIEW` (16 bits) put debug information into the program, and `cl /Zi`, `/Z7` and `/Zd` ask for it. It is CodeView 4 in the packed form, `NB09`: each type once, and the names of all modules in tables of their own. With 32 bits debug information changes no code. Of optimized code a debugger is told each line, the variables that have one register, and those on the stack of a function that has `EBP` as its frame; what is on a stack without one is not told. No `.pdb` file is written: what `/PDB` and `/DEBUGTYPE:CV` say makes no difference, and with `/DEBUGTYPE:COFF` there is a warning and no information. Object files that keep their types in a `.pdb` (Visual C++'s `/Zi`) must be compiled with `/Z7`; else a warning says so and the information stays unpacked. The lines of a module are all counted to one source file and one segment, so code out of a header, or of a module with several code segments, has wrong lines.
+`/DEBUG` (32 bits) and `/CODEVIEW` (16 bits) put debug information into the program, and `cl /Zi`, `/Z7` and `/Zd` ask for it. It is CodeView 4 in the packed form, `NB09`: each type once, and the names of all modules in tables of their own. With 32 bits debug information changes no code. Of optimized code a debugger is told each line, the variables that have one register, and those on the stack. For each function without `EBP` as its frame, and each filter and `__finally` of a `__try`, the object has a record in `.debug$F`, with or without `/Z7`, as 2.0 writes it. A link with `/DEBUG` puts them into the program in the order of their addresses (type 3 of its debug directory, before the CodeView data; `NB09` has no part for them); without `/DEBUG` nothing of them is in the program. No `.pdb` file is written: what `/PDB` and `/DEBUGTYPE:CV` say makes no difference, and with `/DEBUGTYPE:COFF` there is a warning and no information. Object files that keep their types in a `.pdb` (Visual C++'s `/Zi`) must be compiled with `/Z7`; else a warning says so and the information stays unpacked. Code out of a header, or out of any other file that is read inside a function or named by `#line`, has the lines of that file. Classes are described as Visual C++ 1.52c, 2.0 and 4.0 describe them: their bases, members, functions and nested types.
 
 **32 bits.** The program looks as LINK 2.50 makes it: the same sections in the same order, the same header, the same numbers of exports.
 
 | | Options |
 |---|---|
-| Done | `/ALIGN`, `/BASE`, `/DEF`, `/DEFAULTLIB`, `/DLL`, `/ENTRY`, `/EXPORT`, `/FIXED`, `/FORCE`, `/HEAP`, `/IMPLIB`, `/INCLUDE`, `/MAP`, `/NODEFAULTLIB`, `/NOENTRY`, `/OPT:REF` and `NOREF`, `/OUT`, `/RELEASE`, `/SECTION`, `/STACK`, `/SUBSYSTEM`, `/VERSION` |
+| Done | `/ALIGN`, `/BASE`, `/COMMENT`, `/DEF`, `/DEFAULTLIB`, `/DLL`, `/ENTRY`, `/EXETYPE`, `/EXPORT`, `/FIXED`, `/FORCE`, `/HEAP`, `/IMPLIB`, `/INCLUDE`, `/MAP`, `/MERGE`, `/NODEFAULTLIB`, `/NOENTRY`, `/OPT:REF` and `NOREF`, `/ORDER`, `/OUT`, `/RELEASE`, `/SECTION`, `/STACK`, `/STUB`, `/SUBSYSTEM`, `/VERSION`, `/VXD` |
 | Taken, with less effect | `/INCREMENTAL` only keeps what nothing refers to: every link is a whole one |
-| Refused | `/COMMENT`, `/DRIVER`, `/EXETYPE`, `/MERGE`, `/ORDER`, `/PROFILE`, `/STUB`, `/VXD`, and those for the Macintosh |
+| Refused | `/PROFILE`, those for the Macintosh, and `/MERGE` of the sections the linker makes itself (`.idata`, `.edata`, `.reloc`, `.rsrc`) |
+| Not known, as to LINK 2.50 | `/DRIVER` |
 
-A DLL gets an import library as well, which Microsoft's LINK can use. An export may be written with the plain name of a function or variable, C or C++. No `.exp` file and no `.pdb` is written.
+A DLL, and a program with exports, gets an import library and a `.exp` file as well, which Microsoft's LINK can use; `link` says so with LINK's line `Creating library a.lib and object a.exp ...`, also behind `cl`. An export may be written with the plain name of a function or variable, C or C++.
+A `.exp` file among the objects says all the exports; those of `/DEF`, `/EXPORT` and the objects are then ignored, with LINK's warning. No `.pdb` is written.
+
+`/VXD` makes a device driver for Windows 3.x and 95 (an `LE` file). The segments of one `CLASS` in the definition file's `SEGMENTS` become one object of the file. `/EXETYPE:DYNAMIC`, or `VXD name DYNAMIC` in the definition file, makes one that can be loaded later; `/EXETYPE:DEV386` one for Windows 3.x.
 
 **Libraries.** `lib` puts object files into a library and takes them out again: in 32 bits `/OUT`, `/LIST`, `/REMOVE`, `/EXTRACT`, and libraries among the files, in 16 bits the commands `+`, `-`, `-+`, `*` and `-*`, `/PAGESIZE` and `/NOIGNORECASE`.
 In 16 bits no extended dictionary is written, and the listing leaves out sizes.
@@ -233,9 +246,20 @@ Different from Microsoft's:
 |---|---|
 | `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
 | `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. |
-| `CB_OWN_FRONT_VC=40` | Beside `CB_OWN_FRONT`: the version of Visual C++ for 32-bit code, as `/vc` says it to `cl` |
+| `CB_OWN_FRONT_VC=40` | Beside `CB_OWN_FRONT`: the version of Visual C++ for 32-bit code, as `/vc` says it to `cl`. The instructions of C are the same for all of them; what changes is said at `/vc` |
 | `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
+
+Which version a Windows module was made with cannot be told from its header alone: it names the linker. The first three rows are measured by linking with each, the others are read from the 636 32-bit modules of Windows 95 and what was installed with it, by the C library they use.
+
+| Linker in the header | Comes with | Modules |
+|---|---|---|
+| 2.23 | Visual C++ 1.10 | 5 |
+| 2.50 | Visual C++ 2.0 | 269 |
+| 2.55 | Visual C++ 2.1 | 90 |
+| 2.60 | Not clear: `CRTDLL`, `MSVCRT20`, one with `MFC40` | 62 |
+| 3.00 | Visual C++ 4.0 (`MSVCRT40`) | 46 |
+| 3.10 | After 4.0 (`MSVCRT40`, `MFC40`) | 160 |
 
 Whichever compiler is used, a function whose C is not proved to do what the original does keeps the original's instructions.
 
@@ -252,10 +276,12 @@ The C of a rebuild is not Microsoft's C: arguments come in registers that a prag
 | Resources, in 16-bit and 32-bit builds | WinCompiler's [resource compiler](#resources) | `codebreaker rc --target i86 --module /fo MODULE.res MODULE.rc` |
 | The program or DLL | [x86link](../design/compiler-tools.md#x86link-the-linker), in every build | `codebreaker link @m.lnk` |
 
-The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. The builds still need Open Watcom's folder, for its library and headers. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. 32-bit builds still start its resource compiler.
+The assembler reads what the module builds write, not everything that MASM knows: another directive is an error with its line. A 16-bit build needs nothing of Open Watcom's folder: the few routines that the code calls (multiplying and dividing 4-byte integers, huge pointers and the like) are ours, and the declarations of Windows are the ones that CodeBreaker carries. Where the other builds (DOS, drivers, 32 bits) name its assembler, `wasm`, they get [x86masm](../design/compiler-tools.md#x86masm-the-assembler-for-open-watcoms-files), which runs inside CodeBreaker. 32-bit builds still need the folder, for its libraries.
 
 `--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
 Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
+
+**Variables that nothing sets.** In the C of a rebuild such a variable stands for something that the original had in a register or a buffer, so that function keeps the original's instructions. The usual build finds them by Open Watcom's warning W200. Our front end finds them with **`/NV`**, by the same rule: it only reads the file and writes one line for each, `f0001.c : never set: in_AX`.
 
 ## How it works
 
@@ -267,7 +293,7 @@ All of it is in `kernel/Core.BuildTools/src/build`. A generator takes a function
 
 | Folder | What it does |
 |---|---|
-| `front` | `command_line`, `link_line`: the switches. `preprocessor`, `parser`, `parse_*`, `expressions`, `types`, `layout`: C. `inline_expansion`, `unreachable`: before code is made. `lower`, `lower_whole`: a function's tree for the generators. `module`: chooses the generator and puts the object together. `omf_file`, `coff_file`, `code_view`: what is written. `assembler`: `_asm`. `link_command`, `link_command16`, `link_words`: LINK. `librarian`, `librarian16`, `archive`, `library_dictionary`: LIB. `dll_definitions`, `dll_library`, `dll_exports`, `object_writer`: the library and the exports of a DLL. `import_librarian16`: IMPLIB. |
+| `front` | `command_line`, `link_line`: the switches. `preprocessor`, `parser`, `parse_*`, `expressions`, `types`, `layout`: C. `inline_expansion`, `unreachable`: before code is made. `lower`, `lower_whole`: a function's tree for the generators. `module`: chooses the generator and puts the object together. `omf_file`, `coff_file`, `code_view`: what is written. `assembler`: `_asm`. `link_command`, `link_command16`, `link_words`: LINK. `librarian`, `librarian16`, `archive`, `library_dictionary`: LIB. `dll_definitions`, `dll_library`, `dll_exports`, `object_writer`: the library and the exports of a DLL. `link_exports`: the exports of a link and the `.exp` file. `import_librarian16`: IMPLIB. |
 | `front/cplusplus` | What only C++ has. `lookup`, `classes`, `templates`, `overloads`, `conversions`: the language. `class_layout`, `class_members`, `implicit_members`, `member_pointers`: classes. `names`, `linker_names`: decorated names. `lowering*`, `compiler_made`, `exception_tables`: C++ made plain C, so that the generators never see any. |
 | `codegen16` | 16-bit code. `floats`, `simplify`, `factors`, `in_order`, `string_loops`, `step_pointers`, `repeated`: before instructions are chosen. `lower`, `switches`: instructions. `arriving`, `kept`, `in_place`, `allocate`, `spill`: registers. `tidy`, `shorter`, `shared_numbers`: afterwards. `machine`: the bytes. `quick*`: code that is not optimized. `small_steps`: any function, one value at a time, when nothing better works. |
 | `codegen32` | `codegen32`: the optimizing generator, for integers and pointers. `whole`: the complete one, for `/Od`, floating point, `__int64`, records as values, `__try`, C++ unwinding and whatever the other refuses. `whole_strings`, `whole_loops`: what is done for its loops before. `shorten`: gives its code registers. |
@@ -298,15 +324,16 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 
 - Options that are not done are errors where LINK would do them, never silence.
 - An import table's names have the numbers 1, 2, 3 beside them, where LINK writes their places in the DLL. Windows searches when the number does not fit.
+- `/VXD` writes no `.exp` file. When exports are missing no `.lib` and `.exp` are left behind.
+- `/MERGE:.bss=.data` leaves the data without a value out of the file; LINK writes zeros.
 
 ## What is missing
 
-- **Visual C++ 4.0.** The front end knows its rules (`bool`, `namespace`, `mutable`, `typeid`, its class layout) and tests use them, but no switch of the command line chooses them yet: 32 bits always means 2.0.
-- **16 bits:** of 8-byte integers a function that gives one, a bit field of them and a `switch` on one; without `/G3` also their `*`, `/`, `%` and shifts by a variable. P-code, overlays, huge arrays of far classes.
+- **16 bits:** bit fields of 8-byte integers; without `/G3` also the `*`, `/`, `%` and shifts by a variable of 8-byte integers. P-code, overlays, huge arrays of far classes.
 - **32 bits:** `__try` in a function that also destroys C++ objects, `_alloca` in a `catch`, thread variables with `/NF`, far pointers.
 - **C++:** `using` directives and overloads joined by `using` are simple only. After some errors only the first is said.
-- **Debugging:** no `.pdb`, no debug information in linked programs; with optimization a variable's place is told only when it has a single one.
-- **Listings** (`/Fa`, `/Fc`), browse files and precompiled headers are not written.
+- **Debugging:** no `.pdb`; with optimization a variable's place is told only when it has a single one.
+- **Browse files and precompiled headers** are not written.
 
 ## How it is checked
 
@@ -322,7 +349,7 @@ build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\t
 | `cb_compiler_compare FOLDER` | Compares each function's bytes with Microsoft's. `--front`: with our own front end. `--32 vc20` or `--32 vc40`: 32 bits. `--record FOLDER`: records again, with a Microsoft compiler in that folder. `agreed.txt` lists what must stay the same. |
 | `cb_compiler_compare --programs FOLDER` | Runs whole small programs in the emulator and compares their results with the recorded ones |
 | `cb_compiler_compare --run FIRST COUNT` | Makes random C programs and compares what they do with Open Watcom's compiler, or with Microsoft's (`--judge FOLDER`) |
-| `cb_compiler_compare --run FIRST COUNT --kind KIND` | Random programs that work out their own results, so no other compiler is needed. `KIND` is `inline`, `chains`, `huge`, `records`, `conventions`, `bitfields`, `wide`, `floats`, `switches`, `alloca`, `unreachable`, `endings`, `jumps` (gotos and cases into the middle of loops and switches) or `all`. Works with `--32`, `--level`, `--front`, `--switches` and `--whole`; with `--judge`, Microsoft's compiler is checked too. |
+| `cb_compiler_compare --run FIRST COUNT --kind KIND` | Random programs that work out their own results, so no other compiler is needed. `KIND` is `inline`, `chains`, `huge`, `records`, `conventions`, `bitfields`, `wide`, `floats`, `switches`, `alloca`, `unreachable`, `endings`, `jumps` (gotos and cases into the middle of loops and switches), `longs` (4-byte integers that are stored, compared at once and then wanted by halves) or `all`. Works with `--32`, `--level`, `--front`, `--switches` and `--whole`; with `--judge`, Microsoft's compiler is checked too. |
 | Tests `front_*`, `compiler_compare.`, `compiler_run.`, `program_run16.` | The front end, the linker's options and messages, and the checks above, small |
 
 **What has run**

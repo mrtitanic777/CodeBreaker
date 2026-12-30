@@ -76,6 +76,42 @@ CB_TEST("front_lower_whole.every_kind_of_c_is_taken", [] {
         }
 });
 
+// What is volatile, named by assembly or read after setjmp stays in memory, and everything else has registers: the code is shorter than without optimization.
+CB_TEST("front_lower_whole.other_variables_have_registers_beside_one_that_stays", [] {
+    for (const char* source : {
+             "volatile int v; extern int g(int); __int64 f(int n) { int i, s = 0; __int64 a = n; for (i = 0; i < n; i++) s += g(i) * i; v = s; return a + v; }",
+             "void *_alloca(unsigned); extern int g(int); int f(int n) { char *p = (char *)_alloca(n); int i, s = 0; for (i = 0; i < n; i++) s += g(i) * i; return s + p[1]; }",
+             "extern int g(int); int f(int n) { int i, s = 0, k; for (i = 0; i < n; i++) s += g(i) * i; __asm mov k, 5\n return s + k; }",
+             "extern int g(int); __int64 f(int n) { int i, s = 0; int b[2000]; for (i = 0; i < n; i++) s += g(i) * i; b[n] = s; return (__int64)s + b[2]; }",
+         })
+        for (const char* how : {"/O2", "/O1"}) {
+            const Made m = made_of(source, {how});
+            CB_CHECK_EQ(m.said, std::string("a.c\n"));
+            CB_CHECK(m.code().size() + 6 < made_of(source, {"/Od"}).code().size());
+        }
+    // two readings of a volatile are two
+    const auto readings = [](const char* type) {
+        const Made m = made_of(std::string(type) + " int v; double d; int f(void) { d = v; return v; }", {"/O1"});
+        int n = 0;
+        for (std::size_t i = 0; i + 6 <= m.code().size(); ++i) n += m.code()[i] == 0xA1 || (m.code()[i] == 0xDB && m.code()[i + 1] == 0x05);
+        return n;
+    };
+    CB_CHECK_EQ(readings("volatile"), 2);
+    // the registers that assembly writes are saved, and its local is where its bytes say: [ebp-4]
+    const Made code = made_of("int f(int n) { int k; __asm { mov esi, n\n mov k, esi }\n return k; }", {"/O2"});
+    CB_CHECK(code.holds({0x56}) && code.holds({0x8B, 0x75, 0x08, 0x89, 0x75, 0xFC}) && code.holds({0x5E, 0xC9, 0xC3}));
+});
+
+// /Oy-: EBP is the frame's in every function that names something on the stack.
+CB_TEST("front_lower_whole.a_frame_that_is_asked_for", [] {
+    for (const char* how : {"/O2", "/O1"}) {
+        CB_CHECK(made_of("int f(int x) { return x + 1; }", {how, "/Oy-"}).holds({0x55, 0x8B, 0x44, 0x24, 0x08, 0x8B, 0xEC, 0x40, 0x5D, 0xC3}));
+        CB_CHECK(!made_of("int f(int x) { return x + 1; }", {how}).holds({0x55}));
+        CB_CHECK(!made_of("extern int g(int); void f(int unused) { g(1); }", {how, "/Oy-"}).holds({0x8B, 0xEC}));
+        CB_CHECK(made_of("extern __int64 g(int); __int64 f(int n) { return g(n) + n; }", {how, "/Oy-"}).holds({0x8B, 0xEC}));
+    }
+});
+
 CB_TEST("front_lower_whole.try_has_its_table", [] {
     const Made m = made_of("extern int g(void); int f(int n) { __try { __try { if (n) return 1; g(); } __finally { n = g(); } } __except (g()) { n++; } return n; }", {"/O2"});
     CB_CHECK_EQ(m.said, std::string("a.c\n"));
@@ -87,7 +123,9 @@ CB_TEST("front_lower_whole.a_function_with_exceptions_has_variables_in_registers
     for (const char* how : {"/O2", "/O1", "/Ox"}) {
         const Made m = made_of(loop, {how});
         CB_CHECK(!m.code().empty());
-        CB_CHECK(m.code().size() + 20 < made_of(loop, {"/Od"}).code().size());
+        auto itself = m.code();
+        while (!itself.empty() && itself.back() == 0x90) itself = itself.first(itself.size() - 1);     // (/Ox fills a function up to 16 bytes, /Od does not)
+        CB_CHECK(itself.size() + 20 < made_of(loop, {"/Od"}).code().size());
         CB_CHECK(m.holds({0xC9, 0xC3}));
         // what a handler reads is in memory when the call may raise something
         CB_CHECK(made_of("extern int g(int); int f(void) { int last = 5; __try { g(1); last = 6; g(2); last = 7; } __except (1) { return last; } return 0; }", {how}).holds({6, 0, 0, 0}));

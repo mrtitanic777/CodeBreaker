@@ -96,6 +96,7 @@ struct Ins {
     RegSet changes = 0;             // Float: EAX, when it leaves a comparison in the flags by way of it. Raw: the registers it writes; none: not told, and it stays in the code of whole.cpp. Call: those besides EAX, ECX, EDX
     int pops = 0;                   // Return: the bytes of arguments it takes off the stack; Call, CallThrough: those the function called takes off
     std::vector<std::uint8_t> bytes;    // Raw, Float
+    bool is_assembly = false;       // Raw: written in assembly by the C itself. Its flags, ESI and EDI go on from one piece to the next
     struct Patch {                  // ... `size` of them: a number, or an address of `symbol`, `relative` to the byte behind it
         std::size_t at = 0;
         bool relative = false;
@@ -108,7 +109,7 @@ struct Ins {
     };
     std::vector<Patch> patches;
     int extension = 0;
-    bool written = false;           // a Jump that the C has as it is: it stays, if it goes to the next instruction too
+    bool written = false;           // a Jump or JumpIf of assembly: it stays as it is, if it goes to the next instruction too
     int part = 0;                   // which part of the function it is in; 0: none that is called
     int pushed = 0;                 // the bytes that are on the stack below the frame when it begins
     struct Told {                   // for a debugger alone: no code depends on it, and two instructions are the same without it

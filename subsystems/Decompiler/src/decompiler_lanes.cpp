@@ -281,6 +281,8 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
     namespace native = translate::cpp17tree::native;
     translate::ir::Node* units[] = {unit};
     native::Options options;
+    options.before_1998 = env::flag("CB_CPP_BEFORE_1998");
+    if (x86) options.word = 4;
     native::Output out = native::write(units, options);
     NativeText result;
     const bool check_on = env::flag("CB_CPP_CHECK", true);
@@ -843,7 +845,7 @@ describe::PeDescription Decompiler::describe_module(const std::filesystem::path&
                                                     const std::filesystem::path& outdir) {
     describe::PeDescription description;
     if (image.header().machine != kMachinePowerPc) {
-        description = describe::describe32(module, image, starts, outdir, context_.environment->knowledge());
+        description = describe::describe32(module, image, starts, outdir, context_.environment->knowledge(), nullptr, fold_pieces_);
         if (image.header().machine == kMachineX86) lanes_x86_frame_helpers(description, context_.environment->pe_library(module), context_.environment->knowledge(), image,
                                                                      context_.environment->knowledge().conventions(module));
         if (const auto keep = env::get("CB_CPP_CHECK_KEEP")) {   // (the description too: each function's convention, as the engine was told it)
@@ -1230,7 +1232,8 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
     auto& native_omitted = p.native_omitted;
     const std::string& stem = p.stem;
     if (env::flag("CB_CPP_TEXT")) return false;
-    const symbols::cpp_classes::x86::Classes classes = symbols::cpp_classes::x86::find_classes(image);
+    symbols::cpp_classes::x86::Classes classes = symbols::cpp_classes::x86::find_classes(image);
+    symbols::cpp_classes::x86::add_mfc_classes(image, classes);
     // (a program that uses the C++ library's string and vector: their members are identified by signature, from the compiler's own code)
     const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
     bool uses_std = false;
@@ -1249,9 +1252,18 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
             for (const auto& t : e.tries)
                 for (const auto& h : t.handlers)
                     if (have.insert(static_cast<Va>(h.handler)).second) carved.push_back(static_cast<Va>(h.handler));
+        for (const auto& [piece, destructor] : symbols::cpp_eh::x86::destructors(image))
+            if (have.insert(static_cast<Va>(destructor)).second) carved.push_back(static_cast<Va>(destructor));
         std::sort(carved.begin(), carved.end());
     }
+    struct Folded {   // (for this description alone, however it ends)
+        bool& on;
+        explicit Folded(bool& flag) : on(flag) { on = true; }
+        ~Folded() { on = false; }
+    };
+    std::optional<Folded> folded(std::in_place, fold_pieces_);
     c_text::Decompiled raw_out = raw(module, carved, scratch_for({"decompiler", stem}));
+    folded.reset();
     std::map<std::string, translate::ir::Node*> trees;
     for (const auto& [n, notes] : raw_out.notes)
         if (notes.l2 != nullptr) trees[n] = notes.l2;

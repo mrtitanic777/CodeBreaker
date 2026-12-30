@@ -5,6 +5,20 @@
 This turns a whole Xbox 360 game into C++ that builds into a Windows program. The output keeps the original's behaviour at the
 level of registers and memory and is not meant to be read.
 
+Give the window the game's `.xex`, package or disc image, or use `convert`: the game is converted and then compiled, and you are told
+whether there is a program to start.
+
+```powershell
+codebreaker convert "C:\Games\PAC-MAN CE\default.xex"
+```
+
+- The first game also builds the shared runtime, once for all games with the same register settings. A large game can take 40 minutes.
+- Cancel while it is compiled and only the compile stops. The project is kept, and its `Build-<name>.bat` goes on from there.
+- Without Visual Studio or clang-cl the game is still converted, and you are told what to install. `reports/build.log` has all the
+  compiler said.
+
+`recompile-project` does the same for a folder, builds only when asked, and can check the result:
+
 ```powershell
 codebreaker recompile-project "C:\Games\PAC-MAN CE" --check
 ```
@@ -120,6 +134,8 @@ Seen playing:
   tables).
 - **Pacific Rim** (2026-12-24, headless, on today's output): 21,023 functions, 264 switch tables, no instruction left out; built
   in 111 seconds with the runtime already built; 2,400 frames in 60 seconds, no stop and no unimplemented import.
+- **MS.PAC-MAN** (2026-12-29, headless, on today's output): 8,802 functions, 127 switch tables, no instruction left out; `convert` took 2 min 25 s to
+  the finished program, about half the runtime already built; 3,365 frames in 60 seconds, no stop and no unimplemented import.
 - **Minecraft Xbox 360 Edition** ran 35,400 frames in 600 s with no stop (2026-11-15, XenonRecomp's output). It idles at its menu.
 
 Minecraft and Up also presented 6,600 frames headless on the p-code translator on 2026-11-28, before its output changed.
@@ -127,7 +143,7 @@ Minecraft and Up also presented 6,600 frames headless on the p-code translator o
 ## Limits
 
 - No title has been played for long with a controller on the p-code translator's output. Since 2026-12-06 only Pacific Rim
-  has been run.
+  and MS.PAC-MAN have been run.
 - Games that generate code at run time cannot be translated ahead of time.
 - Building a large title is slow (40 minutes was seen; Happy Wars took 15). A title compiles its shaders on the first run and
   reads the cache later.

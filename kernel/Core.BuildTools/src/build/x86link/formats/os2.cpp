@@ -248,21 +248,27 @@ static void AssignAsLink(Link& link)
 
 static void AssignAsLink32(Link& link)
 /*************************************
- * CodeBreaker: as Microsoft's LINK for 32 bits: those without a number come after the highest one that is given, in the order of their names
+ * CodeBreaker: as LINK 2.50 for 32 bits: those without a number get the free ones from the lowest that is given, in the order of the names programs have for them
  */
 {
     std::vector<entry_export *> all;
-    ordinal_t                   last = 0;
+    std::set<ordinal_t>         taken;
 
     for( entry_export *exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
         exp->isresident = exp->ordinal == 0;        /* (the import library asks for the others by their numbers) */
-        last = std::max( last, exp->ordinal );
+        if( exp->ordinal != 0 ) {
+            taken.insert( exp->ordinal );
+        }
         all.push_back( exp );
     }
-    std::ranges::stable_sort( all, [](const entry_export *a, const entry_export *b) { return strcmp( a->name.u.ptr, b->name.u.ptr ) < 0; } );
+    std::ranges::stable_sort( all, {}, ImportedName );
+    ordinal_t                   next = taken.empty() ? 1 : *taken.begin();
     for( entry_export *exp : all ) {
         if( exp->ordinal == 0 ) {
-            exp->ordinal = ++last;
+            while( taken.contains( next ) ) {
+                ++next;
+            }
+            exp->ordinal = next++;
         }
     }
     std::ranges::stable_sort( all, {}, &entry_export::ordinal );
@@ -768,7 +774,7 @@ unsigned long ResNonResNameTable(Link& link,  bool dores )
         if( (link.FmtData.type & MK_NE )
           && len > 8 && !link.LikeLink ) {     // (CodeBreaker: LINK cuts nothing off)
             len = 8;
-        } else if( link.FmtData.type & MK_WIN_VXD ) {
+        } else if( (link.FmtData.type & MK_WIN_VXD) && !link.LikeLink32 ) {     // (CodeBreaker: nor does LINK 2.50 fill up)
             /*
              * for VxD format module name is always 8 characters
              * if length > 8 then it is truncated to 8 characters
@@ -1027,6 +1033,9 @@ void ChkOS2Exports(Link& link)
     // NOTE: there is a continue in this loop!
     for( exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
         num_entries++;
+        if( exp->ispassedon ) {
+            continue;
+        }
         sym = exp->sym;
         if( IS_SYM_ALIAS( sym ) ) {
             sym = UnaliasSym(link,  ST_FIND, sym );
@@ -1086,7 +1095,7 @@ void ChkOS2Exports(Link& link)
         }
     }   // NOTE: there is a continue in this loop!
     AssignOrdinals(link);    /* make sure all exports have ordinals */
-    if( (link.FmtData.type & MK_WIN_VXD)
+    if( (link.FmtData.type & MK_WIN_VXD) && !link.LikeLink32    // (CodeBreaker: LINK takes any number)
       && ( num_entries != 1 ) ) {
         LnkMsg(link,  FTL+MSG_VXD_INCORRECT_EXPORT, nullptr );
     }
@@ -1450,6 +1459,9 @@ unsigned_32 WriteStubFile(Link& link,  unsigned_32 stub_align )
             /* CodeBreaker: every byte as it is; only the NE header's offset filled in */
             read_len = dosheader.file_size * 512ul - (-dosheader.mod_size & 0x1ff);
             QSeek(link,  the_file, 0, link.FmtData.u.os2fam.stub_file_name );
+            if( link.LikeLink32 ) {     /* (all of the file, whatever its header says) */
+                read_len = QFileSize( the_file );
+            }
             for( stub_len = 0; stub_len < read_len; stub_len += amount ) {
                 amount = ( read_len - stub_len < link.TokSize ) ? read_len - stub_len : link.TokSize;
                 QRead(link,  the_file, link.TokBuff, amount, link.FmtData.u.os2fam.stub_file_name );

@@ -283,6 +283,37 @@ describe::Knowledge::Conventions conventions_of(const analyze::conventions::Fact
     return out;
 }
 
+// The functions whose result in EAX a caller reads. One that such a function calls last, its EAX untouched up to the return, gives it that result: it too.
+// `kept`: the functions nothing in the module calls count as well -- MFC40's 5737, a list's search called by the programs alone, gave them nothing.
+std::set<std::int64_t> results_read(analyze::Image& image, const analyze::conventions::Facts& facts, bool kept) {
+    using analyze::conventions::ResultKind;
+    std::set<std::int64_t> out;
+    std::vector<std::int64_t> todo;
+    const auto add = [&](std::int64_t va) {
+        const auto fact = facts.find(va);
+        if (fact != facts.end() && fact->second.result != ResultKind::Float && out.insert(va).second) todo.push_back(va);
+    };
+    const std::set<std::int64_t> exported(image.roots().begin(), image.roots().end());
+    for (const auto& [va, fact] : facts)
+        if (fact.callers_use != 0 || (kept && (fact.callers_ignore == 0 || exported.contains(va)))) add(va);
+    while (!todo.empty()) {
+        const analyze::Function& fn = image.function(todo.back());
+        todo.pop_back();
+        for (std::size_t k = 0; k < fn.insns.size(); ++k) {
+            const analyze::Instruction& last = fn.insns[k];
+            const bool leaves = last.flow == analyze::Flow::Jump && last.target && *last.target != fn.start && facts.contains(*last.target);
+            if (leaves) add(*last.target);
+            if (last.flow != analyze::Flow::Return) continue;
+            for (std::size_t b = k; b-- > 0;) {   // (straight back: what a branch brings in is another return's or a guess)
+                const analyze::Instruction& before = fn.insns[b];
+                if (before.flow == analyze::Flow::Call && before.target) add(*before.target);
+                if (before.flow != analyze::Flow::None || before.writes.contains("eax")) break;
+            }
+        }
+    }
+    return out;
+}
+
 describe::Knowledge::Conventions conventions_of(analyze::Image& image, const analyze::conventions::Facts& facts, describe::Knowledge& knowledge) {
     describe::Knowledge::Conventions out = conventions_of(facts);
     const auto bytes = [&](const std::string& name) -> std::optional<std::int64_t> {   // ("USER32!MessageBoxA", "SHELL32!#18")
@@ -304,6 +335,10 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
         if (f.args && f.arg_source == std::optional<std::string>("callers") && *f.args > read) continue;
         std::int64_t& known = out.cdecl_args[start];
         known = std::max(known, read);
+    }
+    if (image.bits() == 32) {
+        out.results_read = results_read(image, facts, false);
+        out.results_kept = results_read(image, facts, true);
     }
     return out;
 }

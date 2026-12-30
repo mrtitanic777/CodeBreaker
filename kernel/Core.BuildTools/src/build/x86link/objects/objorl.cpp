@@ -33,8 +33,10 @@
 
 #include <string.h>
 #include <array>
+#include <algorithm>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include "wio.h"
 #include "build/x86link/link/linkstd.h"
@@ -46,6 +48,7 @@
 #include "build/x86link/objects/objio.h"
 #include "build/x86link/directives/cmdline.h"
 #include "build/x86link/debuginfo/dbgall.h"
+#include "build/x86link/debuginfo/dbgcomm.h"
 #include "build/x86link/symbols/objpass1.h"
 #include "build/x86link/symbols/objpass2.h"
 #include "build/x86link/objects/objorl.h"
@@ -79,6 +82,18 @@ struct ORLAllocator {
     void *operator()( size_t size ) const { return MemAlloc( *link, size ); }
 };
 
+// The table of symbols says of which file the lines are: behind the name of a function stands how many of its lines are of the file named last.
+struct LinesByFile {
+    struct Run {
+        segdata             *seg;
+        std::size_t         first, count;
+        const char          *source;            // as lineinfo has it
+    };
+    std::vector<Run>        runs;
+    std::unordered_map<segdata *, std::size_t> next;    // the line that comes next in each
+    bool                    are_several = false;
+};
+
 // what objorl.cpp keeps for one run of the linker
 struct ORLState {
     ORLAllocator            alloc;
@@ -92,6 +107,7 @@ struct ORLState {
     const char              *firstCodeSymName = nullptr;
     const char              *firstDataSymName = nullptr;
     ordinal_t               impOrdinal = 0;
+    LinesByFile             lines;
     std::vector<void *>     readCache;                      // data ORLRead handed out, given back by ClearCachedData
 };
 
@@ -304,11 +320,26 @@ orl_return NullFunc( Link&, orl_sec_handle )
     return ORL_OKAY;
 }
 
+// CodeBreaker: the export that was made last
+entry_export *NewestExport(Link& link)
+{
+    entry_export *newest = nullptr;
+    for( entry_export *e = link.FmtData.u.os2fam.exports; e != nullptr; e = e->next ) {
+        if( newest == nullptr || e->made > newest->made ) {
+            newest = e;
+        }
+    }
+    return newest;
+}
+
 orl_return ExportCallback( const char *name, void *cookie )
 {
     Link& link = *static_cast<Link *>( cookie );
     // CodeBreaker: name[=internalname][,@ordinal[,NONAME]][,PRIVATE][,DATA]. As Microsoft's LINK has it, `_name` is exported as `name`, any
     // other decorated name as it is, and an export of a definition file stands before the object's own.
+    if( !link.TakesObjectExports ) {
+        return ORL_OKAY;
+    }
     std::string_view text = name;
     const std::size_t comma = text.find( ',' );
     std::string_view options = comma == std::string_view::npos ? std::string_view() : text.substr( comma + 1 );
@@ -333,7 +364,19 @@ orl_return ExportCallback( const char *name, void *cookie )
         ordinal = strtoul( options.data() + 1, nullptr, 10 );
         flags = 0x80;                       // (an ordinal was given)
     }
+    const entry_export *const before = link.LikeLink32 ? NewestExport(link) : nullptr;
     HandleExport(link,  &expname, &intname, flags, static_cast<ordinal_t>( ordinal ) );
+    if( entry_export *const made = link.LikeLink32 ? NewestExport(link) : nullptr; made != before ) {
+        for( std::size_t at = 0; at < options.size(); ) {
+            const std::size_t end = std::min( options.find( ',', at ), options.size() );
+            const std::string word( options.substr( at, end - at ) );
+            made->isdata |= stricmp( word.c_str(), "DATA" ) == 0;
+            made->isconstant |= stricmp( word.c_str(), "CONSTANT" ) == 0;
+            made->isprivate |= stricmp( word.c_str(), "PRIVATE" ) == 0;
+            made->isanonymous |= stricmp( word.c_str(), "NONAME" ) == 0;
+            at = end + 1;
+        }
+    }
     return ORL_OKAY;
 }
 
@@ -681,6 +724,14 @@ orl_return ProcSymbol( Link& link, orl_symbol_handle symhdl )
         SetSourceName( link, name );
         return ORL_OKAY;
     }
+    if( (type & ORL_SYM_TYPE_FUNC_INFO) && name != nullptr && std::string_view( name ) == ".lf" && snode != nullptr && snode->entry != nullptr ) {
+        LinesByFile &lines = orlState().lines;
+        std::size_t &next = lines.next[snode->entry];
+        ORLSymbolGetValue( symhdl, &val64 );
+        lines.runs.push_back( { snode->entry, next, U64Low( val64 ), link.CurrMod->line_source } );
+        next += U64Low( val64 );
+        lines.are_several |= link.CurrMod->line_source != nullptr;
+    }
     if( type & ORL_SYM_TYPE_DEBUG )
         return ORL_OKAY;
     if( (type & (ORL_SYM_TYPE_OBJECT | ORL_SYM_TYPE_FUNCTION))
@@ -765,9 +816,87 @@ orl_return ProcSymbol( Link& link, orl_symbol_handle symhdl )
     return ORL_OKAY;
 }
 
+// The lines of each section, which came as one, by their files.
+void LinesToFiles( Link& link )
+{
+    const LinesByFile lines = std::exchange( orlState().lines, {} );
+
+    if( !lines.are_several || !( link.LinkFlags & LF_CV_DBI_FLAG ) )
+        return;
+    std::vector<const lineinfo *>                       sections;
+    std::unordered_map<const segdata *, const lineinfo *> of_section;
+
+    DBILineWalk( static_cast<lineinfo *>( link.CurrMod->lines ), [&]( lineinfo *info ) {
+        sections.push_back( info );
+        of_section.emplace( info->seg, info );
+    } );
+    link.CurrMod->lines = nullptr;
+    for( const LinesByFile::Run &run : lines.runs ) {
+        const auto  found = of_section.find( run.seg );
+
+        if( found == of_section.end() )
+            continue;
+        constexpr std::size_t   each = ORL_STRUCT_SIZEOF( orl_linnum );
+        const std::size_t       all = ( found->second->size & ~static_cast<std::size_t>( LINE_IS_32BIT ) ) / each;
+
+        if( run.count == 0 || run.first + run.count > all )
+            continue;
+        link.CurrMod->line_source = run.source;
+        DBIAddLines( link, run.seg, found->second->data + run.first * each, run.count * each, true );
+    }
+    link.CurrMod->line_source = nullptr;
+    // what the table does not speak of
+    for( const lineinfo *info : sections ) {
+        const auto          told = lines.next.find( info->seg );
+        const std::size_t   all = info->size & ~static_cast<std::size_t>( LINE_IS_32BIT );
+        const std::size_t   first = told == lines.next.end() ? 0 : told->second * ORL_STRUCT_SIZEOF( orl_linnum );
+
+        if( first < all )
+            DBIAddLines( link, info->seg, info->data + first, all - first, true );
+    }
+}
+
 orl_return SymTable( Link& link, orl_sec_handle sec )
 {
-    return ORLSymbolSecScan( sec, bind_link( link, ProcSymbol ) );
+    const orl_return result = ORLSymbolSecScan( sec, bind_link( link, ProcSymbol ) );
+
+    LinesToFiles( link );
+    return result;
+}
+
+/* CodeBreaker: a record of .debug$F, which names its function by the relocation. It keeps no function in the program. */
+bool TakeFrameRecord( Link& link, orl_reloc reloc )
+{
+    if( ( link.LinkFlags & LF_CV_DBI_FLAG ) == 0
+      || ( link.FmtData.type & MK_PE ) == 0
+      || reloc->type != ORL_RELOC_TYPE_WORD_32_NB
+      || std::string_view( ORLSecGetName( reloc->section ) ) != CoffDebugFrameName )
+        return( false );
+    unsigned char       *contents = nullptr;
+    const std::size_t   size = ORLSecGetSize( reloc->section );
+    FrameOfFunction     frame{};
+
+    ORLSecGetContents( reloc->section, &contents );
+    if( contents == nullptr
+      || size < frame.record.size()
+      || reloc->offset > size - frame.record.size() )
+        return( true );
+    memcpy( frame.record.data(), contents + reloc->offset, frame.record.size() );
+    if( const extnode *ext = FindExtHandle(link,  reloc->symbol ); ext != nullptr ) {
+        frame.sym = ext->entry;
+    } else {
+        const segnode *its_seg = FindSegNode(link,  ORLSymbolGetSecHandle( reloc->symbol ) );
+        if( its_seg == nullptr
+          || its_seg->entry == nullptr )
+            return( true );
+        unsigned_64 value;
+
+        ORLSymbolGetValue( reloc->symbol, &value );
+        frame.seg = its_seg->entry;
+        frame.off = U64Low( value );
+    }
+    link.FramesTold.push_back( frame );
+    return( true );
 }
 
 orl_return DoReloc( Link& link, orl_reloc reloc )
@@ -781,6 +910,8 @@ orl_return DoReloc( Link& link, orl_reloc reloc )
     extnode     *ext;
     bool        istoc;
 
+    if( TakeFrameRecord( link, reloc ) )
+        return ORL_OKAY;
     istoc = false;
     type = static_cast<fix_type>( 0 );
     switch( reloc->type ) {

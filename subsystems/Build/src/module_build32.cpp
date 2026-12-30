@@ -30,6 +30,22 @@
 
 namespace cb::build::module {
 
+std::optional<internal::Pieces32::Section> internal::section_found_by_name(const formats::pe::Image& pe) {
+    const std::uint64_t base = pe.header().image_base;
+    for (const formats::pe::Section& named : pe.sections()) {
+        if (!named.is_code() || named.name.size() < 2 || named.name[0] != '_') continue;
+        for (const formats::pe::Section& of : pe.sections()) {
+            if (of.is_code() || (of.characteristics & 0x80000000u) == 0) continue;   // (IMAGE_SCN_MEM_WRITE)
+            const ByteView bytes = pe.section_data(of);
+            const std::string_view all(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+            const std::size_t k = all.find(named.name);
+            if (k != std::string_view::npos && k + named.name.size() < all.size() && all[k + named.name.size()] == 0)
+                return Pieces32::Section{named.name, base + named.virtual_address, base + named.virtual_address + std::max(named.virtual_size, named.raw_size)};
+        }
+    }
+    return std::nullopt;
+}
+
 using namespace internal;
 
 namespace ct = decompile::c_text;
@@ -703,6 +719,10 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         header = m.preamble;
         exported.clear();
     }
+    // (CB_C_FROM=<folder>: as in a 16-bit build, <name>.c there is compiled in place of the function's own text)
+    if (const std::optional<std::string> from = env::get("CB_C_FROM"); from && !from->empty())
+        for (const std::string& n : placed)
+            if (const stdfs::path given = stdfs::path(*from) / (n + ".c"); stdfs::exists(given)) texts[n] = fs::read_text(given);
     functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
     b.refused = compiled.dropped;
     std::vector<std::string> asm_lines;
@@ -755,20 +775,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         };
         std::map<std::uint64_t, std::string> wanted;
         for (const auto& [start, why] : by_code) wanted[start] = function(start).value_or(std::string());
-        // A section the module looks for by its name, which stands among its data, keeps it: KERNEL32 finds `_INIT` in its own header.
-        std::optional<Pieces32::Section> kept;
-        for (const formats::pe::Section& named : pe.sections()) {
-            if (!named.is_code() || named.name.size() < 2 || named.name[0] != '_' || kept) continue;
-            const std::string_view name(named.name);
-            for (const formats::pe::Section& of : pe.sections()) {
-                if (of.is_code() || (of.characteristics & 0x80000000u) == 0) continue;   // (IMAGE_SCN_MEM_WRITE)
-                const ByteView bytes = pe.section_data(of);
-                const std::string_view all(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-                const std::size_t k = all.find(name);
-                if (k != std::string_view::npos && k + name.size() < all.size() && all[k + name.size()] == 0)
-                    kept = {named.name, image_base + named.virtual_address, image_base + named.virtual_address + std::max(named.virtual_size, named.raw_size)};
-            }
-        }
+        const std::optional<Pieces32::Section> kept = section_found_by_name(pe);
         const auto before_data = [&](std::uint64_t address) -> std::optional<std::string> {
             static constexpr std::uint64_t kBefore = 0x2000;   // (a window's own messages begin at 400h, so four bytes each at 1000h)
             const formats::pe::Section *in = nullptr, *next = nullptr;

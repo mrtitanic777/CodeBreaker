@@ -18,6 +18,12 @@ struct LoweredWhole {
     std::deque<codegen32::whole::Passing> passings;        // of #pragma aux, likewise
     std::map<const VariableDeclaration*, int> locals;       // which of the function's locals each is
     bool joins_texts = false;           // equal texts are one
+    LineNumbers lines;
+    struct Block {
+        const Scope* scope = nullptr;
+        int outer = -1;
+    };
+    std::vector<Block> blocks;          // those with names in them, the function first; only for code that is not optimized
 };
 
 // (it stays where it is made: the function asks it for symbols)

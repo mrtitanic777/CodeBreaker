@@ -1322,7 +1322,7 @@ constexpr Entry MainOptions[] = {
     {"FARcalls", ProcFarCalls, MK_ALL},
     {"LIKELink", ProcLikeLink, MK_ALL},
     {"UNUSEDcomdats", ProcUnusedComdats, MK_ALL},
-    {"ONEDefinition", ProcOneDefinition, MK_PE},
+    {"ONEDefinition", ProcOneDefinition, MK_PE | MK_WIN_VXD},
     {"MAXErrors", ProcMaxErrors, MK_ALL},
     {"NOCASEexact", ProcNoCaseExact, MK_ALL},
     {"NOCAChe", ProcNoCache, MK_ALL},

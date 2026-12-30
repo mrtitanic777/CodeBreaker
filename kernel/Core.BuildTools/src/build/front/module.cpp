@@ -95,6 +95,7 @@ public:
         if (has_floats_ && unit_.target.asks_for_floats) external("__fltused", false);      // (the library's printf and the like know floating numbers then)
         out_.is_32 = !is_16_;
         if (debug_) debug_sections();
+        if (options_.notes != nullptr) note_symbols();
         if (!is_16_ && !unit_.target.in_omf) directives();
         return std::move(out_);
     }
@@ -320,7 +321,6 @@ private:
     template <class Where>
     std::string optimized(const FunctionDeclaration& f, const Where& its_section, bool may_be_quick) {
         if (!generators_.optimizing) return "no generator for it";
-        if (!is_16_ && f.options.keeps_frame) return "a function with a frame";
         if (f.options.moves_stack) return "_alloca";
         if (f.frame != nullptr) return "objects to unwind";
         try {
@@ -340,10 +340,15 @@ private:
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l.symbols);
             if (has_floats || f.drops_float) has_floats_ = true;
+            if (made.code.no_frame) frame_record(f, in, start, made.code);
             if (debug_) describe(f, l, made.code);
-            if (options_.line_numbers && !is_16_ && (made.code.lines.empty() || made.code.lines.front().at != 0)) at(in).lines.push_back({start, f.body->at.line});      // (the way in)
+            if (options_.line_numbers && !is_16_ && (made.code.lines.empty() || made.code.lines.front().at != 0)) add_line(in, start, f.body->at);      // (the way in)
             if (options_.line_numbers)
-                for (const codegen16::MachineCode::Line& line : made.code.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
+                for (const codegen16::MachineCode::Line& line : made.code.lines) add_line(in, start + line.at, l.lines[line.line]);
+            if (options_.notes != nullptr) {
+                ListingNotes::Function& n = note_function(f, made.code, l.locals);
+                for (const codegen16::MachineCode::Line& line : made.code.lines) note_line(n, line.at, l.lines[line.line]);
+            }
             return {};
         } catch (const NotTaken& e) {
             return e.what();
@@ -371,10 +376,22 @@ private:
             const codegen32::whole::Result made = generators_.whole(l->function);
             const int in = its_section();
             const std::uint32_t start = place(f, in, made.code, l->symbols);
+            if (made.code.no_frame) frame_record(f, in, start, made.code);
             if (debug_) describe(f, *l, made);
             if (options_.line_numbers) {
-                if (made.lines.empty() || made.lines.front().at != 0) at(in).lines.push_back({start, f.body->at.line});       // (the way in)
-                for (const codegen32::whole::Result::Line& line : made.lines) at(in).lines.push_back({start + line.at, static_cast<std::uint32_t>(line.line)});
+                if (made.lines.empty() || made.lines.front().at != 0) add_line(in, start, f.body->at);       // (the way in)
+                const Position* before = nullptr;
+                for (const codegen32::whole::Result::Line& line : made.lines) {
+                    // (two blocks on one line are one line)
+                    const Position& place = l->lines[line.line];
+                    if (before == nullptr || before->file != place.file || before->line != place.line) add_line(in, start + line.at, place);
+                    before = &place;
+                }
+            }
+            if (options_.notes != nullptr) {
+                ListingNotes::Function& n = note_function(f, made.code, l->locals, made.places);
+                n.body = made.body;
+                for (const codegen32::whole::Result::Line& line : made.lines) note_line(n, line.at, l->lines[line.line]);
             }
             if (f.frame != nullptr) {
                 Frame& frame = frames_[&f];
@@ -384,6 +401,7 @@ private:
                 for (const VariableDeclaration* const v : f.frame->parts) function_of_part_[v] = in;
             }
             for (std::size_t i = 0; i < made.scopes.size(); ++i) scope_entry(f, made.scopes[i], i == 0);
+            for (const codegen32::whole::ScopeEntry& s : made.scopes) part_record(f, in, s);
             return {};
         } catch (const NotTaken& e) {
             return e.what();
@@ -391,7 +409,135 @@ private:
             return std::string("the generator's own fault: ") + e.what();
         }
     }
+    // ---- for a listing
+    ListingNotes::Function& note_function(const FunctionDeclaration& f, const codegen16::MachineCode& code, const std::map<const VariableDeclaration*, int>& locals, const std::vector<int>& places = {}) {
+        using Home = codegen16::MachineCode::Home;
+        ListingNotes::Function& n = options_.notes->functions.emplace_back();
+        n.name = *f.name;
+        n.symbol = symbol_of(&f);
+        n.size = static_cast<std::uint32_t>(code.bytes.size());
+        n.body = code.body;
+        n.has_frame = !code.no_frame;
+        n.is_far = unit_.target.of_code(f.function_type()->distance) == Distance::Far;
+        n.last_line = f.end.line;
+        n.is_of_source = unit_.files.name(f.end.file) == options_.source;
+        // (places without a frame are counted from the return address, which has EBP as it was before it otherwise)
+        const std::int32_t below = n.has_frame ? 0 : 4;
+        for (const auto& [number, v] : by_number(locals)) {
+            const auto i = static_cast<std::size_t>(number);
+            Home h;
+            if (!code.homes.empty()) h = i < code.homes.size() ? code.homes[i] : Home{};
+            else if (i < places.size()) h = {Home::Kind::Frame, places[i]};
+            if (h.kind == Home::Kind::Nowhere || v->name == nullptr) continue;
+            const bool in_register = h.kind == Home::Kind::Register;
+            n.variables.push_back({*v->name, in_register, in_register ? h.at : h.at + below, types_.size_of(v->type)});
+        }
+        note_arrivals(n, f);
+        note_line(n, 0, f.body->at);
+        return n;
+    }
+    // A parameter that is kept in a register was on the stack before.
+    void note_arrivals(ListingNotes::Function& n, const FunctionDeclaration& f) const {
+        const Convention how = convention_of(unit_, *f.function_type(), f.name);
+        if ((how != Convention::Cdecl && how != Convention::Stdcall && how != Convention::Thiscall) || rules_of(unit_, *f.function_type(), f.name) != nullptr) return;
+        const std::uint32_t word = is_16_ ? 2 : 4;
+        std::int32_t at = is_16_ && !n.is_far ? 4 : is_16_ ? 6 : 8;
+        std::vector<ListingNotes::Variable> found;
+        for (const ParameterDeclaration* const p : f.parameters) {
+            const std::uint32_t size = types_.size_of(p->type);
+            if (p->name != nullptr) {
+                const auto known = std::ranges::find(n.variables, *p->name, &ListingNotes::Variable::name);
+                // (something else came before them, such as where a record is to be put)
+                if (known != n.variables.end() && !known->in_register && known->at != at) return;
+                if (known != n.variables.end() && known->in_register) found.push_back({*p->name, false, at, size});
+            }
+            at += static_cast<std::int32_t>((size + word - 1) / word * word);
+        }
+        if (f.function_type()->result->is_class()) return;
+        n.variables.insert(n.variables.end(), found.begin(), found.end());
+    }
+    void note_line(ListingNotes::Function& n, std::uint32_t where, const Position& place) {
+        std::vector<std::string>& files = options_.notes->files;
+        const std::string& name = unit_.files.name(place.file);
+        const auto known = std::ranges::find(files, name);
+        const auto file = static_cast<std::uint32_t>(known - files.begin());
+        if (known == files.end()) files.push_back(name);
+        if (where == 0 && n.lines.size() == 1) n.lines.pop_back();       // (the way in has the line of the first statement, when that one begins there)
+        n.lines.push_back({where, place.line, file});
+    }
+    void note_value(std::uint32_t offset, ListingNotes::Value::Kind kind, std::uint32_t size) {
+        if (options_.notes != nullptr) value_notes_.insert_or_assign(offset, ListingNotes::Value{kind, size});
+    }
+    void put_notes(int in, std::uint32_t start) {
+        if (options_.notes == nullptr) return;
+        for (const auto& [offset, v] : value_notes_) options_.notes->value(in, start + offset, v.kind, v.size);
+        value_notes_.clear();
+    }
+    void note_symbols() {
+        for (const auto& [number, d] : in_order_) {
+            const auto* const f = as<FunctionDeclaration>(d);
+            const auto* const v = as<VariableDeclaration>(d);
+            if (is_16_ && (f != nullptr ? unit_.target.of_code(f->function_type()->distance) == Distance::Far : v != nullptr && is_far(unit_, *v))) options_.notes->far.insert(number);
+            if (d->name != nullptr) options_.notes->names.push_back({*d->name, word_of(d->type), f != nullptr ? 0 : types_.size_of(d->type), number});
+            if (f == nullptr) {
+                options_.notes->sizes.emplace(number, types_.size_of(d->type));
+            } else if (!is_16_) {
+                if (const auto taken = taken_by(*f)) options_.notes->taken.emplace(number, *taken);
+            }
+        }
+    }
+    // The few words /Fs has for types.
+    std::string word_of(QualifiedType type) const {
+        switch (type->kind) {
+        case TypeKind::Bool: case TypeKind::Char: case TypeKind::SignedChar: return "char";
+        case TypeKind::UnsignedChar: return "unsigned char";
+        case TypeKind::Short: case TypeKind::Int: case TypeKind::Enum: return "int";
+        case TypeKind::UnsignedShort: case TypeKind::UnsignedInt: return "unsigned int";
+        case TypeKind::Long: return "long";
+        case TypeKind::UnsignedLong: return "unsigned long";
+        case TypeKind::Float: return "float";
+        case TypeKind::Double: case TypeKind::LongDouble: return "double";
+        case TypeKind::Segment: return "_segment";
+        case TypeKind::Function: return unit_.target.of_code(static_cast<const FunctionType*>(type.type)->distance) == Distance::Far ? "far function" : "near function";
+        case TypeKind::Pointer: {
+            const QualifiedType to = static_cast<const PointerType*>(type.type)->to;
+            const bool is_huge = !to->is_function() && to.qualifiers.distance == Distance::Huge;
+            return is_huge ? "huge pointer" : types_.size_of(type) > 2 ? "far pointer" : "near pointer";
+        }
+        default: return "struct/array";
+        }
+    }
+    // What a function of 32 bits takes from the stack beside its return address; nothing: not known.
+    std::optional<std::uint32_t> taken_by(const FunctionDeclaration& f) const {
+        const FunctionType& type = *f.function_type();
+        std::uint32_t size = f.of != nullptr && !f.is_static_member ? 4 : 0;
+        bool are_numbers = true;
+        for (const QualifiedType& p : type.parameters) {
+            size += (types_.size_of(p) + 3) & ~3U;
+            are_numbers &= types_.size_of(p) <= 4 && p->is_scalar() && !p->is_floating();
+        }
+        const bool gives_record = type.result->is_class() && !codegen32::whole::in_registers(static_cast<int>(types_.size_of(type.result)));
+        constexpr std::uint32_t kInRegisters = 8;
+        switch (rules_of(unit_, type, f.name) != nullptr ? Convention::Pascal : convention_of(unit_, type, f.name)) {
+        case Convention::Cdecl: return 0;
+        case Convention::Stdcall: return gives_record ? std::nullopt : std::optional(size);
+        case Convention::Thiscall: return gives_record ? std::nullopt : std::optional(size - 4);
+        case Convention::Fastcall: return gives_record || !are_numbers ? std::nullopt : std::optional(size > kInRegisters ? size - kInRegisters : 0);
+        default: return std::nullopt;
+        }
+    }
+
     // ---- for a debugger
+    void add_line(int in, std::uint32_t where, const Position& place) {
+        const std::string& name = unit_.files.name(place.file);
+        std::uint32_t file = 0;
+        if (name != options_.source) {
+            const auto known = std::ranges::find(out_.other_sources, name);
+            file = static_cast<std::uint32_t>(known - out_.other_sources.begin()) + 1;
+            if (known == out_.other_sources.end()) out_.other_sources.push_back(name);
+        }
+        at(in).lines.push_back({where, place.line, file});
+    }
     // The static variables of each function, by the scope of its body.
     void find_statics() {
         for (const ValueDeclaration* d : unit_.defined) {
@@ -428,22 +574,22 @@ private:
             d.variables.push_back({v, {h.kind == Home::Kind::Frame ? CodeView::Place::Kind::Frame : CodeView::Place::Kind::Register, h.at}});
         }
     }
+    // Code that is a block's: the block reaches as far as those in it.
+    static void reach(CodeView::Function& d, int block, std::uint32_t begin, std::uint32_t end) {
+        for (int n = block; n > 0; n = d.blocks.at(static_cast<std::size_t>(n)).outer) {
+            CodeView::Block& to = d.blocks.at(static_cast<std::size_t>(n));
+            to.begin = to.end == 0 ? begin : std::min(to.begin, begin);
+            to.end = std::max(to.end, end);
+        }
+    }
     void describe(const FunctionDeclaration& f, const Lowered& l, const codegen16::MachineCode& code) {
         CodeView::Function d = described(f, code.bytes.size());
         d.body = code.body;
         d.end = std::max(code.body, code.end);
         put_homes(d, l.locals, code);
         if (!code.blocks.empty()) {
-            const std::vector<int>& outer = l.function.blocks;
-            for (std::size_t i = 0; i < l.blocks.size(); ++i) d.blocks.push_back({l.blocks[i], outer.at(i), 0, 0});
-            for (const codegen16::MachineCode::Block& b : code.blocks) {
-                // (a block reaches as far as those in it)
-                for (int n = b.number; n > 0; n = outer.at(static_cast<std::size_t>(n))) {
-                    CodeView::Block& to = d.blocks.at(static_cast<std::size_t>(n));
-                    to.begin = to.end == 0 ? b.begin : std::min(to.begin, b.begin);
-                    to.end = std::max(to.end, b.end);
-                }
-            }
+            for (std::size_t i = 0; i < l.blocks.size(); ++i) d.blocks.push_back({l.blocks[i], l.function.blocks.at(i), 0, 0});
+            for (const codegen16::MachineCode::Block& b : code.blocks) reach(d, b.number, b.begin, b.end);
         }
         debug_->function(d);
     }
@@ -454,7 +600,55 @@ private:
         if (!made.code.homes.empty()) put_homes(d, l.locals, made.code);
         else for (const auto& [number, v] : by_number(l.locals))
             if (static_cast<std::size_t>(number) < made.places.size()) d.variables.push_back({v, {CodeView::Place::Kind::Frame, made.places[static_cast<std::size_t>(number)]}});
+        if (l.blocks.size() > 1) {
+            for (const LoweredWhole::Block& b : l.blocks) d.blocks.push_back({b.scope, b.outer, 0, 0});
+            for (std::size_t i = 0; i < made.lines.size(); ++i) reach(d, l.lines.block_of(made.lines[i].line), made.lines[i].at, i + 1 < made.lines.size() ? made.lines[i + 1].at : made.end);
+        }
         debug_->function(d);
+    }
+    // .debug$F, as Microsoft's compiler writes it whether a debugger is asked for or not: how a function without EBP as its frame uses the stack.
+    struct FrameRecord {
+        std::uint32_t begin = 0, size = 0, locals = 0, parameters = 0, prolog = 0, flags = 0;
+    };
+    static constexpr std::uint32_t kOfTry = 0x08, kUsesEbp = 0x10;     // (of the flags, whose lowest bits count the registers saved)
+    void put_record(const FunctionDeclaration& f, int code_section, const FrameRecord& r) {
+        if (is_16_ || unit_.target.in_omf) return;
+        const auto [known, is_new] = frame_records_.try_emplace(at(code_section).is_common ? code_section : -1);
+        if (is_new) {
+            Section s;
+            s.name = ".debug$F";
+            s.kind = Section::Kind::Debug;
+            s.alignment = 1;
+            if (at(code_section).is_common) {
+                s.is_common = true;
+                s.belongs_to = code_section;
+                s.turn = ++turns_;
+            }
+            out_.sections.push_back(std::move(s));
+            known->second = static_cast<int>(out_.sections.size()) - 1;
+        }
+        const int in = known->second;
+        std::vector<std::uint8_t>& bytes = at(in).bytes;
+        at(in).references.push_back({static_cast<std::uint32_t>(bytes.size()), ObjectFile::Reference::Kind::Image32, symbol_of(&f)});
+        const auto put = [&](std::uint32_t v, int size) {
+            for (; size > 0; --size, v >>= 8) bytes.push_back(static_cast<std::uint8_t>(v));
+        };
+        put(r.begin, 4);
+        put(r.size, 4);
+        put(r.locals / 4, 4);
+        put(r.parameters / 4, 2);
+        put(std::min<std::uint32_t>(r.prolog, 0xFF), 1);
+        put(r.flags, 1);
+    }
+    void frame_record(const FunctionDeclaration& f, int in, std::uint32_t start, const codegen16::MachineCode& code) {
+        const codegen16::MachineCode::NoFrame& stack = *code.no_frame;
+        put_record(f, in, {.size = at(in).size() - start, .locals = static_cast<std::uint32_t>(stack.room), .parameters = static_cast<std::uint32_t>(stack.parameters),
+                           .prolog = code.body, .flags = static_cast<std::uint32_t>(stack.saved) | (stack.saves_ebp ? kUsesEbp : 0)});
+    }
+    // A filter, or the body of a __finally: the library calls it, with the function's EBP.
+    void part_record(const FunctionDeclaration& f, int in, const codegen32::whole::ScopeEntry& s) {
+        const std::uint32_t begin = s.is_finally ? s.handler : s.filter;
+        if (s.end > begin) put_record(f, in, {.begin = begin, .size = s.end - begin, .flags = kOfTry});
     }
     void debug_sections() {
         for (const ValueDeclaration* d : unit_.defined) {
@@ -483,6 +677,7 @@ private:
         }
         const std::size_t start = bytes.size();
         bytes.resize(start + 12);
+        if (options_.notes != nullptr) options_.notes->value(in, static_cast<std::uint32_t>(start), ListingNotes::Value::Kind::Number, 4);
         write(bytes, start, static_cast<std::uint32_t>(s.parent), 4);
         const auto code = [&](std::size_t where, std::uint32_t place) {
             write(bytes, where, place, 4);
@@ -507,9 +702,11 @@ private:
     }
     std::uint32_t place(const FunctionDeclaration& f, int in, const codegen16::MachineCode& code, const std::vector<Symbol>& symbols) {
         constexpr std::uint8_t kNop = 0x90;
-        align(at(in).bytes, is_16_ ? static_cast<std::size_t>(code_alignment()) : f.options.favour_size ? 1 : 16, kNop);
+        align(at(in).bytes, is_16_ ? static_cast<std::size_t>(code_alignment()) : f.options.favour_size || !f.options.optimizes ? 1 : 16, kNop);
         const auto start = static_cast<std::uint32_t>(at(in).bytes.size());
         at(in).bytes.insert(at(in).bytes.end(), code.bytes.begin(), code.bytes.end());
+        // (2.0 fills up behind each function, the last one too, unless the function is alone in its section or needs no speed)
+        if (!is_16_ && f.options.optimizes && !f.options.favour_size && !at(in).is_common) align(at(in).bytes, 16, kNop);
         define(&f, in, start);
         if (at(in).turn == 0) at(in).turn = ++turns_;
         code_section_ = in;
@@ -604,6 +801,7 @@ private:
         align(bytes, t.is_wide ? 2 : 1, 0);
         const Placed p{data_, static_cast<std::uint32_t>(bytes.size())};
         bytes.insert(bytes.end(), t.bytes.begin(), t.bytes.end());
+        if (options_.notes != nullptr) options_.notes->value(data_, p.offset, ListingNotes::Value::Kind::Text, static_cast<std::uint32_t>(t.bytes.size()));
         if (unit_.target.pools_texts) pool_.emplace(t.bytes, p);
         return p;
     }
@@ -616,6 +814,7 @@ private:
             const auto size = static_cast<std::size_t>(its_size);
             align(bytes, is_16_ ? 2 : size, 0);
             known->second = {constants_, static_cast<std::uint32_t>(bytes.size())};
+            if (options_.notes != nullptr) options_.notes->value(constants_, known->second.offset, ListingNotes::Value::Kind::Real, static_cast<std::uint32_t>(its_size));
             if (its_size == 10) {
                 const auto digits = as_ten_bytes(v);
                 bytes.insert(bytes.end(), digits.begin(), digits.end());
@@ -672,6 +871,7 @@ private:
         // The bytes are made apart: the texts its value names come before it.
         value_.assign(size, 0);
         references_.clear();
+        value_notes_.clear();
         if (v.initializer != nullptr) put(v.type, *v.initializer, 0);
         if (is_huge) return huge_variable(v);
         std::vector<std::uint8_t>& bytes = at(in).bytes;
@@ -679,6 +879,7 @@ private:
         if (v.before != nullptr) {
             const std::vector<std::uint8_t> value = std::exchange(value_, std::vector<std::uint8_t>(types_.size_of(v.before->value->type), 0));
             const std::vector<Reference> references = std::exchange(references_, {});
+            const std::map<std::uint32_t, ListingNotes::Value> notes = std::exchange(value_notes_, {});
             put(v.before->value->type, *v.before, 0);
             const auto at_word = static_cast<std::uint32_t>(at(in).bytes.size());
             at(in).bytes.insert(at(in).bytes.end(), value_.begin(), value_.end());
@@ -686,12 +887,15 @@ private:
                 r.at += at_word;
                 at(in).references.push_back(r);
             }
+            put_notes(in, at_word);
             value_ = value;
             references_ = references;
+            value_notes_ = notes;
         }
         const auto start = static_cast<std::uint32_t>(bytes.size());
         bytes.insert(bytes.end(), value_.begin(), value_.end());
         define(&v, in, start);
+        put_notes(in, start);
         if (is_far_table) out_.symbols[static_cast<std::size_t>(symbol_of(&v))].is_far = true;
         for (Reference r : references_) {
             r.at += start;
@@ -715,8 +919,10 @@ private:
         const std::uint32_t size = types_.size_of(type);
         if (const auto* t = as<TextExpression>(i.value); t != nullptr && type->kind == TypeKind::Array) {
             std::copy_n(t->bytes.begin(), std::min<std::size_t>(size, t->bytes.size()), value_.begin() + offset);
+            note_value(offset, ListingNotes::Value::Kind::Text, std::min(size, static_cast<std::uint32_t>(t->bytes.size())));
             return;
         }
+        note_value(offset, type->is_floating() ? ListingNotes::Value::Kind::Real : ListingNotes::Value::Kind::Number, size);
         if (const auto* p = as<FramePlaceExpression>(i.value)) return put_place(*p, offset);
         const auto v = known_value(unit_, i.value);
         if (!v || type->is_class()) return not_known(i.at);
@@ -764,6 +970,7 @@ private:
         const std::uint64_t mask = f.bit_width >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << f.bit_width) - 1;
         whole |= (static_cast<std::uint64_t>(v->number) & mask) << f.bit_offset;
         write(value_, offset + f.offset, whole, size);
+        note_value(offset + f.offset, ListingNotes::Value::Kind::Number, size);
     }
 
     void put_real(QualifiedType type, double v, std::uint32_t offset) {
@@ -812,6 +1019,7 @@ private:
     std::map<const FunctionDeclaration*, Frame> frames_;        // of the functions with objects to unwind
     std::map<const VariableDeclaration*, int> function_of_part_;    // the section of the function whose table it is a part of
     std::map<std::pair<int, int>, int> tables_;                 // section_of_tables
+    std::map<int, int> frame_records_;                          // .debug$F of each common section of code; -1: of the others
     std::vector<std::uint32_t> scope_tables_;                   // where the function made last names its table of __try
     int code_section_ = 0;                                      // ... and its section
     int turns_ = 0;                                             // Section::turn
@@ -822,6 +1030,7 @@ private:
     std::map<const Scope*, std::vector<const VariableDeclaration*>> statics_;
     std::vector<std::uint8_t> value_;                           // the variable's that is made now
     std::vector<Reference> references_;                         // ... its offsets from its own start
+    std::map<std::uint32_t, ListingNotes::Value> value_notes_;  // ... for a listing
 };
 
 }  // namespace

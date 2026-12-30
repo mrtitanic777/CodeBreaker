@@ -505,6 +505,7 @@ struct Description {
   std::vector<Fact> funcs, imports, externs;
   std::vector<std::pair<std::string, uint64_t>> regs;
   struct RegAt { uint64_t va; std::string reg; uint64_t value; };
+  std::vector<uint64_t> resultsRead;               // functions whose callers read a result in EAX (`resultread <va>`): given back, whatever else its value is used for
   std::vector<RegAt> regsAt;                       // what a register holds on entry to one function (`regat <va> <register> <value>`)
   // `regtype <register> <type> <name>`: what a register holds on entry to every function, typed and
   // named (PowerPC kernel code: r13 is the processor's KPCR, never written)
@@ -755,9 +756,11 @@ void setUp(Analysis& a, const Description& d) {
       applyModel(glb->addFunction(ea, x.name)->getFunction(), x);
     }
   }
+  const std::set<uint64_t> read(d.resultsRead.begin(), d.resultsRead.end());
   for (const auto& f : d.funcs) {
     Address addr(code, (uintb)f.va);
     Funcdata* fd = glb->addFunction(addr, f.name)->getFunction();
+    if (read.count(f.va) != 0) fd->getFuncProto().setResultRead(true);
     applyModel(fd, f);
     auto p = d.protos.find(f.va);
     if (p != d.protos.end() && f.model != "inline") applyProto(m, fd, f.name, p->second);
@@ -2718,6 +2721,8 @@ std::shared_ptr<const Program> read(std::istream& in, const std::string& name, c
         d.regs.push_back({f[1], strtoull(f[2].c_str(), nullptr, 16)});
       } else if (f.size() >= 4 && f[0] == "regat") {
         d.regsAt.push_back({strtoull(f[1].c_str(), nullptr, 16), f[2], strtoull(f[3].c_str(), nullptr, 16)});
+      } else if (f.size() >= 2 && f[0] == "resultread") {
+        d.resultsRead.push_back(strtoull(f[1].c_str(), nullptr, 16));
       } else if (f[0] == "P") {
         Proto p;
         std::string why = "too few fields";

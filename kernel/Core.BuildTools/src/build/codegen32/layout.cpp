@@ -22,9 +22,9 @@ bool can_be_shared(const Ins& i) { return i.op != Mop::Jump && i.op != Mop::Jump
 bool share_any_end(Unit& u) {
     std::vector<Ins>& code = u.code;
     for (std::size_t kept = 1; kept < code.size(); ++kept) {
-        if (code[kept].op != Mop::Jump || !can_be_shared(code[kept - 1])) continue;
+        if (code[kept].op != Mop::Jump || code[kept].written || !can_be_shared(code[kept - 1])) continue;
         for (std::size_t j = kept + 1; j < code.size(); ++j) {
-            if (code[j].op != Mop::Jump || code[j].label != code[kept].label || code[j - 1] != code[kept - 1]) continue;
+            if (code[j].op != Mop::Jump || code[j].written || code[j].label != code[kept].label || code[j - 1] != code[kept - 1]) continue;
             // (the later one stays: what jumps there jumps over less)
             const int label = u.labels++;
             code[kept].label = label;
@@ -48,7 +48,7 @@ void move_to_jumps(Unit& u) {
         for (const int label : u.ways_in) used[static_cast<std::size_t>(label)] += 2;
         bool moved = false;
         for (std::size_t at = 0; at < code.size() && !moved; ++at) {
-            if (code[at].op != Mop::Jump || used[static_cast<std::size_t>(code[at].label)] != 1) continue;
+            if (code[at].op != Mop::Jump || code[at].written || used[static_cast<std::size_t>(code[at].label)] != 1) continue;
             const int label = code[at].label;
             const auto to = std::ranges::find_if(code, [&](const Ins& i) { return i.op == Mop::Label && i.label == label; });
             const auto begin = static_cast<std::size_t>(to - code.begin());
@@ -80,7 +80,7 @@ void return_in_place(Unit& u) {
         ends[static_cast<std::size_t>(u.code[i].label)] = next.op == Mop::Return ? &next : next.op == Mop::Label ? ends[static_cast<std::size_t>(next.label)] : nullptr;
     }
     for (Ins& i : u.code)
-        if (i.op == Mop::Jump && ends[static_cast<std::size_t>(i.label)] != nullptr) i = Ins(*ends[static_cast<std::size_t>(i.label)]);
+        if (i.op == Mop::Jump && !i.written && ends[static_cast<std::size_t>(i.label)] != nullptr) i = Ins(*ends[static_cast<std::size_t>(i.label)]);
 }
 
 void share_ends(Unit& u) {
@@ -95,7 +95,7 @@ void share_ends(Unit& u) {
             if (kept == 0) continue;
             std::vector<std::size_t> jumps;
             for (std::size_t i = 0; i < code.size(); ++i)
-                if (code[i].op == Mop::Jump && code[i].label == code[l].label) jumps.push_back(i);
+                if (code[i].op == Mop::Jump && !code[i].written && code[i].label == code[l].label) jumps.push_back(i);
             if (!goes_on(code[kept - 1])) {
                 if (jumps.empty()) continue;
                 kept = jumps.back();
