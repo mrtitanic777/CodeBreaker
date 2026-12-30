@@ -337,6 +337,8 @@ CB_TEST("front_cplusplus_lowering.fastcall_member_functions_in_16_bits", [] {
     CB_CHECK_EQ(parameters("int _fastcall usual(int n, int m) { return n; }"), "n m 0");
     CB_CHECK_EQ(parameters("R P::r(int n) { R r; return r; }"), "$result n this 1");
     CB_CHECK_EQ(parameters("Three P::t(int n) { return 0; }"), "n $result this 2");
+    CB_CHECK_EQ(parameters("struct D { int _fastcall d(int, ...); }; int D::d(int n, ...) { return n; }"), "this n 0");
+    CB_CHECK_EQ(parameters("struct D { int _pascal d(int, ...); }; int D::d(int n, ...) { return n; }"), "this n 0");
     const std::string all = classes + "P::P(int n) { a = n; } int P::m(int n, char* p) { return a + n + *p; } int P::v(int x, int y, int z) { return a + x + y + z; } "
                                       "int use(P* p, char* q) { P b(1); int (_fastcall P::*g)(int, int, int) = &P::v; return p->m(1, q) + p->v(1, 2, 3) + (p->*g)(4, 5, 6) + P::s(7, 8) + b.a; }\n";
     for (const char* const optimizing : {"/Od", "/Os", "/Ox"}) CB_CHECK_EQ(through_the_generators(all.c_str(), 800, nullptr, optimizing), "a.cpp\n");
