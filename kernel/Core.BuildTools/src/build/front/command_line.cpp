@@ -111,7 +111,7 @@ bool is_known(std::string_view o, bool is_16) {
         return o.size() > 1;
     case 'F':
         if (o.size() > 1 && o[1] == 'P') return is_16 && any(o.substr(2), {"a", "c", "c87", "i", "i87"});
-        return is_16 ? starts({"Fs"}) : starts({"FA"}) && o.find_first_not_of("cs", 2) == std::string_view::npos;
+        return is_16 ? starts({"Fs"}) : starts({"FA"});
     case 'M': return any(o, {"MD", "ML", "MT"}) || (is_16 ? o == "Mq" : any(o, {"MDd", "MLd", "MTd"}));
     case 'L': return is_16 ? any(o, {"Lc", "Ld", "Ln", "Lp", "Lr", "Lw"}) : any(o, {"LD", "LDd"});
     case 'N': return is_16 && starts({"ND", "NM", "NQ", "NV"});
@@ -124,6 +124,8 @@ bool is_known(std::string_view o, bool is_16) {
     default: return false;
     }
 }
+
+bool is_folder(const std::string& path) { return path.ends_with('/') || path.ends_with('\\'); }
 
 class Reading {
 public:
@@ -215,6 +217,41 @@ private:
         }
     }
 
+    // What takes the place of what: the last one, and /Fa beside /FA only names the file. In 16 bits /Fc goes before /Fl, and both before /Fa.
+    void listing(std::string_view o) {
+        const std::string word = "'/" + std::string(o) + "'";
+        const char kind = o[1];
+        std::optional<CommandLine::CodeListing>& now = out_.code_listing;
+        CommandLine::CodeListing made;
+        if (kind != 'A') made.path = o.substr(2);
+        made.form = {kind == 'c' || kind == 'l', kind == 'c'};
+        if (kind == 'A') {
+            const std::string_view letters = o.substr(2);
+            const bool is_known_form = letters.find_first_not_of("cs") == std::string_view::npos;
+            if (!is_known_form) warning(4015, "invalid assembly listing configuration " + word);
+            else made.form = {letters.find('c') != std::string_view::npos, letters.find('s') != std::string_view::npos};
+        }
+        made.ending = made.form.with_bytes ? ".cod" : ".asm";
+        if (now && is_16()) {
+            const char before = listing_word_[3];
+            if (kind != before) {
+                const char* const why = kind == 'a' || before == 'a' ? "listing overrides assembly output" : "combined listing overrides object listing";
+                warning(kind == 'a' || before == 'a' ? 4001 : 4013, why);
+            }
+            if ((kind == 'a' && before != 'a') || (kind == 'l' && before == 'c')) return;
+        } else if (now) {
+            const bool is_name = kind == 'a' && listing_word_[3] == 'A', is_form = kind == 'A' && listing_word_[3] == 'a';
+            if (is_name) {
+                now->path = made.path;
+                return;
+            }
+            if (is_form) made.path = now->path;
+            else warning(4025, "overriding " + listing_word_ + " with " + word);
+        }
+        listing_word_ = word;
+        now = std::move(made);
+    }
+
     // /F: 16 bits write it as a hexadecimal number
     void stack(const std::string& number) {
         const bool is_hex = is_16() || number.starts_with("0x") || number.starts_with("0X");
@@ -250,7 +287,7 @@ private:
             } else if (o.starts_with("Fs")) {
                 out_.assembly.listing = o.substr(2);
             } else if (o.starts_with("Fa") || o.starts_with("FA") || o.starts_with("Fc") || o.starts_with("Fl")) {
-                warning(4002, "no listing is made: '/" + std::string(o) + "'");
+                listing(o);
             }
             return;                                 // (/Fd, /Fp, /Fr: files that are not made)
         case 'M': runtime(o[1], o.ends_with('d')); return;
@@ -339,6 +376,7 @@ private:
         if (all_)
             for (CommandLine::Source& s : out_.sources) s.language = *all_;
         if (out_.sources.size() > 1 && !out_.object.empty() && !out_.object.ends_with('/') && !out_.object.ends_with('\\')) error(2036, "'/Fo" + out_.object + "' not allowed with multiple source files");
+        if (const auto& l = out_.code_listing; l && !is_16() && out_.sources.size() > 1 && !l->path.empty() && !is_folder(l->path)) error(2036, listing_word_ + " not allowed with multiple source files");
         if (!no_libraries_) out_.module.libraries = libraries(is_calls, is_87);
         if (is_16()) for_windows(is_calls, is_87);
     }
@@ -347,7 +385,6 @@ private:
         const bool is_preprocessed = out_.action == CommandLine::Action::Preprocess || out_.action == CommandLine::Action::PreprocessToFile;
         if (is_preprocessed)
             for (CommandLine::Source& s : out_.sources) s.is_assembly = false;
-        if (out_.assembly.listing && !std::ranges::all_of(out_.sources, &CommandLine::Source::is_assembly)) warning(4002, "no listing is made: '/Fs" + *out_.assembly.listing + "'");
         if ((!out_.only_compiles && out_.action == CommandLine::Action::Compile) || not_compiled_.empty()) return;
         if (!is_16())
             for (const std::string& f : not_compiled_) warning(4027, "source file '" + f + "' ignored");
@@ -409,6 +446,7 @@ private:
     char special_library_ = 0;          // 16 bits: the letter of /Lw, /Ld ...
     bool is_threaded_ = false, is_shared_ = false, is_debug_ = false;
     std::vector<std::string> not_compiled_;
+    std::string listing_word_;              // the last switch for a listing of the code, as it was written
     bool no_libraries_ = false;         // /Zl
     std::optional<Language> all_;       // /TC, /TP
 };
@@ -434,6 +472,16 @@ CommandLine CommandLine::parse(const std::vector<std::string>& arguments, Machin
     Reading(out, machine).run(words);
     return out;
 }
+
+std::string CommandLine::listing_of(const Source& source, const std::string& path, const std::string& ending) const {
+    const std::string own = base_name(source.path) + ending;
+    const bool is_first = &source == sources.data();
+    if (path.empty() || (!is_first && !is_folder(path))) return own;
+    if (is_folder(path)) return path + own;
+    return extension(path).empty() ? path + ending : path;
+}
+std::string CommandLine::code_listing_of(const Source& source) const { return listing_of(source, code_listing->path, code_listing->ending); }
+std::string CommandLine::source_listing_of(const Source& source) const { return listing_of(source, *assembly.listing, ".lst"); }
 
 std::string CommandLine::object_of(const Source& source) const {
     const std::string own = base_name(source.path) + ".obj";

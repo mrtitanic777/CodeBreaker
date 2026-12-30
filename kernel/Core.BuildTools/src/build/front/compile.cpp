@@ -1,5 +1,6 @@
 #include "build/front/compile.hpp"
 
+#include <ctime>
 #include <exception>
 #include <utility>
 
@@ -10,9 +11,12 @@
 #include "build/front/link_command.hpp"
 #include "build/front/link_exports.hpp"
 #include "build/front/link_words.hpp"
+#include "build/front/listing.hpp"
 #include "build/front/returns_twice.hpp"
 #include "build/front/never_set.hpp"
+#include "build/front/source_listing.hpp"
 #include "build/front/uninitialized.hpp"
+#include "core/sys.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -114,6 +118,8 @@ private:
         Unit unit(target);
         unit.diagnostics.set_warning_level(command_.warning_level);
         unit.diagnostics.set_warnings_are_errors(command_.warnings_are_errors);
+        made_.reset();
+        notes_ = {};
         try {
             read_and_make(unit, source, *text);
         } catch (const FatalError&) {
@@ -127,6 +133,36 @@ private:
         for (const Diagnostic& d : unit.diagnostics.all())
             if (is_compiled || d.severity != Severity::Message) say(unit.diagnostics.text_of(d));
         if (unit.diagnostics.errors() != 0) result_.exit_code = 2;
+        if (is_listed() && command_.assembly.listing) list_source(unit, source, *text);
+    }
+
+    // ---- listings
+    bool is_listed() const { return command_.action == CommandLine::Action::Compile; }
+    void write_text(const std::string& path, const std::string& text) {
+        std::vector<std::uint8_t> bytes;
+        bytes.reserve(text.size());
+        for (const char c : text) {
+            if (c == '\n') bytes.push_back('\r');
+            bytes.push_back(static_cast<std::uint8_t>(c));
+        }
+        write(path, bytes);
+    }
+    void list_code(const Unit& unit, const CommandLine::Source& source) {
+        const bool is_32 = !unit.target.is_16();
+        const ListedModule module(*made_, notes_, is_32);
+        const ListingText text{source.path, command_.code_listing->form, unit.target.processor, made_->libraries, host_.read};
+        write_text(command_.code_listing_of(source), is_32 ? listing_of_32(module, text) : listing_of_16(module, text));
+    }
+    void list_source(const Unit& unit, const CommandLine::Source& source, const std::string& text) {
+        SourceListing l;
+        l.text = text;
+        for (const Diagnostic& d : unit.diagnostics.all()) l.said.push_back({unit.files.name(d.at.file) == source.path ? d.at.line : 0, unit.diagnostics.text_of(d)});
+        l.errors = unit.diagnostics.errors();
+        const std::time_t now = std::time(nullptr);
+        l.when = sys::local_tm(now);
+        l.object = made_ ? &*made_ : nullptr;
+        l.notes = &notes_;
+        write_text(command_.source_listing_of(source), source_listing(l));
     }
 
     void read_and_make(Unit& unit, const CommandLine::Source& source, const std::string& text) {
@@ -182,9 +218,12 @@ private:
         options.line_numbers = command_.line_numbers;
         options.symbols = command_.symbols;
         options.object = command_.object_of(source);
-        const ObjectFile made = make_module(unit, options, generators);
+        if (command_.code_listing || command_.assembly.listing) options.notes = &notes_;
+        made_ = make_module(unit, options, generators);
         if (unit.diagnostics.errors() != 0) return;
+        const ObjectFile& made = *made_;
         write(command_.object_of(source), unit.target.is_16() || unit.target.in_omf ? made.as_omf() : made.as_coff());
+        if (command_.code_listing) list_code(unit, source);
     }
 
     void write(const std::string& path, const std::vector<std::uint8_t>& bytes) {
@@ -196,6 +235,8 @@ private:
     const CommandLine& command_;
     const Host& host_;
     Compiled result_;
+    std::optional<ObjectFile> made_;    // of the source that is compiled now
+    ListingNotes notes_;                // ... for its listings
 };
 
 }  // namespace
