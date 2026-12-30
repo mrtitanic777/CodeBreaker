@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <string_view>
 #include <utility>
 
 #include "build/front/cplusplus/representations.hpp"
 #include "build/front/literals.hpp"
+#include "build/front/pragma_form.hpp"
 #include "build/front/source.hpp"
 #include "build/front/warnings.hpp"
 
@@ -40,6 +42,11 @@ void Parser::next() {
     const std::size_t taken = at_ == UINT32_MAX ? 0 : at_ + 1;      // (a #pragma behind what is taken now holds for what follows)
     for (++at_; at_ < end_ && tokens_.tokens[at_].kind == TokenKind::Pragma; ++at_)
         if (at_ >= furthest_) pragma(tokens_.pragmas[tokens_.tokens[at_].value]);
+    if (at_ < end_ && words_.of(tokens_.tokens[at_]) == Word::Obsolete) {
+        if (at_ >= furthest_) of_obsolete_word(tokens_.tokens[at_]);
+        furthest_ = std::max(furthest_, at_ + 1);
+        return next();
+    }
     if (at_ < furthest_) return;
     furthest_ = at_;
     unit_.diagnostics.reach(taken, at_);
@@ -52,6 +59,12 @@ const Token& Parser::peek(std::size_t ahead) const {
         if (tokens_.tokens[i].kind == TokenKind::Pragma) continue;
         if (ahead-- == 0) return tokens_.tokens[i];
     }
+}
+
+void Parser::of_obsolete_word(const Token& t) {
+    const std::string what = "nonstandard extension used : '" + *t.text + "' is an obsolete keyword";
+    if (unit_.target.version >= 1000 && t.text->ends_with("export")) unit_.diagnostics.warning(t.at, 4236, 1, what + ", see documentation for __declspec(dllexport)");
+    else unit_.diagnostics.error(t.at, 4226, what);
 }
 
 Token Parser::take() {
@@ -156,7 +169,11 @@ int Parser::numbered(int names) {
 }
 
 void Parser::parse_unit() {
+    const bool is_empty = peek().is_end();
     while (!peek().is_end()) parse_external_declaration();
+    if (is_empty && !unit_.target.is_cpp() && unit_.target.version < 1000) {
+        unit_.diagnostics.warning(unit_.target.is_16() ? peek().at : Position{}, 4206, 4, "nonstandard extension used : translation unit is empty");
+    }
     unit_.diagnostics.finish();
     end_of_unit();
 }
@@ -216,7 +233,9 @@ void Parser::pragma(const Pragma& p) {
     const auto is_on = [&](std::size_t n) { return text(n) == "on" || text(n) == "+"; };
 
     if (name == "warning") return;       // (the preprocessor has seen to it)
+    if (!is_well_written(unit_, p)) return;
     if (name == "pack") {
+        if (text(0) == "pop" && packings_.empty()) unit_.diagnostics.warning(p.at, 4161, 3, "#pragma pack(pop...) : more pops than pushes");
         Name label = nullptr;
         std::optional<int> size;
         const bool pushes = text(0) == "push", pops = text(0) == "pop";
@@ -237,7 +256,10 @@ void Parser::pragma(const Pragma& p) {
         if (size) packing_ = *size;
         else if (!pushes && !pops) packing_ = unit_.target.packing;
     } else if (name == "alloc_text") {
-        for (std::size_t n = 1; n < given.size(); ++n) placed_.push_back({given[n].text, segment()});
+        for (std::size_t n = 1; n < given.size(); ++n) {
+            if (cpp_ == nullptr && !unit_.target.is_rebuild && scope_->find(given[n].text) == nullptr) unit_.diagnostics.error(p.at, 2157, std::format("'{}' : must be declared before use in pragma list", *given[n].text));
+            placed_.push_back({given[n].text, segment()});
+        }
     } else if (name == "code_seg") {
         code_segment_ = segment();
     } else if (name == "data_seg") {
@@ -312,8 +334,9 @@ void Parser::pragma(const Pragma& p) {
         unit_.diagnostics.warning(p.at, 4143, 1, "pragma 'same_seg' not supported; use __based allocation");
     } else {
         // Those of listings, and of how much is optimized, change nothing the program does.
+        static constexpr std::array<std::string_view, 7> kOf16{"linesize", "loop_opt", "page", "pagesize", "skip", "subtitle", "title"};
         static constexpr std::array<std::string_view, 12> kHarmless{"linesize", "page", "pagesize", "skip", "subtitle", "title", "hdrstop", "component", "loop_opt", "native_caller", "setlocale", "message"};
-        if (std::ranges::find(kHarmless, name) == kHarmless.end()) unit_.diagnostics.warning(p.at, 4068, 1, "unknown pragma");
+        if (std::ranges::find(kHarmless, name) == kHarmless.end() || (!unit_.target.is_16() && std::ranges::find(kOf16, name) != kOf16.end())) unit_.diagnostics.warning(p.at, 4068, 1, "unknown pragma");
     }
 }
 

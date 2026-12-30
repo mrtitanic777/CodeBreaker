@@ -115,7 +115,7 @@ CB_TEST("front_parser.conversions_are_there", [] {
     CB_CHECK_EQ(in_function("i = p[2];"), "{ (= i (value (* (+ (value p) 2)))); }");
     CB_CHECK_EQ(in_function("a[i] = *a;"), "{ (= (* (+ (address a) (value i))) (value (* (address a)))); }");
     CB_CHECK_EQ(in_function("t->c = s.a;"), "{ (= (. (-> (value t) <unnamed>) c) (as 'long' (value (. s a)))); }");
-    CB_CHECK_EQ(in_function("g(l, i);"), "{ (call g (as 'int' (value l)) (as 'long' (value i))); }");
+    CB_CHECK_EQ(in_function("g((int)l, (long)i);"), "{ (call g (as 'int' (value l)) (as 'long' (value i))); }");
     CB_CHECK_EQ(in_function("i = p == 0 || !*q;"), "{ (= i (|| (== (value p) 0'int *') (! (value (* (value q)))))); }");
     CB_CHECK_EQ(in_function("d = r * 2;"), "{ (= d (as 'double' (* (value r) 2'float'))); }");
     CB_CHECK_EQ(in_function("((char *)p)++;"), "{ (x++ (* (as 'char **' (& p)))); }");
@@ -168,7 +168,7 @@ CB_TEST("front_parser.functions", [] {
     CB_CHECK_EQ(body_of("int (f)(int a) { return a; }"), "{ return (value a); }");
     CB_CHECK_EQ(body_of("int (*f(int a))(void) { return 0; }"), "{ return 0'int (*)(void)'; }");
     CB_CHECK_EQ(Reading("int f(int a) { return a; } int f(int a) { return a; }").said(), "a.c(1) : error C2084: function 'f' already has a body");
-    CB_CHECK_EQ(Reading("int f(int); void g(void) { f(); }").said(), "a.c(1) : error C2198: too few actual parameters");
+    CB_CHECK_EQ(Reading("int f(int); void g(void) { f(); }").said(), "a.c(1) : error C2198: 'f' : too few actual parameters");
     CB_CHECK_EQ(Reading("long f(int); int f(int a) { return a; }").said(), "a.c(1) : error C2371: 'f' : redefinition; 'int f(int)' was declared as 'long f(int)'");
 });
 

@@ -167,6 +167,7 @@ private:
     Expression* field(Expression* object, FieldDeclaration* field, const ClassDeclaration* found_in, Position at);
     Expression* imagined(QualifiedType type, Position at); // something of a type, for `way` only
     Expression* converted(Expression* e, QualifiedType to, const Way& way, bool checks_access = true);
+    void warn_of_other_records(QualifiedType from, QualifiedType to, Position at);
     Expression* made_through(Expression* e, QualifiedType to, const Way& way);
     Expression* called(CallExpression* call, QualifiedType result);
     Expression* wrong(Position at, int number, std::string text);

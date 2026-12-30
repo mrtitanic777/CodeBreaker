@@ -505,7 +505,11 @@ Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w, 
         }
         const ClassDeclaration* const base = class_of(r->to);
         if (base != nullptr && class_of(e->type) != base) e = to_base(e, *base, checks_access);
-        if (is_error(e) || e->type->is_function()) return e;
+        if (is_error(e)) return e;
+        if (e->type->is_function()) {
+            warn_of_other_records(e->type, r->to, e->at);
+            return e;
+        }
         // (a far reference to a near object takes its segment along)
         const bool becomes_far = unit_.target.is_16() && is_near_object(e->type) && !is_near_object(r->to);
         if (e->type.qualifiers == r->to.qualifiers && !becomes_far) return e;
@@ -526,7 +530,10 @@ Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w, 
                                              ? static_cast<const MemberPointerType*>(type)->to
                                              : QualifiedType();
             if (!wanted || !(pointer != nullptr ? same(f->type, wanted) : same_member(f->type, wanted))) continue;
-            if (pointer != nullptr) return make_.value(make_.reference(f, e->at));
+            if (pointer != nullptr) {
+                warn_of_other_records(f->type, wanted, e->at);
+                return make_.value(make_.reference(f, e->at));
+            }
             Expression* const made = member(nullptr, f, f->of, e->at, true);
             return is_error(made) || same(made->type, to) ? made : make_.cast_node(CastKind::MemberPointer, type, made);
         }
@@ -554,8 +561,22 @@ Expression* Semantics::converted(Expression* e, QualifiedType to, const Way& w, 
         const ClassDeclaration* const from = class_of(static_cast<const PointerType*>(e->type.type)->to);
         if (base != nullptr && from != nullptr && base != from) e = to_base(e, *base, checks_access);
         if (is_error(e)) return e;
+        warn_of_other_records(static_cast<const PointerType*>(e->type.type)->to, static_cast<const PointerType*>(type)->to, e->at);
     }
     return make_.cast(type, e, e->at);
+}
+
+// A function of extern "C" and one of C++ give a record back in two ways (16 bits), and a call goes by the pointer's type. Visual C++ 1.52c takes
+// it, says nothing, and calls it wrongly.
+void Semantics::warn_of_other_records(QualifiedType from, QualifiedType to, Position at) {
+    const auto* const a = as<FunctionType>(from.type);
+    const auto* const b = as<FunctionType>(to.type);
+    if (a == nullptr || b == nullptr || a->record_as_in_c == b->record_as_in_c) return;
+    const ClassDeclaration* const record = class_of(a->result);
+    if (record == nullptr || is_more_than_bytes(*record)) return;
+    unit_.diagnostics.warning(at, 4191, 1,
+                              "a function that gives back '" + text_of_class(*record) +
+                                  "' is called wrongly through a pointer of the other linkage");
 }
 
 Expression* Semantics::convert(Expression* e, QualifiedType to, For why) {

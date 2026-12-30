@@ -6,7 +6,7 @@
 
 #include "build/masm/program.hpp"
 
-namespace cb::build::masm {
+namespace cb::build::own_masm {
 
 struct Value {
     enum class Kind : std::uint8_t { Number, Real, Register, Address, Type };
@@ -46,4 +46,4 @@ struct Value {
     bool has_registers() const { return base != 0 || index != 0; }
 };
 
-}  // namespace cb::build::masm
+}  // namespace cb::build::own_masm

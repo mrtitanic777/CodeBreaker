@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "build/front/mismatches.hpp"
 #include "build/front/tree.hpp"
 #include "build/front/unit.hpp"
 
@@ -71,7 +72,10 @@ private:
     Expression* folded(CastExpression* e);
     bool is_null(const Expression* e) const;
     bool is_changeable(const Expression* e, std::string_view sign, Position at);       // by that sign; else it is said
-    Expression* wrong_operands(const char* op, Position at);
+    // An operator that cannot work on what stands beside it.
+    Expression* wrong_operand(std::string_view sign, const Expression* operand, Position at);
+    Expression* wrong_operands(std::string_view sign, const Expression* left, const Expression* right, Position at, bool only_whole);
+    Expression* convert(Expression* e, QualifiedType to, For why, Mismatches::Added& added);
     Expression* add(BinaryOperator op, Expression* left, Expression* right, Position at);
     Expression* compare(BinaryOperator op, Expression* left, Expression* right, Position at);
     Expression* node(BinaryOperator op, const Type* type, Expression* left, Expression* right, Position at);
