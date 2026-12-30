@@ -88,8 +88,15 @@ void Cplusplus::set_first_value(Parser& p, VariableDeclaration* v, Expression* e
 }
 
 // (names in the first value of A::x are A's, and it may use what A may)
+// With /Aw and /Au the stack is not in the data segment: what lies there is far to C++, whatever was written.
+void Cplusplus::lies_on_the_stack(ValueDeclaration& v) const {
+    if (Semantics::stack_is_far(unit_.target) && v.type->kind != TypeKind::Reference)
+        v.type.qualifiers.distance = Distance::Far;
+}
+
 bool Cplusplus::initialize(Parser& p, VariableDeclaration* v) {
     in_first_value_.reset();
+    if (v->is_local && v->storage != Storage::Static) lies_on_the_stack(*v);
     in_static_list_ =
         p.at(Mark::Assign) && p.peek(1).is(Mark::LeftBrace) && (!v->is_local || v->storage == Storage::Static);
     if (v->scope != nullptr && v->scope->kind() == ScopeKind::Class) in_first_value_.emplace(p, v->scope);
@@ -130,7 +137,8 @@ bool Cplusplus::read_first_value(Parser& p, VariableDeclaration* v) {
         if (has_list || (v->type->kind != TypeKind::Reference && !v->type->is_class())) return false;
         p.take();
         set_first_value(p, v,
-                        means.convert(p.parse_assignment(), v->type->is_class() ? QualifiedType(v->type.type) : v->type,
+                        means.convert(p.parse_assignment(),
+                                      v->type->is_class() ? Semantics::innermost_object(v->type) : v->type,
                                       Expressions::For::Initializer));
         return true;
     }
@@ -218,6 +226,7 @@ void Cplusplus::reaches_parts(Parser& p, const FunctionDeclaration& f) {
 }
 
 void Cplusplus::before_body(Parser& p, FunctionDeclaration* f) {
+    for (ParameterDeclaration* const one : f->parameters) lies_on_the_stack(*one);
     if (f->special != SpecialMember::Constructor || f->of == nullptr) {
         if (p.at(Mark::Colon)) {
             unit_.diagnostics.error(

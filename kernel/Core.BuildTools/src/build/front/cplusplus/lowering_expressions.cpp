@@ -590,7 +590,7 @@ void Lowering::keep_what_makes(const CallExpression& e, bool is_argument) {
 }
 
 Expression* Lowering::argument(Expression* e) {
-    if (e->is_lvalue) return c_.address(place(e)); // (for a reference)
+    if (e->is_lvalue || e->type->is_function()) return c_.address(place(e)); // (for a reference)
     if (!e->type->is_class()) return value(e);
     // An object of the function that is called, which destroys it.
     if (const auto* const c = as<CastExpression>(e); c != nullptr && c->cast == CastKind::LvalueToValue)
@@ -748,7 +748,11 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
     } else {
         need(*f);
         made = c_.call(f, std::move(arguments), result);
-        static_cast<ReferenceExpression*>(static_cast<CallExpression*>(made)->function)->in_place = in_place;
+        auto* const call = static_cast<CallExpression*>(made);
+        static_cast<ReferenceExpression*>(call->function)->in_place = in_place;
+        const std::string_view name = f->of == nullptr && f->name != nullptr ? std::string_view(*f->name) : "";
+        if (!unit_.target.is_16() && call->arguments.size() == 1 && (name == "_setjmp" || name == "setjmp" || name == "_setjmpex"))
+            now_.return_places.push_back({call, now_.state});
     }
     // (a small record in registers)
     if (where != nullptr && !h.hidden) made = c_.assign(c_.at((*where)()), made);

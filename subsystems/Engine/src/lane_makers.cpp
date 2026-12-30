@@ -115,9 +115,9 @@ static void win16(LaneKit& kit, verify::lanes::Win16LaneSpec& spec) {
     };
     // OpenWatcom's 16-bit tools
     build::functions::Tools16 tools;
-    tools.wcc = {build::own_front::tool(ow, "wcc"), ow.environment(toolchain::watcom::Target::Win16)};
-    tools.wlink = build::own_front::tool(ow, "wlink");
-    tools.wasm = build::own_front::tool(ow, "wasm");
+    tools.wcc = {ow.tool("wcc"), ow.environment(toolchain::watcom::Target::Win16)};
+    tools.wlink = ow.tool("wlink");
+    tools.wasm = ow.tool("wasm");
     tools.lib_dir = ow.lib_dir(toolchain::watcom::Target::Win16);
     tools.interrupt_routines = [](const std::set<int>& vectors) {
         return decompile::c_text::interrupt_routines({vectors.begin(), vectors.end()});
@@ -260,6 +260,7 @@ void install_lane_makers() {
     static constexpr LaneMakers makers{KitMakers::win32, KitMakers::win16, KitMakers::win64,   KitMakers::powerpc,  KitMakers::driver,
                                        KitMakers::dos,   KitMakers::java,  KitMakers::console, KitMakers::identify, KitMakers::workers};
     set_lane_makers(makers);
+    build::own_front::install_tools();   // (the assembler and the linker the builds start by name)
 }
 
 }  // namespace cb::engine

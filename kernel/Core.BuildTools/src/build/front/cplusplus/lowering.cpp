@@ -127,12 +127,16 @@ Lowering::Header Lowering::header_of(const FunctionType& type, const ClassDeclar
         self.qualifiers.distance = type.of_this.distance != Distance::Default ? type.of_this.distance : of->distance;
     }
     if (special == SpecialMember::Constructor) made.result = c_.pointer_to(self);
-    h.hidden = is_by_hidden_pointer(made.result, h.for_object);
+    // (as C does it: in registers, in a static place, or where a near pointer says; not a class whose copies are its own business)
+    h.hidden = is_by_hidden_pointer(made.result, h.for_object) && !(type.record_as_in_c && !is_more_than_bytes(*class_of(made.result)));
     h.makes_virtual_bases = special == SpecialMember::Constructor && !of->virtual_bases.empty();
     if (h.makes_virtual_bases) made.parameters.push_back(c_.word());
     h.self_last = h.for_object && is_16 && h.convention == Convention::Pascal;
     if (h.hidden) {
-        made.result = c_.pointer_to(made.result);
+        // (the object it leads to is most often on the caller's stack)
+        QualifiedType there = made.result;
+        if (Semantics::stack_is_far(unit_.target)) there.qualifiers.distance = Distance::Far;
+        made.result = c_.pointer_to(there);
         made.parameters.insert(made.parameters.begin(), made.result);
     }
     if (h.for_object) {
@@ -742,7 +746,8 @@ void Lowering::return_statement(ReturnStatement* s, Statements& out) {
             out.push_back(c_.statement(e));
     } else {
         Expression* v = nullptr;
-        if (s->value->is_lvalue && as<ReferenceType>(now_.function->function_type()->result.type) != nullptr)
+        if ((s->value->is_lvalue || s->value->type->is_function()) &&
+            as<ReferenceType>(now_.function->function_type()->result.type) != nullptr)
             v = c_.address(whole(s->value, As::Place));
         else
             v = whole(s->value, As::Value);
@@ -881,7 +886,7 @@ bool Lowering::holds_member_pointer(QualifiedType type) const {
 bool Lowering::has_constructed(const Initializer& i) const {
     if (i.kind == Initializer::Kind::Value) {
         const Expression* e = i.value;
-        if (const auto* const w = as<WithTemporariesExpression>(e)) return true;
+        if (as<WithTemporariesExpression>(e) != nullptr) return true;
         return e != nullptr && e->type->is_class();
     }
     return std::ranges::any_of(i.elements, [this](const Initializer::Element& e) { return has_constructed(*e.value); });

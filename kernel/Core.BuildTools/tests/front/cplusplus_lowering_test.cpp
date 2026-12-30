@@ -315,6 +315,49 @@ CB_TEST("front_cplusplus.lowering.arrays_with_exceptions", [] {
     }
 });
 
+// setjmp is told the state and the function's table, or that there is nothing to tell; in a function with __try it is
+// told later, as in C (returns_twice.cpp).
+CB_TEST("front_cplusplus.lowering.setjmp_is_told_the_state", [] {
+    const std::string head = "extern \"C\" int __cdecl _setjmp(int*); struct A { A(); ~A(); }; int b[16]; void g();\n";
+    const auto calls = [&](const std::string& body, int version) {
+        const std::string text = made(Reading(head + "int f() { " + body + " }\n", with_exceptions(version), true), "?f@@YAHXZ");
+        return std::pair(text.find("_setjmp3") != std::string::npos, text.find("CxxLongjmpUnwind") != std::string::npos);
+    };
+    for (const int version : {900, 1000}) {
+        CB_CHECK(calls("A a; A c; return _setjmp(b);", version) == std::pair(true, true));
+        CB_CHECK(calls("return _setjmp(b);", version) == std::pair(true, false));
+        CB_CHECK(calls("__try { return _setjmp(b); } __except (1) { return 2; }", version) == std::pair(false, false));
+    }
+    CB_CHECK(calls("return _setjmp(b);", 800) == std::pair(false, false));
+});
+
+// 16 bits: what is declared in extern "C" gives a record back as C does, without a place its caller names (as cl 1.52c), and so does what a pointer
+// of such a type calls. A class whose copies are more than bytes keeps its place.
+CB_TEST("front_cplusplus.lowering.records_of_c_functions", [] {
+    const std::string head = "struct R { int a, b, c; R() {} int sum() const; }; struct O { int a; O(); O(const O&); ~O(); }; extern R kept;\n";
+    const auto has_place = [&](const std::string& source, const char* name, int version = 800) {
+        return made(Reading(head + source, target_of(version), true), name).find("$result") != std::string::npos;
+    };
+    CB_CHECK(!has_place("extern \"C\" R f() { return kept; }", "_f"));
+    CB_CHECK(!has_place("extern \"C\" R f(); R f() { return kept; }", "_f"));
+    CB_CHECK(has_place("R f() { return kept; }", "?f@@YA?AUR@@XZ"));
+    CB_CHECK(has_place("extern \"C\" O f() { return O(); }", "_f"));
+    CB_CHECK(has_place("extern \"C\" R f() { return kept; }", "_f", 900));       // (32 bits: C has a place for it too)
+    // The pointer's type says how it is called. One of the other kind is taken, as by cl, but not in silence: the call finds its arguments elsewhere.
+    const auto warns = [&](const std::string& source) {
+        const Reading r(head + source, target_of(800), true);
+        CB_CHECK_EQ(r.unit.diagnostics.errors(), 0u);
+        return std::ranges::any_of(r.unit.diagnostics.all(), [](const Diagnostic& d) { return d.number == 4191; });
+    };
+    CB_CHECK(!warns("extern \"C\" { R f(); typedef R (*Way)(); } Way w = f;"));
+    CB_CHECK(warns("extern \"C\" R f(); R (*w)() = f;"));
+    CB_CHECK(warns("R f(); extern \"C\" void g(R (*w)()); void h() { g(f); }"));
+    CB_CHECK(warns("extern \"C\" R f(); R f(int); R (*w)() = f;"));
+    CB_CHECK(warns("extern \"C\" R f(); R (&w)() = f;"));
+    CB_CHECK(!warns("extern \"C\" O f(); O (*w)() = f;"));
+    CB_CHECK(!warns("extern \"C\" int f(); int (*w)() = f;"));
+});
+
 CB_TEST("front_cplusplus.lowering.functions_apart_in_32_bits", [] {
     // Of a function the linker gets by itself no other object may have one of the same name; of an inline one it takes
     // any. The table that says what a function destroys goes with it, whatever its kind.
@@ -596,6 +639,25 @@ CB_TEST("front_cplusplus.lowering.casts_and_places", [] {
     CB_CHECK_EQ(of("int f(S* s, int t) { return t ? s->a : (at(s), s->b); }"),
                 "{ return (as 'int' (? (value t) (value (. (* (value s)) a)) (as 'unsigned int' (value (. (* (, (call "
                 "at (value s)) (value s))) b))))); }");
+});
+
+CB_TEST("front_cplusplus.lowering.far_references_to_near_objects", [] {
+    Target medium = target_of(800);
+    medium.model = Model::Medium;
+    const Reading r("int g(const int _far&); int v; int f() { return g(v); }", medium, true);
+    CB_CHECK_EQ(r.said(), "");
+    const std::string code = made(r, *r.unit.defined.back()->link_name);
+    CB_CHECK(code.find("(as 'const int _far *' (& v))") != std::string::npos);
+});
+
+// (cl 1.52c, 2.0 and 4.0 refuse the first one, C2664; the language allows it)
+CB_TEST("front_cplusplus.lowering.references_to_functions", [] {
+    const auto of = [](const std::string& f) {
+        const Reading r("int g(int); int apply(int (&work)(int), int n);\n" + f, target_of(900), true);
+        return r.said() + made(r, r.unit.defined.back()->link_name != nullptr ? *r.unit.defined.back()->link_name : "");
+    };
+    CB_CHECK_EQ(of("int f() { return apply(g, 4); }"), "{ return (call apply (& g) 4); }");
+    CB_CHECK_EQ(of("int (&f())(int) { return g; }"), "{ return (& g); }");
 });
 
 CB_TEST("front_cplusplus.lowering.arguments_that_are_destroyed_when_another_throws", [] {

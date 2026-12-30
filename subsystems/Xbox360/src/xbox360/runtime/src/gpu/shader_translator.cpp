@@ -72,6 +72,160 @@ namespace gpu
             return std::format("asfloat(0x{:08X}u)", uint32_t(e + 127) << 23);
         }
 
+        // Memory export. eA is index * (0, 1, 0, 0) + the stream constant (GPU_MEMEXPORT_STREAM_CONSTANT, d3d9gpu.h):
+        //   x  dword address, with 01 in the top bits     y  2^23 + index as a float: the index is the mantissa
+        //   z  0x4B0 | swap (19) | number (16-18) | format (8-13) | endian (0-2)     w  0x96 | element count (0-22)
+        // eMn goes to element index + n. An element outside the count, or an eA that is not such a value, writes nothing.
+        // Each store goes to the memory the GPU reads (u0) and to the guest's own pages (u1; the same buffer without
+        // LocalMemory), so that nothing has to be copied back.
+        const char* const kMemoryExportHlsl = R"(
+// eM as the element's bits: components from the lowest bit up.
+uint xe_export_fixed(float v, uint bits, uint number)
+{
+    float top = float((1u << (number & 1u ? bits - 1u : bits)) - 1u);
+    float low = number == 1u ? -top : number == 3u ? -top - 1.0 : 0.0;
+    if (xe_is_nan(v))
+        v = 0.0;
+    v = clamp((number & 2u) ? v : v * top, low, top);
+    return uint(int(v < 0.0 ? v - 0.5 : v + 0.5)) & ((1u << bits) - 1u);
+}
+
+// The console's half float has no infinity: exponent 31 is an ordinary one (xe_half).
+uint xe_export_half(float v)
+{
+    uint bits = asuint(v), a = bits & 0x7FFFFFFFu, sign = (bits >> 16) & 0x8000u;
+    if (a >= 0x47FFE000u)
+        return sign | 0x7FFFu;
+    if (a < 0x38800000u)
+    {
+        uint shift = 113u - (a >> 23);
+        a = shift > 24u ? 0u : (0x800000u | (a & 0x7FFFFFu)) >> shift;
+    }
+    else
+        a -= 0x38000000u;
+    return sign | ((a + 0xFFFu + ((a >> 13) & 1u)) >> 13);
+}
+
+void xe_export_store(uint address, uint value, uint mask, uint endian)
+{
+    // 8 in 64 and 8 in 128 also exchange the dwords of 8 or 16 bytes.
+    if (endian == 4u)
+        address ^= 4u;
+    else if (endian == 5u)
+        address ^= 12u;
+    uint order = endian >= 4u ? 2u : endian;
+    address &= 0x1FFFFFFCu;
+    value = xe_swap(value, order);
+    mask = xe_swap(mask, order);
+    if (mask == 0xFFFFFFFFu)
+    {
+        xe_memory.Store(address, value);
+        xe_memory_system.Store(address, value);
+    }
+    else
+    {
+        uint before;
+        xe_memory.InterlockedAnd(address, ~mask, before);
+        xe_memory.InterlockedOr(address, value & mask, before);
+        xe_memory_system.InterlockedAnd(address, ~mask, before);
+        xe_memory_system.InterlockedOr(address, value & mask, before);
+    }
+}
+
+void xe_export_element(uint base, uint index, float4 v, uint format, uint number, uint endian)
+{
+    uint d[4] = { 0u, 0u, 0u, 0u };
+    uint bytes = 4u;
+    if (format == 2u || format == 8u || format == 9u)
+    {
+        bytes = 1u;
+        d[0] = xe_export_fixed(v.x, 8u, number);
+    }
+    else if (format == 3u || format == 4u || format == 5u || format == 15u)
+    {
+        bytes = 2u;
+        uint4 b = format == 3u ? uint4(5u, 5u, 5u, 1u) : format == 4u ? uint4(5u, 6u, 5u, 0u) :
+                  format == 5u ? uint4(5u, 5u, 6u, 0u) : uint4(4u, 4u, 4u, 4u);
+        d[0] = xe_export_fixed(v.x, b.x, number) | xe_export_fixed(v.y, b.y, number) << b.x |
+               xe_export_fixed(v.z, b.z, number) << (b.x + b.y);
+        if (format == 3u)
+            d[0] |= (number & 1u ? uint(v.w < 0.0) : uint(v.w >= 0.5)) << 15;
+        else if (format == 15u)
+            d[0] |= xe_export_fixed(v.w, 4u, number) << 12;
+    }
+    else if (format == 6u || format == 14u)
+        d[0] = xe_export_fixed(v.x, 8u, number) | xe_export_fixed(v.y, 8u, number) << 8 |
+               xe_export_fixed(v.z, 8u, number) << 16 | xe_export_fixed(v.w, 8u, number) << 24;
+    else if (format == 7u)
+        d[0] = xe_export_fixed(v.x, 10u, number) | xe_export_fixed(v.y, 10u, number) << 10 |
+               xe_export_fixed(v.z, 10u, number) << 20 | xe_export_fixed(v.w, 2u, number) << 30;
+    else if (format == 10u)
+    {
+        bytes = 2u;
+        d[0] = xe_export_fixed(v.x, 8u, number) | xe_export_fixed(v.y, 8u, number) << 8;
+    }
+    else if (format == 16u)
+        d[0] = xe_export_fixed(v.x, 11u, number) | xe_export_fixed(v.y, 11u, number) << 11 | xe_export_fixed(v.z, 10u, number) << 22;
+    else if (format == 17u)
+        d[0] = xe_export_fixed(v.x, 10u, number) | xe_export_fixed(v.y, 11u, number) << 10 | xe_export_fixed(v.z, 11u, number) << 21;
+    else if (format == 24u || format == 30u)
+    {
+        bytes = 2u;
+        d[0] = format == 24u ? xe_export_fixed(v.x, 16u, number) : xe_export_half(v.x);
+    }
+    else if (format == 25u || format == 26u)
+    {
+        d[0] = xe_export_fixed(v.x, 16u, number) | xe_export_fixed(v.y, 16u, number) << 16;
+        d[1] = xe_export_fixed(v.z, 16u, number) | xe_export_fixed(v.w, 16u, number) << 16;
+        bytes = format == 25u ? 4u : 8u;
+    }
+    else if (format == 31u || format == 32u)
+    {
+        d[0] = xe_export_half(v.x) | xe_export_half(v.y) << 16;
+        d[1] = xe_export_half(v.z) | xe_export_half(v.w) << 16;
+        bytes = format == 31u ? 4u : 8u;
+    }
+    else if (format == 36u || format == 37u || format == 38u)
+    {
+        d[0] = asuint(v.x);
+        d[1] = asuint(v.y);
+        d[2] = asuint(v.z);
+        d[3] = asuint(v.w);
+        bytes = format == 36u ? 4u : format == 37u ? 8u : 16u;
+    }
+    else
+        return;
+    uint address = base + index * bytes;
+    if (bytes < 4u)
+    {
+        uint shift = (address & 3u) * 8u;
+        xe_export_store(address & ~3u, d[0] << shift, ((1u << (bytes * 8u)) - 1u) << shift, endian);
+        return;
+    }
+    [unroll] for (uint i = 0u; i < 4u; i++)
+        if (i * 4u < bytes)
+            xe_export_store(address + i * 4u, d[i], 0xFFFFFFFFu, endian);
+}
+
+// At each alloc and at the end of the program: what was exported since the last one.
+void xe_memory_export()
+{
+    uint4 e = asuint(xe_export_address);
+    if (xe_export_written != 0u && (e.x >> 30) == 1u && (e.y >> 23) == 0x96u && (e.z >> 20) == 0x4B0u && (e.w >> 23) == 0x96u)
+    {
+        uint index = e.y & 0x7FFFFFu, count = e.w & 0x7FFFFFu;
+        [unroll] for (uint i = 0u; i < 5u; i++)
+            if (((xe_export_written >> i) & 1u) && index + i < count)
+            {
+                float4 v = xe_export_data[i];
+                xe_export_element((e.x & 0x07FFFFFFu) << 2, index + i, (e.z >> 19) & 1u ? v.zyxw : v,
+                                  (e.z >> 8) & 63u, (e.z >> 16) & 7u, e.z & 7u);
+            }
+    }
+    xe_export_written = 0u;
+}
+)";
+
         class Translator
         {
         public:
@@ -396,6 +550,7 @@ namespace gpu
             {
                 std::string target;
                 const uint32_t index = alu.vectorDest();
+                const bool data = index >= 33 && index <= 37;
                 if (vertex_ && index < 16)
                     target = std::format("s.o[{}]", index);
                 else if (vertex_ && index == 62)
@@ -406,8 +561,14 @@ namespace gpu
                     target = std::format("s.color[{}]", index);
                 else if (!vertex_ && index == 61)
                     target = "s.depth";
+                else if (index == 32)
+                    target = "xe_export_address";
+                else if (data)
+                    target = std::format("xe_export_data[{}]", index - 33);
                 else
-                    Unsupported(std::format("export to register {} (memory export or undefined)", index));
+                    Unsupported(std::format("export to register {} (undefined)", index));
+                if (data)
+                    Line("xe_export_written |= {}u;", 1u << (index - 33));
                 // 03c §4: both masks -> 1, vector only -> vector, scalar only -> scalar, neither -> 0 if
                 // scalar_dest_rel, else unwritten.
                 for (uint32_t c = 0; c < 4; c++)
@@ -586,7 +747,7 @@ namespace gpu
                 Line("}}");
                 return;
             }
-            if (opcode != 1 && opcode != 17)
+            if (opcode != 1 && opcode != 17 && opcode != 19)
                 Unsupported(std::format("texture instruction {}", opcode));
             if (Bits(w2, 0, 1))
                 Unsupported("register gradients (setGradientH/V)");
@@ -616,11 +777,14 @@ namespace gpu
             }
             else if (dimension == 2)
             {
-                // 3D: the three coordinates are normalized (the size dword has 11, 11 and 10 bits).
+                // 3D: the three coordinates are normalized (the size dword has 11, 11 and 10 bits; a stack of 2D textures,
+                // which the renderer holds as a volume, 13, 13 and 6).
                 Line("float3 tu = float3({}.{}, {}.{}, {}.{});", src, kComponents[swz & 3], src, kComponents[(swz >> 2) & 3], src,
                      kComponents[(swz >> 4) & 3]);
                 Line("float3 tsize = float3(float((td2 & 0x7FFu) + 1u), float(((td2 >> 11) & 0x7FFu) + 1u), "
                      "float(((td2 >> 22) & 0x3FFu) + 1u));");
+                Line("if (((xe_fetch_dword({}u) >> 9) & 3u) == 1u) tsize = float3(float((td2 & 0x1FFFu) + 1u), "
+                     "float(((td2 >> 13) & 0x1FFFu) + 1u), float((td2 >> 26) + 1u));", base + 5);
             }
             else if (dimension == 3)
             {
@@ -668,6 +832,22 @@ namespace gpu
                     Unsupported("getCompTexLOD in a vertex shader");
                 Line("float tl = {}.CalculateLevelOfDetailUnclamped({}, tu);", object, samplerName);
                 Line("float4 tf = float4(tl, tl, tl, tl);");
+                EmitFetchDestination(w0, w1, "tf");
+                indent_--;
+                Line("}}");
+                return;
+            }
+            if (opcode == 19)
+            {
+                // getWeights: what the filter takes of the next texel along each axis, and of the next level in W. Taken at
+                // the base level, as if the filter were linear.
+                if (dimension == 3)
+                    Unsupported("getWeights of a cube");
+                Line("float3 tw = float3({});", dimension == 2 ? "frac(tu * tsize - 0.5)" : "frac(tu * tsize - 0.5), 0.0");
+                if (vertex_)
+                    Line("float4 tf = float4(tw, 0.0);");
+                else
+                    Line("float4 tf = float4(tw, frac(max({}.CalculateLevelOfDetailUnclamped({}, tu) + tbias, 0.0)));", object, samplerName);
                 EmitFetchDestination(w0, w1, "tf");
                 indent_--;
                 Line("}}");
@@ -737,6 +917,8 @@ namespace gpu
             {
                 const uint64_t cf = ControlFlow(shader_.words, index);
                 const uint32_t op = Bits(cf, 44, 4);
+                if (op == kCfAlloc && options_.memoryExport)
+                    Line("if (!xe_done) xe_memory_export();");
                 if (!IsExec(op))
                     continue; // nop, alloc, vfetche: no effect on registers
                 Line("// cf {}", index);
@@ -788,6 +970,8 @@ namespace gpu
                     const uint32_t op = Bits(cf, 44, 4);
                     const bool condition = Bits(cf, 42, 1);
                     const uint32_t target = Bits(cf, 0, 13);
+                    if (op == kCfAlloc && options_.memoryExport)
+                        Line("if (!xe_jumped) xe_memory_export();");
                     if (op == kCfNop || op == kCfAlloc || op == kCfMarkVsFetchDone)
                         continue;
                     Line("// cf {}", index);
@@ -872,6 +1056,10 @@ namespace gpu
                                     result_.textures[i].dimension == 2 ? "Texture3D<float4>" : "Texture2D<float4>", i, i);
             for (uint32_t i = 0; i < result_.samplers.size(); i++)
                 text += std::format("SamplerState xe_sampler_{} : register(s{});\n", i, i);
+            if (shader_.analysis.memoryExport)
+                text += "\nstatic float4 xe_export_address;\nstatic float4 xe_export_data[5];\nstatic uint xe_export_written;\n";
+            if (options_.memoryExport)
+                text += kMemoryExportHlsl;
             text += R"(
 float4 xe_b2f4(bool4 b) { return b ? float4(1.0, 1.0, 1.0, 1.0) : float4(0.0, 0.0, 0.0, 0.0); }
 
@@ -914,6 +1102,16 @@ XeState xe_initial_state()
     return s;
 }
 )";
+            if (shader_.analysis.memoryExport)
+                text += R"(
+void xe_export_reset()
+{
+    xe_export_address = asfloat(xe_sys_misc.wwww);
+    [unroll] for (uint i = 0; i < 5u; i++)
+        xe_export_data[i] = asfloat(xe_sys_misc.wwww);
+    xe_export_written = 0u;
+}
+)";
             return text;
         }
 
@@ -947,6 +1145,21 @@ void main(uint3 id : SV_DispatchThreadID)
                                     kHarnessRegisters * 16 + 16, vertex_ ? "s.o[0]" : "s.color[0]");
                 return text;
             }
+
+            if (options_.memoryExport)
+                return text + R"(
+// One thread per vertex; the number of vertices is in the system constants' spare word (renderer.cpp ExportMemory).
+[numthreads(64, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= xe_sys_index.w)
+        return;
+    XeState s = xe_initial_state();
+    s.r[0].x = xe_vertex_index(id.x);
+    xe_run(s);
+    xe_memory_export();
+}
+)";
 
             if (vertex_)
             {
@@ -1015,7 +1228,9 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
             // Pixel shader: interpolator i -> r[i] for i < min(16, GPR count); others start at 0 (Xenia).
             const uint32_t inputs = std::min<uint32_t>(registers, 16);
             const bool om = options_.useOutputMerger;
-            text += "\nstruct XePixelInput\n{\n    float4 position : SV_Position;\n";
+            // With MSAA the position is each sample's: the output merger needs the depth there (output_merger.cpp).
+            text += std::format("\nstruct XePixelInput\n{{\n    {}float4 position : SV_Position;\n",
+                                om && options_.outputMerger.msaa != 0 ? "noperspective sample " : "");
             if (options_.pointSprite)
                 text += "    float4 pointCoord : TEXCOORD16;\n";
             for (uint32_t i = 0; i < inputs; i++)
@@ -1124,7 +1339,17 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
                 EmitLinear();
 
             result_.hlsl = std::format("// {} shader {:016X}\n", StageName(shader_.stage), shader_.hash);
-            result_.hlsl += kXenosHlslLibrary;
+            std::string library = kXenosHlslLibrary;
+            if (options_.memoryExport)
+            {
+                // The memory is read and written through one view.
+                const std::string view = "ByteAddressBuffer xe_memory : register(t0);";
+                const size_t at = library.find(view);
+                if (at == std::string::npos)
+                    Unsupported("the shader library's view of guest memory");
+                library.replace(at, view.size(), "RWByteAddressBuffer xe_memory : register(u0);\nRWByteAddressBuffer xe_memory_system : register(u1);");
+            }
+            result_.hlsl += library;
             result_.hlsl += Declarations();
             // The body works on local copies of the arrays: FXC cannot keep a [loop] when arrays inside an inout struct
             // are written with dynamic indices (error X3531), local arrays are fine.
@@ -1133,6 +1358,7 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
                             "    int xe_aL_stack[4] = s.aLStack;\n"
                             "    uint xe_iter_stack[4] = s.iterStack;\n"
                             "    uint xe_call_stack[4] = s.callStack;\n" +
+                            std::string(shader_.analysis.memoryExport ? "    xe_export_reset();\n" : "") +
                             body_ +
                             "    s.r = r;\n"
                             "    s.aLStack = xe_aL_stack;\n"
@@ -1141,6 +1367,19 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
                             "}\n";
             result_.hlsl += EntryPoint();
             return std::move(result_);
+        }
+    }
+
+    uint32_t MemoryExportElementBytes(uint32_t format)
+    {
+        switch (format)
+        {
+        case 2: case 8: case 9: return 1;
+        case 3: case 4: case 5: case 10: case 15: case 24: case 30: return 2;
+        case 6: case 7: case 14: case 16: case 17: case 25: case 31: case 36: return 4;
+        case 26: case 32: case 37: return 8;
+        case 38: return 16;
+        default: return 0;
         }
     }
 
@@ -1226,7 +1465,8 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
 
         const Dxc* LoadDxc()
         {
-            static const std::optional<Dxc> dxc = []() -> std::optional<Dxc> {
+            // One compiler per thread: DXC's is not for several threads at once.
+            thread_local const std::optional<Dxc> dxc = []() -> std::optional<Dxc> {
                 if (const char* v = std::getenv("CB_DXC"); v && std::string(v) == "0")
                     return std::nullopt;
                 // Beside this module first (a title module in Native Dashboard's process: the program's folder is
@@ -1258,7 +1498,8 @@ XeVertexOutput main(uint xe_vertex_id : SV_VertexID)
                     Log("GPU: dxcompiler.dll does not start: shaders compile with FXC");
                     return std::nullopt;
                 }
-                Log("GPU: shaders compile with DXC (Shader Model 6.0)");
+                static std::once_flag logged;
+                std::call_once(logged, [] { Log("GPU: shaders compile with DXC (Shader Model 6.0)"); });
                 return d;
             }();
             return dxc ? &*dxc : nullptr;

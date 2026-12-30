@@ -472,7 +472,7 @@ Release read_release(std::string_view answer, Layout layout) {
         r.page = doc.at("html_url").get<std::string>();
         if (doc.contains("body") && doc["body"].is_string()) r.notes = plain_notes(doc["body"].get<std::string>());
         if (layout == Layout::Checkout) return r;
-        const std::string wanted = "CodeBreaker-" + r.version + (layout == Layout::Usb ? "-usb.zip" : layout == Layout::Linux ? "-linux-x64.zip" : "-win64.zip");
+        const std::string wanted = "CodeBreaker-" + r.version + (layout == Layout::Usb ? ".zip" : layout == Layout::Linux ? "-linux-x64.zip" : "-win64.zip");
         for (const Json& asset : doc.at("assets")) {
             if (asset.at("name").get<std::string>() != wanted) continue;
             const std::string url = asset.at("browser_download_url").get<std::string>();
@@ -610,7 +610,7 @@ int command(std::span<const std::string> args) {
         } else if (args[i] == "--help" || args[i] == "-h") {
             out_text(usage);
             return kExitOk;
-        } else if (args[i] == "--write-list" && i + 1 < args.size()) {   // (package_release.cmd, make_usb.cmd and package_linux.sh)
+        } else if (args[i] == "--write-list" && i + 1 < args.size()) {   // (package_release.cmd and package_linux.sh)
             out("{} files listed\n", write_list(fs::from_text(args[++i])));
             return kExitOk;
         } else {

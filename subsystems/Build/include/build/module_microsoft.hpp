@@ -25,6 +25,7 @@
 
 #include "build/module.hpp"
 #include "core/bytes.hpp"
+#include "formats/pe.hpp"
 #include "formats/resources.hpp"
 
 namespace cb::build::module::microsoft {
@@ -59,6 +60,10 @@ std::string in_section(std::string_view text, std::string_view section);
 // An object whose section `section` is code, as the compiler marks one: MASM 6.11 marks every segment but its own .CODE as data, and the linker
 // makes two sections of one name that are not alike.
 Bytes marked_as_code(Bytes object, std::string_view section);
+// A linked file whose sections have the rights the original's have. These linkers make the imports, the exports and the resources writable and each
+// process's own: above 80000000, in the memory all of them share, that stopped Windows 95 as it started (USER32), and a driver's code and data are no
+// longer kept in memory. Of the program's own variables only the last is taken over: which of them are shared the build says itself.
+Bytes with_rights_of(Bytes image, const formats::pe::Image& original);
 // Whether the function a C file defines is declared with a result and has a `return;` without one: what the original left in EAX there, its C
 // does not say. It is right only by what the compiler it was checked with happens to leave there.
 bool leaves_out_its_result(std::string_view text);

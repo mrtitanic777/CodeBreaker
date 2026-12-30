@@ -76,6 +76,42 @@ CB_TEST("front_lower_whole.every_kind_of_c_is_taken", [] {
         }
 });
 
+// What is volatile, named by assembly or read after setjmp stays in memory, and everything else has registers: the code is shorter than without optimization.
+CB_TEST("front_lower_whole.other_variables_have_registers_beside_one_that_stays", [] {
+    for (const char* source : {
+             "volatile int v; extern int g(int); __int64 f(int n) { int i, s = 0; __int64 a = n; for (i = 0; i < n; i++) s += g(i) * i; v = s; return a + v; }",
+             "void *_alloca(unsigned); extern int g(int); int f(int n) { char *p = (char *)_alloca(n); int i, s = 0; for (i = 0; i < n; i++) s += g(i) * i; return s + p[1]; }",
+             "extern int g(int); int f(int n) { int i, s = 0, k; for (i = 0; i < n; i++) s += g(i) * i; __asm mov k, 5\n return s + k; }",
+             "extern int g(int); __int64 f(int n) { int i, s = 0; int b[2000]; for (i = 0; i < n; i++) s += g(i) * i; b[n] = s; return (__int64)s + b[2]; }",
+         })
+        for (const char* how : {"/O2", "/O1"}) {
+            const Made m = made_of(source, {how});
+            CB_CHECK_EQ(m.said, std::string("a.c\n"));
+            CB_CHECK(m.code().size() + 6 < made_of(source, {"/Od"}).code().size());
+        }
+    // two readings of a volatile are two
+    const auto readings = [](const char* type) {
+        const Made m = made_of(std::string(type) + " int v; double d; int f(void) { d = v; return v; }", {"/O1"});
+        int n = 0;
+        for (std::size_t i = 0; i + 6 <= m.code().size(); ++i) n += m.code()[i] == 0xA1 || (m.code()[i] == 0xDB && m.code()[i + 1] == 0x05);
+        return n;
+    };
+    CB_CHECK_EQ(readings("volatile"), 2);
+    // the registers that assembly writes are saved, and its local is where its bytes say: [ebp-4]
+    const Made code = made_of("int f(int n) { int k; __asm { mov esi, n\n mov k, esi }\n return k; }", {"/O2"});
+    CB_CHECK(code.holds({0x56}) && code.holds({0x8B, 0x75, 0x08, 0x89, 0x75, 0xFC}) && code.holds({0x5E, 0xC9, 0xC3}));
+});
+
+// /Oy-: EBP is the frame's in every function that names something on the stack.
+CB_TEST("front_lower_whole.a_frame_that_is_asked_for", [] {
+    for (const char* how : {"/O2", "/O1"}) {
+        CB_CHECK(made_of("int f(int x) { return x + 1; }", {how, "/Oy-"}).holds({0x55, 0x8B, 0x44, 0x24, 0x08, 0x8B, 0xEC, 0x40, 0x5D, 0xC3}));
+        CB_CHECK(!made_of("int f(int x) { return x + 1; }", {how}).holds({0x55}));
+        CB_CHECK(!made_of("extern int g(int); void f(int unused) { g(1); }", {how, "/Oy-"}).holds({0x8B, 0xEC}));
+        CB_CHECK(made_of("extern __int64 g(int); __int64 f(int n) { return g(n) + n; }", {how, "/Oy-"}).holds({0x8B, 0xEC}));
+    }
+});
+
 CB_TEST("front_lower_whole.try_has_its_table", [] {
     const Made m = made_of("extern int g(void); int f(int n) { __try { __try { if (n) return 1; g(); } __finally { n = g(); } } __except (g()) { n++; } return n; }", {"/O2"});
     CB_CHECK_EQ(m.said, std::string("a.c\n"));
@@ -371,4 +407,69 @@ CB_TEST("front_lower_whole.pointers_to_members_in_their_own_class", [] {
     is("struct A : virtual P { }; struct B { int c; int (A::*f[2])(); int d; };", "B", 40);
     is("class __multiple_inheritance G; struct B { int c; int (G::*f)(); };", "B", 16);
     CB_CHECK(made_of("struct F; int F::*d;", {"/O2", "/TP"}).said.find("error C2644") != std::string::npos);
+});
+
+// Names of a decompiler's: the variable is what the register holds, at the entry or after a call.
+CB_TEST("front_lower_whole.what_is_left_in_a_register", [] {
+    const auto has = [](const Made& m, std::initializer_list<std::uint8_t> bytes) { return std::search(m.object.begin(), m.object.end(), bytes.begin(), bytes.end()) != m.object.end(); };
+    // mov [ecx+4], edx or the like: from EDX, with nothing put in it
+    const std::string after = "__int64 g(void);\nvoid f(int *p) { int extraout_EDX; p[0] = (int)g(); p[1] = extraout_EDX; }";
+    CB_CHECK(has(made_of(after, {"/O1"}), {0x89, 0x51, 0x04}));
+    // a try makes it the general generator's: no 0 is stored
+    CB_CHECK(!has(made_of("__int64 g(void);\nvoid f(int *p) { int extraout_EDX; __try { g(); } __finally { p[1] = 5; } p[2] = extraout_EDX; }", {"/O1"}), {0xC7, 0x40, 0x08, 0x00, 0x00, 0x00, 0x00}));
+    // or al,1 / ret: the rest of EAX as it came
+    const Made entered = made_of("int f(void) { int in_EAX; return in_EAX | 1; }", {"/O1"});
+    CB_CHECK(has(entered, {0x0C, 0x01, 0xC3}));
+    // one that has a value is a variable as any other
+    CB_CHECK(has(made_of("int f(void) { int in_EAX = 5; return in_EAX; }", {"/O1"}), {0xB8, 0x05, 0x00, 0x00, 0x00, 0xC3}));
+});
+
+// A rebuilt module's: the C does not say who takes the arguments off the stack.
+CB_TEST("front_lower_whole.a_call_that_may_take_its_arguments", [] {
+    const auto sets_stack = [](const std::string& c, const std::vector<std::string>& how) {
+        const std::array<std::uint8_t, 4> way_out{0x8D, 0x65, 0xFC, 0x5E};      // lea esp,[ebp-4] / pop esi: it is saved above the variables
+        const Made m = made_of("typedef int code(); extern code *p; int __cdecl g(); int __stdcall h(int);\n" + c, how);
+        return std::search(m.object.begin(), m.object.end(), way_out.begin(), way_out.end()) != m.object.end();
+    };
+    CB_CHECK(sets_stack("int f(int x) { return (*p)(x) + x; }", {"/O1", "/Oh", "/NF"}));
+    CB_CHECK(sets_stack("int f(int x) { return ((int (*)())h)(x) + x; }", {"/O1", "/Oh", "/NF"}));
+    CB_CHECK(!sets_stack("int f(int x) { return g(x) + x; }", {"/O1", "/Oh", "/NF"}));      // (its own declaration says it)
+    CB_CHECK(!sets_stack("int f(int x) { return ((int (__stdcall *)(int))p)(x) + x; }", {"/O1", "/Oh", "/NF"}));
+    CB_CHECK(!sets_stack("int f(int x) { return (*p)(x) + x; }", {"/O1"}));
+});
+
+// setjmp's name is _setjmp in the library's header; what is called is _setjmp3, with what longjmp needs to leave the blocks of __try (as cl 2.0 and 4.0).
+CB_TEST("front_lower_whole.setjmp_is_told_the_try", [] {
+    const std::string head = "int __cdecl _setjmp(int *); int __cdecl _setjmpex(int *); int b[16]; int g(int);\n";
+    const auto count = [](const Made& m, const std::string& text) {
+        int n = 0;
+        const std::string all(m.object.begin(), m.object.end());
+        for (std::size_t at = all.find(text); at != std::string::npos; at = all.find(text, at + 1)) ++n;
+        return n;
+    };
+    for (const char* const how : {"/O2", "/O1", "/Od"}) {
+        for (const char* const version : {"/vc20", "/vc40"}) {
+            const Made plain = made_of(head + "int f(int x) { return _setjmp(b) ? x : g(x); }", {how, version});
+            CB_CHECK_EQ(plain.said, std::string("a.c\n"));
+            CB_CHECK(plain.has("__setjmp3") && !plain.has("__seh_longjmp_unwind"));
+            CB_CHECK(plain.holds({0x6A, 0x00, 0x68, 0x00, 0x00, 0x00, 0x00, 0xE8}));    // push 0 / push offset b / call
+            // The level of the block it stands in, or -1: behind them, in a handler, in the second of two, in one within another.
+            const auto level = [&](const std::string& body, std::uint8_t number) {
+                const Made m = made_of(head + "int f(int x) { " + body + " return x; }", {how, version});
+                CB_CHECK_EQ(m.said, std::string("a.c\n"));
+                CB_CHECK_EQ(count(m, "__seh_longjmp_unwind@4"), 1);
+                CB_CHECK(m.holds({0x6A, number, 0x68, 0x00, 0x00, 0x00, 0x00, 0x6A, 0x02, 0x68, 0x00, 0x00, 0x00, 0x00, 0xE8}));
+            };
+            level("__try { x = _setjmp(b); } __finally { g(1); }", 0);
+            level("__try { g(1); } __finally { g(2); } x = _setjmp(b);", 0xFF);
+            level("__try { g(1); } __except (1) { x = _setjmp(b); }", 0xFF);
+            level("__try { g(1); } __finally { g(2); } __try { x = _setjmp(b); } __except (1) { g(3); }", 1);
+            level("__try { __try { g(1); } __finally { x = _setjmp(b); } } __except (1) { g(3); }", 0);
+            level("if (x) { __try { __try { x = _setjmp(b); } __finally { g(2); } } __except (1) { g(3); } }", 1);
+        }
+        // Not through a pointer, not _setjmpex, not in a module that is rebuilt.
+        CB_CHECK(!made_of(head + "int f(void) { int (__cdecl *p)(int *) = _setjmp; return p(b); }", {how}).has("__setjmp3"));
+        CB_CHECK(!made_of(head + "int f(void) { return _setjmpex(b); }", {how}).has("__setjmp3"));
+        CB_CHECK(!made_of(head + "int f(void) { return _setjmp(b); }", {how, "/NF"}).has("_setjmp3"));
+    }
 });

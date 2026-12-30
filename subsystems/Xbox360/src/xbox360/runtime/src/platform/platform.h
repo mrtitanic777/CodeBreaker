@@ -43,6 +43,10 @@ namespace platform
     void SetEnv(const std::string& name, const std::string& value);
     // The emulated console is the foreground workload: the process runs above normal priority.
     void RaiseProcessPriority();
+    // With two threads to a core and six cores or more: one of each core's two for the program's threads, which Windows
+    // otherwise packs in pairs onto few cores (the command processor beside the title's render thread). A thread that is
+    // given processors of its own is not held to it. False when nothing was changed.
+    bool SpreadOverCores();
     // A host code address as "<module>+<offset>" (the module's file name; "?" outside every module).
     std::string CodeAddressName(const void* address);
     // Bytes from the system's cryptographic random source.
@@ -197,7 +201,7 @@ namespace platform
         {
             constexpr int kBack = 0x08, kTab = 0x09, kReturn = 0x0D, kAlt = 0x12, kPause = 0x13, kEscape = 0x1B,
                           kSpace = 0x20, kPageUp = 0x21, kPageDown = 0x22, kHome = 0x24, kLeft = 0x25, kUp = 0x26,
-                          kRight = 0x27, kDown = 0x28, kF1 = 0x70, kF4 = 0x73, kF9 = 0x78, kF11 = 0x7A,
+                          kRight = 0x27, kDown = 0x28, kF1 = 0x70, kF2 = 0x71, kF3 = 0x72, kF4 = 0x73, kF9 = 0x78, kF11 = 0x7A,
                           kLeftShift = 0xA0, kRightShift = 0xA1, kLeftControl = 0xA2, kRightControl = 0xA3;
         }
 
@@ -249,6 +253,8 @@ namespace platform
         // Borderless full screen on the window's monitor; windowed again restores its size and place.
         void SetFullscreen(bool fullscreen);
         bool Fullscreen();
+        // Refreshes a second of the monitor the window is on (the main one without a window); 60 when the system can't say.
+        double DisplayRefreshRate();
         // The mouse kept inside the window and hidden, its motion coming as kMouseMotion; released on kBlur.
         void CaptureMouse(bool capture);
         bool MouseCaptured();
@@ -398,6 +404,7 @@ namespace platform
 
     enum class ThreadPriority
     {
+        kBelowNormal,
         kNormal,
         kAboveNormal,
         kHighest,

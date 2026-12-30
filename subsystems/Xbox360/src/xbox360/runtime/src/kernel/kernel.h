@@ -38,7 +38,11 @@ namespace kernel
     void ArmWatchpoint(void* hostThread);
     // CB_SCAN and CB_PROFILE diagnostics (watchpoint.cpp, profiler.cpp), called after each presented frame.
     void DiagnosticsFrame(uint64_t frame);
+    // CB_FAULT_DUMP=<file>: a guest memory fault is about to end the program: guest memory as it is now goes to the file and
+    // the registers to the log (watchpoint.cpp). Nothing without the switch.
+    void WriteFaultDump(const PPCContext* context);
     void ProfilerFrame(uint64_t frame);
+    bool ProfilerWalking();     // the calling thread is following another thread's stack
     // Logs every guest thread's last import, its caller and backtrace (e.g. when no frame was presented for a while).
     void DumpThreads(const std::string& reason);
     // The import this host thread entered last and its caller (for error reports).
@@ -103,6 +107,7 @@ namespace kernel
     uint32_t ShowCommunityTab(uint32_t user, int tab);
     // XLiveBase 0x58020 (XFriendsCreateEnumerator) on its argument slots (kernel/xam_live.cpp).
     uint32_t FriendsCreateEnumerator(uint32_t arguments);
+    uint32_t PresenceCreateEnumerator(uint32_t arguments);   // XPresenceCreateEnumerator
     // XUserAreUsersFriends (kernel/xam_msg.cpp): *result = whether every one of `count` XUIDs at `xuids` is a friend of
     // `user`; a Win32 error (ERROR_INVALID_PARAMETER for bad arguments).
     uint32_t AreUsersFriends(uint32_t user, uint32_t xuids, uint32_t count, uint32_t result);
@@ -138,6 +143,9 @@ namespace kernel
     void RebootToDash(const std::vector<uint8_t>& request);
     // The dashboard as a new process with this launch data (0x3FC bytes; nullptr: what the title set), the sign-ins
     // kept; this process exits (kernel/xam_loader.cpp).
+    // A title that a dashboard started as a program of its own (kernel/game_import.cpp: XBOX360RECOMP_DASHBOARD): starts that
+    // dashboard again and ends. Returns only when there is none, or it does not start.
+    void ReturnToDashboard(const char* how);
     [[noreturn]] void RelaunchDashboard(const std::vector<uint8_t>* launchData);
 }
 
@@ -315,6 +323,7 @@ namespace kernel
         constexpr uint32_t kProcess = 0x084;
         constexpr uint32_t kMsrMask = 0x09C;
         constexpr uint32_t kBasePriority = 0x0B9;
+        constexpr uint32_t kDisableBoost = 0x0BB;
         constexpr uint32_t kSuspendCount = 0x0BC;
         constexpr uint32_t kCurrentCpu = 0x0BF;
         constexpr uint32_t kPrcbPointer = 0x0C0;
@@ -411,7 +420,9 @@ namespace kernel
     void UnregisterAudioClientsIn(uint32_t start, uint32_t end);
     // The calling title thread is (or no longer is) at time-critical priority: while it is, the audio driver runs
     // no client callback (xboxkrnl_audio.cpp).
-    void SetTimeCriticalAudioExclusion(bool timeCritical);
+    void SetTimeCriticalAudioExclusion(bool timeCritical, uint32_t thread);
+    // Whether another thread is waiting for a critical section `thread` (its KTHREAD) owns (xboxkrnl_sync.cpp).
+    bool HoldsAWaitedCriticalSection(uint32_t thread);
     void TrackTitleVirtual(uint32_t base);
     void UntrackTitleVirtual(uint32_t base);
     void TrackTitlePhysical(uint32_t windowAddress);
@@ -437,6 +448,7 @@ namespace kernel
     uint64_t InterruptTime();
     // The running title's ID (from the XEX execution info).
     uint32_t TitleId();
+    bool NetworkConnected();    // the console's network cable (xam_net.cpp)
     // Whether a profile is signed in to controller slot `user` (0-3); kernel/users.h has the profiles.
     bool UserSignedIn(uint32_t user);
     // A NUL-terminated big-endian UTF-16 string from guest memory (at most maxLength characters).

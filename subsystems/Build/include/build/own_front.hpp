@@ -14,34 +14,34 @@
 #include <string_view>
 #include <vector>
 
-#include "build/x86cc/x86cc.hpp"
+#include "build/tool_run.hpp"
 #include "toolchain/watcom.hpp"
 
 namespace cb::build::own_front {
 
-// CB_OWN_FRONT, read once.
+// CB_OWN_FRONT (toolchain::watcom::is_replaced).
 bool wanted();
 
 // Whether it is wanted, and `compiler` is wcc or wcc386 (with or without .exe), which it stands in for.
 bool takes(const std::filesystem::path& compiler);
 
-// One of Open Watcom's programs, by its name (`wcc`, `wlink`, `wasm`), for a 16-bit build. When our own front end is wanted that is the name alone: this
-// program does the work of them all itself, and nothing of Open Watcom's folder is needed. Else it is the installed one, empty when there is none.
-std::filesystem::path tool(const toolchain::watcom::OpenWatcom& open_watcom, std::string_view name);
-
-// From now on process::run runs `wasm` / `wasm.exe` inside this program (Core.dll's CB_ASSEMBLER_X86) where it is wanted, unless CB_WASM=exe.
-// The program calls it at startup.
-void install_assembler();
+// From now on process::run runs `wasm` (Core.dll's CB_ASSEMBLER_X86) and `wlink` (x86link) inside this program where it is wanted, unless CB_WASM=exe or
+// CB_WLINK=exe. Every program that makes builds needs it: engine::install_lane_makers calls it. A second call does nothing.
+void install_tools();
 
 // What it is made of, for the keys of cached compiles.
 std::string_view identity();
 
 // wcc's (or wcc386's) switches as cl's; a source file stays as it is. Throws Error at one that it does not know: it may change the code.
-std::vector<std::string> switches(x86cc::Target target, std::span<const std::string> wcc);
+std::vector<std::string> switches(Processor target, std::span<const std::string> wcc);
 
 // One compile of the files in `folder`; its messages are in `out`.
-x86cc::Run compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
+ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
                    const std::map<std::string, std::string>& environment);
+
+// One compile with cl's own switches, as they are: also where the module builds use another compiler.
+ToolOutcome compile_as_cl(Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
+                         const std::map<std::string, std::string>& environment = {});
 
 // The local variables of the C file `source` in `folder` that are read and that nothing gives a value, sorted and each once: what wcc's warning W200
 // names. None when the file does not compile.

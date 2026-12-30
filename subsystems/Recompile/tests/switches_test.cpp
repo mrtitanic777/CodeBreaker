@@ -61,6 +61,25 @@ CB_TEST("recompile.switches.guarded_absolute_table", [] {
     CB_CHECK(f.report.unresolved.empty() && f.report.outside.empty() && f.report.pointer_calls.empty());
 });
 
+// Unoptimised code (Ms. Pac-Man's, 0x82136E58): the index is loaded from its stack slot again, into the register the guard compared.
+CB_TEST("recompile.switches.the_index_may_be_loaded_again_into_the_same_register", [] {
+    const auto lwz = [](unsigned rd, unsigned ra, std::uint32_t d) { return (32u << 26) | (rd << 21) | (ra << 16) | (d & 0xFFFF); };
+    const auto stw = [](unsigned rs, unsigned ra, std::uint32_t d) { return (36u << 26) | (rs << 21) | (ra << 16) | (d & 0xFFFF); };
+    const auto tables = [&](std::uint32_t before_reload, std::uint32_t reload) {
+        Mem m(kBase, 0x10000);
+        const std::uint32_t end = m.code(kBase + 0x100, {lwz(11, 1, 0x68), cmplwi(6, 11, 3), bgt(6, 0x40), before_reload, reload, lis(12, 0x8200),
+                                                          addi(12, 12, 0x1000), slwi(0, 11, 2), lwzx(10, 12, 0), mtctr(10), kBctrWord});
+        for (std::uint32_t i = 0; i < 4; ++i) m.u32(kTable + 4 * i, kBase + 0x200 + 0x10 * i);
+        return find(image_of(m, kBase + 0x100, end)).tables;
+    };
+    const auto found = tables(nop(), lwz(11, 1, 0x68));
+    CB_CHECK_EQ(found.size(), 1u);
+    CB_CHECK(found.at(0).labels == at({0x200, 0x210, 0x220, 0x230}));
+    CB_CHECK_EQ(found.at(0).index_reg, 11u);
+    CB_CHECK(tables(stw(9, 1, 0x68), lwz(11, 1, 0x68)).empty());   // the slot holds something else by then
+    CB_CHECK(tables(nop(), lwz(11, 1, 0x6C)).empty());             // another slot
+});
+
 CB_TEST("recompile.switches.byte_table_with_a_base", [] {
     Mem m(kBase, 0x10000);
     const std::uint32_t end = m.code(kBase + 0x100, {cmplwi(6, 11, 4), bgt(6, 0x40), lis(10, 0x8200), addi(10, 10, 0x1100), lis(12, 0x8200),

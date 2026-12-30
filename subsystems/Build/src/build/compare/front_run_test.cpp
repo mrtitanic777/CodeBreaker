@@ -59,7 +59,9 @@ CB_TEST("front_run.the_32_bit_compiler_takes_them_too", [] {
     for (const char* name : {"statements.c", "expressions.c", "wide.c", "assembly.c", "blocks.c"})
         for (const char* how : {"/O2", "/O1", "/Od"}) {
             const auto r = cb::build::tools::compile_c(cb::build::tools::Bits::ThirtyTwo, {"/c", "/Zl", how, "/D_far=", "/Dfar=", "/D_pascal=__stdcall", "/Fo" + (out.path() / "o.obj").string(), name}, folder);
-            CB_CHECK_EQ(r.out, std::string(name) + "\n");
+            // (what Visual C++ 2.0 and 4.0 say of it, word for word: a function defined in the old way has no list of parameters)
+            const std::string said = std::string_view(name) == "expressions.c" ? "expressions.c(21) : warning C4113: 'int (__cdecl *)(void)' differs in parameter lists from 'int (__cdecl *)(int ,int )'\n" : "";
+            CB_CHECK_EQ(r.out, std::string(name) + "\n" + said);
             CB_CHECK_EQ(r.exit_code, 0);
         }
 });
@@ -162,7 +164,7 @@ CB_TEST("front_run.numbers_of_8_bytes_in_16_bit_code", [] {
                      "void put(void) { int i; for (i = 0; i < 64; i += 16) results[where++] = (unsigned)(r >> i); }\n"
                      "void all(int n) {\n" + lines + "}\n" + std::format("void _far start(void) {{\n    int n;\n    _asm fninit\n    where = 0;\n    for (n = 0; n < {}; ++n) all(n);\n}}\n", kValues.size());
     // (fninit: 64 bits of precision, as a program has from its start-up code; the emulator begins with 24)
-    for (const char* switches : {"/AM /G3 /Ox", "/AMw /Gz /Gs /G3 /Os /Oh", "/AL /G3 /Os", "/AS /G3 /Od"}) {
+    for (const char* switches : {"/AM /G3 /Ox", "/AMw /Gz /Gs /G3 /Os /Oh", "/AL /G3 /Os", "/AS /G3 /Od", "/AM /G0 /Ox", "/AMw /Gz /Gs /G2 /Os /Oh", "/AL /G2 /Os", "/AS /G0 /Od"}) {
         const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         int wrong = 0;

@@ -300,6 +300,9 @@ struct ProbeOptions : Setup {
     bool cdecl_args = false;                       // reverse `args` before pushing: INTERNAL functions are often __cdecl16far
     HeapStub stub;                                 // empty: the Runner's default_stub
     std::optional<std::uint32_t> stub_ret;         // what a Windows function the stub does not model returns in DX:AX (else 0)
+    // The bytes of arguments, by name, of the Windows functions Environment::argument_bytes says nothing of (verify's pushed_for_imports); none: they
+    // remove nothing, and the stack is off after them.
+    std::shared_ptr<const std::map<std::string, std::uint32_t>> pushed;
 };
 
 // ---- what a run recorded -----------------------------------------------------------------------------------------------------------
@@ -424,6 +427,13 @@ public:
     // The bytes the module's own code takes off the stack right after its direct calls of each place (`add sp, n`): the arguments of a function that leaves
     // them to its caller. The least of them where calls differ (one `add` can clean up after two calls). Places no call cleans up after are left out.
     std::map<core16::SegOff, std::uint32_t> cleaned_after(const std::filesystem::path& module);
+
+    // The module's own far calls, by the place of each (its segment and offset): the import it calls, or the place in the module.
+    struct FarCall {
+        std::string api;   // empty: `to`
+        core16::SegOff to;
+    };
+    std::map<core16::SegOff, FarCall> far_calls(const std::filesystem::path& module);
 
     struct Impl;   // (the run's own helpers reach into it)
 

@@ -310,7 +310,7 @@ GUEST_IMPORT(KeSetBasePriorityThread)
     mem.Write8(thread + kernel::kthread::kBasePriority, uint8_t(int8_t(ctx.r4.u32)));
     // A thread raising itself to time-critical (16 and up) holds the audio pass back until it lowers itself again.
     if (thread == CurrentKThread(ctx))
-        kernel::SetTimeCriticalAudioExclusion(int32_t(ctx.r4.u32) >= 16);
+        kernel::SetTimeCriticalAudioExclusion(int32_t(ctx.r4.u32) >= 16, thread);
     ctx.r3.u64 = uint32_t(int32_t(previous));
 }
 
@@ -324,6 +324,17 @@ GUEST_IMPORT(KeSetPriorityThread)
     const int8_t previous = int8_t(mem.Read8(thread + kernel::kthread::kPriority));
     mem.Write8(thread + kernel::kthread::kPriority, uint8_t(int8_t(ctx.r4.u32)));
     ctx.r3.u64 = uint32_t(int32_t(previous));
+}
+
+// BOOLEAN KeSetDisableBoostThread(PKTHREAD Thread, BOOLEAN Disable): whether a wait that ends leaves the thread's priority
+// alone (SetThreadPriorityBoost), returning the previous setting. Host scheduling is not changed, as above.
+GUEST_IMPORT(KeSetDisableBoostThread)
+{
+    auto& mem = guest::g_memory;
+    const uint32_t flag = ctx.r3.u32 + kernel::kthread::kDisableBoost;
+    const uint8_t previous = mem.Read8(flag);
+    mem.Write8(flag, uint8_t(ctx.r4.u32));
+    ctx.r3.u64 = previous;
 }
 
 // VOID KeEnableFpuExceptions(BOOLEAN Enable): records the flag on the thread. Host FP exceptions stay masked.

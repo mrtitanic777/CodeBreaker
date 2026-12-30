@@ -30,6 +30,7 @@ namespace
 
     constexpr uint32_t kErrorInvalidParameter = 0x57;
     constexpr uint32_t kErrorNoSuchUser = 0x525;
+    constexpr uint32_t kErrorNotFound = 0x490;
 
     void PutBe32(std::vector<uint8_t>& v, size_t at, uint32_t x)
     {
@@ -59,7 +60,11 @@ namespace
         const uint64_t owner = kernel::users::Xuid(user);
         const auto syncList = kernel::profile::ReadEntry(owner, titleId, kSectionAchievement, kSyncListId);
         if (!syncList)
-            Fatal("XamUserCreateAchievementEnumerator: the profile has no achievement list for title {:08X}", titleId);
+        {
+            Log("XamUserCreateAchievementEnumerator: the profile has never played title {:08X}: none", titleId);
+            ctx.r3.u64 = kErrorNotFound;
+            return;
+        }
         auto be32 = [](const uint8_t* p) {
             return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3];
         };
@@ -124,10 +129,14 @@ GUEST_IMPORT(XamUserCreateAchievementEnumerator)
         return;
     }
     if (xuid != 0 && xuid != kernel::users::Xuid(user))
-        Fatal("XamUserCreateAchievementEnumerator: achievements of XUID {:016X}", xuid);
+    {
+        // Another player's, which a console asks Xbox LIVE for: none here.
+        Log("XamUserCreateAchievementEnumerator: achievements of another player ({:016X}): none", xuid);
+        ctx.r3.u64 = kErrorNoSuchUser;
+        return;
+    }
     if ((detailFlags & kDetailsStrings) && titleId != kernel::TitleId())
-        Fatal("XamUserCreateAchievementEnumerator: strings of another title's achievements ({:08X}), not implemented",
-            titleId);
+        Log("XamUserCreateAchievementEnumerator: title {:08X}: its achievements come without their texts", titleId);
     if (titleId != kernel::TitleId())
     {
         CreateProfileAchievementEnumerator(ctx, titleId, user, start, count, sizePtr, handlePtr);

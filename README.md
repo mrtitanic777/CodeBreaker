@@ -296,7 +296,7 @@ CodeBreaker says what it is and what's inside.
 | **64-bit Windows programs** | C or C++ | Function by function, beside the original |
 | **Windows 3.x programs and DLLs** | C, or assembly for code written that way | By behaviour; some modules are also tested in Windows 95 |
 | **DOS programs and Windows 9x drivers** | C for DOS programs, or assembly with `--asm`; assembly for drivers | Assembly can be rebuilt and compared byte for byte |
-| **Xbox 360 games** | A C++ project for PC ([details](docs/xbox360/games.md)) | Two games were converted, built and run with nobody playing: Pacific Rim drew 2,400 frames in a minute, MS.PAC-MAN 3,365; no others have been tried with this version |
+| **Xbox 360 games** | A C++ project for PC ([details](docs/xbox360/games.md)) | Two games were converted, built and run: MS.PAC-MAN was played with scripted buttons at 59 to 60 frames a second, and Pacific Rim drew 2,400 frames in a minute with nobody playing; no others have been tried with this version |
 | **.NET programs and XNA games** | C#, written by CodeBreaker's C++ port of ILSpy; XNA content is also converted | The C# matches `ilspycmd` 11 on the test programs; XNA projects can be built and run |
 | **Java programs** (`.class` and `.jar`) | Java, written by CodeBreaker's C++ port of Fernflower: `codebreaker java fernflower` | Not checked against the original; methods it can't recover are marked |
 | **Console and handheld games** | Assembly for most systems; some also support C | The assembly assembles back to the original's bytes. Some functions are also run |
@@ -351,7 +351,7 @@ own: the drawing of its window, the cryptography, secure downloads and the proce
 | **Windows 10 and 11, 64-bit** | Everything | Windows 11, every release |
 | **Windows XP** | The window, converting, checking 16- to 64-bit x86 programs and DOS programs, downloads | In a virtual machine, December 2026 |
 | **Windows Vista, 7 and 8** | Should work like Windows XP | Not yet |
-| **Linux, 64-bit** | The window and the command line, from the [next release](docs/guides/linux.md#install-it) as a download. It writes the source, but can't check 64-bit Windows programs | Ubuntu 24.04 |
+| **Linux, 64-bit** | The window and the command line, as a [download](docs/guides/linux.md#install-it). It writes the source, but can't check 64-bit Windows programs | Ubuntu 24.04 |
 
 ## Tested with Windows 95
 
@@ -371,26 +371,14 @@ were C, 51% were assembly that looks hand-written (a heuristic), and 40% were co
 > [!TIP]
 > You don't need any other tools to open a program and read its source. Some checks and builds use extra ones, such as Visual C++.
 
-<table>
-<tr><th width="50%">💻 This computer</th><th width="50%">🔌 A USB stick, or an older Windows</th></tr>
-<tr><td valign="top">
+One download for every Windows from XP to 11. CodeBreaker runs in 64-bit or 32-bit mode, whichever the computer needs.
 
-For 64-bit Windows 10 and 11.
-
-1. Get the `win64` ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest).
+1. Get the ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest).
 2. Unzip it.
 3. Open `CodeBreaker.exe`.
 
-</td><td valign="top">
-
-For Windows XP and later, 32- or 64-bit.
-
-1. Get the `usb` ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest).
-2. Copy what's in it to the top of the stick.
-3. Open `CodeBreaker.exe` on any computer. It picks the right build.
-
-</td></tr>
-</table>
+To take it with you, copy the unzipped files to a [USB stick](docs/guides/usb.md). It works on any of those computers from there.
+For Linux there is a [download](docs/guides/linux.md#install-it) of its own.
 
 **Staying up to date.** Once a day CodeBreaker asks GitHub whether a newer version is out. If there is one, a box says what's
 new and you choose: **Update now**, **Later** or **Skip this version**. Updating keeps your settings and converted projects.
@@ -405,12 +393,12 @@ updates**, or run `codebreaker update`.
 Open PowerShell in the unzipped folder:
 
 ```powershell
-.\bin\codebreaker.exe settings
-.\bin\codebreaker.exe convert C:\path\to\program.exe --out C:\path\to\source
+.\CodeBreaker.com settings
+.\CodeBreaker.com convert C:\path\to\program.exe --out C:\path\to\source
 ```
 
 `settings` lists the tools CodeBreaker can use and whether it found them. To use `codebreaker` from any folder, as in the
-other examples here, add `bin` to your `PATH`.
+other examples here, add that folder to your `PATH`.
 
 <img src="docs/images/readme/convert.gif" width="860" alt="Animation: convert identifies, decompiles and checks the test program, then writes a C++ file.">
 
@@ -567,7 +555,7 @@ CodeBreaker is in active development. Here are its main limits:
 
 - **Few Xbox 360 games have been run from the new recompiler.** XenonRecomp was retired on 2026-12-06; the p-code translator
   is the only recompiler. Its output matches XenonRecomp's function for function on the Dashboard's modules. Pacific Rim and
-  MS.PAC-MAN have been run from it, with nobody playing. The longer list of games that ran (2026-11-18) used XenonRecomp. The runtime's source is in
+  MS.PAC-MAN have been run from it, the second with scripted buttons, neither by a person. The longer list of games that ran (2026-11-18) used XenonRecomp. The runtime's source is in
   [`subsystems/Xbox360/src/xbox360/runtime`](subsystems/Xbox360/src/xbox360/runtime). See [the runtime](docs/xbox360/runtime.md) and
   [games](docs/xbox360/games.md).
 - **Recovered names are placeholders.** `f_10`, `vf3`, `sub_<address>` and `param_1` stand in unless a symbol, import or

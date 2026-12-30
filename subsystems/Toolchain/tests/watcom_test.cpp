@@ -53,6 +53,18 @@ CB_TEST("toolchain.watcom.tools_and_environment", [] {
     CB_CHECK(env.contains("NoDefaultCurrentDirectoryInExePath"));
 });
 
+CB_TEST("toolchain.watcom.what_can_be_started", [] {
+    fs::ScopedTempDir dir("watcom");
+    fs::write_file(dir.path() / "wlink.exe", Bytes{1});
+    CB_CHECK(can_start(dir.path() / "wlink.exe"));
+    CB_CHECK(!can_start(dir.path() / "wasm.exe"));   // a path is a file, also where this program does its work
+    CB_CHECK(!can_start({}));
+    CB_CHECK(!can_start("wmake.exe"));               // none of ours
+    CB_CHECK_EQ(can_start("wlink.exe"), is_replaced());
+    // Without a folder there is a tool only where this program is the tool.
+    CB_CHECK_EQ(fs::to_text(OpenWatcom(std::filesystem::path()).tool("wasm")), is_replaced() ? "wasm.exe" : "");
+});
+
 CB_TEST("toolchain.watcom.an_openwatcom_for_linux_serves_there", [] {
     fs::ScopedTempDir dir("watcom");
     for (const char* file : {"binl64/wcc", "binl64/wlink", "binl64/wlink.lnk", "binnt64/wcc.exe", "binnt64/wlink.exe"}) {

@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "build/front/assembler.hpp"
+#include "build/front/call_rules.hpp"
 #include "build/front/library_functions.hpp"
 #include "build/front/placing.hpp"
 
@@ -117,7 +118,11 @@ private:
 
     int local(const VariableDeclaration* v) {
         const auto [known, is_new] = out_->locals.emplace(v, static_cast<int>(f_.locals.size()));
-        if (is_new) f_.locals.emplace_back().size = bytes_of(v->type);
+        if (is_new) {
+            codegen32::whole::Local& l = f_.locals.emplace_back();
+            l.size = bytes_of(v->type);
+            if (l.size == 4 && v->name != nullptr) l.left_over = codegen32::left_over_of(*v->name).value_or(codegen32::LeftOver{});
+        }
         return known->second;
     }
 
@@ -700,6 +705,7 @@ private:
             n->arguments.push_back(cast(v, type_of(a->type.type)));
         }
         n->callee_pops = how.callee_pops;
+        n->pops_unknown = unit_.target.is_rebuild && unit_.target.is_shortest && is_convention_unknown(*c, *function);
         n->fastcall = how.fastcall;
         n->this_in_ecx = how.this_in_ecx;
         n->passing = how.passing;

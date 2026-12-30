@@ -139,6 +139,19 @@ CB_TEST("recompile.pcode_emit.the_user_operations_are_the_runtimes", [] {
     // a vector operation: XenonRecomp's SIMDe form on the context's vectors, flagged for the VMX flush mode
     const std::optional<pe::Statements> v = pe_translator().instruction(0x82000000, 0x140000D0, 0x60000000, n);   // vmaddfp128 v0,v0,v0,v0
     CB_CHECK(v.has_value() && v->vmx && v->text.find("simde_mm_add_ps(simde_mm_mul_ps(") != std::string::npos);
+    // the multiply-adds of VMX128 that read vD: vmaddfp128 is vA * vB + vD, vnmsubfp128 -(vA * vB - vD), vmaddcfp128 vA * vD + vB
+    const auto order = [&](std::uint32_t w) {   // the registers v1 (vD), v2 (vA), v3 (vB) as the value reads them
+        const std::string s = text(w);
+        std::string out;
+        for (std::size_t i = s.find("simde_mm_mul_ps("); i != std::string::npos && (i = s.find("ctx.v", i)) != std::string::npos; i += 5) out += s[i + 5];
+        return out;
+    };
+    CB_CHECK_EQ(order(0x142218D0), std::string("231"));   // vmaddfp128 v1,v2,v3
+    CB_CHECK_EQ(order(0x14221950), std::string("231"));   // vnmsubfp128 v1,v2,v3
+    CB_CHECK_EQ(order(0x14221910), std::string("213"));   // vmaddcfp128 v1,v2,v3
+    // dcbz clears 32 bytes, dcbz128 (dcbzl) the 128-byte cache line
+    CB_CHECK(text(0x7C001FEC).find("& ~31u), 0, 32)") != std::string::npos);
+    CB_CHECK(text(0x7C201FEC).find("& ~127u), 0, 128)") != std::string::npos);
     // the forms the Dashboard's modules use (PlayReady 17559, xam 17559)
     CB_CHECK(text(0x10204980).find(">> 32)") != std::string::npos);                         // vaddcuw v1,v0,v9: each lane's carry
     CB_CHECK(text(0x10055F0B).find("PPC_STORE_U8(e + i, s.u8[15 - i])") != std::string::npos);   // stvlxl128 v64,r5,r11: stvlx128's bytes

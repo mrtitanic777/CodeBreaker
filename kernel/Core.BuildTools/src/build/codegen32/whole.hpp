@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "build/codegen32/left_over.hpp"
 #include "build/codegen32/machine.hpp"
 
 namespace cb::build::codegen32::whole {
@@ -132,6 +133,7 @@ struct Node {
     bool in_fours = false;          // Fill, Move: it may be done four bytes at once; b of a Fill has them all
     bool is_volatile = false;
     bool callee_pops = false;       // Call
+    bool pops_unknown = false;      // Call: whether the function called takes its arguments off the stack is not said: the way out sets ESP again
     bool this_in_ecx = false;       // Call: thiscall, the first argument in ECX
     bool fastcall = false;          // Call: the first two arguments of 4 bytes and less in ECX and EDX
     Node* a = nullptr;
@@ -178,6 +180,7 @@ struct Local {
     int offset = 0;                 // a parameter's, from the first one on the stack
     int passed = -1;                // ... or the register it arrives in
     Parts parts;                    // ... or, with Function::passing, what it arrives in
+    LeftOver left_over;             // no parameter, and nothing gives it a value: what it stands for
 };
 
 struct Scope {

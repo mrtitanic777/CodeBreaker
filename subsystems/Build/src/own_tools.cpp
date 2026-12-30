@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <set>
 #include <string_view>
 
+#include "build/library_routines32.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -15,6 +17,9 @@
 namespace cb::build::own_tools {
 
 namespace {
+
+// How the linker says that a name is nowhere.
+constexpr std::string_view kMissing = "error LNK2001";
 
 // What a line of Open Watcom's linker begins with, whole; each may be shortened.
 constexpr std::string_view kDirectives[] = {
@@ -46,21 +51,26 @@ bool is_directive(std::string_view word) {
 
 std::map<std::string, std::string> variables() {
     std::map<std::string, std::string> out;
-    for (const char* name : {"CL", "LINK", "INCLUDE", "LIB"})
+    for (const char* name : {"CL", "LINK", "ML", "INCLUDE", "LIB"})
         if (const auto value = env::get(name)) out[name] = *value;
     return out;
 }
 
-x86cc::Run run(Tool tool, x86cc::Target target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
-               const std::map<std::string, std::string>& environment) {
-    const bool is_16 = target == x86cc::Target::i86;
-    const char* const name = tool == Tool::Compiler ? "the compiler" : tool == Tool::Linker ? "the linker" : tool == Tool::Librarian || tool == Tool::ImportLibrarian ? "the librarian" : "the resource compiler";
+bool available() { return tool_calls::calls().available; }
+
+namespace {
+
+ToolOutcome run_once(Tool tool, Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
+                     const std::map<std::string, std::string>& environment) {
+    const bool is_16 = target == Processor::i86;
+    const char* const name = tool == Tool::Compiler ? "the compiler" : tool == Tool::Linker ? "the linker" : tool == Tool::Librarian || tool == Tool::ImportLibrarian ? "the librarian" : tool == Tool::Assembler ? "the assembler" : "the resource compiler";
     return tool_calls::run(name, arguments, folder, environment, [&](CbToolRun& given) {
         const tool_calls::Calls& calls = tool_calls::calls();
         switch (tool) {
         case Tool::Linker: return calls.run_own_tool(is_16 ? CB_LINKER_OWN_16 : CB_LINKER_OWN_32, &given);
         case Tool::Librarian: return calls.run_own_tool(is_16 ? CB_LIBRARIAN_OWN_16 : CB_LIBRARIAN_OWN_32, &given);
         case Tool::ImportLibrarian: return calls.run_own_tool(CB_IMPORT_LIBRARIAN_OWN_16, &given);
+        case Tool::Assembler: return calls.run_own_tool(CB_ASSEMBLER_X86, &given);
         case Tool::ResourceCompiler: return calls.run_own_tool(is_16 ? CB_RESOURCE_COMPILER_OWN_16 : CB_RESOURCE_COMPILER_OWN_32, &given);
         case Tool::Compiler: break;
         }
@@ -68,12 +78,33 @@ x86cc::Run run(Tool tool, x86cc::Target target, const std::vector<std::string>& 
     });
 }
 
+}  // namespace
+
+ToolOutcome run(Tool tool, Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
+               const std::map<std::string, std::string>& environment) {
+    ToolOutcome done = run_once(tool, target, arguments, folder, environment);
+    if (done.exit_code == 0 || target != Processor::i386 || (tool != Tool::Linker && tool != Tool::Compiler) || done.out.find(kMissing) == std::string::npos) return done;
+    // The program calls what none of its libraries has. Those of the names that we have come from a library of ours. (Not in the first run: a library on
+    // the line is searched before those the objects ask for, and the program's own go first.)
+    const std::set<std::string> ours = library_routines32_named(done.out);
+    if (ours.empty()) return done;
+    const fs::ScopedTempDir place("cb-routines");
+    const std::filesystem::path library = place.path() / "codebreaker.lib";
+    fs::write_file(library, library_routines32_archive(ours));
+    // (by the way from `folder`, where there is one: a path that begins with / would be a switch)
+    std::error_code error;
+    const std::filesystem::path way = std::filesystem::proximate(library, folder.empty() ? std::filesystem::current_path(error) : folder, error);
+    std::vector<std::string> with_ours = arguments;
+    with_ours.push_back(fs::to_text(error ? library : way));
+    return run_once(tool, target, with_ours, folder, environment);
+}
+
 Call call_of(std::span<const std::string> arguments) {
     Call out;
     if (!arguments.empty() && arguments[0] == "--target") {
         const std::string name = arguments.size() < 2 ? "" : text::lower(arguments[1]);
         if (name != "i86" && name != "i386") throw UsageError(std::format("--target is i86 (16-bit) or i386 (32-bit), not '{}'", name));
-        if (name == "i86") out.target = x86cc::Target::i86;
+        if (name == "i86") out.target = Processor::i86;
         out.has_target = true;
         arguments = arguments.subspan(2);
     }

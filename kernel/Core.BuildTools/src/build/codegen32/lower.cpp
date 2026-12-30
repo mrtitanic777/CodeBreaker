@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "build/codegen32/in_order.hpp"
+#include "build/codegen32/left_over.hpp"
 #include "build/codegen32/products.hpp"
 #include "build/codegen32/simplify.hpp"
 #include "build/codegen32/switches.hpp"
@@ -52,6 +53,7 @@ public:
 
     Unit run() {
         u_.favour_size = f_.favour_size;
+        u_.asks_frame = f_.keeps_frame;
         u_.labels = f_.labels;
         exit_ = new_label();
         about_the_locals();
@@ -68,6 +70,10 @@ public:
         Ins& ret = emit(Mop::Return);
         ret.pops = f_.pops;
         if (f_.result != Type::Void) ret.takes = bit(EAX);
+        std::vector<LeftValue> left;
+        for (std::size_t i = 0; i < f_.locals.size(); ++i)
+            if (const Local& l = f_.locals[i]; l.left_in >= 0 && in_register_[i]) left.push_back({registers_[i], {l.left_in, l.left_by_call}});
+        take_left_over(u_, left);
         return std::move(u_);
     }
 
@@ -778,6 +784,8 @@ private:
         c.takes = takes;
         const int bytes = pushed_ - before;
         c.pops = n->callee_pops ? bytes : 0;
+        c.pops_unknown = n->pops_unknown && bytes != 0;
+        u_.asks_frame = u_.asks_frame || c.pops_unknown;
         if (n->callee_pops) pushed_ = before;
         else if (bytes != 0) {
             emit(Mop::Add, in(ESP), number(bytes));

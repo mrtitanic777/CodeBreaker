@@ -1,3 +1,4 @@
+#include "core/dynlib.hpp"
 #include "exact/emu/native_dosexec.hpp"
 
 #include "core/fs.hpp"
@@ -64,11 +65,12 @@ CB_TEST("exact.emu.native_dosexec.the_limits_come_from_the_environment_and_a_bad
     CB_CHECK(!bad.debug);
 });
 
-// Where Unicorn is found with nothing set: the checkout's src/third_party/bin on Windows; on Linux, the one the build put beside the
-// programs, else the checkout's
+// Where Unicorn is found with nothing set: beside the programs, where a download has it too, else in the checkout
 static bool found_by_default(const nd::Places& found, const std::filesystem::path& checkout) {
-    if constexpr (cb::sys::kWindows) return fs::same_path(found.unicorn, checkout / "thirdparty" / "Bundled" / "bin" / "unicorn.dll");
-    return found.unicorn.filename() == "libunicorn.so";
+    const std::string name = cb::DynLib::file_name_for("unicorn");
+    for (const std::filesystem::path& dir : cb::DynLib::search_dirs())
+        if (std::filesystem::is_regular_file(dir / name)) return fs::same_path(found.unicorn, dir / name);
+    return fs::same_path(found.unicorn, checkout / "thirdparty" / "Bundled" / "bin" / name);
 }
 
 CB_TEST("exact.emu.native_dosexec.unicorn_is_found_by_environment_or_in_the_checkout", [] {

@@ -2,6 +2,7 @@
 #include "gpu/presenter.h"
 
 #include "gpu/d3d12_device.h"
+#include "gpu/host_panel.h"
 
 #include "input.h"
 #include "live/client.h"
@@ -19,11 +20,14 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 using Microsoft::WRL::ComPtr;
 
@@ -47,10 +51,10 @@ Interpolants VertexMain(uint id : SV_VertexID)
 }
 Texture2D frameTexture : register(t0);
 SamplerState frameSampler : register(s0);
-cbuffer Fade : register(b0) { float brightness; };
+cbuffer Picture : register(b0) { float brightness; float alpha; float2 offset; float2 scale; };
 float4 PixelMain(Interpolants i) : SV_Target
 {
-    return float4(frameTexture.Sample(frameSampler, i.uv).rgb * brightness, 1.0);
+    return float4(frameTexture.Sample(frameSampler, offset + i.uv * scale).rgb * brightness, alpha);
 }
 )";
 
@@ -144,9 +148,15 @@ float4 PixelMain(Interpolants i) : SV_Target
                     window::Pump();
                     if (resizePending_)
                         Resize();
+                    bool fullscreen = false;
+                    if (host_panel::TakeFullscreenRequest(fullscreen) && fullscreen != window::Fullscreen())
+                    {
+                        ToggleFullscreen();
+                        swallowKeyUp_ = false;
+                    }
                     // While fading, a frame per vblank (Present waits for it); else only new frames and repaints.
                     const bool fading = g_fadeStart >= 0 && !g_fadeDone.IsSet();
-                    if (TakePending() || redrawPending_ || fading)
+                    if (TakePending() || redrawPending_ || fading || PanelChanged())
                         Draw();
                     redrawPending_ = false;
                     window::Wait(fading ? 0 : -1);
@@ -164,6 +174,25 @@ float4 PixelMain(Interpolants i) : SV_Target
                     ((e.key == key::kF11 && !e.system) || (e.key == key::kReturn && e.system && e.alt)))
                 {
                     ToggleFullscreen();
+                    return true;
+                }
+                if (e.type == EventType::kKey && e.down && !e.repeat && !e.system && (e.key == key::kF2 || e.key == key::kF3))
+                {
+                    if (e.key == key::kF2)
+                        host_panel::Toggle();
+                    else
+                        host_panel::ToggleFrameRateBar();
+                    return true;
+                }
+                // The open panel has the keyboard; keys that come up still go on, or the title would see them held.
+                if (e.type == EventType::kKey && e.down && !e.system && host_panel::Open())
+                {
+                    constexpr std::pair<int, uint16_t> kPanelKeys[] = { { key::kUp, 0x0001 }, { key::kDown, 0x0002 },
+                        { key::kLeft, 0x0004 }, { key::kRight, 0x0008 }, { key::kReturn, 0x1000 }, { key::kSpace, 0x1000 },
+                        { key::kEscape, 0x2000 }, { key::kBack, 0x2000 } };
+                    for (const auto& [k, button] : kPanelKeys)
+                        if (k == e.key && !e.repeat)
+                            host_panel::Press(button);
                     return true;
                 }
                 if (e.type == EventType::kKey && !e.down && (e.key == key::kF11 || e.key == key::kReturn) &&
@@ -199,6 +228,7 @@ float4 PixelMain(Interpolants i) : SV_Target
             {
                 swallowKeyUp_ = true;
                 window::SetFullscreen(!window::Fullscreen());
+                host_panel::SetFullscreenShown(window::Fullscreen());
                 Log("Presenter: {}", window::Fullscreen() ? "full screen" : "windowed");
             }
 
@@ -206,6 +236,8 @@ float4 PixelMain(Interpolants i) : SV_Target
             {
                 ComPtr<ID3D12CommandAllocator> allocator;
                 uint64_t fenceValue = 0;
+                ComPtr<ID3D12Resource> panelUpload; // mapped at panelBytes
+                uint8_t* panelBytes = nullptr;
             };
 
             void CreateWindowAndDevice(uint32_t width, uint32_t height)
@@ -218,7 +250,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                 const char* hostText = std::getenv("NATIVE_DASH_HOST_WINDOW");
                 if (hostText && *hostText)
                     options.parent = std::strtoull(hostText, nullptr, 10);
-                options.title = options.parent ? "Xbox 360 title" : "Xbox 360 Dashboard";
+                options.title = options.parent ? "Xbox 360 title" : platform::ProgramPath().stem().string(); // the game's name
                 std::string error;
                 if (!window::Open(options, [this](const window::Event& e) { return OnEvent(e); }, error))
                     Fatal("Presenter: cannot create the window ({})", error);
@@ -250,6 +282,14 @@ float4 PixelMain(Interpolants i) : SV_Target
                 sc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
                 sc.BufferCount = kBackBufferCount;
                 sc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+                // Without vsync a frame is shown at once, which only a chain made for it can do.
+                BOOL tearing = FALSE;
+                ComPtr<IDXGIFactory5> factory5;
+                if (SUCCEEDED(factory.As(&factory5)) &&
+                    SUCCEEDED(factory5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tearing, sizeof(tearing))) &&
+                    tearing)
+                    swapChainFlags_ = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+                sc.Flags = swapChainFlags_;
                 ComPtr<IDXGISwapChain1> swapChain;
                 CheckHr(factory->CreateSwapChainForHwnd(queue_.Get(), hwnd, &sc, nullptr, nullptr, &swapChain),
                     "CreateSwapChainForHwnd");
@@ -259,7 +299,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                 D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kBackBufferCount };
                 CheckHr(device_->CreateDescriptorHeap(&rtvDesc, IID_PPV_ARGS(&rtvHeap_)), "presenter RTV heap");
                 rtvSize_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-                D3D12_DESCRIPTOR_HEAP_DESC srvDesc{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kOutputs,
+                D3D12_DESCRIPTOR_HEAP_DESC srvDesc{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kOutputs + 1, // (and the panel's)
                     D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE };
                 CheckHr(device_->CreateDescriptorHeap(&srvDesc, IID_PPV_ARGS(&srvHeap_)), "presenter SRV heap");
                 srvSize_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -272,6 +312,8 @@ float4 PixelMain(Interpolants i) : SV_Target
                     IID_PPV_ARGS(&list_)), "presenter command list");
                 list_->Close();
                 CreatePipeline();
+                CreatePanel();
+                host_panel::Start(Settings().vsync, Settings().frameRateBar, Settings().fullscreen, window::Hosted());
 
                 window::Show();
                 redrawPending_ = true; // a black frame until the title's first one
@@ -311,8 +353,8 @@ float4 PixelMain(Interpolants i) : SV_Target
                 parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
                 parameters[0].DescriptorTable = { 1, &range };
                 parameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-                parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; // the fade's brightness
-                parameters[1].Constants = { 0, 0, 1 };
+                parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; // cbuffer Picture
+                parameters[1].Constants = { 0, 0, 6 };
                 parameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
                 D3D12_STATIC_SAMPLER_DESC sampler{};
                 sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -331,6 +373,13 @@ float4 PixelMain(Interpolants i) : SV_Target
                 pso.pRootSignature = rootSignature_.Get();
                 pso.VS = { vs->GetBufferPointer(), vs->GetBufferSize() };
                 pso.PS = { ps->GetBufferPointer(), ps->GetBufferSize() };
+                D3D12_RENDER_TARGET_BLEND_DESC& blend = pso.BlendState.RenderTarget[0];
+                blend.BlendEnable = TRUE; // the title's picture has alpha 1
+                blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+                blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+                blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+                blend.DestBlendAlpha = D3D12_BLEND_ZERO;
+                blend.BlendOp = blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
                 pso.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
                 pso.SampleMask = UINT_MAX;
                 pso.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
@@ -340,6 +389,99 @@ float4 PixelMain(Interpolants i) : SV_Target
                 pso.RTVFormats[0] = kFormat;
                 pso.SampleDesc.Count = 1;
                 CheckHr(device_->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&pipeline_)), "presenter pipeline");
+            }
+
+            // The panel's picture (host_panel.h) and an upload buffer for each frame.
+            void CreatePanel()
+            {
+                D3D12_HEAP_PROPERTIES heap{ D3D12_HEAP_TYPE_DEFAULT };
+                const D3D12_RESOURCE_DESC desc{ D3D12_RESOURCE_DIMENSION_TEXTURE2D, 0, host_panel::kWidth,
+                    host_panel::kHeight, 1, 1, kPanelFormat, { 1, 0 }, D3D12_TEXTURE_LAYOUT_UNKNOWN,
+                    D3D12_RESOURCE_FLAG_NONE };
+                CheckHr(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON,
+                    nullptr, IID_PPV_ARGS(&panel_)), "presenter panel texture");
+                UINT64 size = 0;
+                device_->GetCopyableFootprints(&desc, 0, 1, 0, &panelFootprint_, nullptr, nullptr, &size);
+                heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+                const D3D12_RESOURCE_DESC buffer{ D3D12_RESOURCE_DIMENSION_BUFFER, 0, size, 1, 1, 1, DXGI_FORMAT_UNKNOWN,
+                    { 1, 0 }, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_RESOURCE_FLAG_NONE };
+                for (FrameContext& f : frames_)
+                {
+                    CheckHr(device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer,
+                        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&f.panelUpload)), "presenter panel upload");
+                    void* mapped = nullptr;
+                    CheckHr(f.panelUpload->Map(0, nullptr, &mapped), "presenter panel Map");
+                    f.panelBytes = static_cast<uint8_t*>(mapped);
+                }
+                D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+                srv.Format = kPanelFormat;
+                srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                srv.Texture2D.MipLevels = 1;
+                D3D12_CPU_DESCRIPTOR_HANDLE handle = srvHeap_->GetCPUDescriptorHandleForHeapStart();
+                handle.ptr += SIZE_T(kOutputs) * srvSize_;
+                device_->CreateShaderResourceView(panel_.Get(), &srv, handle);
+            }
+
+            // True when the panel or the bar went away, came or looks different: the picture has to be drawn again.
+            bool PanelChanged()
+            {
+                const bool open = host_panel::Open(), bar = host_panel::FrameRateBar();
+                const bool changed = open != panelOpen_ || bar != barShown_;
+                panelOpen_ = open;
+                barShown_ = bar;
+                if ((open || bar) && host_panel::Render(panelPixels_))
+                    panelUploadPending_ = true;
+                return changed || panelUploadPending_;
+            }
+
+            // A part of the picture's texture (`offset`, `scale` of it) into a rectangle of the window. The pipeline, the
+            // heap and the render target are set.
+            void DrawPicture(uint32_t view, float x, float y, float w, float h, float brightness, float alpha = 1,
+                             float top = 0, float part = 1)
+            {
+                const D3D12_VIEWPORT viewport{ x, y, w, h, 0, 1 };
+                const D3D12_RECT scissor{ LONG(x), LONG(y), LONG(std::ceil(x + w)), LONG(std::ceil(y + h)) };
+                const float constants[6] = { brightness, alpha, 0, top, 1, part };
+                D3D12_GPU_DESCRIPTOR_HANDLE table = srvHeap_->GetGPUDescriptorHandleForHeapStart();
+                table.ptr += UINT64(view) * srvSize_;
+                list_->SetGraphicsRootDescriptorTable(0, table);
+                list_->SetGraphicsRoot32BitConstants(1, 6, constants, 0);
+                list_->RSSetViewports(1, &viewport);
+                list_->RSSetScissorRects(1, &scissor);
+                list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                list_->DrawInstanced(3, 1, 0, 0);
+            }
+
+            void DrawPanel(FrameContext& frame, float windowW, float windowH, float brightness)
+            {
+                if (panelUploadPending_)
+                {
+                    panelUploadPending_ = false;
+                    for (uint32_t y = 0; y < host_panel::kHeight; y++)
+                        std::memcpy(frame.panelBytes + panelFootprint_.Offset + size_t(y) * panelFootprint_.Footprint.RowPitch,
+                                    panelPixels_.data() + size_t(y) * host_panel::kWidth, host_panel::kWidth * 4);
+                    Transition(panel_.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+                    D3D12_TEXTURE_COPY_LOCATION to{ panel_.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX };
+                    D3D12_TEXTURE_COPY_LOCATION from{ frame.panelUpload.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT };
+                    from.PlacedFootprint = panelFootprint_;
+                    list_->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
+                    Transition(panel_.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
+                }
+                if (!panelOpen_ && !barShown_)
+                    return;
+                Transition(panel_.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                // As large as in a 720-line picture, whatever the window's size; whole pixels, so the text stays sharp at 1:1.
+                const float size = std::max(1.0f, windowH / 720.0f);
+                const float w = std::floor(host_panel::kWidth * size), barH = std::floor(host_panel::kBarHeight * size),
+                            panelH = std::floor(host_panel::kPanelHeight * size);
+                constexpr float kBarPart = float(host_panel::kBarHeight) / float(host_panel::kHeight);
+                if (barShown_)
+                    DrawPicture(kOutputs, 12, 12, w, barH, brightness, 0.8f * brightness, 0, kBarPart);
+                if (panelOpen_)
+                    DrawPicture(kOutputs, std::floor((windowW - w) / 2), std::floor((windowH - panelH) / 2), w, panelH,
+                                brightness, 0.95f * brightness, kBarPart, 1 - kBarPart);
+                Transition(panel_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
             }
 
             void Resize()
@@ -352,7 +494,7 @@ float4 PixelMain(Interpolants i) : SV_Target
                 WaitForFence(fence_, fenceValue_); // the back buffers must be idle (rare: window resizes only)
                 for (auto& b : backBuffers_)
                     b.Reset();
-                CheckHr(swapChain_->ResizeBuffers(kBackBufferCount, clientWidth, clientHeight, kFormat, 0),
+                CheckHr(swapChain_->ResizeBuffers(kBackBufferCount, clientWidth, clientHeight, kFormat, swapChainFlags_),
                     "ResizeBuffers");
                 CreateBackBufferViews();
                 redrawPending_ = true;
@@ -433,6 +575,10 @@ float4 PixelMain(Interpolants i) : SV_Target
                 // No frame from the title yet: black.
                 ID3D12Resource* texture = shown_ >= 0 ? shownTexture_.Get() : nullptr;
                 const float brightness = Brightness();
+                list_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+                list_->SetGraphicsRootSignature(rootSignature_.Get());
+                ID3D12DescriptorHeap* heaps[] = { srvHeap_.Get() };
+                list_->SetDescriptorHeaps(1, heaps);
                 if (texture)
                 {
                     Transition(texture, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -443,22 +589,10 @@ float4 PixelMain(Interpolants i) : SV_Target
                     const float aspect = display.videoWidth && display.videoHeight
                         ? float(display.videoWidth) / float(display.videoHeight) : float(shownWidth_) / float(shownHeight_);
                     const float w = std::min(windowW, windowH * aspect), h = w / aspect;
-                    D3D12_VIEWPORT viewport{ (windowW - w) / 2, (windowH - h) / 2, w, h, 0, 1 };
-                    D3D12_RECT scissor{ 0, 0, LONG(clientWidth), LONG(clientHeight) };
-                    list_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
-                    list_->SetGraphicsRootSignature(rootSignature_.Get());
-                    ID3D12DescriptorHeap* heaps[] = { srvHeap_.Get() };
-                    list_->SetDescriptorHeaps(1, heaps);
-                    D3D12_GPU_DESCRIPTOR_HANDLE table = srvHeap_->GetGPUDescriptorHandleForHeapStart();
-                    table.ptr += UINT64(shown_) * srvSize_;
-                    list_->SetGraphicsRootDescriptorTable(0, table);
-                    list_->SetGraphicsRoot32BitConstants(1, 1, &brightness, 0);
-                    list_->RSSetViewports(1, &viewport);
-                    list_->RSSetScissorRects(1, &scissor);
-                    list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-                    list_->DrawInstanced(3, 1, 0, 0);
+                    DrawPicture(uint32_t(shown_), (windowW - w) / 2, (windowH - h) / 2, w, h, brightness);
                     Transition(texture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
                 }
+                DrawPanel(frame, windowW, windowH, brightness);
                 Transition(backBuffers_[index].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
                 CheckHr(list_->Close(), "presenter list Close");
                 if (texture)
@@ -469,7 +603,9 @@ float4 PixelMain(Interpolants i) : SV_Target
                 frame.fenceValue = fenceValue_;
                 if (shown_ >= 0)
                     lastRead_[shown_] = fenceValue_;
-                const HRESULT hr = swapChain_->Present(1, 0);
+                // (a fade is timed by the monitor's refresh either way)
+                const bool wait = swapChainFlags_ == 0 || g_fadeStart >= 0 || host_panel::Vsync();
+                const HRESULT hr = wait ? swapChain_->Present(1, 0) : swapChain_->Present(0, DXGI_PRESENT_ALLOW_TEARING);
                 if (FAILED(hr))
                     Fatal("Presenter: Present failed (HRESULT {:08X}, device removed reason {:08X})", uint32_t(hr),
                         uint32_t(device_->GetDeviceRemovedReason()));
@@ -518,6 +654,12 @@ float4 PixelMain(Interpolants i) : SV_Target
             uint64_t lastRead_[kOutputs] = {};
             uint64_t srvGeneration_[kOutputs] = {}; // the generation of the texture each output's view was made for (0: none)
             uint64_t shownGeneration_ = 0;
+            UINT swapChainFlags_ = 0;
+            static constexpr DXGI_FORMAT kPanelFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
+            ComPtr<ID3D12Resource> panel_; // COMMON between uses
+            D3D12_PLACED_SUBRESOURCE_FOOTPRINT panelFootprint_{};
+            std::vector<uint32_t> panelPixels_;
+            bool panelUploadPending_ = false, panelOpen_ = false, barShown_ = false;
             bool resizePending_ = false;
             bool redrawPending_ = false;
             bool swallowKeyUp_ = false;
@@ -616,6 +758,9 @@ float4 PixelMain(Interpolants i) : SV_Target
             o.doneValue = value;
         }
         if (g_active)
+        {
+            host_panel::CountFrame();
             window::Wake();
+        }
     }
 }

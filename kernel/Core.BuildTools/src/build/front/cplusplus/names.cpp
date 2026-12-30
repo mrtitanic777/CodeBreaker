@@ -325,6 +325,9 @@ private:
             out += "7";
             for (const Part& p : t.base->name) part(p);
             return;
+        case Base::Kind::NearPointer: out += "2"; return;
+        case Base::Kind::Address: out += "8"; return;
+        case Base::Kind::Number: return;
         case Base::Kind::Pointer:
             out += compiler_ == Compiler::Visual152 ? "3" : "2";
             if (compiler_ == Compiler::Visual40) name(t.base->name);

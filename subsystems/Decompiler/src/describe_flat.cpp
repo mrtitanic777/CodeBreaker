@@ -769,6 +769,8 @@ DosDescription describe_dos(const formats::dos::Program& program, const std::fil
                                     analyze::dos_functions::name_of(fn.distance), four.contains(va) ? "\t4" : ""));
     }
     for (const std::string& o : dos_pointer_calls(program, *found)) lines.push_back(o);
+    // (the segment each runs in: its address does not tell it, and what the code reads through CS -- the table of a switch -- lies in it)
+    for (const auto& [va, fn] : found->functions) lines.push_back(std::format("regat\t{}\tCS\t{}", hx(fn.address), hx(fn.cs >> 4)));
     std::int64_t k = 0;
     for (const formats::dos::Span& span : program.spans) d.spans[++k] = {span.address, span.length};
     d.image = program.image;

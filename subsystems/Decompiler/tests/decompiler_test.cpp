@@ -1303,6 +1303,87 @@ CB_TEST("decompile.decompiler.a_result_its_callers_read_is_given_back", [] {
     CB_CHECK_EQ(returns_nothing(texts.at("used_before")) ? texts.at("used_before") : string(), string());
 });
 
+// What follows an `int 3` is the function's, unless it is filler: the program stops there for a debugger and goes on (NETDI's 2:0688 closes its file after one).
+CB_TEST("decompile.decompiler.a_function_goes_on_after_a_breakpoint", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // 401000: int 3 / mov dword ptr [403000h], 55h / ret;  401010: cmp dword ptr [esp + 4], 0 / jne +1 / ret / int 3 / (int 3s) / 401020: mov dword ptr [403000h], 66h / ret
+    // 401030: cmp dword ptr [esp + 4], 0 / jne 40103F / mov eax, 1 / ret / nop / int 3; 401040, a function the engine is not told of: mov dword ptr [403000h], 77h / ret
+    cb::Bytes code(0x50, 0xCC);
+    const auto put = [&](std::size_t at, const cb::Bytes& bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x01, {0xC7, 0x05, 0x00, 0x30, 0x40, 0x00, 0x55, 0x00, 0x00, 0x00, 0xC3});
+    put(0x10, {0x83, 0x7C, 0x24, 0x04, 0x00, 0x75, 0x01, 0xC3});
+    put(0x20, {0xC7, 0x05, 0x00, 0x30, 0x40, 0x00, 0x66, 0x00, 0x00, 0x00, 0xC3});
+    put(0x30, {0x83, 0x7C, 0x24, 0x04, 0x00, 0x75, 0x08, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3, 0x90, 0x90, 0xCC});
+    put(0x40, {0xC7, 0x05, 0x00, 0x30, 0x40, 0x00, 0x77, 0x00, 0x00, 0x00, 0xC3});
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t50\nF\t401000\tgoes_on\t0\nF\t401010\tstops\t0\nF\t401030\tpadded\t0\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    CB_CHECK_EQ(dt_has(texts.at("goes_on"), "0x55") ? string() : texts.at("goes_on"), string());
+    CB_CHECK_EQ(dt_has(texts.at("stops"), "0x66") ? texts.at("stops") : string(), string());
+    CB_CHECK_EQ(dt_has(texts.at("padded"), "0x77") ? texts.at("padded") : string(), string());
+});
+
+// A DOS function reads the table of its switch through CS, which its address does not tell: the segment is the one it was found in (NET.EXE's 1233E lies in the
+// one that begins at 12330; read as the 64K the address is in, its table was other bytes, and the function was lost).
+CB_TEST("decompile.decompiler.a_dos_switch_reads_its_table_in_its_own_segment", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // 12340: mov bx, sp / mov bx, ss:[bx+2] / cmp bx, 3 / jae 12352 / add bx, bx / jmp cs:[bx+32h] / 12352: xor ax, ax / ret / three of mov ax, 51h.. / ret; the table
+    cb::fs::write_file(f.dir.path() / "describe.bin",
+                       cb::Bytes{0x8B, 0xDC, 0x36, 0x8B, 0x5F, 0x02, 0x83, 0xFB, 0x03, 0x73, 0x07, 0x03, 0xDB, 0x2E, 0xFF, 0xA7, 0x32, 0x00, 0x33, 0xC0, 0xC3,
+                                 0xB8, 0x51, 0x00, 0xC3, 0xB8, 0x52, 0x00, 0xC3, 0xB8, 0x53, 0x00, 0xC3, 0x90, 0x25, 0x00, 0x29, 0x00, 0x2D, 0x00});
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Real Mode:default\nbytes\t12340\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t28\nreg\tDS\t2000\nF\t12340\tpicks\t0\t__cdecl16near\nregat\t12340\tCS\t1233\n");
+    const auto text = dc::Decompiler(c).run(f.description).texts.at("picks");
+    CB_CHECK_EQ(dt_has(text, "0x51") && dt_has(text, "0x52") && dt_has(text, "0x53") ? string() : text, string());
+});
+
+// A local's far address given to a function is its two words: the stack's segment, pushed as it is, was taken for a register saved (NETDI's sub_42_00A0).
+CB_TEST("decompile.decompiler.a_locals_far_address_is_passed_as_one", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push bp / mov bp, sp / sub sp, 10h / mov [bp-10h], 1 / lea ax, [bp-10h] / push ss / push ax / call other / add sp, 4 / mov ax, [bp-10h] / mov sp, bp / pop bp / ret
+    cb::Bytes code{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0xC7, 0x46, 0xF0, 0x01, 0x00, 0x8D, 0x46, 0xF0, 0x16, 0x50, 0xE8, 0x0D, 0x00, 0x83, 0xC4, 0x04, 0x8B, 0x46, 0xF0, 0x8B, 0xE5, 0x5D, 0xC3};
+    code.resize(0x20, 0xCC);
+    // other: mov bx, sp / les bx, ss:[bx+2] / inc word ptr es:[bx] / ret
+    for (const cb::Bytes::value_type b : cb::Bytes{0x8B, 0xDC, 0x36, 0xC4, 0x5F, 0x02, 0x26, 0xFF, 0x07, 0xC3}) code.push_back(b);
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t2a\nF\t10000000\tgives\t0\t__cdecl16near\nF\t10000020\tother\t0\t__cdecl16near\t2\n");
+    const auto text = dc::Decompiler(c).run(f.description).texts.at("gives");
+    CB_CHECK_EQ(dt_has(text, ",unaff_SS)") ? string() : text, string());
+    // other(none(), &local): the two words are on the stack already when none is called, and are not its arguments (NETDI's 4:0000)
+    // push bp / mov bp, sp / sub sp, 10h / lea ax, [bp-10h] / push ss / push ax / call none / push ax / call other / add sp, 6 / mov sp, bp / pop bp / ret
+    cb::Bytes nested{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x8D, 0x46, 0xF0, 0x16, 0x50, 0xE8, 0x12, 0x00, 0x50, 0xE8, 0x1E, 0x00, 0x83, 0xC4, 0x06, 0x8B, 0xE5, 0x5D, 0xC3};
+    nested.resize(0x20, 0xCC);
+    for (const cb::Bytes::value_type b : cb::Bytes{0xA1, 0x10, 0x00, 0xC3}) nested.push_back(b);   // none: mov ax, [10h] / ret
+    nested.resize(0x30, 0xCC);
+    // other: mov bx, sp / mov ax, ss:[bx+2] / les bx, ss:[bx+4] / mov es:[bx], ax / ret
+    for (const cb::Bytes::value_type b : cb::Bytes{0x8B, 0xDC, 0x36, 0x8B, 0x47, 0x02, 0x36, 0xC4, 0x5F, 0x04, 0x26, 0x89, 0x07, 0xC3}) nested.push_back(b);
+    cb::fs::write_file(f.dir.path() / "describe.bin", nested);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t3e\nF\t10000000\tgives\t0\t__cdecl16near\nF\t10000020\tnone\t0\t__cdecl16near\t2\nF\t10000030\tother\t0\t__cdecl16near\nO\t1000000f\t10000000\t6\t__cdecl16near\n");
+    const auto inner = dc::Decompiler(c).run(f.description).texts.at("gives");
+    CB_CHECK_EQ(dt_has(inner, "none()") ? string() : inner, string());
+});
+
 // A double computed on the stack and passed by its two words is a double (the 3D savers' sprintf of their speed: made a whole number, its bits were read as one).
 CB_TEST("decompile.decompiler.a_double_passed_by_its_two_words_is_declared_a_double", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
@@ -1498,6 +1579,7 @@ CB_TEST("decompile.decompiler.dos_library_is_named_and_not_decompiled", [] {
     CB_CHECK_EQ(c.found, std::size_t{2});
     CB_CHECK_EQ(c.decompiled, std::size_t{1});
     CB_CHECK(dt_has(c.text, "#include <string.h>"));
+    CB_CHECK(!dt_has(c.text, "without C"));   // (the library's is not one that is missing)
 });
 
 CB_TEST("decompile.decompiler.dos_function_takes_the_words_its_callers_remove", [] {

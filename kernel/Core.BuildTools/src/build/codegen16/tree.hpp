@@ -140,6 +140,7 @@ struct Node {
     bool is_volatile = false;       // Load, Assign, Update
     bool pascal = false;            // Call: arguments pushed first to last
     bool callee_pops = false;       // Call: the function called takes them off the stack
+    bool pops_unknown = false;      // Call: ... or not, the C does not say: the way out sets ESP again (32 bits)
     bool same_segment = false;      // Call: of a far function in the caller's own segment
     Library library = Library::None;   // Call: of this function, done in place (`a` is null). What strcpy, strcat, memcpy and memset give is not made
     bool of_variable = false;       // Call: its result was put in a variable that has other values too
@@ -193,6 +194,8 @@ struct Local {
     int declared = 0;               // where its declaration stands among all others
     int block = 0;                  // the block it is declared in (Function::blocks)
     int offset = 0;                 // a parameter: its place after the return address
+    int left_in = -1;               // no parameter, and nothing gives it a value: the register whose content it stands for (codegen32/left_over.hpp)
+    bool left_by_call = false;      // ... as the call before leaves it
     int passed = -1;                // ... or the register it arrives in (Reg::AX, DX or BX; 4 bytes in DX:AX are AX); -1: the stack
     bool is_volatile = false;
     bool wants_register = false;    // of the register class

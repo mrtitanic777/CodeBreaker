@@ -11,27 +11,27 @@ This page says what each one is, where its source came from, how it is checked, 
 |---|---|---|---|
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
 | x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
-| x86masm | Assemble files as OpenWatcom's `wasm` does | The same objects as `wasm.exe` for 5,535 files that builds wrote | Used only with `CB_OWN_FRONT=1` |
+| masm | Assemble files in the language of Microsoft's MASM 6 (`codebreaker ml`) | The same objects as `wasm.exe` for 5,535 files that builds wrote; the same code as ML 6.13 for the driver sources it takes | No COFF objects, CodeView or listings |
 | x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
 | WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib`, `implib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
 
 **Jump to:** [The engines](#the-engines) · [x86asm](#x86asm-the-assembler) · [x86link](#x86link-the-linker) ·
-[x86masm](#x86masm-the-assembler-for-open-watcoms-files) · [x86cc](#x86cc-the-c-compilers) · [WinCompiler](#wincompiler) · [Compiling from L2](#compiling-from-l2) · [Limits](#limits)
+[masm](#masm-the-assembler-for-files) · [x86cc](#x86cc-the-c-compilers) · [WinCompiler](#wincompiler) · [Compiling from L2](#compiling-from-l2) · [Limits](#limits)
 
 ## The engines
 
-x86asm, x86link, x86masm and x86cc each copy a tool whose behaviour was the standard for CodeBreaker's output. Builds are compared byte for byte with the original
+x86asm, x86link and x86cc each copy a tool whose behaviour was the standard for CodeBreaker's output. Builds are compared byte for byte with the original
 programs they rebuild, so "a valid program" is not enough: the engine has to make every choice the old tool made.
 
 | Engine | Where its source came from | Licence of that source |
 |---|---|---|
 | x86asm | A C++ port of NASM 3.02's files, one module per NASM file, plus CodeBreaker's MASM-compatible mode | NASM's, BSD-2-Clause (`kernel/Core.Assembler/src/x86asm/LICENSE.txt`) |
 | x86link | OpenWatcom's own `wlink` source and the support libraries it uses, then made typed C++ | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86link/LICENSE.txt`) |
-| x86masm | OpenWatcom's own `wasm` source, made typed C++ | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86masm/LICENSE.txt`) |
+| masm | CodeBreaker's own; the bytes of the instructions come from x86asm's encoder | CodeBreaker's |
 | x86cc | OpenWatcom's own `wcc` and `wcc386` source, built as libraries | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86cc/LICENSE.txt`) |
 
-The complete source of the three OpenWatcom engines, with CodeBreaker's changes, is in their folders above; each has an
+The complete source of the two OpenWatcom engines, with CodeBreaker's changes, is in their folders above; each has an
 `OPEN_WATCOM.md` notice. They came from CodeBreaker's fork of OpenWatcom v2
 (<https://github.com/mrtitanic777/open-watcom-v2>, branch `codebreaker`, itself from
 <https://github.com/open-watcom/open-watcom-v2>). Every change is in the Git history of those folders and of the fork.
@@ -48,7 +48,7 @@ codebreaker compile SOURCE.c [--target i86|i386]
 codebreaker link <wlink's arguments>
 ```
 
-`codebreaker cl`, `link`, `lib`, `implib` and `rc` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
+`codebreaker cl`, `link`, `lib`, `implib`, `ml` and `rc` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
 Any other caller that names `wlink`, `wcc` or `wcc386` is answered in-process. `CB_WLINK=exe` and `CB_WCC=exe` start the real
 programs instead.
@@ -179,20 +179,25 @@ Two bugs of `wlink.exe` itself: `debug watcom` (every format) and `option increm
 meant to report them as errors; whether it does is not recorded. Two deliberate differences: every command source is read whole, and
 a link given no command reads an empty one (`wlink` read the host's command line).
 
-## x86masm: the assembler for Open Watcom's files
+## masm: the assembler for files
 
-`kernel/Core.BuildTools/src/build/x86masm`. The builds of DOS programs, drivers (VxD) and 32-bit modules write some pieces in the
-language of OpenWatcom's assembler. With `CB_OWN_FRONT=1` any caller that names `wasm` is answered inside the program, and with
-`CB_WASM=exe` the real one is started again. Without `CB_OWN_FRONT` nothing changes: `wasm.exe` is started.
+`kernel/Core.BuildTools/src/build/masm` assembles sources in the language of Microsoft's MASM 6: segments and models, macros and loops, structures, unions
+and records, `PROC` with `USES`, arguments and locals, `PROTO` and `INVOKE`, `.IF` and `.WHILE`, and the instructions of 16 and 32 bits up to the Pentium with
+MMX. The object is OMF. A source is read again until no name moves any more, so jumps and numbers are as short as MASM makes them.
 
-It takes `wasm`'s arguments and gives its messages, with their numbers, and its exit code, which is the number of errors. Options come from the
-command line alone: neither `@file` nor the variable `WASM` is read. C++ code calls `build::tools::assemble`, other programs
-`BdRunOwnTool` with `CB_ASSEMBLER_X86` (`CbBuild.h`); sources and objects may be in memory.
+It is called in one of two ways:
 
-The compilers of x86cc have an assembler of their own for `_asm`, made from the same source with other parts left out. The two share the
-table of instructions and some of the messages, and nothing else (`OPEN_WATCOM.md` says why). x86asm is another assembler again: NASM's.
+- **As ML:** `codebreaker ml /c /Cx /Fo a.obj a.asm`, with ML's arguments, messages (`a.asm(3) : error A2006: undefined symbol : x`) and the variables `ML` and
+  `INCLUDE`. `cl` calls it for `.asm` files. The objects follow ML 6.13: the same segments, code and relocations.
+- **As the module builds do** (`-zq -fo=a.obj a.asm`): DOS programs, drivers (VxD) and 32-bit modules write some pieces for OpenWatcom's `wasm`. With
+  `CB_OWN_FRONT=1` any caller that names `wasm` is answered inside the program, and with `CB_WASM=exe` the real one is started again. Without `CB_OWN_FRONT`
+  nothing changes: `wasm.exe` is started. Here the objects follow `wasm`, byte for byte, and the exit code is the number of errors.
 
-**Proof.** The objects are compared byte for byte with `wasm.exe`'s, together with messages and exit codes.
+**What it does not do.** It refuses, with A1013: COFF objects (`/coff`), CodeView's records (`/Zi`), listings (`/Fl`), and linking (leave `/c` out, and ML would
+link). `/Zd` gives line numbers. Where ML makes a wrong instruction (`mov eax, [esi+b-a]` with two labels takes another register), it makes the right one.
+
+C++ code calls `build::tools::assemble`, other programs `BdRunOwnTool` with `CB_ASSEMBLER_X86` (`CbBuild.h`); sources and objects may be in memory. The compilers
+have assemblers of their own for `_asm`.
 
 ## x86cc: the C compilers
 
@@ -317,7 +322,7 @@ nor Visual Studio: the program uses only `kernel32.dll`, and `--c` writes it as 
 
 1. `Language.Swift` reads the source and works out every type. A generic function is made once for each set of types it is used with.
 2. The typed program becomes a C-shaped L2 unit, and that C text (`backends/c_l2`).
-3. x86cc compiles it with `config/swift/runtime.c`, and x86link links them (`build/swift_program.hpp`).
+3. WinCompiler (`codebreaker cl`) compiles it with `config/swift/runtime.c`, and x86link links them (`build/swift_program.hpp`).
 
 Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say what it did not let go of; the tests require nothing.
 
@@ -330,11 +335,11 @@ Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say wha
 
 ## Limits
 
-- x86link, x86cc and x86masm run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm
+- x86link and x86cc run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm
   makes the same files on another system is not recorded.
 - x86asm's captured cases are local files outside the repository and cannot be captured again.
-- `wasm`, OpenWatcom's assembler, is still started by the DOS and VxD builds, and by the Win16 builds unless `CB_OWN_FRONT=1` is set. With it, x86asm
-  assembles the pieces of a Win16 build (`own_assembler`, below); the DOS and VxD builds could follow after the same proof.
+- `wasm`, OpenWatcom's assembler, is still started by module builds unless `CB_OWN_FRONT=1` is set. With it, x86asm assembles the pieces of a Win16
+  build (`own_assembler`, below) and masm those of the DOS, driver and 32-bit builds.
 - x86cc is still OpenWatcom's code. WinCompiler is CodeBreaker's own, and module builds use it only when a variable asks for it.
 - The L2 compile declines what it cannot lower (macros it does not read: `?:`, `sizeof`, `#`, strings) and uses the text path. Line
   numbers (`-d1` and up) are not lowered.

@@ -609,6 +609,179 @@ std::string gate_input_text(const Vector16& v) {
     return out;
 }
 
+// ---- what a call has pushed ----------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// Words pushed and not taken off again, each by what was pushed, instruction by instruction from the start of a function; `sure`: no outer call's arguments
+// may be among them, nor some of its own be missing.
+struct PushedWords {
+    std::vector<std::string> what;
+    bool sure = true;
+
+    void put(const std::string& operand, std::int64_t n) { what.insert(what.end(), static_cast<std::size_t>(n), operand); }
+    void take(std::int64_t n) { what.resize(what.size() - std::min(what.size(), static_cast<std::size_t>(std::max<std::int64_t>(0, n)))); }
+    void forget(bool still_sure) { what.clear(), sure = still_sure; }
+};
+
+std::int64_t pushed_width(const decompile::describe::Insn& i) { return !i.bytes.empty() && i.bytes[0] == 0x66 ? 2 : 1; }
+
+// How many of the words `pushed` before the call body[at] are its arguments: not registers saved around it, which the pops right after the call put back
+// where they came from, nor the first arguments of a call that it gives one to (`SelectObject(dc, GetStockObject(n))`). nullopt: it does not tell. `entry`:
+// the registers the function's start saves; `reached`: the places jumped to; `removes`: the words a call takes off, where that is known.
+std::optional<std::size_t> argument_words(const std::vector<decompile::describe::Insn>& body, std::size_t at, const PushedWords& pushed, const std::vector<std::string>& entry,
+                                          const std::map<std::int64_t, std::size_t>& reached, const std::function<std::optional<std::int64_t>(std::size_t)>& removes) {
+    const std::vector<std::string>& what = pushed.what;
+    std::vector<std::string> popped;   // (the first popped first)
+    std::size_t k = at + 1;
+    for (; k < body.size() && body[k].mn == "pop" && !reached.contains(body[k].address); ++k)
+        popped.insert(popped.end(), static_cast<std::size_t>(pushed_width(body[k])), body[k].op_str);
+    const auto saved_at_entry = [&](const std::string& r) { return std::ranges::find(entry, r) != entry.end(); };
+    if (!popped.empty()) {
+        const bool ends = k < body.size() && (body[k].mn == "leave" || body[k].mn.starts_with("ret") || (body[k].mn == "mov" && body[k].op_str.starts_with("sp, ")));
+        if (popped.front() == "bp" || saved_at_entry(popped.front())) return ends ? std::optional<std::size_t>(what.size()) : std::nullopt;   // (the function's own end)
+        for (std::size_t saved = std::min(popped.size(), what.size()); saved > 0; --saved)
+            if (std::equal(what.begin(), what.begin() + static_cast<std::ptrdiff_t>(saved), std::make_reverse_iterator(popped.begin() + static_cast<std::ptrdiff_t>(saved))))
+                return what.size() - saved;
+        return std::nullopt;   // (its caller takes the arguments off with them, or they are of something before)
+    }
+    if (what.empty()) return 0;
+    // (a register put back only after another call)
+    if (!saved_at_entry(what.front()))
+        for (std::size_t j = k; j < body.size(); ++j)
+            if (body[j].mn == "pop" && body[j].op_str == what.front()) return std::nullopt;
+    std::int64_t since = 0;   // (the words pushed after the call)
+    bool given = false;       // (its result is among them)
+    for (; k < body.size() && !reached.contains(body[k].address); ++k) {
+        const decompile::describe::Insn& i = body[k];
+        std::int64_t taken = 0;
+        if (i.mn == "push") {
+            since += pushed_width(i);
+            given = given || i.op_str == "ax" || i.op_str == "dx" || i.op_str == "eax";
+        } else if (i.mn == "pop") {
+            taken = pushed_width(i);
+        } else if (i.mn == "call" || i.mn == "lcall") {
+            const std::optional<std::int64_t> n = removes(k);
+            if (!n) return given ? std::nullopt : std::optional<std::size_t>(what.size());
+            taken = *n;
+        } else if (i.mn == "add" && i.op_str.starts_with("sp, ") && i.operands.size() > 1 && i.operands[1].kind == decompile::describe::OperandKind::Immediate) {
+            taken = i.operands[1].imm / 2;
+        } else if (i.in_group(decompile::describe::kGroupJump) || i.mn == "leave" || i.mn.starts_with("ret") || i.op_str.starts_with("sp, ")) {
+            break;
+        }
+        if (taken > since) {
+            const std::size_t before = static_cast<std::size_t>(taken - since);
+            return before <= what.size() ? std::optional<std::size_t>(what.size() - before) : std::nullopt;
+        }
+        since -= taken;
+    }
+    return what.size();
+}
+
+}  // namespace
+
+std::map<std::string, PushedArguments> pushed_for_imports(w16::Runner& runner, const stdfs::path& original, const IsolatedTables& tables,
+                                                          const std::function<std::optional<std::uint32_t>(std::string_view)>& known) {
+    namespace dsc = decompile::describe;
+    const formats::ne::Module module = formats::ne::Module::open_file(original);
+    const std::map<core16::SegOff, w16::Runner::FarCall> far = runner.far_calls(original);
+    std::map<core16::SegOff, const IsolatedTables::Function*> at_place;
+    for (const auto& [name, place] : tables.place) at_place[place] = tables.funcs.find(name);
+
+    std::map<std::string, std::map<std::uint32_t, std::uint32_t>> seen;   // {name: {bytes: calls}}
+    std::set<std::string> cleared;
+    for (const formats::ne::Segment& s : module.segments()) {
+        if (s.is_data() || s.file_offset == 0 || s.file_offset + s.length > module.data().size()) continue;
+        const ByteView bytes = module.data().subspan(s.file_offset, s.length);
+        const dsc::Code16 code(Bytes(bytes.begin(), bytes.end()));
+        for (auto f = at_place.lower_bound({s.index, 0}); f != at_place.end() && f->first.seg == s.index; ++f) {
+            const auto next = std::next(f);
+            const std::vector<dsc::Insn> body = code.decode(f->first.off, next != at_place.end() && next->first.seg == s.index ? next->first.off : code.size(), true);
+            std::map<std::int64_t, std::size_t> reached;   // (a place jumped to, and the most words any jump there has pushed)
+            std::vector<std::string> entry;                 // (the registers its start saves)
+            // (by a pop, or `mov si, [bp-2]`; and a start that sets DS has saved its caller's)
+            const auto put_back = [&](const std::string& r) {
+                return std::ranges::any_of(body, [&](const dsc::Insn& i) {
+                    return (i.mn == "pop" && i.op_str == r) || (i.mn == "mov" && i.op_str.starts_with(r + ", ") && (r == "ds" || i.op_str.find("[bp - ") != std::string::npos));
+                });
+            };
+            for (const dsc::Insn& i : body)
+                if (i.in_group(dsc::kGroupJump) && i.imm_first()) reached.emplace(i.first_imm() & 0xFFFF, 0);
+            const auto import_at = [&](std::size_t k) -> const std::string* {
+                const auto to = body[k].bytes[0] == 0x9A ? far.find({s.index, static_cast<std::uint32_t>(body[k].address)}) : far.end();
+                return to != far.end() && !to->second.api.empty() ? &to->second.api : nullptr;
+            };
+            const auto removes = [&](std::size_t k) -> std::optional<std::int64_t> {   // (in words)
+                const dsc::Insn& i = body[k];
+                if (const std::string* api = import_at(k)) {
+                    const auto size = known(*api);
+                    return size ? std::optional<std::int64_t>(*size / 2) : std::nullopt;
+                }
+                core16::SegOff place{s.index, 0x10000};
+                if (const auto to = far.find({s.index, static_cast<std::uint32_t>(i.address)}); i.bytes[0] == 0x9A && to != far.end()) place = to->second.to;
+                else if (i.bytes[0] == 0xE8 && i.imm_first()) place.off = static_cast<std::uint32_t>(i.first_imm() & 0xFFFF);
+                const auto own = at_place.find(place);
+                if (own == at_place.end() || own->second == nullptr || own->second->removes < 0) return std::nullopt;
+                const bool far_called_near = k > 0 && body[k - 1].mn == "push" && body[k - 1].op_str == "cs";
+                return own->second->removes / 2 + (far_called_near ? 1 : 0);
+            };
+            PushedWords pushed;
+            bool starting = true;   // (the registers it saves are no arguments)
+            for (std::size_t k = 0; k < body.size(); ++k) {
+                const dsc::Insn& i = body[k];
+                // (paths meet here: what each has pushed is an argument of a call still to come, `f(a, b ? c : d)`)
+                if (const auto met = reached.find(i.address); met != reached.end()) pushed.forget(pushed.what.empty() && met->second == 0);
+                const std::int64_t wide = pushed_width(i);
+                if (i.mn == "push" || i.mn == "pop")
+                    if (i.op_str == "bp") continue;   // (the caller's frame, or a program's outermost: no argument)
+                if (i.mn == "push") {
+                    if (starting && (i.op_str == "si" || i.op_str == "di" || i.op_str == "ds") && put_back(i.op_str) && std::ranges::find(entry, i.op_str) == entry.end())
+                        entry.push_back(i.op_str);   // (once: a second `push ds` is an argument)
+                    else pushed.put(i.op_str, wide);
+                    continue;
+                }
+                if (i.mn == "call" || i.mn == "lcall") {
+                    starting = false;
+                    if (const std::string* api = import_at(k)) {
+                        if (k + 1 < body.size() && body[k + 1].mn == "add" && body[k + 1].op_str.starts_with("sp, ")) cleared.insert(*api);
+                        else if (const auto words = pushed.sure ? argument_words(body, k, pushed, entry, reached, removes) : std::nullopt)
+                            ++seen[*api][static_cast<std::uint32_t>(2 * *words)];
+                    }
+                    if (const auto words = removes(k)) pushed.take(*words);
+                    else pushed.forget(false);
+                    continue;
+                }
+                if (i.mn == "pop") pushed.take(wide);
+                else if (i.mn == "leave" || i.mn.starts_with("ret") || i.mn == "jmp" || i.mn == "ljmp") {
+                    if (i.mn == "jmp" && i.imm_first())
+                        if (const auto to = reached.find(i.first_imm() & 0xFFFF); to != reached.end()) to->second = std::max(to->second, pushed.what.size());
+                    if (i.mn != "leave") pushed.forget(true);
+                } else if (i.in_group(dsc::kGroupJump) && i.imm_first()) {
+                    if (const auto to = reached.find(i.first_imm() & 0xFFFF); to != reached.end()) to->second = std::max(to->second, pushed.what.size());
+                } else if (i.op_str.starts_with("sp, ")) {
+                    const auto n = i.operands.size() > 1 && i.operands[1].kind == dsc::OperandKind::Immediate ? std::optional<std::int64_t>(i.operands[1].imm) : std::nullopt;
+                    if (i.mn == "add" && n && *n >= 0) pushed.take(*n / 2);
+                    else pushed.forget(starting);
+                } else if (i.mn.starts_with("pusha") || i.mn.starts_with("popa") || i.mn.starts_with("pushf") || i.mn.starts_with("popf")) {
+                    pushed.forget(false);
+                }
+                if (!(i.mn == "mov" || i.mn == "enter" || i.mn == "nop" || i.mn == "inc" || i.op_str.starts_with("sp, "))) starting = false;
+            }
+        }
+    }
+    std::map<std::string, PushedArguments> out;
+    for (const std::string& api : cleared) out[api].cleared = true;
+    for (const auto& [api, counts] : seen) {
+        PushedArguments& p = out[api];
+        if (p.cleared) continue;
+        for (const auto& [bytes, calls] : counts) {   // (the fewest first)
+            p.calls += calls;
+            if (calls > p.agreeing) p.bytes = bytes, p.agreeing = calls;
+        }
+    }
+    return out;
+}
+
 // ---- the check -----------------------------------------------------------------------------------------------------------------------------------
 
 Isolated16::Isolated16(Isolated16Spec spec) : spec_(std::move(spec)) {}
@@ -624,7 +797,31 @@ struct IsoShare {
     const CodeDataPlaces& code_data;
     const std::optional<std::vector<Vector16>>& given;
     bool chain = false;
+    std::shared_ptr<const std::map<std::string, std::uint32_t>> pushed;   // ProbeOptions::pushed
 };
+
+// The bytes of arguments of the Windows functions `original` calls whose size nobody knows, as its own calls push them. (Answered as removing none, they
+// left the stack off: PIFMGR's 2:487A, right, "changed" SI and DI by popping what SHELL.166 had not taken.)
+std::shared_ptr<const std::map<std::string, std::uint32_t>> sizes_by_pushes(const Isolated16Spec& spec, const stdfs::path& original, const IsolatedTables& tables) {
+    emulate::native_trace::Governor governor;
+    w16::Environment env = spec.environment ? spec.environment(governor) : w16::Environment{};
+    env.governor = &governor;
+    const auto known = env.argument_bytes;
+    w16::Runner runner(std::move(env));
+    auto out = std::make_shared<std::map<std::string, std::uint32_t>>();
+    const auto size_of = [&](std::string_view api) -> std::optional<std::uint32_t> {
+        if (const auto size = known ? known(api) : std::nullopt) return size;
+        const auto it = out->find(std::string(api));
+        return it != out->end() ? std::optional<std::uint32_t>(it->second) : std::nullopt;
+    };
+    for (int round = 0; round < 2; ++round) {   // (what the first finds tells the second what is left pushed after such a call)
+        std::map<std::string, std::uint32_t> found;
+        for (const auto& [api, p] : pushed_for_imports(runner, original, tables, size_of))
+            if (!p.cleared && p.bytes != 0 && p.bytes <= 48 && 2 * p.agreeing > p.calls && !(known && known(api))) found.emplace(api, p.bytes);
+        *out = std::move(found);
+    }
+    return out;
+}
 
 // The functions CB_DIVERGE names (build --diverge): each input they differ on is written out whole, both sides beside each other.
 bool diverge_asked(const std::string& name) {
@@ -810,6 +1007,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             (*image)[site + 1] = static_cast<std::uint8_t>(off >> 8);
         }
     w16::ProbeOptions base_orig, base_ours;
+    base_orig.pushed = base_ours.pushed = s.pushed;
     std::map<std::string, decompile::describe::RegisterArguments> register_arguments;   // (what each function takes in registers)
     const auto callees_of = [&](const std::map<std::string, core16::SegOff>& where) {
         w16::Callees out;
@@ -1786,7 +1984,7 @@ std::vector<Isolated16Answer> Isolated16::check(const stdfs::path& original, con
         if (image.empty()) throw NotFoundError(folder / original.filename(), 0);
     }
     const CodeDataPlaces code_data = code_data_places(folder, ours);
-    const IsoShare share{spec_, original, image, tables, ours, code_data, options.inputs, options.chain};
+    const IsoShare share{spec_, original, image, tables, ours, code_data, options.inputs, options.chain, sizes_by_pushes(spec_, original, tables)};
     const int workers = std::max(1, options.workers > 0 ? options.workers : jobs::default_jobs());
     std::map<std::string, Isolated16Answer> by_name;
     if (workers > 1 && names.size() > static_cast<std::size_t>(2 * workers) && !options.inputs && !options.chain) {

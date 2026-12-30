@@ -200,4 +200,9 @@ void Parser::parse_call_rules(const Pragma& p) {
     unit_.call_rules[of] = made;
 }
 
+bool is_convention_unknown(const CallExpression& call, const FunctionType& type) {
+    const auto* const named = as<ReferenceExpression>(call.function);
+    return !type.has_prototype && !call.arguments.empty() && (named == nullptr || as<FunctionDeclaration>(named->declaration) == nullptr);
+}
+
 }  // namespace cb::build::front

@@ -18,6 +18,7 @@
 #include "log.h"
 #include "xui/system_ui.h"
 #include "memory.h"
+#include "settings.h"
 
 #include <wrl/client.h>
 
@@ -37,6 +38,8 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <future>
+#include <optional>
 
 using Microsoft::WRL::ComPtr;
 
@@ -57,9 +60,9 @@ namespace gpu
         // stores the pixel's value), to tell sample-conversion problems from the rest.
         const bool g_hostSingleSample = [] { const char* v = std::getenv("CB_HOST_1X"); return v && v[0] == '1'; }();
         bool HostMs(uint32_t msaa) { return msaa != 0 && !g_hostSingleSample; }
-        // CB_LOCAL_MEMORY=1 (gpu.h LocalMemory): the GPU's copy of guest physical memory is in video memory, its
+        // CB_LOCAL_MEMORY, on unless 0 (gpu.h LocalMemory): the GPU's copy of guest physical memory is in video memory, its
         // pages brought up to date as draws, resolves and presents use them (memory.h write tracking).
-        const bool g_localMemory = [] { const char* v = std::getenv("CB_LOCAL_MEMORY"); return v && v[0] == '1'; }();
+        const bool g_localMemory = [] { const char* v = std::getenv("CB_LOCAL_MEMORY"); return !(v && v[0] == '0'); }();
         constexpr uint32_t kMemoryPageShift = 12;
         // CB_EDRAM_DUMP_AT=<frame>:<draw>;...: the EDRAM (host targets stored to it first) as edram_frame<frame*10000+draw>.bin
         // just before that draw, to compare the output mergers draw by draw.
@@ -294,6 +297,8 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             uint32_t samples = 1;
             bool color = false, depthStencil = false;
             uint32_t blend = 0, colorMask = 0, depthControl = 0, stencilMasks = 0;
+            int32_t depthBias = 0;       // polygon offset: steps of the 24-bit depth, and the factor of the slope
+            float slopeScaledBias = 0.0f;
             // Tessellated draws (VGT_OUTPUT_PATH_CNTL path 1): 0 none, else 1 + VGT_HOS_CNTL's mode (1 discrete: integer
             // partitioning, 2 continuous: fractional_even); the vs is then the domain shader, and the hull shader gives
             // every edge and the inside tessFactor.
@@ -336,7 +341,7 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                 return { DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT,
                          D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING, 16 };
             const bool snorm = f.numbers == TextureNumbers::kSigned;
-            switch (f.format)
+            switch (f.gamma ? 6 : f.format) // gamma: RGBA8, the only host format with an sRGB view (texture.cpp)
             {
             case 22: case 23: // k_24_8, k_24_8_FLOAT: the depth as a float (the untile converts it)
                 return { DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_FLOAT,
@@ -563,6 +568,13 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             uint64_t uploadOffset_ = 0;
 
             std::map<PipelineKey, ComPtr<ID3D12PipelineState>> pipelines_;
+            // Pipelines the driver is building on other threads (30-300 ms each), with the time it took.
+            struct PipelineBuild
+            {
+                std::wstring name; // in the pipeline library
+                std::future<std::pair<ComPtr<ID3D12PipelineState>, double>> result;
+            };
+            std::map<PipelineKey, PipelineBuild> pipelineBuilds_;
 
             // ---- Pipeline library ----
             // Draw pipelines are kept in a D3D12 pipeline library saved as shader_cache/pipelines.bin, so a pipeline is
@@ -657,7 +669,7 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             // CB_RENDER_PATH=host: depth/stencil and multisampled draws go to host targets too (only formats and
             // states the host cannot do stay on the ROV), so a depth buffer is never compared both ways.
             bool hostAll_ = false;
-            uint64_t hostDraws_ = 0, rovDraws_ = 0;
+            uint64_t hostDraws_ = 0, rovDraws_ = 0, memoryExports_ = 0;
             // The sample -> EDRAM address mapping (msaa, pitch, bases) of the last ROV draw: ROV orders invocations of one
             // pixel only, so a draw that reaches the same EDRAM dwords through other pixels needs a UAV barrier first.
             std::array<uint32_t, 7> rovMapping_ = {};
@@ -675,6 +687,8 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             D3D12_CPU_DESCRIPTOR_HANDLE TargetView(const HostTarget& t) const;
             std::vector<uint8_t> PassShader(const std::string& source, const char* target, const char* name);
             uint64_t skippedDraws_ = 0; // draws skipped while their shaders compiled (async shaders)
+            uint64_t draws_ = 0;        // every draw, those included
+            bool HoldPicture();
             std::map<OutputMergerKey, std::vector<uint8_t>> outputMergerOnly_;
             std::map<TextureFetch, Texture> textures_;
             Texture placeholder_;
@@ -703,11 +717,19 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
             TextureReadback RecordTextureReadback(Texture& texture);
             std::vector<std::vector<uint8_t>> FinishTextureReadback(const TextureReadback& readback);
             void WriteTextureDumps();
+            // nullptr while it is being built (the draw is left out, as with a shader: AsyncShaders).
             ID3D12PipelineState* Pipeline(const PipelineKey& key, const std::vector<uint8_t>& vs, const std::vector<uint8_t>& ps);
+            ID3D12PipelineState* AddBuiltPipeline(const PipelineKey& key, const std::wstring& name, ComPtr<ID3D12PipelineState> pipeline, double ms);
             const std::vector<uint8_t>& OutputMergerOnlyShader(const OutputMergerKey& key);
             void Transition(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
             void UavBarrier(ID3D12Resource* resource);
             void SetMemoryState(D3D12_RESOURCE_STATES state);
+            // Memory export (shader_translator.h memoryExport): the vertex shader of a draw run once per vertex as a
+            // compute shader that writes guest memory.
+            void ExportMemory(const DrawPacket& draw, const Shader& vs, const TranslationOptions& vertexOptions);
+            ComPtr<ID3D12RootSignature> exportRootSignature_;
+            std::map<const HostShader*, ComPtr<ID3D12PipelineState>> exportPipelines_;
+            int MemoryExportTests();
             void Resolve();
             ID3D12PipelineState* ComputePipeline(const std::string& source, const char* name);
             // The renderer's own shaders made from keys (resolves, the resolve clear, host-target load / store passes,
@@ -1000,12 +1022,12 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
                 D3D12_FEATURE_DATA_D3D12_OPTIONS options = {};
                 if (SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options))))
                     stencilRefSupported_ = options.PSSpecifiedStencilRefSupported;
-                if (const char* path = std::getenv("CB_RENDER_PATH"); path && std::string(path) == "rov")
-                    hostTargetsEnabled_ = false;
-                else if (path && std::string(path) == "host")
-                    hostAll_ = true;
-                Log("GPU: render path: {} (SV_StencilRef {})", !hostTargetsEnabled_ ? "ROV output merger only (CB_RENDER_PATH=rov)"
-                    : hostAll_ ? "host render targets for everything they can do (CB_RENDER_PATH=host)"
+                const char* environment = std::getenv("CB_RENDER_PATH");
+                const std::string path = environment && *environment ? environment : Settings().renderPath;
+                hostTargetsEnabled_ = path != "rov";
+                hostAll_ = path == "host";
+                Log("GPU: render path: {} (SV_StencilRef {})", !hostTargetsEnabled_ ? "ROV output merger only (rov)"
+                    : hostAll_ ? "host render targets for everything they can do (host)"
                     : "host render targets, ROV for the rest", stencilRefSupported_ ? "supported" : "not supported");
             }
             OpenPipelineLibrary();
@@ -1143,7 +1165,9 @@ void main(point XeVertex v[1], inout TriangleStream<XeSpriteVertex> stream)
         {
             static const char* const kNames[kCategories] = { "draws", "resolves + target loads/stores", "untiles", "present" };
             std::string out = std::format("{} host-target draws, {} ROV draws; ", hostDraws_, rovDraws_);
-            hostDraws_ = rovDraws_ = 0;
+            if (memoryExports_)
+                out += std::format("{} memory exports; ", memoryExports_);
+            hostDraws_ = rovDraws_ = memoryExports_ = 0;
             for (int i = 0; i < kCategories; i++)
             {
                 const uint64_t ticks = categoryTicks_[i].exchange(0);
@@ -1951,6 +1975,15 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             auto it = pipelines_.find(key);
             if (it != pipelines_.end())
                 return it->second.Get();
+            if (const auto build = pipelineBuilds_.find(key); build != pipelineBuilds_.end())
+            {
+                if (build->second.result.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                    return nullptr;
+                const std::wstring name = std::move(build->second.name);
+                const auto [built, ms] = build->second.result.get();
+                pipelineBuilds_.erase(build);
+                return AddBuiltPipeline(key, name, built, ms);
+            }
             D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
             desc.pRootSignature = rootSignature_.Get();
             desc.VS = { vs.data(), vs.size() };
@@ -2043,6 +2076,8 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             desc.RasterizerState.CullMode = key.cull;
             desc.RasterizerState.FrontCounterClockwise = key.frontCounterClockwise;
             desc.RasterizerState.DepthClipEnable = key.depthClip;
+            desc.RasterizerState.DepthBias = key.depthBias;
+            desc.RasterizerState.SlopeScaledDepthBias = key.slopeScaledBias;
             // The ROV path's MSAA draws rasterize on a real 4x MSAA target (a dummy, nothing written) rather than with
             // ForcedSampleCount: under target-independent rasterization this GPU gave neighbouring triangles some of
             // the same samples near their shared edge (RTX 3060, 2026-10-19), so those samples were blended twice:
@@ -2085,6 +2120,11 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                                         key.stencilMasks, key.stripCut, key.tessellation,
                                         std::bit_cast<uint32_t>(key.tessFactor), 4 /* description layout version */ };
             mix(fields, sizeof(fields));
+            if (key.depthBias || key.slopeScaledBias != 0.0f)
+            {
+                mix(&key.depthBias, sizeof(key.depthBias));
+                mix(&key.slopeScaledBias, sizeof(key.slopeScaledBias));
+            }
             const std::wstring name = std::format(L"{:016X}", hash);
             const auto start = std::chrono::steady_clock::now();
             if (pipelineLibrary_ && SUCCEEDED(pipelineLibrary_->LoadGraphicsPipeline(name.c_str(), &desc, IID_PPV_ARGS(&pipeline))))
@@ -2094,15 +2134,32 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             }
             else
             {
-                pipeline.Reset();
-                CheckHr(device_->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pipeline)), "CreateGraphicsPipelineState");
-                pipelinesCreated_++;
-                pipelineCreateMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-                if (pipelineLibrary_ && SUCCEEDED(pipelineLibrary_->StorePipeline(name.c_str(), pipeline.Get())))
+                // (the description points at bytecode that stays where it is: the key names it by address)
+                auto build = [device = device_, desc] {
+                    const auto start = std::chrono::steady_clock::now();
+                    ComPtr<ID3D12PipelineState> built;
+                    CheckHr(device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&built)), "CreateGraphicsPipelineState");
+                    return std::pair(built, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+                };
+                if (AsyncShaders())
                 {
-                    pipelineLibraryDirty_ = true;
-                    pipelineLibrarySaved_ = std::chrono::steady_clock::now();
+                    pipelineBuilds_.emplace(key, PipelineBuild{ name, std::async(std::launch::async, build) });
+                    return nullptr;
                 }
+                const auto [built, ms] = build();
+                return AddBuiltPipeline(key, name, built, ms);
+            }
+            return pipelines_.emplace(key, pipeline).first->second.Get();
+        }
+
+        ID3D12PipelineState* Renderer::AddBuiltPipeline(const PipelineKey& key, const std::wstring& name, ComPtr<ID3D12PipelineState> pipeline, double ms)
+        {
+            pipelinesCreated_++;
+            pipelineCreateMs_ += ms;
+            if (pipelineLibrary_ && SUCCEEDED(pipelineLibrary_->StorePipeline(name.c_str(), pipeline.Get())))
+            {
+                pipelineLibraryDirty_ = true;
+                pipelineLibrarySaved_ = std::chrono::steady_clock::now();
             }
             return pipelines_.emplace(key, pipeline).first->second.Get();
         }
@@ -2400,9 +2457,10 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
         }
 
         // Whether host render targets can draw this exactly enough: one 8_8_8_8 colour target (or none) without an
-        // exponent bias, D3D-expressible blending, D24S8 depth/stencil without polygon offset and with the same
-        // stencil reference and masks for both faces. Everything else stays on the ROV output merger.
-        bool HostEligible(const OutputMergerKey& om, uint32_t stencilFront, uint32_t stencilBack, bool all)
+        // exponent bias, D3D-expressible blending, D24S8 depth/stencil with one polygon offset (`oneOffset`: the faces that
+        // are drawn have the same) and with the same stencil reference and masks for both faces. Everything else stays
+        // on the ROV output merger.
+        bool HostEligible(const OutputMergerKey& om, uint32_t stencilFront, uint32_t stencilBack, bool oneOffset, bool all)
         {
             for (uint32_t rt = 1; rt < 4; rt++)
                 if (om.colorFormat[rt] != kRtDisabled)
@@ -2426,7 +2484,7 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 return false;
             if (om.depthControl)
             {
-                if (om.depthFormat != 0 || om.polyOffsetFront || om.polyOffsetBack)
+                if (om.depthFormat != 0 || !oneOffset)
                     return false;
                 const bool twoSidedStencil = (om.depthControl & 1) && om.polygonal && ((om.depthControl >> 7) & 1);
                 if (twoSidedStencil && (stencilFront & 0xFFFFFF) != (stencilBack & 0xFFFFFF))
@@ -2462,11 +2520,30 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             for (const SkipDraws& skip : g_skipDraws)
                 if (SwapCount() + 1 == skip.frame && drawOfFrame_ >= skip.first && drawOfFrame_ <= skip.last)
                     return; // the frame being built is the one after `SwapCount()` swaps (draw_trace.cpp)
+            // tfetch3D of a constant that is not a volume reads a 2D texture (shader_translator.h volumeAs2D).
+            auto volumeAs2D = [&](const Shader& shader) {
+                uint32_t mask = 0;
+                for (uint32_t tf : shader.analysis.volumeFetchConstants)
+                    if ((Reg(0x4800 + tf * 6) & 3) != 2 || (((Reg(0x4800 + tf * 6 + 5) >> 9) & 3) != 2 &&
+                                                             !(((Reg(0x4800 + tf * 6 + 5) >> 9) & 3) == 1 && ((Reg(0x4800 + tf * 6 + 1) >> 10) & 1))))
+                        mask |= 1u << tf;
+                return mask;
+            };
+            // What the vertex shader writes to memory, whether or not anything is rasterized (export mode 7 is a draw for
+            // its memory exports alone).
+            if (vs && vs->analysis.memoryExport)
+            {
+                TranslationOptions exportOptions;
+                exportOptions.registerCount = (Reg(0x2180) & 0x3F) + 1;
+                exportOptions.volumeAs2D = volumeAs2D(*vs);
+                ExportMemory(draw, *vs, exportOptions);
+            }
             if (mode != 4 && mode != 5)
                 return; // nothing is rasterized (01b §1)
             const uint32_t surfaceInfo = Reg(0x2000), pitch = surfaceInfo & 0x3FFF, msaa = (surfaceInfo >> 16) & 3;
             if (pitch == 0)
                 return;
+            draws_++;
             if (msaa == 3)
             {
                 Unsupported("RB_SURFACE_INFO MsaaSamples 3 is undefined ({:08X}); the draw is left out", surfaceInfo);
@@ -2486,12 +2563,8 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 Unsupported("a draw without a vertex shader is left out");
                 return;
             }
-            if (vs->analysis.memoryExport || (ps && ps->analysis.memoryExport))
-            {
-                Unsupported("memory export (eA/eM) (vertex shader {}, pixel shader {}); the draw is left out",
-                    vs->analysis.memoryExport, ps && ps->analysis.memoryExport);
-                return;
-            }
+            if (mode == 4 && ps && ps->analysis.memoryExport)
+                Unsupported("memory export (eA/eM) from pixel shader {:016X}; drawn, but what it writes to memory is left out", ps->hash);
 
             // Primitive type -> host topology (01b §6.1). Index positions (0..count-1) are what the host draws; the
             // vertex shader turns a position into the guest index (xe_vertex_index).
@@ -2717,14 +2790,6 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             TranslationOptions vsOptions;
             vsOptions.registerCount = (program & 0x3F) + 1;
             vsOptions.domain = tessellated ? 1 : 0;
-            // tfetch3D of a constant that is not a volume reads a 2D texture (shader_translator.h volumeAs2D).
-            auto volumeAs2D = [&](const Shader& shader) {
-                uint32_t mask = 0;
-                for (uint32_t tf : shader.analysis.volumeFetchConstants)
-                    if ((Reg(0x4800 + tf * 6) & 3) != 2 || ((Reg(0x4800 + tf * 6 + 5) >> 9) & 3) != 2)
-                        mask |= 1u << tf;
-                return mask;
-            };
             vsOptions.volumeAs2D = volumeAs2D(*vs);
             const HostShader* hostVsReady = TryCompiledShader(*vs, vsOptions);
             if (!hostVsReady)
@@ -2857,7 +2922,17 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             const uint32_t rows = (uint32_t(std::max(drawBottom, 1)) + TileHeight(msaa) - 1) / TileHeight(msaa);
             const uint32_t colorBase0 = Reg(kColorInfo[0]) & 0x7FF, depthBase0 = Reg(0x2002) & 0x7FF;
             const bool colorOn = om.colorFormat[0] != kRtDisabled;
-            bool host = hostTargetsEnabled_ && HostEligible(om, Reg(0x210D), Reg(0x210C), hostAll_);
+            // The polygon offset of the faces that are drawn (scale in 1/16 of a pixel's slope, offset), where it is one.
+            std::array<float, 2> offset = {};
+            bool oneOffset = true;
+            if (om.polyOffsetFront || om.polyOffsetBack)
+            {
+                const std::array<float, 2> front = om.polyOffsetFront ? std::array{ RegFloat(0x2380), RegFloat(0x2381) } : std::array{ 0.0f, 0.0f };
+                const std::array<float, 2> back = om.polyOffsetBack ? std::array{ RegFloat(0x2382), RegFloat(0x2383) } : std::array{ 0.0f, 0.0f };
+                offset = cullFront ? back : front;
+                oneOffset = polygonal && (cullFront || cullBack || front == back) && !om.shaderDepth && std::fabs(offset[1]) < 1.0f;
+            }
+            bool host = hostTargetsEnabled_ && HostEligible(om, Reg(0x210D), Reg(0x210C), oneOffset, hostAll_);
             const char* rovReason = !hostTargetsEnabled_ ? "rov only" : host ? "" : "state or format";
             // Multisampled draws stay on the ROV output merger: the host targets' depth under MSAA does not match the
             // samples the ROV draws leave in EDRAM (the boot animation's X, depth-tested and blended at 4x, came out
@@ -3058,9 +3133,19 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 pipelineKey.blend = colorOn ? om.blendControl[0] : 0;
                 pipelineKey.colorMask = colorOn ? om.colorMask[0] : 0;
                 pipelineKey.depthControl = om.depthControl;
+                if (depthTarget)
+                {
+                    pipelineKey.depthBias = int32_t(std::lround(offset[1] * 16777215.0f));
+                    pipelineKey.slopeScaledBias = offset[0] / 16.0f;
+                }
                 pipelineKey.stencilMasks = ((output.stencilFront >> 8) & 0xFF) | (((output.stencilFront >> 16) & 0xFF) << 8);
             }
             ID3D12PipelineState* pipeline = Pipeline(pipelineKey, hostVs.bytecode, *psBytecode);
+            if (!pipeline)
+            {
+                skippedDraws_++;
+                return; // the driver is still building it
+            }
             const D3D12_CPU_DESCRIPTOR_HANDLE msaaDummyView =
                 !host && pipelineKey.forcedSamples ? MsaaDummy(uint32_t(right), uint32_t(std::max(drawBottom, 1))) : D3D12_CPU_DESCRIPTOR_HANDLE{};
 
@@ -3259,6 +3344,127 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             prewarming_ = false;
             Log("GPU: {} helper pipeline(s) prepared in {} ms", built,
                 std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+        }
+
+        // ---- Memory export (shader_translator.cpp kMemoryExportHlsl) --------------------------------------------
+
+        void Renderer::ExportMemory(const DrawPacket& draw, const Shader& vs, const TranslationOptions& vertexOptions)
+        {
+            const uint32_t count = draw.initiator >> 16, source = (draw.initiator >> 6) & 3;
+            if (count == 0)
+                return;
+            if ((Reg(0x2284) & 3) == 1)
+            {
+                Unsupported("memory export from a tessellated vertex shader ({:016X}); what it writes is left out", vs.hash);
+                return;
+            }
+            TranslationOptions options = vertexOptions;
+            options.domain = 0;
+            options.memoryExport = true;
+            // Compiled at once: a draw that is skipped is drawn in the next frame, an export may be made only once.
+            const HostShader& host = CompiledShader(vs, options);
+            if (host.bytecode.empty())
+                return; // it did not translate or compile (logged by gpu::Unsupported)
+            if (!exportRootSignature_)
+            {
+                // The vertex shader's constants b0-b3, guest memory u0 (the copy the GPU reads) and u1 (the guest's own
+                // pages), its textures and samplers.
+                D3D12_DESCRIPTOR_RANGE textures = { D3D12_DESCRIPTOR_RANGE_TYPE_SRV, kTableSize, 0, 1, 0 };
+                D3D12_DESCRIPTOR_RANGE samplers = { D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, kTableSize, 0, 0, 0 };
+                D3D12_ROOT_PARAMETER params[8] = {};
+                for (UINT i = 0; i < 6; i++)
+                {
+                    params[i].ParameterType = i < 4 ? D3D12_ROOT_PARAMETER_TYPE_CBV : D3D12_ROOT_PARAMETER_TYPE_UAV;
+                    params[i].Descriptor.ShaderRegister = i < 4 ? i : i - 4;
+                }
+                params[6].ParameterType = params[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+                params[6].DescriptorTable = { 1, &textures };
+                params[7].DescriptorTable = { 1, &samplers };
+                D3D12_ROOT_SIGNATURE_DESC desc = { 8, params };
+                ComPtr<ID3DBlob> blob, error;
+                if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error)))
+                    Fatal("GPU: export root signature: {}", error ? static_cast<const char*>(error->GetBufferPointer()) : "?");
+                CheckHr(device_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                                                     IID_PPV_ARGS(&exportRootSignature_)), "CreateRootSignature (memory export)");
+            }
+            ComPtr<ID3D12PipelineState>& pipeline = exportPipelines_[&host];
+            if (!pipeline)
+            {
+                D3D12_COMPUTE_PIPELINE_STATE_DESC desc = {};
+                desc.pRootSignature = exportRootSignature_.Get();
+                desc.CS = { host.bytecode.data(), host.bytecode.size() };
+                CheckHr(device_->CreateComputePipelineState(&desc, IID_PPV_ARGS(&pipeline)),
+                        "CreateComputePipelineState (memory export)");
+            }
+
+            // The system constants the vertex half of a program reads (as in Draw).
+            XeSystemConstants system = {};
+            system.flags = (Reg(0x2206) >> 8) & 7;
+            system.vertexIndexOffset = Reg(0x2102) & 0xFFFFFF;
+            system.minVertexIndex = Reg(0x2101) & 0xFFFFFF;
+            system.maxVertexIndex = Reg(0x2100) & 0xFFFFFF;
+            if (source == 0)
+            {
+                const bool index32 = (draw.initiator >> 11) & 1;
+                system.indexAddress = (draw.dmaBase & 0x1FFFFFFF) & ~(index32 ? 3u : 1u);
+                system.indexFormat = index32 ? 2 : 1;
+                system.indexEndian = draw.dmaSize >> 30;
+            }
+            system.pad0 = count;
+            system.vsConstantBase = Reg(0x2307) & 0x1FF;
+            system.vsConstantCount = ((Reg(0x2307) >> 12) & 0x1FF) + 1;
+
+            if (srvNext_ + kTableSize * (1 + 6 * kTextureMaxLevels) + 64 > kSrvHeapSize || samplerNext_ + kTableSize > kSamplerHeapSize)
+                Sync(SyncReason::kDescriptors);
+            BeginRecording();
+            GpuScope scope(*this, 0);
+            for (uint32_t vf : vs.analysis.vertexFetchConstants)
+            {
+                const uint32_t d0 = Reg(0x4800 + vf * 2), d1 = Reg(0x4800 + vf * 2 + 1);
+                if ((d0 & 3) == 3)
+                    EnsureResident(d0 & 0xFFFFFFFC, ((d1 >> 2) & 0xFFFFFF) * 4);
+            }
+            if (source == 0)
+                EnsureResident(system.indexAddress, count * (system.indexFormat == 2 ? 4 : 2));
+            const D3D12_GPU_DESCRIPTOR_HANDLE textures = TextureTable(host), samplers = SamplerTable(host);
+            // Not in step with work recorded before it that reads or writes the same memory: the states' barriers.
+            SetMemoryState(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            if (g_localMemory)
+                SetSystemState(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            list_->SetComputeRootSignature(exportRootSignature_.Get());
+            list_->SetPipelineState(pipeline.Get());
+            list_->SetComputeRootConstantBufferView(0, UploadData(&system, sizeof(system)));
+            list_->SetComputeRootConstantBufferView(1, UploadConstants(ConstantBlock::kFloat, 0x4000, 512 * 4));
+            list_->SetComputeRootConstantBufferView(2, UploadConstants(ConstantBlock::kBoolLoop, 0x4900, 40));
+            list_->SetComputeRootConstantBufferView(3, UploadConstants(ConstantBlock::kFetch, 0x4800, 192));
+            list_->SetComputeRootUnorderedAccessView(4, memory_->GetGPUVirtualAddress());
+            list_->SetComputeRootUnorderedAccessView(5, memorySystem_->GetGPUVirtualAddress());
+            list_->SetComputeRootDescriptorTable(6, textures);
+            list_->SetComputeRootDescriptorTable(7, samplers);
+            list_->Dispatch((count + 63) / 64, 1, 1);
+            memoryExports_++;
+
+            // What it may have written, as after a resolve: the textures there are untiled again at their next use. The
+            // stream constants give the whole buffer each time, not the part that was written.
+            for (uint32_t stream : vs.analysis.exportStreams)
+            {
+                uint32_t start = 0, end = guest::kPhysicalSize;
+                if (stream != ucode::Analysis::kUnknownStream)
+                {
+                    const uint32_t at = 0x4000 + ((system.vsConstantBase + stream) & 0x1FF) * 4;
+                    const uint32_t bytes = MemoryExportElementBytes((Reg(at + 2) >> 8) & 0x3F);
+                    start = (Reg(at) & 0x07FFFFFF) << 2;
+                    end = uint32_t(std::min<uint64_t>(guest::kPhysicalSize, start + uint64_t(Reg(at + 3) & 0x7FFFFF) * bytes));
+                }
+                if (start >= end)
+                    continue;
+                LogOnce(std::format("memory export: vertex shader {:016X} writes {:08X}-{:08X}", vs.hash, start, end));
+                pendingResolves_.emplace_back(start, end);
+                for (auto& [k, texture] : textures_)
+                    for (const auto& [s, e] : texture.layout.extents)
+                        if (s < end && start < e)
+                            texture.dirty = true;
+            }
         }
 
         // ---- Resolves (resolve.h) -------------------------------------------------------------------------------
@@ -3689,6 +3895,47 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
             return out.index;
         }
 
+        // A new scene seen for the first time: when most of a frame was left out because its shaders are still compiling, the
+        // window keeps the picture it has and the title waits for the compiles, instead of a black scene that fills in. At
+        // most 8 s of waiting, which come back at a twentieth of the time that passes. When a few draws are left out, a new object in a
+        // scene, the window keeps its picture too, for half a second at most, and the title goes on: its sound and its clock do not
+        // drift apart, and the object is there when the picture moves again instead of black.
+        bool Renderer::HoldPicture()
+        {
+            using Clock = std::chrono::steady_clock;
+            constexpr double kMostMs = 8000;
+            static uint64_t lastDraws = 0, lastSkipped = 0;
+            static double budget = kMostMs;
+            static Clock::time_point last = Clock::now();
+            static std::optional<Clock::time_point> heldSince; // (until a whole picture comes)
+            constexpr double kMostMsForFew = 500;
+            const uint64_t draws = draws_ - std::exchange(lastDraws, draws_);
+            const uint64_t skipped = skippedDraws_ - std::exchange(lastSkipped, skippedDraws_);
+            const auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+            budget = std::min(budget + ms(Clock::now() - std::exchange(last, Clock::now())) / 20, kMostMs);
+            if (skipped == 0)
+                heldSince.reset();
+            if (draws < 20 || skipped == 0)
+                return false;
+            if (skipped * 2 <= draws || budget < 100)
+            {
+                if (!heldSince)
+                {
+                    heldSince = last;
+                    LogOnce(std::format("the picture stays while a new object's shaders are compiled ({} of {} draws)", skipped, draws));
+                }
+                return ms(last - *heldSince) < kMostMsForFew;
+            }
+            const Clock::time_point start = Clock::now();
+            WaitForMostShaders(uint32_t(budget));
+            last = Clock::now();
+            const double waited = ms(last - start);
+            budget -= std::max(waited, 1.0);
+            Log("GPU: frame {}: {} of {} draws were waiting for their shaders; the last picture stays, {:.0f} ms", frame_, skipped,
+                draws, waited);
+            return true;
+        }
+
         void Renderer::Swap(uint64_t frame, uint32_t frontBuffer, uint32_t width, uint32_t height,
                             const GuestOverlay& overlay)
         {
@@ -3724,6 +3971,8 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 xui::AdvanceOverlay(VblankCount());
                 return;
             }
+            if (!dumpPresent && HoldPicture())
+                return;
             std::vector<uint32_t> pixels;
             Present(constants, dumpPresent ? &pixels : nullptr);
             if (!dumpPresent)
@@ -3800,9 +4049,159 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
         // Real COPY draws through Draw/Resolve on a fresh renderer: a colour resolve with colour and depth clears, a
         // second resolve of the cleared surface, a depth resolve, and a tiled texture that is uploaded before a
         // resolve overwrites it in the same frame and must be uploaded again with the new data.
+        // Memory export: a vertex shader that writes two elements a vertex, drawn with export mode 7, against the bytes
+        // the format, number type, swap and endian mode give; past the stream's count nothing may be written.
+        int Renderer::MemoryExportTests()
+        {
+            constexpr uint32_t kDest = 0x00700000, kBytes = 512, kVertices = 7, kCount = 2 * kVertices - 1;
+            auto mad = [](uint32_t dest, uint32_t scale, uint32_t add) {
+                // mad <dest>, r0.xxxx, c[scale], c[add], with no scalar half (retain_prev)
+                return std::array<uint32_t, 3>{ dest | 1u << 15 | 0xFu << 16 | 50u << 26, 0x6Cu << 16, 11u << 24 | 1u << 31 | scale << 8 | add };
+            };
+            auto exec = [](uint32_t op, uint32_t address, uint32_t count) { return uint64_t(op) << 44 | count << 12 | address; };
+            const uint64_t alloc = uint64_t(12) << 44 | uint64_t(3) << 41 | 1;
+            const uint64_t flow[4] = { alloc, exec(1, 2, 2), alloc, exec(2, 4, 2) };
+            Shader shader;
+            shader.stage = ucode::Stage::kVertex;
+            shader.hash = 0x4D454D4558504F52ull;
+            for (uint32_t pair = 0; pair < 2; pair++)
+            {
+                const uint64_t a = flow[pair * 2], b = flow[pair * 2 + 1];
+                shader.words.insert(shader.words.end(), { uint32_t(a), uint32_t(a >> 32) | uint32_t(b << 16), uint32_t(b >> 16) });
+            }
+            // eA = index * (0, 2, 0, 0) + stream; eM0 = index * c3 + c4; then eA again and eM1 = index * c3 + c5.
+            for (const auto& instruction : { mad(32, 1, 2), mad(33, 3, 4), mad(32, 1, 2), mad(34, 3, 5) })
+                shader.words.insert(shader.words.end(), instruction.begin(), instruction.end());
+            shader.disassembly = ucode::Disassemble(shader.stage, shader.words, shader.analysis);
+            if (!shader.analysis.errors.empty() || shader.analysis.exportStreams != std::vector<uint32_t>{ 2 })
+            {
+                Log("Memory export test: FAILED: the program is not read as meant\n{}", shader.disassembly);
+                return 1;
+            }
+
+            struct Case { uint32_t format, number, endian, swap; };
+            const Case cases[] = { { 38, 7, 2, 0 }, { 38, 7, 5, 0 }, { 37, 7, 4, 0 }, { 36, 7, 2, 1 }, { 32, 7, 1, 0 }, { 31, 7, 3, 0 },
+                                   { 30, 7, 1, 0 }, { 26, 2, 1, 0 }, { 26, 1, 5, 0 }, { 25, 3, 2, 0 }, { 24, 3, 1, 0 }, { 6, 0, 2, 1 },
+                                   { 6, 1, 4, 0 }, { 14, 2, 0, 0 }, { 7, 0, 2, 0 }, { 16, 0, 2, 0 }, { 17, 1, 2, 0 }, { 10, 0, 1, 0 },
+                                   { 2, 0, 2, 0 }, { 2, 0, 0, 0 }, { 4, 0, 1, 0 }, { 5, 0, 1, 0 }, { 3, 0, 1, 0 }, { 15, 0, 1, 0 } };
+            auto setFloat = [](uint32_t reg, float v) { SetRegister(reg, std::bit_cast<uint32_t>(v)); };
+            uint8_t* physical = guest::g_memory.Translate(guest::kPhysicalWindow64k);
+            int failures = 0;
+            for (const Case& c : cases)
+            {
+                const bool integer = c.number == 2 || c.number == 3;
+                float step[4] = { 0.11f, -0.13f, 0.27f, 0.21f }, first[2][4] = { { 0.1f, 0.35f, -0.4f, 0.0f }, { 0.55f, 1.4f, 0.02f, -0.3f } };
+                if (integer)
+                    for (uint32_t i = 0; i < 4; i++)
+                    {
+                        step[i] *= 90.0f;
+                        first[0][i] *= 1000.0f;
+                        first[1][i] *= 70000.0f;
+                    }
+                for (uint32_t i = 0; i < 4; i++)
+                {
+                    setFloat(0x4004 + i, i == 1 ? 2.0f : 0.0f);
+                    setFloat(0x400C + i, step[i]);
+                    setFloat(0x4010 + i, first[0][i]);
+                    setFloat(0x4014 + i, first[1][i]);
+                }
+                SetRegister(0x4008, 0x40000000u | kDest >> 2);
+                SetRegister(0x4009, 0x4B000000u);
+                SetRegister(0x400A, 0x4B000000u | c.swap << 19 | c.number << 16 | c.format << 8 | c.endian);
+                SetRegister(0x400B, 0x4B000000u | kCount);
+                SetRegister(0x2307, 0xFFu << 12);
+                SetRegister(0x2180, 7u << 24 | 1);
+                SetRegister(0x2208, 4);
+                SetRegister(0x2284, 0);
+                SetRegister(0x2100, 0xFFFFFF);
+                SetRegister(0x2101, 0);
+                SetRegister(0x2102, 0);
+                std::memset(physical + kDest, 0xCD, kBytes);
+                Draw({ 0x36, 0, kVertices << 16 | 2u << 6 | 1u, 0, 0, false }, &shader, nullptr);
+                Sync();
+
+                std::vector<uint8_t> expected(kBytes, 0xCD);
+                const uint32_t bytes = MemoryExportElementBytes(c.format);
+                static constexpr uint32_t kSwizzle[] = { 0, 1, 3, 2, 7, 15 }; // which byte of its group a byte goes to
+                for (uint32_t element = 0; element < kCount; element++)
+                {
+                    float v[4];
+                    for (uint32_t i = 0; i < 4; i++)
+                        v[i] = std::fma(float(element / 2), step[i], first[element & 1][i]);
+                    if (c.swap)
+                        std::swap(v[0], v[2]);
+                    unsigned __int128 bits = 0;
+                    uint32_t at = 0;
+                    auto put = [&](uint32_t value, uint32_t width) { bits |= (unsigned __int128)(value) << at; at += width; };
+                    auto fixed = [&](float value, uint32_t width) {
+                        const double top = double((1ull << (c.number & 1 ? width - 1 : width)) - 1);
+                        const double low = c.number == 1 ? -top : c.number == 3 ? -top - 1 : 0;
+                        const int64_t n = std::llround(std::clamp(double(integer ? value : float(value * float(top))), low, top));
+                        put(uint32_t(n) & uint32_t((1ull << width) - 1), width);
+                    };
+                    auto half = [&](float value) {
+                        // The nearest of all half values, by search (ties do not occur with these numbers).
+                        uint32_t best = 0;
+                        double distance = 1e30;
+                        for (uint32_t h = 0; h < 0x8000; h++)
+                        {
+                            const double m = (h >> 10) ? std::ldexp(double(0x400 | (h & 0x3FF)), int(h >> 10) - 25) : std::ldexp(double(h), -24);
+                            if (const double d = std::fabs(m - std::fabs(double(value))); d < distance)
+                                distance = d, best = h;
+                        }
+                        put(best | (value < 0 ? 0x8000u : 0), 16);
+                    };
+                    switch (c.format)
+                    {
+                    case 38: case 37: case 36:
+                        for (uint32_t i = 0; i < bytes / 4; i++)
+                            put(std::bit_cast<uint32_t>(v[i]), 32);
+                        break;
+                    case 32: case 31: case 30:
+                        for (uint32_t i = 0; i < bytes / 2; i++)
+                            half(v[i]);
+                        break;
+                    case 26: case 25: case 24:
+                        for (uint32_t i = 0; i < bytes / 2; i++)
+                            fixed(v[i], 16);
+                        break;
+                    default:
+                    {
+                        static const std::map<uint32_t, std::array<uint32_t, 4>> widths = {
+                            { 6, { 8, 8, 8, 8 } }, { 14, { 8, 8, 8, 8 } }, { 7, { 10, 10, 10, 2 } }, { 16, { 11, 11, 10, 0 } },
+                            { 17, { 10, 11, 11, 0 } }, { 10, { 8, 8, 0, 0 } }, { 2, { 8, 0, 0, 0 } }, { 4, { 5, 6, 5, 0 } },
+                            { 5, { 5, 5, 6, 0 } }, { 3, { 5, 5, 5, 1 } }, { 15, { 4, 4, 4, 4 } } };
+                        for (uint32_t i = 0; i < 4; i++)
+                            if (const uint32_t width = widths.at(c.format)[i])
+                                fixed(v[i], width);
+                    }
+                    }
+                    for (uint32_t b = 0; b < bytes; b++)
+                        expected[(element * bytes + b) ^ kSwizzle[c.endian]] = uint8_t(bits >> (8 * b));
+                }
+                // A last bit of a float is the multiply-add's rounding (one or two steps), not the export's.
+                uint32_t wrong = 0, where = 0;
+                for (uint32_t i = 0; i < kBytes; i++)
+                {
+                    const uint8_t got = physical[kDest + i];
+                    const bool lowest = c.format >= 30 && ((i ^ kSwizzle[c.endian]) & (c.format >= 36 ? 3 : 1)) == 0;
+                    if (got != expected[i] && !(lowest && std::abs(int(got) - int(expected[i])) <= 1) && !wrong++)
+                        where = i;
+                }
+                if (wrong)
+                {
+                    failures++;
+                    Log("Memory export test: FAILED: format {} number {} endian {} swap {}: {} bytes differ, first at {}: {:02X}, not {:02X}",
+                        c.format, c.number, c.endian, c.swap, wrong, where, physical[kDest + where], expected[where]);
+                }
+            }
+            Log("Memory export test: {} formats, {} failures", std::size(cases), failures);
+            return failures;
+        }
+
         int Renderer::SelfTest()
         {
-            int failures = 0;
+            int failures = MemoryExportTests();
             auto check = [&](bool ok, const std::string& what) {
                 if (!ok)
                 {
@@ -4352,17 +4751,20 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                 {
                     uint32_t format, width, height, depth;
                     bool tiled;
+                    bool stacked = false; // slices of their own, each tiled in 2D and aligned to 4 KB
                 };
                 const VolumeCase cases[] = { { 6, 32, 32, 4, true }, { 6, 40, 36, 6, true }, { 2, 70, 20, 5, true },
                                              { 10, 33, 17, 3, true }, { 6, 16, 16, 16, true }, { 6, 20, 12, 7, false },
-                                             { 10, 64, 8, 4, false } };
+                                             { 10, 64, 8, 4, false }, { 6, 16, 16, 16, true, true },
+                                             { 6, 70, 40, 5, true, true }, { 6, 40, 12, 3, false, true } };
                 uint32_t volumes = 0, bad = 0;
                 for (const VolumeCase& c : cases)
                 {
                     const uint32_t bytes = TextureBytesPerTexel(c.format), bytesLog2 = std::countr_zero(bytes);
                     const uint32_t pitch = (c.width + 31) / 32 * 32, rows = (c.height + 31) / 32 * 32;
                     const uint32_t slices = (c.depth + 3) / 4 * 4;
-                    const uint32_t total = pitch * rows * slices * bytes;
+                    const uint32_t sliceBytes = (pitch * rows * bytes + 4095) / 4096 * 4096;
+                    const uint32_t total = c.stacked ? sliceBytes * c.depth : pitch * rows * slices * bytes;
                     std::memset(physical + kArea, 0xCD, total);
                     std::vector<uint8_t> source(size_t(c.width) * c.height * c.depth * bytes);
                     for (uint8_t& b : source)
@@ -4371,18 +4773,26 @@ XeControlPoint main(InputPatch<XeControlPoint, 4> corners, uint i : SV_OutputCon
                         for (uint32_t y = 0; y < c.height; y++)
                             for (uint32_t x = 0; x < c.width; x++)
                             {
-                                const uint32_t offset = c.tiled ? ReferenceVolumeOffset(x, y, z, pitch, c.height, bytesLog2)
+                                const uint32_t offset = c.stacked
+                                    ? z * sliceBytes + (c.tiled ? TiledOffset2D(x, y, pitch / 32, bytesLog2) : (y * pitch + x) * bytes)
+                                                                : c.tiled ? ReferenceVolumeOffset(x, y, z, pitch, c.height, bytesLog2)
                                                                 : ((z * rows + y) * pitch + x) * bytes;
                                 std::memcpy(physical + kArea + offset, source.data() + ((size_t(z) * c.height + y) * c.width + x) * bytes, bytes);
                             }
                     uint32_t d[6];
                     d[0] = 2u | (pitch / 32) << 22 | (c.tiled ? 1u : 0u) << 31;
                     d[1] = c.format | (kArea >> 12) << 12;
-                    d[2] = (c.width - 1) | (c.height - 1) << 11 | (c.depth - 1) << 22;
+                    d[2] = c.stacked ? (c.width - 1) | (c.height - 1) << 13 | (c.depth - 1) << 26
+                                     : (c.width - 1) | (c.height - 1) << 11 | (c.depth - 1) << 22;
                     d[3] = (0u | 1u << 3 | 2u << 6 | 3u << 9) << 1;
                     d[4] = 0;
                     d[5] = 2u << 9;   // dimension 2: 3D
-                    const std::string what = std::format("volume {} {}x{}x{} {}", TextureFormatName(c.format), c.width, c.height, c.depth,
+                    if (c.stacked)
+                    {
+                        d[1] |= 1u << 10;
+                        d[5] = 1u << 9;
+                    }
+                    const std::string what = std::format("{} {} {}x{}x{} {}", c.stacked ? "stack" : "volume", TextureFormatName(c.format), c.width, c.height, c.depth,
                                                          c.tiled ? "tiled" : "linear");
                     TextureFetch fetch;
                     const std::string problem = DecodeTextureFetch(d, fetch);

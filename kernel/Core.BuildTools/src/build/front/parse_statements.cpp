@@ -53,6 +53,8 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
     FunctionDeclaration* const before = std::exchange(function_, f);
     auto switches = std::exchange(switches_, {});
     auto labels = std::exchange(labels_, {});
+    auto variables = std::exchange(variables_, {});
+    const Warnings::Returns returns = std::exchange(returns_, {});
     const int blocks = std::exchange(blocks_, 0);
     const int loops = std::exchange(loops_, 0), breaks = std::exchange(breaks_, 0), tries = std::exchange(tries_, 0);
     // Whether it calls _alloca.
@@ -67,6 +69,7 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
     {
         const InScope in(*this, scope);
         if (cpp_ != nullptr) cpp_->before_body(*this, f);
+        f->options.treatments = unit_.diagnostics.treatments_ahead();       // (what is said of its code follows those that hold at its brace)
         if (at(Mark::LeftBrace)) f->body = parse_compound(scope);
         else expect(Mark::LeftBrace);
     }
@@ -76,13 +79,18 @@ void Parser::parse_function_body(FunctionDeclaration* f) {
     }
     if (f->body != nullptr) {
         f->end = f->body->end;
-        Warnings(unit_).of_parameters(*f, f->end);
+        std::vector<const LabelDeclaration*> in_order;
+        for (const auto& [name, label] : labels_) in_order.push_back(label);
+        std::ranges::sort(in_order, {}, [](const LabelDeclaration* l) { return std::pair(l->at.line, l->at.column); });
+        for (const LabelDeclaration* const l : in_order)
+            if (!l->is_defined) unit_.diagnostics.error(l->at, 2094, "label '" + *l->name + "' was undefined");
+        Warnings(unit_).of_end(*f, in_order, variables_, returns_);
     }
-    for (const auto& [name, label] : labels_)
-        if (!label->is_defined) unit_.diagnostics.error(label->at, 2094, "label '" + *name + "' was undefined");
     function_ = before;
     switches_ = std::move(switches);
     labels_ = std::move(labels);
+    variables_ = std::move(variables);
+    returns_ = returns;
     blocks_ = blocks;
     loops_ = loops;
     breaks_ = breaks;
@@ -108,7 +116,10 @@ CompoundStatement* Parser::parse_compound(Scope* scope) {
 Statement* Parser::parse_declaration_statement() {
     auto* out = make<DeclarationStatement>(peek().at);
     const Specifiers s = parse_specifiers();
-    if (accept(Mark::Semicolon)) return out;
+    if (at(Mark::Semicolon)) {
+        Warnings(unit_).of_empty_declaration(s.type, s.defined, take().at);
+        return out;
+    }
     do {
         const Declarator d = parse_declarator(s, DeclaratorUse::Named);
         Declaration* const made = declare(s, d);
@@ -120,6 +131,8 @@ Statement* Parser::parse_declaration_statement() {
         if (auto* v = as<VariableDeclaration>(made)) {
             if (cpp_ == nullptr || !cpp_->initialize(*this, v))
                 if (accept(Mark::Assign)) parse_initializer_of(v);
+            if (cpp_ == nullptr) Warnings(unit_).of_constant(*v);
+            if (v->is_local && v->storage != Storage::Static && v->storage != Storage::Extern) variables_.push_back(v);
             if (v->is_local && unit_.types.size_of(v->type) == 0 && !v->type->is_error() && !v->type->is_dependent()) unit_.diagnostics.error(v->at, 2133, "'" + *v->name + "' : unknown size");
         }
     } while (accept(Mark::Comma));
@@ -133,6 +146,13 @@ Expression* Parser::parse_test(bool jumps_when) {
     expect(Mark::RightParenthesis);
     numbered(labels_of(e, jumps_when));
     return e;
+}
+
+// What stands behind a label: there must be something.
+Statement* Parser::labelled() {
+    if (!at(Mark::RightBrace)) return parse_statement();
+    expect(Mark::Semicolon);
+    return make<Statement>(peek().at, StatementKind::Empty);
 }
 
 Statement* Parser::parse_label_or_case() {
@@ -158,7 +178,7 @@ Statement* Parser::parse_label_or_case() {
             }
             around->cases.push_back(c);
         }
-        c->body = at(Mark::RightBrace) ? make<Statement>(peek().at, StatementKind::Empty) : parse_statement();
+        c->body = labelled();
         return c;
     }
     const Token name = take();
@@ -174,7 +194,7 @@ Statement* Parser::parse_label_or_case() {
     label->is_defined = true;
     auto* l = make<LabelStatement>(position);
     l->label = label;
-    l->body = at(Mark::RightBrace) ? make<Statement>(peek().at, StatementKind::Empty) : parse_statement();
+    l->body = labelled();
     return l;
 }
 
@@ -309,6 +329,7 @@ Statement* Parser::parse_statement_alone() {
         s->body = parse_body();
         --breaks_;
         switches_.pop_back();
+        if (unit_.target.is_cpp() && s->cases.size() == 1 && s->cases[0]->kind == StatementKind::Default) unit_.diagnostics.warning(s->body->end, 4065, 3, "switch statement contains 'default' but no 'case' labels");
         return s;
     }
     case Word::Break: case Word::Continue: {
@@ -341,7 +362,11 @@ Statement* Parser::parse_statement_alone() {
         next();
         auto* s = make<ReturnStatement>(t.at);
         const QualifiedType result = function_->function_type()->result;
-        if (!at(Mark::Semicolon)) {
+        returns_.any = true;
+        if (at(Mark::Semicolon)) {
+            if (!result->is_void() && !result->is_error() && function_->special != SpecialMember::Constructor && function_->special != SpecialMember::Destructor) warn_of.of_empty_return(*function_, t.at);
+        } else {
+            returns_.with_value = true;
             Expression* const e = parse_expression();
             const bool gives_nothing = !unit_.target.is_cpp() && e->type->is_void();
             if (result->is_void() || gives_nothing) {
@@ -471,6 +496,7 @@ AssemblyLine Parser::line_of_assembly(const std::string& text, Position at) {
 
 Statement* Parser::parse_assembly() {
     auto* out = make<AssemblyStatement>(peek().at);
+    returns_.has_assembly = true;
     next();
     int braces = accept(Mark::LeftBrace) ? 1 : 0;
     const bool is_block = braces != 0;
@@ -500,7 +526,7 @@ Statement* Parser::parse_assembly() {
             next();
             LabelDeclaration* const label = label_of_assembly(t);
             if (label->is_defined) unit_.diagnostics.error(t.at, 2045, "'" + *t.text + "' : label redefined");
-            label->is_defined = true;
+            label->is_defined = label->is_used = true;
             if (out->lines.back().label != nullptr) out->lines.emplace_back().at = t.at;
             out->lines.back().label = label;
             continue;

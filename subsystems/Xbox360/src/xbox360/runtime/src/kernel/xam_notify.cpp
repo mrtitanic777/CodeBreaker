@@ -138,7 +138,7 @@ namespace
         {
             g_liveStartupSent = true;
             Enqueue(event, listener, kXnLiveConnectionChanged, kOnlineLogonDisconnected);
-            Enqueue(event, listener, kXnLiveLinkStateChanged, 0);
+            Enqueue(event, listener, kXnLiveLinkStateChanged, kernel::NetworkConnected() ? 1 : 0);
         }
         if (!g_xmpStartupSent && (mask & kNotifyXmp))
         {

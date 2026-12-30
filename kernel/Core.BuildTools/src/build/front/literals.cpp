@@ -1,6 +1,7 @@
 #include "build/front/literals.hpp"
 
 #include <charconv>
+#include <format>
 #include <string>
 
 namespace cb::build::front {
@@ -78,7 +79,7 @@ Number read_number(Unit& unit, std::string_view text, Position at) {
     bool too_big = false;
     for (; i < text.size() && digit(text[i]) < static_cast<int>(base == 16 ? 16 : 10); ++i) {
         const auto d = static_cast<unsigned>(digit(text[i]));
-        if (d >= base) return wrong(unit, at, 2020, std::string("bad octal number '") + text[i] + "'");
+        if (d >= base) return wrong(unit, at, 2041, std::format("illegal digit '{}' for base '8'", text[i]));
         too_big = too_big || value > (UINT64_MAX - d) / base;
         value = value * base + d;
     }
@@ -87,6 +88,8 @@ Number read_number(Unit& unit, std::string_view text, Position at) {
     if (suffix.is_wrong || (unit.target.is_16() && text.substr(i).find_first_of("iI") != std::string_view::npos)) return wrong(unit, at, 2059, "syntax error : 'bad suffix on number'");
     // (32 bits: one that needs more is an __int64, whatever stands behind it: measured with Visual C++ 2.0 and 4.0)
     if (value > UINT32_MAX && !unit.target.is_16()) suffix.bits = 64;
+    // (/Gz is no switch of the 16-bit compiler: a module's rebuild gives it, whose C has numbers of eight bytes)
+    if (value > UINT32_MAX && unit.target.is_16() && unit.target.convention == Convention::Stdcall) suffix.bits = 64;
     if (too_big || (value > UINT32_MAX && suffix.bits != 64)) return wrong(unit, at, 2177, "constant too big");
 
     Number n;

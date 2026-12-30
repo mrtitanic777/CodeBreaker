@@ -568,7 +568,8 @@ that comes back is `upx -d`'s, byte for byte.
 
 The titles, what each did and what it needed are in [Xbox 360 games](../xbox360/games.md#how-titles-run). The last sweep of every
 title (2026-11-18) used XenonRecomp, retired 2026-12-06. Minecraft and Up ran headless on the p-code translator (2026-11-28).
-Pacific Rim was converted, built and run headless on 2026-12-24 (2,400 frames in 60 seconds); the others have not run since the
+Pacific Rim was converted, built and run headless on 2026-12-24 (2,400 frames in 60 seconds), and MS.PAC-MAN on 2026-12-29, where
+scripted buttons started a game and played it (4,200 frames at 59 to 60 a second). Minecraft: Story Mode, Episode 1, was run headless on 2026-12-30: scripted buttons took it into the episode, whose opening plays; the others have not run since the
 translator's output changed (2026-12-05 and 12-06).
 
 ## .NET, XNA, Java and the translator

@@ -168,7 +168,16 @@ namespace
         {
             const uint64_t xuid = mem.Read64(xuids + i * 8);
             if (!LocalProfileXuid(xuid))
-                Fatal("XamUserReadProfileSettings: XUID {:016X} is not a profile on this console", xuid);
+            {
+                // Another player's, which a console asks Xbox LIVE for: the request fails as for a user without a profile.
+                Log("XamUserReadProfileSettings: XUID {:016X} is not a profile on this console (ERROR_FUNCTION_FAILED)", xuid);
+                if (overlapped)
+                {
+                    kernel::CompleteOverlapped(overlapped, 0x65B, 0x80070525, 0);
+                    return kernel::kErrorIoPending;
+                }
+                return 0x65B;
+            }
         }
     }
     else if (user >= kernel::users::kMaxUsers || !kernel::UserSignedIn(user))

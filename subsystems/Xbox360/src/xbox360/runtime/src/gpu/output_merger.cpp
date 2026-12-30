@@ -633,7 +633,8 @@ uint xe_om_depth_encode(float z)
                 if (key.msaa != 0 && !key.shaderDepth)
                 {
                     // Every pixel shader with this output merger runs per sample (translated ones: shader_translator.cpp;
-                    // the depth-only one below): position.z is the depth at the host sample, so the guest sample's
+                    // the depth-only one below) and reads its position at the sample ("noperspective sample"; without it the position
+                    // is the pixel centre's even then): position.z is the depth at the host sample, so the guest sample's
                     // depth is offset from there. Both must take the same route to a sample's depth: when the
                     // depth-only shader ran per pixel (offset from the centre), Up's depth pre-pass and its colour pass
                     // rounded a step apart and the colour pass's less-or-equal test failed at scattered samples.
@@ -687,7 +688,8 @@ uint xe_om_depth_encode(float z)
             // Depth-only mode / no pixel shader: only the depth/stencil part runs (Xenia's assumption, 01b §1).
             // With MSAA it runs per sample (SV_SampleIndex), each invocation handling its own sample, exactly as the
             // translated shaders do, so both compute a sample's depth the same way (see the depth offsets above).
-            text += "\nstruct XePixelInput\n{\n    float4 position : SV_Position;\n    bool frontFace : SV_IsFrontFace;\n";
+            text += std::format("\nstruct XePixelInput\n{{\n    {}float4 position : SV_Position;\n    bool frontFace : SV_IsFrontFace;\n",
+                                key.msaa != 0 ? "noperspective sample " : "");
             if (key.msaa != 0)
                 text += "    uint coverage : SV_Coverage;\n    uint sampleIndex : SV_SampleIndex;\n";
             text += "};\n\nvoid main(XePixelInput input)\n{\n";

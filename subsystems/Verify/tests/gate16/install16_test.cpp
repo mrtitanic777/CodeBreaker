@@ -57,6 +57,15 @@ Picture page(unsigned n) {
     paint(p, 100, 60, 100 + 8 * (n % 50), 200, Rgb{0, 0, 128});
     return p;
 }
+// Setup copying, `percent` done: the bar at the bottom, the number in its middle.
+Picture copying(unsigned percent) {
+    Picture p = solid(640, 480, kGrey);
+    paint(p, 169, 449, 502, 469, kBlack);
+    paint(p, 170, 450, 501, 468, kWhite);
+    paint(p, 170, 450, 170 + 331 * percent / 100, 468, Rgb{0, 0, 168});
+    paint(p, 327, 453, 345, 463, percent > 50 ? kWhite : kBlack);
+    return p;
+}
 // A page of Setup's wizard: the grey page, the wizard's navy title bar, the picture on the left, a heading (a bar `n` long: each page its own) and,
 // `ready`, Next's black label (not ready: greyed, as while the hardware detection runs).
 Picture wizard_page(unsigned n, bool ready) {
@@ -89,7 +98,7 @@ Picture text_screen(unsigned lines, std::optional<Rgb> colour) {
 // the long copy, the restart into FIX95CPU's disk and the Windows that comes up after.
 class FakeSetup final : public Console {
 public:
-    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, WindowsErrorBox, WizardStops, DetectionQuits, DetectionWarns, DetectionFaults, CopyFaults, CopyQuits };
+    enum class Ends { Desktop, PreApplied, FloppyBox, SetupFloppyAgain, FixError, StaysDos, CopyNeverEnds, CopyStands, WindowsErrorBox, WizardStops, DetectionQuits, DetectionWarns, DetectionFaults, CopyFaults, CopyQuits };
     explicit FakeSetup(Ends ends) : ends_(ends) {}
 
     std::vector<std::string> keys;
@@ -205,6 +214,7 @@ private:
         case Phase::Copy:
             if (ends_ == Ends::CopyFaults && in_phase() > std::chrono::seconds(30)) return fault_over(page(3));
             if (ends_ == Ends::CopyQuits && in_phase() > std::chrono::seconds(30)) return text_screen(1, std::nullopt);
+            if (ends_ == Ends::CopyStands) return copying(54);   // (a busy machine: the same picture until the copy is done)
             return page(looks_);   // the bar moves with every look
         case Phase::Finish: return with_print(page(3), kFinishPrint);
         case Phase::Box: return page(9);
@@ -397,6 +407,20 @@ CB_TEST("verify.gate16.install16.a_copy_that_never_ends_times_out", [] {
     CB_CHECK(machine.commands.empty());   // (Finish was never reached: the floppy was not touched)
 });
 
+CB_TEST("verify.gate16.install16.a_copy_that_stands_still_is_waited_for", [] {
+    for (const bool recognise : {true, false}) {
+        FakeSetup machine(FakeSetup::Ends::CopyStands);
+        Timing timing;
+        timing.recognise = recognise;
+        CB_CHECK_EQ(std::string(word(drive(machine, "fix95cpu.ima", timing).verdict)), "PASS");
+    }
+    for (const unsigned percent : {0u, 7u, 54u, 100u}) CB_CHECK(is_copying(copying(percent)));
+    CB_CHECK(!is_copying(page(3)));
+    CB_CHECK(!is_copying(with_print(page(3), kFinishPrint)));
+    CB_CHECK(!is_copying(solid(640, 480, Rgb{0, 0, 168})));
+    CB_CHECK(!is_copying(text_screen(3, std::nullopt)));
+});
+
 CB_TEST("verify.gate16.install16.the_floppy_disk_box_is_answered_ok", [] {
     FakeSetup machine(FakeSetup::Ends::FloppyBox);
     const Outcome o = drive(machine, "fix95cpu.ima");
@@ -464,6 +488,9 @@ CB_TEST("verify.gate16.install16.recognising_screens_changes_the_time_not_the_ve
 CB_TEST("verify.gate16.install16.a_wizard_page_is_ready_and_known_by_its_heading", [] {
     CB_CHECK(is_wizard_page_ready(wizard_page(3, true)));
     CB_CHECK(!is_wizard_page_ready(wizard_page(3, false)));        // (Next greyed: the detection runs)
+    Picture preparing = wizard_page(3, true);                      // ("Preparing Directory" at 0%: Next still enabled, Cancel the default)
+    paint(preparing, 498, 383, 586, 384, kBlack);
+    CB_CHECK(!is_wizard_page_ready(preparing));
     Picture behind_a_box = wizard_page(3, true);
     paint(behind_a_box, 40, 70, 600, 78, kWhite);                   // (the wizard's title bar white: a box is in front)
     CB_CHECK(!is_wizard_page_ready(behind_a_box));

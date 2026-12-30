@@ -100,6 +100,7 @@ private:
                 for (std::size_t i = loop.first; i <= loop.second; ++i) weights[i] = std::min(weights[i] * 8, 1 << 15);
         return weights;
     }
+    bool has_frame() const { return u_.keeps_frame || u_.asks_frame; }
     void meet(Reg a, Reg b) {
         if (a == b || a == ESP || b == ESP) return;
         near_[a].insert(b);
@@ -163,7 +164,7 @@ private:
             auto best = left.end();
             int most = -1;
             for (auto i = left.begin(); i != left.end(); ++i)
-                if (const int d = degree(*i); d < (u_.keeps_frame ? kColoursBesideFrame : kColours) && d >= most) {
+                if (const int d = degree(*i); d < (has_frame() ? kColoursBesideFrame : kColours) && d >= most) {
                     most = d;
                     best = i;
                 }
@@ -179,7 +180,7 @@ private:
         for (std::size_t i = taken.size(); i-- > 0;) {
             const Reg r = taken[i];
             RegSet open = static_cast<RegSet>(needs_byte_[r] ? kWithBytes : 0xFF & ~bit(ESP));
-            if (u_.keeps_frame) open &= static_cast<RegSet>(~bit(EBP));
+            if (has_frame()) open &= static_cast<RegSet>(~bit(EBP));
             for (const Reg k : near_[r])
                 if (chosen_[k] != kNoReg) open &= static_cast<RegSet>(~bit(chosen_[k]));
             const auto free = std::ranges::find_if(kOrder, [&](Reg k) { return (open & bit(k)) != 0; });

@@ -7,6 +7,53 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Converted Xbox 360 games: sound that got stuck, and games that waited for it** (2026-12-30). Two of a game's sound threads using the sound decoder at the same time could read a context half
+  written, or lose a command; the sound then looped or stopped, and loading could wait for it without end. Minecraft: Story Mode showed a black screen instead of its episode. A game
+  converted before only has to be built again.
+- **Converted Xbox 360 games: a jump table is no longer taken for a function, and a jump into the middle of another function has somewhere to go** (2026-12-30). The first cut a function off at
+  its `switch`, the second stopped the game when it got there. A game converted before has to be converted again.
+- **Converted Xbox 360 games: far fewer freezes the first time a scene is seen, and new objects no longer start black** (2026-12-30). The graphics driver's own compiles (pipelines) are done on other
+  threads, as the shaders' were, and while a new object's shaders are compiled the window keeps its last picture, for half a second at most. A game converted before only has to be built again.
+- **Converted Xbox 360 games: a settings panel in the window** (2026-12-30, issues 6 to 8 and 10). F2, or BACK and START held together, opens it: vsync, a bar with the frame rate (F3), full screen
+  (F11). Each change is kept. `vblank_rate` in `console_settings.ini` lets a game run faster than 60 frames a second. The program waits less for the graphics card, and `CB_FAULT_DUMP`,
+  `CB_GPU_TRACE_CONSTANTS` and `CB_CORES` are new switches. A game converted before only has to be built again.
+- **Converted Xbox 360 games: shaders that write to memory** (2026-12-30, issue 12). Unreal Engine 3 moves its textures that way, and they came out scrambled. Every format is written; what
+  a pixel shader writes is still left out, and said in the log. `render_path = host` in `console_settings.ini` can make games that use the 24-bit depth buffer a lot faster. A game converted
+  before only has to be built again.
+- **Converted Xbox 360 games: `XSessionArbitrationRegister` answers** (2026-12-30, issue 17): a match with ranking found random memory instead of its players.
+- **Converted Xbox 360 games: `GetFileInformationByHandle` and `SetThreadPriorityBoost` work** (2026-12-30).
+
+## 4.0.2 — 2026-12-30
+
+- **One download for Windows, `CodeBreaker-4.0.2.zip`** (2026-12-30): it holds the 64-bit and the 32-bit program and runs the one the computer needs, from Windows XP on and from a USB
+  stick too. It and the Linux download hold no source code any more, only the programs and the files they read. 4.0.0 and 4.0.1 look for the ZIPs of before, so they say that 4.0.2 is
+  out but can't install it: get it by hand once.
+- **WANGIMG.EXE's source is written whole** (2026-12-29): a method that returns a floating-point number compiles, and so do its callers; a structure that holds
+  an array of another structure no longer stops the writing.
+- **`codebreaker ml`: an assembler of our own for the language of Microsoft's MASM 6** (2026-12-29), called as ML is (`ml /c /Fo a.obj a.asm`): macros, structures,
+  `PROC` with arguments, `INVOKE`, `.IF`, 16 and 32 bits. `codebreaker cl` takes `.asm` files with it, where it needed Microsoft's program before, and module builds with
+  `CB_OWN_FRONT=1` use it in the place of Open Watcom's assembler, which is no longer part of CodeBreaker. It makes OMF objects, no COFF, CodeView or listings yet.
+- **Converted Xbox 360 games: most of the faults reported on GitHub are fixed** (2026-12-29, issues 4 to 8, 10 and 12 to 18). A game converted before has to be converted again for the first point.
+  - Converting: `dcbz128` clears 128 bytes, not 32; `vmaddfp128` and `vnmsubfp128` mixed up two operands; a switch whose index is also kept elsewhere has its
+    cases found (MS.PAC-MAN stopped when a game was started); the update programs on a disc are left alone.
+  - Sound: it goes on when the device changes, no longer breaks up when the computer is busy, no longer stops for a quarter of a second, and `CB_AUDIO_MUTE` no longer
+    leaves the game muted in Windows' mixer.
+  - Picture: gamma textures, 2x MSAA positions, 16-bit and stacked textures, and no wait for the graphics card at each visibility test. The first time a scene is seen, the last picture stays
+    until most of its shaders are compiled, on more of the processor, instead of a black scene that fills in.
+  - System calls: two saves at once, presence, muted players, session details and search, system link, tasks, and another player's achievements answer as they should. A race that
+    ended a game while memory was watched, and a crash of the profiler, are gone.
+  - A game started from a dashboard finds the Guide there, and goes back to the dashboard. Its window has the game's name.
+- **The `switch` of a DOS program is read in its own segment** (2026-12-29): its table was looked for in the 64K that the code's address lies in, right only for a program
+  whose segments begin there. NET.EXE of Windows 95 lost three functions to it; its SELECT.EXE has 10 switches now, where 3 were found.
+- **A local's far address given to a function is both of its words** (2026-12-29): the stack's segment, pushed as it is, was taken for a register saved, and the call had the
+  offset alone. Open Watcom's compiler made up for it, others passed too little.
+- **A decompiled file says which functions have no C, and why** (2026-12-29), in a list at its end.
+- **A rebuilt 16-bit program's data segments are loaded as the original's** (2026-12-29): the linker made them fixed and not shared, since only two of the classes in the automatic
+  one were named. SUWIN's and DEFRAG's are moveable, and SUWIN has one data segment for all its tasks.
+- **A 16-bit build says which calls a function lost** (2026-12-29): the calls of each function rebuilt from C are read beside the original's, all of them, also where no input of the
+  check gets to. The report names a call that is gone, one that can no longer come where it did, and a loop with no way out.
+- **What follows an `int 3` in a function is no longer lost** (2026-12-29): the decompiler took the stop for a debugger as the function's end. NETDI of Windows 95 goes on
+  after it, to close its file. Where only filler or another function follows, the function still ends there.
 - **The 16-bit check finds a loop that never ends** (2026-12-29): a run that was cut off counted as the same as the original's when it had done nothing differently so
   far. Setup of Windows 95 hung in two such functions. Where the original returned, the rebuilt function now gets 16 times as long, and has to return as well.
 - **Converting an Xbox 360 game compiles it too** (2026-12-29): the project was written and the compile left to its `Build-` script. The window and `convert`
@@ -55,6 +102,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   A function whose C leaves out the result it is declared with stays the original's instructions: `MFC40.DLL` gave a program a number where it asked for an address.
   A code section the module looks for by its name is kept: `KERNEL32.DLL` gives its `_INIT` back when it has started, and without one it gave back other pages of Windows'.
   A call to code that stands among the data is a direct call for Microsoft's assembler too: it had made 14 of `KERNEL32.DLL`'s calls through what is there, and programs of Windows 95 ended in a blue or black screen.
+  A function no C was made for keeps its place among a library's exports: `VSWPF.DLL` was built without its `VwStreamRead`.
+  The sections of a rebuilt file have the rights of the original's: its imports and resources were writable and not shared, and Windows 95 stopped with a blue screen as `USER32.DLL` was loaded; a driver's code and data could be paged out.
 - **C++ of the 1990s comes back as C++** (2026-12-29): the classes of an MFC program without type information are named by the records MFC keeps of them
   (`CWnd`, `CDialog`, and what the program derives from them). What Visual C++ 2 and 4 call to destroy a function's objects is shown where it is called, and a
   destructor that nothing but such pieces reach is found: `CB32.EXE` of Windows 95 had 41 loops without an end in place of them, and has 12. A call through a pointer in

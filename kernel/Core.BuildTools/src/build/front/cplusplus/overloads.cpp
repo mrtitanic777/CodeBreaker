@@ -122,25 +122,34 @@ bool Semantics::is_near_this(const FunctionDeclaration& f) const {
     const Distance own = f.function_type()->of_this.distance;
     return unit_.target.of_data(own != Distance::Default ? own : f.of->distance) == Distance::Near;
 }
+Distance Semantics::written_distance(const Qualifiers& q) {
+    if (q.based == nullptr || q.based->kind == Based::Kind::Void) return q.distance;
+    // (as far as the pointer it is counted from leads; what lies in a segment that is named is far)
+    const auto* const from =
+        q.based->kind == Based::Kind::Pointer ? as<PointerType>(q.based->expression->type.type) : nullptr;
+    return from != nullptr ? from->to.qualifiers.distance : Distance::Far;
+}
 QualifiedType Semantics::innermost_object(QualifiedType type) {
-    Distance distance = type.qualifiers.distance;
+    Distance distance = written_distance(type.qualifiers);
     while (const auto* const a = as<ArrayType>(type.type)) {
         type = a->element;
-        if (distance == Distance::Default) distance = type.qualifiers.distance;
+        if (distance == Distance::Default) distance = written_distance(type.qualifiers);
     }
     QualifiedType object = type.type;
     object.qualifiers.distance = distance;
     return object;
 }
-bool Semantics::is_near_object(QualifiedType type) const {
+Distance Semantics::distance_of_object(QualifiedType type) {
     type = innermost_object(type);
-    Distance distance = type.qualifiers.distance;
-    if (const ClassDeclaration* const c = class_of(type); c != nullptr && distance == Distance::Default)
-        distance = c->distance;
-    return unit_.target.of_data(distance) == Distance::Near;
+    const ClassDeclaration* const c = class_of(type);
+    return c != nullptr && type.qualifiers.distance == Distance::Default ? c->distance : type.qualifiers.distance;
+}
+bool Semantics::is_near_object(QualifiedType type) const {
+    return unit_.target.of_data(distance_of_object(type)) == Distance::Near;
 }
 bool Semantics::reaches(const FunctionDeclaration& f, QualifiedType object) const {
-    return !unit_.target.is_16() || !is_near_this(f) || is_near_object(object);
+    // (what only copies bytes is no call and has no `this`)
+    return !unit_.target.is_16() || is_trivial(f) || !is_near_this(f) || is_near_object(object);
 }
 bool Semantics::makes_far(const FunctionDeclaration& f, QualifiedType object) const {
     return unit_.target.is_16() && is_near_object(object) && !is_near_this(f);
@@ -201,7 +210,8 @@ FunctionDeclaration* Semantics::choose(std::span<Declaration* const> functions, 
             return;
         }
         for (std::size_t i = 0; i < count; ++i) {
-            c.ways.push_back(i < wanted ? way(arguments[i], type.parameters[i]) : Way{.fit = Fit::Open});
+            c.ways.push_back(i < wanted ? way(arguments[i], parameter_for(*f, i, arguments[i]))
+                                        : Way{.fit = Fit::Open});
             if (c.ways.back().is_possible()) continue;
             misfit = i;
             return;
@@ -443,7 +453,7 @@ Expression* Semantics::construct(QualifiedType type, std::vector<Expression*> ar
             return made;
         }
         // The bytes are copied.
-        Expression* from = convert(arguments[0], f->function_type()->parameters[0], For::Argument);
+        Expression* from = convert(arguments[0], parameter_for(*f, 0, arguments[0]), For::Argument);
         if (is_error(from)) return from;
         CastExpression* const value = make_.cast_node(CastKind::LvalueToValue, type.type, from);
         return value;
@@ -558,7 +568,7 @@ Expression* Semantics::operation(Operator op, std::vector<Expression*> operands,
     if (inner != nullptr) {
         a.ways.push_back(way_of_object(object, *inner));
         for (std::size_t i = 0; i < std::min(rest.size(), inner->function_type()->parameters.size()); ++i)
-            a.ways.push_back(way(rest[i], inner->function_type()->parameters[i]));
+            a.ways.push_back(way(rest[i], parameter_for(*inner, i, rest[i])));
     }
     if (outer != nullptr) {
         b.from_template = outer->made_from != nullptr;
@@ -579,7 +589,7 @@ Expression* Semantics::operation(Operator op, std::vector<Expression*> operands,
     if (!takes_inner) return call(outer, nullptr, operands, at);
     check_access(*inner, found.in, c, at);
     if (op == Operator::Assign && is_trivial(*inner)) {
-        Expression* const from = convert(rest[0], inner->function_type()->parameters[0], For::Assignment);
+        Expression* const from = convert(rest[0], parameter_for(*inner, 0, rest[0]), For::Assignment);
         if (is_error(from)) return from;
         auto* const made = unit_.arena.make<AssignExpression>();
         made->to = object;

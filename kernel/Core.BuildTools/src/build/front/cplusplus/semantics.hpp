@@ -127,6 +127,11 @@ public:
     bool same_member(QualifiedType a, QualifiedType b) const; // with the const and volatile of a function
     // Whether `this` of a function can lead to such an object: a near one has no segment.
     bool reaches(const FunctionDeclaration& f, QualifiedType object) const;
+    // Whether what lies on the stack is far though the model's data are near (/Aw, /Au).
+    static bool stack_is_far(const Target& target) {
+        return target.is_16() && target.stack_is_elsewhere && !target.far_data();
+    }
+    static Distance written_distance(const Qualifiers& q);     // also by what it is based on
     static QualifiedType innermost_object(QualifiedType type); // of an array the element, with how far it is alone
     bool makes_far(const FunctionDeclaration& f, QualifiedType object) const; // of a near object
     bool same(QualifiedType a, QualifiedType b, bool with_qualifiers = false) const {
@@ -143,6 +148,12 @@ private:
     // Where a function's `this` leads, and where an object is: Near or not. Far and huge are the same to a function.
     bool is_near_this(const FunctionDeclaration& f) const;
     bool is_near_object(QualifiedType type) const;
+    static Distance distance_of_object(QualifiedType type); // as it is written, or as its class is
+    Distance distance_of_place(const Expression* e) const;  // never Default
+    bool makes_temporary(const Expression* e, const Way& w) const;
+    Expression* on_the_stack(Expression* made); // refuses an object whose constructor cannot reach it there
+    // The type of a parameter as such an argument takes it: what only copies bytes reads them from far memory too.
+    QualifiedType parameter_for(const FunctionDeclaration& f, std::size_t i, const Expression* argument) const;
     struct Candidate {
         FunctionDeclaration* function = nullptr;
         std::vector<Way> ways; // the object's, then the arguments'
@@ -156,6 +167,7 @@ private:
     Expression* field(Expression* object, FieldDeclaration* field, const ClassDeclaration* found_in, Position at);
     Expression* imagined(QualifiedType type, Position at); // something of a type, for `way` only
     Expression* converted(Expression* e, QualifiedType to, const Way& way, bool checks_access = true);
+    void warn_of_other_records(QualifiedType from, QualifiedType to, Position at);
     Expression* made_through(Expression* e, QualifiedType to, const Way& way);
     Expression* called(CallExpression* call, QualifiedType result);
     Expression* wrong(Position at, int number, std::string text);

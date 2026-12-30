@@ -10,6 +10,8 @@
 
 #include "build/functions.hpp"
 #include "build/library_routines32.hpp"
+#include "build/own_front.hpp"
+#include "build/own_tools.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/fs.hpp"
@@ -145,6 +147,70 @@ CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
     fs::write_file(dir.path() / "library.obj", build::library_routines32_object(wanted));
     const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start@0'", "option", "nodefaultlibs", "name", "t.exe", "file", "t.obj,library.obj",
                                               "import", "'_ExitProcess@4'", "KERNEL32.ExitProcess", "import", "'_RaiseException@16'", "KERNEL32.RaiseException", "import", "'_RtlUnwind@16'", "KERNEL32.RtlUnwind"},
+                                             dir.path());
+    CB_CHECK_EQ(linked.out + linked.err, "");
+    process::ProcessSpec spec;
+    spec.argv = {fs::to_text(dir.path() / "t.exe")};
+    spec.timeout = std::chrono::seconds(20);
+    CB_CHECK_EQ(process::run(spec).exit_code, 100u);
+});
+
+// What the library of Visual C++ 2.0 gives for these, bit for bit: run by the processor (the emulator's logarithms have fewer digits). The program ends
+// with 100, or with the number of the first wrong one.
+CB_TEST("library_routines32.the_mathematics_gives_the_librarys_results", [] {
+    if (!sys::kWindows || !build::own_tools::available() || !build::x86link::available()) return;
+    const fs::ScopedTempDir dir("cb-library32-math");
+    fs::write_text(dir.path() / "t.c",
+                   "typedef double (__cdecl *One)(double); typedef double (__cdecl *Two)(double, double);\n"
+                   "double __cdecl exp(double), __cdecl acos(double), __cdecl asin(double), __cdecl cosh(double), __cdecl sinh(double), __cdecl tanh(double), __cdecl sin(double);\n"
+                   "double __cdecl cos(double), __cdecl tan(double), __cdecl atan(double), __cdecl log(double), __cdecl log10(double), __cdecl sqrt(double), __cdecl floor(double);\n"
+                   "double __cdecl ceil(double), __cdecl fabs(double), __cdecl pow(double, double), __cdecl fmod(double, double), __cdecl atan2(double, double);\n"
+                   "void __stdcall ExitProcess(unsigned);\nint _fltused;\n"
+                   "struct { One f; unsigned x[2], result[2]; } ones[] = {\n"
+                   "  {exp, 0x00000000, 0x3ff00000, 0x8b145769, 0x4005bf0a}, {exp, 0x00000000, 0xc02a0000, 0x3b981d98, 0x3ec2f605},\n"
+                   "  {exp, 0x5f150000, 0xc085b89f, 0x5b077ccd, 0x0142912f}, {acos, 0x00000000, 0x3ff00000, 0x00000000, 0x00000000},\n"
+                   "  {acos, 0x84000000, 0xbfecd71f, 0xa37238fd, 0x40058c37}, {acos, 0xec800000, 0xbfec9e14, 0xf807461f, 0x40056bd5},\n"
+                   "  {asin, 0x00000000, 0x3ff00000, 0x54442d18, 0x3ff921fb}, {asin, 0x84000000, 0xbfecd71f, 0xf2a044e2, 0xbff1f673},\n"
+                   "  {asin, 0xec800000, 0xbfec9e14, 0x9bca5f25, 0xbff1b5b0}, {cosh, 0x00000000, 0x3ff00000, 0x51d9f550, 0x3ff8b075},\n"
+                   "  {cosh, 0x73570000, 0xc084ab93, 0x1f83c663, 0x7b833e59}, {cosh, 0x0b800000, 0x3fec7ad3, 0xeeed96fb, 0x3ff6c423},\n"
+                   "  {sinh, 0x00000000, 0x3ff00000, 0xc44eb982, 0x3ff2cd9f}, {sinh, 0x73570000, 0xc084ab93, 0x1f83c663, 0xfb833e59},\n"
+                   "  {sinh, 0x0b800000, 0x3fec7ad3, 0x3e6cb987, 0x3ff03215}, {tanh, 0x00000000, 0x3ff00000, 0xb514f394, 0x3fe85efa},\n"
+                   "  {tanh, 0x00000000, 0xc0260000, 0xffb352dd, 0xbfefffff}, {tanh, 0x00000000, 0xc0100000, 0x708a0b42, 0xbfeffa81},\n"
+                   "  {sin, 0x00000000, 0x3ff00000, 0x8f090cee, 0x3feaed54}, {sin, 0x3ef00000, 0x404fa8b8, 0x395f65df, 0x3fdde8c1},\n"
+                   "  {sin, 0x45800000, 0x400de69a, 0x2047dfcb, 0xbfe1f683}, {cos, 0x00000000, 0x3ff00000, 0x0fb5068c, 0x3fe14a28},\n"
+                   "  {cos, 0x3ef00000, 0x404fa8b8, 0xfac5a718, 0x3fec4a66}, {cos, 0x45800000, 0x400de69a, 0x8b2184cf, 0xbfea7b91},\n"
+                   "  {tan, 0x00000000, 0x3ff00000, 0x5cbee3a6, 0x3ff8eb24}, {tan, 0x3ef00000, 0x404fa8b8, 0x28b2db13, 0x3fe0ea57},\n"
+                   "  {tan, 0x45800000, 0x400de69a, 0xd1ddad4c, 0x3fe5b48c}, {atan, 0x00000000, 0x3ff00000, 0x54442d18, 0x3fe921fb},\n"
+                   "  {atan, 0x00000000, 0xc0260000, 0x8c1acbd1, 0xbff7aea3}, {atan, 0x00000000, 0xc0100000, 0x951e9cfd, 0xbff5368c},\n"
+                   "  {log, 0x00000000, 0x3fe00000, 0xfefa39ef, 0xbfe62e42}, {log, 0x3ef00000, 0x404fa8b8, 0x4ae74421, 0x401097ba},\n"
+                   "  {log, 0x45800000, 0x400de69a, 0x1debe2cf, 0x3ff51858}, {log10, 0x00000000, 0x3fe00000, 0x509f79ff, 0xbfd34413},\n"
+                   "  {log10, 0x3ef00000, 0x404fa8b8, 0x0e543361, 0x3ffcd30f}, {log10, 0x45800000, 0x400de69a, 0xebc12884, 0x3fe252ad},\n"
+                   "  {sqrt, 0x00000000, 0x3ff00000, 0x00000000, 0x3ff00000}, {sqrt, 0x4ae90000, 0x407efaa3, 0xd8c55de5, 0x40364376},\n"
+                   "  {sqrt, 0x7d800000, 0x3fe412cb, 0x7ef701fe, 0x3fe95838}, {floor, 0x00000000, 0x3ff00000, 0x00000000, 0x3ff00000},\n"
+                   "  {floor, 0x3ef00000, 0x404fa8b8, 0x00000000, 0x404f8000}, {floor, 0xdec00000, 0x401e7275, 0x00000000, 0x401c0000},\n"
+                   "  {ceil, 0x00000000, 0x3ff00000, 0x00000000, 0x3ff00000}, {ceil, 0x00000000, 0xc0260000, 0x00000000, 0xc0260000},\n"
+                   "  {ceil, 0x00000000, 0xc0100000, 0x00000000, 0xc0100000}, {fabs, 0x00000000, 0x3ff00000, 0x00000000, 0x3ff00000},\n"
+                   "  {fabs, 0x00000000, 0xc0260000, 0x00000000, 0x40260000}, {fabs, 0x00000000, 0xc0100000, 0x00000000, 0x40100000},\n"
+                   "};\n"
+                   "struct { Two f; unsigned x[2], y[2], result[2]; } twos[] = {\n"
+                   "  {pow, 0x00000000, 0x40140000, 0x32f00000, 0x403ae1f9, 0x37950548, 0x43d56713}, {pow, 0xbd600000, 0x407b18e5, 0x10000000, 0xbff85b81, 0x2b1a40f3, 0x3f195ad6},\n"
+                   "  {pow, 0xb8000000, 0x3fc3eee0, 0x00000000, 0x40280000, 0xbb0a79c8, 0x3debf506}, {fmod, 0x00000000, 0x00100000, 0x00000001, 0x00000000, 0x00000000, 0x00000000},\n"
+                   "  {fmod, 0x39800000, 0xc014427c, 0x19c813e8, 0x422eae96, 0x39800000, 0xc014427c}, {fmod, 0x51d2b2a0, 0x7edab240, 0x00000000, 0xc0330000, 0x00000000, 0x00000000},\n"
+                   "  {atan2, 0x00000001, 0x00000000, 0x00000000, 0xbff00000, 0x54442d18, 0x400921fb}, {atan2, 0x92e01a44, 0xb409b040, 0xcd534594, 0x6d2f422c, 0x804411e6, 0x86ca4c40},\n"
+                   "  {atan2, 0x00000000, 0xbff00000, 0x25000000, 0xbfe36960, 0x2016f200, 0xc000edb3},\n"
+                   "};\n"
+                   "void __stdcall start(void) { int i; union { double d; unsigned w[2]; } r;\n"
+                   "  for (i = 0; i < sizeof ones / sizeof ones[0]; i++) { r.d = ones[i].f(*(double *)ones[i].x); if (r.w[0] != ones[i].result[0] || r.w[1] != ones[i].result[1]) ExitProcess(1000 + i); }\n"
+                   "  for (i = 0; i < sizeof twos / sizeof twos[0]; i++) { r.d = twos[i].f(*(double *)twos[i].x, *(double *)twos[i].y); if (r.w[0] != twos[i].result[0] || r.w[1] != twos[i].result[1]) ExitProcess(2000 + i); }\n"
+                   "  ExitProcess(100); }\n");
+    const auto compiled = build::own_front::compile_as_cl(build::Processor::i386, {"/c", "/NF", "/Zl", "/w", "/Od", "t.c"}, dir.path());
+    CB_CHECK_EQ(compiled.exit_code, 0);
+    const Bytes object = fs::read_file(dir.path() / "t.obj");
+    const std::set<std::string> wanted = build::library_routines32_missing({&object, 1});
+    for (const char* name : {"_pow", "__CIpow", "codebreaker_power_of_two", "_floor", "_sin"}) CB_CHECK(wanted.contains(name));
+    fs::write_file(dir.path() / "library.obj", build::library_routines32_object(wanted));
+    const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start@0'", "option", "nodefaultlibs", "name", "t.exe", "file", "t.obj,library.obj",
+                                              "import", "'_ExitProcess@4'", "KERNEL32.ExitProcess"},
                                              dir.path());
     CB_CHECK_EQ(linked.out + linked.err, "");
     process::ProcessSpec spec;
