@@ -99,6 +99,7 @@ std::optional<std::string> register_pair_text(const Insn& i) {
 std::string nasm_operands(std::string_view operands) {
     static const Regex st_reg(R"(\bst\((\d)\))");
     static const Regex segment_bracket(R"(\b([cdefgs]s):\[)");
+    if (operands.starts_with("ptr ")) operands.remove_prefix(4);   // (fldenv, lgdt: an operand without a size)
     std::string ops = text::replace_all(operands, " ptr ", " ");
     ops = text::replace_all(ops, "xmmword ", "oword ");
     ops = text::replace_all(ops, "xword ", "tword ");

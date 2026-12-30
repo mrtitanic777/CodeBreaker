@@ -29,6 +29,7 @@
 #include "platforms/decoder.hpp"
 #include "naming/identify.hpp"
 #include "source/readable.hpp"
+#include "toolchain/imports.hpp"
 #include "toolchain/watcom.hpp"
 #include "symbols/runtime_library.hpp"
 #include "symbols/knowledge_tables.hpp"
@@ -50,7 +51,7 @@ namespace {
 // What the describer asks of the symbol tables.
 class KitKnowledge final : public decompile::describe::Knowledge {
 public:
-    KitKnowledge(ArgumentSizes& sizes, knowledge::Knowledge& kb, base::Corpus& corpus, toolchain::watcom::ImportMaps& imports, KitEnvironment& env,
+    KitKnowledge(ArgumentSizes& sizes, knowledge::Knowledge& kb, base::Corpus& corpus, toolchain::ImportMaps& imports, KitEnvironment& env,
                  symbols::prototypes::HeaderFolders folders)
         : sizes_(sizes), kb_(kb), corpus_(corpus), imports_(imports), env_(env), folders_(std::move(folders)) {}
 
@@ -168,7 +169,7 @@ private:
     ArgumentSizes& sizes_;
     knowledge::Knowledge& kb_;
     base::Corpus& corpus_;
-    toolchain::watcom::ImportMaps& imports_;
+    toolchain::ImportMaps& imports_;
     KitEnvironment& env_;
 };
 
@@ -177,7 +178,7 @@ private:
 struct KitEnvironment::Impl {
     Impl(const config::Config& c, base::Corpus& k, knowledge::Knowledge& kn, ArgumentSizes& s)
         : config(c), corpus(k), kb(kn), sizes(s), imports([](const stdfs::path& module) {
-              std::vector<toolchain::watcom::ImportedName> out;
+              std::vector<toolchain::ImportedName> out;
               for (const formats::pe::Import& i : formats::pe::Image::open(module).imports()) out.push_back({i.dll, i.name});
               return out;
           }) {}
@@ -186,7 +187,7 @@ struct KitEnvironment::Impl {
     base::Corpus& corpus;
     knowledge::Knowledge& kb;
     ArgumentSizes& sizes;
-    toolchain::watcom::ImportMaps imports;
+    toolchain::ImportMaps imports;
     std::unique_ptr<KitKnowledge> describing;
     std::mutex lock;
     std::optional<translate::native_l2::Library> library;
@@ -208,7 +209,7 @@ struct KitEnvironment::Impl {
     std::mutex analysed_lock;
     std::optional<Analysed32> analysed;
     Analysed32& analysed32(const stdfs::path& module);
-    std::map<stdfs::path, std::unordered_map<std::string, toolchain::watcom::NumberedImport>> numbered;   // by module: what the description said
+    std::map<stdfs::path, std::unordered_map<std::string, toolchain::NumberedImport>> numbered;   // by module: what the description said
 
     // PowerPC images read (the last few: the facts, the functions and the names are asked in turn for one), and what names their functions.
     std::mutex ppc_lock;
@@ -347,9 +348,9 @@ std::vector<decompile::decompiler::Va> KitEnvironment::powerpc_functions(const s
 
 // what the builders ask of a module that was decompiled: the imports it has by number
 void KitEnvironment::described(const stdfs::path& module, const decompile::describe::PeDescription& d) {
-    std::unordered_map<std::string, toolchain::watcom::NumberedImport> numbered;
+    std::unordered_map<std::string, toolchain::NumberedImport> numbered;
     for (const auto& [name, imp] : d.by_number) {
-        toolchain::watcom::NumberedImport n;
+        toolchain::NumberedImport n;
         n.dll = imp.module;
         n.number = static_cast<std::uint32_t>(imp.number);
         if (imp.pop && *imp.pop >= 0) n.argument_bytes = static_cast<std::uint32_t>(*imp.pop);
@@ -412,15 +413,15 @@ std::map<decompile::decompiler::Va, std::string> KitEnvironment::program_names(c
 
 std::function<std::vector<std::string>(ByteView)> KitEnvironment::import_lines(const stdfs::path& module, const std::vector<std::string>& used,
                                                                                 const toolchain::watcom::OpenWatcom&) {
-    const std::shared_ptr<const toolchain::watcom::ImportMap> map = impl_->imports.of(module);
-    std::unordered_map<std::string, toolchain::watcom::NumberedImport> numbered;
+    const std::shared_ptr<const toolchain::ImportMap> map = impl_->imports.of(module);
+    std::unordered_map<std::string, toolchain::NumberedImport> numbered;
     {
         std::lock_guard hold(impl_->lock);
         if (const auto it = impl_->numbered.find(module); it != impl_->numbered.end()) numbered = it->second;
     }
     return [this, map, numbered = std::move(numbered), used, module](ByteView object) {
         const std::vector<std::string> externs = formats::omf::externs(object);
-        const std::string text = toolchain::watcom::import_lines(externs, used, *map, impl_->imports, &numbered);
+        const std::string text = toolchain::import_lines(externs, used, *map, impl_->imports, &numbered);
         std::vector<std::string> lines;
         for (const std::string_view line : text::lines(text::trim(text))) lines.emplace_back(line);
         return lines;

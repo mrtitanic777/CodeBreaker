@@ -139,12 +139,37 @@ CB_TEST("front.cplusplus.lowering.a_parameters_own_const_in_a_function_pointer_i
         CB_CHECK_EQ(names("void a(void (*)(int*, int* const, int[3])) {} K* b(K*, P*); void c(int (*)(K), int (*)(P), int (*)(const K));", version),
                     "?a@@YAXP6AXPAHQAHQAH@Z@Z ?b@@YAPAP6AHQAH@ZPAP6AH0@ZPAP6AHPAH@Z@Z ?c@@YAXP6AHP6AHQAH@Z@ZP6AHP6AHPAH@Z@ZP6AHQ6AH0@Z@Z@Z ");
         // The words of the last declaration count.
-        CB_CHECK_EQ(names("void a(P); void a(K) {} void b(K); void b(P) {}", version), "?a@@YAXP6AHQAH@Z@Z ?b@@YAXP6AHPAH@Z@Z ");
+        CB_CHECK_EQ(names("void a(int*); void a(int* const) {} void b(int* const); void b(int*) {}", version), "?a@@YAXQAH@Z ?b@@YAXPAH@Z ");
         CB_CHECK_EQ(names("template <class T> struct V { T t; }; void a(V<K>*, V<P>*);", version), "?a@@YAXPAU?$V@P6AHQAH@Z@@PAU?$V@P6AHPAH@Z@@@Z ");
     }
     CB_CHECK_EQ(names("void a(K, int (S::*)(const int, int* const));", 800), "?a@@YAXP6AHQAH@ZP8S@@CHH0@Z@Z ");
-    // One type: assigned, compared, given, chosen between and pointed to.
-    CB_CHECK_EQ(names("int f(int* const); int g(int*); void u(P*); void u(int); void t(K k, P p) { k = p; p = k; k = f; p = f; k = g; K* q = &p; u(&k); P x = k == p ? k : p; x = 0; q = 0; }"), "");
+    // Two types, but where something is declared again.
+    const std::string there = "int f(int* const); int g(int*); void u(K); void w(K) {} void w(P) {} extern K v; extern P v; K r(); P r(); ";
+    for (const int version : {800, 900, 1000}) {
+        CB_CHECK_EQ(names(there + "void t(K k, P p) { k = f; p = g; w(k); w(p); w(f); w(g); k = (K)p; k = 0; if (k == f) u(k); }", version), "");
+        for (const char* const wrong : {"k = p;", "p = k;", "k = g;", "p = f;", "u(p);", "K& a = p;", "if (k == p) k = 0;"})
+            CB_CHECK(names(there + "void t(K k, P p) { " + wrong + " }", version).find("error") != std::string::npos);
+        // (4.0 does not look behind a second pointer)
+        CB_CHECK_EQ(names("void t(P p) { K* q = &p; }", version).empty(), version >= 1000);
+        CB_CHECK_EQ(names("void t(int (*k)(int[]), P p) { k = p; p = k; }", version), "");
+    }
+});
+
+// (measured with 1.52c, 2.0 and 4.0, which say nothing of it)
+CB_TEST("front.cplusplus.lowering.a_virtual_function_is_overridden_by_one_written_alike", [] {
+    const std::string source = "struct V { virtual void a(const int); virtual void b(int* const); virtual void c(int (*)(int* const)); virtual void d(int[]);\n"
+                               " virtual void e(const int*); virtual void f(int); virtual void g(int* const); virtual void h(int[]); };\n"
+                               "struct W : V { void a(int); void b(int*); void c(int (*)(int*)); void d(int*); void e(const int*); void f(register int); void g(int* const p); void h(int p[]); };";
+    for (const int version : {800, 900, 1000}) {
+        const Reading r(source, target_of(version));
+        CB_CHECK_EQ(r.said(), "");
+        const auto* const w = as<ClassDeclaration>(r.unit.file_scope->find(const_cast<Arena&>(r.unit.arena).name("W")));
+        CB_CHECK(w != nullptr);
+        std::string taken;
+        for (const Declaration* const d : w->in_order)
+            if (const auto* const f = as<FunctionDeclaration>(d); f != nullptr && f->overrides != nullptr) taken += *f->name;
+        CB_CHECK_EQ(taken, "efgh");
+    }
 });
 
 // (as 2.0 and 4.0 write them)

@@ -57,6 +57,8 @@ public:
 
     // Whether two types are the same to C: near is what the model says anyway, a list of parameters fits none.
     bool same(QualifiedType a, QualifiedType b, bool with_qualifiers = true) const;
+    // What two pointers lead to, for 4.0: it does not look at how parameters are written behind a second pointer or in a result.
+    bool same_to_4(QualifiedType a, QualifiedType b) const;
     // How a declaration goes with an earlier one of the same name.
     enum class Likeness { Same, OtherModifiers, OtherType };
     Likeness likeness(QualifiedType before, QualifiedType now) const;

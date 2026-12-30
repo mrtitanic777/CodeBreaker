@@ -149,6 +149,15 @@ CB_TEST("decompile.inline_asm.operands", [] {
     CB_CHECK_EQ(say({kPro + "f3a5f3aaf2aef3a6f36cf36faca4" + kEpi}),
                 "int2 __near __cdecl f()\n{\n  _asm {\n        rep movsw\n        rep stosb\n        repne scasb\n"
                 "        repe cmpsb\n        rep insb\n        rep outsw\n        lodsb\n        movsb\n  }\n}");
+    // one that reads through another segment says so (es:, ss:, cs:); a prefix that changes nothing is not written
+    CB_CHECK_EQ(say({kPro + "26ad" + "f326a5" + "36a4" + "2eac" + "f326a7" + "26ab" + "3ead" + kEpi}),
+                "int2 __near __cdecl f()\n{\n  _asm {\n        lods word ptr es:[si]\n        rep movs word ptr es:[di], word ptr es:[si]\n"
+                "        movs byte ptr es:[di], byte ptr ss:[si]\n        lods byte ptr cs:[si]\n        repe cmps word ptr es:[si], word ptr es:[di]\n"
+                "        stosw\n        lodsw\n  }\n}");
+    // the floating instructions: no bare `ptr`, and both registers
+    CB_CHECK_EQ(say({kPro + "d927" + "d8cd" + "dccd" + "dec1" + "dee2" + kEpi}),
+                "int2 __near __cdecl f()\n{\n  _asm {\n        fldenv [bx]\n        fmul st, st(5)\n        fmul st(5), st(0)\n"
+                "        faddp st(1), st\n        fsubrp st(2), st\n  }\n}");
     // `les`/`lds` take `dword ptr`; a direct memory operand is the module's data, ds:[n]
     CB_CHECK_EQ(say({kPro + "c41fc57704c43e0a00" + kEpi}),
                 "int2 __near __cdecl f()\n{\n  _asm {\n        les bx, dword ptr [bx]\n        lds si, dword ptr [bx + 4]\n"

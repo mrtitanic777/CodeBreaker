@@ -132,7 +132,8 @@ void Library::read_archive() {
         for (std::size_t i = 0; i < 4; ++i) v = v << 8 | index[at + i];
         return v;
     };
-    if (index.size() < 4 || big(0) > (index.size() - 4) / 4) return;
+    if (index.size() < 4) return;
+    if (big(0) > (index.size() - 4) / 4) throw damaged(kArchive.size());
     std::string_view names = as_text(index).substr(4 + 4 * big(0));
     for (std::size_t i = 0; i < big(0) && !names.empty(); ++i) {
         const std::string_view name = names.substr(0, names.find('\0'));

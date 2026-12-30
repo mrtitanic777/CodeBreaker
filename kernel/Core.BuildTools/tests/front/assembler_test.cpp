@@ -14,8 +14,8 @@ using namespace cb::build::front;
 namespace {
 
 // The bytes of a function's _asm, and what was said.
-std::pair<std::string, std::string> made(const std::string& body, bool short_jumps = true, const char* file = "a.c") {
-    Unit unit(Target::bits32());
+std::pair<std::string, std::string> made(const std::string& body, bool short_jumps = true, const char* file = "a.c", const Target& target = Target::bits32()) {
+    Unit unit(target);
     const bool is_cpp = std::string_view(file) == "a.cpp";
     if (is_cpp) unit.target.language = Language::Cpp;
     Preprocessor before(unit, [](const std::string&) { return std::nullopt; });
@@ -91,7 +91,44 @@ CB_TEST("front_assembler.jumps_are_short_when_that_is_asked_for", [] {
     CB_CHECK(made(far + "\nnop\nl1: nop").first.starts_with("E9 80 00 00 00"));
 });
 
+// (measured with Visual C++ 1.52c, 2.0 and 4.0: what is written as the address is not looked at)
+CB_TEST("front_assembler.instructions_of_strings_take_operands", [] {
+    using Cases = std::initializer_list<std::pair<const char*, const char*>>;
+    const auto check = [](const Target& target, const Cases& cases) {
+        for (const auto& [text, bytes] : cases) {
+            const auto [ours, said] = made(text, true, "a.c", target);
+            const std::string wrong = said.empty() ? "" : said.substr(said.find("error C") + 6, 5);
+            CB_CHECK_EQ(std::string(text) + ": " + (said.empty() ? ours : wrong), std::string(text) + ": " + bytes);
+        }
+    };
+    Target of_286 = Target::bits16();
+    of_286.processor = 2;
+    check(of_286, {{"lods word ptr es:[si]", "26 AD"}, {"lods byte ptr cs:[si]", "2E AC"}, {"lods word ptr [si]", "AD"}, {"lods [si]", "AC"}, {"lods byte ptr ds:[si]", "AC"}, {"lods c", "AC"},
+                   {"lods word ptr c", "AD"}, {"lods", "AC"}, {"lods 5", "C2415"}, {"lods c, c", "C2414"}, {"lodsw word ptr es:[si]", "C2414"}, {"rep movs byte ptr es:[di], byte ptr es:[si]", "F3 26 A4"}, {"REP lods c", "F3 AC"}, {"rep stosb", "F3 AA"},
+                   {"rep movs word ptr es:[di], word ptr ss:[si]", "F3 36 A5"}, {"movs word ptr [di], word ptr [si]", "A5"}, {"movs word ptr ds:[di], word ptr [si]", "C2415"},
+                   {"movs byte ptr es:[di], [si]", "A4"}, {"movs byte ptr es:[di], word ptr [si]", "A5"}, {"movs word ptr es:[di], byte ptr [si]", "A4"}, {"repe cmps byte ptr ss:[si], byte ptr es:[di]", "F3 36 A6"},
+                   {"cmps word ptr [si], byte ptr es:[di]", "A7"}, {"cmps c, ss:c", "C2415"}, {"cmps c", "C2414"}, {"stos word ptr es:[di]", "AB"}, {"stos ax", "AB"}, {"stos byte ptr ss:[di]", "C2415"},
+                   {"scas byte ptr es:[di]", "AE"}, {"scas word ptr cs:[di]", "C2415"}, {"xlat byte ptr es:[bx]", "26 D7"}, {"xlat [bx]", "D7"}, {"xlat", "D7"}, {"xlatb byte ptr es:[bx]", "26 D7"},
+                   {"xlat ax", "C2415"}, {"ins word ptr es:[di], dx", "6D"}, {"ins c, al", "C2415"}, {"rep outs dx, byte ptr es:[si]", "F3 26 6E"}, {"outs byte ptr [si], dx", "C2415"}, {"outs c", "C2414"}});
+    check(Target::bits16(), {{"ins byte ptr es:[di], dx", "C2416"}, {"outs dx, c", "C2416"}});
+    check(Target::bits32(), {{"lods word ptr es:[esi]", "66 26 AD"}, {"lods dword ptr fs:[esi]", "64 AD"}, {"rep movs word ptr es:[edi], word ptr fs:[esi]", "F3 66 64 A5"},
+                             {"movs byte ptr [edi], word ptr [esi]", "A4"}, {"movs [edi], word ptr [esi]", "66 A5"}, {"cmps dword ptr gs:[esi], dword ptr es:[edi]", "65 A7"}, {"repne scas byte ptr es:[edi]", "F2 AE"},
+                             {"stos dword ptr ds:[edi]", "C2415"}, {"outs dx, word ptr cs:[esi]", "66 2E 6F"}, {"xlat byte ptr es:[ebx]", "26 D7"}});
+});
+
+// Each compiler's own: Visual C++ 1.52c leaves both on the stack, 2.0 and 4.0 take one off.
+CB_TEST("front_assembler.sums_without_operands_are_those_of_the_compiler_stood_in_for", [] {
+    for (const auto& [text, last] : std::initializer_list<std::pair<const char*, const char*>>{{"fadd", "C1"}, {"fmul", "C9"}, {"fsub", "E9"}, {"fsubr", "E1"}, {"fdiv", "F9"}, {"fdivr", "F1"}}) {
+        CB_CHECK_EQ(made(text, true, "a.c", Target::bits16()).first, std::string("9B DC ") + last);
+        CB_CHECK_EQ(made(text).first, std::string("DE ") + last);
+        CB_CHECK_EQ(made(std::string(text) + "p st(1), st", true, "a.c", Target::bits16()).first, std::string("9B DE ") + last);
+    }
+});
+
 CB_TEST("front_assembler.what_is_wrong_is_said", [] {
+    // (both registers of a sum are written, or none)
+    for (const char* text : {"fmul st(5)", "fadd st(1)", "fsub st(1)", "fsubr st(1)", "fdiv st(1)", "fdivr st"}) CB_CHECK(made(text).second.find("C2415") != std::string::npos);
+    for (const char* text : {"fmulp st(5)", "faddp", "fcom st, st(2)", "fxch st, st(1)"}) CB_CHECK(made(text).second.find("C2414") != std::string::npos);
     CB_CHECK(made("mov eax, bl").second.find("C2443") != std::string::npos);
     CB_CHECK(made("mov eax").second.find("C2414") != std::string::npos);
     CB_CHECK(made("frob eax").second.find("C2400") != std::string::npos);

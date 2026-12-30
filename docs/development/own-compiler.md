@@ -191,7 +191,7 @@ convention (C2373).
 **C++.** Classes with single, multiple and virtual inheritance, overloading, operators, references, templates of classes and functions, `new` and `delete`, pointers to members, nested classes and static members.
 In 32 bits also exceptions with `/GX`. Object layout, tables and decorated names are Microsoft's, so objects of both compilers work together.
 
-**`_asm`.** In 16 and in 32 bits, with C's names in it, up to the instructions the processor switch allows; `_emit` for the rest. In 32 bits the function around it is optimized: the variables it names stay in memory, and its jumps stay as they are written. A function with `loop` or `jecxz` in its assembly is not optimized.
+**`_asm`.** In 16 and in 32 bits, with C's names in it, up to the instructions the processor switch allows; `_emit` for the rest. In 32 bits the function around it is optimized: the variables it names stay in memory, and its jumps stay as they are written. A function with `loop` or `jecxz` in its assembly is not optimized. String instructions take operands (`lods word ptr es:[si]`): these say the size and the segment that is read, and the address in them is not looked at. `fadd`, `fsub`, `fsubr`, `fmul`, `fdiv` and `fdivr` without operands are those of the compiler that WinCompiler stands in for: in 16 bits both values stay on the stack, as with 1.52c (`fadd st(1), st`), and in 32 bits one is taken off, as with 2.0 and 4.0 (`faddp st(1), st`). With the operands written out they are the same everywhere.
 
 **Pragmas**
 

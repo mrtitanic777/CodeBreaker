@@ -148,8 +148,14 @@ struct Epilogue {
 };
 std::optional<Epilogue> find_epilogue(std::span<const Instruction> ins, bool loads_ds);
 
-// The instruction's operands in the inline assembler's words (a string instruction has none; a direct memory operand
-// is the module's data, `ds:[n]`; `les`/`lds` get the `dword ptr` the assembler wants).
+// Does a string instruction read through another segment than DS (`lods word ptr es:[si]`)? Then it is written with its operands.
+bool names_a_segment(const Instruction& i);
+
+// The name to write in front of operands_text: the last word of the mnemonic, a string instruction with operands without its size letter.
+std::string_view written_mnemonic(const Instruction& i);
+
+// The instruction's operands in the inline assembler's words (a string instruction has none, unless it names a segment; a direct memory
+// operand is the module's data, `ds:[n]`; `les`/`lds` get the `dword ptr` the assembler wants).
 std::string operands_text(const Instruction& i);
 
 // The function at code[start:end] as a C function whose body is one _asm block, with its result type `result`.

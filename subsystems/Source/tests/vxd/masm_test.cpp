@@ -158,6 +158,8 @@ CB_TEST("source.vxd.masm.branches_and_the_encodings_masm_cannot_keep", [] {
     for (const int prefix : {0x2E, 0x26, 0x36, 0x3E, 0x64, 0x65}) CB_CHECK(mx::has_segment_prefix(insn(3, "mov", "", {static_cast<std::uint8_t>(prefix), 0x8B, 0x00})));
     CB_CHECK(!mx::has_segment_prefix(insn(3, "mov", "", {0x66, 0x8B, 0x00})));
     CB_CHECK(!mx::has_segment_prefix(insn(1, "ret", "", {})));
+    CB_CHECK(mx::has_segment_prefix(insn(3, "rep movsd", "", {0xF3, 0x26, 0xA5})));   // (behind a repeat)
+    CB_CHECK(!mx::has_segment_prefix(insn(2, "rep movsd", "", {0xF3, 0xA5})));
 });
 
 CB_TEST("source.vxd.masm.a_db_line_is_hex_with_a_leading_zero", [] {
@@ -187,6 +189,9 @@ CB_TEST("source.vxd.masm.one_instruction_as_text", [] {
     CB_CHECK(!mx::masm_line(code, 1, insn(7, "ljmp", "0x8:0x10", {})).has_value());
     CHECK_SAME(*mx::masm_line(code, 1, insn(2, "lodsb", "al, byte ptr [esi]", {0xAC})), "        lodsb");
     CHECK_SAME(*mx::masm_line(code, 1, insn(2, "rep movsd", "dword ptr es:[edi], dword ptr [esi]", {0xF3, 0xA5})), "        rep movsd");
+    CB_CHECK(!mx::masm_line(code, 1, insn(3, "rep movsd", "dword ptr es:[edi], dword ptr es:[esi]", {0xF3, 0x26, 0xA5})).has_value());   // the es: would be lost
+    CHECK_SAME(*mx::masm_line(code, 1, insn(2, "fldenv", "ptr [eax]", {0xD9, 0x20})), "        fldenv [eax]");
+    CHECK_SAME(*mx::masm_line(code, 1, insn(2, "les", "eax, ptr [ebx]", {0xC4, 0x03})), "        les    eax, fword ptr [ebx]");
     CHECK_SAME(*mx::masm_line(code, 1, insn(1, "pushal", "", {0x60})), "        pushad");
 });
 
