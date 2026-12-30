@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **WANGIMG.EXE's source is written whole** (2026-12-29): a method that returns a floating-point number compiles, and so do its callers; a structure that holds
+  an array of another structure no longer stops the writing.
 - **Converted Xbox 360 games: most of the faults reported on GitHub are fixed** (2026-12-29, issues 4 to 8, 10 and 12 to 18). A game converted before has to be converted again for the first point.
   - Converting: `dcbz128` clears 128 bytes, not 32; `vmaddfp128` and `vnmsubfp128` mixed up two operands; a switch whose index is also kept elsewhere has its
     cases found (MS.PAC-MAN stopped when a game was started); the update programs on a disc are left alone.

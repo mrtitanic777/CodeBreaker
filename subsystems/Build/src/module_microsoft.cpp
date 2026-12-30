@@ -121,7 +121,8 @@ std::vector<std::string_view> parameters_of(std::string_view heading) {
 Convention convention_of(std::string_view pragma, std::string_view declaration) {
     Convention c;
     c.parameters = parameters_of(declaration).size();
-    const std::size_t parm = pragma.find(" parm routine "), value = pragma.find(" value [eax] modify ");
+    const std::size_t parm = pragma.find(" parm routine ");
+    const std::size_t value = std::min(pragma.find(" value [eax] modify "), pragma.find(" modify "));   // (none is said of a result not in EAX: a float)
     if (parm == std::string_view::npos || value == std::string_view::npos || value < parm) return c;
     const std::string_view registers = text::trim(pragma.substr(parm + 14, value - parm - 14));
     c.said = registers == "[ecx]" || registers == "[ecx] [edx]";

@@ -168,10 +168,12 @@ CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
         "typedef unsigned long long uint8;\n#define LOW(x) ((x) & 0xFFULL)\n"
         "int4 sub_002000(int4 self,int4 a1);\n#pragma aux sub_002000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\n"
         "int4 sub_003000(int4 self);\n#pragma aux sub_003000 \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];\n"
+        "float sub_003500(int4 self);\n#pragma aux sub_003500 \"_*\" parm routine [ecx] modify [eax ecx edx];\n"
         "int4 __cdecl sub_004000(int4 a);\n#pragma aux sub_004000 \"_*\" parm caller [eax] value [eax] modify exact [eax ecx edx];\n"
         "double sqrt(double); double sin(double);\nint __stdcall CloseHandle();\nint __stdcall sub_001000();\n";
     const std::string with = microsoft::header_for(header, {"CloseHandle"}, true);
     CB_CHECK(with.find("__segname") == std::string::npos);
+    CB_CHECK(with.find("float __fastcall sub_003500(int4 self)") != std::string::npos);   // (its result is in ST0: no `value [eax]` is said)
     CB_CHECK(with.find("#define CODEBREAKER_IN_CODE\n") != std::string::npos);
     CB_CHECK(with.find("typedef unsigned __int64 uint8;") != std::string::npos);
     CB_CHECK(with.find("0xFFui64") != std::string::npos);

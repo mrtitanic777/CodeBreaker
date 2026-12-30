@@ -7,6 +7,7 @@ typedef struct tagPACKED { BYTE b; DWORD d; WORD w; } PACKED;
 #include <poppack.h>
 typedef struct tagNATURAL { BYTE b; DWORD d; WORD w; } NATURAL;
 typedef struct tagWITHARRAY { char name[MAX_NAME]; WORD w[4]; int count; LPSTR p; } WITHARRAY;
+typedef struct tagWITHPOINTS { WORD n; POINT p[3]; } WITHPOINTS;
 typedef struct tagWITHDOUBLE { BYTE b; double d; } WITHDOUBLE;
 typedef struct tagUNKNOWNFIELD { SOMETYPE x; DWORD y; } UNKNOWNFIELD;
 typedef struct tagWITHUNION { DWORD a; union { WORD w; DWORD d; } u; } WITHUNION;
