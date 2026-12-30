@@ -245,6 +245,29 @@ CB_TEST("build_tools.the_assembler_tells_the_debugger_what_there_is", [] {
     }
 });
 
+// What has no type or a wrong one: PTR alone, a far address from a place of another size (the builds may), a procedure that no PROTO tells of yet.
+CB_TEST("build_tools.the_assembler_wants_to_know_sizes", [] {
+    const Folder folder("sizes");
+    // The number of the error, or nothing; for a build, whether there is one.
+    const auto said = [&](const std::string& line, bool is_for_builds = false) {
+        fs::write_text(folder.at / "t.asm", "        .386\n        .model  flat, stdcall\nknown   proto   :dword\n        .data\nv       dd      1\n        .code\n        " + line + "\nlater   proc    x:dword\n        ret\nlater   endp\nknown   proc    x:dword\n        ret\nknown   endp\n        end\n");
+        if (is_for_builds) return std::string(tools::assemble({"-zq", "-fo=t.obj", "t.asm"}, folder.at).exit_code != 0 ? "error" : "");
+        const std::string out = tools::assemble({"/nologo", "/c", "t.asm"}, folder.at).out;
+        const std::size_t at = out.find("error A");
+        return at == std::string::npos ? out : out.substr(at + 7, 4);
+    };
+    for (const char* line : {"les bx, ptr [ebp+4]", "mov eax, ptr v", "lgdt ptr [ebx]", "mov al, byte ptr ptr v"}) {
+        CB_CHECK_EQ(said(line), "2016");
+        CB_CHECK_EQ(said(line, true), "error");
+    }
+    for (const char* line : {"les ebx, dword ptr [ebp]", "les ebx, v", "lss esp, qword ptr [ebp]"}) {
+        CB_CHECK_EQ(said(line), "2022");
+        CB_CHECK_EQ(said(line, true), "");
+    }
+    for (const char* line : {"les ebx, fword ptr [ebp]", "les bx, v", "les ebx, [ebp]", "invoke known, 1"}) CB_CHECK_EQ(said(line), "");
+    CB_CHECK_EQ(said("invoke later, 1"), "2006");
+});
+
 // /FPi: each instruction of the coprocessor has a name of the emulator's library in a place to be filled in; those that do not wait have none.
 CB_TEST("build_tools.the_assembler_marks_what_the_emulator_does_as_ml_does", [] {
     const Folder folder("emulator");
