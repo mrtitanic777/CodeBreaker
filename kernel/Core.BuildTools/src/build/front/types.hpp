@@ -144,6 +144,7 @@ struct FunctionType : Type {
     Qualifiers of_this;                     // a member function's `const`, `volatile`, and _near or _far for `this`
     bool throws_listed = false;             // `throw(...)` stands after it
     std::vector<QualifiedType> throws;
+    bool record_as_in_c = false;            // C++, 16 bits: declared in extern "C", and what it gives back is a class: given back as C does
     const CallRules* rules = nullptr;       // #pragma aux with a type's name
     FunctionType() : Type(TypeKind::Function) {}
     static bool is(TypeKind k) { return k == TypeKind::Function; }

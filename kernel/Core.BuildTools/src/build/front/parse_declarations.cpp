@@ -430,6 +430,7 @@ QualifiedType Parser::parse_suffixes(QualifiedType type, Declarator& d, bool is_
             unit_.diagnostics.error(position, f.result->is_function() ? 2091 : 2090, f.result->is_function() ? "function returns function" : "function returns array");
             f.result = unit_.types.basic(TypeKind::Error);
         }
+        f.record_as_in_c = f.record_as_in_c && f.result->is_class();
         return unit_.types.function(f);
     }
     return type;
