@@ -240,14 +240,14 @@ Different from Microsoft's:
 
 ## Module builds
 
-`codebreaker build FILE --module` rebuilds a Windows program or DLL from the C that CodeBreaker made of it. These variables choose the compiler ([all variables](../reference/environment.md)). All are off by default.
+`codebreaker build FILE --module` rebuilds a Windows program or DLL from the C that CodeBreaker made of it. These variables choose the compiler ([all variables](../reference/environment.md)). WinCompiler makes everything unless `CB_OWN_FRONT=0` is set; the others are off by default.
 
 | Variable | What it does |
 |---|---|
-| `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
-| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. In 32 bits the original's instructions need the module's relocation table; where a function is missing and they cannot be used, or the module's data cannot be carried, the build ends with an error that names what is missing and the reason. |
-| `CB_OWN_FRONT_VC=40` | Beside `CB_OWN_FRONT`: the version of Visual C++ for 32-bit code, as `/vc` says it to `cl`. The instructions of C are the same for all of them; what changes is said at `/vc` |
-| `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
+| `CB_WINCOMPILER=1` | With `CB_OWN_FRONT=0`: Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
+| `CB_OWN_FRONT` | On by default; `0` builds with Open Watcom's compilers, `wasm` and `wrc`, as before December 2026. WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. In 32 bits the original's instructions need the module's relocation table; where a function is missing and they cannot be used, or the module's data cannot be carried, the build ends with an error that names what is missing and the reason. |
+| `CB_OWN_FRONT_VC=40` | The version of Visual C++ for 32-bit code, as `/vc` says it to `cl`. The instructions of C are the same for all of them; what changes is said at `/vc` |
+| `CB_WINCOMPILER_OD=1` | 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
 
 Which version a Windows module was made with cannot be told from its header alone: it names the linker. The first three rows are measured by linking with each, the others are read from the 636 32-bit modules of Windows 95 and what was installed with it, by the C library they use.
@@ -263,12 +263,12 @@ Which version a Windows module was made with cannot be told from its header alon
 
 Whichever compiler is used, a function whose C is not proved to do what the original does keeps the original's instructions.
 
-With `CB_OWN_FRONT` the build's switches are turned into those of `cl` (`subsystems/Build/src/own_front.cpp`). It adds **`/NF`**, which makes an object that fits the rebuild: OMF also in 32 bits, the functions in the order of the file, no in-place expansion,
+The build's switches are turned into those of `cl` (`subsystems/Build/src/own_front.cpp`). It adds **`/NF`**, which makes an object that fits the rebuild: OMF also in 32 bits, the functions in the order of the file, no in-place expansion,
 and no request for the C library's floating point. The code is made as short as possible (`/Oh`).
 
 The C of a rebuild is not Microsoft's C: arguments come in registers that a pragma names, and some functions read their caller's frame. WinCompiler takes that too.
 
-**The other parts of a 16-bit rebuild.** A rebuilt Windows 3.1 module is more than C. With `CB_OWN_FRONT` CodeBreaker makes the other parts itself too, where the usual build starts Open Watcom's programs. Each is also a command:
+**The other parts of a 16-bit rebuild.** A rebuilt Windows 3.1 module is more than C. CodeBreaker makes the other parts itself too, where `CB_OWN_FRONT=0` starts Open Watcom's programs. Each is also a command:
 
 | Part | Made by | Command |
 |---|---|---|

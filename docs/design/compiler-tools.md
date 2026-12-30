@@ -11,7 +11,7 @@ This page says what each one is, where its source came from, how it is checked, 
 |---|---|---|---|
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
 | x86link | Link MZ, NE, PE and LE (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
-| x86masm | Assemble files as OpenWatcom's `wasm` does | The same objects as `wasm.exe` for 5,535 files that builds wrote | Used only with `CB_OWN_FRONT=1` |
+| x86masm | Assemble files as OpenWatcom's `wasm` does | The same objects as `wasm.exe` for 5,535 files that builds wrote | Not used with `CB_OWN_FRONT=0` |
 | x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
 | WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib`, `implib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | Used by module builds only when asked |
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
@@ -182,8 +182,8 @@ a link given no command reads an empty one (`wlink` read the host's command line
 ## x86masm: the assembler for Open Watcom's files
 
 `kernel/Core.BuildTools/src/build/x86masm`. The builds of DOS programs, drivers (VxD) and 32-bit modules write some pieces in the
-language of OpenWatcom's assembler. With `CB_OWN_FRONT=1` any caller that names `wasm` is answered inside the program, and with
-`CB_WASM=exe` the real one is started again. Without `CB_OWN_FRONT` nothing changes: `wasm.exe` is started.
+language of OpenWatcom's assembler. Any caller that names `wasm` is answered inside the program, and with
+`CB_WASM=exe` the real one is started again, as with `CB_OWN_FRONT=0`.
 
 It takes `wasm`'s arguments and gives its messages, with their numbers, and its exit code, which is the number of errors. Options come from the
 command line alone: neither `@file` nor the variable `WASM` is read. C++ code calls `build::tools::assemble`, other programs
@@ -241,7 +241,7 @@ Microsoft's. [Its page](../development/own-compiler.md) lists the switches and w
 | 16-bit code | `codegen16` |
 | 32-bit code | `codegen32` |
 
-Its generators can also stand behind x86cc's front end: `CB_WINCOMPILER=1` does that in module builds, `CB_OWN_FRONT=1` uses all of WinCompiler.
+Its generators can also stand behind x86cc's front end: `CB_OWN_FRONT=0` with `CB_WINCOMPILER=1` does that in module builds, which else use all of WinCompiler.
 
 ## Compiling from L2
 
@@ -333,9 +333,9 @@ Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say wha
 - x86link, x86cc and x86masm run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm
   makes the same files on another system is not recorded.
 - x86asm's captured cases are local files outside the repository and cannot be captured again.
-- `wasm`, OpenWatcom's assembler, is still started by the DOS and VxD builds, and by the Win16 builds unless `CB_OWN_FRONT=1` is set. With it, x86asm
-  assembles the pieces of a Win16 build (`own_assembler`, below); the DOS and VxD builds could follow after the same proof.
-- x86cc is still OpenWatcom's code. WinCompiler is CodeBreaker's own, and module builds use it only when a variable asks for it.
+- `wasm`, OpenWatcom's assembler, is started only with `CB_OWN_FRONT=0`. Without that, x86asm
+  assembles the pieces of a Win16 build (`own_assembler`, below), and x86masm those of the DOS, VxD and 32-bit builds.
+- x86cc is still OpenWatcom's code. WinCompiler is CodeBreaker's own, and what module builds use unless `CB_OWN_FRONT=0` is set.
 - The L2 compile declines what it cannot lower (macros it does not read: `?:`, `sizeof`, `#`, strings) and uses the text path. Line
   numbers (`-d1` and up) are not lowered.
 - Open in the L2 compile: `sub_7_01E0` and `sub_11_00D8` of lzexpand (the module's passes), the build's own text passes on the tree

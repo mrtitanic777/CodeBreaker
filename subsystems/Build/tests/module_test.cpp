@@ -13,6 +13,7 @@
 #include "core/testing.hpp"
 #include "formats/omf.hpp"
 #include "l2/l2.hpp"
+#include "usual_build.hpp"
 
 namespace {
 
@@ -856,6 +857,7 @@ CB_TEST("build.module.build_names_a_module_that_is_not_in_the_corpus", [] {
 });
 
 CB_TEST("build.module.build_without_openwatcom_is_a_usage_error_and_a_foreign_kind_is_refused", [] {
+    cb::testing::needs_open_watcoms_tools();
     fs::ScopedTempDir dir("cb-module");
     mt_write(dir.path() / "m.dll", Bytes(64, 1));
     Services services;

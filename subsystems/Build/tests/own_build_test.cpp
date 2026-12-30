@@ -13,6 +13,7 @@
 #include "core/process.hpp"
 #include "core/testing.hpp"
 #include "jobs/workers.hpp"
+#include "toolchain/watcom.hpp"
 
 namespace {
 
@@ -108,4 +109,26 @@ CB_TEST("own_build.a_32_bit_module_with_a_refused_function_and_one_that_lacks_a_
     CB_CHECK_EQ(none.exit, 1);
     CB_CHECK(says(none, "fixed.exe: NOT BUILT: its data is missing: the module has no relocation table"));
     CB_CHECK(!std::filesystem::exists(none.image));
+});
+
+// What is about Open Watcom's tools (usual_build.hpp), in processes that use them.
+CB_TEST("own_build.the_builds_with_open_watcoms_tools_stay_as_they_were", [] {
+    if (!cb::toolchain::watcom::is_replaced()) return;
+    for (const char* test : {"build.driver.tool_prefers_binnt",
+                             "build.flat_thunk.a_build_without_its_tools_or_sources_fails_with_a_reason",
+                             "build.flat_thunk.the_command_classifies_recovers_and_diffs",
+                             "build.functions.build16_links_and_says_where_each_function_is",
+                             "build.functions.build32_exports_what_it_built_and_jumps_to_the_original_for_what_it_lacks",
+                             "build.functions.options_a_text_asks_for",
+                             "build.module.build_without_openwatcom_is_a_usage_error_and_a_foreign_kind_is_refused",
+                             "build.resources.string_tables_beyond_ascii_are_payloads_in_a_utf8_source",
+                             "build.resources.without_a_resource_compiler_the_compile_is_a_tool_error"}) {
+        process::ProcessSpec spec;
+        spec.argv = {fs::to_text(jobs::WorkerLauncher::for_this_program().exe()), "--filter", test};
+        spec.env = {{"CB_OWN_FRONT", "0"}};
+        spec.err = process::Capture::Merge;
+        spec.timeout = std::chrono::minutes(3);
+        const process::ProcessResult r = process::run(spec);
+        CB_CHECK(says({static_cast<std::int64_t>(r.exit_code), std::string(as_text(r.out)), {}}, "1 passed, 0 failed"));
+    }
 });

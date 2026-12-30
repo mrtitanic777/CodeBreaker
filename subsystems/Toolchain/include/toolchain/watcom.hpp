@@ -53,7 +53,7 @@ inline constexpr std::string_view kBaseOption = "option offset=0x6E000000\n";
 // src/targets/win95 and slowed every search of the repo): <temp>/codebreaker/bodyverify/<parts...>.
 std::filesystem::path scratch_dir(std::span<const std::string_view> parts = {});
 
-// CB_OWN_FRONT, read once: this program does the work of `wcc`, `wcc386`, `wlink` and `wasm` itself (process::run answers them by their file name).
+// Unless CB_OWN_FRONT=0, read once: this program does the work of `wcc`, `wcc386`, `wlink` and `wasm` itself (process::run answers them by their file name).
 bool is_replaced();
 // Whether `program` can be started: a file, or the bare name of one that this program does the work of.
 bool can_start(const std::filesystem::path& program);

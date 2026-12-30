@@ -71,7 +71,7 @@ stdfs::path scratch_dir(std::span<const std::string_view> parts) {
 }
 
 bool is_replaced() {
-    static const bool is = env::flag("CB_OWN_FRONT");
+    static const bool is = env::flag("CB_OWN_FRONT", true);
     return is;
 }
 
