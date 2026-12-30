@@ -77,6 +77,10 @@ bool uses_stack(Unit& u) {
 bool begins_frame(const Ins& i) { return i.op == Mop::Mov && i.a.is_register() && i.a.reg == EBP && i.b.is_register() && i.b.reg == ESP; }
 bool ends_frame(const Ins& i) { return i.op == Mop::Mov && i.a.is_register() && i.a.reg == ESP; }
 
+// A call was made of which the C does not say who takes its arguments off the stack: ESP may be anywhere below the frame, or in it, from there on. What is
+// on the stack is reached from EBP alone, and ESP is set again on the way out.
+bool loses_stack(const Unit& u) { return u.framed && std::ranges::any_of(u.code, &Ins::pops_unknown); }
+
 }  // namespace
 
 bool is_over_a_page(Unit& u) { return lay_out(u) >= kPage; }
@@ -86,7 +90,7 @@ void add_entry_and_exit(Unit& u) {
     RegSet written = 0;
     for (const Ins& i : u.code)
         for (const Reg r : effects_of(i).writes) written |= bit(r);
-    u.framed = u.asks_frame ? uses_stack(u) : (written & bit(EBP)) == 0 && wants_frame(u);
+    u.framed = u.asks_frame ? uses_stack(u) || std::ranges::any_of(u.code, &Ins::pops_unknown) : (written & bit(EBP)) == 0 && wants_frame(u);
     for (const Reg r : kKept) u.saved |= static_cast<RegSet>(written & bit(r));
     std::vector<Ins> code;
     const auto put = [&](Mop op, Operand a, Operand b = {}) {
@@ -119,12 +123,21 @@ void add_entry_and_exit(Unit& u) {
             u.entry += 4;
         }
     tell(0, Ins::Told::Way::In);
+    const bool sets_stack = loses_stack(u);
+    const int kept = 4 * std::popcount(static_cast<unsigned>(written & (bit(EBX) | bit(ESI) | bit(EDI))));
     for (const Ins& i : u.code) {
         const std::size_t before = code.size();
         if (i.op == Mop::Return) {
+            if (sets_stack && kept != 0) {
+                Operand top;
+                top.kind = Operand::Kind::Memory;
+                top.base = EBP;
+                top.value = -(room + kept);
+                put(Mop::Lea, in(ESP), top);
+            }
             for (std::size_t k = kKept.size(); k-- > 0;)
                 if (written & bit(kKept[k])) put(Mop::Pop, in(kKept[k]));
-            if (room != 0 && u.framed) put(Mop::Mov, in(ESP), in(EBP));
+            if ((room != 0 || (sets_stack && kept == 0)) && u.framed) put(Mop::Mov, in(ESP), in(EBP));
             else if (room != 0) put(Mop::Add, in(ESP), number(room));
             if (u.framed) put(Mop::Pop, in(EBP));
         }
@@ -192,6 +205,7 @@ void place_operands(Unit& u) {
     std::vector<int> at_label(static_cast<std::size_t>(u.labels), -1);
     int depth = 0;      // the bytes between ESP and the return address
     bool known = true, framed = false;
+    const bool may_use_esp = u.shortest && !loses_stack(u);
     const auto reach = [&](int label) {
         int& there = at_label[static_cast<std::size_t>(label)];
         if (there >= 0 && there != depth) throw std::logic_error("two depths of the stack at one place");
@@ -210,7 +224,7 @@ void place_operands(Unit& u) {
             const Slot& s = u.slots[static_cast<std::size_t>(o->local)];
             const std::int32_t from_ebp = o->value + (s.parameter ? 8 + s.offset : s.offset - room), from_esp = o->value + depth - room - 4 + s.offset;
             const auto is_near = [](std::int32_t v) { return v >= -128 && v <= 127; };
-            const bool by_esp = u.shortest && framed && !s.parameter && !is_near(from_ebp) && is_near(from_esp) && (o->index == kNoReg || o->scale == 1 || o->base == kNoReg);
+            const bool by_esp = may_use_esp && framed && !s.parameter && !is_near(from_ebp) && is_near(from_esp) && (o->index == kNoReg || o->scale == 1 || o->base == kNoReg);
             const Reg base = framed && !by_esp ? EBP : ESP;
             if (by_esp) o->value = from_esp;
             else if (framed) o->value += s.parameter ? 8 + s.offset : s.offset - room;

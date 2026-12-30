@@ -1849,6 +1849,7 @@ private:
         if (is_wide(c) && how.rules != nullptr && how.rules->result) throw NotTaken("a number of 8 bytes as a result in registers");
         n->pascal = how.first_to_last;
         n->callee_pops = how.callee_pops;
+        n->pops_unknown = !target_.is_16() && target_.is_rebuild && target_.is_shortest && is_convention_unknown(*c, *function);
         if (how.in_registers) {
             if (has_records && !target_.is_16()) throw NotTaken("arguments in registers and a record");
             Fastcall registers(target_.is_16(), how.most_in_registers);
