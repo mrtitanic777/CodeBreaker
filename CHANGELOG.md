@@ -22,6 +22,14 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   every Windows: Windows 95's `RtlAllocateHeap` takes 8 bytes and Windows NT 4's 12, so NT 4's programs asked for memory without saying how much.
 - **C reads the thread's block through FS** (2026-12-30): `fs_dword(0x18)`, a helper in the program's header, where it read a variable nobody had set (261 programs of Windows NT 4).
   WSHNETBS.DLL's C, built with Visual C++ 4.0, now answers as the original does in 20,200 calls.
+- **A function whose first instruction stands before its frame begins there** (2026-12-30): `cmp [variable], 0 / push ebp / mov ebp, esp`, as Visual C++ 4 writes. Its C tested a flag nobody
+  had set (`in_ZF`; 105 programs of Windows NT 4, SPOOLSS's AddPortEx one).
+- **C for Visual C++ 4.0 compiles in more cases** (2026-12-30): a variable of 2 GB that nothing reads is left out (46 functions of Windows NT 4), and `NdrClientCall`, which takes any number
+  of arguments, is `__cdecl`. A `__try` with a `__finally` is written as one, and so is a `__try` whose handler uses an argument that a function was given the
+  address of (every RPC stub has a `__finally`). A Windows function without arguments (`GetLastError`) is `__stdcall`, as Microsoft's import libraries name it.
+  Also written now: a filter that puts the exception's code in a variable first (the entry of every file-system driver), a function that ends with a jump to an import, a
+  `__try` and handler that end alike, and a `__finally` the code runs into with the place behind it pushed (code made small; the argument size of such a function was read as 0).
+  In six programs of Windows NT 4: 276 `__try` written where 146 were (every RPC server stub of ADVAPI32 has two).
 - **A C++ program with a very long expression no longer ends CodeBreaker** (2026-12-30). CRTDLL, MSVCRT and MSVCRT20 of Windows NT 4 did (exception 0xC00000FD).
 - **Judge.exe has no decompiler in it again** (2026-12-30). Decompiling whole folders had brought it in two days before.
 - **Windows 95: NetMeeting's 16-bit programs find the end of their lists** (2026-12-30). The offset of a place in another segment, compared with a near pointer in 16-bit C, never matched, and a

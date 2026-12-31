@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 143,
-      "lines": 26449,
-      "publicHeaderLines": 8552,
+      "lines": 26448,
+      "publicHeaderLines": 8554,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -782,7 +782,7 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4760,
+      "lines": 4761,
       "publicHeaderLines": 989,
       "largestFile": "src/store.cpp",
       "largestFileLines": 691
@@ -1077,10 +1077,10 @@
       ],
       "linked": true,
       "files": 64,
-      "lines": 16702,
+      "lines": 16783,
       "publicHeaderLines": 2354,
       "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 948
+      "largestFileLines": 978
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1154,7 +1154,7 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14772,
+      "lines": 14778,
       "publicHeaderLines": 2377,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1166
@@ -1267,8 +1267,8 @@
       "exports": [],
       "linked": true,
       "files": 123,
-      "lines": 46150,
-      "publicHeaderLines": 4087,
+      "lines": 46581,
+      "publicHeaderLines": 4098,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 5135
     },
@@ -1917,7 +1917,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17319,
+      "lines": 17335,
       "publicHeaderLines": 2866,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -2333,7 +2333,7 @@
       "exports": [],
       "linked": true,
       "files": 231,
-      "lines": 49264,
+      "lines": 49265,
       "publicHeaderLines": 5404,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2486
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1669322,
+    "lines": 1669857,
     "exports": 114
   }
 }

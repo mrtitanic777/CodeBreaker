@@ -1,4 +1,4 @@
-// decompile/try_frames.hpp -- Microsoft's `__try { } __except { }` in 32-bit x86 code, shown to the decompiler.
+// decompile/try_frames.hpp -- Microsoft's `__try { } __except { }` and `__try { } __finally { }` in 32-bit x86 code, shown to the decompiler.
 //
 // The compiler keeps the number of the `__try` a function is in at [ebp - 4], and says in a table, for each, the one around it, its filter and its
 // handler. Nothing in the code goes to a handler: the system does. Read as written, a handler is code that nothing reaches, and the frame is noise.
@@ -7,6 +7,9 @@
 // filter's code where it has any. A local that the handler uses and that the `__try` changes is given to a function of no name in the original, kKeeps, at the
 // end of the `__try` and on the way to the handler: the C then has it in memory, where the one leaves it for the other. The C has
 // the cells' names where a `__try` begins and ends, and written() puts the words there.
+//
+// A `__finally` is a piece of code with a `ret` of its own that its function calls at the end of the `__try`, and that the system calls where the `__try` is left
+// by an exception. It is shown as a copy in the markers' memory, which both ways go to and which goes on behind the call, with a marker at its end.
 #pragma once
 
 #include <cstdint>
@@ -34,11 +37,13 @@ struct Marker {
     Va cell = 0;            // stored to where it ends; the next word is asked, where it begins, whether the handler runs
     bool filters = false;   // its filter has code, which comes before the handler: it reads what it is told of the exception at `cell`, and its answer is
                             // stored in the word behind the one that is asked
+    bool done = false;      // the end of its `__finally`
 };
 
 struct Frame {
     std::vector<Marker> markers;
     std::vector<int> enclosing;   // for each `__try`, the number of the one around it, -1 for none
+    std::set<Va> finals;          // where the code of each `__finally` begins: part of the function, though a call goes there
 };
 
 struct Shown {

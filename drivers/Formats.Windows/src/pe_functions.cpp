@@ -444,6 +444,8 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         if (sec == nullptr || !decoded.contains(k) || k < sec->va + 3 || reads_as_text(sec->data, k - sec->va)) continue;
         const std::uint8_t* d = sec->data.data() + (k - sec->va);
         if ((short_text(sec->data, k - sec->va) && !inside_a_text(sec->data, k - sec->va, first_word(k)) && !pushes_a_number(decoder, sec->data, k - sec->va, first_word(k))) || reads_as_data(decoder, sec->data, k - sec->va)) continue;   // (TASKMAN gives a window an empty name so, EXPLORER a command "open")
+        // (`push <address>` in front of the code of a `__finally`, whose `ret` goes there: the function goes on with its own frame, `mov eax, [ebp-20h]`)
+        if ((d[0] == 0x8B || d[0] == 0x83 || d[0] == 0xC7 || d[0] == 0xFF) && k + 1 < sec->va + sec->data.size() && ((d[1] & 0xC7) == 0x45 || (d[1] & 0xC7) == 0x85)) continue;
         // (the instruction before it ends a function: ret, ret n, int3, or a jump that does not come back -- a jmp to a tail)
         const bool ends = (decoded.contains(k - 1) && (d[-1] == 0xC3 || d[-1] == 0xCC)) || (decoded.contains(k - 3) && d[-3] == 0xC2) ||
                           (k >= sec->va + 5 && decoded.contains(k - 5) && d[-5] == 0xE9) || (decoded.contains(k - 2) && d[-2] == 0xEB);
@@ -462,23 +464,51 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
             if (sec.data[a - sec.va] >= kCases) return false;
         return true;
     };
+    const auto ended_before = [&](const CodeSection& sec, Va k) {
+        const std::size_t at = k - sec.va;
+        const auto b = [&](std::size_t back) { return back <= at ? sec.data[at - back] : std::uint8_t{0}; };
+        const Va before = b(4) | (b(3) << 8) | (b(2) << 16) | (static_cast<Va>(b(1)) << 24);
+        return b(1) == 0xC3 || b(1) == 0xCC || b(1) == 0x90 || b(1) == 0 || (b(2) == 0x66 && b(1) == 0xCB) || (b(5) == 0xE9 && decoded.contains(k - 5)) || (b(2) == 0xEB && decoded.contains(k - 2)) ||
+               (b(2) == 0x8B && (b(1) == 0xC0 || b(1) == 0xFF || b(1) == 0xC9)) ||
+               (b(2) == 0xFF && (b(1) & 0xF8) == 0xE0) || (b(3) == 0xFF && (b(2) & 0xF8) == 0x60) || (b(6) == 0xFF && (b(5) == 0x25 || (b(5) & 0xF8) == 0xA0)) || section_holding(sections, before) != nullptr ||
+               behind_a_table(sec, k);
+    };
     std::set<Va> followed;
     for (Va k : kept.addresses) {
         const CodeSection* sec = section_holding(sections, k);
         if (sec == nullptr || starts.contains(k)) continue;
         const std::size_t at = k - sec->va;
-        const auto b = [&](std::size_t back) { return back <= at ? sec->data[at - back] : std::uint8_t{0}; };
-        const Va before = b(4) | (b(3) << 8) | (b(2) << 16) | (static_cast<Va>(b(1)) << 24);
-        const bool ends = b(1) == 0xC3 || b(1) == 0xCC || b(1) == 0x90 || b(1) == 0 || (b(2) == 0x66 && b(1) == 0xCB) || (b(5) == 0xE9 && decoded.contains(k - 5)) || (b(2) == 0xEB && decoded.contains(k - 2)) ||
-                          (b(2) == 0x8B && (b(1) == 0xC0 || b(1) == 0xFF || b(1) == 0xC9)) ||
-                          (b(2) == 0xFF && (b(1) & 0xF8) == 0xE0) || (b(3) == 0xFF && (b(2) & 0xF8) == 0x60) || (b(6) == 0xFF && (b(5) == 0x25 || (b(5) & 0xF8) == 0xA0)) || section_holding(sections, before) != nullptr ||
-                          behind_a_table(*sec, k);
-        if (!ends || reads_as_data(decoder, sec->data, at) || !begins_a_function(decoder, sec->data, at, first_word(k))) continue;
+        if (!ended_before(*sec, k) || reads_as_data(decoder, sec->data, at) || !begins_a_function(decoder, sec->data, at, first_word(k))) continue;
         starts.insert(k);
         followed.insert(k);
     }
     // (Visual C++ 2 reads the chain of handlers before it makes the frame of a function with a `__try`: `mov eax, fs:[0] / push ebp / mov ebp, esp` begins there)
     static constexpr std::array<std::uint8_t, 6> kReadsChain = {0x64, 0xA1, 0, 0, 0, 0};
+    // (Visual C++ 4 puts one instruction of the function before the frame, where the processor runs the two side by side: `cmp [variable], 0 / push ebp /
+    // mov ebp, esp / push esi / jne`. The frame alone would test a flag that nothing set -- SPOOLSS's AddPortEx. -> its size, 0 for none: one that reads
+    // or tests a variable or an argument, behind the end of another function or where a function is known to begin; not where the frame itself is entered.)
+    const auto before_the_frame = [&](const CodeSection& s, std::size_t frame) -> std::size_t {
+        const Va at = s.va + static_cast<Va>(frame);
+        if (called.contains(at) || exports.contains(at) || also.contains(at) || kept.addresses.contains(at) || (entry && at == *entry)) return 0;
+        const auto fits = [&](std::initializer_list<int> bytes, std::size_t size, std::size_t address) {   // (-1: any byte; `address`: where it holds one, 0 for none)
+            if (frame < size) return false;
+            const std::uint8_t* d = s.data.data() + (frame - size);
+            if (!std::ranges::equal(bytes, std::span(d, bytes.size()), [](int want, std::uint8_t has) { return want < 0 || want == has; })) return false;
+            const Va start = at - static_cast<Va>(size);
+            if (address != 0 && !kept.words.empty() && !std::ranges::binary_search(kept.words, start + static_cast<Va>(address))) return false;
+            return decoded.contains(start) && (starts.contains(start) || ended_before(s, start));
+        };
+        if (fits({0x83, 0x3D}, 7, 2) || fits({0x80, 0x3D}, 7, 2) || fits({0xF6, 0x05}, 7, 2)) return 7;   // cmp dword [v], n; cmp byte [v], n; test byte [v], n
+        if (fits({0x66, 0x83, 0x3D}, 8, 3)) return 8;                                                     // cmp word [v], n
+        if (fits({0x81, 0x3D}, 10, 2) || fits({0xF7, 0x05}, 10, 2)) return 10;                            // cmp dword [v], number; test dword [v], number
+        if (fits({0x66, 0x81, 0x3D}, 9, 3)) return 9;                                                     // cmp word [v], number
+        if (fits({0x66, 0xA1}, 6, 2)) return 6;                                                           // mov ax, [v]
+        if (fits({0x0F, 0xB7, 0x05}, 7, 3) || fits({0x0F, 0xB6, 0x05}, 7, 3)) return 7;                   // movzx eax, [v]
+        if (fits({0x0F, 0xB7, 0x44, 0x24}, 5, 0) || fits({0x0F, 0xB6, 0x44, 0x24}, 5, 0)) return 5;       // movzx eax, [argument]
+        if (fits({0x83, 0x79}, 4, 0) || fits({0xF6, 0x41}, 4, 0)) return 4;                               // cmp dword [ecx+n], n; test byte [ecx+n], n
+        if (fits({0x66, 0x83, 0x79}, 5, 0)) return 5;                                                     // cmp word [ecx+n], n
+        return 0;
+    };
     for (const CodeSection& s : sections) {
         const std::size_t n = s.data.size();
         const std::uint8_t* d = s.data.data();
@@ -486,7 +516,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
             if (d[i] == 0x55 && d[i + 1] == 0x8b && d[i + 2] == 0xec) {
                 const bool behind = i >= kReadsChain.size() && std::equal(kReadsChain.begin(), kReadsChain.end(), d + (i - kReadsChain.size())) &&
                                     decoded.contains(s.va + static_cast<Va>(i - kReadsChain.size()));
-                starts.insert(s.va + static_cast<Va>(behind ? i - kReadsChain.size() : i));
+                starts.insert(s.va + static_cast<Va>(behind ? i - kReadsChain.size() : i - before_the_frame(s, i)));
             }
             else if (d[i] == 0x8b && d[i + 1] == 0xff && d[i + 2] == 0x55 && d[i + 3] == 0x8b && d[i + 4] == 0xec)
                 starts.insert(s.va + static_cast<Va>(i));
