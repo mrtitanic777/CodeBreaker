@@ -200,6 +200,13 @@ std::string flat_as_c_calls(std::string_view text) {
 
 bool flat_is_width(std::int64_t w) { return w == 1 || w == 2 || w == 4 || w == 8; }
 
+// The type of a global's bytes by the decompiler's own prefix: an `iRam` has a sign, and so has a `cRam` of one byte. Its C compares that one with
+// `(char)x` and with '\xff': without the sign a byte of 80h or more was never equal to itself.
+std::string flat_type_of_ram(std::string_view prefix, std::int64_t size) {
+    if (prefix[0] == 'i') return "int" + std::to_string(size);
+    return prefix == "c" && size == 1 ? "char" : by_size(size);
+}
+
 }  // namespace
 
 std::string without_leftover_halves(std::string text) {
@@ -389,7 +396,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         const std::int64_t size = (szs.size() > 1 && (pre[0] == 'c' || pre[0] == 'b')) ? smallest : (any_le8 ? widest : 4);
         // `pc` is the decompiler's prefix for a pointer to char; a global is a code pointer when something calls through it
         const std::string key = pre + "Ram" + addr;
-        std::string ty = called_through.contains(key) ? "code *" : pre == "pc" ? "char *" : (pre[0] == 'i' ? "int" + std::to_string(size) : by_size(size));
+        std::string ty = called_through.contains(key) ? "code *" : pre == "pc" ? "char *" : flat_type_of_ram(pre, size);
         if (pre[0] == 'p' && pre.size() > 1 && ty != "code *") ty = ram_type(pre, size, false);   // a pointer, by the decompiler's own naming (piRam: int *)
         const bool is_pointer = ty.ends_with("*");
         // ... to what most functions have it point to: a byte stored through `pxRam00403000` was four, declared by its name alone. One that has it point to
@@ -417,7 +424,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         }
         // A function that uses the place at one width other than the declared one (a byte stored where other functions read a word)
         // uses it at its own width: the declared width would store, or read, the bytes beside it too.
-        if (is_by_size_type(ty) || (ty.size() == 4 && ty.starts_with("int") && ty[3] >= '0' && ty[3] <= '9')) {
+        if (is_by_size_type(ty) || ty == "char" || (ty.size() == 4 && ty.starts_with("int") && ty[3] >= '0' && ty[3] <= '9')) {
             for (const std::string& n : order) {
                 const auto mine_of = own.find(n);
                 if (mine_of == own.end() || !mine_of->second.contains(a)) continue;
@@ -427,7 +434,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
                 if (w == size || !flat_is_width(w)) continue;
                 const std::string alias = flat_name_of_alias(key, w);
                 aliases[n].try_emplace(key, alias);
-                const std::string macro = "#define " + alias + " (*(" + (pre[0] == 'i' ? "int" + std::to_string(w) : by_size(w)) + " *)0x" + addr + ")";
+                const std::string macro = "#define " + alias + " (*(" + flat_type_of_ram(pre, w) + " *)0x" + addr + ")";
                 if (std::find(macros.begin(), macros.end(), macro) == macros.end()) macros.push_back(macro);
             }
         }
