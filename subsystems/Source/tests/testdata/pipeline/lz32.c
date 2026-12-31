@@ -5,9 +5,9 @@
  *   VERIFIED                        18   43.9%
  *   VERIFIED (weak)                  1    2.4%
  *   IDENTIFIED (runtime library)    19   46.3%
- *   UNVERIFIED                       3    7.3%
+ *   UNVERIFIED                       2    4.9%
  *   NOT JUDGED                       0    0.0%
- *   DOES NOT COMPILE                 0    0.0%
+ *   DOES NOT COMPILE                 1    2.4%
  *   NO SOURCE                        0    0.0%
  *
  * Builds as a whole module: not built here (run `codebreaker build lz32.dll`).
@@ -28,7 +28,7 @@
 
 #include "lz32.h"
 
-/* [UNVERIFIED] sub_001000  @ bfea1000 -- ends differently (one side faults or runs away) */
+/* [DOES NOT COMPILE] sub_001000  @ bfea1000 -- links without _LOCK@0, _UNLOCK@0 */
 int4 sub_001000(int4 a1,int4 a2,int4 a3)
 
 {
