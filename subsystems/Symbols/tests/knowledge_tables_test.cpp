@@ -146,8 +146,16 @@ CB_TEST("symbols.knowledge_tables.win16_memory_is_scoped", [] {
     CB_CHECK(b->remembered("USER.171")->bytes == std::optional<std::uint32_t>(8));
     CB_CHECK(!a->remembered("USER.999"));
     const auto table = a->table();
-    CB_CHECK_EQ(table.size(), std::size_t{2});
+    CB_CHECK_EQ(table.size(), std::size_t{1});
     CB_CHECK(table.at("USER.171") == std::optional<std::uint32_t>(6));
-    CB_CHECK(!table.at("USER.172").has_value());
+    // that none was found holds for this run alone, and one an older build kept in the base is looked for again
+    const auto unknown = a->remembered("USER.172");
+    CB_CHECK(unknown.has_value() && !unknown->bytes.has_value());
+    CB_CHECK(!symbols::win16_memory(*t.kb, "product-a:")->remembered("USER.172"));
+    t.store.put("win16", "argument_bytes", "product-a:USER.173", knowledge::Value(), "an older build", knowledge::Origin::Learned);
+    CB_CHECK(!a->remembered("USER.173"));
+    CB_CHECK_EQ(a->table().size(), std::size_t{1});
+    a->remember("USER.173", 4, "USER.EXE");
+    CB_CHECK(a->remembered("USER.173")->bytes == std::optional<std::uint32_t>(4));
     CB_CHECK_EQ(t.store.provenance("win16", "argument_bytes", "product-b:USER.171")->source, "USER.EXE of another product");
 });

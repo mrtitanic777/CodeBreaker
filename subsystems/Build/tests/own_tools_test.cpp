@@ -138,6 +138,12 @@ CB_TEST("own_tools.a_windows_program_needs_no_headers_of_microsofts", [] {
         CB_CHECK_EQ(made.out, "a.c\n");
         CB_CHECK_EQ(made.exit_code, 0);
     }
+    // (windows.h has __try's names from excpt.h, and rpc.h as Windows' own has it)
+    fs::write_text(dir / "c.c", "#include <windows.h>\n#include <rpcndr.h>\n"
+                                "int read(int *from) {\n    __try {\n        return *from;\n    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {\n        return -1;\n    }\n}\n"
+                                "RPC_STATUS ask(handle_t server, UUID *made) {\n    RPC_STATUS status = RpcEpResolveBinding(server, NULL);\n"
+                                "    RpcTryExcept\n        if (status == RPC_S_OK) status = UuidCreate(made);\n    RpcExcept(1)\n        status = RpcExceptionCode();\n    RpcEndExcept\n    return status;\n}\n");
+    for (const Words& words : {Words{"/nologo", "/c", "/W3", "/WX", "c.c"}, Words{"/nologo", "/c", "/W3", "/WX", "/Tpc.c"}}) CB_CHECK_EQ(run(words).out, "c.c\n");
     fs::write_text(dir / "windows.h", "#error mine\n");
     CB_CHECK(run({"/nologo", "/c", "/I.", "a.c"}).out.find("mine") != std::string::npos);
     fs::write_text(dir / "b.c", "#include <nowhere.h>\n");

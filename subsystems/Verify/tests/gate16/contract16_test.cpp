@@ -324,6 +324,9 @@ CB_TEST("verify.gate16.contract16.what_a_function_of_another_module_removes_is_o
     CB_CHECK_EQ(why(frame + two + far + "50" + four + end, "4", frame + "6a02" + far + "6a0150" + four + end, "2"), "");
     // the first call's arguments among what the entry pushes (COMMDLG's 3:0A38): push si / mov ax, 170h / push ds / push ax / sub ax, ax / call TAKES_FOUR, and again behind it
     CB_CHECK_EQ(why(frame + "83ec0456b870011e502bc0" + four + two + four + "5ec9cb", "4", frame + two + four + two + four + end, "4"), "");
+    // the same with this one call (COMMDLG's 3:00EE), and with a word that is missing where the entry is clear
+    CB_CHECK_EQ(why(frame + "83ec04b870011e502bc0" + four + end, "4", frame + two + four + end, "4"), "");
+    CB_CHECK_EQ(why(frame + two + four + end, "4", frame + "6a02" + four + end, "4"), "it pushes [2] argument bytes for TAKES_FOUR, the original [4]");
     // but fewer pushed is fewer, whatever was guessed: a pointer's segment lost
     CB_CHECK_EQ(why(frame + two + far + end, "4", frame + "6a01" + far + end, "2"), "it pushes [2] argument bytes for FAR, the original [4]");
     CB_CHECK_EQ(why(frame + two + far + end, "4", frame + "6a01" + far + end, "4"), "it pushes [2] argument bytes for FAR, the original [4]");

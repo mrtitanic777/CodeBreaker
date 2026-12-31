@@ -84,7 +84,9 @@ public:
     // 71: GetStartupInfo fills its structure, and a structure of more than eight dwords is filled whole (D3DXOF 7ECB6990 read what its stack held).
     // 72: a function whose original never came to its end on any input, by a return or a call that never comes back, is not judged: two builds that fault
     // alike, or are cut off alike, show nothing.
-    static constexpr int kRev = 72;
+    // 73: no input changes a word of a code section that cannot be written (KERNEL32's thunks call through a pointer in .text: inputs that put a landing pad
+    // there made them look proven).
+    static constexpr int kRev = 73;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records

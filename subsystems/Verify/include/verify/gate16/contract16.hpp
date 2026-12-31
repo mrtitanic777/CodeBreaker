@@ -72,6 +72,7 @@ struct Call {
     // The argument bytes pushed for it on each way to it; empty where a byte on some way is not accounted for (a table's jump, a count that differs from
     // what is taken off, something an earlier call may have left, a register put away).
     std::set<std::int64_t> on_each_way;
+    bool more_at_entry = false;            // `pushed` is less than the callee removes, and the rest may be among what the function's entry pushes
     friend bool operator==(const Call&, const Call&) = default;
 };
 
