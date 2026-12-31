@@ -171,7 +171,7 @@ std::optional<int> Shell::own_tool(const std::string& command) {
     const auto own = std::ranges::find(kOwn, name, &Own::name);
     if (own == kOwn.end() && name != "nmake" && name != "bscmake") return std::nullopt;
     const std::vector<std::string> arguments(words->words.begin() + 1, words->words.end());
-    x86cc::Run result;
+    ToolOutcome result;
     const bool is_shown = words->file.empty();
     if (name == "nmake") {
         Surroundings inner = s_;

@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-#include "build/x86cc/x86cc.hpp"
+#include "build/tool_run.hpp"
 
 namespace cb::build::nmake {
 
@@ -21,7 +21,7 @@ struct Surroundings {
     std::function<std::optional<std::string>(std::string_view name)> variable;     // of the environment
     std::function<void(std::string_view text)> out, err;
     bool shows_at_once = false;                                 // programs write to our own output themselves, not through `out` and `err`
-    x86cc::Target target = x86cc::Target::i386;                 // what the own tools make
+    Processor target = Processor::i386;                         // what the own tools make
 
     static Surroundings of_this_process();
 };

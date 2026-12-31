@@ -597,7 +597,7 @@ CompileOutcome run_compile(const Compiler& cc, std::span<const std::string> cfla
     args.push_back(source);
     std::error_code ec;
     if (own_front::takes(cc.exe)) {
-        const x86cc::Run r = own_front::compile(cc.exe, args, outdir, cc.env);
+        const ToolOutcome r = own_front::compile(cc.exe, args, outdir, cc.env);
         if (r.exit_code == 0 && stdfs::is_regular_file(outdir / (std::string(stem) + ".obj"), ec)) return {"", true};
         const Complaint c = complaint_own(text::sanitize_utf8(r.out), source, text);
         return {c.why, c.with_line};
