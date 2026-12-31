@@ -13,6 +13,7 @@
 #include "build/codegen32/frame.hpp"
 #include "build/codegen32/shorten.hpp"
 #include "build/codegen32/switches.hpp"
+#include "build/codegen32/whole_known.hpp"
 #include "build/codegen32/whole_loops.hpp"
 #include "build/codegen32/whole_strings.hpp"
 
@@ -57,6 +58,7 @@ public:
     Result run(std::string* steps) {
         is_shortened_ = why_not_shortened() == nullptr;
         if (is_shortened_) {
+            put_known_numbers(f_);
             plain_statements(f_);
             use_strings(f_);
             turn_loops(f_);
