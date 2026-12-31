@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Two kinds of wrong address in rebuilt 16-bit modules** (2026-12-31). In a function kept as its instructions, the place of a text or a number in the data was written as the offset of a
+  function that has the same number (`push ds; push 5558h` in SETUPX is a text of a message), and the address of a function at the start of a segment could stay 0 (`mov cx, 0; mov dx,
+  seg X`: COMMDLG gave three edit fields another function as their window procedure). Six functions in 18 modules of Windows 95 had a wrong address: in COMMDLG, DIALER, SETUPX (2),
+  SUWIN and SYSDETMG.
 - **Every read and write of a 16-bit function says how wide it is and which segment it is in** (2026-12-31), from the instruction itself. The middle form (L2) carries it to every
   language's writer, which had to work it out from the text again. A function that leaves one open keeps its instructions; none of the 28,581 functions in Windows 95's 16-bit files does.
 - **16-bit C: a variable of a Windows type has its name too** (2026-12-31): `HWND hwnd`, `HDC hdc`. The type's name counted as the variable's, so most of them stayed `a5` or `iVar1`.

@@ -913,7 +913,11 @@ std::optional<std::uint32_t> Function::partner_of(std::uint32_t selector) const 
         if (!other || other->kind != mine->kind) return false;
         if (mine->kind == Gives::Kind::Load) {   // (a 0 beside a selector is as well a count, or the low half of a number: an offset in DX:AX, or in a register that addresses)
             const bool addresses = other->what == 3 || other->what >= 6, in_dx_ax = mine->what == 2 && other->what == 0;
-            return other->what != mine->what && (blob_u16(other->number) != 0 || addresses || in_dx_ax);
+            // (or the two are pushed right after, the selector first: COMMDLG's 3:19F6 hands SetWindowLong the function at 3:0000, `mov cx, 0; mov dx, seg 3;
+            // push dx; push cx`)
+            const std::uint32_t after = std::max(mine->number, other->number) + 2;
+            const bool pushed = after + 2 <= blob_.size() && blob_[after] == 0x50 + mine->what && blob_[after + 1] == 0x50 + other->what;
+            return other->what != mine->what && (blob_u16(other->number) != 0 || addresses || in_dx_ax || pushed);
         }
         return other->what == mine->what && static_cast<std::uint16_t>(other->disp + 2) == static_cast<std::uint16_t>(mine->disp);
     };
@@ -997,6 +1001,12 @@ void Function::far_pointer_offsets(const platforms::Decoder& md, const SymbolFor
         const std::optional<std::uint16_t> its_own = in_shape || partner == partners.end() ? in_shape : std::optional(selectors.at(partner->second));
         // (a 0 only in that shape: NETDI's 43:0138 puts the dialog procedure at 43:0000 in its property page, and got the function that stood there after it)
         if (value == 0 && !its_own) continue;
+        // (pushed right after DS or SS it is a place in the data, whatever function has the same number in a segment whose selector is near: SYSDETMG's 5:83FC
+        // hands on the text at DS:4F56, and got the offset of 5:4F56)
+        if (const auto here = begins_.find(at); !its_own && data[0] == 0x68 && here != begins_.end() && here != begins_.begin()) {
+            const std::uint32_t before = *std::prev(here);
+            if (before + 1 == at && (blob_[before] == 0x1E || blob_[before] == 0x16)) continue;
+        }
         std::set<std::uint16_t> segs;
         if (its_own) segs.insert(*its_own);
         for (const auto& [o, t] : selectors) {
