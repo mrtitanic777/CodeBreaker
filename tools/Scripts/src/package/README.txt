@@ -7,6 +7,6 @@ Linux     Run install.sh, or bin/codebreaker with a command.
 
 Guide:        https://github.com/mrtitanic777/CodeBreaker
 Source code:  https://github.com/mrtitanic777/CodeBreaker/releases  ("Source code" of the same version, with the complete source of
-              the third-party parts: Open Watcom's compilers and linker, and Unicorn)
+              the third-party parts, Unicorn among them)
 
 LICENSE, NOTICE and LICENSES.txt say what everything is licensed under.

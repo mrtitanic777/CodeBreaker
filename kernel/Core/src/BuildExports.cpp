@@ -149,13 +149,9 @@ extern "C" CbStatus CB_CALL BdLinkProgram(CbToolRun* run) {
     if (!IsRun(run)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
-    const CbStatus status = RunTool(*run, [](const auto& arguments, const auto& folder, const auto& variables) {
+    return RunTool(*run, [](const auto& arguments, const auto& folder, const auto& variables) {
         return tools::link(arguments, folder, variables);
     });
-    if (status == CB_STATUS_UNHANDLED_EXCEPTION) {
-        tools::abandon_link();
-    }
-    return status;
 }
 
 extern "C" CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run) {
@@ -171,13 +167,9 @@ extern "C" CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     const tools::Bits bits = tool == CB_LINKER_OWN_16 || tool == CB_LIBRARIAN_OWN_16 || tool == CB_RESOURCE_COMPILER_OWN_16 ? tools::Bits::Sixteen : tools::Bits::ThirtyTwo;
-    const CbStatus status = RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
+    return RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
         return isLinker ? tools::link_c(bits, arguments, folder, variables) : isLibrarian ? tools::library_c(bits, arguments, folder) : isImportLibrarian ? tools::import_library_c(arguments, folder) : tools::compile_resources(bits, arguments, folder, variables);
     });
-    if (status == CB_STATUS_UNHANDLED_EXCEPTION && isLinker) {
-        tools::abandon_link();
-    }
-    return status;
 }
 
 extern "C" CbStatus CB_CALL BdAssembleSource(CbToolRun* run, const CbAssembly* assembly) {

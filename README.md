@@ -469,7 +469,7 @@ flowchart LR
    C# is written by CodeBreaker's C++ port of ILSpy; Java by its C++ port of Fernflower; the native decompiler is a fork of
    Ghidra's decompiler core (the Ghidra application is not used, see [the fork](docs/design/decompiler-fork.md)). CodeBreaker
    adds the rest: checking, building, and the pipeline. WinCompiler, the compiler for C and C++ of the 1990s, is CodeBreaker's
-   own; a second x86 linker is OpenWatcom's code, and the x86 assembler is a C++ port of NASM
+   own, with its linker; the x86 assembler is a C++ port of NASM
    ([compiler tools](docs/design/compiler-tools.md)). Every project and licence is in [NOTICE](NOTICE).
 4. **Check it.** Where a check is available, the source is built and compared with the original, by behaviour or byte for byte.
 

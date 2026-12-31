@@ -75,7 +75,7 @@ bool ReadExports(const JsonValue& json, std::vector<ExportEntry>& out) {
     return true;
 }
 
-// Reads linked's "apart": [{"folder": "src/build/x86link", "why": "..."}, ...]. False when it is there but is not that.
+// Reads linked's "apart": [{"folder": "src/xbox360/runtime", "why": "..."}, ...]. False when it is there but is not that.
 bool ReadApart(const JsonValue& linked, const fs::path& folder, ComponentManifest& manifest) {
     const JsonValue* value = linked.Find("apart");
     if (value == nullptr) {

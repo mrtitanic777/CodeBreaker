@@ -17,13 +17,6 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
                                zlib (zlib licence; thirdparty/Bundled/zlib)
   - kernel/Core.Assembler/src/x86asm          NASM's assembler engine, with CodeBreaker's MASM-compatibility changes, ported to
                                C++ (BSD-2-Clause, the NASM Authors; kernel/Core.Assembler/src/x86asm/LICENSE.txt)
-  - kernel/Core.BuildTools/src/build/x86link          Open Watcom's linker (wlink) and the parts of its support libraries it uses (orl,
-                               wres, dwarf, rc, lib_misc, watcom), from the Open Watcom fork
-                               It is under the Sybase Open Watcom Public License 1.0 (LICENSE.txt in the
-                               folder). It is present in object form in Core.dll. Its complete source, with CodeBreaker's
-                               changes, is in that folder of the repository, in the "Source code" of every release, and at
-                               https://github.com/mrtitanic777/open-watcom-v2 (branch codebreaker). What was
-                               changed and when: OPEN_WATCOM.md in the folder.
   - subsystems/DotNet/src/decompiler      ILSpy's decompiler engine, ported to C++ (MIT; subsystems/DotNet/src/decompiler/NOTICE)
   - subsystems/DotNet/src/metadata        a metadata reader that follows System.Reflection.Metadata (MIT;
                                subsystems/DotNet/src/metadata/NOTICE)

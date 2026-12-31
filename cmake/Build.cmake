@@ -519,11 +519,11 @@ endfunction()
 set_property(GLOBAL PROPERTY CB_TEST_SOURCES "")
 set_property(GLOBAL PROPERTY CB_AREAS "")
 # The engines that live inside an area but are built by their own rules (their own CMakeLists.txt, flags and programs:
-# the decompiler, the DOS runner, the Python parser, the XEX tools, the Open Watcom linker...). An
+# the decompiler, the DOS runner, the Python parser, the XEX tools...). An
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
-  third_party build/x86link build/codegen16 build/codegen32 build/compare)
+  third_party build/codegen16 build/codegen32 build/compare)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -723,9 +723,7 @@ add_executable(format_check EXCLUDE_FROM_ALL ${CB_REPO}/drivers/Formats.Platform
 cb_apply_flags(format_check)
 target_link_libraries(format_check PRIVATE cb_platforms cb_formats cb_core)
 
-# The kernel's build tools (kernel/Core.BuildTools): OpenWatcom's linker, wlink (build/x86link), from its own source, and the host that runs it (build/tools). Off Windows
-# it calls Windows' C library functions that build/host/Posix gives (it is in cb_build_tools, which links it; it links that back).
-add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
+# The kernel's build tools (kernel/Core.BuildTools).
 # WinCompiler's 16-bit code generator (build/codegen16; docs/development/own-compiler.md). cb_build_tools links it for WinCompiler's front end.
 file(GLOB CB_CODEGEN16_SOURCES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*.cpp")
 add_library(cb_codegen16 STATIC ${CB_CODEGEN16_SOURCES})
@@ -736,13 +734,7 @@ add_library(cb_codegen32 STATIC ${CB_CODEGEN32_SOURCES})
 cb_apply_flags(cb_codegen32)
 target_link_libraries(cb_codegen32 PUBLIC cb_codegen16)
 cb_area(build_tools)
-target_link_libraries(cb_build_tools PRIVATE cb_codegen32 cb_codegen16)   # (WinCompiler's; the next line's is OpenWatcom's)
-target_link_libraries(cb_build_tools PUBLIC cb_wlink)
-if(NOT WIN32)
-  foreach(tool cb_wlink_support cb_wlink)
-    target_link_libraries(${tool} PRIVATE cb_build_tools)
-  endforeach()
-endif()
+target_link_libraries(cb_build_tools PRIVATE cb_codegen32 cb_codegen16)
 # (what CodeBreaker's own compiler, linker and assembler are made of, for the keys of what is kept: build/tools/identity.cmake)
 set(CB_OWN_TOOLS_SOURCES "${CB_REPO}/kernel/Core.BuildTools/src/build")
 file(GLOB_RECURSE CB_OWN_TOOLS_FILES CONFIGURE_DEPENDS "${CB_OWN_TOOLS_SOURCES}/front/*" "${CB_OWN_TOOLS_SOURCES}/codegen16/*" "${CB_OWN_TOOLS_SOURCES}/codegen32/*" "${CB_OWN_TOOLS_SOURCES}/link/*"

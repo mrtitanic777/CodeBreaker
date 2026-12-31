@@ -3,19 +3,13 @@
   "kind": "lib",
   "layer": "core",
   "prefix": "",
-  "description": "The build tools inside the kernel: WinCompiler with its linker and assembler, and OpenWatcom's linker, run in the process.",
+  "description": "The build tools inside the kernel: WinCompiler with its linker, assembler and resource compiler, run in the process.",
   "dependencies": [
     "Core.Assembler.lib",
     "Runtime.lib"
   ],
   "exports": [],
   "linked": {
-    "target": "cb_build_tools",
-    "apart": [
-      {
-        "folder": "src/build/x86link",
-        "why": "OpenWatcom's source, kept close to its origin so its fixes and ours can be compared (OPEN_WATCOM.md); its file layer is its own."
-      }
-    ]
+    "target": "cb_build_tools"
   }
 }

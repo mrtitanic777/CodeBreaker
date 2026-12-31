@@ -33,9 +33,6 @@ found. Copyrighted inputs (original binaries, period compilers) are never in the
 [what isn't in the repository](docs/development/not-in-repo.md). Tests that need them look in `test-inputs/` or in checkouts beside
 this one, and skip themselves when they are not there.
 
-CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
-[mrtitanic777/open-watcom-v2](https://github.com/mrtitanic777/open-watcom-v2); build OpenWatcom from that branch.
-
 ## Making a change
 
 - **C++ only, idiomatic and typed.** CodeBreaker is C++20, with no Python in the program (the window is Win32 with Direct2D, or GDI+ on older Windows, in `shells/CodeBreaker.App/src/app/window_*`).

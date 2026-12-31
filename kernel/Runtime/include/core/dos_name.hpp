@@ -1,5 +1,5 @@
-// core/dos_name.hpp -- a file name written as DOS and Windows write them, given to this system. OpenWatcom's linker (build/x86link)
-// names every file so; the header includes <string> alone, because its sources include it.
+// core/dos_name.hpp -- a file name written as DOS and Windows write them, given to this system: directives, makefiles and sources
+// for the tools of those systems name their files so.
 #pragma once
 
 #include <string>

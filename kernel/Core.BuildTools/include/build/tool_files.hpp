@@ -9,33 +9,16 @@
 //     const tool_files::Scope in(table);      // for the run on this thread, inside its tool_folder::Scope
 //     ...                                     // table.made: what it wrote, by full name
 //
-// The tools' file layer asks here first, by the name the operating system would be given (tool_folder::resolve). Only the C++ library
-// is used, so the vendored sources (compiled with their own macros) may include it.
+// The tools' file layer asks here first, by the name the operating system would be given (tool_folder::resolve).
 #pragma once
 
 #include <cctype>
-#include <cstddef>
-#include <cstring>
 #include <map>
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <vector>
 
 namespace cb::build::tool_files {
-
-// A file being read: its bytes (the caller's, good for the whole run) and the place reached.
-struct Reading {
-    std::string_view bytes;
-    std::size_t at = 0;
-
-    std::size_t read(void* to, std::size_t size) {
-        const std::size_t n = at >= bytes.size() ? 0 : (size < bytes.size() - at ? size : bytes.size() - at);
-        if (n != 0) std::memcpy(to, bytes.data() + at, n);
-        at += n;
-        return n;
-    }
-};
 
 class Table {
 public:
@@ -48,7 +31,6 @@ public:
 
     bool keeps_made = false;                    // an object is kept in `made`, not written
     std::map<std::string, std::string> made;
-    std::vector<Reading> open;                  // the linker's open files (a handle is a place here: x86link/base/fileio.cpp)
 
 private:
     // (Windows' names: either slash, any case)

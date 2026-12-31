@@ -2,7 +2,7 @@
 
 # Compiler tools
 
-CodeBreaker makes programs without any other compiler installed: two assemblers, a C and C++ compiler and two linkers are inside its kernel, `Core.dll`.
+CodeBreaker makes programs without any other compiler installed: two assemblers, a C and C++ compiler and a linker are inside its kernel, `Core.dll`.
 This page says what each one is, where its source came from, how it is checked, and what it cannot do.
 
 ## At a glance
@@ -10,33 +10,27 @@ This page says what each one is, where its source came from, how it is checked, 
 | Engine | Job | Proof | Biggest limit |
 |---|---|---|---|
 | x86asm | Assemble x86 (NASM 3.02 with a MASM mode) | 6,470 captured NASM runs give the same bytes | The captures are local files outside the repository |
-| CodeBreaker's linker | Link MZ, COM, NE, PE and LE | 20 of 20 module builds for Windows 95 are x86link's byte for byte, time stamps and the stub's text apart; with Microsoft's switches the files are those of LINK 5.60 and 2.50 | No program it linked was run in Windows 95 yet |
-| x86link | Link in place of CodeBreaker's linker, with `CB_WLINK=x86link` (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
+| CodeBreaker's linker | Link MZ, COM, NE, PE and LE | 20 of 20 module builds for Windows 95 were the files of Open Watcom's linker, which was in the program before, byte for byte, time stamps and the stub's text apart; with Microsoft's switches the files are those of LINK 5.60 and 2.50 | No program it linked was run in Windows 95 yet |
 | masm | Assemble files in the language of Microsoft's MASM 6 (`codebreaker ml`) | The same objects as `wasm.exe` for 5,535 files that builds wrote; the same code as ML 6.13 for the driver sources it takes | It does not link |
 | WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib`, `implib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | It is the only one that module builds use for C |
 
-**Jump to:** [The engines](#the-engines) · [x86asm](#x86asm-the-assembler) · [CodeBreaker's linker](#codebreakers-linker) · [x86link](#x86link-openwatcoms-linker) ·
+**Jump to:** [The engines](#the-engines) · [x86asm](#x86asm-the-assembler) · [CodeBreaker's linker](#codebreakers-linker) ·
 [masm](#masm-the-assembler-for-files) · [WinCompiler](#wincompiler) · [Limits](#limits)
 
 ## The engines
 
-x86asm and x86link each copy a tool whose behaviour was the standard for CodeBreaker's output. Builds are compared byte for byte with the original
+x86asm and CodeBreaker's linker each follow a tool whose behaviour was the standard for CodeBreaker's output. Builds are compared byte for byte with the original
 programs they rebuild, so "a valid program" is not enough: the engine has to make every choice the old tool made.
 
 | Engine | Where its source came from | Licence of that source |
 |---|---|---|
 | x86asm | A C++ port of NASM 3.02's files, one module per NASM file, plus CodeBreaker's MASM-compatible mode | NASM's, BSD-2-Clause (`kernel/Core.Assembler/src/x86asm/LICENSE.txt`) |
-| x86link | OpenWatcom's own `wlink` source and the support libraries it uses, then made typed C++ | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86link/LICENSE.txt`) |
+| CodeBreaker's linker | CodeBreaker's own | CodeBreaker's |
 | masm | CodeBreaker's own; the bytes of the instructions come from x86asm's encoder | CodeBreaker's |
 
-The complete source of x86link, with CodeBreaker's changes, is in its folder above, with an
-`OPEN_WATCOM.md` notice. It came from CodeBreaker's fork of OpenWatcom v2
-(<https://github.com/mrtitanic777/open-watcom-v2>, branch `codebreaker`, itself from
-<https://github.com/open-watcom/open-watcom-v2>). Every change is in the Git history of that folder and of the fork.
-
 All run inside the program, with no process of their own, and a run's state is one object. x86asm runs wholly in memory and
-several runs can go at once. WinCompiler and the linkers work in a folder given to each run, and several of their runs can go at once too,
-each on its own thread. The compiler takes headers and sources from memory, x86link objects.
+several runs can go at once. WinCompiler and the linker work in a folder given to each run, and several of their runs can go at once too,
+each on its own thread. The compiler takes headers and sources from memory.
 
 What a build or a check writes goes to a folder of the program's own, `<temp>/codebreaker/bodyverify` (`-2`, `-3` ... beside other running ones). It is
 deleted when the program ends; what a killed program left goes when the next one starts, beside its work. With `CB_BUILD_FILES=1` the folder stays, and no
@@ -56,8 +50,7 @@ Our C library's headers and those of Windows come with it, so nothing else has t
 
 `codebreaker cl`, `link`, `lib`, `implib`, `ml`, `rc` and `nmake` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
-Any other caller that names `wlink` is answered in-process. `CB_WLINK=exe` starts the real
-program instead, and `CB_WLINK=x86link` links everything with x86link.
+Any other caller that names `wlink` is answered in-process.
 
 ## x86asm: the assembler
 
@@ -109,72 +102,27 @@ in `docs/history/x86asm-generators`.
 kit, the VxD and DOS writers, `codebreaker link`. It reads `wlink`'s directives, OMF and COFF objects and libraries, and makes DOS `.exe`, `.com` and raw
 files, programs and DLLs for 16-bit Windows and for Windows NT and 95, and VxD drivers. With Microsoft's switches it does as LINK 5.60 (16 bits) and LINK 2.50 (32 bits) do.
 
-What a rebuilt module has that it had not with x86link:
+Where its files differ from those of Open Watcom's `wlink`, whose directives it reads:
 
 | Place | Difference |
 |---|---|
 | The DOS stub | Other words: `This is a library for Windows NT or 95.` in place of `This is a Windows NT dynamic link library` |
-| Imports, 32 bits | Sorted by name. x86link leaves two names as they came when one begins the other (`Sleep`, `SleepEx`) |
+| Imports, 32 bits | Sorted by name. `wlink` leaves two names as they came when one begins the other (`Sleep`, `SleepEx`) |
 | `.com` files | `DGROUP` stands where the addresses say, also when the group is a segment of its own |
-| VxD drivers from COFF objects | The headers are those of LINK 2.50; x86link's differ in 65 to 91 bytes |
-| VxD drivers from OMF objects | The header is that of the 224 drivers of Windows 95: the name without blanks behind it, the export marked as shared (3), an object named after its class (`LCOD`), the number of pages to load at once, no table of resources, the pages on a multiple of 512 bytes. x86link pads the name to 8 letters, marks the export with 1 and leaves the others out |
+| VxD drivers from COFF objects | The headers are those of LINK 2.50; `wlink`'s differ in 65 to 91 bytes |
+| VxD drivers from OMF objects | The header is that of the 224 drivers of Windows 95: the name without blanks behind it, the export marked as shared (3), an object named after its class (`LCOD`), the number of pages to load at once, no table of resources, the pages on a multiple of 512 bytes. `wlink` pads the name to 8 letters, marks the export with 1 and leaves the others out |
 | Resources | A `.res` file in Microsoft's layout, made by CodeBreaker's resource compiler. The layout of `wrc` without `-zm` is refused with a message that says so |
 | Empty segments, 16 bits | No record and no number in the file, as with LINK 5.60; what stands in one has the number of the next |
-| Moveable segments, 16 bits | Far pointers to one always go through an entry, as with LINK 4.00 and 5.20. x86link names the segment itself when nothing was said of it and it begins with an empty piece |
+| Moveable segments, 16 bits | Far pointers to one always go through an entry, as with LINK 4.00 and 5.20. `wlink` names the segment itself when nothing was said of it and it begins with an empty piece |
 | Libraries | Looked for in the folder of the link, in those of `libpath` and in those of the variable `LIB`. A named one that is not there is a warning (W1008) when a name is looked for, and nothing with `optlib`, as with `wlink`. `system nt`, `nt_win`, `nt_dll`, `win32`, `win95` and `windows` bring the system's import libraries if they are there, but no folders: `wlink.lnk` is not read, so a script for Open Watcom's libraries needs `libpath` or `LIB` |
 | Information for debuggers, 16 bits | One copy of each function that several objects have, and a `.DBG` file beside a `.com` |
 
 It does not make programs for OS/2, NetWare, ELF, Phar Lap's extender, QNX, DOS/16M or RDOS, Intel HEX files, overlays, or Watcom's, DWARF's and HLL's
-information for debuggers. Nothing in CodeBreaker asks for them, and a link that does ends with an error that says so. `CB_WLINK=x86link` still links them, and
-everything else, with x86link (`link` then refuses `/NOE` and `/CP` for 16 bits).
+information for debuggers. Nothing in CodeBreaker asks for them, and a link that does ends with an error that says so.
 
-A `system` name means the format and the system's import libraries, not the folders `wlink.lnk` adds; a block changed there counts only with x86link.
+A `system` name means the format and the system's import libraries, not the folders `wlink.lnk` adds.
 
-## x86link: OpenWatcom's linker
-
-`kernel/Core.BuildTools/src/build/x86link`. It linked everything before CodeBreaker had its own.
-
-| Output | `system` or `format` | Inputs |
-|---|---|---|
-| DOS `.exe`, `.com` | `format dos`, `format dos com` | OMF from `wcc` and `wasm`, OpenWatcom's 16-bit C library |
-| Win16 NE | `system windows`, `system windows dll` | OMF, import libraries, `export`/`import`, resources from `wrc` or our own compiler |
-| Win32 PE | `system nt`, `system nt_dll`, `format windows nt` | OMF from `wcc386`, import libraries |
-| VxD LE | `format windows vxd [virtdevice]` | OMF from `wasm` |
-
-It also covers the other `system` blocks of `wlink.lnk` (26 formats in all).
-
-Its source is OpenWatcom's, made typed C++ step by step, each step checked to link the same files as before.
-
-| Module | Job |
-|---|---|
-| `link` | `Link`: all state of one link; objects, symbols, segments, formats |
-| `base` | Memory, carvers, virtual memory, tables, rings, files |
-| `messages` | Messages, compiled in (`msgtable.cpp`) |
-| `directives` | The directive language and `system` blocks |
-| `objects` | OMF and ORL (COFF, ELF) objects and libraries |
-| `symbols` | Symbol table, two passes, library search, communal data, imports and exports |
-| `layout` | Segments, groups, classes, overlays, addresses |
-| `fixups` | Fixups and relocations per format |
-| `debuginfo` | Watcom, CodeView, HLL, DWARF |
-| `formats` | Output file and each executable format (DOS, NE, LX, LE, PE, Novell, Phar Lap, QNX, ELF, raw, RDOS) |
-| `map` | `option map` |
-| `driver` | The passes and the IDE entry (`x86link.cpp`) |
-| `support` | OpenWatcom's `orl`, `wres`, `dwarf`, `rc`, `watcom` libraries and the demangler |
-
-**Rules:** no global or static mutable state (all of a link's state is the `Link` made for that run); no `exit()` (a failed link gives
-`wlink`'s messages and exit code); typed C++ (`std::string`, containers, `enum class` flags, RAII, errors returned instead of
-`longjmp`); each module has tests in area `x86link`. The entry is `period_link::link(args, folder, environment)` with `CB_WLINK=x86link`, returning the exit code
-and `wlink`'s output. Linking from memory (inputs through a callback) and a typed error were designed and not built.
-
-**More than `wlink`.** These work in every link, and change nothing for objects of Open Watcom's compilers:
-
-- What Microsoft's 32-bit compilers write into their objects: `-export:` with all it can say (`name=internal,@ordinal,DATA`), `-include:`, and objects for any processor.
-- An export of a definition file may name a function as the source does; the linker finds the decorated name.
-- Relocations in repeated data of 16-bit objects, and imported functions whose object names another segment as their frame.
-- Static functions of 16-bit objects that stand in a record of their own (`/Gy`).
-- A file that ends too early, or an archive whose index is wrong, is refused with a message (E3146).
-
-The following options make a link look like Microsoft's LINK had made it. WinCompiler's `cl` and `link` give them, and nothing else does, so other links stay byte for byte what `wlink` makes.
+The following options make a link look like Microsoft's LINK had made it. WinCompiler's `cl` and `link` give them, and nothing else does.
 
 | Option | Bits | What it does |
 |---|---|---|
@@ -195,22 +143,8 @@ The following options make a link look like Microsoft's LINK had made it. WinCom
 
 WinCompiler gives the linker's messages in LINK's words (`build/front/link_words.cpp`).
 
-**Proof.** With `CB_WLINK_CAPTURE=<folder>` (`subsystems/Build/src/capture.cpp`) every `wlink` run saves its arguments, scripts, every
-object and library it reads, the environment it reads, and its messages, exit code and output, inputs kept once by content.
-
-- **Gate corpus** (`test-inputs/x86link/gate`): 47 replayable links from a gate run (2026-11-20); skipped where absent.
-- **Directive corpus** (`test-inputs/x86link/directives`): 1,930 links exercising every `system` and every option and directive, each
-  linked once by OpenWatcom's `wlink.exe`. `x86link.replay.the_directive_corpus_is_the_same_but_the_known_cases` fails on any
-  difference not listed in `testdata/directives_known.txt`, which holds only two cases whose recorded output was lost.
-
-**Where the in-process linker had differed from `wlink.exe`** (fixed; the same traps apply to any further change): the map's "Stub
-file" read through the wrong union member; the import library's temporary left behind on failure; state kept from an earlier link
-(CodeView's directory position, ELF's program-header count, RDOS's sizes); the TOC's hash key reading stack bytes; the banner printed
-once per process.
-
-Two bugs of `wlink.exe` itself: `debug watcom` (every format) and `option incremental` (11 formats) crash it. The typed linker is
-meant to report them as errors; whether it does is not recorded. Two deliberate differences: every command source is read whole, and
-a link given no command reads an empty one (`wlink` read the host's command line).
+**Proof.** The tests of area `link`: each format, objects and libraries, damaged files, and `testdata/directives.txt`, one link for each directive and option with what
+it makes.
 
 ## masm: the assembler for files
 
@@ -226,7 +160,7 @@ It is called in one of two ways:
   With `/FPi` or `OPTION EMULATOR` each 16-bit floating point instruction carries a relocation to one of the emulator library's names (`FIDRQQ` and so on), which
   the linker makes an interrupt of.
 - **As the module builds do** (`-zq -fo=a.obj a.asm`): DOS programs, drivers (VxD) and 32-bit modules write some pieces for OpenWatcom's `wasm`. Any
-  caller that names `wasm` is answered inside the program; with `CB_WASM=exe` the real `wasm.exe` is started. Here the objects follow `wasm`, byte for byte, and the exit code is the number of errors.
+  caller that names `wasm` is answered inside the program. Here the objects follow `wasm`, byte for byte, and the exit code is the number of errors.
 
 **Listings.** `/Fl` writes each line of the source with its place and the bytes made of it, then a table of the names; errors stand under their lines. `R`
 behind a number marks what the linker fills in, `E` a name of another file, `[ ]` a repetition; `C` marks a line of an included file, a digit how deep in
@@ -285,7 +219,6 @@ Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say wha
 
 ## Limits
 
-- x86link runs on Windows and Linux; off Windows, `build/host/Posix` gives it what it calls of Windows' C library. Whether x86asm
-  makes the same files on another system is not recorded.
+- Whether x86asm makes the same files on another system is not recorded.
 - x86asm's captured cases are local files outside the repository and cannot be captured again.
 - x86asm assembles the pieces of a Win16 build (`own_assembler`, above) and masm those of the DOS, driver and 32-bit builds.

@@ -1,11 +1,11 @@
-// build/tools.hpp -- the linker inside the kernel (our own, src/build/link, or OpenWatcom's wlink, src/build/x86link) and our own assembler
+// build/tools.hpp -- our own linker inside the kernel (src/build/link) and our own assembler
 // (src/build/masm), run in this process; our compiler is in own_compiler.hpp. Programs reach them through Core.dll's Bd functions (CbBuild.h).
 //
 // A run behaves as the program given the same arguments, in the same folder, with the same environment: the same files, the same
-// messages (banner and notes on stdout, warnings and errors on stderr, as the drivers split them: watcom/c/idedrv.c) and the same
-// exit code (0, or 1). `environment` overrides variables for the run (INCLUDE, WATCOM, ...); the rest are the process's. The tools'
-// file layer opens every relative name in `folder` (build/tool_folder.hpp). Any number of runs may go at once, each on its own thread: an
-// assembler's state is an object of its own (masm/assembler.hpp); a link's belongs to its thread (link/run_state.hpp).
+// messages (banner and notes on stdout, warnings and errors on stderr) and the same
+// exit code (0, or 1). `environment` overrides variables for the run (INCLUDE, LIB, ...); the rest are the process's. The tools'
+// file layer opens every relative name in `folder` (build/tool_folder.hpp). Any number of runs may go at once, each on its own thread: the
+// state of a run is an object of its own.
 #pragma once
 
 #include <filesystem>
@@ -34,8 +34,5 @@ Run assemble(const std::vector<std::string>& args, const std::filesystem::path& 
 
 // One link.
 Run link(const std::vector<std::string>& args, const std::filesystem::path& folder, const Environment& environment = {});
-
-// The link on this thread crashed: its state is left where it is (freeing it could crash again) and the next one starts on a new one.
-void abandon_link();
 
 }  // namespace cb::build::tools

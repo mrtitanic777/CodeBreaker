@@ -124,8 +124,7 @@ names on Linux but are ordinary Linux programs.
 ## The period toolchains
 
 The compilers under `toolchains/` are found on any system: the folder `CB_TOOLCHAINS` names, else `toolchains/` above the current folder or
-the program. A Windows path in `settings.json` is passed over here. Module builds need no folder of OpenWatcom's; with
-`CB_WLINK=x86link` its libraries and `wlink.lnk` are read from one, whose names are matched whatever their case.
+the program. A Windows path in `settings.json` is passed over here. Module builds need no folder of OpenWatcom's.
 
 Compared on 2026-12-25 with the same code built on Windows, over OpenWatcom's own sources:
 
