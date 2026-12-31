@@ -323,11 +323,15 @@ A DLL of 16-bit Windows begins with `LibMain` and ends with `WEP`, which its `.d
 Either may be left out, and a DLL may have a `WEP` of its own. The stack is that of the program that calls, not in the DLL's data segment: compile with `/ASw` and so on, and give the library's functions no
 near address of a variable on the stack. `printf` and its kin take their arguments from that stack in every model. What `malloc` gets from Windows belongs to the DLL and stays when the program that called ends.
 
-`system` in DOS needs version 3 or later. `printf` and `scanf` take a `long double` of 80 bits, but keep no more of it than a `double` has. In the compact and large model
+`system` in DOS needs version 3 or later. In the compact and large model
 `%Ns` and `%Np` take a far pointer from the arguments all the same, as with 1.52c: give them a `char *`.
 
 What only 16 bits have is there in every memory model: the far and the near heap (`_fmalloc`, `_nmalloc` and their kin, `_halloc`), the `_f...` functions of `string.h`, `dos.h` with `_int86`, `_intdos` and `_dos_...`, and `bios.h`.
-For DOS alone: `_dos_allocmem`, `_dos_freemem`, `_dos_setblock`, `_dos_keep` and `_chain_intr`. Not there: the tiny model, heaps in a segment of one's own (`_bheapseg`), `_heapwalk`, `_heapset`, `_memavl`, `_harderr` and overlays.
+For DOS alone: `_dos_allocmem`, `_dos_freemem`, `_dos_setblock`, `_dos_keep` and `_chain_intr`. A `long double` has 80 bits: `printf`, `scanf`, `_strtold`, `_atold` and the functions of `math.h` with an `l` behind their names (`sinl`) work with all of them. Of its decimal digits the first 200 are exact, where 1.52c writes 21 and zeros behind them;
+numbers below 3.4e-4932 are written as they are, where 1.52c writes 0; and an exact half is rounded up, as for a `double`, where 1.52c takes the even digit. `expl` and its kin are right to 4 units of the last place, `powl` loses up to 12 bits where its result is very large or very small, as with 1.52c. A `long double` that is written in
+the source still has a double's digits and range, which is the compiler's doing.
+
+Not there in 16 bits: the tiny model, heaps in a segment of one's own (`_bheapseg`), `_heapwalk`, `_heapset`, `_memavl`, `_harderr` and overlays.
 
 ## Windows' headers and import libraries
 

@@ -5,4 +5,4 @@
 #pragma function(pow)
 #endif
 
-double __cdecl pow(double x, double y) { return _lib_pow(x, y); }
+real __cdecl pow(real x, real y) { return _lib_pow(x, y); }

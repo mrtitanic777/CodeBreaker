@@ -8,9 +8,11 @@ static char text[MOST_DIGITS + 1];
 /* The digits alone, with zeros behind them up to so many as were asked for. */
 static char *digits(double value, int count, int after_point, int *point, int *is_negative) {
     DECIMAL(d);
+    ADDRESSED struct binary b;
     int length = 0, wanted;
-    *is_negative = ((const unsigned char *)&value)[7] >> 7;
-    *point = _lib_digits(d, value, count, after_point, MOST_DIGITS);
+    _lib_take_double(&b, value);
+    *is_negative = b.is_negative;
+    *point = _lib_digits(d, &b, count, after_point, MOST_DIGITS);
     wanted = after_point || count <= 0 ? *point + count : count + *point - d->before;            /* (9.5 has one digit in front, also when it becomes 10) */
     if (wanted > MOST_DIGITS) wanted = MOST_DIGITS;
     for (; length < d->length || length < wanted; ++length) text[length] = _lib_digit(d, length);
@@ -24,10 +26,13 @@ char *__cdecl _fcvt(double value, int count, int *point, int *is_negative) { ret
 /* 123.4 or 1.234e+005, without zeros at the end. The point is there if there was room for a digit behind it. */
 char *__cdecl _gcvt(double value, int count, char *to) {
     DECIMAL(d);
+    ADDRESSED struct binary b;
     char *at = to;
-    const int point = _lib_digits(d, value, count, 0, MOST_DIGITS), before = d->before;
-    int i;
-    if (((const unsigned char *)&value)[7] >> 7) *at++ = '-';
+    int i, point, before;
+    _lib_take_double(&b, value);
+    point = _lib_digits(d, &b, count, 0, MOST_DIGITS);
+    before = d->before;
+    if (b.is_negative) *at++ = '-';
     if (before < 0 || before > count) {
         int exponent = point - 1;
         *at++ = _lib_digit(d, 0);

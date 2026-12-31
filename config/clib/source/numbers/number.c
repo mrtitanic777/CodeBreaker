@@ -1,15 +1,17 @@
-/* _lib_number: the number a text begins with */
+/* _lib_read_number: the number a text begins with */
 #include <ctype.h>
 #include "decimal.h"
 
 #define IS_DIGIT(c) ((unsigned)(c) - '0' < 10)
 
-double __cdecl _lib_number(const char *text, const char **end, int *range) {
+int __cdecl _lib_read_number(struct binary *to, const struct room *room, const char *text, const char **end) {
     const char *at = text, *first = 0;              /* the first digit that counts */
     int length = 0, any = 0, is_negative = 0, behind_point = 0;
     long exponent = 0;                              /* where the point is, from there on */
-    double value;
-    *range = 0;
+    int range;
+    to->piece[0] = to->piece[1] = to->piece[2] = to->piece[3] = 0;
+    to->exponent = to->is_negative = 0;
+    to->none = 0;
     *end = text;
     while (_isctype((unsigned char)*at, _SPACE)) ++at;
     if (*at == '-' || *at == '+') is_negative = *at++ == '-';
@@ -42,6 +44,7 @@ double __cdecl _lib_number(const char *text, const char **end, int *range) {
             *end = digit;
         }
     }
-    value = length == 0 ? 0 : _lib_nearest(first, length, exponent, range);
-    return is_negative ? -value : value;
+    range = length == 0 ? 0 : _lib_nearest(to, room, first, length, exponent);
+    to->is_negative = is_negative;
+    return range;
 }

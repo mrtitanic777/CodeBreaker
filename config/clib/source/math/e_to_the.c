@@ -1,12 +1,12 @@
 /* _lib_exp _CIexp: e to the power of x */
 #include "numbers.h"
 
-double __cdecl _lib_exp(double x) {
+real __cdecl _lib_exp(real x) {
     union bits b;
     b.value = x;
-    if (IS_NONE(b)) return _lib_wrong(_DOMAIN, "exp", x, 0, x);
+    if (IS_NONE(b)) return _lib_wrong(_DOMAIN, NAME("exp"), x, 0, x);
     if (IS_ENDLESS(b)) return IS_NEGATIVE(b) ? 0 : x;
-    return _lib_checked("exp", x, 0, _lib_x_exp(x));
+    return _lib_checked(NAME("exp"), x, 0, _lib_x_exp(x));
 }
 
 #ifdef _M_IX86

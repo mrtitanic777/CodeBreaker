@@ -338,7 +338,7 @@ void compile(std::vector<std::string> files, const stdfs::path& to, const Target
     // in two: the math, and all else. Either stays below 64 KB when a program needs everything.
     const auto is_math = [](const std::string& name) {
         const stdfs::path path(name), place = path.parent_path().filename();
-        return place == "math" || place == "numbers" || path.stem() == "processor";
+        return place == "math" || place == "numbers" || place == "long_double" || path.stem() == "processor";
     };
     const bool has_segments = is_16 && target.has_far_code();
     // The folder far_data: the usual functions once more, for far pointers. They are far functions in every memory model, so the large one makes them.

@@ -10,11 +10,15 @@ void __cdecl _lib_double_field(struct sink *sink, const struct conversion *c, va
 static void scan_double(const char *text, char size, void _LIB_FAR *to) {
     ADDRESSED const char *end;
     ADDRESSED int range;
-    const double value = _lib_number(text, &end, &range);
-    if (to == 0) return;
-    if (size == 'l') *(double _LIB_FAR *)to = value;
-    else if (size == 'L') *(long double _LIB_FAR *)to = value;
-    else *(float _LIB_FAR *)to = (float)value;
+    if (size == 'L') {
+        const long double value = _lib_long_number(text, &end, &range);
+        if (to != 0) *(long double _LIB_FAR *)to = value;
+    } else {
+        const double value = _lib_number(text, &end, &range);
+        if (to == 0) return;
+        if (size == 'l') *(double _LIB_FAR *)to = value;
+        else *(float _LIB_FAR *)to = (float)value;
+    }
 }
 
 static void prepare(void) {

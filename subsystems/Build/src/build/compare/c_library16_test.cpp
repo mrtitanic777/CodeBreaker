@@ -91,6 +91,10 @@ CB_TEST("c_library16.dos_and_the_bios", [] {
     for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) CB_CHECK_EQ(made_and_run("dos_16", {model}).out, expected("dos_16"));
 });
 
+CB_TEST("c_library16.a_long_double_has_80_bits", [] {
+    for (const char* const model : {"/AS", "/AL"}) CB_CHECK_EQ(made_and_run("long_double_16", {model, "/F", "4000"}).out, expected("long_double_16"));
+});
+
 CB_TEST("c_library16.programs_for_windows", [] {
     for (const char* const model : {"/AS", "/AL"}) {
         const Ended run = made_and_run("window_16", {"/GA", model});
