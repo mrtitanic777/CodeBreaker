@@ -47,7 +47,7 @@ std::optional<runtime_library::Identified> signature_match(knowledge::Knowledge&
 // RtlAllocateHeap that takes 8 bytes, and every program of Windows NT 4, whose own takes 12, was written with it.
 std::unique_ptr<api_arguments::Win32Memory> win32_memory(knowledge::Knowledge& kb, std::string_view scope = {});
 // The sizes found for 16-bit exports; `scope` is the product and way of reading the sizes belong to (their keys start
-// with it, so another product's sizes are never taken for these).
+// with it, so another product's sizes are never taken for these). That none was found holds for this object alone, in both.
 std::unique_ptr<api_arguments::Win16Memory> win16_memory(knowledge::Knowledge& kb, std::string_view scope = {});
 
 }  // namespace cb::symbols

@@ -141,17 +141,26 @@ public:
         const std::string scoped = scope_ + std::string(key);
         knowledge::record("win16", "argument_bytes", scoped);
         const std::optional<Value> v = store_.get("win16", "argument_bytes", scoped);
-        if (!v) return std::nullopt;
-        return api_arguments::Known{bytes_of(*v)};
+        const std::optional<std::uint32_t> bytes = v ? bytes_of(*v) : std::nullopt;
+        if (bytes) return api_arguments::Known{bytes};
+        // (an "unknown" in the base is not an answer, as for 32 bits: one kept by a run that had no module to read left every later run without the size)
+        if (std::lock_guard hold(lock_); undecided_.contains(scoped)) return api_arguments::Known{};
+        return std::nullopt;
     }
+    // (the sizes alone: which ones were looked for in vain differs from run to run, and a cache is keyed by this)
     std::map<std::string, std::optional<std::uint32_t>> table() override {
         std::map<std::string, std::optional<std::uint32_t>> out;
         for (const auto& [key, value] : store_.table("win16", "argument_bytes"))
-            if (key.starts_with(scope_)) out[key.substr(scope_.size())] = bytes_of(value);
+            if (const std::optional<std::uint32_t> bytes = bytes_of(value); bytes && key.starts_with(scope_)) out[key.substr(scope_.size())] = bytes;
         return out;
     }
     void remember(std::string_view key, std::optional<std::uint32_t> bytes, std::string_view source) override {
         const std::string scoped = scope_ + std::string(key);
+        if (!bytes) {
+            std::lock_guard hold(lock_);
+            undecided_.insert(scoped);
+            return;
+        }
         store_.put("win16", "argument_bytes", scoped, value_of(bytes), source, Origin::Learned);
         knowledge::record("win16", "argument_bytes", scoped);
     }
@@ -159,8 +168,9 @@ public:
 private:
     Store& store_;
     std::string scope_;   // "" or the product's prefix
+    std::mutex lock_;
+    std::set<std::string> undecided_;   // looked for in this run, and not found
 };
-
 
 // The base's declarations, a name at a time.
 class KeptPrototypes : public prototypes::PrototypeSource {

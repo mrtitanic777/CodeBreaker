@@ -663,7 +663,10 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
         const bool by_number = off.bytes > 0 && nxt->mnemonic == "add";
         const bool at_end = off.bytes == 0 && at_leave && removes && removes(*key) == 0 && entry_is_clear && !saves_before(k);
         const bool counted = args && !put_away && (took > 0 ? as_taken_off || entry_is_clear : by_number ? as_taken_off : at_end);
-        out.push_back({*callee, std::move(off), pushed, at_leave, counted ? on_ways : std::set<std::int64_t>{}});
+        // (the first call's: COMMDLG's 3:00EE)
+        const bool more_at_entry = args && pushed && *pushed >= 0 && *pushed < *args && !entry_is_clear &&
+                                   std::none_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [](const Insn& p) { return p.is_call; });
+        out.push_back({*callee, std::move(off), pushed, at_leave, counted ? on_ways : std::set<std::int64_t>{}, more_at_entry});
     }
     return out;
 }
@@ -898,14 +901,14 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
                 a[c.callee].insert(std::move(t));
                 each_way(each_a, c);
                 // (at-least counts, negative, say too little to compare)
-                if (c.pushed && *c.pushed >= 0)
+                if (c.pushed && *c.pushed >= 0 && !c.more_at_entry)
                     pa[c.callee].insert(*c.pushed);
             }
             for (const Call& c : calls(cs, image, static_cast<unsigned>(segment), offset, hi, built_name, removes_u)) {
                 TakenOff t = c.at_leave ? TakenOff{TakenOff::Kind::Leave, 0, {}} : c.taken_off;
                 b[c.callee].insert(std::move(t));
                 each_way(each_b, c);
-                if (c.pushed && *c.pushed >= 0)   // (ours counted from a join: not compared)
+                if (c.pushed && *c.pushed >= 0 && !c.more_at_entry)   // (ours counted from a join: not compared)
                     pb[c.callee].insert(*c.pushed);
             }
 
