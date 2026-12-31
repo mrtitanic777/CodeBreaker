@@ -32,7 +32,47 @@ std::vector<Dll> by_dll(const std::vector<const ImportedName*>& functions) {
     return out;
 }
 
+const ObjectSegment* piece(const ObjectModule& module, std::string_view name) {
+    const auto at = std::ranges::find(module.segments, name, &ObjectSegment::name);
+    return at == module.segments.end() ? nullptr : &*at;
+}
+std::string text_at(ByteView bytes, std::size_t at) {
+    const std::string_view text = as_text(bytes).substr(std::min(at, bytes.size()));
+    return std::string(text.substr(0, text.find('\0')));
+}
+
+// The object with the name of the DLL: KERNEL32_IMPORT_DESCRIPTOR in the libraries of the older librarians, __IMPORT_DESCRIPTOR_KERNEL32 in later ones.
+bool is_descriptor(const ExternalName& e) { return e.name.ends_with("_IMPORT_DESCRIPTOR") || e.name.starts_with("__IMPORT_DESCRIPTOR_"); }
+
 }  // namespace
+
+bool is_import_piece(const ObjectSegment& segment) { return segment.name.starts_with(".idata$"); }
+
+std::optional<ImportObject> import_object(const ObjectModule& module) {
+    const ObjectSegment* const address = piece(module, ".idata$5");
+    const auto place = std::ranges::find_if(module.publics, [](const PublicName& p) { return p.name.starts_with(kAddressOfImport); });
+    const auto descriptor = std::ranges::find_if(module.externals, is_descriptor);
+    if (address == nullptr || address->bytes.size() < kEntrySize || place == module.publics.end() || descriptor == module.externals.end()) return std::nullopt;
+    ImportObject out{.import = {.name = place->name.substr(kAddressOfImport.size())}, .descriptor = descriptor->name};
+    const auto own = std::ranges::find(module.publics, out.import.name, &PublicName::name);
+    if (own == module.publics.end()) out.import.kind = ImportedName::Kind::Variable;
+    else if (own->segment == place->segment) out.import.kind = ImportedName::Kind::Constant;
+    if (address->fixups.empty()) {
+        out.import.ordinal = static_cast<std::uint16_t>(number_at(address->bytes, 0, 2));
+        return out;
+    }
+    constexpr std::size_t kHint = 2;
+    const ObjectSegment* const name = piece(module, ".idata$6");
+    if (name == nullptr) return std::nullopt;
+    out.import.entry = text_at(name->bytes, kHint);
+    return out.import.entry.empty() ? std::nullopt : std::optional(std::move(out));
+}
+
+std::optional<std::string> dll_of_descriptor(const ObjectModule& module) {
+    const ObjectSegment* const name = piece(module, ".idata$6");
+    std::string dll = name == nullptr ? std::string() : text_at(name->bytes, 0);
+    return dll.empty() ? std::nullopt : std::optional(std::move(dll));
+}
 
 ImportModule import_module(const std::vector<const ImportedName*>& functions) {
     ImportModule out;

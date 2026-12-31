@@ -348,6 +348,13 @@ CB_TEST("own_tools.directives_find_our_c_library", [] {
     const build::ToolOutcome b = linked({"@b.lnk"});
     CB_CHECK_EQ(b.out + b.err, "");
     CB_CHECK_EQ(output("b.exe"), "5");
+    // @b is b.lnk, for the linker and for who asks whether these are directives at all.
+    std::filesystem::remove(dir / "b.exe");
+    const Words short_name{"@b"};
+    CB_CHECK(own_tools::are_directives(short_name, dir));
+    const build::ToolOutcome again = linked(short_name);
+    CB_CHECK_EQ(again.out + again.err, "");
+    CB_CHECK_EQ(output("b.exe"), "5");
     // A library that is there goes first, also by that name; and what nobody has stays missing.
     const auto tool = [&](own_tools::Tool which, const Words& words) { CB_CHECK_EQ(own_tools::run(which, build::Processor::i386, words, dir, {{"LIB", ""}, {"INCLUDE", ""}}).exit_code, 0); };
     fs::write_text(dir / "mine.c", "int printf(const char *text, ...) { return 0; }\nint strlen(const char *text) { return 0; }\nvoid mainCRTStartup(void) {}\n");
@@ -362,6 +369,23 @@ CB_TEST("own_tools.directives_find_our_c_library", [] {
     CB_CHECK_EQ(c.exit_code, 1);
     CB_CHECK(c.err.find("cannot open other.lib") != std::string::npos && c.err.find("_nowhere is an undefined reference") != std::string::npos);
     CB_CHECK(c.err.find("LIBC") == std::string::npos);
+});
+
+// The C library calls the constructors that stand between .CRT$XCA and .CRT$XCZ: directives put the parts of a section in the order of their names, too.
+CB_TEST("own_tools.directives_call_constructors", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    const std::filesystem::path dir = empty_folder("directives-constructors");
+    fs::write_text(dir / "a.cpp", "extern \"C\" int printf(const char *, ...);\nstruct A { int v; A(int x) : v(x) { printf(\"begin %d\\n\", v); } ~A() { printf(\"end %d\\n\", v); } };\n"
+                                  "__declspec(thread) int own = 4;\nA one(1);\nA two(2);\nint main() { return one.v * 100 + two.v * 10 + own; }\n");
+    fs::write_text(dir / "b.cpp", "extern \"C\" int printf(const char *, ...);\nstruct B { B() { printf(\"other\\n\"); } } three;\n");
+    CB_CHECK_EQ(own_tools::run(own_tools::Tool::Compiler, build::Processor::i386, {"/nologo", "/c", "a.cpp", "b.cpp"}, dir, {{"LIB", ""}, {"INCLUDE", ""}}).exit_code, 0);
+    const build::ToolOutcome made = own_tools::link_directives(Words{"system", "nt", "option", "quiet", "file", "a.obj", "file", "b.obj", "name", "a.exe"}, dir, {{"LIB", ""}});
+    CB_CHECK_EQ(made.out + made.err, "");
+    const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "a.exe")}, .cwd = dir});
+    std::string text(ran.out.begin(), ran.out.end());
+    std::erase(text, '\r');
+    CB_CHECK_EQ(text, "begin 1\nbegin 2\nother\nend 2\nend 1\n");
+    CB_CHECK_EQ(ran.exit_code, 124);
 });
 
 // Each header of Windows that CodeBreaker writes compiles where it is the first and only one: print.h of 16 bits did not, and nothing said so.

@@ -168,11 +168,23 @@ private:
     void place_parts(CombinedSegment& segment, std::uint32_t begin);
     void make_imports();
     bool is_imported_from_itself(const Symbol& s) const;
+    void take_as_import(ObjectModule& module, const Library& library);
+    void check_import_pieces() const;
     void make_own_addresses();
     void combine();
     void combine(std::size_t module, std::size_t segment);
     bool has_dos_order() const;
+    // Where a combined segment stands among the others.
+    struct Rank {
+        std::size_t class_at = 0, segment_at = 0;
+        int dos = 0;
+        std::size_t first_of_class = 0;
+        bool is_behind_first = false;
+        auto operator<=>(const Rank&) const = default;
+    };
+    using Ranked = std::pair<Rank, std::size_t>;        // ... and its number
     void put_in_order();
+    void gather_sections(std::vector<Ranked>& segments) const;
     void load();
     void load_for_dos();
     void name_ends_of_data();

@@ -195,6 +195,30 @@ void Program::make_debug_directory() {
     modules_.back().segments.push_back({.name = ".rdata", .class_name = "DATA", .alignment = 4, .is_32 = true, .section_flags = kData | kReadable, .size = size, .bytes = Bytes(size)});
 }
 
+// With directives, too, the parts of a section of COFF objects stand together where the first of them does, in the order of their names: the C library
+// calls what is between .CRT$XCA and .CRT$XCZ.
+void Program::gather_sections(std::vector<Ranked>& segments) const {
+    const auto is_section = [&](std::size_t i) {
+        const CombinedSegment::Part& first = segments_[i].parts.front();
+        return modules_[first.module].segments[first.segment].section_flags != 0;
+    };
+    using Section = std::tuple<Rank, std::string, std::string>;
+    std::vector<std::pair<Section, std::vector<Ranked>>> sections;
+    for (const Ranked& s : segments) {
+        const CombinedSegment& segment = segments_[s.second];
+        const bool may_gather = is_section(s.second);
+        const Section mine{s.first, segment.class_name, whole_name(segment.name)};
+        auto at = !may_gather ? sections.end() : std::ranges::find_if(sections, [&](const auto& known) { return known.first == mine && is_section(known.second.front().second); });
+        if (at == sections.end()) at = sections.insert(at, {mine, {}});
+        at->second.push_back(s);
+    }
+    segments.clear();
+    for (auto& [section, parts] : sections) {
+        std::ranges::stable_sort(parts, {}, [&](const Ranked& s) { return segments_[s.second].name; });
+        segments.insert(segments.end(), parts.begin(), parts.end());
+    }
+}
+
 void Program::make_sections() {
     struct Section {
         std::string name;

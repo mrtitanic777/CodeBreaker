@@ -106,8 +106,14 @@ struct ExternalName {
 
 // A name that the module takes from a DLL, or gives to others.
 struct ImportedName {
+    enum class Kind : std::uint8_t {
+        Function,                           // the name is that of a jump to it
+        Variable,                           // only the place with its address has a name, __imp_NAME
+        Constant,                           // the name is that of this place, too
+    };
     std::string name, module, entry;        // `entry` empty: `ordinal` counts
     std::uint16_t ordinal = 0;
+    Kind kind = Kind::Function;
 };
 struct ExportedName {
     std::string name, internal;
