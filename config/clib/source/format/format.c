@@ -1,11 +1,11 @@
-/* _lib_format _lib_format_stream _lib_format_memory _lib_send _lib_send_many _lib_send_field: what printf and its kin do */
+/* _lib_format _lib_format_to _lib_send _lib_send_many _lib_send_field: what printf and its kin do */
 #include <stdlib.h>
 #include <string.h>
 #include "format.h"
 
 static void send_piece(struct sink *sink) {
     const size_t have = sink->at - sink->piece;
-    if (have != 0 && _lib_write(sink->piece, have, sink->stream) != have) sink->failed = 1;
+    if (have != 0 && (*sink->write)(sink->piece, have, sink->stream) != have) sink->failed = 1;
     sink->at = sink->piece;
     sink->room = sizeof(sink->piece);
 }
@@ -13,7 +13,7 @@ static void send_piece(struct sink *sink) {
 void __cdecl _lib_send(struct sink *sink, char c) {
     ++sink->count;
     if (sink->room == 0) {
-        if (sink->stream == 0) return;
+        if (sink->write == 0) return;
         send_piece(sink);
     }
     *sink->at++ = c;
@@ -252,32 +252,16 @@ int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) 
             _lib_send(sink, *format);
         }
     }
-    if (sink->stream != 0) send_piece(sink);
+    if (sink->write != 0) send_piece(sink);
     return sink->failed ? -1 : sink->count;
 }
 
-int __cdecl _lib_format_stream(FILE *stream, const char *format, va_list more) {
+int __cdecl _lib_format_to(writer write, FILE *stream, const char *format, va_list more) {
     ADDRESSED struct sink sink;
-    int count;
+    sink.write = write;
     sink.stream = stream;
     sink.at = sink.piece;
     sink.room = sizeof(sink.piece);
     sink.count = sink.failed = 0;
-    _lib_hold(stream);
-    count = _lib_format(&sink, format, more);
-    _lib_let_go(stream);
-    return count;
-}
-
-/* The 0 at the end is written if there is room. */
-int __cdecl _lib_format_memory(char *to, size_t size, const char *format, va_list more) {
-    ADDRESSED struct sink sink;
-    int count;
-    sink.stream = 0;
-    sink.at = to;
-    sink.room = size;
-    sink.count = sink.failed = 0;
-    count = _lib_format(&sink, format, more);
-    if (sink.room != 0) *sink.at = 0;
-    return count;
+    return _lib_format(&sink, format, more);
 }

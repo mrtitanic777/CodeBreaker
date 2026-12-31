@@ -20,6 +20,7 @@ namespace {
 constexpr std::uint32_t kLowest = 0x0800, kTop = 0xE000;   // the paragraphs programs may have
 constexpr unsigned kGateInterrupt = 0xFE;
 constexpr Far kNoHandler{0xF800, 0};                       // what an interrupt vector holds that the program has not set
+constexpr Far kLists{0x0070, 0x0026};                      // what DOS shows of itself
 constexpr std::uint16_t kCarry = 1;
 
 int unicorn_register(Machine16::Register r) {
@@ -126,36 +127,63 @@ std::uint16_t Machine16::pop() {
     return v;
 }
 
+// Before each block stands a paragraph of DOS's own.
 std::uint16_t Machine16::take(std::uint32_t paragraphs) {
-    std::uint32_t at = kLowest;
-    for (const auto& [segment, size] : taken_) {
-        if (segment - at >= paragraphs) break;
-        at = segment + size;
+    std::uint32_t at = kLowest, found = 0;
+    const auto look = [&](std::uint32_t to) {
+        if (to - at > paragraphs && (found == 0 || from_above_)) found = from_above_ ? to - paragraphs : at + 1;
+    };
+    for (const auto& [segment, block] : taken_) {
+        look(segment - 1u);
+        at = segment + block.size;
     }
-    if (paragraphs == 0 || at + paragraphs > kTop) return 0;
-    taken_[static_cast<std::uint16_t>(at)] = paragraphs;
-    return static_cast<std::uint16_t>(at);
+    look(kTop);
+    if (paragraphs == 0 || found == 0) return 0;
+    const auto segment = static_cast<std::uint16_t>(found);
+    taken_[segment] = {paragraphs, prefix_};
+    write_chain();
+    return segment;
 }
-void Machine16::give_back(std::uint16_t segment) { taken_.erase(segment); }
+void Machine16::give_back(std::uint16_t segment) {
+    taken_.erase(segment);
+    write_chain();
+}
 std::uint32_t Machine16::size_of(std::uint16_t segment) const {
     const auto it = taken_.find(segment);
-    return it == taken_.end() ? 0 : it->second;
+    return it == taken_.end() ? 0 : it->second.size;
+}
+// Those paragraphs, one leading to the next: M, or Z for the last; the program it belongs to, 0 for free memory; the size.
+void Machine16::write_chain() {
+    if (!is_chained_) return;
+    std::uint32_t at = kLowest;
+    const auto one = [&](std::uint32_t size, std::uint16_t owner) {
+        set_byte(at * 16, at + 1 + size == kTop ? 'Z' : 'M');
+        set_word(at * 16 + 1, owner);
+        set_word(at * 16 + 3, static_cast<std::uint16_t>(size));
+        at += 1 + size;
+    };
+    for (const auto& [segment, block] : taken_) {
+        if (segment - 1u > at) one(segment - 2u - at, 0);
+        one(block.size, block.owner);
+    }
+    if (at < kTop) one(kTop - at - 1, 0);
 }
 bool Machine16::resize(std::uint16_t segment, std::uint32_t paragraphs) {
     const auto it = taken_.find(segment);
     if (it == taken_.end()) return false;
     const auto next = std::next(it);
-    if (segment + paragraphs > (next == taken_.end() ? kTop : next->first)) return false;
-    it->second = paragraphs;
+    if (segment + paragraphs > (next == taken_.end() ? kTop : next->first - 1u)) return false;
+    it->second.size = paragraphs;
+    write_chain();
     return true;
 }
 std::uint32_t Machine16::most_free() const {
-    std::uint32_t at = kLowest, most = 0;
-    for (const auto& [segment, size] : taken_) {
-        most = std::max(most, segment - at);
-        at = segment + size;
+    std::uint32_t at = kLowest, most = 1;
+    for (const auto& [segment, block] : taken_) {
+        most = std::max(most, segment - 1u - at);
+        at = segment + block.size;
     }
-    return std::max(most, kTop - at);
+    return std::max(most, kTop - at) - 1;
 }
 
 void Machine16::run() {
@@ -328,14 +356,48 @@ void Machine16::dos() {
     };
     switch (ax >> 8) {
     case 0x00: end(0); return;
+    case 0x01: case 0x07: case 0x08: {                                           // (a key: the first shows it)
+        const int c = key();
+        if ((ax >> 8) == 0x01) show_key(c);
+        set(AX, static_cast<std::uint16_t>((ax & 0xFF00) | c));
+        return;
+    }
     case 0x02: out += static_cast<char>(dx); return;
-    case 0x06: if ((dx & 0xFF) != 0xFF) out += static_cast<char>(dx); return;
+    case 0x06: {
+        if ((dx & 0xFF) != 0xFF) { out += static_cast<char>(dx); return; }
+        const bool none = keys.empty();                                          // (no waiting: the zero flag says that there is none)
+        set(AX, static_cast<std::uint16_t>((ax & 0xFF00) | (none ? 0 : key())));
+        set(Flags, static_cast<std::uint16_t>(none ? get(Flags) | 0x40 : get(Flags) & ~0x40));
+        return;
+    }
     case 0x09: out += text(ds_dx, '$'); return;
-    case 0x0B: set(AX, static_cast<std::uint16_t>(ax & 0xFF00)); return;
+    case 0x0A: {                                                                 // (a line, with backspace; its first byte says how much room there is)
+        const std::uint32_t to = ds_dx.linear();
+        const std::size_t room = byte(to);
+        std::string line;
+        for (int c = 0; room != 0 && c != 13;) {
+            c = key();
+            if (c == 8 && !line.empty()) {
+                line.pop_back();
+                out += "\b \b";
+            } else if (c == 13 || (c != 8 && line.size() + 1 < room)) {
+                line += static_cast<char>(c);
+                show_key(c);
+            } else {
+                out += '\a';
+            }
+        }
+        if (room == 0) return;
+        set_byte(to + 1, static_cast<std::uint8_t>(line.size() - 1));
+        write(to + 2, Bytes(line.begin(), line.end()));
+        return;
+    }
+    case 0x0B: set(AX, static_cast<std::uint16_t>((ax & 0xFF00) | (keys.empty() ? 0 : 0xFF))); return;
     case 0x0D: case 0x0E: return;
     case 0x19: set(AX, 2); return;                                               // (drive C)
     case 0x1A: transfer_ = ds_dx; return;
     case 0x25: set_word(al * 4u, dx); set_word(al * 4u + 2, get(DS)); return;
+    case 0x29: read_name(al); return;
     case 0x2A: set(CX, 1995); set(DX, 0x0101); set(AX, 0); return;               // (always the same day)
     case 0x2C: set(CX, 0x0C00); set(DX, 0); return;
     case 0x2F: set(ES, transfer_.segment); set(BX, transfer_.offset); return;
@@ -454,6 +516,7 @@ void Machine16::dos() {
         done(n);
         return;
     }
+    case 0x67: done(ax); return;                                                 // (there is room for any number of files)
     case 0x68: {
         File* f = file();
         if (f == nullptr) return refused(6);
@@ -476,7 +539,18 @@ void Machine16::dos() {
         set(BX, static_cast<std::uint16_t>(most));
         return refused(8);
     }
+    case 0x4B:
+        if (al == 3) {                                                           // (its bytes alone, to a place the caller has)
+            const auto path = path_of(text(ds_dx));
+            if (!is_file(path)) return refused(2);
+            const Far given{get(ES), bx};
+            place_image(fs::read_file(path), word(given.linear()), word(given.linear() + 2));
+            return done(0);
+        }
+        if (al != 0) throw ProgramFault(std::format("DOS is asked to load a program in the way {}", al));
+        return run_another(text(ds_dx), {get(ES), bx});
     case 0x4C: end(al); return;
+    case 0x4D: done(std::exchange(last_exit_, std::uint16_t{0})); return;
     case 0x4E: {
         const std::string name = text(ds_dx);
         if (name.empty() || name.ends_with('\\') || name.ends_with('/')) return refused(3);
@@ -493,6 +567,15 @@ void Machine16::dos() {
     }
     case 0x4F: return find();
     case 0x51: case 0x62: set(BX, prefix_); return;
+    case 0x58:                                                                   // (which free memory is taken: the first that is large enough, or the last)
+        if (al == 0) return done(from_above_ ? 2 : 0);
+        from_above_ = (bx & 3) == 2;
+        return done(ax);
+    case 0x52:                                                                   // (what DOS has: only where the chain of its memory begins)
+        set_word(kLists.linear() - 2, kLowest);
+        set(ES, kLists.segment);
+        set(BX, kLists.offset);
+        return;
     case 0x56: {
         std::error_code ec;
         std::filesystem::rename(path_of(text(ds_dx)), path_of(text({get(ES), get(DI)})), ec);
@@ -514,16 +597,107 @@ void Machine16::dos() {
     }
 }
 
-std::uint16_t Machine16::make_prefix(std::string_view command_line, std::string_view path) {
-    std::string environment = "PATH=C:\\";
-    environment += '\0';
+// The name of a file at ds:si as programs of DOS 1 have it, to es:di: the drive, eight letters and three.
+void Machine16::read_name(std::uint8_t how) {
+    std::uint32_t from = Far{get(DS), get(SI)}.linear();
+    const std::uint32_t begin = from, to = Far{get(ES), get(DI)}.linear();
+    const auto next = [&] { return static_cast<char>(byte(from)); };
+    const auto ends = [&] { return static_cast<unsigned char>(next()) <= ' ' || std::string_view(".:;,=+/\"[]<>|").find(next()) != std::string_view::npos; };
+    bool any = false;
+    if ((how & 1) != 0)
+        while (next() == ' ' || next() == '\t' || std::string_view(":;,=+").find(next()) != std::string_view::npos) ++from;
+    set_byte(to, 0);
+    if (!ends() && byte(from + 1) == ':') {
+        set_byte(to, static_cast<std::uint8_t>(text::upper(std::string(1, next()))[0] - 'A' + 1));
+        from += 2;
+    }
+    const auto part = [&](std::uint32_t at, std::uint32_t size) {
+        std::uint32_t i = 0;
+        for (; !ends(); ++from) {
+            any = any || next() == '*' || next() == '?';
+            if (next() == '*') while (i < size) set_byte(to + at + i++, '?');
+            else if (i < size) set_byte(to + at + i++, static_cast<std::uint8_t>(text::upper(std::string(1, next()))[0]));
+        }
+        while (i < size) set_byte(to + at + i++, ' ');
+    };
+    part(1, 8);
+    if (next() == '.') ++from;
+    part(9, 3);
+    set(SI, static_cast<std::uint16_t>(get(SI) + (from - begin)));
+    set(AX, static_cast<std::uint16_t>((get(AX) & 0xFF00) | (any ? 1 : 0)));
+}
+
+int Machine16::key() {
+    if (keys.empty()) throw ProgramFault("it waits for a key");
+    const int c = static_cast<unsigned char>(keys.front());
+    keys.erase(0, 1);
+    return c;
+}
+void Machine16::show_key(int key) {
+    if (key != 0 && key < 32 && key != 8 && key != 9 && key != 10 && key != 13) out += {'^', static_cast<char>(key + 64)};
+    else out += static_cast<char>(key);
+}
+
+// Another program, to its end. `given`: its environment (0: a copy of this one's), and where its command line stands. All it had is free again, but not what it changed on the disk.
+void Machine16::run_another(std::string_view name, Far given) {
+    const auto path = path_of(name);
+    if (is_folder(path)) return refused(5);
+    if (!is_file(path)) return refused(is_folder(path.parent_path()) ? 2 : 3);
+    const Far line{word(given.linear() + 4), word(given.linear() + 2)};
+    std::string tail;
+    for (std::uint32_t i = 0; i < byte(line.linear()); ++i) tail += static_cast<char>(byte(line.linear() + 1 + i));
+    std::uint16_t from = word(given.linear());
+    if (from == 0) from = word(prefix_ * 16u + 0x2C);
+    std::string variables;
+    for (std::uint32_t at = from * 16u; byte(at) != 0 || byte(at + 1) != 0; ++at) variables += static_cast<char>(byte(at));
+    if (!variables.empty()) variables += '\0';
+    std::array<std::uint16_t, Flags + 1> registers{};
+    for (std::size_t r = 0; r < registers.size(); ++r) registers[r] = get(static_cast<Register>(r));
+    const auto taken = taken_;
+    const auto files = files_;
+    const auto prefix = prefix_;
+    const auto transfer = transfer_;
+    std::array<std::uint16_t, 6> handlers{};                                     // (22h to 24h, which DOS puts back)
+    for (std::uint32_t i = 0; i < handlers.size(); ++i) handlers[i] = word(0x22 * 4 + i * 2);
+    std::uint16_t error = 0;
+    try {
+        load(fs::read_file(path), tail, "C:\\" + text::upper(text::replace_all(path.lexically_relative(folder).generic_string(), "/", "\\")), variables);
+        run();
+    } catch (const ProgramEnd& e) {
+        last_exit_ = static_cast<std::uint8_t>(e.exit_code);
+    } catch (const NoRoom&) {
+        error = 8;
+    } catch (const NoProgram&) {
+        error = 11;
+    }
+    for (const auto& [n, f] : files_)
+        if (const auto it = files.find(n); it == files.end() || it->second != f) close(*f);
+    taken_ = taken;
+    write_chain();
+    files_ = files;
+    prefix_ = prefix;
+    transfer_ = transfer;
+    for (std::uint32_t i = 0; i < handlers.size(); ++i) set_word(0x22 * 4 + i * 2, handlers[i]);
+    for (std::size_t r = 0; r < registers.size(); ++r) set(static_cast<Register>(r), registers[r]);
+    if (error != 0) return refused(error);
+    set(BX, 0xBBBB);                                                             // (DOS does not keep these two)
+    set(DX, 0xDDDD);
+    done(0);
+}
+
+std::uint16_t Machine16::make_prefix(std::string_view tail, std::string_view path, std::string_view variables, std::uint32_t paragraphs) {
+    std::string environment(variables);
+    if (variables.empty()) environment += '\0';
     environment += '\0';
     environment += std::string_view("\1\0", 2);
     environment += path;
     environment += '\0';
     const std::uint16_t at = take(static_cast<std::uint32_t>(environment.size() / 16 + 1));
     write(at * 16u, Bytes(environment.begin(), environment.end()));
-    prefix_ = take(16);
+    prefix_ = at == 0 ? std::uint16_t{0} : take(paragraphs == 0 ? most_free() : paragraphs);
+    if (prefix_ == 0) throw NoRoom();
+    taken_[at].owner = taken_[prefix_].owner = prefix_;
+    write_chain();
     const std::uint32_t p = prefix_ * 16u;
     set_word(p, 0x20CD);
     set_word(p + 2, static_cast<std::uint16_t>(kTop));
@@ -532,7 +706,6 @@ std::uint16_t Machine16::make_prefix(std::string_view command_line, std::string_
     set_word(p + 0x34, 0x18);
     set_word(p + 0x36, prefix_);
     for (std::uint32_t i = 0; i < 20; ++i) set_byte(p + 0x18 + i, static_cast<std::uint8_t>(i < 5 ? i : 0xFF));
-    const std::string tail = command_line.empty() ? "" : " " + std::string(command_line);
     set_byte(p + 0x80, static_cast<std::uint8_t>(tail.size()));
     write(p + 0x81, Bytes(tail.begin(), tail.end()));
     set_byte(p + 0x81 + static_cast<std::uint32_t>(tail.size()), 13);
@@ -540,34 +713,48 @@ std::uint16_t Machine16::make_prefix(std::string_view command_line, std::string_
     return prefix_;
 }
 
-void Machine16::start_dos_program(const Bytes& exe, std::string_view command_line) {
+void Machine16::load(const Bytes& program, std::string_view tail, std::string_view path, std::string_view variables) {
+    is_chained_ = true;
+    if (program.size() >= 28 && ((program[0] == 'M' && program[1] == 'Z') || (program[0] == 'Z' && program[1] == 'M'))) load_program(program, tail, path, variables);
+    else load_plain_program(program, tail, path, variables);
+}
+
+// The bytes of an MZ file behind its header, from this paragraph on; the segments it names are counted from `base`. Other files are placed as they are.
+void Machine16::place_image(const Bytes& exe, std::uint16_t segment, std::uint16_t base) {
+    if (exe.size() < 28 || exe[0] != 'M' || exe[1] != 'Z') return write(segment * 16u, exe);
     const std::size_t header = word_in(exe, 8) * std::size_t{16};
-    const std::size_t end = (word_in(exe, 4) - (word_in(exe, 2) != 0 ? 1 : 0)) * std::size_t{512} + word_in(exe, 2);
-    if (header >= end || end > exe.size()) throw ProgramFault("its header does not fit the file");
-    const std::uint16_t prefix = make_prefix(command_line, "C:\\PROGRAM.EXE");
-    const std::uint32_t least = static_cast<std::uint32_t>((end - header + 15) / 16) + word_in(exe, 10) + 16;
-    std::uint32_t size = most_free();   // (all there is, as most programs ask for)
-    size = std::min<std::uint32_t>(size, least - word_in(exe, 10) + word_in(exe, 12));
-    if (size < least || !resize(prefix, size)) throw ProgramFault("it does not fit into memory");
-    set_word(prefix * 16u + 2, static_cast<std::uint16_t>(prefix + size));
-    const auto load = static_cast<std::uint16_t>(prefix + 16);
-    write(load * 16u, Bytes(exe.begin() + static_cast<std::ptrdiff_t>(header), exe.begin() + static_cast<std::ptrdiff_t>(end)));
+    const std::size_t end = std::min(exe.size(), (word_in(exe, 4) - (word_in(exe, 2) != 0 ? 1 : 0)) * std::size_t{512} + word_in(exe, 2));
+    write(segment * 16u, Bytes(exe.begin() + static_cast<std::ptrdiff_t>(std::min(header, end)), exe.begin() + static_cast<std::ptrdiff_t>(end)));
     for (std::size_t i = 0; i < word_in(exe, 6); ++i) {
         const std::size_t entry = word_in(exe, 24) + i * 4;
-        const std::uint32_t at = Far{static_cast<std::uint16_t>(load + word_in(exe, entry + 2)), word_in(exe, entry)}.linear();
-        set_word(at, static_cast<std::uint16_t>(word(at) + load));
+        const std::uint32_t at = Far{static_cast<std::uint16_t>(segment + word_in(exe, entry + 2)), word_in(exe, entry)}.linear();
+        set_word(at, static_cast<std::uint16_t>(word(at) + base));
     }
+}
+
+void Machine16::load_program(const Bytes& exe, std::string_view tail, std::string_view path, std::string_view variables) {
+    const std::size_t header = word_in(exe, 8) * std::size_t{16};
+    const std::size_t end = (word_in(exe, 4) - (word_in(exe, 2) != 0 ? 1 : 0)) * std::size_t{512} + word_in(exe, 2);
+    if (header >= end || end > exe.size()) throw NoProgram("its header does not fit the file");
+    const std::uint16_t prefix = make_prefix(tail, path, variables, 0);
+    const std::uint32_t least = static_cast<std::uint32_t>((end - header + 15) / 16) + word_in(exe, 10) + 16;
+    std::uint32_t size = size_of(prefix);   // (all there is, as most programs ask for)
+    size = std::min<std::uint32_t>(size, least - word_in(exe, 10) + word_in(exe, 12));
+    if (size < least || !resize(prefix, size)) throw NoRoom();
+    set_word(prefix * 16u + 2, static_cast<std::uint16_t>(prefix + size));
+    const auto load = static_cast<std::uint16_t>(prefix + 16);
+    place_image(exe, load, load);
     for (const auto& [r, v] : {std::pair{DS, prefix}, {ES, prefix}, {SS, static_cast<std::uint16_t>(load + word_in(exe, 14))}, {SP, word_in(exe, 16)},
                                {CS, static_cast<std::uint16_t>(load + word_in(exe, 22))}, {IP, word_in(exe, 20)}, {AX, std::uint16_t{0}}})
         set(r, v);
 }
 
 // A .com file: its bytes behind the prefix, all in one segment.
-void Machine16::start_plain_program(const Bytes& program, std::string_view command_line) {
-    if (program.size() > 0xFE00) throw ProgramFault("a .com file is not as large");
-    const std::uint16_t prefix = make_prefix(command_line, "C:\\PROGRAM.COM");
-    const std::uint32_t size = most_free();
-    if (size < 0x1000 || !resize(prefix, size)) throw ProgramFault("it does not fit into memory");
+void Machine16::load_plain_program(const Bytes& program, std::string_view tail, std::string_view path, std::string_view variables) {
+    if (program.size() > 0xFE00) throw NoProgram("a .com file is not as large");
+    const std::uint16_t prefix = make_prefix(tail, path, variables, 0);
+    const std::uint32_t size = size_of(prefix);
+    if (size < 0x1000) throw NoRoom();
     set_word(prefix * 16u + 2, static_cast<std::uint16_t>(prefix + size));
     write(prefix * 16u + 0x100, program);
     for (const Register r : {CS, DS, ES, SS}) set(r, prefix);
@@ -577,21 +764,23 @@ void Machine16::start_plain_program(const Bytes& program, std::string_view comma
     set(AX, 0);
 }
 
-ProgramRun16 run_program16(const std::filesystem::path& program, std::string_view command_line, const std::filesystem::path& folder, std::size_t most, Coprocessor coprocessor) {
+ProgramRun16 run_program16(const std::filesystem::path& program, std::string_view command_line, const std::filesystem::path& folder, std::size_t most, Coprocessor coprocessor, std::string_view keys) {
     ProgramRun16 result;
     const Bytes exe = fs::read_file(program);
     Machine16 machine(folder, most, coprocessor);
+    machine.keys = keys;
+    const std::string tail = command_line.empty() ? "" : " " + std::string(command_line);
     try {
         const bool is_plain = exe.size() < 64 || exe[0] != 'M' || exe[1] != 'Z';
         const std::size_t at = is_plain ? 0 : word_in(exe, 0x3C);
         if (is_plain) {
             if (text::lower(fs::to_text(program.extension())) != ".com") throw ProgramFault("no program");
-            machine.start_plain_program(exe, command_line);
+            machine.load(exe, tail, "C:\\PROGRAM.COM");
             machine.run();
         } else if (word_in(exe, 24) >= 0x40 && at + 2 <= exe.size() && exe[at] == 'N' && exe[at + 1] == 'E') {
             run_windows_program(machine, exe, program, command_line);
         } else {
-            machine.start_dos_program(exe, command_line);
+            machine.load(exe, tail, "C:\\PROGRAM.EXE");
             machine.run();
         }
         result.failed = "it returned to DOS";

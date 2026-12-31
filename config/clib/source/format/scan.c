@@ -1,23 +1,25 @@
-/* _lib_scan _lib_scan_text: what scanf and its kin do */
+/* _lib_scan_from: what scanf and its kin do */
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 #include "format.h"
 
 struct source {
-    FILE *stream;
+    reader next;
+    returner back;
+    void *from;                         /* (their last argument) */
     int read;                           /* so many characters */
     int left;                           /* of a width */
 };
 
 static int next(struct source *s) {
-    const int c = _lib_get(s->stream);
+    const int c = (*s->next)(s->from);
     ++s->read;
     return c;
 }
 static void back(struct source *s, int c) {
     --s->read;
-    _lib_unget(c, s->stream);
+    (*s->back)(c, s->from);
 }
 /* The next one of a value, no more than its width; EOF then, too. */
 static int next_of_value(struct source *s) {
@@ -304,25 +306,12 @@ static int scan(struct source *s, const char *format, va_list arguments) {
     return stored;
 }
 
-int __cdecl _lib_scan(FILE *stream, const char *format, va_list more) {
+int __cdecl _lib_scan_from(reader next, returner back, void *from, const char *format, va_list more) {
     ADDRESSED struct source s;
-    int stored;
-    s.stream = stream;
+    s.next = next;
+    s.back = back;
+    s.from = from;
     s.read = 0;
     s.left = -1;
-    _lib_hold(stream);
-    stored = scan(&s, format, more);
-    _lib_let_go(stream);
-    return stored;
-}
-
-/* (the text is a stream that has all it will ever have) */
-int __cdecl _lib_scan_text(const char *text, const char *format, va_list more) {
-    ADDRESSED FILE stream;
-    memset(&stream, 0, sizeof(stream));
-    stream._ptr = stream._base = (char *)text;
-    stream._cnt = (int)strlen(text);
-    stream._flag = _IOREAD | _IOSTRG;
-    stream._file = -1;
-    return _lib_scan(&stream, format, more);
+    return scan(&s, format, more);
 }

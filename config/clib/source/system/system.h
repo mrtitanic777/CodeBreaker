@@ -34,6 +34,18 @@ void __cdecl _sys_say(const char *text);
 /* Runs `command` with the system's command interpreter and waits; its exit code goes to `code`. A null command only asks
    whether there is an interpreter: 0, there is one. */
 int __cdecl _sys_run(const char *command, int *code);
+/* Starts the program `path` with these words, up to a null pointer, the first its own name, and these variables; null: those of this one. `how` is one
+   of these, or an error that _lib_failed makes EINVAL of. */
+#define SYS_WAITS 0                     /* to its end: `result` is its exit code */
+#define SYS_GOES_ON 1                   /* `result` is its handle */
+#define SYS_REPLACED 2                  /* this program is over, and that one in its place: comes back only with an error */
+#define SYS_GOES_ON_TOO 3
+#define SYS_DETACHED 4
+int __cdecl _sys_start(const char *path, const char *const *words, const char *const *variables, int how, int *result);
+/* The types that a program's name may have, in their order; null after the last. */
+const char *__cdecl _sys_program_type(int i);
+/* Is a program of this name also looked for in the folders of PATH? */
+int __cdecl _sys_is_searched(const char *name);
 
 /* Calls the functions that the program's objects have in one of the linker's lists, as those of C++ do. */
 #define SYS_FIRST 0
@@ -167,6 +179,8 @@ int __cdecl _sys_key(void);
 int __cdecl _sys_key_waits(void);
 /* 0: there is no console. */
 int __cdecl _sys_show(char c);
+/* A line that is typed, and shown, of up to `size` characters, and a 0 behind it; in DOS that 0 is one of them. Its length, or -1: there is no console. */
+int __cdecl _sys_line(char *to, size_t size);
 
 /* ---- the clock */
 

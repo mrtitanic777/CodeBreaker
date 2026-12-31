@@ -206,7 +206,7 @@ CB_TEST("c_library.a_program_may_have_names_of_its_own", [] {
     for (const c_library::Source& source : c_library::sources(c_library::System::Win32)) {
         gives[source.name] = source.gives;
         for (const std::string& name : source.gives) symbols.insert("_" + name);
-        const bool is_old = source.name.starts_with("old_names/");
+        const bool is_old = source.name.starts_with("old_names/") || source.name.find("/old/") != std::string::npos;
         for (const std::string& name : source.gives) {
             const bool has_place = name.starts_with('_') || kSystems.contains(name) || (is_old ? !kStandard.contains(name) : kStandard.contains(name));
             if (!has_place) CB_CHECK_EQ(source.name, "the wrong place for " + name);
@@ -263,9 +263,18 @@ still here
 
 CB_TEST("c_library.programs_do_as_with_microsofts", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country", "frames", "threads", "sharing"})
+    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country", "frames", "threads", "sharing", "more"})
         CB_CHECK_EQ(output_of(program(name), name), recorded(name));
     CB_CHECK_EQ(output_of(program("arithmetic", "/O2"), "arithmetic"), recorded("arithmetic"));
+});
+
+// The program starts itself as program.exe, in every way, in a folder of its own.
+CB_TEST("c_library.programs_start_others", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    const std::filesystem::path dir = program("starts"), own = dir / "own";
+    std::filesystem::create_directories(own);
+    std::filesystem::copy_file(dir / "starts.exe", own / "program.exe");
+    CB_CHECK_EQ(output_of(own, "program", "", {{"SystemRoot", "C:\\Windows"}}), recorded("starts"));
 });
 
 CB_TEST("c_library.what_interrupts_a_program", [] {

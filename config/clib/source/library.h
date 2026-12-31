@@ -65,11 +65,18 @@ extern struct thread _lib_first_thread;
 /* A function for the end of the program, of one of the two kinds; the other is null. Not 0: it was taken. */
 int __cdecl _lib_at_end(function plain, int (__cdecl *with_result)(void));
 
+/* What the library itself has to do at the end, when no function of the program is called any more. */
+void __cdecl _lib_end_last(void);
+
 /* The program ends: a DLL has nothing more to do. */
 extern int _lib_is_over;
 
 /* memmove. */
 void *__cdecl _lib_move(void *to, const void *from, size_t count);
+
+/* The path of `name` in the next of the folders that `folders` lists, with ; between them; that one is taken off the list. "": it is longer than `size`.
+   Gives 0 when there is none left. */
+int __cdecl _lib_in_folder(const char **folders, const char *name, char *to, size_t size);
 
 /* errno and _doserrno for an error of the system. */
 void __cdecl _lib_failed(int error);

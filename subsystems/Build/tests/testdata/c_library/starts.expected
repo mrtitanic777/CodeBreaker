@@ -1,0 +1,56 @@
+exit 0
+  child program, 4 words: [child] [a] [b]; OWN_P=of the parent
+_spawnl: 44, errno 0
+  child program, 3 words: [child] [c]; OWN_A=first OWN_B=second one
+_spawnle: 43, errno 0
+  child program, 2 words: [child]; OWN_P=of the parent
+_spawnlp: 42, errno 0
+  child program, 3 words: [child] [d]; OWN_A=first OWN_B=second one
+_spawnlpe: 43, errno 0
+  child any, 5 words: [name] [child] [one] [two]; OWN_P=of the parent
+_spawnv: 45, errno 0
+  child any, 5 words: [name] [child] [one] [two]; OWN_A=first OWN_B=second one
+_spawnve: 45, errno 0
+  child any, 5 words: [name] [child] [one] [two]; OWN_P=of the parent
+_spawnvp: 45, errno 0
+  child any, 5 words: [name] [child] [one] [two]; OWN_A=first OWN_B=second one
+_spawnvpe: 45, errno 0
+  child any, 8 words: [name] [child] [with] [blanks] [in] [it] [quoted one]; OWN_P=of the parent
+blanks: 48, errno 0
+  child any, 8 words: [name] [child] [with] [blanks] [in] [it] [quoted one];
+no variables: 48, errno 0
+not there: -1, errno 2
+not there, with a type: -1, errno 2
+not there, with a path: -1, errno 2
+not there, searched: -1, errno 2
+a wrong type: -1, errno 2
+a point at the end: -1, errno 2
+an empty name: -1, errno 2
+  child inside, 2 words: [child]; OWN_P=of the parent
+in a folder: 42, errno 0
+  child inside, 2 words: [child]; OWN_P=of the parent
+in a folder, by /: 42, errno 0
+not searched: -1, errno 2
+  child inside, 2 words: [child]; OWN_P=of the parent
+searched: 42, errno 0
+  child deeper, 2 words: [child]; OWN_P=of the parent
+searched, the last one: 42, errno 0
+  child inside, 2 words: [child]; OWN_P=of the parent
+searched with a path: 42, errno 0
+  child program, 2 words: [child]; OWN_P=of the parent
+.com goes first: 42, errno 0
+  child other, 2 words: [child]; OWN_P=of the parent
+another type: 42, errno 0
+a broken program: -1, errno 8
+a folder: -1, errno 2
+  child program, 3 words: [child] [abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh]; OWN_P=of the parent
+a long line: 43, errno 0
+no other word: -1, errno 2
+a mode that is none: -1, errno 22
+  child program.exe, 4 words: [/c] [child] [of system]; OWN_P=of the parent
+system: 44, errno 0
+before _execl: 0, errno 0
+exec in a child: 0, errno 0
+  child program, 4 words: [child] [by] [_exec]; OWN_P=of the parent
+_execl of nothing: -1, errno 2
+_execvp of nothing: -1, errno 2

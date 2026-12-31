@@ -290,8 +290,12 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `_putenv` | keeps the caller's own text, which must stay as it is | keeps a copy |
 | `_fullpath(NULL, ...)` of a path over 260 characters | null | the path |
 | `atexit` functions of a DLL whose `DllMain` refuses to begin | not run | run |
+| A key that `_ungetch` or `_cscanf` put back, read by `_getche` | shown a second time (no longer by 4.0) | shown once |
+| `_cgets` of a line with one character fewer than there is room for | the next call gives an empty line | the next call gives the next line |
 
-Not there: `_popen`, `_spawn...` and `_exec...`, `_controlfp` and its family (but `_fpreset`), `_searchenv`, `_cprintf` and `_cscanf`, `_hypot`, `_cabs` and the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
+A program that `_spawn...` or `_exec...` starts has the console, the standard files and the variables of the one that starts it, but does not know the numbers of the other files that are open there. A name with a folder before it is looked for in `PATH` all the same, as with 2.0, if that folder is written with `\`.
+
+Not there: `_popen`, `_pipe`, the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
 `operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
 
 In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
@@ -315,6 +319,9 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 | `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor | neither comes by itself, only by `raise` |
 | `sprintf` in a DLL of the small or medium model | takes the arguments from the wrong segment | right |
 | `system` in Windows | not there | -1; `system(0)` is 0 |
+| `_spawn...`, `_exec...`, `_cprintf`, `_cscanf` and `_cgets` in Windows | not there | not there |
+| `_exec...` | the new program's `argv[0]` is the path as the caller wrote it; in the large model it ended our test program with `R6005`, not enough memory | `argv[0]` is the whole path, as DOS gives it; all of the caller's memory is free for it |
+| `_mktemp` | tries 0, then the letters | the letters |
 
 A program that does not compute with floating point needs no coprocessor. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
 
@@ -324,13 +331,12 @@ A DLL of 16-bit Windows begins with `LibMain` and ends with `WEP`, which its `.d
 Either may be left out, and a DLL may have a `WEP` of its own. The stack is that of the program that calls, not in the DLL's data segment: compile with `/ASw` and so on, and give the library's functions no
 near address of a variable on the stack. `printf` and its kin take their arguments from that stack in every model. What `malloc` gets from Windows belongs to the DLL and stays when the program that called ends.
 
-`system` in DOS needs version 3 or later. In the compact and large model
-`%Ns` and `%Np` take a far pointer from the arguments all the same, as with 1.52c: give them a `char *`.
+`system`, `_spawn...` and `_exec...` in DOS need version 3 or later. The words of a program that is started are joined with blanks and have 125 characters at most, the first blank counted, or `errno` is `E2BIG`. `_control87` gives the word as it was before the change, as with 1.52c; in 32 bits it is the new one, as with 2.0. In the compact and large model
+`%Ns` and `%Np` take a far pointer from the arguments all the same, as with 1.52c; a near one that is given there arrives as a far one.
 
 What only 16 bits have is there in every memory model: the far and the near heap (`_fmalloc`, `_nmalloc` and their kin, `_halloc`), the `_f...` functions of `string.h`, `dos.h` with `_int86`, `_intdos` and `_dos_...`, and `bios.h`.
 For DOS alone: `_dos_allocmem`, `_dos_freemem`, `_dos_setblock`, `_dos_keep` and `_chain_intr`. A `long double` has 80 bits: `printf`, `scanf`, `_strtold`, `_atold` and the functions of `math.h` with an `l` behind their names (`sinl`) work with all of them. Of its decimal digits the first 200 are exact, where 1.52c writes 21 and zeros behind them;
-numbers below 3.4e-4932 are written as they are, where 1.52c writes 0; and an exact half is rounded up, as for a `double`, where 1.52c takes the even digit. `expl` and its kin are right to 4 units of the last place, `powl` loses up to 12 bits where its result is very large or very small, as with 1.52c. A `long double` that is written in
-the source still has a double's digits and range, which is the compiler's doing.
+numbers below 3.4e-4932 are written as they are, where 1.52c writes 0; and an exact half is rounded up, as for a `double`, where 1.52c takes the even digit. `expl` and its kin are right to 4 units of the last place, `powl` loses up to 12 bits where its result is very large or very small, as with 1.52c.
 
 Not there in 16 bits: the tiny model, heaps in a segment of one's own (`_bheapseg`), `_heapwalk`, `_heapset`, `_memavl`, `_harderr` and overlays.
 

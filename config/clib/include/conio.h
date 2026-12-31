@@ -15,6 +15,10 @@ int _LIB_CALL _kbhit(void);             /* whether there is one */
 int _LIB_CALL _ungetch(int key);        /* one, for the next _getch */
 int _LIB_CALL _putch(int c);
 int _LIB_CALL _cputs(const char *text);
+/* A line of up to line[0] - 1 characters goes to line + 2, and its length to line[1]. Gives line + 2. */
+char *_LIB_CALL _cgets(char *line);
+int _LIB_CALL _cprintf(const char *format, ...);    /* (a new line needs \r\n) */
+int _LIB_CALL _cscanf(const char *format, ...);
 
 #ifdef _LIB_16
 /* The processor's ports: a byte, or two. */
@@ -37,6 +41,9 @@ int _LIB_CALL kbhit(void);
 int _LIB_CALL ungetch(int key);
 int _LIB_CALL putch(int c);
 int _LIB_CALL cputs(const char *text);
+char *_LIB_CALL cgets(char *line);
+int _LIB_CALL cprintf(const char *format, ...);
+int _LIB_CALL cscanf(const char *format, ...);
 #endif
 
 #ifdef __cplusplus

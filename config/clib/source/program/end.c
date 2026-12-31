@@ -3,7 +3,6 @@
 #include "../library.h"
 
 void __cdecl _lib_end_first(void);
-void __cdecl _lib_end_last(void);
 
 /* The functions to call, the last one first; each is of one of the two kinds, and `with_result` has a bit for each that gives one.
    C promises room for 32; more are in blocks from the system. */

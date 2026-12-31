@@ -94,7 +94,7 @@ public:
 
     void run(const Bytes& exe, const std::filesystem::path& path) {
         Module& program = load(exe, path);
-        const std::uint16_t prefix = m_.make_prefix(command_line_, "C:\\" + text::upper(fs::to_text(path.filename())));
+        const std::uint16_t prefix = m_.make_prefix(command_line_.empty() ? "" : " " + std::string(command_line_), "C:\\" + text::upper(fs::to_text(path.filename())));
         prefix_ = prefix;
         task_ = &program;
         m_.set(SS, program.data);
