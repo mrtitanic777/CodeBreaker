@@ -1489,7 +1489,7 @@ class PrintL2 : public PrintC {
   std::string nearPointer(const Datatype* at, const std::string& seg) {
     const Datatype* to = static_cast<const TypePointer*>(at)->getPtrTo();
     if (at->getSize() != 4 || (to != nullptr && to->getMetatype() == TYPE_CODE)) return l2Type(const_cast<Datatype*>(at), flat_, 0, false, seg);
-    return "{\"kind\":\"ptr\",\"space\":\"near\",\"to\":" + type(to) + ",\"seg\":" + seg + "}";
+    return "{\"kind\":\"ptr\",\"space\":\"near\",\"to\":" + l2Type(const_cast<Datatype*>(to), flat_, 1) + ",\"seg\":" + seg + "}";
   }
   std::string optype(const Tree& t) {
     if (t.op != nullptr && t.op->code() == CPUI_SEGMENTOP && !flat_) {   // (printed whole, MK_FP(segment, offset): a far pointer, however wide the core has it)
