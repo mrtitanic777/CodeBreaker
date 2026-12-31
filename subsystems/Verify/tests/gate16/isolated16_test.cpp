@@ -1141,6 +1141,43 @@ CB_TEST("verify.isolated16.a_word_that_is_read_as_a_byte_is_another_place", [] {
     CB_CHECK(judge(module_of("byte", 0x2A)) == store::Verdict::Divergent);
 });
 
+// A call that is the same whatever is in the frame is compared, though a later one is handed a local nothing set: that one alone says nothing (PROGMAN's 2:196A).
+CB_TEST("verify.isolated16.a_call_before_the_first_that_minds_the_frame_is_compared", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, std::uint8_t less) {
+        // enter 2, 0 / call one / push ax / call one / pop dx / sub dx, ax, or sub dx, dx / push dx / call two / push [bp-2] / call two / xor ax, ax / leave / ret ...
+        // one: ret / two: ret 2. (Only where the two calls of one answer differently, in a varied run, is what two is handed first not 0.)
+        const Bytes code{0xC8, 2, 0, 0, 0xE8, 0x29, 0, 0x50, 0xE8, 0x25, 0, 0x5A, 0x2B, less, 0x52, 0xE8, 0x20, 0, 0xFF, 0x76, 0xFE, 0xE8, 0x1A, 0, 0x33, 0xC0, 0xC9, 0xC3};
+        const Bytes called{0xC3, 0x90, 0xC2, 2, 0};
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        std::copy(called.begin(), called.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + 0x30));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _calls\n0004:0000016a  _one\n0004:0000016c  _two\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", 0xD0);
+    const auto judge = [&](const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        for (const auto& [name, offset, removes] : {std::tuple{"calls", 0x13Au, 0}, {"one", 0x16Au, 0}, {"two", 0x16Cu, 2}}) {
+            options.tables->funcs.insert_or_assign(name, IsolatedTables::Function{removes, false});
+            options.tables->place[name] = {4, offset};
+        }
+        return gate.check(original, ours.parent_path(), {"calls"}, options).at(0);
+    };
+    CB_CHECK(judge(module_of("same", 0xD0)).verdict == store::Verdict::Equivalent);
+    const Isolated16Answer other = judge(module_of("nothing", 0xD2));
+    CB_CHECK(other.verdict == store::Verdict::Divergent);
+    CB_CHECK(other.why.starts_with("varied "));
+});
+
 // A function whose far address is in a table of the code segment, which C reads as data, is that function wherever a build has it (PIFMGR's ENUMPROPERTYSHEETS).
 CB_TEST("verify.isolated16.a_function_named_in_a_table_of_the_code_segment_is_that_function", [] {
     IsoWorld w;
