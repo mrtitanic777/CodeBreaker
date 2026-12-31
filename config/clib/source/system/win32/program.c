@@ -1,4 +1,4 @@
-/* _sys_begin _sys_exit _sys_number _sys_program _sys_command_line _sys_environment _sys_say _win32_error _win32_command_line: the program */
+/* _osver _winver _winmajor _winminor _sys_begin _sys_exit _sys_number _sys_program _sys_command_line _sys_environment _sys_say _win32_error _win32_command_line: the program */
 #include <stdlib.h>
 #include <string.h>
 #include "win32.h"
@@ -18,6 +18,8 @@ int __cdecl _win32_error(void) {
     const DWORD error = GetLastError();
     return error == 0 ? 31 : (int)error;        /* ERROR_GEN_FAILURE */
 }
+
+unsigned int _osver = 0, _winver = 0, _winmajor = 0, _winminor = 0;
 
 void __cdecl _sys_begin(void) {
     const DWORD version = GetVersion();

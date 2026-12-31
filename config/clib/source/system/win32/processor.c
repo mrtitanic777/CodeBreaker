@@ -1,5 +1,5 @@
 /* _lib_x_sin _lib_x_cos _lib_x_tan _lib_x_atan2 _lib_x_asin _lib_x_acos _lib_x_log _lib_x_log10 _lib_x_sqrt _lib_x_exp _lib_x_pow _lib_x_sinh _lib_x_cosh _lib_x_tanh _lib_x_fmod _lib_x_scale _lib_x_down _lib_x_up: math.h by the 80387 */
-#include "numbers.h"
+#include "../../math/numbers.h"
 
 /* The processor computes with 64 bits here, whatever the program set, and without stopping at an error; then it is as it was. */
 #define BEGIN \

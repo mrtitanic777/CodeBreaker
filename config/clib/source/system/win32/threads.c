@@ -19,9 +19,7 @@ static void prepare(void) {
     first_thread = GetCurrentThreadId();
     slot = TlsAlloc();
 }
-#pragma data_seg(".CRT$XIB")
-static function prepares = prepare;
-#pragma data_seg()
+function _lib_prepare_threads = prepare;
 
 /* (this is asked for errno after a function of Windows failed, so that function's error has to stay) */
 struct thread *__cdecl _sys_thread(void) {

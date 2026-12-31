@@ -35,6 +35,13 @@ void __cdecl _sys_say(const char *text);
    whether there is an interpreter: 0, there is one. */
 int __cdecl _sys_run(const char *command, int *code);
 
+/* Calls the functions that the program's objects have in one of the linker's lists, as those of C++ do. */
+#define SYS_FIRST 0
+#define SYS_CONSTRUCTORS 1
+#define SYS_AT_END 2
+#define SYS_LAST 3
+void __cdecl _sys_run_list(int which);
+
 /* ---- memory: the heap that malloc is made of */
 
 /* Null when there is none left. `size` is never 0. */

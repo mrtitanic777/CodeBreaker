@@ -27,6 +27,4 @@ static void at_end(void) {
     _lib_flush_written();
     _rmtmp();
 }
-#pragma data_seg(".CRT$XPX")
-static function ends = at_end;
-#pragma data_seg()
+function _lib_end_streams = at_end;

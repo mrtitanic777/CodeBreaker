@@ -1,0 +1,81 @@
+// Our own C library in 16 bits: programs for DOS and Windows, made with nothing but what is ours, and run in the emulator. What they have to write was
+// recorded from the same objects linked with the library of Visual C++ 1.52c.
+#include <format>
+#include <initializer_list>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "build/compare/program_run16.hpp"
+#include "build/own_tools.hpp"
+#include "core/fs.hpp"
+#include "core/testing.hpp"
+#include "core/text.hpp"
+
+namespace {
+
+namespace stdfs = std::filesystem;
+namespace own_tools = cb::build::own_tools;
+
+const stdfs::path& data() {
+    static const stdfs::path folder = cb::testing::data_path("build/testdata/c_library");
+    return folder;
+}
+
+struct Ended {
+    std::string out;
+    int exit_code = 0;
+};
+Ended made_and_run(const std::string& name, const std::vector<std::string>& switches) {
+    const cb::fs::ScopedTempDir folder("cb-clib16");
+    std::vector<std::string> words = {"/nologo", "/Feprogram.exe"};
+    words.insert(words.end(), switches.begin(), switches.end());
+    words.push_back(cb::fs::to_text(data() / (name + ".c")));
+    if (stdfs::exists(data() / (name + ".in"))) stdfs::copy_file(data() / (name + ".in"), folder.path() / (name + ".in"));
+    const auto made = own_tools::run(own_tools::Tool::Compiler, cb::build::Processor::i86, words, folder.path(), {});
+    if (made.exit_code != 0) CB_CHECK_EQ(made.out + made.err, "");
+    CB_CHECK_EQ(made.exit_code, 0);
+    const auto run = cb::build::compare::run_program16(folder.path() / "program.exe", "first \"second word\" third", folder.path());
+    CB_CHECK_EQ(run.failed, "");
+    return {cb::text::replace_all(run.out, "\r\n", "\n"), run.exit_code};
+}
+std::string expected(const std::string& name) { return cb::text::replace_all(cb::fs::read_text(data() / (name + ".expected")), "\r\n", "\n"); }
+
+CB_TEST("c_library16.dos_programs_in_every_model", [] {
+    for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) {
+        const Ended run = made_and_run("versions_16", {model});
+        CB_CHECK_EQ(run.out, expected("versions_16"));
+        CB_CHECK_EQ(run.exit_code, 4);
+    }
+});
+
+// What a program writes, line by line, but for the lines (from 1) where ours does otherwise on purpose: docs/development/own-compiler.md, "The C library".
+void does_as_microsofts(const std::string& name, const std::vector<std::string>& switches, const std::set<std::size_t>& otherwise) {
+    std::vector<std::string> all = switches;
+    all.insert(all.end(), {"/F", "4000"});
+    const std::string recorded = expected(name + "_16"), written = made_and_run(name, all).out;
+    const auto theirs = cb::text::split(recorded, '\n'), ours = cb::text::split(written, '\n');
+    CB_CHECK(ours.size() >= theirs.size());
+    for (std::size_t i = 0; i < ours.size() && i < theirs.size(); ++i)
+        if (!otherwise.contains(i + 1) && ours[i] != theirs[i]) CB_CHECK_EQ(std::format("{} {}: {}", name, i + 1, ours[i]), std::format("{} {}: {}", name, i + 1, theirs[i]));
+}
+
+CB_TEST("c_library16.programs_do_as_with_microsofts", [] {
+    CB_CHECK_EQ(made_and_run("pointers_16", {}).out, expected("pointers_16"));
+    for (const char* const name : {"strings", "scan", "country", "any_country", "program"}) does_as_microsofts(name, {}, {});
+    does_as_microsofts("times", {}, {325});               // (then comes a time before 1970, which ends Microsoft's program)
+    does_as_microsofts("math_errors", {}, {41});          // the tangent of what is nearly half of pi
+    does_as_microsofts("numbers", {}, {19, 41, 99});      // atoi and all blanks, -0, rounding of the exact number
+    does_as_microsofts("low_files", {}, {1, 343});        // ways to open and _setmode that do not exist are errors
+    does_as_microsofts("streams", {"/AL"}, {46, 48, 52, 53});   // a buffer of 1, _fcloseall's number, stderr after it
+});
+
+CB_TEST("c_library16.programs_for_windows", [] {
+    for (const char* const model : {"/AS", "/AL"}) {
+        const Ended run = made_and_run("window_16", {"/GA", model});
+        CB_CHECK_EQ(run.out, expected("window_16"));
+        CB_CHECK_EQ(run.exit_code, 6);
+    }
+});
+
+}  // namespace

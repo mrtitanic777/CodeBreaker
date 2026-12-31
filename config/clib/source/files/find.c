@@ -14,7 +14,7 @@ static void fill(struct _finddata_t *to, const struct sys_file *from) {
 }
 
 long __cdecl _findfirst(const char *path, struct _finddata_t *found) {
-    struct sys_file file;
+    LARGE struct sys_file file;
     long search;
     const int error = _sys_find(path, SYS_HIDDEN | SYS_SYSTEM | SYS_FOLDER, &search, &file);
     if (error != 0) return _lib_no(error);
@@ -23,7 +23,7 @@ long __cdecl _findfirst(const char *path, struct _finddata_t *found) {
 }
 
 int __cdecl _findnext(long search, struct _finddata_t *found) {
-    struct sys_file file;
+    LARGE struct sys_file file;
     const int error = search == -1 ? 6 : _sys_find_next(search, &file);
     if (error != 0) return _lib_no(error);
     fill(found, &file);
