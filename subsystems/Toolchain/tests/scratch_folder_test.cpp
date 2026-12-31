@@ -78,7 +78,8 @@ CB_TEST("toolchain.scratch_folder.what_a_killed_program_left_goes", [] {
 
 CB_TEST("toolchain.scratch_folder.a_held_one_is_left_alone", [] {
     const Place place;
-    const ScratchFolder first(place.dir.path(), false);
+    ScratchFolder first(place.dir.path(), false);
+    first.finish_clearing();   // (it looks at every lock for a moment: not while the test takes one)
     cb::fs::write_text(first.path() / "f0000.c", "x");
     const stdfs::path theirs = place.left("bodyverify-3");
     const std::optional<cb::file_lock::FileLock> held = cb::file_lock::try_acquire(place.at("bodyverify-3.lock"));
