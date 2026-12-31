@@ -91,7 +91,7 @@ Value value_of(std::optional<std::uint32_t> bytes) { return bytes ? Value(static
 
 class Win32Kinds : public api_arguments::Win32Memory {
 public:
-    explicit Win32Kinds(Store& store) : store_(store) {}
+    Win32Kinds(Store& store, std::string scope) : store_(store), scope_(std::move(scope)) {}
 
     std::optional<std::uint32_t> header_bytes(std::string_view name) override {
         record("win32", "argument_bytes.header", name);
@@ -123,11 +123,12 @@ public:
 
 private:
     // (by way of reading the code, as the 16-bit table's: "2" knows the kernel's gate for driver calls, KERNEL32.#1 to #9, read before as taking one word)
-    static std::string code_key(std::string_view stem, std::string_view name) { return "2:" + std::string(stem) + "." + std::string(name); }
+    std::string code_key(std::string_view stem, std::string_view name) const { return "2:" + scope_ + std::string(stem) + "." + std::string(name); }
     static void record(std::string_view platform_name, std::string_view kind, std::string_view key) {
         knowledge::record(platform_name, kind, key);
     }
     Store& store_;
+    std::string scope_;   // "" or the product's prefix
     std::mutex lock_;
     std::set<std::string> undecided_;   // looked for in this run, and not found
 };
@@ -277,7 +278,9 @@ std::optional<runtime_library::Identified> signature_match(knowledge::Knowledge&
 
 // ---- what the argument-size readers remember --------------------------------------------------------------------------------
 
-std::unique_ptr<api_arguments::Win32Memory> win32_memory(knowledge::Knowledge& kb) { return std::make_unique<Win32Kinds>(kb.store()); }
+std::unique_ptr<api_arguments::Win32Memory> win32_memory(knowledge::Knowledge& kb, std::string_view scope) {
+    return std::make_unique<Win32Kinds>(kb.store(), std::string(scope));
+}
 
 std::unique_ptr<api_arguments::Win16Memory> win16_memory(knowledge::Knowledge& kb, std::string_view scope) {
     return std::make_unique<Win16Kinds>(kb.store(), std::string(scope));

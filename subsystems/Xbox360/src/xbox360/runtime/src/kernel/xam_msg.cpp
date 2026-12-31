@@ -40,6 +40,7 @@ namespace kernel
 {
     uint32_t OnlineGetLogonExtendedStatus(uint32_t buffer); // kernel/xam_live.cpp
     uint32_t WriteTitleXnAddr(uint32_t address);           // kernel/xam_net.cpp
+    uint32_t ContentVolumeDeviceType(const std::string& root); // kernel/xam_content.cpp
 }
 
 namespace
@@ -392,6 +393,21 @@ namespace
             const uint32_t typePtr = mem.Read32(buffer);
             if (typePtr)
                 mem.Write32(typePtr, Settings().deploymentType);
+            return kernel::kErrorSuccess;
+        }
+        if (app == kAppXam && message == 0x00020021)
+        {
+            // XContentQueryVolumeDeviceType (Story Mode's 0x829E0770): { CHAR RootName[64], a flag of the process type,
+            // XCONTENTDEVICETYPE* +0x44, XOVERLAPPED* +0x48 }. The wrapper turns a failure into ERROR_FUNCTION_FAILED.
+            const char* name = reinterpret_cast<const char*>(mem.Translate(buffer));
+            const std::string root(name, strnlen(name, 64));
+            const uint32_t type = kernel::ContentVolumeDeviceType(root), typePtr = mem.Read32(buffer + 0x44);
+            Log("XContentQueryVolumeDeviceType(\"{}\"): {}", root, type);
+            if (type == 0)
+                return 0x80070003; // no such root: ERROR_PATH_NOT_FOUND
+            if (typePtr == 0)
+                return 0x80070057;
+            mem.Write32(typePtr, type);
             return kernel::kErrorSuccess;
         }
         if (app == kAppXam && message == kMsgEnableGuestSignin)

@@ -15,6 +15,9 @@ tells how far it is in a file, stops when asked, and starts further copies of it
 
 It guards against mistakes, not against people: whoever can write the store's files can write anything in them.
 
+When it crashes (Windows), it leaves the stacks of its threads and a minidump in the state folder's `judge_crashes`; the message of the program that asked
+names the file, and the last three are kept.
+
 ## Exports
 
 None: a program.

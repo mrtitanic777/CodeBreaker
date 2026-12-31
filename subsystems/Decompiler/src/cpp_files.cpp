@@ -53,10 +53,13 @@ std::vector<std::pair<std::string, std::string>> by_class(std::string_view text,
     // each class's file
     std::set<std::string> taken = {text::lower(stem), text::lower(stem + "_data")};
     std::map<std::string, std::size_t> leaves;   // a leaf: how many classes have it
+    // (a class known only by its methods' addresses, `Class_0084A0`, has no file of its own: it is written with the program's functions)
+    const auto unnamed = [](const std::string& name) { return name.size() == 12 && name.starts_with("Class_") && name.find_first_not_of("0123456789ABCDEF", 6) == std::string::npos; };
     for (const auto& c : layout.classes) ++leaves[text::lower(file_word(leaf_of(c.name)))];
     std::map<std::string, std::string> file_of;   // qname -> file (without extension)
     std::map<std::string, std::string> by_leaf;   // a leaf only one class has -> its file (Widget__Draw is the Widget's)
     for (const auto& c : layout.classes) {
+        if (unnamed(c.name)) continue;
         const std::string leaf = file_word(leaf_of(c.name));
         std::string file = leaves[text::lower(leaf)] == 1 ? leaf : file_word(text::replace_all(c.name, "::", "_"));
         while (taken.contains(text::lower(file))) file += "_";
@@ -69,7 +72,8 @@ std::vector<std::pair<std::string, std::string>> by_class(std::string_view text,
     while (first_body > 1 && first_body <= lines.size() && (at(first_body - 1).starts_with("//") || at(first_body - 1).starts_with("/*")))
         --first_body;   // (the comment over the first function is that function's)
     std::map<std::size_t, const translate::cpp17tree::native::Span*> class_at;
-    for (const auto& c : layout.classes) class_at[c.first] = &c;
+    for (const auto& c : layout.classes)
+        if (!unnamed(c.name)) class_at[c.first] = &c;
 
     // the header everything reads; the classes' headers; the globals' definitions
     std::string header = "#pragma once\n// " + stem + ".h -- what every file of the program reads: the helpers, the declarations, each class's header where it stands.\n";

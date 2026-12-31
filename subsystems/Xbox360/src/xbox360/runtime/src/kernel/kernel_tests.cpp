@@ -9,6 +9,7 @@
 #include "kernel/users.h"
 #include "kernel/xam_avatar.h"
 #include "kernel/xmp.h"
+#include "settings.h"
 
 #include <algorithm>
 #include <atomic>
@@ -423,6 +424,19 @@ namespace
                 mem.Write32(at, w), at += 4;
             return t.Call(__imp__XMsgInProcessCall, { kXgi, message, args, uint32_t(words.size() * 4) });
         };
+        // XContentQueryVolumeDeviceType: the title's own files, and a root that was never opened.
+        const uint32_t query = Alloc(0x4C), type = Alloc(4);
+        const auto deviceType = [&](const char* root) {
+            std::memset(mem.Translate(query), 0, 0x4C);
+            std::strcpy(reinterpret_cast<char*>(mem.Translate(query)), root);
+            mem.Write32(query + 0x44, type);
+            mem.Write32(type, 0);
+            return t.Call(__imp__XMsgInProcessCall, { 0xFE, 0x20021, query, 0x4C });
+        };
+        const uint32_t own = Settings().deploymentType == 0 ? 4 : 1;
+        t.Check(deviceType("D") == 0 && mem.Read32(type) == own && deviceType("game:") == 0 && mem.Read32(type) == own,
+                "XContentQueryVolumeDeviceType: the title's own drive");
+        t.Check(deviceType("nosuchroot") == 0x80070003 && mem.Read32(type) == 0, "XContentQueryVolumeDeviceType: an unknown root");
         t.Check(send(0xB0010, { object, 1, 4, 2, 0, info, nonce }) == 0, "XSessionCreate: 4 public and 2 private slots");
         mem.Write32(slots, 1);
         t.Check(send(0xB0012, { object, 1, 0, users, slots }) == 0, "XSessionJoin: user 0 in a private slot");
