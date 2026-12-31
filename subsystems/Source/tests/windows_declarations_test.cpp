@@ -65,7 +65,7 @@ CB_TEST("source.windows_declarations.the_shipped_list_is_whole", [] {
         {list::list32(shipped()), 11323, 13563, 7056, 0, 47119,
          "61389c92ca704bf7116aba10a09e8ee6ab09d000bd0948329226dedcf252dbac"},
         {list::list16(shipped()), 2226, 0, 0, 72, 7483,
-         "9415ec15035e9818dbadce8291d2c73a0880ec584c9de8ba9792fe6d0e703fc1"}};
+         "905018e250955fa6884be08562cac6270739dd0c8a36a2cc37aadc774d0b2477"}};
     for (const Expected& e : lists) {
         const Bytes bytes = fs::read_file(e.file);
         CB_CHECK_EQ(crypto::to_hex(crypto::sha256(bytes)), e.checksum);
@@ -85,7 +85,7 @@ CB_TEST("source.windows_declarations.known_entries", [] {
     CB_CHECK_EQ(types(w32.functions.find("wsprintfA")), "int cdecl(LPSTR, LPCSTR, ...)");
     CB_CHECK_EQ(types(w32.functions.find("InitCommonControls")), "void stdcall()");
     CB_CHECK_EQ(types(w16.functions.find("GlobalAlloc")), "HGLOBAL stdcall(UINT, DWORD)");
-    CB_CHECK_EQ(types(w16.functions.find("LockResource")), "void * stdcall(HGLOBAL)");
+    CB_CHECK_EQ(types(w16.functions.find("LockResource")), "void FAR * stdcall(HGLOBAL)");
 
     const auto size = [&](const char* name) {
         const auto* s = w32.structures.structs.find(name);
