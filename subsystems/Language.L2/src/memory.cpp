@@ -83,7 +83,8 @@ private:
         if (a.space == ir::AddressSpace::Near) {
             if (!a.segment || *a.segment == ir::SegmentRef{ir::SegmentRegister::Unknown}) {
                 facts.open.push_back({&n, Open::NoSegment, written});
-            } else if (type != nullptr && type->space == ir::AddressSpace::Near && type->seg != a.segment) {
+            } else if (type != nullptr && type->space == ir::AddressSpace::Near && type->seg != a.segment &&
+                       type->seg != ir::SegmentRef{ir::SegmentRegister::Unknown}) {   // (a pointer used in several segments says so)
                 facts.open.push_back({&n, Open::OtherSegment, written});
             }
         }

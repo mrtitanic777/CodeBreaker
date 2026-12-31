@@ -929,7 +929,8 @@ private:
   std::set<const HighVariable*> segmented_;
 };
 
-std::string l2Type(Datatype* t, bool flat, int depth = 0, bool near32 = false) {
+// `seg`: the segment a near pointer of this type is an offset in, as L2 writes it (what it points to is a near pointer of C's: in DS).
+std::string l2Type(Datatype* t, bool flat, int depth = 0, bool near32 = false, const std::string& in = "\"ds\"") {
   if (t == nullptr || depth > 32) return "{\"kind\":\"class\",\"name\":\"undefined\"}";
   int n = (int)t->getSize();
   switch (t->getMetatype()) {
@@ -951,7 +952,7 @@ std::string l2Type(Datatype* t, bool flat, int depth = 0, bool near32 = false) {
     if (to != nullptr && to->getMetatype() == TYPE_CODE)
       return "{\"kind\":\"fnptr\",\"space\":\"" + (space == "near32" ? "far" : space) + "\",\"fn\":{\"kind\":\"fn\",\"conv\":\"cdecl\","
              "\"params\":[],\"result\":{\"at\":\"none\"}}}";
-    std::string seg = (!flat && n == 2) ? ",\"seg\":\"ds\"" : "";
+    std::string seg = (!flat && n == 2) ? ",\"seg\":" + in : "";
     return "{\"kind\":\"ptr\",\"space\":\"" + space + "\"" + seg + ",\"to\":" + l2Type(to, flat, depth + 1, near32) + "}";
   }
   case TYPE_ARRAY: {
@@ -999,9 +1000,9 @@ std::vector<const HighVariable*> symbolHighs(Funcdata* fd, const Symbol* s) {
   }
   return out;
 }
-std::vector<const HighVariable*> parameterHighs(Funcdata* fd, int i) {
+std::vector<const HighVariable*> parameterHighs(Funcdata* fd, int i, int size = 4) {
   ProtoParameter* q = fd->getFuncProto().getParam(i);
-  if (q == nullptr || q->getType() == nullptr || q->getType()->getMetatype() != TYPE_PTR || q->getType()->getSize() != 4) return {};
+  if (q == nullptr || q->getType() == nullptr || q->getType()->getMetatype() != TYPE_PTR || q->getType()->getSize() != size) return {};
   const SymbolEntry* e = fd->getScopeLocal()->queryContainer(q->getAddress(), q->getSize(), Address());
   return e != nullptr && e->getSymbol() != nullptr ? symbolHighs(fd, e->getSymbol()) : std::vector<const HighVariable*>();
 }
@@ -1025,7 +1026,8 @@ std::string l2Location(Architecture& m, const Address& a, int size) {
   return "\"none\"";
 }
 
-std::string l2Function(Architecture& m, Funcdata* fd, bool flat, const Near32& near32) {
+std::string l2Function(Architecture& m, Funcdata* fd, bool flat, const Near32& near32,
+                       const std::function<std::string(const std::vector<const HighVariable*>&)>& segment) {
   const FuncProto& p = fd->getFuncProto();
   std::string model = p.getModelName();
   std::string conv = model.find("cdecl") != std::string::npos ? "cdecl"
@@ -1041,7 +1043,7 @@ std::string l2Function(Architecture& m, Funcdata* fd, bool flat, const Near32& n
   for (int i = 0; i < p.numParams(); ++i) {
     ProtoParameter* q = p.getParam(i);
     if (!params.empty()) params += ",";
-    params += "{\"name\":" + jsonText(q->getName()) + ",\"type\":" + l2Type(q->getType(), flat, 0, near32.declared(parameterHighs(fd, i))) +
+    params += "{\"name\":" + jsonText(q->getName()) + ",\"type\":" + l2Type(q->getType(), flat, 0, near32.declared(parameterHighs(fd, i)), segment(parameterHighs(fd, i, 2))) +
               ",\"at\":" + l2Location(m, q->getAddress(), q->getType() ? (int)q->getType()->getSize() : 0) + "}";
   }
   ProtoParameter* o = p.getOutput();
@@ -1219,7 +1221,7 @@ class PrintL2 : public PrintC {
   }
 
   // ------------------------------------------------------------------------------- expressions
-  std::string type(const Datatype* t, const HighVariable* h = nullptr) { return l2Type(const_cast<Datatype*>(t), flat_, 0, near32_->is(h)); }
+  std::string type(const Datatype* t, const HighVariable* h = nullptr) { return l2Type(const_cast<Datatype*>(t), flat_, 0, near32_->is(h), segment(t, h)); }
   std::string unsupported(const std::string& kind, const std::string& raw) {
     ++unsupported_;
     return "{\"node\":\"Unsupported\",\"kind\":" + jsonText(kind) + ",\"raw\":" + jsonText(raw) + "}";
@@ -1269,7 +1271,10 @@ class PrintL2 : public PrintC {
       Symbol* s = (vn != nullptr && vn->getHigh() != nullptr) ? vn->getHigh()->getSymbol() : nullptr;
       if (s != nullptr && s->getCategory() == Symbol::function_parameter) kind = "param";
       else if (s != nullptr && s->getScope() != nullptr && s->getScope()->isGlobal()) kind = "global";
-      std::string ty = (vn != nullptr && vn->getHigh() != nullptr) ? ",\"type\":" + type(vn->getHigh()->getType(), vn->getHigh()) : "";
+      // (the name of an array by itself is the array, whatever the core's variable is for the element read or written: `apsStack_14[0]`)
+      const bool array = s != nullptr && s->getType() != nullptr && s->getType()->getMetatype() == TYPE_ARRAY && t.name == s->getDisplayName();
+      std::string ty = array ? ",\"type\":" + type(s->getType())
+                       : (vn != nullptr && vn->getHigh() != nullptr) ? ",\"type\":" + type(vn->getHigh()->getType(), vn->getHigh()) : "";
       return "{\"node\":\"Name\"" + ty + ",\"sym\":" + sym(kind, t.name) + "}";
     }
     case functoken:
@@ -1319,9 +1324,80 @@ class PrintL2 : public PrintC {
     if (parent->type != OpToken::binary && parent->type != OpToken::unary_prefix) return false;
     return parent->precedence >= kid.tok->precedence;
   }
+  // ---- the segment a near pointer is an offset in
+  // The segment a SEGMENTOP's first half names, as L2 writes it; "" for one that is a value of its own (a far pointer's).
+  std::string segmentText(const Varnode* s) const {
+    if (s->isConstant()) {
+      const uintb v = s->getOffset();
+      if (dataSegmentKnown && v == dataSegment) return "\"ds\"";
+      return v >= 0x1000 && (v & 7) == 0 ? "{\"module_segment\":" + std::to_string((v - 0x1000) / 8 + 1) + "}" : std::string();
+    }
+    return enteredSegment(s, "DS") ? "\"ds\"" : enteredSegment(s, "SS") ? "\"ss\"" : "";
+  }
+  std::map<const HighVariable*, std::string> segments_;   // of the near pointers something is read or written through; "unknown": through several
+  std::map<const HighVariable*, bool> frame_;             // of the others: is it always an address in the stack?
+  // Every read and write of the function shown to the pointers its address is made from.
+  void findSegments(Funcdata* fd) {
+    if (flat_) return;
+    for (auto it = fd->beginOpAlive(); it != fd->endOpAlive(); ++it) {
+      const PcodeOp* op = *it;
+      if (op->code() != CPUI_SEGMENTOP) continue;
+      const std::string seg = segmentText(op->getIn(1));
+      if (seg.empty()) continue;
+      std::vector<const Varnode*> todo{op->getIn(2)};
+      std::set<const Varnode*> seen;
+      while (!todo.empty()) {
+        const Varnode* v = todo.back();
+        todo.pop_back();
+        if (v->getSize() != 2 || v->isConstant() || v->isAnnotation() || !seen.insert(v).second) continue;
+        if (const HighVariable* h = highOf(v); h != nullptr) {
+          const auto [at, first] = segments_.emplace(h, seg);
+          if (!first && at->second != seg) at->second = "\"unknown\"";
+          for (int i = 0; i < h->numInstances(); ++i) todo.push_back(h->getInstance(i));
+        }
+        if (!v->isWritten()) continue;
+        const PcodeOp* def = v->getDef();
+        switch (def->code()) {
+        case CPUI_COPY: case CPUI_CAST: case CPUI_INDIRECT: case CPUI_PTRADD: case CPUI_PTRSUB: case CPUI_INT_ADD:
+          todo.push_back(def->getIn(0));
+          break;
+        case CPUI_MULTIEQUAL:
+          for (int i = 0; i < def->numInput(); ++i) todo.push_back(def->getIn(i));
+          break;
+        default: break;
+        }
+      }
+    }
+  }
+  std::string segment(const Datatype* t, const HighVariable* h) {
+    if (flat_ || h == nullptr || t == nullptr || t->getMetatype() != TYPE_PTR || t->getSize() != 2) return "\"ds\"";
+    if (const auto at = segments_.find(h); at != segments_.end()) return at->second;
+    const auto [at, first] = frame_.emplace(h, false);
+    if (first) {
+      bool all = h->numInstances() > 0;
+      for (int i = 0; all && i < h->numInstances(); ++i) all = h->getInstance(i)->getSize() == 2 && frameAddress(h->getInstance(i));
+      at->second = all;
+    }
+    return at->second ? "\"ss\"" : "\"ds\"";
+  }
+  // of a declared variable, which may be several of the core's
+  std::string segment(const std::vector<const HighVariable*>& parts) {
+    std::string out;
+    for (const HighVariable* h : parts) {
+      const std::string one = h->getType() != nullptr ? segment(h->getType(), h) : "\"ds\"";
+      if (!out.empty() && out != one) return "\"unknown\"";
+      out = one;
+    }
+    return out.empty() ? "\"ds\"" : out;
+  }
   // What a LOAD or STORE is (docs/design/l2.md, "Reads and writes"): its bytes, and in 16-bit code the segment its instruction uses.
   std::string accessed(const Tree& t) {
-    if (t.access == nullptr) return "";
+    if (t.access == nullptr) {
+      // (an array of the frame read whole as one number: PrintC::opTypeCast's `*(uint4 *)a`)
+      const bool whole = t.op != nullptr && t.op->code() == CPUI_CAST && t.tok->type == OpToken::unary_prefix && t.tok->print1 == "*";
+      return !whole ? "" : ",\"access\":{\"bytes\":" + std::to_string(t.op->getIn(0)->getSize()) +
+                               (flat_ ? ",\"space\":\"flat\"}" : ",\"space\":\"near\",\"segment\":\"ss\"}");
+    }
     const PcodeOp* op = t.access;
     const Varnode* a = op->getIn(1);
     const int bytes = op->code() == CPUI_LOAD ? op->getOut()->getSize() : op->getIn(2)->getSize();
@@ -1332,16 +1408,8 @@ class PrintL2 : public PrintC {
       if (a->getSize() != 4) return near("\"unknown\"");
       return head + (near32_->is(highOf(a)) ? "\"near32\"}" : "\"far\"}");
     }
-    const Varnode* s = a->getDef()->getIn(1);
-    if (s->isConstant()) {
-      const uintb v = s->getOffset();
-      if (dataSegmentKnown && v == dataSegment) return near("\"ds\"");
-      if (v >= 0x1000 && (v & 7) == 0) return near("{\"module_segment\":" + std::to_string((v - 0x1000) / 8 + 1) + "}");
-      return head + "\"far\"}";
-    }
-    if (enteredSegment(s, "DS")) return near("\"ds\"");
-    if (enteredSegment(s, "SS")) return near("\"ss\"");
-    return head + "\"far\"}";
+    const std::string seg = segmentText(a->getDef()->getIn(1));
+    return seg.empty() ? head + "\"far\"}" : near(seg);
   }
   // The type of the value a LOAD or STORE moves: what its address points to. (The operator that stands for it may be the pointer's own
   // operation, `p->f` or `a[i]`: that one's result is the address.)
@@ -1354,7 +1422,17 @@ class PrintL2 : public PrintC {
       to = op->code() == CPUI_LOAD ? v->getHighTypeDefFacing() : v->getHighTypeReadFacing(op);
     return ",\"type\":" + type(to, highOf(v));
   }
+  std::string farPointer(const Datatype* at) {
+    const Datatype* to = static_cast<const TypePointer*>(at)->getPtrTo();
+    if (to != nullptr && to->getMetatype() == TYPE_CODE)
+      return "{\"kind\":\"fnptr\",\"space\":\"far\",\"fn\":{\"kind\":\"fn\",\"conv\":\"cdecl\",\"params\":[],\"result\":{\"at\":\"none\"}}}";
+    return "{\"kind\":\"ptr\",\"space\":\"far\",\"to\":" + type(to) + "}";
+  }
   std::string optype(const Tree& t) {
+    if (t.op != nullptr && t.op->code() == CPUI_SEGMENTOP && !flat_) {   // (printed whole, MK_FP(segment, offset): a far pointer, however wide the core has it)
+      const Datatype* at = t.op->getOut()->getHighTypeDefFacing();
+      if (at->getMetatype() == TYPE_PTR) return ",\"type\":" + farPointer(at);
+    }
     const Varnode* out = (t.op != nullptr) ? t.op->getOut() : nullptr;
     return (out != nullptr && out->getHigh() != nullptr) ? ",\"type\":" + type(out->getHighTypeDefFacing(), out->getHigh()) : "";
   }
@@ -1487,6 +1565,8 @@ class PrintL2 : public PrintC {
               ((to->getMetatype() == TYPE_FLOAT && number(from)) || (from->getMetatype() == TYPE_FLOAT && number(to))))
             conv = ",\"conv\":\"bitcast\"";
         }
+        if (!flat_ && t.op != nullptr && t.op->code() == CPUI_SEGMENTOP && t.ct != nullptr && t.ct->getMetatype() == TYPE_PTR)
+          return "{\"node\":\"Cast\",\"type\":" + farPointer(t.ct) + ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";
         return "{\"node\":\"Cast\"" + conv + ",\"type\":" + type(t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing(), t.op != nullptr && t.op->getOut() != nullptr ? highOf(t.op->getOut()) : nullptr) +
                ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";      // a cast: (type) x
       }
@@ -1920,7 +2000,8 @@ class PrintL2 : public PrintC {
         if (me != nullptr) at = ",\"at\":" + l2Location(*glb, me->getAddr(), me->getSize());   // (a dynamic entry has no storage of its own)
       }
       locals += (locals.empty() ? "" : ",") + ("{\"node\":\"Local\",\"sym\":" + sym("local", s->getDisplayName()) +
-                ",\"type\":" + l2Type(s->getType(), flat_, 0, near32_->declared(symbolHighs(fd, s))) + at + "}");
+                ",\"type\":" + l2Type(s->getType(), flat_, 0, near32_->declared(symbolHighs(fd, s)),
+                                          s->getType()->getMetatype() == TYPE_PTR && s->getType()->getSize() == 2 ? segment(symbolHighs(fd, s)) : "\"ds\"") + at + "}");
     }
     std::string stmts = array(lists_.back());
     lists_.clear();
@@ -1933,17 +2014,19 @@ class PrintL2 : public PrintC {
 // The function as L2: its declaration (l2Function), its parameters and its body.
 std::string l2Document(Architecture& m, Funcdata* fd, bool flat, int* unsupported) {
   const Near32 near32(m, fd, flat);
-  std::string decl = l2Function(m, fd, flat, near32);
+  PrintL2 l2(&m, flat, near32);
+  l2.findSegments(fd);
+  const auto segment = [&](const std::vector<const HighVariable*>& parts) { return l2.segment(parts); };
+  std::string decl = l2Function(m, fd, flat, near32, segment);
   std::string params;
   const FuncProto& p = fd->getFuncProto();
   for (int i = 0; i < p.numParams(); ++i) {
     ProtoParameter* q = p.getParam(i);
     params += (params.empty() ? "" : ",") + ("{\"node\":\"Param\",\"sym\":{\"kind\":\"param\",\"name\":" +
-              jsonText(q->getName()) + "},\"type\":" + l2Type(q->getType(), flat, 0, near32.declared(parameterHighs(fd, i))) + "}");
+              jsonText(q->getName()) + "},\"type\":" + l2Type(q->getType(), flat, 0, near32.declared(parameterHighs(fd, i)), segment(parameterHighs(fd, i, 2))) + "}");
   }
   std::string body, comments;
   try {
-    PrintL2 l2(&m, flat, near32);
     body = l2.body(fd);
     if (unsupported) *unsupported = l2.unsupported();
     for (const std::string& c : l2.header()) comments += (comments.empty() ? "" : ",") + c;
