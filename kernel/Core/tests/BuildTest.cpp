@@ -2,6 +2,7 @@
 #include "CbBuild.h"
 
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -167,6 +168,32 @@ void TestOwnCompilerFromMemory() {
     EXPECT(!linked(memory).empty() && linked(memory) == linked(disk));
 }
 
+// A compile that crashes ends alone: the caller is told, and the next one makes what the one before it made. (The crash: a file whose bytes are nowhere.)
+void TestOwnCompilerCrash() {
+    const Folder folder("crash");
+    folder.Write("t.c", "int add(int a, int b) { return a + b; }\n");
+    folder.Write("bad.c", "#include \"nowhere.h\"\n");
+    const void* volatile nowhere = reinterpret_cast<const void*>(static_cast<std::uintptr_t>(16));
+    const CbToolFile file{"nowhere.h", nowhere, 64};
+    for (const uint32_t compiler : {CB_COMPILER_OWN_16, CB_COMPILER_OWN_32}) {
+        const auto good = [&] {
+            std::filesystem::remove(folder.path / "t.obj");
+            const Said said = Run(folder, {"/c", "/nologo", "/Fot.obj", "t.c"}, [&](CbToolRun& run) { return BdCompileSource(compiler, &run); });
+            return said.status == CB_STATUS_SUCCESS && said.exitCode == 0 ? folder.Read("t.obj").size() : 0;
+        };
+        const std::size_t before = good();
+        for (int i = 0; i < 2; ++i) {
+            const Said crashed = Run(folder, {"/c", "/nologo", "bad.c"}, [&](CbToolRun& run) {
+                run.files = &file;
+                run.fileCount = 1;
+                return BdCompileSource(compiler, &run);
+            });
+            EXPECT(crashed.status == CB_STATUS_UNHANDLED_EXCEPTION && !crashed.errors.empty());
+            EXPECT(before != 0 && good() == before);
+        }
+    }
+}
+
 // ... and its linker and librarian: a library, a program that uses it, and the exit code of LINK when an object is not there
 void TestOwnLinkerAndLibrarian() {
     const Folder folder("own-link");
@@ -321,6 +348,7 @@ int RunBuildTests() {
         TestCompileAndLink();
         TestOwnCompiler();
         TestOwnCompilerFromMemory();
+        TestOwnCompilerCrash();
         TestOwnLinkerAndLibrarian();
         TestOwnResourceCompiler();
         TestAssemblerForFiles();

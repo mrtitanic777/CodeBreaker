@@ -49,8 +49,13 @@ CbStatus RunGuarded(CbToolRun& run, Operation operation) {
     return Core::WithManager([&](Core::ObjectManager&) -> CbStatus {
         std::optional<tools::Run> done;
         auto work = [&] { done = operation(); };
+        // (a crash runs no destructor: what the run gave its thread, its files and its folder, is taken back here)
+        cb::build::tool_files::Table* const filesBefore = cb::build::tool_files::slot();
+        const std::string folderBefore = cb::build::tool_folder::slot();
         try {
             if (cb::run_guarded([](void* context) { (*static_cast<decltype(work)*>(context))(); }, &work) != 0) {
+                cb::build::tool_files::slot() = filesBefore;
+                cb::build::tool_folder::slot() = folderBefore;
                 Tell(run, CB_TOOL_ERRORS, "the tool crashed");
                 return CB_STATUS_UNHANDLED_EXCEPTION;
             }
