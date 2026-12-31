@@ -125,7 +125,7 @@ It does not make programs for OS/2, NetWare, ELF, Phar Lap's extender, QNX, DOS/
 information for debuggers. Nothing in CodeBreaker asks for them, and a link that does ends with an error that says so. `CB_WLINK=x86link` still links them, and
 everything else, with x86link (`link` then refuses `/NOE` and `/CP` for 16 bits).
 
-A `system` name means the format alone: the libraries that `wlink.lnk` adds have to be named, and a block changed there counts only with x86link.
+A `system` name means the format and the system's import libraries, not the folders `wlink.lnk` adds; a block changed there counts only with x86link.
 
 ## x86link: OpenWatcom's linker
 
