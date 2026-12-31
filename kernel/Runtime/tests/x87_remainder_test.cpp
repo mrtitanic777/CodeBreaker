@@ -164,6 +164,7 @@ CB_TEST("core.x87_remainder.as_the_processor_gives_them", [] {
 CB_TEST("core.x87_remainder.a_machine_gives_the_same", [] {
     const auto& uc = emu::unicorn::api();
     if (!uc.uc_arch_supported(UC_ARCH_X86)) return;
+    CB_CHECK_EQ(emu::unicorn::remainders_not_corrected(), "");   // (another build of Unicorn: its bytes belong in unicorn_api.cpp)
     constexpr std::uint32_t kCode = 0x1000, kData = 0x2000;
     for (const uc_mode mode : {UC_MODE_16, UC_MODE_32, UC_MODE_64}) {
         if (mode == UC_MODE_64 && emu::unicorn::is_own()) continue;   // (the own 64-bit machine leaves the x87 to the description, which rounds)

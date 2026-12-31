@@ -86,16 +86,23 @@ std::vector<std::span<const std::byte>> DynLib::parts_around(const void* inside)
     return std::move(search.parts);
 }
 
-bool DynLib::redirect([[maybe_unused]] void* old_one, [[maybe_unused]] const void* new_one) {
+bool DynLib::redirect([[maybe_unused]] std::span<const Redirection> all) {
 #ifdef __x86_64__
-    std::array<std::byte, 14> jump{std::byte{0xFF}, std::byte{0x25}};   // jmp [the 8 bytes behind it]
-    std::memcpy(jump.data() + 6, &new_one, sizeof new_one);
-    const std::uintptr_t page = static_cast<std::uintptr_t>(::sysconf(_SC_PAGESIZE)), at = reinterpret_cast<std::uintptr_t>(old_one), first = at / page * page;
-    const std::size_t size = (at + jump.size() + page - 1) / page * page - first;
-    if (::mprotect(reinterpret_cast<void*>(first), size, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return false;
-    std::memcpy(old_one, jump.data(), jump.size());
-    ::mprotect(reinterpret_cast<void*>(first), size, PROT_READ | PROT_EXEC);
-    return true;
+    // First every place may be written, then all are: nothing can fail in between. (The system maps a library's file as this process's own copy.)
+    const auto protect = [page = static_cast<std::uintptr_t>(::sysconf(_SC_PAGESIZE))](const void* function, int how) {
+        const std::uintptr_t at = reinterpret_cast<std::uintptr_t>(function), first = at / page * page;
+        return ::mprotect(reinterpret_cast<void*>(first), (at + kJump + page - 1) / page * page - first, how) == 0;
+    };
+    std::size_t open = 0;
+    while (open < all.size() && protect(all[open].function, PROT_READ | PROT_WRITE | PROT_EXEC)) ++open;
+    const bool can = open == all.size();
+    for (const Redirection& r : can ? all : all.first(0)) {
+        std::array<std::byte, kJump> jump{std::byte{0xFF}, std::byte{0x25}};   // jmp [the 8 bytes behind it]
+        std::memcpy(jump.data() + 6, &r.instead, sizeof r.instead);
+        std::memcpy(r.function, jump.data(), jump.size());
+    }
+    while (open-- > 0) protect(all[open].function, PROT_READ | PROT_EXEC);
+    return can;
 #else
     return false;
 #endif

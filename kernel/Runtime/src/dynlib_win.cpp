@@ -60,16 +60,24 @@ std::vector<std::span<const std::byte>> DynLib::parts_around(const void* inside)
     return parts;
 }
 
-bool DynLib::redirect([[maybe_unused]] void* old_one, [[maybe_unused]] const void* new_one) {
+bool DynLib::redirect([[maybe_unused]] std::span<const Redirection> all) {
 #ifdef _M_X64
-    std::array<std::byte, 14> jump{std::byte{0xFF}, std::byte{0x25}};   // jmp [the 8 bytes behind it]
-    std::memcpy(jump.data() + 6, &new_one, sizeof new_one);
-    DWORD was = 0;
-    if (!VirtualProtect(old_one, jump.size(), PAGE_EXECUTE_READWRITE, &was)) return false;
-    std::memcpy(old_one, jump.data(), jump.size());
-    VirtualProtect(old_one, jump.size(), was, &was);
-    FlushInstructionCache(GetCurrentProcess(), old_one, jump.size());
-    return true;
+    // First every place may be written, then all are: nothing can fail in between. (WRITECOPY: the process gets a page of its own.)
+    std::vector<DWORD> was(all.size());
+    std::size_t open = 0;
+    while (open < all.size() && VirtualProtect(all[open].function, kJump, PAGE_EXECUTE_WRITECOPY, &was[open])) ++open;
+    const bool can = open == all.size();
+    for (const Redirection& r : can ? all : all.first(0)) {
+        std::array<std::byte, kJump> jump{std::byte{0xFF}, std::byte{0x25}};   // jmp [the 8 bytes behind it]
+        std::memcpy(jump.data() + 6, &r.instead, sizeof r.instead);
+        std::memcpy(r.function, jump.data(), jump.size());
+    }
+    while (open-- > 0) {   // (from the last to the first: two may lie in one page)
+        DWORD now = 0;
+        VirtualProtect(all[open].function, kJump, was[open], &now);
+        FlushInstructionCache(GetCurrentProcess(), all[open].function, kJump);
+    }
+    return can;
 #else
     return false;
 #endif

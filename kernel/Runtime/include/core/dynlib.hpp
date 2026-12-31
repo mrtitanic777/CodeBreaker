@@ -48,9 +48,14 @@ public:
 
     // The parts of the module that `inside` is an address of, as they are in memory (those that can be read).
     static std::vector<std::span<const std::byte>> parts_around(const void* inside);
-    // Every call of the function at `old_one`, whoever makes it, goes to `new_one` from now on: a jump is written over its beginning. False where that cannot be done (another processor
-    // than x64, memory that stays read-only). No thread may be in the function, nor on the way to it.
-    static bool redirect(void* old_one, const void* new_one);
+    // Every call of `function`, whoever makes it, goes to `instead` from now on: a jump of kJump bytes is written over its beginning, in this process's own copy of the module; the file and other
+    // processes keep theirs. All of them, or none and false: another processor than x64, memory that stays read-only. No thread may be in such a function, nor on the way to it.
+    struct Redirection {
+        void* function;
+        const void* instead;
+    };
+    static constexpr std::size_t kJump = 14;
+    static bool redirect(std::span<const Redirection> all);
 
     // The places load_beside_exe looks, in order (for messages and tests).
     static std::vector<std::filesystem::path> search_dirs();

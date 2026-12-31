@@ -20,6 +20,7 @@
 #pragma warning(pop)
 #endif
 
+#include <string>
 #include <string_view>
 
 #include "core/dynlib.hpp"
@@ -53,6 +54,8 @@ struct Api {
 // uc_emu_start is ours too: Unicorn's FPREM and FPREM1 are wrong, and x87_remainder.hpp's stand in for them, which must know the machine that runs. A program that starts
 // machines through anything but this table gets no right remainder.
 const Api& api();
+// Why the loaded library still computes FPREM and FPREM1 itself; empty when it does not. (The program says it once, on the error output, when the library is loaded.)
+const std::string& remainders_not_corrected();
 // CodeBreaker's own answer to the table, for where the library cannot be loaded (it is 64-bit; the program may be the 32-bit one) or CB_UNICORN_DLL is "none":
 // the emulators offer theirs (emulate/cpu/own_x86.hpp), before the first call of api().
 void offer_own(const Api& (*table)());
