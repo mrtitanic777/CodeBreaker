@@ -747,7 +747,7 @@ if(NOT WIN32)
   endforeach()
 endif()
 # (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
-file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/front/*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*")
+file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*")
 set(CB_X86CC_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/x86cc")
 add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
   COMMAND "${CMAKE_COMMAND}" "-DROOT=${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
@@ -757,6 +757,19 @@ add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "
 add_custom_target(cb_x86cc_identity DEPENDS "${CB_X86CC_IDENTITY_DIR}/identity.stamp")
 add_dependencies(cb_build_tools cb_x86cc_identity)
 target_include_directories(cb_build_tools PRIVATE "${CB_X86CC_IDENTITY_DIR}")
+# (and what CodeBreaker's own compiler, linker and assembler are made of: build/tools/identity.cmake)
+set(CB_OWN_TOOLS_SOURCES "${CB_REPO}/kernel/Core.BuildTools/src/build")
+file(GLOB_RECURSE CB_OWN_TOOLS_FILES CONFIGURE_DEPENDS "${CB_OWN_TOOLS_SOURCES}/front/*" "${CB_OWN_TOOLS_SOURCES}/codegen16/*" "${CB_OWN_TOOLS_SOURCES}/codegen32/*" "${CB_OWN_TOOLS_SOURCES}/link/*"
+  "${CB_OWN_TOOLS_SOURCES}/masm/*" "${CB_OWN_TOOLS_SOURCES}/rc/resource_file.*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*" "${CB_REPO}/kernel/Core.Assembler/src/*"
+  "${CB_REPO}/kernel/Core.Assembler/include/*")
+set(CB_OWN_TOOLS_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/own_tools")
+add_custom_command(OUTPUT "${CB_OWN_TOOLS_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_OWN_TOOLS_IDENTITY_DIR}/own_tools_identity.hpp"
+  COMMAND "${CMAKE_COMMAND}" "-DKERNEL=${CB_REPO}/kernel" "-DOUT=${CB_OWN_TOOLS_IDENTITY_DIR}/own_tools_identity.hpp" -P "${CB_OWN_TOOLS_SOURCES}/tools/identity.cmake"
+  COMMAND "${CMAKE_COMMAND}" -E touch "${CB_OWN_TOOLS_IDENTITY_DIR}/identity.stamp"
+  DEPENDS ${CB_OWN_TOOLS_FILES} "${CB_OWN_TOOLS_SOURCES}/tools/identity.cmake" VERBATIM)
+add_custom_target(cb_own_tools_identity DEPENDS "${CB_OWN_TOOLS_IDENTITY_DIR}/identity.stamp")
+add_dependencies(cb_build_tools cb_own_tools_identity)
+target_include_directories(cb_build_tools PRIVATE "${CB_OWN_TOOLS_IDENTITY_DIR}")
 # and the assembler (kernel/Core.Assembler)
 cb_area(assembler)
 # The proof of both tools against the captured runs (build/replay): a library of its own that only cb_tests and the replay programs

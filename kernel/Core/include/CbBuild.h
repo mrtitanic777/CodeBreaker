@@ -18,6 +18,8 @@ typedef struct CbBuildInfo {
     uint32_t isAvailable;  /* 0: this system's kernel has no compilers and no linker */
     char compilers[72];    /* a hash of what the compilers are made of: an object is made again when it changes */
     char ownCompiler[72];  /* the same of WinCompiler's own (CB_COMPILER_OWN_16 and _32) */
+    char ownLinker[72];    /* the same of CodeBreaker's own linker */
+    char ownAssembler[72]; /* and of its assembler */
 } CbBuildInfo;
 
 #define CB_TOOL_OUTPUT ((uint32_t)1) /* what the program writes to its standard output */

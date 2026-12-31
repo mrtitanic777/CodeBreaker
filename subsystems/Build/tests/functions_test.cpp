@@ -9,6 +9,7 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
+#include "build/x86cc/x86cc.hpp"
 #include "usual_build.hpp"
 
 using namespace cb;
@@ -289,6 +290,44 @@ CB_TEST("build.functions.a_method_is_found_by_its_decorated_name_and_keeps_its_c
     const std::string text = "uint8 Shape::vf2(uint8 arg2)\n{\n#pragma comment(linker, \"/ALTERNATENAME:sub_001390=\" __FUNCDNAME__)\n  return arg2;\n}";
     CB_CHECK_EQ(stand_in_member(text),
                 std::string("uint8 Shape::vf2(uint8 arg2)\n{\n#pragma comment(linker, \"/ALTERNATENAME:sub_001390=\" __FUNCDNAME__)\n  return 0;\n}\n"));
+});
+
+// What is kept depends on the tools that made it, and on no other.
+CB_TEST("build.functions.keys_name_the_tools_that_take_part", [] {
+    const auto all_of = [](const MadeOf& tools) { return made_by(tools) + "|" + linked_by(tools) + "|" + compiler_stamp("wcc.exe", tools) + "|" + built_in_compiler("wcc386.exe", tools); };
+    const MadeOf ours{true, true, "x", "c", "a", "l"};
+    MadeOf other = ours;
+    other.x86cc = "another";
+    CB_CHECK_EQ(all_of(other), all_of(ours));
+    for (std::string MadeOf::* const part : {&MadeOf::compiler, &MadeOf::linker, &MadeOf::assembler}) {
+        MadeOf changed = ours;
+        changed.*part = "another";
+        CB_CHECK(all_of(changed) != all_of(ours));
+    }
+    MadeOf changed = ours;
+    changed.compiler = "another";
+    CB_CHECK(built_in_compiler("wcc.exe", changed) != built_in_compiler("wcc.exe", ours));
+
+    const MadeOf theirs{false, false, "x", "c", "a", "l"};
+    MadeOf newer = theirs;
+    newer.x86cc = "another";
+    CB_CHECK(compiler_stamp("wcc.exe", newer) != compiler_stamp("wcc.exe", theirs));
+    newer = theirs;
+    newer.compiler = "another";
+    CB_CHECK_EQ(all_of(newer), all_of(theirs));
+    CB_CHECK_EQ(made_by(theirs), "");
+    CB_CHECK_EQ(built_in_compiler("cl.exe", ours), "");
+});
+
+CB_TEST("build.functions.keys_name_the_linker_that_is_chosen", [] {
+    const auto with = [](std::optional<std::string> choice) {
+        const fs::ScopedEnv chosen("CB_WLINK", std::move(choice));
+        return linked_by();
+    };
+    if (!build::x86cc::available()) return;
+    CB_CHECK_EQ(with(std::nullopt).size(), std::string(" linked by ").size() + 64);
+    CB_CHECK_EQ(with("x86link"), " linked by x86link");
+    CB_CHECK_EQ(with("exe"), " linked by exe");
 });
 
 CB_TEST("build.functions.prototype_and_stand_in", [] {

@@ -79,6 +79,10 @@ CB_TEST("build_tools.a_source_with_an_error_is_an_exit_code_and_a_message", [] {
     CB_CHECK_EQ(run.exit_code, 1);
     CB_CHECK(run.err.find("bad.c(1)") != std::string::npos);
     CB_CHECK(!tools::compilers_identity().empty());
+    CB_CHECK_EQ(tools::own_compiler_identity().size(), 64u);
+    CB_CHECK_EQ(tools::own_linker_identity().size(), 64u);
+    CB_CHECK_EQ(tools::own_assembler_identity().size(), 64u);
+    CB_CHECK(tools::own_linker_identity() != tools::own_compiler_identity());
 });
 
 }  // namespace

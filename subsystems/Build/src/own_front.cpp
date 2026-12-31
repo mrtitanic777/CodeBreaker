@@ -79,8 +79,6 @@ void install_tools() {
     });
 }
 
-std::string_view identity() { return tool_calls::calls().own_compiler; }
-
 std::vector<std::string> switches(Processor target, std::span<const std::string> wcc) {
     std::vector<std::string> out = {"/c", "/NF"};     // (the rebuild links and reads OMF, wcc386's own format, and has no C library for floating numbers)
     bool has_signed_characters = false, has_other_stack = false;

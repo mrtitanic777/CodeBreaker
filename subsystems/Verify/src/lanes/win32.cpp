@@ -132,7 +132,7 @@ Profile Win32Lane::profile(const stdfs::path&) const {
     settings += " runtime";
     for (const std::string& line : services_.tools.runtime_lines) settings += std::format(" {}", line);
     // (not the decompiler's revision: a verdict is for a text, whichever revision wrote it)
-    settings += std::format(" compiler {}{}", file_stamp(services_.tools.wcc.exe), build::functions::made_by());
+    settings += std::format(" compiler {}{}{}", file_stamp(services_.tools.wcc.exe), build::functions::made_by(), build::functions::linked_by());
     return {crypto::to_hex(crypto::sha1(as_bytes(settings))).substr(0, 12), settings};
 }
 

@@ -66,7 +66,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win16_lane() {
     verify::lanes::Win16LaneSpec spec;
     std::string options;
     for (const std::string& flag : build::functions::cflags16()) options += (options.empty() ? "" : " ") + flag;
-    spec.compiler_options = options + build::functions::made_by();
+    spec.compiler_options = options + build::functions::made_by() + build::functions::linked_by();
     spec.environment = [&kb, &sizes](emulate::native_trace::Governor& governor) { return win16_environment_of(kb, sizes, governor); };
     spec.lifters = lifters;
     if (const LaneMakers* makers = lane_makers()) makers->win16(*this, spec);
