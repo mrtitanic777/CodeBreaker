@@ -742,7 +742,7 @@ private:
         if (name == "_emit" || name == "__emit" || name == "popad") writes_ = 0xFF;     // (anything)
         if (name == "cpuid") writes_ |= 0x0F;
         if (is_16_ && of_386(name)) throw Wrong{2416, "'" + name + "' : illegal opcode for processor"};
-        if (is_16_ && name.starts_with('f') && name != "fwait" && !name.starts_with("fn")) begin_floating(o);
+        if (is_16_ && name.starts_with('f') && name != "fwait" && (name == "fnop" || !name.starts_with("fn"))) begin_floating(o);
         if (!general(name, o) && !(name.starts_with('f') && floating(name, o))) {
             if (is_known_name(name)) throw wrong_count();
             throw Wrong{2400, "inline assembler syntax error in 'opcode'; found '" + name + "'"};

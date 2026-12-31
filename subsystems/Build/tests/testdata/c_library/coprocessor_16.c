@@ -18,6 +18,7 @@ static void many(double a, double b) {
 }
 int main(void) {
     int i;
+    __asm fnop
     many(3.5, -0.125);
     __asm { finit } __asm { fstcw cw } __asm { fstsw sw } __asm { fwait } printf("init %04x %04x\n", cw, sw);
     for (i = 0; i < 6; ++i) { int at = i * 8; __asm { mov bx, at } __asm { fld qword ptr d[bx] } }

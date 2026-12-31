@@ -4,11 +4,12 @@
 //
 // Every NAME.c and NAME.cpp in FOLDER is compiled and linked. Beside it may lie
 //     NAME.expected    what the program writes and `exit N` as its last line: it is run, and must do the same
+//     NAME.expected_i86  the same for the program of 16 bits, where that does something else
 //     NAME.options     words for the compiler, one a line
 //     NAME.words       the program's arguments, one a line
 //     NAME.models      memory models, one a line: the program is for 16 bits, and is made and run once in each of them
 //     NAME.compile     words for `codebreaker compile`: that makes the object, and `codebreaker link` the program with the words of NAME.options;
-//                      for 16 bits it is built, too, and not run
+//                      for 16 bits it is made and run, too, without those words
 // A program without NAME.expected is only built. Windows has no DOS any more, so 16-bit programs run in CodeBreaker's emulator, cb_run16:
 // the one --run16 names, or the one beside codebreaker.exe, where the build puts it.
 // --target takes only the programs for that one.
@@ -49,7 +50,7 @@ for (const file of fs.readdirSync(folder).filter(f => /\.(c|cpp)$/i.test(f)).sor
     const ways = models.length ? models.map(model => ['i86', model]) : by_compile ? [['i386', ''], ['i86', '']] : [['i386', '']];
     for (const [its_target, model] of ways) {
         if (target && its_target !== target) continue;
-        const where = path.join(place, name + its_target + model), is_run = its_target === 'i386' || models.length !== 0;
+        const where = path.join(place, name + its_target + model), expected = fs.existsSync(beside('.expected_' + its_target)) ? beside('.expected_' + its_target) : beside('.expected');
         fs.mkdirSync(where);
         fs.copyFileSync(path.join(folder, file), path.join(where, file));
         const from = Date.now();
@@ -62,11 +63,11 @@ for (const file of fs.readdirSync(folder).filter(f => /\.(c|cpp)$/i.test(f)).sor
         const exe = path.join(where, name + '.exe');
         let fault = '', done = 'built';
         if (made.status !== 0 || !fs.existsSync(exe)) fault = `not built (exit ${made.status})\n${made.stdout ?? ''}${made.stderr ?? ''}${made.error ?? ''}`;
-        if (!fault && is_run && its_target === 'i86' && !fs.existsSync(emulator)) fault = `cannot be run: there is no ${emulator}`;
-        if (!fault && is_run && fs.existsSync(beside('.expected'))) {
+        if (!fault && fs.existsSync(expected) && its_target === 'i86' && !fs.existsSync(emulator)) fault = `cannot be run: there is no ${emulator}`;
+        if (!fault && fs.existsSync(expected)) {
             const given = lines(beside('.words'));
             const ran = its_target === 'i386' ? start(exe, given, where) : start(emulator, [exe, where, ...given], where);
-            const got = `${plain(ran.stdout ?? '')}${its_target === 'i386' ? '' : plain(ran.stderr ?? '')}exit ${ran.status}\n`, wanted = plain(fs.readFileSync(beside('.expected'), 'latin1'));
+            const got = `${plain(ran.stdout ?? '')}${its_target === 'i386' ? '' : plain(ran.stderr ?? '')}exit ${ran.status}\n`, wanted = plain(fs.readFileSync(expected, 'latin1'));
             if (got !== wanted) fault = `does something else\n--- expected\n${wanted}--- done\n${got}`;
             done = 'built and run';
         }
