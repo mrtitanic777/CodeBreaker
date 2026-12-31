@@ -370,7 +370,12 @@ struct PeDescription {
     std::map<std::string, NumberedImport> by_number;      // the C name an import by number is called by
     // The bytes of arguments removed by each import whose C name is not its own (C++'s `?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z`), by the C name.
     std::map<std::string, std::int64_t> renamed;
+    std::vector<std::string> placed;                      // each import's C name, in the order of their made-up addresses (kImportPlaces)
+    std::map<std::string, std::string> stubs;             // a function that is only `jmp [import]` -> the import's C name
 };
+
+// Where the decompiler has the imports of a module: the first of these addresses, 10h bytes to each (session.cc, kExternBase).
+inline constexpr Va kImportPlaces = 0xE3A50000;
 
 // {va: name}: an export's own name, else sub_<rva>. A name also used by an import of this module stays with the import
 // (the call has to bind to it).

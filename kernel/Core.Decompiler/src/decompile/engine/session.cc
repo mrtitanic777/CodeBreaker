@@ -563,7 +563,7 @@ void setUp(Analysis& a, const Description& d) {
   for (size_t i = 0; i < imports.size(); ++i) {
     Address ea(code, (uintb)kExternBase + (uintb)i * 0x10);
     Funcdata* fd = glb->addFunction(ea, imports[i].name)->getFunction();
-    if (x86_32) applyX86Proto(m, fd, imports[i].name, imports[i].pop);
+    if (x86_32) applyX86Proto(m, fd, imports[i].name, imports[i].pop, imports[i].model == "__thiscall" || imports[i].model == "__fastcall", imports[i].model == "__fastcall");
     // A prototype the describer states for the import, keyed by its slot (x64: the header's declaration, since no `ret N`
     // counts the arguments)
     auto p = d.protos.find(imports[i].va);

@@ -15,6 +15,7 @@
 #include "decompile/conventions.hpp"
 #include "formats/deflate.hpp"
 #include "l2/l2.hpp"
+#include "symbols/api_arguments.hpp"
 
 namespace cb::decompile::c_text {
 
@@ -492,7 +493,19 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     std::vector<const std::string*> texts;
     for (const std::string& n : order)
         if (const std::string* text = out.find(n); text != nullptr) texts.push_back(text);
+    std::set<std::string> no_variables = called;
+    for (const std::string& n : order) no_variables.insert(n);
+    const internal::ImportedVariables variables = internal::imported_variables(got.placed, names, no_variables, sizes, texts);
+    for (std::string& line : variables.declarations()) decls.push_back(std::move(line));
+    for (std::string& macro : macros) macro = variables.placed(macro, got.placed);
     for (const std::string& n : used) {
+        if (const auto registers = symbols::api_arguments::register_bytes(imports.at(n), n)) {   // (of the NT kernel: ECX, EDX, then the stack)
+            std::string parameters = "int4 self";
+            for (std::uint32_t at = 4; at < *registers; at += 4) parameters += at == 4 ? ",int4 second" : std::format(",int4 a{}", at / 4 - 1);
+            decls.push_back("int4 " + n + "(" + parameters + ");");
+            decls.push_back("#pragma aux " + n + " \"_*\" parm routine [ecx]" + (*registers > 4 ? " [edx]" : "") + " value [eax] modify [eax ecx edx];");
+            continue;
+        }
         std::optional<std::int64_t> pop;
         if (const auto it = got.numbered.find(n); it != got.numbered.end()) pop = it->second.pop;
         else if (const auto by_c_name = got.renamed.find(n); by_c_name != got.renamed.end()) pop = by_c_name->second;   // (no library knows it by the C name)
@@ -620,6 +633,13 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
                 reads_fs = true;
             }
     if (reads_fs) preamble += fs_helpers();
+
+    std::map<std::string, std::string> stubs;
+    for (const auto& [name, import] : got.stubs)
+        if (name != import && std::ranges::binary_search(used, import)) stubs.emplace(name, import);
+    if (!variables.names.empty() || !stubs.empty())
+        for (const std::string& name : order)
+            if (const std::string* text = out.find(name); text != nullptr && !text->empty() && !stubs.contains(name)) out.insert_or_assign(name, internal::without_stubs(variables.named(*text), stubs));
 
     // Each `__try` the decompiler was shown, in its own words.
     std::vector<std::string> finals;

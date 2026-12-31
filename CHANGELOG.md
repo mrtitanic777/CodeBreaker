@@ -7,6 +7,14 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **C of Windows NT drivers gives the kernel its arguments** (2026-12-30): `KfLowerIrql`, `IofCompleteRequest`, `InterlockedExchange` and 40 more functions
+  of the kernel take their arguments in registers and were called with none (137 of Windows NT 4's drivers call them). The argument sizes of 1,074
+  functions of the kernel, its hardware layer and its driver libraries are known now, from the driver kit's own import libraries.
+- **32-bit C names the variables of other modules** (2026-12-30): `KeTickCount`, `IoFileObjectType` and `_adjust_fdiv` are declared and used by name. The
+  second half of `KeTickCount` was read at a made-up address. A call of an import's stub is a call of the import (`DbgPrint`, no `DbgPrint_thunk`).
+- **32-bit C: a `__try` that is left in several places has its `__finally` once** (2026-12-30), as the file system drivers of Windows NT 4 do nearly everywhere.
+- **32-bit C: locals used in more than one way are written so that a C compiler takes them** (2026-12-30): a local declared as a number and used as a pointer
+  has the cast and steps by what it points to (DISK.SYS stored a partition's type at the wrong place), one read wider than it is reads the bytes behind it, and a structure of two or four bytes is given a number as a number.
 - **The C of a 16-bit program keeps the segment of its far pointers, and says so when it does not** (2026-12-30). A place worked out from a far pointer keeps its segment through every cast; a
   function of NetMeeting (MNMFT_) read its own data segment instead. A 16-bit build refuses C that loses a segment and keeps the instructions; RECOVERY.md names the place. A store through a
   near pointer and a segment kept in globals is as wide as what the pointer points to (NetMeeting's MNMSHCO wrote one byte of four).

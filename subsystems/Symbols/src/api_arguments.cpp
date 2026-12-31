@@ -68,6 +68,26 @@ std::optional<std::int64_t> esp_from_ebp(std::string_view ops) {
     return middle[1] == '-' ? -*value : *value;
 }
 
+struct InRegisters {
+    std::string_view name;
+    std::uint32_t bytes;
+};
+// The functions of the Windows NT kernel that are __fastcall, `@KfLowerIrql@4` in the driver kit's libraries, with the bytes of all their arguments.
+constexpr InRegisters kInRegisters[] = {
+    {"ExAcquireFastMutex", 4}, {"ExAcquireFastMutexUnsafe", 4}, {"ExInterlockedAddLargeStatistic", 8}, {"ExInterlockedCompareExchange64", 16},
+    {"ExInterlockedPopEntrySList", 8}, {"ExInterlockedPushEntrySList", 12}, {"ExReleaseFastMutex", 4}, {"ExReleaseFastMutexUnsafe", 4},
+    {"ExReleaseResourceLite", 4}, {"ExTryToAcquireFastMutex", 4}, {"ExfInterlockedAddUlong", 12}, {"ExfInterlockedInsertHeadList", 12},
+    {"ExfInterlockedInsertTailList", 12}, {"ExfInterlockedPopEntryList", 8}, {"ExfInterlockedPushEntryList", 12}, {"ExfInterlockedRemoveHeadList", 8},
+    {"Exfi386InterlockedDecrementLong", 4}, {"Exfi386InterlockedExchangeUlong", 8}, {"Exfi386InterlockedIncrementLong", 4},
+    {"HalClearSoftwareInterrupt", 4}, {"HalRequestSoftwareInterrupt", 4}, {"HalSystemVectorDispatchEntry", 12}, {"InterlockedCompareExchange", 12},
+    {"InterlockedDecrement", 4}, {"InterlockedExchange", 8}, {"InterlockedExchangeAdd", 8}, {"InterlockedIncrement", 4}, {"IofCallDriver", 8},
+    {"IofCompleteRequest", 8}, {"KeAcquireSpinLockRaiseToSynch", 4}, {"KeSetSwapContextNotifyRoutine", 4}, {"KeSetThreadSelectNotifyRoutine", 4},
+    {"KeSetTimeUpdateNotifyRoutine", 4}, {"KefAcquireSpinLockAtDpcLevel", 4}, {"KefReleaseSpinLockFromDpcLevel", 4}, {"KfAcquireSpinLock", 4},
+    {"KfLowerIrql", 4}, {"KfRaiseIrql", 4}, {"KfReleaseSpinLock", 8}, {"KiAcquireSpinLock", 4}, {"KiReleaseSpinLock", 4}, {"ObfDereferenceObject", 4},
+    {"ObfReferenceObject", 4},
+};
+static_assert(std::ranges::is_sorted(kInRegisters, {}, &InRegisters::name));
+
 std::string_view basename_of(std::string_view path) {
     const std::size_t cut = path.find_last_of("\\/");
     return cut == std::string_view::npos ? path : path.substr(cut + 1);
@@ -332,12 +352,20 @@ std::optional<std::uint32_t> StackScanner::scan(const ExportingModule& m, std::i
 // ---- 32-bit ----------------------------------------------------------------------------------------------------------
 
 std::optional<std::uint32_t> Win32Arguments::stack_bytes(std::string_view dll, std::string_view name) {
+    if (const auto registers = register_bytes(dll, name)) return *registers > 8 ? *registers - 8 : 0;   // (the first two are not on the stack)
     if (const auto declared = memory_.header_bytes(name)) return declared;
     const std::string module = stem(dll);
     if (const auto known = memory_.scanned(module, name)) return known->bytes;
     const auto found = scanner_.resolve(module, name, kMaxHops);
     memory_.remember(module, name, found);
     return found;
+}
+
+std::optional<std::uint32_t> register_bytes(std::string_view dll, std::string_view name) {
+    const std::string module = stem(dll);
+    if (module != "NTOSKRNL" && module != "HAL") return std::nullopt;   // (KERNEL32's InterlockedExchange takes its arguments on the stack)
+    const auto at = std::ranges::lower_bound(kInRegisters, name, {}, &InRegisters::name);
+    return at != std::end(kInRegisters) && at->name == name ? std::optional(at->bytes) : std::nullopt;
 }
 
 std::optional<std::uint32_t> Win32Arguments::argc(std::string_view dll, std::string_view name) {

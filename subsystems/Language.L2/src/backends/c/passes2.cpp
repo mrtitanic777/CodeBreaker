@@ -2482,7 +2482,8 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
     bool any_addr = false;
     if (!esp && !any_arr)
         for (auto& np : nodes)
-            if (at(np.e, "node") == "Name" && names.count(name_of(np.e)) && seen.count(id(np.e)) && addressed(np.e)) {
+            // (`_axStack_10`: the local read wider than it is, with those behind it)
+            if (at(np.e, "node") == "Name" && seen.count(id(np.e)) && ((names.count(name_of(np.e)) && addressed(np.e)) || (py::startswith(name_of(np.e), "_") && names.count(name_of(np.e).substr(1))))) {
                 any_addr = true;
                 break;
             }
@@ -2584,6 +2585,102 @@ void p_globals_through(Nodes& nodes, const std::set<std::string>&) {
             rewrite(e, [kind](const X& x) { return "(" + kind + " *)" + global_now(name_of(x)); });
         else if (p.get("node") == "Index" && same(p.get("arr"), e))
             rewrite(e, [kind](const X& x) { return "((" + kind + " *)" + global_now(name_of(x)) + ")"; });
+    }
+}
+
+// A local that is a number where it is declared and a pointer where it is used (the stack has two of the source's variables at one place):
+// `*_f.xStack_18` is `*(int4 *)_f.xStack_18`. DISK.SYS, WINPRINT, MODEM.
+void p_locals_through(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex NUMBER("(u?int4|xunknown4) (\\w+)");
+    if (now->f.called_through == nullptr) return;   // (of flat 32-bit code)
+    std::map<std::string, std::string> numbers;
+    for (const X& v : now->locals)
+        if (const re::Match m = NUMBER.fullmatch(py::strip(decl_now(v)))) numbers[m.group(2)] = m.group(1);
+    if (numbers.empty()) return;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X& p = np.p;
+        if (at(e, "node") != "Name" || in_whole(e) || p.is_none() || in_whole(p)) continue;
+        const auto number = numbers.find(name_of(e));
+        if (number == numbers.end()) continue;
+        const bool index = p.get("node") == "Index" && same(p.get("arr"), e);
+        const X type = e.get("type");
+        const bool pointer = type.is_dict() && type.get("kind") == "ptr";
+        // (`xStack_8 + 6` of such a pointer is six of what it points to on, not six bytes: DISK's IoSetPartitionInformation wrote the type at 6, not 18h)
+        const bool steps = pointer && p.get("node") == "Binary" && (p.get("op") == "+" || p.get("op") == "-");
+        if (!index && !steps && !(p.get("node") == "Unary" && p.get("op") == "*" && !py::truthy(p.get("postfix")))) continue;
+        const std::string to = "(" + (pointer ? py::strip(type_text(type, "")) : number->second + " *") + ")";
+        rewrite(e, [to, index](const X& x) { return index ? "(" + to + raw_now(x) + ")" : to + raw_now(x); });
+    }
+}
+
+// `_axStack_10`: the decompiler's name for a local taken at another width than its own. Where the frame's locals keep their places it is the bytes there,
+// `*(int4 *)&_f.axStack_10`; elsewhere it stays undeclared, and the function does not build.
+void p_wide_locals(Nodes& nodes, const std::set<std::string>&) {
+    if (now->f.called_through == nullptr || now->frame.empty()) return;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Name" || in_whole(e)) continue;
+        const std::string name = name_of(e);
+        if (!py::startswith(name, "_") || !now->frame.count(name.substr(1))) continue;
+        const X type = e.get("type");
+        if (!type.is_dict()) continue;
+        const std::string text = py::strip(type_text(type, ""));
+        if (text.empty() || type.get("kind") == "array" || type.get("kind") == "fn") continue;
+        rewrite(e, [text, name](const X&) { return "*(" + text + (text.back() == '*' ? "*)&_f." : " *)&_f.") + name.substr(1); });
+    }
+}
+
+// A structure of the size of a number, given a number or compared with one: `p[0x37] = (s_X)(q + 0x36)`. C has no such cast: the four bytes are the number's,
+// `*(int4 *)&p[0x37] = (int4)(q + 0x36)`. The adapters' lists of Windows NT's network drivers.
+void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
+    if (now->f.called_through == nullptr || now->f.struct_sizes == nullptr) return;
+    const auto as_wide = [&](const std::string& name) -> std::string {   // the number as wide as a structure
+        const auto size = now->f.struct_sizes->find(name);
+        return size != now->f.struct_sizes->end() && (size->second == 1 || size->second == 2 || size->second == 4) ? "int" + std::to_string(size->second) : std::string();
+    };
+    const auto number_of = [&](const X& type) -> std::string {
+        if (!type.is_dict() || type.get("kind") == "ptr" || type.get("kind") == "array") return {};   // (a structure has a kind of its own, or is a name)
+        return as_wide(py::strip(type_text(type, "")));
+    };
+    static const re::Regex POINTER("(\\w+) ?\\* ?(\\w+)");
+    std::map<std::string, std::string> declared;   // the locals declared as pointers to such a structure -> the number
+    for (const X& v : now->locals)
+        if (const re::Match m = POINTER.fullmatch(py::strip(decl_now(v))))
+            if (const std::string number = as_wide(m.group(1)); !number.empty()) declared[m.group(2)] = number;
+    const auto place = [](const X& e) { return e.get("node") == "Index" || (e.get("node") == "Unary" && e.get("op") == "*"); };
+    // (what is at a place: by the pointer's declaration first, for the place may have the type of what is made of it)
+    const auto held = [&](const X& e) -> std::string {
+        const X pointer = at(e, e.get("node") == "Index" ? "arr" : "x");
+        if (pointer.get("node") == "Name")
+            if (const auto known = declared.find(name_of(pointer)); known != declared.end()) return known->second;
+        if (const X own = e.get("type"); own.is_dict()) return number_of(own);
+        const X type = pointer.get("type");
+        return type.is_dict() && type.get("kind") == "ptr" ? number_of(type.get("to")) : std::string();
+    };
+    const auto as_number = [&](const X& e, const std::string& number) {
+        if (place(e) && !in_whole(e)) rewrite(e, [number](const X& x) { return "*(" + number + " *)&" + raw_now(x); });
+    };
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X& p = np.p;
+        if (in_whole(e)) continue;
+        if (place(e) && !p.is_none() && !in_whole(p)) {   // (handed to a function, or worked with: `NdisDeregisterAdapter(p[0x3f])`)
+            const bool given = p.get("node") == "Call" && !same(p.get("target"), e);
+            const bool stored = p.get("node") == "Assign" && same(p.get("value"), e) && (!place(at(p, "target")) || held(at(p, "target")).empty());
+            if (given || stored || p.get("node") == "Binary" || p.get("node") == "Return")
+                if (const std::string number = held(e); !number.empty()) as_number(e, number);
+        }
+        if (at(e, "node") != "Cast") continue;
+        if (const std::string number = number_of(e.get("type")); !number.empty()) {
+            const X x = at(e, "x");
+            rewrite(e, [number, x](const X&) { return "(" + number + ")(" + expr(x) + ")"; });
+            if (p.is_none() || in_whole(p)) continue;
+            if (p.get("node") == "Assign") as_number(at(p, "target"), number);
+            if (p.get("node") == "Binary") as_number(same(p.get("left"), e) ? at(p, "right") : at(p, "left"), number);
+        } else if (const X x = at(e, "x"); place(x)) {   // (`(int4)p[0x37]`)
+            if (const std::string of = held(x); !of.empty()) as_number(x, of);
+        }
     }
 }
 

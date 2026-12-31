@@ -2450,6 +2450,9 @@ void p_compare_as_numbers(Nodes& nodes, const std::set<std::string>& arrays);
 void p_stack_compares(Nodes& nodes, const std::set<std::string>& arrays);
 void p_keep_frame(Nodes& nodes, const std::set<std::string>& arrays);
 void p_globals_through(Nodes& nodes, const std::set<std::string>& arrays);
+void p_locals_through(Nodes& nodes, const std::set<std::string>& arrays);
+void p_wide_locals(Nodes& nodes, const std::set<std::string>& arrays);
+void p_struct_numbers(Nodes& nodes, const std::set<std::string>& arrays);
 void p_same_cast(Nodes& nodes, const std::set<std::string>& arrays);
 void p_fit_calls(Nodes& nodes, const std::set<std::string>& arrays);
 void p_offsets_as_numbers(Nodes& nodes, const std::set<std::string>& arrays);
@@ -2520,6 +2523,9 @@ void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
         {"stack_segment_stores", p_stack_compares},
         {"keep_frame", p_keep_frame},
         {"globals_through", p_globals_through},
+        {"globals_through", p_wide_locals},
+        {"globals_through", p_locals_through},
+        {"globals_through", p_struct_numbers},
         {"same_cast", p_same_cast},
         {"fit_calls", p_fit_calls},
         {"far_casts", p_offsets_as_numbers},

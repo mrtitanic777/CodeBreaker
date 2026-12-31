@@ -425,6 +425,110 @@ std::optional<std::pair<std::string, std::string>> parse_ram_name(std::string_vi
     return std::make_pair(std::string(name.substr(0, letters)), std::string(rest.substr(3)));
 }
 
+namespace {
+bool variable_word(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
+// Each word of a text (outside strings and comments) given to `f`, which answers with what takes its place; it may move `end` past what goes with the word.
+template <class F> std::string with_words(std::string_view text, const F& f) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+        if (text.substr(i, 2) == "/*") {   // (`the original's frame`: no beginning of a character)
+            const std::size_t end = text.find("*/", i + 2), next = end == std::string_view::npos ? text.size() : end + 2;
+            out += text.substr(i, next - i);
+            i = next;
+        } else if (text[i] == '"' || text[i] == '\'') {
+            const std::size_t from = i;
+            for (++i; i < text.size() && text[i] != text[from]; ++i)
+                if (text[i] == '\\') ++i;
+            i = std::min(i + 1, text.size());
+            out += text.substr(from, i - from);
+        } else if (variable_word(text[i])) {
+            std::size_t end = i;
+            while (end < text.size() && variable_word(text[end])) ++end;
+            const std::string_view word = text.substr(i, end - i);
+            out += f(word, i, end);
+            i = end;
+        } else {
+            out += text[i++];
+        }
+    }
+    return out;
+}
+constexpr std::string_view kNoCode = " (code)0x0";   // (what a byte of another module is compared with)
+}  // namespace
+
+std::vector<std::string> ImportedVariables::declarations() const {
+    std::vector<std::string> out;
+    for (const std::string& n : names) out.push_back("extern __declspec(dllimport) " + by_size(bytes.at(n)) + " " + n + ";");
+    return out;
+}
+
+std::string ImportedVariables::placed(const std::string& macro, std::span<const std::string> places) const {
+    const std::size_t at = macro.rfind(")0x");
+    if (names.empty() || at == std::string::npos || !macro.ends_with(")")) return macro;
+    const std::optional<Va> address = text::parse_int<Va>(std::string_view(macro).substr(at + 3, macro.size() - at - 4), 16);
+    if (!address || *address < describe::kImportPlaces) return macro;
+    const std::size_t i = static_cast<std::size_t>(*address - describe::kImportPlaces) / 0x10;
+    if (i >= places.size() || !names.contains(places[i])) return macro;
+    return macro.substr(0, at + 1) + std::format("((char *)&{} + {}))", places[i], (*address - describe::kImportPlaces) % 0x10);
+}
+
+std::string ImportedVariables::named(std::string_view text) const {
+    if (names.empty()) return std::string(text);
+    return with_words(text, [&](std::string_view word, std::size_t at, std::size_t& end) {
+        if (word.starts_with("_") && names.contains(std::string(word.substr(1)))) return std::string(word.substr(1));
+        std::string name(word);
+        if (!names.contains(name)) return name;
+        const std::string value = bytes.at(name) == 1 || (at > 0 && text[at - 1] == '&') ? name : "(char)" + name;
+        for (const std::string_view compared : {" ==", " !="})
+            if (text.substr(end).starts_with(std::string(compared) + std::string(kNoCode))) {
+                end += compared.size() + kNoCode.size();
+                return value + std::string(compared) + " 0";
+            }
+        return value;
+    });
+}
+
+ImportedVariables imported_variables(std::span<const std::string> places, const std::set<std::string>& names, const std::set<std::string>& not_these,
+                                     const std::map<Va, std::set<std::int64_t>>& sizes, std::span<const std::string* const> texts) {
+    ImportedVariables out;
+    std::map<std::string, std::size_t> place;
+    for (std::size_t i = 0; i < places.size(); ++i) place.emplace(places[i], i);
+    const auto add = [&](std::size_t i, std::int64_t bytes) {
+        const std::string& name = places[i];
+        if (not_these.contains(name) || !out.names.insert(name).second) return;
+        const auto known = sizes.find(describe::kImportPlaces + static_cast<Va>(i) * 0x10);
+        if (known != sizes.end())
+            for (const std::int64_t n : known->second)
+                if (n == 1 || n == 2 || n == 4 || n == 8) bytes = known->second.size() == 1 ? n : std::max(bytes, n);
+        out.bytes[name] = bytes;
+    };
+    for (const std::string& n : names) {
+        if (n.starts_with("_") && !place.contains(n) && !not_these.contains(n))
+            if (const auto i = place.find(n.substr(1)); i != place.end()) add(i->second, 4);
+        if (const auto ram = parse_ram_name(n)) {
+            const Va at = text::parse_int<Va>(ram->second, 16).value_or(0);
+            if (at >= describe::kImportPlaces && static_cast<std::size_t>(at - describe::kImportPlaces) / 0x10 < places.size()) add(static_cast<std::size_t>(at - describe::kImportPlaces) / 0x10, 4);
+        }
+    }
+    for (const std::string* text : texts)
+        for (std::size_t at = text->find(kNoCode); at != std::string::npos; at = text->find(kNoCode, at + 1)) {
+            if (at < 4 || (text->compare(at - 3, 3, " ==") != 0 && text->compare(at - 3, 3, " !=") != 0)) continue;
+            std::size_t from = at - 3;
+            while (from > 0 && variable_word((*text)[from - 1])) --from;
+            if (const auto i = place.find(text->substr(from, at - 3 - from)); i != place.end()) add(i->second, 1);
+        }
+    return out;
+}
+
+std::string without_stubs(std::string_view text, const std::map<std::string, std::string>& stubs) {
+    if (stubs.empty()) return std::string(text);
+    return with_words(text, [&](std::string_view word, std::size_t, std::size_t&) {
+        const auto to = stubs.find(std::string(word));
+        return to == stubs.end() ? std::string(word) : to->second;
+    });
+}
+
 bool is_underscored_ram_name(std::string_view name) { return name.size() > 1 && name[0] == '_' && parse_ram_name(name.substr(1)).has_value(); }
 
 std::string ram_type(std::string_view prefix, std::int64_t size, bool called) {

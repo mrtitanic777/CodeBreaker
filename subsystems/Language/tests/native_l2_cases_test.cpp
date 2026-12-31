@@ -141,6 +141,44 @@ CB_TEST("translate.native_l2.c_backend.a_passed_scalar_at_a_buffers_start_is_in_
     CB_CHECK(c.find("y = codebreaker_frame.cStack_8;") != std::string::npos);
 });
 
+// A local declared as a number and used as a pointer steps by what it points to (DISK.SYS of Windows NT 4 stored a partition's type at 6, not 18h), one
+// taken wider than it is reads the bytes behind it, and a structure of four bytes handed to a function is a number.
+CB_TEST("translate.native_l2.c_backend.locals_of_32_bit_code_used_in_more_than_one_way", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_keep_frame");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    cb::Json args = cb::json::parse(found->second[0].args);
+    const auto name = [](const std::string& n, const cb::Json& type) {
+        return cb::Json{{"node", "Name"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", type}};
+    };
+    const auto lit = [](int v) { return cb::Json{{"node", "Lit"}, {"type", {{"kind", "i32"}}}, {"value", v}}; };
+    const auto local = [](const std::string& n, const cb::Json& type) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", type}}; };
+    const auto set = [](const cb::Json& to, const cb::Json& value) {
+        return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", to}, {"value", value}}}};
+    };
+    const cb::Json whole = {{"kind", "i32"}}, unsigned4 = {{"kind", "u32"}}, unknown4 = {{"kind", "class"}, {"name", "xunknown4"}}, unknown2 = {{"kind", "class"}, {"name", "xunknown2"}};
+    const cb::Json numbers = {{"kind", "ptr"}, {"space", "flat"}, {"to", unsigned4}}, pair = {{"kind", "class"}, {"name", "s_pair"}}, pairs = {{"kind", "ptr"}, {"space", "flat"}, {"to", pair}};
+    const cb::Json wide = name("xStack_8", numbers);
+    cb::Json body = cb::Json::array({local("iVar1", whole), local("xStack_10", unknown2), local("xStack_e", unknown2), local("psStack_c", pairs), local("xStack_8", unknown4)});
+    body.push_back(set(name("iVar1", whole), {{"node", "Binary"}, {"op", "+"}, {"type", numbers}, {"left", wide}, {"right", lit(6)}}));
+    body.push_back(set(name("iVar1", whole), {{"node", "Index"}, {"arr", wide}, {"index", lit(3)}, {"type", unsigned4}}));
+    body.push_back(set(name("iVar1", whole), name("_xStack_10", unsigned4)));
+    cb::Json call = {{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "g"}}}}}};
+    call["args"] = cb::Json::array({{{"node", "Index"}, {"arr", name("psStack_c", pairs)}, {"index", lit(5)}},
+                                    {{"node", "Unary"}, {"op", "&"}, {"x", wide}}, {{"node", "Unary"}, {"op", "&"}, {"x", name("xStack_10", unknown2)}}});
+    body.push_back({{"node", "ExprStmt"}, {"expr", call}});
+    args[0]["$v"]["body"] = body;
+    args[3]["called_through"] = {{"$s", cb::Json::array()}};
+    args[3]["struct_sizes"] = {{"s_pair", 4}};
+    const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+    CB_CHECK_EQ(status, 0);
+    const std::string c = status == 0 ? cb::json::parse(text)["$t"][0].get<std::string>() : text;
+    for (const char* line : {"iVar1 = (uint4 *)_f.xStack_8 + 6;", "iVar1 = ((uint4 *)_f.xStack_8)[3];", "iVar1 = *(uint4 *)&_f.xStack_10;", "g(*(int4 *)&_f.psStack_c[5],"}) {
+        CB_CHECK(c.find(line) != std::string::npos);
+        if (c.find(line) == std::string::npos) std::cerr << "no `" << line << "` in\n" << c << "\n";
+    }
+});
+
 // A local a loop clears from is as long as the loop goes, and the word before it one record with it (SETUPX's CTLGETLDDPATH: `rep stosw` over 24 bytes, the
 // first word set beside it): kept apart, the loop wrote over the other locals and the return address.
 CB_TEST("translate.native_l2.c_backend.a_local_a_loop_clears_from_is_as_long_as_the_loop_goes", [] {

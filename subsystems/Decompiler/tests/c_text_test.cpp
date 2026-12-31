@@ -602,6 +602,21 @@ CB_TEST("decompile.c_text.a_read_through_fs_reads_the_threads_block", [] {
 });
 
 // `mov si, ax / push esi`: the argument is a short, and what was above it in ESI is the caller's.
+CB_TEST("decompile.c_text.the_variables_of_another_module_have_their_names", [] {
+    const std::vector<string> places{"IofCallDriver", "KeTickCount", "KdDebuggerEnabled", "NtBuildNumber", "ExFreePool"};
+    const string text = "  uVar6 = _KeTickCount;\n  if (KdDebuggerEnabled != (code)0x0) {\n    f(ExFreePool,_NtBuildNumber,\"_KeTickCount\");\n    iVar1 = iRame3a50014;\n  }\n";
+    const string* const texts[] = {&text};
+    const ct::internal::ImportedVariables found =
+        ct::internal::imported_variables(places, {"_KeTickCount", "iRame3a50014", "KdDebuggerEnabled", "ExFreePool", "_NtBuildNumber", "_other"}, {"f", "IofCallDriver"}, {{0xE3A50030, {2}}}, texts);
+    CB_CHECK(found.declarations() == std::vector<string>{"extern __declspec(dllimport) uint1 KdDebuggerEnabled;", "extern __declspec(dllimport) uint4 KeTickCount;",
+                                                         "extern __declspec(dllimport) uint2 NtBuildNumber;"});
+    CB_CHECK_EQ(found.named(text), string("  uVar6 = KeTickCount;\n  if (KdDebuggerEnabled != 0) {\n    f(ExFreePool,NtBuildNumber,\"_KeTickCount\");\n    iVar1 = iRame3a50014;\n  }\n"));
+    CB_CHECK_EQ(found.named("  int4 a;   /* the original's _KeTickCount */\n  a = _KeTickCount + '\\'' + '\"';\n"), string("  int4 a;   /* the original's _KeTickCount */\n  a = KeTickCount + '\\'' + '\"';\n"));
+    CB_CHECK_EQ(found.placed("#define iRame3a50014 (*(int4 *)0xe3a50014)", places), string("#define iRame3a50014 (*(int4 *)((char *)&KeTickCount + 4))"));
+    CB_CHECK_EQ(found.placed("#define iRam00401014 (*(int4 *)0x00401014)", places), string("#define iRam00401014 (*(int4 *)0x00401014)"));
+    CB_CHECK_EQ(ct::internal::without_stubs("DbgPrint_thunk(\"DbgPrint_thunk\",a1);", {{"DbgPrint_thunk", "DbgPrint"}}), string("DbgPrint(\"DbgPrint_thunk\",a1);"));
+});
+
 CB_TEST("decompile.c_text.the_upper_half_of_a_callers_register_is_nothing", [] {
     const std::string shorts = "int4 f(int4 a1)\n\n{\n  xunknown4 unaff_ESI;\n  \n  g(CONCAT22((int2)((uint4)unaff_ESI >> 0x10),(xunknown2)a1));\n  return 0;\n}\n";
     CB_CHECK_EQ(ct::without_leftover_halves(shorts), "int4 f(int4 a1)\n\n{\n  \n  g(CONCAT22((int2)0,(xunknown2)a1));\n  return 0;\n}\n");

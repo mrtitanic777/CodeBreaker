@@ -1267,8 +1267,8 @@
       "exports": [],
       "linked": true,
       "files": 123,
-      "lines": 46750,
-      "publicHeaderLines": 4098,
+      "lines": 47106,
+      "publicHeaderLines": 4123,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 5304
     },
@@ -1602,7 +1602,7 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 31014,
+      "lines": 31052,
       "publicHeaderLines": 1611,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1711,10 +1711,10 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 28454,
+      "lines": 28585,
       "publicHeaderLines": 3850,
       "largestFile": "src/backends/c/passes2.cpp",
-      "largestFileLines": 2826
+      "largestFileLines": 2923
     },
     {
       "binary": "Language.Python.lib",
@@ -1880,7 +1880,7 @@
       "exports": [],
       "linked": true,
       "files": 281,
-      "lines": 60128,
+      "lines": 60142,
       "publicHeaderLines": 8216,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1917,8 +1917,8 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17335,
-      "publicHeaderLines": 2866,
+      "lines": 17379,
+      "publicHeaderLines": 2869,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
     },
@@ -2026,8 +2026,8 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 32127,
-      "publicHeaderLines": 5085,
+      "lines": 32134,
+      "publicHeaderLines": 5086,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1800
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1670996,
+    "lines": 1671586,
     "exports": 114
   }
 }

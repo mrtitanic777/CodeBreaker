@@ -10,6 +10,7 @@
 #include "core/log.hpp"
 #include "decompile/describe_internal.hpp"
 #include "formats/read.hpp"
+#include "symbols/api_arguments.hpp"
 #include "symbols/cpp_eh.hpp"
 #include "symbols/demangle.hpp"
 
@@ -324,6 +325,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     // (ECX is used before anything is put in it), and said to the decompiler, which otherwise shows the object as a variable
     // nobody set -- in the function and, worse, not passed at all by its callers.
     Knowledge::Conventions conventions;
+    std::map<Va, std::int64_t> jumps_to_registers;   // a jump to such a function of the kernel -> its bytes of arguments on the stack
     if (x86 && !x64) {
         try {
             conventions = knowledge.conventions(module);
@@ -341,6 +343,19 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
                 conventions.thiscall.insert(static_cast<Va>(destructor));
                 conventions.fastcall.erase(static_cast<Va>(destructor));
             }
+        // (`jmp [HAL!KfLowerIrql]`: what it goes on to takes its arguments in ECX and EDX, so it does)
+        std::map<std::uint32_t, std::uint32_t> in_registers;   // the slot of such an import -> the bytes of its arguments
+        for (const formats::pe::Import& imp : image.imports())
+            if (const auto bytes = symbols::api_arguments::register_bytes(imp.dll, imp.name)) in_registers.emplace(static_cast<std::uint32_t>(imp.slot_va), *bytes);
+        for (const Va va : functions) {
+            if (in_registers.empty()) break;
+            const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 6);
+            if (!code || code->size() < 6 || (*code)[0] != 0xFF || (*code)[1] != 0x25) continue;
+            const auto to = in_registers.find((*code)[2] | (*code)[3] << 8 | (*code)[4] << 16 | static_cast<std::uint32_t>((*code)[5]) << 24);
+            if (to == in_registers.end()) continue;
+            (to->second > 4 ? conventions.fastcall : conventions.thiscall).insert(va);
+            jumps_to_registers[va] = to->second > 8 ? to->second - 8 : 0;
+        }
     }
     for (Va va : functions)
         if (conventions.thiscall.contains(va)) out.in_ecx.insert(out.names.at(va));
@@ -351,6 +366,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         }
         std::optional<std::int64_t> pop;
         if (x86 && !x64) pop = knowledge.pe_function_pop(module, static_cast<std::uint32_t>(va - static_cast<Va>(header.image_base)));
+        if (const auto jump = jumps_to_registers.find(va); jump != jumps_to_registers.end()) pop = jump->second;
         // (one that never returns has no `ret` to read: what its own code reads is what it is given. MPREXE's loop for its threads takes its object in
         // ECX, and with nothing said its caller passed none)
         if (x86 && !x64 && !pop && (conventions.thiscall.contains(va) || conventions.fastcall.contains(va)))
@@ -392,6 +408,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     std::vector<formats::pe::Import> imports;
     if (x86) imports = image.imports();
     std::stable_sort(imports.begin(), imports.end(), [](const auto& a, const auto& b) { return a.slot_va < b.slot_va; });
+    std::map<std::uint32_t, std::string> at_slot;   // the import's C name
     for (const formats::pe::Import& imp : imports) {
         const std::string stem = stem_upper(imp.dll);
         const std::string& name = imp.name;
@@ -410,6 +427,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
                 if (!pop && !x64) pop = knowledge.win32_argument_bytes(stem, name);
                 lines.push_back(std::format("I\t{}\t{}\t{}", slot, *real, pop ? *pop : -1));
                 out.by_number[*real] = {stem, number, pop};
+                at_slot[static_cast<std::uint32_t>(imp.slot_va)] = out.placed.emplace_back(*real);
             } else {
                 // no name for it -- but the module that exports it still says how many bytes of arguments it removes, and without
                 // that the call is recovered with none
@@ -418,6 +436,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
                 const std::string id = text::sanitize_identifier(stem + "_ord_" + shown);
                 lines.push_back(std::format("I\t{}\t{}\t{}", slot, id, pop ? *pop : -1));
                 out.by_number[id] = {stem, number, pop};
+                at_slot[static_cast<std::uint32_t>(imp.slot_va)] = out.placed.emplace_back(id);
             }
             continue;
         }
@@ -425,11 +444,22 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         if (!pop && x86 && !x64 && caller_cleans(name)) pop = 0;   // (of a library that is not at hand)
         const std::string c_name = text::sanitize_identifier(name);
         if (pop && c_name != name) out.renamed[c_name] = *pop;
-        lines.push_back(std::format("I\t{}\t{}\t{}", slot, c_name, pop ? *pop : -1));
+        at_slot[static_cast<std::uint32_t>(imp.slot_va)] = out.placed.emplace_back(c_name);
+        // (a function of the NT kernel that takes its arguments in registers: InterlockedExchange was called with none)
+        const auto registers = x86 && !x64 ? symbols::api_arguments::register_bytes(imp.dll, name) : std::nullopt;
+        if (registers) pop = *registers > 8 ? *registers - 8 : 0;
+        lines.push_back(std::format("I\t{}\t{}\t{}{}", slot, c_name, pop ? *pop : -1, !registers ? "" : *registers > 4 ? "\t__fastcall" : "\t__thiscall"));
         // x64: the arguments are not counted by a `ret N`; the header's declaration gives them, and their types (keyed by the slot)
         if (x64)
             if (const auto prototype = x64_prototype(knowledge.declared(name))) lines.push_back(std::format("P\t{}\t{}", slot, *prototype));
     }
+    if (x86 && !x64)
+        for (const Va va : functions) {
+            const auto code = image.read_rva(static_cast<std::uint32_t>(va - static_cast<Va>(header.image_base)), 6);
+            if (!code || (*code)[0] != 0xFF || (*code)[1] != 0x25) continue;
+            const auto to = at_slot.find((*code)[2] | (*code)[3] << 8 | (*code)[4] << 16 | static_cast<std::uint32_t>((*code)[5]) << 24);
+            if (to != at_slot.end()) out.stubs[out.names.at(va)] = to->second;
+        }
     // The calls through a pointer whose arguments the function's own stack gives: guessed by the decompiler, a method that takes the address of a local last
     // was called without it, and the local read after it was another (SHELL32's 7FDC4872)
     for (const auto& [site, call] : conventions.pointer_calls)

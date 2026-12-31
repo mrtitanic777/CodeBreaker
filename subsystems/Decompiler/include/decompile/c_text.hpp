@@ -190,6 +190,8 @@ struct Decompiled {
     std::map<std::string, FunctionNotes> notes;
     std::map<std::string, describe::NumberedImport> numbered;   // imports by number, as the description named them
     std::map<std::string, std::int64_t> renamed;                // the bytes removed by imports whose C name is not their own (describe::PeDescription)
+    std::vector<std::string> placed;                           // the imports by their made-up addresses, and the functions that only jump to one
+    std::map<std::string, std::string> stubs;                  // (describe::PeDescription)
     std::shared_ptr<Arena> arena;
     std::map<Va, tries::Frame> tries;      // the functions whose `__try` the decompiler was shown (try_frames.hpp)
     std::map<Va, std::string> described;   // x64: every function the description names, the runtime library's (not decompiled) too

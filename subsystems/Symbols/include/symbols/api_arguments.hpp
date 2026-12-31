@@ -141,6 +141,9 @@ public:
     virtual void remember(std::string_view stem, std::string_view name, std::optional<std::uint32_t> bytes) = 0;
 };
 
+// The bytes of all arguments of a function of the Windows NT kernel (NTOSKRNL, HAL) that takes the first two in ECX and EDX; nullopt for any other.
+std::optional<std::uint32_t> register_bytes(std::string_view dll, std::string_view name);
+
 class Win32Arguments {
 public:
     Win32Arguments(Win32Memory& memory, StackScanner& scanner) : memory_(memory), scanner_(scanner) {}
