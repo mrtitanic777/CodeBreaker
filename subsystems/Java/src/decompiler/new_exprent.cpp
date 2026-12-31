@@ -113,11 +113,14 @@ TextBuffer NewExprent::to_java(int indent, BytecodeMappingTracer& tracer) {
 
     if (anonymous_) {
         ClassNode* child = root_class(new_type_.value);
+        if (child->being_written) throw std::runtime_error("an anonymous class that makes another of itself: " + child->class_struct->qualified_name);
 
         buf.append("(");
 
         if (!lambda_ && constructor_ != nullptr) {
             InvocationExprent* invsuper = child->super_invocation;
+            // (the original's NullPointerException, which leaves this one method undecompiled: Kotlin's library has classes whose constructor calls no super it finds)
+            if (invsuper == nullptr) throw std::runtime_error("an anonymous class with no call of its super constructor: " + child->simple_name.value_or(new_type_.value.value_or("")));
 
             ClassNode* newnode = DecompilerContext::current().class_processor->get_class_node(invsuper->get_classname());
 

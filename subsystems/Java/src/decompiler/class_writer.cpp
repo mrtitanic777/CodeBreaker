@@ -3,6 +3,7 @@
 // cb-unity: alone (file-local helpers share names with the other decompiler sources)
 #include "java/decompiler/class_writer.hpp"
 
+#include <utility>
 #include <algorithm>
 #include <stdexcept>
 
@@ -229,6 +230,12 @@ void ClassWriter::add_tracer(const StructClass* cls, const StructMethod* method,
 void ClassWriter::class_to_java(ClassNode* node, TextBuffer& buffer, int indent, BytecodeMappingTracer* tracer) {
     {
         ClassNodeScope scope(node);
+        struct Writing {
+            ClassNode* node;
+            bool before;
+            explicit Writing(ClassNode* n) : node(n), before(std::exchange(n->being_written, true)) {}
+            ~Writing() { node->being_written = before; }
+        } writing(node);
 
         int start_line = tracer != nullptr ? tracer->get_current_source_line() : 0;
         BytecodeMappingTracer dummy_tracer(start_line);

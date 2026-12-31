@@ -7,6 +7,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Java is decompiled on several cores, in less memory** (2026-12-31). Up to five classes are written at once, and the lists of variables that every step copied are shared until one of
+  the two changes. Minecraft Beta 1.6.6 went from 19 seconds to 6, and from 1,036 MB to 941; all 823 files are the same as before.
+- **Kotlin's coroutines no longer end the Java decompiler** (2026-12-31). Such a class has no name and makes another of itself, so it was written inside itself without end, until the
+  memory was full. It is a local class with a name now (`splitToSequence1`). A class whose base constructor is not found no longer crashes either. Kotlin's own library, 751 files, comes
+  out in 10 seconds.
 - **A converted Xbox 360 game uses a quarter of the processor time** (2026-12-31). A game waits for the graphics card in a loop that never lets go of its core. The console had cores to
   spare for that; on a PC it kept one busy at 100%. The thread sleeps now until the graphics side gets further. Pac-Man C.E. went from 1.13 cores to 0.33, still at 60 frames a second.
   Games converted before have to be built again.

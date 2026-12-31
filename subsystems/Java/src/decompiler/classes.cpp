@@ -96,6 +96,34 @@ struct InnerEntry {
     friend bool operator==(const InnerEntry& a, const InnerEntry& b) { return a.simple_name == b.simple_name && a.type == b.type && a.access == b.access; }
 };
 
+// A class without a name that makes another of itself, as Kotlin's suspending lambdas do in `create` (an anonymous class has one constructor, so what calls
+// it is no `this(...)`). Java has no way to say that but a name.
+bool makes_itself(const StructClass& cl) {
+    const ConstantPool& pool = cl.pool();
+    for (std::size_t i = 1; i < pool.size(); ++i) {
+        const PooledConstant* c = pool.constant(i);
+        if (c == nullptr || c->type != cc::CONSTANT_Methodref) continue;
+        const LinkConstant& method = static_cast<const LinkConstant&>(*c);
+        if (method.elementname == cc::INIT_NAME && method.classname == cl.qualified_name) return true;
+    }
+    return false;
+}
+
+// The name such a class gets: `Regex$splitToSequence$1` is `splitToSequence1`.
+std::string name_for(const std::string& qualified_name) {
+    std::string name;
+    for (std::size_t end = qualified_name.size(); end > 0;) {
+        const std::size_t dollar = qualified_name.find_last_of("$/", end - 1);
+        const std::size_t from = dollar == std::string::npos ? 0 : dollar + 1;
+        name = qualified_name.substr(from, end - from) + name;
+        if ((!name.empty() && !(name[0] >= '0' && name[0] <= '9')) || from == 0) break;
+        end = from - 1;
+    }
+    for (char& c : name)
+        if (c == '-' || c == '<' || c == '>') c = '_';   // (what Kotlin allows in a name and Java does not)
+    return name;
+}
+
 }  // namespace
 
 ClassesProcessor::ClassesProcessor(const StructContext& context) {
@@ -219,6 +247,10 @@ ClassesProcessor::ClassesProcessor(const StructContext& context) {
                             nestednode->type = arr.type;
                             nestednode->simple_name = arr.simple_name;
                             nestednode->access = arr.access;
+                            if (nestednode->type == ClassNode::CLASS_ANONYMOUS && makes_itself(*nestednode->class_struct)) {
+                                nestednode->type = ClassNode::CLASS_LOCAL;
+                                nestednode->simple_name = name_for(nested_class);
+                            }
 
                             if (nestednode->type == ClassNode::CLASS_ANONYMOUS) {
                                 const StructClass* cl = nestednode->class_struct;
@@ -691,6 +723,11 @@ void Fernflower::add_space(const std::filesystem::path& file, bool is_own) {
 }
 
 void Fernflower::decompile_context() {
+    read_context();
+    save_context();
+}
+
+void Fernflower::read_context() {
     DecompilerContext& ctx = scope_->context();
 
     if (DecompilerContext::option(pref::RENAME_ENTITIES)) {
@@ -704,8 +741,13 @@ void Fernflower::decompile_context() {
 
     ctx.class_processor = classes_processor_.get();
     ctx.struct_context = struct_context_.get();
+}
 
-    save_context();
+std::vector<const StructClass*> Fernflower::own_classes() const {
+    std::vector<const StructClass*> own;
+    for (const auto& [name, unit] : struct_context_->units())
+        if (unit.own) own.insert(own.end(), unit.classes.begin(), unit.classes.end());
+    return own;
 }
 
 void Fernflower::clear_context() {
@@ -724,8 +766,10 @@ void Fernflower::save_unit(const ContextUnit& unit) {
 
     const auto save_class = [&](std::size_t i) -> std::optional<std::string> {
         DecompilerContext::get_logger().update_save(static_cast<int>(i));
+        ++saved_;
         return get_class_entry_name(unit.classes[i], unit.class_entries[i]);
     };
+    const auto content_now = [&](const StructClass* cl) { return content_of ? content_of(saved_ - 1, cl) : get_class_content(cl); };
 
     switch (unit.type) {
         case ContextUnit::TYPE_FOLDER: {
@@ -740,7 +784,7 @@ void Fernflower::save_unit(const ContextUnit& unit) {
                 const StructClass* cl = unit.classes[i];
                 const std::optional<std::string> entry_name = save_class(i);
                 if (entry_name) {
-                    const std::optional<std::string> content = get_class_content(cl);
+                    const std::optional<std::string> content = content_now(cl);
                     if (content) {
                         std::vector<int> mapping;
                         if (DecompilerContext::option(pref::BYTECODE_SOURCE_MAPPING)) {
@@ -776,7 +820,7 @@ void Fernflower::save_unit(const ContextUnit& unit) {
                 const StructClass* cl = unit.classes[i];
                 const std::optional<std::string> entry_name = save_class(i);
                 if (entry_name) {
-                    const std::optional<std::string> content = get_class_content(cl);
+                    const std::optional<std::string> content = content_now(cl);
                     saver_.save_class_entry(unit.archive_path, unit.filename, cl->qualified_name, *entry_name, content);
                 }
             }
