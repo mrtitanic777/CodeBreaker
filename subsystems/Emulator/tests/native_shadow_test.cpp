@@ -14,6 +14,8 @@
 
 #include <filesystem>
 #include <iostream>
+#include <latch>
+#include <thread>
 #include <vector>
 
 #include "core/error.hpp"
@@ -21,6 +23,7 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/pcode.hpp"
+#include "emulate/tracer/libs.hpp"
 #include "emulate/unicorn_uc.hpp"
 
 using namespace cb;
@@ -225,4 +228,106 @@ CB_TEST("emulate.native_shadow.follows_a_compare_and_jump", [] {
     if (fell->path.empty() || fell->trail.empty()) return;
     CB_CHECK(!fell->path[0].taken);
     CB_CHECK(!fell->trail[0].taken);
+});
+
+// ---- two threads and one instruction ------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr std::uint64_t kLiftedAt = 0x401000, kReadAt = 0x401800;
+
+// Where the two threads stand. The first is held inside the instruction it follows, at the memory it reads there.
+struct Meeting {
+    std::latch second_lifts{1}, first_reads{1}, second_is_done{1};
+};
+Meeting* g_meeting = nullptr;
+thread_local bool g_is_first = false;
+decltype(tracer::UcLib::mem_read) g_mem_read = nullptr;
+
+template <class Size>
+uc_err held_mem_read(uc_engine* engine, std::uint64_t address, void* bytes, Size size) {
+    if (g_is_first && address == kReadAt) {
+        g_meeting->first_reads.count_down();
+        g_meeting->second_is_done.wait();
+    }
+    return g_mem_read(engine, address, bytes, size);
+}
+
+// The recorder's table of Unicorn's functions with that read in it, for as long as this lives.
+class HeldReads {
+public:
+    explicit HeldReads(Meeting& meeting) : before_(&tracer::detail::init_tables()), held_(*before_) {
+        g_meeting = &meeting;
+        g_mem_read = held_.uc.mem_read;
+        held_.uc.mem_read = &held_mem_read;
+        tracer::detail::in_force.store(&held_, std::memory_order_release);
+    }
+    ~HeldReads() { tracer::detail::in_force.store(before_, std::memory_order_release); }
+    HeldReads(const HeldReads&) = delete;
+    HeldReads& operator=(const HeldReads&) = delete;
+
+private:
+    const tracer::detail::Tables* before_;
+    tracer::detail::Tables held_;
+};
+
+}  // namespace
+
+// The second thread has found the instruction not yet known, and brings its reading of it while the first is in the middle of its own.
+// It then lifts many others, each as long and with an operation of its own name: a record let go of too early is one of theirs by the
+// time the first thread goes on, and that name is then among what the first thread's run lost.
+CB_TEST("emulate.native_shadow.an_instruction_two_threads_lift_at_once_stays_as_it_is", [] {
+    constexpr int kOperations = 60, kOthers = 400;
+    std::string read = "2 LOAD u:100:4 c:0:4 c:401800:4", other = "2 COPY u:100:4 r:0:4";
+    for (int i = 1; i < kOperations; ++i) {
+        read += ";COPY u:100:4 r:0:4";
+        other += ";CALLOTHER u:100:4 @of_another r:0:4";
+    }
+
+    Meeting meeting;
+    Setup setup;
+    setup.mode = "x86-32-flat";
+    setup.registers = {{"EAX", 0, 4}};
+    setup.line = [&](ByteView, std::uint64_t offset) {
+        if (offset != kLiftedAt) return other;
+        if (!g_is_first) {
+            meeting.second_lifts.count_down();
+            meeting.first_reads.wait();
+        }
+        return read;
+    };
+    // (bytes no program has: what is lifted is kept for the life of the process)
+    const Bytes code(0x1000, 0xF1);
+    auto machine = [&] {
+        auto uc = unicorn_uc::open_x86(32);
+        uc->mem_map(kLiftedAt, 0x1000);
+        uc->mem_write(kLiftedAt, code);
+        return uc;
+    };
+    const auto uc_first = machine(), uc_second = machine();
+    Shadow first(setup), second(setup), others(setup);
+    const std::vector<Place> inputs = {register_input("EAX", 7)};
+    first.enter(inputs, 32);
+    second.enter(inputs, 32);
+    others.enter(inputs, 32);
+    {
+        const HeldReads held(meeting);
+        std::thread thread([&] {
+            second.step(*uc_second, kLiftedAt);
+            for (int i = 1; i <= kOthers; ++i) others.step(*uc_second, kLiftedAt + static_cast<std::uint64_t>(i));
+            meeting.second_is_done.count_down();
+        });
+        g_is_first = true;
+        meeting.second_lifts.wait();
+        first.step(*uc_first, kLiftedAt);
+        g_is_first = false;
+        thread.join();
+    }
+    CB_CHECK(others.run()->lost.contains("userop:of_another"));
+    for (Shadow* one : {&first, &second}) {
+        const auto run = one->run();
+        CB_CHECK_EQ(run->steps, 1u);
+        CB_CHECK(run->lost.empty());
+        CB_CHECK(!run->off);
+    }
 });
