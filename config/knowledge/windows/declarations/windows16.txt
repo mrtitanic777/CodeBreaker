@@ -204,22 +204,22 @@ F	SafeArrayUnaccessData	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.24		SAFEARRAY
 F	SafeArrayGetElement	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.25		SAFEARRAY FAR *	psa	long FAR *	rgIndices	void FAR *	pv
 F	SafeArrayPutElement	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.26		SAFEARRAY FAR *	psa	long FAR *	rgIndices	void FAR *	pv
 F	SafeArrayCopy	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.27		SAFEARRAY FAR *	psa	SAFEARRAY FAR * FAR *	ppsaOut
-F	SafeArrayPtrOfIndex	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.109		SAFEARRAY FAR *	psa	long FAR *	rgIndices	void HUGEP * FAR *	ppvData
+F	SafeArrayPtrOfIndex	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.109	only by the DLL	SAFEARRAY FAR *	psa	long FAR *	rgIndices	void HUGEP * FAR *	ppvData
 F	VariantClear	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.9		VARIANTARG FAR *	pvarg
 F	VariantCopy	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.10		VARIANTARG FAR *	pvargDest	VARIANTARG FAR *	pvargSrc
 F	VariantCopyInd	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.11		VARIANT FAR *	pvarDest	VARIANTARG FAR *	pvargSrc
 F	VariantChangeType	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.12		VARIANTARG FAR *	pvargDest	VARIANTARG FAR *	pvarSrc	unsigned short	wFlags	VARTYPE	vt
 F	VariantChangeTypeEx	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.108		VARIANTARG FAR *	pvargDest	VARIANTARG FAR *	pvarSrc	LCID	lcid	unsigned short	wFlags	VARTYPE	vt
-F	VarUI1FromI2	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.116		short	sIn	unsigned char FAR *	pbOut
-F	VarUI1FromI4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.117		long	lIn	unsigned char FAR *	pbOut
-F	VarUI1FromR4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.118		float	fltIn	unsigned char FAR *	pbOut
-F	VarUI1FromR8	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.119		double	dblIn	unsigned char FAR *	pbOut
-F	VarUI1FromCy	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.120		CY	cyIn	unsigned char FAR *	pbOut
-F	VarUI1FromDate	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.121		DATE	dateIn	unsigned char FAR *	pbOut
-F	VarUI1FromStr	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.122		OLECHAR FAR *	strIn	LCID	lcid	unsigned long	dwFlags	unsigned char FAR *	pbOut
-F	VarUI1FromDisp	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.123		IDispatch FAR *	pdispIn	LCID	lcid	unsigned char FAR *	pbOut
-F	VarUI1FromBool	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.124		VARIANT_BOOL	boolIn	unsigned char FAR *	pbOut
-F	VarI2FromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.125		unsigned char	bIn	short FAR *	psOut
+F	VarUI1FromI2	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.116	only by the DLL	short	sIn	unsigned char FAR *	pbOut
+F	VarUI1FromI4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.117	only by the DLL	long	lIn	unsigned char FAR *	pbOut
+F	VarUI1FromR4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.118	only by the DLL	float	fltIn	unsigned char FAR *	pbOut
+F	VarUI1FromR8	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.119	only by the DLL	double	dblIn	unsigned char FAR *	pbOut
+F	VarUI1FromCy	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.120	only by the DLL	CY	cyIn	unsigned char FAR *	pbOut
+F	VarUI1FromDate	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.121	only by the DLL	DATE	dateIn	unsigned char FAR *	pbOut
+F	VarUI1FromStr	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.122	only by the DLL	OLECHAR FAR *	strIn	LCID	lcid	unsigned long	dwFlags	unsigned char FAR *	pbOut
+F	VarUI1FromDisp	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.123	only by the DLL	IDispatch FAR *	pdispIn	LCID	lcid	unsigned char FAR *	pbOut
+F	VarUI1FromBool	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.124	only by the DLL	VARIANT_BOOL	boolIn	unsigned char FAR *	pbOut
+F	VarI2FromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.125	only by the DLL	unsigned char	bIn	short FAR *	psOut
 F	VarI2FromI4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.43		long	lIn	short FAR *	psOut
 F	VarI2FromR4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.44		float	fltIn	short FAR *	psOut
 F	VarI2FromR8	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.45		double	dblIn	short FAR *	psOut
@@ -228,7 +228,7 @@ F	VarI2FromDate	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.47		DATE	dateIn	short
 F	VarI2FromStr	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.48		OLECHAR FAR *	strIn	LCID	lcid	unsigned long	dwFlags	short FAR *	psOut
 F	VarI2FromDisp	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.49		IDispatch FAR *	pdispIn	LCID	lcid	short FAR *	psOut
 F	VarI2FromBool	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.50		VARIANT_BOOL	boolIn	short FAR *	psOut
-F	VarI4FromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.126		unsigned char	bIn	long FAR *	plOut
+F	VarI4FromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.126	only by the DLL	unsigned char	bIn	long FAR *	plOut
 F	VarI4FromI2	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.51		short	sIn	long FAR *	plOut
 F	VarI4FromR4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.52		float	fltIn	long FAR *	plOut
 F	VarI4FromR8	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.53		double	dblIn	long FAR *	plOut
@@ -237,7 +237,7 @@ F	VarI4FromDate	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.55		DATE	dateIn	long 
 F	VarI4FromStr	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.56		OLECHAR FAR *	strIn	LCID	lcid	unsigned long	dwFlags	long FAR *	plOut
 F	VarI4FromDisp	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.57		IDispatch FAR *	pdispIn	LCID	lcid	long FAR *	plOut
 F	VarI4FromBool	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.58		VARIANT_BOOL	boolIn	long FAR *	plOut
-F	VarR4FromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.127		unsigned char	bIn	float FAR *	pfltOut
+F	VarR4FromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.127	only by the DLL	unsigned char	bIn	float FAR *	pfltOut
 F	VarR4FromI2	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.59		short	sIn	float FAR *	pfltOut
 F	VarR4FromI4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.60		long	lIn	float FAR *	pfltOut
 F	VarR4FromR8	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.61		double	dblIn	float FAR *	pfltOut
@@ -246,7 +246,7 @@ F	VarR4FromDate	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.63		DATE	dateIn	float
 F	VarR4FromStr	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.64		OLECHAR FAR *	strIn	LCID	lcid	unsigned long	dwFlags	float FAR *	pfltOut
 F	VarR4FromDisp	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.65		IDispatch FAR *	pdispIn	LCID	lcid	float FAR *	pfltOut
 F	VarR4FromBool	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.66		VARIANT_BOOL	boolIn	float FAR *	pfltOut
-F	VarR8FromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.128		unsigned char	bIn	double FAR *	pdblOut
+F	VarR8FromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.128	only by the DLL	unsigned char	bIn	double FAR *	pdblOut
 F	VarR8FromI2	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.67		short	sIn	double FAR *	pdblOut
 F	VarR8FromI4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.68		long	lIn	double FAR *	pdblOut
 F	VarR8FromR4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.69		float	fltIn	double FAR *	pdblOut
@@ -255,7 +255,7 @@ F	VarR8FromDate	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.71		DATE	dateIn	doubl
 F	VarR8FromStr	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.72		OLECHAR FAR *	strIn	LCID	lcid	unsigned long	dwFlags	double FAR *	pdblOut
 F	VarR8FromDisp	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.73		IDispatch FAR *	pdispIn	LCID	lcid	double FAR *	pdblOut
 F	VarR8FromBool	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.74		VARIANT_BOOL	boolIn	double FAR *	pdblOut
-F	VarDateFromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.129		unsigned char	bIn	DATE FAR *	pdateOut
+F	VarDateFromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.129	only by the DLL	unsigned char	bIn	DATE FAR *	pdateOut
 F	VarDateFromI2	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.75		short	sIn	DATE FAR *	pdateOut
 F	VarDateFromI4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.76		long	lIn	DATE FAR *	pdateOut
 F	VarDateFromR4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.77		float	fltIn	DATE FAR *	pdateOut
@@ -264,7 +264,7 @@ F	VarDateFromCy	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.79		CY	cyIn	DATE FAR 
 F	VarDateFromStr	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.80		OLECHAR FAR *	strIn	LCID	lcid	unsigned long	dwFlags	DATE FAR *	pdateOut
 F	VarDateFromDisp	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.81		IDispatch FAR *	pdispIn	LCID	lcid	DATE FAR *	pdateOut
 F	VarDateFromBool	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.82		VARIANT_BOOL	boolIn	DATE FAR *	pdateOut
-F	VarCyFromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.130		unsigned char	bIn	CY FAR *	pcyOut
+F	VarCyFromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.130	only by the DLL	unsigned char	bIn	CY FAR *	pcyOut
 F	VarCyFromI2	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.83		short	sIn	CY FAR *	pcyOut
 F	VarCyFromI4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.84		long	lIn	CY FAR *	pcyOut
 F	VarCyFromR4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.85		float	fltIn	CY FAR *	pcyOut
@@ -273,7 +273,7 @@ F	VarCyFromDate	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.87		DATE	dateIn	CY FA
 F	VarCyFromStr	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.88		OLECHAR FAR *	strIn	LCID	lcid	unsigned long	dwFlags	CY FAR *	pcyOut
 F	VarCyFromDisp	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.89		IDispatch FAR *	pdispIn	LCID	lcid	CY FAR *	pcyOut
 F	VarCyFromBool	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.90		VARIANT_BOOL	boolIn	CY FAR *	pcyOut
-F	VarBstrFromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.131		unsigned char	bVal	LCID	lcid	unsigned long	dwFlags	BSTR FAR *	pbstrOut
+F	VarBstrFromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.131	only by the DLL	unsigned char	bVal	LCID	lcid	unsigned long	dwFlags	BSTR FAR *	pbstrOut
 F	VarBstrFromI2	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.91		short	iVal	LCID	lcid	unsigned long	dwFlags	BSTR FAR *	pbstrOut
 F	VarBstrFromI4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.92		long	lIn	LCID	lcid	unsigned long	dwFlags	BSTR FAR *	pbstrOut
 F	VarBstrFromR4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.93		float	fltIn	LCID	lcid	unsigned long	dwFlags	BSTR FAR *	pbstrOut
@@ -282,7 +282,7 @@ F	VarBstrFromCy	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.95		CY	cyIn	LCID	lcid
 F	VarBstrFromDate	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.96		DATE	dateIn	LCID	lcid	unsigned long	dwFlags	BSTR FAR *	pbstrOut
 F	VarBstrFromDisp	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.97		IDispatch FAR *	pdispIn	LCID	lcid	unsigned long	dwFlags	BSTR FAR *	pbstrOut
 F	VarBstrFromBool	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.98		VARIANT_BOOL	boolIn	LCID	lcid	unsigned long	dwFlags	BSTR FAR *	pbstrOut
-F	VarBoolFromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.132		unsigned char	bIn	VARIANT_BOOL FAR *	pboolOut
+F	VarBoolFromUI1	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.132	only by the DLL	unsigned char	bIn	VARIANT_BOOL FAR *	pboolOut
 F	VarBoolFromI2	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.99		short	sIn	VARIANT_BOOL FAR *	pboolOut
 F	VarBoolFromI4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.100		long	lIn	VARIANT_BOOL FAR *	pboolOut
 F	VarBoolFromR4	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.101		float	fltIn	VARIANT_BOOL FAR *	pboolOut
@@ -296,9 +296,9 @@ F	LoadRegTypeLib	HRESULT	stdcall	STDAPI	dispatch.h	TYPELIB.11		REFGUID	rguid	uns
 F	QueryPathOfRegTypeLib	HRESULT	stdcall	STDAPI	dispatch.h	TYPELIB.14		REFGUID	guid	unsigned short	wMaj	unsigned short	wMin	LCID	lcid	LPBSTR	lpbstrPathName
 F	RegisterTypeLib	HRESULT	stdcall	STDAPI	dispatch.h	TYPELIB.10		ITypeLib FAR *	ptlib	OLECHAR FAR *	szFullPath	OLECHAR FAR *	szHelpDir
 F	CreateTypeLib	HRESULT	stdcall	STDAPI	dispatch.h	TYPELIB.2		SYSKIND	syskind	const OLECHAR FAR *	szFile	ICreateTypeLib FAR * FAR *	ppctlib
-F	SetErrorInfo	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.110		unsigned long	dwReserved	IErrorInfo FAR *	perrinfo
-F	GetErrorInfo	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.111		unsigned long	dwReserved	IErrorInfo FAR * FAR *	pperrinfo
-F	CreateErrorInfo	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.112		ICreateErrorInfo FAR * FAR *	pperrinfo
+F	SetErrorInfo	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.110	only by the DLL	unsigned long	dwReserved	IErrorInfo FAR *	perrinfo
+F	GetErrorInfo	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.111	only by the DLL	unsigned long	dwReserved	IErrorInfo FAR * FAR *	pperrinfo
+F	CreateErrorInfo	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.112	only by the DLL	ICreateErrorInfo FAR * FAR *	pperrinfo
 F	DispGetParam	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.28		DISPPARAMS FAR *	pdispparams	unsigned int	position	VARTYPE	vtTarg	VARIANT FAR *	pvarResult	unsigned int FAR *	puArgErr
 F	DispGetIDsOfNames	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.29		ITypeInfo FAR *	ptinfo	OLECHAR FAR * FAR *	rgszNames	unsigned int	cNames	DISPID FAR *	rgdispid
 F	DispInvoke	HRESULT	stdcall	STDAPI	dispatch.h	OLE2DISP.30		void FAR *	_this	ITypeInfo FAR *	ptinfo	DISPID	dispidMember	unsigned short	wFlags	DISPPARAMS FAR *	pparams	VARIANT FAR *	pvarResult	EXCEPINFO FAR *	pexcepinfo	unsigned int FAR *	puArgErr
@@ -320,9 +320,9 @@ F	SafeArrayGetDim	unsigned int	stdcall	STDAPI	dispatch.h	OLE2DISP.17		SAFEARRAY 
 F	SafeArrayGetElemsize	unsigned int	stdcall	STDAPI	dispatch.h	OLE2DISP.18		SAFEARRAY FAR *	psa
 F	VariantInit	void	stdcall	STDAPI	dispatch.h	OLE2DISP.8		VARIANTARG FAR *	pvarg
 F	LHashValOfNameSys	unsigned long	stdcall	STDAPI	dispatch.h	TYPELIB.4		SYSKIND	syskind	LCID	lcid	const OLECHAR FAR *	szName
-F	OaBuildVersion	unsigned long	stdcall	STDAPI	dispatch.h	TYPELIB.15	
-F	DisplayDib	UINT	stdcall	PASCAL	dispdib.h	DISPDIB.1		LPBITMAPINFOHEADER	lpbi	LPSTR	lpBits	WORD	wFlags
-F	DisplayDibEx	UINT	stdcall	PASCAL	dispdib.h	DISPDIB.2		LPBITMAPINFOHEADER	lpbi	int	x	int	y	LPSTR	lpBits	WORD	wFlags
+F	OaBuildVersion	unsigned long	stdcall	STDAPI	dispatch.h	TYPELIB.15	only by the DLL
+F	DisplayDib	UINT	stdcall	PASCAL	dispdib.h	DISPDIB.1	only by the DLL	LPBITMAPINFOHEADER	lpbi	LPSTR	lpBits	WORD	wFlags
+F	DisplayDibEx	UINT	stdcall	PASCAL	dispdib.h	DISPDIB.2	only by the DLL	LPBITMAPINFOHEADER	lpbi	int	x	int	y	LPSTR	lpBits	WORD	wFlags
 F	DrawDibOpen	HDRAWDIB	stdcall	VFWAPI	drawdib.h	MSVIDEO.102	
 F	DrawDibClose	BOOL	stdcall	VFWAPI	drawdib.h	MSVIDEO.103		HDRAWDIB	hdd
 F	DrawDibGetBuffer	LPVOID	stdcall	VFWAPI	drawdib.h	MSVIDEO.120		HDRAWDIB	hdd	LPBITMAPINFOHEADER	lpbi	DWORD	dwSize	DWORD	dwFlags
@@ -757,21 +757,21 @@ F	suErrorToIds	WORD	stdcall	WINAPI	setupx.h	SETUPX.61		WORD	Value	WORD	Class
 F	suVerConflictInit	LPVOID	stdcall	WINAPI	setupx.h	SETUPX.141		BOOL	fYesToLangMismatch
 F	suVerConflictTerm	void	stdcall	WINAPI	setupx.h	SETUPX.142		LPVOID	lpvData
 F	suVerConflict	LRESULT	stdcall	WINAPI	setupx.h	SETUPX.140		HWND	hwnd	LPVCPVERCONFLICT	lpvc	LPVOID	lpvData
-F	sxCompareDosAppVer	int	stdcall	WINAPI	setupx.h	SETUPX.363		LPCSTR	lpszOldFileSpec	LPCSTR	lpszNewFileSpec
+F	sxCompareDosAppVer	int	stdcall	WINAPI	setupx.h	SETUPX.363	only by the DLL	LPCSTR	lpszOldFileSpec	LPCSTR	lpszNewFileSpec
 F	suHelp	BOOL	stdcall	WINAPI	setupx.h	SETUPX.135		HWND	hwndApp	HWND	hwndDlg
 F	suCreateEBD	RETERR	stdcall	WINAPI	setupx.h	SETUPX.143		HWND	hWnd	VIFPROC	CopyCallbackProc	LPARAM	lpuii
 F	SUGetSetSetupFlags	RETERR	stdcall	WINAPI	setupx.h	SETUPX.112		LPDWORD	lpdwFlags	BOOL	bSet
 F	CfgSetupMerge	RETERR	stdcall	WINAPI	setupx.h	SETUPX.105		int	uFlags
-F	sxIsMSDOS7Running	BOOL	stdcall	WINAPI	setupx.h	SETUPX.145	
+F	sxIsMSDOS7Running	BOOL	stdcall	WINAPI	setupx.h	SETUPX.145	only by the DLL
 F	InitSubstrData	BOOL	stdcall	WINAPI	setupx.h	SETUPX.395		LPSUBSTR_DATA	lpSubstrData	LPSTR	lpStr
 F	GetFirstSubstr	BOOL	stdcall	WINAPI	setupx.h	SETUPX.396		LPSUBSTR_DATA	lpSubstrData
 F	GetNextSubstr	BOOL	stdcall	WINAPI	setupx.h	SETUPX.397		LPSUBSTR_DATA	lpSubStrData
 F	FirstBootMoveToDOSSTART	BOOL	stdcall	WINAPI	setupx.h	SETUPX.525		LPSTR	lpszCmd	BOOL	fRemark
 F	DOSOptEnableCurCfg	BOOL	stdcall	WINAPI	setupx.h	SETUPX.526		LPCSTR	lpszOptKey
 F	DiBuildPotentialDuplicatesList	BOOL	stdcall	WINAPI	setupx.h	SETUPX.390		LPDEVICE_INFO	lpdi	LPSTR	lpDuplicateList	DWORD	cbSize	LPDWORD	lpcbData	LPSTR	lpstrDupType
-F	PidConstruct	BOOL	stdcall	WINAPI	setupx.h	SETUPX.600		LPSTR	lpszProductType	LPSTR	lpszPID	LPSTR	lpszUPI	int	iAction
-F	PidValidate	BOOL	stdcall	WINAPI	setupx.h	SETUPX.601		LPSTR	lpszProductType	LPSTR	lpszPID
-F	WriteDMFBootData	int	stdcall	WINAPI	setupx.h	SETUPX.171		int	iDrive	LPSTR	pData	int	cb
+F	PidConstruct	BOOL	stdcall	WINAPI	setupx.h	SETUPX.600	only by the DLL	LPSTR	lpszProductType	LPSTR	lpszPID	LPSTR	lpszUPI	int	iAction
+F	PidValidate	BOOL	stdcall	WINAPI	setupx.h	SETUPX.601	only by the DLL	LPSTR	lpszProductType	LPSTR	lpszPID
+F	WriteDMFBootData	int	stdcall	WINAPI	setupx.h	SETUPX.171	only by the DLL	int	iDrive	LPSTR	pData	int	cb
 F	DragQueryFile	UINT	stdcall	WINAPI	shellapi.h	SHELL.11		HDROP		UINT		LPSTR		UINT	
 F	DragQueryPoint	BOOL	stdcall	WINAPI	shellapi.h	SHELL.13		HDROP		POINT FAR *	
 F	DragFinish	void	stdcall	WINAPI	shellapi.h	SHELL.12		HDROP	
@@ -779,7 +779,7 @@ F	DragAcceptFiles	void	stdcall	WINAPI	shellapi.h	SHELL.9		HWND		BOOL
 F	ExtractIcon	HICON	stdcall	WINAPI	shellapi.h	SHELL.34		HINSTANCE	hInst	LPCSTR	lpszFile	UINT	nIconIndex
 F	FindExecutable	HINSTANCE	stdcall	WINAPI	shellapi.h	SHELL.21		LPCSTR	lpFile	LPCSTR	lpDirectory	LPSTR	lpResult
 F	ShellExecute	HINSTANCE	stdcall	WINAPI	shellapi.h	SHELL.20		HWND	hwnd	LPCSTR	lpOperation	LPCSTR	lpFile	LPCSTR	lpParameters	LPCSTR	lpDirectory	int	iShowCmd
-F	ShellAbout	int	stdcall	WINAPI	shellapi.h	SHELL.22		HWND	hWnd	LPCSTR	szApp	LPCSTR	szOtherStuff	HICON	hIcon
+F	ShellAbout	int	stdcall	WINAPI	shellapi.h	SHELL.22	only by the DLL	HWND	hWnd	LPCSTR	szApp	LPCSTR	szOtherStuff	HICON	hIcon
 F	DoEnvironmentSubst	DWORD	stdcall	WINAPI	shellapi.h	SHELL.37		LPSTR	szString	UINT	cbString
 F	FindEnvironmentString	LPSTR	stdcall	WINAPI	shellapi.h	SHELL.38		LPSTR	szEnvVar
 F	AllocMem	BOOL	stdcall	WINAPI	stress.h			DWORD	
@@ -805,9 +805,9 @@ F	GlobalHandleToSel	WORD	stdcall	WINAPI	toolhelp.h	TOOLHELP.50		HGLOBAL	hMem
 F	LocalInfo	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.56		LOCALINFO FAR *	lpLocal	HGLOBAL	hHeap
 F	LocalFirst	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.57		LOCALENTRY FAR *	lpLocal	HGLOBAL	hHeap
 F	LocalNext	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.58		LOCALENTRY FAR *	lpLocal
-F	Local32Info	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.84		LOCAL32INFO FAR *	lpli32	HGLOBAL	hHeap
-F	Local32First	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.85		LOCAL32ENTRY FAR *	lple32	HGLOBAL	hHeap
-F	Local32Next	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.86		LOCAL32ENTRY FAR *	lple32
+F	Local32Info	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.84	only by the DLL	LOCAL32INFO FAR *	lpli32	HGLOBAL	hHeap
+F	Local32First	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.85	only by the DLL	LOCAL32ENTRY FAR *	lple32	HGLOBAL	hHeap
+F	Local32Next	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.86	only by the DLL	LOCAL32ENTRY FAR *	lple32
 F	StackTraceFirst	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.66		STACKTRACEENTRY FAR *	lpStackTrace	HTASK	hTask
 F	StackTraceCSIPFirst	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.67		STACKTRACEENTRY FAR *	lpStackTrace	WORD	wSS	WORD	wCS	WORD	wIP	WORD	wBP
 F	StackTraceNext	BOOL	stdcall	WINAPI	toolhelp.h	TOOLHELP.68		STACKTRACEENTRY FAR *	lpStackTrace
@@ -856,7 +856,7 @@ F	IsPEFormat	BOOL	stdcall	APIENTRY	w32sys.h			LPSTR	lpFileName	WORD	hFile
 F	WinMain	int	stdcall	PASCAL	windows.h			HINSTANCE		HINSTANCE		LPSTR		int	
 F	GetVersion	DWORD	stdcall	WINAPI	windows.h	KERNEL.3	
 F	GetVersionEx	BOOL	stdcall	WINAPI	windows.h	KERNEL.149		LPOSVERSIONINFO	lpBuffer
-F	GetProductName	UINT	stdcall	WINAPI	windows.h	KERNEL.236		LPSTR		UINT	
+F	GetProductName	UINT	stdcall	WINAPI	windows.h	KERNEL.236	only by the DLL	LPSTR		UINT	
 F	GetFreeSpace	DWORD	stdcall	WINAPI	windows.h	KERNEL.169		UINT	
 F	GetCurrentPDB	UINT	stdcall	WINAPI	windows.h	KERNEL.37	
 F	GetWindowsDirectory	UINT	stdcall	WINAPI	windows.h	KERNEL.134		LPSTR		UINT	
@@ -1210,9 +1210,9 @@ F	GetTextExtent	DWORD	stdcall	WINAPI	windows.h	GDI.91		HDC		LPCSTR		int
 F	GetTabbedTextExtent	DWORD	stdcall	WINAPI	windows.h	USER.197		HDC		LPCSTR		int		int		int FAR *	
 F	GetTextExtentPoint	BOOL	stdcall	WINAPI	windows.h	GDI.471		HDC		LPCSTR		int		SIZE FAR *	
 F	DrawText	int	stdcall	WINAPI	windows.h	USER.85		HDC		LPCSTR		int		LPRECT		UINT	
-F	DrawTextEx	int	stdcall	WINAPI	windows.h	USER.375		HDC		LPSTR		int		LPRECT		DWORD		LPDRAWTEXTPARAMS	
+F	DrawTextEx	int	stdcall	WINAPI	windows.h	USER.375	only by the DLL	HDC		LPSTR		int		LPRECT		DWORD		LPDRAWTEXTPARAMS	
 F	GrayString	BOOL	stdcall	WINAPI	windows.h	USER.185		HDC		HBRUSH		GRAYSTRINGPROC		LPARAM		int		int		int		int		int	
-F	DrawState	BOOL	stdcall	WINAPI	windows.h	USER.449		HDC		HBRUSH		DRAWSTATEPROC		LPARAM		WPARAM		int		int		int		int		UINT	
+F	DrawState	BOOL	stdcall	WINAPI	windows.h	USER.449	only by the DLL	HDC		HBRUSH		DRAWSTATEPROC		LPARAM		WPARAM		int		int		int		int		UINT	
 F	GetCharWidth	BOOL	stdcall	WINAPI	windows.h	GDI.350		HDC		UINT		UINT		int FAR *	
 F	SetTextColor	COLORREF	stdcall	WINAPI	windows.h	GDI.9		HDC		COLORREF	
 F	GetTextColor	COLORREF	stdcall	WINAPI	windows.h	GDI.90		HDC	
@@ -1230,15 +1230,15 @@ F	CreateFontIndirect	HFONT	stdcall	WINAPI	windows.h	GDI.57		const LOGFONT FAR *
 F	SetMapperFlags	DWORD	stdcall	WINAPI	windows.h	GDI.349		HDC		DWORD	
 F	AddFontResource	int	stdcall	WINAPI	windows.h	GDI.119		LPCSTR	
 F	RemoveFontResource	BOOL	stdcall	WINAPI	windows.h	GDI.136		LPCSTR	
-F	GetFontLanguageInfo	DWORD	stdcall	WINAPI	windows.h	GDI.616		HDC	
-F	GetCharacterPlacement	DWORD	stdcall	WINAPI	windows.h	GDI.615		HDC		LPCSTR		int		int		LPGCP_RESULTS		DWORD	
+F	GetFontLanguageInfo	DWORD	stdcall	WINAPI	windows.h	GDI.616	only by the DLL	HDC	
+F	GetCharacterPlacement	DWORD	stdcall	WINAPI	windows.h	GDI.615	only by the DLL	HDC		LPCSTR		int		int		LPGCP_RESULTS		DWORD	
 F	GetTextFace	int	stdcall	WINAPI	windows.h	GDI.92		HDC		int		LPSTR	
 F	GetAspectRatioFilter	DWORD	stdcall	WINAPI	windows.h	GDI.353		HDC	
 F	GetAspectRatioFilterEx	BOOL	stdcall	WINAPI	windows.h	GDI.486		HDC		SIZE FAR *	
 F	GetTextMetrics	BOOL	stdcall	WINAPI	windows.h	GDI.93		HDC		TEXTMETRIC FAR *	
 F	GetOutlineTextMetrics	WORD	stdcall	WINAPI	windows.h	GDI.308		HDC		UINT		OUTLINETEXTMETRIC FAR *	
 F	EnumFontFamilies	int	stdcall	WINAPI	windows.h	GDI.330		HDC		LPCSTR		FONTENUMPROC		LPARAM	
-F	EnumFontFamiliesEx	int	stdcall	WINAPI	windows.h	GDI.613		HDC		LPLOGFONT		FONTENUMPROC		LPARAM		DWORD	
+F	EnumFontFamiliesEx	int	stdcall	WINAPI	windows.h	GDI.613	only by the DLL	HDC		LPLOGFONT		FONTENUMPROC		LPARAM		DWORD	
 F	EnumFonts	int	stdcall	WINAPI	windows.h	GDI.70		HDC		LPCSTR		OLDFONTENUMPROC		LPARAM	
 F	GetFontData	DWORD	stdcall	WINAPI	windows.h	GDI.311		HDC		DWORD		DWORD		void FAR *		DWORD	
 F	CreateScalableFontResource	BOOL	stdcall	WINAPI	windows.h	GDI.310		UINT		LPCSTR		LPCSTR		LPCSTR	
@@ -1295,8 +1295,8 @@ F	GetSystemMetrics	int	stdcall	WINAPI	windows.h	USER.179		int
 F	GetDoubleClickTime	UINT	stdcall	WINAPI	windows.h	USER.21	
 F	SetDoubleClickTime	void	stdcall	WINAPI	windows.h	USER.20		UINT	
 F	SystemParametersInfo	BOOL	stdcall	WINAPI	windows.h	USER.483		UINT		UINT		VOID FAR *		UINT	
-F	ChangeDisplaySettings	LONG	stdcall	WINAPI	windows.h	USER.620		LPDEVMODE		DWORD	
-F	EnumDisplaySettings	BOOL	stdcall	WINAPI	windows.h	USER.621		LPCSTR	lpszDeviceName	DWORD	iModeNum	LPDEVMODE	lpDevMode
+F	ChangeDisplaySettings	LONG	stdcall	WINAPI	windows.h	USER.620	only by the DLL	LPDEVMODE		DWORD	
+F	EnumDisplaySettings	BOOL	stdcall	WINAPI	windows.h	USER.621	only by the DLL	LPCSTR	lpszDeviceName	DWORD	iModeNum	LPDEVMODE	lpDevMode
 F	SetRect	void	stdcall	WINAPI	windows.h	USER.72		LPRECT		int		int		int		int	
 F	SetRectEmpty	void	stdcall	WINAPI	windows.h	USER.73		LPRECT	
 F	CopyRect	void	stdcall	WINAPI	windows.h	USER.74		LPRECT		LPCRECT	
@@ -1601,41 +1601,41 @@ F	RegisterServiceProcess	DWORD	stdcall	WINAPI	windows.h	KERNEL.491		DWORD	dwProc
 F	RegisterNetworkCapabilities	VOID	stdcall	WINAPI	windows.h			DWORD	dwBitsToSet	DWORD	dwValues
 F	lstrbscan	LPSTR	stdcall	WINAPI	winexp.h			LPSTR		LPSTR	
 F	lstrbskip	LPSTR	stdcall	WINAPI	winexp.h			LPSTR		LPSTR	
-F	OpenPathName	int	stdcall	WINAPI	winexp.h	KERNEL.75		LPSTR		int	
-F	DeletePathName	int	stdcall	WINAPI	winexp.h	KERNEL.76		LPSTR	
+F	OpenPathName	int	stdcall	WINAPI	winexp.h	KERNEL.75	only by the DLL	LPSTR		int	
+F	DeletePathName	int	stdcall	WINAPI	winexp.h	KERNEL.76	only by the DLL	LPSTR	
 F	_ldup	WORD	stdcall	WINAPI	winexp.h			int	
 F	WaitEvent	BOOL	stdcall	WINAPI	winexp.h	KERNEL.30		HANDLE	
-F	PostEvent	BOOL	stdcall	WINAPI	winexp.h	KERNEL.31		HANDLE	
+F	PostEvent	BOOL	stdcall	WINAPI	winexp.h	KERNEL.31	only by the DLL	HANDLE	
 F	KillTask	BOOL	stdcall	WINAPI	winexp.h			HANDLE	
 F	SetPrtScHook	BOOL	stdcall	WINAPI	winexp.h			FARPROC	
 F	GetPrtScHook	FARPROC	stdcall	WINAPI	winexp.h		
-F	WNetOpenJob	WORD	stdcall	WINAPI	winnet.h	USER.501		LPSTR		LPSTR		WORD		LPINT	
-F	WNetCloseJob	WORD	stdcall	WINAPI	winnet.h	USER.502		WORD		LPINT		LPSTR	
-F	WNetWriteJob	WORD	stdcall	WINAPI	winnet.h	USER.524		HANDLE		LPSTR		LPINT	
-F	WNetAbortJob	WORD	stdcall	WINAPI	winnet.h	USER.503		WORD		LPSTR	
-F	WNetHoldJob	WORD	stdcall	WINAPI	winnet.h	USER.504		LPSTR		WORD	
-F	WNetReleaseJob	WORD	stdcall	WINAPI	winnet.h	USER.505		LPSTR		WORD	
-F	WNetCancelJob	WORD	stdcall	WINAPI	winnet.h	USER.506		LPSTR		WORD	
-F	WNetSetJobCopies	WORD	stdcall	WINAPI	winnet.h	USER.507		LPSTR		WORD		WORD	
-F	WNetWatchQueue	WORD	stdcall	WINAPI	winnet.h	USER.508		HWND		LPSTR		LPSTR		WORD	
-F	WNetUnwatchQueue	WORD	stdcall	WINAPI	winnet.h	USER.509		LPSTR	
-F	WNetLockQueueData	WORD	stdcall	WINAPI	winnet.h	USER.510		LPSTR		LPSTR		LPQUEUESTRUCT FAR *	
-F	WNetUnlockQueueData	WORD	stdcall	WINAPI	winnet.h	USER.511		LPSTR	
-F	WNetRestoreConnection	WORD	stdcall	WINAPI	winnet.h	USER.523		HWND		LPSTR	
-F	WNetGetCaps	WORD	stdcall	WINAPI	winnet.h	USER.513		WORD	
-F	WNetGetUser	WORD	stdcall	WINAPI	winnet.h	USER.516		LPSTR		LPINT	
-F	WNetDeviceMode	WORD	stdcall	WINAPI	winnet.h	USER.514		HWND	
-F	WNetBrowseDialog	WORD	stdcall	WINAPI	winnet.h	USER.515		HWND		WORD		LPSTR	
-F	WNetConnectDialog	WORD	stdcall	WINAPI	winnet.h	USER.525		HWND		WORD	
-F	WNetDisconnectDialog	WORD	stdcall	WINAPI	winnet.h	USER.526		HWND		WORD	
-F	WNetConnectionDialog	WORD	stdcall	WINAPI	winnet.h	USER.527		HWND		WORD	
-F	WNetViewQueueDialog	WORD	stdcall	WINAPI	winnet.h	USER.528		HWND		LPSTR	
-F	WNetPropertyDialog	WORD	stdcall	WINAPI	winnet.h	USER.529		HWND	hwndParent	WORD	iButton	WORD	nPropSel	LPSTR	lpszName	WORD	nType
-F	WNetGetPropertyText	WORD	stdcall	WINAPI	winnet.h	USER.532		WORD	iButton	WORD	nPropSel	LPSTR	lpszName	LPSTR	lpszButtonName	WORD	cbButtonName	WORD	nType
-F	WNetGetDirectoryType	WORD	stdcall	WINAPI	winnet.h	USER.530		LPSTR		LPINT	
-F	WNetDirectoryNotify	WORD	stdcall	WINAPI	winnet.h	USER.531		HWND		LPSTR		WORD	
-F	WNetGetError	WORD	stdcall	WINAPI	winnet.h	USER.519		LPINT	
-F	WNetGetErrorText	WORD	stdcall	WINAPI	winnet.h	USER.520		WORD		LPSTR		LPINT	
+F	WNetOpenJob	WORD	stdcall	WINAPI	winnet.h	USER.501	only by the DLL	LPSTR		LPSTR		WORD		LPINT	
+F	WNetCloseJob	WORD	stdcall	WINAPI	winnet.h	USER.502	only by the DLL	WORD		LPINT		LPSTR	
+F	WNetWriteJob	WORD	stdcall	WINAPI	winnet.h	USER.524	only by the DLL	HANDLE		LPSTR		LPINT	
+F	WNetAbortJob	WORD	stdcall	WINAPI	winnet.h	USER.503	only by the DLL	WORD		LPSTR	
+F	WNetHoldJob	WORD	stdcall	WINAPI	winnet.h	USER.504	only by the DLL	LPSTR		WORD	
+F	WNetReleaseJob	WORD	stdcall	WINAPI	winnet.h	USER.505	only by the DLL	LPSTR		WORD	
+F	WNetCancelJob	WORD	stdcall	WINAPI	winnet.h	USER.506	only by the DLL	LPSTR		WORD	
+F	WNetSetJobCopies	WORD	stdcall	WINAPI	winnet.h	USER.507	only by the DLL	LPSTR		WORD		WORD	
+F	WNetWatchQueue	WORD	stdcall	WINAPI	winnet.h	USER.508	only by the DLL	HWND		LPSTR		LPSTR		WORD	
+F	WNetUnwatchQueue	WORD	stdcall	WINAPI	winnet.h	USER.509	only by the DLL	LPSTR	
+F	WNetLockQueueData	WORD	stdcall	WINAPI	winnet.h	USER.510	only by the DLL	LPSTR		LPSTR		LPQUEUESTRUCT FAR *	
+F	WNetUnlockQueueData	WORD	stdcall	WINAPI	winnet.h	USER.511	only by the DLL	LPSTR	
+F	WNetRestoreConnection	WORD	stdcall	WINAPI	winnet.h	USER.523	only by the DLL	HWND		LPSTR	
+F	WNetGetCaps	WORD	stdcall	WINAPI	winnet.h	USER.513	only by the DLL	WORD	
+F	WNetGetUser	WORD	stdcall	WINAPI	winnet.h	USER.516	only by the DLL	LPSTR		LPINT	
+F	WNetDeviceMode	WORD	stdcall	WINAPI	winnet.h	USER.514	only by the DLL	HWND	
+F	WNetBrowseDialog	WORD	stdcall	WINAPI	winnet.h	USER.515	only by the DLL	HWND		WORD		LPSTR	
+F	WNetConnectDialog	WORD	stdcall	WINAPI	winnet.h	USER.525	only by the DLL	HWND		WORD	
+F	WNetDisconnectDialog	WORD	stdcall	WINAPI	winnet.h	USER.526	only by the DLL	HWND		WORD	
+F	WNetConnectionDialog	WORD	stdcall	WINAPI	winnet.h	USER.527	only by the DLL	HWND		WORD	
+F	WNetViewQueueDialog	WORD	stdcall	WINAPI	winnet.h	USER.528	only by the DLL	HWND		LPSTR	
+F	WNetPropertyDialog	WORD	stdcall	WINAPI	winnet.h	USER.529	only by the DLL	HWND	hwndParent	WORD	iButton	WORD	nPropSel	LPSTR	lpszName	WORD	nType
+F	WNetGetPropertyText	WORD	stdcall	WINAPI	winnet.h	USER.532	only by the DLL	WORD	iButton	WORD	nPropSel	LPSTR	lpszName	LPSTR	lpszButtonName	WORD	cbButtonName	WORD	nType
+F	WNetGetDirectoryType	WORD	stdcall	WINAPI	winnet.h	USER.530	only by the DLL	LPSTR		LPINT	
+F	WNetDirectoryNotify	WORD	stdcall	WINAPI	winnet.h	USER.531	only by the DLL	HWND		LPSTR		WORD	
+F	WNetGetError	WORD	stdcall	WINAPI	winnet.h	USER.519	only by the DLL	LPINT	
+F	WNetGetErrorText	WORD	stdcall	WINAPI	winnet.h	USER.520	only by the DLL	WORD		LPSTR		LPINT	
 F	LFNFindFirst	WORD	stdcall	WINAPI	winnet.h			LPSTR		WORD		LPINT		LPINT		WORD		PFILEFINDBUF2	
 F	LFNFindNext	WORD	stdcall	WINAPI	winnet.h			HANDLE		LPINT		WORD		PFILEFINDBUF2	
 F	LFNFindClose	WORD	stdcall	WINAPI	winnet.h			HANDLE	
@@ -1774,18 +1774,18 @@ F	_wgclose	int __far	cdecl	__cdecl	graph.h			int
 F	_wggetactive	int __far	cdecl	__cdecl	graph.h		
 F	_wgopen	int __far	cdecl	__cdecl	graph.h			char __far *	
 F	_wgsetactive	int __far	cdecl	__cdecl	graph.h			int	
-F	MAPILogon	ULONG	stdcall	PASCAL	mapi.h	MAPI.209		ULONG	ulUIParam	LPSTR	lpszName	LPSTR	lpszPassword	FLAGS	flFlags	ULONG	ulReserved	LPLHANDLE	lplhSession
-F	MAPILogoff	ULONG	stdcall	PASCAL	mapi.h	MAPI.210		LHANDLE	lhSession	ULONG	ulUIParam	FLAGS	flFlags	ULONG	ulReserved
-F	MAPISendMail	ULONG	stdcall	PASCAL	mapi.h	MAPI.211		LHANDLE	lhSession	ULONG	ulUIParam	lpMapiMessage	lpMessage	FLAGS	flFlags	ULONG	ulReserved
-F	MAPISendDocuments	ULONG	stdcall	PASCAL	mapi.h	MAPI.208		ULONG	ulUIParam	LPSTR	lpszDelimChar	LPSTR	lpszFilePaths	LPSTR	lpszFileNames	ULONG	ulReserved
-F	MAPIFindNext	ULONG	stdcall	PASCAL	mapi.h	MAPI.214		LHANDLE	lhSession	ULONG	ulUIParam	LPSTR	lpszMessageType	LPSTR	lpszSeedMessageID	FLAGS	flFlags	ULONG	ulReserved	LPSTR	lpszMessageID
-F	MAPIReadMail	ULONG	stdcall	PASCAL	mapi.h	MAPI.213		LHANDLE	lhSession	ULONG	ulUIParam	LPSTR	lpszMessageID	FLAGS	flFlags	ULONG	ulReserved	lpMapiMessage FAR *	lppMessageOut
-F	MAPISaveMail	ULONG	stdcall	PASCAL	mapi.h	MAPI.212		LHANDLE	lhSession	ULONG	ulUIParam	lpMapiMessage	pMessage	FLAGS	flFlags	ULONG	ulReserved	LPSTR	lpszMessageID
-F	MAPIDeleteMail	ULONG	stdcall	PASCAL	mapi.h	MAPI.215		LHANDLE	lhSession	ULONG	ulUIParam	LPSTR	lpszMessageID	FLAGS	flFlags	ULONG	ulReserved
+F	MAPILogon	ULONG	stdcall	PASCAL	mapi.h	MAPI.209	only by the DLL	ULONG	ulUIParam	LPSTR	lpszName	LPSTR	lpszPassword	FLAGS	flFlags	ULONG	ulReserved	LPLHANDLE	lplhSession
+F	MAPILogoff	ULONG	stdcall	PASCAL	mapi.h	MAPI.210	only by the DLL	LHANDLE	lhSession	ULONG	ulUIParam	FLAGS	flFlags	ULONG	ulReserved
+F	MAPISendMail	ULONG	stdcall	PASCAL	mapi.h	MAPI.211	only by the DLL	LHANDLE	lhSession	ULONG	ulUIParam	lpMapiMessage	lpMessage	FLAGS	flFlags	ULONG	ulReserved
+F	MAPISendDocuments	ULONG	stdcall	PASCAL	mapi.h	MAPI.208	only by the DLL	ULONG	ulUIParam	LPSTR	lpszDelimChar	LPSTR	lpszFilePaths	LPSTR	lpszFileNames	ULONG	ulReserved
+F	MAPIFindNext	ULONG	stdcall	PASCAL	mapi.h	MAPI.214	only by the DLL	LHANDLE	lhSession	ULONG	ulUIParam	LPSTR	lpszMessageType	LPSTR	lpszSeedMessageID	FLAGS	flFlags	ULONG	ulReserved	LPSTR	lpszMessageID
+F	MAPIReadMail	ULONG	stdcall	PASCAL	mapi.h	MAPI.213	only by the DLL	LHANDLE	lhSession	ULONG	ulUIParam	LPSTR	lpszMessageID	FLAGS	flFlags	ULONG	ulReserved	lpMapiMessage FAR *	lppMessageOut
+F	MAPISaveMail	ULONG	stdcall	PASCAL	mapi.h	MAPI.212	only by the DLL	LHANDLE	lhSession	ULONG	ulUIParam	lpMapiMessage	pMessage	FLAGS	flFlags	ULONG	ulReserved	LPSTR	lpszMessageID
+F	MAPIDeleteMail	ULONG	stdcall	PASCAL	mapi.h	MAPI.215	only by the DLL	LHANDLE	lhSession	ULONG	ulUIParam	LPSTR	lpszMessageID	FLAGS	flFlags	ULONG	ulReserved
 F	MAPIFreeBuffer	ULONG	stdcall	PASCAL	mapi.h	MAPI.17		LPVOID	pv
-F	MAPIAddress	ULONG	stdcall	PASCAL	mapi.h	MAPI.217		LHANDLE	lhSession	ULONG	ulUIParam	LPSTR	plszCaption	ULONG	nEditFields	LPSTR	lpszLabels	ULONG	nRecips	lpMapiRecipDesc	lpRecips	FLAGS	flFlags	ULONG	ulReserved	LPULONG	lpnNewRecips	lpMapiRecipDesc FAR *	lppNewRecips
-F	MAPIDetails	ULONG	stdcall	PASCAL	mapi.h	MAPI.218		LHANDLE	lhSession	ULONG	ulUIParam	lpMapiRecipDesc	lpRecip	FLAGS	flFlags	ULONG	ulReserved
-F	MAPIResolveName	ULONG	stdcall	PASCAL	mapi.h	MAPI.219		LHANDLE	lhSession	ULONG	ulUIParam	LPSTR	lpszName	FLAGS	flFlags	ULONG	ulReserved	lpMapiRecipDesc FAR *	lppRecip
+F	MAPIAddress	ULONG	stdcall	PASCAL	mapi.h	MAPI.217	only by the DLL	LHANDLE	lhSession	ULONG	ulUIParam	LPSTR	plszCaption	ULONG	nEditFields	LPSTR	lpszLabels	ULONG	nRecips	lpMapiRecipDesc	lpRecips	FLAGS	flFlags	ULONG	ulReserved	LPULONG	lpnNewRecips	lpMapiRecipDesc FAR *	lppNewRecips
+F	MAPIDetails	ULONG	stdcall	PASCAL	mapi.h	MAPI.218	only by the DLL	LHANDLE	lhSession	ULONG	ulUIParam	lpMapiRecipDesc	lpRecip	FLAGS	flFlags	ULONG	ulReserved
+F	MAPIResolveName	ULONG	stdcall	PASCAL	mapi.h	MAPI.219	only by the DLL	LHANDLE	lhSession	ULONG	ulUIParam	LPSTR	lpszName	FLAGS	flFlags	ULONG	ulReserved	lpMapiRecipDesc FAR *	lppRecip
 F	mmsystemGetVersion	WORD	stdcall	WINAPI	mmsystem.h	MMSYSTEM.5	
 F	OutputDebugStr	void	stdcall	WINAPI	mmsystem.h	MMSYSTEM.30		LPCSTR	
 F	sndPlaySound	BOOL	stdcall	WINAPI	mmsystem.h	MMSYSTEM.2		LPCSTR	lpszSoundName	UINT	uFlags
@@ -1985,10 +1985,10 @@ F	OleStdQueryFormatMedium	HRESULT	stdcall	STDAPI	olestd.h			LPFORMATETC	lpformat
 F	SetDCToAnisotropic	int	stdcall	STDAPI	olestd.h			HDC	hDC	LPRECT	lprcPhysical	LPRECT	lprcLogical	LPRECT	lprcWindowOld	LPRECT	lprcViewportOld
 F	SetDCToDrawInHimetricRect	int	stdcall	STDAPI	olestd.h			HDC		LPRECT		LPRECT		LPRECT		LPRECT	
 F	ResetOrigDC	int	stdcall	STDAPI	olestd.h			HDC		int		LPRECT		LPRECT	
-F	XformWidthInHimetricToPixels	int	stdcall	STDAPI	olestd.h	OLE2.186		HDC		int	
-F	XformWidthInPixelsToHimetric	int	stdcall	STDAPI	olestd.h	OLE2.95		HDC		int	
-F	XformHeightInHimetricToPixels	int	stdcall	STDAPI	olestd.h	OLE2.173		HDC		int	
-F	XformHeightInPixelsToHimetric	int	stdcall	STDAPI	olestd.h	OLE2.174		HDC		int	
+F	XformWidthInHimetricToPixels	int	stdcall	STDAPI	olestd.h	OLE2.186	only by the DLL	HDC		int	
+F	XformWidthInPixelsToHimetric	int	stdcall	STDAPI	olestd.h	OLE2.95	only by the DLL	HDC		int	
+F	XformHeightInHimetricToPixels	int	stdcall	STDAPI	olestd.h	OLE2.173	only by the DLL	HDC		int	
+F	XformHeightInPixelsToHimetric	int	stdcall	STDAPI	olestd.h	OLE2.174	only by the DLL	HDC		int	
 F	XformRectInPixelsToHimetric	void	stdcall	STDAPI	olestd.h			HDC		LPRECT		LPRECT	
 F	XformRectInHimetricToPixels	void	stdcall	STDAPI	olestd.h			HDC		LPRECT		LPRECT	
 F	XformSizeInPixelsToHimetric	void	stdcall	STDAPI	olestd.h			HDC		LPSIZEL		LPSIZEL	
@@ -2028,9 +2028,9 @@ F	OleStdGetSize	ULONG	stdcall	STDAPI	olestd.h			LPVOID	pmem
 F	OleStdFreeString	void	stdcall	STDAPI	olestd.h			LPSTR	lpsz	LPMALLOC	lpMalloc
 F	OleStdCopyString	LPSTR	stdcall	STDAPI	olestd.h			LPSTR	lpszSrc	LPMALLOC	lpMalloc
 F	OleStdGetItemToken	ULONG	stdcall	STDAPI	olestd.h			LPSTR	lpszSrc	LPSTR	lpszDst	int	nMaxChars
-F	OleStdIconLabelTextOut	UINT	stdcall	STDAPI	olestd.h	OLE2.162		HDC	hDC	HFONT	hFont	int	nXStart	int	nYStart	UINT	fuOptions	RECT FAR *	lpRect	LPSTR	lpszString	UINT	cchString	int FAR *	lpDX
-F	OleStdGetAuxUserType	UINT	stdcall	STDAPI	olestd.h	OLE2.203		REFCLSID	rclsid	WORD	wAuxUserType	LPSTR	lpszAuxUserType	int	cch	HKEY	hKey
-F	OleStdGetUserTypeOfClass	UINT	stdcall	STDAPI	olestd.h	OLE2.171		REFCLSID	rclsid	LPSTR	lpszUserType	UINT	cch	HKEY	hKey
+F	OleStdIconLabelTextOut	UINT	stdcall	STDAPI	olestd.h	OLE2.162	only by the DLL	HDC	hDC	HFONT	hFont	int	nXStart	int	nYStart	UINT	fuOptions	RECT FAR *	lpRect	LPSTR	lpszString	UINT	cchString	int FAR *	lpDX
+F	OleStdGetAuxUserType	UINT	stdcall	STDAPI	olestd.h	OLE2.203	only by the DLL	REFCLSID	rclsid	WORD	wAuxUserType	LPSTR	lpszAuxUserType	int	cch	HKEY	hKey
+F	OleStdGetUserTypeOfClass	UINT	stdcall	STDAPI	olestd.h	OLE2.171	only by the DLL	REFCLSID	rclsid	LPSTR	lpszUserType	UINT	cch	HKEY	hKey
 F	OleStdGetMiscStatusOfClass	BOOL	stdcall	STDAPI	olestd.h			REFCLSID		HKEY		DWORD FAR *	
 F	OleStdGetDefaultFileFormatOfClass	CLIPFORMAT	stdcall	STDAPI	olestd.h			REFCLSID	rclsid	HKEY	hKey
 F	OleStdInitVtbl	void	stdcall	STDAPI	olestd.h			LPVOID	lpVtbl	UINT	nSizeOfVtbl

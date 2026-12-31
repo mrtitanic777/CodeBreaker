@@ -18,7 +18,7 @@ using std::string;
 using std::string_view;
 
 // The bytes an argument of this type takes on the stack.
-int bytes_of(string_view type, const sdk_structs::HeaderStructs& structures) {
+int bytes_of(string_view type, const windows_declarations::Declarations& list) {
     if (type.find('*') != string_view::npos) return 4;
     string word;
     for (const string_view w : text::split(type, ' ')) {
@@ -27,8 +27,9 @@ int bytes_of(string_view type, const sdk_structs::HeaderStructs& structures) {
     }
     for (const string_view eight : {"double", "DOUBLE", "DATE", "LONGLONG", "ULONGLONG", "DWORDLONG", "__int64", "CY", "LARGE_INTEGER", "ULARGE_INTEGER"})
         if (word == eight) return 8;
-    if (structures.pointers.find(word) != nullptr) return 4;
-    const auto* const layout = structures.structs.find(word);
+    if (const auto wide = list.wide_types.find(word); wide != list.wide_types.end()) return wide->second;
+    if (list.structures.pointers.find(word) != nullptr) return 4;
+    const auto* const layout = list.structures.structs.find(word);
     if (layout == nullptr || !layout->has_value()) return 4;
     return static_cast<int>(((*layout)->size + 3) / 4 * 4);
 }
@@ -64,10 +65,9 @@ WindowsLibraries WindowsLibraries::parse(string_view list, string_view list16) {
         if (!line.starts_with("F\t")) continue;
         const std::vector<string_view> cells = text::split(line, '\t');
         if (cells.size() < 7 || cells[6].empty()) continue;
-        const prototypes::Prototype* const p = read.functions.find(string(cells[1]));
-        if (p == nullptr) continue;
-        ImportedFunction f{string(cells[1]), 0, p->convention != "cdecl"};
-        for (const prototypes::Parameter& a : p->parameters) f.argument_bytes += a.type == "..." ? 0 : bytes_of(a.type, read.structures);
+        // (the line's own parameters: two DLLs may have a function of one name, each with its own)
+        ImportedFunction f{string(cells[1]), 0, cells[3] != "cdecl"};
+        for (std::size_t type = 8; type < cells.size(); type += 2) f.argument_bytes += cells[type] == "..." ? 0 : bytes_of(cells[type], read);
         out.by_dll_[text::lower(cells[6])].push_back(std::move(f));
     }
     for (auto& [dll, functions] : out.by_dll_) {
