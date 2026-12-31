@@ -143,6 +143,8 @@ struct World16 {
     std::vector<std::map<std::string, std::string>> link_gated;      // what each link was told to leave to the original
     std::vector<std::vector<std::string>> gated_names;              // what each gate run was asked
     std::set<std::string> divergent;                                // the functions the gate finds different
+    std::set<std::string> checker_fails;                            // the functions the gate cannot run
+    std::set<std::string> no_answer;                                // the functions the gate says nothing about
     std::map<std::string, std::string> overflow_once;               // the first link says these overflow
     std::map<std::string, std::string> contract_says;               // the contract check finds these
     bool contract_throws = false, no_image = false;
@@ -179,7 +181,10 @@ struct World16 {
             CB_CHECK(std::filesystem::is_directory(folder));
             CB_CHECK(tables.get("wide") != nullptr);
             std::vector<GateAnswer> out;
-            for (const std::string& n : names) out.push_back({n, divergent.contains(n) ? store::Verdict::Divergent : store::Verdict::Equivalent, divergent.contains(n) ? "it returns 1, the original 0" : ""});
+            for (const std::string& n : names)
+                if (no_answer.contains(n)) continue;
+                else if (checker_fails.contains(n)) out.push_back({n, store::Verdict::Inconclusive, "the checker failed: it fell over"});
+                else out.push_back({n, divergent.contains(n) ? store::Verdict::Divergent : store::Verdict::Equivalent, divergent.contains(n) ? "it returns 1, the original 0" : ""});
             return out;
         };
         config.stages.contract = [this](const std::filesystem::path&, const std::filesystem::path&, const std::filesystem::path& image, const std::vector<std::string>&) {
@@ -492,6 +497,33 @@ CB_TEST("engine.win16.a_contract_check_that_cannot_be_made_is_a_note_and_a_gate_
     const auto db = v.db();
     v.win16->build(v.binary);
     CB_CHECK(db->row("function.gate", "1:0000").has_value());
+});
+
+// A function without a verdict has no row. The module's next build must ask the gate for it, not end because a verdict is only made in a build.
+CB_TEST("engine.win16.a_function_the_gate_could_not_run_is_gated_again_by_the_next_build", [] {
+    for (const bool silent : {false, true}) {
+        World16 w(small_module());
+        (silent ? w.no_answer : w.checker_fails) = {"f1"};
+        const Built16 b = w.win16->build(w.binary);
+        CB_CHECK_EQ(w.gates, 1);
+        CB_CHECK(!b.gated.contains("f1"));
+        CB_CHECK_EQ(b.report, silent ? "linked: 3 functions" : "linked: 3 functions; gate: 1 functions (the checker failed: it fell over)");
+        CB_CHECK(!w.db()->row("function.gate", "1:0040").has_value());
+        // the gate works again: only that function is asked, and what it finds counts
+        w.no_answer.clear();
+        w.checker_fails.clear();
+        w.divergent = {"f1"};
+        const Built16 again = w.win16->build(w.binary);
+        CB_CHECK_EQ(w.gates, 2);
+        CB_CHECK(w.gated_names.back() == (std::vector<std::string>{"f1"}));
+        CB_CHECK_EQ(again.gated.at("f1"), "it returns 1, the original 0");
+        CB_CHECK(w.db()->row("function.gate", "1:0040").has_value());
+        // every verdict is kept now: nothing is made again
+        const int links = w.links;
+        w.win16->build(w.binary);
+        CB_CHECK_EQ(w.links, links);
+        CB_CHECK_EQ(w.gates, 2);
+    }
 });
 
 CB_TEST("engine.win16.a_resident_overflow_links_again_with_the_functions_gated", [] {
