@@ -7,8 +7,8 @@
 //     NAME.options     words for the compiler, one a line
 //     NAME.words       the program's arguments, one a line
 //     NAME.models      memory models, one a line: the program is for 16 bits, and is made and run once in each of them
-// A program without NAME.expected is only built. Windows has no DOS any more, so 16-bit programs run in CodeBreaker's emulator, cb_run16 (a target of the build of its own):
-// the one --run16 names, or the one beside codebreaker.exe. Without it they are only built, and the last line says how many were not run.
+// A program without NAME.expected is only built. Windows has no DOS any more, so 16-bit programs run in CodeBreaker's emulator, cb_run16:
+// the one --run16 names, or the one beside codebreaker.exe, where the build puts it.
 // --target takes only the programs for that one.
 // The toolchains on this computer stay where they are. The run is told of an empty folder for each of them.
 'use strict';
@@ -40,7 +40,7 @@ const start = (file, given, where) => spawnSync(file, given, { cwd: where, env: 
 const plain = text => text.replace(/\r\n/g, '\n');
 const lines = file => fs.existsSync(file) ? plain(fs.readFileSync(file, 'latin1')).split('\n').filter(Boolean) : [];
 
-let good = 0, bad = 0, waiting = 0;
+let good = 0, bad = 0;
 for (const file of fs.readdirSync(folder).filter(f => /\.(c|cpp)$/i.test(f)).sort()) {
     const name = file.replace(/\.\w+$/, ''), beside = kind => path.join(folder, name + kind);
     const models = lines(beside('.models')), its_target = models.length ? 'i86' : 'i386';
@@ -55,9 +55,8 @@ for (const file of fs.readdirSync(folder).filter(f => /\.(c|cpp)$/i.test(f)).sor
         const exe = path.join(where, name + '.exe');
         let fault = '', done = 'built';
         if (made.status !== 0 || !fs.existsSync(exe)) fault = `not built (exit ${made.status})\n${made.stdout ?? ''}${made.stderr ?? ''}${made.error ?? ''}`;
-        const runs = its_target === 'i386' || fs.existsSync(emulator);
-        if (!fault && fs.existsSync(beside('.expected')) && !runs) ++waiting;
-        else if (!fault && fs.existsSync(beside('.expected'))) {
+        if (!fault && its_target === 'i86' && !fs.existsSync(emulator)) fault = `cannot be run: there is no ${emulator}`;
+        if (!fault && fs.existsSync(beside('.expected'))) {
             const given = lines(beside('.words'));
             const ran = its_target === 'i386' ? start(exe, given, where) : start(emulator, [exe, where, ...given], where);
             const got = `${plain(ran.stdout ?? '')}${its_target === 'i386' ? '' : plain(ran.stderr ?? '')}exit ${ran.status}\n`, wanted = plain(fs.readFileSync(beside('.expected'), 'latin1'));
@@ -70,5 +69,5 @@ for (const file of fs.readdirSync(folder).filter(f => /\.(c|cpp)$/i.test(f)).sor
 }
 if (keep) console.log(place);
 else fs.rmSync(place, { recursive: true, force: true });
-console.log(`${good} good, ${bad} not${waiting ? `, ${waiting} built but not run: no cb_run16` : ''}`);
+console.log(`${good} good, ${bad} not`);
 process.exit(bad || !good ? 1 : 0);
