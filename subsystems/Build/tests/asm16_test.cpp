@@ -674,6 +674,29 @@ CB_TEST("build.asm16.a_pointer_to_a_text_beside_the_code_is_told_and_then_named"
     CB_CHECK(has(f.text().value_or(""), "public _at_12"));
 });
 
+// A frame for what follows the functions alone, all of them rebuilt from C (SETUPX's 30:0A6E, five bytes that no name is known for): it stays at its place as bytes, and
+// the functions' places are filler.
+CB_TEST("build.asm16.a_whole_segment_kept_for_what_follows_its_functions_alone", [] {
+    const Bytes code{0x33, 0xC0, 0xCB, 0x90, 0xB8, 0xF2, 0x03, 0x99, 0xCB, 0x90, 0x33, 0xC0, 0xCB, 0x90};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 14;
+    r.whole = true;
+    r.publics = {{4, "codebreaker_rest_1"}};
+    r.data_places = {4};
+    r.holes = {{0, 4, "_first"}, {10, 14, "_second"}};
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    const std::string text = f.text().value_or("");
+    CB_CHECK(has(text, "public codebreaker_rest_1"));
+    CB_CHECK(has(text, "codebreaker_rest_1:\n        db   0B8h, 0F2h, 003h, 099h, 0CBh, 090h"));
+    CB_CHECK(!has(text, "033h, 0C0h, 0CBh"));
+    CB_CHECK(!has(text, "xor "));
+});
+
 // A call in bytes not followed as code, behind bytes that are no instruction (SYSDETMG's 4:0EE2, after a table of its strings' addresses): still
 // written by the name of the function it enters, which is rebuilt from C and placed elsewhere.
 CB_TEST("build.asm16.a_call_behind_bytes_that_are_no_code_names_the_function_rebuilt_from_c", [] {

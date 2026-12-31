@@ -276,6 +276,15 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         if (info == segs.end() || info->second.is_data()) continue;
         if (std::any_of(offsets.begin(), offsets.end(), [&](std::uint32_t o) { return job.forced.contains(at.at(Place{seg, o})); })) whole.insert(seg);
     }
+    // Code or data after a function's end that no name is known for (Origin::rest) stays in the frame of its segment. A segment whose functions are all C has a
+    // frame for that alone: where it cannot be written, the first function with such a rest is kept as its instructions, and the frame with it.
+    std::map<std::uint32_t, std::string> rests;   // a segment -> its first function with a rest
+    for (const auto& [place, name] : at) {
+        const auto info = segs.find(place.seg);
+        if (whole.contains(place.seg) || info == segs.end() || info->second.is_data() || !publics.contains(name) || !stems.contains(name)) continue;
+        if (const auto o = b.origins.find(name); o != b.origins.end() && o->second.rest > place.off) rests.emplace(place.seg, name);
+    }
+    for (const auto& [seg, name] : rests) whole.insert(seg);
     platforms::DecoderSet main_decoders;
     for (const auto& [seg, offsets] : starts) {
         const std::uint32_t first = offsets[0];
@@ -320,6 +329,11 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
     }
     std::map<std::string, std::string> waiting;   // (a function whose run waits for a place to be given a label -> what it waits for: why, when that never comes)
     std::set<Place> pointed;   // (of the entries, the ones only a pointer names: data, or code nothing follows)
+    // (the run of a frame that is there for a rest alone: its one name only says which)
+    const auto for_rest = [&](const std::vector<std::string>& run) {
+        const auto r = rests.find(where.at(run[0]).seg);
+        return run.size() == 1 && r != rests.end() && r->second == run[0] && !forced.contains(run[0]) && !b.rejected.contains(run[0]);
+    };
     for (int pass = 0; pass < 40; ++pass) {   // (each pass may find a place entered mid-run: its run is written again)
         std::vector<std::vector<std::string>> runs;
         for (std::uint32_t seg : whole) {   // one frame per such segment
@@ -328,6 +342,8 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
                 const std::string& n = at.at(Place{seg, o});
                 if (publics.contains(n) && (forced.contains(n) || b.rejected.contains(n))) mine.push_back(n);
             }
+            if (mine.empty())
+                if (const auto r = rests.find(seg); r != rests.end()) mine.push_back(r->second);
             if (!mine.empty()) runs.push_back(std::move(mine));
         }
         for (const auto& [seg, offsets] : starts) {
@@ -363,13 +379,14 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
             const auto info = segs.find(seg);
             std::uint32_t end = later != offsets.end() ? *later : (info != segs.end() ? info->second.length : last);
             std::vector<asm16::Hole> holes;
+            const bool rest_alone = for_rest(run);
             if (whole.contains(seg)) {
                 off = 0;
                 end = segs.at(seg).length;
                 const std::set<std::string> names(run.begin(), run.end());
                 for (std::size_t k = 0; k < offsets.size(); ++k) {
                     const std::string& n = at.at(Place{seg, offsets[k]});
-                    if (names.contains(n)) continue;
+                    if (names.contains(n) && !rest_alone) continue;
                     std::uint32_t hi = k + 1 < offsets.size() ? offsets[k + 1] : end;
                     // (its own place ends where what is not its own begins -- Origin::rest: that stays, as its bytes, where it was)
                     if (const auto o = b.origins.find(n); o != b.origins.end() && o->second.rest > offsets[k] && o->second.rest < hi) hi = static_cast<std::uint32_t>(o->second.rest);
@@ -377,7 +394,13 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
                 }
             }
             asm16::Request request{.seg = static_cast<std::uint16_t>(seg), .start = off, .end = end};
-            for (const std::string& n : run) request.publics.push_back({where.at(n).off, publics.at(n).symbol});
+            if (rest_alone) {
+                const std::uint32_t rest = static_cast<std::uint32_t>(b.origins.find(run[0])->second.rest);
+                request.publics.push_back({rest, std::format("codebreaker_rest_{}", seg)});
+                request.data_places.push_back(rest);
+            } else {
+                for (const std::string& n : run) request.publics.push_back({where.at(n).off, publics.at(n).symbol});
+            }
             for (const auto& [place, symbol] : entries) {
                 if (place.seg == seg && off <= place.off && place.off < end) {
                     request.publics.push_back({place.off, symbol});
@@ -441,6 +464,10 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
                 }
             }
             const std::string why = !f.text() ? f.why() : piece->assembled.value_or("");
+            if (!why.empty() && for_rest(run)) {
+                joined.insert(run[0]);
+                continue;
+            }
             Done d;
             d.run = run;
             d.refused = !why.empty();
@@ -487,8 +514,13 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         for (const std::string& name : joined) {
             if (const auto origin = b.origins.find(name); origin != b.origins.end()) {
                 origin->second.language = decompile::origin::Language::Assembly;
-                origin->second.evidence.push_back("entered in its middle from assembly beside it");
+                const auto r = rests.find(where.at(name).seg);
+                const bool rest = r != rests.end() && r->second == name && !done.contains(run_key({name}));
+                origin->second.evidence.push_back(rest ? "what follows its end is no function known, and no frame of its segment could be written for that alone"
+                                                       : "entered in its middle from assembly beside it");
             }
+            // (its segment's frame has a function in it from now on: the one for the rest alone is written again)
+            if (const auto r = rests.find(where.at(name).seg); r != rests.end() && for_rest({r->second})) done.erase(run_key({r->second}));
         }
         forced.insert(joined.begin(), joined.end());
     }
@@ -499,7 +531,8 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         const std::vector<std::string>& run = result.run;
         if (result.refused) continue;
         if (std::any_of(run.begin(), run.end(), [&](const std::string& n) { return claimed.contains(n); })) continue;
-        if (std::any_of(run.begin(), run.end(), [&](const std::string& n) { return !forced.contains(n) && !b.rejected.contains(n); })) continue;
+        const bool rest_alone = for_rest(run);
+        if (!rest_alone && std::any_of(run.begin(), run.end(), [&](const std::string& n) { return !forced.contains(n) && !b.rejected.contains(n); })) continue;
         claimed.insert(run.begin(), run.end());
         const std::uint32_t seg = where.at(run[0]).seg;
         std::optional<std::vector<std::string>> placed;
@@ -512,7 +545,8 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
             }
             b.lead_ins.insert(b.lead_ins.end(), placed->begin(), placed->end());   // first into its segment, in order
         }
-        for (const std::string& name : run) note_assembled(b, name, stems, whole.contains(seg) ? (*placed)[0] : result.stem);
+        if (!rest_alone)
+            for (const std::string& name : run) note_assembled(b, name, stems, whole.contains(seg) ? (*placed)[0] : result.stem);
         for (const auto& [symbol, import] : result.piece->f->imports()) out[symbol.substr(1)] = import;
         for (const asm16::StaysNumber& n : result.piece->f->numbers_left()) b.kept_numbers.push_back({std::format("{}:{:04x} to {}:{:04x}", seg, n.at, n.segment, n.offset), n.symbol, n.segment, n.offset});
     }
