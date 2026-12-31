@@ -145,6 +145,7 @@ std::set<std::string> library_routines32_missing(std::span<const Bytes> objects,
     for (const Bytes& object : objects) {
         auto [publics, externals] = formats::omf::names_of(object);
         held.merge(publics);
+        for (const auto& [name, communal] : formats::omf::read(object).communals) held.insert(name);   // (`int log;` is the program's own, too)
         wanted.merge(externals);
     }
     constexpr std::string_view kImport = "import '";

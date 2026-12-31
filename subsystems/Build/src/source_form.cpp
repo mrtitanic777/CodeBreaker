@@ -84,6 +84,9 @@ constexpr std::string_view sf_kMakefileHead =
     "# The C pieces are the functions written in C; the asm pieces are those written in assembly, each with its reason as its first\n"
     "# lines; data.c is the module's data. stub.exe is the original's DOS part, carried as it is.\n"
     "\n"
+    "# (`codebreaker compile` with OpenWatcom's compiler, which the build used)\n"
+    "%CB_OWN_FRONT = 0\n"
+    "\n"
     ".ERASE\n"
     ".EXTENSIONS:\n"
     "\n";

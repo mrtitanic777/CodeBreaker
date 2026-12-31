@@ -228,13 +228,12 @@ std::string microsoft_object(const stdfs::path& microsoft, const stdfs::path& fo
     spec.env_remove = sys::environment_names();   // (a long environment stops it)
     spec.env = {{"PATH", fs::to_text(root / "BIN")}, {"INCLUDE", fs::to_text(root / "INCLUDE")}, {"TMP", "."}, {"TEMP", "."},
                 {"SystemRoot", env::get("SystemRoot").value_or("C:\\Windows")}};
-    spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::minutes(2);
     const process::ProcessResult ran = process::run(spec);
     if (ran.ok() && stdfs::is_regular_file(folder / "O.OBJ")) return {};
-    // (the compiler names the source on a line of its own, whatever comes of it)
+    // (the compiler names the source on a line of its own, whatever comes of it; what its second pass says is lost when both outputs are one)
     std::string said;
-    for (const std::string& all = text::from_latin1(ran.out); const std::string_view line : text::lines(all))
+    for (const std::string all = text::from_latin1(ran.out) + "\n" + text::from_latin1(ran.err); const std::string_view line : text::lines(all))
         if (!text::iequals(text::trim(line), source_name)) said += std::string(line) + "\n";
     return ran.timed_out ? "timed out" + (text::trim(said).empty() ? std::string() : ": " + first_error(said)) : first_error(said, ran.exit_code);
 }

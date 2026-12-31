@@ -13,6 +13,8 @@
 #include <thread>
 #include <vector>
 
+#include "build/own_front.hpp"
+#include "build/own_tools.hpp"
 #include "build/tool_folder_scope.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
@@ -87,12 +89,21 @@ struct Compiled {
 };
 
 Compiled compile_in(const stdfs::path& folder) {
-    const x86cc::Run r = x86cc::compile(x86cc::Target::i386, {"-zq", "-s", "-bt=nt", "-fo=t.obj", "t.c"}, folder);
-    return {r.exit_code, r.err};
+    const ToolOutcome r = own_front::compile_as_cl(Processor::i386, {"/c", "/NF", "/Zl", "/Ox", "t.c"}, folder);
+    return {r.exit_code, r.out};
+}
+
+// A file of a 16-bit program with far code and data, its code in `segment` (none: the segment has the file's name).
+void compile_large(const stdfs::path& folder, const std::string& name, const std::string& segment = "") {
+    std::vector<std::string> arguments = {"/c", "/NF", "/Zl", "/AL", "/Oxs", "/Gs"};
+    if (!segment.empty()) arguments.push_back("/NT" + segment);
+    arguments.push_back(name + ".c");
+    const ToolOutcome r = own_front::compile_as_cl(Processor::i86, arguments, folder);
+    CB_CHECK_EQ(std::to_string(r.exit_code) + r.out, "0" + name + ".c\n");
 }
 
 CB_TEST("build.tool_folder.compiles_in_two_folders_on_two_threads_leave_the_working_folder_alone", [] {
-    if (!x86cc::available()) return;
+    if (!own_tools::available()) return;
     const stdfs::path one = fresh("cc-one");
     const stdfs::path two = fresh("cc-two");
     fs::write_text(one / "t.c", "int f(int a) { return a + 1; }\n");
@@ -131,16 +142,14 @@ CB_TEST("build.tool_folder.compiles_in_two_folders_on_two_threads_leave_the_work
 
 // GDI's four segments of 32-bit code: Windows' loader makes a 32-bit descriptor for a segment whose flags hold 2000h.
 CB_TEST("build.tool_folder.a_segment_of_32_bit_code_is_marked_so_in_a_windows_module", [] {
-    if (!x86cc::available() || !x86link::available()) return;
+    if (!own_tools::available() || !x86link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("ln-use32");
     for (const char* n : {"1", "2"}) {
         fs::write_text(folder / (std::string("f") + n + ".c"), std::format("int __far f{}(int a) {{ return a + {}; }}\n", n, n));
-        const x86cc::Run r = x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", std::format("-nt=CODE{}", n),
-                                                                 std::format("-fo=f{}.obj", n), std::format("f{}.c", n)}, folder);
-        CB_CHECK_EQ(r.exit_code, 0);
+        compile_large(folder, std::string("f") + n, std::string("CODE") + n);
     }
-    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, packcode=1, start=f1_\nfile f1.obj\nfile f2.obj\n"
+    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, packcode=1, start=_f1\nfile f1.obj\nfile f2.obj\n"
                                      "segment 'CODE1' preload moveable discardable\nsegment 'CODE2' preload moveable discardable use32\n");
     const auto linked = x86link::link({"@t.lnk"}, folder, {});
     CB_CHECK_EQ(linked.exit_code, 0);
@@ -154,13 +163,13 @@ CB_TEST("build.tool_folder.a_segment_of_32_bit_code_is_marked_so_in_a_windows_mo
 
 // As Microsoft's linker does it: one record for each function called, however often, and the places in a chain.
 CB_TEST("build.tool_folder.the_calls_of_one_imported_function_are_one_relocation", [] {
-    if (!x86cc::available() || !x86link::available()) return;
+    if (!own_tools::available() || !x86link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("ln-chain");
     fs::write_text(folder / "t.c", "extern int __far __pascal ONE(int);\nextern int __far __pascal TWO(int);\nextern int __far __pascal NAMED(int);\n"
                                    "int __far f(int a) { return ONE(1) + TWO(2) + ONE(a) + NAMED(3) + ONE(4) + NAMED(a); }\n");
-    CB_CHECK_EQ(x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", "-fo=t.obj", "t.c"}, folder).exit_code, 0);
-    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, start=f_, selectorfixups\nfile t.obj\n"
+    compile_large(folder, "t");
+    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, start=_f, selectorfixups\nfile t.obj\n"
                                      "import ONE KERNEL.1\nimport TWO KERNEL.2\nimport NAMED KERNEL.NAMED\n");
     CB_CHECK_EQ(x86link::link({"@t.lnk"}, folder, {}).exit_code, 0);
     const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
@@ -182,14 +191,13 @@ CB_TEST("build.tool_folder.the_calls_of_one_imported_function_are_one_relocation
 
 // The same for the module's own functions, called through the entry table (LZEXPAND's far calls) and by name of a segment.
 CB_TEST("build.tool_folder.the_calls_of_one_function_in_a_movable_segment_are_one_relocation", [] {
-    if (!x86cc::available() || !x86link::available()) return;
+    if (!own_tools::available() || !x86link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("ln-chain-own");
     fs::write_text(folder / "t.c", "int __far two(int a) { return a + 2; }\nint __far three(int a) { return a + 3; }\n");
     fs::write_text(folder / "u.c", "extern int __far two(int);\nextern int __far three(int);\nint __far f(int a) { return two(1) + three(2) + two(a) + two(3); }\n");
-    for (const char* name : {"t", "u"})
-        CB_CHECK_EQ(x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", std::format("-nt={}_text", name), std::format("-fo={}.obj", name), std::format("{}.c", name)}, folder).exit_code, 0);
-    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, start=f_, packcode=1\nsegment type code moveable\nfile t.obj\nfile u.obj\n");
+    for (const std::string name : {"t", "u"}) compile_large(folder, name, name + "_text");
+    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, start=_f, packcode=1\nsegment type code moveable\nfile t.obj\nfile u.obj\n");
     CB_CHECK_EQ(x86link::link({"@t.lnk"}, folder, {}).exit_code, 0);
     const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
     std::map<std::uint32_t, std::size_t> calls;   // {the function's offset in the first segment: the places that call it}
@@ -214,7 +222,7 @@ CB_TEST("build.tool_folder.the_calls_of_one_function_in_a_movable_segment_are_on
 // A far call within one segment becomes a near one, unless the near one would reach its target only across the end of the 64 KB: QEMU without a
 // hypervisor pushes a wrong return address there, and the Setup of Windows 95 stopped in SYSDETMG.
 CB_TEST("build.tool_folder.a_call_across_the_end_of_the_segment_stays_far", [] {
-    if (!x86cc::available() || !x86link::available()) return;
+    if (!own_tools::available() || !x86link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("ln-wrap");
     const std::vector<std::pair<std::string, std::string>> sources = {
@@ -222,11 +230,10 @@ CB_TEST("build.tool_folder.a_call_across_the_end_of_the_segment_stays_far", [] {
         {"pad", "char __based(__segname(\"_CODE\")) pad[60000] = {1};\n"},
         {"near", "int __far beside(int a) { return a + 2; }\n"},
         {"last", "extern int __far first(int); extern int __far beside(int);\nint __far last(int a) { return first(a) ^ beside(a); }\n"}};
-    std::string script = "format windows dll\nname t.dll\noption quiet, nodefaultlibs, map, packcode=0, start=first_\n";
+    std::string script = "format windows dll\nname t.dll\noption quiet, nodefaultlibs, map, packcode=0, start=_first\n";
     for (const auto& [name, text] : sources) {
         fs::write_text(folder / (name + ".c"), text);
-        CB_CHECK_EQ(x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", "-nt=CODE1", "-fo=" + name + ".obj", name + ".c"},
-                                   folder).exit_code, 0);
+        compile_large(folder, name, "CODE1");
         script += "file " + name + ".obj\n";
     }
     fs::write_text(folder / "t.lnk", script);
@@ -247,19 +254,19 @@ CB_TEST("build.tool_folder.a_call_across_the_end_of_the_segment_stays_far", [] {
 // Of two far calls in a row that become near ones the linker writes over the NOP between them; the last call of another segment, at an offset that happens to
 // fit, has left no NOP before this one. (PROGMAN's MOVEITEMDLGPROC lost the `push di` before a call)
 CB_TEST("build.tool_folder.a_near_call_made_of_a_far_one_leaves_the_instruction_before_it", [] {
-    if (!x86cc::available() || !x86link::available()) return;
+    if (!own_tools::available() || !x86link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("ln-row");
     const auto compile = [&](const std::string& name, const std::string& segment, const std::string& text) {
         fs::write_text(folder / (name + ".c"), text);
-        CB_CHECK_EQ(x86cc::compile(x86cc::Target::i86, {"-zq", "-s", "-ml", "-bt=windows", "-zl", "-nt=" + segment, "-fo=" + name + ".obj", name + ".c"}, folder).exit_code, 0);
+        compile_large(folder, name, segment);
     };
     compile("one", "ONE", "int __far one(int a) { return a + 1; }\n");
     compile("room", "ONE", "char __based(__segname(\"_CODE\")) room[40] = {1};\n");
     compile("asks", "ONE", "extern int __far one(int);\nint __far asks(int a) { return one(a) + 1; }\n");
     compile("two", "TWO", "int __far __pascal two(int a) { return a + 2; }\n");
-    compile("gives", "TWO", "extern int __far __pascal two(int);\nint __far gives(int a) { return two(a) + 1; }\n");
-    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, map, packcode=0, start=one_\n"
+    compile("gives", "TWO", "extern int __far __pascal two(int);\nint __far gives(int a) { return two(-a) + 1; }\n");   // (-a: the call is at an odd address)
+    fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, map, packcode=0, start=_one\n"
                                      "file one.obj\nfile room.obj\nfile asks.obj\nfile two.obj\nfile pad.obj\nfile gives.obj\n");
     std::size_t near_calls = 0;
     for (int bytes = 1; bytes <= 48; ++bytes) {   // (at one of them the second call is 5 bytes past the first's offset)
@@ -278,6 +285,7 @@ CB_TEST("build.tool_folder.a_near_call_made_of_a_far_one_leaves_the_instruction_
 
 // The compilers and the linker make the same bytes on every system: these were made on Windows. (An edit to them that changes what they
 // make changes these too, on every system alike.)
+// (Goes with OpenWatcom's compilers: of ours the lists of agreements say the same on every system, compiler_compare.what_agreed_...)
 CB_TEST("build.tool_folder.the_same_source_makes_the_same_program_on_every_system", [] {
     if (!x86cc::available() || !x86link::available()) return;
     std::error_code ec;
@@ -307,7 +315,7 @@ CB_TEST("build.tool_folder.the_same_source_makes_the_same_program_on_every_syste
 });
 
 CB_TEST("build.tool_folder.links_in_two_folders_on_two_threads_leave_the_working_folder_alone", [] {
-    if (!x86cc::available() || !x86link::available()) return;
+    if (!own_tools::available() || !x86link::available()) return;
     std::error_code ec;
     const stdfs::path watcom = tools::in_toolchains("openwatcom/rel").value_or(testing::data_path("../toolchains/openwatcom/rel"));
     if (!stdfs::is_regular_file(watcom / "binnt64" / "wlink.lnk", ec)) {

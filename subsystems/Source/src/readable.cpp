@@ -494,6 +494,14 @@ bool is_c_keyword(const std::string& name) {
     return keywords.contains(name);
 }
 
+// Parameter names of Windows' functions that are a macro in a header a program may include: min and max in windows.h and stdlib.h, SearchPath in
+// windows.h, y1 in math.h, index in the assembler headers of other processors. A variable of that name would be replaced where it stands.
+bool is_macro(const std::string& name) {
+    static const std::set<std::string, std::less<>> macros = {"SearchPath", "cbDisplayName", "config", "context", "count", "exception", "fBackground", "fp",
+                                                              "index", "j1", "max", "min", "sc", "v1", "y1", "yn"};
+    return macros.contains(name);
+}
+
 // What a placeholder is assigned: the texts after `var =` up to the ';' (not `==`, not a member `x.var`).
 std::vector<std::string> assignments_of(std::string_view text, std::string_view var) {
     const Regex re(std::format(R"((?<![\w.>]){}\s*=(?!=)\s*([^;]+);)", var));
@@ -553,11 +561,11 @@ std::map<std::string, std::string> local_names(const Sdk& sdk, std::string_view 
     std::set<std::string> used;
     const std::vector<Word> words = words_of(text);
     for (const Word& w : words) used.emplace(w.text);
-    // var -> the parameter names it is passed as; a header writes hDC and another hdc, which is one name
+    // var -> the parameter names it is passed as, and how often as each; a header writes hDC and another hdc, which is one name
     struct WithoutCase {
         bool operator()(const std::string& a, const std::string& b) const { return text::lower(a) < text::lower(b); }
     };
-    std::map<std::string, std::set<std::string, WithoutCase>> as_param;
+    std::map<std::string, std::map<std::string, std::size_t, WithoutCase>> as_param;
     const std::size_t body = text.find('{');
     for (const Call& call : calls(text)) {
         if (body != std::string_view::npos && call.start < body) continue;   // the function's own head
@@ -571,9 +579,32 @@ std::map<std::string, std::string> local_names(const Sdk& sdk, std::string_view 
             const auto m = bare_name_form().search(text::trim(call.args[k]));
             if (!m) continue;
             const std::string var(m->group(1));
-            if (placeholder_form().full_match(var) && k < parameters->size() && !(*parameters)[k].name.empty()) as_param[var].insert((*parameters)[k].name);
+            if (placeholder_form().full_match(var) && k < parameters->size() && !(*parameters)[k].name.empty()) ++as_param[var][(*parameters)[k].name];
         }
     }
+    // The one name a variable is passed as; of several, the one more calls use than any other, but only where the variable holds one value
+    // all along: then each of the names is true of it. ("" for none)
+    const auto usual_name = [](const auto& passed, bool is_one_value) {
+        if (passed.size() > 1 && !is_one_value) return std::string();
+        std::size_t most = 0;
+        std::string name;
+        for (const auto& [candidate, calls_with_it] : passed) {
+            if (calls_with_it == most) name.clear();
+            if (calls_with_it <= most) continue;
+            most = calls_with_it;
+            name = candidate;
+        }
+        return name;
+    };
+    // A parameter has a value from the start; what has its address taken may get another anywhere.
+    std::set<std::string_view> in_head, addressed;
+    for (const Word& w : words) {
+        if (body != std::string_view::npos && w.at < body) in_head.insert(w.text);
+        if (w.at > 0 && text[w.at - 1] == '&') addressed.insert(w.text);
+    }
+    const auto holds_one_value = [&](const std::string& var, std::size_t assignments) {
+        return !addressed.contains(var) && assignments + (in_head.contains(var) ? 1 : 0) <= 1;
+    };
     std::map<std::string, std::string> names;
     std::set<std::string> taken;   // the names given: wanted in names.values()
     std::set<std::string> vars;
@@ -591,7 +622,7 @@ std::map<std::string, std::string> local_names(const Sdk& sdk, std::string_view 
         }
         if (wanted.empty()) {
             const auto param = as_param.find(var);
-            if (param != as_param.end() && param->second.size() == 1) wanted = *param->second.begin();
+            if (param != as_param.end()) wanted = usual_name(param->second, holds_one_value(var, given.size()));
         }
         if (wanted.empty()) {
             const Regex counted(std::format(R"(\b{0}\s*=\s*{0}\s*\+\s*1\s*[;)])", var));
@@ -601,7 +632,7 @@ std::map<std::string, std::string> local_names(const Sdk& sdk, std::string_view 
         if (wanted.empty()) continue;
         const std::string base = wanted;
         int n = 2;
-        while (used.contains(wanted) || taken.contains(wanted) || (is_c_keyword(wanted) && wanted != "i" && wanted != "j" && wanted != "k")) {
+        while (used.contains(wanted) || taken.contains(wanted) || is_macro(wanted) || (is_c_keyword(wanted) && wanted != "i" && wanted != "j" && wanted != "k")) {
             if (base == "i" && (wanted == "i" || wanted == "j")) {
                 wanted = wanted == "i" ? "j" : "k";
                 continue;

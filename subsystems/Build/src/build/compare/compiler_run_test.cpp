@@ -15,6 +15,35 @@
 
 namespace run = cb::build::compare;
 
+namespace {
+
+run::RecordedResults& recorded() {
+    static run::RecordedResults right(cb::testing::data_path("build/testdata/compiler_results.txt"));
+    return right;
+}
+
+// `count` random programs from `first` on, each with all the switches: what they give is what is recorded, and nearly all have a record.
+void give_what_is_recorded(std::uint32_t first, std::uint32_t count, const std::vector<std::string>& switches) {
+    std::atomic<std::size_t> judged = 0;
+    std::vector<std::string> wrong;
+    std::mutex adding;
+    cb::parallel::ThreadPool pool(4);
+    cb::parallel::parallel_for(pool, count * switches.size(), [&](std::size_t i) {
+        const std::string& used = switches[i % switches.size()];
+        const auto seed = static_cast<std::uint32_t>(first + i / switches.size());
+        const run::Verdict v = run::difference_recorded(run::random_program(seed, cb::toolchain::has_own_stack_segment(used)), used, recorded());
+        if (v.not_judged.empty()) ++judged;
+        if (v.differs.empty()) return;
+        const std::lock_guard lock(adding);
+        wrong.push_back(used + ", seed " + std::to_string(seed) + ":\n" + v.differs);
+    });
+    for (const std::string& w : wrong) std::cout << "  " << w;
+    CB_CHECK(wrong.empty());
+    CB_CHECK(judged >= count * switches.size() * 9 / 10);
+}
+
+}  // namespace
+
 CB_TEST("compiler_run.a_seed_gives_one_program", [] {
     const run::RandomProgram one = run::random_program(7), again = run::random_program(7), other = run::random_program(8);
     CB_CHECK_EQ(one.source, again.source);
@@ -22,118 +51,35 @@ CB_TEST("compiler_run.a_seed_gives_one_program", [] {
     CB_CHECK(!one.calls.empty());
 });
 
-CB_TEST("compiler_run.our_code_gives_the_results_of_open_watcoms", [] {
-    constexpr std::uint32_t kPrograms = 40;
-    const std::vector<std::string> switches{"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AS /G3s /Oxs", "/AL /G2s /Oxs", "/AM /G0 /Oxs"};
-    std::atomic<int> judged = 0;
-    std::vector<std::string> wrong;
-    std::mutex adding;
-    cb::parallel::ThreadPool pool(4);
-    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
-        // (the later ones have functions as the C of a rebuilt module has them: that take their arguments off the stack, or have them in named registers)
-        const auto seed = static_cast<std::uint32_t>(1 + i / switches.size() + (i / switches.size() < kPrograms / 2 ? 0 : 3'000'000));
-        const run::Verdict v = run::difference(run::random_program(seed), switches[i % switches.size()]);
-        if (v.not_judged.empty()) ++judged;
-        if (v.differs.empty()) return;
-        const std::lock_guard lock(adding);
-        wrong.push_back(switches[i % switches.size()] + ", seed " + std::to_string(seed) + ":\n" + v.differs);
-    });
-    for (const std::string& w : wrong) std::cout << "  " << w;
-    CB_CHECK(wrong.empty());
-    CB_CHECK(judged > static_cast<int>(kPrograms * switches.size() * 9 / 10));
+CB_TEST("compiler_run.our_code_gives_the_results_of_other_compilers", [] {
+    // (the later ones have functions as the C of a rebuilt module has them: that take their arguments off the stack, or have them in named registers)
+    give_what_is_recorded(1, 20, {"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AS /G3s /Oxs", "/AL /G2s /Oxs", "/AM /G0 /Oxs"});
+    give_what_is_recorded(3'000'021, 20, {"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AS /G3s /Oxs", "/AL /G2s /Oxs", "/AM /G0 /Oxs"});
 });
 
 // The stack in a segment of its own, as a library's caller has it.
 CB_TEST("compiler_run.the_stack_may_be_another_segment", [] {
-    constexpr std::uint32_t kPrograms = 40;
-    const std::vector<std::string> switches{"/AMw /G2s /Oxs", "/AMw /G3s /Oxsh", "/AMw /G2sw /Ox"};
-    std::vector<std::string> wrong;
-    std::mutex adding;
-    cb::parallel::ThreadPool pool(4);
-    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
-        const auto seed = static_cast<std::uint32_t>(4'000'000 + i / switches.size());
-        const run::Verdict v = run::difference(run::random_program(seed, true), switches[i % switches.size()]);
-        if (v.differs.empty()) return;
-        const std::lock_guard lock(adding);
-        wrong.push_back(switches[i % switches.size()] + ", seed " + std::to_string(seed) + ":\n" + v.differs);
-    });
-    for (const std::string& w : wrong) std::cout << "  " << w;
-    CB_CHECK(wrong.empty());
+    give_what_is_recorded(4'000'000, 40, {"/AMw /G2s /Oxs", "/AMw /G3s /Oxsh", "/AMw /G2sw /Ox"});
 });
 
 // The code that is made shorter than Microsoft's (/Oxsh, a switch of ours alone), for C with far pointers taken apart and copies of parameters.
 CB_TEST("compiler_run.the_shorter_code_gives_the_same_results", [] {
-    constexpr std::uint32_t kPrograms = 40;
-    const std::vector<std::string> switches{"/AM /G2s /Oxsh", "/AM /G3s /Oxsh", "/AS /G3s /Oxsh"};
-    std::vector<std::string> wrong;
-    std::mutex adding;
-    cb::parallel::ThreadPool pool(4);
-    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
-        const auto seed = static_cast<std::uint32_t>(4'000'020 + i / switches.size());
-        const run::Verdict v = run::difference(run::random_program(seed), switches[i % switches.size()]);
-        if (v.differs.empty()) return;
-        const std::lock_guard lock(adding);
-        wrong.push_back(switches[i % switches.size()] + ", seed " + std::to_string(seed) + ":\n" + v.differs);
-    });
-    for (const std::string& w : wrong) std::cout << "  " << w;
-    CB_CHECK(wrong.empty());
+    give_what_is_recorded(4'000'020, 40, {"/AM /G2s /Oxsh", "/AM /G3s /Oxsh", "/AS /G3s /Oxsh"});
 });
 
 // What the decompiler writes for repeated string instructions: they are made again, for places that lie over each other and for counts of 0 as well.
 CB_TEST("compiler_run.the_decompilers_string_loops_give_the_same_results", [] {
-    constexpr std::uint32_t kPrograms = 30;
-    const std::vector<std::string> switches{"/AM /G2s /Oxsh", "/AM /G3s /Oxsh", "/AMw /G3s /Oxsh"};
-    std::vector<std::string> wrong;
-    std::mutex adding;
-    cb::parallel::ThreadPool pool(4);
-    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
-        const auto seed = static_cast<std::uint32_t>(8'000'000 + i / switches.size());
-        const std::string& used = switches[i % switches.size()];
-        const run::Verdict v = run::difference(run::random_program(seed, cb::toolchain::has_own_stack_segment(used)), used);
-        if (v.differs.empty()) return;
-        const std::lock_guard lock(adding);
-        wrong.push_back(used + ", seed " + std::to_string(seed) + ":\n" + v.differs);
-    });
-    for (const std::string& w : wrong) std::cout << "  " << w;
-    CB_CHECK(wrong.empty());
+    give_what_is_recorded(8'000'000, 30, {"/AM /G2s /Oxsh", "/AM /G3s /Oxsh", "/AMw /G3s /Oxsh"});
 });
 
 // The library's functions that are done where they are called: strlen, strcpy, strcat, strcmp, memcpy, memset and memcmp, near and far, with empty strings too.
 CB_TEST("compiler_run.the_library_in_place_gives_the_same_results", [] {
-    constexpr std::uint32_t kPrograms = 25;
-    const std::vector<std::string> switches{"/AM /G2sw /Ox", "/AS /G3s /Oxs", "/AM /G3s /Oxsh", "/AMw /G3s /Oxs"};
-    std::vector<std::string> wrong;
-    std::mutex adding;
-    cb::parallel::ThreadPool pool(4);
-    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
-        const std::string& s = switches[i % switches.size()];
-        const auto seed = static_cast<std::uint32_t>(9'000'000 + i / switches.size());
-        const run::Verdict v = run::difference(run::random_program(seed, cb::toolchain::has_own_stack_segment(s)), s);
-        if (v.differs.empty()) return;
-        const std::lock_guard lock(adding);
-        wrong.push_back(s + ", seed " + std::to_string(seed) + ":\n" + v.differs);
-    });
-    for (const std::string& w : wrong) std::cout << "  " << w;
-    CB_CHECK(wrong.empty());
+    give_what_is_recorded(9'000'000, 25, {"/AM /G2sw /Ox", "/AS /G3s /Oxs", "/AM /G3s /Oxsh", "/AMw /G3s /Oxs"});
 });
 
 // Code that is not optimized (/Od) comes from a generator of its own.
 CB_TEST("compiler_run.code_without_optimization_gives_the_same_results", [] {
-    constexpr std::uint32_t kPrograms = 25;
-    const std::vector<std::string> switches{"/AS /G2 /Od", "/AM /G0s /Od", "/AL /G3s /Od", "/AMw /G2s /Od"};
-    std::vector<std::string> wrong;
-    std::mutex adding;
-    cb::parallel::ThreadPool pool(4);
-    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
-        const std::string& s = switches[i % switches.size()];
-        const auto seed = static_cast<std::uint32_t>(11'000'000 + i / switches.size());
-        const run::Verdict v = run::difference(run::random_program(seed, cb::toolchain::has_own_stack_segment(s)), s);
-        if (v.differs.empty()) return;
-        const std::lock_guard lock(adding);
-        wrong.push_back(s + ", seed " + std::to_string(seed) + ":\n" + v.differs);
-    });
-    for (const std::string& w : wrong) std::cout << "  " << w;
-    CB_CHECK(wrong.empty());
+    give_what_is_recorded(11'000'000, 25, {"/AS /G2 /Od", "/AM /G0s /Od", "/AL /G3s /Od", "/AMw /G2s /Od"});
 });
 
 // ... with calls that change SI, DI, DS and BP beside variables that are there, arguments in any registers, and results in others.
@@ -188,7 +134,7 @@ CB_TEST("compiler_run.calls_with_rules_of_their_own_are_right_without_optimizati
     program.ours_alone = true;
     for (int i = 0; i < 12; ++i) program.calls.push_back("results[" + std::to_string(i) + "]");
     for (const char* switches : {"/AS /G2 /Od", "/AM /G0s /Od", "/AL /G3s /Od", "/AMw /G2s /Od"}) {
-        const run::Verdict v = run::difference(program, switches);
+        const run::Verdict v = run::difference_recorded(program, switches, recorded());
         CB_CHECK_EQ(v.not_judged, "");
         CB_CHECK_EQ(v.differs, "");
     }
@@ -196,21 +142,7 @@ CB_TEST("compiler_run.calls_with_rules_of_their_own_are_right_without_optimizati
 
 // Chains of tests become switches with /Oxsh where that is shorter.
 CB_TEST("compiler_run.chains_of_tests_give_the_same_results", [] {
-    constexpr std::uint32_t kPrograms = 40;
-    const std::vector<std::string> switches{"/AM /G3s /Oxsh", "/AM /G2sw /Oxsh"};
-    std::vector<std::string> wrong;
-    std::mutex adding;
-    cb::parallel::ThreadPool pool(4);
-    cb::parallel::parallel_for(pool, kPrograms * switches.size(), [&](std::size_t i) {
-        const std::string& s = switches[i % switches.size()];
-        const auto seed = static_cast<std::uint32_t>(10'000'000 + i / switches.size());
-        const run::Verdict v = run::difference(run::random_program(seed, cb::toolchain::has_own_stack_segment(s)), s);
-        if (v.differs.empty()) return;
-        const std::lock_guard lock(adding);
-        wrong.push_back(s + ", seed " + std::to_string(seed) + ":\n" + v.differs);
-    });
-    for (const std::string& w : wrong) std::cout << "  " << w;
-    CB_CHECK(wrong.empty());
+    give_what_is_recorded(10'000'000, 40, {"/AM /G3s /Oxsh", "/AM /G2sw /Oxsh"});
 });
 
 // ... and one that the program has itself is called, where it stands.
@@ -227,7 +159,7 @@ CB_TEST("compiler_run.a_programs_own_strlen_is_called", [] {
     program.calls = {"before()", "behind()", "copied()", "to[0] + to[1]"};
     const std::vector<std::uint16_t> right{4, 'f', 1, 'f'};
     for (const char* switches : {"/AM /G2s /Oxs", "/AS /G3s /Ox", "/AMw /G3s /Oxs"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -250,7 +182,7 @@ CB_TEST("compiler_run.programs_that_went_wrong_once_are_right", [] {
                              Program{5002421, "/AM /G2s /Oxs"},
                              Program{6001235, "/AM /G2s /Oxs"}, Program{7000691, "/AM /G2s /Oxs"}, Program{7000994, "/AM /G3s /Ox"},
                              Program{9000132, "/AM /G3s /Oxs"}, Program{5308037, "/AMw /G3s /Oxsh"}}) {
-        const run::Verdict v = run::difference(run::random_program(p.seed, cb::toolchain::has_own_stack_segment(p.switches)), p.switches);
+        const run::Verdict v = run::difference_recorded(run::random_program(p.seed, cb::toolchain::has_own_stack_segment(p.switches)), p.switches, recorded());
         CB_CHECK_EQ(v.not_judged, "");
         CB_CHECK_EQ(v.differs, "");
     }
@@ -275,7 +207,7 @@ CB_TEST("compiler_run.the_stack_of_the_caller_is_read_and_written", [] {
     // (not beside Open Watcom's: it pushes SI and DI before BP where /Gw is not asked for, and BP + 2 is then another place)
     const std::vector<std::uint16_t> right{34, 295, 19, 'x', 3, 42, 5, 2};
     for (const char* switches : {"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AL /G2s /Oxs", "/AM /G0 /Oxs"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -294,7 +226,7 @@ CB_TEST("compiler_run.the_rest_of_an_unsigned_number_is_that_of_its_own_bits", [
     program.calls = {"of_int()", "of_long()", "of_both()", "with_sign()"};
     const std::vector<std::uint16_t> right{8, 3, 2, 65527};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -314,7 +246,7 @@ CB_TEST("compiler_run.an_int_that_is_too_large_loses_its_upper_bits_in_the_short
     const std::vector<std::uint16_t> by_c{40000, 4681, 0, 0, 54470, 31623}, by_machine{61846, 60855, 1, 1, 54470, 31623};
     for (const char* model : {"/AM /G2s", "/AM /G3s", "/AS /G2s"})
         for (const bool rebuilt : {false, true}) {
-            const run::RunResult r = run::run_program(program, std::string(model) + (rebuilt ? " /Oxsh" : " /Oxs"), run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+            const run::RunResult r = run::run_program(program, std::string(model) + (rebuilt ? " /Oxsh" : " /Oxs"), run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
             CB_CHECK_EQ(r.failed, "");
             CB_CHECK(r.results == (rebuilt ? by_machine : by_c));
         }
@@ -340,7 +272,7 @@ CB_TEST("compiler_run.a_signed_char_made_unsigned_and_then_long_has_no_sign_abov
     program.calls = {"widened() low", "widened() high", "masked() low", "masked() high", "both_signed() low", "both_signed() high", "both_unsigned() low", "both_unsigned() high"};
     const std::vector<std::uint16_t> right{0xFFC8, 0, 0xFFC0, 0, 0xFFC8, 0xFFFF, 0x00C8, 0};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -370,7 +302,7 @@ CB_TEST("compiler_run.an_unsigned_division_by_a_variable_that_is_a_power_of_two"
     program.calls = {"by_16()", "by_2()", "long_by_16() low", "long_by_16() high", "long_by_2() low", "long_by_2() high", "with_sign_by_16()", "with_sign_by_2()"};
     const std::vector<std::uint16_t> right{0x0FFF, 0x7FFF, 0xFFFF, 0x0FFF, 0xFFFF, 0x7FFF, 0xFFFE, 0xFFEE};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -394,7 +326,7 @@ CB_TEST("compiler_run.the_rest_of_a_constant_made_signed_is_that_of_the_signed_n
     program.calls = {"of_int()", "of_long() low", "of_long() high", "quotient()"};
     const std::vector<std::uint16_t> right{0xFF00, 0xFFC9, 0xFFFF, 2};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -418,7 +350,7 @@ CB_TEST("compiler_run.a_constant_made_unsigned_is_divided_without_its_sign", [] 
     program.calls = {"by_known()", "by_variable()", "with_sign()"};
     const std::vector<std::uint16_t> right{0x5555, 0x5555, 0xFFFB};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -444,7 +376,7 @@ CB_TEST("compiler_run.a_comparison_for_equality_keeps_the_sign_that_is_made_wide
     program.calls = {"a_sign_between()", "not_equal()", "of_words()", "same_sign()"};
     const std::vector<std::uint16_t> right{0, 1, 0, 1};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -474,7 +406,7 @@ CB_TEST("compiler_run.a_negative_constant_beside_an_unsigned_one_has_16_bits", [
     program.calls = {"equal()", "less()", "divided()", "rest()", "shifted()", "of_long() low", "of_long() high"};
     const std::vector<std::uint16_t> right{1, 1, 65, 0, 0x0FFF, 0x8937, 0x0041};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -500,7 +432,7 @@ CB_TEST("compiler_run.the_smallest_number_divided_by_minus_one_does_not_stop_the
     program.calls = {"known() low", "known() high", "rest() low", "rest() high", "of_int()", "late() low", "late() high"};
     const std::vector<std::uint16_t> right{0, 0x8000, 0, 0, 0x8000, 0, 0x8000};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -518,7 +450,7 @@ CB_TEST("compiler_run.an_unread_comparison_of_a_volatile_local_is_compiled", [] 
     program.calls = {"unread(5)", "read(5)", "read(1)"};
     const std::vector<std::uint16_t> right{5, 0, 1};
     for (const char* switches : {"/AM /G3s /Oxs", "/AM /G2s /Oxs"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }

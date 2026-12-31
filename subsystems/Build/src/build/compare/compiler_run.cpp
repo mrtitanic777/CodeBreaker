@@ -15,9 +15,11 @@
 #include "build/own_compiler.hpp"
 #include "build/tools.hpp"
 #include "core/bytes.hpp"
+#include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
+#include "core/regex.hpp"
 #include "core/text.hpp"
 #include "core/unicorn_api.hpp"
 #include "formats/omf.hpp"
@@ -1258,6 +1260,32 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     return out;
 }
 
+namespace {
+
+constexpr std::string_view kNotCompiled = "not compiled: ";
+
+// The same switches with /Od in the place of /Ox and the like. (/Oi: the functions of the mathematics are the 8087's instructions there too)
+std::string not_optimized(const std::string& switches) {
+    std::string out;
+    for (std::size_t at = 0; at < switches.size();) {
+        const std::size_t end = std::min(switches.find(' ', at), switches.size());
+        const std::string word = switches.substr(at, end - at);
+        if (!word.empty()) out += (out.empty() ? "" : " ") + (word.starts_with("/O") ? std::string("/Od /Oi") : word);
+        at = end + 1;
+    }
+    return out;
+}
+
+Verdict compared(const RandomProgram& program, const RunResult& ours, const std::vector<std::uint32_t>& right) {
+    if (!ours.failed.empty()) return {"our own: " + ours.failed + "\n", {}};
+    std::string out;
+    for (std::size_t i = 0; i < program.calls.size(); ++i)
+        if (right[i] != ours.results[i]) out += std::format("{}: {} is {:04x}, not {:04x}\n", i, program.calls[i], ours.results[i], right[i]);
+    return {std::move(out), {}};
+}
+
+}  // namespace
+
 Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep, const std::filesystem::path& microsoft, MadeBy made_by) {
     const auto run = [&](MadeBy maker, std::size_t most = kMostInstructions) {
         if (keep.empty()) return run_program(program, switches, maker, fs::ScopedTempDir("cbrun").path(), microsoft, most);
@@ -1274,11 +1302,87 @@ Verdict difference(const RandomProgram& program, std::string_view switches, cons
     // (the other one ended, so ours may only be longer)
     if (theirs.failed.empty() && ours.failed.starts_with(kNoEnd)) ours = run(made_by, 10 * kMostInstructions);
     if (!theirs.failed.empty()) return {{}, "Open Watcom's: " + theirs.failed + "\n"};
-    if (!ours.failed.empty()) return {"our own: " + ours.failed + "\n", {}};
+    return compared(program, ours, {theirs.results.begin(), theirs.results.end()});
+}
+
+Verdict difference_alone(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep, MadeBy made_by) {
+    const auto run = [&](const char* name, std::string_view with, std::size_t most) {
+        if (keep.empty()) return run_program(program, with, made_by, fs::ScopedTempDir("cbrun").path(), {}, most);
+        std::filesystem::create_directories(keep / name);
+        return run_program(program, with, made_by, keep / name, {}, most);
+    };
+    // (one that does not come to its end in so many instructions says nothing)
+    const RunResult plain = run("unoptimized", not_optimized(std::string(switches)), 10 * kMostInstructions);
+    if (!plain.failed.empty()) return plain.failed.starts_with(kNoEnd) ? Verdict{{}, "without optimization: " + plain.failed + "\n"} : Verdict{"without optimization: " + plain.failed + "\n", {}};
+    return compared(program, run("own", switches, 10 * kMostInstructions), {plain.results.begin(), plain.results.end()});
+}
+
+std::optional<std::filesystem::path> recording_with(std::size_t which) {
+    const auto given = env::get("CB_RECORD_RESULTS");
+    if (!given || given->empty()) return std::nullopt;
+    const auto folders = text::split(*given, ";");
+    if (folders.size() != 2) throw Error("CB_RECORD_RESULTS is two folders with ; between: Visual C++ 1.52c's and 2.0's");
+    return fs::from_text(folders.at(which));
+}
+
+bool is_refused_c(std::string_view said) {
+    static const Regex number(R"(error C(\d+))");
+    const auto m = number.search(said);
+    if (!m) throw Error("Microsoft's compiler does not run: " + std::string(said));
+    return m->group(1) != "1001";   // (its own fault)
+}
+
+namespace {
+
+// The switches without /Gw (/G2sw and the like): the entries for Windows, with which Microsoft's compiler refuses _fastcall in a program with far code.
+std::string without_entries_for_windows(std::string_view switches) {
     std::string out;
-    for (std::size_t i = 0; i < program.calls.size(); ++i)
-        if (theirs.results[i] != ours.results[i]) out += std::format("{}: {} is {:04x}, not {:04x}\n", i, program.calls[i], ours.results[i], theirs.results[i]);
-    return {std::move(out), {}};
+    for (const std::string_view word : text::split_ws(switches)) {
+        out += out.empty() ? "" : " ";
+        for (const char c : word)
+            if (c != 'w' || !word.starts_with("/G")) out += c;
+    }
+    return out;
+}
+
+// Its results into the record, when Open Watcom's compiler and Microsoft's agree. (Microsoft's optimizer has faults: then its code without one. It does not
+// take what C does not have, such as #pragma aux: then our own code without optimization has to agree.)
+// Gives why there is no record, or nothing.
+std::string record(const std::string& text, const RandomProgram& program, std::string_view switches, const std::filesystem::path& microsoft, RecordedResults& right) {
+    const auto run = [&](MadeBy maker, std::string_view with) { return run_program(program, with, maker, fs::ScopedTempDir("cbrun").path(), microsoft); };
+    const RunResult watcom = run(MadeBy::OpenWatcom, switches);
+    if (!watcom.failed.empty()) return "Open Watcom's: " + watcom.failed;
+    // (it passes over #pragma aux: a function whose instructions stand in one is missing then)
+    const auto takes = [](const RunResult& r) { return r.failed.starts_with(kNotCompiled) ? !is_refused_c(r.failed) : r.failed.find("undefined symbol") == std::string::npos; };
+    std::string asked(switches);
+    RunResult theirs = run(MadeBy::Microsoft, asked);
+    if (const std::string other = without_entries_for_windows(switches); !takes(theirs) && other != asked) {   // (what the program does is the same)
+        asked = other;
+        theirs = run(MadeBy::Microsoft, asked);
+    }
+    const bool is_taken = takes(theirs);
+    if (is_taken && (!theirs.failed.empty() || theirs.results != watcom.results)) theirs = run(MadeBy::Microsoft, not_optimized(asked));
+    if (!is_taken) theirs = run(MadeBy::OwnFront, not_optimized(std::string(switches)));
+    const std::string other = is_taken ? "Microsoft's" : "our own without optimization";
+    if (!theirs.failed.empty()) return other + ": " + theirs.failed;
+    if (theirs.results != watcom.results) return "Open Watcom's gives other numbers than " + other;
+    right.add(text, is_taken ? RecordedResults::From::Both : RecordedResults::From::OpenWatcom, std::vector<std::uint32_t>(watcom.results.begin(), watcom.results.end()));
+    return {};
+}
+
+}  // namespace
+
+Verdict difference_recorded(const RandomProgram& program, std::string_view switches, RecordedResults& right, MadeBy made_by) {
+    std::string text = program.source;
+    for (const std::string& call : program.calls) text += "\n" + call;
+    std::string why;
+    if (const auto microsoft = recording_with(0); microsoft && !right.of(text)) why = record(text, program, switches, *microsoft, right);
+    const auto recorded = right.of(text);
+    if (!recorded || recorded->size() != program.calls.size()) return {{}, "its results are not recorded" + (why.empty() ? why : ": " + why) + "\n"};
+    const auto run = [&](std::size_t most) { return run_program(program, switches, made_by, fs::ScopedTempDir("cbrun").path(), {}, most); };
+    RunResult ours = run(kMostInstructions);
+    if (ours.failed.starts_with(kNoEnd)) ours = run(10 * kMostInstructions);
+    return compared(program, ours, *recorded);
 }
 
 namespace {
@@ -1306,22 +1410,6 @@ std::optional<std::vector<std::uint16_t>> results_in(std::string_view record, st
         return out;
     }
     return std::nullopt;
-}
-
-}  // namespace
-
-namespace {
-
-// The same switches with /Od in the place of /Ox and the like. (/Oi: the functions of the mathematics are the 8087's instructions there too)
-std::string not_optimized(const std::string& switches) {
-    std::string out;
-    for (std::size_t at = 0; at < switches.size();) {
-        const std::size_t end = std::min(switches.find(' ', at), switches.size());
-        const std::string word = switches.substr(at, end - at);
-        if (!word.empty()) out += (out.empty() ? "" : " ") + (word.starts_with("/O") ? std::string("/Od /Oi") : word);
-        at = end + 1;
-    }
-    return out;
 }
 
 }  // namespace
