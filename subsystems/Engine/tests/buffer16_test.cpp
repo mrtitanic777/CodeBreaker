@@ -4,6 +4,7 @@
 #include <string>
 
 #include "core/fs.hpp"
+#include "base/tree_config.hpp"
 #include "core/testing.hpp"
 #include "engine/lane_kit.hpp"
 
@@ -16,7 +17,7 @@ using namespace cb::engine;
 CB_TEST("engine.buffer16.a_buffer_read_as_a_word_and_written_past_its_index_keeps_its_room", [] {
     std::optional<config::Config> config;
     try {
-        config = config::Config::load(config::current().main_checkout());
+        config = cb::testing::config_of_this_tree();
     } catch (const Error&) {
         throw cb::testing::Skipped("needs the checkout's configuration");
     }
@@ -38,7 +39,7 @@ CB_TEST("engine.buffer16.a_buffer_read_as_a_word_and_written_past_its_index_keep
         code.push_back(static_cast<std::uint8_t>(b));
     fs::ScopedTempDir dir("cb-buffer16");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(dir.path() / "state"));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     const std::filesystem::path program = dir.path() / "BUF.COM";
     fs::write_file(program, code);
     const decompile::decompiler::AsC c = kit.decompiler().as_c(program);

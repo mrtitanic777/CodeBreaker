@@ -4,6 +4,7 @@
 #include "engine/pipeline_ppc.hpp"
 
 #include "base/config.hpp"
+#include "base/tree_config.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -32,7 +33,7 @@ std::uint32_t ppct_word(const Bytes& b, std::size_t at) {
 
 // The function `caller` as the compiler makes it, or nothing on a machine without the compiler.
 std::optional<verify::authored::repair::Code> ppct_built(fs::ScopedTempDir& work) {
-    const config::Config config = config::Config::load(config::current().main_checkout());
+    const config::Config config = cb::testing::config_of_this_tree();
     const std::optional<stdfs::path> folder = config.path("powerpc_tools");
     std::error_code ec;
     if (!folder || !stdfs::is_regular_file(*folder / "cl.exe", ec)) return std::nullopt;

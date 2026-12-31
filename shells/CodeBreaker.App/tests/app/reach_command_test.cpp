@@ -10,6 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "base/tree_config.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
@@ -26,7 +27,7 @@ stdfs::path data(const std::string& name) { return testing::data_path("compare/t
 struct Surrounding {
     fs::ScopedTempDir state{"reach-command-state"};
     fs::ScopedEnv state_env{"CB_STATE", fs::to_text(state.path())};
-    config::Config config = config::Config::load(config::current().main_checkout());
+    config::Config config = cb::testing::config_of_this_tree();
     cli::Cli cli{"codebreaker", {app::reach_command::command({.config = config, .corpus = nullptr})}};
 };
 

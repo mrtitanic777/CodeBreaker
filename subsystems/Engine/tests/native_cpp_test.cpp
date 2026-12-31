@@ -13,6 +13,7 @@
 #include <sstream>
 
 #include "core/env.hpp"
+#include "base/tree_config.hpp"
 #include "core/fs.hpp"
 #include "core/tools.hpp"
 #include "core/testing.hpp"
@@ -106,7 +107,7 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
 bool ready(std::optional<config::Config>& config) {
     cb::testing::require(vcvarsall(), "Visual C++");
     try {
-        config = config::Config::load(config::current().main_checkout());
+        config = cb::testing::config_of_this_tree();
     } catch (const Error&) {
         throw cb::testing::Skipped("needs the checkout's configuration");
     }
@@ -121,7 +122,7 @@ CB_TEST("engine.native_cpp.an_x64_program_comes_back_as_classes_that_compile_and
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     for (const char* build : {"zoo_x64_Od", "zoo_x64_O2"}) {
         const Measured m = measure(kit, build, "x64");
         CB_CHECK(m.classes >= 5);    // Animal, Dog, Bird, Swimmer, Duck
@@ -137,7 +138,7 @@ CB_TEST("engine.native_cpp.an_x86_program_comes_back_as_classes_that_compile_and
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     {
         const Measured m = measure(kit, "zoo_x86_Od", "x86");
         CB_CHECK(m.classes >= 5);
@@ -162,7 +163,7 @@ CB_TEST("engine.native_cpp.exceptions_come_back_as_try_and_catch_that_behave_the
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     for (const char* build : {"catches_x64_Od", "catches_x64_O2", "catches_x86_Od", "catches_x86_O2"}) {
         const Measured m = measure(kit, build, std::string(build).find("x86") != std::string::npos ? "x86" : "x64");
         CB_CHECK(m.classes >= 2);
@@ -183,7 +184,7 @@ CB_TEST("engine.native_cpp.constructors_with_exception_frames_of_the_1990s_come_
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     std::string text;
     const Measured m = measure(kit, "frames_vc4_O2", "x86", &text);
     CB_CHECK(m.classes >= 4);    // Shape, Square, Tile, Trouble
@@ -204,7 +205,7 @@ CB_TEST("engine.native_cpp.objects_of_a_function_come_back_as_declarations", [] 
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     std::string text;
     const Measured m = measure(kit, "locals_vc4_O2", "x86", &text);
     std::size_t declared = 0;
@@ -223,7 +224,7 @@ CB_TEST("engine.native_cpp.methods_no_table_holds_are_methods", [] {
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     std::string text;
     const Measured m = measure(kit, "methods_vc4_O2", "x86", &text);
     const auto times = [&](const std::string& what) {
@@ -247,7 +248,7 @@ CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     for (const char* build : {"strings_x64_Od", "strings_x86_Od"}) {
         const Measured m = measure(kit, build, std::string(build).find("x86") != std::string::npos ? "x86" : "x64");
         CB_CHECK(m.library >= 10);   // greet, total and main use a string or a vector at a dozen places
@@ -265,7 +266,7 @@ CB_TEST("engine.native_cpp.every_function_of_the_program_is_in_the_c_plus_plus",
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     fs::ScopedTempDir dir("cb-native-cpp");
     struct Program {
         const char* path;
@@ -296,7 +297,7 @@ CB_TEST("engine.native_cpp.a_c_program_stays_c", [] {
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     fs::ScopedTempDir dir("cb-native-cpp");
     const stdfs::path exe = dir.path() / "msvc_c_md.exe";
     stdfs::copy_file(testing::data_path("formats/testdata/language/msvc_c_md.exe"), exe);
