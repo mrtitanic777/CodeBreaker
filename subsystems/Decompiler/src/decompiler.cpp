@@ -1309,26 +1309,15 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
             c_text::apply_left(*module, std::move(left));
         } else if (module != nullptr) {
             const bool win16 = module->path == c_text::ModuleFacts::Path::Win16;
-            // (CB_L2CC_MEASURE=1: the tree written from kept, with what the back end wrote otherwise than it spells it, for a build
-            // that compiles it again through L2 -- build/l2cc/measure.hpp. Nothing written changes.)
-            static const bool keep_written = env::flag("CB_L2CC_MEASURE");
-            std::vector<nl2::Handed> handed;
             translate::ctree::Left left;
             try {
-                body = lib.function(doc, kMoved, c_text::given_of(*module), &left, keep_written && win16 ? &handed : nullptr);
+                body = lib.function(doc, kMoved, c_text::given_of(*module), &left);
             } catch (...) {
                 if (win16) module->left = true;   // (the 16-bit path's flags() reads the facts it was given)
                 throw;
             }
             c_text::apply_left(*module, std::move(left));
             if (win16) module->left = true;
-            if (keep_written && win16) {
-                auto written = std::make_shared<nl2::Written>();
-                written->arena = std::make_shared<Arena>();
-                written->tree = translate::l2::from_json(*written->arena, doc);
-                written->handed = std::move(handed);
-                notes.written = std::move(written);
-            }
         } else {
             body = lib.function(doc, kMoved);
         }

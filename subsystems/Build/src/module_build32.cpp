@@ -9,7 +9,6 @@
 #include <map>
 #include <set>
 
-#include "build/l2cc/measure.hpp"
 #include "build/library_routines32.hpp"
 #include "build/module_internal.hpp"
 #include "build/own_front.hpp"
@@ -26,7 +25,6 @@
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
 #include "l2/l2.hpp"
-#include "l2/native_l2.hpp"
 #include "symbols/cpp_eh.hpp"
 
 namespace cb::build::module {
@@ -52,43 +50,6 @@ using namespace internal;
 namespace ct = decompile::c_text;
 
 namespace {
-
-// CB_L2CC_MEASURE=1: each function compiled again through L2 (build/l2cc/measure.hpp) beside what the build compiled -- its tree
-// against the build's final text, with the build's header and options; the counts in <folder>/l2cc.txt. Nothing the build makes changes.
-void measure_through_l2_32(const std::string& module, const ct::Compilable32& m, functions::FunctionBuilder& builder,
-                           const std::map<std::string, std::string>& stems, const std::string& header, const Env& env, const stdfs::path& folder,
-                           const std::map<std::string, std::map<std::string, std::string, std::less<>>>& words) {
-    const translate::native_l2::Library lib = translate::native_l2::Library::builtin();
-    constexpr std::string_view include = "#include \"m.h\"\n\n";
-    std::vector<l2cc::BuiltFunction> functions;
-    for (const auto& [name, stem] : stems) {
-        const std::optional<functions::MadeObject> made = builder.made(folder / (stem + ".obj"));
-        if (!made || !made->text.starts_with(include)) continue;   // (not a function's own compile)
-        l2cc::BuiltFunction f;
-        f.name = name;
-        f.text = made->text.substr(include.size());
-        f.flags = made->flags;
-        if (const auto w = words.find(name); w != words.end()) f.words = w->second;   // (the addresses the build relocated)
-        if (const std::string* t = m.texts.find(name)) f.passed_text = *t;
-        if (const auto it = m.docs.find(name); it != m.docs.end() && it->second != nullptr) {
-            try {
-                f.tree_text = lib.function(translate::l2::to_json(*it->second));
-                f.tree = it->second;
-            } catch (const std::exception&) {
-            }
-        }
-        functions.push_back(std::move(f));
-    }
-    const stdfs::path scratch = folder / "l2cc";
-    const l2cc::Measured measured = l2cc::measure(x86cc::Target::i386, header, functions, scratch, env, {});
-    const std::string text = l2cc::report(module, measured);
-    fs::write_text(folder / "l2cc.txt", text);
-    std::fputs(text.c_str(), stderr);
-    if (measured.differing.empty() && !env::flag("CB_L2CC_KEEP")) {
-        std::error_code ec;
-        stdfs::remove_all(scratch, ec);
-    }
-}
 
 // What the decompiler writes for a value nothing in the function gave: a register its caller left, the stack's own address, an exception frame's place.
 // (Not `in_EAX`: a function with nothing to return gives back what was there.)
@@ -652,7 +613,6 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     attempts.emplace_back();
     std::shared_ptr<decompile::data::Data> d;
     std::vector<std::string> slot_lines;   // the imports whose slot the C reads as a number, for the linker
-    std::map<std::string, std::map<std::string, std::string, std::less<>>> relocated_words;   // (by function: l2cc::BuiltFunction::words)
     // What the functions use that no data section holds: texts and tables the compiler kept beside the code (SHELL32's C used 1100 of them at the
     // original's addresses, where its image has something else).
     read_only.starts = starts;
@@ -734,7 +694,6 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                                                                               image_base + 0x1000, image_base + pe.optional_header().image_size);
             if (pieces && !relocated.lost.empty()) by_code.try_emplace(va.at(n), std::format("its C has the address {:x} as a number", relocated.lost.front()));
             texts[n] = relocated.text;
-            if (!relocated.words.empty()) relocated_words[n] = relocated.words;
             b.lost_addresses += relocated.lost.size();
             for (const auto& address : relocated.lost) problems += std::format("unplaced\t{}\t{:x}\n", n, address);
         }
@@ -899,7 +858,6 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         for (const auto& [start, why] : made.refused) b.assembly_refused[at.contains(start) ? at.at(start) : std::format("{:x}", start)] = why;
     }
     const std::map<std::string, std::string>& stems = compiled.stems;
-    if (env::flag("CB_L2CC_MEASURE")) measure_through_l2_32(b.name, m, builder, stems, header, env, folder, relocated_words);
     b.rejected = compiled.dropped;
     for (const auto& [name, why] : b.assembled) problems += std::format("assembled\t{}\t{}\n", name, why);
     for (const auto& [name, why] : b.assembly_refused) problems += std::format("refused\t{}\t{}\n", name, why);

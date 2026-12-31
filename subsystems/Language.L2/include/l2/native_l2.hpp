@@ -44,7 +44,7 @@ struct Node;
 namespace cb::translate::native_l2 {
 
 // What the C back end wrote otherwise than a function's tree spells it, one node at a time (Library::function's `handed`): its
-// passes mark nodes and give them text rather than change the tree, and a caller that compiles the tree itself (build/l2cc) builds
+// passes mark nodes and give them text rather than change the tree, and a caller that compiles the tree itself builds
 // those nodes from that text. `at` is the node's place in handed_order; `what`: "text" (the expression written as `text`), "cast"
 // (the cast's type written as `text`), "gone" (the statement not written), "before" / "after" (a line written before or after the
 // statement); `node` the node's kind, as a check that the place is the same node.

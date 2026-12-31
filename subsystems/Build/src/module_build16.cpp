@@ -11,7 +11,6 @@
 #include <set>
 
 #include "base/cache.hpp"
-#include "build/l2cc/measure.hpp"
 #include "build/long_routines16.hpp"
 #include "build/lost_segment.hpp"
 #include "build/own_front.hpp"
@@ -37,7 +36,6 @@
 #include "symbols/prototypes.hpp"
 #include "symbols/windows_declarations.hpp"
 #include "l2/l2.hpp"
-#include "l2/native_l2.hpp"
 
 namespace cb::build::module {
 
@@ -146,9 +144,6 @@ struct Ctx16 {
     std::map<std::uint32_t, std::vector<std::string>> by_segment;
     std::map<std::string, std::uint32_t> segment_of;
     std::map<std::string, std::string> texts;      // each function's text, its calls by address named
-    // what the build's text passes wrote in place of a word of each function's text (`func_0x00011234` named, `in_AX` as 0), for
-    // compiling the function's tree as the build compiled its text (CB_L2CC_MEASURE=1: l2cc::BuiltFunction::words)
-    std::map<std::string, std::map<std::string, std::string, std::less<>>> words;
     std::map<std::int64_t, Bytes> carried;         // every data segment of the module the build carries
     std::uint32_t autodata = 0;
     std::set<std::string> forced;                  // functions rebuilt from their instructions
@@ -266,48 +261,6 @@ std::string unspecified_entry_result(std::string text) {
     return text;
 }
 
-// CB_L2CC_MEASURE=1: each function compiled again through L2 (build/l2cc/measure.hpp) beside what the build compiled -- its tree
-// against the build's final text, with the build's header and options; the counts in <folder>/l2cc.txt. Nothing the build makes changes.
-void measure_through_l2(const Ctx16& c) {
-    const translate::native_l2::Library lib = translate::native_l2::Library::builtin();
-    std::vector<l2cc::BuiltFunction> functions;
-    for (const auto& [name, stem] : c.stems) {
-        const std::optional<functions::MadeObject> made = c.builder().made(c.folder / (stem + ".obj"));
-        l2cc::BuiltFunction f;
-        f.name = name;
-        if (const auto it = c.m.description->notes.find(name); it != c.m.description->notes.end()) {
-            f.tree = it->second.l2;
-            if (const auto& w = it->second.written; w != nullptr && w->tree != nullptr) {   // (the tree as written from, and its marks)
-                f.tree = w->tree;
-                f.handed = &w->handed;
-            }
-        }
-        if (!made || !made->text.starts_with("#include \"m.h\"\n\n")) continue;   // (not a function's own compile)
-        f.text = made->text.substr(std::string_view("#include \"m.h\"\n\n").size());
-        f.flags = made->flags;
-        f.stand_in = c.b.rejected.contains(name);   // (its text did not compile: the build compiled a stand-in in its place)
-        if (const auto w = c.words.find(name); w != c.words.end()) f.words = w->second;
-        if (const std::string* t = c.mtexts.find(name)) f.passed_text = decompile::period16::text(*t);
-        if (f.tree != nullptr) {
-            try {
-                f.tree_text = decompile::period16::text(lib.function(translate::l2::to_json(*f.tree)));
-            } catch (const std::exception&) {
-                f.tree = nullptr;   // (the back end does not write the tree alone)
-            }
-        }
-        functions.push_back(std::move(f));
-    }
-    const stdfs::path scratch = c.folder / "l2cc";
-    const l2cc::Measured m = l2cc::measure(x86cc::Target::i86, c.mheader, functions, scratch, c.cc.env, {.period16 = true});
-    const std::string text = l2cc::report(c.b.name, m);
-    fs::write_text(c.folder / "l2cc.txt", text);
-    std::fputs(text.c_str(), stderr);
-    if (m.differing.empty() && !env::flag("CB_L2CC_KEEP")) {
-        std::error_code ec;
-        stdfs::remove_all(scratch, ec);
-    }
-}
-
 // Compile each function into the code segment it came from.
 void compile_functions(Ctx16& c) {
     Built& b = c.b;
@@ -328,11 +281,7 @@ void compile_functions(Ctx16& c) {
             const std::string* target = c.by_va.find(va);
             if (target == nullptr) return std::nullopt;
             const auto where = c.segment_of.find(*target);
-            if (!c.m.near.contains(*target) || (where != c.segment_of.end() && where->second == seg)) {
-                c.words[name][std::format("func_0x{:08x}", va)] = *target;
-                return *target;
-            }
-            return std::nullopt;
+            return !c.m.near.contains(*target) || (where != c.segment_of.end() && where->second == seg) ? std::optional(*target) : std::nullopt;
         });
         // (in protected mode too: a copy in the frame is lost with what is written past a small buffer beside it, where the original pushed the register -- SYSDETMG's
         // 3:75F2, SUWIN's 3:082E)
@@ -385,11 +334,7 @@ void compile_functions(Ctx16& c) {
                     });
             }
         }
-        {
-            const std::size_t before = c.texts[name].size();
-            c.texts[name] = unspecified_entry_result(std::move(c.texts[name]));
-            if (c.texts[name].size() != before) c.words[name]["in_AX"] = "0";   // (its returns: the declaration goes with the head's text)
-        }
+        c.texts[name] = unspecified_entry_result(std::move(c.texts[name]));
         // (CB_BISECT=<name>:<hex>,<hex>[:<default>]: a window procedure of five words answers only those messages (its fourth word) with its own C; every other
         // goes to `<default>` (sub_1_5D4F, the DefWindowProc-like call of USER's wndprocs) with the same arguments. For finding which message's C breaks a
         // boot: run with a set, and halve it. The function is not run beside the original by the gate (module_build.cpp), whose answer it would differ from.)
@@ -435,7 +380,6 @@ void compile_functions(Ctx16& c) {
         }
     }
     fs::write_text(c.folder / "m.h", c.mheader);   // for what is compiled beside the functions
-    if (env::flag("CB_L2CC_MEASURE")) measure_through_l2(c);
 }
 
 // The tables of near code pointers in the module's data.

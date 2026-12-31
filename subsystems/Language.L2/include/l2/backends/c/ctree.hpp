@@ -485,8 +485,8 @@ struct Now {
 
 extern thread_local Now* now;                      // the function being written (one per thread)
 
-// What the writer wrote otherwise than the tree spells it, by node: asked by a caller that compiles the tree itself (build/l2cc,
-// docs/design/compiler-tools.md, "Compiling from L2"), which builds those nodes from the text the passes gave them. The passes mark nodes and give them text
+// What the writer wrote otherwise than the tree spells it, by node: asked by a caller that compiles the tree itself,
+// which builds those nodes from the text the passes gave them. The passes mark nodes and give them text
 // rather than change the tree; this hands the marks over beside it. Kept while a function is written, when asked.
 struct Handover {
     std::unordered_map<Id, std::string> whole;       // an expression written as this text

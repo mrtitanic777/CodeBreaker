@@ -18,7 +18,7 @@ This page says what each one is, where its source came from, how it is checked, 
 | Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
 
 **Jump to:** [The engines](#the-engines) · [x86asm](#x86asm-the-assembler) · [CodeBreaker's linker](#codebreakers-linker) · [x86link](#x86link-openwatcoms-linker) ·
-[masm](#masm-the-assembler-for-files) · [x86cc](#x86cc-the-c-compilers) · [WinCompiler](#wincompiler) · [Compiling from L2](#compiling-from-l2) · [Limits](#limits)
+[masm](#masm-the-assembler-for-files) · [x86cc](#x86cc-the-c-compilers) · [WinCompiler](#wincompiler) · [Limits](#limits)
 
 ## The engines
 
@@ -296,73 +296,6 @@ Microsoft's. [Its page](../development/own-compiler.md) lists the switches and w
 | 32-bit code | `codegen32` |
 
 Its generators can also stand behind x86cc's front end: `CB_OWN_FRONT=0` with `CB_WINCOMPILER=1` does that in module builds, which else use all of WinCompiler.
-
-## Compiling from L2
-
-The aim ([Architecture](architecture.md)) is one optimizer and code generator under every language, from L2 down, with x86cc the
-first back end, serving the 16- and 32-bit targets. x64 stays with MSVC and `ml64` through C text (OpenWatcom has no Win64 code
-generator). Nothing uses the L2 path by default.
-
-After the cg interface everything is machine work and stays in the generator. The front end's passes are language rules (C's
-conversions and folding), so they stay where C's meaning is applied. A pass moves up to L2 only when a second back end needs it and
-the move is proved: the front end's copy off and L2's on give the same objects. Likely candidates: constant folding with L2's rules,
-pruning unreferenced functions, tail-call marking, inlining.
-
-### Two seams
-
-**Seam 1, the front end's semantic actions (built).** L2 is lowered into the front end's tree by calling the actions the parser calls,
-in the same order, from the typed tree instead of from tokens. The interface is `x86cc::BodyBuilder` (`build/x86cc/l2body.hpp`),
-which knows neither OpenWatcom's types nor `translate::ir`; the front end implements it (`front/stmt/cstmt.cpp`, `L2Statement`) and
-`build/l2cc` drives it. It is a normal compile of a C unit whose function bodies are empty; declarations go through the parser as
-text, and where the parser reaches a body L2 gives, the builder's walk replaces `Statement`. From the front end's tree down nothing
-changes, so an L2 function whose tree matches the C gives the same object. That is also why it is the strongest proof: identical
-objects need every detail the C parser applies (conversions, folding, symbol weights, label numbering).
-
-**Seam 2, the cg interface (not started).** L2 lowered straight into cg calls, the front-end callbacks answered from L2's symbols and
-types, for L2 that did not come from C (where L2 states Java's wrapping `int` or C#'s checked arithmetic). Its proof is behaviour, by
-the equivalence judges.
-
-The readable source handed over stays C text: the text path proves the deliverable compiles, the L2 path is proved to give the same
-object.
-
-### The proof, in order
-
-1. **Identical objects:** every function of a corpus compiled both ways in the same folder, from a file of the same name and time,
-   with the same switches. Each is the same, declined (not lowered yet: the text path is used) or different (a bug).
-2. **Identical behaviour** where objects differ on purpose: the per-function equivalence judge and, at milestones, a Windows boot to
-   Setup.
-3. `x86cc.replay` stays 176 of 176.
-4. Never slower: compile time both ways is reported.
-
-### Steps and state
-
-As of 2026-11-29; tests `build.l2cc.*`. `wcc386` first, then `wcc` (near, far and huge from L2's `PtrType::space` and `SegmentRef`).
-
-| Step | What | State |
-|---|---|---|
-| 1 | The plan | Done |
-| 2 | Names, integer literals, binary operators, `return` | Done: same object on `wcc386` and `wcc` |
-| 3 | Locals, assignments, `if`, loops, `switch`, `goto` | Done |
-| 4 | Calls, casts, unary operators, pointers, fields, `&&`, logical or, comma | Done |
-| 5 | The corpus harness on lz32 and lzexpand | Done |
-| 6 | `wcc` 16-bit: far and near pointers, segments | Partly: one 16-bit function tested; the 16-bit corpus is counted in step 5 |
-| 7 | Declarations from the tree, no text scanned | Not started |
-| 8 | Seam 2 | Not started |
-| 9 | Build lanes compile through L2 by default | Not started |
-
-Functions the module's 16-bit passes rewrote are built from the tree plus the text those passes gave its nodes. Casts' types come
-from the tree where the front end can make them, and a helper macro the decompiler writes (`CONCAT22` and the like) is lowered as the
-expression it stands for.
-
-### Latest results
-
-- **The decompiler's L2 documents** (`build.l2cc.corpus_lz32_and_lzexpand`, 2026-11-28): lz32.dll 87 of 93 functions give the same
-  object, 0 different (6 do not compile through the text path either); lzexpand.dll 22 of 46, 0 different (24 do not compile through
-  the text path).
-- **The real build path** (`CB_L2CC_MEASURE=1`, 2026-11-29): lzexpand 43 of 46 the same, 0 different, 3 rewritten by the module's
-  passes; lz32 37 of 39, 0 different, 2 rewritten by the build's text passes. The images are the same measured or not (but for time
-  stamps).
-- **Speed:** 10 to 40% slower than the text path (lzexpand's 43 functions 411 ms against 363 ms; a shared machine, so noisy).
 
 ## The Swift compiler
 

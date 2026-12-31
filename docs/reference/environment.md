@@ -274,8 +274,6 @@ Logs, traces, dumps and kept scratch files.
 | `CB_INVERT_DEBUG` | flag | Invert: say what Microsoft C 6 said when a function does not compile |
 | `CB_JAVAJUDGE_TIMES` | flag | Java judge: print how long each step took *(tests)* |
 | `CB_KEEP_SRC` | path | Keep the sources written for conformance runs of the Kotlin and Scala lanes in this folder |
-| `CB_L2CC_KEEP` | flag | Keep the C the L2 C compiler check writes, even when it agrees |
-| `CB_L2CC_MEASURE` | flag | Keep the C written by the L2 C compiler check, to measure it |
 | `CB_L2_OPEN` | path | A file told of each read and write a decompiled function's L2 leaves open (no size, no segment) |
 | `CB_LANE_KIT_TRACE` | flag | Trace the lane kit's argument-count lookups |
 | `CB_LOG` | text | Log level (error, warn, info, debug, trace); the game runtime: the log file |
@@ -385,7 +383,6 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_KERNEL_TEST_WRITES` | text | Game runtime kernel self-test: where it may write *(game runtime)* |
 | `CB_KOTLIN_FREEZE` | flag | Kotlin test: freeze the corpus output *(tests)* |
 | `CB_KOTLIN_OUT` | path | Kotlin tests: write the corpus output to this folder *(tests)* |
-| `CB_L2CC_ROUNDS` | number | L2 C compiler corpus test: how many timing rounds (best of these) *(tests)* |
 | `CB_L2CS_HARNESS_RECORD` | flag | C# L2 harness: record instead of compare *(tests)* |
 | `CB_L2CS_OUT` | path | C# L2 tests: write the output to this folder *(tests)* |
 | `CB_LANE_KIT_BUILD` | list | Lane kit build: the modules to build, separated by ; (opt-in) *(tests)* |
