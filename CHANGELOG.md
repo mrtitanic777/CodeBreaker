@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The 16-bit C writer no longer guesses which segment a read is in** (2026-12-31). What is read through the stack or a far pointer is what L2 states, and the code that worked it out from
+  the text is gone. The C of the 146 16-bit files of Windows 95 stays the same but for a byte that DSKMAINT cleared in the wrong segment and shorter C in GDI and MCIAVI. A pointer kept
+  through a near one is written as a 32-bit offset or a far pointer as its value is: 17 places in KRNL386 and USER said the other.
 - **A byte or a half of a wider number keeps its sign** (2026-12-31), in C of 16 and 32 bits. Two bytes were compared for equality where one had a sign and the other not, which is never
   equal from 80h on (SYSDETMG looks for a function number 81h, a routine of NetMeeting for F2h and F7h), and the upper half of a screen position lost its sign when it was made wider:
   KERNEL32's console functions took a row above the top for one of 65,000 and more. 18 functions in the 146 16-bit files of Windows 95 change, and 31 in seven of its 32-bit files.
