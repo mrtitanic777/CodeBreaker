@@ -417,6 +417,8 @@ stdfs::path qemu_for(const stdfs::path& qemu, std::string_view accel) {
 }
 
 std::string available_accel(const stdfs::path& qemu) {
+    // (it answers at once; a computer with much to do can take long to start it, and a run without WHPX for that takes many times as long)
+    constexpr std::chrono::milliseconds kAnswer = std::chrono::minutes(2);
     static std::mutex lock;
     static std::map<stdfs::path, std::string> asked;
     const std::lock_guard<std::mutex> hold(lock);
@@ -426,7 +428,7 @@ std::string available_accel(const stdfs::path& qemu) {
     if (const stdfs::path runs = qemu_for(qemu, "whpx"); stdfs::is_regular_file(runs, ec)) {
         try {
             const process::ProcessResult r =
-                process::run({.argv = {fs::to_text(runs), "-accel", "help"}, .err = process::Capture::Merge, .timeout = std::chrono::milliseconds(20000)});
+                process::run({.argv = {fs::to_text(runs), "-accel", "help"}, .err = process::Capture::Merge, .timeout = kAnswer});
             const std::string said = text::lower(std::string(r.out.begin(), r.out.end()));
             if (!r.timed_out && r.exit_code == 0 && said.find("\nwhpx") != std::string::npos) accel = "whpx";
         } catch (const std::exception&) {
@@ -512,6 +514,7 @@ Outcome continue_test(const Config& config, const Replace& replace, std::string_
     std::optional<Picture> screen;
     bool concluded = false;
     const std::string enter = "sendkey ret";
+    const auto started_by = std::chrono::steady_clock::now() + timing.start;
     for (int look = 0; look < timing.welcome_polls && !concluded; ++look) {   // (to the Welcome dialog)
         std::this_thread::sleep_for(timing.welcome_poll);
         if (!machine.running()) {
@@ -519,8 +522,10 @@ Outcome continue_test(const Config& config, const Replace& replace, std::string_
             break;
         }
         std::optional<Picture> now = monitor.shot(png);
-        if (!now)
+        if (!now) {
+            if (!screen && std::chrono::steady_clock::now() < started_by) --look;
             continue;
+        }
         screen = std::move(now);
         if (is_error_box(*screen)) {   // (white like the Welcome dialog: not it)
             verdict = Verdict::FailErrorBoxBeforeWelcome;

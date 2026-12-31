@@ -7,8 +7,8 @@
 #include <set>
 
 #include "core/error.hpp"
-#include "core/fs.hpp"
 #include "core/text.hpp"
+#include "symbols/windows_declarations.hpp"
 
 namespace cb::symbols::windows_headers {
 namespace {
@@ -68,15 +68,11 @@ string guard_of(string_view header, bool is_16) {   // programs ask for the firs
 }  // namespace
 
 WindowsHeaders WindowsHeaders::read(const std::filesystem::path& folder) {
-    const auto list = folder / "windows32.txt", more = folder / "declared32.txt";
-    if (!fs::is_file(list) || !fs::is_file(more)) return {};
-    return parse(fs::read_text(list), fs::read_text(more));
+    return parse(windows_declarations::text_of(folder / "windows32.txt"), windows_declarations::text_of(folder / "declared32.txt"));
 }
 
 WindowsHeaders WindowsHeaders::read16(const std::filesystem::path& folder) {
-    const auto list = folder / "windows16.txt", more = folder / "declared16.txt";
-    if (!fs::is_file(list) || !fs::is_file(more)) return {};
-    return parse(fs::read_text(list), fs::read_text(more), true);
+    return parse(windows_declarations::text_of(folder / "windows16.txt"), windows_declarations::text_of(folder / "declared16.txt"), true);
 }
 
 WindowsHeaders WindowsHeaders::parse(string_view functions_and_numbers, string_view declared_text, bool is_16) {
