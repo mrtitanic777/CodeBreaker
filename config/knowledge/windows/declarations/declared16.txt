@@ -14,7 +14,7 @@ I	dlgs.h	windows.h
 I	lzexpand.h	windows.h
 I	commctrl.h	prsht.h
 I	drivinit.h	print.h
-I	print.h	prsht.h	after
+I	print.h	prsht.h
 L		windows.h	#ifndef WINVER
 L		windows.h	#define WINVER 0x400
 L		windows.h	#endif
