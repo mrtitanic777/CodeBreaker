@@ -1,0 +1,8 @@
+# Functions the check of 16-bit functions does not find the same though they are the original's own instructions: its mistakes that are known.
+# `cb_calls16 --own ORIGINAL FOLDER` passes these and fails for any other. One per line --
+#   <module>  <function>  <why it cannot be judged there>
+# Compare the bytes first: a function whose address the build wrote wrong is no mistake of the check, and is corrected there.
+# A line goes when the check judges that function right.
+setupx.dll  sub_29_0000  it counts in a table on its own frame by the words of an argument, unchecked: made-up words write over the frame, and what follows is no behaviour of its
+sysdetmg.dll  sub_5_C61A  the emulator ends with an error on one of its inputs (UC_ERR_EXCEPTION as a register is written; the cause is not found), so there is no verdict
+defrag.exe  sub_1_1B14  a made-up record has it pass on four bytes of which the last is the first of a function's address in the data (3:4542, at DS:080E), and that is another in the build

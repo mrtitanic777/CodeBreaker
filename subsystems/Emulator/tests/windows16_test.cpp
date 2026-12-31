@@ -554,6 +554,28 @@ CB_TEST("emulate.windows16.a_text_in_the_code_is_what_it_says", [] {
     CB_CHECK(answered(0x43, 'L') != answered(0x43, 'M'));
 });
 
+// A floating-point instruction has a fix-up for a loader without a coprocessor. Here is one, and the instruction stays as it is (it was written over with the number
+// of an import that is none: DEFRAG's 2:2520 and all others with such an instruction).
+CB_TEST("emulate.windows16.a_floating_point_fix_up_leaves_the_instruction", [] {
+    World w;
+    fs::ScopedTempDir dir("floating_fix_up");
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    const formats::ne::Segment segment = m.segments()[3];
+    CB_CHECK_EQ(m.relocations(segment).size(), std::size_t{5});
+    const Bytes code{0xB8, 0x34, 0x12, 0xCB};   // mov ax, 1234h / retf
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(segment.file_offset + 0x13A));
+    const Bytes fix_up{5, 7, 0x3B, 0x01, 5, 0, 0, 0};   // (the last of the five, for the number's place)
+    std::copy(fix_up.begin(), fix_up.end(), bytes.begin() + static_cast<std::ptrdiff_t>(segment.file_offset + segment.length + 2 + 4 * 8));
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    fs::write_file(copy, bytes);
+    TraceOptions o;
+    o.function = CodePoint{4, 0x13A};
+    const Trace16 t = w.runner.trace(copy, o);
+    CB_CHECK(t.ending == Ending::Returned);
+    CB_CHECK_EQ(t.dx_ax & 0xFFFF, 0x1234u);
+});
+
 // An interrupt ends a run unless asked for: then it is answered, with the registers it was taken with, and the run goes on.
 CB_TEST("emulate.windows16.an_interrupt_is_answered_and_recorded_when_asked", [] {
     World w;
