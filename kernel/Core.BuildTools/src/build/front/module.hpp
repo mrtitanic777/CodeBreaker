@@ -17,6 +17,7 @@ struct ModuleOptions {
     std::string source;                     // the source file's name, as it was given
     std::string code_segment;               // /NT; empty: _TEXT, or NAME_TEXT where each module has its own
     std::string code_class = "CODE";        // /NC, no switch of Microsoft's: the class of 16-bit segments of code
+    std::string frame_helper;               // /NH, no switch of Microsoft's: the routine that makes every function's frame (codegen16/helper_frame.hpp)
     bool line_numbers = false;              // /Zd
     bool symbols = false;                   // /Z7, /Zi: names, types and places for a debugger
     std::string object;                     // the object file's name, which stands among them
