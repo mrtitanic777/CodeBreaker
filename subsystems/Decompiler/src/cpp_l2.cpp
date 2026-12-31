@@ -346,6 +346,7 @@ private:
         std::map<const Node*, std::vector<std::pair<ir::SymP, Node*>>> surplus_of;   // a call: the pushes it was given that are the next call's (a 32-bit program)
         std::set<std::string> once_constant;   // locals the function assigns once, a constant (the address of a string)
         std::set<const Node*> alone;           // the calls that are statements of their own: nobody takes what they give
+        std::set<const Node*> left_for_printf; // the calls before one of the program's own printf, which takes what they were given too many
         std::map<const Node*, std::size_t> passed_on;   // a call: how many of its last arguments the call after it is given too (a 32-bit program)
         std::vector<Node*> carried;            // those, kept in locals, for the next call of printf
         std::vector<ir::SymP> temps;           // the locals made for them
@@ -1479,6 +1480,7 @@ void Recoverer::note_passed_on(Node* tree, Ctx& c) const {
                         if (i2 + 1 < text->size() && (*text)[i2 + 1] == '%') ++i2;
                         else ++takes;
                     }
+                c.left_for_printf.insert(calls[i]);
                 std::size_t& most = c.passed_on[calls[i]];
                 most = std::max(most, !text ? mine.size() : takes > next.size() ? takes - next.size() : 0);
                 break;   // (what it lacks was pushed before it, and not for one after it)
@@ -1543,8 +1545,10 @@ Node* Recoverer::virtual_call(Node* n, Ctx& c) {
         if (family && !dtor)
             if (const auto fp = family_params_.find(*family); fp != family_params_.end() && rest.size() > fp->second && pointer_ == 4 &&
                 (certain || (c.passed_on.contains(n) && c.passed_on.at(n) >= rest.size() - fp->second))) {   // (a function of a class that is a guess: only what the next call takes)
-                // (pushes that are the next call's: kept, at the time of this call, in locals)
+                // (pushes that are the next call's: it has them -- else they are kept, at the time of this call, in locals)
+                const bool next_has_them = c.passed_on.contains(n) && !c.left_for_printf.contains(n) && c.passed_on.at(n) >= rest.size() - fp->second;
                 for (std::size_t i = fp->second; i < rest.size(); ++i) {
+                    if (next_has_them && pure(rest[i])) continue;
                     TypeP t = type_hint(rest[i]);
                     ir::SymP tmp = ir::make_sym(ir::SymKind::Local, std::format("pushed_{}", c.temps.size()), std::nullopt, false, t);
                     c.temps.push_back(tmp);
@@ -3234,9 +3238,13 @@ void Recoverer::outline_inlined_constructors() {
                         }
                         return through && is_name(place, pname);
                     };
-                    std::set<std::size_t> bases;   // (a base with a constructor of its own would be constructed by it: these statements do not call it)
+                    std::set<std::size_t> bases;   // (a base with a constructor that takes nothing would be constructed by it: these statements do not call it)
                     for (std::optional<std::size_t> up = classes_[first_store->second].base; up; up = classes_[*up].base) bases.insert(*up);
-                    if (from != j || std::ranges::any_of(fns_, [&](const Fn& f) { return f.role == Role::Ctor && bases.contains(f.cls); })) continue;
+                    const auto takes_nothing = [&](const Fn& f) {   // (one with arguments is not called by itself, and the class is given one that does nothing beside it)
+                        const auto* c = ir::get<ir::MethodDecl>(f.tree);
+                        return c == nullptr || c->params.size() < 2;
+                    };
+                    if (from != j || std::ranges::any_of(fns_, [&](const Fn& f) { return f.role == Role::Ctor && bases.contains(f.cls) && takes_nothing(f); })) continue;
                     while (from > 0 && sets_object(list[from - 1])) --from;
                     to = j + 1;
                     while (to < list.size() && sets_object(list[to])) ++to;

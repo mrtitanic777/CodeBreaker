@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 143,
-      "lines": 26448,
-      "publicHeaderLines": 8554,
+      "lines": 26449,
+      "publicHeaderLines": 8555,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1154,8 +1154,8 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14778,
-      "publicHeaderLines": 2377,
+      "lines": 14953,
+      "publicHeaderLines": 2378,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1166
     },
@@ -1190,8 +1190,8 @@
       "exports": [],
       "linked": true,
       "files": 106,
-      "lines": 37024,
-      "publicHeaderLines": 2850,
+      "lines": 37148,
+      "publicHeaderLines": 2857,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1266,11 +1266,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 123,
-      "lines": 47106,
-      "publicHeaderLines": 4123,
+      "files": 124,
+      "lines": 47233,
+      "publicHeaderLines": 4124,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 5304
+      "largestFileLines": 5312
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1464,7 +1464,7 @@
       "exports": [],
       "linked": true,
       "files": 249,
-      "lines": 69313,
+      "lines": 69409,
       "publicHeaderLines": 8573,
       "largestFile": "src/windows16.cpp",
       "largestFileLines": 2024
@@ -1512,7 +1512,7 @@
       "exports": [],
       "linked": true,
       "files": 202,
-      "lines": 31813,
+      "lines": 31829,
       "publicHeaderLines": 3462,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1710,9 +1710,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 51,
-      "lines": 28585,
-      "publicHeaderLines": 3850,
+      "files": 54,
+      "lines": 28896,
+      "publicHeaderLines": 3904,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2923
     },
@@ -1986,7 +1986,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 9653,
+      "lines": 9654,
       "publicHeaderLines": 1832,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1058
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1671586,
+    "lines": 1672437,
     "exports": 114
   }
 }

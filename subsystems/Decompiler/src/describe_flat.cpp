@@ -462,8 +462,11 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         }
     // The calls through a pointer whose arguments the function's own stack gives: guessed by the decompiler, a method that takes the address of a local last
     // was called without it, and the local read after it was another (SHELL32's 7FDC4872)
+    // (One that is handed an object in ECX as well has no model here, and is left to the decompiler -- but for the C++ writer, which knows the object by its
+    // table and lacks an argument where a call before it was given it. Not a count that is a guess: `printf("%d %d", a->legs(), a->speed())` pushes the
+    // speed before it calls `legs`, which takes none)
     for (const auto& [site, call] : conventions.pointer_calls)
-        if (!call.object && call.bytes >= 0) lines.push_back(std::format("O\t{}\t{}\t{}\t{}", hx(site), hx(call.function), call.bytes, call.caller_removes ? "__cdecl" : "__stdcall"));
+        if ((!call.object || (fold_pieces && !call.guessed)) && call.bytes >= 0) lines.push_back(std::format("O\t{}\t{}\t{}\t{}", hx(site), hx(call.function), call.bytes, call.caller_removes ? "__cdecl" : "__stdcall"));
     write_lines(out.path, lines);
     return out;
 }

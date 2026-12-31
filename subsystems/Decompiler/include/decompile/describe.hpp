@@ -141,6 +141,7 @@ public:
             bool caller_removes = false;   // (a C function's)
             bool object = false;           // something is handed over in ECX too
             Va function = 0;               // the function that calls
+            bool guessed = false;          // nothing checked the count
         };
         std::map<Va, PointerCall> pointer_calls;   // the calls through a pointer whose arguments the stack gives (analyze/pointer_calls.hpp), by address
         std::set<Va> hand_on;                      // the functions that hand their call on, each call with its own count of arguments (pointer_calls::hands_on)

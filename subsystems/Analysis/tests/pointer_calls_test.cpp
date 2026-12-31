@@ -12,8 +12,8 @@ namespace pc = cb::analyze::pointer_calls;
 
 constexpr Va kCode = 0x401000;
 
-// `second`: where another function begins behind the one asked about.
-static std::map<Va, pc::Call> calls(const test::Asm& a, std::int64_t* arguments = nullptr, Va second = 0) {
+// `second`, `third`, `fourth`: where other functions begin behind the one asked about.
+static std::map<Va, pc::Call> calls(const test::Asm& a, std::int64_t* arguments = nullptr, Va second = 0, Va third = 0, Va fourth = 0) {
     ImageSpec spec;
     spec.kind = ImageKind::Pe;
     spec.bits = 32;
@@ -26,7 +26,9 @@ static std::map<Va, pc::Call> calls(const test::Asm& a, std::int64_t* arguments 
     code.name = ".text";
     spec.spans.push_back(code);
     spec.functions.push_back({kCode, second != 0 ? second : a.here()});
-    if (second != 0) spec.functions.push_back({second, a.here()});
+    if (second != 0) spec.functions.push_back({second, third != 0 ? third : a.here()});
+    if (third != 0) spec.functions.push_back({third, fourth != 0 ? fourth : a.here()});
+    if (fourth != 0) spec.functions.push_back({fourth, a.here()});
     spec.roots.push_back(kCode);
     Image image(spec);
     const call_graph::Graph graph = call_graph::build(image);
@@ -253,6 +255,78 @@ CB_TEST("analyze.pointer_calls.a_push_before_a_branch_is_an_argument_on_both_way
     };
     CB_CHECK_EQ(of(false), -1);
     CB_CHECK_EQ(of(true), 12);
+});
+
+// add(l->state(), 6, 5): the 5 and the 6 are pushed before `state` is called, and are for `add`.
+CB_TEST("analyze.pointer_calls.what_the_function_after_it_needs_is_not_a_methods_argument", [] {
+    test::Asm a(kCode);
+    a.raw({0x6A, 0x05, 0x6A, 0x06});              // push 5 / push 6
+    a.raw({0x8B, 0xCE});                          // mov ecx, esi
+    const Va state = a.here();
+    a.raw({0xFF, 0x12});                          // call [edx]
+    a.raw({0x50});                                // push eax
+    a.raw({0xE8, 0x04, 0x00, 0x00, 0x00});        // call add
+    a.raw({0x83, 0xC4, 0x0C});                    // add esp, 12
+    a.ret();
+    const Va add = a.here();
+    a.raw({0x8B, 0x44, 0x24, 0x04});              // add: mov eax, [esp + 4]
+    a.raw({0x03, 0x44, 0x24, 0x08});              // add eax, [esp + 8]
+    a.raw({0x03, 0x44, 0x24, 0x0C});              // add eax, [esp + 12]
+    a.ret();
+    const auto found = calls(a, nullptr, add);
+    CB_CHECK_EQ(found.at(state).bytes, 0);
+    CB_CHECK(found.at(state).object);
+    CB_CHECK(!found.at(state).guessed);
+});
+
+// f(o->get(&t), 6, 5), in a function with a frame: `f` needs three, so `get` takes the one that is left.
+CB_TEST("analyze.pointer_calls.what_the_function_after_it_leaves_is_the_methods", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC});                    // push ebp / mov ebp, esp
+    a.raw({0x6A, 0x05, 0x6A, 0x06, 0x6A, 0x07});  // push 5 / push 6 / push 7
+    a.raw({0x8B, 0xCE});                          // mov ecx, esi
+    const Va get = a.here();
+    a.raw({0xFF, 0x12});                          // call [edx]
+    a.raw({0x50});                                // push eax
+    a.raw({0xE8, 0x07, 0x00, 0x00, 0x00});        // call f
+    a.raw({0x83, 0xC4, 0x0C});                    // add esp, 12
+    a.raw({0x8B, 0xE5, 0x5D});                    // mov esp, ebp / pop ebp
+    a.ret();
+    const Va f = a.here();
+    a.raw({0x8B, 0x44, 0x24, 0x04});              // f: mov eax, [esp + 4]
+    a.raw({0x03, 0x44, 0x24, 0x08});              // add eax, [esp + 8]
+    a.raw({0x03, 0x44, 0x24, 0x0C});              // add eax, [esp + 12]
+    a.ret();
+    const auto found = calls(a, nullptr, f);
+    CB_CHECK_EQ(found.at(get).bytes, 4);
+    CB_CHECK(!found.at(get).guessed);
+});
+
+// The same, and the end of `f` stands behind the handler of its `catch`, which is taken for a function.
+CB_TEST("analyze.pointer_calls.a_function_whose_end_is_behind_its_handler_removes_what_that_end_does", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC});                    // push ebp / mov ebp, esp
+    a.raw({0x6A, 0x05, 0x6A, 0x06, 0x6A, 0x07});  // push 5 / push 6 / push 7
+    a.raw({0x8B, 0xCE});                          // mov ecx, esi
+    const Va get = a.here();
+    a.raw({0xFF, 0x12});                          // call [edx]
+    a.raw({0x50});                                // push eax
+    a.raw({0xE8, 0x04, 0x00, 0x00, 0x00});        // call f
+    a.raw({0x8B, 0xE5, 0x5D});                    // mov esp, ebp / pop ebp
+    a.ret();
+    const Va f = a.here();
+    a.raw({0x55, 0x8B, 0xEC});                    // f: push ebp / mov ebp, esp
+    a.raw({0xEB, 0x06});                          // jmp L
+    const Va handler = a.here();
+    a.raw({0xB8, 0x00, 0x00, 0x00, 0x00});        // mov eax, 0
+    a.ret();
+    const Va end = a.here();
+    a.raw({0xC9, 0xC2, 0x0C, 0x00});              // L: leave / ret 12
+    for (const Va taken_for_one : {Va{0}, end}) {   // (WB32's 419491: the end is taken for a function as well)
+        const auto found = calls(a, nullptr, f, handler, taken_for_one);
+        CB_CHECK_EQ(found.at(get).bytes, 4);
+        CB_CHECK(!found.at(get).guessed);
+    }
 });
 
 }  // namespace pointer_calls_test
