@@ -126,6 +126,15 @@ CB_TEST("source.plain_names.a_program_nothing_names_has_no_name_made_of_an_addre
     CB_CHECK(f.program.texts.find("do_ShowWindow") != nullptr);
 });
 
+// (LZ32's `do_SMapLS_IP_EBP_8_SUnMapLS_IP_EBP_8`: its caller says more)
+CB_TEST("source.plain_names.imports_that_say_nothing_name_no_function", [] {
+    Fixture f;
+    f.add(0x401140, "sub_001140", "int4 sub_001140(int4 a1)\n\n{\n  SMapLS_IP_EBP_8();\n  SUnMapLS_IP_EBP_8();\n  return iRam00402070;\n}");
+    f.add(0x401180, "CopyIt", "int4 CopyIt(int4 a1)\n\n{\n  return sub_001140(a1) + 1;\n}");
+    pn::write(f.program, f.evidence);
+    CB_CHECK_EQ(f.program.places.at(0x401140), "CopyIt_part1");
+});
+
 CB_TEST("source.plain_names.the_types_windows_gives", [] {
     Fixture f;
     pn::write(f.program, f.evidence);

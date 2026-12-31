@@ -207,7 +207,44 @@ struct Unknown {
     bool halves = false;                   // words of two bytes are among what is pushed: a thunk that calls 16-bit code
     bool ask = false;                      // a call through a pointer that is not an import's
     bool more = false;                     // something is pushed in front of a branch before it as well, and may be the call's
+    bool sure = false;                     // the function called after it says how much (leave_for_later)
+    bool none = false;                     // what is pushed before it is for a later call
+    bool guessed = false;                  // its count is what is pushed right before it, and nothing checks that
 };
+
+// The function with the code it jumps into that is no function's beginning: what stands behind the handler of a `__try`, whose address is in a table,
+// is the end of the function all the same (`jmp L`, and at L `pop edi / pop esi / pop ebx / mov esp, ebp`).
+// (`past_starts`: also into what is taken for a function, by a jump out of a function with a frame that has not given it back: a call at the end would have)
+Function with_its_end(Image& image, Va start, bool past_starts = false) {
+    Function out = image.function(start);
+    if (out.insns.empty()) return out;
+    past_starts = past_starts && out.insns.size() > 1 && out.insns[0].mnemonic == "push" && out.insns[1].mnemonic == "mov" && out.insns[1].writes.contains("ebp");
+    std::set<Va> have, starts(image.functions().begin(), image.functions().end());
+    for (const Instruction& in : out.insns) have.insert(in.addr);
+    std::vector<Va> left;
+    const auto follow = [&](const Instruction& in, const Instruction* before) {
+        if (in.flow == Flow::Call || !in.target || have.contains(*in.target)) return;
+        const bool gave_back = before != nullptr && (before->mnemonic == "leave" || (before->mnemonic == "pop" && before->writes.contains("ebp")));
+        if (!starts.contains(*in.target) || (past_starts && !gave_back)) left.push_back(*in.target);
+    };
+    for (std::size_t i = 0; i < out.insns.size(); ++i) follow(out.insns[i], i > 0 ? &out.insns[i - 1] : nullptr);
+    const std::size_t own = out.insns.size();
+    while (!left.empty() && out.insns.size() < own + 4096) {
+        const Va at = left.back();
+        left.pop_back();
+        if (have.contains(at) || !image.is_code(at)) continue;
+        const Function more = image.linear(at, 64);
+        for (std::size_t i = 0; i < more.insns.size(); ++i) {
+            const Instruction& in = more.insns[i];
+            if ((starts.contains(in.addr) && in.addr != at) || !have.insert(in.addr).second) break;
+            out.insns.push_back(in);
+            follow(in, i > 0 ? &more.insns[i - 1] : nullptr);
+            if (in.flow == Flow::Jump || in.flow == Flow::Return) break;
+        }
+    }
+    if (out.insns.size() != own) std::ranges::sort(out.insns, {}, &Instruction::addr);
+    return out;
+}
 
 struct Solver {
     Image& image;
@@ -216,6 +253,23 @@ struct Solver {
     const ImportBytes& imports;
     std::map<Va, std::size_t> index;
     std::vector<Unknown> unknown;
+    mutable std::map<Va, std::optional<std::int64_t>> known_ends;   // (of the functions asked about, see at_its_end)
+
+    // What a function without a return of its own removes: its end stands behind the handler of its `catch` or `__try`, which is
+    // taken for a function, and so may the end be.
+    // (WB32's 419310, a method of three arguments: the call before each call of it was given two of them)
+    std::optional<std::int64_t> at_its_end(Va function) const {
+        const auto [it, added] = known_ends.try_emplace(function);
+        if (!added) return it->second;
+        std::optional<std::int64_t> removes;
+        for (const Instruction& in : with_its_end(image, function, true).insns) {
+            if (in.flow != Flow::Return) continue;
+            const std::int64_t bytes = in.operands.empty() ? 0 : in.operands[0].value;
+            if (removes && *removes != bytes) return std::nullopt;
+            removes = bytes;
+        }
+        return it->second = removes;
+    }
 
     // What a call removes: known (0 or more), unknown (nullopt), or a function that moves the stack its own way (`plain` false).
     std::optional<std::int64_t> removed(std::size_t i, bool& plain, bool& pointer) const {
@@ -232,7 +286,7 @@ struct Solver {
             }
             for (const Instruction& in : image.function(*ins.target).insns)   // (`_chkstk`: it leaves with more stack than it came with)
                 if ((in.mnemonic == "mov" || in.mnemonic == "xchg") && in.writes.contains("esp") && in.operands.size() == 2 && !is_register(in.operands[1], "ebp")) plain = false;
-            return f->second.removes;
+            return f->second.removes ? f->second.removes : at_its_end(*ins.target);
         }
         if (ins.operands.empty()) return std::nullopt;
         const Operand& to = ins.operands[0];
@@ -298,6 +352,77 @@ struct Solver {
             n += *d;
         }
         return n;
+    }
+
+    // The bytes of arguments a call of a known function finds on the stack: what it removes, or what its caller removes after it, or what its code reads.
+    // (`by_caller`: the last of them, which may clean up after a call before it as well)
+    std::int64_t taken(std::size_t i, bool& by_caller) const {
+        by_caller = false;
+        bool plain = true, pointer = false;
+        const std::optional<std::int64_t> pops = removed(i, plain, pointer);
+        if (!plain || !pops) return 0;
+        if (*pops > 0) return *pops;
+        if (const Va to = fn.insns[i].target.value_or(0); to != 0)
+            if (const auto f = facts.find(to); f != facts.end() && !f->second.variadic && !f->second.callers_differ && f->second.args) return *f->second.args * 4;
+        if (i + 1 < fn.insns.size() && fn.insns[i + 1].mnemonic == "add")
+            if (const auto d = conventions::stack_delta(fn.insns[i + 1]); d && *d < 0) {
+                by_caller = true;
+                return -*d;
+            }
+        return 0;
+    }
+
+    // Whether the call in front of what is pushed for the one at `i` is one nobody knows the arguments of, with something pushed for it: it may have left some.
+    bool may_leave(std::size_t i, const std::set<Va>& joined) const {
+        for (std::size_t k = i; k > 0 && !joined.contains(fn.insns[k].addr);) {
+            const Instruction& in = fn.insns[--k];
+            if (in.addr + in.size != fn.insns[k + 1].addr) return false;
+            if (in.flow == Flow::Call) return std::ranges::any_of(unknown, [&](const Unknown& u) { return u.at == k && u.pushed > 0; });
+            if (in.flow != Flow::None) return false;
+        }
+        return false;
+    }
+
+    // `printf("%d %d", a->legs(), a->speed())`, `add(l->state(), r, n)`: what is pushed before `legs` and `state` is for the function called after them, all of
+    // it when that function needs as much. They take nothing. When it needs less -- `f(o->get(&t), a, b)` -- the rest is the
+    // call's before it, where that is the only one and no call in front of it can have left something.
+    void leave_for_later(const std::set<Va>& joined) {
+        for (std::size_t i = 0; i < fn.insns.size(); ++i) {
+            if (fn.insns[i].flow != Flow::Call) continue;
+            bool by_caller = false;
+            const std::int64_t whole = taken(i, by_caller);
+            std::int64_t need = whole;
+            std::vector<Unknown*> passed;
+            for (std::size_t k = i; need > 0 && k > 0 && !joined.contains(fn.insns[k].addr);) {
+                const Instruction& in = fn.insns[--k];
+                if (in.addr + in.size != fn.insns[k + 1].addr) break;
+                if (in.flow == Flow::Call) {
+                    const auto u = std::ranges::find(unknown, k, &Unknown::at);
+                    if (u == unknown.end() || !u->ask) break;
+                    passed.push_back(&*u);
+                    continue;
+                }
+                const std::optional<std::int64_t> d = conventions::stack_delta(in);
+                if (in.flow != Flow::None || !d || (*d != 0 && in.mnemonic != "push")) break;
+                need -= *d;
+            }
+            if (need > 0 || passed.empty()) continue;
+            std::int64_t rest = 0;
+            // (all that is pushed before the first of them, not a part of it)
+            if (pushed_before(passed.back()->at, joined) > 0) {
+                std::int64_t pushed = 0;
+                for (const Unknown* u : passed) pushed += u->pushed;
+                std::int64_t after = 0;   // (pushed behind the last of them)
+                for (std::size_t k = passed.front()->at + 1; k < i; ++k) after += conventions::stack_delta(fn.insns[k]).value_or(0);
+                rest = pushed + after - whole;
+                if (rest < 0 || (rest > 0 && (by_caller || passed.size() != 1 || may_leave(passed.back()->at, joined)))) continue;
+            } else if (need != 0) {
+                continue;
+            }
+            // (what the caller cleans up may be a C function's before it too; a method cleans up itself)
+            if (by_caller && !std::ranges::all_of(passed, [&](const Unknown* u) { return takes_ecx(u->at); })) continue;
+            for (Unknown* u : passed) u->likely = rest, u->none = rest == 0, u->sure = true;
+        }
     }
 
     // Whether something is pushed since the call before that pushed_before does not count: in front of a branch both of whose ways use it, or on the ways
@@ -425,6 +550,7 @@ struct Solver {
             if (in.flow == Flow::CondJump && in.target) to(after, *in.target);
             to(after, in.addr + in.size);
         }
+        leave_for_later(joined);
         std::map<Va, Call> out;
         std::set<Va> left_there, pushed_too;   // the calls whose object is still in ECX from long before; those that push it as well
         if (std::ranges::any_of(unknown, &Unknown::ask)) {
@@ -498,6 +624,7 @@ struct Solver {
                 if (group[i] == g && !unknown[i].removes) {
                     unknown[i].removes = unknown[i].likely;
                     unknown[i].alone = false;
+                    unknown[i].guessed = !checked && !unknown[i].sure;
                 }
         }
 
@@ -506,6 +633,7 @@ struct Solver {
             if (!u.ask || !u.removes || u.halves || *u.removes % 4 != 0) continue;
             Call& call = out.at(code[u.at].addr);
             call.alone = u.alone;
+            call.guessed = u.guessed;
             if (*u.removes > 0) {
                 call.bytes = *u.removes;
                 continue;
@@ -516,7 +644,7 @@ struct Solver {
                         call.bytes = -*d;
                         call.caller_removes = true;
                     }
-            if (call.bytes < 0 && u.pushed == 0) call.bytes = 0;
+            if (call.bytes < 0 && (u.pushed == 0 || u.none)) call.bytes = 0;
         }
         for (auto& [at, call] : out) {
             if (left_there.contains(at) && call.caller_removes) call.object = false;   // (a C function out of a table: no method leaves its arguments there)
@@ -525,34 +653,6 @@ struct Solver {
         return out;
     }
 };
-
-// The function with the code it jumps into that is no function's beginning: what stands behind the handler of a `__try`, whose address is in a table,
-// is the end of the function all the same (`jmp L`, and at L `pop edi / pop esi / pop ebx / mov esp, ebp`).
-Function with_its_end(Image& image, Va start) {
-    Function out = image.function(start);
-    if (out.insns.empty()) return out;
-    std::set<Va> have, starts(image.functions().begin(), image.functions().end());
-    for (const Instruction& in : out.insns) have.insert(in.addr);
-    std::vector<Va> left;
-    const auto follow = [&](const Instruction& in) {
-        if (in.flow != Flow::Call && in.target && !have.contains(*in.target) && !starts.contains(*in.target)) left.push_back(*in.target);
-    };
-    for (const Instruction& in : std::vector<Instruction>(out.insns)) follow(in);
-    const std::size_t own = out.insns.size();
-    while (!left.empty() && out.insns.size() < own + 4096) {
-        const Va at = left.back();
-        left.pop_back();
-        if (have.contains(at) || !image.is_code(at)) continue;
-        for (const Instruction& in : image.linear(at, 64).insns) {
-            if (starts.contains(in.addr) || !have.insert(in.addr).second) break;
-            out.insns.push_back(in);
-            follow(in);
-            if (in.flow == Flow::Jump || in.flow == Flow::Return) break;
-        }
-    }
-    if (out.insns.size() != own) std::ranges::sort(out.insns, {}, &Instruction::addr);
-    return out;
-}
 
 }  // namespace
 
@@ -579,7 +679,7 @@ bool hands_on(const Function& function) {
 std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts& facts, const ImportBytes& imports, std::int64_t* arguments) {
     if (image.bits() != 32) return {};
     const Function whole = with_its_end(image, start);
-    std::map<Va, Call> out = Solver{image, whole, facts, imports, {}, {}}.run(arguments);
+    std::map<Va, Call> out = Solver{image, whole, facts, imports, {}, {}, {}}.run(arguments);
     if (const Function& own = image.function(start); own.insns.size() != whole.insns.size())   // (the calls of the rest are the other function's to say)
         std::erase_if(out, [&](const auto& call) { return std::ranges::find(own.insns, call.first, &Instruction::addr) == own.insns.end(); });
     return out;

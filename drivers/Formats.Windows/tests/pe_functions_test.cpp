@@ -435,6 +435,7 @@ CB_TEST("formats.pe_functions.where_a_function_goes_on_behind_its_finally_is_no_
     CB_CHECK(begins({0x8B, 0x44, 0x24, 0x04}));    // mov eax, [esp+4]
     CB_CHECK(!begins({0x8B, 0x45, 0xE0}));         // mov eax, [ebp-20h]
     CB_CHECK(!begins({0x83, 0x7D, 0xE4, 0x00}));   // cmp dword [ebp-1Ch], 0
+    CB_CHECK(!begins({' ', ' ', ' ', 'I', 'd', ' ', '=', ' ', '%', 'x', '\n', 0}));   // a driver's message that ends its line (NCR53C9X.SYS)
 });
 
 // AVIFIL32 exports identifiers that lie among its code.

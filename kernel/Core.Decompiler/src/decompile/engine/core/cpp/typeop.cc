@@ -880,6 +880,38 @@ void TypeOpCallother::printRaw(ostream &s,const PcodeOp *op)
   }
 }
 
+// CodeBreaker: `in` and `out` of 32-bit x86 code by how much they move, as Visual C++'s <conio.h> has them (_inp, _inpw, _inpd): one name for all three
+// read a byte where the original reads two or four. An `in` whose value nobody takes says its size by its instruction.
+static const char *portOperator(const PcodeOp *op,const string &name,Architecture *glb)
+
+{
+  const bool reads = (name == "in");
+  if ((!reads && name != "out") || glb->archid.compare(0,10,"x86:LE:32:") != 0) return (const char *)0;
+  int4 size = 0;
+  if (reads) {
+    if (op->getOut() != (const Varnode *)0)
+      size = op->getOut()->getSize();
+    else {
+      uint1 code[4] = { 0, 0, 0, 0 };
+      try { glb->loader->loadFill(code,4,op->getAddr()); } catch(LowlevelError &) { return (const char *)0; }
+      int4 at = 0;
+      bool half = false;
+      for(;at < 3 && (code[at] == 0x66 || code[at] == 0xf0 || code[at] == 0x2e || code[at] == 0x3e);++at)
+	if (code[at] == 0x66) half = true;
+      if (code[at] == 0xec || code[at] == 0xe4) size = 1;
+      else if (code[at] == 0xed || code[at] == 0xe5) size = half ? 2 : 4;
+    }
+  }
+  else if (op->numInput() == 3)
+    size = op->getIn(2)->getSize();
+  switch(size) {
+    case 1: return reads ? "_inp" : "_outp";
+    case 2: return reads ? "_inpw" : "_outpw";
+    case 4: return reads ? "_inpd" : "_outpd";
+  }
+  return (const char *)0;
+}
+
 string TypeOpCallother::getOperatorName(const PcodeOp *op) const
 
 {
@@ -888,8 +920,10 @@ string TypeOpCallother::getOperatorName(const PcodeOp *op) const
    Architecture *glb = bb->getFuncdata()->getArch();
    int4 index = op->getIn(0)->getOffset();
     UserPcodeOp *userop = glb->userops.getOp(index);
-    if (userop != (UserPcodeOp *)0)
+    if (userop != (UserPcodeOp *)0) {
+      if (const char *port = portOperator(op,userop->getName(),glb)) return port;
       return userop->getOperatorName(op);
+    }
   }
   ostringstream res;
   res << TypeOp::getOperatorName(op) << '[';

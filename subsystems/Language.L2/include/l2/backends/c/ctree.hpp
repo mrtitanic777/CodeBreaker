@@ -122,6 +122,8 @@ public:
         x.f_ = v;
         return x;
     }
+    // What the machine's own read or write was, on a node that stands for one (ir::Access); null on any other.
+    const ir::Access* access() const { return t_ == T::Node && n_ != nullptr ? n_->access : nullptr; }
     // A list made here (the new nodes a writer makes: a switch's labels as numbers ...): kept by the function being written.
     static X seq(const std::vector<X>* items) {
         X x;

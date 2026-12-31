@@ -1521,11 +1521,11 @@ void PrintC::push_integer(uintb val,int4 sz,bool sign,tagtype tag,
 
   // CodeBreaker: the made-up address of an import, as a number, is what its slot holds: written as a read of the slot. `mov eax,[slot] / ret` gave back
   // the made-up address itself (every MFC class that hands out its base's CRuntimeClass, a variable of MFC's DLL).
-  if (importSlots != (const vector<uintb> *)0 && tag != casetoken && val >= importBase && ((val - importBase) & 0xf) == 0 &&
-      (val - importBase) >> 4 < importSlots->size() && sz == glb->getDefaultCodeSpace()->getAddrSize()) {
-    importsRead.insert((*importSlots)[(val - importBase) >> 4]);
+  if (importSlots != (const vector<uintb> *)0 && tag != casetoken && val >= importBase && ((val - importBase) % importStride) == 0 &&
+      (val - importBase) / importStride < importSlots->size() && sz == glb->getDefaultCodeSpace()->getAddrSize()) {
+    importsRead.insert((*importSlots)[(val - importBase) / importStride]);
     ostringstream s;
-    s << "iRam" << hex << setfill('0') << setw(2 * sz) << (*importSlots)[(val - importBase) >> 4];
+    s << "iRam" << hex << setfill('0') << setw(2 * sz) << (*importSlots)[(val - importBase) / importStride];
     pushAtom(Atom(s.str(),vartoken,EmitMarkup::var_color,op,vn));
     return;
   }

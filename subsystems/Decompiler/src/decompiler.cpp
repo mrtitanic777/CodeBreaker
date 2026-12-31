@@ -39,6 +39,7 @@
 #include "formats/deflate.hpp"
 #include "l2/backends/c.hpp"
 #include "l2/l2.hpp"
+#include "l2/memory.hpp"
 
 namespace cb::decompile::decompiler {
 
@@ -1166,6 +1167,20 @@ void Decompiler::declare_kinds() {
     });
 }
 
+namespace {
+
+// CB_L2_OPEN's lines for a function: how many reads and writes it has, then one for each its L2 leaves open -- what is open, and the node.
+std::string open_accesses(std::string_view module, std::string_view name, const ir::Node& tree) {
+    const translate::l2::MemoryFacts facts = translate::l2::memory_facts(&tree);
+    std::string out = std::format("{}\t{}\tall\t{}\t{}\n", module, name, facts.reads, facts.writes);
+    for (const translate::l2::OpenAccess& o : facts.open)
+        out += std::format("{}\t{}\t{}\t{}\t{}\n", module, name, translate::l2::to_text(o.open), o.write ? "write" : "read",
+                           translate::l2::to_json(*o.node).dump().substr(0, 600));
+    return out;
+}
+
+}  // namespace
+
 Run Decompiler::run(const std::filesystem::path& description, std::span<const Va> only, const RunOptions& options) {
     declare_kinds();
     const bool l2 = options.l2.value_or(context_.policy.c_from_l2);
@@ -1180,6 +1195,8 @@ Run Decompiler::run(const std::filesystem::path& description, std::span<const Va
     out.order = std::move(made.order);
     out.by_va = std::move(made.by_va);
     out.stderr_text = std::move(made.err);
+    const std::optional<std::filesystem::path> open_file = env::path("CB_L2_OPEN");
+    std::string open_lines;
     for (auto& [name, printed] : made.texts) {
         const std::string whole = printed.take();   // (its document as text is let go once it is a tree)
         ParsedNotes parsed = parse_notes(whole);
@@ -1193,6 +1210,10 @@ Run Decompiler::run(const std::filesystem::path& description, std::span<const Va
         } else if (parsed.l2) {
             notes.l2 = translate::l2::from_json(passing, *parsed.l2);
         }
+        if (open_file && parsed.l2) {
+            const translate::ir::Node* tree = notes.l2 != nullptr ? notes.l2 : translate::l2::from_json(passing, *parsed.l2);
+            open_lines += open_accesses(fs::to_text(description.parent_path().filename()), name, *tree);
+        }
         parsed.l2.reset();
         notes.l2_exact_json = std::move(parsed.l2_exact);
         std::string text = std::move(parsed.text);
@@ -1205,6 +1226,7 @@ Run Decompiler::run(const std::filesystem::path& description, std::span<const Va
         out.notes.insert_or_assign(name, std::move(notes));
         out.texts.insert_or_assign(name, std::move(text));
     }
+    if (open_file && !open_lines.empty()) fs::append_file(*open_file, as_bytes(open_lines));
     return out;
 }
 

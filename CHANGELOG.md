@@ -24,6 +24,26 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   no size, which no assembler takes, so such instructions were written as bytes. `DRVSPACE.BIN` has 65 instructions as bytes now, 128 before.
 - **`codebreaker nmake` works through a makefile** (2026-12-30), called as Microsoft's NMAKE is: macros, rules for file name extensions, `!IF` and the other directives,
   files written in the makefile, `TOOLS.INI`. The `cl`, `link`, `lib`, `implib`, `ml` and `rc` in it are CodeBreaker's own; `--target i86` makes them build for 16 bits.
+- **Every read and write of a 16-bit function says how wide it is and which segment it is in** (2026-12-31), from the instruction itself. The middle form (L2) carries it to every
+  language's writer, which had to work it out from the text again. A function that leaves one open keeps its instructions; none of the 28,581 functions in Windows 95's 16-bit files does.
+- **16-bit C reads its stack where the original does** (2026-12-31). A library's stack is not in its data segment, and the C writer worked out from the text which near pointers point into
+  the stack. It asks L2 now. Functions in NetMeeting's MNMSHCO, GDI and SYSDETMG read the data segment instead, and every check had let them pass. L2 itself called some near reads far
+  (through a cast, or of a member: `*(int *)p`, `p->x`); it no longer does.
+- **16-bit C: a variable of a Windows type has its name too** (2026-12-31): `HWND hwnd`, `HDC hdc`. The type's name counted as the variable's, so most of them stayed `a5` or `iVar1`.
+- **32-bit C: more of it means what the program did** (2026-12-31). Found by building the C of 1,002 programs of Windows NT 4 with Microsoft's compiler of 1995:
+  - A global that is a floating-point number is declared as one. As a whole number of the same size, `x * k` took the bits of `k` for its value. A double made of two whole numbers, or read as one, keeps its bits (COMPACT's ratio).
+  - A table of another module is as long as it is: the hardware layers of Windows NT wrote their functions over the import after `HalDispatchTable`.
+  - A driver's port instructions say their size (`_inp`, `_inpw`, `_outpd`), and what C has no function for (`int 6`, a copy of a text in pieces) is declared where it is used.
+  - A text keeps its backslashes, a message that lies in the code is a text and no function, and a function that takes an open list of arguments has one (`f(a, b, ...)`).
+  - A place in the frame no local begins at, a small array set as one number, an empty last `case` and a function handed on by its address are written so that a C compiler takes them.
+- **C of Windows NT drivers gives the kernel its arguments** (2026-12-30): `KfLowerIrql`, `IofCompleteRequest`, `InterlockedExchange` and 40 more functions
+  of the kernel take their arguments in registers and were called with none (137 of Windows NT 4's drivers call them). The argument sizes of 1,074
+  functions of the kernel, its hardware layer and its driver libraries are known now, from the driver kit's own import libraries.
+- **32-bit C names the variables of other modules** (2026-12-30): `KeTickCount`, `IoFileObjectType` and `_adjust_fdiv` are declared and used by name. The
+  second half of `KeTickCount` was read at a made-up address. A call of an import's stub is a call of the import (`DbgPrint`, no `DbgPrint_thunk`).
+- **32-bit C: a `__try` that is left in several places has its `__finally` once** (2026-12-30), as the file system drivers of Windows NT 4 do nearly everywhere.
+- **32-bit C: locals used in more than one way are written so that a C compiler takes them** (2026-12-30): a local declared as a number and used as a pointer
+  has the cast and steps by what it points to (DISK.SYS stored a partition's type at the wrong place), one read wider than it is reads the bytes behind it, and a structure of two or four bytes is given a number as a number.
 - **The C of a 16-bit program keeps the segment of its far pointers, and says so when it does not** (2026-12-30). A place worked out from a far pointer keeps its segment through every cast; a
   function of NetMeeting (MNMFT_) read its own data segment instead. A 16-bit build refuses C that loses a segment and keeps the instructions; RECOVERY.md names the place. A store through a
   near pointer and a segment kept in globals is as wide as what the pointer points to (NetMeeting's MNMSHCO wrote one byte of four).

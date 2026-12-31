@@ -44,6 +44,30 @@ std::string lines_of(const std::vector<std::string>& v);
 
 // `<prefix>Ram<8 hex digits>`, whole: (prefix, digits).
 std::optional<std::pair<std::string, std::string>> parse_ram_name(std::string_view name);
+
+// The variables of other modules a 32-bit module uses (`_adjust_fdiv` of the C runtime, `KeTickCount` of the kernel). The decompiler has each at a made-up
+// address: read whole it is `_KeTickCount`, behind its beginning `iRame3a50274`, and one of a byte is compared as `KdDebuggerEnabled == (code)0x0`.
+struct ImportedVariables {
+    std::set<std::string> names;
+    std::set<std::string> arrays;   // those of them that are tables: the name is the address
+    std::map<std::string, std::int64_t> bytes;
+    std::vector<std::string> declarations() const;
+    // `#define iRame3a50274 (*(int4 *)0xe3a50274)`: the place in the variable
+    std::string placed(const std::string& macro, std::span<const std::string> places) const;
+    // a function's C with them called by their names
+    std::string named(std::string_view text) const;
+};
+ImportedVariables imported_variables(std::span<const std::string> places, const std::set<std::string>& names, const std::set<std::string>& not_these,
+                                     const std::map<Va, std::set<std::int64_t>>& sizes, std::span<const std::string* const> texts);
+// ... with each function that is only a jump to an import called by the import's name, as the source had it.
+std::string without_stubs(std::string_view text, const std::map<std::string, std::string>& stubs);
+// What the texts call of the helpers that are declared only where they are used: the ports (_inp ..), an interrupt (swi), a text stored piece by piece.
+std::string helpers_used(std::span<const std::string* const> texts);
+// Whether a name stands alone as a value in one of the texts: `x = DefWindowProcA;`, `f(a,DefWindowProcA)`.
+bool handed_on(std::string_view name, std::span<const std::string* const> texts);
+// A function whose callers give it more arguments or fewer, and that takes only the address of the one from which they differ, was written with an open list:
+// `int4 __cdecl put(int4 id,xunknown1 a2) { .. = &a2; }` is `put(int4 id,...)`. -> its heading, and `text` with it, or nullopt.
+std::optional<std::string> open_list(const std::string& name, const std::string& heading, std::string& text, std::span<const std::string* const> texts);
 // `_<prefix>Ram<8 hex digits>`: the core's name for the same place read at another width.
 bool is_underscored_ram_name(std::string_view name);
 // The C type of a 32-bit/PowerPC global from the decompiler's name prefix (p = pointer to what follows).

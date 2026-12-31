@@ -24,6 +24,7 @@ struct Call {
     bool caller_removes = false; // the caller removes them (`add esp, bytes` right after it): a C function; otherwise the callee does
     bool alone = true;           // its count follows from the stack alone (false: one of several that share a sum, or nothing after it says)
     bool object = false;         // it seems to be handed something in ECX as well (a C++ method its object)
+    bool guessed = false;        // several share a sum and the function has a frame, so nothing says whether what was pushed before each comes to it
 };
 
 // The bytes of arguments an import removes ("USER32!MessageBoxA"): nullopt when not known.

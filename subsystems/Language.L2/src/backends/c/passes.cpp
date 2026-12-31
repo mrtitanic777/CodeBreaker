@@ -2230,7 +2230,7 @@ std::vector<std::pair<std::string, std::pair<int, int>>> named_functions(const N
 void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex LOCAL("(?m)^\\s+([\\w ]+?\\**) ?(\\w*Stack_([0-9a-f]+));$"),
         ARR("(?m)^\\s+[\\w ]+?\\**\\s*\\w*Stack_[0-9a-f]+ \\[\\d+\\];"), CDECL16("__cdecl16(?:near|far)"),
-        BPDECL("(?m)^\\s+int2 unaff_BP;$"), SLOT("\\*\\((\\w+) \\*\\)\\(unaff_BP \\+ -(0x[0-9a-f]+|\\d+)\\)");
+        BPDECL("(?m)^\\s+int2 unaff_BP;$"), SLOT("\\*(?:\\(\\(\\w+ __based\\(__segname\\(\"_STACK\"\\)\\) \\*\\))?\\((\\w+) \\*\\)\\(unaff_BP \\+ -(0x[0-9a-f]+|\\d+)\\)\\)?");
     const X& doc = now->doc;
     std::vector<X> locs = live_locals();
     IdSet seen = seen_now();
@@ -2458,6 +2458,10 @@ void p_compare_as_numbers(Nodes& nodes, const std::set<std::string>& arrays);
 void p_stack_compares(Nodes& nodes, const std::set<std::string>& arrays);
 void p_keep_frame(Nodes& nodes, const std::set<std::string>& arrays);
 void p_globals_through(Nodes& nodes, const std::set<std::string>& arrays);
+void p_locals_through(Nodes& nodes, const std::set<std::string>& arrays);
+void p_wide_locals(Nodes& nodes, const std::set<std::string>& arrays);
+void p_struct_numbers(Nodes& nodes, const std::set<std::string>& arrays);
+void p_flat_steps(Nodes& nodes, const std::set<std::string>& arrays);
 void p_same_cast(Nodes& nodes, const std::set<std::string>& arrays);
 void p_fit_calls(Nodes& nodes, const std::set<std::string>& arrays);
 void p_offsets_as_numbers(Nodes& nodes, const std::set<std::string>& arrays);
@@ -2587,6 +2591,10 @@ void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
         {"stack_segment_stores", p_stack_compares},
         {"keep_frame", p_keep_frame},
         {"globals_through", p_globals_through},
+        {"globals_through", p_wide_locals},
+        {"globals_through", p_locals_through},
+        {"globals_through", p_struct_numbers},
+        {"globals_through", p_flat_steps},
         {"same_cast", p_same_cast},
         {"fit_calls", p_fit_calls},
         {"far_casts", p_offsets_as_numbers},

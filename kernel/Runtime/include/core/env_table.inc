@@ -175,6 +175,7 @@
 // ===== diagnostics: more output (logs, traces, dumps, kept files); the results are the same =============================
 {"CB_LOG", T, D, "Log level (error, warn, info, debug, trace); the game runtime: the log file"},
 {"CB_LOG_TIME", F, D, "Put a time on every log line"},
+{"CB_L2_OPEN", P, D, "A file told of each read and write a decompiled function's L2 leaves open (no size, no segment)"},
 {"CB_LOG_FILE", P, D, "The file CodeBreaker records its runs in (default: codebreaker.log in the state folder); 0 keeps none"},
 {"CB_PROFILE", F, D, "Print where the time went when the program exits; the game runtime: its profiler's output file"},
 {"CB_PROFILE_HOST", T, D, "Game runtime: the profiler's host option", "runtime"},

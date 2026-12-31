@@ -45,6 +45,21 @@ CB_TEST("decompile.globals16.named_where_every_use_agrees", [] {
     CB_CHECK_EQ(f4["body"][0]["expr"]["x"].value("node", ""), std::string("Unary"));
 });
 
+// A place in another segment of the module, `*(int2 near <segment 3> *)0x30`, is no global of the data segment (GDI and NETDI were not written at all for one).
+CB_TEST("decompile.globals16.a_place_in_another_segment_is_none", [] {
+    const Json i16 = {{"kind", "i16"}};
+    Json there = g16_place(0x30, i16);
+    const Json segment = {{"module_segment", 3}};
+    there["x"]["type"]["seg"] = segment;
+    there["x"]["x"]["type"]["seg"] = segment;
+    Json f = {{"node", "MethodDecl"}, {"body", Json::array({{{"node", "Return"}, {"expr", there}}})}};
+    g16::Uses uses;
+    g16::collect(f, uses);
+    const g16::Table t = g16::decide(uses, 0x284);
+    CB_CHECK(t.empty());
+    CB_CHECK_EQ(g16::name(f, t), 0);
+});
+
 CB_TEST("decompile.globals16.bytes_stored_or_read_unsigned", [] {
     const Json i16 = {{"kind", "i16"}}, u16 = {{"kind", "u16"}}, x2 = {{"kind", "class"}, {"name", "xunknown2"}};
     const Json zero = {{"node", "Lit"}, {"type", x2}, {"value", 0}};
