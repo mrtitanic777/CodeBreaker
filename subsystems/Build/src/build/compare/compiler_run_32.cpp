@@ -669,6 +669,10 @@ public:
         const std::uint16_t control = 0x27F;
         emu::unicorn::check(uc.uc_reg_write(engine_.get(), UC_X86_REG_FPCW, &control), "uc_reg_write");
         lay_out(object);
+        for (const auto& [instruction, done] : {std::pair{UC_X86_INS_IN, reinterpret_cast<void*>(&read_port)}, std::pair{UC_X86_INS_OUT, reinterpret_cast<void*>(&write_port)}}) {
+            uc_hook hook = 0;
+            emu::unicorn::check(uc.uc_hook_add(engine_.get(), &hook, UC_HOOK_INSN, done, &ports_, 1, 0, instruction), "uc_hook_add");
+        }
         Bytes memory(kSharedSize, 0x55);
         std::mt19937 random(12345);
         for (std::size_t i = 0x10; i < 0x300; ++i) memory[i] = static_cast<std::uint8_t>(random() % 7 == 0 ? random() : random() % 5);
@@ -747,6 +751,17 @@ private:
     static constexpr std::uint32_t kStackAt = 0x30000, kStackSize = 0x10000, kImageAt = 0x400000, kImageSize = 0x100000, kEnd = 0x41F000;
     static constexpr std::uint32_t kGivenAt = kSharedAt + 0x320;   // where a record goes that a function gives
 
+    // A port gives what was written to it last, and before that a number that tells its own.
+    using Ports = std::map<std::uint32_t, std::uint32_t>;
+    static std::uint32_t port_mask(int size) { return size == 4 ? 0xFFFFFFFFu : (1u << (8 * size)) - 1; }
+    static std::uint32_t read_port(uc_engine*, std::uint32_t port, int size, void* ports) {
+        return static_cast<Ports*>(ports)->try_emplace(port, kPortsHold + port).first->second & port_mask(size);
+    }
+    static void write_port(uc_engine*, std::uint32_t port, int size, std::uint32_t value, void* ports) {
+        std::uint32_t& held = static_cast<Ports*>(ports)->try_emplace(port, kPortsHold + port).first->second;
+        held = (held & ~port_mask(size)) | (value & port_mask(size));
+    }
+
     void lay_out(ByteView data) {
         const coff::Object object = coff::Object::parse(data);
         std::uint32_t next = kImageAt;
@@ -792,6 +807,7 @@ private:
 
     emu::unicorn::Handle engine_;
     std::uint8_t filler_;
+    Ports ports_;
     std::map<std::string, std::uint32_t> symbols_;
 };
 

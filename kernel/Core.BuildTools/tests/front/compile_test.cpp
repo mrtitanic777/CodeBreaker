@@ -618,8 +618,9 @@ CB_TEST("front_compile.switches_and_pragmas_it_does_not_know_are_refused", [] {
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma check_pointer(off)\n#pragma page(1)\nint a = 1;\n")).out, "a.c\n");
     CB_CHECK_EQ(run({"/c", "a.cpp"}, source("#pragma vtordisp(perhaps)\nint a = 1;\n"), Machine::Bits32).exit_code, 2);
     CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma nothing_known(1)\nint a = 1;\n")).out, "a.c\na.c(1) : warning C4068: unknown pragma\n");
-    // a rule of how a function is called that is not understood
-    CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma aux f nonsense [ax];\nint f(int);\n")).exit_code, 2);
+    // a rule of how a function is called that is not understood: what uses the function is refused, and nothing else
+    CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma aux f nonsense [ax];\nint f(int);\nint a = 1;\n")).out, "a.c\n");
+    CB_CHECK_EQ(run({"/c", "a.c"}, source("#pragma aux [ax];\nint a = 1;\n")).exit_code, 2);      // (of which function?)
 });
 
 // (measured with Visual C++ 1.52c, 2.0 and 4.0)

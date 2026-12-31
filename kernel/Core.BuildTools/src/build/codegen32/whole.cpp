@@ -2389,8 +2389,14 @@ private:
             load_arguments(*p, arguments, by_place);
             live_ = 0;
         } else bytes = hand_over(c, arguments);
+        const std::size_t begin = code_.size();
         put_code(c);
         if (p != nullptr) {
+            for (std::size_t i = begin; i < code_.size(); ++i)
+                if (code_[i].is_assembly)
+                    for (const Parts& a : p->arguments)
+                        for (const Part& part : a)
+                            if (part.reg != kNoReg) code_[i].takes |= bit(part.reg);
             after_call(*p, c.caller_pops ? bytes : 0);
             if (by_place == 0) take_result(*p, n->type, n->size, place);
             return place;
