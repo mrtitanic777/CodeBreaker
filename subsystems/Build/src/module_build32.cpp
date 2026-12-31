@@ -144,7 +144,7 @@ static void share_imports(const stdfs::path& image) {
     fs::write_file(image, bytes);
 }
 
-std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& original, const ct::Compilable32& m, const stdfs::path& folder) const {
+std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& original, const ct::Compilable32& prepared, const stdfs::path& folder) const {
     const Services& s = services_;
     const toolchain::watcom::OpenWatcom& ow = s.open_watcom;
     const stdfs::path wcc = ow.cc(toolchain::watcom::Target::Win32), wlink = ow.tool("wlink");
@@ -158,6 +158,16 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     const std::uint64_t image_base = pe.optional_header().image_base;
     const definitions::Interface iface = s.interface_of(original);
 
+    std::vector<std::uint64_t> starts = s.functions32 ? s.functions32(original) : std::vector<std::uint64_t>();   // every function the lane carves
+    const std::map<std::uint64_t, std::string> slots = begin_in_the_import_table(pe, prepared, starts);
+    std::optional<ct::Compilable32> without_slots;
+    if (!slots.empty()) leave_out(slots, without_slots.emplace(prepared), starts);
+    const ct::Compilable32& m = without_slots ? *without_slots : prepared;
+    b.no_functions.clear();
+    for (const auto& [address, name] : slots)
+        if (!name.empty()) b.no_functions.push_back(name);
+    b.functions -= std::min(b.functions, slots.size());
+
     std::map<std::string, std::uint64_t> va;   // the inverse of by_va
     for (const auto& [address, name] : m.by_va) va[name] = static_cast<std::uint64_t>(address);
     std::vector<std::string> placed;
@@ -167,7 +177,6 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     b.with_text = placed.size();
     std::map<std::uint64_t, std::string> at;
     for (const std::string& n : placed) at[va.at(n)] = n;
-    const std::vector<std::uint64_t> starts = s.functions32 ? s.functions32(original) : std::vector<std::uint64_t>();   // every function the lane carves
     // ---- what is linked as the module's own instructions (module_asm32.cpp): {start: why}. A function C says less of than its code, one the module's
     // thunks to 16-bit code are made of, one with an exception frame, one something points into the middle of; and, below, what the compiler rejects.
     std::map<std::uint64_t, std::string> by_code;
@@ -699,6 +708,10 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     if (const std::optional<std::string> from = env::get("CB_C_FROM"); from && !from->empty())
         for (const std::string& n : placed)
             if (const stdfs::path given = stdfs::path(*from) / (n + ".c"); stdfs::exists(given)) texts[n] = fs::read_text(given);
+    // (there is no such function to call: the instructions go through the slot)
+    if (pieces && !slots.empty())
+        for (const std::string& n : placed)
+            if (names_one_of(texts.at(n), slots)) by_code.try_emplace(va.at(n), "its C names a slot of the import address table as a function");
     functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
     b.refused = compiled.dropped;
     std::vector<std::string> asm_lines;

@@ -101,6 +101,13 @@ CB_TEST("c_library16.heaps_and_old_numbers", [] {
         CB_CHECK_EQ(cb::text::replace_all(made_and_run("heaps_16", {"/GA", model}).out, "box heaps: ", ""), expected("heaps_16_windows"));
 });
 
+// _alloca, and localeconv with /J. (The last line is recorded from ours: Microsoft's takes only five words of waiting arguments along, and 65535 bytes for none.)
+CB_TEST("c_library16.room_on_the_stack", [] {
+    for (const char* const model : {"/AS", "/AM", "/AC", "/AL"})
+        for (const char* const how : {"/Od", "/Ox"}) CB_CHECK_EQ(made_and_run("room_16", {model, how, "/J"}).out, expected("room_16"));
+    for (const char* const model : {"/AS", "/AL"}) CB_CHECK_EQ(made_and_run("room_16", {"/GA", model}).out, "box room: 3714 1 1 0 1\n");
+});
+
 CB_TEST("c_library16.dos_and_the_bios", [] {
     for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) CB_CHECK_EQ(made_and_run("dos_16", {model}).out, expected("dos_16"));
 });

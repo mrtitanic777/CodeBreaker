@@ -7,6 +7,16 @@
 #ifndef _LIB_16                         /* in 32 bits only this is left of it */
 #include <direct.h>
 #include <io.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* Interrupts off and on. Windows NT does that for no program: they end in an exception there. */
+void _LIB_CALL _disable(void);
+void _LIB_CALL _enable(void);
+#ifdef __cplusplus
+}
+#endif
 #else
 
 #ifdef __cplusplus

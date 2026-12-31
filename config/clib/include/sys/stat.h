@@ -3,6 +3,8 @@
 #define _INC_STAT
 
 #include <sys/types.h>
+#define _WIDE_ABOUT
+#include <_wide.h>
 
 #ifdef __cplusplus
 extern "C" {

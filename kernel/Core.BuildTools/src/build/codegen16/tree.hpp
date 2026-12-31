@@ -250,6 +250,8 @@ struct Function {
     bool moves_stack = false;       // it calls _alloca, which copies what is kept on the stack to a lower place: BP must find the return address
     bool windows_entry = false;     // /Gw: a far function's entry for Windows: its frame is marked, and DS is kept above the variables
     bool takes_ds = true;           // ... and set from AX, which the caller or Windows itself has put it in
+    // Windows 1's own programs: the routine that makes the function's frame and takes it down (helper_frame.hpp); 0: none
+    SymbolId frame_helper = 0;
     // /GA, /GD, /GEx: an exported function's entry: DS is set to what AX is given first.
     enum class DsFrom : std::uint8_t { Nothing, Ds, DataGroup, Stack };
     DsFrom ds_from = DsFrom::Nothing;

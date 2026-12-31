@@ -1,4 +1,5 @@
 /* strftime: a date in a form of one's own */
+#include "../character.h"
 #include "times.h"
 
 extern const char _lib_day_names[], _lib_month_names[];
@@ -8,7 +9,7 @@ static const char *const months[] = {"January", "February", "March", "April", "M
 /* Where to write and how much room there is. A field that does not fit, with the 0 behind it, is left out whole, and
    all that comes after it. */
 struct place {
-    char *to;
+    character *to;
     size_t room;
     int is_full;
 };
@@ -19,7 +20,7 @@ static void put(struct place *place, const char *text, size_t length) {
         return;
     }
     place->room -= length;
-    while (length-- != 0) *place->to++ = *text++;
+    while (length-- != 0) *place->to++ = (character)CODE(*text++);
 }
 
 static void put_text(struct place *place, const char *text) {
@@ -69,7 +70,7 @@ static void put_time(struct place *place, const struct tm *t) {
     put_number(place, t->tm_sec, 2, 0);
 }
 
-size_t __cdecl strftime(char *to, size_t size, const char *format, const struct tm *t) {
+size_t __cdecl NAMED(strftime, wcsftime)(character *to, size_t size, const char *format, const struct tm *t) {
     ADDRESSED struct place place;
     place.to = to;
     place.room = size;

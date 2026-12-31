@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <string.h>
 #include <sys/stat.h>
+#include "../character.h"
 #include "../times/times.h"
 #include "open_files.h"
 
@@ -14,9 +15,9 @@ static unsigned short mode(unsigned attributes) {
 }
 
 /* A program, by the end of its name. */
-static int is_program(const char *path) {
-    static const char *const ends[] = {".exe", ".com", ".bat", ".cmd"};
-    const size_t length = strlen(path);
+static int is_program(const character *path) {
+    static const char ends[][5] = {".exe", ".com", ".bat", ".cmd"};
+    const size_t length = STR(len)(path);
     int i, k;
     if (length < 4) return 0;
     for (i = 0; i < 4; ++i) {
@@ -26,7 +27,7 @@ static int is_program(const char *path) {
     return 0;
 }
 
-static void fill(struct _stat *about, unsigned dev, unsigned short may, const struct sys_file *file) {
+static void fill(struct _stat *about, unsigned dev, unsigned short may, const struct NAMED(sys_file, sys_wide_file) *file) {
     memset(about, 0, sizeof(*about));
     about->st_dev = about->st_rdev = (_dev_t)dev;
     about->st_nlink = 1;
@@ -39,30 +40,30 @@ static void fill(struct _stat *about, unsigned dev, unsigned short may, const st
 }
 
 /* Whether it is the first folder of a drive, which no search finds: "\", "c:\", or a path of dots that leads there. */
-static int is_root(const char *path) {
+static int is_root(const character *path) {
     ADDRESSED unsigned attributes;
-    const char *at = path;
-    ADDRESSED char here[8];
+    const character *at = path;
+    ADDRESSED character here[8];
     if (at[0] != 0 && at[1] == ':') at += 2;
     if (*at == 0) return 0;
-    if (_sys_attributes(path, &attributes) != 0 || !(attributes & SYS_FOLDER)) return 0;
+    if (SYS(attributes)(path, &attributes) != 0 || !(attributes & SYS_FOLDER)) return 0;
     if ((at[0] == '\\' || at[0] == '/') && at[1] == 0) return 1;
-    if (at[strspn(at, "./\\")] != 0) return 0;
-    return at[0] == '.' && _sys_folder(at == path ? 0 : (path[0] & ~0x20) - 'A' + 1, here, sizeof(here)) == 4;
+    if (at[STR(spn)(at, TEXT("./\\"))] != 0) return 0;
+    return at[0] == '.' && SYS(folder)(at == path ? 0 : (path[0] & ~0x20) - 'A' + 1, here, 8) == 4;
 }
 
-int __cdecl _stat(const char *path, struct _stat *about) {
-    LARGE struct sys_file file;
+int __cdecl NAMED(_stat, _wstat)(const character *path, struct _stat *about) {
+    LARGE struct NAMED(sys_file, sys_wide_file) file;
     ADDRESSED long search;
     const int drive = path[0] != 0 && path[1] == ':' ? (path[0] & ~0x20) - 'A' : _sys_drive() - 1;
-    if (path[strcspn(path, "*?")] != 0) return _lib_no(2);
+    if (path[STR(cspn)(path, TEXT("*?"))] != 0) return _lib_no(2);
     if (is_root(path)) {
         memset(&file, 0, sizeof(file));
         file.attributes = SYS_FOLDER;
         file.written.year = 1980;
         file.written.month = file.written.day = 1;
     } else {
-        if (_sys_find(path, SYS_HIDDEN | SYS_SYSTEM | SYS_FOLDER, &search, &file) != 0) return _lib_no(2);
+        if (SYS(find)(path, SYS_HIDDEN | SYS_SYSTEM | SYS_FOLDER, &search, &file) != 0) return _lib_no(2);
         _sys_find_close(search);
         if (file.written.year == 0) return _lib_no(87);         /* (a device, such as NUL) */
     }
@@ -71,6 +72,7 @@ int __cdecl _stat(const char *path, struct _stat *about) {
     return 0;
 }
 
+#ifndef WIDE_TEXT
 int __cdecl _fstat(int number, struct _stat *about) {
     struct open_file *f = _lib_file(number);
     LARGE struct sys_file file;
@@ -86,3 +88,4 @@ int __cdecl _fstat(int number, struct _stat *about) {
     fill(about, 0, mode(file.attributes), &file);
     return 0;
 }
+#endif

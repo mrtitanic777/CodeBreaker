@@ -1,52 +1,42 @@
-/* _lib_new_name _lib_free_name _lib_number_name _tempnam: names for files that are not there */
+/* _lib_new_name _lib_free_name _tempnam: names for files that are not there */
 #include <errno.h>
 #include <io.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../character.h"
 #include "streams.h"
 #include "names.h"
 
-/* As long as there is such a file, the next number. */
-static long last;
-char *__cdecl _lib_number_name(char *to) {
-    unsigned long number;
-    size_t n = 0;
-    static long lock;
-    _sys_lock(&lock);
-    if (last == 0) last = (long)(_sys_ticks() & 0xffffffUL) + 1;
-    number = (unsigned long)last++;
-    _sys_unlock(&lock);
-    do to[n++] = "0123456789abcdefghijklmnopqrstuvwxyz"[number % 36]; while ((number /= 36) != 0 && n < 7);
-    to[n] = 0;
-    return to;
-}
-
-static int is_folder(const char *path) {
+static int is_folder(const character *path) {
     ADDRESSED unsigned attributes;
-    return path != 0 && *path != 0 && _sys_attributes(path, &attributes) == 0 && (attributes & SYS_FOLDER);
+    return path != 0 && *path != 0 && SYS(attributes)(path, &attributes) == 0 && (attributes & SYS_FOLDER);
 }
 
 /* TMP goes first, then `folder`, then TEMP, then the folder in use. */
-char *__cdecl _lib_new_name(const char *folder, const char *begins) {
-    const char *place = getenv("TMP");
-    char *path;
+character *__cdecl LIB(new_name)(const character *folder, const character *begins) {
+    const character *place = NAMED(getenv, _wgetenv)(TEXT("TMP"));
+    ADDRESSED char number[8];
+    character *path;
     size_t length;
     int i;
     if (!is_folder(place)) place = folder;
-    if (!is_folder(place)) place = getenv("TEMP");
-    if (!is_folder(place)) place = ".";
-    if (begins == 0) begins = "";
-    path = malloc(strlen(place) + strlen(begins) + 12);
+    if (!is_folder(place)) place = NAMED(getenv, _wgetenv)(TEXT("TEMP"));
+    if (!is_folder(place)) place = TEXT(".");
+    if (begins == 0) begins = TEXT("");
+    path = malloc((STR(len)(place) + STR(len)(begins) + 12) * sizeof(character));
     if (path == 0) return 0;
-    strcpy(path, place);
-    length = strlen(path);
+    STR(cpy)(path, place);
+    length = STR(len)(path);
     if (path[length - 1] != '\\' && path[length - 1] != '/') path[length++] = '\\';
-    strcpy(path + length, begins);
-    length += strlen(begins);
+    STR(cpy)(path + length, begins);
+    length += STR(len)(begins);
     for (i = 0; i < TMP_MAX; ++i) {
         const int error = errno;
-        _lib_number_name(path + length);
-        if (_access(path, 0) != 0) {
+        int n;
+        _lib_number_name(number);
+        for (n = 0; number[n] != 0; ++n) path[length + n] = number[n];
+        path[length + n] = 0;
+        if (NAMED(_access, _waccess)(path, 0) != 0) {
             errno = error;
             return path;
         }
@@ -55,6 +45,8 @@ char *__cdecl _lib_new_name(const char *folder, const char *begins) {
     return 0;
 }
 
+#ifndef WIDE_TEXT
 void __cdecl _lib_free_name(char *name) { free(name); }
+#endif
 
-char *__cdecl _tempnam(const char *folder, const char *begins) { return _lib_new_name(folder, begins); }
+character *__cdecl NAMED(_tempnam, _wtempnam)(const character *folder, const character *begins) { return LIB(new_name)(folder, begins); }

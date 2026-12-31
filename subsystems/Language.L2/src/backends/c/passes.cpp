@@ -308,7 +308,7 @@ std::pair<std::string, X> far_target(const X& off) {
     } else if ((pf = pointer_cast(first))) {
         target = *pf;
         offset = off;
-    } else if ((pa = address_of(off))) {
+    } else if ((pa = address_of(first))) {   // (and `&p->f + i`, an index from it: WDSKMAINT's 4:4126 read and wrote one byte of a word)
         target = *pa;
         offset = off;
     } else {

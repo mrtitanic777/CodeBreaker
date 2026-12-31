@@ -2,7 +2,10 @@
 #ifndef WIN32_H
 #define WIN32_H
 
+#include "../../character.h"
 #include "../../library.h"
+
+#define SYSTEMS(name) NAMED(name##A, name##W)       /* a function of KERNEL32 that has a text among its arguments */
 
 typedef void *HANDLE;
 typedef unsigned long DWORD;
@@ -30,7 +33,7 @@ int __cdecl _win32_error(void);
 /* The heap of malloc; null: nothing was taken yet. */
 extern HANDLE _win32_heap;
 /* What was typed behind the program's name. */
-char *__cdecl _win32_command_line(void);
+character *__cdecl NAMED(_win32_command_line, _win32_wide_command_line)(void);
 /* When a DLL is left and the program goes on. */
 void __cdecl _win32_end_heap(void);
 void __cdecl _win32_end_threads(void);

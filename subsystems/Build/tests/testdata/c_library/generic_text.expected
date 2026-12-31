@@ -1,0 +1,9 @@
+exit 0
+1 1 1
+ 4 3 5 4 3 2 2 3 7 3 4 7
+1 0 0 1 0 -1 -1 0 0 -1 0 -1
+ [ab<83>\C] [ab<83>\C<83>\] [ab<83>\c<83>\] [AB<83>\C<83>\] [\<83>C\<83>BA] [xxC\<83>BA] [yxC\<83>BA] [zzzzzzz] [zzzzzzz!] [ab<83>] [ab<83>] [<83>b<83>]
+1 1 ff83 3 3 3 0 1 [a] [<83>\Ca] [ab<83>\] [a]
+ e4884d6c 933f7f38 5148ce34 a8759494 a5afb49c f960bdbf c3ed4728 ae8c902c ed8fca9c 149af1c0 acab0ac0 c0abbe52 41c11455 0 0 1 0
+12 [<20>words<a>] [second<a>] x 1 0 19 [generic.tmp] -1 -1 0 0
+ [c:\one\three.txt] [n5] [nff] 77 12 -3 255 1.5 [ff] [1000] [yes] [C] 1

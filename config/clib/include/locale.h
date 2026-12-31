@@ -3,6 +3,8 @@
 #define _INC_LOCALE
 
 #include <stddef.h>
+#define _WIDE_COUNTRY
+#include <_wide.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,6 +27,17 @@ struct lconv {
 
 char *_LIB_CALL setlocale(int category, const char *name);      /* name: "C", or "" for the computer's, which is "C", too */
 struct lconv *_LIB_CALL localeconv(void);
+
+#ifdef _CHAR_UNSIGNED
+/* With /J the largest char is 255. A program that names this variable gets a localeconv that says so. */
+#ifdef _LIB_16
+extern unsigned int _LIB_CALL _charmax;
+static unsigned int *_lib_largest_char = &_charmax;
+#else
+extern int _LIB_CALL _charmax;
+extern __inline int _LIB_CALL _lib_largest_char(void) { return _charmax; }
+#endif
+#endif
 
 #ifdef __cplusplus
 }

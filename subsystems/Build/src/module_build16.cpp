@@ -166,7 +166,7 @@ struct Ctx16 {
         return flags;
     }
     // The functions the original framed by Windows 1.x's frame helper (`call helper / db locals, arguments` at their start), each with the
-    // switch that frames its C by the same helper (-zfh, with its link symbol; CodeBreaker's own compiler has no such frame and refuses the function, which stays its instructions). The far helper's `mov ax, ds / nop` is an export the
+    // switch that frames its C by the same helper (-zfh: its link symbol). The far helper's `mov ax, ds / nop` is an export the
     // loader patches to load the library's DS: Windows 1.01 USER's functions framed by USER_FARFRAME (1:889F, its export 300), compiled
     // with prologues of their own, ran on their callers' DS, and Windows hung at the MS-DOS Executive's hourglass.
     functions::ExtraFlags helper_framed() const {

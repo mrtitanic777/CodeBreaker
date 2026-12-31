@@ -3,6 +3,8 @@
 #define _INC_IO
 
 #include <stddef.h>
+#define _WIDE_FILES
+#include <_wide.h>
 
 #ifdef __cplusplus
 extern "C" {

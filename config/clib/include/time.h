@@ -3,6 +3,8 @@
 #define _INC_TIME
 
 #include <stddef.h>
+#define _WIDE_TIMES
+#include <_wide.h>
 
 #ifdef __cplusplus
 extern "C" {

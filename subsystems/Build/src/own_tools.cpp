@@ -358,7 +358,8 @@ std::string start_of(const std::vector<std::string>& words, const std::filesyste
         if (text::lower(fs::to_text(file.extension())) == ".obj" && std::filesystem::is_regular_file(file, error)) objects.push_back(fs::read_file(file));
     }
     const std::set<std::string> given = c_library::given(objects);
-    for (const auto& [mine, start] : {std::pair{"_main", "_mainCRTStartup"}, {"_WinMain@16", "_WinMainCRTStartup"}, {"_DllMain@12", "__DllMainCRTStartup@12"}})
+    for (const auto& [mine, start] : {std::pair{"_main", "_mainCRTStartup"}, {"_wmain", "_wmainCRTStartup"}, {"_WinMain@16", "_WinMainCRTStartup"}, {"_wWinMain@16", "_wWinMainCRTStartup"},
+                                      {"_DllMain@12", "__DllMainCRTStartup@12"}})
         if (given.contains(mine)) return start;
     return {};
 }

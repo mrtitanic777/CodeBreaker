@@ -294,6 +294,14 @@ private:
         if (is_16_ && (*f.name == "main" || *f.name == "WinMain" || *f.name == "LibMain")) external("__acrtused", false);
     }
 
+    // The frame is the routine's: it marks the frame, sets DS and checks the stack, whatever the switches say of that.
+    void frame_by_helper(Lowered& l) {
+        codegen16::Function& f = l.function;
+        f.frame_helper = l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name(options_.frame_helper)});
+        f.windows_entry = f.marked = false;
+        f.stack_check = 0;
+    }
+
     // The function made by one of the generators and put into its section; else why not.
     template <class Where>
     std::string optimized(const FunctionDeclaration& f, const Where& its_section, bool may_be_quick) {
@@ -304,6 +312,7 @@ private:
             Lowered l = lower(unit_, f, may_be_quick);
             const bool has_floats = std::ranges::any_of(l.function.pool, [](const codegen16::Node& n) { return codegen16::is_float(n.type); });
             l.function.library_name = [&](const std::string& name) { return l.symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name("_" + name)}); };
+            if (!options_.frame_helper.empty()) frame_by_helper(l);
             const std::string better = "a loop that the other generator does better";
             const bool may_be_better = is_whole_better(f, l.function);
             if (may_be_better && !l.function.favour_size) return better;

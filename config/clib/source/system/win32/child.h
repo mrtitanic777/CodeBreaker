@@ -22,7 +22,7 @@ API BOOL SYSTEM CloseHandle(HANDLE handle);
 unsigned char *__cdecl _win32_files_for_child(int is_detached, unsigned short *size);
 
 /* `path` null: the first word of `line`. `environment` null: that of this program. Only made.hProcess is still open afterwards. */
-int __cdecl _win32_child(const char *path, char *line, char *environment, DWORD how, PROCESS_INFORMATION *made);
+int __cdecl NAMED(_win32_child, _win32_wide_child)(const character *path, character *line, character *environment, DWORD how, PROCESS_INFORMATION *made);
 /* It ends; its exit code goes to `code`. */
 int __cdecl _win32_wait(HANDLE process, int *code);
 

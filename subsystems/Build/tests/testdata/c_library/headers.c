@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <tchar.h>
 #include <sys/types.h>
 #include <sys/locking.h>
 #include <sys/stat.h>
@@ -30,7 +31,11 @@
 #include <sys/utime.h>
 #include <time.h>
 #ifndef _M_I86
+#include <mbctype.h>
+#include <mbstring.h>
 #include <wchar.h>
+#include <dos.h>
+#include <fpieee.h>
 #endif
 
 #define HOLDS(name, condition) typedef char name[(condition) ? 1 : -1]

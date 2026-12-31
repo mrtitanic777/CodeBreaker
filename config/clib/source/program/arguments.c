@@ -1,14 +1,17 @@
 /* _lib_arguments __argc __argv _pgmptr: the command line as main has it */
 #include <stdlib.h>
+#include "../character.h"
 #include "../library.h"
 
-char _LIB_FAR *_LIB_NEAR _pgmptr = 0;
+character _LIB_FAR *_LIB_NEAR NAMED(_pgmptr, _wpgmptr) = 0;
+character **NAMED(__argv, __wargv) = 0;
+#ifndef WIDE_TEXT
 int __argc = 0;
-char **__argv = 0;
+#endif
 
-static int is_blank(char c) { return c == ' ' || c == '\t'; }
+static int is_blank(character c) { return c == ' ' || c == '\t'; }
 
-static void put(char *text, size_t *used, char c) {
+static void put(character *text, size_t *used, character c) {
     if (text != 0) text[*used] = c;
     ++*used;
 }
@@ -18,7 +21,7 @@ static void put(char *text, size_t *used, char c) {
 
    A blank ends a word, but not between quotes. 2n backslashes before a quote are n, and the quote begins or ends; 2n+1 are
    n and a quote that is a character. Two quotes where quotes are open are one character and close them. */
-static void split(const char *line, char **words, char *text, int *count, size_t *room) {
+static void split(const character *line, character **words, character *text, int *count, size_t *room) {
     int n = 1, open = 0;
     ADDRESSED size_t used;
     used = 0;
@@ -57,23 +60,25 @@ static void split(const char *line, char **words, char *text, int *count, size_t
     *room = used;
 }
 
-void __cdecl _lib_arguments(void) {
-    const size_t name = _sys_program(0, 0), length = _sys_command_line(0, 0);
-    char *line = _sys_allocate(length, 0), *place;
+void __cdecl LIB(arguments)(void) {
+    const size_t name = SYS(program)(0, 0), length = SYS(command_line)(0, 0);
+    character *line = _sys_allocate(length * sizeof(character), 0), *place, **words;
+    char *block;
     ADDRESSED size_t room;
     ADDRESSED int count;
     size_t pointers;
     if (line == 0) _amsg_exit(8);
-    _sys_command_line(line, length);
+    SYS(command_line)(line, length);
     split(line, 0, 0, &count, &room);
-    pointers = (count + 1) * sizeof(char *);
-    place = _sys_allocate(pointers + name + room, 0);
-    if (place == 0) _amsg_exit(8);
-    __argv = (char **)place;
-    place += pointers;
-    _sys_program(place, name);
-    __argv[0] = place;
-    _pgmptr = place;
-    split(line, __argv, place + name, &__argc, &room);
+    pointers = (count + 1) * sizeof(character *);
+    block = _sys_allocate(pointers + (name + room) * sizeof(character), 0);
+    if (block == 0) _amsg_exit(8);
+    words = (character **)block;
+    place = (character *)(block + pointers);
+    SYS(program)(place, name);
+    words[0] = place;
+    NAMED(_pgmptr, _wpgmptr) = place;
+    NAMED(__argv, __wargv) = words;
+    split(line, words, place + name, &__argc, &room);
     _sys_release(line);
 }

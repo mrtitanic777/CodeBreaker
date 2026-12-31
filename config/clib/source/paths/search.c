@@ -1,9 +1,10 @@
 /* _lib_in_folder: a name in one after the other of the folders that a variable lists */
 #include <string.h>
+#include "../character.h"
 #include "../library.h"
 
-int __cdecl _lib_in_folder(const char **folders, const char *name, char *to, size_t size) {
-    const char *from = *folders;
+int __cdecl LIB(in_folder)(const character **folders, const character *name, character *to, size_t size) {
+    const character *from = *folders;
     size_t length = 0;
     while (*from == ';') ++from;
     if (*from == 0) return 0;
@@ -11,7 +12,7 @@ int __cdecl _lib_in_folder(const char **folders, const char *name, char *to, siz
         if (length < size) to[length++] = *from;
     *folders = from;
     if (length < size && to[length - 1] != '\\' && to[length - 1] != '/') to[length++] = '\\';
-    if (strlen(name) >= size - length) *to = 0;         /* (such a path is longer than any) */
-    else strcpy(to + length, name);
+    if (STR(len)(name) >= size - length) *to = 0;         /* (such a path is longer than any) */
+    else STR(cpy)(to + length, name);
     return 1;
 }

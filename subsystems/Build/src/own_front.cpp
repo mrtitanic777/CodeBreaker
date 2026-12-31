@@ -106,6 +106,8 @@ std::vector<std::string> switches(Processor target, std::span<const std::string>
             out.push_back("/NT" + s.substr(4));
         } else if (s.starts_with("-nc=")) {
             out.push_back("/NC" + s.substr(4));   // (a switch cl does not have: the class of the code's segment)
+        } else if (s.starts_with("-zfh=") && s.size() > 5 && target == Processor::i86) {
+            out.push_back("/NH" + s.substr(5));   // (nor this one: the routine that makes the functions' frames)
         } else if (s.size() == 2 && s[1] >= '0' && s[1] <= '6') {
             out.push_back("/G" + s.substr(1));
         } else if (!s.starts_with("-e=")) {

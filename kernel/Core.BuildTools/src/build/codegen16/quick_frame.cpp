@@ -5,6 +5,8 @@
 #include <memory>
 #include <utility>
 
+#include "build/codegen16/helper_frame.hpp"
+
 namespace cb::build::codegen16 {
 
 namespace {
@@ -126,6 +128,68 @@ void put_places_in(Ins& ins, const std::vector<std::int32_t>& places) {
 
 }  // namespace
 
+namespace {
+
+// Where the variables are, and how far below BP they end: a word that is not used, then the variables, downwards. A block's are below those of the one
+// around it; those of two blocks beside each other are in one place.
+struct Places {
+    std::vector<std::int32_t> of;
+    std::int32_t end = 0;
+};
+
+Places places_below(const Function& f, std::int32_t begin, std::int32_t to_parameters) {
+    Places made{std::vector<std::int32_t>(f.locals.size(), 0), begin};
+    std::vector<std::int32_t> ends(f.blocks.size(), begin);
+    const auto put = [&](std::size_t i, std::int32_t& end) {
+        end += (std::max(f.locals[i].size, f.locals[i].room) + 1) & ~1;
+        made.of[i] = -end;
+        made.end = std::max(made.end, end);
+    };
+    for (std::size_t i = f.locals.size(); i-- > 0;)
+        if (f.locals[i].parameter && f.locals[i].passed >= 0) put(i, ends[0]);
+        else if (f.locals[i].parameter) made.of[i] = f.locals[i].offset + to_parameters;
+    for (std::size_t b = 0; b < f.blocks.size(); ++b) {
+        if (f.blocks[b] >= 0) ends[b] = ends[static_cast<std::size_t>(f.blocks[b])];
+        for (std::size_t i = 0; i < f.locals.size(); ++i)
+            if (!f.locals[i].parameter && f.locals[i].block == static_cast<int>(b)) put(i, ends[b]);
+    }
+    for (std::size_t i = 0; i < f.locals.size(); ++i)
+        if (f.locals[i].block < 0) put(i, made.end);
+    return made;
+}
+
+std::vector<MachineCode::Home> homes_at(const std::vector<std::int32_t>& places, const std::vector<Reg>& in_register) {
+    using Home = MachineCode::Home;
+    std::vector<Home> all;
+    for (std::size_t i = 0; i < places.size(); ++i) all.push_back(in_register[i] != kNoReg ? Home{Home::Kind::Register, in_register[i]} : Home{Home::Kind::Frame, places[i]});
+    return all;
+}
+
+// The frame that a routine makes.
+MachineCode with_helper(const Function& f, std::vector<Ins> code, const std::vector<Reg>& in_register) {
+    const HelperFrame helper(f);
+    const std::int32_t above = HelperFrame::above_variables(f);
+    const Places places = places_below(f, above + 2, f.far_code ? 6 : 4);
+    std::vector<Ins> out = {helper.way_in(places.end - above)};
+    for (std::size_t i = 0; i < f.locals.size(); ++i)
+        if (f.locals[i].parameter && in_register[i] != kNoReg) out.push_back(make(Mop::Mov, 2, in(in_register[i]), from_bp(places.of[i])));
+    const std::size_t body = out.size();
+    for (Ins& ins : code) {
+        put_places_in(ins, places.of);
+        out.push_back(std::move(ins));
+    }
+    const std::size_t way_out = out.size();
+    out.push_back(helper.stack_back(places.end - above));
+    out.push_back(HelperFrame::way_out());
+    out[way_out].line = static_cast<std::uint16_t>(f.end_line);
+    out[body].after_way_in = out[way_out].begins_way_out = true;
+    MachineCode made = encode(out, f.labels, f.processor);
+    made.homes = homes_at(places.of, in_register);
+    return made;
+}
+
+}  // namespace
+
 MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vector<Reg>& in_register) {
     const bool naked = f.entry == Entry::Naked, interrupt = f.entry == Entry::Interrupt, saves_all = interrupt || f.entry == Entry::SavesRegisters;
     const bool usual = !naked && !saves_all, windows = usual && f.windows_entry && f.far_code;
@@ -135,35 +199,12 @@ MachineCode with_frame(const Function& f, std::vector<Ins> code, const std::vect
     const bool ds_first = windows || ((loads_ds || sets_ds) && stack_check != 0);   // DS is pushed above the variables
     const bool ds_later = (loads_ds || sets_ds) && !ds_first;
     if (f.processor >= 3) go_over(code, f.labels);
+    if (f.frame_helper != 0) return with_helper(f, std::move(code), in_register);
 
-    // a word that is not used, then the variables, downwards; under DS there are two more
-    // (a block's below those of the one around it; those of two blocks beside each other are in one place)
-    std::int32_t room = ds_first ? 6 : 2;
-    std::vector<std::int32_t> places(f.locals.size(), 0), ends(f.blocks.size(), room);
-    const auto put = [&](std::size_t i, std::int32_t& end) {
-        end += (std::max(f.locals[i].size, f.locals[i].room) + 1) & ~1;
-        places[i] = -end;
-        room = std::max(room, end);
-    };
     constexpr std::int32_t kSaved = 18;   // (what is pushed of the registers beside BP)
     const std::int32_t to_parameters = interrupt ? 0 : (f.far_code ? 6 : 4) + (saves_all ? kSaved : 0);
-    for (std::size_t i = f.locals.size(); i-- > 0;)
-        if (f.locals[i].parameter && f.locals[i].passed >= 0) put(i, ends[0]);
-        else if (f.locals[i].parameter) places[i] = f.locals[i].offset + to_parameters;
-    for (std::size_t b = 0; b < f.blocks.size(); ++b) {
-        if (f.blocks[b] >= 0) ends[b] = ends[static_cast<std::size_t>(f.blocks[b])];
-        for (std::size_t i = 0; i < f.locals.size(); ++i)
-            if (!f.locals[i].parameter && f.locals[i].block == static_cast<int>(b)) put(i, ends[b]);
-    }
-    for (std::size_t i = 0; i < f.locals.size(); ++i)
-        if (f.locals[i].block < 0) put(i, room);
-
-    const auto homes = [&] {
-        using Home = MachineCode::Home;
-        std::vector<Home> all;
-        for (std::size_t i = 0; i < places.size(); ++i) all.push_back(in_register[i] != kNoReg ? Home{Home::Kind::Register, in_register[i]} : Home{Home::Kind::Frame, places[i]});
-        return all;
-    };
+    const auto [places, room] = places_below(f, ds_first ? 6 : 2, to_parameters);   // (under DS there are two words more that are not used)
+    const auto homes = [&places, &in_register] { return homes_at(places, in_register); };
 
     std::vector<Ins> out;
     if (naked) {
