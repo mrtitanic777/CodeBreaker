@@ -104,11 +104,40 @@ extern "C" CbStatus CB_CALL CbPlatform_CloseFile(CbPlatformFileHandle file) {
     return CB_STATUS_SUCCESS;
 }
 
+namespace {
+
+using GetPartName = const char*(CB_CALL*)(uint32_t index);
+
+GetPartName FindPartNames() {
+    void* const program = dlopen(nullptr, RTLD_NOW);
+    return program == nullptr ? nullptr : reinterpret_cast<GetPartName>(dlsym(program, "CbProgram_GetPartName"));
+}
+
+bool IsProgramPart(const std::string& path) {
+    const std::string name = path.substr(path.find_last_of("\\/") + 1);
+    for (uint32_t index = 0; const char* const part = CbPlatform_GetProgramPart(index); ++index) {
+        if (name == part) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+extern "C" const char* CB_CALL CbPlatform_GetProgramPart(uint32_t index) {
+    static const GetPartName name = FindPartNames();
+    return name == nullptr ? nullptr : name(index);
+}
+
 extern "C" CbStatus CB_CALL CbPlatform_LoadModule(const char* path, CbPlatformModuleHandle* module) {
     if (path == nullptr || *path == '\0' || module == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     void* loaded = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (loaded == nullptr && access(path, F_OK) != 0 && IsProgramPart(path)) {
+        loaded = dlopen(nullptr, RTLD_NOW);
+    }
     if (loaded == nullptr) {
         return access(path, F_OK) == 0 ? CB_STATUS_IO_ERROR : CB_STATUS_FILE_NOT_FOUND;
     }

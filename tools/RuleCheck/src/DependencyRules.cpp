@@ -49,6 +49,41 @@ void CheckForwards(const SystemModel& model, const ComponentModel& component, Re
     }
 }
 
+// The binaries inside a program (component.json's "parts"): each is one, and no two of all their exports have one ordinal.
+void CheckParts(const SystemModel& model, const ComponentModel& component, Report& report) {
+    const ComponentManifest& manifest = component.manifest;
+    if (manifest.parts.empty()) {
+        return;
+    }
+    const std::string path = manifest.folder + "/component.json";
+    if (manifest.kind != "exe") {
+        report.Add(4, path, 0, "only a program has parts");
+        return;
+    }
+    std::map<int, std::string> ordinals;
+    const auto take = [&](const ExportEntry& entry, int first) {
+        const auto [known, added] = ordinals.emplace(first + entry.ordinal, entry.name);
+        if (!added) {
+            report.Add(4, path, 0, entry.name + " would have the ordinal of " + known->second);
+        }
+    };
+    for (const ExportEntry& own : manifest.exports) {
+        take(own, 0);
+    }
+    for (const PartEntry& part : manifest.parts) {
+        const ComponentModel* target = model.FindByBinary(part.of.empty() ? part.binary : part.of);
+        if (target == nullptr || target == &component) {
+            report.Add(3, path, 0, "has the part '" + part.binary + "', which no component builds");
+            continue;
+        }
+        if (target->manifest.kind == "dll") {
+            for (const ExportEntry& entry : target->manifest.exports) {
+                take(entry, part.firstOrdinal);
+            }
+        }
+    }
+}
+
 void CheckDeclaredDependencies(const SystemModel& model, const ComponentModel& component, Report& report) {
     const ComponentManifest& manifest = component.manifest;
     const std::string path = manifest.folder + "/component.json";
@@ -224,6 +259,9 @@ void CheckIncludes(const SystemModel& model, const ComponentModel& component, co
                     continue;
                 }
             }
+            if (std::any_of(manifest.parts.begin(), manifest.parts.end(), [&](const PartEntry& part) { return part.binary == owner->second; })) {
+                continue;  // (what is inside it, it may call)
+            }
             const auto& allowed = manifest.dependencies;
             const ComponentModel* door = DoorTo(model, owner->second);
             if (door != nullptr && std::find(allowed.begin(), allowed.end(), door->manifest.BinaryName()) != allowed.end()) {
@@ -316,6 +354,7 @@ void CheckDependencies(const SystemModel& model, Report& report) {
         if (component.manifestValid) {
             CheckDeclaredDependencies(model, component, report);
             CheckForwards(model, component, report);
+            CheckParts(model, component, report);
             CheckIncludes(model, component, owners, privateOwners, report);
         }
         CheckHasTests(component, report);

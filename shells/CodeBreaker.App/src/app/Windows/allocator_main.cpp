@@ -20,6 +20,11 @@
 #include <cstring>
 #include <new>
 
+// The one CodeBreaker.exe runs the decompiler engine in the same process, whose limits need to know what its threads hold.
+#ifdef CB_ENGINE_INSIDE
+#include "decompile/engine/governor_account.hh"
+#endif
+
 // MinGW's GCC emulates thread_local: a thread's copy is heap memory that is freed as the thread ends, before the slot's
 // callback reads it. There the cache is this file's own memory, found through the slot itself.
 #if defined(__MINGW32__)
@@ -291,9 +296,38 @@ inline void release(void* p) {
     free(p);
 }
 
+#ifdef CB_ENGINE_INSIDE
+// How large a block is: its class, or what the heap says.
+inline long long size_of(void* p) {
+    char* const q = (char*)p;
+    if (g_base && q >= g_base && q < g_base + kRange) return (long long)(g_class[(size_t)(q - g_base) / kSlab] + 1) * (long long)kStep;
+    return (long long)_msize(p);
+}
+inline bool is_counted() { return governor::counts_all || governor::analysing; }
+#endif
+
+void* counted_alloc(size_t n) {
+#ifdef CB_ENGINE_INSIDE
+    if (is_counted()) {
+        if (n > governor::kBig && governor::refuse(n)) return nullptr;
+        void* const p = alloc(n);
+        if (p) governor::count(size_of(p));
+        return p;
+    }
+#endif
+    return alloc(n);
+}
+
+void counted_release(void* p) {
+#ifdef CB_ENGINE_INSIDE
+    if (p && is_counted()) governor::count(-size_of(p));
+#endif
+    release(p);
+}
+
 void* alloc_or_throw(size_t n) {
     for (;;) {
-        if (void* p = alloc(n)) return p;
+        if (void* p = counted_alloc(n)) return p;
         std::new_handler h = std::get_new_handler();
         if (!h) throw std::bad_alloc();
         h();
@@ -304,11 +338,11 @@ void* alloc_or_throw(size_t n) {
 
 void* operator new(size_t n) { return alloc_or_throw(n); }
 void* operator new[](size_t n) { return alloc_or_throw(n); }
-void* operator new(size_t n, const std::nothrow_t&) noexcept { return alloc(n); }
-void* operator new[](size_t n, const std::nothrow_t&) noexcept { return alloc(n); }
-void operator delete(void* p) noexcept { release(p); }
-void operator delete[](void* p) noexcept { release(p); }
-void operator delete(void* p, size_t) noexcept { release(p); }
-void operator delete[](void* p, size_t) noexcept { release(p); }
-void operator delete(void* p, const std::nothrow_t&) noexcept { release(p); }
-void operator delete[](void* p, const std::nothrow_t&) noexcept { release(p); }
+void* operator new(size_t n, const std::nothrow_t&) noexcept { return counted_alloc(n); }
+void* operator new[](size_t n, const std::nothrow_t&) noexcept { return counted_alloc(n); }
+void operator delete(void* p) noexcept { counted_release(p); }
+void operator delete[](void* p) noexcept { counted_release(p); }
+void operator delete(void* p, size_t) noexcept { counted_release(p); }
+void operator delete[](void* p, size_t) noexcept { counted_release(p); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { counted_release(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { counted_release(p); }

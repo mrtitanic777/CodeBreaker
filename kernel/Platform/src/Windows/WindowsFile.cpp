@@ -88,6 +88,31 @@ extern "C" CbStatus CB_CALL CbPlatform_CloseFile(CbPlatformFileHandle file) {
     return CB_STATUS_SUCCESS;
 }
 
+namespace {
+
+using GetPartName = const char*(CB_CALL*)(uint32_t index);
+
+GetPartName FindPartNames() {
+    return reinterpret_cast<GetPartName>(GetProcAddress(GetModuleHandleW(nullptr), "CbProgram_GetPartName"));
+}
+
+bool IsProgramPart(const std::string& path) {
+    const std::string name = path.substr(path.find_last_of("\\/") + 1);
+    for (uint32_t index = 0; const char* const part = CbPlatform_GetProgramPart(index); ++index) {
+        if (name == part) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+extern "C" const char* CB_CALL CbPlatform_GetProgramPart(uint32_t index) {
+    static const GetPartName name = FindPartNames();
+    return name == nullptr ? nullptr : name(index);
+}
+
 extern "C" CbStatus CB_CALL CbPlatform_LoadModule(const char* path, CbPlatformModuleHandle* module) {
     if (path == nullptr || module == nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
@@ -95,7 +120,10 @@ extern "C" CbStatus CB_CALL CbPlatform_LoadModule(const char* path, CbPlatformMo
     std::wstring wide = Widen(path);
     HMODULE loaded = wide.empty() ? nullptr : LoadLibraryExW(wide.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (loaded == nullptr) {
-        return wide.empty() ? CB_STATUS_INVALID_PARAMETER : StatusOfLastError();
+        const CbStatus status = wide.empty() ? CB_STATUS_INVALID_PARAMETER : StatusOfLastError();
+        if (status != CB_STATUS_FILE_NOT_FOUND || !IsProgramPart(path) || !GetModuleHandleExW(0, nullptr, &loaded)) {
+            return status;
+        }
     }
     *module = reinterpret_cast<CbPlatformModuleHandle>(loaded);
     return CB_STATUS_SUCCESS;

@@ -331,6 +331,23 @@ void TestDoor() {
     EXPECT(Has(fixture.Check(), 4, "sdk/Door/component.json"));  // it passes on a DLL it does not depend on
 }
 
+// A program with others inside it: it may use what they offer, each exists, and all their exports have ordinals of their own.
+void TestParts() {
+    Fixture fixture("parts");
+    fixture.Ordinary("kernel/Core", "Core", "dll", "core", "CbCore_", "");
+    fixture.Ordinary("shells/Judge", "Judge", "exe", "shell", "", "");
+    fixture.Write("shells/Judge/include/RunJudge.hpp", "int RunJudge();\n");
+    fixture.Ordinary("shells/One", "One", "exe", "shell", "CbOne_", "");
+    fixture.Write("shells/One/src/Use.cpp", "#include \"RunJudge.hpp\"\nint Use() { return RunJudge(); }\n");
+    EXPECT(Has(fixture.Check(), 3, "shells/One/src/Use.cpp"));
+    fixture.Component("shells/One", "One", "exe", "shell", "CbOne_", "", ", \"parts\": [{\"name\": \"Core.dll\", \"base\": 0}, {\"name\": \"Judge.exe\"}]");
+    EXPECT(fixture.Check().empty());
+    fixture.Component("shells/One", "One", "exe", "shell", "CbOne_", "", ", \"parts\": [{\"name\": \"Core.dll\"}, {\"name\": \"Core.dll\"}, {\"name\": \"Judge.exe\"}]");
+    EXPECT(Has(fixture.Check(), 4, "shells/One/component.json"));  // (two of one ordinal)
+    fixture.Component("shells/One", "One", "exe", "shell", "CbOne_", "", ", \"parts\": [{\"name\": \"Gone.dll\"}, {\"name\": \"Judge.exe\"}]");
+    EXPECT(Has(fixture.Check(), 3, "shells/One/component.json"));
+}
+
 // A library the programs link calls the kernel; one of the kernel's own parts does not.
 void TestKernelClient() {
     Fixture fixture("client");
@@ -388,6 +405,7 @@ int main() {
     TestLinkedShapeRules();
     TestDoor();
     TestKernelClient();
+    TestParts();
     TestRootFolders();
     TestLinkedIndex();
     if (failures != 0) {

@@ -19,6 +19,7 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
 #include "core/parallel.hpp"
@@ -309,8 +310,7 @@ std::filesystem::path Decompiler::scratch_for(std::initializer_list<std::string_
 }
 
 bool Decompiler::available() const {
-    std::error_code ec;
-    return std::filesystem::is_regular_file(context_.settings.program, ec) && fs::is_folder(context_.settings.languages);
+    return parts::is_there(context_.settings.program) && fs::is_folder(context_.settings.languages);
 }
 
 const std::string& Decompiler::language_stamp() const {

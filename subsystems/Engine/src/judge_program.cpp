@@ -13,6 +13,7 @@
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "engine/lane_kit.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "engine/pipeline_world.hpp"
@@ -122,8 +123,7 @@ stdfs::path judge_program() {
 rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& module, const rc::Made& made, const rc::Services& services, bool workers,
                              const stdfs::path& store) {
     const stdfs::path program = judge_program();
-    std::error_code ec;
-    if (!stdfs::is_regular_file(program, ec))
+    if (!parts::is_there(program))
         throw ToolError("Judge", 0, "", std::format("{} is missing: it is the program that judges, and comes with CodeBreaker", fs::to_text(program)));
     const DynLib* const core = base::kernel::core();
     if (core == nullptr) throw ToolError("Judge", 0, "", "the kernel (Core.dll), which asks the judge, is missing or does not start: it comes with CodeBreaker");

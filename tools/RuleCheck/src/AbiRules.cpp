@@ -41,7 +41,7 @@ void CheckPublicHeaderIsC(const ComponentModel& component, const ScannedSource& 
 void CheckOrdinals(const ComponentModel& component, Report& report) {
     const ComponentManifest& manifest = component.manifest;
     const std::string path = manifest.folder + "/component.json";
-    if ((manifest.kind == "exe" || manifest.kind == "tool") && !manifest.exports.empty()) {
+    if ((manifest.kind == "exe" || manifest.kind == "tool") && manifest.parts.empty() && !manifest.exports.empty()) {
         report.Add(4, path, 0, "an executable exports nothing");
     }
     std::set<int> ordinals;

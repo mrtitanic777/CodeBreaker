@@ -19,6 +19,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   a function's first `switch`: its table of places is not code, and the reading stopped there. The calls behind it were guessed, and a far one got the segment of its own return address
   as its first argument. The reading goes on past the table now, and a far call says that it is far even where nothing is pushed for it. OLE2DISP, DSKMAINT, USER, UNIMDM, NETOS and
   NetMeeting's MNMSHCO_ had functions with that fault in use.
+- **All of CodeBreaker in one `CodeBreaker.exe`** (2026-12-31, not in the downloads yet). The kernel, the format drivers, the judge and the workers can be linked into one program from the
+  same source; nothing is unpacked when it starts ([how](docs/design/kernel.md#two-forms-from-one-source)). Settings, keys and the cache go to the user's application data, or to
+  `CodeBreaker data` beside the program on a USB stick.
 - **An Xbox 360 game is compiled when `--out` is a relative folder too** (2026-12-31). `convert GAME --out game\pac` wrote the source, then looked for its Build- script inside the folder
   itself and reported a failed compile.
 

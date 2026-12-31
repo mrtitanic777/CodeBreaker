@@ -186,7 +186,7 @@ public:
 
 }  // namespace
 
-int main(int argc, char **argv) {
+int cb_pcodecheck_program(int argc, char** argv) {
   std::string mode = argc == 3 ? argv[2] : "";
   const bool lift = mode == "x86-16-real-lift" || mode == "x86-32-flat-lift" || mode == "ppc-be-64-lift";
   if (lift) mode = mode.substr(0, mode.size() - 5);

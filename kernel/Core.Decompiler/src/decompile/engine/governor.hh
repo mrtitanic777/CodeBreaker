@@ -1,7 +1,7 @@
 // decompile/engine/governor.hh -- the account of the memory the decompiler engine holds, and the limits on one function.
 //
-// governor.cc replaces the global operator new and delete of the binary it is linked into, so it is compiled into the two that
-// run the engine (decompiler.exe and Core.dll) and is not part of the engine's library.
+// It is compiled into the binaries that run the engine (decompiler.exe, Core.dll, the one CodeBreaker.exe) and is not part of the engine's library;
+// governor_account.hh is how their operator new and delete tell it.
 #pragma once
 
 namespace governor {

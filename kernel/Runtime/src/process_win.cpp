@@ -14,6 +14,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/sys.hpp"
 #include "core/text.hpp"
 #include "core/win.hpp"
@@ -261,7 +262,10 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe, 
     impl->tool = spec.argv[0];
 
     const Env env = effective_env(spec);
-    const auto program = resolve_program(spec.argv[0], env, spec.cwd);
+    auto program = resolve_program(spec.argv[0], env, spec.cwd);
+    // A part of this program: it is started again, and the name it is started by says which part it is to be.
+    const std::filesystem::path part = program ? std::filesystem::path() : fs::from_text(spec.argv[0]);
+    if (!program && parts::is_inside(part)) program = fs::executable_path();
     if (!program) throw ToolError(spec.argv[0], 0, "", "cannot start: program not found");
 
     // Standard handles for the child.
@@ -329,7 +333,7 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe, 
 
     // The program path goes in as the command line's first token so that batch files and the CRT's argv[0] work.
     std::vector<std::string> argv = as_started(spec.argv);
-    argv[0] = win::from_wide(program->native());   // (backslashes: cmd.exe reads a "/" in its own name as a switch)
+    argv[0] = win::from_wide((part.empty() ? *program : part).native());   // (backslashes: cmd.exe reads a "/" in its own name as a switch)
     std::wstring cmdline = win::to_wide(command_line(argv));
     cmdline.push_back(L'\0');
     const std::wstring block = env_block(env);

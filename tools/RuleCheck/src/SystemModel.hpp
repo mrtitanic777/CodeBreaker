@@ -22,6 +22,13 @@ struct ExportEntry {
     int ordinal = 0;  // 0 for a static library's exports, which have none
 };
 
+// A component that is linked into another program whole, as one of its parts (component.json's "parts").
+struct PartEntry {
+    std::string binary;    // Core.dll, Judge.exe
+    int firstOrdinal = 0;  // what the program adds to the ordinals of its exports
+    std::string of;        // for a program that is not a component of its own: the library that holds it
+};
+
 struct ComponentManifest {
     std::string group;   // the group folder: kernel, drivers, subsystems, sdk, shells, Tools
     std::string folder;  // from the root: kernel/Core
@@ -36,6 +43,8 @@ struct ComponentManifest {
     std::vector<ExportEntry> exports;
     // The DLL whose exports this one passes on under their own names and ordinals (the door into the kernel); empty for the others.
     std::string forwards;
+    // The one CodeBreaker.exe: the binaries that are inside it, whose exports are its own.
+    std::vector<PartEntry> parts;
     std::vector<std::string> thirdParty;
     // Set when component.json has a "linked" object: a library linked into the program, whose interface is its C++
     // headers (RULES.md, "Linked components"). It is held to every rule but those of a binary's C interface.
