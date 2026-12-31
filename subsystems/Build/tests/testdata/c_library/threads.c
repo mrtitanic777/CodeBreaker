@@ -18,6 +18,8 @@ __declspec(dllimport) int __stdcall CloseHandle(void *handle);
 
 static FILE *all;
 static int wrong[THREADS];
+static __declspec(thread) int own = 5;
+static __declspec(thread) char own_text[20];
 
 static void memory(int me) {
     char *blocks[BLOCKS];
@@ -59,6 +61,9 @@ static unsigned __stdcall work(void *argument) {
     const int me = (int)argument;
     const time_t date = 86400L * (365 * (me + 1) + 100);
     int first[5], round, k;
+    wrong[me] += own != 5 || own_text[0] != 0;
+    own = me;
+    sprintf(own_text, "%d", me);
     srand(me + 1);
     for (k = 0; k < 5; ++k) first[k] = rand();
     for (round = 0; round < ROUNDS; ++round) {
@@ -66,7 +71,7 @@ static unsigned __stdcall work(void *argument) {
         errno = me + 100;
         memory(me);
         words(me, round);
-        wrong[me] += errno != me + 100 || t->tm_year != 71 + me;
+        wrong[me] += own != me || atoi(own_text) != me || errno != me + 100 || t->tm_year != 71 + me;
         srand(me + 1);
         for (k = 0; k < 5; ++k) wrong[me] += rand() != first[k];
         files(me, round);
@@ -110,7 +115,7 @@ int main(void) {
     fclose(all);
     remove("all.txt");
     for (i = 0; i < THREADS; ++i) printf("%d ", rounds[i]);
-    printf("%d\n", odd);
+    printf("%d %d\n", odd, own);
     errno = 0;
     run_simple(7, 7);
     run_simple(8, 15);

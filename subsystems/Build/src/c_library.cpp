@@ -61,8 +61,9 @@ constexpr std::pair<std::string_view, std::string_view> kSecondNames[] = {      
 // How a program made for the DLL of the C library (/MD) asks for a function or variable of it: for the address, under this name.
 constexpr std::string_view kAddress = "__imp_";
 
-// Where Windows has the innermost function with a __try: compiled code reads fs:[this]. It is no place in the program but a number, 0, which C cannot name.
-constexpr std::string_view kExceptList = "__except_list";
+// What compiled code reads of a thread, as fs:[this]: the innermost function with a __try, and the list of the thread's own variables.
+// They are no places in the program but numbers, which C cannot name.
+constexpr std::pair<std::string_view, std::uint32_t> kNumbers[] = {{"__except_list", 0}, {"__tls_array", 0x2C}};
 
 // A small object (COFF) for i386, put together by hand.
 class SmallObject {
@@ -74,12 +75,12 @@ public:
         put(relocation_, address_of, 4);
         put(relocation_, kDir32, 2);
     }
-    static constexpr int kElsewhere = 0, kHere = 1, kNumber = -1;        // the section: none, that of the words, none for the value is all there is
-    std::uint32_t symbol(std::string_view text, std::uint8_t storage, int section = kElsewhere) {
+    static constexpr int kElsewhere = 0, kHere = 1, kNumber = -1;        // the section: none, that of the words, none as the value is all there is
+    std::uint32_t symbol(std::string_view text, std::uint8_t storage, int section = kElsewhere, std::uint32_t value = 0) {
         put(symbols_, 0, 4);
         put(symbols_, static_cast<std::uint32_t>(4 + names_.size()), 4);
         names_.append(text).push_back('\0');
-        put(symbols_, 0, 4);                             // value
+        put(symbols_, value, 4);
         put(symbols_, static_cast<std::uint32_t>(section), 2);
         put(symbols_, 0, 2);
         put(symbols_, storage, 1);
@@ -153,9 +154,9 @@ Bytes address_of(std::string_view name, std::string_view other) {
     return o.bytes();
 }
 
-Bytes number_zero(std::string_view name) {
+Bytes number(std::string_view name, std::uint32_t value) {
     SmallObject o;
-    o.symbol(name, kExternal, SmallObject::kNumber);
+    o.symbol(name, kExternal, SmallObject::kNumber, value);
     return o.bytes();
 }
 
@@ -254,7 +255,8 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
         wanted.merge(others);
         for (const auto& [name, other] : kSecondNames)
             if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) wanted.insert(add(std::string(name), other, second_name(name, other)));
-        if (wanted.contains(std::string(kExceptList)) && !named.contains(std::string(kExceptList))) add(std::string(kExceptList), {}, number_zero(kExceptList));
+        for (const auto& [name, value] : kNumbers)
+            if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) add(std::string(name), {}, number(name, value));
         for (const std::string& name : wanted)
             if (const auto found = source_of.find(name); found != source_of.end() && taken.insert(found->second).second) round.push_back(found->second);
         if (round.empty()) break;

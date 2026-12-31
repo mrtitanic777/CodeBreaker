@@ -197,6 +197,24 @@ CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
         CB_CHECK_EQ(std::string(ran.out.begin(), ran.out.end()), "1\r\n");
     }
 
+    // A program and a DLL built so have each a library of their own: the DLL frees what it allocated, and its first file has the same place in its table. Each thread has its own_one.
+    fs::write_text(dir / "two.c", "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nstatic __declspec(thread) int own_one = 7;\n__declspec(dllexport) int shared = 40;\n"
+                                  "__declspec(dllexport) char *give(const char *text) { ++own_one; return _strdup(text); }\n"
+                                  "__declspec(dllexport) int take(char *text) { free(text); return own_one; }\n"
+                                  "__declspec(dllexport) int place(void) { FILE *f = fopen(\"two.txt\", \"w\"); const int at = f - stdin; fclose(f); return at; }\n");
+    fs::write_text(dir / "one.c", "#include <process.h>\n#include <stdio.h>\n__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void *handle, unsigned long time);\n"
+                                  "__declspec(dllimport) extern int shared;\n__declspec(dllimport) char *give(const char *text);\n__declspec(dllimport) int take(char *text);\n__declspec(dllimport) int place(void);\n"
+                                  "static unsigned __stdcall run(void *to) { *(int *)to = take(give(\"thread\")); return 0; }\n"
+                                  "int main(void) {\n    FILE *f = fopen(\"one.txt\", \"w\");\n    char *text = give(\"of the DLL\");\n    int other;\n    give(\"once more\");\n"
+                                  "    WaitForSingleObject((void *)_beginthreadex(0, 0, run, &other, 0, 0), 0xffffffff);\n"
+                                  "    printf(\"%s %d %d\", text, ++shared, f - stdin == place());\n    printf(\" %d %d\\n\", take(text), other);\n    return 0;\n}\n");
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/nologo", "/MD", "/LD", "two.c"}).exit_code, 0);
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/nologo", "/MD", "one.c", "two.lib"}).out, "one.c\n");
+    if (sys::kWindows) {
+        const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "one.exe")}, .cwd = dir});
+        CB_CHECK_EQ(std::string(ran.out.begin(), ran.out.end()), "of the DLL 41 1 9 8\r\n");
+    }
+
     // What is not a C library stays missing, and so does a name that no library has; a program that wants none gets none.
     fs::write_text(dir / "c.c", "int nowhere(void);\nint main(void) { return nowhere(); }\n");
     CB_CHECK(run(own_tools::Tool::Compiler, {"/nologo", "a.c", "/link", "mylib.lib"}).out.find("\"mylib.lib\"") != std::string::npos);
