@@ -6,10 +6,6 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 
-#ifndef CB_THIRD_PARTY_BIN
-#define CB_THIRD_PARTY_BIN ""
-#endif
-
 namespace cb {
 
 std::vector<std::filesystem::path> DynLib::search_dirs() {
@@ -20,7 +16,6 @@ std::vector<std::filesystem::path> DynLib::search_dirs() {
         dirs.push_back(exe / "third_party" / "bin");
     }
     if (auto env = env::get("CB_THIRD_PARTY_BIN"); env && !env->empty()) dirs.push_back(fs::from_text(*env));
-    if (std::string_view(CB_THIRD_PARTY_BIN).size() != 0) dirs.push_back(fs::from_text(CB_THIRD_PARTY_BIN));
     return dirs;
 }
 

@@ -214,9 +214,15 @@ Image load_pe(const formats::pe::Image& pe, const std::set<Va>& entered_too) {
     // A standard prologue the sweep did not read as an instruction start is bytes inside another instruction, a table or padding: not a
     // function (an export, the entry point and a call's target are entered, so they are).
     const std::set<Va> entered(spec.roots.begin(), spec.roots.end());
+    // (nor is a frame behind the first instruction of a function the caller of this knows: `cmp [variable], 0 / push ebp / mov ebp, esp`)
+    constexpr Va kFirstInstruction = 10;
+    const auto inside_one = [&](Va va) {
+        const auto after = entered_too.lower_bound(va);
+        return after != entered_too.begin() && va - *std::prev(after) <= kFirstInstruction;   // (one that is known itself is in `entered`)
+    };
     bool dropped = false;
     for (auto it = starts.begin(); it != starts.end();) {
-        if (!entered.contains(*it) && !called.contains(*it) && !decoded.contains(*it)) {
+        if (!entered.contains(*it) && !called.contains(*it) && (!decoded.contains(*it) || inside_one(*it))) {
             spec.function_names.erase(*it);
             it = starts.erase(it);
             dropped = true;

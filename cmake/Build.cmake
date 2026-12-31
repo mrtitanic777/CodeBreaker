@@ -854,10 +854,6 @@ target_link_libraries(cb_ui PUBLIC ${CB_SOCKET_LIBS})
 target_link_libraries(cb_verify PRIVATE ${CB_SOCKET_LIBS})
 
 
-# where DynLib looks last: the source tree's prebuilt DLLs, so a test run from the build folder finds them even
-# before the copy below (see src/third_party/README.md)
-set_source_files_properties(${CB_REPO}/kernel/Runtime/src/dynlib.cpp PROPERTIES COMPILE_DEFINITIONS CB_THIRD_PARTY_BIN="${CB_THIRD_PARTY}/bin")
-
 # The prebuilt Unicorn DLL goes next to every executable that loads them.
 function(cb_copy_prebuilt_dlls target)
   if(NOT CB_PREBUILT_LIBS)
@@ -973,6 +969,11 @@ add_executable(cb_observe_worker EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Engine/s
 cb_apply_flags(cb_observe_worker)
 target_link_libraries(cb_observe_worker PRIVATE cb_engine cb_core)
 cb_copy_prebuilt_dlls(cb_observe_worker)
+# cb_calls16 (engine/calls16_main.cpp): the calls of a finished 16-bit module beside the original's, without compiling it again; built on request.
+add_executable(cb_calls16 EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Engine/src/calls16_main.cpp)
+cb_apply_flags(cb_calls16)
+target_link_libraries(cb_calls16 PRIVATE cb_engine cb_verify cb_decompile cb_core)
+cb_copy_prebuilt_dlls(cb_calls16)
 if(TARGET cb_tests)
   add_dependencies(cb_tests cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker decompiler pcodecheck)
 endif()
@@ -984,7 +985,6 @@ if(NOT WIN32)
     endif()
   endforeach()
 endif()
-set_source_files_properties(${CB_REPO}/kernel/Runtime/src/testing.cpp PROPERTIES COMPILE_DEFINITIONS CB_SOURCE_DIR="${CB_REPO}/src")
 
 # The program itself, codebreaker.exe, is shells/CodeBreaker (<build folder>/Migrated/bin/<config>, the path every tool uses).
 set(CB_PROGRAM_MANIFEST "")

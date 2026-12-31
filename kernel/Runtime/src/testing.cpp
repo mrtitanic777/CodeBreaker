@@ -22,10 +22,6 @@
 
 #include <nlohmann/json.hpp>
 
-#ifndef CB_SOURCE_DIR
-#define CB_SOURCE_DIR "."
-#endif
-
 namespace cb::testing {
 
 namespace {
@@ -120,8 +116,14 @@ std::string CapturedStd::out() {
 std::string CapturedStd::err() { return fs::read_text(dir_ / "err.txt"); }
 
 namespace {
-std::filesystem::path repository() { return std::filesystem::path(CB_SOURCE_DIR).parent_path(); }   // (CB_SOURCE_DIR is <repository>/src)
+// (set by the test program: this file is in the products too, which name no folder of the computer that built them)
+std::filesystem::path& repository() {
+    static std::filesystem::path folder = ".";
+    return folder;
 }
+}
+
+void set_repository(std::filesystem::path folder) { repository() = std::move(folder); }
 
 const std::set<std::string>& kept_outside_list() {
     // tools/tests/kept_outside.txt: "<path in the repository>\t<sha-256>" per line, read once
@@ -207,14 +209,14 @@ void check_writer_golden(std::string_view name, const std::string& actual) {
 }
 
 std::filesystem::path local_input(std::string_view relative) {
-    const std::filesystem::path checkout = std::filesystem::path(CB_SOURCE_DIR).parent_path();
+    const std::filesystem::path& checkout = repository();
     return (checkout / "test-inputs" / fs::from_text(relative)).lexically_normal();
 }
 
 std::filesystem::path beside_checkout(std::string_view relative) {
     // A corpus kept in this checkout's test-inputs comes first (homebrew-samples lives there); otherwise a checkout next to this one.
     if (std::filesystem::path own = local_input(relative); std::filesystem::exists(own)) return own;
-    const std::filesystem::path parent = std::filesystem::path(CB_SOURCE_DIR).parent_path().parent_path();
+    const std::filesystem::path parent = repository().parent_path();
     return (parent / fs::from_text(relative)).lexically_normal();
 }
 
@@ -240,7 +242,7 @@ std::filesystem::path work_corpus(std::string_view relative) {
     if (const auto env = env::get("CB_CORPUS"); env && !env->empty()) {
         corpus = fs::from_text(*env);
     } else {
-        const stdfs::path checkout = stdfs::path(CB_SOURCE_DIR).parent_path();
+        const stdfs::path& checkout = repository();
         const nlohmann::json settings = read(checkout / "settings.json");
         if (const std::string c = text_of(settings, "corpus"); !c.empty()) {
             corpus = against(checkout, c);

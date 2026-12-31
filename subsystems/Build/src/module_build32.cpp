@@ -285,7 +285,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             else if (std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) by_code[start] = "a thunk to 16-bit code";
             else if (says_less_than_the_code(*text)) by_code[start] = "its C reads what nothing gave";
             else if (gives_what_is_not_taken(*text)) by_code[start] = "it gives arguments to a function that takes none: they are the next call's";
-            else if (text->find("((int4 (*)())") != std::string::npos)   // (MFC30 calls memset through a stub of no known arguments: such a call leaves them on the stack)
+            else if (text->find("((int4 (*)())") != std::string::npos || text->find("((int4 (__cdecl *)())") != std::string::npos)   // (MFC30 calls memset through a stub of no known arguments: such a call leaves them on the stack)
                 by_code[start] = "it gives arguments to a function said to take none, and nothing says who takes them off the stack";
             if (!uses.ends.empty()) by_code.try_emplace(start, "a table it walks ends where code begins");
             past.insert(uses.past.begin(), uses.past.end());
