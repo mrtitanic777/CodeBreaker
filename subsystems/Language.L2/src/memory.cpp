@@ -73,6 +73,12 @@ public:
     }
 
 private:
+    // An offset alone, a number: called a far pointer, its segment is lost.
+    static bool offset(const ir::Node* p) {
+        while (const auto* c = ir::get<ir::Cast>(p)) p = bare(c->x);
+        return ir::get<ir::Lit>(p) != nullptr;
+    }
+
     const ir::Node* called_ = nullptr;   // what the call being looked at calls (its target comes first)
 
     void stated(const ir::Node& n, bool written) {
@@ -84,6 +90,8 @@ private:
                 facts.open.push_back({&n, Open::NoSegment, written});
             } else if (type != nullptr && type->space == ir::AddressSpace::Near && type->seg != a.segment &&
                        type->seg != ir::SegmentRef{ir::SegmentRegister::Unknown}) {   // (a pointer used in several segments says so)
+                facts.open.push_back({&n, Open::OtherSegment, written});
+            } else if (type != nullptr && type->space == ir::AddressSpace::Far && offset(p)) {
                 facts.open.push_back({&n, Open::OtherSegment, written});
             }
         }

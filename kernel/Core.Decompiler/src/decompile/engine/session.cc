@@ -1565,8 +1565,13 @@ class PrintL2 : public PrintC {
               ((to->getMetatype() == TYPE_FLOAT && number(from)) || (from->getMetatype() == TYPE_FLOAT && number(to))))
             conv = ",\"conv\":\"bitcast\"";
         }
-        if (!flat_ && t.op != nullptr && t.op->code() == CPUI_SEGMENTOP && t.ct != nullptr && t.ct->getMetatype() == TYPE_PTR)
-          return "{\"node\":\"Cast\",\"type\":" + farPointer(t.ct) + ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";
+        if (!flat_ && t.op != nullptr && t.op->code() == CPUI_SEGMENTOP && t.ct != nullptr && t.ct->getMetatype() == TYPE_PTR) {
+          // `(int2 *)MK_FP(s, o)`, or the cast of the offset alone, `(int2 *)0x298`: near, in the segment of the address
+          const bool whole = t.kids.back()->tok != nullptr && t.kids.back()->tok->print1 == "(" && t.kids.back()->op == t.op;
+          const std::string seg = segmentText(t.op->getIn(1));
+          return "{\"node\":\"Cast\",\"type\":" + (whole ? farPointer(t.ct) : l2Type(const_cast<Datatype*>(t.ct), flat_, 0, false, seg.empty() ? "\"unknown\"" : seg)) +
+                 ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";
+        }
         return "{\"node\":\"Cast\"" + conv + ",\"type\":" + type(t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing(), t.op != nullptr && t.op->getOut() != nullptr ? highOf(t.op->getOut()) : nullptr) +
                ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";      // a cast: (type) x
       }

@@ -63,3 +63,12 @@ CB_TEST("translate.l2.memory.a_part_of_what_was_read_and_a_call_are_not_reads", 
     CB_CHECK(mem_open(R"({"node":"Select","obj":)" + mem_read(R"({"bytes":2,"space":"near","segment":"ds"})") + R"(,"sym":{"kind":"field","name":"f"}})").empty());
     CB_CHECK(mem_open(R"({"node":"Call","target":)" + mem_read("") + R"(,"args":[]})", 0).empty());
 });
+
+CB_TEST("translate.l2.memory.a_place_in_ds_is_no_far_pointer", [] {
+    const auto read = [](const std::string& pointer) {
+        return R"({"node":"Unary","op":"*","type":{"kind":"i16"},"access":{"bytes":2,"space":"near","segment":"ds"},"x":{"node":"Cast","type":)" + pointer +
+               R"(,"x":{"node":"Lit","type":{"kind":"i16"},"value":664}}})";
+    };
+    CB_CHECK(mem_open(read(R"({"kind":"ptr","space":"near","seg":"ds","to":{"kind":"i16"}})")).empty());
+    CB_CHECK(mem_open(read(R"({"kind":"ptr","space":"far","to":{"kind":"i16"}})")) == std::vector{l2::Open::OtherSegment});
+});

@@ -865,6 +865,29 @@ CB_TEST("decompile.decompiler.a_32_bit_offset_is_not_a_far_pointer", [] {
     cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
                                           "\t0\t13\nF\t10000000\tasks\t8\t__stdcall16far\t2\n");
     const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
+
+// PROGMAN reads its window from DS:0298, `*(int2 *)0x298`: the cast is of the segmented address, and is near; the same offset beside a selector is far.
+CB_TEST("decompile.decompiler.a_place_in_the_data_segment_is_near", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // mov ax, [298h] / add ax, [bx+4] / mov es, ax / mov ax, es:[298h] / retf
+    const cb::Bytes code = {0xA1, 0x98, 0x02, 0x03, 0x47, 0x04, 0x8E, 0xC0, 0x26, 0xA1, 0x98, 0x02, 0xCB};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\td\nF\t10000000\tasks\t0\t__cdecl16far\t2\n");
+    const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
+    CB_CHECK(r.notes.at("asks").l2 != nullptr);
+    const string tree = cb::translate::l2::to_json(*r.notes.at("asks").l2).dump();
+    CB_CHECK(dt_has(tree, R"("type":{"kind":"ptr","space":"near","to":{"kind":"i16"},"seg":"ds"},"x":{"node":"Lit")") ||
+             dt_has(tree, R"("type":{"kind":"ptr","space":"near","to":{"kind":"i16"},"seg":"ds"},"value":664)"));
+    CB_CHECK(dt_has(tree, R"("access":{"bytes":2,"space":"near","segment":"ds"})"));
+    CB_CHECK(dt_has(tree, R"("access":{"bytes":2,"space":"far"})"));
+});
     CB_CHECK(r.notes.at("asks").l2 != nullptr);
     const string tree = cb::translate::l2::to_json(*r.notes.at("asks").l2).dump();
     const auto count = [&tree](std::string_view what) {
