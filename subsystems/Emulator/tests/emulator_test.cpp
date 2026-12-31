@@ -53,7 +53,7 @@ constexpr std::uint32_t kSleepSlot = kBase + 0x2050;       // the import address
 constexpr std::uint32_t kAdd = 0x00, kSleepy = 0x20, kLoop = 0x50, kInvalid = 0x70, kClobber = 0x90, kReadMem = 0xB0, kCaller = 0x100,
                         kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0, kLeft = 0xC8, kRemovedLater = 0x1E0, kPopped = 0x1F4, kBackward = 0x170, kPassedOn = 0xBC,
                         kRoom = 0xD4, kGivenBehindRoom = 0xEB, kPoppedAtOnce = 0x10B,
-                        kLosesSaved = 0x14B, kRemovesTwice = 0x78, kReturnsWrong = 0x98, kReadsFilled = 0x58;
+                        kLosesSaved = 0x14B, kRemovesTwice = 0x78, kReturnsWrong = 0x98, kReadsFilled = 0x58, kByTurns = 0x1AC;
 
 // The code section of the main module.
 Bytes emu_main_text() {
@@ -99,6 +99,8 @@ Bytes emu_main_text() {
     emu_place(t, kGivenBehindRoom, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x04, 0x53, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x5B, 0x83, 0xC4, 0x04, 0x5D, 0xC3});
     // ... / push 1 / call [Sleep slot] / pop ecx / inc eax / ...: the caller removes it
     emu_place(t, kPoppedAtOnce, {0x55, 0x8B, 0xEC, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0x40, 0x5D, 0xC3});
+    // ... / mov eax,0E1000000h / call eax / mov eax,0E1000030h / call eax / jmp back to the first mov: two landing places by turns, for ever
+    emu_place(t, kByTurns, {0x55, 0x8B, 0xEC, 0xB8, 0x00, 0x00, 0x00, 0xE1, 0xFF, 0xD0, 0xB8, 0x30, 0x00, 0x00, 0xE1, 0xFF, 0xD0, 0xEB, 0xF0});
     // Three faulty ones. ... / push ebx / xor ebx,ebx / push 1 / call [Sleep slot] / pop ecx, ecx / ...: EBX is not given back
     emu_place(t, kLosesSaved, {0x55, 0x8B, 0xEC, 0x53, 0x33, 0xDB, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x59, 0x59, 0x5D, 0xC3});
     // ... / push 1 / call [Sleep slot] / pop ecx, ecx / ...: it removes more than it gave
@@ -940,4 +942,28 @@ CB_TEST("emulate.emulator.a_kept_machine_keeps_its_hooks_and_every_run_is_what_a
         CB_CHECK(logged.exit == Exit::Truncated);
         CB_CHECK_EQ(logged.record.insn_count, fresh_loop.record.insn_count);
     }
+});
+
+CB_TEST("emulate.emulator.a_run_cut_off_at_the_cap_says_so_whatever_the_machine_ran_before", [] {
+    // The second landing place is where a block translated from the first is ended (at_fence): the instruction there is met twice, on a machine that has
+    // not translated it yet. Unicorn counts it twice, and once ended the run for that before the recorder did: a fault, "stopped at ...", or not.
+    Modules mods;
+    Tracer tracer(mods.environment());
+    auto run = [&](bool reuse, bool fast) {
+        TraceOptions o;
+        o.insn_cap = 200;
+        o.reuse = reuse;
+        o.fast = fast;
+        o.stub_externals = true;
+        o.stub_at.push_back(nt::Sentinel{kSentinelBase + 3 * kSentinelStride, {"THUNK", "third"}});
+        o.argc = [](const nt::ImportName&) { return std::optional<std::int64_t>(0); };
+        return tracer.trace("main.dll", FuncSelector{std::uint64_t{kByTurns}}, o);
+    };
+    for (const bool fast : {false, true})
+        for (int i = 0; i < 6; ++i) {
+            const Trace t = run(i > 0, fast);
+            CB_CHECK_EQ(t.exit_text(), "truncated");
+            CB_CHECK_EQ(t.record.insn_count, std::int64_t{200});
+            CB_CHECK(t.record.api_calls && t.record.api_calls->size() > 40);
+        }
 });
