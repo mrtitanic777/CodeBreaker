@@ -1,11 +1,15 @@
 // no_toolchains.cjs -- builds small programs with CodeBreaker alone: no Open Watcom, no Visual Studio, no SDK can be found by the run.
 //
-//     node no_toolchains.cjs codebreaker.exe FOLDER [--target i386|i86] [--keep]
+//     node no_toolchains.cjs codebreaker.exe FOLDER [--target i386|i86] [--run16 cb_run16.exe] [--keep]
 //
 // Every NAME.c and NAME.cpp in FOLDER is compiled and linked. Beside it may lie
 //     NAME.expected    what the program writes and `exit N` as its last line: it is run, and must do the same
 //     NAME.options     words for the compiler, one a line
-// A program without NAME.expected is only built. The ones for i86 are only built too: Windows has no DOS any more.
+//     NAME.words       the program's arguments, one a line
+//     NAME.models      memory models, one a line: the program is for 16 bits, and is made and run once in each of them
+// A program without NAME.expected is only built. Windows has no DOS any more, so 16-bit programs run in CodeBreaker's emulator, cb_run16 (a target of the build of its own):
+// the one --run16 names, or the one beside codebreaker.exe. Without it they are only built, and the last line says how many were not run.
+// --target takes only the programs for that one.
 // The toolchains on this computer stay where they are. The run is told of an empty folder for each of them.
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path'), { spawnSync } = require('child_process');
@@ -13,10 +17,11 @@ const fs = require('fs'), os = require('os'), path = require('path'), { spawnSyn
 const words = process.argv.slice(2);
 const option = (name, value) => { const at = words.indexOf(name); return at < 0 ? value : words.splice(at, value === undefined ? 1 : 2).at(-1); };
 const keep = option('--keep') !== undefined;
-const target = option('--target', 'i386');
+const target = option('--target', '');
+const emulator = path.resolve(option('--run16', path.join(path.dirname(words[0] ?? ''), 'cb_run16.exe')));
 const [program, folder] = words.map(w => path.resolve(w));
-if (!program || !folder || !['i386', 'i86'].includes(target)) {
-    console.error('node no_toolchains.cjs codebreaker.exe FOLDER [--target i386|i86] [--keep]');
+if (!program || !folder || !['', 'i386', 'i86'].includes(target)) {
+    console.error('node no_toolchains.cjs codebreaker.exe FOLDER [--target i386|i86] [--run16 cb_run16.exe] [--keep]');
     process.exit(2);
 }
 
@@ -33,31 +38,37 @@ for (const tool of ['OPENWATCOM', 'MSVC152', 'PERIOD_COMPILER', 'MSC6', 'XENIX_C
 
 const start = (file, given, where) => spawnSync(file, given, { cwd: where, env: environment, encoding: 'latin1', windowsHide: true, timeout: 120000 });
 const plain = text => text.replace(/\r\n/g, '\n');
+const lines = file => fs.existsSync(file) ? plain(fs.readFileSync(file, 'latin1')).split('\n').filter(Boolean) : [];
 
-let good = 0, bad = 0;
+let good = 0, bad = 0, waiting = 0;
 for (const file of fs.readdirSync(folder).filter(f => /\.(c|cpp)$/i.test(f)).sort()) {
     const name = file.replace(/\.\w+$/, ''), beside = kind => path.join(folder, name + kind);
-    const where = path.join(place, name);
-    fs.mkdirSync(where);
-    fs.copyFileSync(path.join(folder, file), path.join(where, file));
-    const more = fs.existsSync(beside('.options')) ? plain(fs.readFileSync(beside('.options'), 'latin1')).split('\n').filter(Boolean) : [];
-    const from = Date.now();
-    const made = start(program, ['cl', '--target', target, '/nologo', file, ...more], where);
-    const time = Date.now() - from;
-    const exe = path.join(where, name + '.exe');
-    let fault = '';
-    if (made.status !== 0 || !fs.existsSync(exe)) fault = `not built (exit ${made.status})\n${made.stdout ?? ''}${made.stderr ?? ''}${made.error ?? ''}`;
-    let done = 'built';
-    if (!fault && target === 'i386' && fs.existsSync(beside('.expected'))) {
-        const ran = start(exe, [], where);
-        const got = `${plain(ran.stdout ?? '')}exit ${ran.status}\n`, wanted = plain(fs.readFileSync(beside('.expected'), 'latin1'));
-        if (got !== wanted) fault = `does something else\n--- expected\n${wanted}--- done\n${got}`;
-        done = 'built and run';
+    const models = lines(beside('.models')), its_target = models.length ? 'i86' : 'i386';
+    if (target && its_target !== target) continue;
+    for (const model of models.length ? models : ['']) {
+        const where = path.join(place, name + model);
+        fs.mkdirSync(where);
+        fs.copyFileSync(path.join(folder, file), path.join(where, file));
+        const from = Date.now();
+        const made = start(program, ['cl', '--target', its_target, '/nologo', ...(model ? ['/A' + model] : []), file, ...lines(beside('.options'))], where);
+        const time = Date.now() - from;
+        const exe = path.join(where, name + '.exe');
+        let fault = '', done = 'built';
+        if (made.status !== 0 || !fs.existsSync(exe)) fault = `not built (exit ${made.status})\n${made.stdout ?? ''}${made.stderr ?? ''}${made.error ?? ''}`;
+        const runs = its_target === 'i386' || fs.existsSync(emulator);
+        if (!fault && fs.existsSync(beside('.expected')) && !runs) ++waiting;
+        else if (!fault && fs.existsSync(beside('.expected'))) {
+            const given = lines(beside('.words'));
+            const ran = its_target === 'i386' ? start(exe, given, where) : start(emulator, [exe, where, ...given], where);
+            const got = `${plain(ran.stdout ?? '')}${its_target === 'i386' ? '' : plain(ran.stderr ?? '')}exit ${ran.status}\n`, wanted = plain(fs.readFileSync(beside('.expected'), 'latin1'));
+            if (got !== wanted) fault = `does something else\n--- expected\n${wanted}--- done\n${got}`;
+            done = 'built and run';
+        }
+        console.log(`${fault ? 'FAIL' : 'ok  '}  ${file}${model ? ` (${model})` : ''}  ${fault || done}  ${time} ms`);
+        fault ? ++bad : ++good;
     }
-    console.log(`${fault ? 'FAIL' : 'ok  '}  ${file}  ${fault || done}  ${time} ms`);
-    fault ? ++bad : ++good;
 }
 if (keep) console.log(place);
 else fs.rmSync(place, { recursive: true, force: true });
-console.log(`${good} good, ${bad} not`);
+console.log(`${good} good, ${bad} not${waiting ? `, ${waiting} built but not run: no cb_run16` : ''}`);
 process.exit(bad || !good ? 1 : 0);

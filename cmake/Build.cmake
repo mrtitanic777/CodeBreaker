@@ -786,6 +786,10 @@ cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/c_library16_te
 add_executable(cb_compiler_compare EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_main.cpp)
 cb_apply_flags(cb_compiler_compare)
 target_link_libraries(cb_compiler_compare PRIVATE cb_build_compare)
+# A 16-bit program run in the emulator, for tools/tests/no_toolchains.cjs: cb_run16 PROGRAM FOLDER [WORD...]
+add_executable(cb_run16 EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/compare/program_run16_main.cpp)
+cb_apply_flags(cb_run16)
+target_link_libraries(cb_run16 PRIVATE cb_build_compare)
 cb_area(recompile)
 
 # The recompiler's own pieces (the p-code translator, disassembler, the title project) and the source writers (placement, assembly,
