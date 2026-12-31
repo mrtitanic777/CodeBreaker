@@ -134,8 +134,8 @@ WindowsHeaders WindowsHeaders::parse(string_view functions_and_numbers, string_v
         } else if (cells[0] == "F") {
             if (cells.size() < 8) throw FormatError("windows declarations", 0, "a function without its header");
             const auto header = out.headers_.find(whole(cells[5]));
-            // (one no DLL of the time exports is newer, or is not in Windows itself)
-            if (header == out.headers_.end() || cells[6].empty() || taken.contains(cells[1])) return;
+            // (one no DLL of the time exports is newer, or is not in Windows itself; WinMain is the program's)
+            if (header == out.headers_.end() || (cells[6].empty() && cells[7] != "the program's own") || taken.contains(cells[1])) return;
             const auto known = [&](string_view type) {
                 const std::vector<string> names = names_in(type);
                 return std::all_of(names.begin(), names.end(), [&](const string& n) { return is_word_of_c(n) || types.contains(n); });

@@ -19,7 +19,15 @@ CB_TEST("symbols.windows_libraries.arguments_count_as_they_lie_on_the_stack", []
         "F\tFormat\tint\tcdecl\tWINAPIV\twinuser.h\tUSER32.dll\t\tLPSTR\tout\t...\t\n"
         "F\tNumber\tHRESULT\tstdcall\tWINAPI\toleauto.h\toleaut32.dll\t\tdouble\td\tshort *\tout\n"
         "F\tPrint\tBOOL\tstdcall\tWINAPI\twinspool.h\twinspool.drv\t\n"
+        "W\tGLdouble\t8\tgl.h\n"
+        "F\tScale\tvoid\tstdcall\tAPIENTRY\tgl.h\topengl32.dll\t\tGLdouble\tx\tconst GLdouble *\tall\tGLfloat\tf\n"
+        "F\tShares\tDWORD\tstdcall\tWINAPI\tlmshare.h\tnetapi32.dll\t\tLPTSTR\tserver\n"
+        "F\tShares\tDWORD\tstdcall\tAPIENTRY\tsvrapi.h\tsvrapi.dll\t\tconst char *\tserver\tshort\tlevel\n"
         "F\tNowhere\tBOOL\tstdcall\tWINAPI\twinuser.h\t\t\n");
+    CB_CHECK_EQ(all.functions("opengl32.lib").at(0).symbol(), "_Scale@16");
+    CB_CHECK_EQ(all.functions("netapi32.lib").at(0).symbol(), "_Shares@4");
+    CB_CHECK_EQ(all.functions("svrapi.lib").at(0).symbol(), "_Shares@8");
+    CB_CHECK_THROWS_AS(FormatError, WindowsLibraries::parse("F\tA\tint\tstdcall\t\th\ta.dll\t\nF\tA\tint\tstdcall\t\th\ta.dll\t\n"));
     CB_CHECK_EQ(all.dll_of("USER32.LIB"), "user32.dll");
     CB_CHECK_EQ(all.dll_of("C:\\LIB\\winspool.lib"), "winspool.drv");
     CB_CHECK_EQ(all.dll_of("mine.lib"), "");
@@ -45,6 +53,10 @@ CB_TEST("symbols.windows_libraries.of_the_list_we_carry", [] {
     CB_CHECK(has("gdi32.lib", "_TextOutA@20"));
     CB_CHECK(has("oleaut32.lib", "_VarR8FromI4@8"));
     CB_CHECK(has("winspool.lib", "_OpenPrinterA@12"));
+    CB_CHECK(has("opengl32.lib", "_glOrtho@48"));
+    CB_CHECK(has("netapi32.lib", "_NetShareEnum@28"));
+    CB_CHECK(has("svrapi.lib", "_NetShareEnum@24"));
+    CB_CHECK(has("odbc32.lib", "_SQLConnect@28"));
 });
 
 CB_TEST("symbols.windows_libraries.in_16_bits_a_function_has_a_number", [] {
