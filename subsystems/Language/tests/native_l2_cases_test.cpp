@@ -943,8 +943,9 @@ CB_TEST("translate.native_l2.c_backend.a_near_read_is_in_the_segment_l2_states",
     const auto name = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
     const auto local = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
     const auto stmt = [](cb::Json t, cb::Json v) { return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", std::move(t)}, {"value", std::move(v)}}}}; };
-    const auto written = [&](const char* segment, bool of_the_frame) {
-        cb::Json args = cb::json::parse(found->second[0].args), read = {{"node", "Unary"}, {"op", "*"}, {"type", word}, {"x", name("puStack_8", near_word)}};
+    const cb::Json one = {{"node", "Unary"}, {"op", "*"}, {"type", word}, {"x", name("puStack_8", near_word)}};
+    const auto written = [&](const char* segment, bool of_the_frame, cb::Json read) {
+        cb::Json args = cb::json::parse(found->second[0].args);
         if (segment != nullptr) read["access"] = {{"bytes", 2}, {"space", "near"}, {"segment", segment}};
         const cb::Json given = {{"node", "Call"}, {"type", near_word}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "g"}}}}}, {"args", cb::Json::array()}};
         args[0]["$v"]["body"] = cb::Json::array({local("auStack_1c", table), local("puStack_8", near_word), local("w", word),
@@ -955,10 +956,15 @@ CB_TEST("translate.native_l2.c_backend.a_near_read_is_in_the_segment_l2_states",
         return status != 0 ? std::string() : cb::json::parse(text)["$t"][0].get<std::string>();
     };
     const auto through_ss = [](const std::string& c) { return c.find("w = *((uint2 __based(__segname(\"_STACK\")) *)puStack_8)") != std::string::npos; };
-    CB_CHECK(through_ss(written("ss", false)));
-    CB_CHECK(!through_ss(written("ds", true)));
-    CB_CHECK(!through_ss(written(nullptr, false)));   // (nothing stated: by what the pointer was set to, as before)
-    CB_CHECK(through_ss(written(nullptr, true)));
+    CB_CHECK(through_ss(written("ss", false, one)));
+    CB_CHECK(!through_ss(written("ds", true, one)));
+    CB_CHECK(!through_ss(written(nullptr, false, one)));   // (nothing stated: by what the pointer was set to, as before)
+    CB_CHECK(through_ss(written(nullptr, true, one)));
+    // An element, through a cast whose type has the core's four bytes (the loop of MNMSHCO's 7:68C8 compares `((char *)p)[2]`, `[1]` and `*(char *)p`).
+    const cb::Json cast = {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "far"}, {"to", word}}}, {"x", name("puStack_8", near_word)}};
+    const cb::Json second = {{"node", "Index"}, {"type", word}, {"arr", cast}, {"index", {{"node", "Lit"}, {"type", word}, {"value", 2}}}};
+    CB_CHECK(written("ss", false, second).find("__based(__segname(\"_STACK\")) *)(uint2 *)puStack_8)") != std::string::npos);
+    CB_CHECK(written("ds", true, second).find("_STACK") == std::string::npos);
 });
 
 // ... and so is a place between the fields of the record it points at, which is written as so many bytes past it (SYSDETMG's sub_5_8EFA: `mov ss:[si+8], 3FFh`).

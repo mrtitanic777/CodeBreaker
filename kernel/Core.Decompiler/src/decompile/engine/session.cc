@@ -1435,6 +1435,11 @@ class PrintL2 : public PrintC {
     const std::string head = ",\"access\":{\"bytes\":" + std::to_string(bytes) + ",\"space\":";
     if (flat_) return head + "\"flat\"}";
     const auto near = [&](const std::string& segment) { return head + "\"near\",\"segment\":" + segment + "}"; };
+    // (a near pointer cast, or one step on in what it points to, `*(int *)a1`, `p->f_2`: the operation that joins it to its segment is under those. A pointer
+    // kept in a variable with its segment is a far one, whatever that segment is.)
+    while (a->isWritten() && a->isImplied() && a->getDef()->getIn(0)->getSize() == a->getSize() &&
+           (a->getDef()->code() == CPUI_CAST || a->getDef()->code() == CPUI_COPY || a->getDef()->code() == CPUI_PTRSUB || a->getDef()->code() == CPUI_PTRADD))
+      a = a->getDef()->getIn(0);
     if (!a->isWritten() || a->getDef()->code() != CPUI_SEGMENTOP) {
       if (a->getSize() != 4) return near("\"unknown\"");
       return head + (near32_->is(highOf(a)) ? "\"near32\"}" : "\"far\"}");

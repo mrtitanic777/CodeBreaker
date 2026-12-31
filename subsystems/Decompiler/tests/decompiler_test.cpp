@@ -865,6 +865,18 @@ CB_TEST("decompile.decompiler.a_32_bit_offset_is_not_a_far_pointer", [] {
     cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
                                           "\t0\t13\nF\t10000000\tasks\t8\t__stdcall16far\t2\n");
     const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
+    CB_CHECK(r.notes.at("asks").l2 != nullptr);
+    const string tree = cb::translate::l2::to_json(*r.notes.at("asks").l2).dump();
+    const auto count = [&tree](std::string_view what) {
+        std::size_t n = 0;
+        for (std::size_t at = tree.find(what); at != string::npos; at = tree.find(what, at + 1)) ++n;
+        return n;
+    };
+    CB_CHECK_EQ(count("near32"), 2u);   // (one of the two: its type, and what its read is)
+    CB_CHECK_EQ(count(R"("access":{"bytes":2,"space":"near32"})"), 1u);
+    CB_CHECK_EQ(count(R"("access":{"bytes":2,"space":"far"})"), 1u);
+    CB_CHECK(dt_has(tree, "\"space\":\"far\"") || dt_has(tree, "MK_FP"));   // (the other)
+});
 
 // PROGMAN reads its window from DS:0298, `*(int2 *)0x298`: the cast is of the segmented address, and is near; the same offset beside a selector is far.
 CB_TEST("decompile.decompiler.a_place_in_the_data_segment_is_near", [] {
@@ -888,17 +900,26 @@ CB_TEST("decompile.decompiler.a_place_in_the_data_segment_is_near", [] {
     CB_CHECK(dt_has(tree, R"("access":{"bytes":2,"space":"near","segment":"ds"})"));
     CB_CHECK(dt_has(tree, R"("access":{"bytes":2,"space":"far"})"));
 });
+
+// The same through a pointer that is cast: the operation that joins it to its segment is under the cast (PROGMAN's 3:0444 read its rectangle's first word "far").
+CB_TEST("decompile.decompiler.a_near_read_through_a_cast_is_near", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push bp / mov bp, sp / mov bx, [bp+6] / mov ax, [bx] / add ax, [bx+2] / add al, [bx] / pop bp / retf
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x8B, 0x5E, 0x06, 0x8B, 0x07, 0x03, 0x47, 0x02, 0x02, 0x07, 0x5D, 0xCB};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\tf\nF\t10000000\tasks\t2\t__cdecl16far\t2\n");
+    const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
     CB_CHECK(r.notes.at("asks").l2 != nullptr);
     const string tree = cb::translate::l2::to_json(*r.notes.at("asks").l2).dump();
-    const auto count = [&tree](std::string_view what) {
-        std::size_t n = 0;
-        for (std::size_t at = tree.find(what); at != string::npos; at = tree.find(what, at + 1)) ++n;
-        return n;
-    };
-    CB_CHECK_EQ(count("near32"), 2u);   // (one of the two: its type, and what its read is)
-    CB_CHECK_EQ(count(R"("access":{"bytes":2,"space":"near32"})"), 1u);
-    CB_CHECK_EQ(count(R"("access":{"bytes":2,"space":"far"})"), 1u);
-    CB_CHECK(dt_has(tree, "\"space\":\"far\"") || dt_has(tree, "MK_FP"));   // (the other)
+    CB_CHECK(dt_has(tree, R"("access":{"bytes":2,"space":"near","segment":"ds"})"));
+    CB_CHECK(!dt_has(tree, R"("space":"far"})"));   // (the first word is read as a member's low bytes, through a cast)
 });
 
 // USER's 9:0AEC: a far pointer whose halves are loaded apart, in a function that has 32-bit offsets as well: declared far.

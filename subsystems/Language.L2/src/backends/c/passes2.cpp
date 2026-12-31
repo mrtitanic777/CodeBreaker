@@ -1450,7 +1450,8 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
         // (not a frame's array itself, which the compiler reads through ss; nor what only makes an address of it, `&p->f_2`)
         const X base = p.get("node") == "Paren" ? at(p, "x") : p;
         if (base.get("node") == "Name" && ((!ss && held.count(name_of(base)) == 0 && here.count(id(base)) == 0) || fars.count(name_of(base)) != 0 || now->far.count(name_of(base)) != 0)) continue;
-        if (ss && (is_far(p.get("type")) || mark(p) == "_far")) continue;
+        // (a cast is written far where it is marked so; its type is the core's, whose pointers are four bytes once their segment is joined to them)
+        if (ss && (mark(p) == "_far" || (p.get("node") != "Cast" && is_far(p.get("type"))))) continue;
         X up = parent_of(parent, e);
         while (up.is_dict() && (up.get("node") == "Select" || up.get("node") == "Paren" || (up.get("node") == "Index" && up.get("arr").get("type").get("kind") == "array"))) up = parent_of(parent, up);
         if (up.is_dict() && up.get("node") == "Unary" && up.get("op") == "&" && !py::truthy(up.get("postfix"))) continue;
