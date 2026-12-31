@@ -831,7 +831,6 @@ cli::Command command(const Services& services) {
                 cli::Option{"--report", "", "write the report here (markdown) instead of printing it", cli::Arg::Value, "FILE"},
                 cli::Option{"--port", "", "the port's program (instead of the cases file's)", cli::Arg::Value, "EXE"}};
     c.handler = [services](const cli::Args& args) {
-        parallel::throttle(0, true);   // (a check runs below everything else on the machine)
         std::optional<stdfs::path> report, port;
         if (const std::optional<std::string> v = args.value("--report")) report = fs::from_text(*v);
         if (const std::optional<std::string> v = args.value("--port")) port = fs::from_text(*v);

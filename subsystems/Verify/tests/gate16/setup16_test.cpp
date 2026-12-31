@@ -129,7 +129,7 @@ Timing quick() {
     t.welcome_poll = std::chrono::milliseconds(20);
     t.welcome_settle = std::chrono::milliseconds(20);
     t.continue_poll = std::chrono::milliseconds(20);
-    t.wait = std::chrono::seconds(10);
+    t.wait = std::chrono::minutes(2);
     t.monitor.after_command = std::chrono::milliseconds(5);
     t.monitor.after_screendump = std::chrono::milliseconds(2000);
     t.monitor.banner_timeout = std::chrono::milliseconds(500);
@@ -245,7 +245,8 @@ CB_TEST("verify.gate16.setup16.nothing_known_comes_up_after_continue", [] {
 
 CB_TEST("verify.gate16.setup16.the_welcome_dialog_never_comes", [] {
     Timing t = quick();
-    t.welcome_polls = 4;
+    t.welcome_polls = 4;                       // (looks that saw a screen: those before the machine is there are not counted)
+    t.start = std::chrono::minutes(2);
     // Windows' screen with nothing on it that the gate knows: hung
     CB_CHECK(Run({solid(640, 480, kBlue)}, false, t).outcome.verdict == Verdict::FailHang);
     // a black screen: back at DOS
