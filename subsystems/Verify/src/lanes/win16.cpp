@@ -403,15 +403,45 @@ std::optional<Frame16> win16_frame_slots(std::string_view text, std::string_view
 
 JumpTable::JumpTable(Bytes segment_code, std::uint32_t segment) : code_(std::move(segment_code)), segment_(segment) {}
 
-void JumpTable::walk(CodeSpan span, const std::set<std::uint64_t>& ran, const std::function<void(const platforms::Insn&, std::uint32_t)>& each) {
+std::optional<JumpTable::Table> JumpTable::table_of(CodeSpan span, const platforms::Insn& jump, std::uint32_t site, std::optional<std::uint32_t> last, bool by_bytes) const {
+    static const Regex through(R"(^word ptr cs:\[(bx|si|di) \+ (0x)?([0-9a-f]+)\]$)");
+    const auto m = jump.mnemonic == "jmp" ? through.search(jump.op_str) : std::nullopt;
+    if (!m) return std::nullopt;
+    Table table;
+    table.site = site;
+    table.at = text::parse_int<std::uint32_t>(m->group(3), m->has(2) ? 16 : 10).value_or(0);
+    // (it ends where a place it leads to begins, at a word that is no place in the function, and with the last number the function lets through)
+    const std::size_t most = last && !by_bytes ? *last + std::size_t{1} : code_.size();
+    std::uint32_t stop = static_cast<std::uint32_t>(std::min<std::size_t>(span.end, code_.size()));
+    for (std::uint32_t at = table.at; at + 2 <= stop && table.cases.size() < most; at += 2) {
+        const std::uint32_t to = code_[at] | code_[at + 1] << 8;
+        if (to < span.start || to >= span.end || to >= code_.size() || (to >= table.at && to < at + 2)) break;
+        table.cases.push_back(to);
+        if (to > table.at) stop = std::min(stop, to);
+    }
+    if (table.cases.empty()) return std::nullopt;
+    table.numbers = last ? *last + 1 : static_cast<std::uint32_t>(table.cases.size());
+    return table;
+}
+
+std::vector<JumpTable::Table> JumpTable::tables(CodeSpan span) {
+    std::vector<Table> out;
+    walk(span, {}, [](const platforms::Insn&, std::uint32_t) {}, &out);
+    std::ranges::sort(out, {}, &Table::site);
+    return out;
+}
+
+void JumpTable::walk(CodeSpan span, const std::set<std::uint64_t>& ran, const std::function<void(const platforms::Insn&, std::uint32_t)>& each, std::vector<Table>* found) {
     const std::uint64_t base = w16::segment_base(segment_);
     std::set<std::uint32_t> seen;
     std::vector<std::uint32_t> open{span.start};
-    for (const std::uint64_t a : ran)   // (what a jump through a table led to is known from the runs)
+    for (const std::uint64_t a : ran)   // (what a jump of another kind led to is known from the runs)
         if (a >= base + span.start && a < base + span.end) open.push_back(static_cast<std::uint32_t>(a - base));
     while (!open.empty()) {
         std::uint32_t off = open.back();
         open.pop_back();
+        std::optional<std::uint32_t> last;   // (the number compared with last on the way here)
+        bool by_bytes = false;               // (a byte of the segment was read since: a table of bytes says which word of the next is meant)
         while (off >= span.start && off < span.end && off < code_.size() && seen.insert(off).second) {
             const ByteView window = ByteView(code_).subspan(off, std::min<std::size_t>(16, code_.size() - off));
             const std::vector<platforms::Insn> decoded = decoders_.get(platforms::Arch::X86, 16).disasm(window, off, 1);
@@ -419,7 +449,21 @@ void JumpTable::walk(CodeSpan span, const std::set<std::uint64_t>& ran, const st
             const platforms::Insn& ins = decoded.front();
             each(ins, off);
             const std::string& m = ins.mnemonic;
+            if (m == "cmp") {
+                const std::size_t comma = ins.op_str.rfind(", ");
+                const std::string_view number = comma == std::string::npos ? std::string_view() : std::string_view(ins.op_str).substr(comma + 2);
+                const bool hex = number.starts_with("0x");
+                last = number.empty() ? std::nullopt : text::parse_int<std::uint32_t>(hex ? number.substr(2) : number, hex ? 16 : 10);
+                if (last && *last > 0x3FF) last.reset();
+                by_bytes = false;
+            } else if (m == "mov" && ins.op_str.find("byte ptr cs:[") != std::string::npos) {
+                by_bytes = true;
+            }
             if (m.starts_with("ret") || m == "iret" || m == "ljmp") break;
+            if (const std::optional<Table> table = table_of(span, ins, off, last, by_bytes)) {
+                open.insert(open.end(), table->cases.begin(), table->cases.end());
+                if (found != nullptr) found->push_back(*table);
+            }
             if (m.starts_with('j') || m.starts_with("loop")) {
                 // (a place below 10 is written in decimal, `jmp 8`)
                 const auto target = !ins.op_str.empty() && ins.op_str[0] >= '0' && ins.op_str[0] <= '9' ? text::parse_int<std::uint32_t>(ins.op_str, 16) : std::nullopt;
