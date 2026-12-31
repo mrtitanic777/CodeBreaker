@@ -272,6 +272,11 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `printf("%#g", 0.0)` | `0.000000` | `0.00000`, the six digits asked for |
 | `scanf` of `0x` alone, of `.` as a number, of a wrong character at the end | -1 | 0: something was there, but no number |
 | `scanf("%1x")` of `0x1f` | 1 | 0: one character |
+| `wcsstr(L"", L"")` | null | the text, as `strstr` |
+| `wcstod` of a text of some hundred characters | stops the program | the nearest double |
+| `wcstod` with a character above 7Fh behind the number | sets `errno` to 42 | leaves it |
+| `_wtoi`, `_wtol` of digits and blanks of East Asia (U+FF11, U+3000) | taken as those of ASCII | no number |
+| `_itow` of 32 digits of base 2 | writes past a buffer of its own | right |
 | `ftell` in a text with single LFs | may be wrong | the place |
 | `stderr` that goes to a file | written when its buffer is full or at the end | written at once |
 | `tmpfile` | in the first folder of the drive | in the folder of `TMP` or `TEMP` |
@@ -299,7 +304,9 @@ A program that `_spawn...` or `_exec...` starts has the console, the open files 
 
 The Bessel functions (`_j0`, `_y0` and their kin) are right to 13 units of the last place up to the order 100, where they cross 0 in units of their usual size; Microsoft's are up to 69 off, and `_jn` is sometimes no number there: for a negative order, and where the result is nearly 0.
 
-Not there: functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
+Wide characters have kinds and small and large letters only where ASCII has them, as in the locale `"C"` of 2.0; there is no other. They are in 32 bits alone (`source/wide`).
+
+Not there: streams, files, `printf` and `scanf` for wide characters, `_mbs...`,
 `operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
 
 In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:

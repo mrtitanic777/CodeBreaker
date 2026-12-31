@@ -29,6 +29,9 @@
 #include <sys/timeb.h>
 #include <sys/utime.h>
 #include <time.h>
+#ifndef _M_I86
+#include <wchar.h>
+#endif
 
 #define HOLDS(name, condition) typedef char name[(condition) ? 1 : -1]
 

@@ -202,7 +202,11 @@ CB_TEST("c_library.a_program_may_have_names_of_its_own", [] {
         "rand", "realloc", "remove", "rename", "rewind", "scanf", "setbuf", "setjmp", "setlocale", "setvbuf", "signal", "sin", "sinh", "sprintf", "sqrt", "srand", "sscanf",
         "strcat", "strchr", "strcmp", "strcoll", "strcpy", "strcspn", "strerror", "strftime", "strlen", "strncat", "strncmp", "strncpy", "strpbrk", "strrchr", "strspn", "strstr",
         "strtod", "strtok", "strtol", "strtoul", "strxfrm", "system", "tan", "tanh", "time", "tmpfile", "tmpnam", "tolower", "toupper", "ungetc", "va_arg", "vfprintf", "vprintf",
-        "vsprintf", "wcstombs", "wctomb"};
+        "vsprintf", "wcstombs", "wctomb",
+        // (the wide ones, of the amendment to it)
+        "iswalnum", "iswalpha", "iswcntrl", "iswctype", "iswdigit", "iswgraph", "iswlower", "iswprint", "iswpunct", "iswspace", "iswupper", "iswxdigit", "towlower", "towupper",
+        "wcscat", "wcschr", "wcscmp", "wcscoll", "wcscpy", "wcscspn", "wcslen", "wcsncat", "wcsncmp", "wcsncpy", "wcspbrk", "wcsrchr", "wcsspn", "wcsstr", "wcstod", "wcstok",
+        "wcstol", "wcstoul", "wcsxfrm"};
     static const std::set<std::string> kSystems = {"main", "errno", "mainCRTStartup", "WinMainCRTStartup", "DllMain@12"};       // (what the start and the compiler agree on)
     std::map<std::string, std::vector<std::string>> gives;
     std::set<std::string> symbols;
@@ -266,9 +270,15 @@ still here
 
 CB_TEST("c_library.programs_do_as_with_microsofts", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country", "frames", "threads", "sharing", "more", "helpers", "bessel"})
+    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country", "frames", "threads", "sharing", "more", "helpers", "wide_strings", "bessel"})
         CB_CHECK_EQ(output_of(program(name), name), recorded(name));
     CB_CHECK_EQ(output_of(program("arithmetic", "/O2"), "arithmetic"), recorded("arithmetic"));
+});
+
+// Where Microsoft's does otherwise than C says or stops, and all characters there are.
+CB_TEST("c_library.wide_texts_as_c_says", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    CB_CHECK_EQ(output_of(program("wide_strings"), "wide_strings", "all"), recorded("wide_strings_all"));
 });
 
 // The program starts itself as program.exe, in every way, in a folder of its own.

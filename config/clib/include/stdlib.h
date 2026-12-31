@@ -3,6 +3,8 @@
 #define _INC_STDLIB
 
 #include <stddef.h>
+#define _WIDE_NUMBERS
+#include <_wide.h>
 
 #ifdef __cplusplus
 extern "C" {
