@@ -32,6 +32,9 @@ void install_tools();
 // wcc's (or wcc386's) switches as cl's; a source file stays as it is. Throws Error at one that it does not know: it may change the code.
 std::vector<std::string> switches(Processor target, std::span<const std::string> wcc);
 
+// The folders of its headers for a compile in this environment: INCLUDE, or else those of our own C library.
+std::string include_folders(const std::map<std::string, std::string>& environment);
+
 // One compile of the files in `folder`; its messages are in `out`.
 ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
                    const std::map<std::string, std::string>& environment);

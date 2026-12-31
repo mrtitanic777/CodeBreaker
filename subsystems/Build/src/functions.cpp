@@ -868,7 +868,7 @@ std::optional<std::string> FunctionBuilder::header_key(const stdfs::path& outdir
 
 std::string FunctionBuilder::tool_inputs(const Compiler& cc, std::string_view options_variable) {
     const std::string variable(options_variable);
-    const std::string include = get_or(cc.env, "INCLUDE");
+    const std::string include = own_front::takes(cc.exe) ? own_front::include_folders(cc.env) : get_or(cc.env, "INCLUDE");
     const std::string options = get_or(cc.env, variable.c_str());
     const std::string memo_key = fs::to_text(cc.exe) + '\x01' + include + '\x01' + options + '\x01' + variable;
     std::lock_guard lock(impl_->tool_mutex);   // (held while it is worked out: the hashing runs once, and not in two threads at a time)

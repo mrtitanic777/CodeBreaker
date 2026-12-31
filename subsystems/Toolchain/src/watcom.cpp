@@ -19,6 +19,12 @@ constexpr std::array<std::string_view, 4> kReplaced = {"wcc", "wcc386", "wlink",
 
 bool is_of_ours(std::string_view name) { return std::ranges::find(kReplaced, name) != kReplaced.end(); }
 
+// Whether links are Open Watcom's: those of its linker in this program, or of the program wlink.exe.
+bool links_with_wlink() {
+    const std::string choice = env::get("CB_WLINK").value_or("");
+    return !is_replaced() || choice == "x86link" || choice == "exe";
+}
+
 }  // namespace
 
 bool is_replaced() {
@@ -72,21 +78,22 @@ stdfs::path OpenWatcom::lib_dir(Target target) const {
 }
 
 std::vector<std::string> OpenWatcom::library_folder_lines(Target target) const {
+    if (!links_with_wlink()) return {};
     const stdfs::path folder = lib_dir(target);
     return {"libpath " + fs::to_text(folder), "libpath " + fs::to_text(folder.parent_path())};
 }
 
 std::map<std::string, std::string> OpenWatcom::environment(Target target) const {
-    std::string include;
-    for (const stdfs::path& dir : include_dirs(target)) {
-        if (!include.empty()) include += ';';
-        include += fs::to_text(dir);
-    }
+    if (!links_with_wlink() && env::get("CB_WASM").value_or("") != "exe") return {};
     const std::string bin = fs::to_text(bin_dir());
     std::map<std::string, std::string> env;
     env["NoDefaultCurrentDirectoryInExePath"] = "";   // OpenWatcom runs its own tools from the current directory
     env["WATCOM"] = fs::to_text(root_);
-    env["INCLUDE"] = include;
+    if (!is_replaced()) {   // (our own compiler has headers of its own)
+        std::string include;
+        for (const stdfs::path& dir : include_dirs(target)) include += (include.empty() ? "" : ";") + fs::to_text(dir);
+        env["INCLUDE"] = include;
+    }
     env["WLINK_LNK"] = fs::to_text(bin_dir() / "wlink.lnk");
     env["PATH"] = bin + (sys::kWindows ? ";" : ":") + env::get("PATH").value_or("");
     return env;

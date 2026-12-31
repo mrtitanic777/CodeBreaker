@@ -535,7 +535,7 @@ Not CodeBreaker's: it reads them to find things.
 | `SystemRoot` | path | The Windows folder (Windows) |
 | `TZ` | text | The time zone; the functions tool says when it is set, because its dates are then of that zone |
 | `USERPROFILE` | path | The user's profile folder (Windows) |
-| `WATCOM` | path | The Open Watcom folder the Open Watcom tools themselves read (a capture records it; CodeBreaker sets it for the tools it runs) |
+| `WATCOM` | path | The Open Watcom folder the Open Watcom tools themselves read (a capture records it; CodeBreaker sets it only where one of them runs) |
 | `WAYLAND_DISPLAY` | text | Set on a Wayland desktop, where the window can have clear corners and a shadow (Linux) |
 | `WCC` | text | Options the Open Watcom 16-bit C compiler reads from the environment |
 | `WCC386` | text | Options the Open Watcom 32-bit C compiler reads from the environment |

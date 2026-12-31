@@ -5,6 +5,7 @@
 #include <set>
 #include <utility>
 
+#include "build/c_library.hpp"
 #include "build/own_tools.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/env.hpp"
@@ -79,6 +80,11 @@ void install_tools() {
     });
 }
 
+std::string include_folders(const std::map<std::string, std::string>& environment) {
+    const auto given = environment.find("INCLUDE");
+    return given != environment.end() && !given->second.empty() ? given->second : fs::to_text(c_library::include_folder());
+}
+
 std::vector<std::string> switches(Processor target, std::span<const std::string> wcc) {
     std::vector<std::string> out = {"/c", "/NF"};     // (the rebuild links and reads OMF, wcc386's own format, and has no C library for floating numbers)
     bool has_signed_characters = false, has_other_stack = false;
@@ -123,6 +129,11 @@ std::vector<std::string> switches(Processor target, std::span<const std::string>
 namespace {
 
 // `run`: the compile itself, with cl's arguments.
+std::map<std::string, std::string> with_headers(std::map<std::string, std::string> environment) {
+    environment["INCLUDE"] = include_folders(environment);
+    return environment;
+}
+
 template <class Run>
 ToolOutcome compile_with(Processor target, std::span<const std::string> wcc, Run run_it) {
     std::vector<std::string> arguments;
@@ -145,7 +156,7 @@ ToolOutcome compile_with(Processor target, std::span<const std::string> wcc, Run
 ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
                    const std::map<std::string, std::string>& environment) {
     const Processor target = target_of(compiler).value();
-    return compile_with(target, wcc, [&](const std::vector<std::string>& arguments) { return compile_as_cl(target, arguments, folder, environment); });
+    return compile_with(target, wcc, [&](const std::vector<std::string>& arguments) { return compile_as_cl(target, arguments, folder, with_headers(environment)); });
 }
 
 ToolOutcome compile_alone(Processor target, std::span<const std::string> wcc, const std::filesystem::path& folder) {
@@ -177,7 +188,7 @@ std::vector<std::string> never_set(const std::filesystem::path& compiler, std::s
         return {};
     }
     arguments.insert(arguments.end(), {"/NV", "/D__WATCOMC__", source});
-    const ToolOutcome run = compile_as_cl(target, arguments, folder, environment);
+    const ToolOutcome run = compile_as_cl(target, arguments, folder, with_headers(environment));
     static const Regex named(R"( : never set: (\w+)$)");
     std::set<std::string> found;
     for (const std::string_view line : text::lines(run.out))
