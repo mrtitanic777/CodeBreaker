@@ -1046,7 +1046,7 @@ SourceForm write(const Input& in) {
     if (in.rc && in.res) {
         const std::string rc = fs::to_text(in.rc->filename()), res = fs::to_text(in.res->filename());
         stdfs::copy_file(*in.rc, form.folder / rc, stdfs::copy_options::overwrite_existing);
-        Rule r{res, {rc}, in.own_front ? std::format("codebreaker resources --compile {} --out {}", rc, res) : std::format("wrc -q -r -bt=windows -fo={} {}", res, rc)};
+        Rule r{res, {rc}, in.own_resources ? std::format("codebreaker resources --compile {} --out {}", rc, res) : std::format("wrc -q -r -bt=windows -fo={} {}", res, rc)};
         for (const stdfs::path& f : in.resource_files) {
             fs::make_dirs((form.folder / f).parent_path());
             stdfs::copy_file(in.build_folder / f, form.folder / f, stdfs::copy_options::overwrite_existing);
@@ -1102,7 +1102,7 @@ std::string recovery(const RecoveryInput& in, const SourceForm& form) {
            " compiles each C piece with " +
            std::string(in.own_front ? "`codebreaker compile --own-front` (CodeBreaker's own compiler)" : "`wcc`") +
            ", assembles each assembly piece with " + (in.own_front ? "`codebreaker assemble`" : "`wasm`") + ", compiles the resources with " +
-           (in.own_front ? "`codebreaker resources --compile`" : "`wrc`") + " and links `m.dll` with `codebreaker link` (CodeBreaker's linker, the one the build used), with the "
+           (in.own_resources ? "`codebreaker resources --compile`" : "`wrc`") + " and links `m.dll` with `codebreaker link` (CodeBreaker's linker, the one the build used), with the "
            "options the build used (`makefile`, `m.lnk`). `--check-source` makes this folder alone that way and checks that it links "
            "the build's image byte for byte; a folder goes into the tree only when it does.\n\n";
     out += std::format("## What is C, what is assembly\n\n{} functions: {} rebuilt from C (one file each, `s<segment>/<name>.c`), {} kept "

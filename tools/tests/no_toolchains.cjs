@@ -27,7 +27,7 @@ fs.mkdirSync(nothing);
 
 // Only what Windows itself needs, and an empty folder for each toolchain CodeBreaker looks for.
 const environment = { CB_NO_HOST_SCAN: '1', CB_SERVICE: 'off', PATH: path.join(process.env.SystemRoot, 'System32') };
-for (const name of ['SystemRoot', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'CB_CHECKOUT_ROOT', 'CB_STATE', 'CB_NEW_LINKER', 'CB_WLINK'])
+for (const name of ['SystemRoot', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'CB_CHECKOUT_ROOT', 'CB_STATE', 'CB_WLINK'])
     if (process.env[name]) environment[name] = process.env[name];
 for (const tool of ['OPENWATCOM', 'MSVC152', 'PERIOD_COMPILER', 'MSC6', 'XENIX_C', 'MASM', 'VISUAL_STUDIO', 'HOST_CXX', 'MSBUILD', 'REFERENCE', 'XBOX360_SDK'])
     environment['CB_' + tool] = nothing;

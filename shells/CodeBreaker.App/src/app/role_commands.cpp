@@ -405,7 +405,7 @@ int rc(std::span<const std::string> args) {
 
 int link(std::span<const std::string> args) {
     constexpr const char* usage = "link [--target i86|i386] ARGUMENTS   (with the arguments of Microsoft's LINK: `link /out:a.exe a.obj libc.lib`)\n"
-                                  "link <linker arguments, as wlink's>   (OpenWatcom's wlink, in this program: `link system dos file a.obj name a.exe`)";
+                                  "link <linker arguments, as wlink's>   (the linker's directives, as wlink takes them: `link system dos file a.obj name a.exe`)";
     if (!build::own_tools::are_directives(args, stdfs::current_path())) return own_tool(build::own_tools::Tool::Linker, usage, args);
     if (!build::x86link::available()) throw UsageError("this build of CodeBreaker has no linker in it (x86link)");
     const build::x86link::Run run = build::x86link::link(std::vector<std::string>(args.begin(), args.end()), stdfs::current_path(),

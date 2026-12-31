@@ -309,7 +309,7 @@ CB_TEST("build.tool_folder.the_same_source_makes_the_same_program_on_every_syste
         CB_CHECK(as_text(map).find("\r\n") != std::string_view::npos);
         return crypto::to_hex(ByteView(digest.data(), digest.size())).substr(0, 16);
     };
-    CB_CHECK_EQ(made(x86cc::Target::i386, {"-bt=nt"}, {"format", "windows", "nt"}), "3c7d3a093e108eab");
+    CB_CHECK_EQ(made(x86cc::Target::i386, {"-bt=nt"}, {"format", "windows", "nt"}), "b22184ee5d71b91b");
     CB_CHECK_EQ(made(x86cc::Target::i86, {"-bt=dos", "-ml"}, {"format", "dos"}), "3fa6a892ae23600f");
     stdfs::remove_all(folder, ec);
 });

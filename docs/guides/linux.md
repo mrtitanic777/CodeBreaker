@@ -81,7 +81,7 @@ CodeBreaker compiles what it wrote and runs it beside the original in an emulato
 | Program | What it is compiled with |
 |---|---|
 | 64-bit Windows | clang and its linker: `sudo apt-get install clang lld` (Fedora: `dnf`, Arch: `pacman -S`). Without them the code is written, not checked |
-| 32 and 16-bit Windows | WinCompiler and the linker x86link, both part of CodeBreaker. With `CB_OWN_FRONT=0`, OpenWatcom's compilers, also part of it; they need an OpenWatcom folder for the headers and libraries (setting `openwatcom`, or `toolchains/`): one installed for Linux, or a copy of a Windows one. The measurements below were made with OpenWatcom's |
+| 32 and 16-bit Windows | WinCompiler and CodeBreaker's linker, both part of CodeBreaker. With `CB_OWN_FRONT=0`, OpenWatcom's compilers, also part of it; they need an OpenWatcom folder for the headers and libraries (setting `openwatcom`, or `toolchains/`): one installed for Linux, or a copy of a Windows one. The measurements below were made with OpenWatcom's |
 
 Measured on 2026-12-27 with the same files on both systems, as verified / weak / unverified / does not compile:
 

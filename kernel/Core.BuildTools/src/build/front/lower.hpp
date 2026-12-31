@@ -33,7 +33,7 @@ struct Symbol {
     const ValueDeclaration* declaration = nullptr;
     const TextExpression* text = nullptr;
     Name name = nullptr;
-    double number = 0;
+    Real number;
     int size = 8;               // the bytes of the number (4, 8 or 10), or of the storage
 };
 

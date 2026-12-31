@@ -51,4 +51,7 @@ struct Entry {
 // What a .res file holds, without the empty resource that a file of 32 bits begins with; nothing when it is not such a file.
 std::optional<std::vector<Entry>> entries_of(ByteView file, bool is_32);
 
+// Whether it is a .res file in the layout of Open Watcom's own (what its wrc writes without -zm), which only its linker reads.
+bool is_open_watcoms(ByteView file);
+
 }  // namespace cb::build::rc

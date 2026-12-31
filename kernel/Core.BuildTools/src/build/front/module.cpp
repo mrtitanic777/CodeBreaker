@@ -32,29 +32,6 @@ std::string module_name(std::string_view source) {
     return name;
 }
 
-// The ten bytes the 80x87 keeps a number in.
-std::array<std::uint8_t, 10> as_ten_bytes(double v) {
-    std::array<std::uint8_t, 10> out{};
-    const auto bits = std::bit_cast<std::uint64_t>(v);
-    unsigned exponent = static_cast<unsigned>(bits >> 52 & 0x7FF);
-    std::uint64_t digits = bits << 11 & 0x7FFF'FFFF'FFFF'FFFF;
-    if (exponent == 0x7FF) {
-        exponent = 0x7FFF;
-        digits |= std::uint64_t{1} << 63;
-    } else if (exponent != 0) {
-        exponent += 16383 - 1023;
-        digits |= std::uint64_t{1} << 63;
-    } else if (digits != 0) {       // (one too small for a double's usual form has it here)
-        const int shift = std::countl_zero(digits);
-        digits <<= shift;
-        exponent = static_cast<unsigned>(16383 - 1022 - shift);
-    }
-    for (std::size_t i = 0; i < 8; ++i) out[i] = static_cast<std::uint8_t>(digits >> 8 * i);
-    out[8] = static_cast<std::uint8_t>(exponent & 0xFF);
-    out[9] = static_cast<std::uint8_t>(exponent >> 8 | bits >> 63 << 7);
-    return out;
-}
-
 class Module {
 public:
     Module(Unit& unit, const ModuleOptions& options, const Generators& generators) : unit_(unit), types_(unit.types), is_16_(unit.target.is_16()), options_(options), generators_(generators) {}
@@ -700,6 +677,10 @@ private:
         default: mark("FIDRQQ", where); break;
         }
     }
+    bool is_far_function(const ValueDeclaration& d) const {
+        const auto* const f = as<FunctionDeclaration>(&d);
+        return f != nullptr && unit_.target.of_code(f->function_type()->distance) == Distance::Far;
+    }
     std::uint32_t place(const FunctionDeclaration& f, int in, const codegen16::MachineCode& code, const std::vector<Symbol>& symbols) {
         constexpr std::uint8_t kNop = 0x90;
         align(at(in).bytes, is_16_ ? static_cast<std::size_t>(code_alignment()) : f.options.favour_size || !f.options.optimizes ? 1 : 16, kNop);
@@ -737,7 +718,10 @@ private:
             } else {
                 const Symbol& s = symbols.at(x.symbol - 1);
                 switch (s.kind) {
-                case Symbol::Kind::Declaration: r.symbol = symbol_of(s.declaration); break;
+                case Symbol::Kind::Declaration:
+                    r.symbol = symbol_of(s.declaration);
+                    r.is_of_far_function = r.kind == Reference::Kind::Offset16 && is_far_function(*s.declaration);
+                    break;
                 case Symbol::Kind::Import: r.symbol = external("__imp_" + object_name(unit_, *s.declaration), false); break;
                 case Symbol::Kind::Routine: r.symbol = external(*s.name, true); break;
                 case Symbol::Kind::DataGroup: break;
@@ -806,22 +790,24 @@ private:
         return p;
     }
 
-    Placed number(double v, int its_size) {
-        const std::uint64_t bits = its_size == 4 ? std::bit_cast<std::uint32_t>(static_cast<float>(v)) : std::bit_cast<std::uint64_t>(v);
-        const auto [known, is_new] = numbers_.try_emplace({bits, its_size});
+    static std::vector<std::uint8_t> bytes_of(const Real& v, std::uint32_t its_size) {
+        std::vector<std::uint8_t> out(its_size);
+        if (its_size == 4) write(out, 0, std::bit_cast<std::uint32_t>(v.to_float()), 4);
+        else if (its_size == 8) write(out, 0, std::bit_cast<std::uint64_t>(v.to_double()), 8);
+        else std::ranges::copy(v.to_extended(), out.begin());
+        return out;
+    }
+
+    Placed number(const Real& v, int its_size) {
+        const std::vector<std::uint8_t> digits = bytes_of(v, static_cast<std::uint32_t>(its_size));
+        const auto [known, is_new] = numbers_.try_emplace(digits);
         if (is_new) {
             std::vector<std::uint8_t>& bytes = at(constants_).bytes;
             const auto size = static_cast<std::size_t>(its_size);
             align(bytes, is_16_ ? 2 : size, 0);
             known->second = {constants_, static_cast<std::uint32_t>(bytes.size())};
             if (options_.notes != nullptr) options_.notes->value(constants_, known->second.offset, ListingNotes::Value::Kind::Real, static_cast<std::uint32_t>(its_size));
-            if (its_size == 10) {
-                const auto digits = as_ten_bytes(v);
-                bytes.insert(bytes.end(), digits.begin(), digits.end());
-                return known->second;
-            }
-            bytes.resize(bytes.size() + size);
-            write(bytes, known->second.offset, bits, size);
+            bytes.insert(bytes.end(), digits.begin(), digits.end());
         }
         return known->second;
     }
@@ -973,13 +959,7 @@ private:
         note_value(offset + f.offset, ListingNotes::Value::Kind::Number, size);
     }
 
-    void put_real(QualifiedType type, double v, std::uint32_t offset) {
-        switch (types_.size_of(type)) {
-        case 4: return write(value_, offset, std::bit_cast<std::uint32_t>(static_cast<float>(v)), 4);
-        case 8: return write(value_, offset, std::bit_cast<std::uint64_t>(v), 8);
-        default: std::ranges::copy(as_ten_bytes(v), value_.begin() + offset); break;
-        }
-    }
+    void put_real(QualifiedType type, const Real& v, std::uint32_t offset) { std::ranges::copy(bytes_of(v, types_.size_of(type)), value_.begin() + offset); }
 
     void not_known(Position position) { unit_.diagnostics.error(position, 2099, "initializer is not a constant"); }
 
@@ -1011,7 +991,7 @@ private:
     std::map<const ValueDeclaration*, int> symbols_;
     std::vector<std::pair<int, const ValueDeclaration*>> in_order_;     // the same
     std::map<std::string, int> externals_;
-    std::map<std::pair<std::uint64_t, int>, Placed> numbers_;  // the floating ones among the constants
+    std::map<std::vector<std::uint8_t>, Placed> numbers_;  // the floating ones among the constants
     struct Frame {
         std::vector<std::uint32_t> cleanups, handlers;          // in the function's code
         std::map<const VariableDeclaration*, int> places;       // from EBP

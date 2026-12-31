@@ -79,7 +79,6 @@ Set them the same way in the runs you compare.
 | `CB_NATIVE_DOSEXEC` | flag | Run DOS programs on CodeBreaker's own DOS executive (on by default; 0 switches it off and the tools that need it say so; for tests of the fallback) |
 | `CB_NEAR_WRAPS` | flag | 16-bit module build: functions that a near call reaches only across the end of 64K go back to their instructions (for QEMU without a hypervisor); without it they are only counted |
 | `CB_NET_PORT_OFFSET` | number | Move the title's network ports up by this number (to run two copies on one computer) *(game runtime)* |
-| `CB_NEW_LINKER` | flag | Link with the linker of our own instead of x86link, where it knows the format (to compare them) |
 | `CB_NO_ASM32` | flag | a 32-bit build leaves the functions C does not say as stand-ins, instead of linking the module's own instructions |
 | `CB_NO_CACHE` | flag | Do not read or write the build cache (results are the same, only slower; set it to rule the cache out) |
 | `CB_NO_CALL_OVERRIDES` | flag | Describe: ignore the recorded per-call overrides (set it to compare with and without them) |
@@ -123,7 +122,7 @@ Set them the same way in the runs you compare.
 | `CB_WCC` | text | Set to exe: run the real wcc.exe / wcc386.exe instead of CodeBreaker's own compiler |
 | `CB_WINCOMPILER` | flag | With CB_OWN_FRONT=0, 16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md) |
 | `CB_WINCOMPILER_OD` | flag | WinCompiler: 16-bit code without optimization, for a module that Microsoft C made at /Od |
-| `CB_WLINK` | text | Set to exe: run the real wlink.exe instead of CodeBreaker's own linker |
+| `CB_WLINK` | text | Set to x86link: link with Open Watcom's linker in this program instead of CodeBreaker's own; to exe: run the real wlink.exe |
 | `CB_X360_CONVERTED` | path | XAM's own modules, recompiled: the dashboard's SystemUpdate/converted folder (Xbox 360 recompile tests) *(tests)* |
 | `CB_XAM_OVERLAY_ENDIAN` | number | Game runtime: byte order of the XAM overlay texture (0 or 1) *(game runtime)* |
 | `CB_XAM_OVERLAY_LINEAR` | flag | Game runtime: the XAM overlay texture is linear, not tiled *(game runtime)* |

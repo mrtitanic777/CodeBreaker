@@ -19,6 +19,7 @@ struct ObjectFile {
         Kind kind = Kind::Offset16;
         int symbol = -1;            // of `symbols`
         int section = -1;           // or, when that is -1, the start of a section; both -1: DGROUP
+        bool is_of_far_function = false;    // Offset16, in code: OMF tells the linker, which may leave it to the loader
     };
     struct Line {
         std::uint32_t at = 0;

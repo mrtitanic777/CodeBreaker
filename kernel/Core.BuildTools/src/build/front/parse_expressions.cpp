@@ -122,11 +122,12 @@ Expression* Parser::parse_cast() {
     const QualifiedType to = parse_type_name();
     expect(Mark::RightParenthesis);
     Expression* const operand = parse_cast();
-    if (cpp_ != nullptr)
-        if (Expression* made = cpp_->cast(*this, to, operand, position)) return made;
-    Expression* const e = expressions_.cast(to, operand, position);
-    if (auto* c = as<CastExpression>(e); c != nullptr && c->operand != nullptr && c != operand) c->is_written = true;
-    if (e->kind != ExpressionKind::Error && operand->type) Warnings(unit_).of_cast(operand, to, position);
+    Expression* e = cpp_ != nullptr ? cpp_->cast(*this, to, operand, position) : nullptr;
+    if (e == nullptr) {
+        e = expressions_.cast(to, operand, position);
+        if (auto* c = as<CastExpression>(e); c != nullptr && c->operand != nullptr && c != operand) c->is_written = true;
+    }
+    if (e->kind != ExpressionKind::Error && operand->type) Warnings(unit_).of_cast(operand, to, e, position, function_);
     return e;
 }
 

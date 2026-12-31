@@ -63,6 +63,8 @@ struct Plan {
     Format format = Format::Dos;
     std::string output;                     // the program's file
     std::vector<std::string> objects, libraries, library_folders;
+    std::vector<std::string> optional_libraries;            // of `libraries`: nothing is said when they are not there
+    std::vector<std::string> system_libraries;              // the functions of the system, if they are there: searched behind the others
     std::optional<std::string> map;         // its file; empty: beside the program
     bool keeps_names = false;               // files are named as they were said, without an ending of our own
     std::string resources;                  // a .res file
@@ -125,7 +127,7 @@ struct Plan {
     enum class AutomaticData : std::uint8_t { None, One, Many };       // the data group: one for all, or one for each time the program runs
     std::optional<AutomaticData> automatic_data;
     bool fixes_selectors_only = false;      // a far pointer in the module: the loader gives the selector, the offset stands there
-    bool fixes_offsets_by_entry = false;
+    bool fixes_offsets_by_entry = false;    // as LINK 4 and 5.0: the offsets that an object marks as the loader's, and those of the module's own entries
     std::set<int> disabled;                 // numbers of warnings
 
     // Where a program for Windows NT is loaded when nothing is in the way.

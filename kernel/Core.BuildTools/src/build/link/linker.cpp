@@ -52,7 +52,7 @@ bool has_ending(const std::string& name) { return !fs::from_text(name).extension
 
 class Link {
 public:
-    Link(Run& run, const stdfs::path& folder) : run_(run), folder_(folder) {}
+    Link(Run& run, const stdfs::path& folder, const std::vector<std::string>& library_folders) : run_(run), folder_(folder), library_folders_(library_folders) {}
 
     // A library in the place of an object: all that it has, as the start of a .com file (crtcom.lib) is given.
     static void take_all(const Library& library, std::vector<ObjectModule>& modules) {
@@ -65,6 +65,7 @@ public:
         Plan plan = read_directives(text, [&](const std::string& name) { return read(name); });
         const bool is_nt = plan.format == Format::Nt || plan.format == Format::NtLibrary;
         disabled_ = plan.disabled;
+        if (!plan.is_like_link && !plan.is_like_link_32) plan.library_folders.insert(plan.library_folders.end(), library_folders_.begin(), library_folders_.end());    // (LINK's command has looked there itself)
         complete(plan);
         std::vector<ObjectModule> modules;
         for (const std::string& name : plan.objects) {
@@ -183,17 +184,18 @@ private:
 
     Run& run_;
     stdfs::path folder_;
+    const std::vector<std::string>& library_folders_;
     std::set<int> disabled_;
     bool has_failed_ = false;
 };
 
 }  // namespace
 
-Run link(const std::vector<std::string>& arguments, const stdfs::path& folder) {
+Run link(const std::vector<std::string>& arguments, const stdfs::path& folder, const std::vector<std::string>& library_folders) {
     Run run;
     run.exit_code = 0;
     try {
-        Link(run, folder).go(arguments);
+        Link(run, folder, library_folders).go(arguments);
     } catch (const Fault& f) {
         constexpr int kErrors = 2000;
         run.err += std::format("{}{:04}: {}\n", f.number() < kErrors ? "Error! W" : "Error! E", f.number(), f.what());

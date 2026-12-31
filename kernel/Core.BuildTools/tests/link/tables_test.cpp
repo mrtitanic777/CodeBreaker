@@ -1,6 +1,7 @@
 // The table of resources, and the map.
 #include "small_objects.hpp"
 
+#include "build/link/fault.hpp"
 #include "build/link/map_file.hpp"
 #include "build/link/resource_table.hpp"
 #include "core/testing.hpp"
@@ -21,6 +22,16 @@ CB_TEST("link.resources.table", [] {
     CB_CHECK_EQ(hex(*table),
                 "02000a8002000000000040000100300001800000000041000100300002800000000038000100000000004200010030003a00000000000000014b014e");
     CB_CHECK(!t.table(0x100000, 4).has_value());        // (the place is a word)
+});
+
+CB_TEST("link.resources.a_file_of_wrcs_own_kind_is_refused_by_name", [] {
+    const Bytes res{0xD7, 0xC1, 0xD4, 0xC3, 0xCF, 0xCD, 0xD2, 0xC3, 0x62, 4, 0, 0, 9, 0, 2, 0};
+    CB_CHECK_THROWS_AS(linking::Fault, (void)linking::ResourceTable(res));
+    try {
+        (void)linking::ResourceTable(res);
+    } catch (const linking::Fault& f) {
+        CB_CHECK(std::string(f.what()).find("Open Watcom's own kind") != std::string::npos);
+    }
 });
 
 CB_TEST("link.map.segments_and_names", [] {

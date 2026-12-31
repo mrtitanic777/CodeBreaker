@@ -10,7 +10,6 @@
 #include <utility>
 
 #include "build/front/link_command.hpp"
-#include "core/env.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -290,9 +289,8 @@ private:
         else if (option == "EXEPACK") out_.is_packed = true;
         else if (option == "DOSSEG") more_.emplace_back("option dosseg");
         else if (option == "NONULLSDOSSEG") zeros_ = false;
-        // (x86link knows neither of the two)
-        else if (option == "NOEXTDICTIONARY" && env::flag("CB_NEW_LINKER")) more_.emplace_back("option noextdictionary");
-        else if (option == "CPARMAXALLOC" && env::flag("CB_NEW_LINKER")) {
+        else if (option == "NOEXTDICTIONARY") more_.emplace_back("option noextdictionary");
+        else if (option == "CPARMAXALLOC") {
             constexpr std::uint32_t kMost = 0xFFFF;
             const std::uint32_t most = value.empty() ? kMost + 1 : number();
             if (most > kMost) error(1009, given.substr(1) + " : /CPARM : illegal value");
