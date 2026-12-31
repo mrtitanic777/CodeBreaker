@@ -46,6 +46,13 @@ constexpr std::uint32_t kLimit = 0xFFFF;
 
 // What a program never comes back from: FatalExit, KERNEL's first export in every Windows (it writes its message and ends the task).
 // DOS's terminate (int 21h or DOS3Call, AH = 4Ch) is told by AH where it is called.
+// What `answers` says of a call (Setup::answers): its own line, else "*".
+std::optional<std::uint32_t> told_answer(const std::map<std::string, std::uint32_t>& answers, const std::string& call) {
+    auto told = answers.find(call);
+    if (told == answers.end()) told = answers.find("*");
+    return told != answers.end() ? std::optional<std::uint32_t>(told->second) : std::nullopt;
+}
+
 bool never_returns(std::string_view api) { return api == "KERNEL.@1" || api == "KERNEL.FATALEXIT"; }
 
 // ---- registers ------------------------------------------------------------------------------------------------------------------
@@ -1581,7 +1588,7 @@ private:
                                                                                  (i < 32 && (callee.writes_byte >> i & 1)) || setup_.byte_locals.contains(below_bp(words[i])));
         std::uint32_t result = setup_.vary != 0 ? varied_answer(callee.name, nth, setup_.vary) : h;
         std::string asked = std::format("{}#{}", callee.name, nth);
-        if (const auto told = setup_.answers.find(asked); told != setup_.answers.end()) result = told->second;
+        if (const auto told = told_answer(setup_.answers, asked)) result = *told;
         rec_.answered.emplace_back(std::move(asked), result);
         if (callee.gives_service && result != 0) result = static_cast<std::uint32_t>(kImportSelector) << 16 | kServiceSlot;
         uc_.reg_write(r.eax, result & 0xFFFF);
@@ -1851,7 +1858,7 @@ private:
         const std::uint32_t nth = asked_[name]++;
         std::uint32_t first = 0;
         for (std::size_t k = 0; k < out.size(); ++k) {
-            const std::uint32_t whole = setup_.vary != 0 ? varied_answer(std::format("{}.{}", name, k / 2), nth, setup_.vary) : 0;
+            const std::uint32_t whole = setup_.vary != 0 ? varied_answer(std::format("{}.{}", name, k / 2), nth, setup_.vary) : told_answer(setup_.answers, "*").value_or(0);
             const std::uint32_t word = (k & 1 ? whole >> 16 : whole) & 0xFFFF;
             if (k < 2) first |= word << (16 * k);
             uc_.reg_write(out[k], word);
@@ -2076,7 +2083,7 @@ Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& opt
         if (options.vary != 0) result = varied_answer(hit.api, nth, options.vary);
         if (!res.pop) {
             std::string which = std::format("{}#{}", hit.api, nth);
-            if (const auto told = options.answers.find(which); told != options.answers.end()) result = told->second;
+            if (const auto told = told_answer(options.answers, which)) result = told;
             if (options.lengths_fit && gives_length(hit.api)) {
                 const auto settled = options.answers.find(which + "=");
                 result = settled != options.answers.end() ? settled->second : fitting_length(hit, machine, result.value_or(0));

@@ -91,6 +91,13 @@ struct CodeSpan {
     friend bool operator==(const CodeSpan&, const CodeSpan&) = default;
 };
 
+// The bytes with their high bit set that a function compares a byte with, in the order of its code, and whether it compares two bytes.
+struct ByteTests16 {
+    std::vector<std::uint8_t> high;
+    bool pairs = false;
+};
+ByteTests16 win16_byte_tests(const formats::ne::Module& module, std::uint32_t segment, CodeSpan span);
+
 // Inputs aimed at what the function's own code tests: the constants it compares its values with (alone, and as the offset of a valid far pointer).
 // A switch written as a chain of subtractions tests the running total, not each step's number: the totals are the cases. `module` is the module's
 // NE image and `segment` the function's (1-based).

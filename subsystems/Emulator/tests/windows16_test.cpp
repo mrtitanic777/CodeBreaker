@@ -907,6 +907,8 @@ CB_TEST("emulate.windows16.the_length_of_a_text_fits_where_the_text_is", [] {
     CB_CHECK_EQ(length({{"KERNEL.@90#0", 0x10}}, true), 2);       // (its zero would be the saved BP)
     CB_CHECK_EQ(length({{"KERNEL.@90#0", 0x0F}}, true), 0x0F);
     CB_CHECK_EQ(length({{"KERNEL.@90#0", 5}, {"KERNEL.@90#0=", 0x77}}, true), 0x77);
+    CB_CHECK_EQ(length({{"*", 0xFFFF}}, true, "KERNEL.@91"), 0xFFFF);   // ("*": every call no other line names)
+    CB_CHECK_EQ(length({{"*", 0xFFFF}, {"KERNEL.@91#0", 3}}, true, "KERNEL.@91"), 3);
 });
 
 // A number counted up from call to call is no selector when it comes to be the stack's: the word before it is no place to write to.

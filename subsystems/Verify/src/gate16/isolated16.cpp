@@ -706,6 +706,10 @@ std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& 
 }
 
 std::string gate_input_text(const Vector16& v) {
+    const auto bytes_of = [](const Bytes& data) {   // (a segment full: how it begins)
+        constexpr std::size_t kMost = 256, kShown = 32;
+        return data.size() <= kMost ? iso_hex(data) : std::format("{}... ({} bytes)", iso_hex(Bytes(data.begin(), data.begin() + kShown)), data.size());
+    };
     std::vector<std::string> words;
     for (std::size_t i = 0; i < v.args.size() && i < 4; ++i) words.push_back(std::format("{:x}", v.args[i]));
     std::string out = "args " + text::join(words, " ");
@@ -715,8 +719,8 @@ std::string gate_input_text(const Vector16& v) {
     if (v.guided) {
         std::vector<std::string> extra;
         for (std::size_t i = 0; i < v.mem.size() && i < 2; ++i) {
-            if (const auto* linear = std::get_if<std::uint32_t>(&v.mem[i].where)) extra.push_back(std::format("{:x}={}", *linear, iso_hex(v.mem[i].data)));
-            else extra.push_back(std::format("DS:{:04x}={}", std::get<w16::DataOffset>(v.mem[i].where).offset, iso_hex(v.mem[i].data)));
+            if (const auto* linear = std::get_if<std::uint32_t>(&v.mem[i].where)) extra.push_back(std::format("{:x}={}", *linear, bytes_of(v.mem[i].data)));
+            else extra.push_back(std::format("DS:{:04x}={}", std::get<w16::DataOffset>(v.mem[i].where).offset, bytes_of(v.mem[i].data)));
         }
         if (v.stub_ret) extra.push_back(std::format("windows returns {:x}", *v.stub_ret));
         out = "guided " + out;
@@ -1359,6 +1363,13 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             bool past_tables = false;   // it read its code segment outside the data the C has a copy of
         };
         std::map<std::size_t, concolic::Trail> trails;
+        std::set<concolic::Trail::value_type> ways;   // the original's jumps on the inputs judged, each with the way it went
+        struct Brought {
+            Vector16 input;
+            concolic::Trail trail;
+            std::vector<std::pair<std::string, std::uint32_t>> answered;
+        };
+        std::vector<Brought> brought;   // the inputs judged on which the original returned and jumped a way it had not before
         std::set<std::uint64_t> last_path, agreed;   // the original's instructions: its last run's, and those of every run on which the two did the same
         std::shared_ptr<concolic::Exploration<Vector16>> exploration;
         std::vector<std::pair<Vector16, emulate::Run>> explored_runs;
@@ -1372,6 +1383,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         std::uint32_t fill_salt = 0;     // (Setup::fill_salt)
         std::set<std::uint32_t> byte_locals;   // (Setup::byte_locals of the original's runs)
         std::uint32_t longer = 1;        // how many times as many instructions the original's runs may take now
+        std::uint32_t patience = 1;      // (and what that is at the start of each input)
         bool unmoved = false;            // (our C over the original's data to the byte: its function pointers too)
         std::string ours_fault;          // the instruction our C's last run faulted on, if it did
         std::uint32_t fill_locals = 0;   // (Setup::fill_locals of the runs made now)
@@ -1612,10 +1624,13 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                             ran = &record;
                             break;
                         }
-                longer = 1;
+                longer = patience;
                 fa = original_run(v, dimg, ran);
                 went = std::move(last_path);
                 if (is_seed) trails[seed_index] = fa.trail;
+                bool further = false;
+                for (const auto& way : fa.trail) further |= ways.insert(way).second;
+                if (further && fa.print.exit == "ret" && !v.context && orig_trace != nullptr) brought.push_back({v, fa.trail, orig_trace->answered});
                 looked_up = std::any_of(fa.print.calls.begin(), fa.print.calls.end(), [](const std::string& c) { return c.find("KERNEL.@50(") != std::string::npos; });
                 try {
                     fb = ours_run(v, dimg);
@@ -2122,6 +2137,66 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             return std::nullopt;
         };
 
+        // A byte from 80h on is below 0 as a char and is not as a BYTE, and C that takes one for the other goes another way for such bytes only: SYSDETMG's 6:1752
+        // asks whether INT 2Fh left DDh in AH, and its C compared an unsigned AH with -35. Nothing above gives such a byte but by chance. So, for a function that
+        // compares one with such a byte, or with another: every such byte as what calls and interrupts answer, behind the pointers and in the arguments, where the
+        // original returns and a jump of it goes a way it has not gone yet.
+        const auto judge_bytes = [&]() -> std::optional<Isolated16Answer> {
+            const lanes::ByteTests16 tests = lanes::win16_byte_tests(nef, oseg, span);
+            if (tests.high.empty() && !tests.pairs) return std::nullopt;
+            constexpr std::size_t kMostBytes = 16, kMostAgain = 32;
+            std::vector<std::uint8_t> bytes(tests.high.begin(), tests.high.begin() + static_cast<std::ptrdiff_t>(std::min(kMostBytes, tests.high.size())));
+            if (std::ranges::find(bytes, 0x80) == bytes.end()) bytes.push_back(0x80);
+            const std::vector<Vector16> fixed = lanes::win16_vectors();
+            for (const std::uint8_t byte : bytes) {
+                std::vector<Vector16> made;
+                for (const std::size_t pointers : {6, 7}) {   // (its arguments far pointers, in both orders)
+                    made.push_back(fixed[pointers]);
+                    made.back().answers["*"] = byte * 0x01010101u;
+                    // (behind them such bytes only, or one where each points and small numbers after it: MNMSHCO's 11:14AA unpacks a picture whose first byte
+                    // says how, F2h among others, and what follows it how long that goes on)
+                    Bytes ones(behind_pointers(1).size());
+                    for (std::size_t i = 0; i < ones.size(); ++i) ones[i] = i % 0x20 == 0 ? byte : static_cast<std::uint8_t>(i % 2);
+                    for (const Bytes& behind : {Bytes(ones.size(), byte), ones}) {
+                        made.push_back(fixed[pointers]);
+                        made.back().answers["*"] = 0;
+                        for (const std::uint32_t at : {w16::kScratchBase, w16::kOtherBase}) made.back().mem.push_back({at, behind});
+                    }
+                }
+                made.push_back(fixed.front());
+                made.back().answers["*"] = 0;
+                std::ranges::fill(made.back().args, byte * 0x0101);
+                for (Vector16& v : made) {
+                    v.guided = true;
+                    // (a loop over what is behind a pointer takes its time where a selector is the length)
+                    struct Restore {
+                        std::uint32_t &now, &start;
+                        ~Restore() { now = start = 1; }
+                    } restore{longer, patience};
+                    Original first = original_run(v, {}, nullptr);
+                    if (first.print.exit == "truncated") {
+                        longer = patience = 8;
+                        first = original_run(v, {}, nullptr);
+                    }
+                    if (first.print.exit != "ret" || std::ranges::all_of(first.trail, [&](const auto& way) { return ways.contains(way); })) continue;
+                    if (auto differs = judge_input(v, false, 0)) return differs;
+                }
+            }
+            if (!tests.pairs) return std::nullopt;
+            // (and, where two bytes are compared, the inputs that brought the original somewhere again with bit 7 of every answer turned, which leaves equal ones
+            // equal: SUWIN's 6:78E2 compares the drive a dialog answers with the one AnsiUpper does)
+            const std::vector<Brought> again(brought.begin(), brought.begin() + static_cast<std::ptrdiff_t>(std::min(kMostAgain, brought.size())));   // (judging adds to it)
+            for (const Brought& b : again) {
+                Vector16 turned = b.input;
+                for (const auto& [call, answer] : b.answered)
+                    if (call.find('>') == std::string::npos && !w16::gives_length(std::string_view(call).substr(0, call.rfind('#')))) turned.answers[call] = answer ^ 0x80;
+                const Original first = original_run(turned, turned.noisy ? noisy : Bytes(), nullptr);
+                if (first.print.exit == "ret" && first.trail == b.trail)
+                    if (auto differs = judge_input(turned, false, 0)) return differs;
+            }
+            return std::nullopt;
+        };
+
         std::optional<Isolated16Answer> verdict;
         if (s.given) {
             for (const Vector16& v : *s.given)
@@ -2199,6 +2274,14 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                     if (why.empty()) why = std::format("the emulator: {}: {}", e.kind(), e.what());
                 }
             }
+        if (!verdict && !s.given && lane_common::guided_on()) {
+            try {
+                verdict = judge_bytes();
+            } catch (const NotFoundError&) {
+                throw;
+            } catch (const Error&) {   // isolation boundary: the emulator fell over on one of them; the other inputs have judged it
+            }
+        }
         if (!verdict && !s.given && fn->removes == 10 && !data.empty() && env::get("CB_SEQ").has_value()) verdict = judge_sequences();
         if (!verdict && faulting_difference && !original_returned) verdict = Isolated16Answer{name, store::Verdict::Divergent, *faulting_difference};
         if (verdict) {

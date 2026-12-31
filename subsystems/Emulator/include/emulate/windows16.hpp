@@ -270,6 +270,7 @@ struct Setup {
     native_shadow::Shadow* shadow = nullptr;       // the path explorer's, kept up beside the run; not owned
     std::uint32_t vary = 0;                        // not 0: each call's answer is one of several by its name, how often it was made and this (varied_answer)
     std::map<std::string, std::uint32_t> answers;  // these calls answer this instead, in DX:AX: by name and how often it was made before ("KERNEL.@625#0")
+    // "*" is the answer of every call that no other line names, and of every interrupt but DOS's.
     // What a call hands back through the address of a local (`&local, SS`) is an answer too: "KERNEL.@625#0>2+1" in `answers` is the word one after the
     // place its argument 2 names ("...+1b": a byte alone), and "=AX", "=DX" and "=BX" are what those registers hold as the function is entered.
     // `outputs`: the function's locals that calls fill, by how far below its BP they begin, and what each word of them is used as. Those `answers` does not
