@@ -161,6 +161,7 @@ public:
             else if (option.starts_with("MA") && is_16()) for_assembler(option.substr(2));
             else if (option.starts_with("NT") && is_16()) out_.module.code_segment = text(2);
             else if (option.starts_with("NC") && is_16()) out_.module.code_class = text(2);
+            else if (option.starts_with("NH") && is_16()) out_.module.frame_helper = text(2);
             else if (option == "NF") for_rebuild_ = true;
             else if (option == "NV") out_.names_never_set = true;
             else if (option == "F" || (option.starts_with("F") && option[1] >= '0' && option[1] <= '9')) stack(text(1));

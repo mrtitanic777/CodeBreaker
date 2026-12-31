@@ -10,6 +10,7 @@
 
 #include "build/codegen16/allocate.hpp"
 #include "build/codegen16/gaps.hpp"
+#include "build/codegen16/helper_frame.hpp"
 
 namespace cb::build::codegen16 {
 
@@ -1557,7 +1558,8 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     for (std::size_t i = 0; i < locals.size(); ++i)
         if (locals[i].has_place) has_place[home_of(static_cast<int>(i))] = true;
     const bool naked = f.entry == Entry::Naked, interrupt = f.entry == Entry::Interrupt, saves_all = interrupt || f.entry == Entry::SavesRegisters;
-    if (!f.saves_si_di || naked || saves_all) kept = 0;
+    const std::optional<HelperFrame> helper = f.frame_helper != 0 ? std::optional<HelperFrame>(std::in_place, f) : std::nullopt;
+    if (!f.saves_si_di || naked || saves_all || helper) kept = 0;
     std::vector<Reg> also_kept;
     for (const Reg r : {AX, CX, DX, BX, ES, SI, DI}) {
         if (r == static_cast<Reg>(f.gives_low) || r == static_cast<Reg>(f.gives_high)) {
@@ -1567,15 +1569,17 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         if (naked || saves_all || (f.keeps & bit(r)) == 0 || (kept & bit(r)) != 0) continue;
         if (std::ranges::any_of(code, [&](const Ins& ins) { return std::ranges::count(effects_of(ins).writes, r) != 0; })) also_kept.push_back(r);
     }
-    const bool windows = f.windows_entry && f.far_code && !naked && !saves_all, sets_ds = !windows && !naked && !saves_all && f.ds_from != Function::DsFrom::Nothing,
-               marked = f.marked && f.far_code && !windows && !naked && !saves_all, keeps_ds = windows || ((f.load_ds || sets_ds) && !naked && !saves_all);
+    const bool windows = f.windows_entry && f.far_code && !naked && !saves_all && !helper, sets_ds = !windows && !naked && !saves_all && f.ds_from != Function::DsFrom::Nothing,
+               marked = f.marked && f.far_code && !windows && !naked && !saves_all && !helper, keeps_ds = windows || ((f.load_ds || sets_ds) && !naked && !saves_all);
     const bool ds_first = windows || (keeps_ds && f.stack_check != 0);   // DS is pushed above the variables
+    const std::int32_t above = helper ? HelperFrame::above_variables(f) : ds_first || interrupt ? 2 : 0;
     const int to_parameters = interrupt ? 0 : (f.far_code ? 6 : 4) + (saves_all ? 18 : 0);
     // the locals' places, downwards: those whose address nobody has, then the small ones first, and of one size the one that is used more
     std::vector<std::int32_t> places(locals.size(), 0);
     std::vector<std::size_t> in_frame;
-    std::int32_t room = f.spare_words > 0 ? 2 : 0;
-    bool frame = saves_all || keeps_ds || marked || f.keeps_frame || f.loses_sp || f.moves_stack || f.spare_words > 0;
+    const int spare_words = helper ? 0 : f.spare_words;
+    std::int32_t room = spare_words > 0 ? 2 : 0;
+    bool frame = helper || saves_all || keeps_ds || marked || f.keeps_frame || f.loses_sp || f.moves_stack || spare_words > 0;
     std::vector<std::size_t> arriving;   // in registers
     for (std::size_t i = 0; i < locals.size(); ++i) {
         if (locals[i].passed >= 0) {
@@ -1599,10 +1603,10 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         const int size = std::max(locals[i].size, locals[i].room);
         room += size;
         if (size > 1) room += room & 1;
-        places[i] = -room - (ds_first || interrupt ? 2 : 0);
+        places[i] = -room - above;
     }
     room += room & 1;
-    if (f.spare_words > 1) room += 2 * (f.spare_words - 1);
+    if (spare_words > 1) room += 2 * (spare_words - 1);
     if (!frame) room = 0;
     // below them what arrived in registers, pushed from the last parameter to the first
     std::vector<Reg> pushes;
@@ -1622,6 +1626,8 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     });
     const std::size_t leave = f.processor >= 1 ? 1 : moves_sp ? 3 : 1;
     const std::size_t saved = ((kept & bit(SI)) ? 1u : 0u) + ((kept & bit(DI)) ? 1u : 0u) + also_kept.size();
+    // (inline assembly may leave something on the stack, which `leave` frees in other functions)
+    const bool sets_sp_back = helper && (f.loses_sp || std::ranges::any_of(code, [](const Ins& ins) { return ins.code != nullptr; }));
     const bool finds_sp = f.loses_sp && (saved > 0 || (keeps_ds && !ds_first));   // what is popped is found by BP
     // (bytes that need no more said about them)
     const auto plain = [](std::vector<Ins>& out, std::initializer_list<int> bytes) {
@@ -1632,6 +1638,11 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     };
     const auto after = [&](std::vector<Ins>& out, const Ins& ret) {
         if (naked) return;
+        if (helper) {
+            if (sets_sp_back) out.push_back(helper->stack_back(room));
+            out.push_back(HelperFrame::way_out());
+            return;
+        }
         if (saves_all) {
             constexpr std::int32_t kSavedAx = 18, kSavedDx = 14;
             if (!interrupt && f.result != Type::Void && !is_float(f.result)) {
@@ -1679,11 +1690,11 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     };
     // a long way out is there once, at the function's end; one of 3 bytes and less everywhere it is needed
     constexpr std::size_t kOnlyOne = 100;
-    const std::size_t way_out = naked || saves_all ? kOnlyOne : (windows ? 7u : ds_first ? 6u : (keeps_ds ? 1u : 0u) + (frame ? leave : 0u) + 1u) + saved + (f.pops ? 2u : 0u) + (finds_sp ? 3u : 0u) + (marked ? 1u : 0u);
+    const std::size_t way_out = naked || saves_all ? kOnlyOne : helper ? (sets_sp_back ? 5u : 1u) : (windows ? 7u : ds_first ? 6u : (keeps_ds ? 1u : 0u) + (frame ? leave : 0u) + 1u) + saved + (f.pops ? 2u : 0u) + (finds_sp ? 3u : 0u) + (marked ? 1u : 0u);
     if (!f.favour_size) share_tails(body);
     // (what is popped before `leave` must be where SP is, and `mov sp,bp` would free what _alloca gave)
     const bool only_mark = room != 0 || pushed != 0 || keeps_ds;
-    clean_stack(code, only_mark, frame && !kept && also_kept.empty() && (!keeps_ds || ds_first) && (only_mark || !f.moves_stack));
+    clean_stack(code, only_mark, frame && !helper && !kept && also_kept.empty() && (!keeps_ds || ds_first) && (only_mark || !f.moves_stack));
     skip_to_end(body);
     if (f.favour_size && way_out <= 3) return_at_once(code, true);
     share_tails(body);
@@ -1714,6 +1725,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     } else if (sets_ds && f.ds_from == Function::DsFrom::Stack) out.push_back(make(Mop::Mov, 2, in(AX), in(SS)));
     else if (sets_ds) out.push_back(make(Mop::Mov, 2, in(AX), segment_of(f.data_segment)));
     if (windows || marked) out.push_back(make(Mop::Inc, 2, in(BP)));
+    if (helper) out.push_back(helper->way_in(room));
     const auto load_ds = [&] {
         if (!sets_ds) out.push_back(make(Mop::Mov, 2, in(AX), segment_of(f.data_segment)));
         out.push_back(make(Mop::Mov, 2, in(DS), in(AX)));
@@ -1726,7 +1738,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         if (f.load_ds && pushes.empty()) load_ds();
         if (interrupt) plain(out, {0xFC});   // cld
         if (room && (!f.stack_check || interrupt)) out.push_back(make(Mop::Sub, 2, in(SP), immediate(room)));
-    } else if (naked) {
+    } else if (naked || helper) {
     } else if (frame) {
         if (room && !windows && !f.stack_check && f.processor >= 1) out.push_back(make(Mop::Enter, 2, immediate(room)));
         else {
@@ -1743,7 +1755,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
         out.push_back(make(Mop::Push, 2, in(DS)));
         load_ds();
     }
-    if (f.stack_check && !naked && !interrupt) {
+    if (f.stack_check && !naked && !interrupt && !helper) {
         const Operand size = in(f.check_by_cx ? CX : AX);
         if (room == 0 && !f.check_by_cx) out.push_back(make(Mop::Xor, 2, size, size));
         else out.push_back(make(Mop::Mov, 2, size, immediate(room)));

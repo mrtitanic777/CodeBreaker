@@ -174,7 +174,9 @@ In 16 bits `cl` assembles `.asm` files as that of 1.52c does, with [our own asse
 
 ### Switches with a meaning of their own
 
-**Our own:** `/Oh` makes the shortest code, also where Microsoft's is longer. `/NF` makes objects for a module build ([below](#module-builds)). `/NC` names the class of the code segment.
+**Our own:** `/Oh` makes the shortest code, also where Microsoft's is longer. `/NF` makes objects for a module build ([below](#module-builds)). `/NC` names the class of the code segment. `/NH` names a routine that makes every function's frame, as some programs of Windows 1.0 have it:
+the function begins with a near call of the routine and two bytes, the words of its variables and of the arguments to take off. It ends in a near return, and the routine does the rest. Refused with it are functions that set DS,
+have registers of their own (`_fastcall`, `_saveregs`, `_interrupt`), call `_alloca` or are `_naked`, and more than 255 words of either.
 
 **Listings.** `/Fa` writes the code as an assembler's source, `/Fc` with its bytes and the source's lines, `/Fl` with its bytes; in 32 bits `/FA`, `/FAc`, `/FAs` and `/FAcs` choose the form and `/Fa` the name. In 16 bits `/Fs` writes the source with numbered lines, messages, and the names and places of variables. The form is that of 1.52c in 16 bits and of 2.0 in 32. The object file is the same with and without a listing. MASM 6 assembles the `/Fa` file; it may choose a shorter form of an instruction.
 
