@@ -45,6 +45,6 @@ Notes:
 ## How a library is loaded
 
 `DynLib::load_beside_exe("unicorn.dll")` looks in, in order: the executable's directory, its `third_party/bin`
-subfolder, the directory in the `CB_THIRD_PARTY_BIN` environment variable, and this folder's `bin/` (compiled in,
-so a test run from the build tree works). A missing DLL is a `NotFoundError` that lists the places searched; a
+subfolder, and the directory in the `CB_THIRD_PARTY_BIN` environment variable. The build copies this folder's DLLs
+beside each program that loads them. A missing DLL is a `NotFoundError` that lists the places searched; a
 DLL older than the API table in `core/<name>_api.hpp` fails at load with the name of the missing function.

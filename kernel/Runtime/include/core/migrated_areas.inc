@@ -65,7 +65,7 @@ inline const MigratedArea kMigratedAreas[] = {
 // Where a test's file that is not here belongs: in the component whose copy of it is kept outside the repository
 // (tools/tests/kept_outside.txt names it, or files in it when it is a folder), otherwise in the area's first component.
 std::filesystem::path missing_area_path(std::string_view relative) {
-    const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
+    const std::filesystem::path repository = testing::repository();
     const std::size_t cut = relative.find_first_of("/\\");
     const std::string_view head = relative.substr(0, cut);
     const std::string_view rest = cut == std::string_view::npos ? std::string_view() : relative.substr(cut + 1);
@@ -82,11 +82,11 @@ std::filesystem::path missing_area_path(std::string_view relative) {
             return repository / in_repository;
         if (home.empty()) home = repository / in_repository;
     }
-    return home.empty() ? std::filesystem::path(CB_SOURCE_DIR) / fs::from_text(relative) : home;
+    return home.empty() ? testing::repository() / "src" / fs::from_text(relative) : home;
 }
 
 inline std::filesystem::path migrated_area_path(std::string_view relative) {
-    const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
+    const std::filesystem::path repository = testing::repository();
     const std::size_t cut = relative.find_first_of("/\\");
     const std::string_view head = relative.substr(0, cut);
     const std::string_view rest = cut == std::string_view::npos ? std::string_view() : relative.substr(cut + 1);
@@ -109,7 +109,7 @@ inline std::filesystem::path migrated_area_path(std::string_view relative) {
 
 // The old src/-relative name of a file now in a component ("decompile/x86.cpp" for subsystems/Decompiler/src/x86.cpp).
 std::string migrated_area_relative(const std::filesystem::path& file) {
-    const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
+    const std::filesystem::path repository = testing::repository();
     std::error_code ec;
     return migrated_name(std::filesystem::relative(file, repository, ec).generic_string());
 }
@@ -131,7 +131,7 @@ std::string migrated_name(const std::string& rel) {
 }
 
 std::vector<std::filesystem::path> migrated_source_roots() {
-    const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();
+    const std::filesystem::path repository = testing::repository();
     std::vector<std::filesystem::path> out;
     for (const char* folder : {"drivers/Formats", "drivers/Formats.Windows", "drivers/Formats.Archives", "drivers/Formats.Xbox", "drivers/Formats.Consoles", "drivers/Formats.Media", "drivers/Formats.Platforms", "kernel/Core.Base", "kernel/Core.Assembler", "kernel/Core.BuildTools", "kernel/Core.Cache", "kernel/Core.Decompiler", "kernel/Core.Jobs", "kernel/Core.Knowledge", "kernel/Core.KnowledgeBase", "kernel/Core.Store", "kernel/Runtime", "sdk/CodeBreaker.Sdk", "shells/CodeBreaker.App", "subsystems/Analysis", "subsystems/Build", "subsystems/Compare", "subsystems/Decompiler", "subsystems/Decompiler.Arm", "subsystems/Decompiler.Mips", "subsystems/Decompiler.PowerPC", "subsystems/Decompiler.Retro", "subsystems/DotNet", "subsystems/Emulator", "subsystems/Engine", "subsystems/Invert", "subsystems/Java", "subsystems/Language", "subsystems/Language.Go", "subsystems/Language.Rust", "subsystems/Language.CSharp", "subsystems/Language.Python", "subsystems/Language.Java", "subsystems/Language.L2", "subsystems/Port", "subsystems/Recompile", "subsystems/Source", "subsystems/Symbols", "subsystems/Symbols.Naming", "subsystems/Toolchain", "subsystems/Verify", "subsystems/Verify.Translate", "subsystems/Verify.Coverage", "subsystems/Verify.Exact", "subsystems/Xbox360", "subsystems/Xna"})
         for (const char* side : {"include", "src", "tests"})

@@ -12,6 +12,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   over the same value counts now, unless the function read it first.
 - **CodeBreaker deletes its temporary files** (2026-12-30). What a build or a check wrote to `codebreaker` in the folder for temporary files stayed there for good, millions of files after
   some weeks. It goes now when the program ends, and what a killed program left goes when the next one starts. `CB_BUILD_FILES=1` keeps it, to look at.
+- **The programs no longer name the folder they were built in** (2026-12-30). An error report still says which source file it comes from, as `kernel/Runtime/src/fs.cpp`,
+  without the path on the computer that made the download.
 - **The C of a 32-bit Windows program has names, tables and types where it had addresses** (2026-12-30). A function nothing names is called after what it does (`msg_CannotOpenFile`,
   `print_format`, `do_CreateFile_ReadFile`, `WinMain_part2`) and no longer `sub_4019CB`; a comment over it says the name is made up, from what, and where the function is. This needs no
   symbols, SDK or DDK. Variables have names, texts stand where they are used, parameters have Windows' types (`HWND hWnd`), and the program's tables are in a new file, `<program>_data.c`.
