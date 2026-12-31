@@ -1429,6 +1429,16 @@ class PrintL2 : public PrintC {
       a = a->getDef()->getIn(0);
     return a;
   }
+  // The value a LOAD or STORE moves, given it or the operation that makes the address only it uses; null for any other.
+  static const HighVariable* movedHigh(const PcodeOp* op) {
+    while (op != nullptr && (op->code() == CPUI_CAST || op->code() == CPUI_SEGMENTOP)) {
+      const Varnode* a = op->getOut();
+      op = a->loneDescend();
+      if (op != nullptr && op->code() == CPUI_STORE && op->getIn(1) != a) return nullptr;   // (the address itself is what is stored)
+    }
+    const Varnode* v = op == nullptr ? nullptr : op->code() == CPUI_LOAD ? op->getOut() : op->code() == CPUI_STORE ? op->getIn(2) : nullptr;
+    return v != nullptr ? highOf(v) : nullptr;
+  }
   static const Datatype* castType(const Tree& t) { return t.ct != nullptr ? t.ct : t.op->getOut()->getHighTypeDefFacing(); }
   // The segment of a near pointer that is only cast (`(char *)a1`, read through); "" for any other value, and where the address is written whole, MK_FP(s, o).
   std::string castSegment(const Tree& t) const {
@@ -1486,10 +1496,12 @@ class PrintL2 : public PrintC {
     return "{\"kind\":\"ptr\",\"space\":\"far\",\"to\":" + type(to) + "}";
   }
   // The same as the near pointer it is where only its offset is written, however wide the core has it.
-  std::string nearPointer(const Datatype* at, const std::string& seg) {
+  // `value`: what is read or written through it (null: neither). A four-byte pointer among those is a 32-bit offset where that value is one (KRNL386 keeps
+  // its heap's in the stack), and a far one else (USER's 4:0B40).
+  std::string nearPointer(const Datatype* at, const std::string& seg, const HighVariable* value = nullptr) {
     const Datatype* to = static_cast<const TypePointer*>(at)->getPtrTo();
     if (at->getSize() != 4 || (to != nullptr && to->getMetatype() == TYPE_CODE)) return l2Type(const_cast<Datatype*>(at), flat_, 0, false, seg);
-    return "{\"kind\":\"ptr\",\"space\":\"near\",\"to\":" + l2Type(const_cast<Datatype*>(to), flat_, 1) + ",\"seg\":" + seg + "}";
+    return "{\"kind\":\"ptr\",\"space\":\"near\",\"to\":" + l2Type(const_cast<Datatype*>(to), flat_, 1, value != nullptr && near32_->is(value)) + ",\"seg\":" + seg + "}";
   }
   std::string optype(const Tree& t) {
     if (t.op != nullptr && t.op->code() == CPUI_SEGMENTOP && !flat_) {   // (printed whole, MK_FP(segment, offset): a far pointer, however wide the core has it)
@@ -1632,11 +1644,11 @@ class PrintL2 : public PrintC {
           // `(int2 *)MK_FP(s, o)`, or the cast of the offset alone, `(int2 *)0x298`: near, in the segment of the address
           const bool whole = t.kids.back()->tok != nullptr && t.kids.back()->tok->print1 == "(" && t.kids.back()->op == t.op;
           const std::string seg = segmentText(t.op->getIn(1));
-          return "{\"node\":\"Cast\",\"type\":" + (whole ? farPointer(t.ct) : nearPointer(t.ct, seg.empty() ? "\"unknown\"" : seg)) +
+          return "{\"node\":\"Cast\",\"type\":" + (whole ? farPointer(t.ct) : nearPointer(t.ct, seg.empty() ? "\"unknown\"" : seg, movedHigh(t.op))) +
                  ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";
         }
         if (const std::string seg = castSegment(t); !seg.empty())
-          return "{\"node\":\"Cast\",\"type\":" + nearPointer(castType(t), seg) + ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";
+          return "{\"node\":\"Cast\",\"type\":" + nearPointer(castType(t), seg, movedHigh(t.op)) + ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";
         return "{\"node\":\"Cast\"" + conv + ",\"type\":" + type(t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing(), t.op != nullptr && t.op->getOut() != nullptr ? highOf(t.op->getOut()) : nullptr) +
                ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";      // a cast: (type) x
       }
