@@ -1343,6 +1343,17 @@ class PrintL2 : public PrintC {
     if (enteredSegment(s, "SS")) return near("\"ss\"");
     return head + "\"far\"}";
   }
+  // The type of the value a LOAD or STORE moves: what its address points to. (The operator that stands for it may be the pointer's own
+  // operation, `p->f` or `a[i]`: that one's result is the address.)
+  std::string movedType(const Tree& t) {
+    const PcodeOp* op = t.access;
+    const Varnode* v = op->code() == CPUI_LOAD ? op->getOut() : op->getIn(2);
+    const Datatype* at = op->getIn(1)->getHighTypeReadFacing(op);
+    const Datatype* to = at->getMetatype() == TYPE_PTR ? static_cast<const TypePointer*>(at)->getPtrTo() : nullptr;
+    if (to == nullptr || to->getSize() != v->getSize() || to->getMetatype() == TYPE_CODE)
+      to = op->code() == CPUI_LOAD ? v->getHighTypeDefFacing() : v->getHighTypeReadFacing(op);
+    return ",\"type\":" + type(to, highOf(v));
+  }
   std::string optype(const Tree& t) {
     const Varnode* out = (t.op != nullptr) ? t.op->getOut() : nullptr;
     return (out != nullptr && out->getHigh() != nullptr) ? ",\"type\":" + type(out->getHighTypeDefFacing(), out->getHigh()) : "";
@@ -1442,13 +1453,13 @@ class PrintL2 : public PrintC {
       if (p == "." || p == "->") {
         std::string field = t.kids.size() > 1 ? t.kids[1]->name : "";
         std::string obj = p == "->" ? "{\"node\":\"Unary\",\"op\":\"*\",\"x\":" + kid(0) + "}" : kid(0);
-        return "{\"node\":\"Select\"" + accessed(t) + pieceType(t, field) + ",\"obj\":" + obj + ",\"sym\":" + sym("field", field) + "}";
+        return "{\"node\":\"Select\"" + accessed(t) + (t.access != nullptr ? movedType(t) : pieceType(t, field)) + ",\"obj\":" + obj + ",\"sym\":" + sym("field", field) + "}";
       }
       return "{\"node\":\"Binary\"" + optype(t) + ",\"op\":" + jsonText(p) + ",\"left\":" + taken(0) +
              ",\"right\":" + taken(1) + "}";
     }
     case OpToken::unary_prefix:
-      return "{\"node\":\"Unary\"" + accessed(t) + optype(t) + ",\"op\":" + jsonText(k.print1) + ",\"x\":" + taken(0) + "}";
+      return "{\"node\":\"Unary\"" + accessed(t) + (t.access != nullptr && t.access->code() == CPUI_STORE ? movedType(t) : optype(t)) + ",\"op\":" + jsonText(k.print1) + ",\"x\":" + taken(0) + "}";
     case OpToken::postsurround:
       if (k.print1 == "(") {                                  // a call: the function, then its arguments
         std::vector<std::string> a;
@@ -1458,7 +1469,7 @@ class PrintL2 : public PrintC {
         return "{\"node\":\"Call\"" + optype(t) + ",\"target\":" + kid(0) + ",\"args\":[" + list + "]}";
       }
       if (k.print1 == "[")
-        return "{\"node\":\"Index\"" + accessed(t) + optype(t) + ",\"arr\":" + kid(0) + ",\"index\":" + kid(1) + "}";
+        return "{\"node\":\"Index\"" + accessed(t) + (t.access != nullptr ? movedType(t) : optype(t)) + ",\"arr\":" + kid(0) + ",\"index\":" + kid(1) + "}";
       break;
     case OpToken::presurround:
       if (k.print1 == "(" && !t.kids.empty() && (t.ct != nullptr || (t.op != nullptr && t.op->getOut() != nullptr))) {
