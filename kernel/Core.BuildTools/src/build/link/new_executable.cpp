@@ -480,7 +480,7 @@ private:
         const std::uint32_t entries_at = here();
         std::size_t moveable = 0;
         append(out, entries_.write([&](std::size_t i) { return is_moveable(i); }, [&](std::size_t i) { return static_cast<std::uint32_t>(p_.number(i)); }, moveable));
-        if (!plan_.is_like_link) put(out, 0, 1);            // (one zero ends the table; x86link writes two)
+        if (!plan_.is_like_link) put(out, 0, 1);            // (one zero ends the table; wlink writes two)
         const std::uint32_t entries_size = here() - entries_at;
 
         const std::size_t others_at = out.size();

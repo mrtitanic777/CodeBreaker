@@ -103,7 +103,7 @@ private:
     void add(std::optional<Part> part, std::string name, std::uint32_t flags, Bytes bytes) {
         using namespace section_flags;
         const std::uint32_t at = next_address();
-        // (x86link gives the resources with what fills up their section)
+        // (wlink gives the resources with what fills up their section)
         const auto size = static_cast<std::uint32_t>(bytes.size());
         if (part) parts_[index(*part)] = {at, part == Part::Resources && !is_like_link_ ? up_to(size, unit()) : size};
         sections_.push_back({.name = std::move(name), .address = at, .size = is_like_link_ ? size : 0, .flags = kData | kReadable | flags, .bytes = std::move(bytes)});
@@ -188,7 +188,7 @@ private:
             put(out, 0, 4);
             std::size_t end = i;
             while (end < relocated_.size() && relocated_[end] / kPage == page) ++end;
-            // (x86link has them in lots of 256, the last lot first)
+            // (wlink has them in lots of 256, the last lot first)
             for (std::size_t to = end; to > i;) {
                 const std::size_t from = is_like_link_ ? i : i + (to - i - 1) / kLot * kLot;
                 for (std::size_t k = from; k < to; ++k) put(out, kWhole32 | relocated_[k] % kPage, 2);

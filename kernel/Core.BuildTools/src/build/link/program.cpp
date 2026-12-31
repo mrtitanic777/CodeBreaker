@@ -419,7 +419,7 @@ void Program::make_commons() {
     if (all.empty()) return;
     const bool is_like_link = plan_.is_like_link;
     if (is_like_link) std::ranges::stable_sort(all, {}, [](const auto& c) { return place_in_table_of_link(c.first->name); });
-    // (x86link gives each its own four bytes, LINK what an even size needs)
+    // (wlink gives each its own four bytes, LINK what an even size needs)
     const auto next_place = [&](std::uint32_t used, std::uint32_t size) { return up_to(used, !is_like_link ? 4 : size % 2 == 0 ? 2 : 1); };
     constexpr std::uint32_t kMost = 0x10000;
     commons_ = modules_.size();
@@ -550,7 +550,7 @@ void Program::put_in_order() {
 
 // Makes the segments of the loader: a group is one, and code that may be packed goes together as far as it fits.
 void Program::load() {
-    // (What the directives say of `type data` goes for the code and the reverse: x86link has it so, and who writes directives for it counts on it.)
+    // (What the directives say of `type data` goes for the code and the reverse: wlink has it so, and who writes directives for it counts on it.)
     using By = SegmentRule::By;
     for (CombinedSegment& s : segments_)
         for (const By by : {By::Type, By::Class, By::Name})
@@ -571,7 +571,7 @@ void Program::load() {
         if (const auto s = std::ranges::find_if(segments_, is_stack); s != segments_.end()) s->size = stack_size_;
         return load_for_dos();
     }
-    const bool has_own_page = is_flat() && !plan_.is_like_link && has_dos_order();      // (what has no first value: x86link gives it one then)
+    const bool has_own_page = is_flat() && !plan_.is_like_link && has_dos_order();      // (what has no first value: wlink gives it one then)
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         CombinedSegment& s = segments_[i];
         const CombinedSegment* const before = i == 0 ? nullptr : &segments_[i - 1];

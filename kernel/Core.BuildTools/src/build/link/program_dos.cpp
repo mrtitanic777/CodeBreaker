@@ -37,7 +37,7 @@ void Program::load_for_dos() {
     constexpr std::uint32_t kMost = 0x10000, kUsualLimit = 0xFFFF;
     const bool is_raw = plan_.format == Format::RawBinary;
     std::uint32_t next = first_address_ = is_raw ? plan_.base.value_or(0) : 0;
-    std::uint32_t together = 0;             // the size of what may go together without a group, as x86link counts it
+    std::uint32_t together = 0;             // the size of what may go together without a group, as wlink counts it
     const CombinedSegment* first = nullptr; // of the loaded segment
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         CombinedSegment& s = segments_[i];

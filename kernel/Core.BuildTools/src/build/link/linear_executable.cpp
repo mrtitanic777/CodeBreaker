@@ -175,7 +175,7 @@ private:
         put_flag(t.is_io_privileged.value_or(false), kPrivileged);
         return v;
     }
-    // (x86link loads all at once that nobody said anything about)
+    // (wlink loads all at once that nobody said anything about)
     bool is_preloaded(std::size_t i) const { return p_.loaded()[i].traits.is_preloaded.value_or(!is_like_link_); }
     // Four letters: of the section, or else of the class.
     std::string name_of(std::size_t i) const {

@@ -257,7 +257,7 @@ CB_TEST("front_code_view_packing.lines_of_several_files", [] {
         CB_CHECK_EQ(cb::build::tools::compile_c(bits, compile, path).exit_code, 0);
         const auto linked = cb::build::tools::link_c(bits, link, path);
         CB_CHECK_EQ(linked.exit_code == 0 ? std::string() : linked.out, std::string());
-        // (LINK numbers the modules from the last to the first, x86link the other way round)
+        // (LINK numbers the modules from the last to the first, wlink the other way round)
         std::vector<std::string> all;
         for (const std::string& l : Information(cb::fs::read_text(path / "a.exe")).parts(kLines)) all.push_back(files_and_lines(l) + "\n");
         std::ranges::sort(all);
