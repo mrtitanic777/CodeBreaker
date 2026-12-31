@@ -1121,8 +1121,6 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     source_form::Input in;
     in.build_folder = c.folder;
     in.module = b.name;
-    in.own_front = own_front::wanted();
-    in.own_resources = in.own_front || !period_link::is_chosen();
     const std::string linked = fs::read_text(c.folder / "m.lnk");
     for (std::string_view line : text::lines(linked)) in.link_lines.emplace_back(line);
     in.made = [&c](const stdfs::path& object) { return c.builder().made(object); };
@@ -1176,8 +1174,6 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)
     {
         source_form::RecoveryInput r;
-        r.own_front = in.own_front;
-        r.own_resources = in.own_resources;
         r.module = b.name;
         const Bytes original = fs::read_file(c.path);
         r.size = original.size();

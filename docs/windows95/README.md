@@ -115,7 +115,7 @@ A 16-bit module build writes `<build folder>/source`:
 - one C file per function rebuilt from C (`s<segment>/<name>.c`);
 - the other functions as assembly pieces in `asm/`, each with its reason;
 - `data.c`, one `m.h`, the `.def`, the public header, the resources and the original's DOS stub;
-- `m.lnk` and a `makefile` with no absolute path: for OpenWatcom's `wmake`, or for `codebreaker nmake` where CodeBreaker's own compiler built the module;
+- `m.lnk` and a `makefile` with no absolute path, for `codebreaker nmake`;
 - `RECOVERY.md`: what is C, what is assembly and why, and where every name came from.
 
 `--check-source` linked an image identical to the build's for all 15 MINI.CAB modules (2026-11-28). KRNL386's delivered file also

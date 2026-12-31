@@ -169,8 +169,8 @@ CB_TEST("build.source_form.written_folder", [] {
     std::map<std::filesystem::path, build::functions::MadeObject> made;
     made[b / "data.obj"] = {"wcc", {"-zq", "-nc=XCODE"}, "data.c", "#include \"m.h\"\n\nchar codebreaker_data_segment = 1;\n", b};
     made[b / "s03/f0000.obj"] = {"wcc", {"-zq", "-nt=CODE3"}, "f0000.c", "#include \"m.h\"\n\nint sub_3_0488(void)\n{\n  return KERNEL_18(1);\n}\n", b / "s03"};
-    made[b / "s03/f0001.obj"] = {"wcc", {"-zq", "-nt=CODE3"}, "f0001.c", "#include \"m.h\"\n\nint WEP(void)\n{\n  return sub_3_0488();\n}\n", b / "s03", true};
-    made[b / "asm/frame03_01.obj"] = {"wasm", {"-q", "-zcm"}, "asm/frame03_01.asm", "        extrn _KERNEL_18:far\nend\n", b};
+    made[b / "s03/f0001.obj"] = {"wcc", {"-zq", "-nt=CODE3"}, "f0001.c", "#include \"m.h\"\n\nint WEP(void)\n{\n  return sub_3_0488();\n}\n", b / "s03"};
+    made[b / "asm/frame03_01.obj"] = {"own-asm16", {}, "asm/frame03_01.asm", "        extrn _KERNEL_18:far\nend\n", b};
     sf::Input in;
     in.build_folder = b;
     in.module = "ver.dll";
@@ -195,23 +195,23 @@ CB_TEST("build.source_form.written_folder", [] {
     CB_CHECK(sf_has(fs::read_text(s / "m.h"), "__stdcall GlobalLock();"));
     CB_CHECK(std::filesystem::is_regular_file(s / "stub.exe"));
     const std::string link = fs::read_text(s / "m.lnk");
-    CB_CHECK(!sf_has(link, "libpath"));   // (the makefile gives it, under %WATCOM%)
+    CB_CHECK(!sf_has(link, "libpath"));   // (no path in it is absolute, and nothing is taken from a library)
     CB_CHECK(sf_has(link, "file s03/ReadHeader.obj"));
     CB_CHECK(sf_has(link, "import _GlobalLock KERNEL.18"));
     CB_CHECK(sf_has(link, "option start='_ReadHeader'"));
     const std::string mk = fs::read_text(s / "makefile");
-    CB_CHECK(sf_has(mk, "codebreaker link libpath $(%WATCOM)\\lib286\\win @m.lnk"));
-    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nt=CODE3 -i=. -fo=s03\\ReadHeader.obj s03\\ReadHeader.c"));
-    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 --own-front -zq -nt=CODE3 -i=. -fo=s03\\WEP.obj s03\\WEP.c"));   // (by which compiler it was made)
-    CB_CHECK(sf_has(mk, "wasm -q -zcm -fo=asm\\frame03_01.obj asm\\frame03_01.asm"));
-    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nc=XCODE -fo=data.obj data.c"));
+    CB_CHECK(sf_has(mk, "codebreaker link @m.lnk"));
+    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 --own-front -zq -nt=CODE3 -i=. -fo=s03\\ReadHeader.obj s03\\ReadHeader.c"));
+    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 --own-front -zq -nt=CODE3 -i=. -fo=s03\\WEP.obj s03\\WEP.c"));
+    CB_CHECK(sf_has(mk, "codebreaker assemble --target i86 -o asm\\frame03_01.obj asm\\frame03_01.asm"));
+    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 --own-front -zq -nc=XCODE -fo=data.obj data.c"));
     CB_CHECK(!sf_has(mk, "C:/") && !sf_has(mk, "C:\\"));
 });
 
-// A module our own compiler built is made by our own nmake: no OpenWatcom in it.
+// The makefile is for our own nmake.
 CB_TEST("build.source_form.makefile_for_our_nmake", [] {
     const std::vector<sf::Rule> rules = {{"s03\\WEP.obj", {"s03\\WEP.c", "m.h"}, "codebreaker compile --target i86 --own-front -fo=s03\\WEP.obj s03\\WEP.c"}, {"data.obj", {"data.c"}, "codebreaker compile --target i86 --own-front -fo=data.obj data.c"}};
-    const std::string mk = sf::makefile("ver.dll", rules, "lib286\\win", true);
+    const std::string mk = sf::makefile("ver.dll", rules);
     CB_CHECK(sf_has(mk, "objects = \\\n    s03\\WEP.obj \\\n    data.obj\n\nm.dll: $(objects) m.lnk\n    codebreaker link @m.lnk\n"));
     CB_CHECK(sf_has(mk, "\ns03\\WEP.obj: s03\\WEP.c m.h\n    codebreaker compile"));
     CB_CHECK(!sf_has(mk, "WATCOM") && !sf_has(mk, "wmake") && !sf_has(mk, "&"));

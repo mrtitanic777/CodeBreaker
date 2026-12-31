@@ -9,7 +9,6 @@
 #include "base/cache.hpp"
 #include "build/module_internal.hpp"
 #include "build/module_microsoft.hpp"
-#include "build/own_front.hpp"
 #include "build/source_form.hpp"
 #include "build/working_folder.hpp"
 #include "core/env.hpp"
@@ -198,9 +197,8 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     if (options.check_source && b.source_form) {   // (the image as the link wrote it: m.dll, before the whole file is made)
         source_form::SourceForm form;
         form.folder = *b.source_form;
-        form.own_front = own_front::wanted();
-        say(log, std::format("{}: making its source form with {}", b.name, form.own_front ? "nmake" : "wmake"));
-        b.source_check = source_form::check(form, s.open_watcom, folder / "source_check", folder / "m.dll");
+        say(log, std::format("{}: making its source form with nmake", b.name));
+        b.source_check = source_form::check(form, folder / "source_check", folder / "m.dll");
     }
     if (m16) b.calls = calls_beside(b, *m16);
     check(b);
