@@ -994,6 +994,46 @@ CB_TEST("verify.isolated16.an_input_as_a_verdict_names_it", [] {
     CB_CHECK_EQ(gate_input_text(v), "varied 7, args 10 20 ffff 4");
 });
 
+// A number that happens to be a place among the function's own arguments is a number: what lies there is compared only where the original takes the address of one.
+CB_TEST("verify.isolated16.a_number_that_is_a_place_among_the_arguments_is_a_number", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, const Bytes& first, const Bytes& place) {
+        // enter 0, 0 / first / push the place / push 5 / call takes / leave / retf 4 ... takes: ret 4
+        Bytes code{0xC8, 0, 0, 0};
+        code.insert(code.end(), first.begin(), first.end());
+        code.insert(code.end(), place.begin(), place.end());
+        code.insert(code.end(), {0x6A, 5, 0xE8});
+        const std::uint8_t to = static_cast<std::uint8_t>(0x30 - (code.size() + 2));
+        code.insert(code.end(), {to, 0, 0xC9, 0xCA, 4, 0});
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        const Bytes takes{0xC2, 4, 0};
+        std::copy(takes.begin(), takes.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + 0x30));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _hands\n0004:0000016a  _takes\n");
+        return file;
+    };
+    const auto judge = [&](const sfs::path& original, const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        options.tables->funcs.insert_or_assign("hands", IsolatedTables::Function{4, true});
+        options.tables->funcs.insert_or_assign("takes", IsolatedTables::Function{4, false});
+        options.tables->place["hands"] = {4, 0x13A};
+        options.tables->place["takes"] = {4, 0x16A};
+        return gate.check(original, ours.parent_path(), {"hands"}, options).at(0).verdict;
+    };
+    const Bytes set{0xC7, 0x46, 0x06, 1, 0};                                     // mov word [bp+6], 1
+    const Bytes number{0x68, 0xE0, 0xFF}, address{0x8D, 0x46, 0x06, 0x50};       // push FFE0h; lea ax, [bp+6] / push ax
+    CB_CHECK(judge(module_of("number", {}, number), module_of("number_set", set, number)) == store::Verdict::Equivalent);
+    CB_CHECK(judge(module_of("address", {}, address), module_of("address_set", set, address)) == store::Verdict::Divergent);
+});
+
 // A loop of ours with no end, or one that only takes longer than a run may: the first passed, its run cut off with nothing done differently (SETUPX's 25:0838, where
 // Setup of Windows 95 hung).
 CB_TEST("verify.isolated16.a_loop_with_no_end_is_not_the_same", [] {

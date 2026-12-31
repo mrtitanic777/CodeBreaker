@@ -986,6 +986,29 @@ CB_TEST("decompile.decompiler.a_32_bit_offset_kept_through_a_near_pointer_is_one
     CB_CHECK(!dt_has(tree, R"("space":"near","to":{"kind":"ptr","space":"far")"));
 });
 
+// A read says nothing of the other pointers a variable it goes through has held (NETDI's 13:1186).
+CB_TEST("decompile.decompiler.a_pointer_into_the_stack_kept_where_another_was_is_one_still", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // si walks a buffer of the frame, `mov al, ss:[si] / inc si`, and is kept in [bp-2] before and after; [bp-2] then walks the caller's text, `mov al, [bx]`
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x14, 0x56, 0x8D, 0x76, 0xEC, 0x89, 0x76, 0xFE, 0x8D, 0x46, 0xFE, 0x50, 0xE8, 0x00, 0x10, 0x36, 0x8A,
+                             0x04, 0x46, 0x0A, 0xC0, 0x75, 0xF8, 0x89, 0x76, 0xFE, 0x8D, 0x46, 0xFE, 0x50, 0xE8, 0xF0, 0x0F, 0x8B, 0x5E, 0x06, 0x89, 0x5E, 0xFE,
+                             0x8B, 0x5E, 0xFE, 0x8A, 0x07, 0xFF, 0x46, 0xFE, 0x0A, 0xC0, 0x75, 0xF4, 0x8B, 0xC6, 0x2B, 0x46, 0xFE, 0x5E, 0x8B, 0xE5, 0x5D, 0xCB};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t42\nF\t10000000\tasks\t6\t__cdecl16far\t2\n");
+    const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
+    CB_CHECK(r.notes.at("asks").l2 != nullptr);
+    const string tree = cb::translate::l2::to_json(*r.notes.at("asks").l2).dump();
+    CB_CHECK(dt_has(tree, R"("name":"pcVar2"},"type":{"kind":"ptr","space":"near","to":{"kind":"char","signed":true},"seg":"ss"})"));
+    CB_CHECK(!dt_has(tree, R"("seg":"unknown")"));
+});
+
 // USER's 9:0AEC: a far pointer whose halves are loaded apart, in a function that has 32-bit offsets as well: declared far.
 CB_TEST("decompile.decompiler.a_far_pointer_loaded_in_halves_is_not_a_32_bit_offset", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");

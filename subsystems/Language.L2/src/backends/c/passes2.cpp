@@ -1264,110 +1264,18 @@ static void segment_stores(Nodes& nodes, const std::string& reg) {
 namespace {
 std::string raw_now(const X& x);
 void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays) {
-    std::set<std::string> frame, pointers;   // (what has a place in the frame; the pointers to data)
-    std::set<std::string> fars;              // (the far ones among them: a near one may be set from one, `pcVar8 = pcVar7 + 1`)
+    std::set<std::string> fars;   // the far pointers, which have a segment of their own
     for (const X& v : now->locals) {
         const std::string n = sym_name_of(v).value_or(std::string());
         const X t = v.get("type");
-        if (n.empty() || !t.is_dict()) continue;
-        frame.insert(n);
-        if (t.get("kind") != "ptr") continue;
-        const std::string d = decl_now(v);
-        if (py::startswith(d, "code")) continue;
-        if (now->far.count(n) != 0 || is_far(t)) fars.insert(n);
-        else if (d.find("__") != std::string::npos) continue;
-        pointers.insert(n);
+        if (!n.empty() && t.is_dict() && t.get("kind") == "ptr" && !py::startswith(decl_now(v), "code") && (now->far.count(n) != 0 || is_far(t))) fars.insert(n);
     }
-    for (const X& p : stmts(now->doc.get("params"))) frame.insert(param_name(p));
     const auto star = [](const X& e) { return e.get("node") == "Unary" && e.get("op") == "*" && !py::truthy(e.get("postfix")); };
-    std::set<Id> here;   // the uses of a pointer that holds something else elsewhere, at which it holds a place in the frame
-    // Whether `e` is a place in the frame, the pointers of `held` holding one.
-    std::function<bool(const X&, const std::set<std::string>&)> placed = [&](const X& e, const std::set<std::string>& held) -> bool {
-        const X node = e.is_none() ? X() : e.get("node");
-        // (`&p->field_0x8`, a place between the fields, written already as so many bytes past p: SYSDETMG's sub_5_8EFA stored its range's end through DS)
-        if (!e.is_none()) {
-            if (const auto gap = now->gap_base.find(id(e)); gap != now->gap_base.end()) return placed(gap->second, held);
-            // (... and past a record that is a local: NETDI's 36:15F8 clears a table of its frame, `rep stosw` with ES = SS, and its C cleared DS's bytes)
-            if (now->gap_local.count(id(e)) != 0) return true;
-        }
-        // (a name written as a place in a buffer of the frame, `(*(char * *)((uint1 *)acStack_10a + 0x100))`, is the variable still: NETDI's 8:1034)
-        if (e.is_none() || (in_whole(e) && node != "Name")) return false;
-        if (node == "Name" && !field_sym(e) && fars.count(name_of(e)) != 0) return held.count(name_of(e)) != 0;   // (whatever is said of its segment)
-        if ((mark(e) == "_far" && node != "Cast") || mark(e) == "_ds") return false;
-        if (node == "Paren") return placed(at(e, "x"), held);
-        if (node == "Cast") {
-            const std::string t = cast_type(e);
-            return ((py::endswith(t, "*") && (t.find("__") == std::string::npos || is_far(e.get("type")) || mark(e) == "_far")) || t == "int2" || t == "uint2") && placed(at(e, "x"), held);
-        }
-        if (node == "Name") return !field_sym(e) && (held.count(name_of(e)) != 0 || arrays.count(name_of(e)) != 0 || here.count(id(e)) != 0);
-        if (node == "Binary" && e.get("op") == "+") return placed(at(e, "left"), held) || placed(at(e, "right"), held);
-        if (node == "Binary" && e.get("op") == "-") return placed(at(e, "left"), held) && !placed(at(e, "right"), held);
-        if (node != "Unary" || e.get("op") != "&" || py::truthy(e.get("postfix"))) return false;
-        for (X x = at(e, "x");;) {
-            const X kind = x.get("node");
-            X next;
-            if (in_whole(x) && kind != "Name") return false;   // (a name written as its place in the packed frame is the local still: SETUPX's 22:46C6)
-            if (kind == "Paren") next = at(x, "x");
-            else if (kind == "Select") next = at(x, "obj");
-            else if (kind == "Index") {
-                next = at(x, "arr");
-                if (placed(next, held)) return true;
-                if (next.get("type").get("kind") == "ptr") return false;
-            } else if (star(x)) return placed(at(x, "x"), held);
-            else return kind == "Name" && !field_sym(x) && frame.count(name_of(x)) != 0;
-            x = next;
-        }
+    // Whether L2 says `x` is a near pointer into the stack: what its value was made of, or what every place it is read or written at says.
+    const auto in_stack = [](const X& x) {
+        const X t = x.is_dict() ? X(x.get("type")) : X();
+        return t.is_dict() && t.get("kind") == "ptr" && t.get("space") == "near" && t.get("seg") == "ss" && !py::startswith(type_text(t), "code");
     };
-    std::map<std::string, std::vector<X>> sets;
-    for (const auto& np : nodes) {
-        const X& e = np.e;
-        if (at(e, "node") == "Unary" && e.get("op") == "&" && at(e, "x").get("node") == "Name") pointers.erase(name_of(at(e, "x")));   // (set elsewhere)
-        if (at(e, "node") != "Assign" || at(e, "target").get("node") != "Name" || field_sym(at(e, "target"))) continue;
-        const std::string n = name_of(at(e, "target"));
-        const X op = e.get("op");
-        if (in_whole(e)) pointers.erase(n);
-        else if (!py::truthy(op)) sets[n].push_back(at(e, "value"));
-        else if (op != "+" && op != "-" && op != "+=" && op != "-=") pointers.erase(n);
-    }
-    std::set<std::string> held;   // (from what is set to a place in the frame itself, on to what is set from that)
-    for (bool more = true; more;) {
-        more = false;
-        for (const std::string& n : pointers)
-            if (held.count(n) == 0 && sets.count(n) != 0 && std::any_of(sets[n].begin(), sets[n].end(), [&](const X& v) { return placed(v, held); })) more = held.insert(n).second;
-    }
-    for (bool more = true; more;) {
-        more = false;
-        for (const std::string& n : std::set<std::string>(held))
-            if (!std::all_of(sets[n].begin(), sets[n].end(), [&](const X& v) { return placed(v, held); })) more = held.erase(n) != 0;
-    }
-    // One variable for several pointers, some to the data: asked of each use by the assignments that reach it. (NETDI's 36:3148 puts three texts together in its
-    // frame, and its C took the end of the first in DS: the variable had walked a text of the data before)
-    {
-        std::map<std::string, Reaching> reach;
-        for (const std::string& n : pointers)
-            if (held.count(n) == 0 && fars.count(n) == 0 && sets.count(n) != 0)
-                if (Reaching r = reaching(now->doc.get("body"), n); !r.escapes) reach.emplace(n, std::move(r));
-        std::map<Id, X> made;   // the assignments, with what each leaves: a value, or the variable itself moved on
-        for (const auto& np : nodes) {
-            const X& e = np.e;
-            const std::string kind = node_kind(e);
-            const X to = kind == "Assign" ? at(e, "target") : kind == "Unary" && (e.get("op") == "++" || e.get("op") == "--") ? at(e, "x") : X();
-            if (to.is_none() || to.get("node") != "Name" || field_sym(to) || reach.count(name_of(to)) == 0) continue;
-            made.emplace(id(e), kind == "Assign" && !py::truthy(e.get("op")) ? at(e, "value") : to);
-        }
-        for (const auto& [n, r] : reach)
-            for (const auto& [use, from] : r.uses) here.insert(use);
-        // (all of them to begin with, then without each one that something else reaches, until none goes: a pointer moved on in a loop is reached by itself)
-        for (bool more = true; more;) {
-            more = false;
-            std::set<Id> placed_by;
-            for (const auto& [e, value] : made)
-                if (placed(value, held)) placed_by.insert(e);
-            for (const auto& [n, r] : reach)
-                for (const auto& [use, from] : r.uses)
-                    if (here.count(use) != 0 && (from.empty() || !std::all_of(from.begin(), from.end(), [&](const Id d) { return placed_by.count(d) != 0; }))) more = here.erase(use) != 0;
-        }
-    }
     // (a place at a fixed distance from a local is the local's to the compiler, whatever the function; one at an index worked out is not, held or no:
     // SYSDETMG's 4:3096 reads `*(xunknown4 *)(&xStack_16 + iVar4 * 2)`, a table of two far pointers)
     const std::function<bool(const X&)> varies = [&](const X& x) -> bool {
@@ -1388,7 +1296,7 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
     // within their frames).
     // (one that was in a far pointer that holds places in the frame alone is one still: NETDI's 39:24C2 reads WININIT.INI's lines into its frame through
     // a far pointer, steps it as a near one and puts it back, and wrote the second character in DS at that offset)
-    const auto kept = [&](const X& x) { return x.get("node") == "Name" && !field_sym(x) && (held.count(name_of(x)) != 0 || here.count(id(x)) != 0) && fars.count(name_of(x)) == 0; };
+    const auto kept = [&](const X& x) { return x.get("node") == "Name" && !field_sym(x) && fars.count(name_of(x)) == 0 && in_stack(x); };
     // (a far one moved on, `pcVar13 + 1`, keeps its own segment)
     const std::function<bool(const X&)> own_segment = [&](const X& x) -> bool {
         const std::string kind = node_kind(x);
@@ -1412,10 +1320,13 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
         if (at(e, "node") != "Assign" || in_whole(e) || py::truthy(e.get("op"))) continue;
         const X to = at(e, "target"), value = at(e, "value");
         // (a place worked out from a local's too: `piVar3 = aiStack_18 + iVar4`, NETDI's 11:0F74 counts up the rest of its table through piVar3)
-        if (!kept(value) && !in_whole(value) && !is_far(value.get("type")) && mark(value) != "_far" && !own_segment(value) && node_kind(value) != "Name" && placed(value, held) && varies(value) && to.get("node") == "Name" &&
+        if (!kept(value) && !in_whole(value) && !is_far(value.get("type")) && mark(value) != "_far" && !own_segment(value) && node_kind(value) != "Name" && in_stack(value) && varies(value) && to.get("node") == "Name" &&
             !field_sym(to) && (is_far(to.get("type")) || now->far.count(name_of(to)) != 0)) {
             const std::string far = type_text(to.get("type"), "", true);
-            rewrite(value, [far](const X& x) { return "((" + far + ")MK_FP(codebreaker_ss(), " + raw_now(x) + "))"; });
+            rewrite(value, [far](const X& x) {
+                const std::string near = raw_now(x);
+                return "((" + far + ")MK_FP(codebreaker_ss(), " + (py::startswith(near, "(" + far + ")") ? near.substr(far.size() + 2) : near) + "))";
+            });
             continue;
         }
         if (!kept(value)) continue;
