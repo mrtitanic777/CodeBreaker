@@ -9,9 +9,12 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/error.hpp"
 #include "knowledge/reads.hpp"
+#include "symbols/windows_declarations.hpp"
 
 namespace proto = cb::symbols::prototypes;
+namespace list = cb::symbols::windows_declarations;
 
 namespace {
 
@@ -230,9 +233,13 @@ CB_TEST("symbols.prototypes.missing_folders_and_stamp", [] {
     // the list CodeBreaker carries comes before the folders: its declarations are kept, and the stamp knows its text
     const std::filesystem::path shipped = proto::HeaderFolders::shipped(tmp.path() / "cb");
     CB_CHECK(standard.declarations == shipped);
-    const std::string without = proto::stamp(standard);
+    CB_CHECK_THROWS_AS(cb::NotFoundError, proto::stamp(standard));
+    CB_CHECK_THROWS_AS(cb::NotFoundError, proto::read_headers(standard));
     cb::fs::make_dirs(shipped);
-    cb::fs::write_text(shipped / "windows16.txt", "F\tOne\tint\tstdcall\tWINAPI\ta.h\t\t\tWORD\t\n");
+    cb::fs::write_text(shipped / "windows32.txt", list::with_end(""));
+    cb::fs::write_text(shipped / "windows16.txt", list::with_end(""));
+    const std::string without = proto::stamp(standard);
+    cb::fs::write_text(shipped / "windows16.txt", list::with_end("F\tOne\tint\tstdcall\tWINAPI\ta.h\t\t\tWORD\t\n"));
     CB_CHECK(proto::stamp(standard) != without);
     put(tmp.path() / "ref" / "Microsoft Windows 95 DDK" / "INC16", "b.h", "long WINAPI One(int count);\nint WINAPI Two(int);\n");
     const proto::Headers read = proto::read_headers(standard);

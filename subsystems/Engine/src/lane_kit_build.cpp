@@ -187,6 +187,7 @@ verify::gate16::contract16::Describer LaneKit::describer16() {
 
 build::module::Services LaneKit::module_services() {
     Impl& i = *impl_;
+    i.need_windows_lists();   // (the builder makes modules of Windows only)
     build::functions::FunctionBuilder& builder = i.builder();
     KitEnvironment& env = i.environment();
     base::Corpus& corpus = *i.corpus;

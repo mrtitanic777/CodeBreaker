@@ -54,8 +54,8 @@ NumberedFunction numbered(string symbol, string_view place) {
 string ImportedFunction::symbol() const { return is_stdcall ? std::format("_{}@{}", name, argument_bytes) : "_" + name; }
 
 WindowsLibraries WindowsLibraries::read(const std::filesystem::path& folder) {
-    const auto text_of = [](const std::filesystem::path& file) { return fs::is_file(file) ? fs::read_text(file) : string(); };
-    return parse(text_of(windows_declarations::list32(folder)), text_of(windows_declarations::list16(folder)), text_of(folder / "declared32.txt"));
+    return parse(windows_declarations::text_of(windows_declarations::list32(folder)), windows_declarations::text_of(windows_declarations::list16(folder)),
+                 windows_declarations::text_of(folder / "declared32.txt"));
 }
 
 WindowsLibraries WindowsLibraries::parse(string_view list, string_view list16, string_view declared32) {

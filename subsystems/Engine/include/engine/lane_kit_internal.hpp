@@ -137,6 +137,8 @@ struct LaneKit::Impl {
 
     base::cache::Cache& cache();
     knowledge::Knowledge& knowledge();
+    // Throws unless the lists of what Windows declares are there and whole. Asked before the work on a module of Windows, and only then.
+    void need_windows_lists();
     decompile::decompiler::Decompiler& decompiler();
     build::functions::FunctionBuilder& builder();
     emulate::pcode::LifterSet* lifters();
@@ -148,6 +150,7 @@ struct LaneKit::Impl {
     std::unique_ptr<knowledge::Store> store_;
     std::unique_ptr<knowledge::Knowledge> knowledge_;
     std::unique_ptr<ArgumentSizes> sizes_;
+    std::once_flag lists_are_whole_;
     // What makes builds. (shared_ptr: it carries how each is destroyed, so a program that never makes them does not hold their code)
     std::shared_ptr<kit_detail::KitBuildCache> build_cache_;
     std::shared_ptr<build::functions::FunctionBuilder> builder_;

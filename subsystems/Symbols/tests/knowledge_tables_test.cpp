@@ -4,9 +4,12 @@
 #include <algorithm>
 
 #include "core/crypto.hpp"
+#include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/text.hpp"
 #include "knowledge/store.hpp"
+#include "symbols/windows_declarations.hpp"
 
 // Behaviour pinned here:
 //   * the prototypes are read from the header folders of a `Knowledge`, kept in its base, and read again only when the folders change;
@@ -158,4 +161,59 @@ CB_TEST("symbols.knowledge_tables.win16_memory_is_scoped", [] {
     a->remember("USER.173", 4, "USER.EXE");
     CB_CHECK(a->remembered("USER.173")->bytes == std::optional<std::uint32_t>(4));
     CB_CHECK_EQ(t.store.provenance("win16", "argument_bytes", "product-b:USER.171")->source, "USER.EXE of another product");
+});
+
+// CodeBreaker's own list: the work ends when it is not there or not whole, and the base is not marked as if it had been read.
+CB_TEST("symbols.knowledge_tables.a_list_that_is_not_whole_ends_the_work", [] {
+    namespace list = symbols::windows_declarations;
+    fs::ScopedTempDir dir{"cb-symbols-lists"};
+    HeaderFolders folders;
+    folders.declarations = dir.path() / "lists";
+    const std::string one = "F\tOne\tint\tstdcall\tWINAPI\ta.h\t\t\tWORD\t\n", two = "F\tTwo\tint\tstdcall\tWINAPI\ta.h\t\t\n";
+    const std::filesystem::path in_question = folders.declarations / "windows32.txt";
+    fs::make_dirs(folders.declarations);
+    for (const char* name : {"windows16.txt", "declared32.txt", "declared16.txt"}) fs::write_text(folders.declarations / name, list::with_end(one));
+
+    Store store{dir.path() / "k.sqlite", DataFolders::under(checkout())};
+    {   // as a program before this one left a base: marked as read, and nothing in it
+        const Knowledge kb(store, folders);
+        for (const char* platform : {"win32", "win16"}) store.ensure_made({platform, "prototype"}, "8|", [] { return knowledge::Rows(); }, "the headers", knowledge::Origin::Derived);
+    }
+    const auto refused = [&](std::string_view says, bool is_whole = false) {
+        Knowledge kb(store, folders);
+        std::string said;
+        try {
+            (void)symbols::prototype(kb, "pe", "One");
+        } catch (const Error& error) {
+            said = error.what();
+        }
+        CB_CHECK(said.find("windows32.txt") != std::string::npos);
+        CB_CHECK(said.find(says) != std::string::npos);
+        if (!is_whole) CB_CHECK_THROWS_AS(IoError, list::check_folder(folders.declarations));
+        CB_CHECK_EQ(store.table("win32", "prototype").size(), std::size_t{0});
+    };
+    const std::string whole = list::with_end(one + two);
+    refused("is not there; it was looked for in the folder " + fs::to_text(folders.declarations));
+    fs::write_text(in_question, "");
+    refused("is empty");
+    fs::write_text(in_question, one + two);
+    refused("is cut off");
+    fs::write_text(in_question, whole.substr(0, whole.size() - 8));   // (within the last line)
+    refused("is damaged");
+    fs::write_text(in_question, two + whole.substr(whole.find("end\t")));
+    refused("is damaged: it has 1 lines that do not fit its last line, made for 2.");
+    fs::write_text(in_question, text::replace_all(whole, "WORD", "WARD"));
+    refused("windows_lists.cjs");
+    fs::write_text(in_question, list::with_end(one + "F\tTwo\tint\n"));   // (whole, with a row that is none)
+    refused("is damaged (", true);
+
+    // whole, in the same base
+    for (const std::string& text : {whole, text::replace_all(whole, "\n", "\r\n")}) {
+        fs::write_text(in_question, text);
+        Knowledge kb(store, folders);
+        CB_CHECK(symbols::prototype(kb, "pe", "Two") != nullptr);
+        CB_CHECK(symbols::prototype(kb, "win16", "One") != nullptr);
+        CB_CHECK_EQ(store.table("win32", "prototype").size(), std::size_t{2});
+        list::check_folder(folders.declarations);
+    }
 });
