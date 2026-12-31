@@ -227,7 +227,8 @@ CB_TEST("translate.native_l2.a_far_pointer_in_memory_is_read_through_whole", [] 
 });
 
 // What a 16-bit function's C must keep of its numbers' kinds, from bodies MMSYSTEM and COMMCTRL have.
-static std::string win16_text(const nl::Library* lib, const Json& body, const std::vector<std::pair<std::string, Json>>& params, const std::set<std::string>& locals4 = {}) {
+static std::string win16_text(const nl::Library* lib, const Json& body, const std::vector<std::pair<std::string, Json>>& params, const std::set<std::string>& locals4 = {},
+                              cb::translate::ctree::Lane lane = cb::translate::ctree::Lane::win16) {
     Json doc = function_doc(body);
     Json given_params = Json::array();
     for (const auto& [n, type] : params) given_params.push_back(Json{{"node", "Param"}, {"sym", Json{{"kind", "param"}, {"name", n}}}, {"type", type}});
@@ -236,10 +237,10 @@ static std::string win16_text(const nl::Library* lib, const Json& body, const st
     for (const std::string& n : locals4) all.push_back(Json{{"node", "Local"}, {"sym", Json{{"kind", "local"}, {"name", n}}}, {"type", Json{{"kind", "class"}, {"name", "xunknown4"}}}});
     for (const Json& s : body) all.push_back(s);
     doc["body"] = all;
-    doc["origin"] = parse(R"({"module":"","segment":1,"offset":0})");
+    doc["origin"] = parse(lane == cb::translate::ctree::Lane::win16 ? R"({"module":"","segment":1,"offset":0})" : R"({"module":"","va":4096})");
     cb::translate::ctree::Given given;
-    given.lane = cb::translate::ctree::Lane::win16;
-    given.selector = 0x1018;
+    given.lane = lane;
+    if (lane == cb::translate::ctree::Lane::win16) given.selector = 0x1018;
     return lib->function(doc, moved_all(), given, nullptr);
 }
 
@@ -271,6 +272,59 @@ CB_TEST("translate.native_l2.a_signed_number_read_by_place_stays_signed", [] {
     };
     CB_CHECK(compared(Json{{"kind", "class"}, {"name", "xunknown2"}}).find("*(uint2 *)((char *)&") != std::string::npos);   // (WINFILE's 8:093A)
     CB_CHECK(compared(Json{{"kind", "i16"}}).find("*(int2 *)((char *)&") != std::string::npos);
+    const auto beside = [&](const char* kind, cb::translate::ctree::Lane lane) {   // (a half of no known type and a value of one that is not cast)
+        const Json x = Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", "xStack_6"}}}, {"type", Json{{"kind", "class"}, {"name", "xunknown4"}}}};
+        const Json half = Json{{"node", "Select"}, {"obj", x}, {"sym", Json{{"kind", "field"}, {"name", "_2_2_"}}}, {"type", Json{{"kind", "class"}, {"name", "xunknown2"}}}};
+        const Json a1 = typed(Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "a1"}}}}, kind);
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", binary("<=", half, a1)}}}), {{"a1", Json{{"kind", kind}}}}, {"xStack_6"}, lane);
+    };
+    for (const auto lane : {cb::translate::ctree::Lane::win16, cb::translate::ctree::Lane::flat32}) {
+        CB_CHECK(beside("i16", lane).find("*(int2 *)((char *)&") != std::string::npos);    // (KERNEL32's BFFA1ED7)
+        CB_CHECK(beside("u16", lane).find("*(uint2 *)((char *)&") != std::string::npos);
+    }
+});
+
+// A byte of a wider number is written without a sign, so what has one is taken without it where the two are compared for being equal.
+CB_TEST("translate.native_l2.a_byte_without_a_sign_is_equal_to_a_char", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json byte = Json{{"kind", "i8"}};
+    const Json x = Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", "xStack_a"}}}, {"type", Json{{"kind", "class"}, {"name", "xunknown4"}}}};
+    const Json part = Json{{"node", "Select"}, {"obj", x}, {"sym", Json{{"kind", "field"}, {"name", "_2_1_"}}}, {"type", byte}};
+    const auto returned = [&](const Json& condition) {
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", condition}}}), {{"a1", byte}}, {"xStack_a"});
+    };
+    Json number = lit(0x64), minus = Json{{"node", "Unary"}, {"op", "-"}, {"type", byte}};
+    number["type"] = byte;
+    minus["x"] = number;
+    const Json other = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "a1"}}}, {"type", byte}};
+    const std::string read = "(*(uint1 *)((char *)&";
+    const std::string counted = returned(binary("==", part, minus));
+    CB_CHECK(counted.find(read) != std::string::npos);
+    CB_CHECK(counted.find("== (uint1)-") != std::string::npos);                                        // (SYSDETMG's 4:486A)
+    CB_CHECK(returned(binary("!=", part, other)).find("!= (uint1)a1") != std::string::npos);           // (SUWIN's 6:6B22)
+    CB_CHECK(returned(binary("==", other, part)).find("(uint1)a1 == ") != std::string::npos);
+    CB_CHECK(returned(binary("==", part, number)).find("(uint1)0") == std::string::npos);              // (64h is the same either way)
+    CB_CHECK(returned(binary("==", other, minus)).find("(uint1)") == std::string::npos);               // (both have a sign)
+
+    Json far_below = minus;
+    far_below["type"] = Json{{"kind", "i32"}};
+    CB_CHECK(returned(binary("==", part, far_below)).find("(uint1)") == std::string::npos);            // (an int below 0 is no byte: never equal, in the original either)
+
+    // two bytes, where an int has four
+    const Json word = Json{{"kind", "i16"}};
+    const auto joined = [&](cb::translate::ctree::Lane lane) {
+        Json call = Json{{"node", "Call"}, {"type", word}, {"target", name("CONCAT11")}, {"args", Json::array({other, other})}};
+        Json below = Json{{"node", "Unary"}, {"op", "-"}, {"type", word}, {"x", lit(0x7879)}};
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", binary("!=", call, below)}}}), {{"a1", byte}}, {}, lane);
+    };
+    CB_CHECK(joined(cb::translate::ctree::Lane::flat32).find("!= (uint2)-") != std::string::npos);      // (KERNEL32's BFFAA072)
+    CB_CHECK(joined(cb::translate::ctree::Lane::win16).find("(uint2)") == std::string::npos);
+
+    // (a local kept in the function's frame is still named with it: three functions of GDI32 did not compile)
+    const Json kept = Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", "cStack_10"}}}, {"type", byte}};
+    const std::string framed = win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", binary("==", part, kept)}}}), {}, {"cStack_10", "xStack_a"}, cb::translate::ctree::Lane::flat32);
+    CB_CHECK(framed.find("== (uint1)_f.cStack_10") != std::string::npos);
 });
 
 // A pointer's own segment with a place worked out from it, cast to a word: the pointer that far on. NETDI's 17:06CE lost the segment, and DS took its place.

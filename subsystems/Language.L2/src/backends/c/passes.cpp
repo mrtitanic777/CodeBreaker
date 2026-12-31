@@ -616,12 +616,10 @@ void p_pieces(Nodes& nodes, const std::set<std::string>&) {
             X q = parent_of(parent, p);
             p = q;
         }
-        std::map<int64_t, std::string> table;
-        std::string other;
-        if (!now->sixteen) {
-            table = {{1, "uint1"}, {2, "uint2"}, {4, "uint4"}, {8, "uint8"}};
-            other = "uint4";
-        } else {
+        std::map<int64_t, std::string> table = {{1, "uint1"}, {2, "uint2"}, {4, "uint4"}};
+        if (!now->sixteen) table[8] = "uint8";
+        const std::string other = now->sixteen ? "uint2" : "uint4";
+        if (now->f.lane != "powerpc") {   // (its PIECE has no sign)
             bool ord = !p.is_none() && at(p, "node") == "Binary" &&
                        (at(p, "op") == "<" || at(p, "op") == ">" || at(p, "op") == "<=" || at(p, "op") == ">=");
             const X own = e.get("type");
@@ -629,9 +627,19 @@ void p_pieces(Nodes& nodes, const std::set<std::string>&) {
             // (a value of the unknown type is compared as a number without a sign: the decompiler casts it where the comparison is signed. WINFILE's 8:093A,
             // `4 < x._2_2_`, let the place -6 through and called what stands before its table)
             const bool unknown = kind == "class" && py::startswith(py::str_of(own.get("name")), "xunknown");
-            if ((ord && !unknown && !py::startswith(kind, "u")) || used_signed(e, parent)) table = {{1, "int1"}, {2, "int2"}, {4, "int4"}};
-            else table = {{1, "uint1"}, {2, "uint2"}, {4, "uint4"}};
-            other = "uint2";
+            // (beside a value whose type has a sign and that is not cast, the comparison has one: else the decompiler casts that value. KERNEL32's BFFA1ED7
+            // looks whether a point, which may lie left of or above 0, is in a window)
+            const auto beside_signed = [&] {
+                X beside = at(p, "left");
+                while (beside.get("node") == "Paren") beside = at(beside, "x");
+                if (same(beside, e)) beside = at(p, "right");
+                while (beside.get("node") == "Paren") beside = at(beside, "x");
+                const X type = beside.get("type");
+                const std::string its = type.is_dict() ? py::str_of(type.get("kind")) : std::string();
+                return at(beside, "node") != "Lit" && !(at(beside, "node") == "Unary" && beside.get("op") == "-") && (its == "i8" || its == "i16" || its == "i32");
+            };
+            if ((ord && !unknown && !py::startswith(kind, "u")) || (ord && unknown && beside_signed()) || used_signed(e, parent))
+                for (auto& [bytes, name] : table) name = "int" + std::to_string(bytes);
         }
         std::string off = m.group(1);
         int64_t size = py::int_parse(m.group(2), 10);
@@ -2486,6 +2494,65 @@ std::string x_callee_of(const std::string& name, size_t count) {
     return "((" + h.result + " (" + words + "*)())" + name + ")";
 }
 
+// A node's text without its own rewrite, its locals still in the frame (raw_text leaves `_f.` out: that is the text brackets are settled by).
+static std::string without_rewrite(const X& e) {
+    now->bare.insert(id(e));
+    struct Done {
+        Id i;
+        ~Done() { now->bare.erase(i); }
+    } done{id(e)};
+    return expr(e);
+}
+
+// Two bytes compared for == or != are the same bits or they are not. The decompiler's types agree, but what is written here for a byte of a wider number, a
+// far read or a register after an interrupt is made up without a sign: beside a char or a number below 0 it was never equal from 80h on (SYSDETMG's 4:486A
+// looks for 9Ch, FAh and ABh). So it is with two bytes where an int has four (KERNEL32's BFFAA072: `CONCAT11(cVar8,cVar1) != -0x7879`). The side with a sign
+// is then taken as the other is written. Last of all, when it is settled how that is.
+static void compared_bytes(Nodes& nodes) {
+    const auto inner = [](X e) {
+        while (e.get("node") == "Paren") e = at(e, "x");
+        return e;
+    };
+    enum class Sign : std::uint8_t { None, Number, One, Two };   // (a number below 0 of no known type; a type of 1 byte, of 2)
+    const auto sign_of = [](const X& e) {
+        const X number = at(e, "node") == "Unary" && e.get("op") == "-" && !py::truthy(e.get("postfix")) ? X(at(e, "x")) : e;
+        const bool is_number = at(number, "node") == "Lit";
+        if (is_number && same(number, e) && !py::startswith(lit(e), "-")) return Sign::None;
+        const X type = e.get("type").is_dict() ? X(e.get("type")) : X(number.get("type"));
+        const std::string kind = type.is_dict() ? py::str_of(type.get("kind")) : std::string();
+        if (is_number && kind.empty()) return Sign::Number;   // (one of a wider type is never equal to a byte in the original either)
+        return kind == "i8" || kind == "char" ? Sign::One : kind == "i16" && !now->sixteen ? Sign::Two : Sign::None;
+    };
+    static const re::Regex ONE("\\(?\\*\\(+uint1 (?:__far )?\\*\\).*|int_[ABCD][HL]"), TWO("\\(?\\*\\(+uint2 \\*\\).*|CONCAT11\\(.*");
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Binary" || (at(e, "op") != "==" && at(e, "op") != "!=")) continue;
+        const X left = inner(at(e, "left")), right = inner(at(e, "right"));
+        const auto written = [](const X& x) {   // (as it is written before this pass: both sides may be cast here, and neither may ask for the other's new text)
+            const auto before = now->whole.find(id(x));
+            return before != now->whole.end() ? before->second : Rewrite();
+        };
+        const Rewrite of_left = written(left), of_right = written(right);
+        for (const bool is_left : {true, false}) {
+            const X own = is_left ? left : right, other = is_left ? right : left;
+            const Rewrite kept = is_left ? of_left : of_right, others = is_left ? of_right : of_left;
+            const std::string shape = py::str_of(at(other, "node"));
+            const Sign sign = sign_of(own);
+            const bool is_joined = shape == "Call" && at(at(other, "target"), "node") == "Name" && name_of(at(other, "target")) == "CONCAT11";
+            if (sign == Sign::None || (shape != "Select" && shape != "Unary" && shape != "Name" && !is_joined)) continue;
+            const bool is_compound = at(own, "node") == "Binary" || at(own, "node") == "Assign" || at(own, "node") == "Cond";
+            now->whole[id(own)] = [kept, others, other, is_compound, sign](const X& x) {
+                const std::string text = kept ? kept(x) : without_rewrite(x);
+                const std::string beside = others ? others(other) : without_rewrite(other);
+                const bool one = sign != Sign::Two && ONE.fullmatch(beside), two = sign != Sign::One && !now->sixteen && TWO.fullmatch(beside);
+                if (!one && !two) return text;
+                return std::string(one ? "(uint1)" : "(uint2)") + (is_compound ? "(" + text + ")" : text);
+            };
+            now->mut++;
+        }
+    }
+}
+
 void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
     using P = void (*)(Nodes&, const std::set<std::string>&);
     static const std::vector<std::pair<const char*, P>> passes{
@@ -2536,6 +2603,7 @@ void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
         {"stack_arguments", p_stack_pointer_arguments}};
     for (auto& np : passes)
         if (now->has(np.first)) np.second(nodes, arrays);
+    compared_bytes(nodes);
 }
 
 }  // namespace cb::translate::ctree
