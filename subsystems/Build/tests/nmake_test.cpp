@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "build/own_tools.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/testing_work.hpp"
@@ -218,7 +219,7 @@ CB_TEST("nmake.commands_run", [] {
 });
 
 CB_TEST("nmake.a_program_with_our_own_tools", [] {
-    if (!build::x86cc::available()) return;       // (the build tools are not in this system's kernel)
+    if (!build::own_tools::available()) return;       // (the build tools are not in this system's kernel)
     const Folder f("program");
     f.file("a.c", "int twice(int);\nint start(void) { return twice(21); }\n");
     f.file("b.c", "int twice(int a) { return a * 2; }\n");
@@ -239,7 +240,7 @@ CB_TEST("nmake.a_folder_is_as_old_as_it_was_made", [] {
 });
 
 CB_TEST("nmake.a_browser_file_is_not_made", [] {
-    if (!build::x86cc::available()) return;
+    if (!build::own_tools::available()) return;
     const Folder f("browser");
     f.file("a.c", "int start(void) { return 0; }\n");
     const std::string text = "all : a.exe a.bsc\na.obj a.sbr : a.c\n\tcl /nologo /c /FR a.c\na.exe : a.obj\n\tlink /nologo /subsystem:console /entry:start /nodefaultlib a.obj\n"

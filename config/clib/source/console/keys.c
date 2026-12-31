@@ -12,9 +12,10 @@ int __cdecl _getch(void) {
     return key;
 }
 
+/* (a key that was put back is on the screen already) */
 int __cdecl _getche(void) {
-    const int key = _getch();
-    return key == EOF ? EOF : _putch(key);
+    const int is_shown = given_back != EOF, key = _getch();
+    return is_shown || key == EOF ? key : _putch(key);
 }
 
 int __cdecl _ungetch(int key) {

@@ -21,7 +21,7 @@ struct Calls {
     decltype(&BdRunOwnTool) run_own_tool = nullptr;
     bool available = false;     // a kernel beside this program, with the tools in it
     std::string compilers;      // what its compilers are made of
-    std::string own_compiler;   // ... and WinCompiler's own
+    std::string own_compiler, own_linker, own_assembler;   // ... and CodeBreaker's own tools
 };
 const Calls& calls();
 

@@ -14,6 +14,7 @@
 #include <condition_variable>
 #include <format>
 
+#include "base/cache.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
@@ -27,6 +28,7 @@
 #include "decompile/period16.hpp"
 #include "formats/omf.hpp"
 #include "toolchain/asm/own_assembler.hpp"
+#include "tool_calls.hpp"
 
 namespace cb::build::functions {
 
@@ -245,9 +247,29 @@ bool with_wincompiler() {
     return wanted;
 }
 
-std::string made_by() {
-    if (own_front::wanted()) return " made by the own compiler " + std::string(own_front::identity());
-    return with_wincompiler() ? " made by the own generator " + std::string(x86cc::identity()) : std::string();
+MadeOf MadeOf::this_program() {
+    const tool_calls::Calls& calls = tool_calls::calls();
+    MadeOf out{own_front::wanted(), with_wincompiler(), calls.compilers, calls.own_compiler, calls.own_assembler, calls.own_linker};
+    if (period_link::is_chosen()) out.linker = env::get("CB_WLINK").value();
+    return out;
+}
+
+std::string made_by(const MadeOf& tools) {
+    if (tools.is_own) return " made by the own compiler " + tools.compiler + " and assembler " + tools.assembler;
+    return tools.has_own_generator ? " made by the own generator " + tools.x86cc : std::string();
+}
+
+std::string linked_by(const MadeOf& tools) { return " linked by " + tools.linker; }
+
+std::string compiler_stamp(const stdfs::path& wcc, const MadeOf& tools) {
+    return tools.is_own ? "ours" : base::cache::tool_id(wcc) + " x86cc " + tools.x86cc;
+}
+
+std::string built_in_compiler(const stdfs::path& exe, const MadeOf& tools) {
+    const std::string stem = text::lower(fs::to_text(exe.stem()));
+    if (stem != "wcc" && stem != "wcc386") return {};
+    if (tools.is_own) return "own compiler " + tools.compiler;
+    return x86cc::available() && env::get("CB_WCC").value_or("") != "exe" ? "x86cc" + tools.x86cc : std::string();
 }
 
 bool without_optimization() {
@@ -597,7 +619,7 @@ CompileOutcome run_compile(const Compiler& cc, std::span<const std::string> cfla
     args.push_back(source);
     std::error_code ec;
     if (own_front::takes(cc.exe)) {
-        const x86cc::Run r = own_front::compile(cc.exe, args, outdir, cc.env);
+        const ToolOutcome r = own_front::compile(cc.exe, args, outdir, cc.env);
         if (r.exit_code == 0 && stdfs::is_regular_file(outdir / (std::string(stem) + ".obj"), ec)) return {"", true};
         const Complaint c = complaint_own(text::sanitize_utf8(r.out), source, text);
         return {c.why, c.with_line};
@@ -846,7 +868,7 @@ std::optional<std::string> FunctionBuilder::header_key(const stdfs::path& outdir
 
 std::string FunctionBuilder::tool_inputs(const Compiler& cc, std::string_view options_variable) {
     const std::string variable(options_variable);
-    const std::string include = get_or(cc.env, "INCLUDE");
+    const std::string include = own_front::takes(cc.exe) ? own_front::include_folders(cc.env) : get_or(cc.env, "INCLUDE");
     const std::string options = get_or(cc.env, variable.c_str());
     const std::string memo_key = fs::to_text(cc.exe) + '\x01' + include + '\x01' + options + '\x01' + variable;
     std::lock_guard lock(impl_->tool_mutex);   // (held while it is worked out: the hashing runs once, and not in two threads at a time)
@@ -860,15 +882,13 @@ std::string FunctionBuilder::tool_inputs(const Compiler& cc, std::string_view op
             h.update(as_bytes("(unreadable)"));
         }
     };
-    h.update(as_bytes("exe"));
-    add_file(cc.exe);
-    // (and, where process::run gives wcc / wcc386 to the compilers built into this program, what those are made of: an edit to them
-    // makes every object again, as a new wcc.exe would)
-    if (const std::string stem = text::lower(fs::to_text(cc.exe.stem())); x86cc::available() && env::get("CB_WCC").value_or("") != "exe" &&
-                                                                         (stem == "wcc" || stem == "wcc386")) {
-        h.update(as_bytes("x86cc"));
-        h.update(as_bytes(x86cc::identity()));
+    // (where process::run gives wcc / wcc386 to a compiler built into this program, what that is made of: an edit to it makes every
+    // object again, as a new wcc.exe would)
+    if (!own_front::takes(cc.exe)) {
+        h.update(as_bytes("exe"));
+        add_file(cc.exe);
     }
+    h.update(as_bytes(built_in_compiler(cc.exe)));
     for (std::string_view folder_text_part : text::split(include, ';')) {
         if (folder_text_part.empty()) continue;
         const stdfs::path folder = fs::from_text(folder_text_part);
@@ -900,7 +920,7 @@ CompileOutcome FunctionBuilder::compile_kept(const Compiler& cc, std::span<const
     std::optional<std::string> key;
     const bool is_own = own_front::takes(cc.exe);
     if (cache && header && !header->empty())
-        key = KeyBuilder().add(is_own ? "own-object " + std::string(own_front::identity()) : "wcc-object").add(tool_inputs(cc, "WCC")).add(cflags).add(*header).add(stem).add(text).finish();
+        key = KeyBuilder().add(is_own ? "own-object" : "wcc-object").add(tool_inputs(cc, "WCC")).add(cflags).add(*header).add(stem).add(text).finish();
     const stdfs::path object = outdir / (std::string(stem) + ".obj");
     const std::string object_name = std::string(stem) + ".obj";
     const std::shared_ptr<Impl::MemoryFolder> in_memory = impl_->memory(outdir);
@@ -1049,7 +1069,7 @@ std::vector<std::string> FunctionBuilder::never_set_kept(const Compiler& cc, std
     flags.push_back("-zs");
     std::optional<std::string> key;
     if (cache && header && !header->empty())
-        key = KeyBuilder().add(own_front::takes(cc.exe) ? "own-never-set " + std::string(own_front::identity()) : std::string("wcc-never-set")).add(tool_inputs(cc, "WCC")).add(std::span<const std::string>(flags)).add(*header).add(text).finish();
+        key = KeyBuilder().add(own_front::takes(cc.exe) ? "own-never-set" : "wcc-never-set").add(tool_inputs(cc, "WCC")).add(std::span<const std::string>(flags)).add(*header).add(text).finish();
     if (key) {
         if (const auto had = cache->get("never_set", *key)) {   // (the names come out of its warnings: the stem is not in them)
             std::vector<std::string> names;

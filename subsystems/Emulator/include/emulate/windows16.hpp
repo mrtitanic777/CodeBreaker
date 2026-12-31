@@ -187,6 +187,7 @@ struct Callee {
     std::uint32_t bytes = 0;                // the words pushed (bit k: the k-th above the return address) it reads the low byte of only: told as that
     bool gives_service = false;             // its result is a virtual device driver's entry, called with a service's number in AX: where it is not 0, kServiceSlot
     std::uint32_t writes_byte = 0;          // ... that are the offset of a pointer it writes one byte through, no more: a local filled for it is filled so
+    bool handed_out = true;                 // the function run can store or pass its address (Runner::code_places); where not, a number equal to it is that number
     bool makes_room = false;                // Microsoft C's stack probe: takes AX bytes (made even) off the stack for its caller, and leaves nothing in AX
 };
 using Callees = std::map<core16::SegOff, Callee>;
@@ -422,8 +423,14 @@ public:
     Bytes relocated_data(const std::filesystem::path& module);
 
     // What the module's fix-ups to other modules were given: {offset in the sentinel segment (kImportSelector): the import's name}. One place a fix-up,
-    // so an import has several, and other ones in a rebuild.
+    // so an import has several, and other ones in a rebuild. Only those whose address the module can store or pass: one that is only called is
+    // no value of the module's, and a number equal to its place is that number (SUWIN's 4:0000 passes one on that a call answered).
     std::map<std::uint32_t, std::string> import_places(const std::filesystem::path& module);
+
+    // The places in the module's own segments whose address it can store or pass: what a fix-up puts somewhere else than in a call, and each number an instruction
+    // has right beside a selector's fix-up or CS (more than there are); each with the places it is found at. Any other offset with a segment's selector after it is
+    // two numbers that met by chance.
+    std::map<core16::SegOff, std::vector<core16::SegOff>> code_places(const std::filesystem::path& module);
 
     // The bytes the module's own code takes off the stack right after its direct calls of each place (`add sp, n`): the arguments of a function that leaves
     // them to its caller. The least of them where calls differ (one `add` can clean up after two calls). Places no call cleans up after are left out.

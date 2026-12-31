@@ -26,6 +26,9 @@ struct _diskfree_t {
 };
 #endif
 unsigned _LIB_CALL _getdiskfree(unsigned drive, struct _diskfree_t *space);
+#ifndef _LIB_16
+unsigned long _LIB_CALL _getdrives(void);       /* a bit for each drive there is; 1: A: */
+#endif
 
 #if !__STDC__                           /* the older names */
 int _LIB_CALL mkdir(const char *path);

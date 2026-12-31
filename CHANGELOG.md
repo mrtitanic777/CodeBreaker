@@ -7,9 +7,19 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The 16-bit C writer no longer guesses which segment a read is in** (2026-12-31). What is read through the stack or a far pointer is what L2 states, and the code that worked it out from
+  the text is gone. The C of the 146 16-bit files of Windows 95 stays the same but for a byte that DSKMAINT cleared in the wrong segment and shorter C in GDI and MCIAVI. A pointer kept
+  through a near one is written as a 32-bit offset or a far pointer as its value is: 17 places in KRNL386 and USER said the other.
 - **CodeBreaker links with a linker of its own** (2026-12-30). Rebuilt modules, `cl`, `link` and drivers no longer go through Open Watcom's. A rebuilt 32-bit module is
   the same file but for the words of its DOS stub, the time stamp and, in a few, the order of two imports. Ours does not make programs
   for OS/2, NetWare, ELF, Phar Lap, QNX, DOS/16M or RDOS, and no overlays; `CB_WLINK=x86link` links with Open Watcom's for now.
+- **A byte or a half of a wider number keeps its sign** (2026-12-31), in C of 16 and 32 bits. Two bytes were compared for equality where one had a sign and the other not, which is never
+  equal from 80h on (SYSDETMG looks for a function number 81h, a routine of NetMeeting for F2h and F7h), and the upper half of a screen position lost its sign when it was made wider:
+  KERNEL32's console functions took a row above the top for one of 65,000 and more. 18 functions in the 146 16-bit files of Windows 95 change, and 31 in seven of its 32-bit files.
+- **Two kinds of wrong address in rebuilt 16-bit modules** (2026-12-31). In a function kept as its instructions, the place of a text or a number in the data was written as the offset of a
+  function that has the same number (`push ds; push 5558h` in SETUPX is a text of a message), and the address of a function at the start of a segment could stay 0 (`mov cx, 0; mov dx,
+  seg X`: COMMDLG gave three edit fields another function as their window procedure). Six functions in 18 modules of Windows 95 had a wrong address: in COMMDLG, DIALER, SETUPX (2),
+  SUWIN and SYSDETMG.
 - **CodeBreaker deletes its temporary files** (2026-12-30). What a build or a check wrote to `codebreaker` in the folder for temporary files stayed there for good, millions of files after
   some weeks. It goes now when the program ends, and what a killed program left goes when the next one starts. `CB_BUILD_FILES=1` keeps it, to look at.
 - **When the check of a module crashes, the message names a file that says where** (2026-12-30). `Judge.exe` leaves the stacks of its threads and a minidump in the state folder's
@@ -20,11 +30,40 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   no size, which no assembler takes, so such instructions were written as bytes. `DRVSPACE.BIN` has 65 instructions as bytes now, 128 before.
 - **`codebreaker nmake` works through a makefile** (2026-12-30), called as Microsoft's NMAKE is: macros, rules for file name extensions, `!IF` and the other directives,
   files written in the makefile, `TOOLS.INI`. The `cl`, `link`, `lib`, `implib`, `ml` and `rc` in it are CodeBreaker's own; `--target i86` makes them build for 16 bits.
+- **Every read and write of a 16-bit function says how wide it is and which segment it is in** (2026-12-31), from the instruction itself. The middle form (L2) carries it to every
+  language's writer, which had to work it out from the text again. A function that leaves one open keeps its instructions; none of the 28,581 functions in Windows 95's 16-bit files does.
+- **16-bit C reads its stack where the original does** (2026-12-31). A library's stack is not in its data segment, and the C writer worked out from the text which near pointers point into
+  the stack. It asks L2 now. Functions in NetMeeting's MNMSHCO, GDI and SYSDETMG read the data segment instead, and every check had let them pass. L2 itself called some near reads far
+  (through a cast, or of a member: `*(int *)p`, `p->x`); it no longer does.
+- **16-bit C: a variable of a Windows type has its name too** (2026-12-31): `HWND hwnd`, `HDC hdc`. The type's name counted as the variable's, so most of them stayed `a5` or `iVar1`.
+- **32-bit C: more of it means what the program did** (2026-12-31). Found by building the C of 1,002 programs of Windows NT 4 with Microsoft's compiler of 1995:
+  - A global that is a floating-point number is declared as one. As a whole number of the same size, `x * k` took the bits of `k` for its value. A double made of two whole numbers, or read as one, keeps its bits (COMPACT's ratio).
+  - A table of another module is as long as it is: the hardware layers of Windows NT wrote their functions over the import after `HalDispatchTable`.
+  - A driver's port instructions say their size (`_inp`, `_inpw`, `_outpd`), and what C has no function for (`int 6`, a copy of a text in pieces) is declared where it is used.
+  - A text keeps its backslashes, a message that lies in the code is a text and no function, and a function that takes an open list of arguments has one (`f(a, b, ...)`).
+  - A place in the frame no local begins at, a small array set as one number, an empty last `case` and a function handed on by its address are written so that a C compiler takes them.
+- **C of Windows NT drivers gives the kernel its arguments** (2026-12-30): `KfLowerIrql`, `IofCompleteRequest`, `InterlockedExchange` and 40 more functions
+  of the kernel take their arguments in registers and were called with none (137 of Windows NT 4's drivers call them). The argument sizes of 1,074
+  functions of the kernel, its hardware layer and its driver libraries are known now, from the driver kit's own import libraries.
+- **32-bit C names the variables of other modules** (2026-12-30): `KeTickCount`, `IoFileObjectType` and `_adjust_fdiv` are declared and used by name. The
+  second half of `KeTickCount` was read at a made-up address. A call of an import's stub is a call of the import (`DbgPrint`, no `DbgPrint_thunk`).
+- **32-bit C: a `__try` that is left in several places has its `__finally` once** (2026-12-30), as the file system drivers of Windows NT 4 do nearly everywhere.
+- **32-bit C: locals used in more than one way are written so that a C compiler takes them** (2026-12-30): a local declared as a number and used as a pointer
+  has the cast and steps by what it points to (DISK.SYS stored a partition's type at the wrong place), one read wider than it is reads the bytes behind it, and a structure of two or four bytes is given a number as a number.
 - **The C of a 16-bit program keeps the segment of its far pointers, and says so when it does not** (2026-12-30). A place worked out from a far pointer keeps its segment through every cast; a
   function of NetMeeting (MNMFT_) read its own data segment instead. A 16-bit build refuses C that loses a segment and keeps the instructions; RECOVERY.md names the place. A store through a
   near pointer and a segment kept in globals is as wide as what the pointer points to (NetMeeting's MNMSHCO wrote one byte of four).
 - **The check of 16-bit programs compares what each call is given** (2026-12-30): the bytes passed, call by call, and what is taken off the stack afterwards. It found a call in SYSDM.CPL that
   passed too little. `cb_calls16 ORIGINAL FOLDER IMAGE` does it for a finished module without compiling anything.
+- **Two kinds of wrong address in rebuilt 16-bit modules** (2026-12-31). In a function kept as its instructions, the place of a text or a number in the data was written as the offset of a
+  function that has the same number (`push ds; push 5558h` in SETUPX is a text of a message), and the address of a function at the start of a segment could stay 0 (`mov cx, 0; mov dx,
+  seg X`: COMMDLG gave three edit fields another function as their window procedure). Six functions in 18 modules of Windows 95 had a wrong address: in COMMDLG, DIALER, SETUPX (2),
+  SUWIN and SYSDETMG.
+- **The check of 16-bit functions no longer refuses what is right** (2026-12-31). It refused some functions that were the original's own instructions: DEFRAG had 18. A number that is by
+  chance the address of an import or of a function is a number now; an address an input takes from the original's data is the rebuild's in the rebuild; a byte a call leaves in a local is the
+  same byte for both. Functions with floating-point instructions are run as they are: before, the loader wrote over each such instruction. `cb_calls16 --own ORIGINAL FOLDER` checks the
+  check: it judges the functions of a finished module that are still the original's instructions, and fails for one it does not find the same, except those
+  `config/build/own_not_the_same.txt` lists with a reason.
 - **Windows 95: Device Manager opens again** (2026-12-30). An address kept in four bytes, stored through with nothing to say what it points to, was written in 16-bit C as a pointer to bytes, and
   COMMCTRL stored one byte of four. It is now as wide as what is read or stored there. The check of 16-bit functions had let it pass, because the memory held the same value already: a store
   over the same value counts now, unless the function read it first.

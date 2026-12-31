@@ -1,0 +1,57 @@
+  child PROGRAM.EXE, 4 words: [child] [a] [b]; OWN_P=of the parent
+_spawnl: 44, errno 0
+  child PROGRAM.EXE, 3 words: [child] [c]; OWN_A=first OWN_B=second one
+_spawnle: 43, errno 0
+  child PROGRAM.EXE, 2 words: [child]; OWN_P=of the parent
+_spawnlp: 42, errno 0
+  child PROGRAM.EXE, 3 words: [child] [d]; OWN_A=first OWN_B=second one
+_spawnlpe: 43, errno 0
+  child PROGRAM.EXE, 4 words: [child] [one] [two]; OWN_P=of the parent
+_spawnv: 44, errno 0
+  child PROGRAM.EXE, 4 words: [child] [one] [two]; OWN_A=first OWN_B=second one
+_spawnve: 44, errno 0
+  child PROGRAM.EXE, 4 words: [child] [one] [two]; OWN_P=of the parent
+_spawnvp: 44, errno 0
+  child PROGRAM.EXE, 4 words: [child] [one] [two]; OWN_A=first OWN_B=second one
+_spawnvpe: 44, errno 0
+  child PROGRAM.EXE, 7 words: [child] [with] [blanks] [in] [it] [quoted one]; OWN_P=of the parent
+blanks: 47, errno 0
+  child PROGRAM.EXE, 7 words: [child] [with] [blanks] [in] [it] [quoted one];
+no variables: 47, errno 0
+not there: -1, errno 2
+not there, with a type: -1, errno 2
+not there, with a path: -1, errno 2
+not there, searched: -1, errno 2
+a wrong type: -1, errno 2
+a point at the end: -1, errno 2
+an empty name: -1, errno 2
+  child INSIDE.EXE, 2 words: [child]; OWN_P=of the parent
+in a folder: 42, errno 0
+  child INSIDE.EXE, 2 words: [child]; OWN_P=of the parent
+in a folder, by /: 42, errno 0
+not searched: -1, errno 2
+  child INSIDE.EXE, 2 words: [child]; OWN_P=of the parent
+searched: 42, errno 0
+  child DEEPER.EXE, 2 words: [child]; OWN_P=of the parent
+searched, the last one: 42, errno 0
+searched with a path: -1, errno 2
+  child PROGRAM.COM, 2 words: [child]; OWN_P=of the parent
+.com goes first: 42, errno 0
+  child OTHER.XYZ, 2 words: [child]; OWN_P=of the parent
+another type: 42, errno 0
+a broken program: -1, errno 8
+a folder: -1, errno 2
+  child PROGRAM.EXE, 3 words: [child] [abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefgh]; OWN_P=of the parent
+a long line: 43, errno 0
+one more: -1, errno 7
+a line too long: -1, errno 7
+no other word: -1, errno 2
+a mode that is none: -1, errno 22
+  child PROGRAM.EXE, 4 words: [/c] [child] [of system]; OWN_P=of the parent
+system: 44, errno 0
+before _execl: 0, errno 0
+  child program.exe, 4 words: [child] [by] [_exec]; OWN_P=of the parent
+exec in a child: 1, errno 0
+_execl of nothing: -1, errno 2
+_execvp of nothing: -1, errno 2
+  child inside.exe, 4 words: [child] [the] [end]; OWN_P=of the parent

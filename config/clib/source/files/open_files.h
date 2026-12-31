@@ -16,6 +16,7 @@ typedef long file_handle;
 #define IS_OPEN 0x01                    /* (the bits have the values of Microsoft's table, for who knows them) */
 #define AT_END 0x02                     /* a ^Z was read, or nothing more is there */
 #define IS_PIPE 0x08
+#define IS_KEPT 0x10                    /* no program that this one starts gets it */
 #define APPENDS 0x20
 #define IS_DEVICE 0x40
 #define IS_TEXT 0x80

@@ -27,6 +27,8 @@ typedef struct {
 
 /* The last error, as the layer's functions give it: never 0. */
 int __cdecl _win32_error(void);
+/* The heap of malloc; null: nothing was taken yet. */
+extern HANDLE _win32_heap;
 /* What was typed behind the program's name. */
 char *__cdecl _win32_command_line(void);
 /* When a DLL is left and the program goes on. */

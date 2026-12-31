@@ -1,0 +1,28 @@
+[   42|ab   |03.14|12345678|z|%]
+_cprintf: 34
+_cprintf of nothing: 0
+                                                                                                                                                                                                    wide
+a wide one: 202
+12 -7f
+_cscanf 2: 12 ffffff81
+word
+_cscanf 2: [word] 13
+2.5,123
+_cscanf 2: 2.500 123
+4 
+_cscanf 1: 4
+
+_cscanf 0: [word]
+the key behind it: 32
+a
+_cscanf 0: 4
+the key that did not fit: 97
+bcz y=3a line  nice
+_cgets 2 15 [bcz y=3a linice] 80
+tool    
+_cgets 0 []
+still a key: 1
+it is: 36
+
+_cgets 0 []
+_kbhit at the end: 0

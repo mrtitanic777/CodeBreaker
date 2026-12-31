@@ -107,6 +107,11 @@ bool says_little(const std::string& api) {
     return common.contains(api);
 }
 
+// What tells nothing at all: the glue of the thunk compiler (`SMapLS_IP_EBP_8`).
+bool says_nothing(std::string_view api) {
+    return api.starts_with("SMapLS") || api.starts_with("SUnMapLS") || api.starts_with("MapSL") || api.starts_with("MapLS");
+}
+
 // `CreateFileA` -> `CreateFile`
 std::string without_character_set(std::string_view api) {
     std::string base(api);
@@ -295,7 +300,7 @@ private:
             std::vector<std::string> apis;
             for (const bool little : {false, true}) {
                 for (const std::string& api : f.imports)
-                    if (says_little(api) == little) apis.push_back(api);
+                    if (says_little(api) == little && !says_nothing(api)) apis.push_back(api);
                 if (!apis.empty()) break;
             }
             if (!apis.empty()) {

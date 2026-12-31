@@ -15,6 +15,7 @@
 #include "decompile/conventions.hpp"
 #include "formats/deflate.hpp"
 #include "l2/l2.hpp"
+#include "symbols/api_arguments.hpp"
 
 namespace cb::decompile::c_text {
 
@@ -200,6 +201,14 @@ std::string flat_as_c_calls(std::string_view text) {
 
 bool flat_is_width(std::int64_t w) { return w == 1 || w == 2 || w == 4 || w == 8; }
 
+// The type of a global's bytes by the decompiler's own prefix: an `iRam` has a sign, and so has a `cRam` of one byte. Its C compares that one with
+// `(char)x` and with '\xff': without the sign a byte of 80h or more was never equal to itself.
+std::string flat_type_of_ram(std::string_view prefix, std::int64_t size) {
+    if (prefix[0] == 'i') return "int" + std::to_string(size);
+    if (prefix[0] == 'f') return ram_type(prefix, size, false);
+    return prefix == "c" && size == 1 ? "char" : by_size(size);
+}
+
 }  // namespace
 
 std::string without_leftover_halves(std::string text) {
@@ -265,9 +274,8 @@ std::string with_fs_reads(std::string text) {
     return text;
 }
 
-bool takes_no_arguments(std::string_view dll, std::string_view name, std::span<const std::string* const> texts) {
-    const std::string module = text::upper(dll);
-    if (name.empty() || name[0] < 'A' || name[0] > 'Z' || module.starts_with("MSVC") || module.starts_with("CRTDLL") || module.starts_with("MFC")) return false;
+namespace {
+bool called_with_nothing(std::string_view name, std::span<const std::string* const> texts) {
     for (const std::string* text : texts)
         for (std::size_t at = text->find(name); at != std::string::npos; at = text->find(name, at + 1)) {
             const auto part_of_a_name = [&](std::size_t i) { return i < text->size() && (std::isalnum(static_cast<unsigned char>((*text)[i])) != 0 || (*text)[i] == '_'); };
@@ -275,9 +283,16 @@ bool takes_no_arguments(std::string_view dll, std::string_view name, std::span<c
             const std::size_t open = text->find_first_not_of(" \r\n", at + name.size());
             if (open == std::string::npos || (*text)[open] != '(') continue;
             const std::size_t first = text->find_first_not_of(" \r\n", open + 1);
-            if (first != std::string::npos && (*text)[first] != ')') return false;
+            if (first != std::string::npos && (*text)[first] != ')' && text->compare(first, 5, "void)") != 0) return false;
         }
     return true;
+}
+}  // namespace
+
+bool takes_no_arguments(std::string_view dll, std::string_view name, std::span<const std::string* const> texts) {
+    const std::string module = text::upper(dll);
+    if (name.empty() || name[0] < 'A' || name[0] > 'Z' || module.starts_with("MSVC") || module.starts_with("CRTDLL") || module.starts_with("MFC")) return false;
+    return called_with_nothing(name, texts);
 }
 
 std::string without_impossible_locals(std::string text) {
@@ -389,7 +404,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         const std::int64_t size = (szs.size() > 1 && (pre[0] == 'c' || pre[0] == 'b')) ? smallest : (any_le8 ? widest : 4);
         // `pc` is the decompiler's prefix for a pointer to char; a global is a code pointer when something calls through it
         const std::string key = pre + "Ram" + addr;
-        std::string ty = called_through.contains(key) ? "code *" : pre == "pc" ? "char *" : (pre[0] == 'i' ? "int" + std::to_string(size) : by_size(size));
+        std::string ty = called_through.contains(key) ? "code *" : pre == "pc" ? "char *" : flat_type_of_ram(pre, size);
         if (pre[0] == 'p' && pre.size() > 1 && ty != "code *") ty = ram_type(pre, size, false);   // a pointer, by the decompiler's own naming (piRam: int *)
         const bool is_pointer = ty.ends_with("*");
         // ... to what most functions have it point to: a byte stored through `pxRam00403000` was four, declared by its name alone. One that has it point to
@@ -417,7 +432,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         }
         // A function that uses the place at one width other than the declared one (a byte stored where other functions read a word)
         // uses it at its own width: the declared width would store, or read, the bytes beside it too.
-        if (is_by_size_type(ty) || (ty.size() == 4 && ty.starts_with("int") && ty[3] >= '0' && ty[3] <= '9')) {
+        if (is_by_size_type(ty) || ty == "char" || ty == "float4" || ty == "float8" || (ty.size() == 4 && ty.starts_with("int") && ty[3] >= '0' && ty[3] <= '9')) {
             for (const std::string& n : order) {
                 const auto mine_of = own.find(n);
                 if (mine_of == own.end() || !mine_of->second.contains(a)) continue;
@@ -427,7 +442,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
                 if (w == size || !flat_is_width(w)) continue;
                 const std::string alias = flat_name_of_alias(key, w);
                 aliases[n].try_emplace(key, alias);
-                const std::string macro = "#define " + alias + " (*(" + (pre[0] == 'i' ? "int" + std::to_string(w) : by_size(w)) + " *)0x" + addr + ")";
+                const std::string macro = "#define " + alias + " (*(" + flat_type_of_ram(pre, w) + " *)0x" + addr + ")";
                 if (std::find(macros.begin(), macros.end(), macro) == macros.end()) macros.push_back(macro);
             }
         }
@@ -492,12 +507,35 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     std::vector<const std::string*> texts;
     for (const std::string& n : order)
         if (const std::string* text = out.find(n); text != nullptr) texts.push_back(text);
+    std::set<std::string> no_variables = called;
+    for (const std::string& n : order) no_variables.insert(n);
+    const internal::ImportedVariables variables = internal::imported_variables(got.placed, names, no_variables, sizes, texts);
+    for (std::string& line : variables.declarations()) decls.push_back(std::move(line));
+    // (one that is only handed on, `wc.lpfnWndProc = DefWindowProcA`: a function of another module where its address is taken)
+    std::set<std::string> handed;
+    for (const auto& [n, library_of] : imports)
+        if (!called.contains(n) && !out.contains(n) && !variables.names.contains(n) && internal::handed_on(n, texts)) handed.insert(n);
+    used.insert(used.end(), handed.begin(), handed.end());
+    std::ranges::sort(used);
+    for (std::string& macro : macros) macro = variables.placed(macro, got.placed);
     for (const std::string& n : used) {
+        if (const auto registers = symbols::api_arguments::register_bytes(imports.at(n), n)) {   // (of the NT kernel: ECX, EDX, then the stack)
+            std::string parameters = "int4 self";
+            for (std::uint32_t at = 4; at < *registers; at += 4) parameters += at == 4 ? ",int4 second" : std::format(",int4 a{}", at / 4 - 1);
+            decls.push_back("int4 " + n + "(" + parameters + ");");
+            decls.push_back("#pragma aux " + n + " \"_*\" parm routine [ecx]" + (*registers > 4 ? " [edx]" : "") + " value [eax] modify [eax ecx edx];");
+            continue;
+        }
         std::optional<std::int64_t> pop;
         if (const auto it = got.numbered.find(n); it != got.numbered.end()) pop = it->second.pop;
         else if (const auto by_c_name = got.renamed.find(n); by_c_name != got.renamed.end()) pop = by_c_name->second;   // (no library knows it by the C name)
         else if (const auto bytes = services.argument_bytes(imports.at(n), n)) pop = *bytes;
-        decls.push_back(std::string("int ") + conventions::name_of(pop && *pop == 0 && !takes_no_arguments(imports.at(n), n, texts) ? conventions::Convention::Cdecl : conventions::Convention::Stdcall) + " " + n + "();");
+        // (its stub, `jmp [import]`, is called by the import's name further on. Not Windows 95's SMapLS_IP_EBP_12 and its like: they take their place from
+        // EBP and a value in EAX, and nothing is pushed for them)
+        const bool nothing = pop && *pop == 0 && takes_no_arguments(imports.at(n), n, texts) &&
+                             std::ranges::all_of(got.stubs, [&](const auto& s) { return s.second != n || n.find("MapLS_IP_EBP_") != std::string::npos || called_with_nothing(s.first, texts); });
+        decls.push_back(std::string("int ") + conventions::name_of(pop && *pop == 0 && !nothing ? conventions::Convention::Cdecl : conventions::Convention::Stdcall) + " " + n + "(" +
+                        (pop && handed.contains(n) ? text::join(std::vector<std::string>(static_cast<std::size_t>(*pop / 4), "int4"), ",") : std::string()) + ");");
     }
     for (const std::string& n : order) {   // each function, declared before any use
         const auto it = declared.find(n);
@@ -620,6 +658,41 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
                 reads_fs = true;
             }
     if (reads_fs) preamble += fs_helpers();
+
+    std::map<std::string, std::string> stubs;
+    for (const auto& [name, import] : got.stubs)
+        if (name != import && std::ranges::binary_search(used, import)) stubs.emplace(name, import);
+    if (!variables.names.empty() || !stubs.empty())
+        for (const std::string& name : order)
+            if (const std::string* text = out.find(name); text != nullptr && !text->empty() && !stubs.contains(name)) out.insert_or_assign(name, internal::without_stubs(variables.named(*text), stubs));
+
+    {
+        std::vector<const std::string*> now;
+        for (const std::string& name : order)
+            if (const std::string* text = out.find(name); text != nullptr) now.push_back(text);
+        std::map<std::string, std::string> opened;
+        for (const std::string& name : order) {
+            const auto head = final_declared.find(name);
+            if (head == final_declared.end() || !internal::has(head->second, "__cdecl") || !out.contains(name)) continue;
+            std::string text = out.at(name);
+            const std::vector<const std::string*>& all = now;
+            std::vector<const std::string*> others;
+            for (const std::string* t : all)
+                if (t != out.find(name)) others.push_back(t);
+            others.push_back(&text);
+            const std::optional<std::string> with = internal::open_list(name, head->second, text, others);
+            if (!with) continue;
+            const std::string line = head->second.substr(0, head->second.find('(')) + "();\n";
+            if (const std::size_t at = preamble.find(line); at != std::string::npos) preamble.replace(at, line.size(), *with + ";\n");
+            head->second = *with;
+            opened.emplace(name, std::move(text));
+        }
+        for (auto& [name, text] : opened) out.insert_or_assign(name, std::move(text));
+        now.clear();
+        for (const std::string& name : order)
+            if (const std::string* text = out.find(name); text != nullptr) now.push_back(text);
+        preamble += internal::helpers_used(now);
+    }
 
     // Each `__try` the decompiler was shown, in its own words.
     std::vector<std::string> finals;

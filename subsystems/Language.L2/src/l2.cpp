@@ -360,6 +360,23 @@ ir::SegmentRef segment_from(const Json& j) {
     fail("a segment is a register name, {module_segment} or {import}");
 }
 
+Json access_json(const ir::Access& a) {
+    Json j{{"bytes", a.bytes}, {"space", std::string(ir::to_text(a.space))}};
+    if (a.segment) j["segment"] = segment_json(*a.segment);
+    return j;
+}
+
+ir::Access access_from(const Json& j) {
+    ir::Access a;
+    a.bytes = static_cast<std::uint32_t>(uint_of(need(j, "bytes", "an access"), "access bytes"));
+    const std::string space = str_of(need(j, "space", "an access"), "access space");
+    const auto known = enum_from(space, kSpaces);
+    if (!known) fail("unknown address space " + space);
+    a.space = *known;
+    if (const Json* s = member(j, "segment")) a.segment = segment_from(*s);
+    return a;
+}
+
 Json location_json(const ir::Location& at) {
     return std::visit(
         [](const auto& l) -> Json {
@@ -1440,6 +1457,7 @@ Json node_json(const Node& node) {
     if (node.line != 0) j["line"] = node.line;
     if (node.col != 0) j["col"] = node.col;
     if (node.origin) j["origin"] = origin_json(*node.origin);
+    if (node.access) j["access"] = access_json(*node.access);
     if (ir::category(node) == ir::Category::Expression && node.type) j["type"] = type_to_json(node.type);
     Writer w(j);
     ir::visit(const_cast<Node&>(node), [&](auto& k) { describe(k, w); });
@@ -1458,6 +1476,7 @@ Node* node_from(Arena& arena, const Json& j) {
     if (const Json* v = member(j, "line")) node->line = static_cast<std::uint32_t>(uint_of(*v, "line"));
     if (const Json* v = member(j, "col")) node->col = static_cast<std::uint32_t>(uint_of(*v, "col"));
     if (const Json* v = member(j, "origin")) node->origin = std::make_shared<const ir::Origin>(origin_from(*v));
+    if (const Json* v = member(j, "access")) node->access = ir::access_once(access_from(*v));
     if (ir::category(*node) == ir::Category::Expression) {
         if (const Json* v = member(j, "type")) node->type = type_from_json(*v);
     }

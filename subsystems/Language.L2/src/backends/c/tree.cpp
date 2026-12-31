@@ -90,6 +90,9 @@ X slot_value(const l2::SlotPtr& p, bool& present) {
             } else if constexpr (std::is_same_v<P, std::optional<ir::MemoryModel>>) {
                 if (!*v) return X();
                 return present_str(ir::to_text(**v), present);
+            } else if constexpr (std::is_same_v<P, std::optional<ir::ConvKind>>) {   // (a cast's: `bitcast` is the same bits, not the same value)
+                if (!*v) return X();
+                return present_str(ir::to_text(**v), present);
             } else if constexpr (std::is_same_v<P, ir::LitValue>) {
                 return std::visit(
                     [&](const auto& x) -> X {

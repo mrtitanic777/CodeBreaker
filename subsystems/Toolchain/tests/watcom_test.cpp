@@ -37,11 +37,19 @@ CB_TEST("toolchain.watcom.tools_and_environment", [] {
     CB_CHECK(fs::same_path(ow.lib_dir(Target::Win16), dir.path() / "lib286" / "win"));
     CB_CHECK(fs::same_path(ow.lib_dir(Target::Win32), dir.path() / "lib386" / "nt"));
 
+    const fs::ScopedEnv linker("CB_WLINK", std::nullopt), assembler("CB_WASM", std::nullopt);
+    CB_CHECK_EQ(ow.library_folder_lines(Target::Win32).empty(), is_replaced());
+    if (is_replaced()) {   // our own tools need nothing of the folder ...
+        CB_CHECK(ow.environment(Target::Win32).empty());
+        CB_CHECK(ow.environment(Target::Win16).empty());
+    }
+    const fs::ScopedEnv chosen("CB_WLINK", "x86link");   // ... its linker does, and its compiler the headers as well
+    CB_CHECK(!ow.library_folder_lines(Target::Win32).empty());
     const fs::ScopedEnv path("PATH", "C:\\somewhere");
     const auto env = ow.environment(Target::Win32);
     CB_CHECK(fs::same_path(env.at("WATCOM"), dir.path()));
     CB_CHECK_EQ(env.at("PATH"), fs::to_text(dir.path() / "binnt64") + (sys::kWindows ? ";" : ":") + "C:\\somewhere");
-    CB_CHECK(env.at("INCLUDE").find(';') != std::string::npos);
+    CB_CHECK_EQ(env.contains("INCLUDE"), !is_replaced());
     CB_CHECK(fs::same_path(env.at("WLINK_LNK"), dir.path() / "binnt64" / "wlink.lnk"));
     CB_CHECK(env.contains("NoDefaultCurrentDirectoryInExePath"));
 });
@@ -76,6 +84,7 @@ CB_TEST("toolchain.watcom.the_32_bit_tools_serve_where_the_64_bit_ones_are_missi
     CB_CHECK(fs::same_path(OpenWatcom(dir.path()).bin_dir(), dir.path() / "binnt64"));   // (neither is there)
     fs::write_file(dir.path() / "binnt" / "wcc386.exe", Bytes{1});
     const OpenWatcom ow(dir.path());
+    const fs::ScopedEnv chosen("CB_WLINK", "x86link");
     CB_CHECK(gives(ow.cc(Target::Win32), dir.path() / "binnt" / "wcc386.exe", "wcc386"));
     CB_CHECK(ow.environment(Target::Win32).at("PATH").starts_with(fs::to_text(dir.path() / "binnt")));
     CB_CHECK(fs::same_path(ow.environment(Target::Win32).at("WLINK_LNK"), dir.path() / "binnt" / "wlink.lnk"));

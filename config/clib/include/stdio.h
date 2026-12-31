@@ -114,6 +114,10 @@ int _LIB_CALL _fileno(FILE *stream);
 int _LIB_CALL _fcloseall(void);                         /* all but the first three */
 int _LIB_CALL _flushall(void);
 int _LIB_CALL _rmtmp(void);                             /* closes and deletes the files of tmpfile */
+#ifndef _LIB_16
+FILE *_LIB_CALL _popen(const char *command, const char *mode);  /* a command that runs beside the program: "r" reads what it writes, "w" writes what it reads */
+int _LIB_CALL _pclose(FILE *stream);                    /* waits for its end, and gives its exit code */
+#endif
 char *_LIB_CALL _tempnam(const char *folder, const char *begins);
 int _LIB_CALL _fgetchar(void);
 int _LIB_CALL _fputchar(int c);

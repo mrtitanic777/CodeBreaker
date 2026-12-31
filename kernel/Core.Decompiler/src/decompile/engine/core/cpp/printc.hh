@@ -350,7 +350,8 @@ public:
   static thread_local uintb dataSegment;			///< CodeBreaker: ... and is this selector
   static thread_local const vector<uintb> *importSlots;		///< CodeBreaker: the import slots, by the number of their made-up address
   static thread_local set<uintb> importsRead;			///< CodeBreaker: ... those written as a read of the slot
-  static thread_local uintb importBase;				///< CodeBreaker: ... the first of those addresses (10h bytes to each)
+  static thread_local uintb importBase;				///< CodeBreaker: ... the first of those addresses (importStride bytes to each)
+  static const uintb importStride = 0x1000;			///< CodeBreaker: ... a variable longer than its room ran into the next import
   virtual void opCpoolRefOp(const PcodeOp *op);
   virtual void opNewOp(const PcodeOp *op);
   virtual void opInsertOp(const PcodeOp *op);

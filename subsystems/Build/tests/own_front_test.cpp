@@ -47,6 +47,26 @@ CB_TEST("own_front.the_compiler_knows_every_switch_that_is_written", [] {
     }
 });
 
+// (`codebreaker compile`: with nothing but the program's own headers. Quiet with -zq, except about errors.)
+CB_TEST("own_front.a_program_by_itself_gets_the_headers_of_c_and_windows", [] {
+    const fs::ScopedTempDir dir("cb-own-front-alone");
+    const fs::ScopedEnv scoped("INCLUDE", "");
+    fs::write_text(dir.path() / "a.c", "#include <stdio.h>\n#include <windows.h>\nint f(HWND w) { return printf(\"%d\", IsWindow(w)); }\n");
+    fs::write_text(dir.path() / "b.c", "int f(void) { return nothing; }\n");
+    for (const Processor target : {Processor::i86, Processor::i386}) {
+        const std::vector<std::string> good = {"-zq", "-fo=a.obj", "a.c"}, bad = {"-zq", "b.c"}, strange = {"-zq", "-no_such", "a.c"};
+        std::vector<std::string> by_path = good;
+        by_path.back() = fs::to_text(dir.path() / "a.c");
+        for (const auto& arguments : {by_path, good}) {
+            const ToolOutcome made = own_front::compile_alone(target, arguments, dir.path());
+            CB_CHECK_EQ(std::to_string(made.exit_code) + made.out, "0");
+        }
+        CB_CHECK_EQ(fs::read_file(dir.path() / "a.obj").at(0), 0x80);   // (OMF)
+        CB_CHECK(own_front::compile_alone(target, bad, dir.path()).out.find("error C2065") != std::string::npos);
+        CB_CHECK(own_front::compile_alone(target, strange, dir.path()).exit_code != 0);
+    }
+});
+
 // (each function's variable is named, or is not, as wcc's W200 does it)
 CB_TEST("own_front.variables_that_nothing_sets_are_named", [] {
     const fs::ScopedTempDir dir("cb-own-front-never-set");

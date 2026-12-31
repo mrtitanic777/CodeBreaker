@@ -747,7 +747,7 @@ if(NOT WIN32)
   endforeach()
 endif()
 # (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
-file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/front/*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*")
+file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*")
 set(CB_X86CC_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/x86cc")
 add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
   COMMAND "${CMAKE_COMMAND}" "-DROOT=${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
@@ -757,6 +757,19 @@ add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "
 add_custom_target(cb_x86cc_identity DEPENDS "${CB_X86CC_IDENTITY_DIR}/identity.stamp")
 add_dependencies(cb_build_tools cb_x86cc_identity)
 target_include_directories(cb_build_tools PRIVATE "${CB_X86CC_IDENTITY_DIR}")
+# (and what CodeBreaker's own compiler, linker and assembler are made of: build/tools/identity.cmake)
+set(CB_OWN_TOOLS_SOURCES "${CB_REPO}/kernel/Core.BuildTools/src/build")
+file(GLOB_RECURSE CB_OWN_TOOLS_FILES CONFIGURE_DEPENDS "${CB_OWN_TOOLS_SOURCES}/front/*" "${CB_OWN_TOOLS_SOURCES}/codegen16/*" "${CB_OWN_TOOLS_SOURCES}/codegen32/*" "${CB_OWN_TOOLS_SOURCES}/link/*"
+  "${CB_OWN_TOOLS_SOURCES}/masm/*" "${CB_OWN_TOOLS_SOURCES}/rc/resource_file.*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*" "${CB_REPO}/kernel/Core.Assembler/src/*"
+  "${CB_REPO}/kernel/Core.Assembler/include/*")
+set(CB_OWN_TOOLS_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/own_tools")
+add_custom_command(OUTPUT "${CB_OWN_TOOLS_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_OWN_TOOLS_IDENTITY_DIR}/own_tools_identity.hpp"
+  COMMAND "${CMAKE_COMMAND}" "-DKERNEL=${CB_REPO}/kernel" "-DOUT=${CB_OWN_TOOLS_IDENTITY_DIR}/own_tools_identity.hpp" -P "${CB_OWN_TOOLS_SOURCES}/tools/identity.cmake"
+  COMMAND "${CMAKE_COMMAND}" -E touch "${CB_OWN_TOOLS_IDENTITY_DIR}/identity.stamp"
+  DEPENDS ${CB_OWN_TOOLS_FILES} "${CB_OWN_TOOLS_SOURCES}/tools/identity.cmake" VERBATIM)
+add_custom_target(cb_own_tools_identity DEPENDS "${CB_OWN_TOOLS_IDENTITY_DIR}/identity.stamp")
+add_dependencies(cb_build_tools cb_own_tools_identity)
+target_include_directories(cb_build_tools PRIVATE "${CB_OWN_TOOLS_IDENTITY_DIR}")
 # and the assembler (kernel/Core.Assembler)
 cb_area(assembler)
 # The proof of both tools against the captured runs (build/replay): a library of its own that only cb_tests and the replay programs
@@ -773,7 +786,7 @@ cb_apply_flags(x86link_replay)
 target_link_libraries(x86link_replay PRIVATE cb_build_replay)
 # What CodeBreaker's C compiler makes of small C functions beside what Microsoft's made of them (build/compare): a library of its own, for
 # cb_tests and for cb_compiler_compare <folder>, which a change to the compiler is measured with.
-add_library(cb_build_compare STATIC ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_32.cpp ${CB_REPO}/subsystems/Build/src/build/compare/random_kinds.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16_windows.cpp ${CB_REPO}/subsystems/Build/src/long_routines16.cpp ${CB_REPO}/subsystems/Build/src/library_routines32.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_exceptions.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_math.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_names.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_types.cpp)
+add_library(cb_build_compare STATIC ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_32.cpp ${CB_REPO}/subsystems/Build/src/build/compare/recorded_results.cpp ${CB_REPO}/subsystems/Build/src/build/compare/random_kinds.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16_windows.cpp ${CB_REPO}/subsystems/Build/src/long_routines16.cpp ${CB_REPO}/subsystems/Build/src/library_routines32.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_exceptions.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_math.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_names.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_types.cpp)
 cb_apply_flags(cb_build_compare)
 target_link_libraries(cb_build_compare PUBLIC cb_toolchain cb_build_tools cb_formats cb_symbols cb_core)
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_test.cpp")
@@ -786,6 +799,10 @@ cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/c_library16_te
 add_executable(cb_compiler_compare EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_main.cpp)
 cb_apply_flags(cb_compiler_compare)
 target_link_libraries(cb_compiler_compare PRIVATE cb_build_compare)
+# A 16-bit program run in the emulator, for tools/tests/no_toolchains.cjs: cb_run16 PROGRAM FOLDER [WORD...]. (Beside codebreaker.exe with every build; not in a release.)
+add_executable(cb_run16 ${CB_REPO}/subsystems/Build/src/build/compare/program_run16_main.cpp)
+cb_apply_flags(cb_run16)
+target_link_libraries(cb_run16 PRIVATE cb_build_compare)
 cb_area(recompile)
 
 # The recompiler's own pieces (the p-code translator, disassembler, the title project) and the source writers (placement, assembly,
@@ -976,7 +993,7 @@ cb_apply_flags(cb_calls16)
 target_link_libraries(cb_calls16 PRIVATE cb_engine cb_verify cb_decompile cb_core)
 cb_copy_prebuilt_dlls(cb_calls16)
 if(TARGET cb_tests)
-  add_dependencies(cb_tests cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker decompiler pcodecheck)
+  add_dependencies(cb_tests cb_run16 cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker decompiler pcodecheck)
 endif()
 if(NOT WIN32)
   # (the tests name these helper programs with .exe, as on Windows; an ELF file takes any name)

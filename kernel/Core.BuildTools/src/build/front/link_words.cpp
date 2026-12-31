@@ -37,7 +37,7 @@ std::string place(const std::string& given) {
 class Translation {
 public:
     Translation(const LinkFiles& files, bool is_16)
-        : program_(without_folder(files.program)), library_(without_folder(files.library)), exports_(without_folder(files.exports)), order_(without_folder(files.order)), is_16_(is_16) {}
+        : program_(without_folder(files.program)), library_(without_folder(files.library)), exports_(without_folder(files.exports)), order_(without_folder(files.order)), files_(files), is_16_(is_16) {}
 
     std::string run(const std::string& said) {
         std::istringstream in(said);
@@ -62,6 +62,11 @@ public:
                 has_start_ = false;
                 continue;
             }
+            if (is_16_ && line.find("W1014: stack segment not found") != std::string::npos) {
+                if (!files_.has_stack_size) out_.insert(0, "LINK : warning L4021: no stack segment\n");       // (LINK says it first)
+                continue;
+            }
+            if (is_16_ && line.find("W1172: stack size is less than 512") != std::string::npos) continue;       // (LINK does not mind)
             if (!defined_twice(line) && !not_exported(line) && !undefined(line)) out_ += line + "\n";
         }
         // LINK makes the import library first and ends when that fails.
@@ -78,9 +83,11 @@ public:
         }
         for (const std::string& name : unplaced_)
             if (!placed_.contains(name)) say_undefined("LINK", name);
-        if (!has_start_) {
+        if (!has_start_ && files_.is_for_windows) {
             out_ += "LINK : fatal error L4038: program has no starting address\n";
         } else if (is_16_) {
+            // (a program for DOS begins with its first byte then)
+            if (!has_start_) out_ += files_.is_one_segment ? "LINK : warning L4055: start address not equal to 0x100 for /TINY\n" : "LINK : warning L4038: program has no starting address\n";
             if (errors_ == 1) out_ += "\nThere was 1 error detected\n";
             else if (errors_ > 1) out_ += "\nThere were " + std::to_string(errors_) + " errors detected\n";
         } else if (stops_ && !(placed_.empty() && unplaced_.empty())) {
@@ -144,6 +151,7 @@ private:
 
     std::string program_, library_, exports_, order_, out_, before_places_;     // (before_places_: what stood before the first missing name)
     std::vector<std::string> missing_exports_;
+    LinkFiles files_;
     bool is_16_ = false, stops_ = false, has_start_ = true;
     int twice_ = 0, errors_ = 0;
     std::set<std::string> placed_, unplaced_;

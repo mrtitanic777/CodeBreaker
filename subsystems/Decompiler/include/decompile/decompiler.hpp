@@ -348,6 +348,8 @@ public:
         Run run;
         std::map<std::string, describe::NumberedImport> numbered;   // imports by number, as the description named them
         std::map<std::string, std::int64_t> renamed;                // the bytes removed by imports whose C name is not their own
+        std::vector<std::string> placed;                           // ... and describe::PeDescription's `placed` and `stubs`
+        std::map<std::string, std::string> stubs;
     };
     ModuleRun run_module(const std::filesystem::path& module, std::span<const Va> starts, const std::filesystem::path& outdir,
                          const RunOptions& options = {});

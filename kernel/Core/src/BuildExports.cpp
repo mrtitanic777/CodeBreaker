@@ -124,10 +124,11 @@ extern "C" CbStatus CB_CALL BdQueryTools(CbBuildInfo* info) {
         *info = CbBuildInfo{};
         info->size = sizeof(CbBuildInfo);
         info->isAvailable = tools::available() ? 1 : 0;
-        const std::string_view identity = tools::compilers_identity();
-        std::memcpy(info->compilers, identity.data(), std::min(identity.size(), sizeof info->compilers - 1));
-        const std::string_view own = tools::own_compiler_identity();
-        std::memcpy(info->ownCompiler, own.data(), std::min(own.size(), sizeof info->ownCompiler - 1));
+        const auto give = [](auto& field, std::string_view identity) { std::memcpy(field, identity.data(), std::min(identity.size(), sizeof field - 1)); };
+        give(info->compilers, tools::compilers_identity());
+        give(info->ownCompiler, tools::own_compiler_identity());
+        give(info->ownLinker, tools::own_linker_identity());
+        give(info->ownAssembler, tools::own_assembler_identity());
         return CB_STATUS_SUCCESS;
     });
 }

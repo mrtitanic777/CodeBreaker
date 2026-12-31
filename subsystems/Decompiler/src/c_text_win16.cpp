@@ -13,6 +13,7 @@
 #include "decompile/c_text_internal.hpp"
 #include "decompile/conventions.hpp"
 #include "decompile/farptr16.hpp"
+#include "l2/memory.hpp"
 
 namespace cb::decompile::c_text {
 
@@ -175,6 +176,7 @@ struct Written16 {
     std::set<std::string> flags;
     FunctionNotes known;
     ModuleFacts found;
+    std::string open;   // what its L2 leaves open about memory: no C is written from a guess (docs/design/l2.md, "Reads and writes")
 };
 
 // One function's C written from its L2 document by the C back end, with what the module says of it (module_facts16).
@@ -208,6 +210,14 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     facts.sdk_declared = item.sdk_declared;
     facts.called_inside = item.called_inside;
     facts.result_names = item.result_names;
+    if (known.l2 != nullptr && !known.placed) {   // (as the machine code gave it: a pass's own nodes carry what the pass made them from)
+        const translate::l2::MemoryFacts memory = translate::l2::memory_facts(known.l2);
+        if (!memory.open.empty()) {
+            w.open = std::format("{} of its {} reads and writes: {}", memory.open.size(), memory.reads + memory.writes, translate::l2::to_text(memory.open.front().open));
+            w.known = std::move(known);
+            return w;
+        }
+    }
     w.text = services.c_from_l2(std::nullopt, known, asm_images, &facts);
     if (known.from_l2) {
         w.found = facts;
@@ -604,7 +614,7 @@ void Compile16::collect_written() {
         found_of[name] = wr.found;
         d.notes[name] = wr.known;
         if (!wr.text) {
-            m.failed[name] = wr.known.l2 != nullptr ? "its C could not be written from L2" : kNoL2;
+            m.failed[name] = !wr.open.empty() ? wr.open : wr.known.l2 != nullptr ? "its C could not be written from L2" : kNoL2;
             texts.erase(name);
             by_va.erase(va);
         } else {

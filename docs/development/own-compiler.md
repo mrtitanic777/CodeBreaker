@@ -52,7 +52,7 @@ codebreaker rc --target i86 hello.rc hello.exe
 
 `codebreaker implib shapes.lib shapes.dll` makes the import library of 16-bit DLLs, from the DLLs or their definition files; it needs no `--target`. In 32 bits `lib /def:shapes.def` does that. `codebreaker ml /c /Fo draw.obj draw.asm` assembles a source in MASM's language, for 16 and 32 bits alike. With `/FPi` its 16-bit floating point instructions can also be done by the emulator's library, on a PC without a coprocessor. `/coff` makes the object that `link` for Windows NT and 95 takes beside those of `cl`; without it the object is in the older format, OMF.
 
-`codebreaker link` also takes Open Watcom's directives (`link system dos file a.obj`): it looks at the first word, or at the first word of the file that `@NAME` names. With `--target` it is always LINK's.
+`codebreaker link` also takes Open Watcom's directives (`link system dos file a.obj`), with the same C library: it looks at the first word, or at the first word of the file that `@NAME` names (`NAME.lnk` when there is no `NAME`). Import libraries go behind `library`; one named with `file` is an error. With `--target` it is always LINK's.
 
 | What | How it works |
 |---|---|
@@ -290,15 +290,22 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `_putenv` | keeps the caller's own text, which must stay as it is | keeps a copy |
 | `_fullpath(NULL, ...)` of a path over 260 characters | null | the path |
 | `atexit` functions of a DLL whose `DllMain` refuses to begin | not run | run |
+| A key that `_ungetch` or `_cscanf` put back, read by `_getche` | shown a second time (no longer by 4.0) | shown once |
+| `_cgets` of a line with one character fewer than there is room for | the next call gives an empty line | the next call gives the next line |
 
-Not there: `_popen`, `_spawn...` and `_exec...`, `_controlfp` and its family (but `_fpreset`), `_searchenv`, `_cprintf` and `_cscanf`, `_hypot`, `_cabs` and the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
+A program that `_spawn...` or `_exec...` starts has the console, the open files and the variables of the one that starts it. The files keep their numbers, also where one of the two programs has Microsoft's library; only `_O_NOINHERIT` keeps one back. A name with a folder before it is looked for in `PATH` all the same, as with 2.0, if that folder is written with `\`.
+
+`_heapset` only looks whether the heap is good, since Windows keeps notes of its own in what is free; `_heapadd` always gives -1; `_getdllprocaddr` takes a name only with the number -1, as with 2.0.
+
+The Bessel functions (`_j0`, `_y0` and their kin) are right to 13 units of the last place up to the order 100, where they cross 0 in units of their usual size; Microsoft's are up to 69 off, and `_jn` is sometimes no number there: for a negative order, and where the result is nearly 0.
+
+Not there: functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
 `operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
 
 In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
 
 | | Microsoft's 1.52c | Ours |
 |---|---|---|
-| Computing without a coprocessor, DOS | an emulator in the library | ends with `R6002` |
 | A number that is too large, or a division by 0 | ends the program | goes on with infinity |
 | `exp`, `sinh`, `cosh`, `pow` of infinity | the largest number, `ERANGE` | infinity |
 | `tan` of the double nearest to half of pi | -infinity | 1.63312e+016 |
@@ -312,11 +319,16 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 | `_fcloseall` | closes `stdaux` and `stdprn` too | leaves them open |
 | `qsort` | an order of its own among equal members | that of 2.0 |
 | `_findfirst` and its kin | not there | there |
-| `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor | neither comes by itself, only by `raise` |
+| `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor or its emulator | neither comes by itself, only by `raise` |
 | `sprintf` in a DLL of the small or medium model | takes the arguments from the wrong segment | right |
 | `system` in Windows | not there | -1; `system(0)` is 0 |
+| `_spawn...`, `_exec...`, `_cprintf`, `_cscanf` and `_cgets` in Windows | not there | not there |
+| `_exec...` | the new program's `argv[0]` is the path as the caller wrote it; in the large model it ended our test program with `R6005`, not enough memory | `argv[0]` is the whole path, as DOS gives it; all of the caller's memory is free for it |
+| `_mktemp` | tries 0, then the letters | the letters |
 
-A program that does not compute with floating point needs no coprocessor. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
+A program that does not compute with floating point needs no coprocessor. A program for DOS that does brings an emulator of the 80287, some 6.5 KB, which computes where there is none, or where the environment has `NO87=text` (the text is shown). `+ - * /`, `fsqrt`, `fprem` and the conversions give the same bits as a processor, with 24, 53 and 64 bits and every way of rounding. `fptan`, `fpatan`, `fyl2x`, `fyl2xp1` and `f2xm1` are right to 4 units of the last of 64 bits. It takes about twice as many instructions as Microsoft's to add, as many for a product or a root, and six times as many for `sin`. In `_asm`, the forms that do not wait (`fninit`, `fnstsw` and their kin) are not marked, by neither compiler, and so not emulated; `fnop` is. `fwait` is marked, too, where 1.52c writes the wait alone. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
+
+Numbers of 64 bits are not known in 16 bits, as with 1.52c: `printf` writes the letters of `%I64d` and takes no argument for it. `scanf` takes a capital letter as the small one there: `%D` as `%d`, `%I` as `%i`.
 
 A program has 20 files open at most, as with 1.52c. Its data and those of the library share 64 KB in the small and medium model; the library's take about as much of that as Microsoft's. A function that is compiled without `/Gs` ends the program with `R6000` when the stack is full.
 
@@ -324,15 +336,18 @@ A DLL of 16-bit Windows begins with `LibMain` and ends with `WEP`, which its `.d
 Either may be left out, and a DLL may have a `WEP` of its own. The stack is that of the program that calls, not in the DLL's data segment: compile with `/ASw` and so on, and give the library's functions no
 near address of a variable on the stack. `printf` and its kin take their arguments from that stack in every model. What `malloc` gets from Windows belongs to the DLL and stays when the program that called ends.
 
-`system` in DOS needs version 3 or later. In the compact and large model
-`%Ns` and `%Np` take a far pointer from the arguments all the same, as with 1.52c: give them a `char *`.
+`system`, `_spawn...` and `_exec...` in DOS need version 3 or later. The words of a program that is started are joined with blanks and have 125 characters at most, the first blank counted, or `errno` is `E2BIG`. `_control87` gives the word as it was before the change, as with 1.52c; in 32 bits it is the new one, as with 2.0. In the compact and large model
+`%Ns` and `%Np` take a far pointer from the arguments, as with 1.52c, and get one: the compiler makes a near pointer to data far where no parameter is declared for it.
 
 What only 16 bits have is there in every memory model: the far and the near heap (`_fmalloc`, `_nmalloc` and their kin, `_halloc`), the `_f...` functions of `string.h`, `dos.h` with `_int86`, `_intdos` and `_dos_...`, and `bios.h`.
 For DOS alone: `_dos_allocmem`, `_dos_freemem`, `_dos_setblock`, `_dos_keep` and `_chain_intr`. A `long double` has 80 bits: `printf`, `scanf`, `_strtold`, `_atold` and the functions of `math.h` with an `l` behind their names (`sinl`) work with all of them. Of its decimal digits the first 200 are exact, where 1.52c writes 21 and zeros behind them;
 numbers below 3.4e-4932 are written as they are, where 1.52c writes 0; and an exact half is rounded up, as for a `double`, where 1.52c takes the even digit. `expl` and its kin are right to 4 units of the last place, `powl` loses up to 12 bits where its result is very large or very small, as with 1.52c. A `long double` that is written in
-the source still has a double's digits and range, which is the compiler's doing.
+the source (`0.1L`) has them all too.
 
-Not there in 16 bits: the tiny model, heaps in a segment of one's own (`_bheapseg`), `_heapwalk`, `_heapset`, `_memavl`, `_harderr` and overlays.
+The heaps can be looked at block by block (`_heapwalk`, `_fheapwalk`, `_nheapwalk`), but the near heap of a Windows program is Windows' own: there `_nheapwalk` finds no block. `_harderr` and its kin are there for DOS alone. A DOS program keeps the whole of its data segment from the beginning,
+so the near heap can grow whatever else takes memory. `mbstowcs` and `wcstombs` without a place for the result count no further than they are told, and `mblen` of no bytes is -1, as with 1.52c; in 32 bits they count everything, and it is 0.
+
+Not there in 16 bits: the tiny model, heaps in a segment of one's own (`_bheapseg`) and overlays.
 
 ## Windows' headers and import libraries
 

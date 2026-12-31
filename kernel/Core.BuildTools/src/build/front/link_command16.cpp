@@ -160,10 +160,12 @@ public:
         const bool is_tiny = is_tiny_ || (command_.target.model == Model::Tiny && !is_windows);
         name_program(is_tiny);
         out_.is_one_segment = is_tiny;
+        out_.is_for_windows = is_windows;
+        out_.has_stack_size = stack_ != 0;
         if (is_windows && std::exchange(out_.is_packed, false)) warning(4056, "/EXEPACK valid only for real-mode MS-DOS programs; ignored");
 
         std::vector<std::string> d;
-        d.push_back(std::string("option quiet, nodefaultlibs, noredefsok, likelink, unusedcomdats") + (is_exact_ ? ", caseexact" : ", nocaseexact") + (translates_ || is_tiny ? "" : ", nofarcalls"));
+        d.push_back(std::string("option quiet, nodefaultlibs, noredefsok, likelink") + (packs_functions_ ? ", unusedcomdats" : "") + (is_exact_ ? ", caseexact" : ", nocaseexact") + (translates_ || is_tiny ? "" : ", nofarcalls"));
         d.push_back(!is_windows ? is_tiny ? "format dos com" : "format dos" : is_library_ ? "format windows dll" + starts_ : "format windows");
         d.push_back("name " + in_marks(out_.program));
         if (is_windows) {
@@ -284,6 +286,8 @@ private:
             says_packing_ = true;
             more_.emplace_back("option packcode=0");
         }
+        else if (option == "NOPACKFUNCTIONS") packs_functions_ = false;        // (functions that stand apart stay, called or not)
+        else if (option == "PACKFUNCTIONS") packs_functions_ = true;
         else if (option == "PACKDATA" && !value.empty()) more_.push_back("option packdata=" + std::to_string(number()));
         else if (option == "CODEVIEW" || option == "CO") out_.has_debug_information = true;
         else if (option == "EXEPACK") out_.is_packed = true;
@@ -455,7 +459,7 @@ private:
     std::string order_, definitions_, code_, data_, auto_data_, starts_;
     std::optional<std::string> map_;
     std::uint32_t stack_ = 0, alignment_ = 512;
-    bool without_all_ = false, is_library_ = false, is_tiny_ = false, zeros_ = true, says_packing_ = false, has_description_ = false, translates_ = false, is_exact_ = true;
+    bool without_all_ = false, is_library_ = false, is_tiny_ = false, zeros_ = true, says_packing_ = false, has_description_ = false, translates_ = false, is_exact_ = true, packs_functions_ = true;
 };
 
 }  // namespace

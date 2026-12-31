@@ -1,15 +1,30 @@
 #include "core/unicorn_api.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <format>
 #include <mutex>
 #include <optional>
+#include <span>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/x87_remainder.hpp"
+
+#ifdef _MSC_VER
+#pragma warning(push, 0)
+#endif
+#include <unicorn/x86.h>
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 
 #ifdef _WIN32
 #include <windows.h>
@@ -146,6 +161,80 @@ uc_err locked_uc_mem_protect(uc_engine* uc, std::uint64_t address, std::uint64_t
     return g_library->uc_mem_protect(uc, address, size, perms);
 }
 
+// Unicorn computes FPREM and FPREM1 in `double` and subtracts a rounded product: fmod came out wrong, and a remainder of more than 53 bits always. x87_remainder.hpp's take their
+// place. The library keeps its helper functions in a table, each function's address in front of the address of its name; that is how the two are found.
+thread_local uc_engine* t_running = nullptr;   // the machine this thread is running: a helper is told only of the processor inside it
+
+uc_err noting_uc_emu_start(uc_engine* uc, std::uint64_t begin, std::uint64_t until, std::uint64_t timeout, std::size_t count) {
+    uc_engine* const before = std::exchange(t_running, uc);   // (a hook may run another machine)
+    const uc_err e = g_library->uc_emu_start(uc, begin, until, timeout, count);
+    t_running = before;
+    return e;
+}
+
+template <x87::Remainder (*kFunction)(const x87::Extended&, const x87::Extended&)>
+void remainder_helper(void*) {
+    const Api& lib = *g_library;
+    x87::Extended x{}, y{};
+    std::uint16_t status = 0;
+    lib.uc_reg_read(t_running, UC_X86_REG_ST0, x.data());
+    lib.uc_reg_read(t_running, UC_X86_REG_ST1, y.data());
+    lib.uc_reg_read(t_running, UC_X86_REG_FPSW, &status);
+    const x87::Remainder r = kFunction(x, y);
+    status = static_cast<std::uint16_t>((status & ~x87::kConditionBits) | (r.status & x87::kConditionBits));   // (as Unicorn's other instructions, it raises no exception)
+    lib.uc_reg_write(t_running, UC_X86_REG_ST0, r.value.data());
+    lib.uc_reg_write(t_running, UC_X86_REG_FPSW, &status);
+}
+
+// What the two functions begin with in the Unicorn 2.1.4 that CodeBreaker brings for Windows (thirdparty/Bundled/bin): over anything else no jump is written.
+// (mov rax, rsp / mov [rax+18h], rsi / push rdi / sub rsp, 80h: whole instructions, and more bytes than a jump has.)
+constexpr std::array<std::uint8_t, 15> kBeginning{0x48, 0x8B, 0xC4, 0x48, 0x89, 0x70, 0x18, 0x57, 0x48, 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00};
+static_assert(kBeginning.size() >= DynLib::kJump);
+
+// The helper of that name in the library's table, or null when it is not there once and in the library itself.
+void* helper_called(const std::vector<std::span<const std::byte>>& parts, std::string_view name) {
+    const std::string text = '\0' + std::string(name) + '\0';
+    const auto each = [&](std::string_view bytes, const auto& found) {
+        for (const auto part : parts) {
+            const std::string_view all(reinterpret_cast<const char*>(part.data()), part.size());
+            for (std::size_t at = all.find(bytes); at != std::string_view::npos; at = all.find(bytes, at + 1)) found(all.data() + at);
+        }
+    };
+    void* helper = nullptr;
+    int count = 0;
+    each(text, [&](const char* at) {
+        const char* const its_name = at + 1;
+        each({reinterpret_cast<const char*>(&its_name), sizeof its_name}, [&](const char* entry) {
+            std::memcpy(&helper, entry - sizeof helper, sizeof helper);
+            ++count;
+        });
+    });
+    const auto holds = [&](std::span<const std::byte> part) {
+        const auto at = reinterpret_cast<std::uintptr_t>(helper), start = reinterpret_cast<std::uintptr_t>(part.data());
+        return at >= start && at - start < part.size() && part.size() - (at - start) >= kBeginning.size();
+    };
+    return count == 1 && std::any_of(parts.begin(), parts.end(), holds) ? helper : nullptr;
+}
+
+// Both functions are ours from now on, and the answer is empty; or neither is, and it says why.
+std::string correct_remainders() {
+    const auto parts = DynLib::parts_around(reinterpret_cast<const void*>(g_library->uc_open));
+    const std::array<std::pair<const char*, const void*>, 2> ours{{{"fprem", reinterpret_cast<const void*>(&remainder_helper<x87::truncated_remainder>)},
+                                                                  {"fprem1", reinterpret_cast<const void*>(&remainder_helper<x87::nearest_remainder>)}}};
+    std::vector<DynLib::Redirection> all;
+    for (const auto& [name, function] : ours) {
+        void* const helper = helper_called(parts, name);
+        if (helper == nullptr) return std::format("its function {} was not found", name);
+        if (std::memcmp(helper, kBeginning.data(), kBeginning.size()) != 0) {
+            std::string bytes;
+            for (std::size_t i = 0; i < kBeginning.size(); ++i) bytes += std::format(" {:02x}", static_cast<const std::uint8_t*>(helper)[i]);
+            return std::format("its function {} begins with other bytes than expected:{}", name, bytes);
+        }
+        all.push_back({helper, function});
+    }
+    return DynLib::redirect(all) ? std::string() : "its functions could not be changed in memory";
+}
+
 const Api& (*g_own)() = nullptr;   // (offer_own)
 
 // The one Unicorn every caller runs on: CB_UNICORN_DLL when it names one, else the copy beside the program
@@ -160,7 +249,8 @@ DynLib open_library() {
 struct Loaded {
     std::optional<DynLib> lib;   // none: the table is CodeBreaker's own
     Api raw;   // the library's own functions
-    Api api;   // the same, but with the five calls above in place of the library's (the table callers get)
+    Api api;   // the same, but with the calls above in place of the library's (the table callers get)
+    std::string remainders;   // why FPREM and FPREM1 are Unicorn's own; empty: they are ours
     Loaded() {
         const bool without = env::get("CB_UNICORN_DLL").value_or("") == "none";
         try {
@@ -184,6 +274,10 @@ struct Loaded {
         api.uc_mem_map_ptr = &locked_uc_mem_map_ptr;
         api.uc_mem_unmap = &locked_uc_mem_unmap;
         api.uc_mem_protect = &locked_uc_mem_protect;
+        api.uc_emu_start = &noting_uc_emu_start;
+        remainders = correct_remainders();
+        if (!remainders.empty())
+            std::fprintf(stderr, "unicorn: %s. The remainders of FPREM and FPREM1 are Unicorn's own, which are often wrong in their last digits.\n", remainders.c_str());
         commit_code_buffer_to_its_end();
 #ifdef _WIN32
         HMODULE unicorn = nullptr;
@@ -208,6 +302,7 @@ const Loaded& loaded() {
 const Api& api() { return loaded().api; }
 void offer_own(const Api& (*table)()) { g_own = table; }
 bool is_own() { return !loaded().lib; }
+const std::string& remainders_not_corrected() { return loaded().remainders; }
 const DynLib& library() {
     if (is_own()) throw NotFoundError("unicorn.dll", 0);
     return *loaded().lib;

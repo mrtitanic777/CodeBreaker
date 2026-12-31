@@ -70,8 +70,8 @@ constexpr std::string_view kAddress = "__imp_";
 // They are no places in the program but numbers, which C cannot name.
 constexpr std::pair<std::string_view, std::uint32_t> kNumbers[] = {{"__except_list", 0}, {"__tls_array", 0x2C}};
 
-// In 16 bits: how far apart the segments of 64 KB of a huge object are, and what the linker adds to a floating instruction, by which Microsoft's library puts an
-// emulator in its place. Ours has none: nothing is added, and the processor runs the instruction.
+// In 16 bits: how far apart the segments of 64 KB of a huge object are, and what the linker adds to a floating instruction. In Windows that is
+// nothing: the processor runs the instruction, or WIN87EM.DLL takes its place. For DOS the library's emulator.asm has other numbers, and it comes before these.
 struct Number16 {
     std::string_view name;
     std::uint16_t value;
@@ -249,9 +249,43 @@ Bytes floating_of_windows() {
 
 bool is_coff(ByteView object) { return object.size() > 2 && object[0] == 0x4c && object[1] == 0x01; }
 
+// The functions that stand each for itself in an object of 16 bits (/Gy): the linker takes those that are called.
+std::set<std::string> functions_apart(ByteView object) {
+    constexpr std::uint8_t kLnames = 0x96, kLocalLnames = 0xCA, kComdat = 0xC2, kLargeComdat = 0xC3, kIsLocal = 4;
+    std::vector<std::string> names = {""};
+    std::set<std::string> out;
+    for (const auto& record : formats::omf::walk(object).records) {
+        std::size_t at = 0;
+        const auto byte = [&] { return at < record.payload.size() ? record.payload[at++] : std::uint8_t{0}; };
+        const auto index = [&] {
+            const std::uint8_t first = byte();
+            return (first & 0x80) != 0 ? std::size_t{first & 0x7Fu} << 8 | byte() : std::size_t{first};
+        };
+        if (record.type == kLnames || record.type == kLocalLnames) {
+            while (at < record.payload.size()) {
+                std::string name(byte(), '\0');
+                for (char& c : name) c = static_cast<char>(byte());
+                names.push_back(std::move(name));
+            }
+        } else if (record.type == kComdat || record.type == kLargeComdat) {
+            const std::uint8_t flags = byte(), selection = byte();
+            at += record.type == kComdat ? 3 : 5;               // (the alignment and where the bytes go)
+            index();                                            // (the type)
+            if ((selection & 0x0F) == 0) {                      // (it has a segment: the group, the segment, or a frame)
+                const std::size_t group = index(), segment = index();
+                if (group == 0 && segment == 0) at += 2;
+            }
+            if (const std::size_t name = index(); (flags & kIsLocal) == 0 && name < names.size()) out.insert(names[name]);
+        }
+    }
+    return out;
+}
+
 std::pair<std::set<std::string>, std::set<std::string>> names_of(ByteView object) {
     if (!is_coff(object)) {
         auto names = formats::omf::names_of(object);
+        names.first.merge(functions_apart(object));
+        names.second.erase("?");                              // (a static function that stands for itself: its name is in the list of the local ones)
         for (const auto& [name, communal] : formats::omf::read(object).communals) names.first.insert(name);     // (a variable without a value is there, too)
         return names;
     }
@@ -303,6 +337,12 @@ const std::vector<Source>& sources(System system) {
     return win32;
 }
 
+std::set<std::string> given(std::span<const Bytes> objects) {
+    std::set<std::string> held;
+    for (const Bytes& object : objects) held.merge(names_of(object).first);
+    return held;
+}
+
 std::set<std::string> missing(std::span<const Bytes> objects) {
     std::set<std::string> held, wanted;
     for (const Bytes& object : objects) {
@@ -347,7 +387,7 @@ void compile(std::vector<std::string> files, const stdfs::path& to, const Target
         if (some.empty()) return;
         std::vector<std::string> words = {"/nologo", "/c", "/O1", "/W0", "/Zl"};
         if (has_segments || model != target.model) words.push_back(std::string("/NT") + segment);
-        if (is_16) words.insert(words.end(), {std::string("/A") + model + (target.system == System::Windows16Library ? "w" : ""), "/Gs"});
+        if (is_16) words.insert(words.end(), {std::string("/A") + model + (target.system == System::Windows16Library ? "w" : ""), "/Gs", "/Gy"});
         if (target.system == System::Windows16Library) words.emplace_back("/D_LIB_DLL");
         words.insert(words.end(), some.begin(), some.end());
         run(own_tools::Tool::Compiler, words);
@@ -403,7 +443,7 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
             if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) wanted.insert(add(std::string(name), other, is_16 ? second_name16(name, other) : second_name(name, other)));
         if (is_16) {
             for (const auto& [name, value] : kNumbers16)
-                if (wanted.contains(std::string(name)) && !named.contains(std::string(name)) && !(is_windows16(target.system) && name.starts_with("__AH")))    // (KERNEL has these)
+                if (wanted.contains(std::string(name)) && !source_of.contains(name) && !named.contains(std::string(name)) && !(is_windows16(target.system) && name.starts_with("__AH")))    // (KERNEL has these)
                     add(std::string(name), {}, number16(name, value));
             if (const std::string name(kFloatingOfWindows); is_windows16(target.system) && wanted.contains(name) && !named.contains(name)) add(name, {}, floating_of_windows());
             if (std::set<std::string> routines = long_routines_among(wanted); std::erase_if(routines, [&](const std::string& name) { return named.contains(name) || source_of.contains(name); }), !routines.empty()) {

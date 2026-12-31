@@ -49,9 +49,15 @@ program uses it again until you delete it.
 
 ```powershell
 codebreaker nasm <NASM's arguments>
-codebreaker compile SOURCE.c [--target i86|i386]
+codebreaker compile SOURCE.c [--target i86|i386] [wcc's arguments]
 codebreaker link <wlink's arguments>
 ```
+
+`codebreaker compile` makes an OMF object from C with CodeBreaker's own compiler, WinCompiler, and takes the arguments of `wcc`: `-ml`, `-zq`, `-fo=a.obj`.
+Our C library's headers and those of Windows come with it, so nothing else has to be installed. An argument it does not know is an error. Calls are C's
+(`-ecc`) unless `-ecd` is given; there is no register convention of Open Watcom's. With `CB_OWN_FRONT=0` it is x86cc.
+
+`codebreaker link` takes a library from the folders of `libpath` and `LIB` first. For the C library that an object asks for, and for those of Windows, CodeBreaker's own stand in where none is there.
 
 `codebreaker cl`, `link`, `lib`, `implib`, `ml`, `rc` and `nmake` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
@@ -116,6 +122,7 @@ What a rebuilt module has that it had not with x86link:
 | Imports, 32 bits | Sorted by name. x86link leaves two names as they came when one begins the other (`Sleep`, `SleepEx`) |
 | `.com` files | `DGROUP` stands where the addresses say, also when the group is a segment of its own |
 | VxD drivers from COFF objects | The headers are those of LINK 2.50; x86link's differ in 65 to 91 bytes |
+| VxD drivers from OMF objects | The header is that of the 224 drivers of Windows 95: the name without blanks behind it, the export marked as shared (3), an object named after its class (`LCOD`), the number of pages to load at once, no table of resources, the pages on a multiple of 512 bytes. x86link pads the name to 8 letters, marks the export with 1 and leaves the others out |
 | Resources | A `.res` file in Microsoft's layout, made by CodeBreaker's resource compiler. The layout of `wrc` without `-zm` is refused with a message that says so |
 | Empty segments, 16 bits | No record and no number in the file, as with LINK 5.60; what stands in one has the number of the next |
 | Moveable segments, 16 bits | Far pointers to one always go through an entry, as with LINK 4.00 and 5.20. x86link names the segment itself when nothing was said of it and it begins with an empty piece |

@@ -18,7 +18,7 @@
 #include <nlohmann/json.hpp>
 
 #include "base/tree_config.hpp"
-#include "build/x86cc/x86cc.hpp"
+#include "build/own_front.hpp"
 #include "build/period_link.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
@@ -165,8 +165,8 @@ CB_TEST("engine.lane_kit.an_import_has_the_size_the_module_beside_says", [] {
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     fs::write_text(state.path() / "t.c", "int __stdcall three(int a, int b, int c) { return a * b + c; }\nint __stdcall one(int a) { return a + 1; }\n");
-    const auto compiled = build::x86cc::compile(build::x86cc::Target::i386, {"-bt=nt", "-zq", "-s", "-zl", "-ecd", "t.c"}, state.path());
-    CB_CHECK_EQ(compiled.out + compiled.err, "");
+    const auto compiled = build::own_front::compile_as_cl(build::Processor::i386, {"/c", "/NF", "/Zl", "/Ox", "/Gz", "t.c"}, state.path());
+    CB_CHECK_EQ(std::to_string(compiled.exit_code) + compiled.out, "0t.c\n");
     const auto linked = build::period_link::link({"option", "quiet", "format", "windows", "nt", "dll", "option", "nodefaultlibs", "option", "start='_one@4'", "name", "Beside1.dll", "file", "t.obj",
                                               "export", "Three.21='_three@12'", "export", "One.22='_one@4'"}, state.path());
     CB_CHECK_EQ(linked.out + linked.err, "");

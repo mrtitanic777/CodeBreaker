@@ -438,7 +438,8 @@ private:
         const Object* o = object_at(at);
         if (o == nullptr || !o->wanted) return std::nullopt;
         if (at == o->start) return std::format("({}){}{}", number, o->array ? "" : "&", o->name);
-        return std::format("(({}){}{} + 0x{:x})", number, o->array ? "" : "&", o->name, at - o->start);
+        // (counted in bytes from the place, not from its number: Microsoft's C 10 to 11 stops with an internal error on `x = ((int)table + 8)`)
+        return std::format("(({})((char *){}{} + 0x{:x}))", number, o->array ? "" : "&", o->name, at - o->start);
     }
 
     void rewrite() {

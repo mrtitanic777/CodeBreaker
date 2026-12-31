@@ -2,4 +2,4 @@ exit: 2
 --- stdout
 --- files
 --- stderr (not compared)
-codebreaker: compile SOURCE.c [--target i86|i386] [compiler arguments, as wcc's]   (C, compiled in this program by OpenWatcom's wcc / wcc386)
+codebreaker: compile SOURCE.c [--target i86|i386] [--own-front] [compiler arguments, as wcc's]   (C to an object, by CodeBreaker's own compiler; with CB_OWN_FRONT=0 by OpenWatcom's, unless --own-front is given)

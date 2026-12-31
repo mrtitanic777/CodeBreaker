@@ -13,6 +13,7 @@
 #include "build/c_library.hpp"
 #include "build/library_routines32.hpp"
 #include "build/windows_import_library.hpp"
+#include "build/period_link.hpp"
 #include "c_library_link.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
@@ -141,6 +142,31 @@ ToolOutcome run_once(Tool tool, Processor target, const std::vector<std::string>
 
 namespace {
 
+// Makes the library in the folder.
+void make_import_library(const std::string& name, const ImportLibrarySource& source, Processor target, const std::filesystem::path& folder) {
+    const std::string stem = name.substr(0, name.size() - 4);
+    std::vector<std::string> definitions;
+    for (const std::string& text : source.definitions) {
+        definitions.push_back(std::format("{}.d{}", stem, definitions.size()));
+        fs::write_text(folder / definitions.back(), text);
+    }
+    const auto done = [&](Tool tool, const std::vector<std::string>& words) {
+        const ToolOutcome made = run_once(tool, target, words, folder, {});
+        if (made.exit_code != 0) throw Error("the import library " + name + " could not be made: " + made.out + made.err);
+    };
+    if (target == Processor::i86) {
+        std::vector<std::string> words = {"/nologo", name};
+        words.insert(words.end(), definitions.begin(), definitions.end());
+        done(Tool::ImportLibrarian, words);
+        return;
+    }
+    fs::write_text(folder / (stem + ".c"), source.c);
+    done(Tool::Compiler, {"/nologo", "/c", "/w", "/Zl", stem + ".c"});
+    std::vector<std::string> words = {"/nologo", "/machine:ix86", "/out:" + name, stem + ".obj"};
+    if (!definitions.empty()) words.push_back("/def:" + definitions.front());
+    done(Tool::Librarian, words);
+}
+
 // What a run lacked and we have, for the next one: always behind the program's own, which are the ones that count.
 class Ours {
 public:
@@ -182,7 +208,7 @@ private:
                 place_.emplace("cb-libraries");
                 add_folder("LIB", fs::to_text(place_->path()));
             }
-            make(name, *source);
+            make_import_library(name, *source, target_, place_->path());
             any = true;
         }
         return any;
@@ -233,30 +259,6 @@ private:
         all += (all.empty() ? "" : ";") + folder;
     }
 
-    void make(const std::string& name, const ImportLibrarySource& source) {
-        const std::string stem = name.substr(0, name.size() - 4);
-        std::vector<std::string> definitions;
-        for (const std::string& text : source.definitions) {
-            definitions.push_back(std::format("{}.d{}", stem, definitions.size()));
-            fs::write_text(place_->path() / definitions.back(), text);
-        }
-        const auto done = [&](Tool tool, const std::vector<std::string>& words) {
-            const ToolOutcome made = run_once(tool, target_, words, place_->path(), {});
-            if (made.exit_code != 0) throw Error("the import library " + name + " could not be made: " + made.out + made.err);
-        };
-        if (target_ == Processor::i86) {
-            std::vector<std::string> words = {"/nologo", name};
-            words.insert(words.end(), definitions.begin(), definitions.end());
-            done(Tool::ImportLibrarian, words);
-            return;
-        }
-        fs::write_text(place_->path() / (stem + ".c"), source.c);
-        done(Tool::Compiler, {"/nologo", "/c", "/w", "/Zl", stem + ".c"});
-        std::vector<std::string> words = {"/nologo", "/machine:ix86", "/out:" + name, stem + ".obj"};
-        if (!definitions.empty()) words.push_back("/def:" + definitions.front());
-        done(Tool::Librarian, words);
-    }
-
     Tool tool_;
     Processor target_;
     std::vector<std::string> arguments_;
@@ -292,14 +294,156 @@ Call call_of(std::span<const std::string> arguments) {
     return out;
 }
 
+namespace {
+
+// The file that @NAME means, as the linker takes it: NAME, or NAME.lnk when it has no ending.
+std::filesystem::path directive_file(std::string_view name, const std::filesystem::path& folder) {
+    std::filesystem::path file = folder / fs::from_text(name);
+    std::error_code error;
+    if (!file.has_extension() && !std::filesystem::is_regular_file(file, error)) file += ".lnk";
+    return file;
+}
+
+}  // namespace
+
 bool are_directives(std::span<const std::string> arguments, const std::filesystem::path& folder) {
     if (arguments.empty()) return false;
     const std::string_view first = first_word(arguments[0]);
     if (!first.starts_with('@')) return is_directive(first);
     std::error_code error;
-    std::filesystem::path file = folder / fs::from_text(first.substr(1));
-    if (!std::filesystem::is_regular_file(file, error)) file.replace_extension(".lnk");
+    const std::filesystem::path file = directive_file(first.substr(1), folder);
     return std::filesystem::is_regular_file(file, error) && is_directive(first_word(fs::read_text(file)));
+}
+
+namespace {
+
+// The words of a link, those of the files that are named with @ among them, and of those that these name. (`depth`: a file may name itself.)
+std::vector<std::string> all_words(std::span<const std::string> arguments, const std::filesystem::path& folder, int depth = 8) {
+    std::vector<std::string> out;
+    for (const std::string& argument : arguments) {
+        for (std::string_view rest = argument; !(rest = text::trim(rest)).empty();) {
+            if (const char quote = rest.front(); quote == '\'' || quote == '"') {
+                const std::size_t end = std::min(rest.find(quote, 1), rest.size());
+                out.emplace_back(rest.substr(1, end - 1));
+                rest.remove_prefix(std::min(end + 1, rest.size()));
+                continue;
+            }
+            const std::string_view word = rest.substr(0, std::min(rest.find_first_of(" \t\r\n,"), rest.size()));
+            rest.remove_prefix(std::max<std::size_t>(word.size(), 1));
+            std::error_code error;
+            const std::filesystem::path file = word.starts_with('@') ? directive_file(word.substr(1), folder) : folder;
+            if (!word.starts_with('@') || depth == 0 || !std::filesystem::is_regular_file(file, error)) {
+                if (!word.empty()) out.emplace_back(word);
+                continue;
+            }
+            const std::string said = fs::read_text(file);
+            for (const std::string_view line : text::lines(said))
+                for (std::string& more : all_words(std::vector<std::string>{std::string(line.substr(0, line.find('#')))}, folder, depth - 1)) out.push_back(std::move(more));
+        }
+    }
+    return out;
+}
+
+// The directives name no start for a C program of Windows NT; LINK takes it by itself.
+std::string start_of(const std::vector<std::string>& words, const std::filesystem::path& folder) {
+    constexpr std::string_view kNt[] = {"nt", "nt_win", "nt_dll", "win95", "win32"};
+    const auto is_nt = [&](const std::string& w) { return std::ranges::find(kNt, text::lower(w)) != std::end(kNt); };
+    const auto is_start = [](const std::string& w) { return text::lower(w).starts_with("sta") && (w.find('=') != std::string::npos || text::lower(w) == "start"); };
+    if (std::ranges::none_of(words, is_nt) || std::ranges::any_of(words, is_start)) return {};
+    std::vector<Bytes> objects;
+    for (const std::string& word : words) {
+        std::filesystem::path file = folder / fs::from_text(word);
+        if (!file.has_extension()) file += ".obj";
+        std::error_code error;
+        if (text::lower(fs::to_text(file.extension())) == ".obj" && std::filesystem::is_regular_file(file, error)) objects.push_back(fs::read_file(file));
+    }
+    const std::set<std::string> given = c_library::given(objects);
+    for (const auto& [mine, start] : {std::pair{"_main", "_mainCRTStartup"}, {"_WinMain@16", "_WinMainCRTStartup"}, {"_DllMain@12", "__DllMainCRTStartup@12"}})
+        if (given.contains(mine)) return start;
+    return {};
+}
+
+// What our linker says of directives that something is missing for.
+struct Lacking {
+    std::set<std::string> libraries, symbols;
+    explicit Lacking(const std::string& said) {
+        static const Regex library(R"re(^Warning! W1008: cannot open (.+?) : No such file)re"), symbol(R"re(^Error! E2028: (.+) is an undefined reference)re");
+        for (const std::string_view line : text::lines(said)) {
+            if (const auto m = library.search(line)) libraries.emplace(m->group(1));
+            else if (const auto s = symbol.search(line)) symbols.emplace(s->group(1));
+        }
+    }
+};
+
+}  // namespace
+
+ToolOutcome link_directives(const std::vector<std::string>& arguments, const std::filesystem::path& folder, const std::map<std::string, std::string>& environment) {
+    std::vector<std::string> given = arguments;
+    std::map<std::string, std::string> variables = environment;
+    const std::vector<std::string> words = all_words(arguments, folder);
+    if (const std::string start = start_of(words, folder); !start.empty()) given.push_back("option start=" + start);
+    ToolOutcome done = period_link::link(given, folder, variables);
+    if (done.exit_code == 0) return done;
+
+    // (the names of the libraries say how wide the program is)
+    const std::set<std::string> first = Lacking(done.err).libraries;
+    const auto is_for = [&](Processor p) {
+        return std::ranges::any_of(first, [&](const std::string& name) { return text::lower(name) != "oldnames.lib" && c_library::stands_in_for(name, p); });
+    };
+    const bool is_nt = std::ranges::any_of(words, [](const std::string& w) { return text::lower(w).starts_with("nt") || text::lower(w).starts_with("win95") || text::lower(w) == "win32"; });
+    const Processor target = is_for(Processor::i386) || (is_nt && !is_for(Processor::i86)) ? Processor::i386 : Processor::i86;
+    // (an object for 16-bit Windows asks for the same library as one for DOS)
+    const auto says = [&](std::string_view word) { return std::ranges::any_of(words, [&](const std::string& w) { return text::lower(w) == word; }); };
+    const c_library::System system16 = !says("windows") ? c_library::System::Dos : says("dll") ? c_library::System::Windows16Library : c_library::System::Windows16;
+    c_library::LibraryForLink c_library(target, target == Processor::i86 ? std::optional(system16) : std::nullopt);
+    const fs::ScopedTempDir place("cb-libraries");
+    const auto add_folder = [&](const std::filesystem::path& more) {
+        std::string& all = variables["LIB"];
+        all += (all.empty() ? "" : ";") + fs::to_text(more);
+    };
+    add_folder(place.path());
+    std::set<std::string> made;
+    const auto make = [&](const std::string& name, const std::optional<ImportLibrarySource>& source) {
+        if (!source || !made.insert(name).second) return false;
+        make_import_library(name, *source, target, place.path());
+        return true;
+    };
+    // The libraries that `system` stands for are not said to be missing: only the functions are.
+    const auto windows16 = [&](const std::set<std::string>& symbols) {
+        const auto source = windows_import_library("libw.lib", target);
+        const auto has = [&](const std::string& symbol) {
+            return std::ranges::any_of(source->definitions, [&](const std::string& d) { return d.find("    " + text::upper(symbol) + " ") != std::string::npos; });
+        };
+        return source && std::ranges::any_of(symbols, has) && make("windows.lib", source);
+    };
+    const auto windows32 = [&](const Lacking& lacking) {
+        constexpr std::string_view kSystems[] = {"kernel32", "user32", "gdi32", "advapi32", "comdlg32", "ole32", "oleaut32", "winspool", "shell32", "comctl32"};
+        constexpr std::string_view kAddress = "__imp_";
+        std::set<std::string> symbols;
+        for (const std::string& s : lacking.symbols) symbols.insert(s.starts_with(kAddress) ? s.substr(kAddress.size()) : s);
+        bool any = false;
+        for (const std::string_view system : kSystems) {
+            const std::string name = std::string(system) + ".lib";
+            if (made.contains(name) || std::ranges::none_of(windows_symbols32(name), [&](const std::string& s) { return symbols.contains(s); })) continue;
+            any |= make(name, windows_import_library(name, target));
+        }
+        return any;
+    };
+    while (done.exit_code != 0) {
+        const Lacking lacking(done.err);
+        const bool was_used = c_library.is_used();
+        bool any = c_library.add(lacking.libraries, lacking.symbols);
+        if (!was_used && c_library.is_used()) add_folder(c_library.folder());
+        for (const std::string& library : lacking.libraries) {
+            const std::string name = text::lower(fs::to_text(fs::from_text(library).filename()));
+            any |= make(name, windows_import_library(name, target));
+        }
+        any |= target == Processor::i86 ? windows16(lacking.symbols) : windows32(lacking);
+        if (!any) break;
+        done = period_link::link(given, folder, variables);
+    }
+    if (c_library.is_used() && std::ranges::none_of(words, [](const std::string& w) { return !w.empty() && std::string_view("quiet").starts_with(text::lower(w)); })) done.out += "CodeBreaker's C library is used\n";
+    return done;
 }
 
 }  // namespace cb::build::own_tools

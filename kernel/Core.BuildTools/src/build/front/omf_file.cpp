@@ -274,9 +274,12 @@ private:
         std::size_t next = 0;
         for (std::uint32_t at = 0; at < bytes.size();) {
             std::uint32_t end = static_cast<std::uint32_t>(std::min(bytes.size(), at + kMostData));
-            // (no place is divided)
-            for (std::size_t i = next; i < references.size() && references[i].at < end; ++i)
-                if (references[i].at + width(references[i].kind) > end) end = references[i].at;
+            // (no place is divided; two may stand one byte apart, so all are looked at again when the end moves)
+            for (std::size_t i = next; i < references.size() && references[i].at < end;) {
+                const bool is_divided = references[i].at + width(references[i].kind) > end;
+                if (is_divided) end = references[i].at;
+                i = is_divided ? next : i + 1;
+            }
             // (debug information has offsets of 32 bits in files of 16 bits too)
             const bool is_wide = is_debug(s) || file_.is_32;
             Record r(s.is_common ? wide(RecordType::CommonData) : is_wide ? RecordType::Data32 : RecordType::Data);

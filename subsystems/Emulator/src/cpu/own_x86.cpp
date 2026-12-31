@@ -19,6 +19,7 @@
 #include "base/config.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
+#include "core/x87_remainder.hpp"
 #include "decompile/engine/pcode_emulator.hh"
 #include "emulate/cpu/own_x86.hpp"
 #include "emulate/cpu/pcode_cpu_x86_cpuid.hpp"
@@ -1564,12 +1565,12 @@ private:
         by_zero_ = false;
         if (op >= 0xD8 && op <= 0xDF) float_stack(op, second);
     }
-    // The x87's logarithms, powers and angles, which the description only names; false: `m` is none of them. (the caller moves the top of the stack)
+    // The x87's logarithms, powers and angles, which the description only names, and its remainders, which it rounds; false: `m` is none of them. (the caller moves the top of the stack)
     bool transcendental(u8 m) {
         using x87_math::Extended;
         std::array<Extended, 8> st;
         const auto place = [&](unsigned i) { return emu_->regRef("ST" + std::to_string(i)).offset; };
-        if (m != 0xF0 && m != 0xF1 && m != 0xF2 && m != 0xF3 && m != 0xF9 && m != 0xFB && m != 0xFD && m != 0xFE && m != 0xFF) return false;
+        if (m != 0xF0 && m != 0xF1 && m != 0xF2 && m != 0xF3 && m != 0xF5 && m != 0xF8 && m != 0xF9 && m != 0xFB && m != 0xFD && m != 0xFE && m != 0xFF) return false;
         for (unsigned i = 0; i < 8; ++i) emu_->read(place(i), st[i].data(), 10, "register");
         const auto pop = [&](const Extended& result) {
             std::copy(st.begin() + 1, st.end(), st.begin());
@@ -1586,6 +1587,13 @@ private:
             case 0xF3: pop(x87_math::angle(st[1], st[0])); break;
             case 0xF9: pop(x87_math::y_log2_of_one_more(st[0], st[1])); break;
             case 0xFD: st[0] = x87_math::scale(st[0], st[1]); break;
+            case 0xF5: case 0xF8: {   // FPREM1, FPREM
+                const x87::Remainder r = m == 0xF5 ? x87::nearest_remainder(st[0], st[1]) : x87::truncated_remainder(st[0], st[1]);
+                st[0] = r.value;
+                emu_->setReg(d_->status, (emu_->reg(d_->status) & ~u64{x87::kConditionBits}) | (r.status & x87::kConditionBits));
+                for (const auto& [name, bit] : {std::pair{"C0", 0x100}, std::pair{"C1", 0x200}, std::pair{"C2", 0x400}, std::pair{"C3", 0x4000}}) emu_->setReg(emu_->regRef(name), (r.status & bit) != 0 ? 1 : 0);
+                break;
+            }
             default: {   // FPTAN, FSINCOS, FSIN, FCOS
                 const x87_math::SineCosine a = x87_math::sine_cosine(st[0]);
                 in_range = a.in_range;

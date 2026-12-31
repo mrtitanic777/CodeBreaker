@@ -13,13 +13,13 @@ namespace {
 
 // Kinds of records; the odd number after each is the same record with 32-bit offsets.
 enum class RecordKind : std::uint8_t {
-    ModuleBegin = 0x80, Comment = 0x88, ModuleEnd = 0x8A, Externals = 0x8C, Publics = 0x90, Lines = 0x94, Names = 0x96, Segment = 0x98, Group = 0x9A, Fixups = 0x9C,
+    ModuleBegin = 0x80, Comment = 0x88, ModuleEnd = 0x8A, Externals = 0x8C, Types = 0x8E, Publics = 0x90, Lines = 0x94, Names = 0x96, Segment = 0x98, Group = 0x9A, Fixups = 0x9C,
     Data = 0xA0, RepeatedData = 0xA2, Commons = 0xB0, LocalExternals = 0xB4, LocalPublics = 0xB6, ApartExternals = 0xBC, Apart = 0xC2, ApartLines = 0xC4, Patches = 0xB2, ApartPatches = 0xC8, Aliases = 0xC6, LocalNames = 0xCA, Version = 0xCC, OfOthers = 0xCE,
 };
 enum class CommentKind : std::uint8_t { LibraryOld = 0x81, DosOrder = 0x9E, LibrarySearch = 0x9F, LinkerWords = 0xA0, WeakExternal = 0xA8, DataInCode = 0xFD };
 constexpr std::uint8_t kImport = 1, kExport = 2;                                // of the linker's words
 constexpr std::uint8_t kByOrdinal = 0x80, kResident = 0x40, kNoData = 0x20, kParameters = 0x1F;       // of an export
-constexpr std::uint8_t kFarCommon = 0x61;
+constexpr std::uint8_t kFarCommon = 0x61, kNearCommon = 0x62;
 
 class Reader {
 public:
@@ -89,10 +89,16 @@ private:
         case RecordKind::Externals:
         case RecordKind::LocalExternals:
             while (!at_end()) {
-                module_.externals.push_back({.name = name(), .is_local = kind == RecordKind::LocalExternals});
-                index();                    // (its type)
+                ExternalName e{.name = name(), .is_local = kind == RecordKind::LocalExternals};
+                // (a type that is not there is one of the debugger's)
+                if (const std::size_t type = index(); type != 0 && type <= types_.size()) {
+                    e.common_size = types_[type - 1].size;
+                    e.is_far_common = types_[type - 1].is_far;
+                }
+                module_.externals.push_back(std::move(e));
             }
             break;
+        case RecordKind::Types: type(); break;
         case RecordKind::Commons: commons(); break;
         case RecordKind::Publics:
         case RecordKind::LocalPublics: publics(kind == RecordKind::LocalPublics); break;
@@ -259,6 +265,25 @@ private:
             if (e.is_far_common) *e.common_size *= common_length();
             module_.externals.push_back(std::move(e));
         }
+    }
+
+    // As compilers before Microsoft C 5 gave a variable without a value: an external name with a type that says its size, a near one's in bits, a far
+    // one's as so many of another type.
+    void type() {
+        name();
+        byte();
+        CommonType t;
+        const std::uint8_t kind = at_end() ? std::uint8_t{0} : byte();
+        if (kind == kNearCommon) {
+            byte();                         // (an array, a structure or one value)
+            t.size = (common_length() + 7) / 8;
+        } else if (kind == kFarCommon) {
+            byte();                         // (always an array)
+            const std::uint32_t count = common_length();
+            t.is_far = true;
+            t.size = count * types_[place(index(), types_.size())].size.value_or(0);
+        }
+        types_.push_back(t);
     }
 
     ObjectSegment& data_segment() {
@@ -519,7 +544,12 @@ private:
     bool has_begun_ = false;
     bool is_32_ = false, ended_ = false;
     ObjectModule module_;
+    struct CommonType {
+        std::optional<std::uint32_t> size;      // none: not one of a variable
+        bool is_far = false;
+    };
     std::vector<std::string> names_;
+    std::vector<CommonType> types_;
     std::vector<std::size_t> segments_;     // the segments that have a number, by it
     std::vector<std::pair<std::size_t, std::size_t>> apart_in_;         // what stands apart, and the segment it goes into
     std::map<std::size_t, std::size_t> apart_by_name_;                  // by the number of its name: a module may have two of one name, one of them its own

@@ -175,6 +175,7 @@
 // ===== diagnostics: more output (logs, traces, dumps, kept files); the results are the same =============================
 {"CB_LOG", T, D, "Log level (error, warn, info, debug, trace); the game runtime: the log file"},
 {"CB_LOG_TIME", F, D, "Put a time on every log line"},
+{"CB_L2_OPEN", P, D, "A file told of each read and write a decompiled function's L2 leaves open (no size, no segment)"},
 {"CB_LOG_FILE", P, D, "The file CodeBreaker records its runs in (default: codebreaker.log in the state folder); 0 keeps none"},
 {"CB_PROFILE", F, D, "Print where the time went when the program exits; the game runtime: its profiler's output file"},
 {"CB_PROFILE_HOST", T, D, "Game runtime: the profiler's host option", "runtime"},
@@ -273,7 +274,7 @@
 {"CB_DIVERGE", T, R, "Module build (build --diverge sets it): these functions run beside the original whatever verdict is kept; each input one differs on is written to diverge/NAME.txt beside the image"},
 {"CB_FIXED_GROWS", F, R, "Module build: let a function with no room in its frame grow, as before"},
 {"CB_FN_PTR_STORES", F, R, "Module build: keep stores of function pointers (on by default; 0 turns it off)"},
-{"CB_OWN_FRONT", F, R, "Module builds: WinCompiler compiles the functions' C, with its resource compiler, assembler and library routines (on by default; 0 builds with Open Watcom's tools; docs/development/own-compiler.md)"},
+{"CB_OWN_FRONT", F, R, "Module builds and codebreaker compile: WinCompiler compiles the C, with its resource compiler, assembler and routines (on by default; 0: Open Watcom's tools; docs/development/own-compiler.md)"},
 {"CB_WINCOMPILER", F, R, "With CB_OWN_FRONT=0, 16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md)"},
 {"CB_OWN_FRONT_VC", T, R, "WinCompiler: the version of Visual C++ 32-bit code is made for: 11, 20 (the default), 21 or 40"},
 {"CB_WINCOMPILER_OD", F, R, "WinCompiler: 16-bit code without optimization, for a module that Microsoft C made at /Od"},
@@ -301,7 +302,7 @@
 {"CB_L2CC_ROUNDS", N, X, "L2 C compiler corpus test: how many timing rounds (best of these)", "tests"},
 {"CB_X86ASM_CORPUS", P, X, "x86 assembler corpus test: the folder of programs", "tests"},
 {"INCLUDE", L, Y, "Folders cl.exe and the Open Watcom compilers search for headers (passed on to the compilers CodeBreaker runs; `codebreaker cl` and `codebreaker rc` read it too)"},
-{"WATCOM", P, Y, "The Open Watcom folder the Open Watcom tools themselves read (a capture records it; CodeBreaker sets it for the tools it runs)"},
+{"WATCOM", P, Y, "The Open Watcom folder the Open Watcom tools themselves read (a capture records it; CodeBreaker sets it only where one of them runs)"},
 {"CL", T, Y, "Options cl.exe reads from the environment (passed on to the compiler CodeBreaker runs)"},
 {"LINK", T, Y, "Options the Microsoft linker reads from the environment (`codebreaker link` reads them too, as `codebreaker cl` reads those of CL)"},
 {"ML", T, Y, "Options `codebreaker ml` reads from the environment, as Microsoft's assembler does"},
@@ -312,6 +313,7 @@
 {"TZ", T, Y, "The time zone; the functions tool says when it is set, because its dates are then of that zone"},
 
 // ===== tests: read only by tests and test harnesses =====================================================================================
+{"CB_RECORD_RESULTS", T, X, "Tests: record what programs without a record give (testdata/compiler_results.txt); the folders of Visual C++ 1.52c and 2.0, with ; between", "tests"},
 {"CB_REGOLD", F, X, "Tests: rewrite a text golden from the actual output (review the diff)", "tests"},
 {"CB_UPDATE_CASES", F, X, "C# lowering tests: rewrite the recorded cases", "tests"},
 {"CB_LAYERS_UPDATE", F, X, "Layer test: rewrite the recorded layer list", "tests"},
@@ -320,6 +322,7 @@
 {"CB_L2CS_HARNESS_RECORD", F, X, "C# L2 harness: record instead of compare", "tests"},
 {"CB_TEST_CRASH_DUMP_FOLDER", P, X, "Tests: the folder in which the test of crash dumps, run again for it, crashes", "tests"},
 {"CB_TEST_CRASH_TRACE", F, X, "Tests: on a crash, write where it was (the test that uses the stack up ends the run then)", "tests"},
+{"CB_TEST_OLD_READER", F, X, "Tests: also compare our code generators behind Open Watcom's reader of C with Microsoft's compilers", "tests"},
 {"CB_TEST_STRICT", F, X, "Tests: a test skipped for want of something it needs fails (cb_tests --strict)", "tests"},
 {"CB_REQUIRE_INPUTS", T, X, "Tests: comma-separated phrases of a skip reason (\"a JDK\"): a test skipped for one fails (what continuous integration provides)", "tests"},
 {"CB_SLOW_TESTS", T, X, "Tests: run the slow Xbox 360 recompile tests (any value)", "tests"},

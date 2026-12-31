@@ -84,6 +84,9 @@ constexpr std::string_view sf_kMakefileHead =
     "# The C pieces are the functions written in C; the asm pieces are those written in assembly, each with its reason as its first\n"
     "# lines; data.c is the module's data. stub.exe is the original's DOS part, carried as it is.\n"
     "\n"
+    "# (`codebreaker compile` with OpenWatcom's compiler, which the build used)\n"
+    "%CB_OWN_FRONT = 0\n"
+    "\n"
     ".ERASE\n"
     ".EXTENSIONS:\n"
     "\n";
@@ -938,6 +941,14 @@ SourceForm write(const Input& in) {
         const auto renamed = form.renamed.find(symbol);
         import_params[renamed != form.renamed.end() ? renamed->second : symbol] = sdk.second;
     }
+    // what a function's own variables may not be called: every name but the SDK's types, which C tells apart by case (`HWND hwnd`)
+    const auto names_beside = [&](const std::string& body) {
+        std::set<std::string> here;
+        identifiers_of(body, here);
+        for (const std::string& type : form.sdk_types) here.erase(type);
+        here.insert(taken.begin(), taken.end());
+        return here;
+    };
     std::set<std::string> structures_used;                                         // the SDK's structures locals are declared as
     for (const Piece& p : pieces) {
         if (!p.made) continue;
@@ -978,8 +989,7 @@ SourceForm write(const Input& in) {
             if (const auto declared = in.parameters.find(fn->second); declared != in.parameters.end()) {
                 const auto renamed = form.renamed.find(fn->second);
                 const std::string name = renamed != form.renamed.end() ? renamed->second : fn->second;
-                std::set<std::string> here = taken;
-                identifiers_of(body, here);
+                const std::set<std::string> here = names_beside(body);
                 const std::map<std::string, std::string> params = free_renames(sdk_parameter_names(body, name, declared->second), here);
                 body = rename_identifiers(body, params);
                 form.named_parameters += params.size();
@@ -989,8 +999,7 @@ SourceForm write(const Input& in) {
         // its locals and the parameters the SDK's header does not name, by what they hold or are passed as (in its text alone)
         if (const auto fn = in.stem_function.find(p.stem); c && fn != in.stem_function.end()) {
             if (const auto planned = in.locals.find(fn->second); planned != in.locals.end()) {
-                std::set<std::string> here = taken;
-                identifiers_of(body, here);
+                const std::set<std::string> here = names_beside(body);
                 const std::map<std::string, std::string> locals = free_renames(planned->second, here);
                 body = rename_identifiers(body, locals);
                 form.named_locals += locals.size();

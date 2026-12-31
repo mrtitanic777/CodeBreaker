@@ -51,8 +51,20 @@ CB_TEST("link.le.an_object_for_each_class", [] {
     CB_CHECK_EQ(f.object(1), "14 1045 1 1");            // (the segments of this small object are of 16 bits; loaded at once, as nobody said otherwise)
     CB_CHECK_EQ(f.object(2), "5 1055 2 1");
     CB_CHECK_EQ(f.field(0x2C), 5u);
-    CB_CHECK_EQ(f.table(0x5C, 0x68), "01030100" "01" "08000000" "00");
-    CB_CHECK_EQ(f.table(0x58, 0x5C), "08" "5420202020202020" "0000" "00");
+    CB_CHECK_EQ(f.table(0x5C, 0x68), "01030100" "03" "08000000" "00");
+    CB_CHECK_EQ(f.table(0x58, 0x5C), "01" "54" "0000" "00");
+});
+
+// As in the drivers that came with Windows 95.
+CB_TEST("link.le.the_header_is_that_of_windows_own_drivers", [] {
+    const File f = file("export T_DDB.1 segment class 'LCODE' preload segment class 'ICODE' loadoncall ", {driver()});
+    const auto name_of = [&](std::size_t n) { return hex(ByteView(f.bytes).subspan(f.header() + f.field(0x40) + 24 * n - 4, 4)); };
+    CB_CHECK_EQ(name_of(1) + " " + name_of(2), "4c434f44 49434f44");    // (LCOD, ICOD)
+    CB_CHECK_EQ(f.field(0x84), 1u);                     // pages to load at once: those of the first
+    CB_CHECK_EQ(f.field(0x50), 0u);                     // no resources
+    CB_CHECK_EQ(f.field(0x68) + f.field(0x30), f.field(0x78));          // nothing behind the relocations
+    CB_CHECK_EQ(f.field(0x80), 0x200u);
+    CB_CHECK_EQ(f.field(0x88), f.field(0x80) + 0x1000 + 5);             // the other names, right behind the pages
 });
 
 CB_TEST("link.le.relocations", [] {

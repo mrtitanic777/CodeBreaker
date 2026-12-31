@@ -1,34 +1,27 @@
-/* _near_allocate _near_resize _near_release _near_size_of _near_check_heap _near_shrink_heap: the near heap, from the end of the stack on */
-#include <stdlib.h>
+/* _near_allocate _near_resize _near_release _near_size_of _near_check_heap _near_shrink_heap _near_heap _near_room: the near heap, from the end of the stack on */
+#include <malloc.h>
 #include "../int21/blocks.h"
 #include "stack_top.h"
 
-#define STEP 0x2000U                    /* so much more is taken from DOS at a time */
-#define MOST 0xfff0U
+#define STEP ((_amblksiz + 15) & ~15U)  /* it grows by so much, if not more is needed */
 
-static PIECE heap;                      /* (the only one in DGROUP) */
+PIECE _near_heap = 0;                   /* (the only one in DGROUP) */
 
-/* The program has its memory up to `to` in DGROUP, or not. */
-static int reach(unsigned to) {
-    struct registers r = {0};
-    r.ax = 0x4a00;
-    r.es = _psp;
-    r.bx = SEGMENT_OF(&heap) - _psp + (to >> 4);
-    return _int21(&r) == 0;
-}
+#define HEAD 8                          /* the most that a piece needs beside a block */
+
+/* Where the heap ends now, or would begin. */
+static unsigned its_end(void) { return _near_heap == 0 ? (_dos_stack_top + 15) & ~15U : _near_heap->end + 2; }
 
 static int grow(unsigned size) {
-    const unsigned at = heap == 0 ? (_dos_stack_top + 15) & ~15U : heap->end + 2;
-    unsigned more;
-    if (at > MOST || size > MOST - at - 16) return 0;
-    more = (size + 8 + 15) & ~15U;
-    if (more < STEP && STEP <= MOST - at && reach(at + STEP)) more = STEP;
-    else if (!reach(at + more)) return 0;
-    if (heap == 0) {
-        heap = (PIECE)(void __near *)at;
-        _heap_begin(heap, more);
+    const unsigned at = its_end();
+    unsigned more = (size + HEAD + 15) & ~15U;
+    if (size > _near_room()) return 0;
+    if (more < STEP) more = STEP <= _dos_data_end - at ? STEP : _dos_data_end - at;
+    if (_near_heap == 0) {
+        _near_heap = (PIECE)(void __near *)at;
+        _heap_begin(_near_heap, more);
     } else {
-        _heap_extend(heap, at + more);
+        _heap_extend(_near_heap, at + more);
     }
     return 1;
 }
@@ -38,7 +31,7 @@ void __near *__cdecl _near_allocate(size_t size, int zeroed) {
     char __near *result, __near *at;
     if (size > MOST_IN_A_BLOCK) return 0;
     do {
-        if (heap != 0) block = _heap_take(heap, size);
+        if (_near_heap != 0) block = _heap_take(_near_heap, size);
     } while (block == 0 && grow(size));
     result = (char __near *)OFFSET_OF(block);
     if (zeroed && block != 0)
@@ -64,8 +57,14 @@ void __near *__cdecl _near_resize(void __near *block, size_t size, int in_place)
 
 void __cdecl _near_release(void __near *block) { _heap_give(block); }
 size_t __cdecl _near_size_of(void __near *block) { return _heap_size(block); }
-int __cdecl _near_check_heap(void) { return heap == 0 ? 1 : _heap_is_good(heap) ? 0 : 2; }
+int __cdecl _near_check_heap(void) { return _near_heap == 0 ? 1 : _heap_is_good(_near_heap) ? 0 : 2; }
 
+/* (the program keeps the rest of its data segment, as it had it from the beginning) */
 void __cdecl _near_shrink_heap(void) {
-    if (heap != 0) reach(_heap_cut(heap));
+    if (_near_heap != 0) _heap_cut(_near_heap);
+}
+
+unsigned __cdecl _near_room(void) {
+    const unsigned at = its_end();
+    return at < _dos_data_end && _dos_data_end - at > HEAD ? _dos_data_end - at - HEAD : 0;
 }

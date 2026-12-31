@@ -67,6 +67,7 @@ struct ProcessSpec {
     std::chrono::milliseconds timeout{0};             // 0 = none; on expiry the whole job is terminated
     Priority priority = Priority::Normal;
     std::uint64_t memory_limit = 0;                   // bytes for the whole job; 0 = none
+    std::uint32_t process_limit = 0;                  // the most processes the whole job holds at once: one more is not started; 0 = none (Windows only)
     // An interactive child (a terminal program): it shares this program's terminal -- stdin as well as stdout and stderr (set
     // those to Inherit) -- and on POSIX stays in our own session and foreground group, so the terminal's keys and resize
     // signals reach it. Only run() takes it.

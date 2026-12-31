@@ -5,9 +5,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "build/compare/recorded_results.hpp"
 
 namespace cb::build::compare {
 
@@ -34,6 +37,7 @@ enum class MadeBy : std::uint8_t {
     OwnFront,       // ... behind our own (build/front)
     OpenWatcom,
     Microsoft,
+    Pc,             // the C compiler of this PC, for 32 bits (its cl.exe in the place of Microsoft's folder)
 };
 // The program compiled in `folder` by one of them (`microsoft`: Visual C++ 1.52c's folder), linked, and run from `start` to its end.
 // (Microsoft's C++ calls its library for arrays of objects: LIB of that folder is needed then.)
@@ -49,6 +53,16 @@ struct Verdict {
 // `microsoft`: Visual C++ 1.52c's folder, when there is one: where the two are not the same, or one of them fails, what its program does is right.
 // `ours`: Own, or OwnFront.
 Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep = {}, const std::filesystem::path& microsoft = {}, MadeBy ours = MadeBy::Own);
+
+// The same beside the results that are recorded: `differs` as above, `not_judged` when this program has no record.
+// With CB_RECORD_RESULTS="<Visual C++ 1.52c's folder>;<2.0's>" a program that has none gets one first, if Open Watcom's compiler and Microsoft's agree on it.
+Verdict difference_recorded(const RandomProgram& program, std::string_view switches, RecordedResults& right, MadeBy ours = MadeBy::OwnFront);
+// The same without another compiler, for programs that have no record: ours beside ours without optimization (/Od).
+Verdict difference_alone(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep = {}, MadeBy ours = MadeBy::OwnFront);
+// The folder of Visual C++ 1.52c (0) or 2.0 (1) in CB_RECORD_RESULTS; nothing where it is not set.
+std::optional<std::filesystem::path> recording_with(std::size_t which);
+// Whether Microsoft's compiler does not take this C, by what it said: false at a fault of its own (C1001). Throws Error when it said nothing: it did not run.
+bool is_refused_c(std::string_view said);
 
 // The programs of a folder, each NAME.c or NAME.cpp (our own front end compiles that) with the switches its first line names (compiler_compare.hpp), `unsigned results[N]` and `void _far start(void)`:
 // what each puts there beside NAME.results, where what Microsoft's compiler makes of it did (`microsoft`: its folder; that record is made anew first).

@@ -5,7 +5,7 @@
 //     codebreaker assemble SOURCE --cpu NAME [-o OUT]                    source for any processor to its bytes
 //     codebreaker assemble SOURCE -f obj [-o OUT]                        x86 source to an object file for `link`
 //     codebreaker assemble SOURCE --target i86 [-o OUT]                  the same from 16-bit source in MASM's words
-//     codebreaker compile SOURCE.c [--target i86|i386] [compiler args]   C to an object (OpenWatcom's wcc / wcc386, in this program)
+//     codebreaker compile SOURCE.c [--target i86|i386] [compiler args]   C to an object (CodeBreaker's own compiler, with wcc's arguments)
 //     codebreaker compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]  Swift to a Windows program (CodeBreaker's own Swift compiler)
 //     codebreaker link <linker args>                                      objects to a program (OpenWatcom's wlink, in this program)
 //     codebreaker cl|link|lib|rc [--target i86|i386] ARGUMENTS            WinCompiler's own tools, called as Microsoft's cl, LINK, LIB and RC are
@@ -342,7 +342,7 @@ int compile_swift(std::span<const std::string> args) {
 int compile(std::span<const std::string> args) {
     if (std::ranges::any_of(args, [](const std::string& a) { return a.ends_with(".swift"); })) return compile_swift(args);
     const Words w = take(args, {"--target"}, {"--help", "--own-front"});
-    constexpr const char* usage = "compile SOURCE.c [--target i86|i386] [--own-front] [compiler arguments, as wcc's]   (C, compiled in this program by OpenWatcom's wcc / wcc386, or --own-front: by its own compiler)\n"
+    constexpr const char* usage = "compile SOURCE.c [--target i86|i386] [--own-front] [compiler arguments, as wcc's]   (C to an object, by CodeBreaker's own compiler; with CB_OWN_FRONT=0 by OpenWatcom's, unless --own-front is given)\n"
                                   "compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]   (Swift, made into a Windows program, or written as C)";
     if (w.flags.contains("--help")) {
         out_text(std::string(usage) + "\n");
@@ -350,18 +350,20 @@ int compile(std::span<const std::string> args) {
     }
     if (w.rest.empty()) throw UsageError(usage);
     const std::string target = text::lower(value(w, "--target").value_or("i386"));
-    build::x86cc::Target t;
-    if (target == "i86" || target == "x86-16" || target == "16") t = build::x86cc::Target::i86;
-    else if (target == "i386" || target == "x86-32" || target == "32") t = build::x86cc::Target::i386;
+    build::Processor t;
+    if (target == "i86" || target == "x86-16" || target == "16") t = build::Processor::i86;
+    else if (target == "i386" || target == "x86-32" || target == "32") t = build::Processor::i386;
     else throw UsageError(std::format("--target is i86 (16-bit) or i386 (32-bit), not '{}'", target));
-    if (!build::x86cc::available()) throw UsageError("this build of CodeBreaker has no C compiler in it (x86cc)");
-    const bool is_16 = t == build::x86cc::Target::i86;
-    const auto environment = watcom_environment(is_16 ? toolchain::watcom::Target::Win16 : toolchain::watcom::Target::Win32);
-    const build::x86cc::Run run = w.flags.contains("--own-front") ? build::own_front::compile(is_16 ? "wcc" : "wcc386", w.rest, stdfs::current_path(), environment)
-                                                                  : build::x86cc::compile(t, w.rest, stdfs::current_path(), environment);
-    if (!run.out.empty()) out_text(run.out);
-    if (!run.err.empty()) err_text(run.err);
-    return run.exit_code;
+    const auto say = [](const auto& run) {
+        if (!run.out.empty()) out_text(run.out);
+        if (!run.err.empty()) err_text(run.err);
+        return run.exit_code;
+    };
+    if (w.flags.contains("--own-front") || build::own_front::wanted())
+        return say(build::own_front::compile_alone(t, w.rest, stdfs::current_path()));
+    if (!build::x86cc::available()) throw UsageError("this build of CodeBreaker has not OpenWatcom's compiler (x86cc) in it: CB_OWN_FRONT=0 cannot be used");
+    const auto environment = watcom_environment(t == build::Processor::i86 ? toolchain::watcom::Target::Win16 : toolchain::watcom::Target::Win32);
+    return say(build::x86cc::compile(t, w.rest, stdfs::current_path(), environment));
 }
 
 // cl, link, lib, implib, ml and rc: WinCompiler's own tools for a makefile, with the arguments, variables, messages and exit codes of Microsoft's.
@@ -406,8 +408,12 @@ int link(std::span<const std::string> args) {
                                   "link <linker arguments, as wlink's>   (the linker's directives, as wlink takes them: `link system dos file a.obj name a.exe`)";
     if (!build::own_tools::are_directives(args, stdfs::current_path())) return own_tool(build::own_tools::Tool::Linker, usage, args);
     if (!build::period_link::available()) throw UsageError("this build of CodeBreaker has no linker in it");
-    const build::period_link::Run run = build::period_link::link(std::vector<std::string>(args.begin(), args.end()), stdfs::current_path(),
-                                                         watcom_environment(toolchain::watcom::Target::Win32));
+    const bool with_open_watcoms = !build::own_front::wanted() || build::period_link::is_chosen();
+    const std::vector<std::string> directives(args.begin(), args.end());
+    build::period_link::Run run = with_open_watcoms ? build::period_link::link(directives, stdfs::current_path(), watcom_environment(toolchain::watcom::Target::Win32))
+                                                : build::own_tools::link_directives(directives, stdfs::current_path(), {{"LIB", env::get("LIB").value_or("")}});
+    if (!with_open_watcoms && run.exit_code != 0 && run.err.find("W1008") != std::string::npos)
+        run.err += "(no folder of `libpath` or LIB has that library, and CodeBreaker has none of its own by the name)\n";
     if (!run.out.empty()) out_text(run.out);
     if (!run.err.empty()) err_text(run.err);
     return run.exit_code;

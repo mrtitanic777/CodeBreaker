@@ -1,4 +1,4 @@
-/* _sys_allocate _sys_resize _sys_release _sys_size_of _sys_check_heap _sys_shrink_heap _win32_end_heap: the heap, one of Windows' own */
+/* _sys_allocate _sys_resize _sys_release _sys_size_of _sys_check_heap _sys_shrink_heap _win32_end_heap _win32_heap: the heap, one of Windows' own */
 #include "win32.h"
 
 API HANDLE SYSTEM HeapCreate(DWORD options, DWORD first, DWORD most);
@@ -14,29 +14,29 @@ API BOOL SYSTEM HeapDestroy(HANDLE heap);
 #define IN_PLACE 0x10                   /* HEAP_REALLOC_IN_PLACE_ONLY */
 
 /* The program's, apart from the one of the process. A DLL has one, too. */
-static HANDLE heap;
+HANDLE _win32_heap = 0;
 static long lock;
 
 void *__cdecl _sys_allocate(size_t size, int zeroed) {
-    if (heap == 0) {
+    if (_win32_heap == 0) {
         _sys_lock(&lock);
-        if (heap == 0) heap = HeapCreate(0, 4096, 0);
+        if (_win32_heap == 0) _win32_heap = HeapCreate(0, 4096, 0);
         _sys_unlock(&lock);
-        if (heap == 0) return 0;
+        if (_win32_heap == 0) return 0;
     }
-    return HeapAlloc(heap, zeroed ? ZEROED : 0, size);
+    return HeapAlloc(_win32_heap, zeroed ? ZEROED : 0, size);
 }
 
-void *__cdecl _sys_resize(void *block, size_t size, int in_place) { return HeapReAlloc(heap, in_place ? IN_PLACE : 0, block, size); }
-void __cdecl _sys_release(void *block) { HeapFree(heap, 0, block); }
-size_t __cdecl _sys_size_of(void *block) { return HeapSize(heap, 0, block); }
-int __cdecl _sys_check_heap(void) { return heap == 0 ? 1 : HeapValidate(heap, 0, 0) ? 0 : 2; }
+void *__cdecl _sys_resize(void *block, size_t size, int in_place) { return HeapReAlloc(_win32_heap, in_place ? IN_PLACE : 0, block, size); }
+void __cdecl _sys_release(void *block) { HeapFree(_win32_heap, 0, block); }
+size_t __cdecl _sys_size_of(void *block) { return HeapSize(_win32_heap, 0, block); }
+int __cdecl _sys_check_heap(void) { return _win32_heap == 0 ? 1 : HeapValidate(_win32_heap, 0, 0) ? 0 : 2; }
 
 void __cdecl _sys_shrink_heap(void) {
-    if (heap != 0) HeapCompact(heap, 0);
+    if (_win32_heap != 0) HeapCompact(_win32_heap, 0);
 }
 
 void __cdecl _win32_end_heap(void) {
-    if (heap != 0) HeapDestroy(heap);
-    heap = 0;
+    if (_win32_heap != 0) HeapDestroy(_win32_heap);
+    _win32_heap = 0;
 }

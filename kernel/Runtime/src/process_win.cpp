@@ -215,8 +215,12 @@ Handle make_job(const ProcessSpec& spec) {
         limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
         limits.JobMemoryLimit = static_cast<SIZE_T>(spec.memory_limit);
     }
+    if (spec.process_limit != 0) {
+        limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+        limits.BasicLimitInformation.ActiveProcessLimit = spec.process_limit;
+    }
     if (!SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
-        throw ToolError("<job>", 0, win::error_message(GetLastError()), "cannot set the job's limits (kill on close, memory)");
+        throw ToolError("<job>", 0, win::error_message(GetLastError()), "cannot set the job's limits (kill on close, memory, processes)");
     return job;
 }
 

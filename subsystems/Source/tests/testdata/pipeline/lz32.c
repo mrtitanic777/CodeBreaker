@@ -5,9 +5,9 @@
  *   VERIFIED                        18   43.9%
  *   VERIFIED (weak)                  1    2.4%
  *   IDENTIFIED (runtime library)    19   46.3%
- *   UNVERIFIED                       2    4.9%
+ *   UNVERIFIED                       3    7.3%
  *   NOT JUDGED                       0    0.0%
- *   DOES NOT COMPILE                 1    2.4%
+ *   DOES NOT COMPILE                 0    0.0%
  *   NO SOURCE                        0    0.0%
  *
  * Builds as a whole module: not built here (run `codebreaker build lz32.dll`).
@@ -28,8 +28,8 @@
 
 #include "lz32.h"
 
-/* [DOES NOT COMPILE] sub_001000  @ bfea1000 -- links without _LOCK@0, _UNLOCK@0 */
-int4 sub_001000(int4 a1,int4 a2,int4 a3)
+/* [UNVERIFIED] sub_001000  @ bfea1000 -- ends differently (one side faults or runs away); calls DisableThreadLibraryCalls */
+int4 sub_001000(int4 hLibModule,int4 a2,int4 a3)
 
 {
   char cVar1;
@@ -41,7 +41,7 @@ int4 sub_001000(int4 a1,int4 a2,int4 a3)
     cRambfea2016 = '\0';
     UNLOCK();
     if (cVar1 != '\0') {
-      sub_0013FA(a1);
+      DisableThreadLibraryCalls(hLibModule);
       iVar2 = sub_001057(-0x4015e000,-0x4015dff3);
       if (iVar2 == 0) {
         return 0;
@@ -67,11 +67,11 @@ int4 thunk stub(int4 a1,int4 a2,int4 a3)
 {
   int4 iVar1;
   
-  iVar1 = sub_00140C();
-  sub_001400(iVar1);
+  iVar1 = SMapLS_IP_EBP_8();
+  SMapLS_IP_EBP_12(iVar1);
   (*pcRambfea106d)((xunknown2)a3);
-  sub_001424();
-  iVar1 = sub_001412();
+  SUnMapLS_IP_EBP_8();
+  iVar1 = SUnMapLS_IP_EBP_12();
   return iVar1;
 }
 
@@ -81,11 +81,11 @@ int4 sub_001077(int4 a1,int4 a2,int4 a3)
 {
   int4 iVar1;
   
-  iVar1 = sub_00140C();
-  sub_001400(iVar1);
+  iVar1 = SMapLS_IP_EBP_8();
+  SMapLS_IP_EBP_12(iVar1);
   (*pcRambfea106d)((xunknown2)a3);
-  sub_001424();
-  iVar1 = sub_001412();
+  SUnMapLS_IP_EBP_8();
+  iVar1 = SUnMapLS_IP_EBP_12();
   return iVar1;
 }
 
@@ -135,9 +135,9 @@ int4 sub_0010E2(int4 a1,int4 a2,int4 a3)
 {
   int4 iVar1;
   
-  sub_001400((xunknown2)a1);
+  SMapLS_IP_EBP_12((xunknown2)a1);
   (*pcRambfea106d)((xunknown2)a3);
-  iVar1 = sub_001412();
+  iVar1 = SUnMapLS_IP_EBP_12();
   return iVar1;
 }
 
@@ -147,9 +147,9 @@ int4 sub_0010E4(int4 a1,int4 a2,int4 a3)
 {
   int4 iVar1;
   
-  sub_001400((xunknown2)a1);
+  SMapLS_IP_EBP_12((xunknown2)a1);
   (*pcRambfea106d)((xunknown2)a3);
-  iVar1 = sub_001412();
+  iVar1 = SUnMapLS_IP_EBP_12();
   return iVar1;
 }
 
@@ -245,11 +245,11 @@ int4 sub_00116C(int4 a1,int4 a2)
 {
   int4 iVar1;
   
-  iVar1 = sub_00140C();
-  iVar1 = sub_001400(iVar1);
+  iVar1 = SMapLS_IP_EBP_8();
+  iVar1 = SMapLS_IP_EBP_12(iVar1);
   (*pcRambfea106d)(iVar1);
-  sub_001424();
-  iVar1 = sub_001412();
+  SUnMapLS_IP_EBP_8();
+  iVar1 = SUnMapLS_IP_EBP_12();
   return iVar1;
 }
 
@@ -259,11 +259,11 @@ int4 sub_00116E(int4 a1,int4 a2)
 {
   int4 iVar1;
   
-  iVar1 = sub_00140C();
-  iVar1 = sub_001400(iVar1);
+  iVar1 = SMapLS_IP_EBP_8();
+  iVar1 = SMapLS_IP_EBP_12(iVar1);
   (*pcRambfea106d)(iVar1);
-  sub_001424();
-  iVar1 = sub_001412();
+  SUnMapLS_IP_EBP_8();
+  iVar1 = SUnMapLS_IP_EBP_12();
   return iVar1;
 }
 
@@ -295,9 +295,9 @@ int4 LZCopy(int4 a1,int4 a2)
   uint4 uVar2;
   int4 iVar3;
   
-  uVar1 = sub_001430(a1);
+  uVar1 = KERNEL32_ord_21(a1);
   if ((uVar1 & 0xffff) != 0) {
-    uVar2 = sub_001430(a2);
+    uVar2 = KERNEL32_ord_21(a2);
     if ((uVar2 & 0xffff) != 0) {
       iVar3 = sub_001139(uVar1 & 0xffff,uVar2 & 0xffff);
       return iVar3;
@@ -312,9 +312,9 @@ int4 LZClose(int4 a1)
 {
   uint4 uVar1;
   
-  uVar1 = sub_001430(a1);
+  uVar1 = KERNEL32_ord_21(a1);
   if ((uVar1 & 0xffff) != 0) {
-    sub_001436(a1);
+    KERNEL32_ord_22(a1);
     uVar1 = sub_001109(uVar1 & 0xffff);
   }
   return uVar1;
@@ -328,14 +328,14 @@ int4 LZInit(int4 a1)
   int4 a1_00;
   int4 iVar2;
   
-  uVar1 = sub_001430(a1);
+  uVar1 = KERNEL32_ord_21(a1);
   if ((uVar1 & 0xffff) == 0) {
     a1_00 = -1;
   }
   else {
     a1_00 = sub_0010A5(uVar1 & 0xffff);
     if (-1 < a1_00) {
-      iVar2 = sub_00143C(a1_00);
+      iVar2 = KERNEL32_ord_20(a1_00);
       a1_00 = -5;
       if (iVar2 != 0) {
         a1_00 = iVar2;
@@ -371,7 +371,7 @@ int4 LZOpenFileA(int4 a1,int4 lpReOpenBuff,int4 a3)
     GlobalFree(iVar2);
   }
   if ((uVar1 & 0xffff) != 0xffff) {
-    iVar2 = sub_00143C(uVar1);
+    iVar2 = KERNEL32_ord_20(uVar1);
     if (iVar2 != 0) {
       return iVar2;
     }
@@ -413,9 +413,9 @@ int4 CopyLZFile(int4 a1,int4 a2)
   uint4 uVar2;
   int4 iVar3;
   
-  uVar1 = sub_001430(a1);
+  uVar1 = KERNEL32_ord_21(a1);
   if ((uVar1 & 0xffff) != 0) {
-    uVar2 = sub_001430(a2);
+    uVar2 = KERNEL32_ord_21(a2);
     if ((uVar2 & 0xffff) != 0) {
       iVar3 = sub_001135(uVar1 & 0xffff,uVar2 & 0xffff);
       return iVar3;
@@ -433,7 +433,7 @@ int4 LZRead(int4 a1,int4 a2,int4 a3)
   int4 iVar3;
   
   iVar3 = 0;
-  uVar1 = sub_001430(a1);
+  uVar1 = KERNEL32_ord_21(a1);
   uVar1 = uVar1 & 0xffff;
   if (uVar1 == 0) {
     iVar2 = -1;
@@ -465,7 +465,7 @@ int4 LZSeek(int4 a1,int4 a2,int4 a3)
   uint4 uVar1;
   int4 iVar2;
   
-  uVar1 = sub_001430(a1);
+  uVar1 = KERNEL32_ord_21(a1);
   iVar2 = -1;
   if ((uVar1 & 0xffff) != 0) {
     iVar2 = sub_0010BD(uVar1 & 0xffff,a2,a3);
@@ -473,7 +473,7 @@ int4 LZSeek(int4 a1,int4 a2,int4 a3)
   return iVar2;
 }
 
-/* [VERIFIED] sub_0013FA  @ bfea13fa -- 100% of it exercised; calls DisableThreadLibraryCalls; no caller here uses what it returns */
+/* [VERIFIED] sub_0013FA  @ bfea13fa -- 100% of it exercised; calls DisableThreadLibraryCalls */
 int4 sub_0013FA(int4 hLibModule)
 
 {
@@ -533,7 +533,7 @@ xunknown4 sub_00141E(void)
   return xVar1;
 }
 
-/* [VERIFIED] sub_001424  @ bfea1424 -- 100% of it exercised; no caller here uses what it returns */
+/* [VERIFIED] sub_001424  @ bfea1424 -- 100% of it exercised */
 int4 __cdecl sub_001424(void)
 
 {
@@ -553,7 +553,7 @@ int4 sub_001430(int4 a1)
   return iVar1;
 }
 
-/* [VERIFIED] sub_001436  @ bfea1436 -- 100% of it exercised; no caller here uses what it returns */
+/* [VERIFIED] sub_001436  @ bfea1436 -- 100% of it exercised */
 int4 sub_001436(int4 a1)
 
 {

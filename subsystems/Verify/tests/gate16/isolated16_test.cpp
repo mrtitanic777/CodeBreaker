@@ -382,6 +382,150 @@ CB_TEST("verify.isolated16.a_local_an_input_does_not_name_is_filled_on_both_side
     CB_CHECK(gate.check(original, ours.parent_path(), {"adds"}, options).at(0).verdict == store::Verdict::Equivalent);
 });
 
+// The same where the local not named is a byte: the original's run leaves one there by two rules, one after the other, and the build is told the one that was read
+// (SUWIN's 4:7688, whose own instructions were refused).
+CB_TEST("verify.isolated16.a_byte_an_input_does_not_name_is_the_same_on_both_sides", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    // enter N, 0 / lea ax, [bp-4] / push ss / push ax / call gives / lea ax, [bp-M] / push ss / push ax / call gives / mov al, [bp-R] / xor ah, ah / leave / ret
+    // (two bytes of room, not more: with four the local is taken for a text)
+    const auto module_of = [&](const std::string& label, std::uint8_t size, std::uint8_t second, std::uint8_t read) {
+        const Bytes code{0xC8, size, 0, 0, 0x8D, 0x46, 0xFC, 0x16, 0x50, 0xE8, 0x24, 0, 0x8D, 0x46, second, 0x16, 0x50, 0xE8, 0x1C, 0, 0x8A, 0x46, read, 0x32, 0xE4, 0xC9, 0xC3};
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        const Bytes gives{0xC2, 4, 0};
+        std::copy(gives.begin(), gives.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + 0x30));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _byte\n0004:0000016a  _gives\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", 8, 0xFA, 0xFA);
+    const auto judge = [&](const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        options.tables->funcs.insert_or_assign("byte", IsolatedTables::Function{0, false});
+        options.tables->funcs.insert_or_assign("gives", IsolatedTables::Function{4, false});
+        options.tables->place["byte"] = {4, 0x13A};
+        options.tables->place["gives"] = {4, 0x16A};
+        lanes::Vector16 v;
+        v.args = {0, 0, 0, 0};
+        v.answers["gives#0>0+0"] = 0x1234;
+        options.inputs = std::vector<lanes::Vector16>{v};
+        return gate.check(original, ours.parent_path(), {"byte"}, options).at(0).verdict;
+    };
+    CB_CHECK(judge(original) == store::Verdict::Equivalent);
+    CB_CHECK(judge(module_of("ours", 0x20, 0xE0, 0xE0)) == store::Verdict::Equivalent);
+    CB_CHECK(judge(module_of("other", 0x20, 0xE0, 0xFC)) == store::Verdict::Divergent);   // (it reads the other call's)
+});
+
+// Two numbers that meet by chance and would be the address of one of the module's functions: they are that function only where the judged one, or the data, can
+// have its address (DEFRAG's 4:99C8, which passes a 0 and, beside it, a word of a record: the function at 3:0000 is another one in each build).
+CB_TEST("verify.isolated16.a_number_is_a_function_only_where_its_address_is_handed_out", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, bool address, std::string_view places) {
+        // push bp / mov bp, sp / push word [bp+6] / push word [bp+4] / call given / pop bp / ret 4, and for `address` behind it push cs / push 160h; then given: ret 4
+        Bytes code{0x55, 0x8B, 0xEC, 0xFF, 0x76, 6, 0xFF, 0x76, 4, 0xE8, 0x13, 0, 0x5D, 0xC2, 4, 0, 0x90, 0x90, 0x90, 0x90};
+        if (address) code[16] = 0x0E, code[17] = 0x68, code[18] = 0x60, code[19] = 0x01;
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        const Bytes given{0xC2, 4, 0, 0x90, 0x90, 0x90, 0x90, 0xC3, 0xC3, 0xC3};   // (at 159h; "one" at 160h, and at 161h in the build)
+        std::copy(given.begin(), given.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + 0x1F));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _passes\n0004:00000159  _given\n" + std::string(places));
+        return file;
+    };
+    const auto judge = [&](const sfs::path& original, const sfs::path& image) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = image;
+        options.tables.emplace();
+        for (const auto& [name, removes, off] : {std::tuple{"passes", 4, 0x13Au}, std::tuple{"given", 4, 0x159u}, std::tuple{"one", 0, 0x160u}}) {
+            options.tables->funcs.insert_or_assign(name, IsolatedTables::Function{removes, false});
+            options.tables->place[name] = {4, off};
+        }
+        const std::int64_t selector = (w16::kModuleSlot + 3) << 3;
+        lanes::Vector16 place, turned;
+        place.args = {0x160, selector};
+        turned.args = {selector, 0x160};
+        options.inputs = std::vector<lanes::Vector16>{place, turned};
+        return gate.check(original, image.parent_path(), {"passes"}, options).at(0).verdict;
+    };
+    constexpr std::string_view kThere = "0004:00000160  _one\n", kMoved = "0004:00000161  _one\n";
+    CB_CHECK(judge(module_of("number", false, kThere), module_of("number_moved", false, kMoved)) == store::Verdict::Equivalent);
+    CB_CHECK(judge(module_of("address", true, kThere), module_of("address_moved", true, kMoved)) == store::Verdict::Divergent);
+});
+
+// An input that holds the address of one of the module's functions, as the original's data does, holds in the build the place it has there (DEFRAG's 1:1FC0
+// calls 3:4542 through its data: the original's place for it is the middle of another function in the build). And one that takes such an address for a number is
+// judged over the original's data, though it never ends (SETUPX's IPCLOSE hands on what lies behind its list, word by word).
+CB_TEST("verify.isolated16.a_functions_address_in_an_input_is_the_builds", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const formats::ne::Module ne = formats::ne::Module::open(module);
+    const std::vector<formats::ne::Segment> segments = ne.segments();
+    const unsigned data_segment = ne.header().autodata_segment;
+    CB_CHECK(data_segment >= 1 && data_segment <= segments.size());
+    const formats::ne::Segment& data = segments[data_segment - 1];
+    CB_CHECK(data.length >= 0x20);
+    const std::uint32_t kept = (data.length - 0x10) & ~1u;   // (what the data segment gives up holds its one fix-up)
+    const std::size_t header = module[0x3C] | module[0x3D] << 8, entry = header + (module[header + 0x22] | module[header + 0x23] << 8) + 8 * (data_segment - 1);
+    const auto module_of = [&](const std::string& label, std::uint8_t gives, const Bytes& function) {
+        Bytes bytes = module;
+        const auto put = [&](std::size_t to, const Bytes& what) { std::copy(what.begin(), what.end(), bytes.begin() + static_cast<std::ptrdiff_t>(to)); };
+        bytes[entry + 2] = static_cast<std::uint8_t>(kept);
+        bytes[entry + 3] = static_cast<std::uint8_t>(kept >> 8);
+        bytes[entry + 5] |= 1;   // (it has fix-ups)
+        put(data.file_offset + 8, {0xFF, 0xFF, 0, 0});
+        put(data.file_offset + kept, {1, 0, 3, 0, 8, 0, 4, 0, gives, 0x01});   // a far pointer at 8: segment 4, offset 1xxh
+        const std::size_t code = segments[3].file_offset + 0x100;
+        put(code + 0x3A, function);
+        put(code + 0x70, {0xC2, 2, 0});
+        put(code + 0x50, {0xB8, 7, 0, 0xC3, 0x90, 0x90, 0x90, 0x90, 0xB8, 7, 0, 0xC3});   // (what is there when it is no function: a near return)
+        put(code + gives, {0xCB});
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", std::format("0004:0000013a  _calls\n0004:000001{:02x}  _gives\n0004:00000170  _given\n", gives));
+        return file;
+    };
+    Isolated16Options options;
+    options.workers = 1;
+    options.tables.emplace();
+    options.tables->funcs.insert_or_assign("calls", IsolatedTables::Function{0, false});
+    options.tables->funcs.insert_or_assign("gives", IsolatedTables::Function{0, true});
+    options.tables->funcs.insert_or_assign("given", IsolatedTables::Function{2, false});
+    options.tables->place["calls"] = {4, 0x13A};
+    options.tables->place["gives"] = {4, 0x150};
+    options.tables->place["given"] = {4, 0x170};
+    lanes::Vector16 v;
+    v.args = {0, 0, 0, 0};
+    const std::uint32_t selector = (w16::kModuleSlot + 3) << 3;
+    v.mem.push_back({w16::DataOffset{8}, Bytes{0x50, 0x01, static_cast<std::uint8_t>(selector), static_cast<std::uint8_t>(selector >> 8)}});
+    const auto judge = [&](const std::string& label, const Bytes& function, const Bytes& in_the_build) {
+        const sfs::path original = module_of(label, 0x50, function), ours = module_of(label + "_built", 0x58, in_the_build);
+        options.image = ours;
+        return gate.check(original, ours.parent_path(), {"calls"}, options).at(0).verdict;
+    };
+    options.inputs = std::vector<lanes::Vector16>{v};
+    const Bytes calls{0xFF, 0x1E, 8, 0, 0xC3};                                   // call far [8] / ret
+    const Bytes hands_on{0xFF, 0x36, 8, 0, 0xE8, 0x2F, 0, 0xEB, 0xF7};           // push word [8] / call given / and again
+    const Bytes hands_on_other{0xFF, 0x36, 10, 0, 0xE8, 0x2F, 0, 0xEB, 0xF7};    // push word [10]
+    CB_CHECK(judge("calls", calls, calls) == store::Verdict::Equivalent);
+    v.mem.clear();
+    options.inputs = std::vector<lanes::Vector16>{v};
+    CB_CHECK(judge("hands_on", hands_on, hands_on) == store::Verdict::Equivalent);
+    CB_CHECK(judge("hands_on_other", hands_on, hands_on_other) == store::Verdict::Divergent);
+});
+
 // A function that takes a count in AX, and one that never looks at it: each run entered it with the same word there, and the two "agreed" (GDI's 34:134A, whose C
 // refused every point: no page was printed).
 CB_TEST("verify.isolated16.an_argument_in_a_register_is_more_than_one_value", [] {
@@ -531,6 +675,51 @@ CB_TEST("verify.isolated16.what_lies_behind_a_pointer_is_never_an_imports_addres
         CB_CHECK_EQ(imports, std::size_t(0));
     }
     CB_CHECK(scratch > 256 * 0x8000 / 2);   // (more than half of the words lead back into it)
+});
+
+// A number equal to the place an import has is that number, where the module only calls the import: SUWIN's 4:0000 passes one on that a call answered, "USER.125" by the
+// original's list of imports and "GDI.29" by the build's. Of an import whose address the module stores or passes it is the import.
+CB_TEST("verify.isolated16.a_number_is_an_import_only_where_the_modules_fix_ups_give_its_address", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const formats::ne::Module ne = formats::ne::Module::open(module);
+    const std::vector<formats::ne::Segment> segments = ne.segments();
+    const std::vector<formats::ne::Relocation> fix_ups = ne.relocations(segments[0]);
+    CB_CHECK(fix_ups.size() >= 2 && fix_ups[0].source == 3 && fix_ups[1].source == 3);   // (two imports called, the first two of all: at 10h and 20h)
+    const auto module_of = [&](const std::string& label, bool other_way_round, bool address) {
+        Bytes bytes = module;
+        // push bp / mov bp, sp / push word [bp+6] / push word [bp+4] / call given / pop bp / ret 4; then given: ret 4
+        const Bytes code{0x55, 0x8B, 0xEC, 0xFF, 0x76, 6, 0xFF, 0x76, 4, 0xE8, 6, 0, 0x5D, 0xC2, 4, 0, 0x90, 0x90, 0xC2, 4, 0};
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(segments[3].file_offset + 0x13A));
+        if (address)   // (the call's opcode made a `nop`: the address alone is there)
+            for (const std::size_t k : {0u, 1u}) bytes[segments[0].file_offset + fix_ups[k].offset - 1] = 0x90;
+        const auto first = bytes.begin() + static_cast<std::ptrdiff_t>(segments[0].file_offset + segments[0].length + 2);
+        if (other_way_round) std::swap_ranges(first, first + 8, first + 8);
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _passes\n0004:0000014c  _given\n");
+        return file;
+    };
+    const auto judge = [&](const sfs::path& original, const sfs::path& image) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = image;
+        options.tables.emplace();
+        options.tables->funcs.insert_or_assign("passes", IsolatedTables::Function{4, false});
+        options.tables->funcs.insert_or_assign("given", IsolatedTables::Function{4, false});
+        options.tables->place["passes"] = {4, 0x13A};
+        options.tables->place["given"] = {4, 0x14C};
+        lanes::Vector16 place, turned;
+        place.args = {0x10, w16::kImportSelector};
+        turned.args = {w16::kImportSelector, 0x10};
+        options.inputs = std::vector<lanes::Vector16>{place, turned};
+        return gate.check(original, image.parent_path(), {"passes"}, options).at(0).verdict;
+    };
+    const sfs::path calls = module_of("calls", false, false), hands_out = module_of("hands_out", false, true);
+    CB_CHECK(judge(calls, module_of("calls_moved", true, false)) == store::Verdict::Equivalent);
+    CB_CHECK(judge(hands_out, hands_out) == store::Verdict::Equivalent);
+    CB_CHECK(judge(hands_out, module_of("hands_out_moved", true, true)) == store::Verdict::Divergent);
 });
 
 CB_TEST("verify.isolated16.the_linker_map_gives_each_name_its_first_place", [] {

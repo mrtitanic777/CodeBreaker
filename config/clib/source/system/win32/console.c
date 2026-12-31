@@ -1,4 +1,4 @@
-/* _sys_key _sys_key_waits _sys_show: the console, apart from input and output that lead elsewhere */
+/* _sys_key _sys_key_waits _sys_show _sys_line: the console, apart from input and output that lead elsewhere */
 #include "win32.h"
 
 typedef struct {
@@ -15,6 +15,7 @@ API BOOL SYSTEM SetConsoleMode(HANDLE console, DWORD mode);
 API BOOL SYSTEM ReadConsoleInputA(HANDLE console, INPUT_RECORD *to, DWORD count, DWORD *done);
 API BOOL SYSTEM PeekConsoleInputA(HANDLE console, INPUT_RECORD *to, DWORD count, DWORD *done);
 API BOOL SYSTEM GetNumberOfConsoleInputEvents(HANDLE console, DWORD *count);
+API BOOL SYSTEM ReadConsoleA(HANDLE console, void *to, DWORD count, DWORD *done, void *reserved);
 API BOOL SYSTEM WriteConsoleA(HANDLE console, const void *from, DWORD count, DWORD *done, void *reserved);
 
 #define ALT 0x0003                      /* dwControlKeyState */
@@ -98,4 +99,25 @@ int __cdecl _sys_key_waits(void) {
 int __cdecl _sys_show(char c) {
     DWORD done;
     return WriteConsoleA(open(&screen, "CONOUT$"), &c, 1, &done, 0) && done == 1;
+}
+
+/* (all `size` characters are the text's; what has no room stays for the next line) */
+int __cdecl _sys_line(char *to, size_t size) {
+    const HANDLE console = open(&keys, "CONIN$");
+    DWORD mode, length;
+    if (!GetConsoleMode(console, &mode)) return -1;
+    SetConsoleMode(console, 7);         /* ENABLE_PROCESSED_INPUT, LINE, ECHO */
+    if (size == 0 || !ReadConsoleA(console, to, size, &length, 0)) length = 0;
+    if (length != 0 && to[length - 1] == '\n') --length;
+    if (length != 0 && to[length - 1] == '\r') {
+        --length;
+        if (length + 1 == size) {       /* (its \n had no room) */
+            char end;
+            DWORD done;
+            ReadConsoleA(console, &end, 1, &done, 0);
+        }
+    }
+    SetConsoleMode(console, mode);
+    to[length] = 0;
+    return (int)length;
 }

@@ -367,7 +367,7 @@ std::optional<std::string> write_dos_stub(const stdfs::path& original, const std
 // ---- the assembler -------------------------------------------------------------------------------------------------------
 
 std::string Assembler::tool_inputs() const {
-    if (own_) return "own assembler 1";
+    if (own_) return "own assembler " + functions::MadeOf::this_program().assembler;
     return services_.builder == nullptr ? std::string() : services_.builder->tool_inputs({exe_, env_}, "WASM");
 }
 
