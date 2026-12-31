@@ -125,6 +125,13 @@ CB_TEST("front_assembler.sums_without_operands_are_those_of_the_compiler_stood_i
     }
 });
 
+// (as 1.52c and MASM do: the library's emulator, or WIN87EM, does what is marked. Without a mark it would reach a processor that is not there.)
+CB_TEST("front_assembler.fnop_waits_and_is_marked_for_the_emulator_in_16_bits", [] {
+    CB_CHECK_EQ(made("fnop", true, "a.c", Target::bits16()).first, "9B D9 D0");
+    CB_CHECK_EQ(made("fnop").first, "D9 D0");
+    CB_CHECK_EQ(made("fninit", true, "a.c", Target::bits16()).first, "DB E3");
+});
+
 CB_TEST("front_assembler.what_is_wrong_is_said", [] {
     // (both registers of a sum are written, or none)
     for (const char* text : {"fmul st(5)", "fadd st(1)", "fsub st(1)", "fsubr st(1)", "fdiv st(1)", "fdivr st"}) CB_CHECK(made(text).second.find("C2415") != std::string::npos);
