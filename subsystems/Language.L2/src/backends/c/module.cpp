@@ -156,8 +156,6 @@ void facts_from(const Given& g, Facts& f) {
             f.widths_near = g.widths_near;
         }
         f.loads = g.loads;
-        f.ss_stores = g.ss_stores;
-        f.ds_stores = g.ds_stores;
         f.selector_values = g.selector_values;
         f.code_places = g.code_places;
         return;

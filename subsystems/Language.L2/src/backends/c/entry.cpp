@@ -637,10 +637,6 @@ void facts_from(const V& w, Facts& f) {
     }
     if (py::truthy(w.get("loads")))
         for (const V& n : w.get("loads").seq()) f.loads.insert(n.as_int());
-    if (py::truthy(w.get("ss_stores")))
-        for (const V& n : w.get("ss_stores").seq()) f.ss_stores.push_back(n.as_int());
-    if (py::truthy(w.get("ds_stores")))
-        for (const V& n : w.get("ds_stores").seq()) f.ds_stores.push_back(n.as_int());
     if (py::truthy(w.get("selector_values")))
         for (const auto& [value, import] : w.get("selector_values").items())
             f.selector_values[value.as_int()] = {py::str_of(import[0]), py::str_of(import[1])};

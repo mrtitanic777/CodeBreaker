@@ -293,7 +293,6 @@ CB_TEST("decompile.decompiler.given_of", [] {
     win16.have_code = true;
     win16.widths_far = {{"a1", 4}};
     win16.loads = {6, 4};
-    win16.ss_stores = {-2};
     win16.selector_values = {{0x2000, {"KERNEL_91", dsc::SelectorUse::Offset}}};
     g = ct::given_of(win16);
     CB_CHECK(g.lane == tc::Lane::win16);
@@ -1296,6 +1295,19 @@ CB_TEST("decompile.decompiler.the_segment_of_a_far_pointer_kept_in_a_local_is_st
                                           "\t0\t47\nF\t10000000\tasks\t0\t__cdecl16near\t2\nF\t10000040\tg\t2\t__stdcall16near\t2\n");
     const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
     CB_CHECK_EQ(dt_has(text, "= unaff_DS;") ? string() : text, string());
+    // The same in an exported function, whose DS came through AX, `push ds / pop ax / .. / push ds / mov ds, ax`: a class filled in, registered, its name changed and
+    // registered again, `mov [bp-4], ds` before each (OLECLI's 2:0000: the name had no segment)
+    code = {0x1E, 0x58, 0x90, 0x45, 0x55, 0x8B, 0xEC, 0x1E, 0x8E, 0xD8, 0x83, 0xEC, 0x1C, 0xC7, 0x46, 0xE6, 0x28, 0x0C, 0x2B, 0xC0, 0x89, 0x46, 0xE4, 0x89, 0x46, 0xF8,
+            0xC7, 0x46, 0xFA, 0x54, 0, 0x8C, 0x5E, 0xFC, 0x8D, 0x46, 0xE4, 0x16, 0x50, 0xE8, 0x56, 0, 0x0B, 0xC0, 0x74, 0x10, 0xC7, 0x46, 0xFA, 0x63, 0, 0x8C,
+            0x5E, 0xFC, 0x8D, 0x46, 0xE4, 0x16, 0x50, 0xE8, 0x42, 0, 0x4D, 0x4D, 0x8B, 0xE5, 0x1F, 0x5D, 0x4D, 0xC3};
+    code.resize(0x80, 0x90);
+    for (const int x : {0x55, 0x8B, 0xEC, 0x5D, 0xC2, 0x04, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t87\nF\t10000000\tasks\t0\t__cdecl16near\t2\nF\t10000080\tg\t4\t__stdcall16near\t2\n");
+    const string exported = dc::Decompiler(c).run(f.description).texts.at("asks");
+    const auto stored = exported.find("= unaff_DS;");
+    CB_CHECK_EQ(stored != string::npos && exported.find("= unaff_DS;", stored + 1) != string::npos ? string() : exported, string());
 });
 
 // DS given another segment register's value for an interrupt is that register's, and is handed to it (SETUPX's 24:0216: `push ss / pop ds / int 21h`).

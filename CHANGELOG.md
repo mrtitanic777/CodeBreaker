@@ -7,6 +7,12 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A segment stored in the stack is stored where the original does it, in 16-bit C** (2026-12-31). The C writer looked for the original's `mov [bp-n], ss` and `mov [bp-n], ds` and added a store of its own
+  where it thought one was missing. The decompiler keeps those stores itself, so the writer's step is gone. It wrote a segment into null pointers and over right ones: NDDEAPI's password windows, a telephony
+  function of TAPI and the modem control panel had that. About 60 functions in use as C in the 146 16-bit files of Windows 95 have a needless line less. OLECLI and OLESVR did need one, the segment of the name of their
+  window class: the decompiler follows DS through every copy an exported function makes of it now.
+- **A place counted from a field's address is as wide as the field, in 16-bit C** (2026-12-31). `&p->field + i` read through a segment was one byte: a routine of Windows 95's Program Manager compared one byte of
+  a two-byte offset, and DSKMAINT never found the end of a long file name's entries.
 - **A number in 16-bit C is no longer written as a segment** (2026-12-31). The decompiler gives a program's segments numbers of its own, and they began at 1000h: where a function also
   used that segment, the program's own 1000h or 1008h became one too. THREED.VBX missed a message (`a4 == 0x1008` compared with the data segment), COMMCTRL tested a flag of 1000h
   against its code segment and AVICAP handed one over in place of its options. About 25 functions in the 146 16-bit files of Windows 95 had it, five of them in use as C. The numbers

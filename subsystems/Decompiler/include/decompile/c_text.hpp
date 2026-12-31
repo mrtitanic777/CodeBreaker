@@ -114,8 +114,6 @@ struct ModuleFacts {
     std::set<std::int64_t> loads;                        // BP offsets of the argument words loaded as far pointers
     bool exported = false;                               // starts with Windows' export prologue
     bool loadds = false;                                 // loads its own data segment whoever calls it
-    std::vector<std::int64_t> ss_stores;                 // where it stores SS into its frame
-    std::vector<std::int64_t> ds_stores;                 //   ... and DS (a far pointer's segment word: Windows 1.01 WRITE's class names)
     bool selector_structs = false;                       // structures of selectors are recovered
     bool callee_pops = false;
     std::set<std::string> register_callees;              // the module's functions that take arguments in registers
@@ -340,10 +338,6 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
 ModuleFacts module_facts16(std::optional<ByteView> code, std::int64_t off, std::int64_t end, const std::optional<std::string>& distance,
                            const std::optional<std::string>& model, const std::optional<Va>& dgroup, bool far_return,
                            const std::optional<std::int64_t>& seg = std::nullopt);
-
-// Where the function stores SS into its frame, `mov [bp-0Ch], ss`: the decompiler's offset of each, from the entry SP.
-// `reg` "ds": where it stores DS, `mov [bp-6], ds`.
-std::vector<std::int64_t> ss_store_places(ByteView code, std::int64_t start, std::int64_t end, std::string_view reg = "ss");
 
 // The bytes of a string as a C string literal, when they are text.
 std::optional<std::string> string_literal(ByteView chunk);

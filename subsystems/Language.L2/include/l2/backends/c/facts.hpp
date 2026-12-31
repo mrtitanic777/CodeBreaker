@@ -130,8 +130,6 @@ struct Given {
     std::set<std::int64_t> loads;                        // BP offsets of the argument words loaded as far pointers
     bool exported = false;
     bool loadds = false;
-    std::vector<std::int64_t> ss_stores;
-    std::vector<std::int64_t> ds_stores;
     bool selector_structs = false;
     bool callee_pops = false;
     std::set<std::string> register_callees;              // the module's functions that take arguments in registers

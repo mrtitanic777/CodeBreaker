@@ -26,8 +26,6 @@ ctree::Given given_of(const ModuleFacts& m) {
         g.loads = m.loads;
         g.exported = m.exported;
         g.loadds = m.loadds;
-        g.ss_stores = m.ss_stores;
-        g.ds_stores = m.ds_stores;
         g.selector_structs = m.selector_structs;
         g.callee_pops = m.callee_pops;
         g.register_callees = m.register_callees;
