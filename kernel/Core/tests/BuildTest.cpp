@@ -393,6 +393,7 @@ int RunBuildTests() {
     if (info.isAvailable != 0) {
         EXPECT(std::string(info.compilers).size() == 64);
         EXPECT(std::string(info.ownCompiler).size() == 64 && std::string(info.ownCompiler) != info.compilers);
+        EXPECT(std::string(info.ownLinker).size() == 64 && std::string(info.ownAssembler).size() == 64 && std::string(info.ownLinker) != info.ownCompiler);
         TestCompileAndLink();
         TestOwnCompiler();
         TestOwnLinkerAndLibrarian();

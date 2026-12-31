@@ -18,4 +18,10 @@ struct ImportLibrarySource {
 // ... for the library of this name; nothing when the lists know no such DLL.
 std::optional<ImportLibrarySource> windows_import_library(std::string_view library, Processor target);
 
+// The functions of a 32-bit library that comes from a DLL, each as the linker names it: _Sleep@4.
+struct WindowsImport {
+    std::string symbol, dll, name;
+};
+std::vector<WindowsImport> windows_imports32(std::string_view library);
+
 }  // namespace cb::build

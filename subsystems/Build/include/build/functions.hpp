@@ -64,9 +64,23 @@ using Reasons = OrderedMap<std::string, std::string>;         // {function name:
 const std::vector<std::string>& cflags16();
 bool with_wincompiler();
 bool without_optimization();
-// For the settings a kept verdict depends on: which of our compilers makes the code, and a digest of its sources, " made by ...". Empty without either
-// variable, so that the verdicts on Open Watcom's code stay as they are.
-std::string made_by();
+// What makes the programs here, for the keys and stamps of all that is kept: for each tool a digest of its sources. Only what takes part counts:
+// a change to x86cc makes nothing again that our own compiler made.
+struct MadeOf {
+    bool is_own = false;                 // our own compiler reads the C (own_front::wanted), not x86cc
+    bool has_own_generator = false;      // with_wincompiler
+    std::string x86cc, compiler, assembler;
+    std::string linker;                  // which one, too: CB_WLINK
+    static MadeOf this_program();
+};
+// For the settings a kept verdict depends on: which of our compilers makes the code, " made by ...". Empty for x86cc's code.
+std::string made_by(const MadeOf& tools = MadeOf::this_program());
+// ... and which linker makes the program of it, " linked by ...".
+std::string linked_by(const MadeOf& tools = MadeOf::this_program());
+// The compiler itself: where it is not ours, wcc (the file) and the x86cc that does its work.
+std::string compiler_stamp(const std::filesystem::path& wcc, const MadeOf& tools = MadeOf::this_program());
+// The compiler built into this program that takes the place of `exe` (wcc, wcc386); empty where `exe` itself runs.
+std::string built_in_compiler(const std::filesystem::path& exe, const MadeOf& tools = MadeOf::this_program());
 // Those of 32-bit builds, for the C as the decompiler means it (c_text::cflags). With CB_WINCOMPILER=1 our own generator takes the functions here
 // too, for size (-zmss: build/codegen32), and library_routines32_source's routines are linked in.
 const std::vector<std::string>& cflags32();

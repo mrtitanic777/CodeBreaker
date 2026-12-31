@@ -337,6 +337,12 @@ const std::vector<Source>& sources(System system) {
     return win32;
 }
 
+std::set<std::string> given(std::span<const Bytes> objects) {
+    std::set<std::string> held;
+    for (const Bytes& object : objects) held.merge(names_of(object).first);
+    return held;
+}
+
 std::set<std::string> missing(std::span<const Bytes> objects) {
     std::set<std::string> held, wanted;
     for (const Bytes& object : objects) {

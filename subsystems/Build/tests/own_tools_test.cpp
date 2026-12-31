@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "build/own_front.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
@@ -318,6 +319,49 @@ CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
     CB_CHECK_EQ(run(own_tools::Tool::Librarian, {"/nologo", "/out:libc.lib", "own.obj"}).exit_code, 0);
     const std::string partly = run(own_tools::Tool::Compiler, {"/nologo", "a.c"}).out;
     CB_CHECK(partly.find("\"_atof\"") != std::string::npos && partly.find("\"__strdup\"") != std::string::npos && partly.find("\"_strdup\"") == std::string::npos);
+});
+
+// An object of `codebreaker compile`, linked with directives: it asks for a C library, and that has a start and needs Windows' libraries.
+CB_TEST("own_tools.directives_find_our_c_library", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    const std::filesystem::path dir = empty_folder("directives");
+    const auto compiled = [&](const std::string& name, const std::string& text) {
+        fs::write_text(dir / (name + ".c"), text);
+        const build::ToolOutcome made = build::own_front::compile_alone(build::Processor::i386, Words{"-zq", "-fo=" + name + ".obj", name + ".c"}, dir);
+        CB_CHECK_EQ(made.out + made.err, "");
+    };
+    const auto linked = [&](const Words& words) { return own_tools::link_directives(words, dir, {{"LIB", ""}}); };
+    const auto output = [&](const std::string& program) {
+        const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / program)}, .cwd = dir});
+        std::string text(ran.out.begin(), ran.out.end());
+        std::erase(text, '\r');
+        return text + std::to_string(ran.exit_code);
+    };
+    compiled("a", "#include <stdio.h>\n#include <string.h>\nint main(void) { printf(\"%s %d\\n\", \"seven\", (int)strlen(\"seven\")); return 3; }\n");
+    const build::ToolOutcome a = linked({"system", "nt", "file", "a.obj", "name", "a.exe"});
+    CB_CHECK_EQ(a.err, "");
+    CB_CHECK_EQ(a.exit_code, 0);
+    CB_CHECK_EQ(output("a.exe"), "seven 5\n3");
+    // It has a start also when it calls nothing.
+    compiled("b", "int main(void) { return 5; }\n");
+    fs::write_text(dir / "b.lnk", "# all of it\nsystem nt option quiet\nfile 'b.obj'\nname b.exe\n");
+    const build::ToolOutcome b = linked({"@b.lnk"});
+    CB_CHECK_EQ(b.out + b.err, "");
+    CB_CHECK_EQ(output("b.exe"), "5");
+    // A library that is there goes first, also by that name; and what nobody has stays missing.
+    const auto tool = [&](own_tools::Tool which, const Words& words) { CB_CHECK_EQ(own_tools::run(which, build::Processor::i386, words, dir, {{"LIB", ""}, {"INCLUDE", ""}}).exit_code, 0); };
+    fs::write_text(dir / "mine.c", "int printf(const char *text, ...) { return 0; }\nint strlen(const char *text) { return 0; }\nvoid mainCRTStartup(void) {}\n");
+    tool(own_tools::Tool::Compiler, {"/nologo", "/c", "/Zl", "mine.c"});
+    std::filesystem::create_directories(dir / "mine");
+    tool(own_tools::Tool::Librarian, {"/nologo", "/out:mine\\libc.lib", "mine.obj"});
+    const build::ToolOutcome mine = linked({"system nt option quiet libpath mine file a.obj name mine.exe"});
+    CB_CHECK_EQ(mine.out + mine.err, "");
+    CB_CHECK(std::filesystem::file_size(dir / "mine.exe") < std::filesystem::file_size(dir / "a.exe"));
+    compiled("c", "int nowhere(void);\nint main(void) { return nowhere(); }\n");
+    const build::ToolOutcome c = linked({"system nt library other.lib file c.obj name c.exe"});
+    CB_CHECK_EQ(c.exit_code, 1);
+    CB_CHECK(c.err.find("cannot open other.lib") != std::string::npos && c.err.find("_nowhere is an undefined reference") != std::string::npos);
+    CB_CHECK(c.err.find("LIBC") == std::string::npos);
 });
 
 // Each header of Windows that CodeBreaker writes compiles where it is the first and only one: print.h of 16 bits did not, and nothing said so.

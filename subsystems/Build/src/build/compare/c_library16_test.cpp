@@ -127,6 +127,26 @@ CB_TEST("c_library16.a_long_double_has_80_bits", [] {
     }
 });
 
+// With the words of Open Watcom's linker in place of LINK's.
+Ended linked_with_directives(const std::string& name, const std::vector<std::string>& switches, const std::string& system) {
+    const cb::fs::ScopedTempDir folder("cb-clib16");
+    std::vector<std::string> words = {"/nologo", "/c", "/Foprogram.obj"};
+    words.insert(words.end(), switches.begin(), switches.end());
+    words.push_back(cb::fs::to_text(data() / (name + ".c")));
+    CB_CHECK_EQ(own_tools::run(own_tools::Tool::Compiler, cb::build::Processor::i86, words, folder.path(), {}).exit_code, 0);
+    const auto made = own_tools::link_directives({"system " + system + " option quiet file program.obj name program.exe"}, folder.path(), {{"LIB", ""}});
+    CB_CHECK_EQ(made.out + made.err, "");
+    if (made.exit_code != 0) return {};
+    const auto run = cb::build::compare::run_program16(folder.path() / "program.exe", "first \"second word\" third", folder.path(), cb::build::compare::kMostSteps16, Coprocessor::Present);
+    CB_CHECK_EQ(run.failed, "");
+    return {cb::text::replace_all(run.out, "\r\n", "\n"), run.exit_code};
+}
+
+CB_TEST("c_library16.directives_find_the_library", [] {
+    for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) CB_CHECK_EQ(linked_with_directives("versions_16", {model}, "dos").out, expected("versions_16"));
+    CB_CHECK_EQ(linked_with_directives("window_16", {"/GA", "/AS"}, "windows").out, expected("window_16"));
+});
+
 CB_TEST("c_library16.programs_for_windows", [] {
     for (const char* const model : {"/AS", "/AL"}) {
         const Ended run = made_and_run("window_16", {"/GA", model});
