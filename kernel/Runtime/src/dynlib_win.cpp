@@ -3,6 +3,8 @@
 
 #include <windows.h>
 
+#include <array>
+#include <cstring>
 #include <format>
 
 #include "core/dynlib.hpp"
@@ -46,6 +48,31 @@ void* DynLib::address(const char* name) const {
     if (p == nullptr)
         throw NotFoundError(path_, static_cast<int>(GetLastError()), std::format("does not export '{}'", name));
     return reinterpret_cast<void*>(p);
+}
+
+std::vector<std::span<const std::byte>> DynLib::parts_around(const void* inside) {
+    std::vector<std::span<const std::byte>> parts;
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(inside), &module)) return parts;
+    MEMORY_BASIC_INFORMATION region{};
+    for (const auto* at = reinterpret_cast<const std::byte*>(module); VirtualQuery(at, &region, sizeof region) != 0 && region.AllocationBase == module; at += region.RegionSize)
+        if (region.State == MEM_COMMIT && (region.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0) parts.emplace_back(static_cast<const std::byte*>(region.BaseAddress), region.RegionSize);
+    return parts;
+}
+
+bool DynLib::redirect([[maybe_unused]] void* old_one, [[maybe_unused]] const void* new_one) {
+#ifdef _M_X64
+    std::array<std::byte, 14> jump{std::byte{0xFF}, std::byte{0x25}};   // jmp [the 8 bytes behind it]
+    std::memcpy(jump.data() + 6, &new_one, sizeof new_one);
+    DWORD was = 0;
+    if (!VirtualProtect(old_one, jump.size(), PAGE_EXECUTE_READWRITE, &was)) return false;
+    std::memcpy(old_one, jump.data(), jump.size());
+    VirtualProtect(old_one, jump.size(), was, &was);
+    FlushInstructionCache(GetCurrentProcess(), old_one, jump.size());
+    return true;
+#else
+    return false;
+#endif
 }
 
 }  // namespace cb

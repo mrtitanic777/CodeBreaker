@@ -7,9 +7,11 @@
 // typed function pointers.
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,6 +45,12 @@ public:
     Fn function(const char* name) const {
         return reinterpret_cast<Fn>(address(name));
     }
+
+    // The parts of the module that `inside` is an address of, as they are in memory (those that can be read).
+    static std::vector<std::span<const std::byte>> parts_around(const void* inside);
+    // Every call of the function at `old_one`, whoever makes it, goes to `new_one` from now on: a jump is written over its beginning. False where that cannot be done (another processor
+    // than x64, memory that stays read-only). No thread may be in the function, nor on the way to it.
+    static bool redirect(void* old_one, const void* new_one);
 
     // The places load_beside_exe looks, in order (for messages and tests).
     static std::vector<std::filesystem::path> search_dirs();

@@ -3,7 +3,13 @@
 #ifndef _WIN32
 
 #include <dlfcn.h>
+#include <link.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
+#include <array>
+#include <cstdint>
+#include <cstring>
 #include <format>
 
 #include "core/dynlib.hpp"
@@ -54,6 +60,45 @@ void* DynLib::address(const char* name) const {
     void* p = ::dlsym(module_, name);
     if (p == nullptr) throw NotFoundError(path_, 2, std::format("does not export '{}'", name));
     return p;
+}
+
+std::vector<std::span<const std::byte>> DynLib::parts_around(const void* inside) {
+    struct Search {
+        std::uintptr_t inside;
+        std::vector<std::span<const std::byte>> parts;
+    } search{reinterpret_cast<std::uintptr_t>(inside), {}};
+    ::dl_iterate_phdr(
+        [](dl_phdr_info* module, std::size_t, void* to) {
+            auto& s = *static_cast<Search*>(to);
+            std::vector<std::span<const std::byte>> parts;
+            bool is_it = false;
+            for (int i = 0; i < module->dlpi_phnum; ++i) {
+                const auto& p = module->dlpi_phdr[i];
+                if (p.p_type != PT_LOAD || (p.p_flags & PF_R) == 0) continue;
+                const std::uintptr_t start = module->dlpi_addr + p.p_vaddr;
+                is_it = is_it || (s.inside >= start && s.inside < start + p.p_memsz);
+                parts.emplace_back(reinterpret_cast<const std::byte*>(start), p.p_memsz);
+            }
+            if (is_it) s.parts = std::move(parts);
+            return is_it ? 1 : 0;
+        },
+        &search);
+    return std::move(search.parts);
+}
+
+bool DynLib::redirect([[maybe_unused]] void* old_one, [[maybe_unused]] const void* new_one) {
+#ifdef __x86_64__
+    std::array<std::byte, 14> jump{std::byte{0xFF}, std::byte{0x25}};   // jmp [the 8 bytes behind it]
+    std::memcpy(jump.data() + 6, &new_one, sizeof new_one);
+    const std::uintptr_t page = static_cast<std::uintptr_t>(::sysconf(_SC_PAGESIZE)), at = reinterpret_cast<std::uintptr_t>(old_one), first = at / page * page;
+    const std::size_t size = (at + jump.size() + page - 1) / page * page - first;
+    if (::mprotect(reinterpret_cast<void*>(first), size, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) return false;
+    std::memcpy(old_one, jump.data(), jump.size());
+    ::mprotect(reinterpret_cast<void*>(first), size, PROT_READ | PROT_EXEC);
+    return true;
+#else
+    return false;
+#endif
 }
 
 }  // namespace cb
