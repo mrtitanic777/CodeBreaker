@@ -88,6 +88,35 @@ wchar_t *_LIB_CALL _ltow(long number, wchar_t *to, int base);
 wchar_t *_LIB_CALL _ultow(unsigned long number, wchar_t *to, int base);
 #endif
 
+#if !defined(_LIB_16) && defined(_WIDE_STREAMS) && defined(_INC_STDIO) && !defined(_WSTDIO_DEFINED)
+#define _WSTDIO_DEFINED
+/* In a file of text a wide character is one byte, in a binary one it is two. */
+wint_t _LIB_CALL fgetwc(FILE *stream);
+wint_t _LIB_CALL getwc(FILE *stream);
+wint_t _LIB_CALL getwchar(void);
+wint_t _LIB_CALL ungetwc(wint_t c, FILE *stream);
+wint_t _LIB_CALL fputwc(wint_t c, FILE *stream);
+wint_t _LIB_CALL putwc(wint_t c, FILE *stream);
+wint_t _LIB_CALL putwchar(wint_t c);
+wchar_t *_LIB_CALL fgetws(wchar_t *to, int size, FILE *stream);
+int _LIB_CALL fputws(const wchar_t *text, FILE *stream);
+int _LIB_CALL wprintf(const wchar_t *format, ...);      /* %s and %c are wide here, %S and %C narrow */
+int _LIB_CALL fwprintf(FILE *stream, const wchar_t *format, ...);
+int _LIB_CALL swprintf(wchar_t *to, const wchar_t *format, ...);
+int _LIB_CALL vwprintf(const wchar_t *format, va_list more);
+int _LIB_CALL vfwprintf(FILE *stream, const wchar_t *format, va_list more);
+int _LIB_CALL vswprintf(wchar_t *to, const wchar_t *format, va_list more);
+int _LIB_CALL wscanf(const wchar_t *format, ...);
+int _LIB_CALL fwscanf(FILE *stream, const wchar_t *format, ...);
+int _LIB_CALL swscanf(const wchar_t *from, const wchar_t *format, ...);
+int _LIB_CALL _snwprintf(wchar_t *to, size_t size, const wchar_t *format, ...);
+int _LIB_CALL _vsnwprintf(wchar_t *to, size_t size, const wchar_t *format, va_list more);
+wchar_t *_LIB_CALL _getws(wchar_t *to);
+int _LIB_CALL _putws(const wchar_t *text);
+wint_t _LIB_CALL _fgetwchar(void);
+wint_t _LIB_CALL _fputwchar(wint_t c);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

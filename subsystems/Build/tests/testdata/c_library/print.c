@@ -37,6 +37,7 @@ int main(void) {
     short h = -1;
     int n = -1, i;
     char to[50];
+    printf("[%#p] [%#12p] [%p] [%#p]\n", (void *)0, (void *)0, (void *)0, (void *)16);
     formats("dixXou", 0, ints, 8);
     formats("ld" + 1, 1, longs, 3);
     formats("dux", 2, ints, 8);
