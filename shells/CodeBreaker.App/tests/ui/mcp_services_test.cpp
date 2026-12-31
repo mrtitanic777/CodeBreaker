@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "app/mcp_program.hpp"
+#include "base/tree_config.hpp"
 #include "decompile/decompiler.hpp"
 #include "base/config.hpp"
 #include "base/corpus.hpp"
@@ -34,7 +35,7 @@ const Json& svc_golden() {
 struct SvcFixture {
     fs::ScopedTempDir dir{"cb-mcp-svc"};
     fs::ScopedEnv state_env{"CB_STATE", fs::to_text(dir.path() / "state")};
-    config::Config config = config::Config::load(config::current().main_checkout());
+    config::Config config = cb::testing::config_of_this_tree();
     std::shared_ptr<base::Corpus> corpus = standard_corpus(config);
     service::Service service{standard_environment(config, *corpus)};
     service::ServiceLink link{service, {.mode = service::Mode::Off, .start = false, .local = true, .owner = "pid-test"}};

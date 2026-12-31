@@ -35,6 +35,8 @@ unsigned __cdecl _heap_cut(PIECE piece);
 unsigned __cdecl _heap_segment(unsigned size);
 int __cdecl _heap_resize_segment(unsigned segment, unsigned size);
 void __cdecl _heap_release_segment(unsigned segment);
+/* A place of more than one segment, perhaps, all 0; the last function gives it back, too. */
+unsigned __cdecl _heap_huge(unsigned long size);
 
 /* ---- as the _sys_ functions of memory, for the one heap and the other */
 

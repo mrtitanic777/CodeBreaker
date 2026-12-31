@@ -17,6 +17,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "base/tree_config.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/error.hpp"
@@ -37,7 +38,7 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
-config::Config kit_main_config() { return config::Config::load(config::current().main_checkout()); }
+config::Config kit_main_config() { return cb::testing::config_of_this_tree(); }
 
 }  // namespace
 
@@ -45,7 +46,7 @@ CB_TEST("engine.lane_kit.the_kit_is_made_of_the_settings_and_says_which_lanes_it
     const config::Config config = kit_main_config();
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config.checkout_root()));
+    LaneKit kit(config);
     verify::reconstruct::Kinds kinds;
     kit.add_lanes(kinds);
     const std::vector<std::string> names = kinds.names();
@@ -75,7 +76,7 @@ CB_TEST("engine.lane_kit.the_worker_kinds_are_registered_and_no_launcher_means_t
     const config::Config config = kit_main_config();
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config.checkout_root()));
+    LaneKit kit(config);
     const std::vector<std::string> names{"a", "b", "c", "d", "e", "f", "g", "h"};
     const stdfs::path module = "m.dll";
     if (!kit.win32_lane()) throw cb::testing::Skipped("needs the tools of the win32 lane");
@@ -99,7 +100,7 @@ void kit_check_handed_over(std::string_view lane, const stdfs::path& module, std
     if (!stdfs::exists(module)) throw cb::testing::Skipped("needs " + fs::to_text(module));
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit maker(config::Config::load(config.checkout_root())), judge(config::Config::load(config.checkout_root()));
+    LaneKit maker(config), judge(config);
     const auto makes = maker.lane_named(lane), judges = judge.lane_named(lane);
     if (!makes || !judges) throw cb::testing::Skipped("needs the lane's tools");
     const auto prepared = makes->prepare(module, state.path() / "work");
@@ -150,7 +151,7 @@ CB_TEST("engine.lane_kit.an_import_by_name_has_the_size_its_module_says", [] {
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     if (const std::optional<stdfs::path> corpus = config.path("corpus"); !corpus || !stdfs::is_directory(*corpus)) throw cb::testing::Skipped("needs the corpus");
-    LaneKit kit(config::Config::load(config.checkout_root()));
+    LaneKit kit(config);
     ArgumentSizes sizes(kit.corpus(), kit.knowledge());
     // SUWIN imports these by name: (name, handle) and (name, handle, size, buffer)
     CB_CHECK_EQ(sizes.win16_bytes("VERX.GETFILEVERSIONINFOSIZE").value_or(99), 8u);
@@ -169,7 +170,7 @@ CB_TEST("engine.lane_kit.an_import_has_the_size_the_module_beside_says", [] {
     const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "dll", "option", "nodefaultlibs", "option", "start='_one@4'", "name", "Beside1.dll", "file", "t.obj",
                                               "export", "Three.21='_three@12'", "export", "One.22='_one@4'"}, state.path());
     CB_CHECK_EQ(linked.out + linked.err, "");
-    LaneKit kit(config::Config::load(config.checkout_root()));
+    LaneKit kit(config);
     ArgumentSizes sizes(kit.corpus(), kit.knowledge());
     CB_CHECK_EQ(sizes.argc_in(state.path(), "BESIDE1.dll", "Three").value_or(99), 3);
     CB_CHECK_EQ(sizes.argc_in(state.path(), "beside1", "#22").value_or(99), 1);
@@ -182,7 +183,7 @@ CB_TEST("engine.lane_kit.proof", [] {
     // (slow: asked for by name)
     const std::optional<std::string> out = cb::testing::opt_in("CB_LANE_KIT_PROOF", "the file the proof writes");
     const std::optional<std::string> modules = cb::testing::opt_in("CB_LANE_KIT_MODULES", "the modules to prove");
-    const config::Config config = config::Config::load(config::current().main_checkout());
+    const config::Config config = cb::testing::config_of_this_tree();
     LaneKit kit(config);
     // CB_LANE_KIT_WORKERS: the functions are judged in worker processes (cb_lane_worker.exe, beside the tests)
     if (const auto workers = env::get("CB_LANE_KIT_WORKERS"); workers && !workers->empty() && *workers != "0")
@@ -249,7 +250,7 @@ CB_TEST("engine.lane_kit.proof", [] {
 // and prints its report -- the product check of the builder's wiring (slow, so off unless asked for; CB_STATE should name a folder of its own).
 CB_TEST("engine.lane_kit.module_build", [] {
     const std::optional<std::string> modules = cb::testing::opt_in("CB_LANE_KIT_BUILD", "the modules to build, separated by ';'");
-    const config::Config config = config::Config::load(config::current().main_checkout());
+    const config::Config config = cb::testing::config_of_this_tree();
     LaneKit kit(config);
     const build::module::ModuleBuilder builder(kit.module_services());
     for (const std::string_view name : text::split(*modules, ';')) {

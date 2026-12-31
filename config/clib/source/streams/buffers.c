@@ -9,12 +9,12 @@ int (__cdecl *_lib_at_end_of_streams)(void) = _lib_flush_written;
 
 /* Before the first character. Output that a person sees has none. */
 static void make_buffer(FILE *stream) {
-    if (stream->_flag & (HAS_BUFFER | _IONBF)) return;
+    if (stream->_base != 0 || (stream->_flag & _IONBF)) return;
     if (!((stream == stdout || stream == stderr) && _isatty(stream->_file))) {
         stream->_base = _sys_allocate(BUFFER_SIZE, 0);
         if (stream->_base != 0) {
             stream->_flag |= OWN_BUFFER;
-            stream->_bufsiz = BUFFER_SIZE;
+            _lib_beside(stream)->size = BUFFER_SIZE;
             stream->_ptr = stream->_base;
             return;
         }
@@ -24,8 +24,9 @@ static void make_buffer(FILE *stream) {
 
 /* A stream without a buffer has one character. */
 static void one_character(FILE *stream) {
-    stream->_ptr = stream->_base = (char *)&stream->_charbuf;
-    stream->_bufsiz = 1;
+    struct beside *beside = _lib_beside(stream);
+    stream->_ptr = stream->_base = &beside->one;
+    beside->size = 1;
 }
 
 int __cdecl _filbuf(FILE *stream) {
@@ -40,7 +41,7 @@ int __cdecl _filbuf(FILE *stream) {
     make_buffer(stream);
     if (stream->_flag & _IONBF) one_character(stream);
     stream->_ptr = stream->_base;
-    have = _read(stream->_file, stream->_base, stream->_bufsiz);
+    have = _read(stream->_file, stream->_base, _lib_beside(stream)->size);
     if (have <= 0) {
         stream->_flag |= have == 0 ? _IOEOF : _IOERR;
         return EOF;
@@ -74,13 +75,14 @@ static int empty(FILE *stream) {
 }
 
 int __cdecl _flsbuf(int c, FILE *stream) {
-    char one = (char)c;
+    ADDRESSED char one;
+    one = (char)c;
     if (!(stream->_flag & IN_USE) || (stream->_flag & _IOSTRG)) return EOF;
     return _lib_write(&one, 1, stream) == 1 ? c & 0xff : EOF;
 }
 
 size_t __cdecl _lib_write(const char *from, size_t count, FILE *stream) {
-    size_t left = count;
+    size_t left = count, size;
     if (count == 0 || !may_write(stream)) return 0;
     make_buffer(stream);
     if (stream->_flag & _IONBF) {
@@ -97,13 +99,14 @@ size_t __cdecl _lib_write(const char *from, size_t count, FILE *stream) {
         stream->_cnt = 0;
         return count - left;
     }
+    size = _lib_beside(stream)->size;
     while (left > 0) {
         if (stream->_cnt <= 0) {
             if (!empty(stream)) break;
-            stream->_cnt = stream->_bufsiz;
+            stream->_cnt = (int)size;
         }
-        if (left >= (size_t)stream->_bufsiz && stream->_ptr == stream->_base) {
-            const unsigned piece = left > 0x4000 && stream->_bufsiz <= 0x4000 ? 0x4000 : (unsigned)stream->_bufsiz;
+        if (left >= size && stream->_ptr == stream->_base) {
+            const unsigned piece = left > 0x4000 && size <= 0x4000 ? 0x4000 : (unsigned)size;
             stream->_cnt = 0;
             if (_write(stream->_file, from, piece) != (int)piece) {
                 stream->_flag |= _IOERR;
@@ -152,19 +155,19 @@ int __cdecl _lib_unget(int c, FILE *stream) {
 /* What was read ahead is forgotten. */
 int __cdecl _lib_flush(FILE *stream) {
     int good = 1;
-    if ((stream->_flag & (_IOREAD | _IOWRT)) == _IOWRT && (stream->_flag & HAS_BUFFER)) {
+    if ((stream->_flag & (_IOREAD | _IOWRT)) == _IOWRT && stream->_base != 0 && !(stream->_flag & _IONBF)) {
         good = empty(stream);
         if (good && (stream->_flag & _IORW)) stream->_flag &= ~_IOWRT;
     }
     stream->_ptr = stream->_base;
     stream->_cnt = 0;
-    if (good && (stream->_flag & COMMITS)) good = _commit(stream->_file) == 0;
+    if (good && _lib_beside(stream)->commits) good = _commit(stream->_file) == 0;
     return good ? 0 : EOF;
 }
 
 void __cdecl _lib_drop_buffer(FILE *stream) {
     if (stream->_flag & OWN_BUFFER) _sys_release(stream->_base);
-    stream->_flag &= ~(HAS_BUFFER | _IONBF);
+    stream->_flag &= ~(OWN_BUFFER | _IONBF);
     stream->_ptr = stream->_base = 0;
     stream->_cnt = 0;
 }

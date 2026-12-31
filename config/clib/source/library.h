@@ -21,7 +21,7 @@
    only in programs that use it; the start knows no more than the names (program/initialize.c). */
 
 typedef void (__cdecl *function)(void);
-extern function _lib_prepare_threads, _lib_prepare_clock, _lib_prepare_files, _lib_prepare_floating, _lib_end_streams;
+extern function _lib_prepare_threads, _lib_prepare_clock, _lib_prepare_files, _lib_prepare_floating, _lib_end_streams, _lib_end_floating;
 
 /* Calls those between the two that are not null, from the first. */
 void __cdecl _initterm(function *from, function *to);
@@ -36,15 +36,26 @@ void __cdecl _lib_begin(void);
 #define LARGE
 #endif
 
+/* A variable whose address another function gets. A DLL of 16-bit Windows is called on the stack of the program, where a near pointer does not lead:
+   there it is a static one, too. So it takes its value from a statement, not where it is made. */
+#if defined(_LIB_DLL) && (defined(_M_I86SM) || defined(_M_I86MM))
+#define ADDRESSED static
+#else
+#define ADDRESSED
+#endif
+
 /* ---- the data of a thread */
 
+#define MESSAGE_SIZE 96
 struct thread {
     int error;                          /* errno */
     unsigned long system_error;         /* _doserrno */
     char *next_word;                    /* strtok */
-    char message[96];                   /* _strerror */
+#ifdef _SYS_HAS_THREADS                 /* (without threads they stand with the functions that need them) */
+    char message[MESSAGE_SIZE];         /* _strerror */
     struct tm calendar;                 /* gmtime, localtime */
     char date[26];                      /* asctime, ctime */
+#endif
     void *handle;                       /* the system's for a thread of _beginthread */
     unsigned long chance;               /* rand: one less than its number, for that begins as 1 */
 };

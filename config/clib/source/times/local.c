@@ -3,7 +3,7 @@
 #include "times.h"
 
 int __cdecl _lib_local(time_t when, struct tm *to) {
-    struct moment moment;
+    ADDRESSED struct moment moment;
     if (when < 0) return 0;
     _lib_zone();
     moment.days = when / 86400L;
@@ -19,8 +19,8 @@ int __cdecl _lib_local(time_t when, struct tm *to) {
 }
 
 time_t __cdecl _lib_make_time(struct tm *local) {
-    struct moment moment;
-    struct tm made;
+    ADDRESSED struct moment moment;
+    ADDRESSED struct tm made;
     time_t when;
     if (local->tm_year < -10000 || local->tm_year > 10000) return -1;
     _lib_zone();
@@ -35,7 +35,7 @@ time_t __cdecl _lib_make_time(struct tm *local) {
 }
 
 time_t __cdecl _lib_time_of_system(const struct sys_time *local) {
-    struct tm t;
+    ADDRESSED struct tm t;
     if (local->year == 0) return -1;
     memset(&t, 0, sizeof(t));
     t.tm_year = local->year - 1900;

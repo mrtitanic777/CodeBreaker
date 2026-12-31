@@ -16,6 +16,7 @@
 #include <string>
 
 #include "base/config.hpp"
+#include "base/tree_config.hpp"
 #include "core/cpu_time.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
@@ -39,9 +40,9 @@ inline void compare_homebrew(const char* kind_name, const char* folder, const ch
                              unsigned part = 0, unsigned parts = 1) {   // (of the programs, every `parts`th from `part`: tests that run side by side)
     namespace stdfs = std::filesystem;
     fs::ScopedTempDir dir(std::string("cb_pcode_") + kind_name);
-    const config::Config config = config::Config::load(config::current().main_checkout());
+    const config::Config config = cb::testing::config_of_this_tree();
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(dir.path() / "state"));
-    const auto kit = std::make_unique<engine::LaneKit>(config::Config::load(config.checkout_root()));
+    const auto kit = std::make_unique<engine::LaneKit>(config);
     const std::shared_ptr<const verify::lanes::Kind> kind = kit->machine_lane(kind_name);
     const auto* lane = dynamic_cast<const verify::lanes::ImageLane*>(kind.get());
     if (lane == nullptr) throw testing::Skipped(std::string("needs the ") + kind_name + " machine lane in the lane kit");

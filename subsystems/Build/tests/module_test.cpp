@@ -769,6 +769,25 @@ CB_TEST("build.module.the_gate_runs_a_function_once_and_keeps_the_verdict", [] {
 });
 
 // A function whose C faults where the original does not is written with its far pointers volatile and run once more; the next build writes it so at once.
+CB_TEST("build.module.a_round_that_changes_nothing_is_the_same_round", [] {
+    BuildOptions now;
+    now.gate = true;
+    now.gated.emplace();
+    now.gated->insert_or_assign("f", "differs");
+    BuildOptions next = now;
+    CB_CHECK(is_same_round(now, next));
+    next.gated->insert_or_assign("f", "differs, said otherwise");
+    CB_CHECK(is_same_round(now, next));
+    next.gated->insert_or_assign("g", "differs");
+    CB_CHECK(!is_same_round(now, next));
+    next = now;
+    next.late.insert("f and its text");
+    CB_CHECK(!is_same_round(now, next));
+    next = now;
+    next.gate = false;
+    CB_CHECK(!is_same_round(now, next));
+});
+
 CB_TEST("build.module.a_function_that_only_faults_has_its_far_pointers_loaded_late", [] {
     const std::string text = "int2 __stdcall16near f(a1,a2,a4)\nint2 a1;\nvoid __far *a2;\nint2 a4;\n{\n  uint2 uVar1;\n  int2 __far *piVar2;\n  \n  if (a1 == 0) {\n    return 0;\n  }\n"
                              "  piVar2 = (int2 __far *)a2;\n  return *piVar2 + (*(uint2 *)((char *)&a2 + 2)) + *((char __far *)MK_FP(a4, a1));\n}\n";
@@ -781,7 +800,7 @@ CB_TEST("build.module.a_function_that_only_faults_has_its_far_pointers_loaded_la
     m.made = translate::l2::Made("orig.dll", "typedef int int2;\n");
     m.made.add("f", text, 0x10000);
     m.made.add("g", text, 0x10100);
-    decompile::c_text::Module16 next = m;
+    decompile::c_text::Module16 next = m, without = m;
     MtMemoryCache cache;
     Services services;
     services.cache = &cache;
@@ -789,16 +808,23 @@ CB_TEST("build.module.a_function_that_only_faults_has_its_far_pointers_loaded_la
     OrderedMap<std::string, std::string> differ;
     differ.insert_or_assign("f", "args 1 2: ends: original ret, ours fault");
     differ.insert_or_assign("g", "returns 2, the original 1");
-    const std::vector<std::string> again = builder.load_late(m, differ);
+    std::set<std::string> marks;
+    const std::vector<std::string> again = builder.load_late(m, differ, marks);
+    CB_CHECK_EQ(marks.size(), 1u);
     CB_CHECK_EQ(again.size(), 1u);
     CB_CHECK_EQ(differ.size(), 1u);
     CB_CHECK_EQ(m.made.texts().at("f"), late);
     differ.insert_or_assign("f", "args 1 2: ends: original ret, ours fault");   // (it faults still: once is all)
-    CB_CHECK(builder.load_late(m, differ).empty());
+    CB_CHECK(builder.load_late(m, differ, marks).empty());
     CB_CHECK_EQ(differ.size(), 2u);
     builder.written_late(next);
     CB_CHECK_EQ(next.made.texts().at("f"), late);
     CB_CHECK_EQ(next.made.texts().at("g"), text);
+    // the next round of the same build does not need the cache
+    const ModuleBuilder forgets{Services{}};
+    forgets.written_late(without, marks);
+    CB_CHECK_EQ(without.made.texts().at("f"), late);
+    CB_CHECK_EQ(without.made.texts().at("g"), text);
 });
 
 CB_TEST("build.module.document32_places_each_function_by_its_address", [] {

@@ -1,16 +1,17 @@
-/* _lib_number: the number a text begins with */
+/* _lib_read_number: the number a text begins with */
 #include <ctype.h>
 #include "decimal.h"
 
 #define IS_DIGIT(c) ((unsigned)(c) - '0' < 10)
 
-double __cdecl _lib_number(const char *text, const char **end, int *range) {
-    LARGE char digits[4 * MOST_WORDS];
-    const char *at = text;
+int __cdecl _lib_read_number(struct binary *to, const struct room *room, const char *text, const char **end) {
+    const char *at = text, *first = 0;              /* the first digit that counts */
     int length = 0, any = 0, is_negative = 0, behind_point = 0;
-    long exponent = 0;                              /* where the point is, from the first digit that counts */
-    double value;
-    *range = 0;
+    long exponent = 0;                              /* where the point is, from there on */
+    int range;
+    to->piece[0] = to->piece[1] = to->piece[2] = to->piece[3] = 0;
+    to->exponent = to->is_negative = 0;
+    to->none = 0;
     *end = text;
     while (_isctype((unsigned char)*at, _SPACE)) ++at;
     if (*at == '-' || *at == '+') is_negative = *at++ == '-';
@@ -25,8 +26,8 @@ double __cdecl _lib_number(const char *text, const char **end, int *range) {
             exponent -= behind_point;
             continue;
         }
-        if (length < (int)sizeof(digits)) digits[length++] = *at;
-        else if (*at != '0') digits[sizeof(digits) - 1] = '1';      /* (it is more than the digits kept) */
+        if (first == 0) first = at;
+        if (length < 0x7fff) ++length;              /* (the others change nothing) */
         exponent += !behind_point;
     }
     if (!any) return 0;
@@ -43,6 +44,7 @@ double __cdecl _lib_number(const char *text, const char **end, int *range) {
             *end = digit;
         }
     }
-    value = length == 0 ? 0 : _lib_nearest(digits, length, exponent, range);
-    return is_negative ? -value : value;
+    range = length == 0 ? 0 : _lib_nearest(to, room, first, length, exponent);
+    to->is_negative = is_negative;
+    return range;
 }

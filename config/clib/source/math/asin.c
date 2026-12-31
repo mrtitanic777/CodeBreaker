@@ -5,4 +5,4 @@
 #pragma function(asin)
 #endif
 
-double __cdecl asin(double x) { return _lib_asin(x); }
+real __cdecl asin(real x) { return _lib_asin(x); }

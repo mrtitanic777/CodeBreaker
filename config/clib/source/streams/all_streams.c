@@ -9,7 +9,7 @@ int __cdecl _fcloseall(void) { return _lib_each_stream(_lib_close, &_iob[3]); }
 
 static int count;
 static int __cdecl close_and_count(FILE *stream) {
-    if (stream->_tmpfname != 0) {
+    if (_lib_beside(stream)->temporary != 0) {
         _lib_close(stream);
         ++count;
     }

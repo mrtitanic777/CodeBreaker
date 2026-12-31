@@ -2,6 +2,7 @@
 // writes where it happened (the test that uses the stack up ends the run then: the trace needs some).
 #include "core/crash_trace.hpp"
 #include "core/env.hpp"
+#include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/sys.hpp"
 #include "decompile/capstone_provider.hpp"
@@ -14,6 +15,10 @@ int main(int argc, char** argv) {
     cb::decompile::install_capstone_provider();   // the Capstone API on CodeBreaker's own disassembler
     cb::engine::install_lane_makers();
     cb::store::take_judge_seat();                // its tests judge in this process
-    cb::testing::set_repository(std::filesystem::path(CB_SOURCE_DIR).parent_path());   // (CB_SOURCE_DIR is <repository>/src)
+    const std::filesystem::path repository = std::filesystem::path(CB_SOURCE_DIR).parent_path();   // (CB_SOURCE_DIR is <repository>/src)
+    cb::testing::set_repository(repository);
+    // The tests read the config folder of the tree they were built from, wherever the program lies: by its own place it could find another
+    // tree's. CB_CHECKOUT_ROOT says otherwise.
+    if (!cb::env::is_set("CB_CHECKOUT_ROOT") && cb::fs::is_folder(repository / "config")) cb::fs::set_env("CB_CHECKOUT_ROOT", cb::fs::to_text(repository));
     return cb::testing::run_all(argc, argv);
 }

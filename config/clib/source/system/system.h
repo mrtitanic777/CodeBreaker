@@ -57,6 +57,10 @@ void __cdecl _sys_shrink_heap(void);
 
 /* ---- threads: a system with one thread has a few lines here */
 
+#ifndef _LIB_16
+#define _SYS_HAS_THREADS
+#endif
+
 /* The data of the thread that calls (library.h); that of the first one before _sys_begin, and when there is no memory. */
 struct thread;
 struct thread *__cdecl _sys_thread(void);
@@ -118,11 +122,19 @@ struct sys_time {
 #define SYS_FOLDER 0x10
 #define SYS_ARCHIVE 0x20
 
+/* (room for a name with its 0; that of a time zone, which DOS does not know) */
+#ifdef _LIB_16
+#define SYS_NAME 14
+#define SYS_ZONE_NAME 2
+#else
+#define SYS_NAME 260
+#define SYS_ZONE_NAME 64
+#endif
 struct sys_file {
     unsigned attributes;
     unsigned long size;
     struct sys_time written, read, made;    /* year 0: the system does not keep it */
-    char name[260];                     /* (from _sys_find) */
+    char name[SYS_NAME];                /* (from _sys_find) */
 };
 
 int __cdecl _sys_attributes(const char *path, unsigned *attributes);
@@ -170,11 +182,20 @@ struct sys_zone {
     long minutes;                       /* behind Greenwich in winter */
     long summer;                        /* ... and so much is added to that in summer: -60 */
     struct sys_change to_winter, to_summer;
-    char names[2][64];                  /* of the time in winter and in summer */
+    char names[2][SYS_ZONE_NAME];       /* of the time in winter and in summer */
     int is_summer;                      /* now */
 };
 /* 0: the system does not know. */
 int __cdecl _sys_zone(struct sys_zone *zone);
+
+/* ---- floating point: asked for only by a program that computes with it */
+
+/* Makes the coprocessor ready, or what the system has in its place. Not 0: there is neither. */
+int __cdecl _sys_prepare_floating(void);
+/* As a program begins: numbers are rounded to the nearest, and no error stops the program. */
+void __cdecl _sys_reset_floating(void);
+/* The program computes no more. */
+void __cdecl _sys_end_floating(void);
 
 /* ---- what interrupts a program */
 

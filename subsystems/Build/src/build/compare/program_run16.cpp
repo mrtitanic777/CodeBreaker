@@ -40,9 +40,14 @@ bool fits(std::string_view name, std::string_view pattern) {
 
 }  // namespace
 
-Machine16::Machine16(std::filesystem::path in, std::size_t most) : folder(std::move(in)), handle_(UC_ARCH_X86, UC_MODE_16), left_(most) {
+Machine16::Machine16(std::filesystem::path in, std::size_t most, Coprocessor coprocessor) : has_coprocessor(coprocessor == Coprocessor::Present), folder(std::move(in)), handle_(UC_ARCH_X86, UC_MODE_16), left_(most) {
     const auto& uc = unicorn::api();
     unicorn::check(uc.uc_mem_map(handle_.get(), 0, 0x110000, UC_PROT_ALL), "uc_mem_map");
+    if (!has_coprocessor) {
+        std::uint64_t cr0 = 0x14;                                                // (EM: its instructions are interrupt 7)
+        unicorn::check(uc.uc_reg_write(handle_.get(), UC_X86_REG_CR0, &cr0), "uc_reg_write");
+    }
+    if (has_coprocessor) set_coprocessor_control(0x37F);                         // (as after FNINIT)
     uc_hook hook = 0;
     // (a C function for the library: it only notes which interrupt it was, and what is done happens outside)
     const auto noted = +[](uc_engine* engine, std::uint32_t number, void* self) {
@@ -72,6 +77,15 @@ std::uint16_t Machine16::get(Register r) const {
 void Machine16::set(Register r, std::uint16_t v) {
     const std::uint64_t wide = v;
     unicorn::check(unicorn::api().uc_reg_write(handle_.get(), unicorn_register(r), &wide), "uc_reg_write");
+}
+std::uint16_t Machine16::coprocessor_control() const {
+    std::uint64_t v = 0;
+    unicorn::check(unicorn::api().uc_reg_read(handle_.get(), UC_X86_REG_FPCW, &v), "uc_reg_read");
+    return static_cast<std::uint16_t>(v);
+}
+void Machine16::set_coprocessor_control(std::uint16_t v) {
+    const std::uint64_t wide = v;
+    unicorn::check(unicorn::api().uc_reg_write(handle_.get(), UC_X86_REG_FPCW, &wide), "uc_reg_write");
 }
 std::uint8_t Machine16::byte(std::uint32_t at) const {
     std::uint8_t v = 0;
@@ -210,7 +224,8 @@ void Machine16::interrupt(unsigned number) {
     case 0x00: throw ProgramFault(std::format("a division by zero at {:04x}:{:04x}", get(CS), get(IP)));
     case 0x06: throw ProgramFault(std::format("no instruction at {:04x}:{:04x}", get(CS), get(IP)));
     case 0x10: if (get(AX) >> 8 == 0x0F) set(AX, 0x5003), set(BX, 0); return;
-    case 0x11: set(AX, 0x0022); return;                                          // (a coprocessor and a screen)
+    case 0x07: throw ProgramFault(std::format("a floating instruction without a coprocessor at {:04x}:{:04x}", get(CS), get(IP)));
+    case 0x11: set(AX, has_coprocessor ? 0x0022 : 0x0020); return;               // (a coprocessor and a screen)
     case 0x12: set(AX, 640); return;
     case 0x16: set(AX, 0); return;
     case 0x1A:
@@ -562,10 +577,10 @@ void Machine16::start_plain_program(const Bytes& program, std::string_view comma
     set(AX, 0);
 }
 
-ProgramRun16 run_program16(const std::filesystem::path& program, std::string_view command_line, const std::filesystem::path& folder, std::size_t most) {
+ProgramRun16 run_program16(const std::filesystem::path& program, std::string_view command_line, const std::filesystem::path& folder, std::size_t most, Coprocessor coprocessor) {
     ProgramRun16 result;
     const Bytes exe = fs::read_file(program);
-    Machine16 machine(folder, most);
+    Machine16 machine(folder, most, coprocessor);
     try {
         const bool is_plain = exe.size() < 64 || exe[0] != 'M' || exe[1] != 'Z';
         const std::size_t at = is_plain ? 0 : word_in(exe, 0x3C);

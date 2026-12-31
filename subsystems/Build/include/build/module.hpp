@@ -421,10 +421,16 @@ struct BuildOptions {
     // unless `gate` says so (it is how a build is repeated).
     std::optional<OrderedMap<std::string, std::string>> gated;
     bool gate = false;
+    // 16-bit: the functions that an earlier round of this build wrote with their far pointers loaded late (their marks: load_late).
+    std::set<std::string> late;
     // 32-bit: the only functions that are C, the rest their own instructions (in the environment, as CB_ASM_KEEP_C, MSHTML's 2500 names are more than Windows takes).
     std::optional<std::set<std::string>> only_c;
     bool check_source = false;                          // 16-bit: make the source form in a copy and compare the image
 };
+
+// Whether a build in the round `now` that goes on with `next` would do the same once more, and so never end: no function is taken from the C that was
+// not already, none is newly loaded late, and the gate runs as it did.
+bool is_same_round(const BuildOptions& now, const BuildOptions& next);
 
 // The builder. It holds no state of its own beyond the services: two builds may run at once.
 class ModuleBuilder {
@@ -468,10 +474,11 @@ public:
                                               std::vector<std::pair<std::string, std::string>>* not_run = nullptr,
                                               std::map<std::string, std::string>* passed = nullptr) const;
     // Of the functions that differ, the ones OpenWatcom may only have made fault, by loading a far pointer into ES before the original does: written with their
-    // far pointers volatile (late_pointers, module_gate.cpp), which the cache keeps, to be built and run once more. They are taken from `differ`.
-    std::vector<std::string> load_late(decompile::c_text::Module16& m, OrderedMap<std::string, std::string>& differ) const;
-    // The functions an earlier build wrote so, written so again.
-    void written_late(decompile::c_text::Module16& m) const;
+    // far pointers volatile (late_pointers, module_gate.cpp), to be built and run once more. They are taken from `differ`; `marks` takes a mark of each, for
+    // the next round of this build. The cache only keeps the marks for the builds after it.
+    std::vector<std::string> load_late(decompile::c_text::Module16& m, OrderedMap<std::string, std::string>& differ, std::set<std::string>& marks) const;
+    // The functions an earlier round or build wrote so, written so again.
+    void written_late(decompile::c_text::Module16& m, const std::set<std::string>& marks = {}) const;
     // The functions the description says otherwise of than their callers do, who removes the arguments: a report, never an error
     // (a failure is one entry "(not checked)").
     std::vector<Dispute> disputes(const decompile::describe::NeDescription& d) const;

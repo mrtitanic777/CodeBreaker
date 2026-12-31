@@ -16,6 +16,7 @@
 #include <string>
 
 #include "base/config.hpp"
+#include "base/tree_config.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -165,7 +166,7 @@ CB_TEST("recompile.standalone.the_output_compiles_against_the_runtimes_context_h
     rc::xenon::Config xc;
     xc.checkout_root = std::filesystem::path(CB_SOURCE_DIR).parent_path();
     xc.state_dir = state.path();
-    xc.visual_studio = config::Config::load(config::current().main_checkout()).path("visual_studio");
+    xc.visual_studio = cb::testing::config_of_this_tree().path("visual_studio");
     sa::Compiler compiler;
     try {
         rc::xenon::Xenon tool(xc);

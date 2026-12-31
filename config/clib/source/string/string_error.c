@@ -31,10 +31,14 @@ int _LIB_NEAR _sys_nerr = KNOWN;
 char *__cdecl _strerror(const char *before) {
     const int last = errno;
     const char *error = _sys_errlist[last < 0 || last > KNOWN ? KNOWN : last];
+#ifdef _SYS_HAS_THREADS
     char *text = _sys_thread()->message;
+#else
+    static char text[MESSAGE_SIZE];
+#endif
     text[0] = 0;
     if (before != 0 && *before != 0) {
-        strncat(text, before, sizeof(((struct thread *)0)->message) - strlen(error) - 4);
+        strncat(text, before, MESSAGE_SIZE - strlen(error) - 4);
         strcat(text, ": ");
     }
     strcat(text, error);

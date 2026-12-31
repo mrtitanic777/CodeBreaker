@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "base/tree_config.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -39,7 +40,7 @@ stdfs::path beside_the_tests(std::string_view name) {
     return jobs::WorkerLauncher::for_this_program().exe().parent_path() / fs::program_file(name);
 }
 
-config::Config checkout_config() { return config::Config::load(config::current().main_checkout()); }
+config::Config checkout_config() { return cb::testing::config_of_this_tree(); }
 
 }  // namespace
 

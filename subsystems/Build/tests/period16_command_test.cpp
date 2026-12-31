@@ -28,9 +28,7 @@ P16Setup p16_setup() {
         std::error_code ec;
         return !p.empty() && stdfs::exists(p, ec);
     };
-    for (const stdfs::path& root : {s.config.checkout_root(), s.config.main_checkout()}) {
-        if (s.fixture.empty() && exists(root / "tools" / "tests" / "fixtures" / "lzexpand")) s.fixture = root / "tools" / "tests" / "fixtures" / "lzexpand";
-    }
+    if (const stdfs::path own = s.config.checkout_root() / "tools" / "tests" / "fixtures" / "lzexpand"; exists(own)) s.fixture = own;
     if (const auto boot = s.config.path("win95_boot"); boot && exists(*boot / "mini" / "original" / "LZEXPAND.DLL")) s.original = *boot / "mini" / "original" / "LZEXPAND.DLL";
     s.ready = exists(tools.msc6) && exists(tools.msvc152) && tools.win31_kit && !s.fixture.empty() && !s.original.empty();
     return s;
