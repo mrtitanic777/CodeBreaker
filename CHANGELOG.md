@@ -10,6 +10,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **A copy into the stack goes there in 16-bit C** (2026-12-31). Where a near pointer is made far, the C writer worked out from the text whether it points into the stack; it asks L2 now,
   and that guess is gone too. Functions in 14 of the 146 16-bit files of Windows 95 had their copies in the data segment instead (USER, KRNL386, GDI, SYSDETMG and NetMeeting among them),
   all of them still kept as their instructions. L2 no longer calls a pointer one of two segments because a variable it went through also held another.
+- **A 16-bit routine is no longer said to change DS because of its jump table** (2026-12-31). The build keeps a function as assembly when it calls a routine that leaves DS changed. That was read from
+  top to bottom, so the numbers of a jump table hid the `pop ds` behind them; now every way to a return is followed. 102 routines of Windows 95 are cleared; one whose ways cannot be followed is judged as before.
 - **The 16-bit C writer no longer guesses which segment a read is in** (2026-12-31). What is read through the stack or a far pointer is what L2 states, and the code that worked it out from
   the text is gone. The C of the 146 16-bit files of Windows 95 stays the same but for a byte that DSKMAINT cleared in the wrong segment and shorter C in GDI and MCIAVI. A pointer kept
   through a near one is written as a 32-bit offset or a far pointer as its value is: 17 places in KRNL386 and USER said the other.

@@ -791,6 +791,30 @@ CB_TEST("build.module.leaves_ds_is_a_ds_load_that_nothing_puts_back", [] {
     CB_CHECK(!leaves_ds(decode({0x8C, 0xDA, 0x8E, 0xD8, 0x8E, 0xDA, 0xCB})));
 });
 
+CB_TEST("build.module.ds_is_followed_along_the_ways_to_each_return", [] {
+    using namespace internal;
+    const auto on = [](const Bytes& code) { return leaves_ds_on_a_way(ByteView(code), 0); };
+    // push ds / mov ds, ax / jmp cs:[bx+8] / nop / table 0Ch, 0Eh / pop ds / retf / nop / jmp back to it (USER's 1:5D4F: the table hid the `pop ds`)
+    const Bytes table = {0x1E, 0x8E, 0xD8, 0x2E, 0xFF, 0xA7, 0x0A, 0x00, 0x90, 0x90, 0x0E, 0x00, 0x11, 0x00, 0x1F, 0xCB, 0x90, 0xEB, 0xFB};
+    CB_CHECK(on(table).has_value() && !*on(table));
+    // ... and one row of it returns without it
+    const Bytes missed = {0x1E, 0x8E, 0xD8, 0x2E, 0xFF, 0xA7, 0x0A, 0x00, 0x90, 0x90, 0x0E, 0x00, 0x10, 0x00, 0x1F, 0xCB, 0xCB};
+    CB_CHECK(on(missed).value_or(false));
+    // mov ds, [01C4h] / retf; push ax / pop ds / ret; push ds / push ax / pop ds / pop ds / ret
+    CB_CHECK(on({0x8E, 0x1E, 0xC4, 0x01, 0xCB}).value_or(false));
+    CB_CHECK(on({0x50, 0x1F, 0xC3}).value_or(false));
+    CB_CHECK(!on({0x1E, 0x50, 0x1F, 0x1F, 0xC3}).value_or(true));
+    // mov ds, dx / push ss / pop ds / ret: a program's DS is its SS (DIALER's 4:218A)
+    CB_CHECK(!on({0x8E, 0xDA, 0x16, 0x1F, 0xC3}).value_or(true));
+    // push ds / mov ds, ax / ja 0Fh / jmp cs:[bx+0Bh] / table 11h, 11h / 0Fh: jmp 11h / pop ds / ret: the table ends where a jump goes to
+    CB_CHECK(!on({0x1E, 0x8E, 0xD8, 0x77, 0x0A, 0x2E, 0xFF, 0xA7, 0x0B, 0x00, 0x90, 0x11, 0x00, 0x11, 0x00, 0xEB, 0x00, 0x1F, 0xC3}).value_or(true));
+    // mov ax, ds / mov ds, ax / ret; the same with a call between, which may leave anything in AX
+    CB_CHECK(!on({0x8C, 0xD8, 0x8E, 0xD8, 0xC3}).value_or(true));
+    CB_CHECK(on({0x8C, 0xD8, 0xE8, 0x00, 0x00, 0x8E, 0xD8, 0xC3}).value_or(false));
+    // jmp bx: nobody knows where to
+    CB_CHECK(!on({0xFF, 0xE3}).has_value());
+});
+
 CB_TEST("build.module.a_call_with_another_segment_in_ds", [] {
     using namespace internal;
     const auto where = [](const Bytes& code) { return calls_on_another_ds(decompile::describe::decode16(ByteView(code), 0, false)); };
