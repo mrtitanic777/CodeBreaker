@@ -17,7 +17,7 @@ const Type kFar{.kind = Type::Kind::Code, .name = "far", .distance = Distance::F
 // What is only about the listing, or was never needed.
 constexpr std::string_view kSaidOnly[] = {"title",  "subtitle", "subttl",  "page",   "name",   ".list",   ".xlist",        ".nolist",          ".listall", ".listif",
                                           ".cref",  ".xcref",   ".nocref", ".lall",  ".sall",  ".xall",   ".listmacro",    ".listmacroall",    ".nolistif", ".nolistmacro",
-                                          ".lfcond", ".sfcond", ".tfcond", ".seq",   ".alpha", "dosseg",  ".dosseg",       ".sall"};
+                                          ".lfcond", ".sfcond", ".tfcond", ".seq",   ".alpha"};
 
 constexpr std::string_view kSimpleSegments[] = {".code", ".data", ".data?", ".const", ".stack", ".fardata", ".fardata?"};
 
@@ -93,7 +93,7 @@ void Assembler::one_pass(const std::vector<std::string>& lines) {
     has_ljmp_ = is_scoped_ = true;
     has_old_structures_ = has_old_macros_ = settings_.is_510;
     is_emulated_ = settings_.is_emulated;
-    has_no_prologue_ = has_no_epilogue_ = offsets_of_segment_ = are_offsets_flat_ = are_procedures_private_ = false;
+    is_dosseg_ = has_no_prologue_ = has_no_epilogue_ = offsets_of_segment_ = are_offsets_flat_ = are_procedures_private_ = false;
     usual_width_.reset();
     no_keywords_.clear();
     letters_ = settings_.letters;
@@ -766,6 +766,10 @@ bool Assembler::directive(const std::string& line, Cursor& c) {
     const std::string_view rest = trimmed(std::string_view(line).substr(c.peek().end));
     if (is_among(kSaidOnly, std::string_view(name))) {
         if (listing_) listing_directive(name, rest);
+        return true;
+    }
+    if (name == "dosseg" || name == ".dosseg") {        // (the linker puts the segments into the order of a DOS program)
+        is_dosseg_ = true;
         return true;
     }
     if (no_keywords_.contains(name)) return false;

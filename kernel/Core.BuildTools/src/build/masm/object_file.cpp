@@ -14,7 +14,7 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::uint8_t kHeader = 0x80, kComment = 0x88, kEnd = 0x8A, kExternal = 0x8C, kPublic = 0x90, kLines = 0x94, kNames = 0x96, kSegment = 0x98, kGroup = 0x9A, kFixups = 0x9C,
                        kData = 0xA0, kCommon = 0xB0;
 constexpr std::uint8_t kWide = 1;                    // a record's kind, when its numbers are of 32 bits
-constexpr std::uint8_t kDependency = 0xE9, kDefaultLibrary = 0x9F, kPassTwo = 0xA2, kDataInCode = 0xFD, kLinkerDirective = 0xFE, kWeak = 0xA8, kOmfExtension = 0xA0, kExport = 2, kDebuggerForm = 0xA1;
+constexpr std::uint8_t kDependency = 0xE9, kDefaultLibrary = 0x9F, kPassTwo = 0xA2, kDataInCode = 0xFD, kLinkerDirective = 0xFE, kWeak = 0xA8, kOmfExtension = 0xA0, kExport = 2, kDebuggerForm = 0xA1, kDosOrder = 0x9E;
 constexpr std::size_t kUsualLongest = 1000;          // of a record of names, as MASM has it; our builds take them whole
 
 class Records {
@@ -64,6 +64,7 @@ std::vector<std::uint8_t> Assembler::object_file(const std::string& module_name,
     Bytes body;
     put_text(body, module_name);
     r.put(kHeader, body);
+    if (is_dosseg_) r.put(kComment, {0x80, kDosOrder});
     if (settings_.has_types) r.put(kComment, {0, kDebuggerForm, 1, 'C', 'V'});
     if (!sources.empty()) {
         for (const SourceFile& s : sources) {
