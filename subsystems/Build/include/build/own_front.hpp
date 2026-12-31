@@ -1,5 +1,5 @@
-// build/own_front.hpp -- the module builds with WinCompiler's own compiler (Core.dll's CB_COMPILER_OWN_16 and _32) in the place of Open Watcom's
-// wcc and wcc386. With CB_OWN_FRONT=0 nothing here is used.
+// build/own_front.hpp -- the module builds with WinCompiler's own compiler (Core.dll's CB_COMPILER_OWN_16 and _32) in the place of
+// wcc and wcc386, Open Watcom's.
 //
 //     if (own_front::takes(cc.exe)) run = own_front::compile(cc.exe, {"-mm", "-w0", "f0001.c"}, folder, cc.env);
 //
@@ -19,13 +19,10 @@
 
 namespace cb::build::own_front {
 
-// CB_OWN_FRONT (toolchain::watcom::is_replaced).
-bool wanted();
-
-// Whether it is wanted, and `compiler` is wcc or wcc386 (with or without .exe), which it stands in for.
+// Whether `compiler` is wcc or wcc386 (with or without .exe), which it stands in for.
 bool takes(const std::filesystem::path& compiler);
 
-// From now on process::run runs `wasm` (Core.dll's CB_ASSEMBLER_X86) and `wlink` (period_link.hpp) inside this program where it is wanted, unless CB_WASM=exe or
+// From now on process::run runs `wasm` (Core.dll's CB_ASSEMBLER_X86) and `wlink` (period_link.hpp) inside this program, unless CB_WASM=exe or
 // CB_WLINK=exe. Every program that makes builds needs it: engine::install_lane_makers calls it. A second call does nothing.
 void install_tools();
 
@@ -39,11 +36,11 @@ std::string include_folders(const std::map<std::string, std::string>& environmen
 ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
                    const std::map<std::string, std::string>& environment);
 
-// The same for a program by itself (`codebreaker compile`): also where the module builds use another compiler, and with the headers that CodeBreaker
+// The same for a program by itself (`codebreaker compile`): with the headers that CodeBreaker
 // brings, its C library's and those of Windows, where `folder` and the folders of INCLUDE have not the one asked for.
 ToolOutcome compile_alone(Processor target, std::span<const std::string> wcc, const std::filesystem::path& folder);
 
-// One compile with cl's own switches, as they are: also where the module builds use another compiler.
+// One compile with cl's own switches, as they are.
 ToolOutcome compile_as_cl(Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
                          const std::map<std::string, std::string>& environment = {});
 

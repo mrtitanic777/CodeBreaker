@@ -60,8 +60,8 @@ std::optional<std::string> sf_linked_object(std::string_view line) {
 std::string sf_command_of(const functions::MadeObject& made, std::string_view object, std::string_view source) {
     if (made.tool == "x86asm") return std::format("codebreaker assemble -f obj -o {} {}", object, source);   // (CodeBreaker's own assembler)
     if (made.tool == "own-asm16") return std::format("codebreaker assemble --target i86 -o {} {}", object, source);
-    std::string out = made.tool == "wcc"      ? std::string("codebreaker compile --target i86 --own-front")
-                      : made.tool == "wcc386" ? std::string("codebreaker compile --target i386 --own-front")
+    std::string out = made.tool == "wcc"      ? std::string("codebreaker compile --target i86")
+                      : made.tool == "wcc386" ? std::string("codebreaker compile --target i386")
                                               : made.tool;
     for (const std::string& f : made.flags) out += " " + f;
     out += std::format(" -fo={} {}", object, source);
@@ -1078,7 +1078,7 @@ std::string recovery(const RecoveryInput& in, const SourceForm& form) {
                                   "it came from below.\n\n",
                                   in.module, in.size, in.sha256);
     out += "## How it is made\n\n"
-           "`codebreaker nmake` in this folder compiles each C piece with `codebreaker compile --own-front` (CodeBreaker's own compiler), assembles each "
+           "`codebreaker nmake` in this folder compiles each C piece with `codebreaker compile` (CodeBreaker's own compiler), assembles each "
            "assembly piece with `codebreaker assemble`, compiles the resources with `codebreaker resources --compile` and links `m.dll` with `codebreaker "
            "link` (CodeBreaker's linker, the one the build used), with the options the build used (`makefile`, `m.lnk`). `--check-source` makes this folder alone that way and checks that it links "
            "the build's image byte for byte; a folder goes into the tree only when it does.\n\n";

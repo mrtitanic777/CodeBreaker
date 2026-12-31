@@ -8,7 +8,6 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
-#include "toolchain/watcom.hpp"
 
 namespace cb::source::module_writer {
 namespace {
@@ -134,7 +133,7 @@ CB_TEST("source.module_writer.a_module_is_written_as_c_with_every_function_under
     CB_CHECK_EQ(w.counts.at(store::Class::NoSource), 2);
     CB_CHECK_EQ(w.counts.at(store::Class::Weak), 0);
     // (the comment at its top names the compiler in force; the golden file has our own, the usual one)
-    testing::check_writer_golden("module.golden.c", text::replace_all(fs::read_text(w.file), toolchain::watcom::compiler_name(), "WinCompiler"));
+    testing::check_writer_golden("module.golden.c", fs::read_text(w.file));
     testing::check_writer_golden("module.golden.h", fs::read_text(dir.path() / "out" / "demo.h"));
     CB_CHECK(!std::filesystem::exists(dir.path() / "out" / "demo_classes.hpp"));   // no class, no file
     CB_CHECK_EQ(log.size(), 1u);

@@ -1,10 +1,9 @@
 // toolchain/watcom.hpp -- compiling and linking reconstructed C with OpenWatcom.
 //
-// The pieces a whole-module build needs: where the tools are and the environment they run in, the flags a
-// reconstruction is compiled with. (How a module's imports are linked: toolchain/imports.hpp.)
+// The pieces a whole-module build needs: where the tools are and the environment they run in. (How a module's imports are linked: toolchain/imports.hpp.)
 //
 //     OpenWatcom ow = OpenWatcom::from_settings(settings_root);   // CB_OPENWATCOM overrides the setting
-//     ProcessSpec spec{.argv = {ow.cc(Target::Win32).string(), ...}, .env = ow.environment(Target::Win32)};
+//     ProcessSpec spec{.argv = {ow.cc(Target::Win32).string(), ...}, .env = ow.environment()};
 //
 // "ne" modules (16-bit Windows) compile with wcc and link against lib286/win; "pe" modules (32-bit) with
 // wcc386 against lib386/nt. Nothing here is global: an OpenWatcom is a root path.
@@ -32,11 +31,10 @@ enum class Target {
 inline constexpr std::uint32_t kImageBase = 0x6E000000;
 inline constexpr std::string_view kBaseOption = "option offset=0x6E000000\n";
 
-// Unless CB_OWN_FRONT=0, read once: this program does the work of `wcc`, `wcc386`, `wlink` and `wasm` itself (process::run answers them by their file name).
-bool is_replaced();
-// Who compiles, assembles and links, as a result names it: "WinCompiler" where this program does it itself, else "OpenWatcom".
-std::string_view compiler_name();
-// Whether `program` can be started: a file, or the bare name of one that this program does the work of.
+// Who compiles, assembles and links, as a result names it.
+inline constexpr std::string_view kCompilerName = "WinCompiler";
+// Whether `program` can be started: a file, or the bare name of one that this program does the work of: `wcc`, `wcc386`, `wlink` and `wasm`
+// (process::run answers them by their file name).
 bool can_start(const std::filesystem::path& program);
 
 // The from-source OpenWatcom release tree.
@@ -53,25 +51,20 @@ public:
     // On Linux binl64 or binl, where an OpenWatcom for Linux is what is installed.
     std::filesystem::path bin_dir() const;
 
-    // The absolute path of a tool ('wcc', 'wcc386', 'wlink', 'wasm', 'wrc'; `.exe` is added; on Linux
-    // its Linux program first), or empty when
-    // OpenWatcom is not built. Absolute because Windows CreateProcess searches the CALLER's PATH, not the
-    // environment passed in. Where this program does its work (is_replaced) it is the name alone, and
-    // nothing of the folder is needed.
+    // A tool that this program does the work of ('wcc', 'wcc386', 'wlink', 'wasm'), as process::run knows it: its name with `.exe`, and nothing of the
+    // folder is needed. Empty for any other.
     std::filesystem::path tool(std::string_view name) const;
     // The C compiler for a target.
     std::filesystem::path cc(Target target) const { return tool(target == Target::Win16 ? "wcc" : "wcc386"); }
-    // Header search directories: Win16 uses h/win, Win32 uses h/nt.
-    std::vector<std::filesystem::path> include_dirs(Target target) const;
     // The runtime library directory (the Win16 one holds libentry.obj + clib*.lib).
     std::filesystem::path lib_dir(Target target) const;
     // The linker's lines for the folders of its libraries: that one, and the one above it with the libraries of floating point.
     // (`system nt_dll` and the like name them only where Open Watcom's own linker reads its wlink.lnk.) None where this program's own linker does the work.
     std::vector<std::string> library_folder_lines(Target target) const;
-    // What to set in the environment of OpenWatcom's tools, over the inherited one: WATCOM, INCLUDE,
-    // WLINK_LNK, a PATH that begins with the tools' folder, and the switch that lets them run from the current
+    // What to set in the environment of OpenWatcom's tools, over the inherited one: WATCOM, WLINK_LNK, a PATH
+    // that begins with the tools' folder, and the switch that lets them run from the current
     // directory. Nothing where this program's own tools do the work: they read nothing of the folder.
-    std::map<std::string, std::string> environment(Target target) const;
+    std::map<std::string, std::string> environment() const;
 
 private:
     std::filesystem::path root_;

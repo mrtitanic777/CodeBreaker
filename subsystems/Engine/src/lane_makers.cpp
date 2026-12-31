@@ -86,7 +86,7 @@ static void win32(LaneKit& kit, verify::lanes::Win32Lane::Services& services) {
             if (call.bytes >= 0 && call.bytes % 4 == 0) out[static_cast<std::uint64_t>(site)] = call.caller_removes ? 0 : call.bytes / 4;
         return out;
     };
-    services.build_dll = [&builder, &env, tools = services.tools, ow = kit.impl_->openwatcom()](
+    services.build_dll = [&builder, &env, tools = services.tools](
                              const stdfs::path& module, const decompile::c_text::Compilable32& made, const std::vector<std::string>& order, const stdfs::path& work) {
         build::functions::Texts texts;
         for (const auto& [name, text] : made.texts) texts[name] = text;
@@ -101,7 +101,7 @@ static void win32(LaneKit& kit, verify::lanes::Win32Lane::Services& services) {
         for (const auto& [va, name] : decompile::describe::function_names(carve.image(), starts, imported)) input.originals[name] = static_cast<std::uint64_t>(va);
         // the link lines an object file of THIS module needs for the imports its code calls: what it imports by name and by number is its own
         build::functions::Tools32 module_tools = tools;
-        module_tools.import_lines = env.import_lines(module, made.imports, ow);
+        module_tools.import_lines = env.import_lines(module, made.imports);
         return builder.build32(module_tools, input);
     };
 }
@@ -116,7 +116,7 @@ static void win16(LaneKit& kit, verify::lanes::Win16LaneSpec& spec) {
     };
     // The 16-bit tools
     build::functions::Tools16 tools;
-    tools.wcc = {ow.tool("wcc"), ow.environment(toolchain::watcom::Target::Win16)};
+    tools.wcc = {ow.tool("wcc"), ow.environment()};
     tools.wlink = ow.tool("wlink");
     tools.interrupt_routines = [](const std::set<int>& vectors) {
         return decompile::c_text::interrupt_routines({vectors.begin(), vectors.end()});

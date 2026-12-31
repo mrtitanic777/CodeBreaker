@@ -65,11 +65,6 @@ inline constexpr std::chrono::seconds kToolTimeout{300};
 
 // ---- the tools -----------------------------------------------------------------------------------------------------
 
-// The assembler or linker to use. Drivers need the builds of wasm and wlink that understand the kit's macros and write
-// the driver flavour of LE; in the OpenWatcom tree those are the ones in binnt. Absolute path, or empty when there is
-// none.
-std::filesystem::path tool(const toolchain::watcom::OpenWatcom& open_watcom, std::string_view name);
-
 // The kit's include files in a folder whose path has no spaces (the assembler cannot be given one that has):
 // `kit_source` itself if it has none, else a copy of its .INC files in `copy_to` (made once). Empty when there is no
 // kit (`kit_source` empty) or no folder without spaces to put a copy in.

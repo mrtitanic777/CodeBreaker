@@ -20,7 +20,6 @@
 #include "core/log.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
-#include "usual_build.hpp"
 
 namespace {
 
@@ -113,28 +112,13 @@ CB_TEST("build.driver.kit_folder", [] {
     CB_CHECK(kit_folder(dir.path() / "kit with spaces", dir.path() / "copy with space").empty());
 });
 
-CB_TEST("build.driver.tool_prefers_binnt", [] {
-    cb::testing::needs_open_watcoms_tools();
+CB_TEST("build.driver.the_tools_are_our_own", [] {
     fs::ScopedTempDir dir("drv");
-    const OpenWatcom none(dir.path() / "nowhere");
-    CB_CHECK(tool(none, "wasm").empty());
-    const OpenWatcom empty{stdfs::path()};
-    CB_CHECK(tool(empty, "wasm").empty());
-    fs::write_text(dir.path() / "ow" / "binnt64" / "wlink.exe", "64");
-    fs::write_text(dir.path() / "ow" / "binnt64" / "wasm.exe", "64");
-    fs::write_text(dir.path() / "ow" / "binnt" / "wasm.exe", "32");
-    const OpenWatcom ow(dir.path() / "ow");
-    CB_CHECK(tool(ow, "wasm") == dir.path() / "ow" / "binnt" / "wasm.exe");     // the driver build's own flavour first
-    CB_CHECK(tool(ow, "wlink") == dir.path() / "ow" / "binnt64" / "wlink.exe"); // else the general one
-    CB_CHECK(tool(ow, "wrc").empty());
-    const Tools tools = find_tools(ow, {}, dir.path() / "state");
-    CB_CHECK(tools.wasm == dir.path() / "ow" / "binnt" / "wasm.exe");
-    CB_CHECK(tools.wlink == dir.path() / "ow" / "binnt64" / "wlink.exe");
+    const Tools tools = find_tools(OpenWatcom(stdfs::path()), {}, dir.path() / "state");
+    CB_CHECK_EQ(fs::to_text(tools.wasm), "wasm.exe");
+    CB_CHECK_EQ(fs::to_text(tools.wlink), "wlink.exe");
     CB_CHECK(tools.kit.empty());
-    CB_CHECK(tools.env.contains("WATCOM"));
 });
-
-// ---- assembling and linking -----------------------------------------------------------------------------------------
 
 CB_TEST("build.driver.assemble_and_link_say_what_is_missing", [] {
     fs::ScopedTempDir dir("drv");

@@ -9,7 +9,6 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "symbols/prototypes.hpp"
-#include "usual_build.hpp"
 
 using namespace cb;
 using namespace cb::build;
@@ -476,7 +475,6 @@ CB_TEST("build.flat_thunk.toolchain_is_found_where_the_reference_folder_and_the_
 });
 
 CB_TEST("build.flat_thunk.a_build_without_its_tools_or_sources_fails_with_a_reason", [] {
-    cb::testing::needs_open_watcoms_tools();
     fs::ScopedTempDir dir("cbft");
     ft::Locations where;
     where.period_compiler = dir.path() / "VC20" / "BIN";
@@ -587,7 +585,6 @@ CB_TEST("build.flat_thunk.a_com_functions_result_is_written_once", [] {
 // ---- the command ----------------------------------------------------------------------------------------------------
 
 CB_TEST("build.flat_thunk.the_command_classifies_recovers_and_diffs", [] {
-    cb::testing::needs_open_watcoms_tools();
     fs::ScopedTempDir out("cbft");
     ft::Services services;
     services.retail = [](std::string_view name) -> std::optional<stdfs::path> {

@@ -1,5 +1,5 @@
-// source/vxd/owbuild.hpp -- a ring-0 VxD built from the recovered source with OpenWatcom's tools and no Microsoft ones: wasm or nasm
-// (assemble) and wlink `system win_vxd` (link).
+// source/vxd/owbuild.hpp -- a ring-0 VxD built from the recovered source with CodeBreaker's own tools and no Microsoft ones: `wasm` or nasm
+// (assemble) and `wlink` (link), which this program does itself.
 //
 // The per-segment source of tree.hpp is written UNSPLIT (one file per LE object, so every branch target is inside its file), each file is
 // assembled to an object, and the objects are linked into an LE VxD with the DDB as its single required export (`export VXD_DDB.1`).
@@ -32,14 +32,13 @@
 
 namespace cb::source::vxd::owbuild {
 
-// Where the tools are. The OpenWatcom tree is the folder `wasm` and `wlink` sit in, as the tree is laid out: <tree>/bld/wasm/nt386/wasm.exe
-// and <tree>/rel/binnt64/wlink.exe.
+// The names of the tools, as process::run knows them.
 struct Tools {
     std::filesystem::path wasm, wlink;
-    std::filesystem::path watcom;   // the tree's rel folder: the WATCOM variable, and its binnt64 first on PATH
+    std::filesystem::path watcom;   // the rel folder of an OpenWatcom tree, for CB_WLINK=exe: the WATCOM variable, and its binnt64 first on PATH
 };
 
-// The tools of an OpenWatcom tree given by the `openwatcom` setting (its rel folder; empty: toolchains/openwatcom of
+// The tools, and the OpenWatcom tree given by the `openwatcom` setting (its rel folder; empty: toolchains/openwatcom of
 // the checkout). The byte-exact build assembles with x86asm, in this process.
 Tools tools_from_settings(const std::filesystem::path& checkout_root, std::string_view openwatcom_setting);
 

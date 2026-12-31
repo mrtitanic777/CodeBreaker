@@ -1,8 +1,7 @@
 // `score16 <16-bit module> [--segment N] [--json FILE]`: where each 16-bit function differs from the original, and whose work that difference is.
 //
-// The Microsoft C 8 half is `match <module>`'s (the C as the decompiler wrote it, not folded back: the C the build has); this adds OpenWatcom's half
-// -- every source file compiled again by OpenWatcom -zmsc, with the same switches -- and the rows and the report (verify/gate16/scoreboard16).
-#include "toolchain/watcom.hpp"
+// The Microsoft C 8 half is `match <module>`'s (the C as the decompiler wrote it, not folded back: the C the build has); this adds WinCompiler's half
+// -- every source file compiled again by it, with the same switches -- and the rows and the report (verify/gate16/scoreboard16).
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "engine/pipeline_match16.hpp"
@@ -36,8 +35,6 @@ int s16_command(World& world, const cli::Args& args) {
     const std::optional<std::filesystem::path> path = world.find(parsed->module);
     if (!path) throw UsageError(parsed->module + ": a 16-bit Windows module is needed");
     if (world.corpus().lane(*path) != base::Lane::Ne) throw UsageError(parsed->module + ": a 16-bit Windows module is needed");
-    const toolchain::watcom::OpenWatcom watcom = toolchain::watcom::OpenWatcom::from_settings(world.config().text("openwatcom"));
-    if (watcom.cc(toolchain::watcom::Target::Win16).empty()) throw UsageError("OpenWatcom is not set up (settings.json: openwatcom): its 16-bit compiler is needed");
 
     const auto log = [](std::string_view line) { cb::out("{}\n", line); };
     Match16Options options;
@@ -49,7 +46,6 @@ int s16_command(World& world, const cli::Args& args) {
     in.result = &run.result;
     in.texts = &run.result.texts;
     in.header = run.header;
-    in.watcom = &watcom;
     in.toolchain = run.toolchain.get();
     in.segment = parsed->segment;
     in.log = log;

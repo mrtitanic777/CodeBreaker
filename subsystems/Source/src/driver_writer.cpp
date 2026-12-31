@@ -89,9 +89,9 @@ std::string placeholder_label(std::uint32_t device, std::uint32_t service) {
 
 Options options_for(const toolchain::watcom::OpenWatcom& open_watcom, const std::filesystem::path& probes, ServiceLabel service_label) {
     Options o;
-    o.tools.wasm = build::driver::tool(open_watcom, "wasm");
-    o.tools.wlink = build::driver::tool(open_watcom, "wlink");
-    o.tools.env = open_watcom.environment(toolchain::watcom::Target::Win32);
+    o.tools.wasm = open_watcom.tool("wasm");
+    o.tools.wlink = open_watcom.tool("wlink");
+    o.tools.env = open_watcom.environment();
     o.probes = probes;
     o.service_label = std::move(service_label);
     return o;

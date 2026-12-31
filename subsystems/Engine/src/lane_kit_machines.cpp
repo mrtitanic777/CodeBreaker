@@ -445,13 +445,13 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::dos_lane() {
     }
     Impl& i = *impl_;
     const toolchain::watcom::OpenWatcom ow = i.openwatcom();
-    if (build::driver::tool(ow, "wasm").empty() || build::driver::tool(ow, "wlink").empty()) return nullptr;
+    if (ow.tool("wasm").empty() || ow.tool("wlink").empty()) return nullptr;
     const LaneMakers* makers = lane_makers();
     lanes::Writer writer = makers != nullptr ? makers->dos(*this, ow) : lanes::Writer();
     lanes::DosLane::Tools tools = [ow] {
         std::map<std::string, stdfs::path> out;
-        out["wasm"] = build::driver::tool(ow, "wasm");
-        out["wlink"] = build::driver::tool(ow, "wlink");
+        out["wasm"] = ow.tool("wasm");
+        out["wlink"] = ow.tool("wlink");
         return out;
     };
     auto lane = std::make_shared<lanes::DosLane>(std::move(writer), std::move(tools));

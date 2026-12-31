@@ -90,8 +90,7 @@ public:
 
     // The link lines an object file of `module` needs for the imports its code calls (`used`: the imports its C calls).
     std::function<std::vector<std::string>(ByteView object)> import_lines(const std::filesystem::path& module,
-                                                                          const std::vector<std::string>& used,
-                                                                          const toolchain::watcom::OpenWatcom& openwatcom);
+                                                                          const std::vector<std::string>& used);
     // {function key: {name, library}} of a module's functions that belong to a runtime library.
     std::map<std::string, std::pair<std::string, std::string>> identify(const std::filesystem::path& module);
     // The names the namer recovers for a module's functions that the module does not name itself (an accepted proposal, a named body, debug

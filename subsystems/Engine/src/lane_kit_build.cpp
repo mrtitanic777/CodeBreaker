@@ -202,7 +202,7 @@ build::module::Services LaneKit::module_services() {
             build::assembly::Tools t;
             t.wasm = ow.tool("wasm");
             t.wlink = ow.tool("wlink");
-            t.env = ow.environment(toolchain::watcom::Target::Win32);
+            t.env = ow.environment();
             i.prober_ = std::make_shared<build::assembly::Prober>(t, config.state() / "assembly_probes.json");
         }
     }
@@ -308,8 +308,8 @@ build::module::Services LaneKit::module_services() {
         }
         return out;
     };
-    s.import_lines32 = [&env, ow](ByteView object, const stdfs::path& file, const std::set<std::string>& used) {
-        return env.import_lines(file, std::vector<std::string>(used.begin(), used.end()), ow)(object);
+    s.import_lines32 = [&env](ByteView object, const stdfs::path& file, const std::set<std::string>& used) {
+        return env.import_lines(file, std::vector<std::string>(used.begin(), used.end()))(object);
     };
     s.call_export = [&i, &corpus, &kb](const stdfs::path& file, std::string_view kind, const build::definitions::Export& e, const stdfs::path& beside) -> build::module::CallOutcome {
         ArgumentSizes& sizes = i.sizes();

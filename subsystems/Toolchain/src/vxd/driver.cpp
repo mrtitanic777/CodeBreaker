@@ -143,15 +143,6 @@ std::string trimmed_line(std::string_view line) {
 
 // ---- the tools -------------------------------------------------------------------------------------------------
 
-stdfs::path tool(const toolchain::watcom::OpenWatcom& open_watcom, std::string_view name) {
-    if (!open_watcom.root().empty() && !toolchain::watcom::is_replaced()) {
-        const stdfs::path exe = open_watcom.root() / "binnt" / (std::string(name) + ".exe");
-        if (is_file(exe))
-            return exe;
-    }
-    return open_watcom.tool(name);
-}
-
 stdfs::path kit_folder(const stdfs::path& kit_source, const stdfs::path& copy_to) {
     if (kit_source.empty())
         return {};
@@ -171,10 +162,10 @@ stdfs::path kit_folder(const stdfs::path& kit_source, const stdfs::path& copy_to
 
 Tools find_tools(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::path& kit_source, const stdfs::path& state) {
     Tools tools;
-    tools.wasm = tool(open_watcom, "wasm");
-    tools.wlink = tool(open_watcom, "wlink");
+    tools.wasm = open_watcom.tool("wasm");
+    tools.wlink = open_watcom.tool("wlink");
     tools.kit = kit_folder(kit_source, state / "driver_kit");
-    tools.env = open_watcom.environment(toolchain::watcom::Target::Win32);
+    tools.env = open_watcom.environment();
     return tools;
 }
 

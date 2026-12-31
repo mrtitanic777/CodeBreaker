@@ -426,8 +426,7 @@ std::map<decompile::decompiler::Va, std::string> KitEnvironment::program_names(c
     return out;
 }
 
-std::function<std::vector<std::string>(ByteView)> KitEnvironment::import_lines(const stdfs::path& module, const std::vector<std::string>& used,
-                                                                                const toolchain::watcom::OpenWatcom&) {
+std::function<std::vector<std::string>(ByteView)> KitEnvironment::import_lines(const stdfs::path& module, const std::vector<std::string>& used) {
     const std::shared_ptr<const toolchain::ImportMap> map = impl_->imports.of(module);
     std::unordered_map<std::string, toolchain::NumberedImport> numbered;
     {
@@ -435,11 +434,9 @@ std::function<std::vector<std::string>(ByteView)> KitEnvironment::import_lines(c
         if (const auto it = impl_->numbered.find(module); it != impl_->numbered.end()) numbered = it->second;
     }
     std::vector<std::string> named = used;
-    if (build::own_front::wanted()) {
-        std::vector<std::string> all;
-        for (const auto& [name, dll] : *map) all.push_back(name);
-        std::ranges::move(build::imported_routines32(all), std::back_inserter(named));
-    }
+    std::vector<std::string> all;
+    for (const auto& [name, dll] : *map) all.push_back(name);
+    std::ranges::move(build::imported_routines32(all), std::back_inserter(named));
     return [this, map, numbered = std::move(numbered), used = std::move(named), module](ByteView object) {
         const std::vector<std::string> externs = formats::omf::externs(object);
         const std::string text = toolchain::import_lines(externs, used, *map, impl_->imports, &numbered);

@@ -264,7 +264,7 @@ Written write_module(const Prepared& m, store::FunctionStore& store, const std::
     mf::Facts facts;
     facts.name = m.name;
     facts.stem = m.stem;
-    facts.compiler = toolchain::watcom::compiler_name();
+    facts.compiler = toolchain::watcom::kCompilerName;
     facts.date = m.date;
     facts.digest = m.profile;
     facts.statuses = statuses(counts);

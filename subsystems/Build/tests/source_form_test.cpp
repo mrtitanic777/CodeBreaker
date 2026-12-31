@@ -201,16 +201,16 @@ CB_TEST("build.source_form.written_folder", [] {
     CB_CHECK(sf_has(link, "option start='_ReadHeader'"));
     const std::string mk = fs::read_text(s / "makefile");
     CB_CHECK(sf_has(mk, "codebreaker link @m.lnk"));
-    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 --own-front -zq -nt=CODE3 -i=. -fo=s03\\ReadHeader.obj s03\\ReadHeader.c"));
-    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 --own-front -zq -nt=CODE3 -i=. -fo=s03\\WEP.obj s03\\WEP.c"));
+    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nt=CODE3 -i=. -fo=s03\\ReadHeader.obj s03\\ReadHeader.c"));
+    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nt=CODE3 -i=. -fo=s03\\WEP.obj s03\\WEP.c"));
     CB_CHECK(sf_has(mk, "codebreaker assemble --target i86 -o asm\\frame03_01.obj asm\\frame03_01.asm"));
-    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 --own-front -zq -nc=XCODE -fo=data.obj data.c"));
+    CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nc=XCODE -fo=data.obj data.c"));
     CB_CHECK(!sf_has(mk, "C:/") && !sf_has(mk, "C:\\"));
 });
 
 // The makefile is for our own nmake.
 CB_TEST("build.source_form.makefile_for_our_nmake", [] {
-    const std::vector<sf::Rule> rules = {{"s03\\WEP.obj", {"s03\\WEP.c", "m.h"}, "codebreaker compile --target i86 --own-front -fo=s03\\WEP.obj s03\\WEP.c"}, {"data.obj", {"data.c"}, "codebreaker compile --target i86 --own-front -fo=data.obj data.c"}};
+    const std::vector<sf::Rule> rules = {{"s03\\WEP.obj", {"s03\\WEP.c", "m.h"}, "codebreaker compile --target i86 -fo=s03\\WEP.obj s03\\WEP.c"}, {"data.obj", {"data.c"}, "codebreaker compile --target i86 -fo=data.obj data.c"}};
     const std::string mk = sf::makefile("ver.dll", rules);
     CB_CHECK(sf_has(mk, "objects = \\\n    s03\\WEP.obj \\\n    data.obj\n\nm.dll: $(objects) m.lnk\n    codebreaker link @m.lnk\n"));
     CB_CHECK(sf_has(mk, "\ns03\\WEP.obj: s03\\WEP.c m.h\n    codebreaker compile"));

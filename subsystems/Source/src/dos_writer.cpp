@@ -713,7 +713,7 @@ Result dos_and_windows(Context& cx, const std::filesystem::path& path, const Byt
     result.file_same = together == original;
     std::erase_if(result.remarks, [](const std::string& r) { return r.starts_with("the file differs"); });
     if (!*result.file_same) {
-        result.remarks.push_back(std::format("the file is {} bytes, the original {}: the module is {}'s build of its reconstruction", together.size(), original.size(), toolchain::watcom::compiler_name()));
+        result.remarks.push_back(std::format("the file is {} bytes, the original {}: the module is {}'s build of its reconstruction", together.size(), original.size(), toolchain::watcom::kCompilerName));
     }
     std::string extra;
     if (!b.stand_ins.empty()) {
@@ -807,7 +807,7 @@ Result driver_and_vxd(Context& cx, const std::filesystem::path& path, const Byte
         result.equivalent = r.same && v.same;
         if (result.equivalent) {
             result.notes.push_back(std::format("the driver is the original's byte for byte and the VxD the same module (objects, descriptor, services, exports); laid out by "
-                                               "{}'s linker, its tables differ", toolchain::watcom::compiler_name()));
+                                               "{}'s linker, its tables differ", toolchain::watcom::kCompilerName));
         }
     }
     return result;
@@ -898,9 +898,9 @@ as the original's, packed again), .COM files, device drivers, IO.SYS, and a DOS 
 
 Options options_for(const toolchain::watcom::OpenWatcom& open_watcom, const std::filesystem::path& probes) {
     Options o;
-    o.tools.wasm = build::driver::tool(open_watcom, "wasm");   // the same assembler and linker as build/driver.tool: the verifier profile names them
-    o.tools.wlink = build::driver::tool(open_watcom, "wlink");
-    o.tools.env = open_watcom.environment(toolchain::watcom::Target::Win32);
+    o.tools.wasm = open_watcom.tool("wasm");   // (the verifier profile names them)
+    o.tools.wlink = open_watcom.tool("wlink");
+    o.tools.env = open_watcom.environment();
     o.probes = probes;
     return o;
 }

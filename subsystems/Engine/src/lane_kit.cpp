@@ -198,7 +198,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win32_lane() {
     verify::lanes::Win32Lane::Services services{.lifters = lifters};
     // The 32-bit tools: the compiler and the linker, and the base address the link lines carry
     build::functions::Tools32& tools = services.tools;
-    tools.wcc = {ow.tool("wcc386"), ow.environment(toolchain::watcom::Target::Win32)};
+    tools.wcc = {ow.tool("wcc386"), ow.environment()};
     tools.wlink = ow.tool("wlink");
     tools.wasm = ow.tool("wasm");
     tools.link_head = ow.library_folder_lines(toolchain::watcom::Target::Win32);

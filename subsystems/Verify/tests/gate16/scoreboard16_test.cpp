@@ -1,6 +1,7 @@
 // cb-unity: alone
 #include "verify/gate16/scoreboard16.hpp"
 
+#include "build/own_tools.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -168,35 +169,32 @@ CB_TEST("verify.scoreboard16.arguments", [] {
     CB_CHECK(!sb::parse_arguments({"x.dll", "--json"}));
 });
 
-// With CB_OPENWATCOM set, or with CB_OWN_FRONT=1 (our own compiler), the tool is run: two functions compiled together, a file that does not compile and is then taken
+// Our own compiler is run: two functions compiled together, a file that does not compile and is then taken
 // a function at a time, and the whole board of a module with a fake Microsoft C beside it.
-CB_TEST("verify.scoreboard16.openwatcom_for_real", [] {
-    const bool is_own = cb::toolchain::watcom::is_replaced();
-    const std::optional<std::string> root = is_own ? std::string() : cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
-    const cb::toolchain::watcom::OpenWatcom ow{cb::fs::from_text(*root)};
-    if (ow.cc(cb::toolchain::watcom::Target::Win16).empty()) throw cb::testing::Skipped("needs the OpenWatcom 16-bit compiler");
+CB_TEST("verify.scoreboard16.our_compiler_for_real", [] {
+    if (!cb::build::own_tools::available()) throw cb::testing::Skipped("needs the build tools in the kernel");
     const std::map<std::string, std::string> texts = {
         {"add1", "int add1(int a) { return a + 1; }"},
         {"twice", "int twice(int a) { return a + a; }"},
         {"broken", "int broken(int a) { return a +; }"}};
     std::vector<std::string> lines;
     const std::function<std::string(const std::string&)> switches = [](const std::string&) { return std::string("/AM /Gs /Os"); };
-    const sb::WatcomCode got = sb::compile_watcom(ow, {{"add1", "twice"}, {"broken"}, {"missing"}}, texts, "", switches,
+    const sb::OwnCode got = sb::compile_files({{"add1", "twice"}, {"broken"}, {"missing"}}, texts, "", switches,
                                                   [&](std::string_view l) { lines.emplace_back(l); });
     CB_CHECK(got.code.contains("add1") && got.code.at("add1").has_value());
     CB_CHECK(got.code.contains("twice") && got.code.at("twice").has_value());
     CB_CHECK(!got.code.at("add1")->code.empty());
     // the one that does not compile is refused, with the compiler's own error line, and says so in the log
     CB_CHECK(got.code.contains("broken") && !got.code.at("broken").has_value());
-    CB_CHECK(got.refused.contains("broken") && has(got.refused.at("broken"), is_own ? "C2059" : "Error!"));
+    CB_CHECK(got.refused.contains("broken") && has(got.refused.at("broken"), "C2059"));
     CB_CHECK(!got.code.contains("missing"));   // no text: not compiled
     CB_CHECK(lines.size() == 1 && has(lines[0], " refused 1 functions, e.g. broken:"));
     // a file with one bad function is taken a function at a time: the others are not sunk with it
-    const sb::WatcomCode apart = sb::compile_watcom(ow, {{"add1", "broken", "twice"}}, texts, "", switches, {});
+    const sb::OwnCode apart = sb::compile_files({{"add1", "broken", "twice"}}, texts, "", switches, {});
     CB_CHECK(apart.code.at("add1").has_value() && apart.code.at("twice").has_value() && !apart.code.at("broken").has_value());
     CB_CHECK_EQ(apart.refused.size(), std::size_t{1});
 
-    // the board: add1 has Microsoft C 8 give what OpenWatcom gave; twice did not compile with Microsoft C 8
+    // the board: add1 has Microsoft C 8 give what ours gave; twice did not compile with Microsoft C 8
     const sb::Masked add1 = *got.code.at("add1");
     const std::vector<m16::Function> fns = {{"add1", 1, 0, add1}, {"twice", 1, 0x20, masked({0x90})}};
     m16::Result result;
@@ -213,7 +211,6 @@ CB_TEST("verify.scoreboard16.openwatcom_for_real", [] {
     in.functions = fns;
     in.result = &result;
     in.texts = &board_texts;
-    in.watcom = &ow;
     in.toolchain = &chain;
     const sb::Rows rows = sb::run(in);
     CB_CHECK_EQ(rows.size(), std::size_t{2});

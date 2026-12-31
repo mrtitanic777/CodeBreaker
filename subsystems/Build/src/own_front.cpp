@@ -65,15 +65,10 @@ void install_assembler() {
 
 }  // namespace
 
-bool wanted() {
-    return toolchain::watcom::is_replaced();
-}
-
-bool takes(const std::filesystem::path& compiler) { return wanted() && target_of(compiler).has_value(); }
+bool takes(const std::filesystem::path& compiler) { return target_of(compiler).has_value(); }
 
 void install_tools() {
     static std::once_flag once;
-    if (!wanted()) return;
     std::call_once(once, [] {
         period_link::install();
         install_assembler();

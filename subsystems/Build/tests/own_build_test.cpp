@@ -163,7 +163,7 @@ CB_TEST("own_build.a_32_bit_function_that_is_judged_has_the_c_library", [] {
     if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
     constexpr auto k32 = toolchain::watcom::Target::Win32;
     functions::Tools32 tools;
-    tools.wcc = {ow.cc(k32), ow.environment(k32)};
+    tools.wcc = {ow.cc(k32), ow.environment()};
     tools.wlink = ow.tool("wlink");
     tools.wasm = ow.tool("wasm");
     tools.link_head = {"option map"};

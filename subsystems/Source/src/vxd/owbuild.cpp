@@ -58,27 +58,16 @@ bool assemble_object(const stdfs::path& folder, const std::string& file, const s
 }  // namespace
 
 Tools tools_from_settings(const stdfs::path& checkout_root, std::string_view openwatcom_setting) {
-    // <tree>/rel is what the setting names; the assembler lives in the tree's own build folder, beside rel
+    // <tree>/rel is what the setting names
     const stdfs::path tree = openwatcom_setting.empty() ? checkout_root / "toolchains" / "openwatcom"
                                                         : fs::from_text(openwatcom_setting).parent_path();
-    Tools tools;
-    if (toolchain::watcom::is_replaced()) {
-        const toolchain::watcom::OpenWatcom ours{tree / "rel"};
-        return {.wasm = ours.tool("wasm"), .wlink = ours.tool("wlink"), .watcom = ours.root()};
-    }
-    tools.wasm = tree / "bld" / "wasm" / "nt386" / "wasm.exe";
-    tools.wlink = toolchain::watcom::OpenWatcom(tree / "rel").bin_dir() / "wlink.exe";
-    tools.watcom = tree / "rel";
-    return tools;
+    const toolchain::watcom::OpenWatcom ours{tree / "rel"};
+    return {.wasm = ours.tool("wasm"), .wlink = ours.tool("wlink"), .watcom = ours.root()};
 }
 
 Result build_vxd(const Environment& env, const le::Module& driver, std::string_view name, const stdfs::path& out, bool byte_exact) {
     const Tools& tools = env.tools;
     Result result;
-    if (!toolchain::watcom::can_start(tools.wasm) || !toolchain::watcom::can_start(tools.wlink)) {
-        result.error = "OpenWatcom wasm/wlink not built";
-        return result;
-    }
     // Written UNSPLIT, so cross-object branch targets stay inside their file. A byte-exact build writes raw the instructions the assembler
     // re-encodes differently from the original (the verified force-raw set), so that the built file is byte-identical to retail; otherwise
     // each file is converged to assemble, and may drift.
@@ -122,8 +111,8 @@ Result build_vxd(const Environment& env, const le::Module& driver, std::string_v
         result.error = "assemble failed: " + text::join(failed, ", ");
         return result;
     }
-    // (`system win_vxd` is a definition of wlink.lnk, in Open Watcom's folder: a build without the folder tells the linker what it stands for)
-    const std::string_view system = toolchain::watcom::is_replaced() ? "option osname='Windows VxD'\nformat windows vxd" : "system win_vxd";
+    // (what `system win_vxd` stands for in Open Watcom's wlink.lnk)
+    const std::string_view system = "option osname='Windows VxD'\nformat windows vxd";
     std::string link_file = std::format("{}\nname {}.vxd\noption quiet\nfile {}\n", system, text::lower(name), text::join(objects, ","));
     if (has_ddb) link_file += "export VXD_DDB.1\n";   // a VxD's single required export is its DDB
     fs::write_text(folder / "link.lnk", link_file);

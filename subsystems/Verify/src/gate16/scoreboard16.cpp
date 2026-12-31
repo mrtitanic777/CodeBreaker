@@ -6,7 +6,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include "toolchain/microsoft_switches.hpp"
 #include "toolchain/msc6.hpp"
 #include "build/own_front.hpp"
 #include "core/error.hpp"
@@ -117,7 +116,7 @@ std::string_view word(Agreement a) {
 namespace {
 
 // The compiler a new board sets beside Microsoft C 8, as the report names it.
-std::string_view other_compiler() { return toolchain::watcom::is_replaced() ? "WinCompiler" : "OpenWatcom -zmsc"; }
+constexpr std::string_view kOtherCompiler = toolchain::watcom::kCompilerName;
 
 // Whether it made its object, and what it said.
 struct Compile {
@@ -144,30 +143,11 @@ Compile compile_own(std::string_view switches, const std::string& stem, const st
     return {r.exit_code == 0, r.out, r.err};
 }
 
-Compile compile_open_watcom(const std::filesystem::path& wcc, std::string_view switches, const std::string& stem, const std::filesystem::path& folder,
-                            const std::map<std::string, std::string>& environment) {
-    std::vector<std::string> arguments = toolchain::compiler_arguments(switches);
-    arguments.emplace_back("-zu");   // (a module's stack is not in its data segment)
-    arguments.push_back("-fo=" + stem + ".obj");
-    arguments.push_back(stem + ".c");
-    process::ProcessSpec spec;
-    spec.argv = {wcc.string()};
-    spec.argv.insert(spec.argv.end(), arguments.begin(), arguments.end());
-    spec.cwd = folder;
-    spec.env = environment;
-    spec.timeout = std::chrono::minutes(5);
-    const process::ProcessResult r = process::run(spec);
-    return {r.exit_code == 0, text::from_cp1252(r.out), text::from_cp1252(r.err)};
-}
-
 }  // namespace
 
-WatcomCode compile_watcom(const toolchain::watcom::OpenWatcom& watcom, const std::vector<std::vector<std::string>>& files,
-                          const std::map<std::string, std::string>& texts, std::string_view header,
-                          const std::function<std::string(const std::string&)>& switches_of, const Log& log) {
+OwnCode compile_files(const std::vector<std::vector<std::string>>& files, const std::map<std::string, std::string>& texts, std::string_view header,
+                      const std::function<std::string(const std::string&)>& switches_of, const Log& log) {
     namespace fs = std::filesystem;
-    const fs::path wcc = watcom.cc(toolchain::watcom::Target::Win16);
-    const auto env = watcom.environment(toolchain::watcom::Target::Win16);
     const cb::fs::ScopedTempDir work("score16");
     cb::fs::write_text(work.path() / "m.h", header);
 
@@ -182,13 +162,11 @@ WatcomCode compile_watcom(const toolchain::watcom::OpenWatcom& watcom, const std
         source += "\n";
         cb::fs::write_text(work.path() / (stem + ".c"), source);
         const std::string switches = switches_of(names[0]);
-        const Compile r = build::own_front::takes(wcc) ? compile_own(switches, stem, work.path()) : compile_open_watcom(wcc, switches, stem, work.path(), env);
+        const Compile r = compile_own(switches, stem, work.path());
         const fs::path object = work.path() / (stem + ".obj");
         if (r.is_made && fs::is_regular_file(object)) return {cb::fs::read_file(object), ""};
         const std::string all = r.out + r.err;
         if (const auto error = build::own_front::first_error(all, stem + ".c")) return {std::nullopt, error->text};
-        for (const std::string_view line : text::lines(all))
-            if (line.find("Error!") != std::string_view::npos) return {std::nullopt, std::string(line)};
         const std::string_view tail = text::trim(all);
         return {std::nullopt, std::string(tail.substr(tail.size() > 200 ? tail.size() - 200 : 0))};
     };
@@ -198,7 +176,7 @@ WatcomCode compile_watcom(const toolchain::watcom::OpenWatcom& watcom, const std
         return Masked{c->code, c->mask};
     };
 
-    WatcomCode out;
+    OwnCode out;
     for (std::size_t k = 0; k < files.size(); ++k) {
         std::vector<std::string> names;
         for (const std::string& n : files[k])
@@ -220,13 +198,13 @@ WatcomCode compile_watcom(const toolchain::watcom::OpenWatcom& watcom, const std
     }
     if (log && !out.refused.empty()) {
         const auto& first = *out.refused.begin();
-        log(std::format("  {} refused {} functions, e.g. {}: {}", other_compiler(), out.refused.size(), first.first, first.second));
+        log(std::format("  {} refused {} functions, e.g. {}: {}", kOtherCompiler, out.refused.size(), first.first, first.second));
     }
     return out;
 }
 
 Rows run(const Inputs& in) {
-    CB_ASSERT(in.result && in.texts && in.watcom && in.toolchain, "score16: the match result, the texts, OpenWatcom and the toolchain are needed");
+    CB_ASSERT(in.result && in.texts && in.toolchain, "score16: the match result, the texts and the toolchain are needed");
     const authored::match16::Result& result = *in.result;
     // the functions Microsoft C compiled (or that are the library's), in the module's order, of the segment asked for
     std::vector<const authored::match16::Function*> chosen;
@@ -242,8 +220,8 @@ Rows run(const Inputs& in) {
             if (std::any_of(chosen.begin(), chosen.end(), [&](const auto* f) { return f->name == n; })) names.push_back(n);
         if (!names.empty()) files.push_back(std::move(names));
     }
-    const WatcomCode ow = compile_watcom(
-        *in.watcom, files, *in.texts, in.header,
+    const OwnCode ow = compile_files(
+        files, *in.texts, in.header,
         [&](const std::string& n) {
             const auto it = result.setting.find(n);
             return it == result.setting.end() ? std::string() : it->second.switches;
@@ -258,7 +236,7 @@ Rows run(const Inputs& in) {
         const authored::match16::Verdict msv = ms ? in.toolchain->distance(*ms, f->original) : authored::match16::Verdict{};
         const Masked orig = trim_padding(f->original);
         Row r;
-        r.compiler = other_compiler();
+        r.compiler = kOtherCompiler;
         r.segment = f->segment;
         r.original = orig.code.size();
         std::optional<Masked> ms_trim, o_trim;
@@ -298,7 +276,7 @@ std::vector<std::string> report_lines(const Rows& rows) {
     std::vector<std::string> out;
     out.push_back(std::format("{} functions (runtime library aside)", n));
     out.push_back(std::format("  C        Microsoft C 8 gives the original's bytes: {:4}   (decompiler's work: {})", ident, n - ident));
-    out.push_back(std::format("  compiler {:<16} gives Microsoft C 8's:   {:4}   (compiler's work: {})", rows.empty() ? other_compiler() : std::string_view(rows.begin()->second.compiler), same_ow, n - same_ow));
+    out.push_back(std::format("  compiler {:<16} gives Microsoft C 8's:   {:4}   (compiler's work: {})", rows.empty() ? kOtherCompiler : std::string_view(rows.begin()->second.compiler), same_ow, n - same_ow));
     out.push_back(std::format("  fits     its code no longer than the original:      {:4}   (would move: {})", fits, n - fits));
     out.push_back(std::format("  bytes over the original's length, all together: {}", off));
     struct Tally {
