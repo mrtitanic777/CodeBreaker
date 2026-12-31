@@ -55,6 +55,14 @@ const symbols::driver_services::Table& drw_table() {
     }();
     return table;
 }
+// The driver of an LE file without the DOS program before it, whose words are the linker's own.
+std::string drw_behind_the_stub(const std::filesystem::path& file) {
+    const Bytes all = fs::read_file(file);
+    constexpr std::size_t kWhere = 0x3C;
+    std::size_t at = 0;
+    for (std::size_t i = 4; i-- > 0;) at = at << 8 | all.at(kWhere + i);
+    return at < all.size() ? std::string(as_text(ByteView(all).subspan(at))) : std::string();
+}
 ServiceLabel drw_label() {
     return [](std::uint32_t device, std::uint32_t service) { return drw_table().label(device, service); };
 }
@@ -217,7 +225,7 @@ CB_TEST("source.driver_writer.a_driver_is_written_built_and_comes_back_the_origi
     CB_CHECK(r.source == dir.path() / "srammtd.asm");
     // the source after the rounds is the recorded one, the four instructions it could not have back written as bytes
     CB_CHECK(drw_lf(r.source) == drw_lf(drw_data("driver_srammtd.final.golden.asm")));
-    CB_CHECK(fs::read_file(*r.image) == fs::read_file(drw_data("driver_srammtd.built.vxd")));
+    CB_CHECK(drw_behind_the_stub(*r.image) == drw_behind_the_stub(drw_data("driver_srammtd.built.vxd")));
     // the definitions the linker was given, and the L2 tree beside the source
     CB_CHECK(fs::read_text(*r.definitions).starts_with("; "));
     CB_CHECK(fs::read_text(dir.path() / "module.l2.json").find("\"reason\": \"function\"") != std::string::npos);
@@ -235,7 +243,7 @@ CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_th
     drw_check_built(direct, 241, 2, 100);
     CB_CHECK(direct.source == dir.path() / "direct" / "dsvxd.asm");
     CB_CHECK(drw_lf(direct.source) == drw_lf(drw_data("driver_dsvxd.final.golden.asm")));
-    CB_CHECK(fs::read_file(*direct.image) == fs::read_file(drw_data("dsvxd.vxd")));   // (the recorded image)
+    CB_CHECK(drw_behind_the_stub(*direct.image) == drw_behind_the_stub(drw_data("dsvxd.vxd")));   // (the recorded image)
 
     // the hook: what dos_writer asks for, answered with the same
     std::vector<std::string> said;
@@ -247,7 +255,7 @@ CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_th
     CB_CHECK_EQ(part.data, 100u);
     CB_CHECK_EQ(part.rounds, 1u);
     CB_CHECK(part.source == dir.path() / "hook" / "dsvxd.asm");
-    CB_CHECK(part.image.has_value() && fs::read_file(*part.image) == fs::read_file(drw_data("dsvxd.vxd")));
+    CB_CHECK(part.image.has_value() && drw_behind_the_stub(*part.image) == drw_behind_the_stub(drw_data("dsvxd.vxd")));
     CB_CHECK(said.empty());   // (nothing came back different: no round to report)
 
     // and wired into the DOS writer, DRVSPACE.BIN is laid out as the original is

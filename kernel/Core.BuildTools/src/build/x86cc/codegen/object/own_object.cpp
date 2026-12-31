@@ -119,7 +119,13 @@ void write_own_code( BackRun& back, void* function, const MachineCode& code, con
         plain( f.at );
         SetUpObj( back, false );
         if( f.kind == Fixup::Kind::Emulator ) {     // (its bytes stay as they are)
-            OutFPPatch( back, patch_of( f.plus ) );
+            // (at once, before anything can end the record of data: a fixup is on bytes of the record before it. With a segment register of its own the
+            // instruction has two marks, one byte apart)
+            const fp_patches patch = patch_of( f.plus );
+            const unsigned marked = patch == FPP_NORMAL || patch == FPP_WAIT ? 2 : 3;
+            OutFPPatch( back, patch );
+            OutDBytes( back, marked, code.bytes.data() + at );
+            at += marked;
             continue;
         }
         put_fixup( back, self, f, names );

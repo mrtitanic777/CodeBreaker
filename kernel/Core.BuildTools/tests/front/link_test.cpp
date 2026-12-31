@@ -439,6 +439,20 @@ CB_TEST("front_link.what_the_linker_of_16_bits_does_not_do_is_said", [] {
     CB_CHECK(compile_c(Bits::Sixteen, {"/nologo", "a.c", "none.res"}, f.path).out.find("LINK : fatal error L1093: none.res : object file not found") != std::string::npos);
 });
 
+// As LINK 5.60 has it: what only a function that is left out calls stays, and /NOPACKFUNCTIONS leaves out nothing.
+CB_TEST("front_link.functions_of_16_bits_nobody_calls", [] {
+    const Folder f("not-called-16");
+    f.write("a.c", "int _acrtused;\nint leaf(void) { return 0x1234; }\nint dead(void) { return leaf() + 0x5678; }\nint main(void) { return 0; }\n");
+    f.write("s.asm", ".model small\n.stack 100h\n.code\nextrn _main:near\nstart: call _main\nmov ah, 4Ch\nint 21h\nend start\n");
+    f.run({"/c", "/nologo", "/Zl", "/Gsy", "/Ox", "/Ob0", "a.c", "s.asm"}, 0, Bits::Sixteen);
+    const auto has = [&](const std::string& option, std::string_view number) {
+        CB_CHECK_EQ(link_c(Bits::Sixteen, {"/NOLOGO", option, "/NOD", "a+s,a.exe,nul,;"}, f.path).exit_code, 0);
+        return f.read("a.exe").find(number) != std::string::npos;
+    };
+    for (const char* const option : {"/BATCH", "/PACKF"}) CB_CHECK(has(option, "\x34\x12") && !has(option, "\x78\x56"));
+    CB_CHECK(has("/NOPACKF", "\x34\x12") && has("/NOPACKF", "\x78\x56"));
+});
+
 // (measured with 1.52c: it makes far what it stands directly before)
 CB_TEST("front_link._export_is_far_in_16_bits", [] {
     const Folder f("export-16");
