@@ -14,6 +14,7 @@
 #include "core/process.hpp"
 #include "core/testing.hpp"
 #include "core/tools.hpp"
+#include "formats/pe.hpp"
 #include "jobs/workers.hpp"
 #include "toolchain/watcom.hpp"
 #include "usual_build.hpp"
@@ -112,7 +113,87 @@ void built_with_its_resources_32(const std::filesystem::path& watcom) {
     CB_CHECK(says(all, "2 did what the original does"));
 }
 
+// Moves the import address table of a module of our linker to the beginning of its code, over a function that nothing calls, as Microsoft's system
+// libraries have it. The file is bound to addresses that read as `jmp` to bytes that are no instruction, and the bytes behind the table as a call of its first slot.
+void move_import_table_into_the_code(const std::filesystem::path& file) {
+    constexpr std::size_t kImports = 1, kImportAddressTable = 12, kDirectories = 96, kDescriptor = 20, kFirstThunk = 16;
+    constexpr std::uint32_t kJump = 0xFFFF06EB, kNoInstruction = 0xFFFFFFFF;
+    Bytes bytes = fs::read_file(file);
+    const auto image = formats::pe::Image::parse(bytes);
+    const auto read = [&](std::size_t at) { return static_cast<std::uint32_t>(bytes.at(at) | bytes.at(at + 1) << 8 | bytes.at(at + 2) << 16) | static_cast<std::uint32_t>(bytes.at(at + 3)) << 24; };
+    const auto write = [&](std::size_t at, std::uint32_t value) {
+        for (std::size_t i = 0; i < 4; ++i) bytes.at(at + i) = static_cast<std::uint8_t>(value >> (8 * i));
+    };
+    const auto place = [&](std::uint32_t rva) { return static_cast<std::size_t>(image.file_offset(rva).value()); };
+    const auto base = static_cast<std::uint32_t>(image.header().image_base);
+    const formats::pe::Section& code = image.sections().front();
+    const auto first = static_cast<std::uint32_t>(code.virtual_address);
+    std::uint32_t to = first;
+    for (std::size_t descriptor = place(image.directory(kImports).rva); read(descriptor + kFirstThunk) != 0; descriptor += kDescriptor) {
+        const std::uint32_t from = read(descriptor + kFirstThunk);
+        write(descriptor + kFirstThunk, to);
+        for (std::uint32_t slot = from; read(place(slot)) != 0; slot += 4, to += 4) {
+            for (std::size_t at = place(first); at + 4 <= place(first) + code.virtual_size; ++at)
+                if (read(at) == base + slot) write(at, base + to);
+            write(place(to), to == first ? kJump : kNoInstruction);
+        }
+        write(place(to), 0);
+        to += 4;
+    }
+    bytes.at(place(to)) = 0xE8;
+    write(place(to) + 1, first - (to + 5));
+    const std::size_t directory = image.header().e_lfanew + 24 + kDirectories + 8 * kImportAddressTable;
+    write(directory, first);
+    write(directory + 4, to - first);
+    fs::write_file(file, bytes);
+}
+
+// OPENGL32: the slot of DCIBeginAccess was taken for a function, whose C stops where the addresses are no instructions, and the module was not built.
+void built_without_a_slot_as_a_function(const std::filesystem::path& watcom) {
+    if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
+    const fs::ScopedTempDir dir("ownbuild");
+    const std::filesystem::path& at = dir.path();
+    fs::write_text(at / "flat.c", "int __stdcall Beep(int a, int b);\nint __stdcall MessageBeep(int a);\nint counted = 3;\n"
+                                  "int room(int a) { return a * a * a + a / 3 + a % 7; }\n"
+                                  "int twice(int n) { return n * 2; }\n"
+                                  "int beeps(int by) { counted += by; if (by == 77) return MessageBeep(by); return counted; }\n"
+                                  "int ticks(int by) { if (by == 77) return Beep(by, 1); return by + 1; }\n"
+                                  "int __stdcall entry(void *module, unsigned reason, void *reserved) { return 1; }\n");
+    fs::write_text(at / "k.c", "int __stdcall Beep(int a, int b) { return 1; }\n");
+    fs::write_text(at / "k.def", "LIBRARY KERNEL32.dll\nEXPORTS\n Beep\n");
+    fs::write_text(at / "u.c", "int __stdcall MessageBeep(int a) { return 1; }\n");
+    fs::write_text(at / "u.def", "LIBRARY USER32.dll\nEXPORTS\n MessageBeep\n");
+    run_own_tool(own_tools::Tool::Compiler, Processor::i386, {"/c", "/O1", "/Zl", "flat.c", "k.c", "u.c"}, at);
+    for (const std::string name : {"k", "u"}) run_own_tool(own_tools::Tool::Librarian, Processor::i386, {"/machine:ix86", "/out:" + name + ".lib", "/def:" + name + ".def", name + ".obj"}, at);
+    run_own_tool(own_tools::Tool::Linker, Processor::i386,
+                 {"/dll", "/opt:noref", "/entry:entry", "/export:twice", "/export:beeps", "/export:ticks", "/out:flat.dll", "flat.obj", "k.lib", "u.lib"}, at);
+    move_import_table_into_the_code(at / "flat.dll");
+
+    const WholeBuild all = whole_build(at / "flat.dll", {}, watcom);
+    CB_CHECK_EQ(all.exit, 0);
+    CB_CHECK(says(all, "1 left out, slots of the import address table and no functions: sub_001000"));
+    CB_CHECK(says(all, "0 called but not reconstructed (stand-ins), 0 left unresolved"));
+    CB_CHECK(says(all, "2 linked as the module's own instructions"));   // (the two jumps through the slots)
+    CB_CHECK(says(all, "3 did what the original does"));
+    CB_CHECK(says(all, "imports     2 (the original has 2); all are the original's"));
+
+    // A caller whose C names the slot as a function has no such function to call: it alone is linked as its own instructions, which go through the slot.
+    fs::make_dirs(at / "c");
+    fs::write_text(at / "c" / "ticks.c", "int4 __cdecl ticks(int4 by) { if (by == 77) return sub_001000(); return by + 1; }\n");
+    const WholeBuild named = whole_build(at / "flat.dll", at / "c", watcom);
+    CB_CHECK_EQ(named.exit, 0);
+    CB_CHECK(says(named, "1 left out, slots of the import address table and no functions: sub_001000"));
+    CB_CHECK(says(named, "0 called but not reconstructed (stand-ins), 0 left unresolved"));
+    CB_CHECK(says(named, "3 linked as the module's own instructions"));
+    CB_CHECK(says(named, "0 because the compiler refused their C"));
+    CB_CHECK(says(named, "3 did what the original does"));
+    CB_CHECK(says(named, "imports     2 (the original has 2); all are the original's"));
+}
+
 }  // namespace
+
+CB_TEST("own_build.a_32_bit_module_whose_import_slot_was_taken_for_a_function", [] { built_without_a_slot_as_a_function({}); });
+CB_TEST("own_build.a_32_bit_module_whose_import_slot_was_taken_for_a_function_and_open_watcoms_compilers", [] { built_without_a_slot_as_a_function(open_watcom()); });
 
 CB_TEST("own_build.a_windows_3_library_with_resources", [] { built_with_its_resources_16({}); });
 CB_TEST("own_build.a_32_bit_module_with_resources", [] { built_with_its_resources_32({}); });
