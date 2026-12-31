@@ -66,11 +66,9 @@ prototypes::PrototypeMap map_of(const Rows& rows) {
     return out;
 }
 
-Rows rows_of(const prototypes::PrototypeMap& map) {
-    Rows out;
-    out.reserve(map.size());
-    for (const auto& [name, p] : map) out.insert_or_assign(name, row_of(p));
-    return out;
+// One row at a time, so that they are never all held as values.
+void tell_rows(const prototypes::PrototypeMap& map, const Store::RowTold& tell) {
+    for (const auto& [name, p] : map) tell(name, row_of(p));
 }
 
 std::string text_cell(const Value& list, std::size_t at) {
@@ -209,13 +207,13 @@ const prototypes::PrototypeTable& prototypes_of(knowledge::Knowledge& kb) {
             if (!read) read = prototypes::read_headers(folders);
             return *read;
         };
-        store.ensure_made({"win32", "prototype"}, stamp, [&] { return rows_of(headers().w32); }, "the headers", Origin::Derived);
-        store.ensure_made({"win16", "prototype"}, stamp, [&] { return rows_of(headers().w16); }, "the headers", Origin::Derived);
+        store.ensure_told({"win32", "prototype"}, stamp, [&](const Store::RowTold& tell) { tell_rows(headers().w32, tell); }, "the headers", Origin::Derived);
+        store.ensure_told({"win16", "prototype"}, stamp, [&](const Store::RowTold& tell) { tell_rows(headers().w16, tell); }, "the headers", Origin::Derived);
         store.ensure_made({"windows", "prototype.spelling"}, stamp, [&] { return spellings(headers()); }, "the headers", Origin::Derived);
         // (the Windows SDK's declarations, for 64-bit modules, kept apart: read only when the SDK changes, and never with the period headers)
         if (!folders.w64.empty())
-            store.ensure_made({"win64", "prototype"}, prototypes::stamp64(folders), [&] { return rows_of(prototypes::read_headers64(folders)); }, "the Windows SDK",
-                              Origin::Derived);
+            store.ensure_told({"win64", "prototype"}, prototypes::stamp64(folders),
+                              [&](const Store::RowTold& tell) { tell_rows(prototypes::read_headers64(folders), tell); }, "the Windows SDK", Origin::Derived);
         return std::make_shared<prototypes::PrototypeTable>(std::make_unique<const KeptPrototypes>(store, !folders.w64.empty()));
     });
     return *static_cast<const prototypes::PrototypeTable*>(made.get());

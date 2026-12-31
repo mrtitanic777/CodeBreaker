@@ -145,6 +145,12 @@ struct KnowledgeBase::Impl {
         return result;
     }
 
+    // The hash of one piece. (Not by way of its kind's: a kind has thousands, and few of them are asked for.)
+    std::optional<std::string> hash_of(std::string_view platform, std::string_view kind, std::string_view key) {
+        const auto rows = database.query("SELECT hash FROM knowledge WHERE platform=? AND kind=? AND key=?", {text_param(platform), text_param(kind), text_param(key)});
+        return rows.empty() ? std::nullopt : std::optional(cell_text(rows[0][0]));
+    }
+
     // The hashes of a kind, read again when another connection wrote the file since.
     std::map<std::string, std::string, std::less<>>& hashes_of(std::string_view platform, std::string_view kind) {
         const auto version = database.query("PRAGMA data_version");
@@ -277,11 +283,8 @@ void KnowledgeBase::set_stamp(std::string_view platform, std::string_view kind, 
 
 std::optional<std::string> KnowledgeBase::digest(std::string_view platform, std::string_view kind, std::optional<std::string_view> key) {
     const std::lock_guard lock(impl_->mutex);
+    if (key) return impl_->hash_of(platform, kind, *key);
     const auto& h = impl_->hashes_of(platform, kind);
-    if (key) {
-        const auto it = h.find(*key);
-        return it == h.end() ? std::nullopt : std::optional(it->second);
-    }
     if (h.empty()) return std::nullopt;
     // keys in byte order (a std::map is): one SHA-1 over every "key NUL hash NL"
     std::string text;

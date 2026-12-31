@@ -128,6 +128,8 @@ public:
     }
     // The same without reading the rows: for a kind of thousands that is asked for a piece at a time (get).
     void ensure_made(const KindId& kind, std::string_view stamp, const std::function<Rows()>& make, std::string_view source, Origin origin);
+    // The same for a kind whose rows would take much memory together: `make` tells them one at a time, each key once, and none is kept as a value.
+    void ensure_told(const KindId& kind, std::string_view stamp, const std::function<void(const RowTold& tell)>& make, std::string_view source, Origin origin);
     void forget_ensured(const KindId& kind) override;
     // What is made of this kind (ensure) is kept apart from what other programs over the same file make of it from something else, by
     // `made_from`: neither replaces the other's while it works. Asked for by the kind's own name, here as before; a row given or learned

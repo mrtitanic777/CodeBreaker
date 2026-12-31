@@ -505,12 +505,17 @@ Rows Store::ensure(const KindId& kind, std::string_view stamp, const std::functi
 }
 
 void Store::ensure_made(const KindId& kind, std::string_view stamp, const std::function<Rows()>& make, std::string_view source, Origin origin) {
+    ensure_told(kind, stamp, [&](const RowTold& tell) {
+        for (const Rows made = make(); const auto& [key, value] : made) tell(key, value);
+    }, source, origin);
+}
+
+void Store::ensure_told(const KindId& kind, std::string_view stamp, const std::function<void(const RowTold& tell)>& make, std::string_view source, Origin origin) {
     std::lock_guard lock(mutex_);   // (one thread makes a kind; the others find it made)
     if (stamp_of(kind.platform, kind.kind) == std::optional<std::string>(std::string(stamp))) return;
-    const Rows made = make();
     Writing writing;
     const std::string in = made_kind(kind.platform, kind.kind);
-    for (const auto& [key, value] : made) writing.add(kind.platform, in, key, value, source, origin);
+    make([&](std::string_view key, const Value& value) { writing.add(kind.platform, in, key, value, source, origin); });
     const auto values = writing.values();
     db_->done(calls().replace(db_->handle, kind.platform.c_str(), in.c_str(), std::string(stamp).c_str(), std::string(source).c_str(), values.data(),
                               values.size()));
