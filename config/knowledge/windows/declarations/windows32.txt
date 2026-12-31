@@ -11338,6 +11338,26 @@ F	NetFileClose2	DWORD	stdcall	APIENTRY	svrapi.h	svrapi.dll		const char *	pszServ
 F	NetFileEnum	DWORD	stdcall	APIENTRY	svrapi.h	svrapi.dll		const char *	pszServer	const char *	pszBasePath	short	sLevel	char *	pbBuffer	unsigned short	cbBuffer	unsigned short *	pcEntriesRead	unsigned short *	pcTotalAvail
 F	NetServerGetInfo	DWORD	stdcall	APIENTRY	svrapi.h	svrapi.dll		const char *	pszServer	short	sLevel	char *	pbBuffer	unsigned short	cbBuffer	unsigned short *	pcbTotalAvail
 F	NetSecurityGetInfo	DWORD	stdcall	APIENTRY	svrapi.h	svrapi.dll		const char *	pszServer	short	sLevel	char *	pbBuffer	unsigned short	cbBuffer	unsigned short *	pcbTotalAvail
+F	DCIOpenProvider	HDC	stdcall	WINAPI	dciman.h	dciman32.dll	
+F	DCICloseProvider	void	stdcall	WINAPI	dciman.h	dciman32.dll		HDC	hdc
+F	DCICreatePrimary	int	stdcall	WINAPI	dciman.h	dciman32.dll		HDC	hdc	LPDCISURFACEINFO *	lplpSurface
+F	DCICreateOffscreen	int	stdcall	WINAPI	dciman.h	dciman32.dll		HDC	hdc	DWORD	dwCompression	DWORD	dwRedMask	DWORD	dwGreenMask	DWORD	dwBlueMask	DWORD	dwWidth	DWORD	dwHeight	DWORD	dwDCICaps	DWORD	dwBitCount	LPDCIOFFSCREEN *	lplpSurface
+F	DCICreateOverlay	int	stdcall	WINAPI	dciman.h	dciman32.dll		HDC	hdc	LPVOID	lpOffscreenSurf	LPDCIOVERLAY *	lplpSurface
+F	DCIEnum	int	stdcall	WINAPI	dciman.h	dciman32.dll		HDC	hdc	LPRECT	lprDst	LPRECT	lprSrc	LPVOID	lpFnCallback	LPVOID	lpContext
+F	DCISetSrcDestClip	DCIRVAL	stdcall	WINAPI	dciman.h	dciman32.dll		LPDCIOFFSCREEN	pdci	LPRECT	srcrc	LPRECT	destrc	LPRGNDATA	prd
+F	WinWatchOpen	HWINWATCH	stdcall	WINAPI	dciman.h	dciman32.dll		HWND	hwnd
+F	WinWatchClose	void	stdcall	WINAPI	dciman.h	dciman32.dll		HWINWATCH	hWW
+F	WinWatchGetClipList	UINT	stdcall	WINAPI	dciman.h	dciman32.dll		HWINWATCH	hWW	LPRECT	prc	UINT	size	LPRGNDATA	prd
+F	WinWatchDidStatusChange	BOOL	stdcall	WINAPI	dciman.h	dciman32.dll		HWINWATCH	hWW
+F	GetWindowRegionData	DWORD	stdcall	WINAPI	dciman.h	dciman32.dll		HWND	hwnd	DWORD	size	LPRGNDATA	prd
+F	GetDCRegionData	DWORD	stdcall	WINAPI	dciman.h	dciman32.dll		HDC	hdc	DWORD	size	LPRGNDATA	prd
+F	WinWatchNotify	BOOL	stdcall	WINAPI	dciman.h	dciman32.dll		HWINWATCH	hWW	WINWATCHNOTIFYPROC	NotifyCallback	LPARAM	NotifyParam
+F	DCIEndAccess	void	stdcall	WINAPI	dciman.h	dciman32.dll		LPDCISURFACEINFO	pdci
+F	DCIBeginAccess	DCIRVAL	stdcall	WINAPI	dciman.h	dciman32.dll		LPDCISURFACEINFO	pdci	int	x	int	y	int	dx	int	dy
+F	DCIDestroy	void	stdcall	WINAPI	dciman.h	dciman32.dll		LPDCISURFACEINFO	pdci
+F	DCIDraw	DCIRVAL	stdcall	WINAPI	dciman.h	dciman32.dll		LPDCIOFFSCREEN	pdci
+F	DCISetClipList	DCIRVAL	stdcall	WINAPI	dciman.h	dciman32.dll		LPDCIOFFSCREEN	pdci	LPRGNDATA	prd
+F	DCISetDestination	DCIRVAL	stdcall	WINAPI	dciman.h	dciman32.dll		LPDCIOFFSCREEN	pdci	LPRECT	dst	LPRECT	src
 W	CONTROLTRACE_ID	8	evntrace.h
 W	DWORD64	8	imagehlp.h
 W	GLclampd	8	gl.h
@@ -79089,4 +79109,4 @@ C	REASON_SERVICEHANG	196613	winreg.h
 C	REASON_UNSTABLE	327686	winreg.h
 C	REASON_SWHWRECONF	196612	winreg.h
 C	REASON_OTHER	0	winreg.h
-end	79091	61389c92ca704bf7116aba10a09e8ee6ab09d000bd0948329226dedcf252dbac
+end	79111	2b2822a178979c8901a7412718e308ca8cbe1bb4eddc176fa12987c99e945d9c
