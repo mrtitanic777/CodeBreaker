@@ -9,6 +9,7 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
+#include "usual_build.hpp"
 
 using namespace cb;
 using namespace cb::build::functions;
@@ -308,6 +309,7 @@ CB_TEST("build.functions.prototype_and_stand_in", [] {
 });
 
 CB_TEST("build.functions.options_a_text_asks_for", [] {
+    cb::testing::needs_open_watcoms_tools();
     const std::vector<std::string> base = {"-zq", "-3"};
     CB_CHECK(adjust_flags(base, "int f(void) { return 1; }") == base);
     const auto exported = adjust_flags(base, "int __export f(void) { }");
@@ -714,6 +716,7 @@ Tools16 tools16(Kit& k) {
 }  // namespace
 
 CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
+    cb::testing::needs_open_watcoms_tools();
     Kit k;
     k.flag("map.txt");
     fs::write_text(k.dir.path() / "map.txt",
@@ -850,6 +853,7 @@ CB_TEST("build.functions.build16_drops_the_largest_functions_of_a_segment_over_6
 });
 
 CB_TEST("build.functions.build32_exports_what_it_built_and_jumps_to_the_original_for_what_it_lacks", [] {
+    cb::testing::needs_open_watcoms_tools();
     Kit k;
     k.flag("undefined.txt");
     FunctionBuilder builder({});

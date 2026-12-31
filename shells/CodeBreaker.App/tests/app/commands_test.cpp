@@ -123,13 +123,7 @@ CB_TEST("app.commands.catalog_lists_every_command", [] {
                               "port",
                               "port-check",
                               "update",
-                              "version",
-                              "cl",
-                              "link",
-                              "lib",
-                              "implib",
-                              "ml",
-                              "rc"};
+                              "version"};
     std::set<std::string> have;
     for (const CommandDoc& d : command_docs()) {
         CB_CHECK(have.insert(std::string(d.name)).second); // no name twice

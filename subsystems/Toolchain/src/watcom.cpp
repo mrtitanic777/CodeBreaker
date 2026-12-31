@@ -22,7 +22,7 @@ bool is_of_ours(std::string_view name) { return std::ranges::find(kReplaced, nam
 }  // namespace
 
 bool is_replaced() {
-    static const bool is = env::flag("CB_OWN_FRONT");
+    static const bool is = env::flag("CB_OWN_FRONT", true);
     return is;
 }
 

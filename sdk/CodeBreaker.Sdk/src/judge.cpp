@@ -107,7 +107,7 @@ cb_status judge_binary(std::string_view call, cb_binary& b, const cb_judge_optio
     if (!judging.judged)
         return fail(judging.lane.empty() ? CB_ERROR_UNSUPPORTED : CB_ERROR_NOT_FOUND, call,
                     judging.lane.empty() ? std::format("{}: {}", b.path, judging.why_not)
-                                         : std::format("{}: {} (the {} lane; for win32, set CB_OPENWATCOM to the OpenWatcom folder)", b.path,
+                                         : std::format("{}: {} (the {} lane; with CB_OWN_FRONT=0, set CB_OPENWATCOM to the OpenWatcom folder)", b.path,
                                                        judging.why_not, judging.lane));
     b.judged = judged_of(std::move(judging));
     return CB_OK;
