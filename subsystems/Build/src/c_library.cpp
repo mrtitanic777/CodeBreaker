@@ -70,8 +70,8 @@ constexpr std::string_view kAddress = "__imp_";
 // They are no places in the program but numbers, which C cannot name.
 constexpr std::pair<std::string_view, std::uint32_t> kNumbers[] = {{"__except_list", 0}, {"__tls_array", 0x2C}};
 
-// In 16 bits: how far apart the segments of 64 KB of a huge object are, and what the linker adds to a floating instruction, by which Microsoft's library puts an
-// emulator in its place. Ours has none: nothing is added, and the processor runs the instruction.
+// In 16 bits: how far apart the segments of 64 KB of a huge object are, and what the linker adds to a floating instruction. In Windows that is
+// nothing: the processor runs the instruction, or WIN87EM.DLL takes its place. For DOS the library's emulator.asm has other numbers, and it comes before these.
 struct Number16 {
     std::string_view name;
     std::uint16_t value;
@@ -437,7 +437,7 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
             if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) wanted.insert(add(std::string(name), other, is_16 ? second_name16(name, other) : second_name(name, other)));
         if (is_16) {
             for (const auto& [name, value] : kNumbers16)
-                if (wanted.contains(std::string(name)) && !named.contains(std::string(name)) && !(is_windows16(target.system) && name.starts_with("__AH")))    // (KERNEL has these)
+                if (wanted.contains(std::string(name)) && !source_of.contains(name) && !named.contains(std::string(name)) && !(is_windows16(target.system) && name.starts_with("__AH")))    // (KERNEL has these)
                     add(std::string(name), {}, number16(name, value));
             if (const std::string name(kFloatingOfWindows); is_windows16(target.system) && wanted.contains(name) && !named.contains(name)) add(name, {}, floating_of_windows());
             if (std::set<std::string> routines = long_routines_among(wanted); std::erase_if(routines, [&](const std::string& name) { return named.contains(name) || source_of.contains(name); }), !routines.empty()) {

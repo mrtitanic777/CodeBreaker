@@ -306,7 +306,6 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 
 | | Microsoft's 1.52c | Ours |
 |---|---|---|
-| Computing without a coprocessor, DOS | an emulator in the library | ends with `R6002` |
 | A number that is too large, or a division by 0 | ends the program | goes on with infinity |
 | `exp`, `sinh`, `cosh`, `pow` of infinity | the largest number, `ERANGE` | infinity |
 | `tan` of the double nearest to half of pi | -infinity | 1.63312e+016 |
@@ -320,14 +319,14 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 | `_fcloseall` | closes `stdaux` and `stdprn` too | leaves them open |
 | `qsort` | an order of its own among equal members | that of 2.0 |
 | `_findfirst` and its kin | not there | there |
-| `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor | neither comes by itself, only by `raise` |
+| `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor or its emulator | neither comes by itself, only by `raise` |
 | `sprintf` in a DLL of the small or medium model | takes the arguments from the wrong segment | right |
 | `system` in Windows | not there | -1; `system(0)` is 0 |
 | `_spawn...`, `_exec...`, `_cprintf`, `_cscanf` and `_cgets` in Windows | not there | not there |
 | `_exec...` | the new program's `argv[0]` is the path as the caller wrote it; in the large model it ended our test program with `R6005`, not enough memory | `argv[0]` is the whole path, as DOS gives it; all of the caller's memory is free for it |
 | `_mktemp` | tries 0, then the letters | the letters |
 
-A program that does not compute with floating point needs no coprocessor. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
+A program that does not compute with floating point needs no coprocessor. A program for DOS that does brings an emulator of the 80287, some 6.5 KB, which computes where there is none, or where the environment has `NO87=text` (the text is shown). `+ - * /`, `fsqrt`, `fprem` and the conversions give the same bits as a processor, with 24, 53 and 64 bits and every way of rounding. `fptan`, `fpatan`, `fyl2x`, `fyl2xp1` and `f2xm1` are right to 4 units of the last of 64 bits. It takes about twice as many instructions as Microsoft's to add, as many for a product or a root, and six times as many for `sin`. In `_asm`, the forms that do not wait (`fninit`, `fnstsw` and their kin) are not marked, by neither compiler, and so not emulated. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
 
 Numbers of 64 bits are not known in 16 bits, as with 1.52c: `printf` writes the letters of `%I64d` and takes no argument for it. `scanf` takes a capital letter as the small one there: `%D` as `%d`, `%I` as `%i`.
 
