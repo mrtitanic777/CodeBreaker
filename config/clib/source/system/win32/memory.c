@@ -1,4 +1,4 @@
-/* _sys_allocate _sys_resize _sys_release _sys_size_of _sys_check_heap _sys_shrink_heap: the heap, one of Windows' own */
+/* _sys_allocate _sys_resize _sys_release _sys_size_of _sys_check_heap _sys_shrink_heap _win32_end_heap: the heap, one of Windows' own */
 #include "win32.h"
 
 API HANDLE SYSTEM HeapCreate(DWORD options, DWORD first, DWORD most);
@@ -8,6 +8,7 @@ API BOOL SYSTEM HeapFree(HANDLE heap, DWORD options, void *block);
 API DWORD SYSTEM HeapSize(HANDLE heap, DWORD options, const void *block);
 API BOOL SYSTEM HeapValidate(HANDLE heap, DWORD options, const void *block);
 API DWORD SYSTEM HeapCompact(HANDLE heap, DWORD options);
+API BOOL SYSTEM HeapDestroy(HANDLE heap);
 
 #define ZEROED 0x08                     /* HEAP_ZERO_MEMORY */
 #define IN_PLACE 0x10                   /* HEAP_REALLOC_IN_PLACE_ONLY */
@@ -33,4 +34,9 @@ int __cdecl _sys_check_heap(void) { return heap == 0 ? 1 : HeapValidate(heap, 0,
 
 void __cdecl _sys_shrink_heap(void) {
     if (heap != 0) HeapCompact(heap, 0);
+}
+
+void __cdecl _win32_end_heap(void) {
+    if (heap != 0) HeapDestroy(heap);
+    heap = 0;
 }
