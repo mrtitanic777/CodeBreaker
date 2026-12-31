@@ -101,7 +101,7 @@ Set them the same way in the runs you compare.
 | `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
-| `CB_OWN_FRONT` | flag | Module builds: WinCompiler compiles the functions' C, with its resource compiler, assembler and library routines (on by default; 0 builds with Open Watcom's tools; docs/development/own-compiler.md) |
+| `CB_OWN_FRONT` | flag | Module builds and codebreaker compile: WinCompiler compiles the C, with its resource compiler, assembler and routines (on by default; 0: Open Watcom's tools; docs/development/own-compiler.md) |
 | `CB_OWN_FRONT_VC` | text | WinCompiler: the version of Visual C++ 32-bit code is made for: 11, 20 (the default), 21 or 40 |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
@@ -435,6 +435,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_REACH_PROOF` | text | Reach command proof run: module;args... (opt-in) *(tests)* |
 | `CB_REACH_PROOF_KEEP` | path | Reach proof: keep the work in this folder *(tests)* |
 | `CB_READABLE_PROOF` | text | Readable-source proof: a function text file and an out file, separated by ; (opt-in) *(tests)* |
+| `CB_RECORD_RESULTS` | text | Tests: record what programs without a record give (testdata/compiler_results.txt); the folders of Visual C++ 1.52c and 2.0, with ; between *(tests)* |
 | `CB_REGOLD` | flag | Tests: rewrite a text golden from the actual output (review the diff) *(tests)* |
 | `CB_REQUIRE_INPUTS` | text | Tests: comma-separated phrases of a skip reason ("a JDK"): a test skipped for one fails (what continuous integration provides) *(tests)* |
 | `CB_SCALA_OUT` | path | Scala tests: write the corpus output to this folder *(tests)* |
@@ -448,6 +449,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_TEST_CRASH_DUMP_FOLDER` | path | Tests: the folder in which the test of crash dumps, run again for it, crashes *(tests)* |
 | `CB_TEST_CRASH_TRACE` | flag | Tests: on a crash, write where it was (the test that uses the stack up ends the run then) *(tests)* |
 | `CB_TEST_ENV_VAR` | text | Environment tests: a variable they set and read back (never set outside a test) *(tests)* |
+| `CB_TEST_OLD_READER` | flag | Tests: also compare our code generators behind Open Watcom's reader of C with Microsoft's compilers *(tests)* |
 | `CB_TEST_OPT_IN_PROBE` | text | Tests of the opt-in rule: a variable they set and unset *(tests)* |
 | `CB_TEST_STRICT` | flag | Tests: a test skipped for want of something it needs fails (cb_tests --strict) *(tests)* |
 | `CB_TEST_XEX` | path | LZX test: a real XEX file to decompress *(tests)* |

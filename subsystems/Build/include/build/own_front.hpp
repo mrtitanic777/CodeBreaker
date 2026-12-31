@@ -39,6 +39,10 @@ std::vector<std::string> switches(Processor target, std::span<const std::string>
 ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
                    const std::map<std::string, std::string>& environment);
 
+// The same for a program by itself (`codebreaker compile`): also where the module builds use another compiler, and with the headers that CodeBreaker
+// brings, its C library's and those of Windows, where `folder` and the folders of INCLUDE have not the one asked for.
+ToolOutcome compile_alone(Processor target, std::span<const std::string> wcc, const std::filesystem::path& folder);
+
 // One compile with cl's own switches, as they are: also where the module builds use another compiler.
 ToolOutcome compile_as_cl(Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
                          const std::map<std::string, std::string>& environment = {});

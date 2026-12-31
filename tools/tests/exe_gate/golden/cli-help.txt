@@ -36,9 +36,18 @@ Also:
     disassemble FILE                CodeBreaker's disassembler: any program or ROM, for any processor (`disassemble
                                     --list`)
     assemble SOURCE --cpu NAME      CodeBreaker's assembler: source for any processor to its bytes (`assemble --list`)
-    compile SOURCE.c                CodeBreaker's compiler: C to an object, in this program (OpenWatcom's wcc /
-                                    wcc386)
-    link <linker arguments>         CodeBreaker's linker: objects to a program, in this program (OpenWatcom's wlink)
+    compile SOURCE.c                CodeBreaker's own C compiler: C to an object, called as OpenWatcom's wcc / wcc386
+    link                            CodeBreaker's linker: objects to a program, called as Microsoft's LINK or as
+                                    OpenWatcom's wlink
+    cl                              CodeBreaker's own C and C++ compiler, called as Microsoft's cl: for makefiles
+    lib                             CodeBreaker's librarian: objects to a library, called as Microsoft's LIB
+    implib                          import library of 16-bit DLLs, called as Microsoft's IMPLIB
+    ml /c ARGUMENTS                 CodeBreaker's assembler for the language of MASM 6: a source to an object, called
+                                    as Microsoft's ML
+    nmake                           work through a makefile, called as Microsoft's NMAKE; its cl, link, lib, ml and rc
+                                    are CodeBreaker's own
+    rc                              CodeBreaker's resource compiler: a script to a .res file, or into a 16-bit
+                                    program, called as Microsoft's RC
     translate conform               the translator's conformance suite: each program of the corpus (one per language
                                     construct, frozen as L2 with its reference output) through each back end of the
                                     registry, built with the target's own toolchain, run and compared; a matrix of

@@ -44,6 +44,12 @@ RandomFunctions random_functions(std::uint32_t seed, Level level);
 Verdict difference_32(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep = {}, const std::filesystem::path& microsoft = {},
                       MadeBy ours = MadeBy::Own);
 
+// The same beside the results that are recorded (difference_recorded in compiler_run.hpp): of each call what it gives, and one number for the memory it leaves.
+Verdict difference_recorded_32(const RandomFunctions& program, std::string_view switches, RecordedResults& right, MadeBy ours = MadeBy::OwnFront);
+
+// The same without a record: ours beside ours without optimization (/Od), and beside what `pc` makes, the cl.exe of this PC's own compiler for 32 bits, when it is given.
+Verdict difference_alone_32(const RandomFunctions& program, std::string_view switches, const std::filesystem::path& pc = {}, const std::filesystem::path& keep = {}, MadeBy ours = MadeBy::OwnFront);
+
 // A program with `unsigned results[calls]` and `void start(void)` compiled by one of them, run, and its results.
 struct RunResult32 {
     std::vector<std::uint32_t> results;

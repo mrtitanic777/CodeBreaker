@@ -36,7 +36,7 @@ CB_TEST("compiler_compare.the_first_line_names_the_switches", [] {
     CB_CHECK((compare::switches_of("int a;\n", "/Od") == V{"/Od"}));
 });
 
-// (Open Watcom's generator, which takes what ours does not, passes _fastcall's arguments in other registers)
+// (Open Watcom's generator, which takes what ours does not, passes _fastcall's arguments in other registers) It goes with OpenWatcom's compilers.
 CB_TEST("compiler_compare.fastcall_is_refused_where_our_generator_does_not_take_the_function", [] {
     const cb::fs::ScopedTempDir folder("cbfast");
     cb::fs::write_text(folder.path() / "own.c", "extern float x; int _near _fastcall f(int a) { x = x * 2; return a; }\n");
@@ -54,7 +54,7 @@ namespace {
 std::string our_code(const char* source, std::string_view switches) {
     const cb::fs::ScopedTempDir folder("cbcode");
     cb::fs::write_text(folder.path() / "a.c", source);
-    const compare::Compiled made = compare::compile_ours(folder.path(), "a.c", switches);
+    const compare::Compiled made = compare::compile_ours(folder.path(), "a.c", switches, {.own_front = true});
     CB_CHECK_EQ(made.refused, std::string());
     CB_CHECK_EQ(made.functions.size(), std::size_t{1});
     return made.functions.empty() ? std::string() : compare::code_text(made.functions.begin()->second);
@@ -86,15 +86,18 @@ CB_TEST("compiler_compare.a_record_in_the_frame_is_copied_from_ss_in_a_modules_c
 namespace {
 
 // Every function the lane's list of agreements names (file, switches, function: tabs between) is still Microsoft's, byte for byte. A change that makes
-// more of them so adds them there (cb_compiler_compare <folder> --agree).
+// more of them so adds them there (cb_compiler_compare <folder> --agree --front). With Open Watcom's reader in front, those of agreed.own_front.txt (agreed.vc20.own_front.txt ...) are not asked.
 void agreements_hold(const std::filesystem::path& folder, const compare::Lane& lane) {
+    const std::string only_ours = lane.own_front ? std::string() : cb::fs::read_text(folder / cb::text::replace_all(lane.agreed_file(), ".txt", ".own_front.txt"));
+    std::set<std::string_view> not_asked;
+    for (const std::string_view line : cb::text::lines(only_ours)) not_asked.insert(line);
     std::set<std::string> same;
     for (const compare::Row& r : compare::compare_folder(folder, 4, lane))
         if (r.same) same.insert(compare::agreement_line(r));
     std::size_t agreed = 0;
     const std::string list = cb::fs::read_text(folder / lane.agreed_file());
     for (const std::string_view line : cb::text::lines(list)) {
-        if (line.empty()) continue;
+        if (line.empty() || not_asked.contains(line)) continue;
         ++agreed;
         if (!same.contains(std::string(line))) std::cout << "  no longer Microsoft's: " << line << "\n";
         CB_CHECK(same.contains(std::string(line)));
@@ -105,10 +108,17 @@ void agreements_hold(const std::filesystem::path& folder, const compare::Lane& l
 }  // namespace
 
 CB_TEST("compiler_compare.what_agreed_with_microsoft_c_8_still_does", [] {
-    agreements_hold(cb::testing::data_path("build/testdata/compiler16"), {});
+    agreements_hold(cb::testing::data_path("build/testdata/compiler16"), {.own_front = true});
 });
 
 CB_TEST("compiler_compare.what_agreed_with_the_32_bit_compilers_still_does", [] {
+    for (const char* record : {"vc20", "vc40"}) agreements_hold(cb::testing::data_path("build/testdata/compiler32"), {compare::Lane::Bits::ThirtyTwo, record, true});
+});
+
+// (as long as the module builds can use it: CB_OWN_FRONT=0 with CB_WINCOMPILER=1)
+CB_TEST("compiler_compare.what_agreed_behind_open_watcoms_reader_still_does", [] {
+    (void)cb::testing::opt_in("CB_TEST_OLD_READER", "1, for our generators behind Open Watcom's reader of C");
+    agreements_hold(cb::testing::data_path("build/testdata/compiler16"), {});
     for (const char* record : {"vc20", "vc40"}) agreements_hold(cb::testing::data_path("build/testdata/compiler32"), {compare::Lane::Bits::ThirtyTwo, record});
 });
 

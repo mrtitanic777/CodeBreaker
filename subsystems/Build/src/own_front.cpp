@@ -5,6 +5,7 @@
 #include <set>
 #include <utility>
 
+#include "build/own_tools.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
@@ -121,9 +122,11 @@ std::vector<std::string> switches(Processor target, std::span<const std::string>
     return out;
 }
 
-ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
-                   const std::map<std::string, std::string>& environment) {
-    const Processor target = target_of(compiler).value();
+namespace {
+
+// `run`: the compile itself, with cl's arguments.
+template <class Run>
+ToolOutcome compile_with(Processor target, std::span<const std::string> wcc, Run run_it) {
     std::vector<std::string> arguments;
     try {
         arguments = switches(target, wcc);
@@ -134,8 +137,35 @@ ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::
         refused.out = std::string("Command line error D2021 : ") + e.what();
         return refused;
     }
-    ToolOutcome run = compile_as_cl(target, arguments, folder, environment);
+    ToolOutcome run = run_it(arguments);
     if (run.out.find("D4002") != std::string::npos) run.exit_code = 2;   // (a switch it passed over: the code is not what was asked for)
+    return run;
+}
+
+}  // namespace
+
+ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,
+                   const std::map<std::string, std::string>& environment) {
+    const Processor target = target_of(compiler).value();
+    return compile_with(target, wcc, [&](const std::vector<std::string>& arguments) { return compile_as_cl(target, arguments, folder, environment); });
+}
+
+ToolOutcome compile_alone(Processor target, std::span<const std::string> wcc, const std::filesystem::path& folder) {
+    std::map<std::string, std::string> variables = own_tools::variables();
+    std::erase_if(variables, [](const auto& v) { return v.first != "INCLUDE"; });   // (CL holds switches of cl's, not of wcc's)
+    ToolOutcome run = compile_with(target, wcc, [&](const std::vector<std::string>& arguments) {
+        return own_tools::run(own_tools::Tool::Compiler, target, arguments, folder, variables);
+    });
+    // (cl names each file that it compiles, wcc with -zq does not)
+    if (std::ranges::find(wcc, "-zq") != wcc.end()) {
+        std::string rest;
+        for (const std::string_view line : text::lines(run.out)) {
+            const std::filesystem::path said = fs::from_text(text::rtrim(line)).filename();
+            const auto is_name = [&](const std::string& s) { return !s.starts_with('-') && fs::from_text(s).filename() == said; };
+            if (!std::ranges::any_of(wcc, is_name)) rest += std::string(line) + "\n";
+        }
+        run.out = rest;
+    }
     return run;
 }
 

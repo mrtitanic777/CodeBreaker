@@ -188,6 +188,8 @@ loops.c	/O1 /Gz	greatest_divisor
 loops.c	/O1 /Gz	length_of
 loops.c	/O1 /Gz	until_found
 loops.c	/O2 /Gz	sum_to
+loops.c	/O2 /Gz	clear_table
+loops.c	/O2 /Gz	fill_array
 loops.c	/O2 /Gz	call_down
 loops.c	/O2 /Gz	length_of
 loops.c	/O2 /Gz	until_found
@@ -363,6 +365,7 @@ records.c	/O1 /Gz	swap_two
 records.c	/O1 /Gz	local_array
 records.c	/O1 /Gz	next_call
 records.c	/O2 /Gz	point_clear
+records.c	/O2 /Gz	large_copy
 records.c	/O2 /Gz	point_by_value
 records.c	/O2 /Gz	mixed_kind
 records.c	/O2 /Gz	mixed_size
@@ -385,6 +388,8 @@ strings.c	/O1 /Gz	bytes_same
 strings.c	/O1 /Gz	pass_text
 strings.c	/O1 /Gz	first_letter
 strings.c	/O1 /Gz	local_text
+strings.c	/O2 /Gz	bytes_copy_16
+strings.c	/O2 /Gz	numbers_clear
 strings.c	/O2 /Gz	pass_text
 strings.c	/O2 /Gz	first_letter
 switches.c	/O1 /Gz	switch_two
@@ -497,6 +502,7 @@ volatile.c	/O1 /Gz	v4
 volatile.c	/O1 /Gz	v5
 volatile.c	/O1 /Gz	v6
 volatile.c	/O1 /Gz	v7
+volatile.c	/O1 /Gz	v8
 volatile.c	/O1 /Gz	v11
 volatile.c	/O1 /Gz	v12
 volatile.c	/O1 /Gz	v15
@@ -524,6 +530,7 @@ volatile.c	/O2 /Gz	v4
 volatile.c	/O2 /Gz	v5
 volatile.c	/O2 /Gz	v6
 volatile.c	/O2 /Gz	v7
+volatile.c	/O2 /Gz	v8
 volatile.c	/O2 /Gz	v11
 volatile.c	/O2 /Gz	v12
 volatile.c	/O2 /Gz	v13
@@ -554,7 +561,9 @@ wide.c	/O2 /Gz	wide_sub
 wide.c	/O2 /Gz	wide_negate
 wide.c	/O2 /Gz	wide_of
 wide.c	/O2 /Gz	wide_low
+wide.c	/O2 /Gz	wide_is_zero
 wide.c	/O2 /Gz	wide_global
+wide.c	/O2 /Gz	wide_global_set
 wide.c	/O2 /Gz	wide_global_next
 widening.c	/O1 /Gz	a1
 widening.c	/O1 /Gz	a2
@@ -599,6 +608,12 @@ widening.c	/O2 /Gz	c8
 widening.c	/O2 /Gz	c9
 widening.c	/O2 /Gz	d1
 windows.c	/O1 /Gz	entry
+windows.c	/O1 /Gz	open_and_close
+windows.c	/O1 /Gz	open_or_fault
+windows.c	/O1 /Gz	close_state
 windows.c	/O1 /Gz	next_number
 windows.c	/O2 /Gz	entry
+windows.c	/O2 /Gz	open_and_close
+windows.c	/O2 /Gz	open_or_fault
+windows.c	/O2 /Gz	close_state
 windows.c	/O2 /Gz	next_number

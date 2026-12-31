@@ -1,6 +1,12 @@
 #include "build/compare/compiler_run_32.hpp"
 
+#include <array>
+#include <exception>
+#include <format>
+#include <vector>
+
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 
@@ -8,8 +14,13 @@ using namespace cb::build::compare;
 
 namespace {
 
+RecordedResults& recorded() {
+    static RecordedResults right(cb::testing::data_path("build/testdata/compiler_results.txt"));
+    return right;
+}
+
 // Functions f0, f1... of two numbers, each called with twenty pairs: one number for all that each gives, as Visual C++ 2.0's code gives them.
-void gives(const std::string& functions, const std::vector<std::uint32_t>& wanted, MadeBy maker = MadeBy::Own) {
+void gives(const std::string& functions, const std::vector<std::uint32_t>& wanted, MadeBy maker = MadeBy::OwnFront) {
     std::string source = functions + "unsigned results[" + std::to_string(wanted.size()) + "] = {0};\n"
                          "static int kA[5] = {(int)0x80000005, -8, 0, 1, 200}, kB[4] = {0x7FFFFFF0, 1, 4, 200};\n"
                          "void start(void) { int i, j; for (i = 0; i < 5; i++) for (j = 0; j < 4; j++) { int a = kA[i], b = kB[j];\n";
@@ -42,17 +53,29 @@ CB_TEST("build.compare.compiler_run_32.one_generator_for_all_is_obeyed", [] {
     }
 });
 
-// What the code of our 32-bit compiler does is what Open Watcom's own does: every level of C, for size, for speed and as short as it can be.
+// What the code of our 32-bit compiler does is what other compilers' does: every level of C, for size, for speed and as short as it can be.
 CB_TEST("build.compare.compiler_run_32.random_functions", [] {
-    for (int level = 0; level <= static_cast<int>(kLastLevel); ++level)
-        for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) {
-            RandomFunctions program = random_functions(100 + static_cast<std::uint32_t>(level), static_cast<Level>(level));
-            const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
-            CB_CHECK_EQ(said.differs, std::string());
-            // (the generator that takes every function, and what shortens its code)
-            program.all_to_one_generator = true;
-            CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
+    constexpr std::uint32_t kPrograms = 10;   // of each level
+    constexpr std::array<std::string_view, 3> kSwitches{"/O1", "/O2", "/O1 /Oh"};
+    constexpr std::size_t kLevels = static_cast<std::size_t>(kLastLevel) + 1, kAll = kLevels * kPrograms * kSwitches.size();
+    std::vector<Verdict> said(2 * kAll);
+    cb::parallel::ThreadPool pool(4);
+    cb::parallel::parallel_for(pool, said.size(), [&](std::size_t i) {
+        const std::size_t level = i / (2 * kPrograms * kSwitches.size()), seed = i / (2 * kSwitches.size()) % kPrograms;
+        RandomFunctions program = random_functions(static_cast<std::uint32_t>(100 + level + 1000 * seed), static_cast<Level>(level));
+        program.all_to_one_generator = i % 2 != 0;   // (the generator that takes every function, and what shortens its code)
+        try {
+            said[i] = difference_recorded_32(program, kSwitches[i / 2 % kSwitches.size()], recorded());
+        } catch (const std::exception& e) {
+            said[i].differs = e.what();
         }
+    });
+    std::size_t judged = 0;
+    for (std::size_t i = 0; i < said.size(); ++i) {
+        CB_CHECK_EQ(said[i].differs.empty() ? std::string() : std::format("program {}: {}", i, said[i].differs), std::string());
+        judged += said[i].not_judged.empty();
+    }
+    CB_CHECK(judged >= said.size() * 9 / 10);
 });
 
 // An unsigned number divided by a variable that is known to be a power of two. (Open Watcom's generator shifted its sign in.)
@@ -70,7 +93,7 @@ CB_TEST("build.compare.compiler_run_32.unsigned_divided", [] {
         made.parameters = 1;
         for (const std::uint32_t a : {0x80000010U, 0xFFFFFFF1U, 100U}) program.calls.push_back({f, {a}});
     }
-    for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
+    for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) CB_CHECK_EQ(difference_recorded_32(program, switches, recorded()).differs, std::string());
 });
 
 // More values at a time than there are registers, changed in a loop and across a call: some are kept on the stack, and loaded only when no register has them.
@@ -94,7 +117,7 @@ CB_TEST("build.compare.compiler_run_32.more_values_than_registers", [] {
     }
     for (int f = 1; f <= 2; ++f)
         for (const std::uint32_t a : {0U, 7U, 0xFFFFFFF0U}) program.calls.push_back({f, {a, 5, a ^ 0x2BU, 0x1234}});
-    for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) CB_CHECK_EQ(difference_32(program, switches, MadeBy::OpenWatcom).differs, std::string());
+    for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) CB_CHECK_EQ(difference_recorded_32(program, switches, recorded()).differs, std::string());
 });
 
 // A signed char as an unsigned short, and that as an int: the upper half is zeros. (Open Watcom's generator made one conversion of the two, with the
@@ -122,7 +145,7 @@ CB_TEST("build.compare.compiler_run_32.conversions_joined", [] {
         for (int f = 2; f <= 5; ++f) program.calls.push_back({f, {kAt, 1000}});
     }
     for (const std::string_view switches : {"/O1", "/O2", "/O1 /Oh"}) {
-        const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
+        const Verdict said = difference_recorded_32(program, switches, recorded());
         CB_CHECK_EQ(said.differs, std::string());
         CB_CHECK_EQ(said.not_judged, std::string());
     }
@@ -154,7 +177,7 @@ CB_TEST("build.compare.compiler_run_32.every_function", [] {
         for (const std::uint32_t k : {0U, 1U, 5U, 0xFFFFFFFDU, 1000U}) program.calls.push_back({f, {f == 7 ? k : kAt, f == 7 ? k + 77 : k}});
     }
     for (const std::string_view switches : {"/Od", "/O1", "/O2", "/O1 /Oh"}) {
-        const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
+        const Verdict said = difference_recorded_32(program, switches, recorded());
         CB_CHECK_EQ(said.differs, std::string());
         CB_CHECK_EQ(said.not_judged, std::string());
     }
@@ -186,15 +209,43 @@ CB_TEST("build.compare.compiler_run_32.ends_that_are_nearly_the_same", [] {
     for (const bool all_to_one : {false, true}) {
         program.all_to_one_generator = all_to_one;
         for (const std::string_view switches : {"/O1", "/O2", "/Ox", "/O1 /Oh"}) {
-            const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
+            const Verdict said = difference_recorded_32(program, switches, recorded());
             CB_CHECK_EQ(said.differs, std::string());
             CB_CHECK_EQ(said.not_judged, std::string());
         }
     }
 });
 
-// Conventions that Microsoft C has not: arguments and results in registers of their own, `#pragma aux`, __watcall, __pascal, __syscall, _Optlink.
+// Arguments and results in registers of their own, by `#pragma aux`, as the C of a rebuilt module has them.
 CB_TEST("build.compare.compiler_run_32.conventions_of_their_own", [] {
+    RandomFunctions program;
+    program.source =
+        "#pragma aux ab parm [eax] [ebx] value [ecx] modify [eax ebx ecx];\n"
+        "int ab(int a, int b) { return a * 10 + b; }\n"
+        "#pragma aux loop parm [esi] [edi] value [edi] modify exact [edi];\n"
+        "int loop(int a, int b) { int i, s = 0; for (i = 0; i < (a & 7); i++) s += b ^ i; return s; }\n"
+        "#pragma aux narrow parm [eax] [edx] [ecx] value [ebx] modify [eax ebx ecx edx];\n"
+        "int narrow(signed char a, unsigned char b, short c) { return a * 10000 + b * 100 + c; }\n"
+        "#pragma aux eight parm [ecx] [ebx] value [edx eax] modify [eax ebx ecx edx];\n"
+        "__int64 eight(int a, int b) { return ((__int64)a ^ b) - b; }\n"
+        "int f0(int *p, int k) { return ab(k, ab(p[0], k)) + loop(p[1], loop(k, p[2])) - narrow(k, p[1], p[2]) + p[3]; }\n"
+        "int f1(int *p, int k) { union { __int64 q; int i[2]; } a, b; a.q = p[0]; b.i[0] = -7; b.i[1] = k; a.q = eight(a.i[0] + b.i[0], b.i[1] + p[1]) + b.q; return a.i[0] ^ a.i[1]; }\n";
+    for (int f = 0; f <= 1; ++f) {
+        RandomFunctions::Function& made = program.functions.emplace_back();
+        made.name = "f" + std::to_string(f);
+        made.parameters = 2;
+        for (const std::uint32_t k : {5U, 1234567U, 0xFFFFFF83U}) program.calls.push_back({f, {0x20060, k}});
+    }
+    for (const std::string_view switches : {"/O1", "/O2", "/Od", "/O1 /Oh"}) {
+        const Verdict said = difference_recorded_32(program, switches, recorded());
+        CB_CHECK_EQ(said.differs, std::string());
+        CB_CHECK_EQ(said.not_judged, std::string());
+    }
+});
+
+// Conventions that Microsoft C has not: arguments and results in registers of their own, `#pragma aux`, __watcall, __pascal, __syscall, _Optlink.
+// (Our own reader of C has none but `#pragma aux` with whole registers: this one goes with Open Watcom's.)
+CB_TEST("build.compare.compiler_run_32.conventions_of_open_watcoms_reader", [] {
     RandomFunctions program;
     program.source =
         "#pragma aux ab parm [eax] [ebx] value [ecx] modify [eax ebx ecx];\n"
@@ -272,7 +323,7 @@ CB_TEST("build.compare.compiler_run_32.places_of_the_frame_in_registers", [] {
     for (const std::string_view switches : {"/O1 /Oh", "/O1"})
         for (const bool whole : {false, true}) {
             program.all_to_one_generator = whole;
-            const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
+            const Verdict said = difference_recorded_32(program, switches, recorded());
             CB_CHECK_EQ(said.differs, std::string());
             CB_CHECK_EQ(said.not_judged, std::string());
         }
