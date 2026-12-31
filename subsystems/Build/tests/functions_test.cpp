@@ -9,8 +9,6 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "build/x86cc/x86cc.hpp"
-#include "usual_build.hpp"
 
 using namespace cb;
 using namespace cb::build::functions;
@@ -154,7 +152,6 @@ struct Kit {
     fs::ScopedTempDir dir{"cbfn"};
     stdfs::path cc, wlink, wasm;
     Compiler compiler;
-    fs::ScopedEnv no_tz{"TZ", std::nullopt};
     Kit() {
         cc = testing::write_stand_in(dir.path() / "fakecc", kFakeCompiler, kFakeCompilerShell);
         wlink = testing::write_stand_in(dir.path() / "fakelink", kFakeLinker, kFakeLinkerShell);
@@ -241,42 +238,6 @@ Bytes make_object(const stdfs::path& folder, const std::string& stem, std::uint8
     return out;
 }
 
-struct Parsed {
-    std::string theadr;
-    std::string dep;
-    std::uint16_t dep_time = 0, dep_date = 0;
-    bool checksums_ok = true;
-};
-
-Parsed parse_object(const Bytes& obj) {
-    Parsed p;
-    std::size_t i = 0;
-    while (i + 3 <= obj.size()) {
-        const std::size_t size = obj[i + 1] | (obj[i + 2] << 8);
-        if (i + 3 + size > obj.size()) {   // (a record that runs past the end: not an object)
-            p.checksums_ok = false;
-            break;
-        }
-        std::uint8_t sum = 0;
-        for (std::size_t k = i; k < i + 3 + size; ++k) sum = static_cast<std::uint8_t>(sum + obj[k]);
-        if (sum != 0) p.checksums_ok = false;
-        if (obj[i] == 0x80 && size >= 2 && 4 + std::size_t{obj[i + 3]} <= 3 + size) p.theadr.assign(obj.begin() + static_cast<std::ptrdiff_t>(i) + 4, obj.begin() + static_cast<std::ptrdiff_t>(i) + 4 + obj[i + 3]);
-        if (obj[i] == 0x88 && size >= 9 && obj[i + 4] == 0xE9 && 10 + std::size_t{obj[i + 9]} <= 3 + size) {
-            p.dep_time = static_cast<std::uint16_t>(obj[i + 5] | (obj[i + 6] << 8));
-            p.dep_date = static_cast<std::uint16_t>(obj[i + 7] | (obj[i + 8] << 8));
-            p.dep.assign(obj.begin() + static_cast<std::ptrdiff_t>(i) + 10, obj.begin() + static_cast<std::ptrdiff_t>(i) + 10 + obj[i + 9]);
-        }
-        i += 3 + size;
-    }
-    return p;
-}
-
-void set_utc_time(const stdfs::path& p, int y, unsigned m, unsigned d, int h, int min, int s) {
-    using namespace std::chrono;
-    const sys_seconds when = sys_days{year{y} / month{m} / day{d}} + hours{h} + minutes{min} + seconds{s};
-    cb::fs::set_last_write_time(p, clock_cast<stdfs::file_time_type::clock>(when));
-}
-
 }  // namespace
 
 // ---- texts ------------------------------------------------------------------------------------------------------------
@@ -294,11 +255,8 @@ CB_TEST("build.functions.a_method_is_found_by_its_decorated_name_and_keeps_its_c
 
 // What is kept depends on the tools that made it, and on no other.
 CB_TEST("build.functions.keys_name_the_tools_that_take_part", [] {
-    const auto all_of = [](const MadeOf& tools) { return made_by(tools) + "|" + linked_by(tools) + "|" + compiler_stamp("wcc.exe", tools) + "|" + built_in_compiler("wcc386.exe", tools); };
-    const MadeOf ours{true, true, "x", "c", "a", "l"};
-    MadeOf other = ours;
-    other.x86cc = "another";
-    CB_CHECK_EQ(all_of(other), all_of(ours));
+    const auto all_of = [](const MadeOf& tools) { return made_by(tools) + "|" + linked_by(tools) + "|" + built_in_compiler("wcc386.exe", tools); };
+    const MadeOf ours{"c", "a", "l"};
     for (std::string MadeOf::* const part : {&MadeOf::compiler, &MadeOf::linker, &MadeOf::assembler}) {
         MadeOf changed = ours;
         changed.*part = "another";
@@ -307,15 +265,6 @@ CB_TEST("build.functions.keys_name_the_tools_that_take_part", [] {
     MadeOf changed = ours;
     changed.compiler = "another";
     CB_CHECK(built_in_compiler("wcc.exe", changed) != built_in_compiler("wcc.exe", ours));
-
-    const MadeOf theirs{false, false, "x", "c", "a", "l"};
-    MadeOf newer = theirs;
-    newer.x86cc = "another";
-    CB_CHECK(compiler_stamp("wcc.exe", newer) != compiler_stamp("wcc.exe", theirs));
-    newer = theirs;
-    newer.compiler = "another";
-    CB_CHECK_EQ(all_of(newer), all_of(theirs));
-    CB_CHECK_EQ(made_by(theirs), "");
     CB_CHECK_EQ(built_in_compiler("cl.exe", ours), "");
 });
 
@@ -324,7 +273,6 @@ CB_TEST("build.functions.keys_name_the_linker_that_is_chosen", [] {
         const fs::ScopedEnv chosen("CB_WLINK", std::move(choice));
         return linked_by();
     };
-    if (!build::x86cc::available()) return;
     CB_CHECK_EQ(with(std::nullopt).size(), std::string(" linked by ").size() + 64);
     CB_CHECK_EQ(with("x86link"), " linked by x86link");
     CB_CHECK_EQ(with("exe"), " linked by exe");
@@ -348,7 +296,6 @@ CB_TEST("build.functions.prototype_and_stand_in", [] {
 });
 
 CB_TEST("build.functions.options_a_text_asks_for", [] {
-    cb::testing::needs_open_watcoms_tools();
     const std::vector<std::string> base = {"-zq", "-3"};
     CB_CHECK(adjust_flags(base, "int f(void) { return 1; }") == base);
     const auto exported = adjust_flags(base, "int __export f(void) { }");
@@ -359,84 +306,12 @@ CB_TEST("build.functions.options_a_text_asks_for", [] {
     CB_CHECK((frame == std::vector<std::string>{"-zq", "-3", "-of+"}));
     const auto both = adjust_flags(base, "int __export f(void) { return codebreaker_stack(0); }");
     CB_CHECK((both == std::vector<std::string>{"-zq", "-3", "-zW", "-of+"}));
-    CB_CHECK(cflags16().front() == "-bt=windows");
+    CB_CHECK(cflags16().front() == "-bt=dos");
     CB_CHECK(std::find(cflags16().begin(), cflags16().end(), "-ecd") != cflags16().end());
     CB_CHECK(cflags_powerpc().back() == "/FIm.h");
 });
 
 // ---- objects ----------------------------------------------------------------------------------------------------------
-
-CB_TEST("build.functions.an_object_kept_from_another_folder_is_rewritten_for_this_one", [] {
-    Kit k;
-    const stdfs::path was = k.work("the_old_folder"), now = k.work("now");
-    fs::write_text(now / "m.h", "header");
-    set_utc_time(now / "m.h", 2026, 11, 11, 13, 45, 30);
-    const Bytes kept = make_object(was, "f0003");
-    const auto here = omf_here(kept, now);
-    CB_CHECK(here.has_value());
-    if (!here) return;
-    const Parsed p = parse_object(*here);
-    CB_CHECK_EQ(p.theadr, native_text(now) + "\\f0003.c");
-    CB_CHECK_EQ(p.dep, native_text(now) + "\\m.h");
-    CB_CHECK_EQ(p.dep_time, (13 << 11) | (45 << 5) | 15);                    // as DOS keeps a time: seconds in twos
-    CB_CHECK_EQ(p.dep_date, ((2026 - 1980) << 9) | (11 << 5) | 11);
-    CB_CHECK(p.checksums_ok);
-    // the same folder: nothing changes but the date of m.h
-    const auto same = omf_here(make_object(now, "f0003"), now);
-    CB_CHECK(same.has_value());
-    if (!same) return;
-    CB_CHECK_EQ(parse_object(*same).theadr, native_text(now) + "\\f0003.c");
-    // the two names change length with the folder's, and nothing else does
-    CB_CHECK_EQ(static_cast<std::ptrdiff_t>(here->size()) - static_cast<std::ptrdiff_t>(kept.size()),
-                2 * (static_cast<std::ptrdiff_t>(native_text(now).size()) - static_cast<std::ptrdiff_t>(native_text(was).size())));
-});
-
-// One folder name in 256 gives a record whose real checksum is zero, which must not be taken for "this record has no checksum".
-CB_TEST("build.functions.a_checksum_of_zero_is_still_a_checksum", [] {
-    Kit k;
-    const stdfs::path was = k.work("the_old_folder"), now = k.work("now");
-    fs::write_text(now / "m.h", "header");
-    Bytes kept;
-    bool found = false;
-    for (int n = 1; n <= 60 && !found; ++n) {
-        for (char c = 'a'; c <= 'z' && !found; ++c) {
-            kept = make_object(was, std::string(static_cast<std::size_t>(n), 'f') + c);
-            found = kept[2 + (kept[1] | (kept[2] << 8))] == 0;   // (the first record's check byte)
-        }
-    }
-    CB_CHECK(found);
-    if (!found) return;
-    const auto here = omf_here(kept, now);
-    CB_CHECK(here.has_value());
-    if (!here) return;
-    CB_CHECK(parse_object(*here).checksums_ok);
-});
-
-CB_TEST("build.functions.an_object_that_cannot_be_rewritten_is_not_guessed_at", [] {
-    Kit k;
-    const stdfs::path was = k.work("was"), now = k.work("now");
-    const Bytes kept = make_object(was, "f0000");
-    // the file it depends on is not there (m.h was not written before this was asked)
-    CB_CHECK(!omf_here(kept, now).has_value());
-    fs::write_text(now / "m.h", "header");
-    CB_CHECK(omf_here(kept, now).has_value());
-    // with a time zone set the tool's dates are of that zone: it is run instead
-    {
-        fs::ScopedEnv tz("TZ", "PST8PDT");
-        CB_CHECK(!omf_here(kept, now).has_value());
-    }
-    // not an object file whole
-    Bytes cut = kept;
-    cut.pop_back();
-    CB_CHECK(!omf_here(cut, now).has_value());
-    CB_CHECK(!omf_here(Bytes{}, now).has_value());
-    CB_CHECK(!omf_here(Bytes{0x01, 0x02, 0x03, 0x04}, now).has_value());
-    // a header that names no folder
-    Bytes plain = omf_record(0x80, pascal("f0000.c"));
-    const Bytes tail = omf_record(0x8A, {0});
-    plain.insert(plain.end(), tail.begin(), tail.end());
-    CB_CHECK(!omf_here(plain, now).has_value());
-});
 
 CB_TEST("build.functions.messages_are_kept_without_the_folder_they_name", [] {
     Kit k;
@@ -562,8 +437,8 @@ CB_TEST("build.functions.a_compile_is_made_once_and_remembered", [] {
     const stdfs::path one = k.work("one"), two = k.work("two");
     builder.write_header(one, "header text");
     builder.write_header(two, "header text");
-    // the fake compiler leaves objects as OpenWatcom writes them, naming the folder it ran in
-    fs::write_file(k.dir.path() / "template.obj", make_object(one, "f0000"));
+    const Bytes object = make_object(one, "f0000");
+    fs::write_file(k.dir.path() / "template.obj", object);
     const std::vector<std::string> flags = {"-zq"};
     CB_CHECK(builder.compile(k.compiler, flags, one, "f0000", fn("a")).empty());
     CB_CHECK_EQ(k.lines_of(one / "calls.txt"), 1);
@@ -573,10 +448,10 @@ CB_TEST("build.functions.a_compile_is_made_once_and_remembered", [] {
     CB_CHECK(builder.compile(k.compiler, flags, one, "f0000", fn("a")).empty());
     CB_CHECK_EQ(k.lines_of(one / "calls.txt"), 1);
     CB_CHECK(stdfs::exists(one / "f0000.obj"));
-    // in another folder: the object is made again from what was kept, for this folder
+    // in another folder too
     CB_CHECK(builder.compile(k.compiler, flags, two, "f0000", fn("a")).empty());
     CB_CHECK_EQ(k.lines_of(two / "calls.txt"), 0);
-    CB_CHECK_EQ(parse_object(fs::read_file(two / "f0000.obj")).theadr, native_text(two) + "\\f0000.c");
+    CB_CHECK(fs::read_file(two / "f0000.obj") == object);
     // another text, other options, another stem or another header are other compiles
     CB_CHECK(builder.compile(k.compiler, flags, one, "f0000", fn("b")).empty());
     CB_CHECK(builder.compile(k.compiler, std::vector<std::string>{"-zq", "-3"}, one, "f0000", fn("a")).empty());
@@ -742,12 +617,10 @@ Tools16 tools16(Kit& k) {
     Tools16 t;
     t.wcc = k.compiler;
     t.wlink = k.wlink;
-    t.wasm = k.wasm;
-    t.lib_dir = "C:/watcom/lib286/win";
     t.interrupt_routines = [](const std::set<int>& vectors) {
         std::string vs;
         for (int v : vectors) vs += std::to_string(v) + " ";
-        return "; interrupts " + vs + "\n";
+        return "; interrupts " + vs + "\nHELPERS segment byte public 'CODE'\n        ret\nHELPERS ends\nend\n";
     };
     return t;
 }
@@ -755,7 +628,6 @@ Tools16 tools16(Kit& k) {
 }  // namespace
 
 CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
-    cb::testing::needs_open_watcoms_tools();
     Kit k;
     k.flag("map.txt");
     fs::write_text(k.dir.path() / "map.txt",
@@ -793,10 +665,10 @@ CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
     const std::string lnk_text = fs::read_text(dir / "m.lnk");
     const auto lnk = text::lines(lnk_text);
     const std::vector<std::string> expected = {
-        "system windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok",
-        "libpath C:/watcom/lib286/win", "option packcode=0", "file image01.obj",
+        "format windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok",
+        "option stack=8k, heapsize=1k", "option packcode=0", "file image01.obj",
         "file f0000.obj", "file f0001.obj", "file f0002.obj", "file f0003.obj",   // (the broken one is stood in for)
-        "file code01.obj", "file data.obj", "library clibm.lib", "file interrupts.obj",
+        "file code01.obj", "file data.obj", "file interrupts.obj",
         "import _Alloc KERNEL.15", "import _GetVersion KERNEL.3"};
     CB_CHECK_EQ(lnk.size(), expected.size());
     for (std::size_t i = 0; i < lnk.size() && i < expected.size(); ++i) CB_CHECK_EQ(std::string(lnk[i]), expected[i]);
@@ -805,7 +677,7 @@ CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
     CB_CHECK(fs::read_text(dir / "data.c").find("CODEBREAKER_SEGMENT_2\")) codebreaker_segment_2[] = {\n1,2,3\n};") != std::string::npos);
     CB_CHECK(fs::read_text(dir / "image01.c").find("codebreaker_code_image_1[] = {\n9,9,9") != std::string::npos);
     CB_CHECK(fs::read_text(dir / "calls.txt").find("-nt=CODE1 image01.c") != std::string::npos);
-    CB_CHECK(fs::read_text(dir / "assembled.txt").find("-q -fo=interrupts.obj interrupts.asm") != std::string::npos);
+    CB_CHECK(stdfs::is_regular_file(dir / "interrupts.obj"));
     CB_CHECK(fs::read_text(dir / "interrupts.asm").find("interrupts 33") != std::string::npos);
     // the digests of the objects, for the engine: a stand-in is marked
     CB_CHECK(b.objects.at("broken").starts_with("stand-in:"));
@@ -892,7 +764,6 @@ CB_TEST("build.functions.build16_drops_the_largest_functions_of_a_segment_over_6
 });
 
 CB_TEST("build.functions.build32_exports_what_it_built_and_jumps_to_the_original_for_what_it_lacks", [] {
-    cb::testing::needs_open_watcoms_tools();
     Kit k;
     k.flag("undefined.txt");
     FunctionBuilder builder({});
@@ -903,7 +774,6 @@ CB_TEST("build.functions.build32_exports_what_it_built_and_jumps_to_the_original
     t.wlink = k.wlink;
     t.wasm = k.wasm;
     t.link_head = {"option map", "option offset=0x10000000"};
-    t.runtime_lines = {"library clib3r.lib", "", "library math3r.lib"};
     t.import_lines = [](ByteView) { return std::vector<std::string>{"import GetVersion KERNEL32.GetVersion", "", "import Sleep KERNEL32.Sleep"}; };
     t.publics = [](ByteView obj) {   // (the fake objects are text: say what each one defines by what it holds)
         const std::string_view text = as_text(obj);
@@ -935,8 +805,8 @@ CB_TEST("build.functions.build32_exports_what_it_built_and_jumps_to_the_original
     const std::string lnk_text = fs::read_text(dir / "m.lnk");
     const auto lnk = text::lines(lnk_text);
     const std::vector<std::string> expected = {
-        "system nt_dll", "name m.dll", "option quiet", "option undefsok", "option map", "option offset=0x10000000",
-        "file f0000.obj", "file f0001.obj", "library clib3r.lib", "library math3r.lib", "library math387r.lib",
+        "format windows nt dll", "runtime windows=4.0", "name m.dll", "option quiet", "option undefsok", "option map", "option offset=0x10000000",
+        "file f0000.obj", "file f0001.obj",
         "import GetVersion KERNEL32.GetVersion", "import Sleep KERNEL32.Sleep",   // (once each, however many objects ask)
         "file original.obj", "export alpha='_alpha'", "export beta='_beta@8'"};
     CB_CHECK_EQ(lnk.size(), expected.size());

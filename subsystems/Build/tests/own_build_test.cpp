@@ -1,5 +1,5 @@
-// Whole modules built by the program beside the tests with nothing of Open Watcom's: CB_OWN_FRONT=1 and an empty folder in the place of its own; and with
-// Open Watcom's compilers where they are (CB_OWN_FRONT=0). The modules are made here, by our own compiler and linker.
+// Whole modules built by the program beside the tests, with an empty folder in the place of Open Watcom's. The modules are made here, by our own compiler
+// and linker.
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -13,10 +13,8 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/testing.hpp"
-#include "core/tools.hpp"
 #include "jobs/workers.hpp"
 #include "toolchain/watcom.hpp"
-#include "usual_build.hpp"
 
 namespace {
 
@@ -31,20 +29,15 @@ struct WholeBuild {
 };
 
 // `build MODULE --module` in a folder of its own. `c`: the folder with C that takes the place of the decompiler's (CB_C_FROM).
-// `watcom`: Open Watcom's folder, for a build with its compilers.
-WholeBuild whole_build(const std::filesystem::path& module, const std::filesystem::path& c = {}, const std::filesystem::path& watcom = {}) {
+WholeBuild whole_build(const std::filesystem::path& module, const std::filesystem::path& c = {}) {
     const std::filesystem::path program = jobs::WorkerLauncher::for_this_program().exe().parent_path() / fs::program_file("CodeBreaker");
     if (!std::filesystem::exists(program)) throw testing::Skipped("needs CodeBreaker beside the tests");
     const std::filesystem::path dir = module.parent_path(), out = dir / "out", nothing = dir / "nothing";
     fs::make_dirs(nothing);
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(program), "build", fs::to_text(module), "--module", "--out", fs::to_text(out)};
-    spec.env = {{"CB_OWN_FRONT", "1"}, {"CB_OPENWATCOM", fs::to_text(nothing)}, {"CB_STATE", fs::to_text(dir / "state")}, {"CB_SERVICE", "off"}, {"CB_JOBS", "2"}, {"CB_C_FROM", fs::to_text(c)}};
-    spec.env_remove = {"CB_WLINK", "CB_WCC", "CB_WASM"};
-    if (!watcom.empty()) {
-        spec.env["CB_OWN_FRONT"] = "0";
-        spec.env["CB_OPENWATCOM"] = fs::to_text(watcom);
-    }
+    spec.env = {{"CB_OPENWATCOM", fs::to_text(nothing)}, {"CB_STATE", fs::to_text(dir / "state")}, {"CB_SERVICE", "off"}, {"CB_JOBS", "2"}, {"CB_C_FROM", fs::to_text(c)}};
+    spec.env_remove = {"CB_WLINK", "CB_WASM"};
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::minutes(15);   // (a second or two; a computer with much to do takes minutes)
     const process::ProcessResult r = process::run(spec);
@@ -68,14 +61,9 @@ constexpr std::string_view kResources = "STRINGTABLE\nBEGIN\n 1, \"one\"\n 2, \"
                                         "1 VERSIONINFO\nFILEVERSION 1,2,3,4\nPRODUCTVERSION 1,2,3,4\nFILEOS 0x4L\nFILETYPE 0x2L\n"
                                         "BEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n  BLOCK \"040904E4\"\n  BEGIN\n   VALUE \"FileVersion\", \"1.2\\0\"\n  END\n END\nEND\n";
 
-// Open Watcom's folder; without one the test is skipped.
-std::filesystem::path open_watcom() {
-    const auto folder = tools::in_toolchains("openwatcom/rel");
-    if (!folder) throw testing::Skipped("needs Open Watcom in toolchains/openwatcom/rel");
-    return *folder;
-}
+}  // namespace
 
-void built_with_its_resources_16(const std::filesystem::path& watcom) {
+CB_TEST("own_build.a_windows_3_library_with_resources", [] {
     if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
     const fs::ScopedTempDir dir("ownbuild");
     fs::write_text(dir.path() / "tiny.c", "int counted = 3;\n"
@@ -89,14 +77,14 @@ void built_with_its_resources_16(const std::filesystem::path& watcom) {
     run_own_tool(own_tools::Tool::Linker, Processor::i86, {"tiny.obj,tiny.dll,tiny.map,,tiny.def;"}, dir.path());
     run_own_tool(own_tools::Tool::ResourceCompiler, Processor::i86, {"-r", "-fo", "tiny.res", "tiny.rc"}, dir.path());
     run_own_tool(own_tools::Tool::ResourceCompiler, Processor::i86, {"tiny.res", "tiny.dll"}, dir.path());
-    const WholeBuild all = whole_build(dir.path() / "tiny.dll", {}, watcom);
+    const WholeBuild all = whole_build(dir.path() / "tiny.dll");
     CB_CHECK_EQ(all.exit, 0);
     CB_CHECK(says(all, "resources   3 of 3 the same in the image"));
     CB_CHECK(says(all, "exports     2 of 2 with the original's ordinal and name (0 of them point at stand-ins)"));
     CB_CHECK(says(all, "2 did what the original does"));
-}
+});
 
-void built_with_its_resources_32(const std::filesystem::path& watcom) {
+CB_TEST("own_build.a_32_bit_module_with_resources", [] {
     if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
     const fs::ScopedTempDir dir("ownbuild");
     fs::write_text(dir.path() / "flat.c", "int counted = 3;\nint twice(int n) { return n * 2; }\nint count(int by) { counted += by; return counted; }\n"
@@ -105,20 +93,12 @@ void built_with_its_resources_32(const std::filesystem::path& watcom) {
     run_own_tool(own_tools::Tool::Compiler, Processor::i386, {"/c", "/O1", "/Zl", "flat.c"}, dir.path());
     run_own_tool(own_tools::Tool::ResourceCompiler, Processor::i386, {"-r", "-fo", "flat.res", "flat.rc"}, dir.path());
     run_own_tool(own_tools::Tool::Linker, Processor::i386, {"/dll", "/entry:entry", "/export:twice", "/export:count", "/out:flat.dll", "flat.obj", "flat.res"}, dir.path());
-    const WholeBuild all = whole_build(dir.path() / "flat.dll", {}, watcom);
+    const WholeBuild all = whole_build(dir.path() / "flat.dll");
     CB_CHECK_EQ(all.exit, 0);
     CB_CHECK(says(all, "resources   3 of 3 the same in the image"));
     CB_CHECK(says(all, "exports     2 of 2 with the original's ordinal and name (0 of them point at stand-ins)"));
     CB_CHECK(says(all, "2 did what the original does"));
-}
-
-}  // namespace
-
-CB_TEST("own_build.a_windows_3_library_with_resources", [] { built_with_its_resources_16({}); });
-CB_TEST("own_build.a_32_bit_module_with_resources", [] { built_with_its_resources_32({}); });
-// (with CB_OWN_FRONT=0: Open Watcom's compilers and CodeBreaker's linker)
-CB_TEST("own_build.a_windows_3_library_with_resources_and_open_watcoms_compilers", [] { built_with_its_resources_16(open_watcom()); });
-CB_TEST("own_build.a_32_bit_module_with_resources_and_open_watcoms_compilers", [] { built_with_its_resources_32(open_watcom()); });
+});
 
 CB_TEST("own_build.a_windows_3_library_with_a_function_whose_c_is_refused", [] {
     if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
@@ -179,53 +159,21 @@ CB_TEST("own_build.a_32_bit_module_with_a_refused_function_and_one_that_lacks_a_
 // The functions of a 32-bit module as they are linked to be judged: `option undefsok` lets a link go through without the C library, and then what calls it
 // does something else than the original.
 CB_TEST("own_build.a_32_bit_function_that_is_judged_has_the_c_library", [] {
-    testing::needs_open_watcoms_tools();
-    const toolchain::watcom::OpenWatcom ow(open_watcom());
+    const toolchain::watcom::OpenWatcom ow{std::filesystem::path()};
     if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
     constexpr auto k32 = toolchain::watcom::Target::Win32;
     functions::Tools32 tools;
     tools.wcc = {ow.cc(k32), ow.environment(k32)};
     tools.wlink = ow.tool("wlink");
     tools.wasm = ow.tool("wasm");
-    tools.link_head = ow.library_folder_lines(k32);
-    tools.link_head.push_back("option map");
-    tools.runtime_lines = {"library clib3r.lib"};
+    tools.link_head = {"option map"};
     tools.publics = [](ByteView) { return Words{"_measured"}; };
     const fs::ScopedTempDir dir("ownbuild");
     const functions::Texts texts = {{"measured", "int __cdecl measured(const char *a, double *x) { *x = sin(*x); return (int)strlen(a) + strcmp(a, \"other\"); }"}};
     functions::FunctionBuilder builder({});
-    const functions::Built32 built = builder.build32(tools, {.header = "#include <math.h>\n#include <string.h>\n", .texts = texts, .order = {"measured"}, .outdir = dir.path(), .cflags = {"-zq", "-bt=nt", "-5r"}, .jobs = 1});
+    const functions::Built32 built = builder.build32(tools, {.header = "#include <math.h>\n#include <string.h>\n", .texts = texts, .order = {"measured"}, .outdir = dir.path(), .cflags = functions::cflags32(), .jobs = 1});
     for (const auto& [name, why] : built.dropped) std::cerr << "  " << name << ": " << why << '\n';
-    CB_CHECK(built.dll.has_value());
+    CB_CHECK(built.dropped.empty() && built.dll.has_value());
     const std::string map = fs::read_text(dir.path() / "m.map");
-    CB_CHECK(map.find("clib3r.lib") != std::string::npos);
     CB_CHECK(map.find("Unresolved References") == std::string::npos);
-});
-
-// What is about Open Watcom's tools (usual_build.hpp), in processes that use them.
-CB_TEST("own_build.the_builds_with_open_watcoms_tools_stay_as_they_were", [] {
-    if (!cb::toolchain::watcom::is_replaced()) return;
-    for (const char* test : {"build.driver.tool_prefers_binnt",
-                             "build.flat_thunk.a_build_without_its_tools_or_sources_fails_with_a_reason",
-                             "build.flat_thunk.the_command_classifies_recovers_and_diffs",
-                             "build.functions.build16_links_and_says_where_each_function_is",
-                             "build.functions.build32_exports_what_it_built_and_jumps_to_the_original_for_what_it_lacks",
-                             "build.functions.options_a_text_asks_for",
-                             "build.module.build_without_openwatcom_is_a_usage_error_and_a_foreign_kind_is_refused",
-                             "build.resources.string_tables_beyond_ascii_are_payloads_in_a_utf8_source",
-                             "build.resources.without_a_resource_compiler_the_compile_is_a_tool_error",
-                             "source.vxd.owbuild.the_command_says_what_happened_to_the_first_driver",
-                             "source.vxd.owbuild.the_tools_of_an_openwatcom_tree",
-                             "source.vxd.owbuild.without_the_tools_a_build_says_so",
-                             "toolchain.watcom.an_openwatcom_for_linux_serves_there",
-                             "toolchain.watcom.the_32_bit_tools_serve_where_the_64_bit_ones_are_missing_or_cannot_run",
-                             "toolchain.watcom.tools_and_environment"}) {
-        process::ProcessSpec spec;
-        spec.argv = {fs::to_text(jobs::WorkerLauncher::for_this_program().exe()), "--filter", test};
-        spec.env = {{"CB_OWN_FRONT", "0"}};
-        spec.err = process::Capture::Merge;
-        spec.timeout = std::chrono::minutes(3);
-        const process::ProcessResult r = process::run(spec);
-        CB_CHECK(says({static_cast<std::int64_t>(r.exit_code), std::string(as_text(r.out)), {}}, "1 passed, 0 failed"));
-    }
 });

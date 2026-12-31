@@ -114,12 +114,10 @@ static void win16(LaneKit& kit, verify::lanes::Win16LaneSpec& spec) {
     spec.compilable = [&decompiler](const stdfs::path& module, const stdfs::path& work) {
         return std::make_shared<decompile::c_text::Module16>(decompile::c_text::compilable16(decompiler, module, work, decompile::c_text::Policy::from_environment()));
     };
-    // OpenWatcom's 16-bit tools
+    // The 16-bit tools
     build::functions::Tools16 tools;
     tools.wcc = {ow.tool("wcc"), ow.environment(toolchain::watcom::Target::Win16)};
     tools.wlink = ow.tool("wlink");
-    tools.wasm = ow.tool("wasm");
-    tools.lib_dir = ow.lib_dir(toolchain::watcom::Target::Win16);
     tools.interrupt_routines = [](const std::set<int>& vectors) {
         return decompile::c_text::interrupt_routines({vectors.begin(), vectors.end()});
     };

@@ -18,7 +18,7 @@
 // data of its own: when it is run for judging, its data segment is given the original module's data and every global
 // is then where the original had it.
 //
-// What a build needs from its surroundings is given, not looked up: the tools (where OpenWatcom is, its environment)
+// What a build needs from its surroundings is given, not looked up: the tools (their names, their environment)
 // in `Tools16`/`Tools32`/`PowerPcTools`, a cache for what compiles made in `BuildCache`, and the format knowledge the
 // 32-bit link needs (a PE's exports, an OMF object's publics, which imports an object uses) as functions in `Tools32`.
 // A FunctionBuilder holds what used to be module-level tables: the header each build folder was compiled against, the
@@ -58,31 +58,24 @@ using Reasons = OrderedMap<std::string, std::string>;         // {function name:
 // shifts) are then called far, so a function reaches them from whichever physical segment the linker packs it into.
 // -ecd: a function declared without a convention is __stdcall, the decompiler's default. -j: char is signed, as the
 // decompiler means it (OpenWatcom's own is unsigned, and a byte compared with -1 never matched).
-// With CB_WINCOMPILER=1 WinCompiler's own generator takes the functions (-zmsc: build/codegen16), and long_routines_source's routines are linked in.
-// CB_OWN_FRONT=1 has them compiled by its own front end too (own_front.hpp).
-// CB_WINCOMPILER_OD=1 beside either: without optimization, for a module that was made so.
+// CodeBreaker's own compiler reads them (own_front.hpp), and the routines of long_routines_source that its code calls are linked in.
+// CB_WINCOMPILER_OD=1: without optimization, for a module that was made so.
 const std::vector<std::string>& cflags16();
-bool with_wincompiler();
 bool without_optimization();
-// What makes the programs here, for the keys and stamps of all that is kept: for each tool a digest of its sources. Only what takes part counts:
-// a change to x86cc makes nothing again that our own compiler made.
+// What makes the programs here, for the keys and stamps of all that is kept: for each tool a digest of its sources.
 struct MadeOf {
-    bool is_own = false;                 // our own compiler reads the C (own_front::wanted), not x86cc
-    bool has_own_generator = false;      // with_wincompiler
-    std::string x86cc, compiler, assembler;
-    std::string linker;                  // which one, too: CB_WLINK
+    std::string compiler, assembler;
+    std::string linker;   // which one, too: CB_WLINK
     static MadeOf this_program();
 };
-// For the settings a kept verdict depends on: which of our compilers makes the code, " made by ...". Empty for x86cc's code.
+// For the settings a kept verdict depends on: what makes the code, " made by ...".
 std::string made_by(const MadeOf& tools = MadeOf::this_program());
 // ... and which linker makes the program of it, " linked by ...".
 std::string linked_by(const MadeOf& tools = MadeOf::this_program());
-// The compiler itself: where it is not ours, wcc (the file) and the x86cc that does its work.
-std::string compiler_stamp(const std::filesystem::path& wcc, const MadeOf& tools = MadeOf::this_program());
 // The compiler built into this program that takes the place of `exe` (wcc, wcc386); empty where `exe` itself runs.
 std::string built_in_compiler(const std::filesystem::path& exe, const MadeOf& tools = MadeOf::this_program());
-// Those of 32-bit builds, for the C as the decompiler means it (c_text::cflags). With CB_WINCOMPILER=1 our own generator takes the functions here
-// too, for size (-zmss: build/codegen32), and library_routines32_source's routines are linked in.
+// Those of 32-bit builds, for the C as the decompiler means it (c_text::cflags). They are
+// made for size (-zmss: build/codegen32), and library_routines32_source's routines that the code calls are linked in.
 const std::vector<std::string>& cflags32();
 // The PowerPC compiler's options.
 const std::vector<std::string>& cflags_powerpc();
@@ -111,13 +104,6 @@ std::vector<std::string> adjust_flags(std::span<const std::string> cflags, std::
 
 // ---- objects --------------------------------------------------------------------------------------------------------
 
-// An OpenWatcom object kept from a run in another folder, as the tool writes it run in `folder`; nullopt when that
-// cannot be said (then the tool is run). wasm and wcc name the source by its full path (THEADR: <the folder they ran
-// in>\<stem>.asm or .c) and, in their dependency records (COMENT class E9h), each file they read with its date: the
-// folder named is the one of now, the date that of the file there now (written before this is asked), and every
-// record's checksum again as the tool makes it.
-// `in_memory`: the folder's files are kept in memory (FunctionBuilder::keep_in_memory), so a source that is not there was made now.
-std::optional<Bytes> omf_here(ByteView object, const std::filesystem::path& folder, bool in_memory = false);
 // A tool's message as the build cache keeps it: the folder it ran in (which a message may name) as a mark, put back
 // by message_here.
 Bytes message_kept(std::string_view message, const std::filesystem::path& folder);
@@ -151,7 +137,7 @@ public:
     virtual void put(std::string_view kind, std::string_view key, ByteView value) = 0;
 };
 
-// How one object of a build was made: the tool ("wcc", "wasm" -- the program's file stem), the options it was given, the
+// How one object of a build was made: the tool ("wcc", "wcc386", "own-asm16", "x86asm"), the options it was given, the
 // source file (relative to the folder the tool ran in) and that file's text as it was when the object was made, and the folder
 // the tool ran in.
 struct MadeObject {
@@ -197,23 +183,20 @@ struct Compiled {
 
 // ---- what a build is given ------------------------------------------------------------------------------------------
 
-// OpenWatcom's 16-bit Windows tools.
+// The tools of a 16-bit Windows build. `wcc` and `wlink` are names for CodeBreaker's own.
 struct Tools16 {
     Compiler wcc;
     std::filesystem::path wlink;
-    std::filesystem::path wasm;       // assembles the interrupt helpers
-    std::filesystem::path lib_dir;    // OpenWatcom's 16-bit Windows libraries
     // The assembler text of the routines the interrupt helpers call (decompile/c_text interrupt_routines).
     std::function<std::string(const std::set<int>& vectors)> interrupt_routines;
 };
 
-// OpenWatcom's 32-bit tools, and the knowledge of formats the link needs.
+// Those of a 32-bit build, and the knowledge of formats the link needs.
 struct Tools32 {
     Compiler wcc;
     std::filesystem::path wlink;
     std::filesystem::path wasm;                      // assembles the jumps into the original
     std::vector<std::string> link_head;              // the link lines that follow `option undefsok` (the base address ...)
-    std::vector<std::string> runtime_lines;          // the link lines for the C runtime
     // The link lines (import statements) an object file needs for the imports its code calls.
     std::function<std::vector<std::string>(ByteView object)> import_lines;
     // The names an OMF object file defines (its PUBDEFs), in the order it lists them.
@@ -360,26 +343,9 @@ public:
     void set_header_key(const std::filesystem::path& outdir, std::string key);
     std::optional<std::string> header_key(const std::filesystem::path& outdir) const;
 
-    // ---- a folder whose small files stay in memory ----
-    // From now on what is compiled in `folder` with `cc` leaves no source and no object on the disk: thousands of small files, each
-    // opened and searched by the computer's virus scanner, cost more than compiling them. Read an object with object(), link with
-    // run_linker(). What an earlier build left there of the same names is removed. False, and the files are written as ever: a compiler
-    // or linker that is a program of its own (CB_WCC=exe, CB_WLINK=exe), one whose cases are captured, or CB_BUILD_FILES=1 (to look at them).
-    bool keep_in_memory(const Compiler& cc, const std::filesystem::path& folder);
-    // Forget such a folder's objects (done with it; what is compiled there next is written to the disk again).
-    void release_memory(const std::filesystem::path& folder);
-    // An object's bytes, from memory or the disk. Throws IoError when there is none.
-    Bytes object(const std::filesystem::path& object) const;
-    // Run the linker in `folder`, given the objects kept in memory for it.
-    process::ProcessResult run_linker(const std::filesystem::path& linker, std::span<const std::string> args, const std::filesystem::path& folder,
-                                      const Env& env, std::chrono::milliseconds timeout);
-    // Write the sources of what was compiled in `folder` (made()) there, for a reader of the disk.
-    void write_sources(const std::filesystem::path& folder) const;
-
     // ---- compiling one function ----
-    // What a compiler reads besides its command line and the source, by content: the program's bytes, the headers it
-    // may include (every file of the INCLUDE folders) and the environment variable of options it reads too (OpenWatcom's
-    // WCC, WASM). A cache key; worked out once per compiler.
+    // What a compiler reads besides its command line and the source, by content: what it is made of, the headers it
+    // may include (every file of the INCLUDE folders) and the environment variable of options it reads too (WCC, WASM). A cache key; worked out once per compiler.
     std::string tool_inputs(const Compiler& cc, std::string_view options_variable);
     // Compile one function: <outdir>/<stem>.obj, or the compiler's first error ("" on success). What the engine served
     // answers first; then what the cache has; then the compiler runs (and what it makes is kept).
@@ -388,8 +354,7 @@ public:
     // run_compile, kept in the cache (kind "objects"). `cflags` are already adjusted. The key is every input of the
     // object: the compiler, its INCLUDE headers and its WCC variable (tool_inputs), the options, the header m.h the
     // function includes (`header_key`), the function's text, and the stem (the object names its source file, stem.c,
-    // and an error names it too). The object also carries m.h's date (the compiler's dependency record), which is not an
-    // input of what is linked: a kept object has the date of the first compile. Without a header key nothing is kept.
+    // and an error names it too). Without a header key nothing is kept.
     CompileOutcome compile_kept(const Compiler& cc, std::span<const std::string> cflags, const std::filesystem::path& outdir,
                                 std::string_view stem, std::string_view text, const std::optional<std::string>& header_key);
     // run_never_set, answered from what the engine served, then kept in the cache (kind "never_set").

@@ -124,13 +124,6 @@ CB_TEST("library_routines32.a_finally_is_called_when_its_block_is_left", [] {
     CB_CHECK_EQ(o.esp, kTop);
 });
 
-CB_TEST("library_routines32.the_builds_switches_stay_as_they_are_without_the_variable", [] {
-    if (build::functions::with_wincompiler()) return;
-    const auto plain = decompile::c_text::cflags();
-    CB_CHECK(std::ranges::equal(build::functions::cflags32(), plain));
-    CB_CHECK_EQ(build::functions::made_by(), "");      // (nor do kept verdicts depend on our compilers)
-});
-
 // Compiled by our generator, linked with the routines and run by Windows itself: its exceptions come to __except_handler3, and RtlUnwind back to
 // __global_unwind2. Each step adds its digit to `log`, a variable without a value: the routine of that name must not take its place.
 CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {

@@ -310,7 +310,7 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
         near.insert(pinned.begin(), pinned.end());
         for (const std::string& name : pinned) {
             const std::string stem = std::format("asm/jump{:02d}_{}", seg, name), symbol = b.publics.at(name).symbol;
-            const Assembler::Result made = assembler.assemble(stem, std::format("CODE{0} segment byte public 'MCODE'\n        extrn {1}:near\n        jmp  near ptr {1}\nCODE{0} ends\nend\n", seg, symbol), {"-q"});
+            const Assembler::Result made = assembler.assemble(stem, std::format("CODE{0} segment byte public 'MCODE'\n        extrn {1}:near\n        jmp  near ptr {1}\nCODE{0} ends\nend\n", seg, symbol));
             if (made.code != 0 || toolchain::msc6::object_code(fs::read_file(folder / (stem + ".obj"))).code.size() != kJumpBytes) {
                 b.frame_why = std::format("{}: {}", stem, made.message);
                 return std::nullopt;

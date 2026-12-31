@@ -13,7 +13,6 @@
 #include "core/testing.hpp"
 #include "formats/omf.hpp"
 #include "l2/l2.hpp"
-#include "usual_build.hpp"
 
 namespace {
 
@@ -882,8 +881,7 @@ CB_TEST("build.module.build_names_a_module_that_is_not_in_the_corpus", [] {
     CB_CHECK_THROWS_AS(UsageError, ModuleBuilder(services).build("nothing.dll"));
 });
 
-CB_TEST("build.module.build_without_openwatcom_is_a_usage_error_and_a_foreign_kind_is_refused", [] {
-    cb::testing::needs_open_watcoms_tools();
+CB_TEST("build.module.a_foreign_kind_is_refused", [] {
     fs::ScopedTempDir dir("cb-module");
     mt_write(dir.path() / "m.dll", Bytes(64, 1));
     Services services;
@@ -891,19 +889,6 @@ CB_TEST("build.module.build_without_openwatcom_is_a_usage_error_and_a_foreign_ki
     services.build_folder = [&](std::string_view name) { return dir.path() / "build" / std::string(name); };
     services.kind_of = [](const std::filesystem::path&) { return std::optional<std::string>("dos"); };
     CB_CHECK_THROWS_AS(UsageError, ModuleBuilder(services).build("m.dll"));   // a program that is not linked whole here
-    services.kind_of = [](const std::filesystem::path&) { return std::optional<std::string>("ne"); };
-    int prepared = 0;
-    services.prepare = [&](const std::filesystem::path&, const std::filesystem::path&) {
-        ++prepared;
-        Prepared p;
-        p.functions = 1;
-        p.win16 = std::make_shared<decompile::c_text::Module16>();
-        p.win16->description = std::make_shared<decompile::describe::NeDescription>();
-        return p;
-    };
-    // (no OpenWatcom root: the compiler is not set up)
-    CB_CHECK_THROWS_AS(UsageError, ModuleBuilder(services).build("m.dll", {.outdir = dir.path() / "out"}));
-    CB_CHECK_EQ(prepared, 1);
 });
 
 CB_TEST("build.module.two_programs_of_one_name_built_at_once_do_not_share_a_folder", [] {

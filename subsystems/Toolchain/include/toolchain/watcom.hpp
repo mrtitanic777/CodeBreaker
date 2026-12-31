@@ -25,12 +25,6 @@ enum class Target {
     Win32,   // PE: wcc386, headers h/nt, libraries lib386/nt
 };
 
-// The compiler emits calls to its own runtime helpers for some constructs: __TryInit/__TryUnwind/__Except for
-// __try/__except, and 64-bit arithmetic and floating-point helpers. They live in the C runtime library; without
-// it every body using such a construct failed to link. Local stubs for a body's callees are defined in the
-// object and still take precedence.
-inline constexpr std::string_view kRuntimeLibrary = "library clib3r.lib\n";
-
 // Where a rebuilt DLL is based. The linker's default (0x400000) is exactly where ordinary computed values fall --
 // the sum of two of the oracle's scratch pointers, say -- and a value inside the rebuilt image is taken for "an
 // address of this build's own data", which the original cannot have: a correct body was then reported as passing

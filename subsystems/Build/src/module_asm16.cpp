@@ -96,7 +96,6 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
     b.kept_numbers.clear();
     b.publics = publics;
     std::map<std::string, asm16::Import> out;
-    if (!assembler.available()) return out;
 
     std::map<std::string, Place> where;   // function -> its place
     std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
@@ -168,7 +167,7 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         if (!candidates.empty() && services.prober != nullptr) {
             std::vector<build::assembly::Candidate> values;
             for (const auto& [offset, candidate] : candidates) values.push_back(candidate);
-            ok = services.prober->probe(values, {}, {}, folder, assembler.own() ? build::assembly::Mode::Own16 : build::assembly::Mode::Real16);
+            ok = services.prober->probe(values, {}, {}, folder, build::assembly::Mode::Own16);
         }
         std::set<std::uint32_t>& good = piece.good;
         good.clear();
