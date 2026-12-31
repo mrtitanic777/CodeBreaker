@@ -150,6 +150,29 @@ CB_TEST("source.readable.one_name_in_two_spellings", [] {
     CB_CHECK(text.find("ReleaseDC(0,hdc);") != std::string::npos);
 });
 
+// Two calls against one say what a variable is, unless it is given another value on the way.
+CB_TEST("source.readable.the_name_most_calls_use", [] {
+    Machine m;
+    translate::l2::Made stored("m", "");
+    const std::string calls = "  ShowWindow(a1,5);\n  LocalFree(a1);\n  ShowWindow(a1,0);\n  return 0;\n}\n";
+    stored.add("sub_1", "int4 sub_1(int4 a1)\n{\n" + calls);
+    stored.add("sub_2", "int4 sub_2(int4 a1)\n{\n  a1 = a1 + 4;\n" + calls);
+    stored.add("sub_3", "int4 sub_3(int4 a1)\n{\n  sub_4(&a1);\n" + calls);
+    const auto pass = source::readable::make_pass(*m.sdk, stored, strings_at({}));
+    CB_CHECK(pass->function("sub_1").find("LocalFree(hWnd);") != std::string::npos);
+    CB_CHECK(pass->function("sub_2").find("LocalFree(a1);") != std::string::npos);
+    CB_CHECK(pass->function("sub_3").find("LocalFree(a1);") != std::string::npos);
+});
+
+// min is a macro of windows.h: a variable gets another name.
+CB_TEST("source.readable.no_variable_is_called_as_a_macro", [] {
+    Machine m;
+    translate::l2::Made stored("m", "");
+    stored.add("sub_1", "int4 sub_1(int4 a1,int4 a2,int4 a3)\n{\n  return FlatSB_SetScrollRange(a1,1,a2,a3,1);\n}\n");
+    const std::string text = source::readable::make_pass(*m.sdk, stored, strings_at({}))->function("sub_1");
+    CB_CHECK(text.find(",1,min2,max2,1)") != std::string::npos);
+});
+
 // A POINT passed by value is written as its two words: they get no name, what stands before and after them does.
 CB_TEST("source.readable.a_structure_by_value_is_its_words", [] {
     Machine m;
