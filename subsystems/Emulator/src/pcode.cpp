@@ -211,7 +211,7 @@ Lifter* LifterSet::get(Mode mode) {
     }
     const std::filesystem::path sla = config_.sla(mode);
     std::unique_ptr<Lifter> made;
-    if (std::filesystem::exists(config_.exe) && std::filesystem::exists(sla)) {
+    if (std::filesystem::exists(config_.exe) && fs::is_file(sla)) {
         made = Lifter::try_start(config_.exe, sla, mode);
     }
     started_.emplace_back(mode, std::move(made));

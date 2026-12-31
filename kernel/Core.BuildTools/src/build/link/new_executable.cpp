@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "build/link/fault.hpp"
+#include "build/link/fixed_names.hpp"
 #include "build/link/near_calls.hpp"
 #include "build/link/output.hpp"
 #include "build/link/resource_table.hpp"
@@ -344,8 +345,7 @@ private:
                 relocations_[at.loaded].add(at.offset, {Source::Offset16, relocation_kind::kFloatingPoint | relocation_kind::kAdditive, code, 0});
                 return;
             }
-            if (plan_.is_like_link && f.place == Fixup::Place::Far16) return;           // (LINK leaves a far pointer to a number at 0)
-            return add(at, f.place, s.place->offset + f.displacement);
+            return put_fixed_name(bytes_[at.loaded], at.offset, f, {s.place->offset + f.displacement, s.place->paragraph}, plan_.is_like_link, loaded(at.loaded).is_code);
         }
         }
         target.offset += f.displacement;

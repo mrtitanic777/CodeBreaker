@@ -96,9 +96,10 @@ public:
             read_definitions();
             if (out_.said.size() != before) error(1141, "failure during build of exports file");
         }
+        if (begins_with_resources_ && !has_machine_) warning(4068, "/MACHINE not specified; defaulting to IX86");
         look_at_objects();
         if (out_.used_exports.empty()) find_exports();
-        if (objects_.empty()) error(1561, "entry point must be defined");
+        if (objects_.empty() && !is_library_) error(1561, "entry point must be defined");       // (a DLL may have resources only)
         names();
         if (is_driver_) return plan_driver(folders);
 
@@ -300,7 +301,7 @@ private:
     void file(const std::string& name) {
         const std::string e = lower_case(extension(name));
         if (e == ".lib") libraries_.push_back(name);
-        else if (e == ".res" && resources_.empty()) resources_ = name;
+        else if (e == ".res" && resources_.empty()) resources_ = name, begins_with_resources_ = objects_.empty();
         else if (e == ".res" && resources_ == name) out_.warnings.push_back(name + " : warning LNK4042: object specified more than once; extras ignored");
         else if (e == ".res") out_.warnings.push_back(name + " : warning LNK4059: " + resources_ + " already specified; additional resource file ignored");
         else objects_.push_back(name);
@@ -381,6 +382,7 @@ private:
         }
         else if (name == "machine") {
             const std::string m = lower_case(value);
+            has_machine_ = true;
             if (m == "mips" || m == "m68k") error(1117, "option \"" + a.substr(1) + "\" is not supported");
             else if (m != "ix86" && m != "i386" && m != "x86") warning(4012, "invalid value \"" + value + "\", must be IX86, MIPS, or M68K; option ignored");
         } else if (name == "incremental") {
@@ -523,6 +525,7 @@ private:
     void read_definitions() {
         const auto text = read_(definitions_);
         if (!text) return error(1104, "cannot open file \"" + definitions_ + "\"");
+        has_exports_ = out_.has_definitions = true;                         // (also when it names none, and for a program: LINK 2.50)
         description_ = description_of(*text);
         out_.exports = read_dll_definitions(*text, definitions_).dll;       // (what goes on to the .exp file)
         out_.exports.all.clear();
@@ -621,16 +624,18 @@ private:
         if (!usual_ending_.empty()) out_.exports.dll = base_name(out_.exports.dll) + (extension(name).empty() ? usual_ending_ : std::string(extension(name)));
         if (names_module_) option("modname=" + in_marks(out_.exports.dll));
         const char* const ending = is_library_ ? ".dll" : ".exe";
+        const std::string first = begins_with_resources_ || objects_.empty() ? resources_ : objects_[0];           // (no library)
+        if (name.empty() && !command_.link.is_called_itself && !objects_.empty()) name = base_name(objects_[0]) + ending;       // (CL gives LINK the first file's name, whatever the definitions say)
         const std::string& said = out_.exports.dll;            // (in the definitions or in the .exp file)
         const auto file_of = [](const std::string& path) { return lower_case(std::string_view(path).substr(path.find_last_of("/\\:") + 1)); };
         const bool is_other = !said.empty() && !name.empty() && file_of(name) != file_of(said);
         std::string beside = name;         // what the names of the other files are made of
         if (name.empty() && !said.empty()) {
-            if (!objects_.empty()) beside = base_name(objects_[0]);
+            if (!first.empty()) beside = base_name(first);
             name = said;
         } else if (name.empty() || name.ends_with('/') || name.ends_with('\\')) {
-            if (objects_.empty()) return;
-            name += base_name(objects_[0]);
+            if (first.empty()) return;
+            name += base_name(first);
             name += ending;
         } else if (extension(name).empty()) {
             name += ending;
@@ -677,7 +682,7 @@ private:
                 for (const std::string& n : names)
                     if (is_entry(n)) return with_subsystem(n, own);
         }
-        if (!has_entry_ && entry_.empty()) return with_subsystem("", own);
+        if (!has_entry_ && entry_.empty() && is_library_) return with_subsystem("", own);        // (LINK does not hear /NOENTRY for a program)
         if (!entry_.empty()) return with_subsystem("_" + entry_, own);
         if (is_library_) return with_subsystem("__DllMainCRTStartup@12", own);
         if (subsystem_ == "native") return "_NtProcessStartup";
@@ -713,6 +718,7 @@ private:
     bool names_module_ = false;              // the definitions say the program's name
     bool is_library_ = false, has_entry_ = true, has_exports_ = false;
     bool is_driver_ = false;
+    bool has_machine_ = false, begins_with_resources_ = false;     // resources came before any object, and those do not say the machine
     std::string driver_kind_ = " static";           // nothing: a device of Windows 3.x (/EXETYPE:DEV386)
     std::map<std::string, std::string> parts_of_driver_;        // class and kind of its segments, and the section they are put in
 };

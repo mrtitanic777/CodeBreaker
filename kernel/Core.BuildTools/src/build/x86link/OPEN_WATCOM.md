@@ -32,7 +32,9 @@ CodeView's list of lines
 names every source file that a module's code comes from, each with its runs of code, for all segments of the module (`debuginfo/dbgcv.cpp`,
 `debuginfo/dbgcv.h`, `debuginfo/dbgcomm.h`, `debuginfo/dbgall.cpp`, `link/objstruc.h`, `objects/objorl.cpp`, `support/orl/coff/c/cofflwlv.cpp`), and an element asked for
 empty is cleared whole, whatever its size (`base/carve.cpp`). The names of the jumps to functions of DLLs stand in the place that is
-counted for them, not over the names of the modules after it (`debuginfo/dbgcv.cpp`, `formats/pe.cpp`). Every individual change, with its date and author,
+counted for them, not over the names of the modules after it (`debuginfo/dbgcv.cpp`, `formats/pe.cpp`). On 2026-12-30 the table of a library's pages
+got memory of its own, as OPTION ELIMINATE gives the blocks of the first pass back while libraries are still read (`base/mixcache.cpp`; `base/cache_check.cpp` and
+`base/cache_check.hpp` are CodeBreaker's own, for the test of it). Every individual change, with its date and author,
 is in the Git history of this folder (`git log -- kernel/Core.BuildTools/src/build/x86link`) and of the fork.
 
 Open Watcom's licence applies to the Open Watcom files and to the changes made to them; CodeBreaker's licence

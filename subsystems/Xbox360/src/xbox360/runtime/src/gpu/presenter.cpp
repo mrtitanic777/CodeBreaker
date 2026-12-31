@@ -2,11 +2,13 @@
 #include "gpu/presenter.h"
 
 #include "gpu/d3d12_device.h"
+#include "gpu/frame_generator.h"
 #include "gpu/host_panel.h"
 
 #include "input.h"
 #include "live/client.h"
 #include "log.h"
+#include "mods.h"
 #include "platform/platform.h"
 #include "settings.h"
 #include "transition/transition.h"
@@ -23,7 +25,9 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <format>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -206,14 +210,48 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                     }
                     // While fading, a frame per vblank (Present waits for it); else only new frames and repaints.
                     const bool fading = g_fadeStart >= 0 && !g_fadeDone.IsSet();
-                    if (TakePending() || redrawPending_ || fading || PanelChanged())
+                    const bool fresh = TakePending();
+                    const bool changed = PanelChanged();
+                    if (fresh && !fading && RoomBetween())
+                    {
+                        // The picture between the last frame and this one now, and this one half a frame later.
+                        if (Draw(true))
+                            due_ = arrived_ + interval_ / 2;
+                    }
+                    else if (fresh || redrawPending_ || fading || changed || (due_ && Clock::now() >= *due_))
+                    {
                         Draw();
+                        due_.reset();
+                    }
                     redrawPending_ = false;
-                    window::Wait(fading ? 0 : -1);
+                    const auto left = due_ ? std::chrono::ceil<std::chrono::milliseconds>(*due_ - Clock::now()).count() : -1;
+                    window::Wait(fading ? 0 : due_ ? int(std::max<int64_t>(left, 0)) : -1);
                 }
             }
 
         private:
+            using Clock = std::chrono::steady_clock;
+
+            // For a new frame: whether a picture before it fits. It does when the monitor shows about twice as many as the
+            // title makes, and only while frames keep coming.
+            bool RoomBetween()
+            {
+                const Clock::time_point now = Clock::now();
+                const Clock::duration since = now - arrived_;
+                arrived_ = now;
+                generating_ = host_panel::FrameGeneration();
+                if (!generating_ || since > std::chrono::milliseconds(150))
+                {
+                    interval_ = {};
+                    if (generator_)
+                        generator_->Forget();
+                    return false;
+                }
+                interval_ = interval_.count() == 0 ? since : (interval_ * 7 + since) / 8;
+                const auto refresh = std::chrono::duration<double>(1 / std::max(1.0, window::DisplayRefreshRate()));
+                return interval_ >= refresh * 1.8;
+            }
+
             bool OnEvent(const window::Event& e)
             {
                 using window::EventType;
@@ -232,6 +270,26 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                         host_panel::Toggle();
                     else
                         host_panel::ToggleFrameRateBar();
+                    return true;
+                }
+                // The commands of the title's mods. (The prompt has the keyboard while it is open, as the panel below.)
+                if (e.type == EventType::kKey && e.leftOfOne && !e.system && !e.alt && (host_panel::PromptOpen() || mods::HaveCommands()))
+                {
+                    if (e.down && !e.repeat)
+                    {
+                        host_panel::TogglePrompt();
+                        swallowCharacter_ = true;
+                    }
+                    return true;
+                }
+                if (e.type == EventType::kCharacter && std::exchange(swallowCharacter_, false) && e.character != u'\r')
+                    return true; // the opening key's own
+                if (host_panel::PromptOpen() && (e.type == EventType::kCharacter || (e.type == EventType::kKey && e.down && !e.system)))
+                {
+                    if (e.type == EventType::kCharacter)
+                        host_panel::PromptCharacter(e.character);
+                    else if (e.key == key::kUp)
+                        host_panel::PromptPrevious();
                     return true;
                 }
                 // The open panel has the keyboard; keys that come up still go on, or the title would see them held.
@@ -349,7 +407,7 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                 D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{ D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kBackBufferCount };
                 CheckHr(device_->CreateDescriptorHeap(&rtvDesc, IID_PPV_ARGS(&rtvHeap_)), "presenter RTV heap");
                 rtvSize_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-                D3D12_DESCRIPTOR_HEAP_DESC srvDesc{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kOutputs + 1, // (and the panel's)
+                D3D12_DESCRIPTOR_HEAP_DESC srvDesc{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kOutputs + 2, // (and the panel's and the generator's)
                     D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE };
                 CheckHr(device_->CreateDescriptorHeap(&srvDesc, IID_PPV_ARGS(&srvHeap_)), "presenter SRV heap");
                 srvSize_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -363,7 +421,7 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                 list_->Close();
                 CreatePipeline();
                 CreatePanel();
-                host_panel::Start(Settings().vsync, Settings().upscaler, Settings().frameRateBar, Settings().fullscreen, window::Hosted());
+                host_panel::Start(Settings().vsync, Settings().upscaler, Settings().frameGeneration, Settings().frameRateBar, Settings().fullscreen, window::Hosted());
 
                 window::Show();
                 redrawPending_ = true; // a black frame until the title's first one
@@ -480,10 +538,12 @@ float4 EnlargeMain(Interpolants i) : SV_Target
             bool PanelChanged()
             {
                 const bool open = host_panel::Open(), bar = host_panel::FrameRateBar();
-                const bool changed = open != panelOpen_ || bar != barShown_;
+                const bool prompt = host_panel::PromptOpen();
+                const bool changed = open != panelOpen_ || bar != barShown_ || prompt != promptOpen_;
                 panelOpen_ = open;
+                promptOpen_ = prompt;
                 barShown_ = bar;
-                if ((open || bar) && host_panel::Render(panelPixels_))
+                if ((open || bar || prompt) && host_panel::Render(panelPixels_))
                     panelUploadPending_ = true;
                 return changed || panelUploadPending_;
             }
@@ -521,19 +581,27 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                     list_->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
                     Transition(panel_.Get(), D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON);
                 }
-                if (!panelOpen_ && !barShown_)
+                if (!panelOpen_ && !barShown_ && !promptOpen_)
                     return;
                 Transition(panel_.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
                 // As large as in a 720-line picture, whatever the window's size; whole pixels, so the text stays sharp at 1:1.
                 const float size = std::max(1.0f, windowH / 720.0f);
                 const float w = std::floor(host_panel::kWidth * size), barH = std::floor(host_panel::kBarHeight * size),
                             panelH = std::floor(host_panel::kPanelHeight * size);
-                constexpr float kBarPart = float(host_panel::kBarHeight) / float(host_panel::kHeight);
+                constexpr float kBarPart = float(host_panel::kBarHeight) / float(host_panel::kHeight),
+                                kPanelPart = float(host_panel::kPanelHeight) / float(host_panel::kHeight),
+                                kPromptPart = float(host_panel::kPromptHeight) / float(host_panel::kHeight);
                 if (barShown_)
                     DrawPicture(kOutputs, 12, 12, w, barH, brightness, 0.8f * brightness, 0, kBarPart);
                 if (panelOpen_)
                     DrawPicture(kOutputs, std::floor((windowW - w) / 2), std::floor((windowH - panelH) / 2), w, panelH,
-                                brightness, 0.95f * brightness, kBarPart, 1 - kBarPart);
+                                brightness, 0.95f * brightness, kBarPart, kPanelPart);
+                if (promptOpen_)
+                {
+                    const float promptH = std::floor(host_panel::kPromptHeight * size);
+                    DrawPicture(kOutputs, 12, windowH - promptH - 12, w, promptH, brightness, 0.9f * brightness, kBarPart + kPanelPart,
+                                kPromptPart);
+                }
                 Transition(panel_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
             }
 
@@ -572,6 +640,7 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                     Output& o = g_outputs[pending];
                     o.state = OutputState::kShown;
                     shown_ = pending;
+                    shownCount_++;
                     shownTexture_ = o.texture;
                     shownGeneration_ = o.generation;
                     shownWidth_ = o.width;
@@ -583,14 +652,7 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                 // (AcquireGuestOutput waited for the release value before replacing it).
                 if (srvGeneration_[shown_] != shownGeneration_)
                 {
-                    D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-                    srv.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
-                    srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-                    srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                    srv.Texture2D.MipLevels = 1;
-                    D3D12_CPU_DESCRIPTOR_HANDLE handle = srvHeap_->GetCPUDescriptorHandleForHeapStart();
-                    handle.ptr += SIZE_T(shown_) * srvSize_;
-                    device_->CreateShaderResourceView(shownTexture_.Get(), &srv, handle);
+                    MakeView(shownTexture_.Get(), uint32_t(shown_));
                     srvGeneration_[shown_] = shownGeneration_;
                 }
                 return true;
@@ -603,7 +665,8 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                 list_->ResourceBarrier(1, &barrier);
             }
 
-            void Draw()
+            // `between`: the picture before the newest frame instead of it; false when there is none to show yet (the frame is).
+            bool Draw(bool between = false)
             {
                 uint32_t clientWidth = 0, clientHeight = 0;
                 window::ClientSize(clientWidth, clientHeight);
@@ -612,7 +675,7 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                 {
                     if (g_fadeStart >= 0)
                         g_fadeDone.Set(); // minimized: nothing to fade
-                    return;
+                    return false;
                 }
                 FrameContext& frame = frames_[frameIndex_];
                 frameIndex_ = (frameIndex_ + 1) % kBackBufferCount;
@@ -620,13 +683,22 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                 const UINT index = swapChain_->GetCurrentBackBufferIndex();
                 CheckHr(frame.allocator->Reset(), "presenter allocator Reset");
                 CheckHr(list_->Reset(frame.allocator.Get(), pipeline_.Get()), "presenter list Reset");
+                // The generator has every frame, also those shown without a picture before them.
+                if (generating_ && shown_ >= 0 && taken_ != shownCount_)
+                {
+                    taken_ = shownCount_;
+                    between = TakeForGenerator(between);
+                    list_->SetPipelineState(pipeline_.Get()); // (the generator's compute shader was set)
+                }
+                else
+                    between = false;
                 Transition(backBuffers_[index].Get(), D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
                 D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtvHeap_->GetCPUDescriptorHandleForHeapStart();
                 rtv.ptr += SIZE_T(index) * rtvSize_;
                 const float black[4] = { 0, 0, 0, 1 };
                 list_->ClearRenderTargetView(rtv, black, 0, nullptr);
                 // No frame from the title yet: black.
-                ID3D12Resource* texture = shown_ >= 0 ? shownTexture_.Get() : nullptr;
+                ID3D12Resource* texture = between ? generator_->Between() : shown_ >= 0 ? shownTexture_.Get() : nullptr;
                 const float brightness = Brightness();
                 list_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
                 list_->SetGraphicsRootSignature(rootSignature_.Get());
@@ -646,7 +718,7 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                                          (w > float(shownWidth_) || h > float(shownHeight_));
                     if (enlarge)
                         list_->SetPipelineState(enlargePipeline_.Get());
-                    DrawPicture(uint32_t(shown_), (windowW - w) / 2, (windowH - h) / 2, w, h, brightness);
+                    DrawPicture(between ? kBetweenView : uint32_t(shown_), (windowW - w) / 2, (windowH - h) / 2, w, h, brightness);
                     if (enlarge)
                         list_->SetPipelineState(pipeline_.Get());
                     Transition(texture, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON);
@@ -677,6 +749,34 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                 blackPresents_ = brightness == 0.0f ? blackPresents_ + 1 : 0;
                 if (blackPresents_ == 2)
                     g_fadeDone.Set();
+                return between;
+            }
+
+            // The newest frame to the generator, in the open list; true when the picture before it is wanted and made.
+            bool TakeForGenerator(bool between)
+            {
+                if (!generator_)
+                    generator_.emplace(device_);
+                if (!generator_->Fits(shownWidth_, shownHeight_))
+                {
+                    WaitForFence(fence_, fenceValue_); // its textures must be idle
+                    generator_->Resize(shownWidth_, shownHeight_);
+                    MakeView(generator_->Between(), kBetweenView);
+                    Log("Presenter: pictures between frames ({}x{})", shownWidth_, shownHeight_);
+                }
+                return generator_->Take(list_.Get(), shownTexture_.Get(), between);
+            }
+
+            void MakeView(ID3D12Resource* texture, uint32_t slot)
+            {
+                D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+                srv.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
+                srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+                srv.Texture2D.MipLevels = 1;
+                D3D12_CPU_DESCRIPTOR_HANDLE handle = srvHeap_->GetCPUDescriptorHandleForHeapStart();
+                handle.ptr += SIZE_T(slot) * srvSize_;
+                device_->CreateShaderResourceView(texture, &srv, handle);
             }
 
             static float Brightness()
@@ -689,6 +789,15 @@ float4 EnlargeMain(Interpolants i) : SV_Target
                 const float t = std::clamp(float(now - start) / (float(std::max<int64_t>(g_fadeMs, 1)) * 1e6f), 0.0f, 1.0f);
                 return 1.0f - t * t * (3.0f - 2.0f * t); // smooth start and end
             }
+
+            // Pictures between frames
+            static constexpr uint32_t kBetweenView = kOutputs + 1;
+            std::optional<FrameGenerator> generator_;
+            bool generating_ = false;
+            uint64_t shownCount_ = 0, taken_ = 0; // frames taken from the title; the last one the generator has
+            Clock::time_point arrived_{};
+            Clock::duration interval_{};          // between the title's frames, smoothed
+            std::optional<Clock::time_point> due_; // the frame whose picture before it is on the screen now
 
             int blackPresents_ = 0;
             ID3D12Device* device_ = nullptr;
@@ -718,7 +827,8 @@ float4 EnlargeMain(Interpolants i) : SV_Target
             ComPtr<ID3D12Resource> panel_; // COMMON between uses
             D3D12_PLACED_SUBRESOURCE_FOOTPRINT panelFootprint_{};
             std::vector<uint32_t> panelPixels_;
-            bool panelUploadPending_ = false, panelOpen_ = false, barShown_ = false;
+            bool panelUploadPending_ = false, panelOpen_ = false, barShown_ = false, promptOpen_ = false;
+            bool swallowCharacter_ = false;
             bool resizePending_ = false;
             bool redrawPending_ = false;
             bool swallowKeyUp_ = false;

@@ -9,10 +9,12 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <system_error>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/bytes.hpp"
 #include "core/error.hpp"
@@ -55,6 +57,15 @@ std::optional<stdfs::path> safe_join(const stdfs::path& root, std::string_view r
 // True when `name` is one plain file name: not empty, no separator, drive or stream colon, NUL, and not `.` or `..`.
 bool is_plain_name(std::string_view name);
 
+// CodeBreaker's own files are read by these, not by std::filesystem: a download has them in Core.dll (core/data_file.hpp), and only
+// these, read_file, read_text, file_size, last_write_time and MappedFile look there too. Never an error: what cannot be read is not there.
+bool is_file(const stdfs::path& p);
+bool is_folder(const stdfs::path& p);
+bool is_there(const stdfs::path& p);
+// The files in a folder (`deep`: and in every folder under it), and the folders right in it; sorted, none when there is no such folder.
+std::vector<stdfs::path> files_in(const stdfs::path& folder, bool deep = false);
+std::vector<stdfs::path> folders_in(const stdfs::path& folder);
+
 // Whole-file reads. NotFoundError / AccessError / IoError on failure.
 Bytes read_file(const stdfs::path& p);
 // The bytes of the file as text (no decoding; a UTF-8 BOM is kept).
@@ -65,6 +76,8 @@ void write_file(const stdfs::path& p, ByteView data);
 void write_text(const stdfs::path& p, std::string_view text);
 // Append to the file (created, with its parent directories, if it does not exist).
 void append_file(const stdfs::path& p, ByteView data);
+// A file that is in CodeBreaker's data file only, put on the disk as it is there (append_file does it first: the file on the disk is the one read).
+void keep_packed(const stdfs::path& p);
 // Write to a temporary file in the same directory, then rename over the target: readers see the old file or the
 // new one, never a half-written one.
 void write_file_atomic(const stdfs::path& p, ByteView data);
@@ -90,6 +103,10 @@ void copy_tree(const stdfs::path& from, const stdfs::path& to);
 // Delete a file or a whole tree, also clearing read-only attributes. Returns the number of entries removed
 // (0 if it did not exist).
 std::uint64_t remove_tree(const stdfs::path& p);
+// The same as long as `goes_on` says so, asked before each entry. What cannot be removed stays, and the rest goes all the same. Whether nothing is left.
+bool remove_tree_while(const stdfs::path& p, const std::function<bool()>& goes_on);
+// A symbolic link, a junction or another reparse point: what is in it is somewhere else. (The standard library does not know a junction.)
+bool is_link(const stdfs::path& p);
 
 // A read-only view of a whole file, mapped into memory (for ISOs, packages, big inputs). Empty files are
 // allowed and give an empty view.

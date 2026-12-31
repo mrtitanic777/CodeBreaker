@@ -14,6 +14,8 @@
 #include <set>
 #include <variant>
 
+#include "core/big_stack.hpp"
+
 namespace cb::translate::cpp17tree::native {
 
 namespace {
@@ -187,6 +189,11 @@ std::string before_1998(std::string_view s) {
         while (end < s.size() && letter(s[end])) ++end;
         std::string_view word = s.substr(i, end - i);
         if (word == "std" && s.substr(end, 2) == "::") {
+            i = end + 2;
+            continue;
+        }
+        if (word == "cb_whole" && s.substr(end, 2) == "::") {   // (a function of the whole program's where a method has its name)
+            out += "::";
             i = end + 2;
             continue;
         }
@@ -394,7 +401,15 @@ private:
             "vsprintf", "wcscat", "wcschr", "wcscmp", "wcscpy", "wcslen", "wcsncmp", "wcsncpy", "wcsrchr", "wcstombs", "wctomb"};
         return old() && names.contains(name);
     }
+    // the end of a function that gives a value and gives none there: before 1998 the compiler wants a return (what is in the result's register stays)
+    std::string unset_result() {
+        if (!old() || !ret_type_ || std::holds_alternative<ir::VoidType>(ret_type_->body) || !(is_ptr(ret_type_) || is_prim(ret_type_) || is_scalar_class(ret_type_))) return ";";
+        return " { " + type_text(ret_type_) + " as_it_is; return as_it_is; }";
+    }
     std::string outside() const { return c_mode_ || options_.before_1998 ? "" : "cbx::"; }   // (where what the program names and does not hold is declared)
+    // the same for a call of `name`: a method of that name (MFC's CDC::SaveDC, whose code calls Windows' SaveDC) would be found first
+    std::string outside(const std::string& name) const { return old() && !c_mode_ && method_names_.contains(name) ? "cb_whole::" : outside(); }
+    std::set<std::string> method_names_;
     // a goto from outside a try block to a label inside it (C++ refuses the jump): the goto sets a flag and goes to a label before the try, whose first statement jumps on to the label
     std::map<const Node*, std::string> redirected_gotos_;      // the goto -> its label
     std::map<const Node*, std::vector<std::string>> try_entries_;   // the try -> the labels inside it that are jumped to from outside
@@ -588,6 +603,8 @@ void Writer::collect_units() {
     for (Node* c : classes_) {
         const auto* d = ir::get<ir::ClassDecl>(c);
         class_by_name_[d->qname.value_or(d->name.value_or(""))] = c;
+        for (Node* member : d->members)
+            if (const auto* m = ir::get<ir::MethodDecl>(member); m != nullptr && m->name) method_names_.insert(*m->name);
     }
     for (Node* f : functions_) function_by_name_[ir::get<ir::MethodDecl>(f)->name.value_or("")] = f;
     for (Node* g : globals_)
@@ -841,16 +858,17 @@ void Writer::write_method_body(const ir::ClassDecl& c, Node* node) {
     bool declined = false;
     (void)declined;
     try {
-        if (std::find(m.mods.begin(), m.mods.end(), "stub") != m.mods.end()) line("std::abort();   // no source was recovered for this virtual function");
+        if (std::find(m.mods.begin(), m.mods.end(), "stub") != m.mods.end()) line("std::abort();" + (old() ? unset_result() : std::string()) + "   // no source was recovered for this virtual function");
         used_end_label_ = false;
         block_body(stmts);
-        if (used_end_label_) line("result_as_it_is_:;");
+        if (used_end_label_) line("result_as_it_is_:" + unset_result());
     } catch (const Declined& d) {
         out_.resize(mark);
         counted_to_ = counted_lines_ = 0;   // (the lines are counted again)
         depth_ = mark_depth;
         declined_.push_back(where_ + ": " + d.what);
         line("/* not recovered: " + d.what + " */");
+        if (old() && unset_result() != ";") line(unset_result());
         declined = true;
     }
     --depth_;
@@ -935,7 +953,7 @@ bool Writer::write_function_body(Node* node, bool want_head) {
         used_end_label_ = false;
         for (const auto& [label, tr] : label_try_) line("bool cb_go_" + label + " = false;");
         block_body(ir::statements(m.body));
-        if (used_end_label_) line("result_as_it_is_:;");
+        if (used_end_label_) line("result_as_it_is_:" + unset_result());
         --depth_;
         line("}");
         if (c_mode_) {   // (the allocator's names in C)
@@ -1042,6 +1060,11 @@ void Writer::stmt(Node* s) {
     } else if (const auto* l = ir::get<ir::Local>(s)) {
         local_types_[l->sym->name] = l->type;
         std::string text = decl(l->type, l->sym->name);
+        if (const auto* made = ir::get<ir::New>(l->init); made != nullptr && std::ranges::find(l->mods, "object") != l->mods.end()) {   // (an object of its class, not a pointer to one)
+            const std::string given = made->sym && made->sym->owner ? ctor_args(*made->sym->owner, made->args) : args_text(made->args);
+            line(text + (given.empty() ? "" : "(" + given + ")") + ";");
+            return;
+        }
         if (l->init != nullptr) text += " = " + coerced(l->init, l->type, kAssign + 1);
         line(text + ";");
     } else if (const auto* e = ir::get<ir::ExprStmt>(s)) {
@@ -1949,13 +1972,23 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     {"memcpy", "ppn"}, {"memmove", "ppn"}, {"memset", "pnn"}, {"memcmp", "ppn"}, {"memchr", "mnn"}, {"strlen", "s"}, {"strcpy", "ss"}, {"strncpy", "ssn"}, {"strcmp", "ss"},
                     {"strncmp", "ssn"}, {"strcat", "ss"}, {"strncat", "ssn"}, {"strchr", "sn"}, {"strrchr", "sn"}, {"strstr", "ss"}, {"puts", "s"}, {"fputs", "sp"}, {"fputc", "np"},
                     {"fflush", "p"}, {"fclose", "p"}, {"fopen", "ss"}, {"fread", "pnnp"}, {"fwrite", "pnnp"}, {"free", "p"}, {"realloc", "pn"}, {"atoi", "s"}, {"atol", "s"}, {"strtol", "spn"},
-                    {"strtoul", "spn"}, {"qsort", "pnnp"}, {"bsearch", "ppnnp"}, {"getenv", "s"}, {"system", "s"}, {"atexit", "F"}};
+                    {"strtoul", "spn"}, {"qsort", "pnnp"}, {"bsearch", "ppnnp"}, {"getenv", "s"}, {"system", "s"}, {"atexit", "F"},
+                    {"printf", "s"}, {"fprintf", "ps"}, {"sprintf", "ss"}, {"scanf", "s"}, {"fscanf", "ps"}, {"sscanf", "ss"}};
                 if (const auto lib = library_arguments.find(nm->sym->name); lib != library_arguments.end() && !c->args.empty()) {
                     std::string adapted;
                     const std::string& kinds = lib->second;
+                    // (text of the program given where the function only reads: the text itself. A first argument of two is a place to write or one the result points into)
+                    const auto plain_text = [&](std::size_t i) -> const std::string* {
+                        if (i >= kinds.size() || kinds[i] != 's' || c_mode_ || !(i > 0 || kinds.size() == 1 || nm->sym->name == "strcmp" || nm->sym->name == "strncmp")) return nullptr;
+                        const Node* v = c->args[i];
+                        while (const auto* cs = ir::get<ir::Cast>(v)) v = cs->x;
+                        const auto* lit = ir::get<ir::Lit>(v);
+                        return lit != nullptr ? std::get_if<std::string>(&lit->value) : nullptr;
+                    };
                     for (std::size_t i = 0; i < std::max(c->args.size(), kinds.size()); ++i) {
                         std::string one;
                         if (i >= c->args.size()) one = "0";
+                        else if (const std::string* words = plain_text(i)) one = string_literal(*words);
                         else if (i < kinds.size() && (kinds[i] == 'p' || kinds[i] == 's' || kinds[i] == 'm') && !c_mode_) one = (kinds[i] == 's' ? "static_cast<char *>(cb_ptr(" : kinds[i] == 'm' ? "static_cast<void *>(cb_ptr(" : "cb_ptr(") + expr(c->args[i]) + (kinds[i] == 'p' ? ")" : "))");
                         else if (i < kinds.size() && kinds[i] == 'F' && !c_mode_) one = "cb_cast<void (*)()>(" + expr(c->args[i]) + ")";
                         else if (i < kinds.size() && kinds[i] == 'n' && !c_mode_ && [&] { const TypeP at = type_of(c->args[i]); return at && (is_ptr(at) || std::holds_alternative<ir::ArrayType>(at->body)); }()) one = "cb_num(" + expr(c->args[i]) + ")";   // (a pointer the engine kept where a number goes)
@@ -2000,7 +2033,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     std::string adapted;
                     const std::size_t want = extern_arity_[nm->sym->name];
                     for (std::size_t i = 0; i < want; ++i) adapted += (i ? ", " : "") + (i < c->args.size() ? mk_cast(stdcall_word(), expr(c->args[i], kAssign + 1)) : std::string("0"));
-                    const std::string call = outside() + nm->sym->name + "(" + adapted + ")";
+                    const std::string call = outside(nm->sym->name) + nm->sym->name + "(" + adapted + ")";
                     const TypeP rt = e->type;
                     if (rt && (is_ptr(rt) || is_fnptr(rt) || is_prim(rt) || is_scalar_class(rt)) && e != statement_call_) {
                         prec = kPostfix;
@@ -2009,7 +2042,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     return call;
                 }
                 if (extern_functions_.contains(nm->sym->name) && !c_mode_) {   // (what the library gives back, as the kind of thing the program took it for)
-                    const std::string call = in_headers(nm->sym->name) ? "((" + result_word() + " (*)(...))" + nm->sym->name + ")(" + a + ")" : outside() + nm->sym->name + "(" + a + ")";
+                    const std::string call = in_headers(nm->sym->name) ? "((" + result_word() + " (*)(...))" + nm->sym->name + ")(" + a + ")" : outside(nm->sym->name) + nm->sym->name + "(" + a + ")";
                     const TypeP rt = e->type;
                     if (rt && (is_ptr(rt) || is_fnptr(rt) || is_prim(rt) || is_scalar_class(rt)) && e != statement_call_) {
                         prec = kPostfix;
@@ -2773,6 +2806,9 @@ Output Writer::run() {
 
 }  // namespace
 
-Output write(std::span<Node* const> units, const Options& options) { return Writer(units, options).run(); }
+// (on a large stack: the writer goes as deep as an expression is nested, and each step takes 10 KB of it)
+Output write(std::span<Node* const> units, const Options& options) {
+    return run_on_big_stack([&] { return Writer(units, options).run(); });
+}
 
 }  // namespace cb::translate::cpp17tree::native

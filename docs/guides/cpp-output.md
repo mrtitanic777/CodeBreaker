@@ -59,6 +59,8 @@ rules.
 | Classes, bases, virtual functions in table order | Visual C++ run-time type information, x64 and x86 |
 | Data members | At their offsets, with padding where needed |
 | Constructors and destructors | Base constructors as the initialiser list; where an optimised build inlined them they can come back as `ctor_<rva>` methods |
+| Methods no table holds (x86) | The object comes in `ECX`. One a class's own functions call on their object is that class's, or its base's; the others are methods of `Class_<address>`, a class for the functions called on one object |
+| Values kept in a register (x86) | Written where they are used: `return f();`, not `v = f(); return v;`. A function that only gives back what a call left, and whose value nobody takes, is `void`, and so is every function of a virtual function's slot when one of them gives nothing back |
 | `new`, `delete`, `dynamic_cast`, virtual calls | Named from the runtime's calls and the tables; `cb_vcall<R>(object, slot, ...)` where the class is unknown |
 | `try`, `catch`, `throw` | From the unwinding tables (x86 FH3, x64 FH4); the handler funclets become the catch blocks |
 | `std::string`, `std::vector` | Identified by signature (`config/symbols/runtime_signatures.json`, `std_calls.txt`) and written as library calls |
@@ -85,9 +87,11 @@ A function kept raw, a processor instruction the engine names as a function and 
 
 The test programs with known source are in `subsystems/Decompiler/tests/testdata/native_cpp` (`zoo`, `catches`, `strings`, `errors`),
 built by `build.cmd` for x64 and x86 at `/O2` and `/Od`.
+`frames` and `locals` are programs of 1995: built with Visual C++ 4.0 (`cl /nologo /O2 /GX /GR /MD`), whose constructors and destructors set up their exception
+handling themselves.
 
 - `engine.native_cpp.*` converts them, compiles the result with Visual C++, runs it beside the original and compares the printed
-  output: `zoo` and `catches` on both targets and both levels, `strings` at `/Od` only.
+  output: `zoo` and `catches` on both targets and both levels, `strings` at `/Od` only, `frames` and `locals` as they are.
 - `engine.native_vector.*` compiles one probe program of every vector intrinsic and compares each with the emulator on random
   registers (2,860 calls, none different, in the 3.0.0 notes).
 - A 64-bit check lane rebuilds a C++ program as C++ and judges it function by function against the original.
@@ -108,7 +112,8 @@ From the 3.0.0 notes (2026-11-29 build), not measured again:
 - **Missing functions** can stop a large program at `cb_raw_missing`.
 - **Optimised `std::string` and `std::vector`** are not finished: `/O2` inlines their members, and the small-string and growth
   sequences need an idiom matcher in L2. `strings` at `/O2` does not behave the same.
-- **Classes with no virtual function** have no run-time type information and come back as free functions. `errors.cpp` compiles on
+- **Classes with no virtual function** have no run-time type information: on x64 their methods come back as free functions, on x86 as
+  methods of a class without a name, `Class_<address>` (where the program has other classes). Two classes can come back as one. `errors.cpp` compiles on
   x64 `/Od` but does not behave the same (3.0.0 notes).
 - **Templates** and the **true sizes of classes** (only the layout the code reads) are not recovered.
 - **Packed programs** that are not UPX are refused, and a program whose code exists only after its own loader runs cannot be

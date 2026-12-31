@@ -68,6 +68,7 @@ struct Facts {
     std::vector<Status> statuses;
     std::size_t total = 0;          // all the functions (the share each status is of)
     Lane lane = Lane::Pe;
+    std::string compiler;           // what the C was compiled with for the judge (an x86 module's)
     std::optional<Whole> whole;     // the whole module's build, when it was tried
     std::size_t real = 0;           // imports by number written with their real names
     bool header = false;            // whether <stem>.h is written (the C file includes it)

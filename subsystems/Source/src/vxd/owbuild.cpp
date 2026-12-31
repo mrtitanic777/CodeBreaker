@@ -241,7 +241,7 @@ BundleResult build_w3(const Environment& env, const stdfs::path& bundle, const s
 int main(const CommandEnvironment& env, std::span<const std::string> args) {
     const cli::Command command{
         "owbuild",
-        "a driver built with OpenWatcom's assembler and linker only",
+        "a driver built from its source with an assembler and a linker only",
         {cli::Positional{"vxd", "a .vxd or .386 file, or a corpus name", true},
          cli::Option{"--out", "", "where the built driver goes (default: the state folder's vxd_ow)", cli::Arg::Value, "DIR"}},
         [&](const cli::Args& a) -> int {

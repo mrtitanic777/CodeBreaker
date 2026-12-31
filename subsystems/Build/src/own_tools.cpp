@@ -4,14 +4,23 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <optional>
 #include <set>
 #include <string_view>
+#include <utility>
 
+#include "base/config.hpp"
+#include "build/c_library.hpp"
 #include "build/library_routines32.hpp"
+#include "build/windows_import_library.hpp"
+#include "c_library_link.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/regex.hpp"
 #include "core/text.hpp"
+#include "symbols/prototypes.hpp"
+#include "symbols/windows_headers.hpp"
 #include "tool_calls.hpp"
 
 namespace cb::build::own_tools {
@@ -60,8 +69,46 @@ bool available() { return tool_calls::calls().available; }
 
 namespace {
 
+// Our own headers, those of the C library and those of Windows, as files that need not be on a disk; each kind in a folder of its own.
+class OwnHeaders {
+public:
+    static const OwnHeaders& all() {
+        static const OwnHeaders made;
+        return made;
+    }
+    const std::string& folders() const { return folders_; }
+    const std::vector<std::pair<std::string, std::string>>& texts() const { return texts_; }     // by whole name
+    bool has(std::string_view name) const { return names_.contains(text::replace_all(text::lower(name), "\\", "/")); }
+
+private:
+    OwnHeaders() {
+        const config::Config& settings = config::current();
+        const std::filesystem::path c = settings.config_root() / "clib" / "include";
+        for (const c_library::File& h : c_library::headers()) add(c, h.name, h.text);
+        const std::filesystem::path lists = symbols::prototypes::HeaderFolders::shipped(settings.checkout_root()), windows = lists.parent_path() / "headers";
+        const auto headers = symbols::windows_headers::WindowsHeaders::read(lists);
+        for (const std::string& name : headers.names()) add(windows, name, headers.text(name).value());
+        folders_ = fs::to_text(c) + ";" + fs::to_text(windows);
+    }
+    void add(const std::filesystem::path& folder, const std::string& name, std::string text) {
+        names_.insert(name);
+        texts_.emplace_back(fs::to_text(folder / name), std::move(text));
+    }
+
+    std::string folders_;
+    std::vector<std::pair<std::string, std::string>> texts_;
+    std::set<std::string, std::less<>> names_;
+};
+
+// Whether the compiler ended at a header that is in none of the program's folders, and that we have.
+bool lacks_our_header(const std::string& said) {
+    static const Regex missing(R"(error C1083: [^']*'([^']+)')");
+    const auto m = missing.search(said);
+    return m && OwnHeaders::all().has(m->group(1));
+}
+
 ToolOutcome run_once(Tool tool, Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
-                     const std::map<std::string, std::string>& environment) {
+                     const std::map<std::string, std::string>& environment, MemoryFiles* files = nullptr) {
     const bool is_16 = target == Processor::i86;
     const char* const name = tool == Tool::Compiler ? "the compiler" : tool == Tool::Linker ? "the linker" : tool == Tool::Librarian || tool == Tool::ImportLibrarian ? "the librarian" : tool == Tool::Assembler ? "the assembler" : "the resource compiler";
     return tool_calls::run(name, arguments, folder, environment, [&](CbToolRun& given) {
@@ -75,28 +122,147 @@ ToolOutcome run_once(Tool tool, Processor target, const std::vector<std::string>
         case Tool::Compiler: break;
         }
         return calls.compile(is_16 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given, nullptr);
-    });
+    }, files);
 }
+
+}  // namespace
+
+namespace {
+
+// What a run lacked and we have, for the next one: always behind the program's own, which are the ones that count.
+class Ours {
+public:
+    Ours(Tool tool, Processor target, std::vector<std::string> arguments, const std::filesystem::path& folder, std::map<std::string, std::string> variables)
+        : tool_(tool), target_(target), arguments_(std::move(arguments)), folder_(folder), variables_(std::move(variables)) {}
+
+    ToolOutcome run() { return run_once(tool_, target_, arguments_, folder_, variables_, &headers_); }
+
+    // Adds what these messages miss. Whether there was anything.
+    bool add(const std::string& said) {
+        if (tool_ != Tool::Compiler && tool_ != Tool::Linker) return false;
+        if (target_ == Processor::i86) return add_import_libraries(said);
+        return add_headers(said) || add_import_libraries(said) || add_c_library(said) || add_routines(said);
+    }
+    // What to say of it, a line; empty if there is nothing to say.
+    std::string remark() const { return c_library_.is_used() && !is_quiet() ? "CodeBreaker's C library is used\n" : ""; }
+
+private:
+    bool add_headers(const std::string& said) {
+        if (tool_ != Tool::Compiler || !headers_.given.empty() || !lacks_our_header(said)) return false;
+        const OwnHeaders& ours = OwnHeaders::all();
+        add_folder("INCLUDE", ours.folders());
+        for (const auto& [name, text] : ours.texts()) headers_.given.emplace_back(name, ByteView(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
+        return true;
+    }
+
+    bool add_import_libraries(const std::string& said) {
+        static const Regex missing16(R"re(L4051: (.+) : cannot find library)re"), missing32(R"re(LNK1104: cannot open file "([^"]+)")re");
+        const Regex& missing = target_ == Processor::i86 ? missing16 : missing32;
+        bool any = false;
+        for (const std::string_view line : text::lines(said)) {
+            const auto m = missing.search(line);
+            if (!m) continue;
+            const std::string name = text::lower(fs::to_text(std::filesystem::path(std::string(m->group(1))).filename()));
+            if (!name.ends_with(".lib") || !asked_.insert(name).second) continue;
+            const auto source = windows_import_library(name, target_);
+            if (!source) continue;
+            if (!place_) {
+                place_.emplace("cb-libraries");
+                add_folder("LIB", fs::to_text(place_->path()));
+            }
+            make(name, *source);
+            any = true;
+        }
+        return any;
+    }
+
+    bool add_c_library(const std::string& said) {
+        const bool was_used = c_library_.is_used();
+        if (!c_library_.add(said)) return false;
+        if (!was_used) add_folder("LIB", fs::to_text(c_library_.folder()));
+        return true;
+    }
+
+    // /nologo, on the line, in a file that it names, or in a variable.
+    bool is_quiet() const {
+        const auto has = [](std::string_view text) { return text::lower(text).find("nologo") != std::string::npos; };
+        for (const char* name : {"CL", "LINK"})
+            if (const auto v = variables_.find(name); v != variables_.end() && has(v->second)) return true;
+        return std::ranges::any_of(arguments_, [&](const std::string& word) {
+            if (!word.starts_with('@')) return has(word);
+            std::error_code error;
+            const std::filesystem::path file = folder_ / fs::from_text(word.substr(1));
+            return std::filesystem::is_regular_file(file, error) && has(fs::read_text(file));
+        });
+    }
+
+    // The program calls what none of its libraries has. (Not in the first run: a library on the line is searched before those the objects ask for, and
+    // the program's own go first.)
+    bool add_routines(const std::string& said) {
+        if (said.find(kMissing) == std::string::npos) return false;
+        const std::set<std::string> ours = library_routines32_named(said);
+        const std::size_t before = routines_.size();
+        routines_.insert(ours.begin(), ours.end());
+        if (routines_.size() == before) return false;
+        if (before == 0) {
+            routines_place_.emplace("cb-routines");
+            // (by the way from the folder, where there is one: a path that begins with / would be a switch)
+            const std::filesystem::path library = routines_place_->path() / "codebreaker.lib";
+            std::error_code error;
+            const std::filesystem::path way = std::filesystem::proximate(library, folder_.empty() ? std::filesystem::current_path(error) : folder_, error);
+            arguments_.push_back(fs::to_text(error ? library : way));
+        }
+        fs::write_file(routines_place_->path() / "codebreaker.lib", library_routines32_archive(routines_));
+        return true;
+    }
+
+    void add_folder(const char* variable, const std::string& folder) {
+        std::string& all = variables_[variable];
+        all += (all.empty() ? "" : ";") + folder;
+    }
+
+    void make(const std::string& name, const ImportLibrarySource& source) {
+        const std::string stem = name.substr(0, name.size() - 4);
+        std::vector<std::string> definitions;
+        for (const std::string& text : source.definitions) {
+            definitions.push_back(std::format("{}.d{}", stem, definitions.size()));
+            fs::write_text(place_->path() / definitions.back(), text);
+        }
+        const auto done = [&](Tool tool, const std::vector<std::string>& words) {
+            const ToolOutcome made = run_once(tool, target_, words, place_->path(), {});
+            if (made.exit_code != 0) throw Error("the import library " + name + " could not be made: " + made.out + made.err);
+        };
+        if (target_ == Processor::i86) {
+            std::vector<std::string> words = {"/nologo", name};
+            words.insert(words.end(), definitions.begin(), definitions.end());
+            done(Tool::ImportLibrarian, words);
+            return;
+        }
+        fs::write_text(place_->path() / (stem + ".c"), source.c);
+        done(Tool::Compiler, {"/nologo", "/c", "/w", "/Zl", stem + ".c"});
+        done(Tool::Librarian, {"/nologo", "/machine:ix86", "/def:" + definitions.front(), "/out:" + name, stem + ".obj"});
+    }
+
+    Tool tool_;
+    Processor target_;
+    std::vector<std::string> arguments_;
+    std::filesystem::path folder_;
+    std::map<std::string, std::string> variables_;
+    MemoryFiles headers_;
+    std::set<std::string> asked_, routines_;
+    std::optional<fs::ScopedTempDir> place_, routines_place_;
+    c_library::LibraryForLink c_library_;
+};
 
 }  // namespace
 
 ToolOutcome run(Tool tool, Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
                const std::map<std::string, std::string>& environment) {
-    ToolOutcome done = run_once(tool, target, arguments, folder, environment);
-    if (done.exit_code == 0 || target != Processor::i386 || (tool != Tool::Linker && tool != Tool::Compiler) || done.out.find(kMissing) == std::string::npos) return done;
-    // The program calls what none of its libraries has. Those of the names that we have come from a library of ours. (Not in the first run: a library on
-    // the line is searched before those the objects ask for, and the program's own go first.)
-    const std::set<std::string> ours = library_routines32_named(done.out);
-    if (ours.empty()) return done;
-    const fs::ScopedTempDir place("cb-routines");
-    const std::filesystem::path library = place.path() / "codebreaker.lib";
-    fs::write_file(library, library_routines32_archive(ours));
-    // (by the way from `folder`, where there is one: a path that begins with / would be a switch)
-    std::error_code error;
-    const std::filesystem::path way = std::filesystem::proximate(library, folder.empty() ? std::filesystem::current_path(error) : folder, error);
-    std::vector<std::string> with_ours = arguments;
-    with_ours.push_back(fs::to_text(error ? library : way));
-    return run_once(tool, target, with_ours, folder, environment);
+    Ours ours(tool, target, arguments, folder, environment);
+    ToolOutcome done = ours.run();
+    while (done.exit_code != 0 && ours.add(done.out)) done = ours.run();
+    done.out += ours.remark();
+    return done;
 }
 
 Call call_of(std::span<const std::string> arguments) {

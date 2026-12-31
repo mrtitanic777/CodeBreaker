@@ -1,6 +1,6 @@
 // knowledge/package.hpp -- one knowledge base: what CodeBreaker knows about each platform, kept in one place.
 //
-//     Knowledge kb(store, HeaderFolders::standard(openwatcom, reference, checkout));
+//     Knowledge kb(store, HeaderFolders::standard(reference, checkout));
 //     kb.name(body_digest)                            (name, where it is from) of a function's body, in any module
 //     kb.name_body(body_digest, "Name")               ... given once, seen in every module with that body
 //     kb.api_model("win16", "GLOBALLOCK")             what the emulator's stand-in for it does

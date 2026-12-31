@@ -13,6 +13,7 @@
 #include "decompile/c_text_internal.hpp"
 #include "l2/backends/c/ctree.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -285,7 +286,8 @@ CB_TEST("decompile.c_text.call_counts", [] {
 });
 
 CB_TEST("decompile.c_text.constants", [] {
-    CB_CHECK_EQ(ct::cflags().size(), std::size_t(6));
+    CB_CHECK_EQ(ct::cflags().size(), std::size_t(7));
+    CB_CHECK(std::ranges::find(ct::cflags(), "-j") != ct::cflags().end());   // (its C has char for a byte with a sign)
     CB_CHECK(ct::header16().starts_with("typedef long long int8;"));
     CB_CHECK(ct::seg_ptr().starts_with("#define SEG_PTR(T, s)"));
     CB_CHECK_EQ(ct::interrupt_registers().size(), std::size_t(8));
@@ -565,6 +567,20 @@ CB_TEST("decompile.c_text.the_data_segments_selector_as_a_number", [] {
     const cb::translate::ctree::Plans plans = cb::translate::ctree::segment_plan_of(in);
     CB_CHECK(has(plans.at("f").at("segment_values"), "codebreaker_data_segment()"));
     CB_CHECK(has(plans.at("g").at("segment_values"), "codebreaker_ds()"));
+});
+
+// `mov eax, fs:[18h]`: WSHNETBS of Windows NT 4 took its heap from a variable nobody gave.
+CB_TEST("decompile.c_text.a_read_through_fs_reads_the_threads_block", [] {
+    CB_CHECK_EQ(ct::with_fs_reads("int4 f(void)\n\n{\n  int4 unaff_FS_OFFSET;\n  \n  return *(int4 *)(*(int4 *)(unaff_FS_OFFSET + 0x18) + 0x30);\n}\n"),
+                "int4 f(void)\n\n{\n  \n  return *(int4 *)((int4)fs_dword(0x18) + 0x30);\n}\n");
+    CB_CHECK_EQ(ct::with_fs_reads("if (*(char *)(unaff_FS_OFFSET + 0x14) != 0 && *(int4 **)(unaff_FS_OFFSET + g(i) * 4) == p)"),
+                "if ((char)fs_byte(0x14) != 0 && (int4 *)fs_dword(g(i) * 4) == p)");
+    // a store, an address and the chain of frames are not reads
+    for (const std::string kept : {"  *(int4 *)(unaff_FS_OFFSET + 0xbe0) = 0;\n", "  g(&*(int4 *)(unaff_FS_OFFSET + 0xbe0));\n", "  *(int4 *)(unaff_FS_OFFSET + 4) += 1;\n",
+                                   "  uVar1 = *unaff_FS_OFFSET;\n  *unaff_FS_OFFSET = &axStack_10;\n"})
+        CB_CHECK_EQ(ct::with_fs_reads(kept), kept);
+    // what is stored through it keeps the variable
+    CB_CHECK(ct::with_fs_reads("  int4 unaff_FS_OFFSET;\n  \n  *(int4 *)(unaff_FS_OFFSET + 8) = *(int4 *)(unaff_FS_OFFSET + 4);\n").starts_with("  int4 unaff_FS_OFFSET;\n"));
 });
 
 // `mov si, ax / push esi`: the argument is a short, and what was above it in ESI is the caller's.

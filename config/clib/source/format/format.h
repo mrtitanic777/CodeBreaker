@@ -1,0 +1,43 @@
+/* format.h -- printf and scanf, wherever the text goes to or comes from. */
+#ifndef FORMAT_H
+#define FORMAT_H
+
+#include <stdarg.h>
+#include "../streams/streams.h"
+
+/* Where the characters go: to a stream, by way of a few in `piece`; or to memory, of which so many are left. */
+struct sink {
+    FILE *stream;
+    char *at;
+    size_t room;
+    int count;                          /* all characters, also those without room */
+    int failed;
+    char piece[128];
+};
+void __cdecl _lib_send(struct sink *sink, char c);
+void __cdecl _lib_send_many(struct sink *sink, char c, int times);
+
+/* What stands between % and the letter. */
+struct conversion {
+    int left, zeros, plus, blank, mark; /* - 0 + blank # */
+    int width, precision;               /* precision -1: none */
+    char size;                          /* 0 h l L, and 6 for 64 bits */
+    char letter;
+};
+/* The text `body` of `length`, with a sign or 0x before it, `zeros` between them, all as wide as asked for. */
+void __cdecl _lib_send_field(struct sink *sink, const struct conversion *c, const char *before, int zeros, const char *body, int length);
+
+/* The count of characters, or -1. */
+int __cdecl _lib_format(struct sink *sink, const char *format, va_list more);
+int __cdecl _lib_format_stream(FILE *stream, const char *format, va_list more);
+int __cdecl _lib_format_memory(char *to, size_t size, const char *format, va_list more);
+
+/* Where the characters come from: a stream, or a text that ends with 0. */
+int __cdecl _lib_scan(FILE *stream, const char *format, va_list more);
+int __cdecl _lib_scan_text(const char *text, const char *format, va_list more);
+
+/* What needs floating point, which only a program has that computes with it (numbers/floating.c). */
+extern void (__cdecl *_lib_format_double)(struct sink *sink, const struct conversion *c, double value);
+extern double (__cdecl *_lib_scan_double)(const char *text, const char **end, int *range);
+
+#endif

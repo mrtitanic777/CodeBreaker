@@ -191,7 +191,7 @@ convention (C2373).
 **C++.** Classes with single, multiple and virtual inheritance, overloading, operators, references, templates of classes and functions, `new` and `delete`, pointers to members, nested classes and static members.
 In 32 bits also exceptions with `/GX`. Object layout, tables and decorated names are Microsoft's, so objects of both compilers work together.
 
-**`_asm`.** In 16 and in 32 bits, with C's names in it, up to the instructions the processor switch allows; `_emit` for the rest. In 32 bits the function around it is optimized: the variables it names stay in memory, and its jumps stay as they are written. A function with `loop` or `jecxz` in its assembly is not optimized.
+**`_asm`.** In 16 and in 32 bits, with C's names in it, up to the instructions the processor switch allows; `_emit` for the rest. In 32 bits the function around it is optimized: the variables it names stay in memory, and its jumps stay as they are written. A function with `loop` or `jecxz` in its assembly is not optimized. String instructions take operands (`lods word ptr es:[si]`): these say the size and the segment that is read, and the address in them is not looked at. `fadd`, `fsub`, `fsubr`, `fmul`, `fdiv` and `fdivr` without operands are those of the compiler that WinCompiler stands in for: in 16 bits both values stay on the stack, as with 1.52c (`fadd st(1), st`), and in 32 bits one is taken off, as with 2.0 and 4.0 (`faddp st(1), st`). With the operands written out they are the same everywhere.
 
 **Pragmas**
 
@@ -232,6 +232,59 @@ In 16 bits no extended dictionary is written, and the listing leaves out sizes.
 Different from LIB 2.50: files have no date, a renamed `__fastcall` function gets a symbol the compiler can ask for, and `/INCLUDE` finds what is there. `implib` writes the modules IMPLIB 1.50 writes, byte for byte; its dictionary is at times a step smaller.
 
 **16 bits.** DOS programs of every model, `.com` files (`/TINY`), and Windows 3.1 programs and DLLs with 1.52c's libraries. Options may be shortened, as LINK allows. Overlays are not made.
+
+## The C library
+
+CodeBreaker has a C library of its own, for programs that bring none: headers in `config/clib/include`, C sources in `config/clib/source`. It is being written: there are the start and the end of a console
+program, the heap, `string.h`, `ctype.h`, `stdlib.h`, `stdio.h`, `time.h`, `math.h`, `locale.h`, `signal.h`, `setjmp.h`, `assert.h`, files by their numbers and folders (`io.h`, `sys/stat.h`),
+and what the compiler calls for (whole numbers of 64 bits, room on the stack), for 32-bit Windows. `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
+says which sources a program's objects need and compiles them.
+
+`cl` and `link` (32 bits) take it when an object or the command line asks for Microsoft's and none of the folders has that library: `LIBC`, `LIBCD`, `LIBCMT`, `LIBCMTD`, `MSVCRT`, `MSVCRTD` and `OLDNAMES`.
+Every other library that is not there stays an error, and so does one of these named with its folder. The program's own library goes first; if only `OLDNAMES` is missing beside it, no more than the older names come from ours. Without `/nologo` one line says so: `CodeBreaker's C library is used`.
+The library is compiled anew for each such link, only what the program needs; a small program with `printf` takes less than a second.
+
+There is one form of it, for one thread or more, and it is always linked into the program, with `/MD` too. So a program and a DLL built with `/MD` have each a heap and files of their own:
+memory that one allocates the other must not free, and a `FILE` of one is nothing to the other.
+
+- What differs from system to system is in `source/system`: `system.h` lists the functions a system must have, and a folder for each system has them. No other source asks which system it is.
+- The first line of a source names what it gives, up to the colon. By that line it is found; a test compares it with the objects.
+- A program may have functions of its own by the library's names. The older names without an underscore (`open`, `read`, `strdup`), which standard C leaves to the program, are in
+  `source/old_names`, one in each file; they only pass on to `_open` and so on, and nothing in the library calls them. Each function of standard C has a file to itself, too, so that a program
+  may replace one and use the others.
+- An older name of a variable (`environ`) is a second name for the same place, a weak external of COFF, which `c_library::needed` adds where a program asks for it.
+- Functions, variables and their layout have the names and forms of Microsoft's, so that an object links with either library.
+
+It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the tests, but for these:
+
+| | Microsoft's 2.0 | Ours |
+|---|---|---|
+| `atexit` functions registered while the program ends | lost | run |
+| `atexit` functions after `_cexit` | run again at the end | run once |
+| `_close` of a file closed already | 0 | -1, `EBADF` |
+| `strtol("0x", &end, 16)` | `end` before the 0 | `end` behind the 0 |
+| `strtoul` of a negative number that is too large | 1 | `ULONG_MAX` |
+| `strtod`, `atof` | some 20 digits count | all digits count: the nearest double |
+| Digits of a double (`printf`, `_ecvt`, `_fcvt`) | 17, then zeros | all of them |
+| `printf` of -0.0 | `0.000000` | `-0.000000` |
+| `printf("%#g", 0.0)` | `0.000000` | `0.00000`, the six digits asked for |
+| `scanf` of `0x` alone, of `.` as a number, of a wrong character at the end | -1 | 0: something was there, but no number |
+| `scanf("%1x")` of `0x1f` | 1 | 0: one character |
+| `ftell` in a text with single LFs | may be wrong | the place |
+| `stderr` that goes to a file | written when its buffer is full or at the end | written at once |
+| `tmpfile` | in the first folder of the drive | in the folder of `TMP` or `TEMP` |
+| `_fullpath` of `c:\a\\b` | null | `c:\a\b` |
+| `qsort` that takes more than some 8 million comparisons | slow: up to each member with each | quick, and equal members stand otherwise; else they stand as with Microsoft's |
+| `setlocale` | the countries of Windows | `"C"` alone, and `""` is the same |
+| Without `TZ` | zone without a name, summer time by America's rule of 1987 | names and rule of the computer's zone |
+| `localtime` of a date in 1970 or later whose year, by the zone, begins in 1969 | `tm_yday` is 365 for 31 December | 364 |
+| `mktime` with a negative `tm_mon` | a wrong date | months before that year |
+| `mktime` of what `localtime` or `gmtime` gave, without a copy | its own work overwrites it | right |
+| `mktime` whose `tm_year` is 67 or 68, though the other parts bring it behind 1970 | -1 | the date |
+| `exp`, `pow`, `acos` and others | | the same bits but for the last one, about once in 10,000 numbers. Microsoft's is the nearer one more often |
+| `atan2` whose result is nearly 0 (below 2.2e-308) | the last bit cut | rounded |
+| -0.0 as argument of `atan2`, `fmod`, `ldexp` and others | often 0.0 | keeps its sign |
+| `ldexp` with an exponent of many millions | counts over and gives anything | 0 or infinity, `ERANGE` |
 
 ## Resources
 
@@ -332,7 +385,7 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 - Objects made for one expression live as long as the C++ standard says; Visual C++ 2.0 destroys some earlier.
 - Calling a destructor by hand never frees the object.
 - `f(const int)` overrides a virtual `f(int)`, as the C++ standard says: `const` of a parameter itself is not part of the function's type. To Visual C++ 1.52c, 2.0 and 4.0 it is another function.
-- In 16 bits a pointer to a member of 4 bytes or more is returned through a hidden pointer, not in DX:AX. Functions that return one do not work together with 1.52c's.
+- In 16 bits a pointer to a member of 4 bytes or more comes back as with 1.52c: in DX:AX, in a static place, or in a near place of the caller. For `_pascal` functions and usual member functions 1.52c does not agree with itself: its callers hand over that place, its functions do not know of it and read their arguments wrong. Ours takes the place, so 1.52c's code can call our functions there, but ours cannot call 1.52c's.
 
 **Linker**
 

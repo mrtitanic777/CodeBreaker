@@ -14,12 +14,11 @@
 #include <string_view>
 #include <vector>
 
-#include "build/owide/run.hpp"
+#include "build/run_result.hpp"
 #include "build/x86cc/l2body.hpp"
 
 namespace cb::build::tools {
 
-using Run = owide::Run;   // exit_code, out (the program's stdout) and err (its stderr)
 using Environment = std::map<std::string, std::string>;
 
 enum class Compiler { I86, I386 };

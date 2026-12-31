@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "build/link/coff_reader.hpp"
+#include "build/link/debugger_records16.hpp"
 #include "build/link/directives.hpp"
 #include "build/link/dos_program.hpp"
 #include "build/link/export_table.hpp"
@@ -91,14 +92,32 @@ public:
         for (const PlannedExport& e : p.exports)                // (LINK 2.50 says nothing of them and leaves them out)
             if (!e.passed_on.empty()) run_.err += std::format("LINK : warning: \"{}\" is passed on to {}; LINK 2.50 leaves such an export out\n", e.name, e.passed_on);
         if (!p.export_list.empty()) write(p.export_list, as_bytes(export_list(exports_of(program))));
-        if (program.is_for_dos()) return write(p.output, dos_program(program, [&](int number, const std::string& said) { say(number, said); }));
+        if (program.is_for_dos()) return write(p.output, for_debuggers(dos_program(program, [&](int number, const std::string& said) { say(number, said); }), program, libraries));
         if (program.is_driver()) return write(p.output, linear_executable(program, stub));
         const auto resources = p.resources.empty() ? Bytes() : read(p.resources);
         if (!resources) throw Fault(fault::kNoResource, std::format("cannot open {} : no such file", p.resources));
-        write(p.output, is_nt ? portable_executable(program, stub, *resources, static_cast<std::uint32_t>(std::time(nullptr))) : new_executable(program, stub, *resources));
+        const std::vector<std::string> paths(libraries.paths().begin(), libraries.paths().begin() + static_cast<std::ptrdiff_t>(std::min(program.libraries_searched(), libraries.paths().size())));
+        write(p.output, is_nt ? portable_executable(program, stub, *resources, static_cast<std::uint32_t>(std::time(nullptr)), paths) : for_debuggers(new_executable(program, stub, *resources), program, libraries));
     }
 
 private:
+    // The program with the information for debuggers behind it. A .com file, which is loaded as it is, has it in a file of its own: the time, and the rest.
+    Bytes for_debuggers(Bytes file, const Program& program, const Libraries& libraries) const {
+        if (!program.plan().has_code_view) return file;
+        std::vector<std::string> names;
+        for (const Library& l : libraries.all()) names.push_back(l.name());
+        const Bytes view = code_view_of_segments(program, std::move(names));
+        if (program.plan().format == Format::DosCom) {
+            Bytes own;
+            put(own, static_cast<std::uint32_t>(std::time(nullptr)), 4);
+            append(own, view);
+            write(stdfs::path(program.plan().output).replace_extension(".dbg").string(), own);
+            return file;
+        }
+        fill_up_to(file, 4);
+        append(file, view);
+        return file;
+    }
     void say(int number, const std::string& said) {
         constexpr int kErrors = 2000;
         if (number >= kErrors) {

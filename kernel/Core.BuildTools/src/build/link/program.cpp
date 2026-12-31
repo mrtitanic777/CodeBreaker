@@ -45,7 +45,7 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
         asked(name).is_wanted = true;
     }
     for (const std::string& name : plan_.libraries)
-        if (!libraries.add(name) && plan_.is_like_link) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+        if (!libraries.add(name) && plan_.is_like_link) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
     for (std::size_t m = 0; m < modules_.size(); ++m) define(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
@@ -53,7 +53,10 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
     take_stand_ins();
     if (plan_.leaves_out_functions) leave_out_unused();
     make_commons();
-    if (is_flat()) make_imports();
+    if (is_flat()) {
+        make_imports();
+        make_own_addresses();
+    }
     combine();
     put_in_order();
     load();
@@ -66,8 +69,13 @@ void Program::name_ends_of_data() {
     const auto first = std::ranges::find_if(segments_, is_of("BSS"));
     if (first == segments_.end()) return;
     const auto name = [&](std::string_view what, const Symbol::Place& place) {
-        for (const std::string prefix : {"_", "__"})
-            if (const auto s = symbols_.find(key(prefix + std::string(what))); s != symbols_.end() && s->second.is_missing()) s->second.place = place;
+        for (const std::string prefix : {"_", "__"}) {
+            const std::string full = prefix + std::string(what);
+            auto s = symbols_.find(key(full));
+            // (LINK has them when it puts the segments in order, asked for or not)
+            if (s == symbols_.end() && plan_.is_like_link && has_dos_order()) s = symbols_.emplace(key(full), Symbol{.name = full}).first;
+            if (s != symbols_.end() && s->second.is_missing()) s->second.place = place;
+        }
     };
     const auto begin_of = [](const CombinedSegment& s) { return Symbol::Place{s.parts.front().module, s.parts.front().segment, 0}; };
     name("edata", begin_of(*first));
@@ -75,6 +83,10 @@ void Program::name_ends_of_data() {
     const auto stack = std::ranges::find_if(segments_, is_of("STACK"));
     if (plan_.is_like_link && stack != segments_.end() && stack->group == first->group) return name("end", begin_of(*stack));
     const auto last = std::ranges::find_if(segments_.rbegin(), segments_.rend(), is_of("BSS"));
+    if (plan_.is_like_link && !is_for_dos() && !last->group.empty()) {  // (it counts from the beginning of the group)
+        const auto group = std::ranges::find_if(segments_, [&](const CombinedSegment& s) { return s.group == last->group && !s.parts.empty(); });
+        return name("end", {group->parts.front().module, group->parts.front().segment, last->offset + last->size - group->offset});
+    }
     const CombinedSegment::Part& part = last->parts.back();
     name("end", {part.module, part.segment, last->size - part.offset});
 }
@@ -91,13 +103,16 @@ void Program::link_sections(Libraries& libraries) {
     for (const PlannedExport& e : plan_.exports)
         if (e.passed_on.empty()) want(e.internal);
     for (const std::string& name : plan_.libraries)
-        if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+        if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
+    libraries_searched_ = libraries.all().size();
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
     resolve_in_turn(libraries);
     take_stand_ins();
     doubles_ = left_out_;
+    make_own_addresses();
     make_common_section();
     if (plan_.leaves_out_functions && !commons_) leave_out_unreached();
+    if (plan_.has_code_view) make_debug_directory();
     make_sections();
 }
 
@@ -105,7 +120,16 @@ std::string Program::key(const std::string& name) const { return plan_.is_case_e
 
 const Symbol* Program::symbol(const std::string& name) const {
     std::string mine = key(name);
-    for (auto other = aliases_.find(mine); other != aliases_.end() && !symbols_.contains(mine); other = aliases_.find(mine)) mine = key(other->second);
+    // (who asked before the alias was known has left the symbol there, without a place)
+    const auto is_there = [&] {
+        const auto at = symbols_.find(mine);
+        return at != symbols_.end() && !at->second.is_missing();
+    };
+    for (std::size_t steps = 0; steps <= aliases_.size() && !is_there(); ++steps) {     // (they may lead round in a circle)
+        const auto other = aliases_.find(mine);
+        if (other == aliases_.end()) break;
+        mine = key(other->second);
+    }
     const auto at = symbols_.find(mine);
     return at == symbols_.end() ? nullptr : &at->second;
 }
@@ -126,14 +150,14 @@ void Program::define(std::size_t m) {
                 left_out_.emplace(m, *p.segment);               // (the first one is kept)
             } else if (apart(*s.place) && s.place->module != m && !are_two_only) {
                 left_out_.emplace(s.place->module, *s.place->segment);      // (one that stands with others goes before)
-                s.place = Symbol::Place{m, p.segment, p.offset};
+                s.place = Symbol::Place{m, p.segment, p.offset, p.paragraph};
             } else {
                 say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("file {}: redefinition of {}{} ignored", module.called(), p.name, plan_.names_first_definition ? " by " + modules_[s.place->module].called() : ""));
             }
             continue;
         }
         s.name = p.name;
-        s.place = Symbol::Place{m, p.segment, p.offset};
+        s.place = Symbol::Place{m, p.segment, p.offset, p.paragraph};
         s.import = nullptr;                 // (the program's own goes before a DLL's)
     }
     for (const Alias& a : module.aliases) define(a);
@@ -182,7 +206,7 @@ void Program::ask(std::size_t m) {
     const ObjectModule& module = modules_[m];
     externals_.resize(std::max(externals_.size(), m + 1));
     const auto tie = [&](const PublicName& p) {
-        local_.push_back(std::make_unique<Symbol>(Symbol{.name = p.name, .place = Symbol::Place{m, p.segment, p.offset}, .import = nullptr, .users = {m}}));
+        local_.push_back(std::make_unique<Symbol>(Symbol{.name = p.name, .place = Symbol::Place{m, p.segment, p.offset, p.paragraph}, .import = nullptr, .users = {m}}));
         externals_[m].push_back(local_.back().get());
     };
     for (const ExternalName& e : module.externals) {
@@ -227,33 +251,45 @@ void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
     if (!plan_.uses_default_libraries) return;
     for (const std::string& name : modules_[m].libraries)
         if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && plan_.is_like_link_32)
-            throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", name));
+            throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
 }
 
-void Program::bring(ObjectModule module, Libraries& libraries) {
+void Program::bring(ObjectModule module, std::size_t library, Libraries& libraries) {
     modules_.push_back(std::move(module));
     const std::size_t m = modules_.size() - 1;
+    source_.resize(modules_.size(), 0);
+    source_.back() = library + 1;
     define(m);
     ask(m);
     if (plan_.is_like_link_32) take_wishes_of(m);
     take_libraries_of(m, libraries);
 }
 
-// Goes through a library once, from its first module to its last, for the names that are missing when it is at each.
-bool Program::take_once(std::size_t library, Libraries& libraries) {
+// The module of a library with the name. A library of a DLL's functions may know the function alone: with it comes the place that has its address.
+std::optional<std::size_t> Program::module_with(const std::string& name, const Library& library) const {
+    const auto at = library.find(name);
+    if (at || !is_flat() || !name.starts_with(kAddressOfImport)) return at;
+    const std::string function = name.substr(kAddressOfImport.size());
+    const Symbol* const s = symbol(function);
+    return s == nullptr || s->is_missing() ? library.find_import(function) : std::nullopt;
+}
+
+// Goes through the names in the order in which they were first asked for, those that come up meanwhile as well: each that is missing comes out of the
+// first library that has it.
+bool Program::take_by_name(Libraries& libraries) {
     bool has_taken = false;
-    for (std::size_t from = 0;;) {
-        std::optional<std::size_t> next;
-        for (const auto& [key, s] : symbols_) {
-            if (!s.is_missing() || s.may_be_common || (s.has_stand_in && !s.is_wanted) || (s.users.empty() && !s.is_wanted)) continue;
-            const auto at = libraries.all()[library].find(s.name);
-            if (at && *at >= from && (!next || *at < *next)) next = at;
+    for (std::size_t i = 0; i < asked_in_turn_.size(); ++i) {
+        const Symbol& s = *asked_in_turn_[i];
+        if (!s.is_missing() || s.may_be_common || (s.has_stand_in && !s.is_wanted) || (s.users.empty() && !s.is_wanted)) continue;
+        for (std::size_t l = 0; l < libraries.all().size(); ++l) {
+            const auto at = module_with(s.name, libraries.all()[l]);
+            if (!at || !taken_.emplace(l, *at).second) continue;
+            bring(libraries.all()[l].module(*at), l, libraries);
+            has_taken = true;
+            break;
         }
-        if (!next) return has_taken;
-        bring(libraries.all()[library].module(*next), libraries);
-        has_taken = true;
-        from = *next + 1;
     }
+    return has_taken;
 }
 
 // The same as LINK does it: at one time it takes what has a missing name and, by the library's extended dictionary, what those need; what is missing
@@ -284,19 +320,23 @@ bool Program::take_wave(std::size_t library, Libraries& libraries) {
             taken_.erase({library, number});
             continue;
         }
-        bring(std::move(module), libraries);
+        bring(std::move(module), library, libraries);
         has_taken = true;
     }
     return has_taken;
 }
 
-// Takes modules out of the libraries as long as one has a name that is still missing: library by library, each until it gives nothing more, and then
-// all of them again.
+// Takes modules out of the libraries as long as one has a name that is still missing. LINK goes library by library, each until it gives nothing more,
+// and then all of them again.
 void Program::resolve(Libraries& libraries) {
+    if (!plan_.is_like_link) {
+        while (take_by_name(libraries)) {}
+        return;
+    }
     for (bool has_taken = true; has_taken;) {
         has_taken = false;
         for (std::size_t i = 0; i < libraries.all().size(); ++i)
-            while (plan_.is_like_link ? take_wave(i, libraries) : take_once(i, libraries)) has_taken = true;
+            while (take_wave(i, libraries)) has_taken = true;
     }
 }
 
@@ -315,7 +355,13 @@ void Program::take_stand_ins() {
 // What stands apart and no module names as an external goes, whoever refers to it: LINK 5.60's rule.
 void Program::leave_out_unused() {
     for (const auto& [key, s] : symbols_)
-        if (s.place && s.place->segment && modules_[s.place->module].segments[*s.place->segment].apart && s.users.empty() && !s.is_wanted) left_out_.emplace(s.place->module, *s.place->segment);
+        if (s.place && s.place->segment && modules_[s.place->module].segments[*s.place->segment].apart && s.users.empty() && !s.is_wanted && !is_imported_from_itself(s)) left_out_.emplace(s.place->module, *s.place->segment);
+    for (std::size_t m = 0; m < modules_.size(); ++m)
+        for (const PublicName& p : modules_[m].publics) {
+            if (!p.is_local || !p.segment || !modules_[m].segments[*p.segment].apart) continue;
+            const bool is_named = std::ranges::any_of(externals_[m], [&](const Symbol* s) { return s->place && s->place->module == m && s->place->segment == p.segment; });
+            if (!is_named) left_out_.emplace(m, *p.segment);
+        }
 }
 
 std::vector<const Symbol*> Program::undefined() const {
@@ -353,12 +399,13 @@ void Program::make_commons() {
     const auto next_place = [&](std::uint32_t used, std::uint32_t size) { return up_to(used, !is_like_link ? 4 : size % 2 == 0 ? 2 : 1); };
     constexpr std::uint32_t kMost = 0x10000;
     commons_ = modules_.size();
+    const bool is_32 = std::ranges::any_of(modules_, [](const ObjectModule& m) { return std::ranges::any_of(m.segments, [](const ObjectSegment& s) { return s.is_32 && !s.is_for_debuggers; }); });
     ObjectModule own;
-    ObjectSegment near_data{.name = "c_common", .class_name = "BSS", .alignment = is_like_link ? 16u : 4u};
+    ObjectSegment near_data{.name = "c_common", .class_name = "BSS", .alignment = is_like_link ? 16u : 4u, .is_32 = is_32};
     for (auto& [symbol, common] : all) {
         if (common.is_far) {
             const bool fits = is_like_link && !own.segments.empty() && next_place(own.segments.back().size, common.size) + common.size <= kMost;
-            if (!fits) own.segments.push_back({.name = "FAR_BSS", .class_name = "FAR_BSS", .alignment = 16, .joining = ObjectSegment::Joining::Private});
+            if (!fits) own.segments.push_back({.name = "FAR_BSS", .class_name = "FAR_BSS", .alignment = 16, .joining = ObjectSegment::Joining::Private, .is_32 = is_32});
             ObjectSegment& s = own.segments.back();
             const std::uint32_t at = next_place(s.size, common.size);
             symbol->place = Symbol::Place{*commons_, own.segments.size() - 1, at};
@@ -379,27 +426,6 @@ void Program::make_commons() {
     externals_.emplace_back();
 }
 
-// The functions of DLLs get their places in a module of our own: the jump to it, and for __imp_NAME the place with its address.
-void Program::make_imports() {
-    std::vector<const ImportedName*> all;
-    const auto take = [&](const std::vector<ImportedName>& some) {
-        for (const ImportedName& i : some)
-            if (const Symbol* const s = symbol(i.name); s != nullptr && s->import == &i) all.push_back(&i);
-    };
-    take(plan_.imports);
-    for (const ObjectModule& m : modules_) take(m.imports);
-    if (all.empty()) return;
-    ImportModule made = import_module(all);
-    imports_ = modules_.size();
-    for (std::size_t i = 0; i < all.size(); ++i) {
-        symbols_.at(key(all[i]->name)).place = Symbol::Place{*imports_, ImportModule::kJumps, made.jumps[i]};
-        const auto address = symbols_.find(key("__imp_" + all[i]->name));
-        if (address != symbols_.end() && address->second.is_missing()) address->second.place = Symbol::Place{*imports_, ImportModule::kTables, made.addresses[i]};
-    }
-    modules_.push_back(std::move(made.module));
-    externals_.emplace_back();
-}
-
 // Puts the segments of one name, class and group together; what stands apart comes behind the rest of its segment.
 void Program::combine() {
     placed_.resize(modules_.size());
@@ -407,22 +433,25 @@ void Program::combine() {
     for (const bool is_apart : {false, true})
         for (std::size_t m = 0; m < modules_.size(); ++m)
             for (std::size_t i = 0; i < modules_[m].segments.size(); ++i)
-                if (modules_[m].segments[i].apart.has_value() == is_apart && !left_out_.contains({m, i})) combine(m, i);
+                if (modules_[m].segments[i].apart.has_value() == is_apart && !modules_[m].segments[i].is_for_debuggers && !left_out_.contains({m, i})) combine(m, i);
 }
 void Program::combine(std::size_t m, std::size_t i) {
     const ObjectModule& module = modules_[m];
     const ObjectSegment& s = module.segments[i];
     const auto group = std::ranges::find_if(module.groups, [&](const ObjectGroup& g) { return std::ranges::find(g.segments, i) != g.segments.end(); });
     const std::string in = group == module.groups.end() ? std::string() : group->name;
-    // (LINK has segments of its own for far functions that stand apart, each filled before the next)
+    // (LINK has segments of its own for far functions and far data that stand apart, each filled before the next)
     std::string name = s.name;
-    constexpr std::uint32_t kMost = 0x10000;
-    if (plan_.is_like_link && s.apart && s.apart->room == Apart::Room::FarCode)
-        for (int n = 1;; ++n) {
-            name = std::format("COMDAT_SEG{}", n);
-            const auto mine = std::ranges::find(segments_, name, &CombinedSegment::name);
-            if (mine == segments_.end() || up_to(mine->size, s.alignment) + s.size <= kMost) break;
-        }
+    std::uint32_t alignment = s.alignment;
+    constexpr std::uint32_t kMost = 0x10000, kParagraph = 16;
+    if (s.apart && s.apart->room != Apart::Room::InSegment) {
+        if (!s.is_32) alignment = std::max(alignment, kParagraph);
+        constexpr std::string_view kName = "COMDAT_SEG";
+        const auto is_ours = [&](const CombinedSegment& c) { return c.name.starts_with(kName); };
+        const auto last = std::ranges::find_if(segments_.rbegin(), segments_.rend(), [&](const CombinedSegment& c) { return is_ours(c) && c.class_name == s.class_name && c.is_32 == s.is_32; });
+        const bool fits = last != segments_.rend() && (s.is_32 || up_to(last->size, s.alignment) + s.size <= kMost);
+        name = fits ? last->name : std::format("{}{}", kName, std::ranges::count_if(segments_, is_ours) + 1);
+    }
     auto at = s.joining == ObjectSegment::Joining::Private
                   ? segments_.end()
                   : std::ranges::find_if(segments_, [&](const CombinedSegment& c) { return c.name == name && c.class_name == s.class_name && c.is_32 == s.is_32 && (c.group == in || in.empty() || c.group.empty()); });
@@ -431,17 +460,19 @@ void Program::combine(std::size_t m, std::size_t i) {
         at = segments_.end() - 1;
     }
     if (at->group.empty()) at->group = in;
-    const std::uint32_t offset = s.joining == ObjectSegment::Joining::Common ? 0 : up_to(at->size, s.alignment);
+    const std::uint32_t offset = s.joining == ObjectSegment::Joining::Common ? 0 : up_to(at->next, s.alignment);
     placed_[m][i] = Placed{static_cast<std::size_t>(at - segments_.begin()), at->parts.size()};
     at->parts.push_back({m, i, offset});
-    at->alignment = std::max(at->alignment, s.alignment);
+    at->alignment = std::max(at->alignment, alignment);
+    at->next = std::max(at->next, offset + s.size);
     if (s.size != 0 || plan_.is_like_link) at->size = std::max(at->size, offset + s.size);
     if (!s.bytes.empty()) at->stored = std::max(at->stored, offset + static_cast<std::uint32_t>(s.bytes.size()));
 }
 
 // The order that was asked for. For the rest, classes stand in the order in which the modules have them.
+bool Program::has_dos_order() const { return plan_.has_dos_order || (plan_.is_like_link && !plan_.order.empty()) || std::ranges::any_of(modules_, &ObjectModule::wants_dos_order); }
 void Program::put_in_order() {
-    const bool has_dos_order = plan_.has_dos_order || (plan_.is_like_link && !plan_.order.empty()) || std::ranges::any_of(modules_, &ObjectModule::wants_dos_order);
+    const bool has_dos_order = this->has_dos_order();
     const auto dos_order = [&](const CombinedSegment& s) {
         if (!has_dos_order) return 0;
         const std::string class_name = upper(s.class_name);
@@ -449,9 +480,13 @@ void Program::put_in_order() {
         if (s.group != kDataGroup) return 1;
         return class_name == "BEGDATA" ? 2 : class_name == "BSS" ? 4 : class_name == "STACK" ? 5 : 3;
     };
+    // (Open Watcom's C library has a segment that is to be the first of the code)
+    const auto is_behind_first = [&](const CombinedSegment& s) { return has_dos_order && !plan_.is_like_link && upper(s.class_name) == "CODE" && upper(s.name) != "BEGTEXT"; };
     struct Rank {
         std::size_t class_at = 0, segment_at = 0;
         int dos = 0;
+        std::size_t first_of_class = 0;
+        bool is_behind_first = false;
         auto operator<=>(const Rank&) const = default;
     };
     std::map<std::string, std::size_t> first_of_class;                  // (segments of one class stand together, where the class was first seen)
@@ -459,7 +494,7 @@ void Program::put_in_order() {
     std::vector<std::pair<Rank, std::size_t>> ranks;
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         const CombinedSegment& s = segments_[i];
-        Rank r{plan_.order.size(), 0, dos_order(s)};
+        Rank r{plan_.order.size(), 0, dos_order(s), first_of_class.at(s.class_name), is_behind_first(s)};
         if (const auto c = std::ranges::find(plan_.order, s.class_name, &ClassOrder::name); c != plan_.order.end()) {
             r.class_at = static_cast<std::size_t>(c - plan_.order.begin());
             r.segment_at = static_cast<std::size_t>(std::ranges::find(c->segments, s.name) - c->segments.begin());
@@ -467,10 +502,7 @@ void Program::put_in_order() {
         }
         ranks.emplace_back(r, i);
     }
-    std::ranges::stable_sort(ranks, [&](const auto& a, const auto& b) {
-        if (a.first != b.first) return a.first < b.first;
-        return first_of_class.at(segments_[a.second].class_name) < first_of_class.at(segments_[b.second].class_name);
-    });
+    std::ranges::stable_sort(ranks, {}, &std::pair<Rank, std::size_t>::first);
     // (what a group has stands where the first of it does)
     std::vector<std::size_t> order;
     for (const auto& [rank, i] : ranks) {
@@ -522,6 +554,7 @@ void Program::load() {
         if (const auto s = std::ranges::find_if(segments_, is_stack); s != segments_.end()) s->size = stack_size_;
         return load_for_dos();
     }
+    const bool has_own_page = is_flat() && !plan_.is_like_link && has_dos_order();      // (what has no first value: x86link gives it one then)
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         CombinedSegment& s = segments_[i];
         const CombinedSegment* const before = i == 0 ? nullptr : &segments_[i - 1];
@@ -541,7 +574,8 @@ void Program::load() {
         if (l.size == 0) l.traits = s.traits;               // (those of the first that is not empty)
         if (l.size == 0 && is_driver()) l.is_code = s.is_code, l.is_32 = s.is_32;
         s.loaded = loaded_.size() - 1;
-        s.offset = up_to(l.size, s.alignment);
+        const bool begins_without_data = has_own_page && l.size != 0 && s.group == kDataGroup && upper(s.class_name) == "BSS" && upper(before->class_name) != "BSS";
+        s.offset = up_to(l.size, begins_without_data ? std::max(plan_.section_alignment, s.alignment) : s.alignment);
         if (s.stored != 0) l.stored = s.offset + s.stored;
         if (is_stack(s) && is_windows_16) l.stack = s.size = stack_size_;
         if (s.size != 0 || !is_driver()) l.size = s.offset + s.size;        // (an empty one does not round up a driver's object)

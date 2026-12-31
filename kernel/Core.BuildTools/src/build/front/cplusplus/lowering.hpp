@@ -2,7 +2,7 @@
 // (build/front/lower.hpp) finds only what C has.
 //
 //     Lowering lowering(unit, semantics, names, bring);
-//     lowering.unit_ended();          // everything in unit.defined, and all that these need
+//     lowering.unit_ended({});        // everything in unit.defined, and all that these need
 //
 // References are pointers, `this` and the place for a result that is an object are parameters, objects are made and
 // destroyed by calls, and what the compiler makes of its own (tables, deleting destructors, the start-up code) is
@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -46,7 +47,7 @@ public:
         };
     }
 
-    void unit_ended();
+    void unit_ended(std::span<ClassDeclaration* const> made_whole);
 
 private:
     using Statements = std::vector<Statement*>;
@@ -58,6 +59,8 @@ private:
         bool for_object = false;          // it has `this`,
         bool self_last = false;           // behind the other arguments;
         bool hidden = false;              // the place for its result,
+        bool hidden_before_self = false;  // which then is the last argument but `this`;
+        const Type* place = nullptr;      // the pointer to it that is handed over;
         bool makes_virtual_bases = false; // and a number that says whether to make the virtual bases
         const ClassDeclaration* of = nullptr;
     };

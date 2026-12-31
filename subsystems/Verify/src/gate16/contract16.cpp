@@ -9,6 +9,7 @@
 #include "core/fs.hpp"
 #include "core/intmath.hpp"
 #include "core/text.hpp"
+#include "formats/omf.hpp"
 
 namespace cb::verify::gate16::contract16 {
 namespace {
@@ -60,6 +61,7 @@ struct Insn {
     unsigned first_size = 0;
     // Whether the instruction writes SP; none when the decoder cannot say (or it was not asked: see decode()).
     std::optional<bool> writes_sp;
+    bool keeps_si = false, keeps_di = false;   // (asked for with it)
 };
 
 std::string without_notrack(std::string m) {
@@ -96,9 +98,14 @@ std::vector<Insn> decode(const platforms::Decoder& decoder, ByteView code, std::
         }
         // (the registers an instruction writes are asked for where the stack walk and the LEAVE scan read them)
         if (!i.is_call && !i.is_jump && !i.is_ret && !is_stack_op(i.mnemonic)) {
-            if (const auto access = decoder.register_access(c))
-                i.writes_sp = std::find(access->written.begin(), access->written.end(),
-                                        static_cast<std::uint16_t>(X86_REG_SP)) != access->written.end();
+            if (const auto access = decoder.register_access(c)) {
+                const auto writes = [&](x86_reg reg) {
+                    return std::find(access->written.begin(), access->written.end(), static_cast<std::uint16_t>(reg)) != access->written.end();
+                };
+                i.writes_sp = writes(X86_REG_SP);
+                i.keeps_si = !writes(X86_REG_SI) && !writes(X86_REG_ESI);
+                i.keeps_di = !writes(X86_REG_DI) && !writes(X86_REG_EDI);
+            }
         }
         out.push_back(std::move(i));
         return true;
@@ -126,6 +133,36 @@ std::optional<std::int64_t> sp_amount(const Insn& i) {
         return std::nullopt;
     const std::string_view rest = std::string_view(i.op_str).substr(4);
     return is_number(rest) ? parse_number(rest) : std::nullopt;
+}
+
+// `add sp, si` with SI's value known there is `add sp, <number>`: Microsoft C takes a call's arguments off with a register that holds their number,
+// DSKMAINT's 3:0664 after `cmp si, 0Ch / jne`. Known: compared with a number and not left for being another, or loaded with one, and since then neither
+// written nor come to from elsewhere. SI and DI only, which a call gives back.
+void take_off_by_number(std::vector<Insn>& ins) {
+    std::set<std::uint64_t> targets;
+    for (const Insn& i : ins) {
+        if (i.is_jump && !i.first_is_imm) return;   // (a table: where else it jumps to is not known)
+        if (i.is_jump) targets.insert(static_cast<std::uint64_t>(i.first_imm) & 0xFFFF);
+    }
+    for (std::size_t k = 0; k < ins.size(); ++k) {
+        Insn& add = ins[k];
+        if (add.mnemonic != "add" || (add.op_str != "sp, si" && add.op_str != "sp, di")) continue;
+        const std::string reg = add.op_str.substr(4);
+        for (std::size_t q = k; q > 0 && !targets.contains(ins[q].address);) {
+            const Insn& i = ins[--q];
+            if (i.is_call || i.mnemonic == "push") continue;
+            if (i.is_jump) {
+                if (i.mnemonic == "jmp" || i.mnemonic == "ljmp") break;
+                if (i.mnemonic != "jne" || q == 0 || targets.contains(i.address) || ins[q - 1].mnemonic != "cmp") continue;
+            }
+            const Insn& says = i.is_jump ? ins[q - 1] : i;
+            if ((i.is_jump || i.mnemonic == "mov") && says.op_str.starts_with(reg + ", ")) {
+                if (const std::string_view value = std::string_view(says.op_str).substr(4); is_number(value)) add.op_str = std::format("sp, {}", value);
+                break;
+            }
+            if (!i.is_jump && !(reg == "si" ? i.keeps_si : i.keeps_di)) break;
+        }
+    }
 }
 
 // A call's pushed bytes tracked down the code: {index of a call -> (bytes pushed and not yet taken off, whether that is
@@ -273,6 +310,80 @@ std::map<std::size_t, Pushed> stack_at_calls(const std::vector<Insn>& ins, unsig
     return out;
 }
 
+// The bytes pushed for each call on every way that leads to it, the jumps back and the loops followed as well: SYSDM's 3:1CE0 comes to one call with twelve
+// bytes and with sixteen. A call is left out where a byte is not accounted for on some way: a function with a table's jump has none at all, and a callee that
+// takes nothing off has none while something pushed before an earlier call is still there.
+std::map<std::size_t, std::set<std::int64_t>> pushed_on_each_way(const std::vector<Insn>& ins, unsigned segment, std::uint64_t prologue, const Removes& removes) {
+    struct Way {
+        std::vector<std::int64_t> pend;
+        std::size_t older = 0;   // (how many of them were there at an earlier call)
+        bool known = true;
+        auto operator<=>(const Way&) const = default;
+    };
+    constexpr std::size_t kMost = 64;   // (ways to one place, and pushes on one: a loop that pushes has no end)
+    if (std::any_of(ins.begin(), ins.end(), [](const Insn& i) { return i.is_jump && !i.first_is_imm; })) return {};
+    std::map<std::uint64_t, std::size_t> at;
+    for (std::size_t k = 0; k < ins.size(); ++k) at.emplace(ins[k].address, k);
+    const auto start = at.lower_bound(prologue);
+    if (start == at.end()) return {};
+
+    std::vector<std::set<Way>> seen(ins.size());
+    std::vector<std::pair<std::size_t, Way>> open;
+    bool too_many = false;
+    const auto go = [&](std::size_t k, const Way& way) {
+        if (k >= ins.size() || !seen[k].insert(way).second) return;
+        too_many = too_many || seen[k].size() > kMost || way.pend.size() > kMost;
+        open.emplace_back(k, way);
+    };
+    std::map<std::size_t, std::set<std::int64_t>> out;
+    std::set<std::size_t> uncertain;
+    go(start->second, {});
+    while (!open.empty()) {
+        if (too_many) return {};
+        auto [k, way] = std::move(open.back());
+        open.pop_back();
+        const Insn& i = ins[k];
+        const std::string& m = i.mnemonic;
+        if (i.is_ret || m == "ret" || m == "retf" || m == "iret" || m == "int3") continue;
+        if (i.is_jump) {
+            if (const auto to = at.find(static_cast<std::uint64_t>(i.first_imm) & 0xFFFF); to != at.end()) go(to->second, way);
+            if (m != "jmp" && m != "ljmp") go(k + 1, way);
+            continue;
+        }
+        if (m == "push") {
+            const bool half = i.op_str == "cs" && k + 1 < ins.size() && ins[k + 1].mnemonic == "call";   // (of the return address)
+            way.pend.push_back(half ? 0 : i.first_size == 4 ? 4 : 2);
+        } else if (m == "pop") {
+            take_off(way.pend, i.first_size == 4 ? 4 : 2);
+        } else if (m == "add" && sp_amount(i)) {
+            take_off(way.pend, *sp_amount(i));
+        } else if (i.is_call) {
+            if (!way.pend.empty() && way.pend.back() == 0) way.pend.pop_back();
+            way.older = std::min(way.older, way.pend.size());
+            const auto key = callee_key(i, segment);
+            const std::optional<std::int64_t> removed = key && removes ? removes(*key) : std::nullopt;
+            const std::int64_t total = total_of(way.pend);
+            if (!way.known || (way.older > 0 && removed.value_or(0) <= 0))
+                uncertain.insert(k);
+            else
+                out[k].insert(removed.value_or(0) > 0 ? std::min(*removed, total) : total);
+            const bool cleaned = k + 1 < ins.size() && ins[k + 1].mnemonic == "add" && starts_with_sp_comma(ins[k + 1]);
+            if (removed.value_or(-1) >= 0)
+                take_off(way.pend, *removed);
+            else if (!cleaned)
+                way = {{}, 0, false};   // (it may have removed what was pushed, or not)
+            way.older = way.pend.size();
+        } else if (!i.writes_sp || *i.writes_sp) {
+            way = {{}, 0, false};   // (the frame's end, room made on the way, or what the decoder cannot read)
+        }
+        way.older = std::min(way.older, way.pend.size());
+        go(k + 1, way);
+    }
+    if (too_many) return {};
+    for (const std::size_t k : uncertain) out.erase(k);
+    return out;
+}
+
 // What the prologue is: the instructions at the start of a function that set up its frame, not its arguments.
 std::uint64_t prologue_end(const std::vector<Insn>& ins, std::uint64_t lo) {
     std::uint64_t prologue = lo;
@@ -348,12 +459,14 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
     // (a function's end can lie past the segment's image: what is there is all there is)
     hi = std::min(hi, image.size());
     lo = std::min(lo, hi);
-    const std::vector<Insn> ins = decode(decoder, image.subspan(lo, hi - lo), lo);
+    std::vector<Insn> ins = decode(decoder, image.subspan(lo, hi - lo), lo);
+    take_off_by_number(ins);
     std::vector<Call> out;
 
     // (and a push a jump lands on starts a new count -- as describe counts the bytes pushed for a call through a pointer)
     const std::uint64_t prologue = prologue_end(ins, lo);
     const std::map<std::size_t, Pushed> stack = stack_at_calls(ins, segment, prologue, removes);
+    const std::map<std::size_t, std::set<std::int64_t>> ways = pushed_on_each_way(ins, segment, prologue, removes);
 
     // (the words pushed last in the prologue can be the first call's arguments: SUWIN's 2:0C08 is `enter / push ds / push 8b6h ...`, a far pointer.
     // Only a register the function does not give back as it returns -- SYSDETMG's 4:95B0 pops DS after a string it copies --, and only where its own return is seen -- KEYBOARD's 9:0A16 ends in a jump to a tail that pops them --:
@@ -396,6 +509,31 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
         return nullptr;
     };
 
+    // (whether each word the prologue pushes is BP or a register given back: another may be the first call's argument, as COMMDLG's 3:0A38, `push si / mov ax, 170h /
+    // push ds / push ax`, a pointer GetProfileString takes, "pushed fourteen" of its eighteen)
+    const bool entry_is_clear = std::all_of(ins.begin(), ins.end(), [&](const Insn& p) {
+        return p.address >= prologue || p.mnemonic != "push" || p.op_str == "bp" || restored_at_return(ins, p.op_str);
+    });
+    // (a register put away behind the prologue lies among what is pushed)
+    const auto saves_before = [&](std::size_t k) {
+        return std::any_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [&](const Insn& p) {
+            return p.address >= prologue && p.mnemonic == "push" && (p.op_str == "ds" || p.op_str == "es" || p.op_str == "si" || p.op_str == "di") && restored_at_return(ins, p.op_str);
+        });
+    };
+    // (whether the call behind the one at `k` takes more than is pushed between the two: the rest was pushed before `k`, for the later call. SETUP4 pushes
+    // ImageList_Create's first argument before the call that gives the second)
+    const auto pushed_for_later = [&](std::size_t k) {
+        for (std::size_t q = k + 1; q < ins.size(); ++q) {
+            if (ins[q].is_jump || ins[q].is_ret) return false;
+            if (!ins[q].is_call) continue;
+            const auto next = callee_key(ins[q], segment);
+            std::int64_t takes = next && removes ? removes(*next).value_or(0) : 0;
+            if (takes <= 0 && q + 1 < ins.size() && ins[q + 1].mnemonic == "add") takes = sp_amount(ins[q + 1]).value_or(0);
+            return stack.contains(q) && takes > stack.at(q).bytes;
+        }
+        return false;
+    };
+
     for (std::size_t k = 0; k < ins.size(); ++k) {
         const Insn& i = ins[k];
         // (a target of 0 is printed `0`, not `0x0`: every call to a segment's first function -- SUWIN's helpers at 7:0000
@@ -406,11 +544,8 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
             // put away among the pushes: MSGSRV32's 1:0D9C pushes a far pointer and a word, its C the pointer's offset and the word, and no run
             // told them apart, the function called being one of its arguments)
             if (!i.is_call || !stack.contains(k) || !stack.at(k).exact || put_away) continue;
-            const bool saves = std::any_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [&](const Insn& p) {
-                return p.address >= prologue && p.mnemonic == "push" && (p.op_str == "ds" || p.op_str == "es" || p.op_str == "si" || p.op_str == "di") && restored_at_return(ins, p.op_str);
-            });
             const bool first_call = std::none_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [](const Insn& p) { return p.is_call; });
-            if (!saves) out.push_back({std::string(kThroughPointer), {}, stack.at(k).bytes + (first_call ? prologue_pushes : 0), true});
+            if (!saves_before(k)) out.push_back({std::string(kThroughPointer), {}, stack.at(k).bytes + (first_call ? prologue_pushes : 0), true, {}});
             continue;
         }
         const std::optional<std::string> callee = name_of(*key);
@@ -486,12 +621,12 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
                     break;
             }
         }
-        if (!callee || callee->empty())
-            continue;
         // (the bytes that are this call's: what the callee removes itself, else what the caller takes off after it, else
         // -- the frame's LEAVE taking them -- all still pushed; a callee that removes none and is followed by no cleanup
         // says nothing of its own)
         const std::int64_t took = removes ? removes(*key).value_or(0) : 0;
+        if (!callee || callee->empty())
+            continue;
         std::optional<std::int64_t> args;
         if (took > 0)
             args = took;
@@ -506,12 +641,9 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
         std::optional<std::int64_t> pushed;
         // (a callee whose return is not seen, a jump into 32-bit code: all that is pushed for it, as through a pointer. KRNL386's 2:564C gives 3:4194
         // three far pointers, its C gave one near one, and Windows never came up)
-        if (took < 0 && !args && pushed_here.exact && !put_away) {
-            const bool saves = std::any_of(ins.begin(), ins.begin() + static_cast<std::ptrdiff_t>(k), [&](const Insn& p) {
-                return p.address >= prologue && p.mnemonic == "push" && (p.op_str == "ds" || p.op_str == "es" || p.op_str == "si" || p.op_str == "di") && restored_at_return(ins, p.op_str);
-            });
-            if (!saves) pushed = total;
-        }
+        // (only where every byte is accounted for: nothing says how many of them are its own)
+        const std::set<std::int64_t> on_ways = ways.contains(k) ? ways.at(k) : std::set<std::int64_t>{};
+        if (took < 0 && !args && pushed_here.exact && !put_away && entry_is_clear && on_ways == std::set{total} && !saves_before(k) && !pushed_for_later(k)) pushed = total;
         if (args) {
             if (*args <= total) {
                 pushed = *args;
@@ -525,7 +657,13 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
                 pushed = -total;
             }
         }
-        out.push_back({*callee, std::move(off), pushed, at_leave});
+        // (each way's: what the callee removes; what the caller takes off by a number, the same as was pushed; or, for a callee known to remove nothing, all that the
+        // frame's end takes off)
+        const bool as_taken_off = args && std::all_of(on_ways.begin(), on_ways.end(), [&](std::int64_t n) { return n == *args; });
+        const bool by_number = off.bytes > 0 && nxt->mnemonic == "add";
+        const bool at_end = off.bytes == 0 && at_leave && removes && removes(*key) == 0 && entry_is_clear && !saves_before(k);
+        const bool counted = args && !put_away && (took > 0 ? as_taken_off || entry_is_clear : by_number ? as_taken_off : at_end);
+        out.push_back({*callee, std::move(off), pushed, at_leave, counted ? on_ways : std::set<std::int64_t>{}});
     }
     return out;
 }
@@ -584,6 +722,16 @@ struct MapSymbols {
     std::map<Place, std::string> at;   // (segment, offset) -> name; the later of two at one place wins
 };
 
+// Without the linker's decoration: "@n" at the end (the stack bytes of a __stdcall name), then a leading "_".
+std::string_view undecorated(std::string_view name) {
+    if (const std::size_t at = name.rfind('@'); at != std::string_view::npos && at + 1 < name.size() &&
+                                                 name.find_first_not_of("0123456789", at + 1) == std::string_view::npos)
+        name = name.substr(0, at);
+    if (name.starts_with('_'))
+        name.remove_prefix(1);
+    return name;
+}
+
 // One line of the map: "ssss:oooo<non-space>*<spaces>name<spaces>", everything hex.
 std::optional<std::tuple<std::int64_t, std::uint32_t, std::string>> map_line(std::string_view line) {
     if (line.size() < 10 || line[4] != ':')
@@ -607,13 +755,7 @@ std::optional<std::tuple<std::int64_t, std::uint32_t, std::string>> map_line(std
             return std::nullopt;
         name = tokens[1];
     }
-    // the linker's decoration: "@n" at the end (the stack bytes of a __stdcall name), then a leading "_"
-    if (const std::size_t at = name.rfind('@'); at != std::string_view::npos && at + 1 < name.size() &&
-                                                 name.find_first_not_of("0123456789", at + 1) == std::string_view::npos)
-        name = name.substr(0, at);
-    if (name.starts_with('_'))
-        name.remove_prefix(1);
-    return std::make_tuple(*segment, *offset, std::string(name));
+    return std::make_tuple(*segment, *offset, std::string(undecorated(name)));
 }
 
 MapSymbols read_map(std::string_view link_map) {
@@ -654,9 +796,9 @@ std::string list_text(const std::set<std::int64_t>& values) {
 }  // namespace
 
 std::map<std::string, std::string> mismatches(const Described& original, const Described& built, std::string_view link_map,
-                                              std::span<const std::string> names) {
-    const DescribedFacts facts_o = parse_description(original.description);
-    const DescribedFacts facts_u = parse_description(built.description);
+                                              std::span<const std::string> names, const std::map<std::string, std::size_t>& lengths) {
+    DescribedFacts facts_o = parse_description(original.description);
+    DescribedFacts facts_u = parse_description(built.description);
     platforms::DecoderSet decoders;
     const platforms::Decoder& cs = decoders.get(platforms::Arch::X86, 16, true);
 
@@ -718,6 +860,16 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
         return it == symbols.at.end() ? std::nullopt : std::optional<std::string>(it->second);
     };
 
+    // (what a function of another module removes is a guess where that module is not there, made from what its callers here push, for each of the two modules by itself:
+    // MNMTDDN's UT_READPROFINT removed sixteen bytes in the original and eighteen in the build, a local's room counted. It is one function: what they do not agree on is
+    // not known)
+    std::map<std::string, std::set<std::optional<std::int64_t>>> imports;
+    for (const DescribedFacts* facts : {&facts_o, &facts_u})
+        for (const auto& [address, removed] : facts->pops)
+            if (address >= kFirstImport) imports[facts->names.at(address)].insert(removed);
+    for (DescribedFacts* facts : {&facts_o, &facts_u})
+        for (auto& [address, removed] : facts->pops)
+            if (address >= kFirstImport && imports.at(facts->names.at(address)).size() > 1) removed.reset();
     const Removes removes_o = removes_of(original, facts_o);
     const Removes removes_u = removes_of(built, facts_u);
     const std::set<std::string_view> wanted(names.begin(), names.end());
@@ -731,7 +883,11 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
             const auto fn = original_fn.find(name);
             if (!wanted.contains(name) || fn == original_fn.end())
                 continue;
-            const std::size_t hi = k + 1 < list.size() ? list[k + 1].first : image.size();
+            // (not past its own object: what is linked behind it may have no name. SYSDETMG's 5:4866 was given the calls of a piece of the original's
+            // instructions that no function known holds, and "took off 14 bytes" after one of them)
+            const std::size_t next = k + 1 < list.size() ? list[k + 1].first : image.size();
+            const auto length = lengths.find(name);
+            const std::size_t hi = length == lengths.end() ? next : std::min(next, offset + length->second);
             const Extent& o = fn->second;
             const ByteView original_image = [&] {
                 const auto it = original.images.find(static_cast<unsigned>(o.segment));
@@ -740,10 +896,17 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
 
             std::map<std::string, std::set<TakenOff>> a, b;     // callee -> what the caller takes off after it
             std::map<std::string, std::set<std::int64_t>> pa, pb;   // callee -> the argument bytes pushed for it
+            std::map<std::string, std::set<std::int64_t>> each_a, each_b;   // callee -> the same on each way to each call
+            std::set<std::string> uncertain;                                // (the callees with a call where that is not known)
+            const auto each_way = [&uncertain](std::map<std::string, std::set<std::int64_t>>& each, const Call& c) {
+                if (c.on_each_way.empty()) uncertain.insert(c.callee);
+                each[c.callee].insert(c.on_each_way.begin(), c.on_each_way.end());
+            };
             for (const Call& c : calls(cs, original_image, static_cast<unsigned>(o.segment), o.offset, o.end, original_name,
                                        removes_o)) {
                 TakenOff t = c.at_leave ? TakenOff{TakenOff::Kind::Leave, 0, {}} : c.taken_off;
                 a[c.callee].insert(std::move(t));
+                each_way(each_a, c);
                 // (at-least counts, negative, say too little to compare)
                 if (c.pushed && *c.pushed >= 0)
                     pa[c.callee].insert(*c.pushed);
@@ -751,6 +914,7 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
             for (const Call& c : calls(cs, image, static_cast<unsigned>(segment), offset, hi, built_name, removes_u)) {
                 TakenOff t = c.at_leave ? TakenOff{TakenOff::Kind::Leave, 0, {}} : c.taken_off;
                 b[c.callee].insert(std::move(t));
+                each_way(each_b, c);
                 if (c.pushed && *c.pushed >= 0)   // (ours counted from a join: not compared)
                     pb[c.callee].insert(*c.pushed);
             }
@@ -782,6 +946,13 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
                                             list_text(taken_a), list_text(taken_b));
                     break;
                 }
+                // (way by way where every one is known on both sides: DSKMAINT's 3:0664 gives wsprintf twelve bytes in one branch and fourteen in the other, its C
+                // fourteen in both, and all of them together were "fourteen" on both sides. Which numbers there are, not how often: each compiler joins and repeats
+                // calls in its own way)
+                if (callee != kThroughPointer && !uncertain.contains(callee) && each_a[callee] != each_b[callee]) {
+                    out[name] = std::format("it pushes {} argument bytes for {}, the original {}", list_text(each_b[callee]), callee, list_text(each_a[callee]));
+                    break;
+                }
                 // (and fewer argument bytes pushed than the original pushes: SUWIN's sub_8_0634 gave sub_8_0A6A one near
                 // pointer for its two far ones -- the second, a 260-byte buffer the caller never reads, dropped -- and a
                 // path was written over its frame)
@@ -805,6 +976,23 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
     return out;
 }
 
+std::map<std::string, std::size_t> lengths_in_objects(const std::filesystem::path& folder) {
+    std::map<std::string, std::size_t> out;
+    if (!std::filesystem::is_regular_file(folder / "m.lnk")) return out;
+    const std::string link = fs::read_text(folder / "m.lnk");
+    for (const std::string_view raw : text::lines(link)) {
+        const std::string_view line = text::trim(raw);
+        if (!line.starts_with("file ") || !line.ends_with(".obj")) continue;
+        const std::filesystem::path file = folder / std::string(line.substr(5));
+        if (!std::filesystem::is_regular_file(file)) continue;
+        const formats::omf::Object object = formats::omf::read(fs::read_file(file));
+        for (const formats::omf::Public& p : object.publics)
+            for (const formats::omf::SegDef& s : object.segdefs)
+                if (p.segment == s.name && p.offset < s.length) out.try_emplace(std::string(undecorated(p.name)), static_cast<std::size_t>(s.length - p.offset));
+    }
+    return out;
+}
+
 std::map<std::string, std::string> mismatches(const Describer& describe, const std::filesystem::path& original,
                                               const std::filesystem::path& folder, const std::filesystem::path& image,
                                               std::span<const std::string> names) {
@@ -813,7 +1001,7 @@ std::map<std::string, std::string> mismatches(const Describer& describe, const s
     const std::filesystem::path map = folder / "m.map";
     if (!std::filesystem::is_regular_file(map))
         return {};
-    return mismatches(o, u, fs::read_text(map), names);
+    return mismatches(o, u, fs::read_text(map), names, lengths_in_objects(folder));
 }
 
 }  // namespace cb::verify::gate16::contract16

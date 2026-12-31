@@ -37,6 +37,18 @@ CB_TEST("link.coff.sections_names_and_relocations", [] {
     CB_CHECK_EQ(fixups.at(1).displacement, 2u);
 });
 
+// Words for the linker that are not in the file, though the section says how long they are.
+CB_TEST("link.coff.words_that_are_not_there", [] {
+    CoffObject o;
+    o.section(".drectve", CoffObject::kForLinker, cb::to_bytes("-defaultlib:x "));
+    Bytes file = o.done();
+    constexpr std::size_t kSize = 20 + 16, kPlace = 20 + 20;
+    CB_CHECK_EQ(linking::read_coff(file, "a.obj").libraries.size(), 1u);
+    linking::put_at(file, kSize, 0x7FFFFFFF, 4);
+    linking::put_at(file, kPlace, 0, 4);
+    CB_CHECK(linking::read_coff(file, "a.obj").libraries.empty());
+});
+
 CB_TEST("link.coff.what_stands_apart", [] {
     CoffObject o;
     o.apart("_f", 2, Bytes{0xC3});

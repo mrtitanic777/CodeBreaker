@@ -25,6 +25,7 @@ struct Symbol {
         std::size_t module = 0;
         std::optional<std::size_t> segment;             // none: `offset` is a number of its own
         std::uint32_t offset = 0;
+        std::uint16_t paragraph = 0;                    // of a number: where in memory it is counted from
     };
     std::optional<Place> place;
     const ImportedName* import = nullptr;               // a DLL has it
@@ -46,6 +47,7 @@ struct CombinedSegment {
     std::string name, class_name, group;                // `group` empty: it is in none
     std::vector<Part> parts;
     std::uint32_t alignment = 1, size = 0;
+    std::uint32_t next = 0;                             // where the next part may begin: an empty one moves it, and not the size (but LINK's)
     std::uint32_t stored = 0;                           // so much of it has bytes
     bool is_code = false, is_32 = false;
     SegmentTraits traits;
@@ -83,7 +85,7 @@ public:
     const std::vector<LoadedSegment>& loaded() const { return loaded_; }
     // Where the first of them stands in a program for Windows NT: behind the headers, that may be large.
     std::uint32_t first_address() const { return first_address_; }
-    std::size_t section_count() const { return section_count_; }                        // of a COFF program, with those that were left out
+    std::size_t sections_left_out() const { return sections_left_out_; }                // of a COFF program: names of sections that nothing of is in it
     void begin_at(std::uint32_t address);
 
     // In a program for DOS or a raw image: the place in memory from the program's beginning on, and the paragraphs that a segment register holds for a
@@ -113,6 +115,11 @@ public:
     bool is_common(const Symbol& symbol) const { return symbol.place && symbol.place->module == commons_; }
     // The module of our own with the tables of imports.
     bool is_imports(std::size_t module) const { return module == imports_; }
+    // The room for the directory of what is for debuggers: a module of our own with one segment.
+    std::optional<std::size_t> debug_directory() const { return debug_directory_; }
+    // 0: it was given as an object; otherwise the number of its library, from 1 on.
+    std::size_t libraries_searched() const { return libraries_searched_; }              // the first so many, when a debugger is to know them
+    std::size_t library_of(std::size_t module) const { return module < source_.size() ? source_[module] : 0; }
     // It was left out, for another module has it as well or because nothing asks for it.
     bool is_left_out(std::size_t module, std::size_t segment) const { return !placed_[module][segment]; }
     bool is_double(std::size_t module, std::size_t segment) const { return doubles_.contains({module, segment}); }
@@ -129,10 +136,11 @@ private:
     void define(const Alias& alias);
     Symbol& asked(const std::string& name);
     void ask(std::size_t module);
-    void bring(ObjectModule module, Libraries& libraries);
+    void bring(ObjectModule module, std::size_t library, Libraries& libraries);
     void take_wishes_of(std::size_t module);
     void take_libraries_of(std::size_t module, Libraries& libraries);
-    bool take_once(std::size_t library, Libraries& libraries);
+    std::optional<std::size_t> module_with(const std::string& name, const Library& library) const;
+    bool take_by_name(Libraries& libraries);
     bool take_wave(std::size_t library, Libraries& libraries);
     void resolve(Libraries& libraries);
     void take_stand_ins();
@@ -145,13 +153,17 @@ private:
     bool find_export(PlannedExport& e) const;
     void check_first_functions() const;
     std::string merged_into(const std::string& section) const;
+    void make_debug_directory();
     void make_sections();
     void sort_imports(CombinedSegment& segment);
     void find_asked_sections();
     void place_parts(CombinedSegment& segment, std::uint32_t begin);
     void make_imports();
+    bool is_imported_from_itself(const Symbol& s) const;
+    void make_own_addresses();
     void combine();
     void combine(std::size_t module, std::size_t segment);
+    bool has_dos_order() const;
     void put_in_order();
     void load();
     void load_for_dos();
@@ -161,7 +173,7 @@ private:
     Say say_;
     std::vector<ObjectModule> modules_;
     std::map<std::string, Symbol> symbols_;             // by key()
-    std::set<std::pair<std::size_t, std::size_t>> taken_;                       // library and number: what take_wave() has brought
+    std::set<std::pair<std::size_t, std::size_t>> taken_;                       // library and number: what has been brought; nothing is twice
     std::vector<Symbol*> asked_in_turn_;                // each symbol once, in the order in which they were asked for
     std::vector<std::size_t> source_;                   // of each module: 0 for the objects given, else the number of the library from 1 on
     std::map<std::string, std::string> aliases_;        // by key(): the other name
@@ -176,7 +188,9 @@ private:
     std::set<std::pair<std::size_t, std::size_t>> left_out_;                    // module and segment
     std::set<std::pair<std::size_t, std::size_t>> doubles_;                     // those of them that another module has as well
     std::optional<std::size_t> imports_;                // as well
-    std::size_t section_count_ = 0;
+    std::size_t libraries_searched_ = 0;
+    std::optional<std::size_t> debug_directory_;        // as well
+    std::size_t sections_left_out_ = 0;
     std::optional<std::size_t> commons_;                // the module of our own that has them
     std::vector<LoadedSegment> loaded_;
     std::uint32_t stack_size_ = 0, first_address_ = 0;

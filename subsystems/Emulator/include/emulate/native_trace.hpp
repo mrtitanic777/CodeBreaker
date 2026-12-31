@@ -150,6 +150,10 @@ public:
     std::unique_ptr<Impl> impl_;
 };
 
+// Is the import one of the C library's routines that have their numbers on the coprocessor's stack (_ftol, _CIpow)? What was pushed before such a call is
+// for another: they take nothing off.
+bool takes_numbers(std::string_view import);
+
 // How many dwords the callee of a call into the pads takes off, by the address the call returns to and the pad's number; -1: not known.
 using PadCount = std::function<std::int64_t(std::uint64_t ret, std::int64_t pad)>;
 
@@ -194,10 +198,14 @@ struct Options {
     // The stand-ins each call of which takes off its own count of arguments, as a landing pad does: `pad_count` is asked, with -1 for the pad.
     std::function<bool(const ImportName&)> counted_by_call;
     std::optional<GivenBack> given_back;     // none: only what an import's declaration says it gives back
-    // How many dwords an import fills through its pointer argument of that number (GetClientRect's rectangle: 4), 0 for none. Each call writes others
-    // than the one before (fill_of), as one window's rectangle is not another's.
-    std::function<std::int64_t(const ImportName&, std::int64_t argument)> fills;
-    static constexpr std::int64_t kFilled = 8;   // the most dwords of one structure
+    // What an import fills through its pointer argument of that number: so many dwords (GetClientRect's rectangle: 4), 0 for none. Each call writes others
+    // than the one before (fill_of), as one window's rectangle is not another's; `values`: it writes these each time.
+    struct Filled {
+        std::int64_t dwords = 0;
+        std::span<const std::uint32_t> values;
+    };
+    std::function<Filled(const ImportName&, std::int64_t argument)> fills;
+    static constexpr std::int64_t kFilled = 17;   // the most dwords of one structure (STARTUPINFOA)
     static constexpr std::uint32_t fill_of(std::int64_t turn, std::int64_t word) { return static_cast<std::uint32_t>(0x40 + 0x35 * turn + 0x17 * word); }
     std::int64_t stub_cleanup = 0;           // bytes a stand-in pops
     AddressRange func;                       // the function: calls into it, and the branch log's range

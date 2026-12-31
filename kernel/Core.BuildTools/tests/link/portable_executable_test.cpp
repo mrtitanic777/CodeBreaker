@@ -44,6 +44,23 @@ CB_TEST("link.pe.the_first_section_stands_behind_the_headers", [] {
     CB_CHECK_EQ(heads(0x80, "short").first, kPage);
 });
 
+// LINK 2.50 says where code and data would be, also of a program that has none.
+CB_TEST("link.pe.places_of_code_and_data_that_are_not_there", [] {
+    constexpr std::uint32_t kCode = 0x2C, kData = 0x30;
+    const auto places = [](const CoffObject& o) {
+        auto made = linked("format windows nt dll option likelink32 ", {o.done()});
+        made.program->begin_at(kPage);
+        const Bytes file = linking::portable_executable(*made.program, Bytes(0x80), {}, 0);
+        const std::uint32_t at = linking::number_at(file, 0x3C, 4);
+        return std::pair{linking::number_at(file, at + kCode, 4), linking::number_at(file, at + kData, 4)};
+    };
+    CoffObject code, data;
+    code.section(".text", CoffObject::kCode, Bytes(0x1001, std::uint8_t{0xC3}), 16);
+    data.section(".data", CoffObject::kData, Bytes{1}, 16);
+    CB_CHECK(places(code) == std::pair(kPage, 3 * kPage));
+    CB_CHECK(places(data) == std::pair(kPage, kPage));
+});
+
 CB_TEST("link.pe.variables_of_each_thread", [] {
     constexpr std::uint32_t kThreadData = 0x78 + 9 * 8;
     CoffObject o;

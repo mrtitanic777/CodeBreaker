@@ -138,6 +138,18 @@ CB_TEST("core.fs.scoped_temp_dir_cleans_up", [] {
     CB_CHECK(!stdfs::exists(released));
 });
 
+CB_TEST("core.fs.remove_tree_while_stops_when_told", [] {
+    const fs::ScopedTempDir dir("cb-fs");
+    for (int i = 0; i < 20; ++i) fs::write_text(dir.path() / "tree" / std::to_string(i % 4) / std::to_string(i), "x");
+    int asked = 0;
+    CB_CHECK(!fs::remove_tree_while(dir.path() / "tree", [&] { return ++asked < 10; }));
+    CB_CHECK(fs::is_there(dir.path() / "tree"));
+    CB_CHECK(fs::remove_tree_while(dir.path() / "tree", [] { return true; }));
+    CB_CHECK(!fs::is_there(dir.path() / "tree"));
+    CB_CHECK(fs::remove_tree_while(dir.path() / "tree", [] { return true; }));      // (it is not there)
+    CB_CHECK(!fs::is_link(dir.path()));
+});
+
 CB_TEST("core.fs.remove_tree_handles_read_only", [] {
     fs::ScopedTempDir dir("cbfs");
     const stdfs::path file = dir.path() / "tree" / "ro.txt";

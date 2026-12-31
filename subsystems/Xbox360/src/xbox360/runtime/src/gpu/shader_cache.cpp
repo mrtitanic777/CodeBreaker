@@ -13,11 +13,13 @@
 #include <chrono>
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <utility>
 #include <unordered_map>
 
@@ -324,7 +326,7 @@ namespace gpu
     {
     const char* CompileTarget(const Shader& shader, const TranslationOptions& options)
     {
-        return shader.stage != ucode::Stage::kVertex ? "ps_5_1" : options.memoryExport ? "cs_5_1" : options.domain ? "ds_5_1" : "vs_5_1";
+        return shader.stage != ucode::Stage::kVertex ? "ps_5_1" : options.domain ? "ds_5_1" : options.memoryExport ? "cs_5_1" : "vs_5_1";
     }
 
     // Nothing for a shader the translator cannot do: the renderer leaves out draws with it (logged by the translator).
@@ -421,6 +423,182 @@ namespace gpu
         std::unique_lock lock(g_compiledMutex);
         const size_t most = JobsLeft() / 10;
         g_built.wait_for(lock, std::chrono::milliseconds(ms), [most] { return JobsLeft() <= most; });
+    }
+
+    namespace
+    {
+        // A pixel shader as the console's compiler writes it to a file, big-endian: 102A11xx (xx: 0 pixel, 1 vertex), the size of
+        // the description, the size of the data after it (constants, then microcode), and at 18h where in the description the
+        // shader is described: the microcode's place in the data, its size, SQ_PROGRAM_CNTL and SQ_CONTEXT_MISC.
+        struct AheadShader
+        {
+            std::vector<uint32_t> words;
+            TranslationOptions options;
+        };
+
+        uint32_t Big32(const uint8_t* p) { return uint32_t(p[0]) << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+
+        std::optional<AheadShader> ReadContainer(const uint8_t* p, size_t left)
+        {
+            if (left < 0x24)
+                return std::nullopt;
+            const uint32_t description = Big32(p + 4), data = Big32(p + 8), at = Big32(p + 0x18);
+            if (description < 0x24 || description > 0x100000 || data == 0 || data > 0x100000 || at < 0x1C || at > description - 16 ||
+                uint64_t(description) + data > left)
+                return std::nullopt;
+            const uint32_t start = Big32(p + at), size = Big32(p + at + 4), program = Big32(p + at + 8), misc = Big32(p + at + 12);
+            if (size < 12 || size % 12 != 0 || start % 4 != 0 || uint64_t(start) + size > data)
+                return std::nullopt;
+            AheadShader shader;
+            for (uint32_t i = 0; i < size; i += 4)
+                shader.words.push_back(Big32(p + description + start + i));
+            // As a plain draw to a host render target asks for it (renderer.cpp).
+            shader.options.registerCount = ((program >> 8) & 0x3F) + 1;
+            shader.options.paramGen = (program >> 18) & 1;
+            shader.options.paramGenRegister = (misc >> 8) & 0xFF;
+            return shader;
+        }
+
+        class AheadShaders
+        {
+        public:
+            void Find(const uint8_t* data, size_t size)
+            {
+                const uint8_t* const end = data + size;
+                for (const uint8_t* p = data; size_t(end - p) > 4; p++)
+                {
+                    // (by its second byte: the first is more common in most files)
+                    const void* second = std::memchr(p + 1, 0x2A, size_t(end - p) - 1);
+                    if (!second)
+                        break;
+                    p = static_cast<const uint8_t*>(second) - 1;
+                    if (size_t(end - p) < 4 || Big32(p) != 0x102A1100)
+                        continue;
+                    if (std::optional<AheadShader> shader = ReadContainer(p, size_t(end - p)))
+                        if (seen_.emplace(Hash(ucode::Stage::kPixel, shader->words), shader->options).second)
+                            list_.push_back(std::move(*shader));
+                }
+            }
+
+            void FindInFile(const std::filesystem::path& path)
+            {
+                // In pieces, each beginning with the end of the one before: a shader can lie across two.
+                constexpr size_t kPiece = 32u << 20, kOverlap = 2u << 20;
+                std::ifstream in(path, std::ios::binary);
+                std::vector<uint8_t>& piece = piece_;
+                piece.resize(kPiece + kOverlap);
+                for (size_t kept = 0; in;)
+                {
+                    in.read(reinterpret_cast<char*>(piece.data() + kept), std::streamsize(kPiece));
+                    const size_t have = kept + size_t(in.gcount());
+                    Find(piece.data(), have);
+                    kept = std::min(have, kOverlap);
+                    std::memmove(piece.data(), piece.data() + have - kept, kept);
+                }
+            }
+
+            const std::vector<AheadShader>& List() const { return list_; }
+
+        private:
+            std::set<std::pair<uint64_t, TranslationOptions>> seen_;
+            std::vector<AheadShader> list_;
+            std::vector<uint8_t> piece_;
+        };
+
+        enum class Ahead { kThere, kBuilt, kFailed };
+        Ahead BuildAhead(const AheadShader& ahead)
+        {
+            Shader shader;
+            shader.stage = ucode::Stage::kPixel;
+            shader.hash = Hash(shader.stage, ahead.words);
+            shader.words = ahead.words;
+            shader.disassembly = ucode::Disassemble(shader.stage, shader.words, shader.analysis);
+            if (!shader.analysis.errors.empty() || shader.analysis.memoryExport)
+                return Ahead::kFailed;
+            std::optional<TranslatedShader> translated = Translate(shader, ahead.options);
+            if (!translated)
+                return Ahead::kFailed;
+            std::vector<uint8_t> bytecode;
+            if (ReadCompiledHlsl(translated->hlsl, CompileTarget(shader, ahead.options), bytecode))
+                return Ahead::kThere;
+            return Compile(shader, ahead.options, std::move(*translated)).bytecode.empty() ? Ahead::kFailed : Ahead::kBuilt;
+        }
+    }
+
+    void CompileShadersAhead(const uint8_t* image, size_t size)
+    {
+        if (!ManifestEnabled() || !AsyncShaders())
+            return;
+        std::thread([image = std::vector<uint8_t>(image, image + size)] {
+            platform::SetPriority(platform::CurrentThread(), platform::ThreadPriority::kBelowNormal);
+            AheadShaders shaders;
+            shaders.Find(image.data(), image.size());
+            size_t built = 0;
+            for (const AheadShader& shader : shaders.List())
+            {
+                {
+                    std::unique_lock lock(g_compiledMutex);
+                    g_built.wait(lock, [] { return JobsLeft() == 0; });
+                }
+                built += BuildAhead(shader) == Ahead::kBuilt;
+            }
+            Log("GPU: {} pixel shader(s) in the title's program, {} compiled ahead of their first draw", shaders.List().size(), built);
+        }).detach();
+    }
+
+    int BuildShaders(const uint8_t* image, size_t size, const std::filesystem::path& files)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        AheadShaders shaders;
+        shaders.Find(image, size);
+        std::error_code error;
+        size_t searched = 0;
+        if (std::filesystem::is_directory(files, error))
+        {
+            for (auto it = std::filesystem::recursive_directory_iterator(
+                     files, std::filesystem::directory_options::skip_permission_denied, error);
+                 !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error))
+            {
+                std::error_code ignored;
+                if (it->path().filename() == "shader_cache" && it->is_directory(ignored))
+                    it.disable_recursion_pending();
+                else if (it->is_regular_file(ignored))
+                {
+                    shaders.FindInFile(it->path());
+                    searched++;
+                }
+            }
+        }
+        else if (std::filesystem::is_regular_file(files, error))
+        {
+            shaders.FindInFile(files);
+            searched++;
+        }
+        else
+            Log("GPU: CB_BUILD_SHADERS: there is no file or folder {}", files.string());
+
+        const std::vector<AheadShader>& list = shaders.List();
+        Log("GPU: {} pixel shader(s) found in the title's program and {} file(s)", list.size(), searched);
+        std::atomic<size_t> next = 0, done = 0;
+        std::atomic<int> counts[3] = {};
+        std::vector<std::thread> threads;
+        for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); i++)
+            threads.emplace_back([&] {
+                platform::SetPriority(platform::CurrentThread(), platform::ThreadPriority::kBelowNormal);
+                for (size_t at; (at = next++) < list.size();)
+                {
+                    counts[int(BuildAhead(list[at]))]++;
+                    if (const size_t n = ++done; n % 1000 == 0)
+                        Log("GPU: {} of {} shaders", n, list.size());
+                }
+            });
+        for (std::thread& thread : threads)
+            thread.join();
+        const int failed = counts[int(Ahead::kFailed)];
+        Log("GPU: {} shader(s) compiled, {} were there already, {} failed, in {} s", counts[int(Ahead::kBuilt)].load(),
+            counts[int(Ahead::kThere)].load(), failed,
+            std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count());
+        return failed;
     }
 
     size_t CompiledShaderCount()

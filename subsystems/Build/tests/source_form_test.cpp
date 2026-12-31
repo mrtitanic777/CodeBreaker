@@ -1,6 +1,7 @@
 // Tests of the source form (build/source_form.hpp): the renames, which names are free, and the folder written from a build's
 // link and its noted objects -- a hand-made build of two C pieces, an assembly piece and the data, with an import by number.
 #include "build/module.hpp"
+#include "build/nmake.hpp"
 #include "build/source_form.hpp"
 
 #include "core/fs.hpp"
@@ -50,9 +51,12 @@ CB_TEST("build.source_form.retype_declarations", [] {
     sf::sdk_import_declarations(read_void, {{"USER_42", {"void", {"HWND"}}}}, nullptr, &read_42);
     CB_CHECK_EQ(read_void, std::string("extern DWORD __far __pascal USER_42(HWND);\r\n"));
     // the SDK's structures, and a byte array declared as one
-    const auto structures = sf::sdk_structures("typedef struct tagRECT {\n  int left; /* x */\n  int top;\n  int right;\n  int bottom;\n} RECT;\n"
-                                               "typedef struct tagPAINTSTRUCT { HDC hdc; BOOL fErase; RECT rcPaint; BOOL fRestore; BOOL fIncUpdate; "
-                                               "BYTE rgbReserved[16]; } PAINTSTRUCT;\ntypedef struct tagX { int (*f)(void); } X;\n");
+    using symbols::windows_declarations::DeclaredStructure;
+    const std::vector<DeclaredStructure> declared = {
+        {"RECT", {{"int", "left"}, {"int", "top"}, {"int", "right"}, {"int", "bottom"}}},
+        {"PAINTSTRUCT", {{"HDC", "hdc"}, {"BOOL", "fErase"}, {"RECT", "rcPaint"}, {"BOOL", "fRestore"}, {"BOOL", "fIncUpdate"}, {"BYTE", "rgbReserved", 16}}},
+        {"X", {{"Unknown", "f"}}}};
+    const auto structures = sf::sdk_structures(declared);
     CB_CHECK_EQ(structures.size(), std::size_t(2));
     CB_CHECK_EQ(structures.at("RECT").size, 8);
     CB_CHECK_EQ(structures.at("PAINTSTRUCT").size, 32);
@@ -83,7 +87,7 @@ CB_TEST("build.source_form.retype_declarations", [] {
     std::string framed = "{\r\n  _Packed struct {\r\n  int aiStack_e [2];\r\n  } codebreaker_frame;\r\n  ClientToScreen(h,&codebreaker_frame.aiStack_e[0]);\r\n"
                          "  x = codebreaker_frame.aiStack_e[1];\r\n  sub_1_0000((int)codebreaker_frame.aiStack_e,((int)codebreaker_ss()));\r\n}\r\n";
     const std::map<std::string, std::vector<std::string>> point_params = {{"ClientToScreen", {"HWND", "LPPOINT"}}};
-    const auto with_point = sf::sdk_structures("typedef struct tagPOINT { int x; int y; } POINT;");
+    const auto with_point = sf::sdk_structures(std::vector<DeclaredStructure>{{"POINT", {{"int", "x"}, {"int", "y"}}}});
     CB_CHECK_EQ(sf::structure_locals(framed, with_point, point_params, nullptr), std::size_t(1));
     CB_CHECK_EQ(framed, std::string("{\r\n  _Packed struct {\r\n  POINT aiStack_e;\r\n  } codebreaker_frame;\r\n  ClientToScreen(h,&codebreaker_frame.aiStack_e);\r\n"
                                     "  x = codebreaker_frame.aiStack_e.y;\r\n  sub_1_0000((int)&codebreaker_frame.aiStack_e,((int)codebreaker_ss()));\r\n}\r\n"));
@@ -177,6 +181,29 @@ CB_TEST("build.source_form.written_folder", [] {
     CB_CHECK(sf_has(mk, "wasm -q -zcm -fo=asm\\frame03_01.obj asm\\frame03_01.asm"));
     CB_CHECK(sf_has(mk, "codebreaker compile --target i86 -zq -nc=XCODE -fo=data.obj data.c"));
     CB_CHECK(!sf_has(mk, "C:/") && !sf_has(mk, "C:\\"));
+});
+
+// A module our own compiler built is made by our own nmake: no OpenWatcom in it.
+CB_TEST("build.source_form.makefile_for_our_nmake", [] {
+    const std::vector<sf::Rule> rules = {{"s03\\WEP.obj", {"s03\\WEP.c", "m.h"}, "codebreaker compile --target i86 --own-front -fo=s03\\WEP.obj s03\\WEP.c"}, {"data.obj", {"data.c"}, "codebreaker compile --target i86 --own-front -fo=data.obj data.c"}};
+    const std::string mk = sf::makefile("ver.dll", rules, "lib286\\win", true);
+    CB_CHECK(sf_has(mk, "objects = \\\n    s03\\WEP.obj \\\n    data.obj\n\nm.dll: $(objects) m.lnk\n    codebreaker link @m.lnk\n"));
+    CB_CHECK(sf_has(mk, "\ns03\\WEP.obj: s03\\WEP.c m.h\n    codebreaker compile"));
+    CB_CHECK(!sf_has(mk, "WATCOM") && !sf_has(mk, "wmake") && !sf_has(mk, "&"));
+    // ... and our nmake reads it: it says what it would run, in the order of the objects
+    const fs::ScopedTempDir dir("cb-own-form");
+    fs::write_text(dir.path() / "makefile", mk);
+    fs::write_text(dir.path() / "m.h", "\n");
+    fs::write_text(dir.path() / "m.lnk", "\n");
+    fs::write_text(dir.path() / "data.c", "\n");
+    fs::write_text(dir.path() / "s03/WEP.c", "\n");
+    std::string said;
+    build::nmake::Surroundings around = build::nmake::Surroundings::of_this_process();
+    around.folder = dir.path();
+    around.out = around.err = [&](std::string_view text) { said += text; };
+    CB_CHECK_EQ(build::nmake::run({"/nologo", "/n"}, around), 0);
+    const std::size_t wep = said.find("-fo=s03\\WEP.obj"), data = said.find("-fo=data.obj"), link = said.find("codebreaker link @m.lnk");
+    CB_CHECK(wep < data && data < link && link != std::string::npos);
 });
 
 CB_TEST("build.source_form.recovery_record", [] {

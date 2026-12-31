@@ -25,6 +25,7 @@
 // the lane (`Win16LaneSpec`); the platform's own parts live in platforms/win16, build/functions and decompile/c_text.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -72,6 +73,7 @@ struct Vector16 : compare::Input {
     bool noisy = false;                                             // run over a patterned data segment
     std::uint32_t vary = 0;                                         // not 0: each call answers differently (Setup::vary), from this seed
     std::map<std::string, std::uint32_t> answers;                   // what single calls answer (Setup::answers)
+    std::optional<std::array<std::uint16_t, 3>> registers;          // AX, DX and BX as it is entered (Setup::registers)
     std::shared_ptr<const emulate::windows16::RecordedCall> context;   // a call recorded in the running system, replayed (the arguments are then not pushed)
 
     std::vector<std::uint16_t> words() const;                       // `args` as the words pushed

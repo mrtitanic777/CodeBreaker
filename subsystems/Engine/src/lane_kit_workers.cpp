@@ -17,7 +17,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/parallel.hpp"
-#include "engine/decompile_many.hpp"
+#include "engine/judge_crash.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "engine/lane_registry.hpp"
 #include "jobs/workers.hpp"
@@ -117,7 +117,6 @@ bool hosting_workers() { return g_hosting.load(); }
 void LaneKit::register_worker_kinds(jobs::WorkerKinds& kinds) {
     register_all_lanes();   // (the platform lanes, in the table of engine/lane_registry.hpp: the host and its workers make the same registrations)
     kinds.add("lane-judge", kit_judge_share);
-    decompile_many::register_worker_kind(kinds);
     if (const LaneMakers* makers = lane_makers()) makers->workers(kinds);
 }
 
@@ -177,6 +176,8 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
         }
     }
     for (std::thread& t : running) t.join();
+    if (const std::string crash = keep_crashes(hand.path(), impl_->config.state()); !crash.empty())
+        log::warn(std::format("reconstruct: a judging worker crashed; what it was doing: {} (and the .dmp beside it)", crash));
     for (std::size_t s = 0; s < shares; ++s) {
         if (!ok[s]) continue;   // (the functions it took are given no answer: not run, as a dead worker's were)
         try {

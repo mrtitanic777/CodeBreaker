@@ -113,6 +113,19 @@ Inheritance inheritance_of(const ClassDeclaration& c) {
     return how;
 }
 
+namespace {
+
+// Whether the parameters are written so that one function takes the other's place. Microsoft's compilers say nothing when
+// they are not: f(int) beside a virtual f(const int), and f(int*) beside f(int[]), are functions of their own.
+bool are_written_alike(const FunctionType& a, const FunctionType& b) {
+    const auto as_written = [](const FunctionType& f) { return f.written.empty() ? f.parameters : f.written; };
+    return take_the_same(a, b) && std::ranges::equal(as_written(a), as_written(b), [](QualifiedType x, QualifiedType y) {
+        return (x->kind == TypeKind::Array) == (y->kind == TypeKind::Array) && x->is_function() == y->is_function();
+    });
+}
+
+} // namespace
+
 bool overrides(const FunctionDeclaration& function, const FunctionDeclaration& base) {
     if (&function == &base || !base.is_virtual || function.is_static_member) return false;
     if (function.special != base.special) return false;
@@ -120,7 +133,7 @@ bool overrides(const FunctionDeclaration& function, const FunctionDeclaration& b
     const FunctionType& a = *function.type_in_source();
     const FunctionType& b = *base.type_in_source();
     if (function.special == SpecialMember::Conversion && a.result != b.result) return false;
-    return function.name == base.name && function.op == base.op && a.parameters == b.parameters &&
+    return function.name == base.name && function.op == base.op && a.parameters == b.parameters && are_written_alike(a, b) &&
            a.variadic == b.variadic && a.of_this.is_const == b.of_this.is_const &&
            a.of_this.is_volatile == b.of_this.is_volatile && function.is_for_far == base.is_for_far;
 }

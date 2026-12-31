@@ -1457,6 +1457,9 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
     auto halves_text = [](const X& off, const std::string& p, const std::string& target) {
         std::string sum_ = pointer_cast(off) ? written(at(off, "x"), &off) : expr(off);
         std::string q = re::escape(p);
+        // ((int2)((T *)p + 8) with p's own segment is that place in p's segment: the cast is of a sum, and goes with it -- NETDI's 17:06CE passed
+        // `(BYTE __far *)((int)((BYTE __far *)a3 + 8))`, a number that DS made far)
+        sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*\\((?=\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)?" + q + "\\b)").sub_fn([](const re::Match&) { return std::string("(uint1 __far *)("); }, sum_);
         // ((int2)(T *)p + 6 with p's own segment is p's segment at its offset + 6: the bytes past p, not the number alone -- SUWIN's
         // 8:0000 read `es:[bx + 6]` of the record it was passed as `(T __far *)((int)(T __far *)p + 6)`, segment 0)
         sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)?" + q + "\\b").sub_fn(
@@ -1913,6 +1916,23 @@ bool bare_name(const X& e, const Opt& name = std::nullopt) {
     return e.get("node") == "Name" && (!name || name_is(e, *name)) && !field_sym(e) && !in_whole(e) && mark(e) != "_ss";
 }
 
+// What is read or stored through a dereference, by its own type or, for a store's place, by the value's ("" where neither says).
+std::string far_pointee(const X& star, const ParentMap& parent) {
+    const auto known = [](const X& type) {
+        const std::string text = py::truthy(type) ? py::strip(type_text(type)) : std::string();
+        return SIZEOF.count(text) ? text : std::string();
+    };
+    if (const std::string own = known(star.get("type")); !own.empty()) return own;
+    X inner = star;
+    const X* user = &parent_of(parent, star);
+    while (!user->is_none() && user->get("node") == "Paren") {
+        inner = *user;
+        user = &parent_of(parent, inner);
+    }
+    if (user->is_none() || user->get("node") != "Assign" || py::truthy(user->get("op")) || !same(at(*user, "target"), inner)) return {};
+    return known(strip_paren(at(*user, "value")).get("type"));
+}
+
 void p_far_locals(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex SETR("([\\w ]+?) \\*"), PTRDECL("([\\w ]+?) \\*(\\w+)"), LINE("([\\w ]+?[\\w ]*\\*+)\\s*(\\w+)");
     IdSet seen = seen_now();
@@ -1983,7 +2003,20 @@ void p_far_locals(Nodes& nodes, const std::set<std::string>&) {
         auto found = sets_of(n, false);
         // (a structure's fields, `xStack_12->f_0`, where a cast says which one: SYSDETMG's 2:31B8 keeps the far address of its list's head in four bytes)
         if (!through && found.empty()) continue;
-        decls[n] = (found.empty() ? std::string("xunknown1") : found[0].second) + " __far *" + n;
+        // (no cast says what it points to: the widest that is read or stored through it does. COMMCTRL's 6:2404 stores a new item's parent, four bytes,
+        // `*xStack_a = xStack_e`, and through a pointer to bytes three of the four were left as they were)
+        std::string to = found.empty() ? std::string("xunknown1") : found[0].second;
+        if (found.empty()) {
+            for (size_t k : named(n)) {
+                const X& e = shown[k].e;
+                if (!bare_name(e, n) || !unary_parent(e, parent, "*")) continue;
+                const X& star = parent_of(parent, e);
+                if (arrow_of(star, parent)) continue;
+                const std::string through_it = far_pointee(star, parent);
+                if (!through_it.empty() && SIZEOF.at(through_it) > SIZEOF.at(to)) to = through_it;
+            }
+        }
+        decls[n] = to + " __far *" + n;
         far_casts(found);
     }
     std::set<std::string> declared;
@@ -2369,6 +2402,7 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>& arrays);
 void p_globals_through(Nodes& nodes, const std::set<std::string>& arrays);
 void p_same_cast(Nodes& nodes, const std::set<std::string>& arrays);
 void p_fit_calls(Nodes& nodes, const std::set<std::string>& arrays);
+void p_offsets_as_numbers(Nodes& nodes, const std::set<std::string>& arrays);
 void p_struct_fields(Nodes& nodes, const std::set<std::string>& arrays);
 void p_wide_address(Nodes& nodes, const std::set<std::string>& arrays);
 void p_halves_through_address(Nodes& nodes, const std::set<std::string>& arrays);
@@ -2438,6 +2472,7 @@ void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
         {"globals_through", p_globals_through},
         {"same_cast", p_same_cast},
         {"fit_calls", p_fit_calls},
+        {"far_casts", p_offsets_as_numbers},
         {"struct_fields", p_struct_fields},
         {"homed_arguments", p_homed_arguments},
         {"stack_arguments", p_stack_pointer_arguments}};

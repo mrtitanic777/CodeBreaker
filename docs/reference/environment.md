@@ -29,7 +29,7 @@ Set them the same way in the runs you compare.
 | `CB_AUDIO` | flag | Game runtime: 0 never opens an audio device; 1 opens one even when headless *(game runtime)* |
 | `CB_BATCH` | number | Exact draft: how many candidates are compiled in one run (0 for none) |
 | `CB_BISECT` | text | Module build experiment: <name>:<hex>,<hex>[:<default>] -- a window procedure answers only those messages with its own C (to find which function breaks a module) |
-| `CB_BUILD_FILES` | flag | Write every source and object a build makes to its folder (they are kept in memory otherwise) |
+| `CB_BUILD_FILES` | flag | Write every source and object a build makes to its folder (they are kept in memory otherwise), and leave the program's temporary files there when it ends |
 | `CB_CALLER_ARGS` | flag | Describe: take a callee's arguments from what its callers pass (on by default; 0 turns it off) |
 | `CB_CALLER_RESULTS` | flag | Describe: take a callee's result from how its callers use it (on by default; 0 turns it off) |
 | `CB_CODE_DATA` | flag | Keep data read through CS inside its code segment in 16-bit C (on by default; 0 moves every such segment's code into the data) |
@@ -95,12 +95,12 @@ Set them the same way in the runs you compare.
 | `CB_NO_UNSET` | flag | Gate: skip the Win16 gate's second run over other bytes below the frame (a local read and never set) |
 | `CB_NO_VARIED` | flag | Gate: skip the Win16 gate's runs whose calls answer differently from one another |
 | `CB_OWN_CODE_ALONE` | flag | WinCompiler: a function its own generators do not take is an error, instead of going to Open Watcom's (for tests) |
+| `CB_OWN_CODE_COFF` | flag | WinCompiler: 32-bit code for a rebuild (/NF) in a COFF object, not in OMF (for tests) |
 | `CB_OWN_CODE_NAMES` | flag | WinCompiler: print the numbers of the names in 32-bit code |
 | `CB_OWN_CODE_OFF` | flag | WinCompiler: every function goes to Open Watcom's generator |
 | `CB_OWN_CODE_SHOW` | flag | WinCompiler: print the 32-bit instructions after each step |
 | `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
-| `CB_OWN_CODE_COFF` | flag | WinCompiler: 32-bit code for a rebuild (/NF) in a COFF object, not in OMF (for tests) |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
 | `CB_OWN_FRONT` | flag | Module builds: WinCompiler compiles the functions' C, with its resource compiler, assembler and library routines (on by default; 0 builds with Open Watcom's tools; docs/development/own-compiler.md) |
 | `CB_OWN_FRONT_VC` | text | WinCompiler: the version of Visual C++ 32-bit code is made for: 11, 20 (the default), 21 or 40 |
@@ -214,6 +214,7 @@ The output is the same.
 | --- | --- | --- |
 | `CB_ASYNC_SHADERS` | flag | Translate shaders and build pipelines on background threads (on by default; 0 turns it off) *(game runtime)* |
 | `CB_BUILD_JOBS` | number | How many compile jobs a build runs at once: a recompiled title's build (set by CodeBreaker), and tools/Scripts/src/build_linux.sh (default 8) |
+| `CB_BUILD_SHADERS` | text | Compile the pixel shaders the title carries instead of running it: 1, or a file or folder with more of them *(game runtime)* |
 | `CB_BUILD_THREADS` | flag | Module build: build the modules on threads, not one process at a time |
 | `CB_CORES` | flag | Keep the busy threads on a processor core each (off by default; no faster in MS.PAC-MAN) *(game runtime)* |
 | `CB_DECOMPILER_PROCESS` | flag | Start decompiler.exe for every function instead of asking the kernel for a few at a time (the C is the same) |
@@ -445,6 +446,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_SWIFT_CONFORM` | text | Swift lane test: run the whole corpus through the reference (opt-in, any value) *(tests)* |
 | `CB_SWIFT_DUMP` | path | Swift lane test: write the corpus to this folder (opt-in) *(tests)* |
 | `CB_SWITCH_KEEP` | path | Switch tests: keep what was written in this folder *(tests)* |
+| `CB_TEST_CRASH_DUMP_FOLDER` | path | Tests: the folder in which the test of crash dumps, run again for it, crashes *(tests)* |
 | `CB_TEST_CRASH_TRACE` | flag | Tests: on a crash, write where it was (the test that uses the stack up ends the run then) *(tests)* |
 | `CB_TEST_ENV_VAR` | text | Environment tests: a variable they set and read back (never set outside a test) *(tests)* |
 | `CB_TEST_OPT_IN_PROBE` | text | Tests of the opt-in rule: a variable they set and unset *(tests)* |

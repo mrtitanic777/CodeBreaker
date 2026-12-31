@@ -45,11 +45,11 @@ bool is_insn(const Instruction* i, std::string_view mnemonic, std::string_view o
 
 Result<std::string> refuse(std::string why) { return NotAsmBody(std::move(why)); }
 
-// The `ptr ` of an operand string that names a memory operand without a size: preceded by the start, a space or a
-// comma. nullopt when there is none.
+// The `ptr ` of an operand string that names a memory operand without a size: at the start or behind a comma (behind a size word it is no such
+// operand). nullopt when there is none.
 std::optional<std::size_t> unsized_ptr(std::string_view s) {
     for (std::size_t at = s.find("ptr "); at != std::string_view::npos; at = s.find("ptr ", at + 1)) {
-        if (at == 0 || s[at - 1] == ' ' || s[at - 1] == ',') return at;
+        if (at == 0 || s[at - 1] == ',' || (at > 1 && s[at - 1] == ' ' && s[at - 2] == ',')) return at;
     }
     return std::nullopt;
 }
@@ -123,12 +123,36 @@ std::optional<Epilogue> find_epilogue(std::span<const Instruction> ins, bool loa
     return e;
 }
 
+bool names_a_segment(const Instruction& i) {
+    const std::string_view m = i.base_mnemonic();
+    if (!is_string_op(m) || !(m.starts_with("movs") || m.starts_with("lods") || m.starts_with("cmps") || m.starts_with("outs"))) return false;   // (the others have only es:[di])
+    return i.prefix[1] == 0x26 || i.prefix[1] == 0x2e || i.prefix[1] == 0x36;   // es, cs, ss
+}
+
+std::string_view written_mnemonic(const Instruction& i) {
+    std::string_view m = i.base_mnemonic();
+    if (names_a_segment(i)) m.remove_suffix(1);   // (`lods`: the operand says the size)
+    return m;
+}
+
 std::string operands_text(const Instruction& i) {
-    if (is_string_op(i.base_mnemonic())) return "";
     std::string s = i.op_str;
-    if (i.mnemonic == "les" || i.mnemonic == "lds") {
-        // the assembler wants `dword ptr` where the decoder wrote a bare `ptr` (a far pointer in memory)
-        if (auto at = unsized_ptr(s)) s.insert(*at, "dword ");
+    if (is_string_op(i.base_mnemonic())) {
+        if (!names_a_segment(i)) return "";
+        const std::size_t comma = s.find(", ");
+        return i.base_mnemonic().starts_with("lods") && comma != std::string::npos ? s.substr(comma + 2) : s;   // (the accumulator is not said)
+    }
+    if (auto at = unsized_ptr(s)) {
+        // the decoder writes a bare `ptr` for a far pointer in memory, which wants `dword ptr`, and for the operand of fldenv and its like,
+        // which has no size
+        if (i.mnemonic == "les" || i.mnemonic == "lds") s.insert(*at, "dword ");
+        else s.erase(*at, 4);
+    }
+    if (i.op_str.starts_with("st(") && i.op_str.find(',') == std::string::npos) {
+        static constexpr std::array<std::string_view, 6> kInto = {"fadd", "fmul", "fsub", "fsubr", "fdiv", "fdivr"};   // (these take both registers)
+        static constexpr std::array<std::string_view, 6> kPopping = {"faddp", "fmulp", "fsubp", "fsubrp", "fdivp", "fdivrp"};
+        if (std::ranges::find(kInto, i.mnemonic) != kInto.end()) s.insert(0, "st, ");
+        if (std::ranges::find(kPopping, i.mnemonic) != kPopping.end()) s += ", st";
     }
     // a direct memory operand: the module's data (DS: the inline assembler takes [n] for an immediate)
     for (const Operand& op : i.operands) {
@@ -296,7 +320,7 @@ Result<std::string> whole_body(std::string_view name, ByteView code, std::uint32
                                    mn.starts_with("ins") || mn.starts_with("outs");
             prefix = i.prefix[0] == 0xF3 ? (plain_rep ? "rep " : "repe ") : "repne ";
         }
-        lines.push_back(std::format("        {}{}{}{}", prefix, mn, ops.empty() ? "" : " ", ops));
+        lines.push_back(std::format("        {}{}{}{}", prefix, written_mnemonic(i), ops.empty() ? "" : " ", ops));
     }
     // (a jump to the frame's end: the block's)
     const std::uint32_t body_end_address = body.empty() ? first : body.back().address + body.back().size;

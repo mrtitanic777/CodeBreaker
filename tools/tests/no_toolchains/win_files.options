@@ -1,0 +1,8 @@
+/Zl
+/W3
+/WX
+/link
+/entry:start
+/subsystem:console
+kernel32.lib
+user32.lib

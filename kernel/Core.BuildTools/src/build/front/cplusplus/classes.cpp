@@ -627,9 +627,25 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
                                   [&](QualifiedType a, QualifiedType b) { return means.same(a, b); });
     };
     Declaration* const known = scope->find(d.name);
+    // f(int*) and f(int* const) are two functions to Microsoft's compilers. A declaration beside one written otherwise still
+    // goes with it, but not a second body, nor a second member of a class.
+    const auto points_alike = [&](const FunctionDeclaration& one) {
+        const auto as_written = [](const FunctionType& a) { return a.written.empty() ? a.parameters : a.written; };
+        return std::ranges::equal(as_written(type), as_written(*one.function_type()), [](QualifiedType a, QualifiedType b) {
+            return as<PointerType>(a.type) == nullptr || as<PointerType>(b.type) == nullptr ||
+                   (a.qualifiers.is_const == b.qualifiers.is_const && a.qualifiers.is_volatile == b.qualifiers.is_volatile);
+        });
+    };
     FunctionDeclaration* f = nullptr;
-    for (FunctionDeclaration* one : functions_of(known))
-        if (f == nullptr && goes_with(*one)) f = one;
+    for (FunctionDeclaration* one : functions_of(known)) {
+        if (!goes_with(*one)) continue;
+        if (points_alike(*one)) {
+            f = one;
+            break;
+        }
+        const bool is_second = is_member_here || (one->is_defined && p.at(Mark::LeftBrace));
+        if (f == nullptr && !is_second) f = one;
+    }
     // A function made of a template that is written here for these arguments.
     if (f == nullptr && known != nullptr && !is_member_here && of == nullptr && reading_template_ == nullptr) {
         std::vector<Declaration*> all;
@@ -707,7 +723,7 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
         const FunctionType& before = *f->function_type();
         if (is_member_here)
             unit_.diagnostics.error(d.at, 2535, "'" + name_of(*f) + "' : member function already defined or declared");
-        if (!means.same(type.result, before.result))
+        if (!means.same(type.result, before.result) && !are_same(type.result.type, before.result.type))
             unit_.diagnostics.error(d.at, 2556,
                                     "'" + name_of(*f) + "' : overloaded functions only differ by return type");
         if (!means_the_same_call(unit_, *f, before, type)) p.other_modifiers(d.name, d.at);
@@ -893,6 +909,8 @@ void Cplusplus::read_using(Parser& p) {
                 unit_.diagnostics.error(at, 2871, "'" + *d.name + "' : does not exist or is not a namespace");
         } else if (found == nullptr) {
             unit_.diagnostics.error(at, 2039, "'" + *d.name + "' : is not a member of the namespace or class");
+        } else if (p.function() != nullptr && p.scope()->find(d.name) != nullptr && functions_of(found).empty()) {
+            unit_.diagnostics.error(at, 2874, "using-declaration causes a multiple declaration of '" + *d.name + "'");
         } else {
             auto* const u = p.make<UsingDeclaration>(at);
             u->name = d.name;
@@ -916,7 +934,7 @@ bool Cplusplus::external_declaration(Parser& p) {
     if (read_linkage(p)) return true;
     if (p.at(Word::Namespace)) return read_namespace(p), true;
     if (p.at(Word::Using)) return read_using(p), true;
-    if (p.at(Word::Template)) return read_template(p), true;
+    if (p.at(Word::Template) || (p.at(Word::Extern) && p.word(1) == Word::Template)) return read_template(p), true;
     return false;
 }
 

@@ -20,12 +20,14 @@ struct LinkPlan {
     std::string import_list;
     std::string exports_file;               // the .exp file that is made with it
     DllExports exports;                     // both of them, but for the exports themselves
+    bool has_definitions = false;           // both are made even when nothing is exported
     std::string used_exports;               // the .exp file that was among the objects: nothing of the three above is made
     std::string differs;                    // a warning that comes when they were made
     std::string order_file;                 // /ORDER
     std::vector<std::string> said;          // errors: nothing is linked
     std::vector<std::string> warnings;
     bool is_one_segment = false;            // a .com file: nothing in it may name a segment
+    bool is_packed = false;                 // /EXEPACK (exe_packing.hpp)
     bool has_debug_information = false;     // the linker puts it in; it is to be packed (code_view_packing.hpp)
     std::vector<std::pair<std::string, std::vector<std::uint8_t>>> files;       // more objects the directives name: in memory
 };

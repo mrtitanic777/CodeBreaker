@@ -153,6 +153,17 @@ std::set<std::string> library_routines32_missing(std::span<const Bytes> objects,
     return with_called(wanted, held);
 }
 
+bool is_compilers_routine32(std::string_view symbol) {
+    return symbol.starts_with("__") && symbol != "__purecall" && std::ranges::find(routines(), symbol, &Routine::name) != routines().end();
+}
+
+std::vector<std::string> imported_routines32(std::span<const std::string> imports) {
+    std::vector<std::string> out;
+    for (const std::string& name : imports)
+        if ((name == "_ftol" || name.starts_with("_CI")) && is_compilers_routine32("_" + name)) out.push_back(name);
+    return out;
+}
+
 std::set<std::string> library_routines32_named(std::string_view messages) {
     constexpr std::string_view kBetween = " \t\r\n\"'()";
     std::set<std::string> words;

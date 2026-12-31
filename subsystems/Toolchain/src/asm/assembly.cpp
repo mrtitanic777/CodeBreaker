@@ -118,7 +118,8 @@ std::optional<StringOp> string_op(std::string_view text) {
 
 std::string instruction(std::string_view name, std::string_view text) {
     static constexpr std::string_view kFarPointers[] = {"les", "lds", "lss", "lfs", "lgs"}, kTables[] = {"lgdt", "lidt", "sgdt", "sidt"},
-                                      kFloating[] = {"fadd", "fmul", "fsub", "fsubr", "fdiv", "fdivr"}, kPtr = "ptr ";
+                                      kFloating[] = {"fadd", "fmul", "fsub", "fsubr", "fdiv", "fdivr"},
+                                      kPopping[] = {"faddp", "fmulp", "fsubp", "fsubrp", "fdivp", "fdivrp"}, kPtr = "ptr ";
     const auto is_one_of = [name](const auto& names) { return std::ranges::find(names, name) != std::end(names); };
     std::string word(mnemonic(name)), shown(text);
     const std::size_t comma = text.find(", "), second = comma == std::string_view::npos ? text.size() : comma + 2;
@@ -129,6 +130,8 @@ std::string instruction(std::string_view name, std::string_view text) {
         else if (op->op == "stos") shown = text.substr(0, comma);
     } else if (is_one_of(kFloating) && text.starts_with("st(") && second == text.size()) {
         shown = "st, " + shown;
+    } else if (is_one_of(kPopping) && text.starts_with("st(") && second == text.size()) {
+        shown += ", st";
     } else if (const std::size_t at = text.starts_with(kPtr) ? 0 : second; text.substr(at).starts_with(kPtr)) {
         const std::string_view size = is_one_of(kFarPointers) ? (text.starts_with('e') ? "fword ptr " : "dword ptr ") : is_one_of(kTables) ? "fword ptr " : "";   // (fldenv has only one)
         shown = std::format("{}{}{}", text.substr(0, at), size, text.substr(at + kPtr.size()));

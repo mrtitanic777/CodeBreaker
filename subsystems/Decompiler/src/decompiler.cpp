@@ -15,7 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "toolchain/watcom.hpp"
+#include "toolchain/scratch.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -301,7 +301,7 @@ Decompiler::Decompiler(Context context) : context_(std::move(context)) {
 }
 
 std::filesystem::path Decompiler::scratch_for(std::initializer_list<std::string_view> parts) const {
-    if (context_.scratch.empty()) return toolchain::watcom::scratch_dir(std::span<const std::string_view>(parts.begin(), parts.size()));
+    if (context_.scratch.empty()) return toolchain::scratch_dir(std::span<const std::string_view>(parts.begin(), parts.size()));
     std::filesystem::path p = context_.scratch;
     for (const std::string_view part : parts) p /= std::string(part);
     return p;
@@ -309,7 +309,7 @@ std::filesystem::path Decompiler::scratch_for(std::initializer_list<std::string_
 
 bool Decompiler::available() const {
     std::error_code ec;
-    return std::filesystem::is_regular_file(context_.settings.program, ec) && std::filesystem::is_directory(context_.settings.languages, ec);
+    return std::filesystem::is_regular_file(context_.settings.program, ec) && fs::is_folder(context_.settings.languages);
 }
 
 const std::string& Decompiler::language_stamp() const {
@@ -1160,6 +1160,9 @@ void Decompiler::declare_kinds() {
         context_.cache->declare_kind("decompiled", {.scope = base::cache::Scope::State, .generation = generation_text});
         context_.cache->declare_kind("decompiled_source", {.scope = base::cache::Scope::State, .generation = generation_text});
         context_.cache->declare_kind("decompiled_fn", {.scope = base::cache::Scope::State, .generation = generation_text});
+        // (these depend on the compiler of the machine alone, which their keys name)
+        context_.cache->declare_kind("cpp_tiers", {.scope = base::cache::Scope::State, .generation = "1"});
+        context_.cache->declare_kind("visual_studio", {.scope = base::cache::Scope::State, .generation = "1"});
     });
 }
 

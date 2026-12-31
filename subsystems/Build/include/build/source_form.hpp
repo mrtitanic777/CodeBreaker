@@ -1,12 +1,12 @@
-// build/source_form.hpp -- a built module's source form: its sources alone, in one folder, with OpenWatcom's recipe.
+// build/source_form.hpp -- a built module's source form: its sources alone, in one folder, with a makefile.
 //
 //     SourceForm f = source_form::write(input);            <build folder>/source: every source the link used, m.lnk, makefile
-//     std::string why = source_form::check(f, ow, scratch, image);   "" when `wmake` in a copy of it links `image`, byte for byte
+//     std::string why = source_form::check(f, ow, scratch, image);   "" when a copy of it makes `image`, byte for byte
 //
 // The build's folder is its working area: trial compiles, the error listings of what did not compile, the cache's objects, the
 // probes. The source form holds only what the image is made from -- each object's source as it was when that object was made
 // (the build compiles some functions more than once), the header, the definition and resource files, the DOS stub carried from
-// the original -- and a `makefile` for wmake that makes each object with the tool and the options the build used, and links them
+// the original -- and a `makefile` (for wmake, or for our nmake where our own compiler built the module) that makes each object with the tool and the options the build used, and links them
 // with `codebreaker link` (x86link, the linker the build used). No path in it is absolute: the libraries are found under %WATCOM%.
 //
 // The names a person reads replace the build's placeholders where they are known and free: an import the module calls by number
@@ -19,12 +19,14 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "build/functions.hpp"
 #include "toolchain/watcom.hpp"
+#include "symbols/windows_declarations.hpp"
 
 namespace cb::build::source_form {
 
@@ -55,7 +57,7 @@ struct Input {
     std::map<std::string, std::map<std::string, std::string>> local_types;
     // an import declared __pascal by the SDK's types ({build symbol: (result type, parameters' types)}: decompile Module16::import_sdk)
     std::map<std::string, std::pair<std::string, std::vector<std::string>>> import_sdk;
-    // the SDK's structures (sdk_structures of the 16-bit windows.h): a local byte array of one is declared so (structure_locals)
+    // the SDK's structures (sdk_structures of the list of Windows' declarations): a local byte array of one is declared so (structure_locals)
     std::map<std::string, SdkStructure> sdk_structures;
     // the imports declared __pascal (decompile/calls16): their link symbol is the written name in capitals
     std::set<std::string> pascal_imports;
@@ -70,6 +72,7 @@ struct Input {
 
 struct SourceForm {
     std::filesystem::path folder;
+    bool own_front = false;                       // built by CodeBreaker's own compiler: the makefile is for our nmake
     std::size_t c_files = 0, asm_files = 0;
     std::map<std::string, std::string> renamed;   // build symbol -> written name
     std::size_t named_parameters = 0;             // a<N> placeholders given the SDK's parameter name
@@ -99,8 +102,8 @@ std::size_t sdk_import_declarations(std::string& header, const std::map<std::str
 // The functions of `symbols` a C text calls other than as a statement of its own (its result read), added to `read`. The decompiler
 // writes each statement on a line of its own.
 void valued_calls(std::string_view text, const std::set<std::string>& symbols, std::set<std::string>& read);
-// The structures of a header's text whose every field has a size this knows (a word type, a far pointer, another such structure).
-std::map<std::string, SdkStructure> sdk_structures(std::string_view header);
+// The declared structures whose every field has a size this knows (a word type, a far pointer, another such structure before it).
+std::map<std::string, SdkStructure> sdk_structures(std::span<const symbols::windows_declarations::DeclaredStructure> declared);
 // The definition the source form's header writes of one (`typedef _Packed struct tagRECT { int left; ... } RECT;`); `used` gathers
 // the SDK's type names its fields are written with.
 std::string sdk_structure_definition(const SdkStructure& s, const std::map<std::string, SdkStructure>& structures, std::set<std::string>* used);
@@ -120,7 +123,7 @@ std::string sdk_type_definitions(const std::set<std::string>& types, const std::
 // Write the source form into <build folder>/source (made afresh).
 SourceForm write(const Input& in);
 
-// Make the form with wmake in `scratch` (a copy, made afresh and removed after) and compare what it links with `image`: "" when
+// Make the form with wmake, or with our nmake (own_front), in `scratch` (a copy, made afresh and removed after) and compare what it links with `image`: "" when
 // they are the same bytes, else what differed.
 std::string check(const SourceForm& form, const toolchain::watcom::OpenWatcom& ow, const std::filesystem::path& scratch,
                   const std::filesystem::path& image);
@@ -171,6 +174,7 @@ struct Rule {
     std::vector<std::string> needs;  // its sources
     std::string command;
 };
-std::string makefile(std::string_view module, const std::vector<Rule>& rules, std::string_view libpath);
+// For wmake; `own_front`: for our nmake, and with no library folder (such a build links none of OpenWatcom's libraries).
+std::string makefile(std::string_view module, const std::vector<Rule>& rules, std::string_view libpath, bool own_front = false);
 
 }  // namespace cb::build::source_form

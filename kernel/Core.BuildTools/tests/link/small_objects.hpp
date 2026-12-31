@@ -88,6 +88,32 @@ public:
         r.push_back(0);
         record(0x90, r);
     }
+    // No place in the program: `offset` from a paragraph of memory.
+    void defines_in_memory(std::string_view name, std::uint16_t paragraph, std::uint16_t offset) {
+        Bytes r{0, 0};
+        linking::put(r, paragraph, 2);
+        linking::put_text(r, name);
+        linking::put(r, offset, 2);
+        r.push_back(0);
+        record(0x90, r);
+    }
+    // The lines from here on are of another source file.
+    void source(std::string_view name) {
+        Bytes r;
+        linking::put_text(r, name);
+        record(0x80, r);
+    }
+    struct Line {
+        std::uint16_t number = 0, offset = 0;
+    };
+    void lines(int segment, std::initializer_list<Line> all) {
+        Bytes r{0, static_cast<std::uint8_t>(segment)};
+        for (const Line& l : all) {
+            linking::put(r, l.number, 2);
+            linking::put(r, l.offset, 2);
+        }
+        record(0x94, r);
+    }
     void data(int segment, ByteView bytes) {
         Bytes r{static_cast<std::uint8_t>(segment), 0, 0};
         r.insert(r.end(), bytes.begin(), bytes.end());
@@ -103,6 +129,21 @@ public:
         Bytes r{how, attributes, 0, 0, 0, 0};
         if ((attributes & 15) == 0) r.insert(r.end(), {0, static_cast<std::uint8_t>(in_segment)});
         r.push_back(called);
+        r.insert(r.end(), bytes.begin(), bytes.end());
+        record(0xC2, r);
+    }
+    // A number is added to the first byte of the last function that stands apart.
+    void adds(std::uint8_t name, std::uint8_t value) { record(0xC8, {0, name, 0, 0, value, 0}); }
+    // A static name of the module's own; its number.
+    std::uint8_t static_name(std::string_view name) {
+        Bytes r;
+        linking::put_text(r, name);
+        record(0xCA, r);
+        names_.push_back(std::string("static ") + std::string(name));
+        return static_cast<std::uint8_t>(names_.size());
+    }
+    void apart(std::uint8_t name, ByteView bytes) {
+        Bytes r{4, 0x11, 0, 0, 0, 0, name};
         r.insert(r.end(), bytes.begin(), bytes.end());
         record(0xC2, r);
     }

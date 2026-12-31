@@ -68,6 +68,7 @@ CB_TEST("build.assembly.an_instruction_in_the_words_every_assembler_takes", [] {
     CB_CHECK_EQ(instruction("stosb", "byte ptr es:[edi], al"), "stos   byte ptr es:[edi]");
     CB_CHECK_EQ(instruction("outsb", "dx, byte ptr es:[si]"), "outs   dx, byte ptr es:[si]");
     CB_CHECK_EQ(instruction("fmul", "st(5)"), "fmul   st, st(5)");
+    CB_CHECK_EQ(instruction("faddp", "st(1)"), "faddp  st(1), st");
     CB_CHECK_EQ(instruction("fadd", "st(5), st(0)"), "fadd   st(5), st(0)");
     CB_CHECK_EQ(instruction("fcom", "st(5)"), "fcom   st(5)");
     CB_CHECK_EQ(instruction("mov", "ax, word ptr [0x1f]"), "mov    ax, word ptr [01Fh]");

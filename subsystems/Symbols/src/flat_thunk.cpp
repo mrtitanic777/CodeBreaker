@@ -13,7 +13,6 @@
 #include "core/text.hpp"
 #include "core/ascii.hpp"
 #include "formats/detect.hpp"
-#include "formats/omf.hpp"
 
 namespace cb::build::flat_thunk {
 namespace stdfs = std::filesystem;
@@ -551,29 +550,11 @@ BuildResult build_period(const Locations& where, const stdfs::path& srcdir_in, c
     return result;
 }
 
-// ---- OpenWatcom ---------------------------------------------------------------------------------------------------
+// ---- our own tools ------------------------------------------------------------------------------------------------
 
 namespace {
 
-struct OpenWatcomTools {
-    stdfs::path wcc386, wlink;
-    std::map<std::string, std::string> env;
-};
-
-// nullopt when OpenWatcom is not built.
-std::optional<OpenWatcomTools> openwatcom_tools(const toolchain::watcom::OpenWatcom& ow) {
-    OpenWatcomTools t;
-    t.wcc386 = ow.cc(toolchain::watcom::Target::Win32);
-    t.wlink = ow.tool("wlink");
-    if (t.wcc386.empty()) return std::nullopt;
-    const stdfs::path root = ow.root();
-    t.env["WATCOM"] = fs::to_text(root);
-    t.env["INCLUDE"] = fs::to_text(root / "h" / "nt") + ";" + fs::to_text(root / "h");
-    t.env["PATH"] = fs::to_text(t.wcc386.parent_path()) + ";" + env::get("PATH").value_or("");
-    return t;
-}
-
-constexpr std::string_view kOpenWatcomMissing = "OpenWatcom not built";
+constexpr std::string_view kNoOwnTools = "this program has no compiler of its own";
 
 // The text of a veneer as the build copies it: LF line ends, damaged bytes replaced.
 std::string veneer_text(const stdfs::path& file) {
@@ -594,40 +575,21 @@ std::string veneer_text(const stdfs::path& file) {
 
 }  // namespace
 
-CompileResult compile_openwatcom(const toolchain::watcom::OpenWatcom& ow, const stdfs::path& srcdir) {
+CompileResult compile_own(const OwnTools& tools, const stdfs::path& srcdir) {
     CompileResult result;
-    const auto tools = openwatcom_tools(ow);
     if (!tools) {
-        result.error = std::string(kOpenWatcomMissing);
+        result.error = std::string(kNoOwnTools);
         return result;
     }
     result.ok = true;
     for (const stdfs::path& c : files_with(srcdir, {".c"})) {
-        std::string log;
-        const std::uint32_t rc =
-            run_logged({fs::to_text(tools->wcc386), "-bt=nt", "-zq", "-w0", fs::to_text(c.filename())}, srcdir, tools->env, log, std::chrono::seconds(180));
-        result.files.push_back({fs::to_text(c.filename()), rc, stripped_prefix(first_line_with(log, "Error"), 100)});
-        if (rc != 0) result.ok = false;
+        const std::string name = fs::to_text(c.filename());
+        const ToolAnswer made = tools(OwnTool::Compiler, {"/nologo", "/c", "/W0", "/Zl", name}, srcdir);
+        result.files.push_back({name, static_cast<std::uint32_t>(made.exit_code), stripped_prefix(first_line_with(made.said, "error"), 100)});
+        if (made.exit_code != 0) result.ok = false;
     }
     return result;
 }
-
-namespace {
-
-// The clean name of an export -> the public symbol the object carries for it (stdcall `_name@N`, cdecl `_name`).
-std::map<std::string, std::string> public_symbols(ByteView object) {
-    std::vector<std::string> publics = formats::omf::publics(object);
-    std::sort(publics.begin(), publics.end());   // a clean name with two decorated symbols gets the same one every time
-    std::map<std::string, std::string> by_clean;
-    for (const std::string& sym : publics) {
-        std::string base = !sym.empty() && sym[0] == '_' ? sym.substr(1) : sym;
-        base = base.substr(0, base.find('@'));
-        by_clean.emplace(base, sym);
-    }
-    return by_clean;
-}
-
-}  // namespace
 
 std::vector<VeneerFunction> veneer_functions(std::string_view c_source) {
     static const Regex definition(R"(^([A-Za-z_][\w \*]*?)\s+(\w+)\s+(\w+)\s*\(([^;{]*)\)\s*\{)", RegexFlags::Multiline);
@@ -639,15 +601,14 @@ std::vector<VeneerFunction> veneer_functions(std::string_view c_source) {
     return out;
 }
 
-BuildResult build_openwatcom(const toolchain::watcom::OpenWatcom& ow, const stdfs::path& srcdir_in, const std::optional<stdfs::path>& outdir_in) {
+BuildResult build_own(const OwnTools& tools, const stdfs::path& srcdir_in, const std::optional<stdfs::path>& outdir_in) {
     BuildResult result;
-    const auto tools = openwatcom_tools(ow);
     if (!tools) {
-        result.error = std::string(kOpenWatcomMissing);
+        result.error = std::string(kNoOwnTools);
         return result;
     }
     const stdfs::path srcdir = stdfs::absolute(srcdir_in);
-    const stdfs::path outdir = stdfs::absolute(outdir_in ? *outdir_in : srcdir / "_ow");
+    const stdfs::path outdir = stdfs::absolute(outdir_in ? *outdir_in : srcdir / "_own");
     fs::make_dirs(outdir);
     const std::vector<stdfs::path> cfiles = files_with(srcdir, {".c"});
     if (cfiles.empty()) {
@@ -656,60 +617,40 @@ BuildResult build_openwatcom(const toolchain::watcom::OpenWatcom& ow, const stdf
     }
     const std::string module = fs::to_text(cfiles[0].stem());
     result.module = module;
-    const stdfs::path libdir = ow.lib_dir(toolchain::watcom::Target::Win32);
 
-    // the veneer is copied verbatim (authentic source; the exports come from directives, not __declspec)
+    // the veneer as it is (the exports are given to the linker, not written into it)
     const std::string veneer = veneer_text(cfiles[0]);
     fs::write_text(outdir / (module + ".c"), veneer);
-    // the thunk connection routine is emitted by the thunk compiler; stub it for the scaffold link
     fs::write_text(outdir / "thkstub.c",
                    "#define WIN32_LEAN_AND_MEAN\n#include <windows.h>\n"
-                   "/* scaffold stub for the thunk compiler's connection routine (real one at body curation) */\n"
-                   "BOOL __stdcall " + module + "_ThunkConnect32(LPSTR a,LPSTR b,HINSTANCE h,DWORD r){return TRUE;}\n");
+                   "/* stands in for the thunk compiler's connection routine */\n"
+                   "BOOL __stdcall " + module + "_ThunkConnect32(LPSTR a, LPSTR b, HINSTANCE h, DWORD r) { return TRUE; }\n");
+    std::vector<std::string> link = {"/nologo", "/dll", "/out:" + module + ".dll", module + ".obj", "thkstub.obj", "kernel32.lib", "user32.lib", "gdi32.lib"};
+    bool has_entry = false;
+    for (const VeneerFunction& f : veneer_functions(veneer)) {
+        if (f.name == "DllMain") has_entry = true;
+        else link.push_back("/export:" + f.name);
+    }
+    link.push_back(has_entry ? "/entry:DllMain" : "/noentry");
     std::string log;
+    const auto passes = [&](OwnTool tool, const std::vector<std::string>& arguments) {
+        const ToolAnswer made = tools(tool, arguments, outdir);
+        log += std::format("$ {} {} -> {}\n{}\n", tool == OwnTool::Compiler ? "cl" : "link", text::join(arguments, " "), made.exit_code, std::string(text::trim(made.said)));
+        return made.exit_code == 0;
+    };
     try {
         for (const std::string& c : {module + ".c", std::string("thkstub.c")}) {
-            std::string out;
-            const std::uint32_t rc = run_logged({fs::to_text(tools->wcc386), "-bt=nt", "-zq", "-w0", c}, outdir, tools->env, out, std::chrono::seconds(180));
-            log += std::format("$ wcc386 {} -> {}\n{}\n", c, rc, std::string(text::trim(out)));
-            if (rc != 0) {
-                result.error = "compile " + c + " failed";
-                result.log = log;
-                return result;
-            }
+            if (passes(OwnTool::Compiler, {"/nologo", "/c", "/W0", "/Zl", c})) continue;
+            result.error = "compile " + c + " failed";
+            result.log = log;
+            return result;
         }
-
-        // export directives: OpenWatcom decorates a public symbol by convention -- stdcall `_name@N` (N = the parameter BYTES),
-        // cdecl `_name`. The authoritative N is in the object's PUBDEF records, so by-value structs (POINT = 8, RECT = 16) get
-        // the right N and not a guessed nargs*4; each clean export name is aliased to its decorated public symbol.
-        const std::map<std::string, std::string> by_clean = public_symbols(fs::read_file(outdir / (module + ".obj")));
-        std::vector<std::string> directives;
-        for (const VeneerFunction& f : veneer_functions(veneer)) {
-            if (f.name == "DllMain") continue;
-            std::string internal;
-            if (const auto it = by_clean.find(f.name); it != by_clean.end()) {
-                internal = it->second;   // the exact symbol from PUBDEF (best)
-            } else {   // fallback: compute the stdcall decoration
-                const std::string_view parameters = text::trim(f.parameters);
-                std::uint32_t bytes = 0;
-                if (!parameters.empty() && parameters != "void") {
-                    for (const std::string& p : split_parameters(parameters)) bytes += parameter_bytes(p);
-                }
-                const bool cdecl_call = f.convention.ends_with("APIV") || f.convention == "__cdecl" || f.convention == "cdecl";
-                internal = cdecl_call ? "_" + f.name : std::format("_{}@{}", f.name, bytes);
-            }
-            directives.push_back("export " + f.name + "='" + internal + "'");
+        if (!passes(OwnTool::Linker, link)) {
+            result.error = "link failed";
+            result.log = log;
+            return result;
         }
-
-        std::string lnk = "system nt_dll\nname " + module + ".dll\noption quiet\n";
-        lnk += "libpath " + fs::to_text(libdir) + "\nlibrary kernel32,user32,gdi32\n";
-        lnk += "file " + module + ".obj\nfile thkstub.obj\n";
-        for (const std::string& d : directives) lnk += d + "\n";
-        fs::write_text(outdir / "link.lnk", lnk);
-        std::string out;
-        const std::uint32_t rc = run_logged({fs::to_text(tools->wlink), "@link.lnk"}, outdir, tools->env, out);
-        log += std::format("$ wlink -> {}\n{}\n", rc, std::string(text::trim(out)));
-    } catch (const ToolError& e) {
+    } catch (const Error& e) {
         result.error = std::string("build run failed: ") + e.what();
         result.log = log;
         return result;
@@ -1122,8 +1063,14 @@ std::optional<std::string> signature_parameters(const StubSignature& sig, const 
 
 // The function's calling-convention keyword: the SDK prototype's when known (WINAPI, or the varargs VFWAPIV of ICCompress),
 // so the definition's convention matches the header and does not clash (C2373); else WINAPI (flat thunks are stdcall).
+// STDAPI and its like are HRESULT and the convention in one word; the return type is written before it, so only the
+// convention is (WINAPI: every windows.h has it).
 std::string_view signature_convention(const SdkPrototype* proto) {
-    return proto != nullptr && !proto->convention.empty() ? std::string_view(proto->convention) : std::string_view("WINAPI");
+    if (proto == nullptr || proto->convention.empty()) return "WINAPI";
+    for (const std::string_view with_result : {"STDAPI", "WINOLEAPI", "WINOLEAUTAPI"}) {
+        if (proto->convention == with_result) return "WINAPI";
+    }
+    return proto->convention;
 }
 
 std::string signature_return(const SdkPrototype* proto) { return proto != nullptr && !proto->returns.empty() ? proto->returns : "DWORD"; }
@@ -1384,29 +1331,29 @@ int run_command(const Services& services, const cli::Args& args) {
                              r.pointer_args, r.sdk_prototypes));
         out_text("  recovered (from binary): " + text::join(r.recovered, ", ") + "\n");
         out_text("  scaffolded (need curation): " + text::join(r.scaffolded, ", ") + "\n");
-        if (args.flag("ow-compile")) {
-            const CompileResult c = compile_openwatcom(services.locations.openwatcom, fs::from_text(*recover_dir));
+        if (args.flag("own-compile")) {
+            const CompileResult c = compile_own(services.locations.own_tools, fs::from_text(*recover_dir));
             if (!c.error.empty()) {
-                out_text("  ow-compile: " + c.error + "\n");
+                out_text("  own-compile: " + c.error + "\n");
                 status = kExitFailed;
             }
             for (const CompiledFile& f : c.files) {
-                out_text(std::format("  ow-compile {:<16} {}{}\n", f.file, f.exit_code == 0 ? "OK" : "FAIL", f.first_error.empty() ? "" : "  " + f.first_error));
+                out_text(std::format("  own-compile {:<16} {}{}\n", f.file, f.exit_code == 0 ? "OK" : "FAIL", f.first_error.empty() ? "" : "  " + f.first_error));
             }
         }
     }
 
     std::optional<stdfs::path> built;
     if (const auto diff = args.value("diff")) built = fs::from_text(*diff);
-    if (const auto dir = args.value("ow-build")) {
-        out_text("=== build (flat-thunk, from-source OpenWatcom) from " + *dir + " ===\n");
-        const BuildResult r = build_openwatcom(services.locations.openwatcom, fs::from_text(*dir));
+    if (const auto dir = args.value("own-build")) {
+        out_text("=== build (flat-thunk, CodeBreaker's own tools) from " + *dir + " ===\n");
+        const BuildResult r = build_own(services.locations.own_tools, fs::from_text(*dir));
         if (!r.ok) {
             print_build_failure(r);
             return kExitFailed;
         }
         built = r.dll;
-        out_text(std::format("  built {} ({} bytes, {} exports) -- no Microsoft tools\n", fs::to_text(built->filename()), r.bytes, r.exports));
+        out_text(std::format("  built {} ({} bytes, {} exports)\n", fs::to_text(built->filename()), r.bytes, r.exports));
     }
     if (const auto dir = args.value("build")) {
         out_text("=== build (flat-thunk) from " + *dir + " ===\n");
@@ -1438,9 +1385,9 @@ cli::Command command(Services services) {
         "a 32-to-16-bit thunk DLL (lz32 and its kind): its source recovered, built with the thunk compiler, ML, CL and LINK, and compared",
         {cli::Positional{"module", "a corpus name, or the path of the module"},
          cli::Option{"--recover", "", "write the module's recovered source (.def, k32.def, .thk, .c) into DIR", cli::Arg::Value, "DIR"},
-         cli::Option{"--ow-compile", "", "with --recover: check the recovered .c compiles with OpenWatcom", cli::Arg::Flag},
+         cli::Option{"--own-compile", "", "with --recover: check that our own compiler takes the recovered .c", cli::Arg::Flag},
          cli::Option{"--build", "", "build a DLL from a source folder with the period tools (thunk, ML, CL, LINK)", cli::Arg::Value, "DIR"},
-         cli::Option{"--ow-build", "", "build a DLL from a source folder with from-source OpenWatcom", cli::Arg::Value, "DIR"},
+         cli::Option{"--own-build", "", "build a DLL from a source folder with CodeBreaker's own compiler and linker", cli::Arg::Value, "DIR"},
          cli::Option{"--diff", "", "compare this built DLL with the module", cli::Arg::Value, "BUILT"}},
         [services = std::move(services)](const cli::Args& args) { return run_command(services, args); },
         {},

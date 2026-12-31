@@ -46,7 +46,8 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
         argc = argc_known ? answer[0] : 0;
     }
     int64_t cleanup = argc_known ? 4 * argc : r->stub_cleanup;
-    if (!argc_known || argc == 0) {
+    const bool on_numbers = !callback && r->on_number_stack && r->on_number_stack(hit);
+    if ((!argc_known || argc == 0) && !on_numbers) {
         // what the call site pushed, when its caller does not take it off (_callee_pops)
         uint32_t ret;
         if (read32(uc, reg(uc, UC_X86_REG_ESP), ret)) {
@@ -139,14 +140,17 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
     }
     if (r->fills && !callback && turn >= 0) {
         for (int64_t i = 0; i < cleanup / 4 && i < native_trace::GivenBack::kArguments; i++) {
-            const int64_t words = std::min(r->fills(hit, i), native_trace::Options::kFilled);
+            const native_trace::Options::Filled filled = r->fills(hit, i);
+            const int64_t words = std::min(filled.dwords, native_trace::Options::kFilled);
             uint32_t p;
             if (words <= 0 || !read32(uc, esp_now + 4 + 4 * uint64_t(i), p) || !p)
                 continue;
             uint8_t b[4 * native_trace::Options::kFilled];
-            for (int64_t w = 0; w < words; w++)
+            for (int64_t w = 0; w < words; w++) {
+                const uint32_t value = size_t(w) < filled.values.size() ? filled.values[size_t(w)] : native_trace::Options::fill_of(turn, w);
                 for (int k = 0; k < 4; k++)
-                    b[4 * w + k] = uint8_t(native_trace::Options::fill_of(turn, w) >> (8 * k));
+                    b[4 * w + k] = uint8_t(value >> (8 * k));
+            }
             if (r->saving) {
                 r->save_page(p & ~(PAGE - 1));
                 r->save_page((uint64_t(p) + 4 * uint64_t(words) - 1) & ~(PAGE - 1));

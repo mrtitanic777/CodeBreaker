@@ -44,12 +44,13 @@ std::string run_text(const stdfs::path& exe) {
 }
 
 // The program as C++ (as the decompiler writes it), compiled for `arch`, run.
-Measured measure(LaneKit& kit, const std::string& build, const std::string& arch) {
+Measured measure(LaneKit& kit, const std::string& build, const std::string& arch, std::string* text = nullptr) {
     Measured m;
     fs::ScopedTempDir dir("cb-native-cpp");
     const stdfs::path exe = dir.path() / (build + ".exe");
     stdfs::copy_file(testing::data_path("decompile/testdata/native_cpp/" + build + ".exe"), exe);
     const decompile::decompiler::AsC c = kit.decompiler().as_c(exe);
+    if (text != nullptr) *text = c.text;
     const stdfs::path cpp = dir.path() / (build + ".cpp");
     fs::write_text(cpp, c.text);
     std::string companion;   // (the functions the C++ could not take, written as C: built beside it)
@@ -171,6 +172,71 @@ CB_TEST("engine.native_cpp.exceptions_come_back_as_try_and_catch_that_behave_the
         CB_CHECK(m.compiled);
         CB_CHECK(m.same);
     }
+});
+
+// A program of Visual C++ 4.0: its constructors and destructors register the exception record themselves and keep the state in the frame. Nothing of
+// that is the source's: a constructor comes back with its base in the initialiser list, a destructor that only runs its base's as an empty one, and
+// what is thrown and caught is a pointer to an object, as the class library of the time did it.
+CB_TEST("engine.native_cpp.constructors_with_exception_frames_of_the_1990s_come_back_as_the_source_had_them", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    std::string text;
+    const Measured m = measure(kit, "frames_vc4_O2", "x86", &text);
+    CB_CHECK(m.classes >= 4);    // Shape, Square, Tile, Trouble
+    CB_CHECK(m.members >= 11);
+    CB_CHECK_EQ(m.catches, std::size_t{1});
+    CB_CHECK(text.find("Square::Square(std::int32_t a1) : ::Shape() {") != std::string::npos);
+    CB_CHECK(text.find("Tile::Tile(std::int32_t a1, std::int32_t a2) : ::Square(a1) {") != std::string::npos);
+    CB_CHECK(text.find("catch (::Trouble *") != std::string::npos);
+    CB_CHECK(m.compiled);
+    CB_CHECK(m.same);
+});
+
+// Objects a function keeps in its frame, of the same compiler: one with a destructor and one whose destructor the compiler made, on every way out, in a
+// loop with the constructor copied in, and left by an exception. Each is one declaration again, and the compiler's destructor is written nowhere.
+CB_TEST("engine.native_cpp.objects_of_a_function_come_back_as_declarations", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    std::string text;
+    const Measured m = measure(kit, "locals_vc4_O2", "x86", &text);
+    std::size_t declared = 0;
+    for (std::size_t at = text.find(" object_"); at != std::string::npos; at = text.find(" object_", at + 1)) ++declared;
+    CB_CHECK_EQ(declared, std::size_t{3});   // ask's, two_ways's, inside's
+    CB_CHECK(text.find("Dialog::~Dialog") == std::string::npos);
+    CB_CHECK(m.compiled);
+    CB_CHECK(m.same);
+});
+
+// The methods no table holds (methods.cpp, built by Visual C++ 4.0): Door's are methods of the class whose functions call them, the one that calls the function
+// of Windows' with its own name among them; Counter, which has no virtual function, is a class known by its methods. One that gives nothing back is void.
+CB_TEST("engine.native_cpp.methods_no_table_holds_are_methods", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    std::string text;
+    const Measured m = measure(kit, "methods_vc4_O2", "x86", &text);
+    const auto times = [&](const std::string& what) {
+        std::size_t n = 0;
+        for (std::size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) ++n;
+        return n;
+    };
+    CB_CHECK(times("std::int32_t Class_") >= std::size_t{3});   // Counter's start, add and total
+    CB_CHECK_EQ(times("std::int32_t Door::sub_"), std::size_t{2});   // room and Sleep
+    CB_CHECK(times("cbx::Sleep(") >= std::size_t{1});   // (what the last call left is given back by the return itself, in no variable)
+    CB_CHECK_EQ(times("iVar1 = cb_cast<std::int32_t>(cbx::Sleep("), std::size_t{0});
+    CB_CHECK(m.compiled);
+    CB_CHECK(m.same);
 });
 
 // The C++ library's string and vector: the compiler's own code for their members is identified by signature (the probe program's, built by the same

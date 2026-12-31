@@ -75,7 +75,14 @@ public:
     // 64: a run ends where it goes to the last page of the addresses (a jump back past address 0 ended it or not, by the time of day).
     // 65: C that gives no value where a caller reads the original's is wrong (it was a limit of the verdict).
     // 66: registers saved below a function's variables are no arguments of an import, and what is popped directly after a call is its caller's to remove.
-    static constexpr int kRev = 66;
+    // 67: ... nor are those a function saves whose beginning is not known, where its caller removes the rest a few instructions later (MMSYS 7C481080).
+    // 68: _ftol, _CIpow and the others with their numbers on the coprocessor's stack take nothing off the other (TWAIN_32 7CBF4DD7).
+    // 69: what is called in place of a function found different keeps every register its declaration says holds an argument, EAX and EDX alone too
+    // (KERNEL32's bff7427b takes one in EDX: it was given the value of no meaning).
+    // 70: an input that leads the original into one of its writable data sections is no observation (KERNEL32's thunks have code in .data, where a run finds
+    // zeros or landing pads: both builds ran those as instructions).
+    // 71: GetStartupInfo fills its structure, and a structure of more than eight dwords is filled whole (D3DXOF 7ECB6990 read what its stack held).
+    static constexpr int kRev = 71;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -97,8 +104,8 @@ public:
     static constexpr std::int64_t kBlockCount = 7;
     // Does the import return memory it gives out ("GlobalAlloc", in any case)?
     static bool gives_memory(std::string_view import);
-    // How many dwords of a structure the import fills through its argument of that number ("USER32.GetClientRect", 1: 4), 0 for none.
-    static std::int64_t fills(std::string_view import, std::int64_t argument);
+    // The structure the import fills through its argument of that number ("USER32.GetClientRect", 1: 4 dwords), 0 dwords for none.
+    static emulate::native_trace::Options::Filled fills(std::string_view import, std::int64_t argument);
     // The oracle's stack (and the RET landing pad just under it): writes there are the function's own frame, laid out differently by every
     // compiler.
     static constexpr std::uint32_t kStackLow = emulate::emulator::kStackBase;
@@ -120,6 +127,11 @@ public:
     static Result result_of(std::string_view declaration);
     // Whether a function's C gives no value: it has a `return;` or none at all.
     static bool gives_nothing(std::string_view text);
+
+    // Which of the registers a call may change (EAX, ECX, EDX) hold arguments of a function, by what its C is compiled with: the header's
+    // `#pragma aux name ... parm [..]`, or a declaration as __fastcall. A function neither says it of has all its arguments on the stack.
+    enum Given : std::uint32_t { kInEax = 1, kInEcx = 2, kInEdx = 4 };
+    static std::uint32_t registers_given(std::string_view header, std::string_view declaration, std::string_view name);
 
     struct Vector : compare::Input {
         std::optional<std::vector<guided::MemInit>> mem_init;
@@ -183,6 +195,7 @@ public:
         std::filesystem::path dll;               // the rebuilt DLL
         std::uint64_t entry = 0;                 // where the function is in it
         int regs = 0;                            // 2: first two arguments in ECX and EDX, 1: the first in ECX, else 0
+        std::uint32_t given = 0;                 // which of EAX, ECX and EDX hold arguments (Given)
         Result result = Result::Word;             // what the function returns, by its declaration
     };
 

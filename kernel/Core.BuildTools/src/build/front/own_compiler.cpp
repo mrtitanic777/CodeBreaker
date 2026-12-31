@@ -71,6 +71,7 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
     front::Host host;
     host.read = [folder](const std::string& name) -> std::optional<std::string> {
         const std::filesystem::path path = folder / name;
+        if (const std::string_view* given = tool_files::find(fs::to_text(path.lexically_normal()))) return std::string(*given);
         std::error_code error;
         if (!std::filesystem::is_regular_file(path, error)) return std::nullopt;
         std::ifstream file(path, std::ios::binary);

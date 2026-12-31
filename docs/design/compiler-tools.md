@@ -42,6 +42,10 @@ each on its own thread. Both also take files in memory: a 32-bit build, and the 
 objects that way, because a virus scanner spent more time on those thousands of small files than the compiler did. `CB_BUILD_FILES=1` writes them
 to the build's folder, to look at.
 
+What a build or a check writes goes to a folder of the program's own, `<temp>/codebreaker/bodyverify` (`-2`, `-3` ... beside other running ones). It is
+deleted when the program ends; what a killed program left goes when the next one starts, beside its work. With `CB_BUILD_FILES=1` the folder stays, and no
+program uses it again until you delete it.
+
 ```powershell
 codebreaker nasm <NASM's arguments>
 codebreaker compile SOURCE.c [--target i86|i386]

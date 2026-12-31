@@ -10,7 +10,7 @@
 #include "analyze/pointer_calls.hpp"
 #include "analyze/image.hpp"
 #include "analyze/structures.hpp"
-#include "toolchain/watcom.hpp"
+#include "toolchain/imports.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -375,8 +375,8 @@ symbols::driver_services::Table driver_table(knowledge::Knowledge& knowledge) {
 
 namespace {
 
-std::vector<toolchain::watcom::ImportedName> read_imports(const std::filesystem::path& module) {
-    std::vector<toolchain::watcom::ImportedName> out;
+std::vector<toolchain::ImportedName> read_imports(const std::filesystem::path& module) {
+    std::vector<toolchain::ImportedName> out;
     for (const formats::pe::Import& i : formats::pe::Image::open(module).imports()) out.push_back({i.dll, i.name});
     return out;
 }
@@ -457,7 +457,7 @@ struct CorpusEnvironment::Impl {
 
     Sources s;
     std::shared_ptr<CorpusModules> modules;
-    toolchain::watcom::ImportMaps imports;
+    toolchain::ImportMaps imports;
     std::mutex args_lock;   // the stack scan and the argument memories: one at a time (the scanner keeps decoders, the memories a base)
     api::StackScanner scanner;
     std::map<std::filesystem::path, std::shared_ptr<const api::ExportingModule>> described_modules;
@@ -581,7 +581,7 @@ struct KnowledgeParts {
     knowledge::Knowledge* base;
 
     KnowledgeParts(const base::Corpus& corpus, knowledge::Knowledge& kb)
-        : win32(symbols::win32_memory(kb)),
+        : win32(symbols::win32_memory(kb, win16_scope(corpus))),
           win16(symbols::win16_memory(kb, win16_scope(corpus))),
           modules(std::make_shared<CorpusModules>(corpus)),
           ordinals(*modules, shipped_tables(kb), [&kb](std::string_view name) { return symbols::spelling(kb, name); }),

@@ -4,12 +4,14 @@
 #include <bit>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <set>
 #include <unordered_map>
 
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "symbols/windows_declarations.hpp"
 
 namespace cb::source::readable {
 
@@ -246,6 +248,11 @@ std::vector<Define> read_defines(const symbols::prototypes::HeaderFolders& folde
     };
     std::vector<Later> later;
     for (const std::vector<stdfs::path>* bits : {&folders.w32, &folders.w16}) {
+        const stdfs::path list = folders.declarations.empty()  ? stdfs::path()
+                                 : bits == &folders.w32 ? symbols::windows_declarations::list32(folders.declarations)
+                                                        : symbols::windows_declarations::list16(folders.declarations);
+        for (symbols::windows_declarations::Constant& c : symbols::windows_declarations::read(list).constants)
+            if (!c.later && values.emplace(c.name, c.value).second) out.push_back({std::move(c.name), c.value, std::move(c.header)});
         for (const stdfs::path& folder : *bits) {
             std::error_code ec;
             if (!stdfs::is_directory(folder, ec)) continue;
@@ -340,7 +347,11 @@ Sdk Sdk::read(const symbols::prototypes::HeaderFolders& folders, const symbols::
     std::vector<Define> defines = read_defines(folders);
     symbols::sdk_structs::Constants constants;
     for (const Define& d : defines) constants.emplace(d.name, d.value);
-    return Sdk(std::move(defines), prototypes, symbols::sdk_structs::StructTable(symbols::sdk_structs::read_headers(folders.w32, constants)));
+    symbols::sdk_structs::HeaderStructs known;
+    if (!folders.declarations.empty())
+        known = symbols::windows_declarations::read(symbols::windows_declarations::list32(folders.declarations)).structures;
+    return Sdk(std::move(defines), prototypes,
+               symbols::sdk_structs::StructTable(symbols::sdk_structs::read_headers(folders.w32, constants, std::move(known))));
 }
 
 std::optional<std::uint32_t> Sdk::value(std::string_view name) const {
@@ -507,20 +518,60 @@ std::optional<std::string> single_callee(const std::vector<std::string>& values)
     return *callee.begin();
 }
 
-// {placeholder: name} for one function's locals and parameters.
-std::map<std::string, std::string> local_names(const Sdk& sdk, std::string_view text) {
+// Whether `text` defines a function of 16-bit code (the convention in its head says so).
+bool is_16bit(std::string_view text) {
+    static const Regex convention(R"(\b__\w+16(?:near|far)\b)");
+    return convention.test(text.substr(0, text.find('{')));
+}
+
+using Parameters = std::vector<symbols::prototypes::Parameter>;
+
+// The parameter each argument of `call`, written in the function `text`, stands for; nullopt when no position says which one it is.
+// A 16-bit call may be written with a word for each half of a far pointer or a long, and then in the order of the stack: its count differs.
+// A 32-bit call may be written with the words of a structure passed by value (a POINT takes two): those get a parameter without name and type.
+std::optional<Parameters> written_parameters(const Call& call, const Prototype& prototype, const symbols::sdk_structs::StructTable& structures, std::string_view text) {
+    const Parameters& declared = prototype.parameters;
+    const bool open = !declared.empty() && declared.back().type == "...";
+    if (open ? call.args.size() + 1 >= declared.size() : call.args.size() == declared.size()) return declared;
+    if (open || call.args.size() < declared.size() || is_16bit(text)) return std::nullopt;
+    Parameters out;
+    for (const symbols::prototypes::Parameter& parameter : declared) {
+        const symbols::sdk_structs::Layout* layout = structures.layout(parameter.type);
+        if (layout && layout->size > 4) {
+            out.resize(out.size() + (layout->size + 3) / 4);
+        } else {
+            out.push_back(parameter);
+        }
+    }
+    if (out.size() != call.args.size()) return std::nullopt;
+    return out;
+}
+
+// {placeholder: name} for one function's locals and parameters. `source_of` gives the text of a function of the same module, or null.
+std::map<std::string, std::string> local_names(const Sdk& sdk, std::string_view text,
+                                               const std::function<const std::string*(const std::string&)>& source_of) {
     std::set<std::string> used;
     const std::vector<Word> words = words_of(text);
     for (const Word& w : words) used.emplace(w.text);
-    std::map<std::string, std::set<std::string>> as_param;   // var -> the parameter names it is passed as
+    // var -> the parameter names it is passed as; a header writes hDC and another hdc, which is one name
+    struct WithoutCase {
+        bool operator()(const std::string& a, const std::string& b) const { return text::lower(a) < text::lower(b); }
+    };
+    std::map<std::string, std::set<std::string, WithoutCase>> as_param;
+    const std::size_t body = text.find('{');
     for (const Call& call : calls(text)) {
+        if (body != std::string_view::npos && call.start < body) continue;   // the function's own head
         const Prototype* p = sdk.prototype(call.function);
         if (!p) continue;
+        const std::optional<Parameters> parameters = written_parameters(call, *p, sdk.structures(), text);
+        if (!parameters) continue;
+        const std::string* own = source_of(call.function);
+        if (own && is_16bit(*own)) continue;   // (its parameters are numbered as they lie on the stack)
         for (std::size_t k = 0; k < call.args.size(); ++k) {
             const auto m = bare_name_form().search(text::trim(call.args[k]));
             if (!m) continue;
             const std::string var(m->group(1));
-            if (placeholder_form().full_match(var) && k < p->parameters.size() && !p->parameters[k].name.empty()) as_param[var].insert(p->parameters[k].name);
+            if (placeholder_form().full_match(var) && k < parameters->size() && !(*parameters)[k].name.empty()) as_param[var].insert((*parameters)[k].name);
         }
     }
     std::map<std::string, std::string> names;
@@ -614,10 +665,12 @@ std::map<std::string, std::string> struct_vars(const Sdk& sdk, std::string_view 
     for (const Call& call : calls(text)) {
         const Prototype* p = sdk.prototype(call.function);
         if (!p) continue;
+        const std::optional<Parameters> parameters = written_parameters(call, *p, sdk.structures(), text);
+        if (!parameters) continue;
         for (std::size_t k = 0; k < call.args.size(); ++k) {
             const auto m = bare_name_form().search(call.args[k]);
-            if (!m || k >= p->parameters.size()) continue;
-            seen[std::string(m->group(1))].insert(sdk.structures().pointed_to(p->parameters[k].type));
+            if (!m || k >= parameters->size()) continue;
+            seen[std::string(m->group(1))].insert(sdk.structures().pointed_to((*parameters)[k].type));
         }
     }
     std::map<std::string, std::string> out;
@@ -640,7 +693,7 @@ public:
         const std::string* source = texts_.find(name);
         if (!source) throw NotFoundError(stdfs::path(name), 2, "no such function in the module");
         std::string text = constants_in(*source);
-        std::map<std::string, std::string> names = local_names(sdk_, text);
+        std::map<std::string, std::string> names = local_names(sdk_, text, [this](const std::string& called) { return texts_.find(called); });
         for (const auto& [from, to] : globals_) names[from] = to;
         text = rename_words(text, names);
         text = compared_in(std::move(text));
@@ -775,14 +828,16 @@ private:
         for (const Call& call : calls(text)) {
             const Prototype* p = sdk_.prototype(call.function);
             if (!p) continue;
+            const std::optional<Parameters> parameters = written_parameters(call, *p, sdk_.structures(), text);
+            if (!parameters) continue;
             for (std::size_t k = 0; k < call.args.size(); ++k) {
                 const auto m = bare_name_form().search(call.args[k]);
-                if (!m || k >= p->parameters.size()) continue;
-                if (!family_for(family_name(call.function), p->parameters[k].name)) continue;
+                if (!m || k >= parameters->size()) continue;
+                if (!family_for(family_name(call.function), (*parameters)[k].name)) continue;
                 const std::string var(m->group(1));
                 auto at = std::find_if(families_used.begin(), families_used.end(), [&](const auto& e) { return e.first == var; });
                 if (at == families_used.end()) at = families_used.insert(families_used.end(), {var, {}});
-                at->second.insert({call.function, p->parameters[k].name});
+                at->second.insert({call.function, (*parameters)[k].name});
             }
         }
         for (const auto& [var, uses] : families_used) {
@@ -850,6 +905,8 @@ private:
         for (const Call& call : calls(text)) {
             const Prototype* p = sdk_.prototype(call.function);
             if (!p) continue;
+            const std::optional<Parameters> parameters = written_parameters(call, *p, sdk_.structures(), text);
+            if (!parameters) continue;
             std::size_t pos = call.start;
             std::optional<std::size_t> format_at;
             std::string format;
@@ -857,7 +914,7 @@ private:
                 const std::string& arg = call.args[k];
                 const std::size_t a = pos;
                 pos += arg.size() + 1;
-                const std::string kind = k < p->parameters.size() ? text::upper(p->parameters[k].type) : std::string();
+                const std::string kind = k < parameters->size() ? text::upper((*parameters)[k].type) : std::string();
                 const auto m = number_form().full_match(text::trim(arg));
                 if (!m || kind.find("STR") == std::string::npos || arg.find("/*") != std::string::npos) continue;
                 const std::optional<std::uint32_t> address = number_low32(m->group(1));
@@ -872,7 +929,7 @@ private:
                 shown = text::replace_all(shown, "\"", "\\\"");
                 shown = text::replace_all(shown, "*/", "*\\/");
                 edits.emplace_back(a + std::string_view(text::rtrim(arg)).size(), " /* \"" + shown + "\" */");
-                if (k + 1 < p->parameters.size() && p->parameters[k + 1].type == "...") {   // the format
+                if (k + 1 < parameters->size() && (*parameters)[k + 1].type == "...") {   // the format
                     format_at = k;
                     format = *found;
                 }
@@ -954,17 +1011,19 @@ private:
         for (const Call& call : calls(text)) {
             const Prototype* p = sdk_.prototype(call.function);
             if (!p) continue;
+            const std::optional<Parameters> parameters = written_parameters(call, *p, sdk_.structures(), text);
+            if (!parameters) continue;
             std::size_t pos = call.start;
             for (std::size_t k = 0; k < call.args.size(); ++k) {
                 const std::string& arg = call.args[k];
                 const std::size_t start = pos;
                 pos += arg.size() + 1;
-                if (k >= p->parameters.size()) break;
+                if (k >= parameters->size()) break;
                 const auto m = number_form().full_match(text::trim(arg));
                 if (!m) continue;
                 const std::optional<std::uint32_t> v = number_low32(m->group(1));
                 if (!v) continue;
-                const std::optional<std::string> named = sdk_.constant(call.function, p->parameters[k].name, static_cast<std::int64_t>(*v));
+                const std::optional<std::string> named = sdk_.constant(call.function, (*parameters)[k].name, static_cast<std::int64_t>(*v));
                 if (!named) continue;
                 const std::size_t lead = arg.size() - std::string_view(text::ltrim(arg)).size();
                 edits.push_back({start + lead, start + lead + text::trim(arg).size(), *named});

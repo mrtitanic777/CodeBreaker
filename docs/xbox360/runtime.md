@@ -47,8 +47,8 @@ The project is written by `subsystems/Recompile/src/x360project.cpp`.
 | Item | What it must be |
 |---|---|
 | `modules.h` | `modules::RecompiledModule` with exactly these fields in this order: `name`, `imageBase`, `imageSize`, `codeBase`, `codeSize`, `mappings`, `saveGprLr14`, `path`, `extras` (`module_info.cpp` uses aggregate initialisation) |
-| `g_titleModule` | How the runtime finds the game. Extra modules are `g_module_<key>`, listed in `extras` |
-| Register settings | The runtime is compiled with the game's `PPC_CONFIG_*` lines, which change the layout of `PPCContext` |
+| `g_titleModule` | The game, which CodeBreaker's runtime is told of by `title_start.cpp`. Extra modules are `g_module_<key>`, listed in `extras` |
+| Register settings | The game's `PPC_CONFIG_*` lines change only its own code: `PPCContext` has every register, so its layout is the same for every game |
 | Indirect calls | `ppc_lookup.h`, force-included, defines `PPC_LOOKUP_FUNC`: one call table for all modules |
 | Imports | `__imp__<Name>` with the signature `void(PPCContext& ctx, uint8_t* base)`; arguments in `r3`..`r10` and `f1`.., result in `r3`, as on PowerPC |
 | Names | From the ordinal table (859 `xboxkrnl.exe`, 1,393 `xam.xex`); an unnamed ordinal is `__imp__<lib>_Ordinal_<n>` |
@@ -90,9 +90,11 @@ runtime may run games under another host, use other environment switches or draw
 
 ### 2.1 Building and layering
 
-The runtime is built once per register settings, compiler, CPU level and checkout, as a static library under
-`build/x360-runtime/runtime-<key>` (`X360_BUILD_ROOT`), and each game links it. `X360_MARCH` is `haswell` by default;
-`x86-64-v2` is for older processors. CodeBreaker's own code never includes it (`component.json` keeps the folder apart).
+The runtime is one DLL for every game, `Xbox360.dll`, which a game's build puts beside its program. A download has it ready-made
+(`prebuilt/<march>/`, by `tools/Scripts/src/xbox360_dll.cmd`), so a game's build compiles only the game and its `mods/`. In a checkout the
+first game's build makes it in `build/x360-runtime/runtime-<key>` (`X360_BUILD_ROOT`), once per compiler, CPU level and folder.
+`X360_MARCH` is `haswell` by default; `x86-64-v2` is for older processors. The program states its game to the DLL before `main`
+(`title_start.cpp`: `modules::SetTitle`), and the DLL exports what `X360_API` marks: the kernel and XAM imports, `mods.h` and the log. CodeBreaker's own code never includes the runtime (`component.json` keeps the folder apart).
 
 ### 2.2 Gaps
 
@@ -106,7 +108,7 @@ front-buffer format (shown as `k_8_8_8_8`). `CB_GPU_STRICT=1` stops there instea
 | Textures | Implemented: 2D `k_8`, `k_8_8`, `k_8_8_8_8`, `k_16_16`, packed 16-bit, DXT, `k_24_8`, float formats. Others (such as `k_2_10_10_10`, `k_10_11_11`, newer block formats) sample a magenta placeholder |
 | Resolves | 3D destinations, formats below or above 32 bits a pixel, float packs, some endian modes |
 | Present | Front-buffer formats other than `k_8_8_8_8` and `k_2_10_10_10` |
-| Draws | Some primitive types and tessellation modes, memory export from pixel shaders and tessellated ones, some vertex textures, a few PM4 packets |
+| Draws | Some primitive types and tessellation modes, some vertex textures, a few PM4 packets |
 | Audio | Uncommon system-UI sound formats; XMA edge cases only checked locally against the SDK's decoder. Some games' WMA Pro streams do not decode |
 | Input | Kinect, chatpad, guitars and other peripherals are reported absent |
 | LIVE | Offline unless you name a server (`liveServer` in `console_settings.ini`); no server ships |
@@ -116,11 +118,31 @@ Lessons behind it: games that stopped a port have so far mostly stopped in the r
 lifetimes and formats, the console's video scaler, thread priority keeping XAudio2's mixer off a freed voice, page-boundary
 rounding).
 
-The window's own settings are in a panel: F2, or BACK and START held together for half a second. It has vsync, smoother edges for an enlarged picture (`upscaler`), a bar with the frame
+The window's own settings are in a panel: F2, or BACK and START held together for half a second. It has vsync, smoother edges for an enlarged picture (`upscaler`), pictures between the game's
+frames (`frame_generation`, made only when the monitor shows about twice as many as the game), a bar with the frame
 rate (F3) and full screen (F11), and saves each change in `console_settings.ini`. `vblank_rate` in that file gives the game more
 vertical blanks than a console's 60 a second (a number, or `display`: twice the monitor's rate); some games then run faster than 60
 frames a second, others too fast. `render_path = host` draws with the graphics card's own depth test and blending wherever they fit:
 faster in games that use the 24-bit depth buffer a lot, with small differences possible.
+
+**Shaders ahead of time.** The pixel shaders in the game's program are compiled in the background when it starts. `CB_BUILD_SHADERS=1` compiles
+those of all the game's files instead of running it, and goes on where it stopped; a file or folder instead of `1` is searched too, so a
+tool that unpacks a game's archives can hand over the shaders it finds. Vertex shaders are not covered: the game's Direct3D rewrites them
+when it loads them, so what a file holds is not what is drawn. They are compiled at their first use and kept.
+
+**Your own commands and changes.** Every `.cpp` file in a `mods` folder beside the project's `src` is built into the game:
+
+```cpp
+#include "mods.h"
+static const bool added = mods::AddCommand("read", "read <address>: a word of memory",
+    [](mods::Call& call, const std::vector<std::string>& words) {
+        return std::to_string(call.Read32(std::stoul(words.at(1), nullptr, 16)));
+    });
+```
+
+The key left of 1 then opens a prompt; `help` lists the commands. `mods::AddFrameHandler` runs something every frame, `call.Function` calls one
+of the game's functions, and `PPC_FUNC(sub_82091234)` replaces one (the original stays as `__imp__sub_82091234`). Commands run on
+the thread that shows the game's pictures, until a mod calls `mods::Run(ctx)` from a better place, such as the game loop.
 
 ### 2.3 Running with nothing of Microsoft's
 

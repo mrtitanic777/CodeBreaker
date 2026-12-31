@@ -38,6 +38,26 @@ bool same_but_for_case(const std::string& a, const std::string& b) {
     return std::ranges::equal(a, b, {}, small, small);
 }
 
+bool is_sum_alone(const std::string& text) {
+    static constexpr std::array<std::string_view, 6> kSums{"fadd", "fmul", "fsub", "fsubr", "fdiv", "fdivr"};
+    return std::ranges::any_of(kSums, [&](std::string_view sum) { return same_but_for_case(text, std::string(sum)); });
+}
+
+// What may stand before the instruction, and nothing else: the word behind it is the instruction.
+bool are_prefixes(std::string_view text) {
+    static constexpr std::array<std::string_view, 6> kPrefixes{"rep", "repe", "repz", "repne", "repnz", "lock"};
+    std::string word;
+    for (const char c : text) {
+        if (c != ' ') {
+            word += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            continue;
+        }
+        if (std::ranges::find(kPrefixes, std::string_view(word)) == kPrefixes.end()) return false;
+        word.clear();
+    }
+    return word.empty();
+}
+
 // The labels Microsoft's compiler makes to jump when the test holds, or when it does not.
 int labels_of(const Expression* test, bool when) {
     if (const auto* u = as<UnaryExpression>(test); u != nullptr && u->op == UnaryOperator::Not) return labels_of(u->operand, !when);
@@ -480,6 +500,8 @@ AssemblyLine Parser::line_of_assembly(const std::string& text, Position at) {
     AssemblyLine out;
     out.at = at;
     out.text = text;
+    // (a sum without operands takes one off the stack here, in 16 bits too, where _asm of Visual C++ 1.52c does not)
+    if (is_sum_alone(text)) out.text += "p st(1), st";
     const auto is_of_name = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$' || c == '@'; };
     for (std::size_t i = 0, words = 0; i < text.size();) {
         if (!is_of_name(text[i])) {
@@ -555,7 +577,7 @@ Statement* Parser::parse_assembly() {
             }
             continue;
         }
-        if (words_.of(t) != Word::None || is_register(*t.text) || is_operator(*t.text) || line.text.starts_with("rep") || line.text.starts_with("REP") || (line.text.starts_with("lock ") && first == 5)) continue;
+        if (words_.of(t) != Word::None || is_register(*t.text) || is_operator(*t.text) || are_prefixes(std::string_view(line.text).substr(0, first))) continue;
         Declaration* d = find(t.text);
         if (d == nullptr) d = label_of_assembly(t);
         const auto* of = as<ValueDeclaration>(d);

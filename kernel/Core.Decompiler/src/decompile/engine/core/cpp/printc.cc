@@ -1237,6 +1237,9 @@ bool PrintC::enteredSegment(const Varnode *vn,const char *only) const
 
 thread_local bool PrintC::dataSegmentKnown = false;
 thread_local uintb PrintC::dataSegment = 0;
+thread_local const vector<uintb> *PrintC::importSlots = (const vector<uintb> *)0;
+thread_local uintb PrintC::importBase = 0;
+thread_local set<uintb> PrintC::importsRead;
 
 /// CodeBreaker: the data and stack segments as the function was entered with them, or the
 /// module's data segment as a constant (DS is given one value throughout), are the ones C's near
@@ -1516,6 +1519,16 @@ void PrintC::push_integer(uintb val,int4 sz,bool sign,tagtype tag,
   bool force_unsigned_token;
   bool force_sized_token;
 
+  // CodeBreaker: the made-up address of an import, as a number, is what its slot holds: written as a read of the slot. `mov eax,[slot] / ret` gave back
+  // the made-up address itself (every MFC class that hands out its base's CRuntimeClass, a variable of MFC's DLL).
+  if (importSlots != (const vector<uintb> *)0 && tag != casetoken && val >= importBase && ((val - importBase) & 0xf) == 0 &&
+      (val - importBase) >> 4 < importSlots->size() && sz == glb->getDefaultCodeSpace()->getAddrSize()) {
+    importsRead.insert((*importSlots)[(val - importBase) >> 4]);
+    ostringstream s;
+    s << "iRam" << hex << setfill('0') << setw(2 * sz) << (*importSlots)[(val - importBase) >> 4];
+    pushAtom(Atom(s.str(),vartoken,EmitMarkup::var_color,op,vn));
+    return;
+  }
   force_unsigned_token = false;
   force_sized_token = false;
   if ((vn != (const Varnode *)0)&&(!vn->isAnnotation())) {
@@ -1585,7 +1598,12 @@ void PrintC::push_integer(uintb val,int4 sz,bool sign,tagtype tag,
   // (an unsigned constant wider than an int is sized too: `x - 8U` with a 64-bit signed x is signed in C -- 8U is an unsigned
   // int, converted to long long -- where the code compared unsigned; `8ULL` keeps the operation the 64-bit unsigned one it is)
   // (8 bytes only for now: the 16-bit lanes' 4-byte unsigned constants are the same case, kept as they are until their gate runs)
-  if (force_sized_token || (force_unsigned_token && sz > 4 && sz > glb->types->getSizeOfInt()))
+  // (a negative constant wider than an int whose digits only fit an unsigned int: C reads 0x8001 of a 16-bit compiler as unsigned, so
+  // `-0x8001` is 0x7fff there, not -32769)
+  const int4 int_size = glb->types->getSizeOfInt();
+  const bool wraps_as_int = print_negsign && displayFormat != Symbol::force_dec && displayFormat != Symbol::force_char &&
+    sz > int_size && val > (calc_mask(int_size) >> 1) && val <= calc_mask(int_size);
+  if (force_sized_token || wraps_as_int || (force_unsigned_token && sz > 4 && sz > int_size))
     t << sizeSuffix;
 
   pushAtom(Atom(t.str(),tag,EmitMarkup::const_color,op,vn,val));

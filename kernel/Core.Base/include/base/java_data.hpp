@@ -7,26 +7,28 @@
 
 #include <filesystem>
 #include <initializer_list>
+#include <memory>
 #include <string_view>
-#include <utility>
 
 namespace cb::java {
 
 class JavaData {
 public:
-    explicit JavaData(std::filesystem::path root) : root_(std::move(root)) {}
+    explicit JavaData(std::filesystem::path root);
 
     // The folder of a checkout's Java lane: $CB_CHECKOUT_ROOT/data/java when the variable is set, else the
-    // nearest config/java above the current directory. NotFoundError if neither exists.
+    // nearest config/java above the current directory, else the running CodeBreaker's. NotFoundError if none exists.
     static JavaData locate();
 
-    const std::filesystem::path& root() const { return root_; }
+    // A folder on the disk: compilers are given what is in it (base/shipped.hpp unpacks a download's when this is first asked).
+    const std::filesystem::path& root() const;
 
     // A data file or folder shipped with the lane: data.path({"platform", "canonical"}).
     std::filesystem::path path(std::initializer_list<std::string_view> parts) const;
 
 private:
-    std::filesystem::path root_;
+    struct Place;
+    std::shared_ptr<Place> place_;
 };
 
 }  // namespace cb::java

@@ -1,0 +1,66 @@
+// The DLLs of Windows' functions, and the names a program's code asks the linker for.
+#include "symbols/windows_libraries.hpp"
+
+#include <algorithm>
+
+#include "core/error.hpp"
+#include "core/testing.hpp"
+#include "knowledge/header_folders.hpp"
+
+using namespace cb;
+using symbols::windows_libraries::ImportedFunction;
+using symbols::windows_libraries::WindowsLibraries;
+
+CB_TEST("symbols.windows_libraries.arguments_count_as_they_lie_on_the_stack", [] {
+    const WindowsLibraries all = WindowsLibraries::parse(
+        "S\tPOINT\t8\t4\t0\t4\t-\tx\tLONG\t4\t4\t-\ty\tLONG\n"
+        "P\tLPPOINT\tPOINT\n"
+        "F\tInside\tBOOL\tstdcall\tWINAPI\twinuser.h\tuser32.dll\t\tLPPOINT\tp\tPOINT\tat\tWORD\tw\n"
+        "F\tFormat\tint\tcdecl\tWINAPIV\twinuser.h\tUSER32.dll\t\tLPSTR\tout\t...\t\n"
+        "F\tNumber\tHRESULT\tstdcall\tWINAPI\toleauto.h\toleaut32.dll\t\tdouble\td\tshort *\tout\n"
+        "F\tPrint\tBOOL\tstdcall\tWINAPI\twinspool.h\twinspool.drv\t\n"
+        "F\tNowhere\tBOOL\tstdcall\tWINAPI\twinuser.h\t\t\n");
+    CB_CHECK_EQ(all.dll_of("USER32.LIB"), "user32.dll");
+    CB_CHECK_EQ(all.dll_of("C:\\LIB\\winspool.lib"), "winspool.drv");
+    CB_CHECK_EQ(all.dll_of("mine.lib"), "");
+    const std::vector<ImportedFunction> user = all.functions("user32.lib");
+    CB_CHECK_EQ(user.size(), 2u);
+    if (user.size() != 2) return;
+    CB_CHECK_EQ(user[0].symbol(), "_Format");
+    CB_CHECK_EQ(user[1].symbol(), "_Inside@16");
+    CB_CHECK_EQ(all.functions("oleaut32.lib").at(0).symbol(), "_Number@12");
+    CB_CHECK_EQ(all.functions("winspool.lib").at(0).symbol(), "_Print@0");
+});
+
+CB_TEST("symbols.windows_libraries.of_the_list_we_carry", [] {
+    const WindowsLibraries all = WindowsLibraries::read(knowledge::HeaderFolders::shipped(testing::data_path("..").lexically_normal()));
+    const auto has = [&](const char* library, const char* symbol) {
+        const std::vector<ImportedFunction> f = all.functions(library);
+        return std::ranges::any_of(f, [&](const ImportedFunction& one) { return one.symbol() == symbol; });
+    };
+    CB_CHECK(has("kernel32.lib", "_CreateFileA@28"));
+    CB_CHECK(has("kernel32.lib", "_GetVersion@0"));
+    CB_CHECK(has("user32.lib", "_PtInRect@12"));
+    CB_CHECK(has("user32.lib", "_wsprintfA"));
+    CB_CHECK(has("gdi32.lib", "_TextOutA@20"));
+    CB_CHECK(has("oleaut32.lib", "_VarR8FromI4@8"));
+    CB_CHECK(has("winspool.lib", "_OpenPrinterA@12"));
+});
+
+CB_TEST("symbols.windows_libraries.in_16_bits_a_function_has_a_number", [] {
+    const WindowsLibraries some = WindowsLibraries::parse("",
+        "F\tGetVersion\tDWORD\tstdcall\tWINAPI\twindows.h\tKERNEL.3\t\n"
+        "F\twsprintf\tint\tcdecl\tCDECL\twindows.h\tUSER.420\t\tLPSTR\tout\t...\t\n"
+        "F\tFindText\tHWND\tstdcall\tWINAPI\tcommdlg.h\tCOMMDLG.11\t\tLPFINDREPLACE\tf\n"
+        "X\t__AHSHIFT\tKERNEL.113\n");
+    using symbols::windows_libraries::NumberedFunction;
+    const std::vector<NumberedFunction> expected = {{"GETVERSION", "KERNEL", 3}, {"__AHSHIFT", "KERNEL", 113}, {"_wsprintf", "USER", 420}};
+    CB_CHECK(some.functions16("LIBW.LIB") == expected);
+    CB_CHECK_EQ(some.functions16("commdlg").size(), 1u);
+    CB_CHECK(some.functions16("mine.lib").empty());
+    CB_CHECK_THROWS_AS(FormatError, WindowsLibraries::parse("", "X\tName\tKERNEL\n"));
+
+    const std::vector<NumberedFunction> all = WindowsLibraries::read(knowledge::HeaderFolders::shipped(testing::data_path("..").lexically_normal())).functions16("libw.lib");
+    for (const NumberedFunction& wanted : {NumberedFunction{"INITTASK", "KERNEL", 91}, {"MESSAGEBOX", "USER", 1}, {"TEXTOUT", "GDI", 33}, {"_wsprintf", "USER", 420}})
+        CB_CHECK(std::ranges::count(all, wanted) == 1);
+});

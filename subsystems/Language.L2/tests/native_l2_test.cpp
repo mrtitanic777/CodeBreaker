@@ -8,6 +8,7 @@
 #include "l2/backends/cpp17_tree/native.hpp"
 #include "l2/native_l2.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +16,7 @@
 #include <iostream>
 #include <nlohmann/json.hpp>
 
+#include "core/arena.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -111,6 +113,30 @@ CB_TEST("translate.native_l2.a_line_of_cpp_before_1998", [] {
     CB_CHECK_EQ(before_1998("class A : public ::B { void f() override; };"), std::string("class A : public B { void f(); };"));
     CB_CHECK_EQ(before_1998("p->::B::f(); A::g();"), std::string("p->B::f(); A::g();"));
     CB_CHECK_EQ(before_1998("s = \"std::nullptr true\"; c = '\\''; // true, std::int32_t"), std::string("s = \"std::nullptr true\"; c = '\\''; // true, std::int32_t"));
+});
+
+// CRTDLL of Windows NT 4 has expressions a hundred deep: written on a thread's own 1 MB of stack, they ended the program.
+CB_TEST("translate.native_l2.an_expression_nested_deep_is_written_as_cpp", [] {
+    namespace ir = cb::translate::ir;
+    cb::Arena arena;
+    const ir::TypeP number = ir::i32_type();
+    const ir::SymP x = ir::make_sym(ir::SymKind::Param, "x", std::nullopt, false, number);
+    constexpr int kDeep = 3000;
+    ir::Node* e = ir::make(arena, ir::Name{.sym = x}, number);
+    for (int i = 0; i < kDeep; ++i) e = ir::make(arena, ir::Binary{.op = "-", .left = ir::make(arena, ir::Name{.sym = x}, number), .right = e}, number);
+    ir::MethodDecl f;
+    f.sym = ir::make_sym(ir::SymKind::Function, "f", std::nullopt, false, number);
+    f.name = "f";
+    f.kind = "function";
+    f.ret = number;
+    f.params = {ir::make(arena, ir::Param{.sym = x, .type = number})};
+    f.body = ir::make(arena, ir::Block{.stmts = {ir::make(arena, ir::Return{.expr = e})}});
+    ir::Unit unit;
+    unit.lang = "cpp";
+    unit.types = {ir::make(arena, std::move(f))};
+    ir::Node* units[] = {ir::make(arena, std::move(unit))};
+    const std::string text = cb::translate::cpp17tree::native::write(units).text;
+    CB_CHECK(std::ranges::count(text, '-') >= kDeep);
 });
 
 CB_TEST("translate.native_l2.brackets_and_conditions", [] {
@@ -245,6 +271,23 @@ CB_TEST("translate.native_l2.a_signed_number_read_by_place_stays_signed", [] {
     };
     CB_CHECK(compared(Json{{"kind", "class"}, {"name", "xunknown2"}}).find("*(uint2 *)((char *)&") != std::string::npos);   // (WINFILE's 8:093A)
     CB_CHECK(compared(Json{{"kind", "i16"}}).find("*(int2 *)((char *)&") != std::string::npos);
+});
+
+// A pointer's own segment with a place worked out from it, cast to a word: the pointer that far on. NETDI's 17:06CE lost the segment, and DS took its place.
+CB_TEST("translate.native_l2.a_place_past_a_far_pointer_keeps_its_segment", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json byte = Json{{"kind", "class"}, {"name", "xunknown1"}}, word = Json{{"kind", "i16"}};
+    const Json a3 = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "a3"}}}, {"type", ptr(byte, "far")}};
+    const Json segment = Json{{"node", "Select"}, {"obj", a3}, {"sym", Json{{"kind", "field"}, {"name", "_2_2_"}}}, {"type", word}};
+    Json sum = binary("+", Json{{"node", "Cast"}, {"type", ptr(byte, "far")}, {"x", a3}}, lit(8));
+    sum["type"] = ptr(byte, "far");
+    const Json place = Json{{"node", "Call"}, {"type", ptr(Json{{"kind", "void"}}, "far")}, {"target", name("MK_FP")},
+                            {"args", Json::array({segment, Json{{"node", "Cast"}, {"type", word}, {"x", Json{{"node", "Paren"}, {"x", sum}}}}})}};
+    const Json call = Json{{"node", "Call"}, {"target", name("SETUPX_381")}, {"args", Json::array({place})}};
+    const std::string text = win16_text(lib, Json::array({Json{{"node", "ExprStmt"}, {"expr", call}}}), {{"a3", ptr(byte, "far")}});
+    CB_CHECK(text.find("a3 + 8") != std::string::npos);
+    CB_CHECK(text.find("(int2)") == std::string::npos);
 });
 
 CB_TEST("translate.native_l2.a_step_from_a_global_pointer_is_counted_in_what_it_points_at", [] {
@@ -440,6 +483,79 @@ CB_TEST("translate.native_l2.module_entries", [] {
     // a fragment as the C of its module holds it
     CB_CHECK_EQ(lib->fragment(parse(R"({"node":"MachineFragment","name":"g","syntax":"masm","asm":"mov ax, 1"})")),
                 std::string("/* g: kept as its instructions --  */\n"));
+});
+
+// A far address kept in four bytes, stored through with nothing to say what it points to: as wide as what is stored (COMMCTRL's 6:2404 keeps a new item's parent,
+// and wrote one byte of its four).
+CB_TEST("translate.native_l2.a_store_through_four_bytes_is_as_wide_as_what_is_stored", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const auto stored = [&](const std::string& type) {
+        std::string doc = R"({"node":"MethodDecl","name":"f","kind":"function","origin":{"module":"m.dll","segment":1,"offset":0},"mods":["__cdecl16far"],
+          "ret":{"kind":"void"},"params":[],"body":[
+            {"node":"Local","sym":{"kind":"local","name":"xStack_a"},"type":{"kind":"class","name":"xunknown4"}},
+            {"node":"Local","sym":{"kind":"local","name":"xStack_e"},"type":TYPE},
+            {"node":"ExprStmt","expr":{"node":"Assign","op":"","target":{"node":"Name","sym":{"kind":"local","name":"xStack_a"},"type":{"kind":"class","name":"xunknown4"}},
+              "value":{"node":"Call","target":{"node":"Name","sym":{"kind":"function","name":"g"}},"args":[]}}},
+            {"node":"ExprStmt","expr":{"node":"Assign","op":"","target":{"node":"Unary","op":"*","x":{"node":"Name","sym":{"kind":"local","name":"xStack_a"},
+              "type":{"kind":"class","name":"xunknown4"}}},"value":{"node":"Name","sym":{"kind":"local","name":"xStack_e"},"type":TYPE}}}]})";
+        for (std::size_t at = 0; (at = doc.find("TYPE", at)) != std::string::npos;) doc.replace(at, 4, type);
+        cb::translate::ctree::Given given;
+        given.lane = cb::translate::ctree::Lane::win16;
+        given.selector = 0x1018;
+        return lib->function(parse(doc.c_str()), moved_all(), given, nullptr);
+    };
+    const auto told = [](const std::string& text, std::string_view what) { return text.find(what) != std::string::npos ? std::string() : text; };
+    CB_CHECK_EQ(told(stored(R"({"kind":"i32"})"), "int4 __far *"), std::string());
+    CB_CHECK_EQ(told(stored(R"({"kind":"i16"})"), "int2 __far *"), std::string());
+    CB_CHECK_EQ(told(stored(R"({"kind":"class","name":"xunknown1"})"), "xunknown1 __far *"), std::string());
+});
+
+// A place in a 16-bit function's frame, given with SS after it: the compiler makes the address of a local a far one, and a callee without a prototype got three
+// words (NETDI's 23:0000).
+CB_TEST("translate.native_l2.a_locals_address_with_its_segment_after_it_is_one_word", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json fn = parse(R"({"node":"MethodDecl","name":"f","kind":"function","origin":{"module":"m.dll","segment":1,"offset":0},"mods":["__cdecl16far"],
+      "ret":{"kind":"void"},"params":[],"body":[
+        {"node":"Local","sym":{"kind":"local","name":"axStack_12"},"type":{"kind":"array","count":16,"elem":{"kind":"class","name":"xunknown1"}}},
+        {"node":"Local","sym":{"kind":"local","name":"iStack_4"},"type":{"kind":"i16"}},
+        {"node":"Local","sym":{"kind":"local","name":"unaff_SS"},"type":{"kind":"class","name":"xunknown2"}},
+        {"node":"ExprStmt","expr":{"node":"Call","target":{"node":"Name","sym":{"kind":"function","name":"g"}},"args":[
+          {"node":"Name","sym":{"kind":"local","name":"axStack_12"},"type":{"kind":"ptr","space":"near","to":{"kind":"class","name":"xunknown1"}}},
+          {"node":"Name","sym":{"kind":"local","name":"unaff_SS"}}]}},
+        {"node":"ExprStmt","expr":{"node":"Call","target":{"node":"Name","sym":{"kind":"function","name":"g"}},"args":[
+          {"node":"Unary","op":"&","x":{"node":"Name","sym":{"kind":"local","name":"iStack_4"},"type":{"kind":"i16"}}},
+          {"node":"Lit","value":3}]}},
+        {"node":"ExprStmt","expr":{"node":"Call","target":{"node":"Name","sym":{"kind":"function","name":"g"}},"args":[
+          {"node":"Unary","op":"&","x":{"node":"Name","sym":{"kind":"local","name":"iStack_4"},"type":{"kind":"i16"}}},
+          {"node":"Name","sym":{"kind":"local","name":"unaff_SS"}}]}}]})");
+    cb::translate::ctree::Given given;
+    given.lane = cb::translate::ctree::Lane::win16;
+    given.selector = 0x1018;
+    const std::string text = lib->function(fn, moved_all(), given, nullptr);
+    const auto has = [&](std::string_view what) { return text.find(what) != std::string::npos; };
+    CB_CHECK_EQ(has("g((int2)axStack_12,unaff_SS)") && has("g((int2)&(*(int2 *)") && has("  g(&(*(int2 *)") ? std::string() : text, std::string());
+});
+
+// An offset compared with a place's, its segment compared beside it: a near pointer is made a far one of DS, and the two were never the same (NetMeeting's MNMFT).
+CB_TEST("translate.native_l2.the_offset_of_a_far_place_is_compared_as_a_number", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json fn = parse(R"({"node":"MethodDecl","name":"f","kind":"function","origin":{"module":"m.dll","segment":1,"offset":0},"mods":["__cdecl16far"],
+      "ret":{"kind":"void"},
+      "params":[{"node":"Param","sym":{"kind":"param","name":"p"},"type":{"kind":"ptr","space":"far","to":{"kind":"class","name":"S"}}}],"body":[
+        {"node":"Local","sym":{"kind":"local","name":"puVar3"},"type":{"kind":"ptr","space":"near","to":{"kind":"u16"}}},
+        {"node":"If","cond":{"node":"Binary","op":"==","left":{"node":"Name","sym":{"kind":"local","name":"puVar3"},"type":{"kind":"ptr","space":"near","to":{"kind":"u16"}}},
+          "right":{"node":"Unary","op":"&","type":{"kind":"ptr","space":"far","to":{"kind":"u16"}},"x":{"node":"Select","type":{"kind":"u16"},"sym":{"kind":"field","name":"f_48"},
+            "obj":{"node":"Unary","op":"*","type":{"kind":"class","name":"S"},"x":{"node":"Cast","type":{"kind":"ptr","space":"far","to":{"kind":"class","name":"S"}},
+              "x":{"node":"Name","sym":{"kind":"param","name":"p"},"type":{"kind":"ptr","space":"far","to":{"kind":"class","name":"S"}}}}}}}},
+          "then":[{"node":"Return","expr":{"node":"Lit","value":1}}]}]})");
+    cb::translate::ctree::Given given;
+    given.lane = cb::translate::ctree::Lane::win16;
+    given.selector = 0x1018;
+    const std::string text = lib->function(fn, moved_all(), given, nullptr);
+    CB_CHECK_EQ(text.find("((uint2)puVar3 == (uint2)&((S __far *)p)->f_48)") != std::string::npos ? std::string() : text, std::string());
 });
 
 // The schema and the typed tree agree on what a lowered bytecode states: documents the writer makes validate, and the schema refuses what

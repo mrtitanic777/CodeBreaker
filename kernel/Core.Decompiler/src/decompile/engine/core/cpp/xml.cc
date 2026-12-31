@@ -89,6 +89,7 @@
 
 
 #include "decompile/engine/core/cpp/xml.hh"
+#include "decompile/engine/core/cpp/specfile.hh"
 // CharData mode   look for '<' '&' or "]]>"
 // Name mode       look for non-name char
 // CData mode      looking for "]]>"
@@ -2452,12 +2453,10 @@ Document *DocumentStorage::parseDocument(istream &s)
 Document *DocumentStorage::openDocument(const string &filename)
 
 {
-  ifstream s(filename.c_str());
+  SpecFile s(filename);
   if (!s)
     throw DecoderError("Unable to open xml document "+filename);
-  Document *res = parseDocument(s);
-  s.close();
-  return res;
+  return parseDocument(s);
 }
 
 void DocumentStorage::registerTag(const Element *el)

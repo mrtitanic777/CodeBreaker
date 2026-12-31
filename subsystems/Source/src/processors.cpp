@@ -80,8 +80,8 @@ Image x86_image(unsigned bits, bool masm, std::string_view source, const std::fi
     r.read = [folder](const std::string& name) -> std::optional<Bytes> {
         std::filesystem::path p = folder / std::filesystem::path(name).relative_path();
         std::error_code ec;
-        if (!std::filesystem::is_regular_file(p, ec)) p = folder / std::filesystem::path(name).filename();
-        if (!std::filesystem::is_regular_file(p, ec)) return std::nullopt;
+        if (!fs::is_file(p)) p = folder / std::filesystem::path(name).filename();
+        if (!fs::is_file(p)) return std::nullopt;
         return cb::fs::read_file(p);
     };
     build::x86asm::Result out = build::x86asm::assemble(r);

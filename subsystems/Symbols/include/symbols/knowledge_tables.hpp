@@ -43,8 +43,9 @@ std::shared_ptr<const runtime_library::SignatureTable> signature_table_for_one(k
 std::optional<runtime_library::Identified> signature_match(knowledge::Knowledge& kb, std::string_view platform, ByteView code);
 
 // ---- what the argument-size readers remember ------------------------------------------------------------------
-// The headers' sizes and what scans of exports found, as the base keeps them.
-std::unique_ptr<api_arguments::Win32Memory> win32_memory(knowledge::Knowledge& kb);
+// The headers' sizes and what scans of exports found, as the base keeps them; `scope` as win16_memory's: Windows 95's NTDLL has a
+// RtlAllocateHeap that takes 8 bytes, and every program of Windows NT 4, whose own takes 12, was written with it.
+std::unique_ptr<api_arguments::Win32Memory> win32_memory(knowledge::Knowledge& kb, std::string_view scope = {});
 // The sizes found for 16-bit exports; `scope` is the product and way of reading the sizes belong to (their keys start
 // with it, so another product's sizes are never taken for these).
 std::unique_ptr<api_arguments::Win16Memory> win16_memory(knowledge::Knowledge& kb, std::string_view scope = {});

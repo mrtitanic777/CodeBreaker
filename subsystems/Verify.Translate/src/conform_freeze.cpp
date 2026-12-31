@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/arena.hpp"
+#include "base/shipped.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
@@ -54,8 +55,8 @@ Frozen cfz_java(Shared& shared, Arena& arena, const Case& c, const stdfs::path& 
     fs::make_dirs(src);
     fs::write_file(src / (c.name + ".java"), fs::read_file(c.source));
     const stdfs::path checkout = shared.environment.config.checkout_root();
-    const java::frontend::DumpTools tools{*java, javac, checkout / "config" / "translate" / "frontends" / "java" / "TreeDump.java",
-                                          shared.environment.config.state(), {}, checkout / "config" / "translate" / "frontends" / "java" / "library"};
+    const java::frontend::DumpTools tools{*java, javac, shipped::on_disk(checkout / "config" / "translate" / "frontends" / "java" / "TreeDump.java"),
+                                          shared.environment.config.state(), {}, shipped::on_disk(checkout / "config" / "translate" / "frontends" / "java" / "library")};
     Frozen f;
     f.units = java::frontend::lower_program(arena, src, tools);
     f.original = java_judge::java(java_judge::Jdk{javac, *java}, src, c.main, work / "run");
@@ -66,7 +67,7 @@ Frozen cfz_csharp(Shared& shared, Arena& arena, const Case& c, const stdfs::path
     const auto sdk = dotnet::Sdk::find();
     if (!sdk || !sdk->available()) throw Error("freezing a C# program needs the .NET SDK");
     const stdfs::path checkout = shared.environment.config.checkout_root();
-    const frontends::csharp::Frontend frontend(*sdk, checkout / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs", shared.environment.config.state());
+    const frontends::csharp::Frontend frontend(*sdk, shipped::on_disk(checkout / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs"), shared.environment.config.state());
     const frontends::csharp::Program program = frontend.lower(arena, {c.source}, work / "front");
     Frozen f;
     f.units = program.units;

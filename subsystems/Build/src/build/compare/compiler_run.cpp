@@ -982,7 +982,12 @@ std::optional<Address> in_map(std::string_view map, std::string_view name) {
 
 // The routines of Microsoft C's library for floating point without an 8087 (/FPa), and those that work on its stack: here the processor's own 8087 does it.
 // What a routine works with is at DS:BX ("f") or at ES:BX ("e").
-std::string float_routines(const std::set<std::string>& wanted) {
+struct FloatRoutine {
+    std::string name;   // as the linker sees it
+    std::string body;   // what it does, a line each; it may use the word at BP-2
+    bool is_far() const { return name[3] == 'F'; }
+};
+std::vector<FloatRoutine> float_routines(const std::set<std::string>& wanted) {
     static const std::map<std::string_view, std::string_view> kFromMemory = {
         {"lds", "fld dword"}, {"ldd", "fld qword"}, {"ldt", "fld tbyte"}, {"ldw", "fild word"}, {"ldl", "fild dword"}, {"ldq", "fild qword"},
         {"sts", "fst dword"}, {"std", "fst qword"}, {"stsp", "fstp dword"}, {"stdp", "fstp qword"}, {"sttp", "fstp tbyte"},
@@ -994,7 +999,7 @@ std::string float_routines(const std::set<std::string>& wanted) {
         {"CIsqrt", "fsqrt"}, {"CIsin", "fsin"}, {"CIcos", "fcos"}, {"CItan", "fptan\n        fstp st(0)"}, {"CIatan", "fld1\n        fpatan"}, {"CIatan2", "fpatan"},
         {"CIlog", "fldln2\n        fxch st(1)\n        fyl2x"}, {"CIlog10", "fldlg2\n        fxch st(1)\n        fyl2x"},
         {"CIfmod", "fxch st(1)\n    again:\n        fprem\n        fstsw [bp-2]\n        fwait\n        mov ax, [bp-2]\n        sahf\n        jp again\n        fstp st(1)"}};
-    std::string out;
+    std::vector<FloatRoutine> out;
     for (const std::string& name : wanted) {
         if (!name.starts_with("__aN") && !name.starts_with("__aF")) continue;
         const std::string_view what = std::string_view(name).substr(4);
@@ -1003,10 +1008,39 @@ std::string float_routines(const std::set<std::string>& wanted) {
         else if (const auto from = kFromMemory.find(what.substr(1)); (what[0] == 'f' || what[0] == 'e') && from != kFromMemory.end())
             body = std::format("{} ptr {}[bx]\n        fwait", from->second, what[0] == 'e' ? "es:" : "");
         else continue;
-        out += std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n        push bp\n        mov bp, sp\n        sub sp, 2\n        {}\n        mov sp, bp\n        pop bp\n        {}\n    }}\n}}\n", name[3] == 'F' ? "_far" : "_near",
-                           std::string_view(name).substr(1), body, name[3] == 'F' ? "retf" : "ret");
+        out.push_back({name, std::move(body)});
     }
     return out;
+}
+
+std::string in_c(const std::vector<FloatRoutine>& routines) {
+    std::string out;
+    for (const FloatRoutine& r : routines)
+        out += std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n        push bp\n        mov bp, sp\n        sub sp, 2\n        {}\n        mov sp, bp\n        pop bp\n        {}\n    }}\n}}\n", r.is_far() ? "_far" : "_near",
+                           std::string_view(r.name).substr(1), r.body, r.is_far() ? "retf" : "ret");
+    return out;
+}
+
+// The same for our assembler, which writes the 8087's registers, 10 bytes, a segment and a label of the routine's own in another way.
+std::string in_assembly(const std::vector<FloatRoutine>& routines, std::string_view segment) {
+    std::string out = std::format("segment {} align=2 class=CODE use16\n", segment);
+    for (const FloatRoutine& r : routines) {
+        std::string body = r.body;
+        for (const auto& [from, to] : {std::pair{"st(1), st", "st1, st0"}, {"st(1)", "st1"}, {"st(0)", "st0"}, {" ptr es:[bx]", " [es:bx]"}, {" ptr [bx]", " [bx]"}, {"tbyte", "tword"}, {"again", ".again"}})
+            body = text::replace_all(body, from, to);
+        out += std::format("global {0}\n{0}:\n        push bp\n        mov bp, sp\n        sub sp, 2\n        {1}\n        mov sp, bp\n        pop bp\n        {2}\n", r.name, body, r.is_far() ? "retf" : "ret");
+    }
+    return out;
+}
+
+Bytes assembled(std::string_view what, const std::string& source) {
+    x86asm::Request request;
+    request.cwd = "C:/library";
+    request.args = {"-f", "obj", "-w-all", "-o", "made.obj", "made.asm"};
+    request.files["C:/library/made.asm"] = Bytes(source.begin(), source.end());
+    x86asm::Result made = x86asm::assemble(request);
+    if (made.exit != 0 || made.files.size() != 1) throw Error(std::format("{}: {}", what, made.messages));
+    return std::move(made.files.begin()->second);
 }
 
 // _fmemcpy and _fmemset of its library: without optimization Microsoft C calls them for a record that is copied or cleared.
@@ -1018,6 +1052,15 @@ std::string memory_routines(const std::set<std::string>& wanted) {
     if (wanted.contains("_memcpy")) out += "void * _cdecl memcpy(void *d, const void *s, unsigned n) { char *t = d; const char *f = s; while (n--) *t++ = *f++; return d; }\n";
     if (wanted.contains("_memset")) out += "void * _cdecl memset(void *d, int c, unsigned n) { char *t = d; while (n--) *t++ = (char)c; return d; }\n";
     if (wanted.contains("_strcpy")) out += "char * _cdecl strcpy(char *d, const char *s) { char *t = d; while ((*t++ = *s++) != 0) ; return d; }\n";
+    return out;
+}
+
+// How our own front end compiles these: in the program's memory model and not optimized.
+std::vector<std::string> own_arguments_for_memory_routines(std::string_view switches, const std::string& source, const std::string& object) {
+    std::vector<std::string> out{"/c", "/Zl", "/Fo" + object, source};
+    for (const std::string_view word : text::split_ws(switches))
+        if (!word.starts_with("/O") && !word.starts_with("/G")) out.emplace_back(word);
+    out.insert(out.end(), {"/Od", "/Gs"});
     return out;
 }
 
@@ -1067,13 +1110,7 @@ Bytes room_from_the_stack(bool far_code) {
     source += "    pop ax\n    inc ax\n    and al, 0FEh\n    mov bx, sp\n    sub bx, ax\n    xchg bx, sp\n    mov ax, sp\n";
     for (int i = 14; i >= 0; i -= 2) source += std::format("    push word [ss:bx+{}]\n", i);
     source += far_code ? "    mov bx, dx\n    mov dx, ss\n    push ax\n    push bx\n    push cx\n    retf\n" : "    mov dx, ss\n    push ax\n    push cx\n    ret\n";
-    x86asm::Request request;
-    request.cwd = "C:/library";
-    request.args = {"-f", "obj", "-w-all", "-o", "room.obj", "room.asm"};
-    request.files["C:/library/room.asm"] = Bytes(source.begin(), source.end());
-    x86asm::Result made = x86asm::assemble(request);
-    if (made.exit != 0 || made.files.size() != 1) throw Error("the routine for room from the stack: " + made.messages);
-    return std::move(made.files.begin()->second);
+    return assembled("the routine for room from the stack", source);
 }
 
 // Microsoft's library for the memory model of the switches.
@@ -1119,15 +1156,27 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     const Bytes object = fs::read_file(folder / "r.obj");
     std::set<std::string> missing = long_routines_missing({&object, 1});
     const auto outside = formats::omf::names_of(object).second;
-    const std::string others = float_routines(outside) + memory_routines(outside);
+    const std::vector<FloatRoutine> floats = float_routines(outside);
+    const std::string memory = memory_routines(outside);
     const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
     if (maker == MadeBy::OwnFront && !missing.empty()) {   // (as module builds do with it: by our assembler)
         fs::write_file(folder / "assembled.obj", long_routines_object(missing, far_code, far_code ? "longs_TEXT" : "_TEXT", "CODE"));
         link.insert(link.end(), {"file", "assembled.obj"});
         missing.clear();
     }
-    if (!missing.empty() || !others.empty()) {
-        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + others);
+    if (maker == MadeBy::OwnFront) {
+        if (!floats.empty()) {
+            fs::write_file(folder / "floats.obj", assembled("the routines for floating point", in_assembly(floats, far_code ? "floats_TEXT" : "_TEXT")));
+            link.insert(link.end(), {"file", "floats.obj"});
+        }
+        if (!memory.empty()) {
+            fs::write_text(folder / "memory.c", memory);
+            const tools::Run made = tools::compile_c(tools::Bits::Sixteen, own_arguments_for_memory_routines(switches, "memory.c", "memory.obj"), folder);
+            if (made.exit_code != 0) return {{}, "its routines are not compiled: " + made.out + made.err};
+            link.insert(link.end(), {"file", "memory.obj"});
+        }
+    } else if (!missing.empty() || !floats.empty() || !memory.empty()) {
+        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + in_c(floats) + memory);
         args.back() = "longs.c";
         std::ranges::replace(args, std::string("-fpc"), std::string("-fpi87"));   // (they are the 8087's own instructions, and some are the 80387's)
         std::erase_if(args, [](const std::string& a) { return a.starts_with("-o"); });   // (each of its lines does one thing only)

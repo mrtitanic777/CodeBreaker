@@ -77,6 +77,10 @@ CB_TEST("front_call_rules.code_is_done_in_the_place_of_a_call", [] {
     const Made lines = made_of("unsigned g(unsigned);\n#pragma aux g = \"not ax\" \"neg ax\" parm [ax] value [ax] modify exact [ax];\nunsigned f(unsigned p) { return g(p); }\n");
     CB_CHECK_EQ(lines.said, std::string("a.c\n"));
     CB_CHECK(lines.has({0xF7, 0xD0, 0xF7, 0xD8}));
+    // (a sum without operands takes one off the stack, as with Open Watcom in 16 and in 32 bits; in _asm it is 1.52c's, which does not)
+    const Made sums = made_of("void s(void);\n#pragma aux s = \"fadd\" \"FDIVR\";\nvoid f(void) { s(); }\n");
+    CB_CHECK_EQ(sums.said, std::string("a.c\n"));
+    CB_CHECK(sums.has({0xDE, 0xC1}) && sums.has({0xDE, 0xF1}));
 });
 
 CB_TEST("front_call_rules.a_name_has_its_pattern", [] {

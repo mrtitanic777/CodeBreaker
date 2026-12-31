@@ -1,6 +1,6 @@
 // The types of C and C++ with Microsoft's additions. Each type is there once (TypeTable), so two that are the same have one address; a typedef's name is
-// no type of its own. In C++ a type may be there again, as a function's parameters in it are written: `int (*)(int* const)` is the type `int (*)(int*)`, but the
-// linker's names tell them apart. Both lead to one `itself`, so ask are_same, or compare QualifiedTypes.
+// no type of its own. In C++ a type may be there again, as a function's parameters in it are written: `int (*)(int* const)` beside `int (*)(int*)`. What is declared again
+// may write them otherwise, so both lead to one `itself`: are_same, and == of QualifiedTypes. As values they are two types, which are_written_the_same tells apart.
 #pragma once
 
 #include <cstdint>
@@ -140,6 +140,12 @@ struct ArrayType : Type {
 
 struct CallRules;       // (call_rules.hpp)
 
+struct FunctionType;
+
+// Whether the parameters of functions have the same const and volatile of their own, everywhere in two types that are else alike.
+bool are_written_the_same(const Type* a, const Type* b);
+bool take_the_same(const FunctionType& a, const FunctionType& b);
+
 struct FunctionType : Type {
     QualifiedType result;
     std::vector<QualifiedType> parameters;  // as the function sees them: an array is a pointer by now
@@ -153,6 +159,8 @@ struct FunctionType : Type {
     bool throws_listed = false;             // `throw(...)` stands after it
     std::vector<QualifiedType> throws;
     bool record_as_in_c = false;            // C++, 16 bits: declared in extern "C", and what it gives back is a class: given back as C does
+    std::uint8_t last_on_stack = 0;         // 16 bits, a _fastcall member function: its last arguments (`this`, and before it a place for the result) are
+                                            // on the stack, and BX is for none of the others
     const CallRules* rules = nullptr;       // #pragma aux with a type's name
     FunctionType() : Type(TypeKind::Function) {}
     static bool is(TypeKind k) { return k == TypeKind::Function; }

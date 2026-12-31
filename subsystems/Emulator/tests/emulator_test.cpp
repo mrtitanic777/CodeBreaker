@@ -53,7 +53,7 @@ constexpr std::uint32_t kSleepSlot = kBase + 0x2050;       // the import address
 constexpr std::uint32_t kAdd = 0x00, kSleepy = 0x20, kLoop = 0x50, kInvalid = 0x70, kClobber = 0x90, kReadMem = 0xB0, kCaller = 0x100,
                         kGiven = 0x120, kReadScratch = 0x140, kNowhere = 0x160, kWritten = 0x180, kLate = 0x1C0, kLeft = 0xC8, kRemovedLater = 0x1E0, kPopped = 0x1F4, kBackward = 0x170, kPassedOn = 0xBC,
                         kRoom = 0xD4, kGivenBehindRoom = 0xEB, kPoppedAtOnce = 0x10B,
-                        kLosesSaved = 0x14B, kRemovesTwice = 0x78, kReturnsWrong = 0x98;
+                        kLosesSaved = 0x14B, kRemovesTwice = 0x78, kReturnsWrong = 0x98, kReadsFilled = 0x58;
 
 // The code section of the main module.
 Bytes emu_main_text() {
@@ -68,6 +68,8 @@ Bytes emu_main_text() {
                0x40, 0x40, 0x40,                                                     // inc eax x3
                0x5D, 0xC2, 0x04, 0x00});                                             // pop ebp ; ret 4
     emu_place(t, kLoop, {0x55, 0x8B, 0xEC, 0xEB, 0xFE});                             // for (;;);
+    // ... / sub esp,8 / lea eax,[ebp-8] / push eax / call [Sleep slot] / mov eax,[ebp-4] / leave / ret: the second dword of what it had filled
+    emu_place(t, kReadsFilled, {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x8D, 0x45, 0xF8, 0x50, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8B, 0x45, 0xFC, 0xC9, 0xC3});
     emu_place(t, kInvalid, {0x55, 0x8B, 0xEC, 0x0F, 0x0B});                          // ud2
     emu_place(t, kClobber, {0x55, 0x8B, 0xEC, 0x31, 0xDB, 0x5D, 0xC3});              // xor ebx,ebx (a register it must keep)
     emu_place(t, kReadMem, {0x55, 0x8B, 0xEC, 0xA1, 0x00, 0x00, 0x60, 0x00, 0x5D, 0xC3});   // return *(int*)0x600000
@@ -422,6 +424,66 @@ CB_TEST("emulate.emulator.what_a_caller_takes_off_later_is_not_taken_off_twice",
     }
 });
 
+// The same in functions that save registers: those are none of the arguments, whether the beginning of the function is among the 64 bytes looked at or not. A register
+// that was given is an argument.
+CB_TEST("emulate.emulator.registers_saved_before_an_import_are_not_given_to_it", [] {
+    constexpr std::uint32_t kNear = 0x1A0, kFar = 0x40, kGivenRegisters = 0xA0, kGivenAndRoom = 0x120;
+    Bytes code(0x200, 0xCC);
+    for (const auto& [from, to] : {std::pair{kFar, kFar + 55}, std::pair{kGivenRegisters, kGivenRegisters + 0x60}, std::pair{kGivenAndRoom, kGivenAndRoom + 0x60}})
+        std::fill(code.begin() + from, code.begin() + to, std::uint8_t{0x90});
+    // push ebp / mov ebp,esp / push esi, edi / mov esi,1 / mov edi,2 / push 2 / push 1 / call [Sleep slot] / lea eax,[esp+8] / add esp,8 / pop edi, esi, ebp / ret
+    emu_place(code, kNear, {0x55, 0x8B, 0xEC, 0x56, 0x57, 0xBE, 1, 0, 0, 0, 0xBF, 2, 0, 0, 0, 0x6A, 0x02, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8D, 0x44, 0x24, 0x08, 0x83, 0xC4, 0x08, 0x5F, 0x5E, 0x5D, 0xC3});
+    // the same with 40 times nop: the first instruction is 65 bytes before the call's end
+    emu_place(code, kFar, {0x55, 0x8B, 0xEC, 0x56, 0x57, 0xBE, 1, 0, 0, 0, 0xBF, 2, 0, 0, 0});
+    emu_place(code, kFar + 55, {0x6A, 0x02, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8D, 0x44, 0x24, 0x08, 0x83, 0xC4, 0x08, 0x5F, 0x5E, 0x5D, 0xC3});
+    // push ebp / mov ebp,esp / push esi, edi / mov esi,1 / mov edi,2 / nops / push edi, esi / call / pop edi, esi, ebp / ret: both are given, and nobody else removes them
+    emu_place(code, kGivenRegisters, {0x55, 0x8B, 0xEC, 0x56, 0x57, 0xBE, 1, 0, 0, 0, 0xBF, 2, 0, 0, 0});
+    emu_place(code, kGivenRegisters + 0x60, {0x57, 0x56, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x5F, 0x5E, 0x5D, 0xC3});
+    // push ebp / mov ebp,esp / push esi / sub esp,4 / mov esi,1 / nops / push esi / push 1 / call / mov eax,esi / add esp,4 / pop esi, ebp / ret: the 4 are the function's room
+    emu_place(code, kGivenAndRoom, {0x55, 0x8B, 0xEC, 0x56, 0x83, 0xEC, 0x04, 0xBE, 1, 0, 0, 0});
+    emu_place(code, kGivenAndRoom + 0x60, {0x56, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8B, 0xC6, 0x83, 0xC4, 0x04, 0x5E, 0x5D, 0xC3});
+    Modules mods;
+    fs::write_file(mods.main_path, emu_pe(kBase, code, kText, true));
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    o.argc = [](const nt::ImportName&) { return std::optional<std::int64_t>(0); };
+    for (const std::uint32_t function : {kNear, kFar, kGivenRegisters, kGivenAndRoom}) {
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, o);
+        CB_CHECK_EQ(t.func_off, function);
+        CB_CHECK(t.exit == Exit::Returned);
+        CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
+        CB_CHECK(t.saved_regs == kSavedSentinels);
+    }
+});
+
+CB_TEST("emulate.emulator.the_routines_with_their_numbers_on_the_coprocessor", [] {
+    for (const std::string_view name : {"_ftol", "_CIpow", "_CIatan2", "_CIsqrt"}) CB_CHECK(nt::takes_numbers(name));
+    for (const std::string_view name : {"ftol", "_ftol2", "_CItmainthing", "_CI", "_CIpow2", "pow", "Sleep", ""}) CB_CHECK(!nt::takes_numbers(name));
+});
+
+// _ftol has its number on the coprocessor's stack: what was pushed before it is for the next call.
+CB_TEST("emulate.emulator.a_routine_with_its_number_on_the_coprocessor_takes_nothing_off", [] {
+    Bytes code(0x200, 0xCC);
+    // push ebp / mov ebp,esp / push ebx / push 1 / call [the slot] / inc eax / pop ecx, ebx, ebp / ret
+    emu_place(code, 0, {0x55, 0x8B, 0xEC, 0x53, 0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x40, 0x59, 0x5B, 0x5D, 0xC3});
+    Modules mods;
+    Bytes module = emu_pe(kBase, code, kText, true);
+    const char name[] = "_ftol";
+    std::copy(name, name + sizeof name, module.begin() + 0x472);   // (where Sleep was)
+    fs::write_file(mods.main_path, module);
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    for (const std::optional<std::int64_t> known : {std::optional<std::int64_t>(), std::optional<std::int64_t>(0)}) {
+        o.argc = [&](const nt::ImportName&) { return known; };
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{0}}, o);
+        CB_CHECK(t.exit == Exit::Returned);
+        CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
+        CB_CHECK(t.saved_regs == kSavedSentinels);
+    }
+});
+
 // Unicorn resizes a table of its own at most every 100 ms: a jump back past address 0 crashed it when that happened in the middle of one.
 CB_TEST("emulate.emulator.a_jump_back_past_address_0_ends_the_run_whenever_it_comes", [] {
     Modules mods;
@@ -431,6 +493,25 @@ CB_TEST("emulate.emulator.a_jump_back_past_address_0_ends_the_run_whenever_it_co
         CB_CHECK(t.exit == Exit::Faulted);
         CB_CHECK_EQ(t.fault, std::string("Invalid memory fetch (UC_ERR_FETCH_UNMAPPED)"));
         std::this_thread::sleep_for(std::chrono::milliseconds(110));
+    }
+});
+
+// A structure an import fills: values of its own when it has some, else others at each call.
+CB_TEST("emulate.emulator.a_structure_that_an_import_fills", [] {
+    Modules mods;
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    o.argc = emu_argc_of_sleep();
+    static constexpr std::uint32_t kValues[] = {68, 7};
+    for (const bool own : {true, false}) {
+        o.fills = [own](const nt::ImportName&, std::int64_t argument) {
+            return argument == 0 ? nt::Options::Filled{2, own ? std::span<const std::uint32_t>(kValues) : std::span<const std::uint32_t>()} : nt::Options::Filled{};
+        };
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{kReadsFilled}}, o);
+        CB_CHECK_EQ(t.func_off, kReadsFilled);
+        CB_CHECK_EQ(t.exit_text(), "ret");
+        CB_CHECK_EQ(t.ret.value_or(0), own ? 7u : nt::Options::fill_of(0, 1));
     }
 });
 

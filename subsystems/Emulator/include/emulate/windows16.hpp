@@ -264,6 +264,7 @@ struct Setup {
     std::optional<OffsetRange> branches;           // offsets in the function's segment: also log each conditional jump there
     bool late_compares = true;                     // of those also a compare that is the first to touch its place, told once the place is mapped
     std::optional<std::uint16_t> bp;               // BP as the function is entered (else 0): a helper that works in its caller's frame
+    std::optional<std::array<std::uint16_t, 3>> registers;   // AX, DX and BX as the function is entered (else kEntryAx ...): the arguments of one that takes them there
     bool ports = false;                            // `in` and `out` reach the UARTs and interrupt controllers (ports16); else they read 0
     native_shadow::Shadow* shadow = nullptr;       // the path explorer's, kept up beside the run; not owned
     std::uint32_t vary = 0;                        // not 0: each call's answer is one of several by its name, how often it was made and this (varied_answer)

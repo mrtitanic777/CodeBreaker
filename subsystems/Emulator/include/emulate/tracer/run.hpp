@@ -12,6 +12,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "emulate/native_trace.hpp"
 #include "emulate/tracer/cbtrace.h"
 #include "emulate/tracer/decode.hpp"
 #include "emulate/tracer/libs.hpp"
@@ -112,11 +113,12 @@ struct Run {
     std::vector<int64_t> in_order;
     int64_t counted = 0;
     std::function<bool(int64_t hit)> uncounted;
+    std::function<bool(int64_t hit)> on_number_stack;   // (they take nothing off the stack, whatever was pushed)
     std::function<bool(int64_t hit)> counted_by_call;   // (their arguments are counted call by call, by `pad_count`)
     // the dword given back through a pointer to a local, by the call's turn and the argument's number, and its place (none: nothing is)
     std::function<std::pair<uint32_t, int64_t>(int64_t turn, int64_t argument)> gives_back;
     // how many dwords an import fills through a pointer it is given, by its place and the argument's number (native_trace::Options::fills)
-    std::function<int64_t(int64_t hit, int64_t argument)> fills;
+    std::function<native_trace::Options::Filled(int64_t hit, int64_t argument)> fills;
     Shadow *shadow = nullptr;                               // the path explorer's, or none
     std::unordered_map<int64_t, std::vector<int64_t>> answers; // the resolver's answer per import, this run
     bool fast = false, lean = false, reads = false, quiet = false, stop_wild = false, stub = false;

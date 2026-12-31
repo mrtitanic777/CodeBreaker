@@ -2,6 +2,7 @@
 
 #include "input.h"
 #include "log.h"
+#include "mods.h"
 #include "platform/platform.h"
 #include "settings.h"
 
@@ -22,17 +23,20 @@ namespace gpu::host_panel
     {
         using Clock = std::chrono::steady_clock;
 
-        enum Row { kVsyncRow, kUpscalerRow, kBarRow, kFullscreenRow, kRows };
+        enum Row { kVsyncRow, kUpscalerRow, kGenerationRow, kBarRow, kFullscreenRow, kRows };
 
         constexpr uint16_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008, kA = 0x1000, kB = 0x2000;
 
         struct State
         {
             std::mutex mutex;
-            bool open = false, vsync = true, upscaler = false, bar = false, fullscreen = false, hosted = false;
+            bool open = false, vsync = true, upscaler = false, generation = false, bar = false, fullscreen = false, hosted = false;
             bool fullscreenRequest = false;
             int row = 0;
             bool changed = true;
+            bool prompt = false;
+            std::wstring line, previous;     // what is typed
+            std::vector<std::wstring> shown; // the lines above it: commands and their answers
             // Frames since the bar's last figures, and the longest time between two of them.
             uint32_t frames = 0;
             Clock::duration longest{};
@@ -57,6 +61,9 @@ namespace gpu::host_panel
             case kUpscalerRow:
                 s.upscaler = !s.upscaler;
                 return { "upscaler", s.upscaler };
+            case kGenerationRow:
+                s.generation = !s.generation;
+                return { "frame_generation", s.generation };
             case kBarRow:
                 s.bar = !s.bar;
                 return { "fps_bar", s.bar };
@@ -81,9 +88,39 @@ namespace gpu::host_panel
                     return;
                 S().open = open;
                 S().changed = true;
+                if (open)
+                    S().prompt = false;
             }
             input::HoldForHostPanel(open);
             platform::window::Wake();
+        }
+
+        // Caller holds the mutex.
+        constexpr size_t kPromptLines = 6;
+        void Show(State& s, const std::wstring& text)
+        {
+            for (size_t at = 0; at <= text.size();)
+            {
+                const size_t end = std::min(text.find(L'\n', at), text.size());
+                s.shown.push_back(text.substr(at, end - at));
+                at = end + 1;
+            }
+            if (s.shown.size() > kPromptLines)
+                s.shown.erase(s.shown.begin(), s.shown.end() - kPromptLines);
+            s.changed = true;
+        }
+
+        std::string Narrow(const std::wstring& text)
+        {
+            std::string out(size_t(WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr)), 0);
+            WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), int(out.size()), nullptr, nullptr);
+            return out;
+        }
+        std::wstring Widen(const std::string& text)
+        {
+            std::wstring out(size_t(MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0)), 0);
+            MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), out.data(), int(out.size()));
+            return out;
         }
 
         // The drawing surface: a memory bitmap GDI writes text into.
@@ -127,13 +164,14 @@ namespace gpu::host_panel
         };
     }
 
-    void Start(bool vsync, bool upscaler, bool frameRateBar, bool fullscreen, bool hosted)
+    void Start(bool vsync, bool upscaler, bool frameGeneration, bool frameRateBar, bool fullscreen, bool hosted)
     {
         {
             State& s = S();
             std::lock_guard lock(s.mutex);
             s.vsync = vsync;
             s.upscaler = upscaler;
+            s.generation = frameGeneration;
             s.bar = frameRateBar;
             s.fullscreen = fullscreen;
             s.hosted = hosted;
@@ -142,6 +180,75 @@ namespace gpu::host_panel
     }
 
     void Toggle() { SetOpen(!Open()); }
+
+    void TogglePrompt()
+    {
+        bool open;
+        {
+            State& s = S();
+            std::lock_guard lock(s.mutex);
+            open = s.prompt = !s.prompt;
+            s.open = false;
+            s.line.clear();
+            s.changed = true;
+        }
+        input::HoldForHostPanel(open);
+        platform::window::Wake();
+    }
+
+    bool PromptOpen()
+    {
+        std::lock_guard lock(S().mutex);
+        return S().prompt;
+    }
+
+    void PromptPrevious()
+    {
+        {
+            State& s = S();
+            std::lock_guard lock(s.mutex);
+            s.line = s.previous;
+            s.changed = true;
+        }
+        platform::window::Wake();
+    }
+
+    void PromptCharacter(char16_t character)
+    {
+        if (character == 27)
+        {
+            if (PromptOpen())
+                TogglePrompt();
+            return;
+        }
+        std::string run;
+        {
+            State& s = S();
+            std::lock_guard lock(s.mutex);
+            if (character == L'\r' && !s.line.empty())
+            {
+                run = Narrow(s.line);
+                Show(s, L"> " + s.line);
+                s.previous = std::exchange(s.line, {});
+            }
+            else if (character == 8 && !s.line.empty())
+                s.line.pop_back();
+            else if (character >= 32 && s.line.size() < 200)
+                s.line += wchar_t(character);
+            s.changed = true;
+        }
+        if (!run.empty())
+            mods::Submit(run, [](const std::string& answer) {
+                if (answer.empty())
+                    return;
+                {
+                    std::lock_guard lock(S().mutex);
+                    Show(S(), Widen(answer));
+                }
+                platform::window::Wake();
+            });
+        platform::window::Wake();
+    }
 
     void ToggleFrameRateBar()
     {
@@ -201,6 +308,11 @@ namespace gpu::host_panel
     {
         std::lock_guard lock(S().mutex);
         return S().upscaler;
+    }
+    bool FrameGeneration()
+    {
+        std::lock_guard lock(S().mutex);
+        return S().generation;
     }
     bool FrameRateBar()
     {
@@ -273,10 +385,19 @@ namespace gpu::host_panel
         };
         row(kVsyncRow, L"Vsync", s.vsync);
         row(kUpscalerRow, L"Smooth edges when enlarged", s.upscaler);
+        row(kGenerationRow, L"Pictures between frames", s.generation);
         row(kBarRow, L"Frame rate bar (F3)", s.bar);
         if (!s.hosted)
             row(kFullscreenRow, L"Full screen (F11)", s.fullscreen);
-        surface.Text(18, top + 180, L"A / Enter: change     B / Esc: close", kDim, surface.small);
+        surface.Text(18, top + 212, L"A / Enter: change     B / Esc: close", kDim, surface.small);
+
+        const int prompt = int(kBarHeight + kPanelHeight);
+        for (size_t i = 0; i < s.shown.size(); i++)
+            surface.Text(10, prompt + 6 + int(i) * 19, s.shown[i], kDim, surface.small);
+        surface.Fill(0, prompt + int(kPromptHeight) - 28, int(kWidth), 28, RGB(44, 48, 52));
+        // The end of a line too long for it is what is being typed.
+        surface.Text(10, prompt + int(kPromptHeight) - 26, L"> " + (s.line.size() > 40 ? s.line.substr(s.line.size() - 40) : s.line) + L"_",
+                     kText, surface.font);
         GdiFlush();
         std::memcpy(pixels.data(), surface.bits, pixels.size() * sizeof(uint32_t));
         return true;

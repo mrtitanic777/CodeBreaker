@@ -1,10 +1,12 @@
 // The console's other system modules, recompiled (SystemRecomp/<module>, tools/scripts/prepare_module.py), that
 // XexLoadImage can load on request, as the console's loader loads them from flash or the hard drive (CB_RECOMP_XAM:
 // xam.xex loads hud.xex, the Guide, itself). Each is linked in and listed here; its image
-// comes from the user's own converted file (SystemUpdate/converted/<name>).
+// comes from the user's own converted file (SystemUpdate/converted/<name>). And which title this is.
 
 #include "kernel/kernel.h"
+#include "log.h"
 #include "modules.h"
+#include "platform/platform.h"
 #include "settings.h"
 #include "vfs.h"
 
@@ -15,18 +17,15 @@
 #include <span>
 #include <string>
 
-namespace kernel
-{
-    // The build generates the list (linked_modules.cpp; x360.cmake: none for a title).
-    extern const modules::RecompiledModule* const kLinkedSystemModules[];
-    extern const size_t kLinkedSystemModuleCount;
-}
-
 namespace
 {
+    // (constant-initialized: the program sets them before its main)
+    constinit std::span<const modules::RecompiledModule* const> g_systemModules;
+    constinit const modules::RecompiledModule* g_title = nullptr;
+
     std::span<const modules::RecompiledModule* const> LinkedModules()
     {
-        return { kernel::kLinkedSystemModules, kernel::kLinkedSystemModuleCount };
+        return g_systemModules;
     }
 
     std::string Lower(std::string s)
@@ -142,6 +141,31 @@ namespace kernel
             CallGuest(call, entry);
         }
         modules::Unload(*loaded);
+        return true;
+    }
+}
+
+namespace modules
+{
+    bool SetTitle(const RecompiledModule& title, size_t contextSize)
+    {
+        platform::SetProgram(&title);
+        if (contextSize != sizeof(PPCContext))
+            Fatal("{} was built for another version of the Xbox 360 runtime (Xbox360.dll). Build it again.", title.name);
+        g_title = &title;
+        return true;
+    }
+
+    const RecompiledModule& Title()
+    {
+        if (!g_title)
+            Fatal("No title: the program did not call modules::SetTitle (title_start.cpp)");
+        return *g_title;
+    }
+
+    bool SetSystemModules(const RecompiledModule* const* list, size_t count)
+    {
+        g_systemModules = { list, count };
         return true;
     }
 }

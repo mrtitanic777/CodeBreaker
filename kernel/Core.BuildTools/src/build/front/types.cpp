@@ -22,7 +22,7 @@ bool are_one(const std::vector<QualifiedType>& a, const std::vector<QualifiedTyp
 
 bool same(const FunctionType& a, const FunctionType& b) {
     return is_one(a.result, b.result) && are_one(a.parameters, b.parameters) && are_one(a.written, b.written) && a.has_prototype == b.has_prototype && a.variadic == b.variadic && a.convention == b.convention && a.distance == b.distance && a.is_interrupt == b.is_interrupt &&
-           a.of_this == b.of_this && a.throws_listed == b.throws_listed && are_one(a.throws, b.throws) && a.rules == b.rules && a.record_as_in_c == b.record_as_in_c;
+           a.of_this == b.of_this && a.throws_listed == b.throws_listed && are_one(a.throws, b.throws) && a.rules == b.rules && a.record_as_in_c == b.record_as_in_c && a.last_on_stack == b.last_on_stack;
 }
 
 const char* name_of(TypeKind k) {
@@ -221,6 +221,31 @@ TypeTable::QualifiedKey TypeTable::key(QualifiedType t) const {
     std::uint64_t bits = (q.is_const ? 1u : 0u) | (q.is_volatile ? 2u : 0u) | (q.is_unaligned ? 4u : 0u) | static_cast<std::uint64_t>(q.distance) << 3;
     if (q.based != nullptr) bits |= static_cast<std::uint64_t>(based_number_.at(q.based)) << 8;
     return {t.type, bits};
+}
+
+// (an array and a function among the parameters are what they become)
+bool take_the_same(const FunctionType& a, const FunctionType& b) {
+    const auto is_own = [](QualifiedType x, QualifiedType y) {
+        const auto becomes_another = [](QualifiedType t) { return t->kind == TypeKind::Array || t->is_function(); };
+        return becomes_another(x) || becomes_another(y) || (x.qualifiers.is_const == y.qualifiers.is_const && x.qualifiers.is_volatile == y.qualifiers.is_volatile);
+    };
+    return std::ranges::equal(a.written.empty() ? a.parameters : a.written, b.written.empty() ? b.parameters : b.written, is_own) &&
+           std::ranges::equal(a.parameters, b.parameters, [](QualifiedType x, QualifiedType y) { return are_written_the_same(x.type, y.type); });
+}
+
+bool are_written_the_same(const Type* a, const Type* b) {
+    if (a == b || a->kind != b->kind) return true;
+    const auto inside = [&]<class T>(QualifiedType T::* what) {
+        return are_written_the_same((static_cast<const T*>(a)->*what).type, (static_cast<const T*>(b)->*what).type);
+    };
+    switch (a->kind) {
+    case TypeKind::Pointer: return inside(&PointerType::to);
+    case TypeKind::Reference: return inside(&ReferenceType::to);
+    case TypeKind::MemberPointer: return inside(&MemberPointerType::to);
+    case TypeKind::Array: return inside(&ArrayType::element);
+    case TypeKind::Function: return inside(&FunctionType::result) && take_the_same(static_cast<const FunctionType&>(*a), static_cast<const FunctionType&>(*b));
+    default: return true;
+    }
 }
 
 namespace {

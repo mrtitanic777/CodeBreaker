@@ -51,10 +51,11 @@ struct Namer::Impl {
     Services s;
     platforms::DecoderSet decoders;
     std::shared_ptr<pef::CarveCache> carves = s.carves != nullptr ? s.carves : identify::class_carves();
-    std::optional<std::map<std::string, std::vector<std::filesystem::path>>> sym_files;   // by stem in capitals; lookup only
+    std::optional<std::map<std::string, std::vector<std::filesystem::path>>> sym_files;   // (.SYM and .DBG) by stem in capitals; lookup only
     struct Debugged {
         symbols::names::Named names;
         std::map<symbols::names::Address, std::string> files;
+        std::vector<LinkedObject> objects;
     };
     std::map<std::string, Debugged> debugged;   // by absolute path; lookup only
 
@@ -87,7 +88,7 @@ struct Namer::Impl {
     }
 
     // ---- debug symbols ----
-    // The .SYM files of the reference folder by the module they are of (settings "reference", else the folder of that name beside the corpus);
+    // The .SYM and .DBG files of the reference folder by the module they are of (settings "reference", else the folder of that name beside the corpus);
     // the folders of other processors are not looked in. In the order of their paths.
     const std::vector<std::filesystem::path>& sym_files_of(const std::string& stem) {
         if (!sym_files) {
@@ -100,7 +101,7 @@ struct Namer::Impl {
                 if (it->is_directory(ec)) {
                     const std::string upper = text::upper(name);
                     if (upper == "ALPHA" || upper == "MIPS" || upper == "PPC") it.disable_recursion_pending();
-                } else if (text::lower(name).ends_with(".sym")) {
+                } else if (const std::string lower = text::lower(name); lower.ends_with(".sym") || lower.ends_with(".dbg")) {
                     found[text::upper(name.substr(0, name.size() - 4))].push_back(it->path());
                 }
             }
@@ -139,6 +140,21 @@ struct Namer::Impl {
                 if (e.name && !e.name->empty()) pe_exports[plain_upper(*e.name)] = e.rva;
             stem = text::upper(fs::to_text(module.stem()));
             for (const formats::pe::Section& sec : image.sections()) sections.push_back(sec.virtual_address);
+            // a .DBG file says itself which build it is of: it holds that build's link time
+            for (const std::filesystem::path& p : sym_files_of(stem)) {
+                std::error_code ec;
+                if (text::lower(fs::to_text(p.extension())) != ".dbg" || !std::filesystem::is_regular_file(p, ec)) continue;
+                const std::optional<symbols::names::SeparateDebug> found = symbols::names::read_dbg(fs::read_file(p));
+                if (!found || found->timestamp != image.header().timestamp || found->machine != image.header().machine || found->symbols.empty()) continue;
+                const std::string where = fs::to_text(p.filename());
+                for (const auto& [rva, name] : found->symbols) out.names.try_emplace(image_base + rva, symbols::names::NameSource{symbols::demangle::plain(name).name, where});
+                for (const symbols::names::SeparateDebug::Object& object : found->objects) {
+                    LinkedObject placed{object.name, {}};
+                    for (const auto& [rva, size] : object.spans) placed.spans.emplace_back(image_base + rva, size);
+                    out.objects.push_back(std::move(placed));
+                }
+                return out;
+            }
         } else {
             return out;
         }
@@ -164,7 +180,7 @@ struct Namer::Impl {
         }
         for (const std::filesystem::path& p : sym_files_of(stem)) {
             std::error_code ec;
-            if (!std::filesystem::is_regular_file(p, ec)) continue;
+            if (text::lower(fs::to_text(p.extension())) != ".sym" || !std::filesystem::is_regular_file(p, ec)) continue;
             const Bytes file = fs::read_file(p);
             tables.push_back({fs::to_text(p.filename()), symbols::names::read_sym(file).value_or(std::vector<symbols::names::SymSegment>{}), symbols::names::sym_objects(file)});
         }
@@ -447,6 +463,8 @@ Namer::~Namer() = default;
 std::map<symbols::names::Address, std::string> Namer::bodies(const std::filesystem::path& module) { return impl_->bodies(module); }
 const symbols::names::Named& Namer::debug_names(const std::filesystem::path& module) { return impl_->debug(module).names; }
 const std::map<symbols::names::Address, std::string>& Namer::source_files(const std::filesystem::path& module) { return impl_->debug(module).files; }
+const std::vector<LinkedObject>& Namer::linked_objects(const std::filesystem::path& module) { return impl_->debug(module).objects; }
+std::vector<std::filesystem::path> Namer::symbol_files(const std::filesystem::path& module) { return impl_->sym_files_of(text::upper(fs::to_text(module.stem()))); }
 symbols::names::Named Namer::own_names(const std::filesystem::path& module) { return impl_->own(module); }
 symbols::names::Named Namer::powerpc_names(const std::filesystem::path& module) { return impl_->powerpc(module); }
 std::size_t Namer::index(const std::filesystem::path& module, const std::optional<symbols::names::Named>& own) { return impl_->index(module, own); }

@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <cstring>
+#include <set>
 
+#include "build/own_tools.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "symbols/prototypes.hpp"
 #include "usual_build.hpp"
 
 using namespace cb;
@@ -490,14 +493,13 @@ CB_TEST("build.flat_thunk.a_build_without_its_tools_or_sources_fails_with_a_reas
     r = ft::build_period(where, dir.path() / "src");
     CB_CHECK(!r.ok);
     CB_CHECK(r.error.starts_with("no .thk in "));
-    // OpenWatcom that is not built
-    const auto ow = toolchain::watcom::OpenWatcom(dir.path() / "no-watcom");
-    r = ft::build_openwatcom(ow, dir.path() / "src");
+    // a program without a compiler of its own
+    r = ft::build_own({}, dir.path() / "src");
     CB_CHECK(!r.ok);
-    CB_CHECK_EQ(r.error, "OpenWatcom not built");
-    const auto c = ft::compile_openwatcom(ow, dir.path() / "src");
+    CB_CHECK_EQ(r.error, "this program has no compiler of its own");
+    const auto c = ft::compile_own({}, dir.path() / "src");
     CB_CHECK(!c.ok);
-    CB_CHECK_EQ(c.error, "OpenWatcom not built");
+    CB_CHECK_EQ(c.error, "this program has no compiler of its own");
 });
 
 // ---- recover --------------------------------------------------------------------------------------------------------
@@ -571,6 +573,17 @@ CB_TEST("build.flat_thunk.recover_uses_a_sdk_prototype_where_there_is_one", [] {
     CB_CHECK(thk.find("LONG LZCopy16(INT, INT)\n{\n}\n") != std::string::npos);                   // (the .thk keeps the prototype as it is)
 });
 
+CB_TEST("build.flat_thunk.a_com_functions_result_is_written_once", [] {
+    fs::ScopedTempDir out("cbft");
+    std::map<std::string, ft::SdkPrototype> sdk;
+    sdk["LZCopy"] = {"HRESULT", "INT a, INT b", "STDAPI", "OBJBASE.H"};       // (STDAPI: HRESULT STDAPICALLTYPE)
+    sdk["LZClose"] = {"void", "INT hf", "WINOLEAPI", "OLE2.H"};               // (WINOLEAPI_(void))
+    ft::recover(formats_data("lz32.dll"), out.path(), sdk);
+    const std::string c = lf(fs::read_text(out.path() / "lz32.c"));
+    CB_CHECK(c.find("HRESULT WINAPI LZCopy(INT a, INT b) { return 0; }\n") != std::string::npos);
+    CB_CHECK(c.find("void WINAPI LZClose(INT hf) { }\n") != std::string::npos);
+});
+
 // ---- the command ----------------------------------------------------------------------------------------------------
 
 CB_TEST("build.flat_thunk.the_command_classifies_recovers_and_diffs", [] {
@@ -612,8 +625,36 @@ CB_TEST("build.flat_thunk.the_command_classifies_recovers_and_diffs", [] {
     // a build that cannot run exits 1 and says why; a module that is nowhere is an error
     {
         testing::CapturedStd captured;
-        CB_CHECK_EQ(run({fs::to_text(formats_data("lz32.dll")), "--ow-build", fs::to_text(out.path() / "rec")}), kExitFailed);
-        CB_CHECK(captured.out().find("  BUILD FAILED: OpenWatcom not built\n") != std::string::npos);
+        CB_CHECK_EQ(run({fs::to_text(formats_data("lz32.dll")), "--own-build", fs::to_text(out.path() / "rec")}), kExitFailed);
+        CB_CHECK(captured.out().find("  BUILD FAILED: this program has no compiler of its own\n") != std::string::npos);
     }
     CB_CHECK_THROWS_AS(NotFoundError, run({"nosuchmodule"}));
+});
+
+// With what CodeBreaker carries and nothing else: the declarations, the headers and the import libraries from its lists, its compiler and its linker.
+CB_TEST("build.flat_thunk.recovered_source_builds_with_our_own_tools", [] {
+    if (!build::own_tools::available()) return;       // (the build tools are not in this system's kernel)
+    fs::ScopedTempDir out("cbft");
+    const auto folders = symbols::prototypes::HeaderFolders::standard({}, testing::data_path("..").lexically_normal());
+    const auto sdk = ft::sdk_prototypes(symbols::prototypes::PrototypeTable(symbols::prototypes::read_headers(folders)));
+    const stdfs::path original = formats_data("lz32.dll");
+    ft::recover(original, out.path(), sdk);
+    const ft::OwnTools tools = [](ft::OwnTool tool, const std::vector<std::string>& arguments, const stdfs::path& folder) {
+        const auto which = tool == ft::OwnTool::Compiler ? build::own_tools::Tool::Compiler : build::own_tools::Tool::Linker;
+        const build::ToolOutcome made = build::own_tools::run(which, build::Processor::i386, arguments, folder, {{"INCLUDE", ""}, {"LIB", ""}});
+        return ft::ToolAnswer{made.exit_code, made.out};
+    };
+    const ft::CompileResult compiled = ft::compile_own(tools, out.path());
+    CB_CHECK(compiled.ok);
+    for (const ft::CompiledFile& file : compiled.files) CB_CHECK_EQ(file.first_error, "");
+    const ft::BuildResult built = ft::build_own(tools, out.path());
+    CB_CHECK_EQ(built.error, "");
+    CB_CHECK(built.ok);
+    if (!built.ok) return;
+    const auto names = [](const stdfs::path& dll) {
+        std::set<std::string> all;
+        for (const auto& e : ft::PeModule::open(dll).exports()) all.insert(e.name);
+        return all;
+    };
+    CB_CHECK(names(*built.dll) == names(original));
 });

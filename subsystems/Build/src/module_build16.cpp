@@ -33,6 +33,7 @@
 #include "decompile/describe.hpp"
 #include "formats/omf.hpp"
 #include "symbols/prototypes.hpp"
+#include "symbols/windows_declarations.hpp"
 #include "l2/l2.hpp"
 #include "l2/native_l2.hpp"
 
@@ -903,8 +904,7 @@ void decide_forced(Ctx16& c) {
     }
     {
         std::string kept_text;
-        std::error_code ec;
-        if (!c.services.kept_as_asm_file.empty() && stdfs::is_regular_file(c.services.kept_as_asm_file, ec)) kept_text = read_text_lossy(c.services.kept_as_asm_file);
+        if (!c.services.kept_as_asm_file.empty() && fs::is_file(c.services.kept_as_asm_file)) kept_text = read_text_lossy(c.services.kept_as_asm_file);
         for (const auto& [name, why] : kept_as_asm(kept_text, b.name)) {   // (C a whole run of the module showed wrong)
             // (CB_FORCE_C names are C whatever this file says: an experiment's way to try a kept function without editing the file)
             const std::string force_c_text = env_text("CB_FORCE_C");
@@ -1227,11 +1227,9 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     in.locals = c.m.local_names;
     in.local_types = c.m.local_types;
     in.import_sdk = c.m.import_sdk;
-    // the SDK's structures, as OpenWatcom's 16-bit windows.h declares them
-    // (without its folder, the one CodeBreaker carries)
-    stdfs::path windows_h = c.services.open_watcom.root() / "h" / "win" / "win16.h";
-    if (!stdfs::is_regular_file(windows_h)) windows_h = symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root()) / "win" / "win16.h";
-    if (stdfs::is_regular_file(windows_h)) in.sdk_structures = source_form::sdk_structures(fs::read_text(windows_h));
+    // the SDK's structures, as the 16-bit windows.h declares them
+    const stdfs::path declarations = symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root());
+    in.sdk_structures = source_form::sdk_structures(symbols::windows_declarations::read(symbols::windows_declarations::list16(declarations)).declared);
     in.pascal_imports = c.m.pascal_imports;
     const source_form::SourceForm form = source_form::write(in);
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)

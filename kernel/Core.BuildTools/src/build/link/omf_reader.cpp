@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <map>
 
 #include "build/link/fault.hpp"
 #include "build/link/output.hpp"
@@ -76,7 +77,7 @@ private:
 
     void one(RecordKind kind) {
         switch (kind) {
-        case RecordKind::ModuleBegin: module_.name = name(); break;
+        case RecordKind::ModuleBegin: begin(); break;
         case RecordKind::ModuleEnd: end(); break;
         case RecordKind::Comment: comment(); break;
         case RecordKind::Names:
@@ -114,10 +115,87 @@ private:
             }
             break;
         case RecordKind::Version:
-        case RecordKind::OfOthers:
-        case RecordKind::Lines:
-        case RecordKind::ApartLines: break;
+        case RecordKind::OfOthers: break;
+        case RecordKind::Lines: lines(); break;
+        case RecordKind::ApartLines: lines_apart(); break;
         default: damaged(std::format("a record of the kind {:02X}h", static_cast<unsigned>(kind)));
+        }
+    }
+
+    // Another one in the middle of the module says what file the lines from there on are of.
+    void begin() {
+        source_ = name();
+        if (!has_begun_) module_.name = source_;
+        has_begun_ = true;
+    }
+    void lines() {
+        index();                            // (the group: the segment says it as well)
+        lines_of(segment_place(index()));
+    }
+    void lines_apart() {
+        byte();                             // (whether they go on: they do so by themselves)
+        const auto of = apart_by_name_.find(index());
+        if (of == apart_by_name_.end()) damaged("lines of what is not there");
+        lines_of(of->second);
+    }
+    void lines_of(std::size_t segment) {
+        std::vector<LineRun>& runs = module_.line_runs;
+        while (!at_end()) {
+            const auto line = static_cast<std::uint16_t>(number(2));
+            const std::uint32_t at = offset();
+            if (at > module_.segments[segment].size) damaged("a line behind the end of its segment");
+            if (runs.empty() || runs.back().segment != segment || runs.back().file != source_) runs.push_back({.file = source_, .segment = segment, .end = 0, .lines = {}});
+            runs.back().lines.push_back({at, line});
+            runs.back().end = std::max(runs.back().end, at + 1);
+        }
+    }
+
+    // Types and symbols stand in segments of their own. Fixups say where the symbols are.
+    void take_debug_parts() {
+        for (ObjectSegment& s : module_.segments) {
+            const bool has_symbols = s.name == "$$SYMBOLS" && s.class_name == "DEBSYM";
+            if (!has_symbols && (s.name != "$$TYPES" || s.class_name != "DEBTYP")) continue;
+            s.is_for_debuggers = true;
+            DebugPart part{.kind = has_symbols ? DebugPart::Kind::Symbols : DebugPart::Kind::Types, .bytes = std::move(s.bytes), .places = {}, .with = std::nullopt};
+            for (const Fixup& f : s.fixups) add_places(f, part);
+            s.bytes.clear();
+            s.fixups.clear();
+            s.size = 0;
+            module_.debug_parts.push_back(std::move(part));
+        }
+    }
+    void add_places(const Fixup& f, DebugPart& part) const {
+        using What = DebugPart::Place::What;
+        DebugPart::Place p{.what = What::Offset, .offset = f.offset, .size = 2, .symbol = {}, .segment = f.target.index, .displacement = f.displacement};
+        if (f.target.kind == Reference::Kind::Group) damaged("a symbol for debuggers that is in a group");
+        if (f.target.kind == Reference::Kind::External) {
+            const ExternalName& to = module_.externals[f.target.index];
+            // (what is the module's own, or stands apart: another module may have that as well, and then this one's is not in the program)
+            const auto local = std::ranges::find_if(module_.publics, [&](const PublicName& n) { return n.segment && n.name == to.name && (n.is_local || module_.segments[*n.segment].apart); });
+            if (local != module_.publics.end()) {
+                p.segment = *local->segment;
+                p.displacement += local->offset;
+            } else {
+                p.symbol = to.name;
+            }
+        }
+        const auto add_one = [&](What what, std::uint32_t at, std::uint8_t size) {
+            p.what = what;
+            p.offset = f.offset + at;
+            p.size = size;
+            part.places.push_back(p);
+        };
+        switch (f.place) {
+        case Fixup::Place::Offset16: return add_one(What::Offset, 0, 2);
+        case Fixup::Place::Offset32: return add_one(What::Offset, 0, 4);
+        case Fixup::Place::Selector: return add_one(What::Section, 0, 2);
+        case Fixup::Place::Far16:
+            add_one(What::Offset, 0, 2);
+            return add_one(What::Section, 2, 2);
+        case Fixup::Place::Far32:
+            add_one(What::Offset, 0, 4);
+            return add_one(What::Section, 4, 2);
+        default: damaged("a fixup's kind in what is for debuggers");
         }
     }
 
@@ -160,9 +238,9 @@ private:
     void publics(bool is_local) {
         index();                            // (the group: the segment says it as well)
         const std::size_t segment = index();
-        if (segment == 0) number(2);
+        const auto paragraph = static_cast<std::uint16_t>(segment == 0 ? number(2) : 0);
         while (!at_end()) {
-            PublicName p{.name = name(), .segment = std::nullopt, .offset = offset(), .is_local = is_local};
+            PublicName p{.name = name(), .segment = std::nullopt, .offset = offset(), .is_local = is_local, .paragraph = paragraph};
             if (segment != 0) p.segment = segment_place(segment);
             index();
             module_.publics.push_back(std::move(p));
@@ -204,10 +282,9 @@ private:
         };
         if (is_apart) {
             read_size();
-            const std::string called = name_at(index());
-            const auto of = std::ranges::find_if(module_.segments, [&](const ObjectSegment& s) { return s.apart && s.apart->name == called; });
-            if (of == module_.segments.end()) damaged("a patch of what is not there");
-            segment = static_cast<std::size_t>(of - module_.segments.begin());
+            const auto of = apart_by_name_.find(index());
+            if (of == apart_by_name_.end()) damaged("a patch of what is not there");
+            segment = of->second;
         } else {
             segment = segment_place(index());
             read_size();
@@ -232,8 +309,9 @@ private:
             index();                        // (the group: the segment says it as well)
             if (base = index(); base == 0) damaged("a function apart that stands at a fixed place");
         }
-        const std::string called = name_at(index());
+        const std::size_t name = index();
         if ((how & kGoesOn) == 0) {
+            const std::string called = name_at(name);
             ObjectSegment s{.apart = Apart{.name = called, .choice = static_cast<Apart::Choice>(attributes >> 4 & 3), .is_local = (how & kIsLocal) != 0}};
             if (room == 0) {
                 const ObjectSegment& in = module_.segments[segment_place(base)];
@@ -247,14 +325,16 @@ private:
                 s.apart->room = is_code ? Apart::Room::FarCode : Apart::Room::FarData;
                 s.class_name = is_code ? "CODE" : "FAR_DATA";
                 s.is_32 = room > 2;
+                s.alignment = s.is_32 ? 4 : 2;      // (when it gives none; 2 is LINK 5.60's)
             }
             if (alignment != 0) s.alignment = alignment_of(alignment);
             module_.publics.push_back({.name = called, .segment = module_.segments.size(), .is_local = s.apart->is_local});
+            apart_by_name_.insert_or_assign(name, module_.segments.size());
             module_.segments.push_back(std::move(s));
         }
-        const auto mine = std::ranges::find_if(module_.segments.rbegin(), module_.segments.rend(), [&](const ObjectSegment& s) { return s.apart && s.apart->name == called; });
-        if (mine == module_.segments.rend()) damaged("more of a function that has not begun");
-        data_segment_ = static_cast<std::size_t>(module_.segments.rend() - mine) - 1;
+        const auto mine = apart_by_name_.find(name);
+        if (mine == apart_by_name_.end()) damaged("more of a function that has not begun");
+        data_segment_ = mine->second;
         data_at_ = at;
         copies_.clear();
         Bytes repeated;
@@ -263,8 +343,9 @@ private:
             while (!at_end()) block(repeated);
         }
         const ByteView bytes = (how & kIsRepeated) != 0 ? ByteView(repeated) : record_.subspan(next_);
-        put(*mine, at, bytes);
-        mine->size = std::max(mine->size, static_cast<std::uint32_t>(at + bytes.size()));
+        ObjectSegment& s = module_.segments[data_segment_];
+        put(s, at, bytes);
+        s.size = std::max(s.size, static_cast<std::uint32_t>(at + bytes.size()));
     }
     void data() {
         ObjectSegment& s = data_segment();
@@ -425,6 +506,7 @@ private:
         for (const auto& [apart, base] : apart_in_)
             for (ObjectGroup& g : module_.groups)
                 if (std::ranges::find(g.segments, base) != g.segments.end()) g.segments.push_back(apart);
+        take_debug_parts();
         if ((byte() & 0x40) == 0) return;
         Fixup f;
         target_of(f);
@@ -433,11 +515,14 @@ private:
 
     ByteView bytes_, record_;
     std::size_t next_ = 0;
+    std::string source_;                    // the file that the lines are of
+    bool has_begun_ = false;
     bool is_32_ = false, ended_ = false;
     ObjectModule module_;
     std::vector<std::string> names_;
     std::vector<std::size_t> segments_;     // the segments that have a number, by it
     std::vector<std::pair<std::size_t, std::size_t>> apart_in_;         // what stands apart, and the segment it goes into
+    std::map<std::size_t, std::size_t> apart_by_name_;                  // by the number of its name: a module may have two of one name, one of them its own
     std::array<Method, 4> frames_{}, targets_{};
     std::size_t data_segment_ = 0;
     std::uint32_t data_at_ = 0;

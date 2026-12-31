@@ -335,7 +335,7 @@ Expression* Lowering::effect(Expression* e) {
     case ExpressionKind::WithTemporaries: return whole(e, As::Effect);
     case ExpressionKind::Call: {
         auto* const c = static_cast<CallExpression*>(e);
-        if (is_object(e)) return c_.address(as_temporary(e));
+        if (is_object(e) || (!e->is_lvalue && c_.type(e->type)->is_class())) return c_.address(as_temporary(e));
         return called(c, nullptr);
     }
     case ExpressionKind::Temporary: return c_.address(temporary_place(static_cast<TemporaryExpression*>(e)));
@@ -739,7 +739,7 @@ Expression* Lowering::called(CallExpression* e, const Again* where) {
     }
     if (h.makes_virtual_bases) arguments.push_back(c_.number(1)); // (p->C::C(): all of it)
     Expression* hidden = nullptr;
-    if (h.hidden) hidden = c_.pointer((*where)(), h.type->result.type);
+    if (h.hidden) hidden = c_.pointer((*where)(), h.place);
     arguments = arranged(h, self, hidden, std::move(arguments));
     if (last != nullptr) add_behind(arguments, h, last);
     const Type* const result = h.type->result.type;

@@ -74,7 +74,7 @@ void put_record(Bytes& to, std::uint8_t kind, std::string_view body) {
 Bytes zeros_before_code() {
     using namespace std::string_view_literals;
     Bytes out;
-    put_record(out, 0x80, "\5zeros"sv);
+    put_record(out, 0x80, "\1 "sv);                      // (a blank for a name: a debugger is not told of it)
     put_record(out, 0x96, "\0\5_TEXT\4CODE"sv);
     put_record(out, 0x98, "\x48\x10\0\2\3\1"sv);        // (of whole words, public)
     put_record(out, 0xA0, std::string("\1\0\0", 3) + std::string(16, '\0'));
@@ -127,6 +127,7 @@ public:
         std::optional<std::size_t> first_code;
         for (std::size_t i = 0; i < objects_.size(); ++i) {
             if (extension(objects_[i]).empty()) objects_[i] += ".obj";
+            if (lower_case(extension(objects_[i])) == ".lib") objects_[i] = place_of(objects_[i], folders);
             const auto bytes = read_(objects_[i]);
             if (!bytes) {
                 error(1093, objects_[i] + " : object file not found");
@@ -160,6 +161,7 @@ public:
         const bool is_tiny = is_tiny_ || (command_.target.model == Model::Tiny && !is_windows);
         name_program(is_tiny);
         out_.is_one_segment = is_tiny;
+        if (is_windows && std::exchange(out_.is_packed, false)) warning(4056, "/EXEPACK valid only for real-mode MS-DOS programs; ignored");
 
         std::vector<std::string> d;
         d.push_back(std::string("option quiet, nodefaultlibs, noredefsok, likelink, unusedcomdats") + (is_exact_ ? ", caseexact" : ", nocaseexact") + (translates_ || is_tiny ? "" : ", nofarcalls"));
@@ -285,6 +287,7 @@ private:
         }
         else if (option == "PACKDATA" && !value.empty()) more_.push_back("option packdata=" + std::to_string(number()));
         else if (option == "CODEVIEW" || option == "CO") out_.has_debug_information = true;
+        else if (option == "EXEPACK") out_.is_packed = true;
         else if (option == "DOSSEG") more_.emplace_back("option dosseg");
         else if (option == "NONULLSDOSSEG") zeros_ = false;
         // (x86link knows neither of the two)
@@ -300,7 +303,6 @@ private:
     }
     // Options the program runs without, but whose work is not there afterwards.
     static std::string_view what_is_missing(std::string_view option) {
-        if (option == "EXEPACK") return "the program is not packed";
         if (option == "LINENUMBERS") return "the map has no line numbers";
         if (option == "PMTYPE") return "the program is marked as one for windows";
         return {};

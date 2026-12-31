@@ -288,7 +288,8 @@ std::vector<std::pair<std::string, std::string>> source_files(std::string_view s
                                        "proven      the program's own debug information names this object and its code\n"
                                        "class       one C++ class's virtual functions, from its virtual table; the class's name, not the original's file\n"
                                        "best guess  neighbouring functions that call and share data most; NOT the original's file\n"
-                                       "runtime     import stubs and the compiler's library\n\n",
+                                       "runtime     import stubs and the compiler's library\n"
+                                       "data        the variables and tables of the whole program\n\n",
                                        base);
     for (const Unit& unit : split.units) {
         const char* tier = unit.tier == Tier::Proven ? "proven" : unit.tier == Tier::Class ? "class" : unit.tier == Tier::Runtime ? "runtime" : "best guess";
