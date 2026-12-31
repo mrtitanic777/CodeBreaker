@@ -220,13 +220,24 @@ CB_TEST("c_library16.without_floating_point_no_coprocessor_is_needed", [] {
     }
 });
 
-CB_TEST("c_library16.a_dos_program_says_that_it_needs_a_coprocessor", [] {
+CB_TEST("c_library16.a_dos_program_computes_with_and_without_a_coprocessor", [] {
     for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) {
-        const Ended with = made_and_run("floating_16", {model}), without = made_and_run("floating_16", {model}, Coprocessor::Absent);
-        CB_CHECK_EQ(with.out, expected("floating_16"));
-        CB_CHECK_EQ(with.exit_code, 6);
-        CB_CHECK_EQ(without.out, "\nrun-time error R6002\n- floating-point support not loaded\n");
-        CB_CHECK_EQ(without.exit_code, 255);
+        for (const Coprocessor coprocessor : {Coprocessor::Present, Coprocessor::Absent}) {
+            const Ended run = made_and_run("floating_16", {model}, coprocessor);
+            CB_CHECK_EQ(run.out, expected("floating_16"));
+            CB_CHECK_EQ(run.exit_code, 6);
+        }
+    }
+});
+
+// (Only without a coprocessor: the one of the program emulator rounds the functions to a double and does not note every error.)
+CB_TEST("c_library16.the_emulator_gives_what_a_coprocessor_gives", [] {
+    for (const char* const name : {"coprocessor", "coprocessor_16"}) {
+        for (const char* const model : {"/AS", "/AL"}) {
+            const Ended run = made_and_run(name, {model}, Coprocessor::Absent);
+            CB_CHECK_EQ(run.out, expected(name));
+            CB_CHECK_EQ(run.exit_code, 0);
+        }
     }
 });
 
