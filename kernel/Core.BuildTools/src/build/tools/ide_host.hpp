@@ -16,9 +16,7 @@
 
 #include "build/run_result.hpp"
 
-extern "C" {
-#include "build/x86link/support/watcom/h/idedll.h"   // (the interface both tools' headers share: the compilers' copy has only IDEFreeRun more)
-}
+#include "build/x86cc/support/idedll.h"   // (the compilers' copy; x86link's is the same interface without IDEFreeRun)
 
 namespace cb::build::owide {
 
