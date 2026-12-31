@@ -549,7 +549,6 @@ void Program::load() {
     if (plan_.format == Format::Windows) stack_size_ = plan_.stack_size.value_or(own_stack >= kLeastStack ? own_stack : kUsualStack);
     if (is_for_dos()) stack_size_ = plan_.stack_size.value_or(own_stack >= kLeastStack || plan_.is_like_link ? own_stack : kUsualStack);
     if (plan_.format == Format::Nt) stack_size_ = plan_.stack_size.value_or(0x100000);
-    const bool is_windows_16 = plan_.format == Format::Windows || plan_.format == Format::WindowsLibrary;
     if (is_for_dos()) {
         if (const auto s = std::ranges::find_if(segments_, is_stack); s != segments_.end()) s->size = stack_size_;
         return load_for_dos();
@@ -577,10 +576,10 @@ void Program::load() {
         const bool begins_without_data = has_own_page && l.size != 0 && s.group == kDataGroup && upper(s.class_name) == "BSS" && upper(before->class_name) != "BSS";
         s.offset = up_to(l.size, begins_without_data ? std::max(plan_.section_alignment, s.alignment) : s.alignment);
         if (s.stored != 0) l.stored = s.offset + s.stored;
-        if (is_stack(s) && is_windows_16) l.stack = s.size = stack_size_;
+        if (is_stack(s) && is_for_windows_16()) l.stack = s.size = stack_size_;
         if (s.size != 0 || !is_driver()) l.size = s.offset + s.size;        // (an empty one does not round up a driver's object)
         constexpr std::uint32_t kMost = 0x10000;
-        if (!s.is_32 && is_windows_16 && l.size > kMost) say_(fault::kTooLarge, std::format("size of segment {} exceeds 64k by {} bytes", s.name, l.size - kMost));
+        if (!s.is_32 && is_for_windows_16() && l.size > kMost) say_(fault::kTooLarge, std::format("size of segment {} exceeds 64k by {} bytes", s.name, l.size - kMost));
         if (is_flat() && s.is_32 != l.is_32) say_(fault::kMixedSizes, std::format("cannot combine 32-bit segments ({}) with 16-bit segments ({})", s.is_32 ? s.name : segments_[l.combined.front()].name, s.is_32 ? segments_[l.combined.front()].name : s.name));
         if (!is_driver()) l.is_code &= s.is_code;           // (a group of both is data)
         l.combined.push_back(i);
@@ -591,6 +590,12 @@ void Program::load() {
         l.address = next;
         next = up_to(next + l.size, plan_.section_alignment);
     }
+}
+
+std::size_t Program::number(std::size_t loaded) const {
+    if (!is_for_windows_16()) return loaded + 1;
+    const auto end = loaded_.begin() + static_cast<std::ptrdiff_t>(loaded);
+    return static_cast<std::size_t>(std::count_if(loaded_.begin(), end, [](const LoadedSegment& l) { return l.size != 0; })) + 1;
 }
 
 void Program::begin_at(std::uint32_t address) {

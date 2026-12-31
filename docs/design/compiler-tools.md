@@ -116,6 +116,8 @@ What a rebuilt module has that it had not with x86link:
 | Imports, 32 bits | Sorted by name. x86link leaves two names as they came when one begins the other (`Sleep`, `SleepEx`) |
 | `.com` files | `DGROUP` stands where the addresses say, also when the group is a segment of its own |
 | VxD drivers from COFF objects | The headers are those of LINK 2.50; x86link's differ in 65 to 91 bytes |
+| Resources | A `.res` file in Microsoft's layout, made by CodeBreaker's resource compiler. The layout of `wrc` without `-zm` is refused with a message that says so |
+| Empty segments, 16 bits | No record and no number in the file, as with LINK 5.60; what stands in one has the number of the next |
 | Information for debuggers, 16 bits | One copy of each function that several objects have, and a `.DBG` file beside a `.com` |
 
 It does not make programs for OS/2, NetWare, ELF, Phar Lap's extender, QNX, DOS/16M or RDOS, Intel HEX files, overlays, or Watcom's, DWARF's and HLL's

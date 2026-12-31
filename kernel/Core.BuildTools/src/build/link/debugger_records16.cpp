@@ -120,7 +120,7 @@ private:
         end();
     }
     // What a segment register has, or the number that the loader puts something for.
-    std::uint32_t frame(std::size_t loaded) const { return p_.is_for_dos() ? p_.paragraph(loaded) : static_cast<std::uint32_t>(loaded) + 1; }
+    std::uint32_t frame(std::size_t loaded) const { return p_.is_for_dos() ? p_.paragraph(loaded) : static_cast<std::uint32_t>(p_.number(loaded)); }
     std::uint32_t from_frame(const CombinedSegment& s) const {
         constexpr std::uint32_t kParagraph = 16;
         return p_.is_for_dos() ? p_.linear({s.loaded, s.offset}) - frame(s.loaded) * kParagraph : s.offset;

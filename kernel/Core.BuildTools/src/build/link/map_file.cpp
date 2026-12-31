@@ -42,7 +42,7 @@ private:
         if (p_.plan().format == Format::RawBinary) return std::format("{:08x}", p_.linear(at));
         if (p_.is_for_dos()) return std::format("{:04x}:{:04x}", p_.paragraph(at.loaded), p_.linear(at) - p_.paragraph(at.loaded) * 16u);
         if (p_.is_flat()) return std::format("{:08x}", p_.plan().base_address() + p_.loaded()[at.loaded].address + at.offset);
-        return std::format("{:04x}:{:0{}x}", at.loaded + 1, at.offset, p_.is_driver() ? 8 : 4);
+        return std::format("{:04x}:{:0{}x}", p_.number(at.loaded), at.offset, p_.is_driver() ? 8 : 4);
     }
 
     void groups() {

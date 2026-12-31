@@ -83,6 +83,10 @@ public:
     const std::vector<ObjectModule>& modules() const { return modules_; }
     const std::vector<CombinedSegment>& segments() const { return segments_; }
     const std::vector<LoadedSegment>& loaded() const { return loaded_; }
+    // The number of a loaded segment in the file, from 1 on. In a program for 16-bit Windows an empty one is not in the file, and what stands in it has
+    // the number of the next: so LINK has it.
+    std::size_t number(std::size_t loaded) const;
+    std::size_t count_in_file() const { return number(loaded_.size()) - 1; }
     // Where the first of them stands in a program for Windows NT: behind the headers, that may be large.
     std::uint32_t first_address() const { return first_address_; }
     std::size_t sections_left_out() const { return sections_left_out_; }                // of a COFF program: names of sections that nothing of is in it
@@ -106,6 +110,7 @@ public:
 
     std::optional<Location> start() const;
     bool is_driver() const { return plan_.format == Format::WindowsDriver; }
+    bool is_for_windows_16() const { return plan_.format == Format::Windows || plan_.format == Format::WindowsLibrary; }
     bool is_for_dos() const { return plan_.format == Format::Dos || plan_.format == Format::DosCom || plan_.format == Format::RawBinary; }
     // All of it is one space of 32 bits.
     bool is_flat() const { return plan_.format == Format::Nt || plan_.format == Format::NtLibrary; }
