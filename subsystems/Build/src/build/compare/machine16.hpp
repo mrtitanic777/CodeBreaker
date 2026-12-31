@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "build/compare/program_run16.hpp"
 #include "core/bytes.hpp"
 #include "core/unicorn_api.hpp"
 
@@ -37,10 +38,13 @@ class Machine16 {
 public:
     enum Register : std::uint8_t { AX, BX, CX, DX, SI, DI, BP, SP, CS, DS, ES, SS, IP, Flags };
 
-    Machine16(std::filesystem::path folder, std::size_t most);
+    Machine16(std::filesystem::path folder, std::size_t most, Coprocessor coprocessor);
+    const bool has_coprocessor;
 
     std::uint16_t get(Register r) const;
     void set(Register r, std::uint16_t v);
+    std::uint16_t coprocessor_control() const;
+    void set_coprocessor_control(std::uint16_t v);
     std::uint8_t byte(std::uint32_t at) const;
     std::uint16_t word(std::uint32_t at) const;
     void set_byte(std::uint32_t at, std::uint8_t v);

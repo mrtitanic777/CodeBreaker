@@ -27,7 +27,7 @@ constexpr std::uint8_t kNothing16[] = {0x80, 2, 0, 0, 0x7E, 0x8A, 2, 0, 0, 0x74}
 
 bool stands_in_for(std::string_view library, Processor processor) {
     if (processor == Processor::i86) {
-        static const Regex known(R"re(^([smcl]libc[e7a]w?|oldnames)\.lib$)re");
+        static const Regex known(R"re(^([smcl]libc[e7a]w?|[smcl]dllc[e7a]w|oldnames)\.lib$)re");
         return known.search(text::lower(library)).has_value();
     }
     constexpr std::string_view kLibraries[] = {"libc.lib", "libcd.lib", "libcmt.lib", "libcmtd.lib", "msvcrt.lib", "msvcrtd.lib", "oldnames.lib"};
@@ -37,6 +37,7 @@ bool stands_in_for(std::string_view library, Processor processor) {
 bool LibraryForLink::add(const std::string& said) {
     static const Regex no_library32(R"re(LNK1104: cannot open file "([^"]+)")re"), no_symbol32(R"re(LNK2001: unresolved external symbol "([^"]+)")re");
     static const Regex no_library16(R"re(L4051: (.+) : cannot find library)re"), no_symbol16(R"re(L2029: '([^']+)' : unresolved external)re");
+    static const Regex no_export16(R"re(L2022: (\S+) : export undefined)re");      // (WEP, which the .def file of a DLL exports)
     const bool is_16 = processor_ == Processor::i86;
     const Regex &no_library = is_16 ? no_library16 : no_library32, &no_symbol = is_16 ? no_symbol16 : no_symbol32;
     bool any = false;
@@ -52,7 +53,10 @@ bool LibraryForLink::add(const std::string& said) {
             }
             write(name, {});
             any = true;
-        } else if (const auto s = no_symbol.search(line); s && is_used()) {
+        } else if (is_used()) {
+            auto s = no_symbol.search(line);
+            if (!s && is_16) s = no_export16.search(line);
+            if (!s) continue;
             if (std::string name(s->group(1)); symbols_.insert(name).second) asked.insert(std::move(name));
         }
     }
@@ -73,7 +77,8 @@ Target LibraryForLink::target() const {
     if (processor_ != Processor::i86) return System::Win32;
     const auto named = std::ranges::find_if(libraries_, [](const std::string& name) { return name != "oldnames.lib"; });
     if (named == libraries_.end()) return System::Dos;
-    return {named->ends_with("w.lib") ? System::Windows16 : System::Dos, text::upper(*named).front()};
+    const System system = !named->ends_with("w.lib") ? System::Dos : named->substr(1).starts_with("dll") ? System::Windows16Library : System::Windows16;
+    return {system, text::upper(*named).front()};
 }
 
 void LibraryForLink::write(const std::string& library, const std::vector<Object>& objects) const {

@@ -1,5 +1,6 @@
 /* qsort: an array sorted */
 #include <stdlib.h>
+#include "../library.h"
 
 /* C leaves open how equal members stand afterwards, but people saw the lists that programs sorted. So the parts are chosen as Microsoft's library
    chose them: the member in the middle divides a part, and few members are sorted by selection. That is slow for some large arrays, those with
@@ -80,6 +81,7 @@ static void sort(char *members, size_t count, size_t size, order compare, unsign
 
 void __cdecl qsort(void *array, size_t count, size_t size, order compare) {
     /* (an array in no order at all takes less than 40 looks at each member) */
-    unsigned long work = 8000000UL + 40UL * count;
+    ADDRESSED unsigned long work;
+    work = 8000000UL + 40UL * count;
     if (size != 0) sort(array, count, size, compare, &work);
 }

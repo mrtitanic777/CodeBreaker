@@ -1,11 +1,11 @@
 /* _lib_acos _CIacos: the angle with this cosine */
 #include "numbers.h"
 
-double __cdecl _lib_acos(double x) {
+real __cdecl _lib_acos(real x) {
     union bits b;
     b.value = x;
-    if (IS_NONE(b)) return _lib_wrong(_DOMAIN, "acos", x, 0, x);
-    if (x < -1 || x > 1) return _lib_wrong(_DOMAIN, "acos", x, 0, _lib_none());
+    if (IS_NONE(b)) return _lib_wrong(_DOMAIN, NAME("acos"), x, 0, x);
+    if (x < -1 || x > 1) return _lib_wrong(_DOMAIN, NAME("acos"), x, 0, _lib_none());
     return _lib_x_acos(x);
 }
 

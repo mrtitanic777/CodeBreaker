@@ -37,7 +37,7 @@ int __cdecl _getdrive(void) { return _sys_drive(); }
 int __cdecl _chdrive(int drive) { return done(_sys_change_drive(drive)); }
 
 unsigned __cdecl _getdiskfree(unsigned drive, struct _diskfree_t *space) {
-    unsigned long found[4];
+    ADDRESSED unsigned long found[4];
     int error;
     if (drive > 26) {
         errno = EINVAL;

@@ -28,13 +28,8 @@ else
 endif
         endm
 
-ifdef FAR_CODE
-JUMP_TEXT segment word public 'CODE'
-        assume  cs:JUMP_TEXT
-else
 _TEXT   segment word public 'CODE'
         assume  cs:_TEXT
-endif
 
 __setjmp proc   THERE
         push    bp
@@ -80,9 +75,5 @@ else
 endif
 _longjmp endp
 
-ifdef FAR_CODE
-JUMP_TEXT ends
-else
 _TEXT   ends
-endif
         end

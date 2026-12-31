@@ -5,9 +5,9 @@
  *   VERIFIED                        18   43.9%
  *   VERIFIED (weak)                  1    2.4%
  *   IDENTIFIED (runtime library)    19   46.3%
- *   UNVERIFIED                       3    7.3%
+ *   UNVERIFIED                       2    4.9%
  *   NOT JUDGED                       0    0.0%
- *   DOES NOT COMPILE                 0    0.0%
+ *   DOES NOT COMPILE                 1    2.4%
  *   NO SOURCE                        0    0.0%
  *
  * Builds as a whole module: not built here (run `codebreaker build lz32.dll`).
@@ -15,7 +15,7 @@
  * resources) is referred to by its address in the original unless the whole module is built.
  * Runs in place of the original: NOT TESTED.
  *
- * VERIFIED = rebuilt from this text with OpenWatcom and run beside the original in an x86 emulator:
+ * VERIFIED = rebuilt from this text with WinCompiler and run beside the original in an x86 emulator:
  * same return value, same calls out of the module with the same arguments, same memory changed,
  * same stack and saved registers, on every input tried. It is evidence, not proof. Names of
  * internal functions (sub_...) and locals are placeholders; no original names are claimed.
@@ -28,7 +28,7 @@
 
 #include "lz32.h"
 
-/* [UNVERIFIED] sub_001000  @ bfea1000 -- ends differently (one side faults or runs away) */
+/* [DOES NOT COMPILE] sub_001000  @ bfea1000 -- links without _LOCK@0, _UNLOCK@0 */
 int4 sub_001000(int4 a1,int4 a2,int4 a3)
 
 {

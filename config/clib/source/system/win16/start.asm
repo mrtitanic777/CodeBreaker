@@ -28,8 +28,8 @@ _BSS    segment word public 'BSS'
 _BSS    ends
 DGROUP  group   NULL, _DATA, CONST, _BSS
 
-START_TEXT segment word public 'CODE'
-        assume  cs:START_TEXT, ds:DGROUP, es:nothing
+_TEXT   segment word public 'CODE'
+        assume  cs:_TEXT, ds:DGROUP, es:nothing
 
 __astart proc   far
         xor     bp, bp
@@ -55,5 +55,5 @@ over:   mov     ax, 4CFFh
         int     21h
 __astart endp
 
-START_TEXT ends
+_TEXT   ends
         end     __astart

@@ -21,7 +21,7 @@ FILE *__cdecl tmpfile(void) {
         return 0;
     }
     stream->_file = file;
-    stream->_tmpfname = path;
+    _lib_beside(stream)->temporary = path;
     _lib_let_go(stream);
     return stream;
 }

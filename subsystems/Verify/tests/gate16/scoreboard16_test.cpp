@@ -119,6 +119,7 @@ CB_TEST("verify.scoreboard16.json_round_trip", [] {
     b.patterns = {{"CONCAT", 2}, {"MK_FP", 1}};
     b.c = "int f(void)\n{\n    return 1;\n}";
     b.hex = {"55c3", "55", ""};
+    b.compiler = "WinCompiler";
     rows.insert_or_assign("b", b);
     rows.insert_or_assign("a", row_of(ByteMatch::NoCompile, 0, A::NotApplicable, std::nullopt, 4));
     const std::string json = sb::rows_to_json(rows);
@@ -134,6 +135,8 @@ CB_TEST("verify.scoreboard16.json_round_trip", [] {
     CB_CHECK(r.msc8_vs_original == ByteMatch::SameSize && r.watcom_vs_msc8 == A::Differs && r.fits == false);
     CB_CHECK((r.patterns == b.patterns));
     CB_CHECK_EQ(r.c, b.c);
+    CB_CHECK_EQ(r.compiler, "WinCompiler");
+    CB_CHECK_EQ(sb::rows_from_json(cb::text::replace_all(json, "\"compiler\"", "\"other\"")).at("b").compiler, "OpenWatcom -zmsc");   // (a board of before)
     CB_CHECK_EQ(r.hex.original, std::string("55c3"));
     CB_CHECK(!back.at("a").watcom && back.at("a").msc8_vs_original == ByteMatch::NoCompile);
     CB_CHECK_THROWS_AS(cb::FormatError, sb::rows_from_json("[1, 2]"));
@@ -147,9 +150,11 @@ CB_TEST("verify.scoreboard16.show_lines", [] {
     const auto lines = sb::show_lines(r);
     CB_CHECK_EQ(lines.size(), std::size_t{4});
     CB_CHECK_EQ(lines[0], r.c);
-    CB_CHECK(lines[1].starts_with("  original") && has(lines[1], "| Microsoft C 8") && has(lines[1], cb::toolchain::watcom::is_replaced() ? "| WinCompiler" : "| OpenWatcom -zmsc"));
+    CB_CHECK(lines[1].starts_with("  original") && has(lines[1], "| Microsoft C 8") && has(lines[1], "| OpenWatcom -zmsc"));
     CB_CHECK_EQ(lines[2], std::string("  push bp                         | push bp                         | ret "));
     CB_CHECK(lines[3].starts_with("  ret ") && lines[3].find('|') == 2 + 32);
+    r.compiler = "WinCompiler";   // (whose code it is stands in the row, whatever compiles today)
+    CB_CHECK(has(sb::show_lines(r)[1], "| WinCompiler"));
 });
 
 CB_TEST("verify.scoreboard16.arguments", [] {

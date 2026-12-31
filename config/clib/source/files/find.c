@@ -13,9 +13,10 @@ static void fill(struct _finddata_t *to, const struct sys_file *from) {
     strcpy(to->name, from->name);
 }
 
+/* (one for both functions, which matters where it is not on the stack) */
 long __cdecl _findfirst(const char *path, struct _finddata_t *found) {
     LARGE struct sys_file file;
-    long search;
+    ADDRESSED long search;
     const int error = _sys_find(path, SYS_HIDDEN | SYS_SYSTEM | SYS_FOLDER, &search, &file);
     if (error != 0) return _lib_no(error);
     fill(found, &file);

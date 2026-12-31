@@ -5,4 +5,4 @@
 #pragma function(tanh)
 #endif
 
-double __cdecl tanh(double x) { return _lib_tanh(x); }
+real __cdecl tanh(real x) { return _lib_tanh(x); }

@@ -38,7 +38,7 @@ inline constexpr std::string_view kRuntimeLibrary = "library clib3r.lib\n";
 inline constexpr std::uint32_t kImageBase = 0x6E000000;
 inline constexpr std::string_view kBaseOption = "option offset=0x6E000000\n";
 
-// CB_OWN_FRONT, read once: this program does the work of `wcc`, `wcc386`, `wlink` and `wasm` itself (process::run answers them by their file name).
+// Unless CB_OWN_FRONT=0, read once: this program does the work of `wcc`, `wcc386`, `wlink` and `wasm` itself (process::run answers them by their file name).
 bool is_replaced();
 // Who compiles, assembles and links, as a result names it: "WinCompiler" where this program does it itself, else "OpenWatcom".
 std::string_view compiler_name();

@@ -1,4 +1,5 @@
 /* _sys_begin _sys_program _sys_say: the versions, the program's name, and its last words */
+#include <dos.h>
 #include <stdlib.h>
 #include "win16.h"
 
@@ -12,6 +13,7 @@ void __cdecl _sys_begin(void) {
     _osmajor = (unsigned char)(versions >> 24);
     _osminor = (unsigned char)(versions >> 16);
     _osver = _osmajor << 8 | _osminor;
+    _osversion = _osminor << 8 | _osmajor;
     _winmajor = (unsigned char)versions;
     _winminor = (unsigned char)(versions >> 8);
     _winver = _winmajor << 8 | _winminor;

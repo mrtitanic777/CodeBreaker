@@ -20,6 +20,7 @@
 #include "core/log.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "usual_build.hpp"
 
 namespace {
 
@@ -113,6 +114,7 @@ CB_TEST("build.driver.kit_folder", [] {
 });
 
 CB_TEST("build.driver.tool_prefers_binnt", [] {
+    cb::testing::needs_open_watcoms_tools();
     fs::ScopedTempDir dir("drv");
     const OpenWatcom none(dir.path() / "nowhere");
     CB_CHECK(tool(none, "wasm").empty());

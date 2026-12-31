@@ -58,6 +58,14 @@ struct NearHeap {
         taken[static_cast<std::uint16_t>(at)] = static_cast<std::uint16_t>(size);
         return static_cast<std::uint16_t>(at);
     }
+    std::uint32_t largest_free() const {
+        std::uint32_t at = low, most = 0;
+        for (const auto& [start, length] : taken) {
+            most = std::max(most, start - at);
+            at = start + length;
+        }
+        return at < high ? std::max(most, high - at) : most;
+    }
 };
 
 struct Message {
@@ -91,10 +99,8 @@ public:
         task_ = &program;
         m_.set(SS, program.data);
         m_.set(SP, program.stack_offset);
-        for (const auto& library : modules_) {
-            if (library.get() == &program || !library->has_start) continue;
-            begin_library(*library);
-        }
+        for (Module* library : loaded_)
+            if (library != &program && library->has_start) begin_library(*library);
         for (const auto& [r, v] : {std::pair{DS, program.data}, {ES, prefix}, {DI, program.data}, {SI, std::uint16_t{0}}, {BX, program.stack}, {CX, program.heap}, {AX, std::uint16_t{0}},
                                    {BP, std::uint16_t{0}}, {CS, program.start.segment}, {IP, program.start.offset}})
             m_.set(r, v);
@@ -183,6 +189,7 @@ private:
         heaps_[module.data].low = ((module.is_library ? module.data_size + 0x10 : std::max<std::uint32_t>(module.stack_offset, module.data_size)) + 0x0F) & ~0xFu;
         read_entries(module);
         relocate(module, path);
+        loaded_.push_back(&module);
         return module;
     }
 
@@ -243,8 +250,11 @@ private:
             at += 2;
             for (unsigned r = 0; r < count; ++r, at += 8) {
                 const unsigned kind = b.at(at) & 0x0F, target = b.at(at + 1) & 3;
-                if (target == 3) continue;                                          // (floating point: the coprocessor is there)
                 const std::uint16_t first = word_in(b, at + 4), second = word_in(b, at + 6);
+                if (target == 3) {
+                    if (!m_.has_coprocessor) take_over(module.segments[i] * 16u + word_in(b, at + 2), first);
+                    continue;
+                }
                 Far to;
                 if (target == 0) {
                     if ((first & 0xFF) == 0xFF) to = entry_of(module, second);
@@ -256,6 +266,18 @@ private:
                 put(module.segments[i] * 16u, word_in(b, at + 2), kind, (b[at + 1] & 4) != 0, to);
             }
         }
+    }
+    // A floating instruction (FWAIT, perhaps a segment's prefix, the instruction) becomes the interrupt that computes it: 34h to 3Bh for D8h to DFh, 3Ch with a
+    // prefix, which goes into the upper bits of the next byte, 3Dh for a lone FWAIT.
+    void take_over(std::uint32_t at, unsigned kind) {
+        struct Added {
+            std::uint16_t first, second;
+        };
+        static constexpr Added kAdded[] = {{0xFE32, 0x4000}, {0x0632, 0x8000}, {0x0E32, 0xC000}, {0x1632, 0}, {0x5C32, 0}, {0xA23D, 0}};    // DS, SS, CS, ES, none, FWAIT
+        if (kind == 0 || kind > std::size(kAdded)) throw ProgramFault("a floating instruction of kind " + std::to_string(kind));
+        const Added& added = kAdded[kind - 1];
+        m_.set_word(at, static_cast<std::uint16_t>(m_.word(at) + added.first));
+        if (added.second != 0) m_.set_word(at + 1, static_cast<std::uint16_t>(m_.word(at + 1) + added.second));
     }
     void put(std::uint32_t segment, std::uint16_t offset, unsigned kind, bool is_added, Far to) {
         for (unsigned links = 0; links < 0x10000; ++links) {
@@ -290,20 +312,23 @@ private:
             if (text::upper(fs::to_text(entry.path().filename())) == name + ".DLL") return &load(fs::read_file(entry.path()), entry.path());
         return nullptr;
     }
-    static bool is_system(const std::string& module) { return module == "KERNEL" || module == "USER" || module == "GDI" || module == "KEYBOARD" || module == "WIN87EM"; }
+    bool is_system(const std::string& module) const { return module == "KERNEL" || module == "USER" || module == "GDI" || module == "KEYBOARD" || (module == "WIN87EM" && m_.has_coprocessor); }
 
     Far imported(const std::string& from, unsigned ordinal, const std::filesystem::path& path) {
         if (!is_system(from))
             if (const Module* m = library(from, path)) return entry_of(*m, ordinal);
-        const std::string key = from + "." + std::to_string(ordinal);
+        return system_place(from + "." + std::to_string(ordinal));
+    }
+    Far system_place(const std::string& key) {
         // (numbers, not functions)
-        static const std::map<std::string, int> kNumbers = {{"KERNEL.178", kFlags}, {"KERNEL.113", 12}, {"KERNEL.114", 0x1000}, {"KERNEL.183", 0}, {"KERNEL.193", 0x40}, {"KERNEL.194", 0xF000}};
+        const std::map<std::string, int> kNumbers = {{"KERNEL.178", flags()}, {"KERNEL.__WINFLAGS", flags()}, {"KERNEL.113", 12}, {"KERNEL.114", 0x1000}, {"KERNEL.183", 0}, {"KERNEL.193", 0x40}, {"KERNEL.194", 0xF000}};
         if (const auto it = kNumbers.find(key); it != kNumbers.end()) return {0, static_cast<std::uint16_t>(it->second)};
         const auto [it, is_new] = gates_.try_emplace(key, static_cast<unsigned>(gate_names_.size()) + 1);
         if (is_new) gate_names_.push_back(key);
         return Machine16::gate(it->second);
     }
     Far imported(const std::string& from, const std::string& name, const std::filesystem::path& path) {
+        if (from == "KERNEL" && text::upper(name) == "__WINFLAGS") return system_place(from + "." + text::upper(name));
         const Module* m = is_system(from) ? nullptr : library(from, path);
         if (m == nullptr) throw ProgramFault(from + "." + name + " is not here");
         const auto it = m->names.find(text::upper(name));
@@ -468,13 +493,23 @@ private:
         add("KERNEL.1", "FatalExit", "w", [](const Given& g) -> std::uint32_t { throw ProgramFault("FatalExit " + std::to_string(g.w(0))); });
         add("KERNEL.137", "FatalAppExit", "ws", [](const Given& g) -> std::uint32_t { throw ProgramFault("FatalAppExit: " + g.s(1)); });
         add("KERNEL.3", "GetVersion", "", [](const Given&) { return 0x06160A03u; });
-        // The library of floating point: the processor here has a coprocessor, which starts as the C library wants it.
-        add("WIN87EM.1", "__fpMath", "", [this](const Given&) {
-            const std::uint16_t what = m_.get(BX);
-            if (what > 3 && what != 11) throw ProgramFault(std::format("WIN87EM is asked for its function {}", what));
-            return std::uint32_t{what == 11 ? 1u : 0u};
+        // The library of floating point, for a processor that has a coprocessor. It computes with 64 bits from the beginning (0) and after a reset (1); 4 and 5
+        // set and tell how it computes. (No error stops the program here, whatever it asks for.)
+        add("WIN87EM.1", "__fpMath", "", [this](const Given&) -> std::uint32_t {
+            switch (const std::uint16_t what = m_.get(BX); what) {
+                case 0: case 1: m_.set_coprocessor_control(0x133F); return 0;
+                case 2: case 3: return 0;
+                case 4: m_.set_coprocessor_control(m_.get(AX) | 0x3F); return 0;
+                case 5: return m_.coprocessor_control();
+                case 11: return 1;
+                default: throw ProgramFault(std::format("WIN87EM is asked for its function {}", what));
+            }
         });
-        add("KERNEL.132", "GetWinFlags", "", [](const Given&) { return std::uint32_t{kFlags}; });
+        add("KERNEL.132", "GetWinFlags", "", [this](const Given&) { return std::uint32_t{flags()}; });
+        // (another selector for the same memory: here the segment itself)
+        add("KERNEL.170", "AllocCStoDSAlias", "w", [](const Given& g) { return std::uint32_t{g.w(0)}; });
+        add("KERNEL.171", "AllocDStoCSAlias", "w", [](const Given& g) { return std::uint32_t{g.w(0)}; });
+        add("KERNEL.176", "FreeSelector", "w", [](const Given&) { return 0u; });
         add("KERNEL.30", "WaitEvent", "w", [](const Given&) { return 0u; });
         add("KERNEL.91", "InitTask", "", [this](const Given&) {
             const auto low = static_cast<std::uint16_t>(task_->data_size);
@@ -567,6 +602,7 @@ private:
             return std::uint32_t{at};
         });
         add("KERNEL.7", "LocalFree", "w", [this](const Given& g) { return near_heap().taken.erase(g.w(0)) != 0 ? 0u : std::uint32_t{g.w(0)}; });
+        add("KERNEL.13", "LocalCompact", "w", [this](const Given&) { return near_heap().largest_free(); });
         for (const char* key : {"KERNEL.8", "KERNEL.11"}) add(key, "LocalLock", "w", [](const Given& g) { return std::uint32_t{g.w(0)}; });
         for (const char* key : {"KERNEL.9", "KERNEL.12"}) add(key, "LocalUnlock", "w", [](const Given&) { return 0u; });
         add("KERNEL.10", "LocalSize", "w", [this](const Given& g) {
@@ -717,10 +753,11 @@ private:
         add("GDI.87", "GetStockObject", "w", [](const Given& g) { return 0x4000u + g.w(0); });
     }
 
-    static constexpr std::uint16_t kFlags = 0x0415;   // protected mode, 386, standard mode, a coprocessor
+    std::uint16_t flags() const { return m_.has_coprocessor ? 0x0415 : 0x0015; }   // protected mode, 386, standard mode; a coprocessor
     Machine16& m_;
     std::string command_line_;
     std::vector<std::unique_ptr<Module>> modules_;
+    std::vector<Module*> loaded_;            // as Windows starts them: a library after those that it needs itself
     const Module* task_ = nullptr;
     std::uint16_t prefix_ = 0;
     std::map<std::string, unsigned> gates_;

@@ -6,11 +6,18 @@
 #include <string.h>
 #include "../library.h"
 
+/* The folder in use and the path behind it. */
+#ifdef _LIB_16
+#define ROOM (_MAX_PATH + 2)
+#else
+#define ROOM (2 * _MAX_PATH + 2)
+#endif
+
 #define IS_SLASH(c) ((c) == '/' || (c) == '\\')
 
 /* `size` counts the 0. Null for `to`: a block from malloc. */
 char *__cdecl _fullpath(char *to, const char *path, size_t size) {
-    LARGE char all[2 * _MAX_PATH + 2];
+    LARGE char all[ROOM];
     size_t root, length;
     int drive = 0;
     if (path == 0 || *path == 0) return _getcwd(to, (int)size);

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -16,7 +17,11 @@ struct ProgramRun16 {
 };
 inline constexpr std::size_t kMostSteps16 = 400'000'000;
 
+// Without a coprocessor each of its instructions is interrupt 7, as on a 486SX. A Windows program that computes with floating point then needs WIN87EM.DLL
+// in its folder.
+enum class Coprocessor : std::uint8_t { Present, Absent };
+
 // `program` is run with `command_line`; its files are those of `folder`. Libraries (NAME.DLL) are taken from there too.
-ProgramRun16 run_program16(const std::filesystem::path& program, std::string_view command_line, const std::filesystem::path& folder, std::size_t most = kMostSteps16);
+ProgramRun16 run_program16(const std::filesystem::path& program, std::string_view command_line, const std::filesystem::path& folder, std::size_t most = kMostSteps16, Coprocessor coprocessor = Coprocessor::Present);
 
 }  // namespace cb::build::compare

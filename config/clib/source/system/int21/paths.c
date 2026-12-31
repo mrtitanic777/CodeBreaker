@@ -18,7 +18,7 @@ int __cdecl _sys_set_attributes(const char *path, unsigned attributes) { return 
 
 int __cdecl _sys_file_of(long handle, struct sys_file *file) {
     struct registers r = {0};
-    long here, end;
+    ADDRESSED long here, end;
     int error;
     r.ax = 0x5700;
     r.bx = (unsigned)handle;
@@ -57,7 +57,7 @@ int __cdecl _sys_rename(const char *from, const char *to) {
 
 size_t __cdecl _sys_folder(int drive, char *to, size_t size) {
     struct registers r = {0};
-    char folder[68];                    /* (DOS's own are at most 67 characters with drive and backslash) */
+    ADDRESSED char folder[68];                    /* (DOS's own are at most 67 characters with drive and backslash) */
     size_t length;
     if (drive == 0) drive = _sys_drive();
     folder[0] = (char)('A' + drive - 1);
@@ -74,7 +74,7 @@ size_t __cdecl _sys_folder(int drive, char *to, size_t size) {
 }
 
 int __cdecl _sys_drive(void) {
-    unsigned drive;
+    ADDRESSED unsigned drive;
     _int21_short(0x1900, 0, 0, 0, &drive);
     return (int)(drive & 0xff) + 1;
 }

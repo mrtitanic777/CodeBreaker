@@ -81,7 +81,7 @@ CodeBreaker compiles what it wrote and runs it beside the original in an emulato
 | Program | What it is compiled with |
 |---|---|
 | 64-bit Windows | clang and its linker: `sudo apt-get install clang lld` (Fedora: `dnf`, Arch: `pacman -S`). Without them the code is written, not checked |
-| 32 and 16-bit Windows | OpenWatcom, whose compilers are part of CodeBreaker. It needs an OpenWatcom folder for the headers and libraries (setting `openwatcom`, or `toolchains/`): one installed for Linux, or a copy of a Windows one |
+| 32 and 16-bit Windows | WinCompiler and CodeBreaker's linker, both part of CodeBreaker. With `CB_OWN_FRONT=0`, OpenWatcom's compilers, also part of it; they need an OpenWatcom folder for the headers and libraries (setting `openwatcom`, or `toolchains/`): one installed for Linux, or a copy of a Windows one. The measurements below were made with OpenWatcom's |
 
 Measured on 2026-12-27 with the same files on both systems, as verified / weak / unverified / does not compile:
 
@@ -125,7 +125,8 @@ names on Linux but are ordinary Linux programs.
 
 The compilers under `toolchains/` are found on any system: the folder `CB_TOOLCHAINS` names, else `toolchains/` above the current folder or
 the program. A Windows path in `settings.json` is passed over here. OpenWatcom's compilers and linker are part of `Core.so`; only their
-headers, libraries and `wlink.lnk` are read from the folder, whose names are matched whatever their case.
+headers, libraries and `wlink.lnk` are read from the folder, whose names are matched whatever their case. Module builds need the folder only
+with `CB_OWN_FRONT=0`.
 
 Compared on 2026-12-25 with the same code built on Windows, over OpenWatcom's own sources:
 

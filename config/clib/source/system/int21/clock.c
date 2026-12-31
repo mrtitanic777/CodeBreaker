@@ -37,7 +37,7 @@ void __cdecl _sys_now(struct sys_time *now) {
 unsigned long __cdecl _sys_ticks(void) {
     static int day;
     static unsigned long before;        /* the days that ended since the first question */
-    struct sys_time now;
+    ADDRESSED struct sys_time now;
     _sys_now(&now);
     if (day != 0 && day != now.day) before += 86400000UL;
     day = now.day;

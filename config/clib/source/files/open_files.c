@@ -19,7 +19,7 @@ static void prepare(void) {
     for (i = 0; i < 5; ++i) {
         const long handle = _sys_standard(i);
         if (i > 2 && handle == -1) continue;
-        _lib_files[i].handle = handle;
+        _lib_files[i].handle = (file_handle)handle;
         _lib_files[i].flags = (unsigned char)(IS_OPEN | IS_TEXT | (handle == -1 ? IS_DEVICE : kind_of(handle)));
     }
 }
@@ -37,7 +37,7 @@ int __cdecl _lib_new_file(long handle, int flags) {
     _sys_lock(&lock);
     for (i = 0; i < MOST_FILES && (_lib_files[i].flags & IS_OPEN); ++i) {}
     if (i < MOST_FILES) {
-        _lib_files[i].handle = handle;
+        _lib_files[i].handle = (file_handle)handle;
         _lib_files[i].has_next = 0;
         _lib_files[i].flags = (unsigned char)(flags | IS_OPEN);
     }

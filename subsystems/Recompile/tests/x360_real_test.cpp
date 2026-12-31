@@ -159,8 +159,6 @@ CB_TEST("recompile.x360.xenias_instruction_tests_through_the_one_recompiler", []
         std::cout << e.what() << "\n" << e.output() << "\n";
         CB_CHECK(false);
         return;
-    } catch (const cb::Error& e) {
-        throw cb::testing::Skipped(std::string("needs the Xbox 360 tools: ") + e.what());
     }
     for (const std::string& m : result.mismatches) std::cout << "  mismatch: " << m << "\n";
     std::cout << "  " << result.tested << " tests run; p-code wrote " << result.translation.translated << " instructions, declined "
