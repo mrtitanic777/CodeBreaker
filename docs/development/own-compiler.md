@@ -338,11 +338,12 @@ Either may be left out, and a DLL may have a `WEP` of its own. The stack is that
 near address of a variable on the stack. `printf` and its kin take their arguments from that stack in every model. What `malloc` gets from Windows belongs to the DLL and stays when the program that called ends.
 
 `system`, `_spawn...` and `_exec...` in DOS need version 3 or later. The words of a program that is started are joined with blanks and have 125 characters at most, the first blank counted, or `errno` is `E2BIG`. `_control87` gives the word as it was before the change, as with 1.52c; in 32 bits it is the new one, as with 2.0. In the compact and large model
-`%Ns` and `%Np` take a far pointer from the arguments all the same, as with 1.52c; a near one that is given there arrives as a far one.
+`%Ns` and `%Np` take a far pointer from the arguments, as with 1.52c, and get one: the compiler makes a near pointer to data far where no parameter is declared for it.
 
 What only 16 bits have is there in every memory model: the far and the near heap (`_fmalloc`, `_nmalloc` and their kin, `_halloc`), the `_f...` functions of `string.h`, `dos.h` with `_int86`, `_intdos` and `_dos_...`, and `bios.h`.
 For DOS alone: `_dos_allocmem`, `_dos_freemem`, `_dos_setblock`, `_dos_keep` and `_chain_intr`. A `long double` has 80 bits: `printf`, `scanf`, `_strtold`, `_atold` and the functions of `math.h` with an `l` behind their names (`sinl`) work with all of them. Of its decimal digits the first 200 are exact, where 1.52c writes 21 and zeros behind them;
-numbers below 3.4e-4932 are written as they are, where 1.52c writes 0; and an exact half is rounded up, as for a `double`, where 1.52c takes the even digit. `expl` and its kin are right to 4 units of the last place, `powl` loses up to 12 bits where its result is very large or very small, as with 1.52c.
+numbers below 3.4e-4932 are written as they are, where 1.52c writes 0; and an exact half is rounded up, as for a `double`, where 1.52c takes the even digit. `expl` and its kin are right to 4 units of the last place, `powl` loses up to 12 bits where its result is very large or very small, as with 1.52c. A `long double` that is written in
+the source (`0.1L`) has them all too.
 
 The heaps can be looked at block by block (`_heapwalk`, `_fheapwalk`, `_nheapwalk`), but the near heap of a Windows program is Windows' own: there `_nheapwalk` finds no block. `_harderr` and its kin are there for DOS alone. A DOS program keeps the whole of its data segment from the beginning,
 so the near heap can grow whatever else takes memory. `mbstowcs` and `wcstombs` without a place for the result count no further than they are told, and `mblen` of no bytes is -1, as with 1.52c; in 32 bits they count everything, and it is 0.

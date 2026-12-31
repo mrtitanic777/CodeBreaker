@@ -10,6 +10,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **CodeBreaker links with a linker of its own** (2026-12-30). Rebuilt modules, `cl`, `link` and drivers no longer go through Open Watcom's. A rebuilt 32-bit module is
   the same file but for the words of its DOS stub, the time stamp and, in a few, the order of two imports. Ours does not make programs
   for OS/2, NetWare, ELF, Phar Lap, QNX, DOS/16M or RDOS, and no overlays; `CB_WLINK=x86link` links with Open Watcom's for now.
+- **Two kinds of wrong address in rebuilt 16-bit modules** (2026-12-31). In a function kept as its instructions, the place of a text or a number in the data was written as the offset of a
+  function that has the same number (`push ds; push 5558h` in SETUPX is a text of a message), and the address of a function at the start of a segment could stay 0 (`mov cx, 0; mov dx,
+  seg X`: COMMDLG gave three edit fields another function as their window procedure). Six functions in 18 modules of Windows 95 had a wrong address: in COMMDLG, DIALER, SETUPX (2),
+  SUWIN and SYSDETMG.
 - **CodeBreaker deletes its temporary files** (2026-12-30). What a build or a check wrote to `codebreaker` in the folder for temporary files stayed there for good, millions of files after
   some weeks. It goes now when the program ends, and what a killed program left goes when the next one starts. `CB_BUILD_FILES=1` keeps it, to look at.
 - **When the check of a module crashes, the message names a file that says where** (2026-12-30). `Judge.exe` leaves the stacks of its threads and a minidump in the state folder's
@@ -25,6 +29,15 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   near pointer and a segment kept in globals is as wide as what the pointer points to (NetMeeting's MNMSHCO wrote one byte of four).
 - **The check of 16-bit programs compares what each call is given** (2026-12-30): the bytes passed, call by call, and what is taken off the stack afterwards. It found a call in SYSDM.CPL that
   passed too little. `cb_calls16 ORIGINAL FOLDER IMAGE` does it for a finished module without compiling anything.
+- **Two kinds of wrong address in rebuilt 16-bit modules** (2026-12-31). In a function kept as its instructions, the place of a text or a number in the data was written as the offset of a
+  function that has the same number (`push ds; push 5558h` in SETUPX is a text of a message), and the address of a function at the start of a segment could stay 0 (`mov cx, 0; mov dx,
+  seg X`: COMMDLG gave three edit fields another function as their window procedure). Six functions in 18 modules of Windows 95 had a wrong address: in COMMDLG, DIALER, SETUPX (2),
+  SUWIN and SYSDETMG.
+- **The check of 16-bit functions no longer refuses what is right** (2026-12-31). It refused some functions that were the original's own instructions: DEFRAG had 18. A number that is by
+  chance the address of an import or of a function is a number now; an address an input takes from the original's data is the rebuild's in the rebuild; a byte a call leaves in a local is the
+  same byte for both. Functions with floating-point instructions are run as they are: before, the loader wrote over each such instruction. `cb_calls16 --own ORIGINAL FOLDER` checks the
+  check: it judges the functions of a finished module that are still the original's instructions, and fails for one it does not find the same, except those
+  `config/build/own_not_the_same.txt` lists with a reason.
 - **Windows 95: Device Manager opens again** (2026-12-30). An address kept in four bytes, stored through with nothing to say what it points to, was written in 16-bit C as a pointer to bytes, and
   COMMCTRL stored one byte of four. It is now as wide as what is read or stored there. The check of 16-bit functions had let it pass, because the memory held the same value already: a store
   over the same value counts now, unless the function read it first.

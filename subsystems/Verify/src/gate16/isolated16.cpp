@@ -253,6 +253,28 @@ CodeDataPlaces code_data_places(const stdfs::path& folder, const std::map<std::s
     return out;
 }
 
+// The functions a build leaves as the original's instructions read the original's data, which stays where it was; what its C reads is a copy. The first are named
+// as well, where the build has the same bytes at the same place (SYSDETMG's 3:75F2 hands two texts on, and was refused for them with its own instructions).
+static void name_data_left(CodeDataPlaces& places, const formats::ne::Module& original, const formats::ne::Module& image) {
+    const std::vector<formats::ne::Segment> was = original.segments(), is = image.segments();
+    const auto held = [](const formats::ne::Module& m, const formats::ne::Segment& s) {
+        if (s.file_offset == 0 || s.file_offset >= m.data().size()) return ByteView();
+        return m.data().subspan(s.file_offset, std::min<std::uint64_t>(s.length, m.data().size() - s.file_offset));
+    };
+    for (auto it = places.original.begin(); it != places.original.end();) {
+        auto end = std::next(it);   // (a run of bytes beside each other)
+        while (end != places.original.end() && end->first.first == it->first.first && end->first.second == std::prev(end)->first.second + 1) ++end;
+        const auto [segment, from] = it->first;
+        const std::size_t size = std::prev(end)->first.second - from + 1;
+        if (segment >= 1 && segment <= was.size() && segment <= is.size()) {
+            const ByteView a = held(original, was[segment - 1]), b = held(image, is[segment - 1]);
+            if (from + size <= a.size() && from + size <= b.size() && std::ranges::equal(a.subspan(from, size), b.subspan(from, size)))
+                for (auto p = it; p != end; ++p) places.built.try_emplace(p->first, p->second);
+        }
+        it = end;
+    }
+}
+
 // DOS functions (INT 21h, by AH) that take nothing in AL
 static bool dos_leaves_al(int ah) {
     static constexpr std::uint8_t kFunctions[] = {0x02, 0x09, 0x0D, 0x0E, 0x19, 0x1A, 0x2A, 0x2C, 0x2F, 0x34, 0x36, 0x39, 0x3A, 0x3B, 0x3C, 0x3E, 0x3F, 0x40, 0x41,
@@ -1071,6 +1093,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     std::map<std::string, std::pair<std::uint32_t, std::uint32_t>> built_at;
     for (const auto& [at, n] : places_ours) built_at.emplace(n, at);
     std::vector<std::pair<std::uint32_t, std::uint32_t>> moved;   // (where in the data, the offset it holds in ours)
+    std::vector<std::pair<std::uint32_t, core16::SegOff>> moved_from;   // (... and the place it holds in the original)
     if (!data.empty())
         for (const formats::ne::InternalPlace& p : nef.internal_places(*seg)) {
             const std::uint32_t size = p.source == 5 ? 2 : 4;
@@ -1079,7 +1102,9 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             const auto known = places_orig.find({p.segment, data[p.site] | static_cast<std::uint32_t>(data[p.site + 1]) << 8});
             if (known == places_orig.end()) continue;
             const auto built = built_at.find(known->second);
-            if (built != built_at.end() && built->second.first == p.segment) moved.emplace_back(p.site, built->second.second);
+            if (built == built_at.end() || built->second.first != p.segment) continue;
+            moved.emplace_back(p.site, built->second.second);
+            moved_from.emplace_back(p.site, core16::SegOff{known->first.first, known->first.second});
         }
     // (and the words of a table of near code pointers, which no relocation marks)
     if (!data.empty()) {
@@ -1088,7 +1113,9 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         for (const auto& [site, place] : decompile::describe::near_code_tables(nef, starts).sites) {
             const auto known = places_orig.find({static_cast<std::uint32_t>(place.seg), static_cast<std::uint32_t>(place.off)});
             const auto built = known == places_orig.end() ? built_at.end() : built_at.find(known->second);
-            if (built != built_at.end() && built->second.first == static_cast<std::uint32_t>(place.seg)) moved.emplace_back(site, built->second.second);
+            if (built == built_at.end() || built->second.first != static_cast<std::uint32_t>(place.seg)) continue;
+            moved.emplace_back(site, built->second.second);
+            moved_from.emplace_back(site, place);
         }
     }
     // (the bytes of those pointers that are 0 on one side alone, where a text read on over them ends on that side; and the byte before each such pointer, where
@@ -1103,6 +1130,22 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     if (!before_pointers.empty())
         for (const formats::ne::InternalPlace& p : nef.internal_places(*seg))
             for (std::uint32_t i = 0; i < (p.source == 5 ? 2u : 4u); ++i) before_pointers.erase(p.site + i);
+    // (which of the module's functions a judged one can store or pass the address of: those whose address the data holds, or its own instructions. DEFRAG's 4:99C8
+    // passes 0 and, beside it, segment 3's selector on, which is no pointer to the function at 3:0000 -- in the rebuild another one is there)
+    const std::map<core16::SegOff, std::vector<core16::SegOff>> code_places = runner.code_places(s.original);
+    std::set<core16::SegOff> in_data;
+    for (const auto& [site, off] : moved_from) in_data.insert(off);
+    const auto handed_out_in = [&](std::uint32_t segment, const lanes::CodeSpan& span) {
+        std::set<std::string> out;
+        for (const auto& [n, at] : s.tables.place) {
+            const auto found = code_places.find(at);
+            const bool here = found != code_places.end() && std::ranges::any_of(found->second, [&](const core16::SegOff& p) {
+                return p.seg >= 1 && p.seg <= segments.size() && (segments[p.seg - 1].is_data() || (p.seg == segment && p.off >= span.start && p.off < span.end));
+            });
+            if (here || in_data.contains(at)) out.insert(n);
+        }
+        return out;
+    };
     Bytes data_ours = data, noisy_ours = noisy;
     for (const auto& [site, off] : moved)
         for (Bytes* const image : {&data_ours, &noisy_ours}) {
@@ -1255,6 +1298,14 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         for (const auto& [other, at] : s.tables.place)
             if (at.seg == oseg && at.off > ooff) later = std::min(later, at.off);
         const lanes::CodeSpan span{ooff, later};
+        // (with the module's other functions run for real, or a call replayed from the running system, an address may come from anywhere)
+        const std::set<std::string> handed_out = handed_out_in(oseg, span);
+        Places orig_here = places_orig, ours_here = places_ours;
+        if (!s.chain)
+            for (Places* const places : {&orig_here, &ours_here})
+                std::erase_if(*places, [&](const auto& p) { return s.tables.place.contains(p.second) && !handed_out.contains(p.second); });
+        for (w16::Callees* const callees : {&base_orig.callees, &base_ours.callees})
+            for (auto& [at, callee] : *callees) callee.handed_out = handed_out.contains(callee.name);
         const std::vector<Vector16> aimed = lanes::win16_directed(nef, oseg, span, 12);
         std::vector<Vector16> seeds = lanes::win16_vectors();
         seeds.insert(seeds.end(), aimed.begin(), aimed.end());
@@ -1322,9 +1373,14 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         };
         const auto with_told = [&](Vector16 v) {
             const bool all = names_locals(v);
-            if ((all || !byte_locals.empty()) && orig_trace != nullptr)
+            // (a byte is left twice in a run that names locals, by each rule once, under one name: the original read the last, and ours was told the first. SUWIN's
+            // 4:7688 was refused so with the original's own instructions in its place)
+            if ((all || !byte_locals.empty()) && orig_trace != nullptr) {
+                std::map<std::string, std::uint32_t> left_last;
                 for (const auto& [call, left] : orig_trace->answered)
-                    if (all ? call.find('>') != std::string::npos : call.ends_with("+0b")) v.answers.try_emplace(call, left);
+                    if (all ? call.find('>') != std::string::npos : call.ends_with("+0b")) left_last.insert_or_assign(call, left);
+                for (const auto& [call, left] : left_last) v.answers.try_emplace(call, left);
+            }
             return v;
         };
         const auto original_run = [&](const Vector16& input, const Bytes& dimg, const emulate::Run* ran) -> Original {
@@ -1346,7 +1402,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             }
             if (diverging) last_orig = r;
             Original out;
-            out.print = print_of(r, places_orig);
+            out.print = print_of(r, input.context ? places_orig : orig_here);
             out.trail = jumps.trail(span, r.path);
             last_path = std::set<std::uint64_t>(r.path.begin(), r.path.end());
             const auto* trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
@@ -1370,6 +1426,19 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         std::optional<GatePrint> by_original_names;   // the last run over the original's data, with the original's names for what it holds
         const auto ours_run = [&](const Vector16& input, const Bytes& dimg) -> GatePrint {
             Vector16 v = with_told(input);
+            // (an input that names what the data holds, found over the original's, has the original's address where a pointer to a function is: in ours it is the
+            // function's place there. DEFRAG calls 3:4542 through DS:080E, and the rebuild ran on in the middle of another function)
+            for (w16::MemoryInit& m : v.mem) {
+                const auto* at = std::get_if<w16::DataOffset>(&m.where);
+                if (at == nullptr || unmoved) continue;
+                for (const auto& [site, off] : moved) {
+                    if (site < at->offset || site + 2 > at->offset + m.data.size()) continue;
+                    std::uint8_t* const word = m.data.data() + (site - at->offset);
+                    if (word[0] != data[site] || word[1] != data[site + 1]) continue;
+                    word[0] = static_cast<std::uint8_t>(off);
+                    word[1] = static_cast<std::uint8_t>(off >> 8);
+                }
+            }
             v.context = side_context(input.context, false);
             lanes::Win16Side side;
             side.data_image = unmoved ? (!dimg.empty() ? noisy : data) : !dimg.empty() ? noisy_ours : data_ours;   // (dimg: `noisy`, or nothing)
@@ -1381,8 +1450,8 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             ours_trace = trace != nullptr ? *trace : nullptr;
             ours_fault = trace != nullptr && *trace && (*trace)->fault && (*trace)->fault->insn ? *(*trace)->fault->insn : std::string();
             by_original_names.reset();
-            if (unmoved) by_original_names = print_of(r, places_orig);
-            return print_of(r, places_ours);
+            if (unmoved) by_original_names = print_of(r, input.context ? places_orig : orig_here);
+            return print_of(r, input.context ? places_ours : ours_here);
         };
 
         // The same input with other bytes in the stack below its arguments and return. (Any two bits beside each other are, over the four salts, each of the four
@@ -1759,8 +1828,9 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 if (!whole && original_keeps && fa.print.exit == "ret" && d->starts_with("keeps SI")) return std::nullopt;
                 // (a made-up argument or answer can pick a pointer to one of the module's functions out of the data and work on it as a number, and the build has
                 // that function elsewhere: SETUPX's 2:94D0 reads a table far past its end, its 10:0034 clears bits of memory "allocated" at such a pointer. Over
-                // the original's data to the byte the two do the same, or they differ)
-                if (!moved.empty() && !v.context && fb.exit == "ret") {
+                // the original's data to the byte the two do the same, or they differ. However the run ended: SETUPX's IPCLOSE hands on what lies behind its list, word by
+                // word and for ever, and DEFRAG's 1:1B14 a number that begins in the middle of such an address)
+                if (!moved.empty() && !v.context) {
                     const emulate::Run kept = last_ours;
                     unmoved = true;
                     try {
@@ -2159,7 +2229,8 @@ std::vector<Isolated16Answer> Isolated16::check(const stdfs::path& original, con
             if (text::lower(fs::to_text(entry.path().filename())) == want) image = entry.path();
         if (image.empty()) throw NotFoundError(folder / original.filename(), 0);
     }
-    const CodeDataPlaces code_data = code_data_places(folder, ours);
+    CodeDataPlaces code_data = code_data_places(folder, ours);
+    if (!code_data.original.empty()) name_data_left(code_data, formats::ne::Module::open_file(original), formats::ne::Module::open_file(image));
     const IsoShare share{spec_, original, image, tables, ours, code_data, options.inputs, options.chain, sizes_by_pushes(spec_, original, tables)};
     const int workers = std::max(1, options.workers > 0 ? options.workers : jobs::default_jobs());
     std::map<std::string, Isolated16Answer> by_name;

@@ -112,8 +112,11 @@ struct Loaded {
     std::vector<std::uint16_t> selectors;              // by segment - 1
     std::vector<std::uint32_t> bases;                  // by segment - 1
     std::uint16_t autodata = 0;                        // the data segment's number, 0: none
+    std::vector<bool> data_segments;                   // each segment: whether it holds data
     std::vector<Bytes> images;                         // each segment as the loader leaves it, relocated (trailing zeros of the window dropped)
     std::unordered_map<std::uint32_t, ImportHit> imports;   // by place in the sentinel segment (slot * kImportStride)
+    std::unordered_set<std::uint32_t> handed_out;      // those of them a fix-up puts somewhere else than in a call: an address the module can store or pass
+    std::map<core16::SegOff, std::vector<core16::SegOff>> code_places;   // the same of its own segments, and where (Runner::code_places)
     Bytes gdt;                                         // the whole descriptor table
     unsigned slot = kModuleSlot;                       // segment 1's GDT index
     bool real_mode = false;                            // a module for real-mode Windows (1.x, 2.x: LINK 4): every selector value loads
@@ -213,9 +216,12 @@ private:
 // Applies one relocation record to its place. The source types seen in practice: 2 SEGMENT (a selector), 5 OFFSET (16 bits), 3 POINTER
 // (far, offset then selector), 0 LOBYTE; any other is written as an offset. A non-additive record starts a chain: each place holds the
 // next place's offset, up to 0xFFFF.
-void patch_chain(Window& w, const formats::ne::Relocation& r, std::uint32_t target_selector, std::uint32_t target_offset) {
+// Returns the places patched.
+std::vector<std::uint32_t> patch_chain(Window& w, const formats::ne::Relocation& r, std::uint32_t target_selector, std::uint32_t target_offset) {
     const unsigned source = r.source;
+    std::vector<std::uint32_t> places;
     auto put = [&](std::uint32_t at) {
+        places.push_back(at);
         if (source == 2) w.write16(at, target_selector);
         else if (source == 3) {
             w.write16(at, target_offset);
@@ -231,13 +237,36 @@ void patch_chain(Window& w, const formats::ne::Relocation& r, std::uint32_t targ
             w.write16(at + 2, w.read16(at + 2) + target_selector);
         } else if (source == 0) w.write8(at, w.read16(at) + target_offset);   // (the byte alone: no carry into the next)
         else w.write16(at, w.read16(at) + target_offset);
-        return;
+        places.push_back(r.offset);
+        return places;
     }
     std::uint32_t off = r.offset;
     for (int seen = 0; off != 0xFFFF && seen < 4096; ++seen) {   // walk the chain (its length is bounded: a loop is damage)
         const std::uint32_t next = w.read16(off);                // the next link is the low 16 bits
         put(off);
         off = next;
+    }
+    return places;
+}
+
+// Whether a fix-up at `at` puts an address there to be stored or passed: an offset or a far pointer that is no call's or jump's operand (9Ah, EAh).
+bool hands_out(const Window& w, const formats::ne::Relocation& r, std::uint32_t at, bool data) {
+    if (r.source == 5) return true;
+    const unsigned before = at > 0 ? w.read16(at - 1) & 0xFFu : 0u;
+    return r.source == 3 && (data || (before != 0x9A && before != 0xEA));
+}
+
+// The numbers the instructions right around `at` load, push or store, each an offset in `segment` it may be: where an address is made of a selector, which has a
+// fix-up or is CS, and an offset, which the linker wrote and nothing marks. `in`: the segment `at` is in.
+void offsets_beside(const Window& w, std::uint32_t in, std::uint32_t at, std::uint32_t segment, std::map<core16::SegOff, std::vector<core16::SegOff>>& out) {
+    constexpr std::uint32_t kAround = 14;
+    for (std::uint32_t p = at - std::min(at, kAround); p <= at + kAround && p + 8 < kWindow; ++p) {
+        const unsigned op = w.bytes[p], modrm = w.bytes[p + 1];
+        std::uint32_t number = 0;
+        if (op == 0x68 || (op & 0xF8) == 0xB8) number = p + 1;   // push n; mov reg, n
+        else if (op == 0xC7 && (modrm >> 3 & 7) == 0) number = p + 2 + (modrm >> 6 == 1 ? 1 : modrm >> 6 == 2 || (modrm & 0xC7) == 6 ? 2 : 0);   // mov word [...], n
+        else continue;
+        out[{segment, w.read16(number)}].push_back({in, p});
     }
 }
 
@@ -297,26 +326,35 @@ std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path, uns
     // The fix-ups. INTERNAL references resolve to (selector:offset) in this GDT; external ones get a unique sentinel far address
     // (sentinel selector : slot) recorded in `imports` for the stand-ins.
     const ImportNamer namer(m.module);
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> selectors;   // (of each segment, where a fix-up puts another's selector alone, and whose)
     for (std::size_t i = 0; i < n; ++i) {
+        const bool holds_data = m.segments[i].is_data();
+        m.data_segments.push_back(holds_data);
+        selectors.clear();
         for (const formats::ne::Relocation& r : m.module.relocations(m.segments[i])) {
-            std::uint32_t target_selector = 0, target_offset = 0;
+            // (a floating-point instruction, marked for a loader that has no coprocessor and makes an interrupt of it. Here is one: the instruction stays. It
+            // was written over with the number of an import that is none, another in each build, and DEFRAG's 2:2520 ran on something else on each side)
+            if (std::holds_alternative<formats::ne::OsFixupRef>(r.target)) continue;
+            std::uint32_t own_segment = 0;
+            std::uint32_t target_selector = 0, target_offset = 0, import_at = 0;
             if (const auto* internal = std::get_if<formats::ne::InternalRef>(&r.target)) {
                 if (internal->segment == 0xFF) {   // moveable: an entry-table ordinal
                     if (internal->entry < 1 || internal->entry > m.entries.size()) continue;
                     const formats::ne::Entry& e = m.entries[internal->entry - 1u];
                     if (e.kind == formats::ne::Entry::Kind::Unused) continue;
+                    own_segment = e.segment;
                     target_selector = m.selector_of(e.segment);
                     target_offset = e.offset;
                 } else {
+                    own_segment = internal->segment;
                     target_selector = m.selector_of(internal->segment);
                     target_offset = internal->entry;
                 }
-            } else if ((r.source == 5 || r.source == 0) && !std::holds_alternative<formats::ne::OsFixupRef>(r.target) &&
-                       kernel_constant(namer.api(r)).has_value()) {
+            } else if ((r.source == 5 || r.source == 0) && kernel_constant(namer.api(r)).has_value()) {
                 // KERNEL's plain numbers (__AHSHIFT 3, __AHINCR 8): written in as the loader does, a word or a byte (`mov cl, __AHSHIFT`)
                 target_selector = 0;
                 target_offset = *kernel_constant(namer.api(r));
-            } else {   // IMPORTORD / IMPORTNAME / OSFIXUP
+            } else {   // IMPORTORD / IMPORTNAME
                 const std::uint32_t slot = static_cast<std::uint32_t>(m.imports.size()) + 1;
                 target_offset = slot * kImportStride;
                 target_selector = selector(kStackSlot + 1);
@@ -331,14 +369,25 @@ std::shared_ptr<const Loaded> load_module(const std::filesystem::path& path, uns
                     hit.kind = "IMPORTNAME";
                     hit.module = namer.module_name(name->module);
                     hit.name_off = name->name_offset;
-                } else {
-                    hit.kind = "OSFIXUP";
                 }
                 const std::optional<std::uint16_t> place = r.source == 5 ? kernel_place(hit.api) : std::nullopt;
                 m.imports[target_offset] = std::move(hit);
+                import_at = target_offset;
                 if (place) target_offset = *place;
             }
-            patch_chain(windows[i], r, target_selector, target_offset);
+            for (const std::uint32_t at : patch_chain(windows[i], r, target_selector, target_offset)) {
+                const unsigned op = at >= 3 ? windows[i].bytes[at - 3] : 0u;   // (the selector in a far call: its offset is in it)
+                if (own_segment != 0 && r.source == 2 && op != 0x9A && op != 0xEA) selectors.emplace_back(at, own_segment);
+                if (!hands_out(windows[i], r, at, holds_data)) continue;
+                if (import_at != 0) m.handed_out.insert(import_at);
+                else if (own_segment != 0) m.code_places[{own_segment, target_offset}].push_back({static_cast<std::uint32_t>(i + 1), at});
+            }
+        }
+        for (const auto& [at, segment] : selectors) offsets_beside(windows[i], static_cast<std::uint32_t>(i + 1), at, segment, m.code_places);
+        if (holds_data) continue;
+        for (std::uint32_t at = 0; at + 1 < windows[i].used; ++at) {   // push cs, but before a near call; mov ..., cs
+            const unsigned op = windows[i].bytes[at], next = windows[i].bytes[at + 1];
+            if ((op == 0x0E && next != 0xE8) || (op == 0x8C && (next >> 3 & 7) == 1)) offsets_beside(windows[i], static_cast<std::uint32_t>(i + 1), at, static_cast<std::uint32_t>(i + 1), m.code_places);
         }
     }
     for (Window& w : windows) {
@@ -1141,7 +1190,7 @@ public:
             if (i != mod_->autodata) code_at_[static_cast<std::uint16_t>(mod_->selector_of(i) & ~3)] = mod_->bases[i - 1];
         }
         for (const auto& [place, callee] : setup_.callees) {
-            places_[place] = callee.name;
+            if (callee.handed_out) places_[place] = callee.name;
             if (place.seg >= 1 && place.seg <= mod_->bases.size() && !(place.seg == seg_ && place.off == offset_))
                 intercept_[mod_->bases[place.seg - 1u] + place.off] = &callee;
         }
@@ -1402,6 +1451,17 @@ private:
         if ((segment & 7) != 0) return {};   // (a selector as the loader gives it: a number answered elsewhere, 9183h, is not one -- SETUPX's 24:0BA8)
         const auto base = code_at_.find(segment);
         if (base == code_at_.end()) return {};
+        // (and only where the module has the address of something right before it that is no function: DEFRAG's 4:9A88 passes 1800h and, beside it, a selector on, and
+        // the bytes that happen to be there are others in a rebuild. A place in a data segment is the same number in both)
+        constexpr std::uint32_t kReach = 64;
+        const std::uint32_t number = (static_cast<std::uint32_t>(segment) >> 3) - mod_->slot + 1;
+        if (number == 0 || number > mod_->data_segments.size() || mod_->data_segments[number - 1]) return {};
+        auto before = mod_->code_places.upper_bound({number, offset});
+        do {
+            if (before == mod_->code_places.begin()) return {};
+            --before;
+            if (before->first.seg != number || before->first.off + kReach <= offset) return {};
+        } while (setup_.callees.contains(before->first));
         std::string out = "code:";
         try {
             for (const std::uint8_t b : uc_.mem_read(static_cast<std::uint64_t>(base->second) + offset, 32)) {
@@ -2118,11 +2178,13 @@ std::map<core16::SegOff, Runner::FarCall> Runner::far_calls(const std::filesyste
     return out;
 }
 
+std::map<core16::SegOff, std::vector<core16::SegOff>> Runner::code_places(const std::filesystem::path& path) { return impl_->module(path)->code_places; }
+
 std::map<std::uint32_t, std::string> Runner::import_places(const std::filesystem::path& path) {
     const std::shared_ptr<const Loaded> module = impl_->module(path);
     std::map<std::uint32_t, std::string> out;
     for (const auto& [offset, hit] : module->imports)
-        if (!hit.api.empty()) out.emplace(offset, hit.api);
+        if (!hit.api.empty() && module->handed_out.contains(offset)) out.emplace(offset, hit.api);
     return out;
 }
 
