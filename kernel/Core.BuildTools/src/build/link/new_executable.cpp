@@ -113,6 +113,7 @@ public:
         Location at;
         std::uint8_t flags = 0;
         bool is_number = false;                             // not a place: `at.offset` is a value
+        bool is_asked_for = false;                          // by the module, not by a far pointer to the place
     };
 
     void set(std::uint16_t ordinal, const Entry& e) {
@@ -125,6 +126,11 @@ public:
         set(ordinal, e);
         return ordinal;
     }
+    // Whether an entry that the module asks for is there.
+    bool is_asked_for(const Location& at) const {
+        const auto known = by_place_.find(std::pair(at.loaded, at.offset));
+        return known != by_place_.end() && entries_.at(known->second).is_asked_for;
+    }
     std::uint16_t of(const Location& at) {
         const auto known = by_place_.find(std::pair(at.loaded, at.offset));
         if (known != by_place_.end()) return known->second;
@@ -133,11 +139,11 @@ public:
         return ordinal;
     }
 
-    template <class IsMoveable>
-    Bytes write(IsMoveable is_moveable, std::size_t& moveable) const {
+    template <class IsMoveable, class Number>
+    Bytes write(IsMoveable is_moveable, Number number, std::size_t& moveable) const {
         constexpr std::uint8_t kNumbers = 0xFE;
         Bytes out;
-        const auto kind = [&](const Entry& e) { return e.is_number ? kNumbers : is_moveable(e.at.loaded) ? entry_flags::kMoveable : static_cast<std::uint8_t>(e.at.loaded + 1); };
+        const auto kind = [&](const Entry& e) { return e.is_number ? kNumbers : is_moveable(e.at.loaded) ? entry_flags::kMoveable : static_cast<std::uint8_t>(number(e.at.loaded)); };
         std::uint16_t next = 1;
         for (auto e = entries_.begin(); e != entries_.end();) {
             for (int gap = e->first - next; gap > 0; gap -= 0xFF) {
@@ -155,7 +161,7 @@ public:
                 if (of == entry_flags::kMoveable) {
                     ++moveable;
                     put(out, entry_flags::kInterrupt, 2);
-                    put(out, static_cast<std::uint32_t>(e->second.at.loaded + 1), 1);
+                    put(out, number(e->second.at.loaded), 1);
                 }
                 put(out, e->second.at.offset, 2);
             }
@@ -240,10 +246,14 @@ private:
         return out;
     }
     const LoadedSegment& loaded(std::size_t i) const { return p_.loaded()[i]; }
+    // The number of the segment that the loader finds there.
+    std::uint16_t to_load(const Location& target) const {
+        const std::size_t number = p_.number(target.loaded);
+        if (number > p_.count_in_file()) throw Fault(fault::kNotSupported, std::format("{} is asked for, which is empty and so not in the program", p_.segments()[loaded(target.loaded).combined.front()].name));
+        return static_cast<std::uint16_t>(number);
+    }
+    // Far pointers to such a segment go through the table of entries, so that the loader may move it.
     bool is_moveable(std::size_t i) const { return loaded(i).traits.is_moveable.value_or(is_library_); }
-    // Whether far pointers to it go through the table of entries, so that the loader may move it. (Not when it begins with an empty segment and nothing
-    // was said of it: so x86link has it.)
-    bool goes_by_entry(std::size_t i) const { return is_moveable(i) && (loaded(i).traits.is_moveable || p_.segments()[loaded(i).combined.front()].size != 0); }
 
     Plan::AutomaticData automatic_data() const { return plan_.automatic_data.value_or(is_library_ ? Plan::AutomaticData::One : Plan::AutomaticData::Many); }
     void find_automatic_data() {
@@ -280,7 +290,7 @@ private:
             for (const PlannedExport& e : all) {
                 if (e.ordinal.has_value() != with_ordinal) continue;
                 const Symbol* const s = p_.symbol(e.internal);
-                EntryTable::Entry entry;
+                EntryTable::Entry entry{.is_asked_for = true};
                 if (s == nullptr || !s->place) throw Fault(fault::kNoExport, std::format("exported symbol {} not found", e.internal));
                 if (const auto at = p_.location(*s)) {
                     entry.at = *at;
@@ -380,7 +390,7 @@ private:
 
     void internal(std::size_t module, const Location& at, const Fixup& f, const Location& target) {
         if (f.is_relative) {
-            if (target.loaded != at.loaded) throw Fault(fault::kNotNear, std::format("file {}: the target of {:04x}:{:04x} is not in the same segment", p_.modules()[module].called(), at.loaded + 1, at.offset));
+            if (target.loaded != at.loaded) throw Fault(fault::kNotNear, std::format("file {}: the target of {:04x}:{:04x} is not in the same segment", p_.modules()[module].called(), p_.number(at.loaded), at.offset));
             return add(at, f.place, target.offset - at.offset - size_of(f.place));
         }
         switch (f.place) {
@@ -388,21 +398,24 @@ private:
         case Fixup::Place::HighByte:
         case Fixup::Place::Offset32: return add(at, f.place, target.offset);
         case Fixup::Place::Offset16:
-            if (!plan_.fixes_offsets_by_entry || !goes_by_entry(target.loaded) || !loaded(target.loaded).is_code) return add(at, f.place, target.offset);
-            return relocations_[at.loaded].add(at.offset, {Source::Offset16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
+            add(at, f.place, target.offset);
+            if (plan_.fixes_offsets_by_entry && is_moveable(target.loaded))
+                if (const Location meant{.loaded = target.loaded, .offset = written(at, f.place)}; f.is_for_the_loader || entries_.is_asked_for(meant))
+                    relocations_[at.loaded].add(at.offset, {Source::Offset16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(meant)});
+            return;
         case Fixup::Place::Selector:
-            if (goes_by_entry(target.loaded) && !plan_.fixes_selectors_only) return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
-            return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, static_cast<std::uint16_t>(target.loaded + 1), 0});
+            if (is_moveable(target.loaded) && !plan_.fixes_selectors_only) return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
+            return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, to_load(target), 0});
         case Fixup::Place::Far16:
             if (!plan_.keeps_far_calls && target.loaded == at.loaded && f.offset != 0 && stays_near(at, target)) return;
             return far(at, target);
         case Fixup::Place::Far32:
             add(at, f.place, target.offset);
-            return relocations_[at.loaded].add(at.offset + 4, {Source::Selector, relocation_kind::kInternal, static_cast<std::uint16_t>(target.loaded + 1), 0});
+            return relocations_[at.loaded].add(at.offset + 4, {Source::Selector, relocation_kind::kInternal, to_load(target), 0});
         }
     }
     void far(const Location& at, const Location& target) {
-        const auto segment = static_cast<std::uint16_t>(target.loaded + 1);
+        const std::uint16_t segment = to_load(target);
         RelocationList& all = relocations_[at.loaded];
         const bool has_more = written(at, Fixup::Place::Far16) != 0;
         if (has_more && !plan_.is_like_link)
@@ -411,7 +424,7 @@ private:
             add(at, Fixup::Place::Offset16, target.offset);
             return all.add(at.offset + 2, {Source::Selector, relocation_kind::kInternal, segment, 0});
         }
-        if (goes_by_entry(target.loaded)) return all.add(at.offset, {Source::Far16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
+        if (is_moveable(target.loaded)) return all.add(at.offset, {Source::Far16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
         all.add(at.offset, {Source::Far16, relocation_kind::kInternal, segment, static_cast<std::uint16_t>(target.offset)});
     }
     // A far call or jump within one segment needs no loader. False: it is neither.
@@ -440,7 +453,7 @@ private:
 
     // Nothing: a place in the file is too far for the alignment.
     std::optional<Bytes> write(std::uint32_t resource_unit) const {
-        const std::size_t unit = std::size_t{1} << shift_, count = p_.loaded().size();
+        const std::size_t unit = std::size_t{1} << shift_, count = p_.count_in_file();
         Bytes out(stub_.begin(), stub_.end());
         if (!plan_.stub_as_it_is) fill_up_to(out, 16);
         const std::size_t ne = out.size();
@@ -466,7 +479,7 @@ private:
         append(out, imports_.names());
         const std::uint32_t entries_at = here();
         std::size_t moveable = 0;
-        append(out, entries_.write([&](std::size_t i) { return is_moveable(i); }, moveable));
+        append(out, entries_.write([&](std::size_t i) { return is_moveable(i); }, [&](std::size_t i) { return static_cast<std::uint32_t>(p_.number(i)); }, moveable));
         if (!plan_.is_like_link) put(out, 0, 1);            // (one zero ends the table; x86link writes two)
         const std::uint32_t entries_size = here() - entries_at;
 
@@ -477,10 +490,11 @@ private:
         put(out, 0, 1);
         const std::size_t others_size = out.size() - others_at;
 
-        for (std::size_t i = 0; i < count; ++i) {
+        for (std::size_t i = 0; i < p_.loaded().size(); ++i) {
+            if (loaded(i).size == 0) continue;              // (LINK has no record of an empty one)
             if (loaded(i).stored != 0) fill_up_to(out, unit);
             const LoadedSegment& l = loaded(i);
-            const std::size_t record = ne + kHeaderSize + i * kSegmentSize, at = out.size();
+            const std::size_t record = ne + kHeaderSize + (p_.number(i) - 1) * kSegmentSize, at = out.size();
             Bytes bytes = bytes_[i];
             const Bytes relocations = relocations_[i].empty() ? Bytes() : relocations_[i].finish(bytes);
             bytes.resize(l.stored);
@@ -525,15 +539,15 @@ private:
         using namespace header_flags;
         put(h, static_cast<std::uint32_t>((is_library_ ? kLibrary : 0) | (plan_.has_no_application_type ? 0 : kUsesWindows) | (plan_.is_protected_mode_only ? kProtectedMode : 0) |
                                           (plan_.starts_each_instance ? kStartsEach : 0) | (!automatic_ ? 0 : automatic_data() == Plan::AutomaticData::One ? kSingleData : kMultipleData)), 2);
-        put(h, automatic_ ? static_cast<std::uint32_t>(*automatic_ + 1) : 0, 2);
+        put(h, automatic_ ? static_cast<std::uint32_t>(p_.number(*automatic_)) : 0, 2);
         put(h, plan_.heap_size.value_or(0), 2);
         put(h, p_.stack_size(), 2);
         const auto start = p_.start();
         put(h, start ? start->offset : 0, 2);
-        put(h, start ? static_cast<std::uint32_t>(start->loaded + 1) : 0, 2);
+        put(h, start ? static_cast<std::uint32_t>(p_.number(start->loaded)) : 0, 2);
         put(h, 0, 2);
-        put(h, is_library_ || !automatic_ || !p_.has_stack() ? 0 : static_cast<std::uint32_t>(*automatic_ + 1), 2);
-        put(h, static_cast<std::uint32_t>(p_.loaded().size()), 2);
+        put(h, is_library_ || !automatic_ || !p_.has_stack() ? 0 : static_cast<std::uint32_t>(p_.number(*automatic_)), 2);
+        put(h, static_cast<std::uint32_t>(p_.count_in_file()), 2);
         put(h, static_cast<std::uint32_t>(imports_.count()), 2);
         put(h, t.others_size, 2);
         put(h, kHeaderSize, 2);

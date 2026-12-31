@@ -319,7 +319,8 @@ private:
         using Kind = ObjectFile::Reference::Kind;
         unsigned place = 0;
         switch (r.kind) {
-        case Kind::Offset16: case Kind::Relative16: place = 1; break;
+        case Kind::Offset16: place = r.is_of_far_function ? 5 : 1; break;      // (5: "loader resolved")
+        case Kind::Relative16: place = 1; break;
         case Kind::Segment: place = 2; break;
         case Kind::FarPointer: place = file_.is_32 ? 11 : 3; break;
         case Kind::Offset32: case Kind::Relative32:

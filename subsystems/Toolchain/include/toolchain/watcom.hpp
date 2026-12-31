@@ -71,6 +71,9 @@ public:
     std::vector<std::filesystem::path> include_dirs(Target target) const;
     // The runtime library directory (the Win16 one holds libentry.obj + clib*.lib).
     std::filesystem::path lib_dir(Target target) const;
+    // The linker's lines for the folders of its libraries: that one, and the one above it with the libraries of floating point.
+    // (`system nt_dll` and the like name them only where Open Watcom's own linker reads its wlink.lnk.)
+    std::vector<std::string> library_folder_lines(Target target) const;
     // What to set in the environment of OpenWatcom's tools, over the inherited one: WATCOM, INCLUDE,
     // WLINK_LNK, a PATH that begins with the tools' folder, and the switch that lets them run from the current
     // directory.

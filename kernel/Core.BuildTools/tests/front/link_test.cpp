@@ -320,9 +320,10 @@ CB_TEST("front_link.numbers_are_asked_for", [] {
 });
 
 // (measured with LINK 5.60: the numbers follow its table of names, not the order in which they are given)
+// (`kept`: LINK, too, refuses the module without any data, L2002: its functions load the number of the data segment)
 CB_TEST("front_link.exports_of_16_bits_are_numbered_as_by_LINK", [] {
     const Folder f("numbers16");
-    f.write("a.c", "#define F(n) int __far __pascal __export n(void) { return 1; }\nF(Zeta) F(Alpha) F(Mid) F(Beta) F(Gamma) F(Aaa) F(Third) F(Other)\n");
+    f.write("a.c", "#define F(n) int __far __pascal __export n(void) { return 1; }\nint kept = 5;\nF(Zeta) F(Alpha) F(Mid) F(Beta) F(Gamma) F(Aaa) F(Third) F(Other)\n");
     f.write("a.def", "LIBRARY T\nEXETYPE WINDOWS\nCODE MOVEABLE DISCARDABLE\nSEGMENTS\n A_TEXT PRELOAD\n NOSUCH FIXED\nEXPORTS\n THIRD\n OTHER @2\n NN=BETA @9\n");
     f.run({"/c", "/Zl", "/GD", "/ALw", "/Gs", "a.c"}, 0, Bits::Sixteen);
     CB_CHECK_EQ(link_c(Bits::Sixteen, {"/NOI", "a,a.dll,nul,,a;"}, f.path).out, std::string());

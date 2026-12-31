@@ -71,6 +71,11 @@ stdfs::path OpenWatcom::lib_dir(Target target) const {
     return target == Target::Win16 ? root_ / "lib286" / "win" : root_ / "lib386" / "nt";
 }
 
+std::vector<std::string> OpenWatcom::library_folder_lines(Target target) const {
+    const stdfs::path folder = lib_dir(target);
+    return {"libpath " + fs::to_text(folder), "libpath " + fs::to_text(folder.parent_path())};
+}
+
 std::map<std::string, std::string> OpenWatcom::environment(Target target) const {
     std::string include;
     for (const stdfs::path& dir : include_dirs(target)) {

@@ -45,11 +45,13 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
         asked(name).is_wanted = true;
     }
     for (const std::string& name : plan_.libraries)
-        if (!libraries.add(name) && plan_.is_like_link) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
+        if (!libraries.add(name)) cannot_open(name, libraries);
     for (std::size_t m = 0; m < modules_.size(); ++m) define(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
+    for (const std::string& name : plan_.system_libraries) libraries.add(name);
     resolve(libraries);
+    say_what_is_not_there();
     take_stand_ins();
     if (plan_.leaves_out_functions) leave_out_unused();
     make_commons();
@@ -247,11 +249,30 @@ void Program::take_wishes_of(std::size_t m) {
     for (const ExportedName& e : modules_[m].exports) asked(e.internal).is_wanted = true;
 }
 
+// LINK ends there; the directives go on, and say it only when a name is looked for there.
+void Program::cannot_open(const std::string& library, const Libraries& libraries) {
+    const std::string file = library_file_name(library);
+    if (plan_.is_like_link || plan_.is_like_link_32) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", file));
+    if (std::ranges::find(plan_.optional_libraries, library) != plan_.optional_libraries.end()) return;
+    if (std::ranges::any_of(libraries_not_there_, [&](const NotThere& other) { return upper(other.file) == upper(file); })) return;
+    libraries_not_there_.push_back({file, libraries.all().size()});
+}
+
+bool Program::is_looked_for(const Symbol& s) const {
+    return s.is_missing() && !s.may_be_common && (!s.has_stand_in || s.is_wanted) && (!s.users.empty() || s.is_wanted);
+}
+
+void Program::say_what_is_not_there() const {
+    for (const NotThere& library : libraries_not_there_) {
+        const bool is_asked = std::ranges::any_of(asked_in_turn_, [&](const Symbol* s) { return is_looked_for(*s) || (s->place && library_of(s->place->module) > library.before); });
+        if (is_asked) say_(fault::kNoLibrary, std::format("cannot open {} : No such file or directory", library.file));
+    }
+}
+
 void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
     if (!plan_.uses_default_libraries) return;
     for (const std::string& name : modules_[m].libraries)
-        if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && plan_.is_like_link_32)
-            throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
+        if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && !plan_.is_like_link) cannot_open(name, libraries);
 }
 
 void Program::bring(ObjectModule module, std::size_t library, Libraries& libraries) {
@@ -280,7 +301,7 @@ bool Program::take_by_name(Libraries& libraries) {
     bool has_taken = false;
     for (std::size_t i = 0; i < asked_in_turn_.size(); ++i) {
         const Symbol& s = *asked_in_turn_[i];
-        if (!s.is_missing() || s.may_be_common || (s.has_stand_in && !s.is_wanted) || (s.users.empty() && !s.is_wanted)) continue;
+        if (!is_looked_for(s)) continue;
         for (std::size_t l = 0; l < libraries.all().size(); ++l) {
             const auto at = module_with(s.name, libraries.all()[l]);
             if (!at || !taken_.emplace(l, *at).second) continue;
@@ -549,7 +570,6 @@ void Program::load() {
     if (plan_.format == Format::Windows) stack_size_ = plan_.stack_size.value_or(own_stack >= kLeastStack ? own_stack : kUsualStack);
     if (is_for_dos()) stack_size_ = plan_.stack_size.value_or(own_stack >= kLeastStack || plan_.is_like_link ? own_stack : kUsualStack);
     if (plan_.format == Format::Nt) stack_size_ = plan_.stack_size.value_or(0x100000);
-    const bool is_windows_16 = plan_.format == Format::Windows || plan_.format == Format::WindowsLibrary;
     if (is_for_dos()) {
         if (const auto s = std::ranges::find_if(segments_, is_stack); s != segments_.end()) s->size = stack_size_;
         return load_for_dos();
@@ -577,10 +597,10 @@ void Program::load() {
         const bool begins_without_data = has_own_page && l.size != 0 && s.group == kDataGroup && upper(s.class_name) == "BSS" && upper(before->class_name) != "BSS";
         s.offset = up_to(l.size, begins_without_data ? std::max(plan_.section_alignment, s.alignment) : s.alignment);
         if (s.stored != 0) l.stored = s.offset + s.stored;
-        if (is_stack(s) && is_windows_16) l.stack = s.size = stack_size_;
+        if (is_stack(s) && is_for_windows_16()) l.stack = s.size = stack_size_;
         if (s.size != 0 || !is_driver()) l.size = s.offset + s.size;        // (an empty one does not round up a driver's object)
         constexpr std::uint32_t kMost = 0x10000;
-        if (!s.is_32 && is_windows_16 && l.size > kMost) say_(fault::kTooLarge, std::format("size of segment {} exceeds 64k by {} bytes", s.name, l.size - kMost));
+        if (!s.is_32 && is_for_windows_16() && l.size > kMost) say_(fault::kTooLarge, std::format("size of segment {} exceeds 64k by {} bytes", s.name, l.size - kMost));
         if (is_flat() && s.is_32 != l.is_32) say_(fault::kMixedSizes, std::format("cannot combine 32-bit segments ({}) with 16-bit segments ({})", s.is_32 ? s.name : segments_[l.combined.front()].name, s.is_32 ? segments_[l.combined.front()].name : s.name));
         if (!is_driver()) l.is_code &= s.is_code;           // (a group of both is data)
         l.combined.push_back(i);
@@ -591,6 +611,12 @@ void Program::load() {
         l.address = next;
         next = up_to(next + l.size, plan_.section_alignment);
     }
+}
+
+std::size_t Program::number(std::size_t loaded) const {
+    if (!is_for_windows_16()) return loaded + 1;
+    const auto end = loaded_.begin() + static_cast<std::ptrdiff_t>(loaded);
+    return static_cast<std::size_t>(std::count_if(loaded_.begin(), end, [](const LoadedSegment& l) { return l.size != 0; })) + 1;
 }
 
 void Program::begin_at(std::uint32_t address) {
