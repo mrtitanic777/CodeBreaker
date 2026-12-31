@@ -1383,8 +1383,9 @@ class PrintL2 : public PrintC {
         if (v->getSize() != 2 || v->isConstant() || v->isAnnotation() || !seen.insert(v).second) continue;
         if (const HighVariable* h = highOf(v); h != nullptr) {
           const auto [at, first] = segments_.emplace(h, seg);
+          // (its other values are other pointers, which this read is not made from: a variable that walks a text of the data and later one of the stack made
+          // each pointer that was ever set to it one of both, NETDI's 13:1186)
           if (!first && at->second != seg) at->second = "\"unknown\"";
-          for (int i = 0; i < h->numInstances(); ++i) todo.push_back(h->getInstance(i));
         }
         if (!v->isWritten()) continue;
         const PcodeOp* def = v->getDef();

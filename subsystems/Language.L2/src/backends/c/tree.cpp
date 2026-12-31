@@ -19,7 +19,19 @@ X present_str(std::string_view s, bool& present) {
     return X::str(s);
 }
 
-std::string_view segment_text(const ir::SegmentRef&) { return "segment"; }
+// The segment a near pointer is in: the register's name, or "segment" for one that has a number or comes from another module.
+std::string_view segment_text(const ir::SegmentRef& s) {
+    const auto* reg = std::get_if<ir::SegmentRegister>(&s);
+    if (reg == nullptr) return "segment";
+    switch (*reg) {
+        case ir::SegmentRegister::Ds: return "ds";
+        case ir::SegmentRegister::Ss: return "ss";
+        case ir::SegmentRegister::Cs: return "cs";
+        case ir::SegmentRegister::Es: return "es";
+        case ir::SegmentRegister::Unknown: break;
+    }
+    return "unknown";
+}
 
 // A slot's value as the document writes it (present: whether the writer writes the key at all).
 X slot_value(const l2::SlotPtr& p, bool& present) {
