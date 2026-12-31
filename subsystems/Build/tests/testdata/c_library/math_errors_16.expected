@@ -38,6 +38,6 @@ ldexp(none, 1) 0 0
 frexp(endless, &i) 1 0
 modf(endless, &result) 0 0
 fabs(none) 0 0
-tan(1.5707963267948966) -1.#INF 0
+tan(1.5707963267948966) 1.63318e+016 0
 atan(none) 0 0
 tanh(none) 0 0

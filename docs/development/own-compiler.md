@@ -308,7 +308,8 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 |---|---|---|
 | A number that is too large, or a division by 0 | ends the program | goes on with infinity |
 | `exp`, `sinh`, `cosh`, `pow` of infinity | the largest number, `ERANGE` | infinity |
-| `tan` of the double nearest to half of pi | -infinity | 1.63312e+016 |
+| `tan` of the double nearest to half of pi | 1.63318e+016, as the processor's own `fptan` | 1.63312e+016, which is right |
+| `printf` with `%Lf` of a negative number that is 0 in the digits asked for | `0.00` (a `double`: `-0.00`) | `-0.00` |
 | `atoi`, `atol`, `atof` | skip blanks and tabs alone | skip all blanks of C, as `strtol` does |
 | `atof("-0")` | 0.0 | -0.0 |
 | `printf` of 1.25e-7 with `%.1e` | rounds the 15 digits it has: `1.3e-007` | rounds the number itself, which is a little less: `1.2e-007` |
