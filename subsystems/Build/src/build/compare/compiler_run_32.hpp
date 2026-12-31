@@ -50,6 +50,9 @@ Verdict difference_recorded_32(const RandomFunctions& program, std::string_view 
 // The same without a record: ours beside ours without optimization (/Od), and beside what `pc` makes, the cl.exe of this PC's own compiler for 32 bits, when it is given.
 Verdict difference_alone_32(const RandomFunctions& program, std::string_view switches, const std::filesystem::path& pc = {}, const std::filesystem::path& keep = {}, MadeBy ours = MadeBy::OwnFront);
 
+// What a port of the emulated machine holds before anything is written to it: this and its own number.
+inline constexpr std::uint32_t kPortsHold = 0x9A8B7C6D;
+
 // A program with `unsigned results[calls]` and `void start(void)` compiled by one of them, run, and its results.
 struct RunResult32 {
     std::vector<std::uint32_t> results;
