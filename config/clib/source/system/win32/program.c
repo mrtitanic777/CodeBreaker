@@ -1,4 +1,4 @@
-/* _sys_begin _sys_exit _sys_program _sys_command_line _sys_environment _sys_say _win32_error: the program */
+/* _sys_begin _sys_exit _sys_number _sys_program _sys_command_line _sys_environment _sys_say _win32_error: the program */
 #include <stdlib.h>
 #include <string.h>
 #include "win32.h"
@@ -6,6 +6,7 @@
 API DWORD SYSTEM GetLastError(void);
 API DWORD SYSTEM GetVersion(void);
 API void SYSTEM ExitProcess(unsigned code);
+API DWORD SYSTEM GetCurrentProcessId(void);
 API char *SYSTEM GetCommandLineA(void);
 API DWORD SYSTEM GetModuleFileNameA(HANDLE module, char *name, DWORD size);
 API char *SYSTEM GetEnvironmentStrings(void);
@@ -27,6 +28,7 @@ void __cdecl _sys_begin(void) {
 }
 
 void __cdecl _sys_exit(int code) { ExitProcess((unsigned)code); }
+int __cdecl _sys_number(void) { return (int)GetCurrentProcessId(); }
 
 static size_t give(char *to, size_t size, const char *from, size_t length) {
     if (length < size) {

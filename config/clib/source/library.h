@@ -37,6 +37,7 @@ struct thread {
     char message[96];                   /* _strerror */
     struct tm calendar;                 /* gmtime, localtime */
     char date[26];                      /* asctime, ctime */
+    void *handle;                       /* the system's for a thread of _beginthread */
     unsigned long chance;               /* rand: one less than its number, for that begins as 1 */
 };
 /* The first thread's; its errno and _doserrno are the variables by these names. */

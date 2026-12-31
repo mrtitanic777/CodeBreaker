@@ -48,7 +48,8 @@ void __cdecl _sys_thread_ends(void) {
 }
 
 void __cdecl _sys_lock(long *lock) {
-    while (InterlockedExchange(lock, 1) != 0) Sleep(0);
+    int times = 0;
+    while (InterlockedExchange(lock, 1) != 0) Sleep(++times < 50 ? 0 : 1);      /* (it may take long: the other one waits for a key) */
 }
 
 void __cdecl _sys_unlock(long *lock) { InterlockedExchange(lock, 0); }
