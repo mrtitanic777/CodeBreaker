@@ -77,6 +77,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win16_lane() {
 
 verify::gate16::Isolated16Spec LaneKit::isolated16_spec() {
     Impl& i = *impl_;
+    i.need_windows_lists();
     knowledge::Knowledge& kb = i.knowledge();
     ArgumentSizes& sizes = i.sizes();
     verify::gate16::Isolated16Spec spec;

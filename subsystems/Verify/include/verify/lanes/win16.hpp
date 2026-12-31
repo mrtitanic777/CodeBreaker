@@ -244,8 +244,9 @@ class Win16Lane final : public Kind {
 public:
     // Bump when what is built or compared changes. 23: the branch-guided inputs found path by path; a fingerprint carries its path; paths= limits; what
     // the deeper inputs showed of the judge itself. 24: the C++ lane's own digests and guessing. 25: a module whose C uses its data segment's value builds; the pointers in
-    // the data are the rebuild's. 26: CallProc32W removes the parameters it is told to.
-    static constexpr int kRev = 26;
+    // the data are the rebuild's. 26: CallProc32W removes the parameters it is told to. 27: a function that uses a name nothing has (`option undefsok`) is not
+    // run into nothing: it does not compile, "links without NAME", or "the decompiler could not read part of it" where the name is the decompiler's mark.
+    static constexpr int kRev = 27;
 
     explicit Win16Lane(Win16LaneSpec spec);
 

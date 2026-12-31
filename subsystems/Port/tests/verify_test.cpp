@@ -123,7 +123,16 @@ struct Fixture {
     }
 };
 
-v::Report compare(const Fixture& f, const v::Config& config, const FakeOriginal& original, v::Services services = {}) {
+// For a program that ends by itself: a computer with much to do can take a minute to start one, and only one that hangs waits this long.
+constexpr std::chrono::milliseconds kLong = std::chrono::minutes(5);
+
+v::Services patient() {
+    v::Services services;
+    services.port_timeout = kLong;
+    return services;
+}
+
+v::Report compare(const Fixture& f, const v::Config& config, const FakeOriginal& original, v::Services services = patient()) {
     services.original = &original;
     return v::compare(config, f.base(), f.base() / "orig.exe", cmd_exe(), services);
 }
@@ -316,14 +325,14 @@ CB_TEST("port.verify.config_errors", [] {
 CB_TEST("port.verify.run_port", [] {
     cb::fs::ScopedTempDir dir("cb-verify-port");
     const auto run = [&](std::string_view cmd, std::string_view in = "", const std::map<std::string, std::string>& env = {},
-                         std::chrono::milliseconds timeout = std::chrono::seconds(20)) {
+                         std::chrono::milliseconds timeout = kLong) {
         return v::run_port(cmd_exe(), dir.path(), cmd, cb::as_bytes(in), env, timeout);
     };
     v::Run r = run("/c echo hi");
     CB_CHECK_EQ(text_of(r.console), "hi\r\n");
     CB_CHECK(r.exit == v::Exit::of(0));
     r = run("/c exit 3");
-    CB_CHECK(r.exit == v::Exit::of(3));
+    CB_CHECK_EQ(r.exit.text(), v::Exit::of(3).text());
     r = run("/c echo out& echo err 1>&2");   // (stderr is in the console, in order)
     CB_CHECK_EQ(text_of(r.console), "out\r\nerr \r\n");
     r = run("/c echo %CB_VERIFY_PROBE%", "", {{"CB_VERIFY_PROBE", "set by the case"}});
@@ -517,8 +526,7 @@ CB_TEST("port.verify.run_cases", [] {
         {"name":"env","cmd":"/c echo %CB_VERIFY_A%%CB_VERIFY_B%"}])",
                                        std::format(R"("env":{{"CB_VERIFY_A":"from the file"}},"programs":{{"ghost":{{"original":"x.exe","port":"{}"}}}})",
                                                    cb::fs::to_text(f.base() / "not-built.exe")));
-    v::Services services;
-    services.port_timeout = std::chrono::minutes(2);   // (`echo` is held up on a machine running the whole gate; only a hang waits this long)
+    v::Services services = patient();
     const auto consoles = v::run_cases(config, f.base(), cmd_exe(), {{"CB_VERIFY_B", " and more"}}, services);
     CB_CHECK_EQ(consoles.size(), std::size_t{3});   // (the ghost's case is left out)
     CB_CHECK_EQ(consoles[0].name, "hello");
@@ -622,7 +630,7 @@ CB_TEST("port.verify.command", [] {
     cb::fs::write_text(f.base() / "unbuilt.json", R"({"original":"orig.exe","port":"nowhere.exe","cases":[]})");
     cb::fs::write_text(f.base() / "noport.json", R"({"original":"orig.exe","cases":[]})");
     const FakeOriginal original([](const stdfs::path&, const stdfs::path&, std::string_view, cb::ByteView) { return shown("hi\r\n"); });
-    v::Services services;
+    v::Services services = patient();
     services.original = &original;
     const cb::cli::Cli cli("codebreaker", {v::command(services)});
     const auto run = [&](std::vector<std::string> args, int& code) {

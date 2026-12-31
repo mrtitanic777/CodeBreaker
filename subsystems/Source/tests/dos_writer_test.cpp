@@ -9,6 +9,7 @@
 #include <algorithm>
 
 #include "base/config.hpp"
+#include "base/tree_config.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
@@ -22,7 +23,7 @@ namespace {
 std::optional<Options> dw_options() {
     static const fs::ScopedTempDir probes_dir("cb_dos_writer_probes");
     try {
-        const config::Config main = config::Config::load(config::current().main_checkout());
+        const config::Config main = cb::testing::config_of_this_tree();
         const auto root = main.path("openwatcom");
         const toolchain::watcom::OpenWatcom ow = toolchain::watcom::OpenWatcom::from_settings(root ? fs::to_text(*root) : std::string());
         if (ow.tool("wasm").empty() || ow.tool("wlink").empty()) return std::nullopt;
@@ -41,7 +42,7 @@ std::string dw_golden(std::string_view name) {
 // A file of the Windows 95 corpus (settings: corpus), or nothing where the corpus is not on this machine.
 std::optional<std::filesystem::path> dw_corpus_file(std::string_view relative) {
     try {
-        const config::Config main = config::Config::load(config::current().main_checkout());
+        const config::Config main = cb::testing::config_of_this_tree();
         if (const auto root = main.path("corpus")) {
             const std::filesystem::path file = *root / fs::from_text(relative);
             if (std::filesystem::is_regular_file(file)) return file;

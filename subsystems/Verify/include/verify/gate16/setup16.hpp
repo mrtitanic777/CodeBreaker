@@ -154,6 +154,7 @@ std::map<std::string, std::string> cabinet_originals(const std::filesystem::path
 struct Timing {
     int welcome_polls = 60;                              // looks at the screen for the Welcome dialog
     std::chrono::milliseconds welcome_poll{4000};
+    std::chrono::milliseconds start{0};                  // for so long a look that gets no screen is not counted: the machine is starting
     std::chrono::milliseconds welcome_settle{8000};      // after the dialog shows, before Enter
     std::chrono::milliseconds continue_poll{3000};
     std::chrono::seconds wait{150};                      // after Enter, to the License page

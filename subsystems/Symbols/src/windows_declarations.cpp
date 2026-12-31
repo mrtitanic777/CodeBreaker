@@ -1,6 +1,7 @@
 // symbols/windows_declarations.cpp -- reading and writing the list of Windows' declarations (see windows_declarations.hpp).
 #include "symbols/windows_declarations.hpp"
 
+#include <algorithm>
 #include <format>
 #include <functional>
 #include <map>
@@ -8,6 +9,7 @@
 #include <set>
 #include <utility>
 
+#include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -102,6 +104,11 @@ void read_declared(Cells& line, Declarations& out) {
     out.declared.push_back(std::move(s));
 }
 
+// The last line for these entries: how many they are, and their checksum.
+string end_of(string_view entries) {
+    return std::format("end\t{}\t{}\n", std::ranges::count(entries, '\n'), crypto::to_hex(crypto::sha256(as_bytes(entries))));
+}
+
 }  // namespace
 
 std::filesystem::path list32(const std::filesystem::path& folder) { return folder / "windows32.txt"; }
@@ -150,9 +157,46 @@ Declarations parse(string_view text) {
     return out;
 }
 
+string text_of(const std::filesystem::path& file) {
+    const auto where = [&](string_view wrong) {
+        return std::format("this list of what Windows declares {}; it was looked for in the folder {}. CodeBreaker's config folder is not whole.", wrong,
+                           fs::to_text(file.parent_path()));
+    };
+    if (!fs::is_file(file)) throw NotFoundError(file, 0, where("is not there"));
+    string text = fs::read_text(file);
+    if (text.empty()) throw IoError(file, 0, where("is empty"));
+    if (text.find('\r') != string::npos) text = text::replace_all(text, "\r\n", "\n");   // (a checkout with Windows' line ends)
+    const std::size_t before = text.rfind("\nend\t");
+    if (before == string::npos && !text.starts_with("end\t")) throw IoError(file, 0, where("is cut off: its last line, with the checksum of the others, is missing"));
+    const std::size_t end = before == string::npos ? 0 : before + 1;
+    const string said = text.substr(end);
+    text.resize(end);
+    if (const string right = end_of(text); said != right) {
+        const std::vector<string_view> cells = text::split(said, '\t');
+        throw IoError(file, 0, where(std::format("is damaged: it has {} lines that do not fit its last line, made for {}. (After a change by hand "
+                                                 "\"node tools/tests/windows_lists.cjs\" makes that line anew)",
+                                                 text::split(right, '\t')[1], cells[1])));
+    }
+    return text;
+}
+
+void check_folder(const std::filesystem::path& folder) {
+    for (const char* name : {"windows32.txt", "windows16.txt", "declared32.txt", "declared16.txt"}) (void)text_of(folder / name);
+}
+
+string with_end(string entries) {
+    const string end = end_of(entries);
+    return std::move(entries) + end;
+}
+
 Declarations read(const std::filesystem::path& file) {
-    if (!fs::is_file(file)) return {};
-    return parse(fs::read_text(file));
+    if (file.empty()) return {};
+    const string text = text_of(file);
+    try {
+        return parse(text);
+    } catch (const FormatError& wrong) {
+        throw IoError(file, 0, std::format("this list of what Windows declares is damaged ({})", wrong.what()));
+    }
 }
 
 string write(const Declarations& list) {

@@ -6,7 +6,9 @@
 #include <string>
 
 #include "core/error.hpp"
+#include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/text.hpp"
 #include "symbols/prototypes.hpp"
 #include "symbols/windows_headers.hpp"
 
@@ -46,6 +48,17 @@ CB_TEST("symbols.windows_headers.every_kind_of_entry_is_written", [] {
     CB_CHECK(has(b, "#define BOTH(a, b) ((a) + (b))"));
     CB_CHECK(!made.text("c.h"));
     CB_CHECK_THROWS_AS(FormatError, WindowsHeaders::parse("", "Q\tnothing\n"));
+});
+
+// An interface is a class for C++, and for C a table with the functions of those it comes from first.
+CB_TEST("symbols.windows_headers.an_interface_for_both_languages", [] {
+    const std::string rows = "Y\tIFirst\ta.h\t\t00000000-0000-0000-c000-000000000046\tULONG\tAddRef\t\n";
+    const std::string text = WindowsHeaders::parse("", rows + "Y\tINext\ta.h\tIFirst\t0000010c-0000-0000-c000-000000000046\tHRESULT\tWalk\tBOOL (__stdcall *)(int, int), void **\n").text("a.h").value();
+    for (const char* line : {"extern const IID IID_INext;", "struct INext : public IFirst {", "    virtual HRESULT __stdcall Walk(BOOL (__stdcall *)(int, int), void **) = 0;", "    ULONG (__stdcall *AddRef)(INext *);",
+                             "    HRESULT (__stdcall *Walk)(INext *, BOOL (__stdcall *)(int, int), void **);", "#define INext_AddRef(object) (object)->lpVtbl->AddRef(object)",
+                             "#define INext_Walk(object, a1, a2) (object)->lpVtbl->Walk(object, a1, a2)"})
+        CB_CHECK(has(text, line));
+    CB_CHECK_THROWS_AS(FormatError, WindowsHeaders::parse("", "Y\tINext\ta.h\tINone\t0\n").text("a.h"));
 });
 
 CB_TEST("symbols.windows_headers.sixteen_bits", [] {
@@ -100,7 +113,7 @@ CB_TEST("symbols.windows_headers.no_macro_hides_a_field_behind_a_parameter", [] 
                 if (!std::regex_match(line, macro, MACRO)) continue;
                 ++macros;
                 const std::string id = macro[1], parameters = macro[2], body = macro[3];
-                if (id == "FIELD_OFFSET" || id == "FIELDOFFSET" || id == "CONTAINING_RECORD" || id == "NdrFieldOffset") continue;   // (a field's name is what they are given)
+                if (id == "FIELD_OFFSET" || id == "FIELDOFFSET" || id == "CONTAINING_RECORD" || id == "NdrFieldOffset" || id == "V_UNION") continue;   // (a field's name is what they are given)
                 std::set<std::string> given;
                 for (std::sregex_iterator it(parameters.begin(), parameters.end(), WORD), end; it != end; ++it) given.insert(it->str());
                 for (std::sregex_iterator it(body.begin(), body.end(), FIELD), end; it != end; ++it)
@@ -109,4 +122,25 @@ CB_TEST("symbols.windows_headers.no_macro_hides_a_field_behind_a_parameter", [] 
         }
     CB_CHECK_EQ(hidden, std::string());
     CB_CHECK(macros > 400);
+});
+
+// In 16 bits a pointer without FAR or NEAR has the size of the memory model: GlobalLock lost its segment in the small one.
+CB_TEST("symbols.windows_headers.every_pointer_of_a_16_bit_function_says_how_far_it_reaches", [] {
+    const auto folders = symbols::prototypes::HeaderFolders::shipped(testing::data_path("..").lexically_normal());
+    std::istringstream lines(fs::read_text(folders / "windows16.txt"));
+    std::string bare;
+    int functions = 0;
+    for (std::string line; std::getline(lines, line);) {
+        std::vector<std::string> cells;
+        for (const std::string_view cell : text::split(text::trim(line, "\r\n"), '\t')) cells.emplace_back(cell);
+        if (cells.size() < 8 || cells[0] != "F" || cells[6].empty()) continue;   // (without a DLL: the C library's, where the model decides)
+        ++functions;
+        for (std::size_t i = 2; i < cells.size(); i = i == 2 ? 8 : i + 2)
+            if (cells[i].find('*') != std::string::npos && !std::regex_search(cells[i], std::regex("FAR|NEAR|_huge|__far|__near"))) bare += cells[1] + ": " + cells[i] + "\n";
+    }
+    CB_CHECK_EQ(bare, std::string());
+    CB_CHECK(functions > 1500);
+    const std::string windows = WindowsHeaders::read16(folders).text("windows.h").value();
+    CB_CHECK(std::regex_search(windows, std::regex(R"(void FAR \* __far __pascal GlobalLock\()")));
+    CB_CHECK(std::regex_search(windows, std::regex(R"(void NEAR \* __far __pascal LocalLock\()")));
 });

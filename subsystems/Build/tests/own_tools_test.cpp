@@ -12,6 +12,8 @@
 #include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/testing_work.hpp"
+#include "symbols/prototypes.hpp"
+#include "symbols/windows_headers.hpp"
 
 using namespace cb;
 namespace own_tools = cb::build::own_tools;
@@ -202,6 +204,44 @@ CB_TEST("own_tools.a_windows_program_needs_no_import_libraries_of_microsofts", [
 });
 
 // An ordinary C program, and nothing else: headers, C library and import library are CodeBreaker's.
+// windows.h has OLE where the Windows 95 SDK's has it, and leaves it out where that does.
+CB_TEST("own_tools.windows_h_has_ole_unless_it_is_told_not_to", [] {
+    if (!own_tools::available()) return;
+    const std::filesystem::path dir = empty_folder("windows-ole");
+    const std::string mine = "typedef int IStream, BSTR, IID;\n";   // (names of OLE's: refused where windows.h has them)
+    for (const auto& [defined, has_ole] : {std::pair{"", true}, std::pair{"#define WIN32_LEAN_AND_MEAN\n", false}, std::pair{"#define NOGDI\n", false},
+                                           std::pair{"#define WIN32_LEAN_AND_MEAN\n#define INC_OLE2\n", true}}) {
+        fs::write_text(dir / "a.c", std::string(defined) + "#include <windows.h>\n" + mine);
+        const build::ToolOutcome made = own_tools::run(own_tools::Tool::Compiler, build::Processor::i386, {"/nologo", "/c", "a.c"}, dir, {{"LIB", ""}, {"INCLUDE", ""}});
+        CB_CHECK_EQ(made.out.find("error") != std::string::npos, has_ole);
+    }
+});
+
+// OLE's headers and the identifiers of uuid.lib: Windows itself is asked for an interface by them.
+CB_TEST("own_tools.an_ole_program_needs_nothing_of_microsofts", [] {
+    if (!own_tools::available()) return;
+    const std::filesystem::path dir = empty_folder("ole");
+    const std::string head = "#define COBJMACROS\n#include <windows.h>\n#include <ole2.h>\nvoid __cdecl start(void) {\n    IStream *made;\n    IUnknown *asked;\n    ULONG written = 0;\n"
+                             "    if (FAILED(CreateStreamOnHGlobal(NULL, TRUE, &made))) ExitProcess(100);\n";
+    fs::write_text(dir / "a.c", head + "    if (IStream_QueryInterface(made, &IID_IStream, (void **)&asked) != S_OK) ExitProcess(101);\n"
+                                       "    if (IUnknown_QueryInterface(asked, &IID_IMoniker, (void **)&asked) != E_NOINTERFACE) ExitProcess(102);\n"
+                                       "    IStream_Write(made, \"four\", 4, &written);\n    ExitProcess(written + IStream_Release(made));\n}\n");
+    fs::write_text(dir / "b.cpp", "extern \"C\" void __cdecl start(void);\n" + head +
+                                      "    if (made->QueryInterface(IID_IStream, (void **)&asked) != S_OK) ExitProcess(101);\n    if (asked->Release() != 1) ExitProcess(102);\n"
+                                      "    made->Write(\"four\", 4, &written);\n    ExitProcess(written + made->Release());\n}\n"
+                                      "class Mine : public IPersist {\npublic:\n    STDMETHOD(QueryInterface)(REFIID, void **) { return E_NOINTERFACE; }\n    STDMETHOD_(ULONG, AddRef)() { return 2; }\n"
+                                      "    STDMETHOD_(ULONG, Release)() { return 1; }\n    STDMETHOD(GetClassID)(CLSID *id) { *id = CLSID_NULL; return S_OK; }\n};\nMine mine;\nIPersist *known = &mine;\n");
+    const auto run = [&](own_tools::Tool tool, const Words& words) { return own_tools::run(tool, build::Processor::i386, words, dir, {{"LIB", ""}, {"INCLUDE", ""}}); };
+    for (const auto& [source, object, expected] : {std::tuple{"a.c", "a.obj", 5u}, std::tuple{"b.cpp", "b.obj", 4u}}) {
+        const build::ToolOutcome compiled = run(own_tools::Tool::Compiler, {"/nologo", "/c", "/W3", "/WX", "/Zl", source});
+        CB_CHECK_EQ(compiled.out, std::string(source) + "\n");
+        const build::ToolOutcome made = run(own_tools::Tool::Linker, {"/nologo", "/subsystem:console", "/entry:start", "/out:o.exe", object, "kernel32.lib", "ole32.lib", "uuid.lib"});
+        CB_CHECK_EQ(made.out, "");
+        const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "o.exe")}, .cwd = dir});
+        CB_CHECK_EQ(ran.exit_code, expected);
+    }
+});
+
 CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
     if (!own_tools::available()) return;       // (the build tools are not in this system's kernel)
     const std::filesystem::path dir = empty_folder("c-library");
@@ -267,4 +307,25 @@ CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
     CB_CHECK_EQ(run(own_tools::Tool::Librarian, {"/nologo", "/out:libc.lib", "own.obj"}).exit_code, 0);
     const std::string partly = run(own_tools::Tool::Compiler, {"/nologo", "a.c"}).out;
     CB_CHECK(partly.find("\"_atof\"") != std::string::npos && partly.find("\"__strdup\"") != std::string::npos && partly.find("\"_strdup\"") == std::string::npos);
+});
+
+// Each header of Windows that CodeBreaker writes compiles where it is the first and only one: print.h of 16 bits did not, and nothing said so.
+CB_TEST("own_tools.every_header_of_windows_compiles_alone", [] {
+    if (!own_tools::available()) return;
+    using symbols::windows_headers::WindowsHeaders;
+    const auto lists = symbols::prototypes::HeaderFolders::shipped(testing::data_path("..").lexically_normal());
+    for (const auto target : {build::Processor::i86, build::Processor::i386}) {
+        const bool is_16 = target == build::Processor::i86;
+        const std::filesystem::path dir = empty_folder(is_16 ? "headers-alone-16" : "headers-alone-32");
+        std::vector<std::string> arguments = {"/nologo", "/c", "/W1"};
+        const std::vector<std::string> names = (is_16 ? WindowsHeaders::read16(lists) : WindowsHeaders::read(lists)).names();
+        CB_CHECK(names.size() > 10);
+        for (const std::string& name : names) {
+            const std::string file = name.substr(0, name.find('.')) + ".c";
+            fs::write_text(dir / file, "#include <" + name + ">\nint x;\n");
+            arguments.push_back(file);
+        }
+        const build::ToolOutcome made = own_tools::run(own_tools::Tool::Compiler, target, arguments, dir, {{"LIB", ""}, {"INCLUDE", ""}});
+        CB_CHECK_EQ(made.out.find(" error C") == std::string::npos ? std::string() : made.out, std::string());
+    }
 });

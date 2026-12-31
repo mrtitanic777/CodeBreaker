@@ -9,9 +9,12 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/error.hpp"
 #include "knowledge/reads.hpp"
+#include "symbols/windows_declarations.hpp"
 
 namespace proto = cb::symbols::prototypes;
+namespace list = cb::symbols::windows_declarations;
 
 namespace {
 
@@ -230,9 +233,13 @@ CB_TEST("symbols.prototypes.missing_folders_and_stamp", [] {
     // the list CodeBreaker carries comes before the folders: its declarations are kept, and the stamp knows its text
     const std::filesystem::path shipped = proto::HeaderFolders::shipped(tmp.path() / "cb");
     CB_CHECK(standard.declarations == shipped);
-    const std::string without = proto::stamp(standard);
+    CB_CHECK_THROWS_AS(cb::NotFoundError, proto::stamp(standard));
+    CB_CHECK_THROWS_AS(cb::NotFoundError, proto::read_headers(standard));
     cb::fs::make_dirs(shipped);
-    cb::fs::write_text(shipped / "windows16.txt", "F\tOne\tint\tstdcall\tWINAPI\ta.h\t\t\tWORD\t\n");
+    cb::fs::write_text(shipped / "windows32.txt", list::with_end(""));
+    cb::fs::write_text(shipped / "windows16.txt", list::with_end(""));
+    const std::string without = proto::stamp(standard);
+    cb::fs::write_text(shipped / "windows16.txt", list::with_end("F\tOne\tint\tstdcall\tWINAPI\ta.h\t\t\tWORD\t\n"));
     CB_CHECK(proto::stamp(standard) != without);
     put(tmp.path() / "ref" / "Microsoft Windows 95 DDK" / "INC16", "b.h", "long WINAPI One(int count);\nint WINAPI Two(int);\n");
     const proto::Headers read = proto::read_headers(standard);
@@ -273,4 +280,22 @@ RtlVirtualUnwind(
     CB_CHECK_EQ(x64->parameters.size(), std::size_t{8});
     CB_CHECK_EQ(x64->parameters[2].name, "ControlPc");
     CB_CHECK(proto::stamp64(folders) != proto::stamp(folders));
+});
+
+// The FAR of a result that is a pointer stays; the FAR of the function goes. (GlobalLock came out as `void *`, which loses the segment.)
+CB_TEST("symbols.prototypes.a_result_keeps_the_far_of_its_pointer", [] {
+    const cb::fs::ScopedTempDir tmp("cb-proto");
+    put(tmp.path() / "w16", "windows.h",
+        "void FAR* WINAPI GlobalLock(HGLOBAL);\nvoid NEAR* WINAPI LocalLock(HLOCAL);\nchar FAR * FAR PASCAL Text(int);\nint FAR PASCAL Number(int);\n"
+        "char FAR * FAR * WINAPI Both(int);\nLPSTR FAR PASCAL Named(int);\n");
+    proto::HeaderFolders folders;
+    folders.w16 = {tmp.path() / "w16"};
+    const proto::PrototypeTable table(proto::read_headers(folders));
+    const auto result = [&](const char* name) { return table.of(name, proto::Bits::W16)->returns; };
+    CB_CHECK_EQ(result("GlobalLock"), "void FAR *");
+    CB_CHECK_EQ(result("LocalLock"), "void NEAR *");
+    CB_CHECK_EQ(result("Text"), "char FAR *");
+    CB_CHECK_EQ(result("Number"), "int");
+    CB_CHECK_EQ(result("Both"), "char FAR * FAR *");
+    CB_CHECK_EQ(result("Named"), "LPSTR");
 });

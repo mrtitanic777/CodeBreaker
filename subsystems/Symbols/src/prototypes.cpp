@@ -338,8 +338,11 @@ void read_declarations(const string& text, const string& header, PrototypeMap& o
         std::reverse(result.begin(), result.end());
         std::vector<string> kept;
         bool is_typedef = false;
-        for (const string& w : result) {
-            if (not_a_type(w) || !convention_of_word(w).empty() || text::iequals(w, "FAR") || text::iequals(w, "NEAR")) continue;
+        for (size_t k = 0; k < result.size(); ++k) {
+            const string& w = result[k];
+            if (not_a_type(w) || !convention_of_word(w).empty()) continue;
+            // (FAR in front of a star says what the result points with; any other one is the function's own, as in `int FAR PASCAL f`)
+            if ((text::iequals(w, "FAR") || text::iequals(w, "NEAR")) && (k + 1 == result.size() || result[k + 1] != "*")) continue;
             kept.push_back(w);
             if (w == "typedef") is_typedef = true;
         }
@@ -517,7 +520,7 @@ std::string stamp(const HeaderFolders& folders) {
     };
     if (!folders.declarations.empty()) {
         for (const auto& list : {windows_declarations::list16(folders.declarations), windows_declarations::list32(folders.declarations)}) {
-            if (fs::is_file(list)) parts.push_back(crypto::to_hex(crypto::sha256(fs::read_file(list))).substr(0, 16));
+            parts.push_back(crypto::to_hex(crypto::sha256(as_bytes(windows_declarations::text_of(list)))).substr(0, 16));   // (throws when it is not whole)
         }
     }
     add(folders.w16);

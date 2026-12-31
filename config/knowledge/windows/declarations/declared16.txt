@@ -14,7 +14,7 @@ I	dlgs.h	windows.h
 I	lzexpand.h	windows.h
 I	commctrl.h	prsht.h
 I	drivinit.h	print.h
-I	print.h	prsht.h	after
+I	print.h	prsht.h
 L		windows.h	#ifndef WINVER
 L		windows.h	#define WINVER 0x400
 L		windows.h	#endif
@@ -2477,3 +2477,4 @@ N	VIF_CANNOTRENAME	ver.h		8192L
 N	VIF_CANNOTDELETECUR	ver.h		16384L
 N	VIF_OUTOFMEMORY	ver.h		32768L
 N	MCI_SEQ_NONE	mmsystem.h		65533L
+end	2479	e7511aa8292df16e6480d925b0850eaf67116ed2133990bfa0a1e9c76910a1b6

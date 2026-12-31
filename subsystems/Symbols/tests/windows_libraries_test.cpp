@@ -40,6 +40,13 @@ CB_TEST("symbols.windows_libraries.arguments_count_as_they_lie_on_the_stack", []
     CB_CHECK_EQ(all.functions("winspool.lib").at(0).symbol(), "_Print@0");
 });
 
+CB_TEST("symbols.windows_libraries.uuid_lib_has_the_identifiers", [] {
+    using symbols::windows_libraries::Identifier;
+    const WindowsLibraries all = WindowsLibraries::parse("", "", "T\tULONG\ta.h\tunsigned long\nY\tIFirst\ta.h\t\t00000000-0000-0000-c000-000000000046\tULONG\tAddRef\t\nG\tCLSID_One\ta.h\t0000030b-0000-0000-c000-000000000046\n");
+    CB_CHECK(all.identifiers("UUID.LIB") == (std::vector<Identifier>{{"IID_IFirst", "00000000-0000-0000-c000-000000000046"}, {"CLSID_One", "0000030b-0000-0000-c000-000000000046"}}));
+    CB_CHECK(all.identifiers("ole32.lib").empty());
+});
+
 CB_TEST("symbols.windows_libraries.of_the_list_we_carry", [] {
     const WindowsLibraries all = WindowsLibraries::read(knowledge::HeaderFolders::shipped(testing::data_path("..").lexically_normal()));
     const auto has = [&](const char* library, const char* symbol) {

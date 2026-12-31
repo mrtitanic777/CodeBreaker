@@ -6,6 +6,7 @@
 #include <iostream>
 #include <thread>
 
+#include "base/tree_config.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
@@ -146,13 +147,13 @@ CB_TEST("engine.machine_lanes.the_lane_kit_has_a_registered_machine_like_one_of_
     CB_CHECK_EQ(machine_of_file("game.unheard"), "");
     std::optional<config::Config> config;
     try {
-        config = config::Config::load(config::current().main_checkout());
+        config = cb::testing::config_of_this_tree();
     } catch (const Error&) {
         throw cb::testing::Skipped("needs the checkout's configuration");
     }
     fs::ScopedTempDir state("cb-machine-lanes");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(*config);
     const std::shared_ptr<const verify::lanes::Kind> lane = kit.machine_lane("toykit");
     CB_CHECK(lane != nullptr);
     if (!lane) return;

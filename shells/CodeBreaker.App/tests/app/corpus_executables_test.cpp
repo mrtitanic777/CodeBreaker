@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "base/tree_config.hpp"
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
@@ -80,7 +81,7 @@ CB_TEST("app.corpus_executables.lists_the_windows_95_corpus_as_recorded", [] {
     // A proof against the live corpus (CB_CORPUS_EXECUTABLES_PROOF=1): it reads the main checkout's products, which a test build's
     // surroundings do not always reach (it listed nothing there).
     cb::testing::opt_in("CB_CORPUS_EXECUTABLES_PROOF", "the live corpus listing proof");
-    const config::Config config = config::Config::load(config::Config::load(testing::data_path("..")).main_checkout());
+    const config::Config config = cb::testing::config_of_this_tree();
     const base::Products products = config.products();
     std::error_code ec;
     if (!stdfs::is_directory(products.target_folder, ec)) throw cb::testing::Skipped("needs the corpus products folder");

@@ -54,11 +54,11 @@ NumberedFunction numbered(string symbol, string_view place) {
 string ImportedFunction::symbol() const { return is_stdcall ? std::format("_{}@{}", name, argument_bytes) : "_" + name; }
 
 WindowsLibraries WindowsLibraries::read(const std::filesystem::path& folder) {
-    const auto text_of = [](const std::filesystem::path& file) { return fs::is_file(file) ? fs::read_text(file) : string(); };
-    return parse(text_of(windows_declarations::list32(folder)), text_of(windows_declarations::list16(folder)));
+    return parse(windows_declarations::text_of(windows_declarations::list32(folder)), windows_declarations::text_of(windows_declarations::list16(folder)),
+                 windows_declarations::text_of(folder / "declared32.txt"));
 }
 
-WindowsLibraries WindowsLibraries::parse(string_view list, string_view list16) {
+WindowsLibraries WindowsLibraries::parse(string_view list, string_view list16, string_view declared32) {
     WindowsLibraries out;
     const windows_declarations::Declarations read = windows_declarations::parse(list);
     for (const string_view line : text::lines(list)) {
@@ -85,6 +85,12 @@ WindowsLibraries WindowsLibraries::parse(string_view list, string_view list16) {
         }
         if (f) out.by_module_[text::lower(f->module)].push_back(*f);
     }
+    // (rows Y and G of symbols/windows_headers)
+    for (const string_view line : text::lines(declared32)) {
+        const std::vector<string_view> cells = text::split(line, '\t');
+        if (cells[0] == "Y" && cells.size() > 4) out.identifiers_.push_back({"IID_" + string(cells[1]), string(cells[4])});
+        if (cells[0] == "G" && cells.size() > 3) out.identifiers_.push_back({string(cells[1]), string(cells[3])});
+    }
     return out;
 }
 
@@ -108,5 +114,7 @@ std::vector<NumberedFunction> WindowsLibraries::functions16(string_view library)
         if (const auto at = by_module_.find(module); at != by_module_.end()) out.insert(out.end(), at->second.begin(), at->second.end());
     return out;
 }
+
+std::vector<Identifier> WindowsLibraries::identifiers(string_view library) const { return stem_of(library) == "uuid" ? identifiers_ : std::vector<Identifier>(); }
 
 }  // namespace cb::symbols::windows_libraries
