@@ -1,6 +1,6 @@
 /* _near_allocate _near_resize _near_release _near_size_of _near_check_heap _near_shrink_heap: the near heap, which is Windows' own */
 #include "win16.h"
-#include "../int21/heap.h"
+#include "../int21/blocks.h"
 
 /* What is fixed (0) has its address as the number that Windows knows it by. */
 unsigned __far __pascal LocalAlloc(unsigned flags, unsigned size);

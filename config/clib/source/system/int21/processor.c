@@ -75,33 +75,15 @@ static void two_to_that(void) {
 enum wanted { SINE, COSINE, TANGENT };
 
 static double of_angle(double x, enum wanted wanted) {
-    /* pi/2 in three parts; the first two have 33 bits, so that they times `halves` are exact */
+    /* pi/2 in three parts; the first two have 33 bits, so that they times `halves` (31 bits) are exact */
     static const double inverse = 0.63661977236758134308, first = 1.57079632673412561417, second = 6.07710050630396597660e-11,
                         third = 2.02226624879595063154e-21;
-    const int is_large = x > 1e9 || x < -1e9;
-    unsigned status;
     long halves;
     double left;
     BEGIN
-    if (is_large) {
-        __asm {
-            fldpi
-            fadd st, st(0)
-            fld x
-        }
-        do {                            /* (one step takes at most 63 bits off) */
-            __asm {
-                fprem
-                fnstsw status
-                fwait
-            }
-        } while (status & 0x400);
-        __asm fstp st(1)
-    } else {
-        __asm fld x
-    }
     /* x less so many halves of pi: at most a quarter is left on either side */
     __asm {
+        fld x
         fld inverse
         fmul st, st(1)
         frndint

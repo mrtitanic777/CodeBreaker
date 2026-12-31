@@ -1,9 +1,9 @@
-/* heap.h -- the heaps of 16 bits: a near one in the program's data segment, and a far one of many segments.
+/* blocks.h -- the heaps of 16 bits: a near one in the program's data segment, and a far one of many segments.
 
    A piece of a segment holds blocks, one behind the other; before each stands a word with its size, which is even, and 1 more while
    it is in use. The last one has the size 0. */
-#ifndef HEAP_H
-#define HEAP_H
+#ifndef BLOCKS_H
+#define BLOCKS_H
 
 #include "int21.h"
 

@@ -1,5 +1,5 @@
 /* _heap_begin _heap_extend _heap_take _heap_give _heap_size _heap_change _heap_is_good _heap_cut: blocks in a piece of a segment */
-#include "heap.h"
+#include "blocks.h"
 
 typedef unsigned __far *BLOCK;
 #define IN_USE 1U

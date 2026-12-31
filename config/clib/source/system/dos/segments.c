@@ -1,5 +1,5 @@
 /* _heap_segment _heap_resize_segment _heap_release_segment: DOS's memory */
-#include "../int21/heap.h"
+#include "../int21/blocks.h"
 
 unsigned __cdecl _heap_segment(unsigned size) {
     unsigned segment;

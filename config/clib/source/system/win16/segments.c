@@ -1,6 +1,6 @@
 /* _heap_segment _heap_resize_segment _heap_release_segment: Windows' memory */
 #include "win16.h"
-#include "../int21/heap.h"
+#include "../int21/blocks.h"
 
 unsigned __far __pascal GlobalAlloc(unsigned flags, unsigned long size);
 unsigned __far __pascal GlobalReAlloc(unsigned handle, unsigned long size, unsigned flags);

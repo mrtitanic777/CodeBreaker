@@ -1,6 +1,6 @@
 /* _near_allocate _near_resize _near_release _near_size_of _near_check_heap _near_shrink_heap: the near heap, from the end of the stack on */
 #include <stdlib.h>
-#include "../int21/heap.h"
+#include "../int21/blocks.h"
 #include "dos.h"
 
 #define STEP 0x2000U                    /* so much more is taken from DOS at a time */

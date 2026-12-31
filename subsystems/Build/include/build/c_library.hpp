@@ -21,6 +21,8 @@ struct Target {
     System system = System::Win32;
     char model = 'S';             // the memory model, in 16 bits: S, M, C or L
     Target(System s, char m = 'S') : system(s), model(m) {}     // (a system alone is one, too)
+    bool has_far_code() const { return model == 'M' || model == 'L'; }
+    bool has_far_data() const { return model == 'C' || model == 'L'; }
 };
 
 // The folder to give a compiler as INCLUDE, on the disk (a download unpacks it).

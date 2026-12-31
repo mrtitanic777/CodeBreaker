@@ -55,7 +55,7 @@ int __cdecl _sys_write(long handle, const void *from, size_t count, size_t *done
     return error;
 }
 
-int __cdecl _sys_seek(long handle, long distance, int from, long *place) {
+static int seek(long handle, long distance, int from, long *place) {
     struct registers r = {0};
     int error;
     r.ax = 0x4200 | from;
@@ -64,6 +64,20 @@ int __cdecl _sys_seek(long handle, long distance, int from, long *place) {
     r.dx = (unsigned)distance;
     error = _int21(&r);
     if (error == 0) *place = (long)((unsigned long)r.dx << 16 | r.ax);
+    return error;
+}
+
+/* DOS goes before the beginning, too, and calls it no error. */
+int __cdecl _sys_seek(long handle, long distance, int from, long *place) {
+    long before;
+    int error;
+    if (distance >= 0) return seek(handle, distance, from, place);
+    error = seek(handle, 0, 1, &before);
+    if (error == 0) error = seek(handle, distance, from, place);
+    if (error == 0 && *place < 0) {
+        seek(handle, before, 0, &before);
+        error = 1;                                  /* EINVAL */
+    }
     return error;
 }
 

@@ -28,8 +28,15 @@ double __cdecl _lib_checked(char *name, double x, double y, double result);
 /* 0: no whole number. 1: an odd one. 2: an even one. */
 int __cdecl _lib_whole_kind(double value);
 
+/* From here on nothing is left of an angle: 2 to the 63rd, and in 16 bits to the 31st. */
+#ifdef _LIB_16
+#define LOST 0x41e00000UL
+#else
+#define LOST 0x43e00000UL
+#endif
+
 /* ---- what the processor does (processor.c). Ordinary numbers only; the result is rounded once, at its end. */
-double __cdecl _lib_x_sin(double x);            /* these three: below 2 to the 63rd */
+double __cdecl _lib_x_sin(double x);            /* these three: below LOST */
 double __cdecl _lib_x_cos(double x);
 double __cdecl _lib_x_tan(double x);
 double __cdecl _lib_x_atan2(double y, double x);

@@ -174,30 +174,60 @@ Bytes number(std::string_view name, std::uint32_t value) {
     return o.bytes();
 }
 
-// The same for 16 bits, as an object of OMF.
-Bytes number16(std::string_view name, std::uint16_t value) {
-    Bytes out;
-    const auto record = [&](std::uint8_t kind, const Bytes& body) {
-        const std::size_t size = body.size() + 1;
-        const std::size_t start = out.size();
-        out.insert(out.end(), {kind, static_cast<std::uint8_t>(size), static_cast<std::uint8_t>(size >> 8)});
-        out.insert(out.end(), body.begin(), body.end());
-        std::uint8_t sum = 0;
-        for (std::size_t i = start; i < out.size(); ++i) sum = static_cast<std::uint8_t>(sum + out[i]);
-        out.push_back(static_cast<std::uint8_t>(0x100 - sum));
-    };
-    constexpr std::uint8_t kHeader = 0x80, kPublic = 0x90, kEnd = 0x8A;
-    Bytes text = {static_cast<std::uint8_t>(name.size())};
-    text.insert(text.end(), name.begin(), name.end());
-    record(kHeader, text);
-    if (!name.empty()) {
+// A small object of OMF, put together by hand.
+class SmallObject16 {
+public:
+    SmallObject16() { record(kHeader, counted("clib")); }
+    void number(std::string_view name, std::uint16_t value) {
         Bytes body = {0, 0, 0, 0};                       // (of no group and no segment, in the frame 0)
-        body.insert(body.end(), text.begin(), text.end());
+        put(body, name);
         body.insert(body.end(), {static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(value >> 8), 0});
         record(kPublic, body);
     }
-    record(kEnd, {0});
-    return out;
+    // The first name is another for the second.
+    void alias(std::string_view name, std::string_view other) {
+        Bytes body = counted(name);
+        put(body, other);
+        record(kAlias, body);
+    }
+    Bytes bytes() {
+        record(kEnd, {0});
+        return std::move(out_);
+    }
+
+private:
+    static constexpr std::uint8_t kHeader = 0x80, kPublic = 0x90, kEnd = 0x8A, kAlias = 0xC6;
+    static void put(Bytes& to, std::string_view name) {
+        to.push_back(static_cast<std::uint8_t>(name.size()));
+        to.insert(to.end(), name.begin(), name.end());
+    }
+    static Bytes counted(std::string_view name) {
+        Bytes out;
+        put(out, name);
+        return out;
+    }
+    void record(std::uint8_t kind, const Bytes& body) {
+        const std::size_t size = body.size() + 1, start = out_.size();
+        out_.insert(out_.end(), {kind, static_cast<std::uint8_t>(size), static_cast<std::uint8_t>(size >> 8)});
+        out_.insert(out_.end(), body.begin(), body.end());
+        std::uint8_t sum = 0;
+        for (std::size_t i = start; i < out_.size(); ++i) sum = static_cast<std::uint8_t>(sum + out_[i]);
+        out_.push_back(static_cast<std::uint8_t>(0x100 - sum));
+    }
+
+    Bytes out_;
+};
+
+Bytes number16(std::string_view name, std::uint16_t value) {
+    SmallObject16 o;
+    o.number(name, value);
+    return o.bytes();
+}
+
+Bytes second_name16(std::string_view name, std::string_view other) {
+    SmallObject16 o;
+    o.alias(name, other);
+    return o.bytes();
 }
 
 bool is_coff(ByteView object) { return object.size() > 2 && object[0] == 0x4c && object[1] == 0x01; }
@@ -266,6 +296,8 @@ void compile(std::vector<std::string> files, const stdfs::path& to, const Target
     const auto assembled = std::ranges::stable_partition(files, [](const std::string& name) { return !name.ends_with(".asm"); });
     if (!assembled.empty()) {
         std::vector<std::string> words = {"/nologo", "/c", "/Cp"};
+        if (is_16 && target.has_far_code()) words.emplace_back("/DFAR_CODE");
+        if (is_16 && target.has_far_data()) words.emplace_back("/DFAR_DATA");
         words.insert(words.end(), assembled.begin(), assembled.end());
         run(own_tools::Tool::Assembler, words);
         files.erase(assembled.begin(), assembled.end());
@@ -317,17 +349,18 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
                 others.insert(add(name, other, address_of(name, other)));
         }
         wanted.merge(others);
+        for (const auto& [name, other] : kSecondNames)
+            if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) wanted.insert(add(std::string(name), other, is_16 ? second_name16(name, other) : second_name(name, other)));
         if (is_16) {
             for (const auto& [name, value] : kNumbers16)
-                if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) add(std::string(name), {}, number16(name, value));
+                if (wanted.contains(std::string(name)) && !named.contains(std::string(name)) && !(target.system == System::Windows16 && name.starts_with("__AH")))    // (KERNEL has these)
+                    add(std::string(name), {}, number16(name, value));
             if (std::set<std::string> routines = long_routines_among(wanted); std::erase_if(routines, [&](const std::string& name) { return named.contains(name); }), !routines.empty()) {
-                const bool far_code = target.model == 'M' || target.model == 'L';
+                const bool far_code = target.has_far_code();
                 named.insert(routines.begin(), routines.end());
                 add(*routines.begin(), {}, long_routines_object(routines, far_code, far_code ? "LONGS_TEXT" : "_TEXT", "CODE"));
             }
         } else {
-            for (const auto& [name, other] : kSecondNames)
-                if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) wanted.insert(add(std::string(name), other, second_name(name, other)));
             for (const auto& [name, value] : kNumbers)
                 if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) add(std::string(name), {}, number(name, value));
         }

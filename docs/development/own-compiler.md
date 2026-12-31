@@ -237,10 +237,11 @@ Different from LIB 2.50: files have no date, a renamed `__fastcall` function get
 
 CodeBreaker has a C library of its own, for programs that bring none: headers in `config/clib/include`, C sources in `config/clib/source`. It is being written: there are the start and the end of a console
 program, a program with windows and a DLL, threads (`process.h`), `__try` (`excpt.h`), the console (`conio.h`), the heap, `string.h`, `ctype.h`, `stdlib.h`, `stdio.h`, `time.h`, `math.h`, `locale.h`, `signal.h`, `setjmp.h`, `assert.h`, files by their numbers and folders (`io.h`, `sys/stat.h`),
-and what the compiler calls for (whole numbers of 64 bits, room on the stack), for 32-bit Windows. `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
+and what the compiler calls for (whole numbers of 64 and of 32 bits, room on the stack), for 32-bit Windows, 16-bit Windows and DOS. `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
 says which sources a program's objects need and compiles them.
 
 `cl` and `link` (32 bits) take it when an object or the command line asks for Microsoft's and none of the folders has that library: `LIBC`, `LIBCD`, `LIBCMT`, `LIBCMTD`, `MSVCRT`, `MSVCRTD` and `OLDNAMES`.
+In 16 bits it is `SLIBCE`, `MLIBCE`, `CLIBCE`, `LLIBCE` for the small, medium, compact and large model, with 7 or A for E (they are the same here), and with W behind for Windows. The huge model takes the large one's.
 Every other library that is not there stays an error, and so does one of these named with its folder. The program's own library goes first; if only `OLDNAMES` is missing beside it, no more than the older names come from ours. Without `/nologo` one line says so: `CodeBreaker's C library is used`.
 The library is compiled anew for each such link, only what the program needs; a small program with `printf` takes less than a second.
 
@@ -290,7 +291,31 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `atexit` functions of a DLL whose `DllMain` refuses to begin | not run | run |
 
 Not there: `_popen`, `_spawn...` and `_exec...`, `_controlfp` and its family (but `_fpreset`), `_searchenv`, `_cprintf` and `_cscanf`, `_hypot`, `_cabs` and the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
-`operator new` and the exceptions of C++, and all of 16 bits. A program that calls one of them gets `LNK2001`.
+`operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
+
+In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output, `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
+
+| | Microsoft's 1.52c | Ours |
+|---|---|---|
+| Computing without a coprocessor | an emulator in the library | needs a coprocessor |
+| A number that is too large, or a division by 0 | ends the program | goes on with infinity |
+| `exp`, `sinh`, `cosh`, `pow` of infinity | the largest number, `ERANGE` | infinity |
+| `tan` of the double nearest to half of pi | -infinity | 1.63312e+016 |
+| `atoi`, `atol`, `atof` | skip blanks and tabs alone | skip all blanks of C, as `strtol` does |
+| `atof("-0")` | 0.0 | -0.0 |
+| `printf` of 1.25e-7 with `%.1e` | rounds the 15 digits it has: `1.3e-007` | rounds the number itself, which is a little less: `1.2e-007` |
+| `localtime` of a time before 1970 | ends the program (R6003) | the date |
+| `%Fs`, `%Np` behind each other in the compact and large model | takes some pointers for the wrong kind | as they are written |
+| `_open` with access 3, which does not exist | opens the file | -1, `EINVAL` |
+| `_lseek` before the beginning | goes there | -1, `EINVAL`, and stays where it was |
+| `setvbuf` with a buffer of 1 | 0 | -1 |
+| `_fcloseall` | closes `stdaux` and `stdprn` too | leaves them open |
+| `qsort` | an order of its own among equal members | that of 2.0 |
+| `_findfirst` and its kin | not there | there |
+| `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor | neither comes by itself, only by `raise` |
+| `system` in Windows | not there | -1; `system(0)` is 0 |
+
+`system` in DOS needs version 3 or later. `long double` has 64 bits as yet. Not there in 16 bits: a DLL's start (`SDLLCEW`), the tiny model, `_dos_...`, `_bios_...`, `_int86`, `_fmalloc`, `_nmalloc`, `_halloc` and the `_f...` functions of `string.h`.
 
 ## Resources
 

@@ -1,5 +1,5 @@
 /* _sys_allocate _sys_resize _sys_release _sys_size_of _sys_check_heap _sys_shrink_heap: the heap */
-#include "heap.h"
+#include "blocks.h"
 
 /* The one that a pointer of this memory model leads into. */
 #if defined(_M_I86SM) || defined(_M_I86MM) || defined(_M_I86TM)

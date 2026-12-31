@@ -1,5 +1,5 @@
 /* _far_allocate _far_resize _far_release _far_size_of _far_check_heap _far_shrink_heap: the far heap */
-#include "heap.h"
+#include "blocks.h"
 
 #define STEP 0x2000U                    /* a segment grows by so much, if not more is needed */
 #define MOST 0xfff0U
