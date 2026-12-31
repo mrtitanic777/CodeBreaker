@@ -839,13 +839,16 @@ CB_TEST("translate.native_l2.c_backend.a_near_pointer_into_the_frame_is_read_thr
     const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
     CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
     if (found == l2cases_recorded().end() || found->second.empty()) return;
-    const cb::Json word = {{"kind", "u16"}}, near_word = {{"kind", "ptr"}, {"space", "near"}, {"to", word}}, table = {{"kind", "array"}, {"elem", word}, {"count", 4}};
+    const cb::Json word = {{"kind", "u16"}}, table = {{"kind", "array"}, {"elem", word}, {"count", 4}};
     const auto name = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
     const auto local = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
     const auto stmt = [](cb::Json t, cb::Json v) { return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", std::move(t)}, {"value", std::move(v)}}}}; };
-    const cb::Json p = name("puStack_8", near_word), w = name("w", word);
-    const cb::Json one = {{"node", "Lit"}, {"type", word}, {"value", 1}, {"text", "1"}}, place = {{"node", "Cast"}, {"type", near_word}, {"x", {{"node", "Lit"}, {"type", word}, {"value", 0x200}, {"text", "0x200"}}}};
+    const cb::Json w = name("w", word);
+    const cb::Json one = {{"node", "Lit"}, {"type", word}, {"value", 1}, {"text", "1"}};
     const auto written = [&](bool library, bool elsewhere, bool passed = false) {
+        // (what L2 says of a pointer that is one into the stack here and one into the data there)
+        const cb::Json near_word = {{"kind", "ptr"}, {"space", "near"}, {"seg", elsewhere ? "unknown" : "ss"}, {"to", word}}, p = name("puStack_8", near_word);
+        const cb::Json place = {{"node", "Cast"}, {"type", near_word}, {"x", {{"node", "Lit"}, {"type", word}, {"value", 0x200}, {"text", "0x200"}}}};
         cb::Json args = cb::json::parse(found->second[0].args);
         cb::Json body = cb::Json::array({local("auStack_1c", table), local("puStack_8", near_word), local("w", word), stmt(p, name("auStack_1c", table)),
                                          stmt(w, {{"node", "Unary"}, {"access", {{"bytes", 2}, {"space", "near"}, {"segment", "ss"}}}, {"op", "*"}, {"type", word}, {"x", p}}),
@@ -1024,7 +1027,7 @@ CB_TEST("translate.native_l2.c_backend.a_place_between_the_fields_of_a_local_is_
     const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
     CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
     if (found == l2cases_recorded().end() || found->second.empty()) return;
-    const cb::Json word = {{"kind", "u16"}}, near = {{"kind", "ptr"}, {"space", "near"}, {"to", word}}, far = {{"kind", "ptr"}, {"space", "far"}, {"to", word}};
+    const cb::Json word = {{"kind", "u16"}}, near = {{"kind", "ptr"}, {"space", "near"}, {"seg", "ss"}, {"to", word}}, far = {{"kind", "ptr"}, {"space", "far"}, {"to", word}};
     const auto name = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
     const auto local = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
     const auto stmt = [](cb::Json t, cb::Json v) { return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", std::move(t)}, {"value", std::move(v)}}}}; };
@@ -1048,13 +1051,15 @@ CB_TEST("translate.native_l2.c_backend.a_far_pointer_into_the_frame_stepped_as_a
     const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
     CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
     if (found == l2cases_recorded().end() || found->second.empty()) return;
-    const cb::Json word = {{"kind", "u16"}}, near = {{"kind", "ptr"}, {"space", "near"}, {"to", word}}, far = {{"kind", "ptr"}, {"space", "far"}, {"to", word}};
+    const cb::Json word = {{"kind", "u16"}}, into_frame = {{"kind", "ptr"}, {"space", "near"}, {"seg", "ss"}, {"to", word}}, far = {{"kind", "ptr"}, {"space", "far"}, {"to", word}};
     const auto name = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
     const auto local = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
     const auto stmt = [](cb::Json t, cb::Json v) { return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", std::move(t)}, {"value", std::move(v)}}}}; };
     const cb::Json one = {{"node", "Lit"}, {"type", word}, {"value", 1}, {"text", "1"}};
-    const cb::Json place = {{"node", "Unary"}, {"op", "&"}, {"x", name("xStack_80", word)}, {"type", near}};
+    const cb::Json place = {{"node", "Unary"}, {"op", "&"}, {"x", name("xStack_80", word)}, {"type", into_frame}};
     const auto made = [&](bool elsewhere) {
+        cb::Json near = into_frame;
+        if (elsewhere) near["seg"] = "unknown";   // (what L2 says of one that is made from either)
         cb::Json args = cb::json::parse(found->second[0].args);
         cb::Json body = cb::Json::array({local("xStack_80", word), local("puVar8", near), local("puVar7", far), local("puVar9", far), stmt(name("puVar7", far), place)});
         if (elsewhere) body.push_back(stmt(name("puVar7", far), name("puVar9", far)));
