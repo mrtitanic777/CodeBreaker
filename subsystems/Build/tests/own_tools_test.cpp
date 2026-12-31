@@ -385,7 +385,7 @@ CB_TEST("own_tools.directives_call_constructors", [] {
     std::string text(ran.out.begin(), ran.out.end());
     std::erase(text, '\r');
     CB_CHECK_EQ(text, "begin 1\nbegin 2\nother\nend 2\nend 1\n");
-    CB_CHECK_EQ(ran.exit_code, 124);
+    CB_CHECK_EQ(ran.exit_code, 124u);
 });
 
 // Each header of Windows that CodeBreaker writes compiles where it is the first and only one: print.h of 16 bits did not, and nothing said so.
