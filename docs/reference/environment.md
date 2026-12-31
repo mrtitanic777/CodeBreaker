@@ -186,8 +186,6 @@ A tool, a folder or a file CodeBreaker would otherwise look for itself.
 | `CB_VB6` | path | The Visual Basic 6 compiler the VB6 lane runs |
 | `CB_VCVARS` | path | The vcvars batch file to build with (default: found in Visual Studio) |
 | `CB_VISUAL_STUDIO` | path | The Visual Studio folder to build with (default: found on this computer) |
-| `CB_WCC_CAPTURE` | path | Folder where a copy of every Watcom compiler input is kept, for whoever studies a compile |
-| `CB_WLINK_CAPTURE` | path | Folder where a copy of every linker (wlink) input is kept, for whoever studies a link |
 | `CB_WORK_FOLDER` | path | The work folder that holds a target's corpus and outputs (overrides the setting) |
 | `CB_ZIG` | path | The Zig program the Zig lane runs |
 | `CELL_SDK` | path | The PlayStation 3 SDK folder (the older name of SCE_PS3_ROOT) |

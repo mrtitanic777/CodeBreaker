@@ -22,7 +22,6 @@
 #include "app/run_log.hpp"
 #include "app/window.hpp"
 #include "base/config.hpp"
-#include "build/capture.hpp"
 #include "formats/pklite.hpp"
 #include "build/period_link.hpp"
 #include "core/env.hpp"
@@ -82,7 +81,6 @@ int cb::app::run_program(int argc, char** argv, const std::function<void(Command
     cb::build::pklite::install();    // PKLITE programs are read from their streams
     cb::build::period_link::install();   // links run in this program, not as wlink.exe
     cb::decompile::install_capstone_provider();   // the Capstone API is answered by CodeBreaker's own disassembler
-    cb::build::capture::install();   // CB_WLINK_CAPTURE / CB_WCC_CAPTURE: keep the cases of those tools (nothing when neither is set)
     // a process this program started writes to its log (a worker that crashes says so there); the first one settles where that is below
     if (cb::env::is_set("CB_LOG_FILE")) cb::app::open_run_log(cb::config::current());
     if (const int code = cb_host_main_hook(argc, argv); code >= 0) return code;   // a worker process: its share, then exit

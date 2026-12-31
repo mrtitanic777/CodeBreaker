@@ -523,7 +523,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
-  third_party build/x86link build/codegen16 build/codegen32 build/replay build/compare)
+  third_party build/x86link build/codegen16 build/codegen32 build/compare)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -758,14 +758,6 @@ add_dependencies(cb_build_tools cb_own_tools_identity)
 target_include_directories(cb_build_tools PRIVATE "${CB_OWN_TOOLS_IDENTITY_DIR}")
 # and the assembler (kernel/Core.Assembler)
 cb_area(assembler)
-# The proof of x86link against the captured runs (build/replay): a library of its own that only cb_tests and the replay program
-# link (x86link_replay <corpus> <scratch> <watcom rel folder>), so codebreaker.exe does not carry it.
-add_library(cb_build_replay STATIC ${CB_REPO}/subsystems/Build/src/build/replay/replay_case.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay.cpp)
-cb_apply_flags(cb_build_replay)
-cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay_test.cpp")
-add_executable(x86link_replay EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay_main.cpp)
-cb_apply_flags(x86link_replay)
-target_link_libraries(x86link_replay PRIVATE cb_build_replay)
 # What CodeBreaker's C compiler makes of small C functions beside what Microsoft's made of them (build/compare): a library of its own, for
 # cb_tests and for cb_compiler_compare <folder>, which a change to the compiler is measured with.
 add_library(cb_build_compare STATIC ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_32.cpp ${CB_REPO}/subsystems/Build/src/build/compare/recorded_results.cpp ${CB_REPO}/subsystems/Build/src/build/compare/random_kinds.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16_windows.cpp ${CB_REPO}/subsystems/Build/src/long_routines16.cpp ${CB_REPO}/subsystems/Build/src/library_routines32.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_exceptions.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_math.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_names.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_types.cpp)
@@ -908,7 +900,6 @@ target_link_libraries(cb_assembler PUBLIC cb_core)
 target_link_libraries(cb_knowledge_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_database PUBLIC cb_core cb_sqlite3)
 target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_translate)
-target_link_libraries(cb_build_replay PUBLIC cb_build cb_core)
 target_link_libraries(cb_compare PUBLIC cb_analyze cb_base cb_core cb_decompile cb_formats cb_jobs cb_knowledge cb_platforms cb_store)
 target_link_libraries(cb_conform PUBLIC cb_base cb_build cb_core cb_dotnet_client cb_java cb_l2 cb_translate)
 target_link_libraries(cb_coverage PUBLIC cb_base cb_core cb_engine cb_formats cb_platforms cb_store cb_verify)
@@ -944,8 +935,8 @@ target_link_libraries(cb_xna PUBLIC cb_base cb_core cb_decompile cb_dotnet_clien
 target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})
 
 target_link_libraries(cb_tests PRIVATE cb_formats cb_core)
-if(TARGET cb_build_replay)
-  target_link_libraries(cb_tests PRIVATE cb_build_compare cb_build_replay)   # (the replay tests: the proof of x86link, not in codebreaker)
+if(TARGET cb_build_compare)
+  target_link_libraries(cb_tests PRIVATE cb_build_compare)
 endif()
 endif()
 # A running program cannot be overwritten but can be renamed: before codebreaker.exe and cb_tests.exe are linked, a running

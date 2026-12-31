@@ -108,8 +108,6 @@
 {"CB_GNATMAKE", P, W, "The Ada builder (gnatmake) the Ada lane runs"},
 {"CB_ZIG", P, W, "The Zig program the Zig lane runs"},
 {"CB_DRIVER_SOURCES", L, W, "Extra folders holding Windows driver sources (the driver lane looks there too)"},
-{"CB_WLINK_CAPTURE", P, W, "Folder where a copy of every linker (wlink) input is kept, for whoever studies a link"},
-{"CB_WCC_CAPTURE", P, W, "Folder where a copy of every Watcom compiler input is kept, for whoever studies a compile"},
 {"CB_RESEARCH", P, W, "The folder of Microsoft compiler research material (tests that need it)", "tests"},
 {"CB_INVERT_CHECKOUT", P, W, "The checkout the real-corpus invert proof reads its configuration from", "tests"},
 {"CB_BUILD_JOBS", N, S, "How many compile jobs a build runs at once: a recompiled title's build (set by CodeBreaker), and tools/Scripts/src/build_linux.sh (default 8)"},

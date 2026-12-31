@@ -328,11 +328,7 @@ bool wait_for(Process::Impl& impl, std::optional<std::chrono::milliseconds> time
 }  // namespace
 
 ProcessResult run(const ProcessSpec& spec) {
-    const auto watched = watch_before(spec);   // (the watchers added at startup: x86link's cases)
-    if (std::optional<ProcessResult> in = run_in_process(spec)) {   // (a program this process runs itself: x86link)
-        watch_after(watched, spec, *in);
-        return std::move(*in);
-    }
+    if (std::optional<ProcessResult> in = run_in_process(spec)) return std::move(*in);   // (a program this process runs itself: a build tool of the kernel)
     auto impl = launch(spec, !spec.stdin_data.empty());
     ProcessResult result;
 
@@ -367,7 +363,6 @@ ProcessResult run(const ProcessSpec& spec) {
     result.out = std::move(out_bytes);
     result.err = std::move(err_bytes);
     result.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - impl->started);
-    watch_after(watched, spec, result);
     return result;
 }
 
