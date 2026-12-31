@@ -239,6 +239,32 @@ CB_TEST("verify.compare.failing_alike_is_consistent_and_says_so", [] {
     CB_CHECK(classify(o.verdict, o.limits).cls == Class::Weak);
 });
 
+CB_TEST("verify.compare.a_body_whose_original_never_ends_is_not_judged_where_the_lane_asks_for_an_end", [] {
+    // input 1 faults, 2 is cut off, 3 faults after a call, 4 returns
+    const Run run = [](const TestInput& v) {
+        if (v.id == 4) return returned(0);
+        Fingerprint f;
+        f.exit = v.id == 2 ? "truncated" : "exception: unmapped";
+        f.truncated = v.id == 2;
+        f.writes = "none";
+        if (v.id == 3) f.deps = {"Leave(1)"};
+        return f;
+    };
+    const auto judged = [&](const std::vector<TestInput>& inputs, const Run& rebuilt) {
+        return compare::compare<TestInput>(run, rebuilt, inputs, {}, {.meant_end = [](const Fingerprint& a) { return !a.deps.empty() && a.deps.back().starts_with("Leave("); }});
+    };
+    const compare::Outcome faults = judged({input(1)}, run);
+    CB_CHECK(faults.verdict == Verdict::Inconclusive);
+    CB_CHECK_EQ(faults.reason, std::string(compare::kOnlyFaults));
+    CB_CHECK(faults.limits.contains(WeakLimit::FaultOnly));
+    CB_CHECK_EQ(judged({input(2)}, run).reason, std::string(compare::kOnlyCutOff));
+    CB_CHECK_EQ(judged({input(1), input(2)}, run).reason, std::string(compare::kNoEnd));
+    CB_CHECK(judged({input(1), input(3)}, run).verdict == Verdict::Consistent);   // (3 ended as it was meant to)
+    CB_CHECK(judged({input(1), input(4)}, run).verdict == Verdict::Equivalent);
+    // a difference is one all the same
+    CB_CHECK(judged({input(1)}, [](const TestInput&) { return returned(0); }).verdict == Verdict::Divergent);
+});
+
 CB_TEST("verify.compare.what_makes_a_match_weaker", [] {
     Run original = [](const TestInput& v) {
         Fingerprint f = returned(v.id, {"Api", "...", "Other(1)"});   // (an import of unknown arity; a list cut at its cap)
