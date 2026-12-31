@@ -177,6 +177,18 @@ private:
     }
     // (x86link loads all at once that nobody said anything about)
     bool is_preloaded(std::size_t i) const { return p_.loaded()[i].traits.is_preloaded.value_or(!is_like_link_); }
+    // Four letters: of the section, or else of the class.
+    std::string name_of(std::size_t i) const {
+        constexpr std::size_t kLetters = 4;
+        const LoadedSegment& l = p_.loaded()[i];
+        std::string name = l.name;
+        if (!is_like_link_) {
+            const auto first = std::ranges::find_if(l.combined, [&](std::size_t c) { return p_.segments()[c].size != 0; });
+            if (first != l.combined.end()) name = p_.segments()[*first].class_name;
+        }
+        name.resize(kLetters, '\0');
+        return name;
+    }
     // What is there of the object in the file.
     std::uint32_t stored(std::size_t i) const { return static_cast<std::uint32_t>(bytes_[i].size()); }
 
@@ -200,7 +212,7 @@ private:
             put(out, static_cast<std::uint32_t>(exports_[i].at.loaded) + 1, 2);
             last = exports_[end - 1].ordinal;
             for (; i < end; ++i) {
-                put(out, kExported, 1);
+                put(out, kExported | kSharedData, 1);
                 put(out, exports_[i].at.offset, 4);
             }
         }
@@ -237,9 +249,7 @@ private:
             put_text(out, name);
             put(out, is_like_link_ ? count++ : ordinal, 2);
         };
-        constexpr std::size_t kName = 8;
-        std::string first = are_resident ? plan_.module_name : plan_.description;
-        if (are_resident && !is_like_link_) first.resize(kName, ' ');
+        const std::string& first = are_resident ? plan_.module_name : plan_.description;
         if (are_resident || !first.empty()) put_name(first, 0);
         for (const Export& e : exports_)
             if ((!is_like_link_ && (e.what.is_resident || !e.what.ordinal)) == are_resident) put_name(e.what.name, e.ordinal);
@@ -284,11 +294,10 @@ private:
         for (std::size_t i = 0; i < count; ++i) {
             const std::uint32_t mine = pages(stored(i));
             const bool has_place = is_like_link_ && !plan_.is_dynamic_driver;               // (LINK gives it to a device of Windows 3.x)
-            const std::string name = is_like_link_ ? p_.loaded()[i].name : std::string();
             for (const std::uint32_t v : {p_.loaded()[i].size, has_place ? static_cast<std::uint32_t>(i + 1) * 0x10000 : 0, flags_of(i), page_count + 1, mine}) put(out, v, 4);
-            for (std::size_t k = 0; k < 4; ++k) out.push_back(k < name.size() ? static_cast<std::uint8_t>(name[k]) : std::uint8_t{0});
+            for (const char c : name_of(i)) out.push_back(static_cast<std::uint8_t>(c));
             page_count += mine;
-            if (is_like_link_ && is_preloaded(i)) preloaded += mine;
+            if (is_preloaded(i)) preloaded += mine;
         }
         // (LINK leaves the room of the sections that nobody refers to)
         if (is_like_link_) out.resize(out.size() + p_.sections_left_out() * kObjectSize);
@@ -298,7 +307,6 @@ private:
         for (std::uint32_t page = 1; page <= page_count; ++page)
             for (const int shift : {16, 8, 0, 24}) out.push_back(static_cast<std::uint8_t>(page >> shift));
         head[0x58] = here();
-        head[0x50] = is_like_link_ ? 0 : here();                        // (no resources)
         append(out, names(true));
         head[0x5C] = here();
         append(out, entries());
@@ -316,11 +324,10 @@ private:
         append(out, records);
         head[0x70] = here();                                            // (no other modules, and no names of theirs)
         head[0x78] = here();
-        if (!is_like_link_) out.push_back(0);
         head[0x30] = here() - head[0x68];
 
-        if (is_like_link_) fill_up_to(out, kPage);
-        else while (here() % 4 != 0) out.push_back(0);
+        constexpr std::uint32_t kSector = 0x200;                        // (where most drivers of Windows 95 have their pages; LINK 2.50 begins a whole page)
+        fill_up_to(out, is_like_link_ ? kPage : kSector);
         head[0x80] = static_cast<std::uint32_t>(out.size());
         std::uint32_t last = 0;
         for (std::size_t i = 0; i < count; ++i) {
