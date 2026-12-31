@@ -1089,7 +1089,7 @@ private:
         if (from == all.size()) {
             // (nothing is given back where something is wanted: any value will do)
             if (gives == nullptr) return c_.nothing();
-            return gives->is_floating() ? static_cast<Expression*>(make_.floating(gives, 0, c_.at_)) : gives->is_integer() || gives->is_pointer() ? c_.pointer(c_.number(0), gives) : nullptr;
+            return gives->is_floating() ? static_cast<Expression*>(make_.floating(gives, Real(), c_.at_)) : gives->is_integer() || gives->is_pointer() ? c_.pointer(c_.number(0), gives) : nullptr;
         }
         const Statement* const s = all[from];
         const auto rest = [&] { return Statements(all.begin() + static_cast<std::ptrdiff_t>(from) + 1, all.end()); };

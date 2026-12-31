@@ -17,7 +17,7 @@ int digit(char c) {
 
 Number wrong(Unit& unit, Position at, int number, std::string text) {
     unit.diagnostics.error(at, number, std::move(text));
-    return {TypeKind::Error, 0, 0};
+    return {.type = TypeKind::Error};
 }
 
 Number read_floating(Unit& unit, std::string_view text, Position at) {
@@ -28,10 +28,14 @@ Number read_floating(Unit& unit, std::string_view text, Position at) {
         n.type = last == 'f' ? TypeKind::Float : TypeKind::LongDouble;
         digits.remove_suffix(1);
     }
-    const auto [end, fault] = std::from_chars(digits.data(), digits.data() + digits.size(), n.floating);
-    if (fault == std::errc::result_out_of_range) return wrong(unit, at, 2177, "constant too big");
-    if (fault != std::errc() || end != digits.data() + digits.size()) return wrong(unit, at, 2021, "expected exponent value, not '" + std::string(end, digits.data() + digits.size()) + "'");
-    if (n.type == TypeKind::Float) n.floating = static_cast<double>(static_cast<float>(n.floating));
+    double value = 0;
+    const auto [end, fault] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+    const bool is_beyond_double = fault == std::errc::result_out_of_range;      // (too large, or so small that it is 0)
+    if ((fault != std::errc() && !is_beyond_double) || end != digits.data() + digits.size()) return wrong(unit, at, 2021, "expected exponent value, not '" + std::string(end, digits.data() + digits.size()) + "'");
+    n.floating = is_beyond_double || (n.type == TypeKind::LongDouble && unit.target.is_16()) ? Real::read(digits) : Real(value);
+    if (n.type == TypeKind::Float) n.floating = Real(static_cast<double>(n.floating.to_float()));
+    else if (n.type == TypeKind::Double || !unit.target.is_16()) n.floating = Real(n.floating.to_double());
+    if (n.floating.is_infinite()) return wrong(unit, at, 2177, "constant too big");
     return n;
 }
 

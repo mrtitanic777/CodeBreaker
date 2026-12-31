@@ -178,7 +178,7 @@ CB_TEST("front_preprocessor.numbers_and_characters", [] {
     CB_CHECK_EQ(kind(a, "1.5f"), "float");
     CB_CHECK_EQ(kind(a, "0x1e"), "int");
     CB_CHECK_EQ(read_number(a, "017", {}).integer, std::uint64_t{15});
-    CB_CHECK(read_number(a, "1.5e3", {}).floating == 1500.0);
+    CB_CHECK(read_number(a, "1.5e3", {}).floating.to_double() == 1500.0);
     CB_CHECK_EQ(a.diagnostics.errors(), std::size_t{0});
     CB_CHECK_EQ(kind(a, "08"), "<error>");
     CB_CHECK_EQ(kind(a, "1i64"), "<error>");

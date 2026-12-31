@@ -58,7 +58,7 @@ QualifiedType named_type(const TypeTable& types, const Expression* e) {
         if (c->is_written) return type;
         const QualifiedType inner = named_type(types, c->operand);
         return c->cast == CastKind::LvalueToValue || are_same(inner.type, type.type) ||
-                       (inner->is_integer() && type->is_integer() && number_rank(inner.type) >= 3 && number_rank(type.type) >= 3 &&
+                       (inner->is_integer() && type->is_integer() && types.size_of(inner.type) == types.size_of(type.type) &&
                         types.is_unsigned(inner.type) == types.is_unsigned(type.type))
                    ? inner
                    : QualifiedType(type.type);
@@ -248,14 +248,36 @@ void Warnings::of_pointer_as_number(const Expression* pointer, const Type* to) c
     if (size == 1) of_lost_segment(pointer);
 }
 
-void Warnings::of_cast(const Expression* from, QualifiedType to, Position at) const {
-    if (!is_16() || unit_.target.is_cpp()) return;
-    const QualifiedType shown = shown_type(unit_, from);
-    if (!(shown->is_pointer() && to->is_integer()) && !(shown->is_integer() && to->is_pointer())) return;
-    const std::uint32_t a = unit_.types.size_of(to.type), b = unit_.types.size_of(shown.type);
-    if (const auto* const n = as<IntegerExpression>(from); n != nullptr && n->value == 0) return;
-    if (a < b) unit_.diagnostics.warning(at, 4305, 2, std::format("'cast' : truncation from '{}' to '{}'", text_of_c(unit_, shown), text_of_c(unit_, to)));
-    if (a > b && to->is_pointer()) unit_.diagnostics.warning(at, 4306, 4, std::format("'cast' : conversion from '{}' to '{}' of greater size", text_of_c(unit_, shown), text_of_c(unit_, to)));
+void Warnings::of_cast(const Expression* from, QualifiedType to, const Expression* made, Position at, const FunctionDeclaration* in) const {
+    if (!is_16() || !from->type) return;
+    QualifiedType shown = from->type;
+    std::uint32_t size = 0;
+    bool from_pointer = true;
+    if (shown->kind == TypeKind::Array || shown->is_function()) {
+        // (an array is named as one, a function as the pointer to it)
+        const QualifiedType pointer(unit_.types.pointer_to(shown));
+        size = unit_.types.size_of(pointer.type);
+        if (shown->is_function()) shown = pointer;
+    } else if (shown->is_pointer() || shown->is_integer()) {
+        from_pointer = shown->is_pointer();
+        size = unit_.types.size_of(shown.type);
+        const QualifiedType named = shown_type(unit_, from);
+        // (what is worked out is named by its right operand, where that is as long: a difference of pointers is a number)
+        shown = from_pointer || (named->is_integer() && unit_.types.size_of(named.type) == size) ? named : QualifiedType(shown.type);
+        if (const auto* const c = as<ConditionalExpression>(from)) shown.qualifiers.is_const |= shown_type(unit_, c->then).qualifiers.is_const;
+        if (const auto* const n = as<IntegerExpression>(from); n != nullptr && !from_pointer && n->value == 0) return;
+    } else {
+        return;
+    }
+    if (from_pointer ? !to->is_integer() : !to->is_pointer()) return;
+    const std::uint32_t wanted = unit_.types.size_of(to.type);
+    const auto says = [&](std::string_view how) { return std::format("'cast' : {} from '{}' to '{}'", how, text_of_c(unit_, shown), text_of_c(unit_, to)); };
+    if (wanted > size && !from_pointer) unit_.diagnostics.warning(at, 4306, 4, says("conversion") + " of greater size");
+    if (wanted >= size) return;
+    // (of an array in a far record only the generator speaks)
+    const bool is_far_member = as<MemberExpression>(from) != nullptr && shown->kind == TypeKind::Array && size == 4;
+    if (!is_far_member) unit_.diagnostics.warning(at, 4305, 2, says("truncation"));
+    if (from_pointer && in != nullptr && as<IntegerExpression>(made) == nullptr) hold(in, at, 4759, "segment lost in conversion", 1);
 }
 
 void Warnings::hold(const FunctionDeclaration* in, Position at, int number, std::string text, int level) const {
