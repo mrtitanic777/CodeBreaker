@@ -63,20 +63,8 @@ call :case WalkL2-function WalkL2\WalkL2.exe "%FMT%\lz32.dll" LZCopy
 call :case WalkL2-read WalkL2\WalkL2.exe --read "%ROOT%\subsystems\Language\tests\testdata\csharp_sieve.l2.json"
 call :case Translate-list Translate\Translate.exe --list
 call :case Translate-python Translate\Translate.exe "%ROOT%\samples\Translate\primes.py" cpp17 "%RUN%\out\primes-cpp17"
-rem the win32 judge builds with OpenWatcom, which an installed SDK finds only through CB_OPENWATCOM (the checkout's toolchains folder, or the one settings.json names)
-set "CB_OPENWATCOM=%ROOT%\toolchains\openwatcom\rel"
-if not exist "%CB_OPENWATCOM%\binnt64" for /f "usebackq delims=" %%W in (`powershell -NoProfile -Command "$s = Join-Path '%ROOT%' 'settings.json'; if (Test-Path $s) { (Get-Content $s -Raw | ConvertFrom-Json).openwatcom }"`) do set "CB_OPENWATCOM=%%W"
-rem CI's machine has no period toolchains (as @needs=toolchains in the command cases): there it is skipped; here it must be present
-if exist "%CB_OPENWATCOM%\binnt64" (
-  call :case JudgeTwoBuilds-module JudgeTwoBuilds\JudgeTwoBuilds.exe "%FMT%\lz32.dll"
-  call :case JudgeTwoBuilds-function JudgeTwoBuilds\JudgeTwoBuilds.exe "%FMT%\lz32.dll" LZCopy
-) else if /i "%CI%"=="true" (
-  echo   JudgeTwoBuilds: skipped, it needs OpenWatcom, which CI's machine does not have
-) else (
-  echo   JudgeTwoBuilds: FAIL, OpenWatcom is not at %CB_OPENWATCOM%
-  set FAILED=1
-)
-set CB_OPENWATCOM=
+call :case JudgeTwoBuilds-module JudgeTwoBuilds\JudgeTwoBuilds.exe "%FMT%\lz32.dll"
+call :case JudgeTwoBuilds-function JudgeTwoBuilds\JudgeTwoBuilds.exe "%FMT%\lz32.dll" LZCopy
 rem sample 10 is Python (ctypes) on the installed DLL: run, not built
 call :pycase FromPython "%FMT%\lz32.dll"
 if %FAILED% EQU 0 (echo SDK samples: PASS ^(started %T0%, ended %TIME%^)) else echo SDK samples: FAIL

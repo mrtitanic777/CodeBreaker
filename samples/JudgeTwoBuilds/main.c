@@ -4,7 +4,7 @@
  *     JudgeTwoBuilds lz32.dll              the module's tally, and the verdict of each function the file names
  *     JudgeTwoBuilds lz32.dll LZCopy       one function's verdict
  *
- * The win32 lane builds with OpenWatcom: set CB_OPENWATCOM to its folder. The verdicts are kept in the state folder, so a second run reads
+ * The win32 lane builds with CodeBreaker's own compiler, which is in Core.dll. The verdicts are kept in the state folder, so a second run reads
  * them (only what changed is judged again).
  */
 #include <stdio.h>

@@ -20,7 +20,7 @@ Platform dos() {
     p.convention.results = {"AX", "DX:AX"};
     p.convention.pops = Pops::Caller;
     // no emulator: nothing is run
-    p.compiler = {Language::Asm, "openwatcom wasm"};
+    p.compiler = {Language::Asm, "CodeBreaker's own assembler"};
     return p;
 }
 

@@ -162,7 +162,7 @@ Platform win32() {
     p.convention.pops = Pops::Either;
     p.convention.preserved = {"EBX", "ESI", "EDI", "EBP"};
     p.emulator = {Engine::Unicorn, true};
-    p.compiler = {Language::C, "openwatcom"};
+    p.compiler = {Language::C, "CodeBreaker's own compiler"};
     return p;
 }
 
