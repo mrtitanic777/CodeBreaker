@@ -7,6 +7,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "build/front/known_value.hpp"
 #include "build/front/parser.hpp"
@@ -31,7 +32,7 @@ bool are_same(double a, double b) { return std::bit_cast<std::uint64_t>(a) == st
 
 struct RealSource {
     Unit unit;
-    RealSource(const std::string& text, Machine machine) : unit(Target::of_switches("", machine)) {
+    RealSource(const std::string& text, Machine machine, std::string_view switches = "") : unit(Target::of_switches(switches, machine)) {
         Preprocessor p(unit, [](const std::string&) { return std::nullopt; });
         Parser(unit, p.run(text, "a.c")).parse_unit();
     }
@@ -104,13 +105,17 @@ CB_TEST("front_real.long_double_constants_in_16_bits", [] {
 
 // Given away, a float constant is rounded; an operator, a cast and a static variable take all its digits.
 CB_TEST("front_real.a_float_constant_that_becomes_a_double", [] {
-    const auto body = [](const std::string& statement) {
-        RealSource s("double x; void a(double); int v(int, ...); void t(void) { " + statement + " }\n", Machine::Bits16);
+    const auto body = [](const std::string& statement, Machine machine, std::string_view switches) {
+        RealSource s("double x; void a(double); int v(int, ...); void t(void) { " + statement + " }\n", machine, switches);
         return text_of(as<FunctionDeclaration>(s.unit.file_scope->find(s.unit.arena.name("t")))->body);
     };
-    const auto is_kept = [&](const std::string& statement) { return body(statement).find("(as 'double' ") != std::string::npos; };
+    const auto is_kept = [&](const std::string& statement, Machine machine = Machine::Bits16, std::string_view switches = "") { return body(statement, machine, switches).find("(as 'double' ") != std::string::npos; };
     for (const char* const one : {"x = 0.1f * 3;", "a(0.1f);", "v(1, 0.1f);", "x += 0.1f;", "{ double y = 0.1f; a(y); }"}) CB_CHECK(is_kept(one));
     for (const char* const one : {"x = (double)0.1f;", "x = 0.1f * 1.0;", "x = 0.1;"}) CB_CHECK(!is_kept(one));
+    // += is an operator, too, but for the quick generator of 1.52c, which is behind the first of these
+    CB_CHECK(is_kept("x += 0.1f * 3;"));
+    CB_CHECK(!is_kept("x += 0.1f * 3;", Machine::Bits16, "/Ox"));
+    for (const char* const switches : {"", "/Ox"}) CB_CHECK(!is_kept("x += 0.1f * 3;", Machine::Bits32, switches) && is_kept("x = 0.1f * 3;", Machine::Bits32, switches));
 });
 
 // Measured: 1.52c works with 64 digits and 2.0 with 53, and neither rounds to a float between.
