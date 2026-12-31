@@ -1052,6 +1052,7 @@ void stmt(Em* em, const X& s0) {
             block(em, c.get("body"));
             em->stop_indent();
         }
+        if (const std::vector<X> cases = stmts(s.get("cases")); now->f.called_through != nullptr && !cases.empty() && stmts(cases.back().get("body")).empty()) em->print(";");   // (C has no label in front of `}`)
         em->tag_line();
         em->print("}");
     } else if (n == "Goto" || n == "Break" || n == "Continue") {

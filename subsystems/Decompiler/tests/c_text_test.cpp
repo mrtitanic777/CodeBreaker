@@ -602,19 +602,60 @@ CB_TEST("decompile.c_text.a_read_through_fs_reads_the_threads_block", [] {
 });
 
 // `mov si, ax / push esi`: the argument is a short, and what was above it in ESI is the caller's.
+CB_TEST("decompile.c_text.a_global_that_is_a_floating_number_is_declared_one", [] {
+    CB_CHECK_EQ(ct::internal::ram_type("f", 8, false), "float8");
+    CB_CHECK_EQ(ct::internal::ram_type("f", 4, false), "float4");
+    CB_CHECK_EQ(ct::internal::ram_type("u", 8, false), "uint8");
+});
+
 CB_TEST("decompile.c_text.the_variables_of_another_module_have_their_names", [] {
     const std::vector<string> places{"IofCallDriver", "KeTickCount", "KdDebuggerEnabled", "NtBuildNumber", "ExFreePool"};
-    const string text = "  uVar6 = _KeTickCount;\n  if (KdDebuggerEnabled != (code)0x0) {\n    f(ExFreePool,_NtBuildNumber,\"_KeTickCount\");\n    iVar1 = iRame3a50014;\n  }\n";
+    const string text = "  uVar6 = _KeTickCount;\n  if (KdDebuggerEnabled != (code)0x0) {\n    f(ExFreePool,_NtBuildNumber,\"_KeTickCount\");\n    iVar1 = iRame3a51004;\n  }\n";
     const string* const texts[] = {&text};
     const ct::internal::ImportedVariables found =
-        ct::internal::imported_variables(places, {"_KeTickCount", "iRame3a50014", "KdDebuggerEnabled", "ExFreePool", "_NtBuildNumber", "_other"}, {"f", "IofCallDriver"}, {{0xE3A50030, {2}}}, texts);
+        ct::internal::imported_variables(places, {"_KeTickCount", "iRame3a51004", "KdDebuggerEnabled", "ExFreePool", "_NtBuildNumber", "_other"}, {"f", "IofCallDriver"}, {{0xE3A53000, {2}}}, texts);
     CB_CHECK(found.declarations() == std::vector<string>{"extern __declspec(dllimport) uint1 KdDebuggerEnabled;", "extern __declspec(dllimport) uint4 KeTickCount;",
                                                          "extern __declspec(dllimport) uint2 NtBuildNumber;"});
-    CB_CHECK_EQ(found.named(text), string("  uVar6 = KeTickCount;\n  if (KdDebuggerEnabled != 0) {\n    f(ExFreePool,NtBuildNumber,\"_KeTickCount\");\n    iVar1 = iRame3a50014;\n  }\n"));
+    CB_CHECK_EQ(found.named(text), string("  uVar6 = KeTickCount;\n  if (KdDebuggerEnabled != 0) {\n    f(ExFreePool,NtBuildNumber,\"_KeTickCount\");\n    iVar1 = iRame3a51004;\n  }\n"));
     CB_CHECK_EQ(found.named("  int4 a;   /* the original's _KeTickCount */\n  a = _KeTickCount + '\\'' + '\"';\n"), string("  int4 a;   /* the original's _KeTickCount */\n  a = KeTickCount + '\\'' + '\"';\n"));
-    CB_CHECK_EQ(found.placed("#define iRame3a50014 (*(int4 *)0xe3a50014)", places), string("#define iRame3a50014 (*(int4 *)((char *)&KeTickCount + 4))"));
+    CB_CHECK_EQ(found.placed("#define iRame3a51004 (*(int4 *)0xe3a51004)", places), string("#define iRame3a51004 (*(int4 *)((char *)&KeTickCount + 4))"));
     CB_CHECK_EQ(found.placed("#define iRam00401014 (*(int4 *)0x00401014)", places), string("#define iRam00401014 (*(int4 *)0x00401014)"));
     CB_CHECK_EQ(ct::internal::without_stubs("DbgPrint_thunk(\"DbgPrint_thunk\",a1);", {{"DbgPrint_thunk", "DbgPrint"}}), string("DbgPrint(\"DbgPrint_thunk\",a1);"));
+});
+
+// The messages of Windows NT 4's PING: `NlsPutMsg(1,10000)` and `NlsPutMsg(1,0x2711,name)`, and the function takes only its third argument's address.
+CB_TEST("decompile.c_text.a_function_with_an_open_list", [] {
+    const std::string heading = "int4 __cdecl put(int4 id,int4 n,xunknown1 a3)";
+    const std::string plain = heading + "\n\n{\n  xunknown1 *p;\n  \n  p = &a3;\n  return g(id,n,p);\n}\n";
+    const std::string callers = "int4 f(int4 a1)\n\n{\n  put(1,10000);\n  put(1,g(2,\",)\"),a1);\n  return 0;\n}\n";
+    std::string text = plain;
+    const std::string* both[] = {&callers, &text};
+    CB_CHECK_EQ(ct::internal::open_list("put", heading, text, both).value_or("none"), string("int4 __cdecl put(int4 id,int4 n,...)"));
+    CB_CHECK_EQ(text, string("int4 __cdecl put(int4 id,int4 n,...)\n\n{\n  xunknown1 *p;\n  \n  p = (xunknown1 *)((int4 *)&n + 1);\n  return g(id,n,p);\n}\n"));
+    // its value read, or every call with all of them: as it was
+    std::string read = "int4 __cdecl put(int4 id,int4 n,xunknown1 a3)\n\n{\n  return g(id,n,&a3) + a3;\n}\n";
+    const std::string* reads[] = {&callers, &read};
+    CB_CHECK(!ct::internal::open_list("put", heading, read, reads));
+    const std::string agrees = "int4 f(int4 a1)\n\n{\n  put(1,g(2,3),a1);\n  return 0;\n}\n";
+    text = plain;
+    const std::string* agree[] = {&agrees, &text};
+    CB_CHECK(!ct::internal::open_list("put", heading, text, agree));
+    CB_CHECK_EQ(text, plain);
+});
+
+CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {
+    const std::string none = "int4 f(void)\n\n{\n  return g(\"_inp(1)\");\n}\n";
+    const std::string* nothing[] = {&none};
+    CB_CHECK_EQ(ct::internal::helpers_used(nothing), string());
+    const std::string all = "  x = _inpw(a1);\n  pcVar1 = (code *)swi(3);\n  builtin_strncpy(p,\"HLP\",4);\n  q = DefWindowProcA;\n  CallWindowProcA(p);\n";
+    const std::string* used[] = {&all};
+    const std::string helpers = ct::internal::helpers_used(used);
+    CB_CHECK(helpers.find("#pragma intrinsic(_inp, _inpw,") != std::string::npos);
+    CB_CHECK(helpers.find("static int4 swi_3(void) { __asm int 3 }\n") != std::string::npos);
+    CB_CHECK(helpers.find("static void builtin_strncpy(") != std::string::npos);
+    CB_CHECK(helpers.find("builtin_wcsncpy") == std::string::npos);
+    CB_CHECK(ct::internal::handed_on("DefWindowProcA", used));
+    CB_CHECK(!ct::internal::handed_on("CallWindowProcA", used));
 });
 
 CB_TEST("decompile.c_text.the_upper_half_of_a_callers_register_is_nothing", [] {

@@ -159,10 +159,21 @@ CB_TEST("translate.native_l2.c_backend.locals_of_32_bit_code_used_in_more_than_o
     const cb::Json whole = {{"kind", "i32"}}, unsigned4 = {{"kind", "u32"}}, unknown4 = {{"kind", "class"}, {"name", "xunknown4"}}, unknown2 = {{"kind", "class"}, {"name", "xunknown2"}};
     const cb::Json numbers = {{"kind", "ptr"}, {"space", "flat"}, {"to", unsigned4}}, pair = {{"kind", "class"}, {"name", "s_pair"}}, pairs = {{"kind", "ptr"}, {"space", "flat"}, {"to", pair}};
     const cb::Json wide = name("xStack_8", numbers);
-    cb::Json body = cb::Json::array({local("iVar1", whole), local("xStack_10", unknown2), local("xStack_e", unknown2), local("psStack_c", pairs), local("xStack_8", unknown4)});
+    const cb::Json bytes4 = {{"kind", "array"}, {"elem", {{"kind", "class"}, {"name", "xunknown1"}}}, {"count", 4}};
+    cb::Json body = cb::Json::array({local("iVar1", whole), local("axStack_14", bytes4), local("xStack_10", unknown2), local("xStack_e", unknown2), local("psStack_c", pairs), local("xStack_8", unknown4)});
     body.push_back(set(name("iVar1", whole), {{"node", "Binary"}, {"op", "+"}, {"type", numbers}, {"left", wide}, {"right", lit(6)}}));
     body.push_back(set(name("iVar1", whole), {{"node", "Index"}, {"arr", wide}, {"index", lit(3)}, {"type", unsigned4}}));
     body.push_back(set(name("iVar1", whole), name("_xStack_10", unsigned4)));
+    body.push_back(set(name("iVar1", whole), name("stack0xfffffff3", {{"kind", "class"}, {"name", "xunknown1"}})));   // (no local begins 0Dh below the frame's end)
+    body.push_back(set(name("dVar2", {{"kind", "class"}, {"name", "float8"}}), {{"node", "Cast"}, {"type", {{"kind", "class"}, {"name", "float8"}}}, {"x", name("xStack_8", unknown4)}}));
+    body.push_back(set(name("axStack_14", bytes4), {{"node", "Cast"}, {"type", bytes4}, {"x", lit(5)}}));   // (four bytes set as one number)
+    // (a double made of two words, and a double's bytes as a whole number: COMPACT's `fild qword [x]`)
+    const cb::Json real = {{"kind", "f64"}}, wide8 = {{"kind", "u64"}};
+    const cb::Json made = {{"node", "Call"}, {"type", wide8}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "h"}}}}}, {"args", cb::Json::array()}};
+    body.push_back(set(name("dVar2", real), {{"node", "Binary"}, {"op", "+"}, {"type", real}, {"left", {{"node", "Cast"}, {"conv", "bitcast"}, {"type", real}, {"x", made}}}, {"right", name("dVar2", real)}}));
+    body.push_back(set(name("lVar4", {{"kind", "i64"}}), {{"node", "Cast"}, {"conv", "bitcast"}, {"type", {{"kind", "i64"}}}, {"x", name("dVar2", real)}}));
+    const cb::Json code = {{"kind", "ptr"}, {"space", "flat"}, {"to", {{"kind", "class"}, {"name", "code"}}}};
+    body.push_back(set(name("pcVar3", code), {{"node", "Binary"}, {"op", "+"}, {"type", code}, {"left", name("pcVar3", code)}, {"right", lit(2)}}));
     cb::Json call = {{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "g"}}}}}};
     call["args"] = cb::Json::array({{{"node", "Index"}, {"arr", name("psStack_c", pairs)}, {"index", lit(5)}},
                                     {{"node", "Unary"}, {"op", "&"}, {"x", wide}}, {{"node", "Unary"}, {"op", "&"}, {"x", name("xStack_10", unknown2)}}});
@@ -173,7 +184,7 @@ CB_TEST("translate.native_l2.c_backend.locals_of_32_bit_code_used_in_more_than_o
     const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
     CB_CHECK_EQ(status, 0);
     const std::string c = status == 0 ? cb::json::parse(text)["$t"][0].get<std::string>() : text;
-    for (const char* line : {"iVar1 = (uint4 *)_f.xStack_8 + 6;", "iVar1 = ((uint4 *)_f.xStack_8)[3];", "iVar1 = *(uint4 *)&_f.xStack_10;", "g(*(int4 *)&_f.psStack_c[5],"}) {
+    for (const char* line : {"iVar1 = (uint4 *)_f.xStack_8 + 6;", "iVar1 = ((uint4 *)_f.xStack_8)[3];", "iVar1 = *(uint4 *)&_f.xStack_10;", "iVar1 = *(xunknown1 *)((char *)&_f + 7);", "*(int4 *)_f.axStack_14 = (int4)(5);", "dVar2 = (float8)(int4)(_f.xStack_8);", "pcVar3 = (char *)pcVar3 + 2;", "dVar2 = codebreaker_float8(h()) + dVar2;", "lVar4 = *(int8 *)&dVar2;", "g(*(int4 *)&_f.psStack_c[5],"}) {
         CB_CHECK(c.find(line) != std::string::npos);
         if (c.find(line) == std::string::npos) std::cerr << "no `" << line << "` in\n" << c << "\n";
     }

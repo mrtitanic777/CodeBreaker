@@ -542,7 +542,7 @@ void setUp(Analysis& a, const Description& d) {
   const bool x86_32 = d.x86_32;
   a.image = new Image(d.arch, d.spans);
   for (size_t i = 0; i < imports.size(); ++i)
-    a.image->setSlot(imports[i].va, kExternBase + (uint64_t)i * 0x10);
+    a.image->setSlot(imports[i].va, kExternBase + (uint64_t)i * PrintC::importStride);
   a.m.reset(new Machine(d.path, d.arch, &a.errs, a.image));
   Machine& m = *a.m;
   m.init(a.store);
@@ -561,7 +561,7 @@ void setUp(Analysis& a, const Description& d) {
     m.symboltab->setPropertyRange(Varnode::readonly, Range(code, kv.first, kv.first + a.image->slotSize() - 1));
 
   for (size_t i = 0; i < imports.size(); ++i) {
-    Address ea(code, (uintb)kExternBase + (uintb)i * 0x10);
+    Address ea(code, (uintb)kExternBase + (uintb)i * PrintC::importStride);
     Funcdata* fd = glb->addFunction(ea, imports[i].name)->getFunction();
     if (x86_32) applyX86Proto(m, fd, imports[i].name, imports[i].pop, imports[i].model == "__thiscall" || imports[i].model == "__fastcall", imports[i].model == "__fastcall");
     // A prototype the describer states for the import, keyed by its slot (x64: the header's declaration, since no `ret N`
@@ -1237,12 +1237,43 @@ class PrintL2 : public PrintC {
     if (h->getType()->needsResolution() && (op == nullptr || op->getSlot(vn) >= op->numInput())) return h->getType();
     return vn->getHighTypeReadFacing(op);
   }
+  // A text as PrintC spells it (`"\x03\t"`): the characters it stands for, and the spelling, whose `\x03` ends where the byte does (`"\x03""ab"`, for C takes
+  // every digit that follows). Written from the characters alone, a text the code stores piece by piece (`builtin_strncpy`) had its backslashes twice.
+  static std::string characters(const std::string& spelled, std::string& text) {
+    std::ostringstream out;
+    text.clear();
+    const std::size_t end = spelled.size() - 1;
+    for (std::size_t i = 1; i < end; ++i) {
+      if (spelled[i] != '\\' || i + 1 >= end) { out << spelled[i]; text += spelled[i]; continue; }
+      const char c = spelled[++i];
+      text += '\\';
+      text += c;
+      if (c == 'x') {
+        std::string digits;
+        while (i + 1 < end && std::isxdigit((unsigned char)spelled[i + 1]) != 0 && digits.size() < 2) digits += spelled[++i];
+        text += digits;
+        if (i + 1 < end && std::isxdigit((unsigned char)spelled[i + 1]) != 0) text += "\"\"";
+        if (!digits.empty()) StringManager::writeUtf8(out, (int4)std::stoul(digits, nullptr, 16));
+        continue;
+      }
+      static const std::string kLetters = "abtnvfr0", kMeant("\a\b\t\n\v\f\r\0", 8);
+      const std::size_t which = kLetters.find(c);
+      out << (which == std::string::npos ? c : kMeant[which]);
+    }
+    text = '"' + text + '"';
+    return out.str();
+  }
   std::string lit(const Tree& t) {
     const Varnode* vn = t.vn;
     std::string ty = (vn != nullptr) ? ",\"type\":" + type(readType(vn, t.op), highOf(vn)) : "";
     // and PrintC's spelling of it (base, a U suffix, a character escape), which the C back end prints
     if (!t.name.empty() && t.name[0] != '"') ty += ",\"text\":" + jsonText(t.name);
-    if (!t.name.empty() && t.name[0] == '"')         // a string: its C text, quotes taken off
+    if (t.name.size() > 1 && t.name[0] == '"' && t.name.back() == '"') {
+      std::string text;
+      const std::string value = characters(t.name, text);
+      return "{\"node\":\"Lit\"" + ty + ",\"value\":" + jsonText(value) + (text == t.name && text.find('\\') == std::string::npos ? "" : ",\"text\":" + jsonText(text)) + "}";
+    }
+    if (!t.name.empty() && t.name[0] == '"')         // (one cut short, and the comment that says so)
       return "{\"node\":\"Lit\"" + ty + ",\"value\":" + jsonText(t.name.substr(1, t.name.size() - 2)) + "}";
     if (vn != nullptr && vn->isConstant()) {
       const Datatype* ct = readType(vn, t.op);

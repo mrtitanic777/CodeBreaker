@@ -1077,10 +1077,10 @@
       ],
       "linked": true,
       "files": 64,
-      "lines": 16783,
+      "lines": 16785,
       "publicHeaderLines": 2354,
       "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 978
+      "largestFileLines": 979
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1267,8 +1267,8 @@
       "exports": [],
       "linked": true,
       "files": 124,
-      "lines": 47233,
-      "publicHeaderLines": 4124,
+      "lines": 47464,
+      "publicHeaderLines": 4133,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 5312
     },
@@ -1602,7 +1602,7 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 31052,
+      "lines": 31063,
       "publicHeaderLines": 1611,
       "largestFile": "src/backends/proc_l2.cpp",
       "largestFileLines": 2672
@@ -1711,10 +1711,10 @@
       "exports": [],
       "linked": true,
       "files": 54,
-      "lines": 28896,
+      "lines": 28986,
       "publicHeaderLines": 3904,
       "largestFile": "src/backends/c/passes2.cpp",
-      "largestFileLines": 2923
+      "largestFileLines": 3007
     },
     {
       "binary": "Language.Python.lib",
@@ -1880,7 +1880,7 @@
       "exports": [],
       "linked": true,
       "files": 281,
-      "lines": 60142,
+      "lines": 60143,
       "publicHeaderLines": 8216,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1672437,
+    "lines": 1672772,
     "exports": 114
   }
 }

@@ -118,10 +118,11 @@ struct Carved {
 
 // Whether the bytes at `at` are a C string: 8 or more printable characters and the zero that ends them. A thunk compiler keeps its
 // names in .text, after padding (lz32.dll pushes the address of "FT_LzFTThkThkConnectionData"). Shorter runs can be code: a function
-// that saves five registers and pushes a number ending in 00 begins "QSUVWh" and a zero.
+// that saves five registers and pushes a number ending in 00 begins "QSUVWh" and a zero. (A driver's messages for the debugger end their lines:
+// "   ScsiId = %x\n" of NCR53C9X.SYS.)
 bool reads_as_text(std::span<const std::uint8_t> data, std::size_t at) {
     std::size_t end = at;
-    while (end < data.size() && data[end] >= 0x20 && data[end] < 0x7F) ++end;
+    while (end < data.size() && ((data[end] >= 0x20 && data[end] < 0x7F) || (end > at && (data[end] == '\n' || data[end] == '\r' || data[end] == '\t')))) ++end;
     return end < data.size() && data[end] == 0 && end - at >= 8;
 }
 

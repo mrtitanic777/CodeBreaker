@@ -10,6 +10,12 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Every read and write of a 16-bit function says how wide it is and which segment it is in** (2026-12-31), from the instruction itself. The middle form (L2) carries it to every
   language's writer, which had to work it out from the text again. A function that leaves one open keeps its instructions; none of the 28,581 functions in Windows 95's 16-bit files does.
 - **16-bit C: a variable of a Windows type has its name too** (2026-12-31): `HWND hwnd`, `HDC hdc`. The type's name counted as the variable's, so most of them stayed `a5` or `iVar1`.
+- **32-bit C: more of it means what the program did** (2026-12-31). Found by building the C of 1,002 programs of Windows NT 4 with Microsoft's compiler of 1995:
+  - A global that is a floating-point number is declared as one. As a whole number of the same size, `x * k` took the bits of `k` for its value. A double made of two whole numbers, or read as one, keeps its bits (COMPACT's ratio).
+  - A table of another module is as long as it is: the hardware layers of Windows NT wrote their functions over the import after `HalDispatchTable`.
+  - A driver's port instructions say their size (`_inp`, `_inpw`, `_outpd`), and what C has no function for (`int 6`, a copy of a text in pieces) is declared where it is used.
+  - A text keeps its backslashes, a message that lies in the code is a text and no function, and a function that takes an open list of arguments has one (`f(a, b, ...)`).
+  - A place in the frame no local begins at, a small array set as one number, an empty last `case` and a function handed on by its address are written so that a C compiler takes them.
 - **C of Windows NT drivers gives the kernel its arguments** (2026-12-30): `KfLowerIrql`, `IofCompleteRequest`, `InterlockedExchange` and 40 more functions
   of the kernel take their arguments in registers and were called with none (137 of Windows NT 4's drivers call them). The argument sizes of 1,074
   functions of the kernel, its hardware layer and its driver libraries are known now, from the driver kit's own import libraries.
