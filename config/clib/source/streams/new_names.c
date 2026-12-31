@@ -22,7 +22,7 @@ char *__cdecl _lib_number_name(char *to) {
 }
 
 static int is_folder(const char *path) {
-    unsigned attributes;
+    ADDRESSED unsigned attributes;
     return path != 0 && *path != 0 && _sys_attributes(path, &attributes) == 0 && (attributes & SYS_FOLDER);
 }
 

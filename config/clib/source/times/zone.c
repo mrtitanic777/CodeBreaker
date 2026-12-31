@@ -29,9 +29,11 @@ static void name(char *to, const char **text) {
 }
 
 /* NNN[+-]HH[:MM[:SS]][DDD]: the name in winter, how far behind Greenwich it is, the name in summer if there is one. */
-static void read(const char *text) {
+static void read(const char *from) {
+    ADDRESSED const char *text;
     long seconds;
     int is_ahead;
+    text = from;
     name(winter, &text);
     is_ahead = *text == '-';
     if (*text == '-' || *text == '+') ++text;

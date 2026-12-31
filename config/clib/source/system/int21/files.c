@@ -8,7 +8,7 @@ static int open(const char *path, int how, int share, unsigned *handle) {
 }
 
 int __cdecl _sys_open(const char *path, int how, int share, unsigned attributes, long *handle) {
-    unsigned made;
+    ADDRESSED unsigned made;
     int error;
     if (how & SYS_NEW) {
         error = _int21_at(0x5b00, 0, attributes, path, &made);
@@ -69,7 +69,7 @@ static int seek(long handle, long distance, int from, long *place) {
 
 /* DOS goes before the beginning, too, and calls it no error. */
 int __cdecl _sys_seek(long handle, long distance, int from, long *place) {
-    long before;
+    ADDRESSED long before;
     int error;
     if (distance >= 0) return seek(handle, distance, from, place);
     error = seek(handle, 0, 1, &before);
@@ -85,7 +85,7 @@ int __cdecl _sys_cut(long handle) { return _int21_short(0x4000, (unsigned)handle
 
 /* DOS has a function for it from 3.3 on; before, the end of a second handle does the same. */
 int __cdecl _sys_flush(long handle) {
-    long second;
+    ADDRESSED long second;
     int error = _int21_short(0x6800, (unsigned)handle, 0, 0, 0);
     if (error != 1) return error;
     error = _sys_duplicate(handle, &second);
@@ -93,7 +93,7 @@ int __cdecl _sys_flush(long handle) {
 }
 
 int __cdecl _sys_duplicate(long handle, long *second) {
-    unsigned made;
+    ADDRESSED unsigned made;
     const int error = _int21_short(0x4500, (unsigned)handle, 0, 0, &made);
     if (error == 0) *second = (long)made;
     return error;
@@ -122,7 +122,7 @@ static int information(long handle, unsigned *what) {
 }
 
 long __cdecl _sys_standard(int number) {
-    unsigned what;
+    ADDRESSED unsigned what;
     return information(number, &what) == 0 ? (long)number : -1;
 }
 
@@ -131,6 +131,6 @@ void __cdecl _sys_make_standard(int number, long handle) {
 }
 
 int __cdecl _sys_kind(long handle) {
-    unsigned what;
+    ADDRESSED unsigned what;
     return information(handle, &what) == 0 && (what & 0x80) ? SYS_DEVICE : SYS_DISK;
 }

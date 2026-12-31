@@ -9,10 +9,13 @@ void __cdecl _lib_took(int number) {
 }
 
 long __cdecl _lib_bytes_of(struct open_file *f, long place, long count) {
-    char piece[128];
-    size_t have = 0, at = 0;
-    long bytes = 0, there;
+    ADDRESSED char piece[128];
+    ADDRESSED size_t have;
+    ADDRESSED long there;
+    size_t at = 0;
+    long bytes = 0;
     int after_cr = 0;
+    have = 0;
     if (_sys_seek(f->handle, place, 0, &there) != 0) return 0;
     for (;; ++at) {
         if (at == have) {
@@ -33,12 +36,12 @@ long __cdecl _lib_bytes_of(struct open_file *f, long place, long count) {
 
 long __cdecl _lib_tell(FILE *stream) {
     struct open_file *f = _lib_file(stream->_file);
-    long place, there;
+    ADDRESSED long place, there;
     int before, have;
     if (f == 0) return -1;
     if (stream->_cnt < 0) stream->_cnt = 0;
     place = _lseek(stream->_file, 0, 1);
-    if (place < 0 || !(stream->_flag & (HAS_BUFFER | _IONBF))) return place;
+    if (place < 0 || (stream->_base == 0 && !(stream->_flag & _IONBF))) return place;
     before = stream->_ptr - stream->_base;
     if (stream->_flag & _IOWRT) {
         if (stream->_flag & _IONBF) return place;

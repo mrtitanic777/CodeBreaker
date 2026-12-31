@@ -241,7 +241,7 @@ and what the compiler calls for (whole numbers of 64 and of 32 bits, room on the
 says which sources a program's objects need and compiles them.
 
 `cl` and `link` (32 bits) take it when an object or the command line asks for Microsoft's and none of the folders has that library: `LIBC`, `LIBCD`, `LIBCMT`, `LIBCMTD`, `MSVCRT`, `MSVCRTD` and `OLDNAMES`.
-In 16 bits it is `SLIBCE`, `MLIBCE`, `CLIBCE`, `LLIBCE` for the small, medium, compact and large model, with 7 or A for E (they are the same here), and with W behind for Windows. The huge model takes the large one's.
+In 16 bits it is `SLIBCE`, `MLIBCE`, `CLIBCE`, `LLIBCE` for the small, medium, compact and large model, with 7 or A for E (they are the same here), and with W behind for Windows; `SDLLCEW` and its kin are for a DLL of 16-bit Windows. The huge model takes the large one's.
 Every other library that is not there stays an error, and so does one of these named with its folder. The program's own library goes first; if only `OLDNAMES` is missing beside it, no more than the older names come from ours. Without `/nologo` one line says so: `CodeBreaker's C library is used`.
 The library is compiled anew for each such link, only what the program needs; a small program with `printf` takes less than a second.
 
@@ -293,11 +293,11 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 Not there: `_popen`, `_spawn...` and `_exec...`, `_controlfp` and its family (but `_fpreset`), `_searchenv`, `_cprintf` and `_cscanf`, `_hypot`, `_cabs` and the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
 `operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
 
-In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output, `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
+In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
 
 | | Microsoft's 1.52c | Ours |
 |---|---|---|
-| Computing without a coprocessor | an emulator in the library | needs a coprocessor |
+| Computing without a coprocessor, DOS | an emulator in the library | ends with `R6002` |
 | A number that is too large, or a division by 0 | ends the program | goes on with infinity |
 | `exp`, `sinh`, `cosh`, `pow` of infinity | the largest number, `ERANGE` | infinity |
 | `tan` of the double nearest to half of pi | -infinity | 1.63312e+016 |
@@ -305,7 +305,6 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 | `atof("-0")` | 0.0 | -0.0 |
 | `printf` of 1.25e-7 with `%.1e` | rounds the 15 digits it has: `1.3e-007` | rounds the number itself, which is a little less: `1.2e-007` |
 | `localtime` of a time before 1970 | ends the program (R6003) | the date |
-| `%Fs`, `%Np` behind each other in the compact and large model | takes some pointers for the wrong kind | as they are written |
 | `_open` with access 3, which does not exist | opens the file | -1, `EINVAL` |
 | `_lseek` before the beginning | goes there | -1, `EINVAL`, and stays where it was |
 | `setvbuf` with a buffer of 1 | 0 | -1 |
@@ -313,9 +312,26 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 | `qsort` | an order of its own among equal members | that of 2.0 |
 | `_findfirst` and its kin | not there | there |
 | `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor | neither comes by itself, only by `raise` |
+| `sprintf` in a DLL of the small or medium model | takes the arguments from the wrong segment | right |
 | `system` in Windows | not there | -1; `system(0)` is 0 |
 
-`system` in DOS needs version 3 or later. `printf` and `scanf` take a `long double` of 80 bits, but keep no more of it than a `double` has. Not there in 16 bits: a DLL's start (`SDLLCEW`), the tiny model, `_dos_...`, `_bios_...`, `_int86`, `_fmalloc`, `_nmalloc`, `_halloc` and the `_f...` functions of `string.h`.
+A program that does not compute with floating point needs no coprocessor. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
+
+A program has 20 files open at most, as with 1.52c. Its data and those of the library share 64 KB in the small and medium model; the library's take about as much of that as Microsoft's. A function that is compiled without `/Gs` ends the program with `R6000` when the stack is full.
+
+A DLL of 16-bit Windows begins with `LibMain` and ends with `WEP`, which its `.def` file exports. `WEP` is in the segment `WEP_TEXT`; it calls the DLL's own `_WEP`, if there is one, then the functions of `atexit`, and closes the files.
+Either may be left out, and a DLL may have a `WEP` of its own. The stack is that of the program that calls, not in the DLL's data segment: compile with `/ASw` and so on, and give the library's functions no
+near address of a variable on the stack. `printf` and its kin take their arguments from that stack in every model. What `malloc` gets from Windows belongs to the DLL and stays when the program that called ends.
+
+`system` in DOS needs version 3 or later. In the compact and large model
+`%Ns` and `%Np` take a far pointer from the arguments all the same, as with 1.52c: give them a `char *`.
+
+What only 16 bits have is there in every memory model: the far and the near heap (`_fmalloc`, `_nmalloc` and their kin, `_halloc`), the `_f...` functions of `string.h`, `dos.h` with `_int86`, `_intdos` and `_dos_...`, and `bios.h`.
+For DOS alone: `_dos_allocmem`, `_dos_freemem`, `_dos_setblock`, `_dos_keep` and `_chain_intr`. A `long double` has 80 bits: `printf`, `scanf`, `_strtold`, `_atold` and the functions of `math.h` with an `l` behind their names (`sinl`) work with all of them. Of its decimal digits the first 200 are exact, where 1.52c writes 21 and zeros behind them;
+numbers below 3.4e-4932 are written as they are, where 1.52c writes 0; and an exact half is rounded up, as for a `double`, where 1.52c takes the even digit. `expl` and its kin are right to 4 units of the last place, `powl` loses up to 12 bits where its result is very large or very small, as with 1.52c. A `long double` that is written in
+the source still has a double's digits and range, which is the compiler's doing.
+
+Not there in 16 bits: the tiny model, heaps in a segment of one's own (`_bheapseg`), `_heapwalk`, `_heapset`, `_memavl`, `_harderr` and overlays.
 
 ## Windows' headers and import libraries
 

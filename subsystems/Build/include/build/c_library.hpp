@@ -15,7 +15,9 @@
 namespace cb::build::c_library {
 
 // What a program is made for; config/clib/source/system has a folder for each.
-enum class System : std::uint8_t { Win32, Dos, Windows16 };
+// A DLL of 16-bit Windows counts as a system of its own: it starts otherwise, and is called on the stack of the program.
+enum class System : std::uint8_t { Win32, Dos, Windows16, Windows16Library };
+constexpr bool is_windows16(System s) { return s == System::Windows16 || s == System::Windows16Library; }
 
 struct Target {
     System system = System::Win32;
@@ -37,7 +39,7 @@ std::vector<File> headers();
 // A source of the library. Its first line says what it gives: "/* _strlwr _strupr: small and large letters */".
 struct Source {
     std::string name;             // below config/clib/source: "string/strlen.c", "system/win32/memory.c"
-    std::vector<std::string> gives;
+    std::vector<std::string> gives;       // as C has them: the linker sees an underscore in front. "@WEP": it sees just WEP
 };
 const std::vector<Source>& sources(System system);
 

@@ -49,7 +49,7 @@ std::vector<Source> read_sources(const std::set<stdfs::path>& systems) {
         const stdfs::path name = file.lexically_relative(root);
         const bool is_assembler = file.extension() == ".asm";
         if (!is_assembler && file.extension() != ".c") continue;
-        if (*name.begin() == "system" && !systems.contains(name.parent_path().filename())) continue;
+        if (*name.begin() == "system" && !systems.contains(*std::next(name.begin()))) continue;
         if (*name.begin() == "compiler" && !systems.contains("win32")) continue;       // (what compiled code calls for is made elsewhere in 16 bits)
         out.push_back({name.generic_string(), names_in_front(fs::read_text(file))});
     }
@@ -190,13 +190,21 @@ public:
         put(body, other);
         record(kAlias, body);
     }
+    // The name is a function of a DLL, by its number there.
+    void import(std::string_view name, std::string_view module, std::uint16_t number) {
+        Bytes body = {0, 0xA0, 1, 1};                    // (a comment that the linker reads: an import, by number)
+        put(body, name);
+        put(body, module);
+        body.insert(body.end(), {static_cast<std::uint8_t>(number), static_cast<std::uint8_t>(number >> 8)});
+        record(kComment, body);
+    }
     Bytes bytes() {
         record(kEnd, {0});
         return std::move(out_);
     }
 
 private:
-    static constexpr std::uint8_t kHeader = 0x80, kPublic = 0x90, kEnd = 0x8A, kAlias = 0xC6;
+    static constexpr std::uint8_t kHeader = 0x80, kPublic = 0x90, kEnd = 0x8A, kComment = 0x88, kAlias = 0xC6;
     static void put(Bytes& to, std::string_view name) {
         to.push_back(static_cast<std::uint8_t>(name.size()));
         to.insert(to.end(), name.begin(), name.end());
@@ -227,6 +235,15 @@ Bytes number16(std::string_view name, std::uint16_t value) {
 Bytes second_name16(std::string_view name, std::string_view other) {
     SmallObject16 o;
     o.alias(name, other);
+    return o.bytes();
+}
+
+// What Windows has in the place of a coprocessor.
+constexpr std::string_view kFloatingOfWindows = "__fpMath";
+
+Bytes floating_of_windows() {
+    SmallObject16 o;
+    o.import(kFloatingOfWindows, "WIN87EM", 1);
     return o.bytes();
 }
 
@@ -269,6 +286,19 @@ const std::vector<Source>& sources(System system) {
         static const std::vector<Source> windows16 = read_sources({"win16", "int21"});
         return windows16;
     }
+    if (system == System::Windows16Library) {
+        // What a DLL has of its own takes the place of a program's.
+        static const std::vector<Source> library = [] {
+            const auto is_own = [](const Source& s) { return s.name.starts_with("system/win16_library/"); };
+            std::vector<Source> all = read_sources({"win16_library", "win16", "int21"});
+            std::set<std::string> own;
+            for (const Source& s : all)
+                if (is_own(s)) own.insert(s.gives.begin(), s.gives.end());
+            std::erase_if(all, [&](const Source& s) { return !is_own(s) && std::ranges::any_of(s.gives, [&](const std::string& name) { return own.contains(name); }); });
+            return all;
+        }();
+        return library;
+    }
     static const std::vector<Source> win32 = read_sources({"win32"});
     return win32;
 }
@@ -296,6 +326,7 @@ void compile(std::vector<std::string> files, const stdfs::path& to, const Target
     const auto assembled = std::ranges::stable_partition(files, [](const std::string& name) { return !name.ends_with(".asm"); });
     if (!assembled.empty()) {
         std::vector<std::string> words = {"/nologo", "/c", "/Cp"};
+        if (is_16) words.emplace_back("/FPi");           // (floating instructions are marked, for a machine without a coprocessor)
         if (is_16 && target.has_far_code()) words.emplace_back("/DFAR_CODE");
         if (is_16 && target.has_far_data()) words.emplace_back("/DFAR_DATA");
         words.insert(words.end(), assembled.begin(), assembled.end());
@@ -303,11 +334,30 @@ void compile(std::vector<std::string> files, const stdfs::path& to, const Target
         files.erase(assembled.begin(), assembled.end());
     }
     if (files.empty()) return;
-    const auto every_second = [&](std::size_t first) {
+    // Where calls are far, each source would have a code segment of its own, and a file for Windows gives each segment some hundred bytes more. So the library's code is
+    // in two: the math, and all else. Either stays below 64 KB when a program needs everything.
+    const auto is_math = [](const std::string& name) {
+        const stdfs::path path(name), place = path.parent_path().filename();
+        return place == "math" || place == "numbers" || place == "long_double" || path.stem() == "processor";
+    };
+    const bool has_segments = is_16 && target.has_far_code();
+    // The folder far_data: the usual functions once more, for far pointers. They are far functions in every memory model, so the large one makes them.
+    const auto is_far = [](const std::string& name) { return stdfs::path(name).parent_path().filename() == "far_data"; };
+    const auto translate = [&](const std::vector<std::string>& some, const char* segment, char model) {
+        if (some.empty()) return;
         std::vector<std::string> words = {"/nologo", "/c", "/O1", "/W0", "/Zl"};
-        if (is_16) words.insert(words.end(), {std::string("/A") + target.model, "/Gs"});
-        for (std::size_t i = first; i < files.size(); i += 2) words.push_back(files[i]);
+        if (has_segments || model != target.model) words.push_back(std::string("/NT") + segment);
+        if (is_16) words.insert(words.end(), {std::string("/A") + model + (target.system == System::Windows16Library ? "w" : ""), "/Gs"});
+        if (target.system == System::Windows16Library) words.emplace_back("/D_LIB_DLL");
+        words.insert(words.end(), some.begin(), some.end());
         run(own_tools::Tool::Compiler, words);
+    };
+    const auto every_second = [&](std::size_t first) {
+        std::vector<std::string> math, far_ones, others;
+        for (std::size_t i = first; i < files.size(); i += 2) (is_far(files[i]) ? far_ones : has_segments && is_math(files[i]) ? math : others).push_back(files[i]);
+        translate(math, "MATH_TEXT", target.model);
+        translate(far_ones, "_TEXT", 'L');
+        translate(others, "_TEXT", target.model);
     };
     // (it is waited for when this half throws, too: the folder must not go before)
     std::future<void> other;
@@ -323,7 +373,7 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
     const bool is_16 = target.system != System::Win32;
     std::map<std::string, std::size_t, std::less<>> source_of;
     for (std::size_t i = 0; i < all.size(); ++i)
-        for (const std::string& name : all[i].gives) source_of.emplace("_" + name, i);
+        for (const std::string& name : all[i].gives) source_of.emplace(name.starts_with('@') ? name.substr(1) : "_" + name, i);
 
     const stdfs::path root = shipped::on_disk(folder() / "source");
     const fs::ScopedTempDir place("library", toolchain::scratch_dir(std::array{std::string_view("clib")}));
@@ -353,12 +403,13 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
             if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) wanted.insert(add(std::string(name), other, is_16 ? second_name16(name, other) : second_name(name, other)));
         if (is_16) {
             for (const auto& [name, value] : kNumbers16)
-                if (wanted.contains(std::string(name)) && !named.contains(std::string(name)) && !(target.system == System::Windows16 && name.starts_with("__AH")))    // (KERNEL has these)
+                if (wanted.contains(std::string(name)) && !named.contains(std::string(name)) && !(is_windows16(target.system) && name.starts_with("__AH")))    // (KERNEL has these)
                     add(std::string(name), {}, number16(name, value));
-            if (std::set<std::string> routines = long_routines_among(wanted); std::erase_if(routines, [&](const std::string& name) { return named.contains(name); }), !routines.empty()) {
+            if (const std::string name(kFloatingOfWindows); is_windows16(target.system) && wanted.contains(name) && !named.contains(name)) add(name, {}, floating_of_windows());
+            if (std::set<std::string> routines = long_routines_among(wanted); std::erase_if(routines, [&](const std::string& name) { return named.contains(name) || source_of.contains(name); }), !routines.empty()) {
                 const bool far_code = target.has_far_code();
                 named.insert(routines.begin(), routines.end());
-                add(*routines.begin(), {}, long_routines_object(routines, far_code, far_code ? "LONGS_TEXT" : "_TEXT", "CODE"));
+                add(*routines.begin(), {}, long_routines_object(routines, far_code, "_TEXT", "CODE"));
             }
         } else {
             for (const auto& [name, value] : kNumbers)

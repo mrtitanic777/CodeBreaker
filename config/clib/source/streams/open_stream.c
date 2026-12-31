@@ -40,8 +40,17 @@ int __cdecl _lib_mode(const char *mode, int *flags) {
     return how;
 }
 
+static void begin(FILE *stream, int file, int flags) {
+    struct beside *beside = _lib_beside(stream);
+    stream->_flag = flags & 0xff;
+    stream->_file = file;
+    beside->temporary = 0;
+    beside->commits = (flags & COMMITS) != 0;
+}
+
 FILE *__cdecl _lib_open(const char *path, const char *mode, int share, FILE *stream) {
-    int flags, file = -1;
+    ADDRESSED int flags;
+    int file = -1;
     const int how = _lib_mode(mode, &flags);
     if (how != -1) file = _sopen(path, how, share, 0600);
     if (file < 0) {
@@ -50,9 +59,7 @@ FILE *__cdecl _lib_open(const char *path, const char *mode, int share, FILE *str
     }
     stream->_ptr = stream->_base = 0;
     stream->_cnt = 0;
-    stream->_flag = flags;
-    stream->_file = file;
-    stream->_tmpfname = 0;
+    begin(stream, file, flags);
     return stream;
 }
 
@@ -66,27 +73,27 @@ FILE *__cdecl _fsopen(const char *path, const char *mode, int share) {
 
 /* The number was opened as text or not, whatever the mode says of it. */
 FILE *__cdecl _fdopen(int file, const char *mode) {
-    int flags;
+    ADDRESSED int flags;
     FILE *stream;
     if (_lib_mode(mode, &flags) == -1 || _get_osfhandle(file) == -1) return 0;
     stream = _lib_free_stream();
     if (stream == 0) return 0;
-    stream->_flag = flags;
-    stream->_file = file;
+    begin(stream, file, flags);
     _lib_let_go(stream);
     return stream;
 }
 
 int __cdecl _lib_close(FILE *stream) {
+    struct beside *beside = _lib_beside(stream);
     int result;
     if (!(stream->_flag & IN_USE)) return EOF;
     result = _lib_flush(stream);
     _lib_drop_buffer(stream);
     if (_close(stream->_file) != 0) result = EOF;
-    if (stream->_tmpfname != 0) {
-        if (_unlink(stream->_tmpfname) != 0) result = EOF;
-        free(stream->_tmpfname);
-        stream->_tmpfname = 0;
+    if (beside->temporary != 0) {
+        if (_unlink(beside->temporary) != 0) result = EOF;
+        free(beside->temporary);
+        beside->temporary = 0;
     }
     stream->_flag = 0;
     stream->_file = -1;

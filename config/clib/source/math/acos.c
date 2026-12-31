@@ -5,4 +5,4 @@
 #pragma function(acos)
 #endif
 
-double __cdecl acos(double x) { return _lib_acos(x); }
+real __cdecl acos(real x) { return _lib_acos(x); }

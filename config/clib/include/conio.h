@@ -16,7 +16,21 @@ int _LIB_CALL _ungetch(int key);        /* one, for the next _getch */
 int _LIB_CALL _putch(int c);
 int _LIB_CALL _cputs(const char *text);
 
+#ifdef _LIB_16
+/* The processor's ports: a byte, or two. */
+int __cdecl _inp(unsigned port);
+unsigned __cdecl _inpw(unsigned port);
+int __cdecl _outp(unsigned port, int value);
+unsigned __cdecl _outpw(unsigned port, unsigned value);
+#endif
+
 #if !__STDC__                           /* the older names */
+#ifdef _LIB_16
+int __cdecl inp(unsigned port);
+unsigned __cdecl inpw(unsigned port);
+int __cdecl outp(unsigned port, int value);
+unsigned __cdecl outpw(unsigned port, unsigned value);
+#endif
 int _LIB_CALL getch(void);
 int _LIB_CALL getche(void);
 int _LIB_CALL kbhit(void);

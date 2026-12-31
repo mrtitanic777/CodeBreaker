@@ -1,11 +1,11 @@
 /* _lib_asin _CIasin: the angle with this sine */
 #include "numbers.h"
 
-double __cdecl _lib_asin(double x) {
+real __cdecl _lib_asin(real x) {
     union bits b;
     b.value = x;
-    if (IS_NONE(b)) return _lib_wrong(_DOMAIN, "asin", x, 0, x);
-    if (x < -1 || x > 1) return _lib_wrong(_DOMAIN, "asin", x, 0, _lib_none());
+    if (IS_NONE(b)) return _lib_wrong(_DOMAIN, NAME("asin"), x, 0, x);
+    if (x < -1 || x > 1) return _lib_wrong(_DOMAIN, NAME("asin"), x, 0, _lib_none());
     return _lib_x_asin(x);
 }
 

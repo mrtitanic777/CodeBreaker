@@ -2,13 +2,13 @@
 #include "int21.h"
 
 int __cdecl _sys_key(void) {
-    unsigned key;
+    ADDRESSED unsigned key;
     _int21_short(0x0700, 0, 0, 0, &key);
     return (int)(key & 0xff);
 }
 
 int __cdecl _sys_key_waits(void) {
-    unsigned waits;
+    ADDRESSED unsigned waits;
     _int21_short(0x0b00, 0, 0, 0, &waits);
     return (waits & 0xff) != 0;
 }

@@ -38,6 +38,10 @@ double _LIB_CALL atof(const char *text);
 long _LIB_CALL strtol(const char *text, char **end, int base);
 unsigned long _LIB_CALL strtoul(const char *text, char **end, int base);
 double _LIB_CALL strtod(const char *text, char **end);
+#ifdef _LIB_16
+long double __cdecl _strtold(const char *text, char **end);
+long double __cdecl _atold(const char *text);
+#endif
 
 #define RAND_MAX 0x7fff
 int _LIB_CALL rand(void);

@@ -10,10 +10,8 @@ int __cdecl _lib_set_buffer(FILE *stream, char *buffer, int how, size_t size) {
     if (how == _IONBF) {
         stream->_flag |= _IONBF;
         size = 1;
-        buffer = (char *)&stream->_charbuf;
-    } else if (buffer != 0) {
-        stream->_flag |= GIVEN_BUFFER;
-    } else {
+        buffer = &_lib_beside(stream)->one;
+    } else if (buffer == 0) {
         buffer = _sys_allocate(size, 0);
         if (buffer == 0) {
             _lib_let_go(stream);
@@ -22,7 +20,7 @@ int __cdecl _lib_set_buffer(FILE *stream, char *buffer, int how, size_t size) {
         stream->_flag |= OWN_BUFFER;
     }
     stream->_ptr = stream->_base = buffer;
-    stream->_bufsiz = (int)size;
+    _lib_beside(stream)->size = (int)size;
     _lib_let_go(stream);
     return 0;
 }

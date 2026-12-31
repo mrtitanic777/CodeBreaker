@@ -1,18 +1,18 @@
 /* _lib_none _lib_endless _lib_nothing _lib_whole_kind: numbers that are none, and whole ones */
 #include "numbers.h"
 
-static double made(unsigned long high) {
+static real made(unsigned long high) {
     union bits b;
     b.words[0] = 0;
     b.words[1] = high;
     return b.value;
 }
 
-double __cdecl _lib_none(void) { return made(0xfff80000UL); }
-double __cdecl _lib_endless(int is_negative) { return made(is_negative ? 0xfff00000UL : 0x7ff00000UL); }
-double __cdecl _lib_nothing(int is_negative) { return made(is_negative ? 0x80000000UL : 0); }
+real __cdecl _lib_none(void) { return made(0xfff80000UL); }
+real __cdecl _lib_endless(int is_negative) { return made(is_negative ? 0xfff00000UL : 0x7ff00000UL); }
+real __cdecl _lib_nothing(int is_negative) { return made(is_negative ? 0x80000000UL : 0); }
 
-int __cdecl _lib_whole_kind(double value) {
+int __cdecl _lib_whole_kind(real value) {
     union bits b;
     int behind;                         /* so many bits of the number are behind the point */
     b.value = value;
