@@ -520,7 +520,7 @@ std::string stamp(const HeaderFolders& folders) {
     };
     if (!folders.declarations.empty()) {
         for (const auto& list : {windows_declarations::list16(folders.declarations), windows_declarations::list32(folders.declarations)}) {
-            if (fs::is_file(list)) parts.push_back(crypto::to_hex(crypto::sha256(fs::read_file(list))).substr(0, 16));
+            parts.push_back(crypto::to_hex(crypto::sha256(as_bytes(windows_declarations::text_of(list)))).substr(0, 16));   // (throws when it is not whole)
         }
     }
     add(folders.w16);
