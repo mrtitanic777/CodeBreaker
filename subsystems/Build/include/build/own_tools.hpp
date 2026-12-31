@@ -40,4 +40,8 @@ Call call_of(std::span<const std::string> arguments);
 // of directives (`@NAME`) is looked into, in `folder`.
 bool are_directives(std::span<const std::string> arguments, const std::filesystem::path& folder);
 
+// One link with such words by our own linker. The C library that the objects ask for and the import libraries of Windows are ours where no folder of
+// `libpath` or LIB has one by that name.
+ToolOutcome link_directives(const std::vector<std::string>& arguments, const std::filesystem::path& folder, const std::map<std::string, std::string>& environment);
+
 }  // namespace cb::build::own_tools
