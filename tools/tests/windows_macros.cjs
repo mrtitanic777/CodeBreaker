@@ -20,7 +20,7 @@ const bin = path.dirname(path.resolve(cl));
 const env = { PATH: bin, INCLUDE: folders, LIB: path.join(bin, "..", "LIB"), TMP: work, TEMP: work, SystemRoot: process.env.SystemRoot };
 
 const headers = (is16 ? "windows commctrl mmsystem prsht ver ddeml commdlg shellapi"
-                      : "windows commctrl tapi winsock winperf nb30 ddeml dde dlgs lzexpand winspool commdlg shellapi mmsystem winsvc mcx imm prsht").split(" ");
+                      : "windows commctrl tapi winsock winperf nb30 ddeml dde dlgs lzexpand winspool commdlg shellapi mmsystem winsvc mcx imm prsht rpc rpcndr ole2").split(" ");
 const prefix = "#define STRICT\n" + headers.map(h => `#include <${h}.h>\n`).join("");
 const far = is16 ? "FAR " : "";
 const declared = `extern LRESULT CALLBACK f0(HWND, int, NMHDR ${far}*);\nstruct rec { char a; long b; short c; };\n`;
@@ -39,6 +39,24 @@ const cases = {
     timerclear: "void f(struct timeval *t) { timerclear(t); }",
     timerisset: "int f(struct timeval *t) { return timerisset(t) != 0; }",
     timercmp: "int f(struct timeval *t, struct timeval *u) { return timercmp(t, u, <); }",
+    RpcExcept: "int g(void); int f(void) { RpcTryExcept return g(); RpcExcept(g()) return 2; RpcEndExcept }",
+    RpcExceptionCode: "int g(void); long f(void) { __try { return g(); } __except (1) { return RpcExceptionCode(); } }",
+    RpcAbnormalTermination: "int g(int); int f(void) { __try { g(1); } __finally { g(RpcAbnormalTermination()); } return 0; }",
+    NDRSContextValue: "void *f(NDR_SCONTEXT c) { return NDRSContextValue(c); }",
+    MIDL_ascii_strlen: "long f(char *a) { return MIDL_ascii_strlen(a); }",
+    MIDL_ascii_strcpy: "void f(char *a, char *b) { MIDL_ascii_strcpy(a, b); }",
+    MIDL_memset: "void f(char *a, int b, unsigned c) { MIDL_memset(a, b, c); }",
+    NdrFieldOffset: "long f(void) { return NdrFieldOffset(struct rec, b) + NdrFieldOffset(struct rec, c); }",
+    NdrFieldPad: "long f(void) { return NdrFieldPad(struct rec, b, a, char); }",
+    NdrFcShort: "unsigned char f[] = { NdrFcShort(0x1234) }; int g(void) { return f[0]; }",
+    NdrFcLong: "unsigned char f[] = { NdrFcLong(0x12345678) }; int g(void) { return f[0]; }",
+    OLESTR: "const OLECHAR *f(void) { return OLESTR(\"a\"); }",
+    IsEqualIID: "int f(IID *a, IID *b) { return IsEqualIID(a, b) != 0; }",
+    IsEqualCLSID: "int f(IID *a, IID *b) { return IsEqualCLSID(a, b) != 0; }",
+    LISet32: "void f(LARGE_INTEGER *a, long b) { LISet32(*a, b); }",
+    ULISet32: "void f(ULARGE_INTEGER *a, long b) { ULISet32(*a, b); }",
+    LHashValOfName: "ULONG f(LCID a, OLECHAR *b) { return LHashValOfName(a, b); }",
+    V_UNION: "long f(VARIANT *v) { return V_UNION(v, lVal); }",
 };
 // the body of `unsigned long NAME(long a, long b, long c, long d)` for macros that work on memory
 const sets = "fd_set s; unsigned i; unsigned long r; s.fd_count = (unsigned)(a & 7); for (i = 0; i < 8; i++) s.fd_array[i] = (SOCKET)((b >> (i * 4)) & 3);";
@@ -78,6 +96,9 @@ const ours = m => `#undef ${m.name}\n#define ${m.text}\n`, theirs = m => `#ifnde
 
 function questions(m) {
     if (cases[m.name]) return [cases[m.name]];
+    if (/^WINOLE\w+_$/.test(m.name)) return [`${m.name}(long) g(long a); long f(long a) { return g(a); }`];
+    if (/^STD\w+_$/.test(m.name)) return [`${m.name}(long) f(long a) { return a; }`];
+    if (/^V_/.test(m.name)) return [`void f(VARIANT *v, VARIANT *w) { ${m.name}(v) = ${m.name}(w); }`, `long f(VARIANT *v) { return (long)${m.name}(v); }`];
     const window = p => /^(window|parent)$/.test(p), handle = { instance: "(HINSTANCE)0", list: "(HIMAGELIST)0", function: "f0", memory: "(HGLOBAL)0", resource: "(HGLOBAL)0" };
     const wordy = /^(low|high|w|a|b|x|y|across|down|flags|index|column|which)$/;
     const ways = [(p, i) => "v" + (i % 3), () => "0", (p, i) => wordy.test(p) ? (is16 ? "(int)" : "") + "v" + (i % 3) : "0", p => handle[p] || "0",

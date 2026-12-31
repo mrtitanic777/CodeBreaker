@@ -15,6 +15,7 @@ I	windows.h	dlgs.h	full
 I	windows.h	lzexpand.h	full
 I	windows.h	mmsystem.h	full
 I	windows.h	nb30.h	full
+I	windows.h	rpc.h	full
 I	windows.h	shellapi.h	full
 I	windows.h	winperf.h	full
 I	windows.h	winsock.h	full
@@ -42,6 +43,19 @@ I	tapi.h	windows.h
 I	lzexpand.h	windows.h
 I	commdlg.h	prsht.h
 I	commctrl.h	prsht.h
+I	windows.h	excpt.h
+I	rpc.h	windows.h
+I	rpc.h	rpcdce.h	after
+I	rpc.h	rpcnsi.h	after
+I	rpc.h	rpcnterr.h	after
+I	rpcdce.h	windows.h
+I	rpcdce.h	rpcdcep.h	after
+I	rpcdcep.h	windows.h
+I	rpcnsi.h	rpc.h
+I	rpcnterr.h	windows.h
+I	rpcnsip.h	rpc.h
+I	rpcndr.h	rpc.h
+I	rpcndr.h	rpcnsip.h
 L		windef.h	#ifndef WINVER
 L		windef.h	#define WINVER 0x400
 L		windef.h	#endif
@@ -6429,3 +6443,233 @@ T	HW_PROFILE_INFO	winbase.h	HW_PROFILE_INFOA
 U	DISPLAY_DEVICE	wingdi.h	DISPLAY_DEVICEW
 T	DISPLAY_DEVICE	wingdi.h	DISPLAY_DEVICEA
 T	LPSTREAM	commctrl.h	struct IStream	*
+M	__RPC_WIN32__	rpc.h
+M	__RPC_NT__	rpc.h
+M	__RPC_FAR	rpc.h
+M	__RPC_API	rpc.h		__stdcall
+M	__RPC_USER	rpc.h		__stdcall
+M	__RPC_STUB	rpc.h		__stdcall
+M	RPC_ENTRY	rpc.h		__stdcall
+M	RPC_UNICODE_SUPPORTED	rpc.h
+M	midl_user_allocate	rpc.h		MIDL_user_allocate
+M	midl_user_free	rpc.h		MIDL_user_free
+M	RpcTryExcept	rpc.h		__try {
+M	RpcExcept	rpc.h	(filter)	} __except (filter) {
+M	RpcEndExcept	rpc.h		}
+M	RpcTryFinally	rpc.h		__try {
+M	RpcFinally	rpc.h		} __finally {
+M	RpcEndFinally	rpc.h		}
+M	RpcExceptionCode	rpc.h	()	GetExceptionCode()
+M	RpcAbnormalTermination	rpc.h	()	AbnormalTermination()
+M	IN	rpcdce.h
+M	OUT	rpcdce.h
+M	OPTIONAL	rpcdce.h
+M	rpc_binding_handle_t	rpcdce.h		RPC_BINDING_HANDLE
+M	uuid_t	rpcdce.h		UUID
+M	rpc_binding_vector_t	rpcdce.h		RPC_BINDING_VECTOR
+M	uuid_vector_t	rpcdce.h		UUID_VECTOR
+M	RPC_MGR_EPV	rpcdce.h		void
+M	RPC_C_PROTECT_LEVEL_DEFAULT	rpcdce.h		RPC_C_AUTHN_LEVEL_DEFAULT
+M	RPC_C_PROTECT_LEVEL_NONE	rpcdce.h		RPC_C_AUTHN_LEVEL_NONE
+M	RPC_C_PROTECT_LEVEL_CONNECT	rpcdce.h		RPC_C_AUTHN_LEVEL_CONNECT
+M	RPC_C_PROTECT_LEVEL_CALL	rpcdce.h		RPC_C_AUTHN_LEVEL_CALL
+M	RPC_C_PROTECT_LEVEL_PKT	rpcdce.h		RPC_C_AUTHN_LEVEL_PKT
+M	RPC_C_PROTECT_LEVEL_PKT_INTEGRITY	rpcdce.h		RPC_C_AUTHN_LEVEL_PKT_INTEGRITY
+M	RPC_C_PROTECT_LEVEL_PKT_PRIVACY	rpcdce.h		RPC_C_AUTHN_LEVEL_PKT_PRIVACY
+L		rpcdce.h	#ifdef UNICODE
+L		rpcdce.h	#define SEC_WINNT_AUTH_IDENTITY SEC_WINNT_AUTH_IDENTITY_W
+L		rpcdce.h	#define PSEC_WINNT_AUTH_IDENTITY PSEC_WINNT_AUTH_IDENTITY_W
+L		rpcdce.h	#else
+L		rpcdce.h	#define SEC_WINNT_AUTH_IDENTITY SEC_WINNT_AUTH_IDENTITY_A
+L		rpcdce.h	#define PSEC_WINNT_AUTH_IDENTITY PSEC_WINNT_AUTH_IDENTITY_A
+L		rpcdce.h	#endif
+N	NDR_CHAR_REP_MASK	rpcndr.h	unsigned long	15
+N	NDR_INT_REP_MASK	rpcndr.h	unsigned long	240
+N	NDR_FLOAT_REP_MASK	rpcndr.h	unsigned long	65280
+N	NDR_LITTLE_ENDIAN	rpcndr.h	unsigned long	16
+N	NDR_BIG_ENDIAN	rpcndr.h	unsigned long	0
+N	NDR_IEEE_FLOAT	rpcndr.h	unsigned long	0
+N	NDR_VAX_FLOAT	rpcndr.h	unsigned long	256
+N	NDR_ASCII_CHAR	rpcndr.h	unsigned long	0
+N	NDR_EBCDIC_CHAR	rpcndr.h	unsigned long	1
+N	NDR_LOCAL_DATA_REPRESENTATION	rpcndr.h	unsigned long	16
+M	NDR_LOCAL_ENDIAN	rpcndr.h		NDR_LITTLE_ENDIAN
+M	small	rpcndr.h		char
+M	hyper	rpcndr.h		__int64
+M	MIDL_uhyper	rpcndr.h		unsigned __int64
+M	__RPC_CALLEE	rpcndr.h		__stdcall
+M	RPC_VAR_ENTRY	rpcndr.h		__cdecl
+M	__MIDL_DECLSPEC_DLLIMPORT	rpcndr.h		__declspec(dllimport)
+M	__MIDL_DECLSPEC_DLLEXPORT	rpcndr.h		__declspec(dllexport)
+M	NDRSContextValue	rpcndr.h	(context)	(&(context)->userContext)
+M	MIDL_ascii_strlen	rpcndr.h	(text)	strlen(text)
+M	MIDL_ascii_strcpy	rpcndr.h	(to,from)	strcpy(to, from)
+M	MIDL_memset	rpcndr.h	(to,byte,count)	memset(to, byte, count)
+M	NdrFieldOffset	rpcndr.h	(type,field)	((long)&((type *)0)->field)
+M	NdrFieldPad	rpcndr.h	(type,field,before,last)	(NdrFieldOffset(type, field) - NdrFieldOffset(type, before) - sizeof(last))
+M	NdrFcShort	rpcndr.h	(n)	(unsigned char)(n), (unsigned char)((n) >> 8)
+M	NdrFcLong	rpcndr.h	(n)	(unsigned char)(n), (unsigned char)((n) >> 8), (unsigned char)((n) >> 16), (unsigned char)((n) >> 24)
+L		rpcndr.h	#ifdef __cplusplus
+L		rpcndr.h	extern "C" {
+L		rpcndr.h	#endif
+L		rpcndr.h	void *__stdcall MIDL_user_allocate(size_t);
+L		rpcndr.h	void __stdcall MIDL_user_free(void *);
+L		rpcndr.h	#ifdef __cplusplus
+L		rpcndr.h	}
+L		rpcndr.h	#endif
+L		rpcndr.h	#ifdef CONST_VTABLE
+L		rpcndr.h	#define CONST_VTBL const
+L		rpcndr.h	#else
+L		rpcndr.h	#define CONST_VTBL
+L		rpcndr.h	#endif
+M	RPC_S_OK	rpcnterr.h		ERROR_SUCCESS
+M	RPC_S_INVALID_ARG	rpcnterr.h		ERROR_INVALID_PARAMETER
+M	RPC_S_OUT_OF_MEMORY	rpcnterr.h		ERROR_OUTOFMEMORY
+M	RPC_S_OUT_OF_THREADS	rpcnterr.h		ERROR_MAX_THRDS_REACHED
+M	RPC_S_INVALID_LEVEL	rpcnterr.h		ERROR_INVALID_PARAMETER
+M	RPC_S_BUFFER_TOO_SMALL	rpcnterr.h		ERROR_INSUFFICIENT_BUFFER
+M	RPC_S_INVALID_SECURITY_DESC	rpcnterr.h		ERROR_INVALID_SECURITY_DESCR
+M	RPC_S_ACCESS_DENIED	rpcnterr.h		ERROR_ACCESS_DENIED
+M	RPC_S_SERVER_OUT_OF_MEMORY	rpcnterr.h		ERROR_NOT_ENOUGH_SERVER_MEMORY
+M	RPC_X_NO_MEMORY	rpcnterr.h		RPC_S_OUT_OF_MEMORY
+M	RPC_X_INVALID_BOUND	rpcnterr.h		RPC_S_INVALID_BOUND
+M	RPC_X_INVALID_TAG	rpcnterr.h		RPC_S_INVALID_TAG
+M	RPC_X_ENUM_VALUE_TOO_LARGE	rpcnterr.h		RPC_X_ENUM_VALUE_OUT_OF_RANGE
+M	RPC_X_SS_CONTEXT_MISMATCH	rpcnterr.h		ERROR_INVALID_HANDLE
+M	RPC_X_INVALID_BUFFER	rpcnterr.h		ERROR_INVALID_USER_BUFFER
+T	I_RPC_HANDLE	rpc.h	void	*
+T	RPC_STATUS	rpc.h	long
+T	RPC_BINDING_HANDLE	rpc.h	I_RPC_HANDLE
+T	handle_t	rpcdce.h	RPC_BINDING_HANDLE
+T	UUID	rpcdce.h	GUID
+R	_RPC_BINDING_VECTOR	rpcdce.h	struct	8	unsigned long		Count		RPC_BINDING_HANDLE		BindingH	[1]
+T	RPC_BINDING_VECTOR	rpcdce.h	struct _RPC_BINDING_VECTOR
+R	_UUID_VECTOR	rpcdce.h	struct	8	unsigned long		Count		UUID	*	Uuid	[1]
+T	UUID_VECTOR	rpcdce.h	struct _UUID_VECTOR
+T	RPC_IF_HANDLE	rpcdce.h	void	*
+R	_RPC_IF_ID	rpcdce.h	struct	8	UUID		Uuid		unsigned short		VersMajor		unsigned short		VersMinor
+T	RPC_IF_ID	rpcdce.h	struct _RPC_IF_ID
+R	_RPC_PROTSEQ_VECTORA	rpcdce.h	struct	8	unsigned int		Count		unsigned char	*	Protseq	[1]
+T	RPC_PROTSEQ_VECTORA	rpcdce.h	struct _RPC_PROTSEQ_VECTORA
+R	_RPC_PROTSEQ_VECTORW	rpcdce.h	struct	8	unsigned int		Count		unsigned short	*	Protseq	[1]
+T	RPC_PROTSEQ_VECTORW	rpcdce.h	struct _RPC_PROTSEQ_VECTORW
+T	RPC_OBJECT_INQ_FN	rpcdce.h	void	__stdcall	(UUID * ObjectUuid, UUID * TypeUuid, RPC_STATUS * Status)
+R	#55	rpcdce.h	struct	8	unsigned int		Count		unsigned long		Stats	[1]
+T	RPC_STATS_VECTOR	rpcdce.h	struct #55
+R	#56	rpcdce.h	struct	8	unsigned long		Count		RPC_IF_ID	*	IfId	[1]
+T	RPC_IF_ID_VECTOR	rpcdce.h	struct #56
+T	RPC_AUTH_IDENTITY_HANDLE	rpcdce.h	void	*
+T	RPC_AUTHZ_HANDLE	rpcdce.h	void	*
+R	_SEC_WINNT_AUTH_IDENTITY_W	rpcdce.h	struct	8	unsigned short	*	User		unsigned long		UserLength		unsigned short	*	Domain		unsigned long		DomainLength		unsigned short	*	Password		unsigned long		PasswordLength		unsigned long		Flags
+T	SEC_WINNT_AUTH_IDENTITY_W	rpcdce.h	struct _SEC_WINNT_AUTH_IDENTITY_W
+T	PSEC_WINNT_AUTH_IDENTITY_W	rpcdce.h	struct _SEC_WINNT_AUTH_IDENTITY_W	*
+R	_SEC_WINNT_AUTH_IDENTITY_A	rpcdce.h	struct	8	unsigned char	*	User		unsigned long		UserLength		unsigned char	*	Domain		unsigned long		DomainLength		unsigned char	*	Password		unsigned long		PasswordLength		unsigned long		Flags
+T	SEC_WINNT_AUTH_IDENTITY_A	rpcdce.h	struct _SEC_WINNT_AUTH_IDENTITY_A
+T	PSEC_WINNT_AUTH_IDENTITY_A	rpcdce.h	struct _SEC_WINNT_AUTH_IDENTITY_A	*
+T	RPC_AUTH_KEY_RETRIEVAL_FN	rpcdce.h	void	(__stdcall *	)(void * Arg, unsigned short * ServerPrincName, unsigned long KeyVer, void * * Key, RPC_STATUS * Status)
+R	#57	rpcdce.h	struct	8	unsigned char	*	UserName		unsigned char	*	ComputerName		unsigned short		Privilege		unsigned long		AuthFlags
+T	RPC_CLIENT_INFORMATION1	rpcdce.h	struct #57
+T	PRPC_CLIENT_INFORMATION1	rpcdce.h	struct #57	*
+T	RPC_EP_INQ_HANDLE	rpcdce.h	I_RPC_HANDLE	*
+T	RPC_MGMT_AUTHORIZATION_FN	rpcdce.h	int	(__stdcall *	)(RPC_BINDING_HANDLE ClientBinding, unsigned long RequestedMgmtOperation, RPC_STATUS * Status)
+R	_RPC_VERSION	rpcdcep.h	struct	8	unsigned short		MajorVersion		unsigned short		MinorVersion
+T	RPC_VERSION	rpcdcep.h	struct _RPC_VERSION
+R	_RPC_SYNTAX_IDENTIFIER	rpcdcep.h	struct	8	GUID		SyntaxGUID		RPC_VERSION		SyntaxVersion
+T	RPC_SYNTAX_IDENTIFIER	rpcdcep.h	struct _RPC_SYNTAX_IDENTIFIER
+T	PRPC_SYNTAX_IDENTIFIER	rpcdcep.h	struct _RPC_SYNTAX_IDENTIFIER	*
+R	_RPC_MESSAGE	rpcdcep.h	struct	8	RPC_BINDING_HANDLE		Handle		unsigned long		DataRepresentation		void	*	Buffer		unsigned int		BufferLength		unsigned int		ProcNum		PRPC_SYNTAX_IDENTIFIER		TransferSyntax		void	*	RpcInterfaceInformation		void	*	ReservedForRuntime		void	*	ManagerEpv		void	*	ImportContext		unsigned long		RpcFlags
+T	RPC_MESSAGE	rpcdcep.h	struct _RPC_MESSAGE
+T	PRPC_MESSAGE	rpcdcep.h	struct _RPC_MESSAGE	*
+T	RPC_FORWARD_FUNCTION	rpcdcep.h	RPC_STATUS	__stdcall	(UUID * InterfaceId, RPC_VERSION * InterfaceVersion, UUID * ObjectId, unsigned char * Rpcpro, void * * ppDestEndpoint)
+T	RPC_DISPATCH_FUNCTION	rpcdcep.h	void	(__stdcall *	)(PRPC_MESSAGE Message)
+R	#58	rpcdcep.h	struct	8	unsigned int		DispatchTableCount		RPC_DISPATCH_FUNCTION	*	DispatchTable		int		Reserved
+T	RPC_DISPATCH_TABLE	rpcdcep.h	struct #58
+T	PRPC_DISPATCH_TABLE	rpcdcep.h	struct #58	*
+R	_RPC_PROTSEQ_ENDPOINT	rpcdcep.h	struct	8	unsigned char	*	RpcProtocolSequence		unsigned char	*	Endpoint
+T	RPC_PROTSEQ_ENDPOINT	rpcdcep.h	struct _RPC_PROTSEQ_ENDPOINT
+T	PRPC_PROTSEQ_ENDPOINT	rpcdcep.h	struct _RPC_PROTSEQ_ENDPOINT	*
+R	_RPC_SERVER_INTERFACE	rpcdcep.h	struct	8	unsigned int		Length		RPC_SYNTAX_IDENTIFIER		InterfaceId		RPC_SYNTAX_IDENTIFIER		TransferSyntax		PRPC_DISPATCH_TABLE		DispatchTable		unsigned int		RpcProtseqEndpointCount		PRPC_PROTSEQ_ENDPOINT		RpcProtseqEndpoint		void	*	DefaultManagerEpv		const void	*	InterpreterInfo
+T	RPC_SERVER_INTERFACE	rpcdcep.h	struct _RPC_SERVER_INTERFACE
+T	PRPC_SERVER_INTERFACE	rpcdcep.h	struct _RPC_SERVER_INTERFACE	*
+R	_RPC_CLIENT_INTERFACE	rpcdcep.h	struct	8	unsigned int		Length		RPC_SYNTAX_IDENTIFIER		InterfaceId		RPC_SYNTAX_IDENTIFIER		TransferSyntax		PRPC_DISPATCH_TABLE		DispatchTable		unsigned int		RpcProtseqEndpointCount		PRPC_PROTSEQ_ENDPOINT		RpcProtseqEndpoint		unsigned long		Reserved		const void	*	InterpreterInfo
+T	RPC_CLIENT_INTERFACE	rpcdcep.h	struct _RPC_CLIENT_INTERFACE
+T	PRPC_CLIENT_INTERFACE	rpcdcep.h	struct _RPC_CLIENT_INTERFACE	*
+T	I_RPC_MUTEX	rpcdcep.h	void	*
+T	PRPC_RUNDOWN	rpcdcep.h	void	(__stdcall *	)(void * AssociationContext)
+R	_RPC_TRANSFER_SYNTAX	rpcdcep.h	struct	8	UUID		Uuid		unsigned short		VersMajor		unsigned short		VersMinor
+T	RPC_TRANSFER_SYNTAX	rpcdcep.h	struct _RPC_TRANSFER_SYNTAX
+T	RPC_BLOCKING_FUNCTION	rpcdcep.h	RPC_STATUS	(__stdcall *	)(void * RpcWindowHandle, void * Context)
+T	RPC_NS_HANDLE	rpcnsi.h	void	*
+R	#69	rpcnsip.h	struct	8	RPC_NS_HANDLE		LookupContext		RPC_BINDING_HANDLE		ProposedHandle		RPC_BINDING_VECTOR	*	Bindings
+T	RPC_IMPORT_CONTEXT_P	rpcnsip.h	struct #69
+T	PRPC_IMPORT_CONTEXT_P	rpcnsip.h	struct #69	*
+T	byte	rpcndr.h	unsigned char
+T	boolean	rpcndr.h	unsigned char
+T	NDR_CCONTEXT	rpcndr.h	void	*
+R	#70	rpcndr.h	struct	8	void	*	pad	[2]	void	*	userContext
+T	NDR_SCONTEXT	rpcndr.h	struct #70	*
+T	NDR_RUNDOWN	rpcndr.h	void	(__stdcall *	)(void * context)
+R	_SCONTEXT_QUEUE	rpcndr.h	struct	8	unsigned long		NumberOfObjects		NDR_SCONTEXT	*	ArrayOfObjects
+T	SCONTEXT_QUEUE	rpcndr.h	struct _SCONTEXT_QUEUE
+T	PSCONTEXT_QUEUE	rpcndr.h	struct _SCONTEXT_QUEUE	*
+T	error_status_t	rpcndr.h	unsigned long
+T	RPC_BUFPTR	rpcndr.h	unsigned char	*
+T	RPC_LENGTH	rpcndr.h	unsigned long
+T	EXPR_EVAL	rpcndr.h	void	(__stdcall *	)(struct _MIDL_STUB_MESSAGE *)
+T	PFORMAT_STRING	rpcndr.h	const unsigned char	*
+R	#71	rpcndr.h	struct	8	long		Dimension		unsigned long	*	BufferConformanceMark		unsigned long	*	BufferVarianceMark		unsigned long	*	MaxCountArray		unsigned long	*	OffsetArray		unsigned long	*	ActualCountArray
+T	ARRAY_INFO	rpcndr.h	struct #71
+T	PARRAY_INFO	rpcndr.h	struct #71	*
+R	_MIDL_STUB_MESSAGE	rpcndr.h	struct	4	PRPC_MESSAGE		RpcMsg		unsigned char	*	Buffer		unsigned char	*	BufferStart		unsigned char	*	BufferEnd		unsigned char	*	BufferMark		unsigned long		BufferLength		unsigned long		MemorySize		unsigned char	*	Memory		int		IsClient		int		ReuseBuffer		unsigned char	*	AllocAllNodesMemory		unsigned char	*	AllocAllNodesMemoryEnd		int		IgnoreEmbeddedPointers		unsigned char	*	PointerBufferMark		unsigned char		fBufferValid		unsigned char		Unused		unsigned long		MaxCount		unsigned long		Offset		unsigned long		ActualCount		void	*(__stdcall *	pfnAllocate	)(size_t)	void	(__stdcall *	pfnFree	)(void *)	unsigned char	*	StackTop		unsigned char	*	pPresentedType		unsigned char	*	pTransmitType		handle_t		SavedHandle		const struct _MIDL_STUB_DESC	*	StubDesc		struct _FULL_PTR_XLAT_TABLES	*	FullPtrXlatTables		unsigned long		FullPtrRefId		int		fCheckBounds		int		fInDontFree	:1	int		fDontCallFreeInst	:1	int		fInOnlyParam	:1	int		fHasReturn	:1	unsigned long		dwDestContext		void	*	pvDestContext		NDR_SCONTEXT	*	SavedContextHandles		long		ParamNumber		struct IRpcChannelBuffer	*	pRpcChannelBuffer		PARRAY_INFO		pArrayInfo		unsigned long	*	SizePtrCountArray		unsigned long	*	SizePtrOffsetArray		unsigned long	*	SizePtrLengthArray		void	*	pArgQueue		unsigned long		dwStubPhase		unsigned long		Reserved	[5]
+T	MIDL_STUB_MESSAGE	rpcndr.h	struct _MIDL_STUB_MESSAGE
+T	PMIDL_STUB_MESSAGE	rpcndr.h	struct _MIDL_STUB_MESSAGE	*
+T	GENERIC_BINDING_ROUTINE	rpcndr.h	void	*(__stdcall *	)(void *)
+T	GENERIC_UNBIND_ROUTINE	rpcndr.h	void	(__stdcall *	)(void *, unsigned char *)
+R	_GENERIC_BINDING_ROUTINE_PAIR	rpcndr.h	struct	8	GENERIC_BINDING_ROUTINE		pfnBind		GENERIC_UNBIND_ROUTINE		pfnUnbind
+T	GENERIC_BINDING_ROUTINE_PAIR	rpcndr.h	struct _GENERIC_BINDING_ROUTINE_PAIR
+T	PGENERIC_BINDING_ROUTINE_PAIR	rpcndr.h	struct _GENERIC_BINDING_ROUTINE_PAIR	*
+R	__GENERIC_BINDING_INFO	rpcndr.h	struct	8	void	*	pObj		unsigned int		Size		GENERIC_BINDING_ROUTINE		pfnBind		GENERIC_UNBIND_ROUTINE		pfnUnbind
+T	GENERIC_BINDING_INFO	rpcndr.h	struct __GENERIC_BINDING_INFO
+T	PGENERIC_BINDING_INFO	rpcndr.h	struct __GENERIC_BINDING_INFO	*
+T	XMIT_HELPER_ROUTINE	rpcndr.h	void	(__stdcall *	)(PMIDL_STUB_MESSAGE)
+R	_XMIT_ROUTINE_QUINTUPLE	rpcndr.h	struct	8	XMIT_HELPER_ROUTINE		pfnTranslateToXmit		XMIT_HELPER_ROUTINE		pfnTranslateFromXmit		XMIT_HELPER_ROUTINE		pfnFreeXmit		XMIT_HELPER_ROUTINE		pfnFreeInst
+T	XMIT_ROUTINE_QUINTUPLE	rpcndr.h	struct _XMIT_ROUTINE_QUINTUPLE
+T	PXMIT_ROUTINE_QUINTUPLE	rpcndr.h	struct _XMIT_ROUTINE_QUINTUPLE	*
+R	_MALLOC_FREE_STRUCT	rpcndr.h	struct	8	void	*(__stdcall *	pfnAllocate	)(size_t)	void	(__stdcall *	pfnFree	)(void *)
+T	MALLOC_FREE_STRUCT	rpcndr.h	struct _MALLOC_FREE_STRUCT
+R	_COMM_FAULT_OFFSETS	rpcndr.h	struct	8	short		CommOffset		short		FaultOffset
+T	COMM_FAULT_OFFSETS	rpcndr.h	struct _COMM_FAULT_OFFSETS
+R	#72	rpcndr.h	union	8	handle_t	*	pAutoHandle		handle_t	*	pPrimitiveHandle		PGENERIC_BINDING_INFO		pGenericBindingInfo
+R	_MIDL_STUB_DESC	rpcndr.h	struct	8	void	*	RpcInterfaceInformation		void	*(__stdcall *	pfnAllocate	)(size_t)	void	(__stdcall *	pfnFree	)(void *)	union #72		IMPLICIT_HANDLE_INFO		const NDR_RUNDOWN	*	apfnNdrRundownRoutines		const GENERIC_BINDING_ROUTINE_PAIR	*	aGenericBindingRoutinePairs		const EXPR_EVAL	*	apfnExprEval		const XMIT_ROUTINE_QUINTUPLE	*	aXmitQuintuple		const unsigned char	*	pFormatTypes		int		fCheckBounds		unsigned long		Version		MALLOC_FREE_STRUCT	*	pMallocFreeStruct		long		MIDLVersion		const COMM_FAULT_OFFSETS	*	CommFaultOffsets
+T	MIDL_STUB_DESC	rpcndr.h	struct _MIDL_STUB_DESC
+T	PMIDL_STUB_DESC	rpcndr.h	const MIDL_STUB_DESC	*
+T	PMIDL_XMIT_TYPE	rpcndr.h	void	*
+R	_MIDL_FORMAT_STRING	rpcndr.h	struct	8	short		Pad		unsigned char		Format	[]
+T	MIDL_FORMAT_STRING	rpcndr.h	struct _MIDL_FORMAT_STRING
+T	STUB_THUNK	rpcndr.h	void	(__stdcall *	)(PMIDL_STUB_MESSAGE)
+T	SERVER_ROUTINE	rpcndr.h	long	(__stdcall *	)()
+R	_MIDL_SERVER_INFO_	rpcndr.h	struct	8	PMIDL_STUB_DESC		pStubDesc		const SERVER_ROUTINE	*	DispatchTable		PFORMAT_STRING		ProcString		const unsigned short	*	FmtStringOffset		const STUB_THUNK	*	ThunkTable
+T	MIDL_SERVER_INFO	rpcndr.h	struct _MIDL_SERVER_INFO_
+T	PMIDL_SERVER_INFO	rpcndr.h	struct _MIDL_SERVER_INFO_	*
+R	_MIDL_STUBLESS_PROXY_INFO	rpcndr.h	struct	8	PMIDL_STUB_DESC		pStubDesc		PFORMAT_STRING		ProcFormatString		const unsigned short	*	FormatStringOffset
+T	MIDL_STUBLESS_PROXY_INFO	rpcndr.h	struct _MIDL_STUBLESS_PROXY_INFO
+T	PMIDL_STUBLESS_PROXY_INFO	rpcndr.h	MIDL_STUBLESS_PROXY_INFO	*
+R	_CLIENT_CALL_RETURN	rpcndr.h	union	8	void	*	Pointer		long		Simple
+T	CLIENT_CALL_RETURN	rpcndr.h	union _CLIENT_CALL_RETURN
+E	#73	rpcndr.h	XLAT_SERVER	1	XLAT_CLIENT	2
+T	XLAT_SIDE	rpcndr.h	enum #73
+R	_FULL_PTR_TO_REFID_ELEMENT	rpcndr.h	struct	8	struct _FULL_PTR_TO_REFID_ELEMENT	*	Next		void	*	Pointer		unsigned long		RefId		unsigned char		State
+T	FULL_PTR_TO_REFID_ELEMENT	rpcndr.h	struct _FULL_PTR_TO_REFID_ELEMENT
+T	PFULL_PTR_TO_REFID_ELEMENT	rpcndr.h	struct _FULL_PTR_TO_REFID_ELEMENT	*
+R	#74	rpcndr.h	struct	8	void	**	XlatTable		unsigned char	*	StateTable		unsigned long		NumberOfEntries
+R	#75	rpcndr.h	struct	8	PFULL_PTR_TO_REFID_ELEMENT	*	XlatTable		unsigned long		NumberOfBuckets		unsigned long		HashMask
+R	_FULL_PTR_XLAT_TABLES	rpcndr.h	struct	8	struct #74		RefIdToPointer		struct #75		PointerToRefId		unsigned long		NextRefId		XLAT_SIDE		XlatSide
+T	FULL_PTR_XLAT_TABLES	rpcndr.h	struct _FULL_PTR_XLAT_TABLES
+T	PFULL_PTR_XLAT_TABLES	rpcndr.h	struct _FULL_PTR_XLAT_TABLES	*
+E	#76	rpcndr.h	STUB_UNMARSHAL	0	STUB_CALL_SERVER	1	STUB_MARSHAL	2	STUB_CALL_SERVER_NO_HRESULT	3
+T	STUB_PHASE	rpcndr.h	enum #76
+E	#77	rpcndr.h	PROXY_CALCSIZE	0	PROXY_GETBUFFER	1	PROXY_MARSHAL	2	PROXY_SENDRECEIVE	3	PROXY_UNMARSHAL	4
+T	PROXY_PHASE	rpcndr.h	enum #77
+T	RPC_SS_THREAD_HANDLE	rpcndr.h	void	*
+T	RPC_CLIENT_ALLOC	rpcndr.h	void	* __stdcall	(size_t Size)
+T	RPC_CLIENT_FREE	rpcndr.h	void	__stdcall	(void * Ptr)
