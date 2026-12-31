@@ -11,7 +11,6 @@
 
 #include "build/front/code_view_packing.hpp"
 #include "build/own_compiler.hpp"
-#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/testing_work.hpp"
@@ -169,7 +168,7 @@ CB_TEST("front_code_view_packing.pages_and_functions_that_are_there_twice", [] {
         goes_over |= count(s, kSignature, kFiller).goes_over;
     }
     CB_CHECK(goes_over);
-    if (cb::env::flag("CB_NEW_LINKER")) CB_CHECK_EQ(times(all, "\x05twice"), 1);      // (x86link leaves both, Microsoft's has one)
+    CB_CHECK_EQ(times(all, "\x05twice"), 1);
     const Counted names = count(std::string_view(has.part(kGlobals)).substr(0, kTableHead + number(has.part(kGlobals), 4)), kTableHead, kFiller);
     CB_CHECK(names.records > 0 && !names.goes_over);
 });
@@ -193,7 +192,6 @@ CB_TEST("front_code_view_packing.a_program_for_dos", [] {
     const std::string program = cb::fs::read_text(path / "a.exe");
     CB_CHECK_EQ(program.substr(kPage * number(program, 8, 2), kPage), std::string(kPage, '\0'));
     CB_CHECK_EQ(times(Information(program).part(kFiles), "\x03" "a.c"), 1);
-    if (!cb::env::flag("CB_NEW_LINKER")) return;
     // A .com file is loaded as it is: Microsoft's LINK writes a file of its own beside it. (Without the C library and its start.)
     CB_CHECK_EQ(cb::build::tools::compile_c(Bits::Sixteen, {"/c", "/nologo", "/Zl", "/Z7", "/Od", "/Gs", "a.c"}, path).exit_code, 0);
     CB_CHECK_EQ(cb::build::tools::link_c(Bits::Sixteen, {"/NOLOGO", "/CO", "/TINY", "/NOD", "a+start,b.com,nul,;"}, path).exit_code, 0);

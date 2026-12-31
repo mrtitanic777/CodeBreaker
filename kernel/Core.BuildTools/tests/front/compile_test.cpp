@@ -444,6 +444,35 @@ char sizes[sizeof(F) == 4 && sizeof(N) == 2 && sizeof(D) == 4 && sizeof(NF) == 6
     }
 });
 
+// The offset of a far function has a location of its own (5): LINK may leave it to the loader. As 1.52c: in code only, in assembly too, and no other offset.
+CB_TEST("front_compile.offsets_of_far_functions", [] {
+    // (of each place that is no call: 1 an offset, 5 a far function's, 2 a segment, 3 a far pointer)
+    const auto places = [](const char* model, const std::string& source) {
+        const Done d = run({"/c", model, "/Gs", "/Zl", "a.c"}, {{"a.c", source}});
+        CB_CHECK_EQ(d.exit_code, 0);
+        std::string all;
+        for (const std::string& b : bodies(records(d.written.at("a.obj")), 0x9C)) {
+            for (std::size_t i = 0; i < b.size();) {
+                constexpr int kNotRelative = 0x40, kByGroup = 1;
+                const int first = static_cast<unsigned char>(b[i]), how = static_cast<unsigned char>(b.at(i + 2));
+                if ((first & kNotRelative) != 0) all += static_cast<char>('0' + (first >> 2 & 15));
+                i += how >> 4 == kByGroup ? 5 : 4;
+            }
+            all += ' ';
+        }
+        return all;
+    };
+    const std::string known = "typedef int (__far *Far)(int); extern int __far outside(int); extern int __near nearby(int); extern int counted;\n";
+    for (const char* const model : {"/AS", "/AL"}) {
+        CB_CHECK_EQ(places(model, known + "void f(Far __near *a) { a[0] = outside; }\n"), "52 ");
+        CB_CHECK_EQ(places(model, known + "int __far here(int n) { return n; } void f(Far __near *a) { a[0] = here; }\n"), "52 ");
+        CB_CHECK_EQ(places(model, known + "static int __far here(int n) { return n; } void f(Far __near *a) { a[0] = here; }\n"), "52 ");
+        CB_CHECK_EQ(places(model, known + "void f(int (__near * __near *a)(int)) { a[0] = nearby; }\n"), "1 ");
+        CB_CHECK_EQ(places(model, known + "void f(void) { __asm { mov ax, offset outside\n mov ax, offset nearby\n mov ax, seg outside } }\n"), "512 ");
+        CB_CHECK_EQ(places(model, known + "Far table = outside;\n"), "3 ");
+    }
+});
+
 // What the linker keeps once: a far function stands anywhere, one that makes near calls with those it calls. A far class's table stands anywhere.
 CB_TEST("front_compile.where_far_functions_stand", [] {
     const auto places = [](const std::string& model) {

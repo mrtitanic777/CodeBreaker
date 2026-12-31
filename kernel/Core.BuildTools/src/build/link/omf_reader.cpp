@@ -426,8 +426,8 @@ private:
             f.offset = static_cast<std::uint32_t>(first & 3) << 8 | byte();
             switch ((first >> 2) & 15) {
             case 0: f.place = Fixup::Place::LowByte; break;
-            case 1:
-            case 5: f.place = Fixup::Place::Offset16; break;
+            case 5: f.is_for_the_loader = true; [[fallthrough]];
+            case 1: f.place = Fixup::Place::Offset16; break;
             case 2: f.place = Fixup::Place::Selector; break;
             case 3: f.place = Fixup::Place::Far16; break;
             case 4: f.place = Fixup::Place::HighByte; break;

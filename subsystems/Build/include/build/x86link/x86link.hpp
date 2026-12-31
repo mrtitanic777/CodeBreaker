@@ -30,6 +30,10 @@ bool available();
 // driver, the lanes, the writers), unless CB_WLINK=exe. The program calls it at startup (app/program.cpp).
 void install();
 
+// Whether links are Open Watcom's here, x86link's or those of the real wlink.exe (CB_WLINK), and not those of CodeBreaker's own linker, which reads a
+// .res file in Microsoft's layout alone.
+bool is_chosen();
+
 // One link: wlink's arguments (what follows `wlink` on its command line), run in `folder`. `files`: objects given in memory.
 Run link(const std::vector<std::string>& args, const std::filesystem::path& folder,
          const std::map<std::string, std::string>& environment = {}, MemoryFiles* files = nullptr);
