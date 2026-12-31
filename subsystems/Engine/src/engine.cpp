@@ -19,6 +19,9 @@ double clock_now() {
     return duration_cast<duration<double>>(system_clock::now().time_since_epoch()).count();
 }
 
+// An input's hash where the value was not kept: no hash is spelled so, and what was made from it is made again.
+constexpr std::string_view kUnkeptInput = "unkept";
+
 // The path as the machine spells it: on Windows with backslashes (the binary fact has always been recorded that way), elsewhere
 // as it is (a backslash there is a letter of a name, not a separator, and the lanes read this text back as a path).
 std::string native_text(const std::filesystem::path& p) {
@@ -166,7 +169,7 @@ void Context::may(std::string_view kind) const {
 void Context::record(std::string_view kind, std::string_view key) {
     Run::Done d;
     run_.done_of({std::string(kind), std::string(key)}, d);
-    inputs_.push_back({std::string(kind), std::string(key), d.kept ? d.hash : std::string("unkept")});
+    inputs_.push_back({std::string(kind), std::string(key), d.kept ? d.hash : std::string(kUnkeptInput)});
 }
 
 Value Context::need(std::string_view kind, std::string_view key) {
@@ -327,6 +330,7 @@ bool Run::still(const facts::Row& row) {
     const auto step = engine_.steps().of(row.kind);
     if (step->always || row.version.empty() || row.version != version_of(row.kind)) return false;
     for (const facts::Input& in : row.inputs) {
+        if (in.hash == kUnkeptInput) return false;   // (not made to find out: a verdict, say, is only made in a build, which the maker of this row has)
         try {
             const Done d = current(in.kind, in.key);
             if (!d.kept || d.hash != in.hash) return false;

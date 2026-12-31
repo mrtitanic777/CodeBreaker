@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <format>
 #include <functional>
@@ -475,6 +476,14 @@ Ready ready(const Win64Lane::Context& context, std::uint64_t entry, const Win64L
     return r;
 }
 
+// Runs the machine from `entry` until it returns or has made its instructions.
+void run_whole(const Win64Lane::Context& context, core16::Uc& uc, std::uint64_t entry) {
+    const auto began = std::chrono::steady_clock::now();
+    uc.emu_start(entry, Win64Lane::kReturnAddress, static_cast<std::uint64_t>(context.at_most.count()), Win64Lane::kMaxSteps);
+    if (uc.reg_read(reg("RIP")) != Win64Lane::kReturnAddress && std::chrono::steady_clock::now() - began >= context.at_most)
+        throw lane_common::OutOfTime(std::format("win64: the run from {:x} was stopped by the clock", entry));
+}
+
 }  // namespace
 
 compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_t entry, const Vector& v, bool rebuilt, bool novalue,
@@ -545,7 +554,7 @@ compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_
         if (own) uc->hook_add_code([&](core16::Uc&, std::uint64_t address, std::uint32_t) { covered.insert(static_cast<std::int64_t>(address)); }, own->first, own->second - 1);
         std::string exit;
         try {
-            uc->emu_start(entry, kReturnAddress, 2'000'000, kMaxSteps);
+            run_whole(context, *uc, entry);
             exit = uc->reg_read(reg("RIP")) == kReturnAddress ? std::string(compare::kExitReturned) : std::string(compare::kExitTruncated);
         } catch (const emulate::unicorn_uc::UcFault& e) {
             // (a fault is a fault: which access faults first -- a read, a write, a fetch -- is the emulated environment's, not the code's)
@@ -787,7 +796,7 @@ std::optional<Win64Lane::Trace> Win64Lane::trace(const Context& context, std::ui
             },
             span.first, span.second - 1);
         try {
-            uc.emu_start(entry, kReturnAddress, 2'000'000, kMaxSteps);
+            run_whole(context, uc, entry);
         } catch (const emulate::unicorn_uc::UcFault&) {
             t.faulted = true;
             // where the faulting address came from: the register it was made of, and where that register's value came from

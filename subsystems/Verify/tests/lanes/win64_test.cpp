@@ -288,6 +288,18 @@ CB_TEST("verify.lanes.win64.a_fault_is_one_ending_and_a_runaway_is_truncated", [
     CB_CHECK(spin.truncated);
 });
 
+CB_TEST("verify.lanes.win64.a_run_stopped_by_the_clock_has_no_result", [] {
+    Lane::Context c = context_with({0xEB, 0xFE});   // jmp $
+    c.at_most = std::chrono::microseconds(1);
+    CB_CHECK_THROWS_AS(lane_common::OutOfTime, Lane::fingerprint(c, kRebuilt, input({}), true, false));
+    const store::Judgement made = lane_common::judged([&]() -> store::Judgement {
+        (void)Lane::fingerprint(c, kRebuilt, input({}), true, false);
+        return {store::Verdict::Equivalent, "", {}, {}};
+    });
+    CB_CHECK(lane_common::is_out_of_time(made));
+    CB_CHECK(!lane_common::is_out_of_time(store::not_run()));
+});
+
 CB_TEST("verify.lanes.win64.a_rebuilt_function_that_does_the_same_is_equivalent_and_one_that_does_not_is_caught", [] {
     Lane::Item item;
     item.key = "140001020";

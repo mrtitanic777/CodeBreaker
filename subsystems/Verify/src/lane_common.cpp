@@ -412,11 +412,15 @@ store::Judgement judged(const std::function<store::Judgement()>& compare_one) {
         return compare_one();
     } catch (const NotFoundError&) {
         throw;
+    } catch (const OutOfTime&) {
+        return store::Judgement{store::Verdict::Inconclusive, std::string(kOutOfTime), {}, {}};
     } catch (const Error& e) {
         return store::Judgement{store::Verdict::Inconclusive, std::format("judge: {}", e.kind()), {}, {}};
     } catch (const std::exception&) {
         return store::Judgement{store::Verdict::Inconclusive, "judge: Exception", {}, {}};
     }
 }
+
+bool is_out_of_time(const store::Judgement& made) { return made.verdict == store::Verdict::Inconclusive && made.reason == kOutOfTime; }
 
 }  // namespace cb::verify::lane_common

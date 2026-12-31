@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "base/cache.hpp"
+#include "core/error.hpp"
 #include "emulate/run.hpp"
 #include "verify/compare.hpp"
 #include "verify/concolic.hpp"
@@ -288,5 +289,16 @@ std::vector<std::string> path_limits(const concolic::Stats* got);
 // inconclusive -- one function must not sink the rest -- except a missing module or tool (NotFoundError): a broken
 // setup is not an observation, and propagates.
 store::Judgement judged(const std::function<store::Judgement()>& compare_one);
+
+// A run was stopped by the clock: how far it came says something about the PC and what else ran on it, nothing about the function. Runs end by a
+// count of instructions; a time limit is only there for one that hangs in spite of that. judged() makes it kOutOfTime, which is not kept: the
+// function is judged again the next time.
+class OutOfTime : public Error {
+public:
+    using Error::Error;
+    CB_ERROR_BOILERPLATE(OutOfTime)
+};
+inline constexpr std::string_view kOutOfTime = "judge: a run was stopped by the clock, before its limit of instructions";
+bool is_out_of_time(const store::Judgement& made);
 
 }  // namespace cb::verify::lane_common

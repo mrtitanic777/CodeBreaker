@@ -25,6 +25,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "verify/lane_common.hpp"
 
 using namespace cb;
 using namespace cb::engine;
@@ -155,6 +156,7 @@ public:
                 judged.push_back(k);
             }
             if (n == crash_on) throw FormatError("engine fact", 0, "the judge fell over");
+            if (n == late_on) return store::Judgement{store::Verdict::Inconclusive, std::string(verify::lane_common::kOutOfTime), {}, {}};
             store::Judgement j;
             j.verdict = std::stoi(k, nullptr, 16) % 2 == 0 ? store::Verdict::Equivalent : store::Verdict::Divergent;
             j.limits = {"coverage=100"};
@@ -175,7 +177,7 @@ public:
     mutable int prepares = 0, builds = 0;
     mutable std::vector<std::string> judged;
     std::string digest = "p1";
-    std::string crash_on;
+    std::string crash_on, late_on;
 };
 
 // A world to ask the lane's steps in: a binary, a folder of databases, the steps, the engine and the lanes object.
@@ -345,6 +347,26 @@ CB_TEST("engine.lanes.a_judge_that_falls_over_is_not_run_and_the_others_go_on", 
     CB_CHECK(by.at("0001").verdict == store::not_run().verdict);
     CB_CHECK(by.at("0000").verdict == store::Verdict::Equivalent);
     CB_CHECK(by.at("0003").verdict == store::Verdict::Divergent);
+});
+
+CB_TEST("engine.lanes.a_function_that_the_clock_stopped_is_judged_again_the_next_time", [] {
+    auto kind = std::make_shared<FakeKind>();
+    kind->late_on = "f1";
+    World w("2 7 4 9", kind);
+    const auto row_of = [](const Judged& j) {
+        for (const JudgedRow& r : j.rows)
+            if (r.addr == "0001") return r;
+        throw InternalError("no row of the function");
+    };
+    const JudgedRow late = row_of(w.ls.judged(w.binary));
+    CB_CHECK(late.verdict == store::Verdict::Inconclusive);
+    CB_CHECK_EQ(late.reason, verify::lane_common::kOutOfTime);
+    CB_CHECK(kind->take_judged() == (std::vector<std::string>{"0000", "0001", "0002", "0003"}));
+    kind->late_on.clear();
+    CB_CHECK(row_of(w.ls.judged(w.binary)).verdict == store::Verdict::Divergent);   // (an odd key)
+    CB_CHECK(kind->take_judged() == std::vector<std::string>{"0001"});               // (the others' verdicts were kept)
+    (void)w.ls.judged(w.binary);
+    CB_CHECK(kind->take_judged().empty());
 });
 
 CB_TEST("engine.lanes.a_lane_that_does_not_build_per_function_files_every_function_under_the_modules_signature", [] {
