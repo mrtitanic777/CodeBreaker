@@ -119,9 +119,8 @@ static std::string late_key(const std::string& name, const std::string& text) { 
 
 }  // namespace internal
 
-std::vector<std::string> ModuleBuilder::load_late(decompile::c_text::Module16& m, OrderedMap<std::string, std::string>& differ) const {
+std::vector<std::string> ModuleBuilder::load_late(decompile::c_text::Module16& m, OrderedMap<std::string, std::string>& differ, std::set<std::string>& marks) const {
     std::vector<std::string> out;
-    if (services_.cache == nullptr) return out;
     const OrderedMap<std::string, std::string> texts = m.made.texts();
     OrderedMap<std::string, std::string> left, late;
     for (const auto& [name, why] : differ) {
@@ -132,7 +131,9 @@ std::vector<std::string> ModuleBuilder::load_late(decompile::c_text::Module16& m
             left.insert_or_assign(name, why);
             continue;
         }
-        services_.cache->put("late16", internal::late_key(name, *text), ByteView(reinterpret_cast<const std::uint8_t*>("1"), 1));
+        const std::string mark = internal::late_key(name, *text);
+        marks.insert(mark);
+        if (services_.cache != nullptr) services_.cache->put("late16", mark, ByteView(reinterpret_cast<const std::uint8_t*>("1"), 1));
         late.insert_or_assign(name, *written);
         out.push_back(name);
     }
@@ -141,11 +142,12 @@ std::vector<std::string> ModuleBuilder::load_late(decompile::c_text::Module16& m
     return out;
 }
 
-void ModuleBuilder::written_late(decompile::c_text::Module16& m) const {
-    if (services_.cache == nullptr) return;
+void ModuleBuilder::written_late(decompile::c_text::Module16& m, const std::set<std::string>& marks) const {
+    if (services_.cache == nullptr && marks.empty()) return;
     OrderedMap<std::string, std::string> late;
     for (const auto& [name, text] : m.made.texts()) {
-        if (!services_.cache->get("late16", internal::late_key(name, text))) continue;
+        const std::string mark = internal::late_key(name, text);
+        if (!marks.contains(mark) && !(services_.cache != nullptr && services_.cache->get("late16", mark))) continue;
         if (auto written = internal::late_pointers(text)) late.insert_or_assign(name, std::move(*written));
     }
     m.made.update_texts(late);

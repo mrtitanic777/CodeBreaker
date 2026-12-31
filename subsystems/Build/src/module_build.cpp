@@ -51,6 +51,11 @@ calls_compared::Compared calls_beside(const Built& b, const decompile::c_text::M
 
 }  // namespace
 
+bool is_same_round(const BuildOptions& now, const BuildOptions& next) {
+    if (now.late != next.late || now.gate != next.gate) return false;
+    return !next.gated || std::ranges::all_of(*next.gated, [&](const auto& function) { return now.gated && now.gated->contains(function.first); });
+}
+
 Built ModuleBuilder::build(std::string_view module, const BuildOptions& options) const {
     const Services& s = services_;
     const std::function<void(std::string_view)>& log = options.log ? options.log : s.log;
@@ -75,7 +80,8 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     const std::shared_ptr<decompile::c_text::Module16>& m16 = prepared.win16;
     const std::shared_ptr<decompile::c_text::Compilable32>& m32 = prepared.win32;
     if (*b.kind == "ne" ? !m16 : !m32) throw UsageError(std::format("{}: the module was not made ready for a build", b.name));
-    if (m16) written_late(*m16);
+    std::set<std::string> late_marks = options.late;
+    if (m16) written_late(*m16, late_marks);
     if (m16 && !gated && !env::flag("CB_NO_GATE")) {
         // every C function's verdict already known (kept by the gate): the ones that differ go to assembly now, and the module is built once instead of twice
         if (auto known = gate_known(path, *m16)) {
@@ -89,9 +95,19 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     const std::optional<stdfs::path> image = m16 ? build16(b, path, *m16, folder) : build32(b, path, *m32, folder);
     // (what the build carried that the module did not have is the module's now, for whoever builds from it again)
     const auto again = [&](OrderedMap<std::string, std::string> merged, bool gate) {
-        BuildOptions next = options;
+        BuildOptions now = options, next = options;
+        now.gated = b.gated;
+        now.gate = !gated || from_cache || options.gate;
+        next.late = late_marks;
         next.gated = std::move(merged);
         next.gate = gate;
+        if (is_same_round(now, next)) {
+            std::vector<std::string> names;
+            for (const auto& [name, why] : b.resident_overflow.empty() ? *next.gated : b.resident_overflow) names.push_back(name);
+            b.error = "the build comes to the same round again and was ended: " + text::join(names, ", ");
+            say(log, std::format("{}: {}", b.name, b.error));
+            return b;
+        }
         return build(module, next);
     };
     if (!b.resident_overflow.empty()) {
@@ -154,7 +170,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
                 s.cache->put("gate16_set", base::cache::key({fs::read_file(path), m16->made.header()}),
                              ByteView(reinterpret_cast<const std::uint8_t*>(kept.data()), kept.size()));
             }
-            const std::vector<std::string> late = load_late(*m16, differ);
+            const std::vector<std::string> late = load_late(*m16, differ, late_marks);
             if (!late.empty()) {   // (built and run once more, with the ones that differ for good as assembly)
                 say(log, std::format("{}: {} only fault: their far pointers loaded where they are used", b.name, late.size()));
                 OrderedMap<std::string, std::string> merged = gated ? *gated : OrderedMap<std::string, std::string>();
