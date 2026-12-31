@@ -463,6 +463,23 @@ CB_TEST("compiler_run.the_programs_do_what_microsofts_did", [] {
     CB_CHECK(done.programs >= 100);
 });
 
+// (else the runs in small steps would test the usual way twice)
+CB_TEST("compiler_run.small_steps_are_obeyed", [] {
+    run::RandomProgram program;
+    program.source = "unsigned results[1] = { 1 };\nint _far f(int a, int b) { return (a + b) * (a - b) + a; }\nvoid _far start(void) { results[0] = f(7, 3); }\n";
+    program.calls = {"f(7, 3)"};
+    std::string objects[2];
+    for (const bool in_small_steps : {false, true}) {
+        const cb::fs::ScopedTempDir folder("cbrun");
+        program.in_small_steps = in_small_steps;
+        const run::RunResult r = run::run_program(program, "/AM /G2s /Oxs", run::MadeBy::Own, folder.path());
+        CB_CHECK_EQ(r.failed, "");
+        CB_CHECK(r.results == std::vector<std::uint16_t>{47});
+        objects[in_small_steps ? 1 : 0] = cb::fs::read_text(folder.path() / "r.obj");
+    }
+    CB_CHECK_NE(objects[0].size(), objects[1].size());
+});
+
 // (a program whose results were declared another way counted as one without any, and passed whatever it did)
 CB_TEST("compiler_run.results_of_any_type_are_compared", [] {
     const cb::fs::ScopedTempDir folder("cbresults");

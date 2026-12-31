@@ -1112,7 +1112,9 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     } else {
         std::vector<std::string> own{"/c", "/Zl", "/For.obj", source_name};
         for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
-        const tools::Run compiled = tools::compile_c(tools::Bits::Sixteen, own, folder);
+        tools::Environment variables;
+        if (program.in_small_steps) variables["CB_OWN_CODE_SMALL_STEPS"] = "1";
+        const tools::Run compiled = tools::compile_c(tools::Bits::Sixteen, own, folder, variables);
         if (compiled.exit_code != 0) return {{}, "not compiled: " + compiled.out};
     }
     std::vector<std::string> link = {"format", "dos", "name", "r.exe", "file", "r.obj", "option", "quiet,nodefaultlibs,start=_start,map=r.map"};
@@ -1378,7 +1380,8 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
         }
         const std::vector<std::string> all = switches_of(program.source, "/AM /G2s /Ox");
         const std::filesystem::path record = std::filesystem::path(files[n]).replace_extension(".results");
-        const auto run = [&](const std::string& switches, MadeBy by) {
+        const auto run = [&](const std::string& switches, MadeBy by, bool in_small_steps = false) {
+            program.in_small_steps = in_small_steps;
             try {
                 return run_program(program, switches, by, fs::ScopedTempDir("cbprog").path(), microsoft);
             } catch (const std::exception& e) {
@@ -1401,11 +1404,12 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
             fs::write_text(record, results_text(made));
         }
         const std::string recorded = std::filesystem::exists(record) ? fs::read_text(record) : std::string();
+        enum class Way { Usual, InSmallSteps, NotOptimized };
         for (const std::string& switches : all)
-            for (const bool optimized : {true, false}) {
+            for (const Way way : {Way::Usual, Way::InSmallSteps, Way::NotOptimized}) {
                 ++programs[n];
-                const std::string which = name + " " + switches + (optimized ? ": " : " without optimization: ");
-                const RunResult ours = run(optimized ? switches : not_optimized(switches), MadeBy::Own);
+                const std::string which = name + " " + switches + (way == Way::InSmallSteps ? " in small steps: " : way == Way::NotOptimized ? " without optimization: " : ": ");
+                const RunResult ours = run(way == Way::NotOptimized ? not_optimized(switches) : switches, MadeBy::Own, way == Way::InSmallSteps);
                 if (!ours.failed.empty()) {
                     said[n].push_back(which + ours.failed);
                     continue;

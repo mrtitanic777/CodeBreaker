@@ -20,6 +20,7 @@ struct RandomProgram {
     std::string source;
     std::vector<std::string> calls;   // what each of the results comes from
     bool is_cpp = false;              // C++
+    bool in_small_steps = false;      // ours works each value out by itself (codegen16/small_steps.hpp)
 };
 // `own_stack`: a program for a stack that is not in the data segment (/AMw): no near pointer leads to a local, and it has records, far pointers and
 // pointers to functions in the frame.
