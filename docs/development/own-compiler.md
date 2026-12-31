@@ -307,6 +307,8 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `exp`, `pow`, `acos` and others | | the same bits but for the last one, about once in 10,000 numbers. Neither is the nearer one more often: of 400,000 results of `acos` 44 of Microsoft's and 43 of ours are not the nearest double |
 | `atan2` whose result is nearly 0 (below 2.2e-308) | the last bit cut | rounded |
 | -0.0 as argument of `atan2`, `fmod`, `ldexp` and others | often 0.0 | keeps its sign |
+| `_alloca` in 16 bits, in an argument behind more than five words of others | the call gets wrong arguments | the right ones, up to 16 words |
+| `_charmax` in 16 bits | code, not a number | 255 |
 | `_fpieee_flt` for `fsqrt`, `frndint`, `fprem`, and for `fcompp` and `fdiv st, st(1)` | no operation named; the operands taken for each other | the operation, and the operands in their order |
 | `_fpieee_flt` with a handler that gives -1 | on a Windows of today the exception comes back for ever | the program goes on with the number of the handler |
 | `ldexp` with an exponent of many millions | counts over and gives anything | 0 or infinity, `ERANGE` |
