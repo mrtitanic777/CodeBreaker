@@ -6,6 +6,7 @@
 #include <thread>
 #include <vector>
 
+#include "build/link/omf_reader.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -52,6 +53,22 @@ CB_TEST("build_tools.compiles_at_the_same_time_write_what_one_alone_writes", [] 
             });
     }
     CB_CHECK_EQ(same.load(), 80);
+});
+
+// Many marks for the emulator of the 8087: the record of the fixups fills up before that of the data, and once ended it between a mark and its bytes.
+CB_TEST("build_tools.the_marks_of_floating_point_code_stand_with_their_bytes", [] {
+    if (!tools::available()) return;
+    const Folder folder("marks");
+    for (int before = 0; before < 6; ++before) {
+        std::string source = "double _far *p; double g;\nint n;\nvoid f(void) {\n";
+        for (int i = 0; i < before; ++i) source += "  n = " + std::to_string(i) + ";\n";
+        for (int i = 0; i < 80; ++i) source += i % 3 == 0 ? "  g = g + p[1];\n" : "  g = g * g;\n";
+        fs::write_text(folder.at / "t.c", source + "}\n");
+        const tools::Run run = tools::compile(tools::Compiler::I86, {"-bt=dos", "-zq", "-w0", "-zl", "-ecc", "-zmsc", "-mm", "-2", "-fpi", "-od", "-s", "-fo=t.obj", "t.c"}, folder.at, {{"CB_OWN_CODE_ALONE", "1"}});
+        CB_CHECK_EQ(run.out + run.err, "");
+        const linking::ObjectModule read = linking::read_omf(fs::read_file(folder.at / "t.obj"), "t.obj");        // (it refuses a fixup behind its bytes)
+        CB_CHECK(!read.segments.empty());
+    }
 });
 
 CB_TEST("build_tools.a_source_with_an_error_is_an_exit_code_and_a_message", [] {

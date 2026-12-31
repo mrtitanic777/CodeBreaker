@@ -68,6 +68,20 @@ CB_TEST("link.omf.what_stands_apart_and_what_comments_say", [] {
     CB_CHECK(m.wants_dos_order);
 });
 
+// LINK 5.60 says L1101 (invalid object module) to it.
+CB_TEST("link.omf.a_fixup_whose_bytes_are_in_the_next_record_is_refused", [] {
+    const auto object = [](bool is_divided) {
+        Object o("a.c");
+        const int code = o.segment("_TEXT", "CODE", 4), other = o.external("other");
+        o.data(code, is_divided ? Bytes{0x90, 0x90} : Bytes{0x90, 0x90, 0x34, 0x12});
+        o.refers(2, 1, other);
+        o.record(0xA0, {static_cast<std::uint8_t>(code), 2, 0, 0x34, 0x12});
+        return o.done();
+    };
+    CB_CHECK_EQ(linking::read_omf(object(false), "a.obj").segments[0].fixups.size(), 1u);
+    CB_CHECK_THROWS_AS(linking::Fault, linking::read_omf(object(true), "a.obj"));
+});
+
 CB_TEST("link.omf.damaged_objects_are_refused", [] {
     Object o("a.c");
     const int code = o.segment("_TEXT", "CODE", 2);

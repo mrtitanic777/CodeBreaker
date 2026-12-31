@@ -3,6 +3,7 @@
 #include <string>
 
 #include "build/front/object_file.hpp"
+#include "build/link/omf_reader.hpp"
 #include "core/testing.hpp"
 
 using namespace cb::build::front;
@@ -46,6 +47,24 @@ CB_TEST("front_object_file.what_is_kept_once_in_omf", [] {
     other.stand_in = 1;
     f.symbols.push_back(other);
     CB_CHECK(has({0xBC, 3, 0, 7, 0}));
+});
+
+// The two marks of a floating-point instruction with a segment register of its own, over each end that a record of data may have.
+CB_TEST("front_object_file.places_one_byte_apart_are_not_divided", [] {
+    using Place = ObjectFile::Reference::Kind;
+    ObjectFile f;
+    f.source = "a.c";
+    ObjectFile::Symbol first, second;
+    first.name = "FIARQQ";
+    second.name = "FJARQQ";
+    f.symbols = {first, second};
+    for (std::uint32_t at = 990; at < 1005; ++at) {
+        f.sections = {{"_TEXT", "CODE", ObjectFile::Section::Kind::Code, 2, false, false, false, std::vector<std::uint8_t>(1100), 0, {{at, Place::Offset16, 0, -1}, {at + 1, Place::Offset16, 1, -1}}, {}}};
+        const cb::build::linking::ObjectModule read = cb::build::linking::read_omf(f.as_omf(), "a.obj");      // (it refuses a fixup behind its bytes)
+        CB_CHECK_EQ(read.segments.at(0).fixups.size(), 2u);
+        CB_CHECK_EQ(read.segments.at(0).fixups.at(0).offset, at);
+        CB_CHECK_EQ(read.segments.at(0).fixups.at(1).offset, at + 1);
+    }
 });
 
 // Offsets of 4 bytes, record types that are odd, and every place reached in the flat model.
