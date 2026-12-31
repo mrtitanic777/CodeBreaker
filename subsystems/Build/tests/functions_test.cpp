@@ -86,7 +86,7 @@ fi
 // map.txt is the map it writes; fail_near.txt makes it refuse a link in which f0001.obj is not a stand-in (a function
 // that reaches near across segments); fail_64k.txt makes it refuse while any function is not a stand-in (a segment over
 // 64K); undefined.txt makes it warn about an undefined reference the first time; nolink.txt makes it fail outright;
-// lacks.txt makes f0000.obj use a name that nothing has.
+// lacks.txt makes f0000.obj use a name that nothing has, and unread.txt the decompiler's mark for code it could not read, until each is a stand-in.
 const char* const kFakeLinker =
     "@echo off\r\n"
     "echo %*>> links.txt\r\n"
@@ -99,8 +99,12 @@ const char* const kFakeLinker =
     "if exist %~dp0map.txt copy /y %~dp0map.txt m.map >nul\r\n"
     "if exist %~dp0undefined.txt findstr /C:\"original.obj\" m.lnk >nul\r\n"
     "if exist %~dp0undefined.txt if errorlevel 1 echo Warning! W1028: _missing is an undefined reference\r\n"
-    "if exist %~dp0lacks.txt findstr /C:\"f0000.obj\" m.lnk >nul\r\n"
-    "if exist %~dp0lacks.txt if not errorlevel 1 echo file f0000.obj(f0000.c): undefined symbol _nowhere\r\n"
+    "findstr /C:\"f0000.obj\" m.lnk >nul\r\n"
+    "if errorlevel 1 exit /b 0\r\n"
+    "findstr /C:\"REAL\" f0000.obj >nul 2>nul\r\n"
+    "if errorlevel 1 exit /b 0\r\n"
+    "if exist %~dp0lacks.txt echo file f0000.obj(f0000.c): undefined symbol _nowhere\r\n"
+    "if exist %~dp0unread.txt echo file f0000.obj(f0000.c): undefined symbol _halt_baddata\r\n"
     "exit /b 0\r\n"
     ":near\r\n"
     "echo Error! E2028: file f0001.obj(f0001.c): not in the same segment\r\n"
@@ -126,7 +130,10 @@ fi
 echo DLL > m.dll
 if [ -f "$HERE/map.txt" ]; then cp "$HERE/map.txt" m.map; fi
 if [ -f "$HERE/undefined.txt" ] && ! grep -qF original.obj m.lnk; then echo "Warning! W1028: _missing is an undefined reference"; fi
-if [ -f "$HERE/lacks.txt" ] && grep -qF f0000.obj m.lnk; then echo "file f0000.obj(f0000.c): undefined symbol _nowhere"; fi
+if grep -qF f0000.obj m.lnk && grep -qF REAL f0000.obj; then
+    if [ -f "$HERE/lacks.txt" ]; then echo "file f0000.obj(f0000.c): undefined symbol _nowhere"; fi
+    if [ -f "$HERE/unread.txt" ]; then echo "file f0000.obj(f0000.c): undefined symbol _halt_baddata"; fi
+fi
 exit 0
 )SH";
 
@@ -796,6 +803,30 @@ CB_TEST("build.functions.build16_stands_in_for_a_function_that_reaches_near_acro
     CB_CHECK_EQ(built.dropped.at("b"), "reaches near for something in another segment");
     CB_CHECK(built.where.contains("a") && built.where.contains("c") && !built.where.contains("b"));
     CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0001.obj")), "STANDIN");
+});
+
+CB_TEST("build.functions.build16_says_which_name_a_function_links_without", [] {
+    for (const auto& [flags, reason] : std::vector<std::pair<std::vector<std::string>, std::string>>{
+             {{"lacks.txt"}, "links without _nowhere"},
+             {{"unread.txt"}, "the decompiler could not read part of it"},
+             {{"lacks.txt", "unread.txt"}, "the decompiler could not read part of it"}}) {
+        Kit k;
+        for (const std::string& flag : flags) k.flag(flag.c_str());
+        k.flag("map.txt");
+        fs::write_text(k.dir.path() / "map.txt", "0001:0010 _a\r\n0001:0020 _b\r\n");
+        FunctionBuilder builder({});
+        const stdfs::path dir = k.work("out");
+        const Texts texts = {{"a", fn("a")}, {"b", fn("b")}};
+        const Built16 built = builder.build16(tools16(k), {.header = "h", .texts = texts, .order = {"a", "b"}, .outdir = dir});
+        CB_CHECK(built.dll.has_value());
+        CB_CHECK_EQ(built.dropped.size(), 1u);
+        CB_CHECK_EQ(built.dropped.at("a"), reason);
+        CB_CHECK(built.where.contains("b") && !built.where.contains("a"));
+        CB_CHECK(built.objects.at("a").starts_with("stand-in:"));
+        // linked again, with a stand-in in its place
+        CB_CHECK_EQ(k.lines_of(dir / "links.txt"), 2);
+        CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0000.obj")), "STANDIN");
+    }
 });
 
 CB_TEST("build.functions.build16_drops_the_largest_functions_of_a_segment_over_64k", [] {

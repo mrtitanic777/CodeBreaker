@@ -1164,6 +1164,23 @@ void require_tool(const stdfs::path& exe, const char* what) {
     if (!toolchain::watcom::can_start(exe)) throw UsageError(std::string(what) + " is not set up (settings.json: openwatcom)");
 }
 
+// The names that a link with `option undefsok` left undefined, by the function's object that uses each: {f0003: {_strlen}}.
+std::map<std::string, std::set<std::string>> left_undefined(const std::string& log) {
+    static const Regex use(R"(file (f\d+)\.obj\([^\r\n]*\): undefined symbol (\S+))");
+    std::map<std::string, std::set<std::string>> out;
+    use.for_each_match(log, [&](const RegexMatch& m) {
+        out[std::string(m.group(1))].emplace(m.group(2));
+        return true;
+    });
+    return out;
+}
+
+// Why a function that uses those names is not judged. The decompiler's own mark says it by itself: its name tells a reader nothing.
+std::string links_without(const std::set<std::string>& names) {
+    if (std::ranges::any_of(names, [](const std::string& name) { return plain_symbol(name) == "halt_baddata"; })) return "the decompiler could not read part of it";
+    return "links without " + text::join(std::vector<std::string>(names.begin(), names.end()), ", ");
+}
+
 bool contains_name(const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 
 }  // namespace
@@ -1304,6 +1321,20 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         live = std::move(kept);
         std::tie(dll, why) = impl_->link(*this, tools.wlink, wcc.env, outdir, lines);
     }
+    // A function that uses a name nothing has would run into nothing there: that is no verdict on its C. A stand-in takes its place, and the reason
+    // names what is missing.
+    if (dll) {
+        bool replaced = false;
+        for (const auto& [stem, names] : left_undefined(impl_->last_link_log(outdir))) {
+            const auto of = by_stem.find(stem);
+            if (of == by_stem.end() || !contains_name(live, of->second)) continue;
+            const std::string& n = of->second;
+            replaced |= compile(wcc, flags_for(cflags16(), more, n), outdir, stem, stand_in(in.texts.at(n))).empty();
+            dropped.insert_or_assign(n, links_without(names));
+            std::erase(live, n);
+        }
+        if (replaced) std::tie(dll, why) = impl_->link(*this, tools.wlink, wcc.env, outdir, lines);
+    }
     Built16 built;
     Labels labels;
     for (const auto& [name, label] : in.labels) labels[plain_symbol(name)] = label;
@@ -1379,17 +1410,6 @@ std::optional<std::string> in_the_original(const Tools32& tools, const stdfs::pa
     (void)run_tool(tools.wasm, args, outdir, tools.wcc.env, kAssemblerTimeout);
     std::error_code ec;
     return stdfs::is_regular_file(outdir / "original.obj", ec) ? std::optional<std::string>("original.obj") : std::nullopt;
-}
-
-// The names that a link with `option undefsok` left undefined, by the function's object that uses each: {f0003: {_strlen}}.
-std::map<std::string, std::set<std::string>> left_undefined(const std::string& log) {
-    static const Regex use(R"(file (f\d+)\.obj\([^\r\n]*\): undefined symbol (\S+))");
-    std::map<std::string, std::set<std::string>> out;
-    use.for_each_match(log, [&](const RegexMatch& m) {
-        out[std::string(m.group(1))].emplace(m.group(2));
-        return true;
-    });
-    return out;
 }
 
 bool is_decorated(std::string_view symbol, std::string_view name) {   // [_@]name@\d+
@@ -1513,7 +1533,7 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
         for (const std::string& n : live) {
             const auto names = undefined.find(stems.at(n));
             if (names == undefined.end()) continue;
-            dropped[n] = "links without " + text::join(std::vector<std::string>(names->second.begin(), names->second.end()), ", ");
+            dropped[n] = links_without(names->second);
             without.push_back(n);
         }
         if (without.empty()) break;
