@@ -57,3 +57,9 @@ CB_TEST("translate.l2.memory.an_address_and_a_variable_are_not_reads", [] {
     CB_CHECK(mem_open(R"({"node":"Select","access":{"bytes":2,"space":"near","segment":"ds"},"obj":)" + mem_read("") +
                       R"(,"sym":{"kind":"field","name":"f"}})").empty());
 });
+
+CB_TEST("translate.l2.memory.a_part_of_what_was_read_and_a_call_are_not_reads", [] {
+    // (`(*p).f`, a half of the four bytes the instruction read)
+    CB_CHECK(mem_open(R"({"node":"Select","obj":)" + mem_read(R"({"bytes":2,"space":"near","segment":"ds"})") + R"(,"sym":{"kind":"field","name":"f"}})").empty());
+    CB_CHECK(mem_open(R"({"node":"Call","target":)" + mem_read("") + R"(,"args":[]})", 0).empty());
+});

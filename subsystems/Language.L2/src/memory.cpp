@@ -31,13 +31,14 @@ std::optional<Step> step(const ir::Node* n) {
     if (const auto* s = ir::get<ir::Select>(n)) return Step{bare(s->obj), false};
     return std::nullopt;
 }
-// The pointer a place is reached by; null for a part of a variable.
+// The pointer a place is reached by; null for a part of a variable, or of what is read already (`(*p).f_2`, with the read stated on `*p`).
 const ir::Node* base_pointer(const ir::Node* place) {
     for (const ir::Node* n = place; n != nullptr;) {
         const std::optional<Step> s = step(n);
         if (!s) return nullptr;
         if (s->through) return s->of;
         n = s->of;
+        if (n != nullptr && n->access) return nullptr;
     }
     return nullptr;
 }
@@ -55,13 +56,14 @@ public:
             stated(*n, written);
         } else if (s && !place) {
             const ir::Node* p = base_pointer(n);
-            if (p != nullptr && !function(*n, *p)) facts.open.push_back({n, Open::NoAccess, written});
+            if (p != nullptr && n != called_) facts.open.push_back({n, Open::NoAccess, written});
         }
         if (const auto* a = ir::get<ir::Assign>(n)) {
             visit(a->target, true, false);
             visit(a->value, false, false);
             return;
         }
+        if (const auto* c = ir::get<ir::Call>(n)) called_ = bare(c->target);   // (`(*f)()`: the code a pointer points to is called, not read)
         const auto* unary = ir::get<ir::Unary>(n);
         const bool address = unary != nullptr && unary->op == "&";
         for (const ir::Node* k : ir::children(*n)) {
@@ -71,10 +73,7 @@ public:
     }
 
 private:
-    // (`(*f)()`: the code a function pointer points to is called, not read)
-    static bool function(const ir::Node& n, const ir::Node& p) {
-        return ir::get<ir::Unary>(&n) != nullptr && p.type && std::holds_alternative<ir::FnPtrType>(p.type->body);
-    }
+    const ir::Node* called_ = nullptr;   // what the call being looked at calls (its target comes first)
 
     void stated(const ir::Node& n, bool written) {
         const ir::Access& a = *n.access;
