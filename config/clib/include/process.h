@@ -42,6 +42,10 @@ int _LIB_CALL _execvpe(const char *path, const char *const *words, const char *c
 int _LIB_CALL _cwait(int *code, int program, int action);
 #define _WAIT_CHILD 0                   /* (what `action` is makes no difference) */
 #define _WAIT_GRANDCHILD 1
+/* A DLL, while the program runs: its handle, or 0; and a function in it, by its name and the number -1, or by its number and no name. */
+int _LIB_CALL _loaddll(char *name);
+int _LIB_CALL _unloaddll(int library);
+int(_LIB_CALL *_LIB_CALL _getdllprocaddr(int library, char *name, int number))();
 #endif
 #endif
 

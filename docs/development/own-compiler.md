@@ -293,9 +293,11 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | A key that `_ungetch` or `_cscanf` put back, read by `_getche` | shown a second time (no longer by 4.0) | shown once |
 | `_cgets` of a line with one character fewer than there is room for | the next call gives an empty line | the next call gives the next line |
 
-A program that `_spawn...` or `_exec...` starts has the console, the standard files and the variables of the one that starts it, but does not know the numbers of the other files that are open there. A name with a folder before it is looked for in `PATH` all the same, as with 2.0, if that folder is written with `\`.
+A program that `_spawn...` or `_exec...` starts has the console, the open files and the variables of the one that starts it. The files keep their numbers, also where one of the two programs has Microsoft's library; only `_O_NOINHERIT` keeps one back. A name with a folder before it is looked for in `PATH` all the same, as with 2.0, if that folder is written with `\`.
 
-Not there: `_popen`, `_pipe`, the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
+`_heapset` only looks whether the heap is good, since Windows keeps notes of its own in what is free; `_heapadd` always gives -1; `_getdllprocaddr` takes a name only with the number -1, as with 2.0.
+
+Not there: the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
 `operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
 
 In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
@@ -338,7 +340,10 @@ What only 16 bits have is there in every memory model: the far and the near heap
 For DOS alone: `_dos_allocmem`, `_dos_freemem`, `_dos_setblock`, `_dos_keep` and `_chain_intr`. A `long double` has 80 bits: `printf`, `scanf`, `_strtold`, `_atold` and the functions of `math.h` with an `l` behind their names (`sinl`) work with all of them. Of its decimal digits the first 200 are exact, where 1.52c writes 21 and zeros behind them;
 numbers below 3.4e-4932 are written as they are, where 1.52c writes 0; and an exact half is rounded up, as for a `double`, where 1.52c takes the even digit. `expl` and its kin are right to 4 units of the last place, `powl` loses up to 12 bits where its result is very large or very small, as with 1.52c.
 
-Not there in 16 bits: the tiny model, heaps in a segment of one's own (`_bheapseg`), `_heapwalk`, `_heapset`, `_memavl`, `_harderr` and overlays.
+The heaps can be looked at block by block (`_heapwalk`, `_fheapwalk`, `_nheapwalk`), but the near heap of a Windows program is Windows' own: there `_nheapwalk` finds no block. `_harderr` and its kin are there for DOS alone. A DOS program keeps the whole of its data segment from the beginning,
+so the near heap can grow whatever else takes memory. `mbstowcs` and `wcstombs` without a place for the result count no further than they are told, and `mblen` of no bytes is -1, as with 1.52c; in 32 bits they count everything, and it is 0.
+
+Not there in 16 bits: the tiny model, heaps in a segment of one's own (`_bheapseg`) and overlays.
 
 ## Windows' headers and import libraries
 

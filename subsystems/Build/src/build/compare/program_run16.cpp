@@ -576,6 +576,7 @@ void Machine16::dos() {
         set(ES, kLists.segment);
         set(BX, kLists.offset);
         return;
+    case 0x54: set(AX, static_cast<std::uint16_t>(ax & 0xFF00)); return;         // (what is written is not read again to see that it is right)
     case 0x56: {
         std::error_code ec;
         std::filesystem::rename(path_of(text(ds_dx)), path_of(text({get(ES), get(DI)})), ec);

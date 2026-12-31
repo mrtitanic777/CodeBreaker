@@ -11,6 +11,7 @@
 #ifndef SYSTEM_H
 #define SYSTEM_H
 
+#include <_library.h>
 #include <stddef.h>
 
 /* ---- the program */
@@ -66,6 +67,14 @@ size_t __cdecl _sys_size_of(void *block);
 int __cdecl _sys_check_heap(void);
 /* Gives memory that is not in use back. */
 void __cdecl _sys_shrink_heap(void);
+/* The block behind `after`, in use or not; null: the first. 0: there is none left. What is not in use is filled, where the system allows that. */
+struct sys_block {
+    void _LIB_FAR *at;
+    size_t size;
+    int is_used;
+};
+int __cdecl _sys_next_block(void _LIB_FAR *after, struct sys_block *block);
+void __cdecl _sys_fill_heap(char value);
 
 /* ---- threads: a system with one thread has a few lines here */
 
@@ -110,6 +119,9 @@ int __cdecl _sys_duplicate(long handle, long *second);
 int __cdecl _sys_lock_part(long handle, long place, long length, int locked);
 /* The handles a program begins with: 0 input, 1 output, 2 errors (DOS: 3 the serial line, 4 the printer). -1: none. */
 long __cdecl _sys_standard(int number);
+/* The files that the program which started this one gave it by their numbers: how many; and one of them, by the bits of files/open_files.h, or 0. */
+int __cdecl _sys_given_files(void);
+int __cdecl _sys_given_file(int number, long *handle);
 
 /* That handle takes the place of one of the first three, also for the programs that this one starts. */
 void __cdecl _sys_make_standard(int number, long handle);

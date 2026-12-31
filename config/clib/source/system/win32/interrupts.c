@@ -34,6 +34,19 @@ int __cdecl _sys_on_break(int(__cdecl *asked)(int signal)) {
     return RESULT(SetConsoleCtrlHandler(control, asked != 0));
 }
 
+/* For the time that a handler runs: what a number was wrong in, and what Windows says of the fault. */
+static int tell(int signal, int code, void *what) {
+    const int before = _fpecode;
+    void *const other = _pxcptinfoptrs;
+    int answer;
+    _fpecode = code;
+    _pxcptinfoptrs = what;
+    answer = (*on_fault)(signal, code);
+    _fpecode = before;
+    _pxcptinfoptrs = other;
+    return answer;
+}
+
 /* What nobody in the program caught. */
 static long SYSTEM fault(EXCEPTION_POINTERS *what) {
     static const struct {
@@ -51,7 +64,7 @@ static long SYSTEM fault(EXCEPTION_POINTERS *what) {
                  {0xc0000093UL, SIGFPE, _FPE_UNDERFLOW}};
     int i;
     for (i = 0; i < (int)(sizeof(known) / sizeof(known[0])); ++i)
-        if (known[i].exception == what->ExceptionRecord->ExceptionCode) return (*on_fault)(known[i].signal, known[i].code) ? -1 : 0;
+        if (known[i].exception == what->ExceptionRecord->ExceptionCode) return tell(known[i].signal, known[i].code, what) ? -1 : 0;
     return 0;
 }
 

@@ -88,6 +88,13 @@ CB_TEST("c_library16.far_texts_and_both_heaps", [] {
     for (const char* const model : {"/AS", "/AL"}) CB_CHECK_EQ(cb::text::replace_all(made_and_run("far_16", {"/GA", model}).out, "box far: ", ""), expected("far_16"));
 });
 
+// The heaps block by block, numbers in the old form, and a device that does not answer.
+CB_TEST("c_library16.heaps_and_old_numbers", [] {
+    for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) CB_CHECK_EQ(made_and_run("heaps_16", {model}).out, expected("heaps_16"));
+    for (const char* const model : {"/AS", "/AL"})
+        CB_CHECK_EQ(cb::text::replace_all(made_and_run("heaps_16", {"/GA", model}).out, "box heaps: ", ""), expected("heaps_16_windows"));
+});
+
 CB_TEST("c_library16.dos_and_the_bios", [] {
     for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) CB_CHECK_EQ(made_and_run("dos_16", {model}).out, expected("dos_16"));
 });

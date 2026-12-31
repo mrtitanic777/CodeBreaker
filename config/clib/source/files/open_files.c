@@ -15,9 +15,18 @@ static int kind_of(long handle) {
 
 /* The files a program begins with. */
 static void prepare(void) {
+    const int given = _sys_given_files();
     int i;
-    for (i = 0; i < 5; ++i) {
-        const long handle = _sys_standard(i);
+    for (i = 0; i < 5 || i < given; ++i) {
+        ADDRESSED long handle;
+        const int flags = _sys_given_file(i, &handle);
+        if (flags & IS_OPEN) {
+            _lib_files[i].handle = (file_handle)handle;
+            _lib_files[i].flags = (unsigned char)flags;
+            continue;
+        }
+        if (i > 4) continue;
+        handle = _sys_standard(i);
         if (i > 2 && handle == -1) continue;
         _lib_files[i].handle = (file_handle)handle;
         _lib_files[i].flags = (unsigned char)(IS_OPEN | IS_TEXT | (handle == -1 ? IS_DEVICE : kind_of(handle)));

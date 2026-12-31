@@ -26,6 +26,14 @@ int __cdecl _inp(unsigned port);
 unsigned __cdecl _inpw(unsigned port);
 int __cdecl _outp(unsigned port, int value);
 unsigned __cdecl _outpw(unsigned port, unsigned value);
+#else
+/* The processor's ports: one, two or four bytes. (Windows NT and its successors give them to no program.) */
+int _LIB_CALL _inp(unsigned short port);
+unsigned short _LIB_CALL _inpw(unsigned short port);
+unsigned long _LIB_CALL _inpd(unsigned short port);
+int _LIB_CALL _outp(unsigned short port, int value);
+unsigned short _LIB_CALL _outpw(unsigned short port, unsigned short value);
+unsigned long _LIB_CALL _outpd(unsigned short port, unsigned long value);
 #endif
 
 #if !__STDC__                           /* the older names */

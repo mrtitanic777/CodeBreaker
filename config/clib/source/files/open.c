@@ -51,7 +51,10 @@ static int open_it(const char *path, int how, int share, int may) {
         if (!(may & ~not_allowed & MAY_WRITE)) attributes = SYS_READ_ONLY;
     }
     if (how & _O_TRUNC) system_how |= SYS_EMPTY;
-    if (how & _O_NOINHERIT) system_how |= SYS_NOT_INHERITED;
+    if (how & _O_NOINHERIT) {
+        system_how |= SYS_NOT_INHERITED;
+        flags |= IS_KEPT;
+    }
     if (how & _O_TEMPORARY) system_how |= SYS_DELETE;
     error = _sys_open(path, system_how, share, attributes, &handle);
     if (error != 0) return _lib_no(error);
@@ -106,7 +109,7 @@ int __cdecl _dup(int file) {
     if (f == 0) return -1;
     error = _sys_duplicate(f->handle, &handle);
     if (error != 0) return _lib_no(error);
-    number = _lib_new_file(handle, f->flags);
+    number = _lib_new_file(handle, f->flags & ~IS_KEPT);
     if (number < 0) _sys_close(handle);
     return number;
 }
@@ -126,6 +129,7 @@ int __cdecl _dup2(int file, int as) {
     if (_lib_files[as].flags & IS_OPEN) _close(as);
     _lib_files[as] = *f;
     _lib_files[as].handle = handle;
+    _lib_files[as].flags &= ~IS_KEPT;
     if (as < 3) _sys_make_standard(as, handle);
     return 0;
 }

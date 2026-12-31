@@ -138,6 +138,10 @@ double _LIB_CALL cabs(struct _complex number);
 #ifdef _LIB_16
 #define complexl _complexl
 long double __cdecl hypotl(long double x, long double y);
+int __cdecl fieeetomsbin(float *from, float *to);
+int __cdecl fmsbintoieee(float *from, float *to);
+int __cdecl dieeetomsbin(double *from, double *to);
+int __cdecl dmsbintoieee(double *from, double *to);
 long double __cdecl cabsl(struct _complexl number);
 #endif
 #endif
@@ -146,6 +150,11 @@ int _LIB_CALL abs(int number);
 long _LIB_CALL labs(long number);
 double _LIB_CALL atof(const char *text);
 #ifdef _LIB_16
+/* A number as Microsoft's old BASIC wrote it, and back. Not 0: there is none such, it is too large. */
+int __cdecl _fieeetomsbin(float *from, float *to);
+int __cdecl _fmsbintoieee(float *from, float *to);
+int __cdecl _dieeetomsbin(double *from, double *to);
+int __cdecl _dmsbintoieee(double *from, double *to);
 long double __cdecl _atold(const char *text);
 #endif
 

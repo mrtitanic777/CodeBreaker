@@ -55,11 +55,13 @@ struct thread {
     char message[MESSAGE_SIZE];         /* _strerror */
     struct tm calendar;                 /* gmtime, localtime */
     char date[26];                      /* asctime, ctime */
+    int floating_error;                 /* _fpecode */
+    void *fault;                        /* _pxcptinfoptrs */
 #endif
     void *handle;                       /* the system's for a thread of _beginthread */
     unsigned long chance;               /* rand: one less than its number, for that begins as 1 */
 };
-/* The first thread's; its errno and _doserrno are the variables by these names. */
+/* The first thread's; its errno, _doserrno, _fpecode and _pxcptinfoptrs are the variables by these names. */
 extern struct thread _lib_first_thread;
 
 /* A function for the end of the program, of one of the two kinds; the other is null. Not 0: it was taken. */

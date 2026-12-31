@@ -58,6 +58,9 @@ int _LIB_CALL _findnext(long search, struct _finddata_t *found);
 int _LIB_CALL _findclose(long search);
 
 int _LIB_CALL _access(const char *path, int how);       /* 0 is it there, 2 may it be written, 4 read */
+#ifndef _LIB_16
+int _LIB_CALL _pipe(int *files, unsigned int size, int how);    /* what is written to files[1] comes out of files[0] */
+#endif
 char *_LIB_CALL _mktemp(char *name);     /* a name that is not in use: the XXXXXX at its end become other characters */
 int _LIB_CALL _chmod(const char *path, int may);
 int _LIB_CALL _umask(int may_not);

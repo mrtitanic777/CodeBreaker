@@ -1,0 +1,27 @@
+exit 0
+_pipe 0
+child 14
+beside 1, 1, 9
+25 [through a pipe
+once more
+] 27
+kept 2
+end of the pipe 0 0 0
+read: one two
+read: three
+_pclose 5
+5 bytes, 0
+apple
+fig
+pear
+_pclose 0
+none -1 -1
+_loaddll 1, 1, 1 1 0 0
+_heapwalk 3 1 -5
+_heapset -2 -2 _heapadd -1 _amblksiz 65536
+raise 8100, 140 1
+divided 8111
+_sleep 1, _getsystime 1 1, _getdrives 1
+0 0 0
+1 1 1
+_pgmptr 1
