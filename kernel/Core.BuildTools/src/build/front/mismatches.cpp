@@ -38,8 +38,8 @@ std::string written(const Unit& unit, QualifiedType t, const std::string& inner)
         std::string star = "*" + qualifiers_of(t.qualifiers) + (inner.empty() && to->is_pointer() ? " " : "") + inner;
         if (const auto* const f = as<FunctionType>(to.type)) {
             const Distance d = f->distance != Distance::Default ? f->distance : to.qualifiers.distance;
-            if (unit.target.is_16()) star.insert(0, word_of(unit.target.of_code(d)));
             star.insert(0, word_of(f->convention == Convention::Default ? unit.target.convention : f->convention));
+            if (unit.target.is_16()) star.insert(0, word_of(unit.target.of_code(d)));
             return written(unit, to, "(" + star + ")");
         }
         if (unit.target.is_16()) star.insert(0, word_of(unit.target.of_data(to.qualifiers.distance)));

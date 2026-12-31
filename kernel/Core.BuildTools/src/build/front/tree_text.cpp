@@ -59,7 +59,7 @@ std::string text_of(const Expression* e) {
         if (e->type->kind != TypeKind::Int) out += "'" + text_of(e->type) + "'";
         return out;
     }
-    case ExpressionKind::Floating: return std::format("{}'{}'", static_cast<const FloatingExpression*>(e)->value, text_of(e->type));
+    case ExpressionKind::Floating: return std::format("{}'{}'", static_cast<const FloatingExpression*>(e)->value.to_double(), text_of(e->type));
     case ExpressionKind::Text: {
         std::string out = "\"";
         for (const char c : static_cast<const TextExpression*>(e)->bytes) out += c == '\0' ? '.' : c;

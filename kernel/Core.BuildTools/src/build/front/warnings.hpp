@@ -35,8 +35,8 @@ public:
     // A far pointer that is made a near one, and in 16 bits a pointer that becomes a number of another size.
     void of_lost_segment(const Expression* pointer) const;
     void of_pointer_as_number(const Expression* pointer, const Type* to) const;
-    // (type)x: a pointer and a number that are not as long.
-    void of_cast(const Expression* from, QualifiedType to, Position at) const;
+    // (type)x: a pointer and a number that are not as long. `made` is what the cast gave.
+    void of_cast(const Expression* from, QualifiedType to, const Expression* made, Position at, const FunctionDeclaration* in) const;
 
     // An expression that is a statement.
     void of_statement(const Expression* e, Position at, const FunctionDeclaration* in) const;

@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "build/front/real.hpp"
 #include "build/front/types.hpp"
 #include "build/front/unit.hpp"
 
@@ -13,7 +14,7 @@ namespace cb::build::front {
 struct Number {
     TypeKind type = TypeKind::Int;      // Int ... UnsignedInt64, Float ... LongDouble; Error: it was reported
     std::uint64_t integer = 0;
-    double floating = 0;
+    Real floating;
 
     bool is_floating() const { return type == TypeKind::Float || type == TypeKind::Double || type == TypeKind::LongDouble; }
 };

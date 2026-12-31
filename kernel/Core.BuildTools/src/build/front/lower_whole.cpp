@@ -104,7 +104,7 @@ private:
             const Symbol& known = all[i];
             const bool same_text = s.text == known.text || (in.joins_texts && s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes);
             if (known.kind == s.kind && known.declaration == s.declaration && known.name == s.name && same_text && known.size == s.size &&
-                std::bit_cast<std::uint64_t>(known.number) == std::bit_cast<std::uint64_t>(s.number))
+                known.number.is_same_as(s.number))
                 return static_cast<SymbolId>(i + 1);
         }
         all.push_back(s);
@@ -218,7 +218,7 @@ private:
         f_.number = [kept](double value, bool is_single) {
             Symbol s;
             s.kind = Symbol::Kind::Number;
-            s.number = value;
+            s.number = Real(value);
             s.size = is_single ? 4 : 8;
             return symbol_in(*kept, s);
         };
@@ -353,7 +353,8 @@ private:
         case ExpressionKind::Integer: return constant(type_of(e->type.type), static_cast<const IntegerExpression*>(e)->value);
         case ExpressionKind::Floating: {
             Node* const n = make(Op::Number, type_of(e->type.type));
-            n->number = static_cast<const FloatingExpression*>(e)->value;
+            const Real& v = static_cast<const FloatingExpression*>(e)->value;
+            n->number = types_.size_of(e->type) == 4 ? static_cast<double>(v.to_float()) : v.to_double();
             return n;
         }
         case ExpressionKind::Cast: return cast_value(static_cast<const CastExpression*>(e), is_used);
@@ -408,6 +409,11 @@ private:
         }
         case CastKind::Integer: case CastKind::Pointer: case CastKind::PointerDistance: case CastKind::NullPointer: case CastKind::Qualifiers: case CastKind::PointerToInteger:
         case CastKind::IntegerToPointer: case CastKind::IntegerToFloating: case CastKind::FloatingToInteger: case CastKind::Floating: case CastKind::Reinterpret:
+            if (const auto* const f = as<FloatingExpression>(c->operand); f != nullptr && f->type->kind == TypeKind::Float && to->is_floating()) {
+                Node* const n = make(Op::Number, type_of(to));
+                n->number = static_cast<double>(f->value.to_float());
+                return n;
+            }
             return cast(value(c->operand, is_used), type_of(to));
         default: throw NotTaken("a conversion of another kind");
         }
