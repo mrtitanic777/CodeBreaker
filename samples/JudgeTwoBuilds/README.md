@@ -5,10 +5,9 @@ with the lane's toolchain and runs it beside the original in the emulator (the j
 tally by `cb_verdict_class`; `cb_function_verdict` gives each function's verdict and the judge's reason. The verdicts are kept in the
 state folder under the module's content, so a second run reads them. Plain C.
 
-The win32 lane builds with OpenWatcom: set `CB_OPENWATCOM` to its folder (the gate uses the checkout's `toolchains\openwatcom\rel`).
+The win32 lane builds with CodeBreaker's own compiler, which is in the SDK's Core.dll: nothing else has to be installed.
 
 ```
-set CB_OPENWATCOM=C:\WATCOM
 JudgeTwoBuilds lz32.dll
 JudgeTwoBuilds lz32.dll LZCopy
 ```

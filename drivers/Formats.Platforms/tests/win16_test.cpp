@@ -47,7 +47,7 @@ CB_TEST("platforms.win16.descriptor", [] {
     CB_CHECK(p.emulator.engine == Engine::Unicorn);
     CB_CHECK(p.emulator.runs_code);
     CB_CHECK(*p.compiler.language == Language::C);
-    CB_CHECK_EQ(p.compiler.toolchain, "openwatcom");
+    CB_CHECK_EQ(p.compiler.toolchain, "CodeBreaker's own compiler");
 });
 
 CB_TEST("platforms.win16.is_what_the_registry_recognises_by_an_ne_header", [] {

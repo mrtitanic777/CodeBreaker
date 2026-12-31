@@ -111,7 +111,7 @@ std::string_view language_text(Language l);
 
 struct Compiler {
     std::optional<Language> language;      // what the source is
-    std::string toolchain;                 // whose tools ("openwatcom", "the Xbox 360 SDK", "cc65" ...)
+    std::string toolchain;                 // whose tools ("CodeBreaker's own compiler", "the Xbox 360 SDK", "cc65" ...)
 };
 
 // The engine's steps a platform's stages are filed under.

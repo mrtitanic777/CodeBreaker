@@ -16,7 +16,7 @@ cb_status cb_module_judge(cb_binary* binary, const cb_judge_options* options, cb
 | `options` | NULL for the defaults. |
 | `info` | NULL, or receives the module's tally. |
 
-**Returns.** CB_OK; CB_ERROR_UNSUPPORTED for a kind of file nothing judges yet; CB_ERROR_NOT_FOUND when the lane's tools are not on this computer (the message names them: win32 needs OpenWatcom, set CB_OPENWATCOM to its folder); CB_ERROR_TOOL when a tool failed; CB_ERROR_CANCELLED when the options' work said to stop; CB_ERROR_INVALID_ARGUMENT for a NULL binary; CB_ERROR_NOT_INITIALIZED before cb_init.
+**Returns.** CB_OK; CB_ERROR_UNSUPPORTED for a kind of file nothing judges yet; CB_ERROR_NOT_FOUND when the lane's tools are not on this computer (the message names them); CB_ERROR_TOOL when a tool failed; CB_ERROR_CANCELLED when the options' work said to stop; CB_ERROR_INVALID_ARGUMENT for a NULL binary; CB_ERROR_NOT_INITIALIZED before cb_init.
 
 **Ownership.** The strings in info are the binary's, valid until it is closed.
 
