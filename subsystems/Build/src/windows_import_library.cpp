@@ -34,11 +34,10 @@ const WindowsLibraries& libraries() {
 
 }  // namespace
 
-std::vector<WindowsImport> windows_imports32(std::string_view library) {
-    std::vector<WindowsImport> out;
-    const std::string dll = libraries().dll_of(library);
-    if (dll.empty()) return out;
-    for (const ImportedFunction& f : libraries().functions(library)) out.push_back({"_" + f.name + (f.is_stdcall ? std::format("@{}", f.argument_bytes) : ""), dll, f.name});
+std::vector<std::string> windows_symbols32(std::string_view library) {
+    std::vector<std::string> out;
+    if (libraries().dll_of(library).empty()) return out;
+    for (const ImportedFunction& f : libraries().functions(library)) out.push_back("_" + f.name + (f.is_stdcall ? std::format("@{}", f.argument_bytes) : ""));
     return out;
 }
 

@@ -294,13 +294,24 @@ Call call_of(std::span<const std::string> arguments) {
     return out;
 }
 
+namespace {
+
+// The file that @NAME means, as the linker takes it: NAME, or NAME.lnk when it has no ending.
+std::filesystem::path directive_file(std::string_view name, const std::filesystem::path& folder) {
+    std::filesystem::path file = folder / fs::from_text(name);
+    std::error_code error;
+    if (!file.has_extension() && !std::filesystem::is_regular_file(file, error)) file += ".lnk";
+    return file;
+}
+
+}  // namespace
+
 bool are_directives(std::span<const std::string> arguments, const std::filesystem::path& folder) {
     if (arguments.empty()) return false;
     const std::string_view first = first_word(arguments[0]);
     if (!first.starts_with('@')) return is_directive(first);
     std::error_code error;
-    std::filesystem::path file = folder / fs::from_text(first.substr(1));
-    if (!std::filesystem::is_regular_file(file, error)) file.replace_extension(".lnk");
+    const std::filesystem::path file = directive_file(first.substr(1), folder);
     return std::filesystem::is_regular_file(file, error) && is_directive(first_word(fs::read_text(file)));
 }
 
@@ -320,8 +331,7 @@ std::vector<std::string> all_words(std::span<const std::string> arguments, const
             const std::string_view word = rest.substr(0, std::min(rest.find_first_of(" \t\r\n,"), rest.size()));
             rest.remove_prefix(std::max<std::size_t>(word.size(), 1));
             std::error_code error;
-            std::filesystem::path file = folder / fs::from_text(word.starts_with('@') ? word.substr(1) : std::string_view());
-            if (word.starts_with('@') && !std::filesystem::is_regular_file(file, error)) file.replace_extension(".lnk");
+            const std::filesystem::path file = word.starts_with('@') ? directive_file(word.substr(1), folder) : folder;
             if (!word.starts_with('@') || depth == 0 || !std::filesystem::is_regular_file(file, error)) {
                 if (!word.empty()) out.emplace_back(word);
                 continue;
@@ -398,8 +408,7 @@ ToolOutcome link_directives(const std::vector<std::string>& arguments, const std
         make_import_library(name, *source, target, place.path());
         return true;
     };
-    // The libraries that `system` stands for are not said to be missing: only the functions are. In 32 bits each function is named by a directive.
-    std::set<std::string> asked;
+    // The libraries that `system` stands for are not said to be missing: only the functions are.
     const auto windows16 = [&](const std::set<std::string>& symbols) {
         const auto source = windows_import_library("libw.lib", target);
         const auto has = [&](const std::string& symbol) {
@@ -410,17 +419,14 @@ ToolOutcome link_directives(const std::vector<std::string>& arguments, const std
     const auto windows32 = [&](const Lacking& lacking) {
         constexpr std::string_view kSystems[] = {"kernel32", "user32", "gdi32", "advapi32", "comdlg32", "ole32", "oleaut32", "winspool", "shell32", "comctl32"};
         constexpr std::string_view kAddress = "__imp_";
-        std::set<std::string> symbols, all;
+        std::set<std::string> symbols;
         for (const std::string& s : lacking.symbols) symbols.insert(s.starts_with(kAddress) ? s.substr(kAddress.size()) : s);
-        for (const std::string_view name : kSystems) all.insert(std::string(name) + ".lib");
-        for (const std::string& name : lacking.libraries) all.insert(text::lower(name));
         bool any = false;
-        for (const std::string& library : all)
-            for (const WindowsImport& i : windows_imports32(library)) {
-                if (!symbols.contains(i.symbol) || !asked.insert(i.symbol).second) continue;
-                given.push_back(std::format("import '{}' '{}'.'{}'", i.symbol, i.dll, i.name));
-                any = true;
-            }
+        for (const std::string_view system : kSystems) {
+            const std::string name = std::string(system) + ".lib";
+            if (made.contains(name) || std::ranges::none_of(windows_symbols32(name), [&](const std::string& s) { return symbols.contains(s); })) continue;
+            any |= make(name, windows_import_library(name, target));
+        }
         return any;
     };
     while (done.exit_code != 0) {
@@ -430,9 +436,7 @@ ToolOutcome link_directives(const std::vector<std::string>& arguments, const std
         if (!was_used && c_library.is_used()) add_folder(c_library.folder());
         for (const std::string& library : lacking.libraries) {
             const std::string name = text::lower(fs::to_text(fs::from_text(library).filename()));
-            // (one whose functions are named by directives has to be there, with nothing in it)
-            const bool has_directives = target == Processor::i386 && !windows_imports32(name).empty();
-            any |= make(name, has_directives ? ImportLibrarySource{} : windows_import_library(name, target));
+            any |= make(name, windows_import_library(name, target));
         }
         any |= target == Processor::i86 ? windows16(lacking.symbols) : windows32(lacking);
         if (!any) break;
