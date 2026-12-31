@@ -21,7 +21,7 @@
    only in programs that use it; the start knows no more than the names (program/initialize.c). */
 
 typedef void (__cdecl *function)(void);
-extern function _lib_prepare_threads, _lib_prepare_clock, _lib_prepare_files, _lib_prepare_floating, _lib_end_streams, _lib_end_floating;
+extern function _lib_prepare_threads, _lib_prepare_clock, _lib_prepare_files, _lib_prepare_floating, _lib_prepare_characters, _lib_end_streams, _lib_end_floating;
 
 /* Calls those between the two that are not null, from the first. */
 void __cdecl _initterm(function *from, function *to);
@@ -56,6 +56,7 @@ struct thread {
     char *next_word;                    /* strtok */
 #ifndef _LIB_16
     wchar_t *next_wide_word;            /* wcstok */
+    unsigned char *next_double_word;    /* _mbstok */
 #endif
 #ifdef _SYS_HAS_THREADS                 /* (without threads they stand with the functions that need them) */
     char message[MESSAGE_SIZE];         /* _strerror */

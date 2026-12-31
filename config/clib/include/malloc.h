@@ -28,6 +28,9 @@ typedef struct _heapinfo {
 #define _USEDENTRY 1
 int _LIB_CALL _heapwalk(_HEAPINFO *at);
 int _LIB_CALL _heapset(unsigned int value);
+#ifndef _LIB_16
+size_t _LIB_CALL _heapused(size_t *used, size_t *committed);    /* the bytes of its blocks and those it has memory for (either may be null); gives those it has addresses for */
+#endif
 int _LIB_CALL _heapadd(void _LIB_FAR *memory, size_t size);     /* (always -1: the heap takes its memory from the system alone) */
 extern unsigned int _LIB_NEAR _amblksiz;        /* so much of it at a time */
 #define _HEAPEMPTY (-1)

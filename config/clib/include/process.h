@@ -19,6 +19,7 @@ int _LIB_CALL _getpid(void);
 #define _P_WAIT 0                       /* until it ends: gives its exit code */
 #define _P_OVERLAY 2                    /* it takes the place of this one, as with _exec */
 #define _OLD_P_OVERLAY 2
+extern int _LIB_NEAR _LIB_CALL _p_overlay;     /* the same number, for objects made with other headers */
 #define _P_NOWAIT 1                     /* 32 bits: gives its handle at once */
 #define _P_NOWAITO 3
 #define _P_DETACH 4                     /* ... without a console: gives 0 */

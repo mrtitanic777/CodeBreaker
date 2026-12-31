@@ -46,6 +46,9 @@ int _LIB_CALL _strnicmp(const char *a, const char *b, size_t count);
 int _LIB_CALL _strncoll(const char *a, const char *b, size_t count);
 int _LIB_CALL _stricoll(const char *a, const char *b);
 int _LIB_CALL _strnicoll(const char *a, const char *b, size_t count);
+#ifndef _NLSCMPERROR
+#define _NLSCMPERROR 2147483647             /* what these give for what cannot be compared (as those of mbstring.h) */
+#endif
 #endif
 int _LIB_CALL _memicmp(const void *a, const void *b, unsigned int count);
 void *_LIB_CALL _memccpy(void *to, const void *from, int last, unsigned int count);

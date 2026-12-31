@@ -371,6 +371,22 @@ CB_TEST("own_tools.directives_find_our_c_library", [] {
     CB_CHECK(c.err.find("LIBC") == std::string::npos);
 });
 
+// The start follows from the function that the program begins with: here those whose words are of wide characters.
+CB_TEST("own_tools.directives_find_the_start_of_wide_programs", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    const std::filesystem::path dir = empty_folder("directives-wide");
+    const std::pair<std::string, std::string> programs[] = {
+        {"wmain", "#include <stdlib.h>\nint wmain(int count, wchar_t **words) { return words == __wargv && words[count - 1][0] == 0x101 ? 40 + count : 1; }\n"},
+        {"wwinmain", "#include <stdlib.h>\nint __stdcall wWinMain(void *program, void *before, wchar_t *line, int show) { return line[0] == 0x101 ? 40 + __argc : 1; }\n"}};
+    for (const auto& [name, text] : programs) {
+        fs::write_text(dir / (name + ".c"), text);
+        CB_CHECK_EQ(own_tools::run(own_tools::Tool::Compiler, build::Processor::i386, {"/nologo", "/c", name + ".c"}, dir, {{"LIB", ""}, {"INCLUDE", ""}}).exit_code, 0);
+        const build::ToolOutcome made = own_tools::link_directives(Words{"system", "nt", "option", "quiet", "file", name + ".obj", "name", name + ".exe"}, dir, {{"LIB", ""}});
+        CB_CHECK_EQ(made.out + made.err, "");
+        CB_CHECK_EQ(process::run({.argv = {fs::to_text(dir / (name + ".exe")), "\xc4\x81"}, .cwd = dir}).exit_code, 42u);
+    }
+});
+
 // The C library calls the constructors that stand between .CRT$XCA and .CRT$XCZ: directives put the parts of a section in the order of their names, too.
 CB_TEST("own_tools.directives_call_constructors", [] {
     if (!own_tools::available() || !sys::kWindows) return;
