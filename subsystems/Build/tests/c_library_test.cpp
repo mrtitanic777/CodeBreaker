@@ -123,7 +123,7 @@ CB_TEST("c_library.the_headers", [] {
     for (const char* language : {"/TC", "/TP"}) {
         for (const char* how : {"/Za", "/J"}) compiled(build::Processor::i386, {language, how});
         // (in C the compiler takes no other declaration of _alloca than one of the usual convention, which these change)
-        for (const char* how : {"/Gz", "/Gr"}) compiled(build::Processor::i386, {language, how, "/DWITHOUT_MALLOC_H"});
+        for (const char* how : {"/Gz", "/Gr"}) compiled(build::Processor::i386, {language, how});
         for (const char* how : {"/AS", "/AM", "/AC", "/AL", "/Za", "/Gc"}) compiled(build::Processor::i86, {language, how});
     }
 });

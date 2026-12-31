@@ -13,9 +13,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <locale.h>
-#ifndef WITHOUT_MALLOC_H
 #include <malloc.h>
-#endif
 #include <math.h>
 #include <memory.h>
 #include <process.h>
