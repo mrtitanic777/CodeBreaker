@@ -57,10 +57,14 @@ private:
         bool is_outer_read = true;
         bool had_else = false;
     };
+    // Whether a file's whole text stands in one `#ifndef NAME`. Such a file need not be read again while NAME is defined.
+    enum class Guard : std::uint8_t { Unseen, Directive, Inside, Closed, None };
     struct Open {
         std::unique_ptr<Source> source;
         std::string path;
         std::size_t groups = 0;                 // how many were open when it began
+        Guard guard = Guard::Unseen;
+        Name guard_name = nullptr;
     };
 
     void define_predefined();
@@ -100,6 +104,7 @@ private:
     std::vector<Open> open_;
     std::vector<Group> groups_;
     std::unordered_set<std::string> once_;
+    std::unordered_map<std::string, Name> guards_;   // the NAME of each file that stands in its `#ifndef NAME`
     TokenList out_;
     std::string date_, time_;
     std::optional<std::size_t> condition_;      // the frame of the #if that is worked out: `defined` is a word of its own

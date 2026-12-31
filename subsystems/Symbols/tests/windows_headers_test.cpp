@@ -6,7 +6,9 @@
 #include <string>
 
 #include "core/error.hpp"
+#include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/text.hpp"
 #include "symbols/prototypes.hpp"
 #include "symbols/windows_headers.hpp"
 
@@ -120,4 +122,25 @@ CB_TEST("symbols.windows_headers.no_macro_hides_a_field_behind_a_parameter", [] 
         }
     CB_CHECK_EQ(hidden, std::string());
     CB_CHECK(macros > 400);
+});
+
+// In 16 bits a pointer without FAR or NEAR has the size of the memory model: GlobalLock lost its segment in the small one.
+CB_TEST("symbols.windows_headers.every_pointer_of_a_16_bit_function_says_how_far_it_reaches", [] {
+    const auto folders = symbols::prototypes::HeaderFolders::shipped(testing::data_path("..").lexically_normal());
+    std::istringstream lines(fs::read_text(folders / "windows16.txt"));
+    std::string bare;
+    int functions = 0;
+    for (std::string line; std::getline(lines, line);) {
+        std::vector<std::string> cells;
+        for (const std::string_view cell : text::split(text::trim(line, "\r\n"), '\t')) cells.emplace_back(cell);
+        if (cells.size() < 8 || cells[0] != "F" || cells[6].empty()) continue;   // (without a DLL: the C library's, where the model decides)
+        ++functions;
+        for (std::size_t i = 2; i < cells.size(); i = i == 2 ? 8 : i + 2)
+            if (cells[i].find('*') != std::string::npos && !std::regex_search(cells[i], std::regex("FAR|NEAR|_huge|__far|__near"))) bare += cells[1] + ": " + cells[i] + "\n";
+    }
+    CB_CHECK_EQ(bare, std::string());
+    CB_CHECK(functions > 1500);
+    const std::string windows = WindowsHeaders::read16(folders).text("windows.h").value();
+    CB_CHECK(std::regex_search(windows, std::regex(R"(void FAR \* __far __pascal GlobalLock\()")));
+    CB_CHECK(std::regex_search(windows, std::regex(R"(void NEAR \* __far __pascal LocalLock\()")));
 });

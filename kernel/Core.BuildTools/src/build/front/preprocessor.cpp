@@ -275,7 +275,7 @@ void Preprocessor::undefine(std::string_view name) { macros_.erase(unit_.arena.n
 void Preprocessor::open(std::string text, const std::string& path) {
     if (open_.size() > 100) unit_.diagnostics.fatal({}, 1076, "compiler limit : internal heap limit reached; too many include files");
     const std::uint32_t file = unit_.files.add(path);
-    open_.push_back({std::make_unique<Source>(unit_, text, file), path, groups_.size()});
+    open_.push_back({std::make_unique<Source>(unit_, text, file), path, groups_.size(), Guard::Unseen, nullptr});
 }
 
 TokenList Preprocessor::run(std::string_view text, const std::string& path) {
@@ -300,9 +300,15 @@ Token Preprocessor::from_source() {
         return t;
     }
     Token t = open_.back().source->next();
-    if (!t.is_end()) return t;
+    if (!t.is_end()) {
+        Open& now = open_.back();
+        if (t.kind != TokenKind::LineEnd && groups_.size() == now.groups)   // (outside every #if: only the first directive may be there)
+            now.guard = now.guard == Guard::Unseen && t.starts_line && t.is(Mark::Hash) ? Guard::Directive : Guard::None;
+        return t;
+    }
     if (groups_.size() > open_.back().groups) unit_.diagnostics.fatal(groups_.back().at, 1070, "mismatched #if/#endif pair in file '" + open_.back().path + "'");
     if (open_.size() == 1) return t;
+    if (open_.back().guard == Guard::Closed) guards_[open_.back().path] = open_.back().guard_name;
     open_.pop_back();
     t.kind = TokenKind::LineEnd;
     return t;
@@ -668,6 +674,7 @@ void Preprocessor::include_directive(Position at) {
     for (const std::string& folder : folders_) paths.push_back(joined(folder, name));
     for (const std::string& path : paths) {
         if (once_.contains(path)) return;
+        if (const auto guard = guards_.find(path); guard != guards_.end() && macros_.contains(guard->second)) return;
         if (auto text = read_(path)) return open(std::move(*text), path);
     }
     unit_.diagnostics.fatal(at, 1083, "Cannot open include file: '" + name + "': No such file or directory");
@@ -797,6 +804,10 @@ void Preprocessor::conditional(std::string_view name, Position at) {
             if (tokens.empty() || tokens[0].kind != TokenKind::Name) unit_.diagnostics.fatal(at, 1016, "#if[n]def expected an identifier");
             on = macros_.contains(tokens[0].text) == (name == "ifdef");
             if (tokens.size() > 1) unexpected_rest(unit_, at, "#" + std::string(name));
+            if (Open& now = open_.back(); name == "ifndef" && now.guard == Guard::Directive && groups_.size() == now.groups && tokens.size() == 1) {
+                now.guard = Guard::Inside;
+                now.guard_name = tokens[0].text;
+            }
         }
         groups_.push_back({at, on, on, true, false});
     } else {
@@ -805,6 +816,9 @@ void Preprocessor::conditional(std::string_view name, Position at) {
         const std::vector<Token> tokens = line();
         source.set_skipping(false);
         if (groups_.size() <= open_.back().groups) unit_.diagnostics.fatal(at, name == "endif" ? 1020 : name == "else" ? 1019 : 1018, "unexpected #" + std::string(name));
+        Open& now = open_.back();
+        const bool is_guard = now.guard == Guard::Inside && groups_.size() == now.groups + 1;
+        if (is_guard) now.guard = name == "endif" ? Guard::Closed : Guard::None;
         if (name == "endif") {
             groups_.pop_back();
             return;

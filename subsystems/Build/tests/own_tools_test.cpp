@@ -12,6 +12,8 @@
 #include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/testing_work.hpp"
+#include "symbols/prototypes.hpp"
+#include "symbols/windows_headers.hpp"
 
 using namespace cb;
 namespace own_tools = cb::build::own_tools;
@@ -305,4 +307,25 @@ CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
     CB_CHECK_EQ(run(own_tools::Tool::Librarian, {"/nologo", "/out:libc.lib", "own.obj"}).exit_code, 0);
     const std::string partly = run(own_tools::Tool::Compiler, {"/nologo", "a.c"}).out;
     CB_CHECK(partly.find("\"_atof\"") != std::string::npos && partly.find("\"__strdup\"") != std::string::npos && partly.find("\"_strdup\"") == std::string::npos);
+});
+
+// Each header of Windows that CodeBreaker writes compiles where it is the first and only one: print.h of 16 bits did not, and nothing said so.
+CB_TEST("own_tools.every_header_of_windows_compiles_alone", [] {
+    if (!own_tools::available()) return;
+    using symbols::windows_headers::WindowsHeaders;
+    const auto lists = symbols::prototypes::HeaderFolders::shipped(testing::data_path("..").lexically_normal());
+    for (const auto target : {build::Processor::i86, build::Processor::i386}) {
+        const bool is_16 = target == build::Processor::i86;
+        const std::filesystem::path dir = empty_folder(is_16 ? "headers-alone-16" : "headers-alone-32");
+        std::vector<std::string> arguments = {"/nologo", "/c", "/W1"};
+        const std::vector<std::string> names = (is_16 ? WindowsHeaders::read16(lists) : WindowsHeaders::read(lists)).names();
+        CB_CHECK(names.size() > 10);
+        for (const std::string& name : names) {
+            const std::string file = name.substr(0, name.find('.')) + ".c";
+            fs::write_text(dir / file, "#include <" + name + ">\nint x;\n");
+            arguments.push_back(file);
+        }
+        const build::ToolOutcome made = own_tools::run(own_tools::Tool::Compiler, target, arguments, dir, {{"LIB", ""}, {"INCLUDE", ""}});
+        CB_CHECK_EQ(made.out.find(" error C") == std::string::npos ? std::string() : made.out, std::string());
+    }
 });
