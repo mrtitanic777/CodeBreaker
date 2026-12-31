@@ -118,7 +118,7 @@ What a rebuilt module has that it had not with x86link:
 | VxD drivers from COFF objects | The headers are those of LINK 2.50; x86link's differ in 65 to 91 bytes |
 | Resources | A `.res` file in Microsoft's layout, made by CodeBreaker's resource compiler. The layout of `wrc` without `-zm` is refused with a message that says so |
 | Empty segments, 16 bits | No record and no number in the file, as with LINK 5.60; what stands in one has the number of the next |
-| Libraries | Looked for in the folder of the link, in those of `libpath` and in those of the variable `LIB`. A named one that is not there is a warning (W1008), as with `wlink`. `system nt`, `nt_win`, `nt_dll`, `win32`, `win95` and `windows` bring the system's import libraries if they are there, but no folders: `wlink.lnk` is not read, so a script for Open Watcom's libraries needs `libpath` or `LIB` |
+| Libraries | Looked for in the folder of the link, in those of `libpath` and in those of the variable `LIB`. A named one that is not there is a warning (W1008) when a name is looked for, and nothing with `optlib`, as with `wlink`. `system nt`, `nt_win`, `nt_dll`, `win32`, `win95` and `windows` bring the system's import libraries if they are there, but no folders: `wlink.lnk` is not read, so a script for Open Watcom's libraries needs `libpath` or `LIB` |
 | Information for debuggers, 16 bits | One copy of each function that several objects have, and a `.DBG` file beside a `.com` |
 
 It does not make programs for OS/2, NetWare, ELF, Phar Lap's extender, QNX, DOS/16M or RDOS, Intel HEX files, overlays, or Watcom's, DWARF's and HLL's

@@ -63,6 +63,7 @@ struct Plan {
     Format format = Format::Dos;
     std::string output;                     // the program's file
     std::vector<std::string> objects, libraries, library_folders;
+    std::vector<std::string> optional_libraries;            // of `libraries`: nothing is said when they are not there
     std::vector<std::string> system_libraries;              // the functions of the system, if they are there: searched behind the others
     std::optional<std::string> map;         // its file; empty: beside the program
     bool keeps_names = false;               // files are named as they were said, without an ending of our own

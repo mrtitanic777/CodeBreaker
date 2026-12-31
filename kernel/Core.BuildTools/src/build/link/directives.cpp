@@ -138,7 +138,7 @@ private:
             {{"libpath", 4}, &Directives::libpath},    {{"option", 2}, &Directives::options},      {{"import", 3}, &Directives::import},   {{"export", 3}, &Directives::exported},
             {{"segment", 3}, &Directives::segment},    {{"order", 3}, &Directives::order},         {{"disable", 4}, &Directives::disable},
             {{"debug", 1}, &Directives::debug},        {{"runtime", 2}, &Directives::runtime},    {{"commit", 3}, &Directives::commit},       {{"system", 2}, &Directives::system},
-            {{"alias", 2}, &Directives::alias}, {{"libfile", 4}, &Directives::first_file}, {{"optlib", 3}, &Directives::library}, {{"sort", 3}, &Directives::sort},
+            {{"alias", 2}, &Directives::alias}, {{"libfile", 4}, &Directives::first_file}, {{"optlib", 3}, &Directives::optional_library}, {{"sort", 3}, &Directives::sort},
             {{"reference", 3}, &Directives::reference}, {{"path", 1}, &Directives::one_word}, {{"language", 4}, &Directives::one_word}, {{"modtrace", 4}, &Directives::names_only},
             {{"symtrace", 4}, &Directives::names_only}, {{"modfile", 4}, &Directives::names_only},
             {{"begin", 2}, &Directives::overlays}, {{"autosection", 5}, &Directives::overlays}, {{"vector", 1}, &Directives::overlays},
@@ -228,6 +228,9 @@ private:
     }
     void library() {
         each([&] { plan_.libraries.push_back(word()); });
+    }
+    void optional_library() {
+        each([&] { plan_.libraries.push_back(plan_.optional_libraries.emplace_back(word())); });
     }
     void libpath() {
         std::string all = word(";");

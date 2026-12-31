@@ -45,12 +45,13 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
         asked(name).is_wanted = true;
     }
     for (const std::string& name : plan_.libraries)
-        if (!libraries.add(name)) cannot_open(name);
+        if (!libraries.add(name)) cannot_open(name, libraries);
     for (std::size_t m = 0; m < modules_.size(); ++m) define(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
     for (const std::string& name : plan_.system_libraries) libraries.add(name);
     resolve(libraries);
+    say_what_is_not_there();
     take_stand_ins();
     if (plan_.leaves_out_functions) leave_out_unused();
     make_commons();
@@ -248,17 +249,30 @@ void Program::take_wishes_of(std::size_t m) {
     for (const ExportedName& e : modules_[m].exports) asked(e.internal).is_wanted = true;
 }
 
-// LINK ends there; the directives go on, and what is not defined then is said of as well.
-void Program::cannot_open(const std::string& library) {
-    const std::string file = library_file_name(library), said = std::format("cannot open {} : no such file", file);
-    if (plan_.is_like_link || plan_.is_like_link_32) throw Fault(fault::kNoLibrary, said);
-    if (libraries_not_there_.insert(upper(file)).second) say_(fault::kNoLibrary, said);
+// LINK ends there; the directives go on, and say it only when a name is looked for there.
+void Program::cannot_open(const std::string& library, const Libraries& libraries) {
+    const std::string file = library_file_name(library);
+    if (plan_.is_like_link || plan_.is_like_link_32) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", file));
+    if (std::ranges::find(plan_.optional_libraries, library) != plan_.optional_libraries.end()) return;
+    if (std::ranges::any_of(libraries_not_there_, [&](const NotThere& other) { return upper(other.file) == upper(file); })) return;
+    libraries_not_there_.push_back({file, libraries.all().size()});
+}
+
+bool Program::is_looked_for(const Symbol& s) const {
+    return s.is_missing() && !s.may_be_common && (!s.has_stand_in || s.is_wanted) && (!s.users.empty() || s.is_wanted);
+}
+
+void Program::say_what_is_not_there() const {
+    for (const NotThere& library : libraries_not_there_) {
+        const bool is_asked = std::ranges::any_of(asked_in_turn_, [&](const Symbol* s) { return is_looked_for(*s) || (s->place && library_of(s->place->module) > library.before); });
+        if (is_asked) say_(fault::kNoLibrary, std::format("cannot open {} : No such file or directory", library.file));
+    }
 }
 
 void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
     if (!plan_.uses_default_libraries) return;
     for (const std::string& name : modules_[m].libraries)
-        if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && !plan_.is_like_link) cannot_open(name);
+        if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && !plan_.is_like_link) cannot_open(name, libraries);
 }
 
 void Program::bring(ObjectModule module, std::size_t library, Libraries& libraries) {
@@ -287,7 +301,7 @@ bool Program::take_by_name(Libraries& libraries) {
     bool has_taken = false;
     for (std::size_t i = 0; i < asked_in_turn_.size(); ++i) {
         const Symbol& s = *asked_in_turn_[i];
-        if (!s.is_missing() || s.may_be_common || (s.has_stand_in && !s.is_wanted) || (s.users.empty() && !s.is_wanted)) continue;
+        if (!is_looked_for(s)) continue;
         for (std::size_t l = 0; l < libraries.all().size(); ++l) {
             const auto at = module_with(s.name, libraries.all()[l]);
             if (!at || !taken_.emplace(l, *at).second) continue;

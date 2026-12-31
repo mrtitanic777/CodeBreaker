@@ -90,6 +90,7 @@ CB_TEST("link.chosen.libraries_are_found_in_the_folders_of_LIB", [] {
     called.data(code, Bytes{0xC3});
     stdfs::create_directories(here / "lib");
     cb::fs::write_file(here / "lib" / "windows.lib", library({called.done()}));
+    cb::fs::write_file(here / "called.obj", called.done());
 
     const std::map<std::string, std::string> folders{{"LIB", "nowhere;" + cb::fs::to_text(here / "lib")}};
     const std::vector<std::string> named{"format", "windows", "name", "a.exe", "file", "main.obj", "library", "windows"};
@@ -103,6 +104,15 @@ CB_TEST("link.chosen.libraries_are_found_in_the_folders_of_LIB", [] {
     // Without the folder: what is missing is said, though undefined names are allowed; of the system's own libraries nothing.
     const auto missing = cb::build::tools::link({"system", "windows", "option", "undefsok", "name", "a.exe", "file", "main.obj", "library", "other"}, here);
     CB_CHECK_EQ(missing.exit_code, 0);
-    CB_CHECK(missing.err.find("Warning! W1008: cannot open other.lib : no such file\n") != std::string::npos);
+    CB_CHECK(missing.err.find("Warning! W1008: cannot open other.lib : No such file or directory\n") != std::string::npos);
     CB_CHECK(missing.err.find("windows.lib") == std::string::npos);
+    // Nor of one that is optional, nor when no name is looked for there.
+    const auto optional = cb::build::tools::link({"format", "windows", "option", "undefsok", "name", "a.exe", "file", "main.obj", "optlib", "other"}, here);
+    CB_CHECK(optional.err.find("helper_") != std::string::npos && optional.err.find("W1008") == std::string::npos);
+    const auto before = cb::build::tools::link({"format", "windows", "name", "a.exe", "file", "main.obj", "library", "other,windows"}, here, folders);
+    CB_CHECK(before.exit_code == 0 && before.err.find("W1008") != std::string::npos);
+    const auto behind = cb::build::tools::link({"format", "windows", "name", "a.exe", "file", "main.obj", "library", "windows,other"}, here, folders);
+    CB_CHECK(behind.exit_code == 0 && behind.err.find("W1008") == std::string::npos);
+    const auto alone = cb::build::tools::link({"format", "windows", "name", "a.exe", "file", "called.obj", "library", "other"}, here);
+    CB_CHECK(alone.err.find("W1008") == std::string::npos);
 });
