@@ -64,6 +64,19 @@ CB_TEST("front_parser.where_a_member_is_is_a_constant", [] {
     CB_CHECK_EQ(Reading(record + "struct S s; char v[(unsigned)&s.b];").said(), "a.c(2) : error C2057: expected constant expression");
 });
 
+// The compiler's own _alloca is __cdecl whatever the switches say, as Visual C++ 2.0 has it: malloc.h declares it so.
+CB_TEST("front_parser.alloca_is_cdecl_with_every_switch", [] {
+    const auto errors = [](const char* convention, const char* switches) {
+        return Reading(std::string("void *") + convention + " _alloca(unsigned); int f(void) { char *p = _alloca(5); return p != 0; }", Target::of_switches(switches, Machine::Bits32)).said();
+    };
+    const std::string refused = "a.c(1) : error C2373: '_alloca' : redefinition; different type modifiers";
+    for (const char* switches : {"", "/Gd", "/Gz", "/Gr"}) {
+        CB_CHECK_EQ(errors("__cdecl", switches), "");
+        CB_CHECK_EQ(errors("__stdcall", switches), refused);
+        CB_CHECK_EQ(errors("", switches), std::string_view(switches) == "/Gz" || std::string_view(switches) == "/Gr" ? refused : "");
+    }
+});
+
 // Decompiled C does not say what a pointer's function is called with, and has labels at the end of a block: a module rebuilt (/NF) takes both.
 CB_TEST("front_parser.what_only_a_rebuild_takes", [] {
     const std::string pointer = "typedef int code(); char *__cdecl g(char *); code *p; void f(void) { p = g; }";

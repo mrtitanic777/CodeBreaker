@@ -1,4 +1,4 @@
-/* _sys_begin _sys_exit _sys_program _sys_command_line _sys_environment _sys_say _win32_error: the program */
+/* _osver _winver _winmajor _winminor _sys_begin _sys_exit _sys_number _sys_program _sys_command_line _sys_environment _sys_say _win32_error _win32_command_line: the program */
 #include <stdlib.h>
 #include <string.h>
 #include "win32.h"
@@ -6,6 +6,7 @@
 API DWORD SYSTEM GetLastError(void);
 API DWORD SYSTEM GetVersion(void);
 API void SYSTEM ExitProcess(unsigned code);
+API DWORD SYSTEM GetCurrentProcessId(void);
 API char *SYSTEM GetCommandLineA(void);
 API DWORD SYSTEM GetModuleFileNameA(HANDLE module, char *name, DWORD size);
 API char *SYSTEM GetEnvironmentStrings(void);
@@ -18,6 +19,8 @@ int __cdecl _win32_error(void) {
     return error == 0 ? 31 : (int)error;        /* ERROR_GEN_FAILURE */
 }
 
+unsigned int _osver = 0, _winver = 0, _winmajor = 0, _winminor = 0;
+
 void __cdecl _sys_begin(void) {
     const DWORD version = GetVersion();
     _winmajor = version & 0xff;
@@ -27,6 +30,7 @@ void __cdecl _sys_begin(void) {
 }
 
 void __cdecl _sys_exit(int code) { ExitProcess((unsigned)code); }
+int __cdecl _sys_number(void) { return (int)GetCurrentProcessId(); }
 
 static size_t give(char *to, size_t size, const char *from, size_t length) {
     if (length < size) {
@@ -62,10 +66,14 @@ size_t __cdecl _sys_program(char *to, size_t size) {
     return give(to, size, file, strlen(file));
 }
 
-size_t __cdecl _sys_command_line(char *to, size_t size) {
+char *__cdecl _win32_command_line(void) {
     const char *name, *line = GetCommandLineA();
     size_t length;
-    line = line == 0 ? "" : behind_name(line, &name, &length);
+    return line == 0 ? "" : (char *)behind_name(line, &name, &length);
+}
+
+size_t __cdecl _sys_command_line(char *to, size_t size) {
+    const char *line = _win32_command_line();
     return give(to, size, line, strlen(line));
 }
 
@@ -84,6 +92,7 @@ size_t __cdecl _sys_environment(char *to, size_t size) {
     return length;
 }
 
+/* (A program with windows has no error output, as a rule: there nothing is said, as with Microsoft's.) */
 void __cdecl _sys_say(const char *text) {
     DWORD written;
     WriteFile(GetStdHandle((DWORD)-12), text, strlen(text), &written, 0);

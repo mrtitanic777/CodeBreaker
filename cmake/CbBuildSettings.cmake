@@ -36,6 +36,17 @@ if(MINGW)
   endif()
 endif()
 
+# __FILE__, which the programs' error reports name, without the folder this computer keeps the sources in: "kernel/Runtime/src/fs.cpp".
+# (In the flags, as above.)
+foreach(language C CXX)
+  if(MSVC)
+    file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" cb_native_root)
+    string(APPEND CMAKE_${language}_FLAGS " /d1trimfile:\"${cb_native_root}\\\\\"")
+  else()
+    string(APPEND CMAKE_${language}_FLAGS " \"-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=\"")
+  endif()
+endforeach()
+
 # Checked = Release's optimizer with assertions and CB_CHECKED=1.
 if(MSVC)
   set(cb_checked_flags "/O2 /Zi /DCB_CHECKED=1")

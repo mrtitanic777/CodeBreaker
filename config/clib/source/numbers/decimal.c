@@ -49,7 +49,7 @@ void __cdecl _lib_divide(struct decimal *d, int bits) {
 }
 
 int __cdecl _lib_digits(double value, int count, int after_point, char *to, int room, int *length) {
-    struct decimal d;
+    LARGE struct decimal d;
     union parts parts;
     unsigned pieces[4];
     int exponent, i, point, total, have = 0;
@@ -130,7 +130,7 @@ static void whole(const struct decimal *d, unsigned long *high, unsigned long *l
 #define BELOW_52_BITS(high, low) FEWER_THAN(high, low, 45035996UL, 27370496UL)
 
 double __cdecl _lib_nearest(const char *digits, int length, long exponent, int *range) {
-    struct decimal d;
+    LARGE struct decimal d;
     union parts parts;
     unsigned long high, low, bits[2];
     int two = 0, i, at, up;

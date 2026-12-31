@@ -27,6 +27,7 @@ Parser::Parser(Unit& unit, TokenList tokens, CppParts* cpp)
         FunctionType type;
         type.result = unit.types.pointer_to(unit.types.basic(TypeKind::Void));
         type.has_prototype = false;
+        type.convention = Convention::Cdecl;                   // (with /Gz and /Gr too: any other is a redefinition)
         auto* const f = make<FunctionDeclaration>(Position{});
         f->name = unit.arena.name("_alloca");
         f->type = unit.types.function(type);

@@ -2,6 +2,7 @@
 // C is compiled after -- the types, the helpers, the globals as macros at their addresses, the declarations -- and each function
 // written with what the module decides over all of its functions.
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -264,6 +265,38 @@ std::string with_fs_reads(std::string text) {
     return text;
 }
 
+bool takes_no_arguments(std::string_view dll, std::string_view name, std::span<const std::string* const> texts) {
+    const std::string module = text::upper(dll);
+    if (name.empty() || name[0] < 'A' || name[0] > 'Z' || module.starts_with("MSVC") || module.starts_with("CRTDLL") || module.starts_with("MFC")) return false;
+    for (const std::string* text : texts)
+        for (std::size_t at = text->find(name); at != std::string::npos; at = text->find(name, at + 1)) {
+            const auto part_of_a_name = [&](std::size_t i) { return i < text->size() && (std::isalnum(static_cast<unsigned char>((*text)[i])) != 0 || (*text)[i] == '_'); };
+            if ((at > 0 && part_of_a_name(at - 1)) || part_of_a_name(at + name.size())) continue;
+            const std::size_t open = text->find_first_not_of(" \r\n", at + name.size());
+            if (open == std::string::npos || (*text)[open] != '(') continue;
+            const std::size_t first = text->find_first_not_of(" \r\n", open + 1);
+            if (first != std::string::npos && (*text)[first] != ')') return false;
+        }
+    return true;
+}
+
+std::string without_impossible_locals(std::string text) {
+    static constexpr std::string_view kName = "StackY_";
+    static constexpr std::size_t kDigits = 9;   // of its length: 100,000,000 and more
+    for (std::size_t at = text.find(kName); at != std::string::npos; at = text.find(kName, at + 1)) {
+        const std::size_t line = text.rfind('\n', at) + 1, end = text.find('\n', at), first = text.find_last_of(" *", at) + 1;
+        const std::size_t last = text.find_first_not_of("0123456789abcdef", at + kName.size());
+        if (end == std::string::npos || last == std::string::npos || text.compare(line, 2, "  ") != 0 || text.compare(last, 2, " [") != 0) continue;
+        const std::size_t close = text.find_first_not_of("0123456789", last + 2);
+        if (close == std::string::npos || close + 2 != end || text.compare(close, 2, "];") != 0 || close - (last + 2) < kDigits) continue;
+        const std::string name = text.substr(first, last - first);
+        if (text.find(name) != first || text.find(name, last) != std::string::npos) continue;
+        text.erase(line, end + 1 - line);
+        at = line == 0 ? 0 : line - 1;
+    }
+    return text;
+}
+
 // The helpers with_fs_reads names. (`__asm` is every Microsoft compiler's for the x86, and OpenWatcom's.)
 static std::string fs_helpers() {
     std::string out;
@@ -456,12 +489,15 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
             if (imports.contains(n) && !out.contains(n)) used.push_back(n);
     }
     std::vector<std::string> decls;
+    std::vector<const std::string*> texts;
+    for (const std::string& n : order)
+        if (const std::string* text = out.find(n); text != nullptr) texts.push_back(text);
     for (const std::string& n : used) {
         std::optional<std::int64_t> pop;
         if (const auto it = got.numbered.find(n); it != got.numbered.end()) pop = it->second.pop;
         else if (const auto by_c_name = got.renamed.find(n); by_c_name != got.renamed.end()) pop = by_c_name->second;   // (no library knows it by the C name)
         else if (const auto bytes = services.argument_bytes(imports.at(n), n)) pop = *bytes;
-        decls.push_back(std::string("int ") + conventions::name_of(pop && *pop == 0 ? conventions::Convention::Cdecl : conventions::Convention::Stdcall) + " " + n + "();");
+        decls.push_back(std::string("int ") + conventions::name_of(pop && *pop == 0 && !takes_no_arguments(imports.at(n), n, texts) ? conventions::Convention::Cdecl : conventions::Convention::Stdcall) + " " + n + "();");
     }
     for (const std::string& n : order) {   // each function, declared before any use
         const auto it = declared.find(n);
@@ -572,6 +608,10 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         if (const std::string* text = out.find(name); text != nullptr && text->find("unaff_E") != std::string::npos)
             if (std::string without = without_leftover_halves(*text); without != *text) out.insert_or_assign(name, std::move(without));
 
+    for (const std::string& name : order)
+        if (const std::string* text = out.find(name); text != nullptr && text->find("StackY_") != std::string::npos)
+            if (std::string without = without_impossible_locals(*text); without != *text) out.insert_or_assign(name, std::move(without));
+
     bool reads_fs = false;
     for (const std::string& name : order)
         if (const std::string* text = out.find(name); text != nullptr && text->find("unaff_FS_OFFSET + ") != std::string::npos)
@@ -582,10 +622,16 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     if (reads_fs) preamble += fs_helpers();
 
     // Each `__try` the decompiler was shown, in its own words.
+    std::vector<std::string> finals;
     for (const auto& [va, frame] : got.tries) {
         const auto name = got.by_va.find(va);
         if (name == got.by_va.end() || !out.contains(name->second) || out.at(name->second).empty()) continue;
-        if (std::optional<std::string> with = tries::written(out.at(name->second), frame)) out.insert_or_assign(name->second, std::move(*with));
+        if (std::optional<std::string> with = tries::written(out.at(name->second), frame)) {
+            out.insert_or_assign(name->second, std::move(*with));
+            // (the code of its `__finally` is in it now, and no function of its own)
+            for (const Va block : frame.finals)
+                if (const auto part = got.by_va.find(block); part != got.by_va.end()) finals.push_back(part->second);
+        }
         else out.insert_or_assign(name->second, "/* its __try could not be written: the globals from " + std::format("{:x}", frame.markers.front().cell) + " on stand for where it begins and ends */\n" + out.at(name->second));
     }
 
@@ -593,12 +639,24 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     result.preamble = std::move(preamble);
     result.order = order;
     result.by_va = got.by_va;
+    for (const std::string& name : finals) {
+        const bool named = std::ranges::any_of(order, [&](const std::string& n) { return n != name && out.contains(n) && internal::has(out.at(n), name + "("); });
+        const auto head = final_declared.find(name);
+        if (named || head == final_declared.end()) continue;
+        std::erase(result.order, name);
+        std::erase_if(result.by_va, [&](const auto& f) { return f.second == name; });
+        out.erase(name);
+        for (const std::string& line : decls)
+            if (internal::has(line, " " + name + "("))
+                if (const std::size_t at = result.preamble.find(line + "\n"); at != std::string::npos) result.preamble.erase(at, line.size() + 1);
+        final_declared.erase(head);
+    }
     result.imports = used;
     result.in_ecx = std::move(in_ecx);
     result.in_edx = std::move(in_edx);
     if (got.packed.empty())   // (packed trees are none of them kept)
         for (const std::string& n : order)
-            if (const FunctionNotes* f = notes_of(n); f != nullptr && f->l2 != nullptr) result.docs[n] = f->l2;
+            if (const FunctionNotes* f = notes_of(n); f != nullptr && f->l2 != nullptr && out.contains(n)) result.docs[n] = f->l2;
     for (const auto& [n, head] : final_declared)
         if (head.ends_with(")")) result.declarations[n] = head + ";";
     result.texts = std::move(out);

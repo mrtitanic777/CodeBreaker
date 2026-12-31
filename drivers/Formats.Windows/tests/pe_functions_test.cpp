@@ -386,6 +386,57 @@ CB_TEST("formats.pe_functions.a_function_that_reads_the_handlers_before_its_fram
     CB_CHECK(!carve.functions().contains(at + 9));
 });
 
+// Visual C++ 4 puts one instruction of a function before its frame: `cmp [variable], 0 / push ebp / mov ebp, esp / jne` is one function, not one that
+// tests a flag nothing set (SPOOLSS's AddPortEx).
+CB_TEST("formats.pe_functions.a_function_with_an_instruction_before_its_frame_is_one", [] {
+    // `before`, `first`, then push ebp / mov ebp, esp / jne / pop ebp / ret; -> whether the function begins at `first`, and whether at the frame.
+    // `address`: where `first` holds one, 0 for none; the code is put where the loader changes it.
+    const auto begins = [](std::vector<std::uint8_t> before, std::vector<std::uint8_t> first, std::size_t address) {
+        Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+        const pe::Image image = pe::Image::parse(file);
+        const std::uint32_t rva = image.exports().front().rva;
+        const std::size_t at = static_cast<std::size_t>(image.file_offset(rva).value());
+        const std::size_t start = before.size();
+        const std::vector<std::uint64_t> words = image.base_relocs();
+        const auto word = std::ranges::find_if(words, [&](std::uint64_t r) { return r >= rva + start + address; });
+        CB_CHECK(word != words.end());
+        std::vector<std::uint8_t> code = std::move(before);
+        code.insert(code.end(), first.begin(), first.end());
+        const std::size_t frame = code.size();
+        code.insert(code.end(), {0x55, 0x8B, 0xEC, 0x75, 0x00, 0x5D, 0xC3});
+        const std::size_t shift = address != 0 ? static_cast<std::size_t>(*word - rva) - (start + address) : 0;
+        std::ranges::copy(code, file.begin() + static_cast<std::ptrdiff_t>(at + shift));
+        const pf::PeCarve carve = pf::PeCarve::from_image(pe::Image::parse(file));
+        const pf::Va base = static_cast<pf::Va>(image.header().image_base + rva + shift);
+        return std::pair(carve.functions().contains(static_cast<pf::Va>(base + start)), carve.functions().contains(static_cast<pf::Va>(base + frame)));
+    };
+    const std::pair one(true, false), at_the_frame(false, true);
+    CB_CHECK(begins({0x33, 0xC0, 0xC3}, {0x0F, 0xB7, 0x44, 0x24, 0x04}, 0) == one);                                  // xor eax, eax / ret / movzx eax, word [esp+4]
+    CB_CHECK(begins({0x33, 0xC0, 0xC3}, {0x83, 0x3D, 0x00, 0x40, 0x00, 0x10, 0x00}, 2) == one);                      // cmp dword [variable], 0
+    CB_CHECK(begins({0x33, 0xC0, 0xC3}, {0x83, 0x3D, 0x00, 0x40, 0x00, 0x10, 0x00}, 0) == at_the_frame);             // ... and where the loader changes nothing
+    CB_CHECK(begins({0x33, 0xC0, 0xC3}, {0x83, 0x79, 0x04, 0x00}, 0) == one);                                       // cmp dword [ecx+4], 0
+    CB_CHECK(begins({0x33, 0xC0, 0xC3}, {0x8D, 0x49, 0x00}, 0) == at_the_frame);                                    // lea ecx, [ecx]: padding
+    CB_CHECK(begins({0x33, 0xC0}, {0x83, 0x79, 0x04, 0x00}, 0) == at_the_frame);                                    // the code before it goes on into it
+});
+
+// Code made small pushes where a function goes on behind the code of its `__finally`: the place uses the function's frame, and is no function.
+CB_TEST("formats.pe_functions.where_a_function_goes_on_behind_its_finally_is_no_function", [] {
+    const auto begins = [](std::vector<std::uint8_t> there) {   // push there / inc eax / ret / there: ... / ret
+        Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+        const pe::Image image = pe::Image::parse(file);
+        const std::uint32_t rva = image.exports().front().rva;
+        const pf::Va at = static_cast<pf::Va>(image.header().image_base + rva), k = at + 7;
+        std::vector<std::uint8_t> code = {0x68, static_cast<std::uint8_t>(k), static_cast<std::uint8_t>(k >> 8), static_cast<std::uint8_t>(k >> 16), static_cast<std::uint8_t>(k >> 24), 0x40, 0xC3};
+        code.insert(code.end(), there.begin(), there.end());
+        code.push_back(0xC3);
+        std::ranges::copy(code, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(rva).value()));
+        return pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(k);
+    };
+    CB_CHECK(begins({0x8B, 0x44, 0x24, 0x04}));    // mov eax, [esp+4]
+    CB_CHECK(!begins({0x8B, 0x45, 0xE0}));         // mov eax, [ebp-20h]
+    CB_CHECK(!begins({0x83, 0x7D, 0xE4, 0x00}));   // cmp dword [ebp-1Ch], 0
+});
+
 // AVIFIL32 exports identifiers that lie among its code.
 CB_TEST("formats.pe_functions.an_exported_identifier_is_no_function", [] {
     Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));

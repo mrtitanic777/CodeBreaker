@@ -1,0 +1,2479 @@
+I	commdlg.h	windows.h
+I	commctrl.h	windows.h
+I	cpl.h	windows.h
+I	custcntl.h	windows.h
+I	dde.h	windows.h
+I	ddeml.h	windows.h
+I	print.h	windows.h
+I	prsht.h	windows.h
+I	mmsystem.h	windows.h
+I	shellapi.h	windows.h
+I	toolhelp.h	windows.h
+I	ver.h	windows.h
+I	dlgs.h	windows.h
+I	lzexpand.h	windows.h
+I	commctrl.h	prsht.h
+I	drivinit.h	print.h
+I	print.h	prsht.h
+L		windows.h	#ifndef WINVER
+L		windows.h	#define WINVER 0x400
+L		windows.h	#endif
+L		windows.h	#ifndef NULL
+L		windows.h	#define NULL 0
+L		windows.h	#endif
+M	CALLBACK	windows.h		__far __pascal
+M	CDECL	windows.h		__cdecl
+M	FAR	windows.h		__far
+M	FIELDOFFSET	windows.h	(type, field)	((int)&((type __near *)0)->field)
+M	GetBValue	windows.h	(color)	((BYTE)((color) >> 16))
+M	GetGValue	windows.h	(color)	((BYTE)((WORD)(color) >> 8))
+M	GetRValue	windows.h	(color)	((BYTE)(color))
+M	GlobalDiscard	windows.h	(memory)	GlobalReAlloc((memory), 0, GMEM_MOVEABLE)
+M	HIBYTE	windows.h	(w)	((BYTE)((WORD)(w) >> 8))
+M	HIWORD	windows.h	(l)	((WORD)((DWORD)(l) >> 16))
+M	LOBYTE	windows.h	(w)	((BYTE)(w))
+M	LocalDiscard	windows.h	(memory)	LocalReAlloc((memory), 0, LMEM_MOVEABLE)
+M	LockData	windows.h	(unused)	LockSegment((UINT)-1)
+M	LOWORD	windows.h	(l)	((WORD)(DWORD)(l))
+M	MAKEINTATOM	windows.h	(number)	((LPCSTR)MAKELP(0, (number)))
+M	MAKELONG	windows.h	(low, high)	((LONG)((WORD)(low) | (DWORD)(WORD)(high) << 16))
+M	MAKELP	windows.h	(segment, offset)	((void __far *)MAKELONG((offset), (segment)))
+M	MAKELPARAM	windows.h	(low, high)	((LPARAM)MAKELONG(low, high))
+M	MAKELRESULT	windows.h	(low, high)	((LRESULT)MAKELONG(low, high))
+M	MAKEPOINT	windows.h	(l)	(*(POINT __far *)&(l))
+M	NEAR	windows.h		__near
+M	OFFSETOF	windows.h	(address)	LOWORD(address)
+M	PALETTEINDEX	windows.h	(index)	((COLORREF)((WORD)(index) | 0x1000000))
+M	PALETTERGB	windows.h	(red, green, blue)	(RGB(red, green, blue) | 0x2000000)
+M	PASCAL	windows.h		__pascal
+M	RGB	windows.h	(red, green, blue)	((COLORREF)((BYTE)(red) | (WORD)(BYTE)(green) << 8 | (DWORD)(BYTE)(blue) << 16))
+M	SELECTOROF	windows.h	(address)	HIWORD(address)
+M	TF_FORCEDRIVE	windows.h		((BYTE)0x80)
+M	UnlockData	windows.h	(unused)	UnlockSegment((UINT)-1)
+M	UnlockResource	windows.h	(resource)	GlobalUnlock(resource)
+M	VOID	windows.h		void
+M	WC_DIALOG	windows.h		MAKEINTATOM(0x8002)
+M	WINAPI	windows.h		__far __pascal
+M	WINCAPI	windows.h		__far __cdecl
+L		windows.h	#if !defined(NOMINMAX) && !defined(max)
+M	max	windows.h	(a, b)	((a) > (b) ? (a) : (b))
+L		windows.h	#endif
+L		windows.h	#if !defined(NOMINMAX) && !defined(min)
+M	min	windows.h	(a, b)	((a) < (b) ? (a) : (b))
+L		windows.h	#endif
+L		windows.h	#ifdef STRICT
+M	DECLARE_HANDLE	windows.h	(name)	typedef const struct name##__ { int none; } __near *name
+M	DECLARE_HANDLE32	windows.h	(name)	typedef const struct name##__ { int none; } __far *name
+L		windows.h	#else
+M	DECLARE_HANDLE	windows.h	(name)	typedef UINT name
+M	DECLARE_HANDLE32	windows.h	(name)	typedef DWORD name
+L		windows.h	#endif
+L		windows.h	#ifdef RC_INVOKED
+M	MAKEINTRESOURCE	windows.h	(number)	number
+L		windows.h	#else
+M	MAKEINTRESOURCE	windows.h	(number)	((LPCSTR)MAKELP(0, (number)))
+L		windows.h	#endif
+M	EXPENTRY	ddeml.h		WINAPI
+M	DefDriverProc	mmsystem.h		DrvDefDriverProc
+M	DIBINDEX	mmsystem.h	(n)	MAKELONG((n), 0x10FF)
+M	FOURCC_DOS	mmsystem.h		MAKEFOURCC('D', 'O', 'S', ' ')
+M	FOURCC_LIST	mmsystem.h		MAKEFOURCC('L', 'I', 'S', 'T')
+M	FOURCC_MEM	mmsystem.h		MAKEFOURCC('M', 'E', 'M', ' ')
+M	FOURCC_RIFF	mmsystem.h		MAKEFOURCC('R', 'I', 'F', 'F')
+M	MCI_HMS_HOUR	mmsystem.h	(time)	((BYTE)(time))
+M	MCI_HMS_MINUTE	mmsystem.h	(time)	((BYTE)((time) >> 8))
+M	MCI_HMS_SECOND	mmsystem.h	(time)	((BYTE)((time) >> 16))
+M	MCI_MAKE_HMS	mmsystem.h	(hour, minute, second)	((DWORD)((BYTE)(hour) | (WORD)(minute) << 8 | (DWORD)(BYTE)(second) << 16))
+M	MCI_MAKE_MSF	mmsystem.h	(minute, second, frame)	((DWORD)((BYTE)(minute) | (WORD)(second) << 8 | (DWORD)(BYTE)(frame) << 16))
+M	MCI_MAKE_TMSF	mmsystem.h	(track, minute, second, frame)	((DWORD)((BYTE)(track) | (DWORD)(BYTE)(minute) << 8 | (DWORD)(BYTE)(second) << 16 | (DWORD)(BYTE)(frame) << 24))
+M	MCI_MSF_FRAME	mmsystem.h	(time)	((BYTE)((time) >> 16))
+M	MCI_MSF_MINUTE	mmsystem.h	(time)	((BYTE)(time))
+M	MCI_MSF_SECOND	mmsystem.h	(time)	((BYTE)((time) >> 8))
+M	MCI_TMSF_FRAME	mmsystem.h	(time)	((BYTE)((time) >> 24))
+M	MCI_TMSF_MINUTE	mmsystem.h	(time)	((BYTE)((time) >> 8))
+M	MCI_TMSF_SECOND	mmsystem.h	(time)	((BYTE)((time) >> 16))
+M	MCI_TMSF_TRACK	mmsystem.h	(time)	((BYTE)(time))
+M	mmioFOURCC	mmsystem.h	(a, b, c, d)	MAKEFOURCC(a, b, c, d)
+M	PTTYPE	print.h		POINT
+M	VS_FILE_INFO	ver.h		MAKEINTRESOURCE(16)
+M	VS_USER_DEFINED	ver.h		MAKEINTRESOURCE(100)
+M	VS_VERSION_INFO	ver.h		MAKEINTRESOURCE(1)
+M	PropSheet_AddPage	prsht.h	(window, page)	((LRESULT)SendMessage((window), PSM_ADDPAGE, 0, (LPARAM)(page)))
+M	PropSheet_Apply	prsht.h	(window)	((LRESULT)SendMessage((window), PSM_APPLY, 0, 0))
+M	PropSheet_CancelToClose	prsht.h	(window)	((LRESULT)SendMessage((window), PSM_CANCELTOCLOSE, 0, 0))
+M	PropSheet_Changed	prsht.h	(window, page)	((LRESULT)SendMessage((window), PSM_CHANGED, (WPARAM)(page), 0))
+M	PropSheet_GetCurrentPageHwnd	prsht.h	(window)	((HWND)SendMessage((window), PSM_GETCURRENTPAGEHWND, 0, 0))
+M	PropSheet_GetTabControl	prsht.h	(window)	((HWND)SendMessage((window), PSM_GETTABCONTROL, 0, 0))
+M	PropSheet_IsDialogMessage	prsht.h	(window, message)	((BOOL)SendMessage((window), PSM_ISDIALOGMESSAGE, 0, (LPARAM)(message)))
+M	PropSheet_PressButton	prsht.h	(window, button)	((LRESULT)SendMessage((window), PSM_PRESSBUTTON, (WPARAM)(button), 0))
+M	PropSheet_QuerySiblings	prsht.h	(window, w, l)	((LRESULT)SendMessage((window), PSM_QUERYSIBLINGS, (WPARAM)(w), (LPARAM)(l)))
+M	PropSheet_RebootSystem	prsht.h	(window)	((LRESULT)SendMessage((window), PSM_REBOOTSYSTEM, 0, 0))
+M	PropSheet_RemovePage	prsht.h	(window, index, page)	((LRESULT)SendMessage((window), PSM_REMOVEPAGE, (WPARAM)(index), (LPARAM)(page)))
+M	PropSheet_RestartWindows	prsht.h	(window)	((LRESULT)SendMessage((window), PSM_RESTARTWINDOWS, 0, 0))
+M	PropSheet_SetCurSel	prsht.h	(window, page, index)	((LRESULT)SendMessage((window), PSM_SETCURSEL, (WPARAM)(index), (LPARAM)(page)))
+M	PropSheet_SetCurSelByID	prsht.h	(window, id)	((LRESULT)SendMessage((window), PSM_SETCURSELID, 0, (LPARAM)(id)))
+M	PropSheet_SetFinishText	prsht.h	(window, text)	((LRESULT)SendMessage((window), PSM_SETFINISHTEXT, 0, (LPARAM)(text)))
+M	PropSheet_SetTitle	prsht.h	(window, style, text)	((LRESULT)SendMessage((window), PSM_SETTITLE, (WPARAM)(style), (LPARAM)(LPCSTR)(text)))
+M	PropSheet_SetWizButtons	prsht.h	(window, flags)	PostMessage((window), PSM_SETWIZBUTTONS, 0, (LPARAM)(flags))
+M	PropSheet_UnChanged	prsht.h	(window, page)	((LRESULT)SendMessage((window), PSM_UNCHANGED, (WPARAM)(page), 0))
+M	FORWARD_WM_NOTIFY	commctrl.h	(window, id, header, function)	((LRESULT)(function)((window), WM_NOTIFY, (WPARAM)(int)(id), (LPARAM)(NMHDR __far *)(header)))
+M	HANDLE_WM_NOTIFY	commctrl.h	(window, w, l, function)	(function)((window), (int)(w), (NMHDR __far *)(l))
+M	Header_DeleteItem	commctrl.h	(window, index)	((BOOL)SendMessage((window), HDM_DELETEITEM, (WPARAM)(index), 0))
+M	Header_GetItem	commctrl.h	(window, index, item)	((BOOL)SendMessage((window), HDM_GETITEM, (WPARAM)(index), (LPARAM)(HD_ITEM __far *)(item)))
+M	Header_GetItemCount	commctrl.h	(window)	((int)SendMessage((window), HDM_GETITEMCOUNT, 0, 0))
+M	Header_InsertItem	commctrl.h	(window, index, item)	((int)SendMessage((window), HDM_INSERTITEM, (WPARAM)(index), (LPARAM)(const HD_ITEM __far *)(item)))
+M	Header_Layout	commctrl.h	(window, layout)	((BOOL)SendMessage((window), HDM_LAYOUT, 0, (LPARAM)(HD_LAYOUT __far *)(layout)))
+M	Header_SetItem	commctrl.h	(window, index, item)	((BOOL)SendMessage((window), HDM_SETITEM, (WPARAM)(index), (LPARAM)(const HD_ITEM __far *)(item)))
+M	ImageList_AddIcon	commctrl.h	(list, icon)	ImageList_ReplaceIcon(list, -1, icon)
+M	INDEXTOOVERLAYMASK	commctrl.h	(index)	((index) << 8)
+M	INDEXTOSTATEIMAGEMASK	commctrl.h	(index)	((index) << 12)
+M	ListView_Arrange	commctrl.h	(window, how)	((BOOL)SendMessage((window), LVM_ARRANGE, (WPARAM)(how), 0))
+M	ListView_CreateDragImage	commctrl.h	(window, index, corner)	((HIMAGELIST)SendMessage((window), LVM_CREATEDRAGIMAGE, (WPARAM)(index), (LPARAM)(LPPOINT)(corner)))
+M	ListView_DeleteAllItems	commctrl.h	(window)	((BOOL)SendMessage((window), LVM_DELETEALLITEMS, 0, 0))
+M	ListView_DeleteColumn	commctrl.h	(window, column)	((BOOL)SendMessage((window), LVM_DELETECOLUMN, (WPARAM)(column), 0))
+M	ListView_DeleteItem	commctrl.h	(window, index)	((BOOL)SendMessage((window), LVM_DELETEITEM, (WPARAM)(index), 0))
+M	ListView_EditLabel	commctrl.h	(window, index)	((HWND)SendMessage((window), LVM_EDITLABEL, (WPARAM)(index), 0))
+M	ListView_EnsureVisible	commctrl.h	(window, index, partly)	((BOOL)SendMessage((window), LVM_ENSUREVISIBLE, (WPARAM)(index), (LPARAM)MAKELPARAM((partly), 0)))
+M	ListView_FindItem	commctrl.h	(window, start, what)	((int)SendMessage((window), LVM_FINDITEM, (WPARAM)(int)(start), (LPARAM)(const LV_FINDINFO __far *)(what)))
+M	ListView_GetBkColor	commctrl.h	(window)	((COLORREF)SendMessage((window), LVM_GETBKCOLOR, 0, 0))
+M	ListView_GetCallbackMask	commctrl.h	(window)	((BOOL)SendMessage((window), LVM_GETCALLBACKMASK, 0, 0))
+M	ListView_GetColumn	commctrl.h	(window, column, info)	((BOOL)SendMessage((window), LVM_GETCOLUMN, (WPARAM)(column), (LPARAM)(LV_COLUMN __far *)(info)))
+M	ListView_GetColumnWidth	commctrl.h	(window, column)	((int)SendMessage((window), LVM_GETCOLUMNWIDTH, (WPARAM)(column), 0))
+M	ListView_GetCountPerPage	commctrl.h	(window)	((int)SendMessage((window), LVM_GETCOUNTPERPAGE, 0, 0))
+M	ListView_GetEditControl	commctrl.h	(window)	((HWND)SendMessage((window), LVM_GETEDITCONTROL, 0, 0))
+M	ListView_GetImageList	commctrl.h	(window, which)	((HIMAGELIST)SendMessage((window), LVM_GETIMAGELIST, (WPARAM)(which), 0))
+M	ListView_GetISearchString	commctrl.h	(window, text)	((BOOL)SendMessage((window), LVM_GETISEARCHSTRING, 0, (LPARAM)(LPSTR)(text)))
+M	ListView_GetItem	commctrl.h	(window, item)	((BOOL)SendMessage((window), LVM_GETITEM, 0, (LPARAM)(LV_ITEM __far *)(item)))
+M	ListView_GetItemCount	commctrl.h	(window)	((int)SendMessage((window), LVM_GETITEMCOUNT, 0, 0))
+M	ListView_GetItemPosition	commctrl.h	(window, index, point)	((BOOL)SendMessage((window), LVM_GETITEMPOSITION, (WPARAM)(index), (LPARAM)(POINT __far *)(point)))
+M	ListView_GetItemRect	commctrl.h	(window, index, rectangle, which)	((BOOL)SendMessage((window), LVM_GETITEMRECT, (WPARAM)(int)(index), (rectangle) ? (((RECT __far *)(rectangle))->left = (which), (LPARAM)(RECT __far *)(rectangle)) : 0))
+M	ListView_GetItemSpacing	commctrl.h	(window, small_icons)	((DWORD)SendMessage((window), LVM_GETITEMSPACING, (WPARAM)(small_icons), 0))
+M	ListView_GetItemState	commctrl.h	(window, index, mask)	((UINT)SendMessage((window), LVM_GETITEMSTATE, (WPARAM)(index), (LPARAM)(mask)))
+M	ListView_GetItemText	commctrl.h	(window, index, column, text, size)	{ LV_ITEM item_; item_.iSubItem = (column); item_.cchTextMax = (size); item_.pszText = (text); SendMessage((window), LVM_GETITEMTEXT, (WPARAM)(index), (LPARAM)&item_); }
+M	ListView_GetNextItem	commctrl.h	(window, index, flags)	((int)SendMessage((window), LVM_GETNEXTITEM, (WPARAM)(int)(index), (LPARAM)MAKELPARAM((flags), 0)))
+M	ListView_GetOrigin	commctrl.h	(window, point)	((BOOL)SendMessage((window), LVM_GETORIGIN, 0, (LPARAM)(POINT __far *)(point)))
+M	ListView_GetSelectedCount	commctrl.h	(window)	((UINT)SendMessage((window), LVM_GETSELECTEDCOUNT, 0, 0))
+M	ListView_GetStringWidth	commctrl.h	(window, text)	((int)SendMessage((window), LVM_GETSTRINGWIDTH, 0, (LPARAM)(LPCSTR)(text)))
+M	ListView_GetTextBkColor	commctrl.h	(window)	((COLORREF)SendMessage((window), LVM_GETTEXTBKCOLOR, 0, 0))
+M	ListView_GetTextColor	commctrl.h	(window)	((COLORREF)SendMessage((window), LVM_GETTEXTCOLOR, 0, 0))
+M	ListView_GetTopIndex	commctrl.h	(window)	((int)SendMessage((window), LVM_GETTOPINDEX, 0, 0))
+M	ListView_GetViewRect	commctrl.h	(window, rectangle)	((BOOL)SendMessage((window), LVM_GETVIEWRECT, 0, (LPARAM)(RECT __far *)(rectangle)))
+M	ListView_HitTest	commctrl.h	(window, info)	((int)SendMessage((window), LVM_HITTEST, 0, (LPARAM)(LV_HITTESTINFO __far *)(info)))
+M	ListView_InsertColumn	commctrl.h	(window, column, info)	((int)SendMessage((window), LVM_INSERTCOLUMN, (WPARAM)(column), (LPARAM)(const LV_COLUMN __far *)(info)))
+M	ListView_InsertItem	commctrl.h	(window, item)	((int)SendMessage((window), LVM_INSERTITEM, 0, (LPARAM)(const LV_ITEM __far *)(item)))
+M	ListView_RedrawItems	commctrl.h	(window, first, last)	((BOOL)SendMessage((window), LVM_REDRAWITEMS, (WPARAM)(int)(first), (LPARAM)(int)(last)))
+M	ListView_Scroll	commctrl.h	(window, dx, dy)	((BOOL)SendMessage((window), LVM_SCROLL, (WPARAM)(int)(dx), (LPARAM)(int)(dy)))
+M	ListView_SetBkColor	commctrl.h	(window, color)	((BOOL)SendMessage((window), LVM_SETBKCOLOR, 0, (LPARAM)(COLORREF)(color)))
+M	ListView_SetCallbackMask	commctrl.h	(window, mask)	((BOOL)SendMessage((window), LVM_SETCALLBACKMASK, (WPARAM)(mask), 0))
+M	ListView_SetColumn	commctrl.h	(window, column, info)	((BOOL)SendMessage((window), LVM_SETCOLUMN, (WPARAM)(column), (LPARAM)(const LV_COLUMN __far *)(info)))
+M	ListView_SetColumnWidth	commctrl.h	(window, column, width)	((BOOL)SendMessage((window), LVM_SETCOLUMNWIDTH, (WPARAM)(column), (LPARAM)MAKELPARAM((width), 0)))
+M	ListView_SetImageList	commctrl.h	(window, list, which)	((HIMAGELIST)SendMessage((window), LVM_SETIMAGELIST, (WPARAM)(which), (LPARAM)(UINT)(HIMAGELIST)(list)))
+M	ListView_SetItem	commctrl.h	(window, item)	((BOOL)SendMessage((window), LVM_SETITEM, 0, (LPARAM)(const LV_ITEM __far *)(item)))
+M	ListView_SetItemCount	commctrl.h	(window, count)	((LRESULT)SendMessage((window), LVM_SETITEMCOUNT, (WPARAM)(count), 0))
+M	ListView_SetItemPosition	commctrl.h	(window, index, x, y)	((BOOL)SendMessage((window), LVM_SETITEMPOSITION, (WPARAM)(index), (LPARAM)MAKELPARAM((x), (y))))
+M	ListView_SetItemPosition32	commctrl.h	(window, index, across, down)	{ POINT point_; point_.x = (across); point_.y = (down); SendMessage((window), LVM_SETITEMPOSITION32, (WPARAM)(index), (LPARAM)&point_); }
+M	ListView_SetItemState	commctrl.h	(window, index, bits, which)	{ LV_ITEM item_; item_.stateMask = (which); item_.state = (bits); SendMessage((window), LVM_SETITEMSTATE, (WPARAM)(index), (LPARAM)&item_); }
+M	ListView_SetItemText	commctrl.h	(window, index, column, text)	{ LV_ITEM item_; item_.iSubItem = (column); item_.pszText = (text); SendMessage((window), LVM_SETITEMTEXT, (WPARAM)(index), (LPARAM)&item_); }
+M	ListView_SetTextBkColor	commctrl.h	(window, color)	((BOOL)SendMessage((window), LVM_SETTEXTBKCOLOR, 0, (LPARAM)(COLORREF)(color)))
+M	ListView_SetTextColor	commctrl.h	(window, color)	((BOOL)SendMessage((window), LVM_SETTEXTCOLOR, 0, (LPARAM)(COLORREF)(color)))
+M	ListView_SortItems	commctrl.h	(window, function, data)	((BOOL)SendMessage((window), LVM_SORTITEMS, (WPARAM)(data), (LPARAM)(PFNLVCOMPARE)(function)))
+M	ListView_Update	commctrl.h	(window, index)	((BOOL)SendMessage((window), LVM_UPDATE, (WPARAM)(index), 0))
+M	TabCtrl_AdjustRect	commctrl.h	(window, larger, rectangle)	((int)SendMessage((window), TCM_ADJUSTRECT, (WPARAM)(BOOL)(larger), (LPARAM)(RECT __far *)(rectangle)))
+M	TabCtrl_DeleteAllItems	commctrl.h	(window)	((BOOL)SendMessage((window), TCM_DELETEALLITEMS, 0, 0))
+M	TabCtrl_DeleteItem	commctrl.h	(window, index)	((BOOL)SendMessage((window), TCM_DELETEITEM, (WPARAM)(index), 0))
+M	TabCtrl_GetCurFocus	commctrl.h	(window)	((int)SendMessage((window), TCM_GETCURFOCUS, 0, 0))
+M	TabCtrl_GetCurSel	commctrl.h	(window)	((int)SendMessage((window), TCM_GETCURSEL, 0, 0))
+M	TabCtrl_GetImageList	commctrl.h	(window)	((HIMAGELIST)SendMessage((window), TCM_GETIMAGELIST, 0, 0))
+M	TabCtrl_GetItem	commctrl.h	(window, index, item)	((BOOL)SendMessage((window), TCM_GETITEM, (WPARAM)(index), (LPARAM)(TC_ITEM __far *)(item)))
+M	TabCtrl_GetItemCount	commctrl.h	(window)	((int)SendMessage((window), TCM_GETITEMCOUNT, 0, 0))
+M	TabCtrl_GetItemRect	commctrl.h	(window, index, rectangle)	((BOOL)SendMessage((window), TCM_GETITEMRECT, (WPARAM)(index), (LPARAM)(RECT __far *)(rectangle)))
+M	TabCtrl_GetRowCount	commctrl.h	(window)	((int)SendMessage((window), TCM_GETROWCOUNT, 0, 0))
+M	TabCtrl_GetToolTips	commctrl.h	(window)	((HWND)SendMessage((window), TCM_GETTOOLTIPS, 0, 0))
+M	TabCtrl_HitTest	commctrl.h	(window, info)	((int)SendMessage((window), TCM_HITTEST, 0, (LPARAM)(TC_HITTESTINFO __far *)(info)))
+M	TabCtrl_InsertItem	commctrl.h	(window, index, item)	((int)SendMessage((window), TCM_INSERTITEM, (WPARAM)(index), (LPARAM)(const TC_ITEM __far *)(item)))
+M	TabCtrl_RemoveImage	commctrl.h	(window, index)	((void)SendMessage((window), TCM_REMOVEIMAGE, (WPARAM)(index), 0))
+M	TabCtrl_SetCurFocus	commctrl.h	(window, index)	((LRESULT)SendMessage((window), TCM_SETCURFOCUS, (WPARAM)(index), 0))
+M	TabCtrl_SetCurSel	commctrl.h	(window, index)	((int)SendMessage((window), TCM_SETCURSEL, (WPARAM)(index), 0))
+M	TabCtrl_SetImageList	commctrl.h	(window, list)	((HIMAGELIST)SendMessage((window), TCM_SETIMAGELIST, 0, (LPARAM)(UINT)(HIMAGELIST)(list)))
+M	TabCtrl_SetItem	commctrl.h	(window, index, item)	((BOOL)SendMessage((window), TCM_SETITEM, (WPARAM)(index), (LPARAM)(TC_ITEM __far *)(item)))
+M	TabCtrl_SetItemExtra	commctrl.h	(window, size)	((BOOL)SendMessage((window), TCM_SETITEMEXTRA, (WPARAM)(size), 0))
+M	TabCtrl_SetItemSize	commctrl.h	(window, width, height)	((DWORD)SendMessage((window), TCM_SETITEMSIZE, 0, (LPARAM)MAKELPARAM((width), (height))))
+M	TabCtrl_SetPadding	commctrl.h	(window, x, y)	((void)SendMessage((window), TCM_SETPADDING, 0, (LPARAM)MAKELPARAM((x), (y))))
+M	TabCtrl_SetToolTips	commctrl.h	(window, tips)	((void)SendMessage((window), TCM_SETTOOLTIPS, (WPARAM)(tips), 0))
+M	TreeView_CreateDragImage	commctrl.h	(window, item)	((HIMAGELIST)SendMessage((window), TVM_CREATEDRAGIMAGE, 0, (LPARAM)(HTREEITEM)(item)))
+M	TreeView_DeleteAllItems	commctrl.h	(window)	((BOOL)SendMessage((window), TVM_DELETEITEM, 0, (LPARAM)(TVI_ROOT)))
+M	TreeView_DeleteItem	commctrl.h	(window, item)	((BOOL)SendMessage((window), TVM_DELETEITEM, 0, (LPARAM)(HTREEITEM)(item)))
+M	TreeView_EditLabel	commctrl.h	(window, item)	((HWND)SendMessage((window), TVM_EDITLABEL, 0, (LPARAM)(HTREEITEM)(item)))
+M	TreeView_EndEditLabelNow	commctrl.h	(window, cancel)	((BOOL)SendMessage((window), TVM_ENDEDITLABELNOW, (WPARAM)(cancel), 0))
+M	TreeView_EnsureVisible	commctrl.h	(window, item)	((BOOL)SendMessage((window), TVM_ENSUREVISIBLE, 0, (LPARAM)(HTREEITEM)(item)))
+M	TreeView_Expand	commctrl.h	(window, item, how)	((BOOL)SendMessage((window), TVM_EXPAND, (WPARAM)(how), (LPARAM)(HTREEITEM)(item)))
+M	TreeView_GetChild	commctrl.h	(window, item)	TreeView_GetNextItem(window, item, TVGN_CHILD)
+M	TreeView_GetCount	commctrl.h	(window)	((UINT)SendMessage((window), TVM_GETCOUNT, 0, 0))
+M	TreeView_GetDropHilight	commctrl.h	(window)	TreeView_GetNextItem(window, NULL, TVGN_DROPHILITE)
+M	TreeView_GetEditControl	commctrl.h	(window)	((HWND)SendMessage((window), TVM_GETEDITCONTROL, 0, 0))
+M	TreeView_GetFirstVisible	commctrl.h	(window)	TreeView_GetNextItem(window, NULL, TVGN_FIRSTVISIBLE)
+M	TreeView_GetImageList	commctrl.h	(window, which)	((HIMAGELIST)SendMessage((window), TVM_GETIMAGELIST, (WPARAM)(which), 0))
+M	TreeView_GetIndent	commctrl.h	(window)	((UINT)SendMessage((window), TVM_GETINDENT, 0, 0))
+M	TreeView_GetISearchString	commctrl.h	(window, text)	((BOOL)SendMessage((window), TVM_GETISEARCHSTRING, 0, (LPARAM)(LPSTR)(text)))
+M	TreeView_GetItem	commctrl.h	(window, item)	((BOOL)SendMessage((window), TVM_GETITEM, 0, (LPARAM)(TV_ITEM __far *)(item)))
+M	TreeView_GetItemRect	commctrl.h	(window, item, rectangle, text_only)	(*(HTREEITEM __far *)(rectangle) = (item), (BOOL)SendMessage((window), TVM_GETITEMRECT, (WPARAM)(text_only), (LPARAM)(RECT __far *)(rectangle)))
+M	TreeView_GetNextItem	commctrl.h	(window, item, which)	((HTREEITEM)SendMessage((window), TVM_GETNEXTITEM, (WPARAM)(which), (LPARAM)(HTREEITEM)(item)))
+M	TreeView_GetNextSibling	commctrl.h	(window, item)	TreeView_GetNextItem(window, item, TVGN_NEXT)
+M	TreeView_GetNextVisible	commctrl.h	(window, item)	TreeView_GetNextItem(window, item, TVGN_NEXTVISIBLE)
+M	TreeView_GetParent	commctrl.h	(window, item)	TreeView_GetNextItem(window, item, TVGN_PARENT)
+M	TreeView_GetPrevSibling	commctrl.h	(window, item)	TreeView_GetNextItem(window, item, TVGN_PREVIOUS)
+M	TreeView_GetPrevVisible	commctrl.h	(window, item)	TreeView_GetNextItem(window, item, TVGN_PREVIOUSVISIBLE)
+M	TreeView_GetRoot	commctrl.h	(window)	TreeView_GetNextItem(window, NULL, TVGN_ROOT)
+M	TreeView_GetSelection	commctrl.h	(window)	TreeView_GetNextItem(window, NULL, TVGN_CARET)
+M	TreeView_GetVisibleCount	commctrl.h	(window)	((UINT)SendMessage((window), TVM_GETVISIBLECOUNT, 0, 0))
+M	TreeView_HitTest	commctrl.h	(window, info)	((HTREEITEM)SendMessage((window), TVM_HITTEST, 0, (LPARAM)(LPTV_HITTESTINFO)(info)))
+M	TreeView_InsertItem	commctrl.h	(window, info)	((HTREEITEM)SendMessage((window), TVM_INSERTITEM, 0, (LPARAM)(LPTV_INSERTSTRUCT)(info)))
+M	TreeView_Select	commctrl.h	(window, item, how)	((HTREEITEM)SendMessage((window), TVM_SELECTITEM, (WPARAM)(how), (LPARAM)(HTREEITEM)(item)))
+M	TreeView_SelectDropTarget	commctrl.h	(window, item)	TreeView_Select(window, item, TVGN_DROPHILITE)
+M	TreeView_SelectItem	commctrl.h	(window, item)	TreeView_Select(window, item, TVGN_CARET)
+M	TreeView_SelectSetFirstVisible	commctrl.h	(window, item)	TreeView_Select(window, item, TVGN_FIRSTVISIBLE)
+M	TreeView_SetImageList	commctrl.h	(window, list, which)	((HIMAGELIST)SendMessage((window), TVM_SETIMAGELIST, (WPARAM)(which), (LPARAM)(UINT)(HIMAGELIST)(list)))
+M	TreeView_SetIndent	commctrl.h	(window, width)	((BOOL)SendMessage((window), TVM_SETINDENT, (WPARAM)(width), 0))
+M	TreeView_SetItem	commctrl.h	(window, item)	((BOOL)SendMessage((window), TVM_SETITEM, 0, (LPARAM)(const TV_ITEM __far *)(item)))
+M	TreeView_SortChildren	commctrl.h	(window, item, deep)	((BOOL)SendMessage((window), TVM_SORTCHILDREN, (WPARAM)(deep), (LPARAM)(HTREEITEM)(item)))
+M	TreeView_SortChildrenCB	commctrl.h	(window, order, deep)	((BOOL)SendMessage((window), TVM_SORTCHILDRENCB, (WPARAM)(deep), (LPARAM)(LPTV_SORTCB)(order)))
+T	BOOL	windows.h	int
+T	BYTE	windows.h	unsigned char
+T	WORD	windows.h	unsigned short
+T	DWORD	windows.h	unsigned long
+T	WCHAR	windows.h	WORD
+T	UINT	windows.h	unsigned int
+T	LONG	windows.h	signed long
+T	SHORT	windows.h	short
+T	ULONG	windows.h	unsigned long
+T	WPARAM	windows.h	UINT
+T	LPARAM	windows.h	LONG
+T	LRESULT	windows.h	LONG
+T	PSTR	windows.h	char	__near *
+T	NPSTR	windows.h	char	__near *
+T	LPSTR	windows.h	char	__far *
+T	LPCSTR	windows.h	const char	__far *
+T	PBYTE	windows.h	BYTE	__near *
+T	LPBYTE	windows.h	BYTE	__far *
+T	LPCBYTE	windows.h	const BYTE	__far *
+T	PINT	windows.h	int	__near *
+T	LPINT	windows.h	int	__far *
+T	PWORD	windows.h	WORD	__near *
+T	LPWORD	windows.h	WORD	__far *
+T	PLONG	windows.h	long	__near *
+T	LPLONG	windows.h	long	__far *
+T	PDWORD	windows.h	DWORD	__near *
+T	LPDWORD	windows.h	DWORD	__far *
+T	LPVOID	windows.h	void	__far *
+L		windows.h	#ifdef STRICT
+T	HANDLE	windows.h	const void	__near *
+L		windows.h	#else
+T	HANDLE	windows.h	UINT
+L		windows.h	#endif
+T	PHANDLE	windows.h	HANDLE	*
+T	SPHANDLE	windows.h	HANDLE	__near *
+T	LPHANDLE	windows.h	HANDLE	__far *
+T	HGLOBAL	windows.h	HANDLE
+T	HLOCAL	windows.h	HANDLE
+T	GLOBALHANDLE	windows.h	HANDLE
+T	LOCALHANDLE	windows.h	HANDLE
+T	ATOM	windows.h	UINT
+L		windows.h	#ifdef STRICT
+T	FARPROC	windows.h	void	(__far __pascal *	)(void)
+L		windows.h	#else
+T	FARPROC	windows.h	int	(__far __pascal *	)()
+L		windows.h	#endif
+L		windows.h	#ifdef STRICT
+T	NEARPROC	windows.h	void	(__near __pascal *	)(void)
+L		windows.h	#else
+T	NEARPROC	windows.h	int	(__near __pascal *	)()
+L		windows.h	#endif
+H	HSTR	windows.h
+H	HINSTANCE	windows.h
+T	HMODULE	windows.h	HINSTANCE
+T	HKL	windows.h	DWORD
+R	tagOSVERSIONINFO	windows.h	struct	1	DWORD		dwOSVersionInfoSize		DWORD		dwMajorVersion		DWORD		dwMinorVersion		DWORD		dwBuildNumber		DWORD		dwPlatformId		char		szCSDVersion	[128]
+T	OSVERSIONINFO	windows.h	struct tagOSVERSIONINFO
+T	POSVERSIONINFO	windows.h	struct tagOSVERSIONINFO	__near *
+T	LPOSVERSIONINFO	windows.h	struct tagOSVERSIONINFO	__far *
+L		windows.h	#if WINVER < 0x400
+R	tagWINDEBUGINFO	windows.h	struct	1	UINT		flags		DWORD		dwOptions		DWORD		dwFilter		char		achAllocModule	[8]	DWORD		dwAllocBreak		DWORD		dwAllocCount
+L		windows.h	#else
+R	tagWINDEBUGINFO	windows.h	struct	1	UINT		flags		DWORD		dwOptions		DWORD		dwFilter		char		achAllocModule	[8]	DWORD		dwAllocBreak		DWORD		dwAllocCount		WORD		chDefRIP
+L		windows.h	#endif
+T	WINDEBUGINFO	windows.h	struct tagWINDEBUGINFO
+T	CATCHBUF	windows.h	int		[9]
+T	LPCATCHBUF	windows.h	int	__far *
+R	tagSEGINFO	windows.h	struct	1	UINT		offSegment		UINT		cbSegment		UINT		flags		UINT		cbAlloc		HGLOBAL		h		UINT		alignShift		UINT		reserved	[2]
+T	SEGINFO	windows.h	struct tagSEGINFO
+T	LPSEGINFO	windows.h	SEGINFO	__far *
+H	HTASK	windows.h
+T	GNOTIFYPROC	windows.h	BOOL	(__far __pascal *	)(HGLOBAL)	strict
+T	HFILE	windows.h	int
+R	tagOFSTRUCT	windows.h	struct	1	BYTE		cBytes		BYTE		fFixedDisk		UINT		nErrCode		BYTE		reserved	[4]	char		szPathName	[128]
+T	OFSTRUCT	windows.h	struct tagOFSTRUCT
+T	POFSTRUCT	windows.h	OFSTRUCT	*
+T	NPOFSTRUCT	windows.h	OFSTRUCT	__near *
+T	LPOFSTRUCT	windows.h	OFSTRUCT	__far *
+R	tagOFSTRUCTEX	windows.h	struct	1	WORD		nBytes		BYTE		fFixedDisk		UINT		nErrCode		BYTE		reserved	[4]	char		szPathName	[260]
+T	OFSTRUCTEX	windows.h	struct tagOFSTRUCTEX
+T	POFSTRUCTEX	windows.h	OFSTRUCTEX	*
+T	NPOFSTRUCTEX	windows.h	OFSTRUCTEX	__near *
+T	LPOFSTRUCTEX	windows.h	OFSTRUCTEX	__far *
+R	_FILETIME	windows.h	struct	1	DWORD		dwLowDateTime		DWORD		dwHighDateTime
+T	FILETIME	windows.h	struct _FILETIME
+T	PFILETIME	windows.h	struct _FILETIME	__near *
+T	LPFILETIME	windows.h	struct _FILETIME	__far *
+R	_WIN32_FIND_DATA	windows.h	struct	1	DWORD		dwFileAttributes		FILETIME		ftCreationTime		FILETIME		ftLastAccessTime		FILETIME		ftLastWriteTime		DWORD		nFileSizeHigh		DWORD		nFileSizeLow		DWORD		dwReserved0		DWORD		dwReserved1		char		cFileName	[260]	char		cAlternateFileName	[14]
+T	WIN32_FIND_DATA	windows.h	struct _WIN32_FIND_DATA
+T	PWIN32_FIND_DATA	windows.h	struct _WIN32_FIND_DATA	__near *
+T	LPWIN32_FIND_DATA	windows.h	struct _WIN32_FIND_DATA	__far *
+H	HFINDFILE	windows.h	far
+H	HRSRC	windows.h
+T	RSRCHDLRPROC	windows.h	HGLOBAL	(__far __pascal *	)(HGLOBAL, HINSTANCE, HRSRC)	strict
+T	HKEY	windows.h	DWORD
+T	LPHKEY	windows.h	HKEY	__far *
+H	HDC	windows.h
+L		windows.h	#ifdef STRICT
+T	HGDIOBJ	windows.h	const void	__near *
+L		windows.h	#else
+T	HGDIOBJ	windows.h	UINT
+L		windows.h	#endif
+H	HBITMAP	windows.h
+H	HPEN	windows.h
+H	HBRUSH	windows.h
+H	HRGN	windows.h
+H	HPALETTE	windows.h
+H	HFONT	windows.h
+R	tagRECT	windows.h	struct	1	int		left		int		top		int		right		int		bottom
+T	RECT	windows.h	struct tagRECT
+T	PRECT	windows.h	RECT	*
+T	NPRECT	windows.h	RECT	__near *
+T	LPRECT	windows.h	RECT	__far *
+T	LPCRECT	windows.h	const RECT	__far *
+R	tagPOINT	windows.h	struct	1	int		x		int		y
+T	POINT	windows.h	struct tagPOINT
+T	PPOINT	windows.h	POINT	*
+T	NPPOINT	windows.h	POINT	__near *
+T	LPPOINT	windows.h	POINT	__far *
+T	LPCPOINT	windows.h	const POINT	__far *
+R	tagSIZE	windows.h	struct	1	int		cx		int		cy
+T	SIZE	windows.h	struct tagSIZE
+T	PSIZE	windows.h	SIZE	*
+T	NPSIZE	windows.h	SIZE	__near *
+T	LPSIZE	windows.h	SIZE	__far *
+R	tagPOINTS	windows.h	struct	1	SHORT		x		SHORT		y
+T	POINTS	windows.h	struct tagPOINTS
+T	PPOINTS	windows.h	POINTS	*
+T	NPPOINTS	windows.h	POINTS	__near *
+T	LPPOINTS	windows.h	POINTS	__far *
+T	LPCPOINTS	windows.h	const POINTS	__far *
+R	tagPOINTL	windows.h	struct	1	LONG		x		LONG		y
+T	POINTL	windows.h	struct tagPOINTL
+T	PPOINTL	windows.h	POINTL	*
+T	NPPOINTL	windows.h	POINTL	__near *
+T	LPPOINTL	windows.h	POINTL	__far *
+T	LPCPOINTL	windows.h	const POINTL	__far *
+R	tagSIZEL	windows.h	struct	1	LONG		cx		LONG		cy
+T	SIZEL	windows.h	struct tagSIZEL
+T	PSIZEL	windows.h	SIZEL	*
+T	NPSIZEL	windows.h	SIZEL	__near *
+T	LPSIZEL	windows.h	SIZEL	__far *
+T	LPCSIZEL	windows.h	const SIZEL	__far *
+R	tagRECTL	windows.h	struct	1	LONG		left		LONG		top		LONG		right		LONG		bottom
+T	RECTL	windows.h	struct tagRECTL
+T	PRECTL	windows.h	RECTL	*
+T	NPRECTL	windows.h	RECTL	__near *
+T	LPRECTL	windows.h	RECTL	__far *
+T	LPCRECTL	windows.h	const RECTL	__far *
+T	COLORREF	windows.h	DWORD
+T	GOBJENUMPROC	windows.h		(__far __pascal *	)(void __far *, LPARAM)	strict
+R	tagLOGPEN	windows.h	struct	1	UINT		lopnStyle		POINT		lopnWidth		COLORREF		lopnColor
+T	LOGPEN	windows.h	struct tagLOGPEN
+T	PLOGPEN	windows.h	LOGPEN	*
+T	NPLOGPEN	windows.h	LOGPEN	__near *
+T	LPLOGPEN	windows.h	LOGPEN	__far *
+R	tagLOGBRUSH	windows.h	struct	1	UINT		lbStyle		COLORREF		lbColor		int		lbHatch
+T	LOGBRUSH	windows.h	struct tagLOGBRUSH
+T	PLOGBRUSH	windows.h	LOGBRUSH	*
+T	NPLOGBRUSH	windows.h	LOGBRUSH	__near *
+T	LPLOGBRUSH	windows.h	LOGBRUSH	__far *
+T	PATTERN	windows.h	LOGBRUSH
+T	PPATTERN	windows.h	PATTERN	*
+T	NPPATTERN	windows.h	PATTERN	__near *
+T	LPPATTERN	windows.h	PATTERN	__far *
+R	tagPALETTEENTRY	windows.h	struct	1	BYTE		peRed		BYTE		peGreen		BYTE		peBlue		BYTE		peFlags
+T	PALETTEENTRY	windows.h	struct tagPALETTEENTRY
+T	LPPALETTEENTRY	windows.h	PALETTEENTRY	__far *
+R	tagLOGPALETTE	windows.h	struct	1	WORD		palVersion		WORD		palNumEntries		PALETTEENTRY		palPalEntry	[1]
+T	LOGPALETTE	windows.h	struct tagLOGPALETTE
+T	PLOGPALETTE	windows.h	LOGPALETTE	*
+T	NPLOGPALETTE	windows.h	LOGPALETTE	__near *
+T	LPLOGPALETTE	windows.h	LOGPALETTE	__far *
+T	LINEDDAPROC	windows.h	void	(__far __pascal *	)(int, int, LPARAM)	strict
+R	tagDRAWTEXTPARAMS	windows.h	struct	1	DWORD		cbSize		int		iTabLength		int		iLeftMargin		int		iRightMargin		UINT		uiLengthDrawn
+T	DRAWTEXTPARAMS	windows.h	struct tagDRAWTEXTPARAMS
+T	LPDRAWTEXTPARAMS	windows.h	struct tagDRAWTEXTPARAMS	__far *
+T	GRAYSTRINGPROC	windows.h	BOOL	(__far __pascal *	)(HDC, LPARAM, int)	strict
+T	DRAWSTATEPROC	windows.h	BOOL	(__far __pascal *	)(HDC, LPARAM, WPARAM, int, int)	strict
+R	tagLOGFONT	windows.h	struct	1	int		lfHeight		int		lfWidth		int		lfEscapement		int		lfOrientation		int		lfWeight		BYTE		lfItalic		BYTE		lfUnderline		BYTE		lfStrikeOut		BYTE		lfCharSet		BYTE		lfOutPrecision		BYTE		lfClipPrecision		BYTE		lfQuality		BYTE		lfPitchAndFamily		char		lfFaceName	[32]
+T	LOGFONT	windows.h	struct tagLOGFONT
+T	PLOGFONT	windows.h	LOGFONT	*
+T	NPLOGFONT	windows.h	LOGFONT	__near *
+T	LPLOGFONT	windows.h	LOGFONT	__far *
+R	#1	windows.h	struct	1	DWORD		lStructSize		LPSTR		lpOutString		UINT	__far *	lpOrder		int	__far *	lpDx		int	__far *	lpCaretPos		LPSTR		lpClass		UINT	__far *	lpGlyphs		UINT		nGlyphs		int		nMaxFit
+T	GCP_RESULTS	windows.h	struct #1
+T	LPGCP_RESULTS	windows.h	struct #1	__far *
+R	tagPANOSE	windows.h	struct	1	BYTE		bFamilyType		BYTE		bSerifStyle		BYTE		bWeight		BYTE		bProportion		BYTE		bContrast		BYTE		bStrokeVariation		BYTE		bArmStyle		BYTE		bLetterform		BYTE		bMidline		BYTE		bXHeight
+T	PANOSE	windows.h	struct tagPANOSE
+T	LPPANOSE	windows.h	struct tagPANOSE	__far *
+R	tagTEXTMETRIC	windows.h	struct	1	int		tmHeight		int		tmAscent		int		tmDescent		int		tmInternalLeading		int		tmExternalLeading		int		tmAveCharWidth		int		tmMaxCharWidth		int		tmWeight		BYTE		tmItalic		BYTE		tmUnderlined		BYTE		tmStruckOut		BYTE		tmFirstChar		BYTE		tmLastChar		BYTE		tmDefaultChar		BYTE		tmBreakChar		BYTE		tmPitchAndFamily		BYTE		tmCharSet		int		tmOverhang		int		tmDigitizedAspectX		int		tmDigitizedAspectY
+T	TEXTMETRIC	windows.h	struct tagTEXTMETRIC
+T	PTEXTMETRIC	windows.h	TEXTMETRIC	*
+T	NPTEXTMETRIC	windows.h	TEXTMETRIC	__near *
+T	LPTEXTMETRIC	windows.h	TEXTMETRIC	__far *
+R	tagOUTLINETEXTMETRIC	windows.h	struct	1	UINT		otmSize		TEXTMETRIC		otmTextMetrics		BYTE		otmFiller		PANOSE		otmPanoseNumber		UINT		otmfsSelection		UINT		otmfsType		int		otmsCharSlopeRise		int		otmsCharSlopeRun		int		otmItalicAngle		UINT		otmEMSquare		int		otmAscent		int		otmDescent		UINT		otmLineGap		UINT		otmsCapEmHeight		UINT		otmsXHeight		RECT		otmrcFontBox		int		otmMacAscent		int		otmMacDescent		UINT		otmMacLineGap		UINT		otmusMinimumPPEM		POINT		otmptSubscriptSize		POINT		otmptSubscriptOffset		POINT		otmptSuperscriptSize		POINT		otmptSuperscriptOffset		UINT		otmsStrikeoutSize		int		otmsStrikeoutPosition		int		otmsUnderscorePosition		int		otmsUnderscoreSize		PSTR		otmpFamilyName		PSTR		otmpFaceName		PSTR		otmpStyleName		PSTR		otmpFullName
+T	OUTLINETEXTMETRIC	windows.h	struct tagOUTLINETEXTMETRIC
+T	LPOUTLINETEXTMETRIC	windows.h	struct tagOUTLINETEXTMETRIC	__far *
+R	tagNEWTEXTMETRIC	windows.h	struct	1	int		tmHeight		int		tmAscent		int		tmDescent		int		tmInternalLeading		int		tmExternalLeading		int		tmAveCharWidth		int		tmMaxCharWidth		int		tmWeight		BYTE		tmItalic		BYTE		tmUnderlined		BYTE		tmStruckOut		BYTE		tmFirstChar		BYTE		tmLastChar		BYTE		tmDefaultChar		BYTE		tmBreakChar		BYTE		tmPitchAndFamily		BYTE		tmCharSet		int		tmOverhang		int		tmDigitizedAspectX		int		tmDigitizedAspectY		DWORD		ntmFlags		UINT		ntmSizeEM		UINT		ntmCellHeight		UINT		ntmAvgWidth
+T	NEWTEXTMETRIC	windows.h	struct tagNEWTEXTMETRIC
+T	PNEWTEXTMETRIC	windows.h	NEWTEXTMETRIC	*
+T	NPNEWTEXTMETRIC	windows.h	NEWTEXTMETRIC	__near *
+T	LPNEWTEXTMETRIC	windows.h	NEWTEXTMETRIC	__far *
+L		windows.h	#if WINVER < 0x400
+R	tagENUMLOGFONT	windows.h	struct	1	LOGFONT		elfLogFont		char		elfFullName	[64]	char		elfStyle	[32]
+L		windows.h	#else
+R	tagENUMLOGFONT	windows.h	struct	1	LOGFONT		elfLogFont		char		elfFullName	[64]	char		elfStyle	[32]	char		elfScript	[32]
+L		windows.h	#endif
+T	ENUMLOGFONT	windows.h	struct tagENUMLOGFONT
+T	LPENUMLOGFONT	windows.h	struct tagENUMLOGFONT	__far *
+T	OLDFONTENUMPROC	windows.h	int	(__far __pascal *	)(const LOGFONT __far *, const TEXTMETRIC __far *, int, LPARAM)	strict
+T	FONTENUMPROC	windows.h	int	(__far __pascal *	)(const ENUMLOGFONT __far *, const NEWTEXTMETRIC __far *, int, LPARAM)	strict
+R	tagGLYPHMETRICS	windows.h	struct	1	UINT		gmBlackBoxX		UINT		gmBlackBoxY		POINT		gmptGlyphOrigin		int		gmCellIncX		int		gmCellIncY
+T	GLYPHMETRICS	windows.h	struct tagGLYPHMETRICS
+T	LPGLYPHMETRICS	windows.h	struct tagGLYPHMETRICS	__far *
+R	tagFIXED	windows.h	struct	1	UINT		fract		int		value
+T	FIXED	windows.h	struct tagFIXED
+T	LPFIXED	windows.h	struct tagFIXED	__far *
+R	tagMAT2	windows.h	struct	1	FIXED		eM11		FIXED		eM12		FIXED		eM21		FIXED		eM22
+T	MAT2	windows.h	struct tagMAT2
+T	LPMAT2	windows.h	struct tagMAT2	__far *
+R	tagPOINTFX	windows.h	struct	1	FIXED		x		FIXED		y
+T	POINTFX	windows.h	struct tagPOINTFX
+T	LPPOINTFX	windows.h	struct tagPOINTFX	__far *
+R	tagTTPOLYCURVE	windows.h	struct	1	UINT		wType		UINT		cpfx		POINTFX		apfx	[1]
+T	TTPOLYCURVE	windows.h	struct tagTTPOLYCURVE
+T	LPTTPOLYCURVE	windows.h	struct tagTTPOLYCURVE	__far *
+R	tagTTPOLYGONHEADER	windows.h	struct	1	DWORD		cb		DWORD		dwType		POINTFX		pfxStart
+T	TTPOLYGONHEADER	windows.h	struct tagTTPOLYGONHEADER
+T	LPTTPOLYGONHEADER	windows.h	struct tagTTPOLYGONHEADER	__far *
+R	tagABC	windows.h	struct	1	int		abcA		UINT		abcB		int		abcC
+T	ABC	windows.h	struct tagABC
+T	LPABC	windows.h	ABC	__far *
+R	tagKERNINGPAIR	windows.h	struct	1	WORD		wFirst		WORD		wSecond		int		iKernAmount
+T	KERNINGPAIR	windows.h	struct tagKERNINGPAIR
+T	LPKERNINGPAIR	windows.h	struct tagKERNINGPAIR	__far *
+R	tagRASTERIZER_STATUS	windows.h	struct	1	int		nSize		int		wFlags		int		nLanguageID
+T	RASTERIZER_STATUS	windows.h	struct tagRASTERIZER_STATUS
+T	LPRASTERIZER_STATUS	windows.h	RASTERIZER_STATUS	__far *
+R	tagBITMAP	windows.h	struct	1	int		bmType		int		bmWidth		int		bmHeight		int		bmWidthBytes		BYTE		bmPlanes		BYTE		bmBitsPixel		void	__far *	bmBits
+T	BITMAP	windows.h	struct tagBITMAP
+T	PBITMAP	windows.h	BITMAP	*
+T	NPBITMAP	windows.h	BITMAP	__near *
+T	LPBITMAP	windows.h	BITMAP	__far *
+R	tagRGBTRIPLE	windows.h	struct	1	BYTE		rgbtBlue		BYTE		rgbtGreen		BYTE		rgbtRed
+T	RGBTRIPLE	windows.h	struct tagRGBTRIPLE
+T	LPRGBTRIPLE	windows.h	RGBTRIPLE	__far *
+R	tagRGBQUAD	windows.h	struct	1	BYTE		rgbBlue		BYTE		rgbGreen		BYTE		rgbRed		BYTE		rgbReserved
+T	RGBQUAD	windows.h	struct tagRGBQUAD
+T	LPRGBQUAD	windows.h	RGBQUAD	__far *
+R	tagBITMAPCOREHEADER	windows.h	struct	1	DWORD		bcSize		short		bcWidth		short		bcHeight		WORD		bcPlanes		WORD		bcBitCount
+T	BITMAPCOREHEADER	windows.h	struct tagBITMAPCOREHEADER
+T	PBITMAPCOREHEADER	windows.h	BITMAPCOREHEADER	*
+T	LPBITMAPCOREHEADER	windows.h	BITMAPCOREHEADER	__far *
+R	tagBITMAPINFOHEADER	windows.h	struct	1	DWORD		biSize		LONG		biWidth		LONG		biHeight		WORD		biPlanes		WORD		biBitCount		DWORD		biCompression		DWORD		biSizeImage		LONG		biXPelsPerMeter		LONG		biYPelsPerMeter		DWORD		biClrUsed		DWORD		biClrImportant
+T	BITMAPINFOHEADER	windows.h	struct tagBITMAPINFOHEADER
+T	PBITMAPINFOHEADER	windows.h	BITMAPINFOHEADER	*
+T	LPBITMAPINFOHEADER	windows.h	BITMAPINFOHEADER	__far *
+R	tagBITMAPINFO	windows.h	struct	1	BITMAPINFOHEADER		bmiHeader		RGBQUAD		bmiColors	[1]
+T	BITMAPINFO	windows.h	struct tagBITMAPINFO
+T	PBITMAPINFO	windows.h	BITMAPINFO	*
+T	LPBITMAPINFO	windows.h	BITMAPINFO	__far *
+R	tagBITMAPCOREINFO	windows.h	struct	1	BITMAPCOREHEADER		bmciHeader		RGBTRIPLE		bmciColors	[1]
+T	BITMAPCOREINFO	windows.h	struct tagBITMAPCOREINFO
+T	PBITMAPCOREINFO	windows.h	BITMAPCOREINFO	*
+T	LPBITMAPCOREINFO	windows.h	BITMAPCOREINFO	__far *
+R	tagBITMAPFILEHEADER	windows.h	struct	1	UINT		bfType		DWORD		bfSize		UINT		bfReserved1		UINT		bfReserved2		DWORD		bfOffBits
+T	BITMAPFILEHEADER	windows.h	struct tagBITMAPFILEHEADER
+T	PBITMAPFILEHEADER	windows.h	BITMAPFILEHEADER	*
+T	LPBITMAPFILEHEADER	windows.h	BITMAPFILEHEADER	__far *
+H	HMETAFILE	windows.h
+R	tagMETAFILEPICT	windows.h	struct	1	int		mm		int		xExt		int		yExt		HMETAFILE		hMF
+T	METAFILEPICT	windows.h	struct tagMETAFILEPICT
+T	LPMETAFILEPICT	windows.h	METAFILEPICT	__far *
+R	tagMETAHEADER	windows.h	struct	1	UINT		mtType		UINT		mtHeaderSize		UINT		mtVersion		DWORD		mtSize		UINT		mtNoObjects		DWORD		mtMaxRecord		UINT		mtNoParameters
+T	METAHEADER	windows.h	struct tagMETAHEADER
+R	tagHANDLETABLE	windows.h	struct	1	HGDIOBJ		objectHandle	[1]
+T	HANDLETABLE	windows.h	struct tagHANDLETABLE
+T	PHANDLETABLE	windows.h	HANDLETABLE	*
+T	LPHANDLETABLE	windows.h	HANDLETABLE	__far *
+R	tagMETARECORD	windows.h	struct	1	DWORD		rdSize		UINT		rdFunction		UINT		rdParm	[1]
+T	METARECORD	windows.h	struct tagMETARECORD
+T	PMETARECORD	windows.h	METARECORD	*
+T	LPMETARECORD	windows.h	METARECORD	__far *
+T	MFENUMPROC	windows.h	int	(__far __pascal *	)(HDC, HANDLETABLE __far *, METARECORD __far *, int, LPARAM)	strict
+T	ABORTPROC	windows.h	BOOL	(__far __pascal *	)(HDC, int)	strict
+R	#2	windows.h	struct	1	short		cbSize		LPSTR		lpszDocName		LPSTR		lpszOutput		LPSTR		lpszDatatype		DWORD		fwType
+T	DOCINFO	windows.h	struct #2
+T	LPDOCINFO	windows.h	struct #2	__far *
+H	HWND	windows.h
+H	HMENU	windows.h
+H	HICON	windows.h
+T	HCURSOR	windows.h	HICON
+T	LPDEVMODE	windows.h	struct tagDEVMODE	__far *
+R	tagMSG	windows.h	struct	1	HWND		hwnd		UINT		message		WPARAM		wParam		LPARAM		lParam		DWORD		time		POINT		pt
+T	MSG	windows.h	struct tagMSG
+T	PMSG	windows.h	struct tagMSG	*
+T	NPMSG	windows.h	struct tagMSG	__near *
+T	LPMSG	windows.h	struct tagMSG	__far *
+T	WNDPROC	windows.h	LRESULT	(__far __pascal *	)(HWND, UINT, WPARAM, LPARAM)
+R	tagWNDCLASS	windows.h	struct	1	UINT		style		WNDPROC		lpfnWndProc		int		cbClsExtra		int		cbWndExtra		HINSTANCE		hInstance		HICON		hIcon		HCURSOR		hCursor		HBRUSH		hbrBackground		LPCSTR		lpszMenuName		LPCSTR		lpszClassName
+T	WNDCLASS	windows.h	struct tagWNDCLASS
+T	PWNDCLASS	windows.h	WNDCLASS	*
+T	NPWNDCLASS	windows.h	WNDCLASS	__near *
+T	LPWNDCLASS	windows.h	WNDCLASS	__far *
+R	tagCREATESTRUCT	windows.h	struct	1	void	__far *	lpCreateParams		HINSTANCE		hInstance		HMENU		hMenu		HWND		hwndParent		int		cy		int		cx		int		y		int		x		LONG		style		LPCSTR		lpszName		LPCSTR		lpszClass		DWORD		dwExStyle
+T	CREATESTRUCT	windows.h	struct tagCREATESTRUCT
+T	LPCREATESTRUCT	windows.h	struct tagCREATESTRUCT	__far *
+R	tagWINDOWPLACEMENT	windows.h	struct	1	UINT		length		UINT		flags		UINT		showCmd		POINT		ptMinPosition		POINT		ptMaxPosition		RECT		rcNormalPosition
+T	WINDOWPLACEMENT	windows.h	struct tagWINDOWPLACEMENT
+T	PWINDOWPLACEMENT	windows.h	WINDOWPLACEMENT	*
+T	LPWINDOWPLACEMENT	windows.h	WINDOWPLACEMENT	__far *
+H	HDWP	windows.h
+R	tagWINDOWPOS	windows.h	struct	1	HWND		hwnd		HWND		hwndInsertAfter		int		x		int		y		int		cx		int		cy		UINT		flags
+T	WINDOWPOS	windows.h	struct tagWINDOWPOS
+T	LPWINDOWPOS	windows.h	WINDOWPOS	__far *
+R	tagMINMAXINFO	windows.h	struct	1	POINT		ptReserved		POINT		ptMaxSize		POINT		ptMaxPosition		POINT		ptMinTrackSize		POINT		ptMaxTrackSize
+T	MINMAXINFO	windows.h	struct tagMINMAXINFO
+T	WNDENUMPROC	windows.h	BOOL	(__far __pascal *	)(HWND, LPARAM)	strict
+T	PROPENUMPROC	windows.h	BOOL	(__far __pascal *	)(HWND, LPCSTR, HANDLE)	strict
+R	tagPAINTSTRUCT	windows.h	struct	1	HDC		hdc		BOOL		fErase		RECT		rcPaint		BOOL		fRestore		BOOL		fIncUpdate		BYTE		rgbReserved	[16]
+T	PAINTSTRUCT	windows.h	struct tagPAINTSTRUCT
+T	PPAINTSTRUCT	windows.h	PAINTSTRUCT	*
+T	NPPAINTSTRUCT	windows.h	PAINTSTRUCT	__near *
+T	LPPAINTSTRUCT	windows.h	PAINTSTRUCT	__far *
+R	tagNCCALCSIZE_PARAMS	windows.h	struct	1	RECT		rgrc	[3]	WINDOWPOS	__far *	lppos
+T	NCCALCSIZE_PARAMS	windows.h	struct tagNCCALCSIZE_PARAMS
+T	LPNCCALCSIZE_PARAMS	windows.h	NCCALCSIZE_PARAMS	__far *
+R	tagMOUSEHOOKSTRUCT	windows.h	struct	1	POINT		pt		HWND		hwnd		UINT		wHitTestCode		DWORD		dwExtraInfo
+T	MOUSEHOOKSTRUCT	windows.h	struct tagMOUSEHOOKSTRUCT
+T	LPMOUSEHOOKSTRUCT	windows.h	MOUSEHOOKSTRUCT	__far *
+T	TIMERPROC	windows.h	void	(__far __pascal *	)(HWND, UINT, UINT, DWORD)	strict
+H	HACCEL	windows.h
+R	tagMENUITEMTEMPLATEHEADER	windows.h	struct	1	UINT		versionNumber		UINT		offset
+T	MENUITEMTEMPLATEHEADER	windows.h	struct tagMENUITEMTEMPLATEHEADER
+R	tagMENUITEMTEMPLATE	windows.h	struct	1	UINT		mtOption		UINT		mtID		char		mtString	[1]
+T	MENUITEMTEMPLATE	windows.h	struct tagMENUITEMTEMPLATE
+R	tagNEWHEADER	windows.h	struct	1	WORD		Reserved		WORD		ResType		WORD		ResCount
+T	NEWHEADER	windows.h	struct tagNEWHEADER
+T	LPNEWHEADER	windows.h	struct tagNEWHEADER	__far *
+R	tagCURSORSHAPE	windows.h	struct	1	int		xHotSpot		int		yHotSpot		int		cx		int		cy		int		cbWidth		BYTE		Planes		BYTE		BitsPixel
+T	CURSORSHAPE	windows.h	struct tagCURSORSHAPE
+T	LPCURSORSHAPE	windows.h	struct tagCURSORSHAPE	__far *
+R	tagCLIENTCREATESTRUCT	windows.h	struct	1	HMENU		hWindowMenu		UINT		idFirstChild
+T	CLIENTCREATESTRUCT	windows.h	struct tagCLIENTCREATESTRUCT
+T	LPCLIENTCREATESTRUCT	windows.h	CLIENTCREATESTRUCT	__far *
+R	tagMDICREATESTRUCT	windows.h	struct	1	LPCSTR		szClass		LPCSTR		szTitle		HINSTANCE		hOwner		int		x		int		y		int		cx		int		cy		DWORD		style		LPARAM		lParam
+T	MDICREATESTRUCT	windows.h	struct tagMDICREATESTRUCT
+T	LPMDICREATESTRUCT	windows.h	MDICREATESTRUCT	__far *
+T	DLGPROC	windows.h	BOOL	(__far __pascal *	)(HWND, UINT, WPARAM, LPARAM)	strict
+R	tagNMHDR	windows.h	struct	1	HWND		hwndFrom		WORD		_wDummy1		UINT		idFrom		WORD		_wDummy2		UINT		code		WORD		_wDummy3
+T	NMHDR	windows.h	struct tagNMHDR
+T	LPNMHDR	windows.h	NMHDR	__far *
+R	tagDRAWITEMSTRUCT	windows.h	struct	1	UINT		CtlType		UINT		CtlID		UINT		itemID		UINT		itemAction		UINT		itemState		HWND		hwndItem		HDC		hDC		RECT		rcItem		DWORD		itemData
+T	DRAWITEMSTRUCT	windows.h	struct tagDRAWITEMSTRUCT
+T	PDRAWITEMSTRUCT	windows.h	DRAWITEMSTRUCT	__near *
+T	LPDRAWITEMSTRUCT	windows.h	DRAWITEMSTRUCT	__far *
+R	tagMEASUREITEMSTRUCT	windows.h	struct	1	UINT		CtlType		UINT		CtlID		UINT		itemID		UINT		itemWidth		UINT		itemHeight		DWORD		itemData
+T	MEASUREITEMSTRUCT	windows.h	struct tagMEASUREITEMSTRUCT
+T	PMEASUREITEMSTRUCT	windows.h	MEASUREITEMSTRUCT	__near *
+T	LPMEASUREITEMSTRUCT	windows.h	MEASUREITEMSTRUCT	__far *
+R	tagDELETEITEMSTRUCT	windows.h	struct	1	UINT		CtlType		UINT		CtlID		UINT		itemID		HWND		hwndItem		DWORD		itemData
+T	DELETEITEMSTRUCT	windows.h	struct tagDELETEITEMSTRUCT
+T	PDELETEITEMSTRUCT	windows.h	DELETEITEMSTRUCT	__near *
+T	LPDELETEITEMSTRUCT	windows.h	DELETEITEMSTRUCT	__far *
+R	tagCOMPAREITEMSTRUCT	windows.h	struct	1	UINT		CtlType		UINT		CtlID		HWND		hwndItem		UINT		itemID1		DWORD		itemData1		UINT		itemID2		DWORD		itemData2
+T	COMPAREITEMSTRUCT	windows.h	struct tagCOMPAREITEMSTRUCT
+T	PCOMPAREITEMSTRUCT	windows.h	COMPAREITEMSTRUCT	__near *
+T	LPCOMPAREITEMSTRUCT	windows.h	COMPAREITEMSTRUCT	__far *
+T	EDITWORDBREAKPROC	windows.h	int	(__far __pascal *	)(LPSTR lpch, int ichCurrent, int cch, int code)
+H	HHOOK	windows.h	far
+T	HOOKPROC	windows.h	LRESULT	(__far __pascal *	)(int code, WPARAM wParam, LPARAM lParam)	strict
+R	tagCBT_CREATEWND	windows.h	struct	1	LPCREATESTRUCT		lpcs		HWND		hwndInsertAfter
+T	CBT_CREATEWND	windows.h	struct tagCBT_CREATEWND
+T	LPCBT_CREATEWND	windows.h	CBT_CREATEWND	__far *
+R	tagCBTACTIVATESTRUCT	windows.h	struct	1	BOOL		fMouse		HWND		hWndActive
+T	CBTACTIVATESTRUCT	windows.h	struct tagCBTACTIVATESTRUCT
+R	tagHARDWAREHOOKSTRUCT	windows.h	struct	1	HWND		hWnd		UINT		wMessage		WPARAM		wParam		LPARAM		lParam
+T	HARDWAREHOOKSTRUCT	windows.h	struct tagHARDWAREHOOKSTRUCT
+R	tagEVENTMSG	windows.h	struct	1	UINT		message		UINT		paramL		UINT		paramH		DWORD		time
+T	EVENTMSG	windows.h	struct tagEVENTMSG
+T	PEVENTMSG	windows.h	EVENTMSG	*
+T	NPEVENTMSG	windows.h	EVENTMSG	__near *
+T	LPEVENTMSG	windows.h	EVENTMSG	__far *
+R	tagDEBUGHOOKINFO	windows.h	struct	1	HMODULE		hModuleHook		LPARAM		reserved		LPARAM		lParam		WPARAM		wParam		int		code
+T	DEBUGHOOKINFO	windows.h	struct tagDEBUGHOOKINFO
+T	LPDEBUGHOOKINFO	windows.h	DEBUGHOOKINFO	__far *
+R	tagMULTIKEYHELP	windows.h	struct	1	UINT		mkSize		BYTE		mkKeylist		BYTE		szKeyphrase	[1]
+T	MULTIKEYHELP	windows.h	struct tagMULTIKEYHELP
+R	#3	windows.h	struct	1	int		wStructSize		int		x		int		y		int		dx		int		dy		int		wMax		char		rgchMember	[2]
+T	HELPWININFO	windows.h	struct #3
+T	PHELPWININFO	windows.h	HELPWININFO	__near *
+T	LPHELPWININFO	windows.h	HELPWININFO	__far *
+R	tagHELPINFO	windows.h	struct	1	DWORD		cbSize		int		iContextType		int		iCtrlId		HANDLE		hItemHandle		DWORD		dwContextId		POINT		MousePos
+T	HELPINFO	windows.h	struct tagHELPINFO
+T	LPHELPINFO	windows.h	struct tagHELPINFO	__far *
+R	tagDCB	windows.h	struct	1	BYTE		Id		UINT		BaudRate		BYTE		ByteSize		BYTE		Parity		BYTE		StopBits		UINT		RlsTimeout		UINT		CtsTimeout		UINT		DsrTimeout		UINT		fBinary	:1	UINT		fRtsDisable	:1	UINT		fParity	:1	UINT		fOutxCtsFlow	:1	UINT		fOutxDsrFlow	:1	UINT		fDummy	:2	UINT		fDtrDisable	:1	UINT		fOutX	:1	UINT		fInX	:1	UINT		fPeChar	:1	UINT		fNull	:1	UINT		fChEvt	:1	UINT		fDtrflow	:1	UINT		fRtsflow	:1	UINT		fDummy2	:1	char		XonChar		char		XoffChar		UINT		XonLim		UINT		XoffLim		char		PeChar		char		EofChar		char		EvtChar		UINT		TxDelay
+T	DCB	windows.h	struct tagDCB
+T	LPDCB	windows.h	DCB	__far *
+R	tagCOMSTAT	windows.h	struct	1	BYTE		status		UINT		cbInQue		UINT		cbOutQue
+T	COMSTAT	windows.h	struct tagCOMSTAT
+H	HDRVR	windows.h
+T	DRIVERPROC	windows.h	LRESULT	(__far __pascal *	)(DWORD, HDRVR, UINT, LPARAM, LPARAM)
+R	tagDRVCONFIGINFO	windows.h	struct	1	DWORD		dwDCISize		LPCSTR		lpszDCISectionName		LPCSTR		lpszDCIAliasName
+T	DRVCONFIGINFO	windows.h	struct tagDRVCONFIGINFO
+T	PDRVCONFIGINFO	windows.h	DRVCONFIGINFO	__near *
+T	LPDRVCONFIGINFO	windows.h	DRVCONFIGINFO	__far *
+R	tagDRIVERINFOSTRUCT	windows.h	struct	1	UINT		length		HDRVR		hDriver		HINSTANCE		hModule		char		szAliasName	[128]
+T	DRIVERINFOSTRUCT	windows.h	struct tagDRIVERINFOSTRUCT
+T	LPDRIVERINFOSTRUCT	windows.h	DRIVERINFOSTRUCT	__far *
+R	tagIMTMSG	windows.h	struct	1	HWND		hwnd		UINT		message		DWORD		wParam		LPARAM		lParam
+T	IMTMSG	windows.h	struct tagIMTMSG
+T	LPIMTMSG	windows.h	struct tagIMTMSG	__far *
+R	tagIMTBUFFER	windows.h	struct	1	DWORD		dwT1		DWORD		dwT2
+T	IMTBUFFER	windows.h	struct tagIMTBUFFER
+T	LPIMTBUFFER	windows.h	struct tagIMTBUFFER	__far *
+T	IMTDISP	windows.h	BOOL	(__far __pascal *	)(WORD wReason, LPDWORD lpRetVal, LPIMTMSG lpMsg, LPIMTBUFFER lpBuffer)
+R	tagOFN	commdlg.h	struct	1	DWORD		lStructSize		HWND		hwndOwner		HINSTANCE		hInstance		LPCSTR		lpstrFilter		LPSTR		lpstrCustomFilter		DWORD		nMaxCustFilter		DWORD		nFilterIndex		LPSTR		lpstrFile		DWORD		nMaxFile		LPSTR		lpstrFileTitle		DWORD		nMaxFileTitle		LPCSTR		lpstrInitialDir		LPCSTR		lpstrTitle		DWORD		Flags		UINT		nFileOffset		UINT		nFileExtension		LPCSTR		lpstrDefExt		LPARAM		lCustData		UINT	(__far __pascal *	lpfnHook	)(HWND, UINT, WPARAM, LPARAM)	LPCSTR		lpTemplateName
+T	OPENFILENAME	commdlg.h	struct tagOFN
+T	LPOPENFILENAME	commdlg.h	OPENFILENAME	__far *
+R	tagCHOOSECOLOR	commdlg.h	struct	1	DWORD		lStructSize		HWND		hwndOwner		HINSTANCE		hInstance		COLORREF		rgbResult		COLORREF	__far *	lpCustColors		DWORD		Flags		LPARAM		lCustData		UINT	(__far __pascal *	lpfnHook	)(HWND, UINT, WPARAM, LPARAM)	LPCSTR		lpTemplateName
+T	CHOOSECOLOR	commdlg.h	struct tagCHOOSECOLOR
+T	LPCHOOSECOLOR	commdlg.h	CHOOSECOLOR	__far *
+R	tagFINDREPLACE	commdlg.h	struct	1	DWORD		lStructSize		HWND		hwndOwner		HINSTANCE		hInstance		DWORD		Flags		LPSTR		lpstrFindWhat		LPSTR		lpstrReplaceWith		UINT		wFindWhatLen		UINT		wReplaceWithLen		LPARAM		lCustData		UINT	(__far __pascal *	lpfnHook	)(HWND, UINT, WPARAM, LPARAM)	LPCSTR		lpTemplateName
+T	FINDREPLACE	commdlg.h	struct tagFINDREPLACE
+T	LPFINDREPLACE	commdlg.h	FINDREPLACE	__far *
+R	tagCHOOSEFONT	commdlg.h	struct	1	DWORD		lStructSize		HWND		hwndOwner		HDC		hDC		LOGFONT	__far *	lpLogFont		int		iPointSize		DWORD		Flags		COLORREF		rgbColors		LPARAM		lCustData		UINT	(__far __pascal *	lpfnHook	)(HWND, UINT, WPARAM, LPARAM)	LPCSTR		lpTemplateName		HINSTANCE		hInstance		LPSTR		lpszStyle		UINT		nFontType		int		nSizeMin		int		nSizeMax
+T	CHOOSEFONT	commdlg.h	struct tagCHOOSEFONT
+T	LPCHOOSEFONT	commdlg.h	CHOOSEFONT	__far *
+R	tagPD	commdlg.h	struct	1	DWORD		lStructSize		HWND		hwndOwner		HGLOBAL		hDevMode		HGLOBAL		hDevNames		HDC		hDC		DWORD		Flags		UINT		nFromPage		UINT		nToPage		UINT		nMinPage		UINT		nMaxPage		UINT		nCopies		HINSTANCE		hInstance		LPARAM		lCustData		UINT	(__far __pascal *	lpfnPrintHook	)(HWND, UINT, WPARAM, LPARAM)	UINT	(__far __pascal *	lpfnSetupHook	)(HWND, UINT, WPARAM, LPARAM)	LPCSTR		lpPrintTemplateName		LPCSTR		lpSetupTemplateName		HGLOBAL		hPrintTemplate		HGLOBAL		hSetupTemplate
+T	PRINTDLG	commdlg.h	struct tagPD
+T	LPPRINTDLG	commdlg.h	PRINTDLG	__far *
+R	tagDEVNAMES	commdlg.h	struct	1	UINT		wDriverOffset		UINT		wDeviceOffset		UINT		wOutputOffset		UINT		wDefault
+T	DEVNAMES	commdlg.h	struct tagDEVNAMES
+T	LPDEVNAMES	commdlg.h	DEVNAMES	__far *
+T	HIMAGELIST	commctrl.h	struct _IMAGELIST	__near *
+R	_HD_ITEM	commctrl.h	struct		UINT		mask		int		cxy		LPSTR		pszText		HBITMAP		hbm		int		cchTextMax		int		fmt		LPARAM		lParam
+T	HD_ITEM	commctrl.h	struct _HD_ITEM
+R	_HD_LAYOUT	commctrl.h	struct		RECT	__far *	prc		WINDOWPOS	__far *	pwpos
+T	HD_LAYOUT	commctrl.h	struct _HD_LAYOUT
+R	_HD_HITTESTINFO	commctrl.h	struct		POINT		pt		UINT		flags		int		iItem
+T	HD_HITTESTINFO	commctrl.h	struct _HD_HITTESTINFO
+R	_HD_NOTIFY	commctrl.h	struct		NMHDR		hdr		int		iItem		int		iButton		HD_ITEM	__far *	pitem
+T	HD_NOTIFY	commctrl.h	struct _HD_NOTIFY
+R	_TBBUTTON	commctrl.h	struct		int		iBitmap		int		idCommand		BYTE		fsState		BYTE		fsStyle		DWORD		dwData		int		iString
+T	TBBUTTON	commctrl.h	struct _TBBUTTON
+T	PTBBUTTON	commctrl.h	struct _TBBUTTON	__near *
+T	LPTBBUTTON	commctrl.h	struct _TBBUTTON	__far *
+T	LPCTBBUTTON	commctrl.h	const TBBUTTON	__far *
+R	_COLORMAP	commctrl.h	struct		COLORREF		from		COLORREF		to
+T	COLORMAP	commctrl.h	struct _COLORMAP
+T	LPCOLORMAP	commctrl.h	struct _COLORMAP	__far *
+R	#4	commctrl.h	struct		HINSTANCE		hInstOld		UINT		nIDOld		HINSTANCE		hInstNew		UINT		nIDNew		int		nButtons
+T	TBREPLACEBITMAP	commctrl.h	struct #4
+T	LPTBREPLACEBITMAP	commctrl.h	struct #4	*
+R	#5	commctrl.h	struct		UINT		cbSize		UINT		uFlags		HWND		hwnd		UINT		uId		RECT		rect		HINSTANCE		hinst		LPSTR		lpszText
+T	TOOLINFO	commctrl.h	struct #5
+T	PTOOLINFO	commctrl.h	struct #5	__near *
+T	LPTOOLINFO	commctrl.h	struct #5	__far *
+R	_TT_HITTESTINFO	commctrl.h	struct		HWND		hwnd		POINT		pt		TOOLINFO		ti
+T	TTHITTESTINFO	commctrl.h	struct _TT_HITTESTINFO
+T	LPHITTESTINFO	commctrl.h	struct _TT_HITTESTINFO	__far *
+R	#6	commctrl.h	struct		NMHDR		hdr		LPSTR		lpszText		char		szText	[80]	HINSTANCE		hinst		UINT		uFlags
+T	TOOLTIPTEXT	commctrl.h	struct #6
+T	LPTOOLTIPTEXT	commctrl.h	struct #6	__far *
+R	#7	commctrl.h	struct		UINT		uNotification		HWND		hWnd		POINT		ptCursor
+T	DRAGLISTINFO	commctrl.h	struct #7
+T	LPDRAGLISTINFO	commctrl.h	struct #7	__far *
+R	_UDACCEL	commctrl.h	struct		UINT		nSec		UINT		nInc
+T	UDACCEL	commctrl.h	struct _UDACCEL
+T	LPUDACCEL	commctrl.h	struct _UDACCEL	__far *
+R	_NM_UPDOWN	commctrl.h	struct		NMHDR		hdr		int		iPos		int		iDelta
+T	NM_UPDOWN	commctrl.h	struct _NM_UPDOWN
+T	LPNM_UPDOWN	commctrl.h	struct _NM_UPDOWN	__far *
+R	_LV_ITEM	commctrl.h	struct		UINT		mask		int		iItem		int		iSubItem		UINT		state		UINT		stateMask		LPSTR		pszText		int		cchTextMax		int		iImage		LPARAM		lParam
+T	LV_ITEM	commctrl.h	struct _LV_ITEM
+R	_LV_FINDINFO	commctrl.h	struct		UINT		flags		LPCSTR		psz		LPARAM		lParam		POINT		pt		UINT		vkDirection
+T	LV_FINDINFO	commctrl.h	struct _LV_FINDINFO
+R	_LV_HITTESTINFO	commctrl.h	struct		POINT		pt		UINT		flags		int		iItem
+T	LV_HITTESTINFO	commctrl.h	struct _LV_HITTESTINFO
+R	_LV_COLUMN	commctrl.h	struct		UINT		mask		int		fmt		int		cx		LPSTR		pszText		int		cchTextMax		int		iSubItem
+T	LV_COLUMN	commctrl.h	struct _LV_COLUMN
+T	PFNLVCOMPARE	commctrl.h	int	(__far __pascal *	)(LPARAM, LPARAM, LPARAM)
+R	_NM_LISTVIEW	commctrl.h	struct		NMHDR		hdr		int		iItem		int		iSubItem		UINT		uNewState		UINT		uOldState		UINT		uChanged		POINT		ptAction		LPARAM		lParam
+T	NM_LISTVIEW	commctrl.h	struct _NM_LISTVIEW
+T	LPNM_LISTVIEW	commctrl.h	struct _NM_LISTVIEW	__far *
+R	_LV_DISPINFO	commctrl.h	struct		NMHDR		hdr		LV_ITEM		item
+T	LV_DISPINFO	commctrl.h	struct _LV_DISPINFO
+R	_LV_KEYDOWN	commctrl.h	struct		NMHDR		hdr		WORD		wVKey		UINT		flags
+T	LV_KEYDOWN	commctrl.h	struct _LV_KEYDOWN
+T	HTREEITEM	commctrl.h	struct _TREEITEM	__far *
+R	_TV_ITEM	commctrl.h	struct		UINT		mask		HTREEITEM		hItem		UINT		state		UINT		stateMask		LPSTR		pszText		int		cchTextMax		int		iImage		int		iSelectedImage		int		cChildren		LPARAM		lParam
+T	TV_ITEM	commctrl.h	struct _TV_ITEM
+T	LPTV_ITEM	commctrl.h	struct _TV_ITEM	__far *
+R	_TV_INSERTSTRUCT	commctrl.h	struct		HTREEITEM		hParent		HTREEITEM		hInsertAfter		TV_ITEM		item
+T	TV_INSERTSTRUCT	commctrl.h	struct _TV_INSERTSTRUCT
+T	LPTV_INSERTSTRUCT	commctrl.h	struct _TV_INSERTSTRUCT	__far *
+R	_TV_HITTESTINFO	commctrl.h	struct		POINT		pt		UINT		flags		HTREEITEM		hItem
+T	TV_HITTESTINFO	commctrl.h	struct _TV_HITTESTINFO
+T	LPTV_HITTESTINFO	commctrl.h	struct _TV_HITTESTINFO	__far *
+T	PFNTVCOMPARE	commctrl.h	int	(__far __pascal *	)(LPARAM lParam1, LPARAM lParam2, LPARAM lParamSort)
+R	_TV_SORTCB	commctrl.h	struct		HTREEITEM		hParent		PFNTVCOMPARE		lpfnCompare		LPARAM		lParam
+T	TV_SORTCB	commctrl.h	struct _TV_SORTCB
+T	LPTV_SORTCB	commctrl.h	struct _TV_SORTCB	__far *
+R	_NM_TREEVIEW	commctrl.h	struct		NMHDR		hdr		UINT		action		TV_ITEM		itemOld		TV_ITEM		itemNew		POINT		ptDrag
+T	NM_TREEVIEW	commctrl.h	struct _NM_TREEVIEW
+T	LPNM_TREEVIEW	commctrl.h	struct _NM_TREEVIEW	__far *
+R	_TV_DISPINFO	commctrl.h	struct		NMHDR		hdr		TV_ITEM		item
+T	TV_DISPINFO	commctrl.h	struct _TV_DISPINFO
+R	_TV_KEYDOWN	commctrl.h	struct		NMHDR		hdr		WORD		wVKey		UINT		flags
+T	TV_KEYDOWN	commctrl.h	struct _TV_KEYDOWN
+R	_TC_ITEMHEADER	commctrl.h	struct		UINT		mask		UINT		lpReserved1		UINT		lpReserved2		LPSTR		pszText		int		cchTextMax		int		iImage
+T	TC_ITEMHEADER	commctrl.h	struct _TC_ITEMHEADER
+R	_TC_ITEM	commctrl.h	struct		UINT		mask		UINT		lpReserved1		UINT		lpReserved2		LPSTR		pszText		int		cchTextMax		int		iImage		LPARAM		lParam
+T	TC_ITEM	commctrl.h	struct _TC_ITEM
+R	_TC_HITTESTINFO	commctrl.h	struct		POINT		pt		UINT		flags
+T	TC_HITTESTINFO	commctrl.h	struct _TC_HITTESTINFO
+T	LPTC_HITTESTINFO	commctrl.h	struct _TC_HITTESTINFO	__far *
+R	_TC_KEYDOWN	commctrl.h	struct		NMHDR		hdr		WORD		wVKey		UINT		flags
+T	TC_KEYDOWN	commctrl.h	struct _TC_KEYDOWN
+T	APPLET_PROC	cpl.h	LRESULT	(__far __pascal *	)(HWND hwndCpl, UINT msg, LPARAM lParam1, LPARAM lParam2)
+R	tagCPLINFO	cpl.h	struct	1	int		idIcon		int		idName		int		idInfo		LONG		lData
+T	CPLINFO	cpl.h	struct tagCPLINFO
+T	PCPLINFO	cpl.h	struct tagCPLINFO	*
+T	LPCPLINFO	cpl.h	struct tagCPLINFO	__far *
+R	tagNEWCPLINFO	cpl.h	struct	1	DWORD		dwSize		DWORD		dwFlags		DWORD		dwHelpContext		LONG		lData		HICON		hIcon		char		szName	[32]	char		szInfo	[64]	char		szHelpFile	[128]
+T	NEWCPLINFO	cpl.h	struct tagNEWCPLINFO
+T	PNEWCPLINFO	cpl.h	struct tagNEWCPLINFO	*
+T	LPNEWCPLINFO	cpl.h	struct tagNEWCPLINFO	__far *
+R	tagCTLSTYLE	custcntl.h	struct	1	UINT		wX		UINT		wY		UINT		wCx		UINT		wCy		UINT		wId		DWORD		dwStyle		char		szClass	[20]	char		szTitle	[94]
+T	CTLSTYLE	custcntl.h	struct tagCTLSTYLE
+T	PCTLSTYLE	custcntl.h	CTLSTYLE	*
+T	LPCTLSTYLE	custcntl.h	CTLSTYLE	__far *
+R	tagCTLTYPE	custcntl.h	struct	1	UINT		wType		UINT		wWidth		UINT		wHeight		DWORD		dwStyle		char		szDescr	[22]
+T	CTLTYPE	custcntl.h	struct tagCTLTYPE
+R	tagCTLINFO	custcntl.h	struct	1	UINT		wVersion		UINT		wCtlTypes		char		szClass	[20]	char		szTitle	[94]	char		szReserved	[10]	CTLTYPE		Type	[12]
+T	CTLINFO	custcntl.h	struct tagCTLINFO
+T	PCTLINFO	custcntl.h	CTLINFO	*
+T	LPCTLINFO	custcntl.h	CTLINFO	__far *
+L		custcntl.h	#ifdef STRICT
+T	LPFNSTRTOID	custcntl.h	DWORD	(__far __pascal *	)(LPCSTR)
+L		custcntl.h	#else
+T	LPFNSTRTOID	custcntl.h	DWORD	(__far __pascal *	)(LPSTR)
+L		custcntl.h	#endif
+T	LPFNIDTOSTR	custcntl.h	UINT	(__far __pascal *	)(UINT, LPSTR, UINT)
+R	tagDDEACK	dde.h	struct	1	WORD		bAppReturnCode	:8	WORD		reserved	:6	WORD		fBusy	:1	WORD		fAck	:1
+T	DDEACK	dde.h	struct tagDDEACK
+R	tagDDEADVISE	dde.h	struct	1	WORD		reserved	:14	WORD		fDeferUpd	:1	WORD		fAckReq	:1	short		cfFormat
+T	DDEADVISE	dde.h	struct tagDDEADVISE
+R	tagDDEDATA	dde.h	struct	1	WORD		unused	:12	WORD		fResponse	:1	WORD		fRelease	:1	WORD		reserved	:1	WORD		fAckReq	:1	short		cfFormat		BYTE		Value	[1]
+T	DDEDATA	dde.h	struct tagDDEDATA
+R	tagDDEPOKE	dde.h	struct	1	WORD		unused	:13	WORD		fRelease	:1	WORD		fReserved	:2	short		cfFormat		BYTE		Value	[1]
+T	DDEPOKE	dde.h	struct tagDDEPOKE
+R	tagDDELN	dde.h	struct	1	WORD		unused	:13	WORD		fRelease	:1	WORD		fDeferUpd	:1	WORD		fAckReq	:1	short		cfFormat
+T	DDELN	dde.h	struct tagDDELN
+R	tagDDEUP	dde.h	struct	1	WORD		unused	:12	WORD		fAck	:1	WORD		fRelease	:1	WORD		fReserved	:1	WORD		fAckReq	:1	short		cfFormat		BYTE		rgb	[1]
+T	DDEUP	dde.h	struct tagDDEUP
+H	HCONVLIST	ddeml.h	far
+H	HCONV	ddeml.h	far
+H	HSZ	ddeml.h	far
+H	HDDEDATA	ddeml.h	far
+R	tagHSZPAIR	ddeml.h	struct	1	HSZ		hszSvc		HSZ		hszTopic
+T	HSZPAIR	ddeml.h	struct tagHSZPAIR
+T	PHSZPAIR	ddeml.h	HSZPAIR	__far *
+R	tagCONVCONTEXT	ddeml.h	struct	1	UINT		cb		UINT		wFlags		UINT		wCountryID		int		iCodePage		DWORD		dwLangID		DWORD		dwSecurity
+T	CONVCONTEXT	ddeml.h	struct tagCONVCONTEXT
+T	PCONVCONTEXT	ddeml.h	CONVCONTEXT	__far *
+R	tagCONVINFO	ddeml.h	struct	1	DWORD		cb		DWORD		hUser		HCONV		hConvPartner		HSZ		hszSvcPartner		HSZ		hszServiceReq		HSZ		hszTopic		HSZ		hszItem		UINT		wFmt		UINT		wType		UINT		wStatus		UINT		wConvst		UINT		wLastError		HCONVLIST		hConvList		CONVCONTEXT		ConvCtxt		HWND		hwnd		HWND		hwndPartner
+T	CONVINFO	ddeml.h	struct tagCONVINFO
+T	PCONVINFO	ddeml.h	CONVINFO	__far *
+T	FNCALLBACK	ddeml.h	HDDEDATA	__far __pascal	(UINT wType, UINT wFmt, HCONV hConv, HSZ hsz1, HSZ hsz2, HDDEDATA hData, DWORD dwData1, DWORD dwData2)
+T	PFNCALLBACK	ddeml.h	FNCALLBACK	*
+R	tagMONMSGSTRUCT	ddeml.h	struct	1	UINT		cb		HWND		hwndTo		DWORD		dwTime		HANDLE		hTask		UINT		wMsg		WPARAM		wParam		LPARAM		lParam
+T	MONMSGSTRUCT	ddeml.h	struct tagMONMSGSTRUCT
+R	tagMONCBSTRUCT	ddeml.h	struct	1	UINT		cb		WORD		wReserved		DWORD		dwTime		HANDLE		hTask		DWORD		dwRet		UINT		wType		UINT		wFmt		HCONV		hConv		HSZ		hsz1		HSZ		hsz2		HDDEDATA		hData		DWORD		dwData1		DWORD		dwData2
+T	MONCBSTRUCT	ddeml.h	struct tagMONCBSTRUCT
+R	tagMONHSZSTRUCT	ddeml.h	struct	1	UINT		cb		BOOL		fsAction		DWORD		dwTime		HSZ		hsz		HANDLE		hTask		WORD		wReserved		char		str	[1]
+T	MONHSZSTRUCT	ddeml.h	struct tagMONHSZSTRUCT
+R	tagMONERRSTRUCT	ddeml.h	struct	1	UINT		cb		UINT		wLastError		DWORD		dwTime		HANDLE		hTask
+T	MONERRSTRUCT	ddeml.h	struct tagMONERRSTRUCT
+R	tagMONLINKSTRUCT	ddeml.h	struct	1	UINT		cb		DWORD		dwTime		HANDLE		hTask		BOOL		fEstablished		BOOL		fNoData		HSZ		hszSvc		HSZ		hszTopic		HSZ		hszItem		UINT		wFmt		BOOL		fServer		HCONV		hConvServer		HCONV		hConvClient
+T	MONLINKSTRUCT	ddeml.h	struct tagMONLINKSTRUCT
+R	tagMONCONVSTRUCT	ddeml.h	struct	1	UINT		cb		BOOL		fConnect		DWORD		dwTime		HANDLE		hTask		HSZ		hszSvc		HSZ		hszTopic		HCONV		hConvClient		HCONV		hConvServer
+T	MONCONVSTRUCT	ddeml.h	struct tagMONCONVSTRUCT
+T	HPJOB	print.h	HANDLE
+R	tagBANDINFOSTRUCT	print.h	struct	1	BOOL		fGraphics		BOOL		fText		RECT		rcGraphics
+T	BANDINFOSTRUCT	print.h	struct tagBANDINFOSTRUCT
+T	LPBI	print.h	struct tagBANDINFOSTRUCT	__far *
+R	tagDEVMODE	print.h	struct	1	char		dmDeviceName	[32]	UINT		dmSpecVersion		UINT		dmDriverVersion		UINT		dmSize		UINT		dmDriverExtra		DWORD		dmFields		int		dmOrientation		int		dmPaperSize		int		dmPaperLength		int		dmPaperWidth		int		dmScale		int		dmCopies		int		dmDefaultSource		int		dmPrintQuality		int		dmColor		int		dmDuplex		int		dmYResolution		int		dmTTOption		int		dmCollate		char		dmFormName	[32]	WORD		dmLogPixels		DWORD		dmBitsPerPel		DWORD		dmPelsWidth		DWORD		dmPelsHeight		DWORD		dmDisplayFlags		DWORD		dmDisplayFrequency		DWORD		dmICMMethod		DWORD		dmICMIntent		DWORD		dmMediaType		DWORD		dmDitherType		DWORD		dmReserved1		DWORD		dmReserved2
+T	DEVMODE	print.h	struct tagDEVMODE
+T	PDEVMODE	print.h	DEVMODE	*
+T	NPDEVMODE	print.h	DEVMODE	__near *
+T	LPFNDEVMODE	print.h	UINT	(__far __pascal *	)(HWND, HMODULE, LPDEVMODE, LPSTR, LPSTR, LPDEVMODE, LPSTR, UINT)
+T	LPFNDEVCAPS	print.h	DWORD	(__far __pascal *	)(LPSTR, LPSTR, UINT, LPSTR, LPDEVMODE)
+T	HPROPSHEETPAGE	prsht.h	struct _PSP	__far *
+T	LPPROPSHEETPAGE	prsht.h	struct _PROPSHEETPAGE	__far *
+T	LPFNPSPCALLBACK	prsht.h	UINT	(__far __pascal __far *	)(HWND hwnd, UINT uMsg, LPPROPSHEETPAGE ppsp)
+R	#8	prsht.h	union	1	LPCSTR		pszTemplate		const void	__far *	pResource
+R	#9	prsht.h	union	1	HICON		hIcon		LPCSTR		pszIcon
+R	_PROPSHEETPAGE	prsht.h	struct	1	DWORD		dwSize		DWORD		dwFlags		HINSTANCE		hInstance		union #8				union #9				LPCSTR		pszTitle		DLGPROC		pfnDlgProc		LPARAM		lParam		LPFNPSPCALLBACK		pfnCallback		UINT	__far *	pcRefParent
+T	PROPSHEETPAGE	prsht.h	struct _PROPSHEETPAGE
+T	LPCPROPSHEETPAGE	prsht.h	const PROPSHEETPAGE	__far *
+T	PFNPROPSHEETCALLBACK	prsht.h	int	(__far __pascal *	)(HWND, UINT, LPARAM)
+R	#10	prsht.h	union	1	UINT		nStartPage		LPCSTR		pStartPage
+R	#11	prsht.h	union	1	LPCPROPSHEETPAGE		ppsp		HPROPSHEETPAGE	__far *	phpage
+R	_PROPSHEETHEADER	prsht.h	struct	1	DWORD		dwSize		DWORD		dwFlags		HWND		hwndParent		HINSTANCE		hInstance		union #9				LPCSTR		pszCaption		UINT		nPages		union #10				union #11				PFNPROPSHEETCALLBACK		pfnCallback
+T	PROPSHEETHEADER	prsht.h	struct _PROPSHEETHEADER
+T	LPPROPSHEETHEADER	prsht.h	struct _PROPSHEETHEADER	__far *
+T	LPCPROPSHEETHEADER	prsht.h	const PROPSHEETHEADER	__far *
+T	LPFNADDPROPSHEETPAGE	prsht.h	BOOL	(__far __pascal __far *	)(HPROPSHEETPAGE, LPARAM)
+T	LPFNADDPROPSHEETPAGES	prsht.h	BOOL	(__far __pascal __far *	)(LPVOID, LPFNADDPROPSHEETPAGE, LPARAM)
+R	_PSHNOTIFY	prsht.h	struct	1	NMHDR		hdr		LPARAM		lParam
+T	PSHNOTIFY	prsht.h	struct _PSHNOTIFY
+T	LPPSHNOTIFY	prsht.h	struct _PSHNOTIFY	__far *
+T	LPFNEXTDEVICEMODEPROPSHEET	print.h	int	(__far __pascal *	)(HWND hWnd, HINSTANCE hinstDriver, LPCSTR lpszDevice, LPCSTR lpszPort, DWORD dwReserved, LPFNADDPROPSHEETPAGE lpfnAddPage, LPARAM lParam)
+R	tagSCREENPARAMS	print.h	struct	1	int		angle		int		frequency
+T	SCREENPARAMS	print.h	struct tagSCREENPARAMS
+T	VERSION	mmsystem.h	WORD
+R	#13	mmsystem.h	struct	1	BYTE		hour		BYTE		min		BYTE		sec		BYTE		frame		BYTE		fps		BYTE		dummy
+R	#14	mmsystem.h	struct	1	DWORD		songptrpos
+R	#12	mmsystem.h	union	1	DWORD		ms		DWORD		sample		DWORD		cb		struct #13		smpte		struct #14		midi
+R	mmtime_tag	mmsystem.h	struct	1	UINT		wType		union #12		u
+T	MMTIME	mmsystem.h	struct mmtime_tag
+T	PMMTIME	mmsystem.h	MMTIME	*
+T	NPMMTIME	mmsystem.h	MMTIME	__near *
+T	LPMMTIME	mmsystem.h	MMTIME	__far *
+T	DRVCALLBACK	mmsystem.h	void	(__far __pascal	)(HDRVR h, UINT uMessage, DWORD dwUser, DWORD dw1, DWORD dw2)
+T	LPDRVCALLBACK	mmsystem.h	DRVCALLBACK	__far *
+H	HWAVE	mmsystem.h
+H	HWAVEIN	mmsystem.h
+H	HWAVEOUT	mmsystem.h
+T	LPHWAVEIN	mmsystem.h	HWAVEIN	__far *
+T	LPHWAVEOUT	mmsystem.h	HWAVEOUT	__far *
+T	WAVECALLBACK	mmsystem.h	DRVCALLBACK
+T	LPWAVECALLBACK	mmsystem.h	WAVECALLBACK	__far *
+R	wavehdr_tag	mmsystem.h	struct	1	LPSTR		lpData		DWORD		dwBufferLength		DWORD		dwBytesRecorded		DWORD		dwUser		DWORD		dwFlags		DWORD		dwLoops		struct wavehdr_tag	__far *	lpNext		DWORD		reserved
+T	WAVEHDR	mmsystem.h	struct wavehdr_tag
+T	PWAVEHDR	mmsystem.h	WAVEHDR	*
+T	NPWAVEHDR	mmsystem.h	WAVEHDR	__near *
+T	LPWAVEHDR	mmsystem.h	WAVEHDR	__far *
+R	waveoutcaps_tag	mmsystem.h	struct	1	UINT		wMid		UINT		wPid		VERSION		vDriverVersion		char		szPname	[32]	DWORD		dwFormats		UINT		wChannels		DWORD		dwSupport
+T	WAVEOUTCAPS	mmsystem.h	struct waveoutcaps_tag
+T	PWAVEOUTCAPS	mmsystem.h	WAVEOUTCAPS	*
+T	NPWAVEOUTCAPS	mmsystem.h	WAVEOUTCAPS	__near *
+T	LPWAVEOUTCAPS	mmsystem.h	WAVEOUTCAPS	__far *
+R	waveincaps_tag	mmsystem.h	struct	1	UINT		wMid		UINT		wPid		VERSION		vDriverVersion		char		szPname	[32]	DWORD		dwFormats		UINT		wChannels
+T	WAVEINCAPS	mmsystem.h	struct waveincaps_tag
+T	PWAVEINCAPS	mmsystem.h	WAVEINCAPS	*
+T	NPWAVEINCAPS	mmsystem.h	WAVEINCAPS	__near *
+T	LPWAVEINCAPS	mmsystem.h	WAVEINCAPS	__far *
+R	waveformat_tag	mmsystem.h	struct	1	WORD		wFormatTag		WORD		nChannels		DWORD		nSamplesPerSec		DWORD		nAvgBytesPerSec		WORD		nBlockAlign
+T	WAVEFORMAT	mmsystem.h	struct waveformat_tag
+T	PWAVEFORMAT	mmsystem.h	WAVEFORMAT	*
+T	NPWAVEFORMAT	mmsystem.h	WAVEFORMAT	__near *
+T	LPWAVEFORMAT	mmsystem.h	WAVEFORMAT	__far *
+R	pcmwaveformat_tag	mmsystem.h	struct	1	WAVEFORMAT		wf		WORD		wBitsPerSample
+T	PCMWAVEFORMAT	mmsystem.h	struct pcmwaveformat_tag
+T	PPCMWAVEFORMAT	mmsystem.h	PCMWAVEFORMAT	*
+T	NPPCMWAVEFORMAT	mmsystem.h	PCMWAVEFORMAT	__near *
+T	LPPCMWAVEFORMAT	mmsystem.h	PCMWAVEFORMAT	__far *
+H	HMIDI	mmsystem.h
+H	HMIDIIN	mmsystem.h
+H	HMIDIOUT	mmsystem.h
+T	LPHMIDIIN	mmsystem.h	HMIDIIN	__far *
+T	LPHMIDIOUT	mmsystem.h	HMIDIOUT	__far *
+T	MIDICALLBACK	mmsystem.h	DRVCALLBACK
+T	LPMIDICALLBACK	mmsystem.h	MIDICALLBACK	__far *
+T	PATCHARRAY	mmsystem.h	WORD		[128]
+T	LPPATCHARRAY	mmsystem.h	WORD	__far *
+T	KEYARRAY	mmsystem.h	WORD		[128]
+T	LPKEYARRAY	mmsystem.h	WORD	__far *
+R	midioutcaps_tag	mmsystem.h	struct	1	UINT		wMid		UINT		wPid		VERSION		vDriverVersion		char		szPname	[32]	UINT		wTechnology		UINT		wVoices		UINT		wNotes		UINT		wChannelMask		DWORD		dwSupport
+T	MIDIOUTCAPS	mmsystem.h	struct midioutcaps_tag
+T	PMIDIOUTCAPS	mmsystem.h	MIDIOUTCAPS	*
+T	NPMIDIOUTCAPS	mmsystem.h	MIDIOUTCAPS	__near *
+T	LPMIDIOUTCAPS	mmsystem.h	MIDIOUTCAPS	__far *
+R	midiincaps_tag	mmsystem.h	struct	1	UINT		wMid		UINT		wPid		VERSION		vDriverVersion		char		szPname	[32]
+T	MIDIINCAPS	mmsystem.h	struct midiincaps_tag
+T	PMIDIINCAPS	mmsystem.h	MIDIINCAPS	*
+T	NPMIDIINCAPS	mmsystem.h	MIDIINCAPS	__near *
+T	LPMIDIINCAPS	mmsystem.h	MIDIINCAPS	__far *
+R	midihdr_tag	mmsystem.h	struct	1	LPSTR		lpData		DWORD		dwBufferLength		DWORD		dwBytesRecorded		DWORD		dwUser		DWORD		dwFlags		struct midihdr_tag	__far *	lpNext		DWORD		reserved
+T	MIDIHDR	mmsystem.h	struct midihdr_tag
+T	PMIDIHDR	mmsystem.h	MIDIHDR	*
+T	NPMIDIHDR	mmsystem.h	MIDIHDR	__near *
+T	LPMIDIHDR	mmsystem.h	MIDIHDR	__far *
+R	auxcaps_tag	mmsystem.h	struct	1	UINT		wMid		UINT		wPid		VERSION		vDriverVersion		char		szPname	[32]	UINT		wTechnology		DWORD		dwSupport
+T	AUXCAPS	mmsystem.h	struct auxcaps_tag
+T	PAUXCAPS	mmsystem.h	AUXCAPS	*
+T	NPAUXCAPS	mmsystem.h	AUXCAPS	__near *
+T	LPAUXCAPS	mmsystem.h	AUXCAPS	__far *
+T	TIMECALLBACK	mmsystem.h	void	(__far __pascal	)(UINT uTimerID, UINT uMessage, DWORD dwUser, DWORD dw1, DWORD dw2)
+T	LPTIMECALLBACK	mmsystem.h	TIMECALLBACK	__far *
+R	timecaps_tag	mmsystem.h	struct	1	UINT		wPeriodMin		UINT		wPeriodMax
+T	TIMECAPS	mmsystem.h	struct timecaps_tag
+T	PTIMECAPS	mmsystem.h	TIMECAPS	*
+T	NPTIMECAPS	mmsystem.h	TIMECAPS	__near *
+T	LPTIMECAPS	mmsystem.h	TIMECAPS	__far *
+R	joycaps_tag	mmsystem.h	struct	1	UINT		wMid		UINT		wPid		char		szPname	[32]	UINT		wXmin		UINT		wXmax		UINT		wYmin		UINT		wYmax		UINT		wZmin		UINT		wZmax		UINT		wNumButtons		UINT		wPeriodMin		UINT		wPeriodMax
+T	JOYCAPS	mmsystem.h	struct joycaps_tag
+T	PJOYCAPS	mmsystem.h	JOYCAPS	*
+T	NPJOYCAPS	mmsystem.h	JOYCAPS	__near *
+T	LPJOYCAPS	mmsystem.h	JOYCAPS	__far *
+R	joyinfo_tag	mmsystem.h	struct	1	UINT		wXpos		UINT		wYpos		UINT		wZpos		UINT		wButtons
+T	JOYINFO	mmsystem.h	struct joyinfo_tag
+T	PJOYINFO	mmsystem.h	JOYINFO	*
+T	NPJOYINFO	mmsystem.h	JOYINFO	__near *
+T	LPJOYINFO	mmsystem.h	JOYINFO	__far *
+T	FOURCC	mmsystem.h	DWORD
+T	HPSTR	mmsystem.h	char	__huge *
+H	HMMIO	mmsystem.h
+T	MMIOPROC	mmsystem.h	LRESULT	(__far __pascal	)(LPSTR lpmmioinfo, UINT uMessage, LPARAM lParam1, LPARAM lParam2)
+T	LPMMIOPROC	mmsystem.h	MMIOPROC	__far *
+R	_MMIOINFO	mmsystem.h	struct	1	DWORD		dwFlags		FOURCC		fccIOProc		LPMMIOPROC		pIOProc		UINT		wErrorRet		HTASK		htask		LONG		cchBuffer		HPSTR		pchBuffer		HPSTR		pchNext		HPSTR		pchEndRead		HPSTR		pchEndWrite		LONG		lBufOffset		LONG		lDiskOffset		DWORD		adwInfo	[3]	DWORD		dwReserved1		DWORD		dwReserved2		HMMIO		hmmio
+T	MMIOINFO	mmsystem.h	struct _MMIOINFO
+T	PMMIOINFO	mmsystem.h	MMIOINFO	*
+T	NPMMIOINFO	mmsystem.h	MMIOINFO	__near *
+T	LPMMIOINFO	mmsystem.h	MMIOINFO	__far *
+R	_MMCKINFO	mmsystem.h	struct	1	FOURCC		ckid		DWORD		cksize		FOURCC		fccType		DWORD		dwDataOffset		DWORD		dwFlags
+T	MMCKINFO	mmsystem.h	struct _MMCKINFO
+T	PMMCKINFO	mmsystem.h	MMCKINFO	*
+T	NPMMCKINFO	mmsystem.h	MMCKINFO	__near *
+T	LPMMCKINFO	mmsystem.h	MMCKINFO	__far *
+T	YIELDPROC	mmsystem.h	UINT	(__far __pascal *	)(UINT uDeviceID, DWORD dwYieldData)
+R	tagMCI_GENERIC_PARMS	mmsystem.h	struct	1	DWORD		dwCallback
+T	MCI_GENERIC_PARMS	mmsystem.h	struct tagMCI_GENERIC_PARMS
+T	LPMCI_GENERIC_PARMS	mmsystem.h	MCI_GENERIC_PARMS	__far *
+R	tagMCI_OPEN_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		UINT		wDeviceID		UINT		wReserved0		LPCSTR		lpstrDeviceType		LPCSTR		lpstrElementName		LPCSTR		lpstrAlias
+T	MCI_OPEN_PARMS	mmsystem.h	struct tagMCI_OPEN_PARMS
+T	LPMCI_OPEN_PARMS	mmsystem.h	MCI_OPEN_PARMS	__far *
+R	tagMCI_PLAY_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwFrom		DWORD		dwTo
+T	MCI_PLAY_PARMS	mmsystem.h	struct tagMCI_PLAY_PARMS
+T	LPMCI_PLAY_PARMS	mmsystem.h	MCI_PLAY_PARMS	__far *
+R	tagMCI_SEEK_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwTo
+T	MCI_SEEK_PARMS	mmsystem.h	struct tagMCI_SEEK_PARMS
+T	LPMCI_SEEK_PARMS	mmsystem.h	MCI_SEEK_PARMS	__far *
+R	tagMCI_STATUS_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwReturn		DWORD		dwItem		DWORD		dwTrack
+T	MCI_STATUS_PARMS	mmsystem.h	struct tagMCI_STATUS_PARMS
+T	LPMCI_STATUS_PARMS	mmsystem.h	MCI_STATUS_PARMS	__far *
+R	tagMCI_INFO_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		LPSTR		lpstrReturn		DWORD		dwRetSize
+T	MCI_INFO_PARMS	mmsystem.h	struct tagMCI_INFO_PARMS
+T	LPMCI_INFO_PARMS	mmsystem.h	MCI_INFO_PARMS	__far *
+R	tagMCI_GETDEVCAPS_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwReturn		DWORD		dwItem
+T	MCI_GETDEVCAPS_PARMS	mmsystem.h	struct tagMCI_GETDEVCAPS_PARMS
+T	LPMCI_GETDEVCAPS_PARMS	mmsystem.h	MCI_GETDEVCAPS_PARMS	__far *
+R	tagMCI_SYSINFO_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		LPSTR		lpstrReturn		DWORD		dwRetSize		DWORD		dwNumber		UINT		wDeviceType		UINT		wReserved0
+T	MCI_SYSINFO_PARMS	mmsystem.h	struct tagMCI_SYSINFO_PARMS
+T	LPMCI_SYSINFO_PARMS	mmsystem.h	MCI_SYSINFO_PARMS	__far *
+R	tagMCI_SET_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwTimeFormat		DWORD		dwAudio
+T	MCI_SET_PARMS	mmsystem.h	struct tagMCI_SET_PARMS
+T	LPMCI_SET_PARMS	mmsystem.h	MCI_SET_PARMS	__far *
+R	tagMCI_BREAK_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		int		nVirtKey		UINT		wReserved0		HWND		hwndBreak		UINT		wReserved1
+T	MCI_BREAK_PARMS	mmsystem.h	struct tagMCI_BREAK_PARMS
+T	LPMCI_BREAK_PARMS	mmsystem.h	MCI_BREAK_PARMS	__far *
+R	tagMCI_SOUND_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		LPCSTR		lpstrSoundName
+T	MCI_SOUND_PARMS	mmsystem.h	struct tagMCI_SOUND_PARMS
+T	LPMCI_SOUND_PARMS	mmsystem.h	MCI_SOUND_PARMS	__far *
+R	tagMCI_SAVE_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		LPCSTR		lpfilename
+T	MCI_SAVE_PARMS	mmsystem.h	struct tagMCI_SAVE_PARMS
+T	LPMCI_SAVE_PARMS	mmsystem.h	MCI_SAVE_PARMS	__far *
+R	tagMCI_LOAD_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		LPCSTR		lpfilename
+T	MCI_LOAD_PARMS	mmsystem.h	struct tagMCI_LOAD_PARMS
+T	LPMCI_LOAD_PARMS	mmsystem.h	MCI_LOAD_PARMS	__far *
+R	tagMCI_RECORD_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwFrom		DWORD		dwTo
+T	MCI_RECORD_PARMS	mmsystem.h	struct tagMCI_RECORD_PARMS
+T	LPMCI_RECORD_PARMS	mmsystem.h	MCI_RECORD_PARMS	__far *
+R	tagMCI_VD_PLAY_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwFrom		DWORD		dwTo		DWORD		dwSpeed
+T	MCI_VD_PLAY_PARMS	mmsystem.h	struct tagMCI_VD_PLAY_PARMS
+T	LPMCI_VD_PLAY_PARMS	mmsystem.h	MCI_VD_PLAY_PARMS	__far *
+R	tagMCI_VD_STEP_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwFrames
+T	MCI_VD_STEP_PARMS	mmsystem.h	struct tagMCI_VD_STEP_PARMS
+T	LPMCI_VD_STEP_PARMS	mmsystem.h	MCI_VD_STEP_PARMS	__far *
+R	tagMCI_VD_ESCAPE_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		LPCSTR		lpstrCommand
+T	MCI_VD_ESCAPE_PARMS	mmsystem.h	struct tagMCI_VD_ESCAPE_PARMS
+T	LPMCI_VD_ESCAPE_PARMS	mmsystem.h	MCI_VD_ESCAPE_PARMS	__far *
+R	tagMCI_WAVE_OPEN_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		UINT		wDeviceID		UINT		wReserved0		LPCSTR		lpstrDeviceType		LPCSTR		lpstrElementName		LPCSTR		lpstrAlias		DWORD		dwBufferSeconds
+T	MCI_WAVE_OPEN_PARMS	mmsystem.h	struct tagMCI_WAVE_OPEN_PARMS
+T	LPMCI_WAVE_OPEN_PARMS	mmsystem.h	MCI_WAVE_OPEN_PARMS	__far *
+R	tagMCI_WAVE_DELETE_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwFrom		DWORD		dwTo
+T	MCI_WAVE_DELETE_PARMS	mmsystem.h	struct tagMCI_WAVE_DELETE_PARMS
+T	LPMCI_WAVE_DELETE_PARMS	mmsystem.h	MCI_WAVE_DELETE_PARMS	__far *
+R	tagMCI_WAVE_SET_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwTimeFormat		DWORD		dwAudio		UINT		wInput		UINT		wReserved0		UINT		wOutput		UINT		wReserved1		UINT		wFormatTag		UINT		wReserved2		UINT		nChannels		UINT		wReserved3		DWORD		nSamplesPerSec		DWORD		nAvgBytesPerSec		UINT		nBlockAlign		UINT		wReserved4		UINT		wBitsPerSample		UINT		wReserved5
+T	MCI_WAVE_SET_PARMS	mmsystem.h	struct tagMCI_WAVE_SET_PARMS
+T	LPMCI_WAVE_SET_PARMS	mmsystem.h	MCI_WAVE_SET_PARMS	__far *
+R	tagMCI_SEQ_SET_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwTimeFormat		DWORD		dwAudio		DWORD		dwTempo		DWORD		dwPort		DWORD		dwSlave		DWORD		dwMaster		DWORD		dwOffset
+T	MCI_SEQ_SET_PARMS	mmsystem.h	struct tagMCI_SEQ_SET_PARMS
+T	LPMCI_SEQ_SET_PARMS	mmsystem.h	MCI_SEQ_SET_PARMS	__far *
+R	tagMCI_ANIM_OPEN_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		UINT		wDeviceID		UINT		wReserved0		LPCSTR		lpstrDeviceType		LPCSTR		lpstrElementName		LPCSTR		lpstrAlias		DWORD		dwStyle		HWND		hWndParent		UINT		wReserved1
+T	MCI_ANIM_OPEN_PARMS	mmsystem.h	struct tagMCI_ANIM_OPEN_PARMS
+T	LPMCI_ANIM_OPEN_PARMS	mmsystem.h	MCI_ANIM_OPEN_PARMS	__far *
+R	tagMCI_ANIM_PLAY_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwFrom		DWORD		dwTo		DWORD		dwSpeed
+T	MCI_ANIM_PLAY_PARMS	mmsystem.h	struct tagMCI_ANIM_PLAY_PARMS
+T	LPMCI_ANIM_PLAY_PARMS	mmsystem.h	MCI_ANIM_PLAY_PARMS	__far *
+R	tagMCI_ANIM_STEP_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		DWORD		dwFrames
+T	MCI_ANIM_STEP_PARMS	mmsystem.h	struct tagMCI_ANIM_STEP_PARMS
+T	LPMCI_ANIM_STEP_PARMS	mmsystem.h	MCI_ANIM_STEP_PARMS	__far *
+R	tagMCI_ANIM_WINDOW_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		HWND		hWnd		UINT		wReserved1		UINT		nCmdShow		UINT		wReserved2		LPCSTR		lpstrText
+T	MCI_ANIM_WINDOW_PARMS	mmsystem.h	struct tagMCI_ANIM_WINDOW_PARMS
+T	LPMCI_ANIM_WINDOW_PARMS	mmsystem.h	MCI_ANIM_WINDOW_PARMS	__far *
+R	tagMCI_ANIM_RECT_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		RECT		rc
+T	MCI_ANIM_RECT_PARMS	mmsystem.h	struct tagMCI_ANIM_RECT_PARMS
+T	LPMCI_ANIM_RECT_PARMS	mmsystem.h	MCI_ANIM_RECT_PARMS	__far *
+R	tagMCI_ANIM_UPDATE_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		RECT		rc		HDC		hDC
+T	MCI_ANIM_UPDATE_PARMS	mmsystem.h	struct tagMCI_ANIM_UPDATE_PARMS
+T	LPMCI_ANIM_UPDATE_PARMS	mmsystem.h	MCI_ANIM_UPDATE_PARMS	__far *
+R	tagMCI_OVLY_OPEN_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		UINT		wDeviceID		UINT		wReserved0		LPCSTR		lpstrDeviceType		LPCSTR		lpstrElementName		LPCSTR		lpstrAlias		DWORD		dwStyle		HWND		hWndParent		UINT		wReserved1
+T	MCI_OVLY_OPEN_PARMS	mmsystem.h	struct tagMCI_OVLY_OPEN_PARMS
+T	LPMCI_OVLY_OPEN_PARMS	mmsystem.h	MCI_OVLY_OPEN_PARMS	__far *
+R	tagMCI_OVLY_WINDOW_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		HWND		hWnd		UINT		wReserved1		UINT		nCmdShow		UINT		wReserved2		LPCSTR		lpstrText
+T	MCI_OVLY_WINDOW_PARMS	mmsystem.h	struct tagMCI_OVLY_WINDOW_PARMS
+T	LPMCI_OVLY_WINDOW_PARMS	mmsystem.h	MCI_OVLY_WINDOW_PARMS	__far *
+R	tagMCI_OVLY_RECT_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		RECT		rc
+T	MCI_OVLY_RECT_PARMS	mmsystem.h	struct tagMCI_OVLY_RECT_PARMS
+T	LPMCI_OVLY_RECT_PARMS	mmsystem.h	MCI_OVLY_RECT_PARMS	__far *
+R	tagMCI_OVLY_SAVE_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		LPCSTR		lpfilename		RECT		rc
+T	MCI_OVLY_SAVE_PARMS	mmsystem.h	struct tagMCI_OVLY_SAVE_PARMS
+T	LPMCI_OVLY_SAVE_PARMS	mmsystem.h	MCI_OVLY_SAVE_PARMS	__far *
+R	tagMCI_OVLY_LOAD_PARMS	mmsystem.h	struct	1	DWORD		dwCallback		LPCSTR		lpfilename		RECT		rc
+T	MCI_OVLY_LOAD_PARMS	mmsystem.h	struct tagMCI_OVLY_LOAD_PARMS
+T	LPMCI_OVLY_LOAD_PARMS	mmsystem.h	MCI_OVLY_LOAD_PARMS	__far *
+H	HDROP	shellapi.h
+R	tagGLOBALINFO	toolhelp.h	struct	1	DWORD		dwSize		WORD		wcItems		WORD		wcItemsFree		WORD		wcItemsLRU
+T	GLOBALINFO	toolhelp.h	struct tagGLOBALINFO
+R	tagGLOBALENTRY	toolhelp.h	struct	1	DWORD		dwSize		DWORD		dwAddress		DWORD		dwBlockSize		HGLOBAL		hBlock		WORD		wcLock		WORD		wcPageLock		WORD		wFlags		BOOL		wHeapPresent		HGLOBAL		hOwner		WORD		wType		WORD		wData		DWORD		dwNext		DWORD		dwNextAlt
+T	GLOBALENTRY	toolhelp.h	struct tagGLOBALENTRY
+R	tagLOCALINFO	toolhelp.h	struct	1	DWORD		dwSize		WORD		wcItems
+T	LOCALINFO	toolhelp.h	struct tagLOCALINFO
+R	tagLOCALENTRY	toolhelp.h	struct	1	DWORD		dwSize		HLOCAL		hHandle		WORD		wAddress		WORD		wSize		WORD		wFlags		WORD		wcLock		WORD		wType		WORD		hHeap		WORD		wHeapType		WORD		wNext
+T	LOCALENTRY	toolhelp.h	struct tagLOCALENTRY
+T	HLOCAL32	toolhelp.h	HANDLE
+R	tagLOCAL32INFO	toolhelp.h	struct	1	DWORD		dwSize		DWORD		dwMemReserved		DWORD		dwMemCommitted		DWORD		dwTotalFree		DWORD		dwLargestFreeBlock		DWORD		dwcFreeHandles
+T	LOCAL32INFO	toolhelp.h	struct tagLOCAL32INFO
+R	tagLOCAL32ENTRY	toolhelp.h	struct	1	DWORD		dwSize		HLOCAL32		hHandle		DWORD		dwAddress		DWORD		dwSizeBlock		WORD		wFlags		WORD		wType		WORD		hHeap		WORD		wHeapType		DWORD		dwNext		DWORD		dwNextAlt
+T	LOCAL32ENTRY	toolhelp.h	struct tagLOCAL32ENTRY
+R	tagSTACKTRACEENTRY	toolhelp.h	struct	1	DWORD		dwSize		HTASK		hTask		WORD		wSS		WORD		wBP		WORD		wCS		WORD		wIP		HMODULE		hModule		WORD		wSegment		WORD		wFlags
+T	STACKTRACEENTRY	toolhelp.h	struct tagSTACKTRACEENTRY
+R	tagMODULEENTRY	toolhelp.h	struct	1	DWORD		dwSize		char		szModule	[8 + 1 + 1]	HMODULE		hModule		WORD		wcUsage		char		szExePath	[255 + 1]	WORD		wNext
+T	MODULEENTRY	toolhelp.h	struct tagMODULEENTRY
+R	tagTASKENTRY	toolhelp.h	struct	1	DWORD		dwSize		HTASK		hTask		HTASK		hTaskParent		HINSTANCE		hInst		HMODULE		hModule		WORD		wSS		WORD		wSP		WORD		wStackTop		WORD		wStackMinimum		WORD		wStackBottom		WORD		wcEvents		HGLOBAL		hQueue		char		szModule	[8 + 1 + 1]	WORD		wPSPOffset		HANDLE		hNext
+T	TASKENTRY	toolhelp.h	struct tagTASKENTRY
+R	tagCLASSENTRY	toolhelp.h	struct	1	DWORD		dwSize		HMODULE		hInst		char		szClassName	[255 + 1]	WORD		wNext
+T	CLASSENTRY	toolhelp.h	struct tagCLASSENTRY
+R	tagMEMMANINFO	toolhelp.h	struct	1	DWORD		dwSize		DWORD		dwLargestFreeBlock		DWORD		dwMaxPagesAvailable		DWORD		dwMaxPagesLockable		DWORD		dwTotalLinearSpace		DWORD		dwTotalUnlockedPages		DWORD		dwFreePages		DWORD		dwTotalPages		DWORD		dwFreeLinearSpace		DWORD		dwSwapFilePages		WORD		wPageSize
+T	MEMMANINFO	toolhelp.h	struct tagMEMMANINFO
+R	tagSYSHEAPINFO	toolhelp.h	struct	1	DWORD		dwSize		WORD		wUserFreePercent		WORD		wGDIFreePercent		HGLOBAL		hUserSegment		HGLOBAL		hGDISegment		HGLOBAL		hWndSegment		HGLOBAL		hMenuSegment		HGLOBAL		hGDI32Segment
+T	SYSHEAPINFO	toolhelp.h	struct tagSYSHEAPINFO
+R	tagNFYLOADSEG	toolhelp.h	struct	1	DWORD		dwSize		WORD		wSelector		WORD		wSegNum		WORD		wType		WORD		wcInstance		LPCSTR		lpstrModuleName
+T	NFYLOADSEG	toolhelp.h	struct tagNFYLOADSEG
+R	tagNFYSTARTDLL	toolhelp.h	struct	1	DWORD		dwSize		HMODULE		hModule		WORD		wCS		WORD		wIP
+T	NFYSTARTDLL	toolhelp.h	struct tagNFYSTARTDLL
+R	tagNFYRIP	toolhelp.h	struct	1	DWORD		dwSize		WORD		wIP		WORD		wCS		WORD		wSS		WORD		wBP		WORD		wExitCode
+T	NFYRIP	toolhelp.h	struct tagNFYRIP
+R	tagNFYLOGERROR	toolhelp.h	struct	1	DWORD		dwSize		UINT		wErrCode		void	__far *	lpInfo
+T	NFYLOGERROR	toolhelp.h	struct tagNFYLOGERROR
+R	tagNFYLOGPARAMERROR	toolhelp.h	struct	1	DWORD		dwSize		UINT		wErrCode		FARPROC		lpfnErrorAddr		void	__far * __far *	lpBadParam
+T	NFYLOGPARAMERROR	toolhelp.h	struct tagNFYLOGPARAMERROR
+T	LPFNNOTIFYCALLBACK	toolhelp.h	BOOL	(__far __pascal *	)(WORD wID, DWORD dwData)
+R	tagTIMERINFO	toolhelp.h	struct	1	DWORD		dwSize		DWORD		dwmsSinceStart		DWORD		dwmsThisVM
+T	TIMERINFO	toolhelp.h	struct tagTIMERINFO
+R	tagVS_FIXEDFILEINFO	ver.h	struct	1	DWORD		dwSignature		DWORD		dwStrucVersion		DWORD		dwFileVersionMS		DWORD		dwFileVersionLS		DWORD		dwProductVersionMS		DWORD		dwProductVersionLS		DWORD		dwFileFlagsMask		DWORD		dwFileFlags		DWORD		dwFileOS		DWORD		dwFileType		DWORD		dwFileSubtype		DWORD		dwFileDateMS		DWORD		dwFileDateLS
+T	VS_FIXEDFILEINFO	ver.h	struct tagVS_FIXEDFILEINFO
+N	FALSE	windows.h		0
+N	TRUE	windows.h		1
+N	VER_PLATFORM_WIN32s	windows.h		0
+N	WF_80x87	windows.h		1024
+N	HINSTANCE_ERROR	windows.h	HINSTANCE	32
+N	GMEM_LOWER	windows.h		4096
+N	NONZEROLHND	windows.h		2
+N	NONZEROLPTR	windows.h		0
+N	HFILE_ERROR	windows.h	HFILE	-1
+N	INVALID_HFINDFILE	windows.h	HFINDFILE	-1
+N	RT_CURSOR	windows.h	=resource	1
+N	RT_BITMAP	windows.h	=resource	2
+N	RT_ICON	windows.h	=resource	3
+N	RT_MENU	windows.h	=resource	4
+N	RT_DIALOG	windows.h	=resource	5
+N	RT_STRING	windows.h	=resource	6
+N	RT_FONTDIR	windows.h	=resource	7
+N	RT_FONT	windows.h	=resource	8
+N	RT_ACCELERATOR	windows.h	=resource	9
+N	RT_RCDATA	windows.h	=resource	10
+N	RT_GROUP_CURSOR	windows.h	=resource	12
+N	RT_GROUP_ICON	windows.h	=resource	14
+N	RT_PLUGPLAY	windows.h	=resource	19
+N	RT_VXD	windows.h	=resource	20
+L		windows.h	#if WINVER < 0x400
+N	ERROR_SUCCESS	windows.h		0L
+N	ERROR_BADDB	windows.h		1L
+N	ERROR_BADKEY	windows.h		2L
+N	ERROR_CANTOPEN	windows.h		3L
+N	ERROR_CANTREAD	windows.h		4L
+N	ERROR_CANTWRITE	windows.h		5L
+N	ERROR_INSUFFICIENT_MEMORY	windows.h		6L
+N	ERROR_INVALID_PARAMETER	windows.h		7L
+N	ERROR_ACCESS_DENIED	windows.h		8L
+N	HKEY_CLASSES_ROOT	windows.h	HKEY	1
+L		windows.h	#else
+N	HKEY_CLASSES_ROOT	windows.h	HKEY	2147483648
+L		windows.h	#endif
+N	HKEY_CURRENT_USER	windows.h	HKEY	2147483649
+N	HKEY_LOCAL_MACHINE	windows.h	HKEY	2147483650
+N	HKEY_USERS	windows.h	HKEY	2147483651
+N	HKEY_PERFORMANCE_DATA	windows.h	HKEY	2147483652
+N	HKEY_CURRENT_CONFIG	windows.h	HKEY	2147483653
+N	HKEY_DYN_DATA	windows.h	HKEY	2147483654
+N	DCB_DIRTY	windows.h		2
+N	BS_HOLLOW	windows.h		1
+N	HOLLOW_BRUSH	windows.h		5
+N	LF_FACESIZE	windows.h		32
+N	FW_ULTRALIGHT	windows.h		200
+N	FW_REGULAR	windows.h		400
+N	FW_DEMIBOLD	windows.h		600
+N	FW_ULTRABOLD	windows.h		800
+N	FW_BLACK	windows.h		900
+N	ASPECT_FILTERING	windows.h		1L
+N	NTM_REGULAR	windows.h		64L
+N	NTM_BOLD	windows.h		32L
+N	NTM_ITALIC	windows.h		1L
+N	DEVICE_FONTTYPE	windows.h		2
+N	BI_RGB	windows.h		0L
+N	BI_RLE8	windows.h		1L
+N	BI_RLE4	windows.h		2L
+N	BI_BITFIELDS	windows.h		3L
+N	CBM_INIT	windows.h		4L
+N	BLACKNESS	windows.h		66L
+N	SP_ERROR	windows.h		-1
+N	SP_APPABORT	windows.h		-2
+N	SP_USERABORT	windows.h		-3
+N	SP_OUTOFDISK	windows.h		-4
+N	SP_OUTOFMEMORY	windows.h		-5
+N	QUERYDIBSUPPORT	windows.h		3073
+N	QDI_SETDIBITS	windows.h		1
+N	QDI_GETDIBITS	windows.h		2
+N	QDI_DIBTOSCREEN	windows.h		4
+N	QDI_STRETCHDIB	windows.h		8
+N	DISP_CHANGE_FAILED	windows.h		-1
+N	DISP_CHANGE_BADMODE	windows.h		-2
+N	DISP_CHANGE_NOTUPDATED	windows.h		-3
+N	DISP_CHANGE_BADFLAGS	windows.h		-4
+N	HWND_BROADCAST	windows.h	HWND	-1
+N	WH_MSGFILTER	windows.h		-1
+N	PWR_FAIL	windows.h		-1
+N	GCL_MENUNAME	windows.h		-8
+N	GCW_HBRBACKGROUND	windows.h		-10
+N	GCW_HCURSOR	windows.h		-12
+N	GCW_HICON	windows.h		-14
+N	GCW_HMODULE	windows.h		-16
+N	GCW_CBWNDEXTRA	windows.h		-18
+N	GCW_CBCLSEXTRA	windows.h		-20
+N	GCL_WNDPROC	windows.h		-24
+N	GCW_STYLE	windows.h		-26
+N	GCW_ATOM	windows.h		-32
+N	WS_OVERLAPPED	windows.h		0L
+N	WS_CHILDWINDOW	windows.h		1073741824
+N	WS_EX_DLGMODALFRAME	windows.h		1L
+N	WS_EX_NOPARENTNOTIFY	windows.h		4L
+N	WS_EX_TOPMOST	windows.h		8L
+N	WS_EX_ACCEPTFILES	windows.h		16L
+N	WS_EX_TRANSPARENT	windows.h		32L
+N	WS_TILED	windows.h		0L
+N	WS_ICONIC	windows.h		536870912
+N	WS_SIZEBOX	windows.h		262144
+N	WS_TILEDWINDOW	windows.h		13565952
+N	HWND_DESKTOP	windows.h	HWND	0
+N	SW_OTHERZOOM	windows.h		2
+N	SW_OTHERUNZOOM	windows.h		4
+N	GWL_WNDPROC	windows.h		-4
+N	GWW_HINSTANCE	windows.h		-6
+N	GWW_HWNDPARENT	windows.h		-8
+N	GWW_ID	windows.h		-12
+N	GWL_STYLE	windows.h		-16
+N	GWL_EXSTYLE	windows.h		-20
+N	CW_USEDEFAULT	windows.h	int	32768
+N	SWP_DRAWFRAME	windows.h		32
+N	SWP_NOREPOSITION	windows.h		512
+N	HWND_TOP	windows.h	HWND	0
+N	HWND_BOTTOM	windows.h	HWND	1
+N	HWND_TOPMOST	windows.h	HWND	-1
+N	HWND_NOTOPMOST	windows.h	HWND	-2
+N	SIZENORMAL	windows.h		0
+N	SIZEICONIC	windows.h		1
+N	SIZEFULLSCREEN	windows.h		2
+N	SIZEZOOMSHOW	windows.h		3
+N	SIZEZOOMHIDE	windows.h		4
+N	DCX_WINDOW	windows.h		1L
+N	DCX_CACHE	windows.h		2L
+N	DCX_CLIPCHILDREN	windows.h		8L
+N	DCX_CLIPSIBLINGS	windows.h		16L
+N	DCX_PARENTCLIP	windows.h		32L
+N	DCX_EXCLUDERGN	windows.h		64L
+N	DCX_INTERSECTRGN	windows.h		128L
+N	DCX_LOCKWINDOWUPDATE	windows.h		1024L
+N	HTERROR	windows.h		-2
+N	HTTRANSPARENT	windows.h		-1
+N	HTGROWBOX	windows.h		4
+N	HTREDUCE	windows.h		8
+N	HTZOOM	windows.h		9
+N	MFS_DISABLED	windows.h		3
+N	MF_DEFAULT	windows.h		4096
+N	MF_RIGHTJUSTIFY	windows.h		16384
+N	ESB_DISABLE_LTUP	windows.h		1
+N	ESB_DISABLE_RTDN	windows.h		2
+N	IDC_ARROW	windows.h	=resource	32512
+N	IDC_IBEAM	windows.h	=resource	32513
+N	IDC_WAIT	windows.h	=resource	32514
+N	IDC_CROSS	windows.h	=resource	32515
+N	IDC_UPARROW	windows.h	=resource	32516
+N	IDC_SIZE	windows.h	=resource	32640
+N	IDC_ICON	windows.h	=resource	32641
+N	IDC_SIZENWSE	windows.h	=resource	32642
+N	IDC_SIZENESW	windows.h	=resource	32643
+N	IDC_SIZEWE	windows.h	=resource	32644
+N	IDC_SIZENS	windows.h	=resource	32645
+N	IDC_SIZEALL	windows.h	=resource	32646
+N	IDC_NO	windows.h	=resource	32648
+N	IDI_APPLICATION	windows.h	=resource	32512
+N	IDI_ERROR	windows.h	=resource	32513
+N	IDI_QUESTION	windows.h	=resource	32514
+N	IDI_WARNING	windows.h	=resource	32515
+N	IDI_INFORMATION	windows.h	=resource	32516
+N	IDI_HAND	windows.h	=resource	32513
+N	IDI_EXCLAMATION	windows.h	=resource	32515
+N	IDI_ASTERISK	windows.h	=resource	32516
+N	SC_ICON	windows.h		61472
+N	SC_ZOOM	windows.h		61488
+N	DS_ABSALIGN	windows.h		1L
+N	DS_SYSMODAL	windows.h		2L
+N	DS_LOCALEDIT	windows.h		32L
+N	DS_SETFONT	windows.h		64L
+N	DS_MODALFRAME	windows.h		128L
+N	DS_NOIDLEMSG	windows.h		256L
+N	DM_GETDEFID	windows.h		1024
+N	DM_SETDEFID	windows.h		1025
+N	SS_LEFT	windows.h		0L
+N	SS_CENTER	windows.h		1L
+N	SS_RIGHT	windows.h		2L
+N	SS_ICON	windows.h		3L
+N	SS_BLACKRECT	windows.h		4L
+N	SS_GRAYRECT	windows.h		5L
+N	SS_WHITERECT	windows.h		6L
+N	SS_BLACKFRAME	windows.h		7L
+N	SS_GRAYFRAME	windows.h		8L
+N	SS_WHITEFRAME	windows.h		9L
+N	SS_SIMPLE	windows.h		11L
+N	SS_LEFTNOWORDWRAP	windows.h		12L
+N	SS_NOPREFIX	windows.h		128L
+N	STM_SETICON	windows.h		1024
+N	STM_GETICON	windows.h		1025
+N	BS_PUSHBUTTON	windows.h		0L
+N	BS_DEFPUSHBUTTON	windows.h		1L
+N	BS_CHECKBOX	windows.h		2L
+N	BS_AUTOCHECKBOX	windows.h		3L
+N	BS_RADIOBUTTON	windows.h		4L
+N	BS_3STATE	windows.h		5L
+N	BS_AUTO3STATE	windows.h		6L
+N	BS_GROUPBOX	windows.h		7L
+N	BS_USERBUTTON	windows.h		8L
+N	BS_AUTORADIOBUTTON	windows.h		9L
+N	BS_OWNERDRAW	windows.h		11L
+N	BS_RIGHTBUTTON	windows.h		32L
+N	BS_LEFTTEXT	windows.h		32L
+N	BM_GETCHECK	windows.h		1024
+N	BM_SETCHECK	windows.h		1025
+N	BM_GETSTATE	windows.h		1026
+N	BM_SETSTATE	windows.h		1027
+N	BM_SETSTYLE	windows.h		1028
+N	BM_CLICK	windows.h		1029
+N	ES_LEFT	windows.h		0L
+N	ES_CENTER	windows.h		1L
+N	ES_RIGHT	windows.h		2L
+N	ES_MULTILINE	windows.h		4L
+N	ES_UPPERCASE	windows.h		8L
+N	ES_LOWERCASE	windows.h		16L
+N	ES_PASSWORD	windows.h		32L
+N	ES_AUTOVSCROLL	windows.h		64L
+N	ES_AUTOHSCROLL	windows.h		128L
+N	ES_NOHIDESEL	windows.h		256L
+N	ES_OEMCONVERT	windows.h		1024L
+N	ES_READONLY	windows.h		2048L
+N	ES_WANTRETURN	windows.h		4096L
+N	ES_NUMBER	windows.h		8192L
+N	EM_GETSEL	windows.h		1024
+N	EM_SETSEL	windows.h		1025
+N	EM_GETRECT	windows.h		1026
+N	EM_SETRECT	windows.h		1027
+N	EM_SETRECTNP	windows.h		1028
+N	EM_LINESCROLL	windows.h		1030
+N	EM_SCROLLCARET	windows.h		1031
+N	EM_GETMODIFY	windows.h		1032
+N	EM_SETMODIFY	windows.h		1033
+N	EM_GETLINECOUNT	windows.h		1034
+N	EM_LINEINDEX	windows.h		1035
+N	EM_SETHANDLE	windows.h		1036
+N	EM_GETHANDLE	windows.h		1037
+N	EM_LINELENGTH	windows.h		1041
+N	EM_REPLACESEL	windows.h		1042
+N	EM_SETFONT	windows.h		1043
+N	EM_GETLINE	windows.h		1044
+N	EM_SETLIMITTEXT	windows.h		1045
+N	EM_CANUNDO	windows.h		1046
+N	EM_UNDO	windows.h		1047
+N	EM_FMTLINES	windows.h		1048
+N	EM_LINEFROMCHAR	windows.h		1049
+N	EM_SETWORDBREAK	windows.h		1050
+N	EM_SETTABSTOPS	windows.h		1051
+N	EM_SETPASSWORDCHAR	windows.h		1052
+N	EM_EMPTYUNDOBUFFER	windows.h		1053
+N	EM_GETFIRSTVISIBLELINE	windows.h		1054
+N	EM_SETREADONLY	windows.h		1055
+N	EM_SETWORDBREAKPROC	windows.h		1056
+N	EM_GETWORDBREAKPROC	windows.h		1057
+N	EM_GETPASSWORDCHAR	windows.h		1058
+N	EM_LIMITTEXT	windows.h		1045
+N	SBS_HORZ	windows.h		0L
+N	SBS_VERT	windows.h		1L
+N	SBS_TOPALIGN	windows.h		2L
+N	SBS_LEFTALIGN	windows.h		2L
+N	SBS_BOTTOMALIGN	windows.h		4L
+N	SBS_RIGHTALIGN	windows.h		4L
+N	SBS_SIZEBOXTOPLEFTALIGN	windows.h		2L
+N	SBS_SIZEBOXBOTTOMRIGHTALIGN	windows.h		4L
+N	SBS_SIZEBOX	windows.h		8L
+N	SBS_SIZEGRIP	windows.h		16L
+N	LBS_NOTIFY	windows.h		1L
+N	LBS_SORT	windows.h		2L
+N	LBS_NOREDRAW	windows.h		4L
+N	LBS_MULTIPLESEL	windows.h		8L
+N	LBS_OWNERDRAWFIXED	windows.h		16L
+N	LBS_OWNERDRAWVARIABLE	windows.h		32L
+N	LBS_HASSTRINGS	windows.h		64L
+N	LBS_USETABSTOPS	windows.h		128L
+N	LBS_NOINTEGRALHEIGHT	windows.h		256L
+N	LBS_MULTICOLUMN	windows.h		512L
+N	LBS_WANTKEYBOARDINPUT	windows.h		1024L
+N	LBS_EXTENDEDSEL	windows.h		2048L
+N	LBS_DISABLENOSCROLL	windows.h		4096L
+N	LBS_NODATA	windows.h		8192L
+N	LBS_NOSEL	windows.h		16384L
+N	LB_ADDSTRING	windows.h		1025
+N	LB_INSERTSTRING	windows.h		1026
+N	LB_DELETESTRING	windows.h		1027
+N	LB_RESETCONTENT	windows.h		1029
+N	LB_SETSEL	windows.h		1030
+N	LB_SETCURSEL	windows.h		1031
+N	LB_GETSEL	windows.h		1032
+N	LB_GETCURSEL	windows.h		1033
+N	LB_GETTEXT	windows.h		1034
+N	LB_GETTEXTLEN	windows.h		1035
+N	LB_GETCOUNT	windows.h		1036
+N	LB_SELECTSTRING	windows.h		1037
+N	LB_DIR	windows.h		1038
+N	LB_GETTOPINDEX	windows.h		1039
+N	LB_FINDSTRING	windows.h		1040
+N	LB_GETSELCOUNT	windows.h		1041
+N	LB_GETSELITEMS	windows.h		1042
+N	LB_SETTABSTOPS	windows.h		1043
+N	LB_GETHORIZONTALEXTENT	windows.h		1044
+N	LB_SETHORIZONTALEXTENT	windows.h		1045
+N	LB_SETCOLUMNWIDTH	windows.h		1046
+N	LB_SETTOPINDEX	windows.h		1048
+N	LB_GETITEMRECT	windows.h		1049
+N	LB_GETITEMDATA	windows.h		1050
+N	LB_SETITEMDATA	windows.h		1051
+N	LB_SELITEMRANGE	windows.h		1052
+N	LB_SETANCHORINDEX	windows.h		1053
+N	LB_GETANCHORINDEX	windows.h		1054
+N	LB_SETCARETINDEX	windows.h		1055
+N	LB_GETCARETINDEX	windows.h		1056
+N	LB_SETITEMHEIGHT	windows.h		1057
+N	LB_GETITEMHEIGHT	windows.h		1058
+N	LB_FINDSTRINGEXACT	windows.h		1059
+N	LBN_ERRSPACE	windows.h		-2
+N	LB_ERR	windows.h		-1
+N	LB_ERRSPACE	windows.h		-2
+N	LB_CTLCODE	windows.h		0L
+N	CBS_SIMPLE	windows.h		1L
+N	CBS_DROPDOWN	windows.h		2L
+N	CBS_DROPDOWNLIST	windows.h		3L
+N	CBS_OWNERDRAWFIXED	windows.h		16L
+N	CBS_OWNERDRAWVARIABLE	windows.h		32L
+N	CBS_AUTOHSCROLL	windows.h		64L
+N	CBS_OEMCONVERT	windows.h		128L
+N	CBS_SORT	windows.h		256L
+N	CBS_HASSTRINGS	windows.h		512L
+N	CBS_NOINTEGRALHEIGHT	windows.h		1024L
+N	CBS_DISABLENOSCROLL	windows.h		2048L
+N	CB_GETEDITSEL	windows.h		1024
+N	CB_LIMITTEXT	windows.h		1025
+N	CB_SETEDITSEL	windows.h		1026
+N	CB_ADDSTRING	windows.h		1027
+N	CB_DELETESTRING	windows.h		1028
+N	CB_DIR	windows.h		1029
+N	CB_GETCOUNT	windows.h		1030
+N	CB_GETCURSEL	windows.h		1031
+N	CB_GETLBTEXT	windows.h		1032
+N	CB_GETLBTEXTLEN	windows.h		1033
+N	CB_INSERTSTRING	windows.h		1034
+N	CB_RESETCONTENT	windows.h		1035
+N	CB_FINDSTRING	windows.h		1036
+N	CB_SELECTSTRING	windows.h		1037
+N	CB_SETCURSEL	windows.h		1038
+N	CB_SHOWDROPDOWN	windows.h		1039
+N	CB_GETITEMDATA	windows.h		1040
+N	CB_SETITEMDATA	windows.h		1041
+N	CB_GETDROPPEDCONTROLRECT	windows.h		1042
+N	CB_SETITEMHEIGHT	windows.h		1043
+N	CB_GETITEMHEIGHT	windows.h		1044
+N	CB_SETEXTENDEDUI	windows.h		1045
+N	CB_GETEXTENDEDUI	windows.h		1046
+N	CB_GETDROPPEDSTATE	windows.h		1047
+N	CB_FINDSTRINGEXACT	windows.h		1048
+N	CBN_ERRSPACE	windows.h		-1
+N	CB_ERR	windows.h		-1
+N	CB_ERRSPACE	windows.h		-2
+N	HC_GETLPLPFN	windows.h		-3
+N	HC_LPLPFNNEXT	windows.h		-2
+N	HC_LPFNNEXT	windows.h		-1
+N	HC_NOREM	windows.h		3
+N	MB_ICONSTOP	windows.h		16
+N	S_SERDVNA	windows.h		-1
+N	S_SEROFM	windows.h		-2
+N	S_SERMACT	windows.h		-3
+N	S_SERQFUL	windows.h		-4
+N	S_SERBDNT	windows.h		-5
+N	S_SERDLN	windows.h		-6
+N	S_SERDCC	windows.h		-7
+N	S_SERDTP	windows.h		-8
+N	S_SERDVL	windows.h		-9
+N	S_SERDMD	windows.h		-10
+N	S_SERDSH	windows.h		-11
+N	S_SERDPT	windows.h		-12
+N	S_SERDFQ	windows.h		-13
+N	S_SERDDR	windows.h		-14
+N	S_SERDSR	windows.h		-15
+N	S_SERDST	windows.h		-16
+N	IE_BADID	windows.h		-1
+N	IE_OPEN	windows.h		-2
+N	IE_NOPEN	windows.h		-3
+N	IE_MEMORY	windows.h		-4
+N	IE_DEFAULT	windows.h		-5
+N	IE_HARDWARE	windows.h		-10
+N	IE_BYTESIZE	windows.h		-11
+N	IE_BAUDRATE	windows.h		-12
+N	EV_RingTe	windows.h		8192
+N	EV_RINGTE	windows.h		8192
+N	SETXOFF	windows.h		1
+N	SETXON	windows.h		2
+N	SETRTS	windows.h		3
+N	CLRRTS	windows.h		4
+N	SETDTR	windows.h		5
+N	CLRDTR	windows.h		6
+N	RESETDEV	windows.h		7
+N	LPTx	windows.h		128
+N	CF_SHOWHELP	commdlg.h		4L
+N	CF_ENABLEHOOK	commdlg.h		8L
+N	CF_ENABLETEMPLATE	commdlg.h		16L
+N	CF_ENABLETEMPLATEHANDLE	commdlg.h		32L
+N	CF_INITTOLOGFONTSTRUCT	commdlg.h		64L
+N	CF_USESTYLE	commdlg.h		128L
+N	CF_EFFECTS	commdlg.h		256L
+N	CF_APPLY	commdlg.h		512L
+N	CF_SCRIPTSONLY	commdlg.h		1024L
+N	CF_ANSIONLY	commdlg.h		1024L
+N	CF_NOVECTORFONTS	commdlg.h		2048L
+N	CF_NOOEMFONTS	commdlg.h		2048L
+N	CF_NOSIMULATIONS	commdlg.h		4096L
+N	CF_LIMITSIZE	commdlg.h		8192L
+N	CF_FIXEDPITCHONLY	commdlg.h		16384L
+N	CF_WYSIWYG	commdlg.h		32768L
+N	WM_CHOOSEFONT_GETLOGFONT	commdlg.h		1025
+Z	LBSELCHSTRING	commdlg.h	a	commdlg_LBSelChangedNotify
+Z	SHAREVISTRING	commdlg.h	a	commdlg_ShareViolation
+Z	FILEOKSTRING	commdlg.h	a	commdlg_FileNameOK
+Z	COLOROKSTRING	commdlg.h	a	commdlg_ColorOK
+Z	SETRGBSTRING	commdlg.h	a	commdlg_SetRGBColor
+Z	FINDMSGSTRING	commdlg.h	a	commdlg_FindReplace
+Z	HELPMSGSTRING	commdlg.h	a	commdlg_help
+N	CD_LBSELNOITEMS	commdlg.h		-1
+N	NM_OUTOFMEMORY	commctrl.h		65535
+N	NM_CLICK	commctrl.h		65534
+N	NM_DBLCLK	commctrl.h		65533
+N	NM_RETURN	commctrl.h		65532
+N	NM_RCLICK	commctrl.h		65531
+N	NM_RDBLCLK	commctrl.h		65530
+N	NM_SETFOCUS	commctrl.h		65529
+N	NM_KILLFOCUS	commctrl.h		65528
+N	NM_FIRST	commctrl.h		0
+N	NM_LAST	commctrl.h		65437
+N	LVN_FIRST	commctrl.h		65436
+N	LVN_LAST	commctrl.h		65337
+N	HDN_FIRST	commctrl.h		65236
+N	HDN_LAST	commctrl.h		65137
+N	TVN_FIRST	commctrl.h		65136
+N	TVN_LAST	commctrl.h		65037
+N	TTN_FIRST	commctrl.h		65016
+N	TTN_LAST	commctrl.h		64987
+N	TCN_FIRST	commctrl.h		64986
+N	TCN_LAST	commctrl.h		64956
+N	CDN_FIRST	commctrl.h		64935
+N	CDN_LAST	commctrl.h		64837
+N	TBN_FIRST	commctrl.h		64836
+N	TBN_LAST	commctrl.h		64816
+N	UDN_FIRST	commctrl.h		64815
+N	UDN_LAST	commctrl.h		64796
+N	ILD_SELECTED	commctrl.h		4
+N	ILD_FOCUS	commctrl.h		2
+N	ILD_BLEND	commctrl.h		4
+N	CLR_HILIGHT	commctrl.h		4278190080
+Z	WC_HEADER	commctrl.h	a	SysHeader32
+N	HDI_HEIGHT	commctrl.h		1
+N	HDM_GETITEMCOUNT	commctrl.h		4608
+N	HDM_INSERTITEM	commctrl.h		4609
+N	HDM_DELETEITEM	commctrl.h		4610
+N	HDM_GETITEM	commctrl.h		4611
+N	HDM_SETITEM	commctrl.h		4612
+N	HDM_LAYOUT	commctrl.h		4613
+N	HDM_HITTEST	commctrl.h		4614
+N	HDN_ITEMCHANGING	commctrl.h		65236
+N	HDN_ITEMCHANGED	commctrl.h		65235
+N	HDN_ITEMCLICK	commctrl.h		65234
+N	HDN_ITEMDBLCLICK	commctrl.h		65233
+N	HDN_DIVIDERDBLCLICK	commctrl.h		65231
+N	HDN_BEGINTRACK	commctrl.h		65230
+N	HDN_ENDTRACK	commctrl.h		65229
+N	HDN_TRACK	commctrl.h		65228
+Z	TOOLBARCLASSNAME	commctrl.h	a	ToolbarWindow32
+N	TB_ENABLEBUTTON	commctrl.h		1025
+N	TB_CHECKBUTTON	commctrl.h		1026
+N	TB_PRESSBUTTON	commctrl.h		1027
+N	TB_HIDEBUTTON	commctrl.h		1028
+N	TB_INDETERMINATE	commctrl.h		1029
+N	TB_ISBUTTONENABLED	commctrl.h		1033
+N	TB_ISBUTTONCHECKED	commctrl.h		1034
+N	TB_ISBUTTONPRESSED	commctrl.h		1035
+N	TB_ISBUTTONHIDDEN	commctrl.h		1036
+N	TB_ISBUTTONINDETERMINATE	commctrl.h		1037
+N	TB_SETSTATE	commctrl.h		1041
+N	TB_GETSTATE	commctrl.h		1042
+N	TB_ADDBITMAP	commctrl.h		1043
+N	TB_ADDBUTTONS	commctrl.h		1044
+N	TB_INSERTBUTTON	commctrl.h		1045
+N	TB_DELETEBUTTON	commctrl.h		1046
+N	TB_GETBUTTON	commctrl.h		1047
+N	TB_BUTTONCOUNT	commctrl.h		1048
+N	TB_COMMANDTOINDEX	commctrl.h		1049
+N	TB_SAVERESTORE	commctrl.h		1050
+N	TB_CUSTOMIZE	commctrl.h		1051
+N	TB_ADDSTRING	commctrl.h		1052
+N	TB_GETITEMRECT	commctrl.h		1053
+N	TB_BUTTONSTRUCTSIZE	commctrl.h		1054
+N	TB_SETBUTTONSIZE	commctrl.h		1055
+N	TB_SETBITMAPSIZE	commctrl.h		1056
+N	TB_AUTOSIZE	commctrl.h		1057
+N	TB_GETTOOLTIPS	commctrl.h		1059
+N	TB_SETTOOLTIPS	commctrl.h		1060
+N	TB_SETPARENT	commctrl.h		1061
+N	TB_SETROWS	commctrl.h		1063
+N	TB_GETROWS	commctrl.h		1064
+N	TB_SETCMDID	commctrl.h		1066
+N	TB_CHANGEBITMAP	commctrl.h		1067
+N	TB_GETBITMAP	commctrl.h		1068
+N	TB_GETBUTTONTEXT	commctrl.h		1069
+N	TB_REPLACEBITMAP	commctrl.h		1070
+Z	TOOLTIPS_CLASS	commctrl.h	a	tooltips_class32
+N	TTM_ACTIVATE	commctrl.h		1025
+N	TTM_SETDELAYTIME	commctrl.h		1027
+N	TTM_ADDTOOL	commctrl.h		1028
+N	TTM_DELTOOL	commctrl.h		1029
+N	TTM_NEWTOOLRECT	commctrl.h		1030
+N	TTM_RELAYEVENT	commctrl.h		1031
+N	TTM_GETTOOLINFO	commctrl.h		1032
+N	TTM_SETTOOLINFO	commctrl.h		1033
+N	TTM_HITTEST	commctrl.h		1034
+N	TTM_GETTEXT	commctrl.h		1035
+N	TTM_UPDATETIPTEXT	commctrl.h		1036
+N	TTM_GETTOOLCOUNT	commctrl.h		1037
+N	TTM_ENUMTOOLS	commctrl.h		1038
+N	TTM_GETCURRENTTOOL	commctrl.h		1039
+N	TTM_WINDOWFROMPOINT	commctrl.h		1040
+N	TTN_NEEDTEXT	commctrl.h		65016
+N	TTN_SHOW	commctrl.h		65015
+N	TTN_POP	commctrl.h		65014
+Z	STATUSCLASSNAME	commctrl.h	a	msctls_statusbar32
+N	SB_SETTEXT	commctrl.h		1025
+N	SB_GETTEXT	commctrl.h		1026
+N	SB_GETTEXTLENGTH	commctrl.h		1027
+N	SB_SETPARTS	commctrl.h		1028
+N	SB_GETPARTS	commctrl.h		1030
+N	SB_GETBORDERS	commctrl.h		1031
+N	SB_SETMINHEIGHT	commctrl.h		1032
+N	SB_SIMPLE	commctrl.h		1033
+N	SB_GETRECT	commctrl.h		1034
+N	MINSYSCOMMAND	commctrl.h		61440
+Z	TRACKBAR_CLASS	commctrl.h	a	msctls_trackbar32
+N	TBM_GETPOS	commctrl.h		1024
+N	TBM_GETRANGEMIN	commctrl.h		1025
+N	TBM_GETRANGEMAX	commctrl.h		1026
+N	TBM_GETTIC	commctrl.h		1027
+N	TBM_SETTIC	commctrl.h		1028
+N	TBM_SETPOS	commctrl.h		1029
+N	TBM_SETRANGE	commctrl.h		1030
+N	TBM_SETRANGEMIN	commctrl.h		1031
+N	TBM_SETRANGEMAX	commctrl.h		1032
+N	TBM_CLEARTICS	commctrl.h		1033
+N	TBM_SETSEL	commctrl.h		1034
+N	TBM_SETSELSTART	commctrl.h		1035
+N	TBM_SETSELEND	commctrl.h		1036
+N	TBM_GETPTICS	commctrl.h		1038
+N	TBM_GETTICPOS	commctrl.h		1039
+N	TBM_GETNUMTICS	commctrl.h		1040
+N	TBM_GETSELSTART	commctrl.h		1041
+N	TBM_GETSELEND	commctrl.h		1042
+N	TBM_CLEARSEL	commctrl.h		1043
+N	TBM_SETTICFREQ	commctrl.h		1044
+N	TBM_SETPAGESIZE	commctrl.h		1045
+N	TBM_GETPAGESIZE	commctrl.h		1046
+N	TBM_SETLINESIZE	commctrl.h		1047
+N	TBM_GETLINESIZE	commctrl.h		1048
+N	TBM_GETTHUMBRECT	commctrl.h		1049
+N	TBM_GETCHANNELRECT	commctrl.h		1050
+N	TBM_SETTHUMBLENGTH	commctrl.h		1051
+N	TBM_GETTHUMBLENGTH	commctrl.h		1052
+N	DL_BEGINDRAG	commctrl.h		1157
+N	DL_DRAGGING	commctrl.h		1158
+N	DL_DROPPED	commctrl.h		1159
+N	DL_CANCELDRAG	commctrl.h		1160
+Z	DRAGLISTMSGSTRING	commctrl.h	a	commctrl_DragListMsg
+Z	UPDOWN_CLASS	commctrl.h	a	msctls_updown32
+N	UD_MINVAL	commctrl.h		-32767
+N	UDM_SETRANGE	commctrl.h		1125
+N	UDM_GETRANGE	commctrl.h		1126
+N	UDM_SETPOS	commctrl.h		1127
+N	UDM_GETPOS	commctrl.h		1128
+N	UDM_SETBUDDY	commctrl.h		1129
+N	UDM_GETBUDDY	commctrl.h		1130
+N	UDM_SETACCEL	commctrl.h		1131
+N	UDM_GETACCEL	commctrl.h		1132
+N	UDM_SETBASE	commctrl.h		1133
+N	UDM_GETBASE	commctrl.h		1134
+N	UDN_DELTAPOS	commctrl.h		64814
+Z	PROGRESS_CLASS	commctrl.h	a	msctls_progress32
+N	PBM_SETRANGE	commctrl.h		1025
+N	PBM_SETPOS	commctrl.h		1026
+N	PBM_DELTAPOS	commctrl.h		1027
+N	PBM_SETSTEP	commctrl.h		1028
+N	PBM_STEPIT	commctrl.h		1029
+N	HKM_SETHOTKEY	commctrl.h		1025
+N	HKM_GETHOTKEY	commctrl.h		1026
+N	HKM_SETRULES	commctrl.h		1027
+Z	HOTKEY_CLASS	commctrl.h	a	msctls_hotkey32
+N	CCS_TOP	commctrl.h		1L
+N	CCS_NOMOVEY	commctrl.h		2L
+N	CCS_BOTTOM	commctrl.h		3L
+N	CCS_NORESIZE	commctrl.h		4L
+N	CCS_NOPARENTALIGN	commctrl.h		8L
+N	CCS_ADJUSTABLE	commctrl.h		32L
+N	CCS_NODIVIDER	commctrl.h		64L
+Z	WC_LISTVIEW	commctrl.h	a	SysListView32
+N	LVM_GETBKCOLOR	commctrl.h		4096
+N	LVM_SETBKCOLOR	commctrl.h		4097
+N	LVM_GETIMAGELIST	commctrl.h		4098
+N	LVM_SETIMAGELIST	commctrl.h		4099
+N	LVM_GETITEMCOUNT	commctrl.h		4100
+N	LVIS_USERMASK	commctrl.h		61440
+N	LPSTR_TEXTCALLBACK	commctrl.h	LPSTR	-1
+N	I_IMAGECALLBACK	commctrl.h		-1
+N	LVM_GETITEM	commctrl.h		4101
+N	LVM_SETITEM	commctrl.h		4102
+N	LVM_INSERTITEM	commctrl.h		4103
+N	LVM_DELETEITEM	commctrl.h		4104
+N	LVM_DELETEALLITEMS	commctrl.h		4105
+N	LVM_GETCALLBACKMASK	commctrl.h		4106
+N	LVM_SETCALLBACKMASK	commctrl.h		4107
+N	LVM_GETNEXTITEM	commctrl.h		4108
+N	LVM_FINDITEM	commctrl.h		4109
+N	LVM_GETITEMRECT	commctrl.h		4110
+N	LVM_SETITEMPOSITION	commctrl.h		4111
+N	LVM_GETITEMPOSITION	commctrl.h		4112
+N	LVM_GETSTRINGWIDTH	commctrl.h		4113
+N	LVM_HITTEST	commctrl.h		4114
+N	LVM_ENSUREVISIBLE	commctrl.h		4115
+N	LVM_SCROLL	commctrl.h		4116
+N	LVM_REDRAWITEMS	commctrl.h		4117
+N	LVM_ARRANGE	commctrl.h		4118
+N	LVM_EDITLABEL	commctrl.h		4119
+N	LVM_GETEDITCONTROL	commctrl.h		4120
+N	LVM_GETCOLUMN	commctrl.h		4121
+N	LVM_SETCOLUMN	commctrl.h		4122
+N	LVM_INSERTCOLUMN	commctrl.h		4123
+N	LVM_DELETECOLUMN	commctrl.h		4124
+N	LVM_GETCOLUMNWIDTH	commctrl.h		4125
+N	LVSCW_AUTOSIZE	commctrl.h		-1
+N	LVSCW_AUTOSIZE_USEHEADER	commctrl.h		-2
+N	LVM_SETCOLUMNWIDTH	commctrl.h		4126
+N	LVM_CREATEDRAGIMAGE	commctrl.h		4129
+N	LVM_GETVIEWRECT	commctrl.h		4130
+N	LVM_GETTEXTCOLOR	commctrl.h		4131
+N	LVM_SETTEXTCOLOR	commctrl.h		4132
+N	LVM_GETTEXTBKCOLOR	commctrl.h		4133
+N	LVM_SETTEXTBKCOLOR	commctrl.h		4134
+N	LVM_GETTOPINDEX	commctrl.h		4135
+N	LVM_GETCOUNTPERPAGE	commctrl.h		4136
+N	LVM_GETORIGIN	commctrl.h		4137
+N	LVM_UPDATE	commctrl.h		4138
+N	LVM_SETITEMSTATE	commctrl.h		4139
+N	LVM_GETITEMSTATE	commctrl.h		4140
+N	LVM_GETITEMTEXT	commctrl.h		4141
+N	LVM_SETITEMTEXT	commctrl.h		4142
+N	LVM_SETITEMCOUNT	commctrl.h		4143
+N	LVM_SORTITEMS	commctrl.h		4144
+N	LVM_SETITEMPOSITION32	commctrl.h		4145
+N	LVM_GETSELECTEDCOUNT	commctrl.h		4146
+N	LVM_GETITEMSPACING	commctrl.h		4147
+N	LVM_GETISEARCHSTRING	commctrl.h		4148
+N	LVN_ITEMCHANGING	commctrl.h		65436
+N	LVN_ITEMCHANGED	commctrl.h		65435
+N	LVN_INSERTITEM	commctrl.h		65434
+N	LVN_DELETEITEM	commctrl.h		65433
+N	LVN_DELETEALLITEMS	commctrl.h		65432
+N	LVN_BEGINLABELEDIT	commctrl.h		65431
+N	LVN_ENDLABELEDIT	commctrl.h		65430
+N	LVN_COLUMNCLICK	commctrl.h		65428
+N	LVN_BEGINDRAG	commctrl.h		65427
+N	LVN_BEGINRDRAG	commctrl.h		65425
+N	LVN_GETDISPINFO	commctrl.h		65386
+N	LVN_SETDISPINFO	commctrl.h		65385
+N	LVN_KEYDOWN	commctrl.h		65381
+Z	WC_TREEVIEW	commctrl.h	a	SysTreeView32
+N	I_CHILDRENCALLBACK	commctrl.h		-1
+N	TVI_ROOT	commctrl.h	HTREEITEM	4294901760
+N	TVI_FIRST	commctrl.h	HTREEITEM	4294901761
+N	TVI_LAST	commctrl.h	HTREEITEM	4294901762
+N	TVI_SORT	commctrl.h	HTREEITEM	4294901763
+N	TVM_INSERTITEM	commctrl.h		4352
+N	TVM_DELETEITEM	commctrl.h		4353
+N	TVM_EXPAND	commctrl.h		4354
+N	TVM_GETITEMRECT	commctrl.h		4356
+N	TVM_GETCOUNT	commctrl.h		4357
+N	TVM_GETINDENT	commctrl.h		4358
+N	TVM_SETINDENT	commctrl.h		4359
+N	TVM_GETIMAGELIST	commctrl.h		4360
+N	TVM_SETIMAGELIST	commctrl.h		4361
+N	TVM_GETNEXTITEM	commctrl.h		4362
+N	TVM_SELECTITEM	commctrl.h		4363
+N	TVM_GETITEM	commctrl.h		4364
+N	TVM_SETITEM	commctrl.h		4365
+N	TVM_EDITLABEL	commctrl.h		4366
+N	TVM_GETEDITCONTROL	commctrl.h		4367
+N	TVM_GETVISIBLECOUNT	commctrl.h		4368
+N	TVM_HITTEST	commctrl.h		4369
+N	TVM_CREATEDRAGIMAGE	commctrl.h		4370
+N	TVM_SORTCHILDREN	commctrl.h		4371
+N	TVM_ENSUREVISIBLE	commctrl.h		4372
+N	TVM_SORTCHILDRENCB	commctrl.h		4373
+N	TVM_ENDEDITLABELNOW	commctrl.h		4374
+N	TVM_GETISEARCHSTRING	commctrl.h		4375
+N	TVN_SELCHANGING	commctrl.h		65135
+N	TVN_SELCHANGED	commctrl.h		65134
+N	TVN_GETDISPINFO	commctrl.h		65133
+N	TVN_SETDISPINFO	commctrl.h		65132
+N	TVN_ITEMEXPANDING	commctrl.h		65131
+N	TVN_ITEMEXPANDED	commctrl.h		65130
+N	TVN_BEGINDRAG	commctrl.h		65129
+N	TVN_BEGINRDRAG	commctrl.h		65128
+N	TVN_DELETEITEM	commctrl.h		65127
+N	TVN_BEGINLABELEDIT	commctrl.h		65126
+N	TVN_ENDLABELEDIT	commctrl.h		65125
+N	TVN_KEYDOWN	commctrl.h		65124
+Z	WC_TABCONTROL	commctrl.h	a	SysTabControl32
+N	TCM_GETIMAGELIST	commctrl.h		4866
+N	TCM_SETIMAGELIST	commctrl.h		4867
+N	TCM_GETITEMCOUNT	commctrl.h		4868
+N	TCM_GETITEM	commctrl.h		4869
+N	TCM_SETITEM	commctrl.h		4870
+N	TCM_INSERTITEM	commctrl.h		4871
+N	TCM_DELETEITEM	commctrl.h		4872
+N	TCM_DELETEALLITEMS	commctrl.h		4873
+N	TCM_GETITEMRECT	commctrl.h		4874
+N	TCM_GETCURSEL	commctrl.h		4875
+N	TCM_SETCURSEL	commctrl.h		4876
+N	TCM_HITTEST	commctrl.h		4877
+N	TCM_SETITEMEXTRA	commctrl.h		4878
+N	TCM_ADJUSTRECT	commctrl.h		4904
+N	TCM_SETITEMSIZE	commctrl.h		4905
+N	TCM_REMOVEIMAGE	commctrl.h		4906
+N	TCM_SETPADDING	commctrl.h		4907
+N	TCM_GETROWCOUNT	commctrl.h		4908
+N	TCM_GETTOOLTIPS	commctrl.h		4909
+N	TCM_SETTOOLTIPS	commctrl.h		4910
+N	TCM_GETCURFOCUS	commctrl.h		4911
+N	TCM_SETCURFOCUS	commctrl.h		4912
+N	TCN_KEYDOWN	commctrl.h		64986
+N	TCN_SELCHANGE	commctrl.h		64985
+N	TCN_SELCHANGING	commctrl.h		64984
+Z	ANIMATE_CLASS	commctrl.h	a	SysAnimate32
+N	WM_CPL_LAUNCH	cpl.h		2024
+N	WM_CPL_LAUNCHED	cpl.h		2025
+N	WM_DDE_INITIATE	dde.h		992
+N	WM_DDE_TERMINATE	dde.h		993
+N	WM_DDE_ADVISE	dde.h		994
+N	WM_DDE_UNADVISE	dde.h		995
+N	WM_DDE_ACK	dde.h		996
+N	WM_DDE_DATA	dde.h		997
+N	WM_DDE_REQUEST	dde.h		998
+N	WM_DDE_POKE	dde.h		999
+N	WM_DDE_EXECUTE	dde.h		1000
+N	WM_DDE_LAST	dde.h		1000
+N	XTYP_ERROR	ddeml.h		32770
+N	XTYP_ADVDATA	ddeml.h		16400
+N	XTYP_ADVREQ	ddeml.h		8226
+N	XTYP_ADVSTART	ddeml.h		4144
+N	XTYP_ADVSTOP	ddeml.h		32832
+N	XTYP_EXECUTE	ddeml.h		16464
+N	XTYP_CONNECT	ddeml.h		4194
+N	XTYP_CONNECT_CONFIRM	ddeml.h		32882
+N	XTYP_XACT_COMPLETE	ddeml.h		32896
+N	XTYP_POKE	ddeml.h		16528
+N	XTYP_REGISTER	ddeml.h		32930
+N	XTYP_REQUEST	ddeml.h		8368
+N	XTYP_DISCONNECT	ddeml.h		32962
+N	XTYP_UNREGISTER	ddeml.h		32978
+N	XTYP_WILDCONNECT	ddeml.h		8418
+Z	SZDDESYS_TOPIC	ddeml.h	a	System
+Z	SZDDESYS_ITEM_TOPICS	ddeml.h	a	Topics
+Z	SZDDESYS_ITEM_SYSITEMS	ddeml.h	a	SysItems
+Z	SZDDESYS_ITEM_RTNMSG	ddeml.h	a	ReturnMessage
+Z	SZDDESYS_ITEM_STATUS	ddeml.h	a	Status
+Z	SZDDESYS_ITEM_FORMATS	ddeml.h	a	Formats
+Z	SZDDESYS_ITEM_HELP	ddeml.h	a	Help
+Z	SZDDE_ITEM_ITEMLIST	ddeml.h	a	TopicItemList
+N	APPCMD_CLIENTONLY	ddeml.h		16L
+N	APPCMD_FILTERINITS	ddeml.h		32L
+N	APPCMD_MASK	ddeml.h		4080L
+N	APPCLASS_STANDARD	ddeml.h		0L
+N	APPCLASS_MASK	ddeml.h		15L
+N	EC_ENABLEONE	ddeml.h		128
+N	EC_DISABLE	ddeml.h		8
+N	APPCLASS_MONITOR	ddeml.h		1L
+N	XTYP_MONITOR	ddeml.h		33010
+N	ctlFirst	dlgs.h		1024
+N	ctlLast	dlgs.h		1279
+N	psh1	dlgs.h		1024
+N	psh2	dlgs.h		1025
+N	psh3	dlgs.h		1026
+N	psh4	dlgs.h		1027
+N	psh5	dlgs.h		1028
+N	psh6	dlgs.h		1029
+N	psh7	dlgs.h		1030
+N	psh8	dlgs.h		1031
+N	psh9	dlgs.h		1032
+N	psh10	dlgs.h		1033
+N	psh11	dlgs.h		1034
+N	psh12	dlgs.h		1035
+N	psh13	dlgs.h		1036
+N	psh14	dlgs.h		1037
+N	pshNetwork	dlgs.h		1037
+N	psh15	dlgs.h		1038
+N	pshHelp	dlgs.h		1038
+N	psh16	dlgs.h		1039
+N	chx1	dlgs.h		1040
+N	chx2	dlgs.h		1041
+N	chx3	dlgs.h		1042
+N	chx4	dlgs.h		1043
+N	chx5	dlgs.h		1044
+N	chx6	dlgs.h		1045
+N	chx7	dlgs.h		1046
+N	chx8	dlgs.h		1047
+N	chx9	dlgs.h		1048
+N	chx10	dlgs.h		1049
+N	chx11	dlgs.h		1050
+N	chx12	dlgs.h		1051
+N	chx13	dlgs.h		1052
+N	chx14	dlgs.h		1053
+N	chx15	dlgs.h		1054
+N	chx16	dlgs.h		1055
+N	rad1	dlgs.h		1056
+N	rad2	dlgs.h		1057
+N	rad3	dlgs.h		1058
+N	rad4	dlgs.h		1059
+N	rad5	dlgs.h		1060
+N	rad6	dlgs.h		1061
+N	rad7	dlgs.h		1062
+N	rad8	dlgs.h		1063
+N	rad9	dlgs.h		1064
+N	rad10	dlgs.h		1065
+N	rad11	dlgs.h		1066
+N	rad12	dlgs.h		1067
+N	rad13	dlgs.h		1068
+N	rad14	dlgs.h		1069
+N	rad15	dlgs.h		1070
+N	rad16	dlgs.h		1071
+N	grp1	dlgs.h		1072
+N	grp2	dlgs.h		1073
+N	grp3	dlgs.h		1074
+N	grp4	dlgs.h		1075
+N	frm1	dlgs.h		1076
+N	frm2	dlgs.h		1077
+N	frm3	dlgs.h		1078
+N	frm4	dlgs.h		1079
+N	rct1	dlgs.h		1080
+N	rct2	dlgs.h		1081
+N	rct3	dlgs.h		1082
+N	rct4	dlgs.h		1083
+N	ico1	dlgs.h		1084
+N	ico2	dlgs.h		1085
+N	ico3	dlgs.h		1086
+N	ico4	dlgs.h		1087
+N	stc1	dlgs.h		1088
+N	stc2	dlgs.h		1089
+N	stc3	dlgs.h		1090
+N	stc4	dlgs.h		1091
+N	stc5	dlgs.h		1092
+N	stc6	dlgs.h		1093
+N	stc7	dlgs.h		1094
+N	stc8	dlgs.h		1095
+N	stc9	dlgs.h		1096
+N	stc10	dlgs.h		1097
+N	stc11	dlgs.h		1098
+N	stc12	dlgs.h		1099
+N	stc13	dlgs.h		1100
+N	stc14	dlgs.h		1101
+N	stc15	dlgs.h		1102
+N	stc16	dlgs.h		1103
+N	stc17	dlgs.h		1104
+N	stc18	dlgs.h		1105
+N	stc19	dlgs.h		1106
+N	stc20	dlgs.h		1107
+N	stc21	dlgs.h		1108
+N	stc22	dlgs.h		1109
+N	stc23	dlgs.h		1110
+N	stc24	dlgs.h		1111
+N	stc25	dlgs.h		1112
+N	stc26	dlgs.h		1113
+N	stc27	dlgs.h		1114
+N	stc28	dlgs.h		1115
+N	stc29	dlgs.h		1116
+N	stc30	dlgs.h		1117
+N	stc31	dlgs.h		1118
+N	stc32	dlgs.h		1119
+N	lst1	dlgs.h		1120
+N	lst2	dlgs.h		1121
+N	lst3	dlgs.h		1122
+N	lst4	dlgs.h		1123
+N	lst5	dlgs.h		1124
+N	lst6	dlgs.h		1125
+N	lst7	dlgs.h		1126
+N	lst8	dlgs.h		1127
+N	lst9	dlgs.h		1128
+N	lst10	dlgs.h		1129
+N	lst11	dlgs.h		1130
+N	lst12	dlgs.h		1131
+N	lst13	dlgs.h		1132
+N	lst14	dlgs.h		1133
+N	lst15	dlgs.h		1134
+N	lst16	dlgs.h		1135
+N	cmb1	dlgs.h		1136
+N	cmb2	dlgs.h		1137
+N	cmb3	dlgs.h		1138
+N	cmb4	dlgs.h		1139
+N	cmb5	dlgs.h		1140
+N	cmb6	dlgs.h		1141
+N	cmb7	dlgs.h		1142
+N	cmb8	dlgs.h		1143
+N	cmb9	dlgs.h		1144
+N	cmb10	dlgs.h		1145
+N	cmb11	dlgs.h		1146
+N	cmb12	dlgs.h		1147
+N	cmb13	dlgs.h		1148
+N	cmb14	dlgs.h		1149
+N	cmb15	dlgs.h		1150
+N	cmb16	dlgs.h		1151
+N	edt1	dlgs.h		1152
+N	edt2	dlgs.h		1153
+N	edt3	dlgs.h		1154
+N	edt4	dlgs.h		1155
+N	edt5	dlgs.h		1156
+N	edt6	dlgs.h		1157
+N	edt7	dlgs.h		1158
+N	edt8	dlgs.h		1159
+N	edt9	dlgs.h		1160
+N	edt10	dlgs.h		1161
+N	edt11	dlgs.h		1162
+N	edt12	dlgs.h		1163
+N	edt13	dlgs.h		1164
+N	edt14	dlgs.h		1165
+N	edt15	dlgs.h		1166
+N	edt16	dlgs.h		1167
+N	scr1	dlgs.h		1168
+N	scr2	dlgs.h		1169
+N	scr3	dlgs.h		1170
+N	scr4	dlgs.h		1171
+N	scr5	dlgs.h		1172
+N	scr6	dlgs.h		1173
+N	scr7	dlgs.h		1174
+N	scr8	dlgs.h		1175
+N	LZERROR_BADINHANDLE	lzexpand.h		-1
+N	LZERROR_BADOUTHANDLE	lzexpand.h		-2
+N	LZERROR_READ	lzexpand.h		-3
+N	LZERROR_WRITE	lzexpand.h		-4
+N	LZERROR_GLOBALLOC	lzexpand.h		-5
+N	LZERROR_GLOBLOCK	lzexpand.h		-6
+N	LZERROR_BADVALUE	lzexpand.h		-7
+N	LZERROR_UNKNOWNALG	lzexpand.h		-8
+N	MMSYSERR_ERROR	mmsystem.h		1
+N	MMSYSERR_BADDEVICEID	mmsystem.h		2
+N	MMSYSERR_NOTENABLED	mmsystem.h		3
+N	MMSYSERR_ALLOCATED	mmsystem.h		4
+N	MMSYSERR_INVALHANDLE	mmsystem.h		5
+N	MMSYSERR_NODRIVER	mmsystem.h		6
+N	MMSYSERR_NOMEM	mmsystem.h		7
+N	MMSYSERR_NOTSUPPORTED	mmsystem.h		8
+N	MMSYSERR_BADERRNUM	mmsystem.h		9
+N	MMSYSERR_INVALFLAG	mmsystem.h		10
+N	MMSYSERR_INVALPARAM	mmsystem.h		11
+N	MMSYSERR_LASTERROR	mmsystem.h		11
+N	DRV_CANCEL	mmsystem.h		0
+N	DRV_OK	mmsystem.h		1
+N	DRV_RESTART	mmsystem.h		2
+N	DRV_MCI_FIRST	mmsystem.h		2048
+N	DRV_MCI_LAST	mmsystem.h		6143
+N	CALLBACK_NULL	mmsystem.h		0L
+N	MM_MICROSOFT	mmsystem.h		1
+N	MM_MIDI_MAPPER	mmsystem.h		1
+N	MM_WAVE_MAPPER	mmsystem.h		2
+N	MM_SNDBLST_MIDIOUT	mmsystem.h		3
+N	MM_SNDBLST_MIDIIN	mmsystem.h		4
+N	MM_SNDBLST_SYNTH	mmsystem.h		5
+N	MM_SNDBLST_WAVEOUT	mmsystem.h		6
+N	MM_SNDBLST_WAVEIN	mmsystem.h		7
+N	MM_ADLIB	mmsystem.h		9
+N	MM_MPU401_MIDIOUT	mmsystem.h		10
+N	MM_MPU401_MIDIIN	mmsystem.h		11
+N	MM_PC_JOYSTICK	mmsystem.h		12
+N	WAVERR_BADFORMAT	mmsystem.h		32
+N	WAVERR_STILLPLAYING	mmsystem.h		33
+N	WAVERR_UNPREPARED	mmsystem.h		34
+N	WAVERR_SYNC	mmsystem.h		35
+N	WAVERR_LASTERROR	mmsystem.h		35
+N	WOM_OPEN	mmsystem.h		955
+N	WOM_CLOSE	mmsystem.h		956
+N	WOM_DONE	mmsystem.h		957
+N	WIM_OPEN	mmsystem.h		958
+N	WIM_CLOSE	mmsystem.h		959
+N	WIM_DATA	mmsystem.h		960
+N	WAVE_MAPPER	mmsystem.h		-1
+N	WAVE_FORMAT_PCM	mmsystem.h		1
+N	MIDIERR_UNPREPARED	mmsystem.h		64
+N	MIDIERR_STILLPLAYING	mmsystem.h		65
+N	MIDIERR_NOMAP	mmsystem.h		66
+N	MIDIERR_NOTREADY	mmsystem.h		67
+N	MIDIERR_NODEVICE	mmsystem.h		68
+N	MIDIERR_INVALIDSETUP	mmsystem.h		69
+N	MIDIERR_LASTERROR	mmsystem.h		69
+N	MIM_OPEN	mmsystem.h		961
+N	MIM_CLOSE	mmsystem.h		962
+N	MIM_DATA	mmsystem.h		963
+N	MIM_LONGDATA	mmsystem.h		964
+N	MIM_ERROR	mmsystem.h		965
+N	MIM_LONGERROR	mmsystem.h		966
+N	MOM_OPEN	mmsystem.h		967
+N	MOM_CLOSE	mmsystem.h		968
+N	MOM_DONE	mmsystem.h		969
+N	MIDIMAPPER	mmsystem.h		-1
+N	MIDI_MAPPER	mmsystem.h		-1
+N	AUX_MAPPER	mmsystem.h		-1
+N	TIMERR_NOCANDO	mmsystem.h		97
+N	TIMERR_STRUCT	mmsystem.h		129
+N	JOYERR_PARMS	mmsystem.h		165
+N	JOYERR_NOCANDO	mmsystem.h		166
+N	JOYERR_UNPLUGGED	mmsystem.h		167
+N	MMIOERR_FILENOTFOUND	mmsystem.h		257
+N	MMIOERR_OUTOFMEMORY	mmsystem.h		258
+N	MMIOERR_CANNOTOPEN	mmsystem.h		259
+N	MMIOERR_CANNOTCLOSE	mmsystem.h		260
+N	MMIOERR_CANNOTREAD	mmsystem.h		261
+N	MMIOERR_CANNOTWRITE	mmsystem.h		262
+N	MMIOERR_CANNOTSEEK	mmsystem.h		263
+N	MMIOERR_CANNOTEXPAND	mmsystem.h		264
+N	MMIOERR_CHUNKNOTFOUND	mmsystem.h		265
+N	MMIOERR_UNBUFFERED	mmsystem.h		266
+N	CFSEPCHAR	mmsystem.h		43
+N	MMIOM_READ	mmsystem.h		0
+N	MMIOM_WRITE	mmsystem.h		1
+N	MCIERR_INVALID_DEVICE_ID	mmsystem.h		257
+N	MCIERR_UNRECOGNIZED_KEYWORD	mmsystem.h		259
+N	MCIERR_UNRECOGNIZED_COMMAND	mmsystem.h		261
+N	MCIERR_HARDWARE	mmsystem.h		262
+N	MCIERR_INVALID_DEVICE_NAME	mmsystem.h		263
+N	MCIERR_OUT_OF_MEMORY	mmsystem.h		264
+N	MCIERR_DEVICE_OPEN	mmsystem.h		265
+N	MCIERR_CANNOT_LOAD_DRIVER	mmsystem.h		266
+N	MCIERR_MISSING_COMMAND_STRING	mmsystem.h		267
+N	MCIERR_PARAM_OVERFLOW	mmsystem.h		268
+N	MCIERR_MISSING_STRING_ARGUMENT	mmsystem.h		269
+N	MCIERR_BAD_INTEGER	mmsystem.h		270
+N	MCIERR_PARSER_INTERNAL	mmsystem.h		271
+N	MCIERR_DRIVER_INTERNAL	mmsystem.h		272
+N	MCIERR_MISSING_PARAMETER	mmsystem.h		273
+N	MCIERR_UNSUPPORTED_FUNCTION	mmsystem.h		274
+N	MCIERR_FILE_NOT_FOUND	mmsystem.h		275
+N	MCIERR_DEVICE_NOT_READY	mmsystem.h		276
+N	MCIERR_INTERNAL	mmsystem.h		277
+N	MCIERR_DRIVER	mmsystem.h		278
+N	MCIERR_CANNOT_USE_ALL	mmsystem.h		279
+N	MCIERR_MULTIPLE	mmsystem.h		280
+N	MCIERR_EXTENSION_NOT_FOUND	mmsystem.h		281
+N	MCIERR_OUTOFRANGE	mmsystem.h		282
+N	MCIERR_FLAGS_NOT_COMPATIBLE	mmsystem.h		284
+N	MCIERR_FILE_NOT_SAVED	mmsystem.h		286
+N	MCIERR_DEVICE_TYPE_REQUIRED	mmsystem.h		287
+N	MCIERR_DEVICE_LOCKED	mmsystem.h		288
+N	MCIERR_DUPLICATE_ALIAS	mmsystem.h		289
+N	MCIERR_BAD_CONSTANT	mmsystem.h		290
+N	MCIERR_MUST_USE_SHAREABLE	mmsystem.h		291
+N	MCIERR_MISSING_DEVICE_NAME	mmsystem.h		292
+N	MCIERR_BAD_TIME_FORMAT	mmsystem.h		293
+N	MCIERR_NO_CLOSING_QUOTE	mmsystem.h		294
+N	MCIERR_DUPLICATE_FLAGS	mmsystem.h		295
+N	MCIERR_INVALID_FILE	mmsystem.h		296
+N	MCIERR_NULL_PARAMETER_BLOCK	mmsystem.h		297
+N	MCIERR_UNNAMED_RESOURCE	mmsystem.h		298
+N	MCIERR_NEW_REQUIRES_ALIAS	mmsystem.h		299
+N	MCIERR_NOTIFY_ON_AUTO_OPEN	mmsystem.h		300
+N	MCIERR_NO_ELEMENT_ALLOWED	mmsystem.h		301
+N	MCIERR_NONAPPLICABLE_FUNCTION	mmsystem.h		302
+N	MCIERR_ILLEGAL_FOR_AUTO_OPEN	mmsystem.h		303
+N	MCIERR_FILENAME_REQUIRED	mmsystem.h		304
+N	MCIERR_EXTRA_CHARACTERS	mmsystem.h		305
+N	MCIERR_DEVICE_NOT_INSTALLED	mmsystem.h		306
+N	MCIERR_GET_CD	mmsystem.h		307
+N	MCIERR_SET_CD	mmsystem.h		308
+N	MCIERR_SET_DRIVE	mmsystem.h		309
+N	MCIERR_DEVICE_LENGTH	mmsystem.h		310
+N	MCIERR_DEVICE_ORD_LENGTH	mmsystem.h		311
+N	MCIERR_NO_INTEGER	mmsystem.h		312
+N	MCIERR_WAVE_OUTPUTSINUSE	mmsystem.h		320
+N	MCIERR_WAVE_SETOUTPUTINUSE	mmsystem.h		321
+N	MCIERR_WAVE_INPUTSINUSE	mmsystem.h		322
+N	MCIERR_WAVE_SETINPUTINUSE	mmsystem.h		323
+N	MCIERR_WAVE_OUTPUTUNSPECIFIED	mmsystem.h		324
+N	MCIERR_WAVE_INPUTUNSPECIFIED	mmsystem.h		325
+N	MCIERR_WAVE_OUTPUTSUNSUITABLE	mmsystem.h		326
+N	MCIERR_WAVE_SETOUTPUTUNSUITABLE	mmsystem.h		327
+N	MCIERR_WAVE_INPUTSUNSUITABLE	mmsystem.h		328
+N	MCIERR_WAVE_SETINPUTUNSUITABLE	mmsystem.h		329
+N	MCIERR_SEQ_DIV_INCOMPATIBLE	mmsystem.h		336
+N	MCIERR_SEQ_PORT_INUSE	mmsystem.h		337
+N	MCIERR_SEQ_PORT_NONEXISTENT	mmsystem.h		338
+N	MCIERR_SEQ_PORT_MAPNODEVICE	mmsystem.h		339
+N	MCIERR_SEQ_PORT_MISCERROR	mmsystem.h		340
+N	MCIERR_SEQ_TIMER	mmsystem.h		341
+N	MCIERR_SEQ_PORTUNSPECIFIED	mmsystem.h		342
+N	MCIERR_SEQ_NOMIDIPRESENT	mmsystem.h		343
+N	MCIERR_NO_WINDOW	mmsystem.h		346
+N	MCIERR_CREATEWINDOW	mmsystem.h		347
+N	MCIERR_FILE_READ	mmsystem.h		348
+N	MCIERR_FILE_WRITE	mmsystem.h		349
+N	MCIERR_CUSTOM_DRIVER_BASE	mmsystem.h		512
+N	MCI_OPEN	mmsystem.h		2051
+N	MCI_CLOSE	mmsystem.h		2052
+N	MCI_PLAY	mmsystem.h		2054
+N	MCI_SEEK	mmsystem.h		2055
+N	MCI_STOP	mmsystem.h		2056
+N	MCI_PAUSE	mmsystem.h		2057
+N	MCI_STEP	mmsystem.h		2062
+N	MCI_RECORD	mmsystem.h		2063
+N	MCI_SAVE	mmsystem.h		2067
+N	MCI_CUT	mmsystem.h		2129
+N	MCI_COPY	mmsystem.h		2130
+N	MCI_PASTE	mmsystem.h		2131
+N	MCI_RESUME	mmsystem.h		2133
+N	MCI_DELETE	mmsystem.h		2134
+N	MCI_USER_MESSAGES	mmsystem.h		3072
+N	MCI_DEVTYPE_VCR	mmsystem.h		513
+N	MCI_DEVTYPE_VIDEODISC	mmsystem.h		514
+N	MCI_DEVTYPE_OVERLAY	mmsystem.h		515
+N	MCI_DEVTYPE_CD_AUDIO	mmsystem.h		516
+N	MCI_DEVTYPE_DAT	mmsystem.h		517
+N	MCI_DEVTYPE_SCANNER	mmsystem.h		518
+N	MCI_DEVTYPE_ANIMATION	mmsystem.h		519
+N	MCI_DEVTYPE_DIGITAL_VIDEO	mmsystem.h		520
+N	MCI_DEVTYPE_OTHER	mmsystem.h		521
+N	MCI_DEVTYPE_WAVEFORM_AUDIO	mmsystem.h		522
+N	MCI_DEVTYPE_SEQUENCER	mmsystem.h		523
+N	MCI_DEVTYPE_FIRST	mmsystem.h		513
+N	MCI_DEVTYPE_LAST	mmsystem.h		523
+N	MCI_MODE_NOT_READY	mmsystem.h		524
+N	MCI_MODE_STOP	mmsystem.h		525
+N	MCI_MODE_PLAY	mmsystem.h		526
+N	MCI_MODE_RECORD	mmsystem.h		527
+N	MCI_MODE_SEEK	mmsystem.h		528
+N	MCI_MODE_PAUSE	mmsystem.h		529
+N	MCI_MODE_OPEN	mmsystem.h		530
+N	MCI_NOTIFY	mmsystem.h		1L
+N	MCI_WAIT	mmsystem.h		2L
+N	MCI_FROM	mmsystem.h		4L
+N	MCI_TO	mmsystem.h		8L
+N	MCI_TRACK	mmsystem.h		16L
+N	MCI_OPEN_SHAREABLE	mmsystem.h		256L
+N	MCI_OPEN_ELEMENT	mmsystem.h		512L
+N	MCI_OPEN_ALIAS	mmsystem.h		1024L
+N	MCI_OPEN_ELEMENT_ID	mmsystem.h		2048L
+N	MCI_OPEN_TYPE_ID	mmsystem.h		4096L
+N	MCI_OPEN_TYPE	mmsystem.h		8192L
+N	MCI_SEEK_TO_START	mmsystem.h		256L
+N	MCI_SEEK_TO_END	mmsystem.h		512L
+N	MCI_STATUS_ITEM	mmsystem.h		256L
+N	MCI_STATUS_START	mmsystem.h		512L
+N	MCI_STATUS_LENGTH	mmsystem.h		1L
+N	MCI_STATUS_POSITION	mmsystem.h		2L
+N	MCI_STATUS_NUMBER_OF_TRACKS	mmsystem.h		3L
+N	MCI_STATUS_MODE	mmsystem.h		4L
+N	MCI_STATUS_MEDIA_PRESENT	mmsystem.h		5L
+N	MCI_STATUS_TIME_FORMAT	mmsystem.h		6L
+N	MCI_STATUS_READY	mmsystem.h		7L
+N	MCI_STATUS_CURRENT_TRACK	mmsystem.h		8L
+N	MCI_INFO_PRODUCT	mmsystem.h		256L
+N	MCI_INFO_FILE	mmsystem.h		512L
+N	MCI_GETDEVCAPS_ITEM	mmsystem.h		256L
+N	MCI_GETDEVCAPS_CAN_RECORD	mmsystem.h		1L
+N	MCI_GETDEVCAPS_HAS_AUDIO	mmsystem.h		2L
+N	MCI_GETDEVCAPS_HAS_VIDEO	mmsystem.h		3L
+N	MCI_GETDEVCAPS_DEVICE_TYPE	mmsystem.h		4L
+N	MCI_GETDEVCAPS_USES_FILES	mmsystem.h		5L
+N	MCI_GETDEVCAPS_COMPOUND_DEVICE	mmsystem.h		6L
+N	MCI_GETDEVCAPS_CAN_EJECT	mmsystem.h		7L
+N	MCI_GETDEVCAPS_CAN_PLAY	mmsystem.h		8L
+N	MCI_GETDEVCAPS_CAN_SAVE	mmsystem.h		9L
+N	MCI_SYSINFO_QUANTITY	mmsystem.h		256L
+N	MCI_SYSINFO_OPEN	mmsystem.h		512L
+N	MCI_SYSINFO_NAME	mmsystem.h		1024L
+N	MCI_SYSINFO_INSTALLNAME	mmsystem.h		2048L
+N	MCI_SET_DOOR_OPEN	mmsystem.h		256L
+N	MCI_SET_DOOR_CLOSED	mmsystem.h		512L
+N	MCI_SET_TIME_FORMAT	mmsystem.h		1024L
+N	MCI_SET_AUDIO	mmsystem.h		2048L
+N	MCI_SET_VIDEO	mmsystem.h		4096L
+N	MCI_SET_ON	mmsystem.h		8192L
+N	MCI_SET_OFF	mmsystem.h		16384L
+N	MCI_SET_AUDIO_ALL	mmsystem.h		0L
+N	MCI_SET_AUDIO_LEFT	mmsystem.h		1L
+N	MCI_SET_AUDIO_RIGHT	mmsystem.h		2L
+N	MCI_BREAK_KEY	mmsystem.h		256L
+N	MCI_BREAK_HWND	mmsystem.h		512L
+N	MCI_BREAK_OFF	mmsystem.h		1024L
+N	MCI_RECORD_INSERT	mmsystem.h		256L
+N	MCI_RECORD_OVERWRITE	mmsystem.h		512L
+N	MCI_SOUND_NAME	mmsystem.h		256L
+N	MCI_SAVE_FILE	mmsystem.h		256L
+N	MCI_LOAD_FILE	mmsystem.h		256L
+N	MCI_VD_MODE_PARK	mmsystem.h		1025
+N	MCI_VD_MEDIA_CLV	mmsystem.h		1026
+N	MCI_VD_MEDIA_CAV	mmsystem.h		1027
+N	MCI_VD_MEDIA_OTHER	mmsystem.h		1028
+N	MCI_VD_STATUS_SPEED	mmsystem.h		16386L
+N	MCI_VD_STATUS_FORWARD	mmsystem.h		16387L
+N	MCI_VD_STATUS_MEDIA_TYPE	mmsystem.h		16388L
+N	MCI_VD_STATUS_SIDE	mmsystem.h		16389L
+N	MCI_VD_STATUS_DISC_SIZE	mmsystem.h		16390L
+N	MCI_VD_GETDEVCAPS_CAN_REVERSE	mmsystem.h		16386L
+N	MCI_VD_GETDEVCAPS_FAST_RATE	mmsystem.h		16387L
+N	MCI_VD_GETDEVCAPS_SLOW_RATE	mmsystem.h		16388L
+N	MCI_VD_GETDEVCAPS_NORMAL_RATE	mmsystem.h		16389L
+N	MCI_VD_ESCAPE_STRING	mmsystem.h		256L
+N	MCI_WAVE_STATUS_FORMATTAG	mmsystem.h		16385L
+N	MCI_WAVE_STATUS_CHANNELS	mmsystem.h		16386L
+N	MCI_WAVE_STATUS_SAMPLESPERSEC	mmsystem.h		16387L
+N	MCI_WAVE_STATUS_AVGBYTESPERSEC	mmsystem.h		16388L
+N	MCI_WAVE_STATUS_BLOCKALIGN	mmsystem.h		16389L
+N	MCI_WAVE_STATUS_BITSPERSAMPLE	mmsystem.h		16390L
+N	MCI_WAVE_STATUS_LEVEL	mmsystem.h		16391L
+N	MCI_WAVE_GETDEVCAPS_INPUTS	mmsystem.h		16385L
+N	MCI_WAVE_GETDEVCAPS_OUTPUTS	mmsystem.h		16386L
+N	MCI_SEQ_DIV_PPQN	mmsystem.h		1216
+N	MCI_SEQ_DIV_SMPTE_24	mmsystem.h		1217
+N	MCI_SEQ_DIV_SMPTE_25	mmsystem.h		1218
+N	MCI_SEQ_DIV_SMPTE_30DROP	mmsystem.h		1219
+N	MCI_SEQ_DIV_SMPTE_30	mmsystem.h		1220
+N	MCI_SEQ_STATUS_TEMPO	mmsystem.h		16386L
+N	MCI_SEQ_STATUS_PORT	mmsystem.h		16387L
+N	MCI_SEQ_STATUS_SLAVE	mmsystem.h		16391L
+N	MCI_SEQ_STATUS_MASTER	mmsystem.h		16392L
+N	MCI_SEQ_STATUS_OFFSET	mmsystem.h		16393L
+N	MCI_SEQ_STATUS_DIVTYPE	mmsystem.h		16394L
+N	MCI_ANIM_STATUS_SPEED	mmsystem.h		16385L
+N	MCI_ANIM_STATUS_FORWARD	mmsystem.h		16386L
+N	MCI_ANIM_STATUS_HWND	mmsystem.h		16387L
+N	MCI_ANIM_STATUS_HPAL	mmsystem.h		16388L
+N	MCI_ANIM_STATUS_STRETCH	mmsystem.h		16389L
+N	MCI_ANIM_GETDEVCAPS_CAN_REVERSE	mmsystem.h		16385L
+N	MCI_ANIM_GETDEVCAPS_FAST_RATE	mmsystem.h		16386L
+N	MCI_ANIM_GETDEVCAPS_SLOW_RATE	mmsystem.h		16387L
+N	MCI_ANIM_GETDEVCAPS_NORMAL_RATE	mmsystem.h		16388L
+N	MCI_ANIM_GETDEVCAPS_PALETTES	mmsystem.h		16390L
+N	MCI_ANIM_GETDEVCAPS_CAN_STRETCH	mmsystem.h		16391L
+N	MCI_ANIM_GETDEVCAPS_MAX_WINDOWS	mmsystem.h		16392L
+N	MCI_ANIM_WINDOW_DEFAULT	mmsystem.h		0L
+N	MCI_OVLY_STATUS_HWND	mmsystem.h		16385L
+N	MCI_OVLY_STATUS_STRETCH	mmsystem.h		16386L
+N	MCI_OVLY_GETDEVCAPS_CAN_STRETCH	mmsystem.h		16385L
+N	MCI_OVLY_GETDEVCAPS_CAN_FREEZE	mmsystem.h		16386L
+N	MCI_OVLY_GETDEVCAPS_MAX_WINDOWS	mmsystem.h		16387L
+N	MCI_OVLY_WINDOW_DEFAULT	mmsystem.h		0L
+N	SP_RETRY	print.h		-6
+Z	PD_DEFAULT_DEVMODE	print.h	a	Default DevMode
+Z	PD_PRINTER_MODEL	print.h	a	Printer Model
+Z	PD_INSTALLED_MEMORY	print.h	a	Installed Memory
+Z	PD_AVAILABLE_MEMORY	print.h	a	Available Memory
+N	INT_PD_DEFAULT_DEVMODE	print.h	=resource	1
+N	INT_PD_PRINTER_MODEL	print.h	=resource	2
+Z	DATATYPE_RAW	print.h	a	RAW
+Z	DATATYPE_EMF	print.h	a	EMF
+Z	DATATYPE_EPS	print.h	a	EPS
+N	DM_ORIENTATION	print.h		1L
+N	DM_PAPERSIZE	print.h		2L
+N	DM_PAPERLENGTH	print.h		4L
+N	DM_PAPERWIDTH	print.h		8L
+N	DM_SCALE	print.h		16L
+N	DM_COPIES	print.h		256L
+N	DM_DEFAULTSOURCE	print.h		512L
+N	DM_PRINTQUALITY	print.h		1024L
+N	DM_COLOR	print.h		2048L
+N	DM_DUPLEX	print.h		4096L
+N	DM_YRESOLUTION	print.h		8192L
+N	DM_TTOPTION	print.h		16384L
+N	DM_COLLATE	print.h		32768L
+N	DMPAPER_FIRST	print.h		1
+N	DMPAPER_LAST	print.h		68
+N	DMBIN_FIRST	print.h		1
+N	DMBIN_LAST	print.h		15
+N	DMRES_DRAFT	print.h		-1
+N	DMRES_LOW	print.h		-2
+N	DMRES_MEDIUM	print.h		-3
+N	DMRES_HIGH	print.h		-4
+N	DMDUP_LAST	print.h		3
+N	DMTT_LAST	print.h		4
+N	DM_GRAYSCALE	print.h		1L
+N	DM_INTERLACED	print.h		2L
+N	DMICMMETHOD_LAST	print.h		4
+N	DMICM_LAST	print.h		3
+N	DMMEDIA_LAST	print.h		3
+N	DMDITHER_LAST	print.h		10
+N	DM_IN_BUFFER	print.h		8
+N	DM_IN_PROMPT	print.h		4
+N	DM_OUT_BUFFER	print.h		2
+N	DM_OUT_DEFAULT	print.h		1
+N	DCTT_BITMAP	print.h		1L
+N	DCTT_DOWNLOAD	print.h		2L
+N	DCTT_SUBDEV	print.h		4L
+N	DCTT_DOWNLOAD_OUTLINE	print.h		8L
+N	PROC_EXTDEVICEMODE	print.h	=resource	90
+N	PROC_DEVICECAPABILITIES	print.h	=resource	91
+N	PROC_OLDDEVICEMODE	print.h	=resource	13
+Z	PROCNAME_EXTDEVICEMODE	print.h	a	EXTDEVICEMODE
+Z	PROCNAME_EXTDEVMODEPROPSHEET	print.h	a	EXTDEVICEMODEPROPSHEET
+N	PROC_EXTDEVICEMODEPROPSHEET	print.h	=resource	95
+N	PSN_FIRST	prsht.h		65336
+N	PSN_LAST	prsht.h		65237
+N	PSN_SETACTIVE	prsht.h		65336
+N	PSN_KILLACTIVE	prsht.h		65335
+N	PSN_APPLY	prsht.h		65334
+N	PSN_RESET	prsht.h		65333
+N	PSN_HELP	prsht.h		65331
+N	PSN_WIZBACK	prsht.h		65330
+N	PSN_WIZNEXT	prsht.h		65329
+N	PSN_WIZFINISH	prsht.h		65328
+N	PSN_QUERYCANCEL	prsht.h		65327
+N	PSM_SETCURSEL	prsht.h		1125
+N	PSM_REMOVEPAGE	prsht.h		1126
+N	PSM_ADDPAGE	prsht.h		1127
+N	PSM_CHANGED	prsht.h		1128
+N	PSM_RESTARTWINDOWS	prsht.h		1129
+N	PSM_REBOOTSYSTEM	prsht.h		1130
+N	PSM_CANCELTOCLOSE	prsht.h		1131
+N	PSM_QUERYSIBLINGS	prsht.h		1132
+N	PSM_UNCHANGED	prsht.h		1133
+N	PSM_APPLY	prsht.h		1134
+N	PSM_SETTITLE	prsht.h		1135
+N	PSM_SETWIZBUTTONS	prsht.h		1136
+N	PSM_PRESSBUTTON	prsht.h		1137
+N	PSM_SETCURSELID	prsht.h		1138
+N	PSM_SETFINISHTEXT	prsht.h		1139
+N	PSM_GETTABCONTROL	prsht.h		1140
+N	PSM_ISDIALOGMESSAGE	prsht.h		1141
+N	PSM_GETCURRENTPAGEHWND	prsht.h		1142
+N	ID_PSREBOOTSYSTEM	prsht.h		3
+N	MAX_MODULE_NAME	toolhelp.h		9
+N	LT_GDI_MAX	toolhelp.h		10
+N	VS_FFI_FILEFLAGSMASK	ver.h		63L
+N	VS_FF_DEBUG	ver.h		1L
+N	VS_FF_PRERELEASE	ver.h		2L
+N	VS_FF_PATCHED	ver.h		4L
+N	VS_FF_PRIVATEBUILD	ver.h		8L
+N	VS_FF_INFOINFERRED	ver.h		16L
+N	VS_FF_SPECIALBUILD	ver.h		32L
+N	VOS_UNKNOWN	ver.h		0L
+N	VOS__BASE	ver.h		0L
+N	VOS__WINDOWS16	ver.h		1L
+N	VOS__PM16	ver.h		2L
+N	VOS__PM32	ver.h		3L
+N	VOS__WINDOWS32	ver.h		4L
+N	VFT_UNKNOWN	ver.h		0L
+N	VFT_APP	ver.h		1L
+N	VFT_DLL	ver.h		2L
+N	VFT_DRV	ver.h		3L
+N	VFT_FONT	ver.h		4L
+N	VFT_VXD	ver.h		5L
+N	VFT_STATIC_LIB	ver.h		7L
+N	VFT2_UNKNOWN	ver.h		0L
+N	VFT2_DRV_PRINTER	ver.h		1L
+N	VFT2_DRV_KEYBOARD	ver.h		2L
+N	VFT2_DRV_LANGUAGE	ver.h		3L
+N	VFT2_DRV_DISPLAY	ver.h		4L
+N	VFT2_DRV_MOUSE	ver.h		5L
+N	VFT2_DRV_NETWORK	ver.h		6L
+N	VFT2_DRV_SYSTEM	ver.h		7L
+N	VFT2_DRV_INSTALLABLE	ver.h		8L
+N	VFT2_DRV_SOUND	ver.h		9L
+N	VFT2_DRV_COMM	ver.h		10L
+N	VFT2_DRV_INPUTMETHOD	ver.h		11L
+N	VFT2_FONT_RASTER	ver.h		1L
+N	VFT2_FONT_VECTOR	ver.h		2L
+N	VFT2_FONT_TRUETYPE	ver.h		3L
+N	VIF_TEMPFILE	ver.h		1L
+N	VIF_MISMATCH	ver.h		2L
+N	VIF_SRCOLD	ver.h		4L
+N	VIF_DIFFLANG	ver.h		8L
+N	VIF_DIFFCODEPG	ver.h		16L
+N	VIF_DIFFTYPE	ver.h		32L
+N	VIF_WRITEPROT	ver.h		64L
+N	VIF_FILEINUSE	ver.h		128L
+N	VIF_OUTOFSPACE	ver.h		256L
+N	VIF_ACCESSVIOLATION	ver.h		512L
+N	VIF_SHARINGVIOLATION	ver.h		1024L
+N	VIF_CANNOTCREATE	ver.h		2048L
+N	VIF_CANNOTDELETE	ver.h		4096L
+N	VIF_CANNOTRENAME	ver.h		8192L
+N	VIF_CANNOTDELETECUR	ver.h		16384L
+N	VIF_OUTOFMEMORY	ver.h		32768L
+N	MCI_SEQ_NONE	mmsystem.h		65533L

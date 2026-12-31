@@ -10,7 +10,7 @@
 
 /* `size` counts the 0. Null for `to`: a block from malloc. */
 char *__cdecl _fullpath(char *to, const char *path, size_t size) {
-    char all[2 * _MAX_PATH + 2];
+    LARGE char all[2 * _MAX_PATH + 2];
     size_t root, length;
     int drive = 0;
     if (path == 0 || *path == 0) return _getcwd(to, (int)size);

@@ -4,6 +4,7 @@
 #include <array>
 #include <format>
 #include <set>
+#include <utility>
 
 #include "core/text.hpp"
 #include "symbols/x86.hpp"
@@ -142,6 +143,8 @@ struct Path {
     std::optional<std::int64_t> cl;              // the value last put in cl (the thunk compiler's stub index)
     bool exact = true;                           // the depth does not rest on a callee's answer
     bool exact_at_frame = true;                  // ... and it did not at `mov ebp, esp`
+    std::optional<std::int64_t> way;             // where the function goes on behind the code of its `__finally`: pushed in front of that, whose `ret` goes there
+    std::optional<std::int64_t> depth_at_way;    // the depth with that on the stack
 };
 
 }  // namespace
@@ -219,6 +222,11 @@ std::optional<std::uint32_t> StackScanner::scan(const ExportingModule& m, std::i
             if (mn == "ret") {
                 const auto n = ops.empty() ? std::optional<std::int64_t>(0) : number(ops);
                 if (!n) break;
+                if (p.way && ops.empty() && (!p.depth || p.depth == p.depth_at_way)) {
+                    p.at = *std::exchange(p.way, std::nullopt);
+                    if (p.depth) *p.depth -= 4;
+                    continue;
+                }
                 // Depth that came through a call is only as good as the callee's answer: compiled code returns with the
                 // stack balanced, so trust `ret N` itself there.
                 if (!p.depth || (*p.depth != 0 && !p.exact)) {
@@ -265,6 +273,11 @@ std::optional<std::uint32_t> StackScanner::scan(const ExportingModule& m, std::i
                 p.depth = (p.depth && r) ? std::optional<std::int64_t>(*p.depth - *r) : std::nullopt;
             } else if (mn == "push") {
                 if (p.depth) *p.depth += 4;
+                // (the address of code of this function that uses its frame: `mov eax, [ebp-20h]`)
+                if (const auto to = ops.starts_with("0x") ? number(ops) : std::nullopt; to && *to > base + p.at && *to < base + p.at + 0x8000)
+                    if (const ByteView there = m.bytes_at(*to - base, 2); there.size() == 2 && (there[0] == 0x8B || there[0] == 0x83 || there[0] == 0xC7 || there[0] == 0xFF) &&
+                                                                          ((there[1] & 0xC7) == 0x45 || (there[1] & 0xC7) == 0x85))
+                        p.way = *to - base, p.depth_at_way = p.depth;
             } else if (mn == "pop") {
                 p.depth = (!p.depth || ops == "esp") ? std::nullopt : std::optional<std::int64_t>(*p.depth - 4);
             } else if (mn == "pushal") {

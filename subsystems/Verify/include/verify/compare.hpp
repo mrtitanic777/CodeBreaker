@@ -10,7 +10,7 @@
 // list of reasons a match is weaker than it looks are the same for all of them.
 //
 //     Equivalent     every input compared equal, and at least one run returned normally
-//     Consistent     compared equal, but no run returned (both sides only ever fail alike)
+//     Consistent     compared equal, but no run returned (both sides only ever fail alike); Inconclusive for a lane that asks for an end (Options)
 //     Divergent      some input showed a difference; `reason` says which kind
 //     Inconclusive   the original could not be observed on any input
 //
@@ -33,6 +33,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "base/cache.hpp"
@@ -55,6 +56,12 @@ inline constexpr int kRevision = 26;
 inline constexpr std::string_view kExitReturned = "ret";
 inline constexpr std::string_view kExitTruncated = "truncated";
 inline constexpr std::string_view kExitWildCall = "wild-call";
+
+// Why a body whose original never came to its end is not judged (Options::meant_end): every run faulted, every run was cut off at the step limit, or some
+// of each.
+inline constexpr std::string_view kOnlyFaults = "retail: only-faults";
+inline constexpr std::string_view kOnlyCutOff = "retail: only-cut-off";
+inline constexpr std::string_view kNoEnd = "retail: no-end";
 
 // What one run left behind, as the comparer sees it.
 struct Fingerprint {
@@ -124,6 +131,10 @@ struct Options {
     bool cut_off_counts_for_new_code = false;
     // The coverage is that of the runs that returned: of a function whose work was only ever seen up to a fault, neither its result nor its last writes were.
     bool only_ended = false;
+    // A body is judged only when some run of the original came to its end: it returned, or this says of the run that it ended as it was meant to (it called
+    // what never comes back). Two builds that fault alike, or are cut off alike, on every input have shown nothing of their work. Absent: such a body is
+    // Consistent.
+    std::function<bool(const Fingerprint&)> meant_end;
 };
 
 // The evidence gathered across the inputs of one judgement. compare() is its only user; it is a class so that the
@@ -133,6 +144,8 @@ public:
     // Fold in the two runs of one input. Returns the difference (None: they agree or the input was not an
     // observation); `leftover` is asked, for a return that differs, which bits are leftovers.
     Difference observe(const Fingerprint& a, const Fingerprint& b, const Input& input, const std::function<std::uint32_t()>& leftover);
+    // `meant_end` as in Options (it may be empty).
+    explicit Tally(std::function<bool(const Fingerprint&)> meant_end = nullptr) : meant_end_(std::move(meant_end)) {}
     void original_failed(const Fingerprint& a);
     bool clean() const { return clean_ > 0; }
     const std::set<std::int64_t>& covered() const { return covered_; }
@@ -145,7 +158,9 @@ private:
     std::set<std::int64_t> covered_, reached_;
     std::set<std::int64_t> finished_;    // covered by the runs that returned
     std::set<std::string> errors_;
+    std::function<bool(const Fingerprint&)> meant_end_;
     int seen_ = 0, clean_ = 0;
+    int meant_ = 0, faulted_ = 0;        // of the runs that did not return: ended as meant, and stopped by a fault (the rest were cut off)
     bool cut_off_ = false;               // a run was
     std::optional<int> ret_bits_;
     std::string detail_;
@@ -159,7 +174,7 @@ Outcome compare(const std::function<Fingerprint(const V&)>& run_original, const 
                 std::span<const V> vectors, std::span<const V> confirm = {}, Options options = {},
                 const std::function<std::vector<V>(const std::set<std::int64_t>&, const std::set<std::int64_t>&)>& directed = nullptr,
                 const std::function<std::uint32_t(const std::function<Fingerprint(const V&)>&, const V&, const Fingerprint&)>& leftover = nullptr) {
-    Tally tally;
+    Tally tally(options.meant_end);
     auto run = [&](std::span<const V> inputs) -> Difference {
         for (const V& v : inputs) {
             const Fingerprint a = run_original(v);

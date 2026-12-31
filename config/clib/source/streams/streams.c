@@ -1,7 +1,7 @@
 /* _iob _lib_hold _lib_let_go _lib_free_stream _lib_each_stream: all streams there are */
 #include "streams.h"
 
-FILE _iob[_NFILE] = {
+FILE _LIB_NEAR _iob[_NFILE] = {
     {0, 0, 0, _IOREAD, 0},
     {0, 0, 0, _IOWRT, 1},
     {0, 0, 0, _IOWRT | _IONBF, 2},

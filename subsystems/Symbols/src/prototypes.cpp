@@ -338,8 +338,11 @@ void read_declarations(const string& text, const string& header, PrototypeMap& o
         std::reverse(result.begin(), result.end());
         std::vector<string> kept;
         bool is_typedef = false;
-        for (const string& w : result) {
-            if (not_a_type(w) || !convention_of_word(w).empty() || text::iequals(w, "FAR") || text::iequals(w, "NEAR")) continue;
+        for (size_t k = 0; k < result.size(); ++k) {
+            const string& w = result[k];
+            if (not_a_type(w) || !convention_of_word(w).empty()) continue;
+            // (FAR in front of a star says what the result points with; any other one is the function's own, as in `int FAR PASCAL f`)
+            if ((text::iequals(w, "FAR") || text::iequals(w, "NEAR")) && (k + 1 == result.size() || result[k + 1] != "*")) continue;
             kept.push_back(w);
             if (w == "typedef") is_typedef = true;
         }

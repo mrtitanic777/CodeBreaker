@@ -10,6 +10,7 @@ double __cdecl _lib_sinh(double x) {
     return IS_ENDLESS(b) ? _lib_wrong(_OVERFLOW, "sinh", x, 0, b.value) : b.value;
 }
 
+#ifdef _M_IX86
 /* For the compiler, which has the argument in the processor for numbers. */
 __declspec(naked) void __cdecl _CIsinh(void) {
     __asm {
@@ -20,3 +21,4 @@ __declspec(naked) void __cdecl _CIsinh(void) {
         ret
     }
 }
+#endif

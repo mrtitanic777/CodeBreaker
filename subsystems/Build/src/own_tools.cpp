@@ -72,20 +72,32 @@ namespace {
 // Our own headers, those of the C library and those of Windows, as files that need not be on a disk; each kind in a folder of its own.
 class OwnHeaders {
 public:
-    static const OwnHeaders& all() {
-        static const OwnHeaders made;
-        return made;
+    static const OwnHeaders& of(Processor target) {
+        if (target == Processor::i86) {
+            static const OwnHeaders made_16(Processor::i86);
+            return made_16;
+        }
+        static const OwnHeaders made_32(Processor::i386);
+        return made_32;
     }
     const std::string& folders() const { return folders_; }
     const std::vector<std::pair<std::string, std::string>>& texts() const { return texts_; }     // by whole name
     bool has(std::string_view name) const { return names_.contains(text::replace_all(text::lower(name), "\\", "/")); }
 
 private:
-    OwnHeaders() {
+    explicit OwnHeaders(Processor target) {
         const config::Config& settings = config::current();
+        const std::filesystem::path lists = symbols::prototypes::HeaderFolders::shipped(settings.checkout_root());
         const std::filesystem::path c = settings.config_root() / "clib" / "include";
         for (const c_library::File& h : c_library::headers()) add(c, h.name, h.text);
-        const std::filesystem::path lists = symbols::prototypes::HeaderFolders::shipped(settings.checkout_root()), windows = lists.parent_path() / "headers";
+        if (target == Processor::i86) {
+            const std::filesystem::path windows = lists.parent_path() / "headers16";
+            const auto headers = symbols::windows_headers::WindowsHeaders::read16(lists);
+            for (const std::string& name : headers.names()) add(windows, name, headers.text(name).value());
+            folders_ = fs::to_text(c) + ";" + fs::to_text(windows);
+            return;
+        }
+        const std::filesystem::path windows = lists.parent_path() / "headers";
         const auto headers = symbols::windows_headers::WindowsHeaders::read(lists);
         for (const std::string& name : headers.names()) add(windows, name, headers.text(name).value());
         folders_ = fs::to_text(c) + ";" + fs::to_text(windows);
@@ -101,10 +113,10 @@ private:
 };
 
 // Whether the compiler ended at a header that is in none of the program's folders, and that we have.
-bool lacks_our_header(const std::string& said) {
+bool lacks_our_header(const std::string& said, Processor target) {
     static const Regex missing(R"(error C1083: [^']*'([^']+)')");
     const auto m = missing.search(said);
-    return m && OwnHeaders::all().has(m->group(1));
+    return m && OwnHeaders::of(target).has(m->group(1));
 }
 
 ToolOutcome run_once(Tool tool, Processor target, const std::vector<std::string>& arguments, const std::filesystem::path& folder,
@@ -140,7 +152,7 @@ public:
     // Adds what these messages miss. Whether there was anything.
     bool add(const std::string& said) {
         if (tool_ != Tool::Compiler && tool_ != Tool::Linker) return false;
-        if (target_ == Processor::i86) return add_import_libraries(said);
+        if (target_ == Processor::i86) return add_headers(said) || add_import_libraries(said) || add_c_library(said);
         return add_headers(said) || add_import_libraries(said) || add_c_library(said) || add_routines(said);
     }
     // What to say of it, a line; empty if there is nothing to say.
@@ -148,8 +160,8 @@ public:
 
 private:
     bool add_headers(const std::string& said) {
-        if (tool_ != Tool::Compiler || !headers_.given.empty() || !lacks_our_header(said)) return false;
-        const OwnHeaders& ours = OwnHeaders::all();
+        if (tool_ != Tool::Compiler || !headers_.given.empty() || !lacks_our_header(said, target_)) return false;
+        const OwnHeaders& ours = OwnHeaders::of(target_);
         add_folder("INCLUDE", ours.folders());
         for (const auto& [name, text] : ours.texts()) headers_.given.emplace_back(name, ByteView(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
         return true;
@@ -240,7 +252,9 @@ private:
         }
         fs::write_text(place_->path() / (stem + ".c"), source.c);
         done(Tool::Compiler, {"/nologo", "/c", "/w", "/Zl", stem + ".c"});
-        done(Tool::Librarian, {"/nologo", "/machine:ix86", "/def:" + definitions.front(), "/out:" + name, stem + ".obj"});
+        std::vector<std::string> words = {"/nologo", "/machine:ix86", "/out:" + name, stem + ".obj"};
+        if (!definitions.empty()) words.push_back("/def:" + definitions.front());
+        done(Tool::Librarian, words);
     }
 
     Tool tool_;
@@ -251,7 +265,7 @@ private:
     MemoryFiles headers_;
     std::set<std::string> asked_, routines_;
     std::optional<fs::ScopedTempDir> place_, routines_place_;
-    c_library::LibraryForLink c_library_;
+    c_library::LibraryForLink c_library_{target_};
 };
 
 }  // namespace

@@ -2,6 +2,7 @@
 // each where L2's address spaces and types say so, in the order c_text ran them: the pointer passes, then those that read what the
 // module says of the function. Each is the Python's, step for step.
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <variant>
 
@@ -318,6 +319,10 @@ std::pair<std::string, X> far_target(const X& off) {
         else {
             auto it = n ? now->far_pointers.find(*n) : now->far_pointers.end();
             target = it != now->far_pointers.end() ? it->second : "uint1";
+            // (a near pointer kept in a global says itself what it points to: MNMSHCO's 7:6FD2 puts four bytes back through one, `mov es:[bx], eax`, and wrote one)
+            const std::string own = py::strip(type_text(first.get("type")));
+            if (it == now->far_pointers.end() && same(first, off) && py::endswith(own, "*") && SIZEOF.count(py::strip(own.substr(0, own.size() - 1))))
+                target = py::strip(own.substr(0, own.size() - 1));
         }
         offset = off;
     }
@@ -1392,6 +1397,56 @@ Opt high_of(const std::string& text) {
     return std::nullopt;                                 // ('' or None ...: None)
 }
 
+// A far pointer's segment as it is written. A pointer that lies in an array of the frame has no name of its own: its high word is read where it lies.
+// (MNMSHCO's 7:2C26 read the segment of `psStack_6`, which nothing declared.)
+std::string segment_text(const X& seg) {
+    const std::string text = expr(seg);
+    const Opt pointer = high_of(py::strip(text));
+    return pointer && now->ren.count(*pointer) != 0 ? "(*(uint2 *)((char *)&" + local_text(*pointer) + " + 2))" : text;
+}
+
+// `text`, a place worked out from the far pointer `p` through casts, brackets and sums, as a far pointer into p's segment: every cast on the
+// way to p becomes one to a far pointer, for one to a near pointer or to a word loses the segment, and DS takes its place. NETDI's 17:06CE
+// passed `(BYTE __far *)((int)((BYTE __far *)a3 + 8))`, MNMSHCO's 3:0ED6 `(int2)(code *)(int2)p`, WINFILE's 11:0430 wrote to and MNMFT_'s
+// 5:052E compared with `(uint1 *)((T *)p) + 0xe`. Nothing when the way to p has something else in it.
+Opt kept_far(const std::string& text, const std::string& p) {
+    static const re::Regex CASTS("\\(\\s*([A-Za-z_][\\w ]*?)\\s*(?:__far\\s*)?((?:\\*\\s*)*)\\)\\s*(?=[\\w(&])"), NUMBER("u?int[24]|xunknown[24]");
+    const std::string frame = "codebreaker_frame.";
+    std::string out, casts;   // casts: those just read, one behind the other, as they are written
+    bool number = false;      // a cast to a number is among them: the place is counted in bytes, whatever stands behind it
+    size_t i = 0;
+    while (i < text.size()) {
+        if (text[i] == ' ') {
+            ++i;
+            continue;
+        }
+        const size_t name = text.compare(i, frame.size(), frame) == 0 ? i + frame.size() : i, end = name + p.size();
+        if (text.compare(name, p.size(), p) == 0 && (end >= text.size() || !(std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')))
+            return out + (casts.empty() ? "(uint1 __far *)" : casts) + text.substr(i);
+        const re::Match m = CASTS.match(text.substr(i));
+        if (m && m.group(1) != p) {
+            const std::string stars = m.group(2);
+            const bool pointer = stars.find('*') != std::string::npos;
+            if (!pointer && !NUMBER.fullmatch(m.group(1))) return std::nullopt;
+            if (!number) {
+                std::string type = pointer ? m.group(1) : "uint1";
+                for (auto k = std::count(stars.begin(), stars.end(), '*'); k > 1; --k) type += " *";
+                casts += "(" + type + " __far *)";
+            }
+            number = number || !pointer;
+            i += m.group(0).size();
+            continue;
+        }
+        const bool address = text[i] == '&' && i + 1 < text.size() && text[i + 1] == '(';   // (`&((T *)p)->f`)
+        if (text[i] != '(' && !address) return std::nullopt;
+        out += casts + text[i];
+        casts.clear();
+        number = false;
+        ++i;
+    }
+    return std::nullopt;
+}
+
 std::set<std::string> far_decl_names(const std::vector<std::pair<std::string, X>>& decls) {
     static const re::Regex R("__far\\s*\\*\\s*(\\w+)\\s*[;,)]");
     std::set<std::string> out;
@@ -1454,34 +1509,29 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
         }
         return std::nullopt;
     };
-    auto halves_text = [](const X& off, const std::string& p, const std::string& target) {
-        std::string sum_ = pointer_cast(off) ? written(at(off, "x"), &off) : expr(off);
-        std::string q = re::escape(p);
-        // ((int2)((T *)p + 8) with p's own segment is that place in p's segment: the cast is of a sum, and goes with it -- NETDI's 17:06CE passed
-        // `(BYTE __far *)((int)((BYTE __far *)a3 + 8))`, a number that DS made far)
-        sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*\\((?=\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)?" + q + "\\b)").sub_fn([](const re::Match&) { return std::string("(uint1 __far *)("); }, sum_);
-        // ((int2)(T *)p + 6 with p's own segment is p's segment at its offset + 6: the bytes past p, not the number alone -- SUWIN's
-        // 8:0000 read `es:[bx + 6]` of the record it was passed as `(T __far *)((int)(T __far *)p + 6)`, segment 0)
-        sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)?" + q + "\\b").sub_fn(
-            [&](const re::Match&) { return "(uint1 __far *)" + p; }, sum_);
-        sum_ = re::rx("\\(\\s*((?:(?!__far)[\\w ])+?)\\s*\\*\\s*\\)\\s*" + q + "\\b").sub_fn(
-            [&](const re::Match& m) { return "(" + m.group(1) + " __far *)" + p; }, sum_);
-        if (!re::rx("__far \\*\\)\\s*" + q + "\\b").search(sum_))
-            sum_ = re::rx("\\b" + q + "\\b").sub_fn([&](const re::Match&) { return "(uint1 __far *)" + p; }, sum_, 1);
-        return "((" + (target == "void" || target == "code" ? std::string("uint1") : target) + " __far *)(" + sum_ + "))";
-    };
+    const auto place_of = [](const X& off) { return pointer_cast(off) ? written(at(off, "x"), &off) : expr(off); };
     for (auto& np : nodes) {
         const X& e = np.e;
         auto parts = mk_fp(e);
         if (!parts || in_whole(e)) continue;
         X seg = parts->first, off = parts->second;
+        const size_t before = consumed.size();
         Opt hp = own_halves(seg, off);
+        // (a place whose way from the pointer is not followed to its end is written below, with the segment and the offset the tree has)
+        if (hp && !kept_far(place_of(off), *hp)) {
+            consumed.resize(before);
+            hp = std::nullopt;
+        }
         if (hp) {
             Opt pc = pointer_cast(off);
             if (!pc) pc = pointer_cast(leftmost(off));
             std::string target = pc && !pc->empty() ? *pc : "uint1";
             std::string h = *hp;
-            rewrite(e, [off, h, target, halves_text](const X&) { return halves_text(off, h, target); }, true);
+            rewrite(e, [seg, off, h, target, place_of](const X&) {
+                const std::string to = target == "void" || target == "code" ? std::string("uint1") : target, place = place_of(off);
+                const Opt whole = kept_far(place, h);   // (none: another pass has rewritten the place since)
+                return "((" + to + " __far *)" + (whole ? "(" + *whole + ")" : "MK_FP(" + segment_text(seg) + ", " + place + ")") + ")";
+            }, true);
             continue;
         }
         auto ft = far_target(off);
@@ -1497,7 +1547,7 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
         const bool bare = target == "uint1" && !up.is_none() && up.get("node") == "Call" && !same(up.get("target"), e) &&
                           type_text(e.get("type")) == "void *" && !pointer_cast(off) && !pointer_cast(leftmost(off));
         rewrite(e, [seg, offset, target, off, bare](const X&) {
-            std::string s = expr(seg);                     // (left to right, as the Python's % tuple)
+            std::string s = segment_text(seg);             // (left to right, as the Python's % tuple)
             std::string o = written(offset, same(offset, off) ? nullptr : &off);
             if (bare) return "MK_FP(" + s + ", " + o + ")";
             return "((" + pops(target + " __far *") + ")MK_FP(" + s + ", " + o + "))";

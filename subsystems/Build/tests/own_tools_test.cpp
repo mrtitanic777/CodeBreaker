@@ -12,6 +12,8 @@
 #include "core/sys.hpp"
 #include "core/testing.hpp"
 #include "core/testing_work.hpp"
+#include "symbols/prototypes.hpp"
+#include "symbols/windows_headers.hpp"
 
 using namespace cb;
 namespace own_tools = cb::build::own_tools;
@@ -138,10 +140,49 @@ CB_TEST("own_tools.a_windows_program_needs_no_headers_of_microsofts", [] {
         CB_CHECK_EQ(made.out, "a.c\n");
         CB_CHECK_EQ(made.exit_code, 0);
     }
+    // (windows.h has __try's names from excpt.h, and rpc.h as Windows' own has it)
+    fs::write_text(dir / "c.c", "#include <windows.h>\n#include <rpcndr.h>\n"
+                                "int read(int *from) {\n    __try {\n        return *from;\n    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {\n        return -1;\n    }\n}\n"
+                                "RPC_STATUS ask(handle_t server, UUID *made) {\n    RPC_STATUS status = RpcEpResolveBinding(server, NULL);\n"
+                                "    RpcTryExcept\n        if (status == RPC_S_OK) status = UuidCreate(made);\n    RpcExcept(1)\n        status = RpcExceptionCode();\n    RpcEndExcept\n    return status;\n}\n");
+    for (const Words& words : {Words{"/nologo", "/c", "/W3", "/WX", "c.c"}, Words{"/nologo", "/c", "/W3", "/WX", "/Tpc.c"}}) CB_CHECK_EQ(run(words).out, "c.c\n");
     fs::write_text(dir / "windows.h", "#error mine\n");
     CB_CHECK(run({"/nologo", "/c", "/I.", "a.c"}).out.find("mine") != std::string::npos);
     fs::write_text(dir / "b.c", "#include <nowhere.h>\n");
     CB_CHECK(run({"/nologo", "/c", "b.c"}).out.find("C1083") != std::string::npos);
+});
+
+// The same for 16 bits, to the program's end: Windows' headers for the compiler, libw.lib for the linker. (Windows no longer runs it: its file is read.)
+CB_TEST("own_tools.a_16_bit_windows_program_needs_nothing_of_microsofts", [] {
+    if (!own_tools::available()) return;
+    const std::filesystem::path dir = empty_folder("windows-16");
+    fs::write_text(dir / "a.c", "#define STRICT\n#include <windows.h>\n#include <commdlg.h>\nint _acrtused;\n"
+                                "typedef char is_26[sizeof(WNDCLASS) == 26 ? 1 : -1];\ntypedef char is_18[sizeof(MSG) == 18 ? 1 : -1];\ntypedef char is_72[sizeof(OPENFILENAME) == 72 ? 1 : -1];\n"
+                                "LRESULT CALLBACK _export handler(HWND window, UINT message, WPARAM w, LPARAM l) {\n"
+                                "    PAINTSTRUCT paint;\n"
+                                "    if (message == WM_PAINT) {\n        SetTextColor(BeginPaint(window, &paint), RGB(1, 2, 3));\n        EndPaint(window, &paint);\n        return 0;\n    }\n"
+                                "    return DefWindowProc(window, message, w, l);\n}\n"
+                                "int PASCAL WinMain(HINSTANCE instance, HINSTANCE before, LPSTR line, int show) {\n    static WNDCLASS c;\n    MSG message;\n"
+                                "    c.lpfnWndProc = handler;\n    c.hInstance = instance;\n    c.hIcon = LoadIcon(NULL, IDI_APPLICATION);\n    c.lpszClassName = \"A\";\n"
+                                "    if (!before && !RegisterClass(&c)) return 1;\n    ShowWindow(CreateWindow(\"A\", line, WS_OVERLAPPEDWINDOW, 0, 0, 9, 9, NULL, NULL, instance, NULL), show);\n"
+                                "    while (GetMessage(&message, NULL, 0, 0)) DispatchMessage(&message);\n    return (int)message.wParam;\n}\n");
+    fs::write_text(dir / "start.asm", ".model small, pascal\n.386\nextrn INITTASK:far, WAITEVENT:far, INITAPP:far, WINMAIN:near\n.stack 1400h\n.data\ndb 16 dup (0)\n.code\n"
+                                      "start:\n    call INITTASK\n    push di\n    push si\n    push es\n    push bx\n    push dx\n    push 0\n    call WAITEVENT\n    push di\n    call INITAPP\n"
+                                      "    call WINMAIN\n    mov ah, 4Ch\n    int 21h\nend start\n");
+    fs::write_text(dir / "a.def", "NAME A\nEXETYPE WINDOWS\nCODE PRELOAD MOVEABLE\nDATA PRELOAD MOVEABLE MULTIPLE\nHEAPSIZE 1024\n");
+    const auto run = [&](own_tools::Tool tool, const Words& words) { return own_tools::run(tool, build::Processor::i86, words, dir, {{"LIB", ""}, {"INCLUDE", ""}}); };
+    const build::ToolOutcome compiled = run(own_tools::Tool::Compiler, {"/nologo", "/c", "/W3", "/WX", "/Zl", "/Gs", "/GA", "a.c"});
+    CB_CHECK_EQ(compiled.out, "a.c\n");
+    CB_CHECK_EQ(compiled.exit_code, 0);
+    CB_CHECK_EQ(run(own_tools::Tool::Assembler, {"/nologo", "/c", "start.asm"}).exit_code, 0);
+    const build::ToolOutcome made = run(own_tools::Tool::Linker, {"/nologo", "/nod", "start.obj a.obj,a.exe,nul,libw.lib,a.def;"});
+    CB_CHECK_EQ(made.out, "");
+    CB_CHECK_EQ(made.exit_code, 0);
+    const Bytes image = fs::read_file(dir / "a.exe");
+    const std::string bytes(image.begin(), image.end());
+    CB_CHECK(bytes.find("NE") != std::string::npos && bytes.find("\4USER") != std::string::npos && bytes.find("\3GDI") != std::string::npos);
+    fs::write_text(dir / "b.c", "#include <stdio.h>\n");   // (the C library's headers are there as well)
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/nologo", "/c", "b.c"}).exit_code, 0);
 });
 
 // No library of Microsoft's is given: the link gets the import libraries it asks for made from our list, and a library of the program's own goes first.
@@ -163,6 +204,44 @@ CB_TEST("own_tools.a_windows_program_needs_no_import_libraries_of_microsofts", [
 });
 
 // An ordinary C program, and nothing else: headers, C library and import library are CodeBreaker's.
+// windows.h has OLE where the Windows 95 SDK's has it, and leaves it out where that does.
+CB_TEST("own_tools.windows_h_has_ole_unless_it_is_told_not_to", [] {
+    if (!own_tools::available()) return;
+    const std::filesystem::path dir = empty_folder("windows-ole");
+    const std::string mine = "typedef int IStream, BSTR, IID;\n";   // (names of OLE's: refused where windows.h has them)
+    for (const auto& [defined, has_ole] : {std::pair{"", true}, std::pair{"#define WIN32_LEAN_AND_MEAN\n", false}, std::pair{"#define NOGDI\n", false},
+                                           std::pair{"#define WIN32_LEAN_AND_MEAN\n#define INC_OLE2\n", true}}) {
+        fs::write_text(dir / "a.c", std::string(defined) + "#include <windows.h>\n" + mine);
+        const build::ToolOutcome made = own_tools::run(own_tools::Tool::Compiler, build::Processor::i386, {"/nologo", "/c", "a.c"}, dir, {{"LIB", ""}, {"INCLUDE", ""}});
+        CB_CHECK_EQ(made.out.find("error") != std::string::npos, has_ole);
+    }
+});
+
+// OLE's headers and the identifiers of uuid.lib: Windows itself is asked for an interface by them.
+CB_TEST("own_tools.an_ole_program_needs_nothing_of_microsofts", [] {
+    if (!own_tools::available()) return;
+    const std::filesystem::path dir = empty_folder("ole");
+    const std::string head = "#define COBJMACROS\n#include <windows.h>\n#include <ole2.h>\nvoid __cdecl start(void) {\n    IStream *made;\n    IUnknown *asked;\n    ULONG written = 0;\n"
+                             "    if (FAILED(CreateStreamOnHGlobal(NULL, TRUE, &made))) ExitProcess(100);\n";
+    fs::write_text(dir / "a.c", head + "    if (IStream_QueryInterface(made, &IID_IStream, (void **)&asked) != S_OK) ExitProcess(101);\n"
+                                       "    if (IUnknown_QueryInterface(asked, &IID_IMoniker, (void **)&asked) != E_NOINTERFACE) ExitProcess(102);\n"
+                                       "    IStream_Write(made, \"four\", 4, &written);\n    ExitProcess(written + IStream_Release(made));\n}\n");
+    fs::write_text(dir / "b.cpp", "extern \"C\" void __cdecl start(void);\n" + head +
+                                      "    if (made->QueryInterface(IID_IStream, (void **)&asked) != S_OK) ExitProcess(101);\n    if (asked->Release() != 1) ExitProcess(102);\n"
+                                      "    made->Write(\"four\", 4, &written);\n    ExitProcess(written + made->Release());\n}\n"
+                                      "class Mine : public IPersist {\npublic:\n    STDMETHOD(QueryInterface)(REFIID, void **) { return E_NOINTERFACE; }\n    STDMETHOD_(ULONG, AddRef)() { return 2; }\n"
+                                      "    STDMETHOD_(ULONG, Release)() { return 1; }\n    STDMETHOD(GetClassID)(CLSID *id) { *id = CLSID_NULL; return S_OK; }\n};\nMine mine;\nIPersist *known = &mine;\n");
+    const auto run = [&](own_tools::Tool tool, const Words& words) { return own_tools::run(tool, build::Processor::i386, words, dir, {{"LIB", ""}, {"INCLUDE", ""}}); };
+    for (const auto& [source, object, expected] : {std::tuple{"a.c", "a.obj", 5u}, std::tuple{"b.cpp", "b.obj", 4u}}) {
+        const build::ToolOutcome compiled = run(own_tools::Tool::Compiler, {"/nologo", "/c", "/W3", "/WX", "/Zl", source});
+        CB_CHECK_EQ(compiled.out, std::string(source) + "\n");
+        const build::ToolOutcome made = run(own_tools::Tool::Linker, {"/nologo", "/subsystem:console", "/entry:start", "/out:o.exe", object, "kernel32.lib", "ole32.lib", "uuid.lib"});
+        CB_CHECK_EQ(made.out, "");
+        const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "o.exe")}, .cwd = dir});
+        CB_CHECK_EQ(ran.exit_code, expected);
+    }
+});
+
 CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
     if (!own_tools::available()) return;       // (the build tools are not in this system's kernel)
     const std::filesystem::path dir = empty_folder("c-library");
@@ -197,6 +276,24 @@ CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
         CB_CHECK_EQ(std::string(ran.out.begin(), ran.out.end()), "1\r\n");
     }
 
+    // A program and a DLL built so have each a library of their own: the DLL frees what it allocated, and its first file has the same place in its table. Each thread has its own_one.
+    fs::write_text(dir / "two.c", "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nstatic __declspec(thread) int own_one = 7;\n__declspec(dllexport) int shared = 40;\n"
+                                  "__declspec(dllexport) char *give(const char *text) { ++own_one; return _strdup(text); }\n"
+                                  "__declspec(dllexport) int take(char *text) { free(text); return own_one; }\n"
+                                  "__declspec(dllexport) int place(void) { FILE *f = fopen(\"two.txt\", \"w\"); const int at = f - stdin; fclose(f); return at; }\n");
+    fs::write_text(dir / "one.c", "#include <process.h>\n#include <stdio.h>\n__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void *handle, unsigned long time);\n"
+                                  "__declspec(dllimport) extern int shared;\n__declspec(dllimport) char *give(const char *text);\n__declspec(dllimport) int take(char *text);\n__declspec(dllimport) int place(void);\n"
+                                  "static unsigned __stdcall run(void *to) { *(int *)to = take(give(\"thread\")); return 0; }\n"
+                                  "int main(void) {\n    FILE *f = fopen(\"one.txt\", \"w\");\n    char *text = give(\"of the DLL\");\n    int other;\n    give(\"once more\");\n"
+                                  "    WaitForSingleObject((void *)_beginthreadex(0, 0, run, &other, 0, 0), 0xffffffff);\n"
+                                  "    printf(\"%s %d %d\", text, ++shared, f - stdin == place());\n    printf(\" %d %d\\n\", take(text), other);\n    return 0;\n}\n");
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/nologo", "/MD", "/LD", "two.c"}).exit_code, 0);
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/nologo", "/MD", "one.c", "two.lib"}).out, "one.c\n");
+    if (sys::kWindows) {
+        const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "one.exe")}, .cwd = dir});
+        CB_CHECK_EQ(std::string(ran.out.begin(), ran.out.end()), "of the DLL 41 1 9 8\r\n");
+    }
+
     // What is not a C library stays missing, and so does a name that no library has; a program that wants none gets none.
     fs::write_text(dir / "c.c", "int nowhere(void);\nint main(void) { return nowhere(); }\n");
     CB_CHECK(run(own_tools::Tool::Compiler, {"/nologo", "a.c", "/link", "mylib.lib"}).out.find("\"mylib.lib\"") != std::string::npos);
@@ -210,4 +307,25 @@ CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
     CB_CHECK_EQ(run(own_tools::Tool::Librarian, {"/nologo", "/out:libc.lib", "own.obj"}).exit_code, 0);
     const std::string partly = run(own_tools::Tool::Compiler, {"/nologo", "a.c"}).out;
     CB_CHECK(partly.find("\"_atof\"") != std::string::npos && partly.find("\"__strdup\"") != std::string::npos && partly.find("\"_strdup\"") == std::string::npos);
+});
+
+// Each header of Windows that CodeBreaker writes compiles where it is the first and only one: print.h of 16 bits did not, and nothing said so.
+CB_TEST("own_tools.every_header_of_windows_compiles_alone", [] {
+    if (!own_tools::available()) return;
+    using symbols::windows_headers::WindowsHeaders;
+    const auto lists = symbols::prototypes::HeaderFolders::shipped(testing::data_path("..").lexically_normal());
+    for (const auto target : {build::Processor::i86, build::Processor::i386}) {
+        const bool is_16 = target == build::Processor::i86;
+        const std::filesystem::path dir = empty_folder(is_16 ? "headers-alone-16" : "headers-alone-32");
+        std::vector<std::string> arguments = {"/nologo", "/c", "/W1"};
+        const std::vector<std::string> names = (is_16 ? WindowsHeaders::read16(lists) : WindowsHeaders::read(lists)).names();
+        CB_CHECK(names.size() > 10);
+        for (const std::string& name : names) {
+            const std::string file = name.substr(0, name.find('.')) + ".c";
+            fs::write_text(dir / file, "#include <" + name + ">\nint x;\n");
+            arguments.push_back(file);
+        }
+        const build::ToolOutcome made = own_tools::run(own_tools::Tool::Compiler, target, arguments, dir, {{"LIB", ""}, {"INCLUDE", ""}});
+        CB_CHECK_EQ(made.out.find(" error C") == std::string::npos ? std::string() : made.out, std::string());
+    }
 });

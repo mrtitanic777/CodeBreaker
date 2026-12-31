@@ -18,7 +18,9 @@ typedef int sig_atomic_t;
 #define SIGFPE 8                        /* an error in computing with a point; the handler is told which (float.h) */
 #define SIGSEGV 11                      /* memory that is not the program's */
 #define SIGTERM 15
+#ifndef _LIB_16
 #define SIGBREAK 21                     /* ^Break */
+#endif
 #define SIGABRT 22                      /* abort */
 #define NSIG 23
 

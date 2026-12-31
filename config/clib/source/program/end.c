@@ -1,4 +1,4 @@
-/* _onexit _cexit _c_exit _exit _lib_at_end: the end of the program */
+/* _onexit _cexit _c_exit _exit _lib_at_end _lib_is_over: the end of the program */
 #include <stdlib.h>
 #include "../library.h"
 
@@ -16,6 +16,7 @@ struct block {
     int count;
     struct entry entries[32];
 };
+int _lib_is_over = 0;
 static struct block first, *last = &first;
 static long lock;
 
@@ -71,5 +72,6 @@ void __cdecl _c_exit(void) { _lib_end_last(); }
 
 void __cdecl _exit(int code) {
     _c_exit();
+    _lib_is_over = 1;
     _sys_exit(code);
 }

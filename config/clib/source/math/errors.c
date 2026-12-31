@@ -1,5 +1,4 @@
-/* _lib_none _lib_endless _lib_nothing _lib_wrong _lib_checked _lib_whole_kind: what goes wrong in math.h */
-#include <errno.h>
+/* _lib_none _lib_endless _lib_nothing _lib_whole_kind: numbers that are none, and whole ones */
 #include "numbers.h"
 
 static double made(unsigned long high) {
@@ -12,28 +11,6 @@ static double made(unsigned long high) {
 double __cdecl _lib_none(void) { return made(0xfff80000UL); }
 double __cdecl _lib_endless(int is_negative) { return made(is_negative ? 0xfff00000UL : 0x7ff00000UL); }
 double __cdecl _lib_nothing(int is_negative) { return made(is_negative ? 0x80000000UL : 0); }
-
-double __cdecl _lib_wrong(int type, char *name, double x, double y, double result) {
-    struct _exception e;
-    e.type = type;
-    e.name = name;
-    e.arg1 = x;
-    e.arg2 = y;
-    e.retval = result;
-    if (_matherr(&e) == 0) {
-        if (type == _DOMAIN) errno = EDOM;
-        else if (type == _SING || type == _OVERFLOW) errno = ERANGE;
-    }
-    return e.retval;
-}
-
-double __cdecl _lib_checked(char *name, double x, double y, double result) {
-    union bits b;
-    b.value = result;
-    if (IS_ENDLESS_OR_NONE(b)) return _lib_wrong(_OVERFLOW, name, x, y, result);
-    if ((b.words[1] & 0x7ff00000UL) == 0) return _lib_wrong(_UNDERFLOW, name, x, y, result);
-    return result;
-}
 
 int __cdecl _lib_whole_kind(double value) {
     union bits b;

@@ -187,3 +187,26 @@ CB_TEST("front_preprocessor.numbers_and_characters", [] {
     CB_CHECK_EQ(read_characters(a, "L\"a\"", {}).bytes, std::string("a\0", 2));
     CB_CHECK_EQ(value_of(a, read_characters(a, "'\\377'", {}), {}), std::int64_t{-1});
 });
+
+// A file whose whole text stands in one #ifndef is not opened again while the name is defined, and every other file is.
+CB_TEST("front_preprocessor.a_guarded_file_is_read_once", [] {
+    const auto times = [](const std::string& header, const std::string& source) {
+        Unit unit(Target::bits32());
+        int opened = 0;
+        Preprocessor p(unit, [&](const std::string&) { ++opened; return std::optional(header); }, {"inc"});
+        std::string text;
+        for (const Token& t : p.run(source, "a.c").tokens)
+            if (!t.is_end()) text += *t.text + " ";
+        return std::to_string(opened) + ": " + text;
+    };
+    const std::string twice = "#include <h.h>\n#include <h.h>\n", guarded = "/* a */\n#ifndef H\n#define H\n#if 1\nx\n#else\ny\n#endif\n#endif /* H */\n";
+    CB_CHECK_EQ(times(guarded, twice), "1: x ");
+    CB_CHECK_EQ(times(guarded, "#include <h.h>\n#undef H\n#include <h.h>\n"), "2: x x ");
+    CB_CHECK_EQ(times(guarded, "#define H\n" + twice), "1: ");
+    CB_CHECK_EQ(times("#ifndef H\n#define H\nx\n#endif\ny\n", twice), "2: x y y ");
+    CB_CHECK_EQ(times("y\n#ifndef H\n#define H\nx\n#endif\n", twice), "2: y x y ");
+    CB_CHECK_EQ(times("#ifndef H\n#define H\nx\n#else\nz\n#endif\n", twice), "2: x z ");
+    CB_CHECK_EQ(times("#ifndef H\n#define H\nx\n#endif\n#ifdef H\nz\n#endif\n", twice), "2: x z z ");
+    CB_CHECK_EQ(times("#ifndef H\nx\n#endif\n", twice), "2: x x ");
+    CB_CHECK_EQ(times("#define K\n#ifndef H\n#define H\nx\n#endif\n", twice), "2: x ");
+});

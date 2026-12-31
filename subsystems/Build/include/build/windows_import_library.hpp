@@ -10,10 +10,10 @@
 
 namespace cb::build {
 
-// What our librarians make a library of.
+// What our librarians make a library of. uuid.lib has no DLL: it is OLE's identifiers as data.
 struct ImportLibrarySource {
-    std::string c;                          // 32 bits: functions with the names and arguments of the DLL's; empty in 16 bits
-    std::vector<std::string> definitions;   // a definition file for each DLL (32 bits: one)
+    std::string c;                          // 32 bits: functions with the names and arguments of the DLL's, or the data; empty in 16 bits
+    std::vector<std::string> definitions;   // a definition file for each DLL (32 bits: one, or none)
 };
 // ... for the library of this name; nothing when the lists know no such DLL.
 std::optional<ImportLibrarySource> windows_import_library(std::string_view library, Processor target);

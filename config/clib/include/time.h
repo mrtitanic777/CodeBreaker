@@ -43,18 +43,18 @@ char *_LIB_CALL ctime(const time_t *when);
 size_t _LIB_CALL strftime(char *to, size_t size, const char *format, const struct tm *when);
 
 /* Not in standard C: */
-extern int _daylight;                   /* not 0: the place has summer time */
-extern long _timezone;                  /* seconds behind Greenwich, in winter */
-extern char *_tzname[2];
+extern int _LIB_NEAR _daylight;                   /* not 0: the place has summer time */
+extern long _LIB_NEAR _timezone;                  /* seconds behind Greenwich, in winter */
+extern char *_LIB_NEAR _tzname[2];
 void _LIB_CALL _tzset(void);            /* sets these from the variable TZ, or from what the system says */
 char *_LIB_CALL _strdate(char *to);     /* "12/30/94" */
 char *_LIB_CALL _strtime(char *to);     /* "14:05:59" */
 
 #if !__STDC__                           /* the older names */
 #define CLK_TCK CLOCKS_PER_SEC
-extern int daylight;
-extern long timezone;
-extern char *tzname[2];
+extern int _LIB_NEAR daylight;
+extern long _LIB_NEAR timezone;
+extern char *_LIB_NEAR tzname[2];
 void _LIB_CALL tzset(void);
 #endif
 

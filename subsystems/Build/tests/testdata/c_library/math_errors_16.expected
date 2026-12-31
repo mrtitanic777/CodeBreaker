@@ -1,0 +1,43 @@
+[1 sqrt -1 0]sqrt(-1) 5 0
+[2 log 0 -1.79769e+308]log(0) 5 0
+[1 log -1 -1.79769e+308]log(-1) 5 0
+[2 log10 0 -1.79769e+308]log10(0) 5 0
+[1 log10 -2 -1.79769e+308]log10(-2) 5 0
+[1 acos 2 0]acos(2) 5 0
+[1 asin -2 0]asin(-2) 5 0
+exp(1000) 1.#INF 0
+exp(1001) 1.#INF 0
+exp(-1000) 0 0
+exp(-740) 4.19956e-322 0
+[1 pow 0 -1 0]pow(0, -1) 5 0
+[1 pow 0 0 0]pow(nothing, nothing) 5 0
+[1 pow -2 0.5 0]pow(-2, .5) 5 0
+pow(10, 400) 1.#INF 0
+pow(-10, 401) -1.#INF 0
+pow(10, -400) 0 0
+sinh(1000) 1.#INF 0
+sinh(-1001) -1.#INF 0
+cosh(1000) 1.#INF 0
+tanh(1000) 1 0
+fmod(1, nothing) 0 0
+fmod(endless, 1) 0 0
+[1 atan2 0 0 0]atan2(nothing, nothing) 5 0
+[5 tan 1e+300 0]tan(1e300) 5 0
+[5 sin 1e+300 0]sin(1e300) 5 0
+[5 sin 1.79769e+308 0]sin(endless) 5 0
+sin(none) 0 0
+floor(endless) 1.79769e+308 0
+ceil(none) 0 0
+sqrt(none) 0 0
+atan2(none, 1) 0 0
+[1 pow 0 0 0]pow(none, 0) 5 0
+pow(1, none) 1 0
+ldexp(1, 5000) 1.79769e+308 34
+ldexp(1, -5000) 0 0
+ldexp(none, 1) 0 0
+frexp(endless, &i) 1 0
+modf(endless, &result) 0 0
+fabs(none) 0 0
+tan(1.5707963267948966) -1.#INF 0
+atan(none) 0 0
+tanh(none) 0 0

@@ -236,11 +236,12 @@ Different from LIB 2.50: files have no date, a renamed `__fastcall` function get
 ## The C library
 
 CodeBreaker has a C library of its own, for programs that bring none: headers in `config/clib/include`, C sources in `config/clib/source`. It is being written: there are the start and the end of a console
-program, the heap, `string.h`, `ctype.h`, `stdlib.h`, `stdio.h`, `time.h`, `math.h`, `locale.h`, `signal.h`, `setjmp.h`, `assert.h`, files by their numbers and folders (`io.h`, `sys/stat.h`),
-and what the compiler calls for (whole numbers of 64 bits, room on the stack), for 32-bit Windows. `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
+program, a program with windows and a DLL, threads (`process.h`), `__try` (`excpt.h`), the console (`conio.h`), the heap, `string.h`, `ctype.h`, `stdlib.h`, `stdio.h`, `time.h`, `math.h`, `locale.h`, `signal.h`, `setjmp.h`, `assert.h`, files by their numbers and folders (`io.h`, `sys/stat.h`),
+and what the compiler calls for (whole numbers of 64 and of 32 bits, room on the stack), for 32-bit Windows, 16-bit Windows and DOS. `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
 says which sources a program's objects need and compiles them.
 
 `cl` and `link` (32 bits) take it when an object or the command line asks for Microsoft's and none of the folders has that library: `LIBC`, `LIBCD`, `LIBCMT`, `LIBCMTD`, `MSVCRT`, `MSVCRTD` and `OLDNAMES`.
+In 16 bits it is `SLIBCE`, `MLIBCE`, `CLIBCE`, `LLIBCE` for the small, medium, compact and large model, with 7 or A for E (they are the same here), and with W behind for Windows. The huge model takes the large one's.
 Every other library that is not there stays an error, and so does one of these named with its folder. The program's own library goes first; if only `OLDNAMES` is missing beside it, no more than the older names come from ours. Without `/nologo` one line says so: `CodeBreaker's C library is used`.
 The library is compiled anew for each such link, only what the program needs; a small program with `printf` takes less than a second.
 
@@ -281,10 +282,58 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `mktime` with a negative `tm_mon` | a wrong date | months before that year |
 | `mktime` of what `localtime` or `gmtime` gave, without a copy | its own work overwrites it | right |
 | `mktime` whose `tm_year` is 67 or 68, though the other parts bring it behind 1970 | -1 | the date |
-| `exp`, `pow`, `acos` and others | | the same bits but for the last one, about once in 10,000 numbers. Microsoft's is the nearer one more often |
+| `exp`, `pow`, `acos` and others | | the same bits but for the last one, about once in 10,000 numbers. Neither is the nearer one more often: of 400,000 results of `acos` 44 of Microsoft's and 43 of ours are not the nearest double |
 | `atan2` whose result is nearly 0 (below 2.2e-308) | the last bit cut | rounded |
 | -0.0 as argument of `atan2`, `fmod`, `ldexp` and others | often 0.0 | keeps its sign |
 | `ldexp` with an exponent of many millions | counts over and gives anything | 0 or infinity, `ERANGE` |
+| `_putenv` | keeps the caller's own text, which must stay as it is | keeps a copy |
+| `_fullpath(NULL, ...)` of a path over 260 characters | null | the path |
+| `atexit` functions of a DLL whose `DllMain` refuses to begin | not run | run |
+
+Not there: `_popen`, `_spawn...` and `_exec...`, `_controlfp` and its family (but `_fpreset`), `_searchenv`, `_cprintf` and `_cscanf`, `_hypot`, `_cabs` and the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
+`operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
+
+In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output, `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
+
+| | Microsoft's 1.52c | Ours |
+|---|---|---|
+| Computing without a coprocessor | an emulator in the library | needs a coprocessor |
+| A number that is too large, or a division by 0 | ends the program | goes on with infinity |
+| `exp`, `sinh`, `cosh`, `pow` of infinity | the largest number, `ERANGE` | infinity |
+| `tan` of the double nearest to half of pi | -infinity | 1.63312e+016 |
+| `atoi`, `atol`, `atof` | skip blanks and tabs alone | skip all blanks of C, as `strtol` does |
+| `atof("-0")` | 0.0 | -0.0 |
+| `printf` of 1.25e-7 with `%.1e` | rounds the 15 digits it has: `1.3e-007` | rounds the number itself, which is a little less: `1.2e-007` |
+| `localtime` of a time before 1970 | ends the program (R6003) | the date |
+| `%Fs`, `%Np` behind each other in the compact and large model | takes some pointers for the wrong kind | as they are written |
+| `_open` with access 3, which does not exist | opens the file | -1, `EINVAL` |
+| `_lseek` before the beginning | goes there | -1, `EINVAL`, and stays where it was |
+| `setvbuf` with a buffer of 1 | 0 | -1 |
+| `_fcloseall` | closes `stdaux` and `stdprn` too | leaves them open |
+| `qsort` | an order of its own among equal members | that of 2.0 |
+| `_findfirst` and its kin | not there | there |
+| `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor | neither comes by itself, only by `raise` |
+| `system` in Windows | not there | -1; `system(0)` is 0 |
+
+`system` in DOS needs version 3 or later. `printf` and `scanf` take a `long double` of 80 bits, but keep no more of it than a `double` has. Not there in 16 bits: a DLL's start (`SDLLCEW`), the tiny model, `_dos_...`, `_bios_...`, `_int86`, `_fmalloc`, `_nmalloc`, `_halloc` and the `_f...` functions of `string.h`.
+
+## Windows' headers and import libraries
+
+A program that includes `windows.h` needs no SDK. When `cl` cannot find a header of Windows in any of the program's folders, CodeBreaker makes it from its lists of names, types and numbers
+(`config/knowledge/windows/declarations`); `link` gets the import libraries, and in 32 bits `uuid.lib` with OLE's identifiers, the same way. A header or a library the program brings itself always goes first.
+
+**What `windows.h` includes** follows the header of the Windows 95 SDK, with the same switches:
+
+| Defined | What it does in 32 bits |
+|---|---|
+| nothing | `windows.h` has RPC and OLE too (`rpc.h`, `ole2.h`) |
+| `WIN32_LEAN_AND_MEAN` | Leaves out the headers a small program seldom needs, RPC and OLE among them |
+| `NOGDI` | Leaves out `commdlg.h`, `winspool.h` and OLE |
+| `INC_OLE2` | Has `ole2.h` even with one of the two above |
+| `INC_OLE1` | Asks for `ole.h`, the older OLE, instead. CodeBreaker does not have that header: `cl` ends with C1083, `Cannot open include file: 'ole.h'` |
+| `NOSERVICE`, `NOMCX`, `NOIME` | Leave out `winsvc.h`, `mcx.h` and `imm.h` |
+
+Older 32-bit SDKs (Windows NT 3.1, Visual C++ 1.0 and 1.10) take `ole.h` unless `INC_OLE2` is defined. The 16-bit `windows.h` includes neither.
 
 ## Resources
 

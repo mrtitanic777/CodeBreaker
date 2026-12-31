@@ -457,6 +457,23 @@ CB_TEST("build_tools.a_16_bit_segment_of_more_than_64_kb", [] {
     CB_CHECK_EQ(wide, std::string("\x00\x01\x02l1\x20\x00\x01\x00\x00|\x01\x20\x00\x01\x00\x90\xB8\x20\x00|", 21));
 });
 
+// DOSSEG asks the linker for the order of a DOS program; the record stands at the beginning, wherever the word does.
+CB_TEST("build_tools.dosseg_is_in_the_object", [] {
+    const Folder folder("dosseg");
+    const std::string text = "_TEXT segment word public 'CODE'\nassume cs:_TEXT\nnop\n_TEXT ends\n";
+    const auto orders = [&](const std::string& source) {
+        std::vector<std::size_t> at;
+        const std::string object = assembled(folder, source + "end\n").object;
+        const std::vector<Record> records = records_of(object);
+        for (std::size_t i = 0; i < records.size(); ++i)
+            if (records[i].kind == 0x88 && records[i].bytes == "\x80\x9E") at.push_back(i);
+        return at;
+    };
+    CB_CHECK(orders(text).empty());
+    CB_CHECK(orders("dosseg\n" + text) == orders(text + ".DOSSEG\n"));
+    CB_CHECK_EQ(orders(text + "dosseg\ndosseg\n").size(), std::size_t{1});
+});
+
 // (this went on for ever, with more memory at each turn)
 CB_TEST("build_tools.code_that_org_writes_over_stands_once", [] {
     const Folder folder("over");

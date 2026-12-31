@@ -6,16 +6,17 @@
 #include <stddef.h>
 #include <stddef.h>
 #include <assert.h>
+#include <conio.h>
 #include <ctype.h>
 #include <direct.h>
+#include <excpt.h>
 #include <fcntl.h>
 #include <io.h>
 #include <locale.h>
-#ifndef WITHOUT_MALLOC_H
 #include <malloc.h>
-#endif
 #include <math.h>
 #include <memory.h>
+#include <process.h>
 #include <setjmp.h>
 #include <share.h>
 #include <signal.h>

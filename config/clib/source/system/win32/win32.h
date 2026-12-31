@@ -27,6 +27,13 @@ typedef struct {
 
 /* The last error, as the layer's functions give it: never 0. */
 int __cdecl _win32_error(void);
+/* What was typed behind the program's name. */
+char *__cdecl _win32_command_line(void);
+/* When a DLL is left and the program goes on. */
+void __cdecl _win32_end_heap(void);
+void __cdecl _win32_end_threads(void);
+/* The program ends, and Windows stopped all other threads wherever they were: no lock is waited for any more. */
+void __cdecl _win32_be_alone(void);
 /* `ok`: what a function of Windows gave. */
 #define RESULT(ok) ((ok) ? 0 : _win32_error())
 

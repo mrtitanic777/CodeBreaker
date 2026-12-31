@@ -27,11 +27,20 @@ size_t __cdecl _sys_command_line(char *to, size_t size);
 size_t __cdecl _sys_environment(char *to, size_t size);
 /* A variable for the programs that this one starts; an empty value takes it away. `length`: the name's. */
 int __cdecl _sys_set_variable(const char *name, size_t length, const char *value);
+/* The number that the system knows the running program by. */
+int __cdecl _sys_number(void);
 /* Tells the user why the program cannot go on, where there may be no error output (16-bit Windows: a box). */
 void __cdecl _sys_say(const char *text);
 /* Runs `command` with the system's command interpreter and waits; its exit code goes to `code`. A null command only asks
    whether there is an interpreter: 0, there is one. */
 int __cdecl _sys_run(const char *command, int *code);
+
+/* Calls the functions that the program's objects have in one of the linker's lists, as those of C++ do. */
+#define SYS_FIRST 0
+#define SYS_CONSTRUCTORS 1
+#define SYS_AT_END 2
+#define SYS_LAST 3
+void __cdecl _sys_run_list(int which);
 
 /* ---- memory: the heap that malloc is made of */
 

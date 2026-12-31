@@ -23,7 +23,18 @@ struct conversion {
     int width, precision;               /* precision -1: none */
     char size;                          /* 0 h l L, and 6 for 64 bits */
     char letter;
+    char distance;                      /* 16 bits: N or F for a near or far pointer, 0 for the usual one */
 };
+/* The argument that is such a pointer; null stays null. */
+void _LIB_FAR *__cdecl _lib_pointer(va_list *more, char distance);
+/* What the size before p, s or n says in 16 bits: h is a near pointer there, l a far one. */
+#ifdef _LIB_16
+#define DISTANCE_BY_SIZE(size, distance) ((size) == 'l' ? 'F' : (size) == 'h' ? 'N' : (distance))
+#define MAY_BE_WIDE 0
+#else
+#define DISTANCE_BY_SIZE(size, distance) (distance)
+#define MAY_BE_WIDE 1
+#endif
 /* The text `body` of `length`, with a sign or 0x before it, `zeros` between them, all as wide as asked for. */
 void __cdecl _lib_send_field(struct sink *sink, const struct conversion *c, const char *before, int zeros, const char *body, int length);
 
