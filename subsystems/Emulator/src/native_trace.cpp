@@ -223,6 +223,16 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
         r.quiet_lo = o.quiet->lo;
         r.quiet_hi = o.quiet->hi;
     }
+    if (o.leftovers)
+        r.entered = [this](std::uint64_t address) {
+            const Options::Leftovers& l = *impl_->options.leftovers;
+            if (!l.is_function(address)) return;
+            uc_engine* const uc = impl_->run->uc;
+            const std::uint64_t sp = tracer::reg(uc, UC_X86_REG_ESP), from = std::max(l.lowest, sp - std::min(sp, Options::Leftovers::kBelow));
+            if (from >= sp) return;
+            const std::vector<std::uint8_t> fill(static_cast<std::size_t>(sp - from), l.byte);
+            tracer::ucl().mem_write(uc, from, fill.data(), fill.size());   // (no stack there: nothing to fill)
+        };
     if (o.landing) {
         r.land_lo = o.landing->lo;
         r.land_hi = o.landing->hi;

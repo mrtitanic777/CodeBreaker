@@ -88,7 +88,10 @@ public:
     // there made them look proven).
     // 74: a function that uses a name nothing has (`option undefsok`) is not run into nothing: it does not compile, "links without NAME", and the original's
     // takes its place for those that call it.
-    static constexpr int kRev = 74;
+    // 75: what the original's file has in sections that cannot be written (.rdata: tables, texts, doubles) is in memory for both sides, and no input changes
+    // it. Both read zeros there, or values made up for them. An argument that the original reads from a local it has not written since it was entered is no
+    // difference (COMCTL32's BFEFD295 gives BitBlt the place of a RECT that nobody filled).
+    static constexpr int kRev = 75;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -149,6 +152,7 @@ public:
         std::optional<std::array<std::uint32_t, 4>> sentinels;
         std::optional<std::vector<std::pair<std::string, std::int64_t>>> pads;   // a rebuild's run: the landing pads the original called, in order, with the arguments each took
         Result result = Result::Word;            // which registers the run's result is read from
+        bool marked = false;                     // a called function's locals hold a mark until it writes them (emulator::TraceOptions::mark_leftovers)
     };
     // How the arguments are given to a function: the identity, or the first one or two in ECX and EDX.
     using Shape = std::function<Vector(const Vector&)>;
@@ -184,6 +188,10 @@ public:
     // Whether the original itself (whose run on `v` was `a`) comes out different in `d`, or in something before it, when the saved registers and the stack it
     // has not written hold something else: what it does on `v` is then no more a rebuild's business than its own.
     static bool follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, compare::Difference d);
+    // The rebuild's run `b` with the original's own arguments in the calls where the original (whose run on `v` was `a`) hands on a local of its own that it
+    // has not written since it was entered: what an earlier call left there is laid out by each compiler in its own way. Nothing when the calls differ in
+    // anything else -- also in an argument the original did write, or worked out from such a local.
+    static std::optional<compare::Fingerprint> without_leftover_arguments(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, const compare::Fingerprint& b);
 
     // The import-call part of a fingerprint's name for an import: upper case, the module's extension dropped, one separator, so that the two
     // builds' import-table spellings of the same import compare equal ("KERNEL32.dll!#21" and "KERNEL32!#21").

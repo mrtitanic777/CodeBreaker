@@ -53,6 +53,7 @@ namespace cb::emulate::emulator {
 inline constexpr std::uint32_t kScratchBase = 0x200000, kScratchSize = 0x10000;   // where pointer arguments are aimed
 inline constexpr std::uint32_t kStackBase = 0x300000, kStackSize = 0x40000;       // the stack has a region of its own
 inline constexpr std::uint32_t kStackTop = kStackBase + kStackSize - 0x1000;      // esp starts below this
+inline constexpr std::uint8_t kLeftoverByte = 0xA5;                               // (TraceOptions::mark_leftovers)
 inline constexpr std::uint32_t kReturnAddress = 0xDEAD0000;                       // the run halts when it gets here
 inline constexpr std::uint32_t kPage = 0x1000;
 // EBX, ESI, EDI, EBP at entry: a function that hands one back changed is caught though its caller here holds nothing of value there.
@@ -96,7 +97,8 @@ struct LoadedModule {
     std::vector<CodeRange> ranges;                       // the sections as loaded
     std::map<std::uint32_t, std::uint32_t> functions;    // recovered function: offset -> end offset (ordered: the next start is asked for)
     std::string sha256;                                  // of the file, lowercase hex
-    std::map<std::uint32_t, Bytes> data;                 // what the file has for its other sections, by address (only a rebuilt module's is loaded)
+    std::map<std::uint32_t, Bytes> constants;            // what the file has for its sections that are neither code nor can be written, by address (always loaded)
+    std::map<std::uint32_t, Bytes> data;                 // ... for those that can be written (only a rebuilt module's is loaded)
     std::map<std::uint32_t, formats::pe_functions::ImportName> imports;   // import address table slot (a virtual address) -> (library, name)
 };
 
@@ -141,6 +143,9 @@ struct TraceOptions {
     bool reads = true;                                   // record memory reads
     bool stop_wild = false;                              // stop at the second 00 00 instruction
     bool quiet_stack = false;                            // writes into the stack count but are not recorded
+    // Whenever a function of the module is entered, what is below the stack pointer is filled with kLeftoverByte: the called one's locals hold that until it
+    // writes them, and not what an earlier call left there. (No kept machine: `reuse` is not looked at.)
+    bool mark_leftovers = false;
     bool reuse = false;                                  // keep the laid-out machine between runs
     bool fast = false;                                   // told of whole straight runs, not of each instruction (not with a shadow or a governor ceiling)
     bool lean = false;                                   // writes as (address, size, value, pc) with the pages as first written

@@ -273,7 +273,8 @@ std::shared_ptr<const LoadedModule> Tracer::Impl::carve(const std::filesystem::p
         const std::size_t have = std::min(s.raw_size, s.virtual_size != 0 ? s.virtual_size : s.raw_size);
         if (s.is_code() || have == 0 || s.name == ".reloc" || std::size_t{s.raw_ptr} + have > image.data().size()) continue;
         const ByteView bytes = image.data().subspan(s.raw_ptr, have);
-        m->data.emplace(static_cast<std::uint32_t>(image.optional_header().image_base + s.virtual_address), Bytes(bytes.begin(), bytes.end()));
+        const bool is_written = (s.characteristics & 0x80000000u) != 0;
+        (is_written ? m->data : m->constants).emplace(static_cast<std::uint32_t>(image.optional_header().image_base + s.virtual_address), Bytes(bytes.begin(), bytes.end()));
     }
     m->sha256 = crypto::to_hex(crypto::sha256(carve.image().data()));
     return m;
@@ -419,17 +420,24 @@ std::unique_ptr<Machine> Tracer::Impl::make_machine(const std::shared_ptr<const 
     std::vector<MemoryInit> mem_init = first;
     std::map<std::uint32_t, formats::pe_functions::ImportName> imports = module->imports;
     std::optional<std::size_t> laid;   // where the overlay's image is in mem_init
+    const std::uint64_t own_hi = secbase + image_size;
+    const auto is_beside = [&](std::uint32_t at, const Bytes& bytes) { return std::uint64_t{at} + bytes.size() <= secbase || at >= own_hi; };
     if (overlay) {
-        const std::uint64_t own_hi = secbase + image_size;
         if (overlay->va0 + overlay->code.size() <= secbase || overlay->va0 >= own_hi) {   // never over the traced image
             mem_init.insert(mem_init.begin(), MemoryInit{overlay->va0, overlay->code});
             laid = 0;
             for (const auto& [slot, name] : overlay->imports) imports.emplace(slot, name);   // (the module's own imports win)
         }
-        // A module beside its original is a rebuild: the constants and tables its compiler made are its own (the levels of a `__try`, a double). The
-        // original's data stays out of both runs.
-        for (const auto& [at, bytes] : module->data) mem_init.push_back(MemoryInit{at, bytes});
+        // What cannot be written is in memory as the file has it, for both: a table of the original's that its rebuild reads at its old place. (No address
+        // in it needs another value: a module lies where its header says.)
+        for (const auto& [at, bytes] : overlay->constants)
+            if (is_beside(at, bytes)) mem_init.push_back(MemoryInit{at, bytes});
     }
+    for (const auto& [at, bytes] : module->constants) mem_init.push_back(MemoryInit{at, bytes});
+    // A module beside its original is a rebuild: the data its compiler made is its own (the levels of a `__try`, a double). The original's data that can be
+    // written stays out of both runs.
+    if (overlay)
+        for (const auto& [at, bytes] : module->data) mem_init.push_back(MemoryInit{at, bytes});
     if (stub && !imports.empty()) {
         std::uint32_t sent = kSentinelBase;
         for (const auto& [iat_va, name] : imports) {   // ascending slot address: the sentinels are handed out in that order
@@ -505,7 +513,7 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
 
     // A machine with the module laid out is kept between runs (reuse) and put back exactly as it was after each: laying a module out costs more
     // than most runs of a function do.
-    const bool reuse = options.reuse;
+    const bool reuse = options.reuse && !options.mark_leftovers;
     const MachineKey key{loaded->path.lexically_normal().string(), loaded->sha256, overlay ? overlay->path.lexically_normal().string() : std::string(), stub,
                          options.fast, options.branches};
     std::unique_ptr<Machine> mach;
@@ -612,6 +620,11 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
     o.lean = options.lean;
     o.reads = options.reads;
     if (options.quiet_stack) o.quiet = native_trace::AddressRange{kStackBase, std::uint64_t{kStackBase} + kStackSize};
+    if (options.mark_leftovers) {
+        o.leftovers = native_trace::Options::Leftovers{kStackBase, kLeftoverByte, [&loaded](std::uint64_t address) {
+                                                           return address >= loaded->va0 && loaded->functions.contains(static_cast<std::uint32_t>(address - loaded->va0));
+                                                       }};
+    }
     o.stop_wild = options.stop_wild;
     o.stub = stub;
     o.unique = options.stub_ret_unique;
