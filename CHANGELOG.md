@@ -13,6 +13,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   SUWIN and SYSDETMG.
 - **Every read and write of a 16-bit function says how wide it is and which segment it is in** (2026-12-31), from the instruction itself. The middle form (L2) carries it to every
   language's writer, which had to work it out from the text again. A function that leaves one open keeps its instructions; none of the 28,581 functions in Windows 95's 16-bit files does.
+- **16-bit C reads its stack where the original does** (2026-12-31). A library's stack is not in its data segment, and the C writer worked out from the text which near pointers point into
+  the stack. It asks L2 now. Functions in NetMeeting's MNMSHCO, GDI and SYSDETMG read the data segment instead, and every check had let them pass. L2 itself called some near reads far
+  (through a cast, or of a member: `*(int *)p`, `p->x`); it no longer does.
 - **16-bit C: a variable of a Windows type has its name too** (2026-12-31): `HWND hwnd`, `HDC hdc`. The type's name counted as the variable's, so most of them stayed `a5` or `iVar1`.
 - **32-bit C: more of it means what the program did** (2026-12-31). Found by building the C of 1,002 programs of Windows NT 4 with Microsoft's compiler of 1995:
   - A global that is a floating-point number is declared as one. As a whole number of the same size, `x * k` took the bits of `k` for its value. A double made of two whole numbers, or read as one, keeps its bits (COMPACT's ratio).
