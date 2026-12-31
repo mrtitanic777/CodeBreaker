@@ -93,6 +93,25 @@ CB_TEST("front_warnings.numbers_that_may_be_cut_off_in_16_bits", [] {
                 std::string("4135(3)")); // the one from an int is of level 4
 });
 
+CB_TEST("front_warnings.a_cast_between_a_pointer_and_a_number_that_are_not_as_long", [] {
+    const std::string names = "typedef unsigned long D; char __far *t, *n, __far *q; void __far *v; unsigned a, b; unsigned short w; char __far m[4]; "
+                              "struct S { int x; char r[4]; } __far *z; int (__far *p)(void);\n";
+    const auto in = [&](const std::string& statement) { return names + "void t1(void) {\n" + statement + "\n}\n"; };
+    for (const Compiler with : {kC16, kCpp16}) {
+        CB_CHECK_EQ(numbers(with, in("a = (unsigned)(t - q);")), std::string());              // a difference is a number, as long
+        CB_CHECK_EQ(numbers(with, in("v = (void __far *)((D)a << 16 | b);")), std::string()); // a long, not its right operand
+        CB_CHECK_EQ(numbers(with, in("a = (unsigned)t;")), std::string("4305(3) 4759(3)"));
+        CB_CHECK_EQ(numbers(with, in("a = (unsigned)z->r;")), std::string("4759(3)"));
+        CB_CHECK_EQ(numbers(with, names + "unsigned k = (unsigned)(char __far *)m;"), std::string("4305(2)"));
+        CB_CHECK(says(with, in("a = (unsigned)m;"), "'cast' : truncation from 'char [4]' to 'unsigned int '"));
+        CB_CHECK(says(with, in("n = (char *)((D)a << 16 | b);"), "'cast' : truncation from 'unsigned long ' to 'char __near *'"));
+        CB_CHECK(says(with, in("v = (void __far *)(a + w);"), "'cast' : conversion from 'unsigned short ' to 'void __far *' of greater size"));
+        CB_CHECK(says(with, in("v = (void __far *)(a ? 1 : b);"), "conversion from 'const unsigned int ' to"));
+    }
+    CB_CHECK(says(kC16, in("a = (unsigned)p;"), "'cast' : truncation from 'int (__far __cdecl *)(void )' to 'unsigned int '"));
+    CB_CHECK_EQ(numbers(kC16, names + "static void t1(void) { a = (unsigned)t; }\n"), std::string("4305(2) 4505(3)")); // (not made: its segment is not lost)
+});
+
 CB_TEST("front_warnings.conditions", [] {
     CB_CHECK_EQ(numbers(kC20, in_function("while (1) g(1);")), std::string("4127(3)"));
     CB_CHECK_EQ(numbers(kC16, in_function("while (1) g(1);")), std::string());

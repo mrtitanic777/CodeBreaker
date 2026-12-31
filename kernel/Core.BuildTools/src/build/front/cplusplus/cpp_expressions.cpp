@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "build/front/cplusplus/cplusplus.hpp"
+#include "build/front/warnings.hpp"
 
 namespace cb::build::front::cplusplus {
 
@@ -311,7 +312,9 @@ Expression* Cplusplus::read_made_of(Parser& p, QualifiedType type, Position at) 
                                    Expressions::For::Initializer);
     if (arguments.size() > 1)
         return wrong(p, at, 2440, "'type cast' : cannot convert several values to '" + text_of(type) + "'");
-    return means.cast(type, arguments[0], at);
+    Expression* const e = means.cast(type, arguments[0], at);
+    if (!is_error(e) && !is_error(arguments[0])) Warnings(unit_).of_cast(arguments[0], type, e, at, p.function());
+    return e;
 }
 
 Expression* Cplusplus::read_named_cast(Parser& p) {

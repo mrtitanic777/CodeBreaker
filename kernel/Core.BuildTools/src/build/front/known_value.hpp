@@ -12,7 +12,7 @@ struct KnownValue {
     enum class Of : std::uint8_t { Number, Real, Declaration, Text };
     Of of = Of::Number;
     std::int64_t number = 0;                        // Declaration, Text: added to the address
-    double real = 0;
+    Real real;
     const ValueDeclaration* declaration = nullptr;
     const TextExpression* text = nullptr;
     bool segment_only = false;                      // the address's segment alone

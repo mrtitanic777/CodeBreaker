@@ -158,7 +158,7 @@ CB_TEST("base.config.main_checkout_of_a_worktree", [] {
 
 // What a test in a worktree works with: the worktree's own config folder, and the settings and tools of the main checkout.
 CB_TEST("base.config.a_test_of_a_worktree_reads_its_own_tree", [] {
-    const cb::fs::ScopedEnv o("CB_OPENWATCOM", std::nullopt), p("CB_PPC_BINUTILS", std::nullopt), w("CB_WORKERS", std::nullopt), f("CB_WORK_FOLDER", std::nullopt),
+    const cb::fs::ScopedEnv o("CB_OPENWATCOM", std::nullopt), w("CB_WORKERS", std::nullopt), f("CB_WORK_FOLDER", std::nullopt),
         c("CB_CORPUS", std::nullopt), t("CB_TARGET", std::nullopt), s("CB_STATE", std::nullopt);
     const Checkout main_co(R"({"openwatcom": "toolchains/watcom", "workers": 3, "work_folder": "project"})"), wt;
     const stdfs::path main_root = main_co.dir.path().lexically_normal(), gitdir = main_root / ".git" / "worktrees" / "agent-x";
