@@ -630,8 +630,9 @@ CB_TEST("port.verify.command", [] {
     cb::fs::write_text(f.base() / "unbuilt.json", R"({"original":"orig.exe","port":"nowhere.exe","cases":[]})");
     cb::fs::write_text(f.base() / "noport.json", R"({"original":"orig.exe","cases":[]})");
     const FakeOriginal original([](const stdfs::path&, const stdfs::path&, std::string_view, cb::ByteView) { return shown("hi\r\n"); });
-    v::Services services;
+    v::Services services = patient();
     services.original = &original;
+    services.steps_back = false;   // (every test after this one would run below everything else on the computer)
     const cb::cli::Cli cli("codebreaker", {v::command(services)});
     const auto run = [&](std::vector<std::string> args, int& code) {
         cb::testing::CapturedStd captured;
