@@ -349,6 +349,15 @@ std::string Win32Lane::normalise_import(std::string_view name) {
     return out;
 }
 
+bool Win32Lane::never_returns(std::string_view api) {
+    static const std::set<std::string, std::less<>> kSystem = {"KERNEL32.EXITPROCESS", "KERNEL32.EXITTHREAD", "KERNEL32.FATALEXIT", "KERNEL32.FATALAPPEXITA",
+                                                               "KERNEL32.FATALAPPEXITW", "KERNEL32.FREELIBRARYANDEXITTHREAD"};
+    if (kSystem.contains(api)) return true;
+    static const std::set<std::string, std::less<>> kRuntime = {"EXIT", "_EXIT", "ABORT", "LONGJMP", "_CXXTHROWEXCEPTION", "_ENDTHREAD", "_ENDTHREADEX", "_AMSG_EXIT"};
+    const std::size_t dot = api.rfind('.');
+    return dot != std::string_view::npos && (api.starts_with("MSVCRT") || api.starts_with("CRTDLL.") || api.starts_with("MSVCR")) && kRuntime.contains(api.substr(dot + 1));
+}
+
 bool Win32Lane::is_noise(std::string_view api_in) {
     std::string api(api_in);
     for (char& c : api) c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;

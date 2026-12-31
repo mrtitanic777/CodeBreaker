@@ -150,6 +150,9 @@ private:
 // Run the registered tests; returns the process exit code. `main` of cb_tests calls this.
 int run_all(int argc, char** argv);
 
+// The checkout whose test files local_input and the others give; the test program says it before run_all.
+void set_repository(std::filesystem::path folder);
+
 // Render a value for a failure message: formattable types with std::format, enums and bytes as integers,
 // anything else as "<value>".
 template <class T>

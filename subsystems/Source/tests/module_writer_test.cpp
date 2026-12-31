@@ -34,6 +34,7 @@ CB_TEST("source.module_writer.a_status_says_how_much_was_exercised_why_it_is_wea
     CB_CHECK_EQ(describe(best_of(store::Class::Verified, "", "coverage=oops")), "");   // a limit that is not a number says nothing
     CB_CHECK_EQ(std::string(why("stack-differs")), "removes a different number of bytes from the stack (convention or argument count)");
     CB_CHECK_EQ(std::string(why("retail: call-into-nothing")), "the original calls through a pointer the loader fills in (a thunk entry)");
+    CB_CHECK_EQ(std::string(why("retail: only-faults")), "the original faulted on every input it was given");
     CB_CHECK_EQ(std::string(why("anything else")), "anything else");
 });
 

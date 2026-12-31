@@ -98,7 +98,11 @@ std::string_view why(std::string_view reason) {
         {"writes-differ", "leaves different values in memory"},
         {"stack-differs", "removes a different number of bytes from the stack (convention or argument count)"},
         {"registers-differ", "changes a register it must preserve"},
-        {"retail: call-into-nothing", "the original calls through a pointer the loader fills in (a thunk entry)"}};
+        {"retail: call-into-nothing", "the original calls through a pointer the loader fills in (a thunk entry)"},
+        {"retail: call-into-data", "the original goes on in its own data, which a check does not have as the program would"},
+        {"retail: only-faults", "the original faulted on every input it was given"},
+        {"retail: only-cut-off", "the original was cut off at the step limit on every input it was given"},
+        {"retail: no-end", "the original faulted or was cut off at the step limit on every input it was given"}};
     const auto found = kWhy.find(reason);
     return found != kWhy.end() ? std::string_view(found->second) : reason;
 }

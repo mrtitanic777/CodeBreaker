@@ -82,7 +82,9 @@ public:
     // 70: an input that leads the original into one of its writable data sections is no observation (KERNEL32's thunks have code in .data, where a run finds
     // zeros or landing pads: both builds ran those as instructions).
     // 71: GetStartupInfo fills its structure, and a structure of more than eight dwords is filled whole (D3DXOF 7ECB6990 read what its stack held).
-    static constexpr int kRev = 71;
+    // 72: a function whose original never came to its end on any input, by a return or a call that never comes back, is not judged: two builds that fault
+    // alike, or are cut off alike, show nothing.
+    static constexpr int kRev = 72;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -185,6 +187,9 @@ public:
     // Toolchain and thunk imports that differ by code generation (OpenWatcom's against Microsoft's), not by the body's logic: left out of the
     // fingerprint.
     static bool is_noise(std::string_view api);
+
+    // Whether an import never comes back to its caller (its name as normalise_import writes it): a run that made such a call last ended there.
+    static bool never_returns(std::string_view api);
 
     // ---- one function ------------------------------------------------------------------------------------------------------
 

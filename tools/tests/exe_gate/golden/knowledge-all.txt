@@ -51,7 +51,7 @@ exit: 0
   win16    kernel_ordinal                17       0.3 KB  authored 17                  config/knowledge/models/win16.json
   win16    signature                  10292    1735.3 KB  authored 10292               config/symbols/runtime_signatures.json
   win32    api_model                     97       2.6 KB  authored 97                  config/knowledge/models/win32.json
-  win32    argument_bytes.header       7436     101.7 KB  authored 7436                config/symbols/win32_arguments.json
+  win32    argument_bytes.header       7439     101.7 KB  authored 7439                config/symbols/win32_arguments.json
   win32    signature                  10712    2058.1 KB  authored 10712               config/symbols/runtime_signatures.json
   win64    signature                  10418    2271.8 KB  authored 10418               config/symbols/runtime_signatures.json
   windows  messages                     130      11.3 KB  authored 130                 config/knowledge/windows/messages.json

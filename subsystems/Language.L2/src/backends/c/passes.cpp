@@ -319,6 +319,10 @@ std::pair<std::string, X> far_target(const X& off) {
         else {
             auto it = n ? now->far_pointers.find(*n) : now->far_pointers.end();
             target = it != now->far_pointers.end() ? it->second : "uint1";
+            // (a near pointer kept in a global says itself what it points to: MNMSHCO's 7:6FD2 puts four bytes back through one, `mov es:[bx], eax`, and wrote one)
+            const std::string own = py::strip(type_text(first.get("type")));
+            if (it == now->far_pointers.end() && same(first, off) && py::endswith(own, "*") && SIZEOF.count(py::strip(own.substr(0, own.size() - 1))))
+                target = py::strip(own.substr(0, own.size() - 1));
         }
         offset = off;
     }

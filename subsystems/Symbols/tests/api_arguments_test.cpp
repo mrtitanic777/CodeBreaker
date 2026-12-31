@@ -271,6 +271,8 @@ CB_TEST("symbols.api_arguments.scan_follows_the_stack_depth", [] {
     c.add(0x10A0, hex("9c 9d c2 04 00"));                             // pushfd / popfd / ret 4
     c.add(0x10B0, hex("60 c2 04 00"));                                // pushad / ret 4: 32 bytes are still pushed, more than it returns
     c.add(0x10C0, hex("9c c2 08 00"));                                // pushfd / ret 8
+    // push ebp / mov ebp, esp / push 100010DAh / inc eax / ret (the code of a `__finally`) / 100010DAh: mov eax, [ebp - 20h] / mov esp, ebp / pop ebp / ret 12
+    c.add(0x10D0, hex("55 8b ec 68 da 10 00 10 40 c3 8b 45 e0 8b e5 5d c2 0c 00"));
     c.finish();
     CB_CHECK_EQ(c.scan(0x1000).value_or(999), std::uint32_t{8});
     CB_CHECK_EQ(c.scan(0x1010).value_or(999), std::uint32_t{0});
@@ -286,6 +288,7 @@ CB_TEST("symbols.api_arguments.scan_follows_the_stack_depth", [] {
     CB_CHECK_EQ(c.scan(0x10A0).value_or(999), std::uint32_t{4});
     CB_CHECK(!c.scan(0x10B0).has_value());
     CB_CHECK_EQ(c.scan(0x10C0).value_or(999), std::uint32_t{4});
+    CB_CHECK_EQ(c.scan(0x10D0).value_or(999), std::uint32_t{12});
     // an address that holds nothing
     CB_CHECK(!c.scan(0x1F00).has_value());
     CB_CHECK(!c.scan(0x300).has_value());
