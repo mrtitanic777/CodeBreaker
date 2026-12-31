@@ -48,17 +48,10 @@ struct Sample {
 // two compared.
 void machine_judges_a_program(const Sample& sample, const stdfs::path& original) {
     cb::testing::require(original, "a homebrew sample");
-    const std::optional<config::Config> config = [] () -> std::optional<config::Config> {
-        try {
-            return config::Config::load(config::current().main_checkout());
-        } catch (const Error&) {
-            return std::nullopt;
-        }
-    }();
-    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    const config::Config config = config::Config::load(config::current().main_checkout());
     fs::ScopedTempDir dir("cb-lane-kit-machines");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(dir.path() / "state"));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(config::Config::load(config.checkout_root()));
     const std::shared_ptr<const verify::lanes::Kind> kind = kit.machine_lane(sample.machine);
     CB_CHECK(kind != nullptr);
     CB_CHECK_EQ(kind->name(), std::string(sample.machine));
@@ -120,17 +113,10 @@ void machine_judges_an_edited_program(const Sample& sample) { machine_judges_a_p
 }  // namespace
 
 CB_TEST("engine.lane_kit.machines.a_known_machine_has_a_lane_and_another_name_has_none", [] {
-    const std::optional<config::Config> config = [] () -> std::optional<config::Config> {
-        try {
-            return config::Config::load(config::current().main_checkout());
-        } catch (const Error&) {
-            return std::nullopt;
-        }
-    }();
-    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    const config::Config config = config::Config::load(config::current().main_checkout());
     fs::ScopedTempDir state("cb-lane-kit-names");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(config::Config::load(config.checkout_root()));
     for (const char* name : {"nes", "sms", "gb", "genesis", "ps1", "gba", "zx", "msx"}) {
         CB_CHECK(kit.machine_lane(name) != nullptr);
         CB_CHECK(kit.machine_lane(name) == kit.machine_lane(name));
@@ -306,16 +292,9 @@ void cpc_disk_is_judged(const char* relative) {
     const formats::cpc::Program program = formats::cpc::read(disk);
     CB_CHECK(program.kind == formats::cpc::Kind::Disk);
     // the disk itself: the binary on it comes back as source and is rebuilt as the original
-    const std::optional<config::Config> config = [] () -> std::optional<config::Config> {
-        try {
-            return config::Config::load(config::current().main_checkout());
-        } catch (const Error&) {
-            return std::nullopt;
-        }
-    }();
-    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    const config::Config config = config::Config::load(config::current().main_checkout());
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(dir.path() / "state"));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(config::Config::load(config.checkout_root()));
     const std::shared_ptr<const verify::lanes::Kind> kind = kit.machine_lane("cpc");
     CB_CHECK(kind != nullptr);
     if (kind == nullptr) return;

@@ -39,13 +39,7 @@ stdfs::path beside_the_tests(std::string_view name) {
     return jobs::WorkerLauncher::for_this_program().exe().parent_path() / fs::program_file(name);
 }
 
-config::Config checkout_config() {
-    try {
-        return config::Config::load(config::current().main_checkout());
-    } catch (const Error&) {
-        throw cb::testing::Skipped("needs the checkout's configuration");
-    }
-}
+config::Config checkout_config() { return config::Config::load(config::current().main_checkout()); }
 
 }  // namespace
 

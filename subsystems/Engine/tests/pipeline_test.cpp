@@ -11,8 +11,11 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/tools.hpp"
+#include "decompile/decompiler.hpp"
 #include "java/production.hpp"
 #include "engine/pipeline_world.hpp"
+#include "toolchain/watcom.hpp"
 #include "verify/gate16/scoreboard16.hpp"
 
 namespace stdfs = std::filesystem;
@@ -29,6 +32,14 @@ struct Surroundings {
     bool has_corpus() const {
         const std::optional<stdfs::path> corpus = config.path("corpus");
         return corpus && stdfs::exists(*corpus);
+    }
+    // What a command that decompiles needs is asked for before it runs: an error it ends with is a failure of the test, whatever it says.
+    void need_decompiler() const {
+        cb::testing::require(decompile::decompiler::engine_bin(config) / fs::program_file("decompiler"), "the native decompiler");
+    }
+    void need_compiler(toolchain::watcom::Target target) const {
+        const stdfs::path compiler = toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")).cc(target);
+        if (compiler.empty() || !toolchain::watcom::can_start(compiler)) throw cb::testing::Skipped("needs OpenWatcom (the openwatcom setting)");
     }
 };
 
@@ -54,15 +65,10 @@ CB_TEST("engine.pipeline.place_names_the_folder_of_a_module", [] {
 CB_TEST("engine.pipeline.decompile_writes_a_modules_functions_as_c", [] {
     Surroundings w;
     if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
+    w.need_decompiler();
     fs::ScopedTempDir out("pipeline-decompile");
     testing::CapturedStd cap;
-    int code = 1;
-    try {
-        code = w.cli.run({"decompile", "lz32.dll", "--out", fs::to_text(out.path() / "lz32.c")});
-    } catch (const Error&) {   // the native decompiler is not built here
-        throw cb::testing::Skipped("needs the native decompiler, which is not built here");
-    }
-    CB_CHECK_EQ(code, 0);
+    CB_CHECK_EQ(w.cli.run({"decompile", "lz32.dll", "--out", fs::to_text(out.path() / "lz32.c")}), 0);
     CB_CHECK(cap.out().starts_with("lz32.dll: 41 of 41 functions -> "));
     const std::string text = fs::read_text(out.path() / "lz32.c");
     CB_CHECK(text.starts_with("/* lz32.dll -- decompiled by CodeBreaker; not built, not judged. */\n\n#pragma pack(1)\n"));
@@ -84,21 +90,17 @@ std::string without_status_line(const std::string& text) {
     return text::join(kept, "\n");
 }
 
-// Runs `module <name>` into a temporary folder and compares the files with the goldens. false: this machine cannot judge that module (no tools).
-bool module_matches_golden(Surroundings& w, const std::string& name, const std::vector<std::string>& files) {
+// Runs `module <name>` into a temporary folder and compares the files with the goldens.
+void module_matches_golden(Surroundings& w, const std::string& name, const std::vector<std::string>& files) {
     fs::ScopedTempDir out("pipeline-module");
     testing::CapturedStd cap;
-    try {
-        if (w.cli.run({"module", name, "--out", fs::to_text(out.path())}) != 0) return false;
-    } catch (const Error&) {   // a tool this machine lacks (OpenWatcom, the native decompiler)
-        throw cb::testing::Skipped("needs the tools to judge the module (OpenWatcom, the native decompiler)");
-    }
+    CB_CHECK_EQ(w.cli.run({"module", name, "--out", fs::to_text(out.path())}), 0);
     for (const std::string& file : files) {
-        const std::string wrote = fs::read_text(out.path() / file);
+        // (the comment at the top names the compiler in force; the golden file has our own, the usual one)
+        const std::string wrote = text::replace_all(fs::read_text(out.path() / file), toolchain::watcom::compiler_name(), "WinCompiler");
         const std::string golden = fs::read_text(testing::data_path("source/testdata/pipeline/" + file));
         CB_CHECK_EQ(without_status_line(wrote), without_status_line(golden));
     }
-    return true;
 }
 
 }  // namespace
@@ -106,13 +108,17 @@ bool module_matches_golden(Surroundings& w, const std::string& name, const std::
 CB_TEST("engine.pipeline.module_writes_the_recorded_source_for_a_32_bit_module", [] {
     Surroundings w;
     if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
-    (void)module_matches_golden(w, "lz32.dll", {"lz32.c", "lz32.h"});
+    w.need_decompiler();
+    w.need_compiler(toolchain::watcom::Target::Win32);
+    module_matches_golden(w, "lz32.dll", {"lz32.c", "lz32.h"});
 });
 
 CB_TEST("engine.pipeline.module_writes_the_recorded_source_for_a_16_bit_module", [] {
     Surroundings w;
     if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
-    (void)module_matches_golden(w, "lzexpand.dll", {"lzexpand.h"});
+    w.need_decompiler();
+    w.need_compiler(toolchain::watcom::Target::Win16);
+    module_matches_golden(w, "lzexpand.dll", {"lzexpand.h"});
 });
 
 // The ratio of two byte runs as difflib gives it (the values are difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()).
@@ -189,14 +195,13 @@ CB_TEST("engine.pipeline.score16_shows_a_function_of_a_saved_board", [] {
 CB_TEST("engine.pipeline.match_of_a_16_bit_module_names_the_compilers_it_has", [] {
     Surroundings w;
     if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
+    w.need_decompiler();
     testing::CapturedStd cap;
     bool refused = false;
     try {
         (void)w.cli.run({"match", "lzexpand.dll", "--compiler", "nothing"});
     } catch (const UsageError& e) {
         refused = std::string(e.what()).find("Microsoft C is not set up") != std::string::npos;
-    } catch (const Error&) {   // the native decompiler is not built here
-        throw cb::testing::Skipped("needs the native decompiler, which is not built here");
     }
     CB_CHECK(refused);
 });
@@ -259,13 +264,11 @@ CB_TEST("engine.pipeline.module_of_a_java_program", [] {
     const stdfs::path folder = testing::data_path("java/testdata/tools_fixtures");
     cb::testing::require(folder, "the Java fixture folder");
     if (!java::production::find_java(w.config)) throw cb::testing::Skipped("needs a JDK");
+    const std::optional<stdfs::path> cxx = w.config.path("host_cxx");
+    if (!(cxx && stdfs::is_regular_file(*cxx)) && !tools::on_path("g++")) throw cb::testing::Skipped("needs a host C++ compiler for the Java lane");
     fs::ScopedTempDir out("pipeline-java");
     testing::CapturedStd cap;
-    try {
-        CB_CHECK_EQ(w.cli.run({"module", fs::to_text(folder), "--out", fs::to_text(out.path())}), 0);
-    } catch (const Error&) {   // no host C++ compiler: the Java lane is not set up
-        throw cb::testing::Skipped("needs a host C++ compiler for the Java lane");
-    }
+    CB_CHECK_EQ(w.cli.run({"module", fs::to_text(folder), "--out", fs::to_text(out.path())}), 0);
     CB_CHECK(cap.out().find("java: 9 classes -> ") != std::string::npos);
     CB_CHECK(cap.out().find("(VERIFIED 1, VERIFIED (weak) 2, NOT JUDGED 6)") != std::string::npos);
     CB_CHECK(fs::read_text(out.path() / "STATUS.md").starts_with("# java -- C++03 transpiled from Java\n\n9 classes: "));

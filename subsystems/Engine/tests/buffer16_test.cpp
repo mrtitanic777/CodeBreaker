@@ -1,6 +1,5 @@
 // Tests of the engine's layout of a 16-bit frame, on small programs whose C is read: a buffer keeps the room it has.
 #include <filesystem>
-#include <optional>
 #include <string>
 
 #include "core/fs.hpp"
@@ -14,12 +13,7 @@ using namespace cb::engine;
 // them past the index (buf[i + 1] = 0). The indexed write at the buffer's second byte met the word at its first, and the buffer came out as
 // one WORD: the strings copied into it ran over the frame.
 CB_TEST("engine.buffer16.a_buffer_read_as_a_word_and_written_past_its_index_keeps_its_room", [] {
-    std::optional<config::Config> config;
-    try {
-        config = config::Config::load(config::current().main_checkout());
-    } catch (const Error&) {
-        throw cb::testing::Skipped("needs the checkout's configuration");
-    }
+    const config::Config config = config::Config::load(config::current().main_checkout());
     Bytes code{0xE8, 0x0D, 0x00, 0xB4, 0x4C, 0xCD, 0x21};   // call 0110h / mov ah, 4Ch / int 21h
     code.resize(0x10, 0xCC);
     for (const int b : {0x55, 0x89, 0xE5, 0x81, 0xEC, 0x90, 0x00, 0x56,               // push bp / mov bp, sp / sub sp, 90h / push si
@@ -38,7 +32,7 @@ CB_TEST("engine.buffer16.a_buffer_read_as_a_word_and_written_past_its_index_keep
         code.push_back(static_cast<std::uint8_t>(b));
     fs::ScopedTempDir dir("cb-buffer16");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(dir.path() / "state"));
-    LaneKit kit(config::Config::load(config->checkout_root()));
+    LaneKit kit(config::Config::load(config.checkout_root()));
     const std::filesystem::path program = dir.path() / "BUF.COM";
     fs::write_file(program, code);
     const decompile::decompiler::AsC c = kit.decompiler().as_c(program);

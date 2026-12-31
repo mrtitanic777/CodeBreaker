@@ -105,11 +105,7 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
 
 bool ready(std::optional<config::Config>& config) {
     cb::testing::require(vcvarsall(), "Visual C++");
-    try {
-        config = config::Config::load(config::current().main_checkout());
-    } catch (const Error&) {
-        throw cb::testing::Skipped("needs the checkout's configuration");
-    }
+    config = config::Config::load(config::current().main_checkout());
     return true;
 }
 
