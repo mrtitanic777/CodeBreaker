@@ -7,6 +7,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A number in 16-bit C is no longer written as a segment** (2026-12-31). The decompiler gives a program's segments numbers of its own, and they began at 1000h: where a function also
+  used that segment, the program's own 1000h or 1008h became one too. THREED.VBX missed a message (`a4 == 0x1008` compared with the data segment), COMMCTRL tested a flag of 1000h
+  against its code segment and AVICAP handed one over in place of its options. About 25 functions in the 146 16-bit files of Windows 95 had it, five of them in use as C. The numbers
+  are ones that programs do not use now. The other way round, a function that hands its own code segment over (`push cs`) says so (`codebreaker_cs()`): TAPI, MSVIDEO and MMSYSTEM gave
+  a number that is no segment at run time. A segment whose only function takes registers has a name too.
 - **A copy into the stack goes there in 16-bit C** (2026-12-31). Where a near pointer is made far, the C writer worked out from the text whether it points into the stack; it asks L2 now,
   and that guess is gone too. Functions in 14 of the 146 16-bit files of Windows 95 had their copies in the data segment instead (USER, KRNL386, GDI, SYSDETMG and NetMeeting among them),
   all of them still kept as their instructions. L2 no longer calls a pointer one of two segments because a variable it went through also held another.

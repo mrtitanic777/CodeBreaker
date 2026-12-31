@@ -176,9 +176,11 @@ CB_TEST("decompile.describe.a_function_that_asks_a_driver_for_a_service", [] {
 });
 
 CB_TEST("decompile.describe.address_spaces", [] {
-    CB_CHECK_EQ(dsc::selector(1), 0x1000);
-    CB_CHECK_EQ(dsc::selector(3), 0x1010);
-    CB_CHECK_EQ(dsc::address(2, 0x1234), (0x1008LL << 16) + 0x1234);
+    CB_CHECK_EQ(dsc::selector(1), dsc::kFirstSelector);
+    CB_CHECK_EQ(dsc::selector(3), dsc::kFirstSelector + 0x10);
+    CB_CHECK_EQ(dsc::address(2, 0x1234), ((dsc::kFirstSelector + 8) << 16) + 0x1234);
+    // (no round number is a segment's: a message 1008h or a flag 1000h was written as one)
+    for (int n = 1; n <= 255; ++n) CB_CHECK(dsc::selector(n) % 8 == 3 && dsc::selector(n) > 0x2000 && dsc::selector(n) < 0x8000);
     const dsc::SegOff w = dsc::where(dsc::address(5, 0x34));
     CB_CHECK_EQ(w.seg, 5u);
     CB_CHECK_EQ(w.off, 0x34u);
@@ -767,7 +769,8 @@ CB_TEST("decompile.describe.a_high_word_no_caller_reads_is_no_result", [] {
     kept.results = d.results;
     kept.images[1] = kept.segment_bytes[1] = code;
     CB_CHECK(dsc::unread_dx(kept, {}, {}).empty());
-    put(0x00, {0x6A, 0x20, 0x9A, 0x20, 0x00, 0x00, 0x10, 0xA3, 0x00, 0x00, 0xC3});                 // push 20h / lcall 1000h:20h / mov [0], ax / ret: where the call goes
+    constexpr auto kLow = static_cast<std::uint8_t>(dsc::kFirstSelector), kHigh = static_cast<std::uint8_t>(dsc::kFirstSelector >> 8);
+    put(0x00, {0x6A, 0x20, 0x9A, 0x20, 0x00, kLow, kHigh, 0xA3, 0x00, 0x00, 0xC3});                // push 20h / lcall segment 1:20h / mov [0], ax / ret: where the call goes
     dsc::NeDescription through;
     through.names = d.names;
     through.results = d.results;
@@ -954,7 +957,7 @@ CB_TEST("decompile.describe.ne_library_is_what_the_original_wrote", [] {
     CB_CHECK(d.data_segment != 0);
     for (const auto& [va, name] : d.names) CB_CHECK(d.inside(va));
     CB_CHECK(!d.inside(0x20000000));
-    CB_CHECK(!d.inside(0x10000001 + (1 << 16)));   // not on a selector
+    CB_CHECK(!d.inside(dsc::address(1, 1) + (1 << 16)));   // not on a selector
     CB_CHECK_EQ(d.results.size(), d.names.size());
     // the readers that ask a description (every one of them runs on the whole module)
     CB_CHECK(!dsc::call_overrides(d).empty() || true);

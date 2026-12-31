@@ -1055,10 +1055,10 @@ std::string l2Function(Architecture& m, Funcdata* fd, bool flat, const Near32& n
                    ",\"params\":[" + params + "],\"result\":" + result + ",\"variadic\":" +
                    (p.isDotdotdot() ? "true" : "false") + "}";
   // (where it is in the original: a 16-bit function by segment and offset -- the description gives
-  // segment n the made-up selector 1000h + 8(n-1) -- a 32-bit one by its address)
+  // segment n the made-up selector 6803h + 8(n-1), core16_types.hpp -- a 32-bit one by its address)
   uint64_t va = fd->getAddress().getOffset();
   std::string origin = flat ? "{\"module\":\"\",\"va\":" + std::to_string(va) + "}"
-      : "{\"module\":\"\",\"segment\":" + std::to_string((((va >> 16) & 0xFFFF) - 0x1000) / 8 + 1) +
+      : "{\"module\":\"\",\"segment\":" + std::to_string((((va >> 16) & 0xFFFF) - 0x6803) / 8 + 1) +
         ",\"offset\":" + std::to_string(va & 0xFFFF) + "}";
   return "{\"node\":\"MethodDecl\",\"name\":" + jsonText(fd->getName()) + ",\"kind\":\"function\"," +
          "\"sym\":{\"kind\":\"function\",\"name\":" + jsonText(fd->getName()) + ",\"static\":true,\"type\":" + fn + "}," +
@@ -1361,7 +1361,7 @@ class PrintL2 : public PrintC {
     if (s->isConstant()) {
       const uintb v = s->getOffset();
       if (dataSegmentKnown && v == dataSegment) return "\"ds\"";
-      return v >= 0x1000 && (v & 7) == 0 ? "{\"module_segment\":" + std::to_string((v - 0x1000) / 8 + 1) + "}" : std::string();
+      return v >= 0x6803 && v < 0x7003 && (v & 7) == 3 ? "{\"module_segment\":" + std::to_string((v - 0x6803) / 8 + 1) + "}" : std::string();
     }
     return enteredSegment(s, "DS") ? "\"ds\"" : enteredSegment(s, "SS") ? "\"ss\"" : "";
   }

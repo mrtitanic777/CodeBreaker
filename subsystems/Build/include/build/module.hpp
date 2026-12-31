@@ -236,7 +236,7 @@ std::optional<std::string> name_of_stem(std::string_view stem, const std::map<st
 OrderedMap<std::string, std::string> kept_as_asm(std::string_view text, std::string_view module);
 
 // A far pointer to one of the module's functions that the decompiler left as two plain stores -- a window class built on the stack, `lpfnWndProc` as
-// `xStack_1a = 0x1587; xStack_18 = 0x1048;` (the offset and the selector the decompiler gives the function's segment) -- written as the function's address:
+// `xStack_1a = 0x1587; xStack_18 = 0x684b;` (the offset and the selector the decompiler gives the function's segment) -- written as the function's address:
 // `xStack_1a = (uint2)(uint4)(void __far *)&BEAR306; xStack_18 = (uint2)((uint4)(void __far *)&BEAR306 >> 16);`. As numbers they keep the function's
 // ORIGINAL offset (the selector alone is fixed up), so a function rebuilt from C that lands elsewhere is registered at an address with other code, or the
 // filler, behind it: BEAR306 and sub_25_0429 of USER, registered as window procedures that way, stopped the boot for that reason and no other.

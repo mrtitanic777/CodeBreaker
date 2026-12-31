@@ -3162,7 +3162,7 @@ std::set<SegOff> unread_dx(const NeDescription& d, const std::set<SegOff>& expor
             }
             if (is_direct_call(i) || i.mn == "ljmp") return out;   // (where a far call goes: beside a `push 0` it is no address kept -- NETDI's 51:0000)
             for (const Operand& o : i.operands)
-                if (const std::int64_t v = o.kind == OperandKind::Immediate ? (o.imm & 0xFFFF) - 0x1000 : -1; v >= 0 && v % 8 == 0 && starts.contains(v / 8 + 1))
+                if (const std::int64_t v = o.kind == OperandKind::Immediate ? (o.imm & 0xFFFF) - kFirstSelector : -1; v >= 0 && v % 8 == 0 && starts.contains(v / 8 + 1))
                     out.insert(static_cast<std::uint32_t>(v / 8 + 1));
             return out;
         };

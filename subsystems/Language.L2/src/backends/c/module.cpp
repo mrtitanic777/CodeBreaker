@@ -293,8 +293,10 @@ OrderedTexts flags(const X& doc, const Facts& facts) {
     std::string base = type_stack(ret).base;
     if (base == "void" && first == "xunknown2") out.add("novalue");
     if (far_result || now->f.far_return) out.add("wide");
-    if (!h.far_model) out.add("near");
-    else if (now->f.exported) out.add("exported_prologue");
+    // (one that takes registers is far all the same: AVIFILE's segment 6 has no other function to name the segment by)
+    const auto far_fastcall = [](const std::string& w) { return w.find("__fastcall16far") != std::string::npos; };
+    if (!h.far_model && std::none_of(h.mods.begin(), h.mods.end(), far_fastcall) && std::none_of(h.words.begin(), h.words.end(), far_fastcall)) out.add("near");
+    if (h.far_model && now->f.exported) out.add("exported_prologue");
     std::string written = type_text(ret, "", far_result);
     if (has && !shown.empty()) written = shown + written.substr(std::min(written.size(), base.size()));
     Strs b{written};
@@ -525,7 +527,8 @@ Plans segment_plan_of(const SegmentPlanInput& in) {
         }
         // (the data segment as the high word of a far address, in any function: `push ds / push 3AA6h` for a long parameter leaves no fix-up)
         if (in.data_segment != 0 && !wanted.count(made_up(in.data_segment))) values["0x" + pyx(made_up(in.data_segment)) + ":"] = "codebreaker_ds()";
-        if (values.empty()) continue;
+        // (its own segment, `push cs`, which leaves no fix-up either: TAPI's 3:13A8 copied a text from segment 1010h, which is nothing's at run time)
+        if (!values.contains("0x" + pyx(made_up(sg)))) values["0x" + pyx(made_up(sg))] = "codebreaker_cs()";
         nlohmann::ordered_json places = nlohmann::ordered_json::array();
         for (const auto& [place, fn] : at_place)
             if (segs_here.count(place.first))

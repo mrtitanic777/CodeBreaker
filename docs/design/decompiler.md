@@ -61,7 +61,7 @@ Text, one fact to a line, tab separated.
 | `J` | The exact targets of a switch table |
 | `R` | A return that is a jump |
 
-A 16-bit module is a set of segments: segment 1 gets the selector 0x1000, then every 8, so an address is `selector * 0x10000 +
+A 16-bit module is a set of segments: segment 1 gets the selector 0x6803 (numbers programs do not use for anything else), then every 8, so an address is `selector * 0x10000 +
 offset`. Describers exist for PE (x86 and PowerPC), NE, LE (VxD), DOS (MZ, COM, drivers, IO.SYS) and NES.
 
 ### The notes before each function

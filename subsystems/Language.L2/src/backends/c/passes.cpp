@@ -1253,7 +1253,7 @@ void p_own_segment_calls(Nodes& nodes, const std::set<std::string>&) {
                 const std::string value = py::strip(expr(a));
                 const auto known = now->f.segment_values.find(value);
                 // (its selector still a number: one beside this function's own)
-                if (a.get("node") == "Lit" && a.get("value").is_int() && a.get("value").as_int() > 0x1000 && a.get("value").as_int() < 0x2000 && a.get("value").as_int() % 8 == 0 &&
+                if (a.get("node") == "Lit" && a.get("value").is_int() && a.get("value").as_int() > 0x6803 && a.get("value").as_int() < 0x7003 && a.get("value").as_int() % 8 == 3 &&
                     a.get("value").as_int() != (std::int64_t)own)
                     return true;
                 return value == "unaff_DS" || value == "codebreaker_ds()" || (known != now->f.segment_values.end() && known->second == "codebreaker_ds()");
