@@ -1022,6 +1022,8 @@ enable_testing()
 if(TARGET cb_tests)
   add_test(NAME cb_tests COMMAND cb_tests)
 endif()
+add_test(NAME build_tools.identity COMMAND "${CMAKE_COMMAND}" "-DSCRIPT=${CB_OWN_TOOLS_SOURCES}/tools/identity.cmake" "-DFOLDER=${CMAKE_BINARY_DIR}/identity_test"
+  -P "${CB_REPO}/kernel/Core.BuildTools/tests/identity_test.cmake")
 
 # cb_tests_<area>: one area's tests alone, built on request (Build.cmd msvc Release cb_tests_<name>). A change to one area needs
 # only that area's library, what it links, and its own tests -- not every area's tests (40% of a full build) nor the

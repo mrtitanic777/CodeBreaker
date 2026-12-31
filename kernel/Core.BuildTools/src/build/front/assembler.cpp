@@ -7,6 +7,9 @@
 #include <string_view>
 #include <utility>
 
+#include "build/front/call_rules.hpp"
+#include "build/front/lower.hpp"
+
 namespace cb::build::front {
 namespace {
 
@@ -1374,5 +1377,22 @@ private:
 }  // namespace
 
 AssembledCode assemble(Unit& unit, const std::vector<const AssemblyLine*>& lines, bool short_jumps) { return Assembler(unit, short_jumps).run(lines); }
+
+AssembledCode code_of_rules(Unit& unit, const CallRules& rules) {
+    AssembledCode out;
+    if (rules.lines.empty()) {
+        // IN and OUT of DX (EC to EF, 66 for the word) change nothing but EAX. Other bytes are not looked into: the four that no convention keeps.
+        const bool is_port = std::ranges::all_of(rules.bytes, [](std::uint8_t b) { return b == 0x66 || (b >= 0xEC && b <= 0xEF); });
+        out.bytes = rules.bytes;
+        out.writes = is_port ? 0x01 : 0x0F;
+        return out;
+    }
+    std::vector<const AssemblyLine*> lines;
+    for (const AssemblyLine& l : rules.lines) lines.push_back(&l);
+    const Diagnostics::Silence silence(unit.diagnostics);
+    out = assemble(unit, lines, true);
+    if (silence.failed()) throw NotTaken("#pragma aux : its assembly is not understood");
+    return out;
+}
 
 }  // namespace cb::build::front

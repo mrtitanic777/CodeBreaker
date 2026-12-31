@@ -15,12 +15,12 @@ std::optional<RegisterSet> RegisterSet::named(std::string_view name, bool is_16)
     std::ranges::transform(word, word.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     static constexpr std::array<std::string_view, 12> kWords{"ax", "cx", "dx", "bx", "sp", "bp", "si", "di", "es", "cs", "ss", "ds"};
     static constexpr std::string_view kBytes = "acdb";
-    if (!is_16) {
-        if (word.size() != 3 || word[0] != 'e') return std::nullopt;
-        const auto known = std::find(kWords.begin(), kWords.begin() + 8, std::string_view(word).substr(1));
-        return known == kWords.begin() + 8 ? std::nullopt : std::optional(whole(static_cast<int>(known - kWords.begin())));
+    const bool is_extended = !is_16 && word.size() == 3 && word[0] == 'e';
+    const auto end = is_16 ? kWords.end() : kWords.begin() + 8;
+    if (const auto known = std::find(kWords.begin(), end, std::string_view(word).substr(is_extended ? 1 : 0)); known != end) {
+        const int r = static_cast<int>(known - kWords.begin());
+        return is_extended ? all_32(r) : whole(r);
     }
-    if (const auto known = std::ranges::find(kWords, std::string_view(word)); known != kWords.end()) return whole(static_cast<int>(known - kWords.begin()));
     if (word.size() != 2 || (word[1] != 'l' && word[1] != 'h')) return std::nullopt;
     const std::size_t r = kBytes.find(word[0]);
     if (r == std::string_view::npos) return std::nullopt;
@@ -70,8 +70,8 @@ RegisterSet CallRules::all_changes() const {
 
 std::optional<PlainRules> as_plain(const CallRules& rules) {
     using R = RegisterSet;
-    const RegisterSet eax = R::whole(R::kAX), ecx = R::whole(R::kCX), edx = R::whole(R::kDX);
-    if (rules.has_code) return std::nullopt;
+    const RegisterSet eax = R::all_32(R::kAX), ecx = R::all_32(R::kCX), edx = R::all_32(R::kDX);
+    if (rules.has_code || !rules.not_understood.empty()) return std::nullopt;
     PlainRules out;
     out.callee_pops = rules.callee_pops;
     if (rules.arguments) {
@@ -90,15 +90,15 @@ std::optional<PlainRules> as_plain(const CallRules& rules) {
 }
 
 // #pragma aux [(like)] name ["pattern"] [= code] [parm ...] [value ...] [modify ...]
+// What is not understood of it is a matter of the functions that use `name`, and of no other in the file.
 void Parser::parse_call_rules(const Pragma& p) {
     std::size_t i = 1;
     std::size_t end = p.tokens.size();
     const auto more = [&] { return i < end; };
     const auto is = [&](Mark m) { return more() && p.tokens[i].is(m); };
-    bool is_wrong = false;
+    std::string wrong;      // the word that is not understood
     const auto refuse = [&] {
-        if (!is_wrong) unit_.diagnostics.error(p.at, 1001, "#pragma aux : not understood: '" + (more() ? *p.tokens[i].text : std::string("end")) + "'");
-        is_wrong = true;
+        if (wrong.empty()) wrong = more() && !p.tokens[i].text->empty() ? *p.tokens[i].text : std::string("end");
     };
     const auto name = [&]() -> Name {
         if (more() && p.tokens[i].kind == TokenKind::Name) return p.tokens[i++].text;
@@ -141,10 +141,10 @@ void Parser::parse_call_rules(const Pragma& p) {
         ++i;
     }
     const Name of = name();
-    if (is_wrong) return;
+    if (of == nullptr) return unit_.diagnostics.error(p.at, 1001, "#pragma aux : not understood: '" + wrong + "'");     // (whose rules?)
     CallRules rules;
     if (const CallRules* before = known(like != nullptr ? like : of)) rules = *before;
-    else if (like != nullptr) unit_.diagnostics.error(p.at, 1001, "#pragma aux : '" + *like + "' has no rules");
+    else if (like != nullptr && wrong.empty()) wrong = *like;
     if (more() && p.tokens[i].kind == TokenKind::Text) rules.name_pattern = read_characters(unit_, *p.tokens[i++].text, p.at).bytes;
     while (rules.name_pattern.ends_with('\0')) rules.name_pattern.pop_back();
     if (is(Mark::Assign)) {
@@ -154,7 +154,9 @@ void Parser::parse_call_rules(const Pragma& p) {
         for (++i; more() && (p.tokens[i].kind == TokenKind::Text || p.tokens[i].kind == TokenKind::Number); ++i) {
             const Token& t = p.tokens[i];
             if (t.kind == TokenKind::Number) {
-                rules.bytes.push_back(static_cast<std::uint8_t>(read_number(unit_, *t.text, p.at).integer));
+                const std::uint64_t value = read_number(unit_, *t.text, p.at).integer;
+                if (value > 0xFF) refuse();
+                rules.bytes.push_back(static_cast<std::uint8_t>(value));
             } else {
                 std::string text = read_characters(unit_, *t.text, p.at).bytes;
                 while (text.ends_with('\0')) text.pop_back();
@@ -162,10 +164,10 @@ void Parser::parse_call_rules(const Pragma& p) {
             }
         }
         // (their order would be lost)
-        if (!rules.bytes.empty() && !rules.lines.empty()) return refuse();
+        if (!rules.bytes.empty() && !rules.lines.empty()) refuse();
     }
     if (!p.tokens.empty() && p.tokens.back().is(Mark::Semicolon)) --end;
-    while (more() && !is_wrong) {
+    while (more() && wrong.empty()) {
         if (accept_word("parm")) {
             for (;;) {
                 if (accept_word("caller")) rules.callee_pops = false;
@@ -173,21 +175,21 @@ void Parser::parse_call_rules(const Pragma& p) {
                 else break;
             }
             rules.arguments.emplace();
-            while (is(Mark::LeftBracket) && !is_wrong) rules.arguments->push_back(set());
+            while (is(Mark::LeftBracket) && wrong.empty()) rules.arguments->push_back(set());
         } else if (accept_word("value")) {
-            if (!is(Mark::LeftBracket)) return refuse();
             // (a floating result is on the 8087's stack in any case)
             if (i + 2 < end && p.tokens[i + 1].kind == TokenKind::Number && *p.tokens[i + 1].text == "8087" && p.tokens[i + 2].is(Mark::RightBracket)) i += 3;
-            else rules.result = set();
+            else if (is(Mark::LeftBracket)) rules.result = set();
+            else refuse();
         } else if (accept_word("modify")) {
             rules.changes_exactly = accept_word("exact");
-            if (!is(Mark::LeftBracket)) return refuse();
-            rules.changes = set();
+            if (is(Mark::LeftBracket)) rules.changes = set();
+            else refuse();
         } else {
             refuse();
         }
     }
-    if (is_wrong) return;
+    if (!wrong.empty()) rules.not_understood = wrong;
     const CallRules* const made = unit_.arena.make<CallRules>(std::move(rules));
     if (auto* t = as<TypedefDeclaration>(find(of))) {
         const auto* f = as<FunctionType>(t->type.type);
