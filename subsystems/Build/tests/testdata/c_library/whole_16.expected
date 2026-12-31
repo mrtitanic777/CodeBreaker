@@ -1,0 +1,21 @@
+[I64d] [5]
+[I64u] [I64x] [I64X|] [5]
+[I] [Id] [I32d] [I64d]
+-2147483648 2147483648 80000000 20000000000 +0 0 0 -32768 65535 -1 |
+%I64d of 123 45: 1 ffff007b
+%I64d of I64d 45: 0 ffffffff
+%I%d of I123: 0 ffffffff
+%D of 123: 1 ffff007b
+%U of 123: 1 ffff007b
+%O of 123: 1 ffff0053
+%X of 123: 1 ffff0123
+%I of 0x1f: 1 ffff001f
+%lI of 0x1f: 1 1f
+%hI of 0x1f: 1 ffff001f
+%ld of -2147483648: 1 80000000
+%lu of 4294967295: 1 ffffffff
+%lu of 4294967297: 1 1
+%ld of -1: 1 ffffffff
+%li of -0x10: 1 fffffff0
+1 abc
+1 xbc

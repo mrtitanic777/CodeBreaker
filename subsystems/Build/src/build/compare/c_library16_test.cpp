@@ -80,6 +80,11 @@ CB_TEST("c_library16.programs_do_as_with_microsofts", [] {
     does_as_microsofts("streams", {"/AL"}, {46, 48, 52, 53});   // a buffer of 1, _fcloseall's number, stderr after it
 });
 
+// (1.52c has no numbers of 64 bits, and its scanf takes capital letters as the small ones)
+CB_TEST("c_library16.whole_numbers", [] {
+    for (const char* const model : {"/AS", "/AL"}) CB_CHECK_EQ(made_and_run("whole_16", {model}).out, expected("whole_16"));
+});
+
 CB_TEST("c_library16.far_texts_and_both_heaps", [] {
     for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) {
         const Ended run = made_and_run("far_16", {model});

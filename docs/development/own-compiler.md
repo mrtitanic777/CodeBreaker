@@ -329,6 +329,8 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 
 A program that does not compute with floating point needs no coprocessor. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
 
+Numbers of 64 bits are not known in 16 bits, as with 1.52c: `printf` writes the letters of `%I64d` and takes no argument for it. `scanf` takes a capital letter as the small one there: `%D` as `%d`, `%I` as `%i`.
+
 A program has 20 files open at most, as with 1.52c. Its data and those of the library share 64 KB in the small and medium model; the library's take about as much of that as Microsoft's. A function that is compiled without `/Gs` ends the program with `R6000` when the stack is full.
 
 A DLL of 16-bit Windows begins with `LibMain` and ends with `WEP`, which its `.def` file exports. `WEP` is in the segment `WEP_TEXT`; it calls the DLL's own `_WEP`, if there is one, then the functions of `atexit`, and closes the files.

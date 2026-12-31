@@ -203,6 +203,15 @@ CB_TEST("core.process.priority_and_memory_limit_are_accepted", [] {
     CB_CHECK(m.ok());
 });
 
+#ifdef _WIN32
+// One process may run: the shell. What it would start does not begin.
+CB_TEST("core.process.process_limit_holds", [] {
+    const std::string inner = "cmd /c echo inside";
+    CB_CHECK(as_text(run({.argv = shell(inner), .process_limit = 2}).out).find("inside") != std::string::npos);
+    CB_CHECK(as_text(run({.argv = shell(inner), .process_limit = 1}).out).find("inside") == std::string::npos);
+});
+#endif
+
 CB_TEST("core.process.parallel_runs_do_not_leak_pipes", [] {
     // Several launches at once: a handle that leaked into another child would keep a reader waiting forever.
     std::vector<std::jthread> threads;

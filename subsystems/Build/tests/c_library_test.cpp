@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <map>
@@ -96,6 +97,8 @@ std::string output_of(const std::filesystem::path& dir, const std::string& name,
     spec.env = environment;
     spec.cwd = dir;
     spec.err = process::Capture::Merge;
+    spec.process_limit = 8;                     // (some start others: a fault there must not fill the computer)
+    spec.timeout = std::chrono::minutes(2);
     const std::filesystem::path input = testing::data_path("build/testdata/c_library") / (name + ".in");
     if (std::filesystem::exists(input)) spec.stdin_data = fs::read_file(input);
     const process::ProcessResult done = process::run(spec);
