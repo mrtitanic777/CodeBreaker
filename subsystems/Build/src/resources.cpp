@@ -1,6 +1,7 @@
 #include "build/resources.hpp"
 #include "build/own_front.hpp"
 #include "build/own_tools.hpp"
+#include "build/x86link/x86link.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -852,6 +853,11 @@ RcFiles write_rc(const Module& module, const stdfs::path& outdir, const std::set
 
 // ---- compiling, and reading what the compiler wrote --------------------------------------------------------------------
 
+namespace {
+// The .res file that is linked, beside the script and beside the one that is compared.
+stdfs::path link_file(const stdfs::path& rc) { return rc.parent_path() / (rc.stem().string() + "_link.res"); }
+}  // namespace
+
 Compiled compile_own(const stdfs::path& rc, const stdfs::path& res, Text text) {
     std::vector<std::string> arguments = {"--module", "-r", "-fo", fs::to_text(stdfs::absolute(res))};
     if (text != Text::Narrow) arguments.insert(arguments.end(), {"-c", text == Text::Unicode ? "65001" : "28591"});    // (UTF-8; Latin-1, which write_rc's octal numbers are)
@@ -864,10 +870,10 @@ Compiled compile_own(const stdfs::path& rc, const stdfs::path& res, Text text) {
 
 Compiled compile_rc(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::path& rc, Text text, bool microsoft) {
     const bool wide = text != Text::Narrow;   // (the resource compiler and the environment of the class it is for)
-    if (own_front::wanted()) return compile_own(rc, rc.parent_path() / (rc.stem().string() + (microsoft ? ".res" : "_link.res")), text);
+    const stdfs::path res = microsoft ? rc.parent_path() / (rc.stem().string() + ".res") : link_file(rc);
+    if (own_front::wanted()) return compile_own(rc, res, text);
     const stdfs::path wrc = open_watcom.tool("wrc");
     if (wrc.empty()) throw ToolError("wrc", 0, "", "OpenWatcom's resource compiler is not set up (settings.json: openwatcom)");
-    const stdfs::path res = rc.parent_path() / (rc.stem().string() + (microsoft ? ".res" : "_link.res"));
     std::error_code ignored;
     stdfs::remove(res, ignored);
     // -r: only the .res; -zm: the Microsoft layout; -zku8: the source is UTF-8 and becomes UTF-16.
@@ -1153,7 +1159,8 @@ Rebuilt rebuild(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::p
         for (const Key& k : result.different)
             if (!verbatim.contains(k)) again.insert(k);
         if (again.empty()) {
-            result.link_res = compile_rc(open_watcom, rc.rc, rc.text, false).res;
+            // (wrc's own layout for Open Watcom's linkers, Microsoft's for CodeBreaker's, which reads no other)
+            result.link_res = (x86link::is_chosen() ? compile_rc(open_watcom, rc.rc, rc.text, false) : compile_own(rc.rc, link_file(rc.rc), rc.text)).res;
             break;
         }
         verbatim.insert(again.begin(), again.end());

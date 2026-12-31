@@ -63,6 +63,40 @@ CB_TEST("link.ne.segments_and_a_far_pointer", [] {
     CB_CHECK_EQ(moveable.table(0x04, 0x2C).substr(0, 16), "01ff00cd3f020100");
 });
 
+// As LINK 4.00 and 5.20 have it, whose far pointers go through entries: an empty piece at its beginning does not change how a segment is reached.
+CB_TEST("link.ne.a_moveable_segment_that_begins_with_nothing_is_reached_by_an_entry", [] {
+    Object nothing("n");
+    nothing.segment("NONE", "CODE", 0);
+    const File f = file("format windows dll option packcode=1 ", {caller("callee"), nothing.done(), callee()});
+    CB_CHECK_EQ(f.word(0x1C), 3u);
+    CB_CHECK_EQ(f.relocations(1), "03000100ff000100");
+    CB_CHECK_EQ(f.table(0x04, 0x2C).substr(0, 16), "01ff00cd3f020100");
+});
+
+// As LINK 5.60 has it: an empty segment has no record and no number, wherever it stands.
+CB_TEST("link.ne.an_empty_segment_is_not_in_the_file", [] {
+    const auto empty = [](std::string_view name, std::string_view symbol) {
+        Object o(name);
+        const int text = o.segment(name, "CODE", 0);
+        o.defines(symbol, text, 0);
+        return o.done();
+    };
+    const std::string directives = "format windows dll option packcode=0 segment type data fixed segment type code fixed ";
+    const File without = file(directives, {caller("callee"), callee()});
+    const File f = file(directives, {caller("callee"), empty("NONE", "nothing"), callee(), empty("LAST", "end")});
+    CB_CHECK_EQ(f.word(0x1C), 3u);
+    CB_CHECK_EQ(f.word(0x0E), 3u);
+    CB_CHECK_EQ(f.relocations(1), "0300010002000100");                  // (the callee's segment is the second all the same)
+    CB_CHECK(f.bytes == without.bytes);
+    CB_CHECK_EQ(file(directives, {caller("nothing"), empty("NONE", "nothing"), callee()}).relocations(1), "0300010002000000");       // the beginning of the next
+    // behind the last one there is nothing to load
+    Object o("a");
+    const int text = o.segment("ONE", "CODE", 5), end = o.external("end");
+    o.data(text, Bytes{0xB8, 0, 0, 0, 0});
+    o.refers(1, 3, end);
+    CB_CHECK_THROWS_AS(linking::Fault, (void)file(directives, {o.done(), empty("LAST", "end")}));
+});
+
 CB_TEST("link.ne.imports", [] {
     const File f = file("format windows dll import far_one KERNEL.5 import two USER.Two ", {caller("far_one")});
     CB_CHECK_EQ(f.word(0x1E), 2u);
@@ -150,6 +184,31 @@ CB_TEST("link.ne.a_selector_of_what_may_move", [] {
     const Bytes made = o.done();
     CB_CHECK_EQ(file("format windows dll option packcode=0 ", {made, callee()}).relocations(1), "02000100ff000100");                    // by its entry
     CB_CHECK_EQ(file("format windows dll option packcode=0, selectorfixups ", {made, callee()}).relocations(1), "0200010002000000");
+});
+
+// `entryoffsets`, as LINK 4.00 and 5.00 have it: an offset that the object marks as the loader's (location 5) goes through an entry, with what stands at the
+// place; another one is written in. The objects of an assembler have no such mark: there it is the offset of an entry that the module asks for.
+CB_TEST("link.ne.offsets_for_the_loader", [] {
+    const auto module = [](int location, std::uint8_t behind) {
+        Object o("a");
+        const int text = o.code("ONE", Bytes{0xB8, behind, 0, 0xCB});
+        const int other = o.external("callee");
+        o.refers(1, location, other);
+        static_cast<void>(text);
+        return o.done();
+    };
+    const std::string by_entry = "format windows dll option packcode=0, entryoffsets ";
+    const File left = file(by_entry, {module(5, 0), callee()});
+    CB_CHECK_EQ(left.relocations(1), "05000100ff000100");
+    CB_CHECK_EQ(left.segment_bytes(1), "b8ffffcb");
+    CB_CHECK_EQ(left.table(0x04, 0x2C).substr(0, 16), "01ff00cd3f020100");
+    CB_CHECK_EQ(file(by_entry, {module(5, 1), callee()}).table(0x04, 0x2C).substr(0, 16), "01ff00cd3f020200");  // (callee + 1)
+    const File there = file(by_entry, {module(1, 0), callee()});
+    CB_CHECK_EQ(there.segment_bytes(1), "b80100cb");
+    CB_CHECK_EQ(there.segment(1), "4 c70 4");                           // (no relocations)
+    CB_CHECK_EQ(file(by_entry + "export callee.1 ", {module(1, 0), callee()}).relocations(1), "05000100ff000100");
+    CB_CHECK_EQ(file(by_entry + "export callee.1 ", {module(1, 1), callee()}).segment_bytes(1), "b80200cb");    // (behind the entry)
+    CB_CHECK_EQ(file("format windows dll option packcode=0 ", {module(5, 0), callee()}).segment_bytes(1), "b80100cb");                  // (as LINK 5.60)
 });
 
 // An export that the object asks for says how many words of parameters it has.

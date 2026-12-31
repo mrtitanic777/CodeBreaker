@@ -28,8 +28,9 @@
 // Facts about OpenWatcom's compiler, each found by a round trip that failed:
 //
 //   * `-zm` makes it write the Microsoft `.res` layout (its default is a layout of its own). That file is for
-//     comparing; the LINKER must be given the default layout (`Rebuilt::link_res`), because from a Microsoft-layout
-//     file it binds every resource with language 0.
+//     comparing; Open Watcom's LINKER must be given the default layout (`Rebuilt::link_res`), because from a Microsoft-layout
+//     file it binds every resource with language 0. CodeBreaker's linker reads the Microsoft layout alone: for it the
+//     file is made by CodeBreaker's resource compiler.
 //   * In the Microsoft layout it does not pad bodies consistently, so entries do not always start on four-byte
 //     boundaries (read_res looks for the next entry rather than computing it).
 //   * A quoted type or name is taken literally: a resource called MENU is not the keyword.

@@ -1,7 +1,9 @@
 #include "build/rc/resource_file.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <utility>
 
 #include "build/rc/data.hpp"
@@ -114,6 +116,11 @@ std::optional<std::vector<Entry>> entries_of(ByteView file, bool is_32) {
         if (!is_32 || e.heading.kind != Name(std::uint16_t{0})) out.push_back(std::move(e));
     }
     return out;
+}
+
+bool is_open_watcoms(ByteView file) {
+    constexpr std::array<std::uint8_t, 8> kBegin{0xD7, 0xC1, 0xD4, 0xC3, 0xCF, 0xCD, 0xD2, 0xC3};
+    return file.size() >= kBegin.size() && std::ranges::equal(file.first(kBegin.size()), kBegin);
 }
 
 }  // namespace cb::build::rc

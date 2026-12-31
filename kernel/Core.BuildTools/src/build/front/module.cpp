@@ -677,6 +677,10 @@ private:
         default: mark("FIDRQQ", where); break;
         }
     }
+    bool is_far_function(const ValueDeclaration& d) const {
+        const auto* const f = as<FunctionDeclaration>(&d);
+        return f != nullptr && unit_.target.of_code(f->function_type()->distance) == Distance::Far;
+    }
     std::uint32_t place(const FunctionDeclaration& f, int in, const codegen16::MachineCode& code, const std::vector<Symbol>& symbols) {
         constexpr std::uint8_t kNop = 0x90;
         align(at(in).bytes, is_16_ ? static_cast<std::size_t>(code_alignment()) : f.options.favour_size || !f.options.optimizes ? 1 : 16, kNop);
@@ -714,7 +718,10 @@ private:
             } else {
                 const Symbol& s = symbols.at(x.symbol - 1);
                 switch (s.kind) {
-                case Symbol::Kind::Declaration: r.symbol = symbol_of(s.declaration); break;
+                case Symbol::Kind::Declaration:
+                    r.symbol = symbol_of(s.declaration);
+                    r.is_of_far_function = r.kind == Reference::Kind::Offset16 && is_far_function(*s.declaration);
+                    break;
                 case Symbol::Kind::Import: r.symbol = external("__imp_" + object_name(unit_, *s.declaration), false); break;
                 case Symbol::Kind::Routine: r.symbol = external(*s.name, true); break;
                 case Symbol::Kind::DataGroup: break;

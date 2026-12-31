@@ -67,7 +67,8 @@ struct Input {
     std::vector<std::filesystem::path> carried;          // other files linked as they are (stub.exe), relative to the build folder
     std::vector<std::filesystem::path> documents;        // written beside the sources, not made (the .def, the public header)
     std::string libpath = "lib286\\win";                // the libraries under %WATCOM%
-    bool own_front = false;                             // the build used CodeBreaker's own compiler, assembler and resource compiler
+    bool own_front = false;                             // the build used CodeBreaker's own compiler and assembler
+    bool own_resources = false;                         // the resources that were linked are of CodeBreaker's resource compiler
 };
 
 struct SourceForm {
@@ -145,6 +146,7 @@ struct RecoveryInput {
     std::map<std::string, std::string> sources;     // "MODULE.ordinal" / "seg:off" -> where its name is from
     std::map<std::string, std::string> headers;     // export -> the SDK header declaring it
     bool own_front = false;                         // the C was compiled by WinCompiler's own compiler (own_front.hpp)
+    bool own_resources = false;                     // and the resources by CodeBreaker's
 };
 std::string recovery(const RecoveryInput& in, const SourceForm& form);
 

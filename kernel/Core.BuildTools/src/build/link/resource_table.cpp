@@ -18,6 +18,7 @@ constexpr std::size_t kKindSize = 8, kEntrySize = 12;
 }
 
 ResourceTable::ResourceTable(ByteView file) {
+    if (rc::is_open_watcoms(file)) throw Fault(fault::kBadObject, "the file of resources is of Open Watcom's own kind: make it with codebreaker rc, or with wrc's -zm");
     const auto entries = rc::entries_of(file, false);
     if (!entries) throw Fault(fault::kBadObject, "the file of resources is not one for 16-bit Windows");
     // The kinds first, to know how long the table is before the texts.
