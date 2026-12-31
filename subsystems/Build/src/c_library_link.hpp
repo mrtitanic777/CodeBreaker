@@ -14,7 +14,7 @@
 namespace cb::build::c_library {
 
 // Whether ours stands in for a library of this name, which is Microsoft's name for its C library: LIBC, LIBCMT, MSVCRT, each also with D for the debugger, in 16 bits
-// SLIBCE and its like (the memory model's letter in front; E, 7 or A for the floating point), and OLDNAMES. With .lib, in small or large letters, without a folder: a library that a makefile names by its folder is that one or none.
+// SLIBCE and its like (the memory model's letter in front; E, 7 or A for the floating point, W behind them for Windows), and OLDNAMES. With .lib, in small or large letters, without a folder: a library that a makefile names by its folder is that one or none.
 bool stands_in_for(std::string_view library, Processor processor = Processor::i386);
 
 // What has been made for one link so far. The linker runs, says what it misses, and runs again with more.

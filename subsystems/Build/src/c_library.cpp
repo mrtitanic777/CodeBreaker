@@ -230,11 +230,14 @@ std::vector<File> headers() {
 }
 
 const std::vector<Source>& sources(System system) {
-    switch (system) {
-    case System::Win32: break;
-    case System::Dos:
+    // (each is read when it is asked for first)
+    if (system == System::Dos) {
         static const std::vector<Source> dos = read_sources({"dos", "int21"});
         return dos;
+    }
+    if (system == System::Windows16) {
+        static const std::vector<Source> windows16 = read_sources({"win16", "int21"});
+        return windows16;
     }
     static const std::vector<Source> win32 = read_sources({"win32"});
     return win32;

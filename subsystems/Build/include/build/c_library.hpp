@@ -15,7 +15,7 @@
 namespace cb::build::c_library {
 
 // What a program is made for; config/clib/source/system has a folder for each.
-enum class System : std::uint8_t { Win32, Dos };
+enum class System : std::uint8_t { Win32, Dos, Windows16 };
 
 struct Target {
     System system = System::Win32;

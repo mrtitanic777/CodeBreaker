@@ -27,7 +27,7 @@ constexpr std::uint8_t kNothing16[] = {0x80, 2, 0, 0, 0x7E, 0x8A, 2, 0, 0, 0x74}
 
 bool stands_in_for(std::string_view library, Processor processor) {
     if (processor == Processor::i86) {
-        static const Regex known(R"re(^([smcl]libc[e7a]|oldnames)\.lib$)re");
+        static const Regex known(R"re(^([smcl]libc[e7a]w?|oldnames)\.lib$)re");
         return known.search(text::lower(library)).has_value();
     }
     constexpr std::string_view kLibraries[] = {"libc.lib", "libcd.lib", "libcmt.lib", "libcmtd.lib", "msvcrt.lib", "msvcrtd.lib", "oldnames.lib"};
@@ -72,7 +72,8 @@ bool LibraryForLink::add(const std::string& said) {
 Target LibraryForLink::target() const {
     if (processor_ != Processor::i86) return System::Win32;
     const auto named = std::ranges::find_if(libraries_, [](const std::string& name) { return name != "oldnames.lib"; });
-    return {System::Dos, named == libraries_.end() ? 'S' : text::upper(*named).front()};
+    if (named == libraries_.end()) return System::Dos;
+    return {named->ends_with("w.lib") ? System::Windows16 : System::Dos, text::upper(*named).front()};
 }
 
 void LibraryForLink::write(const std::string& library, const std::vector<Object>& objects) const {

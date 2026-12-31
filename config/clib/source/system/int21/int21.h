@@ -23,4 +23,10 @@ int __cdecl _int21_at(unsigned ax, unsigned bx, unsigned cx, const void __far *a
 /* A date and time as DOS keeps them for files. */
 void __cdecl _int21_time(unsigned date, unsigned time, struct sys_time *to);
 
+/* The program's environment, and how long it is without the last 0 (program.c). */
+const char __far *__cdecl _int21_environment(void);
+size_t __cdecl _int21_length(const char __far *all);
+/* Copies `length` characters if there is room for them and a 0; how much room they need. */
+size_t __cdecl _int21_give(char *to, size_t size, const char __far *from, size_t length);
+
 #endif
