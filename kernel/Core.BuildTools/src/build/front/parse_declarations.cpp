@@ -794,6 +794,8 @@ FunctionDeclaration* Parser::declare_plain_function(const Specifiers& s, const D
         else if (goes_with(f, type, d.name, d.at)) f->type = expressions_.merged(type, f->type);
         else f->type = type;
         if (s.storage == Storage::Static && f->storage != Storage::Static) f->storage = Storage::Static;
+        // (one declaration with extern is enough, but for one in a function behind the definition: measured with 1.52c, 2.0 and 4.0)
+        if (s.storage == Storage::Extern && f->storage == Storage::None && (function_ == nullptr || !f->is_defined)) f->storage = Storage::Extern;
         f->is_implicit = false;
     }
     add(f->attributes, s.modifiers.attributes);

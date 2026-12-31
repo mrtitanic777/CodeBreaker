@@ -15,6 +15,13 @@ int digit(char c) {
     return l >= 'a' && l <= 'f' ? l - 'a' + 10 : 99;
 }
 
+// The wide character of a byte in the code page of Western Windows (1252). Visual C++ asks the Windows it runs on; ours gives the same everywhere.
+unsigned from_code_page(unsigned byte) {
+    static constexpr std::uint16_t others[32] = {0x20AC, 0x81, 0x201A, 0x192, 0x201E, 0x2026, 0x2020, 0x2021, 0x2C6, 0x2030, 0x160, 0x2039, 0x152, 0x8D, 0x17D, 0x8F,
+                                                 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x2DC, 0x2122, 0x161, 0x203A, 0x153, 0x9D, 0x17E, 0x178};
+    return byte >= 0x80 && byte < 0xA0 ? others[byte - 0x80] : byte;
+}
+
 Number wrong(Unit& unit, Position at, int number, std::string text) {
     unit.diagnostics.error(at, number, std::move(text));
     return {.type = TypeKind::Error};
@@ -123,9 +130,17 @@ Characters read_characters(Unit& unit, std::string_view text, Position at) {
         text.remove_prefix(1);
     }
     text = text.substr(1, text.size() - 2);
-    const auto put = [&](unsigned value) {
+    const auto put_one = [&](unsigned value) {
         out.bytes += static_cast<char>(value & 0xFF);
         if (out.is_wide) out.bytes += static_cast<char>(value >> 8 & 0xFF);
+    };
+    // Measured, for L"\x83", L"\203" and the byte itself: 1.52c widens each byte as it is, and an escape beyond FFh is two characters, the high byte
+    // first; 2.0 and 4.0 take one up to FFh through the code page, and a larger one is the character.
+    const auto put = [&](unsigned value) {
+        if (!out.is_wide) return put_one(value);
+        if (!unit.target.is_16()) return put_one(value <= 0xFF ? from_code_page(value) : value);
+        if (value > 0xFF) put_one(value >> 8);
+        put_one(value & 0xFF);
     };
     const unsigned most = out.is_wide ? 0xFFFF : 0xFF;
     for (std::size_t i = 0; i < text.size();) {

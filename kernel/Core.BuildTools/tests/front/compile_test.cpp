@@ -816,6 +816,47 @@ CB_TEST("front_compile.unused_static_functions", [] {
     CB_CHECK(!removed("self") && !removed("leaf") && !removed("never") && !removed("tabled") && !removed("main"));
 });
 
+// An inline function that nobody calls is in the object when it is declared extern somewhere. Each line and its answer are measured with 1.52c, 2.0 and 4.0.
+CB_TEST("front_compile.extern_inline_functions_stay", [] {
+    const auto check = [](const std::string& file, const std::string& source, const std::string& stay, const std::string& go) {
+        for (const char* const how : {"/Od", "/Ox"}) {
+            const Done made = run({"/c", how, file}, {{file, source}}, Machine::Bits32, true);
+            CB_CHECK_EQ(made.exit_code, 0);
+            if (made.exit_code != 0) continue;
+            const Bytes& b = made.written.begin()->second;
+            const std::string names(b.begin(), b.end());
+            for (const char c : stay) CB_CHECK_EQ(std::string(1, c) + (names.find(std::string("function_") + c) != std::string::npos ? " stays" : " goes"), std::string(1, c) + " stays");
+            for (const char c : go) CB_CHECK_EQ(std::string(1, c) + (names.find(std::string("function_") + c) != std::string::npos ? " stays" : " goes"), std::string(1, c) + " goes");
+        }
+    };
+    check("a.c",
+          "extern int v;\n"
+          "__inline int function_a(void) { return v + 1; }\n"
+          "extern __inline int function_b(void) { return v + 2; }\n"
+          "extern int function_c(void); __inline int function_c(void) { return v + 3; }\n"
+          "__inline int function_d(void) { return v + 4; } extern int function_d(void);\n"
+          "int function_e(void); __inline int function_e(void) { return v + 5; }\n"
+          "static int function_f(void); extern __inline int function_f(void) { return v + 6; }\n"
+          "__inline int function_g(void) { return v + 7; }\n"
+          "void main_one(void) { extern int function_g(void); extern int function_h(void); int function_i(void); v = 1; }\n"
+          "__inline int function_h(void) { return v + 8; }\n"
+          "__inline int function_i(void) { return v + 9; }\n",
+          "bcdh", "aefgi");
+    check("a.cpp",
+          "extern int v;\n"
+          "extern \"C\" inline int function_a() { return v + 1; }\n"
+          "extern \"C\" int function_b(); inline int function_b() { return v + 2; }\n"
+          "extern \"C\" { int function_c(); } inline int function_c() { return v + 3; }\n"
+          "extern \"C\" { extern inline int function_d() { return v + 4; } }\n"
+          "inline int function_e() { return v + 5; } extern \"C++\" int function_e();\n"
+          "extern \"C\" static inline int function_f() { return v + 6; }\n"
+          "void main_one() { extern int function_g(); v = 1; }\n"
+          "inline int function_g() { return v + 7; }\n"
+          "struct S { friend inline int function_h(S&) { return v; } friend inline int function_i(S&) { return v; } }; extern int function_h(S&);\n"
+          "extern inline int function_j() { static int n; return ++n; }\n",
+          "bdehj", "acfgi");
+});
+
 // (Microsoft's compilers do not take it either.)
 CB_TEST("front_compile.a_static_function_is_not_exported", [] {
     CB_CHECK(run({"/c", "a.c"}, {{"a.c", "static int __export f() { return 1; }"}}).out.find("C2201") != std::string::npos);

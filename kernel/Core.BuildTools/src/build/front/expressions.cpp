@@ -821,7 +821,9 @@ Expression* Expressions::assign_with(BinaryOperator op, Expression* to, Expressi
     if (op <= BinaryOperator::Subtract) Warnings(unit_).of_conversion(value(from), to->type, std::string(text_of(op)) + "=");
     auto* e = unit_.arena.make<AssignExpression>();
     e->to = to;
-    e->value = as<FloatingExpression>(y) != nullptr && y->type->kind == TypeKind::Float ? converted_number(b->right->type.type, value(from)) : b->right;
+    // (measured: an operator takes all digits of a float constant, but for the quick generator of 1.52c)
+    const bool is_rounded = unit_.target.is_16() && !unit_.target.optimizes && as<FloatingExpression>(y) != nullptr && y->type->kind == TypeKind::Float;
+    e->value = is_rounded ? converted_number(b->right->type.type, value(from)) : b->right;
     e->has_operator = true;
     e->op = op;
     e->worked_out_as = b->type.type;

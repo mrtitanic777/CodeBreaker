@@ -694,7 +694,7 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
         if (of != nullptr)
             f->is_static_member = s.storage == Storage::Static || new_or_delete;
         else
-            f->storage = s.storage;
+            f->storage = s.storage == Storage::Extern ? Storage::None : s.storage;    // (extern: below)
         if (of != nullptr) add(f->attributes, of->attributes);
         for (const FunctionDeclaration* one : functions_of(known)) {
             const bool same_parameters =
@@ -752,6 +752,10 @@ FunctionDeclaration* Cplusplus::declare_function(Parser& p, const Specifiers& s,
             p.scope()->find(d.name) == nullptr)
             p.scope()->add(f);
     }
+    // An inline function that is declared extern somewhere is there for other files, too. Measured with 1.52c, 2.0 and 4.0: a declaration in a function
+    // does not count, and extern "C" without braces does when it is no definition.
+    const bool says_extern = s.storage == Storage::Extern || (only_declares_ && !p.at(Mark::LeftBrace));
+    if (of == nullptr && p.function() == nullptr && says_extern && f->storage == Storage::None) f->storage = Storage::Extern;
     f->is_virtual |= s.is_virtual;
     f->is_explicit |= s.is_explicit;
     f->is_inline |= s.is_inline;
