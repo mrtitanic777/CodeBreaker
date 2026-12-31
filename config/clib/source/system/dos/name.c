@@ -1,7 +1,15 @@
-/* _sys_program _sys_say: the program's name, and its last words */
+/* _sys_begin _sys_program _sys_say: the version, the program's name, and its last words */
 #include <stdlib.h>
 #include <string.h>
 #include "../int21/int21.h"
+
+void __cdecl _sys_begin(void) {
+    unsigned version;
+    _int21_short(0x3000, 0, 0, 0, &version);
+    _osmajor = (unsigned char)version;
+    _osminor = (unsigned char)(version >> 8);
+    _osver = _osmajor << 8 | _osminor;
+}
 
 /* The name stands behind the environment and a number, from DOS 3 on. */
 size_t __cdecl _sys_program(char *to, size_t size) {

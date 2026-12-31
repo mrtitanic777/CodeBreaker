@@ -29,6 +29,13 @@ void __cdecl _initterm(function *from, function *to);
 /* All that is to be done before main or WinMain: arguments, environment, the functions above and those of the program. */
 void __cdecl _lib_begin(void);
 
+/* A large variable of a function that does not call itself. A 16-bit program has 2 KB of stack and no threads: there it is a static one. */
+#ifdef _LIB_16
+#define LARGE static
+#else
+#define LARGE
+#endif
+
 /* ---- the data of a thread */
 
 struct thread {

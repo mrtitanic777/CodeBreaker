@@ -1,15 +1,10 @@
-/* _osmajor _osminor _sys_begin _sys_exit _sys_number _sys_command_line _sys_environment _sys_set_variable _int21_give _int21_environment _int21_length: the program */
+/* _osver _osmajor _osminor _winver _winmajor _winminor _osmode _cpumode _sys_exit _sys_number _sys_command_line _sys_environment _sys_set_variable _int21_give _int21_environment _int21_length: the program */
 #include <stdlib.h>
 #include "int21.h"
 
-unsigned char __near _osmajor = 0, __near _osminor = 0;
-
-void __cdecl _sys_begin(void) {
-    unsigned version;
-    _int21_short(0x3000, 0, 0, 0, &version);
-    _osmajor = (unsigned char)version;
-    _osminor = (unsigned char)(version >> 8);
-}
+unsigned __near _osver = 0, __near _winver = 0;
+unsigned char __near _osmajor = 0, __near _osminor = 0, __near _winmajor = 0, __near _winminor = 0;
+unsigned char __near _osmode = _DOS_MODE, __near _cpumode = _REAL_MODE;
 
 void __cdecl _sys_exit(int code) { _int21_short(0x4c00 | (code & 0xff), 0, 0, 0, 0); }
 int __cdecl _sys_number(void) { return (int)_psp; }

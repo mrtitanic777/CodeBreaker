@@ -5,7 +5,7 @@
 #include "../library.h"
 
 static char none[] = "Unknown error";
-char *_sys_errlist[] = {
+char *_LIB_NEAR _sys_errlist[] = {
     "No error", "Operation not permitted", "No such file or directory", "No such process", "Interrupted function call",
     "Input/output error", "No such device or address", "Arg list too long", "Exec format error", "Bad file descriptor",
     "No child processes", "Resource temporarily unavailable", "Not enough space", "Permission denied", "Bad address",
@@ -16,7 +16,7 @@ char *_sys_errlist[] = {
     "No locks available", "Function not implemented", "Directory not empty", "Illegal byte sequence",
 };
 #define KNOWN ((int)(sizeof(_sys_errlist) / sizeof(_sys_errlist[0])))
-int _sys_nerr = KNOWN;
+int _LIB_NEAR _sys_nerr = KNOWN;
 
 /* "before: the last error", and the end of the line. */
 char *__cdecl _strerror(const char *before) {

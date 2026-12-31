@@ -20,6 +20,7 @@ double __cdecl _lib_pow(double x, double y) {
     return _lib_checked("pow", x, y, r.value);
 }
 
+#ifdef _M_IX86
 /* For the compiler, which has the arguments in the processor for numbers. */
 __declspec(naked) void __cdecl _CIpow(void) {
     __asm {
@@ -31,3 +32,4 @@ __declspec(naked) void __cdecl _CIpow(void) {
         ret
     }
 }
+#endif

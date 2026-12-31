@@ -272,7 +272,7 @@ void compile(std::vector<std::string> files, const stdfs::path& to, const Target
     }
     if (files.empty()) return;
     const auto every_second = [&](std::size_t first) {
-        std::vector<std::string> words = {"/nologo", "/c", "/O1", "/W3", "/Zl"};
+        std::vector<std::string> words = {"/nologo", "/c", "/O1", "/W0", "/Zl"};
         if (is_16) words.insert(words.end(), {std::string("/A") + target.model, "/Gs"});
         for (std::size_t i = first; i < files.size(); i += 2) words.push_back(files[i]);
         run(own_tools::Tool::Compiler, words);

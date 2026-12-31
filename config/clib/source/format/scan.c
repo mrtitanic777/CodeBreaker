@@ -94,7 +94,7 @@ static int scan_whole(struct source *s, unsigned base, struct whole *w) {
 /* A number with a point; 0: there is none. The first digits that are not 0 are kept, as a whole number, and `power` says by which power of ten; of all
    others it only counts whether one is not 0. */
 static int scan_double(struct source *s, double *value) {
-    char text[1 + MOST_DIGITS + 1 + 12 + 1];                    /* sign, digits, one for the others, exponent */
+    LARGE char text[1 + MOST_DIGITS + 1 + 12 + 1];                    /* sign, digits, one for the others, exponent */
     const char *end;
     long power = 0, exponent = 0;
     int c = next_of_value(s), n = 0, digits = 0, any = 0, behind_point = 0, has_more = 0, is_negative = 0, range, i;
