@@ -11,6 +11,7 @@ double __cdecl _lib_tanh(double x) {
     return _lib_x_tanh(x);
 }
 
+#ifdef _M_IX86
 /* For the compiler, which has the argument in the processor for numbers. */
 __declspec(naked) void __cdecl _CItanh(void) {
     __asm {
@@ -21,3 +22,4 @@ __declspec(naked) void __cdecl _CItanh(void) {
         ret
     }
 }
+#endif

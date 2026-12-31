@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include "open_files.h"
 
-struct open_file _lib_files[MOST_FILES];
+struct open_file _lib_files[MOST_FILES] = {0};
 static long lock;
 
 static int kind_of(long handle) {
@@ -23,9 +23,7 @@ static void prepare(void) {
         _lib_files[i].flags = (unsigned char)(IS_OPEN | IS_TEXT | (handle == -1 ? IS_DEVICE : kind_of(handle)));
     }
 }
-#pragma data_seg(".CRT$XIC")
-static function prepares = prepare;
-#pragma data_seg()
+function _lib_prepare_files = prepare;
 
 struct open_file *__cdecl _lib_file(int number) {
     if (number >= 0 && number < MOST_FILES && (_lib_files[number].flags & IS_OPEN)) return &_lib_files[number];

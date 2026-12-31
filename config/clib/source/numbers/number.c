@@ -5,7 +5,7 @@
 #define IS_DIGIT(c) ((unsigned)(c) - '0' < 10)
 
 double __cdecl _lib_number(const char *text, const char **end, int *range) {
-    char digits[4 * MOST_WORDS];
+    LARGE char digits[4 * MOST_WORDS];
     const char *at = text;
     int length = 0, any = 0, is_negative = 0, behind_point = 0;
     long exponent = 0;                              /* where the point is, from the first digit that counts */

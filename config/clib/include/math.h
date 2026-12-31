@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-extern const double _HUGE;
+extern const double _LIB_NEAR _HUGE;
 #define HUGE_VAL _HUGE
 
 double _LIB_CALL acos(double x);

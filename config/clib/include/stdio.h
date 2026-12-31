@@ -26,7 +26,7 @@ typedef struct _iobuf FILE;
 #endif
 
 #define _NFILE 20
-extern FILE _iob[_NFILE];
+extern FILE _LIB_NEAR _iob[_NFILE];
 #define stdin (&_iob[0])
 #define stdout (&_iob[1])
 #define stderr (&_iob[2])

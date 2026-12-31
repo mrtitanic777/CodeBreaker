@@ -38,7 +38,7 @@ static void send_digits(struct sink *sink, const char *digits, int length, int f
 }
 
 void __cdecl _lib_double_field(struct sink *sink, const struct conversion *c, double value) {
-    char digits[MOST_DIGITS + 1];
+    LARGE char digits[MOST_DIGITS + 1];
     const char *sign = ((const unsigned char *)&value)[7] >> 7 ? "-" : c->plus ? "+" : c->blank ? " " : "";
     char letter = (char)(c->letter | 0x20);
     int precision = c->precision < 0 ? 6 : c->precision, length, point, whole, blanks, has_point;

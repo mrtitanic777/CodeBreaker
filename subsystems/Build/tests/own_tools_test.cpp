@@ -179,8 +179,8 @@ CB_TEST("own_tools.a_16_bit_windows_program_needs_nothing_of_microsofts", [] {
     const Bytes image = fs::read_file(dir / "a.exe");
     const std::string bytes(image.begin(), image.end());
     CB_CHECK(bytes.find("NE") != std::string::npos && bytes.find("\4USER") != std::string::npos && bytes.find("\3GDI") != std::string::npos);
-    fs::write_text(dir / "b.c", "#include <stdio.h>\n");   // (no C library for 16 bits: said, not guessed)
-    CB_CHECK(run(own_tools::Tool::Compiler, {"/nologo", "/c", "b.c"}).out.find("C1083") != std::string::npos);
+    fs::write_text(dir / "b.c", "#include <stdio.h>\n");   // (the C library's headers are there as well)
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/nologo", "/c", "b.c"}).exit_code, 0);
 });
 
 // No library of Microsoft's is given: the link gets the import libraries it asks for made from our list, and a library of the program's own goes first.

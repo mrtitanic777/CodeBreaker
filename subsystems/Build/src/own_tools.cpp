@@ -88,15 +88,15 @@ private:
     explicit OwnHeaders(Processor target) {
         const config::Config& settings = config::current();
         const std::filesystem::path lists = symbols::prototypes::HeaderFolders::shipped(settings.checkout_root());
-        if (target == Processor::i86) {   // (our C library is for 32 bits so far)
+        const std::filesystem::path c = settings.config_root() / "clib" / "include";
+        for (const c_library::File& h : c_library::headers()) add(c, h.name, h.text);
+        if (target == Processor::i86) {
             const std::filesystem::path windows = lists.parent_path() / "headers16";
             const auto headers = symbols::windows_headers::WindowsHeaders::read16(lists);
             for (const std::string& name : headers.names()) add(windows, name, headers.text(name).value());
-            folders_ = fs::to_text(windows);
+            folders_ = fs::to_text(c) + ";" + fs::to_text(windows);
             return;
         }
-        const std::filesystem::path c = settings.config_root() / "clib" / "include";
-        for (const c_library::File& h : c_library::headers()) add(c, h.name, h.text);
         const std::filesystem::path windows = lists.parent_path() / "headers";
         const auto headers = symbols::windows_headers::WindowsHeaders::read(lists);
         for (const std::string& name : headers.names()) add(windows, name, headers.text(name).value());
@@ -152,7 +152,7 @@ public:
     // Adds what these messages miss. Whether there was anything.
     bool add(const std::string& said) {
         if (tool_ != Tool::Compiler && tool_ != Tool::Linker) return false;
-        if (target_ == Processor::i86) return add_headers(said) || add_import_libraries(said);
+        if (target_ == Processor::i86) return add_headers(said) || add_import_libraries(said) || add_c_library(said);
         return add_headers(said) || add_import_libraries(said) || add_c_library(said) || add_routines(said);
     }
     // What to say of it, a line; empty if there is nothing to say.
@@ -263,7 +263,7 @@ private:
     MemoryFiles headers_;
     std::set<std::string> asked_, routines_;
     std::optional<fs::ScopedTempDir> place_, routines_place_;
-    c_library::LibraryForLink c_library_;
+    c_library::LibraryForLink c_library_{target_};
 };
 
 }  // namespace

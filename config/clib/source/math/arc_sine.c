@@ -9,6 +9,7 @@ double __cdecl _lib_asin(double x) {
     return _lib_x_asin(x);
 }
 
+#ifdef _M_IX86
 /* For the compiler, which has the argument in the processor for numbers. */
 __declspec(naked) void __cdecl _CIasin(void) {
     __asm {
@@ -19,3 +20,4 @@ __declspec(naked) void __cdecl _CIasin(void) {
         ret
     }
 }
+#endif

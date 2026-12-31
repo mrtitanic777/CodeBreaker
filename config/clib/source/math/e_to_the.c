@@ -9,6 +9,7 @@ double __cdecl _lib_exp(double x) {
     return _lib_checked("exp", x, 0, _lib_x_exp(x));
 }
 
+#ifdef _M_IX86
 /* For the compiler, which has the argument in the processor for numbers. */
 __declspec(naked) void __cdecl _CIexp(void) {
     __asm {
@@ -19,3 +20,4 @@ __declspec(naked) void __cdecl _CIexp(void) {
         ret
     }
 }
+#endif
