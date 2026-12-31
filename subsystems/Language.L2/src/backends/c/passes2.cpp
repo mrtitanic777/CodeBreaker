@@ -1422,12 +1422,11 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
         if (to.get("node") == "Name" && !field_sym(to) && (is_far(to.get("type")) || now->far.count(name_of(to)) != 0)) through_ss(at(e, "value"), at(e, "value"), type_text(to.get("type"), "", true));
     }
     const ParentMap parent = parents(nodes);
-    // Whether L2 says the machine's read or write at `e`, or of a member of what is there, was in SS (docs/design/l2.md, "Reads and writes"): nothing where it
-    // was through a far pointer, or no read of its own.
-    const auto stated = [&](X e) -> std::optional<bool> {
+    // Whether L2 says the machine's read or write at `e`, or of a member of what is there, was in SS (docs/design/l2.md, "Reads and writes").
+    const auto stated = [&](X e) {
         while (e.is_dict()) {
             if (const ir::Access* a = e.access()) {
-                if (a->space != ir::AddressSpace::Near || !a->segment) return std::nullopt;
+                if (a->space != ir::AddressSpace::Near || !a->segment) return false;
                 const auto* reg = std::get_if<ir::SegmentRegister>(&*a->segment);
                 return reg != nullptr && *reg == ir::SegmentRegister::Ss;
             }
@@ -1437,7 +1436,7 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
             if (kind != "Paren" && !(kind == "Select" && id(at(up, "obj")) == id(e)) && !(kind == "Index" && id(at(up, "arr")) == id(e) && e.get("type").get("kind") == "array")) break;
             e = up;
         }
-        return std::nullopt;
+        return false;
     };
     for (const auto& np : nodes) {
         const X& e = np.e;
@@ -1445,18 +1444,17 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
         if (at(e, "node") == "Index") p = at(e, "arr");
         else if (e.is_dict() && star(e)) p = at(e, "x");
         if (p.is_none() || in_whole(e) || (in_whole(p) && p.get("node") != "Name")) continue;
-        const std::optional<bool> ss = stated(e);
         // (`(&x)[i]`: the compiler takes the address of a local for one in DS)
-        if (ss ? !*ss || !(varies(p) || (node_kind(e) == "Index" && node_kind(node_kind(p) == "Paren" ? X(at(p, "x")) : p) == "Unary")) : !placed(p, held) || (held.empty() && here.empty() && !varies(p))) continue;
+        if (!stated(e) || !(varies(p) || (node_kind(e) == "Index" && node_kind(node_kind(p) == "Paren" ? X(at(p, "x")) : p) == "Unary"))) continue;
         // (not a frame's array itself, which the compiler reads through ss; nor what only makes an address of it, `&p->f_2`)
         const X base = p.get("node") == "Paren" ? at(p, "x") : p;
-        if (base.get("node") == "Name" && ((!ss && held.count(name_of(base)) == 0 && here.count(id(base)) == 0) || fars.count(name_of(base)) != 0 || now->far.count(name_of(base)) != 0)) continue;
+        if (base.get("node") == "Name" && (fars.count(name_of(base)) != 0 || now->far.count(name_of(base)) != 0)) continue;
         // (written far where it is marked so; its type may be the core's, whose pointers are four bytes once their segment is joined to them)
-        if (ss && mark(p) == "_far") continue;
+        if (mark(p) == "_far") continue;
         X up = parent_of(parent, e);
         while (up.is_dict() && (up.get("node") == "Select" || up.get("node") == "Paren" || (up.get("node") == "Index" && up.get("arr").get("type").get("kind") == "array"))) up = parent_of(parent, up);
         if (up.is_dict() && up.get("node") == "Unary" && up.get("op") == "&" && !py::truthy(up.get("postfix"))) continue;
-        const std::string t = p.get("node") == "Cast" ? cast_type(p) : ss && base.get("node") == "Cast" ? cast_type(base) : type_text((ss ? base : p).get("type"));
+        const std::string t = p.get("node") == "Cast" ? cast_type(p) : base.get("node") == "Cast" ? cast_type(base) : type_text(base.get("type"));
         if (!py::endswith(t, "*") || t.find("__") != std::string::npos || py::startswith(t, "code")) continue;
         const std::string to = t.substr(0, t.size() - 1);
         if (const auto place = now->whole.find(id(p)); place != now->whole.end()) {
@@ -2222,30 +2220,14 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
 }
 
 // ---------------------------------------------------------------------------------------------- far reads, near to far
-namespace {
-
-bool far_place(const X& x) {
-    static const re::Regex FP("\\(\\(\\w+ __far \\*\\)(?:MK_FP\\(.*\\)|\\(.*\\))\\)", re::S), FC("\\w+ __far \\*");
-    auto it = now->whole.find(id(x));
-    if (it != now->whole.end()) return (bool)FP.fullmatch(py::strip(it->second(x)));
-    if (x.get("node") == "Paren") {
-        X inner = at(x, "x");
-        // (some bytes on from one: `*(BYTE **)((BYTE __far *)a1 + 4)`, KRNL386's 3:3CF4)
-        if (inner.get("node") == "Binary" && !in_whole(inner) && (inner.get("op") == "+" || inner.get("op") == "-")) inner = at(inner, "left");
-        return inner.get("node") == "Cast" && !in_whole(inner) && (bool)FC.fullmatch(cast_type(inner));
-    }
-    return false;
-}
-
-}  // namespace
-
+// What is read through a cast is far where L2 says the cast's pointer is (`*(BYTE *)MK_FP(s, p + 0x18)`, a word's far pointer read as a byte).
 void p_far_reads(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex NEAR("(\\w+(?: \\w+)?(?: ?\\*)*?) ?\\*");
     ParentMap parent = parents(nodes);
     for (auto& np : nodes) {
         const X& e = np.e;
         const X& p = np.p;
-        if (at(e, "node") != "Cast" || !mark(e).empty() || !x_unary_parent(e, parent, "*") || x_arrow_of(p, parent) || !x_star_as_read(p, parent)) continue;
+        if (at(e, "node") != "Cast" || !mark(e).empty() || !x_unary_parent(e, parent, "*") || x_arrow_of(p, parent)) continue;
         if (now->ss_casts.count(id(e))) {
             if (now->has("far_addresses")) now->far_read.insert(id(e));
             continue;
@@ -2255,7 +2237,7 @@ void p_far_reads(Nodes& nodes, const std::set<std::string>&) {
         re::Match near = NEAR.fullmatch(ty);
         // (a type whose own outer pointer is far already; not `WORD __far * *`, a near pointer to far ones: SYSDETMG's sub_2_2B90 read its list's node
         // through that cast at its offset in DS)
-        if (!near || py::endswith(ty, "__far *") || ty.find("__near32") != std::string::npos || !far_place(at(e, "x"))) continue;
+        if (!near || py::endswith(ty, "__far *") || ty.find("__near32") != std::string::npos || at(e, "type").get("kind") != "ptr" || at(e, "type").get("space") != "far") continue;
         if (near.group(1) + " *" == ty)
             now->marks[id(e)] = "_far";
         else {

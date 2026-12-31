@@ -848,7 +848,7 @@ CB_TEST("translate.native_l2.c_backend.a_near_pointer_into_the_frame_is_read_thr
     const auto written = [&](bool library, bool elsewhere, bool passed = false) {
         cb::Json args = cb::json::parse(found->second[0].args);
         cb::Json body = cb::Json::array({local("auStack_1c", table), local("puStack_8", near_word), local("w", word), stmt(p, name("auStack_1c", table)),
-                                         stmt(w, {{"node", "Unary"}, {"op", "*"}, {"type", word}, {"x", p}}),
+                                         stmt(w, {{"node", "Unary"}, {"access", {{"bytes", 2}, {"space", "near"}, {"segment", "ss"}}}, {"op", "*"}, {"type", word}, {"x", p}}),
                                          stmt(p, {{"node", "Binary"}, {"op", "+"}, {"type", near_word}, {"left", p}, {"right", one}})});
         if (elsewhere) body.push_back(stmt(p, place));
         const cb::Json far_word = {{"kind", "ptr"}, {"space", "far"}, {"to", word}};
@@ -959,8 +959,7 @@ CB_TEST("translate.native_l2.c_backend.a_near_read_is_in_the_segment_l2_states",
     const auto through_ss = [](const std::string& c) { return c.find("w = *((uint2 __based(__segname(\"_STACK\")) *)puStack_8)") != std::string::npos; };
     CB_CHECK(through_ss(written("ss", false, one)));
     CB_CHECK(!through_ss(written("ds", true, one)));
-    CB_CHECK(!through_ss(written(nullptr, false, one)));   // (nothing stated: by what the pointer was set to, as before)
-    CB_CHECK(through_ss(written(nullptr, true, one)));
+    CB_CHECK(!through_ss(written(nullptr, true, one)));   // (nothing stated: nothing guessed from what the pointer was set to)
     // An element, through a cast whose type has the core's four bytes (the loop of MNMSHCO's 7:68C8 compares `((char *)p)[2]`, `[1]` and `*(char *)p`).
     const cb::Json cast = {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "far"}, {"to", word}}}, {"x", name("puStack_8", near_word)}};
     const cb::Json second = {{"node", "Index"}, {"type", word}, {"arr", cast}, {"index", {{"node", "Lit"}, {"type", word}, {"value", 2}}}};
@@ -1010,7 +1009,7 @@ CB_TEST("translate.native_l2.c_backend.an_unnamed_field_of_a_record_in_the_frame
     const cb::Json place = {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "near"}, {"to", dword}}}, {"x", {{"node", "Unary"}, {"op", "&"}, {"x", field}, {"type", bytes}}}};
     cb::Json args = cb::json::parse(found->second[0].args);
     args[0]["$v"]["body"] = cb::Json::array({local("auStack_62", table), local("puStack_8", record), stmt(name("puStack_8", record), name("auStack_62", table)),
-                                             stmt({{"node", "Unary"}, {"op", "*"}, {"type", dword}, {"x", place}}, {{"node", "Lit"}, {"type", dword}, {"value", 0x3ff}, {"text", "0x3ff"}})});
+                                             stmt({{"node", "Unary"}, {"access", {{"bytes", 4}, {"space", "near"}, {"segment", "ss"}}}, {"op", "*"}, {"type", dword}, {"x", place}}, {{"node", "Lit"}, {"type", dword}, {"value", 0x3ff}, {"text", "0x3ff"}})});
     args.back()["stack_apart"] = true;
     args.back()["selector_structs"] = true;
     const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
@@ -1088,9 +1087,10 @@ CB_TEST("translate.native_l2.c_backend.a_far_pointer_read_through_a_far_pointer"
     const cb::Json made = {{"node", "Call"},
                            {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "MK_FP"}}}}},
                            {"args", cb::Json::array({name("s", word), name("o", word)})}};
-    const auto written = [&](const cb::Json& place) {
+    const auto written = [&](const cb::Json& place, bool times = false) {
         const cb::Json far_pointer = ptr("far", word);
-        const cb::Json read = {{"node", "Unary"}, {"op", "*"}, {"x", {{"node", "Cast"}, {"type", ptr("near", far_pointer)}, {"x", place}}}};
+        cb::Json read = {{"node", "Unary"}, {"op", "*"}, {"x", {{"node", "Cast"}, {"type", ptr("far", times ? word : far_pointer)}, {"x", place}}}};
+        if (times) read = {{"node", "Binary"}, {"op", "*"}, {"left", name("b", word)}, {"right", {{"node", "Cast"}, {"type", {{"kind", "i32"}}}, {"x", {{"node", "Cast"}, {"type", word}, {"x", read}}}}}};
         cb::Json args = cb::json::parse(found->second[0].args);
         args[0]["$v"]["body"] = cb::Json::array({{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", name("q", far_pointer)}, {"value", read}}}}});
         const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
@@ -1102,6 +1102,8 @@ CB_TEST("translate.native_l2.c_backend.a_far_pointer_read_through_a_far_pointer"
         if (text.find(what) == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, text);
     };
     holds(written(made), "__far * __far *)");
+    // (what a number is multiplied by, through two casts, `b * (long)(int)*(int *)far`: near once, so the word came from DS)
+    holds(written(made, true), "*(int2 __far *)(");
 });
 
 // A byte argument pushed in a word whose upper half a call left (mov al, x / push ax after one) is the byte; where that half is read elsewhere it stays.
@@ -1435,7 +1437,7 @@ CB_TEST("translate.native_l2.c_backend.a_table_of_far_pointers_in_the_frame", []
     const cb::Json first = local_name("xStack_16", word), index = local_name("iVar4", word);
     const cb::Json place = {{"node", "Binary"}, {"op", "+"}, {"type", near_word}, {"left", {{"node", "Unary"}, {"op", "&"}, {"type", near_word}, {"x", first}}},
                             {"right", {{"node", "Binary"}, {"op", "*"}, {"type", word}, {"left", index}, {"right", lit(2, "2")}}}};
-    const cb::Json read = {{"node", "Unary"}, {"op", "*"}, {"type", wide}, {"postfix", false}, {"x", {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "near"}, {"to", wide}}}, {"x", place}}}};
+    const cb::Json read = {{"node", "Unary"}, {"access", {{"bytes", 4}, {"space", "near"}, {"segment", "ss"}}}, {"op", "*"}, {"type", wide}, {"postfix", false}, {"x", {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "near"}, {"to", wide}}}, {"x", place}}}};
     const std::string c = sixteen_bit_body({{"xVar1", wide}, {"iVar4", word}, {"xStack_16", word}, {"xStack_12", word}},
                                            cb::Json::array({assigned(first, lit(0x2a5b, "0x2a5b")), assigned(local_name("xStack_12", word), lit(0x2a6d, "0x2a6d")), assigned(local_name("xVar1", wide), read)}),
                                            "c_backend/moved_buffer_fields", {{"stack_apart", true}, {"ds_stores", {0x14, 0x10}}});
