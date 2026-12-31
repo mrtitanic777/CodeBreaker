@@ -3,6 +3,8 @@
 #define _INC_STRING
 
 #include <stddef.h>
+#define _WIDE_TEXTS
+#include <_wide.h>
 
 #ifdef __cplusplus
 extern "C" {

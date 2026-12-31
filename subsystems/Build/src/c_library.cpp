@@ -50,7 +50,8 @@ std::vector<Source> read_sources(const std::set<stdfs::path>& systems) {
         const bool is_assembler = file.extension() == ".asm";
         if (!is_assembler && file.extension() != ".c") continue;
         if (*name.begin() == "system" && !systems.contains(*std::next(name.begin()))) continue;
-        if (*name.begin() == "compiler" && !systems.contains("win32")) continue;       // (what compiled code calls for is made elsewhere in 16 bits)
+        // (what compiled code calls for is made elsewhere in 16 bits, and there are no functions for wide characters)
+        if ((*name.begin() == "compiler" || *name.begin() == "wide") && !systems.contains("win32")) continue;
         out.push_back({name.generic_string(), names_in_front(fs::read_text(file))});
     }
     return out;

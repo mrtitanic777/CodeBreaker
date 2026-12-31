@@ -3,6 +3,8 @@
 #define _INC_CTYPE
 
 #include <stddef.h>
+#define _WIDE_KINDS
+#include <_wide.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,6 +48,9 @@ int _LIB_CALL __iscsym(int c);          /* may be in one */
 #define _BLANK 0x40                     /* the blank alone */
 #define _HEX 0x80
 #define _LEADBYTE 0x8000
+#ifndef _LIB_16
+#define _ALPHA (0x100 | _UPPER | _LOWER)
+#endif
 
 #if !__STDC__                           /* the older names */
 #define isascii __isascii
