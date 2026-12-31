@@ -274,3 +274,21 @@ RtlVirtualUnwind(
     CB_CHECK_EQ(x64->parameters[2].name, "ControlPc");
     CB_CHECK(proto::stamp64(folders) != proto::stamp(folders));
 });
+
+// The FAR of a result that is a pointer stays; the FAR of the function goes. (GlobalLock came out as `void *`, which loses the segment.)
+CB_TEST("symbols.prototypes.a_result_keeps_the_far_of_its_pointer", [] {
+    const cb::fs::ScopedTempDir tmp("cb-proto");
+    put(tmp.path() / "w16", "windows.h",
+        "void FAR* WINAPI GlobalLock(HGLOBAL);\nvoid NEAR* WINAPI LocalLock(HLOCAL);\nchar FAR * FAR PASCAL Text(int);\nint FAR PASCAL Number(int);\n"
+        "char FAR * FAR * WINAPI Both(int);\nLPSTR FAR PASCAL Named(int);\n");
+    proto::HeaderFolders folders;
+    folders.w16 = {tmp.path() / "w16"};
+    const proto::PrototypeTable table(proto::read_headers(folders));
+    const auto result = [&](const char* name) { return table.of(name, proto::Bits::W16)->returns; };
+    CB_CHECK_EQ(result("GlobalLock"), "void FAR *");
+    CB_CHECK_EQ(result("LocalLock"), "void NEAR *");
+    CB_CHECK_EQ(result("Text"), "char FAR *");
+    CB_CHECK_EQ(result("Number"), "int");
+    CB_CHECK_EQ(result("Both"), "char FAR * FAR *");
+    CB_CHECK_EQ(result("Named"), "LPSTR");
+});

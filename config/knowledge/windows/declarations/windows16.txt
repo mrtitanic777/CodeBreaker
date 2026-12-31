@@ -180,7 +180,7 @@ F	DdeClientTransaction	HDDEDATA	stdcall	WINAPI	ddeml.h	DDEML.11		void FAR *	pDat
 F	DdeCreateDataHandle	HDDEDATA	stdcall	WINAPI	ddeml.h	DDEML.14		DWORD	idInst	void FAR *	pSrc	DWORD	cb	DWORD	cbOff	HSZ	hszItem	UINT	wFmt	UINT	afCmd
 F	DdeAddData	HDDEDATA	stdcall	WINAPI	ddeml.h	DDEML.15		HDDEDATA	hData	void FAR *	pSrc	DWORD	cb	DWORD	cbOff
 F	DdeGetData	DWORD	stdcall	WINAPI	ddeml.h	DDEML.16		HDDEDATA	hData	void FAR *	pDst	DWORD	cbMax	DWORD	cbOff
-F	DdeAccessData	BYTE *	stdcall	WINAPI	ddeml.h	DDEML.17		HDDEDATA	hData	DWORD FAR *	pcbDataSize
+F	DdeAccessData	BYTE FAR *	stdcall	WINAPI	ddeml.h	DDEML.17		HDDEDATA	hData	DWORD FAR *	pcbDataSize
 F	DdeUnaccessData	BOOL	stdcall	WINAPI	ddeml.h	DDEML.18		HDDEDATA	hData
 F	DdeFreeDataHandle	BOOL	stdcall	WINAPI	ddeml.h	DDEML.19		HDDEDATA	hData
 F	DdeGetLastError	UINT	stdcall	WINAPI	ddeml.h	DDEML.20		DWORD	idInst
@@ -460,7 +460,7 @@ F	OleUpdate	OLESTATUS	stdcall	WINAPI	ole.h	OLECLI.22		LPOLEOBJECT
 F	OleReconnect	OLESTATUS	stdcall	WINAPI	ole.h	OLECLI.23		LPOLEOBJECT	
 F	OleGetLinkUpdateOptions	OLESTATUS	stdcall	WINAPI	ole.h	OLECLI.24		LPOLEOBJECT		OLEOPT_UPDATE FAR *	
 F	OleSetLinkUpdateOptions	OLESTATUS	stdcall	WINAPI	ole.h	OLECLI.25		LPOLEOBJECT		OLEOPT_UPDATE	
-F	OleQueryProtocol	void *	stdcall	WINAPI	ole.h	OLECLI.30		LPOLEOBJECT		LPCSTR	
+F	OleQueryProtocol	void FAR *	stdcall	WINAPI	ole.h	OLECLI.30		LPOLEOBJECT		LPCSTR	
 F	OleQueryReleaseStatus	OLESTATUS	stdcall	WINAPI	ole.h	OLECLI.35		LPOLEOBJECT	
 F	OleQueryReleaseError	OLESTATUS	stdcall	WINAPI	ole.h	OLECLI.36		LPOLEOBJECT	
 F	OleQueryReleaseMethod	OLE_RELEASE_METHOD	stdcall	WINAPI	ole.h	OLECLI.37		LPOLEOBJECT	
@@ -931,12 +931,12 @@ F	GlobalReAlloc	HGLOBAL	stdcall	WINAPI	windows.h	KERNEL.16		HGLOBAL		DWORD		UINT
 F	GlobalFree	HGLOBAL	stdcall	WINAPI	windows.h	KERNEL.17		HGLOBAL	
 F	GlobalDosAlloc	DWORD	stdcall	WINAPI	windows.h	KERNEL.184		DWORD	
 F	GlobalDosFree	UINT	stdcall	WINAPI	windows.h	KERNEL.185		UINT	
-F	GlobalLock	void *	stdcall	WINAPI	windows.h	KERNEL.18		HGLOBAL	
+F	GlobalLock	void FAR *	stdcall	WINAPI	windows.h	KERNEL.18		HGLOBAL	
 F	GlobalUnlock	BOOL	stdcall	WINAPI	windows.h	KERNEL.19		HGLOBAL	
 F	GlobalSize	DWORD	stdcall	WINAPI	windows.h	KERNEL.20		HGLOBAL	
 F	GlobalHandle	DWORD	stdcall	WINAPI	windows.h	KERNEL.21		UINT	
 F	GlobalFlags	UINT	stdcall	WINAPI	windows.h	KERNEL.22		HGLOBAL	
-F	GlobalWire	void *	stdcall	WINAPI	windows.h	KERNEL.111		HGLOBAL	
+F	GlobalWire	void FAR *	stdcall	WINAPI	windows.h	KERNEL.111		HGLOBAL	
 F	GlobalUnWire	BOOL	stdcall	WINAPI	windows.h	KERNEL.112		HGLOBAL	
 F	GlobalPageLock	UINT	stdcall	WINAPI	windows.h	KERNEL.191		HGLOBAL	
 F	GlobalPageUnlock	UINT	stdcall	WINAPI	windows.h	KERNEL.192		HGLOBAL	
@@ -963,7 +963,7 @@ F	ValidateFreeSpaces	void	stdcall	WINAPI	windows.h	KERNEL.200
 F	LocalAlloc	HLOCAL	stdcall	WINAPI	windows.h	KERNEL.5		UINT		UINT	
 F	LocalReAlloc	HLOCAL	stdcall	WINAPI	windows.h	KERNEL.6		HLOCAL		UINT		UINT	
 F	LocalFree	HLOCAL	stdcall	WINAPI	windows.h	KERNEL.7		HLOCAL	
-F	LocalLock	void *	stdcall	WINAPI	windows.h	KERNEL.8		HLOCAL	
+F	LocalLock	void NEAR *	stdcall	WINAPI	windows.h	KERNEL.8		HLOCAL	
 F	LocalUnlock	BOOL	stdcall	WINAPI	windows.h	KERNEL.9		HLOCAL	
 F	LocalSize	UINT	stdcall	WINAPI	windows.h	KERNEL.10		HLOCAL	
 F	LocalHandle	HLOCAL	stdcall	WINAPI	windows.h	KERNEL.11		void NEAR *	
@@ -1002,7 +1002,7 @@ F	WNetCancelConnection	UINT	stdcall	WINAPI	windows.h	USER.518		LPSTR		BOOL
 F	FindResource	HRSRC	stdcall	WINAPI	windows.h	KERNEL.60		HINSTANCE		LPCSTR		LPCSTR	
 F	LoadResource	HGLOBAL	stdcall	WINAPI	windows.h	KERNEL.61		HINSTANCE		HRSRC	
 F	FreeResource	BOOL	stdcall	WINAPI	windows.h	KERNEL.63		HGLOBAL	
-F	LockResource	void *	stdcall	WINAPI	windows.h	KERNEL.62		HGLOBAL	
+F	LockResource	void FAR *	stdcall	WINAPI	windows.h	KERNEL.62		HGLOBAL	
 F	SizeofResource	DWORD	stdcall	WINAPI	windows.h	KERNEL.65		HINSTANCE		HRSRC	
 F	AccessResource	int	stdcall	WINAPI	windows.h	KERNEL.64		HINSTANCE		HRSRC	
 F	AllocResource	HGLOBAL	stdcall	WINAPI	windows.h	KERNEL.66		HINSTANCE		HRSRC		DWORD	
@@ -1582,7 +1582,7 @@ F	GetCommState	int	stdcall	WINAPI	windows.h	USER.202		int		DCB FAR *
 F	GetCommError	int	stdcall	WINAPI	windows.h	USER.203		int		COMSTAT FAR *	
 F	SetCommBreak	int	stdcall	WINAPI	windows.h	USER.210		int	
 F	ClearCommBreak	int	stdcall	WINAPI	windows.h	USER.211		int	
-F	SetCommEventMask	UINT *	stdcall	WINAPI	windows.h	USER.208		int		UINT	
+F	SetCommEventMask	UINT FAR *	stdcall	WINAPI	windows.h	USER.208		int		UINT	
 F	GetCommEventMask	UINT	stdcall	WINAPI	windows.h	USER.209		int		int	
 F	EscapeCommFunction	LONG	stdcall	WINAPI	windows.h	USER.214		int		int	
 F	EnableCommNotification	BOOL	stdcall	WINAPI	windows.h	USER.245		int		HWND		int		int	
