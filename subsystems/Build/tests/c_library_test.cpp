@@ -66,10 +66,10 @@ void make_kernel32(const std::set<std::string>& symbols, const std::filesystem::
 }
 
 // The program `name`.c with our headers and as much of our library as it needs, as `name`.exe in the folder that comes back.
-std::filesystem::path program(const std::string& name) {
+std::filesystem::path program(const std::string& name, const std::string& how = "/Od") {
     const std::filesystem::path dir = folder_with(name, name + ".c");
     for (const char* header : {"show.h"}) fs::write_text(dir / header, fs::read_text(testing::data_path("build/testdata/c_library") / header));
-    tool(own_tools::Tool::Compiler, {"/nologo", "/c", "/W3", "/WX", "/Zl", name + ".c"}, dir);
+    tool(own_tools::Tool::Compiler, {"/nologo", "/c", "/W3", "/WX", "/Zl", how, name + ".c"}, dir);
     std::vector<Bytes> objects = {fs::read_file(dir / (name + ".obj"))};
     Words line = {"/nologo", "/subsystem:console", "/nodefaultlib", "/out:" + name + ".exe", name + ".obj"};
     for (const c_library::Object& object : c_library::needed(std::vector<Bytes>(objects), {"_mainCRTStartup"}, c_library::System::Win32)) {
@@ -100,10 +100,13 @@ std::string output_of(const std::filesystem::path& dir, const std::string& name,
     return std::format("exit {}\n{}", done.exit_code, text);
 }
 
+// What the program wrote with Microsoft's library.
+std::string recorded(const std::string& name) { return fs::read_text(testing::data_path("build/testdata/c_library") / (name + ".expected")); }
+
 }  // namespace
 
 // (the sizes, offsets and limits are checked by the source itself)
-CB_TEST("c_library.the_headers_without_functions", [] {
+CB_TEST("c_library.the_headers", [] {
     if (!own_tools::available()) return;       // (the build tools are not in this system's kernel)
     const std::filesystem::path dir = folder_with("headers", "headers.c");
     const auto compiled = [&](build::Processor target, std::vector<std::string> words) {
@@ -114,7 +117,9 @@ CB_TEST("c_library.the_headers_without_functions", [] {
         CB_CHECK_EQ(done.exit_code, 0);
     };
     for (const char* language : {"/TC", "/TP"}) {
-        for (const char* how : {"/Za", "/Gz", "/Gr", "/J"}) compiled(build::Processor::i386, {language, how});
+        for (const char* how : {"/Za", "/J"}) compiled(build::Processor::i386, {language, how});
+        // (in C the compiler takes no other declaration of _alloca than one of the usual convention, which these change)
+        for (const char* how : {"/Gz", "/Gr"}) compiled(build::Processor::i386, {language, how, "/DWITHOUT_MALLOC_H"});
         for (const char* how : {"/AS", "/AM", "/AC", "/AL", "/Za", "/Gc"}) compiled(build::Processor::i86, {language, how});
     }
 });
@@ -194,7 +199,11 @@ CB_TEST("c_library.nothing_stays_behind", [] {
     const std::string folder = fs::to_text(place.path());
     const fs::ScopedEnv windows("TMP", folder), older("TEMP", folder), others("TMPDIR", folder);
     CB_CHECK(!c_library::needed({}, {"_strlen"}, c_library::System::Win32).empty());
-    CB_CHECK(std::filesystem::is_empty(place.path()));
+    // (the program's own folder for such files goes when the program ends, with the lock beside it)
+    int files = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(place.path()))
+        if (entry.is_regular_file() && entry.path().extension() != ".lock") ++files;
+    CB_CHECK_EQ(files, 0);
 });
 
 CB_TEST("c_library.a_program_with_names_of_its_own_links_and_runs", [] {
@@ -223,10 +232,20 @@ still here
 
 CB_TEST("c_library.programs_do_as_with_microsofts", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order"}) {
-        const std::string expected = fs::read_text(testing::data_path("build/testdata/c_library") / (std::string(name) + ".expected"));
-        CB_CHECK_EQ(output_of(program(name), name), expected);
-    }
+    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country"})
+        CB_CHECK_EQ(output_of(program(name), name), recorded(name));
+    CB_CHECK_EQ(output_of(program("arithmetic", "/O2"), "arithmetic"), recorded("arithmetic"));
+});
+
+CB_TEST("c_library.what_interrupts_a_program", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    const std::filesystem::path dir = program("signals");
+    std::string before = recorded("signals");
+    before.replace(0, 6, "exit 3");
+    const std::string end = "\nabnormal program termination\n";
+    for (const char* aborts : {"a", "i"}) CB_CHECK_EQ(output_of(dir, "signals", aborts), before + end);
+    CB_CHECK_EQ(output_of(dir, "signals", "n"), before + "Assertion failed: argc == 0, file signals.c, line 79\n" + end);
+    for (const char* number : {"2", "4", "8", "11", "15", "21"}) CB_CHECK_EQ(output_of(dir, "signals", number), before);
 });
 
 // What standard C says, where Microsoft's 2.0 does something else: numbers from text and to it, exact to the last digit.
