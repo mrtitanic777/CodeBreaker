@@ -435,6 +435,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_REACH_PROOF` | text | Reach command proof run: module;args... (opt-in) *(tests)* |
 | `CB_REACH_PROOF_KEEP` | path | Reach proof: keep the work in this folder *(tests)* |
 | `CB_READABLE_PROOF` | text | Readable-source proof: a function text file and an out file, separated by ; (opt-in) *(tests)* |
+| `CB_RECORD_RESULTS` | text | Tests: record what programs without a record give (testdata/compiler_results.txt); the folders of Visual C++ 1.52c and 2.0, with ; between *(tests)* |
 | `CB_REGOLD` | flag | Tests: rewrite a text golden from the actual output (review the diff) *(tests)* |
 | `CB_REQUIRE_INPUTS` | text | Tests: comma-separated phrases of a skip reason ("a JDK"): a test skipped for one fails (what continuous integration provides) *(tests)* |
 | `CB_SCALA_OUT` | path | Scala tests: write the corpus output to this folder *(tests)* |

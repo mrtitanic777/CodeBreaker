@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <exception>
 #include <format>
 #include <map>
 #include <optional>
@@ -15,8 +17,10 @@
 #include "build/own_compiler.hpp"
 #include "build/tools.hpp"
 #include "core/bytes.hpp"
+#include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/unicorn_api.hpp"
 #include "symbols/libraries/coff.hpp"
@@ -632,6 +636,7 @@ constexpr std::string_view kStrings =
     "_memcpy:\n    push esi\n    push edi\n    mov edi, [esp+12]\n    mov esi, [esp+16]\n    mov ecx, [esp+20]\n    rep movsb\n    mov eax, [esp+12]\n    pop edi\n    pop esi\n    ret\n"
     "_strcpy:\n    push esi\n    push edi\n    mov edi, [esp+12]\n    mov esi, [esp+16]\n.next:\n    lodsb\n    stosb\n    test al, al\n    jnz .next\n    mov eax, [esp+12]\n    pop edi\n    pop esi\n    ret\n";
 constexpr std::uint32_t kLibraryAt = 0x4F0000, kJump = 5;
+constexpr std::string_view kAsksFor = "it asks for ";   // (and the symbol's name)
 const Bytes& library_code() {
     static const Bytes code = [] {
         std::string jumps;
@@ -776,7 +781,7 @@ private:
                 std::uint32_t to = 0;
                 if (symbol->sec > 0) to = placed.at(static_cast<std::size_t>(symbol->sec) - 1) + symbol->value;
                 else if (const auto known = others.find(symbol->name); known != others.end()) to = known->second;
-                else throw Error("it asks for " + symbol->name);
+                else throw Error(std::string(kAsksFor) + symbol->name);
                 constexpr std::uint16_t kDirect = 0x6, kRelative = 0x14;
                 if (r.type != kDirect && r.type != kRelative) throw Error("a relocation of another kind");
                 put32(bytes, r.offset, get32(bytes, r.offset) + to - (r.type == kRelative ? placed[i] + r.offset + 4 : 0));
@@ -796,6 +801,18 @@ Bytes compiled(const RandomFunctions& program, std::string_view switches, MadeBy
     if (maker == MadeBy::Microsoft) {
         why = microsoft_object(microsoft, folder, "r.c", switches);
         return why.empty() ? fs::read_file(folder / "O.OBJ") : Bytes{};
+    }
+    if (maker == MadeBy::Pc) {
+        // (/arch:IA32: the 8087, as ours; /GS-, /Zl: nothing of its library)
+        process::ProcessSpec spec;
+        spec.argv = {fs::to_text(microsoft), "/nologo", "/c", "/w", "/Od", "/GS-", "/Zl", "/arch:IA32", "/For.obj", "r.c"};
+        spec.cwd = folder;
+        spec.err = process::Capture::Merge;
+        spec.timeout = std::chrono::minutes(2);
+        const process::ProcessResult made = process::run(spec);
+        if (made.ok()) return fs::read_file(folder / "r.obj");
+        why = text::from_latin1(made.out);
+        return {};
     }
     std::map<std::string, std::string> environment;
     if (program.all_to_one_generator && maker != MadeBy::OpenWatcom) environment["CB_OWN_CODE_WHOLE"] = "1";
@@ -845,22 +862,22 @@ Verdict difference_32(const RandomFunctions& program, std::string_view switches,
 namespace {
 
 Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft, MadeBy made_by, std::string_view judged_by) {
-    const auto object = [&](MadeBy maker, std::string& why) {
-        const std::string_view with = maker == judge ? judged_by : switches;
+    const auto object = [&](MadeBy maker, bool is_judge, std::string& why) {
+        const std::string_view with = is_judge ? judged_by : switches;
         if (keep.empty()) return compiled(program, with, maker, fs::ScopedTempDir("cbrun").path(), microsoft, why);
-        const std::filesystem::path folder = keep / (maker == made_by ? "own" : maker == MadeBy::OpenWatcom ? "watcom" : "microsoft");
+        const std::filesystem::path folder = keep / (!is_judge ? "own" : maker == made_by ? "unoptimized" : maker == MadeBy::OpenWatcom ? "watcom" : maker == MadeBy::Pc ? "pc" : "microsoft");
         std::filesystem::create_directories(folder);
         return compiled(program, with, maker, folder, microsoft, why);
     };
     std::string why;
-    const Bytes theirs = object(judge, why);
+    const Bytes theirs = object(judge, true, why);
     if (!why.empty()) return {{}, "the other one's is not compiled: " + why + "\n"};
-    const Bytes ours = object(made_by, why);
+    const Bytes ours = object(made_by, false, why);
     if (!why.empty()) return {"not compiled: " + why + "\n", {}};
     std::optional<Side> a, b;
     try {
         b.emplace(theirs, std::uint8_t{0xA5});
-    } catch (const Error& e) {
+    } catch (const std::exception& e) {
         return {{}, std::string("the other one's: ") + e.what() + "\n"};
     }
     a.emplace(ours, std::uint8_t{0x5A});
@@ -890,6 +907,95 @@ Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy
 }
 
 }  // namespace
+
+namespace {
+
+struct Numbers {
+    std::vector<std::uint32_t> all;
+    std::vector<std::size_t> starts;   // of each call's among them
+    std::string failed;                // why there are none
+    bool is_compiled = false;
+};
+
+// What every call gives: EAX where the function has a result, EDX where it has 8 bytes, and one number for the memory both sides have.
+Numbers numbers_of(const RandomFunctions& program, std::string_view switches, MadeBy maker, const std::filesystem::path& microsoft, std::uint8_t filler) {
+    Numbers out;
+    const Bytes object = compiled(program, switches, maker, fs::ScopedTempDir("cbrun").path(), microsoft, out.failed);
+    if (!out.failed.empty()) return out;
+    out.is_compiled = true;
+    std::optional<Side> side;
+    try {
+        side.emplace(object, filler);
+    } catch (const std::exception& e) {
+        out.failed = e.what();
+        return out;
+    }
+    for (std::size_t i = 0; i < program.calls.size(); ++i) {
+        const RandomFunctions::Function& f = program.functions[static_cast<std::size_t>(program.calls[i].function)];
+        const Side::After after = side->call(f, program.calls[i].arguments);
+        if (!after.failed.empty()) {
+            out.failed = std::format("call {}, {}: {}", i, f.name, after.failed);
+            return out;
+        }
+        out.starts.push_back(out.all.size());
+        if (f.result != 0) out.all.push_back(after.result);
+        if (f.result == 8) out.all.push_back(after.upper);
+        out.all.push_back(crypto::crc32(after.memory));
+    }
+    return out;
+}
+
+// (as with 16 bits: record in compiler_run.cpp)
+std::string record(const std::string& text, const RandomFunctions& program, std::string_view switches, const std::filesystem::path& microsoft, RecordedResults& right) {
+    const Numbers watcom = numbers_of(program, switches, MadeBy::OpenWatcom, {}, 0xA5);
+    if (!watcom.failed.empty()) return "Open Watcom's: " + watcom.failed;
+    Numbers theirs = numbers_of(program, switches, MadeBy::Microsoft, microsoft, 0xA5);
+    // (it passes over #pragma aux: a function whose instructions stand in one is missing then)
+    const bool is_taken = theirs.is_compiled ? !theirs.failed.starts_with(kAsksFor) : !is_refused_c(theirs.failed);
+    if (is_taken && theirs.all != watcom.all) theirs = numbers_of(program, "/Od", MadeBy::Microsoft, microsoft, 0xA5);
+    if (!is_taken) theirs = numbers_of(program, "/Od", MadeBy::OwnFront, {}, 0x5A);
+    const std::string other = is_taken ? "Microsoft's" : "our own without optimization";
+    if (!theirs.failed.empty()) return other + ": " + theirs.failed;
+    if (theirs.all != watcom.all) return "Open Watcom's gives other numbers than " + other;
+    right.add(text, is_taken ? RecordedResults::From::Both : RecordedResults::From::OpenWatcom, watcom.all);
+    return {};
+}
+
+}  // namespace
+
+Verdict difference_alone_32(const RandomFunctions& program, std::string_view switches, const std::filesystem::path& pc, const std::filesystem::path& keep, MadeBy ours) {
+    Verdict said = beside(program, switches, ours, keep, {}, ours, "/Od");
+    if (!said.differs.empty()) return {"beside /Od: " + said.differs, {}};
+    if (pc.empty() || !said.not_judged.empty()) return said;
+    said = beside(program, switches, MadeBy::Pc, keep, pc, ours, "/Od");
+    if (!said.differs.empty()) return {"beside the PC's compiler: " + said.differs, {}};
+    return said;
+}
+
+Verdict difference_recorded_32(const RandomFunctions& program, std::string_view switches, RecordedResults& right, MadeBy made_by) {
+    std::vector<std::string> calls;
+    for (const RandomFunctions::Call& c : program.calls) {
+        std::string arguments;
+        for (const std::uint32_t v : c.arguments) arguments += std::format("{}{:x}", arguments.empty() ? "" : ", ", v);
+        calls.push_back(std::format("{}({})", program.functions[static_cast<std::size_t>(c.function)].name, arguments));
+    }
+    std::string text = program.source;
+    for (const std::string& call : calls) text += "\n" + call;
+    std::string why;
+    if (const auto microsoft = recording_with(1); microsoft && !right.of(text)) why = record(text, program, switches, *microsoft, right);
+    const auto recorded = right.of(text);
+    if (!recorded) return {{}, "its results are not recorded" + (why.empty() ? why : ": " + why) + "\n"};
+    const Numbers ours = numbers_of(program, switches, made_by, {}, 0x5A);
+    if (!ours.failed.empty()) return {"our own: " + ours.failed + "\n", {}};
+    if (ours.all.size() != recorded->size()) return {{}, "the record has another number of results\n"};
+    for (std::size_t i = 0; i < calls.size(); ++i) {
+        const std::size_t end = i + 1 < calls.size() ? ours.starts[i + 1] : ours.all.size();
+        for (std::size_t at = ours.starts[i]; at < end; ++at)
+            if (ours.all[at] != (*recorded)[at])
+                return {at + 1 == end ? std::format("call {}, {}: it leaves other things in memory\n", i, calls[i]) : std::format("call {}, {}: it gives {:x}, not {:x}\n", i, calls[i], ours.all[at], (*recorded)[at]), {}};
+    }
+    return {};
+}
 
 RunResult32 run_program_32(const std::string& source, std::size_t results, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft, bool all_to_one_generator) {
     RandomFunctions program;

@@ -312,6 +312,7 @@
 {"TZ", T, Y, "The time zone; the functions tool says when it is set, because its dates are then of that zone"},
 
 // ===== tests: read only by tests and test harnesses =====================================================================================
+{"CB_RECORD_RESULTS", T, X, "Tests: record what programs without a record give (testdata/compiler_results.txt); the folders of Visual C++ 1.52c and 2.0, with ; between", "tests"},
 {"CB_REGOLD", F, X, "Tests: rewrite a text golden from the actual output (review the diff)", "tests"},
 {"CB_UPDATE_CASES", F, X, "C# lowering tests: rewrite the recorded cases", "tests"},
 {"CB_LAYERS_UPDATE", F, X, "Layer test: rewrite the recorded layer list", "tests"},
