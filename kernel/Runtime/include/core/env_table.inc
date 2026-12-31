@@ -274,7 +274,7 @@
 {"CB_DIVERGE", T, R, "Module build (build --diverge sets it): these functions run beside the original whatever verdict is kept; each input one differs on is written to diverge/NAME.txt beside the image"},
 {"CB_FIXED_GROWS", F, R, "Module build: let a function with no room in its frame grow, as before"},
 {"CB_FN_PTR_STORES", F, R, "Module build: keep stores of function pointers (on by default; 0 turns it off)"},
-{"CB_OWN_FRONT", F, R, "Module builds: WinCompiler compiles the functions' C, with its resource compiler, assembler and library routines (on by default; 0 builds with Open Watcom's tools; docs/development/own-compiler.md)"},
+{"CB_OWN_FRONT", F, R, "Module builds and codebreaker compile: WinCompiler compiles the C, with its resource compiler, assembler and routines (on by default; 0: Open Watcom's tools; docs/development/own-compiler.md)"},
 {"CB_WINCOMPILER", F, R, "With CB_OWN_FRONT=0, 16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md)"},
 {"CB_OWN_FRONT_VC", T, R, "WinCompiler: the version of Visual C++ 32-bit code is made for: 11, 20 (the default), 21 or 40"},
 {"CB_WINCOMPILER_OD", F, R, "WinCompiler: 16-bit code without optimization, for a module that Microsoft C made at /Od"},

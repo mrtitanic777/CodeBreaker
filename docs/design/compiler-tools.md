@@ -48,9 +48,13 @@ program uses it again until you delete it.
 
 ```powershell
 codebreaker nasm <NASM's arguments>
-codebreaker compile SOURCE.c [--target i86|i386]
+codebreaker compile SOURCE.c [--target i86|i386] [wcc's arguments]
 codebreaker link <wlink's arguments>
 ```
+
+`codebreaker compile` makes an OMF object from C with CodeBreaker's own compiler, WinCompiler, and takes the arguments of `wcc`: `-ml`, `-zq`, `-fo=a.obj`.
+Our C library's headers and those of Windows come with it, so nothing else has to be installed. An argument it does not know is an error. Calls are C's
+(`-ecc`) unless `-ecd` is given; there is no register convention of Open Watcom's. With `CB_OWN_FRONT=0` it is x86cc.
 
 `codebreaker cl`, `link`, `lib`, `implib`, `ml`, `rc` and `nmake` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 

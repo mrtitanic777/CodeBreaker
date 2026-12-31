@@ -190,7 +190,7 @@ nasm-missing: nasm -f bin {work}/no_such_file.asm -o {out}/x.bin
 compile-usage: compile
 compile-i386: compile {td}/tiny/tiny.c -zq -fo={out}/tiny32.obj @sizeonly=.obj
 compile-i86: compile {td}/tiny/tiny.c --target i86 -zq -fo={out}/tiny16.obj @sizeonly=.obj
-compile-missing: compile {work}/no_such_file.c @mask="(?m)^Version .*$"
+compile-missing: compile {work}/no_such_file.c
 link-usage: link
 link-com: link format dos com option quiet,nodefaultlibs file {td}/choice_src/choice.obj name {out}/choice.com @needs=toolchains
 link-missing: link option quiet file {work}/no_such_file.obj name {out}/x.exe @mask="(?m)^Open Watcom Linker Version .*$"
