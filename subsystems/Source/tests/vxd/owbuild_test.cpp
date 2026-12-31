@@ -70,7 +70,7 @@ CB_TEST("source.vxd.owbuild.the_header_of_a_w3_bundle", [] {
 });
 
 CB_TEST("source.vxd.owbuild.a_file_that_is_no_bundle_is_refused", [] {
-    OwWorld world(ow::tools_from_settings(std::filesystem::path("nowhere"), "nowhere/open-watcom-v2/rel"));
+    OwWorld world(ow::tools_of_this_program());
     cb::fs::write_file(world.dir.path() / "not-a-bundle.vxd", cb::fs::read_file(cb::testing::data_path("formats/testdata/splitter.vxd")));
     const ow::BundleResult b = ow::build_w3(*world.env, world.dir.path() / "not-a-bundle.vxd", world.dir.path() / "out");
     CB_CHECK(!b.ok);
@@ -79,7 +79,7 @@ CB_TEST("source.vxd.owbuild.a_file_that_is_no_bundle_is_refused", [] {
 
 // Our own assembler and the linker in Core.dll need nothing of an Open Watcom folder.
 CB_TEST("source.vxd.owbuild.our_own_tools_build_without_the_folder", [] {
-    OwWorld world(ow::tools_from_settings(std::filesystem::path("nowhere"), "nowhere/open-watcom-v2/rel"));
+    OwWorld world(ow::tools_of_this_program());
     const cb::formats::le::Module splitter = cb::formats::le::Module::open(cb::testing::data_path("formats/testdata/splitter.vxd"));
     const ow::Result r = ow::build_vxd(*world.env, splitter, "SPLITTER", world.dir.path() / "out");
     CB_CHECK_EQ(r.error, "");
@@ -91,7 +91,7 @@ CB_TEST("source.vxd.owbuild.our_own_tools_build_without_the_folder", [] {
 });
 
 CB_TEST("source.vxd.owbuild.the_command_says_what_happened_to_the_first_driver", [] {
-    OwWorld world(ow::tools_from_settings(std::filesystem::path("nowhere"), "nowhere/open-watcom-v2/rel"));
+    OwWorld world(ow::tools_of_this_program());
     cb::fs::ScopedEnv no_name{"CB_CORPUS_NAME", std::nullopt};
     cb::fs::ScopedEnv root{"CB_CORPUS_ROOT", cb::fs::to_text(world.dir.path() / "corpus")};
     cb::fs::make_dirs(world.dir.path() / "corpus");
@@ -121,7 +121,7 @@ CB_TEST("source.vxd.owbuild.the_command_says_what_happened_to_the_first_driver",
 CB_TEST("source.vxd.owbuild.splitter_builds_with_the_real_tools", [] {
     // with the configuration in force; the byte-exact objects come from x86asm
     const cb::config::Config& config = cb::config::current();
-    const ow::Tools tools = ow::tools_from_settings(config.checkout_root(), config.text("openwatcom"));
+    const ow::Tools tools = ow::tools_of_this_program();
     OwWorld world(tools);
     const vx::masm::Toolchain nasm_tools = vx::masm::Toolchain::standard({}, config.checkout_root());
     const vx::link::Environment link{world.names, nasm_tools, world.link->link};

@@ -1,27 +1,24 @@
 // toolchain/watcom.hpp -- compiling and linking reconstructed C with OpenWatcom.
 //
-// The pieces a whole-module build needs: where the tools are and the environment they run in. (How a module's imports are linked: toolchain/imports.hpp.)
+// The pieces a whole-module build needs: the names its tools are started by. (How a module's imports are linked: toolchain/imports.hpp.)
 //
 //     OpenWatcom ow = OpenWatcom::from_settings(settings_root);   // CB_OPENWATCOM overrides the setting
-//     ProcessSpec spec{.argv = {ow.cc(Target::Win32).string(), ...}, .env = ow.environment()};
+//     ProcessSpec spec{.argv = {ow.cc(Target::Win32).string(), ...}};
 //
-// "ne" modules (16-bit Windows) compile with wcc and link against lib286/win; "pe" modules (32-bit) with
-// wcc386 against lib386/nt. Nothing here is global: an OpenWatcom is a root path.
+// "ne" modules (16-bit Windows) compile with wcc, "pe" modules (32-bit) with wcc386. Nothing here is global: an OpenWatcom is a root path.
 #pragma once
 
 #include <cstdint>
 #include <filesystem>
-#include <map>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace cb::toolchain::watcom {
 
 // The kind of module a build targets.
 enum class Target {
-    Win16,   // NE: wcc, headers h/win, libraries lib286/win
-    Win32,   // PE: wcc386, headers h/nt, libraries lib386/nt
+    Win16,   // NE: wcc
+    Win32,   // PE: wcc386
 };
 
 // Where a rebuilt DLL is based. The linker's default (0x400000) is exactly where ordinary computed values fall --
@@ -47,24 +44,11 @@ public:
 
     const std::filesystem::path& root() const { return root_; }
 
-    // The folder of its programs: binnt64, or binnt where Windows is 32-bit or the 64-bit ones are not installed.
-    // On Linux binl64 or binl, where an OpenWatcom for Linux is what is installed.
-    std::filesystem::path bin_dir() const;
-
     // A tool that this program does the work of ('wcc', 'wcc386', 'wlink', 'wasm'), as process::run knows it: its name with `.exe`, and nothing of the
     // folder is needed. Empty for any other.
     std::filesystem::path tool(std::string_view name) const;
     // The C compiler for a target.
     std::filesystem::path cc(Target target) const { return tool(target == Target::Win16 ? "wcc" : "wcc386"); }
-    // The runtime library directory (the Win16 one holds libentry.obj + clib*.lib).
-    std::filesystem::path lib_dir(Target target) const;
-    // The linker's lines for the folders of its libraries: that one, and the one above it with the libraries of floating point.
-    // (`system nt_dll` and the like name them only where Open Watcom's own linker reads its wlink.lnk.) None where this program's own linker does the work.
-    std::vector<std::string> library_folder_lines(Target target) const;
-    // What to set in the environment of OpenWatcom's tools, over the inherited one: WATCOM, WLINK_LNK, a PATH
-    // that begins with the tools' folder, and the switch that lets them run from the current
-    // directory. Nothing where this program's own tools do the work: they read nothing of the folder.
-    std::map<std::string, std::string> environment() const;
 
 private:
     std::filesystem::path root_;

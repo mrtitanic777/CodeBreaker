@@ -165,7 +165,6 @@ Tools find_tools(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::
     tools.wasm = open_watcom.tool("wasm");
     tools.wlink = open_watcom.tool("wlink");
     tools.kit = kit_folder(kit_source, state / "driver_kit");
-    tools.env = open_watcom.environment();
     return tools;
 }
 

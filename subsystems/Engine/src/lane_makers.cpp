@@ -116,7 +116,7 @@ static void win16(LaneKit& kit, verify::lanes::Win16LaneSpec& spec) {
     };
     // The 16-bit tools
     build::functions::Tools16 tools;
-    tools.wcc = {ow.tool("wcc"), ow.environment()};
+    tools.wcc = {ow.tool("wcc"), {}};
     tools.wlink = ow.tool("wlink");
     tools.interrupt_routines = [](const std::set<int>& vectors) {
         return decompile::c_text::interrupt_routines({vectors.begin(), vectors.end()});

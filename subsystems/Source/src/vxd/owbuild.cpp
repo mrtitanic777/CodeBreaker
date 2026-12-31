@@ -1,4 +1,4 @@
-// source/vxd/owbuild.cpp -- a ring-0 VxD built with OpenWatcom's tools (see owbuild.hpp).
+// source/vxd/owbuild.cpp -- a ring-0 VxD built with CodeBreaker's own tools (see owbuild.hpp).
 // cb-unity: alone
 #include "source/vxd/owbuild.hpp"
 
@@ -11,7 +11,6 @@
 #include "toolchain/x86asm/x86asm.hpp"
 #include "core/cli.hpp"
 #include "core/error.hpp"
-#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
@@ -34,11 +33,6 @@ bool is_file(const stdfs::path& p) {
     return stdfs::is_regular_file(p, ec);
 }
 
-std::map<std::string, std::string> tool_environment(const Tools& tools) {
-    const std::string path = env::get("PATH").value_or("");
-    return {{"WATCOM", fs::to_text(tools.watcom)}, {"PATH", fs::to_text(toolchain::watcom::OpenWatcom(tools.watcom).bin_dir()) + ";" + path}};
-}
-
 // One tree file assembled by x86asm (NASM's MASM mode, built in) to a COFF object beside it: true when it assembled.
 bool assemble_object(const stdfs::path& folder, const std::string& file, const std::string& object) {
     build::x86asm::Request request;
@@ -57,12 +51,9 @@ bool assemble_object(const stdfs::path& folder, const std::string& file, const s
 
 }  // namespace
 
-Tools tools_from_settings(const stdfs::path& checkout_root, std::string_view openwatcom_setting) {
-    // <tree>/rel is what the setting names
-    const stdfs::path tree = openwatcom_setting.empty() ? checkout_root / "toolchains" / "openwatcom"
-                                                        : fs::from_text(openwatcom_setting).parent_path();
-    const toolchain::watcom::OpenWatcom ours{tree / "rel"};
-    return {.wasm = ours.tool("wasm"), .wlink = ours.tool("wlink"), .watcom = ours.root()};
+Tools tools_of_this_program() {
+    const toolchain::watcom::OpenWatcom ours{stdfs::path()};
+    return {.wasm = ours.tool("wasm"), .wlink = ours.tool("wlink")};
 }
 
 Result build_vxd(const Environment& env, const le::Module& driver, std::string_view name, const stdfs::path& out, bool byte_exact) {
@@ -83,7 +74,6 @@ Result build_vxd(const Environment& env, const le::Module& driver, std::string_v
     const std::string upper = text::upper(name);
     const std::vector<std::string> files = tree::emit_tree(driver, upper, out, env.link.names, options);
     const stdfs::path folder = out / text::lower(name);
-    const std::map<std::string, std::string> environment = tool_environment(tools);
 
     std::vector<std::string> objects, failed;
     bool has_ddb = false;
@@ -99,7 +89,6 @@ Result build_vxd(const Environment& env, const le::Module& driver, std::string_v
         } else {
             process::ProcessSpec spec;
             spec.cwd = folder;
-            spec.env = environment;
             spec.timeout = kToolLimit;
             spec.argv = {fs::to_text(tools.wasm), "-zcm=masm", "-q", "-fo=" + object, file};
             made = process::run(spec).exit_code == 0;
@@ -119,7 +108,6 @@ Result build_vxd(const Environment& env, const le::Module& driver, std::string_v
     process::ProcessSpec link_spec;
     link_spec.argv = {fs::to_text(tools.wlink), "@link.lnk"};
     link_spec.cwd = folder;
-    link_spec.env = environment;
     link_spec.timeout = kToolLimit;
     process::run(link_spec);
     const stdfs::path built = folder / (text::lower(name) + ".vxd");

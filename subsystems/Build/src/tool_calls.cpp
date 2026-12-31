@@ -7,7 +7,6 @@
 #include <optional>
 
 #include "base/kernel.hpp"
-#include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
@@ -82,15 +81,14 @@ ToolOutcome run(const char* tool, const std::vector<std::string>& args, const st
     return std::move(done);
 }
 
-void install(const char* choice, std::vector<std::pair<std::string, RunFn>> programs) {
-    process::add_in_process([choice, programs = std::move(programs)](const process::ProcessSpec& spec) -> std::optional<process::ProcessResult> {
+void install(std::vector<std::pair<std::string, RunFn>> programs) {
+    process::add_in_process([programs = std::move(programs)](const process::ProcessSpec& spec) -> std::optional<process::ProcessResult> {
         std::string program = stdfs::path(spec.argv[0]).filename().string();
         for (char& ch : program) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
         const RunFn* fn = nullptr;
         for (const auto& [name, f] : programs)
             if (program == name) fn = &f;
         if (fn == nullptr) return std::nullopt;
-        if (const auto pick = env::get(choice); pick && *pick == "exe") return std::nullopt;
         if (!calls().available) return std::nullopt;   // (the kernel is loaded by the first run, not by the program's start)
         const auto started = std::chrono::steady_clock::now();
         const ToolOutcome r = (*fn)(std::vector<std::string>(spec.argv.begin() + 1, spec.argv.end()),

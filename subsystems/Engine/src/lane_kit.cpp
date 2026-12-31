@@ -198,11 +198,10 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win32_lane() {
     verify::lanes::Win32Lane::Services services{.lifters = lifters};
     // The 32-bit tools: the compiler and the linker, and the base address the link lines carry
     build::functions::Tools32& tools = services.tools;
-    tools.wcc = {ow.tool("wcc386"), ow.environment()};
+    tools.wcc = {ow.tool("wcc386"), {}};
     tools.wlink = ow.tool("wlink");
     tools.wasm = ow.tool("wasm");
-    tools.link_head = ow.library_folder_lines(toolchain::watcom::Target::Win32);
-    tools.link_head.insert(tools.link_head.begin(), std::string(text::trim(toolchain::watcom::kBaseOption)));
+    tools.link_head = {std::string(text::trim(toolchain::watcom::kBaseOption))};
     tools.publics = [](ByteView object) {
         std::set<std::string> names;
         for (const std::string& s : formats::omf::publics(object)) names.insert(s);   // (sorted: the first match is always the same one)

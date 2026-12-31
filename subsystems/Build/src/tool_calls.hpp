@@ -33,7 +33,7 @@ ToolOutcome run(const char* tool, const std::vector<std::string>& args, const st
 using RunFn = std::function<ToolOutcome(const std::vector<std::string>& args, const std::filesystem::path& folder, const Environment& environment)>;
 
 // From now on process::run runs each program named in `programs` (lower case, with and without .exe) with its function instead
-// of starting it, unless the process's variable `choice` is "exe".
-void install(const char* choice, std::vector<std::pair<std::string, RunFn>> programs);
+// of starting it.
+void install(std::vector<std::pair<std::string, RunFn>> programs);
 
 }  // namespace cb::build::tool_calls

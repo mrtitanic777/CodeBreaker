@@ -7,7 +7,7 @@
 //     codebreaker assemble SOURCE --target i86 [-o OUT]                  the same from 16-bit source in MASM's words
 //     codebreaker compile SOURCE.c [--target i86|i386] [compiler args]   C to an object (CodeBreaker's own compiler, with wcc's arguments)
 //     codebreaker compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]  Swift to a Windows program (CodeBreaker's own Swift compiler)
-//     codebreaker link <linker args>                                      objects to a program (OpenWatcom's wlink, in this program)
+//     codebreaker link <linker args>                                      objects to a program (CodeBreaker's own linker, with wlink's directives)
 //     codebreaker cl|link|lib|rc [--target i86|i386] ARGUMENTS            WinCompiler's own tools, called as Microsoft's cl, LINK, LIB and RC are
 //     codebreaker implib ARGUMENTS                                        ... and as its IMPLIB: the import library of 16-bit DLLs
 //     codebreaker ml /c ARGUMENTS                                         ... and as its ML: sources in MASM's language to objects
@@ -35,7 +35,6 @@
 
 #include "base/config.hpp"
 #include "base/corpus.hpp"
-#include "toolchain/watcom.hpp"
 #include "build/own_front.hpp"
 #include "build/nmake.hpp"
 #include "build/own_tools.hpp"
@@ -301,19 +300,6 @@ int assemble(std::span<const std::string> args) {
     return kExitOk;
 }
 
-// What OpenWatcom's linker reads from the environment (WATCOM, WLINK_LNK, LIB), over the process's own: the settings' OpenWatcom tree.
-std::map<std::string, std::string> watcom_environment() {
-    const toolchain::watcom::OpenWatcom ow = toolchain::watcom::OpenWatcom::from_settings(config::current().text("openwatcom"));
-    std::map<std::string, std::string> env = ow.environment();
-    std::string lib;
-    for (const stdfs::path& d : {ow.root() / "lib386", ow.root() / "lib386" / "nt", ow.root() / "lib386" / "dos", ow.root() / "lib286", ow.root() / "lib286" / "dos",
-                                 ow.root() / "lib286" / "win"})
-        lib += (lib.empty() ? "" : ";") + fs::to_text(d);
-    if (const std::optional<std::string> mine = env::get("LIB"); mine && !mine->empty()) lib = *mine + ";" + lib;
-    env["LIB"] = lib;
-    return env;
-}
-
 // Swift needs no other tool: what is read, typed and written as C goes through the C compiler and the linker of this program.
 int compile_swift(std::span<const std::string> args) {
     const Words w = take(args, {"-o", "--out", "--c"}, {});
@@ -400,11 +386,9 @@ int link(std::span<const std::string> args) {
                                   "link <linker arguments, as wlink's>   (the linker's directives, as wlink takes them: `link system dos file a.obj name a.exe`)";
     if (!build::own_tools::are_directives(args, stdfs::current_path())) return own_tool(build::own_tools::Tool::Linker, usage, args);
     if (!build::period_link::available()) throw UsageError("this build of CodeBreaker has no linker in it");
-    const bool with_open_watcoms = build::period_link::is_chosen();
     const std::vector<std::string> directives(args.begin(), args.end());
-    build::period_link::Run run = with_open_watcoms ? build::period_link::link(directives, stdfs::current_path(), watcom_environment())
-                                                : build::own_tools::link_directives(directives, stdfs::current_path(), {{"LIB", env::get("LIB").value_or("")}});
-    if (!with_open_watcoms && run.exit_code != 0 && run.err.find("W1008") != std::string::npos)
+    build::period_link::Run run = build::own_tools::link_directives(directives, stdfs::current_path(), {{"LIB", env::get("LIB").value_or("")}});
+    if (run.exit_code != 0 && run.err.find("W1008") != std::string::npos)
         run.err += "(no folder of `libpath` or LIB has that library, and CodeBreaker has none of its own by the name)\n";
     if (!run.out.empty()) out_text(run.out);
     if (!run.err.empty()) err_text(run.err);

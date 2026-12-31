@@ -35,12 +35,10 @@ namespace cb::source::vxd::owbuild {
 // The names of the tools, as process::run knows them.
 struct Tools {
     std::filesystem::path wasm, wlink;
-    std::filesystem::path watcom;   // the rel folder of an OpenWatcom tree, for CB_WLINK=exe: the WATCOM variable, and its binnt64 first on PATH
 };
 
-// The tools, and the OpenWatcom tree given by the `openwatcom` setting (its rel folder; empty: toolchains/openwatcom of
-// the checkout). The byte-exact build assembles with x86asm, in this process.
-Tools tools_from_settings(const std::filesystem::path& checkout_root, std::string_view openwatcom_setting);
+// The byte-exact build assembles with x86asm, in this process.
+Tools tools_of_this_program();
 
 struct Environment {
     const link::Environment& link;   // the object-level test that finds the force-raw set of a byte-exact build

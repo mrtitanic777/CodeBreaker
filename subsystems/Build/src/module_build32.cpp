@@ -149,7 +149,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     const toolchain::watcom::OpenWatcom& ow = s.open_watcom;
     const stdfs::path wcc = ow.cc(toolchain::watcom::Target::Win32), wlink = ow.tool("wlink");
     if (wcc.empty()) throw UsageError("the 32-bit compiler is not set up (settings.json: openwatcom)");
-    const Env env = ow.environment();
+    const Env env{};   // (these tools need nothing said)
     const functions::Compiler cc{wcc, env};
     functions::FunctionBuilder& builder = *s.builder;
     std::vector<std::string> cflags = functions::cflags32();

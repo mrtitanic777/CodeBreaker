@@ -900,7 +900,6 @@ Options options_for(const toolchain::watcom::OpenWatcom& open_watcom, const std:
     Options o;
     o.tools.wasm = open_watcom.tool("wasm");   // (the verifier profile names them)
     o.tools.wlink = open_watcom.tool("wlink");
-    o.tools.env = open_watcom.environment();
     o.probes = probes;
     return o;
 }

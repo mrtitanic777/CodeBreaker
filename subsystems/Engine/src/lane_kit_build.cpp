@@ -202,7 +202,6 @@ build::module::Services LaneKit::module_services() {
             build::assembly::Tools t;
             t.wasm = ow.tool("wasm");
             t.wlink = ow.tool("wlink");
-            t.env = ow.environment();
             i.prober_ = std::make_shared<build::assembly::Prober>(t, config.state() / "assembly_probes.json");
         }
     }

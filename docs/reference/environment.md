@@ -113,9 +113,7 @@ Set them the same way in the runs you compare.
 | `CB_STRUCTS` | flag | The decompiler engine recovers structures from memory accesses (0 turns it off) *(decompiler engine)* |
 | `CB_THREADS` | number | Decompiler engine: how many functions it works on at once (default 1) *(decompiler engine)* |
 | `CB_TIGHT_FRAME` | text | Module build: where a function rebuilt from C leaves room, the assembly after it moves up (on, the default), keeps its place (off), or moves up only in these segments (numbers, comma-separated) |
-| `CB_WASM` | text | Set to exe: run the real wasm.exe instead of the assembler inside CodeBreaker |
 | `CB_WINCOMPILER_OD` | flag | WinCompiler: 16-bit code without optimization, for a module that Microsoft C made at /Od |
-| `CB_WLINK` | text | Set to x86link: link with Open Watcom's linker in this program instead of CodeBreaker's own; to exe: run the real wlink.exe |
 | `CB_X360_CONVERTED` | path | XAM's own modules, recompiled: the dashboard's SystemUpdate/converted folder (Xbox 360 recompile tests) *(tests)* |
 | `CB_XAM_OVERLAY_ENDIAN` | number | Game runtime: byte order of the XAM overlay texture (0 or 1) *(game runtime)* |
 | `CB_XAM_OVERLAY_LINEAR` | flag | Game runtime: the XAM overlay texture is linear, not tiled *(game runtime)* |

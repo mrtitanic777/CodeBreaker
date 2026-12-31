@@ -37,7 +37,6 @@ WholeBuild whole_build(const std::filesystem::path& module, const std::filesyste
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(program), "build", fs::to_text(module), "--module", "--out", fs::to_text(out)};
     spec.env = {{"CB_OPENWATCOM", fs::to_text(nothing)}, {"CB_STATE", fs::to_text(dir / "state")}, {"CB_SERVICE", "off"}, {"CB_JOBS", "2"}, {"CB_C_FROM", fs::to_text(c)}};
-    spec.env_remove = {"CB_WLINK", "CB_WASM"};
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::minutes(15);   // (a second or two; a computer with much to do takes minutes)
     const process::ProcessResult r = process::run(spec);
@@ -163,7 +162,7 @@ CB_TEST("own_build.a_32_bit_function_that_is_judged_has_the_c_library", [] {
     if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
     constexpr auto k32 = toolchain::watcom::Target::Win32;
     functions::Tools32 tools;
-    tools.wcc = {ow.cc(k32), ow.environment()};
+    tools.wcc = {ow.cc(k32), {}};
     tools.wlink = ow.tool("wlink");
     tools.wasm = ow.tool("wasm");
     tools.link_head = {"option map"};

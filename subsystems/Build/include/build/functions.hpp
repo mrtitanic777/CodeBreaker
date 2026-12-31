@@ -64,8 +64,7 @@ const std::vector<std::string>& cflags16();
 bool without_optimization();
 // What makes the programs here, for the keys and stamps of all that is kept: for each tool a digest of its sources.
 struct MadeOf {
-    std::string compiler, assembler;
-    std::string linker;   // which one, too: CB_WLINK
+    std::string compiler, assembler, linker;
     static MadeOf this_program();
 };
 // For the settings a kept verdict depends on: what makes the code, " made by ...".

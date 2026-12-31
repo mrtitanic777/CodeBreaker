@@ -22,8 +22,7 @@ namespace cb::build::own_front {
 // Whether `compiler` is wcc or wcc386 (with or without .exe), which it stands in for.
 bool takes(const std::filesystem::path& compiler);
 
-// From now on process::run runs `wasm` (Core.dll's CB_ASSEMBLER_X86) and `wlink` (period_link.hpp) inside this program, unless CB_WASM=exe or
-// CB_WLINK=exe. Every program that makes builds needs it: engine::install_lane_makers calls it. A second call does nothing.
+// From now on process::run runs `wasm` (Core.dll's CB_ASSEMBLER_X86) and `wlink` (period_link.hpp) inside this program. Every program that makes builds needs it: engine::install_lane_makers calls it. A second call does nothing.
 void install_tools();
 
 // wcc's (or wcc386's) switches as cl's; a source file stays as it is. Throws Error at one that it does not know: it may change the code.

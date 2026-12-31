@@ -1,6 +1,5 @@
 #include "build/functions.hpp"
 #include "build/own_front.hpp"
-#include "build/period_link.hpp"
 #include "build/library_routines32.hpp"
 #include "build/long_routines16.hpp"
 
@@ -192,9 +191,7 @@ Complaint complaint_own(std::string_view log, std::string_view file, std::string
 
 MadeOf MadeOf::this_program() {
     const tool_calls::Calls& calls = tool_calls::calls();
-    MadeOf out{calls.own_compiler, calls.own_assembler, calls.own_linker};
-    if (period_link::is_chosen()) out.linker = env::get("CB_WLINK").value();
-    return out;
+    return {calls.own_compiler, calls.own_assembler, calls.own_linker};
 }
 
 std::string made_by(const MadeOf& tools) { return " made by the own compiler " + tools.compiler + " and assembler " + tools.assembler; }

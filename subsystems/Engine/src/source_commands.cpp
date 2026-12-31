@@ -205,7 +205,7 @@ struct Production::Impl {
               masm{names, tools},
               disassembly{*impl.corpus, names, impl.config.state(stdfs::path("vxd") / "listing")},
               corpus{names, tools, *impl.corpus, impl.config.state(stdfs::path("vxd") / "byte_exact.json")},
-              owbuild{standard_link, source::vxd::owbuild::tools_from_settings(impl.config.checkout_root(), impl.config.text("openwatcom"))},
+              owbuild{standard_link, source::vxd::owbuild::tools_of_this_program()},
               owbuild_command{owbuild, *impl.corpus, impl.config.state("vxd_ow")},
               loadable_corpus{linker_260, *impl.corpus, impl.config.state(stdfs::path("vxd") / "loadable.json")},
               boot{names, *impl.corpus, impl.config.state("vxdboot"), impl.config.path("qemu").value_or(stdfs::path(R"(C:\Program Files\qemu\qemu-system-i386.exe)")),
