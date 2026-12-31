@@ -7,6 +7,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The C of a 16-bit program keeps the segment of its far pointers, and says so when it does not** (2026-12-30). A place worked out from a far pointer keeps its segment through every cast; a
+  function of NetMeeting (MNMFT_) read its own data segment instead. A 16-bit build refuses C that loses a segment and keeps the instructions; RECOVERY.md names the place. A store through a
+  near pointer and a segment kept in globals is as wide as what the pointer points to (NetMeeting's MNMSHCO wrote one byte of four).
+- **The check of 16-bit programs compares what each call is given** (2026-12-30): the bytes passed, call by call, and what is taken off the stack afterwards. It found a call in SYSDM.CPL that
+  passed too little. `cb_calls16 ORIGINAL FOLDER IMAGE` does it for a finished module without compiling anything.
 - **Windows 95: Device Manager opens again** (2026-12-30). An address kept in four bytes, stored through with nothing to say what it points to, was written in 16-bit C as a pointer to bytes, and
   COMMCTRL stored one byte of four. It is now as wide as what is read or stored there. The check of 16-bit functions had let it pass, because the memory held the same value already: a store
   over the same value counts now, unless the function read it first.
