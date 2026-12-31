@@ -29,7 +29,7 @@ Set them the same way in the runs you compare.
 | `CB_AUDIO` | flag | Game runtime: 0 never opens an audio device; 1 opens one even when headless *(game runtime)* |
 | `CB_BATCH` | number | Exact draft: how many candidates are compiled in one run (0 for none) |
 | `CB_BISECT` | text | Module build experiment: <name>:<hex>,<hex>[:<default>] -- a window procedure answers only those messages with its own C (to find which function breaks a module) |
-| `CB_BUILD_FILES` | flag | Write every source and object a build makes to its folder (they are kept in memory otherwise) |
+| `CB_BUILD_FILES` | flag | Write every source and object a build makes to its folder (they are kept in memory otherwise), and leave the program's temporary files there when it ends |
 | `CB_CALLER_ARGS` | flag | Describe: take a callee's arguments from what its callers pass (on by default; 0 turns it off) |
 | `CB_CALLER_RESULTS` | flag | Describe: take a callee's result from how its callers use it (on by default; 0 turns it off) |
 | `CB_CODE_DATA` | flag | Keep data read through CS inside its code segment in 16-bit C (on by default; 0 moves every such segment's code into the data) |
@@ -446,6 +446,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_SWIFT_CONFORM` | text | Swift lane test: run the whole corpus through the reference (opt-in, any value) *(tests)* |
 | `CB_SWIFT_DUMP` | path | Swift lane test: write the corpus to this folder (opt-in) *(tests)* |
 | `CB_SWITCH_KEEP` | path | Switch tests: keep what was written in this folder *(tests)* |
+| `CB_TEST_CRASH_DUMP_FOLDER` | path | Tests: the folder in which the test of crash dumps, run again for it, crashes *(tests)* |
 | `CB_TEST_CRASH_TRACE` | flag | Tests: on a crash, write where it was (the test that uses the stack up ends the run then) *(tests)* |
 | `CB_TEST_ENV_VAR` | text | Environment tests: a variable they set and read back (never set outside a test) *(tests)* |
 | `CB_TEST_OPT_IN_PROBE` | text | Tests of the opt-in rule: a variable they set and unset *(tests)* |

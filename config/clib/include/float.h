@@ -70,6 +70,14 @@
 #define _FPE_STACKUNDERFLOW 0x8b
 #define _FPE_EXPLICITGEN 0x8c
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+void _LIB_CALL _fpreset(void);          /* the processor for numbers as the program found it; a handler of SIGFPE needs it */
+#ifdef __cplusplus
+}
+#endif
+
 #if !__STDC__                           /* the older names */
 #define DBL_RADIX _DBL_RADIX
 #define DBL_ROUNDS _DBL_ROUNDS

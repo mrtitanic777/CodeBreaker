@@ -215,6 +215,30 @@ CB_TEST("engine.native_cpp.objects_of_a_function_come_back_as_declarations", [] 
     CB_CHECK(m.same);
 });
 
+// The methods no table holds (methods.cpp, built by Visual C++ 4.0): Door's are methods of the class whose functions call them, the one that calls the function
+// of Windows' with its own name among them; Counter, which has no virtual function, is a class known by its methods. One that gives nothing back is void.
+CB_TEST("engine.native_cpp.methods_no_table_holds_are_methods", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    std::string text;
+    const Measured m = measure(kit, "methods_vc4_O2", "x86", &text);
+    const auto times = [&](const std::string& what) {
+        std::size_t n = 0;
+        for (std::size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) ++n;
+        return n;
+    };
+    CB_CHECK(times("std::int32_t Class_") >= std::size_t{3});   // Counter's start, add and total
+    CB_CHECK_EQ(times("std::int32_t Door::sub_"), std::size_t{2});   // room and Sleep
+    CB_CHECK(times("cbx::Sleep(") >= std::size_t{1});   // (what the last call left is given back by the return itself, in no variable)
+    CB_CHECK_EQ(times("iVar1 = cb_cast<std::int32_t>(cbx::Sleep("), std::size_t{0});
+    CB_CHECK(m.compiled);
+    CB_CHECK(m.same);
+});
+
 // The C++ library's string and vector: the compiler's own code for their members is identified by signature (the probe program's, built by the same
 // toolset: config/symbols/runtime_signatures.json) and a call of it is written as the library's (config/symbols/std_calls.txt), not decompiled.
 CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that_behave_the_same", [] {

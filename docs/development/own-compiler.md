@@ -236,8 +236,16 @@ Different from LIB 2.50: files have no date, a renamed `__fastcall` function get
 ## The C library
 
 CodeBreaker has a C library of its own, for programs that bring none: headers in `config/clib/include`, C sources in `config/clib/source`. It is being written: there are the start and the end of a console
-program, the heap, `string.h`, `ctype.h`, `stdlib.h`, `stdio.h`, and files by their numbers (`io.h`), for 32-bit Windows. The linker does not use it by itself yet; `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
+program, the heap, `string.h`, `ctype.h`, `stdlib.h`, `stdio.h`, `time.h`, `math.h`, `locale.h`, `signal.h`, `setjmp.h`, `assert.h`, files by their numbers and folders (`io.h`, `sys/stat.h`),
+and what the compiler calls for (whole numbers of 64 bits, room on the stack), for 32-bit Windows. `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
 says which sources a program's objects need and compiles them.
+
+`cl` and `link` (32 bits) take it when an object or the command line asks for Microsoft's and none of the folders has that library: `LIBC`, `LIBCD`, `LIBCMT`, `LIBCMTD`, `MSVCRT`, `MSVCRTD` and `OLDNAMES`.
+Every other library that is not there stays an error, and so does one of these named with its folder. The program's own library goes first; if only `OLDNAMES` is missing beside it, no more than the older names come from ours. Without `/nologo` one line says so: `CodeBreaker's C library is used`.
+The library is compiled anew for each such link, only what the program needs; a small program with `printf` takes less than a second.
+
+There is one form of it, for one thread or more, and it is always linked into the program, with `/MD` too. So a program and a DLL built with `/MD` have each a heap and files of their own:
+memory that one allocates the other must not free, and a `FILE` of one is nothing to the other.
 
 - What differs from system to system is in `source/system`: `system.h` lists the functions a system must have, and a folder for each system has them. No other source asks which system it is.
 - The first line of a source names what it gives, up to the colon. By that line it is found; a test compares it with the objects.
@@ -266,7 +274,17 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `stderr` that goes to a file | written when its buffer is full or at the end | written at once |
 | `tmpfile` | in the first folder of the drive | in the folder of `TMP` or `TEMP` |
 | `_fullpath` of `c:\a\\b` | null | `c:\a\b` |
-| `qsort` | the order of equal members is one way | another way; C leaves it open |
+| `qsort` that takes more than some 8 million comparisons | slow: up to each member with each | quick, and equal members stand otherwise; else they stand as with Microsoft's |
+| `setlocale` | the countries of Windows | `"C"` alone, and `""` is the same |
+| Without `TZ` | zone without a name, summer time by America's rule of 1987 | names and rule of the computer's zone |
+| `localtime` of a date in 1970 or later whose year, by the zone, begins in 1969 | `tm_yday` is 365 for 31 December | 364 |
+| `mktime` with a negative `tm_mon` | a wrong date | months before that year |
+| `mktime` of what `localtime` or `gmtime` gave, without a copy | its own work overwrites it | right |
+| `mktime` whose `tm_year` is 67 or 68, though the other parts bring it behind 1970 | -1 | the date |
+| `exp`, `pow`, `acos` and others | | the same bits but for the last one, about once in 10,000 numbers. Microsoft's is the nearer one more often |
+| `atan2` whose result is nearly 0 (below 2.2e-308) | the last bit cut | rounded |
+| -0.0 as argument of `atan2`, `fmod`, `ldexp` and others | often 0.0 | keeps its sign |
+| `ldexp` with an exponent of many millions | counts over and gives anything | 0 or infinity, `ERANGE` |
 
 ## Resources
 

@@ -7,16 +7,28 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **CodeBreaker deletes its temporary files** (2026-12-30). What a build or a check wrote to `codebreaker` in the folder for temporary files stayed there for good, millions of files after
+  some weeks. It goes now when the program ends, and what a killed program left goes when the next one starts. `CB_BUILD_FILES=1` keeps it, to look at.
+- **When the check of a module crashes, the message names a file that says where** (2026-12-30). `Judge.exe` leaves the stacks of its threads and a minidump in the state folder's
+  `judge_crashes`; the last three are kept.
 - **A `char` in 32-bit C has a sign when it is built** (2026-12-30), as Microsoft's compilers give it and as the C means it: `case -1`, `c < 0`. Before, such a test never came true in the
   rebuilt program. In ten modules of Windows 95, 11 more functions are found right.
 - **Assembly source of DOS programs and drivers is written in words every assembler takes** (2026-12-30): `les di, dword ptr [si]`, `lods word ptr es:[si]`, `fmul st, st(5)`. The first had
   no size, which no assembler takes, so such instructions were written as bytes. `DRVSPACE.BIN` has 65 instructions as bytes now, 128 before.
 - **`codebreaker nmake` works through a makefile** (2026-12-30), called as Microsoft's NMAKE is: macros, rules for file name extensions, `!IF` and the other directives,
   files written in the makefile, `TOOLS.INI`. The `cl`, `link`, `lib`, `implib`, `ml` and `rc` in it are CodeBreaker's own; `--target i86` makes them build for 16 bits.
+- **Windows 95: Device Manager opens again** (2026-12-30). An address kept in four bytes, stored through with nothing to say what it points to, was written in 16-bit C as a pointer to bytes, and
+  COMMCTRL stored one byte of four. It is now as wide as what is read or stored there. The check of 16-bit functions had let it pass, because the memory held the same value already: a store
+  over the same value counts now, unless the function read it first.
 - **The C of a 32-bit Windows program has names, tables and types where it had addresses** (2026-12-30). A function nothing names is called after what it does (`msg_CannotOpenFile`,
   `print_format`, `do_CreateFile_ReadFile`, `WinMain_part2`) and no longer `sub_4019CB`; a comment over it says the name is made up, from what, and where the function is. This needs no
   symbols, SDK or DDK. Variables have names, texts stand where they are used, parameters have Windows' types (`HWND hWnd`), and the program's tables are in a new file, `<program>_data.c`.
   The headers of the Windows NT 4 SDK and DDK are read when they are in the `reference` folder.
+- **A Windows version's programs are decompiled with its own DLLs' argument sizes** (2026-12-30). The size of a DLL function's arguments, once read, was used for
+  every Windows: Windows 95's `RtlAllocateHeap` takes 8 bytes and Windows NT 4's 12, so NT 4's programs asked for memory without saying how much.
+- **C reads the thread's block through FS** (2026-12-30): `fs_dword(0x18)`, a helper in the program's header, where it read a variable nobody had set (261 programs of Windows NT 4).
+  WSHNETBS.DLL's C, built with Visual C++ 4.0, now answers as the original does in 20,200 calls.
+- **A C++ program with a very long expression no longer ends CodeBreaker** (2026-12-30). CRTDLL, MSVCRT and MSVCRT20 of Windows NT 4 did (exception 0xC00000FD).
 - **Judge.exe has no decompiler in it again** (2026-12-30). Decompiling whole folders had brought it in two days before.
 - **Windows 95: NetMeeting's 16-bit programs find the end of their lists** (2026-12-30). The offset of a place in another segment, compared with a near pointer in 16-bit C, never matched, and a
   loop went on without end. The address of a local passed with its segment after it takes two words again, not three.
@@ -59,6 +71,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   wait behind a compile; both shaders of a draw compile at the same time; a texture nothing wrote to is not compared again each frame (Ms. Pac-Man: 42 checks in 600 frames); and sampler
   tables stay, where a full heap made the game wait for the graphics card.
 - **Converted Xbox 360 games: `XSessionArbitrationRegister` answers** (2026-12-30, issue 17): a match with ranking found random memory instead of its players.
+- **Converted Xbox 360 games: a game can ask which kind of drive it is on, and starting XAuth (web services signed for Xbox LIVE) fails instead of stopping the game** (2026-12-30). Minecraft: Story
+  Mode asks the first when it starts and showed "XAM message 00020021 to app FE ... is not implemented" (`XContentQueryVolumeDeviceType`). A game converted before only has to be built again.
 - **Converted Xbox 360 games: `GetFileInformationByHandle` and `SetThreadPriorityBoost` work** (2026-12-30).
 
 ## 4.0.2 — 2026-12-30

@@ -1063,8 +1063,14 @@ std::optional<std::string> signature_parameters(const StubSignature& sig, const 
 
 // The function's calling-convention keyword: the SDK prototype's when known (WINAPI, or the varargs VFWAPIV of ICCompress),
 // so the definition's convention matches the header and does not clash (C2373); else WINAPI (flat thunks are stdcall).
+// STDAPI and its like are HRESULT and the convention in one word; the return type is written before it, so only the
+// convention is (WINAPI: every windows.h has it).
 std::string_view signature_convention(const SdkPrototype* proto) {
-    return proto != nullptr && !proto->convention.empty() ? std::string_view(proto->convention) : std::string_view("WINAPI");
+    if (proto == nullptr || proto->convention.empty()) return "WINAPI";
+    for (const std::string_view with_result : {"STDAPI", "WINOLEAPI", "WINOLEAUTAPI"}) {
+        if (proto->convention == with_result) return "WINAPI";
+    }
+    return proto->convention;
 }
 
 std::string signature_return(const SdkPrototype* proto) { return proto != nullptr && !proto->returns.empty() ? proto->returns : "DWORD"; }

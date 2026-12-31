@@ -9,6 +9,8 @@ for %%i in ("%V%") do set V=%%~fi
 set OUT=%~1
 if "%OUT%"=="" set OUT=%V%\build\profiled
 set BUILT=%V%\build\msvc\Migrated\bin\Release\decompiler.exe
+rem what the engine calls of the kernel (the files built into Core.dll, core/data_file.hpp) comes from the built library, as it is
+set CORE="%V%\build\msvc\Migrated\lib\Release\cb_core.lib" "%V%\build\msvc\Migrated\lib\Release\cb_zlib.lib" bcrypt.lib ws2_32.lib winhttp.lib advapi32.lib shell32.lib ole32.lib user32.lib
 if not exist "%BUILT%" (echo decompiler.exe is not built: run Build.cmd msvc Release decompiler& exit /b 1)
 call "%V%\VcVars.cmd" || exit /b 1
 set E=%V%\kernel\Core.Decompiler\src\decompile\engine
@@ -21,13 +23,13 @@ cl /nologo /c /O2 /GL /MT /W0 /DNDEBUG /D_CRT_SECURE_NO_WARNINGS /Fo"%OUT%\obj\\
 pushd "%E%\core\cpp"
 cl /nologo /c /std:c++17 /O2 /Ob2 /GL /MT /EHsc /bigobj /w /MP12 /DNDEBUG /DNO_GZIP /D_WINDOWS /DWINDOWS /D_CRT_SECURE_NO_WARNINGS /I"%V%\kernel\Core.Decompiler\src" /I"%V%\kernel\Core.Decompiler\include" /I"%V%\kernel\Runtime\include" /I"%Z%" /Fo"%OUT%\obj\\" %S% "%E%\session.cc" "%E%\governor.cc" "%E%\decompiler.cc" "%V%\kernel\Runtime\src\crash_trace.cpp" "%V%\kernel\Runtime\src\process_memory.cpp" >>"%OUT%\build.log" || (popd & goto :failed)
 popd
-link /nologo /LTCG /GENPROFILE:PGD="%OUT%\decompiler.pgd" /OUT:"%OUT%\learn.exe" "%OUT%\obj\*.obj" >>"%OUT%\build.log" || goto :failed
+link /nologo /LTCG /GENPROFILE:PGD="%OUT%\decompiler.pgd" /OUT:"%OUT%\learn.exe" "%OUT%\obj\*.obj" %CORE% >>"%OUT%\build.log" || goto :failed
 
 set CB_LANGUAGES=%E%\languages
 for %%w in (System32 SysWOW64) do for %%d in (winmm mpr) do powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0describe_dll.ps1" -Dll "%SystemRoot%\%%w\%%d.dll" -Out "%OUT%\%%d-%%w.txt" || goto :failed
 set CB_THREADS=1
 for %%w in (System32 SysWOW64) do "%OUT%\learn.exe" "%OUT%\winmm-%%w.txt" >nul 2>nul || (echo the learning run failed& exit /b 1)
-link /nologo /LTCG /USEPROFILE:PGD="%OUT%\decompiler.pgd" /OUT:"%OUT%\decompiler.exe" "%OUT%\obj\*.obj" >>"%OUT%\build.log" || goto :failed
+link /nologo /LTCG /USEPROFILE:PGD="%OUT%\decompiler.pgd" /OUT:"%OUT%\decompiler.exe" "%OUT%\obj\*.obj" %CORE% >>"%OUT%\build.log" || goto :failed
 
 for %%w in (System32 SysWOW64) do (
   "%BUILT%" "%OUT%\mpr-%%w.txt" >"%OUT%\built.out" 2>nul || (echo the built decompiler.exe failed& exit /b 1)
