@@ -2222,7 +2222,7 @@ std::vector<std::pair<std::string, std::pair<int, int>>> named_functions(const N
 void p_caller_frame_slots(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex LOCAL("(?m)^\\s+([\\w ]+?\\**) ?(\\w*Stack_([0-9a-f]+));$"),
         ARR("(?m)^\\s+[\\w ]+?\\**\\s*\\w*Stack_[0-9a-f]+ \\[\\d+\\];"), CDECL16("__cdecl16(?:near|far)"),
-        BPDECL("(?m)^\\s+int2 unaff_BP;$"), SLOT("\\*\\((\\w+) \\*\\)\\(unaff_BP \\+ -(0x[0-9a-f]+|\\d+)\\)");
+        BPDECL("(?m)^\\s+int2 unaff_BP;$"), SLOT("\\*(?:\\(\\(\\w+ __based\\(__segname\\(\"_STACK\"\\)\\) \\*\\))?\\((\\w+) \\*\\)\\(unaff_BP \\+ -(0x[0-9a-f]+|\\d+)\\)\\)?");
     const X& doc = now->doc;
     std::vector<X> locs = live_locals();
     IdSet seen = seen_now();

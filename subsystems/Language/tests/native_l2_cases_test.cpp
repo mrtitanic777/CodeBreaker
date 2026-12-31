@@ -5,6 +5,7 @@
 // reads them (documents whole, nothing held from an earlier call), and the answer. The checked-in answers were reviewed against the
 // rules they state (far/near passes, frames through SS, pieces, buffers, selector structures, interrupts, heading rules,
 // prototypes, struct fields ...). Each test here asks the library the same questions again and holds its answers to those.
+#include <functional>
 #include <cstdlib>
 #include <format>
 #include <iostream>
@@ -965,6 +966,34 @@ CB_TEST("translate.native_l2.c_backend.a_near_read_is_in_the_segment_l2_states",
     const cb::Json second = {{"node", "Index"}, {"type", word}, {"arr", cast}, {"index", {{"node", "Lit"}, {"type", word}, {"value", 2}}}};
     CB_CHECK(written("ss", false, second).find("__based(__segname(\"_STACK\")) *)(uint2 *)puStack_8)") != std::string::npos);
     CB_CHECK(written("ds", true, second).find("_STACK") == std::string::npos);
+    // An element from the address of a local on, `(&x)[2]`: the compiler takes that address for one in DS (SETUPX's 3:4482).
+    const cb::Json from = {{"node", "Paren"}, {"x", {{"node", "Unary"}, {"op", "&"}, {"type", {{"kind", "ptr"}, {"space", "far"}, {"to", word}}}, {"x", name("w", word)}}}};
+    const cb::Json element = {{"node", "Index"}, {"type", word}, {"arr", from}, {"index", {{"node", "Lit"}, {"type", word}, {"value", 2}}}};
+    CB_CHECK(written("ss", false, element).find("_STACK") != std::string::npos);
+});
+
+// What a function reads of its caller's frame is still told by where it is once L2 says it is in SS (GDI's 4:03E6 gives its results that way).
+CB_TEST("translate.native_l2.c_backend.a_callers_frame_is_told_when_its_segment_is_stated", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_caller_frame_slots");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end()) return;
+    int told = 0;
+    for (const auto& one : found->second) {
+        const std::string before = cb::translate::ctree::call(one.fn, one.args).second;
+        if (before.find("*frame_") == std::string::npos) continue;
+        cb::Json args = cb::json::parse(one.args);
+        const std::function<void(cb::Json&)> state = [&](cb::Json& n) {
+            if (n.is_object() && n.contains("node") && n["node"] == "Unary" && n.contains("op") && n["op"] == "*") n["access"] = {{"bytes", 2}, {"space", "near"}, {"segment", "ss"}};
+            if (n.is_structured())
+                for (auto& [key, kid] : n.items()) state(kid);
+        };
+        state(args);
+        args.back()["stack_apart"] = true;
+        const std::string after = cb::translate::ctree::call(one.fn, args.dump()).second;
+        CB_CHECK(after.find("*frame_") != std::string::npos);
+        ++told;
+    }
+    CB_CHECK(told > 0);
 });
 
 // ... and so is a place between the fields of the record it points at, which is written as so many bytes past it (SYSDETMG's sub_5_8EFA: `mov ss:[si+8], 3FFh`).

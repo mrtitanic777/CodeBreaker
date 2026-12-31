@@ -922,6 +922,27 @@ CB_TEST("decompile.decompiler.a_near_read_through_a_cast_is_near", [] {
     CB_CHECK(!dt_has(tree, R"("space":"far"})"));   // (the first word is read as a member's low bytes, through a cast)
 });
 
+// ... and so is the type of the cast of a place it is stored at, `*(bool *)0x1db = a == b` (DEFRAG's 3:169E was not written as C for saying both).
+CB_TEST("decompile.decompiler.a_truth_stored_in_the_data_segment_is_near", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // cmp ax, bx / sete [1dbh] / retf
+    const cb::Bytes code = {0x3B, 0xC3, 0x0F, 0x94, 0x06, 0xDB, 0x01, 0xCB};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t8\nF\t10000000\tasks\t0\t__cdecl16far\t2\n");
+    const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
+    CB_CHECK(r.notes.at("asks").l2 != nullptr);
+    const string tree = cb::translate::l2::to_json(*r.notes.at("asks").l2).dump();
+    CB_CHECK(dt_has(tree, R"("access":{"bytes":1,"space":"near","segment":"ds"})"));
+    CB_CHECK(!dt_has(tree, R"("space":"far")"));
+});
+
 // USER's 9:0AEC: a far pointer whose halves are loaded apart, in a function that has 32-bit offsets as well: declared far.
 CB_TEST("decompile.decompiler.a_far_pointer_loaded_in_halves_is_not_a_32_bit_offset", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");

@@ -1421,6 +1421,31 @@ class PrintL2 : public PrintC {
     }
     return out.empty() ? "\"ds\"" : out;
   }
+  // The address the operation gives that joins a near pointer to its segment, where `a` is that address cast, or one step on in what it points to
+  // (`*(int *)a1`, `p->f_2`). A pointer kept in a variable with its segment is a far one, whatever that segment is.
+  static const Varnode* joined(const Varnode* a) {
+    while (a->isWritten() && a->isImplied() && a->getDef()->getIn(0)->getSize() == a->getSize() &&
+           (a->getDef()->code() == CPUI_CAST || a->getDef()->code() == CPUI_COPY || a->getDef()->code() == CPUI_PTRSUB || a->getDef()->code() == CPUI_PTRADD))
+      a = a->getDef()->getIn(0);
+    return a;
+  }
+  static const Datatype* castType(const Tree& t) { return t.ct != nullptr ? t.ct : t.op->getOut()->getHighTypeDefFacing(); }
+  // The segment of a near pointer that is only cast (`(char *)a1`, read through); "" for any other value, and where the address is written whole, MK_FP(s, o).
+  std::string castSegment(const Tree& t) const {
+    if (flat_ || t.op == nullptr) return "";
+    const bool access = t.op->code() == CPUI_STORE || (t.op->code() == CPUI_LOAD && t.ct != nullptr);   // (a cast PrintC gives the address where it writes the access)
+    const Varnode* a = access ? t.op->getIn(1) : t.op->getOut();
+    if (a == nullptr || a->getSize() != 4 || (!access && !a->isImplied()) || (access && t.ct == nullptr) || castType(t)->getMetatype() != TYPE_PTR) return "";
+    a = joined(a);
+    if (!a->isWritten() || a->getDef()->code() != CPUI_SEGMENTOP) return "";
+    const std::function<bool(const Tree&)> whole = [&](const Tree& n) {
+      if (n.tok != nullptr && n.op == a->getDef() && n.tok->print1 == "(" && n.tok->type != OpToken::presurround) return true;
+      for (const auto& kid : n.kids)
+        if (whole(*kid)) return true;
+      return false;
+    };
+    return whole(t) ? "" : segmentText(a->getDef()->getIn(1));
+  }
   // What a LOAD or STORE is (docs/design/l2.md, "Reads and writes"): its bytes, and in 16-bit code the segment its instruction uses.
   std::string accessed(const Tree& t) {
     if (t.access == nullptr) {
@@ -1435,11 +1460,7 @@ class PrintL2 : public PrintC {
     const std::string head = ",\"access\":{\"bytes\":" + std::to_string(bytes) + ",\"space\":";
     if (flat_) return head + "\"flat\"}";
     const auto near = [&](const std::string& segment) { return head + "\"near\",\"segment\":" + segment + "}"; };
-    // (a near pointer cast, or one step on in what it points to, `*(int *)a1`, `p->f_2`: the operation that joins it to its segment is under those. A pointer
-    // kept in a variable with its segment is a far one, whatever that segment is.)
-    while (a->isWritten() && a->isImplied() && a->getDef()->getIn(0)->getSize() == a->getSize() &&
-           (a->getDef()->code() == CPUI_CAST || a->getDef()->code() == CPUI_COPY || a->getDef()->code() == CPUI_PTRSUB || a->getDef()->code() == CPUI_PTRADD))
-      a = a->getDef()->getIn(0);
+    a = joined(a);
     if (!a->isWritten() || a->getDef()->code() != CPUI_SEGMENTOP) {
       if (a->getSize() != 4) return near("\"unknown\"");
       return head + (near32_->is(highOf(a)) ? "\"near32\"}" : "\"far\"}");
@@ -1463,6 +1484,12 @@ class PrintL2 : public PrintC {
     if (to != nullptr && to->getMetatype() == TYPE_CODE)
       return "{\"kind\":\"fnptr\",\"space\":\"far\",\"fn\":{\"kind\":\"fn\",\"conv\":\"cdecl\",\"params\":[],\"result\":{\"at\":\"none\"}}}";
     return "{\"kind\":\"ptr\",\"space\":\"far\",\"to\":" + type(to) + "}";
+  }
+  // The same as the near pointer it is where only its offset is written, however wide the core has it.
+  std::string nearPointer(const Datatype* at, const std::string& seg) {
+    const Datatype* to = static_cast<const TypePointer*>(at)->getPtrTo();
+    if (at->getSize() != 4 || (to != nullptr && to->getMetatype() == TYPE_CODE)) return l2Type(const_cast<Datatype*>(at), flat_, 0, false, seg);
+    return "{\"kind\":\"ptr\",\"space\":\"near\",\"to\":" + type(to) + ",\"seg\":" + seg + "}";
   }
   std::string optype(const Tree& t) {
     if (t.op != nullptr && t.op->code() == CPUI_SEGMENTOP && !flat_) {   // (printed whole, MK_FP(segment, offset): a far pointer, however wide the core has it)
@@ -1605,9 +1632,11 @@ class PrintL2 : public PrintC {
           // `(int2 *)MK_FP(s, o)`, or the cast of the offset alone, `(int2 *)0x298`: near, in the segment of the address
           const bool whole = t.kids.back()->tok != nullptr && t.kids.back()->tok->print1 == "(" && t.kids.back()->op == t.op;
           const std::string seg = segmentText(t.op->getIn(1));
-          return "{\"node\":\"Cast\",\"type\":" + (whole ? farPointer(t.ct) : l2Type(const_cast<Datatype*>(t.ct), flat_, 0, false, seg.empty() ? "\"unknown\"" : seg)) +
+          return "{\"node\":\"Cast\",\"type\":" + (whole ? farPointer(t.ct) : nearPointer(t.ct, seg.empty() ? "\"unknown\"" : seg)) +
                  ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";
         }
+        if (const std::string seg = castSegment(t); !seg.empty())
+          return "{\"node\":\"Cast\",\"type\":" + nearPointer(castType(t), seg) + ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";
         return "{\"node\":\"Cast\"" + conv + ",\"type\":" + type(t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing(), t.op != nullptr && t.op->getOut() != nullptr ? highOf(t.op->getOut()) : nullptr) +
                ",\"x\":" + operand(*t.kids.back(), t.op, &k) + "}";      // a cast: (type) x
       }
