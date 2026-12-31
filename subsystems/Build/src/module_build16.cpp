@@ -1226,7 +1226,7 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     in.import_sdk = c.m.import_sdk;
     // the SDK's structures, as the 16-bit windows.h declares them
     const stdfs::path declarations = symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root());
-    in.sdk_structures = source_form::sdk_structures(symbols::windows_declarations::read(symbols::windows_declarations::list16(declarations)).declared);
+    in.sdk_structures = source_form::sdk_structures(symbols::windows_declarations::read(symbols::windows_declarations::list16(declarations), {.functions = false, .structures = false, .constants = false}).declared);
     in.pascal_imports = c.m.pascal_imports;
     const source_form::SourceForm form = source_form::write(in);
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)

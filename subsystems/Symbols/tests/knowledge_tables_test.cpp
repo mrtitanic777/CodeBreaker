@@ -90,6 +90,24 @@ CB_TEST("symbols.knowledge_tables.prototype_rows_survive_the_trip_through_the_ba
     CB_CHECK(*box2 == direct);
 });
 
+// (the Windows SDK's are more than all the others, and a 32-bit or 16-bit module has no use for them)
+CB_TEST("symbols.knowledge_tables.the_64_bit_prototypes_are_made_when_one_is_asked_for", [] {
+    TestKnowledge t(true);
+    const std::filesystem::path sdk = t.dir.path() / "um";
+    fs::write_text(sdk / "a.h", "int WINAPI First(HWND);\n");
+    t.folders.w64 = {sdk};
+    t.kb = std::make_unique<Knowledge>(t.store, t.folders);
+    CB_CHECK(symbols::prototype(*t.kb, "win32", "MessageBoxA") != nullptr);
+    CB_CHECK(!t.store.stamp_of("win64", "prototype"));
+    CB_CHECK(symbols::prototype(*t.kb, "win64", "First") != nullptr);
+    CB_CHECK(t.store.stamp_of("win64", "prototype").has_value());
+    // made from an SDK that has changed since: made again at once, whoever asks, for what is written already is compared with these rows
+    fs::write_text(sdk / "b.h", "int WINAPI Second(HWND);\n");
+    Knowledge again(t.store, t.folders);
+    CB_CHECK(symbols::prototype(again, "win32", "MessageBoxA") != nullptr);
+    CB_CHECK_EQ(t.store.table("win64", "prototype").size(), std::size_t{2});
+});
+
 CB_TEST("symbols.knowledge_tables.signatures_of_the_real_files", [] {
     TestKnowledge t;
     const auto rows16 = symbols::signatures(*t.kb, "ne");

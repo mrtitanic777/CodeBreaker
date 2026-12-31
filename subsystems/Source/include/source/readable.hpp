@@ -33,6 +33,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -56,7 +57,7 @@ struct Define {
 // of its structures.
 class Sdk {
 public:
-    // Reads every header of the folders. `prototypes` outlives the Sdk.
+    // Reads the constants of every header of the folders; the structures are read when they are first asked for. `prototypes` outlives the Sdk.
     static Sdk read(const symbols::prototypes::HeaderFolders& folders, const symbols::prototypes::PrototypeTable& prototypes);
     Sdk(std::vector<Define> defines, const symbols::prototypes::PrototypeTable& prototypes, symbols::sdk_structs::StructTable structures);
 
@@ -67,7 +68,7 @@ public:
 
     // The prototype of a Windows function as its headers give it: the name, else the name without its A/W ending.
     const symbols::prototypes::Prototype* prototype(std::string_view name) const;
-    const symbols::sdk_structs::StructTable& structures() const { return structures_; }
+    const symbols::sdk_structs::StructTable& structures() const;
 
     // The SDK's name for `value` passed as `parameter` of `function`, or nullopt: one name, or names joined by " | ".
     std::optional<std::string> constant(std::string_view function, std::string_view parameter, std::int64_t value) const;
@@ -75,10 +76,18 @@ public:
     static const std::vector<std::string>& family_of(std::string_view function, std::string_view parameter);
 
 private:
+    // The structures of the folders, or the ones given.
+    struct Structures {
+        symbols::prototypes::HeaderFolders folders;
+        std::once_flag read;
+        std::optional<symbols::sdk_structs::StructTable> table;
+    };
+    Sdk(std::vector<Define> defines, const symbols::prototypes::PrototypeTable& prototypes, std::unique_ptr<Structures> structures);
+
     std::vector<Define> defines_;
-    std::map<std::string, std::uint32_t, std::less<>> values_;
+    std::vector<std::uint32_t> by_name_;   // places in defines_, in the order of their names; of one name the first define is the one that counts
     const symbols::prototypes::PrototypeTable* prototypes_;
-    symbols::sdk_structs::StructTable structures_;
+    std::unique_ptr<Structures> structures_;
 };
 
 // The module's string at an address, or nothing (for naming what GetProcAddress asks for, and a string passed to Windows).

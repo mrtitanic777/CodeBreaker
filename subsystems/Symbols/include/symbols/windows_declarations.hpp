@@ -83,10 +83,17 @@ void check_folder(const std::filesystem::path& folder);
 // `entries` with the last line text_of() asks for.
 std::string with_end(std::string entries);
 
+// Which entries are wanted. The lists are long: whoever needs one kind of entry leaves the others out, and they take no memory.
+struct Wanted {
+    bool functions = true;    // F
+    bool structures = true;   // S, P
+    bool constants = true;    // C
+    bool others = true;       // W, D
+};
 // The entries of a list's text, without its last line. Throws FormatError for a line that is none (at: the line's number).
-Declarations parse(std::string_view text);
+Declarations parse(std::string_view text, const Wanted& wanted = {});
 // A list's file (text_of); an empty path has no entries.
-Declarations read(const std::filesystem::path& file);
+Declarations read(const std::filesystem::path& file, const Wanted& wanted = {});
 // The text parse() reads.
 std::string write(const Declarations& list);
 

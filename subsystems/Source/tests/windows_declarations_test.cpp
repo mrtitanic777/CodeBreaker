@@ -50,6 +50,12 @@ CB_TEST("source.windows_declarations.a_list_is_read_as_it_was_written", [] {
     CB_CHECK_EQ(*read.structures.pointers.find("LPPOINT"), "POINT");
     CB_CHECK_EQ(read.constants.at(0).value, 15u);
     CB_CHECK(!read.constants.at(0).later && read.constants.at(1).later);
+    // only what is wanted, and a line of no kind is refused all the same
+    CB_CHECK_EQ(list::write(list::parse(text, {.functions = false, .constants = false, .others = false})),
+                "S\tPOINT\t8\t4\t0\t4\t-\tx\tint4\t4\t4\tp\ty\tuint4\nS\tUnknown\t-\nP\tLPPOINT\tPOINT\n");
+    CB_CHECK_EQ(list::write(list::parse(text, {.functions = false, .structures = false, .others = false})),
+                "C\tWM_PAINT\t15\twinuser.h\nC\tWM_TOUCH\t576\twinuser.h\tlater\n");
+    CB_CHECK_THROWS_AS(FormatError, list::parse("X\tname\n", {.functions = false, .structures = false, .constants = false, .others = false}));
     for (const char* wrong : {"X\tname\n", "C\tNAME\tnumber\ta.h\n", "C\tNAME\t1\n", "C\tNAME\t1\ta.h\tnewer\n", "F\tName\tint\n", "S\tName\t8\t4\t0\n", "P\tA\tB\nS\tA\t-\nS\tA\t-\n"})
         CB_CHECK_THROWS_AS(FormatError, list::parse(wrong));
 });
