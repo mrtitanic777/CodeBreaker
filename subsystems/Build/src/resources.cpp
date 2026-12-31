@@ -1,7 +1,7 @@
 #include "build/resources.hpp"
 #include "build/own_front.hpp"
 #include "build/own_tools.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -1160,7 +1160,7 @@ Rebuilt rebuild(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::p
             if (!verbatim.contains(k)) again.insert(k);
         if (again.empty()) {
             // (wrc's own layout for Open Watcom's linkers, Microsoft's for CodeBreaker's, which reads no other)
-            result.link_res = (x86link::is_chosen() ? compile_rc(open_watcom, rc.rc, rc.text, false) : compile_own(rc.rc, link_file(rc.rc), rc.text)).res;
+            result.link_res = (period_link::is_chosen() ? compile_rc(open_watcom, rc.rc, rc.text, false) : compile_own(rc.rc, link_file(rc.rc), rc.text)).res;
             break;
         }
         verbatim.insert(again.begin(), again.end());

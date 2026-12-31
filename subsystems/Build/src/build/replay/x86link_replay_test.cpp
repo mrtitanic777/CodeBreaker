@@ -1,7 +1,7 @@
 // The acceptance of x86link (docs/design/compiler-tools.md, "x86link: the linker"): every captured wlink run (test-inputs/x86link/gate, git-ignored:
 // skipped where it is not) linked again in-process gives the same files, messages and exit code.
 #include "build/replay/x86link_replay.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 
 #include <iostream>
 #include <set>
@@ -11,7 +11,7 @@
 #include "core/text.hpp"
 
 namespace stdfs = std::filesystem;
-namespace xl = cb::build::x86link;
+namespace xl = cb::build::period_link;
 
 CB_TEST("x86link.replay.every_captured_link_is_the_same_in_process", [] {
     if (!xl::available()) return;
@@ -25,7 +25,7 @@ CB_TEST("x86link.replay.every_captured_link_is_the_same_in_process", [] {
         throw cb::testing::Skipped("needs OpenWatcom (" + cb::fs::to_text(watcom) + ")");
     }
     const stdfs::path scratch = cb::testing::data_path("../work/x86link-replay");
-    const auto outcomes = xl::replay::all(corpus, scratch, stdfs::absolute(watcom).lexically_normal(), 8);   // (8 at once: runs share nothing)
+    const auto outcomes = cb::build::x86link::replay::all(corpus, scratch, stdfs::absolute(watcom).lexically_normal(), 8);   // (8 at once: runs share nothing)
     std::size_t same = 0, skipped = 0;
     for (const auto& o : outcomes) {
         if (o.same) {
@@ -61,7 +61,7 @@ CB_TEST("x86link.replay.the_directive_corpus_is_the_same_but_the_known_cases", [
         if (!line.empty() && line[0] != '#') known.insert(std::string(line.substr(0, line.find(' '))));
     }
     const stdfs::path scratch = cb::testing::data_path("../work/x86link-directives");
-    const auto outcomes = xl::replay::all(corpus, scratch, stdfs::absolute(watcom).lexically_normal(), 8);   // (8 at once: runs share nothing)
+    const auto outcomes = cb::build::x86link::replay::all(corpus, scratch, stdfs::absolute(watcom).lexically_normal(), 8);   // (8 at once: runs share nothing)
     std::size_t same = 0, skipped = 0, now_same = 0, unexpected = 0;
     for (const auto& o : outcomes) {
         if (o.skipped) {

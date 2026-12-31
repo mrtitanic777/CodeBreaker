@@ -19,7 +19,7 @@
 
 #include "base/tree_config.hpp"
 #include "build/own_front.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -167,7 +167,7 @@ CB_TEST("engine.lane_kit.an_import_has_the_size_the_module_beside_says", [] {
     fs::write_text(state.path() / "t.c", "int __stdcall three(int a, int b, int c) { return a * b + c; }\nint __stdcall one(int a) { return a + 1; }\n");
     const auto compiled = build::own_front::compile_as_cl(build::Processor::i386, {"/c", "/NF", "/Zl", "/Ox", "/Gz", "t.c"}, state.path());
     CB_CHECK_EQ(std::to_string(compiled.exit_code) + compiled.out, "0t.c\n");
-    const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "dll", "option", "nodefaultlibs", "option", "start='_one@4'", "name", "Beside1.dll", "file", "t.obj",
+    const auto linked = build::period_link::link({"option", "quiet", "format", "windows", "nt", "dll", "option", "nodefaultlibs", "option", "start='_one@4'", "name", "Beside1.dll", "file", "t.obj",
                                               "export", "Three.21='_three@12'", "export", "One.22='_one@4'"}, state.path());
     CB_CHECK_EQ(linked.out + linked.err, "");
     LaneKit kit(config);

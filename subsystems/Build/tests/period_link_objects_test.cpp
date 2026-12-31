@@ -1,7 +1,7 @@
 // The linker and what is seldom in the objects of Open Watcom's compiler: COMDATs whose segment the linker is to choose
 // (Microsoft's C++ compiler and ours write the inline functions of the medium and large models so), and segments of a
 // part of an object. The objects are written here, record by record.
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -22,7 +22,7 @@ namespace {
 namespace stdfs = std::filesystem;
 
 stdfs::path fresh(const std::string& name) {
-    const stdfs::path folder = testing::work_path("x86link-comdat-test") / name;
+    const stdfs::path folder = testing::work_path("period-link-comdat-test") / name;
     std::error_code ec;
     stdfs::remove_all(folder, ec);
     stdfs::create_directories(folder);
@@ -132,7 +132,7 @@ Linked link_dos(const stdfs::path& folder, const std::vector<Bytes>& objects, co
         arguments.insert(arguments.end(), {"file", name});
     }
     Linked made;
-    const x86link::Run run = x86link::link(arguments, folder, {});
+    const period_link::Run run = period_link::link(arguments, folder, {});
     made.exit_code = run.exit_code;
     if (run.exit_code != 0) std::cout << run.out << run.err;
     std::error_code ec;
@@ -162,8 +162,8 @@ bool holds(const Bytes& image, std::pair<std::size_t, std::size_t> place, std::s
     return true;
 }
 
-CB_TEST("build.x86link.functions_without_a_segment_share_one_of_the_linkers", [] {
-    if (!x86link::available()) return;
+CB_TEST("build.period_link.functions_without_a_segment_share_one_of_the_linkers", [] {
+    if (!period_link::available()) return;
     const stdfs::path folder = fresh("shared");
     const Linked made = link_dos(
         folder,
@@ -185,8 +185,8 @@ CB_TEST("build.x86link.functions_without_a_segment_share_one_of_the_linkers", []
 });
 
 // The third fits at first and no more when its next record comes: it moves to a segment of its own.
-CB_TEST("build.x86link.functions_without_a_segment_get_another_one_after_64_kb", [] {
-    if (!x86link::available()) return;
+CB_TEST("build.period_link.functions_without_a_segment_get_another_one_after_64_kb", [] {
+    if (!period_link::available()) return;
     const stdfs::path folder = fresh("64k");
     const Linked made = link_dos(
         folder, {object_of("ONE_TEXT", {"first", "second", "third", "fourth"}, true,
@@ -212,8 +212,8 @@ CB_TEST("build.x86link.functions_without_a_segment_get_another_one_after_64_kb",
     CB_CHECK_EQ(third.second, std::size_t{0});
 });
 
-CB_TEST("build.x86link.data_without_a_segment_is_far_data", [] {
-    if (!x86link::available()) return;
+CB_TEST("build.period_link.data_without_a_segment_is_far_data", [] {
+    if (!period_link::available()) return;
     const stdfs::path folder = fresh("data");
     const Linked made = link_dos(folder, {object_of("ONE_TEXT", {"code", "data"}, true,
                                                     {{"code", far_code, {4}, 0x11}, {"data", far_data, {6}, 0x22}})});
@@ -226,8 +226,8 @@ CB_TEST("build.x86link.data_without_a_segment_is_far_data", [] {
 });
 
 // (as Microsoft C writes `static` functions with /Gy)
-CB_TEST("build.x86link.a_static_function_of_its_own_is_the_objects", [] {
-    if (!x86link::available()) return;
+CB_TEST("build.period_link.a_static_function_of_its_own_is_the_objects", [] {
+    if (!period_link::available()) return;
     const stdfs::path folder = fresh("static");
     const Linked made = link_dos(
         folder, {object_of("ONE_TEXT", {"own"}, true, {{"own", far_code, {4}, 0x11, true}}),
@@ -241,8 +241,8 @@ CB_TEST("build.x86link.a_static_function_of_its_own_is_the_objects", [] {
 });
 
 // LINK 5.60 looks at names alone: what an object names stays, whether or not what names it does.
-CB_TEST("build.x86link.a_function_that_no_object_names_is_left_out", [] {
-    if (!x86link::available()) return;
+CB_TEST("build.period_link.a_function_that_no_object_names_is_left_out", [] {
+    if (!period_link::available()) return;
     const stdfs::path folder = fresh("named");
     const std::vector<Bytes> objects = {
         object_of("ONE_TEXT", {"used"}, true, {{"used", far_code, {4}, 0x11, false, 1}, {"alone", far_code, {4}, 0x22, false, 1}, {"alone", far_code, {4}, 0x33, true, 1}}),
@@ -257,8 +257,8 @@ CB_TEST("build.x86link.a_function_that_no_object_names_is_left_out", [] {
 
 // Microsoft's compiler writes the two halves of a far address with a fixup each, both with the displacement of what is
 // addressed: the segment is that of the target all the same.
-CB_TEST("build.x86link.the_segment_of_a_part_of_an_object_is_the_objects", [] {
-    if (!x86link::available()) return;
+CB_TEST("build.period_link.the_segment_of_a_part_of_an_object_is_the_objects", [] {
+    if (!period_link::available()) return;
     Bytes object, header, names, start = {0, 1};
     append_name(header, "one");
     append_record(object, 0x80, header);
@@ -298,7 +298,7 @@ Refused link_piece(const stdfs::path& folder, const std::string& format, const B
     if (format == "windows") arguments.push_back("nt");
     arguments.insert(arguments.end(), {"option", "quiet,start=start", "name", "t.exe", "file", "main.obj",
                                        is_library ? "library" : "file", name});
-    const x86link::Run run = x86link::link(arguments, folder, {});
+    const period_link::Run run = period_link::link(arguments, folder, {});
     return {run.exit_code, run.out + run.err};
 }
 
@@ -318,8 +318,8 @@ Bytes archive_of(std::uint32_t count, std::string_view names) {
     return out;
 }
 
-CB_TEST("build.x86link.a_file_that_ends_too_early_is_refused", [] {
-    if (!x86link::available()) return;
+CB_TEST("build.period_link.a_file_that_ends_too_early_is_refused", [] {
+    if (!period_link::available()) return;
     const stdfs::path folder = fresh("cut");
     const Bytes whole = object_of("CUT_TEXT", {"one"}, false, {{"one", far_code, {5}, 0x22}});
     for (std::size_t length = 1; length < whole.size(); ++length)
@@ -331,8 +331,8 @@ CB_TEST("build.x86link.a_file_that_ends_too_early_is_refused", [] {
     CB_CHECK_EQ(link_piece(folder, "dos", whole, whole.size(), false).exit_code, 0);
 });
 
-CB_TEST("build.x86link.an_archive_with_a_wrong_index_is_refused", [] {
-    if (!x86link::available()) return;
+CB_TEST("build.period_link.an_archive_with_a_wrong_index_is_refused", [] {
+    if (!period_link::available()) return;
     const stdfs::path folder = fresh("archive");
     for (const Bytes& archive : {archive_of(0x40000000, "abcd"), archive_of(1, {"\0\0\0\x08name", 8}), archive_of(2, {"\0\0\0\x08name", 9})}) {
         const Refused made = link_piece(folder, "windows", archive, archive.size(), true);
@@ -407,15 +407,15 @@ Bytes object_with_frames(bool has_records) {
 
 // Microsoft's LINK 2.0: the records stand in a program with debugging information, by address and each with where its function is; without it, nothing
 // is there of them.
-CB_TEST("build.x86link.frames_without_ebp_are_told_to_a_debugger", [] {
-    if (!x86link::available()) return;
+CB_TEST("build.period_link.frames_without_ebp_are_told_to_a_debugger", [] {
+    if (!period_link::available()) return;
     const stdfs::path folder = fresh("frames");
     const auto program = [&](bool has_records, bool debug) {
         fs::write_file(folder / "a.obj", object_with_frames(has_records));
         std::vector<std::string> arguments;
         if (debug) arguments = {"debug", "codeview", "all"};
         arguments.insert(arguments.end(), {"format", "windows", "nt", "option", "quiet,nodefaultlibs,rdata,likelink32,start=start", "name", "t.exe", "file", "a.obj"});
-        const x86link::Run run = x86link::link(arguments, folder, {});
+        const period_link::Run run = period_link::link(arguments, folder, {});
         CB_CHECK_EQ(run.exit_code, 0);
         if (run.exit_code != 0) std::cout << run.out << run.err;
         Bytes made = fs::read_file(folder / "t.exe");

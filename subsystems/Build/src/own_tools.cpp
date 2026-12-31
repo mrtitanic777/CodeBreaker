@@ -13,7 +13,7 @@
 #include "build/c_library.hpp"
 #include "build/library_routines32.hpp"
 #include "build/windows_import_library.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "c_library_link.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
@@ -382,7 +382,7 @@ ToolOutcome link_directives(const std::vector<std::string>& arguments, const std
     std::map<std::string, std::string> variables = environment;
     const std::vector<std::string> words = all_words(arguments, folder);
     if (const std::string start = start_of(words, folder); !start.empty()) given.push_back("option start=" + start);
-    ToolOutcome done = x86link::link(given, folder, variables);
+    ToolOutcome done = period_link::link(given, folder, variables);
     if (done.exit_code == 0) return done;
 
     // (the names of the libraries say how wide the program is)
@@ -440,7 +440,7 @@ ToolOutcome link_directives(const std::vector<std::string>& arguments, const std
         }
         any |= target == Processor::i86 ? windows16(lacking.symbols) : windows32(lacking);
         if (!any) break;
-        done = x86link::link(given, folder, variables);
+        done = period_link::link(given, folder, variables);
     }
     if (c_library.is_used() && std::ranges::none_of(words, [](const std::string& w) { return !w.empty() && std::string_view("quiet").starts_with(text::lower(w)); })) done.out += "CodeBreaker's C library is used\n";
     return done;

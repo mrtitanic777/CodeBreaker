@@ -7,7 +7,7 @@
 
 #include "build/c_library.hpp"
 #include "build/own_tools.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -75,7 +75,7 @@ void install_tools() {
     static std::once_flag once;
     if (!wanted()) return;
     std::call_once(once, [] {
-        x86link::install();
+        period_link::install();
         install_assembler();
     });
 }

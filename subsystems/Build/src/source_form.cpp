@@ -868,7 +868,7 @@ std::string makefile(std::string_view module, const std::vector<Rule>& rules, st
     out += "objects =";
     for (const Rule& r : rules) out += (own_front ? " \\\n    " : " &\n    ") + r.object;
     out += "\n\nm.dll: $(objects) m.lnk\n";
-    // (CodeBreaker's linker, x86link: wlink's directives and those it added for the modules it rebuilds -- a Windows 1 module's
+    // (CodeBreaker's linker: wlink's directives and those it added for the modules it rebuilds -- a Windows 1 module's
     // `option realmode`, `export ... internal`, `option entryoffsets`, `option resalignment` -- that OpenWatcom's own wlink does not know)
     out += own_front ? std::string("    codebreaker link @m.lnk\n") : std::format("    codebreaker link libpath $(%WATCOM)\\{} @m.lnk\n", libpath);
     for (const Rule& r : rules) {
