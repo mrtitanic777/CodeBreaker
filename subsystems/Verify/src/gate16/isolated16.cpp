@@ -318,6 +318,26 @@ static std::size_t dos_low_byte(std::uint16_t ax) {
     }
 }
 
+// Whether the first `length` bytes of `code` can take the address of one of the function's own arguments: `lea` of a place above BP, or BP or SP copied to
+// another register. Every byte is taken for the start of one, so that it is never missed. (DEFRAG's 1:1FC0 hands on a 32-bit count, the low word of which is a
+// place among its arguments on some inputs: what the original and the build had left there was compared, and is no behavior.)
+static bool takes_argument_place(ByteView code, std::size_t length) {
+    const std::size_t end = std::min(length, code.size());
+    for (std::size_t i = 0; i + 1 < end; ++i) {
+        const std::uint8_t op = code[i], modrm = code[i + 1], mod = modrm >> 6, reg = modrm >> 3 & 7, rm = modrm & 7;
+        constexpr std::uint8_t kSp = 4, kBp = 5;
+        if (op == 0x8D && (rm == 6 || rm == 2 || rm == 3)) {   // [bp+d], [bp+si+d], [bp+di+d]
+            if (mod == 0 && rm != 6) return true;
+            if (mod == 1 && i + 2 < code.size() && code[i + 2] < 0x80) return true;
+            if (mod == 2 && i + 3 < code.size() && code[i + 3] < 0x80) return true;
+        }
+        if (mod != 3 || (op != 0x8B && op != 0x89)) continue;
+        const std::uint8_t from = op == 0x8B ? rm : reg, to = op == 0x8B ? reg : rm;
+        if ((from == kBp && to != kSp) || (from == kSp && to != kBp)) return true;
+    }
+    return false;
+}
+
 GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, const Places& places, bool stack_in_data) {
     const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
     if (trace == nullptr || !*trace) throw InternalError("a 16-bit run without its record");
@@ -1249,6 +1269,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     const std::uint32_t stack_from = shared_stack ? std::max(w16::kSharedStackLow, (data_end->segment_end + 15) & ~15u) : 0x8000;
     base_orig.data_place = base_ours.data_place = shared_stack ? w16::DataPlace::Stack : w16::DataPlace::Apart;
     base_orig.interrupts = base_ours.interrupts = true;
+    base_orig.lengths_fit = base_ours.lengths_fit = true;
     for (const auto& [name, at] : s.ours)
         if (name.starts_with("codebreaker_int")) base_ours.interrupt_routines.emplace_back(at.seg, at.off);
 
@@ -1325,6 +1346,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             code.assign(bytes.begin(), bytes.end());
         }
         const Bytes code_bytes = code;
+        base_orig.argument_places = base_ours.argument_places = takes_argument_place(ByteView(code).subspan(std::min<std::size_t>(span.start, code.size())), span.end - span.start);
         lanes::JumpTable jumps(std::move(code), oseg);
         lanes::Win16Target original_target{s.original, oseg, ooff, !far, wide, span};
         lanes::Win16Target ours_target{s.image, bseg, boff, !far, wide, std::nullopt};
@@ -1381,6 +1403,9 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                     if (all ? call.find('>') != std::string::npos : call.ends_with("+0b")) left_last.insert_or_assign(call, left);
                 for (const auto& [call, left] : left_last) v.answers.try_emplace(call, left);
             }
+            if (orig_trace != nullptr)   // (and how long each text was said to be: the room for it is the original's)
+                for (const auto& [call, length] : orig_trace->answered)
+                    if (w16::gives_length(std::string_view(call).substr(0, call.rfind('#')))) v.answers.insert_or_assign(call + "=", length);
             return v;
         };
         const auto original_run = [&](const Vector16& input, const Bytes& dimg, const emulate::Run* ran) -> Original {

@@ -876,6 +876,39 @@ CB_TEST("emulate.windows16.dos3call_returns_with_the_carry_clear", [] {
     CB_CHECK_EQ(after("KERNEL.@1"), 0xFFFF);
 });
 
+// lstrlen answers what the text at its argument can have for a length: the answer asked for where there is room, else how long the text is.
+CB_TEST("emulate.windows16.the_length_of_a_text_fits_where_the_text_is", [] {
+    World w;
+    fs::ScopedTempDir dir("lstrlen");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    const std::uint16_t sentinel = selector(kStackSlot + 1);
+    // enter 10h, 0 / mov word [bp-10h], "ab" / mov byte [bp-0Eh], 0 / push ss / lea ax, [bp-10h] / push ax / lcall sentinel:10h / leave / retf
+    const Bytes code{0xC8, 0x10, 0, 0, 0xC7, 0x46, 0xF0, 'a', 'b', 0xC6, 0x46, 0xF2, 0, 0x16, 0x8D, 0x46, 0xF0, 0x50,
+                     0x9A, 0x10, 0, static_cast<std::uint8_t>(sentinel), static_cast<std::uint8_t>(sentinel >> 8), 0xC9, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+    fs::write_file(copy, bytes);
+    const auto length = [&](const std::map<std::string, std::uint32_t>& answers, bool fit, const char* api = "KERNEL.@90") {
+        ProbeOptions o;
+        o.function = CodePoint{4, 0x13A};
+        o.answers = answers;
+        o.lengths_fit = fit;
+        o.stub = [&](ImportHit& hit, core16::Uc&, HeapContext&) -> StubResult {
+            hit.api = api;
+            return StubResult{0, 0, std::nullopt};
+        };
+        const Trace16 t = w.runner.probe(copy, o);
+        CB_CHECK(t.ending == Ending::Returned);
+        return t.ax;
+    };
+    CB_CHECK_EQ(length({{"KERNEL.@90#0", 0xFFFF}}, false), 0xFFFF);
+    CB_CHECK_EQ(length({{"KERNEL.@90#0", 0xFFFF}}, true), 2);
+    CB_CHECK_EQ(length({{"KERNEL.@90#0", 0x10}}, true), 2);       // (its zero would be the saved BP)
+    CB_CHECK_EQ(length({{"KERNEL.@90#0", 0x0F}}, true), 0x0F);
+    CB_CHECK_EQ(length({{"KERNEL.@90#0", 5}, {"KERNEL.@90#0=", 0x77}}, true), 0x77);
+});
+
 // A number counted up from call to call is no selector when it comes to be the stack's: the word before it is no place to write to.
 CB_TEST("emulate.windows16.a_count_that_comes_to_be_the_stacks_selector_is_a_count", [] {
     World w;

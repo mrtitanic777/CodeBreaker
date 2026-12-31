@@ -1479,6 +1479,7 @@ private:
     // address alone was compared.)
     std::vector<std::pair<std::size_t, std::vector<std::uint16_t>>> own_arguments(std::uint32_t first, std::size_t count) {
         std::vector<std::pair<std::size_t, std::vector<std::uint16_t>>> out;
+        if (!setup_.argument_places) return out;
         const std::uint32_t low = 0xFFF0 - 2 * static_cast<std::uint32_t>(arg_places_.size());
         for (std::size_t k = 0; k < count; ++k) {
             const std::uint32_t w = word_at(uc_, kStackBase + ((first + 2 * k) & 0xFFFF));
@@ -2018,6 +2019,31 @@ std::uint32_t varied_answer(std::string_view name, std::uint32_t nth, std::uint3
     }
 }
 
+bool gives_length(std::string_view api) { return api == "KERNEL.@90" || api == "KERNEL.LSTRLEN"; }
+
+// What lstrlen answers of the text its argument names, where `asked` is to be answered: that, if a text there can be so long, else how long the one there is.
+// (SYSDETMG's 5:83FC has a path of 260 bytes in its frame measured, and writes four places before the end: with FFFFh for an answer it wrote into the registers
+// it had saved, and what those were was each compiler's own.)
+static std::uint32_t fitting_length(const ImportHit& hit, Uc& machine, std::uint32_t asked) {
+    if (hit.args_stack.size() < 2) return 0;
+    const std::uint32_t offset = static_cast<std::uint32_t>(hit.args_stack[0]) & 0xFFFF, selector_of = static_cast<std::uint32_t>(hit.args_stack[1]) & 0xFFFF;
+    if ((selector_of & ~3u) == 0) return 0;   // (no text: 0, as Windows answers)
+    const RegIds& r = regs();
+    std::uint32_t end = 0x10000;
+    if (selector_of == (machine.reg_read(r.ss) & 0xFFFF)) {   // (a local ends below the BP of its function, or below what the stack began with)
+        const std::uint32_t bp = static_cast<std::uint32_t>(machine.reg_read(r.ebp) & 0xFFFF);
+        end = offset < bp ? bp : 0xFFF0;
+    }
+    if (asked <= 0x7FFF && offset + asked < end) return asked;
+    const std::uint64_t base = static_cast<std::uint64_t>(selector_base(machine, selector_of));
+    std::uint32_t length = 0;
+    try {
+        while (offset + length + 1 < end && machine.mem_read(base + offset + length, 1)[0] != 0) ++length;
+    } catch (const UcFault&) {   // (the text runs on to where nothing is mapped)
+    }
+    return length;
+}
+
 Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& options) {
     // The structures a Windows call fills through a far pointer (the model's `fill`), written the same way on every run: byte i is 0x40 + i * 5 mod 0x3B,
     // never zero, so a read of what was not filled shows. Only with CB_FILL=1 (under test).
@@ -2051,6 +2077,10 @@ Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& opt
         if (!res.pop) {
             std::string which = std::format("{}#{}", hit.api, nth);
             if (const auto told = options.answers.find(which); told != options.answers.end()) result = told->second;
+            if (options.lengths_fit && gives_length(hit.api)) {
+                const auto settled = options.answers.find(which + "=");
+                result = settled != options.answers.end() ? settled->second : fitting_length(hit, machine, result.value_or(0));
+            }
             answered.emplace_back(std::move(which), result.value_or(0));
         }
         if (!res.pop && result) {      // not modelled: the result asked for
