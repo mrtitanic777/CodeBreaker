@@ -4,10 +4,12 @@
 #include <atomic>
 #include <iostream>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "build/long_routines16.hpp"
+#include "build/own_compiler.hpp"
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
 #include "core/testing.hpp"
@@ -461,6 +463,21 @@ CB_TEST("compiler_run.the_programs_do_what_microsofts_did", [] {
     for (const std::string& w : done.wrong) std::cout << "  " << w << "\n";
     CB_CHECK(done.wrong.empty());
     CB_CHECK(done.programs >= 100);
+});
+
+// What a compiled object calls and does not hold is found, and with the routines beside it nothing is missing.
+CB_TEST("compiler_run.the_long_routines_an_object_calls_are_found", [] {
+    const cb::fs::ScopedTempDir folder("cblongs");
+    cb::fs::write_text(folder.path() / "a.c", "long times(long a, long b) { return a * b; }\nunsigned long over(unsigned long a, unsigned long b) { return a / b; }\n");
+    const auto made = cb::build::tools::compile_c(cb::build::tools::Bits::Sixteen, {"/c", "/Zl", "/AM", "/G2s", "/Oxs", "a.c"}, folder.path());
+    CB_CHECK_EQ(made.exit_code, 0);
+    if (made.exit_code != 0) return;
+    std::vector<cb::Bytes> objects{cb::fs::read_file(folder.path() / "a.obj")};
+    const std::set<std::string> missing = cb::build::long_routines_missing(objects);
+    CB_CHECK(missing == std::set<std::string>{"__aFlmul", "__aFuldiv"});
+    objects.push_back(cb::build::long_routines_object(missing, "longs_TEXT", "CODE"));
+    CB_CHECK(cb::build::long_routines_missing(objects).empty());
+    CB_CHECK(cb::build::long_routines_missing({}).empty());
 });
 
 // (else the runs in small steps would test the usual way twice)
