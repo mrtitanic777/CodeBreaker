@@ -16,17 +16,22 @@ struct _iobuf {
     char *_ptr;                         /* the next character */
     int _cnt;                           /* so many are there, or have room */
     char *_base;                        /* the buffer */
+#ifdef _M_I86
+    char _flag;
+    char _file;                         /* its number (io.h) */
+#else
     int _flag;
-    int _file;                          /* its number (io.h) */
-    int _charbuf;                       /* the buffer of a stream without one */
+    int _file;
+    int _charbuf;                       /* (these three are Microsoft's; the library here keeps them elsewhere) */
     int _bufsiz;
     char *_tmpfname;
+#endif
 };
 typedef struct _iobuf FILE;
 #endif
 
 #define _NFILE 20
-extern FILE _iob[_NFILE];
+extern FILE _LIB_NEAR _iob[_NFILE];
 #define stdin (&_iob[0])
 #define stdout (&_iob[1])
 #define stderr (&_iob[2])

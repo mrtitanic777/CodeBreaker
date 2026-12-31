@@ -5,4 +5,4 @@
 #pragma function(exp)
 #endif
 
-double __cdecl exp(double x) { return _lib_exp(x); }
+real __cdecl exp(real x) { return _lib_exp(x); }

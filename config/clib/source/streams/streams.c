@@ -1,40 +1,35 @@
-/* _iob _lib_hold _lib_let_go _lib_free_stream _lib_each_stream: all streams there are */
+/* _iob _lib_beside _lib_hold _lib_let_go _lib_free_stream _lib_each_stream: all streams there are */
 #include "streams.h"
 
-FILE _iob[_NFILE] = {
+FILE _LIB_NEAR _iob[_NFILE] = {
     {0, 0, 0, _IOREAD, 0},
     {0, 0, 0, _IOWRT, 1},
     {0, 0, 0, _IOWRT | _IONBF, 2},
-};
-
-struct holder {
-    struct thread *thread;
-    int times;
-    long lock;
 };
 
 /* The streams behind the first twenty. */
 struct more {
     struct more *next;
     FILE streams[_NFILE];
-    struct holder holders[_NFILE];
+    struct beside beside[_NFILE];
 };
-static struct holder holders[_NFILE];
+static struct beside beside[_NFILE], other;
 static struct more *more;
 static long lock;
 
-static struct holder *holder_of(FILE *stream) {
+struct beside *__cdecl _lib_beside(FILE *stream) {
     struct more *m;
-    if (stream >= _iob && stream < _iob + _NFILE) return &holders[stream - _iob];
+    if (stream >= _iob && stream < _iob + _NFILE) return &beside[stream - _iob];
     for (m = more; m != 0; m = m->next)
-        if (stream >= m->streams && stream < m->streams + _NFILE) return &m->holders[stream - m->streams];
-    return 0;                           /* (a text of sscanf, and a stream that the program made up) */
+        if (stream >= m->streams && stream < m->streams + _NFILE) return &m->beside[stream - m->streams];
+    return &other;                           /* (a text of sscanf, and a stream that the program made up) */
 }
 
+#ifdef _SYS_HAS_THREADS
 void __cdecl _lib_hold(FILE *stream) {
-    struct holder *holder = holder_of(stream);
+    struct beside *holder = _lib_beside(stream);
     struct thread *me = _sys_thread();
-    if (holder == 0) return;
+    if (holder == &other) return;
     if (holder->thread != me) {
         _sys_lock(&holder->lock);
         holder->thread = me;
@@ -43,11 +38,15 @@ void __cdecl _lib_hold(FILE *stream) {
 }
 
 void __cdecl _lib_let_go(FILE *stream) {
-    struct holder *holder = holder_of(stream);
-    if (holder == 0 || --holder->times != 0) return;
+    struct beside *holder = _lib_beside(stream);
+    if (holder == &other || --holder->times != 0) return;
     holder->thread = 0;
     _sys_unlock(&holder->lock);
 }
+#else                                   /* (nobody else is there) */
+void __cdecl _lib_hold(FILE *stream) { (void)stream; }
+void __cdecl _lib_let_go(FILE *stream) { (void)stream; }
+#endif
 
 /* The stream after this one, the first for null; null after the last. */
 static FILE *after(FILE *stream) {
@@ -89,7 +88,8 @@ FILE *__cdecl _lib_free_stream(void) {
         stream->_cnt = 0;
         stream->_flag = _IORW;          /* (taken; whoever asked says what it is) */
         stream->_file = -1;
-        stream->_tmpfname = 0;
+        _lib_beside(stream)->temporary = 0;
+        _lib_beside(stream)->commits = 0;
     }
     _sys_unlock(&lock);
     return stream;

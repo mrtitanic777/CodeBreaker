@@ -9,7 +9,7 @@ int __cdecl _fcloseall(void) { return _lib_each_stream(_lib_close, &_iob[3]); }
 
 static int count;
 static int __cdecl close_and_count(FILE *stream) {
-    if (stream->_tmpfname != 0) {
+    if (_lib_beside(stream)->temporary != 0) {
         _lib_close(stream);
         ++count;
     }
@@ -27,6 +27,4 @@ static void at_end(void) {
     _lib_flush_written();
     _rmtmp();
 }
-#pragma data_seg(".CRT$XPX")
-static function ends = at_end;
-#pragma data_seg()
+function _lib_end_streams = at_end;

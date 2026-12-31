@@ -5,4 +5,4 @@
 #pragma function(cosh)
 #endif
 
-double __cdecl cosh(double x) { return _lib_cosh(x); }
+real __cdecl cosh(real x) { return _lib_cosh(x); }

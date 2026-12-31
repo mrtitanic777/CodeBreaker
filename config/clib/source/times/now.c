@@ -4,10 +4,10 @@
 #include "times.h"
 
 time_t __cdecl _lib_now(int *thousandths, int *is_summer) {
-    struct sys_time now;
-    struct sys_zone zone;
-    struct moment moment;
-    struct tm t;
+    ADDRESSED struct sys_time now;
+    LARGE struct sys_zone zone;
+    ADDRESSED struct moment moment;
+    ADDRESSED struct tm t;
     time_t when;
     _sys_now(&now);
     if (thousandths != 0) *thousandths = now.thousandth;
@@ -32,7 +32,7 @@ time_t __cdecl _lib_now(int *thousandths, int *is_summer) {
 }
 
 void __cdecl _ftime(struct _timeb *to) {
-    int thousandths, is_summer;
+    ADDRESSED int thousandths, is_summer;
     to->time = _lib_now(&thousandths, &is_summer);
     to->millitm = (unsigned short)thousandths;
     to->timezone = (short)(_timezone / 60);
@@ -52,13 +52,13 @@ static char *three(char *to, int a, char between, int b, int c) {
 }
 
 char *__cdecl _strdate(char *to) {
-    struct sys_time now;
+    ADDRESSED struct sys_time now;
     _sys_now(&now);
     return three(to, now.month, '/', now.day, now.year % 100);
 }
 
 char *__cdecl _strtime(char *to) {
-    struct sys_time now;
+    ADDRESSED struct sys_time now;
     _sys_now(&now);
     return three(to, now.hour, ':', now.minute, now.second);
 }

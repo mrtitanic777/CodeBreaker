@@ -7,7 +7,9 @@ size_t __cdecl wcstombs(char *to, const wchar_t *text, size_t count) {
     size_t n = 0;
     for (; (to == 0 || n < count) && text[n] != 0; ++n) {
         if (text[n] > 255) {
+#ifdef EILSEQ
             errno = EILSEQ;
+#endif
             return (size_t)-1;
         }
         if (to != 0) to[n] = (char)text[n];

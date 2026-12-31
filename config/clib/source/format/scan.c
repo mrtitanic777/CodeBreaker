@@ -89,15 +89,18 @@ static int scan_whole(struct source *s, unsigned base, struct whole *w) {
     return any;
 }
 
-#define MOST_DIGITS 350
 #define MOST_EXPONENT 100000000L
-/* A number with a point; 0: there is none. The first digits that are not 0 are kept, as a whole number, and `power` says by which power of ten; of all
+/* A number with a point, which goes where `more` says, if it is not null; 0: there is none. The first digits that are not 0 are kept, as a whole number, and `power` says by which power of ten; of all
    others it only counts whether one is not 0. */
-static int scan_double(struct source *s, double *value) {
-    char text[1 + MOST_DIGITS + 1 + 12 + 1];                    /* sign, digits, one for the others, exponent */
-    const char *end;
+static int scan_double(struct source *s, char size, char distance, va_list *more) {
+#ifdef _LIB_16
+    char *const text = _lib_scan_room;
+#else
+    char text[SCAN_ROOM];
+#endif
     long power = 0, exponent = 0;
-    int c = next_of_value(s), n = 0, digits = 0, any = 0, behind_point = 0, has_more = 0, is_negative = 0, range, i;
+    int c = next_of_value(s), n = 0, digits = 0, any = 0, behind_point = 0, has_more = 0, is_negative = 0, i;
+    if (_lib_scan_double == 0) _amsg_exit(2);
     if (c == '-' || c == '+') {
         if (c == '-') text[n++] = '-';
         c = next_of_value(s);
@@ -109,7 +112,7 @@ static int scan_double(struct source *s, double *value) {
         }
         if (!_isctype(c, _DIGIT)) break;
         any = 1;
-        if (digits == MOST_DIGITS) {
+        if (digits == SCAN_DIGITS) {
             has_more |= c != '0';
             power += !behind_point;
         } else {
@@ -131,7 +134,6 @@ static int scan_double(struct source *s, double *value) {
     }
     back(s, c);
     if (!any) return 0;
-    if (_lib_scan_double == 0) _amsg_exit(2);
     if (digits == 0) text[n++] = '0';
     if (has_more) {
         text[n++] = '1';
@@ -145,7 +147,7 @@ static int scan_double(struct source *s, double *value) {
     }
     for (i = 10; i-- > 0; power /= 10) text[n + i] = (char)('0' + power % 10);
     text[n + 10] = 0;
-    *value = (*_lib_scan_double)(text, &end, &range);
+    (*_lib_scan_double)(text, size, more == 0 ? 0 : _lib_pointer(more, distance));
     return 1;
 }
 
@@ -177,14 +179,19 @@ static const char *read_set(const char *format, unsigned char set[32]) {
     return format;
 }
 
-static int scan(struct source *s, const char *format, va_list more) {
+#ifdef _LIB_16
+#define IS_FAR(size, distance) (DISTANCE_BY_SIZE(size, distance) == 'F' || sizeof(void *) == 4)
+#endif
+
+static int scan(struct source *s, const char *format, va_list arguments) {
     int stored = 0, c, any = 0;         /* any: a value was there, stored or not */
+    ADDRESSED va_list more;
+    more = arguments;
     for (; *format != 0; ++format) {
         int is_stored = 1, width = -1, is_wide, i;
-        char size = 0;
-        unsigned char set[32];
-        struct whole w;
-        double value;
+        char size = 0, distance = 0;
+        ADDRESSED unsigned char set[32];
+        ADDRESSED struct whole w;
         if (is_space((unsigned char)*format)) {
             back(s, behind_blanks(s));
             continue;
@@ -208,14 +215,15 @@ static int scan(struct source *s, const char *format, va_list more) {
             else if (*format == 'I' && format[1] == '6' && format[2] == '4') {
                 size = '6';
                 format += 2;
-            } else if (*format != 'N' && *format != 'F') break;
+            } else if (*format == 'N' || *format == 'F') distance = *format;
+            else break;
         }
         if (*format == 0) break;
         if (*format == 'n') {
             if (is_stored) {
-                if (size == 'h') *va_arg(more, short *) = (short)s->read;
-                else if (size == 'l') *va_arg(more, long *) = s->read;
-                else *va_arg(more, int *) = s->read;
+                if (size == 'h') *(short _LIB_FAR *)_lib_pointer(&more, distance) = (short)s->read;
+                else if (size == 'l') *(long _LIB_FAR *)_lib_pointer(&more, distance) = s->read;
+                else *(int _LIB_FAR *)_lib_pointer(&more, distance) = s->read;
             }
             continue;
         }
@@ -226,25 +234,40 @@ static int scan(struct source *s, const char *format, va_list more) {
         switch (*format) {
         case 'd': case 'u': case 'i': case 'o': case 'x': case 'X': case 'p':
             if (!scan_whole(s, *format == 'i' ? 0 : *format == 'o' ? 8 : *format == 'd' || *format == 'u' ? 10 : 16, &w)) return stored;
+#ifdef _LIB_16
+            if (*format == 'p' && IS_FAR(size, distance)) {     /* 1234:ABCD */
+                const unsigned segment = (unsigned)w.low;
+                c = next(s);
+                if (c != ':') {
+                    back(s, c);
+                    return stored;
+                }
+                s->left = 4;
+                if (!scan_whole(s, 16, &w)) return stored;
+                w.low = (unsigned long)segment << 16 | (unsigned)w.low;
+            }
+#endif
             if (is_stored) {
-                if (size == '6') *va_arg(more, struct whole *) = w;
-                else if (*format == 'p') *va_arg(more, void **) = (void *)w.low;
-                else if (size == 'l') *va_arg(more, unsigned long *) = w.low;
-                else if (size == 'h') *va_arg(more, unsigned short *) = (unsigned short)w.low;
-                else *va_arg(more, unsigned *) = (unsigned)w.low;
+                if (size == '6') *(struct whole _LIB_FAR *)_lib_pointer(&more, distance) = w;
+                else if (*format == 'p') {
+#ifdef _LIB_16
+                    if (IS_FAR(size, distance)) *(unsigned long _LIB_FAR *)_lib_pointer(&more, 0) = w.low;
+                    else *(unsigned _LIB_FAR *)_lib_pointer(&more, 0) = (unsigned)w.low;
+#else
+                    *va_arg(more, void **) = (void *)w.low;
+#endif
+                }
+                else if (size == 'l') *(unsigned long _LIB_FAR *)_lib_pointer(&more, distance) = w.low;
+                else if (size == 'h') *(unsigned short _LIB_FAR *)_lib_pointer(&more, distance) = (unsigned short)w.low;
+                else *(unsigned _LIB_FAR *)_lib_pointer(&more, distance) = (unsigned)w.low;
             }
             break;
         case 'e': case 'E': case 'f': case 'g': case 'G':
-            if (!scan_double(s, &value)) return stored;
-            if (is_stored) {
-                if (size == 'l') *va_arg(more, double *) = value;
-                else if (size == 'L') *va_arg(more, long double *) = value;
-                else *va_arg(more, float *) = (float)value;
-            }
+            if (!scan_double(s, size, distance, is_stored ? &more : 0)) return stored;
             break;
         case 'c': case 'C': case 's': case 'S': case '[': {
-            char *to = 0;
-            is_wide = (*format == 'C' || *format == 'S') ? size != 'h' : size == 'l';
+            char _LIB_FAR *to = 0;
+            is_wide = (*format == 'C' || *format == 'S') ? size != 'h' : MAY_BE_WIDE && size == 'l';
             if (*format == '[') {
                 format = read_set(format + 1, set);
                 if (*format == 0) return stored;
@@ -256,18 +279,18 @@ static int scan(struct source *s, const char *format, va_list more) {
                 for (i = 0; i < 32; ++i) set[i] = 0xff;
                 if (width < 0) s->left = 1;
             }
-            if (is_stored) to = va_arg(more, char *);
+            if (is_stored) to = _lib_pointer(&more, DISTANCE_BY_SIZE(size, distance));
             for (i = 0;; ++i) {
                 c = next_of_value(s);
                 if (c == EOF || !(set[c >> 3] & 1 << (c & 7))) break;
                 if (!is_stored) continue;
-                if (is_wide) ((wchar_t *)to)[i] = (wchar_t)c;
+                if (is_wide) ((wchar_t _LIB_FAR *)to)[i] = (wchar_t)c;
                 else to[i] = (char)c;
             }
             back(s, c);
             if (i == 0) return stored;
             if (is_stored && (*format | 0x20) != 'c') {
-                if (is_wide) ((wchar_t *)to)[i] = 0;
+                if (is_wide) ((wchar_t _LIB_FAR *)to)[i] = 0;
                 else to[i] = 0;
             }
             break;
@@ -282,7 +305,7 @@ static int scan(struct source *s, const char *format, va_list more) {
 }
 
 int __cdecl _lib_scan(FILE *stream, const char *format, va_list more) {
-    struct source s;
+    ADDRESSED struct source s;
     int stored;
     s.stream = stream;
     s.read = 0;
@@ -295,7 +318,7 @@ int __cdecl _lib_scan(FILE *stream, const char *format, va_list more) {
 
 /* (the text is a stream that has all it will ever have) */
 int __cdecl _lib_scan_text(const char *text, const char *format, va_list more) {
-    FILE stream;
+    ADDRESSED FILE stream;
     memset(&stream, 0, sizeof(stream));
     stream._ptr = stream._base = (char *)text;
     stream._cnt = (int)strlen(text);

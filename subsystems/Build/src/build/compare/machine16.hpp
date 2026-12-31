@@ -6,12 +6,15 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "build/compare/program_run16.hpp"
 #include "core/bytes.hpp"
 #include "core/unicorn_api.hpp"
 
@@ -35,10 +38,13 @@ class Machine16 {
 public:
     enum Register : std::uint8_t { AX, BX, CX, DX, SI, DI, BP, SP, CS, DS, ES, SS, IP, Flags };
 
-    Machine16(std::filesystem::path folder, std::size_t most);
+    Machine16(std::filesystem::path folder, std::size_t most, Coprocessor coprocessor);
+    const bool has_coprocessor;
 
     std::uint16_t get(Register r) const;
     void set(Register r, std::uint16_t v);
+    std::uint16_t coprocessor_control() const;
+    void set_coprocessor_control(std::uint16_t v);
     std::uint8_t byte(std::uint32_t at) const;
     std::uint16_t word(std::uint32_t at) const;
     void set_byte(std::uint32_t at, std::uint8_t v);
@@ -97,7 +103,10 @@ private:
     std::optional<unsigned> stopped_by_;                  // the interrupt that stopped the processor
     bool returned_ = false;
     std::map<std::uint16_t, std::uint32_t> taken_;        // memory: first paragraph, number
-    std::map<std::uint16_t, File> files_;
+    std::map<std::uint16_t, std::shared_ptr<File>> files_;     // (two numbers may be one file)
+    std::set<std::filesystem::path> kept_;                // files that are only to be read
+    std::map<std::filesystem::path, std::pair<std::uint16_t, std::uint16_t>> times_;      // the time and date that the program gave a file
+    std::string folder_now_;                              // below `folder`, with /
     Far transfer_;                                        // the area of FindFirst
     std::vector<std::filesystem::path> found_;
     std::uint16_t prefix_ = 0;

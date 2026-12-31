@@ -5,4 +5,4 @@
 #pragma function(sinh)
 #endif
 
-double __cdecl sinh(double x) { return _lib_sinh(x); }
+real __cdecl sinh(real x) { return _lib_sinh(x); }

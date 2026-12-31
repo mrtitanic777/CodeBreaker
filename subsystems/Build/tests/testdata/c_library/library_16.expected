@@ -1,0 +1,11 @@
+box library: start 1 1 4096 [(null)]
+box program: 42  2.00 text 123456789 6.666667e-001|1 2 3 4 5 6 7 8 9 10 11 12 |125.0000 1.4142 8.0000 rest|a line 5
+another
+21 4142|0 2||here none
+box program: 42 -1.00 text 123456789 -3.333333e-001|1 2 3 4 5 6 7 8 9 10 11 12 |125.0000 0.0000 -1.0000 rest|a line 5
+another
+21 4142|0 2||here none
+box program: xxxxxxxxxxxxxxxxxxx
+box program: 17 31 2.75 word 1971-01-01 00:00:00 Friday
+box library: end 0
+box library: at the end

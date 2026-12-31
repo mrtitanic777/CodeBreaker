@@ -160,6 +160,32 @@ CB_TEST("c_library.each_source_names_what_it_gives", [] {
         if (name != "_main" && name.find('@') == std::string::npos) CB_CHECK_EQ(name, "given");
 });
 
+// The same in 16 bits, for DOS and for Windows: near and far code and data.
+CB_TEST("c_library.each_source_names_what_it_gives_in_16_bits", [] {
+    if (!own_tools::available()) return;
+    for (const c_library::System system : {c_library::System::Dos, c_library::System::Windows16, c_library::System::Windows16Library}) {
+        std::set<std::string> all, files, symbols;
+        for (const c_library::Source& source : c_library::sources(system)) {
+            CB_CHECK(!source.gives.empty());
+            if (!files.insert(std::filesystem::path(source.name).filename().string()).second) CB_CHECK_EQ(source.name, "of another name");
+            for (const std::string& name : source.gives) {
+                if (!all.insert(name).second) CB_CHECK_EQ(source.name, "gives " + name + " a second time");
+                symbols.insert(name.starts_with('@') ? name.substr(1) : "_" + name);
+            }
+        }
+        for (const char model : {'S', 'L'}) {
+            std::vector<Bytes> objects;
+            for (const c_library::Object& object : c_library::needed({}, symbols, {system, model})) objects.push_back(object.bytes);
+            CB_CHECK(objects.size() >= files.size());
+            // (what is left is the program's main, the two ends of the data that the linker names, and Windows' functions, which are of Pascal's kind: in capital
+            // letters. __fpMath is that of WIN87EM.DLL)
+            for (const std::string& name : c_library::missing(objects))
+                if (name != "_main" && name != "_edata" && name != "_end" && !(c_library::is_windows16(system) && name == "__fpMath") &&
+                    name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos) CB_CHECK_EQ(name, "in the library");
+        }
+    }
+});
+
 // A program may have a function of its own by any name that standard C does not keep for itself, and in practice also in place of a standard one: its own
 // strdup, its own malloc. So such names stand alone in their objects, and nothing else of the library asks for the older names (config/clib/source/library.h).
 CB_TEST("c_library.a_program_may_have_names_of_its_own", [] {

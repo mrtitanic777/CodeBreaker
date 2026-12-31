@@ -6,6 +6,7 @@
    - A name of standard C has a source to itself, which calls no other standard function: what two of them need is a _lib_ function.
    - A name without an underscore that is not in standard C has a source to itself in old_names, which only passes on. No other
      source calls it.
+   - A variable that other sources use has a value, be it 0: one without is in no library's index, and only there to be replaced.
    - Memory that the program will give back with free comes from malloc, all other from _sys_allocate. */
 #ifndef LIBRARY_H
 #define LIBRARY_H
@@ -16,27 +17,45 @@
 
 /* ---- what runs before main and after it
 
-   The linker puts the sections .CRT$X.. in the order of their names; each holds pointers to functions. A part of the
-   library that must be ready before main, or end after it, has its pointer there, so that it takes part only in
-   programs that use it. */
+   A part of the library that must be ready before main, or end after it, gives its variable here a function. So it takes part
+   only in programs that use it; the start knows no more than the names (program/initialize.c). */
 
 typedef void (__cdecl *function)(void);
+extern function _lib_prepare_threads, _lib_prepare_clock, _lib_prepare_files, _lib_prepare_floating, _lib_end_streams, _lib_end_floating;
 
 /* Calls those between the two that are not null, from the first. */
 void __cdecl _initterm(function *from, function *to);
 
-/* All that is to be done before main or WinMain: arguments, environment, the functions in .CRT$XI and .CRT$XC. */
+/* All that is to be done before main or WinMain: arguments, environment, the functions above and those of the program. */
 void __cdecl _lib_begin(void);
+
+/* A large variable of a function that does not call itself. A 16-bit program has 2 KB of stack and no threads: there it is a static one. */
+#ifdef _LIB_16
+#define LARGE static
+#else
+#define LARGE
+#endif
+
+/* A variable whose address another function gets. A DLL of 16-bit Windows is called on the stack of the program, where a near pointer does not lead:
+   there it is a static one, too. So it takes its value from a statement, not where it is made. */
+#if defined(_LIB_DLL) && (defined(_M_I86SM) || defined(_M_I86MM))
+#define ADDRESSED static
+#else
+#define ADDRESSED
+#endif
 
 /* ---- the data of a thread */
 
+#define MESSAGE_SIZE 96
 struct thread {
     int error;                          /* errno */
     unsigned long system_error;         /* _doserrno */
     char *next_word;                    /* strtok */
-    char message[96];                   /* _strerror */
+#ifdef _SYS_HAS_THREADS                 /* (without threads they stand with the functions that need them) */
+    char message[MESSAGE_SIZE];         /* _strerror */
     struct tm calendar;                 /* gmtime, localtime */
     char date[26];                      /* asctime, ctime */
+#endif
     void *handle;                       /* the system's for a thread of _beginthread */
     unsigned long chance;               /* rand: one less than its number, for that begins as 1 */
 };

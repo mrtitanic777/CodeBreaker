@@ -145,15 +145,10 @@ CB_TEST("engine.machine_lanes.the_lane_kit_has_a_registered_machine_like_one_of_
     // the reconstruction path asks this for the lane of a file
     CB_CHECK_EQ(machine_of_file("game.toykit"), "toykit");
     CB_CHECK_EQ(machine_of_file("game.unheard"), "");
-    std::optional<config::Config> config;
-    try {
-        config = cb::testing::config_of_this_tree();
-    } catch (const Error&) {
-        throw cb::testing::Skipped("needs the checkout's configuration");
-    }
+    const config::Config config = cb::testing::config_of_this_tree();
     fs::ScopedTempDir state("cb-machine-lanes");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(*config);
+    LaneKit kit(config);
     const std::shared_ptr<const verify::lanes::Kind> lane = kit.machine_lane("toykit");
     CB_CHECK(lane != nullptr);
     if (!lane) return;

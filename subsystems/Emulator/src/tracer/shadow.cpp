@@ -642,9 +642,9 @@ const Lifted *Shadow::lifted(uc_engine *uc, uint64_t address, uint64_t cs_base, 
         undecoded.insert(key);
         return nullptr;
     }
-    Lifted *l = parse_line(line, window);
-    lifted_memo[key].reset(l);
-    return l;
+    std::unique_ptr<Lifted> l(parse_line(line, window));
+    // (another thread may have lifted the same instruction meanwhile and be reading its copy: the one that is there stays)
+    return lifted_memo.try_emplace(std::move(key), std::move(l)).first->second.get();
 }
 
 static int64_t sx_small(const U128 &v, int64_t size) {     // shadow._sx of a p-code offset

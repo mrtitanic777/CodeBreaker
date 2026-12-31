@@ -38,22 +38,15 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
-std::optional<config::Config> kit_main_config() {
-    try {
-        return cb::testing::config_of_this_tree();
-    } catch (const Error&) {
-        return std::nullopt;
-    }
-}
+config::Config kit_main_config() { return cb::testing::config_of_this_tree(); }
 
 }  // namespace
 
 CB_TEST("engine.lane_kit.the_kit_is_made_of_the_settings_and_says_which_lanes_it_has", [] {
-    const std::optional<config::Config> config = kit_main_config();
-    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    const config::Config config = kit_main_config();
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(*config);
+    LaneKit kit(config);
     verify::reconstruct::Kinds kinds;
     kit.add_lanes(kinds);
     const std::vector<std::string> names = kinds.names();
@@ -80,11 +73,10 @@ CB_TEST("engine.lane_kit.the_worker_kinds_are_registered_and_no_launcher_means_t
     CB_CHECK(kinds.find("lane-judge") != nullptr);
     CB_CHECK(kinds.find("lane-build") != nullptr);
     CB_CHECK(kinds.find("nonesuch") == nullptr);
-    const std::optional<config::Config> config = kit_main_config();
-    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    const config::Config config = kit_main_config();
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(*config);
+    LaneKit kit(config);
     const std::vector<std::string> names{"a", "b", "c", "d", "e", "f", "g", "h"};
     const stdfs::path module = "m.dll";
     if (!kit.win32_lane()) throw cb::testing::Skipped("needs the tools of the win32 lane");
@@ -104,12 +96,11 @@ namespace {
 
 // The functions of `module`, every `step`th of them, get the verdict from a build handed over that they get where it was made.
 void kit_check_handed_over(std::string_view lane, const stdfs::path& module, std::size_t least, std::size_t step) {
-    const std::optional<config::Config> config = kit_main_config();
-    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    const config::Config config = kit_main_config();
     if (!stdfs::exists(module)) throw cb::testing::Skipped("needs " + fs::to_text(module));
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit maker(*config), judge(*config);
+    LaneKit maker(config), judge(config);
     const auto makes = maker.lane_named(lane), judges = judge.lane_named(lane);
     if (!makes || !judges) throw cb::testing::Skipped("needs the lane's tools");
     const auto prepared = makes->prepare(module, state.path() / "work");
@@ -156,16 +147,11 @@ CB_TEST("engine.lane_kit.a_console_program_handed_over_is_judged_as_where_it_was
 });
 
 CB_TEST("engine.lane_kit.an_import_by_name_has_the_size_its_module_says", [] {
-    const std::optional<config::Config> config = kit_main_config();
-    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    const config::Config config = kit_main_config();
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(*config);
-    try {
-        (void)kit.corpus().resolve("verx.dll");
-    } catch (const Error&) {
-        throw cb::testing::Skipped("needs the corpus");
-    }
+    if (const std::optional<stdfs::path> corpus = config.path("corpus"); !corpus || !stdfs::is_directory(*corpus)) throw cb::testing::Skipped("needs the corpus");
+    LaneKit kit(config);
     ArgumentSizes sizes(kit.corpus(), kit.knowledge());
     // SUWIN imports these by name: (name, handle) and (name, handle, size, buffer)
     CB_CHECK_EQ(sizes.win16_bytes("VERX.GETFILEVERSIONINFOSIZE").value_or(99), 8u);
@@ -175,8 +161,7 @@ CB_TEST("engine.lane_kit.an_import_by_name_has_the_size_its_module_says", [] {
 
 // A module the corpus has not got, by its folder: the size of an export by name and by number, read from its code.
 CB_TEST("engine.lane_kit.an_import_has_the_size_the_module_beside_says", [] {
-    const std::optional<config::Config> config = kit_main_config();
-    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
+    const config::Config config = kit_main_config();
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     fs::write_text(state.path() / "t.c", "int __stdcall three(int a, int b, int c) { return a * b + c; }\nint __stdcall one(int a) { return a + 1; }\n");
@@ -185,7 +170,7 @@ CB_TEST("engine.lane_kit.an_import_has_the_size_the_module_beside_says", [] {
     const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "dll", "option", "nodefaultlibs", "option", "start='_one@4'", "name", "Beside1.dll", "file", "t.obj",
                                               "export", "Three.21='_three@12'", "export", "One.22='_one@4'"}, state.path());
     CB_CHECK_EQ(linked.out + linked.err, "");
-    LaneKit kit(*config);
+    LaneKit kit(config);
     ArgumentSizes sizes(kit.corpus(), kit.knowledge());
     CB_CHECK_EQ(sizes.argc_in(state.path(), "BESIDE1.dll", "Three").value_or(99), 3);
     CB_CHECK_EQ(sizes.argc_in(state.path(), "beside1", "#22").value_or(99), 1);

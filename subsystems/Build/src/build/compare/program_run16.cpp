@@ -40,9 +40,14 @@ bool fits(std::string_view name, std::string_view pattern) {
 
 }  // namespace
 
-Machine16::Machine16(std::filesystem::path in, std::size_t most) : folder(std::move(in)), handle_(UC_ARCH_X86, UC_MODE_16), left_(most) {
+Machine16::Machine16(std::filesystem::path in, std::size_t most, Coprocessor coprocessor) : has_coprocessor(coprocessor == Coprocessor::Present), folder(std::move(in)), handle_(UC_ARCH_X86, UC_MODE_16), left_(most) {
     const auto& uc = unicorn::api();
     unicorn::check(uc.uc_mem_map(handle_.get(), 0, 0x110000, UC_PROT_ALL), "uc_mem_map");
+    if (!has_coprocessor) {
+        std::uint64_t cr0 = 0x14;                                                // (EM: its instructions are interrupt 7)
+        unicorn::check(uc.uc_reg_write(handle_.get(), UC_X86_REG_CR0, &cr0), "uc_reg_write");
+    }
+    if (has_coprocessor) set_coprocessor_control(0x37F);                         // (as after FNINIT)
     uc_hook hook = 0;
     // (a C function for the library: it only notes which interrupt it was, and what is done happens outside)
     const auto noted = +[](uc_engine* engine, std::uint32_t number, void* self) {
@@ -61,7 +66,7 @@ Machine16::Machine16(std::filesystem::path in, std::size_t most) : folder(std::m
         gates[i + 1] = kGateInterrupt;
     }
     write(kGates * 16u, gates);
-    for (std::uint16_t i = 0; i < 5; ++i) files_[i].is_screen = true;
+    for (std::uint16_t i = 0; i < 5; ++i) files_[i] = std::make_shared<File>(File{.is_screen = true});
 }
 
 std::uint16_t Machine16::get(Register r) const {
@@ -72,6 +77,15 @@ std::uint16_t Machine16::get(Register r) const {
 void Machine16::set(Register r, std::uint16_t v) {
     const std::uint64_t wide = v;
     unicorn::check(unicorn::api().uc_reg_write(handle_.get(), unicorn_register(r), &wide), "uc_reg_write");
+}
+std::uint16_t Machine16::coprocessor_control() const {
+    std::uint64_t v = 0;
+    unicorn::check(unicorn::api().uc_reg_read(handle_.get(), UC_X86_REG_FPCW, &v), "uc_reg_read");
+    return static_cast<std::uint16_t>(v);
+}
+void Machine16::set_coprocessor_control(std::uint16_t v) {
+    const std::uint64_t wide = v;
+    unicorn::check(unicorn::api().uc_reg_write(handle_.get(), UC_X86_REG_FPCW, &wide), "uc_reg_write");
 }
 std::uint8_t Machine16::byte(std::uint32_t at) const {
     std::uint8_t v = 0;
@@ -210,7 +224,8 @@ void Machine16::interrupt(unsigned number) {
     case 0x00: throw ProgramFault(std::format("a division by zero at {:04x}:{:04x}", get(CS), get(IP)));
     case 0x06: throw ProgramFault(std::format("no instruction at {:04x}:{:04x}", get(CS), get(IP)));
     case 0x10: if (get(AX) >> 8 == 0x0F) set(AX, 0x5003), set(BX, 0); return;
-    case 0x11: set(AX, 0x0022); return;                                          // (a coprocessor and a screen)
+    case 0x07: throw ProgramFault(std::format("a floating instruction without a coprocessor at {:04x}:{:04x}", get(CS), get(IP)));
+    case 0x11: set(AX, has_coprocessor ? 0x0022 : 0x0020); return;               // (a coprocessor and a screen)
     case 0x12: set(AX, 640); return;
     case 0x16: set(AX, 0); return;
     case 0x1A:
@@ -236,11 +251,25 @@ void Machine16::refused(std::uint16_t error) {
     set(Flags, static_cast<std::uint16_t>(get(Flags) | kCarry));
 }
 
+// (a name that no file can have, such as one with a *, is not there)
+static bool is_folder(const std::filesystem::path& path) {
+    std::error_code ec;
+    return std::filesystem::is_directory(path, ec);
+}
+static bool is_file(const std::filesystem::path& path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path, ec);
+}
+static bool is_there(const std::filesystem::path& path) { return is_folder(path) || is_file(path); }
+
 std::filesystem::path Machine16::path_of(std::string_view name) const {
     if (name.size() > 1 && name[1] == ':') name.remove_prefix(2);
-    std::string s;
+    std::string s = name.starts_with('\\') || name.starts_with('/') ? "" : folder_now_ + "/";
     for (const char c : name) s += c == '\\' ? '/' : c;
+    s = std::filesystem::path("/" + s).lexically_normal().generic_string();      // (.. of the drive's own folder is that folder)
     while (s.starts_with('/')) s.erase(0, 1);
+    while (s.ends_with('/')) s.pop_back();
+    if (s.empty()) return folder;
     // (names are of no case in DOS)
     const std::filesystem::path wanted(s), parent = folder / wanted.parent_path();
     std::error_code ec;
@@ -250,9 +279,10 @@ std::filesystem::path Machine16::path_of(std::string_view name) const {
 }
 
 std::uint16_t Machine16::open(const std::filesystem::path& path, bool make_new) {
-    std::uint16_t n = 5;
+    std::uint16_t n = 0;
     while (files_.contains(n)) ++n;
-    File& f = files_[n];
+    files_[n] = std::make_shared<File>();
+    File& f = *files_[n];
     f.path = path;
     f.changed = make_new;
     if (!make_new) f.bytes = fs::read_file(path);
@@ -263,9 +293,12 @@ void Machine16::close(File& file) const {
     file.changed = false;
 }
 void Machine16::end(int exit_code) {
-    for (auto& [n, f] : files_) close(f);
+    for (auto& [n, f] : files_) close(*f);
     throw ProgramEnd{exit_code};
 }
+
+// The time and date of every file that the program gave none: 12:00 on 1 January 1995.
+constexpr std::pair<std::uint16_t, std::uint16_t> kThen{std::uint16_t{0x6000}, std::uint16_t{0x1E21}};
 
 // FindNext
 void Machine16::find() {
@@ -273,10 +306,12 @@ void Machine16::find() {
     const std::filesystem::path p = found_.back();
     found_.pop_back();
     const std::uint32_t at = transfer_.linear();
-    const auto size = static_cast<std::uint32_t>(std::filesystem::file_size(p));
-    set_byte(at + 21, 0x20);
-    set_word(at + 22, 0x6000);
-    set_word(at + 24, 0x1E21);
+    const bool is_one = is_folder(p);
+    const auto size = is_one ? std::uint32_t{0} : static_cast<std::uint32_t>(std::filesystem::file_size(p));
+    const auto when = times_.contains(p) ? times_[p] : kThen;
+    set_byte(at + 21, is_one ? 0x10 : kept_.contains(p) ? 0x21 : 0x20);
+    set_word(at + 22, when.first);
+    set_word(at + 24, when.second);
     set_word(at + 26, static_cast<std::uint16_t>(size));
     set_word(at + 28, static_cast<std::uint16_t>(size >> 16));
     set_text({transfer_.segment, static_cast<std::uint16_t>(transfer_.offset + 30)}, text::upper(fs::to_text(p.filename())));
@@ -289,7 +324,7 @@ void Machine16::dos() {
     const auto al = static_cast<std::uint8_t>(ax);
     const auto file = [&]() -> File* {
         const auto it = files_.find(bx);
-        return it == files_.end() ? nullptr : &it->second;
+        return it == files_.end() ? nullptr : it->second.get();
     };
     switch (ax >> 8) {
     case 0x00: end(0); return;
@@ -307,11 +342,35 @@ void Machine16::dos() {
     case 0x30: set(AX, 0x1606); set(BX, 0); set(CX, 0); return;
     case 0x33: set(DX, 0); return;
     case 0x35: set(BX, word(al * 4u)); set(ES, word(al * 4u + 2)); return;
-    case 0x3C: done(open(path_of(text(ds_dx)), true)); return;
+    case 0x39: case 0x3A: case 0x3B: {                                           // (folders: a new one, one less, the one to be in)
+        const auto path = path_of(text(ds_dx));
+        std::error_code ec;
+        if ((ax >> 8) == 0x39) return is_there(path) || !std::filesystem::create_directory(path, ec) ? refused(ec ? 3 : 5) : done(0);
+        if (!is_folder(path)) return refused(3);
+        if ((ax >> 8) == 0x3A) return std::filesystem::is_empty(path) && std::filesystem::remove(path, ec) ? done(0) : refused(5);
+        folder_now_ = path == folder ? "" : path.lexically_relative(folder).generic_string();
+        done(0);
+        return;
+    }
+    case 0x3C: {
+        const auto path = path_of(text(ds_dx));
+        if (!is_folder(path.parent_path())) return refused(3);
+        if (is_folder(path) || kept_.contains(path)) return refused(5);
+        done(open(path, true));
+        return;
+    }
+    case 0x5B: {                                                                 // (a file that is not there yet)
+        const auto path = path_of(text(ds_dx));
+        if (is_there(path)) return refused(80);
+        if (!is_folder(path.parent_path())) return refused(3);
+        done(open(path, true));
+        return;
+    }
     case 0x3D: {
         const std::string name = text(ds_dx);
         const auto path = path_of(name);
-        if (!std::filesystem::is_regular_file(path)) return refused(2);
+        if (is_folder(path) || (kept_.contains(path) && (al & 3) != 0)) return refused(5);
+        if (!is_file(path)) return refused(is_folder(path.parent_path()) ? 2 : 3);
         done(open(path, false));
         return;
     }
@@ -327,7 +386,7 @@ void Machine16::dos() {
         File* f = file();
         if (f == nullptr) return refused(6);
         const std::size_t count = f->is_screen || f->at >= f->bytes.size() ? 0 : std::min<std::size_t>(cx, f->bytes.size() - f->at);
-        write(ds_dx.linear(), Bytes(f->bytes.begin() + static_cast<std::ptrdiff_t>(f->at), f->bytes.begin() + static_cast<std::ptrdiff_t>(f->at + count)));
+        if (count != 0) write(ds_dx.linear(), Bytes(f->bytes.begin() + static_cast<std::ptrdiff_t>(f->at), f->bytes.begin() + static_cast<std::ptrdiff_t>(f->at + count)));
         f->at += count;
         done(static_cast<std::uint16_t>(count));
         return;
@@ -341,6 +400,7 @@ void Machine16::dos() {
             out.append(given.begin(), given.end());
         } else {
             f->changed = true;
+            if (f->at > 0x7FFFFFFF) return refused(5);
             f->bytes.resize(cx == 0 ? f->at : std::max(f->bytes.size(), f->at + cx));
             std::ranges::copy(given, f->bytes.begin() + static_cast<std::ptrdiff_t>(f->at));
             f->at += cx;
@@ -350,7 +410,9 @@ void Machine16::dos() {
     }
     case 0x41: {
         std::error_code ec;
-        if (!std::filesystem::remove(path_of(text(ds_dx)), ec)) return refused(2);
+        const auto path = path_of(text(ds_dx));
+        if (is_folder(path) || kept_.contains(path)) return refused(5);
+        if (!std::filesystem::remove(path, ec)) return refused(2);
         done(0);
         return;
     }
@@ -359,15 +421,17 @@ void Machine16::dos() {
         if (f == nullptr) return refused(6);
         const auto by = static_cast<std::int32_t>(std::uint32_t{cx} << 16 | dx);
         const std::int64_t from = al == 0 ? 0 : al == 1 ? static_cast<std::int64_t>(f->at) : static_cast<std::int64_t>(f->bytes.size());
-        if (from + by < 0) return refused(25);
-        f->at = static_cast<std::size_t>(from + by);
+        f->at = static_cast<std::uint32_t>(from + by);                           // (before the beginning is no error)
         done(static_cast<std::uint16_t>(f->at));
         set(DX, static_cast<std::uint16_t>(f->at >> 16));
         return;
     }
     case 0x43: {
-        if (!std::filesystem::exists(path_of(text(ds_dx)))) return refused(2);
-        set(CX, 0x20);
+        const auto path = path_of(text(ds_dx));
+        if (!is_there(path)) return refused(2);
+        if (al == 0) set(CX, is_folder(path) ? 0x10 : kept_.contains(path) ? 0x21 : 0x20);
+        else if ((cx & 1) != 0) kept_.insert(path);
+        else kept_.erase(path);
         done(0);
         return;
     }
@@ -378,7 +442,26 @@ void Machine16::dos() {
         done(al == 0 ? get(DX) : std::uint16_t{0});
         return;
     }
-    case 0x47: set_byte(get(DS) * 16u + get(SI), 0); done(0x0100); return;
+    case 0x45: case 0x46: {                                                      // (one file with two numbers)
+        const auto it = files_.find(bx);
+        if (it == files_.end()) return refused(6);
+        const std::shared_ptr<File> same = it->second;
+        std::uint16_t n = cx;
+        if ((ax >> 8) == 0x45)
+            for (n = 0; files_.contains(n);) ++n;
+        if (const auto old = files_.find(n); old != files_.end()) close(*old->second);
+        files_[n] = same;
+        done(n);
+        return;
+    }
+    case 0x68: {
+        File* f = file();
+        if (f == nullptr) return refused(6);
+        close(*f);
+        done(0);
+        return;
+    }
+    case 0x47: set_text({get(DS), get(SI)}, text::upper(text::replace_all(folder_now_, "/", "\\"))); done(0x0100); return;
     case 0x48: {
         if (const std::uint16_t at = take(bx); at != 0) return done(at);
         set(BX, static_cast<std::uint16_t>(most_free()));
@@ -395,11 +478,16 @@ void Machine16::dos() {
     }
     case 0x4C: end(al); return;
     case 0x4E: {
-        const std::filesystem::path pattern = path_of(text(ds_dx));
+        const std::string name = text(ds_dx);
+        if (name.empty() || name.ends_with('\\') || name.ends_with('/')) return refused(3);
+        const std::filesystem::path pattern = path_of(name);
         found_.clear();
         std::error_code ec;
+        if ((cx & 0x10) != 0 && pattern.parent_path() != folder && is_folder(pattern.parent_path()))
+            for (const char* self : {".", ".."})
+                if (fits(self, text::upper(fs::to_text(pattern.filename())))) found_.push_back(pattern.parent_path() / self);
         for (const auto& entry : std::filesystem::directory_iterator(pattern.parent_path(), ec))
-            if (entry.is_regular_file() && fits(text::upper(fs::to_text(entry.path().filename())), text::upper(fs::to_text(pattern.filename())))) found_.push_back(entry.path());
+            if ((entry.is_regular_file() || (cx & 0x10) != 0) && fits(text::upper(fs::to_text(entry.path().filename())), text::upper(fs::to_text(pattern.filename())))) found_.push_back(entry.path());
         std::ranges::sort(found_, std::greater<>());
         return find();
     }
@@ -412,7 +500,16 @@ void Machine16::dos() {
         done(0);
         return;
     }
-    case 0x57: set(CX, 0x6000); set(DX, 0x1E21); done(0); return;
+    case 0x57: {
+        const File* f = file();
+        if (f == nullptr) return refused(6);
+        if (al == 1) times_[f->path] = std::pair(cx, dx);
+        const auto when = times_.contains(f->path) ? times_[f->path] : kThen;
+        set(CX, when.first);
+        set(DX, when.second);
+        done(0);
+        return;
+    }
     default: throw ProgramFault(std::format("DOS is asked for {:04x} at {:04x}:{:04x}", ax, get(CS), get(IP)));
     }
 }
@@ -480,10 +577,10 @@ void Machine16::start_plain_program(const Bytes& program, std::string_view comma
     set(AX, 0);
 }
 
-ProgramRun16 run_program16(const std::filesystem::path& program, std::string_view command_line, const std::filesystem::path& folder, std::size_t most) {
+ProgramRun16 run_program16(const std::filesystem::path& program, std::string_view command_line, const std::filesystem::path& folder, std::size_t most, Coprocessor coprocessor) {
     ProgramRun16 result;
     const Bytes exe = fs::read_file(program);
-    Machine16 machine(folder, most);
+    Machine16 machine(folder, most, coprocessor);
     try {
         const bool is_plain = exe.size() < 64 || exe[0] != 'M' || exe[1] != 'Z';
         const std::size_t at = is_plain ? 0 : word_in(exe, 0x3C);

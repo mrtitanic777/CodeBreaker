@@ -81,6 +81,7 @@ struct Row {
     std::optional<std::size_t> msc8;                              // Microsoft C 8's, nullopt where it did not compile
     store::ByteMatch msc8_vs_original = store::ByteMatch::NoCompile;
     std::size_t msc8_bytes_off = 0;
+    std::string compiler = "OpenWatcom -zmsc";                    // whose code stands beside Microsoft C 8's (a board that does not say: that one's)
     std::optional<std::size_t> watcom;
     Agreement watcom_vs_msc8 = Agreement::NotApplicable;
     bool fits = false;                                            // OpenWatcom's is no longer than the original

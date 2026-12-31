@@ -5,4 +5,4 @@
 #pragma function(fmod)
 #endif
 
-double __cdecl fmod(double x, double y) { return _lib_fmod(x, y); }
+real __cdecl fmod(real x, real y) { return _lib_fmod(x, y); }

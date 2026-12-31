@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-extern const double _HUGE;
+extern const double _LIB_NEAR _HUGE;
 #define HUGE_VAL _HUGE
 
 double _LIB_CALL acos(double x);
@@ -34,6 +34,58 @@ double _LIB_CALL frexp(double x, int *exponent);
 double _LIB_CALL ldexp(double x, int exponent);
 double _LIB_CALL modf(double x, double *whole);
 
+/* The same for a long double. In 32 bits that is a double. */
+#ifdef _LIB_16
+extern const long double __near _LHUGE;
+#define _LHUGE_VAL _LHUGE
+long double __cdecl acosl(long double x);
+long double __cdecl asinl(long double x);
+long double __cdecl atanl(long double x);
+long double __cdecl ceill(long double x);
+long double __cdecl cosl(long double x);
+long double __cdecl coshl(long double x);
+long double __cdecl expl(long double x);
+long double __cdecl fabsl(long double x);
+long double __cdecl floorl(long double x);
+long double __cdecl logl(long double x);
+long double __cdecl log10l(long double x);
+long double __cdecl sinl(long double x);
+long double __cdecl sinhl(long double x);
+long double __cdecl sqrtl(long double x);
+long double __cdecl tanl(long double x);
+long double __cdecl tanhl(long double x);
+long double __cdecl atan2l(long double y, long double x);
+long double __cdecl fmodl(long double x, long double y);
+long double __cdecl powl(long double x, long double y);
+long double __cdecl frexpl(long double x, int *exponent);
+long double __cdecl ldexpl(long double x, int exponent);
+long double __cdecl modfl(long double x, long double *whole);
+#else
+#define _LHUGE_VAL ((long double)HUGE_VAL)
+#define acosl(x) ((long double)acos((double)(x)))
+#define asinl(x) ((long double)asin((double)(x)))
+#define atanl(x) ((long double)atan((double)(x)))
+#define ceill(x) ((long double)ceil((double)(x)))
+#define cosl(x) ((long double)cos((double)(x)))
+#define coshl(x) ((long double)cosh((double)(x)))
+#define expl(x) ((long double)exp((double)(x)))
+#define fabsl(x) ((long double)fabs((double)(x)))
+#define floorl(x) ((long double)floor((double)(x)))
+#define logl(x) ((long double)log((double)(x)))
+#define log10l(x) ((long double)log10((double)(x)))
+#define sinl(x) ((long double)sin((double)(x)))
+#define sinhl(x) ((long double)sinh((double)(x)))
+#define sqrtl(x) ((long double)sqrt((double)(x)))
+#define tanl(x) ((long double)tan((double)(x)))
+#define tanhl(x) ((long double)tanh((double)(x)))
+#define atan2l(y, x) ((long double)atan2((double)(y), (double)(x)))
+#define fmodl(x, y) ((long double)fmod((double)(x), (double)(y)))
+#define powl(x, y) ((long double)pow((double)(x), (double)(y)))
+#define frexpl(x, exponent) ((long double)frexp((double)(x), exponent))
+#define ldexpl(x, exponent) ((long double)ldexp((double)(x), exponent))
+#define modfl(x, whole) ((long double)modf((double)(x), (double *)(whole)))
+#endif
+
 /* What went wrong in one of these functions. A program may have a function _matherr of its own: it is told, may change the result
    that the function gives, and errno is set only if it returns 0. */
 struct _exception {
@@ -49,6 +101,15 @@ struct _exception {
 #define _TLOSS 5                        /* the argument is so large that nothing of the result is certain */
 #define _PLOSS 6
 int _LIB_CALL _matherr(struct _exception *what);
+#ifdef _LIB_16
+struct _exceptionl {
+    int type;
+    char *name;
+    long double arg1, arg2;
+    long double retval;
+};
+int __cdecl _matherrl(struct _exceptionl *what);
+#endif
 
 #if !__STDC__                           /* the older names */
 #define DOMAIN _DOMAIN
@@ -62,6 +123,9 @@ int _LIB_CALL _matherr(struct _exception *what);
 int _LIB_CALL abs(int number);
 long _LIB_CALL labs(long number);
 double _LIB_CALL atof(const char *text);
+#ifdef _LIB_16
+long double __cdecl _atold(const char *text);
+#endif
 
 #ifdef __cplusplus
 }

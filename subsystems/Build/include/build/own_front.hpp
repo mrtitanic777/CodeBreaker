@@ -1,5 +1,5 @@
 // build/own_front.hpp -- the module builds with WinCompiler's own compiler (Core.dll's CB_COMPILER_OWN_16 and _32) in the place of Open Watcom's
-// wcc and wcc386: CB_OWN_FRONT=1. Without it nothing here is used.
+// wcc and wcc386. With CB_OWN_FRONT=0 nothing here is used.
 //
 //     if (own_front::takes(cc.exe)) run = own_front::compile(cc.exe, {"-mm", "-w0", "f0001.c"}, folder, cc.env);
 //

@@ -5,10 +5,10 @@
 #include "times.h"
 
 /* (until something sets them: the west coast of America, as with Microsoft's) */
-long _timezone = 28800;
-int _daylight = 1;
+long _LIB_NEAR _timezone = 28800;
+int _LIB_NEAR _daylight = 1;
 static char winter[64] = "PST", summer[64] = "PDT";
-char *_tzname[2] = {winter, summer};
+char *_LIB_NEAR _tzname[2] = {winter, summer};
 long _lib_summer_seconds = 3600;
 
 /* The rule of the system, when the variable TZ does not say it. */
@@ -29,9 +29,11 @@ static void name(char *to, const char **text) {
 }
 
 /* NNN[+-]HH[:MM[:SS]][DDD]: the name in winter, how far behind Greenwich it is, the name in summer if there is one. */
-static void read(const char *text) {
+static void read(const char *from) {
+    ADDRESSED const char *text;
     long seconds;
     int is_ahead;
+    text = from;
     name(winter, &text);
     is_ahead = *text == '-';
     if (*text == '-' || *text == '+') ++text;

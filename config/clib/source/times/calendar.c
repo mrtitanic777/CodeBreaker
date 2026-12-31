@@ -57,8 +57,12 @@ static int carry(int value, long *over, int limit) {
 }
 
 void __cdecl _lib_moment_of(const struct tm *from, struct moment *to) {
-    long over = 0;
-    const long second = carry(from->tm_sec, &over, 60), minute = carry(from->tm_min, &over, 60), hour = carry(from->tm_hour, &over, 24);
+    ADDRESSED long over;
+    long second, minute, hour;
+    over = 0;
+    second = carry(from->tm_sec, &over, 60);
+    minute = carry(from->tm_min, &over, 60);
+    hour = carry(from->tm_hour, &over, 24);
     to->seconds = hour * 3600 + minute * 60 + second;
     to->days = _lib_days_before(from->tm_year, from->tm_mon) + over + from->tm_mday - 1;
 }

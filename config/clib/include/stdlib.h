@@ -38,6 +38,10 @@ double _LIB_CALL atof(const char *text);
 long _LIB_CALL strtol(const char *text, char **end, int base);
 unsigned long _LIB_CALL strtoul(const char *text, char **end, int base);
 double _LIB_CALL strtod(const char *text, char **end);
+#ifdef _LIB_16
+long double __cdecl _strtold(const char *text, char **end);
+long double __cdecl _atold(const char *text);
+#endif
 
 #define RAND_MAX 0x7fff
 int _LIB_CALL rand(void);
@@ -111,15 +115,34 @@ _onexit_t _LIB_CALL _onexit(_onexit_t function);
 
 extern int __argc;
 extern char **__argv;
-extern char **_environ;
-extern int _fmode;                      /* how files are opened: _O_TEXT, _O_BINARY; 0: as text */
+extern char **_LIB_NEAR _environ;
+extern int _LIB_NEAR _fmode;                      /* how files are opened: _O_TEXT, _O_BINARY; 0: as text */
+#ifdef _LIB_16
+extern unsigned int __near _osver, __near _winver;      /* the versions of DOS and of Windows, and their parts */
+extern unsigned char __near _osmajor, __near _osminor, __near _winmajor, __near _winminor;
+#define _DOS_MODE 0
+#define _OS2_MODE 1
+#define _WIN_MODE 2
+extern unsigned char __near _osmode;
+#define _REAL_MODE 0
+#define _PROT_MODE 1
+extern unsigned char __near _cpumode;
+extern unsigned int __near _psp;        /* the segment of the program's prefix */
+extern char __far *__near _pgmptr;      /* the program's name */
+#else
 extern unsigned int _osver, _winver, _winmajor, _winminor;
+#endif
 
-extern char *_sys_errlist[];           /* the texts of strerror */
-extern int _sys_nerr;                   /* ... and how many */
+extern char *_LIB_NEAR _sys_errlist[];           /* the texts of strerror */
+extern int _LIB_NEAR _sys_nerr;                   /* ... and how many */
 
+/* the system's own number for the last error */
+#ifdef _LIB_16
+extern int __near _doserrno;
+#else
 unsigned long *_LIB_CALL __doserrno(void);
-#define _doserrno (*__doserrno())       /* the system's own number for the last error */
+#define _doserrno (*__doserrno())
+#endif
 
 #if !__STDC__                           /* the older names */
 #define onexit_t _onexit_t

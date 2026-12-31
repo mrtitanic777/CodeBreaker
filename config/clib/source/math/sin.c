@@ -5,11 +5,11 @@
 #pragma function(sin)
 #endif
 
-double __cdecl sin(double x) {
+real __cdecl sin(real x) {
     union bits b;
     b.value = x;
-    if (IS_NONE(b)) return _lib_wrong(_DOMAIN, "sin", x, 0, x);
-    if (IS_ENDLESS(b)) return _lib_wrong(_DOMAIN, "sin", x, 0, _lib_none());
-    if ((b.words[1] & 0x7ff00000UL) >= 0x43e00000UL) return _lib_wrong(_TLOSS, "sin", x, 0, _lib_none());     /* 2 to the 63rd */
+    if (IS_NONE(b)) return _lib_wrong(_DOMAIN, NAME("sin"), x, 0, x);
+    if (IS_ENDLESS(b)) return _lib_wrong(_DOMAIN, NAME("sin"), x, 0, _lib_none());
+    if (IS_LOST(b)) return _lib_wrong(_TLOSS, NAME("sin"), x, 0, _lib_none());
     return _lib_x_sin(x);
 }

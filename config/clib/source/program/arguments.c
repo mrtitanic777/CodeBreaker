@@ -2,8 +2,11 @@
 #include <stdlib.h>
 #include "../library.h"
 
-int __argc;
-char **__argv;
+#ifdef _LIB_16
+char __far *__near _pgmptr = 0;
+#endif
+int __argc = 0;
+char **__argv = 0;
 
 static int is_blank(char c) { return c == ' ' || c == '\t'; }
 
@@ -19,7 +22,8 @@ static void put(char *text, size_t *used, char c) {
    n and a quote that is a character. Two quotes where quotes are open are one character and close them. */
 static void split(const char *line, char **words, char *text, int *count, size_t *room) {
     int n = 1, open = 0;
-    size_t used = 0;
+    ADDRESSED size_t used;
+    used = 0;
     for (;;) {
         while (is_blank(*line)) ++line;
         if (*line == 0) break;
@@ -58,8 +62,9 @@ static void split(const char *line, char **words, char *text, int *count, size_t
 void __cdecl _lib_arguments(void) {
     const size_t name = _sys_program(0, 0), length = _sys_command_line(0, 0);
     char *line = _sys_allocate(length, 0), *place;
-    size_t room, pointers;
-    int count;
+    ADDRESSED size_t room;
+    ADDRESSED int count;
+    size_t pointers;
     if (line == 0) _amsg_exit(8);
     _sys_command_line(line, length);
     split(line, 0, 0, &count, &room);
@@ -70,6 +75,9 @@ void __cdecl _lib_arguments(void) {
     place += pointers;
     _sys_program(place, name);
     __argv[0] = place;
+#ifdef _LIB_16
+    _pgmptr = place;
+#endif
     split(line, __argv, place + name, &__argc, &room);
     _sys_release(line);
 }

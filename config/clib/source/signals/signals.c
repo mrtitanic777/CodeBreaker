@@ -4,7 +4,11 @@
 #include <stdlib.h>
 #include "signals.h"
 
-static const int numbers[] = {SIGINT, SIGILL, SIGFPE, SIGSEGV, SIGTERM, SIGBREAK, SIGABRT};
+static const int numbers[] = {SIGINT, SIGILL, SIGFPE, SIGSEGV, SIGTERM, SIGABRT,
+#ifdef SIGBREAK
+                              SIGBREAK
+#endif
+};
 #define COUNT ((int)(sizeof(numbers) / sizeof(numbers[0])))
 static _lib_handler handlers[COUNT];
 
@@ -20,7 +24,10 @@ int __cdecl _lib_signal(int number, int code) {
     _lib_handler *place = _lib_handler_of(number), handler = *place;
     if (handler == SIG_DFL) return 0;
     if (handler == SIG_IGN) return 1;
-    *place = SIG_DFL;
+#ifdef _LIB_16                          /* (there it stays for SIGFPE) */
+    if (number != SIGFPE)
+#endif
+        *place = SIG_DFL;
     if (number == SIGFPE) (*(void(__cdecl *)(int, int))handler)(number, code);
     else (*handler)(number);
     return 1;

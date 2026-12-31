@@ -14,15 +14,10 @@ using namespace cb::engine;
 namespace stdfs = std::filesystem;
 
 CB_TEST("engine.lane_kit.the_java_lane_is_wired_when_a_host_compiler_is_set_up", [] {
-    std::optional<config::Config> config;
-    try {
-        config = cb::testing::config_of_this_tree();
-    } catch (const Error&) {
-        throw cb::testing::Skipped("needs the checkout's configuration");
-    }
+    const config::Config config = cb::testing::config_of_this_tree();
     fs::ScopedTempDir state("cb-lane-kit-java");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    LaneKit kit(*config);
+    LaneKit kit(config);
     const std::shared_ptr<const verify::lanes::Kind> lane = kit.java_lane();
     if (!lane) {
         CB_CHECK(!LaneKit::java_missing().empty());   // (no g++ here: the kit says what the lane needs)

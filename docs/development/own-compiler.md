@@ -11,7 +11,8 @@ Two things use it:
 - **Old source code.** A project for Visual C++ 1.52c or 2.0 is built with its own switches and the old headers and libraries, which you must have: the repository holds nothing of Microsoft's.
 - **Rebuilt programs.** CodeBreaker's module builds compile the C they made from a program with it, so that the result is close to the original.
 
-It is part of the kernel (`Core.dll`) and starts no other program. The module builds use it only when asked; the usual compiler there is Open Watcom's ([compiler tools](../design/compiler-tools.md)).
+It is part of the kernel (`Core.dll`) and starts no other program. The module builds use it unless `CB_OWN_FRONT=0` is set. The linker behind it is still x86link, which is Open Watcom's code inside CodeBreaker; no
+Open Watcom needs to be installed ([compiler tools](../design/compiler-tools.md)).
 
 **Jump to:** [At a glance](#at-a-glance) · [Calling it](#calling-it) · [Building a project](#building-a-project) · [Switches of cl](#switches-of-cl) · [The language](#the-language) · [Linking](#linking) · [Resources](#resources) ·
 [Module builds](#module-builds) · [How it works](#how-it-works) · [Different on purpose](#different-on-purpose) · [What is missing](#what-is-missing) · [How it is checked](#how-it-is-checked)
@@ -237,10 +238,11 @@ Different from LIB 2.50: files have no date, a renamed `__fastcall` function get
 
 CodeBreaker has a C library of its own, for programs that bring none: headers in `config/clib/include`, C sources in `config/clib/source`. It is being written: there are the start and the end of a console
 program, a program with windows and a DLL, threads (`process.h`), `__try` (`excpt.h`), the console (`conio.h`), the heap, `string.h`, `ctype.h`, `stdlib.h`, `stdio.h`, `time.h`, `math.h`, `locale.h`, `signal.h`, `setjmp.h`, `assert.h`, files by their numbers and folders (`io.h`, `sys/stat.h`),
-and what the compiler calls for (whole numbers of 64 bits, room on the stack), for 32-bit Windows. `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
+and what the compiler calls for (whole numbers of 64 and of 32 bits, room on the stack), for 32-bit Windows, 16-bit Windows and DOS. `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
 says which sources a program's objects need and compiles them.
 
 `cl` and `link` (32 bits) take it when an object or the command line asks for Microsoft's and none of the folders has that library: `LIBC`, `LIBCD`, `LIBCMT`, `LIBCMTD`, `MSVCRT`, `MSVCRTD` and `OLDNAMES`.
+In 16 bits it is `SLIBCE`, `MLIBCE`, `CLIBCE`, `LLIBCE` for the small, medium, compact and large model, with 7 or A for E (they are the same here), and with W behind for Windows; `SDLLCEW` and its kin are for a DLL of 16-bit Windows. The huge model takes the large one's.
 Every other library that is not there stays an error, and so does one of these named with its folder. The program's own library goes first; if only `OLDNAMES` is missing beside it, no more than the older names come from ours. Without `/nologo` one line says so: `CodeBreaker's C library is used`.
 The library is compiled anew for each such link, only what the program needs; a small program with `printf` takes less than a second.
 
@@ -290,7 +292,47 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `atexit` functions of a DLL whose `DllMain` refuses to begin | not run | run |
 
 Not there: `_popen`, `_spawn...` and `_exec...`, `_controlfp` and its family (but `_fpreset`), `_searchenv`, `_cprintf` and `_cscanf`, `_hypot`, `_cabs` and the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
-`operator new` and the exceptions of C++, and all of 16 bits. A program that calls one of them gets `LNK2001`.
+`operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
+
+In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
+
+| | Microsoft's 1.52c | Ours |
+|---|---|---|
+| Computing without a coprocessor, DOS | an emulator in the library | ends with `R6002` |
+| A number that is too large, or a division by 0 | ends the program | goes on with infinity |
+| `exp`, `sinh`, `cosh`, `pow` of infinity | the largest number, `ERANGE` | infinity |
+| `tan` of the double nearest to half of pi | -infinity | 1.63312e+016 |
+| `atoi`, `atol`, `atof` | skip blanks and tabs alone | skip all blanks of C, as `strtol` does |
+| `atof("-0")` | 0.0 | -0.0 |
+| `printf` of 1.25e-7 with `%.1e` | rounds the 15 digits it has: `1.3e-007` | rounds the number itself, which is a little less: `1.2e-007` |
+| `localtime` of a time before 1970 | ends the program (R6003) | the date |
+| `_open` with access 3, which does not exist | opens the file | -1, `EINVAL` |
+| `_lseek` before the beginning | goes there | -1, `EINVAL`, and stays where it was |
+| `setvbuf` with a buffer of 1 | 0 | -1 |
+| `_fcloseall` | closes `stdaux` and `stdprn` too | leaves them open |
+| `qsort` | an order of its own among equal members | that of 2.0 |
+| `_findfirst` and its kin | not there | there |
+| `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor | neither comes by itself, only by `raise` |
+| `sprintf` in a DLL of the small or medium model | takes the arguments from the wrong segment | right |
+| `system` in Windows | not there | -1; `system(0)` is 0 |
+
+A program that does not compute with floating point needs no coprocessor. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
+
+A program has 20 files open at most, as with 1.52c. Its data and those of the library share 64 KB in the small and medium model; the library's take about as much of that as Microsoft's. A function that is compiled without `/Gs` ends the program with `R6000` when the stack is full.
+
+A DLL of 16-bit Windows begins with `LibMain` and ends with `WEP`, which its `.def` file exports. `WEP` is in the segment `WEP_TEXT`; it calls the DLL's own `_WEP`, if there is one, then the functions of `atexit`, and closes the files.
+Either may be left out, and a DLL may have a `WEP` of its own. The stack is that of the program that calls, not in the DLL's data segment: compile with `/ASw` and so on, and give the library's functions no
+near address of a variable on the stack. `printf` and its kin take their arguments from that stack in every model. What `malloc` gets from Windows belongs to the DLL and stays when the program that called ends.
+
+`system` in DOS needs version 3 or later. In the compact and large model
+`%Ns` and `%Np` take a far pointer from the arguments all the same, as with 1.52c: give them a `char *`.
+
+What only 16 bits have is there in every memory model: the far and the near heap (`_fmalloc`, `_nmalloc` and their kin, `_halloc`), the `_f...` functions of `string.h`, `dos.h` with `_int86`, `_intdos` and `_dos_...`, and `bios.h`.
+For DOS alone: `_dos_allocmem`, `_dos_freemem`, `_dos_setblock`, `_dos_keep` and `_chain_intr`. A `long double` has 80 bits: `printf`, `scanf`, `_strtold`, `_atold` and the functions of `math.h` with an `l` behind their names (`sinl`) work with all of them. Of its decimal digits the first 200 are exact, where 1.52c writes 21 and zeros behind them;
+numbers below 3.4e-4932 are written as they are, where 1.52c writes 0; and an exact half is rounded up, as for a `double`, where 1.52c takes the even digit. `expl` and its kin are right to 4 units of the last place, `powl` loses up to 12 bits where its result is very large or very small, as with 1.52c. A `long double` that is written in
+the source still has a double's digits and range, which is the compiler's doing.
+
+Not there in 16 bits: the tiny model, heaps in a segment of one's own (`_bheapseg`), `_heapwalk`, `_heapset`, `_memavl`, `_harderr` and overlays.
 
 ## Windows' headers and import libraries
 
@@ -334,14 +376,14 @@ Different from Microsoft's:
 
 ## Module builds
 
-`codebreaker build FILE --module` rebuilds a Windows program or DLL from the C that CodeBreaker made of it. These variables choose the compiler ([all variables](../reference/environment.md)). All are off by default.
+`codebreaker build FILE --module` rebuilds a Windows program or DLL from the C that CodeBreaker made of it. These variables choose the compiler ([all variables](../reference/environment.md)). WinCompiler makes everything unless `CB_OWN_FRONT=0` is set; the others are off by default.
 
 | Variable | What it does |
 |---|---|
-| `CB_WINCOMPILER=1` | Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
-| `CB_OWN_FRONT=1` | WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. In 32 bits the original's instructions need the module's relocation table; where a function is missing and they cannot be used, or the module's data cannot be carried, the build ends with an error that names what is missing and the reason. |
-| `CB_OWN_FRONT_VC=40` | Beside `CB_OWN_FRONT`: the version of Visual C++ for 32-bit code, as `/vc` says it to `cl`. The instructions of C are the same for all of them; what changes is said at `/vc` |
-| `CB_WINCOMPILER_OD=1` | Beside one of the two: 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
+| `CB_WINCOMPILER=1` | With `CB_OWN_FRONT=0`: Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
+| `CB_OWN_FRONT` | On by default; `0` builds with Open Watcom's compilers, `wasm` and `wrc`, as before December 2026. WinCompiler does the compiling: our own front end reads the C too. The linker is x86link (Open Watcom's code, in `Core.dll`) either way. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. In 32 bits the original's instructions need the module's relocation table; where a function is missing and they cannot be used, or the module's data cannot be carried, the build ends with an error that names what is missing and the reason. |
+| `CB_OWN_FRONT_VC=40` | The version of Visual C++ for 32-bit code, as `/vc` says it to `cl`. The instructions of C are the same for all of them; what changes is said at `/vc` |
+| `CB_WINCOMPILER_OD=1` | 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
 
 Which version a Windows module was made with cannot be told from its header alone: it names the linker. The first three rows are measured by linking with each, the others are read from the 636 32-bit modules of Windows 95 and what was installed with it, by the C library they use.
@@ -357,12 +399,12 @@ Which version a Windows module was made with cannot be told from its header alon
 
 Whichever compiler is used, a function whose C is not proved to do what the original does keeps the original's instructions.
 
-With `CB_OWN_FRONT` the build's switches are turned into those of `cl` (`subsystems/Build/src/own_front.cpp`). It adds **`/NF`**, which makes an object that fits the rebuild: OMF also in 32 bits, the functions in the order of the file, no in-place expansion,
+The build's switches are turned into those of `cl` (`subsystems/Build/src/own_front.cpp`). It adds **`/NF`**, which makes an object that fits the rebuild: OMF also in 32 bits, the functions in the order of the file, no in-place expansion,
 and no request for the C library's floating point. The code is made as short as possible (`/Oh`).
 
 The C of a rebuild is not Microsoft's C: arguments come in registers that a pragma names, and some functions read their caller's frame. WinCompiler takes that too.
 
-**The other parts of a 16-bit rebuild.** A rebuilt Windows 3.1 module is more than C. With `CB_OWN_FRONT` CodeBreaker makes the other parts itself too, where the usual build starts Open Watcom's programs. Each is also a command:
+**The other parts of a 16-bit rebuild.** A rebuilt Windows 3.1 module is more than C. CodeBreaker makes the other parts itself too, where `CB_OWN_FRONT=0` starts Open Watcom's programs. Each is also a command:
 
 | Part | Made by | Command |
 |---|---|---|
@@ -375,7 +417,7 @@ The assembler reads what the module builds write, not everything that MASM knows
 `--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
 Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
 
-**Variables that nothing sets.** In the C of a rebuild such a variable stands for something that the original had in a register or a buffer, so that function keeps the original's instructions. The usual build finds them by Open Watcom's warning W200. Our front end finds them with **`/NV`**, by the same rule: it only reads the file and writes one line for each, `f0001.c : never set: in_AX`.
+**Variables that nothing sets.** In the C of a rebuild such a variable stands for something that the original had in a register or a buffer, so that function keeps the original's instructions. With `CB_OWN_FRONT=0` a build finds them by Open Watcom's warning W200. Our front end finds them with **`/NV`**, by the same rule: it only reads the file and writes one line for each, `f0001.c : never set: in_AX`.
 
 ## How it works
 
