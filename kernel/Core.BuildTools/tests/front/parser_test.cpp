@@ -184,6 +184,22 @@ CB_TEST("front_parser.a_cast_behind_two_signs", [] {
     CB_CHECK(Reading("int a; void f(void) { ++ -a; }", Target::bits16()).said().find("C2105") != std::string::npos);
 });
 
+// Measured with 1.52c: an argument no parameter is declared for is a far pointer where data is far, but one to a function or with a base stays.
+CB_TEST("front_parser.near_pointers_nobody_declares_a_parameter_for", [] {
+    const auto body = [](const std::string& argument, const char* model) {
+        return body_of("int __cdecl v(int, ...); int __cdecl o(); char __near *p, __far *q; int (__near *f)(void); void t(void) { v(1, " + argument + "); o(" + argument + "); }",
+                       Target::of_switches(model, Machine::Bits16));
+    };
+    for (const char* const model : {"/AC", "/AL"}) {
+        CB_CHECK_EQ(body("p", model), body("(char *)p", model));
+        CB_CHECK(body("p + 1", model).find("as 'char *'") != std::string::npos);
+        CB_CHECK(body("f", model).find("(as ") == std::string::npos);
+    }
+    for (const char* const model : {"/AS", "/AM"}) CB_CHECK(body("p", model).find("(as ") == std::string::npos);
+    CB_CHECK_EQ(Reading("int v(int, ...); char __based(void) *b; void t(void) { v(1, b); }", Target::of_switches("/AL", Machine::Bits16)).said(),
+                "a.c(1) : warning C4025: 'v' : based pointer passed to function with variable arguments: parameter 2");
+});
+
 CB_TEST("front_parser.first_values", [] {
     const auto value = [](const std::string& text) { return Reading("struct P { int x, y; }; struct R { struct P p, q; char n[4]; };" + text).first_value("v"); };
     CB_CHECK_EQ(value("struct R v = { 1, 2, { 3 }, \"ab\" };"), "{.p={.x=1, .y=2}, .q={.x=3}, .n=\"ab.\"}");

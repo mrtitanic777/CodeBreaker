@@ -208,7 +208,15 @@ Expression* Expressions::promoted(Expression* e) {
 
 Expression* Expressions::unprototyped(Expression* e) {
     e = promoted(e);
-    if (!is_error(e) && e->type->kind == TypeKind::Float) return folded(cast_node(CastKind::Floating, unit_.types.basic(TypeKind::Double), e));
+    if (is_error(e)) return e;
+    if (e->type->kind == TypeKind::Float) return folded(cast_node(CastKind::Floating, unit_.types.basic(TypeKind::Double), e));
+    // (measured with 1.52c: where data is far, a near pointer goes as a far one; one to a function or with a base goes as it is)
+    if (unit_.target.is_16() && is_pointer(e) && !pointed_to(e)->is_function() && pointed_to(e).qualifiers.based == nullptr) {
+        QualifiedType to = pointed_to(e);
+        const bool is_near = unit_.target.of_data(to.qualifiers.distance) == Distance::Near;
+        to.qualifiers.distance = Distance::Default;
+        if (is_near && unit_.target.of_data(Distance::Default) != Distance::Near) return cast(unit_.types.pointer_to(to), e, e->at);
+    }
     return e;
 }
 
@@ -905,6 +913,8 @@ Expression* Expressions::call(Expression* function, std::vector<Expression*> arg
             if (!is_error(given) && !is_error(arguments[i])) Warnings(unit_).of_argument_size(given, type->parameters[i].type);
         } else {
             arguments[i] = unprototyped(arguments[i]);
+            if (type->variadic && is_pointer(arguments[i]) && pointed_to(arguments[i]).qualifiers.based != nullptr)
+                unit_.diagnostics.warning(arguments[i]->at, 4025, 1, std::format("'{}' : based pointer passed to function with variable arguments: parameter {}", name, i + 1));
         }
         const Position place = arguments[i]->at;
         if (added == Mismatches::Added::DifferentTypes) unit_.diagnostics.warning(place, 4024, 1, std::format("'{}' : different types for formal and actual parameter {}", name, i + 1));

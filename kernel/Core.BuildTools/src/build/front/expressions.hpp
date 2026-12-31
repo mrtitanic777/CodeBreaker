@@ -33,7 +33,7 @@ public:
     enum class For : std::uint8_t { Assignment, Argument, Return, Initializer };
     Expression* convert(Expression* e, QualifiedType to, For why);
     Expression* cast(QualifiedType to, Expression* e, Position at);
-    // An argument no parameter is known for: char and short as int, float as double.
+    // An argument no parameter is known for: char and short as int, float as double, a near pointer as the model has them.
     Expression* unprototyped(Expression* e);
 
     Expression* unary(UnaryOperator op, Expression* operand, Position at);
