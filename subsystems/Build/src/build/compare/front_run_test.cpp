@@ -28,7 +28,7 @@ CB_TEST("front_run.programs_give_what_microsofts_gave", [] {
         program.calls.resize(right.size());
         CB_CHECK(right.size() > 30);
         for (const char* switches : {"/AS /G2s /Ox", "/AM /G2s /Oxs", "/AM /G3s /Oxs", "/AL /G2s /Oxs", "/AC /G0s /Ox", "/AMw /G2sw /Ox"}) {
-            const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+            const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
             CB_CHECK_EQ(r.failed, "");
             std::vector<std::uint16_t> expected = right;   // (recorded with near data and SS in DS)
             std::vector<std::uint16_t> got = r.results;
@@ -45,7 +45,7 @@ CB_TEST("front_run.programs_give_what_microsofts_gave", [] {
 // The programs of the usual front end, and those with what only ours takes (front/programs16).
 CB_TEST("front_run.the_recorded_programs_do_what_microsofts_did", [] {
     for (const char* folder : {"build/testdata/programs16", "build/testdata/front/programs16"}) {
-        const run::ProgramsRun done = run::run_folder(cb::testing::data_path(folder), {}, 4, run::MadeBy::OwnFront);
+        const run::ProgramsRun done = run::run_folder(cb::testing::data_path(folder), {}, 4);
         for (const std::string& w : done.wrong) std::cout << "  " << w << "\n";
         CB_CHECK(done.wrong.empty());
         CB_CHECK(done.programs > 0);
@@ -165,7 +165,7 @@ CB_TEST("front_run.numbers_of_8_bytes_in_16_bit_code", [] {
                      "void all(int n) {\n" + lines + "}\n" + std::format("void _far start(void) {{\n    int n;\n    _asm fninit\n    where = 0;\n    for (n = 0; n < {}; ++n) all(n);\n}}\n", kValues.size());
     // (fninit: 64 bits of precision, as a program has from its start-up code; the emulator begins with 24)
     for (const char* switches : {"/AM /G3 /Ox", "/AMw /Gz /Gs /G3 /Os /Oh", "/AL /G3 /Os", "/AS /G3 /Od", "/AM /G0 /Ox", "/AMw /Gz /Gs /G2 /Os /Oh", "/AL /G2 /Os", "/AS /G0 /Od"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         int wrong = 0;
         for (std::size_t i = 0; i < r.results.size() && i < right.size(); ++i)

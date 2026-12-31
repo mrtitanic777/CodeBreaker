@@ -1,5 +1,5 @@
-// build/compare/compiler_run_32.hpp -- what the code of CodeBreaker's 32-bit C compiler does: random C functions compiled by its own code generator
-// (-zmsc: build/codegen32) and by another compiler, and each called in the emulator with the same arguments. After every call both must have given the
+// build/compare/compiler_run_32.hpp -- what the code of CodeBreaker's 32-bit C compiler does: random C functions compiled by it (build/codegen32)
+// and by another compiler, and each called in the emulator with the same arguments. After every call both must have given the
 // same result, left the same memory behind and kept the registers that are the caller's.
 #pragma once
 
@@ -38,17 +38,16 @@ struct RandomFunctions {
 };
 RandomFunctions random_functions(std::uint32_t seed, Level level);
 
-// The functions compiled by both and called one after the other. `judge`: the other one (`microsoft`: the folder of Visual C++ 2.0).
-// `keep`: a folder the files of both are left in (own, watcom, microsoft); empty: nowhere.
-// `ours`: Own, or OwnFront.
-Verdict difference_32(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep = {}, const std::filesystem::path& microsoft = {},
-                      MadeBy ours = MadeBy::Own);
+// The functions compiled by ours and by Microsoft's (`microsoft`: the folder of Visual C++ 2.0) and called one after the other; where the two part, Microsoft's
+// without optimization is asked too, as with 16 bits.
+// `keep`: a folder the files of both are left in (own, microsoft); empty: nowhere.
+Verdict difference_32(const RandomFunctions& program, std::string_view switches, const std::filesystem::path& microsoft, const std::filesystem::path& keep = {});
 
 // The same beside the results that are recorded (difference_recorded in compiler_run.hpp): of each call what it gives, and one number for the memory it leaves.
-Verdict difference_recorded_32(const RandomFunctions& program, std::string_view switches, RecordedResults& right, MadeBy ours = MadeBy::OwnFront);
+Verdict difference_recorded_32(const RandomFunctions& program, std::string_view switches, RecordedResults& right);
 
 // The same without a record: ours beside ours without optimization (/Od), and beside what `pc` makes, the cl.exe of this PC's own compiler for 32 bits, when it is given.
-Verdict difference_alone_32(const RandomFunctions& program, std::string_view switches, const std::filesystem::path& pc = {}, const std::filesystem::path& keep = {}, MadeBy ours = MadeBy::OwnFront);
+Verdict difference_alone_32(const RandomFunctions& program, std::string_view switches, const std::filesystem::path& pc = {}, const std::filesystem::path& keep = {});
 
 // A program with `unsigned results[calls]` and `void start(void)` compiled by one of them, run, and its results.
 struct RunResult32 {

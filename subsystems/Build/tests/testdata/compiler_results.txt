@@ -3,6 +3,8 @@
 #   both    Open Watcom's compiler and one of Microsoft's (1.52c for 16 bits, Visual C++ 2.0 for 32) made programs that gave these same numbers.
 #   watcom  Microsoft's compilers refuse this C or pass over its #pragma aux. The numbers are those of Open Watcom's program, and our own compiler's without
 #           optimization gave the same. No compiler of Microsoft's has confirmed them.
+#   microsoft  One of Microsoft's compilers and our own, both without optimization, made programs that gave these same numbers.
+#   own     Microsoft's compilers do not take this C. Our own compiler gave the numbers without optimization: no other one has confirmed them.
 0072618596dd5387 both 1ba50 ce3b3722 1bbae ce3b3722 1f4c1 ce3b3722 ffff863c ce3b3722 ffff8118 ce3b3722 fff0985c ce3b3722
 01a62d86901146c9 both 0 0 1 0 7 0 0 ffff 9c40 0 0 1 0 61 0 0 ffff 9c40 0 0 1 0 25 0 0 ffff 9c40 0 0 1 0 61 0 0 ffff 9c40 3f ffb0 9c40 fffd 34 61 0 1234 f000 1001 30 3 fffc 5 fffa 2bc 8 9 a 0 0 0 0 0 0 61 ffca ffca ffca ffca ffca ffca ffca 0 ffca ffca ffca ffca ffca 79 0 0 0 0 ff00 0 0 0 0 ff00 0 0 0 0 2 0 0 0 0 0 0
 0201880bf2320256 both ffff ffff 0 62 0 4 ffff ffff 0 62 0 4 ffff ffff 0 21 0 4 ffff ffff 0 1 0 4 0 fffe 9c40 1 2 0 0 0 0 4 fffe 3 8 5 fffa 2bc 8 9 a 0 0 0 0 0 0 61 20 74 65 78 74 20 6f 66 20 31 35 20 62 79 0 0 0 0 0 0 0 0 0 0 0 0 fffc 0 0 0 0 0 0 0 0

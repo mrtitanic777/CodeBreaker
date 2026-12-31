@@ -1,4 +1,4 @@
-// build/replay/replay_case.hpp -- what the replays of captured tool runs share (x86cc_replay.cpp, x86link_replay.cpp): a case's
+// build/replay/replay_case.hpp -- what the replays of captured tool runs share (x86link_replay.cpp): a case's
 // folder set up from its capture, the folder of each case's outcome, and the walk over a corpus. The replays are the proof of the
 // tools, not part of them: this library (cb_build_replay) is linked by the tests and the replay programs, never by codebreaker.
 #pragma once

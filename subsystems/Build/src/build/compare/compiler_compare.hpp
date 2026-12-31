@@ -47,7 +47,6 @@ struct Lane {
     enum class Bits : std::uint8_t { Sixteen, ThirtyTwo };
     Bits bits = Bits::Sixteen;
     std::string record;   // whose code it is, as the records' names have it ("vc20", "vc40"); empty: the only one
-    bool own_front = false;   // our compiler reads the C with its own front end (build/front), not Open Watcom's
 
     bool is_32() const { return bits == Bits::ThirtyTwo; }
     // NAME.expected or NAME.vc20.expected beside NAME.c, and agreed.txt or agreed.vc20.txt.

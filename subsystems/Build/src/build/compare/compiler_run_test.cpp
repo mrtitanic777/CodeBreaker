@@ -131,7 +131,6 @@ CB_TEST("compiler_run.calls_with_rules_of_their_own_are_right_without_optimizati
         "    put(in_assembly(1000, 20));\n"
         "    put(kept(7));\n"
         "}\n";
-    program.ours_alone = true;
     for (int i = 0; i < 12; ++i) program.calls.push_back("results[" + std::to_string(i) + "]");
     for (const char* switches : {"/AS /G2 /Od", "/AM /G0s /Od", "/AL /G3s /Od", "/AMw /G2s /Od"}) {
         const run::Verdict v = run::difference_recorded(program, switches, recorded());
@@ -159,7 +158,7 @@ CB_TEST("compiler_run.a_programs_own_strlen_is_called", [] {
     program.calls = {"before()", "behind()", "copied()", "to[0] + to[1]"};
     const std::vector<std::uint16_t> right{4, 'f', 1, 'f'};
     for (const char* switches : {"/AM /G2s /Oxs", "/AS /G3s /Ox", "/AMw /G3s /Oxs"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -207,7 +206,7 @@ CB_TEST("compiler_run.the_stack_of_the_caller_is_read_and_written", [] {
     // (not beside Open Watcom's: it pushes SI and DI before BP where /Gw is not asked for, and BP + 2 is then another place)
     const std::vector<std::uint16_t> right{34, 295, 19, 'x', 3, 42, 5, 2};
     for (const char* switches : {"/AM /G2s /Oxs", "/AM /G2sw /Ox", "/AL /G2s /Oxs", "/AM /G0 /Oxs"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -226,7 +225,7 @@ CB_TEST("compiler_run.the_rest_of_an_unsigned_number_is_that_of_its_own_bits", [
     program.calls = {"of_int()", "of_long()", "of_both()", "with_sign()"};
     const std::vector<std::uint16_t> right{8, 3, 2, 65527};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -246,7 +245,7 @@ CB_TEST("compiler_run.an_int_that_is_too_large_loses_its_upper_bits_in_the_short
     const std::vector<std::uint16_t> by_c{40000, 4681, 0, 0, 54470, 31623}, by_machine{61846, 60855, 1, 1, 54470, 31623};
     for (const char* model : {"/AM /G2s", "/AM /G3s", "/AS /G2s"})
         for (const bool rebuilt : {false, true}) {
-            const run::RunResult r = run::run_program(program, std::string(model) + (rebuilt ? " /Oxsh" : " /Oxs"), run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+            const run::RunResult r = run::run_program(program, std::string(model) + (rebuilt ? " /Oxsh" : " /Oxs"), run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
             CB_CHECK_EQ(r.failed, "");
             CB_CHECK(r.results == (rebuilt ? by_machine : by_c));
         }
@@ -272,7 +271,7 @@ CB_TEST("compiler_run.a_signed_char_made_unsigned_and_then_long_has_no_sign_abov
     program.calls = {"widened() low", "widened() high", "masked() low", "masked() high", "both_signed() low", "both_signed() high", "both_unsigned() low", "both_unsigned() high"};
     const std::vector<std::uint16_t> right{0xFFC8, 0, 0xFFC0, 0, 0xFFC8, 0xFFFF, 0x00C8, 0};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -302,7 +301,7 @@ CB_TEST("compiler_run.an_unsigned_division_by_a_variable_that_is_a_power_of_two"
     program.calls = {"by_16()", "by_2()", "long_by_16() low", "long_by_16() high", "long_by_2() low", "long_by_2() high", "with_sign_by_16()", "with_sign_by_2()"};
     const std::vector<std::uint16_t> right{0x0FFF, 0x7FFF, 0xFFFF, 0x0FFF, 0xFFFF, 0x7FFF, 0xFFFE, 0xFFEE};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -326,7 +325,7 @@ CB_TEST("compiler_run.the_rest_of_a_constant_made_signed_is_that_of_the_signed_n
     program.calls = {"of_int()", "of_long() low", "of_long() high", "quotient()"};
     const std::vector<std::uint16_t> right{0xFF00, 0xFFC9, 0xFFFF, 2};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -350,7 +349,7 @@ CB_TEST("compiler_run.a_constant_made_unsigned_is_divided_without_its_sign", [] 
     program.calls = {"by_known()", "by_variable()", "with_sign()"};
     const std::vector<std::uint16_t> right{0x5555, 0x5555, 0xFFFB};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -376,7 +375,7 @@ CB_TEST("compiler_run.a_comparison_for_equality_keeps_the_sign_that_is_made_wide
     program.calls = {"a_sign_between()", "not_equal()", "of_words()", "same_sign()"};
     const std::vector<std::uint16_t> right{0, 1, 0, 1};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -406,7 +405,7 @@ CB_TEST("compiler_run.a_negative_constant_beside_an_unsigned_one_has_16_bits", [
     program.calls = {"equal()", "less()", "divided()", "rest()", "shifted()", "of_long() low", "of_long() high"};
     const std::vector<std::uint16_t> right{1, 1, 65, 0, 0x0FFF, 0x8937, 0x0041};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -432,7 +431,7 @@ CB_TEST("compiler_run.the_smallest_number_divided_by_minus_one_does_not_stop_the
     program.calls = {"known() low", "known() high", "rest() low", "rest() high", "of_int()", "late() low", "late() high"};
     const std::vector<std::uint16_t> right{0, 0x8000, 0, 0, 0x8000, 0, 0x8000};
     for (const char* switches : {"/AM /G2s /Oxs", "/AMw /G3s /Oxsh"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -450,7 +449,7 @@ CB_TEST("compiler_run.an_unread_comparison_of_a_volatile_local_is_compiled", [] 
     program.calls = {"unread(5)", "read(5)", "read(1)"};
     const std::vector<std::uint16_t> right{5, 0, 1};
     for (const char* switches : {"/AM /G3s /Oxs", "/AM /G2s /Oxs"}) {
-        const run::RunResult r = run::run_program(program, switches, run::MadeBy::OwnFront, cb::fs::ScopedTempDir("cbrun").path());
+        const run::RunResult r = run::run_program(program, switches, run::MadeBy::Own, cb::fs::ScopedTempDir("cbrun").path());
         CB_CHECK_EQ(r.failed, "");
         CB_CHECK(r.results == right);
     }
@@ -477,7 +476,7 @@ CB_TEST("compiler_run.results_of_any_type_are_compared", [] {
     cb::fs::write_text(folder.path() / "a.c", "/* switches: /AM /G2s /Ox */\nint results[2]; void _far start(void) { results[1] = 7; }\n");
     cb::fs::write_text(folder.path() / "a.results", "# /AM /G2s /Ox\n0000 0008\n");
     cb::fs::write_text(folder.path() / "b.c", "void _far start(void) {}\n");
-    const run::ProgramsRun done = run::run_folder(folder.path(), {}, 1, run::MadeBy::OwnFront);
+    const run::ProgramsRun done = run::run_folder(folder.path(), {}, 1);
     CB_CHECK_EQ(done.programs, std::size_t{2});
     CB_CHECK_EQ(done.wrong.size(), std::size_t{3});
     if (done.wrong.size() != 3) return;

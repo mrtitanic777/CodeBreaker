@@ -54,22 +54,6 @@ constexpr std::string_view kStrings =
     "void _far * _far _fmemset(void _far *, int, unsigned);\nint _far _fmemcmp(const void _far *, const void _far *, unsigned);\n"
     "#pragma intrinsic(strlen, strcpy, strcat, strcmp, memcpy, memset, memcmp, _fstrlen, _fstrcpy, _fstrcat, _fstrcmp, _fmemcpy, _fmemset, _fmemcmp)\n"
     "char st0[64] = \"\", st1[64] = \"one\", st2[64] = \"a longer \\377 text\";\n";
-// The same functions in C, for a compiler that calls them: no library is linked.
-std::string string_functions() {
-    std::string out;
-    for (const auto& [prefix, reach] : {std::pair<std::string_view, std::string_view>{"", ""}, {"_f", "_far "}}) {
-        for (const std::string_view name : {"strlen", "strcpy", "strcat", "strcmp", "memcpy", "memset", "memcmp"}) out += std::format("#define {0}{1} own_{0}{1}\n", prefix, name);
-        out += std::format("unsigned {1}{0}strlen(const char {1}*s) {{ unsigned n = 0; while (s[n]) n++; return n; }}\n"
-                           "char {1}* {1}{0}strcpy(char {1}*d, const char {1}*s) {{ unsigned n = 0; while ((d[n] = s[n]) != 0) n++; return d; }}\n"
-                           "char {1}* {1}{0}strcat(char {1}*d, const char {1}*s) {{ {0}strcpy(d + {0}strlen(d), s); return d; }}\n"
-                           "void {1}* {1}{0}memcpy(void {1}*d, const void {1}*s, unsigned n) {{ char {1}*t = d; const char {1}*f = s; while (n--) *t++ = *f++; return d; }}\n"
-                           "void {1}* {1}{0}memset(void {1}*d, int c, unsigned n) {{ char {1}*t = d; while (n--) *t++ = (char)c; return d; }}\n"
-                           "int {1}{0}memcmp(const void {1}*p, const void {1}*q, unsigned n) {{ const unsigned char {1}*a = p, {1}*b = q; for (; n--; a++, b++) if (*a != *b) return *a < *b ? -1 : 1; return 0; }}\n"
-                           "int {1}{0}strcmp(const char {1}*a, const char {1}*b) {{ return {0}memcmp(a, b, {0}strlen(a) + 1); }}\n",
-                           prefix, reach);
-    }
-    return out;
-}
 constexpr int kTimes = 4;
 constexpr std::string_view kNoEnd = "it did not end: ";
 
@@ -1015,15 +999,7 @@ std::vector<FloatRoutine> float_routines(const std::set<std::string>& wanted) {
     return out;
 }
 
-std::string in_c(const std::vector<FloatRoutine>& routines) {
-    std::string out;
-    for (const FloatRoutine& r : routines)
-        out += std::format("void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n        push bp\n        mov bp, sp\n        sub sp, 2\n        {}\n        mov sp, bp\n        pop bp\n        {}\n    }}\n}}\n", r.is_far() ? "_far" : "_near",
-                           std::string_view(r.name).substr(1), r.body, r.is_far() ? "retf" : "ret");
-    return out;
-}
-
-// The same for our assembler, which writes the 8087's registers, 10 bytes, a segment and a label of the routine's own in another way.
+// These routines for our assembler, which writes the 8087's registers, 10 bytes, a segment and a label of the routine's own in another way.
 std::string in_assembly(const std::vector<FloatRoutine>& routines, std::string_view segment) {
     std::string out = std::format("segment {} align=2 class=CODE use16\n", segment);
     for (const FloatRoutine& r : routines) {
@@ -1057,7 +1033,7 @@ std::string memory_routines(const std::set<std::string>& wanted) {
     return out;
 }
 
-// How our own front end compiles these: in the program's memory model and not optimized.
+// How our compiler makes these: in the program's memory model and not optimized.
 std::vector<std::string> own_arguments_for_memory_routines(std::string_view switches, const std::string& source, const std::string& object) {
     std::vector<std::string> out{"/c", "/Zl", "/Fo" + object, source};
     for (const std::string_view word : text::split_ws(switches))
@@ -1129,64 +1105,36 @@ RandomProgram random_program(std::uint32_t seed, bool own_stack) { return Maker(
 RunResult run_program(const RandomProgram& program, std::string_view switches, MadeBy maker, const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t most) {
     // (Microsoft's 16-bit compiler has no _stdcall: what the program does is the same without)
     const std::string source_name = program.is_cpp ? "r.cpp" : "r.c";
-    if (program.is_cpp && maker != MadeBy::Microsoft && maker != MadeBy::OwnFront) return {{}, "not compiled: it is C++"};
-    fs::write_text(folder / source_name, (maker == MadeBy::Microsoft ? "#define _stdcall _cdecl\n" : maker == MadeBy::OpenWatcom && program.source.find("strlen(") != std::string::npos ? string_functions() : "") + program.source);
-    std::vector<std::string> args = toolchain::compiler_arguments(switches);
-    if (maker == MadeBy::OpenWatcom) {   // (not optimized: its optimizer takes the sign of a char into the high half of an unsigned long, among other things)
-        std::erase_if(args, [](const std::string& a) { return a == "-zmsc" || a.starts_with("-o"); });
-        args.emplace_back("-od");
-        args.emplace_back("-s");   // (no stack checks, whose routine is not here, when the switches leave /Gs out)
-    }
-    args.emplace_back("-fo=r.obj");
-    args.emplace_back(source_name);
+    fs::write_text(folder / source_name, (maker == MadeBy::Microsoft ? "#define _stdcall _cdecl\n" : "") + program.source);
     if (maker == MadeBy::Microsoft) {
         if (const std::string why = microsoft_object(microsoft, folder, source_name, switches); !why.empty()) return {{}, "not compiled: " + why};
         std::filesystem::rename(folder / "O.OBJ", folder / "r.obj");
-    } else if (maker == MadeBy::OwnFront) {
+    } else {
         std::vector<std::string> own{"/c", "/Zl", "/For.obj", source_name};
         for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
         const tools::Run compiled = tools::compile_c(tools::Bits::Sixteen, own, folder);
         if (compiled.exit_code != 0) return {{}, "not compiled: " + compiled.out};
-    } else {
-        tools::Environment environment;
-        if (program.ours_alone) environment["CB_OWN_CODE_ALONE"] = "1";
-        if (program.in_small_steps) environment["CB_OWN_CODE_SMALL_STEPS"] = "1";
-        const tools::Run compiled = tools::compile(tools::Compiler::I86, args, folder, maker == MadeBy::Own ? environment : tools::Environment{});
-        if (compiled.exit_code != 0) return {{}, "not compiled: " + compiled.out + compiled.err};
     }
     std::vector<std::string> link = {"format", "dos", "name", "r.exe", "file", "r.obj", "option", "quiet,nodefaultlibs,start=_start,map=r.map"};
     const Bytes object = fs::read_file(folder / "r.obj");
-    std::set<std::string> missing = long_routines_missing({&object, 1});
+    const std::set<std::string> missing = long_routines_missing({&object, 1});
     const auto outside = formats::omf::names_of(object).second;
     const std::vector<FloatRoutine> floats = float_routines(outside);
     const std::string memory = memory_routines(outside);
     const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
-    if (maker == MadeBy::OwnFront && !missing.empty()) {   // (as module builds do with it: by our assembler)
+    if (!missing.empty()) {   // (as module builds do: by our assembler)
         fs::write_file(folder / "assembled.obj", long_routines_object(missing, far_code, far_code ? "longs_TEXT" : "_TEXT", "CODE"));
         link.insert(link.end(), {"file", "assembled.obj"});
-        missing.clear();
     }
-    if (maker == MadeBy::OwnFront) {
-        if (!floats.empty()) {
-            fs::write_file(folder / "floats.obj", assembled("the routines for floating point", in_assembly(floats, far_code ? "floats_TEXT" : "_TEXT")));
-            link.insert(link.end(), {"file", "floats.obj"});
-        }
-        if (!memory.empty()) {
-            fs::write_text(folder / "memory.c", memory);
-            const tools::Run made = tools::compile_c(tools::Bits::Sixteen, own_arguments_for_memory_routines(switches, "memory.c", "memory.obj"), folder);
-            if (made.exit_code != 0) return {{}, "its routines are not compiled: " + made.out + made.err};
-            link.insert(link.end(), {"file", "memory.obj"});
-        }
-    } else if (!missing.empty() || !floats.empty() || !memory.empty()) {
-        fs::write_text(folder / "longs.c", long_routines_source(missing, far_code) + in_c(floats) + memory);
-        args.back() = "longs.c";
-        std::ranges::replace(args, std::string("-fpc"), std::string("-fpi87"));   // (they are the 8087's own instructions, and some are the 80387's)
-        std::erase_if(args, [](const std::string& a) { return a.starts_with("-o"); });   // (each of its lines does one thing only)
-        args.insert(args.end() - 2, "-fp3");
-        args[args.size() - 2] = "-fo=longs.obj";
-        const tools::Run made = tools::compile(tools::Compiler::I86, args, folder);
+    if (!floats.empty()) {
+        fs::write_file(folder / "floats.obj", assembled("the routines for floating point", in_assembly(floats, far_code ? "floats_TEXT" : "_TEXT")));
+        link.insert(link.end(), {"file", "floats.obj"});
+    }
+    if (!memory.empty()) {
+        fs::write_text(folder / "memory.c", memory);
+        const tools::Run made = tools::compile_c(tools::Bits::Sixteen, own_arguments_for_memory_routines(switches, "memory.c", "memory.obj"), folder);
         if (made.exit_code != 0) return {{}, "its routines are not compiled: " + made.out + made.err};
-        link.insert(link.end(), {"file", "longs.obj"});
+        link.insert(link.end(), {"file", "memory.obj"});
     }
     if (const std::filesystem::path library = library_of(microsoft, switches); program.is_cpp && maker == MadeBy::Microsoft && std::filesystem::is_regular_file(library))
         link.insert(link.end(), {"library", fs::to_text(library)});
@@ -1286,30 +1234,29 @@ Verdict compared(const RandomProgram& program, const RunResult& ours, const std:
 
 }  // namespace
 
-Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep, const std::filesystem::path& microsoft, MadeBy made_by) {
-    const auto run = [&](MadeBy maker, std::size_t most = kMostInstructions) {
-        if (keep.empty()) return run_program(program, switches, maker, fs::ScopedTempDir("cbrun").path(), microsoft, most);
-        const std::filesystem::path folder = keep / (maker == made_by ? "own" : maker == MadeBy::OpenWatcom ? "watcom" : "microsoft");
-        std::filesystem::create_directories(folder);
-        return run_program(program, switches, maker, folder, microsoft, most);
+Verdict difference(const RandomProgram& program, std::string_view switches, const std::filesystem::path& microsoft, const std::filesystem::path& keep) {
+    const auto run = [&](MadeBy maker, const char* name, std::string_view with, std::size_t most) {
+        if (keep.empty()) return run_program(program, with, maker, fs::ScopedTempDir("cbrun").path(), microsoft, most);
+        std::filesystem::create_directories(keep / name);
+        return run_program(program, with, maker, keep / name, microsoft, most);
     };
-    RunResult theirs = run(MadeBy::OpenWatcom);
-    RunResult ours = run(made_by);
-    if (!microsoft.empty() && (!theirs.failed.empty() || !ours.failed.empty() || theirs.results != ours.results)) {
-        theirs = run(MadeBy::Microsoft);
-        if (!theirs.failed.empty()) return {{}, "Microsoft's: " + theirs.failed + "\n"};
-    }
+    const RunResult theirs = run(MadeBy::Microsoft, "microsoft", switches, kMostInstructions);
+    if (!theirs.failed.empty()) return {{}, "Microsoft's: " + theirs.failed + "\n"};
     // (the other one ended, so ours may only be longer)
-    if (theirs.failed.empty() && ours.failed.starts_with(kNoEnd)) ours = run(made_by, 10 * kMostInstructions);
-    if (!theirs.failed.empty()) return {{}, "Open Watcom's: " + theirs.failed + "\n"};
-    return compared(program, ours, {theirs.results.begin(), theirs.results.end()});
+    RunResult ours = run(MadeBy::Own, "own", switches, kMostInstructions);
+    if (ours.failed.starts_with(kNoEnd)) ours = run(MadeBy::Own, "own", switches, 10 * kMostInstructions);
+    const Verdict said = compared(program, ours, {theirs.results.begin(), theirs.results.end()});
+    if (said.differs.empty() || !ours.failed.empty()) return said;
+    // (its optimizer has faults)
+    const RunResult plain = run(MadeBy::Microsoft, "unoptimized", not_optimized(std::string(switches)), kMostInstructions);
+    return plain.failed.empty() && plain.results == ours.results ? Verdict{{}, "Microsoft's is alone:\n" + said.differs} : said;
 }
 
-Verdict difference_alone(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep, MadeBy made_by) {
+Verdict difference_alone(const RandomProgram& program, std::string_view switches, const std::filesystem::path& keep) {
     const auto run = [&](const char* name, std::string_view with, std::size_t most) {
-        if (keep.empty()) return run_program(program, with, made_by, fs::ScopedTempDir("cbrun").path(), {}, most);
+        if (keep.empty()) return run_program(program, with, MadeBy::Own, fs::ScopedTempDir("cbrun").path(), {}, most);
         std::filesystem::create_directories(keep / name);
-        return run_program(program, with, made_by, keep / name, {}, most);
+        return run_program(program, with, MadeBy::Own, keep / name, {}, most);
     };
     // (one that does not come to its end in so many instructions says nothing)
     const RunResult plain = run("unoptimized", not_optimized(std::string(switches)), 10 * kMostInstructions);
@@ -1345,41 +1292,34 @@ std::string without_entries_for_windows(std::string_view switches) {
     return out;
 }
 
-// Its results into the record, when Open Watcom's compiler and Microsoft's agree. (Microsoft's optimizer has faults: then its code without one. It does not
-// take what C does not have, such as #pragma aux: then our own code without optimization has to agree.)
+// Its results into the record, when Microsoft's compiler and ours agree, both without optimization: what ours makes with it is judged by them. (Microsoft's
+// does not take what its C does not have, such as #pragma aux: then ours without optimization is alone, and the record says so.)
 // Gives why there is no record, or nothing.
 std::string record(const std::string& text, const RandomProgram& program, std::string_view switches, const std::filesystem::path& microsoft, RecordedResults& right) {
-    const auto run = [&](MadeBy maker, std::string_view with) { return run_program(program, with, maker, fs::ScopedTempDir("cbrun").path(), microsoft); };
-    const RunResult watcom = run(MadeBy::OpenWatcom, switches);
-    if (!watcom.failed.empty()) return "Open Watcom's: " + watcom.failed;
+    const auto run = [&](MadeBy maker, std::string_view with) { return run_program(program, not_optimized(std::string(with)), maker, fs::ScopedTempDir("cbrun").path(), microsoft); };
+    const RunResult ours = run(MadeBy::Own, switches);
+    if (!ours.failed.empty()) return "our own without optimization: " + ours.failed;
     // (it passes over #pragma aux: a function whose instructions stand in one is missing then)
     const auto takes = [](const RunResult& r) { return r.failed.starts_with(kNotCompiled) ? !is_refused_c(r.failed) : r.failed.find("undefined symbol") == std::string::npos; };
-    std::string asked(switches);
-    RunResult theirs = run(MadeBy::Microsoft, asked);
-    if (const std::string other = without_entries_for_windows(switches); !takes(theirs) && other != asked) {   // (what the program does is the same)
-        asked = other;
-        theirs = run(MadeBy::Microsoft, asked);
-    }
+    RunResult theirs = run(MadeBy::Microsoft, switches);
+    if (const std::string other = without_entries_for_windows(switches); !takes(theirs) && other != switches) theirs = run(MadeBy::Microsoft, other);   // (what the program does is the same)
     const bool is_taken = takes(theirs);
-    if (is_taken && (!theirs.failed.empty() || theirs.results != watcom.results)) theirs = run(MadeBy::Microsoft, not_optimized(asked));
-    if (!is_taken) theirs = run(MadeBy::OwnFront, not_optimized(std::string(switches)));
-    const std::string other = is_taken ? "Microsoft's" : "our own without optimization";
-    if (!theirs.failed.empty()) return other + ": " + theirs.failed;
-    if (theirs.results != watcom.results) return "Open Watcom's gives other numbers than " + other;
-    right.add(text, is_taken ? RecordedResults::From::Both : RecordedResults::From::OpenWatcom, std::vector<std::uint32_t>(watcom.results.begin(), watcom.results.end()));
+    if (is_taken && !theirs.failed.empty()) return "Microsoft's: " + theirs.failed;
+    if (is_taken && theirs.results != ours.results) return "Microsoft's gives other numbers than our own, both without optimization";
+    right.add(text, is_taken ? RecordedResults::From::Microsoft : RecordedResults::From::Own, std::vector<std::uint32_t>(ours.results.begin(), ours.results.end()));
     return {};
 }
 
 }  // namespace
 
-Verdict difference_recorded(const RandomProgram& program, std::string_view switches, RecordedResults& right, MadeBy made_by) {
+Verdict difference_recorded(const RandomProgram& program, std::string_view switches, RecordedResults& right) {
     std::string text = program.source;
     for (const std::string& call : program.calls) text += "\n" + call;
     std::string why;
     if (const auto microsoft = recording_with(0); microsoft && !right.of(text)) why = record(text, program, switches, *microsoft, right);
     const auto recorded = right.of(text);
     if (!recorded || recorded->size() != program.calls.size()) return {{}, "its results are not recorded" + (why.empty() ? why : ": " + why) + "\n"};
-    const auto run = [&](std::size_t most) { return run_program(program, switches, made_by, fs::ScopedTempDir("cbrun").path(), {}, most); };
+    const auto run = [&](std::size_t most) { return run_program(program, switches, MadeBy::Own, fs::ScopedTempDir("cbrun").path(), {}, most); };
     RunResult ours = run(kMostInstructions);
     if (ours.failed.starts_with(kNoEnd)) ours = run(10 * kMostInstructions);
     return compared(program, ours, *recorded);
@@ -1414,7 +1354,7 @@ std::optional<std::vector<std::uint16_t>> results_in(std::string_view record, st
 
 }  // namespace
 
-ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t jobs, MadeBy maker) {
+ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesystem::path& microsoft, std::size_t jobs) {
     std::vector<std::filesystem::path> files;
     for (const auto& entry : std::filesystem::directory_iterator(folder))
         if (entry.path().extension() == ".c" || entry.path().extension() == ".cpp") files.push_back(entry.path());
@@ -1426,7 +1366,6 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
         const std::string name = fs::to_text(files[n].filename());
         RandomProgram program;
         program.source = fs::read_text(files[n]);
-        program.ours_alone = true;
         program.is_cpp = files[n].extension() == ".cpp";
         constexpr std::string_view kResults = " results[";      // (`unsigned results[40];`, or of int)
         const std::size_t at = program.source.find(kResults);
@@ -1439,8 +1378,7 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
         }
         const std::vector<std::string> all = switches_of(program.source, "/AM /G2s /Ox");
         const std::filesystem::path record = std::filesystem::path(files[n]).replace_extension(".results");
-        const auto run = [&](const std::string& switches, MadeBy by, bool in_small_steps = false) {
-            program.in_small_steps = in_small_steps;
+        const auto run = [&](const std::string& switches, MadeBy by) {
             try {
                 return run_program(program, switches, by, fs::ScopedTempDir("cbprog").path(), microsoft);
             } catch (const std::exception& e) {
@@ -1463,14 +1401,11 @@ ProgramsRun run_folder(const std::filesystem::path& folder, const std::filesyste
             fs::write_text(record, results_text(made));
         }
         const std::string recorded = std::filesystem::exists(record) ? fs::read_text(record) : std::string();
-        enum class Way { Usual, InSmallSteps, NotOptimized };
-        const MadeBy made_by = program.is_cpp ? MadeBy::OwnFront : maker;
         for (const std::string& switches : all)
-            for (const Way way : {Way::Usual, Way::InSmallSteps, Way::NotOptimized}) {
-                if (made_by == MadeBy::OwnFront && way == Way::InSmallSteps) continue;
+            for (const bool optimized : {true, false}) {
                 ++programs[n];
-                const std::string which = name + " " + switches + (way == Way::InSmallSteps ? " in small steps: " : way == Way::NotOptimized ? " without optimization: " : ": ");
-                const RunResult ours = run(way == Way::NotOptimized ? not_optimized(switches) : switches, made_by, way == Way::InSmallSteps);
+                const std::string which = name + " " + switches + (optimized ? ": " : " without optimization: ");
+                const RunResult ours = run(optimized ? switches : not_optimized(switches), MadeBy::Own);
                 if (!ours.failed.empty()) {
                     said[n].push_back(which + ours.failed);
                     continue;

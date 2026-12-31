@@ -774,15 +774,11 @@ add_dependencies(cb_build_tools cb_own_tools_identity)
 target_include_directories(cb_build_tools PRIVATE "${CB_OWN_TOOLS_IDENTITY_DIR}")
 # and the assembler (kernel/Core.Assembler)
 cb_area(assembler)
-# The proof of both tools against the captured runs (build/replay): a library of its own that only cb_tests and the replay programs
-# link (x86cc_replay / x86link_replay <corpus> <scratch> <watcom rel folder>), so codebreaker.exe does not carry it.
-add_library(cb_build_replay STATIC ${CB_REPO}/subsystems/Build/src/build/replay/replay_case.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86cc_replay.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay.cpp)
+# The proof of x86link against the captured runs (build/replay): a library of its own that only cb_tests and the replay program
+# link (x86link_replay <corpus> <scratch> <watcom rel folder>), so codebreaker.exe does not carry it.
+add_library(cb_build_replay STATIC ${CB_REPO}/subsystems/Build/src/build/replay/replay_case.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay.cpp)
 cb_apply_flags(cb_build_replay)
-cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/replay/x86cc_replay_test.cpp")
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay_test.cpp")
-add_executable(x86cc_replay EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/replay/x86cc_replay_main.cpp)
-cb_apply_flags(x86cc_replay)
-target_link_libraries(x86cc_replay PRIVATE cb_build_replay)
 add_executable(x86link_replay EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay_main.cpp)
 cb_apply_flags(x86link_replay)
 target_link_libraries(x86link_replay PRIVATE cb_build_replay)
@@ -965,7 +961,7 @@ target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})
 
 target_link_libraries(cb_tests PRIVATE cb_formats cb_core)
 if(TARGET cb_build_replay)
-  target_link_libraries(cb_tests PRIVATE cb_build_compare cb_build_replay)   # (the replay tests: the proof of x86cc and x86link, not in codebreaker)
+  target_link_libraries(cb_tests PRIVATE cb_build_compare cb_build_replay)   # (the replay tests: the proof of x86link, not in codebreaker)
 endif()
 endif()
 # A running program cannot be overwritten but can be renamed: before codebreaker.exe and cb_tests.exe are linked, a running
