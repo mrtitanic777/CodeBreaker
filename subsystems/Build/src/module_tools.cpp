@@ -328,6 +328,47 @@ std::string data_past_its_room(std::string_view map, std::uint32_t room) {
     return have <= room ? std::string() : std::format("the data segment is {} bytes longer than the original's, and the module cuts it there when it starts", have - room);
 }
 
+std::map<std::uint64_t, std::string> begin_in_the_import_table(const formats::pe::Image& pe, const decompile::c_text::Compilable32& m, const std::vector<std::uint64_t>& starts) {
+    constexpr std::size_t kImportAddressTable = 12;   // (the directory's number)
+    const std::uint64_t base = pe.header().image_base;
+    const std::vector<formats::pe::Import> imports = pe.imports();
+    const formats::pe::DataDirectory table = pe.directory(kImportAddressTable);
+    const auto in_table = [&](std::uint64_t address) { return address >= base + table.rva && address - base - table.rva < table.size; };
+    // (an entry that holds no slot is not the table's: the slots themselves say where it is)
+    const bool is_told = std::ranges::any_of(imports, [&](const formats::pe::Import& i) { return in_table(i.slot_va); });
+    const auto is_slot = [&](std::uint64_t address) {
+        if (is_told) return in_table(address);
+        return std::ranges::any_of(imports, [&](const formats::pe::Import& i) { return address >= i.slot_va && address - i.slot_va < 4; });
+    };
+    std::map<std::uint64_t, std::string> out;
+    for (const std::uint64_t start : starts)
+        if (is_slot(start)) out[start];
+    for (const auto& [address, name] : m.by_va)
+        if (is_slot(static_cast<std::uint64_t>(address))) out[static_cast<std::uint64_t>(address)] = name;
+    return out;
+}
+
+void leave_out(const std::map<std::uint64_t, std::string>& functions, decompile::c_text::Compilable32& m, std::vector<std::uint64_t>& starts) {
+    std::erase_if(starts, [&](std::uint64_t start) { return functions.contains(start); });
+    std::erase_if(m.by_va, [&](const auto& f) { return functions.contains(static_cast<std::uint64_t>(f.first)); });
+    for (const auto& [address, name] : functions) {
+        std::erase(m.order, name);
+        m.texts.erase(name);
+        m.docs.erase(name);
+    }
+}
+
+bool names_one_of(std::string_view text, const std::map<std::uint64_t, std::string>& functions) {
+    return std::ranges::any_of(functions, [&](const auto& f) {
+        const std::string& name = f.second;
+        for (std::size_t at = name.empty() ? std::string_view::npos : text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
+            const std::size_t end = at + name.size();
+            if ((at == 0 || !is_word_byte(text[at - 1])) && (end == text.size() || !is_word_byte(text[end]))) return true;
+        }
+        return false;
+    });
+}
+
 std::optional<std::string> stand_in_from_header(std::string_view header, std::string_view symbol) {
     const std::string name = functions::plain_symbol(symbol);
     if (!text::is_identifier(name)) return std::nullopt;

@@ -77,6 +77,8 @@ std::string Built::report() const {
     out.push_back(std::format("  functions   {} in the module, {} with reconstructed C, {} compiled, {} rejected by the compiler (stand-ins)", functions,
                               with_text, with_text - rejected.size(), rejected.size()));
     out.push_back(std::format("              {} called but not reconstructed (stand-ins), {} left unresolved", absent.size(), undefined.size()));
+    if (!no_functions.empty())
+        out.push_back(std::format("              {} left out, slots of the import address table and no functions: {}", no_functions.size(), first_of(no_functions, 6)));
     if (kind == "pe" && !assembled.empty())
         out.push_back(std::format("              {} linked as the module's own instructions{}", assembled.size(),
                                   assembled_cleanups == 0 ? std::string()
