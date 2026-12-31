@@ -11,7 +11,8 @@ Two things use it:
 - **Old source code.** A project for Visual C++ 1.52c or 2.0 is built with its own switches and the old headers and libraries, which you must have: the repository holds nothing of Microsoft's.
 - **Rebuilt programs.** CodeBreaker's module builds compile the C they made from a program with it, so that the result is close to the original.
 
-It is part of the kernel (`Core.dll`) and starts no other program. The module builds use it only when asked; the usual compiler there is Open Watcom's ([compiler tools](../design/compiler-tools.md)).
+It is part of the kernel (`Core.dll`) and starts no other program. The module builds use it unless `CB_OWN_FRONT=0` is set. The linker behind it is still x86link, which is Open Watcom's code inside CodeBreaker; no
+Open Watcom needs to be installed ([compiler tools](../design/compiler-tools.md)).
 
 **Jump to:** [At a glance](#at-a-glance) · [Calling it](#calling-it) · [Building a project](#building-a-project) · [Switches of cl](#switches-of-cl) · [The language](#the-language) · [Linking](#linking) · [Resources](#resources) ·
 [Module builds](#module-builds) · [How it works](#how-it-works) · [Different on purpose](#different-on-purpose) · [What is missing](#what-is-missing) · [How it is checked](#how-it-is-checked)
@@ -364,7 +365,7 @@ Different from Microsoft's:
 | Variable | What it does |
 |---|---|
 | `CB_WINCOMPILER=1` | With `CB_OWN_FRONT=0`: Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
-| `CB_OWN_FRONT` | On by default; `0` builds with Open Watcom's compilers, `wasm` and `wrc`, as before December 2026. WinCompiler does all of it: our own front end reads the C too. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. In 32 bits the original's instructions need the module's relocation table; where a function is missing and they cannot be used, or the module's data cannot be carried, the build ends with an error that names what is missing and the reason. |
+| `CB_OWN_FRONT` | On by default; `0` builds with Open Watcom's compilers, `wasm` and `wrc`, as before December 2026. WinCompiler does the compiling: our own front end reads the C too. The linker is x86link (Open Watcom's code, in `Core.dll`) either way. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. In 32 bits the original's instructions need the module's relocation table; where a function is missing and they cannot be used, or the module's data cannot be carried, the build ends with an error that names what is missing and the reason. |
 | `CB_OWN_FRONT_VC=40` | The version of Visual C++ for 32-bit code, as `/vc` says it to `cl`. The instructions of C are the same for all of them; what changes is said at `/vc` |
 | `CB_WINCOMPILER_OD=1` | 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
@@ -400,7 +401,7 @@ The assembler reads what the module builds write, not everything that MASM knows
 `--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
 Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
 
-**Variables that nothing sets.** In the C of a rebuild such a variable stands for something that the original had in a register or a buffer, so that function keeps the original's instructions. The usual build finds them by Open Watcom's warning W200. Our front end finds them with **`/NV`**, by the same rule: it only reads the file and writes one line for each, `f0001.c : never set: in_AX`.
+**Variables that nothing sets.** In the C of a rebuild such a variable stands for something that the original had in a register or a buffer, so that function keeps the original's instructions. With `CB_OWN_FRONT=0` a build finds them by Open Watcom's warning W200. Our front end finds them with **`/NV`**, by the same rule: it only reads the file and writes one line for each, `f0001.c : never set: in_AX`.
 
 ## How it works
 

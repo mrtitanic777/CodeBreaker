@@ -96,7 +96,7 @@ CB_TEST("source.vxd.owbuild.without_the_tools_a_build_says_so", [] {
     CB_CHECK_EQ(b.error, "not a W3 bundle");
 });
 
-// Our own assembler and linker need nothing of an Open Watcom folder.
+// Our own assembler and the linker in Core.dll need nothing of an Open Watcom folder.
 CB_TEST("source.vxd.owbuild.our_own_tools_build_without_the_folder", [] {
     if (!cb::toolchain::watcom::is_replaced()) throw cb::testing::Skipped("is about our own tools: not with CB_OWN_FRONT=0");
     OwWorld world(ow::tools_from_settings(std::filesystem::path("nowhere"), "nowhere/open-watcom-v2/rel"));

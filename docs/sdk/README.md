@@ -76,8 +76,8 @@ beside the folder `cbsdk.dll` is in, else in the checkout the library was built 
 ### What a call needs on the computer
 
 - Decompiling runs `decompiler.exe`, which is installed beside the DLL.
-- `cb_module_judge` builds with the module's lane toolchain. For Win32 that is OpenWatcom, which an installed SDK finds only
-  through `CB_OPENWATCOM`.
+- `cb_module_judge` builds with the module's lane toolchain. For Win32 that is in `Core.dll`; with `CB_OWN_FRONT=0` it is
+  OpenWatcom, which an installed SDK finds only through `CB_OPENWATCOM`.
 - Translating needs the tools of its path (`cb_translate_path_list` names them: Python and a C++17 compiler for Python to C++17).
 - A missing tool gives `CB_ERROR_NOT_FOUND`, and the message names it.
 
@@ -209,7 +209,7 @@ SDK 0.3.0.
   own: a stop request is seen when its current run ends.
 - `cb_l2_open_function` lifts functions of 32-bit x86 PE files only.
 - `cb_binary_analyze` finds functions in 32-bit x86 PE and NE files, not in LE, DOS or x64 PE files. An LE's resources are not read.
-- The judge needs the lane's toolchain (OpenWatcom for Win32, found through `CB_OPENWATCOM`). Judge and decompile calls run one at a
+- The judge needs the lane's toolchain (for Win32 nothing more, but with `CB_OWN_FRONT=0` OpenWatcom, found through `CB_OPENWATCOM`). Judge and decompile calls run one at a
   time in a process.
 - Only the Release DLL on Windows is built and tested. A Linux version script exists but is not tested.
 
