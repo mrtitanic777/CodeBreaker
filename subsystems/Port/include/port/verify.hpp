@@ -158,7 +158,6 @@ struct Services {
     base::cache::Cache* cache = nullptr;                      // none: every original run is made
     const base::budget::Limits* limits = nullptr;             // none: no waiting for memory, workers as the machine says
     std::chrono::milliseconds port_timeout = std::chrono::seconds(60);   // a port not ended by then is killed
-    bool steps_back = true;                                   // the command lowers the priority of the whole program, for good: not in a program that does more
 };
 
 // The kind of cache entry the original's runs are kept in (a State kind).

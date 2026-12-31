@@ -632,7 +632,6 @@ CB_TEST("port.verify.command", [] {
     const FakeOriginal original([](const stdfs::path&, const stdfs::path&, std::string_view, cb::ByteView) { return shown("hi\r\n"); });
     v::Services services = patient();
     services.original = &original;
-    services.steps_back = false;   // (every test after this one would run below everything else on the computer)
     const cb::cli::Cli cli("codebreaker", {v::command(services)});
     const auto run = [&](std::vector<std::string> args, int& code) {
         cb::testing::CapturedStd captured;
