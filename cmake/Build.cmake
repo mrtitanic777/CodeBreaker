@@ -798,6 +798,7 @@ cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/random_kinds_t
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/front_run_test.cpp")
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/program_run16_test.cpp")
 cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/c_library16_test.cpp")
+cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/compare/frame_helper16_test.cpp")
 add_executable(cb_compiler_compare EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare_main.cpp)
 cb_apply_flags(cb_compiler_compare)
 target_link_libraries(cb_compiler_compare PRIVATE cb_build_compare)
