@@ -143,6 +143,7 @@ private:
     void ask(std::size_t module);
     void bring(ObjectModule module, std::size_t library, Libraries& libraries);
     void take_wishes_of(std::size_t module);
+    void cannot_open(const std::string& library);
     void take_libraries_of(std::size_t module, Libraries& libraries);
     std::optional<std::size_t> module_with(const std::string& name, const Library& library) const;
     bool take_by_name(Libraries& libraries);
@@ -176,6 +177,7 @@ private:
 
     Plan plan_;
     Say say_;
+    std::set<std::string> libraries_not_there_;                                         // that it was said of
     std::vector<ObjectModule> modules_;
     std::map<std::string, Symbol> symbols_;             // by key()
     std::set<std::pair<std::size_t, std::size_t>> taken_;                       // library and number: what has been brought; nothing is twice

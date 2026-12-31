@@ -197,22 +197,25 @@ private:
     void system() {
         struct System {
             std::string_view name, directives;
+            std::vector<std::string> libraries = {};
         };
-        static constexpr System kAll[] = {
-            {"nt", "runtime console=4.0 format windows nt"},
-            {"nt_win", "runtime windows=4.0 format windows nt"},
-            {"win95", "runtime windows=4.0 format windows nt"},
-            {"nt_dll", "runtime windows=4.0 format windows nt dll"},
+        const std::vector<std::string> nt{"kernel32", "user32", "gdi32", "advapi32", "comdlg32", "ole32", "oleaut32", "winspool", "shell32", "uuid", "comctl32"};
+        const System all[] = {
+            {"nt", "runtime console=4.0 format windows nt", nt},
+            {"nt_win", "runtime windows=4.0 format windows nt", nt},
+            {"win95", "runtime windows=4.0 format windows nt", nt},
+            {"nt_dll", "runtime windows=4.0 format windows nt dll", nt},
             {"win_vxd", "format windows vxd"},
-            {"windows", "option nocaseexact, stack=8k, heapsize=1k, osname='Windows 16-bit' format windows"},
+            {"windows", "option nocaseexact, stack=8k, heapsize=1k, osname='Windows 16-bit' format windows", {"windows"}},
             {"dos", "format dos"},
             {"com", "format dos com"},
-            {"win32", "runtime windows=4.0 format windows nt"},
+            {"win32", "runtime windows=4.0 format windows nt", nt},
             {"rawbin", "format raw bin"},
         };
         const std::string said = word();
-        const auto found = std::ranges::find_if(kAll, [&](const System& s) { return is(said, {s.name, s.name.size()}); });
-        if (found == std::end(kAll)) not_made(said);
+        const auto found = std::ranges::find_if(all, [&](const System& s) { return is(said, {s.name, s.name.size()}); });
+        if (found == std::end(all)) not_made(said);
+        plan_.system_libraries = found->libraries;
         text_.insert(at_, std::string(" ") += found->directives);       // (what follows may say more of the format)
     }
     void name() { plan_.output = word(); }

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "build/functions.hpp"
 #include "build/own_tools.hpp"
 #include "core/bytes.hpp"
 #include "core/fs.hpp"
@@ -14,6 +15,7 @@
 #include "core/testing.hpp"
 #include "core/tools.hpp"
 #include "jobs/workers.hpp"
+#include "toolchain/watcom.hpp"
 
 namespace {
 
@@ -171,4 +173,29 @@ CB_TEST("own_build.a_32_bit_module_with_a_refused_function_and_one_that_lacks_a_
     CB_CHECK_EQ(none.exit, 1);
     CB_CHECK(says(none, "fixed.exe: NOT BUILT: its data is missing: the module has no relocation table"));
     CB_CHECK(!std::filesystem::exists(none.image));
+});
+
+// The functions of a 32-bit module as they are linked to be judged: `option undefsok` lets a link go through without the C library, and then what calls it
+// does something else than the original.
+CB_TEST("own_build.a_32_bit_function_that_is_judged_has_the_c_library", [] {
+    const toolchain::watcom::OpenWatcom ow(open_watcom());
+    if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
+    constexpr auto k32 = toolchain::watcom::Target::Win32;
+    functions::Tools32 tools;
+    tools.wcc = {ow.cc(k32), ow.environment(k32)};
+    tools.wlink = ow.tool("wlink");
+    tools.wasm = ow.tool("wasm");
+    tools.link_head = ow.library_folder_lines(k32);
+    tools.link_head.push_back("option map");
+    tools.runtime_lines = {"library clib3r.lib"};
+    tools.publics = [](ByteView) { return Words{"_measured"}; };
+    const fs::ScopedTempDir dir("ownbuild");
+    const functions::Texts texts = {{"measured", "int __cdecl measured(const char *a, double *x) { *x = sin(*x); return (int)strlen(a) + strcmp(a, \"other\"); }"}};
+    functions::FunctionBuilder builder({});
+    const functions::Built32 built = builder.build32(tools, {.header = "#include <math.h>\n#include <string.h>\n", .texts = texts, .order = {"measured"}, .outdir = dir.path(), .cflags = {"-zq", "-bt=nt", "-5r"}, .jobs = 1});
+    for (const auto& [name, why] : built.dropped) std::cerr << "  " << name << ": " << why << '\n';
+    CB_CHECK(built.dll.has_value());
+    const std::string map = fs::read_text(dir.path() / "m.map");
+    CB_CHECK(map.find("clib3r.lib") != std::string::npos);
+    CB_CHECK(map.find("Unresolved References") == std::string::npos);
 });

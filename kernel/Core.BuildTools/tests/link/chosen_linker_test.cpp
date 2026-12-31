@@ -73,3 +73,36 @@ CB_TEST("link.chosen.ours_unless_x86link_is_asked_for", [] {
     cb::build::tools::link(a_link({"windows"}), here, {{"CB_WLINK", "x86link"}});
     CB_CHECK(stdfs::exists(here / "a.exe") && !is_ours(here / "a.exe"));
 });
+
+// A program that calls `helper_`, which a library in a folder of its own has.
+CB_TEST("link.chosen.libraries_are_found_in_the_folders_of_LIB", [] {
+    const stdfs::path here = folder();
+    Object caller("main");
+    const int text = caller.segment("_TEXT", "CODE", 4);
+    const int helper = caller.external("helper_");
+    caller.data(text, Bytes{0xE8, 0, 0, 0xC3});
+    constexpr int kOffset16 = 1;
+    caller.refers(1, kOffset16, helper, true);
+    cb::fs::write_file(here / "main.obj", caller.done(text));
+    Object called("helper");
+    const int code = called.segment("_TEXT", "CODE", 1);
+    called.defines("helper_", code, 0);
+    called.data(code, Bytes{0xC3});
+    stdfs::create_directories(here / "lib");
+    cb::fs::write_file(here / "lib" / "windows.lib", library({called.done()}));
+
+    const std::map<std::string, std::string> folders{{"LIB", "nowhere;" + cb::fs::to_text(here / "lib")}};
+    const std::vector<std::string> named{"format", "windows", "name", "a.exe", "file", "main.obj", "library", "windows"};
+    const auto found = cb::build::tools::link(named, here, folders);
+    CB_CHECK_EQ(found.exit_code, 0);
+    CB_CHECK(found.err.find("helper_") == std::string::npos);
+    // (the libraries of a system need no naming)
+    const auto system = cb::build::tools::link({"system", "windows", "name", "a.exe", "file", "main.obj"}, here, folders);
+    CB_CHECK_EQ(system.exit_code, 0);
+    CB_CHECK(system.err.find("helper_") == std::string::npos);
+    // Without the folder: what is missing is said, though undefined names are allowed; of the system's own libraries nothing.
+    const auto missing = cb::build::tools::link({"system", "windows", "option", "undefsok", "name", "a.exe", "file", "main.obj", "library", "other"}, here);
+    CB_CHECK_EQ(missing.exit_code, 0);
+    CB_CHECK(missing.err.find("Warning! W1008: cannot open other.lib : no such file\n") != std::string::npos);
+    CB_CHECK(missing.err.find("windows.lib") == std::string::npos);
+});

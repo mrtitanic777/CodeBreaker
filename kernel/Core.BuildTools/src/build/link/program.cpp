@@ -45,10 +45,11 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
         asked(name).is_wanted = true;
     }
     for (const std::string& name : plan_.libraries)
-        if (!libraries.add(name) && plan_.is_like_link) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
+        if (!libraries.add(name)) cannot_open(name);
     for (std::size_t m = 0; m < modules_.size(); ++m) define(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) ask(m);
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
+    for (const std::string& name : plan_.system_libraries) libraries.add(name);
     resolve(libraries);
     take_stand_ins();
     if (plan_.leaves_out_functions) leave_out_unused();
@@ -247,11 +248,17 @@ void Program::take_wishes_of(std::size_t m) {
     for (const ExportedName& e : modules_[m].exports) asked(e.internal).is_wanted = true;
 }
 
+// LINK ends there; the directives go on, and what is not defined then is said of as well.
+void Program::cannot_open(const std::string& library) {
+    const std::string file = library_file_name(library), said = std::format("cannot open {} : no such file", file);
+    if (plan_.is_like_link || plan_.is_like_link_32) throw Fault(fault::kNoLibrary, said);
+    if (libraries_not_there_.insert(upper(file)).second) say_(fault::kNoLibrary, said);
+}
+
 void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
     if (!plan_.uses_default_libraries) return;
     for (const std::string& name : modules_[m].libraries)
-        if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && plan_.is_like_link_32)
-            throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
+        if (std::ranges::find(plan_.libraries_left_out, plain_library_name(name)) == plan_.libraries_left_out.end() && !libraries.add(name) && !plan_.is_like_link) cannot_open(name);
 }
 
 void Program::bring(ObjectModule module, std::size_t library, Libraries& libraries) {
