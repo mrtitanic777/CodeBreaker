@@ -89,14 +89,18 @@ static int scan_whole(struct source *s, unsigned base, struct whole *w) {
     return any;
 }
 
-#define MOST_DIGITS 350
 #define MOST_EXPONENT 100000000L
 /* A number with a point, which goes where `more` says, if it is not null; 0: there is none. The first digits that are not 0 are kept, as a whole number, and `power` says by which power of ten; of all
    others it only counts whether one is not 0. */
 static int scan_double(struct source *s, char size, char distance, va_list *more) {
-    LARGE char text[1 + MOST_DIGITS + 1 + 12 + 1];                    /* sign, digits, one for the others, exponent */
+#ifdef _LIB_16
+    char *const text = _lib_scan_room;
+#else
+    char text[SCAN_ROOM];
+#endif
     long power = 0, exponent = 0;
     int c = next_of_value(s), n = 0, digits = 0, any = 0, behind_point = 0, has_more = 0, is_negative = 0, i;
+    if (_lib_scan_double == 0) _amsg_exit(2);
     if (c == '-' || c == '+') {
         if (c == '-') text[n++] = '-';
         c = next_of_value(s);
@@ -108,7 +112,7 @@ static int scan_double(struct source *s, char size, char distance, va_list *more
         }
         if (!_isctype(c, _DIGIT)) break;
         any = 1;
-        if (digits == MOST_DIGITS) {
+        if (digits == SCAN_DIGITS) {
             has_more |= c != '0';
             power += !behind_point;
         } else {
@@ -130,7 +134,6 @@ static int scan_double(struct source *s, char size, char distance, va_list *more
     }
     back(s, c);
     if (!any) return 0;
-    if (_lib_scan_double == 0) _amsg_exit(2);
     if (digits == 0) text[n++] = '0';
     if (has_more) {
         text[n++] = '1';

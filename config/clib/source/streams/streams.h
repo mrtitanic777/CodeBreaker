@@ -8,7 +8,11 @@
 #define OWN_BUFFER _IOMYBUF             /* from _sys_allocate, not the program's */
 #define COMMITS 0x4000                  /* of _lib_mode alone: a flush goes to the disk */
 #define IN_USE (_IOREAD | _IOWRT | _IORW)
+#ifdef _LIB_16                          /* (in small programs it comes from the 64 KB of all data) */
+#define BUFFER_SIZE 512
+#else
 #define BUFFER_SIZE 4096
+#endif
 
 /* What there is of a stream beside what a program sees of it: in 16 bits a FILE has room for nothing more. */
 struct beside {

@@ -122,11 +122,19 @@ struct sys_time {
 #define SYS_FOLDER 0x10
 #define SYS_ARCHIVE 0x20
 
+/* (room for a name with its 0; that of a time zone, which DOS does not know) */
+#ifdef _LIB_16
+#define SYS_NAME 14
+#define SYS_ZONE_NAME 2
+#else
+#define SYS_NAME 260
+#define SYS_ZONE_NAME 64
+#endif
 struct sys_file {
     unsigned attributes;
     unsigned long size;
     struct sys_time written, read, made;    /* year 0: the system does not keep it */
-    char name[260];                     /* (from _sys_find) */
+    char name[SYS_NAME];                /* (from _sys_find) */
 };
 
 int __cdecl _sys_attributes(const char *path, unsigned *attributes);
@@ -174,7 +182,7 @@ struct sys_zone {
     long minutes;                       /* behind Greenwich in winter */
     long summer;                        /* ... and so much is added to that in summer: -60 */
     struct sys_change to_winter, to_summer;
-    char names[2][64];                  /* of the time in winter and in summer */
+    char names[2][SYS_ZONE_NAME];       /* of the time in winter and in summer */
     int is_summer;                      /* now */
 };
 /* 0: the system does not know. */

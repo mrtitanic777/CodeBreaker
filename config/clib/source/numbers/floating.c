@@ -21,6 +21,9 @@ static void prepare(void) {
     if (_sys_prepare_floating() != 0) _amsg_exit(2);
     _lib_format_double = _lib_double_field;
     _lib_scan_double = scan_double;
+#ifdef _LIB_16
+    _lib_scan_room = _lib_decimal_room.text + sizeof(_lib_decimal_room.text) - SCAN_ROOM;
+#endif
 }
 function _lib_prepare_floating = prepare;
 function _lib_end_floating = _sys_end_floating;

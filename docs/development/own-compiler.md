@@ -317,6 +317,8 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 
 A program that does not compute with floating point needs no coprocessor. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
 
+A program has 20 files open at most, as with 1.52c. Its data and those of the library share 64 KB in the small and medium model; the library's take about as much of that as Microsoft's. A function that is compiled without `/Gs` ends the program with `R6000` when the stack is full.
+
 `system` in DOS needs version 3 or later. `printf` and `scanf` take a `long double` of 80 bits, but keep no more of it than a `double` has. Not there in 16 bits: a DLL's start (`SDLLCEW`), the tiny model, `_dos_...`, `_bios_...`, `_int86`, `_fmalloc`, `_nmalloc`, `_halloc` and the `_f...` functions of `string.h`.
 
 ## Resources

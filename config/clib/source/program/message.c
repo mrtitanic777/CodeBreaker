@@ -15,6 +15,7 @@ static const struct {
     const char *text;
 } messages[] = {
 #ifdef _LIB_16
+    {0, "stack overflow"},
     {2, "floating-point support not loaded"},
 #else
     {2, "floating point not loaded"},
@@ -22,7 +23,9 @@ static const struct {
     {8, "not enough space for arguments"},
     {9, "not enough space for environment"},
     {10, "abnormal program termination"},
+#ifdef _SYS_HAS_THREADS
     {16, "not enough space for thread data"},
+#endif
     {25, "pure virtual function call"},
 };
 

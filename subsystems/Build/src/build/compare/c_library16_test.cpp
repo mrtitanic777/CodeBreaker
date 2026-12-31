@@ -8,6 +8,7 @@
 
 #include "build/compare/program_run16.hpp"
 #include "build/own_tools.hpp"
+#include "core/bytes.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -28,9 +29,7 @@ struct Ended {
     std::string out;
     int exit_code = 0;
 };
-// `library`: a DLL that the program needs beside it.
-Ended made_and_run(const std::string& name, const std::vector<std::string>& switches, Coprocessor coprocessor = Coprocessor::Present, const stdfs::path& library = {}) {
-    const cb::fs::ScopedTempDir folder("cb-clib16");
+void make(const std::string& name, const std::vector<std::string>& switches, const cb::fs::ScopedTempDir& folder) {
     std::vector<std::string> words = {"/nologo", "/Feprogram.exe"};
     words.insert(words.end(), switches.begin(), switches.end());
     words.push_back(cb::fs::to_text(data() / (name + ".c")));
@@ -38,6 +37,11 @@ Ended made_and_run(const std::string& name, const std::vector<std::string>& swit
     const auto made = own_tools::run(own_tools::Tool::Compiler, cb::build::Processor::i86, words, folder.path(), {});
     if (made.exit_code != 0) CB_CHECK_EQ(made.out + made.err, "");
     CB_CHECK_EQ(made.exit_code, 0);
+}
+// `library`: a DLL that the program needs beside it.
+Ended made_and_run(const std::string& name, const std::vector<std::string>& switches, Coprocessor coprocessor = Coprocessor::Present, const stdfs::path& library = {}) {
+    const cb::fs::ScopedTempDir folder("cb-clib16");
+    make(name, switches, folder);
     if (!library.empty()) stdfs::copy_file(library, folder.path() / library.filename());
     const auto run = cb::build::compare::run_program16(folder.path() / "program.exe", "first \"second word\" third", folder.path(), cb::build::compare::kMostSteps16, coprocessor);
     CB_CHECK_EQ(run.failed, "");
@@ -80,6 +84,28 @@ CB_TEST("c_library16.programs_for_windows", [] {
         CB_CHECK_EQ(run.out, expected("window_16"));
         CB_CHECK_EQ(run.exit_code, 6);
     }
+});
+
+CB_TEST("c_library16.a_full_stack_ends_the_program", [] {
+    for (const char* const model : {"/AS", "/AL"}) {
+        const Ended run = made_and_run("overflow_16", {model});
+        CB_CHECK_EQ(run.out, "110 17\n\nrun-time error R6000\n- stack overflow\n");
+        CB_CHECK_EQ(run.exit_code, 255);
+        const cb::fs::ScopedTempDir folder("cb-clib16");
+        make("overflow_16", {"/GA", model}, folder);
+        CB_CHECK_EQ(cb::build::compare::run_program16(folder.path() / "program.exe", "", folder.path()).failed, "FatalAppExit: stack overflow");
+    }
+});
+
+// The library's share of the 64 KB that all data of a small program has to fit in. With that of 1.52c this program takes 3292 bytes.
+CB_TEST("c_library16.the_librarys_data_are_few", [] {
+    const cb::fs::ScopedTempDir folder("cb-clib16");
+    make("floating_16", {"/GA", "/AS"}, folder);
+    const cb::Bytes program = cb::fs::read_file(folder.path() / "program.exe");
+    const auto word = [&](std::size_t at) { return static_cast<std::size_t>(program.at(at) | program.at(at + 1) << 8); };
+    const std::size_t header = word(0x3C), segments = header + word(header + 0x22), data = word(header + 0x0E);
+    CB_CHECK_EQ(data, std::size_t{2});
+    CB_CHECK(word(segments + (data - 1) * 8 + 6) < 3000);
 });
 
 CB_TEST("c_library16.without_floating_point_no_coprocessor_is_needed", [] {

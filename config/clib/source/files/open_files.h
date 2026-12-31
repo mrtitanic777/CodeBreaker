@@ -4,10 +4,13 @@
 
 #include "../library.h"
 
+/* (a handle of DOS is a small number) */
 #ifdef _LIB_16
-#define MOST_FILES 64
+#define MOST_FILES 20
+typedef int file_handle;
 #else
 #define MOST_FILES 512
+typedef long file_handle;
 #endif
 
 #define IS_OPEN 0x01                    /* (the bits have the values of Microsoft's table, for who knows them) */
@@ -18,7 +21,7 @@
 #define IS_TEXT 0x80
 
 struct open_file {
-    long handle;
+    file_handle handle;
     unsigned char flags;
     unsigned char has_next, next;       /* a character read too much where nothing can be read again */
     unsigned taken;                     /* so many bytes of the file made the text that _read gave last */

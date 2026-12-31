@@ -38,13 +38,16 @@ void __cdecl _lib_begin(void);
 
 /* ---- the data of a thread */
 
+#define MESSAGE_SIZE 96
 struct thread {
     int error;                          /* errno */
     unsigned long system_error;         /* _doserrno */
     char *next_word;                    /* strtok */
-    char message[96];                   /* _strerror */
+#ifdef _SYS_HAS_THREADS                 /* (without threads they stand with the functions that need them) */
+    char message[MESSAGE_SIZE];         /* _strerror */
     struct tm calendar;                 /* gmtime, localtime */
     char date[26];                      /* asctime, ctime */
+#endif
     void *handle;                       /* the system's for a thread of _beginthread */
     unsigned long chance;               /* rand: one less than its number, for that begins as 1 */
 };

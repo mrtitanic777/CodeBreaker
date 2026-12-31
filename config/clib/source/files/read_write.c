@@ -1,4 +1,4 @@
-/* _read _write _lseek _tell _eof _filelength _chsize _commit _locking: open files read and written */
+/* _read _write _lseek _tell _eof _filelength _commit _locking: open files read and written */
 #include <errno.h>
 #include <io.h>
 #include <stdlib.h>
@@ -6,6 +6,12 @@
 #include <sys/locking.h>
 #include "open_files.h"
 
+/* (in 16 bits it is taken from the data segment) */
+#ifdef _LIB_16
+#define PIECE 256
+#else
+#define PIECE 512
+#endif
 #define MARK 0x1a                       /* ^Z, the end of a text */
 
 /* What was read as a text: CR and LF are LF, and a ^Z is the end. `count` is not 0. */
@@ -89,7 +95,7 @@ int __cdecl _write(int file, const void *from, unsigned int count) {
         _sys_seek(f->handle, 0, 2, &place);
     }
     if (f->flags & IS_TEXT) {
-        LARGE char line[512];
+        LARGE char line[PIECE];
         while (taken < count && error == 0) {
             /* a piece with CR before each LF; how much of it was written says how much of the text was */
             size_t length = 0, begin = taken;
@@ -153,31 +159,6 @@ int __cdecl _eof(int file) {
     if (error == 0) error = _sys_seek(f->handle, 0, 2, &end);
     if (error == 0 && here != end) error = _sys_seek(f->handle, here, 0, &back);
     return error != 0 ? _lib_no(error) : here == end;
-}
-
-/* Longer: with zeros. */
-int __cdecl _chsize(int file, long size) {
-    static const char zeros[512] = {0};
-    struct open_file *f = _lib_file(file);
-    long here, end, place;
-    int error;
-    if (f == 0) return -1;
-    error = _sys_seek(f->handle, 0, 1, &here);
-    if (error == 0) error = _sys_seek(f->handle, 0, 2, &end);
-    if (error == 0 && size < end) {
-        error = _sys_seek(f->handle, size, 0, &place);
-        if (error == 0) error = _sys_cut(f->handle);
-    }
-    while (error == 0 && end < size) {
-        size_t done;
-        const long left = size - end;
-        const size_t piece = left < (long)sizeof(zeros) ? (size_t)left : sizeof(zeros);
-        error = _sys_write(f->handle, zeros, piece, &done);
-        end += (long)done;
-        if (error == 0 && done < piece) error = 112;
-    }
-    if (error == 0) error = _sys_seek(f->handle, here, 0, &place);
-    return error != 0 ? _lib_no(error) : 0;
 }
 
 int __cdecl _commit(int file) {

@@ -42,7 +42,7 @@ static void fill(struct _stat *about, unsigned dev, unsigned short may, const st
 static int is_root(const char *path) {
     unsigned attributes;
     const char *at = path;
-    LARGE char here[261];
+    char here[8];
     if (at[0] != 0 && at[1] == ':') at += 2;
     if (*at == 0) return 0;
     if (_sys_attributes(path, &attributes) != 0 || !(attributes & SYS_FOLDER)) return 0;

@@ -53,4 +53,9 @@ int __cdecl _lib_scan_text(const char *text, const char *format, va_list more);
 extern void (__cdecl *_lib_format_double)(struct sink *sink, const struct conversion *c, va_list *more);
 extern void (__cdecl *_lib_scan_double)(const char *text, char size, void _LIB_FAR *to);
 
+/* 16 bits: where scanf puts that text, of which it has none itself. SCAN_ROOM: a sign, the digits, one for the others, the exponent. */
+#define SCAN_DIGITS 350
+#define SCAN_ROOM (1 + SCAN_DIGITS + 1 + 12 + 1)
+extern char *_lib_scan_room;
+
 #endif
