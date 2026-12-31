@@ -74,11 +74,14 @@ CB_TEST("symbols.windows_headers.sixteen_bits", [] {
 
 CB_TEST("symbols.windows_headers.the_shipped_lists", [] {
     const std::vector<std::string> names = shipped().names();
-    for (const char* name : {"windows.h", "commctrl.h", "commdlg.h", "mmsystem.h", "shellapi.h", "tapi.h", "winnetwk.h", "winver.h"}) CB_CHECK(std::ranges::find(names, name) != names.end());
+    for (const char* name : {"windows.h", "commctrl.h", "commdlg.h", "mmsystem.h", "rpc.h", "rpcndr.h", "shellapi.h", "tapi.h", "winnetwk.h", "winver.h"}) CB_CHECK(std::ranges::find(names, name) != names.end());
     for (const std::string& name : names) CB_CHECK(shipped().text(name).has_value());
     const std::string windows = shipped().text("windows.h").value();
     for (const char* line : {"#define WM_PAINT 0xF", "typedef unsigned long DWORD;", "typedef int BOOL;"}) CB_CHECK(has(windows, line));
     CB_CHECK(windows.find("CreateWindowExA(") != std::string::npos);
+    const std::string rpc = shipped().text("rpc.h").value() + shipped().text("rpcdce.h").value() + shipped().text("rpcndr.h").value();
+    for (const char* line : {"typedef GUID UUID;", "typedef RPC_BINDING_HANDLE handle_t;", "#define RpcTryFinally __try {"}) CB_CHECK(has(rpc, line));
+    CB_CHECK(rpc.find("UuidCreate(") != std::string::npos);
     CB_CHECK(!WindowsHeaders().text("windows.h"));
 });
 
@@ -97,7 +100,7 @@ CB_TEST("symbols.windows_headers.no_macro_hides_a_field_behind_a_parameter", [] 
                 if (!std::regex_match(line, macro, MACRO)) continue;
                 ++macros;
                 const std::string id = macro[1], parameters = macro[2], body = macro[3];
-                if (id == "FIELD_OFFSET" || id == "FIELDOFFSET" || id == "CONTAINING_RECORD") continue;   // (a field's name is what they are given)
+                if (id == "FIELD_OFFSET" || id == "FIELDOFFSET" || id == "CONTAINING_RECORD" || id == "NdrFieldOffset") continue;   // (a field's name is what they are given)
                 std::set<std::string> given;
                 for (std::sregex_iterator it(parameters.begin(), parameters.end(), WORD), end; it != end; ++it) given.insert(it->str());
                 for (std::sregex_iterator it(body.begin(), body.end(), FIELD), end; it != end; ++it)
