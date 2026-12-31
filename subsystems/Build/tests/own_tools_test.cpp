@@ -146,6 +146,12 @@ CB_TEST("own_tools.a_windows_program_needs_no_headers_of_microsofts", [] {
                                 "RPC_STATUS ask(handle_t server, UUID *made) {\n    RPC_STATUS status = RpcEpResolveBinding(server, NULL);\n"
                                 "    RpcTryExcept\n        if (status == RPC_S_OK) status = UuidCreate(made);\n    RpcExcept(1)\n        status = RpcExceptionCode();\n    RpcEndExcept\n    return status;\n}\n");
     for (const Words& words : {Words{"/nologo", "/c", "/W3", "/WX", "c.c"}, Words{"/nologo", "/c", "/W3", "/WX", "/Tpc.c"}}) CB_CHECK_EQ(run(words).out, "c.c\n");
+    // (the DDK's header for pictures drawn past GDI)
+    fs::write_text(dir / "d.c", "#define STRICT\n#include <windows.h>\n#include <mmsystem.h>\n#include <dciman.h>\n"
+                                "typedef char is_72[sizeof(DCISURFACEINFO) == 72 ? 1 : -1];\ntypedef char is_84[sizeof(DCIOFFSCREEN) == 84 ? 1 : -1];\n"
+                                "int open(HDC *dc, LPDCISURFACEINFO *made) {\n    *dc = DCIOpenProvider();\n    return *dc ? DCICreatePrimary(*dc, made) : DCI_FAIL_UNSUPPORTED;\n}\n"
+                                "DWORD format(void) {\n    return YUY2;\n}\n");
+    for (const Words& words : {Words{"/nologo", "/c", "/W3", "/WX", "d.c"}, Words{"/nologo", "/c", "/W3", "/WX", "/Tpd.c"}}) CB_CHECK_EQ(run(words).out, "d.c\n");
     fs::write_text(dir / "windows.h", "#error mine\n");
     CB_CHECK(run({"/nologo", "/c", "/I.", "a.c"}).out.find("mine") != std::string::npos);
     fs::write_text(dir / "b.c", "#include <nowhere.h>\n");
@@ -166,6 +172,10 @@ CB_TEST("own_tools.a_16_bit_windows_program_needs_nothing_of_microsofts", [] {
                                 "    c.lpfnWndProc = handler;\n    c.hInstance = instance;\n    c.hIcon = LoadIcon(NULL, IDI_APPLICATION);\n    c.lpszClassName = \"A\";\n"
                                 "    if (!before && !RegisterClass(&c)) return 1;\n    ShowWindow(CreateWindow(\"A\", line, WS_OVERLAPPEDWINDOW, 0, 0, 9, 9, NULL, NULL, instance, NULL), show);\n"
                                 "    while (GetMessage(&message, NULL, 0, 0)) DispatchMessage(&message);\n    return (int)message.wParam;\n}\n");
+    fs::write_text(dir / "d.c", "#include <windows.h>\n#include <mmsystem.h>\n#include <dciman.h>\n"
+                                "typedef char is_72[sizeof(DCISURFACEINFO) == 72 ? 1 : -1];\ntypedef char is_34[sizeof(RGNDATA) == 34 ? 1 : -1];\n"
+                                "int open(HDC FAR *dc, LPDCISURFACEINFO FAR *made) {\n    *dc = DCIOpenProvider();\n    return *dc ? DCICreatePrimary(*dc, made) : DCI_FAIL_UNSUPPORTED;\n}\n"
+                                "DWORD format(void) {\n    return mmioFOURCC('W', 'A', 'V', 'E') ^ YUY2;\n}\n");
     fs::write_text(dir / "start.asm", ".model small, pascal\n.386\nextrn INITTASK:far, WAITEVENT:far, INITAPP:far, WINMAIN:near\n.stack 1400h\n.data\ndb 16 dup (0)\n.code\n"
                                       "start:\n    call INITTASK\n    push di\n    push si\n    push es\n    push bx\n    push dx\n    push 0\n    call WAITEVENT\n    push di\n    call INITAPP\n"
                                       "    call WINMAIN\n    mov ah, 4Ch\n    int 21h\nend start\n");
@@ -173,6 +183,7 @@ CB_TEST("own_tools.a_16_bit_windows_program_needs_nothing_of_microsofts", [] {
     const auto run = [&](own_tools::Tool tool, const Words& words) { return own_tools::run(tool, build::Processor::i86, words, dir, {{"LIB", ""}, {"INCLUDE", ""}}); };
     const build::ToolOutcome compiled = run(own_tools::Tool::Compiler, {"/nologo", "/c", "/W3", "/WX", "/Zl", "/Gs", "/GA", "a.c"});
     CB_CHECK_EQ(compiled.out, "a.c\n");
+    CB_CHECK_EQ(run(own_tools::Tool::Compiler, {"/nologo", "/c", "/W3", "/WX", "d.c"}).out, "d.c\n");
     CB_CHECK_EQ(compiled.exit_code, 0);
     CB_CHECK_EQ(run(own_tools::Tool::Assembler, {"/nologo", "/c", "start.asm"}).exit_code, 0);
     const build::ToolOutcome made = run(own_tools::Tool::Linker, {"/nologo", "/nod", "start.obj a.obj,a.exe,nul,libw.lib,a.def;"});

@@ -15,6 +15,9 @@ I	lzexpand.h	windows.h
 I	commctrl.h	prsht.h
 I	drivinit.h	print.h
 I	print.h	prsht.h
+I	dciddi.h	windows.h
+I	dciman.h	windows.h
+I	dciman.h	dciddi.h
 L		windows.h	#ifndef WINVER
 L		windows.h	#define WINVER 0x400
 L		windows.h	#endif
@@ -76,6 +79,7 @@ L		windows.h	#endif
 M	EXPENTRY	ddeml.h		WINAPI
 M	DefDriverProc	mmsystem.h		DrvDefDriverProc
 M	DIBINDEX	mmsystem.h	(n)	MAKELONG((n), 0x10FF)
+M	MAKEFOURCC	mmsystem.h	(a, b, c, d)	((DWORD)(BYTE)(a) | (DWORD)(BYTE)(b) << 8 | (DWORD)(BYTE)(c) << 16 | (DWORD)(BYTE)(d) << 24)
 M	FOURCC_DOS	mmsystem.h		MAKEFOURCC('D', 'O', 'S', ' ')
 M	FOURCC_LIST	mmsystem.h		MAKEFOURCC('L', 'I', 'S', 'T')
 M	FOURCC_MEM	mmsystem.h		MAKEFOURCC('M', 'E', 'M', ' ')
@@ -2477,4 +2481,64 @@ N	VIF_CANNOTRENAME	ver.h		8192L
 N	VIF_CANNOTDELETECUR	ver.h		16384L
 N	VIF_OUTOFMEMORY	ver.h		32768L
 N	MCI_SEQ_NONE	mmsystem.h		65533L
-end	2479	e7511aa8292df16e6480d925b0850eaf67116ed2133990bfa0a1e9c76910a1b6
+N	DCI_FAIL_GENERIC	dciddi.h		-1
+N	DCI_FAIL_UNSUPPORTEDVERSION	dciddi.h		-2
+N	DCI_FAIL_INVALIDSURFACE	dciddi.h		-3
+N	DCI_FAIL_UNSUPPORTED	dciddi.h		-4
+N	DCI_ERR_CURRENTLYNOTAVAIL	dciddi.h		-5
+N	DCI_ERR_INVALIDRECT	dciddi.h		-6
+N	DCI_ERR_UNSUPPORTEDFORMAT	dciddi.h		-7
+N	DCI_ERR_UNSUPPORTEDMASK	dciddi.h		-8
+N	DCI_ERR_TOOBIGHEIGHT	dciddi.h		-9
+N	DCI_ERR_TOOBIGWIDTH	dciddi.h		-10
+N	DCI_ERR_TOOBIGSIZE	dciddi.h		-11
+N	DCI_ERR_OUTOFMEMORY	dciddi.h		-12
+N	DCI_ERR_INVALIDPOSITION	dciddi.h		-13
+N	DCI_ERR_INVALIDSTRETCH	dciddi.h		-14
+N	DCI_ERR_INVALIDCLIPLIST	dciddi.h		-15
+N	DCI_ERR_SURFACEISOBSCURED	dciddi.h		-16
+N	DCI_ERR_XALIGN	dciddi.h		-17
+N	DCI_ERR_YALIGN	dciddi.h		-18
+N	DCI_ERR_XYALIGN	dciddi.h		-19
+N	DCI_ERR_WIDTHALIGN	dciddi.h		-20
+N	DCI_ERR_HEIGHTALIGN	dciddi.h		-21
+N	RDH_RECTANGLES	dciddi.h		0
+R	tagRGNDATAHEADER	dciddi.h	struct		DWORD		dwSize		DWORD		iType		DWORD		nCount		DWORD		nRgnSize		RECTL		rcBound	
+T	RGNDATAHEADER	dciddi.h	struct tagRGNDATAHEADER
+T	PRGNDATAHEADER	dciddi.h	RGNDATAHEADER	*
+T	NPRGNDATAHEADER	dciddi.h	RGNDATAHEADER	__near *
+T	LPRGNDATAHEADER	dciddi.h	RGNDATAHEADER	__far *
+R	tagRGNDATA	dciddi.h	struct		RGNDATAHEADER		rdh		char		Buffer	[1]
+T	RGNDATA	dciddi.h	struct tagRGNDATA
+T	PRGNDATA	dciddi.h	RGNDATA	*
+T	NPRGNDATA	dciddi.h	RGNDATA	__near *
+T	LPRGNDATA	dciddi.h	RGNDATA	__far *
+T	DCIRVAL	dciddi.h	int
+R	_DCICMD	dciddi.h	struct		DWORD		dwCommand		DWORD		dwParam1		DWORD		dwParam2		DWORD		dwVersion		DWORD		dwReserved	
+T	DCICMD	dciddi.h	struct _DCICMD
+R	_DCICREATEINPUT	dciddi.h	struct		DCICMD		cmd		DWORD		dwCompression		DWORD		dwMask	[3]	DWORD		dwWidth		DWORD		dwHeight		DWORD		dwDCICaps		DWORD		dwBitCount		LPVOID		lpSurface	
+T	DCICREATEINPUT	dciddi.h	struct _DCICREATEINPUT
+T	LPDCICREATEINPUT	dciddi.h	struct _DCICREATEINPUT	__far *
+R	_DCISURFACEINFO	dciddi.h	struct		DWORD		dwSize		DWORD		dwDCICaps		DWORD		dwCompression		DWORD		dwMask	[3]	DWORD		dwWidth		DWORD		dwHeight		LONG		lStride		DWORD		dwBitCount		DWORD		dwOffSurface		WORD		wSelSurface		WORD		wReserved		DWORD		dwReserved1		DWORD		dwReserved2		DWORD		dwReserved3		DCIRVAL	(__far __pascal *	BeginAccess	)(LPVOID, LPRECT)	void	(__far __pascal *	EndAccess	)(LPVOID)	void	(__far __pascal *	DestroySurface	)(LPVOID)
+T	DCISURFACEINFO	dciddi.h	struct _DCISURFACEINFO
+T	LPDCISURFACEINFO	dciddi.h	struct _DCISURFACEINFO	__far *
+T	DCIPRIMARY	dciddi.h	DCISURFACEINFO
+T	LPDCIPRIMARY	dciddi.h	DCISURFACEINFO	__far *
+R	_DCIENUMINPUT	dciddi.h	struct		DCICMD		cmd		RECT		rSrc		RECT		rDst		void	(__far __pascal *	EnumCallback	)(LPDCISURFACEINFO, LPVOID)	LPVOID		lpContext	
+T	DCIENUMINPUT	dciddi.h	struct _DCIENUMINPUT
+T	LPDCIENUMINPUT	dciddi.h	struct _DCIENUMINPUT	__far *
+R	_DCIOFFSCREEN	dciddi.h	struct		DCISURFACEINFO		dciInfo		DCIRVAL	(__far __pascal *	Draw	)(LPVOID)	DCIRVAL	(__far __pascal *	SetClipList	)(LPVOID, LPRGNDATA)	DCIRVAL	(__far __pascal *	SetDestination	)(LPVOID, LPRECT, LPRECT)
+T	DCIOFFSCREEN	dciddi.h	struct _DCIOFFSCREEN
+T	LPDCIOFFSCREEN	dciddi.h	struct _DCIOFFSCREEN	__far *
+R	_DCIOVERLAY	dciddi.h	struct		DCISURFACEINFO		dciInfo		DWORD		dwChromakeyValue		DWORD		dwChromakeyMask	
+T	DCIOVERLAY	dciddi.h	struct _DCIOVERLAY
+T	LPDCIOVERLAY	dciddi.h	struct _DCIOVERLAY	__far *
+M	UYVY	dciddi.h		mmioFOURCC('U', 'Y', 'V', 'Y')
+M	Y211	dciddi.h		mmioFOURCC('Y', '2', '1', '1')
+M	Y411	dciddi.h		mmioFOURCC('Y', '4', '1', '1')
+M	YUY2	dciddi.h		mmioFOURCC('Y', 'U', 'Y', '2')
+M	YVU9	dciddi.h		mmioFOURCC('Y', 'V', 'U', '9')
+M	YVYU	dciddi.h		mmioFOURCC('Y', 'V', 'Y', 'U')
+H	HWINWATCH	dciman.h
+T	WINWATCHNOTIFYPROC	dciman.h	void	(__far __pascal *	)(HWINWATCH hww, HWND hwnd, DWORD code, LPARAM lParam)
+end	2543	406e49c481889104b3f5b271ac3ddd1090c2884b4d6b907f17652668f3305cc7

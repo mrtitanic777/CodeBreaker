@@ -86,6 +86,9 @@ I	rpcnsi.h	windows.h
 I	rpcnsip.h	windows.h
 I	windows.h	ole.h	if !defined(WIN32_LEAN_AND_MEAN) && !defined(NOGDI) && defined(INC_OLE1)
 I	windows.h	ole2.h	if !defined(WIN32_LEAN_AND_MEAN) && !defined(NOGDI) && !defined(INC_OLE1) || defined(INC_OLE2)
+I	dciddi.h	windows.h
+I	dciman.h	windows.h
+I	dciman.h	dciddi.h
 L		windef.h	#ifndef WINVER
 L		windef.h	#define WINVER 0x400
 L		windef.h	#endif
@@ -7324,4 +7327,90 @@ G	IID_IStubManager	cguid.h	00000006-0000-0000-c000-000000000046
 G	IID_IRpcStub	cguid.h	00000005-0000-0000-c000-000000000046
 G	IID_IRpcChannel	cguid.h	00000004-0000-0000-c000-000000000046
 G	GUID_NULL	cguid.h	00000000-0000-0000-0000-000000000000
-end	7326	a2c2cfc404ed0e3b80dc5fb7abee36716e61a9957e798432a6a1696603088cce
+N	DCICOMMAND	dciddi.h		3075
+N	DCI_VERSION	dciddi.h		256
+N	DCICREATEPRIMARYSURFACE	dciddi.h		1
+N	DCICREATEOFFSCREENSURFACE	dciddi.h		2
+N	DCICREATEOVERLAYSURFACE	dciddi.h		3
+N	DCIENUMSURFACE	dciddi.h		4
+N	DCIESCAPE	dciddi.h		5
+N	DCI_OK	dciddi.h		0
+N	DCI_FAIL_GENERIC	dciddi.h		-1
+N	DCI_FAIL_UNSUPPORTEDVERSION	dciddi.h		-2
+N	DCI_FAIL_INVALIDSURFACE	dciddi.h		-3
+N	DCI_FAIL_UNSUPPORTED	dciddi.h		-4
+N	DCI_ERR_CURRENTLYNOTAVAIL	dciddi.h		-5
+N	DCI_ERR_INVALIDRECT	dciddi.h		-6
+N	DCI_ERR_UNSUPPORTEDFORMAT	dciddi.h		-7
+N	DCI_ERR_UNSUPPORTEDMASK	dciddi.h		-8
+N	DCI_ERR_TOOBIGHEIGHT	dciddi.h		-9
+N	DCI_ERR_TOOBIGWIDTH	dciddi.h		-10
+N	DCI_ERR_TOOBIGSIZE	dciddi.h		-11
+N	DCI_ERR_OUTOFMEMORY	dciddi.h		-12
+N	DCI_ERR_INVALIDPOSITION	dciddi.h		-13
+N	DCI_ERR_INVALIDSTRETCH	dciddi.h		-14
+N	DCI_ERR_INVALIDCLIPLIST	dciddi.h		-15
+N	DCI_ERR_SURFACEISOBSCURED	dciddi.h		-16
+N	DCI_ERR_XALIGN	dciddi.h		-17
+N	DCI_ERR_YALIGN	dciddi.h		-18
+N	DCI_ERR_XYALIGN	dciddi.h		-19
+N	DCI_ERR_WIDTHALIGN	dciddi.h		-20
+N	DCI_ERR_HEIGHTALIGN	dciddi.h		-21
+N	DCI_STATUS_POINTERCHANGED	dciddi.h		1
+N	DCI_STATUS_STRIDECHANGED	dciddi.h		2
+N	DCI_STATUS_FORMATCHANGED	dciddi.h		4
+N	DCI_STATUS_SURFACEINFOCHANGED	dciddi.h		8
+N	DCI_STATUS_CHROMAKEYCHANGED	dciddi.h		16
+N	DCI_STATUS_WASSTILLDRAWING	dciddi.h		32
+N	DCI_SURFACE_TYPE	dciddi.h		15
+N	DCI_PRIMARY	dciddi.h		0
+N	DCI_OFFSCREEN	dciddi.h		1
+N	DCI_OVERLAY	dciddi.h		2
+N	DCI_VISIBLE	dciddi.h		16
+N	DCI_CHROMAKEY	dciddi.h		32
+N	DCI_1632_ACCESS	dciddi.h		64
+N	DCI_DWORDSIZE	dciddi.h		128
+N	DCI_DWORDALIGN	dciddi.h		256
+N	DCI_WRITEONLY	dciddi.h		512
+N	DCI_ASYNC	dciddi.h		1024
+N	DCI_CAN_STRETCHX	dciddi.h		4096
+N	DCI_CAN_STRETCHY	dciddi.h		8192
+N	DCI_CAN_STRETCHXN	dciddi.h		16384
+N	DCI_CAN_STRETCHYN	dciddi.h		32768
+N	DCI_CANOVERLAY	dciddi.h		65536
+N	WINWATCHNOTIFY_START	dciman.h		0
+N	WINWATCHNOTIFY_STOP	dciman.h		1
+N	WINWATCHNOTIFY_DESTROY	dciman.h		2
+N	WINWATCHNOTIFY_CHANGING	dciman.h		3
+N	WINWATCHNOTIFY_CHANGED	dciman.h		4
+N	DCI_CAN_STRETCHXY	dciddi.h		12288
+N	DCI_CAN_STRETCHXYN	dciddi.h		49152
+T	DCIRVAL	dciddi.h	int
+R	_DCICMD	dciddi.h	struct	8	DWORD		dwCommand		DWORD		dwParam1		DWORD		dwParam2		DWORD		dwVersion		DWORD		dwReserved	
+T	DCICMD	dciddi.h	struct _DCICMD
+R	_DCICREATEINPUT	dciddi.h	struct	8	DCICMD		cmd		DWORD		dwCompression		DWORD		dwMask	[3]	DWORD		dwWidth		DWORD		dwHeight		DWORD		dwDCICaps		DWORD		dwBitCount		LPVOID		lpSurface	
+T	DCICREATEINPUT	dciddi.h	struct _DCICREATEINPUT
+T	LPDCICREATEINPUT	dciddi.h	struct _DCICREATEINPUT	*
+R	_DCISURFACEINFO	dciddi.h	struct	8	DWORD		dwSize		DWORD		dwDCICaps		DWORD		dwCompression		DWORD		dwMask	[3]	DWORD		dwWidth		DWORD		dwHeight		LONG		lStride		DWORD		dwBitCount		DWORD		dwOffSurface		WORD		wSelSurface		WORD		wReserved		DWORD		dwReserved1		DWORD		dwReserved2		DWORD		dwReserved3		DCIRVAL	(__stdcall *	BeginAccess	)(LPVOID, LPRECT)	void	(__stdcall *	EndAccess	)(LPVOID)	void	(__stdcall *	DestroySurface	)(LPVOID)
+T	DCISURFACEINFO	dciddi.h	struct _DCISURFACEINFO
+T	LPDCISURFACEINFO	dciddi.h	struct _DCISURFACEINFO	*
+T	DCIPRIMARY	dciddi.h	DCISURFACEINFO
+T	LPDCIPRIMARY	dciddi.h	DCISURFACEINFO	*
+R	_DCIENUMINPUT	dciddi.h	struct	8	DCICMD		cmd		RECT		rSrc		RECT		rDst		void	(__stdcall *	EnumCallback	)(LPDCISURFACEINFO, LPVOID)	LPVOID		lpContext	
+T	DCIENUMINPUT	dciddi.h	struct _DCIENUMINPUT
+T	LPDCIENUMINPUT	dciddi.h	struct _DCIENUMINPUT	*
+R	_DCIOFFSCREEN	dciddi.h	struct	8	DCISURFACEINFO		dciInfo		DCIRVAL	(__stdcall *	Draw	)(LPVOID)	DCIRVAL	(__stdcall *	SetClipList	)(LPVOID, LPRGNDATA)	DCIRVAL	(__stdcall *	SetDestination	)(LPVOID, LPRECT, LPRECT)
+T	DCIOFFSCREEN	dciddi.h	struct _DCIOFFSCREEN
+T	LPDCIOFFSCREEN	dciddi.h	struct _DCIOFFSCREEN	*
+R	_DCIOVERLAY	dciddi.h	struct	8	DCISURFACEINFO		dciInfo		DWORD		dwChromakeyValue		DWORD		dwChromakeyMask	
+T	DCIOVERLAY	dciddi.h	struct _DCIOVERLAY
+T	LPDCIOVERLAY	dciddi.h	struct _DCIOVERLAY	*
+M	UYVY	dciddi.h		mmioFOURCC('U', 'Y', 'V', 'Y')
+M	Y211	dciddi.h		mmioFOURCC('Y', '2', '1', '1')
+M	Y411	dciddi.h		mmioFOURCC('Y', '4', '1', '1')
+M	YUY2	dciddi.h		mmioFOURCC('Y', 'U', 'Y', '2')
+M	YVU9	dciddi.h		mmioFOURCC('Y', 'V', 'U', '9')
+M	YVYU	dciddi.h		mmioFOURCC('Y', 'V', 'Y', 'U')
+H	HWINWATCH	dciman.h
+T	WINWATCHNOTIFYPROC	dciman.h	void	(__stdcall *	)(HWINWATCH hww, HWND hwnd, DWORD code, LPARAM lParam)
+end	7415	ccad01422699a5014e694343972f78b72c27adbf6030852360913bcf5f1c079c
