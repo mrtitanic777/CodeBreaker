@@ -30,6 +30,7 @@
 #include "core/log.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "usual_build.hpp"
 
 namespace {
 
@@ -324,6 +325,7 @@ CB_TEST("build.resources.a_resource_beyond_latin1_makes_the_whole_source_utf8", 
 });
 
 CB_TEST("build.resources.string_tables_beyond_ascii_are_payloads_in_a_utf8_source", [] {
+    cb::testing::needs_open_watcoms_tools();
     // the compiler counts a UTF-8 string table's strings in bytes: such a table is carried as it is
     br::Module m;
     m.path = "t.dll";
@@ -668,6 +670,7 @@ CB_TEST("build.resources.rebuild_of_a_module_without_resources_says_so", [] {
 });
 
 CB_TEST("build.resources.without_a_resource_compiler_the_compile_is_a_tool_error", [] {
+    cb::testing::needs_open_watcoms_tools();
     cb::fs::ScopedTempDir dir("cb-res");
     cb::fs::write_text(dir.path() / "x.rc", "");
     CB_CHECK_THROWS_AS(cb::ToolError, (void)br::compile_rc(cb::toolchain::watcom::OpenWatcom(dir.path() / "no-openwatcom"), dir.path() / "x.rc", Text::Wide));

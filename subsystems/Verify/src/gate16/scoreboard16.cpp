@@ -116,7 +116,7 @@ std::string_view word(Agreement a) {
 
 namespace {
 
-// The compiler set beside Microsoft C 8, as the report names it.
+// The compiler a new board sets beside Microsoft C 8, as the report names it.
 std::string_view other_compiler() { return toolchain::watcom::is_replaced() ? "WinCompiler" : "OpenWatcom -zmsc"; }
 
 // Whether it made its object, and what it said.
@@ -258,6 +258,7 @@ Rows run(const Inputs& in) {
         const authored::match16::Verdict msv = ms ? in.toolchain->distance(*ms, f->original) : authored::match16::Verdict{};
         const Masked orig = trim_padding(f->original);
         Row r;
+        r.compiler = other_compiler();
         r.segment = f->segment;
         r.original = orig.code.size();
         std::optional<Masked> ms_trim, o_trim;
@@ -297,7 +298,7 @@ std::vector<std::string> report_lines(const Rows& rows) {
     std::vector<std::string> out;
     out.push_back(std::format("{} functions (runtime library aside)", n));
     out.push_back(std::format("  C        Microsoft C 8 gives the original's bytes: {:4}   (decompiler's work: {})", ident, n - ident));
-    out.push_back(std::format("  compiler {:<16} gives Microsoft C 8's:   {:4}   (compiler's work: {})", other_compiler(), same_ow, n - same_ow));
+    out.push_back(std::format("  compiler {:<16} gives Microsoft C 8's:   {:4}   (compiler's work: {})", rows.empty() ? other_compiler() : std::string_view(rows.begin()->second.compiler), same_ow, n - same_ow));
     out.push_back(std::format("  fits     its code no longer than the original:      {:4}   (would move: {})", fits, n - fits));
     out.push_back(std::format("  bytes over the original's length, all together: {}", off));
     struct Tally {
@@ -334,7 +335,7 @@ std::vector<std::string> show_lines(const Row& row) {
         for (const platforms::Insn& i : cs.disasm(bytes_of_hex(*hex), 0)) col.push_back(i.mnemonic + " " + i.op_str);
         cols.push_back(std::move(col));
     }
-    out.push_back(std::format("  {}| {}| {}", pad_to("original", 32), pad_to("Microsoft C 8", 32), other_compiler()));
+    out.push_back(std::format("  {}| {}| {}", pad_to("original", 32), pad_to("Microsoft C 8", 32), row.compiler));
     std::size_t most = 0;
     for (const auto& col : cols) most = std::max(most, col.size());
     for (std::size_t i = 0; i < most; ++i) {
@@ -355,6 +356,7 @@ std::string rows_to_json(const Rows& rows) {
         row["msc8"] = r.msc8 ? Json(*r.msc8) : Json(nullptr);
         row["msc8_vs_original"] = std::string(store::word(r.msc8_vs_original));
         row["msc8_bytes_off"] = r.msc8_bytes_off;
+        row["compiler"] = r.compiler;
         row["watcom"] = r.watcom ? Json(*r.watcom) : Json(nullptr);
         row["watcom_vs_msc8"] = std::string(word(r.watcom_vs_msc8));
         row["fits"] = r.fits;
@@ -379,6 +381,7 @@ Rows rows_from_json(std::string_view json) {
             if (!v.at("msc8").is_null()) r.msc8 = v.at("msc8").get<std::size_t>();
             r.msc8_vs_original = store::parse_byte_match(v.at("msc8_vs_original").get<std::string>()).value_or(store::ByteMatch::NoCompile);
             r.msc8_bytes_off = v.at("msc8_bytes_off").get<std::size_t>();
+            if (v.contains("compiler")) r.compiler = v.at("compiler").get<std::string>();
             if (!v.at("watcom").is_null()) r.watcom = v.at("watcom").get<std::size_t>();
             const std::string agree = v.at("watcom_vs_msc8").get<std::string>();
             r.watcom_vs_msc8 = agree == "same" ? Agreement::Same : agree == "differs" ? Agreement::Differs : Agreement::NotApplicable;

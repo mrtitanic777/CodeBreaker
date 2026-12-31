@@ -173,9 +173,27 @@ std::vector<std::string> data_lines(ByteView data, std::size_t per_line) {
 
 namespace {
 
-// What the file of known probes calls one: the mode, the text, and the two byte strings of the candidate.
-std::string probe_key(const Candidate& c, Mode mode) {
-    return std::format("{}|{}|{}|{}", mode == Mode::Flat32 ? "flat32" : mode == Mode::Own16 ? "own16 1" : "real16", c.text, crypto::to_hex(c.original), crypto::to_hex(c.mask));
+// Whose answers they are, with a number to raise when what was answered before holds no more (the answers of other numbers are forgotten).
+// Our own assembler does not choose as wasm does, so an answer of one says nothing of the other.
+std::string_view answers_of(Mode mode, bool is_ours) {
+    switch (mode) {
+        case Mode::Flat32: return is_ours ? "flat32 ours 1" : "flat32 2";
+        case Mode::Real16: return is_ours ? "real16 ours 1" : "real16 2";
+        case Mode::Own16: break;
+    }
+    return "own16 1";
+}
+
+bool is_kept(std::string_view key) {
+    const std::string_view whose = key.substr(0, key.find('|'));
+    for (const Mode mode : {Mode::Flat32, Mode::Real16, Mode::Own16})
+        if (whose == answers_of(mode, true) || whose == answers_of(mode, false)) return true;
+    return false;
+}
+
+// What the file of known probes calls one: whose answer, the text, and the two byte strings of the candidate.
+std::string probe_key(const Candidate& c, std::string_view whose) {
+    return std::format("{}|{}|{}|{}", whose, c.text, crypto::to_hex(c.original), crypto::to_hex(c.mask));
 }
 
 // The line numbers of the assembler's errors: "file.asm(12): Error! E032 ...".
@@ -250,10 +268,12 @@ std::set<Candidate> Prober::probe(std::span<const Candidate> candidates, const s
                                   const stdfs::path& outdir, Mode mode) {
     const std::lock_guard<std::mutex> one_at_a_time(mutex_);   // the probes share the file of what is known
     std::map<std::string, bool> known = this->known();
+    std::erase_if(known, [](const auto& answer) { return !is_kept(answer.first); });
+    const std::string_view whose = answers_of(mode, !tools_.wasm.empty() && !tools_.wasm.has_parent_path());   // (the bare name: this program does its work)
     const std::set<Candidate> wanted(candidates.begin(), candidates.end());
     std::vector<Candidate> todo;
     for (const Candidate& c : wanted) {
-        if (!known.contains(probe_key(c, mode))) todo.push_back(c);
+        if (!known.contains(probe_key(c, whose))) todo.push_back(c);
     }
     // (which bytes an instruction has outside its patched fields, against the original's)
     const auto same = [](const Candidate& c, ByteView out) {
@@ -267,55 +287,59 @@ std::set<Candidate> Prober::probe(std::span<const Candidate> candidates, const s
         const std::map<Candidate, Bytes> made = assembled_by_ours(todo, labels, near);
         for (const Candidate& c : todo) {
             const auto at = made.find(c);
-            known[probe_key(c, mode)] = at != made.end() && same(c, at->second);
+            known[probe_key(c, whose)] = at != made.end() && same(c, at->second);
         }
         todo.clear();
     }
-    std::set<Candidate> refused;
     const std::string use = mode == Mode::Flat32 ? "use32" : "use16";
-    for (int attempt = 0; attempt < 16 && !todo.empty(); ++attempt) {
-        std::vector<std::string> lines = mode == Mode::Flat32 ? std::vector<std::string>{".386p", ".model flat"} : std::vector<std::string>{".386p"};
-        lines.push_back("PD segment para public " + use + " 'PXCODE'");
-        for (const std::string& n : labels) lines.push_back(n + " label " + (near.contains(n) ? "near" : "byte"));
-        lines.push_back("PD ends");
-        lines.push_back("PC segment para public " + use + " 'PCODE'");
-        if (mode == Mode::Real16) lines.push_back("        assume cs:PC, ds:nothing, es:nothing, ss:nothing");
-        std::map<int, const Candidate*> line_of;   // the line of the source each candidate's instruction is on
-        for (std::size_t n = 0; n < todo.size(); ++n) {
-            lines.push_back("        org  " + std::to_string(32 * n));
-            line_of[static_cast<int>(lines.size()) + 1] = &todo[n];
-            lines.push_back("        " + (refused.contains(todo[n]) ? std::string("nop") : todo[n].text));
-        }
-        lines.push_back("PC ends");
-        lines.push_back("end");
-
-        const stdfs::path src = outdir / "probe.asm";
-        std::string body;
-        for (const std::string& line : lines) body += line + "\r\n";
-        fs::write_file(src, text::to_latin1(body));
-        const Made made = assemble(tools_, src, outdir);
-        if (made.file) {
-            const std::map<std::uint32_t, Bytes> got = last_segment_data(fs::read_file(*made.file));
-            for (std::size_t n = 0; n < todo.size(); ++n) {
-                const Candidate& c = todo[n];
-                const auto at = got.find(static_cast<std::uint32_t>(32 * n));
-                const ByteView out = at == got.end() ? ByteView() : ByteView(at->second);
-                known[probe_key(c, mode)] = !refused.contains(c) && same(c, out);
+    constexpr std::size_t kRoom = 32;   // bytes for each instruction
+    const auto probe_file = [&](std::span<const Candidate> of_file) {
+        std::set<Candidate> refused;
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            std::vector<std::string> lines = mode == Mode::Flat32 ? std::vector<std::string>{".386p", ".model flat"} : std::vector<std::string>{".386p"};
+            lines.push_back("PD segment para public " + use + " 'PXCODE'");
+            for (const std::string& n : labels) lines.push_back(n + " label " + (near.contains(n) ? "near" : "byte"));
+            lines.push_back("PD ends");
+            lines.push_back("PC segment para public " + use + " 'PCODE'");
+            if (mode == Mode::Real16) lines.push_back("        assume cs:PC, ds:nothing, es:nothing, ss:nothing");
+            std::map<int, const Candidate*> line_of;   // the line of the source each candidate's instruction is on
+            for (std::size_t n = 0; n < of_file.size(); ++n) {
+                lines.push_back("        org  " + std::to_string(kRoom * n));
+                line_of[static_cast<int>(lines.size()) + 1] = &of_file[n];
+                lines.push_back("        " + (refused.contains(of_file[n]) ? std::string("nop") : of_file[n].text));
             }
-            todo.clear();
-            break;
+            lines.push_back("PC ends");
+            lines.push_back("end");
+
+            const stdfs::path src = outdir / "probe.asm";
+            std::string body;
+            for (const std::string& line : lines) body += line + "\r\n";
+            fs::write_file(src, text::to_latin1(body));
+            const Made made = assemble(tools_, src, outdir);
+            if (made.file) {
+                const std::map<std::uint32_t, Bytes> got = last_segment_data(fs::read_file(*made.file));
+                for (std::size_t n = 0; n < of_file.size(); ++n) {
+                    const Candidate& c = of_file[n];
+                    const auto at = got.find(static_cast<std::uint32_t>(kRoom * n));
+                    const ByteView out = at == got.end() ? ByteView() : ByteView(at->second);
+                    known[probe_key(c, whose)] = !refused.contains(c) && same(c, out);
+                }
+                return;
+            }
+            std::set<Candidate> failed;
+            for (const int line : error_lines(made.log)) {
+                if (const auto it = line_of.find(line); it != line_of.end()) failed.insert(*it->second);
+            }
+            if (failed.empty()) {   // the probe file itself is refused: nothing is known good
+                for (const Candidate& c : of_file) known[probe_key(c, whose)] = false;
+                return;
+            }
+            refused.insert(failed.begin(), failed.end());
         }
-        std::set<Candidate> failed;
-        for (const int line : error_lines(made.log)) {
-            if (const auto it = line_of.find(line); it != line_of.end()) failed.insert(*it->second);
-        }
-        if (failed.empty()) {   // the probe file itself is refused: nothing is known good
-            for (const Candidate& c : todo) known[probe_key(c, mode)] = false;
-            todo.clear();
-            break;
-        }
-        refused.insert(failed.begin(), failed.end());
-    }
+    };
+    // (a 16-bit segment ends at 64 KB: more instructions than it has room for go to more files)
+    constexpr std::size_t kInOneFile = 0x10000 / kRoom;
+    for (std::size_t at = 0; at < todo.size(); at += kInOneFile) probe_file(std::span(todo).subspan(at, std::min(kInOneFile, todo.size() - at)));
     Json doc = Json::object();
     for (const auto& [key, value] : known) doc[key] = value;   // sorted, so the file is the same whenever it is written
     fs::make_dirs(known_file_.parent_path());
@@ -323,7 +347,7 @@ std::set<Candidate> Prober::probe(std::span<const Candidate> candidates, const s
 
     std::set<Candidate> good;
     for (const Candidate& c : wanted) {
-        if (const auto it = known.find(probe_key(c, mode)); it != known.end() && it->second) good.insert(c);
+        if (const auto it = known.find(probe_key(c, whose)); it != known.end() && it->second) good.insert(c);
     }
     return good;
 }

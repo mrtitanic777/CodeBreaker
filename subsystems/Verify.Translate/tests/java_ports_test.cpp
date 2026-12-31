@@ -716,14 +716,8 @@ public class Spin {
 }
 )";
 
-// The PC conversion of the Spin game; counts the test as skipped when this machine cannot make it.
-JpoConverted jpo_spin() {
-    try {
-        return jpo_convert({{"Spin.java", jpo_spin_game}}, "", "pc_opengl");
-    } catch (const Error& e) {   // no LWJGL on the classpath -> javac fails
-        throw testing::Skipped(std::string("needs LWJGL on the front end's classpath: ") + e.what());
-    }
-}
+// The PC conversion of the Spin game.
+JpoConverted jpo_spin() { return jpo_convert({{"Spin.java", jpo_spin_game}}, "", "pc_opengl"); }
 
 }  // namespace
 
@@ -791,9 +785,7 @@ CB_TEST("java.pc_platform.sound_saving_and_resources_work", [] {
     const stdfs::path mingw64 = jpo_mingw64();
     testing::require(mingw64 / "include" / "SDL2" / "SDL.h", "the SDL2 headers");
     testing::require(mingw64 / "include" / "vorbis" / "vorbisfile.h", "the vorbis headers");
-    JpoConverted done;
-    try {
-        done = jpo_convert({{"Noise.java", R"(import paulscode.sound.SoundSystem;
+    const JpoConverted done = jpo_convert({{"Noise.java", R"(import paulscode.sound.SoundSystem;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.InputStream;
@@ -816,10 +808,7 @@ public class Noise {
 	}
 }
 )"}},
-                           "", "pc_opengl");
-    } catch (const Error& e) {
-        throw testing::Skipped(std::string("needs the sound system to convert: ") + e.what());
-    }
+                                          "", "pc_opengl");
     const stdfs::path out = done.out->path();
     if (!done.cpp.contains("Noise") || jpo_has(done.cpp.at("Noise"), "UnsupportedOperationException")) {   // (the sound system's classes are not on the classpath: see above)
         throw testing::Skipped("needs the sound system on the front end's classpath (without it the game's bodies are unsupported)");

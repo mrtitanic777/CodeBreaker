@@ -122,7 +122,9 @@ Result build_vxd(const Environment& env, const le::Module& driver, std::string_v
         result.error = "assemble failed: " + text::join(failed, ", ");
         return result;
     }
-    std::string link_file = std::format("system win_vxd\nname {}.vxd\noption quiet\nfile {}\n", text::lower(name), text::join(objects, ","));
+    // (`system win_vxd` is a definition of wlink.lnk, in Open Watcom's folder: a build without the folder tells the linker what it stands for)
+    const std::string_view system = toolchain::watcom::is_replaced() ? "option osname='Windows VxD'\nformat windows vxd" : "system win_vxd";
+    std::string link_file = std::format("{}\nname {}.vxd\noption quiet\nfile {}\n", system, text::lower(name), text::join(objects, ","));
     if (has_ddb) link_file += "export VXD_DDB.1\n";   // a VxD's single required export is its DDB
     fs::write_text(folder / "link.lnk", link_file);
     process::ProcessSpec link_spec;
