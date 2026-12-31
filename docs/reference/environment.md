@@ -262,6 +262,7 @@ Logs, traces, dumps and kept scratch files.
 | `CB_KEEP_SRC` | path | Keep the sources written for conformance runs of the Kotlin and Scala lanes in this folder |
 | `CB_L2CC_KEEP` | flag | Keep the C the L2 C compiler check writes, even when it agrees |
 | `CB_L2CC_MEASURE` | flag | Keep the C written by the L2 C compiler check, to measure it |
+| `CB_L2_OPEN` | path | A file told of each read and write a decompiled function's L2 leaves open (no size, no segment) |
 | `CB_LANE_KIT_TRACE` | flag | Trace the lane kit's argument-count lookups |
 | `CB_LOG` | text | Log level (error, warn, info, debug, trace); the game runtime: the log file |
 | `CB_LOG_FILE` | path | The file CodeBreaker records its runs in (default: codebreaker.log in the state folder); 0 keeps none |

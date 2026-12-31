@@ -867,9 +867,14 @@ CB_TEST("decompile.decompiler.a_32_bit_offset_is_not_a_far_pointer", [] {
     const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
     CB_CHECK(r.notes.at("asks").l2 != nullptr);
     const string tree = cb::translate::l2::to_json(*r.notes.at("asks").l2).dump();
-    const std::size_t wide = tree.find("near32");
-    CB_CHECK(wide != string::npos);
-    CB_CHECK(tree.find("near32", wide + 1) == string::npos);   // (one of the two)
+    const auto count = [&tree](std::string_view what) {
+        std::size_t n = 0;
+        for (std::size_t at = tree.find(what); at != string::npos; at = tree.find(what, at + 1)) ++n;
+        return n;
+    };
+    CB_CHECK_EQ(count("near32"), 2u);   // (one of the two: its type, and what its read is)
+    CB_CHECK_EQ(count(R"("access":{"bytes":2,"space":"near32"})"), 1u);
+    CB_CHECK_EQ(count(R"("access":{"bytes":2,"space":"far"})"), 1u);
     CB_CHECK(dt_has(tree, "\"space\":\"far\"") || dt_has(tree, "MK_FP"));   // (the other)
 });
 

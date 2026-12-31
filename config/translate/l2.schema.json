@@ -598,6 +598,34 @@
    },
    "additionalProperties": false
   },
+  "Access": {
+   "description": "the machine's own read or write of memory: how many bytes, and in which segment",
+   "type": "object",
+   "required": [
+    "bytes",
+    "space"
+   ],
+   "properties": {
+    "bytes": {
+     "type": "integer"
+    },
+    "space": {
+     "enum": [
+      "flat",
+      "near",
+      "far",
+      "huge",
+      "real",
+      "io",
+      "near32"
+     ]
+    },
+    "segment": {
+     "$ref": "#/$defs/SegmentRef"
+    }
+   },
+   "additionalProperties": false
+  },
   "Origin": {
    "description": "provenance: where in the original binary a node came from",
    "oneOf": [
@@ -3147,6 +3175,9 @@
     "col": {
      "type": "integer"
     },
+    "access": {
+     "$ref": "#/$defs/Access"
+    },
     "origin": {
      "anyOf": [
       {
@@ -5016,6 +5047,9 @@
     "col": {
      "type": "integer"
     },
+    "access": {
+     "$ref": "#/$defs/Access"
+    },
     "origin": {
      "anyOf": [
       {
@@ -5809,6 +5843,9 @@
     },
     "col": {
      "type": "integer"
+    },
+    "access": {
+     "$ref": "#/$defs/Access"
     },
     "origin": {
      "anyOf": [

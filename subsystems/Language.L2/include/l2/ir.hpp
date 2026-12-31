@@ -588,6 +588,19 @@ struct OriginSpan {   // [start, end) bytes of the bytecode of the enclosing met
 };
 using Origin = std::variant<OriginSegment, OriginVa, OriginAddresses, OriginSpan>;
 
+// What the machine's own read or write of memory was, on the node that stands for it (docs/design/l2.md, "Reads and writes"): stated by
+// the decompiler from the instruction, whatever the types around it say. `space` Near: the offset is in `segment`, which is Unknown
+// where the instruction's segment is not one of those that can be named; Far: the address carries its own selector.
+struct Access {
+    std::uint32_t bytes = 0;
+    AddressSpace space = AddressSpace::Flat;
+    std::optional<SegmentRef> segment;
+    friend bool operator==(const Access&, const Access&) = default;
+};
+// The one object that says this: there are few different accesses and millions of nodes, so a node holds a plain pointer to it (kept until
+// the program ends).
+const Access* access_once(const Access& access);
+
 // The target a C or C++ unit's compiler was asked for, and the widths it gave the types whose width is the target's.
 struct CompilerTarget {
     std::optional<std::string> triple;
@@ -1292,6 +1305,7 @@ struct Node {
     std::uint32_t flags = 0;
     Stack stack = Stack::Unknown;
     std::shared_ptr<const Origin> origin;
+    const Access* access = nullptr;   // a read or write of memory (Unary *, Index, Select): access_once
     TypeP type;
     InfoP info;
     Kind kind;

@@ -1081,6 +1081,7 @@ class PrintL2 : public PrintC {
     int atype = -1;                        // a leaf's PrintLanguage::tagtype
     const Varnode* vn = nullptr;
     const Datatype* ct = nullptr;          // a cast's type, as PrintC pushed it
+    const PcodeOp* access = nullptr;       // the LOAD or STORE this stands for
     std::vector<std::unique_ptr<Tree>> kids;
   };
   struct Item {                            // one statement, or the condition a branch tests
@@ -1099,6 +1100,7 @@ class PrintL2 : public PrintC {
   const Near32* near32_;                            // which of its four-byte pointers are 32-bit offsets
   int unsupported_ = 0;
   Tree* cast_ = nullptr;                            // the cast operator placed last, waiting for its type
+  std::map<const PcodeOp*, const PcodeOp*> accesses_;   // the operation whose operator stands for a LOAD or STORE, until it is placed
 
   void complete(void) {
     while (!stack_.empty()) {
@@ -1159,7 +1161,31 @@ class PrintL2 : public PrintC {
       return;
     }
     cast_ = tok->type == OpToken::presurround ? t.get() : nullptr;
+    // (a STORE's assignment has the STORE for its op too: the access is its target's)
+    if (auto it = accesses_.find(op); op != nullptr && it != accesses_.end() && !(tok->type == OpToken::binary && tok->print1 == "=")) {
+      t->access = it->second;
+      accesses_.erase(it);
+    }
     attach(std::move(t));
+  }
+  // A read or write of memory is written `*p`, or by the member or element of the pointer's own operation (PrintC::opLoad): the first
+  // operator either of them places stands for it.
+  void access(const PcodeOp* op) {
+    const Varnode* a = op->getIn(1);
+    const PcodeOp* place = op;
+    if (checkArrayDeref(a) && !isSet(force_pointer)) {
+      place = a->getDef();
+      if (place->code() == CPUI_SEGMENTOP) place = place->getIn(2)->getDef();
+    }
+    accesses_[place] = op;
+  }
+  void opLoad(const PcodeOp* op) override {
+    access(op);
+    PrintC::opLoad(op);
+  }
+  void opStore(const PcodeOp* op) override {
+    access(op);
+    PrintC::opStore(op);
   }
   void pushType(const Datatype* ct) override {
     if (spell_ != nullptr) {
@@ -1293,6 +1319,30 @@ class PrintL2 : public PrintC {
     if (parent->type != OpToken::binary && parent->type != OpToken::unary_prefix) return false;
     return parent->precedence >= kid.tok->precedence;
   }
+  // What a LOAD or STORE is (docs/design/l2.md, "Reads and writes"): its bytes, and in 16-bit code the segment its instruction uses.
+  std::string accessed(const Tree& t) {
+    if (t.access == nullptr) return "";
+    const PcodeOp* op = t.access;
+    const Varnode* a = op->getIn(1);
+    const int bytes = op->code() == CPUI_LOAD ? op->getOut()->getSize() : op->getIn(2)->getSize();
+    const std::string head = ",\"access\":{\"bytes\":" + std::to_string(bytes) + ",\"space\":";
+    if (flat_) return head + "\"flat\"}";
+    const auto near = [&](const std::string& segment) { return head + "\"near\",\"segment\":" + segment + "}"; };
+    if (!a->isWritten() || a->getDef()->code() != CPUI_SEGMENTOP) {
+      if (a->getSize() != 4) return near("\"unknown\"");
+      return head + (near32_->is(highOf(a)) ? "\"near32\"}" : "\"far\"}");
+    }
+    const Varnode* s = a->getDef()->getIn(1);
+    if (s->isConstant()) {
+      const uintb v = s->getOffset();
+      if (dataSegmentKnown && v == dataSegment) return near("\"ds\"");
+      if (v >= 0x1000 && (v & 7) == 0) return near("{\"module_segment\":" + std::to_string((v - 0x1000) / 8 + 1) + "}");
+      return head + "\"far\"}";
+    }
+    if (enteredSegment(s, "DS")) return near("\"ds\"");
+    if (enteredSegment(s, "SS")) return near("\"ss\"");
+    return head + "\"far\"}";
+  }
   std::string optype(const Tree& t) {
     const Varnode* out = (t.op != nullptr) ? t.op->getOut() : nullptr;
     return (out != nullptr && out->getHigh() != nullptr) ? ",\"type\":" + type(out->getHighTypeDefFacing(), out->getHigh()) : "";
@@ -1392,13 +1442,13 @@ class PrintL2 : public PrintC {
       if (p == "." || p == "->") {
         std::string field = t.kids.size() > 1 ? t.kids[1]->name : "";
         std::string obj = p == "->" ? "{\"node\":\"Unary\",\"op\":\"*\",\"x\":" + kid(0) + "}" : kid(0);
-        return "{\"node\":\"Select\"" + pieceType(t, field) + ",\"obj\":" + obj + ",\"sym\":" + sym("field", field) + "}";
+        return "{\"node\":\"Select\"" + accessed(t) + pieceType(t, field) + ",\"obj\":" + obj + ",\"sym\":" + sym("field", field) + "}";
       }
       return "{\"node\":\"Binary\"" + optype(t) + ",\"op\":" + jsonText(p) + ",\"left\":" + taken(0) +
              ",\"right\":" + taken(1) + "}";
     }
     case OpToken::unary_prefix:
-      return "{\"node\":\"Unary\"" + optype(t) + ",\"op\":" + jsonText(k.print1) + ",\"x\":" + taken(0) + "}";
+      return "{\"node\":\"Unary\"" + accessed(t) + optype(t) + ",\"op\":" + jsonText(k.print1) + ",\"x\":" + taken(0) + "}";
     case OpToken::postsurround:
       if (k.print1 == "(") {                                  // a call: the function, then its arguments
         std::vector<std::string> a;
@@ -1408,7 +1458,7 @@ class PrintL2 : public PrintC {
         return "{\"node\":\"Call\"" + optype(t) + ",\"target\":" + kid(0) + ",\"args\":[" + list + "]}";
       }
       if (k.print1 == "[")
-        return "{\"node\":\"Index\"" + optype(t) + ",\"arr\":" + kid(0) + ",\"index\":" + kid(1) + "}";
+        return "{\"node\":\"Index\"" + accessed(t) + optype(t) + ",\"arr\":" + kid(0) + ",\"index\":" + kid(1) + "}";
       break;
     case OpToken::presurround:
       if (k.print1 == "(" && !t.kids.empty() && (t.ct != nullptr || (t.op != nullptr && t.op->getOut() != nullptr))) {
