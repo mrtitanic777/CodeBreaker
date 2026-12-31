@@ -1123,7 +1123,7 @@ RunResult run_program(const RandomProgram& program, std::string_view switches, M
     const std::string memory = memory_routines(outside);
     const bool far_code = std::ranges::any_of(std::array{"/AM", "/AL", "/AH"}, [&](const char* model) { return switches.find(model) != std::string_view::npos; });
     if (!missing.empty()) {   // (as module builds do: by our assembler)
-        fs::write_file(folder / "assembled.obj", long_routines_object(missing, far_code, far_code ? "longs_TEXT" : "_TEXT", "CODE"));
+        fs::write_file(folder / "assembled.obj", long_routines_object(missing, far_code ? "longs_TEXT" : "_TEXT", "CODE"));
         link.insert(link.end(), {"file", "assembled.obj"});
     }
     if (!floats.empty()) {

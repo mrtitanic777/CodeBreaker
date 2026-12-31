@@ -956,7 +956,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         if (stems.contains(n)) objects.push_back(fs::read_file(outdir / (stems.at(n) + ".obj")));
     if (const auto wanted = long_routines_missing(objects); !wanted.empty()) {
         // (by our assembler: Microsoft's 16-bit C has no word for a function without an entry)
-        fs::write_file(outdir / "longs.obj", long_routines_object(wanted, true, "longs_TEXT", "CODE"));
+        fs::write_file(outdir / "longs.obj", long_routines_object(wanted, "longs_TEXT", "CODE"));
         lines.push_back("file longs.obj");
     }
     // The link lines for the routines the interrupt helpers call, when the module's C takes an interrupt (the helpers

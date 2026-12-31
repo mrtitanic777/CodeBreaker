@@ -463,13 +463,6 @@ CB_TEST("compiler_run.the_programs_do_what_microsofts_did", [] {
     CB_CHECK(done.programs >= 100);
 });
 
-CB_TEST("compiler_run.the_long_routines_wanted_are_written", [] {
-    const std::string source = cb::build::long_routines_source({"__aFlmul", "__aNFaldiv", "__U4D"}, true);
-    CB_CHECK(source.find("_aFlmul") != std::string::npos);
-    CB_CHECK(source.find("_aFlshl") == std::string::npos);
-    CB_CHECK(cb::build::long_routines_missing({}).empty());
-});
-
 // (a program whose results were declared another way counted as one without any, and passed whatever it did)
 CB_TEST("compiler_run.results_of_any_type_are_compared", [] {
     const cb::fs::ScopedTempDir folder("cbresults");

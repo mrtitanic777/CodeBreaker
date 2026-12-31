@@ -58,7 +58,7 @@ using Reasons = OrderedMap<std::string, std::string>;         // {function name:
 // shifts) are then called far, so a function reaches them from whichever physical segment the linker packs it into.
 // -ecd: a function declared without a convention is __stdcall, the decompiler's default. -j: char is signed, as the
 // decompiler means it (OpenWatcom's own is unsigned, and a byte compared with -1 never matched).
-// CodeBreaker's own compiler reads them (own_front.hpp), and the routines of long_routines_source that its code calls are linked in.
+// CodeBreaker's own compiler reads them (own_front.hpp), and the routines of long_routines16.hpp that its code calls are linked in.
 // CB_WINCOMPILER_OD=1: without optimization, for a module that was made so.
 const std::vector<std::string>& cflags16();
 bool without_optimization();

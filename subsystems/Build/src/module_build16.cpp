@@ -1632,9 +1632,9 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         if (line.starts_with("file ") && line.ends_with(".obj")) objects.push_back(fs::read_file(folder / line.substr(5)));
     if (const auto wanted = long_routines_missing(objects); !wanted.empty()) {
         // (by our assembler: Microsoft's 16-bit C has no word for a function without an entry)
-        const std::string source = long_routines_assembly(wanted, true, "longs_TEXT", "XCODE");
+        const std::string source = long_routines_assembly(wanted, "longs_TEXT", "XCODE");
         fs::write_text(folder / "longs.asm", source);
-        fs::write_file(folder / "longs.obj", long_routines_object(wanted, true, "longs_TEXT", "XCODE"));
+        fs::write_file(folder / "longs.obj", long_routines_object(wanted, "longs_TEXT", "XCODE"));
         c.builder().note_made(folder / "longs.obj", {"x86asm", {}, "longs.asm", source, folder});
         lines.push_back("file longs.obj");
     }

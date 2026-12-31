@@ -20,7 +20,7 @@ namespace {
 using codegen16::LongForm;
 using codegen16::LongOperator;
 
-// A routine: its name as the linker sees it, and its instructions, a line each, as both C's _asm and (in_assembly) our assembler read them. Without
+// A routine: its name as the linker sees it, and its instructions, a line each, as C's _asm has them (in_assembly turns them into our assembler's). Without
 // instructions it is the variable __fac.
 struct Routine {
     std::string name;
@@ -137,22 +137,6 @@ Routine routine(std::size_t index, std::string_view name) {
     return {std::string(name), far_code, std::move(body)};
 }
 
-// Open Watcom's own: DX:AX by CX:BX, the result in DX:AX, a division's rest in CX:BX.
-constexpr std::string_view kWatcomRoutines[] = {"__U4M", "__I4M", "__U4D", "__I4D"};
-
-Routine watcom_routine(std::string_view name, bool far_code) {
-    std::string body = "        push si\n        push di\n";
-    if (name.ends_with('M')) body += work_of(LongOperator::Mul);
-    else if (name == "__U4D") body += kDivide;
-    else
-        body += "        push dx\n        mov di, dx\n        xor di, cx\n        push di\n        or dx, dx\n        jns plus\n" + negated("dx", "ax") +
-                "    plus:\n        or cx, cx\n        jns plus_too\n" + negated("cx", "bx") + "    plus_too:\n" + std::string(kDivide) +
-                "        pop di\n        or di, di\n        jns quotient_so\n" + negated("dx", "ax") + "    quotient_so:\n" +
-                "        pop di\n        or di, di\n        jns rest_so\n" + negated("cx", "bx") + "    rest_so:\n";
-    body += std::format("        pop di\n        pop si\n        {}\n", far_code ? "retf" : "ret");
-    return {std::string(name), far_code, std::move(body)};
-}
-
 // What a function without /Gs calls first: the size of its variables is in AX (in CX for a _fastcall function, which has its arguments in the other
 // registers), and SP is that much lower afterwards. Microsoft's own also stop the program when the stack is full; where it ends only their library knows.
 constexpr std::string_view kStackChecks[] = {"__aNchkstk", "__aFchkstk", "__aNrchkstk", "__aFrchkstk"};
@@ -205,13 +189,11 @@ Routine rotation(std::string_view name) {
 // Where a function leaves a float or a double that it gives back.
 constexpr std::string_view kFloatResult = "__fac";
 
-std::vector<Routine> routines_named(const std::set<std::string>& names, bool far_code) {
+std::vector<Routine> routines_named(const std::set<std::string>& names) {
     std::vector<Routine> out;
     const auto has = [&](std::string_view name) { return names.contains(std::string(name)); };
     for (const std::string_view name : kStackChecks)
         if (has(name)) out.push_back(stack_check(name));
-    for (const std::string_view name : kWatcomRoutines)
-        if (has(name)) out.push_back(watcom_routine(name, far_code));
     for (const std::string_view name : kHugeDistances)
         if (has(name)) out.push_back(huge_distance(name));
     for (const std::string_view name : kFloatToLong)
@@ -232,14 +214,7 @@ std::vector<Routine> routines_named(const std::set<std::string>& names, bool far
 constexpr std::string_view kHugeShift = "_AHSHIFT";
 bool reads_the_shift(const Routine& r) { return r.code.find(kHugeShift) != std::string::npos; }
 
-std::string in_c(const Routine& r) {
-    if (r.code.empty()) return "double _near _fac;\n";
-    // (C puts the first of the name's underscores before it)
-    return std::format("{}void __declspec(naked) {} _cdecl {}(void) {{\n    _asm {{\n{}    }}\n}}\n", reads_the_shift(r) ? "extern int _cdecl _near _AHSHIFT;\n" : "", r.far_code ? "_far" : "_near",
-                       r.name.substr(1), r.code);
-}
-
-// The same for our assembler: the labels are the routine's own (`.next`), and a segment is written inside the brackets.
+// The routine as our assembler reads it: the labels are the routine's own (`.next`), and a segment is written inside the brackets.
 std::string in_assembly(const Routine& r) {
     static const Regex label(R"(^ +(\w+):$)"), jump(R"(^( +(?:j\w+|loop)(?: short)? )(\w+)$)"), prefix(R"(\b([es]s):\[)");
     std::string out = std::format("align 2\nglobal {0}\n{0}:\n", r.name);
@@ -265,7 +240,6 @@ std::set<std::string> long_routines_among(const std::set<std::string>& names) {
     };
     std::ranges::for_each(codegen16::kLongRoutineNames, add);
     std::ranges::for_each(kStackChecks, add);
-    std::ranges::for_each(kWatcomRoutines, add);
     std::ranges::for_each(kHugeDistances, add);
     std::ranges::for_each(kFloatToLong, add);
     std::ranges::for_each(kRotations, add);
@@ -285,23 +259,17 @@ std::set<std::string> long_routines_missing(std::span<const Bytes> objects) {
     return called;
 }
 
-std::string long_routines_source(const std::set<std::string>& names, bool far_code) {
-    std::string out;
-    for (const Routine& r : routines_named(names, far_code)) out += in_c(r);
-    return out;
-}
-
-std::string long_routines_assembly(const std::set<std::string>& names, bool far_code, std::string_view segment, std::string_view segment_class) {
+std::string long_routines_assembly(const std::set<std::string>& names, std::string_view segment, std::string_view segment_class) {
     std::string variables, code = std::format("segment {} class={} align=2\n", segment, segment_class);
-    for (const Routine& r : routines_named(names, far_code)) {
+    for (const Routine& r : routines_named(names)) {
         if (reads_the_shift(r) && variables.find("extern") == std::string::npos) variables += "extern __AHSHIFT\n";
         (r.code.empty() ? variables : code) += in_assembly(r);
     }
     return "; What the compiled code calls for integers of 4 bytes and the like, for CodeBreaker's assembler (codebreaker assemble -f obj).\nbits 16\n" + variables + code;
 }
 
-Bytes long_routines_object(const std::set<std::string>& names, bool far_code, std::string_view segment, std::string_view segment_class) {
-    const std::string source = long_routines_assembly(names, far_code, segment, segment_class);
+Bytes long_routines_object(const std::set<std::string>& names, std::string_view segment, std::string_view segment_class) {
+    const std::string source = long_routines_assembly(names, segment, segment_class);
     x86asm::Request request;
     request.cwd = "C:/library";
     request.args = {"-f", "obj", "-w-all", "-o", "longs.obj", "longs.asm"};
