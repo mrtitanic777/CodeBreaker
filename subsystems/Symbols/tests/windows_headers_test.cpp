@@ -48,6 +48,17 @@ CB_TEST("symbols.windows_headers.every_kind_of_entry_is_written", [] {
     CB_CHECK_THROWS_AS(FormatError, WindowsHeaders::parse("", "Q\tnothing\n"));
 });
 
+// An interface is a class for C++, and for C a table with the functions of those it comes from first.
+CB_TEST("symbols.windows_headers.an_interface_for_both_languages", [] {
+    const std::string rows = "Y\tIFirst\ta.h\t\t00000000-0000-0000-c000-000000000046\tULONG\tAddRef\t\n";
+    const std::string text = WindowsHeaders::parse("", rows + "Y\tINext\ta.h\tIFirst\t0000010c-0000-0000-c000-000000000046\tHRESULT\tWalk\tBOOL (__stdcall *)(int, int), void **\n").text("a.h").value();
+    for (const char* line : {"extern const IID IID_INext;", "struct INext : public IFirst {", "    virtual HRESULT __stdcall Walk(BOOL (__stdcall *)(int, int), void **) = 0;", "    ULONG (__stdcall *AddRef)(INext *);",
+                             "    HRESULT (__stdcall *Walk)(INext *, BOOL (__stdcall *)(int, int), void **);", "#define INext_AddRef(object) (object)->lpVtbl->AddRef(object)",
+                             "#define INext_Walk(object, a1, a2) (object)->lpVtbl->Walk(object, a1, a2)"})
+        CB_CHECK(has(text, line));
+    CB_CHECK_THROWS_AS(FormatError, WindowsHeaders::parse("", "Y\tINext\ta.h\tINone\t0\n").text("a.h"));
+});
+
 CB_TEST("symbols.windows_headers.sixteen_bits", [] {
     const WindowsHeaders made = WindowsHeaders::parse(
         "F\tCloseWindow\tvoid\tstdcall\tWINAPI\twindows.h\tUSER.43\t\tHWND\thWnd\n"
@@ -100,7 +111,7 @@ CB_TEST("symbols.windows_headers.no_macro_hides_a_field_behind_a_parameter", [] 
                 if (!std::regex_match(line, macro, MACRO)) continue;
                 ++macros;
                 const std::string id = macro[1], parameters = macro[2], body = macro[3];
-                if (id == "FIELD_OFFSET" || id == "FIELDOFFSET" || id == "CONTAINING_RECORD" || id == "NdrFieldOffset") continue;   // (a field's name is what they are given)
+                if (id == "FIELD_OFFSET" || id == "FIELDOFFSET" || id == "CONTAINING_RECORD" || id == "NdrFieldOffset" || id == "V_UNION") continue;   // (a field's name is what they are given)
                 std::set<std::string> given;
                 for (std::sregex_iterator it(parameters.begin(), parameters.end(), WORD), end; it != end; ++it) given.insert(it->str());
                 for (std::sregex_iterator it(body.begin(), body.end(), FIELD), end; it != end; ++it)

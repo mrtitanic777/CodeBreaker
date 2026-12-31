@@ -114,6 +114,8 @@ WindowsHeaders WindowsHeaders::parse(string_view functions_and_numbers, string_v
         }
         out.headers_[whole(e.cells[1])].entries.push_back(&e);
         if (e.kind == 'T' || e.kind == 'H') types.insert(e.cells[0]);
+        if (e.kind == 'Y') out.interfaces_.emplace(e.cells[0], &e);
+        if (e.kind == 'Y') taken.insert("IID_" + e.cells[0]);
         if (e.kind == 'L' && e.cell(2).starts_with("typedef ")) types.insert(names_in(e.cell(2)).back());
         if (e.kind == 'L' && e.cell(2).starts_with("#define ")) taken.insert(names_in(e.cell(2)).at(1));
         if (e.kind == 'R' || e.kind == 'E') {
@@ -184,6 +186,45 @@ string WindowsHeaders::body_of(const Entry& record, int depth) const {
     return out + margin.substr(4) + "}";
 }
 
+// An interface and those it comes from, the first one first.
+std::vector<const WindowsHeaders::Entry*> WindowsHeaders::bases_and(const Entry& interface_entry) const {
+    std::vector<const Entry*> out;
+    for (const Entry* e = &interface_entry;;) {
+        out.insert(out.begin(), e);
+        const string base = e->cell(2);
+        if (base.empty()) return out;
+        const auto found = interfaces_.find(base);
+        if (found == interfaces_.end() || out.size() > 20) throw FormatError("windows declarations", 0, std::format("{}: '{}' is no interface", e->cells[0], base));
+        e = found->second;
+    }
+}
+
+// The class for C++; for C the table of its functions, those of its bases first, and with COBJMACROS a macro for each.
+string WindowsHeaders::interface_of(const Entry& entry) const {
+    constexpr std::size_t FIRST_METHOD = 4;
+    const string& name = entry.cells[0];
+    string methods, table, macros;
+    for (std::size_t k = FIRST_METHOD; k < entry.cells.size(); k += 3)
+        methods += std::format("    virtual {} __stdcall {}({}) = 0;\n", entry.cells[k], entry.cell(k + 1), entry.cell(k + 2).empty() ? "void" : entry.cell(k + 2));
+    for (const Entry* e : bases_and(entry))
+        for (std::size_t k = FIRST_METHOD; k < e->cells.size(); k += 3) {
+            const string method = e->cell(k + 1), parameters = e->cell(k + 2);
+            table += std::format("    {} (__stdcall *{})({} *{}{});\n", e->cells[k], method, name, parameters.empty() ? "" : ", ", parameters);
+            string given;
+            int depth = 0, count = parameters.empty() ? 0 : 1;
+            for (const char c : parameters) {
+                depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+                count += c == ',' && depth == 0 ? 1 : 0;
+            }
+            for (int i = 1; i <= count; ++i) given += std::format(", a{}", i);
+            macros += std::format("#define {0}_{1}(object{2}) (object)->lpVtbl->{1}(object{2})\n", name, method, given);
+        }
+    const string base = entry.cell(2).empty() ? "" : " : public " + entry.cell(2);
+    return std::format("extern const IID IID_{0};\n#if defined(__cplusplus) && !defined(CINTERFACE)\nstruct {0}{1} {{\npublic:\n{2}}};\n#else\n"
+                       "typedef struct {0}Vtbl {{\n{3}}} {0}Vtbl;\nstruct {0} {{\n    CONST_VTBL struct {0}Vtbl *lpVtbl;\n}};\n#ifdef COBJMACROS\n{4}#endif\n#endif\n",
+                       name, base, methods, table, macros);
+}
+
 // The lines before and after a record that is packed in another way than the text around it. (The 16-bit compiler keeps no stack of them.)
 string WindowsHeaders::packed(const string& packing, const string& record) const {
     if (packing == (is_16_ ? "" : "8")) return record;
@@ -232,6 +273,12 @@ void WindowsHeaders::write(string& out, const Entry& e) const {
         case 'L':
             out += e.cell(2) + "\n";
             return;
+        case 'Y':
+            out += interface_of(e);
+            return;
+        case 'G':
+            out += std::format("extern const GUID {};\n", name);
+            return;
         case 'A':
         case 'U':   // (with those of its header, below)
             return;
@@ -247,9 +294,12 @@ std::optional<string> WindowsHeaders::text(string_view file) const {
     if (found == headers_.end()) return std::nullopt;
     const Header& header = found->second;
     const string guard = guard_of(found->first, is_16_);
-    string out = std::format("#ifndef {0}\n#define {0}\n", guard);
+    // (windows.h goes before the guard: at its end it includes others, and they may need this one)
+    string out;
+    if (std::ranges::any_of(header.needs, [](const Needed& n) { return n.header == "windows.h" && n.when.empty(); })) out += "#include <windows.h>\n";
+    out += std::format("#ifndef {0}\n#define {0}\n", guard);
     for (const Needed& n : header.needs)
-        if (n.when.empty()) out += std::format("#include <{}>\n", n.header);
+        if (n.when.empty() && n.header != "windows.h") out += std::format("#include <{}>\n", n.header);
     out += "#ifdef __cplusplus\nextern \"C\" {\n#endif\n";
     if (!is_16_) out += "#pragma pack(push, 8)\n";
     for (const std::vector<string>& c : header.numbers) out += std::format("#define {} {}\n", c[1], number(c[2]));
@@ -285,6 +335,7 @@ std::optional<string> WindowsHeaders::text(string_view file) const {
     out += "#ifdef __cplusplus\n}\n#endif\n";
     for (const Needed& n : header.needs) {
         if (n.when == "after") out += std::format("#include <{}>\n", n.header);
+        if (n.when.starts_with("if ")) out += std::format("#if {}\n#include <{}>\n#endif\n", n.when.substr(3), n.header);
         if (n.when == "full") out += std::format("#ifndef WIN32_LEAN_AND_MEAN\n#include <{}>\n#endif\n", n.header);
     }
     return out + "#endif\n";
