@@ -2,6 +2,7 @@
 #include "build/c_library.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <future>
 #include <iterator>
@@ -16,6 +17,7 @@
 #include "core/fs.hpp"
 #include "formats/omf.hpp"
 #include "symbols/libraries/coff.hpp"
+#include "toolchain/scratch.hpp"
 
 namespace cb::build::c_library {
 
@@ -53,7 +55,8 @@ std::vector<Source> read_sources(const stdfs::path& system) {
 constexpr std::uint8_t kExternal = 2, kWeak = 105;
 
 // Older names of variables. A function can pass on, a variable cannot: these are a second name for the same place.
-constexpr std::pair<std::string_view, std::string_view> kSecondNames[] = {{"_environ", "__environ"}};       // (as the linker sees them)
+constexpr std::pair<std::string_view, std::string_view> kSecondNames[] = {       // (as the linker sees them)
+    {"_environ", "__environ"}, {"_daylight", "__daylight"}, {"_timezone", "__timezone"}, {"_tzname", "__tzname"}};
 
 // How a program made for the DLL of the C library (/MD) asks for a function or variable of it: for the address, under this name.
 constexpr std::string_view kAddress = "__imp_";
@@ -216,7 +219,7 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
         for (const std::string& name : all[i].gives) source_of.emplace("_" + name, i);
 
     const stdfs::path root = shipped::on_disk(folder() / "source");
-    const fs::ScopedTempDir place("cb-clib");
+    const fs::ScopedTempDir place("library", toolchain::scratch_dir(std::array{std::string_view("clib")}));
     std::vector<Object> out;
     std::vector<Bytes> made(program.begin(), program.end());
     std::set<std::size_t> taken;
