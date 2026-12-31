@@ -70,6 +70,16 @@ CB_TEST("front_call_rules.a_value_finds_its_registers", [] {
     CB_CHECK(!RegisterSet::named("nothing", true));
 });
 
+// With 32 bits AX is a half of EAX, and AL and AH are its bytes.
+CB_TEST("front_call_rules.a_register_of_32_bits_has_parts", [] {
+    using R = RegisterSet;
+    const auto named = [](const char* n) { return R::named(n, false); };
+    CB_CHECK(named("eax") == R::all_32(R::kAX) && named("__edi") == R::all_32(R::kDI));
+    CB_CHECK(named("ax") == R::whole(R::kAX) && named("al") == R::lower_byte(R::kAX) && named("dh") == R::upper_byte(R::kDX));
+    CB_CHECK(named("eax")->has(*named("ax")) && named("ax")->has(*named("ah")) && !named("ax")->has(*named("eax")) && !named("si")->has(*named("esi")));
+    CB_CHECK(!named("es") && !named("eal") && !named("rax") && !R::named("eax", true));
+});
+
 CB_TEST("front_call_rules.code_is_done_in_the_place_of_a_call", [] {
     const Made bytes = made_of("unsigned char in(unsigned); \n#pragma aux in = 0xEC parm [dx] value [al];\nunsigned char f(unsigned p) { return in(p); }\n");
     CB_CHECK_EQ(bytes.said, std::string("a.c\n"));
@@ -89,6 +99,7 @@ CB_TEST("front_call_rules.a_name_has_its_pattern", [] {
     CB_CHECK(m.has("x_f"));
 });
 
+// (in a file without another function: nothing is left to be written)
 CB_TEST("front_call_rules.what_is_not_understood_is_refused", [] {
     for (const char* rule : {"f nonsense [ax]", "f parm [nothing]", "f = \"no_such_instruction ax\"", "f parm [ax", "f value [al]"}) {
         const Made m = made_of("int f(int);\n#pragma aux " + std::string(rule) + ";\nint g(int a) { return f(a); }\n");

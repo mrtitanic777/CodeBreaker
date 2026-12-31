@@ -9,6 +9,8 @@
 
 namespace cb::build::front {
 
+struct CallRules;       // (call_rules.hpp)
+
 struct AssembledCode {
     struct Patch {
         enum class Kind : std::uint8_t {
@@ -43,5 +45,7 @@ struct AssembledCode {
 // `short_jumps`: a jump whose target is near enough takes one byte for it (as with /O; a jump to a label outside these lines never does).
 // What is wrong is said among the unit's diagnostics, and that instruction is left out.
 AssembledCode assemble(Unit& unit, const std::vector<const AssemblyLine*>& lines, bool short_jumps);
+// What a `#pragma aux` has done in the place of a call. Throws NotTaken when a line of it is not understood.
+AssembledCode code_of_rules(Unit& unit, const CallRules& rules);
 
 }  // namespace cb::build::front
