@@ -1189,9 +1189,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 103,
-      "lines": 36673,
-      "publicHeaderLines": 2832,
+      "files": 106,
+      "lines": 37024,
+      "publicHeaderLines": 2850,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1267,10 +1267,10 @@
       "exports": [],
       "linked": true,
       "files": 123,
-      "lines": 46581,
+      "lines": 46750,
       "publicHeaderLines": 4098,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 5135
+      "largestFileLines": 5304
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1511,9 +1511,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 201,
-      "lines": 31740,
-      "publicHeaderLines": 3459,
+      "files": 202,
+      "lines": 31813,
+      "publicHeaderLines": 3462,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -1711,7 +1711,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 28340,
+      "lines": 28454,
       "publicHeaderLines": 3850,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2826
@@ -2026,8 +2026,8 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31695,
-      "publicHeaderLines": 5073,
+      "lines": 32127,
+      "publicHeaderLines": 5085,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1800
     },
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1669857,
+    "lines": 1670996,
     "exports": 114
   }
 }
