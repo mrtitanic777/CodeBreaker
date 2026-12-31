@@ -56,6 +56,7 @@ Program::Program(Plan plan, std::vector<ObjectModule> modules, Libraries& librar
     if (plan_.leaves_out_functions) leave_out_unused();
     make_commons();
     if (is_flat()) {
+        check_import_pieces();
         make_imports();
         make_own_addresses();
     }
@@ -164,9 +165,10 @@ void Program::define(std::size_t m) {
     }
     for (const Alias& a : module.aliases) define(a);
     for (const ImportedName& i : module.imports) {
-        Symbol& s = symbols_[key(i.name)];
+        const std::string name = name_in_program(i);
+        Symbol& s = symbols_[key(name)];
         if (s.place || s.import != nullptr) continue;
-        s.name = i.name;
+        s.name = name;
         s.import = &i;
     }
 }
@@ -276,6 +278,7 @@ void Program::take_libraries_of(std::size_t m, Libraries& libraries) {
 }
 
 void Program::bring(ObjectModule module, std::size_t library, Libraries& libraries) {
+    if (is_flat() && !plan_.is_like_link_32) take_as_import(module, libraries.all()[library]);
     modules_.push_back(std::move(module));
     const std::size_t m = modules_.size() - 1;
     source_.resize(modules_.size(), 0);
@@ -503,16 +506,9 @@ void Program::put_in_order() {
     };
     // (Open Watcom's C library has a segment that is to be the first of the code)
     const auto is_behind_first = [&](const CombinedSegment& s) { return has_dos_order && !plan_.is_like_link && upper(s.class_name) == "CODE" && upper(s.name) != "BEGTEXT"; };
-    struct Rank {
-        std::size_t class_at = 0, segment_at = 0;
-        int dos = 0;
-        std::size_t first_of_class = 0;
-        bool is_behind_first = false;
-        auto operator<=>(const Rank&) const = default;
-    };
     std::map<std::string, std::size_t> first_of_class;                  // (segments of one class stand together, where the class was first seen)
     for (std::size_t i = 0; i < segments_.size(); ++i) first_of_class.try_emplace(segments_[i].class_name, i);
-    std::vector<std::pair<Rank, std::size_t>> ranks;
+    std::vector<Ranked> ranks;
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         const CombinedSegment& s = segments_[i];
         Rank r{plan_.order.size(), 0, dos_order(s), first_of_class.at(s.class_name), is_behind_first(s)};
@@ -523,7 +519,8 @@ void Program::put_in_order() {
         }
         ranks.emplace_back(r, i);
     }
-    std::ranges::stable_sort(ranks, {}, &std::pair<Rank, std::size_t>::first);
+    std::ranges::stable_sort(ranks, {}, &Ranked::first);
+    gather_sections(ranks);
     // (what a group has stands where the first of it does)
     std::vector<std::size_t> order;
     for (const auto& [rank, i] : ranks) {

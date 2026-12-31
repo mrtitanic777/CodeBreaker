@@ -965,6 +965,27 @@ CB_TEST("decompile.decompiler.a_far_pointer_read_through_a_near_one_is_far", [] 
     CB_CHECK(!dt_has(tree, R"("space":"near","to":{"kind":"ptr","space":"near32")"));
 });
 
+// ... and a 32-bit offset stored through one stays that (KRNL386 keeps those of its heap in the stack).
+CB_TEST("decompile.decompiler.a_32_bit_offset_kept_through_a_near_pointer_is_one", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push bp / mov bp, sp / mov bx, [bp+6] / mov dx, [bx] / mov ecx, [bp+8] / mov ax, [ecx] / add ax, [ecx+2] / add ax, dx / mov [bx], ecx / pop bp / retf
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x8B, 0x5E, 0x06, 0x8B, 0x17, 0x66, 0x8B, 0x4E, 0x08, 0x67, 0x8B, 0x01, 0x67, 0x03, 0x41, 0x02, 0x03, 0xC2, 0x66, 0x89, 0x0F, 0x5D, 0xCB};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t1a\nF\t10000000\tasks\t6\t__cdecl16far\t2\n");
+    const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
+    CB_CHECK(r.notes.at("asks").l2 != nullptr);
+    const string tree = cb::translate::l2::to_json(*r.notes.at("asks").l2).dump();
+    CB_CHECK(dt_has(tree, R"("space":"near","to":{"kind":"ptr","space":"near32")"));
+    CB_CHECK(!dt_has(tree, R"("space":"near","to":{"kind":"ptr","space":"far")"));
+});
+
 // USER's 9:0AEC: a far pointer whose halves are loaded apart, in a function that has 32-bit offsets as well: declared far.
 CB_TEST("decompile.decompiler.a_far_pointer_loaded_in_halves_is_not_a_32_bit_offset", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");

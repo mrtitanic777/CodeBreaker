@@ -4,6 +4,7 @@
 #include <cctype>
 #include <charconv>
 #include <cstdint>
+#include <filesystem>
 #include <span>
 #include <string_view>
 
@@ -122,7 +123,8 @@ private:
     void one() {
         if (takes('@')) {
             const std::string name = word();
-            const auto file = read_(name);
+            auto file = read_(name);
+            if (!file && !std::filesystem::path(name).has_extension()) file = read_(name + ".lnk");
             if (!file) throw Fault(fault::kNotFound, "cannot open " + name);
             return run(std::string(as_text(*file)));
         }
