@@ -285,6 +285,7 @@ std::pair<std::set<std::string>, std::set<std::string>> names_of(ByteView object
     if (!is_coff(object)) {
         auto names = formats::omf::names_of(object);
         names.first.merge(functions_apart(object));
+        names.second.erase("?");                              // (a static function that stands for itself: its name is in the list of the local ones)
         for (const auto& [name, communal] : formats::omf::read(object).communals) names.first.insert(name);     // (a variable without a value is there, too)
         return names;
     }
