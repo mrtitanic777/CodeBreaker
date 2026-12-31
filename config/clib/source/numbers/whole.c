@@ -4,7 +4,7 @@
 #include <limits.h>
 #include "whole.h"
 
-long __cdecl _lib_whole(const letter *text) {
+long __cdecl _lib_whole(const character *text) {
     unsigned long number = 0;
     int is_negative = 0;
     while (_isctype(CODE(*text), _SPACE)) ++text;
@@ -13,15 +13,15 @@ long __cdecl _lib_whole(const letter *text) {
     return (long)(is_negative ? 0 - number : number);
 }
 
-static unsigned digit_of(letter c) {
+static unsigned digit_of(character c) {
     return _isctype(CODE(c), _DIGIT) ? c - '0' : _isctype(CODE(c), _UPPER) ? c - 'A' + 10u : _isctype(CODE(c), _LOWER) ? c - 'a' + 10u : 99u;
 }
 
-unsigned long __cdecl _lib_whole_of(const letter *text, letter **end, int base, int is_signed) {
-    const letter *at = text;
+unsigned long __cdecl _lib_whole_of(const character *text, character **end, int base, int is_signed) {
+    const character *at = text;
     unsigned long number = 0, most;
     int is_negative = 0, any = 0, is_too_large = 0;
-    if (end != 0) *end = (letter *)text;
+    if (end != 0) *end = (character *)text;
     if (base < 0 || base == 1 || base > 36) return 0;
     while (_isctype(CODE(*at), _SPACE)) ++at;
     if (*at == '-' || *at == '+') is_negative = *at++ == '-';
@@ -35,7 +35,7 @@ unsigned long __cdecl _lib_whole_of(const letter *text, letter **end, int base, 
         else number = number * base + digit;
     }
     if (!any) return 0;
-    if (end != 0) *end = (letter *)at;
+    if (end != 0) *end = (character *)at;
     most = !is_signed ? ULONG_MAX : is_negative ? (unsigned long)LONG_MAX + 1 : LONG_MAX;
     if (is_too_large || number > most) {
         errno = ERANGE;

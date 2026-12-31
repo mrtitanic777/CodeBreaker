@@ -990,6 +990,8 @@ CB_TEST("verify.isolated16.an_input_as_a_verdict_names_it", [] {
     v.mem.push_back({std::uint32_t{0xB00010}, Bytes{0xAB}});
     v.mem.push_back({w16::DataOffset{0x99}, Bytes{9}});   // (the first two only)
     CB_CHECK_EQ(gate_input_text(v), "guided args 10 20 ffff 4, DS:001c=0102, b00010=ab, windows returns 1234");
+    v.mem = {{std::uint32_t{0xB00000}, Bytes(0x10000, 0x80)}};
+    CB_CHECK(gate_input_text(v).ends_with("80808080... (65536 bytes), windows returns 1234"));
     v.vary = 7;   // (told by its seed, not by the 64 KB behind its pointers)
     CB_CHECK_EQ(gate_input_text(v), "varied 7, args 10 20 ffff 4");
 });
@@ -1032,6 +1034,42 @@ CB_TEST("verify.isolated16.a_number_that_is_a_place_among_the_arguments_is_a_num
     const Bytes number{0x68, 0xE0, 0xFF}, address{0x8D, 0x46, 0x06, 0x50};       // push FFE0h; lea ax, [bp+6] / push ax
     CB_CHECK(judge(module_of("number", {}, number), module_of("number_set", set, number)) == store::Verdict::Equivalent);
     CB_CHECK(judge(module_of("address", {}, address), module_of("address_set", set, address)) == store::Verdict::Divergent);
+});
+
+// Two bytes that calls answer, compared: the C that has a sign for one and none for the other finds them equal below 80h only. (SUWIN's 6:78E2)
+CB_TEST("verify.isolated16.two_bytes_that_are_equal_are_tried_from_80h_on", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, const Bytes& compare) {
+        // enter 2, 0 / call one / mov [bp-1], al / call other / the compare / mov ax, 1 / je out / inc ax / out: leave / ret ... one: ret, other: ret
+        Bytes code{0xC8, 2, 0, 0, 0xE8, 0x29, 0, 0x88, 0x46, 0xFF, 0xE8, 0x27, 0};
+        code.insert(code.end(), compare.begin(), compare.end());
+        code.insert(code.end(), {0xB8, 1, 0, 0x74, 0x01, 0x40, 0xC9, 0xC3});
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        bytes[at + 0x30] = bytes[at + 0x34] = 0xC3;
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _same\n0004:0000016a  _one\n0004:0000016e  _other\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", {0x3A, 0x46, 0xFF});   // cmp al, [bp-1]
+    const auto judge = [&](const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        for (const auto& [name, offset] : {std::pair{"same", 0x13Au}, {"one", 0x16Au}, {"other", 0x16Eu}}) {
+            options.tables->funcs.insert_or_assign(name, IsolatedTables::Function{0, false});
+            options.tables->place[name] = {4, offset};
+        }
+        return gate.check(original, ours.parent_path(), {"same"}, options).at(0).verdict;
+    };
+    // cbw / mov cx, ax / mov al, [bp-1] / then cbw, or sub ah, ah / cmp ax, cx
+    CB_CHECK(judge(module_of("signed", {0x98, 0x8B, 0xC8, 0x8A, 0x46, 0xFF, 0x98, 0x3B, 0xC1})) == store::Verdict::Equivalent);
+    CB_CHECK(judge(module_of("mixed", {0x98, 0x8B, 0xC8, 0x8A, 0x46, 0xFF, 0x2A, 0xE4, 0x3B, 0xC1})) == store::Verdict::Divergent);
 });
 
 // A loop of ours with no end, or one that only takes longer than a run may: the first passed, its run cut off with nothing done differently (SETUPX's 25:0838, where

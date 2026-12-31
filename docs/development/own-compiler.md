@@ -276,6 +276,11 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `wcstod` of a text of some hundred characters | stops the program | the nearest double |
 | `wcstod` with a character above 7Fh behind the number | sets `errno` to 42 | leaves it |
 | `_wtoi`, `_wtol` of digits and blanks of East Asia (U+FF11, U+3000) | taken as those of ASCII | no number |
+| A wide character above FFh written to a file of text, or put back there | the letter it looks like: U+0101 becomes `a` | `WEOF`, `EILSEQ` |
+| `swscanf` at the end of the text | 0 | `EOF` |
+| `swscanf` of a character above FFh to a narrow text (`%S`, `%hs`) | overwrites the one before | ends the text there, `EILSEQ` |
+| `fgetwc` in a binary file from an odd place on | wrong characters where a buffer ends | right |
+| `fgetwc` when half a character is left | `WEOF`, but not `feof` | `WEOF` and `feof` |
 | `_itow` of 32 digits of base 2 | writes past a buffer of its own | right |
 | `ftell` in a text with single LFs | may be wrong | the place |
 | `stderr` that goes to a file | written when its buffer is full or at the end | written at once |
@@ -306,7 +311,9 @@ The Bessel functions (`_j0`, `_y0` and their kin) are right to 13 units of the l
 
 Wide characters have kinds and small and large letters only where ASCII has them, as in the locale `"C"` of 2.0; there is no other. They are in 32 bits alone (`source/wide`).
 
-Not there: streams, files, `printf` and `scanf` for wide characters, `_mbs...`,
+In a file of text a wide character is one byte, in a binary one it is two. In the wide `printf` and `scanf` `%s` and `%c` are wide, `%S` and `%C` narrow.
+
+Not there: names of files, commands and variables in wide characters (`_wfopen`, `_wgetenv`), `wcsftime` and its kin, `_mbs...`,
 `operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
 
 In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:

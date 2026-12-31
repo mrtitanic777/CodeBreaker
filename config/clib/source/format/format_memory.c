@@ -2,7 +2,7 @@
 #include "format.h"
 
 /* The 0 at the end is written if there is room. */
-int __cdecl _lib_format_memory(char *to, size_t size, const char *format, va_list more) {
+int __cdecl _lib_format_memory(character *to, size_t size, const character *format, va_list more) {
     ADDRESSED struct sink sink;
     int count;
     sink.write = 0;

@@ -1,5 +1,8 @@
 /* _lib_scan_from: what scanf and its kin do */
 #include <ctype.h>
+#ifdef WIDE_TEXT
+#include <errno.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include "format.h"
@@ -151,19 +154,13 @@ static int scan_double(struct source *s, char size, char distance, va_list *more
     return 1;
 }
 
-/* The characters between [ and ], a bit each; the format goes on behind the ]. */
-static const char *read_set(const char *format, unsigned char set[32]) {
-    unsigned char all = 0;
-    int first = 1, before = 0, i;
-    memset(set, 0, 32);
-    if (*format == '^') {
-        all = 0xff;
-        ++format;
-    }
-    for (; *format != 0 && (*format != ']' || first); ++format, first = 0) {
-        int from = (unsigned char)*format, to = from;
-        if (from == '-' && before != 0 && format[1] != 0 && format[1] != ']') {
-            to = (unsigned char)*++format;
+/* Whether `c` is one of the characters from `set` to `end`: those between [ and ], without the ^. */
+static int is_among(const character *set, const character *end, int c) {
+    int before = 0;
+    for (; set != end; ++set) {
+        int from = CODE(*set), to = from;
+        if (from == '-' && before != 0 && set + 1 != end) {
+            to = CODE(*++set);
             from = before;
             if (from > to) {
                 from = to;
@@ -173,10 +170,9 @@ static const char *read_set(const char *format, unsigned char set[32]) {
         } else {
             before = from;
         }
-        for (; from <= to; ++from) set[from >> 3] |= (unsigned char)(1 << (from & 7));
+        if (c >= from && c <= to) return 1;
     }
-    for (i = 0; i < 32; ++i) set[i] ^= all;
-    return format;
+    return 0;
 }
 
 #ifdef _LIB_16
@@ -186,20 +182,28 @@ static const char *read_set(const char *format, unsigned char set[32]) {
 /* (in 16 bits a capital letter is as the small one, also %D, %I and %S) */
 #ifdef _LIB_16
 #define LETTER(c) ((char)((c) >= 'A' && (c) <= 'Z' ? (c) | 0x20 : (c)))
+#elif defined(WIDE_TEXT)
+#define LETTER(c) ((char)((c) < 0x80 ? (c) : 0))
 #else
 #define LETTER(c) (c)
 #endif
 
-static int scan(struct source *s, const char *format, va_list arguments) {
+/* Whether a text is stored in wide characters: as in format.c, but %lS is one also for the wide functions. */
+#ifdef WIDE_TEXT
+#define IS_WIDE(letter, size) ((letter) == 'C' || (letter) == 'S' ? (size) == 'l' : (size) != 'h')
+#else
+#define IS_WIDE(letter, size) ((letter) == 'C' || (letter) == 'S' ? (size) != 'h' : MAY_BE_WIDE && (size) == 'l')
+#endif
+
+static int scan(struct source *s, const character *format, va_list arguments) {
     int stored = 0, c, any = 0;         /* any: a value was there, stored or not */
     ADDRESSED va_list more;
     more = arguments;
     for (; *format != 0; ++format) {
         int is_stored = 1, width = -1, is_wide, i;
         char size = 0, distance = 0, letter;
-        ADDRESSED unsigned char set[32];
         ADDRESSED whole w;
-        if (is_space((unsigned char)*format)) {
+        if (is_space(CODE(*format))) {
             back(s, behind_blanks(s));
             continue;
         }
@@ -210,14 +214,14 @@ static int scan(struct source *s, const char *format, va_list arguments) {
             } else {
                 c = next(s);
             }
-            if (c == (unsigned char)*format) continue;
+            if (c == CODE(*format)) continue;
             back(s, c);
             return c == EOF && !any ? EOF : stored;
         }
         ++format;
         for (;; ++format) {
             if (*format == '*') is_stored = 0;
-            else if (_isctype((unsigned char)*format, _DIGIT)) width = (width < 0 ? 0 : width) * 10 + (*format - '0');
+            else if (_isctype(CODE(*format), _DIGIT)) width = (width < 0 ? 0 : width) * 10 + (*format - '0');
             else if (*format == 'h' || *format == 'l' || *format == 'L') size = *format;
             else if (IS_I64(format)) {
                 size = '6';
@@ -275,22 +279,30 @@ static int scan(struct source *s, const char *format, va_list arguments) {
             break;
         case 'c': case 'C': case 's': case 'S': case '[': {
             char _LIB_FAR *to = 0;
-            is_wide = (letter == 'C' || letter == 'S') ? size != 'h' : MAY_BE_WIDE && size == 'l';
+            const character *set = 0;
+            int is_not = 0;                 /* a ^ */
+            is_wide = IS_WIDE(letter, size);
             if (letter == '[') {
-                format = read_set(format + 1, set);
-                if (*format == 0) return stored;
-            } else if (letter == 's' || letter == 'S') {
-                for (i = 0; i < 32; ++i) set[i] = 0xff;
-                for (i = 0; i < 256; ++i)
-                    if (is_space(i)) set[i >> 3] &= (unsigned char)~(1 << (i & 7));
-            } else {
-                for (i = 0; i < 32; ++i) set[i] = 0xff;
+                ++format;
+                if (*format == '^') {
+                    is_not = 1;
+                    ++format;
+                }
+                set = format;
+                do if (*format == 0) return stored; while (*++format != ']');      /* (one in front is a character) */
+            } else if (letter == 'c' || letter == 'C') {
                 if (width < 0) s->left = 1;
             }
             if (is_stored) to = _lib_pointer(&more, DISTANCE_BY_SIZE(size, distance));
             for (i = 0;; ++i) {
                 c = next_of_value(s);
-                if (c == EOF || !(set[c >> 3] & 1 << (c & 7))) break;
+                if (c == EOF || (letter == '[' ? is_among(set, format, c) == is_not : (letter | 0x20) == 's' && is_space(c))) break;
+#ifdef WIDE_TEXT
+                if (!is_wide && c > 255) {              /* (none that a narrow text can have) */
+                    errno = EILSEQ;
+                    break;
+                }
+#endif
                 if (!is_stored) continue;
                 if (is_wide) ((wchar_t _LIB_FAR *)to)[i] = (wchar_t)c;
                 else to[i] = (char)c;
@@ -312,7 +324,7 @@ static int scan(struct source *s, const char *format, va_list arguments) {
     return stored;
 }
 
-int __cdecl _lib_scan_from(reader next, returner back, void *from, const char *format, va_list more) {
+int __cdecl _lib_scan_from(reader next, returner back, void *from, const character *format, va_list more) {
     ADDRESSED struct source s;
     s.next = next;
     s.back = back;

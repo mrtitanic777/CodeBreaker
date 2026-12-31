@@ -3,10 +3,12 @@
 #define _INC_WCHAR
 
 #include <stddef.h>
+#include <stdio.h>
 
 #define _WIDE_KINDS
 #define _WIDE_TEXTS
 #define _WIDE_NUMBERS
+#define _WIDE_STREAMS
 #include <_wide.h>
 
 #endif

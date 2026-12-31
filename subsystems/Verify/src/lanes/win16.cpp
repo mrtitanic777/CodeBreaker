@@ -274,7 +274,15 @@ std::vector<Vector16> win16_vectors() {
     return out;
 }
 
-std::vector<Vector16> win16_directed(const formats::ne::Module& module, std::uint32_t segment, CodeSpan span, std::size_t most) {
+namespace {
+
+// The numbers a function tests something for, in the order of its code, and what ByteTests16 says of its bytes. `over_tables`: read on behind what is no code, the
+// table of a switch among it.
+struct Tested16 {
+    std::vector<std::uint32_t> numbers;
+    ByteTests16 bytes;
+};
+Tested16 w16_tested(const formats::ne::Module& module, std::uint32_t segment, CodeSpan span, bool over_tables = false) {
     const std::vector<formats::ne::Segment> segments = module.segments();
     if (segment == 0 || segment > segments.size()) throw FormatError("win16 lane", 0, std::format("the module has no segment {}", segment));
     const formats::ne::Segment& s = segments[segment - 1];
@@ -285,13 +293,22 @@ std::vector<Vector16> win16_directed(const formats::ne::Module& module, std::uin
     const ByteView body = code.subspan(span.start, std::min<std::size_t>(span.end > span.start ? span.end - span.start : 0, code.size() - span.start));
     // (a switch written as a chain of subtractions -- `dec ax / dec ax / sub ax, 4 / sub ax, 9 / sub ax, 72h`, each case's `je` after its step: a window
     // procedure's messages 1, 2, 6, 0Fh, 81h -- tests the running total, not each step's number: the totals are the cases)
-    std::vector<std::uint32_t> seen;
+    Tested16 tested;
+    std::vector<std::uint32_t>& seen = tested.numbers;
     auto note = [&](std::uint32_t c) {
         if (c != 0 && c != 0xFFFF && std::find(seen.begin(), seen.end(), c) == seen.end()) seen.push_back(c);
     };
+    // (a byte is compared as itself, or in AX: made a word without a sign, or with one)
+    const auto byte_of = [&](unsigned reg, std::size_t size, std::uint32_t c) {
+        const std::uint8_t byte = static_cast<std::uint8_t>(c);
+        const bool one = size == 1 ? byte >= 0x80 : reg == X86_REG_AX && ((c >= 0x80 && c <= 0xFF) || (c >= 0xFF80 && c < 0xFFFF));
+        if (one && std::ranges::find(tested.bytes.high, byte) == tested.bytes.high.end()) tested.bytes.high.push_back(byte);
+    };
     std::map<unsigned, std::uint32_t> total;   // by register: lookup only
     platforms::DecoderSet decoders;
-    decoders.get(platforms::Arch::X86, 16, true).each(body, span.start, 0, [&](const cs_insn& ins) {
+    std::size_t read = 0;   // (the bytes decoded)
+    const auto look_at = [&](const cs_insn& ins) {
+        read = static_cast<std::size_t>(ins.address) - span.start + ins.size;
         const std::string mnemonic = ins.mnemonic;
         const cs_x86& x = ins.detail->x86;
         const bool reg_first = x.op_count > 0 && x.operands[0].type == X86_OP_REG;
@@ -303,14 +320,36 @@ std::vector<Vector16> win16_directed(const formats::ne::Module& module, std::uin
             std::uint32_t& sum = total[reg];
             sum = static_cast<std::uint32_t>(static_cast<std::int64_t>(sum) + step) & 0xFFFF;
             note(sum);
+            if (reg == X86_REG_AL || (reg == X86_REG_AX && sum <= 0xFF)) byte_of(reg, x.operands[0].size, sum);
             return true;
         }
         if (reg_first && mnemonic != "cmp" && mnemonic != "test" && mnemonic != "or") total.erase(reg);   // (the register set anew: a chain ends)
         if (mnemonic != "cmp" && mnemonic != "test" && mnemonic != "and") return true;
+        if (mnemonic == "cmp" && x.op_count > 1) {
+            if (x.operands[1].type == X86_OP_IMM) byte_of(reg, x.operands[0].size, static_cast<std::uint32_t>(x.operands[1].imm) & 0xFFFF);
+            else if (x.operands[0].size == 1) tested.bytes.pairs = true;
+        }
         for (int i = 0; i < x.op_count; ++i)
             if (x.operands[i].type == X86_OP_IMM) note(static_cast<std::uint32_t>(x.operands[i].imm) & 0xFFFF);
         return true;
-    });
+    };
+    for (std::size_t from = 0; from < body.size(); from = std::max(read, from + 1)) {
+        read = from;
+        total.clear();
+        decoders.get(platforms::Arch::X86, 16, true).each(body.subspan(from), span.start + from, 0, look_at);
+        if (!over_tables) break;
+    }
+    return tested;
+}
+
+}  // namespace
+
+ByteTests16 win16_byte_tests(const formats::ne::Module& module, std::uint32_t segment, CodeSpan span) {
+    return w16_tested(module, segment, span, true).bytes;
+}
+
+std::vector<Vector16> win16_directed(const formats::ne::Module& module, std::uint32_t segment, CodeSpan span, std::size_t most) {
+    const std::vector<std::uint32_t> seen = w16_tested(module, segment, span).numbers;
     std::vector<Vector16> out;
     const std::uint64_t sel = kW16Safe;
     const std::size_t take = std::max<std::size_t>(most / 2, 24);
