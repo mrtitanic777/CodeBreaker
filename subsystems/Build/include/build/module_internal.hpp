@@ -119,6 +119,13 @@ std::optional<std::string> stand_in_from_header(std::string_view header, std::st
 // left unresolved; and its data, when they are missing. "" when it lacks nothing.
 std::string missing_parts(const Built& b);
 
+// The functions of a 32-bit module that begin inside its import address table: the search for functions took the addresses a file was bound to for
+// instructions (OPENGL32's slot of DCIBeginAccess). Taken out of `m` and of `starts`. -> their names, by address; a start without C has none.
+std::map<std::uint64_t, std::string> begin_in_the_import_table(const formats::pe::Image& pe, const decompile::c_text::Compilable32& m, const std::vector<std::uint64_t>& starts);
+void leave_out(const std::map<std::uint64_t, std::string>& functions, decompile::c_text::Compilable32& m, std::vector<std::uint64_t>& starts);
+// Whether a function's C names one of them.
+bool names_one_of(std::string_view text, const std::map<std::uint64_t, std::string>& functions);
+
 // The original's DOS part (the bytes before its NE header) as a stub for the linker: its MZ header made to say just that much.
 // -> the file's name in `folder`, or nullopt.
 std::optional<std::string> write_dos_stub(const stdfs::path& original, const stdfs::path& folder);
