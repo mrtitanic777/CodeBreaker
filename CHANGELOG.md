@@ -10,6 +10,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **CodeBreaker links with a linker of its own** (2026-12-30). Rebuilt modules, `cl`, `link` and drivers no longer go through Open Watcom's. A rebuilt 32-bit module is
   the same file but for the words of its DOS stub, the time stamp and, in a few, the order of two imports. Ours does not make programs
   for OS/2, NetWare, ELF, Phar Lap, QNX, DOS/16M or RDOS, and no overlays; `CB_WLINK=x86link` links with Open Watcom's for now.
+- **Two kinds of wrong address in rebuilt 16-bit modules** (2026-12-31). In a function kept as its instructions, the place of a text or a number in the data was written as the offset of a
+  function that has the same number (`push ds; push 5558h` in SETUPX is a text of a message), and the address of a function at the start of a segment could stay 0 (`mov cx, 0; mov dx,
+  seg X`: COMMDLG gave three edit fields another function as their window procedure). Six functions in 18 modules of Windows 95 had a wrong address: in COMMDLG, DIALER, SETUPX (2),
+  SUWIN and SYSDETMG.
 - **CodeBreaker deletes its temporary files** (2026-12-30). What a build or a check wrote to `codebreaker` in the folder for temporary files stayed there for good, millions of files after
   some weeks. It goes now when the program ends, and what a killed program left goes when the next one starts. `CB_BUILD_FILES=1` keeps it, to look at.
 - **When the check of a module crashes, the message names a file that says where** (2026-12-30). `Judge.exe` leaves the stacks of its threads and a minidump in the state folder's
