@@ -147,6 +147,24 @@ struct Gives {
     std::int32_t disp = 0;         // the memory's displacement
 };
 
+// The memory a form byte at `form` addresses: its registers (`[bp + n]` of either size is 6; `[n]` alone, which has the number of `[bp]`, 8), its displacement,
+// and where the bytes of it end.
+struct Addressed {
+    std::uint32_t registers = 0;
+    std::int32_t disp = 0;
+    std::uint32_t end = 0;
+};
+
+Addressed addressed_at(ByteView b, std::uint32_t form) {
+    const auto byte = [&](std::uint32_t k) { return k < b.size() ? b[k] : std::uint8_t{0}; };
+    const unsigned mode = byte(form) >> 6, registers = byte(form) & 7;
+    const std::uint32_t size = mode == 1 ? 1 : mode == 2 || (mode == 0 && registers == 6) ? 2 : 0;
+    std::int32_t disp = 0;
+    if (size == 1) disp = static_cast<std::int8_t>(byte(form + 1));
+    else if (size == 2) disp = static_cast<std::int16_t>(byte(form + 1) | byte(form + 2) << 8);
+    return {mode == 0 && registers == 6 ? 8U : registers, disp, form + 1 + size};
+}
+
 std::optional<Gives> gives_at(ByteView b, std::uint32_t at) {
     const auto byte = [&](std::uint32_t k) { return k < b.size() ? b[k] : std::uint8_t{0}; };
     const auto whole = [&](const Gives& g) -> std::optional<Gives> { return g.number + 2 <= b.size() ? std::optional(g) : std::nullopt; };
@@ -157,13 +175,60 @@ std::optional<Gives> gives_at(ByteView b, std::uint32_t at) {
     if (prefix == 0 && op >= 0xB8 && op <= 0xBF) return whole({Gives::Kind::Load, p + 1, op & 7U, 0});
     const bool stores = op == 0xC7 && (form & 0x38) == 0, compares = op == 0x81 && (form & 0x38) == 0x38;
     if ((!stores && !compares) || form >= 0xC0) return std::nullopt;
-    const unsigned mode = form >> 6, registers = form & 7;
-    const std::uint32_t size = mode == 1 ? 1 : mode == 2 || registers == 6 ? 2 : 0;
+    const Addressed m = addressed_at(b, p + 1);
+    return whole({stores ? Gives::Kind::Store : Gives::Kind::Compare, m.end, prefix << 8 | m.registers, m.disp});
+}
+
+// `mov [m], reg` of two bytes, the register a segment's or not.
+struct RegisterStore {
+    bool segment = false;
+    unsigned reg = 0;
+    std::uint32_t what = 0;        // (as in Gives)
     std::int32_t disp = 0;
-    if (size == 1) disp = static_cast<std::int8_t>(byte(p + 2));
-    else if (size == 2) disp = static_cast<std::int16_t>(byte(p + 2) | byte(p + 3) << 8);
-    // (`[bp + n]` of either size, and `[n]` alone, which has the number of `[bp]`)
-    return whole({stores ? Gives::Kind::Store : Gives::Kind::Compare, p + 2 + size, prefix << 8 | (mode == 0 && registers == 6 ? 8U : registers), disp});
+    std::uint32_t end = 0;
+};
+
+std::optional<RegisterStore> register_store_at(ByteView b, std::uint32_t at) {
+    const auto byte = [&](std::uint32_t k) { return k < b.size() ? b[k] : std::uint8_t{0}; };
+    std::uint32_t p = at, prefix = 0;
+    if (byte(p) == 0x26 || byte(p) == 0x2E || byte(p) == 0x36 || byte(p) == 0x3E) prefix = byte(p++);
+    const std::uint8_t op = byte(p), form = byte(p + 1);
+    RegisterStore s;
+    if (op == 0xA3) {   // (`mov [n], ax`)
+        s = {false, 0, prefix << 8 | 8U, static_cast<std::int16_t>(byte(p + 1) | byte(p + 2) << 8), p + 3};
+    } else if ((op == 0x89 || op == 0x8C) && form < 0xC0) {
+        const Addressed m = addressed_at(b, p + 1);
+        s = {op == 0x8C, form >> 3 & 7U, prefix << 8 | m.registers, m.disp, m.end};
+    } else {
+        return std::nullopt;
+    }
+    return s.end <= b.size() ? std::optional(s) : std::nullopt;
+}
+
+// Whether the number the instruction at `at` gives is put together with DS or SS into a far address: pushed right after it, or stored in the word below it, by
+// itself (`mov [bp-8], n; mov [bp-6], ds`) or through its register. Then it is a place in the data, whatever function has the same number.
+bool beside_the_data(ByteView b, const std::set<std::uint32_t>& begins, std::uint32_t at) {
+    const auto here = begins.find(at);
+    const std::optional<Gives> given = gives_at(b, at);
+    if (here == begins.end() || !given) return false;
+    if (given->kind == Gives::Kind::Push) {
+        if (here == begins.begin()) return false;
+        const std::uint32_t before = *std::prev(here);
+        return before + 1 == at && (b[before] == 0x1E || b[before] == 0x16);
+    }
+    if (given->kind == Gives::Kind::Compare) return false;
+    std::uint32_t next = given->number + 2, what = given->what;
+    std::int32_t disp = given->disp;
+    if (given->kind == Gives::Kind::Load) {
+        const std::optional<RegisterStore> low = register_store_at(b, next);
+        if (!low || low->segment || low->reg != given->what) return false;
+        next = low->end;
+        what = low->what;
+        disp = low->disp;
+    }
+    const std::optional<RegisterStore> high = register_store_at(b, next);
+    return high && high->segment && (high->reg == 2 || high->reg == 3) && high->what == what &&
+           static_cast<std::uint16_t>(high->disp) == static_cast<std::uint16_t>(disp + 2);
 }
 
 std::string db_bytes(ByteView b) {
@@ -1001,12 +1066,9 @@ void Function::far_pointer_offsets(const platforms::Decoder& md, const SymbolFor
         const std::optional<std::uint16_t> its_own = in_shape || partner == partners.end() ? in_shape : std::optional(selectors.at(partner->second));
         // (a 0 only in that shape: NETDI's 43:0138 puts the dialog procedure at 43:0000 in its property page, and got the function that stood there after it)
         if (value == 0 && !its_own) continue;
-        // (pushed right after DS or SS it is a place in the data, whatever function has the same number in a segment whose selector is near: SYSDETMG's 5:83FC
-        // hands on the text at DS:4F56, and got the offset of 5:4F56)
-        if (const auto here = begins_.find(at); !its_own && data[0] == 0x68 && here != begins_.end() && here != begins_.begin()) {
-            const std::uint32_t before = *std::prev(here);
-            if (before + 1 == at && (blob_[before] == 0x1E || blob_[before] == 0x16)) continue;
-        }
+        // (beside DS or SS it is a place in the data, though a selector of a segment with a function there is near: SYSDETMG's 5:83FC hands on the text at DS:4F56,
+        // and got the offset of 5:4F56)
+        if (!its_own && beside_the_data(blob_, begins_, at)) continue;
         std::set<std::uint16_t> segs;
         if (its_own) segs.insert(*its_own);
         for (const auto& [o, t] : selectors) {
