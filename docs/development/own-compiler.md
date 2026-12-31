@@ -347,6 +347,9 @@ A program that includes `windows.h` needs no SDK. When `cl` cannot find a header
 
 Older 32-bit SDKs (Windows NT 3.1, Visual C++ 1.0 and 1.10) take `ole.h` unless `INC_OLE2` is defined. The 16-bit `windows.h` includes neither.
 
+**The lists must be whole.** The last line of each says how many lines stand before it, and their checksum. A list that is missing, empty, cut off or changed ends the command with the name of the file and of its
+folder; the module builds and the decompiler read the same lists and end the same way. After a change by hand, `node tools/tests/windows_lists.cjs` makes the last line anew.
+
 ## Resources
 
 `codebreaker rc` makes a resource script into a `.res` file: in 32 bits as the RC of Visual C++ 2.0 does, in 16 bits as RC 3.11, that of 1.52c. In 16 bits it also puts the resources into a finished program or DLL, and brings its segments

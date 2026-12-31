@@ -25,6 +25,7 @@
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
 #include "symbols/runtime_library.hpp"
+#include "symbols/windows_declarations.hpp"
 #include "toolchain/scratch.hpp"
 #include "verify/lane_common.hpp"
 #include "verify/lanes/driver.hpp"
@@ -89,6 +90,10 @@ base::cache::Cache& LaneKit::Impl::cache() {
         cache_ = std::make_unique<base::cache::Cache>(std::move(c));
     }
     return *cache_;
+}
+
+void LaneKit::Impl::need_windows_lists() {
+    std::call_once(lists_are_whole_, [&] { symbols::windows_declarations::check_folder(symbols::prototypes::HeaderFolders::shipped(config.checkout_root())); });
 }
 
 knowledge::Knowledge& LaneKit::Impl::knowledge() {
@@ -255,7 +260,7 @@ verify::reconstruct::Services LaneKit::reconstruct_services(const verify::recons
     Impl& i = *impl_;
     base::Corpus& corpus = *i.corpus;
     verify::reconstruct::Services s{.kinds = kinds, .store = store};
-    s.kind_of_file = [&corpus](const stdfs::path& p) -> std::optional<std::string> {
+    s.kind_of_file = [&corpus, &i](const stdfs::path& p) -> std::optional<std::string> {
         const std::optional<base::Lane> lane = corpus.lane(p);
         if (!lane) {
             // a folder of Java source, a .java file or a jar (the lane says a jar is to be decompiled first)
@@ -268,9 +273,11 @@ verify::reconstruct::Services LaneKit::reconstruct_services(const verify::recons
         case base::Lane::Pe:
             // a .NET assembly (32- or 64-bit) is IL, not native code: no native lane rebuilds it (the .NET lane decompiles it to C#)
             if (formats::pe::is_dotnet_file(p)) return std::nullopt;
-            return is_powerpc_image(p) ? "powerpc" : is_x64_image(p) ? "win64" : "pe";
-        case base::Lane::Ne: return "ne";
-        case base::Lane::Le: return "le";
+            if (is_powerpc_image(p)) return "powerpc";
+            i.need_windows_lists();
+            return is_x64_image(p) ? "win64" : "pe";
+        case base::Lane::Ne: i.need_windows_lists(); return "ne";
+        case base::Lane::Le: i.need_windows_lists(); return "le";
         case base::Lane::Dos: return "dos";
         }
         return std::nullopt;

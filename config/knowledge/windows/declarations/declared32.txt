@@ -6539,7 +6539,7 @@ M	MIDL_ascii_strlen	rpcndr.h	(text)	strlen(text)
 M	MIDL_ascii_strcpy	rpcndr.h	(to,from)	strcpy(to, from)
 M	MIDL_memset	rpcndr.h	(to,byte,count)	memset(to, byte, count)
 M	NdrFieldOffset	rpcndr.h	(type,field)	((long)&((type *)0)->field)
-M	NdrFieldPad	rpcndr.h	(type,field,before,last)	(NdrFieldOffset(type, field) - NdrFieldOffset(type, before) - sizeof(last))
+M	NdrFieldPad	rpcndr.h	(type,field,before,last)	(NdrFieldOffset(type, field) - (NdrFieldOffset(type, before) + sizeof(last)))
 M	NdrFcShort	rpcndr.h	(n)	(unsigned char)(n), (unsigned char)((n) >> 8)
 M	NdrFcLong	rpcndr.h	(n)	(unsigned char)(n), (unsigned char)((n) >> 8), (unsigned char)((n) >> 16), (unsigned char)((n) >> 24)
 L		rpcndr.h	#ifdef __cplusplus
@@ -6785,7 +6785,7 @@ L		objbase.h	extern "C" {
 L		objbase.h	#else
 L		objbase.h	#define IsEqualGUID(first, second) (memcmp(first, second, sizeof(GUID)) == 0)
 L		objbase.h	#endif
-M	LISet32	objbase.h	(value,number)	((value).HighPart = (number) < 0 ? -1 : 0, (value).LowPart = (number))
+M	LISet32	objbase.h	(value,number)	((value).HighPart = -((number) < 0), (value).LowPart = (number))
 M	ULISet32	objbase.h	(value,number)	((value).HighPart = 0, (value).LowPart = (number))
 M	CLSCTX_INPROC	objbase.h		(CLSCTX_INPROC_SERVER | CLSCTX_INPROC_HANDLER)
 M	CLSCTX_SERVER	objbase.h		(CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER)
@@ -7324,3 +7324,4 @@ G	IID_IStubManager	cguid.h	00000006-0000-0000-c000-000000000046
 G	IID_IRpcStub	cguid.h	00000005-0000-0000-c000-000000000046
 G	IID_IRpcChannel	cguid.h	00000004-0000-0000-c000-000000000046
 G	GUID_NULL	cguid.h	00000000-0000-0000-0000-000000000000
+end	7326	a2c2cfc404ed0e3b80dc5fb7abee36716e61a9957e798432a6a1696603088cce

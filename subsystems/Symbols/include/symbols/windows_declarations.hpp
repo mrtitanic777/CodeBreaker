@@ -17,6 +17,8 @@
 //     D  name  then for each field: type  name  count   a 16-bit structure by its declared types
 //     P  pointer type  the structure it points at
 //     C  name  number  header  "later" for one no header of 1995 has and by which no number is to be named
+//     end  number of the lines before it  their SHA-256       the last line of each of the four lists of the folder
+//        (after a change by hand: node tools/tests/windows_lists.cjs)
 //
 // The order of the entries is the order the readers go through them in.
 //
@@ -72,9 +74,18 @@ struct Declarations {
 std::filesystem::path list32(const std::filesystem::path& folder);
 std::filesystem::path list16(const std::filesystem::path& folder);
 
-// The entries of a list's text. Throws FormatError for a line that is none (at: the line's number).
+// The text of one of the folder's lists (windows32, windows16, declared32, declared16), without its last line. Throws NotFoundError when
+// it is not there and IoError when it is empty, cut off or changed: without its entries the programs would go on and judge wrongly.
+std::string text_of(const std::filesystem::path& file);
+// Throws as text_of() does unless all four lists of the folder are there and whole. What works on a module of Windows asks this before it starts:
+// later on, a failure at one function is only noted, and the work goes on.
+void check_folder(const std::filesystem::path& folder);
+// `entries` with the last line text_of() asks for.
+std::string with_end(std::string entries);
+
+// The entries of a list's text, without its last line. Throws FormatError for a line that is none (at: the line's number).
 Declarations parse(std::string_view text);
-// A list's file; an empty path or a file that is not there has no entries.
+// A list's file (text_of); an empty path has no entries.
 Declarations read(const std::filesystem::path& file);
 // The text parse() reads.
 std::string write(const Declarations& list);

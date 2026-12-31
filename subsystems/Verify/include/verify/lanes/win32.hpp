@@ -86,7 +86,9 @@ public:
     // alike, or are cut off alike, show nothing.
     // 73: no input changes a word of a code section that cannot be written (KERNEL32's thunks call through a pointer in .text: inputs that put a landing pad
     // there made them look proven).
-    static constexpr int kRev = 73;
+    // 74: a function that uses a name nothing has (`option undefsok`) is not run into nothing: it does not compile, "links without NAME", and the original's
+    // takes its place for those that call it.
+    static constexpr int kRev = 74;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
