@@ -289,16 +289,40 @@ CB_TEST("translate.native_l2.a_place_past_a_far_pointer_keeps_its_segment", [] {
     CB_CHECK(text.find("a3 + 8") != std::string::npos);
     CB_CHECK(text.find("(int2)") == std::string::npos);
 
-    // the same of the pointer itself, cast to a near code pointer on the way (MNMSHCO's 3:0ED6)
+    // the same of the pointer itself, cast to a word, a near code pointer and a word again (MNMSHCO's 3:0ED6)
     const Json code = ptr(Json{{"kind", "fn"}}, "far"), near_code = ptr(Json{{"kind", "fn"}}, "near");
     const Json pc = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "a3"}}}, {"type", code}};
     const Json high = Json{{"node", "Select"}, {"obj", pc}, {"sym", Json{{"kind", "field"}, {"name", "_2_2_"}}}, {"type", word}};
-    const Json near_place = Json{{"node", "Cast"}, {"type", word}, {"x", Json{{"node", "Cast"}, {"type", near_code}, {"x", Json{{"node", "Cast"}, {"type", ptr(byte, "far")}, {"x", pc}}}}}};
+    const Json near_place = Json{{"node", "Cast"}, {"type", word}, {"x", Json{{"node", "Cast"}, {"type", near_code}, {"x", Json{{"node", "Cast"}, {"type", word}, {"x", pc}}}}}};
     const Json whole = Json{{"node", "Call"}, {"type", ptr(Json{{"kind", "void"}}, "far")}, {"target", name("MK_FP")}, {"args", Json::array({high, near_place})}};
     const Json hook = Json{{"node", "Call"}, {"target", name("USER_403")}, {"args", Json::array({whole})}};
     const std::string unhook = win16_text(lib, Json::array({Json{{"node", "ExprStmt"}, {"expr", hook}}}), {{"a3", code}});
     CB_CHECK(unhook.find("(int2)") == std::string::npos);
     CB_CHECK(unhook.find("(uint1 __far *)a3") != std::string::npos);
+
+    // ... and of the bytes past it, cast to near bytes behind parentheses (WINFILE's 11:0430)
+    const Json bytes = Json{{"node", "Cast"}, {"type", ptr(byte, "near")}, {"x", Json{{"node", "Paren"}, {"x", Json{{"node", "Cast"}, {"type", ptr(word, "near")}, {"x", pc}}}}}};
+    const Json past = Json{{"node", "Binary"}, {"op", "+"}, {"type", ptr(byte, "near")}, {"left", bytes}, {"right", Json{{"node", "Lit"}, {"type", word}, {"text", "0xe"}, {"value", 14}}}};
+    const Json there = Json{{"node", "Call"}, {"type", ptr(byte, "far")}, {"target", name("MK_FP")}, {"args", Json::array({high, past})}};
+    const std::string stored = win16_text(lib, Json::array({Json{{"node", "ExprStmt"}, {"expr", Json{{"node", "Call"}, {"target", name("USER_403")}, {"args", Json::array({there})}}}}}), {{"a3", code}});
+    CB_CHECK(stored.find("0xe") != std::string::npos);
+    CB_CHECK(stored.find("(uint1 *)") == std::string::npos);
+
+    // ... and with an index beside it (WAVIFILE's 1:99A0), compared with a word (MNMFT_'s 5:052E)
+    const Json index = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "a1"}}}, {"type", word}};
+    const Json indexed = Json{{"node", "Binary"}, {"op", "+"}, {"type", ptr(byte, "near")}, {"left", past}, {"right", index}};
+    const Json read = Json{{"node", "Unary"}, {"op", "*"}, {"type", word}, {"x", Json{{"node", "Cast"}, {"type", ptr(word, "far")}, {"x", Json{{"node", "Call"}, {"type", ptr(byte, "far")}, {"target", name("MK_FP")}, {"args", Json::array({high, indexed})}}}}}};
+    Json compared = binary("==", read, index);
+    const std::string equal = win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", compared}}}), {{"a1", word}, {"a3", code}});
+    CB_CHECK(equal.find("0xe + a1") != std::string::npos);
+    CB_CHECK(equal.find("(uint1 *)") == std::string::npos);
+    CB_CHECK(equal.find("(int2)") == std::string::npos);
+
+    // a place whose way from the pointer has something else in it keeps the segment and the offset it has
+    const Json product = Json{{"node", "Binary"}, {"op", "+"}, {"type", word}, {"left", Json{{"node", "Paren"}, {"x", Json{{"node", "Cast"}, {"type", Json{{"kind", "u8"}}}, {"x", pc}}}}}, {"right", lit(3)}};
+    const Json odd = Json{{"node", "Call"}, {"type", ptr(byte, "far")}, {"target", name("MK_FP")}, {"args", Json::array({high, product})}};
+    const std::string kept = win16_text(lib, Json::array({Json{{"node", "ExprStmt"}, {"expr", Json{{"node", "Call"}, {"target", name("USER_403")}, {"args", Json::array({odd})}}}}}), {{"a3", code}});
+    CB_CHECK(kept.find("MK_FP(") != std::string::npos);
 });
 
 CB_TEST("translate.native_l2.a_step_from_a_global_pointer_is_counted_in_what_it_points_at", [] {

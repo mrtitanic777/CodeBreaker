@@ -12,6 +12,7 @@
 
 #include "base/cache.hpp"
 #include "build/l2cc/measure.hpp"
+#include "build/lost_segment.hpp"
 #include "build/module_internal.hpp"
 #include "build/source_form.hpp"
 #include "decompile/calls16.hpp"
@@ -516,6 +517,15 @@ void decide_forced(Ctx16& c) {
         }
         if (const std::string why = beyond_c(code, place->first.off, end); !why.empty()) {
             c.evidence(n, why + " (not trusted as C)");
+            c.forced.insert(n);
+        }
+    }
+    // C that loses the segment of a far pointer: the check beside the original can miss it (MNMFT_'s 5:052E was taken with it)
+    for (const std::string& n : c.order) {
+        const auto text = c.texts.find(n);
+        if (!c.stems.contains(n) || c.forced.contains(n) || text == c.texts.end()) continue;
+        if (const auto place = lost_segment::find(text->second)) {
+            c.evidence(n, std::format("its C loses a far pointer's segment: {} (not trusted as C)", trimmed_tail(*place, 200)));
             c.forced.insert(n);
         }
     }
