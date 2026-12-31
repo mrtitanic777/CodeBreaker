@@ -10,7 +10,6 @@
 #include <functional>
 #include <map>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,8 +45,5 @@ struct Tool {
 Run run(const Tool& tool, const std::string& command, const std::filesystem::path& folder,
         const std::map<std::string, std::string>& environment, const std::function<void()>& before_run = {},
         const std::function<void()>& after_run = {});
-
-// A variable as the tool sees it: the run's environment (names compared without case), else the process's.
-std::optional<std::string> environment_value(const std::map<std::string, std::string>& environment, const std::string& name);
 
 }  // namespace cb::build::owide

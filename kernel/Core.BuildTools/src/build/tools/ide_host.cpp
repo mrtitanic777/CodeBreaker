@@ -6,10 +6,9 @@
 #include <utility>
 
 #include "build/tool_folder_scope.hpp"
+#include "build/tools/environment.hpp"
 #include "core/error.hpp"
-#include "core/env.hpp"
 #include "core/fs.hpp"
-#include "core/text.hpp"
 
 namespace cb::build::owide {
 
@@ -57,7 +56,7 @@ IDEBool IDEAPI progress_message(IDECBHdl, const char*) { return false; }
 IDEBool IDEAPI get_info(IDECBHdl hdl, IDEInfoType type, IDEGetInfoWParam extra, IDEGetInfoLParam lparam) {
     if (type != IDE_GET_ENV_VAR) return true;
     Host& h = host_of(hdl);
-    const std::optional<std::string> value = environment_value(h.environment, reinterpret_cast<const char*>(extra));
+    const std::optional<std::string> value = tools::variable(h.environment, reinterpret_cast<const char*>(extra));
     auto* out = reinterpret_cast<const char**>(lparam);
     if (!value) {
         *out = nullptr;
@@ -80,16 +79,6 @@ void clear_stack() {
 }
 
 }  // namespace
-
-std::optional<std::string> environment_value(const std::map<std::string, std::string>& environment, const std::string& name) {
-    std::optional<std::string> value;
-    const std::string wanted = text::lower(name);
-    for (const auto& [k, v] : environment) {
-        if (text::lower(k) == wanted) value = v;
-    }
-    if (!value) value = env::inherited(name);
-    return value;
-}
 
 Run run(const Tool& tool, const std::string& command, const stdfs::path& folder,
         const std::map<std::string, std::string>& environment, const std::function<void()>& before_run,
