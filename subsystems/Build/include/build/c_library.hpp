@@ -15,7 +15,13 @@
 namespace cb::build::c_library {
 
 // What a program is made for; config/clib/source/system has a folder for each.
-enum class System : std::uint8_t { Win32 };
+enum class System : std::uint8_t { Win32, Dos };
+
+struct Target {
+    System system = System::Win32;
+    char model = 'S';             // the memory model, in 16 bits: S, M, C or L
+    Target(System s, char m = 'S') : system(s), model(m) {}     // (a system alone is one, too)
+};
 
 // The folder to give a compiler as INCLUDE, on the disk (a download unpacks it).
 std::filesystem::path include_folder();
@@ -37,12 +43,12 @@ const std::vector<Source>& sources(System system);
 std::set<std::string> missing(std::span<const Bytes> objects);
 
 struct Object {
-    std::string source;           // (or the older name of a variable, for which it is a second name)
+    std::string source;           // (or the symbol, for one that is put together by hand)
     Bytes bytes;
 };
 // The library's objects that a program of these objects needs, and all those that they need in turn, compiled now. `also`: symbols that no object calls for (the
 // start). What the program has itself is not taken, and what the library does not have is left out.
 // Throws Error with the compiler's messages if a source does not compile.
-std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::string>& also, System system);
+std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::string>& also, Target target);
 
 }  // namespace cb::build::c_library

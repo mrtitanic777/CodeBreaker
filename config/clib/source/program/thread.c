@@ -5,9 +5,9 @@
 
 #undef errno
 #undef _doserrno
-int errno;
-unsigned long _doserrno;
-struct thread _lib_first_thread;
+int errno = 0;
+unsigned long _doserrno = 0;
+struct thread _lib_first_thread = {0};
 
 int *__cdecl _errno(void) {
     struct thread *mine = _sys_thread();

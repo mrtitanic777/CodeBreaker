@@ -114,6 +114,10 @@ extern char **__argv;
 extern char **_environ;
 extern int _fmode;                      /* how files are opened: _O_TEXT, _O_BINARY; 0: as text */
 extern unsigned int _osver, _winver, _winmajor, _winminor;
+#ifdef _LIB_16
+extern unsigned char _LIB_NEAR _osmajor, _LIB_NEAR _osminor;     /* DOS's version */
+extern unsigned int _LIB_NEAR _psp;     /* the segment of the program's prefix */
+#endif
 
 extern char *_sys_errlist[];           /* the texts of strerror */
 extern int _sys_nerr;                   /* ... and how many */

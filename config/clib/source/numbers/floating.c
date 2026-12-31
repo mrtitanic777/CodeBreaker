@@ -11,6 +11,4 @@ static void prepare(void) {
     _lib_format_double = _lib_double_field;
     _lib_scan_double = _lib_number;
 }
-#pragma data_seg(".CRT$XID")
-static function prepares = prepare;
-#pragma data_seg()
+function _lib_prepare_floating = prepare;

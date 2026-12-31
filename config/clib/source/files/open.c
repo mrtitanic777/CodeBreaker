@@ -9,7 +9,7 @@
 
 #define MAY_WRITE 0x80                  /* _S_IWRITE (sys/stat.h) */
 
-int _fmode;                             /* _O_TEXT, _O_BINARY; 0: text */
+int _fmode = 0;                             /* _O_TEXT, _O_BINARY; 0: text */
 static int not_allowed;
 
 int __cdecl _umask(int may_not) {

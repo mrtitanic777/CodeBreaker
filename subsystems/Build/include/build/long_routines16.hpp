@@ -13,6 +13,8 @@ namespace cb::build {
 
 // Those of the routines that these objects (OMF) call and none of them holds.
 std::set<std::string> long_routines_missing(std::span<const Bytes> objects);
+// Those of these names that are such routines.
+std::set<std::string> long_routines_among(const std::set<std::string>& names);
 
 // The C file with them, for CodeBreaker's 16-bit compiler.
 // Open Watcom's have one name near and far: `far_code` says which the program calls.

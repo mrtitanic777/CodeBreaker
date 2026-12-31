@@ -258,26 +258,28 @@ std::string in_assembly(const Routine& r) {
 
 }  // namespace
 
+std::set<std::string> long_routines_among(const std::set<std::string>& names) {
+    std::set<std::string> found;
+    const auto add = [&](std::string_view name) {
+        if (names.contains(std::string(name))) found.emplace(name);
+    };
+    std::ranges::for_each(codegen16::kLongRoutineNames, add);
+    std::ranges::for_each(kStackChecks, add);
+    std::ranges::for_each(kWatcomRoutines, add);
+    std::ranges::for_each(kHugeDistances, add);
+    std::ranges::for_each(kFloatToLong, add);
+    std::ranges::for_each(kRotations, add);
+    add(kFloatResult);
+    for (const auto& [name, same] : kOtherNames) add(name);
+    return found;
+}
+
 std::set<std::string> long_routines_missing(std::span<const Bytes> objects) {
     std::set<std::string> called, held;
     for (const Bytes& object : objects) {
-        const auto [publics, externals] = formats::omf::names_of(object);
-        held.insert(publics.begin(), publics.end());
-        for (const std::string_view name : codegen16::kLongRoutineNames)
-            if (externals.contains(std::string(name))) called.emplace(name);
-        for (const std::string_view name : kStackChecks)
-            if (externals.contains(std::string(name))) called.emplace(name);
-        for (const std::string_view name : kWatcomRoutines)
-            if (externals.contains(std::string(name))) called.emplace(name);
-        for (const std::string_view name : kHugeDistances)
-            if (externals.contains(std::string(name))) called.emplace(name);
-        for (const std::string_view name : kFloatToLong)
-            if (externals.contains(std::string(name))) called.emplace(name);
-        for (const std::string_view name : kRotations)
-            if (externals.contains(std::string(name))) called.emplace(name);
-        if (externals.contains(std::string(kFloatResult))) called.emplace(kFloatResult);
-        for (const auto& [name, same] : kOtherNames)
-            if (externals.contains(std::string(name))) called.emplace(name);
+        auto [publics, externals] = formats::omf::names_of(object);
+        held.merge(publics);
+        called.merge(long_routines_among(externals));
     }
     std::erase_if(called, [&](const std::string& name) { return held.contains(name); });
     return called;

@@ -12,6 +12,7 @@
 
 #include "base/config.hpp"
 #include "base/shipped.hpp"
+#include "build/long_routines16.hpp"
 #include "build/own_tools.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -34,18 +35,22 @@ std::vector<std::string> names_in_front(std::string_view text) {
     std::vector<std::string> out;
     while (!line.empty()) {
         const std::string_view word = line.substr(0, line.find(' '));
-        if (!word.empty() && word != "/*") out.emplace_back(word);
+        if (!word.empty() && word != "/*" && word != ";") out.emplace_back(word);
         line.remove_prefix(std::min(word.size() + 1, line.size()));
     }
     return out;
 }
 
-std::vector<Source> read_sources(const stdfs::path& system) {
+// What a system has: the folder of its name, and for DOS the one of what it shares with 16-bit Windows. An assembler source's first line begins with a semicolon.
+std::vector<Source> read_sources(const std::set<stdfs::path>& systems) {
     const stdfs::path root = folder() / "source";
     std::vector<Source> out;
     for (const stdfs::path& file : fs::files_in(root, true)) {
         const stdfs::path name = file.lexically_relative(root);
-        if (file.extension() != ".c" || (*name.begin() == "system" && name.parent_path() != stdfs::path("system") / system)) continue;
+        const bool is_assembler = file.extension() == ".asm";
+        if (!is_assembler && file.extension() != ".c") continue;
+        if (*name.begin() == "system" && !systems.contains(name.parent_path().filename())) continue;
+        if (*name.begin() == "compiler" && !systems.contains("win32")) continue;       // (what compiled code calls for is made elsewhere in 16 bits)
         out.push_back({name.generic_string(), names_in_front(fs::read_text(file))});
     }
     return out;
@@ -64,6 +69,15 @@ constexpr std::string_view kAddress = "__imp_";
 // What compiled code reads of a thread, as fs:[this]: the innermost function with a __try, and the list of the thread's own variables.
 // They are no places in the program but numbers, which C cannot name.
 constexpr std::pair<std::string_view, std::uint32_t> kNumbers[] = {{"__except_list", 0}, {"__tls_array", 0x2C}};
+
+// In 16 bits: how far apart the segments of 64 KB of a huge object are, and what the linker adds to a floating instruction, by which Microsoft's library puts an
+// emulator in its place. Ours has none: nothing is added, and the processor runs the instruction.
+struct Number16 {
+    std::string_view name;
+    std::uint16_t value;
+};
+constexpr Number16 kNumbers16[] = {{"__AHSHIFT", 12}, {"__AHINCR", 0x1000}, {"FIARQQ", 0}, {"FICRQQ", 0}, {"FIDRQQ", 0}, {"FIERQQ", 0},
+                                                                     {"FISRQQ", 0}, {"FIWRQQ", 0}, {"FJARQQ", 0}, {"FJCRQQ", 0}, {"FJSRQQ", 0}};
 
 // A small object (COFF) for i386, put together by hand.
 class SmallObject {
@@ -160,10 +174,40 @@ Bytes number(std::string_view name, std::uint32_t value) {
     return o.bytes();
 }
 
+// The same for 16 bits, as an object of OMF.
+Bytes number16(std::string_view name, std::uint16_t value) {
+    Bytes out;
+    const auto record = [&](std::uint8_t kind, const Bytes& body) {
+        const std::size_t size = body.size() + 1;
+        const std::size_t start = out.size();
+        out.insert(out.end(), {kind, static_cast<std::uint8_t>(size), static_cast<std::uint8_t>(size >> 8)});
+        out.insert(out.end(), body.begin(), body.end());
+        std::uint8_t sum = 0;
+        for (std::size_t i = start; i < out.size(); ++i) sum = static_cast<std::uint8_t>(sum + out[i]);
+        out.push_back(static_cast<std::uint8_t>(0x100 - sum));
+    };
+    constexpr std::uint8_t kHeader = 0x80, kPublic = 0x90, kEnd = 0x8A;
+    Bytes text = {static_cast<std::uint8_t>(name.size())};
+    text.insert(text.end(), name.begin(), name.end());
+    record(kHeader, text);
+    if (!name.empty()) {
+        Bytes body = {0, 0, 0, 0};                       // (of no group and no segment, in the frame 0)
+        body.insert(body.end(), text.begin(), text.end());
+        body.insert(body.end(), {static_cast<std::uint8_t>(value), static_cast<std::uint8_t>(value >> 8), 0});
+        record(kPublic, body);
+    }
+    record(kEnd, {0});
+    return out;
+}
+
 bool is_coff(ByteView object) { return object.size() > 2 && object[0] == 0x4c && object[1] == 0x01; }
 
 std::pair<std::set<std::string>, std::set<std::string>> names_of(ByteView object) {
-    if (!is_coff(object)) return formats::omf::names_of(object);
+    if (!is_coff(object)) {
+        auto names = formats::omf::names_of(object);
+        for (const auto& [name, communal] : formats::omf::read(object).communals) names.first.insert(name);     // (a variable without a value is there, too)
+        return names;
+    }
     std::pair<std::set<std::string>, std::set<std::string>> out;
     const auto parsed = symbols::libraries::coff::Object::parse(object);
     for (const auto& symbol : parsed.symbols()) {
@@ -188,8 +232,11 @@ std::vector<File> headers() {
 const std::vector<Source>& sources(System system) {
     switch (system) {
     case System::Win32: break;
+    case System::Dos:
+        static const std::vector<Source> dos = read_sources({"dos", "int21"});
+        return dos;
     }
-    static const std::vector<Source> win32 = read_sources("win32");
+    static const std::vector<Source> win32 = read_sources({"win32"});
     return win32;
 }
 
@@ -207,12 +254,25 @@ std::set<std::string> missing(std::span<const Bytes> objects) {
 namespace {
 
 // Compiles the sources into the folder. Two threads share them, which takes a little more than half the time.
-void compile(const std::vector<std::string>& files, const stdfs::path& to) {
+void compile(std::vector<std::string> files, const stdfs::path& to, const Target& target) {
+    const bool is_16 = target.system != System::Win32;
+    const auto run = [&](own_tools::Tool tool, const std::vector<std::string>& words) {
+        const ToolOutcome done = own_tools::run(tool, is_16 ? Processor::i86 : Processor::i386, words, to, {{"INCLUDE", fs::to_text(include_folder())}});
+        if (done.exit_code != 0) throw Error(std::format("CodeBreaker's C library does not compile:\n{}{}", done.out, done.err));
+    };
+    const auto assembled = std::ranges::stable_partition(files, [](const std::string& name) { return !name.ends_with(".asm"); });
+    if (!assembled.empty()) {
+        std::vector<std::string> words = {"/nologo", "/c", "/Cp"};
+        words.insert(words.end(), assembled.begin(), assembled.end());
+        run(own_tools::Tool::Assembler, words);
+        files.erase(assembled.begin(), assembled.end());
+    }
+    if (files.empty()) return;
     const auto every_second = [&](std::size_t first) {
         std::vector<std::string> words = {"/nologo", "/c", "/O1", "/W3", "/Zl"};
+        if (is_16) words.insert(words.end(), {std::string("/A") + target.model, "/Gs"});
         for (std::size_t i = first; i < files.size(); i += 2) words.push_back(files[i]);
-        const ToolOutcome done = own_tools::run(own_tools::Tool::Compiler, Processor::i386, words, to, {{"INCLUDE", fs::to_text(include_folder())}});
-        if (done.exit_code != 0) throw Error(std::format("CodeBreaker's C library does not compile:\n{}", done.out));
+        run(own_tools::Tool::Compiler, words);
     };
     // (it is waited for when this half throws, too: the folder must not go before)
     std::future<void> other;
@@ -223,8 +283,9 @@ void compile(const std::vector<std::string>& files, const stdfs::path& to) {
 
 }  // namespace
 
-std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::string>& also, System system) {
-    const std::vector<Source>& all = sources(system);
+std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::string>& also, Target target) {
+    const std::vector<Source>& all = sources(target.system);
+    const bool is_16 = target.system != System::Win32;
     std::map<std::string, std::size_t, std::less<>> source_of;
     for (std::size_t i = 0; i < all.size(); ++i)
         for (const std::string& name : all[i].gives) source_of.emplace("_" + name, i);
@@ -253,16 +314,26 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
                 others.insert(add(name, other, address_of(name, other)));
         }
         wanted.merge(others);
-        for (const auto& [name, other] : kSecondNames)
-            if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) wanted.insert(add(std::string(name), other, second_name(name, other)));
-        for (const auto& [name, value] : kNumbers)
-            if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) add(std::string(name), {}, number(name, value));
+        if (is_16) {
+            for (const auto& [name, value] : kNumbers16)
+                if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) add(std::string(name), {}, number16(name, value));
+            if (std::set<std::string> routines = long_routines_among(wanted); std::erase_if(routines, [&](const std::string& name) { return named.contains(name); }), !routines.empty()) {
+                const bool far_code = target.model == 'M' || target.model == 'L';
+                named.insert(routines.begin(), routines.end());
+                add(*routines.begin(), {}, long_routines_object(routines, far_code, far_code ? "LONGS_TEXT" : "_TEXT", "CODE"));
+            }
+        } else {
+            for (const auto& [name, other] : kSecondNames)
+                if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) wanted.insert(add(std::string(name), other, second_name(name, other)));
+            for (const auto& [name, value] : kNumbers)
+                if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) add(std::string(name), {}, number(name, value));
+        }
         for (const std::string& name : wanted)
             if (const auto found = source_of.find(name); found != source_of.end() && taken.insert(found->second).second) round.push_back(found->second);
         if (round.empty()) break;
         std::vector<std::string> files;
         for (const std::size_t i : round) files.push_back(fs::to_text((root / all[i].name).make_preferred()));
-        compile(files, place.path());
+        compile(files, place.path(), target);
         for (const std::size_t i : round) {
             made.push_back(fs::read_file(place.path() / stdfs::path(all[i].name).filename().replace_extension(".obj")));
             out.push_back({all[i].name, made.back()});

@@ -16,7 +16,7 @@ struct block {
     int count;
     struct entry entries[32];
 };
-int _lib_is_over;
+int _lib_is_over = 0;
 static struct block first, *last = &first;
 static long lock;
 

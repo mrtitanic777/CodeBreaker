@@ -3,7 +3,7 @@
 #include <string.h>
 #include "../library.h"
 
-char **_environ;
+char **_environ = 0;
 
 /* (Windows keeps the folders of the drives there, as "=C:=C:\...": no variables of a program) */
 void __cdecl _lib_environment(void) {

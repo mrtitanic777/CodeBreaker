@@ -2,8 +2,8 @@
 #include <stdlib.h>
 #include "../library.h"
 
-int __argc;
-char **__argv;
+int __argc = 0;
+char **__argv = 0;
 
 static int is_blank(char c) { return c == ' ' || c == '\t'; }
 
