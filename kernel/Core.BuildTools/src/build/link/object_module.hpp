@@ -31,6 +31,7 @@ struct Fixup {
     enum class Place : std::uint8_t { LowByte, HighByte, Offset16, Selector, Far16, Offset32, Far32, FromBase32, FromSection32 };      // (the last two: from the program's base and from its section on)
     Place place = Place::Offset16;
     bool is_relative = false;               // to the end of the place
+    bool is_for_the_loader = false;         // of an OMF object: an offset that the loader is to put in (location 5)
     std::uint32_t offset = 0;               // in the segment
     Reference target;
     std::optional<Reference> frame;         // none: the target's own

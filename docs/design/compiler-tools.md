@@ -187,6 +187,7 @@ The following options make a link look like Microsoft's LINK had made it. WinCom
 | `rdata` | 32 | Data that is only read gets a section of its own |
 | `likelink` | 16 | Libraries' modules in the library's order, COMMON segments whole, true lengths of segments, offsets within the module written in |
 | `upperexports` | 16 | Exported names in upper case, numbered as LINK numbers them |
+| `entryoffsets` | 16 | An offset the object marks as the loader's (OMF location 5), or that of an entry the module asks for, goes through the entry table, as LINK 4.00 and 5.00 have it; LINK 5.60 writes it in |
 | `selectorfixups`, `nofarcalls`, `nocaseexact` | 16 | Only selectors are left to the loader; far calls stay far; upper and lower case are the same |
 
 WinCompiler gives the linker's messages in LINK's words (`build/front/link_words.cpp`).

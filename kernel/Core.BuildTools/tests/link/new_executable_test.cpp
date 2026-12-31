@@ -176,6 +176,31 @@ CB_TEST("link.ne.a_selector_of_what_may_move", [] {
     CB_CHECK_EQ(file("format windows dll option packcode=0, selectorfixups ", {made, callee()}).relocations(1), "0200010002000000");
 });
 
+// `entryoffsets`, as LINK 4.00 and 5.00 have it: an offset that the object marks as the loader's (location 5) goes through an entry, with what stands at the
+// place; another one is written in. The objects of an assembler have no such mark: there it is the offset of an entry that the module asks for.
+CB_TEST("link.ne.offsets_for_the_loader", [] {
+    const auto module = [](int location, std::uint8_t behind) {
+        Object o("a");
+        const int text = o.code("ONE", Bytes{0xB8, behind, 0, 0xCB});
+        const int other = o.external("callee");
+        o.refers(1, location, other);
+        static_cast<void>(text);
+        return o.done();
+    };
+    const std::string by_entry = "format windows dll option packcode=0, entryoffsets ";
+    const File left = file(by_entry, {module(5, 0), callee()});
+    CB_CHECK_EQ(left.relocations(1), "05000100ff000100");
+    CB_CHECK_EQ(left.segment_bytes(1), "b8ffffcb");
+    CB_CHECK_EQ(left.table(0x04, 0x2C).substr(0, 16), "01ff00cd3f020100");
+    CB_CHECK_EQ(file(by_entry, {module(5, 1), callee()}).table(0x04, 0x2C).substr(0, 16), "01ff00cd3f020200");  // (callee + 1)
+    const File there = file(by_entry, {module(1, 0), callee()});
+    CB_CHECK_EQ(there.segment_bytes(1), "b80100cb");
+    CB_CHECK_EQ(there.segment(1), "4 c70 4");                           // (no relocations)
+    CB_CHECK_EQ(file(by_entry + "export callee.1 ", {module(1, 0), callee()}).relocations(1), "05000100ff000100");
+    CB_CHECK_EQ(file(by_entry + "export callee.1 ", {module(1, 1), callee()}).segment_bytes(1), "b80200cb");    // (behind the entry)
+    CB_CHECK_EQ(file("format windows dll option packcode=0 ", {module(5, 0), callee()}).segment_bytes(1), "b80100cb");                  // (as LINK 5.60)
+});
+
 // An export that the object asks for says how many words of parameters it has.
 CB_TEST("link.ne.the_parameters_of_an_export", [] {
     Object o("a");

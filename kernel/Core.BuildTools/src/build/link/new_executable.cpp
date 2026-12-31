@@ -113,6 +113,7 @@ public:
         Location at;
         std::uint8_t flags = 0;
         bool is_number = false;                             // not a place: `at.offset` is a value
+        bool is_asked_for = false;                          // by the module, not by a far pointer to the place
     };
 
     void set(std::uint16_t ordinal, const Entry& e) {
@@ -124,6 +125,11 @@ public:
         while (entries_.contains(ordinal)) ++ordinal;
         set(ordinal, e);
         return ordinal;
+    }
+    // Whether an entry that the module asks for is there.
+    bool is_asked_for(const Location& at) const {
+        const auto known = by_place_.find(std::pair(at.loaded, at.offset));
+        return known != by_place_.end() && entries_.at(known->second).is_asked_for;
     }
     std::uint16_t of(const Location& at) {
         const auto known = by_place_.find(std::pair(at.loaded, at.offset));
@@ -286,7 +292,7 @@ private:
             for (const PlannedExport& e : all) {
                 if (e.ordinal.has_value() != with_ordinal) continue;
                 const Symbol* const s = p_.symbol(e.internal);
-                EntryTable::Entry entry;
+                EntryTable::Entry entry{.is_asked_for = true};
                 if (s == nullptr || !s->place) throw Fault(fault::kNoExport, std::format("exported symbol {} not found", e.internal));
                 if (const auto at = p_.location(*s)) {
                     entry.at = *at;
@@ -394,8 +400,11 @@ private:
         case Fixup::Place::HighByte:
         case Fixup::Place::Offset32: return add(at, f.place, target.offset);
         case Fixup::Place::Offset16:
-            if (!plan_.fixes_offsets_by_entry || !goes_by_entry(target.loaded) || !loaded(target.loaded).is_code) return add(at, f.place, target.offset);
-            return relocations_[at.loaded].add(at.offset, {Source::Offset16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
+            add(at, f.place, target.offset);
+            if (plan_.fixes_offsets_by_entry && goes_by_entry(target.loaded))
+                if (const Location meant{.loaded = target.loaded, .offset = written(at, f.place)}; f.is_for_the_loader || entries_.is_asked_for(meant))
+                    relocations_[at.loaded].add(at.offset, {Source::Offset16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(meant)});
+            return;
         case Fixup::Place::Selector:
             if (goes_by_entry(target.loaded) && !plan_.fixes_selectors_only) return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
             return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, to_load(target), 0});
