@@ -6,7 +6,9 @@
 int __cdecl wctomb(char *to, wchar_t c) {
     if (to == 0) return 0;
     if (c > 255) {
+#ifdef EILSEQ
         errno = EILSEQ;
+#endif
         return -1;
     }
     *to = (char)c;

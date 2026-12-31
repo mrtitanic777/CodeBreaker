@@ -2,8 +2,11 @@
 #include <stdlib.h>
 #include "../library.h"
 
-int __argc;
-char **__argv;
+#ifdef _LIB_16
+char __far *__near _pgmptr = 0;
+#endif
+int __argc = 0;
+char **__argv = 0;
 
 static int is_blank(char c) { return c == ' ' || c == '\t'; }
 
@@ -70,6 +73,9 @@ void __cdecl _lib_arguments(void) {
     place += pointers;
     _sys_program(place, name);
     __argv[0] = place;
+#ifdef _LIB_16
+    _pgmptr = place;
+#endif
     split(line, __argv, place + name, &__argc, &room);
     _sys_release(line);
 }

@@ -18,6 +18,6 @@ void __cdecl perror(const char *before) {
         say(before);
         say(": ");
     }
-    say(_sys_errlist[error < 0 || error >= _sys_nerr ? 15 : error]);                /* (15: unknown) */
+    say(_sys_errlist[error < 0 || error > _sys_nerr ? _sys_nerr : error]);
     say("\n");
 }

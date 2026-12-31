@@ -5,7 +5,7 @@
 
 time_t __cdecl _lib_now(int *thousandths, int *is_summer) {
     struct sys_time now;
-    struct sys_zone zone;
+    LARGE struct sys_zone zone;
     struct moment moment;
     struct tm t;
     time_t when;

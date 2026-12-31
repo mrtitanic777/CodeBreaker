@@ -6,8 +6,10 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -97,7 +99,10 @@ private:
     std::optional<unsigned> stopped_by_;                  // the interrupt that stopped the processor
     bool returned_ = false;
     std::map<std::uint16_t, std::uint32_t> taken_;        // memory: first paragraph, number
-    std::map<std::uint16_t, File> files_;
+    std::map<std::uint16_t, std::shared_ptr<File>> files_;     // (two numbers may be one file)
+    std::set<std::filesystem::path> kept_;                // files that are only to be read
+    std::map<std::filesystem::path, std::pair<std::uint16_t, std::uint16_t>> times_;      // the time and date that the program gave a file
+    std::string folder_now_;                              // below `folder`, with /
     Far transfer_;                                        // the area of FindFirst
     std::vector<std::filesystem::path> found_;
     std::uint16_t prefix_ = 0;

@@ -9,6 +9,7 @@ double __cdecl _lib_acos(double x) {
     return _lib_x_acos(x);
 }
 
+#ifdef _M_IX86
 /* For the compiler, which has the argument in the processor for numbers. */
 __declspec(naked) void __cdecl _CIacos(void) {
     __asm {
@@ -19,3 +20,4 @@ __declspec(naked) void __cdecl _CIacos(void) {
         ret
     }
 }
+#endif

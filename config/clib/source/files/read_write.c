@@ -89,7 +89,7 @@ int __cdecl _write(int file, const void *from, unsigned int count) {
         _sys_seek(f->handle, 0, 2, &place);
     }
     if (f->flags & IS_TEXT) {
-        char line[512];
+        LARGE char line[512];
         while (taken < count && error == 0) {
             /* a piece with CR before each LF; how much of it was written says how much of the text was */
             size_t length = 0, begin = taken;

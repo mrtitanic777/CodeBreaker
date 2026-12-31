@@ -9,6 +9,7 @@ double __cdecl _lib_fmod(double x, double y) {
     return _lib_x_fmod(x, y);
 }
 
+#ifdef _M_IX86
 /* For the compiler, which has the arguments in the processor for numbers. */
 __declspec(naked) void __cdecl _CIfmod(void) {
     __asm {
@@ -20,3 +21,4 @@ __declspec(naked) void __cdecl _CIfmod(void) {
         ret
     }
 }
+#endif

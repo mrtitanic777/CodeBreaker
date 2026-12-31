@@ -7,7 +7,7 @@ static char text[MOST_DIGITS + 1];
 
 /* Where the point stands before the number is rounded: 9.5 has one digit in front, also when it becomes 10. */
 static int point_of(double value) {
-    char all[MOST_DIGITS];
+    LARGE char all[MOST_DIGITS];
     int length;
     return _lib_digits(value, MOST_DIGITS, 0, all, MOST_DIGITS, &length);
 }
@@ -29,7 +29,7 @@ char *__cdecl _fcvt(double value, int count, int *point, int *is_negative) { ret
 
 /* 123.4 or 1.234e+005, without zeros at the end. The point is there if there was room for a digit behind it. */
 char *__cdecl _gcvt(double value, int count, char *to) {
-    char all[MOST_DIGITS];
+    LARGE char all[MOST_DIGITS];
     char *at = to;
     int length, i, point;
     const int before = point_of(value);
