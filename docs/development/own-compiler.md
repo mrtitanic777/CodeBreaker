@@ -496,6 +496,9 @@ The rules the generators follow to make Microsoft's instructions are on a [page 
 - A `float` result is rounded to `float` in 32 bits, also without `/Op`. Visual C++ may keep more digits, so a printed number can differ at its end.
 - With `/O1` a read that nobody uses stays inside `__try`, since it may fault.
 - `/Oh` code is shorter than Microsoft's.
+- `L"\x83"` and the like go through the code page of Western Windows (1252) in 32 bits, on every computer. Visual C++ takes the page of the Windows it runs on. In 16 bits a byte is
+  widened as it is, as 1.52c does.
+- `L"a\0b"` has all its characters in 16 bits, too. 1.52c ends the text at the first 0.
 
 **C++**
 

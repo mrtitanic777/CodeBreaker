@@ -186,12 +186,12 @@ void Parser::parse_unit() {
 }
 
 // A static or inline function nobody named is left out. Measured with 1.52c, 2.0 and 4.0: a name in a function that is itself left out counts,
-// and so does its own name in its own body.
+// and so does its own name in its own body. An inline function that is declared extern stays: another file may call it.
 void Parser::leave_out_unused_functions(std::span<ValueDeclaration* const> written) {
     std::vector<const FunctionDeclaration*> left_out = cpp_ != nullptr ? cpp_->unused_members() : std::vector<const FunctionDeclaration*>();
     for (ValueDeclaration* const d : written) {
         const auto* const f = as<FunctionDeclaration>(d);
-        if (f == nullptr || f->is_used || (f->of != nullptr && (!f->is_inline || f->is_virtual || f->of->attributes.is_export)) || f->name == nullptr || f->attributes.is_export || (f->storage != Storage::Static && !f->is_inline)) continue;
+        if (f == nullptr || f->is_used || f->storage == Storage::Extern || (f->of != nullptr && (!f->is_inline || f->is_virtual || f->of->attributes.is_export)) || f->name == nullptr || f->attributes.is_export || (f->storage != Storage::Static && !f->is_inline)) continue;
         std::erase(unit_.defined, d);
         if (std::ranges::find(left_out, f) == left_out.end()) left_out.push_back(f);
     }

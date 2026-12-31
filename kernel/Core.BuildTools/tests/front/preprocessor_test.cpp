@@ -188,6 +188,29 @@ CB_TEST("front_preprocessor.numbers_and_characters", [] {
     CB_CHECK_EQ(value_of(a, read_characters(a, "'\\377'", {}), {}), std::int64_t{-1});
 });
 
+// L"\x83", L"\203" and the byte itself, as measured with 1.52c (each byte is widened; an escape beyond FFh is two characters), 2.0 and 4.0 (the code page).
+CB_TEST("front_preprocessor.wide_characters_and_the_code_page", [] {
+    Unit of_16(Target::bits16()), of_32(Target::bits32());
+    const auto value = [](Unit& unit, const std::string& text) { return value_of(unit, read_characters(unit, text, {}), {}); };
+    for (const char* const text : {"L'\\x83'", "L'\\203'", "L'\\x0083'", "L'\x83'"}) {
+        CB_CHECK_EQ(value(of_16, text), std::int64_t{0x83});
+        CB_CHECK_EQ(value(of_32, text), std::int64_t{0x192});
+    }
+    for (Unit* const unit : {&of_16, &of_32}) {
+        CB_CHECK_EQ(value(*unit, "L'\\x81'"), std::int64_t{0x81});     // (the page has none there)
+        CB_CHECK_EQ(value(*unit, "L'\\xe9'"), std::int64_t{0xE9});
+        CB_CHECK_EQ(value(*unit, "L'\\x7f'"), std::int64_t{0x7F});
+        CB_CHECK_EQ(read_characters(*unit, "\"\\x83\"", {}).bytes, std::string("\x83"));
+    }
+    CB_CHECK_EQ(value(of_32, "L'\\x80'"), std::int64_t{0x20AC});
+    CB_CHECK_EQ(value(of_32, "L'\\x9f'"), std::int64_t{0x178});
+    CB_CHECK_EQ(value(of_32, "L'\\x192'"), std::int64_t{0x192});
+    CB_CHECK_EQ(value(of_32, "L'\\777'"), std::int64_t{0x1FF});
+    CB_CHECK_EQ(value(of_16, "L'\\x192'"), std::int64_t{1});
+    CB_CHECK_EQ(read_characters(of_16, "L\"\\x192\\400\"", {}).bytes, std::string("\1\0\x92\0\1\0\0\0", 8));
+    CB_CHECK_EQ(read_characters(of_32, "L\"\\x192\\x92\"", {}).bytes, std::string("\x92\1\x19\x20", 4));
+});
+
 // A file whose whole text stands in one #ifndef is not opened again while the name is defined, and every other file is.
 CB_TEST("front_preprocessor.a_guarded_file_is_read_once", [] {
     const auto times = [](const std::string& header, const std::string& source) {
