@@ -51,6 +51,8 @@ struct Typed final : nl::StandIn {
             n.names = {"uRam00403000", "uRam00403004", "_uRam00403004", "pcRam00403010", "cRam00403020"};
             n.calls = {"MessageBoxA", "__3_YAXPAX_Z", "sub_401000"};
             n.called_through = {"cRam00403020"};
+        } else if (function.starts_with("bytes_")) {
+            n.names = {"cRam00403040", "_cRam00403040", "bRam00403041", "uRam00403042", "cRam00403044", "iRam00403048"};
         } else if (function.starts_with("points_")) {
             n.names = {"pxRam00403030"};
         } else {
@@ -318,6 +320,32 @@ CB_TEST("decompile.c_text.a_global_pointer_points_to_what_the_code_uses", [] {
     CB_CHECK(has(m.preamble, "#define pxRam00403030_xunknown2 (*(xunknown2 * *)0x00403030)"));
     CB_CHECK(stand.seen.at("points_a").aliases.empty());
     CB_CHECK(stand.seen.at("points_c").aliases.at("pxRam00403030") == "pxRam00403030_xunknown2");
+});
+
+// A byte that the decompiler names char has a sign, as the C that is compared with it; one it names bool or unsigned has none.
+CB_TEST("decompile.c_text.a_global_named_char_has_a_sign", [] {
+    Stand stand;
+    auto arena = std::make_shared<cb::Arena>();
+    stand.decompiled.arena = arena;
+    stand.decompiled.order = {"bytes_a", "bytes_b"};
+    stand.decompiled.by_va = {{0x401000, "bytes_a"}, {0x401100, "bytes_b"}};
+    for (const std::string& name : stand.decompiled.order) {
+        stand.decompiled.texts.insert_or_assign(name, "int f(){}");
+        ct::FunctionNotes notes = notes_of(*arena, name);
+        const std::int64_t width = name == "bytes_a" ? 1 : 4;   // (the place at 403044: a byte in one, four in the other)
+        notes.globals = {{0x403040, 1, 0}, {0x403041, 1, 0}, {0x403042, 1, 0}, {0x403044, width, 0}, {0x403048, 1, 0}};
+        stand.decompiled.notes[name] = notes;
+    }
+    const ct::Compilable32 m = ct::compilable32(stand, "demo.dll", {}, "out");
+    CB_CHECK(has(m.preamble, "#define cRam00403040 (*(char *)0x00403040)"));
+    CB_CHECK(has(m.preamble, "#define _cRam00403040 (*(char *)0x00403040)"));
+    CB_CHECK(has(m.preamble, "#define bRam00403041 (*(uint1 *)0x00403041)"));
+    CB_CHECK(has(m.preamble, "#define uRam00403042 (*(uint1 *)0x00403042)"));
+    CB_CHECK(has(m.preamble, "#define iRam00403048 (*(int1 *)0x00403048)"));
+    CB_CHECK(has(m.preamble, "#define cRam00403044 (*(char *)0x00403044)"));
+    CB_CHECK(has(m.preamble, "#define cRam00403044_4 (*(uint4 *)0x00403044)"));   // (four bytes under that name stay a number without one)
+    CB_CHECK(stand.seen.at("bytes_b").aliases.at("cRam00403044") == "cRam00403044_4");
+    CB_CHECK(!stand.seen.at("bytes_a").aliases.contains("cRam00403044"));
 });
 
 CB_TEST("decompile.c_text.compilable32", [] {
