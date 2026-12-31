@@ -22,7 +22,8 @@ public:
     static constexpr RegisterSet whole(int r) { return RegisterSet((1U << r) | (r <= kBX ? kUpper << r : 0)); }
     static constexpr RegisterSet lower_byte(int r) { return RegisterSet(1U << r); }
     static constexpr RegisterSet upper_byte(int r) { return RegisterSet(kUpper << r); }
-    // `ax`, `__ax`, `al`; with 32 bits `eax`.
+    static constexpr RegisterSet all_32(int r) { return RegisterSet(whole(r).bits_ | kExtended << r); }      // EAX, of which `whole` is AX
+    // `ax`, `__ax`, `al`; with 32 bits `eax` too, and no segment's register.
     static std::optional<RegisterSet> named(std::string_view name, bool is_16);
 
     constexpr bool empty() const { return bits_ == 0; }
@@ -33,9 +34,9 @@ public:
     constexpr bool operator==(const RegisterSet&) const = default;
 
 private:
-    static constexpr std::uint32_t kUpper = 1U << 16;
+    static constexpr std::uint32_t kUpper = 1U << 16, kExtended = 1U << 20;
     constexpr explicit RegisterSet(std::uint32_t bits) : bits_(bits) {}
-    std::uint32_t bits_ = 0;        // from bit 16 on: the upper bytes of AX, CX, DX and BX
+    std::uint32_t bits_ = 0;        // from bit 16 on: the upper bytes of AX, CX, DX and BX; from bit 20 on: the upper halves of EAX and so on
 };
 
 // Where a value is: its words from the lowest on, or one half of a word for a byte.
@@ -57,9 +58,10 @@ struct CallRules {
     std::optional<RegisterSet> result;
     std::optional<RegisterSet> changes;
     bool changes_exactly = false;                       // ... and not those of the arguments and the result too
+    std::string not_understood;                         // the word that was not: no function that uses this one is compiled
 
     // Whether it says more than the name.
-    bool says_how() const { return has_code || arguments || callee_pops || result || changes; }
+    bool says_how() const { return has_code || arguments || callee_pops || result || changes || !not_understood.empty(); }
     RegisterSet all_changes() const;                    // of 16 bits
 };
 

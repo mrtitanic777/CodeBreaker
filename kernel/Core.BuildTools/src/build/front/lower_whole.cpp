@@ -96,6 +96,7 @@ private:
 
     // ---- names
     SymbolId symbol(const Symbol& s) {
+        if (s.declaration != nullptr) needs_understood(unit_, *s.declaration);
         return symbol_in(*out_, s);
     }
     static SymbolId symbol_in(LoweredWhole& in, const Symbol& s) {
@@ -132,6 +133,7 @@ private:
         bool fastcall = false;
         bool this_in_ecx = false;
         const codegen32::whole::Passing* passing = nullptr;     // of #pragma aux: in place of the two above
+        const InPlaceCode* code = nullptr;                      // ... that says what is done there, and nothing is called
     };
     static Calling calling(Convention how) {
         switch (how) {
@@ -142,15 +144,22 @@ private:
         default: throw NotTaken("a way of calling of its own");
         }
     }
-    Calling calling(const FunctionType& type, Name name, const std::vector<Expression*>* given = nullptr) const {
+    Calling calling(const FunctionType& type, Name name, const std::vector<Expression*>* given = nullptr) {
         Calling c = calling(convention_of(unit_, type, name));
         const CallRules* const rules = rules_of(unit_, type, name);
         if (rules == nullptr || !rules->says_how()) return c;
+        needs_understood(*rules);
         if (rules->callee_pops) c.callee_pops = *rules->callee_pops;
         const auto plain = as_plain(*rules);
         if (!plain) {
             c.fastcall = c.this_in_ecx = false;
-            c.passing = passing_of(*rules, type, given);
+            const AssembledCode code = rules->has_code ? code_of_rules(unit_, *rules) : AssembledCode{};
+            c.passing = passing_of(*rules, type, given, code.writes);
+            if (rules->has_code) {
+                InPlaceCode& made = in_place(code);
+                made.writes = static_cast<codegen32::RegSet>(~c.passing->keeps);
+                c.code = &made;
+            }
         } else if (rules->arguments) {
             c.fastcall = plain->in_registers > 1;
             c.this_in_ecx = plain->in_registers == 1;
@@ -159,37 +168,54 @@ private:
     }
 
     // Each argument in the next register that was named, the rest on the stack. (Of a function declared with () the call tells what they are.)
-    const codegen32::whole::Passing* passing_of(const CallRules& rules, const FunctionType& type, const std::vector<Expression*>* given) const {
+    // `written`: the registers that its code writes.
+    const codegen32::whole::Passing* passing_of(const CallRules& rules, const FunctionType& type, const std::vector<Expression*>* given, codegen32::RegSet written) const {
+        using R = RegisterSet;
         std::vector<QualifiedType> arguments(type.parameters.begin(), type.parameters.end());
         if (arguments.empty() && given != nullptr)
             for (const Expression* a : *given) arguments.push_back(a->type);
         const auto refused = [] { return NotTaken("#pragma aux with rules of its own"); };
-        // One whole register, or EDX:EAX.
-        const auto parts_of = [&](RegisterSet set) {
+        // One register or a part of it that has room for `size` bytes, or EDX:EAX. (What is above the value is nobody's: an argument is loaded with its
+        // whole register, and of a result no more is looked at than its type has. AH and its like are done apart.)
+        const auto parts_of = [&](RegisterSet set, int size) {
             codegen32::whole::Parts parts;
-            for (int r = RegisterSet::kAX; r <= RegisterSet::kDI; ++r) {
+            bool is_part = false;
+            for (int r = R::kAX; r <= R::kDI; ++r) {
                 if (!set.touches(r)) continue;
-                if (!set.has(RegisterSet::whole(r)) || r == RegisterSet::kSP) throw refused();
-                parts.push_back({static_cast<codegen32::Reg>(r), 4, false});
+                const int room = set.has(R::all_32(r)) ? 4 : set.has(R::whole(r)) ? 2 : 1;
+                if (r == R::kSP || (room < 4 && size > room)) throw refused();
+                is_part |= room < 4;
+                const bool is_upper = room == 1 && set.has(R::upper_byte(r));
+                parts.push_back({static_cast<codegen32::Reg>(r), is_upper ? 1 : 4, is_upper});
             }
-            RegisterSet all;
-            for (const codegen32::whole::Part& p : parts) all.add(RegisterSet::whole(static_cast<int>(p.reg)));
-            if (parts.empty() || !(all == set)) throw refused();
+            if (parts.empty() || (parts.size() > 1 && is_part)) throw refused();
             return parts;
         };
-        if (rules.has_code || !rules.changes || (arguments.empty() && given == nullptr)) throw refused();
+        const bool is_void = type_of(type.result.type) == WholeType::Void;
+        if ((!rules.has_code && !rules.changes) || (arguments.empty() && given == nullptr)) throw refused();
+        if (rules.has_code && (given == nullptr || given->size() > (rules.arguments ? rules.arguments->size() : 0) || (!rules.result && type.result->is_class()))) throw refused();
         codegen32::whole::Passing passing;
-        RegisterSet lost = *rules.changes;
+        RegisterSet lost, taken;
+        if (rules.changes) lost = *rules.changes;
+        else
+            for (int r = R::kAX; r <= R::kDI; ++r)
+                if (r != R::kSP && (written & (1U << r)) != 0) lost.add(R::all_32(r));
+        if (given == nullptr)       // (the rest of a register would have to be kept)
+            for (int r = R::kAX; r <= R::kDI; ++r)
+                if (lost.touches(r) && !lost.has(R::all_32(r))) throw refused();
+        if (rules.has_code && !rules.result && !is_void) lost.add(R::all_32(R::kAX));
         for (const RegisterSet& set : rules.arguments.value_or(std::vector<RegisterSet>{})) {
             const std::size_t i = passing.arguments.size();
             if (i == arguments.size()) break;
             const Type* const of = arguments[i].type;
-            passing.arguments.push_back(parts_of(set));
+            passing.arguments.push_back(parts_of(set, bytes_of(arguments[i])));
+            if (taken.touches(set)) throw refused();
+            taken.add(set);
             if (passing.arguments.back().size() != 1 || of->is_floating() || of->is_class() || bytes_of(arguments[i]) > 4) throw refused();
             if (!rules.changes_exactly) lost.add(set);
         }
         if (rules.result) {
-            passing.result = parts_of(*rules.result);
+            passing.result = parts_of(*rules.result, is_void ? 0 : bytes_of(type.result));
             const bool is_edx_eax = passing.result.size() == 2 && passing.result[0].reg == codegen32::EAX && passing.result[1].reg == codegen32::EDX;
             if ((passing.result.size() != 1 && !is_edx_eax) || type.result->is_floating() || type.result->is_class()) throw refused();
             if (!rules.changes_exactly) lost.add(*rules.result);
@@ -716,6 +742,11 @@ private:
         n->this_in_ecx = how.this_in_ecx;
         n->passing = how.passing;
         if (n->passing != nullptr && std::ranges::any_of(n->arguments, [](const Node* a) { return a->op == Op::MakeArgument; })) throw NotTaken("an object as an argument of a function with a convention of its own");
+        if (how.code != nullptr) {
+            n->op = Op::InPlace;
+            n->code = how.code;
+            return n;
+        }
         n->a = c->function->type->is_function() ? address(c->function) : value(c->function);
         return n;
     }
@@ -895,6 +926,11 @@ private:
             for (const AssemblyLine& l : s->lines) lines.push_back(&l);
         const AssembledCode made = assemble(unit_, lines, f_.optimize);
         if (made.bytes.empty() && made.labels.empty()) return;
+        Node* const n = make(Op::InPlace, WholeType::Void);
+        n->code = &in_place(made);
+        step(Step::Kind::Evaluate, -1, n);
+    }
+    InPlaceCode& in_place(const AssembledCode& made) {
         InPlaceCode& code = out_->assembled.emplace_back();
         code.bytes = made.bytes;
         for (const AssembledCode::Label& l : made.labels) code.labels.push_back({l.at, label_of(l.label)});
@@ -916,9 +952,7 @@ private:
             }
             x.relative = p.kind == Kind::Relative || p.kind == Kind::Label;
         }
-        Node* const n = make(Op::InPlace, WholeType::Void);
-        n->code = &code;
-        step(Step::Kind::Evaluate, -1, n);
+        return code;
     }
 
     int label_of(const LabelDeclaration* l) {

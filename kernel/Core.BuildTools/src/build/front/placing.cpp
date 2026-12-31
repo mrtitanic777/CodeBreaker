@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 
+#include "build/front/lower.hpp"
+
 namespace cb::build::front {
 
 Convention convention_of(const Unit& unit, const FunctionType& type, Name name) {
@@ -17,6 +19,14 @@ Convention convention_of(const Unit& unit, const FunctionType& type, Name name) 
 const CallRules* rules_of(const Unit& unit, const FunctionType& type, Name name) {
     if (const auto known = unit.call_rules.find(name); known != unit.call_rules.end()) return known->second;
     return type.rules;
+}
+
+void needs_understood(const CallRules& rules) {
+    if (!rules.not_understood.empty()) throw NotTaken("#pragma aux : not understood: '" + rules.not_understood + "'");
+}
+void needs_understood(const Unit& unit, const ValueDeclaration& d) {
+    if (unit.call_rules.empty() || d.name == nullptr) return;
+    if (const auto known = unit.call_rules.find(d.name); known != unit.call_rules.end()) needs_understood(*known->second);
 }
 
 std::string object_name(const Unit& unit, const ValueDeclaration& d) {

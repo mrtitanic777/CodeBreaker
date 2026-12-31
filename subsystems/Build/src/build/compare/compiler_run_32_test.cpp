@@ -9,6 +9,7 @@
 #include "core/parallel.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "decompile/c_text_internal.hpp"
 
 using namespace cb::build::compare;
 
@@ -32,6 +33,21 @@ void gives(const std::string& functions, const std::vector<std::uint32_t>& wante
             const RunResult32 made = run_program_32(source, wanted.size(), switches, maker, folder.path(), {}, all_to_one);
             CB_CHECK_EQ(made.failed, std::string());
             CB_CHECK(made.results == wanted);
+        }
+}
+
+// The results of a program whose `start` is these statements, by every generator and at every level.
+void gives_program(const std::string& declarations, const std::vector<std::string>& values, const std::vector<std::uint32_t>& wanted) {
+    std::string source = "unsigned results[" + std::to_string(wanted.size()) + "] = {0};\n" + declarations + "void start(void) {\n";
+    for (std::size_t i = 0; i < values.size(); ++i) source += "results[" + std::to_string(i) + "] = (unsigned)(" + values[i] + ");\n";
+    source += "}\n";
+    for (const bool all_to_one : {false, true})
+        for (const std::string_view switches : {"/O1", "/O2", "/Od", "/O1 /Oh"}) {
+            const cb::fs::ScopedTempDir folder("run32");
+            const RunResult32 made = run_program_32(source, wanted.size(), switches, MadeBy::Own, folder.path(), {}, all_to_one);
+            CB_CHECK_EQ(made.failed, std::string());
+            CB_CHECK_EQ(made.results.size(), wanted.size());
+            for (std::size_t i = 0; i < made.results.size(); ++i) CB_CHECK_EQ(std::format("{} {}: {:x}", switches, values[i], made.results[i]), std::format("{} {}: {:x}", switches, values[i], wanted[i]));
         }
 }
 
@@ -239,6 +255,71 @@ CB_TEST("build.compare.compiler_run_32.conventions_of_their_own", [] {
         CB_CHECK_EQ(said.differs, std::string());
         CB_CHECK_EQ(said.not_judged, std::string());
     }
+});
+
+// The header of a rebuilt module as the decompiler writes it for code that reads and writes ports: each of the six is done in its place.
+CB_TEST("build.compare.compiler_run_32.ports_of_a_rebuilt_module", [] {
+    const std::string all = "_inp(1) _inpw(1) _inpd(1) _outp(1) _outpw(1) _outpd(1)";
+    const std::array<const std::string*, 1> texts{&all};
+    const std::string declarations =
+        "#define __WATCOMC__ 1\ntypedef unsigned char uint1; typedef unsigned short uint2; typedef unsigned long uint4;\n" + cb::decompile::c_text::internal::helpers_used(texts) +
+        // (what is above AL and AX is the number from before)
+        "int above(int a) { int kept = a * 0x01010101; return _inp((uint2)a) == 0xCD ? kept : -1; }\n"
+        "int above_word(int a) { return (a ^ 0x5A5A5A5A) + (_inpw((uint2)a) == 0x7CCD); }\n"
+        "int with_sign(int a) { return (signed char)_inp((uint2)a); }\n"
+        "int written(int port, int v) { _outp((uint2)port, (uint1)v); _outpw((uint2)(port + 1), (uint2)v); _outpd((uint2)(port + 2), v); return _inpd((uint2)port) ^ _inpd((uint2)(port + 1)) ^ _inpd((uint2)(port + 2)); }\n"
+        "int in_a_loop(int *to, int port, int n) { int i, sum = n; for (i = 0; i < n; i++) { to[i] = _inp((uint2)(port + i)); sum = sum * 3 + to[i] + _inpw((uint2)port); } return sum; }\n"
+        "int of_others(int port) { _outp(_inpw((uint2)port), _inp((uint2)(port + 1))); return _inpd(_inpw((uint2)port)); }\n"
+        "int seen[4] = {0};\n";
+    const auto held = [](std::uint32_t port) { return kPortsHold + port; };
+    std::uint32_t sum = 4;
+    for (std::uint32_t i = 0; i < 4; ++i) sum = sum * 3 + (held(0x20 + i) & 0xFF) + (held(0x20) & 0xFFFF);
+    const std::uint32_t v = 0x12345678;
+    const std::uint32_t other = held(0x40) & 0xFFFF;
+    gives_program(declarations, {"_inp(0x60)", "_inpw(0x60)", "_inpd(0x60)", "above(0x60)", "above_word(0x60)", "with_sign(0x60)", "written(0x300, 0x12345678)", "in_a_loop(seen, 0x20, 4)", "seen[3]", "of_others(0x40)"},
+                  {0xCD, 0x7CCD, held(0x60), 0x60606060, (0x60 ^ 0x5A5A5A5A) + 1, 0xFFFFFFCD,
+                   ((held(0x300) & ~0xFFu) | (v & 0xFF)) ^ ((held(0x301) & ~0xFFFFu) | (v & 0xFFFF)) ^ v, sum, held(0x23) & 0xFF, (held(other) & ~0xFFu) | (held(0x41) & 0xFF)});
+});
+
+// Halves and bytes of registers, and instructions in the place of a call, by `#pragma aux`. What is above a value in AX or AL is not its own.
+CB_TEST("build.compare.compiler_run_32.parts_of_registers_and_code_in_place", [] {
+    const std::string declarations =
+        "#pragma aux half parm [ax] [cl] value [dx] modify [eax ecx edx];\n"
+        "unsigned short half(unsigned short a, unsigned char b) { return a * 3 + b; }\n"
+        "#pragma aux byte parm [bl] value [al] modify [eax ebx];\n"
+        "unsigned char byte(unsigned char a) { return a + 0xF0; }\n"
+        "int by_assembly(int v) { int r; __asm { mov eax, v\n mov ecx, v\n call half\n movzx eax, dx\n mov r, eax } return r; }\n"
+        "unsigned char high(unsigned char v);\n#pragma aux high = 0x88 0xC4 parm [al] value [ah];\n"
+        "int sum(int a, int b);\n#pragma aux sum = 0x01 0xD8 parm [eax] [ebx] value [eax] modify exact [eax];\n"
+        "int address(int a, int b);\n#pragma aux address = \"lea ecx,[esi+edi*4]\" \"xor esi,esi\" parm [esi] [edi] value [ecx];\n"
+        "void fills(void *to, int v, int n);\n#pragma aux fills = 0xF3 0xAB parm [edi] [eax] [ecx] modify [edi ecx];\n"
+        "int words[4] = {0};\n"
+        "int many(int a, int b) { int i, r = 0; for (i = 0; i < 5; i++) r = sum(r, address(a + i, b)) ^ high((unsigned char)(r + i)); return r; }\n"
+        "int filled(int v) { fills(words, v, 3); return words[0] + words[2] + words[3]; }\n";
+    std::uint32_t r = 0;
+    for (std::uint32_t i = 0; i < 5; ++i) r = (r + (7 + i + 9 * 4)) ^ ((r + i) & 0xFF);
+    gives_program(declarations, {"half(0x12345678, 0x99)", "byte(0x25)", "by_assembly(0x12345678)", "high(0xA7)", "many(7, 9)", "filled(0x01020304)"},
+                  {(0x5678 * 3 + 0x99) & 0xFFFF, 0x15, (0x5678 * 3 + 0x78) & 0xFFFF, 0xA7, r, 0x02040608});
+});
+
+// A `#pragma aux` that is not understood is a matter of the functions that use what it speaks of. The others are compiled.
+CB_TEST("build.compare.compiler_run_32.a_convention_not_understood_refuses_its_users_alone", [] {
+    const std::string source = "unsigned results[1] = {0};\n"
+                               "int f(int);\n#pragma aux f parm [st0] value [eax];\n"
+                               "int g(int);\n#pragma aux g = \"no_such_instruction eax\" parm [eax] value [eax];\n"
+                               "void start(void) { results[0] = 42; }\n";
+    const auto said = [&](const std::string& more) {
+        const cb::fs::ScopedTempDir folder("run32");
+        const RunResult32 made = run_program_32(source + more, 1, "/O1", MadeBy::Own, folder.path());
+        return made.failed.empty() ? "gives " + std::to_string(made.results.at(0)) : made.failed;
+    };
+    CB_CHECK_EQ(said(""), std::string("gives 42"));
+    for (const char* user : {"int user(int a) { return f(a) + 1; }\n", "int (*user(void))(int) { return f; }\n", "int user(int a) { return g(a); }\n"}) {
+        const std::string why = said(user);
+        CB_CHECK(why.find("'user' : not compiled: #pragma aux : ") != std::string::npos);
+        CB_CHECK(why.find("'start'") == std::string::npos);
+    }
+    CB_CHECK(said("int f(int a) { return a; }\n").find("'f' : not compiled: #pragma aux : not understood: 'st0'") != std::string::npos);
 });
 
 // The shortest code (/Oh) gives registers to what the generator for every function keeps in its frame: carries, copies of records, values of 4 bytes beside

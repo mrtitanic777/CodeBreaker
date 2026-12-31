@@ -261,7 +261,10 @@ private:
 
     // ---- names
     SymbolId symbol(const Symbol& s, int order = 0) { return out_.symbol(s, order); }
-    SymbolId symbol(const ValueDeclaration* d) { return symbol({Symbol::Kind::Declaration, d, nullptr, nullptr}, d->order); }
+    SymbolId symbol(const ValueDeclaration* d) {
+        needs_understood(unit_, *d);
+        return symbol({Symbol::Kind::Declaration, d, nullptr, nullptr}, d->order);
+    }
     SymbolId routine(std::string_view name) { return symbol({Symbol::Kind::Routine, nullptr, nullptr, unit_.arena.name(name)}); }
 
     int local(const VariableDeclaration* v) {
@@ -310,6 +313,7 @@ private:
         }
         const CallRules* const rules = rules_of(unit_, type, name);
         if (rules == nullptr || !rules->says_how()) return c;
+        needs_understood(*rules);
         if (rules->callee_pops) c.callee_pops = *rules->callee_pops;
         if (!target_.is_16()) {
             const auto plain = as_plain(*rules);
@@ -1994,16 +1998,7 @@ private:
         call.by_stack = true;
     }
 
-    AssembledCode code_of(const CallRules& rules) {
-        if (rules.lines.empty()) {
-            AssembledCode out;
-            out.bytes = rules.bytes;
-            return out;
-        }
-        std::vector<const AssemblyLine*> lines;
-        for (const AssemblyLine& l : rules.lines) lines.push_back(&l);
-        return assemble(unit_, lines, true);
-    }
+    AssembledCode code_of(const CallRules& rules) { return code_of_rules(unit_, rules); }
     // What the generator has a word of its own for: a selector, or where the stack was when the function began (`lea ax,[bp+2]`).
     Node* known_code(const CallRules& rules) {
         const AssembledCode made = code_of(rules);
