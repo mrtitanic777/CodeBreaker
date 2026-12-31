@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "base/tree_config.hpp"
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
@@ -31,10 +32,8 @@ struct Setup {
     Setup() {
         xex = testing::game_file("LoganMinecraftTest/LoganMinecraftTest.xex");
         if (!xex) throw testing::Skipped("needs the LoganMinecraftTest game module");
-        const stdfs::path checkout = testing::data_path("..");
-        const stdfs::path main_checkout = config::Config::load(checkout).main_checkout();
         state.emplace("CB_STATE", fs::to_text(dir.path() / "state"));
-        environment.config = config::Config::load(main_checkout);
+        environment.config = cb::testing::config_of_this_tree();
         ok = true;
     }
 };

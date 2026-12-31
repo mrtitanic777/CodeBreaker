@@ -1,6 +1,8 @@
 // Tests of base/config: settings.json, the defaults, the CB_<KEY> overrides, and what is built from them.
 #include "base/config.hpp"
 
+#include "base/tree_config.hpp"
+
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
@@ -152,6 +154,36 @@ CB_TEST("base.config.main_checkout_of_a_worktree", [] {
     CB_CHECK(wt.load().main_checkout() == main_co.dir.path().lexically_normal());
     cb::fs::write_text(wt.dir.path() / ".git", "gitdir: C:/somewhere/else\n");   // not a worktree of a main checkout
     CB_CHECK(wt.load().main_checkout() == wt.dir.path());
+});
+
+// What a test in a worktree works with: the worktree's own config folder, and the settings and tools of the main checkout.
+CB_TEST("base.config.a_test_of_a_worktree_reads_its_own_tree", [] {
+    const cb::fs::ScopedEnv o("CB_OPENWATCOM", std::nullopt), p("CB_PPC_BINUTILS", std::nullopt), w("CB_WORKERS", std::nullopt), f("CB_WORK_FOLDER", std::nullopt),
+        c("CB_CORPUS", std::nullopt), t("CB_TARGET", std::nullopt), s("CB_STATE", std::nullopt);
+    const Checkout main_co(R"({"openwatcom": "toolchains/watcom", "workers": 3, "work_folder": "project"})"), wt;
+    const stdfs::path main_root = main_co.dir.path().lexically_normal(), gitdir = main_root / ".git" / "worktrees" / "agent-x";
+    cb::fs::make_dirs(gitdir);
+    cb::fs::make_dirs(main_root / "toolchains");
+    cb::fs::write_text(wt.dir.path() / ".git", "gitdir: " + cb::fs::to_text(gitdir) + "\n");
+    const stdfs::path list = stdfs::path("knowledge") / "windows" / "declarations" / "windows32.txt";
+    cb::fs::write_text(main_root / "config" / list, "the main checkout's");
+    cb::fs::write_text(wt.dir.path() / "config" / list, "the worktree's");
+
+    const Config cfg = cb::testing::config_of_tree(wt.dir.path());
+    CB_CHECK(cfg.checkout_root() == wt.dir.path());
+    CB_CHECK_EQ(cb::fs::read_text(cfg.config_root() / list), "the worktree's");
+    CB_CHECK_EQ(cfg.integer("workers").value_or(0), 3);
+    CB_CHECK(cfg.path("openwatcom") == main_root / "toolchains" / "watcom");                 // (written against the main checkout)
+    CB_CHECK(cfg.path("ppc_binutils") == main_root / "toolchains" / "powerpc-binutils");     // (and a default is found there)
+    CB_CHECK(cfg.work_folder() == main_root / "project");
+    CB_CHECK(cb::testing::tools_folder(wt.dir.path()) == main_root);
+    CB_CHECK(!Config::load(wt.dir.path()).path("openwatcom").has_value());                   // what a program reads there is as before
+
+    // a worktree with settings and tools of its own uses those
+    cb::fs::write_text(wt.dir.path() / "settings.json", R"({"workers": 5})");
+    cb::fs::make_dirs(wt.dir.path() / "toolchains");
+    CB_CHECK_EQ(cb::testing::config_of_tree(wt.dir.path()).integer("workers").value_or(0), 5);
+    CB_CHECK(cb::testing::tools_folder(wt.dir.path()) == wt.dir.path());
 });
 
 CB_TEST("base.config.another_process_has_the_tools_this_one_found", [] {

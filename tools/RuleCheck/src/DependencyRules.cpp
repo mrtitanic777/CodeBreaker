@@ -250,6 +250,35 @@ void CheckHasTests(const ComponentModel& component, Report& report) {
     report.Add(10, component.manifest.folder + "/tests", 0, "has no test source: one test binary per component");
 }
 
+// A test in a git worktree would work with another version's lists and knowledge, and judge this version by them.
+void CheckTestConfiguration(const ComponentModel& component, Report& report) {
+    if (component.manifest.folder == "kernel/Core.Base") {
+        return;  // (has the function, its test, and base/tree_config.hpp for the others)
+    }
+    for (const ScannedSource& source : component.sources) {
+        if (!source.IsTest()) {
+            continue;
+        }
+        std::string text;
+        for (const std::string& line : source.lines) {
+            text += line + "\n";
+        }
+        if (!HasWord(text, "main_checkout")) {
+            continue;
+        }
+        const std::string code = StripCode(text);  // (a linked component is read without its code lines)
+        std::size_t start = 0;
+        for (int number = 1; start < code.size(); ++number) {
+            const std::size_t end = code.find('\n', start);
+            if (HasWord(std::string_view(code).substr(start, end - start), "main_checkout")) {
+                report.Add(10, SourcePath(component, source), number,
+                           "reads the main checkout: a test takes its configuration from base/tree_config.hpp");
+            }
+            start = end + 1;
+        }
+    }
+}
+
 std::string Lowercase(std::string text) {
     std::transform(text.begin(), text.end(), text.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -319,6 +348,7 @@ void CheckDependencies(const SystemModel& model, Report& report) {
             CheckIncludes(model, component, owners, privateOwners, report);
         }
         CheckHasTests(component, report);
+        CheckTestConfiguration(component, report);
         CheckPlatformCode(component, report);
     }
     CheckCycles(model, report);

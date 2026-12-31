@@ -171,11 +171,13 @@ fails when the committed files differ from what the code produces.
 
 - One test binary per component (`Core.dll.Tests`), built from its `tests/`, running in seconds.
 - A test uses only its component and that component's dependencies.
+- A test reads the configuration of the tree it belongs to, also in a git worktree. Only this computer's settings and tools come from the
+  main checkout: `cb::testing::config_of_this_tree()` (`base/tree_config.hpp`) gives both.
 
 **Why:** a test you can run after every edit gets run after every edit.
 
 **Checked by RuleCheck (rule 10):** `tests/` holds at least one source file, and its includes obey rule 3 for the
-component. CTest runs each test binary with a 30-second limit.
+component; no test outside `Core.Base` asks for `main_checkout()`. CTest runs each test binary with a 30-second limit.
 
 ## 11. No dead code and no parallel versions
 

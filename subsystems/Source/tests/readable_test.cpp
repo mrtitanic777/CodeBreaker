@@ -7,6 +7,7 @@
 
 #include "base/config.hpp"
 #include "base/corpus.hpp"
+#include "base/tree_config.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -52,7 +53,7 @@ constexpr std::string_view kWindowProc = R"(int4 wndproc(int4 a1, uint4 a2, int4
 
 // The names of Windows: the shipped list, with the headers of the period SDK and DDK where the machine has them.
 struct Machine {
-    config::Config config = config::Config::load(config::current().main_checkout());
+    config::Config config = cb::testing::config_of_this_tree();
     std::unique_ptr<base::Corpus> corpus = std::make_unique<base::Corpus>(config.products());
     std::unique_ptr<symbols::prototypes::PrototypeTable> prototypes;
     std::unique_ptr<source::readable::Sdk> sdk;

@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "base/config.hpp"
+#include "base/tree_config.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
@@ -50,7 +51,7 @@ struct RrTools {
 // The tools, or why not.
 std::optional<RrTools> rr_tools(std::string& why) {
     try {
-        const cb::config::Config config = cb::config::Config::load(cb::config::current().main_checkout());
+        const cb::config::Config config = cb::testing::config_of_this_tree();
         const std::optional<stdfs::path> folder = config.path("powerpc_tools");
         std::error_code ec;
         if (!folder || !stdfs::is_regular_file(*folder / "cl.exe", ec)) {
