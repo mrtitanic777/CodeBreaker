@@ -9,6 +9,7 @@
 
 #include "build/link/fault.hpp"
 #include "build/link/output.hpp"
+#include "build/rc/resource_file.hpp"
 
 namespace cb::build::linking {
 namespace {
@@ -32,6 +33,7 @@ public:
     explicit Reader(ByteView file) : file_(file) {}
 
     Kinds run() {
+        if (rc::is_open_watcoms(file_)) throw Fault(fault::kNoResource, "the file of resources is of Open Watcom's own kind: make it with codebreaker rc, or with wrc's -zm");
         Kinds out;
         while (next_ + 8 <= file_.size()) {
             const std::uint32_t begin = next_, size = number(4), header = number(4);

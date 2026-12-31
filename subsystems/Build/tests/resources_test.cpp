@@ -686,6 +686,7 @@ CB_TEST("build.resources.a_16_bit_module_survives_the_round_trip_through_wrc", [
     CB_CHECK_EQ(r.total, std::size_t{6});
     CB_CHECK(r.rc && r.res && r.link_res);
     CB_CHECK(stdfs::is_regular_file(*r.res) && stdfs::is_regular_file(*r.link_res));
+    CB_CHECK_EQ(br::read_res(cb::fs::read_file(*r.link_res), false).size(), std::size_t{8});   // (for our own linker: Microsoft's layout too)
     CB_CHECK_EQ(r.as_text + r.as_files + r.opaque + r.fallback, std::size_t{8});   // (a group and its members count once each)
     CB_CHECK_EQ(r.fallback, std::size_t{1});                                          // the 16-bit version block
     // what the compiler wrote reads back as what was written
