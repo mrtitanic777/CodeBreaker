@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **An Xbox 360 game is compiled when `--out` is a relative folder too** (2026-12-31). `convert GAME --out game\pac` wrote the source, then looked for its Build- script inside the folder
+  itself and reported a failed compile.
+
 ## 4.0.3 — 2026-12-31
 
 - **A segment stored in the stack is stored where the original does it, in 16-bit C** (2026-12-31). The C writer looked for the original's `mov [bp-n], ss` and `mov [bp-n], ds` and added a store of its own
