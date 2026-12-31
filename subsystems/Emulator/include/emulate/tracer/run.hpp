@@ -119,6 +119,7 @@ struct Run {
     std::function<std::pair<uint32_t, int64_t>(int64_t turn, int64_t argument)> gives_back;
     // how many dwords an import fills through a pointer it is given, by its place and the argument's number (native_trace::Options::fills)
     std::function<native_trace::Options::Filled(int64_t hit, int64_t argument)> fills;
+    std::function<void(uint64_t address)> entered;          // told of each address code is entered at (native_trace::Options::leftovers), or none
     Shadow *shadow = nullptr;                               // the path explorer's, or none
     std::unordered_map<int64_t, std::vector<int64_t>> answers; // the resolver's answer per import, this run
     bool fast = false, lean = false, reads = false, quiet = false, stop_wild = false, stub = false;

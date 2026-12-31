@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <format>
 
 #include "core/text.hpp"
 
@@ -322,6 +323,55 @@ bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, 
     const compare::Fingerprint c = original(with_leftovers(v));
     const compare::Difference own = c.err ? compare::Difference::Exit : compare::first_difference(a, c);
     return own != compare::Difference::None && static_cast<int>(own) <= static_cast<int>(d);   // (they are declared in the order they are looked at)
+}
+
+namespace {
+
+// "NAME(a,b)" as its name and its arguments.
+struct CallText {
+    std::string_view name;
+    std::vector<std::string_view> args;
+};
+
+CallText parts_of(std::string_view call) {
+    CallText out;
+    const std::size_t open = call.find('(');
+    out.name = call.substr(0, open);
+    if (open == std::string_view::npos || !call.ends_with(')') || call.size() == open + 2) return out;
+    for (std::string_view rest = call.substr(open + 1, call.size() - open - 2);;) {
+        const std::size_t comma = rest.find(',');
+        out.args.push_back(rest.substr(0, comma));
+        if (comma == std::string_view::npos) return out;
+        rest.remove_prefix(comma + 1);
+    }
+}
+
+}  // namespace
+
+std::optional<compare::Fingerprint> Win32Lane::without_leftover_arguments(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a,
+                                                                          const compare::Fingerprint& b) {
+    // (looked at first without a run: the same calls with as many arguments, one or more of another value)
+    if (a.err || b.err || a.deps == b.deps || b.deps.size() < a.deps.size()) return std::nullopt;
+    std::vector<std::pair<std::size_t, std::size_t>> others;   // call, argument
+    for (std::size_t i = 0; i < a.deps.size(); ++i) {
+        const CallText x = parts_of(a.deps[i]), y = parts_of(b.deps[i]);
+        if (x.name != y.name || x.args.size() != y.args.size()) return std::nullopt;
+        for (std::size_t k = 0; k < x.args.size(); ++k)
+            if (x.args[k] != y.args[k]) others.emplace_back(i, k);
+    }
+    if (others.empty()) return std::nullopt;
+    Vector marked = v;
+    marked.marked = true;
+    const compare::Fingerprint c = original(marked);
+    if (c.err || c.exit != a.exit || c.deps.size() != a.deps.size()) return std::nullopt;
+    static const std::string kMark = std::format("{0:x}{0:x}{0:x}{0:x}", emulate::emulator::kLeftoverByte);
+    for (const auto& [i, k] : others) {
+        const CallText x = parts_of(c.deps[i]);
+        if (k >= x.args.size() || x.args[k] != kMark) return std::nullopt;
+    }
+    compare::Fingerprint out = b;
+    std::copy(a.deps.begin(), a.deps.end(), out.deps.begin());
+    return out;
 }
 
 // ---- names of imports -----------------------------------------------------------------------------------------------------------

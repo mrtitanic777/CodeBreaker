@@ -409,6 +409,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             // (a count that a call was made to give back can lead the original past the end of its own buffer, into what each compiler lays out its own way)
             if ((v.given_back || !v.answers.empty()) && !a.err && !b.err)
                 if (const compare::Difference d = compare::first_difference(a, b); d != compare::Difference::None && follows_leftovers(original, v, a, d)) b.err = "reads what nothing gave";
+            if (std::optional<compare::Fingerprint> own = without_leftover_arguments(original, v, a, b)) b = std::move(*own);
             return b;
         };
 
