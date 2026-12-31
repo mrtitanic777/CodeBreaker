@@ -4,5 +4,6 @@
 
 void __cdecl exit(int code) {
     _cexit();
+    _lib_is_over = 1;
     _sys_exit(code);
 }

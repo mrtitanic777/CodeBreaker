@@ -29,6 +29,7 @@ API BOOL SYSTEM RemoveDirectoryA(const char *path);
 API BOOL SYSTEM SetCurrentDirectoryA(const char *path);
 API DWORD SYSTEM GetCurrentDirectoryA(DWORD size, char *path);
 API DWORD SYSTEM GetFullPathNameA(const char *path, DWORD size, char *full, char **name);
+API DWORD SYSTEM GetLogicalDrives(void);
 API BOOL SYSTEM SetEnvironmentVariableA(const char *name, const char *value);
 API BOOL SYSTEM GetDiskFreeSpaceA(const char *root, DWORD *sectors, DWORD *bytes, DWORD *free_clusters, DWORD *clusters);
 API HANDLE SYSTEM FindFirstFileA(const char *path, WIN32_FIND_DATA *found);
@@ -94,6 +95,7 @@ size_t __cdecl _sys_folder(int drive, char *to, size_t size) {
     char folder[261], path[] = "A:.", *name;
     DWORD length;
     if (drive != 0) {
+        if (drive < 0 || drive > 26 || (GetLogicalDrives() >> (drive - 1) & 1) == 0) return 0;
         path[0] = (char)('A' + drive - 1);
         length = GetFullPathNameA(path, sizeof(folder), folder, &name);
     } else {
