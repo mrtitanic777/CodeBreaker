@@ -637,6 +637,36 @@ CB_TEST("translate.native_l2.a_store_through_a_pointer_in_a_global_is_as_wide_as
     CB_CHECK_EQ(text.find("*((xunknown4 __far *)MK_FP(") != std::string::npos ? std::string() : text, std::string());
 });
 
+// The address of a structure's word and an index from it, read and stored through a segment: a word, as without the index (WDSKMAINT's 4:4126 compared one
+// byte with -1).
+CB_TEST("translate.native_l2.a_place_counted_from_a_fields_address_is_as_wide_as_the_field", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json word = parse(R"({"kind":"class","name":"xunknown2"})"), number = parse(R"({"kind":"i16"})"), name_word = parse(R"({"kind":"ptr","space":"near","to":{"kind":"class","name":"xunknown2"}})");
+    const Json record = parse(R"({"kind":"ptr","space":"near","to":{"kind":"class","name":"s_4126"}})");
+    const auto local = [](const char* name, const Json& type) { return Json{{"node", "Name"}, {"sym", {{"kind", "local"}, {"name", name}}}, {"type", type}}; };
+    const auto declared = [](const char* name, const Json& type) { return Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", name}}}, {"type", type}}; };
+    const Json field = Json{{"node", "Unary"}, {"op", "&"}, {"type", name_word},
+                            {"x", {{"node", "Select"}, {"obj", {{"node", "Unary"}, {"op", "*"}, {"type", record.at("to")}, {"x", local("psVar14", record)}}}, {"sym", {{"kind", "field"}, {"name", "f_e"}}}, {"type", word}}}};
+    const Json indexed = Json{{"node", "Binary"}, {"op", "+"}, {"type", name_word}, {"left", field}, {"right", local("uVar13", number)}};
+    const auto text_of = [&](const Json& offset) {
+        const Json call = Json{{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "MK_FP"}}}}},
+                               {"args", Json::array({local("iStack_1c", number), offset})}};
+        const Json place = Json{{"node", "Unary"}, {"op", "*"}, {"type", word}, {"x", call}};
+        const Json store = Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"op", ""}, {"target", place}, {"value", {{"node", "Lit"}, {"value", 0}, {"type", number}}}}}};
+        const Json fn = Json{{"node", "MethodDecl"}, {"name", "f"}, {"kind", "function"}, {"origin", {{"module", "m.dll"}, {"segment", 4}, {"offset", 0}}},
+                             {"mods", Json::array({"__cdecl16far"})}, {"ret", {{"kind", "void"}}}, {"params", Json::array()},
+                             {"body", Json::array({declared("psVar14", record), declared("uVar13", number), declared("iStack_1c", number), store})}};
+        cb::translate::ctree::Given given;
+        given.lane = cb::translate::ctree::Lane::win16;
+        given.selector = 0x1018;
+        return lib->function(fn, moved_all(), given, nullptr);
+    };
+    const auto told = [](const std::string& text) { return text.find("*((xunknown2 __far *)MK_FP(") != std::string::npos ? std::string() : text; };
+    CB_CHECK_EQ(told(text_of(field)), std::string());
+    CB_CHECK_EQ(told(text_of(indexed)), std::string());
+});
+
 // A place in a 16-bit function's frame, given with SS after it: the compiler makes the address of a local a far one, and a callee without a prototype got three
 // words (NETDI's 23:0000).
 CB_TEST("translate.native_l2.a_locals_address_with_its_segment_after_it_is_one_word", [] {
