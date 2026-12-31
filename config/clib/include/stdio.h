@@ -30,6 +30,9 @@ struct _iobuf {
 typedef struct _iobuf FILE;
 #endif
 
+#define _WIDE_STREAMS
+#include <_wide.h>
+
 #define _NFILE 20
 extern FILE _LIB_NEAR _iob[_NFILE];
 #define stdin (&_iob[0])

@@ -8,10 +8,10 @@ static void send_piece(struct sink *sink) {
     const size_t have = sink->at - sink->piece;
     if (have != 0 && (*sink->write)(sink->piece, have, sink->stream) != have) sink->failed = 1;
     sink->at = sink->piece;
-    sink->room = sizeof(sink->piece);
+    sink->room = sizeof(sink->piece) / sizeof *sink->piece;
 }
 
-void __cdecl _lib_send(struct sink *sink, char c) {
+void __cdecl _lib_send(struct sink *sink, character c) {
     ++sink->count;
     if (sink->room == 0) {
         if (sink->write == 0) return;
@@ -21,7 +21,7 @@ void __cdecl _lib_send(struct sink *sink, char c) {
     --sink->room;
 }
 
-void __cdecl _lib_send_many(struct sink *sink, char c, int times) {
+void __cdecl _lib_send_many(struct sink *sink, character c, int times) {
     for (; times > 0; --times) _lib_send(sink, c);
 }
 
@@ -92,7 +92,7 @@ static void send_whole(struct sink *sink, struct conversion *c, whole number) {
     case 'o': base = 8; break;
     case 'p':
         c->precision = 2 * sizeof(void *);
-        if (c->mark) before = "0X";
+        if (c->mark && !IS_ZERO(w)) before = "0X";
         letters = "0123456789ABCDEF";
         base = 16;
         break;
@@ -136,6 +136,13 @@ static void send_pointer(struct sink *sink, struct conversion *c, va_list *more)
 }
 #endif
 
+/* Whether a text or a character is a wide one: in the narrow functions by an l or a capital letter, in the wide ones all but by an h or a capital letter. */
+#ifdef WIDE_TEXT
+#define IS_WIDE(c) ((c)->size != 'h' && (c)->letter != 'S' && (c)->letter != 'C')
+#else
+#define IS_WIDE(c) ((c)->letter == 'S' ? (c)->size != 'h' : MAY_BE_WIDE && (c)->size == 'l')
+#endif
+
 static void send_text(struct sink *sink, struct conversion *c, const void _LIB_FAR *text, int is_wide) {
     const char _LIB_FAR *narrow = text;
     const wchar_t _LIB_FAR *wide = text;
@@ -146,13 +153,13 @@ static void send_text(struct sink *sink, struct conversion *c, const void _LIB_F
     }
     while ((c->precision < 0 || length < c->precision) && (is_wide ? wide[length] != 0 : narrow[length] != 0)) ++length;
     blanks = c->width - length;
-    if (!c->left) _lib_send_many(sink, (char)(c->zeros ? '0' : ' '), blanks);
-    for (i = 0; i < length; ++i) _lib_send(sink, (char)(is_wide ? wide[i] : narrow[i]));
+    if (!c->left) _lib_send_many(sink, (character)(c->zeros ? '0' : ' '), blanks);
+    for (i = 0; i < length; ++i) _lib_send(sink, (character)(is_wide ? wide[i] : CODE((unsigned char)narrow[i])));
     if (c->left) _lib_send_many(sink, ' ', blanks);
 }
 
 /* Digits, or * for an argument. */
-static int number_in(const char **format, va_list *more) {
+static int number_in(const character **format, va_list *more) {
     int number = 0;
     if (**format == '*') {
         ++*format;
@@ -162,15 +169,19 @@ static int number_in(const char **format, va_list *more) {
     return number;
 }
 
-int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) {
-    ADDRESSED const char *format;
+#ifdef WIDE_TEXT
+static void __cdecl take(void *to, char c) { _lib_send((struct sink *)to, (unsigned char)c); }
+#endif
+
+int __cdecl _lib_format(struct sink *sink, const character *text, va_list arguments) {
+    ADDRESSED const character *format;
     ADDRESSED va_list more;
     format = text;
     more = arguments;
     for (; *format != 0; ++format) {
         ADDRESSED struct conversion c;
         whole w;
-        char one;
+        character one;
         if (*format != '%') {
             _lib_send(sink, *format);
             continue;
@@ -205,7 +216,7 @@ int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) 
             else break;
         }
         if (*format == 0) break;
-        c.letter = *format;
+        c.letter = (char)*format;
         switch (*format) {
         case 'd': case 'i':
             if (IS_64(c.size)) w = va_arg(more, whole);
@@ -231,16 +242,20 @@ int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) 
             send_whole(sink, &c, w);
             break;
         case 'c': case 'C':
+#ifdef WIDE_TEXT
+            one = IS_WIDE(&c) ? (wchar_t)va_arg(more, int) : (unsigned char)va_arg(more, int);
+#else
             one = (char)va_arg(more, int);
-            if (!c.left) _lib_send_many(sink, (char)(c.zeros ? '0' : ' '), c.width - 1);
+#endif
+            if (!c.left) _lib_send_many(sink, (character)(c.zeros ? '0' : ' '), c.width - 1);
             _lib_send(sink, one);
             if (c.left) _lib_send_many(sink, ' ', c.width - 1);
             break;
         case 's':
-            send_text(sink, &c, _lib_pointer(&more, DISTANCE_BY_SIZE(c.size, c.distance)), MAY_BE_WIDE && c.size == 'l');
+            send_text(sink, &c, _lib_pointer(&more, DISTANCE_BY_SIZE(c.size, c.distance)), IS_WIDE(&c));
             break;
         case 'S':
-            send_text(sink, &c, _lib_pointer(&more, c.distance), c.size != 'h');
+            send_text(sink, &c, _lib_pointer(&more, c.distance), IS_WIDE(&c));
             break;
         case 'n':
             if (c.size == 'h') *(short _LIB_FAR *)_lib_pointer(&more, c.distance) = (short)sink->count;
@@ -248,8 +263,12 @@ int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) 
             else *(int _LIB_FAR *)_lib_pointer(&more, c.distance) = sink->count;
             break;
         case 'e': case 'E': case 'f': case 'g': case 'G':
+#ifdef WIDE_TEXT
+            _lib_double_field_by(take, sink, &c, &more);
+#else
             if (_lib_format_double == 0) _amsg_exit(2);
             (*_lib_format_double)(sink, &c, &more);
+#endif
             break;
         default:
             _lib_send(sink, *format);
@@ -259,12 +278,12 @@ int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) 
     return sink->failed ? -1 : sink->count;
 }
 
-int __cdecl _lib_format_to(writer write, FILE *stream, const char *format, va_list more) {
+int __cdecl _lib_format_to(writer write, FILE *stream, const character *format, va_list more) {
     ADDRESSED struct sink sink;
     sink.write = write;
     sink.stream = stream;
     sink.at = sink.piece;
-    sink.room = sizeof(sink.piece);
+    sink.room = sizeof(sink.piece) / sizeof *sink.piece;
     sink.count = sink.failed = 0;
     return _lib_format(&sink, format, more);
 }
