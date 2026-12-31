@@ -104,6 +104,19 @@ void read_declared(Cells& line, Declarations& out) {
     out.declared.push_back(std::move(s));
 }
 
+// Whether an entry that starts with this letter is wanted; one of no known kind is, for parse() to refuse.
+bool is_wanted(char kind, const Wanted& wanted) {
+    switch (kind) {
+        case 'F': return wanted.functions;
+        case 'S':
+        case 'P': return wanted.structures;
+        case 'C': return wanted.constants;
+        case 'W':
+        case 'D': return wanted.others;
+        default: return true;
+    }
+}
+
 // The last line for these entries: how many they are, and their checksum.
 string end_of(string_view entries) {
     return std::format("end\t{}\t{}\n", std::ranges::count(entries, '\n'), crypto::to_hex(crypto::sha256(as_bytes(entries))));
@@ -114,14 +127,18 @@ string end_of(string_view entries) {
 std::filesystem::path list32(const std::filesystem::path& folder) { return folder / "windows32.txt"; }
 std::filesystem::path list16(const std::filesystem::path& folder) { return folder / "windows16.txt"; }
 
-Declarations parse(string_view text) {
+Declarations parse(string_view text, const Wanted& wanted) {
     Declarations out;
     Dlls dlls;
     std::size_t number = 0;
-    for (string_view raw : text::split(text, '\n')) {
+    while (!text.empty()) {
+        const std::size_t end = text.find('\n');
+        string_view raw = text.substr(0, end);
+        text.remove_prefix(end == string_view::npos ? text.size() : end + 1);
         ++number;
         if (raw.ends_with('\r')) raw.remove_suffix(1);   // (a checkout with Windows' line ends)
         if (raw.empty()) continue;
+        if (raw.size() > 1 && raw[1] == '\t' && !is_wanted(raw[0], wanted)) continue;
         Cells line(raw, number);
         const string_view kind = line.next();
         if (kind == "F") {
@@ -189,11 +206,11 @@ string with_end(string entries) {
     return std::move(entries) + end;
 }
 
-Declarations read(const std::filesystem::path& file) {
+Declarations read(const std::filesystem::path& file, const Wanted& wanted) {
     if (file.empty()) return {};
     const string text = text_of(file);
     try {
-        return parse(text);
+        return parse(text, wanted);
     } catch (const FormatError& wrong) {
         throw IoError(file, 0, std::format("this list of what Windows declares is damaged ({})", wrong.what()));
     }

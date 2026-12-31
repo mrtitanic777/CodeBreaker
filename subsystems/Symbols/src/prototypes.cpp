@@ -534,15 +534,19 @@ std::string stamp64(const HeaderFolders& folders) {
     return "w64|" + stamp(only);
 }
 
-Headers read_headers(const HeaderFolders& folders) {
+PrototypeMap read_headers(const HeaderFolders& folders, Bits bits) {
     namespace list = windows_declarations;
-    if (folders.declarations.empty()) return {read_folders(folders.w32), read_folders(folders.w16), {}};
-    return {read_folders(folders.w32, list::read(list::list32(folders.declarations)).functions),
-            read_folders(folders.w16, list::read(list::list16(folders.declarations)).functions),
-            {}};
+    if (bits == Bits::W64) return read_folders(folders.w64);
+    const bool is_16 = bits == Bits::W16;
+    const std::vector<std::filesystem::path>& headers = is_16 ? folders.w16 : folders.w32;
+    if (folders.declarations.empty()) return read_folders(headers);
+    const std::filesystem::path file = is_16 ? list::list16(folders.declarations) : list::list32(folders.declarations);
+    return read_folders(headers, list::read(file, {.structures = false, .constants = false, .others = false}).functions);
 }
 
-PrototypeMap read_headers64(const HeaderFolders& folders) { return read_folders(folders.w64); }
+Headers read_headers(const HeaderFolders& folders) { return {read_headers(folders, Bits::W32), read_headers(folders, Bits::W16), {}}; }
+
+PrototypeMap read_headers64(const HeaderFolders& folders) { return read_headers(folders, Bits::W64); }
 
 namespace {
 

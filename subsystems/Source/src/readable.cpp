@@ -5,8 +5,11 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <map>
+#include <numeric>
 #include <set>
 #include <unordered_map>
+#include <utility>
 
 #include "core/fs.hpp"
 #include "core/regex.hpp"
@@ -241,6 +244,7 @@ const Regex& or_define() {
 }
 
 std::vector<Define> read_defines(const symbols::prototypes::HeaderFolders& folders) {
+    namespace list = symbols::windows_declarations;
     std::vector<Define> out;
     std::map<std::string, std::uint32_t, std::less<>> values;
     struct Later {
@@ -248,10 +252,10 @@ std::vector<Define> read_defines(const symbols::prototypes::HeaderFolders& folde
     };
     std::vector<Later> later;
     for (const std::vector<stdfs::path>* bits : {&folders.w32, &folders.w16}) {
-        const stdfs::path list = folders.declarations.empty()  ? stdfs::path()
-                                 : bits == &folders.w32 ? symbols::windows_declarations::list32(folders.declarations)
-                                                        : symbols::windows_declarations::list16(folders.declarations);
-        for (symbols::windows_declarations::Constant& c : symbols::windows_declarations::read(list).constants)
+        const stdfs::path entries = folders.declarations.empty() ? stdfs::path()
+                                    : bits == &folders.w32       ? list::list32(folders.declarations)
+                                                                 : list::list16(folders.declarations);
+        for (list::Constant& c : list::read(entries, {.functions = false, .structures = false, .others = false}).constants)
             if (!c.later && values.emplace(c.name, c.value).second) out.push_back({std::move(c.name), c.value, std::move(c.header)});
         for (const stdfs::path& folder : *bits) {
             std::error_code ec;
@@ -339,25 +343,43 @@ std::vector<std::pair<std::string, std::uint32_t>> members_of(const std::vector<
 // ---- the SDK -------------------------------------------------------------------------------------------------------------------
 
 Sdk::Sdk(std::vector<Define> defines, const symbols::prototypes::PrototypeTable& prototypes, symbols::sdk_structs::StructTable structures)
+    : Sdk(std::move(defines), prototypes, std::make_unique<Structures>()) {
+    structures_->table.emplace(std::move(structures));
+}
+
+Sdk::Sdk(std::vector<Define> defines, const symbols::prototypes::PrototypeTable& prototypes, std::unique_ptr<Structures> structures)
     : defines_(std::move(defines)), prototypes_(&prototypes), structures_(std::move(structures)) {
-    for (const Define& d : defines_) values_.emplace(d.name, d.value);
+    by_name_.resize(defines_.size());
+    std::iota(by_name_.begin(), by_name_.end(), std::uint32_t{0});
+    std::ranges::stable_sort(by_name_, {}, [this](std::uint32_t at) -> const std::string& { return defines_[at].name; });
 }
 
 Sdk Sdk::read(const symbols::prototypes::HeaderFolders& folders, const symbols::prototypes::PrototypeTable& prototypes) {
-    std::vector<Define> defines = read_defines(folders);
-    symbols::sdk_structs::Constants constants;
-    for (const Define& d : defines) constants.emplace(d.name, d.value);
-    symbols::sdk_structs::HeaderStructs known;
-    if (!folders.declarations.empty())
-        known = symbols::windows_declarations::read(symbols::windows_declarations::list32(folders.declarations)).structures;
-    return Sdk(std::move(defines), prototypes,
-               symbols::sdk_structs::StructTable(symbols::sdk_structs::read_headers(folders.w32, constants, std::move(known))));
+    auto structures = std::make_unique<Structures>();
+    structures->folders = folders;
+    return Sdk(read_defines(folders), prototypes, std::move(structures));
+}
+
+const symbols::sdk_structs::StructTable& Sdk::structures() const {
+    std::call_once(structures_->read, [this] {
+        if (structures_->table) return;
+        namespace list = symbols::windows_declarations;
+        const symbols::prototypes::HeaderFolders& folders = structures_->folders;
+        symbols::sdk_structs::HeaderStructs known;
+        if (!folders.declarations.empty())
+            known = list::read(list::list32(folders.declarations), {.functions = false, .constants = false, .others = false}).structures;
+        symbols::sdk_structs::Constants constants;
+        if (!folders.w32.empty())   // (only a header's structures ask for them)
+            for (const Define& d : defines_) constants.emplace(d.name, d.value);
+        structures_->table.emplace(symbols::sdk_structs::read_headers(folders.w32, constants, std::move(known)));
+    });
+    return *structures_->table;
 }
 
 std::optional<std::uint32_t> Sdk::value(std::string_view name) const {
-    const auto found = values_.find(name);
-    if (found == values_.end()) return std::nullopt;
-    return found->second;
+    const auto found = std::ranges::lower_bound(by_name_, name, {}, [this](std::uint32_t at) -> std::string_view { return defines_[at].name; });
+    if (found == by_name_.end() || defines_[*found].name != name) return std::nullopt;
+    return defines_[*found].value;
 }
 
 const Prototype* Sdk::prototype(std::string_view name) const {

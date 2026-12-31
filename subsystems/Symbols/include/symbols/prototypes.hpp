@@ -84,6 +84,8 @@ std::string stamp64(const HeaderFolders& folders);
 Headers read_headers(const HeaderFolders& folders);
 // The Win64 folders' declarations.
 PrototypeMap read_headers64(const HeaderFolders& folders);
+// The declarations of one width alone.
+PrototypeMap read_headers(const HeaderFolders& folders, Bits bits);
 
 // Where a PrototypeTable finds a declaration it has not been asked for before: the knowledge base holds many thousands, and a program
 // uses some dozens. Asked from any thread, one at a time.
