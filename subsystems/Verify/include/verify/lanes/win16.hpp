@@ -117,8 +117,15 @@ public:
     // went, as the explorer names one (verify/concolic), for a run made without a shadow.
     concolic::Trail trail(CodeSpan span, std::span<const std::uint64_t> path);
 
-    // How much of a function some runs went through: its instructions as its own jumps lead to them (one that jumps through a table: up to there), how many
-    // of them ran, and the calls that did not, by offset. `ran`: the runs' instructions, linear addresses.
+    // A jump through a table in the function's own segment, `jmp cs:[bx+T]`: where it is, where its table is, and the places it leads to, one for each word.
+    struct Table {
+        std::uint32_t site = 0, at = 0;
+        std::vector<std::uint32_t> cases;
+        std::uint32_t numbers = 0;   // how many numbers lead into it, where the function compares with the last (a table of bytes before it: more than its cases)
+    };
+    std::vector<Table> tables(CodeSpan span);
+
+    // How much of a function some runs went through: its instructions as its own jumps lead to them, those through tables among them, how many of them ran, and the calls that did not, by offset. `ran`: the runs' instructions, linear addresses.
     struct Reach {
         std::size_t instructions = 0, ran = 0, calls = 0;
         std::vector<std::uint32_t> calls_not_run;
@@ -132,7 +139,9 @@ public:
 
 private:
     // Each instruction of the function its own jumps lead to, and those that ran.
-    void walk(CodeSpan span, const std::set<std::uint64_t>& ran, const std::function<void(const platforms::Insn&, std::uint32_t)>& each);
+    void walk(CodeSpan span, const std::set<std::uint64_t>& ran, const std::function<void(const platforms::Insn&, std::uint32_t)>& each, std::vector<Table>* found = nullptr);
+    // The table `jump` goes through, if it does. `last`: the number the function compared with before it.
+    std::optional<Table> table_of(CodeSpan span, const platforms::Insn& jump, std::uint32_t site, std::optional<std::uint32_t> last, bool by_bytes) const;
     struct Jump {
         std::uint32_t target = 0, next = 0;
     };
