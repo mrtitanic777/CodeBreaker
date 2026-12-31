@@ -68,6 +68,22 @@ CB_TEST("link.omf.what_stands_apart_and_what_comments_say", [] {
     CB_CHECK(m.wants_dos_order);
 });
 
+// What LINK 5.60 makes of each.
+CB_TEST("link.omf.a_type_gives_an_external_name_its_size", [] {
+    Object o("a.c");
+    o.record(0x8E, {0, 0, 0x80});                                   // 1: nothing it knows
+    o.record(0x8E, {0, 0, 0x62, 0x7B, 9});                          // 2: near, 9 bits
+    o.record(0x8E, {0, 0, 0x62, 0x77, 0x81, 0x40, 0x1F});           // 3: near, 8000 bits
+    o.record(0x8E, {0, 0, 0x61, 0x77, 0x81, 0x2C, 0x01, 2});        // 4: far, 300 of type 2
+    for (std::uint8_t type = 0; type <= 5; ++type) o.record(0x8C, {1, static_cast<std::uint8_t>('a' + type), type});
+    const std::vector<linking::ExternalName> names = linking::read_omf(o.done(), "a.obj").externals;
+    CB_CHECK_EQ(names.size(), 6u);
+    for (const std::size_t plain : {0, 1, 5}) CB_CHECK(!names.at(plain).common_size);
+    CB_CHECK(names.at(2).common_size == 2u && !names.at(2).is_far_common);
+    CB_CHECK(names.at(3).common_size == 1000u && !names.at(3).is_far_common);
+    CB_CHECK(names.at(4).common_size == 600u && names.at(4).is_far_common);
+});
+
 // LINK 5.60 says L1101 (invalid object module) to it.
 CB_TEST("link.omf.a_fixup_whose_bytes_are_in_the_next_record_is_refused", [] {
     const auto object = [](bool is_divided) {
