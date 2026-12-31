@@ -322,7 +322,6 @@ Still started as programs:
 |---|---|---|
 | `decompiler.exe`, `pcodecheck.exe` | Native decompiles; the p-code check | Link the core in. It needs: a crashing function must not kill CodeBreaker (guarded worker threads), parallel decompiles must keep working, and the fork keeps its licence |
 | OpenWatcom `wasm` | MASM-style assembly (DOS programs, VxDs, Win16 modules) | CodeBreaker's own (masm), unless `CB_OWN_FRONT=0` is set |
-| OpenWatcom `wrc`, `wmake` | Resources; the source-form check | None |
 | `javac` | The Java translator's front end | None: porting it is about 120,000 lines |
 | `de4dot` | Removes a .NET obfuscator before decompiling | None |
 

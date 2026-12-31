@@ -1,7 +1,5 @@
 #include "build/resources.hpp"
-#include "build/own_front.hpp"
 #include "build/own_tools.hpp"
-#include "build/period_link.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -12,7 +10,6 @@
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
-#include "core/process.hpp"
 #include "core/text.hpp"
 #include "formats/pe.hpp"
 
@@ -55,9 +52,6 @@ constexpr std::uint32_t kMenuOptionBits = 0x01 | 0x02 | 0x08 | 0x20 | 0x40 | 0x4
 
 constexpr std::uint32_t kVersionSignature = 0xFEEF04BD;
 constexpr std::uint32_t kStyleChild = 0x40000000, kStyleVisible = 0x10000000;
-
-// The compiler takes this long at most.
-constexpr std::chrono::minutes kCompilerTimeout{10};
 
 constexpr char kEol = '\n';
 
@@ -495,10 +489,9 @@ cb::Result<void> RcPlan::add_string_table(const fr::Resource& r, std::vector<Tab
     try {
         const std::vector<std::string> strings = fr::strings(r.data, mode_ != Text::Narrow);
         const std::int64_t first = 16 * (static_cast<std::int64_t>(std::get<std::uint32_t>(r.name)) - 1);
-        const bool is_miscounted = !own_front::wanted();      // (by wrc, in UTF-8; not by our own compiler)
         for (std::size_t i = 0; i < strings.size(); ++i) {
             if (strings[i].empty()) continue;
-            cb::Result<std::string> q = quoted(strings[i], mode_, is_miscounted);
+            cb::Result<std::string> q = quoted(strings[i], mode_);
             if (!q.ok()) {
                 if (is_beyond_latin1(q.error())) return Failure(q.shared_error());
                 return raw(r, &How::fallback);
@@ -625,7 +618,7 @@ std::string Rebuilt::line() const {
 
 // ---- the pieces of a statement ---------------------------------------------------------------------------------------------
 
-cb::Result<std::string> quoted(std::string_view text, Text mode, bool counted) {
+cb::Result<std::string> quoted(std::string_view text, Text mode) {
     std::string out;
     for (std::size_t i = 0; i < text.size();) {
         const char32_t c = next_code_point(text, i);
@@ -648,8 +641,6 @@ cb::Result<std::string> quoted(std::string_view text, Text mode, bool counted) {
         } else if (mode != Text::Unicode) {
             if (c > 0xFF) return BeyondLatin1();
             octal(out, c);
-        } else if (counted) {
-            return NoSourceForm("text the compiler cannot take");
         } else {
             text::append_utf8(out, c);
         }
@@ -868,32 +859,6 @@ Compiled compile_own(const stdfs::path& rc, const stdfs::path& res, Text text) {
     return {res, std::move(ran.out)};
 }
 
-Compiled compile_rc(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::path& rc, Text text, bool microsoft) {
-    const bool wide = text != Text::Narrow;   // (the resource compiler and the environment of the class it is for)
-    const stdfs::path res = microsoft ? rc.parent_path() / (rc.stem().string() + ".res") : link_file(rc);
-    if (own_front::wanted()) return compile_own(rc, res, text);
-    const stdfs::path wrc = open_watcom.tool("wrc");
-    if (wrc.empty()) throw ToolError("wrc", 0, "", "OpenWatcom's resource compiler is not set up (settings.json: openwatcom)");
-    std::error_code ignored;
-    stdfs::remove(res, ignored);
-    // -r: only the .res; -zm: the Microsoft layout; -zku8: the source is UTF-8 and becomes UTF-16.
-    // (The preprocessor is left on: without it a comment is a syntax error.)
-    process::ProcessSpec spec;
-    spec.argv = {fs::to_text(wrc), "-q", "-r", wide ? "-bt=nt" : "-bt=windows"};
-    if (microsoft) spec.argv.push_back("-zm");
-    if (text == Text::Unicode) spec.argv.push_back("-zku8");
-    spec.argv.push_back("-fo=" + res.filename().string());
-    spec.argv.push_back(rc.filename().string());
-    spec.cwd = rc.parent_path();
-    spec.env = open_watcom.environment(wide ? toolchain::watcom::Target::Win32 : toolchain::watcom::Target::Win16);
-    spec.timeout = kCompilerTimeout;
-    const process::ProcessResult ran = process::run(spec);
-    Compiled out;
-    out.log = text::from_latin1(ran.out) + text::from_latin1(ran.err);
-    if (ran.exit_code == 0 && !ran.timed_out && stdfs::is_regular_file(res)) out.res = res;
-    return out;
-}
-
 namespace {
 
 // Where the Microsoft-layout reader is: a cursor over the file that says what it found and where it stopped.
@@ -1042,9 +1007,9 @@ std::size_t line_before(std::string_view log, std::string_view marker) {
     return 0;
 }
 
-// The first line that the compiler has something against: wrc says "(<line>): Error!", ours "(<line>) : error", as Microsoft's RC does.
+// The first line that the compiler has something against: it says "(<line>) : error", as Microsoft's RC does.
 std::size_t error_line(std::string_view log) {
-    for (const std::string_view marker : {"): Error!", ") : error", ") : fatal error"})
+    for (const std::string_view marker : {") : error", ") : fatal error"})
         if (const std::size_t line = line_before(log, marker)) return line;
     return 0;
 }
@@ -1113,7 +1078,7 @@ void compare(std::span<const fr::Resource> original, std::span<const fr::Resourc
             for (std::size_t i : indexes) into.extra.push_back(rebuilt[i].key());
 }
 
-Rebuilt rebuild(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::path& path, const stdfs::path& outdir, int rounds) {
+Rebuilt rebuild(const stdfs::path& path, const stdfs::path& outdir, int rounds) {
     const Module module = read_module(path);
     Rebuilt result;
     if (module.resources.empty()) {
@@ -1132,7 +1097,7 @@ Rebuilt rebuild(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::p
         }
         result.rc = rc.rc;
         const bool wide = rc.text != Text::Narrow;
-        const Compiled compiled = compile_rc(open_watcom, rc.rc, rc.text);
+        const Compiled compiled = compile_own(rc.rc, rc.rc.parent_path() / (rc.rc.stem().string() + ".res"), rc.text);
         if (!compiled.res) {
             const std::size_t line = error_line(compiled.log);
             std::set<Key> bad;
@@ -1159,8 +1124,7 @@ Rebuilt rebuild(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::p
         for (const Key& k : result.different)
             if (!verbatim.contains(k)) again.insert(k);
         if (again.empty()) {
-            // (wrc's own layout for Open Watcom's linkers, Microsoft's for CodeBreaker's, which reads no other)
-            result.link_res = (period_link::is_chosen() ? compile_rc(open_watcom, rc.rc, rc.text, false) : compile_own(rc.rc, link_file(rc.rc), rc.text)).res;
+            result.link_res = compile_own(rc.rc, link_file(rc.rc), rc.text).res;
             break;
         }
         verbatim.insert(again.begin(), again.end());
@@ -1206,7 +1170,7 @@ cli::Command command(const Environment& environment) {
                     project = environment.project(*path);
                     where = project->assets() / "resources";
                 }
-                const Rebuilt r = rebuild(environment.open_watcom, *path, where);
+                const Rebuilt r = rebuild(*path, where);
                 if (project)
                     project->record("resources", {where}, "its resources as files and a .rc script: " + r.line());
                 cb::out("{}: {}{}", text::lower(path->filename().string()), r.line(), kEol);

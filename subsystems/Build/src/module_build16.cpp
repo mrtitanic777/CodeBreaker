@@ -1573,7 +1573,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     }
     // the module's resources
     if (!resources::read_module(original).resources.empty()) {
-        b.resources = resources::rebuild(ow, original, folder);
+        b.resources = resources::rebuild(original, folder);
         if (b.resources->link_res) lines.push_back("option resource=" + b.resources->link_res->filename().string());
     }
     std::map<std::string, asm16::Import> imports;

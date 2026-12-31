@@ -84,11 +84,10 @@ cli::Command driver_build(const Surroundings& around) {
 void introduce(Commands& commands, const Surroundings& around) {
     commands.later("flat-thunk", [around] { return flat_thunk(around); });
     commands.later("driver-build", [around] { return driver_build(around); });
-    // a module's resources as .rc and files, compiled with OpenWatcom's wrc and compared; without --out into the module's project folder
+    // a module's resources as .rc and files, compiled and compared; without --out into the module's project folder
     // (Converted/<name>/assets/resources/)
     commands.later("resources", [around] {
         build::resources::Environment environment;
-        environment.open_watcom = open_watcom(around);
         environment.retail = around.retail();
         environment.project = [converted = around.config.converted_root()](const std::filesystem::path& binary) { return store::converted::Store(converted).project(binary); };
         return build::resources::command(environment);
