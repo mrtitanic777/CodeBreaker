@@ -180,8 +180,8 @@
       "exports": [],
       "linked": true,
       "files": 143,
-      "lines": 26369,
-      "publicHeaderLines": 8547,
+      "lines": 26449,
+      "publicHeaderLines": 8552,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1267,10 +1267,10 @@
       "exports": [],
       "linked": true,
       "files": 123,
-      "lines": 45970,
-      "publicHeaderLines": 4082,
+      "lines": 46150,
+      "publicHeaderLines": 4087,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 4981
+      "largestFileLines": 5135
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1711,7 +1711,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 28284,
+      "lines": 28340,
       "publicHeaderLines": 3850,
       "largestFile": "src/backends/c/passes2.cpp",
       "largestFileLines": 2826
@@ -1985,9 +1985,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 48,
-      "lines": 9306,
-      "publicHeaderLines": 1794,
+      "files": 51,
+      "lines": 9653,
+      "publicHeaderLines": 1832,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1058
     },
@@ -2026,10 +2026,10 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 31669,
+      "lines": 31695,
       "publicHeaderLines": 5073,
       "largestFile": "src/gate16/isolated16.cpp",
-      "largestFileLines": 1790
+      "largestFileLines": 1800
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -2439,7 +2439,7 @@
   ],
   "totals": {
     "components": 65,
-    "lines": 1668633,
+    "lines": 1669322,
     "exports": 114
   }
 }
