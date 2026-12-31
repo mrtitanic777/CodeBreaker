@@ -57,6 +57,10 @@ void __cdecl _sys_shrink_heap(void);
 
 /* ---- threads: a system with one thread has a few lines here */
 
+#ifndef _LIB_16
+#define _SYS_HAS_THREADS
+#endif
+
 /* The data of the thread that calls (library.h); that of the first one before _sys_begin, and when there is no memory. */
 struct thread;
 struct thread *__cdecl _sys_thread(void);
@@ -175,6 +179,15 @@ struct sys_zone {
 };
 /* 0: the system does not know. */
 int __cdecl _sys_zone(struct sys_zone *zone);
+
+/* ---- floating point: asked for only by a program that computes with it */
+
+/* Makes the coprocessor ready, or what the system has in its place. Not 0: there is neither. */
+int __cdecl _sys_prepare_floating(void);
+/* As a program begins: numbers are rounded to the nearest, and no error stops the program. */
+void __cdecl _sys_reset_floating(void);
+/* The program computes no more. */
+void __cdecl _sys_end_floating(void);
 
 /* ---- what interrupts a program */
 

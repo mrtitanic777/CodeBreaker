@@ -5,12 +5,24 @@
 #include <stdio.h>
 #include "../library.h"
 
-#define OWN_BUFFER _IOMYBUF             /* from _sys_allocate */
-#define GIVEN_BUFFER 0x0100             /* the program's */
-#define HAS_BUFFER (OWN_BUFFER | GIVEN_BUFFER)
-#define COMMITS 0x4000                  /* a flush goes to the disk */
+#define OWN_BUFFER _IOMYBUF             /* from _sys_allocate, not the program's */
+#define COMMITS 0x4000                  /* of _lib_mode alone: a flush goes to the disk */
 #define IN_USE (_IOREAD | _IOWRT | _IORW)
 #define BUFFER_SIZE 4096
+
+/* What there is of a stream beside what a program sees of it: in 16 bits a FILE has room for nothing more. */
+struct beside {
+    int size;                           /* of the buffer */
+    char *temporary;                    /* the name of a file that goes when it is closed */
+    char one;                           /* the buffer of a stream without one */
+    char commits;
+#ifdef _SYS_HAS_THREADS
+    struct thread *thread;              /* who holds it */
+    int times;
+    long lock;
+#endif
+};
+struct beside *__cdecl _lib_beside(FILE *stream);
 
 /* A stream is one thread's from _lib_hold to _lib_let_go; the same thread may hold it again. */
 void __cdecl _lib_hold(FILE *stream);

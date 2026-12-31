@@ -38,7 +38,7 @@ long __cdecl _lib_tell(FILE *stream) {
     if (f == 0) return -1;
     if (stream->_cnt < 0) stream->_cnt = 0;
     place = _lseek(stream->_file, 0, 1);
-    if (place < 0 || !(stream->_flag & (HAS_BUFFER | _IONBF))) return place;
+    if (place < 0 || (stream->_base == 0 && !(stream->_flag & _IONBF))) return place;
     before = stream->_ptr - stream->_base;
     if (stream->_flag & _IOWRT) {
         if (stream->_flag & _IONBF) return place;
