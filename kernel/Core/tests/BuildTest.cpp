@@ -145,6 +145,28 @@ void TestOwnCompiler() {
     }
 }
 
+// A source and its header from memory: the same program as from the disk, and only the object is written
+void TestOwnCompilerFromMemory() {
+    const std::string source = "#include \"t.h\"\nint add(int a, int b) { return a + b + MORE; }\n", header = "#define MORE 1\n";
+    const CbToolFile given[] = {{"t.c", source.data(), source.size()}, {"T.H", header.data(), header.size()}};
+    const std::vector<const char*> arguments = {"/c", "/nologo", "/Zl", "/Fot.obj", "t.c"};
+    const Folder memory("memory"), disk("disk");
+    const Said said = Run(memory, arguments, [&](CbToolRun& run) {
+        run.files = given;
+        run.fileCount = 2;
+        return BdCompileSource(CB_COMPILER_OWN_32, &run);
+    });
+    EXPECT(said.status == CB_STATUS_SUCCESS && said.exitCode == 0 && !std::filesystem::exists(memory.path / "t.c"));
+    disk.Write("t.c", source);
+    disk.Write("t.h", header);
+    EXPECT(Run(disk, arguments, [](CbToolRun& run) { return BdCompileSource(CB_COMPILER_OWN_32, &run); }).exitCode == 0);
+    const auto linked = [](const Folder& folder) {
+        const Said link = Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=_add", "file", "t.obj", "name", "t.bin"}, [](CbToolRun& run) { return BdLinkProgram(&run); });
+        return link.exitCode == 0 ? folder.Read("t.bin") : std::string();
+    };
+    EXPECT(!linked(memory).empty() && linked(memory) == linked(disk));
+}
+
 // ... and its linker and librarian: a library, a program that uses it, and the exit code of LINK when an object is not there
 void TestOwnLinkerAndLibrarian() {
     const Folder folder("own-link");
@@ -298,6 +320,7 @@ int RunBuildTests() {
         EXPECT(std::string(info.ownLinker).size() == 64 && std::string(info.ownAssembler).size() == 64 && std::string(info.ownLinker) != info.ownCompiler);
         TestCompileAndLink();
         TestOwnCompiler();
+        TestOwnCompilerFromMemory();
         TestOwnLinkerAndLibrarian();
         TestOwnResourceCompiler();
         TestAssemblerForFiles();
