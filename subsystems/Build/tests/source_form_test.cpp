@@ -129,6 +129,31 @@ CB_TEST("build.source_form.free_renames", [] {
     CB_CHECK(used.contains("s_0010") && used.contains("lpMem") && used.contains("q") && used.contains("_lclose"));
 });
 
+// SYSDM's 7:2C3A: once a variable was declared HWND, the name hwnd counted as taken.
+CB_TEST("build.source_form.a_typed_variable_is_named_too", [] {
+    fs::ScopedTempDir dir("cb-source-form");
+    const std::filesystem::path b = dir.path();
+    fs::write_text(b / "m.h", "int sub_7_2C3A(int a1);\n");
+    std::map<std::filesystem::path, build::functions::MadeObject> made;
+    made[b / "s07/f0000.obj"] = {"wcc", {"-zq"}, "f0000.c", "#include \"m.h\"\n\nint sub_7_2C3A(a1)\nint a1;\n{\n  int iVar1;\n  iVar1 = GetDC(a1);\n  return iVar1;\n}\n", b / "s07"};
+    sf::Input in;
+    in.build_folder = b;
+    in.module = "sysdm.cpl";
+    in.link_lines = {"format windows dll", "name m.dll", "file s07/f0000.obj"};
+    in.made = [&](const std::filesystem::path& p) -> std::optional<build::functions::MadeObject> {
+        const auto it = made.find(p.lexically_normal());
+        return it == made.end() ? std::nullopt : std::optional<build::functions::MadeObject>(it->second);
+    };
+    in.stem_function = {{"s07/f0000", "sub_7_2C3A"}};
+    in.local_types = {{"sub_7_2C3A", {{"a1", "HWND"}, {"iVar1", "HDC"}}}};
+    in.locals = {{"sub_7_2C3A", {{"a1", "hwnd"}, {"iVar1", "hdc"}}}};
+    const sf::SourceForm f = sf::write(in);
+    const std::string c = fs::read_text(f.folder / "s07/sub_7_2C3A.c");
+    CB_CHECK(c.find("HWND hwnd;") != std::string::npos);
+    CB_CHECK(c.find("HDC hdc;") != std::string::npos);
+    CB_CHECK(c.find("hdc = GetDC(hwnd);") != std::string::npos);
+});
+
 CB_TEST("build.source_form.written_folder", [] {
     fs::ScopedTempDir dir("cb-source-form");
     const std::filesystem::path b = dir.path();
