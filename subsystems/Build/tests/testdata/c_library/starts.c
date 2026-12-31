@@ -170,8 +170,9 @@ int main(int count, char **words, char **variables) {
     gave("system", system("child \"of system\""));
 
     /* a program that another takes the place of */
-    gave("exec in a child", _spawnl(_P_WAIT, "program", "program", "exec", (char *)0) != 0);
+    i = _spawnl(_P_WAIT, "program", "program", "exec", (char *)0) != 0;
     wait_for("ended");
+    gave("exec in a child", i);
     gave("_execl of nothing", _execl("nothing", "nothing", (char *)0));
     gave("_execvp of nothing", _execvp("nothing", v));
 #ifndef _WIN32                          /* (nobody would wait for what this one writes) */

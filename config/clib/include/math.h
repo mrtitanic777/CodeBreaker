@@ -100,6 +100,22 @@ long double __cdecl _hypotl(long double x, long double y);
 long double __cdecl _cabsl(struct _complexl number);
 #endif
 
+/* The Bessel functions of the first kind and of the second, of the orders 0, 1 and n. */
+double _LIB_CALL _j0(double x);
+double _LIB_CALL _j1(double x);
+double _LIB_CALL _jn(int n, double x);
+double _LIB_CALL _y0(double x);
+double _LIB_CALL _y1(double x);
+double _LIB_CALL _yn(int n, double x);
+#ifdef _LIB_16
+long double __cdecl _j0l(long double x);
+long double __cdecl _j1l(long double x);
+long double __cdecl _jnl(int n, long double x);
+long double __cdecl _y0l(long double x);
+long double __cdecl _y1l(long double x);
+long double __cdecl _ynl(int n, long double x);
+#endif
+
 /* What went wrong in one of these functions. A program may have a function _matherr of its own: it is told, may change the result
    that the function gives, and errno is set only if it returns 0. */
 struct _exception {
@@ -135,6 +151,12 @@ int __cdecl _matherrl(struct _exceptionl *what);
 #define complex _complex
 double _LIB_CALL hypot(double x, double y);
 double _LIB_CALL cabs(struct _complex number);
+double _LIB_CALL j0(double x);
+double _LIB_CALL j1(double x);
+double _LIB_CALL jn(int n, double x);
+double _LIB_CALL y0(double x);
+double _LIB_CALL y1(double x);
+double _LIB_CALL yn(int n, double x);
 #ifdef _LIB_16
 #define complexl _complexl
 long double __cdecl hypotl(long double x, long double y);
@@ -143,6 +165,12 @@ int __cdecl fmsbintoieee(float *from, float *to);
 int __cdecl dieeetomsbin(double *from, double *to);
 int __cdecl dmsbintoieee(double *from, double *to);
 long double __cdecl cabsl(struct _complexl number);
+long double __cdecl j0l(long double x);
+long double __cdecl j1l(long double x);
+long double __cdecl jnl(int n, long double x);
+long double __cdecl y0l(long double x);
+long double __cdecl y1l(long double x);
+long double __cdecl ynl(int n, long double x);
 #endif
 #endif
 

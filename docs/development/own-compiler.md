@@ -297,7 +297,9 @@ A program that `_spawn...` or `_exec...` starts has the console, the open files 
 
 `_heapset` only looks whether the heap is good, since Windows keeps notes of its own in what is free; `_heapadd` always gives -1; `_getdllprocaddr` takes a name only with the number -1, as with 2.0.
 
-Not there: the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
+The Bessel functions (`_j0`, `_y0` and their kin) are right to 13 units of the last place up to the order 100, where they cross 0 in units of their usual size; Microsoft's are up to 69 off, and `_jn` is sometimes no number there: for a negative order, and where the result is nearly 0.
+
+Not there: functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
 `operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
 
 In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:

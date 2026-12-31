@@ -99,6 +99,15 @@ union bits {
 #define _lib_x_third_side _lib_x_third_side_long
 #define _hypot _hypotl
 #define _cabs _cabsl
+#define _j0 _j0l
+#define _j1 _j1l
+#define _jn _jnl
+#define _y0 _y0l
+#define _y1 _y1l
+#define _yn _ynl
+#define _lib_bessel _lib_bessel_long
+#define _lib_first_kind _lib_first_kind_long
+#define _lib_second_kind _lib_second_kind_long
 #define _complex _complexl
 #define _lib_exp _lib_exp_long
 #define _lib_pow _lib_pow_long

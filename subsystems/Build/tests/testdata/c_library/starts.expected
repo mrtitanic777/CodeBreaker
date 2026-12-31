@@ -50,7 +50,7 @@ a mode that is none: -1, errno 22
   child program.exe, 4 words: [/c] [child] [of system]; OWN_P=of the parent
 system: 44, errno 0
 before _execl: 0, errno 0
-exec in a child: 0, errno 0
   child program, 4 words: [child] [by] [_exec]; OWN_P=of the parent
+exec in a child: 0, errno 0
 _execl of nothing: -1, errno 2
 _execvp of nothing: -1, errno 2

@@ -76,6 +76,7 @@ CB_TEST("c_library16.programs_do_as_with_microsofts", [] {
     does_as_microsofts("numbers", {}, {19, 41, 99});      // atoi and all blanks, -0, rounding of the exact number
     does_as_microsofts("low_files", {}, {1, 343});        // ways to open and _setmode that do not exist are errors
     does_as_microsofts("more", {}, {23, 26, 36, 37, 38, 39, 42});   // 17 digits of a double; the letters _mktemp tries, and a seventh X
+    does_as_microsofts("bessel", {}, {});                // (recorded from ours where Microsoft's is not right: compared with exact arithmetic)
     does_as_microsofts("streams", {"/AL"}, {46, 48, 52, 53});   // a buffer of 1, _fcloseall's number, stderr after it
 });
 
@@ -115,7 +116,10 @@ CB_TEST("c_library16.the_keyboard_and_the_screen", [] {
 });
 
 CB_TEST("c_library16.a_long_double_has_80_bits", [] {
-    for (const char* const model : {"/AS", "/AL"}) CB_CHECK_EQ(made_and_run("long_double_16", {model, "/F", "4000"}).out, expected("long_double_16"));
+    for (const char* const model : {"/AS", "/AL"}) {
+        CB_CHECK_EQ(made_and_run("long_double_16", {model, "/F", "4000"}).out, expected("long_double_16"));
+        CB_CHECK_EQ(made_and_run("bessel_long_16", {model}).out, expected("bessel_long_16"));
+    }
 });
 
 CB_TEST("c_library16.programs_for_windows", [] {
