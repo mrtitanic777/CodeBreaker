@@ -222,7 +222,7 @@ CB_TEST("front_librarian.the_commands_of_16_bits", [] {
     CB_CHECK_EQ(f.lib({"@new.rsp"}), std::string());
     CB_CHECK_EQ(f.lib({"big.lib", "/PAGESIZE:512", "new.lib", ";"}), std::string());
     CB_CHECK_EQ(f.read("big.lib").substr(0, 3), std::string("\xF0\xFD\x01"));
-    CB_CHECK_EQ(f.link({"/NOE c,c.exe,nul,big.lib;"}, 2).find("unresolved"), std::string::npos);      // (that a start is missing is all)
+    CB_CHECK_EQ(f.link({"/NOE c,c.exe,nul,big.lib;"}).find("unresolved"), std::string::npos);      // (no start: a warning)
 });
 
 CB_TEST("front_librarian.a_dictionary_of_many_names", [] {
@@ -235,7 +235,7 @@ CB_TEST("front_librarian.a_dictionary_of_many_names", [] {
     }
     f.objects({all, user + "; }\n"});
     CB_CHECK_EQ(f.lib({"t.lib a;"}), std::string());
-    CB_CHECK_EQ(f.link({"b,b.exe,nul,t.lib;"}, 2).find("unresolved"), std::string::npos);
+    CB_CHECK_EQ(f.link({"b,b.exe,nul,t.lib;"}).find("unresolved"), std::string::npos);
 });
 
 // A DOS program stays one when a library has an exported function that nothing uses.
@@ -243,7 +243,6 @@ CB_TEST("front_librarian.an_export_that_is_not_used_makes_no_program_for_windows
     const Folder f("exported", Bits::Sixteen);
     f.objects({"int _export one(void) { return 1; }\n", "int two(void) { return 2; }\n", "int two(void);\nint start(void) { return two(); }\n"});
     CB_CHECK_EQ(f.lib({"t.lib a b;"}), std::string());
-    const std::string said = f.link({"c,c.exe,c.map,t.lib;"}, 2);
-    CB_CHECK(said.ends_with("LINK : fatal error L4038: program has no starting address\n") && said.find("unresolved") == std::string::npos);
+    CB_CHECK_EQ(f.link({"c,c.exe,c.map,t.lib;"}), "LINK : warning L4021: no stack segment\nLINK : warning L4038: program has no starting address\n");
     CB_CHECK(f.read("c.map").find("Windows") == std::string::npos);
 });

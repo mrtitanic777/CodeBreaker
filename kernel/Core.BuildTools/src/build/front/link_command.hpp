@@ -27,6 +27,8 @@ struct LinkPlan {
     std::vector<std::string> said;          // errors: nothing is linked
     std::vector<std::string> warnings;
     bool is_one_segment = false;            // a .com file: nothing in it may name a segment
+    bool is_for_windows = false;            // (of 16 bits)
+    bool has_stack_size = false;            // it was told how large the stack is (of 16 bits)
     bool is_packed = false;                 // /EXEPACK (exe_packing.hpp)
     bool has_debug_information = false;     // the linker puts it in; it is to be packed (code_view_packing.hpp)
     std::vector<std::pair<std::string, std::vector<std::uint8_t>>> files;       // more objects the directives name: in memory

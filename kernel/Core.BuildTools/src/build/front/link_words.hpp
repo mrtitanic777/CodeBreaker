@@ -9,6 +9,10 @@ struct LinkFiles {
     std::string library;        // for those who import from it
     std::string exports;        // the .exp file that was used
     std::string order;          // the file of /ORDER
+    // Of 16 bits:
+    bool is_one_segment = false;    // a .com file
+    bool is_for_windows = false;
+    bool has_stack_size = false;    // LINK was told how large the stack is
 };
 
 // `said`: the linker's own text.

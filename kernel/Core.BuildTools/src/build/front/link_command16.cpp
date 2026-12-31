@@ -160,6 +160,8 @@ public:
         const bool is_tiny = is_tiny_ || (command_.target.model == Model::Tiny && !is_windows);
         name_program(is_tiny);
         out_.is_one_segment = is_tiny;
+        out_.is_for_windows = is_windows;
+        out_.has_stack_size = stack_ != 0;
         if (is_windows && std::exchange(out_.is_packed, false)) warning(4056, "/EXEPACK valid only for real-mode MS-DOS programs; ignored");
 
         std::vector<std::string> d;

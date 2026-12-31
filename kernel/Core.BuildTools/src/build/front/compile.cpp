@@ -62,7 +62,7 @@ private:
         for (const std::string& s : plan.said) failed(s);
         if (result_.exit_code != 0) return;
         const auto [exit_code, said] = host_.link(plan.directives, plan.files);
-        const std::string words = in_words_of_link(said, {.program = plan.program, .library = plan.import_library, .exports = plan.used_exports, .order = plan.order_file}, command_.target.is_16());
+        const std::string words = in_words_of_link(said, {.program = plan.program, .library = plan.import_library, .exports = plan.used_exports, .order = plan.order_file, .is_one_segment = plan.is_one_segment, .is_for_windows = plan.is_for_windows, .has_stack_size = plan.has_stack_size}, command_.target.is_16());
         // (LINK makes nothing without a library that an object asks for)
         const bool has_failed = exit_code != 0 || words.starts_with("LINK : error LNK1104") || words.find("LINK : fatal error L4") != std::string::npos;
         if (has_failed) result_.exit_code = 2;
