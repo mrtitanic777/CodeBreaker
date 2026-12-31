@@ -65,7 +65,7 @@ struct StructDef { std::string name; int size; std::vector<FieldDef> fields; };
 struct GlobalDef { uint64_t va; std::string spec, name, space; };
 // A call through a pointer (a driver's dispatch table, a callback): what it is passed, as the
 // code pushed it -- the callee is not known, so the analysis cannot tell what it takes.
-struct CallSite { uint64_t site; uint64_t func; int pop; std::string model; };
+struct CallSite { uint64_t site; uint64_t func; int pop; std::string model; uint64_t callee = 0; };   // (callee: 0 when the line does not name it)
 // A switch jump through a table, and the places its table sends to (`J <site> <t>,<t>,...`):
 // the describer reads the table as the code bounds it; the analysis would take the range it can
 // prove for the index, which can be wrong (USER 1:03A5: odd offsets of an even index, garbage
@@ -2684,7 +2684,9 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
       if (!m.hasModel(c.model)) continue;
       FuncProto* p = new FuncProto();
       p->setInternal(m.getModel(c.model), m.types->getTypeVoid());
-      if (c.model.compare(0, 7, "__int16") == 0) {   // (an interrupt: its registers are found as any other's, only what it leaves alone is said)
+      // (an interrupt: its registers are found as any other's, only what it leaves alone is said -- and a far call whose arguments nobody could count, -1:
+      // the analysis finds them, past a return address of four bytes)
+      if (c.model.compare(0, 7, "__int16") == 0 || c.pop < 0) {
         t.first->getOverride().insertProtoOverride(Address(code, (uintb)c.site), p);
         continue;
       }
@@ -2700,9 +2702,17 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
         pieces.intypes.push_back(m.types->getBase(word, TYPE_INT));
         pieces.innames.push_back("p" + std::to_string(k + 1));
       }
+      bool result_known = false;   // (what the function called returns, where that is told: the line speaks of its arguments alone)
+      if (c.callee != 0) {
+        const Funcdata* callee = m.symboltab->getGlobalScope()->queryFunction(Address(code, (uintb)c.callee));
+        if (callee != nullptr && callee->getFuncProto().isOutputLocked()) {
+          pieces.outtype = callee->getFuncProto().getOutputType();
+          result_known = true;
+        }
+      }
       p->setPieces(pieces);
       p->setInputLock(true);
-      p->setOutputLock(false);
+      p->setOutputLock(result_known);
       // (the callee removes them -- or, a C function's, its caller does: only the return address)
       p->setExtraPop((c.model.find("cdecl") != std::string::npos ? 0 : c.pop) +
                      (d.x86_32 ? 4 : c.model.find("far") != std::string::npos ? 4 : 2));
@@ -2935,7 +2945,7 @@ std::shared_ptr<const Program> read(std::istream& in, const std::string& name, c
         (f[0] == "I" ? d.imports : f[0] == "X" ? d.externs : d.funcs).push_back(x);
       } else if (f.size() >= 5 && f[0] == "O") {
         d.calls.push_back({strtoull(f[1].c_str(), nullptr, 16), strtoull(f[2].c_str(), nullptr, 16),
-                           atoi(f[3].c_str()), f[4]});
+                           atoi(f[3].c_str()), f[4], f.size() > 5 ? strtoull(f[5].c_str(), nullptr, 16) : 0});
       } else if (f.size() >= 3 && f[0] == "J") {
         JumpOverride j{strtoull(f[1].c_str(), nullptr, 16), {}};
         std::stringstream ts(f[2]);

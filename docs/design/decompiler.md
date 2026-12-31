@@ -57,7 +57,7 @@ Text, one fact to a line, tab separated.
 | `bytes` | Where the file's bytes sit in memory |
 | `F` | A function's start, name and how it returns |
 | `X`, `I` | Every import |
-| `O` | A call's convention |
+| `O` | A call's convention, and how many bytes it passes (-1: nobody could count them); a direct call that passes none names the function too, whose result stays known |
 | `J` | The exact targets of a switch table |
 | `R` | A return that is a jump |
 

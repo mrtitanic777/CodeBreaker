@@ -1036,6 +1036,62 @@ CB_TEST("decompile.describe.a_segment_pushed_and_never_popped_is_an_argument", [
     CB_CHECK(line(true).find("\t4\t__stdcall16far") != string::npos);
 });
 
+// A call behind a switch's table is described like one before it (OLE2DISP's 4:0F74), and a far call nothing is pushed for says that it is far: taken for a
+// near one, it was handed the segment of its own return address (NETOS's 1:1CA8).
+CB_TEST("decompile.describe.a_far_call_through_a_pointer_always_says_so", [] {
+    const auto line = [](const Bytes& code) {
+        dsc::NeDescription d;
+        d.segment_bytes[1] = code;
+        d.names[dsc::address(1, 0)] = "f";
+        d.where_map[dsc::address(1, 0)] = {1, 0};
+        const std::vector<string> lines = dsc::call_overrides(d);
+        return lines.size() == 1 ? lines.front() : string();
+    };
+    CB_CHECK(line({0x55, 0x8B, 0xEC, 0x8B, 0x5E, 0x06, 0x2E, 0xFF, 0xA7, 0x0B, 0x00,               // push bp / mov bp, sp / mov bx, [bp+6] / jmp cs:[bx+0Bh]
+                   0x0F, 0x00, 0x0F, 0x00, 0x6A, 0x01, 0xFF, 0x5E, 0x08, 0xC9, 0xC3})              // (two places, 0Fh) / push 1 / call far [bp+8] / leave / ret
+                 .find("\t2\t__stdcall16far") != string::npos);
+    CB_CHECK(line({0x55, 0x8B, 0xEC, 0xFF, 0x5E, 0x08, 0xC9, 0xC3}).find("\t0\t__cdecl16far") != string::npos);
+    CB_CHECK(line({0x55, 0x8B, 0xEC, 0xFF, 0x5E, 0x08, 0x83, 0xC4, 0x04, 0xC9, 0xC3}).find("\t-1\t__cdecl16far") != string::npos);   // (add sp, 4: pushed out of sight)
+    CB_CHECK(line({0x55, 0x8B, 0xEC, 0xFF, 0x56, 0x08, 0xC9, 0xC3}).empty());                      // (a near one)
+});
+
+// Nothing is on the stack where NETDI's 10:0034 calls a driver, whose service number goes in AX: the call before it, whose arguments nobody can count, took
+// none either, and the driver's was handed the function's first variable.
+CB_TEST("decompile.describe.a_call_with_nothing_on_the_stack_has_no_arguments", [] {
+    dsc::NeDescription d;
+    d.segment_bytes[1] = Bytes{0xC8, 0x08, 0x00, 0x00, 0xC7, 0x46, 0xF8, 0x3B, 0x00, 0x0E, 0xE8, 0x13, 0x00,   // enter 8, 0 / mov [bp-8], 3Bh / push cs / call 20h
+                               0x89, 0x46, 0xFA, 0x89, 0x56, 0xFC, 0x8B, 0x46, 0xF8, 0xFF, 0x5E, 0xFA,         // mov [bp-6], ax / mov [bp-4], dx / mov ax, [bp-8] / call far [bp-6]
+                               0xC9, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90, 0xFF, 0xE3};                          // leave / ret; 20h: jmp bx
+    d.names[dsc::address(1, 0)] = "f";
+    d.where_map[dsc::address(1, 0)] = {1, 0};
+    bool found = false;
+    for (const string& line : dsc::call_overrides(d)) found |= line.find("\t0\t__cdecl16far") != string::npos;
+    CB_CHECK(found);
+});
+
+// Nor has the direct call before it, when what it calls is a C function: the caller's lowest local is no argument.
+CB_TEST("decompile.describe.a_c_function_called_with_nothing_on_the_stack_has_no_arguments", [] {
+    dsc::NeDescription d;
+    Bytes code{0xC8, 0x08, 0x00, 0x00, 0xC7, 0x46, 0xF8, 0x3B, 0x00, 0x0E, 0xE8, 0x13, 0x00,   // enter 8, 0 / mov [bp-8], 3Bh / push cs / call 20h
+               0x8B, 0x46, 0xF8, 0xC9, 0xC3};                                                  // mov ax, [bp-8] / leave / ret
+    code.resize(0x20, 0x90);
+    code.insert(code.end(), {0x55, 0x8B, 0xEC, 0x33, 0xC0, 0xC9, 0xCB});                       // 20h: push bp / mov bp, sp / xor ax, ax / leave / retf
+    d.images[1] = d.segment_bytes[1] = code;
+    d.names[dsc::address(1, 0)] = "f";
+    d.where_map[dsc::address(1, 0)] = {1, 0};
+    const std::vector<string> lines = dsc::call_overrides(d);
+    CB_CHECK_EQ(lines.size(), std::size_t{1});
+    CB_CHECK(!lines.empty() && lines.front().find("\t0\t__cdecl16far") != string::npos);
+    // One that keeps AX in its frame has its argument there, not on the stack (WINFILE's 21:0000): nothing is said of it.
+    code.resize(0x20);
+    code.insert(code.end(), {0x55, 0x8B, 0xEC, 0x50, 0x8B, 0x46, 0xFE, 0xC9, 0xCB});           // 20h: push bp / mov bp, sp / push ax / mov ax, [bp-2] / leave / retf
+    d = dsc::NeDescription{};
+    d.images[1] = d.segment_bytes[1] = code;
+    d.names[dsc::address(1, 0)] = "f";
+    d.where_map[dsc::address(1, 0)] = {1, 0};
+    CB_CHECK(dsc::call_overrides(d).empty());
+});
+
 // DS saved at the start and pushed again once it is set is the first argument (UMDM16's 1:003E: seven words for ThunkConnect16's stub, and it was given six).
 CB_TEST("decompile.describe.a_segment_pushed_again_after_it_is_saved_is_an_argument", [] {
     dsc::NeDescription d;
@@ -1109,8 +1165,8 @@ CB_TEST("decompile.describe.arguments_pushed_before_the_calls_that_find_the_poin
         return string();
     };
     CB_CHECK(line(true, 4).find("\t4\t__cdecl16far") != string::npos);
-    CB_CHECK_EQ(line(false, 6), "");   // (the called function's word is among the six)
-    CB_CHECK_EQ(line(true, 8), "");    // (more than was pushed)
+    CB_CHECK(line(false, 6).find("\t-1\t__cdecl16far") != string::npos);   // (the called function's word is among the six)
+    CB_CHECK(line(true, 8).find("\t-1\t__cdecl16far") != string::npos);   // (more than was pushed)
 });
 
 // Which DOS services leave DS and ES alone, where the number is seen: SETUPX's 22:36EC sets the disk transfer address (1Ah) and reads ES after.

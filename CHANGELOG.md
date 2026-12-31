@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A call through a pointer no longer passes the program's own code segment, in 16-bit C** (2026-12-31). What each call passes is read from the original's instructions, but only up to
+  a function's first `switch`: its table of places is not code, and the reading stopped there. The calls behind it were guessed, and a far one got the segment of its own return address
+  as its first argument. The reading goes on past the table now, and a far call says that it is far even where nothing is pushed for it. OLE2DISP, DSKMAINT, USER, UNIMDM, NETOS and
+  NetMeeting's MNMSHCO_ had functions with that fault in use.
 - **An Xbox 360 game is compiled when `--out` is a relative folder too** (2026-12-31). `convert GAME --out game\pac` wrote the source, then looked for its Build- script inside the folder
   itself and reported a failed compile.
 

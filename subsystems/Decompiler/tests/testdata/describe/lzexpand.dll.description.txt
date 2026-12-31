@@ -96,6 +96,10 @@ O	684b013f	684b0124	4	__cdecl16far
 O	684b01cd	684b01b6	4	__cdecl16far
 O	684b02be	684b02a8	6	__cdecl16far
 O	684b02db	684b02a8	6	__cdecl16far
+O	68530136	685300d8	0	__cdecl16far
+O	6853014c	685300d8	0	__cdecl16far
+O	6853025c	68530253	0	__cdecl16far
+O	685302ae	685302a0	0	__cdecl16far
 U	684b01b6	sub_10_01B6
 X	e0000000	KERNEL_15	6	__stdcall16far
 X	e0000010	KERNEL_17	2	__stdcall16far
