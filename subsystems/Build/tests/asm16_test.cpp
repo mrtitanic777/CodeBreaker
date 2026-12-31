@@ -806,6 +806,19 @@ CB_TEST("build.module.a_call_that_passes_a_register_c_cannot_name_is_found", [] 
     CB_CHECK(internal::registers_c_cannot_carry(p, {{1, p.segments().at(0)}}, {{{1, 0}, "caller"}, {{1, 8}, "callee"}}, {}, texts).empty());
 });
 
+CB_TEST("build.module.a_long_returned_behind_a_switch_table_is_found", [] {
+    // 401: cmp bx, 0 / ja 40Fh / shl bx, 1 / jmp cs:[bx+40Dh]   40D: the table, 0F 04 -- no instruction   40F: mov ax, [bp-4] / mov dx, [bp-2] / leave / ret
+    Bytes code(0x401, 0x90);
+    for (const int b : {0x83, 0xFB, 0x00, 0x77, 0x09, 0xD1, 0xE3, 0x2E, 0xFF, 0xA7, 0x0D, 0x04, 0x0F, 0x04, 0x8B, 0x46, 0xFC, 0x8B, 0x56, 0xFE, 0xC9, 0xC3}) code.push_back(static_cast<std::uint8_t>(b));
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    namespace internal = cb::build::module::internal;
+    const internal::Segments segments{{1, m.segments().at(0)}};
+    const internal::Places at{{{1, 0x401}, "applet"}};
+    const auto found = internal::registers_c_cannot_carry(m, segments, at, {}, {{"applet", "int2 applet()\n{\n  return 1;\n}"}});
+    CB_CHECK(found.contains("applet") && has(found.at("applet"), "it returns DX:AX"));
+    CB_CHECK(internal::registers_c_cannot_carry(m, segments, at, {}, {{"applet", "int4 applet()\n{\n  return 1;\n}"}}).empty());
+});
+
 CB_TEST("build.asm16.a_jump_from_bytes_kept_into_the_middle_of_c_is_told", [] {
     // 0: ret / 1: call 5 / ret / 5: push ax / push dx / jmp 0Ch / 9: (rebuilt from C) call far .. / 0Ch: pop cx / ret -- WINOA386's 2:4670 and 2:4687
     const auto run = [](std::uint8_t jump) {

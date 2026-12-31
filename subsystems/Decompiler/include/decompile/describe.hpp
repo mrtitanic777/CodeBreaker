@@ -258,6 +258,12 @@ private:
 
 // The instructions of `code` from address `at`, to the end (what Capstone decodes before the first byte it cannot).
 std::vector<Insn> decode16(ByteView code, std::int64_t at, bool detail, std::size_t count = 0);
+// A function's instructions, from `from` to `end`, with the tables its switches jump through left out. A table (`jmp word ptr cs:[bx + 0B54h]`) is stepped
+// over, up to the first place it sends to; past other bytes that decode to nothing, the reading goes on at the next place a jump of the function lands.
+// Read in a line, MODEM.CPL's CPLAPPLET ended in its table: the `mov dx, [bp-2]` before its return was never seen, its C returned a word of the long,
+// and the Control Panel showed no Modems.
+std::vector<Insn> function_code(const Code16& code, std::int64_t from, std::int64_t end, bool detail, std::set<std::int64_t>* cases = nullptr);   // (`cases`: the places its tables send to are added)
+std::vector<Insn> function_code(ByteView code, std::int64_t from, std::int64_t end, bool detail);
 // Capstone's name of a register id ("" when it has none).
 std::string register_name16(std::uint32_t reg);
 

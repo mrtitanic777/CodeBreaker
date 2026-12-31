@@ -386,6 +386,32 @@ CB_TEST("decompile.describe.what_a_function_returns", [] {
     CB_CHECK_EQ(passes[0].offset, 0x13);
 });
 
+CB_TEST("decompile.describe.numbers_behind_a_return_lead_nowhere", [] {
+    // ret / numbers: 74 03 (read as jz 6), ff ff (no instruction), 90, fa (read as cli)
+    const cb::Bytes numbers = {0xC3, 0x74, 0x03, 0xFF, 0xFF, 0x90, 0xFA};
+    for (const dsc::Insn& i : dsc::function_code(cb::ByteView(numbers), 0, 7, true)) CB_CHECK(i.mn != "cli");
+    // jz 6 / ret / ff ff / 90 / (6) cli: the same jump, where the function comes to it
+    const cb::Bytes code = {0x74, 0x04, 0xC3, 0xFF, 0xFF, 0x90, 0xFA};
+    const auto read = dsc::function_code(cb::ByteView(code), 0, 7, true);
+    CB_CHECK_EQ(read.back().mn, string("cli"));
+});
+
+CB_TEST("decompile.describe.a_function_is_read_past_its_switch_table", [] {
+    // 401: cmp bx, 0 / ja 40Fh / shl bx, 1 / jmp cs:[bx+40Dh]   40D: the table, 0F 04 -- no instruction   40F: mov ax, [bp-4] / mov dx, [bp-2] / leave / ret
+    cb::Bytes code(0x401, 0x90);
+    for (const int b : {0x83, 0xFB, 0x00, 0x77, 0x09, 0xD1, 0xE3, 0x2E, 0xFF, 0xA7, 0x0D, 0x04, 0x0F, 0x04, 0x8B, 0x46, 0xFC, 0x8B, 0x56, 0xFE, 0xC9, 0xC3}) code.push_back(static_cast<std::uint8_t>(b));
+    const auto end = static_cast<std::int64_t>(code.size());
+    for (const bool kept : {false, true}) {
+        const dsc::Code16 segment(code);
+        const std::vector<dsc::Insn> ins = kept ? dsc::function_code(segment, 0x401, end, true) : dsc::function_code(ByteView(code), 0x401, end, true);
+        CB_CHECK_EQ(ins.size(), 8u);
+        CB_CHECK_EQ(ins[4].address, 0x40F);
+        CB_CHECK_EQ(ins.back().mn, std::string("ret"));
+    }
+    CB_CHECK_EQ(dsc::result_bytes(dsc::Code16(code), 0x401, end), 4);   // (a long: MODEM.CPL's CPLAPPLET, taken for a word, lost its icon)
+    CB_CHECK(dsc::function_code(ByteView(code), end + 5, end + 9, true).empty());
+});
+
 CB_TEST("decompile.describe.the_small_readers", [] {
     // mov ax, 0x1234 / push ax / ret: a jump through the address pushed
     const std::vector<dsc::Insn> jump = dsc::decode16(Bytes{0xB8, 0x34, 0x12, 0x50, 0xC3}, 0, true);
