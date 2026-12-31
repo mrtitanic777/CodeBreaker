@@ -128,3 +128,26 @@ CB_TEST("own_c.numbers_are_those_of_32_bits", [] {
                   "  if (by2(0x80000000u) != 0x40000000) return 4; if (signed16(-33) != -2) return 5; if (signed_rest() != -55) return 6; if (equal(200, 200)) return 7;\n"
                   "  if (!equal(100, 100)) return 8; if (!equal_same(-3, -3)) return 9; seen = 1; unread(4); return 100; }");
 });
+
+// The uninitialized segment of 16-bit code has the length of both variables (records of type 98h: attributes, length).
+CB_TEST("own_c.each_static_variable_of_16_bit_code_has_its_place", [] {
+    if (!own_tools::available()) return;
+    std::string object;
+    CB_CHECK_EQ(compiled(Processor::i86, "int s(int n) { static int k; { static int in; in += n; return k += in; } }\n", {"/AS", "/Oxs"}, &object).exit_code, 0);
+    const auto word = [&](std::size_t at) { return static_cast<unsigned char>(object[at]) + 256u * static_cast<unsigned char>(object[at + 1]); };
+    bool found = false;
+    for (std::size_t at = 0; at + 6 <= object.size(); at += 3 + word(at + 1))
+        if (static_cast<unsigned char>(object[at]) == 0x98 && word(at + 4) == 4) found = true;
+    CB_CHECK(found);
+});
+
+// CodeView 4 in the object: the function, its parameter and its variable with their places, and the record they point to.
+CB_TEST("own_c.a_debugger_is_told_the_places_in_a_frame", [] {
+    if (!own_tools::available()) return;
+    std::string object;
+    CB_CHECK_EQ(compiled(Processor::i386, "struct pt { int x; };\nstruct pt where;\nint f(struct pt *p)\n{\n    int kept = p->x;\n    return kept;\n}\n", {"/Z7", "/Od"}, &object).exit_code, 0);
+    CB_CHECK(holds(object, {0x05, 0x02, 0, 0, 0, 0}));                                                          // the function
+    CB_CHECK(holds(object, {0x00, 0x02, 0x08, 0, 0, 0, 0x02, 0x10, 0x01, 'p'}));                                // p: [ebp+8]
+    CB_CHECK(holds(object, {0x00, 0x02, 0xFC, 0xFF, 0xFF, 0xFF, 0x74, 0x00, 0x04, 'k', 'e', 'p', 't'}));        // kept: [ebp-4], an int
+    CB_CHECK(holds(object, {0, 0, 0, 0, 0, 0, 0x04, 0x00, 0x02, 'p', 't'}));                                    // the record: 4 bytes
+});
