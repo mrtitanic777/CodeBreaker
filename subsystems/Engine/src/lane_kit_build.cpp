@@ -406,8 +406,9 @@ build::module::Services LaneKit::module_services() {
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
         // 5 only for real-mode modules; checker 61: a byte written with the value it had counts unless it was read first; checker 60: many values in the registers a function takes its arguments in, a full record judged without its memory; emulators 17: a stand-in at a segment's last byte; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
         // call to call, running on past a segment's code, and places in a frame that are each build's own)
-        std::string text = "gate16 checker 65, emulators 20, explorers; compiler ";
+        std::string text = "gate16 checker 66, emulators 20, explorers; compiler ";
         text += build::functions::compiler_stamp(i.openwatcom().tool("wcc"));
+        // (checker 66: a byte that is compared with one from 80h on, or with another byte, is given such a one)
         // (checker 65: what lies at a place among the function's own arguments is compared only where the original can take the address of one; emulators 20: lstrlen
         // answers what a text there can have for a length)
         // (checker 64: a number is an import or one of the module's functions only where the module can have that address; a byte a call leaves in a local is one byte,

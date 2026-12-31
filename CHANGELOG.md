@@ -95,6 +95,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Judge.exe has no decompiler in it again** (2026-12-30). Decompiling whole folders had brought it in two days before.
 - **Windows 95: NetMeeting's 16-bit programs find the end of their lists** (2026-12-30). The offset of a place in another segment, compared with a near pointer in 16-bit C, never matched, and a
   loop went on without end. The address of a local passed with its segment after it takes two words again, not three.
+- **The check of 16-bit functions tries bytes from 80h on** (2026-12-31). A byte that is compared with such a number, or with another byte, is given one: by the calls and interrupts that
+  answer it, behind the pointers and in the arguments. C that takes a byte without a sign for one with a sign goes wrong for these only, and some of it passed.
 - **The check of 16-bit functions is stricter** (2026-12-30). A function that takes arguments in registers is run with many values there, not one. A run that writes more than its record keeps is
   judged by its calls and its result.
 - **Windows NT's symbol files (`.DBG`) are read** (2026-12-30). Put them in the `reference` folder: a module's functions get the names Microsoft gave them, private ones too, and its C is
