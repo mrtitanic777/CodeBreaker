@@ -13,7 +13,7 @@
 #include "build/own_front.hpp"
 #include "build/own_tools.hpp"
 #include "build/x86cc/x86cc.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/sys.hpp"
@@ -135,7 +135,7 @@ CB_TEST("library_routines32.the_builds_switches_stay_as_they_are_without_the_var
 // Compiled by our generator, linked with the routines and run by Windows itself: its exceptions come to __except_handler3, and RtlUnwind back to
 // __global_unwind2. Each step adds its digit to `log`.
 CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
-    if (!sys::kWindows || !build::x86cc::available() || !build::x86link::available()) return;
+    if (!sys::kWindows || !build::x86cc::available() || !build::period_link::available()) return;
     const fs::ScopedTempDir dir("cb-library32");
     fs::write_text(dir.path() / "t.c",
                    "int _abnormal_termination(void);\nunsigned long _exception_code(void);\n"
@@ -155,7 +155,7 @@ CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
     const std::set<std::string> wanted = build::library_routines32_missing({&object, 1});
     for (const char* name : {"__except_handler3", "__global_unwind2", "__local_unwind2", "__abnormal_termination", "__except_list"}) CB_CHECK(wanted.contains(name));
     fs::write_file(dir.path() / "library.obj", build::library_routines32_object(wanted));
-    const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start@0'", "option", "nodefaultlibs", "name", "t.exe", "file", "t.obj,library.obj",
+    const auto linked = build::period_link::link({"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start@0'", "option", "nodefaultlibs", "name", "t.exe", "file", "t.obj,library.obj",
                                               "import", "'_ExitProcess@4'", "KERNEL32.ExitProcess", "import", "'_RaiseException@16'", "KERNEL32.RaiseException", "import", "'_RtlUnwind@16'", "KERNEL32.RtlUnwind"},
                                              dir.path());
     CB_CHECK_EQ(linked.out + linked.err, "");
@@ -168,7 +168,7 @@ CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
 // What the library of Visual C++ 2.0 gives for these, bit for bit: run by the processor (the emulator's logarithms have fewer digits). The program ends
 // with 100, or with the number of the first wrong one.
 CB_TEST("library_routines32.the_mathematics_gives_the_librarys_results", [] {
-    if (!sys::kWindows || !build::own_tools::available() || !build::x86link::available()) return;
+    if (!sys::kWindows || !build::own_tools::available() || !build::period_link::available()) return;
     const fs::ScopedTempDir dir("cb-library32-math");
     fs::write_text(dir.path() / "t.c",
                    "typedef double (__cdecl *One)(double); typedef double (__cdecl *Two)(double, double);\n"
@@ -219,7 +219,7 @@ CB_TEST("library_routines32.the_mathematics_gives_the_librarys_results", [] {
     const std::set<std::string> wanted = build::library_routines32_missing({&object, 1});
     for (const char* name : {"_pow", "__CIpow", "codebreaker_power_of_two", "_floor", "_sin"}) CB_CHECK(wanted.contains(name));
     fs::write_file(dir.path() / "library.obj", build::library_routines32_object(wanted));
-    const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start@0'", "option", "nodefaultlibs", "name", "t.exe", "file", "t.obj,library.obj",
+    const auto linked = build::period_link::link({"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start@0'", "option", "nodefaultlibs", "name", "t.exe", "file", "t.obj,library.obj",
                                               "import", "'_ExitProcess@4'", "KERNEL32.ExitProcess"},
                                              dir.path());
     CB_CHECK_EQ(linked.out + linked.err, "");

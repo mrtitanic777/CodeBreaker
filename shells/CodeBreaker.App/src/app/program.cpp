@@ -25,7 +25,7 @@
 #include "build/capture.hpp"
 #include "build/x86cc/x86cc.hpp"
 #include "formats/pklite.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -81,7 +81,7 @@ int cb::app::run_program(int argc, char** argv, const std::function<void(Command
     cb::app::report_crashes();
     cb::log::init_from_env();   // CB_LOG, CB_LOG_TIME
     cb::build::pklite::install();    // PKLITE programs are read from their streams
-    cb::build::x86link::install();   // wlink runs in this program (x86link), not as wlink.exe
+    cb::build::period_link::install();   // links run in this program, not as wlink.exe
     cb::decompile::install_capstone_provider();   // the Capstone API is answered by CodeBreaker's own disassembler
     cb::build::x86cc::install();     // and wcc / wcc386 (x86cc), not as wcc.exe / wcc386.exe
     cb::build::capture::install();   // CB_WLINK_CAPTURE / CB_WCC_CAPTURE: keep the cases of those tools (nothing when neither is set)

@@ -1,4 +1,4 @@
-// tool_calls.hpp -- the kernel's build tools (Core.dll's Bd functions, CbBuild.h) as x86cc.cpp and x86link.cpp call them.
+// tool_calls.hpp -- the kernel's build tools (Core.dll's Bd functions, CbBuild.h) as x86cc.cpp and period_link.cpp call them.
 #pragma once
 
 #include <filesystem>

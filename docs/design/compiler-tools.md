@@ -161,7 +161,7 @@ Its source is OpenWatcom's, made typed C++ step by step, each step checked to li
 
 **Rules:** no global or static mutable state (all of a link's state is the `Link` made for that run); no `exit()` (a failed link gives
 `wlink`'s messages and exit code); typed C++ (`std::string`, containers, `enum class` flags, RAII, errors returned instead of
-`longjmp`); each module has tests in area `x86link`. The entry is `x86link::link(args, folder, environment)`, returning the exit code
+`longjmp`); each module has tests in area `x86link`. The entry is `period_link::link(args, folder, environment)` with `CB_WLINK=x86link`, returning the exit code
 and `wlink`'s output. Linking from memory (inputs through a callback) and a typed error were designed and not built.
 
 **More than `wlink`.** These work in every link, and change nothing for objects of Open Watcom's compilers:

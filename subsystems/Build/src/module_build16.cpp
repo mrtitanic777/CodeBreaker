@@ -17,7 +17,7 @@
 #include "build/own_front.hpp"
 #include "build/module_internal.hpp"
 #include "build/source_form.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "decompile/calls16.hpp"
 #include "decompile/period16.hpp"
 #include "base/config.hpp"
@@ -1178,7 +1178,7 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     in.build_folder = c.folder;
     in.module = b.name;
     in.own_front = own_front::wanted();
-    in.own_resources = in.own_front || !x86link::is_chosen();
+    in.own_resources = in.own_front || !period_link::is_chosen();
     const std::string linked = fs::read_text(c.folder / "m.lnk");
     for (std::string_view line : text::lines(linked)) in.link_lines.emplace_back(line);
     in.made = [&c](const stdfs::path& object) { return c.builder().made(object); };

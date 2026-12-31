@@ -13,7 +13,7 @@
 //     codebreaker ml /c ARGUMENTS                                         ... and as its ML: sources in MASM's language to objects
 //     codebreaker decompile FILE                                          any program to source (a module to C; anything else as `convert`)
 //
-// Each is the front door of its role: the backends behind it (source/processors' rows, x86cc, x86link, the decompiler's lanes) are
+// Each is the front door of its role: the backends behind it (source/processors' rows, x86cc, the linker, the decompiler's lanes) are
 // chosen by what the input is, never by a different command.
 
 #include "app/role_commands.hpp"
@@ -41,7 +41,7 @@
 #include "build/own_tools.hpp"
 #include "build/swift_program.hpp"
 #include "build/x86cc/x86cc.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -405,8 +405,8 @@ int link(std::span<const std::string> args) {
     constexpr const char* usage = "link [--target i86|i386] ARGUMENTS   (with the arguments of Microsoft's LINK: `link /out:a.exe a.obj libc.lib`)\n"
                                   "link <linker arguments, as wlink's>   (the linker's directives, as wlink takes them: `link system dos file a.obj name a.exe`)";
     if (!build::own_tools::are_directives(args, stdfs::current_path())) return own_tool(build::own_tools::Tool::Linker, usage, args);
-    if (!build::x86link::available()) throw UsageError("this build of CodeBreaker has no linker in it (x86link)");
-    const build::x86link::Run run = build::x86link::link(std::vector<std::string>(args.begin(), args.end()), stdfs::current_path(),
+    if (!build::period_link::available()) throw UsageError("this build of CodeBreaker has no linker in it");
+    const build::period_link::Run run = build::period_link::link(std::vector<std::string>(args.begin(), args.end()), stdfs::current_path(),
                                                          watcom_environment(toolchain::watcom::Target::Win32));
     if (!run.out.empty()) out_text(run.out);
     if (!run.err.empty()) err_text(run.err);

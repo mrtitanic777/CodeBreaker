@@ -1,7 +1,7 @@
 #include "build/functions.hpp"
 #include "build/own_front.hpp"
 #include "build/x86cc/x86cc.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "build/library_routines32.hpp"
 #include "build/long_routines16.hpp"
 
@@ -774,7 +774,7 @@ bool FunctionBuilder::keep_in_memory(const Compiler& cc, const stdfs::path& fold
     const std::string name = text::lower(fs::to_text(cc.exe.filename()));
     const bool i86 = name == "wcc" || name == "wcc.exe", i386 = name == "wcc386" || name == "wcc386.exe";
     release_memory(folder);
-    if ((!i86 && !i386) || own_front::takes(cc.exe) || !x86cc::available() || !x86link::available() || env::get("CB_WCC").value_or("") == "exe" || env::get("CB_WLINK").value_or("") == "exe" ||
+    if ((!i86 && !i386) || own_front::takes(cc.exe) || !x86cc::available() || !period_link::available() || env::get("CB_WCC").value_or("") == "exe" || env::get("CB_WLINK").value_or("") == "exe" ||
         asked("CB_WCC_CAPTURE") || asked("CB_WLINK_CAPTURE") || env::flag("CB_BUILD_FILES"))
         return false;
     // (a file left by a build that wrote them would be taken for this one's)
@@ -813,7 +813,7 @@ process::ProcessResult FunctionBuilder::run_linker(const stdfs::path& linker, st
     }
     MemoryFiles files;
     for (const auto& [name, bytes] : objects) files.given.emplace_back(name, ByteView(*bytes));
-    const x86link::Run r = x86link::link(std::vector<std::string>(args.begin(), args.end()), folder, env, &files);
+    const period_link::Run r = period_link::link(std::vector<std::string>(args.begin(), args.end()), folder, env, &files);
     process::ProcessResult out;
     out.exit_code = static_cast<std::uint32_t>(r.exit_code);
     out.out.assign(r.out.begin(), r.out.end());

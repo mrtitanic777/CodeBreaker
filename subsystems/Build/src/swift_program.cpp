@@ -12,7 +12,7 @@
 #include "build/library_routines32.hpp"
 #include "build/own_front.hpp"
 #include "build/tool_run.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "core/bytes.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -32,7 +32,7 @@ std::optional<Bytes> swift_object(std::string_view text, const std::string& name
     fs::write_text(folder / (name + ".c"), text);
     fs::write_text(folder / "runtime.h", front::runtime_h());
     fs::write_text(folder / "swift" / "runtime.h", front::runtime_h());
-    // (an object that x86link takes; optimised; no C library; no stack checks; a char has no sign; no warnings, which are about C nobody wrote)
+    // (an object that the linker takes; optimised; no C library; no stack checks; a char has no sign; no warnings, which are about C nobody wrote)
     const ToolOutcome r = own_front::compile_as_cl(Processor::i386, {"/c", "/NF", "/O2", "/Zl", "/Gs", "/J", "/w", "/vc40", "/Fo" + name + ".obj", name + ".c"}, folder);
     if (r.exit_code == 0) return fs::read_file(folder / (name + ".obj"));
     log = r.out + r.err;
@@ -91,7 +91,7 @@ struct SwiftFolder {
 
 }  // namespace
 
-bool available() { return tool_calls::calls().available && x86link::available(); }
+bool available() { return tool_calls::calls().available && period_link::available(); }
 bool runs_here() { return sys::kWindows && available(); }
 
 Built build(const std::vector<SourceText>& sources, const stdfs::path& exe, const LowerOptions& options) {
@@ -125,7 +125,7 @@ Built build(const std::vector<SourceText>& sources, const stdfs::path& exe, cons
     fs::write_text(folder.path / "manifest.res", manifest_resource());
     files.given.emplace_back("program.obj", ByteView(*program));
     files.given.emplace_back("runtime.obj", ByteView(*runtime));
-    const x86link::Run r = x86link::link({"@program.lnk"}, folder.path, {}, &files);
+    const period_link::Run r = period_link::link({"@program.lnk"}, folder.path, {}, &files);
     std::error_code ec;
     if (r.exit_code != 0 || !stdfs::is_regular_file(folder.path / "program.exe", ec)) return {.log = "the program does not link:\n" + r.out + r.err};
     stdfs::rename(folder.path / "program.exe", exe, ec);
