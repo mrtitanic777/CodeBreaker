@@ -93,11 +93,7 @@ Set them the same way in the runs you compare.
 | `CB_NO_RENDER` | flag | Game runtime: do not draw (the GPU commands are still read) *(game runtime)* |
 | `CB_NO_UNSET` | flag | Gate: skip the Win16 gate's second run over other bytes below the frame (a local read and never set) |
 | `CB_NO_VARIED` | flag | Gate: skip the Win16 gate's runs whose calls answer differently from one another |
-| `CB_OWN_CODE_ALONE` | flag | WinCompiler: a function its own generators do not take is an error, instead of going to Open Watcom's (for tests) |
 | `CB_OWN_CODE_COFF` | flag | WinCompiler: 32-bit code for a rebuild (/NF) in a COFF object, not in OMF (for tests) |
-| `CB_OWN_CODE_NAMES` | flag | WinCompiler: print the numbers of the names in 32-bit code |
-| `CB_OWN_CODE_OFF` | flag | WinCompiler: every function goes to Open Watcom's generator |
-| `CB_OWN_CODE_SHOW` | flag | WinCompiler: print the 32-bit instructions after each step |
 | `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
@@ -509,10 +505,9 @@ Not CodeBreaker's: it reads them to find things.
 | `CL` | text | Options cl.exe reads from the environment (passed on to the compiler CodeBreaker runs) |
 | `ComSpec` | path | The command interpreter (cmd.exe) (Windows) |
 | `DISPLAY` | text | The X11 screen the window opens on (Linux) |
-| `FORCE` | text | The Open Watcom compiler's FORCE variable (a file to include first) |
 | `GDK_SCALE` | number | How large the window's things are where the desktop sets no Xft.dpi (Linux) |
 | `HOME` | path | The user's home folder (not Windows) |
-| `INCLUDE` | list | Folders cl.exe and the Open Watcom compilers search for headers (passed on to the compilers CodeBreaker runs; `codebreaker cl` and `codebreaker rc` read it too) |
+| `INCLUDE` | list | Folders cl.exe searches for headers (passed on to the compilers CodeBreaker runs; `codebreaker cl` and `codebreaker rc` read it too) |
 | `JAVA_HOME` | path | The Java development kit folder |
 | `JRT_MAIN` | text | Read by the Java programs CodeBreaker writes as C or C++: the name of the main class to run *(programs CodeBreaker writes)* |
 | `LANG` | text | The user's language, for the C# documentation provider |
@@ -531,9 +526,6 @@ Not CodeBreaker's: it reads them to find things.
 | `USERPROFILE` | path | The user's profile folder (Windows) |
 | `WATCOM` | path | The Open Watcom folder the Open Watcom tools themselves read (a capture records it; CodeBreaker sets it only where one of them runs) |
 | `WAYLAND_DISPLAY` | text | Set on a Wayland desktop, where the window can have clear corners and a shadow (Linux) |
-| `WCC` | text | Options the Open Watcom 16-bit C compiler reads from the environment |
-| `WCC386` | text | Options the Open Watcom 32-bit C compiler reads from the environment |
-| `WCGMEMORY` | text | The Open Watcom code generator's memory limit variable |
 | `WINDIR` | path | The Windows folder (Windows) |
 | `WindowsSdkDir` | path | The Windows SDK folder (set by a Visual Studio prompt) |
 | `XDG_CACHE_HOME` | path | The user's cache folder (Linux and macOS) |

@@ -242,7 +242,7 @@ A linked component may hold a folder that is not written, or not built, as part 
 the library that converted games are built with. It says so, with the reason:
 
 ```json
-"linked": { "target": "cb_build_tools", "apart": [ { "folder": "src/build/x86cc", "why": "OpenWatcom's source, kept close to its origin ..." } ] }
+"linked": { "target": "cb_build_tools", "apart": [ { "folder": "src/build/x86link", "why": "OpenWatcom's source, kept close to its origin ..." } ] }
 ```
 
 Inside it, rule 13 is not asked, folders keep their names, and `../` may be used as long as it stays inside the folder. A component
