@@ -57,6 +57,8 @@ codebreaker link <wlink's arguments>
 Our C library's headers and those of Windows come with it, so nothing else has to be installed. An argument it does not know is an error. Calls are C's
 (`-ecc`) unless `-ecd` is given; there is no register convention of Open Watcom's. With `CB_OWN_FRONT=0` it is x86cc.
 
+`codebreaker link` takes a library from the folders of `libpath` and `LIB` first. For the C library that an object asks for, and for those of Windows, CodeBreaker's own stand in where none is there.
+
 `codebreaker cl`, `link`, `lib`, `implib`, `ml`, `rc` and `nmake` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
 Any other caller that names `wlink`, `wcc` or `wcc386` is answered in-process. `CB_WLINK=exe` and `CB_WCC=exe` start the real

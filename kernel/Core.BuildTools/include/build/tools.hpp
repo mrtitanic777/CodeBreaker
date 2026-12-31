@@ -27,8 +27,10 @@ bool available();
 
 // What the compilers are made of (a hash of build/x86cc: identity.cmake): part of a cached compile's key. "" where there are none.
 std::string_view compilers_identity();
-// ... and of WinCompiler's own compiler (own_compiler.hpp).
+// ... and of CodeBreaker's own compiler (own_compiler.hpp), linker (build/link) and assembler: tools/identity.cmake.
 std::string_view own_compiler_identity();
+std::string_view own_linker_identity();
+std::string_view own_assembler_identity();
 
 // One compile. `bodies`: the function bodies the caller gives as calls rather than as text (l2body.hpp).
 Run compile(Compiler compiler, const std::vector<std::string>& args, const std::filesystem::path& folder, const Environment& environment = {},

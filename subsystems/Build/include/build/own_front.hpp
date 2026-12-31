@@ -29,11 +29,11 @@ bool takes(const std::filesystem::path& compiler);
 // CB_WLINK=exe. Every program that makes builds needs it: engine::install_lane_makers calls it. A second call does nothing.
 void install_tools();
 
-// What it is made of, for the keys of cached compiles.
-std::string_view identity();
-
 // wcc's (or wcc386's) switches as cl's; a source file stays as it is. Throws Error at one that it does not know: it may change the code.
 std::vector<std::string> switches(Processor target, std::span<const std::string> wcc);
+
+// The folders of its headers for a compile in this environment: INCLUDE, or else those of our own C library.
+std::string include_folders(const std::map<std::string, std::string>& environment);
 
 // One compile of the files in `folder`; its messages are in `out`.
 ToolOutcome compile(const std::filesystem::path& compiler, std::span<const std::string> wcc, const std::filesystem::path& folder,

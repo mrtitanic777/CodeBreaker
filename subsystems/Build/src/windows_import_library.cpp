@@ -27,10 +27,23 @@ std::string definition_of(const Identifier& id) {
     return std::format("const struct identifier {} = {{0x{}, 0x{}, 0x{}, {{{}}}}};\n", id.name, v.substr(0, 8), v.substr(9, 4), v.substr(14, 4), bytes);
 }
 
+const WindowsLibraries& libraries() {
+    static const WindowsLibraries known = WindowsLibraries::read(symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root()));
+    return known;
+}
+
 }  // namespace
 
+std::vector<WindowsImport> windows_imports32(std::string_view library) {
+    std::vector<WindowsImport> out;
+    const std::string dll = libraries().dll_of(library);
+    if (dll.empty()) return out;
+    for (const ImportedFunction& f : libraries().functions(library)) out.push_back({"_" + f.name + (f.is_stdcall ? std::format("@{}", f.argument_bytes) : ""), dll, f.name});
+    return out;
+}
+
 std::optional<ImportLibrarySource> windows_import_library(std::string_view library, Processor target) {
-    static const WindowsLibraries known = WindowsLibraries::read(symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root()));
+    const WindowsLibraries& known = libraries();
     ImportLibrarySource out;
     if (target == Processor::i86) {
         std::map<std::string, std::string> by_module;

@@ -40,26 +40,36 @@ bool LibraryForLink::add(const std::string& said) {
     static const Regex no_export16(R"re(L2022: (\S+) : export undefined)re");      // (WEP, which the .def file of a DLL exports)
     const bool is_16 = processor_ == Processor::i86;
     const Regex &no_library = is_16 ? no_library16 : no_library32, &no_symbol = is_16 ? no_symbol16 : no_symbol32;
-    bool any = false;
-    std::set<std::string> asked;
+    std::set<std::string> libraries, symbols;
     for (const std::string_view line : text::lines(said)) {
         if (const auto m = no_library.search(line)) {
-            std::string name = text::lower(std::string(m->group(1)));
-            if (name.find('.') == std::string::npos) name += ".lib";              // (as an object may ask for it)
-            if (!stands_in_for(name, processor_) || !libraries_.insert(name).second) continue;
-            if (!place_) {
-                place_.emplace("link", toolchain::scratch_dir(std::array{std::string_view("clib")}));     // (what a killed run leaves there, the next one deletes)
-                first_ = name;
-            }
-            write(name, {});
-            any = true;
-        } else if (is_used()) {
-            auto s = no_symbol.search(line);
-            if (!s && is_16) s = no_export16.search(line);
-            if (!s) continue;
-            if (std::string name(s->group(1)); symbols_.insert(name).second) asked.insert(std::move(name));
+            libraries.insert(std::string(m->group(1)));
+            continue;
         }
+        auto s = no_symbol.search(line);
+        if (!s && is_16) s = no_export16.search(line);
+        if (s) symbols.insert(std::string(s->group(1)));
     }
+    return add(libraries, symbols);
+}
+
+bool LibraryForLink::add(const std::set<std::string>& libraries, const std::set<std::string>& symbols) {
+    bool any = false;
+    for (std::string name : libraries) {
+        name = text::lower(name);
+        if (name.find('.') == std::string::npos) name += ".lib";              // (as an object may ask for it)
+        if (!stands_in_for(name, processor_) || !libraries_.insert(name).second) continue;
+        if (!place_) {
+            place_.emplace("link", toolchain::scratch_dir(std::array{std::string_view("clib")}));     // (what a killed run leaves there, the next one deletes)
+            first_ = name;
+        }
+        write(name, {});
+        any = true;
+    }
+    if (!is_used()) return any;
+    std::set<std::string> asked;
+    for (const std::string& name : symbols)
+        if (symbols_.insert(name).second) asked.insert(name);
     if (asked.empty()) return any;
     std::vector<Bytes> made;
     for (const Object& o : objects_) made.push_back(o.bytes);
@@ -76,8 +86,8 @@ bool LibraryForLink::add(const std::string& said) {
 Target LibraryForLink::target() const {
     if (processor_ != Processor::i86) return System::Win32;
     const auto named = std::ranges::find_if(libraries_, [](const std::string& name) { return name != "oldnames.lib"; });
-    if (named == libraries_.end()) return System::Dos;
-    const System system = !named->ends_with("w.lib") ? System::Dos : named->substr(1).starts_with("dll") ? System::Windows16Library : System::Windows16;
+    if (named == libraries_.end()) return system_.value_or(System::Dos);
+    const System system = system_ ? *system_ : !named->ends_with("w.lib") ? System::Dos : named->substr(1).starts_with("dll") ? System::Windows16Library : System::Windows16;
     return {system, text::upper(*named).front()};
 }
 

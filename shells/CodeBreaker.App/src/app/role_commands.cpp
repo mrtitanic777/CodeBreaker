@@ -408,8 +408,12 @@ int link(std::span<const std::string> args) {
                                   "link <linker arguments, as wlink's>   (the linker's directives, as wlink takes them: `link system dos file a.obj name a.exe`)";
     if (!build::own_tools::are_directives(args, stdfs::current_path())) return own_tool(build::own_tools::Tool::Linker, usage, args);
     if (!build::x86link::available()) throw UsageError("this build of CodeBreaker has no linker in it (x86link)");
-    const build::x86link::Run run = build::x86link::link(std::vector<std::string>(args.begin(), args.end()), stdfs::current_path(),
-                                                         watcom_environment(toolchain::watcom::Target::Win32));
+    const bool with_open_watcoms = !build::own_front::wanted() || build::x86link::is_chosen();
+    const std::vector<std::string> directives(args.begin(), args.end());
+    build::x86link::Run run = with_open_watcoms ? build::x86link::link(directives, stdfs::current_path(), watcom_environment(toolchain::watcom::Target::Win32))
+                                                : build::own_tools::link_directives(directives, stdfs::current_path(), {{"LIB", env::get("LIB").value_or("")}});
+    if (!with_open_watcoms && run.exit_code != 0 && run.err.find("W1008") != std::string::npos)
+        run.err += "(no folder of `libpath` or LIB has that library, and CodeBreaker has none of its own by the name)\n";
     if (!run.out.empty()) out_text(run.out);
     if (!run.err.empty()) err_text(run.err);
     return run.exit_code;

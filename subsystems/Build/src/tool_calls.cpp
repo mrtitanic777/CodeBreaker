@@ -31,6 +31,8 @@ const Calls& calls() {
             c.available = true;
             c.compilers = info.compilers;
             c.own_compiler = info.ownCompiler;
+            c.own_linker = info.ownLinker;
+            c.own_assembler = info.ownAssembler;
         }
         return c;
     }();

@@ -43,8 +43,9 @@ struct Source {
 };
 const std::vector<Source>& sources(System system);
 
-// The symbols that these objects (COFF or OMF) call for and none of them has.
+// The symbols that these objects (COFF or OMF) call for and none of them has; and those that they have.
 std::set<std::string> missing(std::span<const Bytes> objects);
+std::set<std::string> given(std::span<const Bytes> objects);
 
 struct Object {
     std::string source;           // (or the symbol, for one that is put together by hand)
