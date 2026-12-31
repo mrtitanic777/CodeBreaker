@@ -1,4 +1,4 @@
-// x86link (docs/design/compiler-tools.md, "x86link: the linker") and the libraries it reads after the memory of its first pass is given back.
+// A library with more functions than one of its pages holds, each in a segment of its own: every one arrives whole, with and without what nothing refers to.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -12,11 +12,10 @@
 
 #include "build/front/library_dictionary.hpp"
 #include "build/tools.hpp"
-#include "build/x86link/base/cache_check.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/testing_work.hpp"
-#include "link/small_objects.hpp"
+#include "small_objects.hpp"
 
 namespace {
 
@@ -26,7 +25,7 @@ namespace linking = cb::build::linking;
 using cb::Bytes;
 using small_objects::Object;
 
-constexpr std::size_t kFunctions = 20, kSize = 1000;    // (more than two of the 8 KB pages in which a library is read)
+constexpr std::size_t kFunctions = 20, kSize = 1000;
 
 std::string name_of(std::size_t function) { return "function_" + std::to_string(function); }
 Bytes code_of(std::size_t function) { return Bytes(kSize, static_cast<std::uint8_t>(function + 1)); }
@@ -70,20 +69,16 @@ std::size_t word(const Bytes& in, std::size_t at) { return static_cast<std::size
 
 }  // namespace
 
-// OPTION ELIMINATE and OPTION UNUSEDCOMDATS give the memory of the first pass back while the libraries are still read.
-CB_TEST("build.x86link_library.a_library_is_read_after_the_first_pass_is_given_back", [] {
-    const stdfs::path folder = cb::testing::work_path("x86link-library-test");
+CB_TEST("link.library.many_functions_of_one_library_arrive_whole", [] {
+    const stdfs::path folder = cb::testing::work_path("large-library-test");
     std::error_code ec;
     stdfs::remove_all(folder, ec);
     stdfs::create_directories(folder);
     cb::fs::write_file(folder / "a.obj", caller());
     cb::fs::write_file(folder / "many.lib", library());
 
-    // This one does not hang on what the memory is used for next, as the links below do.
-    CB_CHECK(cb_wlink::page_table_outlives_pass1(cb::fs::to_text(folder / "many.lib")));
-
-    for (const std::string option : {"", ",eliminate", ",likelink,unusedcomdats"}) {
-        const auto run = cb::build::tools::link({"format", "dos", "option", "quiet,nodefaultlibs" + option, "name", "t.exe", "file", "a.obj", "library", "many.lib"}, folder, {{"CB_WLINK", "x86link"}});
+    for (const std::string option : {"", ",unusedcomdats", ",likelink,unusedcomdats"}) {
+        const auto run = cb::build::tools::link({"format", "dos", "option", "quiet,nodefaultlibs" + option, "name", "t.exe", "file", "a.obj", "library", "many.lib"}, folder);
         CB_CHECK_EQ(run.exit_code, 0);
         if (run.exit_code != 0) {
             std::cout << run.out << run.err;

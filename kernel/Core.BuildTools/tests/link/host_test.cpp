@@ -1,4 +1,4 @@
-// Our own linker links, says what it does not make, and leaves the link to x86link when that is asked for.
+// A link as the rest of the program asks for it (build/tools.hpp): what is not made is said, and the variable LIB leads to libraries.
 #include "small_objects.hpp"
 
 #include <filesystem>
@@ -18,7 +18,7 @@ namespace {
 namespace stdfs = std::filesystem;
 
 stdfs::path folder() {
-    const stdfs::path path = cb::testing::work_path("chosen-linker-test");
+    const stdfs::path path = cb::testing::work_path("link-host-test");
     std::error_code error;
     stdfs::remove_all(path, error);
     stdfs::create_directories(path);
@@ -29,10 +29,6 @@ stdfs::path folder() {
     return path;
 }
 
-// The words of the DOS program in front.
-bool is_ours(const stdfs::path& program) { return cb::fs::read_text(program).find("This needs ") != std::string::npos; }
-
-// format: its words, for x86link takes an argument as one
 std::vector<std::string> a_link(const std::vector<std::string>& format) {
     std::vector<std::string> all{"option", "quiet,nodefaultlibs", "name", "a.exe", "file", "a.obj", "format"};
     all.insert(all.end(), format.begin(), format.end());
@@ -41,7 +37,7 @@ std::vector<std::string> a_link(const std::vector<std::string>& format) {
 
 }  // namespace
 
-CB_TEST("link.chosen.what_ours_does_not_make_is_said", [] {
+CB_TEST("link.host.what_ours_does_not_make_is_said", [] {
     const stdfs::path here = folder();
     const auto said = [&](const std::vector<std::string>& arguments) {
         const auto run = cb::build::tools::link(arguments, here);
@@ -59,23 +55,10 @@ CB_TEST("link.chosen.what_ours_does_not_make_is_said", [] {
     CB_CHECK(says(said({"system", "netware_libc", "file", "a.obj"}), "does not make NetWare modules"));
     CB_CHECK(says(said({"debug", "dwarf", "format", "windows"}), "CodeView's form only"));
     CB_CHECK(says(said({"format", "dos", "begin", "section", "file", "a.obj", "end"}), "does not make overlays"));
-
-    // x86link still makes them when it is asked for.
-    CB_CHECK_EQ(cb::build::tools::link(a_link({"os2"}), here, {{"CB_WLINK", "x86link"}}).exit_code, 0);
-    CB_CHECK(stdfs::exists(here / "a.exe"));
-});
-
-CB_TEST("link.chosen.ours_unless_x86link_is_asked_for", [] {
-    const stdfs::path here = folder();
-    cb::build::tools::link(a_link({"windows"}), here);
-    CB_CHECK(is_ours(here / "a.exe"));
-    stdfs::remove(here / "a.exe");
-    cb::build::tools::link(a_link({"windows"}), here, {{"CB_WLINK", "x86link"}});
-    CB_CHECK(stdfs::exists(here / "a.exe") && !is_ours(here / "a.exe"));
 });
 
 // A program that calls `helper_`, which a library in a folder of its own has.
-CB_TEST("link.chosen.libraries_are_found_in_the_folders_of_LIB", [] {
+CB_TEST("link.host.libraries_are_found_in_the_folders_of_LIB", [] {
     const stdfs::path here = folder();
     Object caller("main");
     const int text = caller.segment("_TEXT", "CODE", 4);

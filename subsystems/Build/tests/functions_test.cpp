@@ -266,16 +266,7 @@ CB_TEST("build.functions.keys_name_the_tools_that_take_part", [] {
     changed.compiler = "another";
     CB_CHECK(built_in_compiler("wcc.exe", changed) != built_in_compiler("wcc.exe", ours));
     CB_CHECK_EQ(built_in_compiler("cl.exe", ours), "");
-});
-
-CB_TEST("build.functions.keys_name_the_linker_that_is_chosen", [] {
-    const auto with = [](std::optional<std::string> choice) {
-        const fs::ScopedEnv chosen("CB_WLINK", std::move(choice));
-        return linked_by();
-    };
-    CB_CHECK_EQ(with(std::nullopt).size(), std::string(" linked by ").size() + 64);
-    CB_CHECK_EQ(with("x86link"), " linked by x86link");
-    CB_CHECK_EQ(with("exe"), " linked by exe");
+    CB_CHECK_EQ(linked_by().size(), std::string(" linked by ").size() + 64);   // (this program's own)
 });
 
 CB_TEST("build.functions.prototype_and_stand_in", [] {
