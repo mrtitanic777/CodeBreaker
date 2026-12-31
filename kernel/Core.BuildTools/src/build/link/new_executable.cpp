@@ -252,10 +252,8 @@ private:
         if (number > p_.count_in_file()) throw Fault(fault::kNotSupported, std::format("{} is asked for, which is empty and so not in the program", p_.segments()[loaded(target.loaded).combined.front()].name));
         return static_cast<std::uint16_t>(number);
     }
+    // Far pointers to such a segment go through the table of entries, so that the loader may move it.
     bool is_moveable(std::size_t i) const { return loaded(i).traits.is_moveable.value_or(is_library_); }
-    // Whether far pointers to it go through the table of entries, so that the loader may move it. (Not when it begins with an empty segment and nothing
-    // was said of it: so x86link has it.)
-    bool goes_by_entry(std::size_t i) const { return is_moveable(i) && (loaded(i).traits.is_moveable || p_.segments()[loaded(i).combined.front()].size != 0); }
 
     Plan::AutomaticData automatic_data() const { return plan_.automatic_data.value_or(is_library_ ? Plan::AutomaticData::One : Plan::AutomaticData::Many); }
     void find_automatic_data() {
@@ -401,12 +399,12 @@ private:
         case Fixup::Place::Offset32: return add(at, f.place, target.offset);
         case Fixup::Place::Offset16:
             add(at, f.place, target.offset);
-            if (plan_.fixes_offsets_by_entry && goes_by_entry(target.loaded))
+            if (plan_.fixes_offsets_by_entry && is_moveable(target.loaded))
                 if (const Location meant{.loaded = target.loaded, .offset = written(at, f.place)}; f.is_for_the_loader || entries_.is_asked_for(meant))
                     relocations_[at.loaded].add(at.offset, {Source::Offset16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(meant)});
             return;
         case Fixup::Place::Selector:
-            if (goes_by_entry(target.loaded) && !plan_.fixes_selectors_only) return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
+            if (is_moveable(target.loaded) && !plan_.fixes_selectors_only) return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
             return relocations_[at.loaded].add(at.offset, {Source::Selector, relocation_kind::kInternal, to_load(target), 0});
         case Fixup::Place::Far16:
             if (!plan_.keeps_far_calls && target.loaded == at.loaded && f.offset != 0 && stays_near(at, target)) return;
@@ -426,7 +424,7 @@ private:
             add(at, Fixup::Place::Offset16, target.offset);
             return all.add(at.offset + 2, {Source::Selector, relocation_kind::kInternal, segment, 0});
         }
-        if (goes_by_entry(target.loaded)) return all.add(at.offset, {Source::Far16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
+        if (is_moveable(target.loaded)) return all.add(at.offset, {Source::Far16, relocation_kind::kInternal, entry_flags::kMoveable, entries_.of(target)});
         all.add(at.offset, {Source::Far16, relocation_kind::kInternal, segment, static_cast<std::uint16_t>(target.offset)});
     }
     // A far call or jump within one segment needs no loader. False: it is neither.

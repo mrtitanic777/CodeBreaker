@@ -63,6 +63,16 @@ CB_TEST("link.ne.segments_and_a_far_pointer", [] {
     CB_CHECK_EQ(moveable.table(0x04, 0x2C).substr(0, 16), "01ff00cd3f020100");
 });
 
+// As LINK 4.00 and 5.20 have it, whose far pointers go through entries: an empty piece at its beginning does not change how a segment is reached.
+CB_TEST("link.ne.a_moveable_segment_that_begins_with_nothing_is_reached_by_an_entry", [] {
+    Object nothing("n");
+    nothing.segment("NONE", "CODE", 0);
+    const File f = file("format windows dll option packcode=1 ", {caller("callee"), nothing.done(), callee()});
+    CB_CHECK_EQ(f.word(0x1C), 3u);
+    CB_CHECK_EQ(f.relocations(1), "03000100ff000100");
+    CB_CHECK_EQ(f.table(0x04, 0x2C).substr(0, 16), "01ff00cd3f020100");
+});
+
 // As LINK 5.60 has it: an empty segment has no record and no number, wherever it stands.
 CB_TEST("link.ne.an_empty_segment_is_not_in_the_file", [] {
     const auto empty = [](std::string_view name, std::string_view symbol) {
