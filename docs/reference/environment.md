@@ -29,7 +29,7 @@ Set them the same way in the runs you compare.
 | `CB_AUDIO` | flag | Game runtime: 0 never opens an audio device; 1 opens one even when headless *(game runtime)* |
 | `CB_BATCH` | number | Exact draft: how many candidates are compiled in one run (0 for none) |
 | `CB_BISECT` | text | Module build experiment: <name>:<hex>,<hex>[:<default>] -- a window procedure answers only those messages with its own C (to find which function breaks a module) |
-| `CB_BUILD_FILES` | flag | Write every source and object a build makes to its folder (they are kept in memory otherwise), and leave the program's temporary files there when it ends |
+| `CB_BUILD_FILES` | flag | Leave the sources and objects of a build, and the program's other temporary files, in their folder when it ends |
 | `CB_CALLER_ARGS` | flag | Describe: take a callee's arguments from what its callers pass (on by default; 0 turns it off) |
 | `CB_CALLER_RESULTS` | flag | Describe: take a callee's result from how its callers use it (on by default; 0 turns it off) |
 | `CB_CODE_DATA` | flag | Keep data read through CS inside its code segment in 16-bit C (on by default; 0 moves every such segment's code into the data) |

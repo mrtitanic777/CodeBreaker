@@ -290,7 +290,7 @@
 {"CB_NO_DS_OWN", F, R, "Module scan: do not excuse code that owns the data segment"},
 {"CB_BUILD_THREADS", F, S, "Module build: build the modules on threads, not one process at a time"},
 {"CB_CORES", F, S, "Keep the busy threads on a processor core each (off by default; no faster in MS.PAC-MAN)", "runtime"},
-{"CB_BUILD_FILES", F, R, "Write every source and object a build makes to its folder (they are kept in memory otherwise), and leave the program's temporary files there when it ends"},
+{"CB_BUILD_FILES", F, R, "Leave the sources and objects of a build, and the program's other temporary files, in their folder when it ends"},
 {"CB_WASM", T, R, "Set to exe: run the real wasm.exe instead of the assembler inside CodeBreaker"},
 {"CB_WLINK", T, R, "Set to x86link: link with Open Watcom's linker in this program instead of CodeBreaker's own; to exe: run the real wlink.exe"},
 {"CB_DRIVER_KIT", P, X, "Driver build test: the Windows 95 DDK include folder (opt-in)", "tests"},
