@@ -16,14 +16,12 @@
 #include "build/own_front.hpp"
 #include "build/own_tools.hpp"
 #include "build/tool_folder_scope.hpp"
-#include "build/x86cc/x86cc.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "core/crypto.hpp"
 #include "core/dos_name.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/testing_work.hpp"
-#include "core/tools.hpp"
 #include "formats/ne.hpp"
 
 namespace cb::build {
@@ -142,7 +140,7 @@ CB_TEST("build.tool_folder.compiles_in_two_folders_on_two_threads_leave_the_work
 
 // GDI's four segments of 32-bit code: Windows' loader makes a 32-bit descriptor for a segment whose flags hold 2000h.
 CB_TEST("build.tool_folder.a_segment_of_32_bit_code_is_marked_so_in_a_windows_module", [] {
-    if (!own_tools::available() || !x86link::available()) return;
+    if (!own_tools::available() || !period_link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("ln-use32");
     for (const char* n : {"1", "2"}) {
@@ -151,7 +149,7 @@ CB_TEST("build.tool_folder.a_segment_of_32_bit_code_is_marked_so_in_a_windows_mo
     }
     fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, packcode=1, start=_f1\nfile f1.obj\nfile f2.obj\n"
                                      "segment 'CODE1' preload moveable discardable\nsegment 'CODE2' preload moveable discardable use32\n");
-    const auto linked = x86link::link({"@t.lnk"}, folder, {});
+    const auto linked = period_link::link({"@t.lnk"}, folder, {});
     CB_CHECK_EQ(linked.exit_code, 0);
     CB_CHECK(stdfs::is_regular_file(folder / "t.dll"));
     const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
@@ -163,7 +161,7 @@ CB_TEST("build.tool_folder.a_segment_of_32_bit_code_is_marked_so_in_a_windows_mo
 
 // As Microsoft's linker does it: one record for each function called, however often, and the places in a chain.
 CB_TEST("build.tool_folder.the_calls_of_one_imported_function_are_one_relocation", [] {
-    if (!own_tools::available() || !x86link::available()) return;
+    if (!own_tools::available() || !period_link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("ln-chain");
     fs::write_text(folder / "t.c", "extern int __far __pascal ONE(int);\nextern int __far __pascal TWO(int);\nextern int __far __pascal NAMED(int);\n"
@@ -171,7 +169,7 @@ CB_TEST("build.tool_folder.the_calls_of_one_imported_function_are_one_relocation
     compile_large(folder, "t");
     fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, start=_f, selectorfixups\nfile t.obj\n"
                                      "import ONE KERNEL.1\nimport TWO KERNEL.2\nimport NAMED KERNEL.NAMED\n");
-    CB_CHECK_EQ(x86link::link({"@t.lnk"}, folder, {}).exit_code, 0);
+    CB_CHECK_EQ(period_link::link({"@t.lnk"}, folder, {}).exit_code, 0);
     const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
     const formats::ne::Segment code = made.segments().at(0);
     const ByteView file = made.data();
@@ -191,14 +189,14 @@ CB_TEST("build.tool_folder.the_calls_of_one_imported_function_are_one_relocation
 
 // The same for the module's own functions, called through the entry table (LZEXPAND's far calls) and by name of a segment.
 CB_TEST("build.tool_folder.the_calls_of_one_function_in_a_movable_segment_are_one_relocation", [] {
-    if (!own_tools::available() || !x86link::available()) return;
+    if (!own_tools::available() || !period_link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("ln-chain-own");
     fs::write_text(folder / "t.c", "int __far two(int a) { return a + 2; }\nint __far three(int a) { return a + 3; }\n");
     fs::write_text(folder / "u.c", "extern int __far two(int);\nextern int __far three(int);\nint __far f(int a) { return two(1) + three(2) + two(a) + two(3); }\n");
     for (const std::string name : {"t", "u"}) compile_large(folder, name, name + "_text");
     fs::write_text(folder / "t.lnk", "format windows dll\nname t.dll\noption quiet, nodefaultlibs, start=_f, packcode=1\nsegment type code moveable\nfile t.obj\nfile u.obj\n");
-    CB_CHECK_EQ(x86link::link({"@t.lnk"}, folder, {}).exit_code, 0);
+    CB_CHECK_EQ(period_link::link({"@t.lnk"}, folder, {}).exit_code, 0);
     const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
     std::map<std::uint32_t, std::size_t> calls;   // {the function's offset in the first segment: the places that call it}
     const formats::ne::Segment caller = made.segments().at(1);
@@ -222,7 +220,7 @@ CB_TEST("build.tool_folder.the_calls_of_one_function_in_a_movable_segment_are_on
 // A far call within one segment becomes a near one, unless the near one would reach its target only across the end of the 64 KB: QEMU without a
 // hypervisor pushes a wrong return address there, and the Setup of Windows 95 stopped in SYSDETMG.
 CB_TEST("build.tool_folder.a_call_across_the_end_of_the_segment_stays_far", [] {
-    if (!own_tools::available() || !x86link::available()) return;
+    if (!own_tools::available() || !period_link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("ln-wrap");
     const std::vector<std::pair<std::string, std::string>> sources = {
@@ -237,7 +235,7 @@ CB_TEST("build.tool_folder.a_call_across_the_end_of_the_segment_stays_far", [] {
         script += "file " + name + ".obj\n";
     }
     fs::write_text(folder / "t.lnk", script);
-    CB_CHECK_EQ(x86link::link({"@t.lnk"}, folder, {}).exit_code, 0);
+    CB_CHECK_EQ(period_link::link({"@t.lnk"}, folder, {}).exit_code, 0);
     const Bytes image = fs::read_file(folder / "t.dll");
     const formats::ne::Module made = formats::ne::Module::open_file(folder / "t.dll");
     CB_CHECK(made.segments()[0].length > 60000);
@@ -254,7 +252,7 @@ CB_TEST("build.tool_folder.a_call_across_the_end_of_the_segment_stays_far", [] {
 // Of two far calls in a row that become near ones the linker writes over the NOP between them; the last call of another segment, at an offset that happens to
 // fit, has left no NOP before this one. (PROGMAN's MOVEITEMDLGPROC lost the `push di` before a call)
 CB_TEST("build.tool_folder.a_near_call_made_of_a_far_one_leaves_the_instruction_before_it", [] {
-    if (!own_tools::available() || !x86link::available()) return;
+    if (!own_tools::available() || !period_link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("ln-row");
     const auto compile = [&](const std::string& name, const std::string& segment, const std::string& text) {
@@ -271,7 +269,7 @@ CB_TEST("build.tool_folder.a_near_call_made_of_a_far_one_leaves_the_instruction_
     std::size_t near_calls = 0;
     for (int bytes = 1; bytes <= 48; ++bytes) {   // (at one of them the second call is 5 bytes past the first's offset)
         compile("pad", "TWO", "char __based(__segname(\"_CODE\")) pad[" + std::to_string(bytes) + "] = {1};\n");
-        CB_CHECK_EQ(x86link::link({"@t.lnk"}, folder, {}).exit_code, 0);
+        CB_CHECK_EQ(period_link::link({"@t.lnk"}, folder, {}).exit_code, 0);
         const Bytes image = fs::read_file(folder / "t.dll");
         const std::string_view all = as_text(image);
         for (std::size_t at = 0; (at = all.find("\x0E\x3E\xE8", at)) != std::string_view::npos; ++at) {
@@ -283,44 +281,40 @@ CB_TEST("build.tool_folder.a_near_call_made_of_a_far_one_leaves_the_instruction_
     stdfs::remove_all(folder, ec);
 });
 
-// The compilers and the linker make the same bytes on every system: these were made on Windows. (An edit to them that changes what they
-// make changes these too, on every system alike.)
-// (Goes with OpenWatcom's compilers: of ours the lists of agreements say the same on every system, compiler_compare.what_agreed_...)
+// The assembler and the linker make the same bytes on every system: these were made on Windows. (An edit to them that changes what they make changes these too,
+// on every system alike. For the compiler the lists of agreements say it: compiler_compare.what_agreed_...)
 CB_TEST("build.tool_folder.the_same_source_makes_the_same_program_on_every_system", [] {
-    if (!x86cc::available() || !x86link::available()) return;
+    if (!own_tools::available() || !period_link::available()) return;
     std::error_code ec;
     const stdfs::path folder = fresh("same");
-    fs::write_text(folder / "Shared.H", "#define BIAS 0x80000001UL\n");
-    fs::write_text(folder / "t.c",
-                   "#include \"shared.h\"\nstatic const char *words[] = {\"one\", \"two\", \"three\"};\ndouble scale = 1.0 / 3.0;\n"
-                   "unsigned long hash(const char *s, long n) { unsigned long h = BIAS; while (n-- > 0) h = (h << 5) + (h >> 27) + *s++; return h; }\n"
-                   "long pick(int i, long d) { switch (i) { case 0: return d / 7; case 1: return d % 1000L; case 2: return -d >> 3; case 9: return "
-                   "hash(words[d % 3], 3); } return i * 1.5; }\nint start(int a) { return (int)pick(a, a * 100000L) + (int)(scale * a); }\n");
-    const auto made = [&](x86cc::Target target, std::vector<std::string> cflags, std::vector<std::string> format) {
-        cflags.insert(cflags.end(), {"-zq", "-zl", "-ox", "-fpi87", "-fo=t.obj", "t.c"});
-        CB_CHECK_EQ(x86cc::compile(target, cflags, folder).exit_code, 0);
-        format.insert(format.end(), {"option", "quiet,nodefaultlibs,start=start_,undefsok,map", "file", "T.OBJ", "name", "t.exe"});
-        x86link::link(format, folder);
-        Bytes image = fs::read_file(folder / "t.exe");
+    fs::write_text(folder / "Shared.INC", "BIAS equ 5\n");
+    fs::write_text(folder / "t32.asm", "include shared.inc\n.386\n.model flat\n.const\nwords dd offset one, offset two, offset three\none db \"one\", 0\ntwo db \"two\", 0\n"
+                                       "three db \"three\", 0\n.data\nscale dd BIAS\n.data?\nkept dd 40 dup (?)\n.code\n_start proc\n mov ecx, scale\n mov eax, words[ecx*4-20]\n"
+                                       " add kept[ecx*4], eax\n jmp near ptr last\n_start endp\nlast proc\n mov eax, offset kept\n ret\nlast endp\nend _start\n");
+    fs::write_text(folder / "t16.asm", "include shared.inc\n.model large\n.stack 256\n.data\nscale dw BIAS\nwords dd far_one, start\n.code\nstart proc\n mov ax, @data\n mov ds, ax\n"
+                                       " mov bx, scale\n call dword ptr words\n mov ax, 4C00h\n int 21h\nstart endp\nother_text segment word public 'CODE'\nassume cs:other_text\n"
+                                       "far_one proc far\n mov ax, seg scale\n lea dx, scale\n retf\nfar_one endp\nother_text ends\nend start\n");
+    const auto made = [&](const std::string& name, std::vector<std::string> arguments, std::vector<std::string> format) {
+        arguments.insert(arguments.end(), {"/nologo", "/c", name + ".asm"});
+        CB_CHECK_EQ(own_tools::run(own_tools::Tool::Assembler, Processor::i386, arguments, folder, {}).exit_code, 0);
+        format.insert(format.end(), {"option", "quiet,nodefaultlibs,map", "file", name + ".OBJ", "name", name + ".exe"});
+        period_link::link(format, folder);
+        Bytes image = fs::read_file(folder / (name + ".exe"));
         if (const std::size_t pe = as_text(image).find(std::string_view("PE\0\0", 4)); pe < image.size() - 12)
             std::fill_n(image.begin() + static_cast<std::ptrdiff_t>(pe) + 8, 4, std::uint8_t{0});   // (when it was linked)
         const auto digest = crypto::sha256(image);
-        const Bytes map = fs::read_file(folder / "t.map");
+        const Bytes map = fs::read_file(folder / (name + ".map"));
         CB_CHECK(as_text(map).find("\r\n") != std::string_view::npos);
         return crypto::to_hex(ByteView(digest.data(), digest.size())).substr(0, 16);
     };
-    CB_CHECK_EQ(made(x86cc::Target::i386, {"-bt=nt"}, {"format", "windows", "nt"}), "b22184ee5d71b91b");
-    CB_CHECK_EQ(made(x86cc::Target::i86, {"-bt=dos", "-ml"}, {"format", "dos"}), "3fa6a892ae23600f");
+    CB_CHECK_EQ(made("t32", {"/coff"}, {"format", "windows", "nt", "option", "start=_start"}), "a924803cefc4668c");
+    CB_CHECK_EQ(made("t16", {}, {"format", "dos"}), "e4c766d9317badf5");
     stdfs::remove_all(folder, ec);
 });
 
 CB_TEST("build.tool_folder.links_in_two_folders_on_two_threads_leave_the_working_folder_alone", [] {
-    if (!own_tools::available() || !x86link::available()) return;
+    if (!own_tools::available() || !period_link::available()) return;
     std::error_code ec;
-    const stdfs::path watcom = tools::in_toolchains("openwatcom/rel").value_or(testing::data_path("../toolchains/openwatcom/rel"));
-    if (!stdfs::is_regular_file(watcom / "binnt64" / "wlink.lnk", ec)) {
-        throw cb::testing::Skipped("needs OpenWatcom (" + fs::to_text(watcom) + ")");
-    }
     const stdfs::path one = fresh("ln-one");
     const stdfs::path two = fresh("ln-two");
     fs::write_text(one / "t.c", "int f(int a) { return a + 1; }\n");
@@ -339,10 +333,9 @@ CB_TEST("build.tool_folder.links_in_two_folders_on_two_threads_leave_the_working
         }
     });
     const std::vector<std::string> args = {"format", "raw", "bin", "option", "quiet", "option", "nodefaultlibs", "file", "t.obj", "name", "t.bin"};
-    const std::map<std::string, std::string> environment = {{"WATCOM", fs::to_text(watcom)}};
     int first = -1, second = -1;
-    std::thread a([&] { for (int i = 0; i < 10; ++i) first = x86link::link(args, one, environment).exit_code; });
-    std::thread b([&] { for (int i = 0; i < 10; ++i) second = x86link::link(args, two, environment).exit_code; });
+    std::thread a([&] { for (int i = 0; i < 10; ++i) first = period_link::link(args, one).exit_code; });
+    std::thread b([&] { for (int i = 0; i < 10; ++i) second = period_link::link(args, two).exit_code; });
     a.join();
     b.join();
     running = false;

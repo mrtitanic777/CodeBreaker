@@ -10,7 +10,7 @@
 
 #include "build/library_routines32.hpp"
 #include "build/own_compiler.hpp"
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/sys.hpp"
@@ -61,7 +61,7 @@ inline Ran run(std::string_view body, const std::vector<std::string>& switches =
                                                                     {"GetExitCodeThread", "_GetExitCodeThread@8"}, {"Sleep", "_Sleep@4"}, {"ExitProcess", "_ExitProcess@4"}, {"RaiseException", "_RaiseException@16"}})
         if (std::ranges::find(system, symbol, &build::SystemRoutine::symbol) == system.end()) system.push_back({name, symbol});
     for (const auto& [name, symbol] : system) line.insert(line.end(), {"import", "'" + symbol + "'", "KERNEL32." + name});
-    const auto linked = build::x86link::link(line, dir.path());
+    const auto linked = build::period_link::link(line, dir.path());
     CB_CHECK_EQ(linked.out + linked.err, "");
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(dir.path() / "t.exe")};

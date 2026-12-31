@@ -728,18 +728,20 @@ target_link_libraries(format_check PRIVATE cb_platforms cb_formats cb_core)
 # they call Windows' C library functions that build/host/Posix gives (it is in cb_build_tools, which links them; they link it back).
 add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
 add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
-# CodeBreaker's own 16-bit code generator (build/codegen16; docs/development/own-compiler.md), which wcc gives its functions to.
+# WinCompiler's 16-bit code generator (build/codegen16; docs/development/own-compiler.md). cb_build_tools links it for WinCompiler's front end; wcc gives it its
+# functions too.
 file(GLOB CB_CODEGEN16_SOURCES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*.cpp")
 add_library(cb_codegen16 STATIC ${CB_CODEGEN16_SOURCES})
 cb_apply_flags(cb_codegen16)
 target_link_libraries(cb_wcc_i86 INTERFACE "$<LINK_ONLY:cb_codegen16>")   # (none of its flags: they are not the old C sources')
-# ... and its 32-bit one (build/codegen32), for wcc386. It takes the tree and some passes of the other.
+# ... and the 32-bit one (build/codegen32), which wcc386 uses as well. It takes the tree and some passes of the other.
 file(GLOB CB_CODEGEN32_SOURCES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*.cpp")
 add_library(cb_codegen32 STATIC ${CB_CODEGEN32_SOURCES})
 cb_apply_flags(cb_codegen32)
 target_link_libraries(cb_codegen32 PUBLIC cb_codegen16)
 target_link_libraries(cb_wcc_386 INTERFACE "$<LINK_ONLY:cb_codegen32>")
 cb_area(build_tools)
+target_link_libraries(cb_build_tools PRIVATE cb_codegen32 cb_codegen16)   # (WinCompiler's; the next line's are OpenWatcom's)
 target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386)
 if(NOT WIN32)
   foreach(tool cb_wlink_support cb_wlink cb_wcc_i86 cb_wcc_386)

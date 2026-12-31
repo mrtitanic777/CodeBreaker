@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "build/x86link/x86link.hpp"
+#include "build/period_link.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
@@ -127,7 +127,7 @@ CB_TEST("own_front.the_first_error_has_the_line_of_its_own_file", [] {
 // Two files of 32-bit C as OMF objects, linked by the linker a module's rebuild uses, and run by Windows itself. `stub` says nothing of its arguments, as the
 // C of an import's stub does not.
 CB_TEST("own_front.objects_of_32_bits_are_linked_and_run", [] {
-    if (!sys::kWindows || !build::x86link::available()) return;
+    if (!sys::kWindows || !build::period_link::available()) return;
     const fs::ScopedTempDir dir("cb-own-front32");
     fs::write_text(dir.path() / "a.c",
                    "#pragma pack(push, 1)\nstruct piece { unsigned char bytes[5]; void *to; };\n#pragma pack(pop)\n"
@@ -153,7 +153,7 @@ CB_TEST("own_front.objects_of_32_bits_are_linked_and_run", [] {
         CB_CHECK_EQ(compiled.out + compiled.err, std::string(name) + "\n");      // (cl names the file)
     }
     CB_CHECK_EQ(int(fs::read_file(dir.path() / "a.obj").at(0)), 0x80);
-    const auto linked = build::x86link::link({"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start@0'", "option", "nodefaultlibs", "option", "map", "name", "t.exe",
+    const auto linked = build::period_link::link({"option", "quiet", "format", "windows", "nt", "runtime", "console", "option", "start='_start@0'", "option", "nodefaultlibs", "option", "map", "name", "t.exe",
                                               "file", "a.obj,b.obj", "import", "'_ExitProcess@4'", "KERNEL32.ExitProcess"},
                                              dir.path());
     CB_CHECK_EQ(linked.out + linked.err, "");

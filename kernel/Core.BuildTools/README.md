@@ -7,7 +7,7 @@ The tools that make programs from C source, a part of `Core.dll`: OpenWatcom's C
 Every run has its own state and its own folder, so any number go at once, each on its own thread. They run on Windows and Linux: what they
 call of Windows' C library is given elsewhere by `src/build/host/Posix`, and the same input makes the same file on both.
 
-Programs reach it through the kernel's `Bd` functions (`CbBuild.h`); C++ code uses `build/x86cc/x86cc.hpp` and `build/x86link/x86link.hpp`
+Programs reach it through the kernel's `Bd` functions (`CbBuild.h`); C++ code uses `build/x86cc/x86cc.hpp` and `build/period_link.hpp`
 (Build), which call them.
 
 Both folders are OpenWatcom's source, kept close to its origin; each has an `OPEN_WATCOM.md`.
