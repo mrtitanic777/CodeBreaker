@@ -8,7 +8,7 @@
 // types of their fields, constants with a type, strings, and macros. An entry a line, its cells apart by tabs:
 //
 //     I  header  other header  when            the first includes the second: before its own text; "after" it; "full": after it, not with
-//                                              WIN32_LEAN_AND_MEAN; "part": what the first declares stands in the second
+//                                              WIN32_LEAN_AND_MEAN; "if ...": after it, under this #if; "part": what the first declares stands in the second
 //     T  name  header  type  before  after  "strict"   typedef type before-name-after ("strict": FARPROC without STRICT)
 //     U  name  header  type  before  after     the same name where UNICODE is defined
 //     H  name  header  "far"                   a handle: a type of its own with STRICT, else HANDLE (in 16 bits UINT, a far one DWORD)
@@ -19,6 +19,9 @@
 //     A  name  header                          the name means nameA or nameW
 //     M  name  header  (parameters)  body      any other macro
 //     L  (empty)  header  text                 a line as it stands
+//     Y  name  header  base  identifier  then for each method of its own: result  name  parameters' types
+//                                              an OLE interface: a class for C++, a table of functions for C; IID_name with it
+//     G  name  header  identifier              any other identifier (a class's)
 //
 // A tag that starts with # stands for none: the record or enum is written where it is used. The order is the one they are declared in.
 #pragma once
@@ -69,6 +72,8 @@ private:
     std::string body_of(const Entry& record, int depth) const;
     const Entry* nameless_in(std::string_view type) const;
     std::string written_out(const std::string& type, int depth) const;
+    std::vector<const Entry*> bases_and(const Entry& interface_entry) const;
+    std::string interface_of(const Entry& entry) const;
     std::string packed(const std::string& packing, const std::string& record) const;
     void write(std::string& out, const Entry& entry) const;
 
@@ -77,6 +82,7 @@ private:
     std::map<std::string, Header> headers_;
     std::map<std::string, std::string, std::less<>> part_of_;
     std::map<std::string, const Entry*, std::less<>> nameless_;   // the records and enums without a tag
+    std::map<std::string, const Entry*, std::less<>> interfaces_;
 };
 
 }  // namespace cb::symbols::windows_headers

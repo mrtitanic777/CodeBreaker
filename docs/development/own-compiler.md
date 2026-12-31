@@ -292,6 +292,24 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 Not there: `_popen`, `_spawn...` and `_exec...`, `_controlfp` and its family (but `_fpreset`), `_searchenv`, `_cprintf` and `_cscanf`, `_hypot`, `_cabs` and the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
 `operator new` and the exceptions of C++, and all of 16 bits. A program that calls one of them gets `LNK2001`.
 
+## Windows' headers and import libraries
+
+A program that includes `windows.h` needs no SDK. When `cl` cannot find a header of Windows in any of the program's folders, CodeBreaker makes it from its lists of names, types and numbers
+(`config/knowledge/windows/declarations`); `link` gets the import libraries, and in 32 bits `uuid.lib` with OLE's identifiers, the same way. A header or a library the program brings itself always goes first.
+
+**What `windows.h` includes** follows the header of the Windows 95 SDK, with the same switches:
+
+| Defined | What it does in 32 bits |
+|---|---|
+| nothing | `windows.h` has RPC and OLE too (`rpc.h`, `ole2.h`) |
+| `WIN32_LEAN_AND_MEAN` | Leaves out the headers a small program seldom needs, RPC and OLE among them |
+| `NOGDI` | Leaves out `commdlg.h`, `winspool.h` and OLE |
+| `INC_OLE2` | Has `ole2.h` even with one of the two above |
+| `INC_OLE1` | Asks for `ole.h`, the older OLE, instead. CodeBreaker does not have that header: `cl` ends with C1083, `Cannot open include file: 'ole.h'` |
+| `NOSERVICE`, `NOMCX`, `NOIME` | Leave out `winsvc.h`, `mcx.h` and `imm.h` |
+
+Older 32-bit SDKs (Windows NT 3.1, Visual C++ 1.0 and 1.10) take `ole.h` unless `INC_OLE2` is defined. The 16-bit `windows.h` includes neither.
+
 ## Resources
 
 `codebreaker rc` makes a resource script into a `.res` file: in 32 bits as the RC of Visual C++ 2.0 does, in 16 bits as RC 3.11, that of 1.52c. In 16 bits it also puts the resources into a finished program or DLL, and brings its segments
