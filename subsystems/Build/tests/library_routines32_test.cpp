@@ -12,7 +12,6 @@
 #include "build/library_routines32.hpp"
 #include "build/own_front.hpp"
 #include "build/own_tools.hpp"
-#include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
@@ -133,9 +132,9 @@ CB_TEST("library_routines32.the_builds_switches_stay_as_they_are_without_the_var
 });
 
 // Compiled by our generator, linked with the routines and run by Windows itself: its exceptions come to __except_handler3, and RtlUnwind back to
-// __global_unwind2. Each step adds its digit to `log`.
+// __global_unwind2. Each step adds its digit to `log`, a variable without a value: the routine of that name must not take its place.
 CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
-    if (!sys::kWindows || !build::x86cc::available() || !build::x86link::available()) return;
+    if (!sys::kWindows || !build::own_tools::available() || !build::x86link::available()) return;
     const fs::ScopedTempDir dir("cb-library32");
     fs::write_text(dir.path() / "t.c",
                    "int _abnormal_termination(void);\nunsigned long _exception_code(void);\n"
@@ -149,8 +148,8 @@ CB_TEST("library_routines32.exceptions_of_windows_are_handled", [] {
                    "void __cdecl goes_on(void) { __try { RaiseException(0x1234, 0, 0, 0); add(7); } __except (filter(_exception_code(), 0x1234, 1, -1)) { add(9); } }\n"
                    "void __stdcall start(void) { int kept = 100; fault(); if (log != 12345) ExitProcess(log); log = 0; if (leaves() != 6 || log != 6) ExitProcess(1000 + log);\n"
                    "  log = 0; goes_on(); if (log != 17) ExitProcess(2000 + log); ExitProcess(kept); }\n");
-    const auto compiled = build::x86cc::compile(build::x86cc::Target::i386, {"-bt=nt", "-zq", "-w0", "-s", "-zl", "-ecd", "-4r", "-zmss", "-oilr", "t.c"}, dir.path());
-    CB_CHECK_EQ(compiled.out + compiled.err, "");
+    const auto compiled = build::own_front::compile_as_cl(build::Processor::i386, {"/c", "/NF", "/Zl", "/w", "/Gz", "/O1", "/Oi", "t.c"}, dir.path());
+    CB_CHECK_EQ(std::to_string(compiled.exit_code) + compiled.out, "0t.c\n");
     const Bytes object = fs::read_file(dir.path() / "t.obj");
     const std::set<std::string> wanted = build::library_routines32_missing({&object, 1});
     for (const char* name : {"__except_handler3", "__global_unwind2", "__local_unwind2", "__abnormal_termination", "__except_list"}) CB_CHECK(wanted.contains(name));
