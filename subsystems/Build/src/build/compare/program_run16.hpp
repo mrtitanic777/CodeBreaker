@@ -21,7 +21,9 @@ inline constexpr std::size_t kMostSteps16 = 400'000'000;
 // in its folder.
 enum class Coprocessor : std::uint8_t { Present, Absent };
 
-// `program` is run with `command_line`; its files are those of `folder`. Libraries (NAME.DLL) are taken from there too.
-ProgramRun16 run_program16(const std::filesystem::path& program, std::string_view command_line, const std::filesystem::path& folder, std::size_t most = kMostSteps16, Coprocessor coprocessor = Coprocessor::Present);
+// `program` is run with `command_line`; its files are those of `folder`. Libraries (NAME.DLL) are taken from there too, and the programs that a DOS program starts.
+// `keys` are struck on the keyboard; when a program waits for one more, it fails.
+ProgramRun16 run_program16(const std::filesystem::path& program, std::string_view command_line, const std::filesystem::path& folder, std::size_t most = kMostSteps16, Coprocessor coprocessor = Coprocessor::Present,
+                           std::string_view keys = {});
 
 }  // namespace cb::build::compare

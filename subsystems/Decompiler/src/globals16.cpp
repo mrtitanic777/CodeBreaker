@@ -14,6 +14,13 @@ namespace cb::decompile::globals16 {
 
 namespace {
 
+// A near pointer into the data segment. (Its segment is a register's name, or an object: a segment of the module, an import's.)
+bool g16_near_ds(const Json& t) {
+    if (!t.is_object() || t.value("kind", "") != "ptr" || t.value("space", "") != "near") return false;
+    const auto seg = t.find("seg");
+    return seg != t.end() && *seg == "ds";
+}
+
 // `*(T near DS *)<number>`: a Unary * of a near pointer through DS that is a number (as the Lit itself, or a Cast of one). -> (offset,
 // the pointer's `to` type), or nothing.
 std::optional<std::pair<std::int64_t, const Json*>> g16_place(const Json& n) {
@@ -30,8 +37,7 @@ std::optional<std::pair<std::int64_t, const Json*>> g16_place(const Json& n) {
     }
     if (!lit->is_object() || lit->value("node", "") != "Lit" || !lit->contains("value") || !(*lit)["value"].is_number_integer()) return std::nullopt;
     if (ptr == nullptr) ptr = lit->contains("type") ? &(*lit)["type"] : nullptr;
-    if (ptr == nullptr || !ptr->is_object() || ptr->value("kind", "") != "ptr" || ptr->value("space", "") != "near" || ptr->value("seg", "") != "ds")
-        return std::nullopt;
+    if (ptr == nullptr || !g16_near_ds(*ptr)) return std::nullopt;
     const auto to = ptr->find("to");
     if (to == ptr->end()) return std::nullopt;
     return std::make_pair((*lit)["value"].get<std::int64_t>(), &*to);
@@ -110,7 +116,7 @@ int fold_pointers(Json& doc) {
         while (x->is_object() && x->value("node", "") == "Cast" && x->contains("x")) x = &(*x)["x"];
         if (!x->is_object() || x->value("node", "") != "Lit" || !x->contains("value") || !(*x)["value"].is_number_integer() || !x->contains("type")) return std::nullopt;
         const Json& t = (*x)["type"];
-        if (!t.is_object() || t.value("kind", "") != "ptr" || t.value("space", "") != "near" || t.value("seg", "") != "ds") return std::nullopt;
+        if (!g16_near_ds(t)) return std::nullopt;
         const std::int64_t k = (*x)["value"].get<std::int64_t>();
         if (k <= 0 || k > 0xFFFF) return std::nullopt;
         return k;
@@ -357,7 +363,7 @@ std::optional<G16Index> g16_index(const Json& n) {
     const Json& c = n["x"];
     if (c.value("node", "") != "Cast" || !c.contains("type") || !c.contains("x")) return std::nullopt;
     const Json& ptr = c["type"];
-    if (!ptr.is_object() || ptr.value("kind", "") != "ptr" || ptr.value("space", "") != "near" || ptr.value("seg", "") != "ds" || !ptr.contains("to")) return std::nullopt;
+    if (!g16_near_ds(ptr) || !ptr.contains("to")) return std::nullopt;
     const Json& sum = c["x"];
     if (sum.value("node", "") != "Binary" || sum.value("op", "") != "+" || !sum.contains("left") || !sum.contains("right")) return std::nullopt;
     for (const auto& [scaled, lit] : {std::pair{&sum["left"], &sum["right"]}, std::pair{&sum["right"], &sum["left"]}}) {

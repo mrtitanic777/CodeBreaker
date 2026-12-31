@@ -80,6 +80,7 @@ private:
             line(std::format("Module: {}", module.called()));
             for (const Symbol* const s : mine) {
                 const char mark = s->users.empty() ? '*' : std::ranges::all_of(s->users, [&](std::size_t u) { return u == m; }) ? '+' : ' ';
+                if (p_.is_flat() && s->place && s->place->segment && p_.is_left_out(m, *s->place->segment)) continue;        // (in 16 bits LINK lists it, at 0000:0000)
                 const auto at = p_.location(*s);
                 line(std::format("{}{}     {}", at ? place(*at) : p_.is_flat() ? std::format("{:08x}", s->place->offset) : std::format("0000:{:04x}", s->place->offset), s->is_wanted ? ' ' : mark, s->name));
             }

@@ -82,6 +82,13 @@ int _LIB_CALL mbtowc(wchar_t *to, const char *text, size_t count);
 int _LIB_CALL wctomb(char *to, wchar_t c);
 size_t _LIB_CALL mbstowcs(wchar_t *to, const char *text, size_t count);
 size_t _LIB_CALL wcstombs(char *to, const wchar_t *text, size_t count);
+#ifdef _LIB_16
+int __far __cdecl _fmblen(const char __far *text, size_t count);
+int __far __cdecl _fmbtowc(wchar_t __far *to, const char __far *text, size_t count);
+int __far __cdecl _fwctomb(char __far *to, wchar_t c);
+size_t __far __cdecl _fmbstowcs(wchar_t __far *to, const char __far *text, size_t count);
+size_t __far __cdecl _fwcstombs(char __far *to, const wchar_t __far *text, size_t count);
+#endif
 
 /* ---- paths */
 
@@ -93,6 +100,16 @@ size_t _LIB_CALL wcstombs(char *to, const wchar_t *text, size_t count);
 void _LIB_CALL _splitpath(const char *path, char *drive, char *folder, char *name, char *extension);
 void _LIB_CALL _makepath(char *path, const char *drive, const char *folder, const char *name, const char *extension);
 char *_LIB_CALL _fullpath(char *to, const char *path, size_t size);
+/* The path of a file in this folder, or else in the first of those that the variable lists (PATH) where it is; "": in none. */
+void _LIB_CALL _searchenv(const char *name, const char *variable, char *path);
+#ifndef _LIB_16
+
+/* ---- small services of the computer */
+
+void _LIB_CALL _beep(unsigned int hertz, unsigned int milliseconds);
+void _LIB_CALL _sleep(unsigned long milliseconds);
+void _LIB_CALL _seterrormode(int mode);         /* Windows' own SEM_... */
+#endif
 
 /* ---- the program */
 
@@ -117,6 +134,8 @@ extern int __argc;
 extern char **__argv;
 extern char **_LIB_NEAR _environ;
 extern int _LIB_NEAR _fmode;                      /* how files are opened: _O_TEXT, _O_BINARY; 0: as text */
+extern char _LIB_FAR *_LIB_NEAR _pgmptr;         /* the program's name */
+extern int _LIB_NEAR _fileinfo;                  /* not 0: a program that _spawn starts knows the open files by their numbers */
 #ifdef _LIB_16
 extern unsigned int __near _osver, __near _winver;      /* the versions of DOS and of Windows, and their parts */
 extern unsigned char __near _osmajor, __near _osminor, __near _winmajor, __near _winminor;
@@ -128,7 +147,6 @@ extern unsigned char __near _osmode;
 #define _PROT_MODE 1
 extern unsigned char __near _cpumode;
 extern unsigned int __near _psp;        /* the segment of the program's prefix */
-extern char __far *__near _pgmptr;      /* the program's name */
 #else
 extern unsigned int _osver, _winver, _winmajor, _winminor;
 #endif

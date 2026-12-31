@@ -50,10 +50,10 @@ Ran run(const stdfs::path& exe, std::vector<std::string> args, const stdfs::path
     spec.env["LIB"] = fs::to_text(tools.libraries);
     spec.env_remove = {"INCLUDE", "CL", "LINK", "ML"};
     spec.err = process::Capture::Merge;
-    spec.timeout = std::chrono::minutes(2);
+    spec.timeout = std::chrono::minutes(10);   // (a hang only: on a busy computer one of thousands took more than two, and nothing was linked)
     const process::ProcessResult r = process::run(spec);
     std::string said = text::from_latin1(r.out);
-    if (r.timed_out) said += " (stopped after two minutes)";
+    if (r.timed_out) said += " (stopped after ten minutes)";
     return {r.exit_code == 0 && !r.timed_out, std::move(said)};
 }
 

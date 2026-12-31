@@ -236,6 +236,22 @@ CB_TEST("engine.native_cpp.methods_no_table_holds_are_methods", [] {
     CB_CHECK(m.same);
 });
 
+// Arguments pushed before a call through a table that are for a later call, and the constructors of derived classes, inlined: `add(s->weigh(r, 2), l->state(), 9)` pushes the 9 first, and `state` is no function of one.
+CB_TEST("engine.native_cpp.what_is_pushed_for_a_later_call_is_that_calls", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    std::string text;
+    const Measured m = measure(kit, "slots_vc4_O2", "x86", &text);
+    CB_CHECK(text.find("pushed_") == std::string::npos);
+    CB_CHECK(text.find("unaff_") == std::string::npos);
+    CB_CHECK(m.compiled);
+    CB_CHECK(m.same);
+});
+
 // The C++ library's string and vector: the compiler's own code for their members is identified by signature (the probe program's, built by the same
 // toolset: config/symbols/runtime_signatures.json) and a call of it is written as the library's (config/symbols/std_calls.txt), not decompiled.
 CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that_behave_the_same", [] {

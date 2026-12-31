@@ -1422,19 +1422,41 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
         if (to.get("node") == "Name" && !field_sym(to) && (is_far(to.get("type")) || now->far.count(name_of(to)) != 0)) through_ss(at(e, "value"), at(e, "value"), type_text(to.get("type"), "", true));
     }
     const ParentMap parent = parents(nodes);
+    // Whether L2 says the machine's read or write at `e`, or of a member of what is there, was in SS (docs/design/l2.md, "Reads and writes"): nothing where it
+    // was through a far pointer, or no read of its own.
+    const auto stated = [&](X e) -> std::optional<bool> {
+        while (e.is_dict()) {
+            if (const ir::Access* a = e.access()) {
+                if (a->space != ir::AddressSpace::Near || !a->segment) return std::nullopt;
+                const auto* reg = std::get_if<ir::SegmentRegister>(&*a->segment);
+                return reg != nullptr && *reg == ir::SegmentRegister::Ss;
+            }
+            const X up = parent_of(parent, e);
+            if (!up.is_dict()) break;
+            const std::string kind = node_kind(up);
+            if (kind != "Paren" && !(kind == "Select" && id(at(up, "obj")) == id(e)) && !(kind == "Index" && id(at(up, "arr")) == id(e) && e.get("type").get("kind") == "array")) break;
+            e = up;
+        }
+        return std::nullopt;
+    };
     for (const auto& np : nodes) {
         const X& e = np.e;
         X p;
         if (at(e, "node") == "Index") p = at(e, "arr");
         else if (e.is_dict() && star(e)) p = at(e, "x");
-        if (p.is_none() || in_whole(e) || (in_whole(p) && p.get("node") != "Name") || !placed(p, held) || (held.empty() && here.empty() && !varies(p))) continue;
+        if (p.is_none() || in_whole(e) || (in_whole(p) && p.get("node") != "Name")) continue;
+        const std::optional<bool> ss = stated(e);
+        // (`(&x)[i]`: the compiler takes the address of a local for one in DS)
+        if (ss ? !*ss || !(varies(p) || (node_kind(e) == "Index" && node_kind(node_kind(p) == "Paren" ? X(at(p, "x")) : p) == "Unary")) : !placed(p, held) || (held.empty() && here.empty() && !varies(p))) continue;
         // (not a frame's array itself, which the compiler reads through ss; nor what only makes an address of it, `&p->f_2`)
         const X base = p.get("node") == "Paren" ? at(p, "x") : p;
-        if (base.get("node") == "Name" && ((held.count(name_of(base)) == 0 && here.count(id(base)) == 0) || fars.count(name_of(base)) != 0)) continue;
+        if (base.get("node") == "Name" && ((!ss && held.count(name_of(base)) == 0 && here.count(id(base)) == 0) || fars.count(name_of(base)) != 0 || now->far.count(name_of(base)) != 0)) continue;
+        // (written far where it is marked so; its type may be the core's, whose pointers are four bytes once their segment is joined to them)
+        if (ss && mark(p) == "_far") continue;
         X up = parent_of(parent, e);
         while (up.is_dict() && (up.get("node") == "Select" || up.get("node") == "Paren" || (up.get("node") == "Index" && up.get("arr").get("type").get("kind") == "array"))) up = parent_of(parent, up);
         if (up.is_dict() && up.get("node") == "Unary" && up.get("op") == "&" && !py::truthy(up.get("postfix"))) continue;
-        const std::string t = p.get("node") == "Cast" ? cast_type(p) : type_text(p.get("type"));
+        const std::string t = p.get("node") == "Cast" ? cast_type(p) : ss && base.get("node") == "Cast" ? cast_type(base) : type_text((ss ? base : p).get("type"));
         if (!py::endswith(t, "*") || t.find("__") != std::string::npos || py::startswith(t, "code")) continue;
         const std::string to = t.substr(0, t.size() - 1);
         if (const auto place = now->whole.find(id(p)); place != now->whole.end()) {
@@ -2482,7 +2504,8 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
     bool any_addr = false;
     if (!esp && !any_arr)
         for (auto& np : nodes)
-            if (at(np.e, "node") == "Name" && names.count(name_of(np.e)) && seen.count(id(np.e)) && addressed(np.e)) {
+            // (`_axStack_10`: the local read wider than it is, with those behind it)
+            if (at(np.e, "node") == "Name" && seen.count(id(np.e)) && ((names.count(name_of(np.e)) && addressed(np.e)) || (py::startswith(name_of(np.e), "_") && names.count(name_of(np.e).substr(1))))) {
                 any_addr = true;
                 break;
             }
@@ -2584,6 +2607,186 @@ void p_globals_through(Nodes& nodes, const std::set<std::string>&) {
             rewrite(e, [kind](const X& x) { return "(" + kind + " *)" + global_now(name_of(x)); });
         else if (p.get("node") == "Index" && same(p.get("arr"), e))
             rewrite(e, [kind](const X& x) { return "((" + kind + " *)" + global_now(name_of(x)) + ")"; });
+    }
+}
+
+// A local that is a number where it is declared and a pointer where it is used (the stack has two of the source's variables at one place):
+// `*_f.xStack_18` is `*(int4 *)_f.xStack_18`. DISK.SYS, WINPRINT, MODEM.
+void p_locals_through(Nodes& nodes, const std::set<std::string>&) {
+    static const re::Regex NUMBER("(u?int4|xunknown4) (\\w+)");
+    if (now->f.called_through == nullptr) return;   // (of flat 32-bit code)
+    std::map<std::string, std::string> numbers;
+    for (const X& v : now->locals)
+        if (const re::Match m = NUMBER.fullmatch(py::strip(decl_now(v)))) numbers[m.group(2)] = m.group(1);
+    if (numbers.empty()) return;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X& p = np.p;
+        if (at(e, "node") != "Name" || in_whole(e) || p.is_none() || in_whole(p)) continue;
+        const auto number = numbers.find(name_of(e));
+        if (number == numbers.end()) continue;
+        const bool index = p.get("node") == "Index" && same(p.get("arr"), e);
+        const X type = e.get("type");
+        const bool pointer = type.is_dict() && type.get("kind") == "ptr";
+        // (`xStack_8 + 6` of such a pointer is six of what it points to on, not six bytes: DISK's IoSetPartitionInformation wrote the type at 6, not 18h)
+        const bool steps = pointer && p.get("node") == "Binary" && (p.get("op") == "+" || p.get("op") == "-");
+        if (!index && !steps && !(p.get("node") == "Unary" && p.get("op") == "*" && !py::truthy(p.get("postfix")))) continue;
+        const std::string to = "(" + (pointer ? py::strip(type_text(type, "")) : number->second + " *") + ")";
+        rewrite(e, [to, index](const X& x) { return index ? "(" + to + raw_now(x) + ")" : to + raw_now(x); });
+    }
+}
+
+// `_axStack_10`: the decompiler's name for a local taken at another width than its own. Where the frame's locals keep their places it is the bytes there,
+// `*(int4 *)&_f.axStack_10`; elsewhere it stays undeclared, and the function does not build.
+// (A place no local begins at has a name by itself, `stack0xffffffd9` or `_Stack_20`: 27h and 20h below the frame's end, which is the end of `_f`.)
+void p_wide_locals(Nodes& nodes, const std::set<std::string>&) {
+    if (now->f.called_through == nullptr || now->frame.empty()) return;
+    static const re::Regex PLACE("stack0x([0-9a-f]{8})|_?Stack_([0-9a-f]+)"), OWN("\\w*Stack_([0-9a-f]+)(?:_\\d+)?");
+    std::int64_t longest = 0;
+    for (const std::string& n : now->frame)
+        if (const re::Match m = OWN.fullmatch(n)) longest = std::max<std::int64_t>(longest, std::stoll(m.group(1), nullptr, 16));
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Name" || in_whole(e)) continue;
+        const std::string name = name_of(e);
+        if (name == ENTRY_SP && !now->frame.count(name)) {
+            rewrite(e, [](const X&) { return std::string("((int4)&_f + (int4)sizeof(_f))"); });
+            continue;
+        }
+        if (const re::Match m = PLACE.fullmatch(name); m && !now->frame.count(name)) {
+            const std::int64_t below = !m.group(1).empty() ? 0x100000000LL - std::stoll(m.group(1), nullptr, 16) : std::stoll(m.group(2), nullptr, 16);
+            const X type = e.get("type");
+            std::string text = type.is_dict() && type.get("kind") != "array" && type.get("kind") != "fn" ? py::strip(type_text(type, "")) : std::string();
+            if (text.empty() && np.p.get("node") == "Unary" && np.p.get("op") == "&") text = "uint1";   // (its address alone: `i < &stack0xffffffe0`)
+            if (below <= 0 || below > longest || text.empty()) continue;
+            const std::string spot = "*(" + text + (text.back() == '*' ? "*)" : " *)") + "((char *)&_f + " + std::to_string(longest - below) + ")";
+            rewrite(e, [spot](const X&) { return spot; });
+            continue;
+        }
+        if (!py::startswith(name, "_") || !now->frame.count(name.substr(1))) continue;
+        const X type = e.get("type");
+        if (!type.is_dict()) continue;
+        const std::string text = py::strip(type_text(type, ""));
+        if (text.empty() || type.get("kind") == "array" || type.get("kind") == "fn") continue;
+        rewrite(e, [text, name](const X&) { return "*(" + text + (text.back() == '*' ? "*)&_f." : " *)&_f.") + name.substr(1); });
+    }
+}
+
+// A structure of the size of a number, given a number or compared with one: `p[0x37] = (s_X)(q + 0x36)`. C has no such cast: the four bytes are the number's,
+// `*(int4 *)&p[0x37] = (int4)(q + 0x36)`. The adapters' lists of Windows NT's network drivers.
+void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
+    if (now->f.called_through == nullptr || now->f.struct_sizes == nullptr) return;
+    const auto as_wide = [&](const std::string& name) -> std::string {   // the number as wide as a structure
+        const auto size = now->f.struct_sizes->find(name);
+        return size != now->f.struct_sizes->end() && (size->second == 1 || size->second == 2 || size->second == 4) ? "int" + std::to_string(size->second) : std::string();
+    };
+    const auto number_of = [&](const X& type) -> std::string {
+        if (!type.is_dict() || type.get("kind") == "ptr" || type.get("kind") == "array") return {};   // (a structure has a kind of its own, or is a name)
+        return as_wide(py::strip(type_text(type, "")));
+    };
+    static const re::Regex POINTER("(\\w+) ?\\* ?(\\w+)");
+    std::map<std::string, std::string> declared;   // the locals declared as pointers to such a structure -> the number
+    for (const X& v : now->locals)
+        if (const re::Match m = POINTER.fullmatch(py::strip(decl_now(v))))
+            if (const std::string number = as_wide(m.group(1)); !number.empty()) declared[m.group(2)] = number;
+    const auto place = [](const X& e) { return e.get("node") == "Index" || (e.get("node") == "Unary" && e.get("op") == "*"); };
+    // (what is at a place: by the pointer's declaration first, for the place may have the type of what is made of it)
+    const auto held = [&](const X& e) -> std::string {
+        const X pointer = at(e, e.get("node") == "Index" ? "arr" : "x");
+        if (pointer.get("node") == "Name")
+            if (const auto known = declared.find(name_of(pointer)); known != declared.end()) return known->second;
+        if (const X own = e.get("type"); own.is_dict()) return number_of(own);
+        const X type = pointer.get("type");
+        return type.is_dict() && type.get("kind") == "ptr" ? number_of(type.get("to")) : std::string();
+    };
+    const auto as_number = [&](const X& e, const std::string& number) {
+        if (place(e) && !in_whole(e)) rewrite(e, [number](const X& x) { return "*(" + number + " *)&" + raw_now(x); });
+    };
+    static const re::Regex HELD("(\\w+) (\\w+)");
+    std::map<std::string, std::string> locals;   // the locals that are such a structure themselves: `sVar2 = p[3]; if (sVar2 == 0)`
+    for (const X& v : now->locals)
+        if (const re::Match m = HELD.fullmatch(py::strip(decl_now(v))))
+            if (const std::string number = as_wide(m.group(1)); !number.empty()) locals[m.group(2)] = number;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X& p = np.p;
+        if (in_whole(e)) continue;
+        if (at(e, "node") == "Name" && !(p.get("node") == "Unary" && p.get("op") == "&") && p.get("node") != "Select")
+            if (const auto known = locals.find(name_of(e)); known != locals.end()) {
+                rewrite(e, [number = known->second](const X& x) { return "*(" + number + " *)&" + raw_now(x); });
+                if (p.get("node") == "Assign" && !in_whole(p)) {   // (the other side is one as well: `sVar2 = *p`)
+                    const X other = same(p.get("target"), e) ? at(p, "value") : at(p, "target");
+                    if (place(other) && !held(other).empty()) as_number(other, held(other));
+                }
+                continue;
+            }
+        if (place(e) && !p.is_none() && !in_whole(p)) {   // (handed to a function, or worked with: `NdisDeregisterAdapter(p[0x3f])`)
+            const bool given = p.get("node") == "Call" && !same(p.get("target"), e);
+            const bool stored = p.get("node") == "Assign" && same(p.get("value"), e) && (!place(at(p, "target")) || held(at(p, "target")).empty());
+            if (given || stored || p.get("node") == "Binary" || p.get("node") == "Return")
+                if (const std::string number = held(e); !number.empty()) as_number(e, number);
+        }
+        if (at(e, "node") == "Assign" && !py::truthy(e.get("op"))) {   // (`_f.axStack_8 = SUB42(x, 0)`)
+            const X target = at(e, "target"), value = at(e, "value"), type = target.get("type");
+            static const re::Regex SET_WHOLE("\\w*?([1248]) *\\[(\\d+)\\]");
+            const re::Match m = target.get("node") == "Name" && type.is_dict() && type.get("kind") == "array" ? SET_WHOLE.fullmatch(py::strip(type_text(type, ""))) : re::Match();
+            const int bytes = m ? std::stoi(m.group(1)) * std::stoi(m.group(2)) : 0;
+            if ((bytes == 1 || bytes == 2 || bytes == 4) && value.get("node") == "Call" && !in_whole(target))
+                rewrite(target, [bytes](const X& t) { return "*(int" + std::to_string(bytes) + " *)" + raw_now(t); });
+            continue;
+        }
+        if (at(e, "node") != "Cast") continue;
+        // (an array of 2 or 4 bytes, set as one number: `_f.axStack_8 = (xunknown1 [4])0x5` is `*(int4 *)_f.axStack_8 = 0x5`; compared with one the same)
+        if (const X type = e.get("type"); type.is_dict() && type.get("kind") == "array" && !p.is_none() && !in_whole(p) &&
+            ((p.get("node") == "Assign" && same(p.get("value"), e)) || (p.get("node") == "Binary" && (p.get("op") == "==" || p.get("op") == "!=")))) {
+            static const re::Regex NUMBERS("\\w*?([1248]) *\\[(\\d+)\\]");
+            const re::Match m = NUMBERS.fullmatch(py::strip(type_text(type, "")));
+            const int bytes = m ? std::stoi(m.group(1)) * std::stoi(m.group(2)) : 0;
+            if (bytes == 1 || bytes == 2 || bytes == 4) {
+                const std::string number = "int" + std::to_string(bytes);
+                const X x = at(e, "x");
+                rewrite(e, [number, x](const X&) { return "(" + number + ")(" + expr(x) + ")"; });
+                const X target = p.get("node") == "Assign" ? at(p, "target") : same(p.get("left"), e) ? at(p, "right") : at(p, "left");
+                if (!in_whole(target)) rewrite(target, [number](const X& t) { return "*(" + number + " *)" + raw_now(t); });
+            }
+            continue;
+        }
+        if (const std::string number = number_of(e.get("type")); !number.empty()) {
+            const X x = at(e, "x");
+            rewrite(e, [number, x](const X&) { return "(" + number + ")(" + expr(x) + ")"; });
+            if (p.is_none() || in_whole(p)) continue;
+            if (p.get("node") == "Assign") as_number(at(p, "target"), number);
+            if (p.get("node") == "Binary") as_number(same(p.get("left"), e) ? at(p, "right") : at(p, "left"), number);
+        } else if (const X x = at(e, "x"); place(x)) {   // (`(int4)p[0x37]`)
+            if (const std::string of = held(x); !of.empty()) as_number(x, of);
+        }
+    }
+}
+
+// What C has no word for in 32-bit code: a step from a pointer to code (`pcVar4 + 2` is two bytes on), a value read through a number that is an address, and a
+// number of no known kind made a floating one -- the processor's `fild` takes it with its sign, where C would take `(float8)x` of an unsigned x.
+void p_flat_steps(Nodes& nodes, const std::set<std::string>&) {
+    if (now->f.called_through == nullptr) return;
+    static const re::Regex CODE("code \\*"), KIND("xunknown([248])"), THROUGH("\\(?\\*\\(uint4 \\*\\).*", re::S);
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X& p = np.p;
+        if (in_whole(e)) continue;
+        const X type = e.get("type");
+        if (at(e, "node") == "Name" && type.is_dict() && p.get("node") == "Binary" && !in_whole(p) && (p.get("op") == "+" || p.get("op") == "-") && CODE.fullmatch(py::strip(type_text(type, "")))) {
+            rewrite(e, [](const X& x) { return "(char *)" + raw_now(x); });
+        } else if (at(e, "node") == "Unary" && e.get("op") == "*" && !py::truthy(e.get("postfix")) && type.is_dict() && in_whole(at(e, "x")) && THROUGH.fullmatch(expr(at(e, "x")))) {
+            const std::string to = py::strip(type_text(type, ""));
+            const X x = at(e, "x");
+            if (!to.empty() && type.get("kind") != "array" && type.get("kind") != "fn") rewrite(e, [to, x](const X&) { return "*(" + to + (to.back() == '*' ? "*)" : " *)") + expr(x); });
+        } else if (at(e, "node") == "Cast" && type.is_dict() && py::startswith(py::strip(type_text(type, "")), "float")) {
+            const X x = at(e, "x"), from = x.get("type"), conv = e.get("conv");
+            if (conv.is_str() && conv.str() == "bitcast") continue;   // (its bits as they are)
+            const re::Match m = from.is_dict() ? KIND.fullmatch(py::strip(type_text(from, ""))) : re::Match();
+            if (!m) continue;
+            const std::string start = "(" + py::strip(type_text(type, "")) + ")(int" + m.group(1) + ")(";
+            rewrite(e, [start, x](const X&) { return start + expr(x) + ")"; });
+        }
     }
 }
 

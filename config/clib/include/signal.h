@@ -32,6 +32,18 @@ typedef void(_LIB_CALL *_lib_handler)(int);
 void(_LIB_CALL *_LIB_CALL signal(int number, void(_LIB_CALL *handler)(int)))(int);
 int _LIB_CALL raise(int number);
 
+#ifndef _LIB_16                         /* for a handler: the _FPE_... of SIGFPE, and Windows' EXCEPTION_POINTERS of a fault */
+int *_LIB_CALL __fpecode(void);        /* (each thread has its own) */
+void **_LIB_CALL __pxcptinfoptrs(void);
+#ifdef _MT
+#define _fpecode (*__fpecode())
+#define _pxcptinfoptrs (*__pxcptinfoptrs())
+#else
+extern int _fpecode;
+extern void *_pxcptinfoptrs;
+#endif
+#endif
+
 #ifdef __cplusplus
 }
 #endif

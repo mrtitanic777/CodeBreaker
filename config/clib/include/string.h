@@ -40,6 +40,11 @@ char *_LIB_CALL _strerror(const char *before);
 int _LIB_CALL _stricmp(const char *a, const char *b);                   /* a letter is the same small and large */
 int _LIB_CALL _strcmpi(const char *a, const char *b);
 int _LIB_CALL _strnicmp(const char *a, const char *b, size_t count);
+#ifndef _LIB_16
+int _LIB_CALL _strncoll(const char *a, const char *b, size_t count);
+int _LIB_CALL _stricoll(const char *a, const char *b);
+int _LIB_CALL _strnicoll(const char *a, const char *b, size_t count);
+#endif
 int _LIB_CALL _memicmp(const void *a, const void *b, unsigned int count);
 void *_LIB_CALL _memccpy(void *to, const void *from, int last, unsigned int count);
 char *_LIB_CALL _strdup(const char *text);
@@ -50,6 +55,7 @@ char *_LIB_CALL _strset(char *text, int c);
 char *_LIB_CALL _strnset(char *text, int c, size_t count);
 
 #ifdef _LIB_16
+void __cdecl _movedata(unsigned int from_segment, unsigned int from, unsigned int to_segment, unsigned int to, unsigned int count);
 /* The same with far pointers. In every memory model they are far functions, too. */
 void __far *__far __cdecl _fmemcpy(void __far *to, const void __far *from, size_t count);
 void __far *__far __cdecl _fmemmove(void __far *to, const void __far *from, size_t count);
@@ -84,6 +90,9 @@ char __near *__far __cdecl _nstrdup(const char __far *text);
 #endif
 
 #if !__STDC__                           /* the older names */
+#ifdef _LIB_16
+void __cdecl movedata(unsigned int from_segment, unsigned int from, unsigned int to_segment, unsigned int to, unsigned int count);
+#endif
 int _LIB_CALL stricmp(const char *a, const char *b);
 int _LIB_CALL strcmpi(const char *a, const char *b);
 int _LIB_CALL strnicmp(const char *a, const char *b, size_t count);

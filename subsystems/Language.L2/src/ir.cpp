@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <functional>
 #include <iterator>
+#include <mutex>
 #include <type_traits>
 
 namespace cb::translate::ir {
@@ -25,6 +27,15 @@ std::size_t combine(std::size_t seed, std::size_t value) { return seed ^ (value 
 std::string_view to_text(Prim prim) {
     constexpr string_view names[] = {"bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "f80", "char"};
     return names[static_cast<std::size_t>(prim)];
+}
+
+const Access* access_once(const Access& access) {
+    static std::mutex lock;
+    static std::deque<Access> known;   // (a handful: sizes by segments; a deque's elements stay where they are)
+    const std::lock_guard<std::mutex> hold(lock);
+    for (const Access& a : known)
+        if (a == access) return &a;
+    return &known.emplace_back(access);
 }
 
 std::string_view to_text(AddressSpace space) {

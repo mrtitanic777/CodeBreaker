@@ -249,9 +249,43 @@ Bytes floating_of_windows() {
 
 bool is_coff(ByteView object) { return object.size() > 2 && object[0] == 0x4c && object[1] == 0x01; }
 
+// The functions that stand each for itself in an object of 16 bits (/Gy): the linker takes those that are called.
+std::set<std::string> functions_apart(ByteView object) {
+    constexpr std::uint8_t kLnames = 0x96, kLocalLnames = 0xCA, kComdat = 0xC2, kLargeComdat = 0xC3, kIsLocal = 4;
+    std::vector<std::string> names = {""};
+    std::set<std::string> out;
+    for (const auto& record : formats::omf::walk(object).records) {
+        std::size_t at = 0;
+        const auto byte = [&] { return at < record.payload.size() ? record.payload[at++] : std::uint8_t{0}; };
+        const auto index = [&] {
+            const std::uint8_t first = byte();
+            return (first & 0x80) != 0 ? std::size_t{first & 0x7Fu} << 8 | byte() : std::size_t{first};
+        };
+        if (record.type == kLnames || record.type == kLocalLnames) {
+            while (at < record.payload.size()) {
+                std::string name(byte(), '\0');
+                for (char& c : name) c = static_cast<char>(byte());
+                names.push_back(std::move(name));
+            }
+        } else if (record.type == kComdat || record.type == kLargeComdat) {
+            const std::uint8_t flags = byte(), selection = byte();
+            at += record.type == kComdat ? 3 : 5;               // (the alignment and where the bytes go)
+            index();                                            // (the type)
+            if ((selection & 0x0F) == 0) {                      // (it has a segment: the group, the segment, or a frame)
+                const std::size_t group = index(), segment = index();
+                if (group == 0 && segment == 0) at += 2;
+            }
+            if (const std::size_t name = index(); (flags & kIsLocal) == 0 && name < names.size()) out.insert(names[name]);
+        }
+    }
+    return out;
+}
+
 std::pair<std::set<std::string>, std::set<std::string>> names_of(ByteView object) {
     if (!is_coff(object)) {
         auto names = formats::omf::names_of(object);
+        names.first.merge(functions_apart(object));
+        names.second.erase("?");                              // (a static function that stands for itself: its name is in the list of the local ones)
         for (const auto& [name, communal] : formats::omf::read(object).communals) names.first.insert(name);     // (a variable without a value is there, too)
         return names;
     }
@@ -353,7 +387,7 @@ void compile(std::vector<std::string> files, const stdfs::path& to, const Target
         if (some.empty()) return;
         std::vector<std::string> words = {"/nologo", "/c", "/O1", "/W0", "/Zl"};
         if (has_segments || model != target.model) words.push_back(std::string("/NT") + segment);
-        if (is_16) words.insert(words.end(), {std::string("/A") + model + (target.system == System::Windows16Library ? "w" : ""), "/Gs"});
+        if (is_16) words.insert(words.end(), {std::string("/A") + model + (target.system == System::Windows16Library ? "w" : ""), "/Gs", "/Gy"});
         if (target.system == System::Windows16Library) words.emplace_back("/D_LIB_DLL");
         words.insert(words.end(), some.begin(), some.end());
         run(own_tools::Tool::Compiler, words);

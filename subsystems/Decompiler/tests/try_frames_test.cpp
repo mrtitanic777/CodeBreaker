@@ -93,10 +93,22 @@ CB_TEST("decompile.try_frames.what_cannot_be_shown_is_left_alone", [] {
     CB_CHECK_EQ(why({{0x39, {0xEB, 0x00, 0xC3}}}), string("a filter with code of its own"));                 // (a jump in it)
     CB_CHECK_EQ(why({{0x39, {0x8B, 0x45, 0xE8, 0xC3}}}), string("a filter with code of its own"));           // (the frame's own words)
     CB_CHECK_EQ(why({{0x64, {0, 0, 0, 0}}}), string("a __finally with a __try in it"));
-    // mov [ebp + 8], eax in the __try, mov eax, [ebp + 8] in the handler: an argument
-    CB_CHECK_EQ(why({{0x29, {0x89, 0x45, 0x08}}, {0x49, {0x8B, 0x45, 0x08, 0x90, 0x90}}}), string("its handler uses a local that its __try changes"));
     CB_CHECK_EQ(why({{0x24, {0x8B, 0xD8}}}), string("the number of a __try that nothing says"));   // mov ebx, eax
     CB_CHECK_EQ(why({{0x09, {0x90}}}), string("-"));   // (no frame of this form)
+});
+
+// mov [ebp + 8], eax in the __try, mov eax, [ebp + 8] in the handler: the argument's address is given to kKeeps at both ends of the __try
+CB_TEST("decompile.try_frames.an_argument_the_try_changes_is_kept", [] {
+    cb::fs::ScopedTempDir dir("tries");
+    const MadeFrame m = made_of({{0x29, {0x89, 0x45, 0x08}}, {0x49, {0x8B, 0x45, 0x08, 0x90, 0x90}}}, dir.path());
+    CB_CHECK(m.shown.refused.empty() && m.shown.frames.contains(m.at));
+    if (!m.shown.refused.empty()) return;
+    const Bytes all = cb::fs::read_file(dir.path() / "tries.bin");
+    const Bytes given{0x8D, 0x85, 0x08, 0x00, 0x00, 0x00, 0x50, 0xE8};   // lea eax, [ebp + 8] / push eax / call kKeeps
+    const auto first = std::ranges::search(all, given);
+    CB_CHECK(!first.empty() && !std::ranges::search(first.end(), all.end(), given.begin(), given.end()).empty());
+    CB_CHECK_EQ(written("  if (iRamc0010004 != 0) {\n    codebreaker_try_keeps((int4)&a1);\n    return g(a1);\n  }\n  a1 = (char *)h(a1);\n  k(a1);\n  codebreaker_try_keeps((int4)&a1);\n  xRamc0010008 = 1;\n  return 0;\n"),
+                "  __try {\n    a1 = (char *)h(a1);\n    k(a1);\n    return 0;\n  }\n  __except (1) {\n    return g(a1);\n  }\n");
 });
 
 CB_TEST("decompile.try_frames.markers_are_written_as_try_and_except", [] {
@@ -254,6 +266,23 @@ CB_TEST("decompile.try_frames.a_finally_is_written_with_its_word", [] {
     CB_CHECK_EQ(said("  if (iRamc0010004 == 0) {\n    iVar1 = g(a1);\n    k(a1);\n    xRamc0010008 = 1;\n  }\n  h(iVar1);\n  xRamc0010010 = 1;\n  return 1;\n", one), string("no"));
     CB_CHECK_EQ(said("  if (iRamc0010004 == 0) {\n    if (*a1 == 0) {\n      return 2;\n    }\n    xRamc0010008 = 1;\n  }\n  h(a1);\n  xRamc0010010 = 1;\n  return 1;\n", one), string("no"));
     CB_CHECK_EQ(said("  if (iRamc0010004 == 0) {\n    g(a1);\n    xRamc0010008 = 1;\n  }\n  h(a1);\n  return 1;\n", one), string("no"));
+});
+
+CB_TEST("decompile.try_frames.a_function_that_leaves_its_try_in_several_places_has_one_finally", [] {
+    const tries::Frame one{{{true, 0, 0xC0010000}, {false, 0, 0xC0010008}, {false, 0, 0xC0010010, false, true}}, {-1}, {}};
+    const auto said = [&](const string& text) { return written(text, one); };
+    const string way = "h(a1);\n    xRamc0010010 = 1;\n    return iVar1;\n  }\n";
+    const string start = "  if (iRamc0010004 != 0) {\n    " + way + "  iVar1 = g(a1);\n  if (iVar1 == 0) {\n    xRamc0010008 = 1;\n    ";
+    const string rest = "  iVar1 = k(a1);\n  xRamc0010008 = 1;\n  h(a1);\n  xRamc0010010 = 1;\n  return iVar1;\n";
+    CB_CHECK_EQ(said(start + way + rest),
+                string("  __try {\n    iVar1 = g(a1);\n    if (iVar1 == 0) {\n      goto leave_try_1;\n    }\n    iVar1 = k(a1);\nleave_try_1:\n    ;\n  }\n  __finally {\n    h(a1);\n  }\n  return iVar1;\n"));
+    // what gives a local its value between the end and the block; another block than the exception's, and another return
+    CB_CHECK(said(start + "iVar1 = 7;\n    " + way + rest).find("      iVar1 = 7;\n      goto leave_try_1;\n") != string::npos);
+    CB_CHECK_EQ(said(start + "h(a2);\n    xRamc0010010 = 1;\n    return iVar1;\n  }\n" + rest), string("no"));
+    CB_CHECK_EQ(said(start + "h(a1);\n    xRamc0010010 = 1;\n    return 3;\n  }\n" + rest), string("no"));
+    // the block itself ends in two places, and asks how it was reached
+    CB_CHECK_EQ(said("  if (iRamc0010004 == 0) {\n    g(a1);\n    xRamc0010008 = 1;\n  }\n  if (_abnormal_termination(0x13818) == 0) {\n    xRamc0010010 = 1;\n    return 1;\n  }\n  h(a1);\n  xRamc0010010 = 1;\n  return 1;\n"),
+                string("  __try {\n    g(a1);\n  }\n  __finally {\n    if (_abnormal_termination() == 0) {\n      goto leave_finally_1;\n    }\n    h(a1);\nleave_finally_1:\n    ;\n  }\n  return 1;\n"));
 });
 
 CB_TEST("decompile.try_frames.the_next_functions_table_is_not_its_own", [] {

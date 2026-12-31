@@ -96,6 +96,19 @@ union bits {
 #define _lib_x_scale _lib_x_scale_long
 #define _lib_x_down _lib_x_down_long
 #define _lib_x_up _lib_x_up_long
+#define _lib_x_third_side _lib_x_third_side_long
+#define _hypot _hypotl
+#define _cabs _cabsl
+#define _j0 _j0l
+#define _j1 _j1l
+#define _jn _jnl
+#define _y0 _y0l
+#define _y1 _y1l
+#define _yn _ynl
+#define _lib_bessel _lib_bessel_long
+#define _lib_first_kind _lib_first_kind_long
+#define _lib_second_kind _lib_second_kind_long
+#define _complex _complexl
 #define _lib_exp _lib_exp_long
 #define _lib_pow _lib_pow_long
 #define _lib_fmod _lib_fmod_long
@@ -146,6 +159,7 @@ real __cdecl _lib_x_fmod(real x, real by);
 real __cdecl _lib_x_scale(real x, int exponent);
 real __cdecl _lib_x_down(real x);
 real __cdecl _lib_x_up(real x);
+real __cdecl _lib_x_third_side(real x, real y);     /* above 0 */
 
 /* The functions that the compiler may call with its arguments in the processor for numbers (_CIpow), and by their usual names. */
 real __cdecl _lib_exp(real x);

@@ -3,30 +3,33 @@
 #include <stdlib.h>
 #include "../library.h"
 
-void __cdecl _lib_failed(int error) {
-    int as;
-    switch (error) {
-    case 2: case 3: case 15: case 18: case 53: case 67: case 161: case 206: as = ENOENT; break;   /* no such file, path, drive, share */
-    case 4: as = EMFILE; break;
-    case 5: case 16: case 65: case 82: case 83: case 108: case 132: case 158: case 167: as = EACCES; break;
-    case 6: case 114: case 130: as = EBADF; break;
-    case 7: case 8: case 9: case 164: case 215: case 1816: as = ENOMEM; break;
-    case 10: as = E2BIG; break;
-    case 11: as = ENOEXEC; break;
-    case 17: as = EXDEV; break;
-    case 80: case 183: as = EEXIST; break;
-    case 89: as = EAGAIN; break;
-    case 109: as = EPIPE; break;
-    case 112: as = ENOSPC; break;
-    case 128: case 129: as = ECHILD; break;
+static const struct {
+    short error, as;
+} known[] = {
+    {2, ENOENT}, {3, ENOENT}, {15, ENOENT}, {18, ENOENT}, {53, ENOENT}, {67, ENOENT}, {161, ENOENT}, {206, ENOENT},
+    {4, EMFILE},
+    {5, EACCES}, {16, EACCES}, {65, EACCES}, {82, EACCES}, {83, EACCES}, {108, EACCES}, {132, EACCES}, {158, EACCES}, {167, EACCES},
+    {6, EBADF}, {114, EBADF}, {130, EBADF},
+    {7, ENOMEM}, {8, ENOMEM}, {9, ENOMEM}, {164, ENOMEM}, {215, ENOMEM}, {1816, ENOMEM},
+    {10, E2BIG},
+    {11, ENOEXEC},
+    {17, EXDEV},
+    {80, EEXIST}, {183, EEXIST},
+    {89, EAGAIN},
+    {109, EPIPE},
+    {112, ENOSPC},
+    {128, ECHILD}, {129, ECHILD},
 #ifdef ENOTEMPTY
-    case 145: as = ENOTEMPTY; break;
+    {145, ENOTEMPTY},
 #endif
-    default:
-        as = error >= 19 && error <= 36 ? EACCES                 /* the drive: write-protected, not ready, in use */
-           : error >= 188 && error <= 202 ? ENOEXEC              /* a program that cannot be started */
-           : EINVAL;
-    }
+};
+
+void __cdecl _lib_failed(int error) {
+    int i;
     _doserrno = error;
-    errno = as;
+    errno = error >= 19 && error <= 36 ? EACCES                 /* the drive: write-protected, not ready, in use */
+          : error >= 188 && error <= 202 ? ENOEXEC              /* a program that cannot be started */
+          : EINVAL;
+    for (i = 0; i < (int)(sizeof(known) / sizeof(known[0])); ++i)
+        if (known[i].error == error) errno = known[i].as;
 }

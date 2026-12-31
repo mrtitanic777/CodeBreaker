@@ -353,6 +353,13 @@ private:
         if (b.size() < 4) return std::nullopt;
         return static_cast<Va>(b[0]) | static_cast<Va>(b[1]) << 8 | static_cast<Va>(b[2]) << 16 | static_cast<Va>(b[3]) << 24;
     }
+    // Whether an address is of code. (A function's need not be near it: Windows NT has what seldom runs at the end of the program, in FASTFAT 8E72h behind.)
+    bool in_code(Va v) const {
+        return std::ranges::any_of(image_.sections(), [&](const formats::pe::Section& s) {
+            const Va at = base_ + static_cast<Va>(s.virtual_address);
+            return s.is_code() && v >= at && v < at + static_cast<Va>(std::max(s.virtual_size, s.raw_size));
+        });
+    }
     // a `__try` and those around it, the innermost first
     std::vector<int> around(int level) const {
         std::vector<int> out;
@@ -379,8 +386,7 @@ private:
                 const auto enclosing = word(row), filter = word(row + 4), handler = word(row + 8);
                 if (!enclosing || !filter || !handler) break;
                 const int around = static_cast<int>(static_cast<std::int32_t>(*enclosing));
-                const auto near = [&](Va v) { return v > start_ && v < start_ + 0x8000; };
-                if (around < -1 || around >= static_cast<int>(scopes_.size()) || !near(*handler) || (*filter != 0 && !near(*filter))) break;
+                if (around < -1 || around >= static_cast<int>(scopes_.size()) || !in_code(*handler) || (*filter != 0 && !in_code(*filter))) break;
                 scopes_.push_back({around, *filter, *handler});
             }
             return !scopes_.empty();
@@ -499,14 +505,14 @@ private:
                 const Va table = number(std::string_view(o).substr(scaled + 5, o.find(']') - scaled - 5)).value_or(0);
                 for (Va k = 0; k < 256; ++k) {
                     const auto to = word(table + 4 * k);
-                    if (!to || *to <= start_ || *to > start_ + 0x8000) break;
+                    if (!to || !in_code(*to)) break;
                     i.next.push_back(*to);
                 }
             } else if (jumps && i.target) {
                 i.next.push_back(*i.target);
                 if (i.name != "jmp") i.next.push_back(after);
             } else if (i.name == "push" && i.size == 5 && std::ranges::any_of(scopes_, [&](const Scope& s) { return s.filter == 0 && s.handler == after; }) &&
-                       number(i.operands.at(0)).value_or(0) > start_ && number(i.operands.at(0)).value_or(0) < start_ + 0x8000) {
+                       in_code(number(i.operands.at(0)).value_or(0))) {
                 i.pushes_way = true;
                 i.next.push_back(*number(i.operands[0]));
             } else if (!i.name.starts_with("ret") && !i.name.starts_with("int")) {
@@ -571,9 +577,9 @@ private:
     static void change(const Insn& i, State& s) {
         const auto forget = [&](std::initializer_list<std::size_t> which) { for (const std::size_t r : which) s.registers[r].reset(); };
         if (i.name == "call" || i.pushes_way) return forget({0, 1, 2});
-        if (i.name.starts_with("rep") || i.name.starts_with("movs") || i.name.starts_with("stos") || i.name.starts_with("lods") || i.name.starts_with("scas") || i.name.starts_with("cmps") ||
-            i.name.starts_with("loop") || i.name.starts_with("popa") || i.name == "xchg" || i.name == "cpuid")
-            return forget({0, 1, 2, 3, 6, 7});
+        const auto begins = [&](std::initializer_list<std::string_view> names) { return std::ranges::any_of(names, [&](std::string_view n) { return i.name.starts_with(n); }); };
+        if ((begins({"movs"}) && i.name != "movsx") || begins({"rep", "stos", "lods", "scas", "cmps", "loop"})) return forget({0, 1, 6, 7});   // (EBX stays: FASTFAT has the number there)
+        if (begins({"popa", "cpuid"}) || i.name == "xchg") return forget({0, 1, 2, 3, 6, 7});
         if (i.name == "cdq" || i.name == "mul" || i.name == "div" || i.name == "idiv" || (i.name == "imul" && i.operands.size() == 1) || i.name == "cwde" || i.name == "lahf" || i.name.starts_with("in"))
             forget({0, 2});
         if (i.operands.empty() || i.name == "cmp" || i.name == "test" || i.name == "push") return;
@@ -619,8 +625,9 @@ private:
             for (const Place& p : changed)
                 if (used_by(scopes_[n], p)) {
                     if (!p.frame) scopes_[n].keeps_global = true;
-                    else if (p.at < -0x18 && apart(p) && every_store_shows(static_cast<int>(n), p)) scopes_[n].keeps.insert(p.at);
-                    else return void(why_ = "its handler uses a local that its __try changes");
+                    else if ((p.at < -0x18 || p.at >= 8) && apart(p) && every_store_shows(static_cast<int>(n), p)) scopes_[n].keeps.insert(p.at);
+                    else return void(why_ = std::format("its handler uses a local that its __try changes (at {}{:x}h{})", p.at < 0 ? "-" : "+", p.at < 0 ? -p.at : p.at,
+                                                        p.at >= -0x18 && p.at < 8 ? "" : !apart(p) ? ", read in pieces" : ", and one store of it hides another"));
                 }
             for (const Place& p : lent)
                 if (used_by(scopes_[n], p, true)) {
@@ -992,8 +999,11 @@ public:
 
     bool run() {
         if (!keeps()) return false;
+        every(root_, [](Nodes& block, std::size_t i) { asks_nothing(block[i].head), asks_nothing(block[i].foot); });
         for (const Marker& m : frame_.markers)
-            if (m.enters && !begin(m)) return false;
+            if (m.enters && is_final(m.level)) join_exits(m);
+        for (const Marker& m : frame_.markers)
+            if (m.enters && !joined_.contains(m.level) && !begin(m)) return false;
         std::vector<const Node*> tries;
         gather(root_, tries);
         for (std::size_t level = 0; level < frame_.enclosing.size(); ++level)
@@ -1029,7 +1039,7 @@ private:
                 if (given.starts_with("_f.")) given = "_f";   // (the structure the frame's locals are in)
                 if (given.empty() || !std::ranges::all_of(given, word_char)) return void(fine = false);
                 // (a parameter is kept where its address is given away alone: no compiler takes it for unchanged behind a call)
-                if (given != "0" && !is_parameter(given)) kept_.emplace(given);
+                if (given != "0") (is_parameter(given) ? kept_parameters_ : kept_).emplace(given);
                 block.erase(block.begin() + static_cast<std::ptrdiff_t>(i));
             }
         });
@@ -1072,6 +1082,117 @@ private:
         return std::nullopt;
     }
     bool is_final(int level) const { return std::ranges::any_of(frame_.markers, [&](const Marker& m) { return m.done && m.level == level; }); }
+
+    // `_abnormal_termination(0x13818)`, which takes nothing: what is pushed there is the way back from a `__finally` the code runs into.
+    static void asks_nothing(std::string& s) {
+        static constexpr std::string_view kAsks = "_abnormal_termination(";
+        for (std::size_t at = s.find(kAsks); at != std::string::npos; at = s.find(kAsks, at + 1)) {
+            const std::size_t open = at + kAsks.size(), end = s.find(')', open);
+            if (end != std::string::npos && std::ranges::all_of(s.substr(open, end - open), word_char)) s.erase(open, end - open);
+        }
+    }
+
+    // Whether a statement marks the end of a level's `__finally`.
+    bool finishes(const Node& n, int level) const {
+        const std::size_t equals = n.kind == Node::Kind::Plain ? n.head.find(" = ") : std::string::npos;
+        return equals != std::string::npos && std::ranges::any_of(frame_.markers, [&](const Marker& m) { return m.done && m.level == level && is_cell(std::string_view(n.head).substr(0, equals), m.cell); });
+    }
+    static std::string text_of(Nodes::const_iterator from, Nodes::const_iterator to) {
+        std::string out;
+        write(out, Nodes(from, to), 0);
+        return out;
+    }
+
+    // `if (caught) { X; end of the __finally; return r; }  ...  if (a) { end of the __try; X; end of the __finally; return r; }  ...`: a function that leaves its
+    // `__try` in several places has its `__finally`, X, at each of them. Where all of them say the same, X is said once and they go to the end of the `__try`.
+    void join_exits(const Marker& m) {
+        bool looked = false;
+        every(root_, [&](Nodes& block, std::size_t i) {
+            if (looked || block[i].kind != Node::Kind::If) return;
+            const std::string head = block[i].head.substr(4, block[i].head.size() - 5);
+            const std::size_t op = head.find(' ');
+            if (op == std::string::npos || !is_cell(std::string_view(head).substr(0, op), m.cell + 4)) return;
+            looked = true;
+            if (join_exits(m, block, i, head.substr(op))) joined_.insert(m.level);
+            else join_ends(block, i + 1, m.level);
+        });
+    }
+    bool join_exits(const Marker& m, Nodes& block, std::size_t i, std::string_view asked) {
+        const bool caught_first = asked == " != 0";
+        if (!caught_first && asked != " == 0") return false;
+        const auto done = [&](const Node& n) { return finishes(n, m.level); };
+        const Nodes& handler = caught_first ? block[i].body : block[i].other;
+        const auto last = std::ranges::find_if(handler, done);
+        if (last == handler.end() || !leaves(handler)) return false;
+        const std::string own = text_of(handler.begin(), last);
+        Nodes body = caught_first ? block[i].other : block[i].body;
+        body.insert(body.end(), block.begin() + static_cast<std::ptrdiff_t>(i) + 1, block.end());
+        std::size_t exits = 0;
+        bool same = true;
+        std::string after;
+        Nodes behind;
+        const std::string label = std::format("leave_try_{}", labels_ + 1);
+        every(body, [&](Nodes& b, std::size_t k) {
+            if (!same || ends(b[k]) != m.level) return;
+            same = false;
+            const auto end = std::find_if(b.begin() + static_cast<std::ptrdiff_t>(k) + 1, b.end(), done);
+            if (end == b.end() || !leaves(b)) return;
+            auto from = b.begin() + static_cast<std::ptrdiff_t>(k) + 1;   // (`end of the __try; r = 0; X`: what gives a local its value first belongs to the `__try` as well)
+            while (from != end && text_of(from, end) != own) {
+                if (from->kind != Node::Kind::Plain || !harmless(from->head) || is_goto(from->head) || is_label(from->head)) return;
+                ++from;
+            }
+            if (text_of(from, end) != own) return;
+            const std::string rest = text_of(end + 1, b.end());
+            if (exits++ != 0 && rest != after) return;
+            after = rest;
+            behind.assign(end + 1, b.end());
+            b.erase(from, b.end());
+            b.erase(b.begin() + static_cast<std::ptrdiff_t>(k));
+            b.push_back({.head = "goto " + label + ";"});
+            same = true;
+        });
+        if (!same || exits == 0) return false;
+        ++labels_;
+        // (the last way out just ends there, and with no other the place needs no name)
+        if (body.back().head == "goto " + label + ";") body.pop_back();
+        if (count(body, {label}) != 0) body.push_back({.head = label + ":"});
+        const auto stops = std::ranges::find_if(frame_.markers, [&](const Marker& e) { return !e.enters && !e.done && e.level == m.level; });
+        body.push_back({.head = std::format("xRam{:08x} = 1;", stops->cell)});
+        Node t{.kind = Node::Kind::Try, .level = m.level, .finally = true};
+        t.other.assign(handler.begin(), last);
+        t.body = std::move(body);
+        t.other.push_back({.head = std::format("xRam{:08x} = 1;", m.cell)});   // (its end, for join_ends)
+        t.other.insert(t.other.end(), behind.begin(), behind.end());
+        join_ends(t.other, 0, m.level, m.cell);
+        t.other.resize(t.other.size() - behind.size() - 1);
+        block.resize(i);
+        block.push_back(std::move(t));
+        block.insert(block.end(), std::make_move_iterator(behind.begin()), std::make_move_iterator(behind.end()));
+        return true;
+    }
+
+    // `if (a) { end of the __finally; return r; }  ...  end of the __finally; return r;`: the first is a jump to the second.
+    void join_ends(Nodes& block, std::size_t from, int level, std::optional<Va> end = {}) {
+        const auto last = std::find_if(block.begin() + static_cast<std::ptrdiff_t>(from), block.end(), [&](const Node& n) {
+            return finishes(n, level) || (end && n.kind == Node::Kind::Plain && is_cell(std::string_view(n.head).substr(0, n.head.find(" = ")), *end));
+        });
+        if (last == block.end() || !leaves(block)) return;
+        const std::string after = text_of(last + 1, block.end()), label = std::format("leave_finally_{}", labels_ + 1);
+        const std::ptrdiff_t at = last - block.begin();
+        std::size_t joined = 0;
+        for (std::ptrdiff_t i = static_cast<std::ptrdiff_t>(from); i < at; ++i)
+            for (Nodes* inner : {&block[static_cast<std::size_t>(i)].body, &block[static_cast<std::size_t>(i)].other})
+                every(*inner, [&](Nodes& b, std::size_t k) {
+                    if (!finishes(b[k], level) || text_of(b.begin() + static_cast<std::ptrdiff_t>(k) + 1, b.end()) != after) return;
+                    b.resize(k);
+                    b.push_back({.head = "goto " + label + ";"});
+                    ++joined;
+                });
+        if (joined == 0) return;
+        ++labels_;
+        block.insert(block.begin() + at, {Node{.head = label + ":"}, Node{.head = ";"}});
+    }
 
     // What follows a `__try` up to the marker of its `__finally`'s end, made that block.
     bool finish(Nodes& block, std::size_t i) const {
@@ -1469,7 +1590,7 @@ private:
             }
         given.insert(t.gone.begin(), t.gone.end());
         for (const std::string& v : given) {
-            if (kept_.contains(v)) continue;
+            if (kept_.contains(v) || kept_parameters_.contains(v)) continue;
             if (find_word(t.filter, v) != std::string::npos) return false;
             if (v.find("Ram") != std::string::npos) continue;   // (a global is where it was)
             bool used = false;
@@ -1493,6 +1614,8 @@ private:
     std::string_view heading_;   // `int4 f(int4 a1,char *a2)`
     int labels_ = 0;
     std::set<std::string> kept_;   // the locals that are given to kKeeps
+    std::set<std::string> kept_parameters_;   // ... the parameters
+    std::set<int> joined_;         // the levels join_exits made
 };
 
 }  // namespace

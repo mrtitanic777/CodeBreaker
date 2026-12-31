@@ -260,7 +260,7 @@ void compare_x87(int cases) {
             if (op == 0xD9 && field == 5) continue;   // (a random control word; FLDENV, FSAVE and BCD: not compared)
             absolute(op, field, kData + 32);
         } else {
-            const bool known = op == 0xD8 || (op == 0xD9 && (form < 0xD1 || form == 0xE0 || form == 0xE1 || form == 0xE4 || (form >= 0xE8 && form <= 0xEE) || form == 0xF7 || form == 0xFA || form == 0xFC)) ||
+            const bool known = op == 0xD8 || (op == 0xD9 && (form < 0xD1 || form == 0xE0 || form == 0xE1 || form == 0xE4 || (form >= 0xE8 && form <= 0xEE) || form == 0xF5 || form == 0xF7 || form == 0xF8 || form == 0xFA || form == 0xFC)) ||
                                (op == 0xDA && (form < 0xE0 || form == 0xE9)) || (op == 0xDB && (form < 0xE0 || (form >= 0xE8 && form < 0xF8))) || (op == 0xDC && (form < 0xD0 || form >= 0xE0)) ||
                                (op == 0xDD && (form < 0xC8 || (form >= 0xD0 && form < 0xF0))) || (op == 0xDE && (form < 0xD0 || form == 0xD9 || form >= 0xE0)) || (op == 0xDF && (form == 0xE0 || (form >= 0xE8 && form < 0xF8)));
             if (!known) continue;

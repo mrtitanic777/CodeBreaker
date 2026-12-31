@@ -149,6 +149,9 @@ CB_TEST("front_link.functions_nobody_calls_are_left_out", [] {
     CB_CHECK_EQ(kept({"/DEBUG"}), "123456");
     CB_CHECK_EQ(kept({"/DEBUG", "/OPT:REF"}), "346");
     CB_CHECK_EQ(kept({"/INCLUDE:_leaf"}), "1346");
+    // (the map names nothing that is not in the program)
+    kept({"/MAP:a.map"});
+    CB_CHECK(f.read("a.map").find("_by_data") != std::string::npos && f.read("a.map").find("_leaf") == std::string::npos && f.read("a.map").find("_root") == std::string::npos);
 });
 
 CB_TEST("front_link.a_name_defined_twice_is_an_error", [] {
@@ -437,6 +440,28 @@ CB_TEST("front_link.what_the_linker_of_16_bits_does_not_do_is_said", [] {
     CB_CHECK(said("/NOGROUP").find("LINK : fatal error L1002: /NOGROUP : not done by this linker") != std::string::npos);
     // (a .res is an object file to it)
     CB_CHECK(compile_c(Bits::Sixteen, {"/nologo", "a.c", "none.res"}, f.path).out.find("LINK : fatal error L1093: none.res : object file not found") != std::string::npos);
+});
+
+// LINK 5.60 minds a program without a start only when it is for Windows.
+CB_TEST("front_link.a_program_of_16_bits_without_a_start", [] {
+    const Folder f("no-start-16");
+    f.write("a.c", "int start(void) { return 1; }\n");
+    f.write("b.c", "int nothere(void);\nint start(void) { return nothere(); }\n");
+    f.write("w.def", "NAME W\nEXETYPE WINDOWS\nSTACKSIZE 4096\n");
+    f.run({"/c", "/nologo", "/Zl", "/Gs", "a.c", "b.c"}, 0, Bits::Sixteen);
+    const auto linked = [&](const std::string& option, const std::string& files, int exit_code) {
+        const auto run = link_c(Bits::Sixteen, {"/NOLOGO", "/NOD", option, files}, f.path);
+        CB_CHECK_EQ(run.exit_code, exit_code);
+        return run.out;
+    };
+    const std::string no_stack = "LINK : warning L4021: no stack segment\n", no_start = "LINK : warning L4038: program has no starting address\n";
+    CB_CHECK_EQ(linked("/BATCH", "a,a.exe,nul,;", 0), no_stack + no_start);
+    CB_CHECK(f.has("a.exe"));
+    CB_CHECK_EQ(linked("/STACK:100", "a,a.exe,nul,;", 0), no_start);
+    CB_CHECK_EQ(linked("/TINY", "a,a.com,nul,;", 0), "LINK : warning L4055: start address not equal to 0x100 for /TINY\n");
+    CB_CHECK_EQ(linked("/BATCH", "a,w.exe,nul,,w.def;", 2), "LINK : fatal error L4038: program has no starting address\n");
+    CB_CHECK(!f.has("w.exe"));
+    CB_CHECK(linked("/BATCH", "b,b.exe,nul,;", 2).ends_with("unresolved external\n" + no_start + "\nThere was 1 error detected\n"));
 });
 
 // As LINK 5.60 has it: what only a function that is left out calls stays, and /NOPACKFUNCTIONS leaves out nothing.

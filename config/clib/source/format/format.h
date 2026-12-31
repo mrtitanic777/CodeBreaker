@@ -5,9 +5,11 @@
 #include <stdarg.h>
 #include "../streams/streams.h"
 
-/* Where the characters go: to a stream, by way of a few in `piece`; or to memory, of which so many are left. */
+/* Where the characters go: by way of a few in `piece` to `write`, which gives how many of them it took; or to memory, of which so many are left. */
+typedef size_t (__cdecl *writer)(const char *from, size_t count, FILE *stream);
 struct sink {
-    FILE *stream;
+    writer write;                       /* null: memory */
+    FILE *stream;                       /* (its last argument) */
     char *at;
     size_t room;
     int count;                          /* all characters, also those without room */
@@ -40,12 +42,18 @@ void __cdecl _lib_send_field(struct sink *sink, const struct conversion *c, cons
 
 /* The count of characters, or -1. */
 int __cdecl _lib_format(struct sink *sink, const char *format, va_list more);
+int __cdecl _lib_format_to(writer write, FILE *stream, const char *format, va_list more);
 int __cdecl _lib_format_stream(FILE *stream, const char *format, va_list more);
 int __cdecl _lib_format_memory(char *to, size_t size, const char *format, va_list more);
+int __cdecl _lib_format_console(const char *format, va_list more);
 
-/* Where the characters come from: a stream, or a text that ends with 0. */
+/* Where the characters come from: `next` gives one, or EOF; `back` gets the last one again. A stream, a text that ends with 0, or the keyboard. */
+typedef int (__cdecl *reader)(void *from);
+typedef int (__cdecl *returner)(int c, void *from);
+int __cdecl _lib_scan_from(reader next, returner back, void *from, const char *format, va_list more);
 int __cdecl _lib_scan(FILE *stream, const char *format, va_list more);
 int __cdecl _lib_scan_text(const char *text, const char *format, va_list more);
+int __cdecl _lib_scan_console(const char *format, va_list more);
 
 /* What needs floating point, which only a program has that computes with it (numbers/floating.c). The sources of printf and scanf name no
    double, not even to pass one on: the compiler would make them ask for all of it.

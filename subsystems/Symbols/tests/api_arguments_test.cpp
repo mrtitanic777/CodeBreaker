@@ -402,6 +402,19 @@ public:
 
 }  // namespace
 
+CB_TEST("symbols.api_arguments.the_nt_kernels_functions_that_take_registers", [] {
+    Corpus corpus;
+    aa::StackScanner scanner(corpus);
+    Memory memory;
+    memory.declared["InterlockedExchange"] = 8;   // (KERNEL32's, as the headers declare it)
+    aa::Win32Arguments sizes(memory, scanner);
+    CB_CHECK_EQ(sizes.stack_bytes("KERNEL32.dll", "InterlockedExchange").value_or(999), std::uint32_t{8});
+    CB_CHECK_EQ(sizes.stack_bytes("ntoskrnl.exe", "InterlockedExchange").value_or(999), std::uint32_t{0});
+    CB_CHECK_EQ(sizes.stack_bytes("ntoskrnl.exe", "ExfInterlockedAddUlong").value_or(999), std::uint32_t{4});   // (its third is on the stack)
+    CB_CHECK_EQ(aa::register_bytes("HAL.dll", "KfLowerIrql").value_or(999), std::uint32_t{4});
+    CB_CHECK(!aa::register_bytes("ntoskrnl.exe", "KeInitializeEvent").has_value());
+});
+
 CB_TEST("symbols.api_arguments.win32_the_headers_first_then_the_code_once", [] {
     Spec spec;
     spec.functions = {{0x1000, hex("c2 0c 00")}, {0x1010, hex("c2 06 00")}};

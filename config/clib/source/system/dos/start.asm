@@ -1,12 +1,12 @@
-; _astart _acrtused _psp _dos_stack_top: the first instructions of a DOS program
+; _astart _acrtused _psp _dos_stack_top _dos_data_end: the first instructions of a DOS program
 ;
 ; DOS begins here with DS and ES at the program's prefix (PSP) and SS:SP at the end of the stack. C wants SS and DS at DGROUP, zeros
-; in the variables without a value, and the memory behind the stack given back; the rest is C (start_main.c).
+; in the variables without a value, and the memory behind its 64 KB given back: what is left there is for the near heap. The rest is C (start_main.c).
 
         dosseg
 
         extrn   __dos_start:far
-        public  __astart, __acrtused, __psp, __dos_stack_top
+        public  __astart, __acrtused, __psp, __dos_stack_top, __dos_data_end
 
 __acrtused equ  9876h                   ; each object with main asks for this name, and so for this module
 
@@ -17,6 +17,7 @@ NULL    ends
 _DATA   segment word public 'DATA'
 __psp   dw      0
 __dos_stack_top dw 0
+__dos_data_end dw 0
 _DATA   ends
 CONST   segment word public 'CONST'
 CONST   ends
@@ -58,14 +59,20 @@ __astart proc   far
         rep     stosb
         mov     __psp, dx
         mov     __dos_stack_top, sp
-        mov     ax, sp                  ; how much the program needs, in paragraphs from its prefix on
-        add     ax, 15
-        shr     ax, cl
-        add     bx, ax
+        add     bx, 0FFFh               ; what is kept, in paragraphs from the prefix on
         sub     bx, dx
         mov     es, dx
         mov     ah, 4Ah
         int     21h
+        jnc     kept
+        mov     ah, 4Ah                 ; (there is not so much: all there is, which is in BX now)
+        int     21h
+kept:   mov     ax, ds
+        add     bx, dx
+        sub     bx, ax
+        mov     cl, 4
+        shl     bx, cl
+        mov     __dos_data_end, bx
         xor     bp, bp
         call    __dos_start
 __astart endp

@@ -597,10 +597,10 @@ CB_TEST("translate.ir.cil.a_node_grows_by_16_bytes_and_info_is_free_until_set", 
               << ", InfoP " << sizeof(ir::InfoP) << ", Origin " << sizeof(ir::Origin) << "\n";
     static_assert(sizeof(ir::InfoP) == sizeof(void*), "info is one pointer");
     static_assert(sizeof(ir::Kind) <= 96, "the new slots must not grow the largest kind (it sets the size of every node)");
-    static_assert(sizeof(ir::Node) <= 152, "a node: 136 bytes before the lowered-bytecode facts, +8 for stack and flags, +8 for the info pointer");
+    static_assert(sizeof(ir::Node) <= 160, "a node: 136 bytes before the lowered-bytecode facts, +8 for stack and flags, +8 for the info pointer, +8 for the access");
     static_assert(sizeof(ir::Sym) <= 232, "a symbol: 200 bytes before, +8 index, +16 entity, +8 info; role, stack and the flags sit in the padding");
     static_assert(sizeof(ir::Type) <= 176, "a type: 152 bytes before, +16 entity, +8 info");
-    CB_CHECK(sizeof(ir::Node) <= 152);
+    CB_CHECK(sizeof(ir::Node) <= 160);
     ir::Node n;
     CB_CHECK(!n.info);
     CB_CHECK(n.stack == ir::Stack::Unknown && n.flags == 0);

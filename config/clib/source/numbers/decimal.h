@@ -70,7 +70,7 @@ double __cdecl _lib_number(const char *text, const char **end, int *range);
 void __cdecl _lib_take_long_double(struct binary *b, long double value);
 long double __cdecl _lib_long_number(const char *text, const char **end, int *range);
 #else
-#define _lib_take_long_double _lib_take_double
+#define _lib_take_long_double(b, value) _lib_take_double(b, (double)(value))
 #define _lib_long_number _lib_number
 #endif
 

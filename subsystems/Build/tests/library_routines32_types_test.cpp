@@ -108,3 +108,14 @@ void program() {
                 "struct R kept");
     CB_CHECK_EQ(ran.exit, 0);
 });
+
+// NOTEPAD's sub_00440C with 80h on both sides: a one-byte global that the decompiler names char is defined as one (decompile.c_text.a_global_named_char_has_a_sign).
+CB_TEST("build.library_routines32.two_bytes_of_80h_are_equal", [] {
+    const auto differs = [](const char* type) {
+        return run(std::string("unsigned char place[1];\n#define cRam00405080 (*(") + type + " *)place)\nint differs(int self) { return (char)self != cRam00405080; }\n" +
+                   "void program() { place[0] = 0x80; say(\"\", differs(0x80)); say(\"\", differs(0x81)); place[0] = 0x7F; say(\"\", differs(0x7F)); }\n")
+            .out;
+    };
+    CB_CHECK_EQ(differs("char"), "0 1 0 ");
+    CB_CHECK_EQ(differs("unsigned char"), "1 1 0 ");   // (as it was defined: never equal)
+});

@@ -4,9 +4,10 @@
 
 #include <_library.h>
 
-#ifndef _LIB_16
-#error dos.h is for programs of 16 bits
-#endif
+#ifndef _LIB_16                         /* in 32 bits only this is left of it */
+#include <direct.h>
+#include <io.h>
+#else
 
 #ifdef __cplusplus
 extern "C" {
@@ -131,6 +132,11 @@ unsigned __cdecl _dos_freemem(unsigned segment);
 unsigned __cdecl _dos_setblock(unsigned size, unsigned segment, unsigned *most);
 void __cdecl _dos_keep(unsigned code, unsigned size);                   /* the program ends, and `size` of it stays */
 void __cdecl _chain_intr(_LIB_VECTOR handler);                          /* a handler goes on as another one */
+/* `handler` is called when a disk or a printer does not answer. It ends with _hardresume, one of _HARDERR_..., or with _hardretn: the call of DOS that the
+   program made gives `error`. It may call DOS with the functions up to 0Ch alone. */
+void __cdecl _harderr(void (__far __cdecl *handler)(unsigned device, unsigned error, unsigned __far *driver));
+void __cdecl _hardresume(int answer);
+void __cdecl _hardretn(int error);
 
 #if !__STDC__                           /* the older names */
 #define WORDREGS _WORDREGS
@@ -156,6 +162,8 @@ int __cdecl dosexterr(struct _DOSERROR *error);
 
 #ifdef __cplusplus
 }
+#endif
+
 #endif
 
 #endif

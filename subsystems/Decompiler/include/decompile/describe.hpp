@@ -141,6 +141,7 @@ public:
             bool caller_removes = false;   // (a C function's)
             bool object = false;           // something is handed over in ECX too
             Va function = 0;               // the function that calls
+            bool guessed = false;          // nothing checked the count
         };
         std::map<Va, PointerCall> pointer_calls;   // the calls through a pointer whose arguments the stack gives (analyze/pointer_calls.hpp), by address
         std::set<Va> hand_on;                      // the functions that hand their call on, each call with its own count of arguments (pointer_calls::hands_on)
@@ -370,7 +371,13 @@ struct PeDescription {
     std::map<std::string, NumberedImport> by_number;      // the C name an import by number is called by
     // The bytes of arguments removed by each import whose C name is not its own (C++'s `?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z`), by the C name.
     std::map<std::string, std::int64_t> renamed;
+    std::vector<std::string> placed;                      // each import's C name, in the order of their made-up addresses (kImportPlaces)
+    std::map<std::string, std::string> stubs;             // a function that is only `jmp [import]` -> the import's C name
 };
+
+// Where the decompiler has the imports of a module: the first of these addresses, and how far apart (session.cc, kExternBase; PrintC::importStride). A variable may be
+// long: HalDispatchTable, sixteen bytes on, was KeInitializeEvent, and the hardware layers of Windows NT 4 wrote their functions over it.
+inline constexpr Va kImportPlaces = 0xE3A50000, kImportStride = 0x1000;
 
 // {va: name}: an export's own name, else sub_<rva>. A name also used by an import of this module stays with the import
 // (the call has to bind to it).

@@ -3,6 +3,8 @@
 
 #include <windows.h>
 
+#include <array>
+#include <cstring>
 #include <format>
 
 #include "core/dynlib.hpp"
@@ -46,6 +48,39 @@ void* DynLib::address(const char* name) const {
     if (p == nullptr)
         throw NotFoundError(path_, static_cast<int>(GetLastError()), std::format("does not export '{}'", name));
     return reinterpret_cast<void*>(p);
+}
+
+std::vector<std::span<const std::byte>> DynLib::parts_around(const void* inside) {
+    std::vector<std::span<const std::byte>> parts;
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(inside), &module)) return parts;
+    MEMORY_BASIC_INFORMATION region{};
+    for (const auto* at = reinterpret_cast<const std::byte*>(module); VirtualQuery(at, &region, sizeof region) != 0 && region.AllocationBase == module; at += region.RegionSize)
+        if (region.State == MEM_COMMIT && (region.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0) parts.emplace_back(static_cast<const std::byte*>(region.BaseAddress), region.RegionSize);
+    return parts;
+}
+
+bool DynLib::redirect([[maybe_unused]] std::span<const Redirection> all) {
+#ifdef _M_X64
+    // First every place may be written, then all are: nothing can fail in between. (WRITECOPY: the process gets a page of its own.)
+    std::vector<DWORD> was(all.size());
+    std::size_t open = 0;
+    while (open < all.size() && VirtualProtect(all[open].function, kJump, PAGE_EXECUTE_WRITECOPY, &was[open])) ++open;
+    const bool can = open == all.size();
+    for (const Redirection& r : can ? all : all.first(0)) {
+        std::array<std::byte, kJump> jump{std::byte{0xFF}, std::byte{0x25}};   // jmp [the 8 bytes behind it]
+        std::memcpy(jump.data() + 6, &r.instead, sizeof r.instead);
+        std::memcpy(r.function, jump.data(), jump.size());
+    }
+    while (open-- > 0) {   // (from the last to the first: two may lie in one page)
+        DWORD now = 0;
+        VirtualProtect(all[open].function, kJump, was[open], &now);
+        FlushInstructionCache(GetCurrentProcess(), all[open].function, kJump);
+    }
+    return can;
+#else
+    return false;
+#endif
 }
 
 }  // namespace cb
