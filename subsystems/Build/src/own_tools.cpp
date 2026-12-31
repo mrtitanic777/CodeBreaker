@@ -252,7 +252,9 @@ private:
         }
         fs::write_text(place_->path() / (stem + ".c"), source.c);
         done(Tool::Compiler, {"/nologo", "/c", "/w", "/Zl", stem + ".c"});
-        done(Tool::Librarian, {"/nologo", "/machine:ix86", "/def:" + definitions.front(), "/out:" + name, stem + ".obj"});
+        std::vector<std::string> words = {"/nologo", "/machine:ix86", "/out:" + name, stem + ".obj"};
+        if (!definitions.empty()) words.push_back("/def:" + definitions.front());
+        done(Tool::Librarian, words);
     }
 
     Tool tool_;

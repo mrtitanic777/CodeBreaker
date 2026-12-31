@@ -19,11 +19,11 @@ I	windows.h	rpc.h	full
 I	windows.h	shellapi.h	full
 I	windows.h	winperf.h	full
 I	windows.h	winsock.h	full
-I	windows.h	commdlg.h	full
-I	windows.h	winspool.h	full
-I	windows.h	winsvc.h	after
-I	windows.h	mcx.h	after
-I	windows.h	imm.h	after
+I	windows.h	commdlg.h	if !defined(WIN32_LEAN_AND_MEAN) && !defined(NOGDI)
+I	windows.h	winspool.h	if !defined(WIN32_LEAN_AND_MEAN) && !defined(NOGDI)
+I	windows.h	winsvc.h	if !defined(NOSERVICE)
+I	windows.h	mcx.h	if !defined(NOMCX)
+I	windows.h	imm.h	if !defined(NOIME)
 I	dde.h	windows.h
 I	ddeml.h	windows.h
 I	dlgs.h	windows.h
@@ -56,6 +56,36 @@ I	rpcnterr.h	windows.h
 I	rpcnsip.h	rpc.h
 I	rpcndr.h	rpc.h
 I	rpcndr.h	rpcnsip.h
+I	wtypes.h	windows.h
+I	wtypes.h	rpc.h
+I	wtypes.h	rpcndr.h
+I	unknwn.h	wtypes.h
+I	objidl.h	unknwn.h
+I	cguid.h	wtypes.h
+I	objbase.h	objidl.h
+I	objbase.h	cguid.h
+I	oaidl.h	objidl.h
+I	oleauto.h	oaidl.h
+I	oleauto.h	objbase.h
+I	oleidl.h	objidl.h
+I	ole2.h	objbase.h
+I	ole2.h	oleauto.h
+I	ole2.h	oleidl.h
+I	initguid.h	objbase.h
+I	unknwn.h	windows.h
+I	objidl.h	windows.h
+I	cguid.h	windows.h
+I	objbase.h	windows.h
+I	oaidl.h	windows.h
+I	oleauto.h	windows.h
+I	oleidl.h	windows.h
+I	ole2.h	windows.h
+I	initguid.h	windows.h
+I	rpcndr.h	windows.h
+I	rpcnsi.h	windows.h
+I	rpcnsip.h	windows.h
+I	windows.h	ole.h	if !defined(WIN32_LEAN_AND_MEAN) && !defined(NOGDI) && defined(INC_OLE1)
+I	windows.h	ole2.h	if !defined(WIN32_LEAN_AND_MEAN) && !defined(NOGDI) && !defined(INC_OLE1) || defined(INC_OLE2)
 L		windef.h	#ifndef WINVER
 L		windef.h	#define WINVER 0x400
 L		windef.h	#endif
@@ -6442,7 +6472,10 @@ U	HW_PROFILE_INFO	winbase.h	HW_PROFILE_INFOW
 T	HW_PROFILE_INFO	winbase.h	HW_PROFILE_INFOA
 U	DISPLAY_DEVICE	wingdi.h	DISPLAY_DEVICEW
 T	DISPLAY_DEVICE	wingdi.h	DISPLAY_DEVICEA
-T	LPSTREAM	commctrl.h	struct IStream	*
+L		commctrl.h	#ifndef _LPSTREAM_DEFINED
+L		commctrl.h	#define _LPSTREAM_DEFINED
+L		commctrl.h	typedef struct IStream *LPSTREAM;
+L		commctrl.h	#endif
 M	__RPC_WIN32__	rpc.h
 M	__RPC_NT__	rpc.h
 M	__RPC_FAR	rpc.h
@@ -6673,3 +6706,621 @@ T	PROXY_PHASE	rpcndr.h	enum #77
 T	RPC_SS_THREAD_HANDLE	rpcndr.h	void	*
 T	RPC_CLIENT_ALLOC	rpcndr.h	void	* __stdcall	(size_t Size)
 T	RPC_CLIENT_FREE	rpcndr.h	void	__stdcall	(void * Ptr)
+L		wtypes.h	typedef GUID IID;
+L		wtypes.h	typedef GUID CLSID;
+L		wtypes.h	typedef GUID FMTID;
+L		wtypes.h	#ifdef __cplusplus
+L		wtypes.h	typedef const GUID &REFGUID;
+L		wtypes.h	typedef const IID &REFIID;
+L		wtypes.h	typedef const CLSID &REFCLSID;
+L		wtypes.h	#else
+L		wtypes.h	typedef const GUID *REFGUID;
+L		wtypes.h	typedef const IID *REFIID;
+L		wtypes.h	typedef const CLSID *REFCLSID;
+L		wtypes.h	#endif
+L		wtypes.h	#if defined(CONST_VTABLE) && !defined(CONST_VTBL)
+L		wtypes.h	#define CONST_VTBL const
+L		wtypes.h	#elif !defined(CONST_VTBL)
+L		wtypes.h	#define CONST_VTBL
+L		wtypes.h	#endif
+M	OLESTR	wtypes.h	(text)	L##text
+M	CLSID_NULL	wtypes.h		GUID_NULL
+M	IID_NULL	wtypes.h		GUID_NULL
+M	IsEqualIID	wtypes.h	(first,second)	IsEqualGUID(first, second)
+M	IsEqualCLSID	wtypes.h	(first,second)	IsEqualGUID(first, second)
+L		objbase.h	#ifndef EXTERN_C
+L		objbase.h	#ifdef __cplusplus
+L		objbase.h	#define EXTERN_C extern "C"
+L		objbase.h	#else
+L		objbase.h	#define EXTERN_C extern
+L		objbase.h	#endif
+L		objbase.h	#endif
+M	STDMETHODCALLTYPE	objbase.h		__stdcall
+M	STDMETHODVCALLTYPE	objbase.h		__cdecl
+M	STDAPICALLTYPE	objbase.h		__stdcall
+M	STDAPIVCALLTYPE	objbase.h		__cdecl
+M	STDAPI	objbase.h		EXTERN_C HRESULT STDAPICALLTYPE
+M	STDAPI_	objbase.h	(result)	EXTERN_C result STDAPICALLTYPE
+M	STDMETHODIMP	objbase.h		HRESULT STDMETHODCALLTYPE
+M	STDMETHODIMP_	objbase.h	(result)	result STDMETHODCALLTYPE
+M	STDAPIV	objbase.h		EXTERN_C HRESULT STDAPIVCALLTYPE
+M	STDAPIV_	objbase.h	(result)	EXTERN_C result STDAPIVCALLTYPE
+M	STDMETHODIMPV	objbase.h		HRESULT STDMETHODVCALLTYPE
+M	STDMETHODIMPV_	objbase.h	(result)	result STDMETHODVCALLTYPE
+M	WINOLEAPI	objbase.h		EXTERN_C __declspec(dllimport) HRESULT STDAPICALLTYPE
+M	WINOLEAPI_	objbase.h	(result)	EXTERN_C __declspec(dllimport) result STDAPICALLTYPE
+M	interface	objbase.h		struct
+M	HUGEP	objbase.h
+M	FARSTRUCT	objbase.h
+L		objbase.h	#if defined(__cplusplus) && !defined(CINTERFACE)
+L		objbase.h	#define STDMETHOD(method) virtual HRESULT STDMETHODCALLTYPE method
+L		objbase.h	#define STDMETHOD_(result, method) virtual result STDMETHODCALLTYPE method
+L		objbase.h	#define PURE = 0
+L		objbase.h	#define THIS_
+L		objbase.h	#define THIS void
+L		objbase.h	#define DECLARE_INTERFACE(name) struct name
+L		objbase.h	#define DECLARE_INTERFACE_(name, base) struct name : public base
+L		objbase.h	#else
+L		objbase.h	#define STDMETHOD(method) HRESULT (STDMETHODCALLTYPE *method)
+L		objbase.h	#define STDMETHOD_(result, method) result (STDMETHODCALLTYPE *method)
+L		objbase.h	#define PURE
+L		objbase.h	#define THIS_ INTERFACE *This,
+L		objbase.h	#define THIS INTERFACE *This
+L		objbase.h	#define DECLARE_INTERFACE(name) typedef struct name { CONST_VTBL struct name##Vtbl *lpVtbl; } name; typedef struct name##Vtbl name##Vtbl; struct name##Vtbl
+L		objbase.h	#define DECLARE_INTERFACE_(name, base) DECLARE_INTERFACE(name)
+L		objbase.h	#endif
+L		objbase.h	#undef DEFINE_GUID
+L		objbase.h	#ifdef INITGUID
+L		objbase.h	#define DEFINE_GUID(name, long1, short1, short2, byte1, byte2, byte3, byte4, byte5, byte6, byte7, byte8) EXTERN_C const GUID name = {long1, short1, short2, {byte1, byte2, byte3, byte4, byte5, byte6, byte7, byte8}}
+L		objbase.h	#else
+L		objbase.h	#define DEFINE_GUID(name, long1, short1, short2, byte1, byte2, byte3, byte4, byte5, byte6, byte7, byte8) EXTERN_C const GUID name
+L		objbase.h	#endif
+L		objbase.h	#define DEFINE_OLEGUID(name, long1, short1, short2) DEFINE_GUID(name, long1, short1, short2, 0xC0, 0, 0, 0, 0, 0, 0, 0x46)
+L		objbase.h	#ifdef __cplusplus
+L		objbase.h	}
+L		objbase.h	inline BOOL IsEqualGUID(REFGUID first, REFGUID second) { return memcmp(&first, &second, sizeof(GUID)) == 0; }
+L		objbase.h	inline BOOL operator==(const GUID &first, const GUID &second) { return IsEqualGUID(first, second); }
+L		objbase.h	inline BOOL operator!=(const GUID &first, const GUID &second) { return !IsEqualGUID(first, second); }
+L		objbase.h	extern "C" {
+L		objbase.h	#else
+L		objbase.h	#define IsEqualGUID(first, second) (memcmp(first, second, sizeof(GUID)) == 0)
+L		objbase.h	#endif
+M	LISet32	objbase.h	(value,number)	((value).HighPart = (number) < 0 ? -1 : 0, (value).LowPart = (number))
+M	ULISet32	objbase.h	(value,number)	((value).HighPart = 0, (value).LowPart = (number))
+M	CLSCTX_INPROC	objbase.h		(CLSCTX_INPROC_SERVER | CLSCTX_INPROC_HANDLER)
+M	CLSCTX_SERVER	objbase.h		(CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER)
+M	CLSCTX_ALL	objbase.h		(CLSCTX_INPROC_HANDLER | CLSCTX_SERVER)
+M	WINOLEAUTAPI	oleauto.h		EXTERN_C __declspec(dllimport) HRESULT STDAPICALLTYPE
+M	WINOLEAUTAPI_	oleauto.h	(result)	EXTERN_C __declspec(dllimport) result STDAPICALLTYPE
+M	MEMBERID_NIL	oleauto.h		DISPID_UNKNOWN
+M	LHashValOfName	oleauto.h	(language,name)	LHashValOfNameSys(SYS_WIN32, language, name)
+M	WHashValOfLHashVal	oleauto.h	(hash)	((unsigned short)((hash) & 0xFFFF))
+M	IsHashValCompatible	oleauto.h	(first,second)	((BOOL)(((first) & 0xFF0000) == ((second) & 0xFF0000)))
+M	V_UNION	oleauto.h	(variant,field)	((variant)->field)
+M	V_VT	oleauto.h	(variant)	((variant)->vt)
+M	V_ISBYREF	oleauto.h	(variant)	(V_VT(variant) & VT_BYREF)
+M	V_ISARRAY	oleauto.h	(variant)	(V_VT(variant) & VT_ARRAY)
+M	V_ISVECTOR	oleauto.h	(variant)	(V_VT(variant) & VT_VECTOR)
+M	V_NONE	oleauto.h	(variant)	V_I2(variant)
+M	V_BYREF	oleauto.h	(variant)	V_UNION(variant, byref)
+M	V_UI1	oleauto.h	(variant)	V_UNION(variant, bVal)
+M	V_I2	oleauto.h	(variant)	V_UNION(variant, iVal)
+M	V_I4	oleauto.h	(variant)	V_UNION(variant, lVal)
+M	V_R4	oleauto.h	(variant)	V_UNION(variant, fltVal)
+M	V_R8	oleauto.h	(variant)	V_UNION(variant, dblVal)
+M	V_CY	oleauto.h	(variant)	V_UNION(variant, cyVal)
+M	V_DATE	oleauto.h	(variant)	V_UNION(variant, date)
+M	V_BSTR	oleauto.h	(variant)	V_UNION(variant, bstrVal)
+M	V_DISPATCH	oleauto.h	(variant)	V_UNION(variant, pdispVal)
+M	V_ERROR	oleauto.h	(variant)	V_UNION(variant, scode)
+M	V_BOOL	oleauto.h	(variant)	V_UNION(variant, bool)
+M	V_UNKNOWN	oleauto.h	(variant)	V_UNION(variant, punkVal)
+M	V_ARRAY	oleauto.h	(variant)	V_UNION(variant, parray)
+M	V_UI1REF	oleauto.h	(variant)	V_UNION(variant, pbVal)
+M	V_I2REF	oleauto.h	(variant)	V_UNION(variant, piVal)
+M	V_I4REF	oleauto.h	(variant)	V_UNION(variant, plVal)
+M	V_R4REF	oleauto.h	(variant)	V_UNION(variant, pfltVal)
+M	V_R8REF	oleauto.h	(variant)	V_UNION(variant, pdblVal)
+M	V_CYREF	oleauto.h	(variant)	V_UNION(variant, pcyVal)
+M	V_DATEREF	oleauto.h	(variant)	V_UNION(variant, pdate)
+M	V_BSTRREF	oleauto.h	(variant)	V_UNION(variant, pbstrVal)
+M	V_DISPATCHREF	oleauto.h	(variant)	V_UNION(variant, ppdispVal)
+M	V_ERRORREF	oleauto.h	(variant)	V_UNION(variant, pscode)
+M	V_BOOLREF	oleauto.h	(variant)	V_UNION(variant, pbool)
+M	V_UNKNOWNREF	oleauto.h	(variant)	V_UNION(variant, ppunkVal)
+M	V_ARRAYREF	oleauto.h	(variant)	V_UNION(variant, pparray)
+M	V_VARIANTREF	oleauto.h	(variant)	V_UNION(variant, pvarVal)
+M	E_DRAW	ole2.h		VIEW_E_DRAW
+M	DATA_E_FORMATETC	ole2.h		DV_E_FORMATETC
+L		initguid.h	#ifndef INITGUID
+L		initguid.h	#define INITGUID
+L		initguid.h	#endif
+L		initguid.h	#undef DEFINE_GUID
+L		initguid.h	#define DEFINE_GUID(name, long1, short1, short2, byte1, byte2, byte3, byte4, byte5, byte6, byte7, byte8) EXTERN_C const GUID name = {long1, short1, short2, {byte1, byte2, byte3, byte4, byte5, byte6, byte7, byte8}}
+T	IUnknown	unknwn.h	struct IUnknown
+T	IClassFactory	unknwn.h	struct IClassFactory
+T	IMarshal	objidl.h	struct IMarshal
+T	IMalloc	objidl.h	struct IMalloc
+T	IMallocSpy	objidl.h	struct IMallocSpy
+T	IStdMarshalInfo	objidl.h	struct IStdMarshalInfo
+T	IExternalConnection	objidl.h	struct IExternalConnection
+T	IEnumUnknown	objidl.h	struct IEnumUnknown
+T	IBindCtx	objidl.h	struct IBindCtx
+T	IEnumMoniker	objidl.h	struct IEnumMoniker
+T	IRunnableObject	objidl.h	struct IRunnableObject
+T	IRunningObjectTable	objidl.h	struct IRunningObjectTable
+T	IPersist	objidl.h	struct IPersist
+T	IPersistStream	objidl.h	struct IPersistStream
+T	IMoniker	objidl.h	struct IMoniker
+T	IROTData	objidl.h	struct IROTData
+T	IEnumString	objidl.h	struct IEnumString
+T	IStream	objidl.h	struct IStream
+T	IEnumSTATSTG	objidl.h	struct IEnumSTATSTG
+T	IStorage	objidl.h	struct IStorage
+T	IPersistFile	objidl.h	struct IPersistFile
+T	IPersistStorage	objidl.h	struct IPersistStorage
+T	ILockBytes	objidl.h	struct ILockBytes
+T	IEnumFORMATETC	objidl.h	struct IEnumFORMATETC
+T	IEnumSTATDATA	objidl.h	struct IEnumSTATDATA
+T	IRootStorage	objidl.h	struct IRootStorage
+T	IAdviseSink	objidl.h	struct IAdviseSink
+T	IAdviseSink2	objidl.h	struct IAdviseSink2
+T	IDataObject	objidl.h	struct IDataObject
+T	IDataAdviseHolder	objidl.h	struct IDataAdviseHolder
+T	IMessageFilter	objidl.h	struct IMessageFilter
+T	IRpcChannelBuffer	objidl.h	struct IRpcChannelBuffer
+T	IRpcProxyBuffer	objidl.h	struct IRpcProxyBuffer
+T	IRpcStubBuffer	objidl.h	struct IRpcStubBuffer
+T	IPSFactoryBuffer	objidl.h	struct IPSFactoryBuffer
+T	ICreateTypeInfo	oaidl.h	struct ICreateTypeInfo
+T	ICreateTypeLib	oaidl.h	struct ICreateTypeLib
+T	IDispatch	oaidl.h	struct IDispatch
+T	IEnumVARIANT	oaidl.h	struct IEnumVARIANT
+T	ITypeComp	oaidl.h	struct ITypeComp
+T	ITypeInfo	oaidl.h	struct ITypeInfo
+T	ITypeLib	oaidl.h	struct ITypeLib
+T	IErrorInfo	oaidl.h	struct IErrorInfo
+T	ICreateErrorInfo	oaidl.h	struct ICreateErrorInfo
+T	ISupportErrorInfo	oaidl.h	struct ISupportErrorInfo
+T	IOleAdviseHolder	oleidl.h	struct IOleAdviseHolder
+T	IOleCache	oleidl.h	struct IOleCache
+T	IOleCache2	oleidl.h	struct IOleCache2
+T	IOleCacheControl	oleidl.h	struct IOleCacheControl
+T	IParseDisplayName	oleidl.h	struct IParseDisplayName
+T	IOleContainer	oleidl.h	struct IOleContainer
+T	IOleClientSite	oleidl.h	struct IOleClientSite
+T	IOleObject	oleidl.h	struct IOleObject
+T	IOleWindow	oleidl.h	struct IOleWindow
+T	IOleLink	oleidl.h	struct IOleLink
+T	IOleItemContainer	oleidl.h	struct IOleItemContainer
+T	IOleInPlaceUIWindow	oleidl.h	struct IOleInPlaceUIWindow
+T	IOleInPlaceActiveObject	oleidl.h	struct IOleInPlaceActiveObject
+T	IOleInPlaceFrame	oleidl.h	struct IOleInPlaceFrame
+T	IOleInPlaceObject	oleidl.h	struct IOleInPlaceObject
+T	IOleInPlaceSite	oleidl.h	struct IOleInPlaceSite
+T	IViewObject	oleidl.h	struct IViewObject
+T	IViewObject2	oleidl.h	struct IViewObject2
+T	IDropSource	oleidl.h	struct IDropSource
+T	IDropTarget	oleidl.h	struct IDropTarget
+T	IEnumOLEVERB	oleidl.h	struct IEnumOLEVERB
+L		objidl.h	#ifndef _LPSTREAM_DEFINED
+L		objidl.h	#define _LPSTREAM_DEFINED
+L		objidl.h	typedef struct IStream *LPSTREAM;
+L		objidl.h	#endif
+E	tagREGCLS	objbase.h	REGCLS_SINGLEUSE	0	REGCLS_MULTIPLEUSE	1	REGCLS_MULTI_SEPARATE	2
+T	REGCLS	objbase.h	enum tagREGCLS
+R	tagRemHGLOBAL	wtypes.h	struct	8	long		fNullHGlobal		unsigned long		cbData		byte		data	[1]
+T	RemHGLOBAL	wtypes.h	struct tagRemHGLOBAL
+R	tagRemHMETAFILEPICT	wtypes.h	struct	8	long		mm		long		xExt		long		yExt		unsigned long		cbData		byte		data	[1]
+T	RemHMETAFILEPICT	wtypes.h	struct tagRemHMETAFILEPICT
+T	HMETAFILEPICT	wtypes.h	void	*
+R	tagRemHENHMETAFILE	wtypes.h	struct	8	unsigned long		cbData		byte		data	[1]
+T	RemHENHMETAFILE	wtypes.h	struct tagRemHENHMETAFILE
+R	tagRemHBITMAP	wtypes.h	struct	8	unsigned long		cbData		byte		data	[1]
+T	RemHBITMAP	wtypes.h	struct tagRemHBITMAP
+R	tagRemHPALETTE	wtypes.h	struct	8	unsigned long		cbData		byte		data	[1]
+T	RemHPALETTE	wtypes.h	struct tagRemHPALETTE
+R	tagRemBRUSH	wtypes.h	struct	8	unsigned long		cbData		byte		data	[1]
+T	RemHBRUSH	wtypes.h	struct tagRemBRUSH
+T	OLECHAR	wtypes.h	WCHAR
+T	LPOLESTR	wtypes.h	OLECHAR	*
+T	LPCOLESTR	wtypes.h	const OLECHAR	*
+T	LPGUID	wtypes.h	GUID	*
+T	LPIID	wtypes.h	IID	*
+T	LPCLSID	wtypes.h	CLSID	*
+E	tagMEMCTX	wtypes.h	MEMCTX_TASK	1	MEMCTX_SHARED	2	MEMCTX_MACSYSTEM	3	MEMCTX_UNKNOWN	-1	MEMCTX_SAME	-2
+T	MEMCTX	wtypes.h	enum tagMEMCTX
+E	tagCLSCTX	wtypes.h	CLSCTX_INPROC_SERVER	1	CLSCTX_INPROC_HANDLER	2	CLSCTX_LOCAL_SERVER	4	CLSCTX_INPROC_SERVER16	8
+T	CLSCTX	wtypes.h	enum tagCLSCTX
+E	tagMSHLFLAGS	wtypes.h	MSHLFLAGS_NORMAL	0	MSHLFLAGS_TABLESTRONG	1	MSHLFLAGS_TABLEWEAK	2
+T	MSHLFLAGS	wtypes.h	enum tagMSHLFLAGS
+E	tagMSHCTX	wtypes.h	MSHCTX_LOCAL	0	MSHCTX_NOSHAREDMEM	1	MSHCTX_DIFFERENTMACHINE	2	MSHCTX_INPROC	3
+T	MSHCTX	wtypes.h	enum tagMSHCTX
+E	tagDVASPECT	wtypes.h	DVASPECT_CONTENT	1	DVASPECT_THUMBNAIL	2	DVASPECT_ICON	4	DVASPECT_DOCPRINT	8
+T	DVASPECT	wtypes.h	enum tagDVASPECT
+E	tagSTGC	wtypes.h	STGC_DEFAULT	0	STGC_OVERWRITE	1	STGC_ONLYIFCURRENT	2	STGC_DANGEROUSLYCOMMITMERELYTODISKCACHE	4
+T	STGC	wtypes.h	enum tagSTGC
+E	tagSTGMOVE	wtypes.h	STGMOVE_MOVE	0	STGMOVE_COPY	1
+T	STGMOVE	wtypes.h	enum tagSTGMOVE
+E	tagSTATFLAG	wtypes.h	STATFLAG_DEFAULT	0	STATFLAG_NONAME	1
+T	STATFLAG	wtypes.h	enum tagSTATFLAG
+T	HCONTEXT	wtypes.h	void	*
+T	LPUNKNOWN	unknwn.h	IUnknown	*
+T	LPCLASSFACTORY	unknwn.h	IClassFactory	*
+T	LPMARSHAL	objidl.h	IMarshal	*
+T	LPMALLOC	objidl.h	IMalloc	*
+T	LPMALLOCSPY	objidl.h	IMallocSpy	*
+T	LPSTDMARSHALINFO	objidl.h	IStdMarshalInfo	*
+T	LPEXTERNALCONNECTION	objidl.h	IExternalConnection	*
+E	tagEXTCONN	objidl.h	EXTCONN_STRONG	1	EXTCONN_WEAK	2	EXTCONN_CALLABLE	4
+T	EXTCONN	objidl.h	enum tagEXTCONN
+T	LPENUMUNKNOWN	objidl.h	IEnumUnknown	*
+T	LPBC	objidl.h	IBindCtx	*
+T	LPBINDCTX	objidl.h	IBindCtx	*
+R	tagBIND_OPTS	objidl.h	struct	8	DWORD		cbStruct		DWORD		grfFlags		DWORD		grfMode		DWORD		dwTickCountDeadline
+T	BIND_OPTS	objidl.h	struct tagBIND_OPTS
+T	LPBIND_OPTS	objidl.h	struct tagBIND_OPTS	*
+E	tagBIND_FLAGS	objidl.h	BIND_MAYBOTHERUSER	1	BIND_JUSTTESTEXISTENCE	2
+T	BIND_FLAGS	objidl.h	enum tagBIND_FLAGS
+T	LPENUMMONIKER	objidl.h	IEnumMoniker	*
+T	LPRUNNABLEOBJECT	objidl.h	IRunnableObject	*
+T	LPRUNNINGOBJECTTABLE	objidl.h	IRunningObjectTable	*
+T	LPPERSIST	objidl.h	IPersist	*
+T	LPPERSISTSTREAM	objidl.h	IPersistStream	*
+T	LPMONIKER	objidl.h	IMoniker	*
+E	tagMKSYS	objidl.h	MKSYS_NONE	0	MKSYS_GENERICCOMPOSITE	1	MKSYS_FILEMONIKER	2	MKSYS_ANTIMONIKER	3	MKSYS_ITEMMONIKER	4	MKSYS_POINTERMONIKER	5
+T	MKSYS	objidl.h	enum tagMKSYS
+E	tagMKREDUCE	objidl.h	MKRREDUCE_ONE	196608	MKRREDUCE_TOUSER	131072	MKRREDUCE_THROUGHUSER	65536	MKRREDUCE_ALL	0
+T	MKRREDUCE	objidl.h	enum tagMKREDUCE
+T	LPENUMSTRING	objidl.h	IEnumString	*
+R	tagSTATSTG	objidl.h	struct	8	LPOLESTR		pwcsName		DWORD		type		ULARGE_INTEGER		cbSize		FILETIME		mtime		FILETIME		ctime		FILETIME		atime		DWORD		grfMode		DWORD		grfLocksSupported		CLSID		clsid		DWORD		grfStateBits		DWORD		reserved
+T	STATSTG	objidl.h	struct tagSTATSTG
+E	tagSTGTY	objidl.h	STGTY_STORAGE	1	STGTY_STREAM	2	STGTY_LOCKBYTES	3	STGTY_PROPERTY	4
+T	STGTY	objidl.h	enum tagSTGTY
+E	tagSTREAM_SEEK	objidl.h	STREAM_SEEK_SET	0	STREAM_SEEK_CUR	1	STREAM_SEEK_END	2
+T	STREAM_SEEK	objidl.h	enum tagSTREAM_SEEK
+E	tagLOCKTYPE	objidl.h	LOCK_WRITE	1	LOCK_EXCLUSIVE	2	LOCK_ONLYONCE	4
+T	LOCKTYPE	objidl.h	enum tagLOCKTYPE
+T	LPENUMSTATSTG	objidl.h	IEnumSTATSTG	*
+T	LPSTORAGE	objidl.h	IStorage	*
+R	tagRemSNB	objidl.h	struct	8	unsigned long		ulCntStr		unsigned long		ulCntChar		OLECHAR		rgString	[1]
+T	RemSNB	objidl.h	struct tagRemSNB
+T	SNB	objidl.h	OLECHAR	**
+T	LPPERSISTFILE	objidl.h	IPersistFile	*
+T	LPPERSISTSTORAGE	objidl.h	IPersistStorage	*
+T	LPLOCKBYTES	objidl.h	ILockBytes	*
+T	LPENUMFORMATETC	objidl.h	IEnumFORMATETC	*
+R	tagDVTARGETDEVICE	objidl.h	struct	8	DWORD		tdSize		WORD		tdDriverNameOffset		WORD		tdDeviceNameOffset		WORD		tdPortNameOffset		WORD		tdExtDevmodeOffset		BYTE		tdData	[1]
+T	DVTARGETDEVICE	objidl.h	struct tagDVTARGETDEVICE
+T	CLIPFORMAT	objidl.h	WORD
+T	LPCLIPFORMAT	objidl.h	CLIPFORMAT	*
+R	tagFORMATETC	objidl.h	struct	8	CLIPFORMAT		cfFormat		DVTARGETDEVICE	*	ptd		DWORD		dwAspect		LONG		lindex		DWORD		tymed
+T	FORMATETC	objidl.h	struct tagFORMATETC
+T	LPFORMATETC	objidl.h	struct tagFORMATETC	*
+T	LPENUMSTATDATA	objidl.h	IEnumSTATDATA	*
+E	tagADVF	objidl.h	ADVF_NODATA	1	ADVF_PRIMEFIRST	2	ADVF_ONLYONCE	4	ADVF_DATAONSTOP	64	ADVFCACHE_NOHANDLER	8	ADVFCACHE_FORCEBUILTIN	16	ADVFCACHE_ONSAVE	32
+T	ADVF	objidl.h	enum tagADVF
+R	tagSTATDATA	objidl.h	struct	8	FORMATETC		formatetc		DWORD		advf		IAdviseSink	*	pAdvSink		DWORD		dwConnection
+T	STATDATA	objidl.h	struct tagSTATDATA
+T	LPSTATDATA	objidl.h	STATDATA	*
+T	LPROOTSTORAGE	objidl.h	IRootStorage	*
+T	LPADVISESINK	objidl.h	IAdviseSink	*
+E	tagTYMED	objidl.h	TYMED_HGLOBAL	1	TYMED_FILE	2	TYMED_ISTREAM	4	TYMED_ISTORAGE	8	TYMED_GDI	16	TYMED_MFPICT	32	TYMED_ENHMF	64	TYMED_NULL	0
+T	TYMED	objidl.h	enum tagTYMED
+R	tagRemSTGMEDIUM	objidl.h	struct	8	DWORD		tymed		DWORD		dwHandleType		unsigned long		pData		unsigned long		pUnkForRelease		unsigned long		cbData		byte		data	[1]
+T	RemSTGMEDIUM	objidl.h	struct tagRemSTGMEDIUM
+R	#78	objidl.h	union	8	HBITMAP		hBitmap		HMETAFILEPICT		hMetaFilePict		HENHMETAFILE		hEnhMetaFile		HGLOBAL		hGlobal		LPOLESTR		lpszFileName		IStream	*	pstm		IStorage	*	pstg
+R	tagSTGMEDIUM	objidl.h	struct	8	DWORD		tymed		union #78				IUnknown	*	pUnkForRelease
+T	STGMEDIUM	objidl.h	struct tagSTGMEDIUM
+T	LPSTGMEDIUM	objidl.h	STGMEDIUM	*
+T	LPADVISESINK2	objidl.h	IAdviseSink2	*
+T	LPDATAOBJECT	objidl.h	IDataObject	*
+E	tagDATADIR	objidl.h	DATADIR_GET	1	DATADIR_SET	2
+T	DATADIR	objidl.h	enum tagDATADIR
+T	LPDATAADVISEHOLDER	objidl.h	IDataAdviseHolder	*
+T	LPMESSAGEFILTER	objidl.h	IMessageFilter	*
+E	tagCALLTYPE	objidl.h	CALLTYPE_TOPLEVEL	1	CALLTYPE_NESTED	2	CALLTYPE_ASYNC	3	CALLTYPE_TOPLEVEL_CALLPENDING	4	CALLTYPE_ASYNC_CALLPENDING	5
+T	CALLTYPE	objidl.h	enum tagCALLTYPE
+E	tagSERVERCALL	objidl.h	SERVERCALL_ISHANDLED	0	SERVERCALL_REJECTED	1	SERVERCALL_RETRYLATER	2
+T	SERVERCALL	objidl.h	enum tagSERVERCALL
+E	tagPENDINGTYPE	objidl.h	PENDINGTYPE_TOPLEVEL	1	PENDINGTYPE_NESTED	2
+T	PENDINGTYPE	objidl.h	enum tagPENDINGTYPE
+E	tagPENDINGMSG	objidl.h	PENDINGMSG_CANCELCALL	0	PENDINGMSG_WAITNOPROCESS	1	PENDINGMSG_WAITDEFPROCESS	2
+T	PENDINGMSG	objidl.h	enum tagPENDINGMSG
+R	tagINTERFACEINFO	objidl.h	struct	8	IUnknown	*	pUnk		IID		iid		WORD		wMethod
+T	INTERFACEINFO	objidl.h	struct tagINTERFACEINFO
+T	LPINTERFACEINFO	objidl.h	struct tagINTERFACEINFO	*
+T	RPCOLEDATAREP	objidl.h	unsigned long
+R	tagRPCOLEMESSAGE	objidl.h	struct	8	void	*	reserved1		RPCOLEDATAREP		dataRepresentation		void	*	Buffer		ULONG		cbBuffer		ULONG		iMethod		void	*	reserved2	[5]	ULONG		rpcFlags
+T	RPCOLEMESSAGE	objidl.h	struct tagRPCOLEMESSAGE
+T	PRPCOLEMESSAGE	objidl.h	RPCOLEMESSAGE	*
+T	LPFNGETCLASSOBJECT	objbase.h	HRESULT	(__stdcall *	)(const CLSID * const, const IID * const, LPVOID *)
+T	LPFNCANUNLOADNOW	objbase.h	HRESULT	(__stdcall *	)(void)
+R	tagXBSTR	oaidl.h	struct	8	ULONG		cbSize		OLECHAR		rgBstrData	[1]
+T	XBSTR	oaidl.h	struct tagXBSTR
+T	BSTR	oaidl.h	OLECHAR	*
+T	LPBSTR	oaidl.h	BSTR	*
+R	tagBLOB	oaidl.h	struct	8	ULONG		cbSize		BYTE	*	pBlobData
+T	BLOB	oaidl.h	struct tagBLOB
+T	LPBLOB	oaidl.h	struct tagBLOB	*
+R	tagCLIPDATA	oaidl.h	struct	8	ULONG		cbSize		long		ulClipFmt		BYTE	*	pClipData
+T	CLIPDATA	oaidl.h	struct tagCLIPDATA
+R	tagSAFEARRAYBOUND	oaidl.h	struct	8	ULONG		cElements		LONG		lLbound
+T	SAFEARRAYBOUND	oaidl.h	struct tagSAFEARRAYBOUND
+T	LPSAFEARRAYBOUND	oaidl.h	struct tagSAFEARRAYBOUND	*
+R	tagSAFEARRAY	oaidl.h	struct	8	unsigned short		cDims		unsigned short		fFeatures		unsigned long		cbElements		unsigned long		cLocks		void	*	pvData		SAFEARRAYBOUND		rgsabound	[1]
+T	SAFEARRAY	oaidl.h	struct tagSAFEARRAY
+T	LPSAFEARRAY	oaidl.h	struct tagSAFEARRAY	*
+T	DATE	oaidl.h	double
+R	#79	oaidl.h	struct	8	unsigned long		Lo		long		Hi
+R	tagCY	oaidl.h	union	8	struct #79				LONGLONG		int64
+T	CY	oaidl.h	union tagCY
+T	CURRENCY	oaidl.h	CY
+T	VARIANT_BOOL	oaidl.h	short
+T	VARTYPE	oaidl.h	unsigned short
+T	VARIANT	oaidl.h	struct tagVARIANT
+T	LPVARIANT	oaidl.h	struct tagVARIANT	*
+T	VARIANTARG	oaidl.h	struct tagVARIANT
+T	LPVARIANTARG	oaidl.h	struct tagVARIANT	*
+T	DISPID	oaidl.h	LONG
+T	MEMBERID	oaidl.h	DISPID
+T	HREFTYPE	oaidl.h	DWORD
+T	PROPID	oaidl.h	ULONG
+E	tagTYPEKIND	oaidl.h	TKIND_ENUM	0	TKIND_RECORD	1	TKIND_MODULE	2	TKIND_INTERFACE	3	TKIND_DISPATCH	4	TKIND_COCLASS	5	TKIND_ALIAS	6	TKIND_UNION	7	TKIND_MAX	8
+T	TYPEKIND	oaidl.h	enum tagTYPEKIND
+R	#80	oaidl.h	union	8	struct tagTYPEDESC	*	lptdesc		struct tagARRAYDESC	*	lpadesc		HREFTYPE		hreftype
+R	tagTYPEDESC	oaidl.h	struct	8	union #80				VARTYPE		vt
+T	TYPEDESC	oaidl.h	struct tagTYPEDESC
+R	tagARRAYDESC	oaidl.h	struct	8	TYPEDESC		tdescElem		USHORT		cDims		SAFEARRAYBOUND		rgbounds	[1]
+T	ARRAYDESC	oaidl.h	struct tagARRAYDESC
+R	tagIDLDESC	oaidl.h	struct	8	unsigned long		dwReserved		unsigned short		wIDLFlags
+T	IDLDESC	oaidl.h	struct tagIDLDESC
+T	LPIDLDESC	oaidl.h	struct tagIDLDESC	*
+R	tagELEMDESC	oaidl.h	struct	8	TYPEDESC		tdesc		IDLDESC		idldesc
+T	ELEMDESC	oaidl.h	struct tagELEMDESC
+T	LPELEMDESC	oaidl.h	struct tagELEMDESC	*
+R	tagTYPEATTR	oaidl.h	struct	8	GUID		guid		LCID		lcid		DWORD		dwReserved		MEMBERID		memidConstructor		MEMBERID		memidDestructor		LPOLESTR		lpstrSchema		ULONG		cbSizeInstance		TYPEKIND		typekind		WORD		cFuncs		WORD		cVars		WORD		cImplTypes		WORD		cbSizeVft		WORD		cbAlignment		WORD		wTypeFlags		WORD		wMajorVerNum		WORD		wMinorVerNum		TYPEDESC		tdescAlias		IDLDESC		idldescType
+T	TYPEATTR	oaidl.h	struct tagTYPEATTR
+T	LPTYPEATTR	oaidl.h	struct tagTYPEATTR	*
+R	tagDISPPARAMS	oaidl.h	struct	8	VARIANTARG	*	rgvarg		DISPID	*	rgdispidNamedArgs		UINT		cArgs		UINT		cNamedArgs
+T	DISPPARAMS	oaidl.h	struct tagDISPPARAMS
+R	tagRemEXCEPINFO	oaidl.h	struct	8	WORD		wCode		WORD		wReserved		DWORD		dwHelpContext		DWORD		scode		DWORD		cSource		DWORD		cDescription		DWORD		cHelpFile		OLECHAR		strings	[1]
+T	RemEXCEPINFO	oaidl.h	struct tagRemEXCEPINFO
+R	tagEXCEPINFO	oaidl.h	struct	8	WORD		wCode		WORD		wReserved		BSTR		bstrSource		BSTR		bstrDescription		BSTR		bstrHelpFile		DWORD		dwHelpContext		void	*	pvReserved		HRESULT	(__stdcall *	pfnDeferredFillIn	)(struct tagEXCEPINFO *)	SCODE		scode
+T	EXCEPINFO	oaidl.h	struct tagEXCEPINFO
+T	LPEXCEPINFO	oaidl.h	struct tagEXCEPINFO	*
+E	tagCALLCONV	oaidl.h	CC_CDECL	1	CC_MSCPASCAL	2	CC_PASCAL	2	CC_MACPASCAL	3	CC_STDCALL	4	CC_RESERVED	5	CC_SYSCALL	6	CC_MPWCDECL	7	CC_MPWPASCAL	8	CC_MAX	9
+T	CALLCONV	oaidl.h	enum tagCALLCONV
+E	tagFUNCKIND	oaidl.h	FUNC_VIRTUAL	0	FUNC_PUREVIRTUAL	1	FUNC_NONVIRTUAL	2	FUNC_STATIC	3	FUNC_DISPATCH	4
+T	FUNCKIND	oaidl.h	enum tagFUNCKIND
+E	tagINVOKEKIND	oaidl.h	INVOKE_FUNC	1	INVOKE_PROPERTYGET	2	INVOKE_PROPERTYPUT	4	INVOKE_PROPERTYPUTREF	8
+T	INVOKEKIND	oaidl.h	enum tagINVOKEKIND
+R	tagFUNCDESC	oaidl.h	struct	8	MEMBERID		memid		SCODE	*	lprgscode		ELEMDESC	*	lprgelemdescParam		FUNCKIND		funckind		INVOKEKIND		invkind		CALLCONV		callconv		SHORT		cParams		SHORT		cParamsOpt		SHORT		oVft		SHORT		cScodes		ELEMDESC		elemdescFunc		WORD		wFuncFlags
+T	FUNCDESC	oaidl.h	struct tagFUNCDESC
+T	LPFUNCDESC	oaidl.h	struct tagFUNCDESC	*
+E	tagVARKIND	oaidl.h	VAR_PERINSTANCE	0	VAR_STATIC	1	VAR_CONST	2	VAR_DISPATCH	3
+T	VARKIND	oaidl.h	enum tagVARKIND
+R	#81	oaidl.h	union	8	ULONG		oInst		VARIANT	*	lpvarValue
+R	tagVARDESC	oaidl.h	struct	8	MEMBERID		memid		LPOLESTR		lpstrSchema		union #81				ELEMDESC		elemdescVar		WORD		wVarFlags		VARKIND		varkind
+T	VARDESC	oaidl.h	struct tagVARDESC
+T	LPVARDESC	oaidl.h	struct tagVARDESC	*
+E	tagTYPEFLAGS	oaidl.h	TYPEFLAG_FAPPOBJECT	1	TYPEFLAG_FCANCREATE	2	TYPEFLAG_FLICENSED	4	TYPEFLAG_FPREDECLID	8	TYPEFLAG_FHIDDEN	16	TYPEFLAG_FCONTROL	32	TYPEFLAG_FDUAL	64	TYPEFLAG_FNONEXTENSIBLE	128	TYPEFLAG_FOLEAUTOMATION	256	TYPEFLAG_FRESTRICTED	512
+T	TYPEFLAGS	oaidl.h	enum tagTYPEFLAGS
+E	tagFUNCFLAGS	oaidl.h	FUNCFLAG_FRESTRICTED	1	FUNCFLAG_FSOURCE	2	FUNCFLAG_FBINDABLE	4	FUNCFLAG_FREQUESTEDIT	8	FUNCFLAG_FDISPLAYBIND	16	FUNCFLAG_FDEFAULTBIND	32	FUNCFLAG_FHIDDEN	64	FUNCFLAG_FUSESGETLASTERROR	128
+T	FUNCFLAGS	oaidl.h	enum tagFUNCFLAGS
+E	tagVARFLAGS	oaidl.h	VARFLAG_FREADONLY	1	VARFLAG_FSOURCE	2	VARFLAG_FBINDABLE	4	VARFLAG_FREQUESTEDIT	8	VARFLAG_FDISPLAYBIND	16	VARFLAG_FDEFAULTBIND	32	VARFLAG_FHIDDEN	64
+T	VARFLAGS	oaidl.h	enum tagVARFLAGS
+T	LPCREATETYPEINFO	oaidl.h	ICreateTypeInfo	*
+T	LPCREATETYPELIB	oaidl.h	ICreateTypeLib	*
+T	LPDISPATCH	oaidl.h	IDispatch	*
+T	LPENUMVARIANT	oaidl.h	IEnumVARIANT	*
+T	LPTYPECOMP	oaidl.h	ITypeComp	*
+E	tagDESCKIND	oaidl.h	DESCKIND_NONE	0	DESCKIND_FUNCDESC	1	DESCKIND_VARDESC	2	DESCKIND_TYPECOMP	3	DESCKIND_IMPLICITAPPOBJ	4	DESCKIND_MAX	5
+T	DESCKIND	oaidl.h	enum tagDESCKIND
+T	BINDPTR	oaidl.h	union tagBINDPTR
+T	LPBINDPTR	oaidl.h	BINDPTR	*
+T	LPTYPEINFO	oaidl.h	ITypeInfo	*
+E	tagSYSKIND	oaidl.h	SYS_WIN16	0	SYS_WIN32	1	SYS_MAC	2
+T	SYSKIND	oaidl.h	enum tagSYSKIND
+E	tagLIBFLAGS	oaidl.h	LIBFLAG_FRESTRICTED	1	LIBFLAG_FCONTROL	2	LIBFLAG_FHIDDEN	4
+T	LIBFLAGS	oaidl.h	enum tagLIBFLAGS
+T	LPTYPELIB	oaidl.h	ITypeLib	*
+R	tagTLIBATTR	oaidl.h	struct	8	GUID		guid		LCID		lcid		SYSKIND		syskind		WORD		wMajorVerNum		WORD		wMinorVerNum		WORD		wLibFlags
+T	TLIBATTR	oaidl.h	struct tagTLIBATTR
+T	LPTLIBATTR	oaidl.h	TLIBATTR	*
+T	LPERRORINFO	oaidl.h	IErrorInfo	*
+T	LPCREATEERRORINFO	oaidl.h	ICreateErrorInfo	*
+T	LPSUPPORTERRORINFO	oaidl.h	ISupportErrorInfo	*
+R	tagPARAMDATA	oleauto.h	struct	8	OLECHAR	*	szName		VARTYPE		vt
+T	PARAMDATA	oleauto.h	struct tagPARAMDATA
+T	LPPARAMDATA	oleauto.h	struct tagPARAMDATA	*
+R	tagMETHODDATA	oleauto.h	struct	8	OLECHAR	*	szName		PARAMDATA	*	ppdata		DISPID		dispid		UINT		iMeth		CALLCONV		cc		UINT		cArgs		WORD		wFlags		VARTYPE		vtReturn
+T	METHODDATA	oleauto.h	struct tagMETHODDATA
+T	LPMETHODDATA	oleauto.h	struct tagMETHODDATA	*
+R	tagINTERFACEDATA	oleauto.h	struct	8	METHODDATA	*	pmethdata		UINT		cMembers
+T	INTERFACEDATA	oleauto.h	struct tagINTERFACEDATA
+T	LPINTERFACEDATA	oleauto.h	struct tagINTERFACEDATA	*
+T	LPOLEADVISEHOLDER	oleidl.h	IOleAdviseHolder	*
+T	LPOLECACHE	oleidl.h	IOleCache	*
+T	LPOLECACHE2	oleidl.h	IOleCache2	*
+E	tagDISCARDCACHE	oleidl.h	DISCARDCACHE_SAVEIFDIRTY	0	DISCARDCACHE_NOSAVE	1
+T	DISCARDCACHE	oleidl.h	enum tagDISCARDCACHE
+T	LPOLECACHECONTROL	oleidl.h	IOleCacheControl	*
+T	LPPARSEDISPLAYNAME	oleidl.h	IParseDisplayName	*
+T	LPOLECONTAINER	oleidl.h	IOleContainer	*
+T	LPOLECLIENTSITE	oleidl.h	IOleClientSite	*
+T	LPOLEOBJECT	oleidl.h	IOleObject	*
+E	tagOLEGETMONIKER	oleidl.h	OLEGETMONIKER_ONLYIFTHERE	1	OLEGETMONIKER_FORCEASSIGN	2	OLEGETMONIKER_UNASSIGN	3	OLEGETMONIKER_TEMPFORUSER	4
+T	OLEGETMONIKER	oleidl.h	enum tagOLEGETMONIKER
+E	tagOLEWHICHMK	oleidl.h	OLEWHICHMK_CONTAINER	1	OLEWHICHMK_OBJREL	2	OLEWHICHMK_OBJFULL	3
+T	OLEWHICHMK	oleidl.h	enum tagOLEWHICHMK
+E	tagUSERCLASSTYPE	oleidl.h	USERCLASSTYPE_FULL	1	USERCLASSTYPE_SHORT	2	USERCLASSTYPE_APPNAME	3
+T	USERCLASSTYPE	oleidl.h	enum tagUSERCLASSTYPE
+E	tagOLEMISC	oleidl.h	OLEMISC_RECOMPOSEONRESIZE	1	OLEMISC_ONLYICONIC	2	OLEMISC_INSERTNOTREPLACE	4	OLEMISC_STATIC	8	OLEMISC_CANTLINKINSIDE	16	OLEMISC_CANLINKBYOLE1	32	OLEMISC_ISLINKOBJECT	64	OLEMISC_INSIDEOUT	128	OLEMISC_ACTIVATEWHENVISIBLE	256	OLEMISC_RENDERINGISDEVICEINDEPENDENT	512
+T	OLEMISC	oleidl.h	enum tagOLEMISC
+E	tagOLECLOSE	oleidl.h	OLECLOSE_SAVEIFDIRTY	0	OLECLOSE_NOSAVE	1	OLECLOSE_PROMPTSAVE	2
+T	OLECLOSE	oleidl.h	enum tagOLECLOSE
+E	tagOLERENDER	oleidl.h	OLERENDER_NONE	0	OLERENDER_DRAW	1	OLERENDER_FORMAT	2	OLERENDER_ASIS	3
+T	OLERENDER	oleidl.h	enum tagOLERENDER
+T	LPOLERENDER	oleidl.h	OLERENDER	*
+R	tagOBJECTDESCRIPTOR	oleidl.h	struct	8	ULONG		cbSize		CLSID		clsid		DWORD		dwDrawAspect		SIZEL		sizel		POINTL		pointl		DWORD		dwStatus		DWORD		dwFullUserTypeName		DWORD		dwSrcOfCopy
+T	OBJECTDESCRIPTOR	oleidl.h	struct tagOBJECTDESCRIPTOR
+T	POBJECTDESCRIPTOR	oleidl.h	struct tagOBJECTDESCRIPTOR	*
+T	LPOBJECTDESCRIPTOR	oleidl.h	struct tagOBJECTDESCRIPTOR	*
+T	LINKSRCDESCRIPTOR	oleidl.h	struct tagOBJECTDESCRIPTOR
+T	PLINKSRCDESCRIPTOR	oleidl.h	struct tagOBJECTDESCRIPTOR	*
+T	LPLINKSRCDESCRIPTOR	oleidl.h	struct tagOBJECTDESCRIPTOR	*
+T	LPOLEWINDOW	oleidl.h	IOleWindow	*
+T	LPOLELINK	oleidl.h	IOleLink	*
+E	tagOLEUPDATE	oleidl.h	OLEUPDATE_ALWAYS	1	OLEUPDATE_ONCALL	3
+T	OLEUPDATE	oleidl.h	enum tagOLEUPDATE
+T	LPOLEUPDATE	oleidl.h	OLEUPDATE	*
+T	POLEUPDATE	oleidl.h	OLEUPDATE	*
+E	tagOLELINKBIND	oleidl.h	OLELINKBIND_EVENIFCLASSDIFF	1
+T	OLELINKBIND	oleidl.h	enum tagOLELINKBIND
+T	LPOLEITEMCONTAINER	oleidl.h	IOleItemContainer	*
+E	tagBINDSPEED	oleidl.h	BINDSPEED_INDEFINITE	1	BINDSPEED_MODERATE	2	BINDSPEED_IMMEDIATE	3
+T	BINDSPEED	oleidl.h	enum tagBINDSPEED
+E	tagOLECONTF	oleidl.h	OLECONTF_EMBEDDINGS	1	OLECONTF_LINKS	2	OLECONTF_OTHERS	4	OLECONTF_ONLYUSER	8	OLECONTF_ONLYIFRUNNING	16
+T	OLECONTF	oleidl.h	enum tagOLECONTF
+T	LPOLEINPLACEUIWINDOW	oleidl.h	IOleInPlaceUIWindow	*
+T	BORDERWIDTHS	oleidl.h	RECT
+T	LPBORDERWIDTHS	oleidl.h	LPRECT
+T	LPCBORDERWIDTHS	oleidl.h	LPCRECT
+T	LPOLEINPLACEACTIVEOBJECT	oleidl.h	IOleInPlaceActiveObject	*
+T	LPOLEINPLACEFRAME	oleidl.h	IOleInPlaceFrame	*
+R	tagOIFI	oleidl.h	struct	8	UINT		cb		BOOL		fMDIApp		HWND		hwndFrame		HACCEL		haccel		UINT		cAccelEntries
+T	OLEINPLACEFRAMEINFO	oleidl.h	struct tagOIFI
+T	LPOLEINPLACEFRAMEINFO	oleidl.h	struct tagOIFI	*
+R	tagOleMenuGroupWidths	oleidl.h	struct	8	LONG		width	[6]
+T	OLEMENUGROUPWIDTHS	oleidl.h	struct tagOleMenuGroupWidths
+T	LPOLEMENUGROUPWIDTHS	oleidl.h	struct tagOleMenuGroupWidths	*
+T	HOLEMENU	oleidl.h	HGLOBAL
+T	LPOLEINPLACEOBJECT	oleidl.h	IOleInPlaceObject	*
+T	LPOLEINPLACESITE	oleidl.h	IOleInPlaceSite	*
+T	LPVIEWOBJECT	oleidl.h	IViewObject	*
+T	LPVIEWOBJECT2	oleidl.h	IViewObject2	*
+T	LPDROPSOURCE	oleidl.h	IDropSource	*
+T	LPDROPTARGET	oleidl.h	IDropTarget	*
+T	LPENUMOLEVERB	oleidl.h	IEnumOLEVERB	*
+R	tagOLEVERB	oleidl.h	struct	8	LONG		lVerb		LPOLESTR		lpszVerbName		DWORD		fuFlags		DWORD		grfAttribs
+T	OLEVERB	oleidl.h	struct tagOLEVERB
+T	LPOLEVERB	oleidl.h	struct tagOLEVERB	*
+E	tagOLEVERBATTRIB	oleidl.h	OLEVERBATTRIB_NEVERDIRTIES	1	OLEVERBATTRIB_ONCONTAINERMENU	2
+T	OLEVERBATTRIB	oleidl.h	enum tagOLEVERBATTRIB
+T	LPOLESTREAM	ole2.h	struct _OLESTREAM	*
+R	_OLESTREAMVTBL	ole2.h	struct	8	DWORD	(__stdcall *	Get	)(LPOLESTREAM, void *, DWORD)	DWORD	(__stdcall *	Put	)(LPOLESTREAM, const void *, DWORD)
+T	OLESTREAMVTBL	ole2.h	struct _OLESTREAMVTBL
+T	LPOLESTREAMVTBL	ole2.h	OLESTREAMVTBL	*
+R	_OLESTREAM	ole2.h	struct	8	LPOLESTREAMVTBL		lpstbl
+T	OLESTREAM	ole2.h	struct _OLESTREAM
+Y	IUnknown	unknwn.h		00000000-0000-0000-c000-000000000046	HRESULT	QueryInterface	REFIID, void **	ULONG	AddRef		ULONG	Release
+Y	IClassFactory	unknwn.h	IUnknown	00000001-0000-0000-c000-000000000046	HRESULT	CreateInstance	IUnknown *, REFIID, void **	HRESULT	LockServer	BOOL
+Y	IMarshal	objidl.h	IUnknown	00000003-0000-0000-c000-000000000046	HRESULT	GetUnmarshalClass	REFIID, void *, DWORD, void *, DWORD, CLSID *	HRESULT	GetMarshalSizeMax	REFIID, void *, DWORD, void *, DWORD, DWORD *	HRESULT	MarshalInterface	IStream *, REFIID, void *, DWORD, void *, DWORD	HRESULT	UnmarshalInterface	IStream *, REFIID, void **	HRESULT	ReleaseMarshalData	IStream *	HRESULT	DisconnectObject	DWORD
+Y	IMalloc	objidl.h	IUnknown	00000002-0000-0000-c000-000000000046	void *	Alloc	ULONG	void *	Realloc	void *, ULONG	void	Free	void *	ULONG	GetSize	void *	int	DidAlloc	void *	void	HeapMinimize
+Y	IMallocSpy	objidl.h	IUnknown	0000001d-0000-0000-c000-000000000046	ULONG	PreAlloc	ULONG	void *	PostAlloc	void *	void *	PreFree	void *, BOOL	void	PostFree	BOOL	ULONG	PreRealloc	void *, ULONG, void **, BOOL	void *	PostRealloc	void *, BOOL	void *	PreGetSize	void *, BOOL	ULONG	PostGetSize	ULONG, BOOL	void *	PreDidAlloc	void *, BOOL	int	PostDidAlloc	void *, BOOL, int	void	PreHeapMinimize		void	PostHeapMinimize
+Y	IStdMarshalInfo	objidl.h	IUnknown	00000018-0000-0000-c000-000000000046	HRESULT	GetClassForHandler	DWORD, void *, CLSID *
+Y	IExternalConnection	objidl.h	IUnknown	00000019-0000-0000-c000-000000000046	DWORD	AddConnection	DWORD, DWORD	DWORD	ReleaseConnection	DWORD, DWORD, BOOL
+Y	IEnumUnknown	objidl.h	IUnknown	00000100-0000-0000-c000-000000000046	HRESULT	Next	ULONG, IUnknown **, ULONG *	HRESULT	Skip	ULONG	HRESULT	Reset		HRESULT	Clone	IEnumUnknown **
+Y	IBindCtx	objidl.h	IUnknown	0000000e-0000-0000-c000-000000000046	HRESULT	RegisterObjectBound	IUnknown *	HRESULT	RevokeObjectBound	IUnknown *	HRESULT	ReleaseBoundObjects		HRESULT	SetBindOptions	BIND_OPTS *	HRESULT	GetBindOptions	BIND_OPTS *	HRESULT	GetRunningObjectTable	IRunningObjectTable **	HRESULT	RegisterObjectParam	LPOLESTR, IUnknown *	HRESULT	GetObjectParam	LPOLESTR, IUnknown **	HRESULT	EnumObjectParam	IEnumString **	HRESULT	RevokeObjectParam	LPOLESTR
+Y	IEnumMoniker	objidl.h	IUnknown	00000102-0000-0000-c000-000000000046	HRESULT	Next	ULONG, IMoniker **, ULONG *	HRESULT	Skip	ULONG	HRESULT	Reset		HRESULT	Clone	IEnumMoniker **
+Y	IRunnableObject	objidl.h	IUnknown	00000126-0000-0000-c000-000000000046	HRESULT	GetRunningClass	LPCLSID	HRESULT	Run	LPBINDCTX	BOOL	IsRunning		HRESULT	LockRunning	BOOL, BOOL	HRESULT	SetContainedObject	BOOL
+Y	IRunningObjectTable	objidl.h	IUnknown	00000010-0000-0000-c000-000000000046	HRESULT	Register	DWORD, IUnknown *, IMoniker *, DWORD *	HRESULT	Revoke	DWORD	HRESULT	IsRunning	IMoniker *	HRESULT	GetObject	IMoniker *, IUnknown **	HRESULT	NoteChangeTime	DWORD, FILETIME *	HRESULT	GetTimeOfLastChange	IMoniker *, FILETIME *	HRESULT	EnumRunning	IEnumMoniker **
+Y	IPersist	objidl.h	IUnknown	0000010c-0000-0000-c000-000000000046	HRESULT	GetClassID	CLSID *
+Y	IPersistStream	objidl.h	IPersist	00000109-0000-0000-c000-000000000046	HRESULT	IsDirty		HRESULT	Load	IStream *	HRESULT	Save	IStream *, BOOL	HRESULT	GetSizeMax	ULARGE_INTEGER *
+Y	IMoniker	objidl.h	IPersistStream	0000000f-0000-0000-c000-000000000046	HRESULT	BindToObject	IBindCtx *, IMoniker *, REFIID, void **	HRESULT	BindToStorage	IBindCtx *, IMoniker *, REFIID, void **	HRESULT	Reduce	IBindCtx *, DWORD, IMoniker **, IMoniker **	HRESULT	ComposeWith	IMoniker *, BOOL, IMoniker **	HRESULT	Enum	BOOL, IEnumMoniker **	HRESULT	IsEqual	IMoniker *	HRESULT	Hash	DWORD *	HRESULT	IsRunning	IBindCtx *, IMoniker *, IMoniker *	HRESULT	GetTimeOfLastChange	IBindCtx *, IMoniker *, FILETIME *	HRESULT	Inverse	IMoniker **	HRESULT	CommonPrefixWith	IMoniker *, IMoniker **	HRESULT	RelativePathTo	IMoniker *, IMoniker **	HRESULT	GetDisplayName	IBindCtx *, IMoniker *, LPOLESTR *	HRESULT	ParseDisplayName	IBindCtx *, IMoniker *, LPOLESTR, ULONG *, IMoniker **	HRESULT	IsSystemMoniker	DWORD *
+Y	IROTData	objidl.h	IUnknown	f29f6bc0-5021-11ce-aa15-00006901293f	HRESULT	GetComparisonData	byte *, ULONG, ULONG *
+Y	IEnumString	objidl.h	IUnknown	00000101-0000-0000-c000-000000000046	HRESULT	Next	ULONG, LPOLESTR *, ULONG *	HRESULT	Skip	ULONG	HRESULT	Reset		HRESULT	Clone	IEnumString **
+Y	IStream	objidl.h	IUnknown	0000000c-0000-0000-c000-000000000046	HRESULT	Read	void *, ULONG, ULONG *	HRESULT	Write	const void *, ULONG, ULONG *	HRESULT	Seek	LARGE_INTEGER, DWORD, ULARGE_INTEGER *	HRESULT	SetSize	ULARGE_INTEGER	HRESULT	CopyTo	IStream *, ULARGE_INTEGER, ULARGE_INTEGER *, ULARGE_INTEGER *	HRESULT	Commit	DWORD	HRESULT	Revert		HRESULT	LockRegion	ULARGE_INTEGER, ULARGE_INTEGER, DWORD	HRESULT	UnlockRegion	ULARGE_INTEGER, ULARGE_INTEGER, DWORD	HRESULT	Stat	STATSTG *, DWORD	HRESULT	Clone	IStream **
+Y	IEnumSTATSTG	objidl.h	IUnknown	0000000d-0000-0000-c000-000000000046	HRESULT	Next	ULONG, STATSTG *, ULONG *	HRESULT	Skip	ULONG	HRESULT	Reset		HRESULT	Clone	IEnumSTATSTG **
+Y	IStorage	objidl.h	IUnknown	0000000b-0000-0000-c000-000000000046	HRESULT	CreateStream	const OLECHAR *, DWORD, DWORD, DWORD, IStream **	HRESULT	OpenStream	const OLECHAR *, void *, DWORD, DWORD, IStream **	HRESULT	CreateStorage	const OLECHAR *, DWORD, DWORD, DWORD, IStorage **	HRESULT	OpenStorage	const OLECHAR *, IStorage *, DWORD, SNB, DWORD, IStorage **	HRESULT	CopyTo	DWORD, const IID *, SNB, IStorage *	HRESULT	MoveElementTo	const OLECHAR *, IStorage *, const OLECHAR *, DWORD	HRESULT	Commit	DWORD	HRESULT	Revert		HRESULT	EnumElements	DWORD, void *, DWORD, IEnumSTATSTG **	HRESULT	DestroyElement	const OLECHAR *	HRESULT	RenameElement	const OLECHAR *, const OLECHAR *	HRESULT	SetElementTimes	const OLECHAR *, const FILETIME *, const FILETIME *, const FILETIME *	HRESULT	SetClass	REFCLSID	HRESULT	SetStateBits	DWORD, DWORD	HRESULT	Stat	STATSTG *, DWORD
+Y	IPersistFile	objidl.h	IPersist	0000010b-0000-0000-c000-000000000046	HRESULT	IsDirty		HRESULT	Load	LPCOLESTR, DWORD	HRESULT	Save	LPCOLESTR, BOOL	HRESULT	SaveCompleted	LPCOLESTR	HRESULT	GetCurFile	LPOLESTR *
+Y	IPersistStorage	objidl.h	IPersist	0000010a-0000-0000-c000-000000000046	HRESULT	IsDirty		HRESULT	InitNew	IStorage *	HRESULT	Load	IStorage *	HRESULT	Save	IStorage *, BOOL	HRESULT	SaveCompleted	IStorage *	HRESULT	HandsOffStorage
+Y	ILockBytes	objidl.h	IUnknown	0000000a-0000-0000-c000-000000000046	HRESULT	ReadAt	ULARGE_INTEGER, void *, ULONG, ULONG *	HRESULT	WriteAt	ULARGE_INTEGER, const void *, ULONG, ULONG *	HRESULT	Flush		HRESULT	SetSize	ULARGE_INTEGER	HRESULT	LockRegion	ULARGE_INTEGER, ULARGE_INTEGER, DWORD	HRESULT	UnlockRegion	ULARGE_INTEGER, ULARGE_INTEGER, DWORD	HRESULT	Stat	STATSTG *, DWORD
+Y	IEnumFORMATETC	objidl.h	IUnknown	00000103-0000-0000-c000-000000000046	HRESULT	Next	ULONG, FORMATETC *, ULONG *	HRESULT	Skip	ULONG	HRESULT	Reset		HRESULT	Clone	IEnumFORMATETC **
+Y	IEnumSTATDATA	objidl.h	IUnknown	00000105-0000-0000-c000-000000000046	HRESULT	Next	ULONG, STATDATA *, ULONG *	HRESULT	Skip	ULONG	HRESULT	Reset		HRESULT	Clone	IEnumSTATDATA **
+Y	IRootStorage	objidl.h	IUnknown	00000012-0000-0000-c000-000000000046	HRESULT	SwitchToFile	LPOLESTR
+Y	IAdviseSink	objidl.h	IUnknown	0000010f-0000-0000-c000-000000000046	void	OnDataChange	FORMATETC *, STGMEDIUM *	void	OnViewChange	DWORD, LONG	void	OnRename	IMoniker *	void	OnSave		void	OnClose
+Y	IAdviseSink2	objidl.h	IAdviseSink	00000125-0000-0000-c000-000000000046	void	OnLinkSrcChange	IMoniker *
+Y	IDataObject	objidl.h	IUnknown	0000010e-0000-0000-c000-000000000046	HRESULT	GetData	FORMATETC *, STGMEDIUM *	HRESULT	GetDataHere	FORMATETC *, STGMEDIUM *	HRESULT	QueryGetData	FORMATETC *	HRESULT	GetCanonicalFormatEtc	FORMATETC *, FORMATETC *	HRESULT	SetData	FORMATETC *, STGMEDIUM *, BOOL	HRESULT	EnumFormatEtc	DWORD, IEnumFORMATETC **	HRESULT	DAdvise	FORMATETC *, DWORD, IAdviseSink *, DWORD *	HRESULT	DUnadvise	DWORD	HRESULT	EnumDAdvise	IEnumSTATDATA **
+Y	IDataAdviseHolder	objidl.h	IUnknown	00000110-0000-0000-c000-000000000046	HRESULT	Advise	IDataObject *, FORMATETC *, DWORD, IAdviseSink *, DWORD *	HRESULT	Unadvise	DWORD	HRESULT	EnumAdvise	IEnumSTATDATA **	HRESULT	SendOnDataChange	IDataObject *, DWORD, DWORD
+Y	IMessageFilter	objidl.h	IUnknown	00000016-0000-0000-c000-000000000046	DWORD	HandleInComingCall	DWORD, HTASK, DWORD, LPINTERFACEINFO	DWORD	RetryRejectedCall	HTASK, DWORD, DWORD	DWORD	MessagePending	HTASK, DWORD, DWORD
+Y	IRpcChannelBuffer	objidl.h	IUnknown	d5f56b60-593b-101a-b569-08002b2dbf7a	HRESULT	GetBuffer	RPCOLEMESSAGE *, REFIID	HRESULT	SendReceive	RPCOLEMESSAGE *, ULONG *	HRESULT	FreeBuffer	RPCOLEMESSAGE *	HRESULT	GetDestCtx	DWORD *, void **	HRESULT	IsConnected
+Y	IRpcProxyBuffer	objidl.h	IUnknown	d5f56a34-593b-101a-b569-08002b2dbf7a	HRESULT	Connect	IRpcChannelBuffer *	void	Disconnect
+Y	IRpcStubBuffer	objidl.h	IUnknown	d5f56afc-593b-101a-b569-08002b2dbf7a	HRESULT	Connect	IUnknown *	void	Disconnect		HRESULT	Invoke	RPCOLEMESSAGE *, IRpcChannelBuffer *	IRpcStubBuffer *	IsIIDSupported	REFIID	ULONG	CountRefs		HRESULT	DebugServerQueryInterface	void **	void	DebugServerRelease	void *
+Y	IPSFactoryBuffer	objidl.h	IUnknown	d5f569d0-593b-101a-b569-08002b2dbf7a	HRESULT	CreateProxy	IUnknown *, REFIID, IRpcProxyBuffer **, void **	HRESULT	CreateStub	REFIID, IUnknown *, IRpcStubBuffer **
+R	#86	oaidl.h	union	8	long		lVal		unsigned char		bVal		short		iVal		float		fltVal		double		dblVal		VARIANT_BOOL		bool		SCODE		scode		CY		cyVal		DATE		date		BSTR		bstrVal		IUnknown	*	punkVal		IDispatch	*	pdispVal		SAFEARRAY	*	parray		unsigned char	*	pbVal		short	*	piVal		long	*	plVal		float	*	pfltVal		double	*	pdblVal		VARIANT_BOOL	*	pbool		SCODE	*	pscode		CY	*	pcyVal		DATE	*	pdate		BSTR	*	pbstrVal		IUnknown	**	ppunkVal		IDispatch	**	ppdispVal		SAFEARRAY	**	pparray		VARIANT	*	pvarVal		void	*	byref
+R	tagVARIANT	oaidl.h	struct	8	VARTYPE		vt		WORD		wReserved1		WORD		wReserved2		WORD		wReserved3		union #86
+Y	ICreateTypeInfo	oaidl.h	IUnknown	00020405-0000-0000-c000-000000000046	HRESULT	SetGuid	REFGUID	HRESULT	SetTypeFlags	UINT	HRESULT	SetDocString	LPOLESTR	HRESULT	SetHelpContext	DWORD	HRESULT	SetVersion	WORD, WORD	HRESULT	AddRefTypeInfo	ITypeInfo *, HREFTYPE *	HRESULT	AddFuncDesc	UINT, FUNCDESC *	HRESULT	AddImplType	UINT, HREFTYPE	HRESULT	SetImplTypeFlags	UINT, INT	HRESULT	SetAlignment	WORD	HRESULT	SetSchema	LPOLESTR	HRESULT	AddVarDesc	UINT, VARDESC *	HRESULT	SetFuncAndParamNames	UINT, LPOLESTR *, UINT	HRESULT	SetVarName	UINT, LPOLESTR	HRESULT	SetTypeDescAlias	TYPEDESC *	HRESULT	DefineFuncAsDllEntry	UINT, LPOLESTR, LPOLESTR	HRESULT	SetFuncDocString	UINT, LPOLESTR	HRESULT	SetVarDocString	UINT, LPOLESTR	HRESULT	SetFuncHelpContext	UINT, DWORD	HRESULT	SetVarHelpContext	UINT, DWORD	HRESULT	SetMops	UINT, BSTR	HRESULT	SetTypeIdldesc	IDLDESC *	HRESULT	LayOut
+Y	ICreateTypeLib	oaidl.h	IUnknown	00020406-0000-0000-c000-000000000046	HRESULT	CreateTypeInfo	LPOLESTR, TYPEKIND, ICreateTypeInfo **	HRESULT	SetName	LPOLESTR	HRESULT	SetVersion	WORD, WORD	HRESULT	SetGuid	REFGUID	HRESULT	SetDocString	LPOLESTR	HRESULT	SetHelpFileName	LPOLESTR	HRESULT	SetHelpContext	DWORD	HRESULT	SetLcid	LCID	HRESULT	SetLibFlags	UINT	HRESULT	SaveAllChanges
+Y	IDispatch	oaidl.h	IUnknown	00020400-0000-0000-c000-000000000046	HRESULT	GetTypeInfoCount	UINT *	HRESULT	GetTypeInfo	UINT, LCID, ITypeInfo **	HRESULT	GetIDsOfNames	REFIID, LPOLESTR *, UINT, LCID, DISPID *	HRESULT	Invoke	DISPID, REFIID, LCID, WORD, DISPPARAMS *, VARIANT *, EXCEPINFO *, UINT *
+Y	IEnumVARIANT	oaidl.h	IUnknown	00020404-0000-0000-c000-000000000046	HRESULT	Next	unsigned long, VARIANT *, unsigned long *	HRESULT	Skip	unsigned long	HRESULT	Reset		HRESULT	Clone	IEnumVARIANT **
+R	tagBINDPTR	oaidl.h	union	8	FUNCDESC	*	lpfuncdesc		VARDESC	*	lpvardesc		ITypeComp	*	lptcomp
+Y	ITypeComp	oaidl.h	IUnknown	00020403-0000-0000-c000-000000000046	HRESULT	Bind	LPOLESTR, ULONG, WORD, ITypeInfo **, DESCKIND *, BINDPTR *	HRESULT	BindType	LPOLESTR, ULONG, ITypeInfo **, ITypeComp **
+Y	ITypeInfo	oaidl.h	IUnknown	00020401-0000-0000-c000-000000000046	HRESULT	GetTypeAttr	TYPEATTR **	HRESULT	GetTypeComp	ITypeComp **	HRESULT	GetFuncDesc	UINT, FUNCDESC **	HRESULT	GetVarDesc	UINT, VARDESC **	HRESULT	GetNames	MEMBERID, BSTR *, UINT, UINT *	HRESULT	GetRefTypeOfImplType	UINT, HREFTYPE *	HRESULT	GetImplTypeFlags	UINT, INT *	HRESULT	GetIDsOfNames	OLECHAR **, UINT, MEMBERID *	HRESULT	Invoke	void *, MEMBERID, WORD, DISPPARAMS *, VARIANT *, EXCEPINFO *, UINT *	HRESULT	GetDocumentation	MEMBERID, BSTR *, BSTR *, DWORD *, BSTR *	HRESULT	GetDllEntry	MEMBERID, INVOKEKIND, BSTR *, BSTR *, WORD *	HRESULT	GetRefTypeInfo	HREFTYPE, ITypeInfo **	HRESULT	AddressOfMember	MEMBERID, INVOKEKIND, void **	HRESULT	CreateInstance	IUnknown *, REFIID, void **	HRESULT	GetMops	MEMBERID, BSTR *	HRESULT	GetContainingTypeLib	ITypeLib **, UINT *	void	ReleaseTypeAttr	TYPEATTR *	void	ReleaseFuncDesc	FUNCDESC *	void	ReleaseVarDesc	VARDESC *
+Y	ITypeLib	oaidl.h	IUnknown	00020402-0000-0000-c000-000000000046	UINT	GetTypeInfoCount		HRESULT	GetTypeInfo	UINT, ITypeInfo **	HRESULT	GetTypeInfoType	UINT, TYPEKIND *	HRESULT	GetTypeInfoOfGuid	REFGUID, ITypeInfo **	HRESULT	GetLibAttr	TLIBATTR **	HRESULT	GetTypeComp	ITypeComp **	HRESULT	GetDocumentation	INT, BSTR *, BSTR *, DWORD *, BSTR *	HRESULT	IsName	LPOLESTR, ULONG, BOOL *	HRESULT	FindName	LPOLESTR, ULONG, ITypeInfo **, MEMBERID *, USHORT *	void	ReleaseTLibAttr	TLIBATTR *
+Y	IErrorInfo	oaidl.h	IUnknown	1cf2b120-547d-101b-8e65-08002b2bd119	HRESULT	GetGUID	GUID *	HRESULT	GetSource	BSTR *	HRESULT	GetDescription	BSTR *	HRESULT	GetHelpFile	BSTR *	HRESULT	GetHelpContext	DWORD *
+Y	ICreateErrorInfo	oaidl.h	IUnknown	22f03340-547d-101b-8e65-08002b2bd119	HRESULT	SetGUID	REFGUID	HRESULT	SetSource	LPOLESTR	HRESULT	SetDescription	LPOLESTR	HRESULT	SetHelpFile	LPOLESTR	HRESULT	SetHelpContext	DWORD
+Y	ISupportErrorInfo	oaidl.h	IUnknown	df0b3d60-548f-101b-8e65-08002b2bd119	HRESULT	InterfaceSupportsErrorInfo	REFIID
+Y	IOleAdviseHolder	oleidl.h	IUnknown	00000111-0000-0000-c000-000000000046	HRESULT	Advise	IAdviseSink *, DWORD *	HRESULT	Unadvise	DWORD	HRESULT	EnumAdvise	IEnumSTATDATA **	HRESULT	SendOnRename	IMoniker *	HRESULT	SendOnSave		HRESULT	SendOnClose
+Y	IOleCache	oleidl.h	IUnknown	0000011e-0000-0000-c000-000000000046	HRESULT	Cache	FORMATETC *, DWORD, DWORD *	HRESULT	Uncache	DWORD	HRESULT	EnumCache	IEnumSTATDATA **	HRESULT	InitCache	IDataObject *	HRESULT	SetData	FORMATETC *, STGMEDIUM *, BOOL
+Y	IOleCache2	oleidl.h	IOleCache	00000128-0000-0000-c000-000000000046	HRESULT	UpdateCache	LPDATAOBJECT, DWORD, LPVOID	HRESULT	DiscardCache	DWORD
+Y	IOleCacheControl	oleidl.h	IUnknown	00000129-0000-0000-c000-000000000046	HRESULT	OnRun	LPDATAOBJECT	HRESULT	OnStop
+Y	IParseDisplayName	oleidl.h	IUnknown	0000011a-0000-0000-c000-000000000046	HRESULT	ParseDisplayName	IBindCtx *, LPOLESTR, ULONG *, IMoniker **
+Y	IOleContainer	oleidl.h	IParseDisplayName	0000011b-0000-0000-c000-000000000046	HRESULT	EnumObjects	DWORD, IEnumUnknown **	HRESULT	LockContainer	BOOL
+Y	IOleClientSite	oleidl.h	IUnknown	00000118-0000-0000-c000-000000000046	HRESULT	SaveObject		HRESULT	GetMoniker	DWORD, DWORD, IMoniker **	HRESULT	GetContainer	IOleContainer **	HRESULT	ShowObject		HRESULT	OnShowWindow	BOOL	HRESULT	RequestNewObjectLayout
+Y	IOleObject	oleidl.h	IUnknown	00000112-0000-0000-c000-000000000046	HRESULT	SetClientSite	IOleClientSite *	HRESULT	GetClientSite	IOleClientSite **	HRESULT	SetHostNames	LPCOLESTR, LPCOLESTR	HRESULT	Close	DWORD	HRESULT	SetMoniker	DWORD, IMoniker *	HRESULT	GetMoniker	DWORD, DWORD, IMoniker **	HRESULT	InitFromData	IDataObject *, BOOL, DWORD	HRESULT	GetClipboardData	DWORD, IDataObject **	HRESULT	DoVerb	LONG, LPMSG, IOleClientSite *, LONG, HWND, LPCRECT	HRESULT	EnumVerbs	IEnumOLEVERB **	HRESULT	Update		HRESULT	IsUpToDate		HRESULT	GetUserClassID	CLSID *	HRESULT	GetUserType	DWORD, LPOLESTR *	HRESULT	SetExtent	DWORD, SIZEL *	HRESULT	GetExtent	DWORD, SIZEL *	HRESULT	Advise	IAdviseSink *, DWORD *	HRESULT	Unadvise	DWORD	HRESULT	EnumAdvise	IEnumSTATDATA **	HRESULT	GetMiscStatus	DWORD, DWORD *	HRESULT	SetColorScheme	LOGPALETTE *
+Y	IOleWindow	oleidl.h	IUnknown	00000114-0000-0000-c000-000000000046	HRESULT	GetWindow	HWND *	HRESULT	ContextSensitiveHelp	BOOL
+Y	IOleLink	oleidl.h	IUnknown	0000011d-0000-0000-c000-000000000046	HRESULT	SetUpdateOptions	DWORD	HRESULT	GetUpdateOptions	DWORD *	HRESULT	SetSourceMoniker	IMoniker *, REFCLSID	HRESULT	GetSourceMoniker	IMoniker **	HRESULT	SetSourceDisplayName	LPCOLESTR	HRESULT	GetSourceDisplayName	LPOLESTR *	HRESULT	BindToSource	DWORD, IBindCtx *	HRESULT	BindIfRunning		HRESULT	GetBoundSource	IUnknown **	HRESULT	UnbindSource		HRESULT	Update	IBindCtx *
+Y	IOleItemContainer	oleidl.h	IOleContainer	0000011c-0000-0000-c000-000000000046	HRESULT	GetObject	LPOLESTR, DWORD, IBindCtx *, REFIID, void **	HRESULT	GetObjectStorage	LPOLESTR, IBindCtx *, REFIID, void **	HRESULT	IsRunning	LPOLESTR
+Y	IOleInPlaceUIWindow	oleidl.h	IOleWindow	00000115-0000-0000-c000-000000000046	HRESULT	GetBorder	LPRECT	HRESULT	RequestBorderSpace	LPCBORDERWIDTHS	HRESULT	SetBorderSpace	LPCBORDERWIDTHS	HRESULT	SetActiveObject	IOleInPlaceActiveObject *, LPCOLESTR
+Y	IOleInPlaceActiveObject	oleidl.h	IOleWindow	00000117-0000-0000-c000-000000000046	HRESULT	TranslateAccelerator	LPMSG	HRESULT	OnFrameWindowActivate	BOOL	HRESULT	OnDocWindowActivate	BOOL	HRESULT	ResizeBorder	LPCRECT, IOleInPlaceUIWindow *, BOOL	HRESULT	EnableModeless	BOOL
+Y	IOleInPlaceFrame	oleidl.h	IOleInPlaceUIWindow	00000116-0000-0000-c000-000000000046	HRESULT	InsertMenus	HMENU, LPOLEMENUGROUPWIDTHS	HRESULT	SetMenu	HMENU, HOLEMENU, HWND	HRESULT	RemoveMenus	HMENU	HRESULT	SetStatusText	LPCOLESTR	HRESULT	EnableModeless	BOOL	HRESULT	TranslateAccelerator	LPMSG, WORD
+Y	IOleInPlaceObject	oleidl.h	IOleWindow	00000113-0000-0000-c000-000000000046	HRESULT	InPlaceDeactivate		HRESULT	UIDeactivate		HRESULT	SetObjectRects	LPCRECT, LPCRECT	HRESULT	ReactivateAndUndo
+Y	IOleInPlaceSite	oleidl.h	IOleWindow	00000119-0000-0000-c000-000000000046	HRESULT	CanInPlaceActivate		HRESULT	OnInPlaceActivate		HRESULT	OnUIActivate		HRESULT	GetWindowContext	IOleInPlaceFrame **, IOleInPlaceUIWindow **, LPRECT, LPRECT, LPOLEINPLACEFRAMEINFO	HRESULT	Scroll	SIZE	HRESULT	OnUIDeactivate	BOOL	HRESULT	OnInPlaceDeactivate		HRESULT	DiscardUndoState		HRESULT	DeactivateAndUndo		HRESULT	OnPosRectChange	LPCRECT
+Y	IViewObject	oleidl.h	IUnknown	0000010d-0000-0000-c000-000000000046	HRESULT	Draw	DWORD, LONG, void *, DVTARGETDEVICE *, HDC, HDC, LPCRECTL, LPCRECTL, BOOL (__stdcall *)(DWORD), DWORD	HRESULT	GetColorSet	DWORD, LONG, void *, DVTARGETDEVICE *, HDC, LOGPALETTE **	HRESULT	Freeze	DWORD, LONG, void *, DWORD *	HRESULT	Unfreeze	DWORD	HRESULT	SetAdvise	DWORD, DWORD, IAdviseSink *	HRESULT	GetAdvise	DWORD *, DWORD *, IAdviseSink **
+Y	IViewObject2	oleidl.h	IViewObject	00000127-0000-0000-c000-000000000046	HRESULT	GetExtent	DWORD, LONG, DVTARGETDEVICE *, LPSIZEL
+Y	IDropSource	oleidl.h	IUnknown	00000121-0000-0000-c000-000000000046	HRESULT	QueryContinueDrag	BOOL, DWORD	HRESULT	GiveFeedback	DWORD
+Y	IDropTarget	oleidl.h	IUnknown	00000122-0000-0000-c000-000000000046	HRESULT	DragEnter	IDataObject *, DWORD, POINTL, DWORD *	HRESULT	DragOver	DWORD, POINTL, DWORD *	HRESULT	DragLeave		HRESULT	Drop	IDataObject *, DWORD, POINTL, DWORD *
+Y	IEnumOLEVERB	oleidl.h	IUnknown	00000104-0000-0000-c000-000000000046	HRESULT	Next	ULONG, LPOLEVERB, ULONG *	HRESULT	Skip	ULONG	HRESULT	Reset		HRESULT	Clone	IEnumOLEVERB **
+E	VARENUM	oaidl.h	VT_EMPTY	0	VT_NULL	1	VT_I2	2	VT_I4	3	VT_R4	4	VT_R8	5	VT_CY	6	VT_DATE	7	VT_BSTR	8	VT_DISPATCH	9	VT_ERROR	10	VT_BOOL	11	VT_VARIANT	12	VT_UNKNOWN	13	VT_I1	16	VT_UI1	17	VT_UI2	18	VT_UI4	19	VT_I8	20	VT_UI8	21	VT_INT	22	VT_UINT	23	VT_VOID	24	VT_HRESULT	25	VT_PTR	26	VT_SAFEARRAY	27	VT_CARRAY	28	VT_USERDEFINED	29	VT_LPSTR	30	VT_LPWSTR	31	VT_FILETIME	64	VT_BLOB	65	VT_STREAM	66	VT_STORAGE	67	VT_STREAMED_OBJECT	68	VT_STORED_OBJECT	69	VT_BLOB_OBJECT	70	VT_CF	71	VT_CLSID	72
+N	VARIANT_TRUE	oaidl.h	VARIANT_BOOL	-1
+N	VARIANT_FALSE	oaidl.h	VARIANT_BOOL	0
+N	UPDFCACHE_ALL	oleidl.h	DWORD	2147483647
+N	UPDFCACHE_ALLBUTNODATACACHE	oleidl.h	DWORD	2147483646
+G	CLSID_Picture_Dib	cguid.h	00000316-0000-0000-c000-000000000046
+G	CLSID_Picture_EnhMetafile	cguid.h	00000319-0000-0000-c000-000000000046
+G	CLSID_Picture_Metafile	cguid.h	00000315-0000-0000-c000-000000000046
+G	CLSID_InProcFreeMarshaler	cguid.h	0000001c-0000-0000-c000-000000000046
+G	CLSID_IdentityUnmarshal	cguid.h	0000001b-0000-0000-c000-000000000046
+G	CLSID_StaticDib	cguid.h	00000316-0000-0000-c000-000000000046
+G	CLSID_StaticMetafile	cguid.h	00000315-0000-0000-c000-000000000046
+G	CLSID_PSEnumerators	cguid.h	00000313-0000-0000-c000-000000000046
+G	CLSID_PSBindCtx	cguid.h	00000312-0000-0000-c000-000000000046
+G	CLSID_PSDragDrop	cguid.h	00000311-0000-0000-c000-000000000046
+G	CLSID_PSInPlaceFrame	cguid.h	00000310-0000-0000-c000-000000000046
+G	CLSID_PSInPlaceActive	cguid.h	0000030f-0000-0000-c000-000000000046
+G	CLSID_PSClassObject	cguid.h	0000030e-0000-0000-c000-000000000046
+G	CLSID_PSClientSite	cguid.h	0000030d-0000-0000-c000-000000000046
+G	CLSID_PSGenObject	cguid.h	0000030c-0000-0000-c000-000000000046
+G	IID_IDebugStream	cguid.h	00000124-0000-0000-c000-000000000046
+G	IID_IDebug	cguid.h	00000123-0000-0000-c000-000000000046
+G	IID_IOlePresObj	cguid.h	00000120-0000-0000-c000-000000000046
+G	IID_IOleManager	cguid.h	0000011f-0000-0000-c000-000000000046
+G	IID_IEnumCallback	cguid.h	00000108-0000-0000-c000-000000000046
+G	IID_IEnumHolder	cguid.h	00000107-0000-0000-c000-000000000046
+G	IID_IEnumGeneric	cguid.h	00000106-0000-0000-c000-000000000046
+G	IID_IProxy	cguid.h	00000027-0000-0000-c000-000000000046
+G	IID_IStub	cguid.h	00000026-0000-0000-c000-000000000046
+G	CLSID_StdMarshal	cguid.h	00000017-0000-0000-c000-000000000046
+G	IID_IDfReserved3	cguid.h	00000015-0000-0000-c000-000000000046
+G	IID_IDfReserved2	cguid.h	00000014-0000-0000-c000-000000000046
+G	IID_IDfReserved1	cguid.h	00000013-0000-0000-c000-000000000046
+G	IID_IInternalMoniker	cguid.h	00000011-0000-0000-c000-000000000046
+G	IID_IPSFactory	cguid.h	00000009-0000-0000-c000-000000000046
+G	IID_IProxyManager	cguid.h	00000008-0000-0000-c000-000000000046
+G	IID_IRpcProxy	cguid.h	00000007-0000-0000-c000-000000000046
+G	IID_IStubManager	cguid.h	00000006-0000-0000-c000-000000000046
+G	IID_IRpcStub	cguid.h	00000005-0000-0000-c000-000000000046
+G	IID_IRpcChannel	cguid.h	00000004-0000-0000-c000-000000000046
+G	GUID_NULL	cguid.h	00000000-0000-0000-0000-000000000000

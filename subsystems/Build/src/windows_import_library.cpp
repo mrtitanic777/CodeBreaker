@@ -12,9 +12,22 @@
 
 namespace cb::build {
 
+using symbols::windows_libraries::Identifier;
 using symbols::windows_libraries::ImportedFunction;
 using symbols::windows_libraries::NumberedFunction;
 using symbols::windows_libraries::WindowsLibraries;
+
+namespace {
+
+// An identifier as C has it: 0000010c-0000-0000-c000-000000000046.
+std::string definition_of(const Identifier& id) {
+    const std::string& v = id.value;
+    std::string bytes;
+    for (const std::size_t at : {19, 21, 24, 26, 28, 30, 32, 34}) bytes += std::format("{}0x{}", bytes.empty() ? "" : ", ", v.substr(at, 2));
+    return std::format("const struct identifier {} = {{0x{}, 0x{}, 0x{}, {{{}}}}};\n", id.name, v.substr(0, 8), v.substr(9, 4), v.substr(14, 4), bytes);
+}
+
+}  // namespace
 
 std::optional<ImportLibrarySource> windows_import_library(std::string_view library, Processor target) {
     static const WindowsLibraries known = WindowsLibraries::read(symbols::prototypes::HeaderFolders::shipped(config::current().checkout_root()));
@@ -27,6 +40,11 @@ std::optional<ImportLibrarySource> windows_import_library(std::string_view libra
         }
         for (auto& [module, text] : by_module) out.definitions.push_back(std::move(text));
         return out.definitions.empty() ? std::nullopt : std::optional(std::move(out));
+    }
+    if (const std::vector<Identifier> identifiers = known.identifiers(library); !identifiers.empty()) {
+        out.c = "struct identifier { unsigned long a; unsigned short b, c; unsigned char d[8]; };\n";
+        for (const Identifier& id : identifiers) out.c += definition_of(id);
+        return out;
     }
     const std::string dll = known.dll_of(library);
     if (dll.empty()) return std::nullopt;

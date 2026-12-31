@@ -202,6 +202,44 @@ CB_TEST("own_tools.a_windows_program_needs_no_import_libraries_of_microsofts", [
 });
 
 // An ordinary C program, and nothing else: headers, C library and import library are CodeBreaker's.
+// windows.h has OLE where the Windows 95 SDK's has it, and leaves it out where that does.
+CB_TEST("own_tools.windows_h_has_ole_unless_it_is_told_not_to", [] {
+    if (!own_tools::available()) return;
+    const std::filesystem::path dir = empty_folder("windows-ole");
+    const std::string mine = "typedef int IStream, BSTR, IID;\n";   // (names of OLE's: refused where windows.h has them)
+    for (const auto& [defined, has_ole] : {std::pair{"", true}, std::pair{"#define WIN32_LEAN_AND_MEAN\n", false}, std::pair{"#define NOGDI\n", false},
+                                           std::pair{"#define WIN32_LEAN_AND_MEAN\n#define INC_OLE2\n", true}}) {
+        fs::write_text(dir / "a.c", std::string(defined) + "#include <windows.h>\n" + mine);
+        const build::ToolOutcome made = own_tools::run(own_tools::Tool::Compiler, build::Processor::i386, {"/nologo", "/c", "a.c"}, dir, {{"LIB", ""}, {"INCLUDE", ""}});
+        CB_CHECK_EQ(made.out.find("error") != std::string::npos, has_ole);
+    }
+});
+
+// OLE's headers and the identifiers of uuid.lib: Windows itself is asked for an interface by them.
+CB_TEST("own_tools.an_ole_program_needs_nothing_of_microsofts", [] {
+    if (!own_tools::available()) return;
+    const std::filesystem::path dir = empty_folder("ole");
+    const std::string head = "#define COBJMACROS\n#include <windows.h>\n#include <ole2.h>\nvoid __cdecl start(void) {\n    IStream *made;\n    IUnknown *asked;\n    ULONG written = 0;\n"
+                             "    if (FAILED(CreateStreamOnHGlobal(NULL, TRUE, &made))) ExitProcess(100);\n";
+    fs::write_text(dir / "a.c", head + "    if (IStream_QueryInterface(made, &IID_IStream, (void **)&asked) != S_OK) ExitProcess(101);\n"
+                                       "    if (IUnknown_QueryInterface(asked, &IID_IMoniker, (void **)&asked) != E_NOINTERFACE) ExitProcess(102);\n"
+                                       "    IStream_Write(made, \"four\", 4, &written);\n    ExitProcess(written + IStream_Release(made));\n}\n");
+    fs::write_text(dir / "b.cpp", "extern \"C\" void __cdecl start(void);\n" + head +
+                                      "    if (made->QueryInterface(IID_IStream, (void **)&asked) != S_OK) ExitProcess(101);\n    if (asked->Release() != 1) ExitProcess(102);\n"
+                                      "    made->Write(\"four\", 4, &written);\n    ExitProcess(written + made->Release());\n}\n"
+                                      "class Mine : public IPersist {\npublic:\n    STDMETHOD(QueryInterface)(REFIID, void **) { return E_NOINTERFACE; }\n    STDMETHOD_(ULONG, AddRef)() { return 2; }\n"
+                                      "    STDMETHOD_(ULONG, Release)() { return 1; }\n    STDMETHOD(GetClassID)(CLSID *id) { *id = CLSID_NULL; return S_OK; }\n};\nMine mine;\nIPersist *known = &mine;\n");
+    const auto run = [&](own_tools::Tool tool, const Words& words) { return own_tools::run(tool, build::Processor::i386, words, dir, {{"LIB", ""}, {"INCLUDE", ""}}); };
+    for (const auto& [source, object, expected] : {std::tuple{"a.c", "a.obj", 5u}, std::tuple{"b.cpp", "b.obj", 4u}}) {
+        const build::ToolOutcome compiled = run(own_tools::Tool::Compiler, {"/nologo", "/c", "/W3", "/WX", "/Zl", source});
+        CB_CHECK_EQ(compiled.out, std::string(source) + "\n");
+        const build::ToolOutcome made = run(own_tools::Tool::Linker, {"/nologo", "/subsystem:console", "/entry:start", "/out:o.exe", object, "kernel32.lib", "ole32.lib", "uuid.lib"});
+        CB_CHECK_EQ(made.out, "");
+        const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "o.exe")}, .cwd = dir});
+        CB_CHECK_EQ(ran.exit_code, expected);
+    }
+});
+
 CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
     if (!own_tools::available()) return;       // (the build tools are not in this system's kernel)
     const std::filesystem::path dir = empty_folder("c-library");
