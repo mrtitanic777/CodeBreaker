@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A converted Xbox 360 game uses a quarter of the processor time** (2026-12-31). A game waits for the graphics card in a loop that never lets go of its core. The console had cores to
+  spare for that; on a PC it kept one busy at 100%. The thread sleeps now until the graphics side gets further. Pac-Man C.E. went from 1.13 cores to 0.33, still at 60 frames a second.
+  Games converted before have to be built again.
 - **A call through a pointer no longer passes the program's own code segment, in 16-bit C** (2026-12-31). What each call passes is read from the original's instructions, but only up to
   a function's first `switch`: its table of places is not code, and the reading stopped there. The calls behind it were guessed, and a far one got the segment of its own return address
   as its first argument. The reading goes on past the table now, and a far call says that it is far even where nothing is pushed for it. OLE2DISP, DSKMAINT, USER, UNIMDM, NETOS and
