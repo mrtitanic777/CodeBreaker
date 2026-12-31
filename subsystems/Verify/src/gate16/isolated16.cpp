@@ -488,8 +488,18 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
     // (through a far pointer: what is written, not whether it changed what was there -- the place may be in the module's own segments, whose bytes the two
     // builds lay out differently: USER's GetCaretPos wrote 0 over 56F8h in the original and over 007Bh in the build, and its high byte "changed" on one side only)
     out.far = far;
+    // (kept: read before it is written, with the value it had, as `or dword ptr es:[si+22Eh], 1020008h` does. A plain store of what was there by chance says how
+    // wide the store is: COMMCTRL's 6:2404 stores a new item's parent, and its C, which wrote one byte of the four, was taken for right over zeros)
+    std::map<std::uint64_t, std::uint64_t> written_first;   // (a byte's address: the instruction that first wrote it)
+    for (const auto& w : t.observed.mem_writes)
+        for (std::uint64_t i = 0; i < std::min<std::uint64_t>(w.size, 4); ++i) written_first.try_emplace(w.addr + i, w.n);
+    std::set<std::int64_t> read_first;
+    if (!far.empty())
+        for (const auto& read : t.observed.mem_reads)
+            for (std::uint64_t i = 0; i < std::min<std::uint64_t>(read.size, 4); ++i)
+                if (const auto w = written_first.find(read.addr + i); w != written_first.end() && read.n <= w->second) read_first.insert(static_cast<std::int64_t>(read.addr + i));
     for (const auto& [k, x] : far)
-        if (const auto was = far_before.find(k); was != far_before.end() && was->second == x) out.far_kept.insert(k);
+        if (const auto was = far_before.find(k); was != far_before.end() && was->second == x && read_first.contains(k)) out.far_kept.insert(k);
     if (out.exit != "ret") return out;
     std::int64_t result = static_cast<std::int64_t>(wide ? t.dx_ax : t.ax);
     out.result_kind = GatePrint::ResultKind::Number;

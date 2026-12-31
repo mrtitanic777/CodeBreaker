@@ -1,0 +1,79 @@
+exit 0
+_open(FILE_NAME, _O_CREAT | _O_RDWR | _O_TRUNC | _O_BINARY, MAY): 1 0
+_write(a, "0123456789", 10): 10 0
+_open(FILE_NAME, _O_RDWR | _O_BINARY): 1 0
+_locking(a, _LK_NBLCK, 4): 0 0
+_locking(b, _LK_NBLCK, 1): -1 13
+_read(b, text, 1): -1 13
+_write(b, "x", 1): -1 13
+_read(b, text, 4): 4 0
+_locking(a, _LK_UNLCK, 4): 0 0
+_locking(b, _LK_LOCK, 4): 0 0
+_locking(a, _LK_NBLCK, 4): -1 13
+_locking(b, _LK_UNLCK, 4): 0 0
+_locking(b, _LK_UNLCK, 4): -1 13
+_sopen(FILE_NAME, _O_RDWR, _SH_DENYRW): 1 0
+_open(FILE_NAME, _O_RDONLY): 0 13
+_sopen(FILE_NAME, _O_RDONLY, _SH_DENYWR): 1 0
+_open(FILE_NAME, _O_WRONLY): 0 13
+_sopen(FILE_NAME, _O_RDONLY, _SH_DENYWR): 1 0
+_sopen(FILE_NAME, _O_RDONLY, _SH_DENYRD): 1 0
+_open(FILE_NAME, _O_RDONLY): 0 13
+_sopen(FILE_NAME, _O_RDONLY, 0x77): 0 22
+_umask(_S_IWRITE): 0 0
+_open(SECOND, _O_CREAT | _O_WRONLY, MAY): 1 0
+_access(SECOND, asked[i]): 0 0
+_access(SECOND, asked[i]): -1 13
+_access(SECOND, asked[i]): 0 0
+_access(SECOND, asked[i]): -1 13
+_access(".", 2): 0 0
+_umask(0777): 128 0
+_umask(0): 384 0
+remove(SECOND): -1 13
+_chmod(SECOND, _S_IWRITE): 0 0
+remove(SECOND): 0 0
+_open(SECOND, _O_CREAT | _O_RDWR | _O_TEMPORARY, _S_IWRITE): 1 0
+_access(SECOND, 0): 0 0
+_access(SECOND, 0): -1 2
+_open(FILE_NAME, _O_RDWR | _O_CREAT | _O_EXCL, _S_IWRITE): 0 17
+_open(FILE_NAME, _O_RDWR | _O_APPEND): 1 0
+_tell(a): 15 0
+_read(a, text, 50): 14 0
+_open_osfhandle(_get_osfhandle(a), _O_TEXT): 1 0
+_read(b, text, 5): 5 0
+_tell(a): 5 0
+_get_osfhandle(77): -1 9
+_setmode(a, _O_BINARY) == _O_TEXT: 1 0
+_chsize(a, 5000): 0 0
+_filelength(a): 5000 0
+_chsize(a, 3): 0 0
+_filelength(a): 3 0
+_commit(a): 0 0
+_commit(a): -1 9
+_isatty(from): 0 0
+read 3: 97 98 10
+read 1: 99
+read 2: 100 13
+read 2: 10 13
+read 2: 113 120
+read 0:
+getc(f): -1 0
+feof(f) != 0: 1 0
+fclose(f): 0 0
+fprintf(f, "%d\n", 5): 2 0
+fflush(f): 0 0
+read 2: 53 10
+fputs("z", f): 0 0
+fflush(f): -1 22
+ferror(f) != 0: 1 0
+_getdcwd(3, path, sizeof path) != 0: 1 0
+_getdcwd(25, path, sizeof path) != 0: 0 0
+_getdcwd(0, path, 4) != 0: 0 0
+_chdrive(25): -1 2
+_fullpath(path, "x", 5) != 0: 0 0
+_fullpath(path, "\\\\server\\share\\a\\..\\b", sizeof path) != 0: 1 0
+\\server\share\b
+names\pre 1
+tmpfile() != 0 && tmpfile() != 0: 1 0
+_rmtmp(): 2 0
+remove(FILE_NAME): 0 0

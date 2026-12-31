@@ -236,7 +236,8 @@ Different from LIB 2.50: files have no date, a renamed `__fastcall` function get
 ## The C library
 
 CodeBreaker has a C library of its own, for programs that bring none: headers in `config/clib/include`, C sources in `config/clib/source`. It is being written: there are the start and the end of a console
-program, the heap, `string.h`, `ctype.h`, `stdlib.h`, `stdio.h`, and files by their numbers (`io.h`), for 32-bit Windows. `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
+program, a program with windows and a DLL, threads (`process.h`), `__try` (`excpt.h`), the console (`conio.h`), the heap, `string.h`, `ctype.h`, `stdlib.h`, `stdio.h`, `time.h`, `math.h`, `locale.h`, `signal.h`, `setjmp.h`, `assert.h`, files by their numbers and folders (`io.h`, `sys/stat.h`),
+and what the compiler calls for (whole numbers of 64 bits, room on the stack), for 32-bit Windows. `c_library::needed` (`subsystems/Build/include/build/c_library.hpp`)
 says which sources a program's objects need and compiles them.
 
 `cl` and `link` (32 bits) take it when an object or the command line asks for Microsoft's and none of the folders has that library: `LIBC`, `LIBCD`, `LIBCMT`, `LIBCMTD`, `MSVCRT`, `MSVCRTD` and `OLDNAMES`.
@@ -274,6 +275,22 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `tmpfile` | in the first folder of the drive | in the folder of `TMP` or `TEMP` |
 | `_fullpath` of `c:\a\\b` | null | `c:\a\b` |
 | `qsort` that takes more than some 8 million comparisons | slow: up to each member with each | quick, and equal members stand otherwise; else they stand as with Microsoft's |
+| `setlocale` | the countries of Windows | `"C"` alone, and `""` is the same |
+| Without `TZ` | zone without a name, summer time by America's rule of 1987 | names and rule of the computer's zone |
+| `localtime` of a date in 1970 or later whose year, by the zone, begins in 1969 | `tm_yday` is 365 for 31 December | 364 |
+| `mktime` with a negative `tm_mon` | a wrong date | months before that year |
+| `mktime` of what `localtime` or `gmtime` gave, without a copy | its own work overwrites it | right |
+| `mktime` whose `tm_year` is 67 or 68, though the other parts bring it behind 1970 | -1 | the date |
+| `exp`, `pow`, `acos` and others | | the same bits but for the last one, about once in 10,000 numbers. Neither is the nearer one more often: of 400,000 results of `acos` 44 of Microsoft's and 43 of ours are not the nearest double |
+| `atan2` whose result is nearly 0 (below 2.2e-308) | the last bit cut | rounded |
+| -0.0 as argument of `atan2`, `fmod`, `ldexp` and others | often 0.0 | keeps its sign |
+| `ldexp` with an exponent of many millions | counts over and gives anything | 0 or infinity, `ERANGE` |
+| `_putenv` | keeps the caller's own text, which must stay as it is | keeps a copy |
+| `_fullpath(NULL, ...)` of a path over 260 characters | null | the path |
+| `atexit` functions of a DLL whose `DllMain` refuses to begin | not run | run |
+
+Not there: `_popen`, `_spawn...` and `_exec...`, `_controlfp` and its family (but `_fpreset`), `_searchenv`, `_cprintf` and `_cscanf`, `_hypot`, `_cabs` and the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
+`operator new` and the exceptions of C++, and all of 16 bits. A program that calls one of them gets `LNK2001`.
 
 ## Resources
 

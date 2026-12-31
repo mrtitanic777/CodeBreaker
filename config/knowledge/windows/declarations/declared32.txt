@@ -42,6 +42,9 @@ I	tapi.h	windows.h
 I	lzexpand.h	windows.h
 I	commdlg.h	prsht.h
 I	commctrl.h	prsht.h
+L		windef.h	#ifndef WINVER
+L		windef.h	#define WINVER 0x400
+L		windef.h	#endif
 L		winsock.h	#ifndef FD_SETSIZE
 L		winsock.h	#define FD_SETSIZE 64
 L		winsock.h	#endif
@@ -245,7 +248,7 @@ M	MCI_HMS_MINUTE	mmsystem.h	(time)	((BYTE)((time) >> 8))
 M	MCI_HMS_SECOND	mmsystem.h	(time)	((BYTE)((time) >> 16))
 M	MCI_MAKE_HMS	mmsystem.h	(hour, minute, second)	((DWORD)((BYTE)(hour) | (WORD)(minute) << 8 | (DWORD)(BYTE)(second) << 16))
 M	MCI_MAKE_MSF	mmsystem.h	(minute, second, frame)	((DWORD)((BYTE)(minute) | (WORD)(second) << 8 | (DWORD)(BYTE)(frame) << 16))
-M	MCI_MAKE_TMSF	mmsystem.h	(track, minute, second, frame)	((DWORD)((BYTE)(track) | (DWORD)(BYTE)(minute) << 8 | (DWORD)(BYTE)(second) << 16 | (DWORD)(BYTE)(frame) << 24))
+M	MCI_MAKE_TMSF	mmsystem.h	(track, minute, second, frame)	((DWORD)((BYTE)(track) | (DWORD)(WORD)(minute) << 8 | (DWORD)(BYTE)(second) << 16 | (DWORD)(WORD)(frame) << 24))
 M	MCI_MSF_FRAME	mmsystem.h	(time)	((BYTE)((time) >> 16))
 M	MCI_MSF_MINUTE	mmsystem.h	(time)	((BYTE)(time))
 M	MCI_MSF_SECOND	mmsystem.h	(time)	((BYTE)((time) >> 8))
@@ -288,24 +291,24 @@ M	CommDlg_OpenSave_HideControl	commdlg.h	(window, id)	((void)SendMessage((window
 M	CommDlg_OpenSave_SetControlText	commdlg.h	(window, id, text)	((void)SendMessage((window), CDM_SETCONTROLTEXT, (WPARAM)(id), (LPARAM)(LPSTR)(text)))
 M	CommDlg_OpenSave_SetDefExt	commdlg.h	(window, text)	((void)SendMessage((window), CDM_SETDEFEXT, 0, (LPARAM)(LPSTR)(text)))
 M	SNDMSG	commdlg.h		SendMessage
-M	PropSheet_AddPage	prsht.h	(window, page)	((BOOL)SendMessage((window), PSM_ADDPAGE, 0, (LPARAM)(page)))
-M	PropSheet_Apply	prsht.h	(window)	((BOOL)SendMessage((window), PSM_APPLY, 0, 0))
-M	PropSheet_CancelToClose	prsht.h	(window)	((void)SendMessage((window), PSM_CANCELTOCLOSE, 0, 0))
-M	PropSheet_Changed	prsht.h	(window, page)	((BOOL)SendMessage((window), PSM_CHANGED, (WPARAM)(page), 0))
+M	PropSheet_AddPage	prsht.h	(window, page)	((LRESULT)SendMessage((window), PSM_ADDPAGE, 0, (LPARAM)(page)))
+M	PropSheet_Apply	prsht.h	(window)	((LRESULT)SendMessage((window), PSM_APPLY, 0, 0))
+M	PropSheet_CancelToClose	prsht.h	(window)	((LRESULT)SendMessage((window), PSM_CANCELTOCLOSE, 0, 0))
+M	PropSheet_Changed	prsht.h	(window, page)	((LRESULT)SendMessage((window), PSM_CHANGED, (WPARAM)(page), 0))
 M	PropSheet_GetCurrentPageHwnd	prsht.h	(window)	((HWND)SendMessage((window), PSM_GETCURRENTPAGEHWND, 0, 0))
 M	PropSheet_GetTabControl	prsht.h	(window)	((HWND)SendMessage((window), PSM_GETTABCONTROL, 0, 0))
 M	PropSheet_IsDialogMessage	prsht.h	(window, message)	((BOOL)SendMessage((window), PSM_ISDIALOGMESSAGE, 0, (LPARAM)(message)))
-M	PropSheet_PressButton	prsht.h	(window, button)	((BOOL)SendMessage((window), PSM_PRESSBUTTON, (WPARAM)(button), 0))
-M	PropSheet_QuerySiblings	prsht.h	(window, w, l)	((int)SendMessage((window), PSM_QUERYSIBLINGS, (WPARAM)(w), (LPARAM)(l)))
-M	PropSheet_RebootSystem	prsht.h	(window)	((void)SendMessage((window), PSM_REBOOTSYSTEM, 0, 0))
-M	PropSheet_RemovePage	prsht.h	(window, index, page)	((void)SendMessage((window), PSM_REMOVEPAGE, (WPARAM)(index), (LPARAM)(page)))
-M	PropSheet_RestartWindows	prsht.h	(window)	((void)SendMessage((window), PSM_RESTARTWINDOWS, 0, 0))
-M	PropSheet_SetCurSel	prsht.h	(window, page, index)	((BOOL)SendMessage((window), PSM_SETCURSEL, (WPARAM)(index), (LPARAM)(page)))
-M	PropSheet_SetCurSelByID	prsht.h	(window, id)	((BOOL)SendMessage((window), PSM_SETCURSELID, 0, (LPARAM)(id)))
-M	PropSheet_SetFinishText	prsht.h	(window, text)	((void)SendMessage((window), PSM_SETFINISHTEXT, 0, (LPARAM)(text)))
-M	PropSheet_SetTitle	prsht.h	(window, style, text)	((void)SendMessage((window), PSM_SETTITLE, (WPARAM)(style), (LPARAM)(LPCTSTR)(text)))
+M	PropSheet_PressButton	prsht.h	(window, button)	((LRESULT)SendMessage((window), PSM_PRESSBUTTON, (WPARAM)(button), 0))
+M	PropSheet_QuerySiblings	prsht.h	(window, w, l)	((LRESULT)SendMessage((window), PSM_QUERYSIBLINGS, (WPARAM)(w), (LPARAM)(l)))
+M	PropSheet_RebootSystem	prsht.h	(window)	((LRESULT)SendMessage((window), PSM_REBOOTSYSTEM, 0, 0))
+M	PropSheet_RemovePage	prsht.h	(window, index, page)	((LRESULT)SendMessage((window), PSM_REMOVEPAGE, (WPARAM)(index), (LPARAM)(page)))
+M	PropSheet_RestartWindows	prsht.h	(window)	((LRESULT)SendMessage((window), PSM_RESTARTWINDOWS, 0, 0))
+M	PropSheet_SetCurSel	prsht.h	(window, page, index)	((LRESULT)SendMessage((window), PSM_SETCURSEL, (WPARAM)(index), (LPARAM)(page)))
+M	PropSheet_SetCurSelByID	prsht.h	(window, id)	((LRESULT)SendMessage((window), PSM_SETCURSELID, 0, (LPARAM)(id)))
+M	PropSheet_SetFinishText	prsht.h	(window, text)	((LRESULT)SendMessage((window), PSM_SETFINISHTEXT, 0, (LPARAM)(text)))
+M	PropSheet_SetTitle	prsht.h	(window, style, text)	((LRESULT)SendMessage((window), PSM_SETTITLE, (WPARAM)(style), (LPARAM)(LPCTSTR)(text)))
 M	PropSheet_SetWizButtons	prsht.h	(window, flags)	PostMessage((window), PSM_SETWIZBUTTONS, 0, (LPARAM)(flags))
-M	PropSheet_UnChanged	prsht.h	(window, page)	((void)SendMessage((window), PSM_UNCHANGED, (WPARAM)(page), 0))
+M	PropSheet_UnChanged	prsht.h	(window, page)	((LRESULT)SendMessage((window), PSM_UNCHANGED, (WPARAM)(page), 0))
 M	EXPENTRY	ddeml.h		__stdcall
 M	DECLARE_OPAQUE32	tapi.h	(name)	typedef const struct name##__ { int none; } *name
 M	Animate_Close	commctrl.h	(window)	Animate_Open(window, NULL)
@@ -370,9 +373,9 @@ M	ListView_SetColumn	commctrl.h	(window, column, info)	((BOOL)SendMessage((windo
 M	ListView_SetColumnWidth	commctrl.h	(window, column, width)	((BOOL)SendMessage((window), LVM_SETCOLUMNWIDTH, (WPARAM)(column), (LPARAM)MAKELPARAM((width), 0)))
 M	ListView_SetImageList	commctrl.h	(window, list, which)	((HIMAGELIST)SendMessage((window), LVM_SETIMAGELIST, (WPARAM)(which), (LPARAM)(HIMAGELIST)(list)))
 M	ListView_SetItem	commctrl.h	(window, item)	((BOOL)SendMessage((window), LVM_SETITEM, 0, (LPARAM)(const LV_ITEM *)(item)))
-M	ListView_SetItemCount	commctrl.h	(window, count)	((void)SendMessage((window), LVM_SETITEMCOUNT, (WPARAM)(count), 0))
+M	ListView_SetItemCount	commctrl.h	(window, count)	((LRESULT)SendMessage((window), LVM_SETITEMCOUNT, (WPARAM)(count), 0))
 M	ListView_SetItemPosition	commctrl.h	(window, index, x, y)	((BOOL)SendMessage((window), LVM_SETITEMPOSITION, (WPARAM)(index), (LPARAM)MAKELPARAM((x), (y))))
-M	ListView_SetItemPosition32	commctrl.h	(window, index, x, y)	{ POINT point_; point_.x = (x); point_.y = (y); SendMessage((window), LVM_SETITEMPOSITION32, (WPARAM)(index), (LPARAM)&point_); }
+M	ListView_SetItemPosition32	commctrl.h	(window, index, across, down)	{ POINT point_; point_.x = (across); point_.y = (down); SendMessage((window), LVM_SETITEMPOSITION32, (WPARAM)(index), (LPARAM)&point_); }
 M	ListView_SetItemState	commctrl.h	(window, index, bits, which)	{ LV_ITEM item_; item_.stateMask = (which); item_.state = (bits); SendMessage((window), LVM_SETITEMSTATE, (WPARAM)(index), (LPARAM)&item_); }
 M	ListView_SetItemText	commctrl.h	(window, index, column, text)	{ LV_ITEM item_; item_.iSubItem = (column); item_.pszText = (text); SendMessage((window), LVM_SETITEMTEXT, (WPARAM)(index), (LPARAM)&item_); }
 M	ListView_SetTextBkColor	commctrl.h	(window, color)	((BOOL)SendMessage((window), LVM_SETTEXTBKCOLOR, 0, (LPARAM)(COLORREF)(color)))
@@ -393,7 +396,7 @@ M	TabCtrl_GetToolTips	commctrl.h	(window)	((HWND)SendMessage((window), TCM_GETTO
 M	TabCtrl_HitTest	commctrl.h	(window, info)	((int)SendMessage((window), TCM_HITTEST, 0, (LPARAM)(TC_HITTESTINFO *)(info)))
 M	TabCtrl_InsertItem	commctrl.h	(window, index, item)	((int)SendMessage((window), TCM_INSERTITEM, (WPARAM)(index), (LPARAM)(const TC_ITEM *)(item)))
 M	TabCtrl_RemoveImage	commctrl.h	(window, index)	((void)SendMessage((window), TCM_REMOVEIMAGE, (WPARAM)(index), 0))
-M	TabCtrl_SetCurFocus	commctrl.h	(window, index)	((void)SendMessage((window), TCM_SETCURFOCUS, (WPARAM)(index), 0))
+M	TabCtrl_SetCurFocus	commctrl.h	(window, index)	((LRESULT)SendMessage((window), TCM_SETCURFOCUS, (WPARAM)(index), 0))
 M	TabCtrl_SetCurSel	commctrl.h	(window, index)	((int)SendMessage((window), TCM_SETCURSEL, (WPARAM)(index), 0))
 M	TabCtrl_SetImageList	commctrl.h	(window, list)	((HIMAGELIST)SendMessage((window), TCM_SETIMAGELIST, 0, (LPARAM)(HIMAGELIST)(list)))
 M	TabCtrl_SetItem	commctrl.h	(window, index, item)	((BOOL)SendMessage((window), TCM_SETITEM, (WPARAM)(index), (LPARAM)(TC_ITEM *)(item)))
@@ -3926,7 +3929,6 @@ R	ip_mreq	winsock.h	struct	8	struct in_addr		imr_multiaddr		struct in_addr		imr_
 R	sockaddr	winsock.h	struct	8	u_short		sa_family		char		sa_data	[14]
 R	sockproto	winsock.h	struct	8	u_short		sp_family		u_short		sp_protocol
 R	linger	winsock.h	struct	8	u_short		l_onoff		u_short		l_linger
-N	WINVER	windef.h		1024
 N	FALSE	windef.h		0
 N	TRUE	windef.h		1
 N	HFILE_ERROR	windef.h	HFILE	-1

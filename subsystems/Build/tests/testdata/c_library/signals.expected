@@ -1,0 +1,27 @@
+exit 0
+signal 2: 0 errno 0; 1, raise 0 errno 0; told of 2, then 1
+raise 0 errno 0
+signal 4: 0 errno 0; 1, raise 0 errno 0; told of 4, then 1
+raise 0 errno 0
+signal 8: 0 errno 0; 1, raise 0 errno 0; told of 8, then 1
+raise 0 errno 0
+signal 11: 0 errno 0; 1, raise 0 errno 0; told of 11, then 1
+raise 0 errno 0
+signal 15: 0 errno 0; 1, raise 0 errno 0; told of 15, then 1
+raise 0 errno 0
+signal 21: 0 errno 0; 1, raise 0 errno 0; told of 21, then 1
+raise 0 errno 0
+signal 22: 0 errno 0; 1, raise 0 errno 0; told of 22, then 1
+raise 0 errno 0
+signal 0: -1 errno 22; 0, raise -1 errno 22; raise -1 errno 22
+signal 1: -1 errno 22; 0, raise -1 errno 22; raise -1 errno 22
+signal 3: -1 errno 22; 0, raise -1 errno 22; raise -1 errno 22
+signal 23: -1 errno 22; 0, raise -1 errno 22; raise -1 errno 22
+signal -1: -1 errno 22; 0, raise -1 errno 22; raise -1 errno 22
+setjmp 0 7
+setjmp 1 7
+setjmp 77 7
+back from 11
+default again: 1
+8 83
+8 8c

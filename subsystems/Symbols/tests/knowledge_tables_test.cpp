@@ -125,6 +125,16 @@ CB_TEST("symbols.knowledge_tables.win32_memory", [] {
     CB_CHECK(!symbols::win32_memory(*t.kb)->scanned("USER32", "Kept"));
 });
 
+CB_TEST("symbols.knowledge_tables.win32_memory_is_scoped", [] {
+    TestKnowledge t;
+    symbols::win32_memory(*t.kb, "win95:")->remember("NTDLL", "RtlAllocateHeap", 8);
+    auto nt4 = symbols::win32_memory(*t.kb, "winnt4:");
+    CB_CHECK(!nt4->scanned("NTDLL", "RtlAllocateHeap"));
+    nt4->remember("NTDLL", "RtlAllocateHeap", 12);
+    CB_CHECK(nt4->scanned("NTDLL", "RtlAllocateHeap")->bytes == std::optional<std::uint32_t>(12));
+    CB_CHECK(symbols::win32_memory(*t.kb, "win95:")->scanned("NTDLL", "RtlAllocateHeap")->bytes == std::optional<std::uint32_t>(8));
+});
+
 CB_TEST("symbols.knowledge_tables.win16_memory_is_scoped", [] {
     TestKnowledge t;
     auto a = symbols::win16_memory(*t.kb, "product-a:");

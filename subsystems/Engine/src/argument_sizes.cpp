@@ -274,7 +274,7 @@ struct ArgumentSizes::Impl {
     }
 
     aa::Win32Memory& m32() {
-        if (!memory32) memory32 = symbols::win32_memory(kb);
+        if (!memory32) memory32 = symbols::win32_memory(kb, corpus.current() + ":" + kit_lower(fs::to_text(corpus.root())) + "|");   // (a product's own, as below)
         return *memory32;
     }
     aa::Win16Memory& m16() {

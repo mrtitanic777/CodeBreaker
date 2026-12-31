@@ -1,5 +1,8 @@
 // Tests of the headers of Windows that are made from CodeBreaker's lists (symbols/windows_headers).
 #include <algorithm>
+#include <regex>
+#include <set>
+#include <sstream>
 #include <string>
 
 #include "core/error.hpp"
@@ -45,6 +48,30 @@ CB_TEST("symbols.windows_headers.every_kind_of_entry_is_written", [] {
     CB_CHECK_THROWS_AS(FormatError, WindowsHeaders::parse("", "Q\tnothing\n"));
 });
 
+CB_TEST("symbols.windows_headers.sixteen_bits", [] {
+    const WindowsHeaders made = WindowsHeaders::parse(
+        "F\tCloseWindow\tvoid\tstdcall\tWINAPI\twindows.h\tUSER.43\t\tHWND\thWnd\n"
+        "F\twsprintf\tint\tcdecl\tCDECL\twindows.h\tUSER.420\t\t...\t\n",
+        "T\tUINT\twindows.h\tunsigned int\n"
+        "H\tHWND\twindows.h\n"
+        "H\tHHOOK\twindows.h\tfar\n"
+        "N\tDS_SETFONT\twindows.h\t\t64L\n"
+        "R\ttagPAIR\twindows.h\tstruct\t1\tHWND\t\tleft\t\n"
+        "R\ttagPLAIN\twindows.h\tstruct\t\tUINT\t\tleft\t\n",
+        true);
+    const std::string text = made.text("windows.h").value();
+    for (const char* line : {"#ifndef _INC_WINDOWS", "typedef const struct HWND__ { int none; } __near *HWND;", "typedef UINT HWND;", "typedef const struct HHOOK__ { int none; } __far *HHOOK;",
+                             "typedef DWORD HHOOK;", "#define DS_SETFONT 0x40L", "#pragma pack(1)", "#pragma pack()", "void __far __pascal CloseWindow(HWND);", "int __far __cdecl wsprintf(...);"})
+        CB_CHECK(has(text, line));
+    CB_CHECK(text.find("pack(push") == std::string::npos);
+    CB_CHECK(text.find("dllimport") == std::string::npos);
+
+    const WindowsHeaders shipped16 = WindowsHeaders::read16(symbols::prototypes::HeaderFolders::shipped(testing::data_path("..").lexically_normal()));
+    const std::string windows = shipped16.text("windows.h").value();
+    for (const char* line : {"#define WM_PAINT 0xF", "typedef unsigned long DWORD;", "int __far __pascal MessageBox(HWND, LPCSTR, LPCSTR, UINT);"}) CB_CHECK(has(windows, line));
+    for (const std::string& name : shipped16.names()) CB_CHECK(shipped16.text(name).has_value());
+});
+
 CB_TEST("symbols.windows_headers.the_shipped_lists", [] {
     const std::vector<std::string> names = shipped().names();
     for (const char* name : {"windows.h", "commctrl.h", "commdlg.h", "mmsystem.h", "shellapi.h", "tapi.h", "winnetwk.h", "winver.h"}) CB_CHECK(std::ranges::find(names, name) != names.end());
@@ -53,4 +80,30 @@ CB_TEST("symbols.windows_headers.the_shipped_lists", [] {
     for (const char* line : {"#define WM_PAINT 0xF", "typedef unsigned long DWORD;", "typedef int BOOL;"}) CB_CHECK(has(windows, line));
     CB_CHECK(windows.find("CreateWindowExA(") != std::string::npos);
     CB_CHECK(!WindowsHeaders().text("windows.h"));
+});
+
+// A macro's parameter takes the place of every word like it, a structure's field too: point.x with a parameter x is no field any more.
+// (tools/tests/windows_macros.cjs compares what the macros do with an SDK's.)
+CB_TEST("symbols.windows_headers.no_macro_hides_a_field_behind_a_parameter", [] {
+    const auto folders = symbols::prototypes::HeaderFolders::shipped(testing::data_path("..").lexically_normal());
+    static const std::regex MACRO(R"(#define (\w+)\(([^)]+)\) (.*))"), FIELD(R"((?:\.|->)\s*(\w+))"), WORD(R"(\w+)");
+    int macros = 0;
+    std::string hidden;
+    for (const WindowsHeaders& headers : {WindowsHeaders::read(folders), WindowsHeaders::read16(folders)})
+        for (const std::string& name : headers.names()) {
+            std::istringstream lines(headers.text(name).value());
+            for (std::string line; std::getline(lines, line);) {
+                std::smatch macro;
+                if (!std::regex_match(line, macro, MACRO)) continue;
+                ++macros;
+                const std::string id = macro[1], parameters = macro[2], body = macro[3];
+                if (id == "FIELD_OFFSET" || id == "FIELDOFFSET" || id == "CONTAINING_RECORD") continue;   // (a field's name is what they are given)
+                std::set<std::string> given;
+                for (std::sregex_iterator it(parameters.begin(), parameters.end(), WORD), end; it != end; ++it) given.insert(it->str());
+                for (std::sregex_iterator it(body.begin(), body.end(), FIELD), end; it != end; ++it)
+                    if (given.contains((*it)[1])) hidden += name + ": " + id + " has a parameter and a field " + (*it)[1].str() + "\n";
+            }
+        }
+    CB_CHECK_EQ(hidden, std::string());
+    CB_CHECK(macros > 400);
 });

@@ -318,6 +318,7 @@
 {"CB_SDK_REFERENCE_UPDATE", F, X, "SDK test: rewrite the reference page", "tests"},
 {"CB_KOTLIN_FREEZE", F, X, "Kotlin test: freeze the corpus output", "tests"},
 {"CB_L2CS_HARNESS_RECORD", F, X, "C# L2 harness: record instead of compare", "tests"},
+{"CB_TEST_CRASH_DUMP_FOLDER", P, X, "Tests: the folder in which the test of crash dumps, run again for it, crashes", "tests"},
 {"CB_TEST_CRASH_TRACE", F, X, "Tests: on a crash, write where it was (the test that uses the stack up ends the run then)", "tests"},
 {"CB_TEST_STRICT", F, X, "Tests: a test skipped for want of something it needs fails (cb_tests --strict)", "tests"},
 {"CB_REQUIRE_INPUTS", T, X, "Tests: comma-separated phrases of a skip reason (\"a JDK\"): a test skipped for one fails (what continuous integration provides)", "tests"},

@@ -7,8 +7,11 @@
 // Text, an entry a line, its cells apart by tabs; the first cell says what it is:
 //
 //     F  name  result  convention  marker  header  dll  note  then for each parameter: type  name
-//        (dll: of a 16-bit function the module and its number there, KERNEL.3)
+//        (dll: of a 16-bit function the module and its number there, KERNEL.3. The import libraries of the SDKs and the DDK have the same, but
+//        where the note says "only by the DLL"; "the program's own" is WinMain. A name may stand twice, for two DLLs that have their own function of it: the first one is
+//        what the name means where no DLL is given)
 //     X  name  module.number                          a 16-bit function or value of a DLL that no header declares
+//     W  name  bytes  header                          a type that is no structure and takes more than 4 bytes as an argument (GLdouble)
 //     S  name  size  alignment  then for each field: offset  size  p (a pointer) or -  name  C type
 //     S  name  -                                      a structure whose layout is not known
 //     D  name  then for each field: type  name  count   a 16-bit structure by its declared types
@@ -25,6 +28,8 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +65,7 @@ struct Declarations {
     sdk_structs::HeaderStructs structures;
     std::vector<DeclaredStructure> declared;
     std::vector<Constant> constants;
+    std::map<std::string, int, std::less<>> wide_types;   // the bytes of a type of the W entries
 };
 
 // The two lists of a folder.

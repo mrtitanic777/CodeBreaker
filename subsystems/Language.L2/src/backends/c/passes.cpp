@@ -2,6 +2,7 @@
 // each where L2's address spaces and types say so, in the order c_text ran them: the pointer passes, then those that read what the
 // module says of the function. Each is the Python's, step for step.
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <variant>
 
@@ -1392,6 +1393,48 @@ Opt high_of(const std::string& text) {
     return std::nullopt;                                 // ('' or None ...: None)
 }
 
+// `text`, a place worked out from the far pointer `p` through casts, brackets and sums, as a far pointer into p's segment: every cast on the
+// way to p becomes one to a far pointer, for one to a near pointer or to a word loses the segment, and DS takes its place. NETDI's 17:06CE
+// passed `(BYTE __far *)((int)((BYTE __far *)a3 + 8))`, MNMSHCO's 3:0ED6 `(int2)(code *)(int2)p`, WINFILE's 11:0430 wrote to and MNMFT_'s
+// 5:052E compared with `(uint1 *)((T *)p) + 0xe`. Nothing when the way to p has something else in it.
+Opt kept_far(const std::string& text, const std::string& p) {
+    static const re::Regex CASTS("\\(\\s*([A-Za-z_][\\w ]*?)\\s*(?:__far\\s*)?((?:\\*\\s*)*)\\)\\s*(?=[\\w(&])"), NUMBER("u?int[24]|xunknown[24]");
+    const std::string frame = "codebreaker_frame.";
+    std::string out, casts;   // casts: those just read, one behind the other, as they are written
+    bool number = false;      // a cast to a number is among them: the place is counted in bytes, whatever stands behind it
+    size_t i = 0;
+    while (i < text.size()) {
+        if (text[i] == ' ') {
+            ++i;
+            continue;
+        }
+        const size_t name = text.compare(i, frame.size(), frame) == 0 ? i + frame.size() : i, end = name + p.size();
+        if (text.compare(name, p.size(), p) == 0 && (end >= text.size() || !(std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')))
+            return out + (casts.empty() ? "(uint1 __far *)" : casts) + text.substr(i);
+        const re::Match m = CASTS.match(text.substr(i));
+        if (m && m.group(1) != p) {
+            const std::string stars = m.group(2);
+            const bool pointer = stars.find('*') != std::string::npos;
+            if (!pointer && !NUMBER.fullmatch(m.group(1))) return std::nullopt;
+            if (!number) {
+                std::string type = pointer ? m.group(1) : "uint1";
+                for (auto k = std::count(stars.begin(), stars.end(), '*'); k > 1; --k) type += " *";
+                casts += "(" + type + " __far *)";
+            }
+            number = number || !pointer;
+            i += m.group(0).size();
+            continue;
+        }
+        const bool address = text[i] == '&' && i + 1 < text.size() && text[i + 1] == '(';   // (`&((T *)p)->f`)
+        if (text[i] != '(' && !address) return std::nullopt;
+        out += casts + text[i];
+        casts.clear();
+        number = false;
+        ++i;
+    }
+    return std::nullopt;
+}
+
 std::set<std::string> far_decl_names(const std::vector<std::pair<std::string, X>>& decls) {
     static const re::Regex R("__far\\s*\\*\\s*(\\w+)\\s*[;,)]");
     std::set<std::string> out;
@@ -1454,34 +1497,29 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
         }
         return std::nullopt;
     };
-    auto halves_text = [](const X& off, const std::string& p, const std::string& target) {
-        std::string sum_ = pointer_cast(off) ? written(at(off, "x"), &off) : expr(off);
-        std::string q = re::escape(p);
-        // ((int2)((T *)p + 8) with p's own segment is that place in p's segment: the cast is of a sum, and goes with it -- NETDI's 17:06CE passed
-        // `(BYTE __far *)((int)((BYTE __far *)a3 + 8))`, a number that DS made far)
-        sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*\\((?=\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)?" + q + "\\b)").sub_fn([](const re::Match&) { return std::string("(uint1 __far *)("); }, sum_);
-        // ((int2)(T *)p + 6 with p's own segment is p's segment at its offset + 6: the bytes past p, not the number alone -- SUWIN's
-        // 8:0000 read `es:[bx + 6]` of the record it was passed as `(T __far *)((int)(T __far *)p + 6)`, segment 0)
-        sum_ = re::rx("\\(\\s*u?int2\\s*\\)\\s*(?:\\(\\s*[\\w ]+?\\s*(?:__far\\s*)?\\*\\s*\\)\\s*)?" + q + "\\b").sub_fn(
-            [&](const re::Match&) { return "(uint1 __far *)" + p; }, sum_);
-        sum_ = re::rx("\\(\\s*((?:(?!__far)[\\w ])+?)\\s*\\*\\s*\\)\\s*" + q + "\\b").sub_fn(
-            [&](const re::Match& m) { return "(" + m.group(1) + " __far *)" + p; }, sum_);
-        if (!re::rx("__far \\*\\)\\s*" + q + "\\b").search(sum_))
-            sum_ = re::rx("\\b" + q + "\\b").sub_fn([&](const re::Match&) { return "(uint1 __far *)" + p; }, sum_, 1);
-        return "((" + (target == "void" || target == "code" ? std::string("uint1") : target) + " __far *)(" + sum_ + "))";
-    };
+    const auto place_of = [](const X& off) { return pointer_cast(off) ? written(at(off, "x"), &off) : expr(off); };
     for (auto& np : nodes) {
         const X& e = np.e;
         auto parts = mk_fp(e);
         if (!parts || in_whole(e)) continue;
         X seg = parts->first, off = parts->second;
+        const size_t before = consumed.size();
         Opt hp = own_halves(seg, off);
+        // (a place whose way from the pointer is not followed to its end is written below, with the segment and the offset the tree has)
+        if (hp && !kept_far(place_of(off), *hp)) {
+            consumed.resize(before);
+            hp = std::nullopt;
+        }
         if (hp) {
             Opt pc = pointer_cast(off);
             if (!pc) pc = pointer_cast(leftmost(off));
             std::string target = pc && !pc->empty() ? *pc : "uint1";
             std::string h = *hp;
-            rewrite(e, [off, h, target, halves_text](const X&) { return halves_text(off, h, target); }, true);
+            rewrite(e, [seg, off, h, target, place_of](const X&) {
+                const std::string to = target == "void" || target == "code" ? std::string("uint1") : target, place = place_of(off);
+                const Opt whole = kept_far(place, h);   // (none: another pass has rewritten the place since)
+                return "((" + to + " __far *)" + (whole ? "(" + *whole + ")" : "MK_FP(" + expr(seg) + ", " + place + ")") + ")";
+            }, true);
             continue;
         }
         auto ft = far_target(off);
@@ -1916,6 +1954,23 @@ bool bare_name(const X& e, const Opt& name = std::nullopt) {
     return e.get("node") == "Name" && (!name || name_is(e, *name)) && !field_sym(e) && !in_whole(e) && mark(e) != "_ss";
 }
 
+// What is read or stored through a dereference, by its own type or, for a store's place, by the value's ("" where neither says).
+std::string far_pointee(const X& star, const ParentMap& parent) {
+    const auto known = [](const X& type) {
+        const std::string text = py::truthy(type) ? py::strip(type_text(type)) : std::string();
+        return SIZEOF.count(text) ? text : std::string();
+    };
+    if (const std::string own = known(star.get("type")); !own.empty()) return own;
+    X inner = star;
+    const X* user = &parent_of(parent, star);
+    while (!user->is_none() && user->get("node") == "Paren") {
+        inner = *user;
+        user = &parent_of(parent, inner);
+    }
+    if (user->is_none() || user->get("node") != "Assign" || py::truthy(user->get("op")) || !same(at(*user, "target"), inner)) return {};
+    return known(strip_paren(at(*user, "value")).get("type"));
+}
+
 void p_far_locals(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex SETR("([\\w ]+?) \\*"), PTRDECL("([\\w ]+?) \\*(\\w+)"), LINE("([\\w ]+?[\\w ]*\\*+)\\s*(\\w+)");
     IdSet seen = seen_now();
@@ -1986,7 +2041,20 @@ void p_far_locals(Nodes& nodes, const std::set<std::string>&) {
         auto found = sets_of(n, false);
         // (a structure's fields, `xStack_12->f_0`, where a cast says which one: SYSDETMG's 2:31B8 keeps the far address of its list's head in four bytes)
         if (!through && found.empty()) continue;
-        decls[n] = (found.empty() ? std::string("xunknown1") : found[0].second) + " __far *" + n;
+        // (no cast says what it points to: the widest that is read or stored through it does. COMMCTRL's 6:2404 stores a new item's parent, four bytes,
+        // `*xStack_a = xStack_e`, and through a pointer to bytes three of the four were left as they were)
+        std::string to = found.empty() ? std::string("xunknown1") : found[0].second;
+        if (found.empty()) {
+            for (size_t k : named(n)) {
+                const X& e = shown[k].e;
+                if (!bare_name(e, n) || !unary_parent(e, parent, "*")) continue;
+                const X& star = parent_of(parent, e);
+                if (arrow_of(star, parent)) continue;
+                const std::string through_it = far_pointee(star, parent);
+                if (!through_it.empty() && SIZEOF.at(through_it) > SIZEOF.at(to)) to = through_it;
+            }
+        }
+        decls[n] = to + " __far *" + n;
         far_casts(found);
     }
     std::set<std::string> declared;

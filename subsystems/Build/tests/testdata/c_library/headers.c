@@ -1,10 +1,34 @@
-/* What the headers without functions promise, checked while this is compiled: an array of -1 elements is an error. */
+/* What the headers promise, checked while this is compiled: an array of -1 elements is an error. */
 #include <stdarg.h>
 #include <float.h>
 #include <limits.h>
 #include <errno.h>
 #include <stddef.h>
 #include <stddef.h>
+#include <assert.h>
+#include <conio.h>
+#include <ctype.h>
+#include <direct.h>
+#include <excpt.h>
+#include <fcntl.h>
+#include <io.h>
+#include <locale.h>
+#include <malloc.h>
+#include <math.h>
+#include <memory.h>
+#include <process.h>
+#include <setjmp.h>
+#include <share.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <sys/locking.h>
+#include <sys/stat.h>
+#include <sys/timeb.h>
+#include <sys/utime.h>
+#include <time.h>
 
 #define HOLDS(name, condition) typedef char name[(condition) ? 1 : -1]
 
