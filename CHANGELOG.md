@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+## 4.0.3 — 2026-12-31
+
 - **A segment stored in the stack is stored where the original does it, in 16-bit C** (2026-12-31). The C writer looked for the original's `mov [bp-n], ss` and `mov [bp-n], ds` and added a store of its own
   where it thought one was missing. The decompiler keeps those stores itself, so the writer's step is gone. It wrote a segment into null pointers and over right ones: NDDEAPI's password windows, a telephony
   function of TAPI and the modem control panel had that. About 60 functions in use as C in the 146 16-bit files of Windows 95 have a needless line less. OLECLI and OLESVR did need one, the segment of the name of their
