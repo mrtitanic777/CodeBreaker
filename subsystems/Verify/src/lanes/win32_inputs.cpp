@@ -3,6 +3,7 @@
 // conversions to and from the guided search's inputs, and the values a symbolic exploration sets (see win32.hpp).
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 #include "core/text.hpp"
@@ -142,16 +143,21 @@ bool Win32Lane::gives_memory(std::string_view import) {
     return names.contains(text::lower(import));
 }
 
-std::int64_t Win32Lane::fills(std::string_view import, std::int64_t argument) {
+emulate::native_trace::Options::Filled Win32Lane::fills(std::string_view import, std::int64_t argument) {
     struct Filled {
         std::int64_t argument, dwords;
     };
     static const std::map<std::string, Filled, std::less<>> structures = {
         {"getclientrect", {1, 4}},  {"getwindowrect", {1, 4}},  {"getupdaterect", {1, 4}},        {"getclipbox", {1, 4}},           {"getcursorpos", {0, 2}},  {"clienttoscreen", {1, 2}},
         {"screentoclient", {1, 2}}, {"mapwindowpoints", {2, 2}}, {"gettextextentpointa", {3, 2}}, {"gettextextentpoint32a", {3, 2}}, {"getsystemtime", {0, 4}}, {"getlocaltime", {0, 4}}, {"gettextmetricsa", {1, 14}}};
+    // STARTUPINFOA and STARTUPINFOW, as a program that Explorer starts finds it: its size, STARTF_USESHOWWINDOW with SW_SHOWNORMAL, no texts, no files handed on.
+    // (values of no meaning in it would be taken for pointers and for a count of files)
+    static constexpr std::array<std::uint32_t, 17> kStartupInfo = {68, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0};
     const std::size_t dot = import.find_last_of(".!");
-    const auto it = structures.find(text::lower(dot == std::string_view::npos ? import : import.substr(dot + 1)));
-    return it != structures.end() && it->second.argument == argument ? it->second.dwords : 0;
+    const std::string name = text::lower(dot == std::string_view::npos ? import : import.substr(dot + 1));
+    if ((name == "getstartupinfoa" || name == "getstartupinfow") && argument == 0) return {static_cast<std::int64_t>(kStartupInfo.size()), kStartupInfo};
+    const auto it = structures.find(name);
+    return {it != structures.end() && it->second.argument == argument ? it->second.dwords : 0, {}};
 }
 
 guided::Input Win32Lane::to_guided(const Vector& v) {
@@ -341,6 +347,15 @@ std::string Win32Lane::normalise_import(std::string_view name) {
         start = end + 1;
     }
     return out;
+}
+
+bool Win32Lane::never_returns(std::string_view api) {
+    static const std::set<std::string, std::less<>> kSystem = {"KERNEL32.EXITPROCESS", "KERNEL32.EXITTHREAD", "KERNEL32.FATALEXIT", "KERNEL32.FATALAPPEXITA",
+                                                               "KERNEL32.FATALAPPEXITW", "KERNEL32.FREELIBRARYANDEXITTHREAD"};
+    if (kSystem.contains(api)) return true;
+    static const std::set<std::string, std::less<>> kRuntime = {"EXIT", "_EXIT", "ABORT", "LONGJMP", "_CXXTHROWEXCEPTION", "_ENDTHREAD", "_ENDTHREADEX", "_AMSG_EXIT"};
+    const std::size_t dot = api.rfind('.');
+    return dot != std::string_view::npos && (api.starts_with("MSVCRT") || api.starts_with("CRTDLL.") || api.starts_with("MSVCR")) && kRuntime.contains(api.substr(dot + 1));
 }
 
 bool Win32Lane::is_noise(std::string_view api_in) {

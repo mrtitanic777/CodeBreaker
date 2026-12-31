@@ -166,6 +166,25 @@ verify::gate16::IsolatedTables LaneKit::gate_tables(const stdfs::path& original)
     return kit_tables_of(*static_cast<const verify::lanes::Win16Lane::PreparedWin16&>(*prepared).module);
 }
 
+verify::gate16::contract16::Describer LaneKit::describer16() {
+    KitEnvironment& env = impl_->environment();
+    return [&env](const stdfs::path& module) {
+        namespace dsc = decompile::describe;
+        const fs::ScopedTempDir work("contract16");
+        const dsc::NeDescription d = dsc::describe16(formats::ne::Module::open_file(module), work.path(), env.knowledge());
+        verify::gate16::contract16::Described out;
+        for (const auto& [segment, bytes] : d.images) out.images[static_cast<unsigned>(segment)] = bytes;
+        for (const auto& [va, name] : d.names) out.names[static_cast<std::uint32_t>(va)] = name;
+        out.description = text::join(d.lines, "\n");
+        out.returns = [](ByteView code, std::uint32_t offset, bool far) -> std::optional<std::int64_t> {
+            const dsc::Code16 segment(Bytes(code.begin(), code.end()));
+            const std::int64_t pops = dsc::returns(segment, offset, 600, far ? dsc::Distance::Far : dsc::Distance::Near).pops;
+            return pops < 0 ? std::nullopt : std::optional<std::int64_t>(pops);
+        };
+        return out;
+    };
+}
+
 build::module::Services LaneKit::module_services() {
     Impl& i = *impl_;
     build::functions::FunctionBuilder& builder = i.builder();
@@ -370,23 +389,8 @@ build::module::Services LaneKit::module_services() {
     };
     // The calls as both modules' instructions make them: what is taken off the stack after each, and how much is pushed for it. (It was not wired,
     // and SETUPX.132's arguments, never taken off, went by: the check above answers a call as the description believes)
-    s.gate_contract = [this, &env](const stdfs::path& file, const stdfs::path& folder, const stdfs::path& image, const std::vector<std::string>& names) {
-        namespace dsc = decompile::describe;
-        const verify::gate16::contract16::Describer describer = [this, &env](const stdfs::path& module) {
-            const fs::ScopedTempDir work("contract16");
-            const dsc::NeDescription d = dsc::describe16(formats::ne::Module::open_file(module), work.path(), env.knowledge());
-            verify::gate16::contract16::Described out;
-            for (const auto& [segment, bytes] : d.images) out.images[static_cast<unsigned>(segment)] = bytes;
-            for (const auto& [va, name] : d.names) out.names[static_cast<std::uint32_t>(va)] = name;
-            out.description = text::join(d.lines, "\n");
-            out.returns = [](ByteView code, std::uint32_t offset, bool far) -> std::optional<std::int64_t> {
-                const dsc::Code16 segment(Bytes(code.begin(), code.end()));
-                const std::int64_t pops = dsc::returns(segment, offset, 600, far ? dsc::Distance::Far : dsc::Distance::Near).pops;
-                return pops < 0 ? std::nullopt : std::optional<std::int64_t>(pops);
-            };
-            return out;
-        };
-        return verify::gate16::contract16::mismatches(describer, file, folder, image, names);
+    s.gate_contract = [this](const stdfs::path& file, const stdfs::path& folder, const stdfs::path& image, const std::vector<std::string>& names) {
+        return verify::gate16::contract16::mismatches(describer16(), file, folder, image, names);
     };
     s.checks_lack = [&i](bool is_16) -> std::string {
         const std::string program = fs::program_file("pcodecheck");
@@ -400,9 +404,9 @@ build::module::Services LaneKit::module_services() {
         emulate::pcode::LifterSet* lifters = i.lifters();
         // (and the checker's and the runner's revisions: checker 2 names a callback passed to Windows by its function, 3 a local's address passed with DS, 4 the calls in the order made and a pointer's overlapping pair, 5 a stored far pointer to one of
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
-        // 5 only for real-mode modules; checker 60: many values in the registers a function takes its arguments in, a full record judged without its memory; emulators 17: a stand-in at a segment's last byte; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
+        // 5 only for real-mode modules; checker 61: a byte written with the value it had counts unless it was read first; checker 60: many values in the registers a function takes its arguments in, a full record judged without its memory; emulators 17: a stand-in at a segment's last byte; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
         // call to call, running on past a segment's code, and places in a frame that are each build's own)
-        std::string text = "gate16 checker 62, emulators 18, explorers; compiler ";
+        std::string text = "gate16 checker 63, emulators 18, explorers; compiler ";
         text += base::cache::tool_id(i.openwatcom().tool("wcc"));
         // (checker 57: the calls beside the original's, over one jump to the frame's end and with a segment pushed first thing; 58: nothing behind a pointer looks
         // like an import's address, and a text read on over the data's pointers is ended before them)

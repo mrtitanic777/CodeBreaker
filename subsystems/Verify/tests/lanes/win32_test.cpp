@@ -173,9 +173,11 @@ CB_TEST("verify.win32.a_rebuilt_functions_address_is_the_originals", [] {
 
 CB_TEST("verify.win32.imports_that_give_out_memory", [] {
     CB_CHECK(Win32Lane::gives_memory("GlobalAlloc") && Win32Lane::gives_memory("HEAPALLOC") && Win32Lane::gives_memory("malloc"));
-    CB_CHECK_EQ(Win32Lane::fills("GetClientRect", 1), std::int64_t(4));
-    CB_CHECK_EQ(Win32Lane::fills("USER32.GETWINDOWRECT", 1), std::int64_t(4));
-    CB_CHECK(Win32Lane::fills("GetClientRect", 0) == 0 && Win32Lane::fills("CloseHandle", 0) == 0);
+    CB_CHECK_EQ(Win32Lane::fills("GetClientRect", 1).dwords, std::int64_t(4));
+    CB_CHECK_EQ(Win32Lane::fills("USER32.GETWINDOWRECT", 1).dwords, std::int64_t(4));
+    CB_CHECK(Win32Lane::fills("GetClientRect", 0).dwords == 0 && Win32Lane::fills("CloseHandle", 0).dwords == 0);
+    CB_CHECK_EQ(Win32Lane::fills("KERNEL32.GETSTARTUPINFOA", 0).dwords, std::int64_t(17));
+    CB_CHECK_EQ(Win32Lane::fills("GetStartupInfoA", 0).values.front(), std::uint32_t(68));
     CB_CHECK(!Win32Lane::gives_memory("GlobalFree") && !Win32Lane::gives_memory("CreateFileA") && !Win32Lane::gives_memory(""));
     Vector v = Win32Lane::vectors().front();
     v.memory = true;
@@ -619,6 +621,57 @@ CB_TEST("verify.win32.a_run_into_the_modules_data_is_no_observation", [] {
     CB_CHECK(judged({0x31, 0xC0, 0xC3}, sometimes).verdict == cb::store::Verdict::Divergent);
 });
 
+// Two builds that only ever fault alike, or only ever run on, are not judged; one input that returns is enough to be.
+CB_TEST("verify.win32.an_original_that_never_ends_is_not_judged", [] {
+    using cb::formats::pe::Image;
+    cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(cb::fs::executable_path().parent_path(), cb::testing::data_path("decompile/engine/languages")));
+    if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) throw cb::testing::Skipped("no x86 lifter");
+    const cb::fs::ScopedTempDir dir("cb_win32_no_end");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && at == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x20) at = functions[i];
+    CB_CHECK(at != 0);
+    if (at == 0) return;
+    const auto with = [&](const char* name, const cb::Bytes& code) {
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+        for (const cb::formats::pe::Section& s : image.sections())
+            if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(code, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        cb::fs::write_file(dir.path() / name, bytes);
+        return dir.path() / name;
+    };
+    const auto judged = [&](const cb::Bytes& original, const cb::Bytes& rebuilt) {
+        Win32Lane::Services services{.lifters = &lifters};
+        services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+        const Win32Lane::Context context(services, with("original.dll", original));
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = with("m.dll", rebuilt), item.entry = at;
+        return Win32Lane::judge_function(context, item);
+    };
+    const cb::Bytes faults = {0x0F, 0x0B};                                                      // ud2
+    const cb::Bytes endless = {0xEB, 0xFE};                                                     // jmp here
+    const cb::Bytes sometimes = {0x83, 0x7C, 0x24, 0x04, 0x00, 0x74, 0x02, 0x0F, 0x0B, 0x31, 0xC0, 0xC3};   // cmp dword [esp+4], 0; je +2; ud2; xor eax, eax; ret
+    const cb::store::Judgement never = judged(faults, faults);
+    CB_CHECK(never.verdict == cb::store::Verdict::Inconclusive);
+    CB_CHECK_EQ(never.reason, std::string("retail: only-faults"));
+    CB_CHECK_EQ(judged(endless, endless).reason, std::string("retail: only-cut-off"));
+    CB_CHECK(judged(sometimes, sometimes).verdict == cb::store::Verdict::Equivalent);
+    CB_CHECK(judged(faults, {0x31, 0xC0, 0xC3}).verdict == cb::store::Verdict::Divergent);      // (a difference is one all the same)
+});
+
+CB_TEST("verify.win32.what_never_comes_back", [] {
+    CB_CHECK(Win32Lane::never_returns("KERNEL32.EXITPROCESS"));
+    CB_CHECK(Win32Lane::never_returns(Win32Lane::normalise_import("KERNEL32.dll!ExitThread")));
+    CB_CHECK(Win32Lane::never_returns("MSVCRT.EXIT"));
+    CB_CHECK(Win32Lane::never_returns("MSVCRT40._CXXTHROWEXCEPTION"));
+    CB_CHECK(!Win32Lane::never_returns("KERNEL32.TERMINATEPROCESS"));
+    CB_CHECK(!Win32Lane::never_returns("KERNEL32.RAISEEXCEPTION"));   // (a handler may have it go on)
+    CB_CHECK(!Win32Lane::never_returns("OTHER.EXIT"));
+});
+
 // What the registry is told, and the profile every verdict's signature carries.
 CB_TEST("verify.win32.the_kind", [] {
     Win32Lane::Services services{.lifters = nullptr};
@@ -628,7 +681,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 70 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 72 compare "));
     CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 0 0 0 0 ret 0]") != std::string::npos);

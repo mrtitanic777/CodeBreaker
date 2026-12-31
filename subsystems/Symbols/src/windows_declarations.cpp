@@ -2,7 +2,11 @@
 #include "symbols/windows_declarations.hpp"
 
 #include <format>
+#include <functional>
+#include <map>
 #include <optional>
+#include <set>
+#include <utility>
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -40,14 +44,17 @@ private:
     std::size_t number_;
 };
 
-void read_function(Cells& line, Declarations& out) {
+// (the DLLs a function's name was read with: two of them may each have their own of one name, NetShareEnum of netapi32.dll and of svrapi.dll)
+using Dlls = std::map<string, std::set<string>, std::less<>>;
+
+void read_function(Cells& line, Declarations& out, Dlls& dlls) {
     string name = line.text();
     prototypes::Prototype p;
     p.returns = line.text();
     p.convention = line.text();
     p.marker = line.text();
     p.header = line.text();
-    line.next();   // the DLL, for whoever reads the list
+    string dll = line.text();
     line.next();   // the note
     while (line.more()) {
         prototypes::Parameter parameter;
@@ -55,7 +62,8 @@ void read_function(Cells& line, Declarations& out) {
         parameter.name = line.text();
         p.parameters.push_back(std::move(parameter));
     }
-    if (!out.functions.try_emplace(std::move(name), std::move(p)).second) line.fail("a function twice");
+    if (!dlls[name].insert(std::move(dll)).second) line.fail("a function twice");
+    out.functions.try_emplace(std::move(name), std::move(p));   // (the first one is what the name means)
 }
 
 void read_structure(Cells& line, Declarations& out) {
@@ -101,6 +109,7 @@ std::filesystem::path list16(const std::filesystem::path& folder) { return folde
 
 Declarations parse(string_view text) {
     Declarations out;
+    Dlls dlls;
     std::size_t number = 0;
     for (string_view raw : text::split(text, '\n')) {
         ++number;
@@ -109,10 +118,14 @@ Declarations parse(string_view text) {
         Cells line(raw, number);
         const string_view kind = line.next();
         if (kind == "F") {
-            read_function(line, out);
+            read_function(line, out, dlls);
         } else if (kind == "X") {
             line.next();   // (both for symbols/windows_libraries)
             line.next();
+        } else if (kind == "W") {
+            string name = line.text();
+            out.wide_types.insert_or_assign(std::move(name), line.number<int>());
+            line.next();   // the header
         } else if (kind == "S") {
             read_structure(line, out);
         } else if (kind == "D") {
@@ -149,6 +162,7 @@ string write(const Declarations& list) {
         for (const prototypes::Parameter& a : p.parameters) out += std::format("\t{}\t{}", a.type, a.name);
         out += '\n';
     }
+    for (const auto& [name, bytes] : list.wide_types) out += std::format("W\t{}\t{}\t\n", name, bytes);
     for (const auto& [name, layout] : list.structures.structs) {
         out += std::format("S\t{}\t", name);
         if (layout) {

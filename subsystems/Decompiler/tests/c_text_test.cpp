@@ -569,6 +569,40 @@ CB_TEST("decompile.c_text.the_data_segments_selector_as_a_number", [] {
     CB_CHECK(has(plans.at("g").at("segment_values"), "codebreaker_ds()"));
 });
 
+// `mov eax, fs:[18h]`: WSHNETBS of Windows NT 4 took its heap from a variable nobody gave.
+CB_TEST("decompile.c_text.a_function_of_windows_without_arguments_is_no_c_library_function", [] {
+    const std::string calls = "  iVar1 = GetLastError();\n  wsprintfW(axStack_40,a1);\n  GetTickCount\n            ();\n  iVar2 = SetGetCurrent(1);\n", none;
+    const std::vector<const std::string*> texts = {&none, &calls};
+    CB_CHECK(ct::takes_no_arguments("KERNEL32", "GetLastError", texts));
+    CB_CHECK(ct::takes_no_arguments("kernel32.dll", "GetTickCount", texts));
+    CB_CHECK(ct::takes_no_arguments("KERNEL32", "GetCurrent", texts));   // (part of another's name)
+    CB_CHECK(!ct::takes_no_arguments("USER32", "wsprintfW", texts));     // (nor by its case: `DbgPrint(a1)`)
+    CB_CHECK(!ct::takes_no_arguments("KERNEL32", "SetGetCurrent", texts));
+    CB_CHECK(!ct::takes_no_arguments("MSVCRT", "GetLastError", texts));
+    CB_CHECK(!ct::takes_no_arguments("ntdll", "rand", texts));
+});
+
+CB_TEST("decompile.c_text.a_variable_no_machine_has_room_for_goes", [] {
+    CB_CHECK_EQ(ct::without_impossible_locals("int4 f(int2 *a1)\n\n{\n  int2 aiStackY_7ffffffe [1073741539];\n  int4 iVar1;\n  \n  return 0;\n}\n"),
+                "int4 f(int2 *a1)\n\n{\n  int4 iVar1;\n  \n  return 0;\n}\n");
+    // one that is read, and one of an ordinary size, stay
+    for (const std::string kept : {"  int2 aiStackY_7ffffffe [1073741539];\n  \n  return (int4)aiStackY_7ffffffe;\n", "  xunknown1 axStackY_b8 [128];\n  \n  return 0;\n"})
+        CB_CHECK_EQ(ct::without_impossible_locals(kept), kept);
+});
+
+CB_TEST("decompile.c_text.a_read_through_fs_reads_the_threads_block", [] {
+    CB_CHECK_EQ(ct::with_fs_reads("int4 f(void)\n\n{\n  int4 unaff_FS_OFFSET;\n  \n  return *(int4 *)(*(int4 *)(unaff_FS_OFFSET + 0x18) + 0x30);\n}\n"),
+                "int4 f(void)\n\n{\n  \n  return *(int4 *)((int4)fs_dword(0x18) + 0x30);\n}\n");
+    CB_CHECK_EQ(ct::with_fs_reads("if (*(char *)(unaff_FS_OFFSET + 0x14) != 0 && *(int4 **)(unaff_FS_OFFSET + g(i) * 4) == p)"),
+                "if ((char)fs_byte(0x14) != 0 && (int4 *)fs_dword(g(i) * 4) == p)");
+    // a store, an address and the chain of frames are not reads
+    for (const std::string kept : {"  *(int4 *)(unaff_FS_OFFSET + 0xbe0) = 0;\n", "  g(&*(int4 *)(unaff_FS_OFFSET + 0xbe0));\n", "  *(int4 *)(unaff_FS_OFFSET + 4) += 1;\n",
+                                   "  uVar1 = *unaff_FS_OFFSET;\n  *unaff_FS_OFFSET = &axStack_10;\n"})
+        CB_CHECK_EQ(ct::with_fs_reads(kept), kept);
+    // what is stored through it keeps the variable
+    CB_CHECK(ct::with_fs_reads("  int4 unaff_FS_OFFSET;\n  \n  *(int4 *)(unaff_FS_OFFSET + 8) = *(int4 *)(unaff_FS_OFFSET + 4);\n").starts_with("  int4 unaff_FS_OFFSET;\n"));
+});
+
 // `mov si, ax / push esi`: the argument is a short, and what was above it in ESI is the caller's.
 CB_TEST("decompile.c_text.the_upper_half_of_a_callers_register_is_nothing", [] {
     const std::string shorts = "int4 f(int4 a1)\n\n{\n  xunknown4 unaff_ESI;\n  \n  g(CONCAT22((int2)((uint4)unaff_ESI >> 0x10),(xunknown2)a1));\n  return 0;\n}\n";

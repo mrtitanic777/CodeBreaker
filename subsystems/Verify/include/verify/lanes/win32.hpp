@@ -81,7 +81,10 @@ public:
     // (KERNEL32's bff7427b takes one in EDX: it was given the value of no meaning).
     // 70: an input that leads the original into one of its writable data sections is no observation (KERNEL32's thunks have code in .data, where a run finds
     // zeros or landing pads: both builds ran those as instructions).
-    static constexpr int kRev = 70;
+    // 71: GetStartupInfo fills its structure, and a structure of more than eight dwords is filled whole (D3DXOF 7ECB6990 read what its stack held).
+    // 72: a function whose original never came to its end on any input, by a return or a call that never comes back, is not judged: two builds that fault
+    // alike, or are cut off alike, show nothing.
+    static constexpr int kRev = 72;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -103,8 +106,8 @@ public:
     static constexpr std::int64_t kBlockCount = 7;
     // Does the import return memory it gives out ("GlobalAlloc", in any case)?
     static bool gives_memory(std::string_view import);
-    // How many dwords of a structure the import fills through its argument of that number ("USER32.GetClientRect", 1: 4), 0 for none.
-    static std::int64_t fills(std::string_view import, std::int64_t argument);
+    // The structure the import fills through its argument of that number ("USER32.GetClientRect", 1: 4 dwords), 0 dwords for none.
+    static emulate::native_trace::Options::Filled fills(std::string_view import, std::int64_t argument);
     // The oracle's stack (and the RET landing pad just under it): writes there are the function's own frame, laid out differently by every
     // compiler.
     static constexpr std::uint32_t kStackLow = emulate::emulator::kStackBase;
@@ -184,6 +187,9 @@ public:
     // Toolchain and thunk imports that differ by code generation (OpenWatcom's against Microsoft's), not by the body's logic: left out of the
     // fingerprint.
     static bool is_noise(std::string_view api);
+
+    // Whether an import never comes back to its caller (its name as normalise_import writes it): a run that made such a call last ended there.
+    static bool never_returns(std::string_view api);
 
     // ---- one function ------------------------------------------------------------------------------------------------------
 

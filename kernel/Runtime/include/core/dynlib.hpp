@@ -22,8 +22,7 @@ class DynLib {
 public:
     // Load the DLL named `file_name` ("unicorn.dll") from the first place that has it: the directory of the
     // running executable, its `third_party/bin` subfolder, the CB_THIRD_PARTY_BIN environment variable's
-    // directory, and the build tree's src/third_party/bin (so tests run from the build folder). Throws
-    // NotFoundError naming the places searched, or IoError if the DLL exists but will not load.
+    // directory. Throws NotFoundError naming the places searched, or IoError if the DLL exists but will not load.
     static DynLib load_beside_exe(std::string_view file_name);
     // Load a DLL by full path.
     static DynLib load(const std::filesystem::path& path);

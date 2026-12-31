@@ -47,6 +47,7 @@ MadeFrame made_of(std::initializer_list<Changed> changes, const std::filesystem:
     std::ranges::copy(word(at), code.begin() + 0x11);
     cb::append(code, word(at + 0x39));
     cb::append(code, word(at + 0x3F));
+    code.resize(code.size() + 12);   // 6C: where the next function's table may be
     for (const Changed& c : changes) std::ranges::copy(c.bytes, code.begin() + static_cast<std::ptrdiff_t>(c.at));
     std::ranges::copy(code, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(rva).value()));
     const std::vector<tries::Va> functions{static_cast<tries::Va>(at)};
@@ -91,7 +92,7 @@ CB_TEST("decompile.try_frames.what_cannot_be_shown_is_left_alone", [] {
     };
     CB_CHECK_EQ(why({{0x39, {0xEB, 0x00, 0xC3}}}), string("a filter with code of its own"));                 // (a jump in it)
     CB_CHECK_EQ(why({{0x39, {0x8B, 0x45, 0xE8, 0xC3}}}), string("a filter with code of its own"));           // (the frame's own words)
-    CB_CHECK_EQ(why({{0x64, {0, 0, 0, 0}}}), string("a __finally"));
+    CB_CHECK_EQ(why({{0x64, {0, 0, 0, 0}}}), string("a __finally with a __try in it"));
     // mov [ebp + 8], eax in the __try, mov eax, [ebp + 8] in the handler: an argument
     CB_CHECK_EQ(why({{0x29, {0x89, 0x45, 0x08}}, {0x49, {0x8B, 0x45, 0x08, 0x90, 0x90}}}), string("its handler uses a local that its __try changes"));
     CB_CHECK_EQ(why({{0x24, {0x8B, 0xD8}}}), string("the number of a __try that nothing says"));   // mov ebx, eax
@@ -162,6 +163,8 @@ CB_TEST("decompile.try_frames.a_filter_is_written_as_the_except_s_expression", [
     // the code is kept for the handler, which asks for it itself; or compared
     CB_CHECK_EQ(with("  else {\n    iVar1 = **(int4 **)iRamc0010000;\n    iRamc0010008 = 1;\n    h(iVar1);\n  }\n  return 1;\n"),
                 before + "  __except (1) {\n    iVar1 = _exception_code();\n    h(iVar1);\n  }\n  return 1;\n");
+    CB_CHECK_EQ(with("  else {\n    iVar1 = *(int4 *)*pxRamc0010000;\n    iRamc0010008 = g(iVar1);\n    h(iVar1);\n  }\n  return 1;\n"),   // (each entry of a file system of Windows NT)
+                before + "  __except (g(_exception_code())) {\n    iVar1 = _exception_code();\n    h(iVar1);\n  }\n  return 1;\n");
     CB_CHECK_EQ(with("  else {\n    iRamc0010008 = (uint4)(*(int4 *)*piRamc0010000 == -5);\n  }\n  return 1;\n"),
                 before + "  __except ((uint4)(_exception_code() == -5)) {\n  }\n  return 1;\n");
     // anything else that it is told, a local given a value, an answer that is not there
@@ -188,9 +191,109 @@ CB_TEST("decompile.try_frames.a_local_the_handler_uses_is_kept", [] {
     CB_CHECK_EQ(written("  char *pcStack_20;\n  if (iRamc0010004 == 0) {\n    pcStack_20 = g(a1);\n    " + keeps + "(&pcStack_20);\n    xRamc0010008 = 1;\n    return 0;\n  }\n  " + keeps + "(&pcStack_20);\n  " + keeps +
                         "(0);\n  h(pcStack_20);\n  return 1;\n"),
                 string("  char * volatile pcStack_20;\n  __try {\n    pcStack_20 = g(a1);\n    return 0;\n  }\n  __except (1) {\n  }\n  h(pcStack_20);\n  return 1;\n"));
-    // an argument, and a place in something, have no declaration to change
-    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    *a1 = 'x';\n    xRamc0010008 = 1;\n    return 0;\n  }\n  " + keeps + "(&a1);\n  return 1;\n"), string("no"));
+    // an argument whose address is given away needs no word; a place in something has no declaration to change
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    g(&a1);\n    xRamc0010008 = 1;\n    return 0;\n  }\n  " + keeps + "((int4)&a1);\n  h(a1);\n  return 1;\n"),
+                string("  __try {\n    g(&a1);\n    return 0;\n  }\n  __except (1) {\n  }\n  h(a1);\n  return 1;\n"));
     CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    *a1 = 'x';\n    xRamc0010008 = 1;\n    return 0;\n  }\n  " + keeps + "(&sStack_40.f_4);\n  return 1;\n"), string("no"));
+});
+
+CB_TEST("decompile.try_frames.a_finally_is_shown_as_part_of_its_function", [] {
+    cb::fs::ScopedTempDir dir("tries");
+    // call 3Fh / xor eax, eax / jmp; 3Fh: cmp [ebp + 8], 0 / je 48h / inc [ebp - 20h] / 48h: ret; and no filter in the table
+    const std::initializer_list<Changed> block{{0x35, {0xE8, 5, 0, 0, 0, 0x33, 0xC0, 0xEB, 0x10, 0x90}},
+                                               {0x3F, {0x83, 0x7D, 0x08, 0x00, 0x74, 0x03, 0xFF, 0x45, 0xE0, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90}},
+                                               {0x64, {0, 0, 0, 0}}};
+    const MadeFrame m = made_of(block, dir.path());
+    CB_CHECK(m.shown.refused.empty());
+    const tries::Frame& f = m.shown.frames.at(m.at);
+    CB_CHECK(f.finals == std::set<tries::Va>{m.at + 0x3F});
+    CB_CHECK_EQ(f.markers.size(), std::size_t{3});
+    const auto done = std::ranges::find_if(f.markers, [](const tries::Marker& k) { return k.done; });
+    CB_CHECK(done != f.markers.end() && !done->enters && done->level == 0);
+    const auto cell = static_cast<std::uint32_t>(done->cell);
+    Bytes moved{0x83, 0x7D, 0x08, 0x00, 0x0F, 0x84, 3, 0, 0, 0, 0xFF, 0x45, 0xE0, 0xC7, 0x05};   // ... je, with room for the way / inc / mov [cell], 1 / jmp
+    for (int k = 0; k < 4; ++k) moved.push_back(static_cast<std::uint8_t>(cell >> (8 * k)));
+    cb::append(moved, Bytes{1, 0, 0, 0, 0xE9});
+    const Bytes all = cb::fs::read_file(dir.path() / "tries.bin");
+    CB_CHECK(!std::ranges::search(all, moved).empty());
+
+    // one that ends with a jump to an import: jmp dword ptr [bfea2000h], a call and a return
+    const MadeFrame away = made_of({{0x35, {0xE8, 5, 0, 0, 0, 0x33, 0xC0, 0xEB, 0x10, 0x90}}, {0x3F, {0xFF, 0x25, 0x00, 0x20, 0xEA, 0xBF, 0x90, 0x90, 0x90}}, {0x64, {0, 0, 0, 0}}}, dir.path());
+    CB_CHECK(away.shown.refused.empty());
+    const Bytes shown = cb::fs::read_file(dir.path() / "tries.bin"), calls{0xFF, 0x15, 0x00, 0x20, 0xEA, 0xBF, 0xC7, 0x05};
+    CB_CHECK(!std::ranges::search(shown, calls).empty());
+
+    // one that the code in front of it runs into, with the address of what is behind it pushed: push 4Eh
+    const auto way = static_cast<std::uint32_t>(m.at + 0x4E);
+    const auto part = [&](int k) { return static_cast<std::uint8_t>(way >> (8 * k)); };
+    const MadeFrame small = made_of({{0x35, {0x90, 0x90, 0x90, 0x90, 0x90, 0x68, part(0), part(1), part(2), part(3)}}, {0x3F, {0xFF, 0x45, 0xE0, 0xC3}}, {0x64, {0, 0, 0, 0}}}, dir.path());
+    CB_CHECK(small.shown.refused.empty());
+    CB_CHECK(small.shown.frames.at(small.at).finals == std::set<tries::Va>{small.at + 0x3F});
+
+    // one that is called at no place, and one that ends in the middle of its function
+    const auto why = [&](std::initializer_list<Changed> changes) {
+        const MadeFrame made = made_of(changes, dir.path());
+        return made.shown.refused.contains(made.at) ? made.shown.refused.at(made.at) : string("-");
+    };
+    CB_CHECK_EQ(why({{0x3F, {0x90, 0x90, 0x90, 0xC3}}, {0x64, {0, 0, 0, 0}}}), string("a __finally that nothing but the system calls"));
+    CB_CHECK_EQ(why({{0x35, {0xE8, 5, 0, 0, 0, 0x33, 0xC0, 0xEB, 0x10, 0x90}}, {0x3F, {0x90, 0x90, 0x90}}, {0x64, {0, 0, 0, 0}}}), string("a __finally with a __try in it"));
+});
+
+CB_TEST("decompile.try_frames.a_finally_is_written_with_its_word", [] {
+    const tries::Frame one{{{true, 0, 0xC0010000}, {false, 0, 0xC0010008}, {false, 0, 0xC0010010, false, true}}, {-1}, {}};
+    const auto said = [&](const char* text, const tries::Frame& frame) { return written(string(text), frame); };
+    CB_CHECK_EQ(said("  if (iRamc0010004 == 0) {\n    g(a1);\n    xRamc0010008 = 1;\n  }\n  if (a1 != 0) {\n    h(a1);\n  }\n  xRamc0010010 = 1;\n  return 1;\n", one),
+                string("  __try {\n    g(a1);\n  }\n  __finally {\n    if (a1 != 0) {\n      h(a1);\n    }\n  }\n  return 1;\n"));
+    // a value from the __try is there behind the __finally: an exception goes no further
+    CB_CHECK_EQ(said("  if (iRamc0010004 == 0) {\n    iVar1 = g(a1);\n    xRamc0010008 = 1;\n  }\n  h(a1);\n  xRamc0010010 = 1;\n  return iVar1;\n", one),
+                string("  __try {\n    iVar1 = g(a1);\n  }\n  __finally {\n    h(a1);\n  }\n  return iVar1;\n"));
+    // the way of an exception, asked for first
+    CB_CHECK_EQ(said("  if (iRamc0010004 != 0) {\n    goto last;\n  }\n  g(a1);\n  xRamc0010008 = 1;\nlast:\n  h(a1);\n  xRamc0010010 = 1;\n  return 1;\n", one),
+                string("  __try {\n    g(a1);\n  }\n  __finally {\n    h(a1);\n  }\n  return 1;\n"));
+    // the block would find the variable as it was before; a return from inside; no end of the block
+    CB_CHECK_EQ(said("  if (iRamc0010004 == 0) {\n    iVar1 = g(a1);\n    k(a1);\n    xRamc0010008 = 1;\n  }\n  h(iVar1);\n  xRamc0010010 = 1;\n  return 1;\n", one), string("no"));
+    CB_CHECK_EQ(said("  if (iRamc0010004 == 0) {\n    if (*a1 == 0) {\n      return 2;\n    }\n    xRamc0010008 = 1;\n  }\n  h(a1);\n  xRamc0010010 = 1;\n  return 1;\n", one), string("no"));
+    CB_CHECK_EQ(said("  if (iRamc0010004 == 0) {\n    g(a1);\n    xRamc0010008 = 1;\n  }\n  h(a1);\n  return 1;\n", one), string("no"));
+});
+
+CB_TEST("decompile.try_frames.the_next_functions_table_is_not_its_own", [] {
+    cb::fs::ScopedTempDir dir("tries");
+    const auto at = static_cast<std::uint32_t>(made_of({}, dir.path()).at) + 0x35;   // (code of this function, as the code of a `__finally`)
+    const auto part = [&](int k) { return static_cast<std::uint8_t>(at >> (8 * k)); };
+    const MadeFrame m = made_of({{0x6C, {0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, part(0), part(1), part(2), part(3)}}}, dir.path());
+    CB_CHECK(m.shown.refused.empty());
+    CB_CHECK(m.shown.frames.at(m.at).enclosing == std::vector<int>{-1});
+});
+
+CB_TEST("decompile.try_frames.a_handler_that_goes_on_at_the_end_of_its_try", [] {
+    // (`goto last`, where `last` is the last of the __try: behind the words)
+    CB_CHECK_EQ(written("  if (iRamc0010004 != 0) {\n    iVar1 = 5;\n    goto last;\n  }\n  if (a1 == 0) goto last;\n  g(a1);\nlast:\n  xRamc0010008 = 1;\n  h(a1);\n  return 0;\n"),
+                string("  __try {\n    if (a1 == 0) {\n      goto last;\n    }\n    g(a1);\nlast:\n    ;\n  }\n  __except (1) {\n    iVar1 = 5;\n  }\n  h(a1);\n  return 0;\n"));
+});
+
+CB_TEST("decompile.try_frames.what_a_try_and_its_handler_both_end_with", [] {
+    CB_CHECK_EQ(written("  if ((iRamc0010004 == 0) && (*a1 == 2)) {\n    g(a1);\n    xRamc0010008 = 1;\n    return 1;\n  }\n  error(5);\n  xRamc0010008 = 1;\n  return 0;\n"),
+                string("  __try {\n    if (*a1 == 2) {\n      g(a1);\n      return 1;\n    }\n    error(5);\n    return 0;\n  }\n  __except (1) {\n    error(5);\n    return 0;\n  }\n"));
+});
+
+CB_TEST("decompile.try_frames.a_variable_given_in_a_condition_behind_the_try", [] {
+    const auto said = [](const string& condition) { return written("  if (iRamc0010004 == 0) {\n    v = g(a1);\n    *a1 = v;\n  }\n  xRamc0010008 = 1;\n  if (" + condition + ") {\n    h(a1);\n  }\n  return 0;\n"); };
+    CB_CHECK(said("(*a1 == 0) && (v = g(a1), v != 0)").starts_with("  __try {"));
+    CB_CHECK_EQ(said("(*a1 == 0) && (v = g(v), v != 0)"), string("no"));
+    CB_CHECK_EQ(said("((*a1 == 0) || (v = g(a1), v != 0)) && (v != 1)"), string("no"));
+});
+
+CB_TEST("decompile.try_frames.a_filter_with_a_value_of_its_own", [] {
+    const tries::Frame one{{{true, 0, 0xC0010000, true}, {false, 0, 0xC0010010}}, {-1}};
+    const string begins = "  if (iRamc0010004 == 0) {\n    iVar1 = g(a1);\n  }\n  else {\n    iVar1 = allows(*(int4 *)*pxRamc0010000);\n    uRamc0010008 = (uint4)((char)iVar1 != 0);\n";
+    CB_CHECK_EQ(written(begins + "    iVar1 = 0;\n  }\n  xRamc0010010 = 1;\n  return iVar1;\n", one),
+                string("  __try {\n    iVar1 = g(a1);\n  }\n  __except ((uint4)((char)(allows(_exception_code())) != 0)) {\n    iVar1 = 0;\n  }\n  return iVar1;\n"));
+    CB_CHECK_EQ(written(begins + "  }\n  xRamc0010010 = 1;\n  return iVar1;\n", one), string("no"));   // (the value is not there behind the __except)
+});
+
+CB_TEST("decompile.try_frames.loops_are_read", [] {
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    for (p = *(int4 **)(a1 + 6); a1 - p != -0xc;\n        p = (int4 *)*p) {\n      g(p);\n    }\n    while( true ) {\n      g(p);\n    }\n  }\n  xRamc0010008 = 1;\n  return 0;\n"),
+                string("  __try {\n    for (p = *(int4 **)(a1 + 6); a1 - p != -0xc; p = (int4 *)*p) {\n      g(p);\n    }\n    while( true ) {\n      g(p);\n    }\n  }\n  __except (1) {\n  }\n  return 0;\n"));
 });
 
 CB_TEST("decompile.try_frames.a_try_inside_a_condition", [] {

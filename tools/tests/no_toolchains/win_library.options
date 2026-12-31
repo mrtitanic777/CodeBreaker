@@ -1,0 +1,6 @@
+/MT
+/W3
+/WX
+/link
+/subsystem:windows
+user32.lib

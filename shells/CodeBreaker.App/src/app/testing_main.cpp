@@ -14,5 +14,6 @@ int main(int argc, char** argv) {
     cb::decompile::install_capstone_provider();   // the Capstone API on CodeBreaker's own disassembler
     cb::engine::install_lane_makers();
     cb::store::take_judge_seat();                // its tests judge in this process
+    cb::testing::set_repository(std::filesystem::path(CB_SOURCE_DIR).parent_path());   // (CB_SOURCE_DIR is <repository>/src)
     return cb::testing::run_all(argc, argv);
 }

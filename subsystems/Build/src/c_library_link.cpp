@@ -2,13 +2,16 @@
 #include "c_library_link.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <iterator>
+#include <string_view>
 
 #include "build/own_tools.hpp"
 #include "core/error.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "toolchain/scratch.hpp"
 
 namespace cb::build::c_library {
 
@@ -34,7 +37,7 @@ bool LibraryForLink::add(const std::string& said) {
             if (name.find('.') == std::string::npos) name += ".lib";              // (as an object may ask for it)
             if (!stands_in_for(name) || !libraries_.insert(name).second) continue;
             if (!place_) {
-                place_.emplace("cb-clib-link");
+                place_.emplace("link", toolchain::scratch_dir(std::array{std::string_view("clib")}));     // (what a killed run leaves there, the next one deletes)
                 first_ = name;
             }
             write(name, {});

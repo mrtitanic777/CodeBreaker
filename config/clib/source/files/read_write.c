@@ -21,13 +21,13 @@ static int as_text(struct open_file *f, char *text, size_t count, size_t *kept) 
             if (from + 1 < count) {
                 if (text[from + 1] == '\n') c = text[++from];
             } else {
-                /* The last one: is an LF behind it? That one is left for the next call, unless this one had nothing to give. */
+                /* The last one: is an LF behind it? In a file that one is left for the next call, unless this one had nothing to give. */
                 char next;
                 size_t read = 0;
                 long place;
                 int error = _sys_read(f->handle, &next, 1, &read);
                 if (error != 0) return error;
-                if (read == 1 && next == '\n' && to == 0) {
+                if (read == 1 && next == '\n' && (to == 0 || (f->flags & (IS_DEVICE | IS_PIPE)))) {
                     c = next;
                     ++f->taken;
                 } else if (read == 1) {
@@ -59,8 +59,7 @@ int __cdecl _read(int file, void *to, unsigned int count) {
         f->has_next = 0;
         text[have++] = (char)f->next;
     }
-    /* (a line of a device ends with what is there: its LF in hand must not wait for a second line) */
-    if (have < count && !(have != 0 && (f->flags & IS_DEVICE) && text[0] == '\n')) {
+    if (have < count) {
         error = _sys_read(f->handle, text + have, count - have, &read);
         if (error == 5) {               /* (a file that is open for writing alone) */
             _doserrno = 5;

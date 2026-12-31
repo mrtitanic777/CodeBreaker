@@ -722,16 +722,6 @@ struct MapSymbols {
     std::map<Place, std::string> at;   // (segment, offset) -> name; the later of two at one place wins
 };
 
-// Without the linker's decoration: "@n" at the end (the stack bytes of a __stdcall name), then a leading "_".
-std::string_view undecorated(std::string_view name) {
-    if (const std::size_t at = name.rfind('@'); at != std::string_view::npos && at + 1 < name.size() &&
-                                                 name.find_first_not_of("0123456789", at + 1) == std::string_view::npos)
-        name = name.substr(0, at);
-    if (name.starts_with('_'))
-        name.remove_prefix(1);
-    return name;
-}
-
 // One line of the map: "ssss:oooo<non-space>*<spaces>name<spaces>", everything hex.
 std::optional<std::tuple<std::int64_t, std::uint32_t, std::string>> map_line(std::string_view line) {
     if (line.size() < 10 || line[4] != ':')
@@ -974,6 +964,15 @@ std::map<std::string, std::string> mismatches(const Described& original, const D
         }
     }
     return out;
+}
+
+std::string_view undecorated(std::string_view name) {
+    if (const std::size_t at = name.rfind('@'); at != std::string_view::npos && at + 1 < name.size() &&
+                                                 name.find_first_not_of("0123456789", at + 1) == std::string_view::npos)
+        name = name.substr(0, at);
+    if (name.starts_with('_'))
+        name.remove_prefix(1);
+    return name;
 }
 
 std::map<std::string, std::size_t> lengths_in_objects(const std::filesystem::path& folder) {

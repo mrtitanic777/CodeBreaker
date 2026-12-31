@@ -280,6 +280,15 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
 // A 32-bit function's C without the upper halves of what its caller had in EBX, ESI and EDI: `mov si, ax / push esi` pushes a short, and what is above it
 // is nobody's. They are written as 0; the name they came from goes when nothing else reads it.
 std::string without_leftover_halves(std::string text);
+// ... with what it reads through FS (the thread's block, the processor's in the kernel) read by the header's helpers: `fs_dword(0x18)` for
+// `*(int4 *)(unaff_FS_OFFSET + 0x18)`, which read a variable nobody gave. A store, and the chain of exception frames at FS:0, stay as they were.
+std::string with_fs_reads(std::string text);
+// Whether an import that takes nothing off the stack is a function of Windows without arguments, `GetLastError`, whose name in Microsoft's import library is
+// `_GetLastError@0`, and not one its caller cleans up after: the C library's, or one with any number of arguments (`wsprintfW`, which a call in `texts` gives some).
+bool takes_no_arguments(std::string_view dll, std::string_view name, std::span<const std::string* const> texts);
+// ... without the variables no machine has room for and nothing reads: `int2 aiStackY_7ffffffe [1073741539];`, left where a function compares a pointer
+// with a place beyond its own frame (SPOOLSS's STRING_HANDLE_bind). Visual C++ stops at one (C1126).
+std::string without_impossible_locals(std::string text);
 // The same from what the decompiler already made of them.
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, Decompiled made);
 

@@ -11,6 +11,7 @@
 #define LIBRARY_H
 
 #include <stddef.h>
+#include <time.h>
 #include "system/system.h"
 
 /* ---- what runs before main and after it
@@ -34,6 +35,9 @@ struct thread {
     unsigned long system_error;         /* _doserrno */
     char *next_word;                    /* strtok */
     char message[96];                   /* _strerror */
+    struct tm calendar;                 /* gmtime, localtime */
+    char date[26];                      /* asctime, ctime */
+    void *handle;                       /* the system's for a thread of _beginthread */
     unsigned long chance;               /* rand: one less than its number, for that begins as 1 */
 };
 /* The first thread's; its errno and _doserrno are the variables by these names. */
@@ -41,6 +45,9 @@ extern struct thread _lib_first_thread;
 
 /* A function for the end of the program, of one of the two kinds; the other is null. Not 0: it was taken. */
 int __cdecl _lib_at_end(function plain, int (__cdecl *with_result)(void));
+
+/* The program ends: a DLL has nothing more to do. */
+extern int _lib_is_over;
 
 /* memmove. */
 void *__cdecl _lib_move(void *to, const void *from, size_t count);

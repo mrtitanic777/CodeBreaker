@@ -27,6 +27,8 @@ size_t __cdecl _sys_command_line(char *to, size_t size);
 size_t __cdecl _sys_environment(char *to, size_t size);
 /* A variable for the programs that this one starts; an empty value takes it away. `length`: the name's. */
 int __cdecl _sys_set_variable(const char *name, size_t length, const char *value);
+/* The number that the system knows the running program by. */
+int __cdecl _sys_number(void);
 /* Tells the user why the program cannot go on, where there may be no error output (16-bit Windows: a box). */
 void __cdecl _sys_say(const char *text);
 /* Runs `command` with the system's command interpreter and waits; its exit code goes to `code`. A null command only asks
@@ -152,12 +154,27 @@ int __cdecl _sys_show(char c);
 void __cdecl _sys_now(struct sys_time *now);
 /* Thousandths of a second since some moment before _sys_begin. */
 unsigned long __cdecl _sys_ticks(void);
-/* How many minutes the place is behind Greenwich in winter, and whether it is summer time now. 0: the system does not know. */
-int __cdecl _sys_zone(long *minutes, int *is_summer);
+/* When the clock is changed: in `month`, 0 for never, on the `day`th `weekday` (Sunday: 0), 5 for the last one, at that time of the
+   clock before it is changed. With a year it is that day of the month, once. */
+struct sys_change {
+    int year, month, weekday, day, hour, minute;
+};
+struct sys_zone {
+    long minutes;                       /* behind Greenwich in winter */
+    long summer;                        /* ... and so much is added to that in summer: -60 */
+    struct sys_change to_winter, to_summer;
+    char names[2][64];                  /* of the time in winter and in summer */
+    int is_summer;                      /* now */
+};
+/* 0: the system does not know. */
+int __cdecl _sys_zone(struct sys_zone *zone);
 
 /* ---- what interrupts a program */
 
 /* `asked` is called when the user presses ^C (2) or ^Break (21); it gives 1 when it dealt with that. Null: no longer. */
 int __cdecl _sys_on_break(int (__cdecl *asked)(int signal));
+/* The same for an error that the processor finds: SIGILL, SIGFPE or SIGSEGV; `code` is one of float.h's for SIGFPE. After a 1 the
+   instruction is tried again. A system that cannot tell does nothing here. */
+void __cdecl _sys_on_fault(int (__cdecl *asked)(int signal, int code));
 
 #endif
