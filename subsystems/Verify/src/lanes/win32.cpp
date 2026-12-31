@@ -418,7 +418,8 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         const std::vector<Vector> fixed = vectors();
         const std::vector<Vector> confirm = confirm_vectors();
         const compare::Outcome outcome = compare::compare<Vector>(
-            original, rebuilt, fixed, confirm, {.insns = context.insn_count(item.va), .cut_off_counts_for_new_code = true, .only_ended = true},
+            original, rebuilt, fixed, confirm, {.insns = context.insn_count(item.va), .cut_off_counts_for_new_code = true, .only_ended = true,
+             .meant_end = [](const compare::Fingerprint& a) { return !a.deps.empty() && never_returns(std::string_view(a.deps.back()).substr(0, a.deps.back().find('('))); }},
             [&](const std::set<std::int64_t>&, const std::set<std::int64_t>& reached) { return win32::directed_and_guided(context, item.va, reached, shape, &found); },
             [&](const RunOriginal& retail, const Vector& v, const compare::Fingerprint& a) {
                 if (const std::uint32_t bits = undefined_ret_bits(retail, v, a); bits != 0 || !gives_none) return bits;

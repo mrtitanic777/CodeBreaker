@@ -45,6 +45,7 @@
 #include "store/function_store.hpp"
 #include "jobs/workers.hpp"
 #include "knowledge/package.hpp"
+#include "verify/gate16/contract16.hpp"
 #include "verify/gate16/isolated16.hpp"
 #include "verify/lanes/kind.hpp"
 #include "verify/reconstruct.hpp"
@@ -97,6 +98,8 @@ public:
     build::module::Services module_services();
     // The 16-bit gate's spec (verify/gate16/isolated16).
     verify::gate16::Isolated16Spec isolated16_spec();
+    // A 16-bit module as the comparison of the calls asks for it (verify/gate16/contract16). The kit outlives it.
+    verify::gate16::contract16::Describer describer16();
     // What the gate needs of a 16-bit module's decompiled form: how each function is called, which return four bytes, where each is.
     verify::gate16::IsolatedTables gate_tables(const std::filesystem::path& original);
 

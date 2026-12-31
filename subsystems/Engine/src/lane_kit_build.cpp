@@ -166,6 +166,25 @@ verify::gate16::IsolatedTables LaneKit::gate_tables(const stdfs::path& original)
     return kit_tables_of(*static_cast<const verify::lanes::Win16Lane::PreparedWin16&>(*prepared).module);
 }
 
+verify::gate16::contract16::Describer LaneKit::describer16() {
+    KitEnvironment& env = impl_->environment();
+    return [&env](const stdfs::path& module) {
+        namespace dsc = decompile::describe;
+        const fs::ScopedTempDir work("contract16");
+        const dsc::NeDescription d = dsc::describe16(formats::ne::Module::open_file(module), work.path(), env.knowledge());
+        verify::gate16::contract16::Described out;
+        for (const auto& [segment, bytes] : d.images) out.images[static_cast<unsigned>(segment)] = bytes;
+        for (const auto& [va, name] : d.names) out.names[static_cast<std::uint32_t>(va)] = name;
+        out.description = text::join(d.lines, "\n");
+        out.returns = [](ByteView code, std::uint32_t offset, bool far) -> std::optional<std::int64_t> {
+            const dsc::Code16 segment(Bytes(code.begin(), code.end()));
+            const std::int64_t pops = dsc::returns(segment, offset, 600, far ? dsc::Distance::Far : dsc::Distance::Near).pops;
+            return pops < 0 ? std::nullopt : std::optional<std::int64_t>(pops);
+        };
+        return out;
+    };
+}
+
 build::module::Services LaneKit::module_services() {
     Impl& i = *impl_;
     build::functions::FunctionBuilder& builder = i.builder();
@@ -370,23 +389,8 @@ build::module::Services LaneKit::module_services() {
     };
     // The calls as both modules' instructions make them: what is taken off the stack after each, and how much is pushed for it. (It was not wired,
     // and SETUPX.132's arguments, never taken off, went by: the check above answers a call as the description believes)
-    s.gate_contract = [this, &env](const stdfs::path& file, const stdfs::path& folder, const stdfs::path& image, const std::vector<std::string>& names) {
-        namespace dsc = decompile::describe;
-        const verify::gate16::contract16::Describer describer = [this, &env](const stdfs::path& module) {
-            const fs::ScopedTempDir work("contract16");
-            const dsc::NeDescription d = dsc::describe16(formats::ne::Module::open_file(module), work.path(), env.knowledge());
-            verify::gate16::contract16::Described out;
-            for (const auto& [segment, bytes] : d.images) out.images[static_cast<unsigned>(segment)] = bytes;
-            for (const auto& [va, name] : d.names) out.names[static_cast<std::uint32_t>(va)] = name;
-            out.description = text::join(d.lines, "\n");
-            out.returns = [](ByteView code, std::uint32_t offset, bool far) -> std::optional<std::int64_t> {
-                const dsc::Code16 segment(Bytes(code.begin(), code.end()));
-                const std::int64_t pops = dsc::returns(segment, offset, 600, far ? dsc::Distance::Far : dsc::Distance::Near).pops;
-                return pops < 0 ? std::nullopt : std::optional<std::int64_t>(pops);
-            };
-            return out;
-        };
-        return verify::gate16::contract16::mismatches(describer, file, folder, image, names);
+    s.gate_contract = [this](const stdfs::path& file, const stdfs::path& folder, const stdfs::path& image, const std::vector<std::string>& names) {
+        return verify::gate16::contract16::mismatches(describer16(), file, folder, image, names);
     };
     s.checks_lack = [&i](bool is_16) -> std::string {
         const std::string program = fs::program_file("pcodecheck");

@@ -319,6 +319,10 @@ std::pair<std::string, X> far_target(const X& off) {
         else {
             auto it = n ? now->far_pointers.find(*n) : now->far_pointers.end();
             target = it != now->far_pointers.end() ? it->second : "uint1";
+            // (a near pointer kept in a global says itself what it points to: MNMSHCO's 7:6FD2 puts four bytes back through one, `mov es:[bx], eax`, and wrote one)
+            const std::string own = py::strip(type_text(first.get("type")));
+            if (it == now->far_pointers.end() && same(first, off) && py::endswith(own, "*") && SIZEOF.count(py::strip(own.substr(0, own.size() - 1))))
+                target = py::strip(own.substr(0, own.size() - 1));
         }
         offset = off;
     }
@@ -1393,6 +1397,14 @@ Opt high_of(const std::string& text) {
     return std::nullopt;                                 // ('' or None ...: None)
 }
 
+// A far pointer's segment as it is written. A pointer that lies in an array of the frame has no name of its own: its high word is read where it lies.
+// (MNMSHCO's 7:2C26 read the segment of `psStack_6`, which nothing declared.)
+std::string segment_text(const X& seg) {
+    const std::string text = expr(seg);
+    const Opt pointer = high_of(py::strip(text));
+    return pointer && now->ren.count(*pointer) != 0 ? "(*(uint2 *)((char *)&" + local_text(*pointer) + " + 2))" : text;
+}
+
 // `text`, a place worked out from the far pointer `p` through casts, brackets and sums, as a far pointer into p's segment: every cast on the
 // way to p becomes one to a far pointer, for one to a near pointer or to a word loses the segment, and DS takes its place. NETDI's 17:06CE
 // passed `(BYTE __far *)((int)((BYTE __far *)a3 + 8))`, MNMSHCO's 3:0ED6 `(int2)(code *)(int2)p`, WINFILE's 11:0430 wrote to and MNMFT_'s
@@ -1518,7 +1530,7 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
             rewrite(e, [seg, off, h, target, place_of](const X&) {
                 const std::string to = target == "void" || target == "code" ? std::string("uint1") : target, place = place_of(off);
                 const Opt whole = kept_far(place, h);   // (none: another pass has rewritten the place since)
-                return "((" + to + " __far *)" + (whole ? "(" + *whole + ")" : "MK_FP(" + expr(seg) + ", " + place + ")") + ")";
+                return "((" + to + " __far *)" + (whole ? "(" + *whole + ")" : "MK_FP(" + segment_text(seg) + ", " + place + ")") + ")";
             }, true);
             continue;
         }
@@ -1535,7 +1547,7 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
         const bool bare = target == "uint1" && !up.is_none() && up.get("node") == "Call" && !same(up.get("target"), e) &&
                           type_text(e.get("type")) == "void *" && !pointer_cast(off) && !pointer_cast(leftmost(off));
         rewrite(e, [seg, offset, target, off, bare](const X&) {
-            std::string s = expr(seg);                     // (left to right, as the Python's % tuple)
+            std::string s = segment_text(seg);             // (left to right, as the Python's % tuple)
             std::string o = written(offset, same(offset, off) ? nullptr : &off);
             if (bare) return "MK_FP(" + s + ", " + o + ")";
             return "((" + pops(target + " __far *") + ")MK_FP(" + s + ", " + o + "))";

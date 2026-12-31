@@ -202,7 +202,7 @@ class Win16Memory {
 public:
     virtual ~Win16Memory() = default;
     virtual std::optional<Known> remembered(std::string_view key) = 0;
-    // Every entry, for table_text().
+    // Every size found, for table_text().
     virtual std::map<std::string, std::optional<std::uint32_t>> table() = 0;
     virtual void remember(std::string_view key, std::optional<std::uint32_t> bytes, std::string_view source) = 0;
 };

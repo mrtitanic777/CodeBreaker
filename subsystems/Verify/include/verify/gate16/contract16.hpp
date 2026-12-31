@@ -72,6 +72,7 @@ struct Call {
     // The argument bytes pushed for it on each way to it; empty where a byte on some way is not accounted for (a table's jump, a count that differs from
     // what is taken off, something an earlier call may have left, a register put away).
     std::set<std::int64_t> on_each_way;
+    bool more_at_entry = false;            // `pushed` is less than the callee removes, and the rest may be among what the function's entry pushes
     friend bool operator==(const Call&, const Call&) = default;
 };
 
@@ -138,6 +139,9 @@ using Describer = std::function<Described(const std::filesystem::path& module_pa
 // its object's code; one that is not there goes on to the next name of the map.
 std::map<std::string, std::string> mismatches(const Described& original, const Described& built, std::string_view link_map,
                                               std::span<const std::string> names, const std::map<std::string, std::size_t>& lengths = {});
+
+// A name without the linker's decoration: "@n" at the end (the stack bytes of a __stdcall name), then a leading "_".
+std::string_view undecorated(std::string_view name);
 
 // The bytes from each name an object of the link gives (`m.lnk` of the build's folder) to the end of that object's code.
 std::map<std::string, std::size_t> lengths_in_objects(const std::filesystem::path& folder);

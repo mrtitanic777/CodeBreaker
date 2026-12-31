@@ -325,6 +325,26 @@ CB_TEST("translate.native_l2.a_place_past_a_far_pointer_keeps_its_segment", [] {
     CB_CHECK(kept.find("MK_FP(") != std::string::npos);
 });
 
+// The pointer itself may lie in an array of the frame (MNMSHCO's 7:2C26): it has no name of its own then, and its segment is read where it lies.
+CB_TEST("translate.native_l2.the_segment_of_a_pointer_in_the_frame_is_read_where_it_lies", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json byte = Json{{"kind", "class"}, {"name", "xunknown1"}}, word = Json{{"kind", "i16"}}, far_bytes = ptr(byte, "far");
+    const auto local = [](const char* id, const Json& type, const char* node) {
+        return Json{{"node", node}, {"sym", Json{{"kind", "local"}, {"name", id}}}, {"type", type}};
+    };
+    const auto call = [](const char* function, const Json& argument) {
+        return Json{{"node", "ExprStmt"}, {"expr", Json{{"node", "Call"}, {"target", name(function)}, {"args", Json::array({argument})}}}};
+    };
+    const Json pointer = local("pxStack_6", far_bytes, "Name"), buffer = local("axStack_12", ptr(byte, "near"), "Name");
+    const Json high = Json{{"node", "Select"}, {"obj", pointer}, {"sym", Json{{"kind", "field"}, {"name", "_2_2_"}}}, {"type", word}};
+    const Json past = Json{{"node", "Binary"}, {"op", "+"}, {"type", ptr(byte, "near")}, {"left", Json{{"node", "Cast"}, {"type", ptr(byte, "near")}, {"x", pointer}}}, {"right", lit(22)}};
+    const Json place = Json{{"node", "Call"}, {"type", far_bytes}, {"target", name("MK_FP")}, {"args", Json::array({high, past})}};
+    const std::string text = win16_text(lib, Json::array({local("axStack_12", Json{{"kind", "array"}, {"count", 16}, {"elem", byte}}, "Local"), local("pxStack_6", far_bytes, "Local"),
+                                                          call("GDI_1", buffer), call("USER_403", place)}), {});
+    CB_CHECK_EQ(text.find("pxStack_6") == std::string::npos && text.find("axStack_12 + 0xc)) + 2))") != std::string::npos ? std::string() : text, std::string());
+});
+
 CB_TEST("translate.native_l2.a_step_from_a_global_pointer_is_counted_in_what_it_points_at", [] {
     const nl::Library* lib = library();
     if (lib == nullptr) return;
@@ -544,6 +564,23 @@ CB_TEST("translate.native_l2.a_store_through_four_bytes_is_as_wide_as_what_is_st
     CB_CHECK_EQ(told(stored(R"({"kind":"i32"})"), "int4 __far *"), std::string());
     CB_CHECK_EQ(told(stored(R"({"kind":"i16"})"), "int2 __far *"), std::string());
     CB_CHECK_EQ(told(stored(R"({"kind":"class","name":"xunknown1"})"), "xunknown1 __far *"), std::string());
+});
+
+// A near pointer and a segment kept in two globals, stored through: as wide as what the pointer points to (MNMSHCO's 7:6FD2 wrote one byte of four).
+CB_TEST("translate.native_l2.a_store_through_a_pointer_in_a_global_is_as_wide_as_it_says", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json fn = parse(R"({"node":"MethodDecl","name":"f","kind":"function","origin":{"module":"m.dll","segment":1,"offset":0},"mods":["__cdecl16far"],
+      "ret":{"kind":"void"},"params":[],"body":[
+        {"node":"ExprStmt","expr":{"node":"Assign","op":"","target":{"node":"Unary","op":"*","x":{"node":"Call","target":{"node":"Name","sym":{"kind":"function","name":"MK_FP"}},"args":[
+          {"node":"Name","sym":{"kind":"global","name":"iRam10b8635c"},"type":{"kind":"i16"}},
+          {"node":"Name","sym":{"kind":"global","name":"pxRam10b8635a"},"type":{"kind":"ptr","space":"near","to":{"kind":"class","name":"xunknown4"}}}]}},
+          "value":{"node":"Name","sym":{"kind":"global","name":"xRam10b86350"},"type":{"kind":"class","name":"xunknown4"}}}}]})");
+    cb::translate::ctree::Given given;
+    given.lane = cb::translate::ctree::Lane::win16;
+    given.selector = 0x1018;
+    const std::string text = lib->function(fn, moved_all(), given, nullptr);
+    CB_CHECK_EQ(text.find("*((xunknown4 __far *)MK_FP(") != std::string::npos ? std::string() : text, std::string());
 });
 
 // A place in a 16-bit function's frame, given with SS after it: the compiler makes the address of a local a far one, and a callee without a prototype got three
