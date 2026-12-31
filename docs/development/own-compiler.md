@@ -305,6 +305,8 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `exp`, `pow`, `acos` and others | | the same bits but for the last one, about once in 10,000 numbers. Neither is the nearer one more often: of 400,000 results of `acos` 44 of Microsoft's and 43 of ours are not the nearest double |
 | `atan2` whose result is nearly 0 (below 2.2e-308) | the last bit cut | rounded |
 | -0.0 as argument of `atan2`, `fmod`, `ldexp` and others | often 0.0 | keeps its sign |
+| `_fpieee_flt` for `fsqrt`, `frndint`, `fprem`, and for `fcompp` and `fdiv st, st(1)` | no operation named; the operands taken for each other | the operation, and the operands in their order |
+| `_fpieee_flt` with a handler that gives -1 | on a Windows of today the exception comes back for ever | the program goes on with the number of the handler |
 | `ldexp` with an exponent of many millions | counts over and gives anything | 0 or infinity, `ERANGE` |
 | `_putenv` | keeps the caller's own text, which must stay as it is | keeps a copy |
 | `_fullpath(NULL, ...)` of a path over 260 characters | null | the path |
@@ -314,7 +316,7 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 
 A program that `_spawn...` or `_exec...` starts has the console, the open files and the variables of the one that starts it. The files keep their numbers, also where one of the two programs has Microsoft's library; only `_O_NOINHERIT` keeps one back. A name with a folder before it is looked for in `PATH` all the same, as with 2.0, if that folder is written with `\`.
 
-`_heapset` only looks whether the heap is good, since Windows keeps notes of its own in what is free; `_heapadd` always gives -1; `_getdllprocaddr` takes a name only with the number -1, as with 2.0.
+`_heapset` only looks whether the heap is good, since Windows keeps notes of its own in what is free; `_heapadd` always gives -1; `_heapused` counts the heap of Windows, so its numbers are other ones than those of 2.0; `_getdllprocaddr` takes a name only with the number -1, as with 2.0.
 
 The Bessel functions (`_j0`, `_y0` and their kin) are right to 13 units of the last place up to the order 100, where they cross 0 in units of their usual size; Microsoft's are up to 69 off, and `_jn` is sometimes no number there: for a negative order, and where the result is nearly 0.
 

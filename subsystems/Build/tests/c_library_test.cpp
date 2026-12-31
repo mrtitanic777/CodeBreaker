@@ -288,7 +288,7 @@ still here
 
 CB_TEST("c_library.programs_do_as_with_microsofts", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country", "frames", "threads", "sharing", "more", "helpers", "wide_strings", "wide_format", "wide_streams", "wide_files", "multibyte", "bessel"})
+    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country", "frames", "threads", "sharing", "more", "helpers", "wide_strings", "wide_format", "wide_streams", "wide_files", "multibyte", "few", "floating_filter", "bessel"})
         CB_CHECK_EQ(output_of(program(name), name), recorded(name));
     CB_CHECK_EQ(output_of(program("arithmetic", "/O2"), "arithmetic"), recorded("arithmetic"));
 });
@@ -304,6 +304,12 @@ CB_TEST("c_library.multibyte_texts_end_where_they_end", [] {
     if (!own_tools::available() || !sys::kWindows) return;
     const std::filesystem::path dir = program("multibyte");
     for (const std::string words : {"all", "half"}) CB_CHECK_EQ(output_of(dir, "multibyte", words), recorded("multibyte_" + words));
+});
+
+// A program that goes on after a floating exception, with the number that its handler gives.
+CB_TEST("c_library.a_program_goes_on_after_a_floating_exception", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    CB_CHECK_EQ(output_of(program("floating_filter"), "floating_filter", "all"), recorded("floating_filter_all"));
 });
 
 // tchar.h: one source for all kinds of characters.

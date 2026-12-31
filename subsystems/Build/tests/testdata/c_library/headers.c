@@ -34,6 +34,8 @@
 #include <mbctype.h>
 #include <mbstring.h>
 #include <wchar.h>
+#include <dos.h>
+#include <fpieee.h>
 #endif
 
 #define HOLDS(name, condition) typedef char name[(condition) ? 1 : -1]
