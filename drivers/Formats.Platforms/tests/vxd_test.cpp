@@ -39,7 +39,7 @@ CB_TEST("platforms.vxd.descriptor", [] {
     CB_CHECK((p.convention.preserved == std::vector<std::string>{"EBX", "ECX", "EDX", "ESI", "EDI", "EBP"}));
     CB_CHECK(p.emulator.engine == Engine::Unicorn);
     CB_CHECK(*p.compiler.language == Language::Asm);
-    CB_CHECK_EQ(p.compiler.toolchain, "openwatcom wasm, the DDK's macros");
+    CB_CHECK_EQ(p.compiler.toolchain, "CodeBreaker's own assembler, the DDK's macros");
 });
 
 CB_TEST("platforms.vxd.entry_points_of_real_drivers", [] {

@@ -27,7 +27,7 @@ Platform win16() {
     p.convention.pops = Pops::Either;
     p.convention.preserved = {"SI", "DI", "DS"};
     p.emulator = {Engine::Unicorn, true};
-    p.compiler = {Language::C, "openwatcom"};
+    p.compiler = {Language::C, "CodeBreaker's own compiler"};
     return p;
 }
 

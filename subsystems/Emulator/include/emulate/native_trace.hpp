@@ -184,6 +184,14 @@ struct Options {
     bool unique = false;                     // each stand-in returns its own marker
     bool branches = false;                   // log the function's conditional jumps
     std::optional<AddressRange> quiet;       // writes into it count but are not recorded
+    // When a function is entered, up to kBelow bytes below the stack pointer, from `lowest` on, are filled with `byte`: nobody may count on them.
+    struct Leftovers {
+        std::uint64_t lowest = 0;
+        std::uint8_t byte = 0;
+        std::function<bool(std::uint64_t)> is_function;
+        static constexpr std::uint64_t kBelow = 0x4000;
+    };
+    std::optional<Leftovers> leftovers;      // not with a kept machine: what is filled is not put back
     std::optional<AddressRange> pads;        // calls into it are callbacks
     std::optional<GivenMemory> memory;       // none: such an import returns stub_ret as the others do
     PadCount pad_count;                      // how many dwords each takes off; none: what was pushed before the call is counted

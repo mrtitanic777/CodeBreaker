@@ -234,8 +234,8 @@ int main(int argc, char** argv) {
         }
         cb_binary_close(lz);
 
-        // the judge, warm (the store holds every verdict: what a second run of a program costs). Needs CB_OPENWATCOM.
-        if (cb::env::get("CB_OPENWATCOM")) {
+        // the judge, warm (the store holds every verdict: what a second run of a program costs).
+        {
             const std::string lz_path = cb::fs::to_text(testdata / "lz32.dll");
             cb_binary* first = nullptr;
             bench_ok(cb_binary_open(lz_path.c_str(), &first), "cb_binary_open");
@@ -252,8 +252,6 @@ int main(int argc, char** argv) {
                 (void)cb::engine::pipeline::judge(env, cb::fs::from_text(lz_path));
             });
             bench_row("open + cb_module_judge: lz32 warm / describe + judge", sdk_j, int_j);
-        } else {
-            std::printf("%-44s (skipped: set CB_OPENWATCOM)\n", "cb_module_judge");
         }
 
         // a translation, proved (Python to C++17: CPython and the C++ built and run). CB_BENCH_PY names the .py file.

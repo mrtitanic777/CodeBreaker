@@ -207,7 +207,7 @@ CB_TEST("platforms.package.win32_descriptor", [] {
     CB_CHECK(p.emulator.engine == Engine::Unicorn);
     CB_CHECK(p.emulator.runs_code);
     CB_CHECK(*p.compiler.language == Language::C);
-    CB_CHECK_EQ(p.compiler.toolchain, "openwatcom");
+    CB_CHECK_EQ(p.compiler.toolchain, "CodeBreaker's own compiler");
 });
 
 CB_TEST("platforms.package.xbox360_descriptor", [] {
@@ -249,7 +249,7 @@ CB_TEST("platforms.package.small_descriptors", [] {
     CB_CHECK((d.convention.names == std::vector<std::string>{"__cdecl16near", "__cdecl16far"}));
     CB_CHECK(!d.emulator.runs_code);
     CB_CHECK(d.emulator.engine == Engine::None);
-    CB_CHECK_EQ(d.compiler.toolchain, "openwatcom wasm");
+    CB_CHECK_EQ(d.compiler.toolchain, "CodeBreaker's own assembler");
     CB_CHECK(*d.source == SourceLanguage::Asm);
 
     const Platform j = java();

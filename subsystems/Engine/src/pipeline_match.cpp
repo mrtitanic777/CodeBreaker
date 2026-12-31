@@ -211,7 +211,7 @@ std::set<std::uint64_t> repair_relocation_targets(const formats::pe::Image& pe) 
 // globals the relocations name variables; addresses taken as numbers the addresses of variables.
 std::vector<std::pair<std::string, MatchVerdict>> match_run(World& world, const stdfs::path& module, const stdfs::path& cl, const std::string& flags, const stdfs::path& work, bool keep_bytes) {
     const std::shared_ptr<const verify::lanes::Kind> lane = world.kit().win32_lane();
-    if (!lane) throw UsageError("the 32-bit lane is not set up here (OpenWatcom and the native decompiler)");
+    if (!lane) throw UsageError("the 32-bit lane is not set up here (the C compiler and the native decompiler)");
     const std::unique_ptr<verify::lanes::Prepared> prepared = lane->prepare(module, work / "source");
     const auto& m = static_cast<const verify::lanes::Win32Lane::PreparedModule&>(*prepared);
     std::string folder;
@@ -738,7 +738,7 @@ int repair_command(World& world, const cli::Args& args) {
     const std::string file_name = text::lower(fs::to_text(path->filename()));
     const stdfs::path work = world.config().state(stdfs::path("repair") / file_name);
     const std::shared_ptr<const verify::lanes::Kind> kind = world.kit().win32_lane();
-    if (!kind) throw UsageError("the 32-bit lane is not set up here (OpenWatcom and the native decompiler)");
+    if (!kind) throw UsageError("the 32-bit lane is not set up here (the C compiler and the native decompiler)");
     const std::unique_ptr<verify::lanes::Prepared> prepared = kind->prepare(*path, work / "source");
     const auto& m = static_cast<const verify::lanes::Win32Lane::PreparedModule&>(*prepared);
     const formats::pe::Image pe = formats::pe::Image::open(*path);

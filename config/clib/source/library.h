@@ -51,6 +51,9 @@ struct thread {
     int error;                          /* errno */
     unsigned long system_error;         /* _doserrno */
     char *next_word;                    /* strtok */
+#ifndef _LIB_16
+    wchar_t *next_wide_word;            /* wcstok */
+#endif
 #ifdef _SYS_HAS_THREADS                 /* (without threads they stand with the functions that need them) */
     char message[MESSAGE_SIZE];         /* _strerror */
     struct tm calendar;                 /* gmtime, localtime */

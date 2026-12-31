@@ -13,6 +13,7 @@
 #include "core/log.hpp"
 #include "core/text.hpp"
 #include "jobs/pool.hpp"
+#include "verify/lane_common.hpp"
 
 namespace cb::engine::lanes {
 
@@ -458,7 +459,9 @@ private:
                     const store::Judgement* j = judged.find(n);
                     const store::Judgement got = j ? *j : store::not_run();
                     const std::string limits = hint->tainted.contains(n) && store::is_good(got.verdict) ? lane_with_stub_callee(got.limits) : got.limits_joined();
-                    out[key_of.at(n)] = facts::Value(Value(Value::List{Value(std::string(store::word(got.verdict))), Value(got.reason), Value(limits), Value(got.detail)}));
+                    facts::Value made(Value(Value::List{Value(std::string(store::word(got.verdict))), Value(got.reason), Value(limits), Value(got.detail)}));
+                    if (verify::lane_common::is_out_of_time(got)) out[key_of.at(n)] = Unkept{std::move(made)};
+                    else out[key_of.at(n)] = std::move(made);
                 }
             }
             return out;

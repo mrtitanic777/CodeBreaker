@@ -26,7 +26,7 @@ Platform vxd() {
     p.convention.pops = Pops::Callee;
     p.convention.preserved = {"EBX", "ECX", "EDX", "ESI", "EDI", "EBP"};
     p.emulator = {Engine::Unicorn, true};
-    p.compiler = {Language::Asm, "openwatcom wasm, the DDK's macros"};
+    p.compiler = {Language::Asm, "CodeBreaker's own assembler, the DDK's macros"};
     return p;
 }
 

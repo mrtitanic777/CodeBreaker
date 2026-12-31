@@ -12,10 +12,10 @@ beside the original in the emulator, and the verdict kept.
     cb_verdict v;
     if (cb_function_verdict(f, NULL, &v) == CB_OK) printf("%s: %s\n", v.word, v.reason);
 
-The same judge `codebreaker check` runs: the module's lane (win32 builds with OpenWatcom, found through CB_OPENWATCOM or the checkout's
-toolchains/), the function store of the state folder (cb_init), and the verdicts kept there under the module's content and the judge's
-profile, so asking again judges only what changed (nothing, for the same file: a warm call reads the store). A module is judged once per
-binary handle; its verdicts are kept with it.
+The same judge `codebreaker check` runs: the module's lane (win32 builds with the compiler in Core.dll), the function store of the
+state folder (cb_init), and the verdicts kept there under the module's content and the judge's profile, so asking again judges only
+what changed (nothing, for the same file: a warm call reads the store). A module is judged once per binary handle; its verdicts are
+kept with it.
 
 The judge calls are serialized with the decompile calls: one runs at a time in the process.
 ```
@@ -140,7 +140,7 @@ cb_status cb_module_judge(cb_binary* binary, const cb_judge_options* options, cb
 | `options` | NULL for the defaults. |
 | `info` | NULL, or receives the module's tally. |
 
-**Returns.** CB_OK; CB_ERROR_UNSUPPORTED for a kind of file nothing judges yet; CB_ERROR_NOT_FOUND when the lane's tools are not on this computer (the message names them: win32 needs OpenWatcom, set CB_OPENWATCOM to its folder); CB_ERROR_TOOL when a tool failed; CB_ERROR_CANCELLED when the options' work said to stop; CB_ERROR_INVALID_ARGUMENT for a NULL binary; CB_ERROR_NOT_INITIALIZED before cb_init.
+**Returns.** CB_OK; CB_ERROR_UNSUPPORTED for a kind of file nothing judges yet; CB_ERROR_NOT_FOUND when the lane's tools are not on this computer (the message names them); CB_ERROR_TOOL when a tool failed; CB_ERROR_CANCELLED when the options' work said to stop; CB_ERROR_INVALID_ARGUMENT for a NULL binary; CB_ERROR_NOT_INITIALIZED before cb_init.
 
 **Ownership.** The strings in info are the binary's, valid until it is closed.
 

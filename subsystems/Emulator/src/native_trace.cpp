@@ -223,6 +223,16 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
         r.quiet_lo = o.quiet->lo;
         r.quiet_hi = o.quiet->hi;
     }
+    if (o.leftovers)
+        r.entered = [this](std::uint64_t address) {
+            const Options::Leftovers& l = *impl_->options.leftovers;
+            if (!l.is_function(address)) return;
+            uc_engine* const uc = impl_->run->uc;
+            const std::uint64_t sp = tracer::reg(uc, UC_X86_REG_ESP), from = std::max(l.lowest, sp - std::min(sp, Options::Leftovers::kBelow));
+            if (from >= sp) return;
+            const std::vector<std::uint8_t> fill(static_cast<std::size_t>(sp - from), l.byte);
+            tracer::ucl().mem_write(uc, from, fill.data(), fill.size());   // (no stack there: nothing to fill)
+        };
     if (o.landing) {
         r.land_lo = o.landing->lo;
         r.land_hi = o.landing->hi;
@@ -291,7 +301,10 @@ int TraceRun::start(std::uint64_t begin, std::uint64_t until, std::size_t count)
 
 int TraceRun::run(std::uint64_t begin, std::uint64_t until) {
     Impl& s = *impl_;
-    const std::size_t cap = static_cast<std::size_t>(s.options.insn_cap) + 1;
+    // The recorder ends the run at the cap, and says so. Unicorn's own count is only there should that fail: it also takes the instructions that are
+    // met a second time (at_fence), more or fewer of them by what earlier runs left translated on a kept machine, and a run that it ended passed for
+    // a fault, on one day and not on another. Each of them is met once more at most, so twice the cap is never reached first.
+    const std::size_t cap = 2 * static_cast<std::size_t>(s.options.insn_cap) + 1;
     int status = 0;
     if (s.options.fast) {
         status = start(begin, until);

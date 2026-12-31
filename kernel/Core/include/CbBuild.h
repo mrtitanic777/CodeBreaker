@@ -1,5 +1,6 @@
-/* CbBuild.h: Core.dll's Bd functions: the tools that make programs from source: the C compilers (OpenWatcom's wcc for 16-bit
-   x86 code and wcc386 for 32-bit), the linker (OpenWatcom's wlink) and the assembler (x86asm: NASM's, with a MASM mode).
+/* CbBuild.h: Core.dll's Bd functions: the tools that make programs from source: the C compilers (WinCompiler, CodeBreaker's
+   own, for 16-bit and 32-bit x86 code; OpenWatcom's wcc and wcc386 are still there beside it), the linker and the assemblers
+   (CodeBreaker's own; x86asm is NASM's, with a MASM mode).
 
    One call is one run of a tool, as its program would run given the same arguments, folder and variables: the same files
    written, the same messages, the same exit code. Any thread may call, and runs on different threads go on at the same time:

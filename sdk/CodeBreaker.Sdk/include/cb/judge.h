@@ -7,9 +7,10 @@
  *     cb_verdict v;
  *     if (cb_function_verdict(f, NULL, &v) == CB_OK) printf("%s: %s\n", v.word, v.reason);
  *
- * The same judge `codebreaker check` runs: the module's lane (win32 builds with the compiler in Core.dll), the function store of the state folder (cb_init), and the verdicts kept there under the module's content and the judge's
- * profile, so asking again judges only what changed (nothing, for the same file: a warm call reads the store). A module is judged once per
- * binary handle; its verdicts are kept with it.
+ * The same judge `codebreaker check` runs: the module's lane (win32 builds with the compiler in Core.dll), the function store of the
+ * state folder (cb_init), and the verdicts kept there under the module's content and the judge's profile, so asking again judges only
+ * what changed (nothing, for the same file: a warm call reads the store). A module is judged once per binary handle; its verdicts are
+ * kept with it.
  *
  * The judge calls are serialized with the decompile calls: one runs at a time in the process.
  */
@@ -94,7 +95,7 @@ typedef struct cb_verdict {
  * @param options NULL for the defaults.
  * @param info NULL, or receives the module's tally.
  * @return CB_OK; CB_ERROR_UNSUPPORTED for a kind of file nothing judges yet; CB_ERROR_NOT_FOUND when the lane's tools are not on this
- *   computer (the message names them: with CB_OWN_FRONT=0 win32 needs OpenWatcom, set CB_OPENWATCOM to its folder); CB_ERROR_TOOL when a tool failed;
+ *   computer (the message names them); CB_ERROR_TOOL when a tool failed;
  *   CB_ERROR_CANCELLED when the options' work said to stop; CB_ERROR_INVALID_ARGUMENT for a NULL binary; CB_ERROR_NOT_INITIALIZED before
  *   cb_init.
  * @ownership The strings in info are the binary's, valid until it is closed.

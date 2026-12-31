@@ -289,11 +289,17 @@ struct Setup {
     std::uint32_t fill_salt = 0;   // (other words for the same places)
     enum class Fill { Numbers, FarPointer, Text } fill_with = Fill::Numbers;   // (or, two words long, a far pointer into the scratch segment, or two letters and their zero)
     bool fill_pages = true;                        // pages mapped on demand are filled with the pattern (false: zeros)
+    bool argument_places = true;                   // an argument that is the address of one of the function's own: what lies there is recorded (own_arguments)
+    // The length of a text (KERNEL's lstrlen) is one the text can have: an answer made up or told that is longer than the room there is for it is not given.
+    // "KERNEL.@90#0=" in `answers` is given as it is: what the original was answered, for the rebuild, whose frame may have another room.
+    bool lengths_fit = false;
 };
 
 // What the `nth` call of `name` answers in a run with `Setup::vary` = `seed`, in DX:AX: half the time 0, else 1, -1, a small number, or a far pointer into
 // the scratch segment. The same in every build.
 std::uint32_t varied_answer(std::string_view name, std::uint32_t nth, std::uint32_t seed);
+// Whether a Windows function's answer is the length of the text it is handed (Setup::lengths_fit).
+bool gives_length(std::string_view api);
 
 struct TraceOptions : Setup {
     ImportStub import_stub;                        // empty: every import answers AX = 0

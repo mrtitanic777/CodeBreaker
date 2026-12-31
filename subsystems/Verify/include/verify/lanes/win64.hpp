@@ -20,6 +20,7 @@
 // x64 tools, how many arguments an import takes, and where fingerprints are kept. A `Kind` (kind.hpp).
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -50,8 +51,8 @@ public:
     // constants the code compares with; scratch memory of pointers. 6: one function at a time. 7: guided inputs (comparisons turned,
     // switch cases, pointers put where a run faulted), zeroed scratch memory. 8: the thread's and the process's environment blocks
     // (GS) and the shared user data, a system call answered and recorded (its number and arguments), an import that returns a
-    // pointer given one into the scratch memory.
-    static constexpr int kRev = 8;
+    // pointer given one into the scratch memory. 9: no run ends by the clock any more.
+    static constexpr int kRev = 9;
     static constexpr std::size_t kArguments = 6;                              // RCX, RDX, R8, R9 and two on the stack
     static constexpr std::uint64_t kStackBase = 0x10000000, kStackSize = 0x100000;
     static constexpr std::uint64_t kScratchBase = 0x20000000, kScratchSize = 0x10000;   // where pointer arguments are aimed
@@ -156,6 +157,7 @@ public:
         std::map<std::uint64_t, std::uint64_t> originals;
         std::optional<std::string> sha;                // the original's content hash: what its fingerprints are filed under
         lane_common::FingerprintStore fingerprints;
+        std::chrono::microseconds at_most = std::chrono::minutes(2);   // a run that the clock stops has no result (lane_common::OutOfTime)
     };
     // One function to judge.
     struct Item {

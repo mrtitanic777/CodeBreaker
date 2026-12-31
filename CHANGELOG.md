@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A copy into the stack goes there in 16-bit C** (2026-12-31). Where a near pointer is made far, the C writer worked out from the text whether it points into the stack; it asks L2 now,
+  and that guess is gone too. Functions in 14 of the 146 16-bit files of Windows 95 had their copies in the data segment instead (USER, KRNL386, GDI, SYSDETMG and NetMeeting among them),
+  all of them still kept as their instructions. L2 no longer calls a pointer one of two segments because a variable it went through also held another.
 - **The 16-bit C writer no longer guesses which segment a read is in** (2026-12-31). What is read through the stack or a far pointer is what L2 states, and the code that worked it out from
   the text is gone. The C of the 146 16-bit files of Windows 95 stays the same but for a byte that DSKMAINT cleared in the wrong segment and shorter C in GDI and MCIAVI. A pointer kept
   through a near one is written as a 32-bit offset or a far pointer as its value is: 17 places in KRNL386 and USER said the other.
@@ -61,7 +64,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   SUWIN and SYSDETMG.
 - **The check of 16-bit functions no longer refuses what is right** (2026-12-31). It refused some functions that were the original's own instructions: DEFRAG had 18. A number that is by
   chance the address of an import or of a function is a number now; an address an input takes from the original's data is the rebuild's in the rebuild; a byte a call leaves in a local is the
-  same byte for both. Functions with floating-point instructions are run as they are: before, the loader wrote over each such instruction. `cb_calls16 --own ORIGINAL FOLDER` checks the
+  same byte for both. What lies at a number that is by chance a place among the function's own arguments is not compared, and `lstrlen` answers no length that no text
+  there can have. Functions with floating-point instructions are run as they are: before, the loader wrote over each such instruction. `cb_calls16 --own ORIGINAL FOLDER` checks the
   check: it judges the functions of a finished module that are still the original's instructions, and fails for one it does not find the same, except those
   `config/build/own_not_the_same.txt` lists with a reason.
 - **Windows 95: Device Manager opens again** (2026-12-30). An address kept in four bytes, stored through with nothing to say what it points to, was written in 16-bit C as a pointer to bytes, and
