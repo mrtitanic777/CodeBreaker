@@ -85,7 +85,8 @@ fi
 // The linker, run as `wlink @m.lnk` in the build folder. Its behaviour is set by files beside the script:
 // map.txt is the map it writes; fail_near.txt makes it refuse a link in which f0001.obj is not a stand-in (a function
 // that reaches near across segments); fail_64k.txt makes it refuse while any function is not a stand-in (a segment over
-// 64K); undefined.txt makes it warn about an undefined reference the first time; nolink.txt makes it fail outright.
+// 64K); undefined.txt makes it warn about an undefined reference the first time; nolink.txt makes it fail outright;
+// lacks.txt makes f0000.obj use a name that nothing has.
 const char* const kFakeLinker =
     "@echo off\r\n"
     "echo %*>> links.txt\r\n"
@@ -98,6 +99,8 @@ const char* const kFakeLinker =
     "if exist %~dp0map.txt copy /y %~dp0map.txt m.map >nul\r\n"
     "if exist %~dp0undefined.txt findstr /C:\"original.obj\" m.lnk >nul\r\n"
     "if exist %~dp0undefined.txt if errorlevel 1 echo Warning! W1028: _missing is an undefined reference\r\n"
+    "if exist %~dp0lacks.txt findstr /C:\"f0000.obj\" m.lnk >nul\r\n"
+    "if exist %~dp0lacks.txt if not errorlevel 1 echo file f0000.obj(f0000.c): undefined symbol _nowhere\r\n"
     "exit /b 0\r\n"
     ":near\r\n"
     "echo Error! E2028: file f0001.obj(f0001.c): not in the same segment\r\n"
@@ -123,6 +126,7 @@ fi
 echo DLL > m.dll
 if [ -f "$HERE/map.txt" ]; then cp "$HERE/map.txt" m.map; fi
 if [ -f "$HERE/undefined.txt" ] && ! grep -qF original.obj m.lnk; then echo "Warning! W1028: _missing is an undefined reference"; fi
+if [ -f "$HERE/lacks.txt" ] && grep -qF f0000.obj m.lnk; then echo "file f0000.obj(f0000.c): undefined symbol _nowhere"; fi
 exit 0
 )SH";
 
@@ -868,6 +872,33 @@ CB_TEST("build.functions.build32_exports_what_it_built_and_jumps_to_the_original
     CB_CHECK(jumps.find("public _missing\n_missing:\n        push 000402000h\n        ret\n") != std::string::npos);
     CB_CHECK(jumps.find("_TEXT segment dword public use32 'CODE'") != std::string::npos);
     CB_CHECK(fs::read_text(dir / "assembled.txt").find("-zq -fo=original.obj original.asm") != std::string::npos);
+});
+
+CB_TEST("build.functions.build32_says_which_name_a_function_links_without", [] {
+    Kit k;
+    k.flag("lacks.txt");
+    FunctionBuilder builder({});
+    const stdfs::path dir = k.work("out");
+    const Texts texts = {{"alpha", fn("alpha")}, {"beta", fn("beta")}};
+    Tools32 t;
+    t.wcc = k.compiler;
+    t.wlink = k.wlink;
+    t.wasm = k.wasm;
+    t.exports = [](const stdfs::path&) {
+        Tools32::PeExports e;
+        e.image_base = 0x10000000;
+        e.rvas = {{"alpha", 0x1000}, {"beta", 0x2000}};
+        return e;
+    };
+    const Built32 b = builder.build32(t, {.header = "h", .texts = texts, .order = {"alpha", "beta"}, .outdir = dir, .cflags = {"-zq"}, .jobs = 1, .originals = {{"alpha", 0x401000}}});
+    CB_CHECK(b.dll.has_value());
+    CB_CHECK_EQ(b.dropped.size(), 1u);
+    CB_CHECK_EQ(b.dropped.at("alpha"), "links without _nowhere");
+    CB_CHECK(!b.where.contains("alpha") && b.where.contains("beta"));
+    CB_CHECK_EQ(b.objects.at("alpha"), "the original's");
+    // linked again without it
+    CB_CHECK_EQ(k.lines_of(dir / "links.txt"), 2);
+    CB_CHECK(fs::read_text(dir / "m.lnk").find("f0000.obj") == std::string::npos);
 });
 
 CB_TEST("build.functions.build_powerpc_compiles_links_at_a_base_and_reads_the_map", [] {

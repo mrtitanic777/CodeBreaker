@@ -9,6 +9,7 @@
 #include <cctype>
 #include <chrono>
 #include <functional>
+#include <iterator>
 #include <set>
 #include <condition_variable>
 #include <format>
@@ -1380,6 +1381,17 @@ std::optional<std::string> in_the_original(const Tools32& tools, const stdfs::pa
     return stdfs::is_regular_file(outdir / "original.obj", ec) ? std::optional<std::string>("original.obj") : std::nullopt;
 }
 
+// The names that a link with `option undefsok` left undefined, by the function's object that uses each: {f0003: {_strlen}}.
+std::map<std::string, std::set<std::string>> left_undefined(const std::string& log) {
+    static const Regex use(R"(file (f\d+)\.obj\([^\r\n]*\): undefined symbol (\S+))");
+    std::map<std::string, std::set<std::string>> out;
+    use.for_each_match(log, [&](const RegexMatch& m) {
+        out[std::string(m.group(1))].emplace(m.group(2));
+        return true;
+    });
+    return out;
+}
+
 bool is_decorated(std::string_view symbol, std::string_view name) {   // [_@]name@\d+
     if (symbol.size() < name.size() + 3 || (symbol[0] != '_' && symbol[0] != '@')) return false;
     if (symbol.substr(1, name.size()) != name || symbol[1 + name.size()] != '@') return false;
@@ -1488,8 +1500,34 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
             if (const auto there = in_the_original(tools, outdir, missing, in.originals)) {
                 more_lines.push_back("file " + *there);
                 std::tie(dll, why) = impl_->link(*this, tools.wlink, tools.wcc.env, outdir, with_exports(more_lines));
+                lines = std::move(more_lines);
+                lacking = std::move(missing);
             }
         }
+    }
+    // A function that uses a name nothing has would run into nothing there: that is no verdict on its C. The original's takes its place, as that of a
+    // function the compiler refuses, and the reason names what is missing.
+    while (dll) {
+        const std::map<std::string, std::set<std::string>> undefined = left_undefined(impl_->last_link_log(outdir));
+        std::vector<std::string> without;
+        for (const std::string& n : live) {
+            const auto names = undefined.find(stems.at(n));
+            if (names == undefined.end()) continue;
+            dropped[n] = "links without " + text::join(std::vector<std::string>(names->second.begin(), names->second.end()), ", ");
+            without.push_back(n);
+        }
+        if (without.empty()) break;
+        for (const std::string& n : without) {
+            const Bytes obj = object(outdir / (stems.at(n) + ".obj"));
+            if (tools.publics) std::ranges::copy(tools.publics(obj), std::back_inserter(lacking));
+            std::erase(lines, "file " + stems.at(n) + ".obj");
+            std::erase_if(exports, [&](const std::string& e) { return e.starts_with("export " + n + "='"); });
+            std::erase(live, n);
+            built.objects[n] = in.originals.contains(n) ? "the original's" : "stand-in:" + built.objects[n];
+        }
+        std::erase(lines, "file original.obj");
+        if (const auto there = in_the_original(tools, outdir, lacking, in.originals)) lines.push_back("file " + *there);
+        std::tie(dll, why) = impl_->link(*this, tools.wlink, tools.wcc.env, outdir, with_exports(lines));
     }
     built.dropped = std::move(dropped);
     if (!dll) {
