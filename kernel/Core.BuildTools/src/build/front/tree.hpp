@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "build/front/declarations.hpp"
+#include "build/front/real.hpp"
 #include "build/front/types.hpp"
 
 namespace cb::build::front {
@@ -60,7 +61,7 @@ struct IntegerExpression : Expression {
     static bool is(ExpressionKind k) { return k == ExpressionKind::Integer; }
 };
 struct FloatingExpression : Expression {
-    double value = 0;               // rounded to its type
+    Real value;                     // a literal is rounded to its type, what is worked out of it is not
     FloatingExpression() : Expression(ExpressionKind::Floating) {}
     static bool is(ExpressionKind k) { return k == ExpressionKind::Floating; }
 };

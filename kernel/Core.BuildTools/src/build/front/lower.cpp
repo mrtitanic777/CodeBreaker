@@ -621,8 +621,11 @@ private:
         return changed(type, is_volatile_place, at, old_value, [&](Node* now) { return moved_huge(now, by); });
     }
     // A floating number: 0 and 1 the 8087 has itself, any other is among the constants.
-    Node* float_number(Type16 type, double v) {
-        if (f_.floats != codegen16::FloatCode::Calls && (v == 1.0 || (v == 0.0 && !std::signbit(v)))) return f_.constant(type, static_cast<std::int32_t>(v));
+    Node* float_number(Type16 type, double v) { return float_number(type, Real(v)); }
+    Node* float_number(Type16 type, const Real& exact) {
+        const Real v = type == Type16::F32 ? Real(static_cast<double>(exact.to_float())) : type == Type16::F64 ? Real(exact.to_double()) : exact;
+        const bool is_one = v == Real(1.0);
+        if (f_.floats != codegen16::FloatCode::Calls && (is_one || (v.is_zero() && !v.is_negative()))) return f_.constant(type, is_one ? 1 : 0);
         Symbol s;
         s.kind = Symbol::Kind::Number;
         s.number = v;
@@ -2580,7 +2583,7 @@ SymbolId Lowered::symbol(const Symbol& s, int order) {
         const Symbol& known = symbols[i];
         const bool same_text = joins_texts && s.text != nullptr && known.text != nullptr && s.text->bytes == known.text->bytes;
         if (known.kind == s.kind && known.declaration == s.declaration && known.name == s.name && (known.text == s.text || same_text) && known.size == s.size &&
-            known.number == s.number && std::signbit(known.number) == std::signbit(s.number))
+            known.number.is_same_as(s.number))
             return static_cast<SymbolId>(i + 1);
     }
     symbols.push_back(s);

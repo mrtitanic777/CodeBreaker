@@ -18,7 +18,7 @@ public:
 
     Expression* error(Position at);
     IntegerExpression* integer(const Type* type, std::uint64_t value, Position at);     // cut to the type
-    FloatingExpression* floating(const Type* type, double value, Position at);
+    FloatingExpression* floating(const Type* type, const Real& value, Position at);
     Expression* text(std::string bytes, bool is_wide, Position at);                     // (the 0 is added)
     Expression* reference(Declaration* declaration, Position at);                       // a variable, function or enumerator
     bool only_measures() const { return only_measures_; }
@@ -33,6 +33,8 @@ public:
     enum class For : std::uint8_t { Assignment, Argument, Return, Initializer };
     Expression* convert(Expression* e, QualifiedType to, For why);
     Expression* cast(QualifiedType to, Expression* e, Position at);
+    // A number made another type without a written cast.
+    Expression* converted_number(const Type* to, Expression* e);
     // An argument no parameter is known for: char and short as int, float as double, a near pointer as the model has them.
     Expression* unprototyped(Expression* e);
 

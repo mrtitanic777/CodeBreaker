@@ -213,7 +213,7 @@ CB_TEST("front_parser.first_values", [] {
 
 CB_TEST("front_parser.functions", [] {
     CB_CHECK_EQ(body_of("int f(a, b) char a; float b; { return a; }"), "{ return (as 'int' (value a)); }");
-    CB_CHECK_EQ(body_of("void f(void) { g(1, 'a', 1.0f); }", Target::bits16()), "{ (call g 1 97 1'double'); }");
+    CB_CHECK_EQ(body_of("void f(void) { g(1, 'a', 1.0f); }", Target::bits16()), "{ (call g 1 97 (as 'double' 1'float')); }");
     CB_CHECK_EQ(body_of("int (f)(int a) { return a; }"), "{ return (value a); }");
     CB_CHECK_EQ(body_of("int (*f(int a))(void) { return 0; }"), "{ return 0'int (*)(void)'; }");
     CB_CHECK_EQ(Reading("int f(int a) { return a; } int f(int a) { return a; }").said(), "a.c(1) : error C2084: function 'f' already has a body");

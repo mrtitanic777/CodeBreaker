@@ -31,7 +31,7 @@ public:
             const auto* c = static_cast<const ConditionalExpression*>(e);
             const auto test = value(c->test);
             if (!test) return std::nullopt;
-            const bool holds = test->is_address() || (test->of == Of::Real ? test->real != 0 : test->number != 0);
+            const bool holds = test->is_address() || (test->of == Of::Real ? !test->real.is_zero() : test->number != 0);
             return value(holds ? c->then : c->otherwise);
         }
         case ExpressionKind::SegmentOffset: {
@@ -115,14 +115,14 @@ private:
             return to->is_floating() || size < (is_16 ? 2u : 4u) || (v->segment_only && size != 2) ? std::nullopt : v;
         }
         if (to->is_floating()) {
-            if (v->of == Of::Number) v->real = types_.is_unsigned(c.operand->type.type) ? static_cast<double>(static_cast<std::uint64_t>(v->number)) : static_cast<double>(v->number);
-            if (to->kind == TypeKind::Float) v->real = static_cast<float>(v->real);
+            if (v->of == Of::Number) v->real = real_of(static_cast<std::uint64_t>(v->number), types_.is_unsigned(c.operand->type.type));
             v->of = Of::Real;
             return v;
         }
         if (v->of == Of::Real) {
-            if (!(v->real > -9.3e18 && v->real < 1.8e19)) return std::nullopt;
-            v->number = v->real < 0 ? static_cast<std::int64_t>(v->real) : static_cast<std::int64_t>(static_cast<std::uint64_t>(v->real));
+            const auto whole = v->real.to_whole();
+            if (!whole) return std::nullopt;
+            v->number = static_cast<std::int64_t>(*whole);
             v->of = Of::Number;
         }
         if (c.cast == CastKind::ToBoolean) v->number = v->number != 0;
@@ -158,11 +158,15 @@ private:
             return size == 0 ? std::nullopt : std::optional(KnownValue{.of = Of::Number, .number = (left->number - right->number) / size});
         }
         if (left->of != Of::Real || right->of != Of::Real) return std::nullopt;     // (numbers were folded when they were read)
+        const Real::Digits digits = digits_of(types_.target());
         switch (b.op) {
-        case BinaryOperator::Add: left->real += right->real; return left;
-        case BinaryOperator::Subtract: left->real -= right->real; return left;
-        case BinaryOperator::Multiply: left->real *= right->real; return left;
-        case BinaryOperator::Divide: left->real /= right->real; return left;
+        case BinaryOperator::Add: left->real = Real::sum(left->real, right->real, digits); return left;
+        case BinaryOperator::Subtract: left->real = Real::sum(left->real, -right->real, digits); return left;
+        case BinaryOperator::Multiply: left->real = Real::product(left->real, right->real, digits); return left;
+        case BinaryOperator::Divide:
+            if (right->real.is_zero()) return std::nullopt;
+            left->real = Real::quotient(left->real, right->real, digits);
+            return left;
         default: return std::nullopt;
         }
     }

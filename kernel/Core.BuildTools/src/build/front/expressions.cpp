@@ -126,11 +126,11 @@ IntegerExpression* Expressions::integer(const Type* type, std::uint64_t value, P
     return e;
 }
 
-FloatingExpression* Expressions::floating(const Type* type, double value, Position at) {
+FloatingExpression* Expressions::floating(const Type* type, const Real& value, Position at) {
     auto* e = unit_.arena.make<FloatingExpression>();
     e->type = type;
     e->at = at;
-    e->value = type->kind == TypeKind::Float ? static_cast<double>(static_cast<float>(value)) : value;
+    e->value = value;
     return e;
 }
 
@@ -206,10 +206,17 @@ Expression* Expressions::promoted(Expression* e) {
     return to == e->type.type ? e : folded(cast_node(CastKind::Integer, to, e));
 }
 
+// Measured with 1.52c and 2.0: a constant of the type float is rounded to it when it is assigned or given away as a double. A written cast, an
+// operator and the first value of a static variable take it with all its digits, so the conversion stays in the tree for whoever makes code.
+Expression* Expressions::converted_number(const Type* to, Expression* e) {
+    if (as<FloatingExpression>(e) != nullptr && e->type->kind == TypeKind::Float && to->is_floating() && to->kind != TypeKind::Float) return cast_node(CastKind::Floating, to, e);
+    return cast(to, e, e->at);
+}
+
 Expression* Expressions::unprototyped(Expression* e) {
     e = promoted(e);
     if (is_error(e)) return e;
-    if (e->type->kind == TypeKind::Float) return folded(cast_node(CastKind::Floating, unit_.types.basic(TypeKind::Double), e));
+    if (e->type->kind == TypeKind::Float) return converted_number(unit_.types.basic(TypeKind::Double), e);
     // (measured with 1.52c: where data is far, a near pointer goes as a far one; one to a function or with a base goes as it is)
     if (unit_.target.is_16() && is_pointer(e) && !pointed_to(e)->is_function() && pointed_to(e).qualifiers.based == nullptr) {
         QualifiedType to = pointed_to(e);
@@ -336,7 +343,7 @@ Expression* Expressions::convert(Expression* e, QualifiedType to, For why, Misma
     const Type* const from = e->type.type;
     if (type->is_arithmetic() && from->is_arithmetic()) {
         Warnings(unit_).of_conversion(e, to, place);
-        return cast(type, e, e->at);
+        return converted_number(type, e);
     }
     if (type->is_pointer() && from->is_pointer()) {
         if (!is_null(e)) {
@@ -428,16 +435,18 @@ Expression* Expressions::folded(CastExpression* e) {
             return integer(e->type.type, i->value, e->at);
         case CastKind::ToBoolean: return integer(e->type.type, i->value != 0 ? 1 : 0, e->at);
         case CastKind::IntegerToFloating:
-            return floating(e->type.type, unit_.types.is_unsigned(i->type.type) ? static_cast<double>(i->value) : static_cast<double>(static_cast<std::int64_t>(i->value)), e->at);
+            return floating(e->type.type, real_of(i->value, unit_.types.is_unsigned(i->type.type)), e->at);
         default: return e;
         }
     }
     if (const auto* f = as<FloatingExpression>(e->operand)) {
-        if (e->cast == CastKind::Floating) return floating(e->type.type, f->value, e->at);
-        if (e->cast == CastKind::FloatingToInteger && f->value > -9.2e18 && f->value < 1.8e19) {
-            const std::uint64_t whole = f->value < 9.2e18 ? static_cast<std::uint64_t>(static_cast<std::int64_t>(f->value)) : static_cast<std::uint64_t>(f->value);
-            return integer(e->type.type, whole, e->at);
+        if (e->cast == CastKind::Floating) {
+            if (e->type->kind == TypeKind::Float && !f->value.is_infinite() && Real(static_cast<double>(f->value.to_float())).is_infinite())
+                unit_.diagnostics.warning(e->at, 4056, 2, "overflow in floating-point constant arithmetic");
+            return floating(e->type.type, f->value, e->at);
         }
+        if (e->cast == CastKind::FloatingToInteger)
+            if (const auto whole = f->value.to_whole()) return integer(e->type.type, *whole, e->at);
     }
     return e;
 }
@@ -562,7 +571,7 @@ Expression* Expressions::folded(UnaryExpression* e) {
     }
     if (const auto* f = as<FloatingExpression>(e->operand)) {
         if (e->op == UnaryOperator::Minus) return floating(e->type.type, -f->value, e->at);
-        if (e->op == UnaryOperator::Not) return integer(e->type.type, f->value == 0 ? 1 : 0, e->at);
+        if (e->op == UnaryOperator::Not) return integer(e->type.type, f->value.is_zero() ? 1 : 0, e->at);
     }
     return e;
 }
@@ -752,12 +761,17 @@ Expression* Expressions::folded(BinaryExpression* e) {
     }
     const auto *f = as<FloatingExpression>(e->left), *g = as<FloatingExpression>(e->right);
     if (f == nullptr || g == nullptr) return e;
-    const double a = f->value, b = g->value;
+    const Real &a = f->value, &b = g->value;
+    const Real::Digits digits = digits_of(unit_.target);
+    const auto made = [&](const Real& v) {
+        if (Real(v.to_double()).is_infinite() && unit_.types.size_of(type) <= 8) unit_.diagnostics.warning(e->at, 4056, 2, "overflow in floating-point constant arithmetic");
+        return floating(type, v, e->at);
+    };
     switch (e->op) {
-    case BinaryOperator::Multiply: return floating(type, a * b, e->at);
-    case BinaryOperator::Divide: return b == 0 ? static_cast<Expression*>(e) : floating(type, a / b, e->at);
-    case BinaryOperator::Add: return floating(type, a + b, e->at);
-    case BinaryOperator::Subtract: return floating(type, a - b, e->at);
+    case BinaryOperator::Multiply: return made(Real::product(a, b, digits));
+    case BinaryOperator::Divide: return b.is_zero() ? static_cast<Expression*>(e) : made(Real::quotient(a, b, digits));
+    case BinaryOperator::Add: return made(Real::sum(a, b, digits));
+    case BinaryOperator::Subtract: return made(Real::sum(a, -b, digits));
     case BinaryOperator::Less: return truth(a < b);
     case BinaryOperator::LessEqual: return truth(a <= b);
     case BinaryOperator::Greater: return truth(a > b);
@@ -807,7 +821,7 @@ Expression* Expressions::assign_with(BinaryOperator op, Expression* to, Expressi
     if (op <= BinaryOperator::Subtract) Warnings(unit_).of_conversion(value(from), to->type, std::string(text_of(op)) + "=");
     auto* e = unit_.arena.make<AssignExpression>();
     e->to = to;
-    e->value = b->right;
+    e->value = as<FloatingExpression>(y) != nullptr && y->type->kind == TypeKind::Float ? converted_number(b->right->type.type, value(from)) : b->right;
     e->has_operator = true;
     e->op = op;
     e->worked_out_as = b->type.type;
