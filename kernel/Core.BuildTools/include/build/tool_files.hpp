@@ -1,4 +1,4 @@
-// build/tool_files.hpp -- the files an in-process tool (the compilers of build/x86cc, the linker of build/x86link) is given in memory,
+// build/tool_files.hpp -- the files an in-process tool (the assembler, the linker) is given in memory,
 // and those it makes there: a compile whose source, header and object never reach the disk. A build of a few thousand functions is as
 // many sources and objects, each of them written, opened and looked through by the computer's virus scanner -- which cost more than
 // compiling them.

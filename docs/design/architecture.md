@@ -306,7 +306,7 @@ The commands `disassemble`, `assemble`, `compile`, `link` and `decompile` pick t
 An engine is built in when it runs inside `codebreaker.exe`, with no process of its own.
 
 - **x86asm** (NASM 3.02 with a MASM mode) replaced the NASM child process ([compiler tools](compiler-tools.md)).
-- **x86cc and x86link** replaced OpenWatcom's programs; `CB_WCC=exe` and `CB_WLINK=exe` start the real ones again. CodeBreaker's own linker has since taken x86link's place; `CB_WLINK=x86link` goes back to it.
+- **WinCompiler** compiles C and C++, in place of OpenWatcom's compilers. **x86link** replaced `wlink`; `CB_WLINK=exe` starts the real one again. CodeBreaker's own linker has since taken x86link's place; `CB_WLINK=x86link` goes back to it.
 - **The DOS executive** runs Microsoft C 6.0a, MASM, ML, Visual C++ 1.52 and DOS programs. A run it cannot finish fails with its
   reason.
 - **The disassembler** replaced `capstone.dll` ([the disassembler](disassembler.md)).

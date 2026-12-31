@@ -1,6 +1,5 @@
-/* CbBuild.h: Core.dll's Bd functions: the tools that make programs from source: the C compilers (WinCompiler, CodeBreaker's
-   own, for 16-bit and 32-bit x86 code; OpenWatcom's wcc and wcc386 are still there beside it), the linker and the assemblers
-   (CodeBreaker's own; x86asm is NASM's, with a MASM mode).
+/* CbBuild.h: Core.dll's Bd functions: the tools that make programs from source: the C compiler (WinCompiler, CodeBreaker's
+   own, for 16-bit and 32-bit x86 code), the linker and the assemblers (CodeBreaker's own; x86asm is NASM's, with a MASM mode).
 
    One call is one run of a tool, as its program would run given the same arguments, folder and variables: the same files
    written, the same messages, the same exit code. Any thread may call, and runs on different threads go on at the same time:
@@ -17,8 +16,7 @@ CB_EXTERN_C_BEGIN
 typedef struct CbBuildInfo {
     uint32_t size;         /* the caller sets sizeof(CbBuildInfo) */
     uint32_t isAvailable;  /* 0: this system's kernel has no compilers and no linker */
-    char compilers[72];    /* a hash of what the compilers are made of: an object is made again when it changes */
-    char ownCompiler[72];  /* the same of WinCompiler's own (CB_COMPILER_OWN_16 and _32) */
+    char ownCompiler[72];  /* a hash of what WinCompiler is made of: an object is made again when it changes */
     char ownLinker[72];    /* the same of CodeBreaker's own linker */
     char ownAssembler[72]; /* and of its assembler */
 } CbBuildInfo;
@@ -53,117 +51,24 @@ typedef struct CbToolRun {
     int32_t exitCode;       /* set when the call succeeds */
     CbToolTextRoutine text; /* gets each stream that is not empty, whole, once; when the call fails, why (CB_TOOL_ERRORS) */
     void* context;
-    /* The compilers and the linker: files given in memory, read in place of the disk's (a relative name is in `folder`; the bytes
-       stay good until the call returns), and, when `wrote` is not NULL, what gets the object a compile makes, which is then not
-       written to the disk. The assembler has these in CbAssembly and looks at neither. */
+    /* Files given in memory, read in place of the disk's (a relative name is in `folder`; the bytes stay good until the call
+       returns), and, when `wrote` is not NULL, what gets the object a tool makes, which is then not written to the disk.
+       Each tool says below which of the two it takes. The assembler has these in CbAssembly and looks at neither. */
     const CbToolFile* files;
     size_t fileCount;
     CbToolWriteRoutine wrote;
 } CbToolRun;
 
-/* A function's body given as calls instead of C text. The compiler asks the caller, function by function; a body is made of
-   steps, in the order the C text would have them. An expression's operands come before its operator, except where the
-   text has a word first (a cast, a call, `if`). A step takes and gives trees of the compiler's, good only until the body is
-   finished. */
-#define CB_COMPILER_I86 ((uint32_t)16)
-#define CB_COMPILER_I386 ((uint32_t)32)
 /* WinCompiler's own compiler, for 16-bit and for 32-bit code. It takes the switches of Microsoft's cl, finds <...> in the folders
-   of the variable INCLUDE, and writes to the disk alone. `files` are headers and sources it reads from memory: no `wrote`, no bodies. */
+   of the variable INCLUDE, and writes to the disk alone. `files` are headers and sources it reads from memory: no `wrote`. */
 #define CB_COMPILER_OWN_16 ((uint32_t)116)
 #define CB_COMPILER_OWN_32 ((uint32_t)132)
 
-/* `next`: what the text has after a statement: 0 another statement, 1 `else`, 2 the block's `}`, 3 a do's `while`. */
-enum {
-    CB_BODY_EXPRESSION_START = 1, /* a full expression begins */
-    CB_BODY_NAME,                 /* text; detail: 1 when `(` follows */
-    CB_BODY_INTEGER,              /* number; detail: 0 int, 1 unsigned, 2 long, 3 unsigned long, 4 long long, 5 unsigned long long */
-    CB_BODY_BINARY,               /* left, right; detail: + - * / % << >> & | ^ == != < <= > >= as 0 to 15 */
-    CB_BODY_UNARY,                /* left; detail: *x &x !x -x ~x +x ++x --x x++ x-- as 0 to 9 */
-    CB_BODY_ASSIGN,               /* left, right; detail: = += -= *= /= %= <<= >>= &= |= ^= as 0 to 10 */
-    CB_BODY_TYPE,                 /* text: a type as a cast writes it; gives a type (tree and modifiers) */
-    CB_BODY_BASE_TYPE,            /* text: a type's words; gives 0 when it can only be read as text */
-    CB_BODY_POINTER_TO,           /* left and modifiers: a type; gives a type */
-    CB_BODY_CAST,                 /* left and modifiers: the type; right: the value */
-    CB_BODY_MEMBER,               /* left; text: the field; detail: 1 for `->` */
-    CB_BODY_INDEX,                /* left[right] */
-    CB_BODY_COMMA,                /* left, right */
-    CB_BODY_LOGICAL_LEFT,         /* left; detail: 1 for &&, 0 for ||; gives a tree and its flags */
-    CB_BODY_LOGICAL,              /* left and flags: what CB_BODY_LOGICAL_LEFT gave; right */
-    CB_BODY_CALL_START,           /* left: what is called; detail: 1 when it has arguments */
-    CB_BODY_CALL_ARGUMENT,        /* left: every argument but the last */
-    CB_BODY_CALL_END,             /* left: the last argument; gives the call */
-    CB_BODY_STATEMENT,            /* a statement begins */
-    CB_BODY_LABEL,                /* text */
-    CB_BODY_EXPRESSION,           /* left; detail: next */
-    CB_BODY_EMPTY,                /* detail: next */
-    CB_BODY_RETURN_VALUE,         /* left; detail: next */
-    CB_BODY_RETURN_VOID,          /* detail: next */
-    CB_BODY_BREAK,                /* detail: next */
-    CB_BODY_CONTINUE,             /* detail: next */
-    CB_BODY_GOTO,                 /* text; detail: next */
-    CB_BODY_OPEN,                 /* `{` */
-    CB_BODY_CLOSE,                /* `}`; detail: next */
-    CB_BODY_IF,                   /* left: the condition */
-    CB_BODY_WHILE,                /* before its condition is made */
-    CB_BODY_WHILE_CONDITION,      /* left */
-    CB_BODY_DO,
-    CB_BODY_DO_WHILE,             /* left; detail: next */
-    CB_BODY_FOR,
-    CB_BODY_FOR_START,            /* left, or NULL */
-    CB_BODY_FOR_LOOP,             /* the first `;` */
-    CB_BODY_FOR_CONDITION,        /* left, or NULL */
-    CB_BODY_FOR_STEP,             /* left, or NULL */
-    CB_BODY_SWITCH,               /* left */
-    CB_BODY_CASE,                 /* number (signed) */
-    CB_BODY_DEFAULT,
-    CB_BODY_HAS_FAILED            /* gives 1 when a step was refused: the object is not to be used */
-};
-
-typedef struct CbBodyStep {
-    uint32_t operation; /* CB_BODY_* */
-    uint32_t detail;
-    void* left;
-    void* right;
-    uint32_t modifiers;
-    uint32_t flags;
-    uint64_t number;
-    const char* text;
-    size_t textSize;
-} CbBodyStep;
-
-typedef struct CbBodyTree {
-    void* tree;
-    uint32_t modifiers; /* of a type */
-    uint32_t flags;     /* of CB_BODY_LOGICAL_LEFT */
-} CbBodyTree;
-
-/* One token of a macro's text: its spelling, or, when `parameter` is not -1, the argument that goes there. */
-typedef void(CB_CALL* CbMacroTokenRoutine)(void* context, const char* text, size_t size, int32_t parameter);
-
-typedef struct CbBodyBuilder {
-    void* builder; /* the first argument of its functions */
-    uint32_t(CB_CALL* step)(void* builder, const CbBodyStep* step, CbBodyTree* tree);
-    /* The macro of that name, token by token; 0 when there is none a caller can expand. `parameterCount`: -1 when it takes no `()`. */
-    uint32_t(CB_CALL* macro)(void* builder, const char* name, size_t size, int32_t* parameterCount, CbMacroTokenRoutine token,
-                             void* context);
-    /* Why a step was refused (CB_TOOL_ERRORS). */
-    void(CB_CALL* why)(void* builder, CbToolTextRoutine text, void* context);
-} CbBodyBuilder;
-
-typedef struct CbBodySource {
-    uint32_t size; /* the caller sets sizeof(CbBodySource) */
-    uint32_t reserved;
-    void* context;
-    /* Does the caller give this function's body? 0: the text's is compiled. */
-    uint32_t(CB_CALL* gives)(void* context, const char* function, size_t size);
-    void(CB_CALL* build)(void* context, const char* function, size_t size, const CbBodyBuilder* builder);
-} CbBodySource;
-
 CB_API CbStatus CB_CALL BdQueryTools(CbBuildInfo* info);
-/* One compile. `compiler`: CB_COMPILER_*; `bodies`: NULL, or the bodies the caller gives. CB_STATUS_SUCCESS when the compiler
-   ran, whatever it made of the source: `exitCode` says that. */
-CB_API CbStatus CB_CALL BdCompileSource(uint32_t compiler, CbToolRun* run, const CbBodySource* bodies);
-/* One link. */
+/* One compile. `compiler`: CB_COMPILER_*. CB_STATUS_SUCCESS when the compiler ran, whatever it made of the source: `exitCode`
+   says that. */
+CB_API CbStatus CB_CALL BdCompileSource(uint32_t compiler, CbToolRun* run);
+/* One link. It takes `files`. */
 CB_API CbStatus CB_CALL BdLinkProgram(CbToolRun* run);
 
 /* WinCompiler's own LINK, LIB, IMPLIB and RC, called as makefiles call Microsoft's: their arguments and exit codes, for 16-bit and for 32-bit

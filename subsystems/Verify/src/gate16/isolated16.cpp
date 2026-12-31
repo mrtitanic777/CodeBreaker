@@ -1195,7 +1195,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         base_ours.callees = callees_of(s.ours);
         // (Windows 1.x's frame helper runs for real, on both sides: a function framed by it begins `call helper / db locals, arguments`, and
         // the helper calls the function's body -- answered as a call, the body never ran: USER's 35 functions framed by TEXT_NEARFRAME, 1:885C,
-        // "differed" from C that made its own frame; their C is now framed by the same helper, x86cc's -zfh.
+        // "differed" from C that made its own frame.
         // Microsoft C's stack probe is answered with the room it makes: as any other call it made none, and the function's pushes went over its locals)
         const auto run_helpers = [](w16::Callees& callees, const formats::ne::Module& m) {
             const std::vector<formats::ne::Segment> segs = m.segments();

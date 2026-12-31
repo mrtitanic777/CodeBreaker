@@ -162,18 +162,16 @@ Measured on 2026-12-24 with a kind of 5,000 pieces, two runs of each taking turn
 ## How the build tools work in the kernel
 
 `BdCompileSource` is one compile and `BdLinkProgram` one link: the arguments, the folder and the variables go in; the files are written, and the
-messages and the exit code come back. The code is OpenWatcom's, moved as it was (`kernel/Core.BuildTools`).
+messages and the exit code come back. The code is in `kernel/Core.BuildTools`.
 The assembler (`kernel/Core.Assembler`) works in memory: `BdAssembleSource` gets its files from the caller and hands back what it wrote.
 `BdRunOwnTool` is one run of WinCompiler's linker, librarian, import librarian or resource compiler, with the arguments of Microsoft's ([WinCompiler](../development/own-compiler.md)).
 
 - **Several at once.** Each compile has a state of its own and each link's belongs to its thread, so nothing waits. Before, one lock held all
   compiles and one all links.
 - **A crash ends one run.** The caller gets `CB_STATUS_UNHANDLED_EXCEPTION`; what the run held is left alone, and the next starts new.
-- **Bodies as calls.** A function's body can come from the caller as steps (`CbBodyStep`) instead of text, which is how L2 is compiled directly.
 
 | Recorded runs, replayed (the same objects, files and messages every time) | One at a time | Eight threads |
 |---|---|---|
-| 176 compiles | 3.3 s | 0.55 s |
 | 47 links | 1.9 s | 0.47 s |
 
 (December 24, 2026, on a computer busy with other work. The old code held a lock, so it always ran one at a time.)

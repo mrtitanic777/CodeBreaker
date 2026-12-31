@@ -618,7 +618,7 @@ std::optional<std::string> FunctionBuilder::header_key(const stdfs::path& outdir
 std::string FunctionBuilder::tool_inputs(const Compiler& cc, std::string_view options_variable) {
     const std::string variable(options_variable);
     const std::string include = own_front::takes(cc.exe) ? own_front::include_folders(cc.env) : get_or(cc.env, "INCLUDE");
-    const std::string options = get_or(cc.env, variable.c_str());
+    const std::string options = variable.empty() ? std::string() : get_or(cc.env, variable.c_str());
     const std::string memo_key = fs::to_text(cc.exe) + '\x01' + include + '\x01' + options + '\x01' + variable;
     std::lock_guard lock(impl_->tool_mutex);   // (held while it is worked out: the hashing runs once, and not in two threads at a time)
     if (const auto it = impl_->tool_inputs.find(memo_key); it != impl_->tool_inputs.end()) return it->second;
@@ -631,8 +631,7 @@ std::string FunctionBuilder::tool_inputs(const Compiler& cc, std::string_view op
             h.update(as_bytes("(unreadable)"));
         }
     };
-    // (where process::run gives wcc / wcc386 to a compiler built into this program, what that is made of: an edit to it makes every
-    // object again, as a new wcc.exe would)
+    // (the compiler built into this program: what it is made of, so that an edit to it makes every object again)
     if (!own_front::takes(cc.exe)) {
         h.update(as_bytes("exe"));
         add_file(cc.exe);
@@ -668,7 +667,7 @@ CompileOutcome FunctionBuilder::compile_kept(const Compiler& cc, std::span<const
     BuildCache* cache = impl_->options.cache;
     std::optional<std::string> key;
     if (cache && header && !header->empty())
-        key = KeyBuilder().add("own-object").add(tool_inputs(cc, "WCC")).add(cflags).add(*header).add(stem).add(text).finish();
+        key = KeyBuilder().add("own-object").add(tool_inputs(cc)).add(cflags).add(*header).add(stem).add(text).finish();
     const stdfs::path object = outdir / (std::string(stem) + ".obj");
     if (key) {
         if (const auto had = cache->get("objects", *key)) {
@@ -784,7 +783,7 @@ std::vector<std::string> FunctionBuilder::never_set_kept(const Compiler& cc, std
     flags.push_back("-zs");
     std::optional<std::string> key;
     if (cache && header && !header->empty())
-        key = KeyBuilder().add("own-never-set").add(tool_inputs(cc, "WCC")).add(std::span<const std::string>(flags)).add(*header).add(text).finish();
+        key = KeyBuilder().add("own-never-set").add(tool_inputs(cc)).add(std::span<const std::string>(flags)).add(*header).add(text).finish();
     if (key) {
         if (const auto had = cache->get("never_set", *key)) {   // (the names come out of its warnings: the stem is not in them)
             std::vector<std::string> names;

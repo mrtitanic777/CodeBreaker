@@ -292,7 +292,6 @@
 {"CB_CORES", F, S, "Keep the busy threads on a processor core each (off by default; no faster in MS.PAC-MAN)", "runtime"},
 {"CB_BUILD_FILES", F, R, "Write every source and object a build makes to its folder (they are kept in memory otherwise), and leave the program's temporary files there when it ends"},
 {"CB_WASM", T, R, "Set to exe: run the real wasm.exe instead of the assembler inside CodeBreaker"},
-{"CB_WCC", T, R, "Set to exe: run the real wcc.exe / wcc386.exe instead of CodeBreaker's own compiler"},
 {"CB_WLINK", T, R, "Set to x86link: link with Open Watcom's linker in this program instead of CodeBreaker's own; to exe: run the real wlink.exe"},
 {"CB_DRIVER_KIT", P, X, "Driver build test: the Windows 95 DDK include folder (opt-in)", "tests"},
 {"CB_X86ASM_CORPUS", P, X, "x86 assembler corpus test: the folder of programs", "tests"},

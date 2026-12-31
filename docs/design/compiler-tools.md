@@ -2,7 +2,7 @@
 
 # Compiler tools
 
-CodeBreaker makes programs without any other compiler installed: two assemblers, two C compilers and a linker are inside its kernel, `Core.dll`.
+CodeBreaker makes programs without any other compiler installed: two assemblers, a C and C++ compiler and two linkers are inside its kernel, `Core.dll`.
 This page says what each one is, where its source came from, how it is checked, and what it cannot do.
 
 ## At a glance
@@ -13,16 +13,14 @@ This page says what each one is, where its source came from, how it is checked, 
 | CodeBreaker's linker | Link MZ, COM, NE, PE and LE | 20 of 20 module builds for Windows 95 are x86link's byte for byte, time stamps and the stub's text apart; with Microsoft's switches the files are those of LINK 5.60 and 2.50 | No program it linked was run in Windows 95 yet |
 | x86link | Link in place of CodeBreaker's linker, with `CB_WLINK=x86link` (OpenWatcom's `wlink`) | 47 captured links and 1,930 directive cases match `wlink.exe` | Its Linux build is compared with Windows by hand ([Linux](../guides/linux.md)) |
 | masm | Assemble files in the language of Microsoft's MASM 6 (`codebreaker ml`) | The same objects as `wasm.exe` for 5,535 files that builds wrote; the same code as ML 6.13 for the driver sources it takes | It does not link |
-| x86cc | Compile C, 16- and 32-bit (OpenWatcom's `wcc`, `wcc386`) | 176 captured compiles match the real compilers | Still OpenWatcom's code, not CodeBreaker modules |
 | WinCompiler | Compile C and C++ of the 1990s as Visual C++ 1.52c and 2.0 do; `cl`, `link`, `lib`, `implib` and `rc` command lines | Compared with what those compilers made ([its page](../development/own-compiler.md)) | It is the only one that module builds use for C |
-| Compile from L2 | Give x86cc a function held as L2 | Same objects as the C text path, 0 different | Not used by default, and not faster |
 
 **Jump to:** [The engines](#the-engines) · [x86asm](#x86asm-the-assembler) · [CodeBreaker's linker](#codebreakers-linker) · [x86link](#x86link-openwatcoms-linker) ·
-[masm](#masm-the-assembler-for-files) · [x86cc](#x86cc-the-c-compilers) · [WinCompiler](#wincompiler) · [Limits](#limits)
+[masm](#masm-the-assembler-for-files) · [WinCompiler](#wincompiler) · [Limits](#limits)
 
 ## The engines
 
-x86asm, x86link and x86cc each copy a tool whose behaviour was the standard for CodeBreaker's output. Builds are compared byte for byte with the original
+x86asm and x86link each copy a tool whose behaviour was the standard for CodeBreaker's output. Builds are compared byte for byte with the original
 programs they rebuild, so "a valid program" is not enough: the engine has to make every choice the old tool made.
 
 | Engine | Where its source came from | Licence of that source |
@@ -30,18 +28,15 @@ programs they rebuild, so "a valid program" is not enough: the engine has to mak
 | x86asm | A C++ port of NASM 3.02's files, one module per NASM file, plus CodeBreaker's MASM-compatible mode | NASM's, BSD-2-Clause (`kernel/Core.Assembler/src/x86asm/LICENSE.txt`) |
 | x86link | OpenWatcom's own `wlink` source and the support libraries it uses, then made typed C++ | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86link/LICENSE.txt`) |
 | masm | CodeBreaker's own; the bytes of the instructions come from x86asm's encoder | CodeBreaker's |
-| x86cc | OpenWatcom's own `wcc` and `wcc386` source, built as libraries | Sybase Open Watcom Public License 1.0 (`kernel/Core.BuildTools/src/build/x86cc/LICENSE.txt`) |
 
-The complete source of the two OpenWatcom engines, with CodeBreaker's changes, is in their folders above; each has an
-`OPEN_WATCOM.md` notice. They came from CodeBreaker's fork of OpenWatcom v2
+The complete source of x86link, with CodeBreaker's changes, is in its folder above, with an
+`OPEN_WATCOM.md` notice. It came from CodeBreaker's fork of OpenWatcom v2
 (<https://github.com/mrtitanic777/open-watcom-v2>, branch `codebreaker`, itself from
-<https://github.com/open-watcom/open-watcom-v2>). Every change is in the Git history of those folders and of the fork.
+<https://github.com/open-watcom/open-watcom-v2>). Every change is in the Git history of that folder and of the fork.
 
 All run inside the program, with no process of their own, and a run's state is one object. x86asm runs wholly in memory and
-several runs can go at once. x86cc and x86link work in a folder given to each run, and several of their runs can go at once too,
-each on its own thread. Both also take files in memory: a 32-bit build, and the build each check makes, gives them its sources and
-objects that way, because a virus scanner spent more time on those thousands of small files than the compiler did. `CB_BUILD_FILES=1` writes them
-to the build's folder, to look at.
+several runs can go at once. WinCompiler and the linkers work in a folder given to each run, and several of their runs can go at once too,
+each on its own thread. The compiler takes headers and sources from memory, x86link objects.
 
 What a build or a check writes goes to a folder of the program's own, `<temp>/codebreaker/bodyverify` (`-2`, `-3` ... beside other running ones). It is
 deleted when the program ends; what a killed program left goes when the next one starts, beside its work. With `CB_BUILD_FILES=1` the folder stays, and no
@@ -61,8 +56,8 @@ Our C library's headers and those of Windows come with it, so nothing else has t
 
 `codebreaker cl`, `link`, `lib`, `implib`, `ml`, `rc` and `nmake` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
-Any other caller that names `wlink`, `wcc` or `wcc386` is answered in-process. `CB_WLINK=exe` and `CB_WCC=exe` start the real
-programs instead, and `CB_WLINK=x86link` links everything with x86link.
+Any other caller that names `wlink` is answered in-process. `CB_WLINK=exe` starts the real
+program instead, and `CB_WLINK=x86link` links everything with x86link.
 
 ## x86asm: the assembler
 
@@ -245,43 +240,8 @@ be longer, as with wasm: the records behind the first 64 KB have places of 32 bi
 **What it does not do.** It refuses, with A1013: instruction times and a listing of the first pass (`/Sc` and `/Sf` with `/Fl`), and
 linking (leave `/c` out, and ML would link). `/Zd` gives line numbers, and `/Zi` CodeView 4 records as well: variables, labels, procedures with their parameters and `LOCAL` variables, and the types these have. With `/coff`, code in 16-bit segments gets line numbers but no such records. Where ML makes a wrong instruction (`mov eax, [esi+b-a]` with two labels takes another register), it makes the right one.
 
-C++ code calls `build::tools::assemble`, other programs `BdRunOwnTool` with `CB_ASSEMBLER_X86` (`CbBuild.h`); sources and objects may be in memory. The compilers
-have assemblers of their own for `_asm`.
-
-## x86cc: the C compilers
-
-`kernel/Core.BuildTools/src/build/x86cc`: `wcc386` (32-bit flat) and `wcc` (16-bit segmented), built as the libraries `cb_wcc_386` and
-`cb_wcc_i86`. Every global is renamed per target (`cbnames.h`, written at configure time from `generated/common/cbnames.txt`), so both
-compilers and the linker live in one program. A compile behaves as the program does for the same arguments in the same folder: same
-object and messages, exit 0 or 1. `x86cc::compile(target, args, folder)` is the entry; `x86cc::install()` makes `process::run` answer
-`wcc` and `wcc386` in-process.
-
-A compile has four parts with their own run state (front end, code generator, inline assembler, runtime support) and three
-representations between scanner and object:
-
-1. **The front end's tree.** The parser builds no syntax tree: it calls semantic actions as it reads (`AddOp`, `BinOp`, `CnvOp`, ...),
-   and each statement becomes a typed expression tree on the function's list. Arithmetic conversions, implicit casts and constant
-   folding happen here, as do the symbol weights the register allocator reads (a use in a loop counts 16 times more).
-2. **The cg interface.** `front/output/cgen.cpp` walks those lists and calls the generator through OpenWatcom's middle (`CGProcDecl`,
-   `CGBinary`, `CGCall`, ...), which C, C++ and FORTRAN front ends share. The generator asks back through callbacks (`FEName`,
-   `FEAuxInfo` for conventions and pragmas).
-3. **The generator's instructions:** blocks, common subexpressions, propagation, loop optimizations (`-ol`), register allocation,
-   scheduling (`-or`), peephole, then the x86 encoder writes OMF.
-
-**Proof.** `test-inputs/x86cc/gate`: 176 captured compiles replayed and compared on object, messages and exit code
-(`x86cc.replay.every_captured_compile_is_the_same_in_process`; 176 of 176 on 2026-11-28). An options corpus
-(`test-inputs/x86cc/options`, 2,967 compiles) was 2,741 the same that date; the other 226 differ only by their scratch path.
-
-### `__near32`: 32-bit pointers in 16-bit code
-
-CodeBreaker's own addition to the 16-bit compiler. `T __near32 *p` is a 4-byte pointer: a 32-bit offset in DS. Windows 95's USER was
-compiled with such pointers (its window structures sit past 64 KB of its data segment), and OpenWatcom had no word for them.
-
-- A read or write of 1, 2 or 4 bytes is a burst of inline code (`front/pragma/pdefni86.h`: `.read32_2`, `.write32_4`, ...); the
-  address is a 32-bit number in register pairs, and only the high half of EDX is used beyond the 16-bit registers.
-- Indexes and differences are 32-bit. Converting to another pointer kind gives the offset's low half (in DS), from one its offset.
-- A structure, bit field, floating number or 8-byte value through one is error E1081: no burst carries it.
-- Tests: `build.near32`. Code without the keyword compiles as before.
+C++ code calls `build::tools::assemble`, other programs `BdRunOwnTool` with `CB_ASSEMBLER_X86` (`CbBuild.h`); sources and objects may be in memory. The compiler
+has its own reader for `_asm`.
 
 ## WinCompiler
 
@@ -294,6 +254,16 @@ Microsoft's. [Its page](../development/own-compiler.md) lists the switches and w
 | Command lines, C and C++, object files | `front`, `front/cplusplus` |
 | 16-bit code | `codegen16` |
 | 32-bit code | `codegen32` |
+
+### `__near32`: 32-bit pointers in 16-bit code
+
+`T __near32 *p` is a 4-byte pointer in 16-bit code: a 32-bit offset in DS. Windows 95's USER was compiled with such pointers (its window
+structures sit past 64 KB of its data segment), and Microsoft's 16-bit C has no word for them.
+
+- A read or write of 1, 2 or 4 bytes is a few instructions in place (`front/lower.cpp`), for an 80386 (`/G3` or later).
+- Indexes and differences are 32-bit.
+- A structure, floating number or 8-byte value through one is refused.
+- Tests: `front_compile`. Code without the keyword compiles as before.
 
 ## The Swift compiler
 
@@ -315,12 +285,7 @@ Memory is counted as Swift counts it. `CB_SWIFT_LEAKS=1` makes a program say wha
 
 ## Limits
 
-- x86link and x86cc run on Windows and Linux; off Windows, `build/host/Posix` gives them what they call of Windows' C library. Whether x86asm
+- x86link runs on Windows and Linux; off Windows, `build/host/Posix` gives it what it calls of Windows' C library. Whether x86asm
   makes the same files on another system is not recorded.
 - x86asm's captured cases are local files outside the repository and cannot be captured again.
 - x86asm assembles the pieces of a Win16 build (`own_assembler`, above) and masm those of the DOS, driver and 32-bit builds.
-- The L2 compile declines what it cannot lower (macros it does not read: `?:`, `sizeof`, `#`, strings) and uses the text path. Line
-  numbers (`-d1` and up) are not lowered.
-- Open in the L2 compile: `sub_7_01E0` and `sub_11_00D8` of lzexpand (the module's passes), the build's own text passes on the tree
-  (calls by address named, function-pointer stores, the unspecified AX result, 32-bit relocations), and making the commonest handed
-  texts real tree nodes.

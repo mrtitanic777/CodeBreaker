@@ -86,7 +86,7 @@ struct ProcessResult {
 };
 
 // A program this process runs itself instead of starting it: the hook answers for a spec it takes, and nullopt starts the
-// program as ever. Hooks are added at startup (build/x86link runs wlink in-process, build/x86cc wcc and wcc386); run() asks
+// program as ever. Hooks are added at startup (period_link runs wlink in-process); run() asks
 // them first, in the order added, so every caller of a tool one takes gets the in-process one without a change of its own.
 using InProcess = std::function<std::optional<ProcessResult>(const ProcessSpec&)>;
 void add_in_process(InProcess hook);

@@ -1,12 +1,12 @@
-// build/host/Posix/host_library.hpp -- what OpenWatcom's compilers and linker use of Windows' C library and Linux's does not have.
+// build/host/Posix/host_library.hpp -- what OpenWatcom's linker uses of Windows' C library and Linux's does not have.
 //
-// The two (build/x86cc, build/x86link) are built as OpenWatcom builds them for a Windows host, on every system, so that the same input gives
+// It (build/x86link) is built as OpenWatcom builds it for a Windows host, on every system, so that the same input gives
 // the same bytes: names are joined with '\', lists with ';', an object file ends in ".obj" and a text file's lines in CR LF. This header is
-// forced into every file of theirs off Windows (comp_cfg/h/cbcxx.h, link/cbcxx.h). It gives the names they call; what a file name means to
+// forced into every file of it off Windows (link/cbcxx.h). It gives the names it calls; what a file name means to
 // the system is settled at one place, tool_folder::resolve (core/dos_name.hpp).
 #pragma once
 
-// Every standard header the two use, before `long` is given its Windows size below.
+// Every standard header it uses, before `long` is given its Windows size below.
 #include <algorithm>
 #include <array>
 #include <atomic>

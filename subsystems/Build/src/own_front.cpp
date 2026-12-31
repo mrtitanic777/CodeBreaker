@@ -44,7 +44,7 @@ ToolOutcome compile_as_cl(Processor target, const std::vector<std::string>& argu
     if (!tool_calls::calls().available) throw Error("the own compiler is the kernel's (Core.dll), and this program has none with it");
     try {
         return tool_calls::run("the own compiler", arguments, folder, environment, [&](CbToolRun& given) {
-            return tool_calls::calls().compile(target == Processor::i86 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given, nullptr);
+            return tool_calls::calls().compile(target == Processor::i86 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given);
         });
     } catch (const Error& e) {
         ToolOutcome broken;

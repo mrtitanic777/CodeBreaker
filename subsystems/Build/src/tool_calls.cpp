@@ -29,7 +29,6 @@ const Calls& calls() {
         info.size = sizeof info;
         if (CB_SUCCEEDED(c.query(&info)) && info.isAvailable != 0) {
             c.available = true;
-            c.compilers = info.compilers;
             c.own_compiler = info.ownCompiler;
             c.own_linker = info.ownLinker;
             c.own_assembler = info.ownAssembler;

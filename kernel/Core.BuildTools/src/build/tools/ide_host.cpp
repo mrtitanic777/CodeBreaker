@@ -1,7 +1,6 @@
 // build/tools/ide_host.cpp -- see ide_host.hpp.
 #include "build/tools/ide_host.hpp"
 
-#include <cstring>
 #include <optional>
 #include <utility>
 
@@ -67,22 +66,10 @@ IDEBool IDEAPI get_info(IDECBHdl hdl, IDEInfoType type, IDEGetInfoWParam extra, 
     return false;
 }
 
-// Zeroes the stack below the caller: the frames of the compiler that follow start on zeros, as a new process's do.
-#if defined(_MSC_VER)
-__declspec(noinline)
-#else
-__attribute__((noinline))
-#endif
-void clear_stack() {
-    volatile char pad[256 * 1024];
-    for (std::size_t i = 0; i < sizeof(pad); i += 64) std::memset(const_cast<char*>(pad) + i, 0, 64);
-}
-
 }  // namespace
 
 Run run(const Tool& tool, const std::string& command, const stdfs::path& folder,
-        const std::map<std::string, std::string>& environment, const std::function<void()>& before_run,
-        const std::function<void()>& after_run) {
+        const std::map<std::string, std::string>& environment) {
     Host host;
     host.environment = environment;
     host.tool = &tool;
@@ -94,19 +81,10 @@ Run run(const Tool& tool, const std::string& command, const stdfs::path& folder,
     callbacks.GetInfo = &get_info;
     callbacks.ProgressMessage = &progress_message;
 
-    if (tool.fresh_stack) clear_stack();   // (what a compile reads from a frame it never wrote is zero, as on a new process's stack)
-
     // (the tool opens its files relative to the folder of this run: its file layer resolves every name against it, the
     // process's working folder stays as it was, for the other threads)
     const tool_folder::Scope in(tool_folder::folder_text(folder, tool.name));
-    IDEDllHdl dll = nullptr;   // (a run kept from a compile that ended, if there is one)
-    if (tool.free_run != nullptr) {
-        const std::lock_guard guard(tool.spares_mutex);
-        if (!tool.spares.empty()) {
-            dll = tool.spares.back();
-            tool.spares.pop_back();
-        }
-    }
+    IDEDllHdl dll = nullptr;
     // (the tool's state, every variable that was a global or a static of it, is made new by IDEInitDLL: the handle it returns
     // names it, and IDEFiniDLL frees it)
     if (tool.init(&host, &callbacks, &dll)) throw Error(std::string(tool.name) + ": the " + tool.noun + " would not start");
@@ -119,17 +97,7 @@ Run run(const Tool& tool, const std::string& command, const stdfs::path& folder,
         }
         void end() {
             const IDEDllHdl ended = std::exchange(hdl, nullptr);
-            if (ended == nullptr) return;
-            tool.fini(ended);
-            if (tool.free_run == nullptr) return;
-            {   // (IDEFiniDLL gave the run back new: it is a later compile's)
-                const std::lock_guard guard(tool.spares_mutex);
-                if (tool.spares.size() < Tool::kMaxSpares) {
-                    tool.spares.push_back(ended);
-                    return;
-                }
-            }
-            tool.free_run(ended);
+            if (ended != nullptr) tool.fini(ended);
         }
     } fini{tool, dll};
     IDEInitInfo info{};
@@ -139,14 +107,6 @@ Run run(const Tool& tool, const std::string& command, const stdfs::path& folder,
     info.console_output = 0;
     if (tool.pass_info(dll, &info)) throw Error(std::string(tool.name) + ": the " + tool.noun + " refused its settings");
     IDEBool fatal = 0;
-    struct Given {   // what the caller hands over, for this run only
-        const std::function<void()>& after;
-        bool given;
-        ~Given() {
-            if (given && after) after();
-        }
-    } given{after_run, static_cast<bool>(before_run)};
-    if (before_run) before_run();
     fini.running = true;
     const int runcode = tool.run(dll, command.c_str(), &fatal);
     fini.running = false;

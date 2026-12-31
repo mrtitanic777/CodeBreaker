@@ -1,6 +1,6 @@
 // build/tools/x86link_run.cpp -- see x86link_run.hpp. The host side of wlink's IDE interface (support/watcom/h/idedll.h), as
 // wlink.exe's own driver is (support/watcom/c/idedrv.c with maindrv.c): init, pass the init info, run once with the command
-// line, fini; messages through the same callbacks, formatted by the same IdeMsgFormat. The host is ide_host.cpp (the compilers' too).
+// line, fini; messages through the same callbacks, formatted by the same IdeMsgFormat. The host is ide_host.cpp.
 #include <optional>
 #include <system_error>
 

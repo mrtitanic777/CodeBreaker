@@ -1,4 +1,4 @@
-// build/tool_folder.hpp -- the folder an in-process tool (the compilers of build/x86cc, the linker of build/x86link) opens its
+// build/tool_folder.hpp -- the folder an in-process tool (the linker of build/x86link) opens its
 // files in.
 //
 // The tools were programs: every relative name they were given meant "in the folder I was started in". Run inside this process

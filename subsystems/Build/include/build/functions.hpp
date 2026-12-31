@@ -345,14 +345,14 @@ public:
 
     // ---- compiling one function ----
     // What a compiler reads besides its command line and the source, by content: what it is made of, the headers it
-    // may include (every file of the INCLUDE folders) and the environment variable of options it reads too (WCC, WASM). A cache key; worked out once per compiler.
-    std::string tool_inputs(const Compiler& cc, std::string_view options_variable);
+    // may include (every file of the INCLUDE folders) and, for a program of its own, the environment variable of options it reads too (CL). A cache key; worked out once per compiler.
+    std::string tool_inputs(const Compiler& cc, std::string_view options_variable = {});
     // Compile one function: <outdir>/<stem>.obj, or the compiler's first error ("" on success). What the engine served
     // answers first; then what the cache has; then the compiler runs (and what it makes is kept).
     std::string compile(const Compiler& cc, std::span<const std::string> cflags, const std::filesystem::path& outdir,
                         std::string_view stem, std::string_view text);
     // run_compile, kept in the cache (kind "objects"). `cflags` are already adjusted. The key is every input of the
-    // object: the compiler, its INCLUDE headers and its WCC variable (tool_inputs), the options, the header m.h the
+    // object: the compiler, its INCLUDE headers (tool_inputs), the options, the header m.h the
     // function includes (`header_key`), the function's text, and the stem (the object names its source file, stem.c,
     // and an error names it too). Without a header key nothing is kept.
     CompileOutcome compile_kept(const Compiler& cc, std::span<const std::string> cflags, const std::filesystem::path& outdir,

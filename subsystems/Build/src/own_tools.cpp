@@ -134,7 +134,7 @@ ToolOutcome run_once(Tool tool, Processor target, const std::vector<std::string>
         case Tool::ResourceCompiler: return calls.run_own_tool(is_16 ? CB_RESOURCE_COMPILER_OWN_16 : CB_RESOURCE_COMPILER_OWN_32, &given);
         case Tool::Compiler: break;
         }
-        return calls.compile(is_16 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given, nullptr);
+        return calls.compile(is_16 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given);
     }, files);
 }
 
