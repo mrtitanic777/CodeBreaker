@@ -93,6 +93,8 @@ size_t _LIB_CALL wcstombs(char *to, const wchar_t *text, size_t count);
 void _LIB_CALL _splitpath(const char *path, char *drive, char *folder, char *name, char *extension);
 void _LIB_CALL _makepath(char *path, const char *drive, const char *folder, const char *name, const char *extension);
 char *_LIB_CALL _fullpath(char *to, const char *path, size_t size);
+/* The path of a file in this folder, or else in the first of those that the variable lists (PATH) where it is; "": in none. */
+void _LIB_CALL _searchenv(const char *name, const char *variable, char *path);
 
 /* ---- the program */
 

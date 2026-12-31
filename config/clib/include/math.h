@@ -86,6 +86,20 @@ long double __cdecl modfl(long double x, long double *whole);
 #define modfl(x, whole) ((long double)modf((double)(x), (double *)(whole)))
 #endif
 
+/* The root of x * x + y * y; the same for a number with an imaginary part. */
+struct _complex {
+    double x, y;
+};
+double _LIB_CALL _hypot(double x, double y);
+double _LIB_CALL _cabs(struct _complex number);
+#ifdef _LIB_16
+struct _complexl {
+    long double x, y;
+};
+long double __cdecl _hypotl(long double x, long double y);
+long double __cdecl _cabsl(struct _complexl number);
+#endif
+
 /* What went wrong in one of these functions. A program may have a function _matherr of its own: it is told, may change the result
    that the function gives, and errno is set only if it returns 0. */
 struct _exception {
@@ -118,6 +132,14 @@ int __cdecl _matherrl(struct _exceptionl *what);
 #define UNDERFLOW _UNDERFLOW
 #define TLOSS _TLOSS
 #define PLOSS _PLOSS
+#define complex _complex
+double _LIB_CALL hypot(double x, double y);
+double _LIB_CALL cabs(struct _complex number);
+#ifdef _LIB_16
+#define complexl _complexl
+long double __cdecl hypotl(long double x, long double y);
+long double __cdecl cabsl(struct _complexl number);
+#endif
 #endif
 
 int _LIB_CALL abs(int number);
