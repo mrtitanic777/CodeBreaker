@@ -14,15 +14,15 @@ typedef struct {
 API void SYSTEM GetStartupInfoA(STARTUPINFO *info);
 API HANDLE SYSTEM GetModuleHandleA(const char *name);
 
-int __stdcall WinMain(HANDLE program, HANDLE before, char *line, int show);
+int __stdcall NAMED(WinMain, wWinMain)(HANDLE program, HANDLE before, character *line, int show);
 
-void __cdecl WinMainCRTStartup(void) {
+void __cdecl NAMED(WinMainCRTStartup, wWinMainCRTStartup)(void) {
     STARTUPINFO info;
-    char *line;
-    _lib_begin();
-    line = _win32_command_line();
-    while (*line != 0 && (unsigned char)*line <= ' ') ++line;
+    character *line;
+    LIB(begin)();
+    line = NAMED(_win32_command_line, _win32_wide_command_line)();
+    while (*line != 0 && CODE(*line) <= ' ') ++line;
     info.dwFlags = 0;
     GetStartupInfoA(&info);
-    exit(WinMain(GetModuleHandleA(0), 0, line, info.dwFlags & 1 ? info.wShowWindow : 10));      /* (as the system thinks best) */
+    exit(NAMED(WinMain, wWinMain)(GetModuleHandleA(0), 0, line, info.dwFlags & 1 ? info.wShowWindow : 10));      /* (as the system thinks best) */
 }

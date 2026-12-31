@@ -5,25 +5,25 @@
 #include "win32.h"
 #include "child.h"
 
-const char *__cdecl _sys_program_type(int i) {
-    static const char *const types[] = {".com", ".exe", ".bat", ".cmd", 0};
+const character *__cdecl SYS(program_type)(int i) {
+    static const character *const types[] = {TEXT(".com"), TEXT(".exe"), TEXT(".bat"), TEXT(".cmd"), 0};
     return types[i];
 }
 
 /* (a folder's name before it, with \, does not matter) */
-int __cdecl _sys_is_searched(const char *name) { return strpbrk(name, "/:") == 0; }
+int __cdecl SYS(is_searched)(const character *name) { return STR(pbrk)(name, TEXT("/:")) == 0; }
 
 /* All the texts one behind the other in a block, each with `end` behind it, and a 0 behind the last. Null: there is no memory. */
-static char *joined(const char *const *texts, char end) {
-    const char *const *text;
+static character *joined(const character *const *texts, character end) {
+    const character *const *text;
     size_t size = 2;
-    char *all, *to;
-    for (text = texts; *text != 0; ++text) size += strlen(*text) + 1;
-    all = to = _sys_allocate(size, 1);
+    character *all, *to;
+    for (text = texts; *text != 0; ++text) size += STR(len)(*text) + 1;
+    all = to = _sys_allocate(size * sizeof(character), 1);
     if (all == 0) return 0;
     for (text = texts; *text != 0; ++text) {
-        const size_t length = strlen(*text);
-        memcpy(to, *text, length);
+        const size_t length = STR(len)(*text);
+        memcpy(to, *text, length * sizeof(character));
         to[length] = end;
         to += length + 1;
     }
@@ -31,15 +31,15 @@ static char *joined(const char *const *texts, char end) {
     return all;
 }
 
-int __cdecl _sys_start(const char *path, const char *const *words, const char *const *variables, int how, int *result) {
+int __cdecl SYS(start)(const character *path, const character *const *words, const character *const *variables, int how, int *result) {
     PROCESS_INFORMATION made;
-    char *line, *environment = 0;
+    character *line, *environment = 0;
     int error;
     if (how < SYS_WAITS || how > SYS_DETACHED) return 87;
     line = joined(words, ' ');
     if (variables != 0) environment = joined(variables, 0);
     if (line == 0 || (variables != 0 && environment == 0)) error = 8;
-    else error = _win32_child(path, line, environment, how == SYS_DETACHED ? 8 : 0, &made);     /* DETACHED_PROCESS */
+    else error = NAMED(_win32_child, _win32_wide_child)(path, line, environment, how == SYS_DETACHED ? 8 : 0, &made);     /* DETACHED_PROCESS */
     if (line != 0) _sys_release(line);
     if (environment != 0) _sys_release(environment);
     if (error != 0) return error;
@@ -53,6 +53,7 @@ int __cdecl _sys_start(const char *path, const char *const *words, const char *c
     return error;
 }
 
+#ifndef WIDE_TEXT
 int __cdecl _cwait(int *code, int program, int action) {
     int result, error;
     (void)action;
@@ -65,3 +66,4 @@ int __cdecl _cwait(int *code, int program, int action) {
     if (code != 0) *code = result;
     return program;
 }
+#endif

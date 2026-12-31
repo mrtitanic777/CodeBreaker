@@ -131,6 +131,23 @@ CB_TEST("c_library.the_headers", [] {
     }
 });
 
+// A program may include any one of them and no other.
+CB_TEST("c_library.each_header_stands_alone", [] {
+    if (!own_tools::available()) return;
+    const std::filesystem::path dir = folder_with("headers", "headers.c"), include = dir / "include";
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(include)) {
+        const std::string name = fs::to_text(entry.path().lexically_relative(include));
+        if (!entry.is_regular_file() || name.starts_with('_') || name == "bios.h") continue;     // (that one is for 16 bits alone)
+        std::string slashed = name;
+        std::ranges::replace(slashed, '\\', '/');
+        fs::write_text(dir / "alone.c", "#include <" + slashed + ">\n");
+        for (const char* language : {"/TC", "/TP"}) {
+            const build::ToolOutcome done = own_tools::run(own_tools::Tool::Compiler, build::Processor::i386, {"/nologo", "/c", "/W3", "/WX", language, "alone.c"}, dir, {{"INCLUDE", fs::to_text(include)}});
+            if (done.exit_code != 0) CB_CHECK_EQ(slashed, done.out);
+        }
+    }
+});
+
 // The first line of a source is what the library is searched by: it names what the object has, and nothing twice.
 CB_TEST("c_library.each_source_names_what_it_gives", [] {
     if (!own_tools::available()) return;
@@ -149,7 +166,7 @@ CB_TEST("c_library.each_source_names_what_it_gives", [] {
     CB_CHECK_EQ(objects.size(), files.size());
     // What no object has and none of the names promises is Windows' (a function with its arguments' size), and the program's main.
     for (const std::string& name : c_library::missing(objects))
-        if (name != "_main" && name.find('@') == std::string::npos) CB_CHECK_EQ(name, "in the library");   // (_WinMain@16 is the program's, too)
+        if (name != "_main" && name != "_wmain" && name.find('@') == std::string::npos) CB_CHECK_EQ(name, "in the library");   // (_WinMain@16 is the program's, too)
     // ... and each promised name is there: an object that calls for it finds it.
     std::string calls;
     int i = 0;
@@ -160,7 +177,7 @@ CB_TEST("c_library.each_source_names_what_it_gives", [] {
     tool(own_tools::Tool::Compiler, {"/nologo", "/c", "/Zl", "names.c"}, dir);
     objects.push_back(fs::read_file(dir / "names.obj"));
     for (const std::string& name : c_library::missing(objects))
-        if (name != "_main" && name.find('@') == std::string::npos) CB_CHECK_EQ(name, "given");
+        if (name != "_main" && name != "_wmain" && name.find('@') == std::string::npos) CB_CHECK_EQ(name, "given");
 });
 
 // The same in 16 bits, for DOS and for Windows: near and far code and data.
@@ -207,8 +224,8 @@ CB_TEST("c_library.a_program_may_have_names_of_its_own", [] {
         "fgetwc", "fgetws", "fputwc", "fputws", "fwprintf", "fwscanf", "getwc", "getwchar", "putwc", "putwchar", "swprintf", "swscanf", "ungetwc", "vfwprintf", "vswprintf", "vwprintf",
         "wprintf", "wscanf", "iswalnum", "iswalpha", "iswcntrl", "iswctype", "iswdigit", "iswgraph", "iswlower", "iswprint", "iswpunct", "iswspace", "iswupper", "iswxdigit", "towlower", "towupper",
         "wcscat", "wcschr", "wcscmp", "wcscoll", "wcscpy", "wcscspn", "wcslen", "wcsncat", "wcsncmp", "wcsncpy", "wcspbrk", "wcsrchr", "wcsspn", "wcsstr", "wcstod", "wcstok",
-        "wcstol", "wcstoul", "wcsxfrm"};
-    static const std::set<std::string> kSystems = {"main", "errno", "mainCRTStartup", "WinMainCRTStartup", "DllMain@12"};       // (what the start and the compiler agree on)
+        "wcstol", "wcstoul", "wcsxfrm", "wcsftime"};
+    static const std::set<std::string> kSystems = {"main", "wmain", "errno", "mainCRTStartup", "WinMainCRTStartup", "wmainCRTStartup", "wWinMainCRTStartup", "DllMain@12"};       // (what the start and the compiler agree on)
     std::map<std::string, std::vector<std::string>> gives;
     std::set<std::string> symbols;
     for (const c_library::Source& source : c_library::sources(c_library::System::Win32)) {
@@ -271,7 +288,7 @@ still here
 
 CB_TEST("c_library.programs_do_as_with_microsofts", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country", "frames", "threads", "sharing", "more", "helpers", "wide_strings", "wide_format", "wide_streams", "bessel"})
+    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country", "frames", "threads", "sharing", "more", "helpers", "wide_strings", "wide_format", "wide_streams", "wide_files", "bessel"})
         CB_CHECK_EQ(output_of(program(name), name), recorded(name));
     CB_CHECK_EQ(output_of(program("arithmetic", "/O2"), "arithmetic"), recorded("arithmetic"));
 });
@@ -279,7 +296,7 @@ CB_TEST("c_library.programs_do_as_with_microsofts", [] {
 // Where Microsoft's does otherwise than C says or stops, and all characters there are.
 CB_TEST("c_library.wide_texts_as_c_says", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    for (const std::string name : {"wide_strings", "wide_format", "wide_streams"}) CB_CHECK_EQ(output_of(program(name), name, "all"), recorded(name + "_all"));
+    for (const std::string name : {"wide_strings", "wide_format", "wide_streams", "wide_files"}) CB_CHECK_EQ(output_of(program(name), name, "all"), recorded(name + "_all"));
 });
 
 // The program starts itself as program.exe, in every way, in a folder of its own.
@@ -289,6 +306,19 @@ CB_TEST("c_library.programs_start_others", [] {
     std::filesystem::create_directories(own);
     std::filesystem::copy_file(dir / "starts.exe", own / "program.exe");
     CB_CHECK_EQ(output_of(own, "program", "", {{"SystemRoot", "C:\\Windows"}}), recorded("starts"));
+});
+
+// The same for one that begins with wmain, whose names, words and variables are of wide characters. With "all" some of them are in no code page.
+CB_TEST("c_library.programs_with_wmain_start_others", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    const std::filesystem::path dir = program("wide_programs", "/Od", {"_wmainCRTStartup"});
+    for (const std::string words : {"", "all"}) {
+        const std::filesystem::path own = dir / ("own" + words);
+        std::filesystem::create_directories(own);
+        std::filesystem::copy_file(dir / "wide_programs.exe", own / "program.exe");
+        // (with nothing but what Windows itself wants, the command interpreter is found by its name)
+        CB_CHECK_EQ(output_of(own, "program", words, {{"SystemRoot", "C:\\Windows"}, {"PATH", "C:\\Windows\\System32"}}), recorded(words.empty() ? "wide_programs" : "wide_programs_all"));
+    }
 });
 
 CB_TEST("c_library.what_interrupts_a_program", [] {
@@ -307,6 +337,13 @@ CB_TEST("c_library.a_program_with_windows_begins", [] {
     const std::filesystem::path dir = program("win_main", "/Od", {"_WinMainCRTStartup", "/subsystem:windows", ".exe"});
     CB_CHECK_EQ(output_of(dir, "win_main"), "exit 0\n1 0 [] 1 1\nlast\n");
     CB_CHECK_EQ(output_of(dir, "win_main", R"(  a "b c"  d)"), "exit 10\n1 0 [a \"b c\"  d] 1 4 <a> <b c> <d>\nlast\n");
+});
+
+CB_TEST("c_library.a_program_with_windows_and_wide_words_begins", [] {
+    if (!own_tools::available() || !sys::kWindows) return;
+    const std::filesystem::path dir = program("wide_win_main", "/Od", {"_wWinMainCRTStartup", "/subsystem:windows", ".exe"});
+    CB_CHECK_EQ(output_of(dir, "wide_win_main"), "exit 0\n1 0 [] 1 1 1\n");
+    CB_CHECK_EQ(output_of(dir, "wide_win_main", "  a \"b c\"  \xc4\x81"), "exit 10\n1 0 [a \"b c\"  (0101)] 1 4 1 <a> <b c> <(0101)>\n");
 });
 
 CB_TEST("c_library.a_dll_begins_and_ends", [] {

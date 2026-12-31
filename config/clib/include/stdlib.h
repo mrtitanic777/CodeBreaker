@@ -134,6 +134,11 @@ _onexit_t _LIB_CALL _onexit(_onexit_t function);
 
 extern int __argc;
 extern char **__argv;
+#ifndef _LIB_16                         /* the same in wide characters: null in a program that begins with main, as those are where it begins with wmain */
+extern wchar_t **__wargv;
+extern wchar_t **_wenviron;             /* (until the first _wgetenv or _wputenv) */
+extern wchar_t *_wpgmptr;
+#endif
 extern char **_LIB_NEAR _environ;
 extern int _LIB_NEAR _fmode;                      /* how files are opened: _O_TEXT, _O_BINARY; 0: as text */
 extern char _LIB_FAR *_LIB_NEAR _pgmptr;         /* the program's name */

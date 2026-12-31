@@ -2,4 +2,4 @@
 #include <process.h>
 #include "start.h"
 
-int __cdecl _spawnvp(int mode, const char *path, const char *const *words) { return _lib_start(mode, path, words, 0, 1); }
+int __cdecl NAMED(_spawnvp, _wspawnvp)(int mode, const character *path, const character *const *words) { return LIB(start)(mode, path, words, 0, 1); }

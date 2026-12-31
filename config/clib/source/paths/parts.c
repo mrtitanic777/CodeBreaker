@@ -1,17 +1,18 @@
 /* _splitpath _makepath: a path and its parts */
 #include <stdlib.h>
 #include <string.h>
+#include "../character.h"
 
 /* At most `most` characters of it, the 0 counted. */
-static void copy(char *to, const char *from, size_t length, size_t most) {
+static void copy(character *to, const character *from, size_t length, size_t most) {
     if (to == 0) return;
     if (length > most - 1) length = most - 1;
-    memcpy(to, from, length);
+    memcpy(to, from, length * sizeof(character));
     to[length] = 0;
 }
 
-void __cdecl _splitpath(const char *path, char *drive, char *folder, char *name, char *extension) {
-    const char *at, *behind_folder, *dot = 0;
+void __cdecl NAMED(_splitpath, _wsplitpath)(const character *path, character *drive, character *folder, character *name, character *extension) {
+    const character *at, *behind_folder, *dot = 0;
     const int has_drive = path[0] != 0 && path[1] == ':';
     copy(drive, path, has_drive ? 2 : 0, _MAX_DRIVE);
     if (has_drive) path += 2;
@@ -31,7 +32,7 @@ void __cdecl _splitpath(const char *path, char *drive, char *folder, char *name,
 }
 
 /* Any part may be null or empty. */
-void __cdecl _makepath(char *path, const char *drive, const char *folder, const char *name, const char *extension) {
+void __cdecl NAMED(_makepath, _wmakepath)(character *path, const character *drive, const character *folder, const character *name, const character *extension) {
     if (drive != 0 && *drive != 0) {
         *path++ = *drive;
         *path++ = ':';

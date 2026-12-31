@@ -183,6 +183,40 @@ int __cdecl _sys_find(const char *path, unsigned attributes, long *search, struc
 int __cdecl _sys_find_next(long search, struct sys_file *file);
 int __cdecl _sys_find_close(long search);
 
+#ifndef _LIB_16
+/* ---- the same with names in wide characters: 32 bits alone. In the library's own sources SYS(open) is the one or the other (character.h). */
+
+struct sys_wide_file {
+    unsigned attributes;
+    unsigned long size;
+    struct sys_time written, read, made;
+    wchar_t name[SYS_NAME];
+};
+size_t __cdecl _sys_wide_program(wchar_t *to, size_t size);
+size_t __cdecl _sys_wide_command_line(wchar_t *to, size_t size);
+size_t __cdecl _sys_wide_environment(wchar_t *to, size_t size);
+int __cdecl _sys_wide_set_variable(const wchar_t *name, size_t length, const wchar_t *value);
+int __cdecl _sys_wide_run(const wchar_t *command, int *code);
+int __cdecl _sys_wide_start(const wchar_t *path, const wchar_t *const *words, const wchar_t *const *variables, int how, int *result);
+const wchar_t *__cdecl _sys_wide_program_type(int i);
+int __cdecl _sys_wide_is_searched(const wchar_t *name);
+int __cdecl _sys_wide_open(const wchar_t *path, int how, int share, unsigned attributes, long *handle);
+int __cdecl _sys_wide_attributes(const wchar_t *path, unsigned *attributes);
+int __cdecl _sys_wide_set_attributes(const wchar_t *path, unsigned attributes);
+int __cdecl _sys_wide_delete(const wchar_t *path);
+int __cdecl _sys_wide_rename(const wchar_t *from, const wchar_t *to);
+int __cdecl _sys_wide_make_folder(const wchar_t *path);
+int __cdecl _sys_wide_remove_folder(const wchar_t *path);
+int __cdecl _sys_wide_change_folder(const wchar_t *path);
+size_t __cdecl _sys_wide_folder(int drive, wchar_t *to, size_t size);
+int __cdecl _sys_wide_find(const wchar_t *path, unsigned attributes, long *search, struct sys_wide_file *file);
+int __cdecl _sys_wide_find_next(long search, struct sys_wide_file *file);
+
+/* From the one kind of character to the other, as the computer's code page has it: what it has not becomes a character like it, or "?". */
+size_t __cdecl _sys_widen(const char *from, wchar_t *to, size_t size);
+size_t __cdecl _sys_narrow(const wchar_t *from, char *to, size_t size);
+#endif
+
 /* ---- the console, apart from input and output that lead elsewhere */
 
 /* One key, waited for; not shown. The two halves of a key without a character come one after the other. -1: no console. */

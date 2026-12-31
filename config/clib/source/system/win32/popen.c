@@ -1,4 +1,4 @@
-/* _popen _pclose: a command that runs beside the program, with a stream to it or from it */
+/* _lib_open_command _popen _pclose: a command that runs beside the program, with a stream to it or from it */
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../files/open_files.h"
+#include "command.h"
 #include "win32.h"
 
 API HANDLE SYSTEM GetCurrentProcess(void);
@@ -20,11 +21,6 @@ struct command {
 static struct command *first;
 static long lock;
 
-static const char *shell(void) {
-    const char *name = getenv("COMSPEC");
-    return name != 0 ? name : "cmd.exe";
-}
-
 /* The file once more, by a number that no child gets. */
 static int kept(int file) {
     const HANDLE me = GetCurrentProcess();
@@ -33,8 +29,7 @@ static int kept(int file) {
     return _lib_new_file((long)second, _lib_files[file].flags | IS_KEPT);
 }
 
-/* `mode`: r or w, and t or b behind it. Null: it does not run. */
-FILE *__cdecl _popen(const char *text, const char *mode) {
+FILE *__cdecl _lib_open_command(const void *text, const char *mode, int (__cdecl *starts)(const void *text)) {
     const int is_read = *mode == 'r', theirs = is_read ? 1 : 0;     /* (the command writes to its file 1, or reads its file 0) */
     struct command *command;
     int ends[2], before, how = _O_NOINHERIT;
@@ -59,7 +54,7 @@ FILE *__cdecl _popen(const char *text, const char *mode) {
     if (theirs == 1) fflush(stdout);
     before = kept(theirs);
     command->program = -1;
-    if (_dup2(ends[theirs], theirs) == 0) command->program = _spawnlp(_P_NOWAIT, shell(), shell(), "/c", text, (char *)0);
+    if (_dup2(ends[theirs], theirs) == 0) command->program = starts(text);
     if (before != -1) {
         _dup2(before, theirs);
         _close(before);
@@ -78,6 +73,14 @@ FILE *__cdecl _popen(const char *text, const char *mode) {
     _sys_release(command);
     return 0;
 }
+
+static int __cdecl starts(const void *text) {
+    const char *shell = getenv("COMSPEC");
+    if (shell == 0) shell = "cmd.exe";
+    return _spawnlp(_P_NOWAIT, shell, shell, "/c", (const char *)text, (char *)0);
+}
+
+FILE *__cdecl _popen(const char *text, const char *mode) { return _lib_open_command(text, mode, starts); }
 
 /* It waits for the command to end, and gives its exit code. */
 int __cdecl _pclose(FILE *stream) {

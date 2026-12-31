@@ -3,6 +3,8 @@
 #define _INC_PROCESS
 
 #include <stdlib.h>
+#define _WIDE_PROGRAMS
+#include <_wide.h>
 
 #ifdef __cplusplus
 extern "C" {

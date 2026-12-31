@@ -1,0 +1,131 @@
+exit 0
+put: 0 errno 0
+put: 0 errno 0
+put: 0 errno 0
+ [plain.txt] 0: 0 errno 0
+  2: 0 errno 0
+  stat: 0 errno 0
+  mode 100666 size 9 links 1
+ [m<0101>n.txt] 0: 0 errno 0
+  2: 0 errno 0
+  stat: 0 errno 0
+  mode 100666 size 8 links 1
+ [<4e2d>.exe] 0: 0 errno 0
+  2: 0 errno 0
+  stat: 0 errno 0
+  mode 100777 size 7 links 1
+ [none] 0: -1 errno 2
+  2: -1 errno 2
+  stat: -1 errno 2
+ [no\none] 0: -1 errno 2
+  2: -1 errno 2
+  stat: -1 errno 2
+ [] 0: -1 errno 2
+  2: -1 errno 2
+  stat: -1 errno 2
+ [*] 0: -1 errno 22
+  2: -1 errno 22
+  stat: -1 errno 2
+ [folder] 0: 0 errno 0
+  2: 0 errno 0
+  stat: 0 errno 0
+  mode 40777 size 0 links 1
+ [\] 0: 0 errno 0
+  2: 0 errno 0
+  stat: 0 errno 0
+  mode 40777 size 0 links 1
+ [.] 0: 0 errno 0
+  2: 0 errno 0
+  stat: 0 errno 0
+  mode 40777 size 0 links 1
+ [nul] 0: 0 errno 0
+  2: 0 errno 0
+  stat: -1 errno 22
+ [folder\] 0: 0 errno 0
+  2: 0 errno 0
+  stat: -1 errno 2
+chmod: 0 errno 0
+access: -1 errno 13
+open: -1 errno 13
+unlink: -1 errno 13
+chmod: 0 errno 0
+chmod none: -1 errno 2
+8 ome text
+second: -1 errno 13
+share: -1 errno 22
+new: -1 errno 17
+none: -1 errno 2
+creat 1
+access: -1 errno 13
+chmod: 0 errno 0
+rename: 0 errno 0
+rename to one that is there: -1 errno 17
+rename none: -1 errno 2
+remove: 0 errno 0
+remove again: -1 errno 2
+unlink a folder: -1 errno 13
+mkdir: 0 errno 0
+mkdir again: -1 errno 17
+mkdir deep: -1 errno 2
+ [.] 10 0 1 [..] 10 0 1 [one] 20 1 1 [two.<4e2d>] 20 2 1: -1 errno 2
+close: 0 errno 0
+find none: -1 errno 2
+chdir: 0 errno 0
+ [\sub<0101>] 1 [\sub<0101>] 1 null: 0 errno 34
+1 [sub<0101>\<4e2d>]: 0 errno 0
+chdir none: -1 errno 2
+chdir up: 0 errno 0
+rmdir full: -1 errno 41
+rmdir: 0 errno 0
+rmdir again: -1 errno 2
+ [c:\b]: 0 errno 0
+ [C:\x\y]: 0 errno 0
+ [c:\<0101>]: 0 errno 0
+ null: 0 errno 13
+ [\\server\share\b]: 0 errno 0
+ [c:\]: 0 errno 0
+ [c:\<0101>] null: 0 errno 34
+ [c:] [\dir\sub\] [name] [.ext] [c:\dir\sub\name.ext]
+ [] [] [name] [] [name]
+ [] [] [a.b] [.c] [a.b.c]
+ [] [.\] [<0101>] [.<4e2d>] [.\<0101>.<4e2d>]
+ [d:] [] [] [] [d:]
+ [] [] [] [] []
+ [] [/x/y.z/] [w] [] [/x/y.z/w]
+ [name] [q:a/b\<4e2d>.txt] [n]
+1 1 1 1 null
+1 1 1 null 0putenv: 0 errno 0
+ [<0101>b] [<0101>b] null nullputenv: 0 errno 0
+ [narrow]putenv: 0 errno 0
+wide
+putenv: 0 errno 0
+wider
+putenv: 0 errno 0
+ [narrow]putenv: 0 errno 0
+1 nullputenv: 0 errno 0
+ nullno value: -1 errno 0
+no name: -1 errno 0
+ [OWN_A=<0101>b]
+ [look<4e2d>\found] [] [] [\plain.txt] 1
+1 1 a line
+1 2
+1 1 13
+1 a line
+ and more! 0
+1 0 1 0 1 2
+1 1
+1 [tmp<0101>\be<4e2d>] [folder\]
+wide: No such file or directory
+22 [Sun Sunday Oct October]
+17 [10/27/96 00:59:58]
+33 [Sunday, October 27, 1996 00:59:58]
+60 [27 00 12 301 10 59 AM 58 43 0 43 10/27/96 00:59:58 96 1996 %]
+29 [27 0 Sunday, October 27, 1996]
+0
+5 [plain]
+3 [PDT]
+1 [%]
+ 0 0 0 0 0 0 0 6 6 6 6 6
+ [Sun Oct 27 00:59:58 1996<000a>] [Sun Oct 27 00:59:58 1996<000a>] 1 0
+1 8 1 1 8 1
+ [C] [C] [C] null null

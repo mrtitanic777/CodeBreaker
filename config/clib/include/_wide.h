@@ -1,5 +1,7 @@
 /* _wide.h -- wide characters in 32 bits: what wchar.h shares with the headers of the narrow ones. Each of them takes the part it asks for. */
 
+#include <stddef.h>
+
 #if !defined(_LIB_16) && !defined(_WINT_T_DEFINED)
 #define _WINT_T_DEFINED
 #define _WCTYPE_T_DEFINED
@@ -115,6 +117,131 @@ wchar_t *_LIB_CALL _getws(wchar_t *to);
 int _LIB_CALL _putws(const wchar_t *text);
 wint_t _LIB_CALL _fgetwchar(void);
 wint_t _LIB_CALL _fputwchar(wint_t c);
+#endif
+
+#if !defined(_LIB_16) && defined(_WIDE_STREAMS) && defined(_INC_STDIO) && !defined(_WSTDIOP_DEFINED)
+#define _WSTDIOP_DEFINED
+FILE *_LIB_CALL _wfopen(const wchar_t *path, const wchar_t *mode);
+FILE *_LIB_CALL _wfsopen(const wchar_t *path, const wchar_t *mode, int share);
+FILE *_LIB_CALL _wfreopen(const wchar_t *path, const wchar_t *mode, FILE *stream);
+FILE *_LIB_CALL _wfdopen(int file, const wchar_t *mode);
+FILE *_LIB_CALL _wpopen(const wchar_t *command, const wchar_t *mode);
+wchar_t *_LIB_CALL _wtempnam(const wchar_t *folder, const wchar_t *begins);
+wchar_t *_LIB_CALL _wtmpnam(wchar_t *to);
+#ifndef _WPERROR_DEFINED
+#define _WPERROR_DEFINED
+void _LIB_CALL _wperror(const wchar_t *before);
+#endif
+#ifndef _WREMOVE_DEFINED
+#define _WREMOVE_DEFINED
+int _LIB_CALL _wremove(const wchar_t *path);
+#endif
+#endif
+
+#if !defined(_LIB_16) && defined(_WIDE_NUMBERS) && !defined(_WSTDLIBP_DEFINED)
+#define _WSTDLIBP_DEFINED
+wchar_t *_LIB_CALL _wgetenv(const wchar_t *name);
+int _LIB_CALL _wputenv(const wchar_t *text);            /* L"NAME=value"; the narrow environment gets it, too */
+int _LIB_CALL _wsystem(const wchar_t *command);
+wchar_t *_LIB_CALL _wfullpath(wchar_t *to, const wchar_t *path, size_t size);
+void _LIB_CALL _wmakepath(wchar_t *path, const wchar_t *drive, const wchar_t *folder, const wchar_t *name, const wchar_t *extension);
+void _LIB_CALL _wsplitpath(const wchar_t *path, wchar_t *drive, wchar_t *folder, wchar_t *name, wchar_t *extension);
+void _LIB_CALL _wsearchenv(const wchar_t *name, const wchar_t *variable, wchar_t *path);
+#ifndef _WPERROR_DEFINED
+#define _WPERROR_DEFINED
+void _LIB_CALL _wperror(const wchar_t *before);
+#endif
+#endif
+
+#if !defined(_LIB_16) && defined(_WIDE_FILES) && !defined(_WIO_DEFINED)
+#define _WIO_DEFINED
+#ifndef _TIME_T_DEFINED
+#define _TIME_T_DEFINED
+typedef long time_t;
+#endif
+#ifndef _FSIZE_T_DEFINED
+#define _FSIZE_T_DEFINED
+typedef unsigned long _fsize_t;
+#endif
+#ifndef _WFINDDATA_T_DEFINED
+#define _WFINDDATA_T_DEFINED
+struct _wfinddata_t {
+    unsigned attrib;
+    time_t time_create;                 /* -1: not known */
+    time_t time_access;
+    time_t time_write;
+    _fsize_t size;
+    wchar_t name[260];
+};
+#endif
+int _LIB_CALL _wopen(const wchar_t *path, int how, ...);
+int _LIB_CALL _wsopen(const wchar_t *path, int how, int share, ...);
+int _LIB_CALL _wcreat(const wchar_t *path, int may);
+int _LIB_CALL _waccess(const wchar_t *path, int how);
+int _LIB_CALL _wchmod(const wchar_t *path, int may);
+int _LIB_CALL _wunlink(const wchar_t *path);
+int _LIB_CALL _wrename(const wchar_t *from, const wchar_t *to);
+long _LIB_CALL _wfindfirst(const wchar_t *path, struct _wfinddata_t *found);
+int _LIB_CALL _wfindnext(long search, struct _wfinddata_t *found);
+wchar_t *_LIB_CALL _wmktemp(wchar_t *name);
+#ifndef _WREMOVE_DEFINED
+#define _WREMOVE_DEFINED
+int _LIB_CALL _wremove(const wchar_t *path);
+#endif
+#endif
+
+#if !defined(_LIB_16) && defined(_WIDE_FOLDERS) && !defined(_WDIRECT_DEFINED)
+#define _WDIRECT_DEFINED
+int _LIB_CALL _wmkdir(const wchar_t *path);
+int _LIB_CALL _wrmdir(const wchar_t *path);
+int _LIB_CALL _wchdir(const wchar_t *path);
+wchar_t *_LIB_CALL _wgetcwd(wchar_t *to, int size);             /* `size` in characters */
+wchar_t *_LIB_CALL _wgetdcwd(int drive, wchar_t *to, int size);
+#endif
+
+#if !defined(_LIB_16) && defined(_WIDE_ABOUT) && !defined(_WSTAT_DEFINED)
+#define _WSTAT_DEFINED
+struct _stat;
+int _LIB_CALL _wstat(const wchar_t *path, struct _stat *about);
+#endif
+
+#if !defined(_LIB_16) && defined(_WIDE_COUNTRY) && !defined(_WLOCALE_DEFINED)
+#define _WLOCALE_DEFINED
+wchar_t *_LIB_CALL _wsetlocale(int category, const wchar_t *name);
+#endif
+
+#if !defined(_LIB_16) && defined(_WIDE_TIMES) && !defined(_WTIME_DEFINED)
+#define _WTIME_DEFINED
+#ifndef _TIME_T_DEFINED
+#define _TIME_T_DEFINED
+typedef long time_t;
+#endif
+struct tm;
+wchar_t *_LIB_CALL _wasctime(const struct tm *when);
+wchar_t *_LIB_CALL _wctime(const time_t *when);
+size_t _LIB_CALL wcsftime(wchar_t *to, size_t size, const char *format, const struct tm *when);         /* (the format is a narrow text) */
+wchar_t *_LIB_CALL _wstrdate(wchar_t *to);
+wchar_t *_LIB_CALL _wstrtime(wchar_t *to);
+#endif
+
+#if !defined(_LIB_16) && defined(_WIDE_PROGRAMS) && !defined(_WPROCESS_DEFINED)
+#define _WPROCESS_DEFINED
+int _LIB_CALL _wspawnl(int mode, const wchar_t *path, const wchar_t *word, ...);
+int _LIB_CALL _wspawnle(int mode, const wchar_t *path, const wchar_t *word, ...);
+int _LIB_CALL _wspawnlp(int mode, const wchar_t *path, const wchar_t *word, ...);
+int _LIB_CALL _wspawnlpe(int mode, const wchar_t *path, const wchar_t *word, ...);
+int _LIB_CALL _wspawnv(int mode, const wchar_t *path, const wchar_t *const *words);
+int _LIB_CALL _wspawnve(int mode, const wchar_t *path, const wchar_t *const *words, const wchar_t *const *variables);
+int _LIB_CALL _wspawnvp(int mode, const wchar_t *path, const wchar_t *const *words);
+int _LIB_CALL _wspawnvpe(int mode, const wchar_t *path, const wchar_t *const *words, const wchar_t *const *variables);
+int _LIB_CALL _wexecl(const wchar_t *path, const wchar_t *word, ...);
+int _LIB_CALL _wexecle(const wchar_t *path, const wchar_t *word, ...);
+int _LIB_CALL _wexeclp(const wchar_t *path, const wchar_t *word, ...);
+int _LIB_CALL _wexeclpe(const wchar_t *path, const wchar_t *word, ...);
+int _LIB_CALL _wexecv(const wchar_t *path, const wchar_t *const *words);
+int _LIB_CALL _wexecve(const wchar_t *path, const wchar_t *const *words, const wchar_t *const *variables);
+int _LIB_CALL _wexecvp(const wchar_t *path, const wchar_t *const *words);
+int _LIB_CALL _wexecvpe(const wchar_t *path, const wchar_t *const *words, const wchar_t *const *variables);
 #endif
 
 #ifdef __cplusplus

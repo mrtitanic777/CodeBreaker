@@ -1,7 +1,6 @@
-/* _sys_open _sys_close _sys_read _sys_write _sys_seek _sys_cut _sys_flush _sys_duplicate _sys_lock_part _sys_standard _sys_make_standard _sys_kind: open files */
+/* _sys_close _sys_read _sys_write _sys_seek _sys_cut _sys_flush _sys_duplicate _sys_lock_part _sys_standard _sys_make_standard _sys_kind: open files */
 #include "win32.h"
 
-API HANDLE SYSTEM CreateFileA(const char *name, DWORD access, DWORD share, SECURITY_ATTRIBUTES *security, DWORD creation, DWORD attributes, HANDLE like);
 API BOOL SYSTEM CloseHandle(HANDLE handle);
 API BOOL SYSTEM ReadFile(HANDLE file, void *to, DWORD count, DWORD *read, void *overlapped);
 API BOOL SYSTEM WriteFile(HANDLE file, const void *from, DWORD count, DWORD *written, void *overlapped);
@@ -16,32 +15,6 @@ API HANDLE SYSTEM GetStdHandle(DWORD which);
 API DWORD SYSTEM GetFileType(HANDLE file);
 API DWORD SYSTEM GetLastError(void);
 API void SYSTEM SetLastError(DWORD error);
-
-int __cdecl _sys_open(const char *path, int how, int share, unsigned attributes, long *handle) {
-    static const DWORD shares[] = {3, 0, 1, 2, 3};          /* FILE_SHARE_READ 1, FILE_SHARE_WRITE 2 */
-    SECURITY_ATTRIBUTES security;
-    DWORD access = 0, creation, flags = attributes == 0 ? 0x80 : attributes;    /* FILE_ATTRIBUTE_NORMAL */
-    HANDLE file;
-    security.nLength = sizeof(security);
-    security.lpSecurityDescriptor = 0;
-    security.bInheritHandle = (how & SYS_NOT_INHERITED) == 0;
-    if (how & SYS_READ) access |= 0x80000000UL;             /* GENERIC_READ */
-    if (how & SYS_WRITE) access |= 0x40000000UL;            /* GENERIC_WRITE */
-    if (how & SYS_NEW) creation = 1;                        /* CREATE_NEW */
-    else if ((how & SYS_CREATE) && (how & SYS_EMPTY)) creation = 2;     /* CREATE_ALWAYS */
-    else if (how & SYS_CREATE) creation = 4;                /* OPEN_ALWAYS */
-    else if (how & SYS_EMPTY) creation = 5;                 /* TRUNCATE_EXISTING */
-    else creation = 3;                                      /* OPEN_EXISTING */
-    if (how & SYS_DELETE) {
-        access |= 0x00010000UL;                             /* DELETE */
-        flags |= 0x04000000UL;                              /* FILE_FLAG_DELETE_ON_CLOSE */
-    }
-    if (share < 0 || share > 0x40 || share % 16 != 0) return 87;        /* ERROR_INVALID_PARAMETER */
-    file = CreateFileA(path, access, shares[share / 16], &security, creation, flags, 0);
-    if (file == NO_HANDLE) return _win32_error();
-    *handle = (long)file;
-    return 0;
-}
 
 int __cdecl _sys_close(long handle) { return RESULT(CloseHandle((HANDLE)handle)); }
 

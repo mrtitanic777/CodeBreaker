@@ -40,4 +40,9 @@ long __cdecl _lib_bytes_of(struct open_file *f, long place, long count);
 /* errno for `error`, and -1. */
 int __cdecl _lib_no(int error);
 
+
+/* _open and its kin. `opens` is _sys_open, or the same for a `path` of wide characters. */
+typedef int (__cdecl *opener)(const void *path, int how, int share, unsigned attributes, long *handle);
+int __cdecl _lib_open_file(const void *path, int how, int share, int may, opener opens);
+
 #endif
