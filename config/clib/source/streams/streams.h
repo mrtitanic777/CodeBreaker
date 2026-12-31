@@ -56,6 +56,8 @@ long __cdecl _lib_tell(FILE *stream);
 void __cdecl _lib_drop_buffer(FILE *stream);
 /* What fopen does, for a stream that is held; null and not in use if it fails. */
 FILE *__cdecl _lib_open(const char *path, const char *mode, int share, FILE *stream);
+/* The stream leads to that file from now on; less than 0: to none, and this gives null. */
+FILE *__cdecl _lib_begin_stream(FILE *stream, int file, int flags);
 /* How a mode's letters open a file, and the stream's flags; -1: they are none. */
 int __cdecl _lib_mode(const char *mode, int *flags);
 /* A name for a file that is not there, for tmpfile and _tempnam; a block from malloc. */

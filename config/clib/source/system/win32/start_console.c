@@ -2,9 +2,9 @@
 #include <stdlib.h>
 #include "win32.h"
 
-int __cdecl main(int, char **, char **);
+int __cdecl NAMED(main, wmain)(int, character **, character **);
 
-void __cdecl mainCRTStartup(void) {
-    _lib_begin();
-    exit(main(__argc, __argv, _environ));
+void __cdecl NAMED(mainCRTStartup, wmainCRTStartup)(void) {
+    LIB(begin)();
+    exit(NAMED(main(__argc, __argv, _environ), wmain(__argc, __wargv, _wenviron)));
 }

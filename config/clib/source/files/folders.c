@@ -2,16 +2,17 @@
 #include <direct.h>
 #include <errno.h>
 #include <stdlib.h>
+#include "../character.h"
 #include "open_files.h"
 
 static int done(int error) { return error == 0 ? 0 : _lib_no(error); }
 
-int __cdecl _mkdir(const char *path) { return done(_sys_make_folder(path)); }
-int __cdecl _rmdir(const char *path) { return done(_sys_remove_folder(path)); }
-int __cdecl _chdir(const char *path) { return done(_sys_change_folder(path)); }
+int __cdecl NAMED(_mkdir, _wmkdir)(const character *path) { return done(SYS(make_folder)(path)); }
+int __cdecl NAMED(_rmdir, _wrmdir)(const character *path) { return done(SYS(remove_folder)(path)); }
+int __cdecl NAMED(_chdir, _wchdir)(const character *path) { return done(SYS(change_folder)(path)); }
 
-char *__cdecl _getdcwd(int drive, char *to, int size) {
-    const size_t needed = _sys_folder(drive, 0, 0);
+character *__cdecl NAMED(_getdcwd, _wgetdcwd)(int drive, character *to, int size) {
+    const size_t needed = SYS(folder)(drive, 0, 0);
     if (needed == 0) {
         _doserrno = 15;                 /* there is no such drive */
         errno = EACCES;
@@ -19,7 +20,7 @@ char *__cdecl _getdcwd(int drive, char *to, int size) {
     }
     if (to == 0) {
         if (size < 0 || (size_t)size < needed) size = (int)needed;
-        to = malloc((size_t)size);
+        to = malloc((size_t)size * sizeof(character));
         if (to == 0) {
             errno = ENOMEM;
             return 0;
@@ -28,11 +29,13 @@ char *__cdecl _getdcwd(int drive, char *to, int size) {
         errno = ERANGE;
         return 0;
     }
-    _sys_folder(drive, to, (size_t)size);
+    SYS(folder)(drive, to, (size_t)size);
     return to;
 }
 
-char *__cdecl _getcwd(char *to, int size) { return _getdcwd(0, to, size); }
+character *__cdecl NAMED(_getcwd, _wgetcwd)(character *to, int size) { return NAMED(_getdcwd, _wgetdcwd)(0, to, size); }
+
+#ifndef WIDE_TEXT                       /* (these have no name) */
 int __cdecl _getdrive(void) { return _sys_drive(); }
 int __cdecl _chdrive(int drive) { return done(_sys_change_drive(drive)); }
 
@@ -54,3 +57,4 @@ unsigned __cdecl _getdiskfree(unsigned drive, struct _diskfree_t *space) {
     space->bytes_per_sector = (unsigned)found[3];
     return 0;
 }
+#endif

@@ -282,6 +282,10 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `fgetwc` in a binary file from an odd place on | wrong characters where a buffer ends | right |
 | `fgetwc` when half a character is left | `WEOF`, but not `feof` | `WEOF` and `feof` |
 | `_itow` of 32 digits of base 2 | writes past a buffer of its own | right |
+| `_wperror` of null or `""` | null stops the program, `""` writes nothing | the error alone, as `perror` |
+| `_wperror` of a character above FFh | another error's words | `?` for it, and the right words |
+| `_pclose` of a stream of `_wpopen` | -1 | the command's exit code |
+| Variables with characters of no code page (`_wputenv`, `_wspawnle`), read by the program that is started | changed: U+0101 is `a`, U+4E2D `?` | as they were |
 | `ftell` in a text with single LFs | may be wrong | the place |
 | `stderr` that goes to a file | written when its buffer is full or at the end | written at once |
 | `tmpfile` | in the first folder of the drive | in the folder of `TMP` or `TEMP` |
@@ -313,7 +317,9 @@ Wide characters have kinds and small and large letters only where ASCII has them
 
 In a file of text a wide character is one byte, in a binary one it is two. In the wide `printf` and `scanf` `%s` and `%c` are wide, `%S` and `%C` narrow.
 
-Not there: names of files, commands and variables in wide characters (`_wfopen`, `_wgetenv`), `wcsftime` and its kin, `_mbs...`,
+Names of files, commands and variables in wide characters (`_wfopen`, `_wspawnl`, `_wgetenv`) go to the functions of Windows that take them so, and nothing is lost on the way; Windows 95 has none of these functions, so there they fail, as with 2.0. The library's own sources for names are compiled twice (`source/character.h`). A program may begin with `wmain` or `wWinMain`: then `__wargv`, `_wenviron` and `_wpgmptr` are set, and `__argv` and `_pgmptr` are null. The environment of the other kind of character is made when something first asks for it; from then on `_putenv` and `_wputenv` change both. The format of `wcsftime` is a narrow text, as in 2.0's headers.
+
+Not there: `_mbs...`,
 `operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
 
 In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:

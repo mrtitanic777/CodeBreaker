@@ -2,4 +2,4 @@
 #include <process.h>
 #include "start.h"
 
-int __cdecl _execvpe(const char *path, const char *const *words, const char *const *variables) { return _lib_start(_P_OVERLAY, path, words, variables, 1); }
+int __cdecl NAMED(_execvpe, _wexecvpe)(const character *path, const character *const *words, const character *const *variables) { return LIB(start)(_P_OVERLAY, path, words, variables, 1); }

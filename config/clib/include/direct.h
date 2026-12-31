@@ -3,6 +3,8 @@
 #define _INC_DIRECT
 
 #include <stddef.h>
+#define _WIDE_FOLDERS
+#include <_wide.h>
 
 #ifdef __cplusplus
 extern "C" {

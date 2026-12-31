@@ -1,0 +1,46 @@
+exit 0
+1 1 1 1
+ [program.exe] 0 1 1
+1 SystemRoot 0
+  child: [child] [<0101>] [b] [c] [b c]; [OWN_N=narrow] [OWN_P=wide] 1 1
+_wspawnl: 46, errno 0
+  child: [child]; [OWN_A=first one] [OWN_B=second one] 1 1
+_wspawnle: 42, errno 0
+  child: [child]; [OWN_N=narrow] [OWN_P=wide] 1 1
+_wspawnlp: 42, errno 0
+  child: [child]; [OWN_A=first one] [OWN_B=second one] 1 1
+_wspawnlpe: 42, errno 0
+  child: [child] [<0101>] [<4e2d>]; [OWN_N=narrow] [OWN_P=wide] 1 1
+_wspawnv: 44, errno 0
+  child: [child] [<0101>] [<4e2d>]; [OWN_A=first one] [OWN_B=second one] 1 1
+_wspawnve: 44, errno 0
+  child: [child] [<0101>] [<4e2d>]; [OWN_N=narrow] [OWN_P=wide] 1 1
+_wspawnvp: 44, errno 0
+  child: [child] [<0101>] [<4e2d>]; [OWN_A=first one] [OWN_B=second one] 1 1
+_wspawnvpe: 44, errno 0
+  child: [child]; [OWN_N=narrow] [OWN_P=wide] 1 1
+in a folder: 42, errno 0
+not searched: -1, errno 2
+  child: [child]; [OWN_N=narrow] [OWN_P=wide] 1 1
+searched: 42, errno 0
+not there: -1, errno 2
+  child: [child] [narrow]; [OWN_N=narrow] [OWN_P=wide] 1 1
+narrow from wide: 43, errno 0
+a mode that is none: -1, errno 22
+_wexecl: -1, errno 2
+_wexecle: -1, errno 2
+_wexeclp: -1, errno 2
+_wexeclpe: -1, errno 2
+_wexecv: -1, errno 2
+_wexecve: -1, errno 2
+_wexecvp: -1, errno 2
+_wexecvpe: -1, errno 2
+  child: [child] [<4e2d>] [_wexec]; [OWN_N=narrow] [OWN_P=wide] 1 1
+exec in a child: 0, errno 0
+_wsystem: 7, errno 0
+_wsystem of none: 1, errno 0
+one two
+three
+raw
+  child: [/c] [child] [of system] [<4e2d>]; [OWN_N=narrow] [OWN_P=wide] 1 1
+_wsystem: 45, errno 0

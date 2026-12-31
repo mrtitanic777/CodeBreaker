@@ -3,6 +3,8 @@
 #define _INC_LOCALE
 
 #include <stddef.h>
+#define _WIDE_COUNTRY
+#include <_wide.h>
 
 #ifdef __cplusplus
 extern "C" {

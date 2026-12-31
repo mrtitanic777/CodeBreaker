@@ -1,9 +1,7 @@
-/* _open _sopen _creat _close _dup _dup2 _umask _fmode: files opened and closed */
+/* _lib_open_file _close _dup _dup2 _umask _fmode: files opened and closed */
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
-#include <share.h>
-#include <stdarg.h>
 #include <stdlib.h>
 #include "open_files.h"
 
@@ -33,7 +31,7 @@ static int without_mark(long handle) {
     return error != 0 ? error : _sys_seek(handle, 0, 0, &place);
 }
 
-static int open_it(const char *path, int how, int share, int may) {
+int __cdecl _lib_open_file(const void *path, int how, int share, int may, opener opens) {
     int system_how = 0, flags = 0, error, kind, number;
     unsigned attributes = 0;
     ADDRESSED long handle;
@@ -56,7 +54,7 @@ static int open_it(const char *path, int how, int share, int may) {
         flags |= IS_KEPT;
     }
     if (how & _O_TEMPORARY) system_how |= SYS_DELETE;
-    error = _sys_open(path, system_how, share, attributes, &handle);
+    error = opens(path, system_how, share, attributes, &handle);
     if (error != 0) return _lib_no(error);
     kind = _sys_kind(handle);
     if (kind == SYS_DEVICE) flags |= IS_DEVICE;
@@ -67,36 +65,19 @@ static int open_it(const char *path, int how, int share, int may) {
     return number;
 }
 
-/* (the last argument is only there with _O_CREAT) */
-static int may_of(int how, va_list more) {
-    return how & _O_CREAT ? va_arg(more, int) : 0;
+/* Who starts a program may give it one handle as its output and its error output: closed for one number, it is still there for the other. */
+static int is_shared(const struct open_file *f) {
+    int i;
+    for (i = 0; i < 3; ++i)
+        if (&_lib_files[i] != f && (_lib_files[i].flags & IS_OPEN) && _lib_files[i].handle == f->handle) return 1;
+    return 0;
 }
-
-int __cdecl _open(const char *path, int how, ...) {
-    va_list more;
-    int may;
-    va_start(more, how);
-    may = may_of(how, more);
-    va_end(more);
-    return open_it(path, how, _SH_DENYNO, may);
-}
-
-int __cdecl _sopen(const char *path, int how, int share, ...) {
-    va_list more;
-    int may;
-    va_start(more, share);
-    may = may_of(how, more);
-    va_end(more);
-    return open_it(path, how, share, may);
-}
-
-int __cdecl _creat(const char *path, int may) { return open_it(path, _O_CREAT | _O_TRUNC | _O_RDWR, _SH_DENYNO, may); }
 
 int __cdecl _close(int file) {
     struct open_file *f = _lib_file(file);
     int error = 0;
     if (f == 0) return -1;
-    if (f->handle != -1) error = _sys_close(f->handle);
+    if (f->handle != -1 && !is_shared(f)) error = _sys_close(f->handle);
     f->flags = 0;
     f->has_next = 0;
     return error == 0 ? 0 : _lib_no(error);

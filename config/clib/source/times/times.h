@@ -38,5 +38,8 @@ void __cdecl _lib_write_date(const struct tm *when, char to[26]);
 /* What gmtime and localtime give, 26 characters for asctime and ctime: each thread's own. */
 struct tm *__cdecl _lib_calendar_room(void);
 char *__cdecl _lib_date_room(void);
+#ifdef _SYS_HAS_THREADS
+wchar_t *__cdecl _lib_wide_date_room(void);      /* ... for _wasctime and _wctime */
+#endif
 
 #endif

@@ -28,6 +28,9 @@ void __cdecl _initterm(function *from, function *to);
 
 /* All that is to be done before main or WinMain: arguments, environment, the functions above and those of the program. */
 void __cdecl _lib_begin(void);
+#ifndef _LIB_16
+void __cdecl _lib_wide_begin(void);     /* for wmain and wWinMain: with the arguments and the environment in wide characters alone */
+#endif
 
 /* A large variable of a function that does not call itself. A 16-bit program has 2 KB of stack and no threads: there it is a static one. */
 #ifdef _LIB_16
@@ -58,6 +61,7 @@ struct thread {
     char message[MESSAGE_SIZE];         /* _strerror */
     struct tm calendar;                 /* gmtime, localtime */
     char date[26];                      /* asctime, ctime */
+    wchar_t wide_date[26];              /* _wasctime, _wctime */
     int floating_error;                 /* _fpecode */
     void *fault;                        /* _pxcptinfoptrs */
 #endif
@@ -82,6 +86,9 @@ void *__cdecl _lib_move(void *to, const void *from, size_t count);
 /* The path of `name` in the next of the folders that `folders` lists, with ; between them; that one is taken off the list. "": it is longer than `size`.
    Gives 0 when there is none left. */
 int __cdecl _lib_in_folder(const char **folders, const char *name, char *to, size_t size);
+#ifndef _LIB_16
+int __cdecl _lib_wide_in_folder(const wchar_t **folders, const wchar_t *name, wchar_t *to, size_t size);
+#endif
 
 /* errno and _doserrno for an error of the system. */
 void __cdecl _lib_failed(int error);

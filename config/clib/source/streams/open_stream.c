@@ -1,4 +1,4 @@
-/* _lib_open _lib_mode _lib_close _fsopen _fdopen: streams opened and closed */
+/* _lib_open _lib_mode _lib_begin_stream _lib_close _fsopen _fdopen: streams opened and closed */
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
@@ -40,12 +40,17 @@ int __cdecl _lib_mode(const char *mode, int *flags) {
     return how;
 }
 
-static void begin(FILE *stream, int file, int flags) {
+FILE *__cdecl _lib_begin_stream(FILE *stream, int file, int flags) {
     struct beside *beside = _lib_beside(stream);
+    if (file < 0) {
+        stream->_flag = 0;
+        return 0;
+    }
     stream->_flag = flags & 0xff;
     stream->_file = file;
     beside->temporary = 0;
     beside->commits = (char)((flags & COMMITS) != 0);
+    return stream;
 }
 
 FILE *__cdecl _lib_open(const char *path, const char *mode, int share, FILE *stream) {
@@ -53,14 +58,7 @@ FILE *__cdecl _lib_open(const char *path, const char *mode, int share, FILE *str
     int file = -1;
     const int how = _lib_mode(mode, &flags);
     if (how != -1) file = _sopen(path, how, share, 0600);
-    if (file < 0) {
-        stream->_flag = 0;
-        return 0;
-    }
-    stream->_ptr = stream->_base = 0;
-    stream->_cnt = 0;
-    begin(stream, file, flags);
-    return stream;
+    return _lib_begin_stream(stream, file, flags);
 }
 
 FILE *__cdecl _fsopen(const char *path, const char *mode, int share) {
@@ -78,7 +76,7 @@ FILE *__cdecl _fdopen(int file, const char *mode) {
     if (_lib_mode(mode, &flags) == -1 || _get_osfhandle(file) == -1) return 0;
     stream = _lib_free_stream();
     if (stream == 0) return 0;
-    begin(stream, file, flags);
+    _lib_begin_stream(stream, file, flags);
     _lib_let_go(stream);
     return stream;
 }
