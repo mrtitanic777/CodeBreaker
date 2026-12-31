@@ -75,7 +75,8 @@ static int empty(FILE *stream) {
 }
 
 int __cdecl _flsbuf(int c, FILE *stream) {
-    char one = (char)c;
+    ADDRESSED char one;
+    one = (char)c;
     if (!(stream->_flag & IN_USE) || (stream->_flag & _IOSTRG)) return EOF;
     return _lib_write(&one, 1, stream) == 1 ? c & 0xff : EOF;
 }

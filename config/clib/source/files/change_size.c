@@ -13,7 +13,7 @@
 int __cdecl _chsize(int file, long size) {
     static const char zeros[PIECE] = {0};
     struct open_file *f = _lib_file(file);
-    long here, end, place;
+    ADDRESSED long here, end, place;
     int error;
     if (f == 0) return -1;
     error = _sys_seek(f->handle, 0, 1, &here);
@@ -23,7 +23,7 @@ int __cdecl _chsize(int file, long size) {
         if (error == 0) error = _sys_cut(f->handle);
     }
     while (error == 0 && end < size) {
-        size_t done;
+        ADDRESSED size_t done;
         const long left = size - end;
         const size_t piece = left < (long)sizeof(zeros) ? (size_t)left : sizeof(zeros);
         error = _sys_write(f->handle, zeros, piece, &done);

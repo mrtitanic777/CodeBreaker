@@ -40,9 +40,9 @@ static void fill(struct _stat *about, unsigned dev, unsigned short may, const st
 
 /* Whether it is the first folder of a drive, which no search finds: "\", "c:\", or a path of dots that leads there. */
 static int is_root(const char *path) {
-    unsigned attributes;
+    ADDRESSED unsigned attributes;
     const char *at = path;
-    char here[8];
+    ADDRESSED char here[8];
     if (at[0] != 0 && at[1] == ':') at += 2;
     if (*at == 0) return 0;
     if (_sys_attributes(path, &attributes) != 0 || !(attributes & SYS_FOLDER)) return 0;
@@ -53,7 +53,7 @@ static int is_root(const char *path) {
 
 int __cdecl _stat(const char *path, struct _stat *about) {
     LARGE struct sys_file file;
-    long search;
+    ADDRESSED long search;
     const int drive = path[0] != 0 && path[1] == ':' ? (path[0] & ~0x20) - 'A' : _sys_drive() - 1;
     if (path[strcspn(path, "*?")] != 0) return _lib_no(2);
     if (is_root(path)) {

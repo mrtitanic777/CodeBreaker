@@ -86,6 +86,41 @@ CB_TEST("c_library16.programs_for_windows", [] {
     }
 });
 
+// What a program writes that calls the DLL `name`. The library works on the program's stack, which is not in its own data segment.
+Ended with_library(const std::string& name, const std::vector<std::string>& switches, Coprocessor coprocessor = Coprocessor::Present, const stdfs::path& also = {}) {
+    const cb::fs::ScopedTempDir folder("cb-clib16");
+    const auto compile = [&](std::vector<std::string> words, const std::string& source, const std::string& definitions) {
+        words.insert(words.end(), {"/nologo", cb::fs::to_text(data() / (source + ".c")), cb::fs::to_text(data() / (definitions + ".def"))});
+        const auto made = own_tools::run(own_tools::Tool::Compiler, cb::build::Processor::i86, words, folder.path(), {});
+        if (made.exit_code != 0) CB_CHECK_EQ(made.out + made.err, "");
+        CB_CHECK_EQ(made.exit_code, 0);
+    };
+    std::vector<std::string> words = {"/GD", "/Felibrary.dll"};
+    words.insert(words.end(), switches.begin(), switches.end());
+    compile(words, name, "library_16");
+    compile({"/GA", "/AS", "/Feprogram.exe"}, "uses_library_16", "uses_library_16");
+    if (!also.empty()) stdfs::copy_file(also, folder.path() / also.filename());
+    const auto run = cb::build::compare::run_program16(folder.path() / "program.exe", "", folder.path(), cb::build::compare::kMostSteps16, coprocessor);
+    CB_CHECK_EQ(run.failed, "");
+    return {cb::text::replace_all(run.out, "\r\n", "\n"), run.exit_code};
+}
+
+CB_TEST("c_library16.a_library_for_windows", [] {
+    for (const char* const model : {"/ASw", "/AMw", "/ACw", "/ALw"}) {
+        const Ended run = with_library("library_16", {model});
+        CB_CHECK_EQ(run.out, expected("library_16"));
+        CB_CHECK_EQ(run.exit_code, 3);
+    }
+});
+
+CB_TEST("c_library16.a_library_with_no_start_or_an_end_of_its_own", [] {
+    const std::string boxes = "box program: ccccccccc\nbox program: `````````\nbox program: twenty\nbox program: no more\n";
+    for (const char* const model : {"/ASw", "/ALw"}) {
+        CB_CHECK_EQ(with_library("small_library_16", {model}).out, boxes);
+        CB_CHECK_EQ(with_library("small_library_16", {model, "/DOWN_END"}).out, boxes + "box library: its own end\n");
+    }
+});
+
 CB_TEST("c_library16.a_full_stack_ends_the_program", [] {
     for (const char* const model : {"/AS", "/AL"}) {
         const Ended run = made_and_run("overflow_16", {model});
@@ -131,12 +166,18 @@ CB_TEST("c_library16.a_windows_program_computes_with_a_coprocessor", [] {
 });
 
 // WIN87EM.DLL is a part of Windows 3.1, and not of ours. It takes the place of each floating instruction that the linker marked: one without a mark stops the run.
-CB_TEST("c_library16.a_windows_program_computes_with_win87em", [] {
+stdfs::path win87em() {
     const std::string name = "toolchains/microsoft/expanded/Win_3.1/WIN87EM.DLL";
     std::error_code error;
     stdfs::path library = cb::testing::data_path("../" + name);
     if (!stdfs::is_regular_file(library, error)) library = cb::testing::beside_checkout("CodeBreaker/" + name);
     if (!stdfs::is_regular_file(library, error)) throw cb::testing::Skipped("needs WIN87EM.DLL of Windows 3.1 (" + cb::fs::to_text(library) + ")");
+    return library;
+}
+
+CB_TEST("c_library16.a_windows_program_computes_with_win87em", [] {
+    const stdfs::path library = win87em();
+    for (const char* const model : {"/ASw", "/ALw"}) CB_CHECK_EQ(with_library("library_16", {model}, Coprocessor::Absent, library).out, expected("library_16"));
     for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) {
         const Ended run = made_and_run("floating_16", {"/GA", model}, Coprocessor::Absent, library);
         CB_CHECK_EQ(cb::text::replace_all(run.out, "box floating: ", ""), expected("floating_16"));

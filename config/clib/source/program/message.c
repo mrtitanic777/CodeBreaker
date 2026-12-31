@@ -30,7 +30,7 @@ static const struct {
 };
 
 void __cdecl _amsg_exit(int number) {
-    char text[80] = HEAD;
+    ADDRESSED char text[80] = HEAD;             /* (used once at most) */
     char *at = text + strlen(text);
     int i;
     *at++ = (char)('0' + number / 10 % 10);

@@ -183,13 +183,15 @@ static const char *read_set(const char *format, unsigned char set[32]) {
 #define IS_FAR(size, distance) (DISTANCE_BY_SIZE(size, distance) == 'F' || (DISTANCE_BY_SIZE(size, distance) == 0 && sizeof(void *) == 4))
 #endif
 
-static int scan(struct source *s, const char *format, va_list more) {
+static int scan(struct source *s, const char *format, va_list arguments) {
     int stored = 0, c, any = 0;         /* any: a value was there, stored or not */
+    ADDRESSED va_list more;
+    more = arguments;
     for (; *format != 0; ++format) {
         int is_stored = 1, width = -1, is_wide, i;
         char size = 0, distance = 0;
-        unsigned char set[32];
-        struct whole w;
+        ADDRESSED unsigned char set[32];
+        ADDRESSED struct whole w;
         if (is_space((unsigned char)*format)) {
             back(s, behind_blanks(s));
             continue;
@@ -303,7 +305,7 @@ static int scan(struct source *s, const char *format, va_list more) {
 }
 
 int __cdecl _lib_scan(FILE *stream, const char *format, va_list more) {
-    struct source s;
+    ADDRESSED struct source s;
     int stored;
     s.stream = stream;
     s.read = 0;
@@ -316,7 +318,7 @@ int __cdecl _lib_scan(FILE *stream, const char *format, va_list more) {
 
 /* (the text is a stream that has all it will ever have) */
 int __cdecl _lib_scan_text(const char *text, const char *format, va_list more) {
-    FILE stream;
+    ADDRESSED FILE stream;
     memset(&stream, 0, sizeof(stream));
     stream._ptr = stream._base = (char *)text;
     stream._cnt = (int)strlen(text);

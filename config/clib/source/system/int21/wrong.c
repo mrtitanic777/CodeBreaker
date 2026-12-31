@@ -1,6 +1,7 @@
 /* _lib_wrong _lib_checked: what goes wrong in math.h */
 #include <errno.h>
 #include <io.h>
+#include <stdlib.h>
 #include <string.h>
 #include "../../math/numbers.h"
 
@@ -8,7 +9,7 @@
    logarithm. And they say what is wrong, on the error output, when the program has no _matherr of its own. */
 double __cdecl _lib_wrong(int type, char *name, double x, double y, double result) {
     static const char *const words[] = {"", "_DOMAIN", "_SING", "_OVERFLOW", "_UNDERFLOW", "_TLOSS", "_PLOSS"};
-    struct _exception e;
+    ADDRESSED struct _exception e;
     union bits a, b;
     const int is_none = (a.value = x, b.value = y, IS_NONE(a)) || IS_NONE(b);
     if (strcmp(name, "fmod") == 0) return is_none || IS_ENDLESS(a) ? result : IS_ENDLESS(b) ? x : 0;
@@ -28,9 +29,10 @@ double __cdecl _lib_wrong(int type, char *name, double x, double y, double resul
     e.arg2 = y;
     e.retval = result;
     if (_matherr(&e) == 0) {
+        /* (a program for Windows has no error output) */
         const char *const parts[] = {name, ": ", words[type], " error\n"};
         int i;
-        for (i = 0; i < 4; ++i) _write(2, parts[i], (unsigned)strlen(parts[i]));
+        for (i = 0; i < 4 && _osmode != _WIN_MODE; ++i) _write(2, parts[i], (unsigned)strlen(parts[i]));
         errno = type == _DOMAIN ? EDOM : ERANGE;
     }
     return e.retval;

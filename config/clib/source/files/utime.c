@@ -5,9 +5,9 @@
 #include "open_files.h"
 
 int __cdecl _utime(const char *path, struct _utimbuf *times) {
-    struct tm t;
-    struct sys_time written;
-    long handle;
+    ADDRESSED struct tm t;
+    ADDRESSED struct sys_time written;
+    ADDRESSED long handle;
     int error;
     error = _sys_open(path, SYS_READ | SYS_WRITE, 0x40, 0, &handle);
     if (error != 0) return _lib_no(error);

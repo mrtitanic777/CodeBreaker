@@ -91,10 +91,8 @@ public:
         task_ = &program;
         m_.set(SS, program.data);
         m_.set(SP, program.stack_offset);
-        for (const auto& library : modules_) {
-            if (library.get() == &program || !library->has_start) continue;
-            begin_library(*library);
-        }
+        for (Module* library : loaded_)
+            if (library != &program && library->has_start) begin_library(*library);
         for (const auto& [r, v] : {std::pair{DS, program.data}, {ES, prefix}, {DI, program.data}, {SI, std::uint16_t{0}}, {BX, program.stack}, {CX, program.heap}, {AX, std::uint16_t{0}},
                                    {BP, std::uint16_t{0}}, {CS, program.start.segment}, {IP, program.start.offset}})
             m_.set(r, v);
@@ -183,6 +181,7 @@ private:
         heaps_[module.data].low = ((module.is_library ? module.data_size + 0x10 : std::max<std::uint32_t>(module.stack_offset, module.data_size)) + 0x0F) & ~0xFu;
         read_entries(module);
         relocate(module, path);
+        loaded_.push_back(&module);
         return module;
     }
 
@@ -749,6 +748,7 @@ private:
     Machine16& m_;
     std::string command_line_;
     std::vector<std::unique_ptr<Module>> modules_;
+    std::vector<Module*> loaded_;            // as Windows starts them: a library after those that it needs itself
     const Module* task_ = nullptr;
     std::uint16_t prefix_ = 0;
     std::map<std::string, unsigned> gates_;

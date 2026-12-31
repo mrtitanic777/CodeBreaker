@@ -286,6 +286,19 @@ const std::vector<Source>& sources(System system) {
         static const std::vector<Source> windows16 = read_sources({"win16", "int21"});
         return windows16;
     }
+    if (system == System::Windows16Library) {
+        // What a DLL has of its own takes the place of a program's.
+        static const std::vector<Source> library = [] {
+            const auto is_own = [](const Source& s) { return s.name.starts_with("system/win16_library/"); };
+            std::vector<Source> all = read_sources({"win16_library", "win16", "int21"});
+            std::set<std::string> own;
+            for (const Source& s : all)
+                if (is_own(s)) own.insert(s.gives.begin(), s.gives.end());
+            std::erase_if(all, [&](const Source& s) { return !is_own(s) && std::ranges::any_of(s.gives, [&](const std::string& name) { return own.contains(name); }); });
+            return all;
+        }();
+        return library;
+    }
     static const std::vector<Source> win32 = read_sources({"win32"});
     return win32;
 }
@@ -321,11 +334,27 @@ void compile(std::vector<std::string> files, const stdfs::path& to, const Target
         files.erase(assembled.begin(), assembled.end());
     }
     if (files.empty()) return;
-    const auto every_second = [&](std::size_t first) {
+    // Where calls are far, each source would have a code segment of its own, and a file for Windows gives each segment some hundred bytes more. So the library's code is
+    // in two: the math, and all else. Either stays below 64 KB when a program needs everything.
+    const auto is_math = [](const std::string& name) {
+        const stdfs::path path(name), place = path.parent_path().filename();
+        return place == "math" || place == "numbers" || path.stem() == "processor";
+    };
+    const bool has_segments = is_16 && target.has_far_code();
+    const auto translate = [&](const std::vector<std::string>& some, const char* segment) {
+        if (some.empty()) return;
         std::vector<std::string> words = {"/nologo", "/c", "/O1", "/W0", "/Zl"};
-        if (is_16) words.insert(words.end(), {std::string("/A") + target.model, "/Gs"});
-        for (std::size_t i = first; i < files.size(); i += 2) words.push_back(files[i]);
+        if (has_segments) words.push_back(std::string("/NT") + segment);
+        if (is_16) words.insert(words.end(), {std::string("/A") + target.model + (target.system == System::Windows16Library ? "w" : ""), "/Gs"});
+        if (target.system == System::Windows16Library) words.emplace_back("/D_LIB_DLL");
+        words.insert(words.end(), some.begin(), some.end());
         run(own_tools::Tool::Compiler, words);
+    };
+    const auto every_second = [&](std::size_t first) {
+        std::vector<std::string> math, others;
+        for (std::size_t i = first; i < files.size(); i += 2) (has_segments && is_math(files[i]) ? math : others).push_back(files[i]);
+        translate(math, "MATH_TEXT");
+        translate(others, "_TEXT");
     };
     // (it is waited for when this half throws, too: the folder must not go before)
     std::future<void> other;
@@ -341,7 +370,7 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
     const bool is_16 = target.system != System::Win32;
     std::map<std::string, std::size_t, std::less<>> source_of;
     for (std::size_t i = 0; i < all.size(); ++i)
-        for (const std::string& name : all[i].gives) source_of.emplace("_" + name, i);
+        for (const std::string& name : all[i].gives) source_of.emplace(name.starts_with('@') ? name.substr(1) : "_" + name, i);
 
     const stdfs::path root = shipped::on_disk(folder() / "source");
     const fs::ScopedTempDir place("library", toolchain::scratch_dir(std::array{std::string_view("clib")}));
@@ -371,13 +400,13 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
             if (wanted.contains(std::string(name)) && !named.contains(std::string(name))) wanted.insert(add(std::string(name), other, is_16 ? second_name16(name, other) : second_name(name, other)));
         if (is_16) {
             for (const auto& [name, value] : kNumbers16)
-                if (wanted.contains(std::string(name)) && !named.contains(std::string(name)) && !(target.system == System::Windows16 && name.starts_with("__AH")))    // (KERNEL has these)
+                if (wanted.contains(std::string(name)) && !named.contains(std::string(name)) && !(is_windows16(target.system) && name.starts_with("__AH")))    // (KERNEL has these)
                     add(std::string(name), {}, number16(name, value));
-            if (const std::string name(kFloatingOfWindows); target.system == System::Windows16 && wanted.contains(name) && !named.contains(name)) add(name, {}, floating_of_windows());
+            if (const std::string name(kFloatingOfWindows); is_windows16(target.system) && wanted.contains(name) && !named.contains(name)) add(name, {}, floating_of_windows());
             if (std::set<std::string> routines = long_routines_among(wanted); std::erase_if(routines, [&](const std::string& name) { return named.contains(name) || source_of.contains(name); }), !routines.empty()) {
                 const bool far_code = target.has_far_code();
                 named.insert(routines.begin(), routines.end());
-                add(*routines.begin(), {}, long_routines_object(routines, far_code, far_code ? "LONGS_TEXT" : "_TEXT", "CODE"));
+                add(*routines.begin(), {}, long_routines_object(routines, far_code, "_TEXT", "CODE"));
             }
         } else {
             for (const auto& [name, value] : kNumbers)

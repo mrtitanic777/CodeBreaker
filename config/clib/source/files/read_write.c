@@ -28,10 +28,12 @@ static int as_text(struct open_file *f, char *text, size_t count, size_t *kept) 
                 if (text[from + 1] == '\n') c = text[++from];
             } else {
                 /* The last one: is an LF behind it? In a file that one is left for the next call, unless this one had nothing to give. */
-                char next;
-                size_t read = 0;
-                long place;
-                int error = _sys_read(f->handle, &next, 1, &read);
+                ADDRESSED char next;
+                ADDRESSED size_t read;
+                ADDRESSED long place;
+                int error;
+                read = 0;
+                error = _sys_read(f->handle, &next, 1, &read);
                 if (error != 0) return error;
                 if (read == 1 && next == '\n' && (to == 0 || (f->flags & (IS_DEVICE | IS_PIPE)))) {
                     c = next;
@@ -56,8 +58,9 @@ static int as_text(struct open_file *f, char *text, size_t count, size_t *kept) 
 int __cdecl _read(int file, void *to, unsigned int count) {
     struct open_file *f = _lib_file(file);
     char *text = to;
-    size_t have = 0, read = 0;
+    ADDRESSED size_t have, read;
     int error;
+    have = read = 0;
     if (f == 0) return -1;
     f->taken = 0;
     if (count == 0 || (f->flags & AT_END)) return 0;
@@ -86,12 +89,13 @@ int __cdecl _read(int file, void *to, unsigned int count) {
 int __cdecl _write(int file, const void *from, unsigned int count) {
     struct open_file *f = _lib_file(file);
     const char *text = from;
-    size_t taken = 0, done;
+    size_t taken = 0;
+    ADDRESSED size_t done;
     int error = 0;
     if (f == 0) return -1;
     if (count == 0) return 0;
     if (f->flags & APPENDS) {
-        long place;
+        ADDRESSED long place;
         _sys_seek(f->handle, 0, 2, &place);
     }
     if (f->flags & IS_TEXT) {
@@ -111,7 +115,8 @@ int __cdecl _write(int file, const void *from, unsigned int count) {
             }
         }
     } else {
-        error = _sys_write(f->handle, text, count, &taken);
+        error = _sys_write(f->handle, text, count, &done);
+        taken = done;
     }
     if (taken != 0) return (int)taken;
     if (error == 5) {                   /* (a file that is open for reading alone) */
@@ -128,7 +133,7 @@ int __cdecl _write(int file, const void *from, unsigned int count) {
 
 long __cdecl _lseek(int file, long distance, int from) {
     struct open_file *f = _lib_file(file);
-    long place;
+    ADDRESSED long place;
     int error;
     if (f == 0) return -1;
     error = _sys_seek(f->handle, distance, from, &place);
@@ -141,7 +146,7 @@ long __cdecl _tell(int file) { return _lseek(file, 0, 1); }
 
 long __cdecl _filelength(int file) {
     struct open_file *f = _lib_file(file);
-    long here, end, back;
+    ADDRESSED long here, end, back;
     int error;
     if (f == 0) return -1;
     error = _sys_seek(f->handle, 0, 1, &here);
@@ -152,7 +157,7 @@ long __cdecl _filelength(int file) {
 
 int __cdecl _eof(int file) {
     struct open_file *f = _lib_file(file);
-    long here, end, back;
+    ADDRESSED long here, end, back;
     int error;
     if (f == 0) return -1;
     error = _sys_seek(f->handle, 0, 1, &here);
@@ -173,7 +178,7 @@ int __cdecl _commit(int file) {
 int __cdecl _locking(int file, int how, long count) {
     struct open_file *f = _lib_file(file);
     int error, i;
-    long place;
+    ADDRESSED long place;
     if (f == 0) return -1;
     error = _sys_seek(f->handle, 0, 1, &place);
     for (i = 0; error == 0; ++i) {

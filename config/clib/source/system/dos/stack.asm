@@ -12,13 +12,12 @@ _BSS    segment word public 'BSS'
 _BSS    ends
         extrn   __dos_stack_top:word
 
+_TEXT   segment word public 'CODE'
 ifdef FAR_CODE
-CODE    segment word public 'CODE'
 plain   equ     <__aFchkstk>
 fast    equ     <__aFrchkstk>
 kind    equ     <far>
 else
-_TEXT   segment word public 'CODE'
 plain   equ     <__aNchkstk>
 fast    equ     <__aNrchkstk>
 kind    equ     <near>
@@ -79,9 +78,5 @@ endif
         ret
 fast    endp
 
-ifdef FAR_CODE
-CODE    ends
-else
 _TEXT   ends
-endif
         end

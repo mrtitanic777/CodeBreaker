@@ -20,9 +20,9 @@ int __cdecl _umask(int may_not) {
 
 /* A text that is read and written is to go on where its ^Z stands. */
 static int without_mark(long handle) {
-    char last;
-    size_t read;
-    long place;
+    ADDRESSED char last;
+    ADDRESSED size_t read;
+    ADDRESSED long place;
     int error;
     if (_sys_seek(handle, -1, 2, &place) != 0) return 0;        /* (an empty file) */
     error = _sys_read(handle, &last, 1, &read);
@@ -36,7 +36,7 @@ static int without_mark(long handle) {
 static int open_it(const char *path, int how, int share, int may) {
     int system_how = 0, flags = 0, error, kind, number;
     unsigned attributes = 0;
-    long handle;
+    ADDRESSED long handle;
     if (!(how & _O_BINARY) && ((how & _O_TEXT) || _fmode != _O_BINARY)) flags |= IS_TEXT;
     if (how & _O_APPEND) flags |= APPENDS;
     switch (how & (_O_RDONLY | _O_WRONLY | _O_RDWR)) {
@@ -101,7 +101,7 @@ int __cdecl _close(int file) {
 
 int __cdecl _dup(int file) {
     struct open_file *f = _lib_file(file);
-    long handle;
+    ADDRESSED long handle;
     int error, number;
     if (f == 0) return -1;
     error = _sys_duplicate(f->handle, &handle);
@@ -113,7 +113,7 @@ int __cdecl _dup(int file) {
 
 int __cdecl _dup2(int file, int as) {
     struct open_file *f = _lib_file(file);
-    long handle;
+    ADDRESSED long handle;
     int error;
     if (f == 0) return -1;
     if (as < 0 || as >= MOST_FILES) {

@@ -241,7 +241,7 @@ and what the compiler calls for (whole numbers of 64 and of 32 bits, room on the
 says which sources a program's objects need and compiles them.
 
 `cl` and `link` (32 bits) take it when an object or the command line asks for Microsoft's and none of the folders has that library: `LIBC`, `LIBCD`, `LIBCMT`, `LIBCMTD`, `MSVCRT`, `MSVCRTD` and `OLDNAMES`.
-In 16 bits it is `SLIBCE`, `MLIBCE`, `CLIBCE`, `LLIBCE` for the small, medium, compact and large model, with 7 or A for E (they are the same here), and with W behind for Windows. The huge model takes the large one's.
+In 16 bits it is `SLIBCE`, `MLIBCE`, `CLIBCE`, `LLIBCE` for the small, medium, compact and large model, with 7 or A for E (they are the same here), and with W behind for Windows; `SDLLCEW` and its kin are for a DLL of 16-bit Windows. The huge model takes the large one's.
 Every other library that is not there stays an error, and so does one of these named with its folder. The program's own library goes first; if only `OLDNAMES` is missing beside it, no more than the older names come from ours. Without `/nologo` one line says so: `CodeBreaker's C library is used`.
 The library is compiled anew for each such link, only what the program needs; a small program with `printf` takes less than a second.
 
@@ -293,7 +293,7 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 Not there: `_popen`, `_spawn...` and `_exec...`, `_controlfp` and its family (but `_fpreset`), `_searchenv`, `_cprintf` and `_cscanf`, `_hypot`, `_cabs` and the Bessel functions, functions for wide characters beyond `mbtowc` and its kin, `_mbs...`,
 `operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
 
-In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output, `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
+In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
 
 | | Microsoft's 1.52c | Ours |
 |---|---|---|
@@ -313,13 +313,18 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 | `qsort` | an order of its own among equal members | that of 2.0 |
 | `_findfirst` and its kin | not there | there |
 | `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor | neither comes by itself, only by `raise` |
+| `sprintf` in a DLL of the small or medium model | takes the arguments from the wrong segment | right |
 | `system` in Windows | not there | -1; `system(0)` is 0 |
 
 A program that does not compute with floating point needs no coprocessor. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
 
 A program has 20 files open at most, as with 1.52c. Its data and those of the library share 64 KB in the small and medium model; the library's take about as much of that as Microsoft's. A function that is compiled without `/Gs` ends the program with `R6000` when the stack is full.
 
-`system` in DOS needs version 3 or later. `printf` and `scanf` take a `long double` of 80 bits, but keep no more of it than a `double` has. Not there in 16 bits: a DLL's start (`SDLLCEW`), the tiny model, `_dos_...`, `_bios_...`, `_int86`, `_fmalloc`, `_nmalloc`, `_halloc` and the `_f...` functions of `string.h`.
+A DLL of 16-bit Windows begins with `LibMain` and ends with `WEP`, which its `.def` file exports. `WEP` is in the segment `WEP_TEXT`; it calls the DLL's own `_WEP`, if there is one, then the functions of `atexit`, and closes the files.
+Either may be left out, and a DLL may have a `WEP` of its own. The stack is that of the program that calls, not in the DLL's data segment: compile with `/ASw` and so on, and give the library's functions no
+near address of a variable on the stack. `printf` and its kin take their arguments from that stack in every model. What `malloc` gets from Windows belongs to the DLL and stays when the program that called ends.
+
+`system` in DOS needs version 3 or later. `printf` and `scanf` take a `long double` of 80 bits, but keep no more of it than a `double` has. Not there in 16 bits: the tiny model, `_dos_...`, `_bios_...`, `_int86`, `_fmalloc`, `_nmalloc`, `_halloc` and the `_f...` functions of `string.h`.
 
 ## Windows' headers and import libraries
 

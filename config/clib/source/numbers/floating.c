@@ -8,8 +8,8 @@ int _fltused = 0x9875;
 void __cdecl _lib_double_field(struct sink *sink, const struct conversion *c, va_list *more);
 
 static void scan_double(const char *text, char size, void _LIB_FAR *to) {
-    const char *end;
-    int range;
+    ADDRESSED const char *end;
+    ADDRESSED int range;
     const double value = _lib_number(text, &end, &range);
     if (to == 0) return;
     if (size == 'l') *(double _LIB_FAR *)to = value;

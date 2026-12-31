@@ -66,11 +66,14 @@ static unsigned last_digit(struct whole *w, unsigned base) {
     return (unsigned)rest;
 }
 
-static void send_whole(struct sink *sink, struct conversion *c, struct whole w) {
-    char digits[24], *at = digits + sizeof(digits);
+static void send_whole(struct sink *sink, struct conversion *c, struct whole number) {
+    ADDRESSED struct whole w;
+    ADDRESSED char digits[24];
+    char *at = digits + sizeof(digits);
     const char *before = "", *letters = "0123456789abcdef";
     unsigned base = 10;
     int length, zeros;
+    w = number;
     switch (c->letter) {
     case 'd': case 'i':
         if (w.high & 0x80000000UL) {
@@ -115,7 +118,7 @@ static void send_pointer(struct sink *sink, struct conversion *c, va_list *more)
     const char distance = DISTANCE_BY_SIZE(c->size, c->distance);
     const int is_far = distance == 'F' || (distance == 0 && sizeof(void *) == 4), length = is_far ? 9 : 4;
     unsigned long left = is_far ? va_arg(*more, unsigned long) : va_arg(*more, unsigned);
-    char digits[9];
+    ADDRESSED char digits[9];
     int i;
     for (i = length; i-- > 0;) {
         if (i == 4) {
@@ -156,9 +159,13 @@ static int number_in(const char **format, va_list *more) {
     return number;
 }
 
-int __cdecl _lib_format(struct sink *sink, const char *format, va_list more) {
+int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) {
+    ADDRESSED const char *format;
+    ADDRESSED va_list more;
+    format = text;
+    more = arguments;
     for (; *format != 0; ++format) {
-        struct conversion c;
+        ADDRESSED struct conversion c;
         struct whole w;
         char one;
         if (*format != '%') {
@@ -250,7 +257,7 @@ int __cdecl _lib_format(struct sink *sink, const char *format, va_list more) {
 }
 
 int __cdecl _lib_format_stream(FILE *stream, const char *format, va_list more) {
-    struct sink sink;
+    ADDRESSED struct sink sink;
     int count;
     sink.stream = stream;
     sink.at = sink.piece;
@@ -264,7 +271,7 @@ int __cdecl _lib_format_stream(FILE *stream, const char *format, va_list more) {
 
 /* The 0 at the end is written if there is room. */
 int __cdecl _lib_format_memory(char *to, size_t size, const char *format, va_list more) {
-    struct sink sink;
+    ADDRESSED struct sink sink;
     int count;
     sink.stream = 0;
     sink.at = to;

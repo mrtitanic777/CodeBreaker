@@ -3,12 +3,11 @@
 ; The compiler calls it with the number on the coprocessor's stack and takes DX:AX. What is behind the point is cut off. Each instruction of the
 ; coprocessor waits, so that it may be computed without one.
 
+_TEXT   segment word public 'CODE'
 ifdef FAR_CODE
-CODE    segment word public 'CODE'
 to_long equ     <__aFftol>
 kind    equ     <far>
 else
-_TEXT   segment word public 'CODE'
 to_long equ     <__aNftol>
 kind    equ     <near>
 endif
@@ -35,9 +34,5 @@ to_long proc    kind
         ret
 to_long endp
 
-ifdef FAR_CODE
-CODE    ends
-else
 _TEXT   ends
-endif
         end

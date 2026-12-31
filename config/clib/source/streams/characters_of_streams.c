@@ -16,9 +16,11 @@ int __cdecl _getw(FILE *stream) {
 }
 
 int __cdecl _putw(int number, FILE *stream) {
+    ADDRESSED int kept;
     size_t written;
+    kept = number;
     _lib_hold(stream);
-    written = _lib_write((const char *)&number, sizeof(number), stream);
+    written = _lib_write((const char *)&kept, sizeof(kept), stream);
     _lib_let_go(stream);
     return written == sizeof(number) ? number : EOF;
 }

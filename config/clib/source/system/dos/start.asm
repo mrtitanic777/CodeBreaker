@@ -32,8 +32,8 @@ _BSS    segment
         extrn   _edata:byte, _end:byte
 _BSS    ends
 
-START_TEXT segment word public 'CODE'
-        assume  cs:START_TEXT, ds:nothing, es:nothing, ss:nothing
+_TEXT   segment word public 'CODE'
+        assume  cs:_TEXT, ds:nothing, es:nothing, ss:nothing
 
 __astart proc   far
         mov     dx, ds
@@ -70,5 +70,5 @@ __astart proc   far
         call    __dos_start
 __astart endp
 
-START_TEXT ends
+_TEXT   ends
         end     __astart

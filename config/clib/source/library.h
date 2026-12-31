@@ -36,6 +36,14 @@ void __cdecl _lib_begin(void);
 #define LARGE
 #endif
 
+/* A variable whose address another function gets. A DLL of 16-bit Windows is called on the stack of the program, where a near pointer does not lead:
+   there it is a static one, too. So it takes its value from a statement, not where it is made. */
+#if defined(_LIB_DLL) && (defined(_M_I86SM) || defined(_M_I86MM))
+#define ADDRESSED static
+#else
+#define ADDRESSED
+#endif
+
 /* ---- the data of a thread */
 
 #define MESSAGE_SIZE 96

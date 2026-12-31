@@ -160,7 +160,8 @@ static void whole(const struct decimal *d, unsigned long *high, unsigned long *l
 double __cdecl _lib_nearest(const char *digits, int length, long exponent, int *range) {
     DECIMAL(d);
     union parts parts;
-    unsigned long high, low, bits[2];
+    ADDRESSED unsigned long high, low;
+    unsigned long bits[2];
     int two = 0, i, at, up;
     *range = 0;
     parts.half[0] = parts.half[1] = 0;

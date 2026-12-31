@@ -30,7 +30,7 @@ static void put_text(struct place *place, const char *text) {
 
 /* With zeros in front, unless `is_plain`. */
 static void put_number(struct place *place, int value, int digits, int is_plain) {
-    char text[12];
+    ADDRESSED char text[12];
     int at = sizeof(text);
     unsigned rest = value < 0 ? 0 : value;
     do text[--at] = (char)('0' + rest % 10);
@@ -70,7 +70,7 @@ static void put_time(struct place *place, const struct tm *t) {
 }
 
 size_t __cdecl strftime(char *to, size_t size, const char *format, const struct tm *t) {
-    struct place place;
+    ADDRESSED struct place place;
     place.to = to;
     place.room = size;
     place.is_full = 0;

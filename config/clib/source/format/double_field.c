@@ -8,8 +8,11 @@
 /* What is no number has these for digits, and is rounded as they are: with two places behind the point an infinite one is 1.#J. So it was
    with Microsoft's, and programs' output was compared with it. */
 static const char *no_number(double value) {
-    const unsigned long *half = (const unsigned long *)&value;
-    const unsigned long top = half[1] & 0xfffffUL;
+    ADDRESSED double kept;
+    const unsigned long *half = (const unsigned long *)&kept;
+    unsigned long top;
+    kept = value;
+    top = half[1] & 0xfffffUL;
     if ((half[1] & 0x7ff00000UL) != 0x7ff00000UL) return 0;
     if (top == 0 && half[0] == 0) return "1#INF";
     if (top == 0x80000UL && half[0] == 0 && (half[1] & 0x80000000UL)) return "1#IND";
@@ -56,7 +59,7 @@ static void send_digits(struct sink *sink, const struct digits *digits, int from
 void __cdecl _lib_double_field(struct sink *sink, const struct conversion *c, va_list *more) {
     const double value = c->size == 'L' ? (double)va_arg(*more, long double) : va_arg(*more, double);
     DECIMAL(number);
-    struct digits digits;
+    ADDRESSED struct digits digits;
     const char *sign = ((const unsigned char *)&value)[7] >> 7 ? "-" : c->plus ? "+" : c->blank ? " " : "";
     char letter = (char)(c->letter | 0x20);
     int precision = c->precision < 0 ? 6 : c->precision, length, point, whole, blanks, has_point;
