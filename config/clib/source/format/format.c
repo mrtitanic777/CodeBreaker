@@ -117,7 +117,7 @@ static void send_whole(struct sink *sink, struct conversion *c, struct whole num
 static void send_pointer(struct sink *sink, struct conversion *c, va_list *more) {
     const char distance = DISTANCE_BY_SIZE(c->size, c->distance);
     const int is_far = distance == 'F' || (distance == 0 && sizeof(void *) == 4), length = is_far ? 9 : 4;
-    unsigned long left = is_far ? va_arg(*more, unsigned long) : va_arg(*more, unsigned);
+    unsigned long left = is_far || sizeof(void *) == 4 ? va_arg(*more, unsigned long) : va_arg(*more, unsigned);
     ADDRESSED char digits[9];
     int i;
     for (i = length; i-- > 0;) {

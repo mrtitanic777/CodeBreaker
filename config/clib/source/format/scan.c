@@ -180,7 +180,7 @@ static const char *read_set(const char *format, unsigned char set[32]) {
 }
 
 #ifdef _LIB_16
-#define IS_FAR(size, distance) (DISTANCE_BY_SIZE(size, distance) == 'F' || (DISTANCE_BY_SIZE(size, distance) == 0 && sizeof(void *) == 4))
+#define IS_FAR(size, distance) (DISTANCE_BY_SIZE(size, distance) == 'F' || sizeof(void *) == 4)
 #endif
 
 static int scan(struct source *s, const char *format, va_list arguments) {

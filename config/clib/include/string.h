@@ -49,6 +49,40 @@ char *_LIB_CALL _strrev(char *text);
 char *_LIB_CALL _strset(char *text, int c);
 char *_LIB_CALL _strnset(char *text, int c, size_t count);
 
+#ifdef _LIB_16
+/* The same with far pointers. In every memory model they are far functions, too. */
+void __far *__far __cdecl _fmemcpy(void __far *to, const void __far *from, size_t count);
+void __far *__far __cdecl _fmemmove(void __far *to, const void __far *from, size_t count);
+void __far *__far __cdecl _fmemset(void __far *to, int byte, size_t count);
+int __far __cdecl _fmemcmp(const void __far *a, const void __far *b, size_t count);
+int __far __cdecl _fmemicmp(const void __far *a, const void __far *b, unsigned int count);
+void __far *__far __cdecl _fmemchr(const void __far *in, int byte, size_t count);
+void __far *__far __cdecl _fmemccpy(void __far *to, const void __far *from, int last, unsigned int count);
+size_t __far __cdecl _fstrlen(const char __far *text);
+char __far *__far __cdecl _fstrcpy(char __far *to, const char __far *from);
+char __far *__far __cdecl _fstrncpy(char __far *to, const char __far *from, size_t count);
+char __far *__far __cdecl _fstrcat(char __far *to, const char __far *from);
+char __far *__far __cdecl _fstrncat(char __far *to, const char __far *from, size_t count);
+int __far __cdecl _fstrcmp(const char __far *a, const char __far *b);
+int __far __cdecl _fstrncmp(const char __far *a, const char __far *b, size_t count);
+int __far __cdecl _fstricmp(const char __far *a, const char __far *b);
+int __far __cdecl _fstrnicmp(const char __far *a, const char __far *b, size_t count);
+char __far *__far __cdecl _fstrchr(const char __far *in, int c);
+char __far *__far __cdecl _fstrrchr(const char __far *in, int c);
+char __far *__far __cdecl _fstrstr(const char __far *in, const char __far *text);
+char __far *__far __cdecl _fstrpbrk(const char __far *in, const char __far *any);
+size_t __far __cdecl _fstrspn(const char __far *in, const char __far *any);
+size_t __far __cdecl _fstrcspn(const char __far *in, const char __far *any);
+char __far *__far __cdecl _fstrtok(char __far *in, const char __far *between);
+char __far *__far __cdecl _fstrlwr(char __far *text);
+char __far *__far __cdecl _fstrupr(char __far *text);
+char __far *__far __cdecl _fstrrev(char __far *text);
+char __far *__far __cdecl _fstrset(char __far *text, int c);
+char __far *__far __cdecl _fstrnset(char __far *text, int c, size_t count);
+char __far *__far __cdecl _fstrdup(const char __far *text);
+char __near *__far __cdecl _nstrdup(const char __far *text);
+#endif
+
 #if !__STDC__                           /* the older names */
 int _LIB_CALL stricmp(const char *a, const char *b);
 int _LIB_CALL strcmpi(const char *a, const char *b);

@@ -49,7 +49,7 @@ std::vector<Source> read_sources(const std::set<stdfs::path>& systems) {
         const stdfs::path name = file.lexically_relative(root);
         const bool is_assembler = file.extension() == ".asm";
         if (!is_assembler && file.extension() != ".c") continue;
-        if (*name.begin() == "system" && !systems.contains(name.parent_path().filename())) continue;
+        if (*name.begin() == "system" && !systems.contains(*std::next(name.begin()))) continue;
         if (*name.begin() == "compiler" && !systems.contains("win32")) continue;       // (what compiled code calls for is made elsewhere in 16 bits)
         out.push_back({name.generic_string(), names_in_front(fs::read_text(file))});
     }
@@ -341,20 +341,23 @@ void compile(std::vector<std::string> files, const stdfs::path& to, const Target
         return place == "math" || place == "numbers" || path.stem() == "processor";
     };
     const bool has_segments = is_16 && target.has_far_code();
-    const auto translate = [&](const std::vector<std::string>& some, const char* segment) {
+    // The folder far_data: the usual functions once more, for far pointers. They are far functions in every memory model, so the large one makes them.
+    const auto is_far = [](const std::string& name) { return stdfs::path(name).parent_path().filename() == "far_data"; };
+    const auto translate = [&](const std::vector<std::string>& some, const char* segment, char model) {
         if (some.empty()) return;
         std::vector<std::string> words = {"/nologo", "/c", "/O1", "/W0", "/Zl"};
-        if (has_segments) words.push_back(std::string("/NT") + segment);
-        if (is_16) words.insert(words.end(), {std::string("/A") + target.model + (target.system == System::Windows16Library ? "w" : ""), "/Gs"});
+        if (has_segments || model != target.model) words.push_back(std::string("/NT") + segment);
+        if (is_16) words.insert(words.end(), {std::string("/A") + model + (target.system == System::Windows16Library ? "w" : ""), "/Gs"});
         if (target.system == System::Windows16Library) words.emplace_back("/D_LIB_DLL");
         words.insert(words.end(), some.begin(), some.end());
         run(own_tools::Tool::Compiler, words);
     };
     const auto every_second = [&](std::size_t first) {
-        std::vector<std::string> math, others;
-        for (std::size_t i = first; i < files.size(); i += 2) (has_segments && is_math(files[i]) ? math : others).push_back(files[i]);
-        translate(math, "MATH_TEXT");
-        translate(others, "_TEXT");
+        std::vector<std::string> math, far_ones, others;
+        for (std::size_t i = first; i < files.size(); i += 2) (is_far(files[i]) ? far_ones : has_segments && is_math(files[i]) ? math : others).push_back(files[i]);
+        translate(math, "MATH_TEXT", target.model);
+        translate(far_ones, "_TEXT", 'L');
+        translate(others, "_TEXT", target.model);
     };
     // (it is waited for when this half throws, too: the folder must not go before)
     std::future<void> other;

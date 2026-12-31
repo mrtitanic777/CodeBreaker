@@ -305,7 +305,6 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 | `atof("-0")` | 0.0 | -0.0 |
 | `printf` of 1.25e-7 with `%.1e` | rounds the 15 digits it has: `1.3e-007` | rounds the number itself, which is a little less: `1.2e-007` |
 | `localtime` of a time before 1970 | ends the program (R6003) | the date |
-| `%Fs`, `%Np` behind each other in the compact and large model | takes some pointers for the wrong kind | as they are written |
 | `_open` with access 3, which does not exist | opens the file | -1, `EINVAL` |
 | `_lseek` before the beginning | goes there | -1, `EINVAL`, and stays where it was |
 | `setvbuf` with a buffer of 1 | 0 | -1 |
@@ -324,7 +323,11 @@ A DLL of 16-bit Windows begins with `LibMain` and ends with `WEP`, which its `.d
 Either may be left out, and a DLL may have a `WEP` of its own. The stack is that of the program that calls, not in the DLL's data segment: compile with `/ASw` and so on, and give the library's functions no
 near address of a variable on the stack. `printf` and its kin take their arguments from that stack in every model. What `malloc` gets from Windows belongs to the DLL and stays when the program that called ends.
 
-`system` in DOS needs version 3 or later. `printf` and `scanf` take a `long double` of 80 bits, but keep no more of it than a `double` has. Not there in 16 bits: the tiny model, `_dos_...`, `_bios_...`, `_int86`, `_fmalloc`, `_nmalloc`, `_halloc` and the `_f...` functions of `string.h`.
+`system` in DOS needs version 3 or later. `printf` and `scanf` take a `long double` of 80 bits, but keep no more of it than a `double` has. In the compact and large model
+`%Ns` and `%Np` take a far pointer from the arguments all the same, as with 1.52c: give them a `char *`.
+
+What only 16 bits have is there in every memory model: the far and the near heap (`_fmalloc`, `_nmalloc` and their kin, `_halloc`), the `_f...` functions of `string.h`, `dos.h` with `_int86`, `_intdos` and `_dos_...`, and `bios.h`.
+For DOS alone: `_dos_allocmem`, `_dos_freemem`, `_dos_setblock`, `_dos_keep` and `_chain_intr`. Not there: the tiny model, heaps in a segment of one's own (`_bheapseg`), `_heapwalk`, `_heapset`, `_memavl`, `_harderr` and overlays.
 
 ## Windows' headers and import libraries
 

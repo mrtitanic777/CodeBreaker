@@ -1,4 +1,5 @@
 /* _sys_begin _sys_program _sys_say: the version, the program's name, and its last words */
+#include <dos.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../int21/int21.h"
@@ -9,6 +10,7 @@ void __cdecl _sys_begin(void) {
     _osmajor = (unsigned char)version;
     _osminor = (unsigned char)(version >> 8);
     _osver = _osmajor << 8 | _osminor;
+    _osversion = _osminor << 8 | _osmajor;
 }
 
 /* The name stands behind the environment and a number, from DOS 3 on. */

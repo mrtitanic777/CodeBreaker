@@ -1,8 +1,8 @@
-/* _osver _osmajor _osminor _winver _winmajor _winminor _osmode _cpumode _sys_exit _sys_number _sys_command_line _sys_environment _sys_set_variable _int21_give _int21_environment _int21_length: the program */
+/* _osver _osversion _osmajor _osminor _winver _winmajor _winminor _osmode _cpumode _sys_exit _sys_number _sys_command_line _sys_environment _sys_set_variable _int21_give _int21_environment _int21_length: the program */
 #include <stdlib.h>
 #include "int21.h"
 
-unsigned __near _osver = 0, __near _winver = 0;
+unsigned __near _osver = 0, __near _osversion = 0, __near _winver = 0;
 unsigned char __near _osmajor = 0, __near _osminor = 0, __near _winmajor = 0, __near _winminor = 0;
 unsigned char __near _osmode = _DOS_MODE, __near _cpumode = _REAL_MODE;
 

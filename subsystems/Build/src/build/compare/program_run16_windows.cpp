@@ -58,6 +58,14 @@ struct NearHeap {
         taken[static_cast<std::uint16_t>(at)] = static_cast<std::uint16_t>(size);
         return static_cast<std::uint16_t>(at);
     }
+    std::uint32_t largest_free() const {
+        std::uint32_t at = low, most = 0;
+        for (const auto& [start, length] : taken) {
+            most = std::max(most, start - at);
+            at = start + length;
+        }
+        return at < high ? std::max(most, high - at) : most;
+    }
 };
 
 struct Message {
@@ -594,6 +602,7 @@ private:
             return std::uint32_t{at};
         });
         add("KERNEL.7", "LocalFree", "w", [this](const Given& g) { return near_heap().taken.erase(g.w(0)) != 0 ? 0u : std::uint32_t{g.w(0)}; });
+        add("KERNEL.13", "LocalCompact", "w", [this](const Given&) { return near_heap().largest_free(); });
         for (const char* key : {"KERNEL.8", "KERNEL.11"}) add(key, "LocalLock", "w", [](const Given& g) { return std::uint32_t{g.w(0)}; });
         for (const char* key : {"KERNEL.9", "KERNEL.12"}) add(key, "LocalUnlock", "w", [](const Given&) { return 0u; });
         add("KERNEL.10", "LocalSize", "w", [this](const Given& g) {

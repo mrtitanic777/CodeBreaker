@@ -1,4 +1,4 @@
-/* _heap_segment _heap_resize_segment _heap_release_segment: Windows' memory */
+/* _heap_segment _heap_resize_segment _heap_release_segment _heap_huge: Windows' memory */
 #include "win16.h"
 #include "../int21/blocks.h"
 
@@ -14,6 +14,7 @@ unsigned long __far __pascal GlobalHandle(unsigned segment);
 #else
 #define OWNER 0
 #endif
+#define ZEROED 0x0040
 #define HANDLE_OF(segment) ((unsigned)GlobalHandle(segment))
 
 unsigned __cdecl _heap_segment(unsigned size) {
@@ -35,4 +36,9 @@ void __cdecl _heap_release_segment(unsigned segment) {
     const unsigned handle = HANDLE_OF(segment);
     GlobalUnlock(handle);
     GlobalFree(handle);
+}
+
+unsigned __cdecl _heap_huge(unsigned long size) {
+    const unsigned handle = GlobalAlloc(MAY_MOVE | ZEROED | OWNER, size);
+    return handle == 0 ? 0 : SEGMENT_OF(GlobalLock(handle));
 }
