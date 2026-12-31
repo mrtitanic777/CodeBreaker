@@ -7,9 +7,8 @@
 // host callbacks: the import stand-in (import_stub), a call into another of the module's
 // functions (answer), and interrupts (on_intr); the branch log and the ports' device model stay
 // host hooks.
+#include <array>
 #include <cstring>
-#include <mutex>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -25,21 +24,13 @@ static constexpr int64_t W_MAX_MAPS = 512;            // emulator._MAX_MAPS
 static constexpr int64_t W_MAX_MEMOPS = 3000000;      // emulator._MAX_MEMOPS
 static constexpr int64_t W_MAX_PATH = 20000;
 
-// emulator._pattern: what a page nothing set holds when a run asks for one filled.
-static const std::vector<uint8_t> &pattern(uint64_t base) {
-    static std::mutex lk;
-    static std::unordered_map<uint64_t, std::vector<uint8_t>> cache;
-    std::lock_guard<std::mutex> g(lk);
-    auto it = cache.find(base);
-    if (it == cache.end()) {
-        if (cache.size() > 4096)
-            cache.clear();
-        std::vector<uint8_t> p(W_PAGE);
-        for (uint64_t i = 0; i < W_PAGE; i++)
-            p[i] = uint8_t(((base + i) * 0x9E3779B1ull >> 13) & 0xFF);
-        it = cache.emplace(base, std::move(p)).first;
-    }
-    return it->second;
+// emulator._pattern: what a page nothing set holds when a run asks for one filled. (Made anew each time: runs on
+// other threads share nothing with this one.)
+static std::array<uint8_t, W_PAGE> pattern(uint64_t base) {
+    std::array<uint8_t, W_PAGE> p;
+    for (uint64_t i = 0; i < W_PAGE; i++)
+        p[i] = uint8_t(((base + i) * 0x9E3779B1ull >> 13) & 0xFF);
+    return p;
 }
 
 struct W16Run;
@@ -225,7 +216,7 @@ static bool on_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int s
         r->mapped.insert(base);
         newly++;
         if (r->fill) {
-            const std::vector<uint8_t> &p = pattern(base);
+            const std::array<uint8_t, W_PAGE> p = pattern(base);
             ucl().mem_write(uc, base, p.data(), W_PAGE);
         }
     }
