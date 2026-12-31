@@ -934,6 +934,33 @@ CB_TEST("translate.native_l2.c_backend.an_or_before_an_and_keeps_its_brackets", 
     CB_CHECK(written("&&", "||").find("(wa && wb || (wc))") != std::string::npos);   // (&& binds first there: as before)
 });
 
+// ... and where L2 says which segment the instruction read, that is the answer, whatever the pointer was set to: here to what a call gives, which no text tells.
+CB_TEST("translate.native_l2.c_backend.a_near_read_is_in_the_segment_l2_states", [] {
+    const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");
+    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
+    if (found == l2cases_recorded().end() || found->second.empty()) return;
+    const cb::Json word = {{"kind", "u16"}}, near_word = {{"kind", "ptr"}, {"space", "near"}, {"to", word}}, table = {{"kind", "array"}, {"elem", word}, {"count", 4}};
+    const auto name = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+    const auto local = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
+    const auto stmt = [](cb::Json t, cb::Json v) { return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", std::move(t)}, {"value", std::move(v)}}}}; };
+    const auto written = [&](const char* segment, bool of_the_frame) {
+        cb::Json args = cb::json::parse(found->second[0].args), read = {{"node", "Unary"}, {"op", "*"}, {"type", word}, {"x", name("puStack_8", near_word)}};
+        if (segment != nullptr) read["access"] = {{"bytes", 2}, {"space", "near"}, {"segment", segment}};
+        const cb::Json given = {{"node", "Call"}, {"type", near_word}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "g"}}}}}, {"args", cb::Json::array()}};
+        args[0]["$v"]["body"] = cb::Json::array({local("auStack_1c", table), local("puStack_8", near_word), local("w", word),
+                                                 stmt(name("puStack_8", near_word), of_the_frame ? name("auStack_1c", table) : given), stmt(name("w", word), read)});
+        args.back()["stack_apart"] = true;
+        const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+        CB_CHECK_EQ(status, 0);
+        return status != 0 ? std::string() : cb::json::parse(text)["$t"][0].get<std::string>();
+    };
+    const auto through_ss = [](const std::string& c) { return c.find("w = *((uint2 __based(__segname(\"_STACK\")) *)puStack_8)") != std::string::npos; };
+    CB_CHECK(through_ss(written("ss", false)));
+    CB_CHECK(!through_ss(written("ds", true)));
+    CB_CHECK(!through_ss(written(nullptr, false)));   // (nothing stated: by what the pointer was set to, as before)
+    CB_CHECK(through_ss(written(nullptr, true)));
+});
+
 // ... and so is a place between the fields of the record it points at, which is written as so many bytes past it (SYSDETMG's sub_5_8EFA: `mov ss:[si+8], 3FFh`).
 CB_TEST("translate.native_l2.c_backend.an_unnamed_field_of_a_record_in_the_frame_is_read_through_ss", [] {
     const auto found = l2cases_recorded().find("c_backend/moved_buffer_fields");

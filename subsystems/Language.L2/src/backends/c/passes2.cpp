@@ -1422,15 +1422,35 @@ void frame_pointers_through_ss(Nodes& nodes, const std::set<std::string>& arrays
         if (to.get("node") == "Name" && !field_sym(to) && (is_far(to.get("type")) || now->far.count(name_of(to)) != 0)) through_ss(at(e, "value"), at(e, "value"), type_text(to.get("type"), "", true));
     }
     const ParentMap parent = parents(nodes);
+    // Whether L2 says the machine's read or write at `e`, or of a member of what is there, was in SS (docs/design/l2.md, "Reads and writes"): nothing where it
+    // was through a far pointer, or no read of its own.
+    const auto stated = [&](X e) -> std::optional<bool> {
+        while (e.is_dict()) {
+            if (const ir::Access* a = e.access()) {
+                if (a->space != ir::AddressSpace::Near || !a->segment) return std::nullopt;
+                const auto* reg = std::get_if<ir::SegmentRegister>(&*a->segment);
+                return reg != nullptr && *reg == ir::SegmentRegister::Ss;
+            }
+            const X up = parent_of(parent, e);
+            if (!up.is_dict()) break;
+            const std::string kind = node_kind(up);
+            if (kind != "Paren" && !(kind == "Select" && id(at(up, "obj")) == id(e)) && !(kind == "Index" && id(at(up, "arr")) == id(e) && e.get("type").get("kind") == "array")) break;
+            e = up;
+        }
+        return std::nullopt;
+    };
     for (const auto& np : nodes) {
         const X& e = np.e;
         X p;
         if (at(e, "node") == "Index") p = at(e, "arr");
         else if (e.is_dict() && star(e)) p = at(e, "x");
-        if (p.is_none() || in_whole(e) || (in_whole(p) && p.get("node") != "Name") || !placed(p, held) || (held.empty() && here.empty() && !varies(p))) continue;
+        if (p.is_none() || in_whole(e) || (in_whole(p) && p.get("node") != "Name")) continue;
+        const std::optional<bool> ss = stated(e);
+        if (ss ? !*ss || !varies(p) : !placed(p, held) || (held.empty() && here.empty() && !varies(p))) continue;
         // (not a frame's array itself, which the compiler reads through ss; nor what only makes an address of it, `&p->f_2`)
         const X base = p.get("node") == "Paren" ? at(p, "x") : p;
-        if (base.get("node") == "Name" && ((held.count(name_of(base)) == 0 && here.count(id(base)) == 0) || fars.count(name_of(base)) != 0)) continue;
+        if (base.get("node") == "Name" && ((!ss && held.count(name_of(base)) == 0 && here.count(id(base)) == 0) || fars.count(name_of(base)) != 0 || now->far.count(name_of(base)) != 0)) continue;
+        if (ss && (is_far(p.get("type")) || mark(p) == "_far")) continue;
         X up = parent_of(parent, e);
         while (up.is_dict() && (up.get("node") == "Select" || up.get("node") == "Paren" || (up.get("node") == "Index" && up.get("arr").get("type").get("kind") == "array"))) up = parent_of(parent, up);
         if (up.is_dict() && up.get("node") == "Unary" && up.get("op") == "&" && !py::truthy(up.get("postfix"))) continue;
