@@ -4,6 +4,8 @@
 
 #include <mutex>
 #include <set>
+#include <utility>
+#include <vector>
 
 #include "core/error.hpp"
 #include "core/parallel.hpp"
@@ -21,15 +23,16 @@ using knowledge::Value;
 
 namespace {
 
-Value row_of(const prototypes::Prototype& p) {
+Value row_of(prototypes::Prototype p) {
     Value::List parameters;
-    for (const prototypes::Parameter& a : p.parameters) parameters.push_back(Value(Value::List{Value(a.type), Value(a.name)}));
+    parameters.reserve(p.parameters.size());
+    for (prototypes::Parameter& a : p.parameters) parameters.push_back(Value(Value::List{Value(std::move(a.type)), Value(std::move(a.name))}));
     Value::Map m;
-    m.insert_or_assign("returns", Value(p.returns));
-    m.insert_or_assign("convention", Value(p.convention));
-    m.insert_or_assign("marker", Value(p.marker));
+    m.insert_or_assign("returns", Value(std::move(p.returns)));
+    m.insert_or_assign("convention", Value(std::move(p.convention)));
+    m.insert_or_assign("marker", Value(std::move(p.marker)));
     m.insert_or_assign("parameters", Value(std::move(parameters)));
-    m.insert_or_assign("header", Value(p.header));
+    m.insert_or_assign("header", Value(std::move(p.header)));
     return Value(std::move(m));
 }
 
@@ -66,11 +69,8 @@ prototypes::PrototypeMap map_of(const Rows& rows) {
     return out;
 }
 
-Rows rows_of(const prototypes::PrototypeMap& map) {
-    Rows out;
-    out.reserve(map.size());
-    for (const auto& [name, p] : map) out.insert_or_assign(name, row_of(p));
-    return out;
+void tell_rows(prototypes::PrototypeMap map, const Store::RowTold& tell) {
+    for (auto& [name, p] : map) tell(name, row_of(std::exchange(p, {})));   // (each let go when its row is told)
 }
 
 std::string text_cell(const Value& list, std::size_t at) {
@@ -172,12 +172,19 @@ private:
     std::set<std::string> undecided_;   // looked for in this run, and not found
 };
 
-// The base's declarations, a name at a time.
+const knowledge::KindId kPrototypes64{"win64", "prototype"};
+
+// The base's declarations, a name at a time. The Windows SDK's, for 64-bit modules, are more than all the others: they are made when the first
+// one is asked for.
 class KeptPrototypes : public prototypes::PrototypeSource {
 public:
-    KeptPrototypes(Store& store, bool w64) : store_(store), w64_(w64) {}
+    KeptPrototypes(Store& store, prototypes::HeaderFolders folders) : store_(store), folders_(std::move(folders)) {
+        // (rows made from an SDK that has changed since are made again now: what is already written is compared with them before anything asks)
+        const std::optional<std::string> made = folders_.w64.empty() ? std::nullopt : store_.stamp_of(kPrototypes64.platform, kPrototypes64.kind);
+        if (made && *made != prototypes::stamp64(folders_)) (void)has64();
+    }
     std::optional<prototypes::Prototype> find(const std::string& name, prototypes::Bits bits) const override {
-        if (bits == prototypes::Bits::W64 && !w64_) return std::nullopt;
+        if (bits == prototypes::Bits::W64 && !has64()) return std::nullopt;
         const std::optional<Value> row = store_.get(bits == prototypes::Bits::W16 ? "win16" : bits == prototypes::Bits::W64 ? "win64" : "win32", "prototype", name);
         return row ? std::optional(prototype_of(*row)) : std::nullopt;
     }
@@ -188,19 +195,28 @@ public:
     }
     prototypes::Headers all() const override {
         return {map_of(store_.table("win32", "prototype")), map_of(store_.table("win16", "prototype")),
-                w64_ ? map_of(store_.table("win64", "prototype")) : prototypes::PrototypeMap()};
+                has64() ? map_of(store_.table("win64", "prototype")) : prototypes::PrototypeMap()};
     }
 
 private:
+    bool has64() const {
+        if (folders_.w64.empty()) return false;
+        std::call_once(made64_, [&] {
+            store_.ensure_told(kPrototypes64, prototypes::stamp64(folders_), [&](const Store::RowTold& tell) { tell_rows(prototypes::read_headers64(folders_), tell); },
+                               "the Windows SDK", Origin::Derived);
+        });
+        return true;
+    }
+
     Store& store_;
-    bool w64_;
+    prototypes::HeaderFolders folders_;
+    mutable std::once_flag made64_;
 };
 
-// {NAME: as the headers write it}: the 16-bit headers' before the 32-bit ones'.
-Rows spellings(const prototypes::Headers& headers) {
-    Rows out;
-    for (const prototypes::PrototypeMap* map : {&headers.w32, &headers.w16})
-        for (const auto& [name, p] : *map) out.insert_or_assign(text::upper(name), Value(name));
+std::vector<std::string> names_in(const prototypes::PrototypeMap& map) {
+    std::vector<std::string> out;
+    out.reserve(map.size());
+    for (const auto& [name, p] : map) out.push_back(name);
     return out;
 }
 
@@ -213,20 +229,29 @@ const prototypes::PrototypeTable& prototypes_of(knowledge::Knowledge& kb) {
         const prototypes::HeaderFolders& folders = kb.header_folders();
         Store& store = kb.store();
         const std::string stamp = prototypes::stamp(folders);
-        // the headers are read once, whichever width asks first, and only when the base has none made from these folders
-        std::optional<prototypes::Headers> read;
-        const auto headers = [&]() -> const prototypes::Headers& {
-            if (!read) read = prototypes::read_headers(folders);
-            return *read;
+        // The headers are read only when the base has none made from these folders, one width after the other: together they would take
+        // more memory than all of a small module's decompiling. Their names are kept for the spellings.
+        std::optional<std::vector<std::string>> names32, names16;
+        const auto make = [&](std::string platform, prototypes::Bits bits, std::optional<std::vector<std::string>>& names) {
+            store.ensure_told({std::move(platform), "prototype"}, stamp, [&](const Store::RowTold& tell) {
+                prototypes::PrototypeMap read = prototypes::read_headers(folders, bits);
+                names = names_in(read);
+                tell_rows(std::move(read), tell);
+            }, "the headers", Origin::Derived);
         };
-        store.ensure_made({"win32", "prototype"}, stamp, [&] { return rows_of(headers().w32); }, "the headers", Origin::Derived);
-        store.ensure_made({"win16", "prototype"}, stamp, [&] { return rows_of(headers().w16); }, "the headers", Origin::Derived);
-        store.ensure_made({"windows", "prototype.spelling"}, stamp, [&] { return spellings(headers()); }, "the headers", Origin::Derived);
-        // (the Windows SDK's declarations, for 64-bit modules, kept apart: read only when the SDK changes, and never with the period headers)
-        if (!folders.w64.empty())
-            store.ensure_made({"win64", "prototype"}, prototypes::stamp64(folders), [&] { return rows_of(prototypes::read_headers64(folders)); }, "the Windows SDK",
-                              Origin::Derived);
-        return std::make_shared<prototypes::PrototypeTable>(std::make_unique<const KeptPrototypes>(store, !folders.w64.empty()));
+        make("win32", prototypes::Bits::W32, names32);
+        make("win16", prototypes::Bits::W16, names16);
+        // {NAME: as the headers write it}: the 16-bit headers' before the 32-bit ones'.
+        store.ensure_made({"windows", "prototype.spelling"}, stamp, [&] {
+            if (!names32) names32 = names_in(prototypes::read_headers(folders, prototypes::Bits::W32));
+            if (!names16) names16 = names_in(prototypes::read_headers(folders, prototypes::Bits::W16));
+            Rows out;
+            for (const std::vector<std::string>* names : {&*names32, &*names16})
+                for (const std::string& name : *names) out.insert_or_assign(text::upper(name), Value(name));
+            return out;
+        }, "the headers", Origin::Derived);
+        // (the Windows SDK's declarations, for 64-bit modules, are kept apart and never read with the period headers)
+        return std::make_shared<prototypes::PrototypeTable>(std::make_unique<const KeptPrototypes>(store, folders));
     });
     return *static_cast<const prototypes::PrototypeTable*>(made.get());
 }
