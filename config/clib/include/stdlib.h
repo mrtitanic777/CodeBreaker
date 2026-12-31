@@ -80,6 +80,9 @@ void *_LIB_CALL bsearch(const void *key, const void *array, size_t count, size_t
 extern int __mb_cur_max;
 #define MB_CUR_MAX __mb_cur_max
 int _LIB_CALL mblen(const char *text, size_t count);
+#ifndef _LIB_16
+size_t _LIB_CALL _mbstrlen(const char *text);   /* in characters */
+#endif
 int _LIB_CALL mbtowc(wchar_t *to, const char *text, size_t count);
 int _LIB_CALL wctomb(char *to, wchar_t c);
 size_t _LIB_CALL mbstowcs(wchar_t *to, const char *text, size_t count);

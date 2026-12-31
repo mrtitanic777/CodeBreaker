@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <tchar.h>
 #include <sys/types.h>
 #include <sys/locking.h>
 #include <sys/stat.h>
@@ -30,6 +31,8 @@
 #include <sys/utime.h>
 #include <time.h>
 #ifndef _M_I86
+#include <mbctype.h>
+#include <mbstring.h>
 #include <wchar.h>
 #endif
 

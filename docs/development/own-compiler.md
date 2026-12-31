@@ -265,6 +265,11 @@ It does as Microsoft's of Visual C++ 2.0, whose results are recorded in the test
 | `atexit` functions after `_cexit` | run again at the end | run once |
 | `_close` of a file closed already | 0 | -1, `EBADF` |
 | `strtol("0x", &end, 16)` | `end` before the 0 | `end` behind the 0 |
+| `_mbsinc`, `_mbsnccnt` and all others of `mbstring.h` where the text ends with half a character | some step or read past its end, some take the half for a character, `_mbslwr` gives null | the text ends before the half |
+| `_mbsdec` at the second byte of the first character | the place before the text | the start |
+| `_mbsncoll`, `_mbsnicoll` where a character of one text has one byte and that of the other two | compare as many bytes of both | as many characters of both |
+| `_mbctolower`, `_mbctoupper` of a letter whose other form the code page has not | a question mark and a byte | the letter itself |
+| `_mbsstr("", "")` | null | the text |
 | `strtoul` of a negative number that is too large | 1 | `ULONG_MAX` |
 | `strtod`, `atof` | some 20 digits count | all digits count: the nearest double |
 | Digits of a double (`printf`, `_ecvt`, `_fcvt`) | 17, then zeros | all of them |
@@ -319,8 +324,9 @@ In a file of text a wide character is one byte, in a binary one it is two. In th
 
 Names of files, commands and variables in wide characters (`_wfopen`, `_wspawnl`, `_wgetenv`) go to the functions of Windows that take them so, and nothing is lost on the way; Windows 95 has none of these functions, so there they fail, as with 2.0. The library's own sources for names are compiled twice (`source/character.h`). A program may begin with `wmain` or `wWinMain`: then `__wargv`, `_wenviron` and `_wpgmptr` are set, and `__argv` and `_pgmptr` are null. The environment of the other kind of character is made when something first asks for it; from then on `_putenv` and `_wputenv` change both. The format of `wcsftime` is a narrow text, as in 2.0's headers.
 
-Not there: `_mbs...`,
-`operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
+Characters of one byte or two (`mbstring.h`, `mbctype.h`; in 32 bits alone, `source/multibyte`) follow the code page of `_setmbcp`, not `setlocale`. A program begins with the page of Windows. 932, 936, 949, 950 and 1361 are known here, 936 and 949 with first bytes from A1h on, as with 2.0; others are asked of Windows. The kinds, letters and order of characters of two bytes come from Windows, too, for the first four of them. `tchar.h` has one name for the functions of all three kinds of texts; in 16 bits it leads to those of one byte alone, as with 1.52c.
+
+Not there: `operator new` and the exceptions of C++. A program that calls one of them gets `LNK2001`.
 
 In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, the messages of `math.h` on the error output (in DOS), `HUGE_VAL` as the largest number, `sin`, `cos` and `tan` lost from 2147483648 on. Otherwise are these, beside those of the table above:
 
