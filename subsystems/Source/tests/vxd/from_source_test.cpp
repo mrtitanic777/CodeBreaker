@@ -7,6 +7,7 @@
 
 #include "base/config.hpp"
 #include "base/corpus.hpp"
+#include "base/tree_config.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -191,7 +192,7 @@ CB_TEST("source.vxd.from_source.splitter_compiles_and_links_with_the_period_tool
     // only where the DDK (its includes, MASM 6.11d, LINK 2.60) and its names are set up (the settings, CB_CHECKOUT_ROOT): then the readable source is
     // assembled and linked, and the file written is the LE writer's: the original's size and objects
     const cb::config::Config& config = cb::config::current();
-    const std::filesystem::path tools_root = std::filesystem::is_directory(config.checkout_root() / "toolchains") ? config.checkout_root() : config.main_checkout();
+    const std::filesystem::path tools_root = cb::testing::tools_folder(config.checkout_root());
     std::error_code ec;
     if (!std::filesystem::is_regular_file(tools_root / "toolchains" / "microsoft" / "sdks" / "nt351-ddk" / "DDK" / "BIN" / "I386" / "FREE" / "ML.EXE", ec)) throw cb::testing::Skipped("needs the NT 3.5.1 DDK (MASM 6.11d)");
     cb::base::Corpus corpus(config.products());
@@ -200,7 +201,7 @@ CB_TEST("source.vxd.from_source.splitter_compiles_and_links_with_the_period_tool
         design = corpus.design_dir();
     } catch (const cb::Error&) {
     }
-    const vx::DdkFolders ddk = vx::DdkFolders::standard(corpus, config.main_checkout().parent_path());
+    const vx::DdkFolders ddk = vx::DdkFolders::standard(corpus, cb::testing::settings_folder(config.checkout_root()).parent_path());
     const auto inc = vx::DdkFolders::first_existing(ddk.inc);
     if (!inc || !std::filesystem::is_regular_file(*inc / "VMM.INC", ec)) throw cb::testing::Skipped("needs the DDK includes (VMM.INC)");
     const std::filesystem::path ddk_root = inc->parent_path();

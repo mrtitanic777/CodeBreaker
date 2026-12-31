@@ -25,6 +25,7 @@
 #include <nlohmann/json.hpp>
 
 #include "base/config.hpp"
+#include "base/tree_config.hpp"
 #include "core/arena.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
@@ -62,7 +63,7 @@ ServiceLabel drw_label() {
 std::optional<Options> drw_options() {
     static const fs::ScopedTempDir probes_dir("cb_driver_writer_probes");
     try {
-        const config::Config main = config::Config::load(config::current().main_checkout());
+        const config::Config main = cb::testing::config_of_this_tree();
         const auto root = main.path("openwatcom");
         const toolchain::watcom::OpenWatcom ow = toolchain::watcom::OpenWatcom::from_settings(root ? fs::to_text(*root) : std::string());
         if (ow.tool("wasm").empty() || ow.tool("wlink").empty()) return std::nullopt;
@@ -250,7 +251,7 @@ CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_th
     CB_CHECK(said.empty());   // (nothing came back different: no round to report)
 
     // and wired into the DOS writer, DRVSPACE.BIN is laid out as the original is
-    dos_writer::Options dos = dos_writer::options_for(toolchain::watcom::OpenWatcom::from_settings(fs::to_text(*config::Config::load(config::current().main_checkout()).path("openwatcom"))),
+    dos_writer::Options dos = dos_writer::options_for(toolchain::watcom::OpenWatcom::from_settings(fs::to_text(*cb::testing::config_of_this_tree().path("openwatcom"))),
                                                       dir.path() / "dos_probes.json");
     dos.write_vxd = hook;
     const dos_writer::Result file = dos_writer::reconstruct(drw_data("drvspace.bin"), dir.path() / "file", dos);

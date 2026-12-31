@@ -152,12 +152,15 @@ void Config::load_work_folder() {
     read_settings(load_object(*file), file->parent_path(), true, work_, work_corpora_, nullptr);
 }
 
-Config Config::load(const stdfs::path& checkout_root) {
+Config Config::load(const stdfs::path& checkout_root) { return load(checkout_root, checkout_root); }
+
+Config Config::load(const stdfs::path& checkout_root, const stdfs::path& settings_root) {
     Config c;
     c.root_ = checkout_root;
-    const stdfs::path file = checkout_root / "settings.json";
+    c.settings_root_ = settings_root;
+    const stdfs::path file = settings_root / "settings.json";
     std::error_code ec;
-    if (stdfs::exists(file, ec)) read_settings(load_object(file), checkout_root, false, c.file_, c.file_corpora_, &c.file_objects_);
+    if (stdfs::exists(file, ec)) read_settings(load_object(file), settings_root, settings_root != checkout_root, c.file_, c.file_corpora_, &c.file_objects_);
     c.load_work_folder();
     c.load_attached();
     return c;
@@ -258,7 +261,7 @@ std::optional<stdfs::path> Config::path(std::string_view key) const {
     const std::string t = text(key);
     if (t.empty()) return std::nullopt;
     stdfs::path p = fs::from_text(t);
-    if (p.is_relative() && is_path_setting(key)) p = root_ / p;   // (only path settings are joined)
+    if (p.is_relative() && is_path_setting(key)) p = (source(key) == Source::Default ? settings_root_ : root_) / p;   // (only path settings are joined)
     return p.lexically_normal();
 }
 

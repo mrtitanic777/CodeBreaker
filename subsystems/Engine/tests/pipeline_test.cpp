@@ -9,6 +9,7 @@
 #include <chrono>
 #include <iostream>
 
+#include "base/tree_config.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "java/production.hpp"
@@ -23,7 +24,7 @@ namespace {
 struct Surroundings {
     fs::ScopedTempDir state{"pipeline-state"};
     fs::ScopedEnv state_env{"CB_STATE", fs::to_text(state.path())};
-    config::Config config = config::Config::load(config::current().main_checkout());
+    config::Config config = cb::testing::config_of_this_tree();
     cli::Cli cli{"codebreaker", engine::pipeline::commands({.config = config, .corpus = nullptr})};
     // Whether the corpus of the target product is on this machine.
     bool has_corpus() const {

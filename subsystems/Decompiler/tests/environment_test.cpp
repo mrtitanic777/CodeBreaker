@@ -15,6 +15,7 @@
 #include <iostream>
 
 #include "base/config.hpp"
+#include "base/tree_config.hpp"
 #include "platforms/converted.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -273,7 +274,7 @@ CB_TEST("decompile.environment.over_the_knowledge_base", [] {
 
 CB_TEST("decompile.environment.proof_decompile_as_recorded", [] {
     const std::optional<std::string> expected_dir = cb::testing::opt_in("CB_PROOF_EXPECTED", "the recorded decompile output (needs the real corpus and the native program)");
-    const config::Config main = config::Config::load(config::current().main_checkout());
+    const config::Config main = cb::testing::config_of_this_tree();
     base::FormatProbes probes;
     probes.lane = [](const stdfs::path& p) -> std::optional<base::Lane> {
         const std::optional<formats::detect::Lane> l = formats::detect::lane(p);

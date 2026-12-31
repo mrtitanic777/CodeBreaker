@@ -210,6 +210,10 @@ void TestLinkedComponents() {
     EXPECT(Has(fixture.Check(), 13, "subsystems/One/src/use.cpp"));
     fixture.Write("subsystems/One/src/use.cpp", "int use();\n");
     linked("One", "");
+    fixture.Write("subsystems/One/tests/config_use.cpp", "auto root = config.main_checkout();\n");  // another tree's configuration
+    EXPECT(Has(fixture.Check(), 10, "subsystems/One/tests/config_use.cpp"));
+    fixture.Write("subsystems/One/tests/config_use.cpp", "int config_use();  // not main_checkout()\n");
+    EXPECT(fixture.Check().empty());
     fixture.Write("subsystems/One/src/inner/Windows/port.cpp", "#include <windows.h>\n");  // its own platform folder
     EXPECT(fixture.Check().empty());
     fixture.Write("subsystems/One/src/writer.cpp", "const char* text = R\"X(\n#include <windows.h>\n)X\";\n");  // text it writes

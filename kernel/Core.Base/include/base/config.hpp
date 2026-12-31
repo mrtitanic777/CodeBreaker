@@ -43,6 +43,9 @@ class Config {
 public:
     // The configuration of the checkout at `checkout_root` (its settings.json, the defaults, the environment).
     static Config load(const std::filesystem::path& checkout_root);
+    // The same with the settings.json of another checkout, whose relative paths (and the relative defaults) are taken against that one. For the
+    // tests of a worktree, which has no settings.json and no tools of its own (tests/include/base/tree_config.hpp).
+    static Config load(const std::filesystem::path& checkout_root, const std::filesystem::path& settings_root);
 
     const std::filesystem::path& checkout_root() const { return root_; }
     // The data the program ships with (JSON tables, Java API maps, toolchain profiles, runtimes): <checkout>/config.
@@ -118,6 +121,7 @@ private:
     void load_work_folder();                   // the work folder's codebreaker.json into work_ and work_corpora_
     void load_attached();                      // config/attached_tools.json into attached_
     std::filesystem::path root_;
+    std::filesystem::path settings_root_;                             // whose settings.json it is: root_, but for a worktree's tests
     std::map<std::string, Value, std::less<>> file_;                  // settings.json's scalar settings
     std::map<std::string, std::string, std::less<>> file_corpora_;    // settings.json's "corpora", as written
     std::map<std::string, std::string, std::less<>> file_objects_;    // the other object settings, as object_text shows them

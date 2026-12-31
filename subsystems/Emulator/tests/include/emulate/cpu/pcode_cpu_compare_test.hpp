@@ -16,6 +16,7 @@
 #include <string>
 
 #include "base/config.hpp"
+#include "base/tree_config.hpp"
 #include "core/cpu_time.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
@@ -42,9 +43,9 @@ inline void compare_homebrew(const char* kind_name, const char* folder, const ch
     std::optional<fs::ScopedEnv> scoped;
     std::unique_ptr<engine::LaneKit> kit;
     try {
-        const config::Config config = config::Config::load(config::current().main_checkout());
+        const config::Config config = cb::testing::config_of_this_tree();
         scoped.emplace("CB_STATE", fs::to_text(dir.path() / "state"));
-        kit = std::make_unique<engine::LaneKit>(config::Config::load(config.checkout_root()));
+        kit = std::make_unique<engine::LaneKit>(config);
     } catch (const Error& e) {
         throw testing::Skipped(std::string("needs the lane kit (config and checkout): ") + e.what());
     }

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "base/config.hpp"
+#include "base/tree_config.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -100,7 +101,7 @@ CB_TEST("recompile.x360.the_runtimes_read_image_is_the_xex_engines_basefile", []
     cb::fs::ScopedTempDir dir("cb-x360-read-image");
     const cb::formats::xex::Tools tools{dir.path() / "unpacked"};
     if (!game) throw cb::testing::Skipped("needs the LoganMinecraftTest game image and the xex program");
-    const cb::config::Config settings = cb::config::Config::load(cb::config::current().main_checkout());
+    const cb::config::Config settings = cb::testing::config_of_this_tree();
     xenon::Xenon x(x3r_config(settings, dir.path() / "state"));
     std::optional<stdfs::path> clang;
     try {
@@ -142,7 +143,7 @@ CB_TEST("recompile.x360.the_runtimes_read_image_is_the_xex_engines_basefile", []
 CB_TEST("recompile.x360.xenias_instruction_tests_through_the_one_recompiler", [] {
     (void)cb::testing::opt_in("CB_SLOW_TESTS", "the slow Xbox 360 recompile tests");
     cb::fs::ScopedTempDir dir("cb-x360-instruction-tests");
-    const cb::config::Config settings = cb::config::Config::load(cb::config::current().main_checkout());
+    const cb::config::Config settings = cb::testing::config_of_this_tree();
     if (!settings.path("ppc_binutils")) {
         throw cb::testing::Skipped("needs the PowerPC binutils (setting ppc_binutils)");
     }
@@ -176,7 +177,7 @@ CB_TEST("recompile.x360.xenias_instruction_tests_through_the_one_recompiler", []
 CB_TEST("recompile.x360.a_made_up_title_builds_and_runs_against_the_runtime", [] {
     (void)cb::testing::opt_in("CB_SLOW_TESTS", "the slow Xbox 360 recompile tests");
     namespace xt = cb::formats::xex_test;
-    const cb::config::Config settings = cb::config::Config::load(cb::config::current().main_checkout());
+    const cb::config::Config settings = cb::testing::config_of_this_tree();
     const stdfs::path runtime = cb::recompile::x360project::choose_runtime(settings.path("xbox360_runtime"), settings.checkout_root());
     if (const auto problem = cb::recompile::x360project::runtime_problem(runtime)) throw cb::testing::Skipped(*problem);
     cb::fs::ScopedTempDir dir("cb-x360-made-up-title");
