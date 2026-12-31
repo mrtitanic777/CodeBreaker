@@ -47,8 +47,10 @@ int __cdecl _lib_format_memory(char *to, size_t size, const char *format, va_lis
 int __cdecl _lib_scan(FILE *stream, const char *format, va_list more);
 int __cdecl _lib_scan_text(const char *text, const char *format, va_list more);
 
-/* What needs floating point, which only a program has that computes with it (numbers/floating.c). */
-extern void (__cdecl *_lib_format_double)(struct sink *sink, const struct conversion *c, double value);
-extern double (__cdecl *_lib_scan_double)(const char *text, const char **end, int *range);
+/* What needs floating point, which only a program has that computes with it (numbers/floating.c). The sources of printf and scanf name no
+   double, not even to pass one on: the compiler would make them ask for all of it.
+   The first takes its number from the arguments. The second makes a number of a text, a float or by the size (l L) another; null: it is not kept. */
+extern void (__cdecl *_lib_format_double)(struct sink *sink, const struct conversion *c, va_list *more);
+extern void (__cdecl *_lib_scan_double)(const char *text, char size, void _LIB_FAR *to);
 
 #endif

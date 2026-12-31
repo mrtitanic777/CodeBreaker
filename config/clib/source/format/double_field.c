@@ -37,7 +37,8 @@ static void send_digits(struct sink *sink, const char *digits, int length, int f
     for (; count > 0; --count, ++from) _lib_send(sink, (char)(from >= 0 && from < length ? digits[from] : '0'));
 }
 
-void __cdecl _lib_double_field(struct sink *sink, const struct conversion *c, double value) {
+void __cdecl _lib_double_field(struct sink *sink, const struct conversion *c, va_list *more) {
+    const double value = c->size == 'L' ? (double)va_arg(*more, long double) : va_arg(*more, double);
     LARGE char digits[MOST_DIGITS + 1];
     const char *sign = ((const unsigned char *)&value)[7] >> 7 ? "-" : c->plus ? "+" : c->blank ? " " : "";
     char letter = (char)(c->letter | 0x20);

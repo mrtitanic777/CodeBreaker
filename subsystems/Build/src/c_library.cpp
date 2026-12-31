@@ -190,13 +190,21 @@ public:
         put(body, other);
         record(kAlias, body);
     }
+    // The name is a function of a DLL, by its number there.
+    void import(std::string_view name, std::string_view module, std::uint16_t number) {
+        Bytes body = {0, 0xA0, 1, 1};                    // (a comment that the linker reads: an import, by number)
+        put(body, name);
+        put(body, module);
+        body.insert(body.end(), {static_cast<std::uint8_t>(number), static_cast<std::uint8_t>(number >> 8)});
+        record(kComment, body);
+    }
     Bytes bytes() {
         record(kEnd, {0});
         return std::move(out_);
     }
 
 private:
-    static constexpr std::uint8_t kHeader = 0x80, kPublic = 0x90, kEnd = 0x8A, kAlias = 0xC6;
+    static constexpr std::uint8_t kHeader = 0x80, kPublic = 0x90, kEnd = 0x8A, kComment = 0x88, kAlias = 0xC6;
     static void put(Bytes& to, std::string_view name) {
         to.push_back(static_cast<std::uint8_t>(name.size()));
         to.insert(to.end(), name.begin(), name.end());
@@ -227,6 +235,15 @@ Bytes number16(std::string_view name, std::uint16_t value) {
 Bytes second_name16(std::string_view name, std::string_view other) {
     SmallObject16 o;
     o.alias(name, other);
+    return o.bytes();
+}
+
+// What Windows has in the place of a coprocessor.
+constexpr std::string_view kFloatingOfWindows = "__fpMath";
+
+Bytes floating_of_windows() {
+    SmallObject16 o;
+    o.import(kFloatingOfWindows, "WIN87EM", 1);
     return o.bytes();
 }
 
@@ -296,6 +313,7 @@ void compile(std::vector<std::string> files, const stdfs::path& to, const Target
     const auto assembled = std::ranges::stable_partition(files, [](const std::string& name) { return !name.ends_with(".asm"); });
     if (!assembled.empty()) {
         std::vector<std::string> words = {"/nologo", "/c", "/Cp"};
+        if (is_16) words.emplace_back("/FPi");           // (floating instructions are marked, for a machine without a coprocessor)
         if (is_16 && target.has_far_code()) words.emplace_back("/DFAR_CODE");
         if (is_16 && target.has_far_data()) words.emplace_back("/DFAR_DATA");
         words.insert(words.end(), assembled.begin(), assembled.end());
@@ -355,7 +373,8 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
             for (const auto& [name, value] : kNumbers16)
                 if (wanted.contains(std::string(name)) && !named.contains(std::string(name)) && !(target.system == System::Windows16 && name.starts_with("__AH")))    // (KERNEL has these)
                     add(std::string(name), {}, number16(name, value));
-            if (std::set<std::string> routines = long_routines_among(wanted); std::erase_if(routines, [&](const std::string& name) { return named.contains(name); }), !routines.empty()) {
+            if (const std::string name(kFloatingOfWindows); target.system == System::Windows16 && wanted.contains(name) && !named.contains(name)) add(name, {}, floating_of_windows());
+            if (std::set<std::string> routines = long_routines_among(wanted); std::erase_if(routines, [&](const std::string& name) { return named.contains(name) || source_of.contains(name); }), !routines.empty()) {
                 const bool far_code = target.has_far_code();
                 named.insert(routines.begin(), routines.end());
                 add(*routines.begin(), {}, long_routines_object(routines, far_code, far_code ? "LONGS_TEXT" : "_TEXT", "CODE"));

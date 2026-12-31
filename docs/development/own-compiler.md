@@ -297,7 +297,7 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 
 | | Microsoft's 1.52c | Ours |
 |---|---|---|
-| Computing without a coprocessor | an emulator in the library | needs a coprocessor |
+| Computing without a coprocessor, DOS | an emulator in the library | ends with `R6002` |
 | A number that is too large, or a division by 0 | ends the program | goes on with infinity |
 | `exp`, `sinh`, `cosh`, `pow` of infinity | the largest number, `ERANGE` | infinity |
 | `tan` of the double nearest to half of pi | -infinity | 1.63312e+016 |
@@ -314,6 +314,8 @@ In 16 bits it does as Microsoft's of Visual C++ 1.52c: the texts of `strerror`, 
 | `_findfirst` and its kin | not there | there |
 | `signal` for `SIGFPE` and `SIGSEGV` | `SIGFPE` comes from the coprocessor | neither comes by itself, only by `raise` |
 | `system` in Windows | not there | -1; `system(0)` is 0 |
+
+A program that does not compute with floating point needs no coprocessor. A program for Windows that does uses `WIN87EM.DLL`, as Microsoft's do: Windows brings it, and it computes itself where there is no coprocessor.
 
 `system` in DOS needs version 3 or later. `printf` and `scanf` take a `long double` of 80 bits, but keep no more of it than a `double` has. Not there in 16 bits: a DLL's start (`SDLLCEW`), the tiny model, `_dos_...`, `_bios_...`, `_int86`, `_fmalloc`, `_nmalloc`, `_halloc` and the `_f...` functions of `string.h`.
 

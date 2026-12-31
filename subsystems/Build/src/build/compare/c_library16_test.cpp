@@ -22,11 +22,14 @@ const stdfs::path& data() {
     return folder;
 }
 
+using cb::build::compare::Coprocessor;
+
 struct Ended {
     std::string out;
     int exit_code = 0;
 };
-Ended made_and_run(const std::string& name, const std::vector<std::string>& switches) {
+// `library`: a DLL that the program needs beside it.
+Ended made_and_run(const std::string& name, const std::vector<std::string>& switches, Coprocessor coprocessor = Coprocessor::Present, const stdfs::path& library = {}) {
     const cb::fs::ScopedTempDir folder("cb-clib16");
     std::vector<std::string> words = {"/nologo", "/Feprogram.exe"};
     words.insert(words.end(), switches.begin(), switches.end());
@@ -35,7 +38,8 @@ Ended made_and_run(const std::string& name, const std::vector<std::string>& swit
     const auto made = own_tools::run(own_tools::Tool::Compiler, cb::build::Processor::i86, words, folder.path(), {});
     if (made.exit_code != 0) CB_CHECK_EQ(made.out + made.err, "");
     CB_CHECK_EQ(made.exit_code, 0);
-    const auto run = cb::build::compare::run_program16(folder.path() / "program.exe", "first \"second word\" third", folder.path());
+    if (!library.empty()) stdfs::copy_file(library, folder.path() / library.filename());
+    const auto run = cb::build::compare::run_program16(folder.path() / "program.exe", "first \"second word\" third", folder.path(), cb::build::compare::kMostSteps16, coprocessor);
     CB_CHECK_EQ(run.failed, "");
     return {cb::text::replace_all(run.out, "\r\n", "\n"), run.exit_code};
 }
@@ -74,6 +78,42 @@ CB_TEST("c_library16.programs_for_windows", [] {
     for (const char* const model : {"/AS", "/AL"}) {
         const Ended run = made_and_run("window_16", {"/GA", model});
         CB_CHECK_EQ(run.out, expected("window_16"));
+        CB_CHECK_EQ(run.exit_code, 6);
+    }
+});
+
+CB_TEST("c_library16.without_floating_point_no_coprocessor_is_needed", [] {
+    for (const char* const model : {"/AS", "/AL"}) {
+        const Ended run = made_and_run("no_floating_16", {model}, Coprocessor::Absent);
+        CB_CHECK_EQ(run.out, "ab 12 345678 ff\n");
+        CB_CHECK_EQ(run.exit_code, 7);
+    }
+});
+
+CB_TEST("c_library16.a_dos_program_says_that_it_needs_a_coprocessor", [] {
+    for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) {
+        const Ended with = made_and_run("floating_16", {model}), without = made_and_run("floating_16", {model}, Coprocessor::Absent);
+        CB_CHECK_EQ(with.out, expected("floating_16"));
+        CB_CHECK_EQ(with.exit_code, 6);
+        CB_CHECK_EQ(without.out, "\nrun-time error R6002\n- floating-point support not loaded\n");
+        CB_CHECK_EQ(without.exit_code, 255);
+    }
+});
+
+CB_TEST("c_library16.a_windows_program_computes_with_a_coprocessor", [] {
+    for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) CB_CHECK_EQ(cb::text::replace_all(made_and_run("floating_16", {"/GA", model}).out, "box floating: ", ""), expected("floating_16"));
+});
+
+// WIN87EM.DLL is a part of Windows 3.1, and not of ours. It takes the place of each floating instruction that the linker marked: one without a mark stops the run.
+CB_TEST("c_library16.a_windows_program_computes_with_win87em", [] {
+    const std::string name = "toolchains/microsoft/expanded/Win_3.1/WIN87EM.DLL";
+    std::error_code error;
+    stdfs::path library = cb::testing::data_path("../" + name);
+    if (!stdfs::is_regular_file(library, error)) library = cb::testing::beside_checkout("CodeBreaker/" + name);
+    if (!stdfs::is_regular_file(library, error)) throw cb::testing::Skipped("needs WIN87EM.DLL of Windows 3.1 (" + cb::fs::to_text(library) + ")");
+    for (const char* const model : {"/AS", "/AM", "/AC", "/AL"}) {
+        const Ended run = made_and_run("floating_16", {"/GA", model}, Coprocessor::Absent, library);
+        CB_CHECK_EQ(cb::text::replace_all(run.out, "box floating: ", ""), expected("floating_16"));
         CB_CHECK_EQ(run.exit_code, 6);
     }
 });

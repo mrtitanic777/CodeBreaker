@@ -1,15 +1,15 @@
 /* _lib_x_sin _lib_x_cos _lib_x_tan _lib_x_atan2 _lib_x_asin _lib_x_acos _lib_x_log _lib_x_log10 _lib_x_sqrt _lib_x_exp _lib_x_pow _lib_x_sinh _lib_x_cosh _lib_x_tanh _lib_x_fmod _lib_x_scale _lib_x_down _lib_x_up: math.h by the 80287 */
 #include "../../math/numbers.h"
 
-/* The processor computes with 64 bits here, whatever the program set, and without stopping at an error; then it is as it was. */
+/* (0x1000: infinity has a sign, which an 80287 has to be told.) The processor computes with 64 bits here, whatever the program set, and without stopping at an error; then it is as it was. */
 #define BEGIN \
-    unsigned was, all = 0x37f; \
+    unsigned was, all = 0x137f; \
     double result; \
-    __asm fnstcw was \
+    __asm fstcw was \
     __asm fldcw all
 #define END \
     __asm { fstp result } \
-    __asm { fnclex } \
+    __asm { fclex } \
     __asm { fldcw was }
 
 /* ---- What an 80387 does with any number, an 80287 does with a few: fptan from 0 to a quarter of pi, fpatan with a smaller number by a
@@ -24,7 +24,7 @@ static void angle(void) {
     static const float quarter = 0.25F;
     unsigned status;
     __asm fcom st(1)
-    __asm fnstsw status
+    __asm fstsw status
     __asm fwait
     if (status & IS_SAME) {
         __asm {
@@ -46,6 +46,41 @@ static void angle(void) {
     }
 }
 
+/* The number that lies below times 2 to the whole number on top. In two steps, each within what a double holds: WIN87EM's fscale goes wrong beyond.
+   And no further than any double goes, for an 80287 takes no exponent of more than 15 bits. */
+static void scale(void) {
+    static const float most = 2200.0F, least = -2200.0F;
+    unsigned status, sign;
+    __asm {
+        ftst
+        fstsw sign
+        fld st(0)
+        fabs
+        fcomp most
+        fstsw status
+        fwait
+    }
+    if (!(status & IS_BELOW)) {
+        __asm fstp st(0)
+        if (sign & IS_BELOW) __asm fld least
+        else __asm fld most
+    }
+    __asm {
+        fld st(0)
+        fmul half
+        frndint
+        fsub st(1), st                  ; one half of it, the other, the number
+        fld1
+        fscale
+        fstp st(1)
+        fmulp st(2), st
+        fld1
+        fscale
+        fstp st(1)
+        fmulp st(1), st
+    }
+}
+
 /* From an exponent: 2 to that. The whole part and the rest are done apart, a rest below 0 as one by 2 to the opposite. */
 static void two_to_that(void) {
     unsigned status;
@@ -55,7 +90,7 @@ static void two_to_that(void) {
         fsub st(1), st
         fxch st(1)
         ftst
-        fnstsw status
+        fstsw status
         fabs
         f2xm1
         fld1
@@ -66,8 +101,8 @@ static void two_to_that(void) {
         __asm fld1
         __asm fdivrp st(1), st
     }
-    __asm fscale
-    __asm fstp st(1)
+    __asm fxch st(1)
+    scale();
 }
 
 /* ---- sine, cosine and tangent */
@@ -222,7 +257,7 @@ double __cdecl _lib_x_log10(double x) {
 
 /* (with 53 bits: a root is exact as rounded, but not when it is rounded twice) */
 double __cdecl _lib_x_sqrt(double x) {
-    static const unsigned shorter = 0x27f;
+    static const unsigned shorter = 0x127f;
     BEGIN
     __asm {
         fldcw shorter
@@ -349,7 +384,7 @@ double __cdecl _lib_x_fmod(double x, double by) {
     do {
         __asm {
             fprem
-            fnstsw status
+            fstsw status
             fwait
         }
     } while (status & 0x400);
@@ -361,11 +396,10 @@ double __cdecl _lib_x_fmod(double x, double by) {
 double __cdecl _lib_x_scale(double x, int exponent) {
     BEGIN
     __asm {
-        fild exponent
         fld x
-        fscale
-        fstp st(1)
+        fild exponent
     }
+    scale();
     END
     return result;
 }
@@ -382,5 +416,5 @@ static double whole(double x, unsigned how) {
     return result;
 }
 
-double __cdecl _lib_x_down(double x) { return whole(x, 0x77f); }
-double __cdecl _lib_x_up(double x) { return whole(x, 0xb7f); }
+double __cdecl _lib_x_down(double x) { return whole(x, 0x177f); }
+double __cdecl _lib_x_up(double x) { return whole(x, 0x1b7f); }

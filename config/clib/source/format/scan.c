@@ -91,13 +91,12 @@ static int scan_whole(struct source *s, unsigned base, struct whole *w) {
 
 #define MOST_DIGITS 350
 #define MOST_EXPONENT 100000000L
-/* A number with a point; 0: there is none. The first digits that are not 0 are kept, as a whole number, and `power` says by which power of ten; of all
+/* A number with a point, which goes where `more` says, if it is not null; 0: there is none. The first digits that are not 0 are kept, as a whole number, and `power` says by which power of ten; of all
    others it only counts whether one is not 0. */
-static int scan_double(struct source *s, double *value) {
+static int scan_double(struct source *s, char size, char distance, va_list *more) {
     LARGE char text[1 + MOST_DIGITS + 1 + 12 + 1];                    /* sign, digits, one for the others, exponent */
-    const char *end;
     long power = 0, exponent = 0;
-    int c = next_of_value(s), n = 0, digits = 0, any = 0, behind_point = 0, has_more = 0, is_negative = 0, range, i;
+    int c = next_of_value(s), n = 0, digits = 0, any = 0, behind_point = 0, has_more = 0, is_negative = 0, i;
     if (c == '-' || c == '+') {
         if (c == '-') text[n++] = '-';
         c = next_of_value(s);
@@ -145,7 +144,7 @@ static int scan_double(struct source *s, double *value) {
     }
     for (i = 10; i-- > 0; power /= 10) text[n + i] = (char)('0' + power % 10);
     text[n + 10] = 0;
-    *value = (*_lib_scan_double)(text, &end, &range);
+    (*_lib_scan_double)(text, size, more == 0 ? 0 : _lib_pointer(more, distance));
     return 1;
 }
 
@@ -188,7 +187,6 @@ static int scan(struct source *s, const char *format, va_list more) {
         char size = 0, distance = 0;
         unsigned char set[32];
         struct whole w;
-        double value;
         if (is_space((unsigned char)*format)) {
             back(s, behind_blanks(s));
             continue;
@@ -260,12 +258,7 @@ static int scan(struct source *s, const char *format, va_list more) {
             }
             break;
         case 'e': case 'E': case 'f': case 'g': case 'G':
-            if (!scan_double(s, &value)) return stored;
-            if (is_stored) {
-                if (size == 'l') *(double _LIB_FAR *)_lib_pointer(&more, distance) = value;
-                else if (size == 'L') *(long double _LIB_FAR *)_lib_pointer(&more, distance) = value;
-                else *(float _LIB_FAR *)_lib_pointer(&more, distance) = (float)value;
-            }
+            if (!scan_double(s, size, distance, is_stored ? &more : 0)) return stored;
             break;
         case 'c': case 'C': case 's': case 'S': case '[': {
             char _LIB_FAR *to = 0;

@@ -239,7 +239,7 @@ int __cdecl _lib_format(struct sink *sink, const char *format, va_list more) {
             break;
         case 'e': case 'E': case 'f': case 'g': case 'G':
             if (_lib_format_double == 0) _amsg_exit(2);
-            (*_lib_format_double)(sink, &c, c.size == 'L' ? (double)va_arg(more, long double) : va_arg(more, double));
+            (*_lib_format_double)(sink, &c, &more);
             break;
         default:
             _lib_send(sink, *format);

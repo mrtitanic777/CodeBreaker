@@ -21,7 +21,7 @@
    only in programs that use it; the start knows no more than the names (program/initialize.c). */
 
 typedef void (__cdecl *function)(void);
-extern function _lib_prepare_threads, _lib_prepare_clock, _lib_prepare_files, _lib_prepare_floating, _lib_end_streams;
+extern function _lib_prepare_threads, _lib_prepare_clock, _lib_prepare_files, _lib_prepare_floating, _lib_end_streams, _lib_end_floating;
 
 /* Calls those between the two that are not null, from the first. */
 void __cdecl _initterm(function *from, function *to);
