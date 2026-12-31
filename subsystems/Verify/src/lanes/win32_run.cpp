@@ -106,6 +106,23 @@ bool Win32Lane::Context::in_data(std::uint64_t address) const {
     return std::ranges::any_of(*data_, [&](const auto& s) { return s.first <= address && address < s.second; });
 }
 
+bool Win32Lane::Context::in_fixed_code(std::uint64_t address) const {
+    const std::lock_guard<std::mutex> guard(lock);
+    if (!fixed_code_) {
+        fixed_code_.emplace();
+        try {
+            const formats::pe::Image image = formats::pe::Image::open(original);
+            const std::uint64_t base = image.optional_header().image_base;
+            for (const formats::pe::Section& s : image.sections()) {
+                if ((s.characteristics & 0x80000000u) != 0 || !s.is_code()) continue;
+                fixed_code_->emplace_back(base + s.virtual_address, base + s.virtual_address + std::max(s.virtual_size, s.raw_size));
+            }
+        } catch (const Error&) {   // no image, no sections: nothing is known to be fixed
+        }
+    }
+    return std::ranges::any_of(*fixed_code_, [&](const auto& s) { return s.first <= address && address < s.second; });
+}
+
 std::vector<std::pair<std::uint64_t, std::uint64_t>> Win32Lane::Context::writable(const stdfs::path& module) const {
     std::vector<std::pair<std::uint64_t, std::uint64_t>> out;
     try {
@@ -334,7 +351,7 @@ const Win32Lane::Context::Harvest& Win32Lane::Context::harvest(std::uint64_t fun
                         if (v != 0 && std::ranges::find(out.constants, v) == out.constants.end()) out.constants.push_back(v);
                     } else if (op.type == X86_OP_MEM && op.mem.base == 0 && op.mem.index == 0) {
                         const std::uint32_t a = static_cast<std::uint32_t>(op.mem.disp);
-                        if (lo <= a && a < hi && !iat.contains(a) && std::ranges::find(out.globals, a) == out.globals.end() && ins.mnemonic != "lea")
+                        if (lo <= a && a < hi && !iat.contains(a) && !in_fixed_code(a) && std::ranges::find(out.globals, a) == out.globals.end() && ins.mnemonic != "lea")
                             out.globals.push_back(a);
                     }
                 }
@@ -389,7 +406,8 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
     o.args = std::move(args);
     o.mem_init.push_back(emu::MemoryInit{Win32Lane::kSafe, Win32Lane::landing_pads().data});   // (what an input gives of its own comes after)
     if (v.mem_init) {
-        for (const guided::MemInit& m : *v.mem_init) o.mem_init.push_back(emu::MemoryInit{static_cast<std::uint32_t>(m.address), m.data});
+        for (const guided::MemInit& m : *v.mem_init)
+            if (!context.in_fixed_code(m.address)) o.mem_init.push_back(emu::MemoryInit{static_cast<std::uint32_t>(m.address), m.data});
     }
     o.insn_cap = v.room.value_or(emu::kMaxInsns);
     o.stub_externals = true;
