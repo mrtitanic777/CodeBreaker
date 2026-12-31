@@ -1,0 +1,44 @@
+ 2:5 2:3 2:9 2:3 _lfind 2: -1 of 4
+ 3:5 3:3 _lfind 3: 1 of 4
+ 9:5 9:3 9:9 _lfind 9: 2 of 4
+ 9:5 9:3 9:9 _lsearch 9: 2 of 4, 9
+ 8:5 8:3 8:9 8:3 _lsearch 8: 4 of 5, 8
+ 7:5 7:3 7:9 7:3 7:8 _lsearch 7: 5 of 6, 7
+ _lfind in nothing: 0
+ _lsearch in nothing: 0 of 1, 6
+_hypot 3 4: 5 0, _cabs 5
+_hypot -3 4: 5 0, _cabs 5
+_hypot 0 0: 0 0, _cabs 0
+_hypot 0 -7: 7 0, _cabs 7
+_hypot 1e+200 1e+200: 1.4142135623731e+200 0, _cabs 1.4142135623731e+200
+_hypot 1e-200 1e-200: 1.4142135623731e-200 0, _cabs 1.4142135623731e-200
+_hypot 1 1: 1.4142135623731 0, _cabs 1.4142135623731
+_hypot 1e+300 1: 1e+300 0, _cabs 1e+300
+_hypot 4.94066e-324 0: 4.9406564584125e-324 0, _cabs 4.9406564584125e-324
+_hypot 0.1 0.2: 0.22360679774998 0, _cabs 0.22360679774998
+_hypot too large: 0 0
+precision 300 rounding 0
+masks 3f
+clear 0
+a third 0 0.3333333333333333
+by zero 4
+cleared 4 0
+up 0 0.3333333333333334 0.3333333333333333
+24 bits 300 53 bits 0 0.3333333432674408
+nothing changed 200
+as at first 0
+here: herem0.txt
+the first: [m1\m1.txt]
+the second: [m2\m2.txt]
+nowhere: []
+no variable: []
+with a folder: herem2\m2.txt
+0: tm0 8 1
+1: tma 8 1
+2: tmb 8 1
+26: tmz 8 1
+27: none
+too few: 0
+one more: 0 7
+not at the end: 0
+none: 0

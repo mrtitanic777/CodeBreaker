@@ -34,6 +34,13 @@ struct ProgramFault : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+struct NoRoom : ProgramFault {
+    NoRoom() : ProgramFault("it does not fit into memory") {}
+};
+struct NoProgram : ProgramFault {
+    using ProgramFault::ProgramFault;
+};
+
 class Machine16 {
 public:
     enum Register : std::uint8_t { AX, BX, CX, DX, SI, DI, BP, SP, CS, DS, ES, SS, IP, Flags };
@@ -73,11 +80,14 @@ public:
     void call(Far function, const std::vector<std::uint16_t>& arguments);
     // DOS's service in the registers (INT 21h).
     void dos();
-    void start_dos_program(const Bytes& exe, std::string_view command_line);
-    void start_plain_program(const Bytes& program, std::string_view command_line);
-    std::uint16_t make_prefix(std::string_view command_line, std::string_view path);   // a program's segment prefix with its environment
+    // A DOS program (MZ, or the bytes of a .com file) into free memory, ready to run.
+    void load(const Bytes& program, std::string_view tail, std::string_view path, std::string_view variables = kVariables);
+    static constexpr std::string_view kVariables{"PATH=C:\\", 9};
+    // A program's segment prefix and that much memory from it on (0: all there is). `tail`: what was typed behind its name. `variables`: NAME=VALUE, each with its 0.
+    std::uint16_t make_prefix(std::string_view tail, std::string_view path, std::string_view variables = kVariables, std::uint32_t paragraphs = 16);
 
     std::string out;
+    std::string keys;                                     // what is struck on the keyboard, the next one first
     const std::filesystem::path folder;
 
 private:
@@ -96,13 +106,27 @@ private:
     std::uint16_t open(const std::filesystem::path& path, bool make_new);
     void close(File& file) const;
     void find();
+    void write_chain();
+    void load_program(const Bytes& exe, std::string_view tail, std::string_view path, std::string_view variables);
+    void load_plain_program(const Bytes& program, std::string_view tail, std::string_view path, std::string_view variables);
+    void place_image(const Bytes& exe, std::uint16_t segment, std::uint16_t base);
+    void run_another(std::string_view name, Far given);
+    void read_name(std::uint8_t how);
+    int key();
+    void show_key(int key);
     void end(int exit_code);
 
     emu::unicorn::Handle handle_;
     std::size_t left_;
     std::optional<unsigned> stopped_by_;                  // the interrupt that stopped the processor
     bool returned_ = false;
-    std::map<std::uint16_t, std::uint32_t> taken_;        // memory: first paragraph, number
+    struct Block {
+        std::uint32_t size = 0;
+        std::uint16_t owner = 0;                          // the program's prefix
+    };
+    std::map<std::uint16_t, Block> taken_;                // memory: by the first paragraph
+    bool from_above_ = false;                             // new blocks are the last that fit
+    bool is_chained_ = false;                             // the program may look at DOS's chain of it
     std::map<std::uint16_t, std::shared_ptr<File>> files_;     // (two numbers may be one file)
     std::set<std::filesystem::path> kept_;                // files that are only to be read
     std::map<std::filesystem::path, std::pair<std::uint16_t, std::uint16_t>> times_;      // the time and date that the program gave a file
@@ -111,6 +135,7 @@ private:
     std::vector<std::filesystem::path> found_;
     std::uint16_t prefix_ = 0;
     std::uint32_t ticks_ = 0x10000;
+    std::uint16_t last_exit_ = 0;                         // of the one that ended last
 };
 
 // A Windows program (program_run16_windows.cpp), to its end.

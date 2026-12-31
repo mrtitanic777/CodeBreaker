@@ -49,8 +49,8 @@ namespace cb::verify::compare {
 // the function wrote and which of its instructions ran; inputs can set what imported calls return. 25: `steps`, the
 // instructions a run took (a rebuild that ends where the original was cut off is judged by it). 26: the return is compared at the
 // width the lane says it has (64 bits on x64), with EDX and the float result where a lane records them, and a field only
-// one side recorded is a difference.
-inline constexpr int kRevision = 26;
+// one side recorded is a difference. 27: FPREM and FPREM1 give the remainder the processor gives (Unicorn rounded it).
+inline constexpr int kRevision = 27;
 
 // How a run ended, in the words the emulator uses; these are the ones the comparer reads.
 inline constexpr std::string_view kExitReturned = "ret";

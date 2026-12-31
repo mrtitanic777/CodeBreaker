@@ -563,7 +563,7 @@ CB_TEST("verify.compare.the_new_result_fields_round_trip_through_the_stored_form
 
 CB_TEST("verify.compare.keys_name_the_revision_and_every_ingredient", [] {
     const std::string a = compare::cache_key({"m", "f", 1});
-    CB_CHECK(a.starts_with("r26:"));
+    CB_CHECK(a.starts_with("r27:"));
     CB_CHECK_EQ(a.size(), std::size_t{4 + 40});
     CB_CHECK_EQ(a, compare::cache_key({"m", "f", 1}));
     CB_CHECK_NE(a, compare::cache_key({"m", "f", 2}));

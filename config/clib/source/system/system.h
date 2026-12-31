@@ -11,6 +11,7 @@
 #ifndef SYSTEM_H
 #define SYSTEM_H
 
+#include <_library.h>
 #include <stddef.h>
 
 /* ---- the program */
@@ -34,6 +35,18 @@ void __cdecl _sys_say(const char *text);
 /* Runs `command` with the system's command interpreter and waits; its exit code goes to `code`. A null command only asks
    whether there is an interpreter: 0, there is one. */
 int __cdecl _sys_run(const char *command, int *code);
+/* Starts the program `path` with these words, up to a null pointer, the first its own name, and these variables; null: those of this one. `how` is one
+   of these, or an error that _lib_failed makes EINVAL of. */
+#define SYS_WAITS 0                     /* to its end: `result` is its exit code */
+#define SYS_GOES_ON 1                   /* `result` is its handle */
+#define SYS_REPLACED 2                  /* this program is over, and that one in its place: comes back only with an error */
+#define SYS_GOES_ON_TOO 3
+#define SYS_DETACHED 4
+int __cdecl _sys_start(const char *path, const char *const *words, const char *const *variables, int how, int *result);
+/* The types that a program's name may have, in their order; null after the last. */
+const char *__cdecl _sys_program_type(int i);
+/* Is a program of this name also looked for in the folders of PATH? */
+int __cdecl _sys_is_searched(const char *name);
 
 /* Calls the functions that the program's objects have in one of the linker's lists, as those of C++ do. */
 #define SYS_FIRST 0
@@ -54,6 +67,14 @@ size_t __cdecl _sys_size_of(void *block);
 int __cdecl _sys_check_heap(void);
 /* Gives memory that is not in use back. */
 void __cdecl _sys_shrink_heap(void);
+/* The block behind `after`, in use or not; null: the first. 0: there is none left. What is not in use is filled, where the system allows that. */
+struct sys_block {
+    void _LIB_FAR *at;
+    size_t size;
+    int is_used;
+};
+int __cdecl _sys_next_block(void _LIB_FAR *after, struct sys_block *block);
+void __cdecl _sys_fill_heap(char value);
 
 /* ---- threads: a system with one thread has a few lines here */
 
@@ -98,6 +119,9 @@ int __cdecl _sys_duplicate(long handle, long *second);
 int __cdecl _sys_lock_part(long handle, long place, long length, int locked);
 /* The handles a program begins with: 0 input, 1 output, 2 errors (DOS: 3 the serial line, 4 the printer). -1: none. */
 long __cdecl _sys_standard(int number);
+/* The files that the program which started this one gave it by their numbers: how many; and one of them, by the bits of files/open_files.h, or 0. */
+int __cdecl _sys_given_files(void);
+int __cdecl _sys_given_file(int number, long *handle);
 
 /* That handle takes the place of one of the first three, also for the programs that this one starts. */
 void __cdecl _sys_make_standard(int number, long handle);
@@ -167,6 +191,8 @@ int __cdecl _sys_key(void);
 int __cdecl _sys_key_waits(void);
 /* 0: there is no console. */
 int __cdecl _sys_show(char c);
+/* A line that is typed, and shown, of up to `size` characters, and a 0 behind it; in DOS that 0 is one of them. Its length, or -1: there is no console. */
+int __cdecl _sys_line(char *to, size_t size);
 
 /* ---- the clock */
 

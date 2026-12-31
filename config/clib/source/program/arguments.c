@@ -1,10 +1,8 @@
-/* _lib_arguments __argc __argv: the command line as main has it */
+/* _lib_arguments __argc __argv _pgmptr: the command line as main has it */
 #include <stdlib.h>
 #include "../library.h"
 
-#ifdef _LIB_16
-char __far *__near _pgmptr = 0;
-#endif
+char _LIB_FAR *_LIB_NEAR _pgmptr = 0;
 int __argc = 0;
 char **__argv = 0;
 
@@ -75,9 +73,7 @@ void __cdecl _lib_arguments(void) {
     place += pointers;
     _sys_program(place, name);
     __argv[0] = place;
-#ifdef _LIB_16
     _pgmptr = place;
-#endif
     split(line, __argv, place + name, &__argc, &room);
     _sys_release(line);
 }

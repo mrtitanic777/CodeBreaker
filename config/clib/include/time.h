@@ -49,6 +49,11 @@ extern char *_LIB_NEAR _tzname[2];
 void _LIB_CALL _tzset(void);            /* sets these from the variable TZ, or from what the system says */
 char *_LIB_CALL _strdate(char *to);     /* "12/30/94" */
 char *_LIB_CALL _strtime(char *to);     /* "14:05:59" */
+#ifndef _LIB_16
+/* The computer's own clock, as local time; the milliseconds are apart. _setsystime gives 0, or Windows' number of the error. */
+unsigned int _LIB_CALL _getsystime(struct tm *to);
+unsigned int _LIB_CALL _setsystime(struct tm *time, unsigned int milliseconds);
+#endif
 
 #if !__STDC__                           /* the older names */
 #define CLK_TCK CLOCKS_PER_SEC

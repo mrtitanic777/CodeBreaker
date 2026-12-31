@@ -1,11 +1,12 @@
-/* _lib_format _lib_format_stream _lib_format_memory _lib_send _lib_send_many _lib_send_field: what printf and its kin do */
+/* _lib_format _lib_format_to _lib_send _lib_send_many _lib_send_field: what printf and its kin do */
 #include <stdlib.h>
 #include <string.h>
 #include "format.h"
+#include "whole.h"
 
 static void send_piece(struct sink *sink) {
     const size_t have = sink->at - sink->piece;
-    if (have != 0 && _lib_write(sink->piece, have, sink->stream) != have) sink->failed = 1;
+    if (have != 0 && (*sink->write)(sink->piece, have, sink->stream) != have) sink->failed = 1;
     sink->at = sink->piece;
     sink->room = sizeof(sink->piece);
 }
@@ -13,7 +14,7 @@ static void send_piece(struct sink *sink) {
 void __cdecl _lib_send(struct sink *sink, char c) {
     ++sink->count;
     if (sink->room == 0) {
-        if (sink->stream == 0) return;
+        if (sink->write == 0) return;
         send_piece(sink);
     }
     *sink->at++ = c;
@@ -37,13 +38,15 @@ void __cdecl _lib_send_field(struct sink *sink, const struct conversion *c, cons
     if (c->left) _lib_send_many(sink, ' ', blanks);
 }
 
-/* A whole number of up to 64 bits, as two halves. */
-struct whole {
-    unsigned long low, high;
-};
-
 /* The last digit taken off. */
-static unsigned last_digit(struct whole *w, unsigned base) {
+#ifdef _LIB_16
+static unsigned last_digit(whole *w, unsigned base) {
+    const unsigned digit = (unsigned)(*w % base);
+    *w /= base;
+    return digit;
+}
+#else
+static unsigned last_digit(whole *w, unsigned base) {
     unsigned long rest;
     unsigned long part[4];
     int i;
@@ -65,9 +68,10 @@ static unsigned last_digit(struct whole *w, unsigned base) {
     w->low = part[2] << 16 | part[3];
     return (unsigned)rest;
 }
+#endif
 
-static void send_whole(struct sink *sink, struct conversion *c, struct whole number) {
-    ADDRESSED struct whole w;
+static void send_whole(struct sink *sink, struct conversion *c, whole number) {
+    ADDRESSED whole w;
     ADDRESSED char digits[24];
     char *at = digits + sizeof(digits);
     const char *before = "", *letters = "0123456789abcdef";
@@ -76,10 +80,9 @@ static void send_whole(struct sink *sink, struct conversion *c, struct whole num
     w = number;
     switch (c->letter) {
     case 'd': case 'i':
-        if (w.high & 0x80000000UL) {
+        if (IS_NEGATIVE(w)) {
             before = "-";
-            w.low = 0 - w.low;
-            w.high = ~w.high + (w.low == 0);
+            NEGATE(w);
         } else if (c->plus) {
             before = "+";
         } else if (c->blank) {
@@ -94,18 +97,18 @@ static void send_whole(struct sink *sink, struct conversion *c, struct whole num
         base = 16;
         break;
     case 'X':
-        if (c->mark && (w.low | w.high) != 0) before = "0X";
+        if (c->mark && !IS_ZERO(w)) before = "0X";
         letters = "0123456789ABCDEF";
         base = 16;
         break;
     case 'x':
-        if (c->mark && (w.low | w.high) != 0) before = "0x";
+        if (c->mark && !IS_ZERO(w)) before = "0x";
         base = 16;
         break;
     }
     if (c->precision >= 0) c->zeros = 0;
     else c->precision = 1;
-    while ((w.low | w.high) != 0) *--at = letters[last_digit(&w, base)];
+    while (!IS_ZERO(w)) *--at = letters[last_digit(&w, base)];
     length = (int)(digits + sizeof(digits) - at);
     zeros = c->precision > length ? c->precision - length : 0;
     if (c->letter == 'o' && c->mark && zeros == 0) zeros = 1;
@@ -166,7 +169,7 @@ int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) 
     more = arguments;
     for (; *format != 0; ++format) {
         ADDRESSED struct conversion c;
-        struct whole w;
+        whole w;
         char one;
         if (*format != '%') {
             _lib_send(sink, *format);
@@ -195,7 +198,7 @@ int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) 
         }
         for (;; ++format) {
             if (*format == 'h' || *format == 'l' || *format == 'L') c.size = *format;
-            else if (*format == 'I' && format[1] == '6' && format[2] == '4') {
+            else if (IS_I64(format)) {
                 c.size = '6';
                 format += 2;
             } else if (*format == 'N' || *format == 'F') c.distance = *format;
@@ -205,10 +208,10 @@ int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) 
         c.letter = *format;
         switch (*format) {
         case 'd': case 'i':
-            if (c.size == '6') w = va_arg(more, struct whole);
+            if (IS_64(c.size)) w = va_arg(more, whole);
             else {
-                w.low = (unsigned long)(c.size == 'l' ? va_arg(more, long) : c.size == 'h' ? (long)(short)va_arg(more, int) : (long)va_arg(more, int));
-                w.high = w.low & 0x80000000UL ? 0xffffffffUL : 0;
+                const long number = c.size == 'l' ? va_arg(more, long) : c.size == 'h' ? (long)(short)va_arg(more, int) : (long)va_arg(more, int);
+                SET_WHOLE(w, (unsigned long)number, number < 0);
             }
             send_whole(sink, &c, w);
             break;
@@ -220,10 +223,10 @@ int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) 
         case 'p':
 #endif
         case 'u': case 'o': case 'x': case 'X':
-            if (c.size == '6') w = va_arg(more, struct whole);
+            if (IS_64(c.size)) w = va_arg(more, whole);
             else {
-                w.low = c.letter == 'p' ? (unsigned long)va_arg(more, void *) : c.size == 'l' ? va_arg(more, unsigned long) : c.size == 'h' ? (unsigned short)va_arg(more, int) : va_arg(more, unsigned);
-                w.high = 0;
+                const unsigned long number = c.letter == 'p' ? (unsigned long)va_arg(more, void *) : c.size == 'l' ? va_arg(more, unsigned long) : c.size == 'h' ? (unsigned short)va_arg(more, int) : va_arg(more, unsigned);
+                SET_WHOLE(w, number, 0);
             }
             send_whole(sink, &c, w);
             break;
@@ -252,32 +255,16 @@ int __cdecl _lib_format(struct sink *sink, const char *text, va_list arguments) 
             _lib_send(sink, *format);
         }
     }
-    if (sink->stream != 0) send_piece(sink);
+    if (sink->write != 0) send_piece(sink);
     return sink->failed ? -1 : sink->count;
 }
 
-int __cdecl _lib_format_stream(FILE *stream, const char *format, va_list more) {
+int __cdecl _lib_format_to(writer write, FILE *stream, const char *format, va_list more) {
     ADDRESSED struct sink sink;
-    int count;
+    sink.write = write;
     sink.stream = stream;
     sink.at = sink.piece;
     sink.room = sizeof(sink.piece);
     sink.count = sink.failed = 0;
-    _lib_hold(stream);
-    count = _lib_format(&sink, format, more);
-    _lib_let_go(stream);
-    return count;
-}
-
-/* The 0 at the end is written if there is room. */
-int __cdecl _lib_format_memory(char *to, size_t size, const char *format, va_list more) {
-    ADDRESSED struct sink sink;
-    int count;
-    sink.stream = 0;
-    sink.at = to;
-    sink.room = size;
-    sink.count = sink.failed = 0;
-    count = _lib_format(&sink, format, more);
-    if (sink.room != 0) *sink.at = 0;
-    return count;
+    return _lib_format(&sink, format, more);
 }

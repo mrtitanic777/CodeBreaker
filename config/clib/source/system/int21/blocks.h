@@ -29,6 +29,11 @@ int __cdecl _heap_is_good(PIECE piece);
 /* What is free at the end goes: where the piece ends now. */
 unsigned __cdecl _heap_cut(PIECE piece);
 
+/* One block after the other (_heapwalk); what is not in use is filled. */
+void __far *__cdecl _heap_next(PIECE piece, void __far *after);
+int __cdecl _heap_is_used(void __far *block);
+void __cdecl _heap_fill(PIECE piece, char value);
+
 /* ---- each system has these */
 
 /* A segment of its own with that many bytes, 0: no. It gets another size; 0: it has the old one. It is given back. */
@@ -47,11 +52,20 @@ size_t __cdecl _near_size_of(void __near *block);
 int __cdecl _near_check_heap(void);
 void __cdecl _near_shrink_heap(void);
 
+/* As _heap_next and _heap_fill, for the whole heap. */
+void __far *__cdecl _near_next_block(void __far *after);
+void __cdecl _near_fill_heap(char value);
+extern PIECE _near_heap;                /* (in DOS) null: nothing was taken yet */
+unsigned __cdecl _near_room(void);      /* so large may one more block at its end be */
+
 void __far *__cdecl _far_allocate(size_t size, int zeroed);
 void __far *__cdecl _far_resize(void __far *block, size_t size, int in_place);
 void __cdecl _far_release(void __far *block);
 size_t __cdecl _far_size_of(void __far *block);
 int __cdecl _far_check_heap(void);
 void __cdecl _far_shrink_heap(void);
+void __far *__cdecl _far_next_block(void __far *after);
+void __cdecl _far_fill_heap(char value);
+extern unsigned _far_heap;              /* its first segment, the newest */
 
 #endif

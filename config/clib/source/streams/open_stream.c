@@ -45,7 +45,7 @@ static void begin(FILE *stream, int file, int flags) {
     stream->_flag = flags & 0xff;
     stream->_file = file;
     beside->temporary = 0;
-    beside->commits = (flags & COMMITS) != 0;
+    beside->commits = (char)((flags & COMMITS) != 0);
 }
 
 FILE *__cdecl _lib_open(const char *path, const char *mode, int share, FILE *stream) {
