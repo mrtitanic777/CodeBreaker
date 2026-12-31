@@ -182,6 +182,10 @@ Difference Tally::observe(const Fingerprint& a, const Fingerprint& b, const Inpu
     covered_.insert(a.cov.begin(), a.cov.end());
     reached_.insert(a.reach.begin(), a.reach.end());
     if (!a.writes || !b.writes) limits_.insert(store::WeakLimit::WritesCapped);
+    if (a.exit != kExitReturned || a.truncated) {
+        if (meant_end_ && meant_end_(a)) ++meant_;
+        else if (!a.truncated) ++faulted_;
+    }
     if (a.truncated || b.truncated) {
         cut_off_ = true;
     } else if (a.exit == kExitReturned) {
@@ -223,6 +227,10 @@ Outcome Tally::finish(Options options) && {
     if (clean_ == 0) {
         o.limits.insert(store::WeakLimit::FaultOnly);
         o.verdict = store::Verdict::Consistent;
+        if (options.meant_end && meant_ == 0) {   // (the limits stay: they say how little ran)
+            o.verdict = store::Verdict::Inconclusive;
+            o.reason = std::string(faulted_ == seen_ ? kOnlyFaults : faulted_ == 0 ? kOnlyCutOff : kNoEnd);
+        }
     } else {
         o.verdict = store::Verdict::Equivalent;
     }
