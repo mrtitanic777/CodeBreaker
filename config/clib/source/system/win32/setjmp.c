@@ -2,6 +2,7 @@
 #include <setjmp.h>
 
 #ifdef _MSC_VER
+#pragma function(_setjmp)               /* (a compiler that knows it itself) */
 #pragma warning(disable : 4035 4100)     /* the arguments and the result are in the instructions */
 #endif
 

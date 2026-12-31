@@ -1,0 +1,37 @@
+exit 0
+fstat: 0 errno 0 dev 0 ino 0 mode 100666 nlink 1 0 0 rdev 0 size 2
+fstat: 0 errno 0 dev 0 ino 0 mode 100666 nlink 1 0 0 rdev 0 size 3
+fstat: 0 errno 0 dev 0 ino 0 mode 100666 nlink 1 0 0 rdev 0 size 4
+fstat: 0 errno 0 dev 0 ino 0 mode 100666 nlink 1 0 0 rdev 0 size 5
+utime 0 1
+utime 0 1
+utime 0 1
+utime 0 1
+utime -5: -1 22
+utime none: -1 2
+utime now: 0 1
+folder: 0 errno 0 dev 2 ino 0 mode 40777 nlink 1 0 0 rdev 2 size 0
+folder\: -1 errno 2
+folder/a.txt: 0 errno 0 dev 2 ino 0 mode 100666 nlink 1 0 0 rdev 2 size 2
+folder\b.exe: 0 errno 0 dev 2 ino 0 mode 100777 nlink 1 0 0 rdev 2 size 3
+folder\C.BaT: 0 errno 0 dev 2 ino 0 mode 100777 nlink 1 0 0 rdev 2 size 4
+folder\ro.com: 0 errno 0 dev 2 ino 0 mode 100555 nlink 1 0 0 rdev 2 size 5
+folder\none: -1 errno 2
+none\a: -1 errno 2
+folder\*: -1 errno 2
+\: 0 errno 0 dev 2 ino 0 mode 40777 nlink 1 0 0 rdev 2 size 0
+.: 0 errno 0 dev 2 ino 0 mode 40777 nlink 1 0 0 rdev 2 size 0
+nul: -1 errno 22
+: -1 errno 2
+folder\.: 0 errno 0 dev 2 ino 0 mode 40777 nlink 1 0 0 rdev 2 size 0
+77: -1 errno 9
+-1: -1 errno 9
+. 16 0
+.. 16 0
+a.txt 32 2
+b.exe 32 3
+C.BaT 32 4
+ro.com 33 5
+2 0
+-1 2 -1 2
+0

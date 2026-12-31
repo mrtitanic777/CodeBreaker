@@ -9,7 +9,7 @@
 API void SYSTEM RtlUnwind(void *frame, void *place, void *record, void *value);
 
 /* Leaves the functions with a __try that were called since then. */
-static void __cdecl leave(void *frame) { RtlUnwind(frame, 0, 0, 0); }
+static void __cdecl leave_until(void *frame) { RtlUnwind(frame, 0, 0, 0); }
 
 __declspec(naked) void __cdecl longjmp(jmp_buf place, int result) {
     __asm {
@@ -20,7 +20,7 @@ __declspec(naked) void __cdecl longjmp(jmp_buf place, int result) {
         cmp eax, fs:[0]
         je here
         push eax
-        call leave
+        call leave_until
     here:
         mov edx, [ebp + 8]
         mov eax, [ebp + 12]

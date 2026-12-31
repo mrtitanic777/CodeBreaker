@@ -1,0 +1,44 @@
+exit 0
+[1 sqrt -1 -1.#IND]sqrt(-1) 5 0
+[2 log 0 -1.#INF]log(0) 5 0
+[1 log -1 -1.#IND]log(-1) 5 0
+[2 log10 0 -1.#INF]log10(0) 5 0
+[1 log10 -2 -1.#IND]log10(-2) 5 0
+[1 acos 2 -1.#IND]acos(2) 5 0
+[1 asin -2 -1.#IND]asin(-2) 5 0
+[3 exp 1000 1.#INF]exp(1000) 5 34
+[3 exp 1001 1.#INF]exp(1001) 5 0
+[4 exp -1000]exp(-1000) 5 0
+[4 exp -740]exp(-740) 5 0
+[2 pow 0 -1 1.#INF]pow(0, -1) 5 0
+pow(nothing, nothing) 1 0
+[1 pow -2 0.5 -1.#IND]pow(-2, .5) 5 0
+[3 pow 10 400 1.#INF]pow(10, 400) 5 0
+[3 pow -10 401 -1.#INF]pow(-10, 401) 5 0
+[4 pow 10 -400]pow(10, -400) 5 0
+[3 sinh 1000 1.#INF]sinh(1000) 5 34
+[3 sinh -1001 -1.#INF]sinh(-1001) 5 0
+[3 cosh 1000 1.#INF]cosh(1000) 5 34
+tanh(1000) 1 0
+[1 fmod 1 0 -1.#IND]fmod(1, nothing) 5 0
+[1 fmod 1.#INF 1 -1.#IND]fmod(endless, 1) 5 0
+[1 atan2 0 0 -1.#IND]atan2(nothing, nothing) 5 0
+[5 tan 1e+300 -1.#IND]tan(1e300) 5 0
+[5 sin 1e+300 -1.#IND]sin(1e300) 5 0
+[1 sin 1.#INF -1.#IND]sin(endless) 5 0
+[1 sin -1.#IND -1.#IND]sin(none) 5 33
+[1 floor 1.#INF -1.#IND]floor(endless) 5 0
+[1 ceil -1.#IND -1.#IND]ceil(none) 5 33
+[1 sqrt -1.#IND -1.#IND]sqrt(none) 5 33
+[1 atan2 -1.#IND 1 -1.#IND]atan2(none, 1) 5 33
+[1 pow -1.#IND 0 -1.#IND]pow(none, 0) 5 33
+[1 pow 1 -1.#IND -1.#IND]pow(1, none) 5 0
+[3 ldexp 1 5000 1.#INF]ldexp(1, 5000) 5 0
+[4 ldexp 1 -5000]ldexp(1, -5000) 5 0
+[1 ldexp -1.#IND 1 -1.#IND]ldexp(none, 1) 5 33
+[1 frexp 1.#INF -1.#IND]frexp(endless, &i) 5 0
+[1 modf 1.#INF -1.#IND]modf(endless, &result) 5 0
+[1 fabs -1.#IND -1.#IND]fabs(none) 5 33
+tan(1.5707963267948966) 1.63318e+016 0
+[1 atan -1.#IND -1.#IND]atan(none) 5 33
+[1 tanh -1.#IND -1.#IND]tanh(none) 5 33
