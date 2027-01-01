@@ -41,13 +41,15 @@ static std::function<std::optional<T>(std::string_view)> remembered(std::functio
     };
 }
 
-emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, ArgumentSizes& sizes, emulate::native_trace::Governor& governor) {
+emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, ArgumentSizes& sizes, emulate::native_trace::Governor& governor,
+                                                     const stdfs::path& original) {
     emulate::windows16::Environment env;
     env.governor = &governor;
     // (asked at every Windows call of every run, behind a lock all the check's threads share: 16 of them did the work of two. Neither changes while they
     // run, so each environment -- one thread's -- remembers what it was told)
     env.models = remembered<emulate::windows16::StubModel>(emulate::windows16::models_of(kb));
-    env.argument_bytes = remembered<std::uint32_t>([&sizes](std::string_view api) { return sizes.win16_bytes(api); });
+    env.argument_bytes = remembered<std::uint32_t>([&sizes, original](std::string_view api) { return sizes.win16_bytes_for(original, api); });
+    if (sizes.before_windows3(original)) env.later_argument_bytes = remembered<std::uint32_t>([&sizes](std::string_view api) { return sizes.win16_bytes(api); });
     return env;
 }
 
@@ -67,7 +69,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win16_lane() {
     std::string options;
     for (const std::string& flag : build::functions::cflags16()) options += (options.empty() ? "" : " ") + flag;
     spec.compiler_options = options + build::functions::made_by() + build::functions::linked_by();
-    spec.environment = [&kb, &sizes](emulate::native_trace::Governor& governor) { return win16_environment_of(kb, sizes, governor); };
+    spec.environment = [&kb, &sizes](emulate::native_trace::Governor& governor, const stdfs::path& original) { return win16_environment_of(kb, sizes, governor, original); };
     spec.lifters = lifters;
     if (const LaneMakers* makers = lane_makers()) makers->win16(*this, spec);
     auto lane = std::make_shared<verify::lanes::Win16Lane>(std::move(spec));
@@ -81,7 +83,7 @@ verify::gate16::Isolated16Spec LaneKit::isolated16_spec() {
     knowledge::Knowledge& kb = i.knowledge();
     ArgumentSizes& sizes = i.sizes();
     verify::gate16::Isolated16Spec spec;
-    spec.environment = [&kb, &sizes](emulate::native_trace::Governor& governor) { return win16_environment_of(kb, sizes, governor); };
+    spec.environment = [&kb, &sizes](emulate::native_trace::Governor& governor, const stdfs::path& original) { return win16_environment_of(kb, sizes, governor, original); };
     spec.lifters = i.lifters();
     spec.tables = [this](const stdfs::path& original) { return gate_tables(original); };
     return spec;

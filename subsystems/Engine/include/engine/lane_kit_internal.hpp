@@ -60,7 +60,8 @@ private:
 
 
 // The 16-bit runner's surroundings (lane_kit_win16.cpp).
-emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, ArgumentSizes& sizes, emulate::native_trace::Governor& governor);
+emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, ArgumentSizes& sizes, emulate::native_trace::Governor& governor,
+                                                     const std::filesystem::path& original);
 
 // What the decompiler asks of the rest of CodeBreaker, answered from the symbol tables, the analyses and the readers.
 class KitEnvironment final : public decompile::decompiler::Environment {

@@ -41,6 +41,9 @@
 
 namespace cb::verify::gate16 {
 
+// The surroundings of the runs of a module and of its rebuild (`original`: whose Windows it is). The governor is the caller's, one thread to one.
+using Environments = std::function<emulate::windows16::Environment(emulate::native_trace::Governor&, const std::filesystem::path& original)>;
+
 // What a check needs of the decompiled module: how each function is called (the bytes of arguments it removes, -1 where that is not known, and whether it
 // is far), which have a four-byte result, and where each is in the original.
 struct IsolatedTables {
@@ -88,6 +91,10 @@ struct PushedArguments {
 std::map<std::string, PushedArguments> pushed_for_imports(emulate::windows16::Runner& runner, const std::filesystem::path& original, const IsolatedTables& tables,
                                                           const std::function<std::optional<std::uint32_t>(std::string_view api)>& known);
 
+// The bytes of arguments of the Windows functions `original` calls that `environment` cannot tell, as its own calls push them: Windows functions of an earlier
+// Windows, and those of a module that is not there.
+std::shared_ptr<const std::map<std::string, std::uint32_t>> pushed_sizes(const Environments& environment, const std::filesystem::path& original, const IsolatedTables& tables);
+
 struct Isolated16Answer {
     std::string name;
     store::Verdict verdict = store::Verdict::Inconclusive;
@@ -98,8 +105,7 @@ struct Isolated16Answer {
 };
 
 struct Isolated16Spec {
-    // The runner's surroundings: the models of Windows' functions and their argument sizes. The governor is the caller's, one thread to one.
-    std::function<emulate::windows16::Environment(emulate::native_trace::Governor&)> environment;
+    Environments environment;   // the models of Windows' functions and their argument sizes
     // The p-code lifters of the path explorer; none: the guided inputs are guessed.
     emulate::pcode::LifterSet* lifters = nullptr;
     // What check needs of the decompiled module of `original` (the decompiler's work: made once and kept by whoever runs it). Used when a check is not given the tables.

@@ -57,7 +57,10 @@
 namespace cb::verify::lanes {
 
 inline constexpr std::uint32_t kWin16Leftover = 0x7EF707E5;   // stands for "AX held no result" in a fingerprint
-inline constexpr std::int64_t kWin16Retry = 8;                // times the emulator's step limit a rebuild still going is given
+inline constexpr std::int64_t kWin16Retry = 8;                // times the emulator's step limit a side still going is given
+inline constexpr std::uint32_t kWin16ProgramData = 0xE000;    // the most bytes of its data segment a program may use to have its stack there in a run
+inline constexpr std::string_view kWin16LeftOut = "reads what nothing gave";   // why an input is left out (leaves_out), and how many were, among the limits
+inline constexpr std::string_view kWin16LeftOutInputs = "leftover-inputs";
 // A helper that works in its caller's frame is entered with BP at kWin16CallerBp -- a caller's frame, well below the stack the run itself uses -- and
 // its places start out holding kWin16FrameFill on both sides.
 inline constexpr std::uint16_t kWin16CallerBp = 0x8000;
@@ -168,6 +171,8 @@ struct Win16Side {
     std::optional<Frame16> frame;               // a caller-frame helper's places, whose writes are compared
     std::map<std::uint16_t, std::string> segs;  // the module's code segment selectors as a call's text names them
     std::optional<std::int64_t> steps;          // the instructions a run may take, when not the emulator's own limit
+    enum class Stack { Usual, LowerZeros, LowerJunk };
+    Stack stack = Stack::Usual;                 // Lower...: SP begins lower down, and what no one gave around the arguments is zeros, or junk
     JumpTable* jumps = nullptr;                 // for the trail (with a span)
 };
 
@@ -175,6 +180,8 @@ struct Win16Side {
 struct Win16Print {
     compare::Fingerprint fp;
     concolic::Trail trail;
+    lane_common::State left;  // the memory it left changed, place by place (fp.writes is its digest)
+    std::int64_t steps = 0;   // the instructions it took (not in `fp`: how many more the C takes says nothing)
 };
 
 // The options of a run of `target` on `v` over `base` (the judge's own: ports on; the gate's: the callees answered, the data's end ...).
@@ -247,8 +254,9 @@ struct Win16LaneSpec {
     std::function<Rebuilt(const decompile::c_text::Module16& module, const std::filesystem::path& work, const std::map<int, Bytes>& code_images)> build_dll;
     // The compiler's options (part of the profile).
     std::string compiler_options;
-    // The runner's surroundings: the models of Windows' functions and their argument sizes. The governor is the caller's, one thread to one.
-    std::function<emulate::windows16::Environment(emulate::native_trace::Governor&)> environment;
+    // The runner's surroundings: the models of Windows' functions and their argument sizes, as the Windows of `original` has them. The governor is the
+    // caller's, one thread to one.
+    std::function<emulate::windows16::Environment(emulate::native_trace::Governor&, const std::filesystem::path& original)> environment;
     // The p-code lifters of the path explorer; none: the inputs are guessed.
     //
     // (The original's runs are kept within one judgement only: a fingerprint of the store carries no path of the function's own jumps, and the explorer
@@ -262,7 +270,11 @@ public:
     // the deeper inputs showed of the judge itself. 24: the C++ lane's own digests and guessing. 25: a module whose C uses its data segment's value builds; the pointers in
     // the data are the rebuild's. 26: CallProc32W removes the parameters it is told to. 27: a function that uses a name nothing has (`option undefsok`) is not
     // run into nothing: it does not compile, "links without NAME", or "the decompiler could not read part of it" where the name is the decompiler's mark.
-    static constexpr int kRev = 27;
+    // 28: both sides get the larger step limit, not the rebuild alone; a program's stack is in its data segment, as Windows has it; the arguments a Windows function
+    // removes are those of the module's own Windows, or what its calls push; pointers the original's data holds are no difference when copied byte by byte; an
+    // input on which the original does something else as soon as its stack lies elsewhere is left out. (And the cases of `jmp cs:[bx+T]` count as reached:
+    // that came with number 67 of the gate, under 27.)
+    static constexpr int kRev = 28;
 
     explicit Win16Lane(Win16LaneSpec spec);
 
@@ -297,6 +309,7 @@ public:
         std::filesystem::path module, dll;
         Bytes data_image;                         // the original's data segment, its pointers the rebuild's (rebuilt_data)
         std::map<std::uint32_t, std::uint32_t> order;       // rebuilt code segment -> the original's
+        std::shared_ptr<const std::map<std::string, std::uint32_t>> pushed;   // ProbeOptions::pushed (gate16::pushed_sizes)
     };
 
     // Judge one function of a build: the original and the rebuilt DLL run on the same inputs, and compared.
@@ -323,6 +336,8 @@ public:
     const Win16LaneSpec& spec() const { return spec_; }
 
 private:
+    // What every function of a build is judged with, that the build does not say: Context::pushed.
+    void complete(Context& context, const std::map<std::string, Item>& items) const;
     struct State;
     std::shared_ptr<State> state_;
     Win16LaneSpec spec_;

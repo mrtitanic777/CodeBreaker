@@ -64,7 +64,7 @@ struct Win16World {
 
     Win16LaneSpec spec() {
         Win16LaneSpec s;
-        s.environment = [this](emulate::native_trace::Governor& g) { return environment(g); };
+        s.environment = [this](emulate::native_trace::Governor& g, const sfs::path&) { return environment(g); };
         s.compiler_options = "-ml -ecd";
         return s;
     }
@@ -411,4 +411,106 @@ CB_TEST("verify.win16.code_segments_the_c_still_reads_are_given_to_the_build", [
     const formats::ne::Segment s = nef.segments()[1];
     CB_CHECK_EQ(images.at(2).size(), static_cast<std::size_t>(s.length));
     CB_CHECK(images.at(2)[0] == nef.data()[s.file_offset]);
+});
+
+namespace {
+
+// LZEXPAND with other code at 4:013A, as a program or as the library it is; beside it another, standing in for its rebuild.
+struct Patched16 {
+    Win16World w;
+    bool program = false;
+
+    sfs::path module_of(const std::string& label, const Bytes& code) const {
+        Bytes bytes = fs::read_file(w16_module());
+        const std::size_t at = formats::ne::Module::open(bytes).segments()[3].file_offset + 0x13A;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        if (program) {
+            const std::size_t header = bytes[0x3C] | bytes[0x3D] << 8;
+            bytes[header + 0x0D] &= 0x7F;   // (the flag of a library)
+        }
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        return file;
+    }
+    Judgement judged(const Bytes& original, const Bytes& ours, const Bytes& data = {}) {
+        Win16Lane::Item item;
+        item.key = Win16Lane::key(4, 0x13A);
+        item.segment = item.built_segment = 4;
+        item.offset = item.built_offset = 0x13A;
+        item.wide = false;
+        item.span = {0x13A, 0x13A + static_cast<std::uint32_t>(original.size())};
+        item.insns = 4;
+        Win16Lane::Context context;
+        context.module = module_of("original", original);
+        context.dll = module_of("ours", ours);
+        context.order = {{4, 4}};
+        context.data_image = data;
+        return Win16Lane(w.spec()).judge_function(context, item);
+    }
+};
+
+}  // namespace
+
+CB_TEST("verify.win16.an_original_cut_off_gets_the_steps_its_rebuild_would_get", [] {
+    Patched16 p;
+    // mov bx, sp / mov cx, ss:[bx+4] / and cx, 1F40h / jcxz (the mov) / nop / nop / loop / mov ax, 1 / retf: with -1 it is 24000 steps, 4000 past the limit, and with one nop
+    // 16000; with 0 it returns at once
+    const auto turns = [](int nops, std::uint8_t result) {
+        Bytes code{0x8B, 0xDC, 0x36, 0x8B, 0x4F, 4, 0x81, 0xE1, 0x40, 0x1F, 0xE3, static_cast<std::uint8_t>(nops + 2)};
+        for (int i = 0; i < nops; ++i) code.push_back(0x90);
+        for (const int b : {0xE2, 0xFE - nops, 0xB8, static_cast<int>(result), 0, 0xCB}) code.push_back(static_cast<std::uint8_t>(b));
+        return code;
+    };
+    CB_CHECK(p.judged(turns(2, 1), turns(1, 1)).verdict == Verdict::Equivalent);
+    CB_CHECK(p.judged(turns(2, 1), turns(1, 2)).verdict == Verdict::Divergent);
+    CB_CHECK(p.judged(turns(1, 1), turns(2, 1)).verdict == Verdict::Equivalent);
+    // jmp $: one that never ends beside one that returns at once
+    CB_CHECK(p.judged({0xEB, 0xFE}, {0xB8, 1, 0, 0xCB}).verdict == Verdict::Divergent);
+});
+
+CB_TEST("verify.win16.a_program_has_its_stack_in_its_data_segment", [] {
+    // enter n, 0 / lea bx, [bp-n] / mov word [bx], 1234h / mov ax, [bp-n] / leave / retf: written through DS, read through SS
+    const auto local = [](std::uint8_t n, std::uint8_t low = 0x34) {
+        const std::uint8_t at = static_cast<std::uint8_t>(-n);
+        return Bytes{0xC8, n, 0, 0, 0x8D, 0x5E, at, 0xC7, 0x07, low, 0x12, 0x8B, 0x46, at, 0xC9, 0xCB};
+    };
+    Patched16 p;
+    p.program = true;
+    CB_CHECK(p.judged(local(2), local(6)).verdict == Verdict::Equivalent);
+    CB_CHECK(p.judged(local(2), local(6, 0x35)).verdict == Verdict::Divergent);
+    p.program = false;   // (a library's stack is its caller's)
+    CB_CHECK(p.judged(local(2), local(6)).verdict != Verdict::Equivalent);
+});
+
+CB_TEST("verify.win16.a_pointer_of_the_data_copied_byte_by_byte_is_no_difference", [] {
+    Patched16 p;
+    const formats::ne::Module nef = formats::ne::Module::open_file(w16_module());
+    const formats::ne::Segment data = nef.segments()[nef.header().autodata_segment - 1u];
+    Bytes ours(nef.data().begin() + static_cast<std::ptrdiff_t>(data.file_offset), nef.data().begin() + static_cast<std::ptrdiff_t>(data.file_offset + data.length));
+    CB_CHECK(ours.size() > 0x20);
+    ours[0x11] ^= 0x40;   // (a byte of a pointer: elsewhere in the rebuild)
+    // mov al, [11h] / add al, n / mov [200h], al / xor ax, ax / retf
+    const auto copies = [](std::uint8_t n) { return Bytes{0xA0, 0x11, 0, 0x04, n, 0xA2, 0, 2, 0x33, 0xC0, 0xCB}; };
+    CB_CHECK(p.judged(copies(1), copies(1), ours).verdict == Verdict::Equivalent);
+    CB_CHECK(p.judged(copies(1), copies(2), ours).verdict == Verdict::Divergent);
+});
+
+CB_TEST("verify.win16.an_input_on_which_the_original_follows_its_stack_is_left_out", [] {
+    Patched16 p;
+    // enter 2, 0 / mov ax, [bp-2] / leave / retf returns what nothing gave: nothing can be said of a rebuild that returns 1
+    const Bytes unset{0xC8, 2, 0, 0, 0x8B, 0x46, 0xFE, 0xC9, 0xCB}, one{0xB8, 1, 0, 0xCB}, faults{0x33, 0xC0, 0xF7, 0xF0, 0xCB};
+    const Judgement open = p.judged(unset, one);
+    CB_CHECK(open.verdict != Verdict::Divergent && open.verdict != Verdict::Equivalent);
+    CB_CHECK(std::ranges::any_of(open.limits, [](const std::string& l) { return l.starts_with(kWin16LeftOutInputs); }));
+    CB_CHECK(p.judged(unset, faults).verdict == Verdict::Divergent);   // (it differs before the result: it does not come back)
+    CB_CHECK(p.judged(one, unset).verdict == Verdict::Divergent);      // (the original's result does not come from there)
+    // enter 2, 0 / mov ax, [bp-2] / mov word [200h], n / leave / retf: what it returns does not excuse what it writes
+    const auto writes = [](std::uint8_t n) { return Bytes{0xC8, 2, 0, 0, 0x8B, 0x46, 0xFE, 0xC7, 0x06, 0, 2, n, 0, 0xC9, 0xCB}; };
+    const Bytes wrong{0xC7, 0x06, 0, 2, 6, 0, 0xB8, 1, 0, 0xCB};
+    CB_CHECK(p.judged(writes(5), writes(6)).verdict == Verdict::Divergent);
+    CB_CHECK(p.judged(writes(5), wrong).verdict == Verdict::Divergent);
+    // mov ah, 1 / ret with AL from the local: a byte of the result that is given is compared
+    const auto half = [](std::uint8_t high) { return Bytes{0xC8, 2, 0, 0, 0x8A, 0x46, 0xFE, 0xB4, high, 0xC9, 0xCB}; };
+    CB_CHECK(p.judged(half(1), {0xB8, 7, 2, 0xCB}).verdict == Verdict::Divergent);
+    CB_CHECK(p.judged(half(1), {0xB8, 7, 1, 0xCB}).verdict != Verdict::Divergent);
 });

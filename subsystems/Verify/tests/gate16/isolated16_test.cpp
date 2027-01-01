@@ -45,7 +45,7 @@ struct IsoWorld {
 
     Isolated16Spec spec() {
         Isolated16Spec s;
-        s.environment = [this](emulate::native_trace::Governor& governor) {
+        s.environment = [this](emulate::native_trace::Governor& governor, const sfs::path&) {
             w16::Environment env;
             env.governor = &governor;
             env.models = w16::models_of(kb);
@@ -290,7 +290,7 @@ CB_TEST("verify.isolated16.what_an_unknown_windows_function_removes_is_what_the_
     CB_CHECK(judge(ours("other", 6)) == store::Verdict::Divergent);
 
     emulate::native_trace::Governor governor;
-    w16::Runner runner(w.spec().environment(governor));
+    w16::Runner runner(w.spec().environment(governor, {}));
     const auto pushes = [&](const sfs::path& image) {
         const auto pushed = pushed_for_imports(runner, image, *options.tables, [](std::string_view) { return std::optional<std::uint32_t>(); });
         const auto it = pushed.find("KERNEL.@19");

@@ -15,6 +15,7 @@
 #include "decompile/describe.hpp"
 #include "emulate/native_shadow.hpp"
 #include "platforms/win16.hpp"
+#include "verify/gate16/isolated16.hpp"
 #include "l2/backends/c.hpp"
 #include "jobs/workers.hpp"
 
@@ -613,6 +614,21 @@ w16::ProbeOptions win16_run_options(const w16::ProbeOptions& base, const Win16Ta
     o.answers = v.answers;
     if (v.context) o.context = v.context.get();
     if (side.steps) o.insn_cap = *side.steps;
+    if (side.stack != Win16Side::Stack::Usual) {
+        constexpr std::uint16_t kLower = 0x40;
+        constexpr std::uint32_t kReturn = 4;   // (a far return, below the arguments)
+        o.stack_top = w16::kStackTop - kLower;
+        if (side.stack == Win16Side::Stack::LowerJunk) {
+            const auto junk = [&o](std::uint32_t from, std::uint32_t to) {
+                Bytes left(to - from);
+                for (std::uint32_t i = 0; i < left.size(); ++i) left[i] = static_cast<std::uint8_t>(0xA5 ^ ((from + i) * 7));
+                o.mem_init.insert(o.mem_init.begin(), {w16::kStackBase + from, std::move(left)});   // (what the input puts there stays)
+            };
+            const std::uint32_t low = o.data_end ? std::max(w16::kSharedStackLow, o.data_end->segment_end) : w16::kSharedStackLow;
+            junk(low, o.stack_top - 2 * static_cast<std::uint32_t>(o.args.size()) - kReturn);
+            junk(o.stack_top, w16::kStackTop);   // (above the arguments too: an address the input made up is below SP in the usual place, above it here)
+        }
+    }
     if (side.frame) {   // (a caller-frame helper: see kWin16CallerBp)
         o.bp = kWin16CallerBp;
         for (const auto& [less, size] : *side.frame)
@@ -704,13 +720,16 @@ Win16Print win16_fingerprint(w16::Runner& runner, const w16::ProbeOptions& base,
         }
         if (ds && *ds <= a && a < static_cast<std::uint64_t>(*ds) + 0x10000) {
             const std::uint64_t offset = a - *ds;
+            if (base.data_place == w16::DataPlace::Stack && offset >= std::max(w16::kSharedStackLow, base.data_end ? base.data_end->segment_end : 0)) return lane_common::Skip{};   // (its stack)
             return lane_common::Place(lane_common::TaggedPlace{"D", static_cast<std::int64_t>(offset)});
         }
         if (w16::kHeapBase <= a && a < static_cast<std::uint64_t>(w16::kHeapBase) + 64 * w16::kHeapStride)
             return lane_common::Place(lane_common::TaggedPlace{"H", static_cast<std::int64_t>(a - w16::kHeapBase)});
         return lane_common::Skip{};   // the stack, or somewhere wild
     };
-    const std::optional<std::string> writes = lane_common::left(r, where);
+    lane_common::State left;
+    if (!r.capped) left = lane_common::changed(r, where);
+    const std::optional<std::string> writes = r.capped ? std::nullopt : std::optional(lane_common::writes(left));
     const CodeSpan span = target.span.value_or(CodeSpan{target.offset, target.offset});
     const std::uint64_t code_base = t.code_base;
     std::set<std::int64_t> covered;
@@ -760,6 +779,8 @@ Win16Print win16_fingerprint(w16::Runner& runner, const w16::ProbeOptions& base,
     for (Effect& e : effects) deps.push_back(std::move(e.text));
     Win16Print out;
     out.fp = lane_common::fingerprint(r, std::move(deps), std::move(parts));
+    out.left = std::move(left);
+    out.steps = static_cast<std::int64_t>(r.steps.value_or(0));
     if (target.span && side.jumps != nullptr) out.trail = side.jumps->trail(*target.span, r.path);
     return out;
 }
@@ -1209,6 +1230,7 @@ Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         built.objects[name] = code + " " + shared_data + told;
     }
     built.handed = handed_over(*context, *items);
+    complete(*context, *items);
     built.judge = [this, items, context](const std::string& name) { return judge_function(*context, items->at(name)); };
     for (const auto& [fn, why] : dropped) built.missing[fn] = why;
     return built;
@@ -1251,22 +1273,123 @@ Built Win16Lane::reopen(const std::string& handed, const stdfs::path& module_pat
         items->emplace(std::move(name), std::move(item));
     }
     built.handed = handed;
+    complete(*context, *items);
     built.judge = [this, items, context](const std::string& name) { return judge_function(*context, items->at(name)); };
     return built;
 }
 
+void Win16Lane::complete(Context& context, const std::map<std::string, Item>& items) const {
+    namespace dsc = decompile::describe;
+    const formats::ne::Module module = formats::ne::Module::open_file(context.module);
+    const std::vector<formats::ne::Segment> segments = module.segments();
+    std::map<std::uint32_t, dsc::Code16> code;
+    gate16::IsolatedTables tables;
+    for (const auto& [name, item] : items) {
+        if (item.segment == 0 || item.segment > segments.size()) continue;
+        const formats::ne::Segment& s = segments[item.segment - 1];
+        if (s.file_offset == 0 || s.file_offset + s.length > module.data().size()) continue;
+        auto at = code.find(item.segment);
+        if (at == code.end()) {
+            const ByteView bytes = module.data().subspan(s.file_offset, s.length);
+            at = code.emplace(item.segment, dsc::Code16(Bytes(bytes.begin(), bytes.end()))).first;
+        }
+        tables.funcs.insert_or_assign(name, gate16::IsolatedTables::Function{dsc::returns(at->second, item.offset).pops, !item.near_entry});
+        tables.place[name] = {item.segment, item.offset};
+    }
+    context.pushed = gate16::pushed_sizes(spec_.environment, context.module, tables);
+}
+
 // ---- judging one function ----------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+// A call's text, "NAME(a,b)", taken apart.
+struct CallText {
+    std::string_view name;
+    std::vector<std::string_view> args;
+};
+CallText call_parts(std::string_view call) {
+    const std::size_t open = call.find('(');
+    if (open == std::string_view::npos) return {call, {}};
+    return {call.substr(0, open), text::split(call.substr(open + 1, call.size() - open - 1 - (call.ends_with(')') ? 1 : 0)), ',')};
+}
+
+// Whether the calls and the end of `b`, which are not `a`'s, may be put down to what the original found on its stack (see leaves_out).
+bool goes_by_leftovers(const compare::Fingerprint& a, const compare::Fingerprint& moved, const compare::Fingerprint& b) {
+    std::map<std::string, std::array<std::size_t, 3>, std::less<>> made;
+    const std::array<const compare::Fingerprint*, 3> sides{&a, &moved, &b};
+    for (std::size_t side = 0; side < sides.size(); ++side)
+        for (const std::string& call : sides[side]->deps) ++made[std::string(call_parts(call).name)][side];
+    if (b.exit != compare::kExitTruncated)   // (one still going has made fewer calls so far: C takes more instructions)
+        for (const auto& [name, count] : made)
+            if (count[2] < std::min(count[0], count[1])) return false;   // (a call the original makes either way)
+    bool other = false;   // (the original has done something else by now)
+    for (std::size_t k = 0; k < a.deps.size() && k < b.deps.size(); ++k) {
+        other = other || k >= moved.deps.size() || moved.deps[k] != a.deps[k];
+        if (a.deps[k] == b.deps[k]) continue;
+        if (!other) return false;
+        const CallText mine = call_parts(a.deps[k]), theirs = call_parts(b.deps[k]);
+        if (mine.name != theirs.name) return true;
+        const CallText again = k < moved.deps.size() ? call_parts(moved.deps[k]) : CallText{};
+        if (again.name != mine.name) return true;
+        if (theirs.args.size() != mine.args.size() || again.args.size() != mine.args.size()) return false;
+        for (std::size_t i = 0; i < mine.args.size(); ++i)
+            if (theirs.args[i] != mine.args[i] && again.args[i] == mine.args[i]) return false;
+    }
+    if (a.exit == b.exit && a.deps.size() == b.deps.size()) return true;
+    return other || moved.exit != a.exit || moved.deps.size() != a.deps.size();
+}
+
+// Whether an input on which the rebuild (`b`) differs from the original (`a`) is to be left out: the original itself is different in the same where its stack lies
+// elsewhere and holds something else (`moved`). It reads what nothing gave, or writes over its own frame through an address the input made up: what it finds or hits
+// there each compiler lays out its own way. Each difference counts for itself alone: a byte of the result, a place in memory, an argument of a call.
+bool leaves_out(const Win16Print& a, const Win16Print& moved, const Win16Print& b) {
+    if (moved.fp.err) return false;
+    if (a.fp.exit != b.fp.exit || a.fp.deps != b.fp.deps) return goes_by_leftovers(a.fp, moved.fp, b.fp);
+    if (moved.fp.exit != a.fp.exit || a.fp.pop != b.fp.pop || (a.fp.saved.value_or(false) && !b.fp.saved.value_or(false))) return false;
+    if (a.fp.ret != b.fp.ret) {
+        if (!a.fp.ret || !b.fp.ret || !moved.fp.ret) return false;
+        for (int shift = 0; shift < 32; shift += 8) {
+            const auto byte = [shift](const Win16Print& p) { return *p.fp.ret >> shift & 0xFF; };
+            if (byte(a) != byte(b) && byte(a) == byte(moved)) return false;
+        }
+    }
+    if (a.fp.writes == b.fp.writes) return true;
+    if (!a.fp.writes || !b.fp.writes || !moved.fp.writes) return false;
+    const auto at = [](const Win16Print& p, const lane_common::Place& place) {
+        const auto found = p.left.find(place);
+        return found != p.left.end() ? std::optional(found->second) : std::nullopt;
+    };
+    for (const Win16Print* side : {&a, &b})
+        for (const auto& [place, value] : side->left)
+            if (at(a, place) != at(b, place) && at(a, place) == at(moved, place)) return false;
+    return true;
+}
+
+}  // namespace
 
 store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) const {
     using Said = store::Judgement;
     const Said made = lane_common::judged([&]() -> Said {
         emulate::native_trace::Governor governor;
-        w16::Environment env = spec_.environment ? spec_.environment(governor) : w16::Environment{};
+        w16::Environment env = spec_.environment ? spec_.environment(governor, c.module) : w16::Environment{};
         env.governor = &governor;
         w16::Runner runner(env);
-        const w16::ProbeOptions base = win16_judge_base();
+        w16::ProbeOptions base = win16_judge_base();
+        base.pushed = c.pushed;
         const formats::ne::Module nef = formats::ne::Module::open_file(c.module);
         const std::vector<formats::ne::Segment> segments = nef.segments();
+        const std::uint32_t own_data = nef.header().autodata_segment;
+        constexpr std::uint16_t kLibrary = 0x8000;
+        if (own_data != 0 && own_data <= segments.size() && (nef.header().flags & kLibrary) == 0) {
+            // (a program: a near address of a local is good through DS too. CALENDAR's 3:343E writes what 3:1333 hands it so)
+            const formats::ne::Segment& s = segments[own_data - 1];
+            const std::uint32_t end = std::max(s.length, s.min_alloc);
+            if (end != 0 && end <= kWin16ProgramData) {
+                base.data_end = w16::DataEnd{s.length, end};
+                base.data_place = w16::DataPlace::Stack;
+            }
+        }
         const auto code_of = [&](std::uint32_t segment) {
             Bytes code;
             if (segment >= 1 && segment <= segments.size() && segments[segment - 1].file_offset < nef.data().size()) {
@@ -1295,7 +1418,9 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
 
         // the original's run depends only on the original: it is kept within this judgement (the path explorer's runs too)
         std::map<std::string, Win16Print> runs;
-        std::optional<compare::Fingerprint> last;
+        std::optional<Win16Print> held;   // the original's last run
+        std::size_t left_out = 0;
+        std::optional<Bytes> plain_data;   // the original's data as it is loaded, its pointers its own
         const auto run_key = [](const Vector16& v) {
             std::string k;
             for (std::int64_t a : v.args) k += std::format("{:x},", a);
@@ -1317,22 +1442,88 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                 Win16Print p = win16_fingerprint(runner, base, original_target, v, original_side, ran);
                 it = runs.emplace(k, std::move(p)).first;
             }
-            last = it->second.fp;
+            held = it->second;
             return it->second;
         };
         const auto rebuilt = [&](const Vector16& input) -> compare::Fingerprint {
             Vector16 v = input;
             if (item.frame) v.args = w16_frame_arguments(*item.frame);   // (pointers to the places, not the input's words)
-            compare::Fingerprint fp = win16_fingerprint(runner, base, rebuilt_target, v, rebuilt_side).fp;
-            if (fp.exit == "truncated" && last && last->exit == "ret") {
-                // (the original returned and its C was still going: C takes more instructions than the code it was made from. Given RETRY times the steps;
-                // one still going then does not end)
-                Win16Side again = rebuilt_side;
-                again.steps = kWin16Retry * emulate::emulator::kMaxInsns;
-                fp = win16_fingerprint(runner, base, rebuilt_target, v, again).fp;
+            const std::int64_t roomy = kWin16Retry * emulate::emulator::kMaxInsns;
+            const auto run_with = [&](const Win16Target& target, const Vector16& given, Win16Side side, std::optional<std::int64_t> most, Win16Side::Stack stack = Win16Side::Stack::Usual) {
+                side.steps = most;
+                side.stack = stack;
+                return win16_fingerprint(runner, base, target, given, side);
+            };
+            Win16Print ran = run_with(rebuilt_target, v, rebuilt_side, std::nullopt);
+            compare::Fingerprint& fp = ran.fp;
+            if (!held) return fp;
+            Win16Print first = *held;   // what the rebuild is held against
+            const bool cut = first.fp.exit == compare::kExitTruncated;
+            // (its C was still going: C takes more instructions than the code it was made from. Given RETRY times the steps; one still going then does not end)
+            if (fp.exit == compare::kExitTruncated && first.fp.exit != compare::kExitWildCall) ran = run_with(rebuilt_target, v, rebuilt_side, roomy);
+            const auto no_result = [](const Win16Print& a, compare::Fingerprint& b) {   // the original returned no value here
+                if (a.fp.ret == kWin16Leftover && !b.err && b.ret) b.ret = kWin16Leftover;
+            };
+            no_result(first, fp);
+            if (fp.err) return fp;
+            std::optional<std::int64_t> steps;
+            if (cut && fp.exit != compare::kExitWildCall) {   // (the original was still going: it gets as many steps as its C)
+                steps = roomy;
+                first = run_with(original_target, input, original_side, steps);
+                if (first.fp.err) return fp;
+                no_result(first, fp);
+                if (first.fp.exit == compare::kExitTruncated) {
+                    // The original does not end. As far as both got, the calls have to be the same.
+                    const std::size_t both = std::min(first.fp.deps.size(), fp.deps.size());
+                    const bool alike = std::equal(fp.deps.begin(), fp.deps.begin() + static_cast<std::ptrdiff_t>(both), first.fp.deps.begin());
+                    if (alike && fp.exit == compare::kExitTruncated) return fp;
+                    // (neither end is known to be the original's; C that ended within the steps the original began with ended early)
+                    if (alike && ran.steps > emulate::emulator::kMaxInsns) {
+                        fp.err = compare::kNoEnd;
+                        return fp;
+                    }
+                }
             }
-            if (last && last->ret == kWin16Leftover && !fp.err && fp.ret) fp.ret = kWin16Leftover;   // the original returned no value here
-            return fp;
+            const auto differs = [&] {
+                return first.fp.exit == compare::kExitTruncated || compare::first_difference(first.fp, fp) != compare::Difference::None;
+            };
+            bool different = differs();
+            if (different && !c.data_image.empty()) {
+                // (a pointer of its data copied byte by byte, or a word off, is not seen to be one -- GDI's 11:0885: with the original's own pointers in its data the
+                // rebuild has to do all the original does)
+                if (!plain_data) {
+                    std::map<std::uint32_t, std::uint32_t> same;
+                    for (const formats::ne::Segment& s : segments) same[s.index] = s.index;
+                    plain_data = rebuilt_data(nef, {}, same, own_data);
+                }
+                Win16Side plain = rebuilt_side;
+                plain.data_image = *plain_data;
+                Win16Print so = run_with(rebuilt_target, v, std::move(plain), roomy);
+                no_result(first, so.fp);
+                if (!so.fp.err && first.fp.exit != compare::kExitTruncated && compare::first_difference(first.fp, so.fp) == compare::Difference::None) {
+                    ran = std::move(so);
+                    different = false;
+                }
+            }
+            // Is it the input's doing? The original tells, run again with its stack elsewhere: it differs from itself in the same, or it does something else there and the
+            // rebuild, moved as far, does just that (each then wrote over its own frame, and only in the usual place did the two frames' layouts show).
+            const auto by_the_stack = [&](Win16Side::Stack stack) {
+                const Win16Print moved = run_with(original_target, input, original_side, steps, stack);
+                if (moved.fp.err || compare::first_difference(first.fp, moved.fp) == compare::Difference::None) return false;
+                if (leaves_out(first, moved, ran)) return true;
+                if (moved.fp.exit != compare::kExitReturned) return false;
+                Win16Print so = run_with(rebuilt_target, v, rebuilt_side, roomy, stack);
+                no_result(moved, so.fp);
+                return !so.fp.err && compare::first_difference(moved.fp, so.fp) == compare::Difference::None;
+            };
+            if (different && (by_the_stack(Win16Side::Stack::LowerJunk) || by_the_stack(Win16Side::Stack::LowerZeros))) {
+                fp.err = kWin16LeftOut;
+                ++left_out;
+                return fp;
+            }
+            // (past the limit: said of the end, for the run the comparer has of the original ended there)
+            if (different && cut && fp.exit == compare::kExitTruncated) fp.exit = "other calls past the limit";
+            return cut && !different ? held->fp : fp;   // (as far as the original's first run got, they are the same)
         };
         std::shared_ptr<concolic::Exploration<Vector16>> found;
         const std::vector<Vector16> fixed = win16_vectors();
@@ -1364,6 +1555,7 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
         j.verdict = outcome.verdict;
         j.reason = outcome.reason;
         j.limits = outcome.limit_codes();
+        if (left_out != 0) j.limits.push_back(std::format("{}={}", kWin16LeftOutInputs, left_out));
         if (outcome.verdict != store::Verdict::Divergent) {
             const std::vector<std::string> paths = lane_common::path_limits(found.get());
             j.limits.insert(j.limits.end(), paths.begin(), paths.end());

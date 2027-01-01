@@ -354,7 +354,7 @@ build::module::Services LaneKit::module_services() {
         }
         if (kind == "ne") {
             emulate::native_trace::Governor governor;
-            emulate::windows16::Runner runner(win16_environment_of(kb, sizes, governor));
+            emulate::windows16::Runner runner(win16_environment_of(kb, sizes, governor, file));
             emulate::windows16::ProbeOptions o;
             o.function = emulate::windows16::Ordinal{e.ordinal};
             // (zeros for more words than Windows' functions take: with none, their arguments are the sixteen bytes above the stack's start and what is past the
