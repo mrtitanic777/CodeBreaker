@@ -575,6 +575,25 @@ CB_TEST("verify.win16.the_record_a_call_is_handed_is_compared", [] {
     CB_CHECK(second.detail.find("another record") != std::string::npos);
 });
 
+CB_TEST("verify.win16.a_result_nobody_set_is_none_and_a_byte_is_a_byte", [] {
+    Patched16 p;
+    // mov word [200h], n, and then: nothing / mov ax, 0 / mov al, n / mov ax, n / retf
+    const auto writes = [](std::uint8_t n, const Bytes& then) {
+        Bytes code{0xC7, 0x06, 0, 2, n, 0};
+        code.insert(code.end(), then.begin(), then.end());
+        code.push_back(0xCB);
+        return code;
+    };
+    const Bytes none, zero{0xB8, 0, 0}, byte{0xB0, 3}, three{0xB8, 3, 0}, high{0xB8, 3, 1}, four{0xB8, 4, 0};
+    CB_CHECK(p.judged(writes(5, none), writes(5, zero)).verdict == Verdict::Equivalent);
+    CB_CHECK(p.judged(writes(5, none), writes(6, zero)).verdict == Verdict::Divergent);
+    CB_CHECK(p.judged(writes(5, zero), writes(5, none)).verdict == Verdict::Divergent);
+    CB_CHECK(p.judged(writes(5, byte), writes(5, three)).verdict == Verdict::Equivalent);
+    CB_CHECK(p.judged(writes(5, byte), writes(5, high)).verdict == Verdict::Equivalent);
+    CB_CHECK(p.judged(writes(5, byte), writes(5, four)).verdict == Verdict::Divergent);
+    CB_CHECK(p.judged(writes(5, three), writes(5, high)).verdict == Verdict::Divergent);
+});
+
 CB_TEST("verify.win16.the_upper_half_of_a_double_is_compared", [] {
     Patched16 p;
     // fld1 (/ fadd st, st) / fstp qword [200h] / xor ax, ax / retf: the low half of 1.0 and of 2.0 is 0
