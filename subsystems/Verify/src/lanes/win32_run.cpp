@@ -394,6 +394,7 @@ std::string describe_vector(const Vector& v) {
     if (v.room) out += std::format(" room {}", *v.room);
     if (v.result != Win32Lane::Result::Word) out += std::format(" result {}", static_cast<int>(v.result));
     if (v.marked) out += " leftovers marked";
+    if (v.places) out += " by place";
     return out;
 }
 
@@ -483,7 +484,7 @@ std::shared_ptr<const emu::Trace> trace_of(const emulate::Run& run) { return std
 // stack address is recorded as such (its value differs by build). A call through a pointer that resolves to nothing lands in zero bytes; the
 // oracle returns from it after one `add [eax], al`: that write is the harness's (the record says so), not the function's. None: too many
 // writes were made to record them all.
-std::optional<std::string> effects(const emulate::Run& run, const std::optional<std::pair<std::uint64_t, std::uint64_t>>& own) {
+std::optional<std::string> effects(const emulate::Run& run, const std::optional<std::pair<std::uint64_t, std::uint64_t>>& own, bool by_place) {
     const auto in_frame = [&](std::uint64_t a) {
         return (Win32Lane::kStackLow <= a && a < Win32Lane::kStackHigh) || (own && own->first <= a && a < own->second);
     };
@@ -493,7 +494,14 @@ std::optional<std::string> effects(const emulate::Run& run, const std::optional<
         return lane_common::Place(a);
     };
     options.word = [&](std::uint64_t value) -> std::optional<std::string> { return in_frame(value) ? std::optional<std::string>("S") : std::nullopt; };
-    return lane_common::left(run, options);
+    if (!by_place || run.capped) return lane_common::left(run, options);
+    std::string out;
+    for (const auto& [place, held] : lane_common::changed(run, options)) {
+        if (!out.empty()) out += ' ';
+        const auto* const byte = std::get_if<std::uint8_t>(&held);
+        out += std::format("{:x}={}", std::get<std::uint64_t>(place), byte != nullptr ? std::format("{:02x}", *byte) : std::get<std::string>(held));
+    }
+    return out;
 }
 
 // (own, reach): offsets of the function's own instructions that ran, and the addresses of every instruction that ran anywhere in the module
@@ -525,7 +533,12 @@ std::vector<std::string> call_sequence(const emulate::Run& run, const std::vecto
     arg.frame.push_back(lane_common::AddressRange{Win32Lane::kStackLow, Win32Lane::kStackHigh});
     if (own) arg.frame.push_back(lane_common::AddressRange{static_cast<std::int64_t>(own->first), static_cast<std::int64_t>(own->second)});
     else arg.frame.emplace_back(std::nullopt);
-    const std::vector<lane_common::Called> calls = lane_common::called(run);
+    std::vector<lane_common::Called> calls = lane_common::called(run);
+    for (lane_common::Called& call : calls) {
+        if (!call.name || !call.args) continue;
+        const std::string api = Win32Lane::normalise_import(*call.name);
+        for (std::size_t i = 0; i < call.args->size(); ++i) (*call.args)[i] = Win32Lane::taken(api, i, (*call.args)[i]);
+    }
     return lane_common::calls(
         calls, [&](std::int64_t a) { return lane_common::argument(a & 0xFFFFFFFFLL, arg); },
         [](const std::optional<std::string>& name) { return Win32Lane::normalise_import(name.value_or("?")); },
@@ -578,7 +591,7 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
     lane_common::FingerprintParts parts;
     if (const emulate::Register* eax = run.results.find("EAX"); eax != nullptr && std::holds_alternative<std::uint64_t>(*eax))
         parts.ret = static_cast<std::int64_t>(std::get<std::uint64_t>(*eax));
-    parts.writes = effects(run, own);
+    parts.writes = effects(run, own, spec.places);
     parts.saved = run.kept();
     if (!rebuild_of) {
         auto [cov, reach] = coverage(run);

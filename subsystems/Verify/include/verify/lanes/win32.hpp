@@ -49,6 +49,13 @@
 #include "verify/lanes/kind.hpp"
 #include "verify/reconstruct.hpp"
 
+namespace cb::formats::pe_functions {
+class PeCarve;
+}
+namespace cb::platforms {
+class Decoder;
+}
+
 namespace cb::verify::lanes {
 
 class Win32Lane final : public Kind {
@@ -91,7 +98,11 @@ public:
     // 75: what the original's file has in sections that cannot be written (.rdata: tables, texts, doubles) is in memory for both sides, and no input changes
     // it. Both read zeros there, or values made up for them. An argument that the original reads from a local it has not written since it was entered is no
     // difference (COMCTL32's BFEFD295 gives BitBlt the place of a RECT that nobody filled).
-    static constexpr int kRev = 75;
+    // 76: a flat thunk takes as many arguments as the function it ends in says (KERNEL32's FT_Exit20: 20 bytes), not as the next `ret` behind it, which is
+    // another function's. Where the original is cut off at the step limit and the rebuild ended, the original gets the rebuild's larger limit too, and its
+    // own end is what counts. An input on which the original ends or calls otherwise with something else left on the stack, no later than the
+    // rebuild does, is left out (it was where calls were answered, only), and their number is among the limits.
+    static constexpr int kRev = 76;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -131,6 +142,9 @@ public:
     // read it: its C is wrong.
     enum class Result : std::uint8_t { Word, Pair, Float, Nothing, Lost };
     static constexpr std::string_view kLeaves = "leaves-a-value";
+    static constexpr std::string_view kLeftOut = "reads what nothing gave";       // (an input's: why a run is no observation)
+    static constexpr std::string_view kNoEnd = "the original did not end";        // (another one: neither with all the room there is)
+    static constexpr std::string_view kLeftOutInputs = "leftover-inputs";         // ("leftover-inputs=2": how many inputs that left out)
     static constexpr std::string_view kNoHandler = "handler-not-run";   // it has a `__try`, and no run came to what is behind its `__except`
     // The Result of a declaration such as "uint8 __stdcall f(uint4 a);" (a pointer, or a type not known, is a Word).
     static Result result_of(std::string_view declaration);
@@ -153,6 +167,7 @@ public:
         std::optional<std::vector<std::pair<std::string, std::int64_t>>> pads;   // a rebuild's run: the landing pads the original called, in order, with the arguments each took
         Result result = Result::Word;            // which registers the run's result is read from
         bool marked = false;                     // a called function's locals hold a mark until it writes them (emulator::TraceOptions::mark_leftovers)
+        bool places = false;                     // the memory the run left changed is given place by place, "address=byte ...", not as a digest
     };
     // How the arguments are given to a function: the identity, or the first one or two in ECX and EDX.
     using Shape = std::function<Vector(const Vector&)>;
@@ -185,9 +200,26 @@ public:
     static std::uint32_t undefined_ret_bits(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a);
     // The input with other values in the saved registers and on the stack nothing has written.
     static Vector with_leftovers(const Vector& v);
-    // Whether the original itself (whose run on `v` was `a`) comes out different in `d`, or in something before it, when the saved registers and the stack it
-    // has not written hold something else: what it does on `v` is then no more a rebuild's business than its own.
-    static bool follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, compare::Difference d);
+    // The dwords of arguments a flat thunk takes off, from its own code followed to its end: its `ret`, or the FT_Exit function it jumps to. Nothing when it
+    // ends elsewhere.
+    static std::optional<std::int64_t> thunk_arguments(const formats::pe_functions::PeCarve& module, const platforms::Decoder& decoder, std::uint32_t va);
+    // Whether the original itself (whose run on `v` was `a`) comes out different where the rebuild's run `b` does (`d`: in what), when the saved registers and
+    // the stack it has not written hold something else: what it does on `v` from there on is then no more a rebuild's business than its own. Only what the
+    // original does otherwise itself is excused:
+    //   a call or an end   the original parts from itself at an earlier call, or at the same one. There a call it makes both times has to be the rebuild's too,
+    //                      with no other argument changed than those the original gives otherwise.
+    //   the result         the bytes of it that are not the same in the original's two runs.
+    //   memory             the places (`rebuilt` runs the rebuild again to name them; without it, none is excused).
+    //   the stack's move and the saved registers, each by itself.
+    static bool follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, const compare::Fingerprint& b, compare::Difference d,
+                                  const RunOriginal& rebuilt = {});
+    // The rebuild's run `b` where it ended and the original (whose run on `v` was `a`) was cut off at the limit. The original is given what a rebuild gets in
+    // that case, kRoom: where it then comes to the same end, `b` is as `a`; where it comes to another or to none, `b` is one that ended early, or no
+    // observation (kLeftOut) when the original does otherwise with something else left on the stack. None either (kNoEnd) where the original did not end and
+    // the rebuild ran past the usual limit and made all the calls the original had made by then: it may be the quicker of two long loops. Nothing where this says nothing about `b`.
+    // `no_result`: bits of the return value the C does not give.
+    static std::optional<compare::Fingerprint> ended_past_the_limit(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, const compare::Fingerprint& b,
+                                                                    std::uint32_t no_result = 0, const RunOriginal& rebuilt = {});
     // The rebuild's run `b` with the original's own arguments in the calls where the original (whose run on `v` was `a`) hands on a local of its own that it
     // has not written since it was entered: what an earlier call left there is laid out by each compiler in its own way. Nothing when the calls differ in
     // anything else -- also in an argument the original did write, or worked out from such a local.
@@ -196,6 +228,9 @@ public:
     // The import-call part of a fingerprint's name for an import: upper case, the module's extension dropped, one separator, so that the two
     // builds' import-table spellings of the same import compare equal ("KERNEL32.dll!#21" and "KERNEL32!#21").
     static std::string normalise_import(std::string_view name);
+    // What the function `api` (as normalise_import writes it) takes of its argument number `index`: of a parameter that is a byte or a word its low bits.
+    // The rest is whatever the register held that was pushed.
+    static std::int64_t taken(std::string_view api, std::size_t index, std::int64_t argument);
     // Toolchain and thunk imports that differ by code generation (OpenWatcom's against Microsoft's), not by the body's logic: left out of the
     // fingerprint.
     static bool is_noise(std::string_view api);
