@@ -1272,11 +1272,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 125,
-      "lines": 48902,
+      "files": 126,
+      "lines": 49157,
       "publicHeaderLines": 4170,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 5312
+      "largestFileLines": 5476
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1518,7 +1518,7 @@
       "exports": [],
       "linked": true,
       "files": 202,
-      "lines": 31843,
+      "lines": 31861,
       "publicHeaderLines": 3462,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -2472,7 +2472,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1679731,
+    "lines": 1680004,
     "exports": 116
   }
 }

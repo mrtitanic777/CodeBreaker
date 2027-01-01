@@ -255,6 +255,24 @@ CB_TEST("engine.native_cpp.what_is_pushed_for_a_later_call_is_that_calls", [] {
     CB_CHECK(m.same);
 });
 
+// Destructors the compiler made, in a program built without optimisation (holders.cpp, Visual C++ 4.0 /Od): called still, they are those of classes that hold an
+// object and do nothing themselves; a destructor the source has does not say its base's, which would run twice.
+CB_TEST("engine.native_cpp.destructors_the_compiler_made_are_destructors", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    std::string text;
+    const Measured m = measure(kit, "holders_vc4_Od", "x86", &text);
+    std::size_t plain = 0;   // (`sub_0011A0(self) { ((Window *)(self))->Window::~Window(); .. }`)
+    for (std::size_t at = text.find("->Window::~Window()"); at != std::string::npos; at = text.find("->Window::~Window()", at + 1)) ++plain;
+    CB_CHECK_EQ(plain, std::size_t{0});
+    CB_CHECK(m.compiled);
+    CB_CHECK(m.same);
+});
+
 // The C++ library's string and vector: the compiler's own code for their members is identified by signature (the probe program's, built by the same
 // toolset: config/symbols/runtime_signatures.json) and a call of it is written as the library's (config/symbols/std_calls.txt), not decompiled.
 CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that_behave_the_same", [] {
