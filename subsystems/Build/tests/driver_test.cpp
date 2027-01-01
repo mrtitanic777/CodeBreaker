@@ -355,6 +355,29 @@ CB_TEST("build.driver.command_prints_a_line_per_source", [] {
                                  "good")); // builds go in <state>/driver_build/<name>
 });
 
+// A source with the traits of those the decompiler writes: a name in another case than the include file's, the control
+// procedure within another one, and labels used from other procedures. The include file is the test's own.
+CB_TEST("build.driver.a_source_with_nested_procedures_assembles_without_the_kit", [] {
+    fs::ScopedTempDir dir("drv");
+    Tools tools = find_tools({}, dir.path() / "state");
+    tools.kit = dir.path() / "kit";
+    fs::write_text(tools.kit / "VMM.INC", "MINI_DEVICE_ID equ 7\r\n"
+                                          "Device_Number macro who\r\n    dd who&_Device_ID\r\nendm\r\n"
+                                          "BeginProc macro name\r\nname proc near\r\nendm\r\n"
+                                          "EndProc macro name\r\nname endp\r\nendm\r\n");
+    fs::write_text(dir.path() / "mini.asm", ".386p\r\ninclude vmm.inc\r\n"
+                                            "_LTEXT segment dword public use32 'LCODE'\r\n"
+                                            "Device_Number Mini\r\n"
+                                            "BeginProc sub_1_0004\r\n    jz loc_1_000A\r\n"
+                                            "BeginProc Mini_Control\r\n    clc\r\n    ret\r\nEndProc Mini_Control\r\n"
+                                            "EndProc sub_1_0004\r\n"
+                                            "BeginProc Mini_Service\r\n    nop\r\nloc_1_000A:\r\n    ret\r\nEndProc Mini_Service\r\n"
+                                            "_LTEXT ends\r\nend\r\n");
+    const ToolResult r = assemble(tools, dir.path() / "mini.asm", dir.path());
+    CB_CHECK_EQ(r.log, "");
+    CB_CHECK(r.file.has_value());
+});
+
 // ---- the real tools ------------------------------------------------------------------------------------------------
 
 // With CB_DRIVER_KIT (the Windows 95 DDK's include folder) set, a small driver

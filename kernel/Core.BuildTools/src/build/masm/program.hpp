@@ -132,6 +132,8 @@ struct Macro {
 struct Symbol {
     enum class Kind : std::uint8_t { None, Number, Label, External, Common, Segment, Group, Text, Macro, Type, Local };
     std::string name;
+    std::uint32_t order = 0;                // the how-manieth name of the source it is
+    enum class Spelling : std::uint8_t { Seen, Public, Procedure, Declared } spelling = Spelling::Seen;     // who says how others read it: the last of these does
     Kind kind = Kind::None;
     int pass = 0;                           // the pass that defined it last
     bool is_public = false, is_changeable = false, is_changed = false, is_procedure = false, is_used = false, is_export = false;

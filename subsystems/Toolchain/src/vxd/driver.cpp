@@ -202,8 +202,10 @@ ToolResult assemble(const Tools& tools, const stdfs::path& source, const stdfs::
     const stdfs::path obj = work / (source.stem().string() + ".obj");
     std::error_code ec;
     stdfs::remove(obj, ec);
+    // The kit's include files write a name now in one case and now in another, and a driver's entries jump to labels of
+    // each other's procedures.
     const Ran r = run_tool(tools,
-                           {fs::to_text(tools.assembler), "-zq", "-dIS_32=1", "-i=" + fs::to_text(tools.kit),
+                           {fs::to_text(tools.assembler), "-zq", "-cx", "-noscoped", "-dIS_32=1", "-i=" + fs::to_text(tools.kit),
                             "-fo=" + native_text(obj), native_text(source)},
                            work);
     return {r.ok && is_file(obj) ? std::optional<stdfs::path>(obj) : std::nullopt, r.log};

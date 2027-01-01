@@ -511,5 +511,106 @@ CB_TEST("build_tools.assemblers_at_the_same_time_write_what_one_alone_writes", [
     CB_CHECK_EQ(same.load(), 80);
 });
 
+// What ML says to a 16-bit code segment with these lines: the code and then the public names with their places, or the first error.
+std::string said_to(const Folder& folder, const std::string& lines, std::vector<std::string> options = {"/nologo", "/c"}) {
+    fs::write_text(folder.at / "t.asm", "        .386\n_TEXT   segment word public use16 'CODE'\n        assume  cs:_TEXT\n" + lines + "_TEXT   ends\n        end\n");
+    options.push_back("t.asm");
+    const tools::Run run = tools::assemble(options, folder.at);
+    if (run.exit_code != 0) {
+        const std::size_t at = run.out.find("error A");
+        return at == std::string::npos ? run.out : run.out.substr(at + 6, run.out.find_first_of("\r\n", at) - at - 6);
+    }
+    const Bytes bytes = fs::read_file(folder.at / "t.obj");
+    const std::string object(bytes.begin(), bytes.end());
+    std::string out = code_of(object);
+    for (const Record& r : records_of(object)) {
+        if (r.kind != 0x90) continue;
+        for (std::size_t at = 2; at < r.bytes.size();) {
+            const std::size_t length = static_cast<unsigned char>(r.bytes[at]);
+            out += " " + std::string(r.bytes.substr(at + 1, length)) + "@" + std::to_string(static_cast<unsigned char>(r.bytes[at + 1 + length]));
+            at += length + 4;
+        }
+    }
+    return out;
+}
+
+// (here and in the next three: each asked of ML 6.13)
+CB_TEST("build_tools.the_assembler_takes_a_procedure_within_another", [] {
+    const Folder folder("nested");
+    CB_CHECK_EQ(said_to(folder, "a proc\n nop\nb proc\n inc ax\n ret\nb endp\n ret\na endp\n"), "9040C3C3 a@0 b@1");
+    CB_CHECK_EQ(said_to(folder, "a proc far\nb proc near\nd proc far\n ret\nd endp\n ret\nb endp\n ret\na endp\n"), "CBC3CB a@0 b@0 d@0");       // each returns its own way
+    CB_CHECK_EQ(said_to(folder, "a proc\n call b\nb proc\n ret\nb endp\n ret\na endp\nz proc\n call b\n ret\nz endp\n"), "E80000C3C3E8FBFFC3 a@0 b@3 z@5");
+    CB_CHECK_EQ(said_to(folder, "a proc\nx: nop\nb proc\nx: nop\n jmp x\nb endp\n jmp x\na endp\n"), "9090EBFDEBFA a@0 b@1");   // each has its own labels
+    CB_CHECK_EQ(said_to(folder, "a proc\nx: nop\nb proc\n jmp x\nb endp\na endp\n"), "A2006: undefined symbol : x");
+    CB_CHECK_EQ(said_to(folder, "a proc\nb proc\nx: nop\nb endp\n jmp x\na endp\n"), "A2006: undefined symbol : x");
+    CB_CHECK_EQ(said_to(folder, "a proc\nb proc\nx:: nop\nb endp\n jmp x\na endp\n jmp x\n"), "90EBFDEBFB a@0 b@0");
+    // Neither may have anything to save or to make room for.
+    for (const std::string both : {"a proc uses di\nb proc\n ret\nb endp\n ret\na endp\n", "a proc\nb proc uses si\n ret\nb endp\n ret\na endp\n", "a proc c x:word\nb proc\n ret\nb endp\n ret\na endp\n",
+                                   "a proc\nb proc c x:word\n mov ax, x\n ret\nb endp\n ret\na endp\n", "a proc\n local y:word\nb proc\n ret\nb endp\n ret\na endp\n"}) {
+        CB_CHECK_EQ(said_to(folder, both), "A2144: cannot nest procedures");
+        const std::string all = tools::assemble({"/nologo", "/c", "t.asm"}, folder.at).out;
+        CB_CHECK_EQ(all.find("error A"), all.rfind("error A"));       // ... and that is all that is said
+    }
+    CB_CHECK_EQ(said_to(folder, "a proc\nb proc\n local y:word\n ret\nb endp\na endp\n"), "A2012: PROC, MACRO, or macro repeat directive must precede LOCAL");
+    CB_CHECK_EQ(said_to(folder, "a proc\nb proc\n nop\na endp\nb endp\n"), "A1010: unmatched block nesting : a");
+    CB_CHECK_EQ(said_to(folder, "a proc\nb proc\n nop\nb endp\n"), "A1010: unmatched block nesting : a");
+});
+
+CB_TEST("build_tools.the_assembler_knows_who_sees_a_label_of_a_procedure", [] {
+    const Folder folder("scopes");
+    const std::string one = "a proc\nx: nop\na endp\n", two = one + "b proc\nx: nop\nb endp\n";
+    CB_CHECK_EQ(said_to(folder, one + " jmp x\n"), "A2006: undefined symbol : x");
+    CB_CHECK_EQ(said_to(folder, "a proc\nx:: nop\na endp\n jmp x\n"), "90EBFD a@0");
+    CB_CHECK_EQ(said_to(folder, "option noscoped\n" + one + " jmp x\n"), "90EBFD a@0");
+    CB_CHECK_EQ(said_to(folder, two), "9090 a@0 b@1");
+    CB_CHECK_EQ(said_to(folder, "option noscoped\n" + two), "A2005: symbol redefinition : x");
+    CB_CHECK_EQ(said_to(folder, "x: nop\n" + one), "A2005: symbol redefinition : x");            // (known already; the other way round both may be)
+    CB_CHECK_EQ(said_to(folder, one + "x: nop\n jmp x\n"), "9090EBFD a@0");
+    // As MASM 5.1 had it: such labels are known everywhere, and a procedure is public only when it is said, in capitals.
+    CB_CHECK_EQ(said_to(folder, "option m510\n" + one + "b proc public\n jmp x\nb endp\n"), "90EBFD B@1");
+    CB_CHECK_EQ(said_to(folder, one + "b proc public\n jmp x\nb endp\n", {"/nologo", "/c", "/Zm"}), "90EBFD B@1");
+    CB_CHECK_EQ(said_to(folder, "b proc public\nb endp\n", {"/nologo", "/c", "/Zm", "/Cx"}), " b@0");
+    CB_CHECK_EQ(said_to(folder, "option m510\noption nom510\n" + one + " jmp x\n"), "A2006: undefined symbol : x");
+});
+
+CB_TEST("build_tools.the_assembler_knows_when_case_makes_another_name", [] {
+    const Folder folder("letters");
+    const std::string mixed = "public Abc\nABC: nop\n jmp aBC\n";
+    for (const auto& [with, option, said] : {std::tuple{"/Cx", "", "90EBFD Abc@0"}, {"/Cu", "", "90EBFD ABC@0"}, {"/Cp", "option casemap:notpublic\n", "90EBFD Abc@0"}, {"/Cx", "option casemap:all\n", "90EBFD ABC@0"}})
+        CB_CHECK_EQ(said_to(folder, option + mixed, {"/nologo", "/c", with}), said);
+    for (const auto& [with, option] : {std::pair{"/Cp", ""}, {"/Cu", "option casemap:none\n"}})
+        CB_CHECK(said_to(folder, option + mixed, {"/nologo", "/c", with}).starts_with("A2006: undefined symbol"));
+    CB_CHECK_EQ(said_to(folder, "option casemap:some\n"), "A2008: syntax error : some");
+    // What was known before OPTION CASEMAP is known behind it too.
+    CB_CHECK_EQ(said_to(folder, "Abc: nop\noption casemap:none\nabc: nop\n jmp Abc\n jmp abc\n"), "9090EBFCEBFB");
+    CB_CHECK_EQ(said_to(folder, "Abc: nop\noption casemap:none\nabc: nop\n jmp abc\noption casemap:notpublic\n jmp Abc\n"), "9090EBFDEBFB");
+    CB_CHECK_EQ(said_to(folder, "V_A equ 5\noption casemap:none\n mov ax, v_a\n"), "A2006: undefined symbol : v_a");
+    CB_CHECK_EQ(said_to(folder, "option casemap:none\nXy = 1\noption casemap:all\nxY = xy + 1\n dw XY\n"), "0200");
+    CB_CHECK_EQ(said_to(folder, "abc: nop\nAbc: nop\noption casemap:all\n jmp Abc\n jmp abc\n", {"/nologo", "/c", "/Cp"}), "9090EBFDEBFB");     // (the last of them)
+    // With /Cp it goes for the parts of structures, the parameters of macros and what ENDP names as well.
+    const std::vector<std::string> kept{"/nologo", "/c", "/Cp"};
+    CB_CHECK_EQ(said_to(folder, "St1 struc\nAa dw 1\naA dw 2\nSt1 ends\n mov ax, [bx].St1.aA\n", kept), "8B4702");
+    CB_CHECK_EQ(said_to(folder, "St1 struc\nAa dw 1\nSt1 ends\nv St1 <2>\n mov ax, v.Aa\n", kept), "02002EA10000");
+    CB_CHECK_EQ(said_to(folder, "m1 macro Ab\n dw ab\nendm\nab = 3\n m1 7\n", kept), "0300");
+    CB_CHECK_EQ(said_to(folder, "MyP proc\nMYP endp\n", kept), "A1010: unmatched block nesting : MYP");
+    // Who says how the others read it: EXTERNDEF and PROTO before PROC, PROC before PUBLIC, PUBLIC before the label.
+    CB_CHECK_EQ(said_to(folder, "abC: nop\npublic ABc, aBC\n"), "90 ABc@0");
+    CB_CHECK_EQ(said_to(folder, "public ABc\nabC proc\nabC endp\n"), " abC@0");
+    CB_CHECK_EQ(said_to(folder, "ABc proto near\nabC proc near\nabC endp\n"), " ABc@0");
+    CB_CHECK_EQ(said_to(folder, "abC: nop\nexterndef ABc:near\n"), "90 abC@0");
+});
+
+// A driver's source is assembled with names that are the same whatever their case, and labels that everyone sees; other builds keep both apart.
+CB_TEST("build_tools.the_assembler_has_a_way_for_drivers", [] {
+    const Folder folder("drivers");
+    const std::string source = "        .386p\nMADE_ID equ 7\nnumbered macro who\n        dd who&_Id\nendm\nL segment dword public use32 'LCODE'\npublic Entry\n        numbered Made\nouter proc near\n"
+                               "entry proc near\n        jz away\n        ret\nentry endp\nouter endp\nnext proc near\naway:   ret\nnext endp\nL ends\n        end\n";
+    const Assembled as_driver = assembled(folder, source, {"-cx", "-noscoped"});
+    CB_CHECK_EQ(as_driver.run.err, "");
+    CB_CHECK_EQ(code_of(as_driver.object), "07000000" "7401C3C3");
+    CB_CHECK(as_driver.object.find("entry") != std::string::npos);
+    CB_CHECK(assembled(folder, source).run.exit_code != 0);
+});
+
 }  // namespace
 }  // namespace cb::build

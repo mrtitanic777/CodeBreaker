@@ -44,7 +44,9 @@ struct Settings {
     unsigned packing = 1;                   // /Zp
     int warning_level = 1;
     Convention language = Convention::None;  // /Gc, /Gd, /Gz
+    bool are_letters_said = false;          // /Cu, /Cx or /Cp was given: OPTION M510 leaves it then
     bool is_510 = false;                    // /Zm
+    bool is_scoped = true;                  // a label with one colon is known only within its procedure
     bool has_lines = false, has_types = false;     // /Zd, /Zi
     bool makes_all_public = false;          // /Zf
     bool is_emulated = false;               // /FPi
@@ -165,6 +167,10 @@ private:
     Symbol* find(std::string_view name);                // in the procedure, then outside; null when there is none
     Symbol* find_defined(std::string_view name);        // ... and it was defined in this pass
     Symbol& symbol(std::string_view name, bool is_local = false);
+    void refuse_known(std::string_view name) const;     // a local name that the file has for something else
+    void spell(Symbol& s, std::string_view name, Symbol::Spelling by);
+    void change_letters(Settings::Case to);
+    bool is_same(std::string_view a, std::string_view b) const { return letters_ == Settings::Case::Keep ? a == b : same_name(a, b); }
     void define_label(std::string_view name, const Type* type, std::uint32_t count, bool is_local);
     void define_number(std::string_view name, std::int64_t value, bool is_changeable);
     void define_value(const std::string& name, const Value& v, bool is_changeable);     // a number, or another name of a place
@@ -194,7 +200,7 @@ private:
     // More than a segment of 16 bits holds. (In our builds it may have more, with places of 32 bits in the object, as wasm's have; 16 MB are the most.)
     bool is_beyond(const Segment& s, std::size_t end) const { return !s.is_32 && end > (settings_.is_for_builds ? 0x1000000u : 0x10000u); }
     void libraries_seen(std::string_view name);
-    const Type* data_type(std::string_view small) const;
+    const Type* data_type(std::string_view name) const;
     bool takes_language(Cursor& c, Convention& to) const;
     bool takes_distance(Cursor& c, Distance& to) const;
     Distance usual_distance() const;
@@ -245,6 +251,9 @@ private:
         bool has_frame = false, loads_ds = false, wants_frame = false;
         std::uint32_t line = 0;             // of PROC
         const std::string* file = nullptr;
+        bool has_inner = false;             // another one stood in it
+        // Nothing but its name: only such a one may stand in another, and have others in it.
+        bool is_plain() const { return parameters.empty() && saved.empty() && local_bytes == 0 && !loads_ds && !wants_frame; }
     };
     struct Block {                          // .IF, .WHILE, .REPEAT
         enum class Kind : std::uint8_t { If, While, Repeat } kind;
@@ -256,6 +265,7 @@ private:
     };
     void procedure_statement(const std::string& name, Cursor& c);
     void end_procedure(const std::string& name);
+    void leave_procedures();                            // all that are open
     void prototype_statement(const std::string& name, Cursor& c);
     Prototype read_prototype(Cursor& c, bool has_names, Symbol* of);
     void local_statement(Cursor& c);
@@ -305,6 +315,7 @@ private:
     const FileReader read_file_;
 
     std::unordered_map<std::string, std::unique_ptr<Symbol>> symbols_;
+    std::vector<std::pair<std::string, std::unique_ptr<Symbol>>> hidden_symbols_;       // others have their names, as case is not looked at now; with what stands before the name
     std::vector<std::unique_ptr<Segment>> segments_;
     std::vector<std::unique_ptr<Group>> groups_;
     std::map<std::string, const Type*, std::less<>> basic_types_;
@@ -344,7 +355,8 @@ private:
     bool is_stack_far_ = false, is_wide_model_ = false;
     int segment_count_ = 0, group_count_ = 0;
     std::vector<std::string> libraries_;                // INCLUDELIB
-    std::optional<Procedure> procedure_;
+    std::optional<Procedure> procedure_;                // the innermost
+    std::vector<Procedure> outer_procedures_;
     std::vector<Block> blocks_;
     int labels_ = 0, macro_labels_ = 0, unnamed_ = 0;
     struct OpenType {
@@ -377,7 +389,7 @@ private:
     bool in_instruction_ = false;
     std::vector<std::uint8_t> jump_sizes_;              // of each jump that may be short, in their order: they only grow
     std::optional<Value> entry_;
-    bool is_dosseg_ = false, has_ljmp_ = true, is_scoped_ = true, has_dotted_names_ = false, has_old_structures_ = false, has_old_macros_ = false, has_no_prologue_ = false, has_no_epilogue_ = false;
+    bool is_dosseg_ = false, has_ljmp_ = true, is_scoped_ = true, is_510_ = false, has_dotted_names_ = false, has_old_structures_ = false, has_old_macros_ = false, has_no_prologue_ = false, has_no_epilogue_ = false;
     bool is_emulated_ = false;                          // OPTION EMULATOR
     bool offsets_of_segment_ = false, are_offsets_flat_ = false, are_procedures_private_ = false;
     std::optional<bool> usual_width_;                   // OPTION SEGMENT
