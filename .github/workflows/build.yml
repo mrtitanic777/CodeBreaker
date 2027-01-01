@@ -50,7 +50,7 @@ jobs:
           copy build\msvc\Migrated\one\Release\CodeBreaker.exe "%RUNNER_TEMP%\CodeBreaker.exe" || exit /b 1
           build\msvc\Migrated\bin\Release\codebreaker.exe update --write-data "%RUNNER_TEMP%\one" "%RUNNER_TEMP%\CodeBreaker.exe" || exit /b 1
           "%RUNNER_TEMP%\CodeBreaker.exe" version || exit /b 1
-          "%RUNNER_TEMP%\CodeBreaker.exe" decompile "%SystemRoot%\System32\version.dll" > "%RUNNER_TEMP%\version.c" || exit /b 1
+          "%RUNNER_TEMP%\CodeBreaker.exe" decompile "%SystemRoot%\System32\version.dll" --out "%RUNNER_TEMP%\version.c" || exit /b 1
           findstr /c:"return" "%RUNNER_TEMP%\version.c" > nul || exit /b 1
           rem (at the top of a drive, as on a USB stick)
           subst Q: "%RUNNER_TEMP%" || exit /b 1
