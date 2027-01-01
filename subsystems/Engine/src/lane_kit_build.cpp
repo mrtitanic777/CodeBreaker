@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <format>
 #include <map>
+#include <set>
+#include <utility>
 
 #include "decompile/describe.hpp"
 #include "decompile/origin.hpp"
@@ -131,7 +133,7 @@ build::definitions::Interface kit_interface_of(const stdfs::path& file, bool six
 // ---- what the 16-bit gate needs of the decompiled module -------------------------------------------------------------------------
 
 // {name: (bytes of arguments it removes, far)} from the description's F lines, which words and where each function is.
-verify::gate16::IsolatedTables kit_tables_of(const decompile::c_text::Module16& m) {
+verify::gate16::IsolatedTables kit_tables_of(const decompile::c_text::Module16& m, const stdfs::path& original, decompile::describe::Knowledge& known) {
     verify::gate16::IsolatedTables out;
     if (m.description) {
         const std::string description = fs::read_text(m.description->path);   // (the lines are views into it)
@@ -151,10 +153,24 @@ verify::gate16::IsolatedTables kit_tables_of(const decompile::c_text::Module16& 
         const auto where = m.where.find(static_cast<std::int64_t>(va));
         if (where != m.where.end()) out.place[name] = where->second;
     }
+    add_declared_wide16(out, formats::ne::Module::open_file(original), known);
     return out;
 }
 
 }  // namespace
+
+void kit_detail::add_declared_wide16(verify::gate16::IsolatedTables& tables, const formats::ne::Module& module, decompile::describe::Knowledge& known) {
+    std::set<std::pair<std::uint32_t, std::uint32_t>> exported;
+    for (const formats::ne::Entry& e : module.entries())
+        if (e.kind != formats::ne::Entry::Kind::Unused && (e.flags & 1)) exported.emplace(e.segment, e.offset);
+    for (const auto& [name, place] : tables.place) {
+        if (!exported.contains({static_cast<std::uint32_t>(place.seg), static_cast<std::uint32_t>(place.off)}) || std::ranges::find(tables.wide, name) != tables.wide.end()) continue;
+        const auto declared = known.declared16(name);
+        // (LocalLock's `void NEAR *` is two bytes)
+        if (declared && declared->returns.find("NEAR") == std::string::npos && decompile::describe::returns_long16(declared->returns)) tables.wide.push_back(name);
+    }
+    std::ranges::sort(tables.wide);
+}
 
 // The gate's tables of a 16-bit module, made by the lane's preparation (the decompiler keeps what it decompiled: asked once it is cheap).
 verify::gate16::IsolatedTables LaneKit::gate_tables(const stdfs::path& original) {
@@ -162,7 +178,7 @@ verify::gate16::IsolatedTables LaneKit::gate_tables(const stdfs::path& original)
     if (!lane) throw UsageError("the 16-bit lane is not set up: nothing to say of the module for the gate");
     const stdfs::path work = scratch() / "gate16_tables" / fs::to_text(original.filename());
     const std::unique_ptr<verify::lanes::Prepared> prepared = lane->prepare(original, work);
-    return kit_tables_of(*static_cast<const verify::lanes::Win16Lane::PreparedWin16&>(*prepared).module);
+    return kit_tables_of(*static_cast<const verify::lanes::Win16Lane::PreparedWin16&>(*prepared).module, original, impl_->environment().knowledge());
 }
 
 verify::gate16::contract16::Describer LaneKit::describer16() {
@@ -403,7 +419,8 @@ build::module::Services LaneKit::module_services() {
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
         // 5 only for real-mode modules; checker 61: a byte written with the value it had counts unless it was read first; checker 60: many values in the registers a function takes its arguments in, a full record judged without its memory; emulators 17: a stand-in at a segment's last byte; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
         // call to call, running on past a segment's code, and places in a frame that are each build's own)
-        std::string text = "gate16 checker 70, emulators 21, explorers; compiler ours";
+        std::string text = "gate16 checker 71, emulators 21, explorers; compiler ours";
+        // (checker 71: an import ours alone names, DX of an export declared with four bytes, a record handed on ends before the saved DS and before ours' own locals)
         // (checker 70: what a call through a pointer is handed, and a text in a code segment whose address is a plain number or moved)
         // (checker 69 and emulators 21: all eight bytes of a double that is stored)
         // (checker 68: what a call is handed the address of; checker 67: every case of a jump through a table, a word with a high byte where one is read, a function named in a table of the code segment; checker 66: a byte that is compared with one from 80h on, or with another byte, is given such a one)

@@ -16,6 +16,7 @@
 #include "formats/ne.hpp"
 #include "jobs/pool.hpp"
 #include "verify/gate16/handed16.hpp"
+#include "verify/gate16/imports16.hpp"
 #include "verify/gate16/pointer_calls16.hpp"
 
 namespace cb::verify::gate16 {
@@ -1485,6 +1486,48 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     std::set<std::uint32_t> with_code;
     for (const auto& [n, at] : s.tables.place) with_code.insert(at.seg);
 
+    // The imports the original names in a function, and in those it calls: ours may have any of them written out in its place.
+    const ImportSites imports_orig(nef), imports_ours(built_module);
+    std::set<core16::SegOff> starts;
+    for (const auto& [n, at] : s.tables.place) starts.insert(at);
+    const auto imports_reached = [&](core16::SegOff first) {
+        std::set<std::string> out;
+        std::set<core16::SegOff> seen{first};
+        for (std::vector<core16::SegOff> level{first}; !level.empty();) {
+            std::vector<core16::SegOff> next;
+            for (const core16::SegOff at : level) {
+                const decompile::describe::Code16& code = side_code(code_orig, at.seg);
+                const auto behind = starts.upper_bound(at);
+                const std::int64_t end = behind != starts.end() && behind->seg == at.seg ? std::min<std::int64_t>(behind->off, code.size()) : code.size();
+                const std::vector<decompile::describe::Insn> body = decompile::describe::function_code(code, at.off, end, true);
+                // (the whole of it: a segment's last instruction may be cut off in the file, as MSACM's 6:002A is)
+                out.merge(imports_orig.within(at.seg, at.off, static_cast<std::uint32_t>(end)));
+                for (const decompile::describe::Insn& i : body)   // (and a constant in the data that it reads may be written out)
+                    for (const decompile::describe::Operand& o : i.operands)
+                        if (o.kind == decompile::describe::OperandKind::Memory && o.base == 0 && o.index == 0 && auto_seg != 0) {
+                            const auto place = static_cast<std::uint32_t>(o.disp & 0xFFFF);
+                            out.merge(imports_orig.within(auto_seg, place, place + 4));
+                        }
+                for (const decompile::describe::Insn& i : body) {
+                    core16::SegOff to{at.seg, 0x10000};
+                    if (i.bytes[0] == 0x9A) {
+                        const auto call = code_orig.far.find({at.seg, static_cast<std::uint32_t>(i.address)});
+                        if (call == code_orig.far.end() || !call->second.api.empty()) continue;
+                        to = call->second.to;
+                    } else if ((i.bytes[0] == 0xE8 || i.in_group(decompile::describe::kGroupJump)) && i.imm_first()) {
+                        to.off = static_cast<std::uint32_t>(i.first_imm() & 0xFFFF);
+                    }
+                    // (a jump may land within another: MSACM's 6:002A ends in the one behind it)
+                    const auto after = starts.upper_bound(to);
+                    if (after == starts.begin() || std::prev(after)->seg != to.seg || to.off > 0xFFFF) continue;
+                    if (seen.insert(*std::prev(after)).second) next.push_back(*std::prev(after));
+                }
+            }
+            level = std::move(next);
+        }
+        return out;
+    };
+
     const std::set<std::string> wide_set(s.tables.wide.begin(), s.tables.wide.end());
     for (const std::string& name : names) {
         const auto fn = s.tables.funcs.find(name);
@@ -1552,6 +1595,20 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             return decompile::describe::function_code(all, from, std::min<std::int64_t>(end, all.size()), true);
         };
         const std::vector<decompile::describe::Insn> body_orig = body_of(code_orig, oseg, span.start, span.end), body_ours = body_of(code_ours, bseg, boff, built_end);
+        std::vector<decompile::describe::Insn> run_ours;
+        for (const std::vector<bool> met = reached(body_ours, {}); const decompile::describe::Insn& i : body_ours)
+            if (met[static_cast<std::size_t>(&i - body_ours.data())]) run_ours.push_back(i);
+        // (an import ours alone names is a number taken for its address: both run alike here, TAPI's LINEOPEN passed with one for its D000h)
+        if (const std::set<std::string> named = imports_ours.of(bseg, run_ours); foreign_import(named, imports_orig.within(oseg, ooff, static_cast<std::uint32_t>(span.end)), {})) {
+            std::set<std::int64_t> numbers;
+            for (const decompile::describe::Insn& i : body_orig)
+                for (const decompile::describe::Operand& o : i.operands)
+                    if (o.kind == decompile::describe::OperandKind::Immediate) numbers.insert(o.imm);
+            if (const auto foreign = foreign_import(named, imports_reached({oseg, ooff}), numbers)) {
+                answers.push_back({name, store::Verdict::Divergent, "names an import the original does not: " + *foreign});
+                continue;
+            }
+        }
         base_orig.texts.clear();
         base_ours.texts.clear();
         name_texts({nef, oseg, static_cast<std::uint32_t>(span.start), static_cast<std::uint32_t>(span.end), body_orig, orig_here, base_orig.texts},

@@ -62,6 +62,24 @@ std::vector<HandedRecord> handed_records(const w16::Trace16& t, const FrameUse& 
             bp = static_cast<std::int64_t>(w.addr - w16::kStackBase);
             break;
         }
+    // (a far function of Windows pushes its caller's DS right below BP, before it stores anything else: that word is nobody's local, and a record under it ends there.
+    // CALENDAR's 3:08B3 hands on a text of 12 bytes and the two behind it. The DS of a far pointer a record ends with is stored after other words of it)
+    const bool keeps_ds = bp && [&] {
+        const std::uint64_t place = w16::kStackBase + static_cast<std::uint64_t>(*bp - 2);
+        bool pushed = false, below = false;
+        for (const auto& w : writes) {
+            if (w.addr < w16::kStackBase || w.addr >= place + 2) continue;
+            if (w.addr + w.size > place) {
+                if (below || pushed || w.addr != place || w.size != 2 || w.value != t.entry_regs.ds) return false;
+                pushed = true;
+            }
+            below = true;
+        }
+        return pushed;
+    }();
+    const int top = keeps_ds ? -2 : 0;
+    // (an application's stack is in its data segment: a near pointer to a local is one word there, whatever DS was when the function was entered)
+    const bool shared = t.entry_regs.ss == t.entry_regs.ds || (t.layout.data_base && *t.layout.data_base == w16::kStackBase);
     struct Byte {
         std::uint8_t value;
         std::int64_t block;   // where the run of stores by one instruction that it is in begins; its own place where there is none
@@ -85,16 +103,16 @@ std::vector<HandedRecord> handed_records(const w16::Trace16& t, const FrameUse& 
                 else now.erase(w.addr + i);   // (what it stored there is not recorded)
             }
             if (run.pieces >= 3)
-                for (auto it = now.lower_bound(run.first); it != now.end() && it->first < run.next; ++it) it->second.block = static_cast<std::int64_t>(run.first);
+                for (auto it = now.lower_bound(run.pieces == 3 ? run.first : w.addr); it != now.end() && it->first < run.next; ++it) it->second.block = static_cast<std::int64_t>(run.first);
         }
         const std::vector<std::int64_t>& words = made[call].words;
         for (std::size_t k = 0; k < words.size(); ++k) {
             HandedRecord record{call, k, *made[call].name};
-            const bool in_stack = k + 1 < words.size() ? words[k + 1] == t.entry_regs.ss || t.entry_regs.ss == t.entry_regs.ds : t.entry_regs.ss == t.entry_regs.ds;
+            const bool in_stack = shared || (k + 1 < words.size() && words[k + 1] == t.entry_regs.ss);
             if (bp && in_stack && words[k] < *bp && use.taken.contains(static_cast<int>(words[k] - *bp))) {
                 const int from = static_cast<int>(words[k] - *bp);
                 const auto next = use.taken.upper_bound(from);
-                record.border = (next == use.taken.end() ? 0 : *next) - from;
+                record.border = (next == use.taken.end() ? top : std::min(*next, top)) - from;
                 const std::int64_t place = static_cast<std::int64_t>(w16::kStackBase) + words[k];
                 for (auto it = now.lower_bound(static_cast<std::uint64_t>(place)); it != now.end() && static_cast<std::int64_t>(it->first) < place + record.border; ++it) {
                     const int j = static_cast<int>(static_cast<std::int64_t>(it->first) - place);
@@ -149,8 +167,11 @@ std::optional<std::pair<HandedByte, std::string>> handed_difference(const std::v
             if (mine == y->stored.end()) return says(j, std::format("{:02x}", value), "none");
             if (y->meant.contains(j) && mine->second != value && !same_address(x, *y, j)) return says(j, std::format("{:02x}", value), std::format("{:02x}", mine->second));
         }
+        // (a byte the original leaves as it was is the record's as long as more of the record follows. Behind its last one ours may have any local: SUWIN's 4:8740
+        // hands on a text of 24 bytes, and its C keeps half an address there that it never looks at again)
+        const int end = std::min(x.border, x.meant.empty() ? 0 : *x.meant.rbegin() + 1);
         for (const auto& [j, value] : y->stored)
-            if (y->meant.contains(j) && j < x.border && !x.stored.contains(j) && !unsaid.contains({x.call, x.argument, j})) return says(j, "none", std::format("{:02x}", value));
+            if (y->meant.contains(j) && j < end && !x.stored.contains(j) && !unsaid.contains({x.call, x.argument, j})) return says(j, "none", std::format("{:02x}", value));
     }
     return std::nullopt;
 }

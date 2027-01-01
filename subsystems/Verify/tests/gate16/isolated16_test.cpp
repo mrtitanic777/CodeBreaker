@@ -1493,6 +1493,39 @@ CB_TEST("verify.isolated16.a_local_behind_a_record_is_no_part_of_it", [] {
     CB_CHECK(h.judge(filled(5), filled(9)).verdict == store::Verdict::Divergent);
 });
 
+// An application's stack is in its data segment: there a near pointer to a local is one word, and a library hands that on to nobody.
+CB_TEST("verify.isolated16.a_near_pointer_to_a_local_is_one_in_an_application", [] {
+    HandingOver h;
+    // enter 4, 0 / mov word [bp-4], number / push 7 / lea ax, [bp-4] / push ax / call one
+    const auto hands = [](std::uint8_t number) {
+        Bytes code{0xC8, 4, 0, 0, 0xC7, 0x46, 0xFC, number, 0, 0x6A, 7, 0x8D, 0x46, 0xFC, 0x50};
+        HandingOver::call_one(code);
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK_EQ(h.judge(hands(5), hands(9)).why, "");
+    const std::size_t header = h.module[0x3C] + 256u * h.module[0x3D];
+    h.module[header + 0x0D] &= 0x7F;   // (no library)
+    CB_CHECK_EQ(h.judge(hands(5), hands(5)).why, "");
+    CB_CHECK(h.judge(hands(5), hands(9)).verdict == store::Verdict::Divergent);
+});
+
+// What ours alone stores is another record's byte only where the original's goes on behind it: a local nobody reads may lie behind the record in ours.
+CB_TEST("verify.isolated16.a_store_of_ours_alone_counts_within_the_record", [] {
+    HandingOver h;
+    // enter 8, 0 / mov word [bp-8], 7 / mov word [bp-6], 5 or nops / mov word [bp-4], 9 or nops
+    const auto hands = [](bool second, bool third) {
+        Bytes code{0xC8, 8, 0, 0, 0xC7, 0x46, 0xF8, 7, 0};
+        const Bytes none(5, 0x90), middle{0xC7, 0x46, 0xFA, 5, 0}, last{0xC7, 0x46, 0xFC, 9, 0};
+        code.insert(code.end(), (second ? middle : none).begin(), (second ? middle : none).end());
+        code.insert(code.end(), (third ? last : none).begin(), (third ? last : none).end());
+        HandingOver::hand_over(code, -8);
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK_EQ(h.judge(hands(false, false), hands(false, true)).why, "");
+    CB_CHECK(h.judge(hands(false, true), hands(true, true)).verdict == store::Verdict::Divergent);
+    CB_CHECK(h.judge(hands(true, true), hands(true, false)).verdict == store::Verdict::Divergent);
+});
+
 // A byte of the record that the original copied from a local nothing had set says nothing.
 CB_TEST("verify.isolated16.a_byte_of_a_record_copied_from_nothing_says_nothing", [] {
     HandingOver h;

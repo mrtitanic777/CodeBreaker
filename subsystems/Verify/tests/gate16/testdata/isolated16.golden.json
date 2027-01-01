@@ -194,7 +194,7 @@
    [
     "f0",
     "divergent",
-    "args 0 0 0 0: calls: original ['f6()'], ours ['api KERNEL.@88(0,0,1e0,DS)', 'api KERNEL.@74']"
+    "names an import the original does not: KERNEL.@74"
    ],
    [
     "f1",
@@ -209,12 +209,12 @@
    [
     "f3",
     "divergent",
-    "args 0 0 0 0: calls: original ['api KERNEL.@84(0,0,0,0)'], ours ['api KERNEL.@82(0,0,0,0)']"
+    "names an import the original does not: KERNEL.@82"
    ],
    [
     "f4",
     "divergent",
-    "args 0 0 0 0: calls: original ['api KERNEL.@82(0,0,0,0)'], ours ['api KERNEL.@81(0)']"
+    "names an import the original does not: KERNEL.@17"
    ],
    [
     "f5",
@@ -234,12 +234,12 @@
    [
     "f8",
     "divergent",
-    "args 0 0 0 0: calls: original [], ours ['api KERNEL.@74', 'api KERNEL.@84(2,0,0,0)']"
+    "names an import the original does not: KERNEL.@74"
    ],
    [
     "f9",
     "divergent",
-    "args 0 0 0 0: calls: original ['api KERNEL.@74', 'api KERNEL.@84(2,0,0,0)'], ours ['f5(0)']"
+    "names an import the original does not: KERNEL.@18"
    ]
   ],
   "own_chain": [
@@ -268,7 +268,7 @@
    [
     "f0",
     "divergent",
-    "args 0 0 0 0: calls: original ['api KERNEL.@15(1080,0,2040)', 'api KERNEL.@15(8001,0,2040)'], ours ['api KERNEL.@88(0,0,1e0,DS)', 'api KERNEL.@74']"
+    "names an import the original does not: KERNEL.@74"
    ],
    [
     "f1",
@@ -283,14 +283,14 @@
    [
     "f3",
     "divergent",
-    "args 0 0 0 0: calls: original ['api KERNEL.@84(0,0,0,0)'], ours ['api KERNEL.@82(0,0,0,0)']"
+    "names an import the original does not: KERNEL.@82"
    ]
   ],
   "swapped_given": [
    [
     "f0",
     "divergent",
-    "args 0 0 0 0: calls: original ['f6()'], ours ['api KERNEL.@88(0,0,1e0,DS)', 'api KERNEL.@74']"
+    "names an import the original does not: KERNEL.@74"
    ],
    [
     "f1",
@@ -305,12 +305,12 @@
    [
     "f3",
     "divergent",
-    "args 0 0 0 0: calls: original ['api KERNEL.@84(0,0,0,0)'], ours ['api KERNEL.@82(0,0,0,0)']"
+    "names an import the original does not: KERNEL.@82"
    ],
    [
     "f4",
     "divergent",
-    "args 0 0 0 0: calls: original ['api KERNEL.@82(0,0,0,0)'], ours ['api KERNEL.@81(0)']"
+    "names an import the original does not: KERNEL.@17"
    ]
   ],
   "unknown": [
