@@ -154,6 +154,13 @@ public:
 // for another: they take nothing off.
 bool takes_numbers(std::string_view import);
 
+// Does the import give a whole number of 64 bits, in EDX and EAX (_ftol)?
+bool gives_a_long_number(std::string_view import);
+
+// Is the import known, by its name and module, to take nothing off the stack: one with any number of arguments (wsprintfA), a C function of the C library
+// (MSVCRT40's strcpy, and ??3@YAXPAX@Z, whose name says it)?
+bool leaves_its_arguments(const ImportName& import);
+
 // How many dwords the callee of a call into the pads takes off, by the address the call returns to and the pad's number; -1: not known.
 using PadCount = std::function<std::int64_t(std::uint64_t ret, std::int64_t pad)>;
 

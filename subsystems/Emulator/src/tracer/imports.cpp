@@ -54,7 +54,10 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
     }
     int64_t cleanup = argc_known ? 4 * argc : r->stub_cleanup;
     const bool on_numbers = !callback && r->on_number_stack && r->on_number_stack(hit);
-    if ((!argc_known || argc == 0) && !on_numbers) {
+    const bool leaves = !by_call && r->leaves_arguments && r->leaves_arguments(hit);
+    if ((!argc_known || argc == 0) && leaves)
+        cleanup = 0;
+    if ((!argc_known || argc == 0) && !on_numbers && !leaves) {
         // what the call site pushed, when its caller does not take it off (_callee_pops)
         uint32_t ret;
         if (read32(uc, reg(uc, UC_X86_REG_ESP), ret)) {
@@ -127,6 +130,11 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
             rv = r->in_order[size_t(turn)];
     }
     set_reg(uc, UC_X86_REG_EAX, uint64_t(rv) & 0xFFFFFFFFull);
+    if (!callback && r->long_number && r->long_number(hit)) {   // (else EDX keeps what the compiler happened to have there)
+        set_reg(uc, UC_X86_REG_EDX, (rv & 0x80000000ll) != 0 ? 0xFFFFFFFFull : 0);
+        if (r->shadow)
+            sh_forget(r->shadow, "EDX");
+    }
     set_reg(uc, UC_X86_REG_EIP, ret_addr);
     r->stubbed = nstub + 1;
     if (r->gives_back && turn >= 0 && turn < native_trace::kTurns) {

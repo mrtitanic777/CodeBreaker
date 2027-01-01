@@ -6,6 +6,7 @@
 #include <format>
 
 #include "core/error.hpp"
+#include "core/text.hpp"
 #pragma warning(push, 0)
 #include <unicorn/x86.h>
 #pragma warning(pop)
@@ -36,6 +37,19 @@ bool takes_numbers(std::string_view import) {
     static constexpr std::string_view kNames[] = {"_ftol", "_CIacos", "_CIasin", "_CIatan", "_CIatan2", "_CIcos", "_CIcosh", "_CIexp",
                                                   "_CIfmod", "_CIlog", "_CIlog10", "_CIpow", "_CIsin", "_CIsinh", "_CIsqrt", "_CItan", "_CItanh"};
     return std::ranges::find(kNames, import) != std::end(kNames);
+}
+
+bool gives_a_long_number(std::string_view import) { return import == "_ftol"; }
+
+bool leaves_its_arguments(const ImportName& import) {
+    static constexpr std::string_view kAnyNumber[] = {"wsprintfA", "wsprintfW", "DbgPrint", "ShellMessageBoxA", "ShellMessageBoxW"};
+    if (std::ranges::find(kAnyNumber, import.name) != std::end(kAnyNumber)) return true;
+    const std::string module = text::upper(import.dll);
+    if (!module.starts_with("MSVCRT") && !module.starts_with("CRTDLL")) return false;
+    if (const std::size_t kind = import.name.find("@Y"); import.name.starts_with('?')) return kind != std::string::npos && import.name.substr(kind, 3) == "@YA";
+    // (the C library's own that take their arguments off or move the stack; a number in place of a name says nothing)
+    static constexpr std::string_view kTakesThemOff[] = {"#", "_adj_", "_CxxThrow", "__CxxLongjmpUnwind", "__CxxCallUnwind", "_EH_prolog", "_chkstk", "_alloca_probe"};
+    return import.name.find('@') == std::string::npos && std::ranges::none_of(kTakesThemOff, [&](std::string_view start) { return import.name.starts_with(start); });
 }
 
 // ---- the cache -----------------------------------------------------------------------------------------------
@@ -197,6 +211,8 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
     if (o.fills) r.fills = [this](std::int64_t place, std::int64_t argument) { return impl_->options.fills(impl_->name_at(place), argument); };
     if (o.counted_by_call) r.counted_by_call = [this](std::int64_t place) { return impl_->options.counted_by_call(impl_->name_at(place)); };
     r.on_number_stack = [this](std::int64_t place) { return takes_numbers(impl_->name_at(place).name); };
+    r.long_number = [this](std::int64_t place) { return gives_a_long_number(impl_->name_at(place).name); };
+    r.leaves_arguments = [this](std::int64_t place) { return leaves_its_arguments(impl_->name_at(place)); };
     if (o.uncounted) r.uncounted = [this](std::int64_t place) { return impl_->options.uncounted(impl_->name_at(place)); };
     r.stub_cleanup = o.stub_cleanup;
     r.gov_n = o.governor->n;

@@ -99,11 +99,14 @@ static bool entered(const Run *r, uint64_t entry, int64_t pushed) {
 // Whether what follows a call takes `given` bytes off the stack before anything else is done with it: pop ecx for four each, or add esp behind a few
 // instructions that a compiler put between (lea eax,[esp+0Ch] / add esp,0Ch).
 static bool caller_removes(const Run *r, uint64_t ret, int64_t given) {
-    uint8_t after[32];
-    if (given == 0 || ucl().mem_read(r->uc, ret, after, sizeof after) != UC_ERR_OK)
+    uint8_t after[96];                         // (a compiler may put the stores that follow a call before its add esp)
+    size_t have = sizeof after;
+    while (have >= 24 && ucl().mem_read(r->uc, ret, after, have) != UC_ERR_OK)   // (the end of the code can be near)
+        have /= 2;
+    if (given == 0 || have < 24)
         return false;
     cs_insn *insn = nullptr;
-    const size_t got = csl().disasm(decoder(), after, sizeof after, ret, 6, &insn);
+    const size_t got = csl().disasm(decoder(), after, have, ret, 16, &insn);
     int64_t popped = 0;
     bool removes = false;
     for (size_t k = 0; k < got && !removes; k++) {
