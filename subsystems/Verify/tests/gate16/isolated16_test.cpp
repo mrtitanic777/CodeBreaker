@@ -1178,6 +1178,207 @@ CB_TEST("verify.isolated16.a_call_before_the_first_that_minds_the_frame_is_compa
     CB_CHECK(other.why.starts_with("varied "));
 });
 
+// Two bodies of one function of segment 4, each put in its own copy of the module, judged one against the other. It may call `one`, which takes a far pointer, and name
+// `other`, which begins elsewhere in the second.
+struct HandingOver {
+    static constexpr std::uint32_t kFunction = 0x13A, kOne = 0x1C0, kOther = 0x1C4, kOtherMoved = 0x1C8;
+    IsoWorld w;
+    Bytes module = fs::read_file(iso_module());
+
+    static void call_one(Bytes& code) {
+        const std::uint32_t rel = kOne - (kFunction + static_cast<std::uint32_t>(code.size()) + 3);
+        code.insert(code.end(), {0xE8, static_cast<std::uint8_t>(rel), static_cast<std::uint8_t>(rel >> 8)});
+    }
+    // push ss / lea ax, [bp+at] / push ax / call one
+    static void hand_over(Bytes& code, int at) {
+        code.insert(code.end(), {0x16, 0x8D, 0x46, static_cast<std::uint8_t>(at), 0x50});
+        call_one(code);
+    }
+    // xor ax, ax / leave / ret 2
+    static Bytes ended(Bytes code) {
+        code.insert(code.end(), {0x33, 0xC0, 0xC9, 0xC2, 2, 0});
+        return code;
+    }
+    Isolated16Answer judge(const Bytes& original, const Bytes& ours) {
+        const formats::ne::Segment segment = formats::ne::Module::open(module).segments()[3];
+        const std::size_t at = segment.file_offset;
+        int n = 0;
+        const auto module_of = [&](const Bytes& code, std::uint32_t other) {
+            Bytes bytes = module;
+            std::ranges::copy(code, bytes.begin() + static_cast<std::ptrdiff_t>(at + kFunction));
+            const Bytes one{0xC2, 4, 0}, ret{0xC3};
+            std::ranges::copy(one, bytes.begin() + static_cast<std::ptrdiff_t>(at + kOne));
+            std::ranges::copy(ret, bytes.begin() + static_cast<std::ptrdiff_t>(at + other));
+            bytes[at + segment.length] = bytes[at + segment.length + 1] = 0;   // (no relocations: they are the code's that was there, and one fell on the call)
+            const sfs::path file = w.dir.path() / std::format("handing{}", n++) / "lz.dll";
+            fs::write_file(file, bytes);
+            fs::write_text(file.parent_path() / "m.map", std::format("0004:{:08x}  _hands\n0004:{:08x}  _one\n0004:{:08x}  _other\n", kFunction, kOne, other));
+            return file;
+        };
+        const sfs::path first = module_of(original, kOther), second = module_of(ours, kOtherMoved);
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = second;
+        options.tables.emplace();
+        for (const auto& [name, offset, removes] : {std::tuple{"hands", kFunction, 2}, {"one", kOne, 4}, {"other", kOther, 0}}) {
+            options.tables->funcs.insert_or_assign(name, IsolatedTables::Function{removes, false});
+            options.tables->place[name] = {4, offset};
+        }
+        return Isolated16(w.spec()).check(first, second.parent_path(), {"hands"}, options).at(0);
+    }
+};
+
+// What a function puts in a record in its frame is what the call gets that is handed the record's address (SYSDETMG's 4:4B3C: seven numbers, each of which was wrong in
+// a copy of the build and passed).
+CB_TEST("verify.isolated16.a_record_a_call_is_handed_the_address_of_is_compared", [] {
+    HandingOver h;
+    const auto hands = [](std::size_t wrong) {
+        // enter 4, 0 / mov word [bp-4], 1 / mov word [bp-2], 0 / mov bx, [bp+4] / cmp bx, 6 / ja end / shl bx, 1 / jmp cs:[bx+T] / T: seven places / each: mov word [bp-4], n / jmp end
+        Bytes code{0xC8, 4, 0, 0, 0xC7, 0x46, 0xFC, 1, 0, 0xC7, 0x46, 0xFE, 0, 0, 0x8B, 0x5E, 4, 0x83, 0xFB, 6, 0x77, 0, 0xD1, 0xE3, 0x2E, 0xFF, 0xA7};
+        constexpr std::size_t kCases = 7, kEach = 7, kJa = 20;
+        const std::size_t table = code.size() + 2, bodies = table + 2 * kCases, end = bodies + kEach * kCases;
+        code[kJa + 1] = static_cast<std::uint8_t>(end - (kJa + 2));
+        const auto word = [&](std::size_t place) {
+            const std::size_t offset = HandingOver::kFunction + place;
+            code.insert(code.end(), {static_cast<std::uint8_t>(offset), static_cast<std::uint8_t>(offset >> 8)});
+        };
+        word(table);
+        for (std::size_t c = 0; c < kCases; ++c) word(bodies + kEach * c);
+        constexpr std::array<std::uint8_t, kCases> kNumbers{7, 9, 10, 11, 13, 14, 5};
+        for (std::size_t c = 0; c < kCases; ++c)
+            code.insert(code.end(), {0xC7, 0x46, 0xFC, static_cast<std::uint8_t>(kNumbers[c] + (c == wrong ? 0x20 : 0)), 0, 0xEB, static_cast<std::uint8_t>(kEach * (kCases - 1 - c))});
+        HandingOver::hand_over(code, -4);
+        return HandingOver::ended(std::move(code));
+    };
+    constexpr std::size_t kNone = 7;
+    const Isolated16Answer same = h.judge(hands(kNone), hands(kNone));
+    CB_CHECK_EQ(same.why, "");
+    CB_CHECK(same.verdict == store::Verdict::Equivalent);
+    for (std::size_t wrong = 0; wrong < kNone; ++wrong) {
+        const Isolated16Answer other = h.judge(hands(kNone), hands(wrong));
+        CB_CHECK(other.verdict == store::Verdict::Divergent);
+        CB_CHECK(other.why.find("hands one another record: byte 0 at argument 1") != std::string::npos);
+    }
+});
+
+// A double is eight bytes. Its upper half, which is all there is of 1.0 and 2.0, is compared where it is left in memory and where a call gets its address; two stores
+// of four bytes are as good as one of eight.
+CB_TEST("verify.isolated16.the_upper_half_of_a_double_is_compared", [] {
+    HandingOver h;
+    const Bytes one{0x9B, 0xD9, 0xE8}, two{0x9B, 0xD9, 0xE8, 0xDC, 0xC0};   // fld1; fld1 / fadd st(0), st(0)
+    const auto left = [](const Bytes& number) {   // enter 0, 0 / the number / fstp qword [20h]
+        Bytes code{0xC8, 0, 0, 0};
+        code.insert(code.end(), number.begin(), number.end());
+        code.insert(code.end(), {0xDD, 0x1E, 0x20, 0});
+        return HandingOver::ended(std::move(code));
+    };
+    // mov dword [20h], 0 / mov dword [24h], 3FF00000h
+    const Bytes halves = HandingOver::ended({0xC8, 0, 0, 0, 0x66, 0xC7, 0x06, 0x20, 0, 0, 0, 0, 0, 0x66, 0xC7, 0x06, 0x24, 0, 0, 0, 0xF0, 0x3F});
+    CB_CHECK_EQ(h.judge(left(one), left(one)).why, "");
+    CB_CHECK_EQ(h.judge(left(one), halves).why, "");
+    CB_CHECK(h.judge(left(one), left(two)).verdict == store::Verdict::Divergent);
+    const auto handed = [](const Bytes& number) {   // enter 8, 0 / the number / fstp qword [bp-8] / call one
+        Bytes code{0xC8, 8, 0, 0};
+        code.insert(code.end(), number.begin(), number.end());
+        code.insert(code.end(), {0xDD, 0x5E, 0xF8});
+        HandingOver::hand_over(code, -8);
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK_EQ(h.judge(handed(one), handed(one)).why, "");
+    CB_CHECK(h.judge(handed(one), handed(two)).verdict == store::Verdict::Divergent);
+});
+
+// The same for a record in the data segment that holds something else again when the function returns.
+CB_TEST("verify.isolated16.a_record_in_the_data_segment_is_compared_as_it_is_at_the_call", [] {
+    HandingOver h;
+    const auto hands = [](std::uint8_t number) {
+        // enter 0, 0 / mov word [10h], number / push ds / push 10h / call one / mov word [10h], 0
+        Bytes code{0xC8, 0, 0, 0, 0xC7, 0x06, 0x10, 0, number, 0, 0x1E, 0x6A, 0x10};
+        HandingOver::call_one(code);
+        code.insert(code.end(), {0xC7, 0x06, 0x10, 0, 0, 0});
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK(h.judge(hands(7), hands(7)).verdict == store::Verdict::Equivalent);
+    CB_CHECK(h.judge(hands(7), hands(8)).verdict == store::Verdict::Divergent);
+});
+
+// What lies behind the record in the frame is another local in each build: one the function reads itself, or one whose address it takes.
+CB_TEST("verify.isolated16.a_local_behind_a_record_is_no_part_of_it", [] {
+    HandingOver h;
+    // enter 6, 0 / mov word [bp-4], 7 / mov word [bp-2], number / mov word [bp-6], 5 / ... / mov ax or cx, [bp-2]: of no use
+    const auto read = [](std::uint8_t number) {
+        Bytes code{0xC8, 6, 0, 0, 0xC7, 0x46, 0xFC, 7, 0, 0xC7, 0x46, 0xFE, number, 0};
+        HandingOver::hand_over(code, -4);
+        code.insert(code.end(), {0x8B, 0x46, 0xFE});
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK_EQ(h.judge(read(5), read(9)).why, "");
+    // (the same, and lea cx, [bp-2] in place of the read)
+    const auto taken = [](std::uint8_t number) {
+        Bytes code{0xC8, 6, 0, 0, 0xC7, 0x46, 0xFC, 7, 0, 0xC7, 0x46, 0xFE, number, 0, 0x8D, 0x4E, 0xFE};
+        HandingOver::hand_over(code, -4);
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK_EQ(h.judge(taken(5), taken(9)).why, "");
+    // (neither: it can only be there for the call)
+    const auto unread = [](std::uint8_t number) {
+        Bytes code{0xC8, 6, 0, 0, 0xC7, 0x46, 0xFC, 7, 0, 0xC7, 0x46, 0xFE, number, 0};
+        HandingOver::hand_over(code, -4);
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK(h.judge(unread(5), unread(9)).verdict == store::Verdict::Divergent);
+    // (nor does `or word ptr [bp-2], number` read it)
+    const auto flags = [](std::uint8_t number) {
+        Bytes code{0xC8, 6, 0, 0, 0xC7, 0x46, 0xFC, 7, 0, 0xC7, 0x46, 0xFE, 1, 0, 0x83, 0x4E, 0xFE, number};
+        HandingOver::hand_over(code, -4);
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK(h.judge(flags(4), flags(8)).verdict == store::Verdict::Divergent);
+    // (one instruction filled the place from its start through that byte: it is the record's, though the function reads it too. push ss / pop es / lea di, [bp-6] /
+    // mov cx, 3 / mov ax, number / rep stosw / mov word [bp-6], 7 / mov word [bp-4], 7)
+    const auto filled = [](std::uint8_t number) {
+        Bytes code{0xC8, 6, 0, 0, 0x57, 0x16, 0x07, 0x8D, 0x7E, 0xFA, 0xB9, 3, 0, 0xB8, number, 0, 0xF3, 0xAB, 0xC7, 0x46, 0xFA, 7, 0, 0xC7, 0x46, 0xFC, 7, 0};
+        HandingOver::hand_over(code, -6);
+        code.insert(code.end(), {0x8B, 0x46, 0xFE, 0x5F});
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK_EQ(h.judge(filled(5), filled(5)).why, "");
+    CB_CHECK(h.judge(filled(5), filled(9)).verdict == store::Verdict::Divergent);
+});
+
+// A byte of the record that the original copied from a local nothing had set says nothing.
+CB_TEST("verify.isolated16.a_byte_of_a_record_copied_from_nothing_says_nothing", [] {
+    HandingOver h;
+    const auto hands = [](const Bytes& sets) {
+        Bytes code{0xC8, 6, 0, 0};
+        code.insert(code.end(), sets.begin(), sets.end());
+        HandingOver::hand_over(code, -4);
+        return HandingOver::ended(std::move(code));
+    };
+    // mov ax, [bp-6] / mov [bp-4], ax; and mov word [bp-4], 5 / nop
+    CB_CHECK_EQ(h.judge(hands({0x8B, 0x46, 0xFA, 0x89, 0x46, 0xFC}), hands({0xC7, 0x46, 0xFC, 5, 0, 0x90})).why, "");
+});
+
+// An address in the record is the place it names: one in the frame, or one of the module's functions, wherever the build has it.
+CB_TEST("verify.isolated16.an_address_in_a_record_is_the_place_it_names", [] {
+    HandingOver h;
+    // enter 12, 0 / lea ax, [bp+local] / mov [bp-8], ax / mov [bp-6], ss
+    const auto local = [](int at) {
+        Bytes code{0xC8, 12, 0, 0, 0x8D, 0x46, static_cast<std::uint8_t>(at), 0x89, 0x46, 0xF8, 0x8C, 0x56, 0xFA};
+        HandingOver::hand_over(code, -8);
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK_EQ(h.judge(local(-2), local(-12)).why, "");
+    // enter 4, 0 / mov word [bp-4], function / mov [bp-2], cs
+    const auto function = [](std::uint32_t at) {
+        Bytes code{0xC8, 4, 0, 0, 0xC7, 0x46, 0xFC, static_cast<std::uint8_t>(at), static_cast<std::uint8_t>(at >> 8), 0x8C, 0x4E, 0xFE};
+        HandingOver::hand_over(code, -4);
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK_EQ(h.judge(function(HandingOver::kOther), function(HandingOver::kOtherMoved)).why, "");
+    CB_CHECK(h.judge(function(HandingOver::kOther), function(HandingOver::kOne)).verdict == store::Verdict::Divergent);
+});
+
 // A function whose far address is in a table of the code segment, which C reads as data, is that function wherever a build has it (PIFMGR's ENUMPROPERTYSHEETS).
 CB_TEST("verify.isolated16.a_function_named_in_a_table_of_the_code_segment_is_that_function", [] {
     IsoWorld w;
