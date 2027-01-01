@@ -246,12 +246,13 @@ bool inside_a_text(std::span<const std::uint8_t> data, std::size_t at, std::size
 }
 
 // Whether an identifier of COM's lies at `at`: one of Microsoft's own ({000214E4-0000-0000-C000-000000000046}), or one made from the clock in 1994 to 1998
-// ({..-..-11CF-A7EB-..}).
+// ({..-..-11CF-A7EB-..}), or before that on one of Microsoft's own machines ({9BFBBC02-EFF1-101A-84ED-00AA00341D07}).
 bool identifier(std::span<const std::uint8_t> data, std::size_t at) {
     if (data.size() < 16 || at > data.size() - 16) return false;
     const std::span<const std::uint8_t> b = data.subspan(at, 16);
     static constexpr std::array<std::uint8_t, 12> own{0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
-    return std::ranges::equal(b.subspan(4), own) || (b[7] == 0x11 && b[6] >= 0xCD && b[6] <= 0xD2 && (b[8] & 0xC0) == 0x80);
+    return std::ranges::equal(b.subspan(4), own) || (b[7] == 0x11 && b[6] >= 0xCD && b[6] <= 0xD2 && (b[8] & 0xC0) == 0x80) ||
+           ((b[7] & 0xF0) == 0x10 && (b[8] & 0xC0) == 0x80 && b[10] == 0 && b[11] == 0xAA && b[12] == 0);
 }
 
 // The register a name of it belongs to, among those a function keeps for its caller: 0 ebx, 1 esi, 2 edi, 3 ebp; -1 for the others.
@@ -434,8 +435,8 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         if (sec == nullptr || !identifier(sec->data, va - sec->va)) starts.insert(va);   // (AVIFIL32 exports IID_IAVIFile from among its code)
     }
     if (entry) starts.insert(*entry);
-    for (Va a : also)
-        if (section_holding(sections, a) != nullptr) starts.insert(a);
+    for (Va a : also)   // (OLEAUT32's symbols name an identifier among its code)
+        if (const CodeSection* const sec = section_holding(sections, a); sec != nullptr && !identifier(sec->data, a - sec->va)) starts.insert(a);
     for (Va t : called)
         if (section_holding(sections, t) != nullptr) starts.insert(t);
     for (Va t : checked)

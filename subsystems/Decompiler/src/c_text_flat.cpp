@@ -708,7 +708,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     std::set<std::string> c_functions;   // whose caller takes the arguments off
     for (const std::string& line : decls)
         if (const std::size_t at = line.find("__cdecl "), open = line.find('('); at != std::string::npos && open != std::string::npos && at < open) c_functions.insert(line.substr(at + 8, open - at - 8));
-    bool fs = false, task = false;
+    bool fs = false, task = false, table = false, entry = false;
     for (const std::string& name : order) {
         const std::string* text = out.find(name);
         if (text == nullptr || text->empty()) continue;
@@ -716,11 +716,17 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         if (!c_functions.empty()) with = with_c_functions_as_code(with, c_functions);
         fs = fs || internal::has(with, "fs_base()");
         task = task || internal::has(with, "_task_register(");
+        table = table || internal::has(with, "_local_table_register(");
+        entry = entry || internal::has(with, "stack_on_entry()");
         if (with != *text) out.insert_or_assign(name, std::move(with));
     }
     if (fs) preamble += fs_base_helper();
     if (task) preamble += "static uint2 store_task_register(void)\n{\n  uint2 value;\n  __asm { str value }\n  return value;\n}\n"
                           "static void load_task_register(uint2 value)\n{\n  __asm { ltr value }\n}\n";
+    if (entry) preamble += "/* ESP as the calling function found it: that one's frame begins one word below (the compiler keeps one in every function, /Oy-) */\n"
+                           "static uint4 stack_on_entry(void)\n{\n  uint4 value;\n  __asm { mov eax, [ebp] }\n  __asm { add eax, 4 }\n  __asm { mov value, eax }\n  return value;\n}\n";
+    if (table) preamble += "static uint2 store_local_table_register(void)\n{\n  uint2 value;\n  __asm { sldt value }\n  return value;\n}\n"
+                           "static void load_local_table_register(uint2 value)\n{\n  __asm { lldt value }\n}\n";
 
     Compilable32 result;
     result.preamble = std::move(preamble);

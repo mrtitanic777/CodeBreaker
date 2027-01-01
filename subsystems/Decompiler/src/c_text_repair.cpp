@@ -18,6 +18,7 @@ std::string with_fs_base(std::string text) {
     if (text.find("unaff_FS_OFFSET") == std::string::npos) return text;
     return declared.replace_all(text, [](const RegexMatch& m) {
         const std::string type(m.group(2)), stars(text::trim(m.group(3)));
+        if (type == "return") return std::string(m.group(0));   // (`return *unaff_FS_OFFSET;` declares nothing: NTOSKRNL's RtlpGetRegistrationHead)
         return std::format("\n{}{} {}unaff_FS_OFFSET = ({}{})fs_base();", m.group(1), type, stars, type, stars.empty() ? "" : " " + stars);
     });
 }
@@ -80,11 +81,27 @@ std::string with_c_words(std::string text) {
         static const Regex task(R"(\bTaskRegister\(( *\))?)");
         text = task.replace_all(text, [](const RegexMatch& m) { return std::string(m.group(1)).empty() ? std::string("load_task_register(") : std::string("store_task_register()"); });
     }
+    // and so have LLDT and SLDT
+    if (has("LocalDescriptorTableRegister(")) {
+        static const Regex table(R"(\bLocalDescriptorTableRegister\(( *\))?)");
+        text = table.replace_all(text, [](const RegexMatch& m) { return std::string(m.group(1)).empty() ? std::string("load_local_table_register(") : std::string("store_local_table_register()"); });
+    }
+    // The stack pointer a function came in with, kept in memory: what setjmp does, and the kernel where it leaves a thread. (Counted from, it may be any word of
+    // the stack, and stays as it is: NTBACKUP's ChecksumRoutine)
+    if (has("register0x00000010")) {
+        static const Regex kept(R"(\n( +[\w.]*(?:->|\.|Ram[0-9a-f]{8})[\w.]* = )((?:\([\w ]+\*?\))?)register0x00000010;)");
+        text = kept.replace_all(text, [](const RegexMatch& m) { return std::format("\n{}{}stack_on_entry();", m.group(1), m.group(2)); });
+    }
+    // The C library's own copy of a word the compiler keeps for itself: no C compiler lets it be defined, and every use is the compiler's. (MAPI32)
+    if (has(" _abnormal_termination(void)\n")) text = text::replace_all(text, " _abnormal_termination(void)\n", " library_abnormal_termination(void)\n");
     // Outside a `__finally` the compiler has no such word. The code of one that is called like any function is called when nothing went wrong: 0.
     if (has("_abnormal_termination(") && !has("__finally")) {
-        static const Regex asked(R"(([=(!&|] *(?:\([\w *]+\))?)_abnormal_termination\([^()]*\))");
+        static const Regex asked(R"(((?:[=(!&|] *(?:\([\w *]+\))?|\n +))_abnormal_termination\([^()]*\))");
         text = asked.replace_all(text, [](const RegexMatch& m) { return std::string(m.group(1)) + "0 /* _abnormal_termination() */"; });
     }
+    // FILD reads a signed number of 64 bits, and the two halves put together are none until said so: Visual C++ 4 knows no way from an unsigned one. (PERFMON)
+    static const Regex whole(R"(\((float(?:4|8|10))\)CONCAT44\()");
+    if (has(")CONCAT44(")) text = whole.replace_all(text, [](const RegexMatch& m) { return std::format("({})(int8)CONCAT44(", m.group(1)); });
     return text;
 }
 

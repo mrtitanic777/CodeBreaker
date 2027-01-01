@@ -468,6 +468,9 @@ CB_TEST("formats.pe_functions.an_exported_identifier_is_no_function", [] {
     const std::vector<std::uint8_t> id = {0x20, 0, 2, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
     std::ranges::copy(id, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(image.exports().front().rva).value()));
     CB_CHECK(!pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(at));
+    const std::vector<std::uint8_t> older = {0x02, 0xBC, 0xFB, 0x9B, 0xF1, 0xEF, 0x1A, 0x10, 0x84, 0xED, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07};   // (OLEAUT32's IID_IPropertyNotifySink)
+    std::ranges::copy(older, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(image.exports().front().rva).value()));
+    CB_CHECK(!pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(at));
 });
 
 CB_TEST("formats.pe_functions.errors", [] {

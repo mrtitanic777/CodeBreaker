@@ -596,6 +596,7 @@ CB_TEST("decompile.c_text.a_read_through_fs_reads_the_threads_block", [] {
 // (ADVAPI32 of Windows NT 4 took its heap through a variable nobody set, and the HALs their task's descriptor)
 CB_TEST("decompile.c_text.what_is_stored_through_fs_goes_to_the_threads_block", [] {
     CB_CHECK_EQ(ct::with_fs_base("\n  s_f_v *unaff_FS_OFFSET;\n  \n  unaff_FS_OFFSET->f_24 = 1;\n"), "\n  s_f_v *unaff_FS_OFFSET = (s_f_v *)fs_base();\n  \n  unaff_FS_OFFSET->f_24 = 1;\n");
+    CB_CHECK_EQ(ct::with_fs_base("\n  return *unaff_FS_OFFSET;\n"), "\n  return *unaff_FS_OFFSET;\n");
     CB_CHECK_EQ(ct::with_fs_base("\n  int4 unaff_FS_OFFSET;\n"), "\n  int4 unaff_FS_OFFSET = (int4)fs_base();\n");
     CB_CHECK_EQ(ct::with_fs_base("\n  xunknown4 *unaff_FS_OFFSET;\n"), "\n  xunknown4 *unaff_FS_OFFSET = (xunknown4 *)fs_base();\n");
 });
@@ -611,6 +612,12 @@ CB_TEST("decompile.c_text.the_decompilers_words_are_said_in_c", [] {
     is("\n  *(xunknown1 (*) [4])a3 = _f.axStack_58;\n", "\n  *(int4 *)a3 = *(int4 *)_f.axStack_58;\n");
     is("\n  _f.axStack_c = *(xunknown1 (*) [4])(p->f_ea0 + i * 4);\n", "\n  *(int4 *)_f.axStack_c = *(int4 *)(p->f_ea0 + i * 4);\n");
     is("\n  u = TaskRegister();\n  TaskRegister(0x28);\n", "\n  u = store_task_register();\n  load_task_register(0x28);\n");
+    is("\n  u = LocalDescriptorTableRegister();\n  LocalDescriptorTableRegister(0);\n", "\n  u = store_local_table_register();\n  load_local_table_register(0);\n");
+    is("\n  a1->f_10 = register0x00000010;\n  pxRamffdff60c = (xunknown1 *)register0x00000010;\n", "\n  a1->f_10 = stack_on_entry();\n  pxRamffdff60c = (xunknown1 *)stack_on_entry();\n");
+    is("\n  pxVar6 = (xunknown4 *)register0x00000010;\n", "\n  pxVar6 = (xunknown4 *)register0x00000010;\n");
+    is("\nint4 __cdecl _abnormal_termination(void)\n\n{\n", "\nint4 __cdecl library_abnormal_termination(void)\n\n{\n");
+    is("\n  _abnormal_termination(0x76d4d7c0);\n", "\n  0 /* _abnormal_termination() */;\n");
+    is("\n  fVar6 = (float10)CONCAT44(in_EAX,iStack_1c);\n", "\n  fVar6 = (float10)(int8)CONCAT44(in_EAX,iStack_1c);\n");
     is("\n  p = (s_x *)_abnormal_termination(a);\n", "\n  p = (s_x *)0 /* _abnormal_termination() */;\n");
     is("  __finally {\n    i = _abnormal_termination();\n  }\n", "  __finally {\n    i = _abnormal_termination();\n  }\n");
 });
@@ -625,6 +632,8 @@ CB_TEST("decompile.c_text.a_global_that_is_a_floating_number_is_declared_one", [
     CB_CHECK_EQ(ct::internal::ram_type("f", 8, false), "float8");
     CB_CHECK_EQ(ct::internal::ram_type("f", 4, false), "float4");
     CB_CHECK_EQ(ct::internal::ram_type("u", 8, false), "uint8");
+    CB_CHECK(ct::internal::parse_ram_name("Ram01d37c00") == std::make_pair(string(), string("01d37c00")));
+    CB_CHECK(!ct::internal::parse_ram_name("Ramstein0000") && !ct::internal::parse_ram_name("_Ram01d37c00"));
 });
 
 CB_TEST("decompile.c_text.the_variables_of_another_module_have_their_names", [] {
@@ -637,6 +646,11 @@ CB_TEST("decompile.c_text.the_variables_of_another_module_have_their_names", [] 
                                                          "extern __declspec(dllimport) uint2 NtBuildNumber;"});
     CB_CHECK_EQ(found.named(text), string("  uVar6 = KeTickCount;\n  if (KdDebuggerEnabled != 0) {\n    f(ExFreePool,NtBuildNumber,\"_KeTickCount\");\n    iVar1 = iRame3a51004;\n  }\n"));
     CB_CHECK_EQ(found.named("  int4 a;   /* the original's _KeTickCount */\n  a = _KeTickCount + '\\'' + '\"';\n"), string("  int4 a;   /* the original's _KeTickCount */\n  a = KeTickCount + '\\'' + '\"';\n"));
+    const string one = "  b = KdDebuggerEnabled == (code)0x1;\n";   // (NBF's only use of KeNumberProcessors)
+    const string* const in_one[] = {&one};
+    const ct::internal::ImportedVariables beside = ct::internal::imported_variables(places, {"KdDebuggerEnabled"}, {"f"}, {}, in_one);
+    CB_CHECK(beside.declarations() == std::vector<string>{"extern __declspec(dllimport) uint1 KdDebuggerEnabled;"});
+    CB_CHECK_EQ(beside.named(one), one);
     CB_CHECK_EQ(found.placed("#define iRame3a51004 (*(int4 *)0xe3a51004)", places), string("#define iRame3a51004 (*(int4 *)((char *)&KeTickCount + 4))"));
     CB_CHECK_EQ(found.placed("#define iRam00401014 (*(int4 *)0x00401014)", places), string("#define iRam00401014 (*(int4 *)0x00401014)"));
     CB_CHECK_EQ(ct::internal::without_stubs("DbgPrint_thunk(\"DbgPrint_thunk\",a1);", {{"DbgPrint_thunk", "DbgPrint"}}), string("DbgPrint(\"DbgPrint_thunk\",a1);"));
@@ -659,6 +673,15 @@ CB_TEST("decompile.c_text.a_function_with_an_open_list", [] {
     text = plain;
     const std::string* agree[] = {&agrees, &text};
     CB_CHECK(!ct::internal::open_list("put", heading, text, agree));
+    // a definition the printer broke over two lines, and one that also reads what its callers give more of (FONTVIEW's FmtMessageBox, RASDD's WriteChannel)
+    string broken = "int4 __cdecl\nput(int4 id,int4 n,\n    xunknown1 a3)\n\n{\n  p = &a3;\n  q = a3;\n}\n";
+    const string more = "  put(1,2,3,4);\n  put(1,2);\n", fewer = "  put(1,2);\n";
+    const string whole = "int4 __cdecl put(int4 id,int4 n,xunknown1 a3)";
+    const string* only_fewer[] = {&fewer, &broken};
+    CB_CHECK(!ct::internal::open_list("put", whole, broken, only_fewer));
+    const string* with_more[] = {&more, &broken};
+    CB_CHECK_EQ(ct::internal::open_list("put", whole, broken, with_more).value_or("none"), string("int4 __cdecl put(int4 id,int4 n,...)"));
+    CB_CHECK_EQ(broken, string("int4 __cdecl put(int4 id,int4 n,...)\n\n{\n  p = (xunknown1 *)((int4 *)&n + 1);\n  q = *(xunknown1 *)((int4 *)&n + 1);\n}\n"));
     CB_CHECK_EQ(text, plain);
 });
 

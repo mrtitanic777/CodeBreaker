@@ -419,7 +419,8 @@ std::optional<std::pair<std::string, std::string>> parse_ram_name(std::string_vi
     std::size_t letters = 0;
     while (letters < name.size() && name[letters] >= 'a' && name[letters] <= 'z') ++letters;
     const std::string_view rest = name.substr(letters);
-    if (letters == 0 || rest.size() != 11 || rest.substr(0, 3) != "Ram") return std::nullopt;
+    if (rest.size() != 11 ||   // (no letter before it: bytes of no known type, `&Ram01d37c00`. OS2)
+        rest.substr(0, 3) != "Ram") return std::nullopt;
     for (const char c : rest.substr(3))
         if (!ct_is_hex_digit(c)) return std::nullopt;
     return std::make_pair(std::string(name.substr(0, letters)), std::string(rest.substr(3)));
@@ -517,7 +518,13 @@ ImportedVariables imported_variables(std::span<const std::string> places, const 
             const auto i = place.find(std::string(word));
             if (i == place.end() || not_these.contains(i->first)) return std::string(word);
             const std::string_view before = std::string_view(*text).substr(0, at), after = std::string_view(*text).substr(end);
-            if (before.ends_with("(char)") && !after.starts_with("(")) add(i->second, 1);
+            // (or compared with a byte: `KeNumberProcessors == (uint1)0x1`, NBF's only use of it)
+            const bool beside_a_byte = [&] {
+                for (const std::string_view with : {" == (code)", " != (code)", " == (uint1)", " != (uint1)", " == (char)", " != (char)"})
+                    if (after.starts_with(with)) return true;
+                return false;
+            }();
+            if ((before.ends_with("(char)") && !after.starts_with("(")) || beside_a_byte) add(i->second, 1);
             else if (after.starts_with(" + ") && !out.names.contains(i->first)) {
                 add(i->second, 1);
                 out.arrays.insert(i->first);
@@ -659,9 +666,33 @@ std::string helpers_used(std::span<const std::string* const> texts) {
     return out;
 }
 
+namespace {
+// Where `heading` stands in the text, its lines broken wherever the printer broke them. -> where it begins and ends
+std::optional<std::pair<std::size_t, std::size_t>> heading_in(std::string_view text, std::string_view heading) {
+    const auto space = [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
+    if (heading.empty() || space(heading[0])) return std::nullopt;
+    for (std::size_t from = text.find(heading[0]); from != std::string_view::npos; from = text.find(heading[0], from + 1)) {
+        if (from != 0 && text[from - 1] != '\n') continue;   // (a definition begins its line)
+        std::size_t at = from, in = 0;
+        for (;;) {
+            while (at < text.size() && space(text[at])) ++at;
+            while (in < heading.size() && space(heading[in])) ++in;
+            if (in == heading.size() || at == text.size() || text[at] != heading[in]) break;
+            ++at, ++in;
+        }
+        if (in != heading.size()) continue;
+        while (at > from && space(text[at - 1])) --at;
+        return std::make_pair(from, at);
+    }
+    return std::nullopt;
+}
+}  // namespace
+
 std::optional<std::string> open_list(const std::string& name, const std::string& heading, std::string& text, std::span<const std::string* const> texts) {
-    const std::size_t open = heading.find('('), body = text.find(heading);
-    if (!has(heading, "__cdecl") || open == std::string::npos || !heading.ends_with(")") || body == std::string::npos) return std::nullopt;
+    const std::size_t open = heading.find('(');
+    const auto place = heading_in(text, heading);
+    if (!has(heading, "__cdecl") || open == std::string::npos || !heading.ends_with(")") || !place) return std::nullopt;
+    const auto [body, after] = *place;
     const std::string inside = heading.substr(open + 1, heading.size() - open - 2);
     if (inside.find('(') != std::string::npos || inside.find("...") != std::string::npos) return std::nullopt;
     std::vector<std::string> parameters;
@@ -671,11 +702,11 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
         if (comma == std::string::npos) break;
         from = comma + 1;
     }
-    std::size_t fewest = parameters.size();
+    std::size_t fewest = parameters.size(), most = fewest;
     bool differ = false;
     for (const std::string* t : texts)
         with_words(*t, [&](std::string_view word, std::size_t at, std::size_t& end) {
-            if (word != name || t->compare(end, 1, "(") != 0 || (t == &text && at < body + heading.size())) return std::string(word);
+            if (word != name || t->compare(end, 1, "(") != 0 || (t == &text && at < place->second)) return std::string(word);
             std::size_t count = 0, deep = 0;
             char quote = 0;
             for (std::size_t i = end; i < t->size(); ++i) {
@@ -695,6 +726,7 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
             }
             differ = differ || count != parameters.size();
             fewest = std::min(fewest, count);
+            most = std::max(most, count);
             return std::string(word);
         });
     if (!differ || fewest == 0) return std::nullopt;
@@ -703,10 +735,10 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
         while (from > 0 && variable_word(parameter[from - 1])) --from;
         return std::make_pair(std::string(text::trim(std::string_view(parameter).substr(0, from))), parameter.substr(from));
     };
-    // the first whose address is all that is used of it, with nothing said of any behind it
+    // the first whose address is all that is used of it, with nothing said of any behind it (or is used, where a caller gives more than there are: RASDD's
+    // WriteChannel reads the first by its name as well)
     std::map<std::string, std::pair<std::size_t, std::size_t>, std::less<>> uses;   // -> how often it is named, how often by its address
-    const std::size_t after = body + heading.size();
-    with_words(std::string_view(text).substr(after), [&](std::string_view word, std::size_t at, std::size_t&) {
+    with_words(std::string_view(text).substr(after), [&, after = after](std::string_view word, std::size_t at, std::size_t&) {
         auto& [all, by_address] = uses[std::string(word)];
         ++all;
         if (at > 0 && text[after + at - 1] == '&' && (at < 2 || text[after + at - 2] != '&')) ++by_address;
@@ -716,7 +748,7 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
     while (first > 0 && !uses.contains(name_of(parameters[first - 1]).second)) --first;
     if (first < 2) return std::nullopt;
     const auto [type, last] = name_of(parameters[first - 1]);
-    if (const auto& [all, by_address] = uses[last]; all != by_address || fewest + 1 < first) return std::nullopt;
+    if (const auto& [all, by_address] = uses[last]; (all != by_address && (by_address == 0 || most == parameters.size())) || fewest + 1 < first) return std::nullopt;
     const std::string before = name_of(parameters[first - 2]).second;
     std::string with = heading.substr(0, open + 1);
     for (std::size_t i = 0; i + 1 < first; ++i) with += parameters[i] + ",";

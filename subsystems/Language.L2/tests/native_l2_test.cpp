@@ -228,7 +228,8 @@ CB_TEST("translate.native_l2.a_far_pointer_in_memory_is_read_through_whole", [] 
 
 // What a 16-bit function's C must keep of its numbers' kinds, from bodies MMSYSTEM and COMMCTRL have.
 static std::string win16_text(const nl::Library* lib, const Json& body, const std::vector<std::pair<std::string, Json>>& params, const std::set<std::string>& locals4 = {},
-                              cb::translate::ctree::Lane lane = cb::translate::ctree::Lane::win16, const std::set<std::string>* called_through = nullptr) {
+                              cb::translate::ctree::Lane lane = cb::translate::ctree::Lane::win16, const std::set<std::string>* called_through = nullptr,
+                              const std::set<std::string>* functions = nullptr) {
     Json doc = function_doc(body);
     Json given_params = Json::array();
     for (const auto& [n, type] : params) given_params.push_back(Json{{"node", "Param"}, {"sym", Json{{"kind", "param"}, {"name", n}}}, {"type", type}});
@@ -242,6 +243,7 @@ static std::string win16_text(const nl::Library* lib, const Json& body, const st
     given.lane = lane;
     given.called_through = called_through;
     given.imports = called_through;
+    given.functions = functions;
     if (lane == cb::translate::ctree::Lane::win16) given.selector = 0x1018;
     return lib->function(doc, moved_all(), given, nullptr);
 }
@@ -327,6 +329,100 @@ CB_TEST("translate.native_l2.a_byte_without_a_sign_is_equal_to_a_char", [] {
     const Json kept = Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", "cStack_10"}}}, {"type", byte}};
     const std::string framed = win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", binary("==", part, kept)}}}), {}, {"cStack_10", "xStack_a"}, cb::translate::ctree::Lane::flat32);
     CB_CHECK(framed.find("== (uint1)_f.cStack_10") != std::string::npos);
+});
+
+// A jump written over the beginning of a function, and a place counted from where one begins. (Windows NT 4's kernel and HALMPS did not compile.)
+CB_TEST("translate.native_l2.a_function_written_over_is_its_bytes", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const std::set<std::string> none, functions = {"KeAcquire", "KiStart"};
+    const auto named = [](const char* name, const char* kind) {
+        Json n = Json{{"node", "Name"}, {"sym", Json{{"kind", kind}, {"name", name}}}};
+        return n;
+    };
+    Json value = lit(0xe9);
+    value["type"] = Json{{"kind", "u8"}};
+    Json code = value;   // (as the kernel's own read: a byte of code)
+    code["type"] = Json{{"kind", "class"}, {"name", "code"}};
+    Json wide = named("_KeAcquire", "global");
+    wide["type"] = Json{{"kind", "u16"}};
+    Json counted = lit(0x3eeb);
+    counted["type"] = Json{{"kind", "u16"}};
+    const auto assigned = [](const Json& to, const Json& from) { return Json{{"node", "ExprStmt"}, {"expr", Json{{"node", "Assign"}, {"target", to}, {"value", from}}}}; };
+    const Json place = Json{{"node", "Cast"}, {"type", Json{{"kind", "i32"}}}, {"x", binary("+", named("KiStart", "function"), lit(8))}};
+    const std::string text = win16_text(lib, Json::array({assigned(named("KeAcquire", "function"), value), assigned(wide, counted), assigned(named("KiStart", "function"), code), Json{{"node", "Return"}, {"expr", place}}}), {}, {},
+                                        cb::translate::ctree::Lane::flat32, &none, &functions);
+    const auto has = [&](const char* what) { return text.find(what) != std::string::npos; };
+    CB_CHECK_EQ(has("*(uint1 *)KeAcquire = ") && has("*(uint2 *)KeAcquire = ") && has("*(uint1 *)KiStart = ") && has("(int4)KiStart + 8") ? std::string() : text, std::string());
+});
+
+// An argument read with the one behind it, as one double: what it is called then is declared nowhere. (GLU32 and OS2 of Windows NT 4 did not compile.)
+CB_TEST("translate.native_l2.an_argument_read_with_the_next_is_read_at_its_place", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const std::set<std::string> none;
+    const Json both = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "_a1"}}}, {"type", Json{{"kind", "f64"}}}};
+    const Json word = Json{{"kind", "i32"}};
+    const std::string text = win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", binary("<", both, name("a2"))}}}), {{"a1", word}, {"a2", word}}, {}, cb::translate::ctree::Lane::flat32, &none);
+    CB_CHECK_EQ(text.find("*(float8 *)&a1 < a2") != std::string::npos ? std::string() : text, std::string());
+});
+
+// Three bytes set and read as one number: an array has no value in C, and where it lies was taken for it. (WIN32K's itrp_InnerExecute.)
+CB_TEST("translate.native_l2.three_bytes_are_set_and_read_as_a_number", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const std::set<std::string> none;
+    const std::map<std::string, std::int64_t> sizes;
+    const Json bytes = Json{{"kind", "array"}, {"elem", Json{{"kind", "class"}, {"name", "xunknown1"}}}, {"count", 3}};
+    const auto named = [&](const char* name) { return Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", name}}}, {"type", bytes}}; };
+    const auto local = [&](const char* name) { return Json{{"node", "Local"}, {"sym", Json{{"kind", "local"}, {"name", name}}}, {"type", bytes}}; };
+    const auto call = [&](const char* name, const Json& a, const Json& b) {
+        return Json{{"node", "Call"}, {"target", Json{{"node", "Name"}, {"sym", Json{{"kind", "function"}, {"name", name}}}}}, {"args", Json::array({a, b})}};
+    };
+    const auto assigned = [](const Json& to, const Json& from) { return Json{{"node", "ExprStmt"}, {"expr", Json{{"node", "Assign"}, {"target", to}, {"value", from}}}}; };
+    Json doc = function_doc(Json::array({local("axVar6"), local("axVar7"), assigned(named("axVar6"), call("SUB43", name("a1"), lit(0))), assigned(named("axVar7"), named("axVar6")),
+                                         Json{{"node", "Return"}, {"expr", call("CONCAT13", lit(1), named("axVar7"))}}}));
+    doc["params"] = Json::array({Json{{"node", "Param"}, {"sym", Json{{"kind", "param"}, {"name", "a1"}}}, {"type", Json{{"kind", "i32"}}}}});
+    doc["origin"] = parse(R"({"module":"","va":4096})");
+    cb::translate::ctree::Given given;
+    given.lane = cb::translate::ctree::Lane::flat32;
+    given.called_through = given.imports = &none;
+    given.struct_sizes = &sizes;
+    const std::string text = lib->function(doc, moved_all(), given, nullptr);
+    const auto has = [&](const char* what) { return text.find(what) != std::string::npos; };
+    CB_CHECK_EQ(has("codebreaker_set3(axVar6,SUB43(a1,0))") && has("codebreaker_set3(axVar7,(*(uint2 *)axVar6 | (uint4)axVar6[2] << 0x10))") &&
+                        has("CONCAT13(1,(*(uint2 *)axVar7 | (uint4)axVar7[2] << 0x10))") ? std::string() : text, std::string());
+});
+
+// Three bytes of ESP kept with another: an array of 2 GB in the decompiler's words, which the compiler refused. (NTOSKRNL's NtQueryTimer.)
+CB_TEST("translate.native_l2.the_stack_pointer_as_a_number_takes_no_array", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const std::set<std::string> none;
+    const Json bytes = Json{{"kind", "array"}, {"elem", Json{{"kind", "class"}, {"name", "xunknown1"}}}, {"count", 2147483546}};
+    const Json sym = Json{{"kind", "local"}, {"name", "axStackY_7ffffffe"}};
+    const Json value = Json{{"node", "Cast"}, {"type", Json{{"kind", "u32"}}}, {"x", binary("+", Json{{"node", "Name"}, {"sym", sym}, {"type", bytes}}, lit(0x7fffffb2))}};
+    const std::string text = win16_text(lib, Json::array({Json{{"node", "Local"}, {"sym", sym}, {"type", bytes}}, Json{{"node", "Return"}, {"expr", value}}}), {{"a1", Json{{"kind", "i32"}}}}, {},
+                                        cb::translate::ctree::Lane::flat32, &none);
+    CB_CHECK_EQ(text.find("axStackY") == std::string::npos && text.find("((uint1 *)&a1 + 2147483646) + 0x7fffffb2") != std::string::npos ? std::string() : text, std::string());
+});
+
+// An array of pages that nothing names is no local: a frame that keeps the places of the others does without it. (VSQP6's NumtoLetters took 32 KB for 8 bytes.)
+CB_TEST("translate.native_l2.an_array_nothing_names_takes_no_stack", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const std::set<std::string> none;
+    const auto array = [](const char* name, int count) {
+        return Json{{"node", "Local"}, {"sym", Json{{"kind", "local"}, {"name", name}}}, {"type", Json{{"kind", "array"}, {"elem", Json{{"kind", "class"}, {"name", "char"}}}, {"count", count}}}};
+    };
+    const auto text = [&](const char* used) {
+        const Json take = Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", used}}}, {"type", Json{{"kind", "array"}, {"elem", Json{{"kind", "class"}, {"name", "char"}}}, {"count", 8}}}};
+        const Json call = Json{{"node", "Call"}, {"target", Json{{"node", "Name"}, {"sym", Json{{"kind", "function"}, {"name", "take"}}}}}, {"args", Json::array({take})}};
+        return win16_text(lib, Json::array({array("acStack_8008", 32760), array("acStack_8", 8), Json{{"node", "Return"}, {"expr", call}}}), {}, {}, cb::translate::ctree::Lane::flat32, &none);
+    };
+    const std::string without = text("acStack_8"), with = text("acStack_8008");
+    CB_CHECK_EQ(without.find("acStack_8008") == std::string::npos && without.find("acStack_8") != std::string::npos ? std::string() : without, std::string());
+    CB_CHECK_EQ(with.find("acStack_8008[32760]") != std::string::npos || with.find("acStack_8008 [32760]") != std::string::npos ? std::string() : with, std::string());
 });
 
 // A float handed to another module's function goes as its four bytes, one of an array too, though the operation that reads it does not say that it is a float.
