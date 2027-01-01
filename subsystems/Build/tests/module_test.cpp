@@ -1135,3 +1135,22 @@ CB_TEST("build.module.ds_kept_in_the_frame_and_put_back_is_not_left_changed", []
     CB_CHECK(!leaves({0x1E, 0x8E, 0xD9, 0x1F, 0xC3, 0x8E, 0xD9}));               // push ds / mov ds, cx / pop ds / ret, and what lies after it
     CB_CHECK(leaves({0x8E, 0xD8, 0xC3}));                                        // mov ds, ax / ret (USER's 1:222B)
 });
+
+// (MSRATING's table of imports lies in its data: the slot of GetSystemDirectoryA is the linker's, never the copy of the section with Microsoft's addresses)
+CB_TEST("build.module.an_import_slot_in_a_carried_section_is_the_linkers", [] {
+    std::vector<formats::pe::Import> imports(3);
+    imports[0].dll = "KERNEL32.dll"; imports[0].name = "GetSystemDirectoryA"; imports[0].slot_va = 0x7d75b0a4;
+    imports[1].dll = "KERNEL32.dll"; imports[1].name = "GetVersion"; imports[1].slot_va = 0x7d75b0ac;
+    imports[2].dll = "mfc30.dll"; imports[2].name = "#12"; imports[2].slot_va = 0x7d75b0b0;
+    const internal::ImportSlots s = internal::name_import_slots(
+        "#define iRam7d75b0a4 (*(int4 *)0x7d75b0a4)\n#define iRam7d75b0b0 (*(int4 *)0x7d75b0b0)\n#define iRam7d75b0b4 (*(int4 *)0x7d75b0b4)\n", imports);
+    CB_CHECK_EQ(s.declarations, std::string("extern int _imp__codebreaker_slot_0;\nextern int _imp__codebreaker_slot_1;\n"));
+    CB_CHECK_EQ(s.linker_lines.size(), std::size_t(2));
+    CB_CHECK_EQ(s.linker_lines[0], std::string("import '_codebreaker_slot_0' 'KERNEL32'.'GetSystemDirectoryA'"));
+    CB_CHECK_EQ(s.linker_lines[1], std::string("import '_codebreaker_slot_1' 'MFC30'.12"));
+    decompile::data::Data d;
+    d.parts = {{"codebreaker_data_2", 0x7d75b000, 0x1000, 2}};
+    const std::string text = decompile::data::relocate_header(s.header, d).text;
+    CB_CHECK(text.find("iRam7d75b0a4 (*(int4 *)&_imp__codebreaker_slot_0)") != std::string::npos);
+    CB_CHECK(text.find("iRam7d75b0b4 (*(int4 *)((char *)&codebreaker_data_2 + 0xb4))") != std::string::npos);
+});

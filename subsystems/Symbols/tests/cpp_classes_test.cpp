@@ -400,7 +400,8 @@ CB_TEST("symbols.cpp_classes_x86.the_classes_and_their_tables_come_from_the_type
 
 // A 32-bit program without run-time type information that has MFC's own records: CBase and CDerived : CBase, and a class that derives from CDerived and
 // declares no record (its table begins with CDerived's function).
-CB_TEST("symbols.cpp_classes_x86.the_records_of_mfc_name_the_classes", [] {
+namespace {
+void mfc_records_name_the_classes(bool optimised) {
     Bytes f(0x600, 0);
     const auto put = [&](std::size_t at, std::uint32_t v, int bytes = 4) { for (int k = 0; k < bytes; ++k) f[at + k] = static_cast<std::uint8_t>(v >> (8 * k)); };
     const auto text = [&](std::size_t at, std::string_view s) { std::copy(s.begin(), s.end(), f.begin() + static_cast<std::ptrdiff_t>(at)); };
@@ -411,18 +412,28 @@ CB_TEST("symbols.cpp_classes_x86.the_records_of_mfc_name_the_classes", [] {
         text(at, name), put(at + 8, 0x200), put(at + 12, rva), put(at + 16, 0x200), put(at + 20, raw), put(at + 36, flags);
     };
     section(0x138, ".text", 0x1000, 0x200, 0x60000020), section(0x160, ".rdata", 0x2000, 0x400, 0x40000040);
-    // the functions: each class's record returned (401000, 401010), three that store a table (401020...), four virtual functions (401080...)
-    const auto returns = [&](std::size_t at, std::uint32_t record) { f[at] = 0xB8, put(at + 1, record), f[at + 5] = 0xC3; };
+    // the functions: each class's record returned (401000, 401010; 401060 where the program was built without optimisation), three that store a table (401020...), four virtual functions (401080...)
+    const auto returns = [&](std::size_t at, std::uint32_t record) {
+        if (optimised) {
+            f[at] = 0xB8, put(at + 1, record), f[at + 5] = 0xC3;
+            return;
+        }
+        const Bytes whole = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x04, 0x53, 0x56, 0x57, 0x89, 0x4D, 0xFC, 0xB8, 0, 0, 0, 0, 0xE9, 0, 0, 0, 0, 0x5F, 0x5E, 0x5B, 0xC9, 0xC3};
+        std::copy(whole.begin(), whole.end(), f.begin() + static_cast<std::ptrdiff_t>(at));
+        put(at + 13, record);
+    };
+    const std::uint32_t second = optimised ? 0x401010 : 0x401060;
     const auto stores = [&](std::size_t at, std::uint32_t table) { put(at, 0x01C7, 2), put(at + 2, table), f[at + 6] = 0xC3; };
-    returns(0x200, 0x402000), returns(0x210, 0x402020);
-    stores(0x220, 0x402060), stores(0x230, 0x402070), stores(0x240, 0x402080);
+    returns(0x200, 0x402000), returns(second - 0x401000 + 0x200, 0x402020);
+    stores(0x220, 0x402060), stores(0x230, 0x402070);
+    put(0x240, 0x05C7, 2), put(0x242, 0x402100), put(0x246, 0x402080), f[0x24A] = 0xC3;   // (an object that is a static variable)
     for (std::size_t k = 0; k < 4; ++k) f[0x280 + 16 * k] = 0xC3;
     // the records: { name, size, schema, constructor, base }
     put(0x400, 0x402040), put(0x404, 8), put(0x408, 0xFFFF);
     put(0x420, 0x402048), put(0x424, 12), put(0x428, 0xFFFF), put(0x430, 0x402000);
     text(0x440, "CBase"), text(0x448, "CDerived");
     const auto table = [&](std::size_t at, std::uint32_t a, std::uint32_t b, std::uint32_t c) { put(at, a), put(at + 4, b), put(at + 8, c); };
-    table(0x460, 0x401000, 0x401080, 0x401090), table(0x470, 0x401010, 0x4010A0, 0x401090), table(0x480, 0x401010, 0x4010A0, 0x4010B0);
+    table(0x460, 0x401000, 0x401080, 0x401090), table(0x470, second, 0x4010A0, 0x401090), table(0x480, second, 0x4010A0, 0x4010B0);
     const auto image = cb::formats::pe::Image::parse(f);
     c86::Classes c = c86::find_classes(image);
     CB_CHECK(c.classes.empty());
@@ -434,6 +445,12 @@ CB_TEST("symbols.cpp_classes_x86.the_records_of_mfc_name_the_classes", [] {
     CB_CHECK(unnamed != nullptr && unnamed->bases.size() == 2 && unnamed->primary_base() != nullptr && unnamed->primary_base()->name == "CDerived");
     CB_CHECK_EQ(c.functions.at(0x401090).class_name, std::string("CBase"));
     CB_CHECK_EQ(c86::add_mfc_classes(image, c), std::size_t{0});   // (nothing twice)
+}
+}  // namespace
+
+CB_TEST("symbols.cpp_classes_x86.the_records_of_mfc_name_the_classes", [] {
+    mfc_records_name_the_classes(true);
+    mfc_records_name_the_classes(false);
 });
 
 CB_TEST("symbols.cpp_classes_x86.a_program_that_is_not_x86_has_none", [] {
@@ -456,4 +473,7 @@ CB_TEST("symbols.cpp_classes.x64.a_program_is_cpp_when_it_imports_the_cpp_librar
     Bytes decorated = xt::pe(false);
     xt::put_text(decorated, 0x472, "?Run@Game@@QEAAXXZ");
     CB_CHECK(cpp(decorated));
+    Bytes llvm = xt::pe(false);   // LLVM's library in the program, built without exceptions: no import and no type information says it
+    xt::put_text(llvm, 0x480, "length_error was thrown in -fno-exceptions mode with message \"%s\"");
+    CB_CHECK(cpp(llvm));
 });

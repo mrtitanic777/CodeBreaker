@@ -423,6 +423,15 @@ inline constexpr std::string_view kCppAlternateName = "#pragma comment(linker, \
 // through a pointer `(*)()` takes any arguments `(*)(...)`, and the body begins by binding the C name to the C++ function.
 std::string as_cpp_function(std::string_view name, std::string text);
 ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module, const std::filesystem::path& outdir);
+// A 64-bit C program as the source a person is given (c_text_x64_source.cpp): the header its functions need, and the functions as they are judged, a
+// function that returns nothing `void` again where no caller takes a result from it. `left`: those with no C a compiler takes, as the decompiler wrote them.
+struct SourceX64 {
+    std::string header;
+    OrderedMap<std::string, std::string> texts;
+    std::vector<std::string> order;
+    std::set<std::string> left;
+};
+SourceX64 source_x64(const ModuleX64& module, const OrderedMap<std::string, std::string>& decompiled, const std::vector<std::string>& order);
 // One function's text as compilable_x64 writes it, of the rewrites a text needs on its own: the decompiler's names for parts of
 // variables, unnamed fields, 128-bit products, whole-array assignments, labels at a block's end, locals it reaches as pointers.
 std::string x64_function_text(std::string_view text);
@@ -430,6 +439,8 @@ std::string x64_function_text(std::string_view text);
 // the four register arguments taken and handed to the call of that number, whose result it gives back.
 std::optional<std::uint32_t> system_call_number(ByteView code);
 std::string system_call_text(const std::string& text, std::uint32_t number);
+// A stub's code as the procedure of the assembler's (ml64) it was, which gives the same bytes again. Empty: `code` does not begin with a stub and nothing else.
+std::string system_call_procedure(const std::string& name, ByteView code);
 
 // {name: number of arguments} for the functions in `names` that every call passes the same number of arguments to.
 std::map<std::string, std::int64_t> call_counts(const std::map<std::string, std::set<std::int64_t>>& calls,

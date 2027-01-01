@@ -13,6 +13,7 @@
 #include "formats/dos.hpp"
 #include "formats/format_builtin.hpp"
 #include "formats/gen/mz.hpp"
+#include "formats/hfsplus.hpp"
 #include "formats/read.hpp"
 
 namespace cb::formats::detect {
@@ -406,6 +407,8 @@ std::vector<Detected> identify(ByteView file, std::string_view name) {
         }
         if (fat) return one("disk image (FAT)", size <= 2949120 ? "floppy image" : "hard-disk image", "disc", "media");
     }
+    if (const std::optional<std::uint64_t> at = hfsplus::find(file, size))
+        return one("disk image (HFS Plus)", *at == 0 ? "Mac OS Extended volume" : std::format("Mac OS Extended volume after {} bytes of boot code", *at), "disc", "media");
     if (!head.empty() && (head[0] == 0x80 || head[0] == 0x82) && head.size() > 3) return one("OMF object", "", "dos", "");
     if (!head.empty() && head[0] == 0xF0) return one("OMF library", "", "dos", "");
     if (head.size() >= 20) {

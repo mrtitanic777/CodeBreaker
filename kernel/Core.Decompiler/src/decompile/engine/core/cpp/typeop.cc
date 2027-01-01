@@ -20,7 +20,7 @@ namespace ghidra {
 
 // (CodeBreaker) The type a variable has in the C where its sign matters. A local whose parts are used on their own as well is declared by its symbol, as
 // xunknown4, while what an operation reads of it is an int: RICHED32's sub_0140C5 lost the cast of `(int4)xStack_c < 0`, which was never true then.
-static Datatype *declaredFacing(const Varnode *vn,const PcodeOp *op,bool issigned)
+Datatype *declaredFacing(const Varnode *vn,const PcodeOp *op,bool issigned)
 
 {
   Datatype *ct = vn->getHighTypeReadFacing(op);
@@ -2274,7 +2274,8 @@ Datatype *TypeOpPiece::getOutputToken(const PcodeOp *op,CastStrategy *castStrate
   const Varnode *vn = op->getOut();
   Datatype *dt = vn->getHighTypeDefFacing();
   type_metatype meta = dt->getMetatype();
-  if ((meta == TYPE_INT)||(meta == TYPE_UINT))		// PIECE casts to uint or int, based on output
+  // (eight bytes are always without a sign, as CONCAT44 and its like are in the C: a signed division of two of them was written without a cast)
+  if ((meta == TYPE_UINT)||(meta == TYPE_INT && vn->getSize() != 8))		// PIECE casts to uint or int, based on output
     return dt;
   return tlst->getBase(vn->getSize(),TYPE_UINT);	// If output is unknown or pointer, treat as cast to uint
 }

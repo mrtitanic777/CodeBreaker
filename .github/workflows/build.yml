@@ -166,10 +166,14 @@ jobs:
       # (the Linux download of a release is this one: docs/development/releasing.md)
       - name: The Linux package (tools/Scripts/src/package_linux.sh)
         run: bash tools/Scripts/src/package_linux.sh "$(sed -nE 's/.*kVersion[^"]*"([0-9.]+)".*/\1/p' kernel/Runtime/include/core/version.hpp)"
+      - name: CodeBreaker as one file (tools/Scripts/src/package_program.sh)
+        run: bash tools/Scripts/src/package_program.sh "$(sed -nE 's/.*kVersion[^"]*"([0-9.]+)".*/\1/p' kernel/Runtime/include/core/version.hpp)"
       - uses: actions/upload-artifact@v4
         with:
           name: CodeBreaker-linux-x64
-          path: build/release/*.zip
+          path: |
+            build/release/*.zip
+            build/release/CodeBreaker-linux-x64
           compression-level: 0
           if-no-files-found: error
           retention-days: 14

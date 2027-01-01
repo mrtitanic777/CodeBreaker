@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: build: '<repo>/drivers/Formats/tests/testdata' has no bios.rom and blocks/; `extract` on a Dell BIOS update writes them

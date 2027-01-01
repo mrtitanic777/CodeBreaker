@@ -13,6 +13,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,6 +31,8 @@ struct Layout {
 };
 
 // The files, each (name, text). Empty when the program has no class (the whole text is the program's one file).
-std::vector<std::pair<std::string, std::string>> by_class(std::string_view text, const Layout& layout, const std::string& stem);
+// `data_in_assembly`: the program's data block is <stem>_data.asm, and every place in it a variable of its own (without it: for a compiler of before 1998,
+// CB_CPP_BEFORE_1998 -- one that reads `block + offset` in two steps).
+std::vector<std::pair<std::string, std::string>> by_class(std::string_view text, const Layout& layout, const std::string& stem, std::optional<bool> data_in_assembly = std::nullopt);
 
 }  // namespace cb::decompile::cpp_files

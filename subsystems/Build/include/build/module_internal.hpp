@@ -431,4 +431,14 @@ struct Checked {
 // Built::checked, the least run first; the same share by name.
 std::vector<Checked> least_run_first(const std::map<std::string, std::string>& checked);
 
+// A 32-bit header's globals that are slots of the original's table of imports, read as numbers (the address of a variable of MFC's, or of a function to
+// call later): the linker's own slot, by its name `__imp_` and the import's symbol. Their numbers in the file are the addresses of the Microsoft build it was
+// bound to (MSRATING: GetSystemDirectoryA called there, and our KERNEL32 has something else at that place).
+struct ImportSlots {
+    std::string header;                      // with the slots named
+    std::string declarations;                // of those names
+    std::vector<std::string> linker_lines;   // the imports they stand for
+};
+ImportSlots name_import_slots(std::string header, const std::vector<formats::pe::Import>& imports);
+
 }  // namespace cb::build::module::internal

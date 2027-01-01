@@ -1224,6 +1224,35 @@ class PrintL2 : public PrintC {
 
   // ------------------------------------------------------------------------------- expressions
   std::string type(const Datatype* t, const HighVariable* h = nullptr) { return l2Type(const_cast<Datatype*>(t), flat_, 0, near32_->is(h), segment(t, h)); }
+  // A 32-bit call through a pointer whose callee takes its object in ECX.
+  static bool isMethodCall(const PcodeOp* op) {
+    if (op == nullptr || op->code() != CPUI_CALLIND) return false;
+    const FuncCallSpecs* fc = op->getParent()->getFuncdata()->getCallSpecs(op);
+    return fc != nullptr && fc->hasModel() && fc->getModelName() == "__thiscall";
+  }
+  // What it is called through, `**(code **)x`, said to be a pointer to such a function: in its cast -- or, where it has none of its own
+  // (a variable), in one put before it.
+  std::string asMethod(std::string target) const {
+    static const std::string kNode = "{\"node\":\"", kUnary = kNode + "Unary\"", kParen = kNode + "Paren\"", kCast = kNode + "Cast\"", kConv = "\"conv\":\"cdecl\"", kX = "\"x\":";
+    size_t at = 0;
+    size_t first = std::string::npos;   // (the first `*`)
+    while (target.compare(at, kUnary.size(), kUnary) == 0 || target.compare(at, kParen.size(), kParen) == 0) {
+      if (first == std::string::npos && target.compare(at, kUnary.size(), kUnary) == 0) first = at;
+      const size_t x = target.find(kX + kNode, at);
+      if (x == std::string::npos) return target;
+      at = x + kX.size();
+      if (target.compare(at, kCast.size(), kCast) == 0) {
+        const size_t end = target.find(kX + kNode, at);
+        if (end == std::string::npos || target.find(kConv, at) > end) break;
+        for (size_t c = target.find(kConv); c < end; c = target.find(kConv, c)) target.replace(c, kConv.size(), "\"conv\":\"thiscall\"");
+        return target;
+      }
+    }
+    if (first == std::string::npos) return target;
+    const size_t x = target.find(kX + kNode, first);
+    const std::string to = "{\"kind\":\"fnptr\",\"space\":\"flat\",\"fn\":{\"kind\":\"fn\",\"conv\":\"thiscall\",\"params\":[],\"result\":{\"at\":\"none\"}}}";
+    return target.substr(0, x) + kX + kCast + ",\"type\":" + to + "," + target.substr(x) + "}";
+  }
   std::string unsupported(const std::string& kind, const std::string& raw) {
     ++unsupported_;
     return "{\"node\":\"Unsupported\",\"kind\":" + jsonText(kind) + ",\"raw\":" + jsonText(raw) + "}";
@@ -1642,7 +1671,7 @@ class PrintL2 : public PrintC {
         if (t.kids.size() > 1) args(*t.kids[1], a, &k, t.op);
         std::string list;
         for (auto& s : a) list += (list.empty() ? "" : ",") + s;
-        return "{\"node\":\"Call\"" + optype(t) + ",\"target\":" + kid(0) + ",\"args\":[" + list + "]}";
+        return "{\"node\":\"Call\"" + optype(t) + ",\"target\":" + (isMethodCall(t.op) ? asMethod(kid(0)) : kid(0)) + ",\"args\":[" + list + "]}";
       }
       if (k.print1 == "[")
         return "{\"node\":\"Index\"" + accessed(t) + (t.access != nullptr ? movedType(t) : optype(t)) + ",\"arr\":" + kid(0) + ",\"index\":" + kid(1) + "}";
@@ -2721,6 +2750,10 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
       const int word = d.x86_32 ? 4 : 2;
       pieces.outtype = m.types->getBase(word, TYPE_UNKNOWN);
       pieces.firstVarArgSlot = -1;
+      if (c.model == "__thiscall") {   // (the object, in ECX)
+        pieces.intypes.push_back(m.types->getBase(4, TYPE_INT));
+        pieces.innames.push_back("self");
+      }
       for (int k = 0; k < c.pop / word; ++k) {
         pieces.intypes.push_back(m.types->getBase(word, TYPE_INT));
         pieces.innames.push_back("p" + std::to_string(k + 1));

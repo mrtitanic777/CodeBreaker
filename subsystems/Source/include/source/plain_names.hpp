@@ -53,6 +53,7 @@ struct Evidence {
     const readable::Sdk* sdk = nullptr;           // required
     const formats::pe::Image* image = nullptr;    // required
     std::function<std::optional<Text>(std::uint32_t)> string_at;   // the string at an address
+    std::function<bool(std::uint32_t)> is_code;      // does the program run the byte at an address? Without it nothing between the functions is data
     std::map<std::uint32_t, std::string> symbols;    // what the program's symbol file calls what is at an address, as the linker had it
     std::map<std::uint32_t, Suggested> suggested;    // names other rules work out (naming/proposals), by function address
 };

@@ -33,6 +33,7 @@ enum class Kind {
     DriverSource, // a folder of assembly that is a driver's source
     DosSource,   // a folder of assembly
     CSource,     // a folder of C (a 16-bit DLL's source, .def, .mak)
+    BiosFolder,  // what `extract` wrote from a BIOS update: bios.rom and blocks/
     Pe, Ne, Le, Dos,   // executables, by the lane of formats::detect
     Xex,         // an Xbox 360 executable
     Cab,

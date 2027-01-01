@@ -1219,6 +1219,17 @@ void JumpBasic::findSmallestNormal(const JumpBasic *previous)
       return;
     calcRange(pathMeld.getVarnode(i),rng);
     sz = rng.getSize();
+    // CodeBreaker: a byte read from a table is no smaller choice than the index the program checked: `if (c + 1 <= 0x100)` goes with a table of 257
+    // bytes, and any byte of it was taken as 256 entries of a table of 74 (VSWPF's VwStreamRead, every switch over getc()'s characters and its -1)
+    const Varnode *chosen = pathMeld.getVarnode(varnodeIndex);
+    const bool checked = maxsize == 256 && chosen->getSize() == 1 && chosen->isWritten() && chosen->getDef()->code() == CPUI_LOAD &&
+			 sz >= 256 && sz <= 1024 && pathMeld.getVarnode(i)->getSize() > 1;
+    if (checked) {
+      varnodeIndex = i;
+      maxsize = sz;
+      jrange->setRange(rng,pathMeld.getVarnode(i),pathMeld.getEarliestOp(i));
+      continue;
+    }
     if (sz > maxsize) continue;
     if (sz == maxsize) {				// If range sizes are the same
       if (!isPreferredRange(i, rng))	// Prefer a smaller step, min, or size
@@ -1637,6 +1648,8 @@ bool JumpBasic::sanityCheck(Funcdata *fd,PcodeOp *indop,vector<Address> &address
 	} catch(DataUnavailError &err) {
 	  dataavail = false;
 	}
+	// CodeBreaker: nor does a switch go where the program has no bytes (they read as zeros, and nothing is thrown)
+	if (loadimage->zerosFrom(addresstable[i].getOffset()) != 0) dataavail = false;
 	if (!dataavail) break;
       }
     }

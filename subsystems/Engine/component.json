@@ -25,6 +25,7 @@
     "Formats.lib",
     "Java.lib",
     "Language.L2.lib",
+    "Language.Rust.lib",
     "Runtime.lib",
     "Source.lib",
     "Symbols.Naming.lib",

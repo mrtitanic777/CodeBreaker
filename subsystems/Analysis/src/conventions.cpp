@@ -606,6 +606,55 @@ std::optional<Function> run_on(Image& image, Va start) {
 
 }  // namespace
 
+bool gives_nothing_back(const Function& fn) {
+    const std::vector<Instruction>& code = fn.insns;
+    if (code.size() < 4 || code[0].mnemonic != "push" || code[1].mnemonic != "mov" || code[1].operands.size() != 2 || !is_register(code[1].operands[0]) || code[1].operands[0].reg != "ebp") return false;
+    std::set<Va> entered;
+    for (const Instruction& ins : code)
+        if ((ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && ins.target) entered.insert(*ins.target);
+    for (const JumpTable& table : fn.tables) entered.insert(table.targets.begin(), table.targets.end());
+    const auto follows = [&](std::size_t k) { return k > 0 && code[k - 1].addr + code[k - 1].size == code[k].addr; };
+    const auto to_register = [](const Instruction& ins) { return ins.mnemonic == "mov" && ins.operands.size() == 2 && is_register(ins.operands[0]) && is_memory(ins.operands[1]); };
+    bool nothing = false;
+    for (std::size_t r = 0; r < code.size(); ++r) {
+        if (code[r].flow != Flow::Return) continue;
+        std::size_t end = r;   // (where the way out begins)
+        bool chain_in_eax = false, over = false;
+        while (follows(end)) {
+            const Instruction& ins = code[end - 1];
+            const bool chain = ins.mnemonic == "mov" && ins.operands.size() == 2 && is_memory(ins.operands[0]) && ins.operands[0].seg == "fs" && is_register(ins.operands[1]);
+            const bool loads_chain = to_register(ins) && is_memory(code[end].operands.empty() ? Operand{} : code[end].operands[0]) && code[end].operands[0].seg == "fs";
+            if (ins.mnemonic != "pop" && ins.mnemonic != "leave" && !chain && !loads_chain) break;
+            if (chain && ins.operands[1].reg == "eax" && !over) chain_in_eax = true;
+            over = over || (ins.writes.contains("eax") && !loads_chain);
+            --end;
+        }
+        if (chain_in_eax) {
+            nothing = true;
+            continue;
+        }
+        if (!follows(end) || code[end - 1].flow != Flow::Jump || code[end - 1].target != code[end].addr) return false;   // (optimised: no jump to the next place)
+        bool without = false;
+        for (std::size_t k = 0; k < code.size(); ++k) {
+            if ((code[k].flow != Flow::Jump && code[k].flow != Flow::CondJump) || code[k].target != code[end].addr) continue;
+            if (entered.contains(code[k].addr) || code[k].flow == Flow::CondJump) {
+                without = true;
+                continue;
+            }
+            std::size_t before = k;
+            while (follows(before) && code[before - 1].mnemonic == "add" && is_register(code[before - 1].operands[0]) && code[before - 1].operands[0].reg == "esp") --before;
+            if (!follows(before)) continue;
+            const Instruction& last = code[before - 1];
+            if (last.flow == Flow::Call) continue;   // (`return f();`, or a call alone: it does not say)
+            if (last.writes.contains("eax") || last.writes.contains("edx") || last.mnemonic.starts_with("f")) return false;
+            without = true;
+        }
+        if (!without) return false;
+        nothing = true;
+    }
+    return nothing;
+}
+
 Facts functions(Image& image, const call_graph::Graph& graph) {
     const std::int64_t word = image.bits() == 32 ? 4 : 2;
     // what callers do with the result, what they remove after the call, what they load before it

@@ -47,5 +47,5 @@ cmake -S "$root" -B "$build" -G "Ninja Multi-Config" -DCB_MIGRATED=ON -DCB_LINUX
     -DCMAKE_C_FLAGS="$apart" -DCMAKE_CXX_FLAGS="$apart" \
     -DCMAKE_EXE_LINKER_FLAGS="$alone" -DCMAKE_SHARED_LINKER_FLAGS="$alone" -DCMAKE_MODULE_LINKER_FLAGS="$alone" \
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH="\$ORIGIN"
-cmake --build "$build" --config Release -j "$jobs" --target codebreaker cb_tests decompiler pcodecheck
+cmake --build "$build" --config Release -j "$jobs" --target codebreaker CodeBreaker.One.exe cb_tests decompiler pcodecheck
 echo "built: $build/Migrated/bin/Release/codebreaker"

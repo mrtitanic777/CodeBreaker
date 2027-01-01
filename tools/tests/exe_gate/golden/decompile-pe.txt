@@ -2,5 +2,5 @@ exit: 0
 --- stdout
 lz32.dll: 41 of 41 functions -> <work>/out/lz32.c
 --- files
-lz32.c 23025 b0b595fe42459f7281c4543197e2f6f3c5709b8c606c5ae54e4e677f915d7559
+lz32.c 23408 2a1c2351fa385df792dde759a82fd53e1cb1f43d89dfc2eaa769c99b5ebb2605
 --- stderr (not compared)

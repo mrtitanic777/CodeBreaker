@@ -28,6 +28,7 @@ Probe fake_probe() {
         {"a.cab", Kind::Cab},        {"a.img", Kind::Disc},       {"a.iso", Kind::XboxDisc},    {"a.ho", Kind::HeavyIron}, {"m.gfx", Kind::Gfx},
         {"v.fon", Kind::Font},       {"S.java", Kind::JavaSource}, {"S.cs", Kind::CsSource},    {"S.py", Kind::PySource}, {"x.toml", Kind::Config},
         {"drv", Kind::DriverSource}, {"dos", Kind::DosSource},    {"csrc", Kind::CSource},      {"empty", Kind::Folder}, {"d2.vxd", Kind::Le},
+        {"bios", Kind::BiosFolder},
         {"f.asm", Kind::Other},      {"blob.bin", Kind::Other},
     };
     return [](const std::string& path) {
@@ -216,6 +217,7 @@ CB_TEST("app.verbs.build_looks_at_the_folder", [] {
     CB_CHECK(routed("build", {"--disc", "tree", "o.iso"}) == Route{step("disc", {"tree", "o.iso"})});
     CB_CHECK(routed("build", {"--floppy"}) == Route{step("boot-floppy", {})});
     CB_CHECK(routed("build", {"--boot-image", "WIN100.BIN", "out"}) == Route{step("boot-image", {"WIN100.BIN", "out"})});
+    CB_CHECK(routed("build", {"bios", "new.rom"}) == Route{step("bios-image", {"bios", "new.rom"})});
     CB_CHECK(routed("build", {"--resources", "lz32.dll"}) == Route{step("resources", {"lz32.dll"})});
     CB_CHECK_THROWS_AS(UsageError, (void)routed("build", {"empty"}));
     CB_CHECK(!route("build", Words{}, fake_probe()).has_value());

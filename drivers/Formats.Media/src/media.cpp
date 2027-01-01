@@ -1,6 +1,7 @@
 #include "formats/media.hpp"
 #include "formats/dell_bios.hpp"
 #include "formats/disc_image.hpp"
+#include "formats/hfsplus.hpp"
 #include "formats/iso9660.hpp"
 #include "core/sys.hpp"
 
@@ -515,12 +516,17 @@ std::vector<std::unique_ptr<Volume>> volumes(const std::filesystem::path& image,
             out.push_back(std::make_unique<FatVolume>(std::move(*fat)));
     }
     if (!out.empty()) return out;
+    if (const std::optional<std::uint64_t> at = hfsplus::find(whole)) {   // (at the start, or after boot code)
+        const std::string where = *at == 0 ? std::string() : std::format("after {} bytes of boot code", *at);
+        out.push_back(std::make_unique<hfsplus::HfsPlusVolume>(hfsplus::HfsPlusVolume::open(whole.shifted(*at), where)));
+        return out;
+    }
     if (auto bundle = BundleVolume::try_open(image)) {
         out.push_back(std::make_unique<BundleVolume>(std::move(*bundle)));
         return out;
     }
     throw FormatError(kReader, 0,
-                      std::format("{}: no FAT volume, partition table, ISO 9660 volume or module bundle found", image.filename().string()));
+                      std::format("{}: no FAT, HFS Plus or ISO 9660 volume, partition table or module bundle found", image.filename().string()));
 }
 
 // ---- writing into a FAT volume ---------------------------------------------------------------------------------------------------

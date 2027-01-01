@@ -2,9 +2,11 @@
 #include "decompile/cpp_files.hpp"
 
 #include <cctype>
+#include <format>
 #include <map>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/text.hpp"
 
 namespace cb::decompile::cpp_files {
@@ -34,10 +36,87 @@ std::pair<std::string, std::string> declared_and_defined(std::string_view line) 
     return {decl + ";", def};
 }
 
+// The program's data block as an assembly file that names the places in it. "#define g46e0 (*(T *)((unsigned char *)program_data + 0x10))" and
+// "#define data_46e0 ((unsigned char *)program_data + 0x10)" are variables of their own then, where the block has them.
+struct NamedBlock {
+    static constexpr std::string_view kInBlock = "((unsigned char *)", kPlus = " + 0x";
+    std::string name;
+    std::vector<std::uint32_t> words;
+    std::size_t size = 0;                                  // in bytes
+    std::map<std::size_t, std::vector<std::string>> at;    // offset -> the names there
+
+    // the block's definition, "extern "C" unsigned int program_data[N] = {0x1,...};"; false: the line is something else
+    bool defined(std::string_view line) {
+        const std::size_t bracket = line.find('['), open = line.find("] = {"), close = line.rfind("};");
+        if (!name.empty() || bracket == std::string_view::npos || open == std::string_view::npos || close == std::string_view::npos || close < open) return false;
+        if (!line.substr(0, bracket).ends_with(" program_data")) return false;
+        const auto count = text::parse_int<std::size_t>(line.substr(bracket + 1, open - bracket - 1), 10);
+        if (!count) return false;
+        for (std::string_view word : text::split(line.substr(open + 5, close - open - 5), ',')) {
+            if (word.starts_with("0x")) word.remove_prefix(2);
+            words.push_back(text::parse_int<std::uint32_t>(word, 16).value_or(0));
+        }
+        size = *count * 4;
+        name = "program_data";
+        return true;
+    }
+
+    // the declaration that takes a #define's place; empty: the line is no place in the block
+    std::string declared(std::string_view line) {
+        constexpr std::size_t kDefine = 8;   // ("#define ")
+        const std::size_t space = line.find(' ', kDefine), in = line.find(std::string(kInBlock) + name + std::string(kPlus));
+        if (name.empty() || space == std::string_view::npos || in == std::string_view::npos) return {};
+        const std::size_t digits = in + kInBlock.size() + name.size() + kPlus.size();
+        const auto offset = text::parse_int<std::size_t>(line.substr(digits, line.find(')', digits) - digits), 16);
+        if (!offset || *offset >= size) return {};
+        const std::string word(line.substr(kDefine, space - kDefine));
+        constexpr std::string_view kObject = "(*(", kPointer = " *)";
+        const std::size_t type = space + 1 + kObject.size();
+        std::string declaration;
+        if (in == space + 1) declaration = "unsigned char " + word + "[]";
+        else if (line.substr(space + 1).starts_with(kObject) && line.substr(0, in).ends_with(kPointer)) declaration = std::string(line.substr(type, in - kPointer.size() - type)) + " " + word;
+        else return {};
+        at[*offset].push_back(word);
+        return "extern \"C\" " + declaration + ";";
+    }
+
+    std::string assembly(const std::string& file) const {
+        std::string out = "; " + file + " -- the program's data, with the values it starts with and the names of the places in it.\n        .386\n        .model flat\n\n";
+        for (const auto& [offset, names] : at)
+            for (const std::string& n : names) out += "        PUBLIC  _" + n + "\n";
+        out += "        PUBLIC  _" + name + "\n\n        .data\n_" + name + " LABEL DWORD\n";
+        constexpr std::size_t kOnALine = 8;
+        std::size_t here = 0;
+        const auto until = [&](std::size_t end) {
+            while (here < end) {
+                if (here / 4 >= words.size()) {   // (the image gives no more: zeros)
+                    out += std::format("        DB      {} DUP (0)\n", end - here);
+                    here = end;
+                } else if (here % 4 == 0 && end - here >= 4) {
+                    std::string list;
+                    for (std::size_t k = 0; k < kOnALine && here + 4 <= end && here / 4 < words.size(); ++k, here += 4) list += std::format("{}0{:x}h", k != 0 ? "," : "", words[here / 4]);
+                    out += "        DD      " + list + "\n";
+                } else {
+                    out += std::format("        DB      0{:x}h\n", words[here / 4] >> (8 * (here % 4)) & 0xFF);
+                    ++here;
+                }
+            }
+        };
+        for (const auto& [offset, names] : at) {
+            until(offset);
+            for (const std::string& n : names) out += "_" + n + " LABEL BYTE\n";
+        }
+        until(size);
+        return out + "        END\n";
+    }
+};
+
 }  // namespace
 
-std::vector<std::pair<std::string, std::string>> by_class(std::string_view text, const Layout& layout, const std::string& stem) {
+std::vector<std::pair<std::string, std::string>> by_class(std::string_view text, const Layout& layout, const std::string& stem, std::optional<bool> data_in_assembly) {
     if (layout.classes.empty()) return {};
+    const bool name_data = data_in_assembly.value_or(env::flag("CB_CPP_BEFORE_1998"));
+    NamedBlock block;
     std::vector<std::string_view> lines;
     for (std::size_t from = 0; from <= text.size();) {
         const std::size_t nl = text.find('\n', from);
@@ -90,6 +169,14 @@ std::vector<std::pair<std::string, std::string>> by_class(std::string_view text,
             continue;
         }
         if (layout.globals_first != 0 && n >= layout.globals_first && n <= layout.globals_last) {
+            if (name_data && block.defined(at(n))) {
+                header += declared_and_defined(at(n)).first + "\n";
+                continue;
+            }
+            if (const std::string own = at(n).starts_with("#define ") ? block.declared(at(n)) : std::string(); !own.empty()) {
+                header += own + "\n";
+                continue;
+            }
             if (at(n).starts_with("#define ")) {   // (a global that is a place in the program's data block: its name, in the header alone)
                 (header += at(n)) += '\n';
                 continue;
@@ -131,6 +218,7 @@ std::vector<std::pair<std::string, std::string>> by_class(std::string_view text,
     for (auto& f : files) out.push_back(std::move(f));
     for (const std::string& file : order) out.emplace_back(file + ".cpp", std::move(sources[file]));
     if (layout.globals_first != 0) out.emplace_back(stem + "_data.cpp", std::move(data));
+    if (!block.name.empty()) out.emplace_back(stem + "_data.asm", block.assembly(stem + "_data.asm"));
     return out;
 }
 

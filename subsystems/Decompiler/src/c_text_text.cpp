@@ -549,6 +549,14 @@ std::string without_stubs(std::string_view text, const std::map<std::string, std
     });
 }
 
+bool named_in(std::string_view name, std::span<const std::string* const> texts) {
+    const auto of_a_word = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+    for (const std::string* text : texts)
+        for (std::size_t at = text->find(name); at != std::string::npos; at = text->find(name, at + 1))
+            if ((at == 0 || !of_a_word((*text)[at - 1])) && (at + name.size() >= text->size() || !of_a_word((*text)[at + name.size()]))) return true;
+    return false;
+}
+
 bool handed_on(std::string_view name, std::span<const std::string* const> texts) {
     bool found = false;
     for (const std::string* text : texts) {
@@ -591,10 +599,16 @@ bool called_with(std::string_view name, std::size_t count, std::span<const std::
     return all;
 }
 
+std::string defined_port(std::string_view text) {
+    static const Regex head(R"(^(?:\s|/\*[^*]*\*/|//[^\n]*\n)*[\w \t*]*\b(_(?:inp|outp)[wd]?)\s*\([^;{]*[{;])");
+    const auto m = head.search(text);
+    return m ? std::string(m->group(1)) : std::string();
+}
+
 std::string helpers_used(std::span<const std::string* const> texts) {
     static constexpr std::string_view kPorts[] = {"_inp", "_inpw", "_inpd", "_outp", "_outpw", "_outpd"};
     static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"}, kTables[] = {"sgdt", "sidt", "lgdt", "lidt"};
-    std::set<std::string, std::less<>> ports, copies, interrupts, tables;
+    std::set<std::string, std::less<>> ports, own_ports, copies, interrupts, tables;
     std::set<std::string, std::less<>> leaves;   // (the names the decompiler has for CPUID with one number or another)
     bool three = false, locked = false, bits = false, clock = false, reads_msr = false, writes_msr = false;
     for (const std::string* text : texts)
@@ -615,20 +629,28 @@ std::string helpers_used(std::span<const std::string* const> texts) {
             return std::string(word);
         });
     std::string out;
-    if (!ports.empty())
-        out += "#ifdef __WATCOMC__\n"
-               "uint1 _inp(uint2 port);\n#pragma aux _inp = 0xEC parm [dx] value [al];\n"
-               "uint2 _inpw(uint2 port);\n#pragma aux _inpw = 0x66 0xED parm [dx] value [ax];\n"
-               "uint4 _inpd(uint2 port);\n#pragma aux _inpd = 0xED parm [dx] value [eax];\n"
-               "void _outp(uint2 port, uint1 value);\n#pragma aux _outp = 0xEE parm [dx] [al];\n"
-               "void _outpw(uint2 port, uint2 value);\n#pragma aux _outpw = 0x66 0xEF parm [dx] [ax];\n"
-               "void _outpd(uint2 port, uint4 value);\n#pragma aux _outpd = 0xEF parm [dx] [eax];\n"
-               "#else\n"
-               "int __cdecl _inp(unsigned short port); unsigned short __cdecl _inpw(unsigned short port); unsigned long __cdecl _inpd(unsigned short port);\n"
-               "int __cdecl _outp(unsigned short port, int value); unsigned short __cdecl _outpw(unsigned short port, unsigned short value);\n"
-               "unsigned long __cdecl _outpd(unsigned short port, unsigned long value);\n"
-               "#pragma intrinsic(_inp, _inpw, _inpd, _outp, _outpw, _outpd)\n"
-               "#endif\n";
+    // (not one the module itself is: MSVCRT40's own _outp, declared twice, and no header that compiles)
+    for (const std::string* text : texts)
+        if (const std::string own = defined_port(*text); !own.empty()) own_ports.insert(own);
+    if (std::ranges::any_of(ports, [&](const std::string& p) { return !own_ports.contains(p); })) {
+        struct Port { std::string_view name, ours, microsofts; };
+        static constexpr Port kDeclared[] = {
+            {"_inp", "uint1 _inp(uint2 port);\n#pragma aux _inp = 0xEC parm [dx] value [al];\n", "int __cdecl _inp(unsigned short port);\n"},
+            {"_inpw", "uint2 _inpw(uint2 port);\n#pragma aux _inpw = 0x66 0xED parm [dx] value [ax];\n", "unsigned short __cdecl _inpw(unsigned short port);\n"},
+            {"_inpd", "uint4 _inpd(uint2 port);\n#pragma aux _inpd = 0xED parm [dx] value [eax];\n", "unsigned long __cdecl _inpd(unsigned short port);\n"},
+            {"_outp", "void _outp(uint2 port, uint1 value);\n#pragma aux _outp = 0xEE parm [dx] [al];\n", "int __cdecl _outp(unsigned short port, int value);\n"},
+            {"_outpw", "void _outpw(uint2 port, uint2 value);\n#pragma aux _outpw = 0x66 0xEF parm [dx] [ax];\n",
+             "unsigned short __cdecl _outpw(unsigned short port, unsigned short value);\n"},
+            {"_outpd", "void _outpd(uint2 port, uint4 value);\n#pragma aux _outpd = 0xEF parm [dx] [eax];\n", "unsigned long __cdecl _outpd(unsigned short port, unsigned long value);\n"}};
+        std::string ours, microsofts, names;
+        for (const Port& p : kDeclared) {
+            if (own_ports.contains(p.name)) continue;
+            ours += p.ours;
+            microsofts += p.microsofts;
+            names += (names.empty() ? "" : ", ") + std::string(p.name);
+        }
+        out += "#ifdef __WATCOMC__\n" + ours + "#else\n" + microsofts + "#pragma intrinsic(" + names + ")\n#endif\n";
+    }
     if (!interrupts.empty()) out += "#define swi(n) swi_##n\n";
     if (three) out += "static void codebreaker_set3(void *to, uint4 v) { uint1 *t = (uint1 *)to; t[0] = (uint1)v; t[1] = (uint1)(v >> 8); t[2] = (uint1)(v >> 16); }\n";
     if (bits) out += "static int4 codebreaker_popcount(uint4 v) { int4 n = 0; for (; v != 0; v &= v - 1) ++n; return n; }\n#define POPCOUNT(v) codebreaker_popcount(v)\n";

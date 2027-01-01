@@ -49,6 +49,7 @@
 #include "formats/dell_bios.hpp"
 #include "formats/detect.hpp"
 #include "formats/pe.hpp"
+#include "formats/rust_places.hpp"
 #include "symbols/cpp_classes.hpp"
 #include "formats/upx.hpp"
 #include "source/dos_writer.hpp"
@@ -211,7 +212,8 @@ void cv_decompile(Reporter& r, const config::Config& config, const stdfs::path& 
     if (c.files.empty()) fs::write_text(work / (cv_lower(fs::to_text(input.stem())) + ".c"), c.text);
     for (const auto& [name, text] : c.files) fs::write_text(work / name, text);   // (a program as the source files it was made of)
     std::string words = std::format("{} of {} functions", c.decompiled, std::max(c.found, c.decompiled));
-    if (c.written > 0) words += std::format(" ({} written as C++, {} of them kept as C, {} raw)", c.written, c.kept_as_c, c.kept_raw);   // (a C++ program: what became of each function)
+    if (!c.files.empty() && c.files.front().first.ends_with(".rs")) words += std::format(" ({} written as Rust)", c.written);
+    else if (c.written > 0) words += std::format(" ({} written as C++, {} of them kept as C, {} raw)", c.written, c.kept_as_c, c.kept_raw);   // (a C++ program: what became of each function)
     r.count(c.decompiled, std::max(c.found, c.decompiled), words);
 }
 
@@ -584,8 +586,9 @@ std::string cv_language_note(const stdfs::path& input) {
         const formats::language::Verdict verdict = formats::language::detect(input);
         if (verdict.primary() == nullptr) return {};
         const bool classes = cv_has_native_classes(input);
+        const bool rust = verdict.primary()->language == "rust" && cv_is_pe64(input) && !formats::rust_places::find(formats::pe::Image::open(input)).empty();
         std::string note = formats::language::back_end(verdict, formats::language::Table::standard(),
-                                                       [&](std::string_view id) { return id == "c" || (id == "cpp17" && classes); }).note;
+                                                       [&](std::string_view id) { return id == "c" || (id == "cpp17" && classes) || (id == "rust" && rust); }).note;
         const std::string unwired = "back end for native programs is not wired yet, so it comes back as C.";
         if (note.find(unwired) != std::string::npos && verdict.primary()->language == "cpp")
             note = note.substr(0, note.find(": the ")) + ": it has no class of its own (no run-time type information to read one from), so it comes back as C.";

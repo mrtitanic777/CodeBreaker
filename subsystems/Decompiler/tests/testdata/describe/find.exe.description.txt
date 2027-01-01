@@ -62,6 +62,7 @@ F	11d4f	sub_01D4F	0	__cdecl16near
 F	11dfe	sub_01DFE	0	__cdecl16near
 F	11e18	sub_01E18	0	__cdecl16near
 F	11e2d	sub_01E2D	0	__cdecl16near
+O	11898	11881	-1	__cdecl16far
 regat	10132	CS	1000
 regat	102ad	CS	1000
 regat	102df	CS	1000

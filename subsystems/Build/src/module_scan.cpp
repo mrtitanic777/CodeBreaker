@@ -558,7 +558,8 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
                     const desc::Insn& p = ins[pi];
                     // (set for a call, or on a way that jumps elsewhere before the return: no result -- NETDI's 35:0446 `mov dx, 8 / call / xor ax, ax /
                     // leave / ret`, SETUPX's 36:06A4 `mov dx, es:[bx+0Ah] / jmp back / mov sp, bp`)
-                    if (p.mn == "call" || p.mn == "lcall" || p.mn == "jmp") dx = false;
+                    // (or asked with AX whether the far pointer is null, `or dx, ax / jne`: no result either, as result_bytes reads it)
+                    if (p.mn == "call" || p.mn == "lcall" || p.mn == "jmp" || (p.mn == "or" && p.op_str == "dx, ax")) dx = false;
                     if (((p.mn == "mov" || p.mn == "xor" || p.mn == "sub" || p.mn == "les" || p.mn == "lds") && p.op_str.starts_with("dx,")) || p.mn == "cwd")
                         dx = true;
                 }
