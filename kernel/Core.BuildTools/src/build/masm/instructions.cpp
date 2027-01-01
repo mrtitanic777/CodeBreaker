@@ -373,9 +373,11 @@ void check_string_operands(std::string_view name, std::uint32_t own_size, const 
     }
 }
 
+constexpr std::string_view kSumsOfTwo[] = {"fadd", "fmul", "fsub", "fsubr", "fdiv", "fdivr"};
+
 // The coprocessor's sums name both registers or none, and what compares, loads or exchanges names one.
 void check_coprocessor_operands(std::string_view name, const std::vector<Value>& values, bool is_for_builds) {
-    constexpr std::string_view kSumsOfTwo[] = {"fadd", "fmul", "fsub", "fsubr", "fdiv", "fdivr"}, kPops[] = {"faddp", "fmulp", "fsubp", "fsubrp", "fdivp", "fdivrp"},
+    constexpr std::string_view kPops[] = {"faddp", "fmulp", "fsubp", "fsubrp", "fdivp", "fdivrp"},
                                kOfOne[] = {"fcom", "fcomp", "fucom", "fucomp", "fxch", "fld"};
     const bool pops = is_among(kPops, name), has_register = !values.empty() && values[0].kind == Kind::Register;
     if ((values.size() == 1 && has_register && (pops || is_among(kSumsOfTwo, name))) || (values.empty() && pops && !is_for_builds) || (values.size() == 2 && has_register && is_among(kOfOne, name)))
@@ -608,7 +610,9 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
                     const bool is_shift = name == "shl" || name == "shr" || name == "sar" || name == "rol" || name == "ror" || name == "rcl" || name == "rcr" || name == "in" || name == "out";
                     if (!is_shift && (v.number >= most || v.number < -most)) throw Fault{2071, ""};
                 }
-                bool is_long = (v.is_late || v.is_difference) && !settings_.is_for_builds;
+                // (nor is CMP AX, WORD PTR 2 written with a byte)
+                const bool is_said = v.has_own_type && (name == "imul" || is_among(kSums, std::string_view(name)));
+                bool is_long = (v.is_late || v.is_difference || is_said) && !settings_.is_for_builds;
                 if (name == "push" && pushed == 0) {
                     // PUSH WORD PTR 5 and PUSH DWORD PTR 5 hold the whole number, not a byte of it.
                     const std::uint32_t said = v.has_own_type && v.type != nullptr ? v.type->size : 0;
@@ -715,9 +719,11 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
             op.eaflags |= EAF_WORDOFFS;
             if (!is_wide_place) op.offset = static_cast<std::int16_t>(op.offset);
         } else if (!v.has_registers()) {
-            const bool is_wide_place = wide ? true : v.number > 0xFFFF;
-            if (is_wide_place != wide) ins.prefixes[PPS_ASIZE] = P_A32;
-            if (!wide && !is_wide_place) op.offset = static_cast<std::int16_t>(op.offset);
+            // (the builds' own way: as the segment is, and wide where the number needs it)
+            const bool is_wide_place = settings_.is_for_builds ? wide || v.number > 0xFFFF : is_number_wide_in(v.frame_register != 0 ? v.frame_register : R_DS);
+            if (is_wide_place != wide) ins.prefixes[PPS_ASIZE] = is_wide_place ? P_A32 : P_A16;
+            op.disp_size = is_wide_place ? 32 : 16;
+            if (!is_wide_place) op.offset = static_cast<std::int16_t>(op.offset);
         } else if (!is_wide_register(v.base != 0 ? v.base : v.index)) {
             op.offset = static_cast<std::int16_t>(op.offset);
         }
@@ -747,6 +753,11 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
         std::uint8_t& both = made.bytes.back();
         code ^= 2;
         both = static_cast<std::uint8_t>((both & 0xC0) | (both & 7) << 3 | (both >> 3 & 7));
+    }
+    // ST with itself has two forms: MASM's is the one that leaves its result in ST.
+    if (!settings_.is_for_builds && is_among(kSumsOfTwo, std::string_view(name)) && made.bytes.size() >= 2 && made.bytes.at(made.bytes.size() - 2) == 0xDC && (made.bytes.back() & 0xC7) == 0xC0) {
+        made.bytes.at(made.bytes.size() - 2) = 0xD8;
+        if (name[1] == 's' || name[1] == 'd') made.bytes.back() ^= 8;       // (the two subtractions, and the two divisions, are the other way round there)
     }
     Segment& s = here();
     const bool is_coprocessor = !made.bytes.empty() && name[0] == 'f' && (!name.starts_with("fn") || (name == "fnop" && !settings_.is_for_builds));

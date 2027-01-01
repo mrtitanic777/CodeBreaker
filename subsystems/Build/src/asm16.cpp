@@ -278,17 +278,19 @@ std::string replace_hex_word(std::string_view ops, std::uint32_t disp, std::stri
     return out;
 }
 
-// `[0x1234]` with no segment before it is `ds:[0x1234]`.
+// `[0x1234]` with no segment before it is `ds:[0x1234]`, and so is `[8]`, as the decoder writes the first ten places: to MASM both are numbers, not places.
 std::string default_ds(std::string_view ops) {
     std::string out;
     std::size_t i = 0;
     while (i < ops.size()) {
         if (ops[i] == '[') {
             const bool segment_before = i >= 2 && ops[i - 1] == ':' && ops[i - 2] >= 'a' && ops[i - 2] <= 'z';
-            std::size_t k = i + 3;
-            if (!segment_before && ops.compare(i + 1, 2, "0x") == 0) {
-                while (k < ops.size() && ((ops[k] >= '0' && ops[k] <= '9') || (ops[k] >= 'a' && ops[k] <= 'f'))) ++k;
-                if (k > i + 3 && k < ops.size() && ops[k] == ']') {
+            const bool is_hexadecimal = ops.compare(i + 1, 2, "0x") == 0;
+            const std::size_t digits = is_hexadecimal ? i + 3 : i + 1;
+            std::size_t k = digits;
+            if (!segment_before) {
+                while (k < ops.size() && ((ops[k] >= '0' && ops[k] <= '9') || (is_hexadecimal && ops[k] >= 'a' && ops[k] <= 'f'))) ++k;
+                if (k > digits && k < ops.size() && ops[k] == ']') {
                     out += "ds:";
                     out.append(ops.substr(i, k + 1 - i));
                     i = k + 1;
@@ -378,6 +380,11 @@ template <class Set>
 bool any_in(const Set& set, std::uint32_t from, std::uint32_t to) {
     auto it = set.lower_bound(from);
     return it != set.end() && *it < to;
+}
+
+// `push -1` of a double word: our assembler reads any negative number as one of 32 bits, as Open Watcom's does, and Microsoft's reads a word.
+bool pushes_a_negative_double_word(const Bytes& code) {
+    return (code.size() == 3 && code[0] == 0x66 && code[1] == 0x6A && code[2] >= 0x80) || (code.size() == 6 && code[0] == 0x66 && code[1] == 0x68 && code[5] >= 0x80);
 }
 
 }  // namespace
@@ -1197,6 +1204,7 @@ std::map<std::uint32_t, assembly::Candidate> Function::candidates() const {
     std::map<std::uint32_t, assembly::Candidate> out;
     if (bits_ != 16) return out;   // (see write)
     for (const auto& [at, i] : ins_) {
+        if (pushes_a_negative_double_word(i.bytes)) continue;   // (it stays its bytes, which are the same to both)
         if (!i.target && !cs_labels_.contains(at)) {   // (a CS label is checked in the whole)
             out[at] = assembly::Candidate{mnemonic(at), i.bytes, Bytes(i.bytes.size(), 0)};
         }

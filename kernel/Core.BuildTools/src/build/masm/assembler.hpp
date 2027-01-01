@@ -205,6 +205,8 @@ private:
     bool takes_distance(Cursor& c, Distance& to) const;
     Distance usual_distance() const;
     bool is_wide() const;                               // the segment worked on, or the processor when there is none
+    bool is_usually_wide() const;                       // a segment that does not say its width
+    bool is_number_wide_in(int reg) const;              // the address of a place that is a number alone, behind this segment register
 
     // ---- Data (data.cpp)
     struct Item {                           // one value, or a repetition of several
@@ -398,6 +400,7 @@ private:
     bool is_emulated_ = false;                          // OPTION EMULATOR
     bool offsets_of_segment_ = false, are_offsets_flat_ = false, are_procedures_private_ = false;
     std::optional<bool> usual_width_;                   // OPTION SEGMENT
+    bool is_processor_wide_ = false;                    // the processor named outside of every segment has 32 bits: what segments go by
     std::set<std::string> no_keywords_;
     Settings::Case letters_ = Settings::Case::KeepOutside;
     int if_depth_ = 0;

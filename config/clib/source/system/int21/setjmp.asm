@@ -3,10 +3,10 @@
 ; What is kept: bp, di, si, sp behind the return, ip, cs, ds. FAR_CODE and FAR_DATA are defined for memory models that have them.
 
 ifdef FAR_CODE
-        THERE   equ     far
+        THERE   equ     <far>
         ARGS    equ     6
 else
-        THERE   equ     near
+        THERE   equ     <near>
         ARGS    equ     4
 endif
 ifdef FAR_DATA

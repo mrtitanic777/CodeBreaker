@@ -98,6 +98,7 @@ void Assembler::one_pass(const std::vector<std::string>& lines) {
     is_emulated_ = settings_.is_emulated;
     is_dosseg_ = has_no_prologue_ = has_no_epilogue_ = offsets_of_segment_ = are_offsets_flat_ = are_procedures_private_ = false;
     usual_width_.reset();
+    is_processor_wide_ = false;
     no_keywords_.clear();
     change_letters(settings_.letters);
     earlier_types_ = std::exchange(types_, {});
@@ -308,6 +309,25 @@ Segment& Assembler::here() {
 
 bool Assembler::is_wide() const { return segment_ != nullptr ? segment_->is_32 : usual_width_.value_or(cpu_ >= 3 && (model_ == Model::None || model_ == Model::Flat)); }
 
+bool Assembler::is_usually_wide() const {
+    if (model_ == Model::Flat) return true;
+    return usual_width_.value_or(model_ == Model::None ? (settings_.is_for_builds ? cpu_ >= 3 : is_processor_wide_) : is_wide_model_);
+}
+
+// MASM looks at what the register is assumed to hold: DS:[5] has an address of 32 bits in a segment of 16, where nothing is said of DS and .386 stands in front.
+bool Assembler::is_number_wide_in(int reg) const {
+    if (reg == x86asm::R_CS) return is_wide();      // (the segment worked on, whatever is said)
+    const Assumed& a = assumed_[static_cast<std::size_t>(assumed_place(reg))];
+    switch (a.kind) {
+    case Assumed::Kind::Flat: return true;
+    case Assumed::Kind::Segment: return a.segment == nullptr ? is_wide() : a.segment->is_32;
+    case Assumed::Kind::Group: return a.group == nullptr || a.group->segments.empty() ? is_wide() : a.group->segments.front()->is_32;
+    case Assumed::Kind::External:
+    case Assumed::Kind::Nothing: break;
+    }
+    return is_usually_wide();
+}
+
 Distance Assembler::usual_distance() const {
     const bool is_far_code = model_ == Model::Medium || model_ == Model::Large || model_ == Model::Huge;
     return is_wide() ? (is_far_code ? Distance::Far32 : Distance::Near32) : is_far_code ? Distance::Far16 : Distance::Near16;
@@ -374,8 +394,7 @@ void Assembler::segment_statement(const std::string& name, Cursor& c) {
         s.combine = Segment::Combine::Private;
         s.class_name.clear();
         s.is_absolute = s.is_flat = false;
-        s.is_32 = usual_width_.value_or(cpu_ >= 3 && model_ == Model::None);
-        if (model_ == Model::Flat) s.is_32 = true;
+        s.is_32 = model_ == Model::None || model_ == Model::Flat ? is_usually_wide() : usual_width_.value_or(false);
     }
     while (!c.is_end()) {
         const Word w = c.take();
@@ -516,6 +535,7 @@ void Assembler::processor(std::string_view name) {
     is_privileged_ = digits.ends_with('p') || digits.ends_with('c');
     if (is_privileged_) digits.remove_suffix(1);
     cpu_ = digits == "8086" ? 0 : digits[0] - '0';
+    if (segment_ == nullptr) is_processor_wide_ = cpu_ >= 3;
     encoder_->set_processor(cpu_, is_privileged_ || cpu_ == 0);
     encoder_->set_waits(cpu_ < 2);
 }

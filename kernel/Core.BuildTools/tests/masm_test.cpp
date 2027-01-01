@@ -760,6 +760,49 @@ CB_TEST("build_tools.the_assembler_tells_the_size_of_a_procedure_as_its_distance
     CB_CHECK_EQ(said_to(folder, "x: nop\nz db 1\nextern q:near, r:byte\n dw opattr x, opattr z, opattr q, opattr r\n"), "900125002A00A500AA00");
 });
 
+// The code of one line in a source, as ML makes it, or as our builds ask for it.
+std::string code_of_line(const Folder& folder, const std::string& before, const std::string& line, bool is_for_builds = false) {
+    const std::string source = before + "\n " + line + "\nT ends\nend\n";
+    if (is_for_builds) return code_of(assembled(folder, source).object);
+    fs::write_text(folder.at / "t.asm", source);
+    if (tools::assemble({"/nologo", "/c", "t.asm"}, folder.at).exit_code != 0) return "refused";
+    const Bytes bytes = fs::read_file(folder.at / "t.obj");
+    return code_of(std::string(bytes.begin(), bytes.end()));
+}
+
+// A place that is a number alone: ML takes the width of the segment its register is assumed to hold, or that of a segment that says none. With .386 in front of
+// the first segment that is 32 bits, in a segment of 16 as well. Our builds' way takes the segment's own. (Bytes of ML 6.13.)
+CB_TEST("build_tools.the_assembler_addresses_a_number_as_wide_as_ml_does", [] {
+    const Folder folder("numbers");
+    const auto code = [&](const std::string& before, const std::string& line) { return code_of_line(folder, before, line); };
+    const std::string wide = ".386\nT segment use16 'CODE'\nassume cs:T, ds:nothing";
+    CB_CHECK_EQ(code(wide, "mov ax, ds:[5]"), "67A105000000");
+    CB_CHECK_EQ(code(wide, "push word ptr es:[40h]"), "6726FF3540000000");
+    CB_CHECK_EQ(code(wide, "mov ax, cs:[5]"), "2EA10500");
+    CB_CHECK_EQ(code(wide, "mov ax, ds:[5][bx]"), "8B4705");
+    CB_CHECK_EQ(code_of_line(folder, wide, "mov ax, ds:[5]", true), "A10500");
+    CB_CHECK_EQ(code("T segment 'CODE'\nassume cs:T\n.386", "mov ax, ds:[5]"), "A10500");
+    CB_CHECK_EQ(code("T segment use16 'CODE'\n.386\nT ends\nT segment", "mov ax, ds:[12345h]"), "A14523");
+    CB_CHECK_EQ(code(".386\noption segment:use16\nT segment 'CODE'", "mov ax, ds:[5]"), "A10500");
+    CB_CHECK_EQ(code(".386\noption segment:use16\nT segment use32 'CODE'", "mov ax, ds:[5]"), "6766A10500");
+});
+
+// CMP AX, WORD PTR 2 has the whole word, and ST with itself the form with its result in ST. (Bytes of ML 6.13.)
+CB_TEST("build_tools.the_assembler_chooses_between_two_forms_as_ml_does", [] {
+    const Folder folder("forms");
+    const auto code = [&](const std::string& line) { return code_of_line(folder, ".286\nT segment 'CODE'", line); };
+    CB_CHECK_EQ(code("cmp ax, word ptr 2"), "3D0200");
+    CB_CHECK_EQ(code("cmp ax, 2"), "83F802");
+    CB_CHECK_EQ(code("sub cx, word ptr [0]"), "81E90000");
+    CB_CHECK_EQ(code("imul ax, bx, word ptr 2"), "69C30200");
+    CB_CHECK_EQ(code("cmp byte ptr [bx], byte ptr 1"), "803F01");
+    CB_CHECK_EQ(code("fmul st(0), st(0)"), "D8C8");
+    CB_CHECK_EQ(code("fsub st, st"), "D8E0");
+    CB_CHECK_EQ(code("fdivr st(0), st"), "D8F8");
+    CB_CHECK_EQ(code("fmul st(1), st"), "DCC9");
+    CB_CHECK_EQ(code_of_line(folder, ".286\nT segment 'CODE'", "fmul st(0), st(0)", true), "DCC8");
+});
+
 // A driver's source is assembled with names that are the same whatever their case, and labels that everyone sees; other builds keep both apart.
 CB_TEST("build_tools.the_assembler_has_a_way_for_drivers", [] {
     const Folder folder("drivers");

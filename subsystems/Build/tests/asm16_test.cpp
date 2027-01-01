@@ -670,6 +670,43 @@ CB_TEST("build.asm16.a_near_call_behind_a_prefix_is_by_name", [] {
     CB_CHECK(has(f.text().value_or(""), "call near ptr _g"));
 });
 
+// The first ten places of a segment are said as places too: MASM reads `word ptr [8]` as the number 8 (GDI's functions of local heaps).
+CB_TEST("build.asm16.a_place_of_one_digit_has_its_segment", [] {
+    const Bytes code{0xA1, 0x08, 0x00, 0xC7, 0x06, 0x00, 0x00, 0x00, 0x03, 0x8B, 0x47, 0x08, 0xC3};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 13;
+    r.publics = {{0, "_f"}};
+    r.whole = true;
+    asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    const std::string text = f.write(std::nullopt);
+    CB_CHECK(has(text, "word ptr ds:[8]"));
+    CB_CHECK(has(text, "word ptr ds:[0]"));
+    CB_CHECK(has(text, "word ptr [bx + 8]"));
+});
+
+// `push -1` is two bytes on the stack to MASM and four to Open Watcom's assembler: where the original pushes four, nobody is asked about that text.
+CB_TEST("build.asm16.a_negative_double_word_pushed_stays_its_bytes", [] {
+    const Bytes code{0x66, 0x6A, 0xFF, 0x6A, 0xFF, 0x66, 0x6A, 0x05, 0xC3};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 9;
+    r.publics = {{0, "_f"}};
+    r.whole = true;
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    const auto candidates = f.candidates();
+    CB_CHECK(!candidates.contains(0));
+    CB_CHECK(candidates.contains(3));
+    CB_CHECK(candidates.contains(5));
+});
+
 // A pointer to a place no function begins at (SYSDETMG's tables of far pointers to the texts beside them): every such place is told, and with a label there
 // it is written by that name; the place is not read as code.
 CB_TEST("build.asm16.a_pointer_to_a_text_beside_the_code_is_told_and_then_named", [] {
