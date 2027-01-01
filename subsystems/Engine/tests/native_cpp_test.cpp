@@ -306,6 +306,7 @@ CB_TEST("engine.native_cpp.what_unoptimised_functions_give_back_is_as_it_was", [
     const Measured m = measure(kit, "results_vc4_Od", "x86", &text);
     CB_CHECK(text.find("unsigned short result = 7;") != std::string::npos);   // halved
     CB_CHECK(text.find("return result;") != std::string::npos);
+    CB_CHECK(text.find(" && ") != std::string::npos && text.find(" ? ") != std::string::npos);   // inside: one way out for both values
     CB_CHECK(text.find("CONCAT") == std::string::npos);
     CB_CHECK(m.compiled);
     CB_CHECK(m.same);

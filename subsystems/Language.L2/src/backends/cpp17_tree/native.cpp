@@ -2658,6 +2658,8 @@ void Writer::write_support_before_1998() {
     line("inline unsigned int cb_num(const volatile void *value) { return (unsigned int)value; }");
     for (const char* type : {"char", "signed char", "unsigned char", "short", "unsigned short", "int", "unsigned int", "long", "unsigned long", "__int64", "unsigned __int64", "float", "double"})
         line(std::format("inline {0} cb_num({0} value) {{ return value; }}", type));
+    line("// an inline function of the source ended here (what it did stands before)");
+    line("inline void cb_inlined() {}");
     line("// an address given as a number or as a pointer, for the library's functions of memory");
     line("inline void *cb_ptr(const volatile void *pointer) { return (void *)pointer; }");
     for (const char* type : {"int", "unsigned int", "unsigned long", "unsigned __int64"}) line(std::format("inline void *cb_ptr({} number) {{ return (void *)(unsigned int)number; }}", type));

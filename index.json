@@ -1160,10 +1160,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 15738,
-      "publicHeaderLines": 2405,
+      "lines": 15934,
+      "publicHeaderLines": 2437,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1315
+      "largestFileLines": 1439
     },
     {
       "binary": "Build.lib",
@@ -1273,10 +1273,10 @@
       "exports": [],
       "linked": true,
       "files": 136,
-      "lines": 52729,
+      "lines": 53216,
       "publicHeaderLines": 4299,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 6720
+      "largestFileLines": 7188
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1519,7 +1519,7 @@
       "exports": [],
       "linked": true,
       "files": 202,
-      "lines": 31906,
+      "lines": 31907,
       "publicHeaderLines": 3464,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1718,10 +1718,10 @@
       "exports": [],
       "linked": true,
       "files": 55,
-      "lines": 29351,
+      "lines": 29353,
       "publicHeaderLines": 3946,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
-      "largestFileLines": 2937
+      "largestFileLines": 2939
     },
     {
       "binary": "Language.Python.lib",
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1688175,
+    "lines": 1688861,
     "exports": 116
   }
 }

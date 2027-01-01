@@ -10,6 +10,7 @@ public:
     virtual int read(int scale);
     unsigned short low(int scale);
     unsigned char flag(int limit);
+    int inside(Meter *low, Meter *high);
 private:
     int value_;
 };
@@ -51,6 +52,21 @@ void noted(Meter *meter) {
     printf("seen %d\n", seen);
 }
 
+inline int stepped(int value) { return value * 3; }
+
+int Meter::inside(Meter *low, Meter *high) {
+    return read(1) > low->read(1) && read(2) < high->read(3);
+}
+
+int counted(Meter *meter) {
+    int total = meter->read(1);
+    int last = meter->read(total & 3);
+    noted(meter);
+    seen = stepped(seen);
+    noted(meter);
+    return last;
+}
+
 int main() {
     Meter meter(68123);
     printf("%d\n", meter.read(2));
@@ -61,5 +77,8 @@ int main() {
     if (!meter.flag(69000)) printf("not over\n");
     if (handed_on(&meter) > 65535) printf("never\n");
     noted(&meter);
+    Meter low(5), high(90000);
+    printf("%d %d %d\n", meter.inside(&low, &high), low.inside(&meter, &high), high.inside(&low, &meter));
+    printf("%d\n", counted(&meter));
     return 0;
 }

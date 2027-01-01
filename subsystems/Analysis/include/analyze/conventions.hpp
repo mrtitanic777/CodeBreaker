@@ -31,7 +31,9 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "analyze/call_graph.hpp"
@@ -98,8 +100,38 @@ struct Returned {
     std::optional<std::int64_t> first;   // the constant it was given before that
 };
 std::vector<Returned> returned_variables(const Function& fn);
+// Where the code of an inline function ended, in a 32-bit function built without optimisation: Visual C++ leaves a jump to the next instruction there, whatever
+// the function did (`{}` is that jump alone, `{ return x; }` has it before x is worked out). `from`: the jumps elsewhere in the function that come there.
+struct InlinedEnd {
+    Va at = 0;
+    std::vector<Va> from;
+    bool last = false;   // nothing but the function's own way out comes after it
+};
+std::vector<InlinedEnd> inlined_ends(const Function& fn);
 // The bytes of arguments a 32-bit function removes at each of its returns (`ret 8`); 0: none, or not the same at each.
 std::int64_t removed_on_return(const Function& fn);
+// What a 32-bit function built without optimisation calls (a function's address, or an import's slot) and puts in a variable each time: `v = g(); f(v);`, not `f(g())`.
+std::set<Va> kept_after_calls(const Function& fn);
+// Where a 32-bit function built without optimisation puts values in its frame: `mov [ebp - 8], eax` is place -8. What is worked out from `since` on goes there.
+struct FrameStore {
+    Va since = 0;
+    Va at = 0;
+    std::int64_t place = 0;
+    bool object = false;   // the object of a method, put away as the function begins
+};
+std::vector<FrameStore> frame_stores(const Function& fn);
+// The calls whose value a 32-bit function built without optimisation holds in EBX, from the call to the instruction that puts it there: it does so only for the first of
+// two calls in one expression, `f() != g()`. (Which of the two is first is the compiler's choice, whatever side each is on.)
+std::vector<std::pair<Va, Va>> held_results(const Function& fn);
+// `return c ? a : b;` (or `return x && y;`) at the end of a 32-bit function built without optimisation, which both put in EAX before one jump to the way out; each of
+// `if (c) return a; return b;` has its own. `first`: the constant that comes first in the code.
+struct ReturnedChoice {
+    std::optional<std::int64_t> first;
+};
+std::optional<ReturnedChoice> returned_choice(const Function& fn);
+// Which of the sixteen groups Visual C++ 4 puts a local variable in by its name. In code built without optimisation the groups follow one another down the frame;
+// in one group what was declared last is nearest to EBP. (`this` counts as declared first.)
+int frame_group(std::string_view name);
 // How many values a 32-bit function pushes between a call and the next one, by what is called (a function's address, or an import's slot), where nothing jumps
 // in between and it is the same after each call of it: none says `f(a, g())`, where a was pushed before g was called; one says `v = g(); f(a, v)`.
 std::map<Va, std::size_t> pushes_after_calls(const Function& fn);
