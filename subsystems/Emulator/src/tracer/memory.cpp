@@ -115,6 +115,18 @@ void hook_watch(uc_engine *, uc_mem_type, uint64_t address, int size, int64_t, v
     static_cast<Run *>(user)->watched.insert(address << 8 | uint64_t(size > 1 ? size & 0xFF : 1));
 }
 
+// The stack log's: a store in the stack, and the stack's registers before an instruction asked for.
+void hook_store(uc_engine *uc, uc_mem_type, uint64_t address, int size, int64_t value, void *user) {
+    native_trace::StackLog &log = *static_cast<Run *>(user)->stack_log;
+    log.add({native_trace::StackLog::Kind::Store, uint32_t(size > 0 ? size : 0), reg(uc, UC_X86_REG_EIP), address, uint64_t(value)});
+}
+
+void hook_registers(uc_engine *uc, uint64_t address, uint32_t, void *user) {
+    native_trace::StackLog &log = *static_cast<Run *>(user)->stack_log;
+    if (log.registers_at.count(address))
+        log.add({native_trace::StackLog::Kind::Registers, 0, address, reg(uc, UC_X86_REG_ESP), reg(uc, UC_X86_REG_EBP)});
+}
+
 // Code is read at `address`, the first of a block: end it among the zeros that follow, past the 17th instruction, where a crawl through them is
 // stopped. Two bytes, so that it ends whichever of them an instruction begins at.
 static void put_fence(Run *r, uint64_t address) {

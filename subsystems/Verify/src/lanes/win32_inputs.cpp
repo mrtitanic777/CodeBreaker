@@ -310,7 +310,7 @@ std::uint32_t Win32Lane::undefined_ret_bits(const RunOriginal& original, const V
     return 0;
 }
 
-Win32Lane::Vector Win32Lane::with_leftovers(const Vector& v) {
+Win32Lane::Vector Win32Lane::with_leftovers(const Vector& v, std::uint8_t byte) {
     constexpr std::uint32_t kBelow = 0x3000, kAbove = 0x800;   // how much of the stack, below the return address and past the arguments
     Vector other = v;
     std::array<std::uint32_t, 4> alt{};
@@ -318,8 +318,8 @@ Win32Lane::Vector Win32Lane::with_leftovers(const Vector& v) {
     other.sentinels = alt;
     if (!other.mem_init) other.mem_init.emplace();
     const std::uint32_t esp = emulate::emulator::kStackTop - 4 * static_cast<std::uint32_t>(v.args.size() + 1);
-    other.mem_init->push_back({esp - kBelow, Bytes(kBelow, 0xA5)});
-    other.mem_init->push_back({emulate::emulator::kStackTop, Bytes(kAbove, 0xA5)});
+    other.mem_init->push_back({esp - kBelow, Bytes(kBelow, byte)});
+    other.mem_init->push_back({emulate::emulator::kStackTop, Bytes(kAbove, byte)});
     return other;
 }
 

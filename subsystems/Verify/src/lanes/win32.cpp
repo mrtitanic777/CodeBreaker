@@ -380,6 +380,9 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         // was given a wrong count of arguments, the same for both builds, which nothing else shows (KERNEL32's BFF86EAE called a driver with one too few).
         bool lost = false;
         std::size_t left_out = 0;   // inputs on which the original follows what is left on the stack
+        constexpr std::size_t kLogged = 48;
+        std::vector<win32::Logged> alike;                  // the inputs on which both do the same, one for each way through the original
+        std::set<std::vector<std::int64_t>> ways;
         const bool gives_none = item.result == Result::Nothing || item.result == Result::Lost;
         const RunOriginal rebuilt = [&](const Vector& v) {
             // A rebuild may spend many more instructions than the original on the same work -- a C loop where the original filled memory with one
@@ -414,6 +417,11 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                 if (d != compare::Difference::None && (by_way || given_something) && follows_leftovers(original, v, a, b, d, again)) b.err = kLeftOut;
             }
             if (b.err == kLeftOut) ++left_out;
+            if (!a.err && !b.err && alike.size() < kLogged && compare::first_difference(a, b) == compare::Difference::None && ways.insert(a.reach).second) {
+                Vector roomy = given;
+                roomy.room = kRoom;
+                alike.push_back({shaped(v), std::move(roomy)});
+            }
             return b;
         };
 
@@ -455,6 +463,8 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                     return {store::Verdict::Divergent, "reads-what-nothing-gave", limits, std::format("with other values on the stack: {}", compare::reason(d)), false};
             }
         }
+        if (outcome.verdict != store::Verdict::Divergent)
+            if (const std::string other = win32::records(context, item, alike); !other.empty()) return {store::Verdict::Divergent, "record-differs", limits, other, false};
         if (outcome.verdict != store::Verdict::Divergent)
             if (const auto handled = win32::handlers(context, item)) {
                 if (!handled->difference.empty()) return {store::Verdict::Divergent, "exception-handler", limits, handled->difference, false};
