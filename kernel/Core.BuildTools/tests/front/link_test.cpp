@@ -609,6 +609,8 @@ CB_TEST("front_link.sections_are_in_the_order_of_LINK", [] {
     f.run({"/Zl", "c.c", "/link", "/entry:start", "/subsystem:console"});
     CB_CHECK_EQ(sections_of(f.read("a.dll")), std::string(".text 60000020, .edata 40000040, .reloc 42000040"));
     CB_CHECK_EQ(sections_of(f.read("c.exe")), std::string(".text 60000020, .reloc 42000040"));
+    f.run({"/Zl", "c.c", "/link", "/entry:start", "/subsystem:console", "/fixed"});
+    CB_CHECK_EQ(sections_of(f.read("c.exe")), std::string(".text 60000020"));
     const std::string program = f.read("b.exe");
     CB_CHECK_EQ(sections_of(program), std::string("CODE2 60000020, .text 60000020, .bss C0000080, .rdata 40000040, .data C0000040, .idata C0000040, zz C0000040, AA C0000040, .reloc 42000040"));
     // Sizes of data with and without a value, the start of the data; and a jump only for the function that is called by its own name.

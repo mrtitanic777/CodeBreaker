@@ -473,6 +473,11 @@ Datatype *TypeOpLoad::getInputCast(const PcodeOp *op,int4 slot,const CastStrateg
     curtype = ((TypePointer *)curtype)->getPtrTo();
   else
     return tlst->getTypePointer(invn->getSize(),reqtype,spc->getWordSize());
+  if (curtype == reqtype && curtype->getMetatype() == TYPE_STRUCT && curtype->getSize() <= 8 && op->getOut()->isImplied()) {
+    const PcodeOp *reader = op->getOut()->loneDescend();
+    if (reader != (const PcodeOp *)0 && (reader->getOpcode()->isArithmeticOp() || reader->getOpcode()->isLogicalOp() || reader->getOpcode()->isShiftOp()))	// (a whole structure that is counted with, NTFS's NtfsSetCompression: a number)
+      return tlst->getTypePointer(invn->getSize(),tlst->getBase(curtype->getSize(),TYPE_INT),spc->getWordSize());
+  }
   if ((curtype != reqtype)&&(curtype->getSize() == reqtype->getSize())) {
     // If we have a non-standard  in = ptr a  out = b  (a!=b)
     // We may want to postpone casting BEFORE the load in favor of casting AFTER the load
@@ -485,6 +490,8 @@ Datatype *TypeOpLoad::getInputCast(const PcodeOp *op,int4 slot,const CastStrateg
       // We fallthru (returning the proper input case) so that the bad cast can either be
       // adjusted or we recast
     }
+    else if (curmeta == TYPE_STRUCT && reqtype->getMetatype() != TYPE_STRUCT && reqtype->getMetatype() != TYPE_PARTIALSTRUCT)
+      return tlst->getTypePointer(invn->getSize(),reqtype,spc->getWordSize());	// (a whole structure read as a number: C has no cast for its value)
   }
   reqtype = castStrategy->castStandard(reqtype,curtype,false,true);
   if (reqtype == (Datatype *)0) return reqtype;
@@ -556,7 +563,9 @@ Datatype *TypeOpStore::getInputCast(const PcodeOp *op,int4 slot,const CastStrate
   }
   else
     destSize = -1;
-  if (destSize != valueType->getSize()) {
+  // (a number stored over a whole structure of its size: C has no cast to a structure)
+  if (destSize != valueType->getSize() || (pointedToType->getMetatype() == TYPE_STRUCT && valueType->getMetatype() != TYPE_STRUCT &&
+					   valueType->getMetatype() != TYPE_PARTIALSTRUCT)) {
     if (slot == 1)
       return tlst->getTypePointer(pointerVn->getSize(),valueType,spc->getWordSize());
     else

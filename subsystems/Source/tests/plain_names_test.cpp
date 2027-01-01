@@ -166,6 +166,71 @@ CB_TEST("source.plain_names.a_symbol_file_names_the_data", [] {
     CB_CHECK(f.says("cUsers"));
 });
 
+CB_TEST("source.plain_names.an_address_that_spells_a_text_is_an_address", [] {
+    Fixture f;
+    Bytes file = program_file();
+    put32(file, 0x440, 0x402020);   // ("  @")
+    put32(file, 0x444, 0);
+    put32(file, 0x448, 0x402020);
+    put32(file, 0x98 + 96 + 5 * 8, 0x1180);   // (the list of addresses, which says that both are)
+    put32(file, 0x98 + 96 + 5 * 8 + 4, 12);
+    put32(file, 0x380, 0x2000);
+    put32(file, 0x384, 12);
+    put16(file, 0x388, 0x3040);
+    put16(file, 0x38a, 0x3048);
+    f.image = formats::pe::Image::parse(file);
+    f.evidence.string_at = [&f](std::uint32_t at) -> std::optional<pn::Text> {
+        const auto held = f.image.read_rva(at - 0x400000, 0x20);
+        const std::string text(held ? reinterpret_cast<const char*>(held->data()) : "");
+        return text.size() < 2 ? std::nullopt : std::optional<pn::Text>(pn::Text{text, false});
+    };
+    f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402040, "_Table"}, {0x402050, "_Numbers"}};
+    CB_CHECK(has(pn::write(f.program, f.evidence).data_file, "Table[4] = {\n    (int4)szSize, 0, (int4)szSize\n};"));
+});
+
+CB_TEST("source.plain_names.a_table_whose_first_index_is_a_character", [] {
+    Fixture f;
+    f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402030, "_Before"}, {0x402050, "_Lookup"}, {0x402070, "_cDone"}};
+    f.add(0x401140, "Out", "int4 Out(uint1 c)\n\n{\n  if (((char)c < ' ') || ('x' < (char)c)) {\n    return 0;\n  }\n  return *(uint1 *)((char)c + 0x402030) & 0xf;\n}");
+    f.add(0x4011c0, "Other", "int4 Other(uint1 c)\n\n{\n  return *(uint1 *)((char)c + 0x402030) & 0xf;\n}");
+    pn::write(f.program, f.evidence);
+    CB_CHECK(f.says("(char)c + ((int4)((char *)Lookup - 0x20))"));
+    CB_CHECK(f.says("(char)c + (int4)Before"));
+});
+
+// Windows NT 4's libraries: tables among the code with breakpoints between them, a place counted from a table, and the runtime library's `p - _iob`.
+CB_TEST("source.plain_names.addresses_of_a_program_that_moves", [] {
+    Fixture f;
+    Bytes file = program_file();
+    put32(file, 0x98 + 28, 0x10000000);
+    const std::uint32_t pieces[] = {0x10001000, 0x10001100, 0xcccccccc, 0xcccccccc,        // 1180: a table of functions
+                                    0x00000000, 0xffffffff, 0x000000c3, 0xcccccccc,        // 1190: a table that begins with zeros
+                                    0xc3c0335b, 0xcccccccc};                               // 11a0: code that nothing is seen to call
+    for (std::size_t i = 0; i < std::size(pieces); ++i) put32(file, 0x380 + 4 * i, pieces[i]);
+    for (std::uint32_t i = 0; i < 2; ++i) put32(file, 0x440 + 4 * i, 0x10001000);
+    const std::uint32_t named[] = {0x10001180, 0x10001190, 0x100011a0, 0x10002050};   // (what its code has, by numbers in its data)
+    for (std::uint32_t i = 0; i < 4; ++i) put32(file, 0x480 + 4 * i, named[i]);
+    put32(file, 0x98 + 96 + 5 * 8, 0x11c0);
+    put32(file, 0x98 + 96 + 5 * 8 + 4, 32);
+    put32(file, 0x3c0, 0x1000);
+    put32(file, 0x3c4, 12);
+    put16(file, 0x3c8, 0x3180);
+    put16(file, 0x3ca, 0x3184);
+    put32(file, 0x3cc, 0x2000);
+    put32(file, 0x3d0, 20);
+    for (std::uint32_t i = 0; i < 6; ++i) put16(file, 0x3d4 + 2 * i, static_cast<std::uint16_t>(0x3000 + (i < 2 ? 0x40 + 4 * i : 0x80 + 4 * (i - 2))));
+    f.image = formats::pe::Image::parse(file);
+    f.evidence.string_at = [](std::uint32_t) -> std::optional<pn::Text> { return std::nullopt; };
+    f.evidence.is_code = [](std::uint32_t at) { return at < 0x10001180 || at >= 0x100011b0; };
+    f.evidence.symbols = {{0x10002040, "_Table"}, {0x10002050, "_Numbers"}, {0x10002080, "_Places"}};
+    f.add(0x10001140, "Use", "int4 Use(int4 a1)\n\n{\n  *(int4 *)a1 = 0x10001180;\n  g(0x10001190,0x100011a0);\n  h(0x10002058);\n  return (a1 + -0x10002050 >> 5) + (a1 - 0x10002050) + (a1 + 0xefffdfb0);\n}");
+    const std::string data = pn::write(f.program, f.evidence).data_file;
+    CB_CHECK(!f.says("0x10001180") && !f.says("0x10001190") && !f.says("0x10002058"));
+    CB_CHECK(f.says("0x100011a0"));
+    CB_CHECK(f.says("h(((int4)((char *)Numbers + 0x8)))"));
+    CB_CHECK(f.says("return (a1 - (int4)Numbers >> 5) + (a1 - (int4)Numbers) + (a1 - (int4)Numbers);"));
+});
+
 CB_TEST("source.plain_names.tables_among_the_code_and_places_beside_a_table", [] {
     Fixture f;
     Bytes file = program_file();

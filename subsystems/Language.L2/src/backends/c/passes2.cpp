@@ -2317,6 +2317,77 @@ void p_wide_locals(Nodes& nodes, const std::set<std::string>&) {
     }
 }
 
+// A place in a local that is counted to: `*(int2 *)((int4)&_f.xStack_14 + i * 2)`. Microsoft's compilers of the time do not see that the local is read
+// there once its address is a number, and leave out what the function put in it; they see it where the address stays one, `(char *)&_f.xStack_14 + i * 2`.
+// (TSD32's Subtruct_Ring filtered with what the stack happened to hold.)
+void p_places_in_locals(Nodes& nodes, const std::set<std::string>&) {
+    if (now->f.called_through == nullptr) return;
+    const auto is_local = [](const X& e) {
+        const X sym = e.get("sym");
+        return e.get("node") == "Name" && py::truthy(sym) && sym.get("kind") == "local";
+    };
+    const auto is_array = [&](const X& e) {
+        const X type = e.get("type");
+        return is_local(e) && type.is_dict() && type.get("kind") == "array";
+    };
+    const auto address = [&](const X& e) {   // `&x`, `&x[2]`, `x` of an array
+        if (e.get("node") != "Unary") return is_array(e);
+        if (e.get("op") != "&" || py::truthy(e.get("postfix"))) return false;
+        const X x = at(e, "x");
+        return is_local(x) || (x.get("node") == "Index" && is_array(at(x, "arr")));
+    };
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Cast" || in_whole(e) || cast_type(e).find('*') == std::string::npos) continue;
+        std::vector<X> left = {at(e, "x")}, found;
+        bool counted = false;
+        while (!left.empty()) {
+            const X x = left.back();
+            left.pop_back();
+            if (in_whole(x)) continue;
+            if (x.get("node") == "Paren") {
+                left.push_back(at(x, "x"));
+            } else if (x.get("node") == "Binary" && (x.get("op") == "+" || x.get("op") == "-")) {
+                left.push_back(at(x, "left"));
+                if (x.get("op") == "+") left.push_back(at(x, "right"));
+                else counted = counted || at(x, "right").get("node") != "Lit";
+            } else if (x.get("node") == "Cast" && (cast_type(x) == "int4" || cast_type(x) == "uint4") && address(at(x, "x"))) {
+                found.push_back(x);
+            } else if (is_local(x) && name_of(x) == ENTRY_SP && now->frame.count(ENTRY_SP)) {
+                found.push_back(x);
+            } else {
+                counted = counted || x.get("node") != "Lit";
+            }
+        }
+        if (!counted || found.size() != 1) continue;
+        if (found.front().get("node") == "Name") rewrite(found.front(), [](const X&) { return std::string("((char *)&_f + (int4)sizeof(_f))"); });
+        else rewrite(found.front(), [](const X& x) { return "(char *)" + raw_now(at(x, "x")); });
+    }
+}
+
+// `*(xunknown4 *)a1 = *(xunknown4 *)a1;`: whether the place can be written is asked that way, before anything else is done. A compiler leaves out a store of
+// what is there already; `*(volatile xunknown4 *)a1 = ...` it does not. (WINMM's ValidateWritePointer said that every place can be written.)
+void p_written_back(Nodes& nodes, const std::set<std::string>&) {
+    if (now->f.called_through == nullptr) return;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Assign" || in_whole(e) || py::truthy(e.get("op"))) continue;
+        const X to = at(e, "target");
+        const std::string kind = to.get("node").str();
+        if (kind != "Unary" && kind != "Index" && kind != "Member") continue;
+        if (kind == "Unary" && (to.get("op") != "*" || py::truthy(to.get("postfix")))) continue;
+        const X type = to.get("type");
+        if (!type.is_dict() || type.get("kind") == "array" || raw_now(to) != raw_now(at(e, "value"))) continue;
+        const std::string as = "*(volatile " + py::strip(type_text(type, "*")) + ")";
+        rewrite(to, [as, kind](const X& x) {
+            if (kind != "Unary") return as + "&" + raw_now(x);
+            X at_it = at(x, "x");
+            if (at_it.get("node") == "Cast") at_it = at(at_it, "x");   // (its own cast)
+            return as + (at_it.get("node") == "Name" || at_it.get("node") == "Paren" ? raw_now(at_it) : "(" + raw_now(at_it) + ")");
+        });
+    }
+}
+
 // A structure of the size of a number, given a number or compared with one: `p[0x37] = (s_X)(q + 0x36)`. C has no such cast: the four bytes are the number's,
 // `*(int4 *)&p[0x37] = (int4)(q + 0x36)`. The adapters' lists of Windows NT's network drivers.
 void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {

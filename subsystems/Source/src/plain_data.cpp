@@ -152,13 +152,26 @@ private:
                 if (*at < done || evidence_.is_code(*at)) continue;
                 std::uint32_t end = *at;
                 while (end < start + size && !evidence_.is_code(end)) ++end;
-                done = end;
-                // (code nothing is seen to call, by the breakpoints that pad it: Windows 95's LZ32 finds its way to 16 bits by a pointer to such)
+                // Breakpoints pad what is there to sixteen bytes: each piece between them is a table, or code nothing is seen to call (Windows 95's LZ32
+                // finds its way to 16 bits by a pointer to such). Windows NT 4's OLEAUT32 has its virtual tables there, SHELL32 its special folders.
                 static constexpr std::uint8_t kPadding[] = {0xCC, 0xCC, 0xCC, 0xCC};
-                if (!std::ranges::search(held.subspan(*at - start, end - *at), kPadding).empty()) continue;
+                if (const auto pad = std::ranges::search(held.subspan(*at - start, end - *at), kPadding); !pad.empty()) {
+                    const auto length = static_cast<std::uint32_t>(pad.begin() - held.subspan(*at - start, end - *at).begin());
+                    end = *at + length;
+                    if (length == 0 || !reads_as_data(*at, held.subspan(*at - start, length))) {
+                        done = std::max(end, *at + 1);
+                        continue;
+                    }
+                }
+                done = end;
                 blocks_.push_back({*at, end, held.subspan(*at - start, end - *at), true});
             }
         }
+    }
+    // Whether what is among the code is no function: its first word is an address the loader corrects, it begins as none does, or nothing in it goes back or away.
+    bool reads_as_data(std::uint32_t at, ByteView held) const {
+        if (pointers_.contains(at) || held[0] == 0x00 || (held.size() > 1 && held[0] == 0xFF && held[1] == 0xFF)) return true;
+        return std::ranges::none_of(held, [](std::uint8_t b) { return b == 0xC3 || b == 0xC2 || b == 0xCB || b == 0xCA || b == 0xE9 || b == 0xEB || b == 0xFF; });
     }
     static std::uint32_t le32(ByteView b) { return std::uint32_t{b[0]} | std::uint32_t{b[1]} << 8 | std::uint32_t{b[2]} << 16 | std::uint32_t{b[3]} << 24; }
 
@@ -200,9 +213,12 @@ private:
                     if (at == use_of_.end()) continue;
                     ++uses_[at->second].times;
                     note_user(uses_[at->second].address, name);
-                } else if (const auto n = number_at(text, t); n && block_of(n->value) != nullptr && !is_loaders(n->value) && is_address(n->value)) {
+                } else if (const auto n = number_at(text, t); n && block_of(n->value) != nullptr && !is_loaders(n->value) && (is_address(n->value) || far_up(n->value))) {
                     referred_.insert(n->value);
                     note_user(n->value, name);
+                } else if (const auto less = taken_away(text, t)) {
+                    referred_.insert(less->value);
+                    note_user(less->value, name);
                 }
             }
             for (const auto& [variable, as] : passed_as(*evidence_.sdk, text)) {
@@ -236,8 +252,10 @@ private:
     std::optional<Text> text_at(std::uint32_t at) const {
         if (used_as_data_.contains(at) || is_loaders(at)) return std::nullopt;
         if (const auto name = symbols_.find(at); name != symbols_.end()) return std::nullopt;
-        return evidence_.string_at(at);
+        return string_at(at);
     }
+    // (an address the loader corrects is none, whatever its four bytes spell: `X3Cu` for 75433358, the first word of a table of PJLMON's)
+    std::optional<Text> string_at(std::uint32_t at) const { return pointers_.contains(at) ? std::nullopt : evidence_.string_at(at); }
 
     // ---- the objects ----------------------------------------------------------------------------------------------------------------------------
 
@@ -318,7 +336,7 @@ private:
     }
     // Where what follows an object's text starts, when that is neither zeros nor more text.
     std::optional<std::uint32_t> after_text(const Object& o) const {
-        const auto found = evidence_.string_at(o.start);
+        const auto found = string_at(o.start);
         if (!found) return std::nullopt;
         const auto length = static_cast<std::uint32_t>((found->text.size() + 1) * (found->wide ? 2 : 1));
         const std::uint32_t rest = (o.start + length + 3) & ~3u;
@@ -332,7 +350,7 @@ private:
         const auto after = symbols_.upper_bound(at);
         if (after == symbols_.begin()) return false;
         const std::uint32_t start = std::prev(after)->first;
-        const auto held = evidence_.string_at(start);
+        const auto held = string_at(start);
         return held && at <= start + (held->text.size() + 1) * (held->wide ? 2 : 1) - 1;
     }
     Object* object_at(std::uint32_t at) {
@@ -469,6 +487,29 @@ private:
         return Number{0u - *value, t.at - 1, t.text.size() + 1};
     }
 
+    // An address that is taken away from something: `(a1 + -0x75d65020 >> 5)` is the runtime library's `a1 - _iob`. The edit takes all from the sign on.
+    std::optional<Number> taken_away(std::string_view text, const Token& t) const {
+        const auto value = literal(t.text);
+        if (!value || *value < 0x100000 || t.at < 2) return std::nullopt;
+        const auto known = [&](std::uint32_t at) { return !pointers_.empty() && targets_.contains(at) && block_of(at) != nullptr && !is_loaders(at); };
+        std::size_t i = t.at;
+        const bool minus = text[i - 1] == '-' || (text[i - 1] == ' ' && text[i - 2] == '-');
+        if (minus) {
+            if (!known(*value)) return std::nullopt;
+            i -= text[i - 1] == '-' ? 1 : 2;
+            return Number{*value, i, t.at + t.text.size() - i};
+        }
+        // (from 2 GB up: `a1 + 0x7feab000`)
+        if (text[i - 1] != ' ' || text[i - 2] != '+' || !known(0u - *value) || is_address(*value)) return std::nullopt;
+        return Number{0u - *value, i - 2, t.at + t.text.size() - (i - 2)};
+    }
+    // A place the compiler counted from an address of the program's (`lea edi, [table + 8]`, handed on): in its data, and no number a program has by chance.
+    bool far_up(std::uint32_t at) const {
+        if (at < 0x1000000 || pointers_.empty()) return false;
+        const Block* b = block_of(at);
+        return b != nullptr && !b->among_code;
+    }
+
     // ---- a number that is about another place than its own ------------------------------------------------------------------------------------------
 
     struct Place {
@@ -543,6 +584,17 @@ private:
         }
         return nullptr;
     }
+    // A table whose first index is a character: `if (c < ' ' || 'x' < c) ... else c[0x763e7850]` is the runtime library's __lookuptable, which begins 20h on.
+    // (Microsoft's printf: in POSIX.EXE what lay there was another table's, and a program built again printed no number.)
+    Object* behind_a_character(std::string_view text, const Number& n) {
+        static constexpr std::size_t kNear = 300;   // (the question stands right before it)
+        const std::size_t from = n.at - std::min(n.at, kNear);
+        const std::string_view before = text.substr(from, n.at - from);
+        const std::size_t less = before.rfind(" < '");
+        if (less == std::string_view::npos || less + 5 >= before.size() || before[less + 5] != '\'' || before[less + 4] == '\\') return nullptr;
+        Object* o = starts_at(n.value + static_cast<std::uint8_t>(before[less + 4]));
+        return o != object_at(n.value) ? o : nullptr;
+    }
     // The number that is the first argument of the `_initterm` the one at `at` is the second of. (Two neighbours passed to any other function are two.)
     static std::optional<std::uint32_t> argument_before(std::string_view text, std::size_t at) {
         static const Regex number(R"(\w*initterm\(\s*(?:\([\w *]+\)\s*)?(-?)(0x[0-9a-f]+)\s*,\s*(?:\([\w *]+\)\s*)?$)");
@@ -569,6 +621,8 @@ private:
             if (Object* first = object_at(at - 1); first != nullptr && first->end == at)
                 if (const auto from = argument_before(text, n.at); from && object_at(*from) == first) return place(first);
         if (!by.added()) return std::nullopt;
+        if (exact && by.before == '+')
+            if (Object* o = behind_a_character(text, n)) return place(o);
         // (only where nothing of the program's own is: a place inside a structure may lie a number of the function's away from the next one by chance)
         if (exact && block_of(at) != nullptr && !is_loaders(at)) return std::nullopt;
         if (exact)
@@ -600,7 +654,7 @@ private:
         const char* number = at > 0x7fffffffu ? "uint4" : "int4";
         if (const auto f = functions_.find(at); f != functions_.end()) return std::format("({}){}", number, f->second);
         if (block_of(at) == nullptr) {   // (a text the linker put among the code)
-            const auto text = pointers_.empty() ? std::nullopt : evidence_.string_at(at);
+            const auto text = pointers_.empty() ? std::nullopt : string_at(at);
             if (!text || text->text.size() < 3) return std::nullopt;
             return std::format("({}){}", number, quoted(text->text, text->wide));
         }
@@ -642,10 +696,21 @@ private:
                     if (const auto to = words.find(t.text); to != words.end()) edits.push_back({t.at, t.text.size(), to->second});
                     continue;
                 }
+                if (last == "case") continue;
                 const auto n = number_at(text, t);
-                if (!n || last == "case") continue;
+                if (!n || !(is_address(n->value) || far_up(n->value)))
+                    if (const auto less = taken_away(text, t))
+                        if (const auto to = functions_.contains(less->value) ? std::nullopt : address_of(less->value)) {
+                            // (`a1 + -0x...` and `a1 - 0x...`: what is before the sign stays)
+                            std::size_t sign = less->at;
+                            const bool plus = text[sign] == '-' && sign >= 2 && text[sign - 1] == ' ' && text[sign - 2] == '+';
+                            if (plus) sign -= 2;
+                            edits.push_back({sign, less->at + less->length - sign, "- " + *to});
+                            continue;
+                        }
+                if (!n) continue;
                 const auto place = meant(text, *n, users);
-                if (!place && !is_address(n->value)) continue;
+                if (!place && !is_address(n->value) && !far_up(n->value)) continue;
                 const auto to = place ? std::optional<std::string>(from_start(*place->object, place->offset, n->value)) : address_of(n->value);
                 if (!to) continue;
                 std::size_t length = n->length;

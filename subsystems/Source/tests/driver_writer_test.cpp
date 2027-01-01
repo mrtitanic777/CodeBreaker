@@ -148,6 +148,42 @@ CB_TEST("source.driver_writer.the_whole_driver_is_one_l2_tree_each_function_a_fr
     CB_CHECK(written.text.starts_with("; Splitter -- a virtual device driver, reconstructed from the image by CodeBreaker.\n"));
 });
 
+// A call that was not found as code (it lies in the data) and leads to another object, as EE16's: the loader writes the distance, so the source
+// has to say `call`; a `dd` of a distance between two segments is refused by MASM.
+CB_TEST("source.driver_writer.a_call_in_the_data_to_another_object_is_written_as_a_call", [] {
+    Bytes file = fs::read_file(drw_driver("bios.vxd"));
+    // BIOS's record of the address of 2:2831 at 1:000C (kind, flags, place in the page, object, place meant) becomes that of a distance at
+    // 1:0012, with the byte of a call before it, among zeros that nothing refers to
+    const Bytes record{0x0C, 0x00, 0x02, 0x31, 0x28};
+    const auto found = std::search(file.begin(), file.end(), record.begin(), record.end());
+    CB_CHECK(found != file.end() && *(found - 2) == 7);
+    *(found - 2) = 8;
+    *found = 0x12;
+    file.at(static_cast<std::size_t>(*formats::le::Module::from_buffer(file).file_offset(1, 0x11))) = 0xE8;
+    const fs::ScopedTempDir folder("cb_driver_writer_call");
+    fs::write_file(folder.path() / "call.vxd", file);
+    const std::string text = DrwWritten(folder.path() / "call.vxd").writer->source(nullptr).text;
+    CB_CHECK(text.find("        call L2_02831\n        db   03Dh") != std::string::npos);
+    CB_CHECK(text.find("L2_02831 - ($ + 4)") == std::string::npos);
+    // ...and after a byte that is no call's (VMM's `cmp eax, distance`), a jump with that byte put back
+    file.at(static_cast<std::size_t>(*formats::le::Module::from_buffer(file).file_offset(1, 0x11))) = 0x3D;
+    fs::write_file(folder.path() / "cmp.vxd", file);
+    const std::string other = DrwWritten(folder.path() / "cmp.vxd").writer->source(nullptr).text;
+    CB_CHECK(other.find("        org  $ - 1\n        jmp  near ptr L2_02831\n        org  $ - 5\n        db   03Dh\n        org  $ + 4\n") != std::string::npos);
+});
+
+// The address of a place in a 16-bit segment is `offset flat:`, of all four bytes: `offset` alone makes two of it (IFSMGR), the place alone a far address.
+CB_TEST("source.driver_writer.an_address_in_a_16_bit_segment_is_written_in_full", [] {
+    Bytes file = fs::read_file(drw_driver("bios.vxd"));
+    const auto number = [&](std::size_t at) { return file[at] | file[at + 1] << 8 | file[at + 2] << 16 | file[at + 3] << 24; };
+    const std::size_t le = static_cast<std::size_t>(number(0x3C)), second = le + static_cast<std::size_t>(number(le + 0x40)) + 24;
+    file.at(second + 9) &= static_cast<std::uint8_t>(~0x20);   // the second object's flags: not 32-bit
+    const fs::ScopedTempDir folder("cb_driver_writer_16");
+    fs::write_file(folder.path() / "call.vxd", file);
+    const std::string text = DrwWritten(folder.path() / "call.vxd").writer->source(nullptr).text;
+    CB_CHECK(text.find("L1_00000:\n        dd   offset flat:BIOS_Service_0000\n        dd   offset flat:BIOS_Service_0001\n") != std::string::npos);
+});
+
 CB_TEST("source.driver_writer.a_service_call_is_the_int_and_its_two_words_with_the_service_named_beside", [] {
     DrwWritten d(drw_driver("bios.vxd"));
     const Writer::Text written = d.writer->source(nullptr);

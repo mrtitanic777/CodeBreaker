@@ -3166,14 +3166,34 @@ void BlockIfElse::printHeader(ostream &s) const
   FlowBlock::printHeader(s);
 }
 
+/// A compiler lays the body of an \e if down before that of its \e else, so which comes first in the code
+/// says which was written first.
+/// \param first is the body that stands first now
+/// \param second is the other
+/// \return \b true if the second body's code comes first
+static bool bodiesOutOfOrder(FlowBlock *first,FlowBlock *second)
+
+{
+  const FlowBlock *leaf1 = first->getFrontLeaf();
+  const FlowBlock *leaf2 = second->getFrontLeaf();
+  if (leaf1 == (const FlowBlock *)0 || leaf2 == (const FlowBlock *)0) return false;
+  const Address start1( leaf1->subBlock(0)->getStart() );
+  const Address start2( leaf2->subBlock(0)->getStart() );
+  return !start1.isInvalid() && !start2.isInvalid() && start2 < start1;
+}
+
 bool BlockIfElse::preferComplement(Funcdata &data,bool allowOpRemoval)
 
 {
+  const bool ordered = data.getArch()->as_compiled;
+  if (ordered && !bodiesOutOfOrder(getBlock(1),getBlock(2)))
+    return false;
   FlowBlock *split = getBlock(0)->getSplitPoint();
   if (split == (FlowBlock *)0)
     return false;
   vector<PcodeOp *> fliplist;
-  if (0 != split->flipInPlaceTest(fliplist,allowOpRemoval))
+  const int4 testResult = split->flipInPlaceTest(fliplist,allowOpRemoval);
+  if (ordered ? 2 == testResult : 0 != testResult)
     return false;
   split->flipInPlaceExecute();
   data.opFlipInPlaceExecute(fliplist);
@@ -3202,6 +3222,8 @@ bool BlockIfNoExit::preferComplement(Funcdata &data,bool allowOpRemoval)
 {
   FlowBlock *body1 = getBlock(1);
   FlowBlock *body2 = getBlock(2);
+  if (data.getArch()->as_compiled)
+    return BlockIfElse::preferComplement(data,allowOpRemoval);
   int4 diff = body1->getStructureDepth() - body2->getStructureDepth();
   if (diff < 0) return false;
   if (diff == 0) {

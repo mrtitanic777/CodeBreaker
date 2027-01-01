@@ -599,12 +599,6 @@ bool called_with(std::string_view name, std::size_t count, std::span<const std::
     return all;
 }
 
-std::string defined_port(std::string_view text) {
-    static const Regex head(R"(^(?:\s|/\*[^*]*\*/|//[^\n]*\n)*[\w \t*]*\b(_(?:inp|outp)[wd]?)\s*\([^;{]*[{;])");
-    const auto m = head.search(text);
-    return m ? std::string(m->group(1)) : std::string();
-}
-
 std::string helpers_used(std::span<const std::string* const> texts) {
     static constexpr std::string_view kPorts[] = {"_inp", "_inpw", "_inpd", "_outp", "_outpw", "_outpd"};
     static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"}, kTables[] = {"sgdt", "sidt", "lgdt", "lidt"};
@@ -778,8 +772,11 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
     std::string with = heading.substr(0, open + 1);
     for (std::size_t i = 0; i + 1 < first; ++i) with += parameters[i] + ",";
     with += "...)";
-    std::string rest = with_words(std::string_view(text).substr(after), [&](std::string_view word, std::size_t, std::size_t&) {
-        return word == last ? "*(" + type + " *)((int4 *)&" + before + " + 1)" : std::string(word);
+    std::string rest = with_words(std::string_view(text).substr(after), [&](std::string_view word, std::size_t, std::size_t& end) {
+        if (word != last) return std::string(word);
+        const std::string place = "*(" + type + " *)((int4 *)&" + before + " + 1)";
+        const std::string_view behind = std::string_view(text).substr(after + end);   // (`argv->f_4`, `argv[1]` bind before the `*`)
+        return behind.starts_with("->") || behind.starts_with("[") ? "(" + place + ")" : place;
     });
     text = text.substr(0, body) + with + text::replace_all(rest, "&*(", "(");
     return with;
@@ -838,6 +835,12 @@ std::optional<std::pair<std::string, std::int64_t>> split_import_symbol(std::str
 }
 
 }  // namespace internal
+
+std::string defined_port(std::string_view text) {
+    static const Regex head(R"(^(?:\s|/\*[^*]*\*/|//[^\n]*\n)*[\w \t*]*\b(_(?:inp|outp)[wd]?)\s*\([^;{]*[{;])");
+    const auto m = head.search(text);
+    return m ? std::string(m->group(1)) : std::string();
+}
 
 // The functions whose caller takes the arguments off, kept in or compared with a pointer to one that takes them off itself: `pcVar2 = strncmp;`.
 std::string with_c_functions_as_code(std::string_view text, const std::set<std::string>& c_functions) {

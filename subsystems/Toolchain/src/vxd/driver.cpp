@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
+#include <map>
 #include <set>
+#include <tuple>
 
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -119,6 +122,50 @@ struct Loaded {
         return out;
     }
 };
+
+// What the loader writes: at a place, by a kind of fix-up, the address of (or the distance to) another place.
+using Written = std::tuple<std::uint32_t, std::int64_t, int, std::uint32_t, std::int64_t>;
+// Every place of an image the loader writes an address at. A distance within one object is the same wherever the object is loaded, so an image
+// may have it as a fix-up or as plain bytes: those are in `distances`, place -> the place meant.
+std::set<Written> written_by_the_loader(const le::Module& image, std::map<le::Place, std::int64_t>& distances) {
+    constexpr int kDistance = 8;
+    std::set<Written> out;
+    for (const le::Reference& r : image.references()) {
+        const int kind = r.source & 0x0F;
+        if (kind == kDistance && r.target_object == r.at.object)
+            distances[r.at] = r.target_offset;
+        else
+            out.emplace(r.at.object, r.at.offset, kind, r.target_object, r.target_offset);
+    }
+    return out;
+}
+
+// How many of the original's places the loader patches otherwise in the built image (or not at all, or only there), and the first of them.
+std::pair<std::size_t, le::Place> places_that_differ(Loaded& built, Loaded& original) {
+    std::map<le::Place, std::int64_t> near_a, near_b;
+    const std::set<Written> a = written_by_the_loader(built.image, near_a), b = written_by_the_loader(original.image, near_b);
+    std::vector<Written> only;
+    std::ranges::set_symmetric_difference(a, b, std::back_inserter(only));
+    std::set<le::Place> places;
+    for (const Written& w : only)
+        places.insert(le::Place{std::get<0>(w), std::get<1>(w)});
+    const auto meant = [](Loaded& image, const std::map<le::Place, std::int64_t>& fixed, const le::Place& at) -> std::optional<std::int64_t> {
+        if (const auto f = fixed.find(at); f != fixed.end())
+            return f->second;
+        const Bytes& bytes = image.object(at.object);
+        if (at.offset < 0 || static_cast<std::size_t>(at.offset) + 4 > bytes.size())
+            return std::nullopt;
+        std::uint32_t distance = 0;
+        for (int k = 3; k >= 0; --k)
+            distance = distance << 8 | bytes[static_cast<std::size_t>(at.offset) + static_cast<std::size_t>(k)];
+        return at.offset + 4 + static_cast<std::int32_t>(distance);
+    };
+    for (const auto* one : {&near_a, &near_b})
+        for (const auto& [at, target] : *one)
+            if (meant(built, near_a, at) != meant(original, near_b, at))
+                places.insert(at);
+    return {places.size(), places.empty() ? le::Place{} : *places.begin()};
+}
 
 bool is_set(const std::optional<le::Place>& p) {
     return p.has_value();
@@ -412,6 +459,11 @@ Comparison compare(const le::Module& built, const le::Module& original) {
             if (at < bb.size() && ba[at] == bb[at])
                 ++equal;
         }
+    }
+    // (what the bytes above leave out: a call the linker was given no fix-up for leads to a wrong place, and every byte compared is right)
+    if (a.objects == b.objects) {
+        if (const auto [differ, first] = places_that_differ(loaded_a, loaded_b); differ != 0)
+            fail(c.checks.objects, "places", std::format("the loader patches {} otherwise than in the original, first {}:{:#x}", differ, first.object, first.offset));
     }
     if (a.references != b.references)
         c.notes.push_back(std::format("places the loader patches: {}, original {}", a.references, b.references));

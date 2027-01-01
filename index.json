@@ -185,8 +185,8 @@
       "exports": [],
       "linked": true,
       "files": 159,
-      "lines": 27863,
-      "publicHeaderLines": 8703,
+      "lines": 27864,
+      "publicHeaderLines": 8704,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -660,7 +660,7 @@
       "exports": [],
       "linked": true,
       "files": 451,
-      "lines": 105529,
+      "lines": 105563,
       "publicHeaderLines": 274,
       "largestFile": "src/build/codegen16/lower.cpp",
       "largestFileLines": 3192
@@ -1089,10 +1089,10 @@
       ],
       "linked": true,
       "files": 73,
-      "lines": 18167,
+      "lines": 18254,
       "publicHeaderLines": 2542,
       "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 999
+      "largestFileLines": 1007
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1166,10 +1166,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 15460,
-      "publicHeaderLines": 2390,
+      "lines": 15532,
+      "publicHeaderLines": 2395,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1215
+      "largestFileLines": 1249
     },
     {
       "binary": "Build.lib",
@@ -1202,7 +1202,7 @@
       "exports": [],
       "linked": true,
       "files": 527,
-      "lines": 73458,
+      "lines": 73502,
       "publicHeaderLines": 3033,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1278,11 +1278,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 131,
-      "lines": 50900,
-      "publicHeaderLines": 4249,
+      "files": 134,
+      "lines": 51991,
+      "publicHeaderLines": 4291,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 5741
+      "largestFileLines": 6258
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1724,10 +1724,10 @@
       "exports": [],
       "linked": true,
       "files": 55,
-      "lines": 29179,
+      "lines": 29331,
       "publicHeaderLines": 3946,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
-      "largestFileLines": 2882
+      "largestFileLines": 2919
     },
     {
       "binary": "Language.Python.lib",
@@ -1772,10 +1772,10 @@
       "exports": [],
       "linked": true,
       "files": 21,
-      "lines": 6108,
+      "lines": 6132,
       "publicHeaderLines": 660,
       "largestFile": "src/backends/rust_native.cpp",
-      "largestFileLines": 1167
+      "largestFileLines": 1177
     },
     {
       "binary": "Language.Swift.lib",
@@ -1894,8 +1894,8 @@
       "exports": [],
       "linked": true,
       "files": 284,
-      "lines": 61662,
-      "publicHeaderLines": 8389,
+      "lines": 61881,
+      "publicHeaderLines": 8390,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -1931,7 +1931,7 @@
       "exports": [],
       "linked": true,
       "files": 79,
-      "lines": 18832,
+      "lines": 18834,
       "publicHeaderLines": 3122,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1400
@@ -2000,7 +2000,7 @@
       "exports": [],
       "linked": true,
       "files": 64,
-      "lines": 10379,
+      "lines": 10431,
       "publicHeaderLines": 1921,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1062
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1551229,
+    "lines": 1553007,
     "exports": 117
   }
 }

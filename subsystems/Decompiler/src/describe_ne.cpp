@@ -57,6 +57,24 @@ std::vector<formats::ne::Name> exported_names(const formats::ne::Module& m) {
     return all;
 }
 
+// The made-up numbers imports get that are used for their selector or offset, the best first. One that the program's code has as a number of
+// its own would be written as the import there (TAPI compares with D000h, and "less than D001h" became "less than KERNEL.621's offset"), so a
+// number counts as used when it, or one beside it, is in the code anywhere. They are four apart: "up to this one" is "less than the next".
+std::vector<Va> numbers_not_used(const std::vector<Segment>& segs, ByteView file) {
+    std::vector<std::uint32_t> times(0x10000);
+    for (const Segment& s : segs) {
+        if (s.is_data() || s.file_offset == 0 || s.file_offset >= file.size()) continue;
+        const ByteView code = file.subspan(s.file_offset, std::min<std::uint64_t>(s.length, file.size() - s.file_offset));
+        for (std::size_t i = 0; i + 1 < code.size(); ++i) ++times[code[i] | code[i + 1] << 8];
+    }
+    std::vector<Va> out;
+    for (Va n = kImportSelector; n < kExternSelector; n += 4) out.push_back(n);
+    for (Va n = 0x9000; n < kImportSelector; n += 4) out.push_back(n);
+    const auto used = [&](Va n) { return times[static_cast<std::size_t>(n - 1)] + times[static_cast<std::size_t>(n)] + times[static_cast<std::size_t>(n + 1)]; };
+    std::ranges::stable_sort(out, {}, used);
+    return out;
+}
+
 }  // namespace
 
 std::map<Va, std::string> decorated_names(const formats::ne::Module& m) {
@@ -155,9 +173,13 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
     // (SUWIN's 9:0396 keeps DefDlgProc's address so, and with one value for the two the segment went into both)
     std::map<std::string, std::pair<std::string, std::string>> named_imports;
     std::map<std::pair<std::string, SelectorUse>, Va> import_values;
+    std::vector<Va> unused;
     auto import_value = [&](const std::string& name, SelectorUse use) {
         const auto [at, fresh] = import_values.try_emplace({name, use}, 0);
-        if (fresh) at->second = kImportSelector + static_cast<Va>(import_values.size() - 1);
+        if (fresh) {
+            if (unused.empty()) unused = numbers_not_used(segs, file);
+            at->second = unused.at((import_values.size() - 1) % unused.size());
+        }
         return at->second;
     };
 

@@ -160,6 +160,7 @@ private:
     void decode();
     const std::optional<Step>& step(Object& object, Off at);
     Followed follow(Object& object, Off start);
+    std::vector<std::string> address_lines(const Object& object, Off at, const Fix& f, const std::string& name) const;
     std::vector<std::string> raw_lines(const Object& object, Off at);
     const Fix* fix_at(const Object& object, Off at) const;
 

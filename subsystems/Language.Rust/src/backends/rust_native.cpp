@@ -475,6 +475,7 @@ private:
     }
 
     // -- conversions
+    static constexpr std::string_view kNull = "std::ptr::null_mut()";
     Code truth(const Code& given) {
         const Code c = decay(given);
         if (rn_bool(c.type)) return c;
@@ -488,6 +489,8 @@ private:
         const auto* a = rn_array(c.type);
         if (a == nullptr) return c;
         const TypeP to = ir::pointer_to(a->elem);
+        // (what a call gives has no place of its own: it is kept until the statement ends)
+        if (c.text.ends_with(')') && !c.text.starts_with('*') && !c.text.starts_with("(*")) return Code{"&mut " + c.text + " as *mut " + s_.type(c.type) + " as " + s_.type(to), to, kCast};
         return Code{"std::ptr::addr_of_mut!(" + c.text + ") as " + s_.type(to), to, kCast};
     }
     Code as(const Code& c, const TypeP& to) { return Code{wrap(c, kCast) + " as " + s_.type(to), to, kCast}; }
@@ -496,6 +499,10 @@ private:
     Code convert(const Code& given, const TypeP& to) {
         if (rn_void(to)) return given;
         if (rn_void(given.type)) throw Decline("the value of a call that gives none");
+        if (given.text == kNull) {   // (it says nothing of what it points to: of the type it is wanted as)
+            if (rn_bits(to) != 0) return number(0, to, nullptr);
+            if (rn_ptr(to) != nullptr) return Code{given.text, to};
+        }
         if (s_.type(given.type) == s_.type(to)) return Code{given.text, to, given.prec};
         const bool whole = rn_array(to) != nullptr || rn_record(to) != nullptr || rn_record(given.type) != nullptr;
         if (whole || (rn_array(given.type) != nullptr && rn_bits(to) == 128)) return bits_as(given, to);
@@ -514,7 +521,10 @@ private:
         }
         return as(c, to);
     }
-    Code bits_of_float(const Code& c) { return Code{wrap(c, kAtom) + ".to_bits()", rn_int(rn_prim(c.type, ir::Prim::F32) ? 32 : 64, false)}; }
+    Code bits_of_float(const Code& c) {
+        const bool digits = !c.text.empty() && c.text.find_first_not_of("0123456789.") == std::string::npos;   // (a number alone does not say its type)
+        return Code{(digits ? c.text + s_.type(c.type) : wrap(c, kAtom)) + ".to_bits()", rn_int(rn_prim(c.type, ir::Prim::F32) ? 32 : 64, false)};
+    }
 
     Code number(std::int64_t v, const TypeP& t, const ir::Lit* l) {
         const unsigned bits = rn_bits(t);
@@ -535,7 +545,7 @@ private:
             if (rn_bits(to) != 0) return number(*v, to, l);
             if (rn_bool(to)) return Code{*v != 0 ? "true" : "false", to};
             if (rn_ptr(to) != nullptr) {
-                if (*v == 0) return Code{"std::ptr::null_mut()", to};
+                if (*v == 0) return Code{std::string(kNull), to};
                 return Code{rn_digits(static_cast<std::uint64_t>(*v), l) + "usize as " + s_.type(to), to, kCast};
             }
             if (rn_float(to)) return *v == 0 ? Code{"0.0", to} : Code{std::to_string(*v) + " as " + s_.type(to), to, kCast};

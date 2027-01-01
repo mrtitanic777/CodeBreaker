@@ -687,7 +687,8 @@ std::string rename_segment(std::string_view text, const std::map<std::string, st
 
 std::string rename_words(std::string_view text, const std::map<std::string, std::string>& names) {
     if (names.empty()) return std::string(text);
-    static const Regex literal(R"("(?:\\.|[^"\\])*")");
+    // (the quote of `'\"'` begins no text: KERNEL32's BaseGetVdmConfigInfo kept an old name behind it)
+    static const Regex literal(R"('(?:\\x[0-9a-fA-F]+|\\[0-7]{1,3}|\\.|[^'\\\n])'|"(?:\\.|[^"\\])*")");
     std::string out;
     std::size_t from = 0;
     literal.for_each_match(text, [&](const RegexMatch& m) {

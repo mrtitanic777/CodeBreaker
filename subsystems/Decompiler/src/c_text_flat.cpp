@@ -710,7 +710,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     }
 
     // Each `__try` the decompiler was shown, in its own words.
-    std::map<Va, std::size_t> uncaught;   // the cells of those that could not be written, each with its place in codebreaker_not_caught
+    std::map<Va, std::size_t> uncaught;   // the cells of those that could not be written, each with its place in its function's codebreaker_not_caught
     std::vector<std::string> finals;
     for (const auto& [va, frame] : got.tries) {
         const auto name = got.by_va.find(va);
@@ -725,16 +725,46 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         else {
             // (left as it is shown, with the cells that say where the `__try` begins and ends in a variable: it does what it does where no exception comes, which
             // is not caught. At their made-up addresses there is nothing, and every call of the function stopped the program: WINMM's ValidateReadPointer.)
+            // (the variable is the function's own: in the header, each of a module's files had all of them, 21 KB of ADVAPI32)
+            std::size_t count = 0, room = 0;
             for (const tries::Marker& m : frame.markers)
                 for (const Va at : {m.cell, m.cell + 4, m.cell + 8, m.cell + 12}) {
                     const std::string number = std::format("*){:#x})", at), number8 = std::format("*)0x{:08x})", at);
                     for (const std::string& there : {number, number8})
-                        if (internal::has(preamble, there)) preamble = text::replace_all(preamble, there, std::format("*)&codebreaker_not_caught[{}])", uncaught.emplace(at, uncaught.size()).first->second));
+                        if (internal::has(preamble, there)) {
+                            const auto [cell, fresh] = uncaught.emplace(at, count);
+                            count += fresh ? 1 : 0;
+                            preamble = text::replace_all(preamble, there, std::format("*)&codebreaker_not_caught[{}])", cell->second));
+                        }
+                    if (const auto cell = uncaught.find(at); cell != uncaught.end()) room = std::max(room, cell->second + 1);
                 }
-            out.insert_or_assign(name->second, "/* its __try could not be written (" + why + "): an exception in it is not caught */\n" + out.at(name->second));
+            std::string as_shown = out.at(name->second);
+            if (const std::size_t body = as_shown.find("\n{\n"); room != 0 && body != std::string::npos)
+                as_shown.insert(body + 3, std::format("  static uint4 codebreaker_not_caught[{}];   /* stands for where the __try begins and ends */\n", room));
+            out.insert_or_assign(name->second, "/* its __try could not be written (" + why + "): an exception in it is not caught */\n" + as_shown);
         }
     }
-    if (!uncaught.empty()) preamble += std::format("static uint4 codebreaker_not_caught[{}];   /* stands for where a __try that could not be written begins and ends */\n", uncaught.size());
+
+    // (a `__finally` of such a function stays a function of its own, which asks for the same cells: it has its own variable. NTFS's NtfsAllocateBitmapRun)
+    if (!uncaught.empty()) {
+        static const Regex stands(R"(#define (\w+) \(\*\([\w *]+\*\)&codebreaker_not_caught\[(\d+)\]\))"), word(R"(\b\w*Ram[0-9a-f]+\b)");
+        std::map<std::string, std::size_t, std::less<>> cell_of;
+        stands.for_each_match(preamble, [&](const RegexMatch& m) { cell_of.emplace(std::string(m.group(1)), text::parse_int<std::size_t>(m.group(2), 10).value_or(0)); return true; });
+        for (const std::string& name : order) {
+            const std::string* text = out.find(name);
+            if (text == nullptr || internal::has(*text, "codebreaker_not_caught[")) continue;
+            std::size_t room = 0;
+            word.for_each_match(*text, [&](const RegexMatch& m) {
+                if (const auto cell = cell_of.find(m.group(0)); cell != cell_of.end()) room = std::max(room, cell->second + 1);
+                return true;
+            });
+            const std::size_t body = text->find("\n{\n");
+            if (room == 0 || body == std::string::npos) continue;
+            std::string with = *text;
+            with.insert(body + 3, std::format("  static uint4 codebreaker_not_caught[{}];   /* stands for where the __try begins and ends */\n", room));
+            out.insert_or_assign(name, std::move(with));
+        }
+    }
 
     std::set<std::string> c_functions;   // whose caller takes the arguments off
     for (const std::string& line : decls)

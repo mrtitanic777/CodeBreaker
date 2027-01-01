@@ -44,6 +44,7 @@ struct NamedBlock {
     std::vector<std::uint32_t> words;
     std::size_t size = 0;                                  // in bytes
     std::map<std::size_t, std::vector<std::string>> at;    // offset -> the names there
+    std::set<std::string> elsewhere;                       // (the objects and variables a source file defines)
 
     // the block's definition, "extern "C" unsigned int program_data[N] = {0x1,...};"; false: the line is something else
     bool defined(std::string_view line) {
@@ -76,7 +77,7 @@ struct NamedBlock {
         if (in == space + 1) declaration = "unsigned char " + word + "[]";
         else if (line.substr(space + 1).starts_with(kObject) && line.substr(0, in).ends_with(kPointer)) declaration = std::string(line.substr(type, in - kPointer.size() - type)) + " " + word;
         else return {};
-        at[*offset].push_back(word);
+        if (!elsewhere.contains(word)) at[*offset].push_back(word);
         return "extern \"C\" " + declaration + ";";
     }
 
@@ -117,6 +118,9 @@ std::vector<std::pair<std::string, std::string>> by_class(std::string_view text,
     if (layout.classes.empty()) return {};
     const bool name_data = data_in_assembly.value_or(env::flag("CB_CPP_BEFORE_1998"));
     NamedBlock block;
+    constexpr std::string_view kObject = "object ";
+    for (const auto& b : layout.bodies)
+        if (b.name.starts_with(kObject)) block.elsewhere.insert(b.name.substr(kObject.size()));
     std::vector<std::string_view> lines;
     for (std::size_t from = 0; from <= text.size();) {
         const std::size_t nl = text.find('\n', from);

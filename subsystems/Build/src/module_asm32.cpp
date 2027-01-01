@@ -1041,9 +1041,20 @@ std::optional<std::uint64_t> another_place(const Room& original, std::uint64_t b
     const Room grown{original.base, built_size};
     if (std::ranges::none_of(others, [&](const Room& o) { return meets(grown, o) && !meets(original, o); })) return std::nullopt;
     const auto free = [&](const Room& r) { return std::ranges::none_of(others, [&](const Room& o) { return meets(r, o); }); };
-    if (original.base >= kSystem) {   // (memory all programs share: the next free place below)
-        for (std::uint64_t base = original.base - kStep; base >= kSystem; base -= kStep)
-            if (free({base, built_size})) return base;
+    if (original.base >= kSystem) {   // (memory all programs share: below, each library its own place there, with room to grow, as if all of them moved: ADVAPI32
+                                      //  and COMCTL32, each built beside the other's original, were given one place)
+        const auto reserve = [](const Room& r) { return (r.size + r.size / 4 + kStep - 1) / kStep * kStep; };
+        std::vector<Room> shared{original}, kept;
+        for (const Room& o : others)
+            if (o.base >= kSystem) shared.push_back(o);
+        std::ranges::sort(shared, [](const Room& a, const Room& b) { return a.base != b.base ? a.base > b.base : a.size > b.size; });
+        for (const Room& of : shared) {
+            const bool mine = of.base == original.base && of.size == original.size;
+            Room place{of.base - kStep, mine ? std::max(reserve(of), built_size) : reserve(of)};
+            while (place.base >= kSystem && !(free(place) && !meets(place, original) && std::ranges::none_of(kept, [&](const Room& k) { return meets(place, k); }))) place.base -= kStep;
+            if (mine) return place.base >= kSystem ? std::optional(place.base) : std::nullopt;
+            kept.push_back(place);
+        }
         return std::nullopt;
     }
     const std::uint64_t base = kFirst + kEach * turn;   // (each number its own place, so that two that move never meet)
