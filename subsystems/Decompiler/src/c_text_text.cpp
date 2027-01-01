@@ -562,11 +562,17 @@ std::string helpers_used(std::span<const std::string* const> texts) {
     static constexpr std::string_view kPorts[] = {"_inp", "_inpw", "_inpd", "_outp", "_outpw", "_outpd"};
     static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"};
     std::set<std::string, std::less<>> ports, copies, interrupts;
+    std::set<std::string, std::less<>> leaves;   // (the names the decompiler has for CPUID with one number or another)
+    bool three = false, locked = false, bits = false;
     for (const std::string* text : texts)
         with_words(*text, [&](std::string_view word, std::size_t, std::size_t& end) {
             if (text->compare(end, 1, "(") != 0) return std::string(word);
             if (std::ranges::find(kPorts, word) != std::end(kPorts)) ports.emplace(word);
             if (std::ranges::find(kCopies, word) != std::end(kCopies)) copies.emplace(word);
+            three = three || word == "codebreaker_set3";
+            locked = locked || word == "LOCK" || word == "UNLOCK";
+            bits = bits || word == "POPCOUNT";
+            if (word == "cpuid" || (word.starts_with("cpuid_") && word.ends_with("_info"))) leaves.emplace(word);
             if (word == "swi")
                 if (const std::size_t close = text->find(')', end); close != std::string::npos && close - end < 8) interrupts.insert(text->substr(end + 1, close - end - 1));
             return std::string(word);
@@ -587,6 +593,16 @@ std::string helpers_used(std::span<const std::string* const> texts) {
                "#pragma intrinsic(_inp, _inpw, _inpd, _outp, _outpw, _outpd)\n"
                "#endif\n";
     if (!interrupts.empty()) out += "#define swi(n) swi_##n\n";
+    if (three) out += "static void codebreaker_set3(void *to, uint4 v) { uint1 *t = (uint1 *)to; t[0] = (uint1)v; t[1] = (uint1)(v >> 8); t[2] = (uint1)(v >> 16); }\n";
+    if (bits) out += "static int4 codebreaker_popcount(uint4 v) { int4 n = 0; for (; v != 0; v &= v - 1) ++n; return n; }\n#define POPCOUNT(v) codebreaker_popcount(v)\n";
+    if (!leaves.empty()) {   // (EAX, EBX, EDX, ECX, in that order, as the decompiler reads them; its bytes, for a compiler older than the instruction)
+        out += "static uint4 *codebreaker_cpuid(uint4 leaf)\n{\n  static uint4 r[4];\n  uint4 a, b, c, d;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n"
+               "  __asm__(\"cpuid\" : \"=a\"(a), \"=b\"(b), \"=c\"(c), \"=d\"(d) : \"a\"(leaf), \"c\"(0));\n#else\n"
+               "  __asm {\n    push ebx\n    mov eax, leaf\n    xor ecx, ecx\n    _emit 0x0F\n    _emit 0xA2\n    mov a, eax\n    mov b, ebx\n    mov c, ecx\n    mov d, edx\n    pop ebx\n  }\n#endif\n"
+               "  r[0] = a; r[1] = b; r[2] = d; r[3] = c;\n  return r;\n}\n";
+        for (const std::string& name : leaves) out += "#define " + name + "(leaf) codebreaker_cpuid(leaf)\n";
+    }
+    if (locked) out += "#ifndef LOCK\n" + intrinsics16().at("LOCK") + "\n" + intrinsics16().at("UNLOCK") + "\n#endif\n";
     for (const std::string& n : interrupts) out += "static int4 swi_" + n + "(void) { __asm int " + n + " }\n";
     for (const std::string& name : copies) {
         const std::string of = name == "builtin_wcsncpy" ? "uint2" : "uint1";
@@ -717,5 +733,15 @@ std::optional<std::pair<std::string, std::int64_t>> split_import_symbol(std::str
 }
 
 }  // namespace internal
+
+// The functions whose caller takes the arguments off, kept in or compared with a pointer to one that takes them off itself: `pcVar2 = strncmp;`.
+std::string with_c_functions_as_code(std::string_view text, const std::set<std::string>& c_functions) {
+    return internal::with_words(text, [&](std::string_view word, std::size_t at, std::size_t& end) {
+        if (at < 3 || !c_functions.contains(std::string(word))) return std::string(word);
+        const std::string_view before = text.substr(at - 2, 2), after = text.substr(end, 4);
+        const bool kept = before == "= " && after.starts_with(";"), compared = after == " == " || after == " != " || ((after.starts_with(")") || after.starts_with(";")) && before == "= ");
+        return (kept || compared ? "(code *)" : "") + std::string(word);
+    });
+}
 
 }  // namespace cb::decompile::c_text

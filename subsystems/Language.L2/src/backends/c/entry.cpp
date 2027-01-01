@@ -600,6 +600,7 @@ void facts_from(const V& w, Facts& f) {
     names("functions", f.own.functions, f.functions);
     names("called_through", f.own.called_through, f.called_through);
     names("pointer_globals", f.own.pointer_globals, f.pointer_globals);
+    names("imports", f.own.imports, f.imports);
     numbers("struct_sizes", f.own.struct_sizes, f.struct_sizes);
     numbers("takes", f.own.takes, f.takes);
     if (w.has("aliases") && !w.get("aliases").is_none()) {

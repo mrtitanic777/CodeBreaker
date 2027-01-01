@@ -336,6 +336,23 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
         std::int64_t& known = out.cdecl_args[start];
         known = std::max(known, read);
     }
+    if (image.bits() == 32)
+        for (const analyze::Va start : std::vector<analyze::Va>(image.functions())) {
+            const analyze::Function& fn = image.function(start);
+            for (const auto& [site, count] : analyze::pointer_calls::counted_calls(fn)) {
+                const auto call = std::ranges::find(fn.insns, site, &analyze::Instruction::addr);
+                if (call == fn.insns.end() || out.pointer_calls.contains(site)) continue;
+                if (call->target) {
+                    const auto fact = facts.find(*call->target);
+                    if (fact == facts.end() || (fact->second.convention && !fact->second.convention->empty() && *fact->second.convention != "cdecl")) continue;
+                    if (out.cdecl_args.contains(*call->target) || out.floats.contains(*call->target)) continue;
+                } else {
+                    const analyze::Va slot = call->operands[0].value;
+                    if (!image.is_import(slot) || bytes(image.import_name(slot)).value_or(0) != 0) continue;
+                }
+                out.counted_calls[site] = {count, start};
+            }
+        }
     if (image.bits() == 32) {
         out.results_read = results_read(image, facts, false);
         out.results_kept = results_read(image, facts, true);

@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Calls keep their arguments in the C of 32-bit programs** (2026-12-31). A function like `printf` takes another number of arguments at every call, and where the decompiler had lost
+  track of the stack such a call was written with none: `PutMsg();`. The number is read from the original's own clean-up after the call now. The same goes for calls that go through a
+  small jump to another DLL, as the network drivers of Windows NT do. Code that reads the thread's or the processor's own block (`fs:`) gets its address; it was a variable nobody set.
+  A decimal number handed to another DLL keeps its bits. Found by building the C of 1,002 Windows NT 4 programs.
 - **Your own file format in CodeBreaker: the `Addons` folder** (2026-12-31). A DLL put into a folder `Addons` beside the program is loaded before CodeBreaker's own format drivers.
   The kernel and the judge can't be replaced that way. The [guide](docs/guides/add-ons.md) has a complete small one.
 - **The one-file CodeBreaker updates itself** (2026-12-31, not in the downloads yet). It downloads the new program, checks its SHA-256, starts it once as a test and then changes places

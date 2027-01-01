@@ -2319,6 +2319,10 @@ void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
             static const re::Regex NUMBERS("\\w*?([1248]) *\\[(\\d+)\\]");
             const re::Match m = NUMBERS.fullmatch(py::strip(type_text(type, "")));
             const int bytes = m ? std::stoi(m.group(1)) * std::stoi(m.group(2)) : 0;
+            if (bytes == 3 && p.get("node") == "Assign" && !py::truthy(p.get("op")) && !in_whole(at(p, "target"))) {
+                const X x = at(e, "x"), target = at(p, "target");
+                rewrite(p, [x, target](const X&) { return "codebreaker_set3(" + expr(target) + "," + expr(x) + ")"; });
+            }
             if (bytes == 1 || bytes == 2 || bytes == 4) {
                 const std::string number = "int" + std::to_string(bytes);
                 const X x = at(e, "x");
@@ -2344,7 +2348,7 @@ void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
 // number of no known kind made a floating one -- the processor's `fild` takes it with its sign, where C would take `(float8)x` of an unsigned x.
 void p_flat_steps(Nodes& nodes, const std::set<std::string>&) {
     if (now->f.called_through == nullptr) return;
-    static const re::Regex CODE("code \\*"), KIND("xunknown([248])"), THROUGH("\\(?\\*\\(uint4 \\*\\).*", re::S);
+    static const re::Regex CODE("code \\*"), KIND("(?:xunknown(?=[248])|uint(?=8))([248])"), THROUGH("\\(?\\*\\(uint4 \\*\\).*", re::S);
     for (auto& np : nodes) {
         const X& e = np.e;
         const X& p = np.p;
@@ -2363,6 +2367,25 @@ void p_flat_steps(Nodes& nodes, const std::set<std::string>&) {
             if (!m) continue;
             const std::string start = "(" + py::strip(type_text(type, "")) + ")(int" + m.group(1) + ")(";
             rewrite(e, [start, x](const X&) { return start + expr(x) + ")"; });
+        }
+    }
+}
+
+// A float of 4 bytes handed to a function declared without its parameters -- one of another module, or one called through a pointer -- would go as a double,
+// 8 bytes: it goes as its bits. The OpenGL screen savers of Windows NT 4 (`glTranslatef(0, 0, z)`).
+void p_float_arguments(Nodes& nodes, const std::set<std::string>&) {
+    if (now->f.called_through == nullptr || now->f.imports == nullptr) return;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Call" || in_whole(e)) continue;
+        const X target = at(e, "target");
+        if (target.get("node") == "Name" && !now->f.imports->count(name_of(target))) continue;
+        for (const X& a : stmts(e.get("args"))) {
+            const X type = a.get("type");
+            if (in_whole(a) || !type.is_dict() || py::strip(type_text(type, "")) != "float4") continue;
+            const X node = a.get("node");
+            const bool place = node == "Name" || node == "Index" || node == "Select" || (node == "Unary" && a.get("op") == "*" && !py::truthy(a.get("postfix")));
+            rewrite(a, [place](const X& x) { return place ? "*(uint4 *)&" + raw_now(x) : "codebreaker_bits4(" + raw_now(x) + ")"; });
         }
     }
 }

@@ -43,4 +43,9 @@ std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts&
 // Those of every function.
 std::map<Va, Call> of_image(Image& image, const conventions::Facts& facts, const ImportBytes& imports);
 
+// The calls of a function with a name (a direct one, an import's) that say their own count: the caller takes off N bytes right after the call, and N bytes
+// were pushed straight before it, with no other call between and no other way in. By the call's address. (A function with `...` takes another count at every call,
+// and where the stack before the call was not known its arguments were lost: ROUTE's `PutMsg();`, with four pushes before it and `add esp, 10h` behind.)
+std::map<Va, std::int64_t> counted_calls(const Function& function);
+
 }  // namespace cb::analyze::pointer_calls

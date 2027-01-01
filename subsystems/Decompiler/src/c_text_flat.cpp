@@ -191,6 +191,7 @@ std::string flat_as_c_calls(std::string_view text) {
         if (end + 1 >= text.size() || text[end + 1] != '(') continue;
         const std::string_view cast = "(code *)";
         const std::size_t callee = at + 2;
+        if (text[callee] == ')') continue;   // (a type, `(int4 (*)())`)
         out.append(text, done, callee - done);
         out += "(ccode *)";
         done = text.substr(callee).starts_with(cast) ? callee + cast.size() : callee;
@@ -450,6 +451,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     // (the facts every function is given alike: held once, not copied into each one's)
     auto shared = std::make_shared<FlatShared>();
     shared->functions = std::set<std::string>(order.begin(), order.end());
+    for (const auto& [n, module_of] : imports) shared->imports.insert(n);
     shared->called_through = called_through;
     shared->pointer_globals = pointers;
     shared->takes = takes;
@@ -533,7 +535,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         const auto it = declared.find(n);
         std::string head = it == declared.end() ? std::string() : it->second;
         if (!head.ends_with(")")) continue;
-        if (internal::has(head, "__cdecl")) {
+        if (internal::has(head, "__cdecl") && !internal::has(head.substr(std::min(head.size(), head.find('('))), "float4")) {   // (a float in an open list goes as a double)
             // The caller removes the arguments, so nothing in the binary fixes how many there are: the decompiler recovers each call
             // on its own evidence and callers need not agree with the definition. Declared with the list left open, each call
             // compiles as it was recovered. (A function that removes its own arguments -- the default here -- states their size in
@@ -699,6 +701,23 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         }
         else out.insert_or_assign(name->second, "/* its __try could not be written: the globals from " + std::format("{:x}", frame.markers.front().cell) + " on stand for where it begins and ends */\n" + out.at(name->second));
     }
+
+    std::set<std::string> c_functions;   // whose caller takes the arguments off
+    for (const std::string& line : decls)
+        if (const std::size_t at = line.find("__cdecl "), open = line.find('('); at != std::string::npos && open != std::string::npos && at < open) c_functions.insert(line.substr(at + 8, open - at - 8));
+    bool fs = false, task = false;
+    for (const std::string& name : order) {
+        const std::string* text = out.find(name);
+        if (text == nullptr || text->empty()) continue;
+        std::string with = with_c_words(with_fs_base(*text));
+        if (!c_functions.empty()) with = with_c_functions_as_code(with, c_functions);
+        fs = fs || internal::has(with, "fs_base()");
+        task = task || internal::has(with, "_task_register(");
+        if (with != *text) out.insert_or_assign(name, std::move(with));
+    }
+    if (fs) preamble += fs_base_helper();
+    if (task) preamble += "static uint2 store_task_register(void)\n{\n  uint2 value;\n  __asm { str value }\n  return value;\n}\n"
+                          "static void load_task_register(uint2 value)\n{\n  __asm { ltr value }\n}\n";
 
     Compilable32 result;
     result.preamble = std::move(preamble);

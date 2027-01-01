@@ -593,6 +593,32 @@ CB_TEST("decompile.c_text.a_read_through_fs_reads_the_threads_block", [] {
     CB_CHECK(ct::with_fs_reads("  int4 unaff_FS_OFFSET;\n  \n  *(int4 *)(unaff_FS_OFFSET + 8) = *(int4 *)(unaff_FS_OFFSET + 4);\n").starts_with("  int4 unaff_FS_OFFSET;\n"));
 });
 
+// (ADVAPI32 of Windows NT 4 took its heap through a variable nobody set, and the HALs their task's descriptor)
+CB_TEST("decompile.c_text.what_is_stored_through_fs_goes_to_the_threads_block", [] {
+    CB_CHECK_EQ(ct::with_fs_base("\n  s_f_v *unaff_FS_OFFSET;\n  \n  unaff_FS_OFFSET->f_24 = 1;\n"), "\n  s_f_v *unaff_FS_OFFSET = (s_f_v *)fs_base();\n  \n  unaff_FS_OFFSET->f_24 = 1;\n");
+    CB_CHECK_EQ(ct::with_fs_base("\n  int4 unaff_FS_OFFSET;\n"), "\n  int4 unaff_FS_OFFSET = (int4)fs_base();\n");
+    CB_CHECK_EQ(ct::with_fs_base("\n  xunknown4 *unaff_FS_OFFSET;\n"), "\n  xunknown4 *unaff_FS_OFFSET = (xunknown4 *)fs_base();\n");
+});
+
+CB_TEST("decompile.c_text.the_decompilers_words_are_said_in_c", [] {
+    const auto is = [](const std::string& from, const std::string& to) { CB_CHECK_EQ(ct::with_c_words(from), to); };
+    is("\n  (*(xunknown4 *)_f.xStack_14)((int4)a,b);\n", "\n  (*(code *)_f.xStack_14)((int4)a,b);\n");
+    is("\n  if (*(int4 *)a1 == -1) {\n", "\n  if (*(int4 *)a1 == -1) {\n");
+    is("\n  p = &(s_g_v *)_f.xStack_8->f_30;\n", "\n  p = &((s_g_v *)_f.xStack_8)->f_30;\n");
+    is("\n  p = (int4 *)_f.psStack_8->f_30;\n", "\n  p = (int4 *)_f.psStack_8->f_30;\n");
+    is("\n  code *pcVar1;\n  code cVar2;\n  \n  pcVar1[3] = (code)0x21;\n  q[3] = 1;\n", "\n  code *pcVar1;\n  uint1 cVar2;\n  \n  ((uint1 *)pcVar1)[3] = (uint1)0x21;\n  q[3] = 1;\n");
+    is("\n  *(xunknown1 (*) [4])a3 = _f.axStack_58;\n", "\n  *(int4 *)a3 = *(int4 *)_f.axStack_58;\n");
+    is("\n  _f.axStack_c = *(xunknown1 (*) [4])(p->f_ea0 + i * 4);\n", "\n  *(int4 *)_f.axStack_c = *(int4 *)(p->f_ea0 + i * 4);\n");
+    is("\n  u = TaskRegister();\n  TaskRegister(0x28);\n", "\n  u = store_task_register();\n  load_task_register(0x28);\n");
+    is("\n  p = (s_x *)_abnormal_termination(a);\n", "\n  p = (s_x *)0 /* _abnormal_termination() */;\n");
+    is("  __finally {\n    i = _abnormal_termination();\n  }\n", "  __finally {\n    i = _abnormal_termination();\n  }\n");
+});
+
+CB_TEST("decompile.c_text.a_c_function_kept_in_a_pointer_to_code", [] {
+    const std::set<std::string> c = {"strncmp"};
+    CB_CHECK_EQ(ct::with_c_functions_as_code("  p = strncmp;\n  i = strncmp(a,b,3);\n  if (p == strncmp) q = xstrncmp;\n", c), "  p = (code *)strncmp;\n  i = strncmp(a,b,3);\n  if (p == (code *)strncmp) q = xstrncmp;\n");
+});
+
 // `mov si, ax / push esi`: the argument is a short, and what was above it in ESI is the caller's.
 CB_TEST("decompile.c_text.a_global_that_is_a_floating_number_is_declared_one", [] {
     CB_CHECK_EQ(ct::internal::ram_type("f", 8, false), "float8");

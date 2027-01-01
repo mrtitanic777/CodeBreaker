@@ -144,6 +144,9 @@ public:
             bool guessed = false;          // nothing checked the count
         };
         std::map<Va, PointerCall> pointer_calls;   // the calls through a pointer whose arguments the stack gives (analyze/pointer_calls.hpp), by address
+        // The direct calls that say their own count (pointer_calls::counted_calls), of a C function whose count its own code does not say (one with `...`).
+        struct CountedCall { std::int64_t bytes = 0; Va function = 0; };
+        std::map<Va, CountedCall> counted_calls;
         std::set<Va> hand_on;                      // the functions that hand their call on, each call with its own count of arguments (pointer_calls::hands_on)
         // The functions all of whose calls through a pointer are of C functions, which leave their arguments to the caller.
         std::set<Va> callers_of_c_pointers() const {

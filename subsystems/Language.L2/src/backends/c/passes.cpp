@@ -2462,6 +2462,7 @@ void p_locals_through(Nodes& nodes, const std::set<std::string>& arrays);
 void p_wide_locals(Nodes& nodes, const std::set<std::string>& arrays);
 void p_struct_numbers(Nodes& nodes, const std::set<std::string>& arrays);
 void p_flat_steps(Nodes& nodes, const std::set<std::string>& arrays);
+void p_float_arguments(Nodes& nodes, const std::set<std::string>& arrays);
 void p_same_cast(Nodes& nodes, const std::set<std::string>& arrays);
 void p_fit_calls(Nodes& nodes, const std::set<std::string>& arrays);
 void p_offsets_as_numbers(Nodes& nodes, const std::set<std::string>& arrays);
@@ -2595,6 +2596,7 @@ void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
         {"globals_through", p_locals_through},
         {"globals_through", p_struct_numbers},
         {"globals_through", p_flat_steps},
+        {"globals_through", p_float_arguments},
         {"same_cast", p_same_cast},
         {"fit_calls", p_fit_calls},
         {"far_casts", p_offsets_as_numbers},

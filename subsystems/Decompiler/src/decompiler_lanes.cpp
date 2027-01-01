@@ -536,16 +536,19 @@ void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, Libr
         d.names[va] = name;
     }
     // (and the C library's own _ftol, reached by `jmp [_ftol]`: its argument is on the floating-point stack, and OPENGL32's and GLU32's C called it with none)
-    std::set<std::uint64_t> ftol_slots;
+    // (and the stack probe, `jmp [_chkstk]`: it makes the frame, and a caller whose stack was not followed past it called what came after without arguments)
+    std::map<std::uint64_t, std::string> ftol_slots;
     for (const formats::pe::Import& i : image.imports())
-        if (i.name == "_ftol") ftol_slots.insert(i.slot_va);
+        if (i.name == "_ftol") ftol_slots.emplace(i.slot_va, "_ftol");
+        else if (i.name == "_chkstk" || i.name == "_alloca_probe") ftol_slots.emplace(i.slot_va, "__alloca_probe");
     if (!ftol_slots.empty())
         for (auto& [va, name] : d.names) {
             const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 6);
             if (!code || code->size() < 6 || (*code)[0] != 0xFF || (*code)[1] != 0x25) continue;
             const std::uint64_t slot = (*code)[2] | ((*code)[3] << 8) | ((*code)[4] << 16) | (static_cast<std::uint32_t>((*code)[5]) << 24);
-            if (!ftol_slots.contains(slot)) continue;
-            name = "_ftol";
+            const auto helper = ftol_slots.find(slot);
+            if (helper == ftol_slots.end()) continue;
+            name = helper->second;
             renamed.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", name);
         }
     std::map<std::string, std::string> argued;   // "F\t<va>\t" -> its arguments, `4,4`

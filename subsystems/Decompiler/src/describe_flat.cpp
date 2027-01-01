@@ -359,6 +359,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     }
     for (Va va : functions)
         if (conventions.thiscall.contains(va)) out.in_ecx.insert(out.names.at(va));
+    std::map<Va, std::size_t> line_of;   // a function -> the line that says what it is
     for (Va va : functions) {
         if (frame_pieces.contains(static_cast<std::uint64_t>(va))) {   // (a part of the function that calls it: shown there)
             lines.push_back(std::format("F\t{}\t{}\t-1\tinline", hx(va), out.names.at(va)));
@@ -382,6 +383,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         }
         const char* convention = !regs_convention.empty() ? regs_convention.c_str() : conventions.thiscall.contains(va) && pop ? "\t__thiscall" : conventions.fastcall.contains(va) && pop ? "\t__fastcall" : "";
         // (a float result, `4f` or `8f`: in ST0 -- its callers read the x87 stack after the call, not EAX)
+        line_of[va] = lines.size();
         const auto flt = conventions.floats.find(va);
         const std::string result = flt != conventions.floats.end() && pop ? std::format("{}\t{}f", *convention ? "" : "\t", flt->second) : "";
         lines.push_back(std::format("F\t{}\t{}\t{}{}{}", hx(va), out.names.at(va), pop ? *pop : -1, convention, result));
@@ -409,6 +411,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     if (x86) imports = image.imports();
     std::stable_sort(imports.begin(), imports.end(), [](const auto& a, const auto& b) { return a.slot_va < b.slot_va; });
     std::map<std::uint32_t, std::string> at_slot;   // the import's C name
+    std::map<std::uint32_t, std::int64_t> pop_at_slot;
     for (const formats::pe::Import& imp : imports) {
         const std::string stem = stem_upper(imp.dll);
         const std::string& name = imp.name;
@@ -428,6 +431,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
                 lines.push_back(std::format("I\t{}\t{}\t{}", slot, *real, pop ? *pop : -1));
                 out.by_number[*real] = {stem, number, pop};
                 at_slot[static_cast<std::uint32_t>(imp.slot_va)] = out.placed.emplace_back(*real);
+                if (pop) pop_at_slot[static_cast<std::uint32_t>(imp.slot_va)] = *pop;
             } else {
                 // no name for it -- but the module that exports it still says how many bytes of arguments it removes, and without
                 // that the call is recovered with none
@@ -437,6 +441,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
                 lines.push_back(std::format("I\t{}\t{}\t{}", slot, id, pop ? *pop : -1));
                 out.by_number[id] = {stem, number, pop};
                 at_slot[static_cast<std::uint32_t>(imp.slot_va)] = out.placed.emplace_back(id);
+                if (pop) pop_at_slot[static_cast<std::uint32_t>(imp.slot_va)] = *pop;
             }
             continue;
         }
@@ -448,6 +453,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         // (a function of the NT kernel that takes its arguments in registers: InterlockedExchange was called with none)
         const auto registers = x86 && !x64 ? symbols::api_arguments::register_bytes(imp.dll, name) : std::nullopt;
         if (registers) pop = *registers > 8 ? *registers - 8 : 0;
+        else if (pop) pop_at_slot[static_cast<std::uint32_t>(imp.slot_va)] = *pop;
         lines.push_back(std::format("I\t{}\t{}\t{}{}", slot, c_name, pop ? *pop : -1, !registers ? "" : *registers > 4 ? "\t__fastcall" : "\t__thiscall"));
         // x64: the arguments are not counted by a `ret N`; the header's declaration gives them, and their types (keyed by the slot)
         if (x64)
@@ -458,7 +464,15 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
             const auto code = image.read_rva(static_cast<std::uint32_t>(va - static_cast<Va>(header.image_base)), 6);
             if (!code || (*code)[0] != 0xFF || (*code)[1] != 0x25) continue;
             const auto to = at_slot.find((*code)[2] | (*code)[3] << 8 | (*code)[4] << 16 | static_cast<std::uint32_t>((*code)[5]) << 24);
-            if (to != at_slot.end()) out.stubs[out.names.at(va)] = to->second;
+            if (to == at_slot.end()) continue;
+            out.stubs[out.names.at(va)] = to->second;
+            // (`jmp [WSOCK32!#115]` takes off what WSAStartup does: not said, where the stack was after the call was not known, and every call after it
+            // whose caller cleans up was written without its arguments -- IPXROUTE's `put_msg();`)
+            const auto pop = pop_at_slot.find(to->first);
+            const auto line = line_of.find(va);
+            if (pop == pop_at_slot.end() || line == line_of.end()) continue;
+            const std::string unknown = std::format("F\t{}\t{}\t-1", hx(va), out.names.at(va));
+            if (lines[line->second] == unknown) lines[line->second] = unknown.substr(0, unknown.size() - 2) + std::to_string(pop->second);
         }
     // The calls through a pointer whose arguments the function's own stack gives: guessed by the decompiler, a method that takes the address of a local last
     // was called without it, and the local read after it was another (SHELL32's 7FDC4872)
@@ -467,6 +481,9 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     // speed before it calls `legs`, which takes none)
     for (const auto& [site, call] : conventions.pointer_calls)
         if ((!call.object || (fold_pieces && !call.guessed)) && call.bytes >= 0) lines.push_back(std::format("O\t{}\t{}\t{}\t{}", hx(site), hx(call.function), call.bytes, call.caller_removes ? "__cdecl" : "__stdcall"));
+    // (not for the C++ writer, which follows the pushes itself: with some calls counted and others not, it gave a printf one value too many)
+    if (!x64 && !fold_pieces)
+        for (const auto& [site, call] : conventions.counted_calls) lines.push_back(std::format("O\t{}\t{}\t{}\t__cdecl", hx(site), hx(call.function), call.bytes));
     write_lines(out.path, lines);
     return out;
 }

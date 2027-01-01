@@ -91,6 +91,7 @@ using SelectorImports = std::map<Va, describe::SelectorImport>;
 // a copy of each in each function's facts was most of what a 32-bit module's C cost.
 struct FlatShared {
     std::set<std::string> functions;
+    std::set<std::string> imports;      // the functions of other modules, declared without their parameters
     std::set<std::string> called_through;
     std::set<std::string> pointer_globals;
     std::map<std::string, std::int64_t> takes;
@@ -283,6 +284,12 @@ std::string without_leftover_halves(std::string text);
 // ... with what it reads through FS (the thread's block, the processor's in the kernel) read by the header's helpers: `fs_dword(0x18)` for
 // `*(int4 *)(unaff_FS_OFFSET + 0x18)`, which read a variable nobody gave. A store, and the chain of exception frames at FS:0, stay as they were.
 std::string with_fs_reads(std::string text);
+// ... and the variable left, where something is stored through it, given the block's own address: `unaff_FS_OFFSET = (int4 *)fs_base();`.
+std::string with_fs_base(std::string text);
+std::string fs_base_helper();
+// The last step of a 32-bit function's C: the decompiler's words C has not, said in C's (c_text_repair.cpp names each).
+std::string with_c_words(std::string text);
+std::string with_c_functions_as_code(std::string_view text, const std::set<std::string>& c_functions);
 // Whether an import that takes nothing off the stack is a function of Windows without arguments, `GetLastError`, whose name in Microsoft's import library is
 // `_GetLastError@0`, and not one its caller cleans up after: the C library's, or one with any number of arguments (`wsprintfW`, which a call in `texts` gives some).
 bool takes_no_arguments(std::string_view dll, std::string_view name, std::span<const std::string* const> texts);

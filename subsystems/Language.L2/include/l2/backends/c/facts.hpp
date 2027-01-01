@@ -144,6 +144,7 @@ struct Given {
     const std::set<std::string>* functions = nullptr;
     const std::map<std::string, std::int64_t>* struct_sizes = nullptr;
     const std::set<std::string>* called_through = nullptr;
+    const std::set<std::string>* imports = nullptr;
     const std::map<std::string, std::string>* aliases = nullptr;
     const std::set<std::string>* pointer_globals = nullptr;
     const std::map<std::string, std::int64_t>* takes = nullptr;

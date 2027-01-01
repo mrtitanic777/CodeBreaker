@@ -41,6 +41,7 @@ ctree::Given given_of(const ModuleFacts& m) {
         const FlatShared* s = m.shared.get();
         g.lane = ctree::Lane::flat32;
         g.functions = s ? &s->functions : &m.functions;
+        g.imports = s ? &s->imports : nullptr;
         g.struct_sizes = &m.struct_sizes;
         g.called_through = s ? &s->called_through : &m.called_through;
         g.aliases = &m.aliases;
