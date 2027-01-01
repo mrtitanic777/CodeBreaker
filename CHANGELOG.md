@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **32-bit: a long function behind a table is found, and C never calls an empty stand-in** (2027-01-01). A function of which only calls tell was looked at for 400 instructions, and
+  one that first returned after 790 was none (MSHTML's reading of its settings): two C functions then called an empty one, without a word. A call of a place where no
+  function was found keeps its caller's own instructions now.
 - **16-bit C: a plain number is no longer taken for an import** (2027-01-01). The decompiler gives each import a made-up number while it works, and a program that used the
   same number itself got the import's name there: TAPI compares with D000h, and its C compared with the address of a KERNEL function (31 functions; 2 in SYSDETMG). The numbers
   are now ones the program does not use.

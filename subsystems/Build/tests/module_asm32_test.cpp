@@ -769,3 +769,11 @@ CB_TEST("build.module_asm32.a_piece_that_uses_its_caller_s_frame_is_seen", [] {
     CB_CHECK(!of({"mov eax, L2000", "call L3000", "mov ecx, [ebp - 0x10]", "ret"}));   // (__EH_prolog makes the frame)
     CB_CHECK(!of({"mov ecx, [esp + 0x4]", "jmp near L16137"}));
 });
+
+// C that calls a place by its address is linked to an empty stand-in unless a function is there (MSHTML's 63595914): its instructions are kept instead.
+CB_TEST("build.module_asm32.a_call_of_a_place_without_a_function_is_told", [] {
+    using cb::build::module::internal::calls_an_unknown_place;
+    const auto known = [](std::uint64_t a) { return a == 0x63598144; };
+    CB_CHECK(!calls_an_unknown_place("void f(void)\n{\n  func_0x63598144();\n  sub_016880();\n}", known));
+    CB_CHECK_EQ(calls_an_unknown_place("void f(void)\n{\n  func_0x63598144();\n  func_0x63595914();\n}", known).value_or(0), std::uint64_t{0x63595914});
+});

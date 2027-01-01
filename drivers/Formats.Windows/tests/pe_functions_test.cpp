@@ -512,6 +512,10 @@ CB_TEST("formats.pe_functions.a_called_function_behind_a_table_is_one", [] {
     CB_CHECK(found({0x56, 0x83, 0xF8, 0x01, 0x1B, 0xF6, 0x46, 0x8B, 0xC6, 0x5E, 0xC3}, false));   // push esi / cmp eax, 1 / sbb esi, esi / inc esi / mov eax, esi / pop esi / ret (SYNCENG)
     CB_CHECK(found({0x56, 0x83, 0xCE, 0xFF, 0x46, 0x8B, 0xC6, 0x5E, 0xC3}, false));               // push esi / or esi, -1 / ...
     CB_CHECK(!found({0x56, 0x46, 0x8B, 0xC6, 0x5E, 0xC3, 0x90, 0x90}, false));                    // (the caller's esi, counted with: not the beginning of a function)
+    std::vector<std::uint8_t> longest = {0x55, 0x8B, 0xEC};   // a frame, and its first `ret` is 790 instructions on (MSHTML's 63595914)
+    longest.insert(longest.end(), 790, 0x40);
+    longest.insert(longest.end(), {0x5D, 0xC3});
+    CB_CHECK(found(longest, false));
     const std::vector<std::uint8_t> port = {0x53, 0x83, 0xC2, 0x13, 0xEC, 0x33, 0xDB, 0x8A, 0xD8, 0x5B, 0xC3};   // push ebx / add edx, 13h / in al, dx / ... (ETH16I.SYS)
     CB_CHECK(found(port, true));
     CB_CHECK(!found(port, false));
