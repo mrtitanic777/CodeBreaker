@@ -191,6 +191,17 @@ CB_TEST("engine.lane_kit.an_old_module_has_the_sizes_of_its_own_windows", [] {
     CB_CHECK(sizes.before_windows3(beside) && !sizes.before_windows3(later));
     CB_CHECK_EQ(sizes.win16_bytes_for(beside, "LZEXPAND.@1").value_or(99), kWith);
     CB_CHECK(!sizes.win16_bytes_for(alone, "KERNEL.@1").has_value());
+    // mov cl, 1 / jmp on / pop bx / pop dx / push 5 / push dx / push bx / jb (the second) / retf 12 / retf 14: it puts a word of its own below its return
+    // address and goes two ways, so its return does not say what its caller pushed. What only saves a register first (push si / pop si / retf 10) says it
+    Bytes moves = old, saves = old;
+    const Bytes moving{0xB1, 1, 0xEB, 0, 0x5B, 0x5A, 0x6A, 5, 0x52, 0x53, 0x72, 3, 0xCA, 12, 0, 0xCA, 14, 0}, saving{0x56, 0x5E, 0xCA, kWith, 0};
+    std::copy(moving.begin(), moving.end(), moves.begin() + static_cast<std::ptrdiff_t>(at));
+    std::copy(saving.begin(), saving.end(), saves.begin() + static_cast<std::ptrdiff_t>(at));
+    const std::filesystem::path moved = put("moves", "caller.exe", old), saved = put("saves", "caller.exe", old);
+    put("moves", "lzexpand.dll", moves);
+    put("saves", "lzexpand.dll", saves);
+    CB_CHECK(!sizes.win16_bytes_for(moved, "LZEXPAND.@1").has_value());
+    CB_CHECK_EQ(sizes.win16_bytes_for(saved, "LZEXPAND.@1").value_or(99), kWith);
     CB_CHECK(sizes.win16_bytes("KERNEL.@1").has_value());
     for (const char* api : {"LZEXPAND.@1", "KERNEL.@1", "KERNEL.@15", "KERNEL.@85", "KERNEL.@87", "USER.@1", "GDI.@29", "VERX.GETFILEVERSIONINFO"}) CB_CHECK(sizes.win16_bytes_for(later, api) == sizes.win16_bytes(api));
 });

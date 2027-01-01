@@ -114,6 +114,45 @@ private:
     std::vector<stdfs::path> files_;
 };
 
+// What exports of Windows 1 and 2 remove whose code does not say it in its return: the first two never come back, the next take their return address off and go on
+// with words of their own below it, and the last gives its arguments back from a frame it copied them to.
+std::optional<std::uint32_t> early_arguments(std::string_view module, std::uint32_t ordinal) {
+    if (module == "KERNEL" && (ordinal == 1 || ordinal == 2)) return 2;   // FatalExit, ExitKernel: an exit code
+    if (module == "USER") {
+        switch (ordinal) {
+        case 126:             // InvalidateRgn: a window, a region, whether to erase
+        case 127: return 6;   // ValidateRect: a window, a far pointer
+        case 128: return 4;   // ValidateRgn: a window, a region
+        case 186: return 2;   // SwapMouseButton: whether to
+        default: return std::nullopt;
+        }
+    }
+    if (module == "GDI" && ordinal == 211) return 30;   // DMStrBlt: 19 words copied, 4 of them its own
+    return std::nullopt;
+}
+
+// Whether the far function at `off` takes its return address off the stack before it does anything else with the stack: what its `retf` removes is then not what
+// its caller pushed.
+bool moves_its_return_address(const decompile::describe::Code16& code, std::int64_t off) {
+    constexpr int kMost = 12;
+    for (int n = 0; n < kMost; ++n) {
+        const decompile::describe::Insn* const here = code.one(off);
+        if (here == nullptr) return false;
+        const decompile::describe::Insn& i = *here;
+        if (i.mn == "pop") return true;
+        if (i.mn == "jmp" && i.op_str.starts_with("0x")) {
+            const std::optional<std::int64_t> to = text::parse_int<std::int64_t>(std::string_view(i.op_str).substr(2), 16);
+            if (!to) return false;
+            off = *to & 0xFFFF;
+            continue;
+        }
+        if (i.mn.starts_with("push") || i.mn.starts_with("j") || i.mn.starts_with("ret") || i.mn == "call" || i.mn == "lcall" || i.mn == "enter" || i.op_str.starts_with("sp"))
+            return false;
+        off += static_cast<std::int64_t>(i.size);
+    }
+    return false;
+}
+
 // How the exports of 16-bit modules return: KERNEL is KRNL386.EXE, DISPLAY a display driver ...
 class KitExports16 final : public aa::Win16Exports {
 public:
@@ -144,6 +183,7 @@ public:
                 if (auto there = read_return(*ne, segments, to->first, to->second); there && there->far_return) found.what = there;
         }
         if (const auto published = decompile::describe::published_arguments(module, ordinal); published && found.what) found.what->forwarded = static_cast<std::uint32_t>(*published);
+        if (const auto known = early_arguments(module, ordinal); known && found.what && formats::ne::before_windows3(ne->header())) found.what->forwarded = *known;
         return found;
     }
 
@@ -214,9 +254,11 @@ private:
             if (forwarded && *forwarded >= 0) r.forwarded = static_cast<std::uint32_t>(*forwarded);
             r.far_return = ret.kind && *ret.kind == decompile::describe::Distance::Far;
             r.pop = ret.pops;
+            const std::optional<std::int64_t> by_hand = decompile::describe::popped_by_hand(code16, off, decompile::describe::Distance::Far);
+            if (!by_hand && !r.forwarded && formats::ne::before_windows3(ne.header()) && moves_its_return_address(code16, off)) return aa::ExportReturn{};
             // (and what it takes off by hand before its return: Windows 1.01 USER's IsWindow pops its return address, its handle into BX,
             // and pushes the return address back -- its `retf` removes nothing more, and the gate's stub left the handle on the stack)
-            if (r.far_return && r.pop >= 0) r.pop += decompile::describe::popped_by_hand(code16, off, decompile::describe::Distance::Far).value_or(0);
+            if (r.far_return && r.pop >= 0) r.pop += by_hand.value_or(0);
             return r;
         }
         return std::nullopt;
@@ -346,8 +388,9 @@ struct ArgumentSizes::Impl {
             // "7": a stub that jumps far to its body in another segment -- Win95 KEYBOARD.1, Inquire;
             // "8": a module that is not there has the sizes ordinal_names.json gives; "9": an export that takes its arguments off the stack and puts others on
             // it -- Win95 USER.55, EnumChildWindows; "10": VkKeyScan and MapVirtualKey as published; "11": what a program with "10" kept beside an older ordinal_names.json --
-            // USER.47 as removing none -- is not taken over: a remembered size goes before the table, so a corrected table needs a new number here)
-            const std::string scope = "11:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
+            // USER.47 as removing none -- is not taken over: a remembered size goes before the table, so a corrected table needs a new number here;
+            // "12": an export of Windows 1 or 2 that moves its return address -- USER.126, InvalidateRgn)
+            const std::string scope = "12:" + corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
             memory16 = symbols::win16_memory(kb, scope);
         }
         return *memory16;
