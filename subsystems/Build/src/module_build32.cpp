@@ -18,6 +18,7 @@
 #include "core/json.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "decompile/c_text_internal.hpp"
 #include "decompile/try_frames.hpp"
 #include "formats/detect.hpp"
 #include "formats/omf.hpp"
@@ -283,6 +284,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             else if (uses.stub && text->find("(void)") != std::string::npos) by_code[start] = "an import's stub, whose arguments nothing says";
             else if (std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) by_code[start] = "a thunk to 16-bit code";
             else if (says_less_than_the_code(*text)) by_code[start] = "its C reads what nothing gave";
+            else if (!decompile::c_text::internal::defined_port(*text).empty()) by_code[start] = "its C would call itself: it is the instruction the C name stands for";
             else if (gives_what_is_not_taken(*text)) by_code[start] = "it gives arguments to a function that takes none: they are the next call's";
             else if (text->find("((int4 (*)())") != std::string::npos || text->find("((int4 (__cdecl *)())") != std::string::npos)   // (MFC30 calls memset through a stub of no known arguments: such a call leaves them on the stack)
                 by_code[start] = "it gives arguments to a function said to take none, and nothing says who takes them off the stack";
