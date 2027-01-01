@@ -61,6 +61,36 @@ CB_TEST("link.pe.places_of_code_and_data_that_are_not_there", [] {
     CB_CHECK(places(data) == std::pair(kPage, kPage));
 });
 
+// A program without an address to adjust has one block without places and can be moved, a DLL and an EXE, as LINK 2.23, 2.50, 2.55 and 3.00 write it; with
+// /FIXED it has no section and is marked. (Windows 95 did not load IMM32 without the section, when it had to move it.)
+CB_TEST("link.pe.a_program_without_relocations_can_be_moved", [] {
+    constexpr std::uint32_t kTraits = 0x16, kCount = 6, kRelocations = 0x78 + 5 * 8, kSections = 0xF8, kSectionHead = 40;
+    CoffObject o;
+    o.symbol("start", o.section(".text", CoffObject::kCode, Bytes{0xC3}, 16), 0);
+    for (const std::string format : {"format windows nt dll ", "format windows nt "})
+        for (const std::string like_link : {"", ", likelink32"})
+            for (const bool is_fixed : {false, true}) {
+                auto made = linked(format + "option start=start" + like_link + (is_fixed ? ", norelocs " : " "), {o.done()});
+                made.program->begin_at(linking::first_address(*made.program, 0x80));
+                const Bytes file = linking::portable_executable(*made.program, Bytes(0x80), {}, 0);
+                const std::uint32_t at = linking::number_at(file, 0x3C, 4);
+                CB_CHECK_EQ(linking::number_at(file, at + kTraits, 2) & 1, is_fixed ? 1u : 0u);
+                CB_CHECK_EQ(linking::number_at(file, at + kRelocations + 4, 4), is_fixed ? 0u : 8u);
+                const std::uint32_t sections = linking::number_at(file, at + kCount, 2);
+                CB_CHECK_EQ(sections, is_fixed ? 1u : 2u);
+                if (is_fixed) {
+                    CB_CHECK_EQ(linking::number_at(file, at + kRelocations, 4), 0u);
+                    continue;
+                }
+                const std::uint32_t last = at + kSections + (sections - 1) * kSectionHead;
+                CB_CHECK(cb::as_text(file).substr(last, 6) == ".reloc");
+                CB_CHECK_EQ(linking::number_at(file, last + 12, 4), linking::number_at(file, at + kRelocations, 4));
+                const std::uint32_t block = linking::number_at(file, last + 20, 4);
+                CB_CHECK_EQ(linking::number_at(file, block, 4), 0u);
+                CB_CHECK_EQ(linking::number_at(file, block + 4, 4), 8u);
+            }
+});
+
 CB_TEST("link.pe.variables_of_each_thread", [] {
     constexpr std::uint32_t kThreadData = 0x78 + 9 * 8;
     CoffObject o;

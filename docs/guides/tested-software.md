@@ -614,6 +614,8 @@ kernel have no exception table, and its system volume is HFS Plus behind 9 KB of
 - The 64-bit code of 39 of its programs came back in the language each was written in: 34 as C with a header and its system calls as assembly, and the tools as816,
   dis816, ld816, lib816 and omfdump as C++. Of their 5,330 functions, 1,508 are verified, 2,715 weak, 740 unverified, 351 do not compile and 16 have no source. 13 of the 39,
   the five C++ tools among them, compile whole with Visual C++; in the others, functions that use 128-bit vectors do not.
+- PicassoOffice was written in Rust: 3,619 of its 3,743 functions came back as Rust, in 117 files at the paths its panics name (`crates/calc/src/parser.rs`), which `rustc` takes
+  without an error. That the Rust does what the original does has not been tested.
 
 ## Xbox 360 titles
 

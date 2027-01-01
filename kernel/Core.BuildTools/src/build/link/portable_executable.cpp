@@ -173,9 +173,11 @@ private:
         add(Part::Exports, ".edata", 0, export_table(entries, plan_.module_name, at, is_like_link_ ? std::optional(time_) : std::nullopt));
     }
 
-    // Blocks of 4 KB, each with the places in it that hold an address; in a block they stand in the order in which they were written.
+    // Blocks of 4 KB, each with the places in it that hold an address; in a block they stand in the order in which they were written. A program with no such
+    // place has one block without places, as LINK 2.23 to 3.00 write it for a DLL and for an EXE (with /FIXED no section, and the mark that it cannot be moved):
+    // without the section Windows 95 does not load a DLL that it has to move (IMM32).
     void relocations() {
-        if ((relocated_.empty() && !is_like_link_) || !plan_.has_relocations) return;
+        if (!plan_.has_relocations) return;
         if (is_like_link_) std::ranges::sort(relocated_);
         constexpr std::uint32_t kWhole32 = 0x3000;
         constexpr std::size_t kLot = 256;
@@ -198,7 +200,7 @@ private:
             fill_up_to(out, 4);
             put_at(out, begin + 4, static_cast<std::uint32_t>(out.size() - begin), 4);
         }
-        if (is_like_link_ && out.empty()) {
+        if (out.empty()) {
             put(out, 0, 4);
             put(out, 8, 4);
         }

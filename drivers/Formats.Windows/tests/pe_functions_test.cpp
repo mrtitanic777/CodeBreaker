@@ -438,6 +438,37 @@ CB_TEST("formats.pe_functions.where_a_function_goes_on_behind_its_finally_is_no_
     CB_CHECK(!begins({' ', ' ', ' ', 'I', 'd', ' ', '=', ' ', '%', 'x', '\n', 0}));   // a driver's message that ends its line (NCR53C9X.SYS)
 });
 
+// ... also where that place has nothing of a frame: the table of its `__try` says what the code in front of it is.
+CB_TEST("formats.pe_functions.the_table_of_a_finally_says_where_its_function_goes_on", [] {
+    // push there / the __finally: inc eax / ret / there: mov eax, [esp+4] / ret; and -1, 0, the __finally in the data
+    const auto begins = [](bool table) {
+        Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+        const pe::Image image = pe::Image::parse(file);
+        const std::uint64_t first = image.exports().front().rva;
+        constexpr std::uint64_t kRoom = 24;
+        const std::vector<std::uint64_t> words = image.base_relocs();
+        std::size_t w = 1;
+        while (w + 1 < words.size() && (words[w] < first + kRoom || words[w] - words[w - 1] < kRoom || words[w + 1] - words[w] < kRoom)) ++w;
+        CB_CHECK(w + 1 < words.size());
+        const auto text = std::ranges::find_if(image.sections(), [&](const auto& s) { return first >= s.virtual_address && first < s.virtual_address + s.virtual_size; });
+        const auto d = std::ranges::find_if(words, [&](std::uint64_t r) { return r >= text->virtual_address + text->virtual_size && image.file_offset(static_cast<std::uint32_t>(r - 8)).has_value(); });
+        CB_CHECK(d != words.end());
+        const auto put = [&](std::uint64_t rva, const std::vector<std::uint8_t>& b) { std::ranges::copy(b, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(static_cast<std::uint32_t>(rva)).value())); };
+        const auto word = [](pf::Va v) { return std::vector<std::uint8_t>{static_cast<std::uint8_t>(v), static_cast<std::uint8_t>(v >> 8), static_cast<std::uint8_t>(v >> 16), static_cast<std::uint8_t>(v >> 24)}; };
+        const pf::Va final = static_cast<pf::Va>(image.header().image_base + words[w] + 4), back = final + 2;
+        put(words[w] - 1, {0x68});
+        put(words[w], word(back));
+        put(words[w] + 4, {0x40, 0xC3, 0x8B, 0x44, 0x24, 0x04, 0xC3});
+        if (table) {
+            put(*d - 8, {0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0});
+            put(*d, word(final));
+        }
+        return pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(back);
+    };
+    CB_CHECK(begins(false));
+    CB_CHECK(!begins(true));
+});
+
 // A `catch` ends with `mov eax, place / ret`: its function goes on there, which is no function. One that only gives back a function's address names one.
 CB_TEST("formats.pe_functions.where_a_function_goes_on_behind_its_catch_is_no_function", [] {
     // nops / before / mov eax, there / ret / int3 / there: ... / ret, the address where the loader changes one

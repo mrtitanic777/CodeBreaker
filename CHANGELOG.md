@@ -7,12 +7,28 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **16-bit C: a plain number is no longer taken for an import** (2027-01-01). The decompiler gives each import a made-up number while it works, and a program that used the
+  same number itself got the import's name there: TAPI compares with D000h, and its C compared with the address of a KERNEL function (31 functions; 2 in SYSDETMG). The numbers
+  are now ones the program does not use.
+- **Large 64-bit programs without an exception table start at once** (2027-01-01): the search for their functions read the same code again for every function; 16 MB took over half an hour, and now
+  takes under two minutes. The functions found are the same.
+- **Recovered Rust that the Rust compiler refused** (2027-01-01): a null pointer kept as a number, the address of a value that has no place of its own, and the bits of a number written out. An
+  office suite of 3,743 functions comes back as 117 files that `rustc` takes without an error.
+- **C++ of 1990s programs: the objects made before `main` and Windows' structures come back** (2027-01-01), with `CB_CPP_BEFORE_1998=1`: an object outside the functions is its definition, not the
+  functions the compiler made for it, and a `RECT` or `MSG` on the stack is one structure with its fields' names, where it was separate variables of which the compiler could drop some. Values are
+  worked out in the original's order, and comparisons keep its constants. Of Windows 95's CB32, 624 functions compile to the original's bytes under one of the settings its parts were built with, and
+  of WB32, 861 (434 and 717 before).
 - **64-bit Rust programs come back as Rust** (2027-01-01), in the source files they were made from: such a program keeps the file, line and column of every place it can stop with a panic, so
   a function is put in `crates/xlsx/src/xls.rs` where its code names that file, and the call of a panic says its place. Jumps that have no form in Rust are numbered blocks; a function Rust cannot say
   stays as C in a comment, with the reason.
 - **64-bit C comes with the header it needs** (2027-01-01): `NAME.c` and `NAME.h`, where the types and helpers the C uses were nowhere. Functions that return nothing are `void`, and the stubs that
   call the system are assembly, `NAME_calls.asm`, which gives the program's own bytes.
 - **C++ built with LLVM's library and without type information is recognised** (2027-01-01) and comes back as C++, not as C.
+- **Windows 95 drivers: the addresses in them are all the original's again** (2027-01-01). In 33 of the 208 drivers of Windows 95 (EE16, NDIS, VMM's V86MMGR, VDD, IFSMGR, the
+  CD-ROM and network drivers) a call to another part of the driver, in code that was not found as code, was written as a number: the linker then makes no note to the loader,
+  and the rebuilt driver would have called a wrong place. `driver-source` writes the `call` or `jmp` itself now, also where text before it had been read as code, and the
+  address of a place in a 16-bit segment in full. Five distances in VMM itself that it turns into jumps to its debug code by writing one byte are the loader's again too.
+- **The check of a rebuilt driver compares the addresses the loader writes** (2027-01-01), each place and what it means: it left them out before, so such a driver passed.
 - **CodeBreaker for Linux is one file as well** (2027-01-01): `CodeBreaker-linux-x64` holds everything, as the one-file program for Windows does, and leaves nothing beside itself. Every
   build on GitHub starts it, converts a program and draws the window with it on Ubuntu 22.04, Debian 12, Fedora and Arch. It is not in the downloads yet.
 - **`version --licenses` shows CodeBreaker's own license and NOTICE too** (2027-01-01), which says whose each part is.
@@ -27,6 +43,14 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   still not found. A program with the table is read as before.
 - **HFS Plus disks open** (2027-01-01): `inspect`, `list` and `extract` read a Mac OS Extended volume, at the start of an image or after boot code, with files in many pieces and resource forks
   (each as `<name>.rsrc`). Nothing is written to one, and files the system keeps compressed are not unpacked.
+- **Almost every `__try` comes back in the C of a 32-bit program** (2027-01-01): 4,156 of the 4,188 in Windows NT 4.0's own programs, where 3,504 did. A filter may choose and share its ends,
+  code of a `__finally` may read the thread's block, and a store the compiler hid in a `__try` is kept. A small function in front of one with a `__try` is not taken for it.
+  A `return` in the middle of a `__try` with a `__finally`, where Microsoft's compiler calls its runtime, is a `return` again.
+- **Programs that import from a driver, and what Windows NT 4.0's programs showed when their C was built and run beside the original** (2027-01-01): the functions of `WIN32K.SYS`, `CLASS2.SYS`
+  and the other drivers are known with their arguments. Tables that lie among the code with breakpoints between them, places counted from a table, and `p - _iob` are names now and no numbers; a table whose
+  first index is a character is the right table (Microsoft's `printf` wrote no numbers). A store of what is there already, which asks whether a place can be written, stays. One `case` of a `switch` that
+  leaves a `__try` no longer takes the next with it, and a structure read, counted with or written as a number, a field of a place that is two variables, and a variable with a quote as a character before
+  it (`'\"'`) are written so that they compile.
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

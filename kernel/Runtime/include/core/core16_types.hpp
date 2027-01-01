@@ -39,7 +39,8 @@ struct SegOff {
 
 // ---- the address spaces of a 16-bit (and LE) module, as the decompiler lays them out -----------------------------------
 // Segment n stands at selector kFirstSelector + 8*(n-1); an address is (selector << 16) + offset. Imported functions stand at
-// kExternSelector:16*n, an import used as a selector at kImportSelector + n; an LE object n at kLeBase + (n-1)*kLeStride.
+// kExternSelector:16*n, an LE object n at kLeBase + (n-1)*kLeStride.
+// An import used for its selector or its offset is a number that the program does not use itself, from kImportSelector on.
 using Va = std::int64_t;
 // (Numbers programs do not use for anything else: a number equal to a selector is written as the segment. They began at 1000h, and THREED.VBX's
 // message 1008h was written as its data segment, COMMCTRL's flag 1000h as its code.)

@@ -20,6 +20,7 @@ constexpr std::uint32_t kAlignment = 16;
 struct Code {
     std::uint32_t rva = 0;
     ByteView bytes;
+    std::vector<std::uint32_t> seen;   // at each instruction read: how far the function that read it reached, 1 where it was past its end; 0: not read
     bool contains(std::uint64_t at) const { return at >= rva && at < rva + bytes.size(); }
 };
 
@@ -27,7 +28,10 @@ class Flow {
 public:
     Flow(const pe::Image& image, std::set<std::uint32_t> starts) : image_(image), starts_(std::move(starts)), work_(starts_.begin(), starts_.end()) {
         for (const pe::Section& s : image.sections())
-            if (s.is_code()) code_.push_back({static_cast<std::uint32_t>(s.virtual_address), image.section_data(s)});
+            if (s.is_code()) {
+                const ByteView bytes = image.section_data(s);
+                code_.push_back({static_cast<std::uint32_t>(s.virtual_address), bytes, std::vector<std::uint32_t>(bytes.size())});
+            }
     }
 
     std::set<std::uint32_t> run() {
@@ -73,16 +77,22 @@ private:
     }
 
     // One function, from its start to the padding after it. `reach` is the furthest place a branch of it goes: up to there the code is certainly its own.
-    // Past it (the cases of a switch, which only a table names) a call counts only where a function can start: what is read may be a table.
+    // Past it (the cases of a switch, which only a table names) a call counts only where a function can start: what is read may be a table. What another
+    // function has read, and reached as far from, is not read again once this one has come to an end or a jump away: it says nothing new, and every function
+    // would go on through all that follow it.
     void read(std::uint32_t start) {
-        const Code* c = holding(start);
-        if (c == nullptr) return;
+        const auto c = std::ranges::find_if(code_, [&](const Code& held) { return held.contains(start); });
+        if (c == code_.end()) return;
         const std::uint8_t* p = c->bytes.data() + (start - c->rva);
         std::size_t left = c->bytes.size() - (start - c->rva);
         std::uint64_t address = start, reach = start;
-        bool own = true;
+        bool own = true, left_once = false;
         while (left != 0) {
             if (!own && (*p == kInt3 || (address != start && starts_.contains(static_cast<std::uint32_t>(address))))) return;
+            const std::size_t here = static_cast<std::size_t>(address - c->rva);
+            const std::uint32_t now = own ? static_cast<std::uint32_t>(reach) : 1;
+            if (left_once && c->seen[here] >= now) return;
+            c->seen[here] = std::max(c->seen[here], now);
             if (!cs::api().cs_disasm_iter(engine_.handle(), &p, &left, &address, engine_.slot())) return;
             const cs_insn& i = *engine_.slot();
             const std::string_view name = i.mnemonic;
@@ -104,6 +114,7 @@ private:
                 const std::uint64_t to = address + static_cast<std::uint64_t>(x.operands[1].mem.disp);
                 if (after_an_end(to)) add(to);
             }
+            left_once = left_once || ends;
             if (ends && address > reach) own = false;
             else if (address <= reach) own = true;
         }

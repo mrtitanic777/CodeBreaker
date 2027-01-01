@@ -179,7 +179,8 @@ CB_TEST("symbols.api_arguments.stems", [] {
     CB_CHECK_EQ(aa::stem("x.cpl"), "X");
     CB_CHECK_EQ(aa::stem("notes.txt"), "NOTES.TXT");
     CB_CHECK_EQ(aa::stem(""), "");
-    CB_CHECK_EQ(aa::module_extensions().size(), std::size_t{5});
+    CB_CHECK_EQ(aa::stem("win32k.sys"), "WIN32K");   // (display drivers import its EngFreeMem)
+    CB_CHECK_EQ(aa::module_extensions().size(), std::size_t{6});
 });
 
 CB_TEST("symbols.api_arguments.every_export_of_a_real_module", [] {

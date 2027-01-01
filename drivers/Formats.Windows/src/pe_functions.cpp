@@ -134,7 +134,7 @@ const CodeSection* section_holding(std::span<const CodeSection> sections, Va va)
 
 // The code addresses the module keeps, by its relocation table: an instruction's own number (`mov [window.proc], address`), a table of the data or of the
 // code (a virtual table, a list of commands). Left out: what lies inside a function -- a `switch`'s jump table, and the filters and handlers of a
-// `__try` (triples of the data: the enclosing one's number, the filter or 0, the handler).
+// `__try` (triples of the data: the enclosing one's number, the filter or 0, the handler), and where a `__finally` goes back to.
 struct Kept {
     std::set<Va> addresses;
     std::vector<Va> words;   // where the relocation table's words are, sorted: no instruction begins at one, so no function does
@@ -187,6 +187,13 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
         if (byte_at(at - 4) == 0x0F && (op == 0xB6 || op == 0xB7 || op == 0xBE || op == 0xBF)) return true;
         return (op >= 0x88 && op <= 0x8B) || op == 0xF6 || op == 0xF7 || (op >= 0x80 && op <= 0x83) || op == 0xC6 || op == 0xC7 || (op < 0x40 && (op & 7) < 4);
     };
+    // `push <behind it> / <the code of a __finally> / ret`: code made small goes into it that way, and what it gives back to is the function's own.
+    // (88 functions of Windows NT 4's file systems and kernel lost their ends, which had no frame by themselves: FASTFAT's FatCheckFileAccess.)
+    std::set<Va> behind;
+    for (const Va at : places)
+        if (section_holding(sections, at) == nullptr && word(at - 4) == Va{0} && outer(word(at - 8)))
+            if (const auto final = word(at); final && section_holding(sections, *final) != nullptr && byte_at(*final - 5) == 0x68)
+                if (const auto back = word(*final - 4); back && std::ranges::binary_search(places, *final - 4)) behind.insert(*back);
     bool in_jumps = false;
     for (std::size_t i = 0; i < places.size(); ++i) {
         const Va at = places[i];
@@ -220,6 +227,7 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
         out.insert(*target);
     }
     for (const Va table : read) out.erase(table);
+    for (const Va back : behind) out.erase(back);
     return {std::move(out), std::move(places), std::move(read), image.optional_header().subsystem == 1};
 }
 

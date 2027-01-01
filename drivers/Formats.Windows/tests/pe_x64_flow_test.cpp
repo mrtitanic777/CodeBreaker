@@ -2,6 +2,7 @@
 #include "formats/pe_x64_flow.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <initializer_list>
 #include <string_view>
 #include <vector>
@@ -70,4 +71,40 @@ CB_TEST("formats.pe_x64_flow.functions_without_an_exception_directory", [] {
 CB_TEST("formats.pe_x64_flow.an_exception_directory_is_believed", [] {
     const std::vector<std::uint32_t> want = {0x1000, 0x1020};
     CB_CHECK(pe::Image::parse(image(true)).x64_function_starts() == want);
+});
+
+// A program of 3,000 functions with no padding between them, each `unit`: every function's reading would go on to the end of the program (PicassoWeb, 16 MB:
+// over half an hour). What one has read, the next does not read again.
+void read_once(const std::function<Bytes(std::uint32_t at, std::uint32_t end)>& unit) {
+    constexpr std::uint32_t kCount = 3000, kUnit = 5, kFirst = 0x2000 + 5 * kCount + 1;
+    Bytes f = image(false);
+    f.resize(0x600);
+    for (std::uint32_t k = 0; k < kCount; ++k) {   // call each
+        const std::size_t at = f.size();
+        f.resize(at + 5);
+        f[at] = 0xE8;
+        put(f, at + 1, kFirst + k * kUnit - (0x2000 + 5 * k + 5), 4);
+    }
+    f.push_back(0xC3);
+    std::vector<std::uint32_t> want = {0x2000};
+    for (std::uint32_t k = 0; k < kCount; ++k) {
+        want.push_back(kFirst + k * kUnit);
+        const Bytes made = unit(kFirst + k * kUnit, kFirst + kCount * kUnit);
+        f.insert(f.end(), made.begin(), made.end());
+    }
+    f.insert(f.end(), 16, std::uint8_t{0xCC});
+    const std::uint32_t size = static_cast<std::uint32_t>(f.size() - 0x600);
+    constexpr std::size_t kOptional = 0x98, kSection = kOptional + 0xF0 + 40;   // (the second section is code here, and holds the entry)
+    put(f, kOptional + 16, 0x2000, 4), put(f, kOptional + 56, 0x10000, 4);
+    put(f, kSection + 8, size, 4), put(f, kSection + 16, size, 4), put(f, kSection + 36, 0x60000020, 4);
+    CB_CHECK(pe::Image::parse(f).x64_function_starts() == want);
+}
+
+CB_TEST("formats.pe_x64_flow.what_follows_a_function_is_read_once", [] {
+    read_once([](std::uint32_t, std::uint32_t) { return Bytes{0xC3, 0x74, 0x03, 0x90, 0xC3}; });   // ret; then code nobody calls: je over the next function
+    read_once([](std::uint32_t at, std::uint32_t end) {                                           // jmp to the program's last instruction, where no function starts
+        Bytes b(5, 0xE9);
+        put(b, 1, end - 1 - (at + 5), 4);
+        return b;
+    });
 });

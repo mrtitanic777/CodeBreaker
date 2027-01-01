@@ -730,6 +730,12 @@ CB_TEST("decompile.c_text.a_function_with_an_open_list", [] {
     CB_CHECK_EQ(ct::internal::open_list("put", whole, broken, with_more).value_or("none"), string("int4 __cdecl put(int4 id,int4 n,...)"));
     CB_CHECK_EQ(broken, string("int4 __cdecl put(int4 id,int4 n,...)\n\n{\n  p = (xunknown1 *)((int4 *)&n + 1);\n  q = *(xunknown1 *)((int4 *)&n + 1);\n}\n"));
     CB_CHECK_EQ(text, plain);
+    // the first of them, used as a pointer: `->` and `[` would take the cast's place first
+    string pointed = "int4 __cdecl\nput(int4 id,int4 n,s_put_a3 *a3)\n\n{\n  p = a3->f_4;\n  q = a3[1];\n  r = &a3;\n}\n";
+    const string* of_pointed[] = {&more, &pointed};
+    CB_CHECK(ct::internal::open_list("put", "int4 __cdecl put(int4 id,int4 n,s_put_a3 *a3)", pointed, of_pointed).has_value());
+    CB_CHECK(pointed.find("(*(s_put_a3 * *)((int4 *)&n + 1))->f_4") != string::npos);
+    CB_CHECK(pointed.find("(*(s_put_a3 * *)((int4 *)&n + 1))[1]") != string::npos);
 });
 
 CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {
@@ -743,8 +749,8 @@ CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {
     const std::string runtimes = "/* 1 */\nunkuint6 __cdecl _outp(a1,a2)\nint4 a1;\nint4 a2;\n{\n  _outp(a1,a2);\n  return a2;\n}", reader = "int4 f(void)\n{\n  return _inp(0x60);\n}";
     const std::string* const of_runtime[] = {&runtimes, &reader};
     const std::string* const alone[] = {&runtimes};
-    CB_CHECK_EQ(ct::internal::defined_port(runtimes), string("_outp"));
-    CB_CHECK_EQ(ct::internal::defined_port(reader), string());
+    CB_CHECK_EQ(ct::defined_port(runtimes), string("_outp"));
+    CB_CHECK_EQ(ct::defined_port(reader), string());
     CB_CHECK(ct::internal::helpers_used(of_runtime).find("void _outp(") == string::npos);
     CB_CHECK(ct::internal::helpers_used(of_runtime).find("#pragma intrinsic(_inp, _inpw, _inpd, _outpw, _outpd)") != string::npos);
     CB_CHECK_EQ(ct::internal::helpers_used(alone), string());
