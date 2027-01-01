@@ -359,6 +359,34 @@ CB_TEST("front_compile.functions_by_themselves", [] {
     CB_CHECK(apart.at(1).find("\x9A") != std::string::npos && apart.at(2).find("\x9A") != std::string::npos);
 });
 
+// A number whose low half is FFFFh, or 0 on the other side, leaves the high halves to say it; and what a variable gets before the comma of a test
+// needs no place in the frame.
+CB_TEST("front_compile.longs_compared_by_their_high_halves", [] {
+    const auto code = [](const std::string& body) {
+        const Done d = run({"/c", "/AM", "/O1", "/Oh", "a.c"}, {{"a.c", "extern long f(int); extern unsigned long u(int); extern int g;\nint t(int h) { long v; unsigned long w; " + body + " return 2; }\n"}});
+        std::string all;
+        if (d.exit_code == 0)
+            for (const std::string& b : bodies(records(d.written.at("a.obj")), 0xA0)) all += b.substr(3);
+        return all;
+    };
+    const auto has_bytes = [](const std::string& all, std::string_view what) { return all.find(what) != std::string::npos; };
+    constexpr std::string_view kLowWithAll = "\x3D\xFF\xFF", kLowWithNothing = "\x0B\xC0", kHighWithMinusOne = "\x83\xFA\xFF", kHighWithFive = "\x83\xFA\x05", kRoom = "\x83\xEC";
+    for (const char* test : {"v > -1", "v <= -1", "-1 < v"}) {
+        const std::string all = code(std::string("v = f(h); if (") + test + ") return 1;");
+        CB_CHECK(has_bytes(all, kHighWithMinusOne) && !has_bytes(all, kLowWithAll));
+    }
+    for (const char* test : {"v >= 0x50000L", "v < 0x50000L"}) {
+        const std::string all = code(std::string("v = f(h); if (") + test + ") return 1;");
+        CB_CHECK(has_bytes(all, kHighWithFive) && !has_bytes(all, kLowWithNothing));
+    }
+    CB_CHECK(!has_bytes(code("w = u(h); if (w > 0xFFFFL) return 1;"), kLowWithAll));
+    CB_CHECK(has_bytes(code("v = f(h); if (v > 0x5FFFEL) return 1;"), "\x3D\xFE\xFF"));   // (here the low half has its say)
+    for (const char* body : {"v = f(h); g = (int)v; if (v > -1 && (v = f(h), v == 0)) return 1;", "if (h && (v = f(h), v == 0)) return 1;", "if (v = f(h), v > 5) return (int)v;"}) {
+        const std::string all = code(body);
+        CB_CHECK(!all.empty() && !has_bytes(all, kRoom));
+    }
+});
+
 // The marks on both sides of the start-up code's table come first: LINK keeps the order of segments it first sees. None of them is in DGROUP.
 CB_TEST("front_compile.the_table_of_constructors_of_16_bits", [] {
     const auto segments = [](const std::string& path, const std::string& text) {
