@@ -370,6 +370,8 @@ private:
     void look(const Node& n, std::map<int, int>& uses, std::set<int>& worked_on, std::vector<std::pair<int, int>>& copies) const {
         const int local = is_float(n.type) ? simple_.of(n) : -1;
         if (local >= 0) ++uses[local];
+        // One whose bits are read or set as a number of the processor has its place in memory: as one that is copied from there.
+        if (const int bits = is_float(n.type) ? -1 : simple_.of(n); bits >= 0) copies.emplace_back(bits, -1);
         if (n.op == Op::Assign && is_float(n.type)) {
             const Node& from = without_casts(*n.b);
             const bool is_copy = (from.op == Op::Load && from.type == n.type) || from.op == Op::Number;
