@@ -92,6 +92,12 @@ public:
         const symbols::prototypes::Prototype* p = symbols::prototype(kb_, "win16", name);
         return p != nullptr && p->convention == "stdcall" ? decompile::describe::declared_of(p) : std::nullopt;
     }
+    std::string export_returns16(std::string_view name) override {
+        const symbols::prototypes::Prototype* p = symbols::prototype(kb_, "win16", name);
+        if (p == nullptr) p = symbols::prototype(kb_, "win16", symbols::spelling(kb_, name));
+        const std::optional<decompile::describe::Declared> declared = p != nullptr ? decompile::describe::declared_of(p) : std::nullopt;
+        return declared ? declared->returns : std::string();
+    }
     std::optional<std::string> import_name(std::string_view module, std::uint32_t ordinal) override {
         // the export's name as the module's own tables give it (ordinal_names.json: {module: {from, names: {ordinal: name}}})
         const std::string stem = aa::stem(module);

@@ -701,6 +701,25 @@ CB_TEST("decompile.describe.dx_read_where_a_jump_lands_after_a_call_through_a_po
     CB_CHECK(own.every_way({1, 0x40}, {}, true));
 });
 
+// No caller in the module reads the DX of an export that hands a DWORD on (SETUPX's SURegSaveKey): the SDK's declaration says it returns four bytes. One that is declared
+// so, but never has a DX of its own, returns what it did.
+CB_TEST("decompile.describe.an_export_returns_what_the_sdk_declares", [] {
+    dsc::NeDescription d;
+    d.policy.caller_results = true;
+    Bytes code(0x40, 0x90);
+    const auto put = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0x6A, 0x08, 0x9A, 0x00, 0x00, 0x00, 0xE0, 0xCA, 0x02, 0x00});   // push 8 / lcall E000:0000 / retf 2
+    put(0x20, {0xB8, 0x01, 0x00, 0xCA, 0x02, 0x00});                           // mov ax, 1 / retf 2
+    d.images[1] = d.segment_bytes[1] = code;
+    d.imports = {"KERNEL_217"};
+    for (const std::uint32_t off : {0x00u, 0x20u}) d.names[dsc::address(1, off)] = "f" + std::to_string(off);
+    CB_CHECK_EQ(dsc::results(d).at(dsc::address(1, 0)), std::int64_t{2});
+    d.declared_long = {{1, 0x00}, {1, 0x20}};
+    const auto got = dsc::results(d);
+    CB_CHECK_EQ(got.at(dsc::address(1, 0)), std::int64_t{4});
+    CB_CHECK_EQ(got.at(dsc::address(1, 0x20)), std::int64_t{2});
+});
+
 // USER's 11:0A50 tests DX after KERNEL.354 (GetAppCompatFlags), which no SDK declares: it returns four bytes.
 CB_TEST("decompile.describe.an_import_after_which_dx_is_read_returns_four_bytes", [] {
     dsc::NeDescription d;
@@ -1428,6 +1447,7 @@ CB_TEST("decompile.describe.ne_driver_and_every_policy_switch", [] {
 CB_TEST("decompile.describe.a_windows_function_returns_four_bytes_where_the_sdk_says_so", [] {
     for (const char* type : {"LPSTR", "void FAR*", "char far *", "DWORD", "LONG", "LRESULT", "FARPROC", "COLORREF"}) CB_CHECK(dsc::returns_long16(type));
     for (const char* type : {"int", "BOOL", "UINT", "HGLOBAL", "HWND", "void", "ATOM", ""}) CB_CHECK(!dsc::returns_long16(type));
+    for (const char* type : {"void NEAR *", "char near*"}) CB_CHECK(!dsc::returns_long16(type));   // (LocalLock's)
 });
 
 CB_TEST("decompile.describe.ne_policy_from_the_environment", [] {

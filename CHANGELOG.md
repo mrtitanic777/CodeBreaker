@@ -18,6 +18,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   source is marked (`cb_inlined();`), a variable the decompiler had made of two is two again, the variables get names that put them where the original has them (Visual C++ 4 orders a frame by a sum
   over the names), and `return a && f() != g();` is one statement. Of Windows 95's WB32, 968 functions compile to the original's bytes under one of the settings its parts were built with (898 before),
   and of CB32, 626 (624 before); the calls and the addresses in them are compared as well now.
+- **16-bit C: an export returns as many bytes as Windows' SDK declares** (2027-01-01). Where no caller in the module reads DX, a DWORD handed on was taken for an `int`: SETUPX's
+  SURegSaveKey and four more, AVIFILE's AVIFileAddRef and three more. And a near pointer (LocalLock's) is two bytes, not four.
 - **C++ of 1990s programs: objects of classes without virtual functions, and what functions give back** (2027-01-01). With `CB_CPP_BEFORE_1998=1` an object on the stack whose class has no virtual
   functions is a declaration, `Class_01796a object_14(a1);`, where its constructor and destructor were calls. A function returns a `char` or a `short` where its code sets no more than that, and in
   code built without optimisation the variable a value was kept in is there again. Of Windows 95's WB32, 898 functions compile to the original's bytes under one of the settings its parts were built
