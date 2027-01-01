@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The processes of one job share the processor's instruction table** (2026-12-31, Windows). Each copy of the judge and of the decompiler made the whole table of x86 instructions for
+  itself, about 35 MB. The first one makes it now and the others read the same memory. Building COMDLG32 went from 2,483 to 1,967 MB at its highest, with the same source, verdicts and file.
 - **Java is decompiled on several cores, in less memory** (2026-12-31). Up to five classes are written at once, and the lists of variables that every step copied are shared until one of
   the two changes. Minecraft Beta 1.6.6 went from 19 seconds to 6, and from 1,036 MB to 941; all 823 files are the same as before.
 - **Kotlin's coroutines no longer end the Java decompiler** (2026-12-31). Such a class has no name and makes another of itself, so it was written inside itself without end, until the

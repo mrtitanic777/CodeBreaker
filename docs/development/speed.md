@@ -246,6 +246,8 @@ What made the big programs of Windows 95 fit a small computer (2026-12-27). Code
   conventions read once for all who ask.
 - **Look ahead before keeping.** Data taken for code decodes until the instruction limit: 370 MB of p-code to learn that a function fails
   (`FlowInfo::willExceedMaximum`). Past 1,000 instructions the flow is followed to its end first with only the lengths kept.
+- **One copy for all the processes of a job** (`core/shared_block.hpp`, 2026-12-31). 15 judges each held the whole table of x86 instructions, 35 MB. It is a block
+  with no pointers in it now, made by the first process that asks and mapped by the others: COMDLG32's build from 2,483 to 1,967 MB.
 - **The allocator gives empty slabs back** to Windows. Before, the peak of the first step was held until the program ended.
 - **`parallel::little_memory()`** chooses the slow, small way (under 1 GB, or `CB_LITTLE_MEMORY=1`). It may never change what is written: the gate's
   `decompile-little-memory-cost` case and a comparison of both ways guard that.
