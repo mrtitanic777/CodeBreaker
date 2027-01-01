@@ -53,7 +53,7 @@ struct W16Run {
     int64_t cap = 0, gov_n = 0, gov_ceil = 0;
     uint64_t cs_base = 0, near_ret = 0, far_ret = 0, sent_lo = 0, sent_hi = 0, snap_base = 0;
     int64_t *count = nullptr;
-    std::unordered_set<uint64_t> intercept;
+    std::unordered_set<uint64_t> intercept, watched;
     cbt_w16_event on_sentinel = nullptr, on_intercept = nullptr, on_intr = nullptr, on_own = nullptr;
     // an in-process caller's handlers (cbt_w16_set_context): one function with its own state, in place of the four above
     void *user = nullptr;
@@ -125,6 +125,11 @@ static void at_instruction(W16Run *r, uint64_t address) {
             r->hook_error = 1;
             r->stop();
         }
+        return;
+    }
+    if (!r->watched.empty() && r->ctx_event && r->watched.count(address) && r->ctx_event(r->user, CBT_W16_WATCHED, int64_t(address), r->insn_count)) {
+        r->hook_error = 1;
+        r->stop();
         return;
     }
     if (r->shadow)                     // (an ordinary instruction: the shadow steps)
@@ -271,6 +276,12 @@ CBT_API void *cbt_w16_begin(const cbt_w16_config *c) {
     r->own_hi = c->own_hi;
     r->on_own = c->on_own;
     return r;
+}
+
+CBT_API void cbt_w16_set_watched(void *run, const uint64_t *addresses, int64_t count) {
+    W16Run *r = static_cast<W16Run *>(run);
+    r->watched.clear();
+    r->watched.insert(addresses, addresses + count);
 }
 
 static int w_add(W16Seat *r, int type, void *cb, uint64_t begin, uint64_t end) {

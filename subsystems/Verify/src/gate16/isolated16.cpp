@@ -16,6 +16,7 @@
 #include "formats/ne.hpp"
 #include "jobs/pool.hpp"
 #include "verify/gate16/handed16.hpp"
+#include "verify/gate16/pointer_calls16.hpp"
 
 namespace cb::verify::gate16 {
 
@@ -818,7 +819,7 @@ std::map<std::string, PushedArguments> pushed_for_imports(w16::Runner& runner, c
         const dsc::Code16 code(Bytes(bytes.begin(), bytes.end()));
         for (auto f = at_place.lower_bound({s.index, 0}); f != at_place.end() && f->first.seg == s.index; ++f) {
             const auto next = std::next(f);
-            const std::vector<dsc::Insn> body = code.decode(f->first.off, next != at_place.end() && next->first.seg == s.index ? next->first.off : code.size(), true);
+            const std::vector<dsc::Insn> body = dsc::function_code(code, f->first.off, next != at_place.end() && next->first.seg == s.index ? next->first.off : code.size(), true);
             std::map<std::int64_t, std::size_t> reached;   // (a place jumped to, and the most words any jump there has pushed)
             std::vector<std::string> entry;                 // (the registers its start saves)
             // (by a pop, or `mov si, [bp-2]`; and a start that sets DS has saved its caller's)
@@ -943,6 +944,124 @@ std::shared_ptr<const std::map<std::string, std::uint32_t>> sizes_by_pushes(cons
         *out = std::move(found);
     }
     return out;
+}
+
+// The calls through a pointer of a run, as far as what each hands its callee is known.
+std::vector<PointedCall> pointed_calls(const w16::Trace16& t, const PointerCalls& sites, const Places& places) {
+    std::vector<PointedCall> out;
+    bool sure = !t.unsure;   // (a callee took off nobody knows what: the stack is not where it should be)
+    for (std::size_t k = 0; k < t.pointer_calls.size(); ++k) {
+        const w16::PointerCall& c = t.pointer_calls[k];
+        PointedCall& p = out.emplace_back(PointedCall{c.calls_before, std::nullopt, c.at});
+        const std::optional<std::size_t> count = sure ? sites.words(c) : std::nullopt;
+        if (count) {
+            p.words.emplace();
+            for (std::size_t i = 0; i < *count; ++i) {
+                const bool later = i + 2 < *count && iso_place(c.words[i + 1], c.words[i + 2], places).has_value();
+                p.words->push_back(iso_word(c.words[i], t.entry_regs, i + 1 < *count && !later ? std::optional<std::int64_t>(c.words[i + 1]) : std::nullopt, places));
+            }
+        }
+        // (one that GetProcAddress gave is answered with the words above the stack as that left it, which are others when it was called long before)
+        const std::int64_t end = k + 1 < t.pointer_calls.size() ? t.pointer_calls[k + 1].n : INT64_MAX;
+        for (const emulate::ImportHit& h : t.imports_hit)
+            if (h.n >= c.n && h.n < end && h.api == "GetProcAddress()") sure = sure && count && (h.cleaned || static_cast<std::size_t>(h.arg_bytes.value_or(0)) == 2 * *count);
+    }
+    return out;
+}
+
+// One side of the texts: its module, the judged function's place, and its instructions.
+struct TextSide {
+    const formats::ne::Module& module;
+    std::uint32_t segment = 0, from = 0, end = 0;
+    const std::vector<decompile::describe::Insn>& body;
+    Places& places;
+    std::map<core16::SegOff, std::string>& texts;   // Setup::texts
+};
+
+// The numbers a function's instructions and their fix-ups hold, which can be the offset of something.
+std::set<std::uint32_t> numbers_in(const TextSide& side) {
+    std::set<std::uint32_t> out;
+    for (const decompile::describe::Insn& i : side.body) {
+        if (i.in_group(decompile::describe::kGroupJump) || i.in_group(decompile::describe::kGroupCall)) continue;
+        for (const decompile::describe::Operand& o : i.operands)
+            if (o.kind == decompile::describe::OperandKind::Immediate) out.insert(static_cast<std::uint32_t>(o.imm & 0xFFFF));
+    }
+    const std::vector<formats::ne::Segment> segments = side.module.segments();
+    if (side.segment >= 1 && side.segment <= segments.size())
+        for (const formats::ne::InternalPlace& p : side.module.internal_places(segments[side.segment - 1]))
+            if (p.site >= side.from && p.site < side.end) out.insert(p.offset);
+    return out;
+}
+
+// How much further on a segment of the original lies, whole, in the build's: its bytes one for one, but where the loader writes. (A segment that holds no functions
+// is put in the build as data, and what it has before that moves it.)
+std::optional<std::uint32_t> moved_whole(const formats::ne::Module& original, const formats::ne::Segment& was, const formats::ne::Module& ours, const formats::ne::Segment& is) {
+    const auto held = [](const formats::ne::Module& m, const formats::ne::Segment& s) {
+        return s.file_offset == 0 || s.file_offset + s.length > m.data().size() ? ByteView() : m.data().subspan(s.file_offset, s.length);
+    };
+    const ByteView a = held(original, was), b = held(ours, is);
+    if (std::ranges::all_of(a, [](std::uint8_t x) { return x == 0; })) return std::nullopt;
+    std::vector<bool> written(a.size());
+    for (const formats::ne::InternalPlace& p : original.internal_places(was))
+        for (std::uint32_t i = p.site; i < p.site + (p.source == 5 ? 2u : 4u) && i < a.size(); ++i) written[i] = true;
+    for (std::size_t from = 0; from + a.size() <= b.size(); ++from) {
+        std::size_t i = 0;
+        while (i < a.size() && (written[i] || a[i] == b[from + i])) ++i;
+        if (i == a.size()) return static_cast<std::uint32_t>(from);
+    }
+    return std::nullopt;
+}
+
+// Names the texts in a code segment whose address the function can have: NETDI, CTL3DV2 and others keep texts beside their code or in a code segment of their own, and
+// the C of some gives the address of one as a plain number, of others as a name. The number is right only while the build has the same text there, the name wherever
+// that puts it. `with_code`: the segments that hold functions; in another, whatever ends in a zero is a text, however short.
+void name_texts(const TextSide& original, const TextSide& ours, const std::set<std::uint32_t>& with_code) {
+    const auto text_at = [&with_code](const formats::ne::Module& m, const std::vector<formats::ne::Segment>& segments, std::uint32_t segment, std::uint32_t at) -> std::optional<std::string> {
+        constexpr std::uint32_t kLeast = 3, kMost = 1024;
+        if (segment > segments.size()) return std::nullopt;
+        const formats::ne::Segment& s = segments[segment - 1];
+        if (s.file_offset == 0 || s.file_offset + s.length > m.data().size()) return std::nullopt;
+        const bool beside_code = with_code.contains(segment);
+        const ByteView bytes = m.data().subspan(s.file_offset, s.length);
+        std::string out;
+        for (std::uint32_t i = at; i < bytes.size() && i - at < kMost; ++i) {
+            const std::uint8_t b = bytes[i];
+            if (b == 0) return !beside_code || out.size() >= kLeast ? std::optional<std::string>("the text '" + out + "'") : std::nullopt;
+            if (b != '\t' && b != '\r' && b != '\n' && (b < 0x20 || (beside_code && b > 0x7E))) break;
+            out += static_cast<char>(b);
+        }
+        return std::nullopt;
+    };
+    const std::vector<formats::ne::Segment> was = original.module.segments(), is = ours.module.segments();
+    const std::set<std::uint32_t> theirs = numbers_in(original), mine = numbers_in(ours);
+    for (std::uint32_t segment = 1; segment <= was.size(); ++segment) {
+        if (was[segment - 1].is_data()) continue;
+        std::set<std::string> named;
+        for (const std::uint32_t at : theirs) {
+            if (original.places.contains({segment, at})) continue;
+            const std::optional<std::string> text = text_at(original.module, was, segment, at);
+            if (!text) continue;
+            named.insert(*text);
+            original.places[{segment, at}] = original.texts[{segment, at}] = *text;
+            // (a number our instructions do not have comes out of the data, which is the original's)
+            if (!mine.contains(at) && ours.places.try_emplace({segment, at}, *text).second) ours.texts[{segment, at}] = *text;
+        }
+        for (const std::uint32_t at : mine) {
+            const std::optional<std::string> text = named.empty() ? std::nullopt : text_at(ours.module, is, segment, at);
+            if (text && named.contains(*text) && ours.places.try_emplace({segment, at}, *text).second) ours.texts[{segment, at}] = *text;
+        }
+        // (and what is no text there, a table: by its place, where the build has the whole segment)
+        if (with_code.contains(segment) || segment > is.size()) continue;
+        const std::uint32_t further = moved_whole(original.module, was[segment - 1], ours.module, is[segment - 1]).value_or(0);
+        if (further == 0) continue;
+        for (const std::uint32_t at : theirs) {
+            if (at >= was[segment - 1].length || original.places.contains({segment, at})) continue;
+            const std::string place = std::format("the data at {:x} of segment {}", at, segment);
+            original.places[{segment, at}] = original.texts[{segment, at}] = place;
+            for (const std::uint32_t there : {at + further, at})
+                if (mine.contains(there) == (there != at) && ours.places.try_emplace({segment, there}, place).second) ours.texts[{segment, there}] = place;
+        }
+    }
 }
 
 // The functions CB_DIVERGE names (build --diverge): each input they differ on is written out whole, both sides beside each other.
@@ -1319,6 +1438,53 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         return kept;
     };
 
+    // What each side's calls take off, by the instruction; and its code segments, each read once.
+    const formats::ne::Module built_module = formats::ne::Module::open_file(s.image);
+    struct SideCode {
+        const formats::ne::Module& module;
+        const w16::Callees callees;
+        const std::map<core16::SegOff, w16::Runner::FarCall> far;
+        std::map<std::uint32_t, decompile::describe::Code16> code;
+    };
+    SideCode code_orig{nef, callees_of(s.tables.place), runner.far_calls(s.original), {}}, code_ours{built_module, callees_of(s.ours), runner.far_calls(s.image), {}};
+    const auto side_code = [](SideCode& side, std::uint32_t segment) -> const decompile::describe::Code16& {
+        const auto known = side.code.find(segment);
+        if (known != side.code.end()) return known->second;
+        const std::vector<formats::ne::Segment> all = side.module.segments();
+        ByteView bytes;
+        if (segment >= 1 && segment <= all.size() && all[segment - 1].file_offset != 0 && all[segment - 1].file_offset + all[segment - 1].length <= side.module.data().size())
+            bytes = side.module.data().subspan(all[segment - 1].file_offset, all[segment - 1].length);
+        return side.code.emplace(segment, decompile::describe::Code16(Bytes(bytes.begin(), bytes.end()))).first->second;
+    };
+    const auto pointer_sites = [&](SideCode& side, std::uint32_t segment, std::uint32_t from, std::uint32_t end) {
+        const decompile::describe::Code16& code = side_code(side, segment);
+        std::set<std::int64_t> cases;
+        const std::vector<decompile::describe::Insn> body = decompile::describe::function_code(code, from, std::min<std::int64_t>(end, code.size()), true, &cases);
+        return PointerCalls(body, [&](const decompile::describe::Insn& i) {
+            CalledAt out;
+            core16::SegOff to{segment, 0x10000};
+            if (i.bytes[0] == 0x9A) {
+                const auto at = side.far.find({segment, static_cast<std::uint32_t>(i.address)});
+                if (at == side.far.end()) return out;
+                if (!at->second.api.empty()) {
+                    std::optional<std::uint32_t> bytes = env.argument_bytes ? env.argument_bytes(at->second.api) : std::nullopt;
+                    if (const auto pushed = !bytes && s.pushed ? s.pushed->find(at->second.api) : std::map<std::string, std::uint32_t>::const_iterator{}; !bytes && s.pushed && pushed != s.pushed->end()) bytes = pushed->second;
+                    if (bytes) out.removes = *bytes / 2;
+                    return out;
+                }
+                to = at->second.to;
+            } else if (i.imm_first()) {
+                to.off = static_cast<std::uint32_t>(i.first_imm() & 0xFFFF);
+            }
+            if (const auto callee = side.callees.find(to); callee != side.callees.end() && callee->second.removes) out.removes = *callee->second.removes / 2;
+            out.makes_room = decompile::describe::is_stack_probe(side_code(side, to.seg).bytes(), to.off);
+            return out;
+        }, cases);
+    };
+
+    std::set<std::uint32_t> with_code;
+    for (const auto& [n, at] : s.tables.place) with_code.insert(at.seg);
+
     const std::set<std::string> wide_set(s.tables.wide.begin(), s.tables.wide.end());
     for (const std::string& name : names) {
         const auto fn = s.tables.funcs.find(name);
@@ -1374,7 +1540,22 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         const Bytes code_bytes = code;
         const auto span_of = [](ByteView bytes, std::size_t from, std::size_t to) { return bytes.subspan(std::min(from, bytes.size()), std::min(to, bytes.size()) - std::min(from, bytes.size())); };
         const FrameUse frame_orig = frame_use(span_of(code_bytes, span.start, span.end));
-        const FrameUse frame_ours = frame_use(ours_code(bseg, boff));
+        const Bytes built_bytes = ours_code(bseg, boff);
+        const FrameUse frame_ours = frame_use(built_bytes);
+        const PointerCalls pointers_orig = pointer_sites(code_orig, oseg, span.start, span.end);
+        const PointerCalls pointers_ours = pointer_sites(code_ours, bseg, boff, boff + static_cast<std::uint32_t>(built_bytes.size()));
+        base_orig.watched = pointers_orig.places();
+        base_ours.watched = pointers_ours.places();
+        const std::uint32_t built_end = boff + static_cast<std::uint32_t>(built_bytes.size());
+        const auto body_of = [&](SideCode& side, std::uint32_t segment, std::uint32_t from, std::uint32_t end) {
+            const decompile::describe::Code16& all = side_code(side, segment);
+            return decompile::describe::function_code(all, from, std::min<std::int64_t>(end, all.size()), true);
+        };
+        const std::vector<decompile::describe::Insn> body_orig = body_of(code_orig, oseg, span.start, span.end), body_ours = body_of(code_ours, bseg, boff, built_end);
+        base_orig.texts.clear();
+        base_ours.texts.clear();
+        name_texts({nef, oseg, static_cast<std::uint32_t>(span.start), static_cast<std::uint32_t>(span.end), body_orig, orig_here, base_orig.texts},
+                   {built_module, bseg, boff, built_end, body_ours, ours_here, base_ours.texts}, with_code);
         base_orig.argument_places = base_ours.argument_places = takes_argument_place(ByteView(code).subspan(std::min<std::size_t>(span.start, code.size())), span.end - span.start);
         lanes::JumpTable jumps(std::move(code), oseg);
         lanes::Win16Target original_target{s.original, oseg, ooff, !far, wide, span};
@@ -1395,6 +1576,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             std::vector<std::pair<std::string, std::uint32_t>> answered;
         };
         std::vector<Brought> brought;   // the inputs judged on which the original returned and jumped a way it had not before
+        std::set<std::uint32_t> pointed_known;   // the original's calls through a pointer whose arguments were compared
         std::set<std::uint64_t> last_path, agreed;   // the original's instructions: its last run's, and those of every run on which the two did the same
         std::shared_ptr<concolic::Exploration<Vector16>> exploration;
         std::vector<std::pair<Vector16, emulate::Run>> explored_runs;
@@ -2073,27 +2255,45 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                             add_unsaid(unsaid, theirs, again, [&](std::size_t call) { return call < other.calls.size() && other.calls[call] == fa.print.calls[call]; });
                         }
                         d = handed_difference(theirs, name_orig, mine, name_ours, calls, unsaid);
-                        // (nor is a function's address, picked out of the data and taken for a number, another number: as above)
-                        if (d && !moved.empty()) {
-                            unmoved = true;
-                            ours_run(v, dimg);
-                            unmoved = false;
-                            if (ours_trace != nullptr && !handed_difference(theirs, name_orig, handed_records(*ours_trace, frame_ours, data.size()), name_orig, calls, unsaid)) d.reset();
-                        }
                     } catch (const NotFoundError&) {
                         throw;
                     } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
-                        unmoved = false;
                     }
                     last_orig = kept_orig;
-                    last_ours = kept_ours;
                     orig_trace = kept_orig_trace;
-                    ours_trace = kept_ours_trace;
                 }
                 if (d) {
                     if (diverging) diverge_write(s.image, name, gate_input_text(v), d->second, last_orig, fa.print, last_ours, fb);
                     return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + d->second};
                 }
+            }
+            // (and the calls through a pointer: where that leads nowhere the run ends, and where it leads to a function of the module's, that takes what it takes.
+            // DSKMAINT's 4:BC80 handed one two words for fourteen, and passed)
+            if (orig_trace != nullptr && ours_trace != nullptr && !v.context && !pointers_orig.places().empty()) {
+                const std::vector<PointedCall> theirs = pointed_calls(*orig_trace, pointers_orig, orig_here), mine = pointed_calls(*ours_trace, pointers_ours, ours_here);
+                std::set<PointedWord> unsaid;
+                auto d = pointed_difference(theirs, mine, unsaid);
+                if (d) {
+                    const emulate::Run kept_orig = last_orig;
+                    const std::shared_ptr<const w16::Trace16> kept_trace = orig_trace;
+                    try {
+                        for (std::uint32_t salt = 0; salt < 5; ++salt) {
+                            original_run(over_junk(v, salt), v.noisy ? noisy : Bytes(), nullptr);
+                            add_unsaid(unsaid, theirs, pointed_calls(*orig_trace, pointers_orig, orig_here));
+                        }
+                        d = pointed_difference(theirs, mine, unsaid);
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                    }
+                    last_orig = kept_orig;
+                    orig_trace = kept_trace;
+                }
+                if (d) {
+                    if (diverging) diverge_write(s.image, name, gate_input_text(v), *d, last_orig, fa.print, last_ours, fb);
+                    return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
+                }
+                pointed_known.merge(pointed_compared(theirs, mine));
             }
             agreed.insert(went.begin(), went.end());
             cases_judged.insert(cases.begin(), cases.end());
@@ -2583,6 +2783,10 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             ran += "; not run:";
             for (const std::uint32_t at : reach.calls_not_run) ran += std::format(" {:04X}", at);
         }
+        std::string unknown;
+        for (const std::uint32_t at : reach.pointer_calls_run)
+            if (!pointed_known.contains(at)) unknown += std::format(" {:04X}", at);
+        if (!unknown.empty()) ran += "; arguments not known:" + unknown;
         answers.push_back({name, why.empty() ? store::Verdict::Equivalent : store::Verdict::Inconclusive, why.empty() ? seen : why, std::move(ran)});
     }
     return answers;

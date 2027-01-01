@@ -426,7 +426,8 @@ struct Checked {
     std::string name;
     std::uint64_t ran = 0, instructions = 0;
     double share() const { return instructions == 0 ? 0.0 : static_cast<double>(ran) / static_cast<double>(instructions); }
-    bool whole() const { return instructions != 0 && ran >= instructions; }
+    bool arguments_unknown = false;   // a call through a pointer ran, but what it hands its callee could not be compared
+    bool whole() const { return instructions != 0 && ran >= instructions && !arguments_unknown; }
 };
 // Built::checked, the least run first; the same share by name.
 std::vector<Checked> least_run_first(const std::map<std::string, std::string>& checked);

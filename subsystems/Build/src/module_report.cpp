@@ -133,14 +133,16 @@ std::string Built::report() const {
         std::vector<internal::Checked> part = internal::least_run_first(checked);
         std::erase_if(part, [](const internal::Checked& c) { return c.whole(); });
         const auto under_half = std::count_if(part.begin(), part.end(), [](const internal::Checked& c) { return c.share() < 0.5; });
+        const auto unknown = std::count_if(part.begin(), part.end(), [](const internal::Checked& c) { return c.arguments_unknown; });
         out.push_back(std::format("  checked     {} functions' C did what the original does: {} with every instruction of the original run", checked.size(), checked.size() - part.size()));
+        if (unknown != 0) out.push_back(std::format("              {} call through a pointer with arguments that could not be compared (\"arguments not known\" in checked.txt): not wholly checked either", unknown));
         if (!part.empty()) {
             constexpr std::size_t kNamed = 60, kOnLine = 6;
             std::string lines;
             for (std::size_t i = 0; i < std::min(kNamed, part.size()); ++i)
                 lines += std::format("{}{} {}%", i % kOnLine == 0 ? "\n              " : ", ", part[i].name, static_cast<int>(100 * part[i].share()));
             if (part.size() > kNamed) lines += std::format("\n              and {} more: checked.txt in the build's folder", part.size() - kNamed);
-            out.push_back(std::format("              {} NOT WHOLLY CHECKED: part of the original was never run ({} of them less than half of it){}", part.size(), under_half, lines));
+            out.push_back(std::format("              {} NOT WHOLLY CHECKED: part of the original was never run or compared ({} of them less than half of it run){}", part.size(), under_half, lines));
         }
     }
     std::ranges::move(calls_compared::report_lines(calls), std::back_inserter(out));
