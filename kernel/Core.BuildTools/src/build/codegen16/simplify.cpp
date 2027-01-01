@@ -153,6 +153,11 @@ public:
         use_at_once();
         test_results();
         part_tests();
+        if (commas_in_tests()) {
+            split_values(f_);
+            use_at_once();
+            test_results();
+        }
         choose_numbers();
         if (f_.steps_pointers) step_pointers(f_);
         count_times();
@@ -476,6 +481,24 @@ private:
                 f_.body.insert(f_.body.begin() + static_cast<std::ptrdiff_t>(i) + 2, label);
             }
         }
+    }
+
+    // `(v = f(), v == 0)` as a test: what comes before the comma is a step of its own, when it gives a long variable a new value, which then needs
+    // nothing of the place the old one has.
+    bool commas_in_tests() {
+        bool found = false;
+        for (std::size_t i = 0; i < f_.body.size(); ++i) {
+            Node* const test = f_.body[i].value;
+            if (f_.body[i].kind != Step::Kind::Branch || test->op != Op::Comma) continue;
+            const Node& first = *test->a;
+            if (first.op != Op::Assign || size_of(first.type) != 4 || first.a->op != Op::LocalAddress) continue;
+            Step give;
+            give.value = test->a;
+            f_.body[i].value = condition(test->b, f_.body[i].when);
+            f_.body.insert(f_.body.begin() + static_cast<std::ptrdiff_t>(i), give);
+            found = true;
+        }
+        return found;
     }
 
     // Two ways that only give one of two numbers, by whether something is 0: a choice, which needs no jump.

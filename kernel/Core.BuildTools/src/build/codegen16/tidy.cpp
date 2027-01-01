@@ -1556,7 +1556,7 @@ void finish(Body& body, const Function& f, const std::vector<Local>& locals) {
     if (pushed_too) ++used[*pushed_too];
     std::vector<bool> has_place(locals.size(), false);
     for (std::size_t i = 0; i < locals.size(); ++i)
-        if (locals[i].has_place) has_place[home_of(static_cast<int>(i))] = true;
+        if (locals[i].has_place && !f.shortest) has_place[home_of(static_cast<int>(i))] = true;
     const bool naked = f.entry == Entry::Naked, interrupt = f.entry == Entry::Interrupt, saves_all = interrupt || f.entry == Entry::SavesRegisters;
     const std::optional<HelperFrame> helper = f.frame_helper != 0 ? std::optional<HelperFrame>(std::in_place, f) : std::nullopt;
     if (!f.saves_si_di || naked || saves_all || helper) kept = 0;
