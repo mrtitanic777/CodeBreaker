@@ -357,6 +357,7 @@ struct Facts {
     const std::set<std::string>* functions = nullptr;
     const std::map<std::string, std::int64_t>* struct_sizes = nullptr;
     const std::set<std::string>* called_through = nullptr;
+    const std::set<std::string>* imports = nullptr;      // functions of other modules, declared without their parameters
     const std::map<std::string, std::string>* aliases = nullptr;
     const std::set<std::string>* pointer_globals = nullptr;
     const std::map<std::string, std::int64_t>* takes = nullptr;
@@ -384,7 +385,7 @@ struct Facts {
     std::map<std::pair<std::int64_t, std::int64_t>, std::string> segment_places;   // {(segment, offset): function}
     bool said = false;                                   // whether the module said anything of the function
     struct Own {
-        std::set<std::string> functions, called_through, pointer_globals;
+        std::set<std::string> functions, called_through, pointer_globals, imports;
         std::map<std::string, std::int64_t> struct_sizes, takes;
         std::map<std::string, std::string> aliases;
         std::map<std::string, PlannedStruct> struct_fields;

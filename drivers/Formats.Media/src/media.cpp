@@ -1,4 +1,5 @@
 #include "formats/media.hpp"
+#include "formats/dell_bios.hpp"
 #include "formats/disc_image.hpp"
 #include "formats/iso9660.hpp"
 #include "core/sys.hpp"
@@ -486,6 +487,10 @@ std::vector<std::unique_ptr<Volume>> volumes(const std::filesystem::path& image,
         throw FormatError(kReader, 0, std::format("{}: a folder, and not a Games-on-Demand package", image.filename().string()));
     const Source whole(image);
     std::vector<std::unique_ptr<Volume>> out;
+    if (auto bios = dell_bios::DellBiosVolume::try_open(image)) {   // (a Windows program with the BIOS behind it)
+        out.push_back(std::make_unique<dell_bios::DellBiosVolume>(std::move(*bios)));
+        return out;
+    }
 
     // A disc (checked first: an Xbox 360 disc and other discs have more than one tree).
     constexpr std::uint32_t kLayouts[3][2] = {{2048, 0}, {2352, 16}, {2352, 24}};   // plain, raw mode 1, raw mode 2

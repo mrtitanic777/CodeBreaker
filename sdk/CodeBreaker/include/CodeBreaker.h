@@ -17,8 +17,8 @@ CB_EXTERN_C_BEGIN
 CB_API CbStatus CbSdk_Start(void);
 CB_API CbStatus CbSdk_Stop(void);
 
-/* Loads every driver DLL in `folder` (Formats.*.dll); `loaded` gets how many loaded. A DLL that is already loaded
-   or will not load is skipped. */
+/* Loads every driver DLL in `folder`: first the ones a person added (every DLL in its folder Addons), then Formats.*.dll;
+   `loaded` gets how many loaded. A DLL that is already loaded, that is no driver or that will not load is skipped. */
 CB_API CbStatus CbSdk_LoadDrivers(const char* folder, uint32_t* loaded);
 
 /* "CB_STATUS_OBJECT_NAME_NOT_FOUND" for that code: a static string, never freed. */

@@ -346,6 +346,8 @@ void TestParts() {
     EXPECT(Has(fixture.Check(), 3, "shells/One/src/Use.cpp"));
     fixture.Component("shells/One", "One", "exe", "shell", "CbOne_", "", ", \"parts\": [{\"name\": \"Core.dll\", \"base\": 0}, {\"name\": \"Judge.exe\"}]");
     EXPECT(fixture.Check().empty());
+    fixture.Write("kernel/Core/component.json", "{\"name\": \"Core\", \"kind\": \"dll\", \"layer\": \"core\", \"prefix\": \"CbCore_\", \"description\": \"d\", "
+                                                "\"dependencies\": [], \"exports\": [{\"name\": \"CbCore_Start\", \"ordinal\": 1}]}");
     fixture.Component("shells/One", "One", "exe", "shell", "CbOne_", "", ", \"parts\": [{\"name\": \"Core.dll\"}, {\"name\": \"Core.dll\"}, {\"name\": \"Judge.exe\"}]");
     EXPECT(Has(fixture.Check(), 4, "shells/One/component.json"));  // (two of one ordinal)
     fixture.Component("shells/One", "One", "exe", "shell", "CbOne_", "", ", \"parts\": [{\"name\": \"Gone.dll\"}, {\"name\": \"Judge.exe\"}]");

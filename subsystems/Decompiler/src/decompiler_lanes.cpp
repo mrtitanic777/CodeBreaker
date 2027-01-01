@@ -535,16 +535,19 @@ void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, Libr
         d.names[va] = name;
     }
     // (and the C library's own _ftol, reached by `jmp [_ftol]`: its argument is on the floating-point stack, and OPENGL32's and GLU32's C called it with none)
-    std::set<std::uint64_t> ftol_slots;
+    // (and the stack probe, `jmp [_chkstk]`: it makes the frame, and a caller whose stack was not followed past it called what came after without arguments)
+    std::map<std::uint64_t, std::string> ftol_slots;
     for (const formats::pe::Import& i : image.imports())
-        if (i.name == "_ftol") ftol_slots.insert(i.slot_va);
+        if (i.name == "_ftol") ftol_slots.emplace(i.slot_va, "_ftol");
+        else if (i.name == "_chkstk" || i.name == "_alloca_probe") ftol_slots.emplace(i.slot_va, "__alloca_probe");
     if (!ftol_slots.empty())
         for (auto& [va, name] : d.names) {
             const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 6);
             if (!code || code->size() < 6 || (*code)[0] != 0xFF || (*code)[1] != 0x25) continue;
             const std::uint64_t slot = (*code)[2] | ((*code)[3] << 8) | ((*code)[4] << 16) | (static_cast<std::uint32_t>((*code)[5]) << 24);
-            if (!ftol_slots.contains(slot)) continue;
-            name = "_ftol";
+            const auto helper = ftol_slots.find(slot);
+            if (helper == ftol_slots.end()) continue;
+            name = helper->second;
             renamed.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", name);
         }
     std::map<std::string, std::string> argued;   // "F\t<va>\t" -> its arguments, `4,4`
@@ -1090,7 +1093,18 @@ DosProgramC Decompiler::decompile_dos(const std::filesystem::path& module, const
         if (const auto it = d->interrupts.find(name); it != d->interrupts.end())
             for (const analyze::dos_functions::Interrupt& i : it->second)
                 calls.push_back({i.number, i.ah ? std::optional<std::uint32_t>(*i.ah) : std::nullopt, i.al ? std::optional<std::uint32_t>(*i.al) : std::nullopt, i.address});
-        result.functions.texts.insert_or_assign(name, table.annotate(text, calls));
+        // (the convention of one that answers in a flag says which: a comment in the C)
+        std::string said = table.annotate(text, calls);
+        for (const auto& [suffix, flag] : {std::pair<std::string_view, std::string_view>{"_cf", "/* returns the carry flag */\n"}, {"_zf", "/* returns the zero flag */\n"}, {"_ax", "/* its callers test a flag it leaves as well */\n"}})
+            for (const std::string_view plain : {"__cdecl16near", "__cdecl16far"}) {
+                const std::string whole = std::string(plain) + std::string(suffix);
+                const std::size_t at = said.find(whole);
+                if (at == std::string::npos) continue;
+                const bool heading = said.find('{') > at;
+                said = text::replace_all(said, whole, plain);
+                if (heading) said = std::string(flag) + said;
+            }
+        result.functions.texts.insert_or_assign(name, std::move(said));
     }
     result.description = d;
     result.library = library.found;

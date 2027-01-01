@@ -2050,12 +2050,49 @@ void p_stack_compares(Nodes& nodes, const std::set<std::string>&) {
 
 void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex FL("(?m)^  ([A-Za-z_][\\w ]*?(?:\\s*\\*+\\s*|\\s))([a-z]+Stack_([0-9a-f]+))(?: \\[(\\d+)\\])?;[ \\t]*$"),
-        AMP("&\\s*\\Z");
+        AMP("&\\s*\\Z"),
+        // (and a place of the frame read before the function wrote it, named by where it is: `in_stack_ffffffdc`, 24h below the frame's end)
+        PLACES("(?m)^  ([A-Za-z_][\\w ]*?(?:\\s*\\*+\\s*|\\s))([a-z]+StackY?_([0-9a-f]+)|in_stack_(ffff[0-9a-f]{4}))(?: \\[(\\d+)\\])?;[ \\t]*$"),
+        NAMELESS("stack0x(ffff[0-9a-f]{4})"), LARGE(".*?([a-z]+Stack_[0-9a-f]+) ?\\[(\\d{4,})\\]"),
+        FROM_ESP("x?[a-z]*(?:unknown|char|int)1? a[a-z]*StackY?_([0-9a-f]{7,8}) ?\\[\\d{8,}\\]");
+    // (bytes from nearly 2 GB below the frame: how ESP itself is written when three of its bytes are kept, and no compiler takes an array like it. It is a number of
+    // bytes below the first argument. NT 4's NtQueryTimer, CSRSS)
+    if (const X& given = now->doc.get("params"); now->f.called_through != nullptr && given.is_list() && !stmts(given).empty())
+        for (const X& v : now->locals) {
+            const re::Match m = FROM_ESP.fullmatch(py::strip(decl_now(v)));
+            if (!m) continue;
+            const std::string name = loc_name(v), put = "((uint1 *)&" + param_name(stmts(given)[0]) + " + " + std::to_string(static_cast<std::int32_t>(0xfffffffcU - static_cast<std::uint32_t>(std::stoul(m.group(1), nullptr, 16)))) + ")";
+            for (auto& np : nodes)
+                if (at(np.e, "node") == "Name" && name_of(np.e) == name && !in_whole(np.e)) rewrite(np.e, [put](const X&) { return put; });
+            now->drop.insert(name);
+        }
+    // (an array of a page and more that nothing names is the decompiler's guess of what an index could reach, no local: with it, VSQP6's NumtoLetters took 32 KB
+    // of the stack for eight letters)
+    if (now->f.called_through != nullptr)
+        for (const X& v : now->locals) {
+            const re::Match m = LARGE.fullmatch(py::strip(decl_now(v)));
+            if (!m || m.group(2).size() > 9 || std::stoll(m.group(2)) < 4096) continue;
+            const std::string name = m.group(1);
+            const auto names_it = [&](const X& e) { return at(e, "node") == "Name" && (name_of(e) == name || name_of(e) == "_" + name); };
+            if (std::ranges::none_of(nodes, [&](const auto& np) { return names_it(np.e); }) &&
+                std::ranges::none_of(now->shown.items, [&](const auto& kv) { return kv.second.find(name) != std::string::npos; }))
+                now->drop.insert(name);
+        }
     std::vector<X> locs = live_locals();
     if (locs.empty()) return;
     Locals lv(nodes, locs);
     std::string region = lv.region;
-    auto found = FL.finditer(region);
+    std::int64_t deepest = 0;   // the deepest place the 32-bit C names that no local begins at: `&stack0xffffffdc`
+    if (now->f.called_through != nullptr)
+        for (auto& np : nodes)
+            if (at(np.e, "node") == "Name" && now->seen.count(id(np.e)))
+                if (const re::Match m = NAMELESS.fullmatch(name_of(np.e))) deepest = std::max<std::int64_t>(deepest, 0x100000000LL - std::stoll(m.group(1), nullptr, 16));
+    const bool entry = std::ranges::any_of(nodes, [](const auto& np) { return at(np.e, "node") == "Name" && name_of(np.e) == ENTRY_SP && now->seen.count(id(np.e)) != 0; });
+    // (RASMXS copies with its entry ESP, and has no local but those places: they are the frame)
+    const bool by_places = deepest != 0 || (now->f.called_through != nullptr && entry && FL.finditer(region).empty());
+    const re::Regex& line = by_places ? PLACES : FL;
+    const int counted = by_places ? 5 : 4;
+    auto found = line.finditer(region);
     if (found.empty()) return;
     std::set<std::string> names;
     for (auto& m : found) names.insert(m.group(2));
@@ -2077,9 +2114,9 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
         return false;
     };
     bool any_arr = false;
-    for (auto& m : found) any_arr = any_arr || (m.has(4) && !m.group(4).empty());
-    bool any_addr = false;
-    if (!esp && !any_arr)
+    for (auto& m : found) any_arr = any_arr || (m.has(counted) && !m.group(counted).empty());
+    bool any_addr = deepest != 0;
+    if (!esp && !any_arr && !any_addr)
         for (auto& np : nodes)
             // (`_axStack_10`: the local read wider than it is, with those behind it)
             if (at(np.e, "node") == "Name" && seen.count(id(np.e)) && ((names.count(name_of(np.e)) && addressed(np.e)) || (py::startswith(name_of(np.e), "_") && names.count(name_of(np.e).substr(1))))) {
@@ -2101,6 +2138,7 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
         else {
             auto it = SIZEOF.find(ty);
             if (it != SIZEOF.end()) size = it->second;
+            else if (by_places && (ty == "unkbyte3" || ty == "unkint3" || ty == "unkuint3")) size = 4;   // (an int, in the C)
             else {
                 if (sizes == nullptr) return;
                 const auto s = sizes->find(ty);
@@ -2108,9 +2146,15 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
                 size = s->second;
             }
         }
-        bool has = m.has(4) && !m.group(4).empty();
-        int64_t count = has ? py::int_parse(m.group(4), 10) : 1;
-        items.push_back({py::int_parse(m.group(3), 16), size * count, ty, m.group(2), has ? m.group(4) : "", has});
+        bool has = m.has(counted) && !m.group(counted).empty();
+        int64_t count = has ? py::int_parse(m.group(counted), 10) : 1;
+        const bool by_place = by_places && m.has(4) && !m.group(4).empty();
+        items.push_back({by_place ? 0x100000000LL - py::int_parse(m.group(4), 16) : py::int_parse(m.group(3), 16), size * count, ty, m.group(2), has ? m.group(counted) : "", has});
+    }
+    if (deepest != 0 && std::ranges::none_of(items, [&](const Item& it) { return it.off >= deepest; })) {
+        const std::string name = "lowStack_" + pyx(deepest);   // (the frame reaches down to it)
+        names.insert(name);
+        items.push_back({deepest, 1, "uint1", name, "1", true});
     }
     std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
         if (a.off != b.off) return a.off > b.off;
@@ -2119,6 +2163,29 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
         return a.name > b.name;
     });
     Strs fields;
+    // Locals that share bytes: `uStack_224`, and `axStack_223 [260]` in its last three. In the 32-bit C each is at its own place, in as many structures over
+    // one another as that takes. (Windows NT 4's SKDLL: the function had no frame at all, and its entry ESP no name.)
+    bool shared = false;
+    if (now->f.called_through != nullptr && !items.empty()) {
+        int64_t end = -items.front().off;
+        for (const Item& it : items) shared = shared || -it.off < end, end = std::max(end, -it.off + it.size);
+    }
+    if (shared) {
+        const int64_t top = items.front().off;
+        std::vector<std::pair<int64_t, std::string>> layers;   // where each ends, and its fields
+        for (const Item& it : items) {
+            auto layer = std::ranges::find_if(layers, [&](const auto& l) { return l.first <= -it.off; });
+            if (layer == layers.end()) layer = layers.insert(layers.end(), {-top, std::string()});
+            if (const int64_t gap = -it.off - layer->first; gap > 0) layer->second += " uint1 _gap_" + std::to_string(layer - layers.begin()) + "_" + pyx(it.off) + "[" + std::to_string(gap) + "];";
+            layer->second += " " + it.ty + " " + it.name + (it.has_arr ? "[" + it.arr + "]" : std::string()) + ";";
+            layer->first = -it.off + it.size;
+        }
+        std::string all = "union {";
+        for (const auto& [end, text] : layers) all += " struct {" + text + " };";
+        fields.push_back(all + " uint1 _whole[" + std::to_string(top) + "]; };");
+        items.clear();
+        if (std::ranges::any_of(layers, [](const auto& l) { return l.first > 0; })) return;
+    }
     std::optional<int64_t> pos;
     for (auto& it : items) {
         int64_t addr = -it.off;
@@ -2133,7 +2200,7 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
     if (pos && *pos < 0) fields.push_back("uint1 _rest[" + std::to_string(-*pos) + "];");
     std::string decl = "  struct { " + py::join(" ", fields) + " } _f;   /* locals at their offsets in the original's frame */";
     bool first = true;
-    now->locals_text = FL.sub_fn([&](const re::Match&) {
+    now->locals_text = line.sub_fn([&](const re::Match&) {
         if (first) {
             first = false;
             return decl;
@@ -2218,10 +2285,11 @@ void p_locals_through(Nodes& nodes, const std::set<std::string>&) {
 // (A place no local begins at has a name by itself, `stack0xffffffd9` or `_Stack_20`: 27h and 20h below the frame's end, which is the end of `_f`.)
 void p_wide_locals(Nodes& nodes, const std::set<std::string>&) {
     if (now->f.called_through == nullptr || now->frame.empty()) return;
-    static const re::Regex PLACE("stack0x([0-9a-f]{8})|_?Stack_([0-9a-f]+)"), OWN("\\w*Stack_([0-9a-f]+)(?:_\\d+)?");
+    static const re::Regex PLACE("stack0x([0-9a-f]{8})|_?Stack_([0-9a-f]+)"), OWN("\\w*StackY?_([0-9a-f]+)(?:_\\d+)?");
     std::int64_t longest = 0;
     for (const std::string& n : now->frame)
         if (const re::Match m = OWN.fullmatch(n)) longest = std::max<std::int64_t>(longest, std::stoll(m.group(1), nullptr, 16));
+        else if (py::startswith(n, "in_stack_ffff")) longest = std::max<std::int64_t>(longest, 0x100000000LL - std::stoll(n.substr(9), nullptr, 16));
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") != "Name" || in_whole(e)) continue;
@@ -2284,6 +2352,29 @@ void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
     for (const X& v : now->locals)
         if (const re::Match m = HELD.fullmatch(py::strip(decl_now(v))))
             if (const std::string number = as_wide(m.group(1)); !number.empty()) locals[m.group(2)] = number;
+    // (an array no longer than three bytes, taken as the number in it: `CONCAT13(b, axStack_c)`. C would give where it is -- and did, in 40 programs. Four bytes
+    // may be meant either way, and say so)
+    static const re::Regex BYTES("\\w*?([1248]) *\\[(\\d+)\\]"), PIECES("(?:CONCAT|SUB|ZEXT|SEXT)([1-8])([1-8])");
+    const auto array_bytes = [&](const X& e) -> int {
+        const X type = e.get("node") == "Name" ? e.get("type") : X();
+        const re::Match m = type.is_dict() && type.get("kind") == "array" ? BYTES.fullmatch(py::strip(type_text(type, ""))) : re::Match();
+        return m && m.group(2).size() < 3 ? std::stoi(m.group(1)) * std::stoi(m.group(2)) : 0;
+    };
+    const auto number_in = [](const std::string& at_it, int bytes) {
+        return bytes == 3 ? "(*(uint2 *)" + at_it + " | (uint4)" + at_it + "[2] << 0x10)" : "*(uint" + std::to_string(bytes) + " *)" + at_it;
+    };
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        const X& p = np.p;
+        const int bytes = at(e, "node") == "Name" && !p.is_none() && p.get("node") == "Call" && !in_whole(e) ? array_bytes(e) : 0;
+        if (bytes < 1 || bytes > 3 || at(at(p, "target"), "node") != "Name") continue;
+        const re::Match m = PIECES.fullmatch(name_of(at(p, "target")));
+        const std::vector<X> args = stmts(p.get("args"));
+        if (!m || args.empty()) continue;
+        const bool pair = py::startswith(m.group(0), "CONCAT"), widened = m.group(0).find("EXT") == 1;
+        const int asked = same(args[0], e) ? std::stoi(m.group(1)) : pair && args.size() > 1 && same(args[1], e) ? std::stoi(m.group(2)) : 0;
+        if (asked == bytes || (widened && asked != 0)) rewrite(e, [bytes, number_in](const X& x) { return number_in(raw_now(x), bytes); });
+    }
     for (auto& np : nodes) {
         const X& e = np.e;
         const X& p = np.p;
@@ -2308,6 +2399,15 @@ void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
             static const re::Regex SET_WHOLE("\\w*?([1248]) *\\[(\\d+)\\]");
             const re::Match m = target.get("node") == "Name" && type.is_dict() && type.get("kind") == "array" ? SET_WHOLE.fullmatch(py::strip(type_text(type, ""))) : re::Match();
             const int bytes = m ? std::stoi(m.group(1)) * std::stoi(m.group(2)) : 0;
+            if (const int given = array_bytes(value); bytes == 3 && !in_whole(e) && (value.get("node") == "Call" || given == 3)) {
+                rewrite(e, [target, value, given, number_in](const X&) { return "codebreaker_set3(" + expr(target) + "," + (given == 3 ? number_in(expr(value), 3) : expr(value)) + ")"; });
+                continue;
+            }
+            if ((bytes == 2 || bytes == 4) && array_bytes(value) == bytes && !in_whole(target) && !in_whole(value)) {   // (`a1_00 = _f.axStack_c`: NTVDM's demRenameFCB)
+                const std::string number = "*(int" + std::to_string(bytes) + " *)";
+                for (const X& side : {target, value}) rewrite(side, [number](const X& t) { return number + raw_now(t); });
+                continue;
+            }
             if ((bytes == 1 || bytes == 2 || bytes == 4) && value.get("node") == "Call" && !in_whole(target))
                 rewrite(target, [bytes](const X& t) { return "*(int" + std::to_string(bytes) + " *)" + raw_now(t); });
             continue;
@@ -2319,6 +2419,10 @@ void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
             static const re::Regex NUMBERS("\\w*?([1248]) *\\[(\\d+)\\]");
             const re::Match m = NUMBERS.fullmatch(py::strip(type_text(type, "")));
             const int bytes = m ? std::stoi(m.group(1)) * std::stoi(m.group(2)) : 0;
+            if (bytes == 3 && p.get("node") == "Assign" && !py::truthy(p.get("op")) && !in_whole(at(p, "target"))) {
+                const X x = at(e, "x"), target = at(p, "target");
+                rewrite(p, [x, target](const X&) { return "codebreaker_set3(" + expr(target) + "," + expr(x) + ")"; });
+            }
             if (bytes == 1 || bytes == 2 || bytes == 4) {
                 const std::string number = "int" + std::to_string(bytes);
                 const X x = at(e, "x");
@@ -2328,7 +2432,12 @@ void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
             }
             continue;
         }
-        if (const std::string number = number_of(e.get("type")); !number.empty()) {
+        std::string number = number_of(e.get("type"));
+        // (made of a floating number, `*k = (s_X)(*k / x)`: its bits, where `(int4)` would make another number of it. GLU32)
+        if (const X from = at(e, "x").get("type"), to = e.get("type"); from.is_dict() && to.is_dict() && to.get("kind") != "ptr" && to.get("kind") != "array")
+            if (const std::string text = py::strip(type_text(from, "")); text == "float4" || text == "float8")
+                if (const auto size = now->f.struct_sizes->find(py::strip(type_text(to, ""))); size != now->f.struct_sizes->end() && size->second == (text == "float4" ? 4 : 8)) number = text;
+        if (!number.empty()) {
             const X x = at(e, "x");
             rewrite(e, [number, x](const X&) { return "(" + number + ")(" + expr(x) + ")"; });
             if (p.is_none() || in_whole(p)) continue;
@@ -2344,12 +2453,42 @@ void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
 // number of no known kind made a floating one -- the processor's `fild` takes it with its sign, where C would take `(float8)x` of an unsigned x.
 void p_flat_steps(Nodes& nodes, const std::set<std::string>&) {
     if (now->f.called_through == nullptr) return;
-    static const re::Regex CODE("code \\*"), KIND("xunknown([248])"), THROUGH("\\(?\\*\\(uint4 \\*\\).*", re::S);
+    static const re::Regex CODE("code \\*"), KIND("(?:xunknown(?=[248])|uint(?=8))([248])"), THROUGH("\\(?\\*\\(uint4 \\*\\).*", re::S);
+    std::set<std::string> params;
+    for (const X& v : stmts(now->doc.get("params"))) params.insert(param_name(v));
     for (auto& np : nodes) {
         const X& e = np.e;
         const X& p = np.p;
         if (in_whole(e)) continue;
         const X type = e.get("type");
+        // (an argument taken with what is behind it, or as wide as its place on the stack: `_a10`, a double in two words. GLU32, OS2)
+        if (at(e, "node") == "Name" && type.is_dict() && type.get("kind") != "array" && type.get("kind") != "fn" && !field_sym(e))
+            if (const std::string name = name_of(e); py::startswith(name, "_") && !params.contains(name) && params.contains(name.substr(1))) {
+                const std::string text = py::strip(type_text(type, ""));
+                if (!text.empty()) {
+                    rewrite(e, [text, name](const X&) { return "*(" + text + (text.back() == '*' ? "*)&" : " *)&") + name.substr(1); });
+                    continue;
+                }
+            }
+        // (a function's own bytes written over, `ExInterlockedPopEntrySList = 0xe9` -- the kernel and the HALs of Windows NT 4 put a jump there -- or read at
+        // another width, `_KeX`; and a place counted from where one begins, `KiStartUnexpectedRange + n`)
+        if (at(e, "node") == "Name" && !field_sym(e) && now->f.functions != nullptr && !p.is_none() && !in_whole(p)) {
+            const std::string name = name_of(e), own = now->f.functions->count(name) ? name : py::startswith(name, "_") && now->f.functions->count(name.substr(1)) ? name.substr(1) : "";
+            static const re::Regex NUMBER("(?:int|uint|xunknown|float)[1248]");
+            if (!own.empty() && p.get("node") == "Assign" && same(p.get("target"), e)) {
+                std::string text = type.is_dict() ? py::strip(type_text(type, "")) : std::string();
+                if (const X given = at(p, "value").get("type"); !NUMBER.fullmatch(text) && given.is_dict()) text = py::strip(type_text(given, ""));
+                if (text == "code") text = "uint1";   // (a byte of an instruction)
+                if (NUMBER.fullmatch(text)) {
+                    rewrite(e, [text, own](const X&) { return "*(" + text + " *)" + own; });
+                    continue;
+                }
+            }
+            if (own == name && !own.empty() && !type.is_dict() && p.get("node") == "Binary" && (p.get("op") == "+" || p.get("op") == "-")) {
+                rewrite(e, [own](const X&) { return "(int4)" + own; });
+                continue;
+            }
+        }
         if (at(e, "node") == "Name" && type.is_dict() && p.get("node") == "Binary" && !in_whole(p) && (p.get("op") == "+" || p.get("op") == "-") && CODE.fullmatch(py::strip(type_text(type, "")))) {
             rewrite(e, [](const X& x) { return "(char *)" + raw_now(x); });
         } else if (at(e, "node") == "Unary" && e.get("op") == "*" && !py::truthy(e.get("postfix")) && type.is_dict() && in_whole(at(e, "x")) && THROUGH.fullmatch(expr(at(e, "x")))) {
@@ -2363,6 +2502,27 @@ void p_flat_steps(Nodes& nodes, const std::set<std::string>&) {
             if (!m) continue;
             const std::string start = "(" + py::strip(type_text(type, "")) + ")(int" + m.group(1) + ")(";
             rewrite(e, [start, x](const X&) { return start + expr(x) + ")"; });
+        }
+    }
+}
+
+// A float of 4 bytes handed to a function declared without its parameters -- one of another module, or one called through a pointer -- would go as a double,
+// 8 bytes: it goes as its bits. The OpenGL screen savers of Windows NT 4 (`glTranslatef(0, 0, z)`).
+void p_float_arguments(Nodes& nodes, const std::set<std::string>&) {
+    if (now->f.called_through == nullptr || now->f.imports == nullptr) return;
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Call" || in_whole(e)) continue;
+        const X target = at(e, "target");
+        if (target.get("node") == "Name" && !now->f.imports->count(name_of(target))) continue;
+        for (const X& a : stmts(e.get("args"))) {
+            const X node = a.get("node");
+            X type = a.get("type");
+            if (node == "Index")   // (what is read of an array is what the array holds: the operation that reads it may not know it for a float)
+                if (const X of = dict_or_empty(at(a, "arr").get("type")); of.get("kind") == "array" && at(of, "elem").is_dict()) type = at(of, "elem");
+            if (in_whole(a) || !type.is_dict() || py::strip(type_text(type, "")) != "float4") continue;
+            const bool place = node == "Name" || node == "Index" || node == "Select" || (node == "Unary" && a.get("op") == "*" && !py::truthy(a.get("postfix")));
+            rewrite(a, [place](const X& x) { return place ? "*(uint4 *)&" + raw_now(x) : "codebreaker_bits4(" + raw_now(x) + ")"; });
         }
     }
 }

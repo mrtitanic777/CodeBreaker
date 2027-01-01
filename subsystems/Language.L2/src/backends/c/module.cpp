@@ -163,6 +163,7 @@ void facts_from(const Given& g, Facts& f) {
     f.functions = g.functions != nullptr ? g.functions : &no_names;
     f.struct_sizes = g.struct_sizes != nullptr ? g.struct_sizes : &no_sizes;
     f.called_through = g.called_through != nullptr ? g.called_through : &no_names;
+    f.imports = g.imports;
     f.aliases = g.aliases != nullptr ? g.aliases : &no_aliases;
     f.pointer_globals = g.pointer_globals != nullptr ? g.pointer_globals : &no_names;
     f.takes = g.takes != nullptr ? g.takes : &no_sizes;

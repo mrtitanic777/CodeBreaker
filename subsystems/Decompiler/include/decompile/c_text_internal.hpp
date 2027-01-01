@@ -67,6 +67,8 @@ std::string helpers_used(std::span<const std::string* const> texts);
 bool handed_on(std::string_view name, std::span<const std::string* const> texts);
 // A function whose callers give it more arguments or fewer, and that takes only the address of the one from which they differ, was written with an open list:
 // `int4 __cdecl put(int4 id,xunknown1 a2) { .. = &a2; }` is `put(int4 id,...)`. -> its heading, and `text` with it, or nullopt.
+// Whether every call of `name` in the texts has `count` arguments (true where nothing calls it).
+bool called_with(std::string_view name, std::size_t count, std::span<const std::string* const> texts);
 std::optional<std::string> open_list(const std::string& name, const std::string& heading, std::string& text, std::span<const std::string* const> texts);
 // `_<prefix>Ram<8 hex digits>`: the core's name for the same place read at another width.
 bool is_underscored_ram_name(std::string_view name);

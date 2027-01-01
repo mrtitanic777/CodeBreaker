@@ -2,6 +2,8 @@
 // cb-unity: alone
 #include "app/window/app.hpp"
 
+#include "core/parts.hpp"
+
 namespace cb::app::window::ui {
 
 void WwApp::palette_refresh() {
@@ -61,8 +63,24 @@ void WwApp::palette_run(int pick) {
                     open_advanced(true);
                     break;
                 case palette::Place::Update: update_look(true); break;
+                case palette::Place::Licenses: open_licenses(); break;
             }
             break;
+    }
+}
+
+// In the program that opens text files: they are long.
+void WwApp::open_licenses() {
+    try {
+        const stdfs::path from = parts::licenses();
+        if (from.empty()) return;
+        const stdfs::path to = (parts::home().folder.empty() ? config::current().state() : parts::home().folder) / "Licenses.txt";
+        fs::make_dirs(to.parent_path());
+        fs::write_text(to, fs::read_text(from));
+        host_->open(fs::to_text(to));
+    } catch (const std::exception& e) {
+        model_.status_text = e.what();
+        invalidate();
     }
 }
 

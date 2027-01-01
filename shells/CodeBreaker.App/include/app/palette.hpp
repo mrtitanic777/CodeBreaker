@@ -19,7 +19,7 @@ namespace cb::app::palette {
 
 enum class Kind { Tool, Recent, GoTo };
 // What a Go to item opens.
-enum class Place { Convert, Tools, Settings, SettingsAdvanced, Update };
+enum class Place { Convert, Tools, Settings, SettingsAdvanced, Update, Licenses };
 
 struct Item {
     Kind kind = Kind::Tool;

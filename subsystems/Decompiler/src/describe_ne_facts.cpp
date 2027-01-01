@@ -68,6 +68,18 @@ std::vector<Insn> decode_resynced(const Code16& code, std::int64_t start, std::i
     return ins;
 }
 
+// Where the table of a switch's jump lies, from its operand (`word ptr cs:[bx + 2322h]`). One from 8000h on is written as a distance below zero: DSKMAINT's
+// 4:C164, `jmp word ptr cs:[bx - 3E97h]`, has its table at C169h.
+std::optional<std::int64_t> switch_table(std::string_view operand) {
+    if (!operand.starts_with("word ptr cs:[") || !operand.ends_with(']')) return std::nullopt;
+    const bool high = contains(operand, " - 0x");
+    const std::size_t sign = operand.find(high ? " - 0x" : " + 0x");
+    if (sign == std::string_view::npos) return std::nullopt;
+    const auto distance = number_of(operand.substr(sign + 3, operand.size() - sign - 4));
+    if (!distance || *distance < 0 || *distance > 0xFFFF) return std::nullopt;
+    return high ? (0x10000 - *distance) & 0xFFFF : *distance;
+}
+
 // The instructions of a function that lies from `from` to `end`. A switch's table of offsets is no code: read in one line, a function ended there, or at the
 // first bytes of it that are no instruction. A table (`jmp word ptr cs:[bx + 2322h]`) is stepped over, up to the first place it sends to; past other bytes that
 // decode to nothing, the reading goes on at the next place a jump of the function lands (a jump it can come to: SYSDETMG's 5:B05E has a table of numbers behind
@@ -90,10 +102,7 @@ std::vector<Insn> past_tables(const Decode& decode, ByteView code, std::int64_t 
             if (i.mn.starts_with("ret") || i.mn.starts_with("iret") || i.mn == "jmp" || i.mn == "ljmp") comes = false;
             const auto to = i.mn.starts_with('j') || i.mn.starts_with("loop") ? number_of(i.op_str) : std::nullopt;
             if (to && here && i.mn != "ljmp") lands.insert(*to & 0xFFFF);
-            static constexpr std::string_view kTable = "word ptr cs:[";
-            const std::size_t plus = i.op_str.find(" + 0x");
-            if (i.mn != "jmp" || !i.op_str.starts_with(kTable) || plus == std::string::npos) continue;
-            const std::int64_t table = number_of(std::string_view(i.op_str).substr(plus + 3, i.op_str.size() - plus - 4)).value_or(-1);
+            const std::int64_t table = i.mn == "jmp" ? switch_table(i.op_str).value_or(-1) : -1;
             if (table < i.end() || table + 1 >= cut) continue;
             std::int64_t stop = end;
             for (std::int64_t at = table; at + 1 < stop; at += 2) {
@@ -273,6 +282,24 @@ std::vector<Va> return_jumps(const NeDescription& d) {
 
 // Bytes of arguments a function takes off the stack itself at its start: its return address popped (one word near, two
 // far), then more words popped, then the return address pushed back. nullopt when it does not start so.
+std::int64_t pushed_under_return(const Code16& code, std::int64_t off) {
+    std::int64_t at = off;
+    for (int k = 0; k < 3; ++k) {   // (the word loaded, and a jump to where its like goes on: GDI's 1:6B76, `mov cl, 80h / jmp 6B7Ch`)
+        const Insn* i = code.one(at);
+        if (i == nullptr) return 0;
+        if (i->mn == "mov" && eq_any(before_comma(i->op_str), {"ax", "bx", "cx", "dx", "al", "bl", "cl", "dl"})) {
+            at = i->end();
+        } else if (const auto to = i->mn == "jmp" ? number_of(i->op_str) : std::nullopt) {
+            at = *to & 0xFFFF;
+        } else {
+            break;
+        }
+    }
+    const std::vector<Insn> ins = code.decode(at, at + 8, false, 3);
+    if (ins.size() < 3 || ins[0].mn != "pop" || !eq_any(ins[0].op_str, {"eax", "ebx", "ecx", "edx"})) return 0;
+    return ins[1].mn == "push" && eq_any(ins[1].op_str, {"ax", "bx", "cx", "dx"}) && ins[2].mn == "push" && ins[2].op_str == ins[0].op_str ? 2 : 0;
+}
+
 std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off, Distance kind) {
     std::vector<Insn> ins = code.decode(off, off + 40, false);
     if (ins.size() > 20) ins.resize(20);
@@ -749,11 +776,11 @@ std::vector<std::string> jump_tables(const NeDescription& d) {
                 const std::string_view os = jmp.op_str;
                 if (!(os.starts_with(kPre) && os.size() > kPre.size() + 2 + 5 && os.back() == ']')) continue;
                 const std::string_view r = os.substr(kPre.size(), 2), rest = os.substr(kPre.size() + 2);
-                if (!eq_any(r, {"bx", "si", "di"}) || !rest.starts_with(" + 0x")) continue;
-                const std::string_view digits = rest.substr(5, rest.size() - 6);
-                if (digits.empty() || !is_hex_lit(std::string("0x") + std::string(digits))) continue;
+                if (!eq_any(r, {"bx", "si", "di"}) || (!rest.starts_with(" + 0x") && !rest.starts_with(" - 0x"))) continue;
+                const auto found = switch_table(os);
+                if (!found) continue;
                 reg = r;
-                table = hex_of(digits).value_or(0);
+                table = *found;
             }
             // the guard: back from the jump, the last conditional branch on an unsigned compare
             std::vector<Insn> back;
@@ -982,8 +1009,13 @@ std::optional<std::int64_t> taken_off(const NeDescription& d, std::int64_t sg, c
         callee = direct_call_target(*r, sg);
     }
     if (!callee || !d.images.contains(callee->seg)) return std::nullopt;
-    const std::int64_t pops = returns(d.loaded(callee->seg), callee->off).pops;
-    return pops < 0 ? std::nullopt : std::optional(pops);
+    // (one that works on its own return address and goes on elsewhere: what its instructions leave. GDI's 1:4ACB puts a word before its one and jumps to
+    // KERNEL's LocalAlloc, which takes both off)
+    const bool far = i.mn == "lcall" || (k > 0 && ins[k - 1].mn == "push" && ins[k - 1].op_str == "cs");
+    if (const auto known = far ? forwards(d, callee->seg, callee->off, Distance::Far) : std::nullopt) return known;
+    const Code16& there = d.loaded(callee->seg);
+    const std::int64_t pops = returns(there, callee->off).pops;
+    return pops < 0 ? std::nullopt : std::optional(std::max<std::int64_t>(pops - pushed_under_return(there, callee->off), 0));
 }
 
 std::int64_t push_size(const Insn& p) { return p.first_size() == 4 ? 4 : 2; }
@@ -999,8 +1031,9 @@ bool pushes_return_segment(const std::vector<Insn>& ins, std::size_t k) { return
 // calls 1:46B5 for the last two, and USER's 4:286E gives a driver eight, the last two from a call or from its own arguments. Their C gave each two.
 class PushedForPointers {
 public:
-    PushedForPointers(const NeDescription& d, std::int64_t sg, const std::vector<Insn>& ins, std::int64_t prologue, const std::set<std::int64_t>& targets, const ArgumentBytes& removes)
-        : ins_(ins), targets_(targets), taken_(ins.size()) {
+    PushedForPointers(const NeDescription& d, std::int64_t sg, const std::vector<Insn>& ins, std::int64_t prologue, const std::set<std::int64_t>& targets, const std::set<std::int64_t>& cases,
+                      const ArgumentBytes& removes)
+        : ins_(ins), targets_(targets), cases_(cases), taken_(ins.size()) {
         for (std::size_t k = 0; k < ins.size(); ++k) {
             place_[ins[k].address] = k;
             if (ins[k].in_group(kGroupCall)) taken_[k] = taken_off(d, sg, ins, k, removes);
@@ -1022,6 +1055,11 @@ public:
         if (*known->second == 0) return 0;
         const auto later = needed_later(j);
         return later && *known->second >= *later ? std::optional(*known->second - *later) : std::nullopt;
+    }
+    // Whether all there is on the stack before the call ins[j] is known.
+    bool counted(std::size_t j) const {
+        const auto known = depth_.find(j);
+        return known != depth_.end() && known->second.has_value();
     }
     // Whether there is nothing on the stack before the call ins[j], on every way to it.
     bool nothing_before(std::size_t j) const {
@@ -1081,6 +1119,11 @@ private:
                 if (p.in_group(kGroupJump)) {
                     if (p.imm_first())
                         if (const auto to = place_.find(p.first_imm() & 0xFFFF); to != place_.end()) work.emplace_back(to->second, depth);
+                    // (a switch goes on at its cases, with what was there before it: MNMNET_'s 4:0132 pushes eight words in each, the last of them shared, and
+                    // the C gave the pointer two)
+                    if (!p.imm_first() && p.mn == "jmp")
+                        for (const std::int64_t to : cases_)
+                            if (const auto there = place_.find(to); there != place_.end()) work.emplace_back(there->second, depth);
                     if (p.mn == "jmp" || p.mn == "ljmp") break;
                     continue;
                 }
@@ -1153,7 +1196,9 @@ private:
                         if (ins_[end].mn == "pop" && ins_[end].op_str != "bp") given_back += push_size(ins_[end]);
                     if (end < ins_.size() && (eq_any(ins_[end].mn, {"leave", "ret", "retf"}) || ins_[end].op_str == "sp, bp" ||
                                                (ins_[end].mn == "dec" && ins_[end].op_str == "bp") || (ins_[end].mn == "lea" && ins_[end].op_str.starts_with("sp, ")))) {   // (dec bp, twice / mov sp, bp: with DS saved below BP)
-                        later = std::max(later, given_back - saved_ - w.depth);
+                        // (DS, given back after `lea sp, [bp-2]`, is not among them: TWAIN's 1:0088 saves SI and DI after its stack check, and a pointer got a word too many)
+                        const bool apart = (ins_[end].mn == "dec" && ins_[end].op_str == "bp") || (ins_[end].mn == "lea" && ins_[end].op_str.starts_with("sp, ") && ins_[end].op_str.ends_with("bp - 2]"));
+                        later = std::max(later, given_back - (apart ? std::max<std::int64_t>(saved_ - 2, 0) : saved_) - w.depth);
                         break;
                     }
                     w.depth -= push_size(p);
@@ -1179,6 +1224,7 @@ private:
 
     const std::vector<Insn>& ins_;
     const std::set<std::int64_t>& targets_;
+    const std::set<std::int64_t>& cases_;
     std::vector<std::optional<std::int64_t>> taken_;   // (by the call at each place, its callee known)
     std::map<std::int64_t, std::size_t> place_;        // an address: its instruction
     std::map<std::size_t, std::optional<std::int64_t>> depth_;
@@ -1269,6 +1315,7 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
             std::set<std::int64_t> cases;
             const std::vector<Insn> ins = function_code(code, off, end, true, &cases);
             std::set<std::int64_t> targets = jump_targets(ins);
+            const std::set<std::int64_t> switch_cases = cases;
             targets.merge(cases);
             // (what the prologue pushes is saved registers, not arguments: the count stops there)
             // (DS, SI or DI pushed there and never popped is no register saved: MSGSRV32's 1:0D9C begins `push bp / mov bp, sp / push si / push ds /
@@ -1292,7 +1339,8 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                 if (argument(q) || saved_before(q)) break;
                 if (i.mn == "nop" || i.mn == "enter" || i.op_str == "ax, ds" || i.op_str == "bp, sp" || i.op_str == "ds, ax" ||
                     ((i.mn == "push" || i.mn == "inc") && eq_any(i.op_str, {"bp", "ds", "si", "di"})) || (i.mn == "pop" && i.op_str == "ax") ||
-                    (i.mn == "mov" && i.op_str.starts_with("ax, 0x")) || (i.mn == "sub" && i.op_str.starts_with("sp,"))) {
+                    (i.mn == "mov" && i.op_str.starts_with("ax, ") && i.operands.size() == 2 && i.operands[1].kind == OperandKind::Immediate) ||   // (a small one is written `1`)
+                    (i.mn == "sub" && i.op_str.starts_with("sp,"))) {
                     prologue = i.end();
                 } else {
                     break;
@@ -1330,7 +1378,7 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                         }
                     }
                     if (!callee.empty()) {
-                        if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
+                        if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, switch_cases, removes);
                         std::optional<std::int64_t> bytes = for_pointers->all_of(j);
                         if (!bytes && (j + 1 == ins.size() || ins[j + 1].mn != "pop")) bytes = std::max(for_pointers->of(j).value_or(0), pushed_through_joins(ins, j, targets, prologue));
                         if (bytes) (*unsized)[callee].push_back(*bytes);
@@ -1432,7 +1480,7 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                     } else if (const std::optional<SegOff> callee = d.policy.caller_args ? calls_c_function(j) : std::nullopt) {
                         // (nothing pushed for a C function that says it takes nothing off: it has no arguments. Not said, the analysis takes the caller's lowest
                         // local for one: NETDI's 10:0034 keeps 3Bh there while it asks 10:0000 for a driver's entry. The line names the function: what it returns stays known)
-                        if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
+                        if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, switch_cases, removes);
                         const bool is_far = i.mn == "lcall" || (j > 0 && ins[j - 1].mn == "push" && ins[j - 1].op_str == "cs");
                         if (for_pointers->nothing_before(j)) lines.push_back(std::format("O\t{}\t{}\t0\t__cdecl16{}\t{}", hx(address(sg, i.address)), hx(va), is_far ? "far" : "near", hx(address(callee->seg, callee->off))));
                     }
@@ -1442,12 +1490,13 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                 const bool is_far = i.mn == "lcall" || (i.mn == "call" && contains(i.op_str, "dword"));
                 const bool caller_pops = j + 1 < ins.size() && ins[j + 1].mn == "add" && ins[j + 1].op_str.starts_with("sp,");
                 if (!caller_pops) {
-                    if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
-                    pushed = std::max(pushed, for_pointers->of(j).value_or(0));
+                    if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, switch_cases, removes);
+                    const std::int64_t of_all = for_pointers->of(j).value_or(0);
+                    pushed = for_pointers->counted(j) && of_all != 0 ? of_all : std::max(pushed, of_all);   // (registers saved just before: pushed, and not for it)
                 } else if (const std::int64_t took = caller_cleanup(ins, j); took > pushed) {
                     // (SETUPX's FCEGETOTHERVALUE pushes five words for the resource's own function, makes two calls to find it, and takes off the seven: its C
                     // passed none, and a network card's Resources page ended in "An error has occurred in your program")
-                    if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
+                    if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, switch_cases, removes);
                     if (for_pointers->takes_off_its_own(j, took)) pushed = took;
                 }
                 if (!pushed) {
@@ -2210,14 +2259,14 @@ std::set<SegOff> named_by_number(const formats::ne::Module& ne, const std::set<S
     std::set<std::uint64_t> placed;   // (a fix-up's word is no number: its place in the file)
     std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
     for (const SegOff& place : at) starts[static_cast<std::uint32_t>(place.seg)].push_back(static_cast<std::uint32_t>(place.off));
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : segments_read(ne)) {
         for (const formats::ne::InternalPlace& p : ne.internal_places(s)) {
             reached.insert(SegOff{p.segment, p.offset});
             placed.insert(s.file_offset + p.site);
         }
     }
     const ByteView file = ne.data();
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : segments_read(ne)) {
         const auto own = starts.find(s.index);
         if (s.is_data() || s.file_offset == 0 || own == starts.end()) continue;
         const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
@@ -2244,7 +2293,7 @@ std::map<SegOff, std::set<SegOff>> named_by_halves(const formats::ne::Module& ne
     std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
     for (const SegOff& place : at) starts[static_cast<std::uint32_t>(place.seg)].push_back(static_cast<std::uint32_t>(place.off));
     const ByteView file = ne.data();
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : segments_read(ne)) {
         const auto own = starts.find(s.index);
         if (s.is_data() || s.file_offset == 0 || own == starts.end()) continue;
         std::map<std::int64_t, std::uint32_t> selectors;   // (where a segment's selector alone is written: a fix-up's place is told as two bytes before)
@@ -2284,7 +2333,7 @@ std::vector<FaultRange> fault_ranges(const formats::ne::Module& ne) {
     for (const formats::ne::Entry& e : ne.entries())
         if (e.kind != formats::ne::Entry::Kind::Unused && e.ordinal == *ordinal) table = SegOff{e.segment, e.offset};
     const ByteView file = ne.data();
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : segments_read(ne)) {
         if (s.index != table.seg || s.file_offset == 0) continue;
         const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
         const ByteView bytes = file.subspan(from, std::min<std::size_t>(s.length, file.size() - from));
@@ -2305,7 +2354,7 @@ NearCodeTables near_code_tables(const formats::ne::Module& ne, const std::set<Se
     NearCodeTables out;
     const std::uint32_t auto_seg = ne.header().autodata_segment;
     std::map<std::uint32_t, formats::ne::Segment> segs;
-    for (const formats::ne::Segment& s : ne.segments()) segs[s.index] = s;
+    for (const formats::ne::Segment& s : segments_read(ne)) segs[s.index] = s;
     const auto auto_it = segs.find(auto_seg);
     if (auto_seg == 0 || auto_it == segs.end() || auto_it->second.file_offset == 0) return out;
     const ByteView file = ne.data();
@@ -2822,10 +2871,8 @@ bool DxReturns::every_way(const SegOff& place, const std::set<SegOff>& four, boo
                 if (i.in_group(kGroupJump) && i.imm_first() && i.mn != "ljmp") landed.insert(i.first_imm() & 0xFFFF);
             std::vector<std::pair<std::int64_t, std::int64_t>> tables;
             for (const Insn& i : ins) {
-                static constexpr std::string_view kTable = "word ptr cs:[";
-                const std::string_view os = i.op_str;
-                if (i.mn != "jmp" || !os.starts_with(kTable) || !contains(os, " + 0x")) continue;
-                const std::int64_t t = number_of(os.substr(os.find(" + 0x") + 3, os.size() - os.find(" + 0x") - 4)).value_or(-1);
+                if (i.mn != "jmp") continue;
+                const std::int64_t t = switch_table(i.op_str).value_or(-1);
                 if (t <= i.address || t >= end) continue;
                 const auto next = landed.upper_bound(t);
                 tables.emplace_back(t, next == landed.end() ? end : *next);
@@ -3428,6 +3475,8 @@ std::string model_line(const NeDescription& d, Va va, const std::string& name, D
     kd = kind.value_or(dflt);
     const std::int64_t hand = popped_by_hand(code, off, kd).value_or(0);
     if (hand && pop >= 0) pop += hand;
+    // (and what it put there itself is no argument: GDI's 1:6B7A takes a handle, ends in `retf 4`, and every caller's C gave it a second word)
+    if (pop >= 2) pop -= std::min(pop, pushed_under_return(code, off));
     if (pop < 0)
         if (const auto by_callers = callers_push(d, w)) pop = *by_callers;
     std::string conv = pop == 0 ? "__cdecl16" : "__stdcall16";

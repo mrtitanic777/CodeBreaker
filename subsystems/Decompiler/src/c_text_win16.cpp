@@ -234,6 +234,59 @@ const std::string kNoL2 = "it has no L2";
 
 }  // namespace
 
+std::optional<std::string> text_of_segment(ByteView segment, std::int64_t at) {
+    const auto start = static_cast<std::size_t>(at);
+    if (at < 0 || start >= segment.size() || (start != 0 && segment[start - 1] != 0)) return std::nullopt;
+    std::string out;
+    for (std::size_t p = start; p < segment.size(); ++p) {
+        const std::uint8_t c = segment[p];
+        if (c == 0) return out.empty() && at == 0 ? std::nullopt : std::optional(out);
+        if (!((c >= 0x20 && c < 0x7F) || c == '\t' || c == '\r' || c == '\n')) return std::nullopt;
+        out += static_cast<char>(c);
+    }
+    return std::nullopt;
+}
+
+std::string with_named_texts(std::string text, const std::map<std::int64_t, ByteView>& segments, std::set<std::pair<std::int64_t, std::int64_t>>& named) {
+    static constexpr std::string_view kBefore = "((uint2)((uint4)(void __far *)codebreaker_segment_", kAfter = " >> 16))";
+    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    for (std::size_t at = text.find(kBefore); at != std::string::npos; at = text.find(kBefore, at + 1)) {
+        std::size_t p = at + kBefore.size();
+        const std::size_t digits = p;
+        while (p < text.size() && std::isdigit(static_cast<unsigned char>(text[p])) != 0) ++p;
+        const auto number = text::parse_int<std::int64_t>(std::string_view(text).substr(digits, p - digits), 10);
+        if (!number || !std::string_view(text).substr(p).starts_with(kAfter)) continue;
+        const auto segment = segments.find(*number);
+        if (segment == segments.end()) continue;
+        const std::size_t end = p + kAfter.size();
+        // the number: behind the segment in a far pointer, else before it
+        std::size_t from = 0, to = 0;
+        if (std::string_view(text).substr(0, at).ends_with("MK_FP(") || std::string_view(text).substr(0, at).ends_with("CONCAT22(")) {
+            from = end;
+            if (from >= text.size() || text[from] != ',') continue;
+            ++from;
+            while (from < text.size() && text[from] == ' ') ++from;
+            to = from;
+            while (to < text.size() && word(text[to])) ++to;
+            if (to >= text.size() || text[to] != ')') continue;
+        } else {
+            if (at == 0 || text[at - 1] != ',') continue;
+            to = at - 1;
+            from = to;
+            while (from > 0 && word(text[from - 1])) --from;
+            if (from == 0 || (text[from - 1] != '(' && text[from - 1] != ',')) continue;
+        }
+        const std::string_view written = std::string_view(text).substr(from, to - from);
+        const auto offset = written.starts_with("0x") ? text::parse_int<std::int64_t>(written.substr(2), 16) : text::parse_int<std::int64_t>(written, 10);
+        if (!offset || !text_of_segment(segment->second, *offset)) continue;
+        named.emplace(*number, *offset);
+        const std::string name = std::format("text_{}_{:04x}", *number, *offset);
+        text.replace(from, to - from, name);
+        if (from < at) at = at + name.size() - (to - from);
+    }
+    return text;
+}
+
 // ---- what the module says of a function ----------------------------------------------------------------------------------
 
 ModuleFacts module_facts16(std::optional<ByteView> code, std::int64_t off, std::int64_t end, const std::optional<std::string>& distance,
@@ -314,6 +367,7 @@ struct Compile16 {
     std::vector<NamesUsed> used;
     std::set<std::string> called;
     std::vector<std::string> macros;
+    std::set<std::pair<std::int64_t, std::int64_t>> text_names;   // the texts of other data segments the functions name: segment, offset
     std::vector<std::string> decls;
     std::vector<std::string> intrinsics;
 
@@ -792,6 +846,9 @@ void Compile16::collect_texts() {
         }
     }
     std::set<std::string> read_as_bytes;
+    std::map<std::int64_t, ByteView> beside;   // (the module's other data segments, whose texts are named)
+    for (const auto& [seg, bytes] : d.images)
+        if (!d.code.contains(seg) && seg != d.data_segment) beside.emplace(seg, bytes);
     for (const Va va : final_vas) {
         const std::string& name = by_va.at(va);
         std::map<Va, std::int64_t> own;   // {a global: the bytes of it this function uses}
@@ -805,8 +862,8 @@ void Compile16::collect_texts() {
             return internal::global_type16(prefix, used_here->second, std::nullopt) + (near ? " *" : " __far *");
         };
         const std::string plain = with_split_parameters(with_interrupt_local(std::string(text::trim(texts.at(name)))));
-        const std::string body = with_narrower_globals(
-            with_function_bytes(plain, [&](std::string_view word) { return texts.contains(std::string(word)); }, read_as_bytes), narrower);
+        const std::string body = with_named_texts(with_narrower_globals(
+            with_function_bytes(plain, [&](std::string_view word) { return texts.contains(std::string(word)); }, read_as_bytes), narrower), beside, text_names);
         const auto f = found_of.find(name);
         const ModuleFacts found = f != found_of.end() ? f->second : ModuleFacts();
         const FunctionNotes known = d.notes.contains(name) ? d.notes.at(name) : FunctionNotes();
@@ -856,6 +913,12 @@ void Compile16::collect_imports() {
 
 // The globals the decompiler names by address, as macros: in the data segment, in another segment, or through a selector.
 void Compile16::declare_globals() {
+    for (const auto& [seg, offset] : text_names) {
+        std::string shown;
+        for (const char c : text_of_segment(d.images.at(seg), offset).value_or("")) shown += c == '\t' ? "\\t" : c == '\r' ? "\\r" : c == '\n' ? "\\n" : std::string(1, c);
+        for (std::size_t p = shown.find("*/"); p != std::string::npos; p = shown.find("*/", p)) shown.replace(p, 2, "* /");
+        macros.push_back(std::format("#define text_{0}_{1:04x} ((uint2)(uint4)(void __far *)(codebreaker_segment_{0} + 0x{1:x}))  /* \"{2}\" */", seg, offset, shown));
+    }
     // Globals the decompiler names by address. In the data segment: an offset through DS, as in the original. In another segment (constants
     // kept beside the code, a second data segment): the module carries that segment's bytes, and the global is a place in them.
     if (ds_globals)

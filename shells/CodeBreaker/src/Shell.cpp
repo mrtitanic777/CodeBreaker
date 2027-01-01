@@ -5,9 +5,13 @@
 #include "ImageCommand.hpp"
 #include "ProcessorCommand.hpp"
 #include "VolumeCommand.hpp"
+#include "core/fs.hpp"
+#include "core/parts.hpp"
+#include "core/text.hpp"
 #include "core/version.hpp"
 
 #include <exception>
+#include <filesystem>
 #include <iomanip>
 #include <string>
 
@@ -23,7 +27,7 @@ constexpr const char* Usage =
     "  processors                         every processor CodeBreaker reads\n"
     "  list <file>                        the volumes in a disc, disk or package, and their files\n"
     "  extract-file <file> <path> <out>   one file out of a volume [--volume <n>]\n"
-    "  version                            the shell's and Core's versions\n"
+    "  version [--licenses]               the shell's and Core's versions; the licenses of what is in CodeBreaker\n"
     "  help                               this text\n";
 
 struct TreePrinter {
@@ -60,7 +64,20 @@ int ListNamespace(const std::vector<std::string>& arguments, std::ostream& out, 
     return 0;
 }
 
-int ShowVersion(std::ostream& out) {
+int ShowVersion(const std::vector<std::string>& arguments, std::ostream& out, std::ostream& errors) {
+    if (arguments.size() > 1) {
+        if (arguments.size() > 2 || arguments[1] != "--licenses") {
+            errors << Usage;
+            return 2;
+        }
+        const std::filesystem::path file = cb::parts::licenses();
+        if (file.empty()) {
+            errors << "CodeBreaker: this copy has no file with the licenses\n";
+            return 1;
+        }
+        out << cb::text::replace_all(cb::fs::read_text(file), "\r\n", "\n");
+        return 0;
+    }
     uint32_t core = 0;
     KeGetVersion(&core);
     out << "CodeBreaker " << cb::kVersion << ", Core " << (core >> 16) << '.' << (core & 0xFFFF) << '\n';
@@ -95,7 +112,7 @@ int RunCommand(const std::vector<std::string>& arguments, std::ostream& out, std
         return ExtractEntry(arguments, out, errors);
     }
     if (command == "version") {
-        return ShowVersion(out);
+        return ShowVersion(arguments, out, errors);
     }
     errors << "CodeBreaker: unknown command '" << command << "'\n" << Usage;
     return 2;

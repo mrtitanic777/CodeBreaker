@@ -551,10 +551,54 @@ CB_TEST("build.module_asm32.a_table_read_by_a_number_that_begins_high_is_counted
     CB_CHECK(!p.within_instruction(0x1010));
     CB_CHECK(!p.within_instruction(0x1015));
     const auto made = p.write({{0x1000, "_first"}}, {}, kFunction, kData, std::nullopt,
-                              [](std::uint64_t at) { return std::optional<std::string>(std::format("_table-0x{:x}", 0x2000 - at)); });
+                              [](std::uint64_t at, bool) { return std::optional<std::string>(std::format("_table-0x{:x}", 0x2000 - at)); });
     CB_CHECK(made.refused.empty());
     CB_CHECK(has(made.source, "dd (_table-0xff0)+3"));
     CB_CHECK(has(made.source, "[ecx*4 + (_table-0xff0)]"));
+});
+
+// However far the data is, no table begins inside an instruction or behind one that goes on: OPENGL32's sizes by GL_VERTEX_ARRAY (8074h), SHELL32's menu
+// texts from 3730h. Behind a `ret` one may (a table of the code itself), and that is asked for as near only.
+CB_TEST("build.module_asm32.a_table_counted_from_far_in_front_of_the_data_is_told_from_one_in_the_code", [] {
+    Assembly32 a;
+    const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };
+    line(0x1000, "L1000:");
+    line(0x1000, "    mov eax, dword [eax*4 + L1025+1]");
+    line(0x1007, "L1007:");
+    line(0x1007, "    lea ebp, [edi*8 + L1025]");
+    line(0x100e, "L100e:");
+    line(0x100e, "    mov ecx, dword [ecx*4 + L1020]");
+    line(0x1015, "L1015:");
+    line(0x1015, "    lea esi, [edx + L1025+3]");
+    line(0x101b, "L101b:");
+    line(0x101b, "    ret");
+    line(0x1020, "L1020:");
+    line(0x1020, "    mov eax, 0x12345678");
+    line(0x1025, "L1025:");
+    line(0x1025, "    mov edx, 0x12345678");
+    line(0x102a, "L102a:");
+    line(0x102a, "    ret");
+    const Pieces32 p(a, {0x1000, 0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    const auto made = p.write({{0x1000, "_first"}}, {}, kFunction, kData, std::nullopt, [](std::uint64_t at, bool inside) {
+        return inside ? std::optional<std::string>(std::format("_table-0x{:x}", 0x8000 - at)) : std::nullopt;
+    });
+    CB_CHECK(made.refused.empty());
+    CB_CHECK(has(made.source, "[eax*4 + (_table-0x6fdb)+1]"));
+    CB_CHECK(has(made.source, "[edi*8 + (_table-0x6fdb)]"));
+    CB_CHECK(has(made.source, "[ecx*4 + _other@4]"));   // (where a function begins a table may, for all that is known)
+    CB_CHECK(has(made.source, "[edx + (_table-0x6fdb)+3]"));
+    // A table of the code itself whose numbers begin at 1: the place an element before it is inside an instruction, and stays where it is.
+    line(0x102b, "D102b:");
+    line(0x102b, "    db 0xcc,0xcc");
+    line(0x102d, "D102d:");
+    line(0x102d, "    db 0x01,0xfe,0x00,0x00,0x04,0xfc,0x00,0x00");
+    const Pieces32 with_table(a, {0x1000, 0x1020}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); });
+    const auto kept = with_table.write({{0x1000, "_first"}}, {}, kFunction, kData, std::nullopt, [](std::uint64_t at, bool inside) {
+        return inside ? std::optional<std::string>(std::format("_table-0x{:x}", 0x8000 - at)) : std::nullopt;
+    });
+    CB_CHECK(kept.refused.empty());
+    CB_CHECK(has(kept.source, "[eax*4 + L1025+1]"));
+    CB_CHECK(has(kept.source, "[edi*8 + L1025]"));
 });
 
 // The end of a table between two functions is written as the next function's place, which is somewhere else in what is built (MSJAVA's classes)

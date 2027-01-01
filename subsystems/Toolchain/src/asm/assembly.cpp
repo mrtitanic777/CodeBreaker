@@ -250,12 +250,19 @@ std::map<Candidate, Bytes> assembled_by_ours(const std::vector<Candidate>& candi
 
 }  // namespace
 
+// In the file of what is known: its refusals are each instruction's own.
+static constexpr const char* kProbesMark = " refusals are sure";
+
 std::map<std::string, bool> Prober::known() const {
     std::map<std::string, bool> out;
     try {
         const Json doc = json::load(known_file_);
         if (!doc.is_object()) return out;
-        for (auto it = doc.begin(); it != doc.end(); ++it) out[it.key()] = it.value().is_boolean() ? it.value().get<bool>() : !it.value().is_null();
+        // (a file without the mark is of a time when a program of more than 2048 different instructions had all of them written down as refused:
+        // what it says cannot be assembled is asked again)
+        const bool sure = doc.contains(kProbesMark);
+        for (auto it = doc.begin(); it != doc.end(); ++it)
+            if (it.key() != kProbesMark && (sure || !it.value().is_boolean() || it.value().get<bool>())) out[it.key()] = it.value().is_boolean() ? it.value().get<bool>() : !it.value().is_null();
     } catch (const IoError&) {
         out.clear();   // no file yet
     } catch (const ParseError&) {
@@ -330,17 +337,14 @@ std::set<Candidate> Prober::probe(std::span<const Candidate> candidates, const s
             for (const int line : error_lines(made.log)) {
                 if (const auto it = line_of.find(line); it != line_of.end()) failed.insert(*it->second);
             }
-            if (failed.empty()) {   // the probe file itself is refused: nothing is known good
-                for (const Candidate& c : of_file) known[probe_key(c, whose)] = false;
-                return;
-            }
+            if (failed.empty()) return;   // the probe file itself is refused: nothing is known good, and nothing is written down
             refused.insert(failed.begin(), failed.end());
         }
     };
-    // (a 16-bit segment ends at 64 KB: more instructions than it has room for go to more files)
-    constexpr std::size_t kInOneFile = 0x10000 / kRoom;
+    constexpr std::size_t kInOneFile = 2000;   // (a 16-bit segment has room for 2048: more instructions go to more files)
     for (std::size_t at = 0; at < todo.size(); at += kInOneFile) probe_file(std::span(todo).subspan(at, std::min(kInOneFile, todo.size() - at)));
     Json doc = Json::object();
+    doc[kProbesMark] = true;
     for (const auto& [key, value] : known) doc[key] = value;   // sorted, so the file is the same whenever it is written
     fs::make_dirs(known_file_.parent_path());
     json::save(known_file_, doc, json::Style::PythonCompatible);

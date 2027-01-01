@@ -234,15 +234,17 @@ public:
         std::uint64_t from = 0, to = 0;
     };
     // `before_data`: a place near the end of the code, counted from the data behind it (COMCTL32's toolbar reads `[message*4 + table - 409h*4]`, an address
-    // in the middle of another function; as that function's it read what is there).
+    // in the middle of another function; as that function's it read what is there). Its second argument says whether no table can begin at the place, however far
+    // the data is: OPENGL32 counts from 8074h, a dialog of SHELL32 from 3730h.
     Object write(const std::map<std::uint64_t, std::string>& wanted, const std::set<std::uint64_t>& middles,
                  const std::function<std::optional<std::string>(std::uint64_t)>& function,
                  const std::function<std::optional<std::string>(std::uint64_t)>& data, const std::optional<Section>& kept = std::nullopt,
-                 const std::function<std::optional<std::string>(std::uint64_t)>& before_data = nullptr) const;
+                 const std::function<std::optional<std::string>(std::uint64_t, bool)>& before_data = nullptr) const;
 
 private:
     std::pair<std::size_t, std::size_t> lines(std::uint64_t start) const;
     void table_ends(std::size_t first, std::size_t end, Uses& out) const;
+    bool no_table_at(std::uint64_t address) const;
     int section(std::uint64_t address) const;
     Assembly32 listing_;
     void set_apart();

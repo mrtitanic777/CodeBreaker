@@ -91,6 +91,7 @@ using SelectorImports = std::map<Va, describe::SelectorImport>;
 // a copy of each in each function's facts was most of what a 32-bit module's C cost.
 struct FlatShared {
     std::set<std::string> functions;
+    std::set<std::string> imports;      // the functions of other modules, declared without their parameters
     std::set<std::string> called_through;
     std::set<std::string> pointer_globals;
     std::map<std::string, std::int64_t> takes;
@@ -283,6 +284,14 @@ std::string without_leftover_halves(std::string text);
 // ... with what it reads through FS (the thread's block, the processor's in the kernel) read by the header's helpers: `fs_dword(0x18)` for
 // `*(int4 *)(unaff_FS_OFFSET + 0x18)`, which read a variable nobody gave. A store, and the chain of exception frames at FS:0, stay as they were.
 std::string with_fs_reads(std::string text);
+// ... and the variable left, where something is stored through it, given the block's own address: `unaff_FS_OFFSET = (int4 *)fs_base();`.
+std::string with_fs_base(std::string text);
+// A field declared as the address of a function, counted from as the number it is: `(int4)p->f_1c + 0x5c`. `structs`: the structures' declarations.
+std::string with_code_fields_counted(std::string text, std::span<const std::string> structs);
+std::string fs_base_helper();
+// The last step of a 32-bit function's C: the decompiler's words C has not, said in C's (c_text_repair.cpp names each).
+std::string with_c_words(std::string text);
+std::string with_c_functions_as_code(std::string_view text, const std::set<std::string>& c_functions);
 // Whether an import that takes nothing off the stack is a function of Windows without arguments, `GetLastError`, whose name in Microsoft's import library is
 // `_GetLastError@0`, and not one its caller cleans up after: the C library's, or one with any number of arguments (`wsprintfW`, which a call in `texts` gives some).
 bool takes_no_arguments(std::string_view dll, std::string_view name, std::span<const std::string* const> texts);
@@ -365,6 +374,12 @@ std::string with_function_bytes(std::string text, const std::function<bool(std::
 // `stack0x0007`, the decompiler's name for the upper bytes of a parameter that it splits, as a local of its own, where the function sets it before it
 // reads it. Read first, they are the caller's: the text stays, and does not compile.
 std::string with_split_parameters(std::string text);
+// A text of one of the module's data segments passed as its offset, a plain number, beside the segment (`f(0x28,((uint2)((uint4)(void __far *)codebreaker_segment_5 >> 16)))`
+// or the far pointer made of both): the number by the text's name, text_5_0028. `segments`: each such segment's bytes; the names used are added to `named`, as
+// segment and offset.
+std::string with_named_texts(std::string text, const std::map<std::int64_t, ByteView>& segments, std::set<std::pair<std::int64_t, std::int64_t>>& named);
+// The text that starts at `at` of a segment (right behind another's end, or at its start); nullopt: none does.
+std::optional<std::string> text_of_segment(ByteView segment, std::int64_t at);
 // The variables a function uses fewer bytes of than others do, each written as those bytes: `(*(uint2 *)&xRam101803dc)`. `narrower` answers with the
 // type for a name (`uint2 *`), or with nothing where the name is used whole.
 std::string with_narrower_globals(std::string text, const std::function<std::optional<std::string>(std::string_view prefix, std::uint32_t address)>& narrower);

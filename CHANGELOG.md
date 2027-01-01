@@ -7,6 +7,45 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Every routine of the Dimension 3000's BIOS has a name, and routines that answer in a flag say so in the C** (2026-12-31). The video, network and USB option ROMs are known as well: 1,124
+  routines and their tables and variables, in `config/knowledge/pc/roms.json`. A ROM whose parts run in segments of their own is read that way, 32-bit code inside a BIOS is found, and a
+  known ROM says where its code begins. In the C of any DOS program or ROM, a hand-written routine whose callers test the carry or zero flag returns it (`hdd_dma_allowed` was an empty
+  function); a flag no longer seems to survive a call. Three faults that kept C with long names from compiling are gone.
+- **Functions with an open list of arguments are found in more 32-bit programs** (2026-12-31): where the definition is broken over two lines, and where callers give more than the function
+  names. A function whose first bytes are written over, and an argument read together with the next, are written as the bytes they are; an array of pages that nothing uses is left out.
+  The stack pointer kept as a number is no array of 2 GB, and the library's answer to the Pentium's division fault goes with the library. A table's address
+  kept where another function keeps a function's is counted from as a number: WIN32K.SYS of Windows NT 4.0 compiles.
+- **32-bit code that reads the processor's interrupt or segment table keeps the whole address** (2026-12-31). `sidt`, `sgdt`, `lidt` and `lgdt` move six bytes, of which the C had
+  four; they are helpers that build now. Nine HALs of Windows NT 4 compile. A float used as a number, an address made a float, a NAN and a float in a structure keep their bits.
+- **Functions behind a table are found in more 32-bit programs** (2026-12-31). A function that other code calls was missed when a table lay right before it and it began with an unusual
+  instruction, or read a port as drivers do: WINFILE, SYNCENG and some network and disk drivers of Windows NT 4. A function of another DLL whose address is handed on is declared with
+  its arguments, which the linker needs (OLE32, COMCTL32). A decimal number kept in a variable taken for a pointer is written as its bits; C has no such cast (PINBALL, MGA).
+- **The C of more 32-bit programs compiles** (2026-12-31). Locals that share bytes are written at their own places in the function's frame, and so is a place of the frame that no local
+  begins at; before, such a function named something that was declared nowhere (SKDLL, FASTFAT, CDFS and PROGMAN of Windows NT 4). A `switch` whose number the code never checks no longer
+  loses its function (HAL's `HalBeginSystemInterrupt`). The Pentium's `rdtsc`, `rdmsr` and `wrmsr` are written so that compilers older than the Pentium take them.
+- **A PC's BIOS comes out as source a person can read** (2026-12-31). The assembly of a BIOS is read at the address the chip has in the computer, and 695 routines are known by their
+  code: each gets a name and a line on what it does (`cmos_read`, `floppy_recalibrate`, `hdd_dma_allowed`). Ports, CMOS bytes, the BIOS's variables and the handlers of the interrupts
+  have their names too, and a message shown on the screen stands beside the line that shows it. The Dimension 3000's main BIOS and its three option ROMs build back to the same bytes.
+  The C beside it compiles with Open Watcom (the larger parts with `-zm`, their C being more than 64 KB of code); it is for reading, the assembly is what builds the BIOS. The names were made
+  on that one BIOS: another Phoenix BIOS gets those whose routines are the same in it.
+- **Assembly of large 16-bit programs keeps its instructions** (2026-12-31). A program with more than 2,048 different instructions had them written as bytes, and so had the programs
+  converted after it, since the trials are remembered. `les` and `lds` are written as instructions now, and so is a loop that counts with ECX.
+- **Dell BIOS updates of the 2000s** (2026-12-31). CodeBreaker looks behind the Windows program in a file like `D3000A03.EXE` and finds the BIOS. `inspect` says which computer and version
+  it is for; `extract` writes the chip's image, every block unpacked and the pictures shown at startup as PNG; `convert` turns the main BIOS, the option ROMs and the updater into source.
+  Tried on one file so far, the Dimension 3000's A03.
+- **Calls keep their arguments in the C of 32-bit programs** (2026-12-31). A function like `printf` takes another number of arguments at every call, and where the decompiler had lost
+  track of the stack such a call was written with none: `PutMsg();`. The number is read from the original's own clean-up after the call now. The same goes for calls that go through a
+  small jump to another DLL, as the network drivers of Windows NT do. Code that reads the thread's or the processor's own block (`fs:`) gets its address; it was a variable nobody set.
+  A decimal number handed to another DLL keeps its bits. Found by building the C of 1,002 Windows NT 4 programs.
+- **Your own file format in CodeBreaker: the `Addons` folder** (2026-12-31). A DLL put into a folder `Addons` beside the program is loaded before CodeBreaker's own format drivers.
+  The kernel and the judge can't be replaced that way. The [guide](docs/guides/add-ons.md) has a complete small one.
+- **The one-file CodeBreaker for Windows XP and every 32-bit Windows** (2026-12-31, not in the downloads yet). `CodeBreaker-32-bit.exe` is one file of 164 MB where the 32-bit folder
+  held about 350. It writes the same C as the 64-bit one and its judge comes to the same verdicts (LZEXPAND.DLL rebuilt with both: 74 files, all alike).
+  On Windows XP (a virtual machine, 512 MB) it ran from a disc: XP's version.dll came out as C, 96 of 96 functions, and the window opens. The judge was not tried there.
+- **Less memory for the first decompile of a Windows program** (2026-12-31). The prototypes of Windows' headers are put into the knowledge base one at a time. XCOPY32 on a computer with
+  little memory takes 105 to 111 MB, from 130.
+- **The one-file CodeBreaker updates itself** (2026-12-31, not in the downloads yet). It downloads the new program, checks its SHA-256, starts it once as a test and then changes places
+  with it; if anything fails the old one stays. The licenses are inside: `version --licenses`, or Licenses in the window's list of commands.
 - **A 16-bit file is rebuilt with less waiting** (2026-12-31). A build goes through rounds, and each round wrote the C of the whole file again, though it is the same in all of them: it is
   written once now. The pieces of a segment's assembly are put through the assembler side by side and no longer one after the other.
 - **A very long function no longer waits for all the others** (2026-12-31). A function longer than 20,000 instructions is tried again with room, on its own. That began when everything else

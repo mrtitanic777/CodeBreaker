@@ -52,6 +52,7 @@ CB_TEST("decompile.pe_split.library_code_is_the_runtime_file", [] {
         if (u.file == "t_runtime.c") found = u.tier == Tier::Runtime && u.functions == std::vector<std::size_t>{2, 4, 5};
     CB_CHECK(found);
     CB_CHECK(runtime_module("startup\\obj\\i386\\crt0.obj") && runtime_module("KERNEL32.dll") && !runtime_module("worker.obj"));
+    CB_CHECK(runtime_module("adj_fdiv.obj"));   // (the library's way round the Pentium's division fault, written in assembly: CALC and OLEAUT32 of Windows NT 4)
 });
 
 CB_TEST("decompile.pe_split.a_classes_virtual_functions_are_its_own_file", [] {

@@ -84,6 +84,15 @@ CB_TEST("java.runtime_stubs.jmap_has_the_java_map_surface_and_list_and_set_an_it
     CB_CHECK(bfp_has(files.at("JSet.h"), "Iterator* iterator()"));
 });
 
+// Minecraft's ChunkLoader closes the stream twice (through the gzip stream, then itself): the second close emptied every chunk file
+CB_TEST("java.runtime_stubs.a_second_close_of_a_file_output_stream_leaves_the_file_alone", [] {
+    const std::string& stream = bfp_runtime().files().at("FileOutputStream.h");
+    const size_t close = stream.find("void close()");
+    CB_CHECK(close != std::string::npos);
+    const size_t guard = stream.find("if (_path.empty()) return;", close), open = stream.find("CreateFile(", close), closed = stream.find("_path.clear();", close);
+    CB_CHECK(closed != std::string::npos && guard < open && open < closed);
+});
+
 CB_TEST("java.runtime_stubs.a_corpus_class_inherits_the_methods_of_a_stub_base", [] {
     std::vector<cb::java::ir::JClass> classes;
     classes.push_back(cb::java::parse::parse_source("public class MyApplet extends Applet { }"));

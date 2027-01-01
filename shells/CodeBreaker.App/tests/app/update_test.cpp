@@ -19,14 +19,16 @@ std::string ut_answer(const std::string& version, const std::string& digest = st
         return "{\"name\":\"CodeBreaker-" + version + kind + ".zip\",\"size\":" + std::to_string(size) + ",\"digest\":\"sha256:" + digest + "\",\"browser_download_url\":\"" + base + kind + ".zip\"}";
     };
     return "{\"tag_name\":\"v" + version + "\",\"html_url\":\"https://github.com/mrtitanic777/CodeBreaker/releases/tag/v" + version +
-           "\",\"body\":\"## What's new in " + version + "\\r\\n\\r\\n- Faster\\r\\n\",\"assets\":[" + asset("", 7) + "," + asset("-linux-x64", 6) + "," + asset("-win64", 5) + "]}";
+           "\",\"body\":\"## What's new in " + version + "\\r\\n\\r\\n- Faster\\r\\n\",\"assets\":[" + asset("", 7) + "," + asset("-linux-x64", 6) + "," + asset("-win64", 5) +
+           ",{\"name\":\"" + program_name() + "\",\"size\":4,\"digest\":\"sha256:" + digest + "\",\"browser_download_url\":\"https://github.com/mrtitanic777/CodeBreaker/releases/download/v" + version + "/" +
+           program_name() + "\"}]}";
 }
 
 // An installation of one version, as a package unpacks to, with its list.
 struct UtWorld {
     fs::ScopedTempDir dir{"cb_update"};
     stdfs::path top = dir.path() / "CodeBreaker-4.0.0-win64";
-    Installation here{top, top, Layout::Package};
+    Installation here{top, top, Layout::Package, {}};
 
     UtWorld() {
         put("bin/CodeBreaker.exe", "old program");
@@ -125,7 +127,7 @@ CB_TEST("app.update.a_package_replaces_adds_and_removes_and_leaves_the_persons_f
 CB_TEST("app.update.a_linux_package_is_put_in_place_with_its_programs_marked", [] {
     UtWorld w;
     w.put("bin/codebreaker", "old program");
-    const Installation here{w.top, w.top, Layout::Linux};
+    const Installation here{w.top, w.top, Layout::Linux, {}};
     CB_CHECK_THROWS_AS(UpdateError, install_package(here, w.next(), "4.1.0"));   // (Windows' package)
     CB_CHECK_EQ(w.text("bin/codebreaker"), "old program");
     (void)install_package(here, w.package({{"bin/codebreaker", "\x7F" "ELF new"}, {"install.sh", "#!/bin/sh\n"}, {"config/words.json", "new words"}, {"installed-files.txt", "the new list"}}), "4.1.0");
@@ -151,10 +153,33 @@ CB_TEST("app.update.what_cannot_be_installed_changes_nothing", [] {
     CB_CHECK_THROWS_AS(UpdateError, install_package(w.here, w.package({{"bin/CodeBreaker.exe", "new"}, {"../../out.txt", "x"}}), "4.1.0"));
     CB_CHECK(!stdfs::exists(w.dir.path().parent_path() / "out.txt") && !stdfs::exists(w.dir.path() / "out.txt"));
     CB_CHECK_THROWS_AS(UpdateStopped, install_package(w.here, w.next(), "4.1.0", [](const Report& r) { return r.stage != Stage::Installing; }));
-    CB_CHECK_THROWS_AS(UpdateError, install_package(Installation{w.top, w.top, Layout::Checkout}, w.next(), "4.1.0"));
+    CB_CHECK_THROWS_AS(UpdateError, install_package(Installation{w.top, w.top, Layout::Checkout, {}}, w.next(), "4.1.0"));
     CB_CHECK_EQ(w.text("bin/CodeBreaker.exe"), "old program");
     CB_CHECK_EQ(w.text("bin/Formats.New.dll"), "(none)");
     CB_CHECK(!stdfs::exists(w.top / ".update"));
+});
+
+// The CodeBreaker that is one file: the new one takes its place, what is beside it stays, and the old one goes at the next start.
+CB_TEST("app.update.one_file_changes_places_with_the_new_one", [] {
+    const fs::ScopedTempDir dir{"cb_update_one"};
+    const stdfs::path program = dir.path() / "CodeBreaker.exe", fresh = dir.path() / "CodeBreaker.exe.new", old = dir.path() / "CodeBreaker.exe.old";
+    const Installation here{dir.path(), dir.path() / "home", Layout::One, program};
+    fs::make_dirs(here.root);
+    fs::write_text(program, "old program");
+    fs::write_text(dir.path() / "mine.txt", "mine");
+    CB_CHECK_THROWS_AS(UpdateError, install_program(here, fresh));   // (there is none: the old one is back)
+    CB_CHECK_EQ(fs::read_text(program), "old program");
+    fs::write_text(fresh, "new program");
+    CB_CHECK_EQ(install_program(here, fresh).files, 1u);
+    CB_CHECK_EQ(fs::read_text(program), "new program");
+    CB_CHECK_EQ(fs::read_text(old), "old program");
+    CB_CHECK(!stdfs::exists(fresh));
+    fs::write_text(fresh, "half of a download");
+    tidy(here);
+    CB_CHECK(!stdfs::exists(old) && !stdfs::exists(fresh));
+    CB_CHECK_EQ(fs::read_text(program), "new program");
+    CB_CHECK_EQ(fs::read_text(dir.path() / "mine.txt"), "mine");
+    CB_CHECK(read_release(ut_answer("4.1.0"), Layout::One).url.ends_with("/v4.1.0/" + program_name()));
 });
 
 // A folder where the new version has a file: the move into its place fails in the middle.

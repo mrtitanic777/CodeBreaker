@@ -3932,6 +3932,11 @@ jccRel32: rel32, "bt"  is segover=3 & rel32 { export rel32; }
 :LEAVE          is $(LONGMODE_ON) & vexMode=0 & byte=0xc9   { RSP = RBP; pop88(RBP); }
 @endif
 
+# 32-bit code: all six bytes of the register, in the low ones of eight (the C has a helper of the name)
+define pcodeop sgdt;
+define pcodeop sidt;
+define pcodeop lgdt;
+define pcodeop lidt;
 define pcodeop GlobalDescriptorTableRegister;
 
 @ifdef IA64

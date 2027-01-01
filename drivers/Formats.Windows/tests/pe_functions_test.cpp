@@ -438,6 +438,27 @@ CB_TEST("formats.pe_functions.where_a_function_goes_on_behind_its_finally_is_no_
     CB_CHECK(!begins({' ', ' ', ' ', 'I', 'd', ' ', '=', ' ', '%', 'x', '\n', 0}));   // a driver's message that ends its line (NCR53C9X.SYS)
 });
 
+// A byte of a table in front of a function leads the sweep astray; the call says where the function begins, if what is there reads as one.
+CB_TEST("formats.pe_functions.a_called_function_behind_a_table_is_one", [] {
+    const auto found = [](std::vector<std::uint8_t> there, bool driver) {   // call there / ret / a byte of a table, B8h, read as `mov eax, <the next four>` / there: ...
+        Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+        const pe::Image image = pe::Image::parse(file);
+        const std::uint32_t rva = image.exports().front().rva;
+        std::vector<std::uint8_t> code = {0xE8, 2, 0, 0, 0, 0xC3, 0xB8};
+        code.insert(code.end(), there.begin(), there.end());
+        std::ranges::copy(code, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(rva).value()));
+        constexpr std::size_t kSubsystem = 24 + 68;
+        if (driver) file[(file[0x3C] | file[0x3D] << 8) + kSubsystem] = 1;
+        return pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(static_cast<pf::Va>(image.header().image_base + rva + 7));
+    };
+    CB_CHECK(found({0x56, 0x83, 0xF8, 0x01, 0x1B, 0xF6, 0x46, 0x8B, 0xC6, 0x5E, 0xC3}, false));   // push esi / cmp eax, 1 / sbb esi, esi / inc esi / mov eax, esi / pop esi / ret (SYNCENG)
+    CB_CHECK(found({0x56, 0x83, 0xCE, 0xFF, 0x46, 0x8B, 0xC6, 0x5E, 0xC3}, false));               // push esi / or esi, -1 / ...
+    CB_CHECK(!found({0x56, 0x46, 0x8B, 0xC6, 0x5E, 0xC3, 0x90, 0x90}, false));                    // (the caller's esi, counted with: not the beginning of a function)
+    const std::vector<std::uint8_t> port = {0x53, 0x83, 0xC2, 0x13, 0xEC, 0x33, 0xDB, 0x8A, 0xD8, 0x5B, 0xC3};   // push ebx / add edx, 13h / in al, dx / ... (ETH16I.SYS)
+    CB_CHECK(found(port, true));
+    CB_CHECK(!found(port, false));
+});
+
 // AVIFIL32 exports identifiers that lie among its code.
 CB_TEST("formats.pe_functions.an_exported_identifier_is_no_function", [] {
     Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
@@ -446,6 +467,9 @@ CB_TEST("formats.pe_functions.an_exported_identifier_is_no_function", [] {
     CB_CHECK(pf::PeCarve::from_image(image).functions().contains(at));
     const std::vector<std::uint8_t> id = {0x20, 0, 2, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
     std::ranges::copy(id, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(image.exports().front().rva).value()));
+    CB_CHECK(!pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(at));
+    const std::vector<std::uint8_t> older = {0x02, 0xBC, 0xFB, 0x9B, 0xF1, 0xEF, 0x1A, 0x10, 0x84, 0xED, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07};   // (OLEAUT32's IID_IPropertyNotifySink)
+    std::ranges::copy(older, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(image.exports().front().rva).value()));
     CB_CHECK(!pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(at));
 });
 

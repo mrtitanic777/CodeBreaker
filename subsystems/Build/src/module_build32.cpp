@@ -56,7 +56,7 @@ namespace {
 // (Not `in_EAX`: a function with nothing to return gives back what was there.)
 bool says_less_than_the_code(std::string_view text) {
     static const Regex unset(R"(\b(?:in_(?!EAX\b)[A-Z]\w*|unaff_\w+|extraout_\w+|_?register0x\w+|_?unique0x\w+|_?stack0x\w+)\b|)"
-                             R"(\b(?:builtin_\w+|swi|in|out|segment|LOCK|UNLOCK|cpuid\w*|SegmentLimit|TaskRegister|\w+DescriptorTableRegister|rdtsc|rdmsr|wrmsr|clts|invlpg|swap_bytes|)"
+                             R"(\b(?:builtin_\w+|swi|in|out|segment|LOCK|UNLOCK|cpuid\w*|SegmentLimit|TaskRegister|\w+DescriptorTableRegister|[sl][gi]dt|rdtsc|rdmsr|wrmsr|clts|invlpg|swap_bytes|)"
                              R"(f2xm1|from_bcd|to_bcd|fcos|fsin|ffree|fldenv|fpatan|fptan|fscale|extract_significand|extract_exponent|log2)\()");   // (`swi(20h)`: an instruction with no C)
     return unset.search(text).has_value();
 }
@@ -769,8 +769,9 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         std::map<std::uint64_t, std::string> wanted;
         for (const auto& [start, why] : by_code) wanted[start] = function(start).value_or(std::string());
         const std::optional<Pieces32::Section> kept = section_found_by_name(pe);
-        const auto before_data = [&](std::uint64_t address) -> std::optional<std::string> {
-            static constexpr std::uint64_t kBefore = 0x2000;   // (a window's own messages begin at 400h, so four bytes each at 1000h)
+        const auto before_data = [&](std::uint64_t address, bool inside) -> std::optional<std::string> {
+            // (a window's own messages begin at 400h, so four bytes each at 1000h; where no table can begin, a number of 16 bits, eight bytes each)
+            const std::uint64_t kBefore = inside ? 0x80000 : 0x2000;
             const formats::pe::Section *in = nullptr, *next = nullptr;
             for (const formats::pe::Section& s : pe.sections()) {
                 const std::uint64_t from = image_base + s.virtual_address;

@@ -185,8 +185,8 @@
       "exports": [],
       "linked": true,
       "files": 159,
-      "lines": 27839,
-      "publicHeaderLines": 8700,
+      "lines": 27864,
+      "publicHeaderLines": 8704,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -794,7 +794,7 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4764,
+      "lines": 4794,
       "publicHeaderLines": 990,
       "largestFile": "src/store.cpp",
       "largestFileLines": 696
@@ -815,7 +815,7 @@
       "exports": [],
       "linked": true,
       "files": 3,
-      "lines": 633,
+      "lines": 655,
       "publicHeaderLines": 108,
       "largestFile": "src/knowledge_base.cpp",
       "largestFileLines": 458
@@ -883,9 +883,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 40,
-      "lines": 9008,
-      "publicHeaderLines": 1158,
+      "files": 41,
+      "lines": 9119,
+      "publicHeaderLines": 1159,
       "largestFile": "src/format_engine.cpp",
       "largestFileLines": 1456
     },
@@ -996,10 +996,10 @@
       ],
       "linked": true,
       "files": 25,
-      "lines": 5220,
+      "lines": 5234,
       "publicHeaderLines": 724,
       "largestFile": "src/media.cpp",
-      "largestFileLines": 965
+      "largestFileLines": 970
     },
     {
       "binary": "Formats.Platforms.lib",
@@ -1039,10 +1039,10 @@
       "exports": [],
       "linked": true,
       "files": 58,
-      "lines": 8497,
+      "lines": 8516,
       "publicHeaderLines": 1122,
       "largestFile": "src/inspect.cpp",
-      "largestFileLines": 1396
+      "largestFileLines": 1415
     },
     {
       "binary": "Formats.Windows.dll",
@@ -1088,11 +1088,11 @@
         }
       ],
       "linked": true,
-      "files": 64,
-      "lines": 16785,
-      "publicHeaderLines": 2354,
+      "files": 67,
+      "lines": 17390,
+      "publicHeaderLines": 2453,
       "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 979
+      "largestFileLines": 986
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1166,8 +1166,8 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 14953,
-      "publicHeaderLines": 2378,
+      "lines": 15277,
+      "publicHeaderLines": 2383,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1166
     },
@@ -1202,8 +1202,8 @@
       "exports": [],
       "linked": true,
       "files": 522,
-      "lines": 72822,
-      "publicHeaderLines": 2983,
+      "lines": 73028,
+      "publicHeaderLines": 2989,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1278,9 +1278,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 124,
-      "lines": 47968,
-      "publicHeaderLines": 4149,
+      "files": 125,
+      "lines": 49031,
+      "publicHeaderLines": 4179,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 5312
     },
@@ -1524,7 +1524,7 @@
       "exports": [],
       "linked": true,
       "files": 205,
-      "lines": 32099,
+      "lines": 32113,
       "publicHeaderLines": 3482,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1582,7 +1582,7 @@
       "exports": [],
       "linked": true,
       "files": 773,
-      "lines": 101568,
+      "lines": 101577,
       "publicHeaderLines": 17301,
       "largestFile": "src/decompiler/lower_l2.cpp",
       "largestFileLines": 1568
@@ -1723,8 +1723,8 @@
       "exports": [],
       "linked": true,
       "files": 54,
-      "lines": 28745,
-      "publicHeaderLines": 3903,
+      "lines": 29066,
+      "publicHeaderLines": 3905,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
       "largestFileLines": 2814
     },
@@ -1891,9 +1891,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 281,
-      "lines": 60242,
-      "publicHeaderLines": 8220,
+      "files": 284,
+      "lines": 61467,
+      "publicHeaderLines": 8388,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -1998,7 +1998,7 @@
       "exports": [],
       "linked": true,
       "files": 64,
-      "lines": 10356,
+      "lines": 10377,
       "publicHeaderLines": 1921,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1062
@@ -2038,7 +2038,7 @@
       "exports": [],
       "linked": true,
       "files": 100,
-      "lines": 35248,
+      "lines": 35249,
       "publicHeaderLines": 5263,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 2635
@@ -2213,12 +2213,12 @@
         }
       ],
       "files": 5,
-      "lines": 274,
+      "lines": 311,
       "publicHeaderLines": 36,
       "largestFile": "tests/SdkTest.cpp",
-      "largestFileLines": 95,
-      "longestFunction": "CbSdk_LoadDrivers",
-      "longestFunctionLines": 31
+      "largestFileLines": 120,
+      "longestFunction": "Visit",
+      "longestFunctionLines": 25
     },
     {
       "binary": "CodeBreaker.Files.lib",
@@ -2239,7 +2239,7 @@
       "exports": [],
       "linked": true,
       "files": 6,
-      "lines": 793,
+      "lines": 799,
       "publicHeaderLines": 153,
       "largestFile": "tests/files_test.cpp",
       "largestFileLines": 234
@@ -2291,7 +2291,7 @@
       "usedBy": [],
       "exports": [],
       "files": 12,
-      "lines": 691,
+      "lines": 708,
       "publicHeaderLines": 4,
       "largestFile": "src/ProcessorCommand.cpp",
       "largestFileLines": 160,
@@ -2346,8 +2346,8 @@
       "exports": [],
       "linked": true,
       "files": 231,
-      "lines": 49390,
-      "publicHeaderLines": 5410,
+      "lines": 49562,
+      "publicHeaderLines": 5421,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2486
     },
@@ -2370,10 +2370,10 @@
         }
       ],
       "files": 6,
-      "lines": 115,
+      "lines": 135,
       "publicHeaderLines": 25,
       "largestFile": "src/Main.cpp",
-      "largestFileLines": 28,
+      "largestFileLines": 48,
       "longestFunction": "main",
       "longestFunctionLines": 19
     },
@@ -2448,10 +2448,10 @@
       "usedBy": [],
       "exports": [],
       "files": 19,
-      "lines": 3211,
+      "lines": 3213,
       "publicHeaderLines": 0,
       "largestFile": "tests/RuleCheckTest.cpp",
-      "largestFileLines": 421,
+      "largestFileLines": 423,
       "longestFunction": "TestLinkedComponents",
       "longestFunctionLines": 56
     },
@@ -2478,7 +2478,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1540937,
+    "lines": 1545201,
     "exports": 117
   }
 }

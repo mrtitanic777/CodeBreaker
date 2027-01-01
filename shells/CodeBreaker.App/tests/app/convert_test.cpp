@@ -8,6 +8,7 @@
 #include "base/config.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "formats/dell_test_image.hpp"
 #include "formats/gb.hpp"
 #include "formats/xboxone_test_image.hpp"
 #include "formats/zip.hpp"
@@ -343,6 +344,15 @@ CB_TEST("app.convert.a_game_in_a_zip_is_found_and_converted", [] {
     CB_CHECK(done.state == State::Done);
     CB_CHECK_EQ(done.route, "container");
     CB_CHECK(stdfs::exists(done.output / "demo" / "demo.asm"));
+});
+
+CB_TEST("app.convert.a_dell_bios_update_is_converted_as_what_it_holds", [] {
+    CvFixture f;
+    f.input = f.dir.path() / "D9999A07.EXE";
+    fs::write_file(f.input, formats::dell_test::updater());
+    const Plan plan = standard_planner()(f.input);
+    CB_CHECK_EQ(plan.what, std::string("Dell BIOS update"));
+    CB_CHECK(plan.route && plan.route->name == "container");   // (the updater alone would be "pe")
 });
 
 CB_TEST("app.convert.random_bytes_are_unsupported", [] {

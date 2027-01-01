@@ -20,6 +20,7 @@ CB_TEST("core.parts.a_program_of_the_other_form_has_none", [] {
     CB_CHECK(parts::is_there(fs::executable_path()));
     CB_CHECK(!parts::is_there(fs::executable_path().parent_path() / "no such part.dll"));
     CB_CHECK(parts::home().folder.empty());
+    CB_CHECK(fs::read_text(parts::licenses()).find("Apache") != std::string::npos);   // (the tests run in a checkout: its NOTICE)
 });
 
 CB_TEST("core.parts.its_home_is_beside_it_only_when_it_was_put_there", [] {

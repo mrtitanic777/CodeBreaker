@@ -46,6 +46,7 @@
 #include "files/files.hpp"
 #include "formats/language.hpp"
 #include "formats/cab.hpp"
+#include "formats/dell_bios.hpp"
 #include "formats/detect.hpp"
 #include "formats/pe.hpp"
 #include "symbols/cpp_classes.hpp"
@@ -615,6 +616,11 @@ Plan cv_plan(const stdfs::path& input) {
     if (!identified.empty()) plan.what = identified.front().format;
     const cb::convert::File file{input, "original", plan.what};
     if (std::optional<Plan> claimed = cv_claimed(file, false)) return std::move(*claimed);
+
+    if (formats::dell_bios::find(input)) {   // (the BIOS and its option ROMs, and the program that writes them into the chip)
+        plan.route = cv_container_route();
+        return plan;
+    }
 
     std::optional<formats::detect::Lane> lane;
     try {

@@ -89,7 +89,7 @@ bool runtime_module(std::string_view name) {
     for (const std::string_view end : {".dll", ".exp", ".lib"})
         if (n.ends_with(end)) return true;
     const std::string leaf = ps_leaf(n);
-    for (const std::string_view start : {"crtexe", "crtdll", "dllcrt", "dllmain", "dllargv", "atonexit", "fp8"})
+    for (const std::string_view start : {"crtexe", "crtdll", "dllcrt", "dllmain", "dllargv", "atonexit", "fp8", "adj_fdiv"})
         if (leaf.starts_with(start)) return true;
     return false;
 }

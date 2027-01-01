@@ -9,6 +9,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "formats/dell_bios.hpp"
 #include "formats/dos.hpp"
 #include "formats/format_builtin.hpp"
 #include "formats/gen/mz.hpp"
@@ -324,6 +325,7 @@ std::vector<Detected> identify(ByteView file, std::string_view name) {
                 const char* cpu = coff_name(machine);
                 if (machine == 0x8664 && try_get<std::uint16_t>(file, e + 24).value_or(0) == 0x20B && (try_get<std::uint16_t>(file, e + 24 + 70).value_or(0) & 0x1000) != 0)   // an x64 PE32+ built for the app sandbox: a UWP app's, the Xbox One / Series dev-mode kind
                     return one("Xbox One / Series executable (PE32+, UWP)", std::format("x86-64, {} bytes, runs in the app container", size), "xboxone", "reach");
+                if (dell_bios::find(file)) return one("Dell BIOS update", "a Windows program with a BIOS behind it", "firmware", "media");
                 return one("PE executable", cpu ? std::string(cpu) : std::format("machine 0x{:04X}", machine),
                            machine == 0x01F2 ? "xbox360" : "windows", "info");
             }

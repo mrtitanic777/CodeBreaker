@@ -390,7 +390,7 @@ Function::Function(const ne::Module& module, const Request& request, const Symbo
 
 void Function::build(const ne::Module& module, const Request& request, const SymbolFor& symbol_for, platforms::DecoderSet& decoders) {
     if (request.publics.empty()) throw UsageError("asm16::Function: a request needs at least one public symbol");
-    const std::vector<ne::Segment> segs = module.segments();
+    const std::vector<ne::Segment> segs = decompile::describe::segments_read(module);
     if (request.seg == 0 || request.seg > segs.size()) {
         throw UsageError(std::format("asm16::Function: segment {} of {} segments", request.seg, segs.size()));
     }

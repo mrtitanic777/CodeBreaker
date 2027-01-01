@@ -1,3 +1,4 @@
+#include "decompile/describe.hpp"
 #include "decompile/data.hpp"
 
 #include <algorithm>
@@ -652,11 +653,18 @@ std::vector<RelocationPlace> places(std::span<const ne::Relocation> relocations,
 namespace {
 
 // The declaration, in data.c, of another data segment the build carries: an object of its own layout (far_segments),
-// named as the code knows it.
-std::string segment_declaration(std::uint16_t n) {
-    return std::format("struct codebreaker_segment_{0}_t;\nextern struct codebreaker_segment_{0}_t "
+// named as the code knows it. `texts`: it is a code segment there that holds only texts (describe::segments_read), and is given the code's class before
+// anything names it, so that the linker leaves it its place among the code's (TAPI's 11 and 23, put behind them, renumbered every segment after).
+std::string segment_declaration(std::uint16_t n, bool texts) {
+    const std::string of_class = texts ? std::format("\n#pragma data_seg(\"CODEBREAKER_SEGMENT_{}\", \"MCODE\")\n#pragma data_seg()\n", n) : "";
+    return of_class + std::format("struct codebreaker_segment_{0}_t;\nextern struct codebreaker_segment_{0}_t "
                        "__based(__segname(\"CODEBREAKER_SEGMENT_{0}\")) codebreaker_segment_{0};",
                        n);
+}
+
+bool holds_texts_in_code(const ne::Module& module, std::uint16_t n) {
+    const std::vector<ne::Segment> marked = module.segments();
+    return n >= 1 && n <= marked.size() && !marked[n - 1u].is_data() && describe::segments_read(module).at(n - 1u).is_data();
 }
 
 // Pieces cut so that each offset starts one.
@@ -896,7 +904,7 @@ std::set<std::uint16_t> named_segments(const std::string& text) {
 Data data16(const ne::Module& module, const Names16& names, const std::set<std::uint16_t>& far_segments) {
     Data d;
     const std::uint16_t auto_segment = module.header().autodata_segment;
-    const std::vector<ne::Segment> segments = module.segments();
+    const std::vector<ne::Segment> segments = describe::segments_read(module);
     if (auto_segment == 0 || auto_segment > segments.size()) {
         d.source =
             std::format("/* {} has no automatic data segment. */\nchar codebreaker_data = 1;\n", module.module_name());
@@ -994,7 +1002,7 @@ Data data16(const ne::Module& module, const Names16& names, const std::set<std::
     // header -- with no C function using segment 41, SETUPX's data did not compile, and the build fell back to a data
     // segment of one byte)
     for (const std::uint16_t n : named_segments(join_lines(parts)))
-        head.push_back(segment_declaration(n));
+        head.push_back(segment_declaration(n, holds_texts_in_code(module, n)));
     d.source = join_lines(head) + "\n" + join_lines(parts);
     return d;
 }
@@ -1004,7 +1012,7 @@ std::string far_segments(const std::map<std::uint16_t, Bytes>& segments, const n
     std::map<std::uint16_t, ne::Segment> of_module;
     std::optional<std::uint16_t> auto_segment;
     if (module != nullptr) {
-        for (const ne::Segment& s : module->segments())
+        for (const ne::Segment& s : describe::segments_read(*module))
             of_module[s.index] = s;
         auto_segment = module->header().autodata_segment;
     }
@@ -1015,8 +1023,9 @@ std::string far_segments(const std::map<std::uint16_t, Bytes>& segments, const n
     std::vector<std::string> out;
     std::vector<std::string> externs;
     Data scratch;
-    for (const auto& [n, image] : segments)
-        out.push_back(segment_declaration(n));
+    for (const auto& [n, image] : segments) {
+        out.push_back(segment_declaration(n, module != nullptr && holds_texts_in_code(*module, n)));
+    }
     for (const auto& [n, image] : segments) {
         const auto s = of_module.find(n);
         const auto size = static_cast<std::uint32_t>(image.size());

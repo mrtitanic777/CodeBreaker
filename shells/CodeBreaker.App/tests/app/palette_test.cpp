@@ -35,11 +35,12 @@ std::string pl_titles(const std::vector<Item>& items, const Result& r) {
 
 CB_TEST("app.palette.items_are_the_tools_the_recent_conversions_still_there_and_the_places", [] {
     const auto items = make_items(pl_tools(), pl_recent());
-    CB_CHECK_EQ(items.size(), 4u + 1u + 5u);   // (the missing folder is not listed)
+    CB_CHECK_EQ(items.size(), 4u + 1u + 6u);   // (the missing folder is not listed)
     CB_CHECK(items[0].kind == Kind::Tool && items[0].index == 0 && items[0].note == "Inspect");
     CB_CHECK(items[4].kind == Kind::Recent && items[4].title == "lz32.dll" && items[4].index == 0);
     CB_CHECK(items[8].kind == Kind::GoTo && items[8].title == "Settings: Advanced" && items[8].hint == "Ctrl+,");
     CB_CHECK(items[9].kind == Kind::GoTo && items[9].title == "Check for updates");
+    CB_CHECK(items[10].kind == Kind::GoTo && items[10].title == "Licenses");   // (found by its name only: an empty search shows the first five)
 });
 
 CB_TEST("app.palette.scores_rank_a_prefix_over_a_word_start_over_the_middle_of_a_word", [] {

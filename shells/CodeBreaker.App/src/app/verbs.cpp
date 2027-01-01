@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "formats/dell_bios.hpp"
 #include "formats/detect.hpp"
 #include "formats/pe.hpp"
 
@@ -227,7 +228,8 @@ std::optional<Route> route_extract(std::span<const std::string> args, const Prob
         case Kind::Gfx: return extract_with("gfx", rest);
         case Kind::Font: return extract_with("fonts", rest);
         case Kind::Xex: return extract_with("xex", rest);
-        case Kind::Pe: return extract_with("unpack", rest);   // (a Windows program holds the one its packer packed)
+        case Kind::Pe:   // (a Dell BIOS update holds the BIOS; another Windows program the one its packer packed)
+            return extract_with(formats::dell_bios::find(fs::from_text(inputs_of(args).front())) ? "media" : "unpack", rest);
         case Kind::Ne:   // (a Windows 1.x boot image, WIN100.BIN with WIN100.OVL, holds the system's modules: the media reader's bundle)
             if (has_overlay(inputs_of(args).front())) return extract_with("media", rest);
             break;
@@ -499,7 +501,7 @@ constexpr Picks kPicks[] = {
      "asks for one thing in particular, as its option below."},
     {"extract",
      "Looks at FILE and takes the files out: a cabinet, a floppy, hard-disk or CD image, an Xbox 360 package or disc, a game archive, a menu, a\n"
-     "font, an Xbox 360 program, the program a packer (UPX) packed, a program that decrypts itself as it runs. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them."},
+     "font, an Xbox 360 program, the program a packer (UPX) packed, a program that decrypts itself as it runs, a Dell BIOS update. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them."},
     {"build",
      "FOLDER is a source folder; build looks at what is in it: a driver's assembly, a DOS program's assembly, or a 16-bit DLL's C. A .toml file is a\n"
      "recompiler configuration. A module name or a file is the whole-module build, as before. Name the kind to be sure."},

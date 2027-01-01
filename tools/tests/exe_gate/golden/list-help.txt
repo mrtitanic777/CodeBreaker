@@ -8,7 +8,7 @@ usage: CodeBreaker <command>
   processors                         every processor CodeBreaker reads
   list <file>                        the volumes in a disc, disk or package, and their files
   extract-file <file> <path> <out>   one file out of a volume [--volume <n>]
-  version                            the shell's and Core's versions
+  version [--licenses]               the shell's and Core's versions; the licenses of what is in CodeBreaker
   help                               this text
 --- files
 --- stderr (not compared)
