@@ -488,7 +488,6 @@
 {"GDK_SCALE", N, Y, "How large the window's things are where the desktop sets no Xft.dpi (Linux)"},
 {"ProgramFiles", P, Y, "The Program Files folder (Windows)"},
 {"ProgramFiles(x86)", P, Y, "The 32-bit Program Files folder (Windows)"},
-{"PROCESSOR_ARCHITEW6432", T, Y, "The computer's own processor, seen from a 32-bit program on 64-bit Windows"},
 {"ProgramW6432", P, Y, "The 64-bit Program Files folder seen from a 32-bit program (Windows)"},
 {"WindowsSdkDir", P, Y, "The Windows SDK folder (set by a Visual Studio prompt)"},
 {"LIB", L, Y, "Folders of libraries the Microsoft linker searches (CodeBreaker adds to it for the programs it builds)"},

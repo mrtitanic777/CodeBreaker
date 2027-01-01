@@ -185,8 +185,8 @@
       "exports": [],
       "linked": true,
       "files": 159,
-      "lines": 27839,
-      "publicHeaderLines": 8700,
+      "lines": 27838,
+      "publicHeaderLines": 8699,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1202,7 +1202,7 @@
       "exports": [],
       "linked": true,
       "files": 522,
-      "lines": 72822,
+      "lines": 72826,
       "publicHeaderLines": 2983,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -2478,7 +2478,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1540937,
+    "lines": 1540940,
     "exports": 117
   }
 }
