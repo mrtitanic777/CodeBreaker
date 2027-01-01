@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **32-bit code that reads the processor's interrupt or segment table keeps the whole address** (2026-12-31). `sidt`, `sgdt`, `lidt` and `lgdt` move six bytes, of which the C had
+  four; they are helpers that build now. Nine HALs of Windows NT 4 compile. A float used as a number, an address made a float, a NAN and a float in a structure keep their bits.
 - **Functions behind a table are found in more 32-bit programs** (2026-12-31). A function that other code calls was missed when a table lay right before it and it began with an unusual
   instruction, or read a port as drivers do: WINFILE, SYNCENG and some network and disk drivers of Windows NT 4. A function of another DLL whose address is handed on is declared with
   its arguments, which the linker needs (OLE32, COMCTL32). A decimal number kept in a variable taken for a pointer is written as its bits; C has no such cast (PINBALL, MGA).

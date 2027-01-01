@@ -681,6 +681,13 @@ CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {
     const std::string* in_it[] = {&nested};
     CB_CHECK(ct::internal::called_with("f", 3, in_it) && ct::internal::called_with("g", 2, in_it));
     // the Pentium's clock and model registers (Windows NT 4's HAL)
+    // the tables of segments and interrupts: six bytes of a register, in the low ones of eight (Windows NT 4's HALs)
+    const std::string tables = "x = sidt();\n  lgdt(x);\n";
+    const std::string* in_tables[] = {&tables};
+    const std::string with_tables = ct::internal::helpers_used(in_tables);
+    CB_CHECK(with_tables.find("static uint8 codebreaker_sidt(void)\n") != std::string::npos && with_tables.find("__asm { sidt fword ptr place }") != std::string::npos &&
+             with_tables.find("#define sidt() codebreaker_sidt()\n") != std::string::npos);
+    CB_CHECK(with_tables.find("static void codebreaker_lgdt(uint8 place)\n") != std::string::npos && with_tables.find("sgdt") == std::string::npos && with_tables.find("lidt") == std::string::npos);
     const std::string pentium = "x = rdmsr(a);\n  wrmsr(a,x);\n  y = rdtsc();\n";
     const std::vector<const std::string*> of_pentium = {&pentium};
     const std::string registers = ct::internal::helpers_used(of_pentium);

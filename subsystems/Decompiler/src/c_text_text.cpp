@@ -586,8 +586,8 @@ bool called_with(std::string_view name, std::size_t count, std::span<const std::
 
 std::string helpers_used(std::span<const std::string* const> texts) {
     static constexpr std::string_view kPorts[] = {"_inp", "_inpw", "_inpd", "_outp", "_outpw", "_outpd"};
-    static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"};
-    std::set<std::string, std::less<>> ports, copies, interrupts;
+    static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"}, kTables[] = {"sgdt", "sidt", "lgdt", "lidt"};
+    std::set<std::string, std::less<>> ports, copies, interrupts, tables;
     std::set<std::string, std::less<>> leaves;   // (the names the decompiler has for CPUID with one number or another)
     bool three = false, locked = false, bits = false, clock = false, reads_msr = false, writes_msr = false;
     for (const std::string* text : texts)
@@ -601,6 +601,7 @@ std::string helpers_used(std::span<const std::string* const> texts) {
             clock = clock || word == "rdtsc";
             reads_msr = reads_msr || word == "rdmsr";
             writes_msr = writes_msr || word == "wrmsr";
+            if (std::ranges::find(kTables, word) != std::end(kTables)) tables.emplace(word);
             if (word == "cpuid" || (word.starts_with("cpuid_") && word.ends_with("_info"))) leaves.emplace(word);
             if (word == "swi")
                 if (const std::size_t close = text->find(')', end); close != std::string::npos && close - end < 8) interrupts.insert(text->substr(end + 1, close - end - 1));
@@ -641,6 +642,14 @@ std::string helpers_used(std::span<const std::string* const> texts) {
     if (writes_msr)
         out += "static void codebreaker_wrmsr(uint4 number, uint8 value)\n{\n  uint4 lower = (uint4)value, upper = (uint4)(value >> 32);\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"wrmsr\" : : \"a\"(lower), \"d\"(upper), \"c\"(number));\n#else\n"
                "  __asm {\n    mov ecx, number\n    mov eax, lower\n    mov edx, upper\n    _emit 0x0F\n    _emit 0x30\n  }\n#endif\n}\n#define wrmsr(n, v) codebreaker_wrmsr(n, v)\n";
+    // (the processor's tables of segments and of interrupts: six bytes, how long the table is and where it is. Every HAL of Windows NT 4 reads the second.)
+    for (const std::string& name : tables) {
+        const bool stores = name[0] == 's';
+        out += stores ? "static uint8 codebreaker_" + name + "(void)\n{\n  uint2 place[4];\n  place[3] = 0;\n" : "static void codebreaker_" + name + "(uint8 place)\n{\n";
+        out += "#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"" + name + (stores ? " %0\" : \"=m\"(place)" : " %0\" : : \"m\"(place)") + ");\n#else\n"
+               "  __asm { " + name + " fword ptr place }\n#endif\n" + (stores ? "  return *(uint8 *)place;\n}\n" : "}\n");
+        out += stores ? "#define " + name + "() codebreaker_" + name + "()\n" : "#define " + name + "(v) codebreaker_" + name + "(v)\n";
+    }
     if (locked) out += "#ifndef LOCK\n" + intrinsics16().at("LOCK") + "\n" + intrinsics16().at("UNLOCK") + "\n#endif\n";
     for (const std::string& n : interrupts) out += "static int4 swi_" + n + "(void) { __asm int " + n + " }\n";
     for (const std::string& name : copies) {

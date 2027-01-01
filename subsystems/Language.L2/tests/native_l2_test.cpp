@@ -241,6 +241,7 @@ static std::string win16_text(const nl::Library* lib, const Json& body, const st
     cb::translate::ctree::Given given;
     given.lane = lane;
     given.called_through = called_through;
+    given.imports = called_through;
     if (lane == cb::translate::ctree::Lane::win16) given.selector = 0x1018;
     return lib->function(doc, moved_all(), given, nullptr);
 }
@@ -326,6 +327,24 @@ CB_TEST("translate.native_l2.a_byte_without_a_sign_is_equal_to_a_char", [] {
     const Json kept = Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", "cStack_10"}}}, {"type", byte}};
     const std::string framed = win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", binary("==", part, kept)}}}), {}, {"cStack_10", "xStack_a"}, cb::translate::ctree::Lane::flat32);
     CB_CHECK(framed.find("== (uint1)_f.cStack_10") != std::string::npos);
+});
+
+// A float handed to another module's function goes as its four bytes, one of an array too, though the operation that reads it does not say that it is a float.
+// (Windows NT 4's SSPIPES: `glNormal3f(.., v[1])` gave eight bytes.)
+CB_TEST("translate.native_l2.a_float_of_an_array_is_handed_on_as_its_bits", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json single = Json{{"kind", "class"}, {"name", "float4"}}, plain = Json{{"kind", "class"}, {"name", "xunknown4"}};
+    const std::set<std::string> imports = {"glNormal3f"};
+    const auto text = [&](const Json& held) {
+        const Json array = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "v"}}}, {"type", Json{{"kind", "array"}, {"elem", held}, {"count", 4}}}};
+        const Json one = Json{{"node", "Index"}, {"arr", array}, {"index", lit(1)}, {"type", plain}};
+        const Json call = Json{{"node", "Call"}, {"target", Json{{"node", "Name"}, {"sym", Json{{"kind", "function"}, {"name", "glNormal3f"}}}}}, {"args", Json::array({one})}};
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", call}}}), {{"v", ptr(held, "flat")}}, {}, cb::translate::ctree::Lane::flat32, &imports);
+    };
+    const std::string floats = text(single), words = text(plain);
+    CB_CHECK_EQ(floats.find("glNormal3f(*(uint4 *)&v[1])") != std::string::npos ? std::string() : floats, std::string());
+    CB_CHECK_EQ(words.find("glNormal3f(v[1])") != std::string::npos ? std::string() : words, std::string());
 });
 
 // Locals that share bytes, and a place of the frame no local begins at: each at its own place in `_f`. (Windows NT 4's SKDLL and FASTFAT did not compile.)

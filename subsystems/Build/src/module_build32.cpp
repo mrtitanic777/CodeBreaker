@@ -92,7 +92,7 @@ void measure_through_l2_32(const std::string& module, const ct::Compilable32& m,
 // (Not `in_EAX`: a function with nothing to return gives back what was there.)
 bool says_less_than_the_code(std::string_view text) {
     static const Regex unset(R"(\b(?:in_(?!EAX\b)[A-Z]\w*|unaff_\w+|extraout_\w+|_?register0x\w+|_?unique0x\w+|_?stack0x\w+)\b|)"
-                             R"(\b(?:builtin_\w+|swi|in|out|segment|LOCK|UNLOCK|cpuid\w*|SegmentLimit|TaskRegister|\w+DescriptorTableRegister|rdtsc|rdmsr|wrmsr|clts|invlpg|swap_bytes|)"
+                             R"(\b(?:builtin_\w+|swi|in|out|segment|LOCK|UNLOCK|cpuid\w*|SegmentLimit|TaskRegister|\w+DescriptorTableRegister|[sl][gi]dt|rdtsc|rdmsr|wrmsr|clts|invlpg|swap_bytes|)"
                              R"(f2xm1|from_bcd|to_bcd|fcos|fsin|ffree|fldenv|fpatan|fptan|fscale|extract_significand|extract_exponent|log2)\()");   // (`swi(20h)`: an instruction with no C)
     return unset.search(text).has_value();
 }

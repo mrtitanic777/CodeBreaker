@@ -1286,6 +1286,11 @@ class PrintL2 : public PrintC {
           return "{\"node\":\"Lit\"" + ty + ",\"value\":" + std::to_string((long long)v - (1ll << bits)) + "}";
         return "{\"node\":\"Lit\"" + ty + ",\"value\":" + std::to_string((unsigned long long)v) + "}";
       }
+      // (`-NAN`, an INFINITY: C before 1999 has no word for them, and which of the NANs it is counts: its bits. OPENGL32 of Windows NT 4)
+      if (flat_ && isFloat(ct) && (t.name.find("NAN") != std::string::npos || t.name.find("INFINITY") != std::string::npos)) {
+        const std::string bits = std::to_string((unsigned long long)vn->getOffset());
+        return "{\"node\":\"Cast\",\"conv\":\"bitcast\",\"type\":" + type(ct) + ",\"x\":{\"node\":\"Lit\",\"type\":" + type(baseType(ct->getSize(), TYPE_UINT)) + ",\"value\":" + bits + "}}";
+      }
     }
     return "{\"node\":\"Lit\"" + ty + ",\"value\":" + jsonText(t.name) + "}";
   }
@@ -1585,6 +1590,15 @@ class PrintL2 : public PrintC {
     case CPUI_SUBPIECE: case CPUI_PIECE:
       if (isFloat(d)) return bitcast(baseType(d->getSize(), TYPE_UINT), t, parent);
       break;
+    // (a whole number in a variable that is a float elsewhere: `a1 + fVar3 * 4` counts with its bits. SSPIPES of Windows NT 4)
+    case CPUI_INT_ADD: case CPUI_INT_SUB: case CPUI_INT_MULT: case CPUI_INT_LEFT: case CPUI_INT_RIGHT: case CPUI_INT_SRIGHT: case CPUI_INT_AND: case CPUI_INT_OR:
+    case CPUI_INT_XOR: case CPUI_INT_NEGATE: case CPUI_INT_2COMP:
+      if (flat_ && isFloat(d)) return bitcast(baseType(d->getSize(), TYPE_INT), t, parent);
+      break;
+    // (`fild` of a variable taken for a pointer: C makes a float of a number only. OPENGL32)
+    case CPUI_FLOAT_INT2FLOAT:
+      if (isAddress(d)) return addressOfBits(baseType(d->getSize(), TYPE_INT), expr(t, parent));
+      break;
     default: break;
     }
     return expr(t, parent);
@@ -1644,7 +1658,7 @@ class PrintL2 : public PrintC {
             return m == TYPE_INT || m == TYPE_UINT || m == TYPE_UNKNOWN;
           };
           if (to->getSize() == from->getSize() && (to->getSize() == 4 || to->getSize() == 8) &&
-              ((to->getMetatype() == TYPE_FLOAT && (number(from) || isAddress(from))) || (from->getMetatype() == TYPE_FLOAT && number(to))))
+              ((to->getMetatype() == TYPE_FLOAT && (number(from) || isAddress(from) || (flat_ && from->getMetatype() == TYPE_STRUCT))) || (from->getMetatype() == TYPE_FLOAT && number(to))))
             conv = ",\"conv\":\"bitcast\"";
           if (isAddress(to) && isFloat(from) && to->getSize() == from->getSize()) return addressOfBits(to, bitcast(baseType(to->getSize(), TYPE_UINT), *t.kids.back(), &k));
         }

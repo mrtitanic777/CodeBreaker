@@ -1267,6 +1267,53 @@ CB_TEST("decompile.decompiler.a_float_left_in_eax_is_given_back_as_its_bits", []
     }
 });
 
+// A variable that is a float at one place and a number or an address at another keeps its bits: C has no cast from one to the other, or makes another number of
+// it. (OPENGL32's and SSPIPES' C did not compile.)
+CB_TEST("decompile.decompiler.a_float_used_as_a_number_or_an_address_keeps_its_bits", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    const auto tree = [&](const cb::Bytes& code, const char* length) {
+        cb::fs::write_file(f.dir.path() / "describe.bin", code);
+        cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\t" + length +
+                                              "\nF\t10000000\tasks\t4\t__cdecl\t4\n");
+        const dc::Run run = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
+        const auto& l2 = run.notes.at("asks").l2;
+        return l2 == nullptr ? run.texts.at("asks") : cb::translate::l2::to_json(*l2).dump();
+    };
+    const auto has_once = [](const string& text, std::string_view what) { return text.find(what) != string::npos && text.find(what) == text.rfind(what); };
+    // p = *a1; a1[1] = *p; (fild) ((float *)a1)[2] = (the number p is)
+    const string address = tree({0x83, 0xEC, 0x04, 0x8B, 0x4C, 0x24, 0x08, 0x8B, 0x01, 0x89, 0x04, 0x24, 0x8A, 0x10, 0x88, 0x51, 0x04, 0xDB, 0x04, 0x24, 0xD9, 0x59, 0x08, 0x83, 0xC4, 0x04, 0xC3}, "1b");
+    std::size_t made = address.find(R"("value":{"node":"Cast")");   // the last value stored: a float, of a number, of the pointer
+    for (std::size_t next = made; next != string::npos; next = address.find(R"("value":{"node":"Cast")", next + 1)) made = next;
+    const string stored = made == string::npos ? string() : address.substr(made, address.find("origin", made) - made);
+    CB_CHECK_EQ(dt_has(stored, "f32") && dt_has(stored, "i32") && dt_has(stored, R"("kind":"ptr")") && !dt_has(stored, "bitcast") ? string() : address, string());
+    // f = a1[0] * a1[1], stored, used twice as a float, then `a1 + f * 4` with its bits
+    const string number = tree({0x83, 0xEC, 0x04, 0x8B, 0x4C, 0x24, 0x08, 0xD9, 0x01, 0xD8, 0x49, 0x04, 0xD9, 0x5C, 0x24, 0x00, 0xD9, 0x44, 0x24, 0x00, 0xD8, 0x49, 0x08, 0xD9, 0x59,
+                                0x08, 0xD9, 0x44, 0x24, 0x00, 0xD8, 0x49, 0x0C, 0xD9, 0x59, 0x0C, 0x8B, 0x44, 0x24, 0x00, 0x8D, 0x04, 0x81, 0x83, 0xC4, 0x04, 0xC3}, "2f");
+    CB_CHECK_EQ(has_once(number, R"("conv":"bitcast")") ? string() : number, string());
+});
+
+// The processor's table of interrupts is six bytes, how long it is and where: every HAL of Windows NT 4 reads the address, of which the last two bytes were lost.
+CB_TEST("decompile.decompiler.the_address_of_the_interrupt_table_is_whole", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // sub esp, 8 / sidt [esp] / mov eax, [esp+2] / add esp, 8 / ret
+    cb::fs::write_file(f.dir.path() / "describe.bin", cb::Bytes{0x83, 0xEC, 0x08, 0x0F, 0x01, 0x0C, 0x24, 0x8B, 0x44, 0x24, 0x02, 0x83, 0xC4, 0x08, 0xC3});
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\tf\nF\t10000000\ttable\t0\t__cdecl\t4\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("table");
+    CB_CHECK_EQ(dt_has(text, "sidt()") && dt_has(text, ">> 0x10") && !dt_has(text, "Stack_") ? string() : text, string());
+});
+
 // SETUPX's 22:46C6: a loop's character begins as a buffer's first, read there, and is each next one after: a variable of its own. As the buffer's first byte, it was
 // written there each time round.
 CB_TEST("decompile.decompiler.a_loops_character_is_not_the_buffers_first", [] {

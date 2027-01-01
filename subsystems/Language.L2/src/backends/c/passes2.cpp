@@ -2376,7 +2376,12 @@ void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
             }
             continue;
         }
-        if (const std::string number = number_of(e.get("type")); !number.empty()) {
+        std::string number = number_of(e.get("type"));
+        // (made of a floating number, `*k = (s_X)(*k / x)`: its bits, where `(int4)` would make another number of it. GLU32)
+        if (const X from = at(e, "x").get("type"), to = e.get("type"); from.is_dict() && to.is_dict() && to.get("kind") != "ptr" && to.get("kind") != "array")
+            if (const std::string text = py::strip(type_text(from, "")); text == "float4" || text == "float8")
+                if (const auto size = now->f.struct_sizes->find(py::strip(type_text(to, ""))); size != now->f.struct_sizes->end() && size->second == (text == "float4" ? 4 : 8)) number = text;
+        if (!number.empty()) {
             const X x = at(e, "x");
             rewrite(e, [number, x](const X&) { return "(" + number + ")(" + expr(x) + ")"; });
             if (p.is_none() || in_whole(p)) continue;
@@ -2425,9 +2430,11 @@ void p_float_arguments(Nodes& nodes, const std::set<std::string>&) {
         const X target = at(e, "target");
         if (target.get("node") == "Name" && !now->f.imports->count(name_of(target))) continue;
         for (const X& a : stmts(e.get("args"))) {
-            const X type = a.get("type");
-            if (in_whole(a) || !type.is_dict() || py::strip(type_text(type, "")) != "float4") continue;
             const X node = a.get("node");
+            X type = a.get("type");
+            if (node == "Index")   // (what is read of an array is what the array holds: the operation that reads it may not know it for a float)
+                if (const X of = dict_or_empty(at(a, "arr").get("type")); of.get("kind") == "array" && at(of, "elem").is_dict()) type = at(of, "elem");
+            if (in_whole(a) || !type.is_dict() || py::strip(type_text(type, "")) != "float4") continue;
             const bool place = node == "Name" || node == "Index" || node == "Select" || (node == "Unary" && a.get("op") == "*" && !py::truthy(a.get("postfix")));
             rewrite(a, [place](const X& x) { return place ? "*(uint4 *)&" + raw_now(x) : "codebreaker_bits4(" + raw_now(x) + ")"; });
         }
