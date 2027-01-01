@@ -8,9 +8,10 @@
 
 .386p
 .model flat
+        assume fs:nothing, gs:nothing
 
 ; object 1: 1540 bytes, preload
-S1 segment dword public use32 'O1CODE'
+S1 segment dword public flat 'O1CODE'
 L1_00000:
         push   ebp
         mov    ebp, esp

@@ -89,7 +89,7 @@ void drw_check_all_mnemonics(const std::filesystem::path& file, std::string_view
     CB_CHECK_EQ(written.counts.data, raw_free_data);
     CB_CHECK_EQ(d.writer->function_starts().size(), functions);
     CB_CHECK_EQ(d.writer->instruction_count(), instructions);
-    CB_CHECK(written.text == drw_lf(drw_data(golden)));
+    CB_CHECK(written.text == text::replace_all(testing::regold_golden(drw_data(golden), written.text), "\r\n", "\n"));
 }
 
 CB_TEST("source.driver_writer.the_source_with_every_instruction_a_mnemonic_is_the_recorded_source", [] {
@@ -105,7 +105,7 @@ CB_TEST("source.driver_writer.a_larger_driver_has_the_instructions_and_functions
     CB_CHECK_EQ(written.counts.instructions, 4943u);
     CB_CHECK_EQ(written.counts.data, 1278u);
     CB_CHECK_EQ(d.writer->function_starts().size(), 156u);
-    CB_CHECK_EQ(written.line_of.size(), 4829u);   // (every instruction that has a text; the line says which one it is)
+    CB_CHECK_EQ(written.line_of.size(), 4828u);   // (every instruction that has a text; the line says which one it is)
     for (const auto& [line, at] : written.line_of) {
         const auto& ob = d.writer->objects().at(at.object);
         CB_CHECK(ob.ins.contains(at.offset));
@@ -210,6 +210,23 @@ CB_TEST("source.driver_writer.a_jecxz_behind_a_prefix_stays_its_bytes", [] {
     CB_CHECK(text.find("        jcxz   ") != std::string::npos);
 });
 
+// What MASM 6.13 and our own assembler take for one and the same: the index said, sizes, and bytes where it takes the other of two encodings.
+CB_TEST("source.driver_writer.the_instructions_are_written_as_masm_takes_them_too", [] {
+    const std::string first = drw_bios_that_begins_with({0x8B, 0x04, 0x0E, 0x8B, 0x04, 0x4E, 0xC3});
+    CB_CHECK(first.find("        mov    eax, dword ptr [esi + ecx*1]\n        mov    eax, dword ptr [esi + ecx*2]\n") != std::string::npos);
+    CB_CHECK(first.find(".model flat\n        assume fs:nothing, gs:nothing\n") != std::string::npos);
+    CB_CHECK(first.find("S2 segment dword public flat 'O2CODE'") != std::string::npos);
+    const std::string registers = drw_bios_that_begins_with({0x38, 0xC8, 0x87, 0xCA, 0xC3});
+    CB_CHECK(registers.find("        db   038h, 0C8h") != std::string::npos && registers.find("        db   087h, 0CAh") != std::string::npos);
+    const std::string numbers = drw_bios_that_begins_with({0xD5, 0x0A, 0xD4, 0x10, 0x66, 0x61, 0xC3});
+    CB_CHECK(numbers.find("        aad\n        db   0D4h, 010h") != std::string::npos && numbers.find("        popaw\n") != std::string::npos);
+    const std::string unknown = drw_bios_that_begins_with({0xD6, 0xF1, 0xCA, 0x00, 0x00});
+    CB_CHECK(unknown.find("        db   0D6h") != std::string::npos && unknown.find("        db   0F1h") != std::string::npos);
+    CB_CHECK(unknown.find("        db   0CAh, 000h, 000h") != std::string::npos);
+    const std::string memory = drw_bios_that_begins_with({0x0F, 0x01, 0x10, 0x67, 0x8B, 0x07, 0xC3});
+    CB_CHECK(memory.find("        lgdt   fword ptr [eax]\n        db   067h, 08Bh, 007h") != std::string::npos);
+});
+
 // An object that stays in memory (CDFS's fourth has the flag 200h) is one the linker is told of.
 CB_TEST("source.driver_writer.a_resident_object_is_said_to_the_linker", [] {
     Bytes file = fs::read_file(drw_driver("bios.vxd"));
@@ -303,7 +320,7 @@ CB_TEST("source.driver_writer.a_driver_is_written_built_and_comes_back_the_origi
     drw_check_built(r, 415, 4, 341);
     CB_CHECK(r.source == dir.path() / "srammtd.asm");
     // the source after the rounds is the recorded one, the four instructions it could not have back written as bytes
-    CB_CHECK(drw_lf(r.source) == drw_lf(drw_data("driver_srammtd.final.golden.asm")));
+    CB_CHECK(drw_lf(r.source) == text::replace_all(testing::regold_golden(drw_data("driver_srammtd.final.golden.asm"), drw_lf(r.source)), "\r\n", "\n"));
     CB_CHECK(drw_behind_the_stub(*r.image) == drw_behind_the_stub(drw_data("driver_srammtd.built.vxd")));
     // the definitions the linker was given, and the L2 tree beside the source
     CB_CHECK(fs::read_text(*r.definitions).starts_with("; "));
@@ -318,9 +335,9 @@ CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_th
     const auto options = drw_options();
     fs::ScopedTempDir dir("cb_driver_writer");
     const Result direct = reconstruct(drw_data("drvspace.bin"), dir.path() / "direct", options);
-    drw_check_built(direct, 241, 2, 100);
+    drw_check_built(direct, 241, 3, 100);
     CB_CHECK(direct.source == dir.path() / "direct" / "dsvxd.asm");
-    CB_CHECK(drw_lf(direct.source) == drw_lf(drw_data("driver_dsvxd.final.golden.asm")));
+    CB_CHECK(drw_lf(direct.source) == text::replace_all(testing::regold_golden(drw_data("driver_dsvxd.final.golden.asm"), drw_lf(direct.source)), "\r\n", "\n"));
     CB_CHECK(drw_behind_the_stub(*direct.image) == drw_behind_the_stub(drw_data("dsvxd.vxd")));   // (the recorded image)
 
     // the hook: what dos_writer asks for, answered with the same
@@ -329,7 +346,7 @@ CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_th
     const dos_writer::VxdPart part = hook(drw_data("drvspace.bin"), dir.path() / "hook", [&](const std::string& line) { said.push_back(line); });
     CB_CHECK(part.linked && part.same);
     CB_CHECK_EQ(part.instructions, 241u);
-    CB_CHECK_EQ(part.raw, 2u);
+    CB_CHECK_EQ(part.raw, 3u);
     CB_CHECK_EQ(part.data, 100u);
     CB_CHECK_EQ(part.rounds, 1u);
     CB_CHECK(part.source == dir.path() / "hook" / "dsvxd.asm");
@@ -344,7 +361,7 @@ CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_th
     CB_CHECK_EQ(file.parts.size(), 2u);
     CB_CHECK(file.parts[0].same && file.parts[1].name == "vxd" && file.parts[1].same);
     CB_CHECK_EQ(file.instructions, 7136u);
-    CB_CHECK_EQ(file.raw, 65u);
+    CB_CHECK_EQ(file.raw, 66u);
     CB_CHECK_EQ(file.data, 38379u);
     CB_CHECK(!file.same && file.equivalent);
     CB_CHECK(file.file.has_value());

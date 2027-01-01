@@ -8,9 +8,10 @@
 
 .386p
 .model flat
+        assume fs:nothing, gs:nothing
 
 ; object 1: 565 bytes, preload
-S1 segment dword public use32 'O1CODE'
+S1 segment dword public flat 'O1CODE'
 DSVXD_control:
         cmp    eax, 1
         jne    short L1_0000A
@@ -61,7 +62,7 @@ DSVXD_v86_api:
         cmp    cl, 1
         mov    cx, 04000h
         je     short L1_00085
-        xchg   edi, esi
+        db   087h, 0F7h                      ; xchg edi, esi
         xor    ecx, ecx
 L1_00085:
         btr    dword ptr [edi], eax
@@ -228,7 +229,7 @@ L1_00231:
 S1 ends
 
 ; object 2: 348 bytes, loadoncall discardable
-S2 segment dword public use32 'O2CODE'
+S2 segment dword public flat 'O2CODE'
 L2_00000:
         push   0
         push   0Ch
@@ -273,7 +274,7 @@ L2_00000:
         movzx  edx, word ptr [esi + 010h]
         movzx  eax, word ptr [esi + 038h]
         shl    eax, 4
-        lea    edx, [edx + eax - 0Ah]
+        lea    edx, [edx + eax*1 - 0Ah]
         add    edx, dword ptr [ebx + 4]
 L2_0009C:
         add    edx, 0Ah

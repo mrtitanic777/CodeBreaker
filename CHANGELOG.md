@@ -7,6 +7,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The source of a Windows 95 driver assembles with Microsoft's MASM 6.13 too** (2027-01-01), to the same object as with CodeBreaker's own assembler: all 208 drivers of the collection.
 - **More Windows 95 drivers come back from their own source** (2027-01-01): text that had been read as code can hold a jump behind a prefix, which was written longer than it is, and everything
   behind it moved. VFAT, DLC, NWREDIR, VREDIR, PCCARD and eight others; VPASD and CDFS also keep the mark of an object that stays in memory, and LMOUSE its exported name.
 - **16-bit C: a plain number is no longer taken for an import** (2027-01-01). The decompiler gives each import a made-up number while it works, and a program that used the

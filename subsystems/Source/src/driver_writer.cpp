@@ -70,6 +70,37 @@ std::string last_message_line(std::string_view messages, std::size_t at_most) {
     return std::string(last.substr(0, at_most));
 }
 
+// An instruction of a 32-bit object as MASM 6.13 takes it too, or nothing where no text gives both it and our own assembler the original's bytes.
+std::optional<std::string> as_masm_takes_it(const Writer::Instruction& ins, const std::string& ops, std::string text) {
+    const std::size_t at = !ins.bytes.empty() && ins.bytes.front() == 0x66 ? 1 : 0;
+    if (ins.bytes.size() <= at) return text;
+    const std::uint8_t op = ins.bytes[at], next = ins.bytes.size() > at + 1 ? ins.bytes[at + 1] : 0;
+    const bool of_registers = next >= 0xC0;
+    // (between two registers MASM takes the other of the two encodings: cmp of bytes, xchg)
+    if (of_registers && ((op >= 0x38 && op <= 0x3B && (op & 1) == 0) || op == 0x86 || op == 0x87)) return std::nullopt;
+    static constexpr std::string_view kUnknown[] = {"int1", "salc", "ud0", "ud1", "ud2"};
+    if (std::ranges::find(kUnknown, ins.mnemonic) != std::end(kUnknown)) return std::nullopt;
+    if ((op == 0xC2 || op == 0xCA) && ins.bytes.size() == at + 3 && next == 0 && ins.bytes.back() == 0) return std::nullopt;   // (`retf 0` is retf to it)
+    if (op == 0xD4 || op == 0xD5) return next == 0x0A ? std::optional<std::string>(op == 0xD4 ? "aam" : "aad") : std::nullopt;
+    if (op == 0x60 || op == 0x61) return at == 1 ? std::optional<std::string>(op == 0x60 ? "pushaw" : "popaw") : std::optional<std::string>(std::move(text));
+    static const Regex narrow(R"(\[(?:bx|bp|si|di)\b)");                             // 16-bit addressing is refused among 32-bit code
+    if (narrow.search(ops)) return std::nullopt;
+    static const Regex number(R"(\[0x[0-9a-f]+\])");                                  // a number in brackets alone is no memory to it
+    if (ins.mnemonic == "lea" && number.search(ops)) return std::nullopt;
+    // of two registers it takes the second as the base, unless the index is said
+    static const Regex index(R"((\[[^\]]*?\be(?:ax|bx|cx|dx|si|di|bp|sp) \+ e(?:ax|bx|cx|dx|si|di|bp))(?![*\w]))");
+    text = index.replace_first(text, "$1*1");
+    if (ins.mnemonic == "lar" || ins.mnemonic == "lsl") {
+        return at == 1 ? text : text::replace_all(text, ", word ptr ", ", dword ptr ");
+    }
+    static constexpr std::string_view kTables[] = {"lgdt", "lidt", "sgdt", "sidt"};
+    if (std::ranges::find(kTables, ins.mnemonic) != std::end(kTables) && text.find(" ptr ") == std::string::npos) {
+        const std::size_t operand = text.find_first_not_of(' ', ins.mnemonic.size());
+        if (operand != std::string::npos) text.insert(operand, "fword ptr ");
+    }
+    return text;
+}
+
 std::string with_crlf(std::string_view text_lf) { return text::replace_all(text_lf, "\n", "\r\n"); }
 
 // A file of text as the assembler reads it: Latin-1, CRLF line ends.
@@ -452,10 +483,15 @@ std::optional<std::string> Writer::mnemonic(const Object& ob, Off at) {
                 const std::size_t open = ops.rfind('[', p);
                 in_memory = open != std::string::npos && ops.find(']', open) > p && ops.find(']', p + marker.size()) != std::string::npos;
             }
-            ops = text::replace_all(ops, marker, in_memory ? name : "offset " + name);
+            // (a place in a 16-bit segment: `offset` alone is not that of the flat model to MASM, and its address alone is one of two bytes to ours)
+            const auto of = objects_.find(f.object);
+            const bool is_far = ob.wide && of != objects_.end() && !of->second.wide;
+            if (is_far && in_memory) return std::nullopt;
+            ops = text::replace_all(ops, marker, in_memory ? name : (is_far ? "offset flat:" : "offset ") + name);
         }
     }
-    return build::assembly::instruction(ins.mnemonic, ops);
+    std::string text = build::assembly::instruction(ins.mnemonic, ops);
+    return ob.wide ? as_masm_takes_it(ins, ops, std::move(text)) : std::optional<std::string>(std::move(text));
 }
 
 // The four bytes of a patched field among data. `offset` of a place in a 16-bit segment is two bytes to the assembler, which the loader would
@@ -554,7 +590,7 @@ Writer::Text Writer::source(const std::set<Place>* good) {
          "; original>; names the image itself carries (entry points, the descriptor block) are used",
          "; where there are any. Instructions written as bytes are ones the assembler would encode",
          "; differently from the original; their mnemonic is in the comment.",
-         "", ".386p", ".model flat", ""},
+         "", ".386p", ".model flat", "        assume fs:nothing, gs:nothing", ""},
         "masm", name);   // (the file as one L2 tree)
     Counts& counts = result.counts;
     const std::map<Place, std::string> starts = function_starts();
@@ -567,7 +603,7 @@ Writer::Text Writer::source(const std::set<Place>* good) {
         std::map<Off, Off> ends;   // (a function runs to the next one)
         for (std::size_t k = 0; k < mine.size(); ++k) ends[mine[k]] = k + 1 < mine.size() ? mine[k + 1] : static_cast<Off>(ob.size);
         out.append(std::format("; object {}: {} bytes, {}", i, ob.size, attributes_of(ob.flags)));
-        out.append(std::format("S{} segment dword public {} 'O{}{}'", i, ob.wide ? "use32" : "use16", i, ob.code ? "CODE" : "DATA"));
+        out.append(std::format("S{} segment dword public {} 'O{}{}'", i, ob.wide ? "flat" : "use16", i, ob.code ? "CODE" : "DATA"));
         std::vector<std::uint8_t> run;
         const auto flush = [&] {
             out.extend(build::assembly::data_lines(run));
@@ -579,8 +615,8 @@ Writer::Text Writer::source(const std::set<Place>* good) {
             // found as code): a distance between two segments is refused by MASM.
             return a >= 0 && ob.fix.contains(a) && !ob.ins.contains(a) && ob.fix.at(a).kind == 8 && (ob.labels.contains(a) || ob.fix.at(a).object != index);
         };
-        const auto label_of_field = [&, index = i](Off a) {   // (the four bytes before the instruction's end)
-            if (ob.labels.contains(a)) out.append(std::format("{} equ $ - 4", label(index, a)));
+        const auto label_of_field = [&, index = i](Off a) {   // (the four bytes before the instruction's end; no `equ`, which MASM takes for no place to jump to)
+            if (ob.labels.contains(a)) out.extend(std::vector<std::string>{"        org  $ - 4", label(index, a) + ":", "        org  $ + 4"});
         };
         Off a = 0;
         while (a < static_cast<Off>(ob.size)) {
