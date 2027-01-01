@@ -491,8 +491,10 @@ std::optional<std::string> effects(const emulate::Run& run, const std::optional<
         return (Win32Lane::kStackLow <= a && a < Win32Lane::kStackHigh) || (own && own->first <= a && a < own->second);
     };
     lane_common::ChangedOptions options;
+    constexpr std::uint64_t kLast = 0xFFFFFFFF;   // the last address: the first comes after it
     options.place = [&](std::uint64_t a) -> lane_common::Where {
         if (in_frame(a)) return lane_common::Skip{};
+        if (a > kLast - 7) return lane_common::ByteNamer([a](std::size_t i) { return std::optional<lane_common::Place>(lane_common::Place((a + i) & 0xFFFFFFFFu)); });
         return lane_common::Place(a);
     };
     options.word = [&](std::uint64_t value) -> std::optional<std::string> { return in_frame(value) ? std::optional<std::string>("S") : std::nullopt; };

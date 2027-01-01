@@ -28,6 +28,7 @@
 #include <iostream>
 #include <nlohmann/json.hpp>
 #include <set>
+#include <span>
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
@@ -753,7 +754,8 @@ CB_TEST("verify.win32.a_constant_outside_the_code_is_the_files", [] {
     CB_CHECK(cb::verify::lanes::win32::fingerprint(context, context.original, at, told).ret == std::optional<std::int64_t>(kValue));
 });
 
-// A double is eight bytes: its upper half, which is all there is of 1.0 and 2.0, is compared, and two stores of four bytes are as good.
+// A double is eight bytes: its upper half, which is all there is of 1.0 and 2.0, is compared, and two stores of four bytes are as good
+// (also where a pointer of the inputs is so high that the bytes go on at address 0).
 CB_TEST("verify.win32.the_upper_half_of_a_double_is_compared", [] {
     using cb::formats::pe::Image;
     const cb::fs::ScopedTempDir dir("cb_win32_doubles");
@@ -1128,7 +1130,10 @@ CB_TEST("verify.win32.the_explorer_finds_every_path_of_lzopenfile", [] {
     };
     std::set<std::vector<std::pair<std::uint64_t, bool>>> trails;
     for (const Vector& v : seeds) trails.insert(trail_of(v));
-    for (const Vector& v : kept) CB_CHECK(!trails.contains(trail_of(v)));
+    const std::size_t turned = static_cast<std::size_t>(got->turned);   // (these come last, and take the path of the input they are made from)
+    CB_CHECK(turned < kept.size());
+    if (turned >= kept.size()) return;
+    for (const Vector& v : std::span(kept).first(kept.size() - turned)) CB_CHECK(!trails.contains(trail_of(v)));
 });
 
 // The original was cut off, and the rebuild ended after fewer steps: what counts is where the original comes to with more of them.

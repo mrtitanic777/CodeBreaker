@@ -343,6 +343,7 @@ std::pair<std::vector<Vector>, std::shared_ptr<concolic::Stats>> explore_vectors
     }
     const std::vector<Vector> twins = sign_twins(context, func, read, shape);
     kept.insert(kept.end(), twins.begin(), twins.end());
+    got->turned = static_cast<int>(twins.size());
     return {std::move(kept), std::static_pointer_cast<concolic::Stats>(got)};
 }
 
