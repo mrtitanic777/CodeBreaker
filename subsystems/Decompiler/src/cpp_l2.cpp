@@ -421,6 +421,7 @@ private:
     void plain_classes(const std::set<Va>& candidates);
     struct ValueFolder;
     void fold_values();
+    void narrow_locals(Fn& f);
     std::map<Va, std::size_t> sizes_;                         // each function as big as the program had it
     void return_nothing();
     void return_leftovers();
@@ -1640,6 +1641,15 @@ Node* Recoverer::virtual_call(Node* n, Ctx& c) {
             if (const auto* du = ir::get<ir::Unary>(o); du != nullptr && du->op == "*" && !du->postfix) o = strip_casts(du->x);
             return o;
         }
+        if (const auto* sel = ir::get<ir::Select>(t); pointer_ == 4 && sel != nullptr && sel->sym && sel->sym->name.starts_with("f_"))   // `obj->f_89c`: the first word of an object that obj holds there
+            if (const auto at = text::parse_int<std::int64_t>(sel->sym->name.substr(2), 16); at && *at > 0) {
+                Node* o = strip_casts(sel->obj);
+                if (const auto* du = ir::get<ir::Unary>(o); du != nullptr && du->op == "*" && !du->postfix) o = strip_casts(du->x);
+                const TypeP bytes = ir::pointer_to(ir::class_type("uint1"));
+                return mk_.binary("+", mk_.cast(o, bytes), mk_.lit(*at), bytes);
+            }
+        if (const auto* ix = ir::get<ir::Index>(t); pointer_ == 4 && ix != nullptr && !ix->sym)   // `aiStack_28[0]`: of an object in the function's frame
+            if (const auto* an = ir::get<ir::Name>(strip_casts(ix->arr)); an != nullptr && an->sym && an->sym->name.find("Stack_") != std::string::npos) return mk_.unary("&", t, ir::pointer_to(ir::void_type()));
         const auto* u = ir::get<ir::Unary>(t);
         return u != nullptr && u->op == "*" && !u->postfix ? strip_casts(u->x) : nullptr;
     };
@@ -1683,7 +1693,8 @@ Node* Recoverer::virtual_call(Node* n, Ctx& c) {
     std::optional<std::pair<Node*, std::int64_t>> found;
     if (const auto* d = ir::get<ir::Unary>(target); d != nullptr && d->op == "*" && !d->postfix) {
         found = slot_load(d->x);
-        if (!found || !(pointer_ == 8 ? true : pure(found->first))) found = slot_load(target);
+        // (32-bit: a function out of memory is always written with that dereference, so without it this is no slot: `(*field)()` calls what the field holds)
+        if (pointer_ == 8 && !found) found = slot_load(target);
     } else {
         found = slot_load(target);
     }
@@ -2286,7 +2297,16 @@ void Recoverer::strip_seh(Node* tree, Fn* fn) {
 }
 
 void Recoverer::note_tables(Node* tree, Ctx& ctx) {
-    std::set<std::string> many;
+    std::set<std::string> many, others;
+    // `obj->f_0`, the first word of an object a variable points to: the variable
+    const auto first_word_of = [&](const Node* x) -> Node* {
+        const auto* sel = ir::get<ir::Select>(x);
+        if (pointer_ != 4 || sel == nullptr || !sel->sym || sel->sym->name != "f_0") return nullptr;
+        const Node* o = strip(sel->obj);
+        if (const auto* du = ir::get<ir::Unary>(o); du != nullptr && du->op == "*" && !du->postfix) o = strip(du->x);
+        while (const auto* cs = ir::get<ir::Cast>(o)) o = strip(cs->x);
+        return is_name_node(o) || ir::is<ir::This>(o) ? const_cast<Node*>(o) : nullptr;
+    };
     for (Node* n : ir::walk(tree)) {
         const auto* a = ir::get<ir::Assign>(n);
         if (a == nullptr || a->op) continue;
@@ -2313,17 +2333,31 @@ void Recoverer::note_tables(Node* tree, Ctx& ctx) {
                     Node* object = strip(tu->x);
                     while (const auto* cs = ir::get<ir::Cast>(object)) object = strip(cs->x);   // (`*(unsigned int **)a1`)
                     if (is_name_node(object) || ir::is<ir::This>(object)) ctx.slots[t->sym->name] = {object, off};
+                } else if (Node* object = first_word_of(table); object != nullptr) {
+                    ctx.slots[t->sym->name] = {object, off};
                 }
             }
         }
         const Node* loaded = strip(a->value);
         while (const auto* cs = ir::get<ir::Cast>(loaded)) loaded = strip(cs->x);   // (`psVar1 = (T *)*obj`)
         const auto* v = ir::get<ir::Unary>(loaded);
-        if (t == nullptr || !t->sym || v == nullptr || v->op != "*" || v->postfix) continue;
-        if (ctx.tables.contains(t->sym->name)) many.insert(t->sym->name);
+        if (t == nullptr || !t->sym) continue;
+        const bool first_word = first_word_of(loaded) != nullptr;
+        if (!first_word && (v == nullptr || v->op != "*" || v->postfix)) {
+            if (pointer_ == 4) others.insert(t->sym->name);
+            continue;
+        }
+        if (const auto it = ctx.tables.find(t->sym->name); it != ctx.tables.end()) {
+            const Node* const before = first_word_of(it->second);
+            const Node* const now = first_word_of(loaded);
+            const auto* x = ir::get<ir::Name>(before);
+            const auto* y = ir::get<ir::Name>(now);
+            if (x == nullptr || y == nullptr || !x->sym || !y->sym || x->sym->name != y->sym->name) many.insert(t->sym->name);   // (the same object's table loaded again is the same table)
+        }
         ctx.tables[t->sym->name] = const_cast<Node*>(loaded);
     }
     for (const std::string& n : many) ctx.tables.erase(n);
+    for (const std::string& n : others) ctx.tables.erase(n);   // (also used for something that is no table)
     for (const auto& [n, slot] : ctx.slots) ctx.tables.erase(n);   // (a function of a table is no table)
 }
 
@@ -3904,6 +3938,17 @@ void Recoverer::ValueFolder::find_temps() {
         if (const auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && (l->init == nullptr || (l->sym->name == "self" && ir::is<ir::This>(under(l->init)))) && l->sym->name.find("Stack") == std::string::npos && (!l->sym->name.starts_with("in_") || l->sym->name == "in_EAX") &&
             (ptr_of(l->type) != nullptr || scalar_bytes(l->type) > 0))
             if (!temps.emplace(l->sym->name, l->type).second) temps[l->sym->name] = TypeP();   // (two of one name)
+    // (the object's register, used again for something else once the object is not needed any more)
+    const auto* m = ir::get<ir::MethodDecl>(tree_);
+    if (const auto* p = m->params.empty() ? nullptr : ir::get<ir::Param>(m->params[0]); p != nullptr && p->sym && p->sym->name == "this" && p->type)
+        if (std::ranges::any_of(ir::walk(tree_), [&](const Node* n) {
+                const auto* a = ir::get<ir::Assign>(n);
+                return a != nullptr && (ir::is<ir::This>(under(a->target)) || is_name(under(a->target), "this"));
+            })) {
+            for (Node* n : ir::walk(tree_))
+                if (ir::is<ir::This>(n)) n->kind = ir::Name{p->sym};   // (a variable like any other then)
+            temps.emplace("this", p->type);
+        }
     for (Node* n : ir::walk(tree_))
         if (auto* u = ir::get<ir::Unary>(n); u != nullptr && (u->op == "&" || u->op == "++" || u->op == "--") && u->x != nullptr)
             if (const auto* nm = ir::get<ir::Name>(bare(u->x)); nm != nullptr && nm->sym) temps.erase(nm->sym->name);
@@ -4216,12 +4261,66 @@ std::size_t Recoverer::ValueFolder::run() {
     return made;
 }
 
+// A variable of two bytes the decompiler shows as four: only its low half is ever set (`v = v & 0xffff0000`) and read (`(unsigned short)v`).
+void Recoverer::narrow_locals(Fn& f) {
+    std::map<std::string, ir::Local*> wide;
+    for (Node* n : ir::walk(f.tree))
+        if (auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && l->init == nullptr && !ptr_of(l->type) && !is_float(l->type) && scalar_bytes(l->type) == 4)
+            if (!wide.emplace(l->sym->name, l).second) wide[l->sym->name] = nullptr;   // (two of one name)
+    const auto under = [](const Node* x) {
+        x = strip(x);
+        while (const auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
+        return x;
+    };
+    const auto masked = [&](const Node* x, const std::string& v, std::int64_t mask) {
+        const auto* b = ir::get<ir::Binary>(under(x));
+        if (b == nullptr || b->op != "&" || !is_name(under(b->left), v)) return false;
+        const auto k = int_of(under(b->right));
+        return k && (*k & 0xFFFFFFFF) == mask;
+    };
+    const TypeP half = ir::class_type("uint2");
+    for (const auto& [v, local] : wide) {
+        if (local == nullptr) continue;
+        std::size_t all = 0, good = 0, kept = 0;
+        bool whole = false;   // (all four bytes are set somewhere)
+        std::vector<ir::Assign*> sets;
+        for (Node* n : ir::walk(f.tree)) {
+            if (is_name(n, v)) ++all;
+            if (auto* a = ir::get<ir::Assign>(n); a != nullptr && is_name(strip(a->target), v)) {
+                const auto* either = ir::get<ir::Binary>(under(a->value));
+                const auto number = int_of(under(a->value));
+                if (!a->op && masked(a->value, v, 0xFFFF0000)) good += 2, ++kept;
+                else if (!a->op && either != nullptr && either->op == "|" && masked(either->left, v, 0xFFFF0000)) good += 2, ++kept;
+                else if (!a->op && number && *number >= 0 && *number <= 0xFFFF) ++good;
+                else whole = true;
+                sets.push_back(a);
+            } else if (const auto* cs = ir::get<ir::Cast>(n); cs != nullptr && is_name(strip(cs->x), v) && !ptr_of(n->type) && scalar_bytes(n->type) == 2) {
+                ++good;
+            } else if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "&" && !u->postfix && is_name(strip(u->x), v)) {
+                ++good;
+            } else if (masked(n, v, 0xFFFF) && ir::is<ir::Binary>(n)) {
+                ++good;
+            }
+        }
+        if (whole || kept == 0 || good != all) continue;
+        for (ir::Assign* a : sets) {
+            if (masked(a->value, v, 0xFFFF0000)) a->value = mk_.lit(0);
+            else if (const auto* either = ir::get<ir::Binary>(under(a->value)); either != nullptr && either->op == "|") a->value = mk_.cast(either->right, half);
+        }
+        local->type = half;
+        local->sym->type = half;
+        for (Node* n : ir::walk(f.tree))
+            if (is_name(n, v)) n->type = half;
+    }
+}
+
 void Recoverer::fold_values() {
     if (pointer_ != 4) return;
     std::size_t made = 0;
     for (Fn& f : fns_) {
         if (ir::get<ir::MethodDecl>(f.tree) == nullptr || f.printf || f.synthetic || !f.thunk_to.empty()) continue;
         if (f.role != Role::Free && f.role != Role::Method && f.role != Role::Virtual) continue;   // (what a constructor or a destructor returns is dropped, with the call in it)
+        if (of_the_time_) narrow_locals(f);
         made += ValueFolder(*this, f.tree).run();
     }
     if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: %zu values kept in a register are written where they are used\n", made);
