@@ -579,6 +579,7 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
     for (std::size_t k = 0; k < 4; ++k) uc.reg_write(preserved_regs[k], sentinels[k]);
     if (options.ecx) uc.reg_write(reg.ecx, *options.ecx);   // an argument in ECX: a member function's object
     if (options.edx) uc.reg_write(reg.edx, *options.edx);
+    uc.reg_write(reg.eax, options.eax);
 
     Trace out;
     out.module = std::filesystem::path(std::string(module)).filename().string();   // clean label (the module may be a path)

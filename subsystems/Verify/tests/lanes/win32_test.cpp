@@ -228,6 +228,7 @@ CB_TEST("verify.win32.return_value_leftovers", [] {
         };
         const Fingerprint a = make(c["a_ret"].get<std::int64_t>(), c["a_exit"].get<std::string>(), c["a_deps"].get<std::vector<std::string>>());
         const Win32Lane::RunOriginal retail = [&](const Vector& v) {
+            if (v.eax != 0) return a;   // (what EAX held changes nothing)
             ++asked;
             if (v.sentinels) sentinels.assign(v.sentinels->begin(), v.sentinels->end());
             return make(c["c_ret"].get<std::int64_t>(), c["c_exit"].get<std::string>(), c["c_deps"].get<std::vector<std::string>>());
@@ -785,6 +786,40 @@ CB_TEST("verify.win32.the_upper_half_of_a_double_is_compared", [] {
     };
     CB_CHECK(judged("two.dll", {0xD9, 0xE8, 0xDC, 0xC0, 0xDD, 0x19}) == cb::store::Verdict::Divergent);   // fld1; fadd st0, st0; fstp qword [ecx]
     CB_CHECK(judged("halves.dll", {0xC7, 0x01, 0x00, 0x00, 0x00, 0x00, 0xC7, 0x41, 0x04, 0x00, 0x00, 0xF0, 0x3F}) == cb::store::Verdict::Equivalent);   // mov dword [ecx], 0; mov dword [ecx+4], 3FF00000h
+});
+
+// A function that sets AL alone returns a byte: what its caller left in the rest of EAX is not its result. One that sets all of EAX returns all of it.
+CB_TEST("verify.win32.a_result_of_one_byte_is_compared_as_one", [] {
+    using cb::formats::pe::Image;
+    const cb::fs::ScopedTempDir dir("cb_win32_bytes");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && at == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x20) at = functions[i];
+    CB_CHECK(at != 0);
+    if (at == 0) return;
+    const auto with = [&](const char* name, std::initializer_list<std::uint8_t> body) {
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+        for (const cb::formats::pe::Section& s : image.sections())
+            if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(body, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        cb::fs::write_file(dir.path() / name, bytes);
+        return dir.path() / name;
+    };
+    Win32Lane::Services services;
+    services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+    const auto judged = [&](const Win32Lane::Context& context, const char* name, std::initializer_list<std::uint8_t> body) {
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = with(name, body), item.entry = at;
+        return Win32Lane::judge_function(context, item).verdict;
+    };
+    const Win32Lane::Context byte(services, with("byte.dll", {0x30, 0xC0, 0xC3}));                                   // xor al, al; ret
+    CB_CHECK(judged(byte, "upper.dll", {0x83, 0xC8, 0xFF, 0xB0, 0x00, 0xC3}) == cb::store::Verdict::Equivalent);     // or eax, -1; mov al, 0; ret
+    CB_CHECK(judged(byte, "one.dll", {0xB0, 0x01, 0xC3}) == cb::store::Verdict::Divergent);                          // mov al, 1; ret
+    const Win32Lane::Context whole(services, with("whole.dll", {0x31, 0xC0, 0xC3}));                                 // xor eax, eax; ret
+    CB_CHECK(judged(whole, "part.dll", {0x83, 0xC8, 0xFF, 0xB0, 0x00, 0xC3}) == cb::store::Verdict::Divergent);
 });
 
 // A byte the inputs put in memory has no sign: one that is taken with a sign where the original takes it without is asked for with one.

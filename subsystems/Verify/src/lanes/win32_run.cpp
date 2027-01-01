@@ -386,6 +386,7 @@ std::string describe_vector(const Vector& v) {
     }
     if (v.ecx) out += std::format(" ecx {:x}", *v.ecx);
     if (v.edx) out += std::format(" edx {:x}", *v.edx);
+    if (v.eax != 0) out += std::format(" eax {:x}", v.eax);
     if (v.memory) out += " memory";
     if (v.given_back) {
         out += " gives back";
@@ -426,6 +427,7 @@ emu::TraceOptions trace_options(const Context& context, const Vector& v, bool br
                                                       Win32Lane::kBlock, Win32Lane::kBlockCount};
     if (overlay) o.overlay = fs::to_text(*overlay);
     o.sentinels = v.sentinels;
+    o.eax = v.eax;
     o.reads = false;
     o.stop_wild = true;
     o.quiet_stack = true;
