@@ -62,7 +62,7 @@ the call (`leaves_ds`, `loads_own_ds_before` in `module_scan.cpp`; `CB_NO_DS_OWN
 | Results cut to 16 bits | a DX:AX result where DX comes from a segment register before AX | Automatic: `segment_in_dx` |
 | Arguments shifted in far calls | callers decompiled before the callee was found | Automatic: callers are decompiled again |
 | Wrong far reads | `*MK_FP(seg, p+2)` typed by a near cast | Automatic: typed by the pointer's element type |
-| Stack records (WNDCLASS, BITMAP, PAINTSTRUCT) split or half filled | a structure passed by address looked like separate locals; aliases were cut off; `mov [bp-x], ss` stores were dropped | Automatic: `buffer_fields`, `stack_segment_stores` (`subsystems/Language.L2/src/backends/c/passes.cpp`), and the alias fix in the decompiler core's `varmap.cc` |
+| Stack records (WNDCLASS, BITMAP, PAINTSTRUCT) split or half filled | a structure passed by address looked like separate locals; aliases were cut off; `mov [bp-x], ss` stores were dropped | Automatic: `buffer_fields` (`subsystems/Language.L2/src/backends/c/passes2.cpp`); in the decompiler core the alias fix (`varmap.cc`) and the segment stores it keeps (`storesSegmentRegister`, `coreaction.cc`) |
 | Registers clobbered across calls | Watcom used FS and GS as scratch | Automatic: `-zfp -zgp` (`subsystems/Build/src/functions.cpp`) |
 | `__loadds` took effect too late | DS was loaded after the frame setup | Automatic |
 | "Call to Undefined Dynalink" in KRNL386 | a self-loading module (its MZ part covers the whole file) got extra segments, which are never loaded | Automatic: its C goes into the original's segments; `STUBVERBATIM` and `SELECTORFIXUPS` keep the stub and chain the selector fix-ups |

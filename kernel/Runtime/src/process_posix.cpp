@@ -20,6 +20,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
 
@@ -189,7 +190,9 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe) 
     impl->tool = spec.argv[0];
 
     const Env env = effective_env(spec);
-    const auto program = resolve_program(spec.argv[0], env, spec.cwd);
+    auto program = resolve_program(spec.argv[0], env, spec.cwd);
+    // (a part of this program: it is started again, and the name it is started by says which part it is to be)
+    if (!program && parts::is_inside(fs::from_text(spec.argv[0]))) program = fs::executable_path();
     if (!program) throw ToolError(spec.argv[0], 0, "", "cannot start: program not found");
 
     Fd child_in, child_out, child_err;

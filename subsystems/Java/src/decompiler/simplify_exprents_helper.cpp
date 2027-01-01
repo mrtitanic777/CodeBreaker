@@ -19,13 +19,13 @@ namespace cb::java::decompiler {
 
 using namespace helpers_internal;
 
-MatchEngine SimplifyExprentsHelper::class14_builder;
+thread_local MatchEngine SimplifyExprentsHelper::class14_builder;
 
 namespace {
 // The original parses the 1.4 class literal pattern in a static initializer; here at first use (the shared VarType constants it refers to are
 // then certainly built).
 void init_class14_builder() {
-    static const bool done = [] {
+    static thread_local const bool done = [] {
         SimplifyExprentsHelper::class14_builder.parse(
             "statement type:if iftype:if exprsize:-1\n"
             " exprent position:head type:if\n"

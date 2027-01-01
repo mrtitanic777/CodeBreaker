@@ -260,24 +260,14 @@ CB_TEST("decompile.c_text.module_facts16_reads_the_instructions", [] {
     const cb::Bytes code = {0x55, 0x8b, 0xec, 0xc4, 0x5e, 0x06, 0x26, 0x8b, 0x07, 0x8c, 0x56, 0xfe, 0xc3};
     const ct::ModuleFacts f = ct::module_facts16(cb::ByteView(code), 0, 13, "near", std::nullopt, std::nullopt, false, 1);
     CB_CHECK(f.have_code);
-    CB_CHECK_EQ(f.selector.value_or(0), 0x1000);
+    CB_CHECK_EQ(f.selector.value_or(0), cb::core16::kFirstSelector);
     CB_CHECK(f.loads.contains(6));
     CB_CHECK_EQ(f.widths_near.at("a2"), 2);   // (a near function takes its first argument at bp+4: the far pointer at bp+6 is its second, read as a word)
     CB_CHECK_EQ(f.widths_far.at("a1"), 2);    // (a far function takes its first at bp+6)
-    CB_CHECK(f.ss_stores == std::vector<std::int64_t>{4});   // `mov [bp-2], ss`: offset 2 + 2
     CB_CHECK(!f.exported);
     const cb::Bytes exported = {0x8c, 0xd8, 0x90, 0x55};
     CB_CHECK(ct::module_facts16(cb::ByteView(exported), 0, 4, "far", std::nullopt, std::nullopt, false).exported);
     CB_CHECK(!ct::module_facts16(std::nullopt, 0, 4, "far", std::nullopt, std::nullopt, false).have_code);
-});
-
-CB_TEST("decompile.c_text.ss_store_places", [] {
-    const cb::Bytes code = {0x8c, 0x56, 0xfc, 0x8c, 0x56, 0xfe};   // mov [bp-4], ss ; mov [bp-2], ss
-    CB_CHECK(ct::ss_store_places(code, 0, 6) == (std::vector<std::int64_t>{6, 4}));
-    CB_CHECK(ct::ss_store_places(code, 0, 0).empty());
-    CB_CHECK(ct::ss_store_places(code, 0, 6, "ds").empty());
-    const cb::Bytes ds = {0x8c, 0x5e, 0xfa};   // mov [bp-6], ds: the segment of a far pointer (Windows 1.01 WRITE's class names)
-    CB_CHECK(ct::ss_store_places(ds, 0, 3, "ds") == (std::vector<std::int64_t>{8}));
 });
 
 CB_TEST("decompile.c_text.call_counts", [] {
@@ -595,6 +585,8 @@ CB_TEST("decompile.c_text.the_data_segments_selector_as_a_number", [] {
     const cb::translate::ctree::Plans plans = cb::translate::ctree::segment_plan_of(in);
     CB_CHECK(has(plans.at("f").at("segment_values"), "codebreaker_data_segment()"));
     CB_CHECK(has(plans.at("g").at("segment_values"), "codebreaker_ds()"));
+    // (and a function's own segment is CS where no fix-up names it: `push cs`)
+    CB_CHECK(has(plans.at("f").at("segment_values"), "\"0x1000\":\"codebreaker_cs()\""));
 });
 
 // `mov eax, fs:[18h]`: WSHNETBS of Windows NT 4 took its heap from a variable nobody gave.

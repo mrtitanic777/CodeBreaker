@@ -227,7 +227,7 @@ public:
     bool simplify_stack_vars_statement(Statement* stat, std::set<int>& set_reordered_ifs, SSAConstructorSparseEx* ssa, const StructClass* cl);
 
     // The pattern of an inlined 1.4 class literal (parsed once by the original's static initializer: do the same at startup in the .cpp).
-    static MatchEngine class14_builder;
+    static thread_local MatchEngine class14_builder;   // (it keeps what it matched: one for each thread that writes classes)
 
 private:
     bool simplify_stack_vars_exprents(std::vector<Exprent*>& list, const StructClass* cl);

@@ -6,6 +6,7 @@
 #include <system_error>
 
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/sys.hpp"
 
 namespace cb::files {
@@ -81,6 +82,9 @@ Kernel::Kernel(const std::filesystem::path& folder) : platform_(component(folder
         const std::string name = fs::to_text(entry.path().filename());
         if (name.starts_with("Formats.") && name.ends_with(kLibraryExtension)) found.push_back(entry.path());
     }
+    for (const std::string& part : parts::names())
+        if (const std::filesystem::path driver = folder / fs::from_text(part); part.starts_with("Formats.") && std::ranges::find(found, driver) == found.end())
+            found.push_back(driver);
     std::ranges::sort(found);
     // (one that is loaded already, by the shell, or that will not load is left out)
     for (const std::filesystem::path& driver : found) LoadDriver(fs::to_text(driver).c_str());

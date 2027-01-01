@@ -1437,6 +1437,16 @@ bool storesSegmentRegister(Funcdata &data,Varnode *vn,PcodeOp *op)
   return code[prefixed ? 1 : 0] == 0x8c;
 }
 
+/// CodeBreaker: the same through any number of copies: an exported function's DS comes `push ds / pop ax / mov ds, ax`, and OLECLI's window
+/// class had the name of its class without a segment. \b vn is what \b op stores.
+bool storesIncomingSegment(Funcdata &data,Varnode *vn,PcodeOp *op)
+
+{
+  while(vn->isWritten() && vn->getDef()->code() == CPUI_COPY)
+    vn = vn->getDef()->getIn(0);
+  return vn->isInput() && storesSegmentRegister(data,vn,op);
+}
+
 int4 ActionDirectWrite::apply(Funcdata &data)
 
 {
@@ -1477,7 +1487,7 @@ int4 ActionDirectWrite::apply(Funcdata &data)
 		invn = curop->getIn(0);
 	    }
 	    // CodeBreaker: or half of a far pointer (`mov [bp-62h], ds`): DS as it came in is no parameter, and the store was cut
-	    if ((invn->isWritten() && invn->getDef()->isMarker()) || (invn->isInput() && storesSegmentRegister(data,invn,op))) {	// if source is from an INDIRECT
+	    if ((invn->isWritten() && invn->getDef()->isMarker()) || storesIncomingSegment(data,invn,op)) {	// if source is from an INDIRECT
 	      vn->setDirectWrite();					// then treat this as a direct write
 	      worklist.push_back(vn);
 	    }

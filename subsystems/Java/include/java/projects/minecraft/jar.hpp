@@ -37,6 +37,7 @@ struct DecompileOptions {
     std::filesystem::path gl_constants;          // the GL constants' names (config/java/projects/minecraft/gl_constants.json); none: not named
     OutputFn on_output;
     bool setup = true;                           // false: skip the download/setup (re-decompile a set-up workspace)
+    std::string side = "any";                    // "client" or "server": only that one's jar is fetched and decompiled; "any": each there is
 };
 
 // Decompile a Minecraft `version` (e.g. "a1.2.6", "c0.30_01c") into `workspace`. Returns the absolute path of the

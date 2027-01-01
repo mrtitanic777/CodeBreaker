@@ -340,6 +340,9 @@ CB_TEST("recompile.x360project.build_reports_errors_first", [] {
     CB_CHECK(good.ok);
     CB_CHECK_EQ(good.tail.size(), 12u);        // no errors: the last twelve lines
     CB_CHECK_EQ(good.tail.back(), "line 19");
+    // a folder named from the one we are in (`convert GAME --out game\pac`)
+    const stdfs::path relative = stdfs::proximate(dir.path());
+    if (relative.is_relative()) CB_CHECK(build(relative, "u").ok);
 });
 
 CB_TEST("recompile.x360project.a_watched_build_gives_its_lines_and_stops_when_told", [] {

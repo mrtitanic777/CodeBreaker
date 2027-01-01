@@ -49,6 +49,10 @@ X360_API void PpcApuStore32(uint32_t address, uint32_t value) noexcept;
             PpcMmioStore32(mmioAddress);                        \
         }                                                       \
     } while (0)
+// `or r31,r31,r31` (db16cyc) stands in the title's own waiting loops, D3D's wait for the GPU before all: the runtime lets the thread
+// sleep there until the GPU has got further, where the console's processor only waited 16 cycles (gpu/command_processor.cpp).
+X360_API void PpcSpinHint() noexcept;
+#define PPC_SPIN_HINT() PpcSpinHint()
 // mftb reads the runtime's guest clock (src/guest_clock.h: repeatable under CB_FIXED_CLOCK=1).
 X360_API uint64_t PpcQueryTimebase() noexcept;
 #define PPC_QUERY_TIMEBASE() PpcQueryTimebase()

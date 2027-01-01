@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeBreaker cost flame graphs</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#070f26);--ink:light-dark(#0b1b3d,#e9eefb);--soft:light-dark(#4b5876,#a9b5d3);--line:light-dark(#ccd4e4,#26345c);--band:light-dark(#0b1f4b,#0d1a3f);--hot:light-dark(#c70d53,#ff5c98);--fill:light-dark(#e9edf6,#142250);--bar:light-dark(#3d62b3,#7d9ff0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--band);color:#fff}
+.in{max-width:1240px;margin:auto;padding:clamp(24px,3.4vw,48px) max(3vw,16px)}
+section.in{padding-block:clamp(20px,2.6vw,36px)}
+h1,h2,b.n{font-family:"Red Hat Display",system-ui,sans-serif;font-weight:700;line-height:1.08;margin:0}
+h1{font-size:clamp(30px,4vw,46px);max-width:26ch;text-wrap:balance}h2{font-size:26px;margin-bottom:12px}
+header p{max-width:66ch;margin:14px 0 0;color:#d5def4}p{max-width:70ch;margin:0 0 14px}
+.views{display:flex;flex-wrap:wrap;gap:8px}
+button,input{font:inherit;min-height:44px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--ink);padding:6px 14px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--band);color:#fff;border-color:var(--band)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+#jobs td{vertical-align:middle;padding-block:4px}#jobs button{text-align:left;width:100%;min-width:230px}#jobs td.max{color:var(--hot);font-weight:600}
+.views{margin:0 0 12px;align-items:center}.views input{flex:1 1 180px}
+#say{color:var(--soft);min-height:3.1em;margin:0 0 8px;max-width:none;font-size:15px;overflow-wrap:anywhere}
+canvas{display:block;width:100%;cursor:pointer}
+#wrap{max-height:640px;overflow-y:auto;border-block:1px solid var(--line)}
+.key{display:flex;gap:8px;align-items:center;color:var(--soft);font-size:14px;margin-top:10px;flex-wrap:wrap}
+.key i{display:block;width:150px;height:12px;border-radius:3px}
+table{width:100%;border-collapse:collapse;font-size:15px}th{text-align:left;font-weight:600;color:var(--soft);font-size:14px}td,th{padding:8px 12px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}td.f{overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+.weak{display:grid;gap:0}.weak article{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:6px 28px;padding:18px 0;border-top:1px solid var(--line)}
+.weak b.n{font-size:30px;color:var(--hot)}.weak small{display:block;color:var(--soft);font-size:14px}.weak h3{margin:0 0 4px;font-size:18px;line-height:1.3}.weak p{margin:0 0 6px}
+.time{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:26px 36px}.time h3{margin:0;font-size:16px}.time svg{display:block;width:100%;height:120px}
+.time p{margin:0;color:var(--soft);font-size:14px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:14px;line-height:1.4;padding:8px 10px;border-radius:6px;max-width:min(420px,90vw);display:none;z-index:9;overflow-wrap:anywhere}
+@media(max-width:600px){.weak article{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header><div class="in"><h1 id="head">What CodeBreaker costs to run</h1><p id="lead"></p></div></header>
+<section class="in" id="weakest"><h2>Where the numbers can come down</h2><div class="weak" id="weak"></div></section>
+<section class="in"><h2>What each job used</h2><p>Click a job to see its graphs below.</p><div class="scroll"><table id="jobs"><thead><tr><th>Job</th><th class="r">Time</th><th class="r">Processor time</th><th class="r">Cores busy</th><th class="r">Most memory</th><th class="r">Disk</th><th class="r">Graphics card, average</th></tr></thead><tbody></tbody></table></div></section>
+<section class="in"><h2 id="graph">Flame graph</h2>
+<div class="views" id="views"></div>
+<p id="say"></p>
+<div id="wrap"><canvas id="flame" role="img" aria-label="Flame graph; the table below lists the heaviest functions"></canvas></div>
+<div class="key"><span>In the function itself: little</span><i id="ramp"></i><span>much. Grey is Windows.</span></div></section>
+<section class="in"><h2 id="tt">Heaviest functions</h2><div class="scroll"><table><thead><tr><th>Function</th><th class="r">Itself</th><th class="r">With what it calls</th></tr></thead><tbody id="top"></tbody></table></div></section>
+<section class="in"><h2>Over time</h2><div class="time" id="time"></div></section>
+<section class="in"><h2>How it was measured</h2><p id="how"></p></section>
+<div id="tip"></div>
+<script>
+const RUNS=/*RUNS*/[];
+const TEXT=/*TEXT*/{};
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const VIEWS=[['cpu_tree','Processor',' s','Width is processor time, added up over all cores.'],['wall_tree','Waiting time',' s','Width is real time: how long you waited while this ran. Wide bars here are what the other cores waited for.'],['held_tree','Memory at the peak',' MB','Width is memory held at each program\u2019s highest point.'],['churn_tree','Memory allocated',' MB','Width is all memory ever asked for, most of it given back at once. It costs processor time, not space.']];
+const num=v=>v>=100?Math.round(v).toLocaleString('en-US'):v>=10?v.toFixed(1):v.toFixed(2);
+let run=0,view=0,path=[],boxes=[],find='';
+const dark=()=>getComputedStyle(document.documentElement).colorScheme==='dark'||(getComputedStyle(document.documentElement).colorScheme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);
+const mix=(a,b,t)=>'rgb('+a.map((x,i)=>Math.round(x+(b[i]-x)*t)).join()+')';
+const ramp=t=>dark()?mix([31,49,104],[255,72,140],t):mix([219,227,243],[224,17,95],t);
+const root=()=>RUNS[run][VIEWS[view][0]],name=n=>RUNS[run].names[n[0]];
+function now(){let n=root();for(const i of path){const k=n[3]?.[i];if(!k)break;n=k}return n}
+function draw(){
+  const c=$('flame'),w=$('wrap').clientWidth,H=21,top=now(),dpr=devicePixelRatio||1;boxes=[];
+  let deep=0;const go=(n,x,ww,d,p)=>{if(ww<1)return;boxes.push([x,d,ww,n,p]);deep=Math.max(deep,d);let at=x;(n[3]||[]).forEach((k,i)=>{const kw=ww*k[1]/n[1];go(k,at,kw,d+1,[...p,i]);at+=kw})};
+  if(top[1]>0)go(top,0,w,0,path);
+  c.style.height=(deep+1)*H+'px';c.width=w*dpr;c.height=(deep+1)*H*dpr;const g=c.getContext('2d');g.scale(dpr,dpr);g.font='13px "Red Hat Text",system-ui,sans-serif';g.textBaseline='middle';
+  const night=dark(),total=root()[1];
+  for(const[x,d,ww,n]of boxes){const s=name(n),t=Math.min(1,Math.sqrt(n[2]/total*6)),win=s.startsWith('[Windows]'),hit=find&&s.toLowerCase().includes(find);
+    g.fillStyle=hit?(night?'#ffd84d':'#ffcf24'):win?(night?mix([44,50,68],[150,158,180],t):mix([228,229,232],[140,146,160],t)):ramp(t);
+    g.globalAlpha=find&&!hit?.4:1;g.fillRect(x,d*H,Math.max(.5,ww-1),H-1);g.globalAlpha=1;
+    if(ww>38){g.fillStyle=hit?'#10131a':t>(night?.6:.55)&&!win?(night?'#070f26':'#fff'):night?'#e9eefb':'#0b1b3d';let q=s.replace('[Windows] ','');const m=Math.floor((ww-8)/6.6);if(q.length>m)q=q.slice(0,Math.max(1,m-1))+'\u2026';g.fillText(q,x+4,d*H+H/2)}}
+  $('ramp').style.background=`linear-gradient(90deg,${ramp(0)},${ramp(.5)},${ramp(1)})`;
+}
+function table(){
+  const own={},all={};const go=(n,seen)=>{const k=n[0];own[k]=(own[k]||0)+n[2];const s=seen.has(k)?seen:new Set(seen).add(k);if(s!==seen)all[k]=(all[k]||0)+n[1];(n[3]||[]).forEach(x=>go(x,s))};go(root(),new Set);
+  const u=VIEWS[view][2],T=root()[1]||1;
+  $('tt').textContent='Heaviest functions: '+VIEWS[view][1].toLowerCase();
+  $('top').innerHTML=Object.entries(own).sort((a,b)=>b[1]-a[1]).slice(0,18).map(([k,v])=>`<tr><td class="f">${esc(RUNS[run].names[k])}</td><td class="r">${num(v)}${u} (${(100*v/T).toFixed(1)}%)</td><td class="r">${num(all[k])}${u}</td></tr>`).join('');
+}
+function line(id,title,k,unit,note){
+  const m=RUNS[run].moments,X=m.at(-1)?.[0]||1,Y=Math.max(...m.map(r=>r[k]),.001),W=400,H=120,p=m.map(r=>`${(r[0]/X*W).toFixed(1)},${(H-2-r[k]/Y*(H-8)).toFixed(1)}`).join(' ');
+  return `<div><h3>${title}: highest ${num(Y<.01?0:Y)}${unit}</h3><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-k="${k}" data-u="${unit}" role="img" aria-label="${title} over time"><polygon points="0,${H} ${p} ${W},${H}" fill="var(--fill)"/><polyline points="${p}" fill="none" stroke="var(--bar)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg><p>${note}</p></div>`}
+function show(){
+  const r=RUNS[run];
+  const use=RUNS.map(x=>[x.wall,x.cpu,x.cpu/x.wall,x.peak_private,x.read_mb+x.write_mb,x.moments.reduce((a,m)=>a+m[6],0)/x.moments.length]),unit=[' s',' s','',' MB',' MB','%'],most=unit.map((_,k)=>Math.max(...use.map(u=>u[k])));
+  $('jobs').tBodies[0].innerHTML=RUNS.map((x,i)=>`<tr><td><button data-i="${i}" aria-pressed="${i===run}">${esc(x.title)}</button></td>`+use[i].map((v,k)=>`<td class="r${v===most[k]&&k!==0&&k!==2?' max':''}">${k===5?Math.round(v):k===2?v.toFixed(1):num(v)}${unit[k]}</td>`).join('')+'</tr>').join('');
+  $('views').innerHTML=VIEWS.map((v,i)=>root&&r[v[0]][1]>0?`<button data-v="${i}" aria-pressed="${i===view}">${v[1]}</button>`:'').join('')+`<button data-out="1">Zoom out</button><input id="find" type="search" placeholder="Find a function" aria-label="Find a function" value="${esc(find)}">`;
+  $('graph').textContent='Flame graph: '+r.title;
+  $('say').textContent=VIEWS[view][3]+' Click a bar to zoom in.';
+  $('time').innerHTML=line('a','Cores busy',1,'',`${r.processors} are there`)+line('b','Memory',2,' MB','private memory of all its programs')+line('c','Disk',5,' MB/s written','writing only')+line('d','Graphics card',6,'%','the busiest part of the card');
+  draw();table();
+}
+$('jobs').onclick=e=>{const b=e.target.closest('button');if(b){run=+b.dataset.i;path=[];if(!(root()[1]>0))view=0;show()}};
+$('views').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.out){path=[];draw()}else{view=+b.dataset.v;path=[];show()}};
+$('views').addEventListener('input',e=>{if(e.target.id==='find'){find=e.target.value.trim().toLowerCase();draw()}});
+const at=e=>{const q=$('flame').getBoundingClientRect(),x=e.clientX-q.left,d=Math.floor((e.clientY-q.top)/21);return boxes.find(b=>b[1]===d&&x>=b[0]&&x<b[0]+b[2])};
+const tip=(e,h)=>{const t=$('tip');t.innerHTML=h;t.style.display='block';t.style.left=Math.min(e.clientX+14,innerWidth-t.offsetWidth-8)+'px';t.style.top=(e.clientY+18+t.offsetHeight>innerHeight?e.clientY-t.offsetHeight-10:e.clientY+18)+'px'};
+$('flame').onmousemove=e=>{const b=at(e);if(!b)return $('tip').style.display='none';const n=b[3],T=root()[1],u=VIEWS[view][2];tip(e,`<b>${esc(name(n))}</b><br>${num(n[1])}${u}, ${(100*n[1]/T).toFixed(1)}% of all; itself ${num(n[2])}${u}`)};
+$('flame').onmouseleave=()=>$('tip').style.display='none';
+$('flame').onclick=e=>{const b=at(e);if(b){path=b[1]===0&&path.length?path.slice(0,-1):b[4];draw();$('wrap').scrollTop=0;$('say').textContent=`${name(b[3])}: ${num(b[3][1])}${VIEWS[view][2]}, ${(100*b[3][1]/root()[1]).toFixed(1)}% of all. Click the top bar to go back up.`}};
+$('time').onmousemove=e=>{const s=e.target.closest('svg');if(!s)return $('tip').style.display='none';const q=s.getBoundingClientRect(),m=RUNS[run].moments,X=(e.clientX-q.left)/q.width*m.at(-1)[0],r=m.reduce((a,b)=>Math.abs(b[0]-X)<Math.abs(a[0]-X)?b:a);tip(e,`${r[0].toFixed(1)} s: ${num(r[+s.dataset.k])}${esc(s.dataset.u)}`)};
+$('time').onmouseleave=()=>$('tip').style.display='none';
+if(TEXT.head)$('head').textContent=TEXT.head;$('lead').textContent=TEXT.lead||'';$('how').textContent=TEXT.how||'Every few milliseconds each thread is stopped while its call stack is copied, and the processor time it used since the last look is put to that stack. Memory is sampled inside the programs, one block in every 256 KB, with the stack that asked for it.';
+if(TEXT.weak)$('weak').innerHTML=TEXT.weak.map(w=>`<article><div><b class="n">${esc(w[0])}</b><small>${esc(w[1])}</small></div><div><h3>${esc(w[2])}</h3><p>${esc(w[3])}</p></div></article>`).join('');else $('weakest').remove();
+show();const ro=new ResizeObserver(draw);ro.observe($('wrap'));new MutationObserver(show).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',show);
+}
+</script>
+</body>
+</html>

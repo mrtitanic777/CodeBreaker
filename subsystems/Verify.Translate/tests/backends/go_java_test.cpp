@@ -42,7 +42,13 @@ void gj_translates(const std::string& program) {
     if (!gj_can_run()) return;
     const stdfs::path work = gj_work(program);
     cb::fs::write_text(work / (program + ".java"), cb::fs::read_text(cb::testing::data_path("translate/testdata/go_java/" + program + ".java")));
-    const tf::Result r = gj_run(work / (program + ".java"), work / "out", work / "scratch");
+    tf::Result r = gj_run(work / (program + ".java"), work / "out", work / "scratch");
+    // (Go's own runtime died, not the program: on GitHub's Windows machines it does now and then while it unwinds a panic, "fatal error: unsafe.Slice: len
+    // out of range, stack trace unavailable". The program has no unsafe code that could cause it. Once more, and it is said.)
+    if (r.verdict != tf::Verdict::Agrees && r.detail.find("stack trace unavailable") != std::string::npos) {
+        std::cerr << program << ": Go's runtime died, run again: " << r.detail.substr(0, 1000) << std::endl;
+        r = gj_run(work / (program + ".java"), work / "out", work / "scratch");
+    }
     CB_CHECK(r.verdict == tf::Verdict::Agrees);
     if (r.verdict != tf::Verdict::Agrees) std::cerr << program << ": " << r.detail.substr(0, 1000) << std::endl;
     for (const std::string file : {program + ".go", std::string("go.mod"), std::string("jrt/jrt.go"), std::string("BUILD.txt")}) CB_CHECK(stdfs::is_regular_file(work / "out" / file));

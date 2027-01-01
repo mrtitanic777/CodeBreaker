@@ -206,6 +206,13 @@ CB_TEST("java.reflection_factory.reuse_choices", [] {
     // a null-checked receiver (Beta's SpawnerAnimals): the whole checked expression is the receiver
     CB_CHECK_EQ(reuse("(EntityLiving*)cbjNN<NullPointerException>(var15)->entityClass->getConstructor((JArrayInit<Class* >(), cbjClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), var0))", factories).first,
                 "(EntityLiving*)E_createByReflection(cbjNN<NullPointerException>(var15)->entityClass, (World*)var0)");
+    // an element read with its index checked (Beta 1.1's SpawnerAnimals), alone and with checks and calls inside
+    const std::string made = "->getConstructor((JArrayInit<Class* >(), cbjClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), var0))";
+    for (const std::string receiver : {"cbjAt<ArrayIndexOutOfBoundsException>(var33, var8)",
+                                       "cbjAt<ArrayIndexOutOfBoundsException>(cbjNN<NullPointerException>(this->a)->b, f(g(h(1))))"}) {
+        CB_CHECK_EQ(reuse("var34 = (EntityLiving*)" + receiver + made + ";", factories).first,
+                    "var34 = (EntityLiving*)E_createByReflection(" + receiver + ", (World*)var0);");
+    }
     // an arrow inside an argument does not split it
     CB_CHECK_EQ(reuse("(Entity*)r->getConstructor((JArrayInit<Class* >(), cbjClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), a->b, c))", factories).first,
                 "(Entity*)E_createByReflection(r, (World*)a->b)");

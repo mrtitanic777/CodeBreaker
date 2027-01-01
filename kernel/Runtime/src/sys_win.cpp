@@ -169,6 +169,13 @@ std::vector<std::string> environment_names() {
     return names;
 }
 
+void* own_export(const char* name) { return reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(nullptr), name)); }
+
+bool is_removable(const std::filesystem::path& folder) {
+    std::error_code ec;
+    return GetDriveTypeW(std::filesystem::absolute(folder, ec).root_path().c_str()) == DRIVE_REMOVABLE;
+}
+
 std::filesystem::path module_file(const void* address) {
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,

@@ -17,9 +17,11 @@ namespace {
 namespace stdfs = std::filesystem;
 
 // a receiver lvalue: var, var->field, this->field, var[i], var[i]->field, ..., and any of them null-checked first,
-// cbjNN<NullPointerException>(var15)->entityClass (Beta's SpawnerAnimals: a missed site there spawned every mob as NULL)
+// cbjNN<NullPointerException>(var15)->entityClass, or an element read with its index checked,
+// cbjAt<ArrayIndexOutOfBoundsException>(var33, var8) (both are Beta's SpawnerAnimals: a missed site there spawns every mob as
+// NULL). What stands between the check's parentheses is any expression, its own parentheses nested up to three deep.
 constexpr const char* kRecv =
-    R"RX(((?:cbjNN<\w+>\(\s*(?:this\s*->\s*)?[A-Za-z_]\w*(?:\s*->\s*[A-Za-z_]\w*|\s*\[[^\]]*\])*\s*\)|(?:this\s*->\s*)?[A-Za-z_]\w*)(?:\s*->\s*[A-Za-z_]\w*|\s*\[[^\]]*\])*))RX";
+    R"RX(((?:cbj(?:NN|At)<\w+>\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)|(?:this\s*->\s*)?[A-Za-z_]\w*)(?:\s*->\s*[A-Za-z_]\w*|\s*\[[^\]]*\])*))RX";
 
 // A reflection instantiation with a ctor arg (EntityList / SpawnerAnimals / MapStorage):
 //   (Entity*)recv->getConstructor((JArrayInit<Class* >(), cbjClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), var1))

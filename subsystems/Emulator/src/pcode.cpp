@@ -7,6 +7,7 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/text.hpp"
 
 namespace cb::emulate::pcode {
@@ -211,7 +212,7 @@ Lifter* LifterSet::get(Mode mode) {
     }
     const std::filesystem::path sla = config_.sla(mode);
     std::unique_ptr<Lifter> made;
-    if (std::filesystem::exists(config_.exe) && fs::is_file(sla)) {
+    if (parts::is_there(config_.exe) && fs::is_file(sla)) {
         made = Lifter::try_start(config_.exe, sla, mode);
     }
     started_.emplace_back(mode, std::move(made));

@@ -1,0 +1,23 @@
+# CodeBreaker.exe as one file (<build folder>/Migrated/one/<config>): the same objects the DLLs and programs beside each other are linked from.
+cb_component()
+set_target_properties(CodeBreaker.One.exe PROPERTIES OUTPUT_NAME CodeBreaker ARCHIVE_OUTPUT_NAME CodeBreaker.One RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Migrated/one" EXCLUDE_FROM_ALL ON)
+cb_link_parts(CodeBreaker.One.exe)
+
+target_sources(CodeBreaker.One.exe PRIVATE $<TARGET_OBJECTS:cb_decompiler_session> $<TARGET_OBJECTS:cb_decompiler_programs>)
+target_link_libraries(CodeBreaker.One.exe PRIVATE cb_app cb_sdk cb_engine cb_dotnet cb_platforms cb_formats cb_build_tools cb_assembler cb_cache cb_knowledge_base cb_decompiler cb_core)
+if(WIN32)
+  # (the 32-bit program has an allocator of its own: a 32-bit program has no 64 GB of addresses to reserve)
+  if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    target_sources(CodeBreaker.One.exe PRIVATE "${CB_REPO}/shells/CodeBreaker.App/src/app/Windows/allocator_main.cpp")
+  else()
+    target_sources(CodeBreaker.One.exe PRIVATE "${CB_REPO}/shells/CodeBreaker.App/src/app/Windows/allocator32_main.cpp")
+  endif()
+  target_compile_definitions(CodeBreaker.One.exe PRIVATE CB_ENGINE_INSIDE)
+  target_sources(CodeBreaker.One.exe PRIVATE "${CB_REPO}/shells/CodeBreaker.App/src/app/codebreaker.rc" ${CB_PROGRAM_MANIFEST})
+endif()
+# The engine registers its printers and processors through static objects, so all of its library is linked in.
+if(MSVC)
+  target_link_options(CodeBreaker.One.exe PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:cb_decompiler>")
+else()
+  target_link_options(CodeBreaker.One.exe PRIVATE "LINKER:--whole-archive,$<TARGET_FILE:cb_decompiler>,--no-whole-archive")
+endif()

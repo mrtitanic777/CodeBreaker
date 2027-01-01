@@ -513,6 +513,7 @@ Not CodeBreaker's: it reads them to find things.
 
 | Variable | Type | Meaning |
 | --- | --- | --- |
+| `APPDATA` | path | The user's application data folder (Windows) |
 | `CL` | text | Options cl.exe reads from the environment (passed on to the compiler CodeBreaker runs) |
 | `ComSpec` | path | The command interpreter (cmd.exe) (Windows) |
 | `DISPLAY` | text | The X11 screen the window opens on (Linux) |
@@ -546,3 +547,4 @@ Not CodeBreaker's: it reads them to find things.
 | `XDG_CACHE_HOME` | path | The user's cache folder (Linux and macOS) |
 | `XDG_CONFIG_HOME` | path | The user's settings folder (Linux; the window reads KDE's colours from it) |
 | `XDG_CURRENT_DESKTOP` | text | Which desktop this is, as GNOME or KDE (Linux; the window) |
+| `XDG_DATA_HOME` | path | The user's data folder (Linux) |

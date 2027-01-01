@@ -245,7 +245,7 @@ std::optional<std::string> name_of_stem(std::string_view stem, const std::map<st
 OrderedMap<std::string, std::string> kept_as_asm(std::string_view text, std::string_view module);
 
 // A far pointer to one of the module's functions that the decompiler left as two plain stores -- a window class built on the stack, `lpfnWndProc` as
-// `xStack_1a = 0x1587; xStack_18 = 0x1048;` (the offset and the selector the decompiler gives the function's segment) -- written as the function's address:
+// `xStack_1a = 0x1587; xStack_18 = 0x684b;` (the offset and the selector the decompiler gives the function's segment) -- written as the function's address:
 // `xStack_1a = (uint2)(uint4)(void __far *)&BEAR306; xStack_18 = (uint2)((uint4)(void __far *)&BEAR306 >> 16);`. As numbers they keep the function's
 // ORIGINAL offset (the selector alone is fixed up), so a function rebuilt from C that lands elsewhere is registered at an address with other code, or the
 // filler, behind it: BEAR306 and sub_25_0429 of USER, registered as window procedures that way, stopped the boot for that reason and no other.
@@ -301,6 +301,7 @@ struct Prepared {
     std::size_t functions = 0;                           // every function the module has
     std::shared_ptr<decompile::c_text::Module16> win16;  // a 16-bit Windows module
     std::shared_ptr<decompile::c_text::Compilable32> win32;
+    std::optional<OrderedMap<std::string, std::string>> as_written;   // 16-bit: every function's C as it was before this build's rounds changed any
 };
 
 // How a call of an exported function in the emulator ended.
@@ -424,6 +425,8 @@ struct BuildOptions {
     bool gate = false;
     // 16-bit: the functions that an earlier round of this build wrote with their far pointers loaded late (their marks: load_late).
     std::set<std::string> late;
+    // 16-bit: what an earlier round of this build prepared. The module's C is the same in every round; writing it again took longer than building it.
+    std::shared_ptr<const Prepared> prepared;
     // 32-bit: the only functions that are C, the rest their own instructions (in the environment, as CB_ASM_KEEP_C, MSHTML's 2500 names are more than Windows takes).
     std::optional<std::set<std::string>> only_c;
     bool check_source = false;                          // 16-bit: make the source form in a copy and compare the image

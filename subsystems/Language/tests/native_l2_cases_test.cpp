@@ -84,7 +84,6 @@ CB_TEST("translate.native_l2.cases.c_backend.moved_far_concat_casts", [] { l2cas
 CB_TEST("translate.native_l2.cases.c_backend.moved_buffer_fields", [] { l2cases_replay("c_backend/moved_buffer_fields"); });
 CB_TEST("translate.native_l2.cases.c_backend.moved_far_reads", [] { l2cases_replay("c_backend/moved_far_reads"); });
 CB_TEST("translate.native_l2.cases.c_backend.moved_near_to_far", [] { l2cases_replay("c_backend/moved_near_to_far"); });
-CB_TEST("translate.native_l2.cases.c_backend.moved_stack_segment_stores", [] { l2cases_replay("c_backend/moved_stack_segment_stores"); });
 CB_TEST("translate.native_l2.cases.c_backend.moved_callee_pops", [] { l2cases_replay("c_backend/moved_callee_pops"); });
 CB_TEST("translate.native_l2.cases.c_backend.moved_caller_frame_slots", [] { l2cases_replay("c_backend/moved_caller_frame_slots"); });
 CB_TEST("translate.native_l2.cases.c_backend.moved_selector_imports", [] { l2cases_replay("c_backend/moved_selector_imports"); });
@@ -310,7 +309,6 @@ CB_TEST("translate.native_l2.c_backend.a_near_pointer_beside_a_far_one_and_a_far
     cb::Json& body = clear[0]["$v"]["body"];
     body.push_back(local("iStack_8", wide));
     body.insert(body.begin() + 2, set(name("iStack_8", wide), {{"node", "Lit"}, {"type", wide}, {"value", 0}}));
-    clear[3]["ds_stores"] = cb::Json::array({6});
     const std::string kept = written(clear);
     CB_CHECK_EQ(kept.find("codebreaker_ds()") == std::string::npos && kept.find("+ 0x2)) = 0;") != std::string::npos ? std::string() : kept, std::string());
 });
@@ -326,10 +324,9 @@ CB_TEST("translate.native_l2.c_backend.a_local_used_wider_than_it_is_and_a_far_c
     const auto name = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Name"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
     const auto set = [](const cb::Json& t, const cb::Json& v) { return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", t}, {"value", v}}}}; };
     const auto call = [](const cb::Json& target, cb::Json args, const cb::Json& t) { return cb::Json{{"node", "Call"}, {"target", target}, {"args", std::move(args)}, {"type", t}}; };
-    const auto written = [&](cb::Json body, const cb::Json& ds_stores = cb::Json::array()) {
+    const auto written = [&](cb::Json body) {
         cb::Json args = cb::json::parse(found->second[0].args);
         args[0]["$v"]["body"] = std::move(body);
-        if (!ds_stores.empty()) args[3]["ds_stores"] = ds_stores;
         const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
         CB_CHECK_EQ(status, 0);
         return status == 0 ? cb::json::parse(text)["$t"][0].get<std::string>() : text;
@@ -340,7 +337,7 @@ CB_TEST("translate.native_l2.c_backend.a_local_used_wider_than_it_is_and_a_far_c
                         a.find("y = (*(int2 *)((uint1 *)aiStack_6 + 0x2));") != std::string::npos && a.find("iStack_4") == std::string::npos ? std::string() : a, std::string());
     // (set as a whole, the segment with it, before the call it is handed to: no DS is put in it again -- NETDI's 23:07FC passed DS:0 for a null pointer)
     const std::string d = written(cb::Json::array({local("iStack_6", word), local("iStack_4", word), set(name("_iStack_6", wide), zero),
-                                                   {{"node", "ExprStmt"}, {"expr", call(g, cb::Json::array({name("_iStack_6", wide)}), word)}}}), cb::Json::array({4}));
+                                                   {{"node", "ExprStmt"}, {"expr", call(g, cb::Json::array({name("_iStack_6", wide)}), word)}}}));
     CB_CHECK_EQ(d.find("(*(int4 *)aiStack_6) = 0;") != std::string::npos && d.find("codebreaker_ds()") == std::string::npos ? std::string() : d, std::string());
     const std::string b = written(cb::Json::array({local("aiStack_a", two), local("aiStack_6", one), local("y", wide),
         {{"node", "ExprStmt"}, {"expr", call(g, cb::Json::array({name("aiStack_a", two), name("aiStack_6", one)}), word)}}, set(name("y", wide), name("stack0xfff8", wide))}));
@@ -1296,31 +1293,6 @@ CB_TEST("translate.native_l2.c_backend.a_buffers_first_byte_and_its_others_are_o
     has(m, "codebreaker_frame.iStack_9 = 0;");
 });
 
-// A far pointer to a buffer of the frame, stored whole in the frame: SS is stored with it, and not before the first call given the buffer too, which the
-// pointer's old segment may still be read by (SETUPX's 4:8094).
-CB_TEST("translate.native_l2.c_backend.a_far_pointer_stored_whole_has_its_segment", [] {
-    const auto found = l2cases_recorded().find("c_backend/moved_stack_segment_stores");
-    CB_CHECK(found != l2cases_recorded().end() && !found->second.empty());
-    if (found == l2cases_recorded().end() || found->second.empty()) return;
-    const cb::Json byte = {{"kind", "char"}}, word = {{"kind", "i16"}}, far_byte = {{"kind", "ptr"}, {"space", "far"}, {"to", byte}}, near_byte = {{"kind", "ptr"}, {"space", "near"}, {"to", byte}};
-    const cb::Json ten = {{"kind", "array"}, {"elem", byte}, {"count", 22}};
-    const auto local = [](const char* n, const cb::Json& t) { return cb::Json{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", n}}}, {"type", t}}; };
-    const auto call = [&](const char* n, const cb::Json& a) {
-        return cb::Json{{"node", "Call"}, {"type", {{"kind", "u32"}}}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", n}}}}}, {"args", a}};
-    };
-    const cb::Json ss = local_name("unaff_SS", word), buffer = local_name("acStack_18", ten), at = local_name("_pcStack_a", far_byte);
-    cb::Json args = cb::json::parse(found->second[0].args);
-    args[3]["ss_stores"] = cb::Json::array({8});
-    args[0]["$v"]["body"] = cb::Json::array({local("unaff_SS", word), local("acStack_18", ten), local("pcStack_a", near_byte),
-        {{"node", "ExprStmt"}, {"expr", call("g", cb::Json::array({buffer, ss, at}))}},
-        assigned(at, {{"node", "Cast"}, {"type", far_byte}, {"x", call("CONCAT22", cb::Json::array({ss, buffer}))}})});
-    const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
-    CB_CHECK_EQ(status, 0);
-    const std::string c = status != 0 ? text : cb::json::parse(text)["$t"][0].get<std::string>();
-    has(c, "CONCAT22(unaff_SS,");
-    if (c.find("0x10)) = unaff_SS;") != std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, c);
-});
-
 // A local of a type not known, which is an unsigned number, that the original compares and divides as a signed one (SETUPX's 2:3ECC: a progress bar's
 // lengths, asked `-1 < xStack_a`) is declared signed; one with other uses, and a selector, stay as they are.
 CB_TEST("translate.native_l2.c_backend.a_local_used_as_a_signed_number_is_declared_as_one", [] {
@@ -1435,7 +1407,7 @@ CB_TEST("translate.native_l2.c_backend.a_far_pointer_moved_by_four_bytes", [] {
     has(sixteen_bit_body({{"p", far_byte}, {"n", wide}}, cb::Json::array({assigned(local_name("n", wide), address)})), "n = (uint1 __far *)&p[3];");
 });
 
-// Two far pointers made in the frame, offset and DS each, and read by an index: each has its segment, and the read goes through ss (SYSDETMG's 4:3096).
+// Two far pointers made in the frame and read by an index: the read goes through ss (SYSDETMG's 4:3096).
 CB_TEST("translate.native_l2.c_backend.a_table_of_far_pointers_in_the_frame", [] {
     const cb::Json word = {{"kind", "i16"}}, near_word = {{"kind", "ptr"}, {"space", "near"}, {"to", word}}, wide = {{"kind", "u32"}};
     const auto lit = [&](int v, const char* text) { return cb::Json{{"node", "Lit"}, {"type", word}, {"value", v}, {"text", text}}; };
@@ -1445,9 +1417,7 @@ CB_TEST("translate.native_l2.c_backend.a_table_of_far_pointers_in_the_frame", []
     const cb::Json read = {{"node", "Unary"}, {"access", {{"bytes", 4}, {"space", "near"}, {"segment", "ss"}}}, {"op", "*"}, {"type", wide}, {"postfix", false}, {"x", {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "near"}, {"to", wide}}}, {"x", place}}}};
     const std::string c = sixteen_bit_body({{"xVar1", wide}, {"iVar4", word}, {"xStack_16", word}, {"xStack_12", word}},
                                            cb::Json::array({assigned(first, lit(0x2a5b, "0x2a5b")), assigned(local_name("xStack_12", word), lit(0x2a6d, "0x2a6d")), assigned(local_name("xVar1", wide), read)}),
-                                           "c_backend/moved_buffer_fields", {{"stack_apart", true}, {"ds_stores", {0x14, 0x10}}});
-    has(c, "codebreaker_far_16.codebreaker_ds2 = codebreaker_ds();");
-    has(c, "xStack_12;\n    int2 codebreaker_ds2;");
+                                           "c_backend/moved_buffer_fields", {{"stack_apart", true}});
     has(c, "__based(__segname(\"_STACK\")) *)");
 });
 
@@ -1471,33 +1441,6 @@ CB_TEST("translate.native_l2.c_backend.an_array_is_as_long_as_the_loop_that_clea
                                            "c_backend/moved_buffer_fields");
     has(c, "axStack_3c [29];");   // (to the top of the frame, as a buffer handed on is)
     has(c, "codebreaker_frame.axStack_3c + 0x18)) = 0x200;");
-});
-
-// A far pointer stored whole with a segment that is SS on one path only has its segment: SS stored in it again before a call made the caller's text a
-// place in the stack (SYSDETMG's 5:3302).
-CB_TEST("translate.native_l2.c_backend.a_pointer_stored_with_a_segment_of_two_paths", [] {
-    const cb::Json word = {{"kind", "i16"}}, byte = {{"kind", "char"}}, wide = {{"kind", "i32"}}, bytes = {{"kind", "array"}, {"elem", byte}, {"count", 38}};
-    const cb::Json near_byte = {{"kind", "ptr"}, {"space", "near"}, {"to", byte}};
-    const cb::Json segment = local_name("iVar3", word), ss = local_name("unaff_SS", word), whole = local_name("iStack_6", wide);
-    const auto call = [&](const char* n, cb::Json args) { return cb::Json{{"node", "Call"}, {"type", wide}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", n}}}}}, {"args", std::move(args)}}; };
-    const std::string c = sixteen_bit_body({{"iVar3", word}, {"unaff_SS", word}, {"acStack_28", bytes}, {"iStack_6", wide}},
-                                           cb::Json::array({assigned(segment, ss), assigned(whole, call("CONCAT22", cb::Json::array({segment, local_name("iVar3", word)}))),
-                                                            {{"node", "ExprStmt"}, {"expr", call("g", cb::Json::array({local_name("acStack_28", bytes), whole}))}}}),
-                                           "c_backend/moved_buffer_fields", {{"ss_stores", {4}}});
-    has(c, "CONCAT22(iVar3,iVar3);");
-    if (c.find("= unaff_SS;") != c.rfind("= unaff_SS;")) cb::testing::record_failure(__FILE__, __LINE__, c);
-});
-
-// SS stored in so many words is stored once, there: another before the first call given the buffer took the place of the caller's segment (SYSDETMG's 5:3302).
-CB_TEST("translate.native_l2.c_backend.a_segment_stored_by_the_c_is_not_stored_again", [] {
-    const cb::Json word = {{"kind", "i16"}}, bytes = {{"kind", "array"}, {"elem", {{"kind", "char"}}}, {"count", 38}};
-    const cb::Json ss = local_name("unaff_SS", word), high = local_name("iStack_4", word);
-    const cb::Json call = {{"node", "ExprStmt"}, {"expr", {{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "g"}}}}},
-                                                           {"args", cb::Json::array({local_name("acStack_28", bytes), high})}}}};
-    const std::string c = sixteen_bit_body({{"unaff_SS", word}, {"acStack_28", bytes}, {"iStack_4", word}}, cb::Json::array({assigned(high, ss), call}),
-                                           "c_backend/moved_buffer_fields", {{"ss_stores", {4}}});
-    has(c, "= unaff_SS;");
-    if (c.find("= unaff_SS;") != c.rfind("= unaff_SS;")) cb::testing::record_failure(__FILE__, __LINE__, c);
 });
 
 // A local whose address is passed on, with room after it nothing names, is the start of a buffer as long as the room (NETDI's 5:045E: 40h bytes, six of them

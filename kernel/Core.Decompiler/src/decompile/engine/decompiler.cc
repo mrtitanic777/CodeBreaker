@@ -74,7 +74,7 @@
 #include "decompile/engine/governor.hh"
 #include "decompile/engine/session.hh"
 
-int main(int argc, char** argv) {
+int cb_decompiler_program(int argc, char** argv) {
   namespace session = decompiler_session;
   if (argc < 2) {
     std::fprintf(stderr, "usage: %s <description> [--at <hexVA>...]\n", argv[0]);

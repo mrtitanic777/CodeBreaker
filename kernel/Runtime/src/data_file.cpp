@@ -16,6 +16,7 @@
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/sys.hpp"
 #include "core/text.hpp"
 
@@ -197,6 +198,11 @@ bool df_is_file(const stdfs::path& p) {
 
 // The names Core has in a download, from its folder; that of this program's kind first.
 constexpr std::string_view kDfWin64 = "/win64/Core.dll", kDfWin32 = "/win32/Core.dll";
+// (or it is this program, when Core is a part of it: CodeBreaker's folder is then its home, or the one it lies in)
+bool df_in_this_program() {
+    static const bool inside = parts::has(sys::kWindows ? "Core.dll" : "Core.so");
+    return inside;
+}
 std::vector<std::string_view> df_carriers() {
     if (!sys::kWindows) return {"/bin/Core.so"};
     return sizeof(void*) == 8 ? std::vector{kDfWin64, kDfWin32} : std::vector{kDfWin32, kDfWin64};
@@ -222,8 +228,13 @@ DfPlace df_place(const stdfs::path& path) {
         const std::string folder = text.substr(0, end);
         auto known = open.find(folder);
         if (known == open.end()) {
-            for (const std::string_view carrier : df_carriers()) {
-                const stdfs::path file = fs::from_text(folder + std::string(carrier));
+            std::vector<stdfs::path> files;
+            if (df_in_this_program())
+                if (const stdfs::path self = fs::executable_path();
+                    text::iequals(fs::to_text(self.parent_path()), folder) || text::iequals(fs::to_text(parts::home().folder.lexically_normal()), folder))
+                    files.push_back(self);
+            for (const std::string_view carrier : df_carriers()) files.push_back(fs::from_text(folder + std::string(carrier)));
+            for (const stdfs::path& file : files) {
                 if (!df_is_file(file)) continue;
                 known = open.emplace(folder, DfOpen{df_has(file) ? std::make_shared<const DfPack>(file) : nullptr, file}).first;
                 break;

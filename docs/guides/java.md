@@ -98,6 +98,8 @@ codebreaker java port C:\work\ws\a1.2.6 --platform pc --graphics opengl
 
 Traps:
 
+- A **server that cannot be downloaded** (Beta 1.1_01's no longer matches its checksum, 2026-12-31) stops `java decompile`, though a
+  conversion needs only the game: `--side client` leaves the server out.
 - A **stale workspace** hides remap fixes: after a mapping change delete it and decompile again.
 - **32-bit crashes** a debug build does not show: suspect the compiler first. GCC 16's identical-code folding merged a static method
   into a member function (thiscall); the generated CMake passes `-fno-ipa-icf` for 32-bit programs.

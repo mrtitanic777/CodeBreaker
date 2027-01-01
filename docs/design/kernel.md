@@ -57,6 +57,25 @@ callers (`DotNet.Client`). The program is 5.9 MB smaller and the DLL is 9.2, sin
 fast as before, and every conversion gives the same files. A tree goes through as an L2 document, the form every language already reads and
 writes. A part that many others reach into (the decompiler, the L2 tree) stays a library.
 
+## Two forms from one source
+
+The separate files are the wall between the parts, and what people download should be one file. So every part is compiled once into an object
+library (`Core.dll.Objects`), and linked twice:
+
+| Form | What it is | What it is for |
+|---|---|---|
+| Separate | `Core.dll`, `Platform.dll`, the drivers, `Judge.exe` and so on, each a file | development and the tests, here and on GitHub: a call past an export list does not link |
+| One | `shells/CodeBreaker.One`: all of them in one `CodeBreaker.exe`, with every part's exports in its own numbered list (each part's numbers begin at the `base` its `component.json` gives) | the download |
+
+Nothing is unpacked. The one program finds a part by asking itself (`CbProgram_GetPartName`, [parts.hpp](../../kernel/Runtime/include/core/parts.hpp)),
+"loads" one by looking in its own export list, and starts `Judge.exe` or a worker as a second copy of itself under that name. The judge is a process of
+its own in both forms, so what may record "verified" is the same. The one program keeps its settings, keys and cache in the user's application data
+(`CodeBreaker` folder), or in `CodeBreaker data` beside it on a USB stick.
+
+Measured on December 31, 2026, 64-bit, the same source in both forms: 102 MB against 150 MB on disk; `version` in 0.051 s against 0.057 s, with 8 MB
+of memory against 11; `version.dll` decompiled in 4.66 s against 4.71, with 162 MB against 172; LZEXPAND.DLL rebuilt in 18.2 s against 19.3, with
+1,219 MB against 1,381. The files made were the same.
+
 ## The managers
 
 Every export of Core.dll starts with its manager's two letters, so one search finds everything a manager offers.

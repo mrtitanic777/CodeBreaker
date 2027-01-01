@@ -142,7 +142,7 @@ namespace gpu
         }
 
         // Every write the CPU may be polling for (fences, write-backs, GPU memory writes) bumps this, so a guest
-        // thread spinning on one (D3D's CBlocker) can sleep until it changes (WaitForProgress).
+        // thread spinning on one (D3D's CBlocker) can sleep until it changes (WaitForProgressSince).
         std::atomic<uint64_t> g_progress = 0;
         std::mutex g_progressMutex;
         std::condition_variable g_progressChanged;
@@ -1193,12 +1193,18 @@ namespace gpu
         }
     }
 
-    void WaitForProgress(uint32_t microseconds)
+    bool WaitForProgressSince(uint64_t& seen, uint32_t microseconds)
     {
-        std::unique_lock lock(g_progressMutex);
-        const uint64_t seen = g_progress.load();
-        g_progressChanged.wait_for(lock, std::chrono::microseconds(microseconds),
-                                   [&] { return g_progress.load() != seen; });
+        uint64_t now = g_progress.load();
+        if (now == seen)
+        {
+            std::unique_lock lock(g_progressMutex);
+            g_progressChanged.wait_for(lock, std::chrono::microseconds(microseconds), [&] { return g_progress.load() != seen; });
+            now = g_progress.load();
+        }
+        const bool progressed = now != seen;
+        seen = now;
+        return progressed;
     }
 
     void EnableReadPointerWriteBack(uint32_t address, uint32_t blockSizeLog2)
@@ -1486,6 +1492,36 @@ namespace gpu
             guest::g_memory.physical.Free(g_runtimeFront);
         g_runtimeFront = g_runtimeFrontSize = 0;
     }
+}
+
+// A thread that has waited this way for longer than a lock is held sleeps. What it waits for is mostly the GPU, and then it is woken the moment
+// that writes something; a thread that waits for another one looks again a millisecond later at most. The title looks at what it waits for between
+// two calls that count, so the progress it may have missed is that since the last of them.
+void PpcSpinHint() noexcept
+{
+    constexpr uint32_t kHintsPerLook = 32;                      // (a turn of D3D's loop)
+    constexpr auto kSpin = std::chrono::microseconds(30), kPause = std::chrono::microseconds(100);
+    struct Waiting
+    {
+        uint32_t hints = 0;
+        uint64_t seen = 0;
+        std::chrono::steady_clock::time_point started, last;    // (another wait when none counted for kPause)
+    };
+    thread_local Waiting waiting;
+    YieldProcessor();
+    if (++waiting.hints % kHintsPerLook != 0)
+        return;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - waiting.last > kPause)
+    {
+        waiting.started = now;
+        gpu::WaitForProgressSince(waiting.seen, 0);
+    }
+    waiting.last = now;
+    if (now - waiting.started < kSpin)
+        return;
+    gpu::WaitForProgressSince(waiting.seen, 1000);
+    waiting.last = std::chrono::steady_clock::now();
 }
 
 void PpcMmioStore32(uint32_t address) noexcept

@@ -73,6 +73,109 @@ bool leaves_ds(const std::vector<desc::Insn>& ins, const std::set<std::int64_t>&
     return at_return.value_or(changed);   // (what lies after its last return -- a table, another's start -- is not its own)
 }
 
+// The same question answered along the ways through the function, from `start` to every return: read from top to bottom, the numbers of a jump
+// table are taken for instructions and the `pop ds` behind it is lost (USER's 1:5D4F, OLECLI's 4:28A8: `jmp cs:[bx+table]`), and a start that
+// jumps into the code of the function behind it (SETUPX's 1:05B8) never comes to its own return. Nothing where a way cannot be followed.
+std::optional<bool> leaves_ds_on_a_way(ByteView code, std::uint32_t start, const std::set<std::int64_t>& own_data_loads) {
+    struct Way {
+        std::int64_t at = 0;
+        bool changed = false;
+        bool ax_is_own_data = false;
+        std::set<std::string> saved;   // (where a copy of the caller's DS is: a register, or a place in the frame)
+        std::string pushed;            // (what the instruction before this one pushed)
+    };
+    std::set<std::string> seen;
+    std::set<std::int64_t> known;   // (where its jumps go: a jump table ends before the first of them behind it)
+    std::vector<Way> work{{static_cast<std::int64_t>(start), false, false, {}, {}}};
+    bool returns = false, left = false;
+    while (!work.empty()) {
+        Way way = std::move(work.back());
+        work.pop_back();
+        for (;;) {
+            std::string state = std::format("{:x}{}{}{}", way.at, way.changed ? "c" : "-", way.ax_is_own_data ? "o" : "-", way.pushed);
+            for (const std::string& place : way.saved) state += "|" + place;
+            if (!seen.insert(std::move(state)).second) break;
+            if (seen.size() > 20000 || way.at < 0 || way.at >= static_cast<std::int64_t>(code.size())) return std::nullopt;
+            const std::size_t from = static_cast<std::size_t>(way.at);
+            const std::vector<desc::Insn> here = desc::decode16(code.subspan(from, std::min<std::size_t>(16, code.size() - from)), static_cast<std::uint32_t>(way.at), true);
+            if (here.empty()) return std::nullopt;
+            const desc::Insn& x = here.front();
+            const std::string first = first_operand(x.op_str);
+            const std::string second = x.op_str.find(',') == std::string::npos ? std::string() : std::string(text::trim(std::string_view(x.op_str).substr(x.op_str.find(',') + 1)));
+            const std::string pushed = std::exchange(way.pushed, {});
+            const auto forget = [&](std::string_view name) {   // (a register written: no copy any more, nor its halves' whole)
+                const auto whole = whole_register().find(name);
+                if (whole == whole_register().end()) {
+                    way.saved.erase(std::string(name));
+                    return;
+                }
+                for (const auto& [part, of] : whole_register())
+                    if (of == whole->second) way.saved.erase(part);
+            };
+            if (x.mn == "ret" || x.mn == "retf" || x.mn == "iret") {
+                returns = true;
+                left = left || way.changed;
+                break;
+            }
+            if (x.mn == "ljmp" || x.mn == "hlt") return std::nullopt;   // (on into another function)
+            if (x.mn == "jmp" && !x.imm_first()) {
+                // (jmp cs:[bx+table]: near offsets, up to the first place one of them goes to)
+                const desc::Operand* m = x.operands.empty() || x.operands[0].kind != desc::OperandKind::Memory ? nullptr : &x.operands[0];
+                if (m == nullptr || x.op_str.find("cs:") == std::string::npos || m->base == 0) return std::nullopt;
+                std::size_t row = static_cast<std::size_t>(m->disp & 0xFFFF), last = code.size(), rows = 0;
+                if (const auto behind = known.upper_bound(static_cast<std::int64_t>(row)); behind != known.end()) last = std::min<std::size_t>(last, static_cast<std::size_t>(*behind));
+                for (; row + 2 <= last && rows < 512; row += 2, ++rows) {
+                    const std::uint32_t to = static_cast<std::uint32_t>(code[row] | code[row + 1] << 8);
+                    if (to >= code.size()) return std::nullopt;
+                    if (to > row) last = std::min<std::size_t>(last, to);
+                    Way next = way;
+                    next.at = to;
+                    work.push_back(std::move(next));
+                }
+                if (rows == 0) return std::nullopt;
+                break;
+            }
+            if (x.in_group(desc::kGroupJump) || x.mn.starts_with("loop")) {
+                if (!x.imm_first()) return std::nullopt;
+                Way next = way;
+                next.at = x.first_imm() & 0xFFFF;
+                known.insert(next.at);
+                if (x.mn == "jmp") {
+                    way = std::move(next);
+                    continue;
+                }
+                work.push_back(std::move(next));
+            } else if (x.mn == "call" || x.mn == "lcall") {
+                for (const std::string_view name : {"ax", "bx", "cx", "dx", "es"}) forget(name);
+                way.ax_is_own_data = false;
+            } else if (x.mn == "push") {
+                way.pushed = first;
+            } else if (x.mn == "pop" && first == "ds") {
+                // (what was pushed just before it, or the DS its prologue pushed; `push ss / pop ds` is how a program compiled with DS = SS
+                // puts its DS back: DIALER's 4:218A)
+                way.changed = !pushed.empty() && pushed != "ss" && (pushed == "ds" ? way.changed : !way.saved.contains(pushed));
+            } else if (x.mn == "lds") {
+                way.changed = true;
+                forget(first);
+                if (first == "ax") way.ax_is_own_data = false;
+            } else if (x.mn == "mov" && first == "ds") {
+                way.changed = !way.saved.contains(second) && !(way.ax_is_own_data && second == "ax");
+            } else {
+                const bool copy = !way.changed && ((x.mn == "mov" && second == "ds") || (x.mn == "pop" && pushed == "ds"));
+                if (x.mn != "cmp" && x.mn != "test") {
+                    forget(first);
+                    if (whole_register().contains(first) && whole_register().find(first)->second == "a") way.ax_is_own_data = false;
+                }
+                if (x.mn == "mov" && first == "ax" && own_data_loads.contains(x.address)) way.ax_is_own_data = true;
+                if (copy) way.saved.insert(first);
+            }
+            way.at = x.address + x.size;
+        }
+    }
+    if (!returns) return std::nullopt;
+    return left;
+}
+
 // Whether, before instruction `k`, the function has loaded DS from the module's own data segment (`mov ax, DGROUP / mov ds, ax`): its DS
 // is then that segment, and a callee that loads the same one changes nothing for the rest of it.
 bool loads_own_ds_before(const std::vector<desc::Insn>& ins, std::size_t k, const std::set<std::int64_t>& own_data_loads) {
@@ -388,14 +491,15 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
         // `mov ds, cs:[16Eh]; ret`. Not USER's copy helper sub_1_39E2: `mov dx, ds` ... `mov ds, dx` puts it back)
         const std::set<std::int64_t> own_loads = own_data_loads_of(sg, code, ins);
         if (takes_wide({sg, o})) setdefault(n, "it takes a 32-bit register");
-        if (leaves_ds(ins)) {
+        // (the ways can only clear it: one that returns to an address it pushed itself, USER's SETWINDOWTEXT, puts DS back where they do not go)
+        if (leaves_ds(ins) && leaves_ds_on_a_way(code, o).value_or(true)) {
             leaving_ds.insert(n);
             setdefault(n, "it leaves DS changed for its caller");
             // (A callee that leaves only the module's own data segment, for a caller that has loaded it itself before the call, changes
             // nothing -- `leaves_ds(ins, own_loads)` and `loads_own_ds_before` say so, and are tested -- but USER's callers of sub_1_5D4F
             // rebuilt as C on that reading: two of the six break the all-15 boot (BEAR306, sub_25_0429: kept as assembly in
             // config/build/kept_as_asm.txt), four pass.)
-            if (!leaves_ds(ins, own_loads)) leaving_own.insert(n);
+            if (!leaves_ds(ins, own_loads) || !leaves_ds_on_a_way(code, o, own_loads).value_or(true)) leaving_own.insert(n);
         }
         for (std::size_t k = 0; k < ins.size(); ++k) {
             const desc::Insn& i = ins[k];

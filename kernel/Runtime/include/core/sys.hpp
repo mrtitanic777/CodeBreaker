@@ -99,6 +99,10 @@ std::optional<std::tm> try_utc_tm(std::time_t when);
 std::vector<std::string> environment_names();
 // The file of the program or library that holds the code at `address`; empty if the system does not know.
 std::filesystem::path module_file(const void* address);
+// The function the running program itself (not a library of it) exports under this name; null: none.
+void* own_export(const char* name);
+// Whether a folder is on a disk that is carried around: a USB stick, a memory card (Windows; elsewhere always false).
+bool is_removable(const std::filesystem::path& folder);
 // Text for a C interface that takes wchar_t: UTF-16 on Windows, UTF-32 elsewhere.
 std::wstring to_wide(std::string_view utf8);
 std::string from_wide(std::wstring_view wide);

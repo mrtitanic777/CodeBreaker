@@ -74,8 +74,17 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     const stdfs::path folder = *b.folder;
     std::error_code ec;
     stdfs::create_directories(folder, ec);
-    say(log, std::format("{}: decompiling", b.name));
-    const Prepared prepared = s.prepare(path, folder / "decompiled");
+    const std::shared_ptr<const Prepared> ready = [&] {
+        if (options.prepared && options.prepared->win16 && options.prepared->as_written) {
+            options.prepared->win16->made.update_texts(*options.prepared->as_written);
+            return options.prepared;
+        }
+        say(log, std::format("{}: decompiling", b.name));
+        auto made = std::make_shared<Prepared>(s.prepare(path, folder / "decompiled"));
+        if (made->win16) made->as_written = made->win16->made.texts();
+        return std::shared_ptr<const Prepared>(std::move(made));
+    }();
+    const Prepared& prepared = *ready;
     b.functions = prepared.functions;
     bool from_cache = false;
     const std::shared_ptr<decompile::c_text::Module16>& m16 = prepared.win16;
@@ -101,6 +110,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
         now.gated = b.gated;
         now.gate = !gated || from_cache || options.gate;
         next.late = late_marks;
+        next.prepared = ready;
         next.gated = std::move(merged);
         next.gate = gate;
         if (is_same_round(now, next)) {

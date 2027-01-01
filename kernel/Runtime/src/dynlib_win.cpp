@@ -9,11 +9,17 @@
 
 #include "core/dynlib.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/win.hpp"
 
 namespace cb {
 
 DynLib DynLib::load(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (parts::is_inside(path) && !std::filesystem::exists(path, ec)) {   // (a part of this program: it exports the part's functions)
+        HMODULE program = nullptr;
+        if (GetModuleHandleExW(0, nullptr, &program)) return DynLib(program, path);
+    }
     // LOAD_WITH_ALTERED_SEARCH_PATH: the DLL's own dependencies are looked for beside it.
     HMODULE module = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (module == nullptr) {

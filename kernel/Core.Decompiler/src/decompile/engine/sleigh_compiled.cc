@@ -4,14 +4,17 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
+#include "core/shared_block.hpp"
 #include "decompile/engine/core/cpp/opcodes.hh"
 #include "decompile/engine/core/cpp/sleigh.hh"
 #include "decompile/engine/core/cpp/slghpatexpress.hh"
@@ -161,12 +164,76 @@ struct SpaceOf {
 
 }  // namespace
 
+// The tables are one block of memory with no pointers in it, so that all the processes of a job read the same one (core/shared_block.hpp):
+// `Lists` below are what it is written from, and Tables what it is read as.
 struct Compiled::Tables {
+    template <class E>
+    struct List {
+        const E* first = nullptr;
+        std::size_t count = 0;
+        const E& operator[](std::size_t i) const { return first[i]; }
+        const E* data() const { return first; }
+        std::size_t size() const { return count; }
+    };
+    struct Head {   // the block's beginning; the lists follow, each at a multiple of 16
+        std::uint64_t counts[14] = {};
+        std::int32_t root = 0;
+        std::uint32_t usable = 0;
+        std::int16_t code_space = 0, constant_space = 0;
+        std::uint32_t unused = 0;
+        Expression start, next;             // the instruction's address, and the next one's
+    };
+
     bool usable = false;
     std::int32_t root = 0;
     std::size_t context_words = 0;
+    List<Decision> decisions;
+    List<std::int32_t> places;       // >= 0: a decision; < 0: ~ the first of a list of patterns (or kNone)
+    List<Pattern> patterns;
+    List<Rest> rests;
+    List<Constructor> constructors;
+    List<Operand> operands;
+    List<ContextChange> changes;
+    List<Piece> pieces;
+    List<Step> steps;
+    List<Value> values;
+    List<Named> names;
+    List<std::int64_t> numbers;
+    List<char> chars;
+    List<SpaceOf> spaces;
+    std::int16_t code_space = 0, constant_space = 0;
+    Expression start, next;
+    std::shared_ptr<const SharedBlock> block;
+    std::shared_ptr<const void> made_from;  // the description's data: while the tables are used, nothing else is where it is
+
+    // `visit` with each of the lists of `t` (Tables or Lists) and its number.
+    template <class T, class Visit>
+    static void each_list(T& t, Visit&& visit) {
+        int i = 0;
+        visit(t.decisions, i++);
+        visit(t.places, i++);
+        visit(t.patterns, i++);
+        visit(t.rests, i++);
+        visit(t.constructors, i++);
+        visit(t.operands, i++);
+        visit(t.changes, i++);
+        visit(t.pieces, i++);
+        visit(t.steps, i++);
+        visit(t.values, i++);
+        visit(t.names, i++);
+        visit(t.numbers, i++);
+        visit(t.chars, i++);
+        visit(t.spaces, i++);
+    }
+};
+
+namespace {
+
+struct Lists {
+    bool usable = false;
+    std::int32_t root = 0;
     std::vector<Decision> decisions;
-    std::vector<std::int32_t> places;       // >= 0: a decision; < 0: ~ the first of a list of patterns (or kNone)
+    std::vector<std::int32_t> places;
     std::vector<Pattern> patterns;
     std::vector<Rest> rests;
     std::vector<Constructor> constructors;
@@ -180,9 +247,12 @@ struct Compiled::Tables {
     std::vector<char> chars;
     std::vector<SpaceOf> spaces;
     std::int16_t code_space = 0, constant_space = 0;
-    Expression start, next;                 // the instruction's address, and the next one's
-    std::shared_ptr<const void> made_from;  // the description's data: while the tables are used, nothing else is where it is
+    Expression start, next;
 };
+
+constexpr std::size_t up_to_16(std::size_t n) { return (n + 15) & ~std::size_t{15}; }
+
+}  // namespace
 
 namespace {
 
@@ -190,10 +260,9 @@ constexpr std::int32_t kNone = INT32_MIN;
 constexpr std::int64_t kNoNumber = 0xBADBEEF;   // (the runtime's mark for a missing entry)
 
 // ---- making the tables ----------------------------------------------------------------------------------------------------------
-template <class T>   // (Compiled's tables, which are private to it)
 class Maker {
 public:
-    Maker(const ghidra::Sleigh& d, T& t) : d_(d), t_(t) {}
+    Maker(const ghidra::Sleigh& d, Lists& t) : d_(d), t_(t) {}
 
     void make() {
         const ghidra::AddrSpace* code = d_.getDefaultCodeSpace();
@@ -649,7 +718,7 @@ private:
     }
 
     const ghidra::Sleigh& d_;
-    T& t_;
+    Lists& t_;
     std::unordered_map<const ghidra::SubtableSymbol*, std::int32_t> tables_, first_constructor_;
     std::vector<const ghidra::SubtableSymbol*> pending_;
     std::unordered_map<std::string, std::uint32_t> texts_;
@@ -1269,49 +1338,126 @@ Number number_of(const T& t, S& s, const Reading<T>& r, const typename Reading<T
 
 }  // namespace
 
-// The tables in use, by the description's data (one array for all translators of a file) and the size of the context.
+// The tables in use by this process, by the description's data (one array for all translators of a file) and the size of the context.
 struct Compiled::Known {
+    struct One {
+        std::weak_ptr<const Tables> tables;
+        std::weak_ptr<const void> named;   // the data `name` is of
+        std::string name;                  // the block's
+    };
     std::mutex lock;
-    std::map<std::pair<const void*, std::size_t>, std::weak_ptr<const Tables>> tables;
-    static Known& all() {
-        static Known known;
-        return known;
+    std::map<std::pair<const void*, std::size_t>, One> all;
+    static Known& known() {
+        static Known k;
+        return k;
+    }
+    One& of(const std::shared_ptr<const std::vector<std::uint8_t>>& data, std::size_t context_words) {
+        One& one = all[{data.get(), context_words}];
+        if (one.named.lock() != data) {   // (or another description is where that one was)
+            // The description's bytes, eight at a time, by two sums that do not go wrong together.
+            std::uint64_t a = 0x9E3779B97F4A7C15 ^ data->size(), b = 0xC2B2AE3D27D4EB4F;
+            std::size_t i = 0;
+            for (; i + 8 <= data->size(); i += 8) {
+                const std::uint64_t w = load64(data->data() + i);
+                a = (a ^ w) * 0x100000001B3, a ^= a >> 29;
+                b = (b + w) * 0x9FB21C651E98DF25, b ^= b >> 32;
+            }
+            for (; i < data->size(); ++i) a = (a ^ (*data)[i]) * 0x100000001B3, b = (b + (*data)[i]) * 0x9FB21C651E98DF25;
+            char text[80];
+            std::snprintf(text, sizeof(text), "instructions-%016llx%016llx-%u", static_cast<unsigned long long>(a), static_cast<unsigned long long>(b),
+                          static_cast<unsigned>(context_words));
+            one = One{{}, data, text};
+        }
+        return one;
+    }
+    // The tables that lie in a block; null: it is not one of these.
+    static std::shared_ptr<const Tables> read(std::shared_ptr<const SharedBlock> block, std::size_t context_words) {
+        if (block == nullptr || block->size() < sizeof(Tables::Head)) return nullptr;
+        Tables::Head head;
+        std::memcpy(static_cast<void*>(&head), block->data(), sizeof(head));
+        auto t = std::make_shared<Tables>();
+        std::size_t at = up_to_16(sizeof(head));
+        bool whole = true;
+        Tables::each_list(*t, [&](auto& list, int i) {
+            using E = std::remove_const_t<std::remove_pointer_t<decltype(list.first)>>;
+            const std::size_t count = static_cast<std::size_t>(head.counts[i]);
+            if (!whole || at > block->size() || count > (block->size() - at) / sizeof(E)) {
+                whole = false;
+                return;
+            }
+            list.first = reinterpret_cast<const E*>(block->data() + at);
+            list.count = count;
+            at = up_to_16(at + count * sizeof(E));
+        });
+        if (!whole) return nullptr;
+        t->usable = head.usable != 0;
+        t->root = head.root;
+        t->context_words = context_words;
+        t->code_space = head.code_space, t->constant_space = head.constant_space;
+        t->start = head.start, t->next = head.next;
+        t->block = std::move(block);
+        return t;
+    }
+    static std::vector<std::uint8_t> write(const Lists& from) {
+        Tables::Head head;
+        head.root = from.root;
+        head.usable = from.usable ? 1 : 0;
+        head.code_space = from.code_space, head.constant_space = from.constant_space;
+        head.start = from.start, head.next = from.next;
+        std::size_t size = up_to_16(sizeof(head));
+        Tables::each_list(from, [&](const auto& list, int i) {
+            using E = typename std::remove_reference_t<decltype(list)>::value_type;
+            static_assert(std::is_trivially_copyable_v<E>);
+            head.counts[i] = list.size();
+            size = up_to_16(size + list.size() * sizeof(E));
+        });
+        std::vector<std::uint8_t> out(size);
+        std::memcpy(out.data(), static_cast<const void*>(&head), sizeof(head));
+        std::size_t at = up_to_16(sizeof(head));
+        Tables::each_list(from, [&](const auto& list, int) {
+            const std::size_t bytes = list.size() * sizeof(list[0]);
+            if (bytes != 0) std::memcpy(out.data() + at, static_cast<const void*>(list.data()), bytes);
+            at = up_to_16(at + bytes);
+        });
+        return out;
     }
 };
 
 Compiled::Compiled(const ghidra::Sleigh& description, std::size_t context_words) : s_(std::make_unique<Shapes>()) {
     auto make = [&] {
-        auto t = std::make_shared<Tables>();
-        t->context_words = context_words;
+        Lists lists;
         struct AllAtOnce {   // (the whole description is looked at)
             const ghidra::Sleigh& of;
             explicit AllAtOnce(const ghidra::Sleigh& d) : of(d) { of.decodeAllAtOnce(true); }
             ~AllAtOnce() { of.decodeAllAtOnce(false); }
         } whole(description);
-        if (context_words <= kContextWords) Maker<Tables>(description, *t).make();
-        t->made_from = description.getSharedData();
-        return t;
+        if (context_words <= kContextWords) Maker(description, lists).make();
+        return Known::write(lists);
     };
-    const std::shared_ptr<const void> data = description.getSharedData();
+    const auto data = std::static_pointer_cast<const std::vector<std::uint8_t>>(description.getSharedData());   // (slaformat.hh: `unpacked`)
     if (data == nullptr) {
-        t_ = make();
+        t_ = Known::read(SharedBlock::own(make()), context_words);
         return;
     }
-    Known& known = Known::all();
+    Known& known = Known::known();
     std::lock_guard hold(known.lock);   // (held while they are made: the others want the same)
-    std::weak_ptr<const Tables>& kept = known.tables[{data.get(), context_words}];
-    t_ = kept.lock();
-    if (t_ == nullptr) kept = t_ = make();
+    Known::One& one = known.of(data, context_words);
+    t_ = one.tables.lock();
+    if (t_ != nullptr) return;
+    std::shared_ptr<const Tables> t = Known::read(SharedBlock::find_or_make(one.name, make), context_words);
+    if (t == nullptr) t = Known::read(SharedBlock::own(make()), context_words);
+    std::const_pointer_cast<Tables>(t)->made_from = data;
+    one.tables = t_ = t;
 }
 
 bool Compiled::made(const ghidra::Sleigh& description, std::size_t context_words) {
-    const std::shared_ptr<const void> data = description.getSharedData();
+    const auto data = std::static_pointer_cast<const std::vector<std::uint8_t>>(description.getSharedData());
     if (data == nullptr) return false;
-    Known& known = Known::all();
+    Known& known = Known::known();
     std::unique_lock hold(known.lock, std::try_to_lock);
     if (!hold.owns_lock()) return false;   // (being made: nobody waits for that who can read without)
-    const auto it = known.tables.find({data.get(), context_words});
-    return it != known.tables.end() && !it->second.expired();
+    const Known::One& one = known.of(data, context_words);
+    return !one.tables.expired() || SharedBlock::find(one.name) != nullptr;
 }
 
 Compiled::~Compiled() = default;

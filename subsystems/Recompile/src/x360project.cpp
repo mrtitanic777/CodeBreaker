@@ -495,7 +495,8 @@ bool is_error_line(std::string_view line) {
 namespace {
 
 process::ProcessSpec build_spec(const stdfs::path& out_dir, std::string_view name, unsigned jobs) {
-    return {.argv = {"cmd", "/c", preferred(out_dir / ("Build-" + std::string(name) + ".bat"))},
+    // (the whole path: the script is started in out_dir, where a path relative to the folder we are in leads nowhere)
+    return {.argv = {"cmd", "/c", preferred(stdfs::absolute(out_dir) / ("Build-" + std::string(name) + ".bat"))},
             .cwd = out_dir,
             .env = {{"CB_BUILD_JOBS", std::to_string(jobs)}, {"NOPAUSE", "1"}},
             .err = process::Capture::Merge};

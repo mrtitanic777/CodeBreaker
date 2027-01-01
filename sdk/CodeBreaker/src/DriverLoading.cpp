@@ -10,6 +10,12 @@ extern "C" CbStatus CbSdk_LoadDrivers(const char* folder, uint32_t* loaded) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     *loaded = 0;
+    // (those that are parts of the program itself)
+    for (uint32_t index = 0; const char* const part = CbPlatform_GetProgramPart(index); ++index) {
+        if (std::string(part).starts_with("Formats.") && CB_SUCCEEDED(IoLoadDriver((std::string(folder) + "/" + part).c_str()))) {
+            ++*loaded;
+        }
+    }
     std::vector<char> name(256);
     for (uint32_t index = 0;; ++index) {
         size_t required = 0;

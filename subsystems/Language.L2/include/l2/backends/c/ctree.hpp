@@ -370,7 +370,6 @@ struct Facts {
     std::optional<std::int64_t> selector;                // the made-up selector of its code segment
     std::map<std::string, std::int64_t> widths_far, widths_near;   // {a<n>: bytes read through far pointer argument n}
     std::set<std::int64_t> loads;                        // BP offsets of the argument words loaded as far pointers
-    std::vector<std::int64_t> ss_stores, ds_stores;
     std::map<std::int64_t, std::pair<std::string, std::string>> selector_values;   // {made-up value: (import, "segment" | "offset")}
     std::map<std::int64_t, std::string> code_places;     // {node: the code segment's member written there}
     // --- both

@@ -75,6 +75,27 @@ bool ReadExports(const JsonValue& json, std::vector<ExportEntry>& out) {
     return true;
 }
 
+// Reads "parts": [{"name": "Core.dll", "base": 0}, {"name": "decompiler.exe", "of": "Core.Decompiler.lib"}, ...].
+bool ReadParts(const JsonValue& json, std::vector<PartEntry>& out) {
+    const JsonValue* value = json.Find("parts");
+    if (value == nullptr) {
+        return true;
+    }
+    if (!value->IsArray()) {
+        return false;
+    }
+    for (const JsonValue& element : value->Elements()) {
+        const JsonValue* name = element.Find("name");
+        const JsonValue* base = element.Find("base");
+        const JsonValue* of = element.Find("of");
+        if (name == nullptr || !name->IsString() || (base != nullptr && !base->IsNumber()) || (of != nullptr && !of->IsString())) {
+            return false;
+        }
+        out.push_back({name->AsString(), base != nullptr ? static_cast<int>(base->AsInteger()) : 0, of != nullptr ? of->AsString() : ""});
+    }
+    return true;
+}
+
 // Reads linked's "apart": [{"folder": "src/build/x86cc", "why": "..."}, ...]. False when it is there but is not that.
 bool ReadApart(const JsonValue& linked, const fs::path& folder, ComponentManifest& manifest) {
     const JsonValue* value = linked.Find("apart");
@@ -134,6 +155,10 @@ void LoadManifest(ComponentModel& component, const fs::path& folder, Report& rep
                  ReadStringArray(*json, "managers", manifest.managers, false) && ReadExports(*json, manifest.exports);
     if (json->Find("forwards") != nullptr && !ReadStringMember(*json, "forwards", manifest.forwards)) {
         report.Add(2, manifestPath, 0, "'forwards' must be the name of the DLL whose exports it passes on");
+        return;
+    }
+    if (!ReadParts(*json, manifest.parts)) {
+        report.Add(2, manifestPath, 0, "'parts' must be an array of {name, base} or {name, of}: the binaries inside this program");
         return;
     }
     if (!valid) {

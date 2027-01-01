@@ -53,4 +53,5 @@ if(CB_MIGRATED AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Components.cmake")
   add_subdirectory(shells/Judge)
   add_subdirectory(shells/Worker)
   add_subdirectory(shells/CodeBreaker)   # the program: over all of the above
+  add_subdirectory(shells/CodeBreaker.One)   # and the same with all of it in one file
 endif()

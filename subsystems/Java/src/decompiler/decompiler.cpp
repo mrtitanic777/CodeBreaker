@@ -4,12 +4,19 @@
 #include "java/decompiler/decompiler.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
+#include <condition_variable>
 #include <exception>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <stdexcept>
+#include <thread>
+#include <utility>
 
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 #include "core/sys.hpp"
 #include "formats/zip.hpp"
 #include "java/decompiler/classes.hpp"
@@ -230,6 +237,168 @@ void MemoryResultSaver::close_archive(const std::string& path, const std::string
 
 namespace {
 
+// The original's recursions (statements in statements, expressions in expressions) run as deep as the code is nested, on Java frames that are smaller
+// than ours: a big client jar overflows a program's usual 1 MB. The run gets a stack of its own, reserved (not committed) as it needs it.
+constexpr std::size_t kRunStack = std::size_t{512} << 20;
+
+// The files of a request read: the libraries first, then the sources (ConsoleDecompiler's order, and the original tool's): a class a library also has is
+// the source's.
+void add_spaces(Fernflower& fernflower, const DecompileRequest& request, const std::function<void(const std::string&)>& missing) {
+    for (const std::filesystem::path& library : request.libraries) {
+        if (std::filesystem::exists(library)) fernflower.add_space(library, false);
+        else missing("warn: missing '" + library.string() + "', ignored");
+    }
+    for (const std::filesystem::path& source : request.sources) {
+        if (std::filesystem::exists(source)) fernflower.add_space(source, true);
+        else missing("warn: missing '" + source.string() + "', ignored");
+    }
+}
+
+// Classes written on several threads at once. A class is written from its own files and what the others look like from outside, so each helper reads the
+// request for itself (the class tree changes while a class is written, and is no thing to share) and takes the next class nobody has; the run's own
+// thread takes them too, and saves all in their order. What is told of a class -- the log's lines, on_class_written -- is told in that order as well, one at a
+// time, on whichever thread wrote it.
+class Crew {
+public:
+    Crew(const DecompileRequest& request, std::size_t classes, std::size_t helpers) : request_(request), made_(classes) {
+        for (std::size_t i = 0; i < helpers; ++i) threads_.emplace_back([this] { sys::run_with_stack(kRunStack, [this] { help(); }); });
+    }
+    ~Crew() {
+        {
+            std::lock_guard lock(mutex_);
+            over_ = true;
+        }
+        changed_.notify_all();
+        for (std::thread& t : threads_) t.join();
+    }
+    Crew(const Crew&) = delete;
+    Crew& operator=(const Crew&) = delete;
+
+    // The content of class `number`, asked for in order: written here when no helper has it; `lines` gets a helper's log.
+    std::optional<std::string> content(std::size_t number, const std::function<std::optional<std::string>()>& write, std::vector<std::string>& lines) {
+        pass(number);   // (those between are of classes with no file of their own)
+        if (take(number)) {
+            std::optional<std::string> text = write();
+            finish(number, std::nullopt, {}, nullptr);
+            return text;
+        }
+        std::unique_lock lock(mutex_);
+        changed_.wait(lock, [&] { return made_[number].state == State::made; });
+        Made made = std::move(made_[number]);
+        made_[number] = Made{State::made};
+        lock.unlock();
+        if (made.error) std::rethrow_exception(made.error);
+        lines = std::move(made.log);
+        return std::move(made.content);
+    }
+
+    // on_class_written of class `number`, once every class before it has been told of.
+    void written(std::size_t number, ClassNode* root) {
+        if (!request_.on_class_written) return;
+        {
+            std::unique_lock lock(mutex_);
+            changed_.wait(lock, [&] { return over_ || turn_ == number; });
+            if (over_) return;
+        }
+        request_.on_class_written(root);
+    }
+
+private:
+    enum class State : std::uint8_t { free, taken, made };
+    struct Made {
+        State state = State::free;
+        std::optional<std::string> content;
+        std::vector<std::string> log;
+        std::exception_ptr error;
+    };
+
+    bool take(std::size_t number) {
+        std::lock_guard lock(mutex_);
+        if (over_ || made_[number].state != State::free) return false;
+        made_[number].state = State::taken;
+        return true;
+    }
+    void finish(std::size_t number, std::optional<std::string> content, std::vector<std::string> log, std::exception_ptr error) {
+        {
+            std::lock_guard lock(mutex_);
+            made_[number] = Made{State::made, std::move(content), std::move(log), std::move(error)};
+            while (turn_ < made_.size() && made_[turn_].state == State::made) ++turn_;
+        }
+        changed_.notify_all();
+    }
+    // The classes before `number` that nobody has taken are not asked for.
+    void pass(std::size_t number) {
+        for (std::size_t i = passed_; i < number; ++i)
+            if (take(i)) finish(i, std::nullopt, {}, nullptr);
+        passed_ = number;
+    }
+
+    void help() {
+        try {
+            std::vector<std::string> lines;
+            PrintStreamLogger logger([&lines](const std::string& line) { lines.push_back(line); });
+            DecompileResult nothing;
+            MemoryResultSaver saver(nothing);
+            Fernflower fernflower(saver, request_.options, logger);
+            add_spaces(fernflower, request_, [](const std::string&) {});
+            fernflower.read_context();
+            const std::vector<const StructClass*> classes = fernflower.own_classes();
+            if (classes.size() != made_.size()) return;   // (the files have changed since: the run's own thread writes what is left)
+            for (;;) {
+                const std::size_t number = next_.fetch_add(1);
+                if (number >= classes.size()) return;
+                if (!take(number)) {
+                    std::lock_guard lock(mutex_);
+                    if (over_) return;
+                    continue;
+                }
+                lines.clear();
+                std::optional<std::string> content;
+                std::exception_ptr error;
+                try {
+                    DecompilerContext::current().class_written = [this, number](ClassNode* root) { written(number, root); };
+                    if (fernflower.get_class_entry_name(classes[number], ".class")) content = fernflower.get_class_content(classes[number]);
+                } catch (...) {
+                    error = std::current_exception();
+                }
+                finish(number, std::move(content), std::exchange(lines, {}), std::move(error));
+            }
+        } catch (...) {   // (a helper that could not start is one fewer)
+        }
+    }
+
+    const DecompileRequest& request_;
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::vector<Made> made_;
+    std::size_t turn_ = 0;     // the first class not made yet
+    std::size_t passed_ = 0;   // the run's own thread's
+    std::atomic<std::size_t> next_ = 0;
+    bool over_ = false;
+    std::vector<std::thread> threads_;
+};
+
+// How many helpers a request is worth: a few classes are written sooner than its files are read again, and each helper has all of them in memory.
+std::size_t helpers_for(const DecompileRequest& request, std::size_t classes) {
+    if (sizeof(void*) == 4 || classes < 16 || DecompilerContext::option(pref::BYTECODE_SOURCE_MAPPING)) return 0;   // (32 bits: no room for the stacks)
+    std::uintmax_t bytes = 0;
+    for (const auto* list : {&request.libraries, &request.sources}) {
+        for (const std::filesystem::path& p : *list) {
+            std::error_code ec;
+            if (std::filesystem::is_directory(p, ec)) {
+                for (const auto& e : std::filesystem::recursive_directory_iterator(p, ec))
+                    if (e.is_regular_file(ec)) bytes += e.file_size(ec);
+            } else if (const std::uintmax_t size = std::filesystem::file_size(p, ec); !ec) {
+                bytes += size;
+            }
+        }
+    }
+    constexpr std::uintmax_t kRoom = std::uintmax_t{1} << 30, kReadIs = 20;   // (a jar read is about twenty times its size)
+    const std::uintmax_t fit = kRoom / std::max<std::uintmax_t>(1, bytes * kReadIs);
+    const std::size_t most = static_cast<std::size_t>(std::min<std::uintmax_t>(fit, 4));   // (Minecraft, 823 files: 19 s alone, 6 s with four at 0.9 GB, 5 s with twelve at 1.7 GB)
+    return std::min({most, classes / 8, static_cast<std::size_t>(std::max(0, parallel::workers() - 1))});
+}
+
 DecompileResult decompile_here(const DecompileRequest& request) {
     DecompileResult result;
     PrintStreamLogger logger([&result, &request](const std::string& line) {
@@ -240,15 +409,22 @@ DecompileResult decompile_here(const DecompileRequest& request) {
 
     Fernflower fernflower(saver, request.options, logger);
     DecompilerContext::current().class_written = request.on_class_written;
+    std::unique_ptr<Crew> crew;   // (gone before `fernflower` is)
     try {
-        // the libraries first, then the sources (ConsoleDecompiler's order, and the original tool's): a class a library also has is the source's
-        for (const std::filesystem::path& library : request.libraries) {
-            if (std::filesystem::exists(library)) fernflower.add_space(library, false);
-            else result.log.push_back("warn: missing '" + library.string() + "', ignored");
-        }
-        for (const std::filesystem::path& source : request.sources) {
-            if (std::filesystem::exists(source)) fernflower.add_space(source, true);
-            else result.log.push_back("warn: missing '" + source.string() + "', ignored");
+        add_spaces(fernflower, request, [&result](const std::string& line) { result.log.push_back(line); });
+        const std::size_t classes = fernflower.own_classes().size();
+        if (const std::size_t helpers = helpers_for(request, classes)) {
+            crew = std::make_unique<Crew>(request, classes, helpers);
+            fernflower.content_of = [&](std::size_t number, const StructClass* cl) {
+                DecompilerContext::current().class_written = [&crew, number](ClassNode* root) { crew->written(number, root); };
+                std::vector<std::string> lines;
+                std::optional<std::string> content = crew->content(number, [&] { return fernflower.get_class_content(cl); }, lines);
+                for (const std::string& line : lines) {
+                    result.log.push_back(line);
+                    if (request.on_log) request.on_log(line);
+                }
+                return content;
+            };
         }
         fernflower.decompile_context();
     } catch (...) {
@@ -258,10 +434,6 @@ DecompileResult decompile_here(const DecompileRequest& request) {
     fernflower.clear_context();
     return result;
 }
-
-// The original's recursions (statements in statements, expressions in expressions) run as deep as the code is nested, on Java frames that are smaller
-// than ours: a big client jar overflows a program's usual 1 MB. The run gets a stack of its own, reserved (not committed) as it needs it.
-constexpr std::size_t kRunStack = std::size_t{512} << 20;
 
 }  // namespace
 

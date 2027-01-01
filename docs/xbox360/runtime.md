@@ -50,6 +50,7 @@ The project is written by `subsystems/Recompile/src/x360project.cpp`.
 | `g_titleModule` | The game, which CodeBreaker's runtime is told of by `title_start.cpp`. Extra modules are `g_module_<key>`, listed in `extras` |
 | Register settings | The game's `PPC_CONFIG_*` lines change only its own code: `PPCContext` has every register, so its layout is the same for every game |
 | Indirect calls | `ppc_lookup.h`, force-included, defines `PPC_LOOKUP_FUNC`: one call table for all modules |
+| Waiting loops | The console's `db16cyc` in a loop that polls is `PPC_SPIN_HINT`, also in `ppc_lookup.h`: after 30 microseconds the thread sleeps until the GPU gets further, 1 ms at most |
 | Imports | `__imp__<Name>` with the signature `void(PPCContext& ctx, uint8_t* base)`; arguments in `r3`..`r10` and `f1`.., result in `r3`, as on PowerPC |
 | Names | From the ordinal table (859 `xboxkrnl.exe`, 1,393 `xam.xex`); an unnamed ordinal is `__imp__<lib>_Ordinal_<n>` |
 | Unimplemented imports | Must still link: stubs that report the call (`tools/gen_import_stubs.cmake`) |

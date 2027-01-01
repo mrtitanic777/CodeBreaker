@@ -50,6 +50,10 @@ CB_API CbStatus CB_CALL CbPlatform_ReadFile(CbPlatformFileHandle file, uint64_t 
                                             size_t* bytesRead);
 CB_API CbStatus CB_CALL CbPlatform_CloseFile(CbPlatformFileHandle file);
 
+/* The file names of the parts that are linked into the running program instead of lying beside it ("Core.dll"), by number; null after the last,
+   and for a program without any. CbPlatform_LoadModule gives the program itself for one of them when there is no such file. */
+CB_API const char* CB_CALL CbPlatform_GetProgramPart(uint32_t index);
+
 /* Loads a DLL (or shared object) by UTF-8 path, and finds an exported function in it. */
 CB_API CbStatus CB_CALL CbPlatform_LoadModule(const char* path, CbPlatformModuleHandle* module);
 CB_API CbStatus CB_CALL CbPlatform_GetModuleSymbol(CbPlatformModuleHandle module, const char* name, void** address);

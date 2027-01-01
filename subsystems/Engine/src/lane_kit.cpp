@@ -14,6 +14,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
+#include "core/parts.hpp"
 #include "core/text.hpp"
 #include "decompile/decompiler.hpp"
 #include "engine/lane_kit_internal.hpp"
@@ -115,8 +116,7 @@ emulate::pcode::LifterSet* LaneKit::Impl::lifters() {
         lifters_ = std::make_unique<emulate::pcode::LifterSet>(emulate::pcode::PcodeConfig::from_environment(
             decompile::decompiler::engine_bin(config), decompile::decompiler::languages(config)));
     }
-    std::error_code ec;
-    if (stdfs::exists(lifters_->config().exe, ec)) return lifters_.get();
+    if (parts::is_there(lifters_->config().exe)) return lifters_.get();
     // (Said once: a program folder copied without it judged functions for days with no inputs found path by path, and nothing told.)
     if (!std::exchange(missing_lifter_said_, true))
         log::warn(std::format("{} is not there: functions are judged without inputs found path by path, a weaker check", fs::to_text(lifters_->config().exe)));

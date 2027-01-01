@@ -29,6 +29,8 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
+#include "core/parts.hpp"
+#include "core/sys.hpp"
 #include "decompile/capstone_provider.hpp"
 
 extern "C" int cb_host_main_hook(int argc, char** argv);
@@ -41,10 +43,14 @@ void results_off_a_locked_disk() {
     const cb::config::Config& config = cb::config::current();
     if (config.work_folder() || (config.path("state") && config.path("converted"))) return;
     std::error_code ec;
-    const std::filesystem::path trial = (std::filesystem::is_directory(config.checkout_root() / "work", ec) ? config.checkout_root() / "work" : config.checkout_root()) /
-                                        ("trial-" + cb::fs::unique_suffix());   // (tried: a locked disk does not say so in its attributes)
+    std::filesystem::path place = config.checkout_root() / "work";
+    while (!std::filesystem::is_directory(place, ec) && place.has_relative_path()) place = place.parent_path();
+    const std::filesystem::path trial = place / ("trial-" + cb::fs::unique_suffix());   // (tried: a locked disk does not say so in its attributes)
     if (std::ofstream(trial, std::ios::binary).is_open()) {
         std::filesystem::remove(trial, ec);
+        // (the one program's home is a folder nobody looks into: what it converts goes where the user finds it)
+        if (cb::parts::home().folder.empty() || cb::parts::home().travels || config.path("converted")) return;
+        if (const auto user = cb::env::path(cb::sys::kWindows ? "USERPROFILE" : "HOME")) cb::fs::set_env("CB_CONVERTED", cb::fs::to_text(*user / "CodeBreaker" / "converted"));
         return;
     }
     const auto user = cb::env::path("USERPROFILE");

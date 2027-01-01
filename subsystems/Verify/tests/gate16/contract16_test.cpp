@@ -145,12 +145,12 @@ CB_TEST("verify.gate16.contract16.a_count_read_from_an_operand", [] {
 });
 
 CB_TEST("verify.gate16.contract16.place_and_address", [] {
-    CB_CHECK_EQ(address_of(1, 0x1234), 0x10001234u);
-    CB_CHECK_EQ(address_of(2, 0), 0x10080000u);
+    CB_CHECK_EQ(address_of(1, 0x1234), (kFirstSelector << 16) + 0x1234u);
+    CB_CHECK_EQ(address_of(2, 0), (kFirstSelector + 8) << 16);
     const Place p = place_of(address_of(24, 0x09B8));
     CB_CHECK_EQ(p.segment, 24);
     CB_CHECK_EQ(p.offset, 0x09B8u);
-    CB_CHECK_EQ(place_of(0xE0000010).segment, (0xE000 - 0x1000) / 8 + 1);   // an import's stand-in is in no segment
+    CB_CHECK_EQ(place_of(0xE0000010).segment, (0xE000 - static_cast<std::int64_t>(kFirstSelector)) / 8 + 1);   // an import's stand-in is in no segment
     CB_CHECK(place_of(0x00010000).segment <= 0);                              // below the first selector: no segment
 });
 
@@ -190,7 +190,7 @@ Described described(Bytes image, std::string extra_description = {}) {
     d.images[1] = std::move(image);
     d.names[address_of(1, 0)] = "caller";
     d.names[address_of(1, 0x40)] = "callee";
-    d.description = "F\t10000000\tcaller\nF\t10000040\tcallee\n" + extra_description;
+    d.description = "F\t68030000\tcaller\nF\t68030040\tcallee\n" + extra_description;
     // the nearest return of the function at `offset`: this module's functions end in `ret`
     d.returns = [](ByteView code, std::uint32_t offset, bool far) -> std::optional<std::int64_t> {
         if (far || offset >= code.size() || code[offset] != 0xC3)
@@ -416,7 +416,7 @@ CB_TEST("verify.gate16.contract16.arguments_left_far_from_the_end_are_told_by_ho
         Described d;
         d.names[address_of(1, 0)] = "callee";
         d.names[address_of(1, 4)] = "caller";
-        d.description = "F\t10000000\tcallee\nF\t10000004\tcaller\n";
+        d.description = "F\t68030000\tcallee\nF\t68030004\tcaller\n";
         d.images[1] = std::move(image);
         d.returns = [](ByteView, std::uint32_t offset, bool) { return offset == 0 ? std::optional<std::int64_t>(0) : std::nullopt; };
         return d;
@@ -496,7 +496,7 @@ CB_TEST("verify.gate16.contract16.fewer_bytes_pushed_for_a_call_through_a_pointe
 
 CB_TEST("verify.gate16.contract16.fewer_bytes_pushed_for_a_callee_whose_return_is_not_seen", [] {
     // push 1 / [push 2] / call / pop bp / ret, the callee described with nothing known of what it removes (KRNL386's 3:4194, a jump into 32-bit code)
-    const auto unknown = [](Bytes image) { return described(std::move(image), "F\t10000040\tcallee\t-1\t__stdcall16near\n"); };
+    const auto unknown = [](Bytes image) { return described(std::move(image), "F\t68030040\tcallee\t-1\t__stdcall16near\n"); };
     const Bytes two = module_image({0x55, 0x8B, 0xEC, 0x6A, 0x01, 0x6A, 0x02, 0xE8, 0x36, 0x00, 0x5D, 0xC3});
     const Bytes one = module_image({0x55, 0x8B, 0xEC, 0x6A, 0x01, 0xE8, 0x38, 0x00, 0x5D, 0xC3});
     const auto found = mismatches(unknown(two), unknown(one), kMap, kNames);
