@@ -1,6 +1,7 @@
 // Tests of our own assembler (build/masm, through build/tools.hpp), called as our module builds call it and as ML is called. The bytes were compared with
 // those of Microsoft's MASM 6.13.
 #include <atomic>
+#include <format>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -621,6 +622,61 @@ CB_TEST("build_tools.the_assembler_ends_a_frame_as_ml_does", [] {
         const Bytes bytes = fs::read_file(folder.at / "t.obj");
         CB_CHECK_EQ(code_of(std::string(bytes.begin(), bytes.end())), "558BEC83C4FCC9C3");
     }
+});
+
+// What `source` becomes: the first byte of each segment's record (its alignment, how it is combined, its width) and the code; or the first error.
+std::string made_of(const Folder& folder, const std::string& source) {
+    fs::write_text(folder.at / "t.asm", source + "end\n");
+    const tools::Run run = tools::assemble({"/nologo", "/c", "t.asm"}, folder.at);
+    if (run.exit_code != 0) {
+        const std::size_t at = run.out.find("error A");
+        return at == std::string::npos ? run.out : run.out.substr(at + 6, run.out.find_first_of("\r\n", at) - at - 6);
+    }
+    const Bytes bytes = fs::read_file(folder.at / "t.obj");
+    const std::string object(bytes.begin(), bytes.end());
+    std::string out;
+    for (const Record& r : records_of(object))
+        if ((r.kind & ~1) == 0x98) out += std::format("{:02X} ", static_cast<unsigned char>(r.bytes[0]));
+    return out + code_of(object);
+}
+
+CB_TEST("build_tools.the_assembler_aligns_the_segments_of_a_model_as_ml_does", [] {
+    const Folder folder("alignments");
+    const std::string four = ".code\n.data\n.fardata\n db 1\n.stack 2\n";
+    CB_CHECK_EQ(made_of(folder, ".286\n.model small\n" + four), "48 48 60 74 01");
+    CB_CHECK_EQ(made_of(folder, ".386\n.model small\n" + four), "A9 A9 A1 B5 01");
+    for (const std::string processor : {".486", ".486p", ".586", ".686"}) {
+        CB_CHECK_EQ(made_of(folder, processor + "\n.model small\n" + four), "69 69 61 75 01");
+        CB_CHECK_EQ(made_of(folder, processor + "\n.model flat\n.code\n.stack 2\n"), "69 69 75 ");
+    }
+    // The processor at .MODEL counts.
+    CB_CHECK_EQ(made_of(folder, ".model small\n.486\n" + four), "48 48 60 74 01");
+    CB_CHECK_EQ(made_of(folder, ".386\n.model small\n.486\n" + four), "A9 A9 A1 B5 01");
+    CB_CHECK_EQ(made_of(folder, ".486\n.model small\n.386\n" + four), "69 69 61 75 01");
+    CB_CHECK_EQ(made_of(folder, "option segment:use16\n.486\n.model small\n" + four), "48 48 60 74 01");
+});
+
+CB_TEST("build_tools.the_assembler_makes_a_wide_frame_for_a_processor_named_later", [] {
+    const Folder folder("later");
+    for (const std::string processor : {".8086", ".186", ".286"}) {
+        const std::string head = ".386\n.model small\n" + processor + "\n.code\n";
+        CB_CHECK_EQ(made_of(folder, head + "a proc c x:word\n ret\na endp\n"), "A9 A9 558BECC9C3");
+        CB_CHECK_EQ(made_of(folder, head + "a proc c x:word\n local y[300]:byte\n nop\n ret\na endp\n"), "A9 A9 558BEC81C4D4FEFFFF90C9C3");
+        // What needs the 386 elsewhere is refused.
+        for (const std::string refused : {"a proc uses si\n ret\na endp\n", " push ax\n", " mov ax, 1\n"}) CB_CHECK_EQ(made_of(folder, head + refused), "A2087: instruction form requires 80386/486");
+        CB_CHECK_EQ(made_of(folder, head + " push esi\n").substr(0, 5), "A2085");
+    }
+});
+
+CB_TEST("build_tools.the_assembler_names_the_faults_of_sizes_as_ml_does", [] {
+    const Folder folder("faults_of_sizes");
+    for (const std::string asked : {"size", "sizeof", "length", "lengthof"}) {
+        CB_CHECK_EQ(said_to(folder, " mov ax, " + asked + " 5\n"), "A2009: syntax error in expression");
+        CB_CHECK_EQ(said_to(folder, " mov ax, " + asked + " [bx]\n"), "A2081: missing operand after unary operator");
+    }
+    CB_CHECK_EQ(made_of(folder, ".386\nr1 record f1:33\n"), "A2089: too many bits in RECORD : f1");
+    CB_CHECK_EQ(made_of(folder, ".386\nr1 record f1:20, f2:20\n"), "A2089: too many bits in RECORD : r1");
+    CB_CHECK_EQ(made_of(folder, ".386\nr1 record f1:0\n"), "A2172: too few bits in RECORD : f1");
 });
 
 CB_TEST("build_tools.the_assembler_says_what_a_procedure_may_not", [] {

@@ -734,6 +734,12 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
         const bool is_mismatch = made.refusal.find("mismatch") != std::string::npos;
         throw Fault{is_processor ? 2085 : is_mismatch ? 2022 : 2070, name};
     }
+    if (wide && cpu_ < 3 && !values.empty() && name != "smsw") {
+        // (16 bits in a segment of 32 need a prefix that the older processors do not have)
+        constexpr std::string_view kBeforeWidth = "\x26\x2E\x36\x3E\x64\x65\x67\xF0\xF2\xF3";
+        const auto first = std::ranges::find_if(made.bytes, [&](std::uint8_t b) { return kBeforeWidth.find(static_cast<char>(b)) == std::string_view::npos; });
+        if (first != made.bytes.end() && *first == 0x66) throw Fault{2087, ""};
+    }
     // Of two registers either can be written first; the two assemblers choose the other way here.
     if (values.size() == 2 && values[0].kind == Kind::Register && values[1].kind == Kind::Register &&
         (settings_.is_for_builds ? name == "sbb" : name == "cmp" && size_of_register(values[0].reg) == 1)) {

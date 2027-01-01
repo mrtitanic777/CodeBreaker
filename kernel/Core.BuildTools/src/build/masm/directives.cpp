@@ -415,7 +415,9 @@ void Assembler::simple_segment(std::string_view directive, Cursor& c) {
     const bool is_far_code = model_ == Model::Medium || model_ == Model::Large || model_ == Model::Huge;
     std::string name;
     if (c.peek().kind == Word::Kind::Name && directive != ".stack" && directive != ".data" && directive != ".data?" && directive != ".const") name = c.take().text;
-    const unsigned alignment = is_wide_model ? 2 : 1;
+    // (16 bytes for a processor that reads so many at once; named behind .MODEL it changes nothing)
+    const unsigned alignment = !is_wide_model ? 1 : model_cpu_ >= 4 ? 4 : 2;
+    const unsigned far_alignment = is_wide_model ? alignment : 4;
     const auto go_to = [&](const std::string& called, std::string_view class_name, Segment::Combine combine, unsigned to, bool is_in_group) {
         Segment& s = segment_named(called);
         if (s.number == 0) {
@@ -445,7 +447,7 @@ void Assembler::simple_segment(std::string_view directive, Cursor& c) {
     }
     if (directive == ".stack") {
         const std::int64_t size = c.is_end() ? 1024 : number(c);
-        Segment* const s = go_to("STACK", "STACK", Combine::Stack, model_ == Model::Flat ? 2 : 4, !is_stack_far_);
+        Segment* const s = go_to("STACK", "STACK", Combine::Stack, far_alignment, !is_stack_far_);
         open_segment(*s);
         s->at = s->size;
         if (s->size == 0 && !settings_.is_coff) put_nothing(static_cast<std::uint32_t>(size));      // (with /coff the linker is told how large it is)
@@ -457,8 +459,8 @@ void Assembler::simple_segment(std::string_view directive, Cursor& c) {
     else if (directive == ".const") {
         open_segment(*go_to("CONST", "CONST", Combine::Public, alignment, true));
         segment_->is_read_only = true;
-    } else if (directive == ".fardata") open_segment(*go_to(name.empty() ? "FAR_DATA" : name, "FAR_DATA", Combine::Private, 4, false));
-    else open_segment(*go_to(name.empty() ? "FAR_BSS" : name, "FAR_BSS", Combine::Private, 4, false));
+    } else if (directive == ".fardata") open_segment(*go_to(name.empty() ? "FAR_DATA" : name, "FAR_DATA", Combine::Private, far_alignment, false));
+    else open_segment(*go_to(name.empty() ? "FAR_BSS" : name, "FAR_BSS", Combine::Private, far_alignment, false));
 }
 
 void Assembler::model(Cursor& c) {
@@ -469,7 +471,8 @@ void Assembler::model(Cursor& c) {
     if (known == std::ranges::end(kModels)) throw Fault{2008, name};
     if (known->second == Model::Flat && cpu_ < 3) throw Fault{2085, ""};
     model_ = known->second;
-    is_wide_model_ = cpu_ >= 3;
+    is_wide_model_ = cpu_ >= 3 && usual_width_.value_or(true);
+    model_cpu_ = cpu_;
     while (c.take_mark(",")) {
         Convention language = Convention::None;
         if (takes_language(c, language)) language_ = language;

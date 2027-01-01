@@ -562,10 +562,12 @@ void Assembler::record_statement(const std::string& name, std::string_view list)
         const std::size_t equals = one.find('=', colon);
         f.width = static_cast<unsigned>(number_in(trimmed(one.substr(colon + 1, equals == std::string_view::npos ? equals : equals - colon - 1))));
         if (equals != std::string_view::npos) f.start = std::string(trimmed(one.substr(equals + 1)));
+        if (f.width == 0) throw Fault{2172, f.name};
+        if (f.width > 32) throw Fault{2089, f.name};
         width += f.width;
         type->fields.push_back(std::move(f));
     }
-    if (width == 0 || width > 32) throw Fault{2087, name};
+    if (width == 0 || width > 32) throw Fault{2089, name};
     type->size = width <= 8 ? 1 : width <= 16 ? 2 : 4;
     unsigned shift = width;
     for (Field& f : type->fields) {

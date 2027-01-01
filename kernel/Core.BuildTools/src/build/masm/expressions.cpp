@@ -630,7 +630,7 @@ Value Assembler::operator_value(const std::string& name, Cursor& c) {
             if (name != "sizeof") throw Fault{2098, ""};
             return number_value(size_of_register(v.reg));
         }
-        if (v.type == nullptr) throw Fault{2143, ""};
+        if (v.type == nullptr) throw Fault{v.has_registers() ? 2081 : 2009, ""};
         const Symbol* const s = v.symbol;
         const bool is_whole = s != nullptr && s->type == v.type && !v.has_own_type;
         // (the old two know of the first repetition only)

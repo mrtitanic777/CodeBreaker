@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "build/masm/assembler.hpp"
+#include "build/masm/instructions.hpp"
 #include "build/masm/registers.hpp"
 
 namespace cb::build::own_masm {
@@ -223,6 +224,23 @@ void Assembler::code_begins() {
     if (!procedure_->is_begun) begin_procedure();
 }
 
+// A line that makes the frame or takes it down. One of 32 bits stands also where an older processor was named behind .MODEL.
+void Assembler::write_of_frame(const std::string& line) {
+    if (!is_wide() || cpu_ >= 3) return write(line);
+    const struct Raised {
+        explicit Raised(Assembler& in) : of(in), cpu(std::exchange(in.cpu_, 3)) { of.encoder_->set_processor(3, true); }
+        ~Raised() {
+            of.cpu_ = cpu;
+            of.encoder_->set_processor(cpu, of.is_privileged_ || cpu == 0);
+        }
+        Raised(const Raised&) = delete;
+        Raised& operator=(const Raised&) = delete;
+        Assembler& of;
+        int cpu;
+    } raised(*this);
+    write(line);
+}
+
 // What stands before the procedure's first instruction.
 void Assembler::begin_procedure() {
     Procedure& p = *procedure_;
@@ -236,10 +254,10 @@ void Assembler::begin_procedure() {
     is_before_first_ = true;
     p.has_frame = !p.parameters.empty() || p.local_bytes != 0 || (p.wants_frame && !settings_.is_for_builds);
     if (p.has_frame) {
-        write(std::format("push {}", bp));
-        write(std::format("mov {}, {}", bp, sp));
+        write_of_frame(std::format("push {}", bp));
+        write_of_frame(std::format("mov {}, {}", bp, sp));
         // (ADD of a negative number: MASM 6.1's way)
-        if (p.local_bytes != 0) write(std::format("add {}, -{}", sp, (p.local_bytes + word - 1) / word * word));
+        if (p.local_bytes != 0) write_of_frame(std::format("add {}, -{}", sp, (p.local_bytes + word - 1) / word * word));
     }
     if (p.loads_ds) {
         write("push ds");
@@ -278,10 +296,10 @@ bool Assembler::return_statement(const std::string& small, Cursor& c) {
         if (p.loads_ds) write("pop ds");
         if (p.has_frame) {
             if (wide || cpu_ == 2 || cpu_ >= 5) {       // (ML does not use it on the 186, 386 and 486)
-                write("leave");
+                write_of_frame("leave");
             } else {
-                if (p.local_bytes != 0) write(wide ? "mov esp, ebp" : "mov sp, bp");
-                write(wide ? "pop ebp" : "pop bp");
+                if (p.local_bytes != 0) write("mov sp, bp");
+                write("pop bp");
             }
         }
         if (taken < 0 && is_cleaned_by_callee(p.convention) && p.parameter_bytes != 0) taken = p.parameter_bytes;

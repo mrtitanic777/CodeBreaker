@@ -660,7 +660,7 @@
       "exports": [],
       "linked": true,
       "files": 451,
-      "lines": 105439,
+      "lines": 105529,
       "publicHeaderLines": 274,
       "largestFile": "src/build/codegen16/lower.cpp",
       "largestFileLines": 3192
@@ -2478,7 +2478,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1545924,
+    "lines": 1546014,
     "exports": 117
   }
 }

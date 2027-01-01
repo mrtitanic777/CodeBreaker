@@ -277,6 +277,7 @@ private:
     bool block_statement(const std::string& small, std::string_view rest);
     void jump_if(std::string_view condition, bool when, const std::string& target);
     void write(const std::string& line);
+    void write_of_frame(const std::string& line);
     std::string new_label() { return "@@C" + std::to_string(++labels_); }
 
     // ---- Instructions (instructions.cpp)
@@ -355,6 +356,7 @@ private:
     enum class Model : std::uint8_t { None, Tiny, Small, Compact, Medium, Large, Huge, Flat } model_ = Model::None;
     Convention language_ = Convention::None;
     bool is_stack_far_ = false, is_wide_model_ = false;
+    int model_cpu_ = 0;                                 // the processor that .MODEL was read for
     int segment_count_ = 0, group_count_ = 0;
     std::vector<std::string> libraries_;                // INCLUDELIB
     std::optional<Procedure> procedure_;                // the innermost
