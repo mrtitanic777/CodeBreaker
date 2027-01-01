@@ -105,6 +105,10 @@ struct ImportedModule {
 Bytes import_object(const std::vector<ImportedModule>& modules, const std::set<std::string>& called);
 // Several objects as one: every section, symbol and relocation of each, in their order.
 Bytes join_objects(const std::vector<Bytes>& objects);
+// A COFF object with the symbol `from` under the name `to`, which is as long.
+Bytes with_symbol_renamed(Bytes object, std::string_view from, std::string_view to);
+// The symbols a linker says the module has and the compiler's library has too (LNK2005 of something in LIBC.LIB).
+std::set<std::string> also_in_library(std::string_view said);
 
 // Resources as a 32-bit .RES file, each as its own bytes.
 Bytes resource_file(const std::vector<formats::resources::Resource>& all);
