@@ -425,7 +425,7 @@ bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, 
 }
 
 std::optional<compare::Fingerprint> Win32Lane::ended_past_the_limit(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, const compare::Fingerprint& b,
-                                                                     std::uint32_t no_result, const RunOriginal& rebuilt) {
+                                                                     std::uint32_t no_result, const RunOriginal& rebuilt, std::string* further) {
     using compare::Difference;
     if (a.err || b.err || a.exit != compare::kExitTruncated || b.truncated || b.exit == compare::kExitTruncated || b.exit == compare::kExitWildCall) return std::nullopt;
     if (const Difference start = compare::first_difference(a, b); start != Difference::None && start != Difference::Exit) return std::nullopt;   // (other calls: that is said already)
@@ -440,7 +440,10 @@ std::optional<compare::Fingerprint> Win32Lane::ended_past_the_limit(const RunOri
     compare::Fingerprint out = b;
     if (!ends && d == Difference::Exit && b.steps > emulate::emulator::kMaxInsns) out.err = kNoEnd;
     else if (follows_leftovers(original, roomy, on, b, d, rebuilt)) out.err = kLeftOut;
-    else out.steps = a.steps;   // (its end is not the original's, however many steps it took to it)
+    else {
+        out.steps = a.steps;   // (its end is not the original's, however many steps it took to it)
+        if (further != nullptr) *further = ends ? compare::difference_detail(on, b, nullptr, no_result) : std::format("the original does not end in {} steps", on.steps.value_or(0));
+    }
     return out;
 }
 

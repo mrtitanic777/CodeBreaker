@@ -1253,10 +1253,7 @@ CB_TEST("verify.win32.a_record_handed_on_is_compared_by_what_the_function_wrote"
     if (at == 0 || callee == 0 || slot == 0) return;
     int made = 0;
     // int record[2]; record[0] = argument; `second`; callee(record); `after`; return 0;
-    const auto with = [&](const cb::Bytes& second, bool import, const cb::Bytes& after = {}) {
-        cb::Bytes body = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x8B, 0x45, 0x08, 0x89, 0x45, 0xF8};   // push ebp; mov ebp, esp; sub esp, 16; mov eax, [ebp+8]; mov [ebp-8], eax
-        body.insert(body.end(), second.begin(), second.end());
-        body.insert(body.end(), {0x8D, 0x45, 0xF8, 0x50});                                           // lea eax, [ebp-8]; push eax
+    const auto built = [&](cb::Bytes body, bool import, const cb::Bytes& after, const cb::Bytes& leave) {
         const auto number = [&](std::uint32_t v) { for (int k = 0; k < 4; ++k) body.push_back(static_cast<std::uint8_t>(v >> (8 * k))); };
         if (import) {
             body.insert(body.end(), {0xFF, 0x15});
@@ -1266,7 +1263,7 @@ CB_TEST("verify.win32.a_record_handed_on_is_compared_by_what_the_function_wrote"
             number(callee - (at + static_cast<std::uint32_t>(body.size()) + 4));
         }
         body.insert(body.end(), after.begin(), after.end());
-        body.insert(body.end(), {0x33, 0xC0, 0xC9, 0xC3});                                           // xor eax, eax; leave; ret
+        body.insert(body.end(), leave.begin(), leave.end());
         cb::Bytes bytes(image.data().begin(), image.data().end());
         const auto put = [&](std::uint32_t where, const cb::Bytes& code) {
             const auto rva = static_cast<std::uint32_t>(where - image.header().image_base);
@@ -1278,6 +1275,18 @@ CB_TEST("verify.win32.a_record_handed_on_is_compared_by_what_the_function_wrote"
         const std::filesystem::path out = dir.path() / std::format("record{}.dll", made++);
         cb::fs::write_file(out, bytes);
         return out;
+    };
+    const auto with = [&](const cb::Bytes& second, bool import, const cb::Bytes& after = {}) {
+        cb::Bytes body = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x8B, 0x45, 0x08, 0x89, 0x45, 0xF8};   // push ebp; mov ebp, esp; sub esp, 16; mov eax, [ebp+8]; mov [ebp-8], eax
+        body.insert(body.end(), second.begin(), second.end());
+        body.insert(body.end(), {0x8D, 0x45, 0xF8, 0x50});                                           // lea eax, [ebp-8]; push eax
+        return built(std::move(body), import, after, {0x33, 0xC0, 0xC9, 0xC3});                      // xor eax, eax; leave; ret
+    };
+    // the same without a frame pointer
+    const auto without = [&](std::uint8_t second, bool import) {
+        return built({0x83, 0xEC, 0x14, 0x8B, 0x44, 0x24, 0x18, 0x89, 0x44, 0x24, 0x08,              // sub esp, 20; mov eax, [esp+24]; mov [esp+8], eax
+                      0xC7, 0x44, 0x24, 0x0C, second, 0, 0, 0, 0x8D, 0x44, 0x24, 0x08, 0x50},        // mov dword [esp+12], second; lea eax, [esp+8]; push eax
+                     import, {}, {0x33, 0xC0, 0x83, 0xC4, 0x14, 0xC3});                              // xor eax, eax; add esp, 20; ret
     };
     Win32Lane::Services services{.lifters = &lifters};
     services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
@@ -1311,6 +1320,9 @@ CB_TEST("verify.win32.a_record_handed_on_is_compared_by_what_the_function_wrote"
         // a number put together in place
         const auto flags = [](std::uint8_t value) { return cb::Bytes{0xC7, 0x45, 0xFC, 0, 0, 0, 0, 0x83, 0x4D, 0xFC, value}; };   // mov dword [ebp-4], 0; or dword [ebp-4], value
         CB_CHECK(judged(with(flags(1), import), with(flags(2), import)).verdict == cb::store::Verdict::Divergent);
+        // what lies behind the record is a register of the caller's, which the original keeps there and the rebuild does not
+        CB_CHECK(judged(seven, without(7, import)).verdict == cb::store::Verdict::Equivalent);
+        CB_CHECK(judged(seven, without(8, import)).verdict == cb::store::Verdict::Divergent);
         // an address of the frame is one, wherever it is
         CB_CHECK(judged(with({0x89, 0x6D, 0xFC}, import), with({0x89, 0x65, 0xFC}, import)).verdict == cb::store::Verdict::Equivalent);   // mov [ebp-4], ebp; mov [ebp-4], esp
         // what nothing gave the original

@@ -221,9 +221,9 @@ public:
     // that case, kRoom: where it then comes to the same end, `b` is as `a`; where it comes to another or to none, `b` is one that ended early, or no
     // observation (kLeftOut) when the original does otherwise with something else left on the stack. None either (kNoEnd) where the original did not end and
     // the rebuild ran past the usual limit and made all the calls the original had made by then: it may be the quicker of two long loops. Nothing where this says nothing about `b`.
-    // `no_result`: bits of the return value the C does not give.
+    // `no_result`: bits of the return value the C does not give. `further`: what was different then, in words.
     static std::optional<compare::Fingerprint> ended_past_the_limit(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, const compare::Fingerprint& b,
-                                                                    std::uint32_t no_result = 0, const RunOriginal& rebuilt = {});
+                                                                    std::uint32_t no_result = 0, const RunOriginal& rebuilt = {}, std::string* further = nullptr);
     // The rebuild's run `b` with the original's own arguments in the calls where the original (whose run on `v` was `a`) hands on a local of its own that it
     // has not written since it was entered: what an earlier call left there is laid out by each compiler in its own way. Nothing when the calls differ in
     // anything else -- also in an argument the original did write, or worked out from such a local.

@@ -383,6 +383,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         constexpr std::size_t kLogged = 48;
         std::vector<win32::Logged> alike;                  // the inputs on which both do the same, one for each way through the original
         std::set<std::vector<std::int64_t>> ways;
+        std::string further;        // where the larger limit told the two apart: how
         const bool gives_none = item.result == Result::Nothing || item.result == Result::Lost;
         const RunOriginal rebuilt = [&](const Vector& v) {
             // A rebuild may spend many more instructions than the original on the same work -- a C loop where the original filled memory with one
@@ -406,7 +407,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                 roomy.room = kRoom;
                 return win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
             };
-            if (std::optional<compare::Fingerprint> own = ended_past_the_limit(original, v, a, b, gives_none ? 0xFFFFFFFFu : 0u, again)) b = std::move(*own);
+            if (std::optional<compare::Fingerprint> own = ended_past_the_limit(original, v, a, b, gives_none ? 0xFFFFFFFFu : 0u, again, further.empty() ? &further : nullptr)) b = std::move(*own);
             if (std::optional<compare::Fingerprint> own = without_leftover_arguments(original, v, a, b)) b = std::move(*own);
             // (a call that fills nothing leaves the original with a buffer of its own that nobody wrote, and a count that a call was made to give back can lead
             // it past the end of one: what it finds there each compiler lays out its own way. Of a result alone that is said only in the second case: the
@@ -475,7 +476,8 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             const std::vector<std::string> paths = lane_common::path_limits(found.get());
             limits.insert(limits.end(), paths.begin(), paths.end());
         }
-        return {outcome.verdict, outcome.reason, limits, outcome.detail, !context.strayed(item.va)};
+        const bool by_further = outcome.verdict == store::Verdict::Divergent && !further.empty() && outcome.detail.starts_with(std::format("exit {} ", compare::kExitTruncated));
+        return {outcome.verdict, outcome.reason, limits, by_further ? std::format("{}; with more steps: {}", outcome.detail, further) : outcome.detail, !context.strayed(item.va)};
     });
     return made;
 }

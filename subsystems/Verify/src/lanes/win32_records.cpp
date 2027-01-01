@@ -9,7 +9,8 @@
 //   - the address handed on is one the function takes (lea reg, [ebp-8]), and it takes no other between that and the byte;
 //   - the function does not read the byte by its place in the frame, as it would a variable of its own -- or it is the record's whoever reads it: of a store
 //     that begins at the address itself, or filled by one instruction together with the bytes before it, from the address on (rep movs, a loop);
-//   - the function itself stored it last. What a function it called or a stand-in put there is not its work.
+//   - the function itself stored it last, and not by a push: that keeps a register of the caller's, or hands an argument on. What a function it called or a
+//     stand-in put there is not its work.
 // Where EBP holds the frame, its code alone says which addresses are taken and which places read. Where ESP does, the runs say it, gathered over all inputs; as
 // long as one such instruction never ran, only the bytes that are the record's whoever reads them are compared.
 
@@ -85,6 +86,7 @@ struct Code {
     bool calls_itself = false;
     std::map<std::uint64_t, Place> takes, reads;
     std::map<std::uint64_t, std::uint32_t> calls;
+    std::set<std::uint64_t> pushes;
 };
 
 std::optional<Code> code_of(const platforms::Decoder& decoder, const emulate::emulator::LoadedModule& module, std::uint32_t at) {
@@ -98,6 +100,7 @@ std::optional<Code> code_of(const platforms::Decoder& decoder, const emulate::em
     for (std::size_t from = 0; from < code.size();) {
         for (const platforms::Insn& i : decoder.disasm(code.subspan(from), at + from)) {
             from = static_cast<std::size_t>(i.address - at) + i.size;
+            if (i.mnemonic.starts_with("push")) out.pushes.insert(i.address);
             if (i.mnemonic == "call" && i.op_str.starts_with("0x")) {
                 const auto target = text::parse_int<std::int64_t>(std::string_view(i.op_str).substr(2), 16);
                 if (!target) continue;
@@ -202,7 +205,7 @@ std::optional<Seen> run_of(const Context& context, Side& side, const Vector& v) 
         switch (e.kind) {
         case Log::Kind::Store:
         case Log::Kind::Given: {
-            const bool own = e.kind == Log::Kind::Store && side.code.from <= e.pc && e.pc < side.code.to;
+            const bool own = e.kind == Log::Kind::Store && side.code.from <= e.pc && e.pc < side.code.to && !side.code.pushes.contains(e.pc);
             if (own) ++stores[e.pc];
             for (std::uint32_t k = 0; k < std::min<std::uint32_t>(e.size, 8); ++k) memory[e.address + k] = {{static_cast<std::uint8_t>(e.value >> (8 * k)), own ? Who::Function : Who::Other}, e.pc, e.address};
             for (std::uint32_t k = 8; k < e.size; ++k) memory.erase(e.address + k);   // (more than the log has the value of)
