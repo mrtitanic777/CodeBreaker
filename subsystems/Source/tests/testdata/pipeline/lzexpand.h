@@ -201,8 +201,8 @@ typedef _Packed struct s_0010 { int2 hf; uint1 _pad_2[1]; uint1 f_3; uint1 _pad_
 #define g_0072 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x72))
 #define g_0110 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x110))
 #define g_01e0 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x1e0))
-#define iRam1050035f (*(int2 __far *)((uint1 __far *)___EXPORTEDSTUB + 1))
-#define uRam10500071 (*(uint2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x71))
+#define iRam6853035f (*(int2 __far *)((uint1 __far *)___EXPORTEDSTUB + 1))
+#define uRam68530071 (*(uint2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x71))
 typedef struct s_LZSEEK_iVar4 s_LZSEEK_iVar4;
 _Packed struct s_LZSEEK_iVar4 { uint1 _pad_0[5]; uint2 f_5; int2 f_7; uint1 _pad_9[4]; uint2 f_d; int2 f_f; };
 typedef _Packed struct seg_sub_11_00D8_unaff_DS { uint1 _pad_0[164]; xunknown2 f_a4; xunknown2 f_a6; } seg_sub_11_00D8_unaff_DS;
@@ -289,8 +289,8 @@ int2 __cdecl16far __export sub_10_00A2(uint1 __far * param_1, int2 param_3, int2
 int2 __cdecl16far __export sub_10_0124(int2 param_1, int2 param_2);
 int2 __cdecl16far __export sub_10_01B6();
 int2 __cdecl16far __export sub_10_02A8(int2 param_1, int2 param_2);
-uint2 __cdecl16far __export _dos_getftime(xunknown2 param_1, xunknown2 * param_2, xunknown2 * param_3);
-uint2 __cdecl16far __export _dos_setftime();
+int2 __cdecl16far __export _dos_getftime(xunknown2 param_1, xunknown2 * param_2, xunknown2 * param_3);
+int2 __cdecl16far __export _dos_setftime();
 int2 __fastcall16near sub_11_00AB(int2 a1);
 int2 __cdecl16far __export sub_11_00D8(void);
 int2 __cdecl16far __export sub_11_01B7(xunknown1 param_1);
