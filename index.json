@@ -1083,10 +1083,10 @@
       ],
       "linked": true,
       "files": 67,
-      "lines": 17676,
+      "lines": 17716,
       "publicHeaderLines": 2474,
       "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 986
+      "largestFileLines": 999
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1160,8 +1160,8 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 15277,
-      "publicHeaderLines": 2383,
+      "lines": 15341,
+      "publicHeaderLines": 2384,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1166
     },
@@ -1273,10 +1273,10 @@
       "exports": [],
       "linked": true,
       "files": 126,
-      "lines": 49199,
+      "lines": 49209,
       "publicHeaderLines": 4172,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 5476
+      "largestFileLines": 5486
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -2472,7 +2472,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1680567,
+    "lines": 1680681,
     "exports": 116
   }
 }

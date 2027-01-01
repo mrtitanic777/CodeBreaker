@@ -382,6 +382,7 @@ private:
     void layout_fields();
 
     std::map<Va, std::string> data_names_;
+    const bool of_the_time_ = env::flag("CB_CPP_BEFORE_1998");   // (written for a compiler of before 1998: what the order it works an expression out in allows)
     void finish_roles();
     const Decl& decl_of(const Fn& f) const { return f.secondary ? classes_[f.cls].sec_decls[f.decl] : classes_[f.cls].decls[f.decl]; }
     std::string member_name(const std::pair<std::size_t, std::size_t>& family) const;
@@ -3804,7 +3805,7 @@ Node*& Recoverer::ValueFolder::bare(Node*& at) {
 
 void Recoverer::ValueFolder::find_temps() {
     for (const Node* n : ir::walk(tree_))
-        if (const auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && l->init == nullptr && l->sym->name.find("Stack") == std::string::npos && !l->sym->name.starts_with("in_") &&
+        if (const auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && l->init == nullptr && l->sym->name.find("Stack") == std::string::npos && (!l->sym->name.starts_with("in_") || l->sym->name == "in_EAX") &&
             (ptr_of(l->type) != nullptr || scalar_bytes(l->type) > 0))
             if (!temps.emplace(l->sym->name, l->type).second) temps[l->sym->name] = TypeP();   // (two of one name)
     for (Node* n : ir::walk(tree_))
@@ -3853,7 +3854,8 @@ bool Recoverer::ValueFolder::written_otherwise(Node* n) const {
             if (const auto known_as = r_.in_.names->find(*to); known_as != r_.in_.names->end()) name += " " + known_as->second;
             if (const auto it = r_.fn_at_.find(*to); it != r_.fn_at_.end()) {
                 const Fn& g = r_.fns_[it->second];
-                if (g.role != Role::Free && g.role != Role::Method && g.role != Role::Virtual) return true;
+                const bool to_an_import = g.role == Role::Thunk && !g.thunk_to.empty();   // (`jmp [EndPage]`)
+                if (g.role != Role::Free && g.role != Role::Method && g.role != Role::Virtual && !to_an_import) return true;
                 name += " " + g.name + " " + g.thunk_to;
             }
         }
@@ -3877,6 +3879,7 @@ bool Recoverer::ValueFolder::look(Node*& n, bool stored_to, Look& at) const {
     if (temp_of(n) == at.v) return at.found = &n, true;
     bool inside = false;
     int k = 0;
+    const auto* given = ir::get<ir::Call>(n);
     const auto* b = ir::get<ir::Binary>(n);
     const bool maybe = (b != nullptr && (b->op == "&&" || b->op == "||" || b->op == "??")) || ir::is<ir::Cond>(n);
     const auto* as = ir::get<ir::Assign>(n);
@@ -3884,8 +3887,15 @@ bool Recoverer::ValueFolder::look(Node*& n, bool stored_to, Look& at) const {
     Node* target = as != nullptr ? as->target : nullptr;
     ir::visit(*n, [&](auto& x) {
         x.each_child([&](Node*& child) {
+            const bool ok = at.ok;
             const bool in = look(child, child == target, at);
             if (in && maybe && k > 0) at.ok = false;
+            // (Visual C++ 4 pushes the last argument first, and loads the object and the function after them: an argument before v's, and what is called, come
+            // later. Of `v + [place]` it reads the place last.)
+            if (r_.of_the_time_ && !in) {
+                if (given != nullptr && !inside) at.ok = ok;
+                else if (b != nullptr && inside && !maybe && !acts(child)) at.ok = ok;
+            }
             inside = inside || in;
             ++k;
         });
@@ -4057,9 +4067,9 @@ void Recoverer::ValueFolder::fold(std::vector<Node*>& list, std::size_t j) {
     const std::string v = stored(list[j], value);
     if (v.empty() || written_otherwise(*value)) return;
     const bool e_acts = acts(*value);
-    if (uses[v] == 1 && ir::is<ir::Call>(bare(*value))) {   // nobody reads it
+    if (ir::is<ir::Call>(bare(*value)) && (uses[v] == 1 || (times_in(*value, v) == 0 && dead_from(list, j + 1, v)))) {   // nobody reads it
         ir::get<ir::ExprStmt>(list[j])->expr = bare(*value);
-        uses[v] = 0, ++made, changed = true;
+        --uses[v], ++made, changed = true;
         return;
     }
     if (j + 1 >= list.size()) return;

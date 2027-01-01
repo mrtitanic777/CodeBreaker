@@ -161,6 +161,29 @@ CB_TEST("analyze.conventions.a_float_instruction_on_an_argument_slot", [] {
     CB_CHECK(document(f).find("\"float_args\": [0]") != std::string::npos);
 });
 
+// A C++ function goes on behind its `catch`, which only the runtime enters: it is read to its return, and takes its object in ECX.
+CB_TEST("analyze.conventions.a_function_with_a_catch_goes_on_behind_it", [] {
+    const auto fact = [](std::uint8_t catches) {
+        test::Asm a(0x401000);
+        // push ebp / mov ebp, esp / push -1 / push 401026h / mov eax, fs:[0] / push eax / mov [ebp-10h], ecx / jmp 40101Fh
+        a.raw({0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x26, 0x10, 0x40, 0x00, 0x64, 0xA1, 0, 0, 0, 0, 0x50, 0x89, 0x4D, 0xF0, 0xEB, 0x09});
+        a.raw({0x83, 0xC4, 0x04, 0xB8, 0x1F, 0x10, 0x40, 0x00, 0xC3});             // 401016h, the catch: add esp, 4 / mov eax, 40101Fh / ret
+        a.raw({0x8B, 0x45, 0xF0, 0xC9, 0xC2, 0x04, 0x00});                         // 40101Fh: mov eax, [ebp-10h] / leave / ret 4
+        a.raw({0xB8, 0x80, 0x10, 0x40, 0x00, 0xE9, 0x40, 0, 0, 0}).pad_to(0x401070);   // 401026h: mov eax, its facts / jmp the runtime
+        a.raw({0xC3}).pad_to(0x401080);
+        a.raw({0x20, 0x05, 0x93, 0x19, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0xA0, 0x10, 0x40, 0}).pad_to(0x4010A0);   // no state, one `try`
+        a.raw({0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, catches, 0, 0, 0, 0xC0, 0x10, 0x40, 0}).pad_to(0x4010C0);
+        a.raw({0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x16, 0x10, 0x40, 0}).pad_to(0x4010E0);
+        Image image = program(a, {0x401000, 0x401016, 0x401026, 0x401070}, 0x401071);
+        image.discover();
+        return cv::functions(image, call_graph::build(image)).at(0x401000);
+    };
+    const cv::Fact whole = fact(1);
+    CB_CHECK(whole.convention == "thiscall");
+    CB_CHECK(whole.args == 1);
+    CB_CHECK(!fact(0).args.has_value());   // (its facts do not name what comes next: another function, and no return is seen)
+});
+
 CB_TEST("analyze.conventions.a_function_that_removes_its_own_arguments_is_stdcall", [] {
     // S: ret 8 -- the function removes its eight bytes of arguments itself
     test::Asm a(0x401000);

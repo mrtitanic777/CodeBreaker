@@ -232,6 +232,7 @@ private:
     std::unique_ptr<Function> decode(Va start);
     bool jump_table(const Function& fn, const Instruction& ins, const std::map<Va, Instruction>& seen, JumpTable& out);
     std::set<Va> held_code_addresses();
+    void span_cxx_functions();
     bool looks_like_code(Va va, int most = 48);
     bool reads_as_code(Va va, int most);   // (looks_like_code, worked out)
 
