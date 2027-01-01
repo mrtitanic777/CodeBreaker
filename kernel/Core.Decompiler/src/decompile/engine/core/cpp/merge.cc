@@ -1351,6 +1351,17 @@ void Merge::buildDominantCopy(HighVariable *high,vector<PcodeOp *> &copy,int4 po
     }
     bCover.merge(*vn->getCover());
   }
+  // Variables that hold some of the same bytes (the whole a piece is part of): they may be read on the way from the dominating COPY to the one it
+  // replaces. SYSDETMG's 4:4B3C tests es:[bx+di-2] through the pointer at [bp-8], then puts DS in its upper half on each way: its C stored DS first.
+  Cover overlapCover;
+  if (high->piece != (VariablePiece *)0) {
+    high->piece->updateIntersections();
+    for(int4 i=0;i<high->piece->numIntersection();++i) {
+      const HighVariable *other = high->piece->getIntersection(i)->getHigh();
+      other->updateInternalCover();
+      overlapCover.merge(other->internalCover);
+    }
+  }
 
   int4 count = size;
   for(int4 i=0;i<size;++i) {
@@ -1362,7 +1373,10 @@ void Merge::buildDominantCopy(HighVariable *high,vector<PcodeOp *> &copy,int4 po
     aCover.addDefPoint(domVn);
     for(iter=outVn->beginDescend();iter!=outVn->endDescend();++iter)
       aCover.addRefPoint(*iter, outVn);
-    if (bCover.intersect(aCover)>1) {
+    Cover moved;
+    moved.addDefPoint(domVn);
+    moved.addRefPoint(op, op->getIn(0));
+    if (bCover.intersect(aCover)>1 || overlapCover.intersect(moved)>1) {
       count -= 1;
       op->setMark();
     }
