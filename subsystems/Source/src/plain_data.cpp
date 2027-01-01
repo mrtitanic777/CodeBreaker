@@ -199,8 +199,12 @@ private:
 
     void read_uses() {
         static const Regex define(R"(^#define (\w+) \(\*\((.+) \*\)0x([0-9a-f]{8})\)\n)", RegexFlags::Multiline);
+        std::map<std::uint32_t, std::string> imported;
+        for (const formats::pe::Import& i : image_.imports()) imported.emplace(static_cast<std::uint32_t>(i.slot_va), i.name);
         program_.header = define.replace_all(program_.header, [&](const RegexMatch& m) -> std::string {
             Use use{std::string(m.group(1)), std::string(m.group(2)), *text::parse_int<std::uint32_t>(m.group(3), 16), 0};
+            if (const auto import = imported.find(use.address); import != imported.end() && use.type == "int4")
+                if (const symbols::prototypes::Prototype* p = evidence_.sdk->prototype(import->second)) return handed_on(use.macro, import->second, *p);
             if (block_of(use.address) == nullptr || is_loaders(use.address)) return std::string(m.whole());
             use_of_.emplace(use.macro, uses_.size());
             uses_.push_back(std::move(use));
@@ -238,6 +242,13 @@ private:
                 }
             }
         }
+    }
+    // What the loader put in an import's place, handed on as a number: the function's address. (`SetupCommitFileQueueW(a1,a2,iRam74309158,a4)` is INTL.CPL's, with
+    // Windows' own SetupDefaultQueueCallbackW.) It is declared with its arguments, for its name to the linker counts them.
+    static std::string handed_on(const std::string& macro, const std::string& name, const symbols::prototypes::Prototype& p) {
+        std::string args;
+        for (std::size_t i = 0; i < p.parameters.size(); ++i) args += i == 0 ? "int4" : ",int4";
+        return std::format("int __{} {}({});\n#define {} ((int4){})\n", p.convention, name, args.empty() ? "void" : args, macro, name);
     }
     static std::optional<std::uint32_t> literal(std::string_view word) {
         if (word.size() < 6 || !word.starts_with("0x")) return std::nullopt;
@@ -409,6 +420,17 @@ private:
             if ((at->first - o.start) % 4 != 0 || at->first + 4 > o.end) return false;
         return true;
     }
+    // A table among the code that is followed by code nothing is seen to run, with no padding between: an address the loader corrects that does not lie a whole number
+    // of addresses behind the table's start is that code's. (SHELL32's `c_mem`, one address, took 30 KB with it, and was 16-bit numbers then.)
+    void end_before_code(Object& o) const {
+        if (!pointers_.contains(o.start)) return;
+        for (auto at = pointers_.lower_bound(o.start); at != pointers_.end() && at->first < o.end; ++at)
+            if ((at->first - o.start) % 4 != 0) {
+                o.end = o.start + (at->first - o.start) / 4 * 4;
+                return;
+            }
+        o.end += (4 - o.size() % 4) % 4;
+    }
     // Text and the zeros after it, and nothing else.
     static bool is_text(ByteView held) {
         std::size_t printable = 0;
@@ -437,6 +459,7 @@ private:
         for (const Use& use : uses_) types[use.address][use.type] += use.times + 1;
         for (auto& [at, o] : objects_) {
             if (!o.wanted) continue;
+            if (block_of(at)->among_code) end_before_code(o);
             const bool pointers = holds_pointers(o) && pointers_fit(o);
             if (const auto of = types.find(at); of != types.end()) {
                 o.type = std::ranges::max_element(of->second, {}, [](const auto& t) { return t.second; })->first;
@@ -611,8 +634,9 @@ private:
         const Beside by = beside(text, n);
         const auto place = [&](Object* o) { return o == nullptr ? std::nullopt : std::optional<Place>(Place{o, static_cast<std::int64_t>(at) - static_cast<std::int64_t>(o->start)}); };
         if (by.ordered() && (by.pointer || exact))   // (not `==`: two lists' heads beside each other are two. A walk over an array's second members, from `table + 4`, ends 4 bytes behind the table)
-            for (const std::uint32_t from : users)
-                if (Object* o = object_at(from); o->end + (from - o->start) == at) return place(o);
+            for (const std::uint32_t from : users)   // (or nearer: a table whose first element is not at its name's place, the runtime library's messages; one padded to 16 bytes, whose
+                                                     // end of a walk over third members is in the middle of MSWSOCK's next text)
+                if (Object* o = object_at(from); o->end <= at && at <= o->end + (from - o->start)) return place(o);
         if (functions_.contains(at) || (!exact && (pointers_.empty() || block_of(at) == nullptr))) return std::nullopt;
         if (by.compared()) {
             return exact || !by.pointer || !near_target(at) ? std::nullopt : place(object_at(at));

@@ -193,6 +193,7 @@ struct Decompiled {
     std::map<std::string, std::string> stubs;                  // (describe::PeDescription)
     std::shared_ptr<Arena> arena;
     std::map<Va, tries::Frame> tries;      // the functions whose `__try` the decompiler was shown (try_frames.hpp)
+    std::map<Va, std::uint32_t> depths;    // 32-bit x86: how many bytes below its entry stack pointer a function's own frame reaches, where its first instructions say
     std::map<Va, std::string> described;   // x64: every function the description names, the runtime library's (not decompiled) too
     // On a computer with little memory: each function's L2 document deflated, by name, in place of the tree in its notes. A tree is made of it
     // when it is worked on (compilable32 asks for one function at a time).
@@ -284,6 +285,11 @@ std::string without_leftover_halves(std::string text);
 // ... with what it reads through FS (the thread's block, the processor's in the kernel) read by the header's helpers: `fs_dword(0x18)` for
 // `*(int4 *)(unaff_FS_OFFSET + 0x18)`, which read a variable nobody gave. A store, and the chain of exception frames at FS:0, stay as they were.
 std::string with_fs_reads(std::string text);
+// How far below its entry stack pointer a 32-bit function's frame reaches, by its first instructions (`push ebp; mov ebp,esp; sub esp,28h`: 2Ch); 0 where they do not say.
+std::uint32_t frame_depth(ByteView code);
+// A function's C with the whole of the original's frame: the room below its lowest local, which has no name, as `_below`. (Windows NT 4's Scheduler writes a number's
+// digits backwards, from a local down into that room; with none there they went over the registers its caller wants back, and the service stopped.)
+std::string with_whole_frame(std::string text, std::uint32_t depth);
 // ... and the variable left, where something is stored through it, given the block's own address: `unaff_FS_OFFSET = (int4 *)fs_base();`.
 std::string with_fs_base(std::string text);
 // A field declared as the address of a function, counted from as the number it is: `(int4)p->f_1c + 0x5c`. `structs`: the structures' declarations.

@@ -495,6 +495,7 @@ private:
         std::set<Va> starts;
         describe::PeDescription description;
         std::map<Va, tries::Frame> tries;   // (shown in the description)
+        std::map<Va, std::uint32_t> depths;   // how deep each function's frame reaches
     };
     std::mutex described_lock_;
     std::vector<std::shared_ptr<const Described>> described_;

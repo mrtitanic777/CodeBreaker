@@ -322,6 +322,22 @@ CB_TEST("decompile.c_text.a_global_pointer_points_to_what_the_code_uses", [] {
     CB_CHECK(stand.seen.at("points_c").aliases.at("pxRam00403030") == "pxRam00403030_xunknown2");
 });
 
+// The Scheduler of Windows NT 4 writes the digits of a number backwards, from a local into the room below it.
+CB_TEST("decompile.c_text.the_whole_frame_of_the_original", [] {
+    const auto depth = [](std::initializer_list<std::uint8_t> code) { return ct::frame_depth(cb::Bytes(code)); };
+    CB_CHECK_EQ(depth({0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x28, 0x56}), 0x2Cu);
+    CB_CHECK_EQ(depth({0x56, 0x57, 0x81, 0xEC, 0x00, 0x02, 0x00, 0x00}), 0x208u);
+    CB_CHECK_EQ(depth({0x55, 0x8B, 0xEC, 0xB8, 0x10, 0x20, 0x00, 0x00, 0xE8}), 0x2014u);
+    CB_CHECK_EQ(depth({0x55, 0x8B, 0xEC, 0x56}) + depth({0x83, 0xEC}) + depth({}), 0u);
+
+    const std::string tail = " } _f;   /* locals at their offsets in the original's frame */\n  return 0;\n}\n", head = "int4 f(void)\n\n{\n  ";
+    CB_CHECK_EQ(ct::with_whole_frame(head + "struct { xunknown2 axStack_1e[3]; int4 iStack_18;" + tail, 0x2C),
+                head + "struct { uint1 _below[14]; xunknown2 axStack_1e[3]; int4 iStack_18;" + tail);
+    CB_CHECK_EQ(ct::with_whole_frame(head + "volatile struct { s_f * psStack_c; uint1 _rest[8];" + tail, 0x10), head + "volatile struct { uint1 _below[4]; s_f * psStack_c; uint1 _rest[8];" + tail);
+    for (const std::string& same : {head + "struct { int4 iStack_2c;" + tail, head + "struct { union { struct { int4 iStack_8; }; };" + tail, head + "return 0;\n}\n"})
+        CB_CHECK_EQ(ct::with_whole_frame(same, 0x2C), same);
+});
+
 CB_TEST("decompile.c_text.compilable32", [] {
     Stand stand;
     auto arena = std::make_shared<cb::Arena>();

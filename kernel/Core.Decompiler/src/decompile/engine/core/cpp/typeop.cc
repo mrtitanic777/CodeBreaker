@@ -563,6 +563,10 @@ Datatype *TypeOpStore::getInputCast(const PcodeOp *op,int4 slot,const CastStrate
   }
   else
     destSize = -1;
+  // (... and a piece of a number is one, whatever type it was given by where it goes: `*p = SUB42(x,0)`, the runtime library's scanf)
+  if (slot == 1 && destSize == valueType->getSize() && pointedToType->getMetatype() == TYPE_STRUCT && destSize <= 8 && op->getIn(2)->isWritten() && op->getIn(2)->isImplied() &&
+      op->getIn(2)->getDef()->code() == CPUI_SUBPIECE)
+    return tlst->getTypePointer(pointerVn->getSize(),tlst->getBase(destSize,TYPE_INT),spc->getWordSize());
   // (a number stored over a whole structure of its size: C has no cast to a structure)
   if (destSize != valueType->getSize() || (pointedToType->getMetatype() == TYPE_STRUCT && valueType->getMetatype() != TYPE_STRUCT &&
 					   valueType->getMetatype() != TYPE_PARTIALSTRUCT)) {

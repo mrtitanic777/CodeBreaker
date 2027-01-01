@@ -51,6 +51,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   first index is a character is the right table (Microsoft's `printf` wrote no numbers). A store of what is there already, which asks whether a place can be written, stays. One `case` of a `switch` that
   leaves a `__try` no longer takes the next with it, and a structure read, counted with or written as a number, a field of a place that is two variables, and a variable with a quote as a character before
   it (`'\"'`) are written so that they compile.
+- **32-bit C: room, tables and imports as the original has them** (2027-01-01), found by running Windows NT 4.0 with programs built from their C. A function that writes below its lowest named
+  local has the whole of the original's frame (the Scheduler service wrote a number's digits backwards, over its caller's registers, and stopped). A loop over a table ends at that table's
+  end, not at the name of whatever comes next (the runtime library's error messages, in some 49 programs), a table among the code ends where the code begins, a function of Windows that is handed on
+  as a value is its name, and a piece of a number stored over a structure compiles (`scanf`).
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

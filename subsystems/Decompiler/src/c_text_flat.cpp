@@ -217,6 +217,38 @@ std::string without_leftover_halves(std::string text) {
     return text;
 }
 
+std::uint32_t frame_depth(ByteView code) {
+    std::uint32_t depth = 0;
+    std::size_t i = 0;
+    const auto pushes = [&] {
+        for (; i < code.size() && code[i] >= 0x50 && code[i] <= 0x57; ++i) depth += 4;
+    };
+    pushes();
+    if (i + 1 < code.size() && ((code[i] == 0x8B && code[i + 1] == 0xEC) || (code[i] == 0x89 && code[i + 1] == 0xE5))) i += 2;
+    pushes();
+    const auto number = [&](std::size_t at) { return std::uint32_t{code[at]} | std::uint32_t{code[at + 1]} << 8 | std::uint32_t{code[at + 2]} << 16 | std::uint32_t{code[at + 3]} << 24; };
+    std::uint32_t room = 0;
+    if (i + 2 < code.size() && code[i] == 0x83 && code[i + 1] == 0xEC) room = code[i + 2];
+    else if (i + 5 < code.size() && code[i] == 0x81 && code[i + 1] == 0xEC) room = number(i + 2);
+    else if (i + 5 < code.size() && code[i] == 0xB8 && code[i + 5] == 0xE8) room = number(i + 1);   // (__chkstk, asked for more than a page)
+    return room == 0 || room >= 0x100000 ? 0 : depth + room;
+}
+
+std::string with_whole_frame(std::string text, std::uint32_t depth) {
+    const std::size_t end = text.find(" } _f;   /* locals at their offsets");
+    if (depth == 0 || end == std::string::npos) return text;
+    const std::size_t line = text.rfind('\n', end) + 1;
+    const std::size_t open = text.find("struct { ", line);
+    if (open == std::string::npos || open > end) return text;
+    const std::size_t at = open + std::string_view("struct { ").size();
+    static const Regex lowest(R"(^[\w *]*?\b\w*Stack\w*?_([0-9a-f]+)(?:\[\d+\])?;)");
+    const auto m = lowest.search(std::string_view(text).substr(at, end - at));
+    const auto place = m ? text::parse_int<std::uint32_t>(m->group(1), 16) : std::nullopt;
+    if (!place || *place >= depth) return text;
+    text.insert(at, std::format("uint1 _below[{}]; ", depth - *place));
+    return text;
+}
+
 std::string with_fs_reads(std::string text) {
     static constexpr std::string_view kBase = "(unaff_FS_OFFSET + ";
     struct Width { std::string_view type, helper; };
@@ -736,6 +768,11 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
             out.insert_or_assign(name->second, "/* its __try could not be written (" + why + "): an exception in it is not caught */\n" + as_shown);
         }
     }
+
+    for (const auto& [va, depth] : got.depths)
+        if (const auto name = got.by_va.find(va); name != got.by_va.end())
+            if (const std::string* text = out.find(name->second); text != nullptr)
+                if (std::string whole = with_whole_frame(*text, depth); whole != *text) out.insert_or_assign(name->second, std::move(whole));
 
     // (a `__finally` of such a function stays a function of its own, which asks for the same cells: it has its own variable. NTFS's NtfsAllocateBitmapRun)
     if (!uncaught.empty()) {

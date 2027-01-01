@@ -185,8 +185,8 @@
       "exports": [],
       "linked": true,
       "files": 149,
-      "lines": 26966,
-      "publicHeaderLines": 8651,
+      "lines": 26967,
+      "publicHeaderLines": 8652,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1196,7 +1196,7 @@
       "exports": [],
       "linked": true,
       "files": 109,
-      "lines": 37918,
+      "lines": 37946,
       "publicHeaderLines": 2911,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1273,8 +1273,8 @@
       "exports": [],
       "linked": true,
       "files": 134,
-      "lines": 51797,
-      "publicHeaderLines": 4281,
+      "lines": 51906,
+      "publicHeaderLines": 4289,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 6258
     },
@@ -1888,8 +1888,8 @@
       "exports": [],
       "linked": true,
       "files": 284,
-      "lines": 61704,
-      "publicHeaderLines": 8385,
+      "lines": 61870,
+      "publicHeaderLines": 8386,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -1994,7 +1994,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 9679,
+      "lines": 9731,
       "publicHeaderLines": 1832,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1058
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1686525,
+    "lines": 1686881,
     "exports": 116
   }
 }
