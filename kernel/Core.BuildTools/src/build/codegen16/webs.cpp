@@ -202,7 +202,7 @@ private:
             if (!taken[l] && (entered || !f_.locals[l].parameter)) {
                 taken[l] = true;
                 number[r] = static_cast<int>(l);
-                if (entered && !f_.locals[l].parameter) f_.locals[l].is_given = true;
+                if (!f_.locals[l].parameter) f_.locals[l].is_given = entered;
                 return number[r];
             }
             Local copy = f_.locals[l];

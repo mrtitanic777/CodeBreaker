@@ -1459,6 +1459,20 @@ private:
             jump_if(condition_of(s, false), label);
         } else {
             const bool less = s == Relation::Less || s == Relation::LessEqual;
+            // No low half is above FFFFh and none is below 0: then the high halves say it alone.
+            const bool needs_low = !number || a.is_volatile || (!with_sign && b.value == 0) || low_word(b.value) != (s == Relation::Greater || s == Relation::LessEqual ? -1 : 0);
+            if (!needs_low) {
+                const bool when_same = s == Relation::LessEqual || s == Relation::GreaterEqual, is_below_one = !with_sign && high_word(b.value) == 0;
+                emit(Mop::Cmp, 2, x.high, y.high);
+                if (is_below_one) jump_if(less ? Condition::Equal : Condition::NotEqual, label);
+                else {
+                    // (two jumps where one would do, as Microsoft C 8 has them)
+                    if (!when_same || !f_.shortest) jump_if(condition_of(less ? Relation::Less : Relation::Greater, with_sign), label);
+                    if (when_same) jump_if(condition_of(s, with_sign), label);
+                }
+                put_label(past);
+                return;
+            }
             emit(Mop::Cmp, 2, x.high, y.high).of_halves = true;
             if (number && !with_sign && high_word(b.value) == 0) jump_if(Condition::NotEqual, less ? past : label);   // (nothing is below 0)
             else {

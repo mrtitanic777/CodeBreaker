@@ -660,10 +660,10 @@
       "exports": [],
       "linked": true,
       "files": 451,
-      "lines": 105374,
+      "lines": 105439,
       "publicHeaderLines": 274,
       "largestFile": "src/build/codegen16/lower.cpp",
-      "largestFileLines": 3178
+      "largestFileLines": 3192
     },
     {
       "binary": "Core.Cache.lib",
@@ -1201,8 +1201,8 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 522,
-      "lines": 73055,
+      "files": 524,
+      "lines": 73183,
       "publicHeaderLines": 2989,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -2478,7 +2478,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1545731,
+    "lines": 1545924,
     "exports": 117
   }
 }
