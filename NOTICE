@@ -17,6 +17,13 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
                                zlib (zlib licence; thirdparty/Bundled/zlib)
   - kernel/Core.Assembler/src/x86asm          NASM's assembler engine, with CodeBreaker's MASM-compatibility changes, ported to
                                C++ (BSD-2-Clause, the NASM Authors; kernel/Core.Assembler/src/x86asm/LICENSE.txt)
+  - Open Watcom                parts of three files, under the Sybase Open Watcom Public License 1.0
+                               (config/swift/LICENSE-OpenWatcom.txt):
+                               config/symbols/win32_arguments.json (most of its numbers of argument bytes were counted from
+                               Open Watcom's Windows headers), config/swift/runtime.c (the part for __WATCOMC__: the division
+                               of 64-bit integers), and the wording of messages in kernel/Core.BuildTools/src/build/link.
+                               Its source, with CodeBreaker's changes to it: https://github.com/mrtitanic777/open-watcom-v2
+                               (branch codebreaker)
   - subsystems/DotNet/src/decompiler      ILSpy's decompiler engine, ported to C++ (MIT; subsystems/DotNet/src/decompiler/NOTICE)
   - subsystems/DotNet/src/metadata        a metadata reader that follows System.Reflection.Metadata (MIT;
                                subsystems/DotNet/src/metadata/NOTICE)

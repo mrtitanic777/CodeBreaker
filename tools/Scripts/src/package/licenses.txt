@@ -1,6 +1,7 @@
 config/java/LICENSE
 config/nids/LICENSE-PSL1GHT.txt
 config/nids/LICENSE-vitasdk.txt
+config/swift/LICENSE-OpenWatcom.txt
 config/translate/runtime/cpp17/LICENSE-Unicode.txt
 kernel/Core.Decompiler/src/decompile/engine/languages/src/GHIDRA_LICENSE
 subsystems/Xbox360/src/xbox360/runtime/LICENSE-Xenia.txt
