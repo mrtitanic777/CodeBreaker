@@ -2,42 +2,34 @@
 
 # CodeBreaker on a USB stick
 
-One stick for any Windows computer from Windows XP on: the program at its top finds what computer it is on and starts the build for it.
+One stick for any Windows computer from Windows XP on.
 
 ## Make the stick
 
-Unzip the [Windows download](https://github.com/mrtitanic777/CodeBreaker/releases/latest) and copy what is in it to the stick.
-
-To make that download yourself, build both programs and the starter, commit, and package them:
-
-```powershell
-.\Build.cmd msvc Release codebreaker cb_lane_worker cb_observe_worker
-.\Build.cmd gcc32 Release codebreaker CodeBreaker.Start.exe cb_window_starter Discovery.exe
-tools\Scripts\src\package_release.cmd X.Y.Z
-```
+Copy [`CodeBreaker.exe` and `CodeBreaker-32-bit.exe`](https://github.com/mrtitanic777/CodeBreaker/releases/latest) to it. That is all. To build them
+yourself, see [making a release](../development/releasing.md#3-package-it).
 
 `gcc32` is MSYS2's 32-bit MinGW (`CB_MINGW32`, default `C:\msys64\mingw32`), because
 Microsoft's current compiler no longer makes programs for Windows XP.
 
 ## Use it
 
-Double-click `CodeBreaker.exe`: the window opens, without a console. In a command prompt use `CodeBreaker.com` with a command
-(`E:\CodeBreaker.com decompile FILE`); `CodeBreaker.com --this-computer` says what was found and which build runs. Windows XP can offer to
-start the window when the stick goes in; Windows 7 and later never start programs from a USB stick by themselves.
+Double-click the one for the computer: the window opens. In a command prompt give it a command (`E:\CodeBreaker.exe decompile FILE`). The 32-bit
+program also runs on 64-bit Windows.
 
-| The computer | Mode |
+| The computer | Program |
 |---|---|
-| Windows 10 and 11, 64-bit; Windows 11 on ARM | 64-bit |
-| Windows 10, 32-bit or on ARM | 32-bit |
-| Windows XP, Vista, 7, 8, 8.1 (32- or 64-bit) | 32-bit |
+| Windows 10 and 11, 64-bit; Windows 11 on ARM | `CodeBreaker.exe` |
+| Windows 10, 32-bit or on ARM | `CodeBreaker-32-bit.exe` |
+| Windows XP, Vista, 7, 8, 8.1 (32- or 64-bit) | `CodeBreaker-32-bit.exe` |
 
-The rule is `shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must be a Pentium 4 or later (SSE2).
+The processor must be a Pentium 4 or later (SSE2).
 
 - With no command the window opens. Without Direct2D (XP, Vista) it is drawn with GDI+, with the same pages, CodeBreaker's own icons and no
   see-through background.
-- When a newer version is out CodeBreaker says so and can update the stick: both programs and the starter, with your files left alone.
-- Output goes beside the program on the stick; if the stick is write-protected, into `CodeBreaker` in your own folder on the computer, and
-  the knowledge base into the temporary folder.
+- When a newer version is out, the program you opened says so and can replace itself, with your files left alone. Each of the two updates itself.
+- On a stick, settings and output go into a folder `CodeBreaker data` beside the program; if the stick is write-protected, onto that computer's desktop, each
+  converted program in its own folder, and the knowledge base into the temporary folder.
 - **32-bit limit:** at most 2 GB of memory on 32-bit Windows, 4 GB on 64-bit: very large programs need the 64-bit mode.
 - Code is run on CodeBreaker's own x86 processor (`subsystems/Emulator/src/cpu/own_x86.cpp`) for 16-, 32- and 64-bit Windows and DOS programs;
   `CB_UNICORN_DLL=none` makes the 64-bit program use it too.
@@ -46,10 +38,10 @@ The rule is `shells/CodeBreaker.Start/src/ProgramChoice.cpp`. The processor must
 
 ## On a computer nobody has tried: Discovery
 
-`Discovery.exe` at the top of the stick starts on almost any 32 or 64-bit Windows, also where CodeBreaker does not: it needs a 386 and
+`Discovery.exe` starts on almost any 32 or 64-bit Windows, also where CodeBreaker does not: it needs a 386 and
 `kernel32.dll`. It says what the computer has, looks for every function CodeBreaker needs in that Windows' DLLs, and says how CodeBreaker can
 run there: everything, small jobs only, or not without another computer. `Discovery01.txt` beside it holds the report, with what is missing
-by name. It reads only Windows' system folder and its own, and writes neither the computer's name nor the user's. Tried on Windows 11.
+by name. It is not part of the download: build it with `Build.cmd gcc32 Release Discovery.exe`. It reads only Windows' system folder and its own, and writes neither the computer's name nor the user's. Tried on Windows 11.
 (Not there yet: Windows 3.1 without Win32s, and a CodeBreaker that lets another computer do the work.)
 
 ## How the 32-bit program was tested

@@ -7,6 +7,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+## 4.1.0 — 2027-01-01
+
+- **What CodeBreaker converts goes onto the desktop, each program in a folder of its own** (2027-01-01): `game.exe` becomes the folder `game` there, or `game_2`
+  when there is one already. That holds for the one-file program; on a USB stick it stays on the stick, and the setting "Converted source folder" chooses another
+  place. `tidy-state` never looks at the desktop.
 - **Linking several programs at once no longer mixes up their calls into Windows** (2027-01-01). When CodeBreaker linked several Windows programs side by side in one
   process, a program could now and then get a jump to the wrong imported function, without an error. Each link keeps its own now. For Alpha and MIPS the address of one
   import also no longer runs into the next one's.
