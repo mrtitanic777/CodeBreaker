@@ -294,6 +294,8 @@ struct Setup {
     // The length of a text (KERNEL's lstrlen) is one the text can have: an answer made up or told that is longer than the room there is for it is not given.
     // "KERNEL.@90#0=" in `answers` is given as it is: what the original was answered, for the rebuild, whose frame may have another room.
     bool lengths_fit = false;
+    std::map<core16::SegOff, std::string> texts;   // texts in the module's segments the function can have the address of: a call handed one answers by what it says
+    std::set<std::uint32_t> watched;               // calls through a pointer, by offset in the function's segment: the stack at each goes into Trace16::pointer_calls
 };
 
 // What the `nth` call of `name` answers in a run with `Setup::vary` = `seed`, in DX:AX: half the time 0, else 1, -1, a small number, or a far pointer into
@@ -338,6 +340,15 @@ struct CalleeCall {
     std::uint16_t ret_ip = 0;
     std::vector<std::pair<std::size_t, std::vector<std::uint16_t>>> own_arguments;   // (as ImportHit's)
 };
+// The stack as a call through a pointer was made (Setup::watched), wherever it went.
+struct PointerCall {
+    std::uint32_t at = 0;                         // the call instruction
+    std::int64_t n = 0;
+    std::uint16_t sp = 0, bp = 0;
+    std::uint32_t below_entry = 0;                // the bytes between SP and the return address the function was entered with
+    std::size_t calls_before = 0;                 // calls_out and imports_hit together
+    std::vector<std::uint16_t> words;             // from SP up
+};
 // The instruction at the faulting CS:EIP.
 struct Fault {
     std::uint32_t cs = 0, eip = 0;
@@ -362,6 +373,7 @@ struct Trace16 {
     std::vector<ImportHit> imports_hit;
     Layout layout;
     std::vector<CalleeCall> calls_out;
+    std::vector<PointerCall> pointer_calls;       // the first 256
     std::vector<std::pair<std::string, std::uint32_t>> answered;       // each made-up answer, in order, under its name in Setup::answers
     bool unsure = false;                          // how many bytes a callee removes was not known
     std::optional<std::uint8_t> interrupt;        // an interrupt (other than int 21h) that ended the run

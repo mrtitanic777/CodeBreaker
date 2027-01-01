@@ -1217,6 +1217,8 @@ public:
         for (const auto& [address, callee] : intercept_) o.intercept.push_back(address);
         if (setup_.shadow) o.shadow = static_cast<tracer::Shadow*>(setup_.shadow->handle());
         if (context) o.own = native_trace::AddressRange{kOwnBase, static_cast<std::uint64_t>(kOwnBase) + 0x1000000};
+        for (const std::uint32_t at : setup_.watched) o.watched.push_back(static_cast<std::uint64_t>(cs_base_) + at);
+        o.handlers.on_watched = [this](std::int64_t address, std::int64_t n) { pointer_call(address, n); };
         o.handlers.on_sentinel = [this](std::int64_t address, std::int64_t n) { sentinel(address, n); };
         o.handlers.on_intercept = [this](std::int64_t address, std::int64_t n) { answer(address, n); };
         o.handlers.on_interrupt = [this](std::int64_t number, std::int64_t n) { interrupt(number, n); };
@@ -1265,6 +1267,7 @@ public:
         if (!setup_.prelude.empty()) {
             recorder.reset();
             rec_.imports_hit.clear();
+            rec_.pointer_calls.clear();
             rec_.prelude_ran = setup_.prelude.size();
             if (devices) devices->clear_log();   // the devices keep their state
             enter(where, args);
@@ -1497,6 +1500,20 @@ private:
         return out;
     }
 
+    void pointer_call(std::int64_t address, std::int64_t n) {
+        constexpr std::size_t kMostCalls = 256, kMostWords = 40;
+        if (rec_.pointer_calls.size() >= kMostCalls) return;
+        const RegIds& r = regs();
+        PointerCall& c = rec_.pointer_calls.emplace_back();
+        c.at = static_cast<std::uint32_t>(address - cs_base_);
+        c.n = n;
+        c.sp = low16(uc_.reg_read(r.esp));
+        c.bp = low16(uc_.reg_read(r.ebp));
+        c.below_entry = (entry_sp_ - c.sp) & 0xFFFFu;
+        c.calls_before = rec_.calls_out.size() + rec_.imports_hit.size();
+        for (std::uint32_t at = c.sp; at + 2 <= 0x10000 && c.words.size() < kMostWords; at += 2) c.words.push_back(word_at(uc_, kStackBase + at));
+    }
+
     // A call into another of the module's functions, recorded and answered.
     void answer(std::int64_t address, std::int64_t n) {
         const RegIds& r = regs();
@@ -1544,6 +1561,7 @@ private:
                 const std::int64_t segment = static_cast<std::int64_t>(*next >> 3) - mod_->slot + 1;
                 if (segment >= 0 && (*next & 7) == 0)
                     if (const auto it = places_.find({static_cast<std::uint32_t>(segment), w}); it != places_.end()) function = it->second;
+                    else if (const auto text = setup_.texts.find({static_cast<std::uint32_t>(segment), w}); text != setup_.texts.end()) function = text->second;
             }
             // (a text kept in the code is what it says: a rebuild has it at another offset, and SETUPX's 6:3C50, which opens a section by one, got another
             // handle to pass on)

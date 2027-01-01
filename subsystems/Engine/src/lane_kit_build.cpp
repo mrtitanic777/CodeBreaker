@@ -403,7 +403,8 @@ build::module::Services LaneKit::module_services() {
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
         // 5 only for real-mode modules; checker 61: a byte written with the value it had counts unless it was read first; checker 60: many values in the registers a function takes its arguments in, a full record judged without its memory; emulators 17: a stand-in at a segment's last byte; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
         // call to call, running on past a segment's code, and places in a frame that are each build's own)
-        std::string text = "gate16 checker 69, emulators 21, explorers; compiler ours";
+        std::string text = "gate16 checker 70, emulators 21, explorers; compiler ours";
+        // (checker 70: what a call through a pointer is handed, and a text in a code segment whose address is a plain number or moved)
         // (checker 69 and emulators 21: all eight bytes of a double that is stored)
         // (checker 68: what a call is handed the address of; checker 67: every case of a jump through a table, a word with a high byte where one is read, a function named in a table of the code segment; checker 66: a byte that is compared with one from 80h on, or with another byte, is given such a one)
         // (checker 65: what lies at a place among the function's own arguments is compared only where the original can take the address of one; emulators 20: lstrlen

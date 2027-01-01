@@ -155,6 +155,28 @@ CB_TEST("verify.win16.a_fingerprint_is_the_recorded_one", [] {
     CB_CHECK(compared >= 200);
 });
 
+// A switch whose table lies from 8000h on, which the decoder writes as a distance below zero: what it leads to is the function's too (DSKMAINT's 4:BC80).
+CB_TEST("verify.win16.a_switch_table_in_the_upper_half_of_a_segment_is_read", [] {
+    constexpr std::uint32_t kStart = 0x8000, kCall = 0x8010, kEnd = 0x8016;
+    for (const int by : {0xA7, 0xA4, 0xA5}) {   // (bx, si, di)
+        Bytes code(kStart, 0x90);
+        // cmp bx, 1 / ja 8015h / shl bx, 1 / jmp cs:[bx+800Ch] / 800C: two places / 8010: call [20h] / ret / 8015: ret
+        for (const int b : {0x83, 0xFB, 1, 0x77, 0x10, 0xD1, 0xE3, 0x2E, 0xFF, by, 0x0C, 0x80, 0x10, 0x80, 0x15, 0x80, 0xFF, 0x16, 0x20, 0, 0xC3, 0xC3})
+            code.push_back(static_cast<std::uint8_t>(b));
+        JumpTable jumps(code, 1);
+        const std::vector<JumpTable::Table> tables = jumps.tables({kStart, kEnd});
+        CB_CHECK_EQ(tables.size(), std::size_t{1});
+        if (tables.empty()) continue;
+        CB_CHECK_EQ(tables[0].at, 0x800Cu);
+        CB_CHECK(tables[0].cases == (std::vector<std::uint32_t>{kCall, 0x8015}));
+        const JumpTable::Reach none = jumps.reach({kStart, kEnd}, {});
+        CB_CHECK_EQ(none.instructions, std::size_t{7});
+        CB_CHECK(none.calls_not_run == std::vector<std::uint32_t>{kCall});
+        CB_CHECK(none.pointer_calls_run.empty());
+        CB_CHECK(jumps.reach({kStart, kEnd}, {w16::segment_base(1) + kCall}).pointer_calls_run == std::vector<std::uint32_t>{kCall});
+    }
+});
+
 // The locals a call is to fill: a structure as far as it is read, a far pointer, a text never looked into -- and none past a local the function sets itself.
 CB_TEST("verify.win16.the_locals_a_function_hands_out_are_read_from_its_code", [] {
     using Output = w16::Setup::Output;

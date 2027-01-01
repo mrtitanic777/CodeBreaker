@@ -307,6 +307,14 @@ CB_TEST("verify.isolated16.what_an_unknown_windows_function_removes_is_what_the_
     // (put back only after a jump: it does not tell; taken off by the caller: it removes none)
     CB_CHECK_EQ(pushes(module_of("later", {0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x53, 0x6A, 5}, {0x74, 0x00, 0x5B, 0xCB})), std::string("none"));
     CB_CHECK_EQ(pushes(module_of("clears", {0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x6A, 5}, {0x83, 0xC4, 0x02, 0xCB})), std::string("0 of 0 cleared"));
+    // What stands behind a switch's table is read as well: jmp cs:[bx+1A5h] / 1A5h: five times 1AFh / 1AFh: push 5 / ... / call. Read in a line, the table's last word took the push with it.
+    const sfs::path table = module_of("table", {0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90}, {0xCB});
+    Bytes bytes = fs::read_file(table);
+    const Bytes jumps{0x2E, 0xFF, 0xA7, 0xA5, 0x01, 0xAF, 0x01, 0xAF, 0x01, 0xAF, 0x01, 0xAF, 0x01, 0xAF, 0x01, 0x6A, 5};
+    std::ranges::copy(jumps, bytes.begin() + static_cast<std::ptrdiff_t>(at - 0x10));
+    fs::write_file(table, bytes);
+    options.tables->place["frees"] = {4, 0x1A0};
+    CB_CHECK_EQ(pushes(table), std::string("2 of 1"));
 });
 
 // A register the C did not set for an interrupt, and reads after it, holds what the original's holds: not what the build's code had in it before.
@@ -1181,9 +1189,12 @@ CB_TEST("verify.isolated16.a_call_before_the_first_that_minds_the_frame_is_compa
 // Two bodies of one function of segment 4, each put in its own copy of the module, judged one against the other. It may call `one`, which takes a far pointer, and name
 // `other`, which begins elsewhere in the second.
 struct HandingOver {
-    static constexpr std::uint32_t kFunction = 0x13A, kOne = 0x1C0, kOther = 0x1C4, kOtherMoved = 0x1C8;
+    static constexpr std::uint32_t kFunction = 0x13A, kOne = 0x1C0, kOther = 0x1C4, kOtherMoved = 0x1C8, kText = 0x1D0;
     IsoWorld w;
     Bytes module = fs::read_file(iso_module());
+    std::string text, text_ours, elsewhere;   // (what lies at kText, and in ours 10h further on)
+    std::uint32_t text_segment = 4;
+    std::uint32_t further = 0;   // (segment 3 is bytes 1, 2, 3 ...; in ours they begin so much further on)
 
     static void call_one(Bytes& code) {
         const std::uint32_t rel = kOne - (kFunction + static_cast<std::uint32_t>(code.size()) + 3);
@@ -1203,19 +1214,32 @@ struct HandingOver {
         const formats::ne::Segment segment = formats::ne::Module::open(module).segments()[3];
         const std::size_t at = segment.file_offset;
         int n = 0;
-        const auto module_of = [&](const Bytes& code, std::uint32_t other) {
+        const auto module_of = [&](const Bytes& code, std::uint32_t other, const std::string& beside) {
             Bytes bytes = module;
             std::ranges::copy(code, bytes.begin() + static_cast<std::ptrdiff_t>(at + kFunction));
             const Bytes one{0xC2, 4, 0}, ret{0xC3};
             std::ranges::copy(one, bytes.begin() + static_cast<std::ptrdiff_t>(at + kOne));
             std::ranges::copy(ret, bytes.begin() + static_cast<std::ptrdiff_t>(at + other));
+            const std::size_t texts = formats::ne::Module::open(module).segments()[text_segment - 1].file_offset + kText;
+            if (!beside.empty()) std::copy_n(beside.c_str(), beside.size() + 1, bytes.begin() + static_cast<std::ptrdiff_t>(texts));
+            if (further != 0) {
+                const formats::ne::Module m = formats::ne::Module::open(module);
+                const formats::ne::Segment third = m.segments()[2];
+                const std::uint32_t moved = other == kOtherMoved ? further : 0, length = third.length + moved;
+                for (std::uint32_t i = 0; i < length; ++i) bytes[third.file_offset + i] = i < moved ? 0 : static_cast<std::uint8_t>(i - moved + 1);
+                const std::size_t entry = bytes[0x3C] + 256u * bytes[0x3D];
+                const std::size_t table = entry + bytes[entry + 0x22] + 256u * bytes[entry + 0x23] + 2 * 8;   // (the third of its segments)
+                bytes[table + 2] = bytes[table + 6] = static_cast<std::uint8_t>(length);
+                bytes[table + 5] &= 0xFE;   // (no relocations)
+            }
+            if (!elsewhere.empty() && other == kOtherMoved) std::copy_n(elsewhere.c_str(), elsewhere.size() + 1, bytes.begin() + static_cast<std::ptrdiff_t>(texts + 0x10));
             bytes[at + segment.length] = bytes[at + segment.length + 1] = 0;   // (no relocations: they are the code's that was there, and one fell on the call)
             const sfs::path file = w.dir.path() / std::format("handing{}", n++) / "lz.dll";
             fs::write_file(file, bytes);
             fs::write_text(file.parent_path() / "m.map", std::format("0004:{:08x}  _hands\n0004:{:08x}  _one\n0004:{:08x}  _other\n", kFunction, kOne, other));
             return file;
         };
-        const sfs::path first = module_of(original, kOther), second = module_of(ours, kOtherMoved);
+        const sfs::path first = module_of(original, kOther, text), second = module_of(ours, kOtherMoved, text_ours);
         Isolated16Options options;
         options.workers = 1;
         options.image = second;
@@ -1259,6 +1283,129 @@ CB_TEST("verify.isolated16.a_record_a_call_is_handed_the_address_of_is_compared"
         CB_CHECK(other.verdict == store::Verdict::Divergent);
         CB_CHECK(other.why.find("hands one another record: byte 0 at argument 1") != std::string::npos);
     }
+});
+
+// What a call through a pointer is handed is compared, though nobody knows its callee: how many words, and which. DSKMAINT's 4:BC80 pushed fourteen and its C two, and
+// that passed.
+CB_TEST("verify.isolated16.a_call_through_a_pointer_is_handed_the_same_words", [] {
+    HandingOver h;
+    using Words = std::vector<std::uint8_t>;
+    const auto push = [](Bytes& code, const Words& words) {
+        for (const std::uint8_t w : words) code.insert(code.end(), {0x6A, w});
+    };
+    // enter 2, 0 / cmp word [bp+4], 0 / je end / ... / end: xor ax, ax / leave / ret 2
+    const auto ended = [](const Bytes& inner) {
+        Bytes code{0xC8, 2, 0, 0, 0x83, 0x7E, 4, 0, 0x74, static_cast<std::uint8_t>(inner.size())};
+        code.insert(code.end(), inner.begin(), inner.end());
+        return HandingOver::ended(std::move(code));
+    };
+    const Bytes call{0xFF, 0x1E, 0x20, 0};   // call far [20h]
+    const auto calls = [&](const Words& words, const Bytes& after = {}) {
+        Bytes code;
+        push(code, words);
+        code.insert(code.end(), call.begin(), call.end());
+        code.insert(code.end(), after.begin(), after.end());
+        return ended(code);
+    };
+    const auto refused = [&](const Bytes& a, const Bytes& b, std::string_view why) {
+        const Isolated16Answer answer = h.judge(a, b);
+        CB_CHECK(answer.verdict == store::Verdict::Divergent);
+        CB_CHECK(answer.why.find(why) != std::string::npos);
+    };
+    const Isolated16Answer same = h.judge(calls({1, 2, 3}), calls({1, 2, 3}));
+    CB_CHECK_EQ(same.why, "");
+    CB_CHECK(same.verdict == store::Verdict::Equivalent);
+    CB_CHECK(same.ran.find("arguments not known") == std::string::npos);
+    // (its result goes, with a word pushed before it, to another nobody knows: whose word that was is not known, and the verdict says so)
+    const Bytes unknown = calls({1, 2}, {0x50, 0xFF, 0x1E, 0x24, 0});   // push ax / call far [24h]
+    const Isolated16Answer open = h.judge(unknown, unknown);
+    CB_CHECK(open.verdict == store::Verdict::Equivalent);
+    CB_CHECK(open.ran.find("; arguments not known: 0148") != std::string::npos);
+    refused(calls({1, 2, 3}), calls({2, 3}), "handed 3 words by the original, 2 by ours");
+    refused(calls({1, 2, 3}), calls({0, 1, 2, 3}), "handed 3 words by the original, 4 by ours");
+    refused(calls({1, 2, 3}), calls({1, 5, 3}), "handed 5 as argument 2 from the last, the original 2");
+    // (the caller's to take off: add sp, n)
+    const auto cleaned = [](std::uint8_t n) { return Bytes{0x83, 0xC4, n}; };
+    CB_CHECK_EQ(h.judge(calls({1, 2, 3}, cleaned(6)), calls({1, 2, 3}, cleaned(6))).why, "");
+    refused(calls({1, 2, 3}, cleaned(6)), calls({2, 3}, cleaned(4)), "handed 3 words by the original, 2 by ours");
+    // (one among the arguments of a call of its own: the word pushed before it is the other's, as in ours that makes this call first. push 7 / push 1 / call far [20h] /
+    // push ax / call one; push 1 / call far [20h] / push 7 / push ax / call one)
+    const auto inside = [&](bool first, std::uint8_t handed) {
+        constexpr std::size_t kStart = 10;
+        Bytes code;
+        if (!first) push(code, {7});
+        push(code, {1, handed});
+        code.insert(code.end(), call.begin(), call.end());
+        if (first) code.insert(code.end(), {0x8B, 0xD8}), push(code, {7});   // (mov bx, ax)
+        code.push_back(first ? 0x53 : 0x50);
+        const std::uint32_t rel = HandingOver::kOne - (HandingOver::kFunction + static_cast<std::uint32_t>(kStart + code.size()) + 3);
+        code.insert(code.end(), {0xE8, static_cast<std::uint8_t>(rel), static_cast<std::uint8_t>(rel >> 8)});
+        return ended(code);
+    };
+    CB_CHECK_EQ(h.judge(inside(false, 2), inside(true, 2)).why, "");
+    // (the same words pushed on two ways to one call: cmp word [bp+4], 1 / push 1 / je a / push 2 / jmp b / a: push 3 / b: call far [20h])
+    const auto shared = [&](bool lost) {
+        Bytes code{0x6A, 1, 0x83, 0x7E, 4, 1, 0x74, 4, 0x6A, 2, 0xEB, 2, 0x6A, 3};
+        if (lost) code = {0x83, 0x7E, 4, 1, 0x74, 4, 0x6A, 2, 0xEB, 2, 0x6A, 3};
+        code.insert(code.end(), call.begin(), call.end());
+        return ended(code);
+    };
+    CB_CHECK_EQ(h.judge(shared(false), shared(false)).why, "");
+    refused(shared(false), shared(true), "handed 2 words by the original, 1 by ours");
+});
+
+// A text beside the code whose address the C gives as a number is right while the build has the text there, and wrong when it has something else (CTL3DV2's
+// CTL3DWININICHANGE in a build that ordered the segment otherwise).
+CB_TEST("verify.isolated16.a_number_that_is_a_texts_address_is_the_text", [] {
+    HandingOver h;
+    Bytes code{0xC8, 0, 0, 0, 0x0E, 0x68, static_cast<std::uint8_t>(HandingOver::kText), HandingOver::kText >> 8};   // enter 0, 0 / push cs / push offset text / call one
+    HandingOver::call_one(code);
+    code = HandingOver::ended(std::move(code));
+    h.text = "kanji", h.text_ours = "kanji";
+    CB_CHECK_EQ(h.judge(code, code).why, "");
+    h.text_ours = "hangeul";
+    const Isolated16Answer other = h.judge(code, code);
+    CB_CHECK(other.verdict == store::Verdict::Divergent);
+    CB_CHECK(other.why.find("the text 'kanji'") != std::string::npos);
+    h.text = "\x01\x02\x03\x04";   // (no text)
+    CB_CHECK_EQ(h.judge(code, code).why, "");
+});
+
+// And one the C names is the text wherever the build puts it, in a segment beside code or in one that holds texts only (NETDI's 54): what the call answers is the same too.
+CB_TEST("verify.isolated16.a_text_the_build_has_elsewhere_is_the_text", [] {
+    for (const std::uint32_t segment : {4u, 2u}) {   // (the functions are all in 4)
+        HandingOver h;
+        h.text_segment = segment;
+        // enter 0, 0 / push the segment / push offset text / call one / mov [20h], ax
+        const auto hands = [segment](std::uint32_t text) {
+            const std::uint32_t selector = (w16::kModuleSlot + segment - 1) * 8;
+            Bytes code{0xC8, 0, 0, 0, 0x68, static_cast<std::uint8_t>(selector), static_cast<std::uint8_t>(selector >> 8), 0x68, static_cast<std::uint8_t>(text), static_cast<std::uint8_t>(text >> 8)};
+            HandingOver::call_one(code);
+            code.insert(code.end(), {0xA3, 0x20, 0});
+            return HandingOver::ended(std::move(code));
+        };
+        constexpr std::uint32_t kElsewhere = HandingOver::kText + 0x10;
+        h.text = "kanji", h.text_ours = "hangeul", h.elsewhere = "kanji";
+        CB_CHECK_EQ(h.judge(hands(HandingOver::kText), hands(kElsewhere)).why, "");
+        CB_CHECK(h.judge(hands(HandingOver::kText), hands(HandingOver::kText)).verdict == store::Verdict::Divergent);   // (the number, where another text lies)
+        h.elsewhere = "kanja";
+        CB_CHECK(h.judge(hands(HandingOver::kText), hands(kElsewhere)).verdict == store::Verdict::Divergent);
+        h.text = h.elsewhere = "%";   // (two bytes beside code are no text, in a segment without code they are)
+        CB_CHECK((h.judge(hands(HandingOver::kText), hands(kElsewhere)).verdict == store::Verdict::Divergent) == (segment == 4));
+    }
+    // What is no text, a table in such a segment, is the same place where the build has the whole segment further on: segment 3, 18h bytes, lies 2 bytes further in ours.
+    HandingOver h;
+    h.further = 2;
+    const auto hands = [](std::uint8_t at) {
+        constexpr std::uint32_t kSelector = (w16::kModuleSlot + 2) * 8;
+        Bytes code{0xC8, 0, 0, 0, 0x68, kSelector & 0xFF, kSelector >> 8, 0x6A, at};
+        HandingOver::call_one(code);
+        code.insert(code.end(), {0xA3, 0x20, 0});
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK_EQ(h.judge(hands(4), hands(6)).why, "");
+    CB_CHECK(h.judge(hands(4), hands(7)).verdict == store::Verdict::Divergent);
+    CB_CHECK(h.judge(hands(4), hands(4)).verdict == store::Verdict::Divergent);
 });
 
 // A double is eight bytes. Its upper half, which is all there is of 1.0 and 2.0, is compared where it is left in memory and where a call gets its address; two stores

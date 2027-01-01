@@ -404,12 +404,13 @@ std::optional<Frame16> win16_frame_slots(std::string_view text, std::string_view
 JumpTable::JumpTable(Bytes segment_code, std::uint32_t segment) : code_(std::move(segment_code)), segment_(segment) {}
 
 std::optional<JumpTable::Table> JumpTable::table_of(CodeSpan span, const platforms::Insn& jump, std::uint32_t site, std::optional<std::uint32_t> last, bool by_bytes) const {
-    static const Regex through(R"(^word ptr cs:\[(bx|si|di) \+ (0x)?([0-9a-f]+)\]$)");
+    static const Regex through(R"(^word ptr cs:\[(bx|si|di) ([+-]) (0x)?([0-9a-f]+)\]$)");
     const auto m = jump.mnemonic == "jmp" ? through.search(jump.op_str) : std::nullopt;
     if (!m) return std::nullopt;
     Table table;
     table.site = site;
-    table.at = text::parse_int<std::uint32_t>(m->group(3), m->has(2) ? 16 : 10).value_or(0);
+    table.at = text::parse_int<std::uint32_t>(m->group(4), m->has(3) ? 16 : 10).value_or(0);
+    if (m->group(2) == "-") table.at = (0x10000 - table.at) & 0xFFFF;   // (from 8000h on: DSKMAINT's 4:C164 `cs:[bx - 3E97h]`, of whose 1797 instructions 470 were counted)
     // (it ends where a place it leads to begins, at a word that is no place in the function, and with the last number the function lets through)
     const std::size_t most = last && !by_bytes ? *last + std::size_t{1} : code_.size();
     std::uint32_t stop = static_cast<std::uint32_t>(std::min<std::size_t>(span.end, code_.size()));
@@ -485,6 +486,7 @@ JumpTable::Reach JumpTable::reach(CodeSpan span, const std::set<std::uint64_t>& 
         if (ins.mnemonic == "call" || ins.mnemonic == "lcall") {
             ++out.calls;
             if (!went) out.calls_not_run.push_back(off);
+            else if (!ins.op_str.empty() && !(ins.op_str[0] >= '0' && ins.op_str[0] <= '9')) out.pointer_calls_run.push_back(off);
         }
     });
     std::ranges::sort(out.calls_not_run);

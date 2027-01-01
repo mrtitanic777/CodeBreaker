@@ -620,8 +620,13 @@ CB_TEST("build.module.report_tells_how_much_of_each_function_was_run", [] {
     b.checked["silent"] = "";   // (a verdict that does not say how much ran is not one that all did)
     const std::string report = b.report();
     CB_CHECK(mt_has(report, "4 functions' C did what the original does: 1 with every instruction of the original run"));
-    CB_CHECK(mt_has(report, "3 NOT WHOLLY CHECKED: part of the original was never run (2 of them less than half of it)"));
+    CB_CHECK(mt_has(report, "3 NOT WHOLLY CHECKED: part of the original was never run or compared (2 of them less than half of it run)"));
+    CB_CHECK(!mt_has(report, "through a pointer"));
     CB_CHECK(mt_has(report, "silent 0%, little 4%, most 99%"));
+    b.checked["pointer"] = "paths 2 (all), ran 20 of 20 instructions, 2 of 2 calls; arguments not known: BE93";   // (all of it ran, and yet not all was compared)
+    CB_CHECK(mt_has(b.report(), "5 functions' C did what the original does: 1 with every instruction of the original run"));
+    CB_CHECK(mt_has(b.report(), "1 call through a pointer with arguments that could not be compared"));
+    b.checked.erase("pointer");
     for (int i = 0; i < 100; ++i) b.checked[std::format("f{}", i)] = "ran 9 of 10 instructions, 0 of 0 calls";
     CB_CHECK(mt_has(b.report(), "and 43 more: checked.txt in the build's folder"));
 });
