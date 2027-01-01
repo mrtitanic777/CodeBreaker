@@ -549,6 +549,14 @@ std::string without_stubs(std::string_view text, const std::map<std::string, std
     });
 }
 
+bool named_in(std::string_view name, std::span<const std::string* const> texts) {
+    const auto of_a_word = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; };
+    for (const std::string* text : texts)
+        for (std::size_t at = text->find(name); at != std::string::npos; at = text->find(name, at + 1))
+            if ((at == 0 || !of_a_word((*text)[at - 1])) && (at + name.size() >= text->size() || !of_a_word((*text)[at + name.size()]))) return true;
+    return false;
+}
+
 bool handed_on(std::string_view name, std::span<const std::string* const> texts) {
     bool found = false;
     for (const std::string* text : texts) {

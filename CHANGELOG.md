@@ -21,6 +21,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   kept where another function keeps a function's is counted from as a number: WIN32K.SYS of Windows NT 4.0 compiles.
 - **A stub of an import is no function that calls itself** (2026-12-31): `jmp [import]` with the import's own name was written as one that never came back. The calls are the import's, and
   the stub is left out of a 32-bit program's C.
+- **A switch over every character and -1 is read whole** (2027-01-01): the index the program checks (257 values) is taken, not the byte its table gives, and a table of places ends where
+  one is outside the program. Functions whose only use is their address stay in the C, and the list of source files names the functions that have no C.
 - **32-bit code that reads the processor's interrupt or segment table keeps the whole address** (2026-12-31). `sidt`, `sgdt`, `lidt` and `lgdt` move six bytes, of which the C had
   four; they are helpers that build now. Nine HALs of Windows NT 4 compile. A float used as a number, an address made a float, a NAN and a float in a structure keep their bits.
 - **Functions behind a table are found in more 32-bit programs** (2026-12-31). A function that other code calls was missed when a table lay right before it and it began with an unusual

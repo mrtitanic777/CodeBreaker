@@ -65,6 +65,8 @@ std::string without_stubs(std::string_view text, const std::map<std::string, std
 std::string helpers_used(std::span<const std::string* const> texts);
 // Whether a name stands alone as a value in one of the texts: `x = DefWindowProcA;`, `f(a,DefWindowProcA)`.
 bool handed_on(std::string_view name, std::span<const std::string* const> texts);
+// Whether one of the texts has the name as a word at all: called, handed on, or its address taken under a cast (`p = (code *)V86TrapDRecovery;`).
+bool named_in(std::string_view name, std::span<const std::string* const> texts);
 // A function whose callers give it more arguments or fewer, and that takes only the address of the one from which they differ, was written with an open list:
 // `int4 __cdecl put(int4 id,xunknown1 a2) { .. = &a2; }` is `put(int4 id,...)`. -> its heading, and `text` with it, or nullopt.
 // Whether every call of `name` in the texts has `count` arguments (true where nothing calls it).

@@ -733,7 +733,10 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     result.order = order;
     result.by_va = got.by_va;
     for (const std::string& name : finals) {
-        const bool named = std::ranges::any_of(order, [&](const std::string& n) { return n != name && out.contains(n) && internal::has(out.at(n), name + "("); });
+        const bool named = std::ranges::any_of(order, [&](const std::string& n) {
+            const std::string* text = n == name ? nullptr : out.find(n);
+            return text != nullptr && internal::named_in(name, std::span(&text, 1));
+        });
         const auto head = final_declared.find(name);
         if (named || head == final_declared.end()) continue;
         std::erase(result.order, name);

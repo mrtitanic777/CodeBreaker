@@ -715,6 +715,9 @@ CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {
     CB_CHECK(helpers.find("builtin_wcsncpy") == std::string::npos);
     CB_CHECK(ct::internal::handed_on("DefWindowProcA", used));
     CB_CHECK(!ct::internal::handed_on("CallWindowProcA", used));
+    const string taken = "  p = (code *)V86TrapDRecovery;\n";   // (a use all the same: its function stays)
+    const string* const one[] = {&taken};
+    CB_CHECK(ct::internal::named_in("V86TrapDRecovery", one) && !ct::internal::named_in("TrapDRecovery", one) && !ct::internal::named_in("V86TrapD", one));
     CB_CHECK(ct::internal::called_with("_inpw", 1, used) && ct::internal::called_with("builtin_strncpy", 3, used) && ct::internal::called_with("DefWindowProcA", 4, used));
     CB_CHECK(!ct::internal::called_with("builtin_strncpy", 2, used) && !ct::internal::called_with("_inpw", 0, used));
     const std::string nested = "  a = f(g(1,2),\"a,(\",(b,c));\n  f(',',\n    x,y);\n";

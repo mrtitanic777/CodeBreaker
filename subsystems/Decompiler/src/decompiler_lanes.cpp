@@ -1624,7 +1624,8 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
             const std::vector<pe_split::Function> functions = pe_split::functions_of(carve, named);
             const std::string base = stem.substr(0, stem.rfind('.'));
             std::set<pe_split::Va> runtime;
-            for (const Va va : context_.environment->runtime_functions(module)) runtime.insert(static_cast<pe_split::Va>(va));
+            for (const Va va : context_.environment->runtime_functions(module))   // (what the program exports is its own, whatever it reads like: VSBMP's VwStreamSeek)
+                if (!carve.exports().contains(static_cast<formats::pe_functions::Va>(va))) runtime.insert(static_cast<pe_split::Va>(va));
             std::vector<pe_split::Module> objects = pe_split::codeview_modules(carve.image());
             if (objects.empty()) {   // (not in the program itself: in a symbol file of its own)
                 for (auto& [object, spans] : context_.environment->linked_objects(module)) {
@@ -1642,9 +1643,10 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
         }
     }
     if (const std::scoped_lock hold(not_made_lock_); !not_made_.empty()) {
-        text += std::format("\n/* {} without C:\n", not_made_.size() == 1 ? "1 function" : std::to_string(not_made_.size()) + " functions");
-        for (const auto& [va, f] : not_made_) text += std::format("     {}  {}\n", f.name, f.why.empty() ? "no reason was given" : f.why);
-        text += "*/\n";
+        std::string missing = std::format("{} without C:\n", not_made_.size() == 1 ? "1 function" : std::to_string(not_made_.size()) + " functions");
+        for (const auto& [va, f] : not_made_) missing += std::format("     {}  {}\n", f.name, f.why.empty() ? "no reason was given" : f.why);
+        text += "\n/* " + missing + "*/\n";
+        if (!files.empty() && files.back().first.ends_with(".txt")) files.back().second += "\n" + missing;   // (several files: in the list of them)
     }
     return {std::move(text), std::move(files), order.size(), p.total, p.library, p.native_written, std::move(p.native_omitted), p.native_kept_c, p.native_kept_raw, std::move(class_files)};
 }

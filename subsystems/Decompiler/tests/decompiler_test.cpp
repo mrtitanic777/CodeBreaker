@@ -1626,6 +1626,30 @@ CB_TEST("decompile.decompiler.a_dos_switch_reads_its_table_in_its_own_segment", 
     CB_CHECK_EQ(dt_has(text, "0x51") && dt_has(text, "0x52") && dt_has(text, "0x53") ? string() : text, string());
 });
 
+// A switch over a character and the -1 behind the last one: 257 values, looked up in a table of bytes. A byte was taken as the smaller choice, and its 256 values read
+// from a table of three places (VSWPF's VwStreamRead and the kernel's own opcodes, both of Windows NT 4, were lost).
+CB_TEST("decompile.decompiler.a_switch_over_a_character_and_its_end_reads_both_tables", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // mov eax, [esp+4] / inc eax / cmp eax, 100h / ja other / movzx ecx, byte ptr [eax+401038h] / jmp [ecx*4+40102Ch] / other: xor eax, eax / ret
+    // mov eax, 51h / ret / mov eax, 52h / ret; the table of places; the table of bytes
+    cb::Bytes code = {0x8B, 0x44, 0x24, 0x04, 0x40, 0x3D, 0, 1, 0, 0, 0x77, 0x0E, 0x0F, 0xB6, 0x88, 0x38, 0x10, 0x40, 0, 0xFF, 0x24, 0x8D, 0x2C, 0x10, 0x40, 0,
+                      0x33, 0xC0, 0xC3, 0xB8, 0x51, 0, 0, 0, 0xC3, 0xB8, 0x52, 0, 0, 0, 0xC3, 0xCC, 0xCC, 0xCC,
+                      0x1A, 0x10, 0x40, 0, 0x1D, 0x10, 0x40, 0, 0x23, 0x10, 0x40, 0};
+    code.resize(0x38 + 0x101);
+    code[0x38] = 1;
+    code[0x38 + 0x42] = 2;
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\t139\nF\t401000\tpicks\t0\nP\t401000\t-\t4\n");
+    const auto text = dc::Decompiler(c).run(f.description).texts.at("picks");
+    CB_CHECK_EQ(dt_has(text, "0x51") && dt_has(text, "0x52") && !dt_has(text, "failed") ? string() : text, string());
+});
+
 // A local's far address given to a function is its two words: the stack's segment, pushed as it is, was taken for a register saved (NETDI's sub_42_00A0).
 CB_TEST("decompile.decompiler.a_locals_far_address_is_passed_as_one", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
