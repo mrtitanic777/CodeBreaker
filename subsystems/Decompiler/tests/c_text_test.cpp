@@ -700,6 +700,12 @@ CB_TEST("decompile.c_text.a_function_with_an_open_list", [] {
     CB_CHECK_EQ(ct::internal::open_list("put", whole, broken, with_more).value_or("none"), string("int4 __cdecl put(int4 id,int4 n,...)"));
     CB_CHECK_EQ(broken, string("int4 __cdecl put(int4 id,int4 n,...)\n\n{\n  p = (xunknown1 *)((int4 *)&n + 1);\n  q = *(xunknown1 *)((int4 *)&n + 1);\n}\n"));
     CB_CHECK_EQ(text, plain);
+    // the first of them, used as a pointer: `->` and `[` would take the cast's place first
+    string pointed = "int4 __cdecl\nput(int4 id,int4 n,s_put_a3 *a3)\n\n{\n  p = a3->f_4;\n  q = a3[1];\n  r = &a3;\n}\n";
+    const string* of_pointed[] = {&more, &pointed};
+    CB_CHECK(ct::internal::open_list("put", "int4 __cdecl put(int4 id,int4 n,s_put_a3 *a3)", pointed, of_pointed).has_value());
+    CB_CHECK(pointed.find("(*(s_put_a3 * *)((int4 *)&n + 1))->f_4") != string::npos);
+    CB_CHECK(pointed.find("(*(s_put_a3 * *)((int4 *)&n + 1))[1]") != string::npos);
 });
 
 CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {

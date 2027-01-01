@@ -15,7 +15,8 @@ namespace {
 
 namespace aa_text = cb::text;
 
-constexpr std::array<std::string_view, 5> kExtensions = {".dll", ".exe", ".drv", ".cpl", ".ocx"};
+// (".sys": WIN32K.SYS, CLASS2.SYS and the other drivers of Windows NT that export functions: the display drivers called EngFreeMem as if they removed its arguments)
+constexpr std::array<std::string_view, 6> kExtensions = {".dll", ".exe", ".drv", ".cpl", ".ocx", ".sys"};
 
 // The longest forwarder string read from the export directory.
 constexpr std::size_t kForwarderBytes = 128;

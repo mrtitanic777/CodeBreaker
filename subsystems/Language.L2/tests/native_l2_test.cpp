@@ -331,6 +331,46 @@ CB_TEST("translate.native_l2.a_byte_without_a_sign_is_equal_to_a_char", [] {
     CB_CHECK(framed.find("== (uint1)_f.cStack_10") != std::string::npos);
 });
 
+// A place counted to in a local keeps its address an address: Microsoft's C 9 drops what was put in the local otherwise. (Windows NT 4's TSD32)
+CB_TEST("translate.native_l2.a_place_counted_to_in_a_local_stays_an_address", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const std::set<std::string> none;
+    const Json number = Json{{"kind", "i32"}}, pointer = ptr(Json{{"kind", "i16"}}, "near");
+    const auto cast = [](const Json& type, const Json& x) { return Json{{"node", "Cast"}, {"type", type}, {"x", x}}; };
+    const Json local = Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", "xStack_14"}}}, {"type", Json{{"kind", "class"}, {"name", "xunknown4"}}}};
+    const Json index = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "a1"}}}, {"type", number}};
+    const Json address = Json{{"node", "Unary"}, {"op", "&"}, {"x", local}, {"type", ptr(local["type"], "near")}};
+    const auto read = [&](const Json& step) {
+        Json sum = binary("+", cast(number, address), step);
+        sum["type"] = number;
+        const Json value = Json{{"node", "Unary"}, {"op", "*"}, {"type", Json{{"kind", "i16"}}}, {"x", cast(pointer, Json{{"node", "Paren"}, {"x", sum}})}};
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", value}}}), {{"a1", number}}, {"xStack_14"}, cb::translate::ctree::Lane::flat32, &none);
+    };
+    CB_CHECK(read(index).find("(char *)&") != std::string::npos);
+    CB_CHECK(read(index).find("(int4)&") == std::string::npos);
+    Json two = lit(2);
+    two["type"] = number;
+    CB_CHECK(read(two).find("(char *)&") == std::string::npos);   // (a fixed place: the compilers see that one)
+});
+
+CB_TEST("translate.native_l2.a_store_of_what_is_there_is_kept", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const std::set<std::string> none;
+    const Json number = Json{{"kind", "i32"}};
+    const auto through = [&](const char* name) {
+        const Json a = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", name}}}, {"type", number}};
+        return Json{{"node", "Unary"}, {"op", "*"}, {"type", number}, {"x", Json{{"node", "Cast"}, {"type", ptr(number, "near")}, {"x", a}}}};
+    };
+    const auto text = [&](const char* to, const char* from) {
+        const Json assign = Json{{"node", "Assign"}, {"target", through(to)}, {"value", through(from)}, {"type", number}};
+        return win16_text(lib, Json::array({Json{{"node", "ExprStmt"}, {"expr", assign}}}), {{"a1", number}, {"a2", number}}, {}, cb::translate::ctree::Lane::flat32, &none);
+    };
+    CB_CHECK(text("a1", "a1").find("*(volatile int4 *)a1 = *(int4 *)a1;") != std::string::npos);
+    CB_CHECK(text("a1", "a2").find("volatile") == std::string::npos);
+});
+
 // A jump written over the beginning of a function, and a place counted from where one begins. (Windows NT 4's kernel and HALMPS did not compile.)
 CB_TEST("translate.native_l2.a_function_written_over_is_its_bytes", [] {
     const nl::Library* lib = library();

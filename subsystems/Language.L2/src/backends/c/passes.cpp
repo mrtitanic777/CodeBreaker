@@ -2460,6 +2460,8 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>& arrays);
 void p_globals_through(Nodes& nodes, const std::set<std::string>& arrays);
 void p_locals_through(Nodes& nodes, const std::set<std::string>& arrays);
 void p_wide_locals(Nodes& nodes, const std::set<std::string>& arrays);
+void p_places_in_locals(Nodes& nodes, const std::set<std::string>& arrays);
+void p_written_back(Nodes& nodes, const std::set<std::string>& arrays);
 void p_struct_numbers(Nodes& nodes, const std::set<std::string>& arrays);
 void p_flat_steps(Nodes& nodes, const std::set<std::string>& arrays);
 void p_float_arguments(Nodes& nodes, const std::set<std::string>& arrays);
@@ -2594,6 +2596,8 @@ void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
         {"globals_through", p_globals_through},
         {"globals_through", p_wide_locals},
         {"globals_through", p_locals_through},
+        {"globals_through", p_places_in_locals},
+        {"globals_through", p_written_back},
         {"globals_through", p_struct_numbers},
         {"globals_through", p_flat_steps},
         {"globals_through", p_float_arguments},

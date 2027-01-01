@@ -35,6 +35,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   still not found. A program with the table is read as before.
 - **HFS Plus disks open** (2027-01-01): `inspect`, `list` and `extract` read a Mac OS Extended volume, at the start of an image or after boot code, with files in many pieces and resource forks
   (each as `<name>.rsrc`). Nothing is written to one, and files the system keeps compressed are not unpacked.
+- **Almost every `__try` comes back in the C of a 32-bit program** (2027-01-01): 4,100 of the 4,188 in Windows NT 4.0's own programs, where 3,504 did. A filter may choose and share its ends,
+  code of a `__finally` may read the thread's block, and a store the compiler hid in a `__try` is kept. A small function in front of one with a `__try` is not taken for it.
+- **Programs that import from a driver, and what Windows NT 4.0's programs showed when their C was built and run beside the original** (2027-01-01): the functions of `WIN32K.SYS`, `CLASS2.SYS`
+  and the other drivers are known with their arguments. Tables that lie among the code with breakpoints between them, places counted from a table, and `p - _iob` are names now and no numbers; a table whose
+  first index is a character is the right table (Microsoft's `printf` wrote no numbers). A store of what is there already, which asks whether a place can be written, stays. One `case` of a `switch` that
+  leaves a `__try` no longer takes the next with it, and a structure read, counted with or written as a number, a field of a place that is two variables, and a variable with a quote as a character before
+  it (`'\"'`) are written so that they compile.
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

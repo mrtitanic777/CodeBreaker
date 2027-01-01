@@ -1083,10 +1083,10 @@
       ],
       "linked": true,
       "files": 73,
-      "lines": 18215,
+      "lines": 18254,
       "publicHeaderLines": 2542,
       "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 999
+      "largestFileLines": 1007
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1273,7 +1273,7 @@
       "exports": [],
       "linked": true,
       "files": 134,
-      "lines": 51489,
+      "lines": 51738,
       "publicHeaderLines": 4280,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 6258
@@ -1718,7 +1718,7 @@
       "exports": [],
       "linked": true,
       "files": 55,
-      "lines": 29216,
+      "lines": 29331,
       "publicHeaderLines": 3946,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
       "largestFileLines": 2919
@@ -1888,7 +1888,7 @@
       "exports": [],
       "linked": true,
       "files": 284,
-      "lines": 61564,
+      "lines": 61704,
       "publicHeaderLines": 8385,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1925,7 +1925,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17451,
+      "lines": 17453,
       "publicHeaderLines": 2869,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1685921,
+    "lines": 1686466,
     "exports": 116
   }
 }

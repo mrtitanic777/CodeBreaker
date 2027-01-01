@@ -90,7 +90,8 @@ CB_TEST("decompile.try_frames.what_cannot_be_shown_is_left_alone", [] {
         CB_CHECK(m.shown.frames.empty() && m.shown.lines.empty());
         return m.shown.refused.contains(m.at) ? m.shown.refused.at(m.at) : string("-");
     };
-    CB_CHECK_EQ(why({{0x39, {0xEB, 0x00, 0xC3}}}), string("a filter with code of its own"));                 // (a jump in it)
+    CB_CHECK_EQ(why({{0x39, {0xEB, 0x00, 0xC3}}}), string("a filter with code of its own"));                 // (nothing in it)
+    CB_CHECK_EQ(why({{0x39, {0x8B, 0x00, 0xE2, 0xFC, 0xC3}}}), string("a filter with code of its own"));     // (it counts with ecx)
     CB_CHECK_EQ(why({{0x39, {0x8B, 0x45, 0xE8, 0xC3}}}), string("a filter with code of its own"));           // (the frame's own words)
     CB_CHECK_EQ(why({{0x64, {0, 0, 0, 0}}}), string("a __finally with a __try in it"));
     CB_CHECK_EQ(why({{0x24, {0x8B, 0xD8}}}), string("the number of a __try that nothing says"));   // mov ebx, eax
@@ -161,6 +162,12 @@ CB_TEST("decompile.try_frames.a_loop_that_ends_when_it_is_caught", [] {
                 string("  while( true ) {\n    __try {\n      g(5);\n    }\n    __except (1) {\n      break;\n    }\n  }\n  return 1;\n"));
 });
 
+// a label at the end of a block inside the __try: a jump to it stays inside
+CB_TEST("decompile.try_frames.a_label_before_the_end_of_a_block_is_inside", [] {
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    do {\n      if (*a1 == 0) {\n        goto again;\n      }\n      g(1);\nagain:;\n    } while (*a1 != 2);\n    xRamc0010008 = 1;\n  }\n  return 1;\n"),
+                string("  __try {\n    do {\n      if (*a1 == 0) {\n        goto again;\n      }\n      g(1);\nagain:\n      ;\n    } while (*a1 != 2);\n  }\n  __except (1) {\n  }\n  return 1;\n"));
+});
+
 // a jump out of the __try behind its end
 CB_TEST("decompile.try_frames.a_jump_behind_the_end_is_done_behind_the_words", [] {
     CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (*a1 == 0) {\n      xRamc0010008 = 1;\n      goto out;\n    }\n    xRamc0010008 = 1;\n  }\n  g(1);\nout:\n  return 1;\n"),
@@ -211,6 +218,42 @@ CB_TEST("decompile.try_frames.a_filter_is_shown_before_its_handler", [] {
     CB_CHECK(!std::ranges::search(all, asks).empty());
 });
 
+// `code == a || code == b`: jumps among its own code, and the end of another's
+CB_TEST("decompile.try_frames.a_filter_may_choose", [] {
+    cb::fs::ScopedTempDir dir("tries");
+    const auto all = [&](std::initializer_list<Changed> changes) {
+        const MadeFrame m = made_of(changes, dir.path());
+        CB_CHECK(m.shown.refused.empty());
+        CB_CHECK(m.shown.frames.at(m.at).markers.at(0).filters);
+        return cb::fs::read_file(dir.path() / "tries.bin");
+    };
+    // jne / mov eax, [eax] / ret: the jump goes to where its answer is stored
+    const Bytes chosen = all({{0x39, {0x75, 0x02, 0x8B, 0x00, 0xC3}}}), chooses{0x0F, 0x85, 2, 0, 0, 0, 0x8B, 0x00, 0xA3};
+    CB_CHECK(!std::ranges::search(chosen, chooses).empty());
+    // mov eax, [eax] / jmp 6Ch, where there is mov eax, fs:[124h] / ret
+    const Bytes shared = all({{0x39, {0x8B, 0x00, 0xEB, 0x2F}}, {0x6C, {0x64, 0xA1, 0x24, 1, 0, 0, 0xC3}}}), goes{0x8B, 0x00, 0xE9, 0, 0, 0, 0, 0x64, 0xA1, 0x24, 1, 0, 0, 0xA3};
+    const Bytes joined{0x8B, 0x00, 0x64, 0xA1, 0x24, 1, 0, 0, 0xA3};
+    CB_CHECK(!std::ranges::search(shared, goes).empty() || !std::ranges::search(shared, joined).empty());
+});
+
+// Two stores of a local with something between them that may raise: the handler finds the first one's value too.
+CB_TEST("decompile.try_frames.a_store_that_another_hides_is_kept", [] {
+    cb::fs::ScopedTempDir dir("tries");
+    // in the __try: jmp 6Ch, where there is mov [ebp - 1Ch], eax / mov al, [eax] / mov [ebp - 1Ch], eax / jmp back; the handler reads [ebp - 1Ch]
+    const MadeFrame m = made_of({{0x29, {0xEB, 0x41, 0x90, 0x90, 0x90}}, {0x6C, {0x89, 0x45, 0xE4, 0x8A, 0x00, 0x89, 0x45, 0xE4, 0xEB, 0xB8}}, {0x49, {0x8B, 0x45, 0xE4, 0x90, 0x90}}}, dir.path());
+    CB_CHECK(m.shown.refused.empty() && m.shown.frames.contains(m.at));
+    const Bytes all = cb::fs::read_file(dir.path() / "tries.bin");
+    const Bytes kept{0x89, 0x45, 0xE4, 0x50, 0x51, 0x52, 0x8D, 0x85, 0xE4, 0xFF, 0xFF, 0xFF, 0x50, 0xE8};   // the store / push eax, ecx, edx / lea eax, [ebp - 1Ch] / push eax / call
+    CB_CHECK(!std::ranges::search(all, kept).empty());
+});
+
+// A function of a few bytes in front of one with a `__try` is not that one.
+CB_TEST("decompile.try_frames.a_small_function_in_front_has_no_frame", [] {
+    cb::fs::ScopedTempDir dir("tries");
+    const MadeFrame m = made_of({{0, {0x33, 0xC0, 0xC2, 4, 0, 0x90}}}, dir.path());   // xor eax, eax / ret 4 / nop, where `mov eax, fs:[0]` was
+    CB_CHECK(m.shown.frames.empty() && m.shown.refused.empty());
+});
+
 CB_TEST("decompile.try_frames.a_filter_is_written_as_the_except_s_expression", [] {
     const tries::Frame filters{{{true, 0, 0xC0010000, true}, {false, 0, 0xC0010010}}, {-1}};
     const auto with = [&](const string& handler) {
@@ -227,6 +270,11 @@ CB_TEST("decompile.try_frames.a_filter_is_written_as_the_except_s_expression", [
                 before + "  __except (g(_exception_code())) {\n    iVar1 = _exception_code();\n    h(iVar1);\n  }\n  return 1;\n");
     CB_CHECK_EQ(with("  else {\n    iRamc0010008 = (uint4)(*(int4 *)*piRamc0010000 == -5);\n  }\n  return 1;\n"),
                 before + "  __except ((uint4)(_exception_code() == -5)) {\n  }\n  return 1;\n");
+    // it chooses: a local that is 1 or 0, or the answer itself
+    CB_CHECK_EQ(with("  else {\n    if (**piRamc0010000 == 5) {\n      iVar1 = 1;\n    }\n    else {\n      iVar1 = 0;\n    }\n    iRamc0010008 = iVar1;\n    h(1);\n  }\n  return 1;\n"),
+                before + "  __except (((_exception_code() == 5) ? 1 : 0)) {\n    h(1);\n  }\n  return 1;\n");
+    CB_CHECK_EQ(with("  else {\n    if (a1 == 0) {\n      iRamc0010008 = 1;\n    }\n    else {\n      iRamc0010008 = 0;\n    }\n    h(1);\n  }\n  return 1;\n"),
+                before + "  __except ((a1 == 0) ? 1 : 0) {\n    h(1);\n  }\n  return 1;\n");
     // anything else that it is told, a local given a value, an answer that is not there
     CB_CHECK_EQ(with("  else {\n    iRamc0010008 = 1;\n    h(iRamc0010000);\n  }\n  return 1;\n"), string("no"));
     CB_CHECK_EQ(with("  else {\n    iVar1 = g(1);\n    iRamc0010008 = 1;\n    h(iVar1);\n  }\n  return 1;\n"), string("no"));
@@ -391,6 +439,9 @@ CB_TEST("decompile.try_frames.jumps_and_codes_around_a_try", [] {
     // (the handler goes on behind it, too)
     CB_CHECK_EQ(written("  if (iRamc0010004 != 0) {\n    h(a1);\n  }\n  g(a1);\n  xRamc0010008 = 1;\n  return 1;\n"),
                 string("  __try {\n    g(a1);\n  }\n  __except (1) {\n    h(a1);\n  }\n  return 1;\n"));
+    // (one `case` ends where the next begins: Explorer's StartMenu_BkgThread)
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    while (*a1 == 0) {\n      switch(a1[1]) {\n      case 1:\n        g(a1);\n        break;\n      default:\n        goto out;\n      case 2:\n        g(a1);\n        xRamc0010008 = 1;\n        k(a1);\n        return 0;\n      case 3:\n        g(a1);\n        xRamc0010008 = 1;\n        k(a1);\n        return 2;\n      }\n    }\nout:\n    xRamc0010008 = 1;\n  }\n  else {\n    h(a1);\n  }\n  return 1;\n"),
+                string("  volatile int4 way_out_1;\n  way_out_1 = 0;\n  __try {\n    while (*a1 == 0) {\n      switch(a1[1]) {\n        case 1:\n        g(a1);\n        break;\n        default:\n        goto out;\n        case 2:\n        g(a1);\n        way_out_1 = 1;\n        goto leave_try_1;\n        case 3:\n        g(a1);\n        way_out_1 = 2;\n        goto leave_try_1;\n      }\n    }\nout:\nleave_try_1:\n    ;\n  }\n  __except (1) {\n    h(a1);\n  }\n  if (way_out_1 == 1) {\n    k(a1);\n    return 0;\n  }\n  if (way_out_1 == 2) {\n    k(a1);\n    return 2;\n  }\n  return 1;\n"));
     // (a read that only asks whether there is memory, made one with a later read: nothing would be guarded)
     CB_CHECK_EQ(written("  if (iRamc0010004 != 0) {\n    h(a1);\n  }\n  xRamc0010008 = 1;\n  return 1;\n"), string("no"));
 });
