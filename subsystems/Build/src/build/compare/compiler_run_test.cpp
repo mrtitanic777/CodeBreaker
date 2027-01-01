@@ -13,6 +13,7 @@
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
 #include "core/testing.hpp"
+#include "core/text.hpp"
 #include "toolchain/microsoft_switches.hpp"
 
 namespace run = cb::build::compare;
@@ -504,9 +505,12 @@ CB_TEST("compiler_run.results_of_any_type_are_compared", [] {
     cb::fs::write_text(folder.path() / "a.results", "# /AM /G2s /Ox\n0000 0008\n");
     cb::fs::write_text(folder.path() / "b.c", "void _far start(void) {}\n");
     const run::ProgramsRun done = run::run_folder(folder.path(), {}, 1);
-    CB_CHECK_EQ(done.programs, std::size_t{2});
-    CB_CHECK_EQ(done.wrong.size(), std::size_t{3});
-    if (done.wrong.size() != 3) return;
-    CB_CHECK_EQ(done.wrong[0], "a.c /AM /G2s /Ox: results[1] is 0007, not 0008");
-    CB_CHECK_EQ(done.wrong[2], "b.c: it has no results[...]");
+    CB_CHECK_EQ(done.programs, std::size_t{3});   // (a.c three ways; b.c, which has nothing to compare, is not run)
+    const std::vector<std::string> wrong = {
+        "a.c /AM /G2s /Ox: results[1] is 0007, not 0008",
+        "a.c /AM /G2s /Ox in small steps: results[1] is 0007, not 0008",
+        "a.c /AM /G2s /Ox without optimization: results[1] is 0007, not 0008",
+        "b.c: it has no results[...]",
+    };
+    CB_CHECK_EQ(cb::text::join(done.wrong, "\n"), cb::text::join(wrong, "\n"));
 });
