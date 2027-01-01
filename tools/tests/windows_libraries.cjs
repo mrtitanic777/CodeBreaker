@@ -6,6 +6,7 @@
 //
 // It ends with 1 where a library has the function with other bytes or another number, where only another DLL's library has it, and where the
 // list's mark "only by the DLL" is missing or is there without need. And where a function has two parameters of one name: both sides of an #ifdef.
+// And where a list's last line (the checksum) does not fit the others: every command that reads the list would stop.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -161,6 +162,8 @@ for (const row of list16.filter((r) => (r[0] === 'F' && r[6]) || r[0] === 'X')) 
     else if (!given) wrong.push(`${row[1]} (${row[2]}): in no library`);
     if (!given && found.some((one) => one.number)) wrong.push(`${row[1]}: we say ${module}.${number}, ${path.basename(found[0].file)} has ${found[0].number}`);
 }
+const ends = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'windows_lists.cjs'), '--check'], { encoding: 'utf8' });
+if (ends.status !== 0) wrong.push(...(ends.stdout.trim().split('\n').filter(Boolean)), 'node tools/tests/windows_lists.cjs makes the last lines anew');
 console.log(`libraries read: ${files}`);
 console.log(`32 bits: ${count.functions32} functions with a DLL, ${count.given32} of them in an import library; ${count.withoutDll} without a DLL that a library has`);
 console.log(`16 bits: ${count.functions16} names with module and number, ${count.given16} of them in an import library`);

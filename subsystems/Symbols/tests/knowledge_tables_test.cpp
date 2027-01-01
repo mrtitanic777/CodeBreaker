@@ -181,6 +181,11 @@ CB_TEST("symbols.knowledge_tables.win16_memory_is_scoped", [] {
     CB_CHECK_EQ(t.store.provenance("win16", "argument_bytes", "product-b:USER.171")->source, "USER.EXE of another product");
 });
 
+// The lists as they are in config: one changed by hand, its last line not made anew, would end every command that reads them.
+CB_TEST("symbols.knowledge_tables.the_lists_of_windows_declarations_are_whole", [] {
+    symbols::windows_declarations::check_folder(HeaderFolders::shipped(checkout()));   // (throws, and says which list and what makes it right)
+});
+
 // CodeBreaker's own list: the work ends when it is not there or not whole, and the base is not marked as if it had been read.
 CB_TEST("symbols.knowledge_tables.a_list_that_is_not_whole_ends_the_work", [] {
     namespace list = symbols::windows_declarations;
