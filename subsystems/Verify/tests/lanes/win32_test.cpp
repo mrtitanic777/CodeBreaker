@@ -1225,6 +1225,17 @@ CB_TEST("verify.win32.a_record_handed_on_is_compared_by_what_the_function_wrote"
         const cb::Bytes read = {0x8B, 0x4D, 0xFC};                                                        // mov ecx, [ebp-4]
         CB_CHECK(judged(with(stores(7), import, read), with(stores(8), import, read)).verdict == cb::store::Verdict::Equivalent);
         CB_CHECK(judged(seven, with(stores(8), import, read)).verdict == cb::store::Verdict::Equivalent);
+        // what is stored at the address itself is the record's, read again or not
+        const auto first = [](std::uint8_t value) { return cb::Bytes{0xC7, 0x45, 0xF8, value, 0, 0, 0}; };   // mov dword [ebp-8], value
+        const cb::Bytes read_first = {0x8B, 0x4D, 0xF8};                                                  // mov ecx, [ebp-8]
+        CB_CHECK(judged(with(first(7), import, read_first), with(first(8), import, read_first)).verdict == cb::store::Verdict::Divergent);
+        // a read by ESP that no input comes to: which place it reads is not known, so the second number may be a variable
+        const cb::Bytes never = {0xEB, 0x04, 0x8B, 0x4C, 0x24, 0x0C};                                     // jmp over; mov ecx, [esp+12]; over:
+        CB_CHECK(judged(with(stores(7), import, never), with(stores(8), import, never)).verdict == cb::store::Verdict::Equivalent);
+        CB_CHECK(judged(with(first(7), import, never), with(first(8), import, never)).verdict == cb::store::Verdict::Divergent);
+        // a number put together in place
+        const auto flags = [](std::uint8_t value) { return cb::Bytes{0xC7, 0x45, 0xFC, 0, 0, 0, 0, 0x83, 0x4D, 0xFC, value}; };   // mov dword [ebp-4], 0; or dword [ebp-4], value
+        CB_CHECK(judged(with(flags(1), import), with(flags(2), import)).verdict == cb::store::Verdict::Divergent);
         // an address of the frame is one, wherever it is
         CB_CHECK(judged(with({0x89, 0x6D, 0xFC}, import), with({0x89, 0x65, 0xFC}, import)).verdict == cb::store::Verdict::Equivalent);   // mov [ebp-4], ebp; mov [ebp-4], esp
         // what nothing gave the original

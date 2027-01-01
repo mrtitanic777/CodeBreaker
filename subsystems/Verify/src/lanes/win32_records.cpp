@@ -7,10 +7,11 @@
 // How far a record goes no instruction says, and behind it lies another local, which another compiler has elsewhere. A byte is compared only where both
 // builds say by their own code that it belongs to what was handed on:
 //   - the address handed on is one the function takes (lea reg, [ebp-8]), and it takes no other between that and the byte;
-//   - the function does not read the byte by its place in the frame, as it would a variable of its own -- or one instruction filled it together with the
-//     bytes before it, from the address on (rep movs, a loop);
+//   - the function does not read the byte by its place in the frame, as it would a variable of its own -- or it is the record's whoever reads it: of a store
+//     that begins at the address itself, or filled by one instruction together with the bytes before it, from the address on (rep movs, a loop);
 //   - the function itself stored it last. What a function it called or a stand-in put there is not its work.
-// The addresses taken and the places read are gathered over all inputs.
+// Where EBP holds the frame, its code alone says which addresses are taken and which places read. Where ESP does, the runs say it, gathered over all inputs; as
+// long as one such instruction never ran, only the bytes that are the record's whoever reads them are compared.
 
 #include <algorithm>
 #include <array>
@@ -123,7 +124,7 @@ struct Record {
     std::string callee;
     std::int64_t at = 0;            // from the stack pointer the function was entered with
     std::vector<Cell> cells;
-    std::int64_t block = 0;         // as many bytes from the address on are one instruction's
+    std::int64_t certain = 0;       // as many bytes from the address on are the record's, whoever reads them
 };
 using Key = std::pair<std::size_t, std::size_t>;   // call, argument
 struct Seen {
@@ -137,6 +138,7 @@ struct Side {
     std::optional<std::uint64_t> rebuild_of;
     Code code;
     std::set<std::int64_t> taken, read;            // addresses; bytes
+    std::set<std::uint64_t> unknown;               // the instructions that take or read a place no run or frame has told yet
 
     void note(const Place& place, std::int64_t at, bool takes) {
         if (takes) taken.insert(at);
@@ -161,7 +163,7 @@ std::optional<Seen> run_of(const Context& context, Side& side, const Vector& v) 
 
     struct Stored {
         Cell cell;
-        std::uint64_t pc = 0;
+        std::uint64_t pc = 0, begins = 0;          // the store: its instruction, and where it began
     };
     std::unordered_map<std::uint64_t, Stored> memory;
     std::map<std::uint64_t, std::size_t> stores;   // of each instruction
@@ -178,13 +180,16 @@ std::optional<Seen> run_of(const Context& context, Side& side, const Vector& v) 
     const auto take = [&](std::map<Key, Record>& into, Key key, std::string callee, std::uint64_t at) {
         if (at < log.stack.lo || at >= entered || into.size() >= kRecords) return;
         Record r{.callee = std::move(callee), .at = static_cast<std::int64_t>(at) - entered};
-        std::optional<std::uint64_t> one;   // the instruction that filled it so far
+        bool store = true, block = true;   // all bytes so far are of the one store that begins at the address; of one instruction
+        std::uint64_t pc = 0;
         for (std::uint64_t a = at; a < entered && a < at + kLongest; ++a) {
             const auto found = memory.find(a);
             const Stored s = found != memory.end() ? found->second : Stored{};
-            if (a == at && s.cell.who == Who::Function && stores[s.pc] >= kPieces) one = s.pc;
-            if (one && (s.cell.who != Who::Function || s.pc != *one)) one.reset();
-            if (one) ++r.block;
+            if (a == at) pc = s.pc;
+            const bool same = s.cell.who == Who::Function && s.pc == pc;
+            store = store && same && s.begins == at;
+            block = block && same && stores[s.pc] >= kPieces;
+            if (store || block) ++r.certain;
             r.cells.push_back(s.cell);
         }
         into.emplace(key, std::move(r));
@@ -199,7 +204,7 @@ std::optional<Seen> run_of(const Context& context, Side& side, const Vector& v) 
         case Log::Kind::Given: {
             const bool own = e.kind == Log::Kind::Store && side.code.from <= e.pc && e.pc < side.code.to;
             if (own) ++stores[e.pc];
-            for (std::uint32_t k = 0; k < std::min<std::uint32_t>(e.size, 8); ++k) memory[e.address + k] = {{static_cast<std::uint8_t>(e.value >> (8 * k)), own ? Who::Function : Who::Other}, e.pc};
+            for (std::uint32_t k = 0; k < std::min<std::uint32_t>(e.size, 8); ++k) memory[e.address + k] = {{static_cast<std::uint8_t>(e.value >> (8 * k)), own ? Who::Function : Who::Other}, e.pc, e.address};
             for (std::uint32_t k = 8; k < e.size; ++k) memory.erase(e.address + k);   // (more than the log has the value of)
             // What a call fills is its own to say, whatever lay there before.
             if (answered)
@@ -222,6 +227,7 @@ std::optional<Seen> run_of(const Context& context, Side& side, const Vector& v) 
             break;
         }
         case Log::Kind::Registers: {
+            side.unknown.erase(e.pc);
             const auto at_place = [&](const Place& p) { return static_cast<std::int64_t>(p.ebp ? e.value : e.address) + p.offset - entered; };
             if (const auto t = side.code.takes.find(e.pc); t != side.code.takes.end()) side.note(t->second, at_place(t->second), true);
             if (const auto r = side.code.reads.find(e.pc); r != side.code.reads.end()) side.note(r->second, at_place(r->second), false);
@@ -250,7 +256,7 @@ std::int64_t length_of(const Side& side, const Record& r) {
     const std::int64_t end = next != side.taken.end() ? std::min<std::int64_t>(*next, 0) : 0;
     return std::min<std::int64_t>(end - r.at, static_cast<std::int64_t>(r.cells.size()));
 }
-bool belongs(const Side& side, const Record& r, std::int64_t j) { return j < r.block || !side.read.contains(r.at + j); }
+bool belongs(const Side& side, const Record& r, std::int64_t j) { return j < r.certain || (side.unknown.empty() && !side.read.contains(r.at + j)); }
 
 std::optional<std::uint32_t> word_of(const Record& r, std::int64_t at) {
     if (at < 0 || at + 4 > static_cast<std::int64_t>(r.cells.size())) return std::nullopt;
@@ -296,11 +302,11 @@ std::string records(const Context& context, const Win32Lane::Item& item, const s
     }
     // (a frame that EBP holds is known without a run)
     for (Side* const side : {&original, &rebuilt}) {
-        if (!side->code.framed) continue;
-        for (const auto& [pc, place] : side->code.takes)
-            if (place.ebp) side->note(place, place.offset - 4, true);
-        for (const auto& [pc, place] : side->code.reads)
-            if (place.ebp) side->note(place, place.offset - 4, false);
+        for (const auto* const places : {&side->code.takes, &side->code.reads})
+            for (const auto& [pc, place] : *places) {
+                if (side->code.framed && place.ebp) side->note(place, place.offset - 4, places == &side->code.takes);
+                else side->unknown.insert(pc);
+            }
     }
     struct Pair {
         const Logged* input = nullptr;
