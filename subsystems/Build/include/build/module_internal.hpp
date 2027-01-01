@@ -380,4 +380,14 @@ std::map<std::string, std::string> gate_keys(const Services& services, const std
 // A function's C with its far pointers volatile, loaded where they are used; nothing where it has none.
 std::optional<std::string> late_pointers(const std::string& text);
 
+// A 32-bit header's globals that are slots of the original's table of imports, read as numbers (the address of a variable of MFC's, or of a function to
+// call later): the linker's own slot, by its name `__imp_` and the import's symbol. Their numbers in the file are the addresses of the Microsoft build it was
+// bound to (MSRATING: GetSystemDirectoryA called there, and our KERNEL32 has something else at that place).
+struct ImportSlots {
+    std::string header;                      // with the slots named
+    std::string declarations;                // of those names
+    std::vector<std::string> linker_lines;   // the imports they stand for
+};
+ImportSlots name_import_slots(std::string header, const std::vector<formats::pe::Import>& imports);
+
 }  // namespace cb::build::module::internal

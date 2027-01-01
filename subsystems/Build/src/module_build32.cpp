@@ -695,20 +695,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             exported.clear();
             break;
         }
-        const decompile::data::Relocated relocated = decompile::data::relocate_header(m.preamble, *d);
-        header = relocated.text + middle_declarations;
+        // (before the addresses of data: where the original's table of imports lies in a section that is carried, its slots would be that section's copy)
+        internal::ImportSlots slots = internal::name_import_slots(m.preamble, pe.imports());
+        slot_lines = std::move(slots.linker_lines);
+        const decompile::data::Relocated relocated = decompile::data::relocate_header(slots.header, *d);
+        header = relocated.text + middle_declarations + slots.declarations;
         b.lost_addresses = relocated.lost.size();   // globals that are in no carried section
-        // An import's slot read as a number (the address of a variable of MFC's): the linker's own slot, by its name `__imp_` and the import's symbol.
-        slot_lines.clear();
-        for (const formats::pe::Import& i : pe.imports()) {
-            const std::string place = std::format(")0x{:08x})", i.slot_va);
-            if (i.name.empty() || header.find(place) == std::string::npos) continue;
-            const std::string symbol = std::format("_codebreaker_slot_{}", slot_lines.size());
-            header = text::replace_all(header, place, ")&_imp_" + symbol + ")") + "extern int _imp_" + symbol + ";\n";
-            const std::string file = text::upper(i.dll.substr(0, i.dll.rfind('.')));
-            slot_lines.push_back(i.name[0] == '#' ? std::format("import '{}' '{}'.{}", symbol, file, i.name.substr(1)) : std::format("import '{}' '{}'.'{}'", symbol, file, i.name));
-            if (b.lost_addresses > 0) --b.lost_addresses;
-        }
         fs::write_text(folder / "m.h", header);
         std::vector<std::string> data_flags(cflags.begin(), cflags.end());
         data_flags.push_back("-d" + std::string(decompile::data::kDefinesShared));
@@ -1087,3 +1079,22 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
 }
 
 }  // namespace cb::build::module
+
+namespace cb::build::module::internal {
+
+ImportSlots name_import_slots(std::string header, const std::vector<formats::pe::Import>& imports) {
+    ImportSlots out;
+    for (const formats::pe::Import& i : imports) {
+        const std::string place = std::format(")0x{:08x})", i.slot_va);
+        if (i.name.empty() || header.find(place) == std::string::npos) continue;
+        const std::string symbol = std::format("_codebreaker_slot_{}", out.linker_lines.size());
+        header = text::replace_all(header, place, ")&_imp_" + symbol + ")");
+        out.declarations += "extern int _imp_" + symbol + ";\n";
+        const std::string file = text::upper(i.dll.substr(0, i.dll.rfind('.')));
+        out.linker_lines.push_back(i.name[0] == '#' ? std::format("import '{}' '{}'.{}", symbol, file, i.name.substr(1)) : std::format("import '{}' '{}'.'{}'", symbol, file, i.name));
+    }
+    out.header = std::move(header);
+    return out;
+}
+
+}  // namespace cb::build::module::internal
