@@ -4,6 +4,7 @@
 // on an operand). NASM's gotos (restart_parse, mref_more, fail) are kept as gotos where the flow is a state machine.
 #include "toolchain/x86asm/parse.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 #include "toolchain/x86asm/expr_util.hpp"
@@ -387,6 +388,9 @@ int Parser::parse_eops(std::vector<ExtOp>& result, bool critical, int elem) {
             // end_expression_next() is to distinguish this from a string used as part of an expression...
             eop.type = EOT_DB_STRING;
             eop.string = tokval_.text;
+            // MASM: text in a word or larger is one number, its first character the highest (`dd 'Prev'' is "verP" in memory)
+            if (as_.masm_mode && eop.elem > 1 && eop.string.size() <= static_cast<std::size_t>(eop.elem))
+                std::reverse(eop.string.begin(), eop.string.end());
             skip = true;
         } else if (i == T_STRFUNC) {
             bool parens = false;

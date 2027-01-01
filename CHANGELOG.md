@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A driver for Windows 9x, made with CodeBreaker alone** (2027-01-01). The assembler, the C compiler and the linker in CodeBreaker build a virtual device driver and its 16-bit half from source you write, and
+  the new page [Writing a driver for Windows 9x](docs/guides/windows-9x-drivers.md) says how. For MASM source the assembler (`build --nasm --masm -f obj`) now keeps a segment's alignment, kind and
+  class, reads `NAME group A, B`, gives a far procedure's `ret` its far form (it was a near one, without a word), takes the program's start from `end LABEL`, and stores text in a word or a
+  doubleword as MASM does (`dd 'Prev'`). The linker no longer stops with "the tool crashed" on a driver whose group leaves out one of its segments.
 - **C++ of 1990s programs: unoptimised code comes back closer to what was written** (2027-01-01). With `CB_CPP_BEFORE_1998=1`, for code built without optimisation: the end of each inline function of the
   source is marked (`cb_inlined();`), a variable the decompiler had made of two is two again, the variables get names that put them where the original has them (Visual C++ 4 orders a frame by a sum
   over the names), and `return a && f() != g();` is one statement. Of Windows 95's WB32, 968 functions compile to the original's bytes under one of the settings its parts were built with (898 before),

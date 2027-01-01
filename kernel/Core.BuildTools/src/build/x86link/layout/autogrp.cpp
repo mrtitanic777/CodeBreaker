@@ -143,7 +143,10 @@ static bool CanPack(Link& link,  seg_leader *seg1, seg_leader *seg2 )
         // default does) collapsed VKD to 2 objects and diverged VMM's device-init;
         // never-packing over-split it to 11 (DDB/table in their own object). Pack
         // iff same class -> reproduces the retail per-class object layout.
-        return( seg1->class_ == seg2->class_ );
+        // A segment the source put in another GROUP stays out: PackSegs packs only the first segment's group and those
+        // in none, so counting such a segment sent it past the end of the list.
+        return( seg1->class_ == seg2->class_
+          && ( seg2->group == nullptr || seg2->group == seg1->group ) );
     }
     if( seg1->info & SEGINF_CODE ) {
         if( seg2->combine == COMBINE_INVALID ) {

@@ -2,6 +2,7 @@
 // asm/exprlib.c, with the --masm behaviours (OFFSET inside an expression, undefined symbols as 0 in IF, SEG of a segment).
 #include "toolchain/x86asm/eval.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <string>
@@ -717,7 +718,9 @@ EvalRun::Opt EvalRun::expr6() {
             break;
         case TokenType::STR: {
             bool rn_warn = false;
-            const std::int64_t tmpval = readstrnum(std::string_view(tokval_.text).substr(0, static_cast<std::size_t>(tokval_.inttwo)), rn_warn);
+            std::string characters(std::string_view(tokval_.text).substr(0, static_cast<std::size_t>(tokval_.inttwo)));
+            if (as_.masm_mode) std::reverse(characters.begin(), characters.end());   // (MASM: the first character is the highest)
+            const std::int64_t tmpval = readstrnum(characters, rn_warn);
             if (rn_warn) as_.warn(WARN_OTHER, "character constant too long");
             temp.push_back({EXPR_SIMPLE, tmpval});
             break;

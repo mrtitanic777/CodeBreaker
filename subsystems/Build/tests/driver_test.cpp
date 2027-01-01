@@ -10,6 +10,8 @@
 //   * a run of a tool that does not finish in 300 s gives "timed out after 300 s"; a tool that cannot be
 //     started is a failed run with the system's message.
 #include "toolchain/vxd/driver.hpp"
+#include "toolchain/x86asm/x86asm.hpp"
+#include "build/x86link/x86link.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -432,4 +434,75 @@ CB_TEST("build.driver.build_a_driver_with_openwatcom", [] {
     const BuildResult bad = drv::build(tools, {.source = dir.path() / "bad", .work = dir.path() / "out3"});
     CB_CHECK(!bad.assembled);
     CB_CHECK(!bad.log.empty());
+});
+
+// A driver written by hand, made with CodeBreaker's own assembler and linker (no OpenWatcom).
+namespace {
+
+Bytes masm_object(const std::string& source) {
+    build::x86asm::Request request;
+    request.cwd = "/m";
+    request.args = {"--masm", "-f", "obj", "-o", "m.obj", "/m/m.asm"};
+    request.files["/m/m.asm"] = Bytes(source.begin(), source.end());
+    const auto made = build::x86asm::assemble(request);
+    CB_CHECK_EQ(made.messages, std::string());
+    return made.files.at("m.obj");
+}
+
+// The data of an object's first record of a kind (without its checksum).
+std::string record(const Bytes& object, std::uint8_t kind) {
+    for (std::size_t i = 0; i + 3 <= object.size();) {
+        const std::size_t size = object[i + 1] | object[i + 2] << 8;
+        if (object[i] == kind) return std::string(object.begin() + static_cast<std::ptrdiff_t>(i + 3), object.begin() + static_cast<std::ptrdiff_t>(i + 2 + size));
+        i += 3 + size;
+    }
+    return "(none)";
+}
+
+std::string device(const std::string& group) {
+    return ".386p\n"
+           "_LTEXT segment dword public use32 'LCODE'\n_LTEXT ends\n"
+           "_LDATA segment dword public use32 'LCODE'\n_LDATA ends\n" + group +
+           "_LDATA segment\npublic TINY_DDB\nTINY_DDB dd 20 dup (0)\n_LDATA ends\n"
+           "_LTEXT segment\ncontrol proc near\nmov eax, offset TINY_DDB\nret\ncontrol endp\n_LTEXT ends\nend\n";
+}
+
+}  // namespace
+
+CB_TEST("build.driver.masm_segments_and_groups_reach_the_object", [] {
+    const Bytes object = masm_object(device("_GROUP group _LTEXT, _LDATA\n"));
+    // the names, each segment's class, and no segment the source does not have
+    CB_CHECK_EQ(record(object, 0x96), std::string("\0\6_LTEXT\5LCODE\6_LDATA\5LCODE\6_GROUP", 34));
+    CB_CHECK_EQ(static_cast<int>(static_cast<std::uint8_t>(record(object, 0x98)[0])), 0xA9);   // dword, public, 32-bit
+    CB_CHECK_EQ(record(object, 0x9A), std::string("\6\xFF\1\xFF\2", 5));   // both segments are in the group
+});
+
+CB_TEST("build.driver.a_far_procedure_returns_far_and_end_names_the_start", [] {
+    const Bytes object = masm_object(".286\n_TEXT segment word public use16 'CODE'\n"
+                                     "near_one proc near\nret\nnear_one endp\n"
+                                     "far_one proc far\nret\nfar_one endp\n"
+                                     "after proc\nret 2\nafter endp\n"
+                                     "_TEXT ends\nend far_one\n");
+    CB_CHECK_EQ(record(object, 0xA0), std::string("\1\0\0\xC3\xCB\xC2\2\0", 8));
+    CB_CHECK_EQ(record(object, 0x8A), std::string("\xC1\0\1\1\1\0", 6));   // a main module that starts at _TEXT:1
+});
+
+CB_TEST("build.driver.masm_text_as_a_number_has_its_first_character_highest", [] {
+    const Bytes object = masm_object(".386p\n_T segment dword public use32 'CODE'\n"
+                                     "db 'Prev'\ndd 'Prev'\ndw 'AB'\ndd 'AB'\nmov eax, 'Prev'\n_T ends\nend\n");
+    CB_CHECK_EQ(record(object, 0xA0), std::string("\1\0\0PrevverPBABA\0\0\xB8verP", 22));
+});
+
+CB_TEST("build.driver.a_group_without_the_code_segment_links", [] {
+    if (!build::x86link::available()) return;
+    for (const char* group : {"_GROUP group _LTEXT, _LDATA\n", "_GROUP group _LDATA\n", "_GROUP group _LTEXT\n", ""}) {
+        fs::ScopedTempDir dir("drv");
+        fs::write_file(dir.path() / "tiny.obj", masm_object(device(group)));
+        const auto ran = build::x86link::link({"option", "quiet", "format", "windows", "vxd", "dynamic", "name", "tiny.vxd", "file", "tiny.obj", "option",
+                                               "nodefaultlibs,modname=TINY", "export", "TINY_DDB.1", "segment", "CLASS", "LCODE", "PRELOAD", "NONDISCARDABLE"},
+                                              dir.path());
+        CB_CHECK_EQ(ran.exit_code, 0);
+        CB_CHECK_EQ(ran.out + ran.err, std::string());
+        CB_CHECK(le::Module::open(dir.path() / "tiny.vxd").objects().size() >= 1);
+    }
 });

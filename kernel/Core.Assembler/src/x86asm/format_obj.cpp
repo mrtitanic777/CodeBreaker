@@ -295,7 +295,8 @@ std::string_view ObjFormat::fullname() const {
 const std::vector<std::string>& ObjFormat::stdmac() const {
     static const std::vector<std::string> lines = {
         "%define __?SECT?__ [section .text]",
-        "%imacro group 1+.nolist", "[group %1]", "%endmacro",
+        "%imacro group 1+.nolist", "%ifdef __?USE_MASM?__", "%ifempty %00", "[group %1]", "%else", "[group %00 %1]", "%endif",
+        "%else", "[group %1]", "%endif", "%endmacro",
         "%imacro uppercase 0+.nolist", "[uppercase %1]", "%endmacro",
         "%imacro export 1+.nolist", "[export %1]", "%endmacro",
         "%imacro import 1+.nolist", "[import %1]", "%endmacro",
@@ -837,7 +838,8 @@ std::int32_t ObjFormat::segment_by_name(std::string_view text, int& bits) {
         Segment* seg = existing.get();
         if (seg->name == name) {
             if (seg->pass_last_seen == a_.pass_count()) {
-                if (!p.empty()) a_.warn(WARN_OTHER, "segment attributes specified on redeclaration of segment: ignoring");
+                // (MASM's macro always gives them, its defaults if the source had none)
+                if (!p.empty() && !a_.masm_mode) a_.warn(WARN_OTHER, "segment attributes specified on redeclaration of segment: ignoring");
             } else {
                 // Reissue alignment warning on this pass if necessary
                 if (seg->align < SEG_ABS) check_segment_alignment(seg->origalign);
@@ -878,6 +880,21 @@ std::int32_t ObjFormat::segment_by_name(std::string_view text, int& bits) {
     // Process the segment attributes.
     while (!p.empty()) {
         const std::string_view q = take_word(p);
+
+        if (a_.masm_mode) {
+            // MASM's spelling: the alignment as a word, the class in quotes
+            static constexpr std::pair<std::string_view, int> kAlign[] = {{"byte", 1}, {"word", 2}, {"dword", 4}, {"para", 16}, {"page", 256}};
+            const auto named = std::find_if(std::begin(kAlign), std::end(kAlign), [&](const auto& a) { return equals_nocase(q, a.first); });
+            if (named != std::end(kAlign)) {
+                seg->origalign = static_cast<std::uint64_t>(named->second);
+                seg->align = static_cast<std::int32_t>(check_segment_alignment(seg->origalign));
+                continue;
+            }
+            if (q.size() > 2 && (q.front() == '\'' || q.front() == '"') && q.back() == q.front()) {
+                seg->segclass = std::string(q.substr(1, q.size() - 2));
+                continue;
+            }
+        }
 
         if (equals_nocase(q, "private"))
             seg->combine = CMB_PRIVATE;
@@ -1018,7 +1035,16 @@ DirectiveResult ObjFormat::directive_group(std::string_view value) {
     };
 
     while (!q.empty()) {
-        const std::string_view p = take_word(q);
+        std::string_view p = take_word(q);
+        if (a_.masm_mode) {   // `NAME group A, B'
+            while (!p.empty() && p.front() == ',') p.remove_prefix(1);
+            if (const auto comma = p.find(','); comma != std::string_view::npos) {
+                q = std::string_view(p.data() + comma + 1, static_cast<std::size_t>(value.data() + value.size() - (p.data() + comma + 1)));
+                q = skip_spaces(q);
+                p = p.substr(0, comma);
+            }
+            if (p.empty()) continue;
+        }
         // Now p contains a segment name. Find it.
         int i;
         for (i = 0; i < grp->nentries; i++) {
