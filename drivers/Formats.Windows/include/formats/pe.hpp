@@ -229,6 +229,7 @@ public:
     // The exception directory of an x64 (or ARM64) image, in table order; empty for a 32-bit image or one without it.
     std::vector<RuntimeFunction> runtime_functions() const;
     // The functions an x64 image says it has: the entry point, the exports into code and every .pdata entry that is not a continuation, ascending, each once (RVAs).
+    // An image without .pdata: those reached from them by calls and addresses taken (formats/pe_x64_flow.hpp).
     std::vector<std::uint32_t> x64_function_starts() const;
     std::optional<Rich> rich() const;
     bool is_dotnet() const;  // has a CLR runtime header

@@ -596,6 +596,20 @@ repository; the tests use one made for them.
   unpacking routine reads all 23 packed parts back correctly, and its Setup program runs from the image with new settings. That was tried in a
   small emulator of parts of the computer, not on a Dimension 3000.
 
+### Picasso PC
+
+A 64-bit operating system for PCs in the manner of the Apple IIGS, from its live disc (PicassoPC.iso, 2026-12-24; tried 2027-01-01). Its EFI loader and its
+kernel have no exception table, and its system volume is HFS Plus behind 9 KB of boot code.
+
+| Program | Functions as C | Verified | Weak | Unverified | Does not compile | No source |
+|---|---:|---:|---:|---:|---:|---:|
+| KERNEL.X64 (480,256 bytes) | 271 | 84 | 138 | 24 | 21 | 4 |
+| BOOTX64.EFI (8,704 bytes) | 2 | 0 | 1 | 0 | 1 | 0 |
+
+- `convert --asm` rebuilds both byte for byte.
+- Its programs are in a format of its own (OMF 3.0, code for several processors in one file), which CodeBreaker does not read. Taken out by a script and put in
+  a PE file each, the 32-bit x86 code of all 35 programs that have it came back as C and as assembly source that rebuilds that PE file byte for byte.
+
 ## Xbox 360 titles
 
 The titles, what each did and what it needed are in [Xbox 360 games](../xbox360/games.md#how-titles-run). The last sweep of every

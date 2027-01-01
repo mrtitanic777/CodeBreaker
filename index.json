@@ -877,9 +877,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 41,
-      "lines": 9119,
-      "publicHeaderLines": 1159,
+      "files": 44,
+      "lines": 9570,
+      "publicHeaderLines": 1224,
       "largestFile": "src/format_engine.cpp",
       "largestFileLines": 1456
     },
@@ -990,10 +990,10 @@
       ],
       "linked": true,
       "files": 25,
-      "lines": 5234,
+      "lines": 5240,
       "publicHeaderLines": 724,
       "largestFile": "src/media.cpp",
-      "largestFileLines": 970
+      "largestFileLines": 976
     },
     {
       "binary": "Formats.Platforms.lib",
@@ -1082,9 +1082,9 @@
         }
       ],
       "linked": true,
-      "files": 67,
-      "lines": 17716,
-      "publicHeaderLines": 2474,
+      "files": 70,
+      "lines": 17948,
+      "publicHeaderLines": 2497,
       "largestFile": "src/pe_functions.cpp",
       "largestFileLines": 999
     },
@@ -2472,7 +2472,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1680681,
+    "lines": 1681370,
     "exports": 116
   }
 }

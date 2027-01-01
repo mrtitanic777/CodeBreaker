@@ -7,6 +7,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The functions of a 64-bit program without an exception table are found** (2027-01-01). EFI loaders and kernels of one's own often have none, and only their entry point came back as C.
+  Now the functions they call, jump to at their end or keep the address of are found as well: the kernel of Picasso PC went from 1 function to 271. What only a computed address reaches is
+  still not found. A program with the table is read as before.
+- **HFS Plus disks open** (2027-01-01): `inspect`, `list` and `extract` read a Mac OS Extended volume, at the start of an image or after boot code, with files in many pieces and resource forks
+  (each as `<name>.rsrc`). Nothing is written to one, and files the system keeps compressed are not unpacked.
 - **A changed Dell BIOS becomes a chip image again** (2027-01-01). `extract` a BIOS update, change what you like in `blocks/` and `pictures/`, add parts of your own, and `build FOLDER` writes
   `bios-new.rom`: changed parts are packed again the way Dell's are, and everything else keeps its bytes. Parts the start code reads straight from the chip, the processor's microcode among
   them, stay at their address. Without a change the image is the original's, byte for byte. It is an image for a chip programmer or an emulator: the header Dell's own updater
