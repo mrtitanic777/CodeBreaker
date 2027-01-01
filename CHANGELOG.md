@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Every routine of the Dimension 3000's BIOS has a name, and routines that answer in a flag say so in the C** (2026-12-31). The video, network and USB option ROMs are known as well: 1,124
+  routines and their tables and variables, in `config/knowledge/pc/roms.json`. A ROM whose parts run in segments of their own is read that way, 32-bit code inside a BIOS is found, and a
+  known ROM says where its code begins. In the C of any DOS program or ROM, a hand-written routine whose callers test the carry or zero flag returns it (`hdd_dma_allowed` was an empty
+  function); a flag no longer seems to survive a call. Three faults that kept C with long names from compiling are gone.
 - **Functions with an open list of arguments are found in more 32-bit programs** (2026-12-31): where the definition is broken over two lines, and where callers give more than the function
   names. A function whose first bytes are written over, and an argument read together with the next, are written as the bytes they are; an array of pages that nothing uses is left out.
   The stack pointer kept as a number is no array of 2 GB, and the library's answer to the Pentium's division fault goes with the library.

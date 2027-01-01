@@ -94,9 +94,21 @@ DosImage::DosImage(const dos::Program& program, std::string name, const symbols:
         if (s < top_) kept.insert(s);
     segments_.assign(kept.begin(), kept.end());
 
-    analysis_ = analyze::dos_functions::discover(program);
     rom_ = load != dos::kLoadSegment && !flat_ && segments_.size() == 2;
-    if (rom_) rom_start_ = segments_[1] * 16;
+    if (rom_) {
+        rom_start_ = segments_[1] * 16;
+        const auto& roms = rom_notes::RomNames::standard().roms;
+        if (const auto known = roms.find(rom_notes::rom_digest(ByteView(image_).subspan(rom_start_))); known != roms.end()) known_rom_ = &known->second;
+    }
+    if (known_rom_ == nullptr) {
+        analysis_ = analyze::dos_functions::discover(program);
+    } else {
+        dos::Program known = program;
+        for (const std::uint32_t at : known_rom_->segments) known.code_bases.push_back(program.base + rom_start_ + at);
+        for (const std::uint32_t at : known_rom_->starts) known.code_starts.push_back(program.base + rom_start_ + at);
+        code_bases_ = known.code_bases;
+        analysis_ = analyze::dos_functions::discover(known);
+    }
     for (const auto& [address, f] : analysis_.functions) {
         const std::uint32_t at = address - program.base;
         names_[at] = rom_ && at >= rom_start_ && f.name.starts_with("sub_") ? std::format("sub_{:04X}", rom_offset(at)) : f.name;
@@ -111,7 +123,10 @@ DosImage::DosImage(const dos::Program& program, std::string name, const symbols:
     }
     decode_instructions(decoder);
     divide();
-    if (rom_) name_rom();
+    if (rom_) {
+        find_32bit_code();
+        name_rom();
+    }
 }
 
 // ---- decoding the code the analysis found --------------------------------------------------------------------------------
@@ -233,6 +248,111 @@ void DosImage::divide() {
     }
 }
 
+bool DosImage::starts_frame(std::uint32_t at) const {   // `push ebp` / `mov ebp, esp`
+    return at + 3 <= image_.size() && image_[at] == 0x55 && image_[at + 1] == 0x8B && image_[at + 2] == 0xEC;
+}
+
+// The 32-bit code from `at`: everything its jumps and calls reach. False unless all of it is code in bytes no sure code has taken, it ends,
+// and one of its near jumps or calls (whose offsets are four bytes long there) leads to an instruction of its own, or it begins as a C function
+// does and reads what it was given at [ebp + 8] and up.
+bool DosImage::is_32bit_code(const platforms::Decoder& decoder, std::uint32_t at, std::map<std::uint32_t, Instruction>& out, bool sure) const {
+    constexpr std::size_t kLeast = 8;
+    std::vector<std::uint32_t> work{at};
+    bool ended = false, linked = false;
+    const bool frame = starts_frame(at);
+    std::size_t given = 0;
+    while (!work.empty()) {
+        std::uint32_t x = work.back();
+        work.pop_back();
+        if (x != at && analysis_.functions.contains(x + program_.base) && ins_.contains(x)) continue;   // (a routine that is the same code in 16 and in 32 bits)
+        for (bool on = true; on && !out.contains(x);) {
+            if (const auto known = ins_.find(x); known != ins_.end() && known->second.wide) break;
+            if (x < rom_start_ || x + 1 >= image_.size()) return false;
+            const Bytes window(image_.begin() + x, image_.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(x + 16, image_.size())));
+            if ((window[0] == 0 && window[1] == 0) || (window[0] == 0xFF && window[1] == 0xFF)) return false;
+            const std::vector<platforms::Insn> decoded = decoder.disasm(window, rom_offset(x), 1);
+            if (decoded.empty() || x + decoded[0].size > image_.size()) return false;
+            const platforms::Insn& insn = decoded[0];
+            for (std::uint32_t k = x; k < x + insn.size; ++k)
+                if ((analysis_.bytes[k] != analyze::dos_functions::ByteClass::Unknown && analysis_.guessed[k] == 0) || (k != x && out.contains(k))) return false;
+            Instruction i{Bytes(window.begin(), window.begin() + static_cast<std::ptrdiff_t>(insn.size)), insn.mnemonic, insn.op_str, std::nullopt, std::nullopt, true};
+            const std::uint8_t op = i.bytes[0];
+            const bool long_branch = i.bytes.size() == 6 && op == 0x0F && (i.bytes[1] & 0xF0) == 0x80, long_jump = i.bytes.size() == 5 && (op == 0xE8 || op == 0xE9);
+            const bool short_jump = i.bytes.size() == 2 && ((op & 0xF0) == 0x70 || op == 0xEB || (op >= 0xE0 && op <= 0xE3));
+            if (long_branch || long_jump || short_jump) {
+                const std::int64_t by = short_jump ? static_cast<std::int8_t>(i.bytes[1]) : static_cast<std::int32_t>(endian::le32(i.bytes, i.bytes.size() - 4));
+                const std::int64_t to = static_cast<std::int64_t>(x) + insn.size + by;
+                if (to < rom_start_ || to >= static_cast<std::int64_t>(image_.size())) return false;
+                i.target = static_cast<std::uint32_t>(to);
+                work.push_back(*i.target);
+                linked = linked || !short_jump;
+            }
+            if (frame && i.operands.find("[ebp + ") != std::string::npos) ++given;
+            const bool stops = op == 0xC3 || op == 0xCB || op == 0xCF || op == 0xC2 || op == 0xCA;
+            ended = ended || stops;
+            on = !stops && op != 0xE9 && op != 0xEB && op != 0xEA && op != 0xF4 && !(op == 0xFF && ((i.bytes[1] >> 3) & 7) >= 4);
+            const std::uint32_t next = x + static_cast<std::uint32_t>(insn.size);
+            out.emplace(x, std::move(i));
+            x = next;
+        }
+    }
+    for (const auto& [x, i] : out)   // (no instruction lies over the start of another)
+        for (std::uint32_t k = x + 1; k < x + i.bytes.size(); ++k)
+            if (out.contains(k)) return false;
+    return sure ? ended : ended && (linked || given >= 2) && out.size() >= kLeast;
+}
+
+void DosImage::find_32bit_code() {
+    const platforms::Decoder decoder = platforms::Decoder::open(platforms::Arch::X86, 32, false);
+    const auto free = [this](std::uint32_t at) {   // (16-bit code that was only guessed there gives way: read with the wrong size, its calls lead nowhere)
+        if (const auto i = ins_.find(at); i != ins_.end() && i->second.wide) return false;
+        return analysis_.bytes[at] == analyze::dos_functions::ByteClass::Unknown || analysis_.guessed[at] != 0;
+    };
+    const auto take = [this](std::uint32_t at, std::map<std::uint32_t, Instruction>& found) {
+        for (const auto& [x, i] : found)
+            for (std::uint32_t k = x < 15 ? 0 : x - 15; k < x + i.bytes.size(); ++k) {
+                const auto was = ins_.find(k);
+                if (was == ins_.end() || was->second.wide || k + was->second.bytes.size() <= x) continue;
+                ins_.erase(was);
+                names_.erase(k);
+                labels_.erase(k);
+                analysis_.functions.erase(k + program_.base);
+            }
+        labels_.insert(at);
+        std::set<std::uint32_t> starts{at};
+        for (const auto& [x, i] : found) {
+            if (!i.target) continue;
+            labels_.insert(*i.target);
+            if (i.mnemonic == "call") starts.insert(*i.target);
+        }
+        for (const std::uint32_t x : starts) {
+            analyze::dos_functions::Function f;
+            f.address = x + program_.base;
+            f.name = names_[x] = std::format("sub_{:04X}", rom_offset(x));
+            analysis_.functions.emplace(f.address, f);
+        }
+        ins_.merge(found);
+    };
+    if (known_rom_ != nullptr)
+        for (const std::uint32_t at : known_rom_->starts32)
+            if (std::map<std::uint32_t, Instruction> found; free(rom_start_ + at) && is_32bit_code(decoder, rom_start_ + at, found, true)) take(rom_start_ + at, found);
+    bool behind = false;   // behind the end of other code, where the next routine starts
+    for (std::uint32_t at = rom_start_; at + 1 < image_.size(); ++at) {
+        if (!free(at)) {
+            behind = true;
+            if (const auto i = ins_.find(at); i != ins_.end()) at += static_cast<std::uint32_t>(i->second.bytes.size()) - 1;
+            continue;
+        }
+        const std::uint8_t last = at > rom_start_ ? image_[at - 1] : std::uint8_t{0};
+        if (!behind && !labels_.contains(at) && !starts_frame(at) && last != 0xC3 && last != 0xCB && last != 0x90 && last != 0) continue;
+        behind = false;
+        std::map<std::uint32_t, Instruction> found;
+        if (!is_32bit_code(decoder, at, found)) continue;
+        take(at, found);
+        --at;
+    }
+}
+
 // A ROM's code with what it works on by name: its hardware, the BIOS's variables, its own routines and tables (rom_notes.hpp).
 void DosImage::name_rom() {
     // What sure code reads as data is no code, whatever it looked like: the guessed instructions from there on go back to bytes.
@@ -240,7 +360,18 @@ void DosImage::name_rom() {
     std::set<std::uint32_t> read;
     for (const auto& [at, i] : ins_)
         if (at >= rom_start_ && !guessed(at))
-            if (const auto place = rom_notes::rom_place({i.bytes, i.mnemonic, i.operands, i.target})) read.insert(rom_start_ + *place);
+            if (const auto place = rom_notes::rom_place({i.bytes, i.mnemonic, i.operands, i.target})) read.insert(code_segment(at) + *place);
+    if (known_rom_ != nullptr)   // (a known table is no code up to the next place with a name)
+        for (const std::uint32_t at : known_rom_->data) {
+            const auto next = known_rom_->places.upper_bound(at);
+            const std::uint32_t end = next != known_rom_->places.end() ? rom_start_ + next->first : static_cast<std::uint32_t>(image_.size());
+            for (std::uint32_t x = rom_start_ + at; x < end && (!ins_.contains(x) || guessed(x)); ++x) {
+                ins_.erase(x);
+                names_.erase(x);
+                analysis_.functions.erase(x + program_.base);
+                if (x != rom_start_ + at) labels_.erase(x);
+            }
+        }
     for (const std::uint32_t at : read) {
         std::uint32_t x = at;
         for (auto i = ins_.find(x); i != ins_.end() && guessed(x) && (x == at || !labels_.contains(x)); i = ins_.find(x)) {
@@ -273,7 +404,8 @@ void DosImage::name_rom() {
         }
         for (const auto& [address, count] : analysis_.tables)   // (and what its jump tables lead to)
             for (std::size_t k = 0; k < count; ++k) {
-                const std::uint32_t at = address - program_.base + 2 * static_cast<std::uint32_t>(k), to = endian::le16(image_, at);
+                const std::uint32_t at = address - program_.base + 2 * static_cast<std::uint32_t>(k);
+                const std::uint32_t to = rom_offset(code_segment(at)) + endian::le16(image_, at);
                 if (to >= image_.size() - rom_start_ || inside.contains(rom_start_ + to)) continue;
                 jump_tables[rom_offset(address - program_.base)].push_back(to);
                 labels_.insert(rom_start_ + to);
@@ -326,7 +458,7 @@ std::map<std::uint32_t, std::string> DosImage::rom_routines() const {
     if (!notes_) return out;
     for (const auto& [address, f] : analysis_.functions) {
         const std::uint32_t at = address - program_.base;
-        if (at < rom_start_) continue;
+        if (const auto i = ins_.find(at); at < rom_start_ || (i != ins_.end() && i->second.wide)) continue;   // (the C is 16-bit code's)
         if (const auto said = notes_->names().find(rom_offset(at)); said != notes_->names().end()) out[address] = said->second;
     }
     return out;
@@ -354,7 +486,7 @@ static bool prefixed_jump(const Instruction& i) {
 
 std::optional<std::string> DosImage::mnemonic(std::uint32_t at) const {
     const Instruction& i = ins_.at(at);
-    if (crossing_.contains(at)) return std::nullopt;
+    if (i.wide || crossing_.contains(at)) return std::nullopt;
     const std::string probe = i.mnemonic + " ";
     if (const auto op = build::assembly::string_op(probe)) {
         std::string ops = i.operands;
@@ -381,6 +513,11 @@ std::optional<std::string> DosImage::mnemonic(std::uint32_t at) const {
     // (the decoder gives the far pointer these load no size; the assembler wants one)
     if (i.mnemonic == "les" || i.mnemonic == "lds" || i.mnemonic == "lss") o = text::replace_all(o, ", ptr ", ", dword ptr ");
     return std::string(text::rtrim(left(build::assembly::mnemonic(i.mnemonic), 6) + " " + build::assembly::operands(o)));
+}
+
+std::uint32_t DosImage::code_segment(std::uint32_t at) const {
+    const auto next = std::ranges::upper_bound(code_bases_, program_.base + at);
+    return next != code_bases_.begin() ? *std::prev(next) - program_.base : rom_start_;
 }
 
 // What a far call or jump of a ROM's code to its own segment goes to, where that is written as a label.
@@ -426,8 +563,9 @@ std::vector<std::string> DosImage::raw_lines(std::uint32_t at) const {
         }
     }
     flush();
-    const std::string text_form = mnemonic(at).value_or(std::string(text::trim(i.mnemonic + " " + i.operands)));
-    if (!lines.empty()) lines[0] = left(lines[0], 44) + " ; " + text_form;
+    std::string text_form = mnemonic(at).value_or(std::string(text::trim(i.mnemonic + " " + i.operands)));
+    if (i.wide) text_form = "32-bit: " + left(i.mnemonic, 6) + " " + (i.target ? label(*i.target) : build::assembly::operands(i.operands));
+    if (!lines.empty()) lines[0] = left(lines[0], 44) + " ; " + std::string(text::rtrim(text_form));
     return lines;
 }
 
@@ -526,7 +664,8 @@ Source DosImage::source(const std::set<std::uint32_t>* good) const {
                 at += 2;
             } else if (tables_.contains(here)) {
                 flush();
-                out.append("        dw   " + label(rom_start_ + endian::le16(image_, here)));
+                const std::uint32_t base = code_segment(here);
+                out.append("        dw   " + label(base + endian::le16(image_, here)) + rom_notes::less_base(rom_offset(base)));
                 counts.data += 2;
                 at += 2;
             } else {

@@ -96,6 +96,10 @@ struct Ins {
     std::optional<Lin> table;               // `call/jmp [table + index]`: where the table is
     std::optional<Lin> variable;            // `call/jmp [variable]`: where the pointer is
     bool odd = false;
+    bool resumes = false;       // `rsm`
+    bool port = false;          // `in` or `out`
+    bool system = false;        // it loads the descriptor tables or a control register
+    bool strange = false;       // ... by its opcode alone (a ROM uses FS, GS and the instructions of protected mode)
     Lin cs = 0;                             // the segment base it was first decoded under
     Mnemonic mnemonic = Mnemonic::Other;
     int operand_count = 0;
@@ -165,6 +169,11 @@ public:
             add(e.address, e.call == formats::dos::Entry::Call::Far ? Distance::Far : Distance::Near, Evidence::Entry, cs, e.name);
         }
         drain();
+        for (const std::uint32_t start : program_.code_starts) {
+            if (!inside(start) || mark(start) > 1) continue;
+            add(start, Distance::Near, Evidence::Entry, segment_of(start));
+            drain();
+        }
         guesses();
         Analysis out;
         out.interrupts = name_interrupts();
@@ -238,6 +247,11 @@ private:
         ins.odd = is_odd_opcode(op) || std::find(raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(k), 0x64) != raw.begin() + static_cast<std::ptrdiff_t>(k) ||
                   std::find(raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(k), 0x65) != raw.begin() + static_cast<std::ptrdiff_t>(k) ||
                   (has_0f && at(k + 1) < 0x10);
+        ins.strange = is_odd_opcode(op) && !(op >= 0x6C && op <= 0x6F && raw[0] == 0xF3);   // (a BIOS reads disks with `rep insw`)
+        // (`add al, 90h` / `daa` / `adc al, 40h` / `daa`: a number as a hexadecimal digit)
+        if (op == 0x27 && (at(1) == 0x14 || (inside(va - 2) && byte_at(va - 2) == 0x14 && byte_at(va - 1) == 0x40))) ins.strange = false;
+        ins.port = (op >= 0xE4 && op <= 0xE7) || (op >= 0xEC && op <= 0xEF);
+        ins.system = has_0f && (at(k + 1) == 0x01 || at(k + 1) == 0x22);
         ins.mnemonic = mnemonic_of(got.mnemonic);
         const cs_x86& x = got.detail->x86;
         ins.operand_count = x.op_count;
@@ -266,8 +280,13 @@ private:
             const bool fixed = program_.load_segment != formats::dos::kLoadSegment;   // a ROM: its segments are numbers
             if (fixed && inside(seg * 16 + off)) return ins;
             if (fixed && op == 0xEA && seg % 8 == 0 && seg < 0x200 && inside(cs + off)) {   // into protected mode: the same code by a selector
-                ins.far = false;
-                ins.targets = {cs + off};
+                constexpr Lin kNear = 0x100;   // (it goes on close by; an offset far from here belongs to code put somewhere else)
+                if (const Lin t = cs + off; t > next - kNear && t < next + kNear) {
+                    ins.far = false;
+                    ins.targets = {t};
+                } else {
+                    ins.targets.clear();
+                }
                 return ins;
             }
             if (!relocs_.empty() && !relocs_.contains(static_cast<std::uint32_t>(va + static_cast<Lin>(k) + 3))) {
@@ -281,6 +300,9 @@ private:
             ins.number = op == 0xCD ? at(k + 1) : op == 0xCC ? std::uint8_t{3} : std::uint8_t{4};
         } else if (op == 0xF4) {
             ins.flow = Flow::Stop;
+        } else if (has_0f && at(k + 1) == 0xAA) {   // `rsm`: back to what the system management interrupt stopped
+            ins.flow = Flow::Stop;
+            ins.resumes = true;
         } else if (op == 0xFF) {
             const unsigned kind = (at(k + 1) >> 3) & 7;
             if (kind >= 2 && kind <= 5) {
@@ -351,7 +373,7 @@ private:
     // Does decoding from `va` run cleanly into a return, a known instruction or an indirect jump -- without meeting
     // bytes that are no instruction, the middle of a known one, or a jump out of the program? `strict` also refuses
     // instructions real-mode programs hardly use, a start that reads as text, and an end in an indirect jump.
-    bool looks_like_code(Lin va, Lin cs, std::size_t limit = 1500, bool strict = false) {
+    bool looks_like_code(Lin va, Lin cs, std::size_t limit = 1500, bool strict = false, std::size_t least = 3) {
         if (strict) {
             // (the eight bytes of the image from `va`, whatever span they are in; no bytes at all read as text)
             bool text = true;
@@ -368,7 +390,7 @@ private:
             work.pop_back();
             while (!seen.contains(a)) {
                 const Ins* ins = decode(a, cs);
-                if (ins == nullptr || is_part(mark(a)) || (strict && ins->odd)) return false;
+                if (ins == nullptr || is_part(mark(a)) || (strict && ins->odd) || reserved_.contains(a)) return false;
                 seen.insert(a);
                 if (mark(a) == 1) {
                     ended = true;
@@ -391,7 +413,7 @@ private:
                 a += ins->size;
             }
         }
-        return ended && seen.size() >= (strict ? 2u : 3u);
+        return ended && seen.size() >= (strict ? 2u : least);
     }
 
     // `int 20h`, `int 27h`, `int 21h` with AH = 4Ch, 00h or 31h end the program.
@@ -419,13 +441,14 @@ private:
 
     // The entries of a jump table at `at`: words that are offsets of code in segment `cs`, up to the first that is
     // not, or to where the table would run into its own targets.
-    std::vector<Lin> table_entries(Lin at, Lin cs) {
+    std::vector<Lin> table_entries(Lin at, Lin cs, std::optional<Lin> said) {
         std::vector<Lin> out;
-        Lin stop = at + 512;
+        const std::size_t least = program_.load_segment != formats::dos::kLoadSegment ? 1 : 3;   // (a ROM's cases are as short as `jmp far [67h]`)
+        Lin stop = at + 2 * said.value_or(256);
         while (at + 2 <= stop && inside(at + 1) && (mark(at) == 0 || mark(at) == 3) && (mark(at + 1) == 0 || mark(at + 1) == 3)) {
             const Lin t = cs + word(at);
             const bool known = labels_.contains(t) || functions_.contains(t) || (inside(t) && mark(t) == 1);
-            if (!inside(t) || t == cs || t == at || !(known || looks_like_code(t, cs))) break;
+            if (!inside(t) || t == cs || t == at || !(known || looks_like_code(t, cs, 1500, false, least))) break;
             out.push_back(t);
             if (t > at) stop = std::min(stop, t);
             at += 2;
@@ -446,6 +469,7 @@ private:
             Lin a = work.back();
             work.pop_back();
             Regs regs;
+            std::optional<Lin> stack;   // the ROM's own list SP was set to: where the next `ret` goes
             while (!seen.contains(a) && inside(a)) {
                 const Ins* ins = decode(a, fcs);
                 const std::size_t i = index(a);
@@ -472,8 +496,14 @@ private:
                 }
                 if (const std::optional<Vector> vector = constants(a, *ins, regs)) vectors_.try_emplace(vector->handler, vector->number);
                 if (ins->ret) returns.push_back(*ins->ret);
+                if (program_.load_segment != formats::dos::kLoadSegment) {
+                    for (const Lin t : called_without_memory(a, *ins, fcs, regs, stack)) {
+                        labels_.insert(t);
+                        work.push_back(t);
+                    }
+                }
                 if (ins->table && !tables_.contains(*ins->table) && inside(*ins->table)) {
-                    const std::vector<Lin> targets = table_entries(*ins->table, fcs);
+                    const std::vector<Lin> targets = table_entries(*ins->table, fcs, program_.load_segment != formats::dos::kLoadSegment ? entries_said(a) : std::nullopt);
                     if (targets.size() >= 2) {
                         tables_[*ins->table] = targets.size();
                         for (Lin j = *ins->table; j < *ins->table + 2 * static_cast<Lin>(targets.size()); ++j) mark(j) = 3;
@@ -532,6 +562,38 @@ private:
             if ((r.kind != ReturnKind::Near) == (f.distance == Distance::Far)) removed.insert(r.removes);
         }
         f.removes = removed.size() == 1 ? *removed.begin() : -1;
+    }
+
+    // Before a PC has memory its BIOS has no stack: a routine is called by a jump, and where it goes back to is in a register (`mov di, next` /
+    // `jmp routine` / next:, left by `jmp di`) or in a list in the ROM that SP is set to (`mov sp, list` / `jmp routine`, left by `ret`).
+    std::vector<Lin> called_without_memory(Lin va, const Ins& ins, Lin cs, const Regs& regs, std::optional<Lin>& stack) {
+        std::vector<Lin> out;
+        const Operand &to = ins.operands[0], &from = ins.operands[1];
+        if (ins.mnemonic == Mnemonic::Mov && ins.operand_count == 2 && to.type == Operand::Type::Reg && to.reg == X86_REG_SP) {
+            stack = from.type == Operand::Type::Imm ? std::optional(cs + (from.imm & 0xFFFF)) : std::nullopt;
+            return out;
+        }
+        if (ins.flow != Flow::Jump && !ins.ret) return out;
+        const Lin next = va + ins.size;
+        if (stack && inside(*stack) && inside(*stack + 1)) {
+            Lin at = *stack;
+            while (inside(at) && inside(at + 1) && (mark(at) == 0 || mark(at) == 3) && (mark(at + 1) == 0 || mark(at + 1) == 3)) {
+                const Lin t = cs + word(at);
+                if (!inside(t) || t == cs || is_part(mark(t)) || (mark(t) != 1 && decode(t, cs) == nullptr)) break;
+                mark(at) = mark(at + 1) = 3;
+                tables_.try_emplace(at, 1);
+                out.push_back(t);
+                at += 2;
+                if (std::ranges::find(out, at) != out.end()) break;   // the list ends where its code begins
+            }
+        }
+        if (ins.flow == Flow::Jump && inside(next) && !is_part(mark(next)))
+            for (const auto& value : {regs.at(Reg::Si), regs.at(Reg::Di), regs.at(Reg::Bp), regs.word({Reg::Bl, Reg::Bh}), regs.word({Reg::Dl, Reg::Dh})})
+                if (value && cs + *value == next) {
+                    out.push_back(next);
+                    break;
+                }
+        return out;
     }
 
     // The segment base of a far call or jump's target: the segment word of the instruction.
@@ -650,6 +712,9 @@ private:
             }
             const std::map<Lin, std::uint8_t> installed = vectors_;   // handlers the code just read installs
             for (const auto& [va, number] : installed) {
+                // (the vectors of video, disk and font tables hold no handler)
+                constexpr std::array<std::uint8_t, 7> kTables = {0x1D, 0x1E, 0x1F, 0x41, 0x43, 0x44, 0x46};
+                if (std::ranges::find(kTables, number) != kTables.end()) continue;
                 if (!functions_.contains(va) && inside(va)) {
                     const Lin cs = segment_of(va);
                     if (looks_like_code(va, cs)) {
@@ -662,6 +727,8 @@ private:
 
     // The segment base code at `va` runs with: that of the nearest function before it.
     Lin segment_of(Lin va) const {
+        if (const auto known = std::ranges::upper_bound(program_.code_bases, static_cast<std::uint32_t>(va)); known != program_.code_bases.begin())
+            return static_cast<Lin>(*std::prev(known));
         auto it = functions_.upper_bound(va);
         if (it != functions_.begin()) {
             --it;
@@ -675,6 +742,7 @@ private:
     // stands behind a return.
     void guesses() {
         std::set<Lin> tried;
+        if (program_.load_segment != formats::dos::kLoadSegment) reserve_tables();
         for (;;) {
             const std::size_t before = functions_.size();
             std::set<Lin> bases;
@@ -692,13 +760,15 @@ private:
                 }
             }
             drain();
+            const bool rom = program_.load_segment != formats::dos::kLoadSegment;
+            if (rom) unread_code();
             for (const formats::dos::Span& span : program_.spans) {   // prologues in bytes nothing reaches
                 const std::size_t lo = static_cast<std::size_t>(Lin{span.address} - base_);
                 const std::size_t end = std::min(lo + span.length, program_.image.size());
                 for (std::size_t j = lo; j < end; ++j) {
                     if (!starts_prologue(j, end)) continue;
                     const Lin va = base_ + static_cast<Lin>(j);
-                    if (mark_[j] != 0 || (program_.image[j] == 0xC8 && !plain_enter(j))) continue;
+                    if (mark_[j] != 0 || (program_.image[j] == 0xC8 && (!plain_enter(j) || (rom && !may_begin(va))))) continue;
                     const Lin cs = segment_of(va);
                     if (looks_like_code(va, cs)) {
                         add(va, Distance::Near, Evidence::Prologue, cs, {}, false);
@@ -707,6 +777,7 @@ private:
                 }
             }
             after_returns(tried);
+            if (rom) unread_code();
             if (functions_.size() == before) break;
         }
     }
@@ -748,6 +819,134 @@ private:
             }
             if (!found) break;
         }
+    }
+
+    // In a ROM's bytes that nothing reaches: code of the same ROM, known by what it calls. A handler whose address is only ever stored, or read
+    // out of a table, is reached by no jump; that it runs cleanly to its end and calls a routine already found, or one of the BIOS's interrupts,
+    // says what it is.
+    void unread_code() {
+        const Lin end = base_ + static_cast<Lin>(mark_.size());
+        for (Lin va = base_; va < end; ++va) {
+            if (!inside(va) || mark(va) != 0 || functions_.contains(va) || reserved_.contains(va) || !may_begin(va)) continue;
+            const Lin cs = segment_of(va);
+            if (!calls_what_is_known(va, cs)) continue;
+            add(va, Distance::Near, Evidence::Follows, cs, {}, false);
+            drain();
+        }
+    }
+
+    // `jmp cs:[bx + table]` and `call cs:[bx + table]` in bytes not read yet: the table is none of the code looked for, up to where its first
+    // entry leads.
+    void reserve_tables() {
+        for (Lin va = base_; inside(va) && inside(va + 4); ++va) {
+            if (byte_at(va) != 0x2E || byte_at(va + 1) != 0xFF) continue;
+            const std::uint8_t mode = byte_at(va + 2);
+            const bool indexed = (mode & 0xC0) == 0x80 && ((mode & 7) == 4 || (mode & 7) == 5 || (mode & 7) == 7);
+            if (!indexed || (((mode >> 3) & 7) != 2 && ((mode >> 3) & 7) != 4)) continue;
+            const Lin cs = segment_of(va), table = cs + word(va + 3);
+            const bool jump = ((mode >> 3) & 7) == 4;
+            const std::optional<Lin> entries = entries_said(va);
+            Lin stop = table + 2 * entries.value_or(256);
+            for (Lin at = table; at + 2 <= stop && inside(at) && inside(at + 1); at += 2) {
+                const Lin t = cs + word(at);
+                if (!inside(t) || t == cs) break;
+                if (jump && !entries && std::abs(t - table) > 0x1000) break;   // (a jump stays near its table; what is no more near is no entry)
+                if (t > at) stop = std::min(stop, t);
+                reserved_.insert(at);
+                reserved_.insert(at + 1);
+            }
+        }
+    }
+
+    // How many entries the table of the indexed jump at `va` has, by the comparison before it: `cmp ah, 8` / `ja` means nine.
+    std::optional<Lin> entries_said(Lin va) {
+        for (Lin at = va - 1; at > va - 24 && inside(at - 3); --at) {
+            if (byte_at(at) != 0x77 && (byte_at(at) != 0x0F || byte_at(at + 1) != 0x87)) continue;
+            const std::uint8_t op = byte_at(at - 3);
+            if (op == 0x3D) return word(at - 2) < 256 ? std::optional<Lin>(word(at - 2) + 1) : std::nullopt;
+            if ((op == 0x80 || op == 0x83) && byte_at(at - 2) >= 0xF8) return Lin{byte_at(at - 1)} + 1;
+        }
+        return std::nullopt;
+    }
+
+    // Where a routine can begin: behind code, behind what ends a routine, or where a word of the ROM points.
+    bool may_begin(Lin va) { return follows_end(va) || is_pointed(va); }
+
+    bool follows_end(Lin va) {
+        if (va == base_ || mark(va - 1) != 0) return true;
+        const std::uint8_t last = byte_at(va - 1);
+        if (last == 0xC3 || last == 0xCB || last == 0xCF || last == 0x90) return true;
+        if (va - 3 >= base_ && (byte_at(va - 3) == 0xC2 || byte_at(va - 3) == 0xCA || byte_at(va - 3) == 0xE9)) return true;
+        return va - 2 >= base_ && byte_at(va - 2) == 0xEB;
+    }
+
+    bool is_pointed(Lin va) {
+        if (pointed_.empty())
+            for (Lin at = base_; at + 1 < base_ + static_cast<Lin>(mark_.size()); ++at)
+                if (inside(at) && inside(at + 1)) pointed_.insert(word(at));
+        const Lin offset = va - segment_of(va);
+        return offset >= 0x100 && pointed_.contains(offset) && (byte_at(va - 1) == 0 || !(byte_at(va - 1) >= 0x20 && byte_at(va - 1) < 0x7F));
+    }
+
+    bool calls_what_is_known(Lin va, Lin cs) {
+        constexpr std::size_t kMost = 1500, kLeast = 5, kLong = 12, kLonger = 24;
+        std::unordered_set<Lin> seen;
+        std::vector<Lin> work{va};
+        std::size_t known = 0, ports = 0, calls = 0;
+        bool ended = false;
+        while (!work.empty() && seen.size() < kMost) {
+            Lin a = work.back();
+            work.pop_back();
+            while (!seen.contains(a)) {
+                const Ins* ins = decode(a, cs);
+                if (ins == nullptr || is_part(mark(a)) || ins->strange || reserved_.contains(a)) return false;
+                if (ins->system) ++known;
+                if (ins->port) ++ports;
+                if (mark(a) == 1) {
+                    ended = true;
+                    break;
+                }
+                seen.insert(a);
+                if (ins->number) {
+                    if (*ins->number < 0x10 || (*ins->number > 0x1A && *ins->number != 0x40)) return false;   // (none a BIOS calls)
+                    ++known;
+                }
+                if (ins->flow == Flow::Call)
+                    for (const Lin t : ins->targets) {
+                        if (ins->far && !inside(t)) continue;   // (another of the BIOS's segments)
+                        if (!inside(t) || is_part(mark(t))) return false;
+                        if (functions_.contains(t)) ++known;
+                        else if (t != a + ins->size) {   // (a routine as unread as this one: it has to be code too)
+                            ++calls;
+                            work.push_back(t);
+                        }
+                    }
+                if (ins->flow == Flow::Stop) {
+                    ended = ended || ins->ret.has_value() || ins->resumes;
+                    known += ins->resumes ? 1 : 0;
+                    break;
+                }
+                if (ins->flow == Flow::Jump || ins->flow == Flow::Branch)
+                    for (const Lin t : ins->targets) {
+                        if (ins->far && !inside(t)) continue;
+                        if (!inside(t)) return false;
+                        if (ins->flow == Flow::Jump && functions_.contains(t)) ++known;
+                        work.push_back(t);
+                    }
+                if (ins->flow == Flow::Jump) {
+                    ended = ended || ins->targets.empty() || ins->far;
+                    break;
+                }
+                a += ins->size;
+            }
+        }
+        // without a routine that is known: a long clean run that works with ports or reaches right up to the code behind it, or a longer one
+        // that calls others like it
+        const Lin last = seen.empty() ? va : *std::ranges::max_element(seen);
+        const Lin behind = seen.empty() ? va : last + cache_.at(last)->size;
+        const bool fills_gap = inside(behind) && mark(behind) == 1;
+        const bool enough = known != 0 || !follows_end(va) ? known != 0 : (seen.size() >= kLong && (ports >= 2 || fills_gap)) || (calls != 0 && seen.size() >= kLonger);
+        return ended && enough && seen.size() >= kLeast;
     }
 
     // The interrupt calls inside the functions found, with the service number where a constant was loaded in the same
@@ -801,6 +1000,8 @@ private:
     std::unordered_map<Lin, std::optional<Ins>> cache_;     // by address: lookup only, and a scan whose result is sorted
     std::vector<std::uint8_t> mark_;                         // 1 instruction start, 2 inside one, 3 jump table
     std::vector<std::uint8_t> guess_;                        // reached only from a guessed function start
+    std::unordered_set<Lin> reserved_;                       // the jump tables of a ROM's unread code (reserve_tables)
+    std::unordered_set<Lin> pointed_;                        // every word of a ROM, as the offset it may be (may_begin)
     std::unordered_set<Lin> labels_;                         // addresses jumped to
     std::map<Lin, std::uint8_t> sites_;                      // the address of an `int` -> its number
     std::unordered_set<std::uint32_t> relocs_;

@@ -42,6 +42,27 @@ struct Routine {
     std::map<std::uint32_t, std::string> data;      // the name of the place in the ROM that the instruction there refers to
 };
 
+// A ROM known as a whole (config/knowledge/pc/roms.json), by the digest of all its bytes: every place of it that has a name, and the variables
+// it keeps in memory.
+struct KnownRom {
+    std::map<std::uint32_t, std::string> places;                          // by offset: routines, labels, tables
+    std::map<std::uint32_t, std::string> about;                           // what the routine there does
+    struct Memory {
+        std::string segment;                         // "ds", "es", "fs" or "gs"
+        std::uint32_t from = 0, to = 0xFFFF;         // the code that has it point there: parts of a ROM keep their data in segments of their own
+        std::map<std::uint32_t, std::string> names;  // by offset
+    };
+    std::vector<Memory> memory;
+    std::vector<std::uint32_t> segments;             // where its code segments begin, in order, for a ROM whose parts run in segments of their own
+    std::vector<std::uint32_t> starts, starts32;     // where its routines begin, 16-bit and 32-bit ones, in order
+    std::vector<std::uint32_t> data;                 // tables and variables in it
+
+    std::uint32_t segment_of(std::uint32_t at) const;   // the one the code at `at` runs in
+};
+
+// What turns a label of the ROM's segment into an offset in the code segment that begins at `base` of it: "" for 0, " - 02BDCh".
+std::string less_base(std::uint32_t base);
+
 struct RomNames {
     struct Field {
         std::string name;
@@ -51,6 +72,7 @@ struct RomNames {
     std::map<std::uint32_t, std::string> drive_record;                    // the fields of what the disk routines keep of a drive, by offset
     std::map<std::uint32_t, Field> variables;                             // by offset in segment 40h
     std::multimap<std::string, Routine, std::less<>> routines;            // by digest
+    std::map<std::string, KnownRom, std::less<>> roms;                    // by digest (rom_digest)
     static const RomNames& standard();
 };
 
@@ -67,6 +89,9 @@ std::optional<std::uint32_t> rom_place(const Insn& insn);
 // The digest a routine is known by, after each instruction from `start` on, up to `limit` bytes: {bytes so far, digest}. Left out of it: the
 // distances of near jumps and calls that leave the stretch's 128-byte reach, and the offsets of data in the ROM.
 std::vector<std::pair<std::uint32_t, std::string>> routine_digests(const std::map<std::uint32_t, Insn>& code, std::uint32_t start, std::uint32_t limit);
+
+// The digest a whole ROM is known by: FNV-1a over its segment's bytes, 16 hexadecimal digits.
+std::string rom_digest(ByteView rom);
 
 class RomNotes {
 public:
@@ -105,6 +130,7 @@ private:
     void step(const Insn& i, State& s) const;
     Word memory(std::string_view operand, const State& s) const;
     std::string variable(std::uint32_t offset) const;
+    std::uint32_t segment_of(std::uint32_t at) const { return whole_ != nullptr ? whole_->segment_of(at) : 0; }
     static std::optional<std::pair<Reg, int>> reg_of(std::string_view name);   // 0: the whole register, 1: its low half, 2: its high half
 
     const RomNames& known_;
@@ -113,6 +139,8 @@ private:
     std::map<std::uint32_t, std::string> names_;
     std::set<std::uint32_t> data_, functions_, texts_;
     std::map<std::uint32_t, const Routine*> routines_;
+    const KnownRom* whole_ = nullptr;              // this very ROM, where it is known
+    std::map<std::uint32_t, Routine> own_;         // its routines
     bool drives_ = false;                          // it has the disk routines whose drive records `drive_record` describes
     std::map<std::uint32_t, std::string> comments_;
     std::map<std::uint32_t, std::uint32_t> calls_;   // a call -> what it calls

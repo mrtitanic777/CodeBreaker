@@ -50,6 +50,7 @@ struct Instruction {
     std::string operands;
     std::optional<std::uint32_t> target;   // the offset a near jump or call goes to inside its segment: written as a label
     std::optional<std::uint32_t> where;    // the offset of the relocated word inside it (written as the segment it names)
+    bool wide = false;                     // 32-bit code: written as bytes, with what they are beside them
 };
 
 // How much of the image was written as what.
@@ -113,13 +114,19 @@ public:
 private:
     void decode_instructions(const platforms::Decoder& decoder);
     void divide();
+    bool starts_frame(std::uint32_t at) const;
+    void find_32bit_code();                               // a ROM's routines for protected mode (the PCI BIOS has some)
+    bool is_32bit_code(const platforms::Decoder& decoder, std::uint32_t at, std::map<std::uint32_t, Instruction>& out, bool sure = false) const;
     void name_rom();                                      // a ROM's code: what it works on, by name
     std::uint32_t rom_offset(std::uint32_t at) const { return at - rom_start_; }
+    std::uint32_t code_segment(std::uint32_t at) const;   // where in the image the segment begins that a ROM's code at `at` runs in
     std::string segment_at(std::uint32_t at) const;      // the word at `at` as a segment expression
     std::optional<std::uint32_t> rom_call(std::uint32_t at) const;
     std::vector<std::string> raw_lines(std::uint32_t at) const;
 
     const formats::dos::Program& program_;
+    const rom_notes::KnownRom* known_rom_ = nullptr;
+    std::vector<std::uint32_t> code_bases_;   // linear addresses a known ROM's code segments begin at (Program::code_bases)
     std::string name_;
     Bytes image_;
     std::uint32_t origin_ = 0;

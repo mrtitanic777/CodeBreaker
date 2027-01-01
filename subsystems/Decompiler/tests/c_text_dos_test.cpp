@@ -438,4 +438,27 @@ CB_TEST("decompile.c_text_dos.what_c_has_no_operation_for_is_said_with_the_bytes
 });
 
 }  // namespace
+CB_TEST("decompile.c_text_dos.long_names_break_a_line_without_breaking_the_c", [] {
+    const std::string text =
+        "/* T.EXE */\n\n"
+        "void __cdecl16near sub_00100(void)\n\n{\n  load_all_the_settings();\n  return;\n}\n\n"
+        "void __cdecl16near sub_00180(void)\n\n{\n  load_all_the_settings(1,2);\n  return;\n}\n\n"
+        "void __cdecl16near load_all_the_settings (int2 param_1)\n\n{\n  if (_sub_00100 == param_1) {\n    return;\n  }\n  return;\n}\n\n"
+        "s_block *\nfind_the_block_that_is_free(int2 a1,s_block *a2)\n\n{\n  a2->f_4 = a1;\n  return a2;\n}\n";
+    const Result r = compilable(text, "");
+    CB_CHECK_EQ(r.report.functions, std::size_t{4});
+    CB_CHECK(!ctdt_has(r.text, "__cdecl16near l *"));                                     // (the name's first letter is no part of its convention)
+    CB_CHECK(ctdt_has(r.text, "__cdecl16near find_the_block_that_is_free("));
+    CB_CHECK(ctdt_has(r.text, "#define _sub_00100 "));
+});
+
+CB_TEST("decompile.c_text_dos.a_word_past_a_small_structure_is_a_number", [] {
+    const std::string text =
+        "/* T.EXE */\n\n"
+        "void __cdecl16near sub_00100(s_pair *a1)\n\n{\n  a1->f_1 = 0x31;\n  a1[0xb] = (s_pair)((uint2)a1[0xb] | 1);\n  return;\n}\n";
+    const Result r = compilable(text, "");
+    CB_CHECK(ctdt_has(r.text, "((uint2 __near *)a1)[0xb] = (uint2)(((uint2 __near *)a1)[0xb] | 1);"));
+});
+
+
 }  // namespace cb::decompile::c_text_dos

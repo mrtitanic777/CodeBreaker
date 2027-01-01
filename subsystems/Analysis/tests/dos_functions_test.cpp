@@ -318,3 +318,21 @@ CB_TEST("analyze.dos_functions.the_same_program_gives_the_same_answer", [] {
         ++it;
     }
 });
+
+CB_TEST("analyze.dos_functions.a_known_rom_says_where_its_code_begins", [] {
+    // 0: jmp 0 | 20h: mov al, 1 / ret, which nothing calls | 40h, a segment of its own: call cs:10h / ret | 50h: ret
+    Bytes image(0x60, 0xFF);
+    place(image, 0, bytes_of({0xEB, 0xFE}));
+    place(image, 0x20, bytes_of({0xB0, 0x01, 0xC3}));
+    place(image, 0x40, bytes_of({0xE8, 0x0D, 0x00, 0xC3}));
+    place(image, 0x50, bytes_of({0xC3}));
+    dos::Program p = program_of(image);
+    p.load_segment = 0xF000;
+    CB_CHECK(!df::discover(p).functions.contains(kBase + 0x20));
+    p.code_starts = {kBase + 0x20, kBase + 0x40};
+    p.code_bases = {kBase, kBase + 0x40};
+    const df::Analysis a = df::discover(p);
+    CB_CHECK(a.functions.contains(kBase + 0x20) && a.functions.at(kBase + 0x20).sure && a.functions.at(kBase + 0x20).cs == kBase);
+    CB_CHECK(a.functions.contains(kBase + 0x40) && a.functions.at(kBase + 0x40).cs == kBase + 0x40);
+    CB_CHECK(a.functions.contains(kBase + 0x50) && a.functions.at(kBase + 0x50).cs == kBase + 0x40);
+});

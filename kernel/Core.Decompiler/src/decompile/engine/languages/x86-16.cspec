@@ -136,6 +136,176 @@
       <register name="DF"/>
     </unaffected>
   </prototype>
+  <!-- hand-written assembly's routines that answer in a flag (describe_dos finds them by what their callers test) -->
+  <prototype name="__cdecl16near_cf" extrapop="2" stackshift="2">
+    <input>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="2" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="1">
+          <register name="CF"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="ES"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+    <killedbycall>
+      <register name="CF"/>
+      <register name="ZF"/>
+    </killedbycall>
+  </prototype>
+  <prototype name="__cdecl16near_zf" extrapop="2" stackshift="2">
+    <input>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="2" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="1">
+          <register name="ZF"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="ES"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+    <killedbycall>
+      <register name="CF"/>
+      <register name="ZF"/>
+    </killedbycall>
+  </prototype>
+  <prototype name="__cdecl16far_cf" extrapop="4" stackshift="4">
+    <input>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="4" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="1">
+          <register name="CF"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="ES"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+    <killedbycall>
+      <register name="CF"/>
+      <register name="ZF"/>
+    </killedbycall>
+  </prototype>
+  <prototype name="__cdecl16far_zf" extrapop="4" stackshift="4">
+    <input>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="4" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="1">
+          <register name="ZF"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="ES"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+    <killedbycall>
+      <register name="CF"/>
+      <register name="ZF"/>
+    </killedbycall>
+  </prototype>
+  <!-- and those that answer in AX with a flag beside it: what the flag was before the call is gone -->
+  <prototype name="__cdecl16near_ax" extrapop="2" stackshift="2">
+    <input>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="2" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+        <pentry minsize="1" maxsize="2">
+          <register name="AX"/>
+        </pentry>
+        <pentry minsize="3" maxsize="4">
+          <addr space="join" piece1="DX" piece2="AX"/>
+        </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="ES"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+    <killedbycall>
+      <register name="CF"/>
+      <register name="ZF"/>
+    </killedbycall>
+  </prototype>
+  <prototype name="__cdecl16far_ax" extrapop="4" stackshift="4">
+    <input>
+      <pentry minsize="1" maxsize="500" align="2">
+        <addr offset="4" space="stack"/>
+      </pentry>
+    </input>
+    <output>
+      <pentry minsize="1" maxsize="2">
+        <register name="AX"/>
+      </pentry>
+      <pentry minsize="3" maxsize="4">
+        <addr space="join" piece1="DX" piece2="AX"/>
+      </pentry>
+    </output>
+    <unaffected>
+      <register name="SP"/>
+      <register name="BP"/>
+      <register name="SI"/>
+      <register name="DI"/>
+      <register name="DS"/>
+      <register name="CS"/>
+      <register name="ES"/>
+      <register name="SS"/>
+      <register name="DF"/>
+    </unaffected>
+    <killedbycall>
+      <register name="CF"/>
+      <register name="ZF"/>
+    </killedbycall>
+  </prototype>
   <!-- Microsoft C's _fastcall (C 7.0 Programming Techniques, 30-32): up to three arguments in
        registers, an int in AX, DX, BX in that order (a char in AL, DL, BL), the rest on the
        stack, pushed left to right and removed by the callee. SUWIN's 7:0000 is one: it is the

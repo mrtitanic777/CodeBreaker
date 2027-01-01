@@ -119,4 +119,25 @@ CB_TEST("source.rom_notes.a_text_that_is_shown_and_a_setting_that_is_read", [] {
     CB_CHECK_EQ(notes.comment(0x30B), "CMOS shutdown_status, bits 2-3");
 });
 
+CB_TEST("source.rom_notes.a_rom_with_segments_of_its_own", [] {
+    source::rom_notes::KnownRom rom;
+    rom.segments = {0, 0x2BDC, 0xB500};
+    CB_CHECK_EQ(rom.segment_of(0x2BDB), 0u);
+    CB_CHECK_EQ(rom.segment_of(0x2BDC), 0x2BDCu);
+    CB_CHECK_EQ(rom.segment_of(0xFFFF), 0xB500u);
+    CB_CHECK_EQ(source::rom_notes::less_base(0), "");
+    CB_CHECK_EQ(source::rom_notes::less_base(0x2BDC), " - 02BDCh");
+    CB_CHECK_EQ(source::rom_notes::less_base(0xB500), " + 04B00h");   // (the assembler takes no displacement above 32K)
+});
+
+CB_TEST("source.rom_notes.the_known_roms_are_read", [] {
+    const RomNames& all = RomNames::standard();
+    CB_CHECK_EQ(all.roms.size(), 4u);
+    for (const auto& [digest, rom] : all.roms) {
+        CB_CHECK(!rom.places.empty() && !rom.about.empty() && !rom.starts.empty());
+        for (const auto& [at, said] : rom.about) CB_CHECK(rom.places.contains(at) && !said.empty());
+    }
+});
+
+
 }  // namespace

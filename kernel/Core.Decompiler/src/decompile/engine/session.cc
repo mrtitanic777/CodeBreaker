@@ -38,6 +38,8 @@ thread_local unsigned g_max_instructions = 20000;
 
 struct Fact { uint64_t va; std::string name; int pop; std::string model; int result = -1; std::vector<std::string> args;
               bool result_float = false; };   // result_float: `4f`/`8f`, a float or double in ST0 (32-bit x86)   // result: bytes it returns in AX (DX:AX), when known
+// (`__cdecl16near_cf`, `__cdecl16far_zf`: a routine that answers in the carry or the zero flag, languages/x86-16.cspec)
+bool answersInFlag(const std::string& model) { return model.size() > 3 && (model.compare(model.size() - 3, 3, "_cf") == 0 || model.compare(model.size() - 3, 3, "_zf") == 0); }
 struct Span { uint64_t va; std::vector<uint8_t> data; };
 // A function's prototype as the describer knows it (`P <hexVA> <result> <args> [noreturn]`),
 // for processors whose code does not state it (PowerPC: the arguments are in r3.., nothing in
@@ -690,7 +692,7 @@ void setUp(Analysis& a, const Description& d) {
           pieces.innames.push_back("a" + std::to_string(i + 1));
         }
         if (f.result == 1 || f.result == 2 || f.result == 4)
-          pieces.outtype = m.types->getBase(f.result, TYPE_INT);
+          pieces.outtype = m.types->getBase(f.result, answersInFlag(f.model) ? TYPE_BOOL : TYPE_INT);
         fp.setPieces(pieces);
         fp.setInputLock(true);
         // the result: what its instructions leave in AX (DX:AX) when it returns, where the
@@ -704,7 +706,7 @@ void setUp(Analysis& a, const Description& d) {
           PrototypePieces pieces;
           pieces.model = m.getModel(f.model);
           pieces.name = f.name;
-          pieces.outtype = m.types->getBase(f.result, TYPE_INT);
+          pieces.outtype = m.types->getBase(f.result, answersInFlag(f.model) ? TYPE_BOOL : TYPE_INT);
           pieces.firstVarArgSlot = -1;
           fp.setPieces(pieces);
           fp.setInputLock(false);

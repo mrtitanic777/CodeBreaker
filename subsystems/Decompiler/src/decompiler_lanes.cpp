@@ -1094,7 +1094,18 @@ DosProgramC Decompiler::decompile_dos(const std::filesystem::path& module, const
         if (const auto it = d->interrupts.find(name); it != d->interrupts.end())
             for (const analyze::dos_functions::Interrupt& i : it->second)
                 calls.push_back({i.number, i.ah ? std::optional<std::uint32_t>(*i.ah) : std::nullopt, i.al ? std::optional<std::uint32_t>(*i.al) : std::nullopt, i.address});
-        result.functions.texts.insert_or_assign(name, table.annotate(text, calls));
+        // (the convention of one that answers in a flag says which: a comment in the C)
+        std::string said = table.annotate(text, calls);
+        for (const auto& [suffix, flag] : {std::pair<std::string_view, std::string_view>{"_cf", "/* returns the carry flag */\n"}, {"_zf", "/* returns the zero flag */\n"}, {"_ax", "/* its callers test a flag it leaves as well */\n"}})
+            for (const std::string_view plain : {"__cdecl16near", "__cdecl16far"}) {
+                const std::string whole = std::string(plain) + std::string(suffix);
+                const std::size_t at = said.find(whole);
+                if (at == std::string::npos) continue;
+                const bool heading = said.find('{') > at;
+                said = text::replace_all(said, whole, plain);
+                if (heading) said = std::string(flag) + said;
+            }
+        result.functions.texts.insert_or_assign(name, std::move(said));
     }
     result.description = d;
     result.library = library.found;

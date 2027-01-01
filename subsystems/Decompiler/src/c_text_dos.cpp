@@ -961,7 +961,10 @@ static std::string ctd_whole_signatures(std::string_view text) {
     for (std::size_t n = 0; n < lines.size(); ++n) {
         std::string line(lines[n]);
         static const Regex unnamed(R"(^[A-Za-z_]\w*(?: [A-Za-z_]\w*)*(?: \*)? ?\w+\([^;{}]*,$)");   // (broken between its parameters, no convention)
-        const bool open = (conventions::mentions_16bit(line) || unnamed.search(line)) && !line.empty() && line.find(';') == std::string::npos && !ctd_trim(line).ends_with(')') && std::isalpha(static_cast<unsigned char>(line.front())) != 0;
+        static const Regex returns_pointer(R"(^[A-Za-z_]\w*(?: [A-Za-z_]\w*)* \*$)");   // (broken before its name, no convention: `s_X *` / `find_block(int2 a1)`)
+        const bool name_next = n + 1 < lines.size() && returns_pointer.search(ctd_trim(line)) && std::isalpha(static_cast<unsigned char>(line.front())) && !lines[n + 1].empty() &&
+                               ctd_word(lines[n + 1].front()) && lines[n + 1].find('(') != std::string_view::npos && lines[n + 1].find(';') == std::string_view::npos;
+        const bool open = (conventions::mentions_16bit(line) || unnamed.search(line) || name_next) && !line.empty() && line.find(';') == std::string::npos && !ctd_trim(line).ends_with(')') && std::isalpha(static_cast<unsigned char>(line.front())) != 0;
         if (open && (line.find('(') != std::string::npos || begins.search(line))) {
             std::size_t e = n + 1;
             std::string whole(ctd_trim(line));
@@ -1303,7 +1306,7 @@ Result compilable(std::string_view said, std::string_view header, const Layout& 
         if (f.signature.ends_with('\n')) f.signature.pop_back();
         prototypes.push_back(head + ");");
         ++r.old_style;
-        const std::string_view before = ctd_trim(std::string_view(head).substr(0, head.size() - 1 - name.size()));
+        const std::string_view before = ctd_trim(std::string_view(head).substr(0, head.rfind(name)));
         const std::size_t convention = before.find("__cdecl");
         for (const std::string& p : params) old_bytes[name].push_back(ctd_bytes(ctd_trim(std::string_view(p).substr(0, p.size() - ctd_declared(p).size()))));
         old_style[name] = {params.size(), std::format("({} ({}*)())", ctd_trim(before.substr(0, convention)),
@@ -1568,11 +1571,18 @@ Result compilable(std::string_view said, std::string_view header, const Layout& 
         defines += std::format("#define {} (*({} __far *)codebreaker_far({}, 0x{:x}))   /* {:04X}:{:04X} */\n", name, type, segment, off, seg, off);
     }
 
+    for (CtdFunction& f : fns) {   // (a word past a two-byte structure, `v[0xb] = (s_X)((uint2)v[0xb] | 1)`: a number, which C makes of no structure)
+        static const Regex read_far(R"(\((u?int2|xunknown2)\)\s*\*\(\(s_\w+(?: __near)? __far \*\)codebreaker_far\()");
+        static const Regex written(R"(\b(\w+)\[(\w+)\] = \(s_\w+\)\(\(uint2\)(\w+)\[(\w+)\])");
+        f.body = read_far.replace_all(f.body, "($1)*(($1 __far *)codebreaker_far(");
+        f.body = written.replace_all(f.body, "((uint2 __near *)$1)[$2] = (uint2)(((uint2 __near *)$3)[$4]");
+    }
+
     // a word kept among the code, at a place the program also begins a function at: `_sub_005A9`
     std::set<std::string> words_in_code;
     for (const CtdFunction& f : fns)
         for (const std::string_view id : ctd_identifiers(f.body))
-            if (id.starts_with("_sub_") && defined.contains(std::string(id.substr(1)))) words_in_code.insert(std::string(id));
+            if (id.starts_with("_") && defined.contains(std::string(id.substr(1))) && !defined.contains(std::string(id))) words_in_code.insert(std::string(id));
     for (const std::string& name : words_in_code)
         defines += std::format("#define {} (*(xunknown2 __far *)codebreaker_far(codebreaker_cs(),(uint2){}))\n", name, name.substr(1));
 

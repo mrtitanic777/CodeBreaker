@@ -83,6 +83,8 @@ struct Program {
     std::vector<Entry> entries;
     OrderedMap<std::uint32_t, std::uint32_t> segments;  // entry address -> its code segment
     std::vector<std::uint32_t> relocations;  // linear addresses of the words that hold segments
+    std::vector<std::uint32_t> code_bases;   // linear addresses its code segments begin at, in order, where that is known (a ROM of several parts)
+    std::vector<std::uint32_t> code_starts;  // linear addresses known to begin routines besides its entries, whatever calls them
     std::vector<Device> devices;
     std::uint32_t device_segment = kLoadSegment;
     std::uint32_t cs = 0, ip = 0, ss = 0, sp = 0;

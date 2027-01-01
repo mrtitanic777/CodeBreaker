@@ -354,6 +354,7 @@ struct DosDescription : Description {
     formats::dos::Program program;
     std::shared_ptr<const analyze::dos_functions::Analysis> analysis;
     std::map<std::string, std::vector<analyze::dos_functions::Interrupt>> interrupts;   // function name -> its interrupt calls
+    std::map<Va, char> flag_results;   // the functions that answer in a flag: 'c' the carry, 'z' the zero flag, 'a' a flag beside AX or both
 };
 
 // --- PE (and PowerPC) -----------------------------------------------------------------------------------------------
@@ -587,6 +588,7 @@ NeDescription describe16(const formats::ne::Module& module, const std::filesyste
 LeDescription describe_le(const formats::le::Module& module, std::string_view name, const std::filesystem::path& outdir,
                           Knowledge& knowledge);
 // Describe a real-mode program to the decompiler.
+std::map<Va, char> dos_flag_results(const formats::dos::Program& program, const analyze::dos_functions::Analysis& found);
 DosDescription describe_dos(const formats::dos::Program& program, const std::filesystem::path& outdir);
 // Write the description of a NES cartridge. `functions` are the function starts of its fixed address space
 // (Rom::functions). -> the path of the description and {va: name}

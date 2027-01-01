@@ -738,6 +738,143 @@ static std::map<Va, std::int64_t> dos_four_byte_results(const formats::dos::Prog
     return out;
 }
 
+// What an instruction does to the carry and the zero flag, as far as a routine that answers in one needs it.
+enum class FlagUse : std::uint8_t { Keeps, KeepsCarry, ReadsCarry, ReadsZero, ReadsBoth, Writes };
+
+static FlagUse flag_use(const Insn& i) {
+    static const std::set<std::string_view> keeps = {
+        "mov", "movzx", "movsx", "push", "pop", "lea", "xchg", "in", "out", "lds", "les", "lfs", "lgs", "lss", "cbw", "cwd", "cwde", "cdq", "lodsb", "lodsw",
+        "lodsd", "stosb", "stosw", "stosd", "movsb", "movsw", "movsd", "rep movsb", "rep movsw", "rep movsd", "rep stosb", "rep stosw", "rep stosd", "nop", "not",
+        "pusha", "pushaw", "pushal", "popa", "popaw", "popal", "loop", "leave", "enter", "sti", "cli", "cld", "std", "xlatb", "bswap", "jmp"};
+    static const std::set<std::string_view> carry = {"jb", "jae", "setb", "setae", "adc", "sbb", "rcl", "rcr", "cmc"};
+    static const std::set<std::string_view> zero = {"je", "jne", "sete", "setne", "loope", "loopne"};
+    static const std::set<std::string_view> both = {"ja", "jbe", "seta", "setbe"};
+    if (keeps.contains(i.mn)) return FlagUse::Keeps;
+    if (i.mn == "inc" || i.mn == "dec") return FlagUse::KeepsCarry;
+    if (carry.contains(i.mn)) return FlagUse::ReadsCarry;
+    if (zero.contains(i.mn)) return FlagUse::ReadsZero;
+    return both.contains(i.mn) ? FlagUse::ReadsBoth : FlagUse::Writes;
+}
+
+static bool dos_touches_ax(const std::vector<std::uint16_t>& regs) {
+    return std::ranges::any_of(regs, [](std::uint16_t r) {
+        const std::string n = register_name16(r);
+        return n == "ax" || n == "al" || n == "ah" || n == "eax";
+    });
+}
+
+// The routines that answer in a flag (`test byte [..], 20h / ret`, its callers' `call / je`): function -> 'c' the carry, 'z' the zero flag,
+// 'a' AX or both flags, which a C function cannot all return. Hand-written
+// assembly only: a compiler's function answers in AX, and so does one whose callers read the AX it set beside the flag.
+std::map<Va, char> dos_flag_results(const formats::dos::Program& program, const analyze::dos_functions::Analysis& found) {
+    struct Routine {
+        std::set<Va> calls, hands_on;   // the functions it calls; those whose answer is its own (`call f / pop ds / ret`, `jmp f`)
+        bool carry = false, zero = false, ax = false, calls_out = false, keeps_ax = false, plain = false;   // what it sets
+    };
+    std::map<Va, Routine> routines;
+    std::set<Va> asked_carry, asked_zero, asked_ax;
+    std::map<std::uint32_t, Code16> segments;
+    for (auto f = found.functions.begin(); f != found.functions.end(); ++f) {
+        const analyze::dos_functions::Function& fn = f->second;
+        if (fn.cs < program.base || fn.cs > fn.address || fn.address - fn.cs >= 0x10000 || fn.cs - program.base >= program.image.size()) continue;
+        auto it = segments.find(fn.cs);
+        if (it == segments.end()) {
+            const ByteView part = ByteView(program.image).subspan(fn.cs - program.base);
+            it = segments.emplace(fn.cs, Code16(Bytes(part.begin(), part.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(part.size(), 0x10000))))).first;
+        }
+        const Code16& code = it->second;
+        const auto called = [&](const Insn& i) -> std::optional<Va> {
+            std::optional<Va> to;
+            if ((i.mn == "call" || i.mn == "jmp") && i.operands.size() == 1 && i.imm_first()) to = fn.cs + static_cast<Va>(i.first_imm() & 0xFFFF);
+            if (i.mn == "lcall" && i.operands.size() == 2 && i.operands[0].kind == OperandKind::Immediate && i.operands[1].kind == OperandKind::Immediate)
+                to = static_cast<Va>(i.operands[0].imm & 0xFFFF) * 16 + static_cast<Va>(i.operands[1].imm & 0xFFFF);
+            if (to && !found.functions.contains(static_cast<std::uint32_t>(*to))) to.reset();
+            return to;
+        };
+        const auto read = [&code](std::int64_t x) -> std::optional<Insn> {   // (with its operands and registers)
+            constexpr std::int64_t kLongest = 16;
+            std::vector<Insn> one = code.decode(x, std::min(x + kLongest, code.size()), true, 1);
+            return one.empty() || one.front().address != x ? std::nullopt : std::optional<Insn>(std::move(one.front()));
+        };
+        Routine& r = routines[f->first];
+        std::int64_t at = fn.address - fn.cs;
+        const auto next = std::next(f);
+        const std::int64_t end = std::min<std::int64_t>(code.size(), next == found.functions.end() ? code.size() : static_cast<std::int64_t>(next->first) - fn.cs);
+        const ByteView first = code.bytes().subspan(static_cast<std::size_t>(at), std::min<std::size_t>(3, static_cast<std::size_t>(code.size() - at)));
+        r.plain = fn.removes <= 0 && !(first.size() == 3 && first[0] == 0x55 && first[1] == 0x8B && first[2] == 0xEC);
+        bool saved = false;
+        while (at < end && found.bytes[static_cast<std::size_t>(at) + fn.cs - program.base] == analyze::dos_functions::ByteClass::Code) {
+            const std::optional<Insn> i = read(at);
+            if (!i) break;
+            at = i->end();
+            const FlagUse use = flag_use(*i);
+            r.zero = r.zero || use == FlagUse::Writes || use == FlagUse::KeepsCarry;
+            r.carry = r.carry || use == FlagUse::Writes;
+            if (!r.ax && (i->mn.starts_with("pusha") || (i->mn == "push" && (i->op_str == "ax" || i->op_str == "eax")))) saved = true;
+            if (saved && (i->mn.starts_with("popa") || (i->mn == "pop" && (i->op_str == "ax" || i->op_str == "eax")))) r.keeps_ax = true;
+            if (i->mn == "int" || (i->regs_ok && dos_touches_ax(i->regs_write))) r.ax = true;
+            const std::optional<Va> to = called(*i);
+            if (i->mn == "jmp" && to && *to != f->first) r.hands_on.insert(*to), r.calls.insert(*to);
+            if (i->mn != "call" && i->mn != "lcall") continue;
+            if (!to) {
+                r.calls_out = true;
+                continue;
+            }
+            r.calls.insert(*to);
+            bool carry = true, zero = true;   // what the call left in each is still there
+            bool ax = true;
+            std::int64_t x = at;
+            constexpr int kFar = 12;
+            for (int step = 0; step < kFar; ++step) {
+                const std::optional<Insn> p = read(x);
+                if (!p || p->mn == "int" || p->in_group(kGroupCall)) break;
+                if (p->in_group(kGroupRet)) {
+                    if (carry && zero) r.hands_on.insert(*to);
+                    break;
+                }
+                const FlagUse then = flag_use(*p);
+                if (carry && (then == FlagUse::ReadsCarry || then == FlagUse::ReadsBoth)) asked_carry.insert(*to);
+                if (zero && (then == FlagUse::ReadsZero || then == FlagUse::ReadsBoth)) asked_zero.insert(*to);
+                carry = carry && then != FlagUse::Writes;
+                zero = zero && then != FlagUse::Writes && then != FlagUse::KeepsCarry;
+                const bool clears = (p->mn == "xor" || p->mn == "sub") && (p->op_str == "ax, ax" || p->op_str == "eax, eax");
+                if (ax && p->regs_ok && !clears && dos_touches_ax(p->regs_read)) asked_ax.insert(*to);
+                ax = ax && p->regs_ok && !dos_touches_ax(p->regs_read) && !dos_touches_ax(p->regs_write);
+                if (!ax && !carry && !zero) break;
+                x = p->mn == "jmp" && p->operands.size() == 1 && p->imm_first() ? (p->first_imm() & 0xFFFF) : p->end();
+            }
+        }
+    }
+    // (what a routine hands on is asked of the one it has it from)
+    for (bool more = true; more;) {
+        more = false;
+        for (const auto& [va, r] : routines)
+            for (const Va from : r.hands_on) {
+                if (asked_carry.contains(va)) more = asked_carry.insert(from).second || more;
+                if (asked_zero.contains(va)) more = asked_zero.insert(from).second || more;
+            }
+    }
+    for (bool more = true; more;) {   // (a call sets what the called one sets)
+        more = false;
+        for (auto& [va, r] : routines)
+            for (const Va to : r.calls) {
+                const auto c = routines.find(to);
+                if (c == routines.end()) continue;
+                const bool carry = r.carry || c->second.carry, zero = r.zero || c->second.zero, ax = r.ax || (c->second.ax && !c->second.keeps_ax);
+                more = more || carry != r.carry || zero != r.zero || ax != r.ax;
+                r.carry = carry, r.zero = zero, r.ax = ax;
+            }
+    }
+    std::map<Va, char> out;
+    for (const auto& [va, r] : routines) {
+        const bool carry = asked_carry.contains(va), zero = asked_zero.contains(va);
+        if (!r.plain || (!carry && !zero)) continue;
+        if (carry == zero || (asked_ax.contains(va) && (r.ax || r.calls_out) && !r.keeps_ax)) out[va] = 'a';
+        else if (carry ? r.carry : r.zero) out[va] = carry ? 'c' : 'z';
+    }
+    return out;
+}
+
 // The program's bytes as the decompiler is to read them: each `mov ax, N / call _chkstk` -- Microsoft C's stack probe, which
 // makes the frame's N bytes of locals itself (`pop cx / pop dx / mov bx, sp / sub bx, ax / ... / mov sp, bx`) -- as what it
 // does to the stack, `sub sp, N` (and NOPs to the call's end). The decompiler cannot know a callee moves SP by AX: it put the
@@ -818,10 +955,13 @@ DosDescription describe_dos(const formats::dos::Program& program, const std::fil
     DosDescription d;
     d.path = outdir / "description.txt";
     const std::map<Va, std::int64_t> four = dos_four_byte_results(program, *found);
+    d.flag_results = dos_flag_results(program, *found);
     for (const auto& [va, fn] : found->functions) {   // (ascending addresses)
         d.names[va] = fn.name;
+        const auto flag = d.flag_results.find(va);
         lines.push_back(std::format("F\t{}\t{}\t{}\t{}{}{}", hx(fn.address), fn.name, fn.removes, fn.removes > 0 ? "__stdcall16" : "__cdecl16",
-                                    analyze::dos_functions::name_of(fn.distance), four.contains(va) ? "\t4" : ""));
+                                    analyze::dos_functions::name_of(fn.distance),
+                                    flag != d.flag_results.end() ? (flag->second == 'c' ? "_cf\t1" : flag->second == 'z' ? "_zf\t1" : "_ax") : four.contains(va) ? "\t4" : ""));
     }
     for (const std::string& o : dos_pointer_calls(program, *found)) lines.push_back(o);
     // (the segment each runs in: its address does not tell it, and what the code reads through CS -- the table of a switch -- lies in it)

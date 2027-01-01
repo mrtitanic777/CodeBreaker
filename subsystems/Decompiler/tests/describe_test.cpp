@@ -1689,3 +1689,26 @@ CB_TEST("decompile.describe.a_register_argument_read_as_32_bits", [] {
     // test bx, bx / call 6 / ret / or ebx, ebx / ret: handed on by a near call
     CB_CHECK(dsc::register_argument_bits(code_of({0x85, 0xDB, 0xE8, 0x01, 0x00, 0xC3, 0x66, 0x0B, 0xDB, 0xC3}), 0).wide);
 });
+
+CB_TEST("decompile.describe.a_routine_whose_callers_test_a_flag_answers_in_it", [] {
+    Bytes image(0x70, 0xFF);
+    const auto place = [&](std::size_t at, std::initializer_list<int> code) {
+        for (const int b : code) image[at++] = static_cast<std::uint8_t>(b);
+    };
+    place(0x00, {0xE8, 0x1D, 0x00, 0x74, 0x00});                                // call 20h / je
+    place(0x05, {0xE8, 0x28, 0x00, 0x72, 0x00});                                // call 30h / jb
+    place(0x0A, {0xE8, 0x53, 0x00, 0x72, 0x00, 0x8B, 0xD8, 0xEB, 0xFE});        // call 60h / jb / mov bx, ax / jmp $
+    place(0x20, {0xA8, 0x01, 0xC3});                                            // test al, 1 / ret
+    place(0x30, {0xE8, 0x0D, 0x00, 0xC3});                                      // call 40h / ret: the other's answer
+    place(0x40, {0xF9, 0xC3});                                                  // stc / ret
+    place(0x60, {0xB8, 0x01, 0x00, 0xF8, 0xC3});                                // mov ax, 1 / clc / ret: two answers
+    formats::dos::Program p;
+    p.kind = formats::dos::Kind::Mz;
+    p.base = formats::dos::kLoadSegment * 16;
+    p.spans.push_back({p.base, static_cast<std::uint32_t>(image.size()), "image"});
+    p.entries.push_back({p.base, "start", formats::dos::Entry::Call::Near});
+    p.image = image;
+    const std::map<dsc::Va, char> flags = dsc::dos_flag_results(p, cb::analyze::dos_functions::discover(p));
+    const std::map<dsc::Va, char> expected = {{p.base + 0x20, 'z'}, {p.base + 0x30, 'c'}, {p.base + 0x40, 'c'}, {p.base + 0x60, 'a'}};
+    CB_CHECK(flags == expected);
+});

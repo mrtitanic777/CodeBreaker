@@ -18,7 +18,7 @@ constexpr std::uint32_t kBiosData = 0x40, kOwnSegment = 0x20000, kExtendedData =
 constexpr std::uint32_t kEbdaPointer = 0x0E, kVectorTable = 0xFEF3, kFirstVector = 8, kVectorCount = 24;
 
 const Regex& constant_place() {   // a place by its number alone: `word ptr ds:[013h]`, as the source writes it
-    static const Regex r(R"(\b(ds|es|cs|ss):\[([0-9][0-9A-F]*)(h?)\])");
+    static const Regex r(R"(\b(ds|es|cs|ss|fs|gs):\[([0-9][0-9A-F]*)(h?)\])");
     return r;
 }
 const Regex& indexed_rom() {       // a table in the ROM: `cs:[di - 064A1h]`, `cs:[bx + 0D4BFh]`
@@ -49,6 +49,14 @@ std::string text_field(const knowledge::Value& v, std::string_view key) {
     const knowledge::Value* field = v.get(key);
     const std::string* t = field != nullptr ? field->text() : nullptr;
     return t != nullptr ? *t : std::string();
+}
+
+std::vector<std::uint32_t> offsets(const knowledge::Value& v, std::string_view key) {   // "0 2BDC 54F5"
+    std::vector<std::uint32_t> out;
+    const std::string field = text_field(v, key);
+    for (const std::string_view at : text::split(field, ' '))
+        if (const auto n = text::parse_int<std::uint32_t>(at, 16)) out.push_back(*n);
+    return out;
 }
 
 std::map<std::uint32_t, std::string> text_places(const knowledge::Value& v, std::string_view key) {
@@ -85,11 +93,39 @@ const RomNames& RomNames::standard() {
             r.place = !text_field(entry, "place").empty();
             n.routines.emplace(text_field(entry, "digest"), std::move(r));
         }
+        for (const auto& [id, entry] : kb.entries("pc", "roms")) {
+            KnownRom& rom = n.roms[text_field(entry, "digest")];
+            rom.places = text_places(entry, "places");
+            rom.about = text_places(entry, "about");
+            rom.segments = offsets(entry, "segments");
+            rom.starts = offsets(entry, "starts"), rom.starts32 = offsets(entry, "starts32"), rom.data = offsets(entry, "data");
+            const knowledge::Value* memory = entry.get("memory");   // {"ds 2C00-4FFF": {"0072": "undi_irq_line", ...}, ...}
+            if (memory != nullptr && memory->map() != nullptr)
+                for (const auto& [where, held] : *memory->map()) {
+                    KnownRom::Memory m{.segment = where.substr(0, 2), .names = text_places(*memory, where)};
+                    if (where.size() == 12) {
+                        m.from = text::parse_int<std::uint32_t>(where.substr(3, 4), 16).value_or(0);
+                        m.to = text::parse_int<std::uint32_t>(where.substr(8, 4), 16).value_or(0);
+                    }
+                    rom.memory.push_back(std::move(m));
+                }
+        }
         return n;
     }();
     knowledge::record_kind("pc", "registers");
+    knowledge::record_kind("pc", "roms");
     knowledge::record_kind("pc", "routines");
     return names;
+}
+
+std::string less_base(std::uint32_t base) {
+    if (base == 0) return {};
+    return base < 0x8000 ? std::format(" - 0{:04X}h", base) : std::format(" + 0{:04X}h", 0x10000 - base);   // (no assembler takes off more than 7FFFh)
+}
+
+std::uint32_t KnownRom::segment_of(std::uint32_t at) const {
+    const auto next = std::ranges::upper_bound(segments, at);
+    return next != segments.begin() ? *std::prev(next) : 0;
 }
 
 std::optional<std::uint32_t> rom_place(const Insn& insn) {
@@ -99,6 +135,12 @@ std::optional<std::uint32_t> rom_place(const Insn& insn) {
     const std::uint32_t to = immediate((*m)[2]).value_or(0);
     if (!(*m)[1].empty() && to < 0x80) return std::nullopt;   // (a field of what the register points at: `cs:[bp + 4]`)
     return (*m)[1] == "-" ? (0x10000 - to) & 0xFFFF : to;
+}
+
+std::string rom_digest(ByteView rom) {
+    std::uint64_t hash = 0xCBF29CE484222325u;
+    for (const std::uint8_t b : rom) hash = (hash ^ b) * 0x100000001B3u;
+    return std::format("{:016x}", hash);
 }
 
 // ---- routines by their bytes -----------------------------------------------------------------------------------------------
@@ -269,7 +311,7 @@ void RomNotes::follow(const std::map<std::uint32_t, Insn>& code, std::set<std::u
     for (const auto& [at, i] : code)
         if (!i.target && (i.mnemonic == "jmp" || i.mnemonic == "call"))
             if (const auto place = rom_place(i))
-                if (const auto t = tables.find(*place); t != tables.end()) through[at] = &t->second, taken.insert(t->first);
+                if (const auto t = tables.find(segment_of(at) + *place); t != tables.end()) through[at] = &t->second, taken.insert(t->first);
     for (const auto& [at, places] : tables)
         if (!taken.contains(at)) starts.insert(places.begin(), places.end());
     std::set<std::uint32_t> work;
@@ -309,6 +351,8 @@ void RomNotes::follow(const std::map<std::uint32_t, Insn>& code, std::set<std::u
 RomNotes::RomNotes(const std::map<std::uint32_t, Insn>& code, const std::set<std::uint32_t>& starts, const std::set<std::uint32_t>& functions, ByteView rom,
                    const RomNames& names, bool system_rom, const std::map<std::uint32_t, std::vector<std::uint32_t>>& tables)
     : known_(names), rom_(rom.begin(), rom.end()), functions_(functions) {
+    if (!known_.roms.empty())
+        if (const auto r = known_.roms.find(rom_digest(rom_)); r != known_.roms.end()) whole_ = &r->second;
     follow(code, starts, tables);
     std::set<std::string> used;
     const auto name = [&](std::uint32_t at, const std::string& said) {   // (a name is one place's)
@@ -316,6 +360,8 @@ RomNotes::RomNotes(const std::map<std::uint32_t, Insn>& code, const std::set<std
         names_[at] = used.insert(said).second ? said : std::format("{}_{:04X}", said, at);
         used.insert(names_[at]);
     };
+    if (whole_ != nullptr)
+        for (const auto& [at, said] : whole_->places) name(at, said);
     // the routines known by their bytes, the longest that fits
     std::uint32_t longest = 0;
     for (const auto& [digest, r] : known_.routines) longest = std::max(longest, r.size);
@@ -351,6 +397,11 @@ RomNotes::RomNotes(const std::map<std::uint32_t, Insn>& code, const std::set<std
                 }
         }
     }
+    if (whole_ != nullptr)
+        for (const auto& [at, about] : whole_->about) {
+            if (const auto r = routines_.find(at); r != routines_.end()) own_[at] = *r->second;
+            own_[at].about = about;
+        }
     drives_ = std::ranges::any_of(routines_, [](const auto& r) { return r.second->name.starts_with("hdd_"); });
     for (const bool whole : {true, false})   // (a routine's own name before those of the places inside another)
         for (const auto& [at, r] : routines_) {
@@ -413,7 +464,7 @@ RomNotes::RomNotes(const std::map<std::uint32_t, Insn>& code, const std::set<std
         if (i.target && i.mnemonic == "call") calls_[at] = *i.target;
         // places in the ROM read as data
         if (const auto place = rom_place(i)) {
-            const std::uint32_t to = *place;
+            const std::uint32_t to = segment_of(at) + *place;
             if (to < rom_.size() && !inside.contains(to)) {
                 data_.insert(to);
                 const auto owner = routines_.upper_bound(at);
@@ -422,7 +473,7 @@ RomNotes::RomNotes(const std::map<std::uint32_t, Insn>& code, const std::set<std
                     if (const auto said = r->data.find(at - start); said != r->data.end()) name(to, said->second);
                 }
                 // a segment constant says what it is by being loaded as one
-                if (i.mnemonic == "mov" && (i.operands.starts_with("ds,") || i.operands.starts_with("es,")) && i.operands.find(std::format("cs:[{:#x}]", to)) != std::string::npos && to + 2 <= rom_.size()) {
+                if (i.mnemonic == "mov" && (i.operands.starts_with("ds,") || i.operands.starts_with("es,")) && i.operands.find(std::format("cs:[{:#x}]", *place)) != std::string::npos && to + 2 <= rom_.size()) {
                     const std::uint32_t segment = endian::le16(rom_, to);
                     name(to, segment == 0 ? "segment_0000_vectors" : segment == kBiosData ? "segment_0040_bios_data" : std::format("segment_{:04X}", segment));
                 }
@@ -432,6 +483,7 @@ RomNotes::RomNotes(const std::map<std::uint32_t, Insn>& code, const std::set<std
 }
 
 const Routine* RomNotes::routine(std::uint32_t at) const {
+    if (const auto own = own_.find(at); own != own_.end()) return &own->second;
     const auto it = routines_.find(at);
     return it != routines_.end() ? it->second : nullptr;
 }
@@ -454,14 +506,25 @@ std::string RomNotes::text(std::uint32_t at, const std::string& written) const {
         const auto n = names_.find(place);
         return n != names_.end() ? n->second : std::format("{}_{:04X}", functions_.contains(place) ? "sub" : before_.contains(place) ? "L" : "D", place);
     };
+    const std::uint32_t base = segment_of(at);
+    const auto in_segment = [&](std::uint32_t place) { return label(place) + less_base(base); };
     std::string out = constant_place().replace_all(written, [&](const RegexMatch& m) {
         const std::uint32_t place = number(m[2], m[3]);
-        if (m[1] == "cs") return data_.contains(place) ? std::format("cs:[{}]", label(place)) : std::string(m.whole());
+        if (m[1] == "cs") return data_.contains(base + place) ? std::format("cs:[{}]", in_segment(base + place)) : std::string(m.whole());
         if (m[1] == "ss") return std::string(m.whole());
+        const auto of_this_rom = [&]() -> std::string {
+            if (whole_ == nullptr) return std::string(m.whole());
+            for (const KnownRom::Memory& part : whole_->memory)
+                if (part.segment == m[1] && at >= part.from && at <= part.to)
+                    if (const auto said = part.names.find(place); said != part.names.end()) return std::format("{}:[{}]", m[1], said->second);
+            return std::string(m.whole());
+        };
+        if (m[1] == "fs" || m[1] == "gs") return of_this_rom();
         const Word segment = s.word(m[1] == "ds" ? Ds : Es);
         if (segment == kExtendedData) return std::format("{}:[ebda + 0{:02X}h]", m[1], place);
         if (segment == 0u && place < 0x400) return std::format("{}:[4 * 0{:02X}h{}]", m[1], place / 4, place % 4 != 0 ? std::format(" + {}", place % 4) : "");
         const std::string name = segment == kBiosData ? variable(place) : std::string();
+        if (name.empty() && segment != kBiosData && segment != 0u) return of_this_rom();
         return name.empty() ? std::string(m.whole()) : std::format("{}:[{}]", m[1], name);
     });
     out = indexed_rom().replace_all(out, [&](const RegexMatch& m) {
@@ -471,7 +534,7 @@ std::string RomNotes::text(std::uint32_t at, const std::string& written) const {
             return m[1] == "bp" && m[2] == "+" && drives_ && field != known_.drive_record.end() ? std::format("cs:[bp + {}]", field->second) : std::string(m.whole());
         }
         const std::uint32_t place = m[2] == "-" ? (0x10000 - n) & 0xFFFF : n;
-        return data_.contains(place) ? std::format("cs:[{} + {}]", m[1], label(place)) : std::string(m.whole());
+        return data_.contains(base + place) ? std::format("cs:[{} + {}]", m[1], in_segment(base + place)) : std::string(m.whole());
     });
     static const Regex port(R"(^(out\s+|in\s+\w+, )([0-9][0-9A-F]*)(h?)(,.*)?$)");
     if (const auto m = port.search(out))
@@ -517,6 +580,12 @@ std::vector<std::string> RomNotes::equates() const {
         if (at < 0x100) out.push_back(std::format("{:<28} equ 0{:02X}h", "port_" + p, at));
     out.push_back(std::format("{:<28} equ 0       ; the extended BIOS data area, in the segment 0040:[ebda_segment] holds", "ebda"));
     for (const auto& [at, v] : known_.variables) out.push_back(std::format("{:<28} equ 0{:02X}h", v.name, at));
+    if (whole_ != nullptr) {
+        std::set<std::string> said;
+        for (const KnownRom::Memory& part : whole_->memory)
+            for (const auto& [at, name] : part.names)
+                if (said.insert(name).second) out.push_back(std::format("{:<28} equ 0{:02X}h{}", name, at, said.size() == 1 ? "     ; what this ROM keeps in memory" : ""));
+    }
     if (drives_)
         for (const auto& [at, name] : known_.drive_record) out.push_back(std::format("{:<28} equ 0{:02X}h{}", name, at, at == known_.drive_record.begin()->first ? "     ; the fields of a drive's record, which CS:BP points at" : ""));
     return out;
