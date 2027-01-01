@@ -20,6 +20,11 @@ void Run::save_page(uint64_t base) {
     saved_none.push_back(false);
 }
 
+// What a write of `size` bytes puts in memory, of the value Unicorn tells: eight bytes are a double's, or the coprocessor's other numbers.
+static uint64_t written(int64_t value, int size) {
+    return size >= 8 ? uint64_t(value) : uint64_t(value) & 0xFFFFFFFFull;
+}
+
 void hook_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user) {
     Run *r = static_cast<Run *>(user);
     uint64_t span = uint64_t(size > 1 ? size : 1);
@@ -57,7 +62,7 @@ void hook_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64
         size_t n = size < 8 ? size_t(size < 0 ? 0 : size) : 8;
         uint8_t buf[8];
         if (is_write) {
-            v = uint64_t(value) & 0xFFFFFFFFull;
+            v = written(value, size);
             old = ucl().mem_read(uc, address, buf, n) == UC_ERR_OK ? little(buf, n) : 0;
         } else if (ucl().mem_read(uc, address, buf, n) == UC_ERR_OK) {
             v = little(buf, n);                // the value read (Unicorn passes 0 on a read)
@@ -105,7 +110,7 @@ void hook_write(uc_engine *uc, uc_mem_type, uint64_t address, int size, int64_t 
     r->lean_seen++;
     if (r->lean_seen <= MAX_MEM) {
         uint64_t pc = (r->switched || !r->fast) ? reg(uc, UC_X86_REG_EIP) : 0;
-        uint64_t row[CBT_LEAN_WORDS] = {address, uint64_t(int64_t(size)), uint64_t(value) & 0xFFFFFFFFull, pc};
+        uint64_t row[CBT_LEAN_WORDS] = {address, uint64_t(int64_t(size)), written(value, size), pc};
         r->writes_rec.insert(r->writes_rec.end(), row, row + CBT_LEAN_WORDS);
     }
 }
