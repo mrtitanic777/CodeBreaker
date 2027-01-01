@@ -616,7 +616,8 @@ kernel have no exception table, and its system volume is HFS Plus behind 9 KB of
   the six C++ tools among them, compile whole with Visual C++; in the others, functions that use 128-bit vectors do not.
 - PicassoOffice was written in Rust: 3,619 of its 3,743 functions came back as Rust, in 117 files at the paths its panics name (`crates/calc/src/parser.rs`), which `rustc` takes
   without an error. So was PicassoWeb (16 MB, no exception table): 12,538 of 12,896 functions, in 639 files, which `rustc` takes without an error either. That the Rust does what
-  the original does has not been tested.
+  the original does has not been tested. What is judged is the decompiler's C of each function: of PicassoOffice's 3,771, 189 are verified, 2,184 weak, 681 unverified, 651 do not
+  compile and 66 have no source; of PicassoWeb's 13,745, 172 are verified, 8,296 weak, 1,979 unverified, 2,208 do not compile and 1,090 have no source.
 
 ## Xbox 360 titles
 
