@@ -13,7 +13,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   function); a flag no longer seems to survive a call. Three faults that kept C with long names from compiling are gone.
 - **Functions with an open list of arguments are found in more 32-bit programs** (2026-12-31): where the definition is broken over two lines, and where callers give more than the function
   names. A function whose first bytes are written over, and an argument read together with the next, are written as the bytes they are; an array of pages that nothing uses is left out.
-  The stack pointer kept as a number is no array of 2 GB, and the library's answer to the Pentium's division fault goes with the library.
+  The stack pointer kept as a number is no array of 2 GB, and the library's answer to the Pentium's division fault goes with the library. A table's address
+  kept where another function keeps a function's is counted from as a number: WIN32K.SYS of Windows NT 4.0 compiles.
 - **32-bit code that reads the processor's interrupt or segment table keeps the whole address** (2026-12-31). `sidt`, `sgdt`, `lidt` and `lgdt` move six bytes, of which the C had
   four; they are helpers that build now. Nine HALs of Windows NT 4 compile. A float used as a number, an address made a float, a NAN and a float in a structure keep their bits.
 - **Functions behind a table are found in more 32-bit programs** (2026-12-31). A function that other code calls was missed when a table lay right before it and it began with an unusual

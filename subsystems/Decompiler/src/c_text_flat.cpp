@@ -712,7 +712,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     for (const std::string& name : order) {
         const std::string* text = out.find(name);
         if (text == nullptr || text->empty()) continue;
-        std::string with = with_c_words(with_fs_base(*text));
+        std::string with = with_code_fields_counted(with_c_words(with_fs_base(*text)), structs);
         if (!c_functions.empty()) with = with_c_functions_as_code(with, c_functions);
         fs = fs || internal::has(with, "fs_base()");
         task = task || internal::has(with, "_task_register(");

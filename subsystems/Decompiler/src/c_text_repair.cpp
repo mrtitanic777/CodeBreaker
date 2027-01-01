@@ -105,4 +105,21 @@ std::string with_c_words(std::string text) {
     return text;
 }
 
+// A structure's field that is called somewhere is declared as the address of a function, and C counts no bytes from one. Where the same place holds a table's
+// address (`(**(code **)(p->f_1c + 0x5c))()`: WIN32K's EngStretchBlt) it is counted from as the number it is.
+std::string with_code_fields_counted(std::string text, std::span<const std::string> structs) {
+    if (text.find("->f_") == std::string::npos) return text;
+    static const Regex counted(R"(([^\w)>.]|^)(\w+)->(f_[0-9a-f]+)( [+-] (?:0x[0-9a-f]+|\d+)))"), pointer(R"(\b(s_\w+|struct_\d+) \*(\w+)\s*[;,)])");
+    std::map<std::string, std::string, std::less<>> of;   // a variable -> what it points to
+    pointer.for_each_match(text, [&](const RegexMatch& m) { return of.emplace(m.group(2), m.group(1)), true; });
+    if (of.empty()) return text;
+    return counted.replace_all(text, [&](const RegexMatch& m) {
+        const auto type = of.find(m.group(2));
+        if (type == of.end()) return std::string(m.group(0));
+        const std::string begins = "struct " + type->second + " {", field = " code * " + std::string(m.group(3)) + ";";
+        const bool code = std::ranges::any_of(structs, [&](const std::string& s) { return s.starts_with(begins) && s.find(field) != std::string::npos; });
+        return code ? std::format("{}(int4){}->{}{}", m.group(1), m.group(2), m.group(3), m.group(4)) : std::string(m.group(0));
+    });
+}
+
 }  // namespace cb::decompile::c_text

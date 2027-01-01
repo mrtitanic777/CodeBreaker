@@ -286,6 +286,8 @@ std::string without_leftover_halves(std::string text);
 std::string with_fs_reads(std::string text);
 // ... and the variable left, where something is stored through it, given the block's own address: `unaff_FS_OFFSET = (int4 *)fs_base();`.
 std::string with_fs_base(std::string text);
+// A field declared as the address of a function, counted from as the number it is: `(int4)p->f_1c + 0x5c`. `structs`: the structures' declarations.
+std::string with_code_fields_counted(std::string text, std::span<const std::string> structs);
 std::string fs_base_helper();
 // The last step of a 32-bit function's C: the decompiler's words C has not, said in C's (c_text_repair.cpp names each).
 std::string with_c_words(std::string text);

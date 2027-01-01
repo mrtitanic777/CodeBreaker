@@ -394,6 +394,25 @@ CB_TEST("translate.native_l2.three_bytes_are_set_and_read_as_a_number", [] {
                         has("CONCAT13(1,(*(uint2 *)axVar7 | (uint4)axVar7[2] << 0x10))") ? std::string() : text, std::string());
 });
 
+// Four bytes set from four others, each an array in C. (NTVDM's demRenameFCB)
+CB_TEST("translate.native_l2.an_array_of_four_bytes_is_copied_as_a_number", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const std::set<std::string> none;
+    const std::map<std::string, std::int64_t> sizes;
+    const Json bytes = Json{{"kind", "array"}, {"elem", Json{{"kind", "class"}, {"name", "xunknown1"}}}, {"count", 4}};
+    const auto named = [&](const char* node, const char* name) { return Json{{"node", node}, {"sym", Json{{"kind", "local"}, {"name", name}}}, {"type", bytes}}; };
+    const Json copy = Json{{"node", "ExprStmt"}, {"expr", Json{{"node", "Assign"}, {"target", named("Name", "a1_00")}, {"value", named("Name", "axVar1")}}}};
+    Json doc = function_doc(Json::array({named("Local", "a1_00"), named("Local", "axVar1"), copy, Json{{"node", "Return"}, {"expr", lit(0)}}}));
+    doc["origin"] = parse(R"({"module":"","va":4096})");
+    cb::translate::ctree::Given given;
+    given.lane = cb::translate::ctree::Lane::flat32;
+    given.called_through = given.imports = &none;
+    given.struct_sizes = &sizes;
+    const std::string text = lib->function(doc, moved_all(), given, nullptr);
+    CB_CHECK_EQ(text.find("*(int4 *)a1_00 = *(int4 *)axVar1") != std::string::npos ? std::string() : text, std::string());
+});
+
 // Three bytes of ESP kept with another: an array of 2 GB in the decompiler's words, which the compiler refused. (NTOSKRNL's NtQueryTimer.)
 CB_TEST("translate.native_l2.the_stack_pointer_as_a_number_takes_no_array", [] {
     const nl::Library* lib = library();

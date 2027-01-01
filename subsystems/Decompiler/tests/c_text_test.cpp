@@ -596,6 +596,9 @@ CB_TEST("decompile.c_text.a_read_through_fs_reads_the_threads_block", [] {
 // (ADVAPI32 of Windows NT 4 took its heap through a variable nobody set, and the HALs their task's descriptor)
 CB_TEST("decompile.c_text.what_is_stored_through_fs_goes_to_the_threads_block", [] {
     CB_CHECK_EQ(ct::with_fs_base("\n  s_f_v *unaff_FS_OFFSET;\n  \n  unaff_FS_OFFSET->f_24 = 1;\n"), "\n  s_f_v *unaff_FS_OFFSET = (s_f_v *)fs_base();\n  \n  unaff_FS_OFFSET->f_24 = 1;\n");
+    const std::vector<std::string> structs = {"struct s_f_v { uint1 _pad_0[24]; xunknown4 f_18; code * f_1c; int4 f_20; };"};   // (WIN32K's EngStretchBlt)
+    CB_CHECK_EQ(ct::with_code_fields_counted("\n  s_f_v *psVar7;\n  s_g_v *q;\n  \n  (**(code **)(psVar7->f_1c + 0x5c))(psVar7->f_18 + 4,psVar7->f_20 + 8,q->f_1c + 4);\n  (*psVar7->f_1c)();\n", structs),
+                "\n  s_f_v *psVar7;\n  s_g_v *q;\n  \n  (**(code **)((int4)psVar7->f_1c + 0x5c))(psVar7->f_18 + 4,psVar7->f_20 + 8,q->f_1c + 4);\n  (*psVar7->f_1c)();\n");
     CB_CHECK_EQ(ct::with_fs_base("\n  return *unaff_FS_OFFSET;\n"), "\n  return *unaff_FS_OFFSET;\n");
     CB_CHECK_EQ(ct::with_fs_base("\n  int4 unaff_FS_OFFSET;\n"), "\n  int4 unaff_FS_OFFSET = (int4)fs_base();\n");
     CB_CHECK_EQ(ct::with_fs_base("\n  xunknown4 *unaff_FS_OFFSET;\n"), "\n  xunknown4 *unaff_FS_OFFSET = (xunknown4 *)fs_base();\n");

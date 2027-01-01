@@ -2403,6 +2403,11 @@ void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
                 rewrite(e, [target, value, given, number_in](const X&) { return "codebreaker_set3(" + expr(target) + "," + (given == 3 ? number_in(expr(value), 3) : expr(value)) + ")"; });
                 continue;
             }
+            if ((bytes == 2 || bytes == 4) && array_bytes(value) == bytes && !in_whole(target) && !in_whole(value)) {   // (`a1_00 = _f.axStack_c`: NTVDM's demRenameFCB)
+                const std::string number = "*(int" + std::to_string(bytes) + " *)";
+                for (const X& side : {target, value}) rewrite(side, [number](const X& t) { return number + raw_now(t); });
+                continue;
+            }
             if ((bytes == 1 || bytes == 2 || bytes == 4) && value.get("node") == "Call" && !in_whole(target))
                 rewrite(target, [bytes](const X& t) { return "*(int" + std::to_string(bytes) + " *)" + raw_now(t); });
             continue;
