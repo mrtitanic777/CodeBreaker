@@ -232,7 +232,7 @@ namespace {
 
 // The names the linker says it cannot find, sorted and each once.
 std::vector<std::string> undefined_in(std::string_view log) {
-    static const Regex undefined(R"((\S+) is an undefined reference)");
+    static const Regex undefined(R"(nothing has the name (\S+))");
     std::set<std::string> found;
     undefined.for_each_match(log, [&](const RegexMatch& m) {
         found.emplace(m.group(1));

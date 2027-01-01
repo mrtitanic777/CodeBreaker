@@ -193,7 +193,7 @@ compile-i86: compile {td}/tiny/tiny.c --target i86 -zq -fo={out}/tiny16.obj @siz
 compile-missing: compile {work}/no_such_file.c
 link-usage: link
 link-com: link format dos com option quiet,nodefaultlibs file {td}/choice_src/choice.obj name {out}/choice.com @needs=toolchains
-link-missing: link option quiet file {work}/no_such_file.obj name {out}/x.exe @mask="(?m)^Open Watcom Linker Version .*$"
+link-missing: link option quiet file {work}/no_such_file.obj name {out}/x.exe
 source-score-self: source-score {repo}/tools/tests/fixtures/lzexpand {repo}/tools/tests/fixtures/lzexpand
 source-score-usage: source-score
 source-score-missing: source-score {work}/no_such_folder {work}/no_such_folder_either @stderr

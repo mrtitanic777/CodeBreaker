@@ -388,7 +388,7 @@ int link(std::span<const std::string> args) {
     if (!build::period_link::available()) throw UsageError("this build of CodeBreaker has no linker in it");
     const std::vector<std::string> directives(args.begin(), args.end());
     build::period_link::Run run = build::own_tools::link_directives(directives, stdfs::current_path(), {{"LIB", env::get("LIB").value_or("")}});
-    if (run.exit_code != 0 && run.err.find("W1008") != std::string::npos)
+    if (run.exit_code != 0 && run.err.find(": the library ") != std::string::npos)
         run.err += "(no folder of `libpath` or LIB has that library, and CodeBreaker has none of its own by the name)\n";
     if (!run.out.empty()) out_text(run.out);
     if (!run.err.empty()) err_text(run.err);

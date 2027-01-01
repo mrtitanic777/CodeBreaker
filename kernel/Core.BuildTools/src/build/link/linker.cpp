@@ -71,7 +71,7 @@ public:
         for (const std::string& name : plan.objects) {
             const std::string file = plan.keeps_names || has_ending(name) ? name : name + ".obj";
             const auto bytes = read(file);
-            if (!bytes) throw Fault(fault::kNotFound, std::format("cannot open {} : no such file", file));
+            if (!bytes) throw Fault(fault::kNotFound, std::format("the object {} is not there", file));
             if (is_coff(*bytes)) modules.push_back(read_coff(*bytes, file));
             else if (is_omf(*bytes)) modules.push_back(read_omf(*bytes, file));
             else if (Library::is_one(*bytes)) take_all(Library(file, *bytes, plan.is_case_exact), modules);
@@ -82,9 +82,9 @@ public:
         const Plan& p = program.plan();
         missing(program);
         if (p.format == Format::Windows || program.is_for_dos()) {
-            if (p.format == Format::Windows ? !program.has_stack() : p.format != Format::DosCom && !program.stack()) say(1014, "stack segment not found");
-            if (p.format == Format::Windows ? program.stack_size() < 512 : p.stack_size && *p.stack_size < 512) say(1172, "stack size is less than 512 bytes");
-            if (p.start.empty() && std::ranges::none_of(program.modules(), [](const ObjectModule& m) { return m.start.has_value(); })) say(1023, std::string("no starting address found, using ") + (p.format == Format::Windows ? "0001:0000" : p.format == Format::RawBinary ? "00000000" : "0000:0000"));
+            if (p.format == Format::Windows ? !program.has_stack() : p.format != Format::DosCom && !program.stack()) say(1014, "the program has no stack");
+            if (p.format == Format::Windows ? program.stack_size() < 512 : p.stack_size && *p.stack_size < 512) say(1172, "the stack has less than 512 bytes");
+            if (p.start.empty() && std::ranges::none_of(program.modules(), [](const ObjectModule& m) { return m.start.has_value(); })) say(1023, std::string("nothing says where the program starts, so it starts at ") + (p.format == Format::Windows ? "0001:0000" : p.format == Format::RawBinary ? "00000000" : "0000:0000"));
         }
         if (has_failed_) return;
         const Bytes stub = this->stub(p);
@@ -96,7 +96,7 @@ public:
         if (program.is_for_dos()) return write(p.output, for_debuggers(dos_program(program, [&](int number, const std::string& said) { say(number, said); }), program, libraries));
         if (program.is_driver()) return write(p.output, linear_executable(program, stub));
         const auto resources = p.resources.empty() ? Bytes() : read(p.resources);
-        if (!resources) throw Fault(fault::kNoResource, std::format("cannot open {} : no such file", p.resources));
+        if (!resources) throw Fault(fault::kNoResource, std::format("the resources {} are not there", p.resources));
         const std::vector<std::string> paths(libraries.paths().begin(), libraries.paths().begin() + static_cast<std::ptrdiff_t>(std::min(program.libraries_searched(), libraries.paths().size())));
         write(p.output, is_nt ? portable_executable(program, stub, *resources, static_cast<std::uint32_t>(std::time(nullptr)), paths) : for_debuggers(new_executable(program, stub, *resources), program, libraries));
     }
@@ -120,13 +120,12 @@ private:
         return file;
     }
     void say(int number, const std::string& said) {
-        constexpr int kErrors = 2000;
-        if (number >= kErrors) {
+        if (number >= fault::kFirstError) {
             has_failed_ = true;
             run_.exit_code = 1;
-            run_.err += std::format("Error! E{:04}: {}\n", number, said);
+            run_.err += std::format("Error: {}\n", said);
         } else if (!disabled_.contains(number)) {
-            run_.err += std::format("Warning! W{:04}: {}\n", number, said);
+            run_.err += std::format("Warning {}: {}\n", number, said);
         }
     }
     // The names that were left to us.
@@ -151,18 +150,18 @@ private:
         if (p.format == Format::Windows || p.format == Format::WindowsLibrary)
             std::erase_if(all, [&](const Symbol* const s) {     // (nobody but the export asks for it)
                 const bool is_export = s->users.empty() && std::ranges::any_of(p.exports, [&](const PlannedExport& e) { return program.symbol(e.internal) == s; });
-                if (is_export) say(fault::kNoExport, std::format("exported symbol {} not found", s->name));
+                if (is_export) say(fault::kNoExport, std::format("the export {} is nowhere", s->name));
                 return is_export;
             });
         for (const Symbol* const s : all)
-            for (const std::size_t m : s->users) run_.err += std::format("file {}: undefined symbol {}\n", program.modules()[m].called(), s->name);
-        for (const Symbol* const s : all) say(p.allows_undefined ? 1028 : fault::kUndefined, s->name + " is an undefined reference");
+            for (const std::size_t m : s->users) run_.err += std::format("module {} asks for {}, which is nowhere\n", program.modules()[m].called(), s->name);
+        for (const Symbol* const s : all) say(p.allows_undefined ? 1028 : fault::kUndefined, "nothing has the name " + s->name);
     }
     Bytes stub(const Plan& plan) {
         if (!plan.has_stub) return {};
         if (!plan.stub.empty()) {
             if (auto file = read(plan.stub)) return std::move(*file);
-            say(1093, std::format("cannot open {}", plan.stub));
+            say(1093, std::format("the stub {} is not there", plan.stub));
         }
         if (plan.is_like_link_32) return usual_stub("A program or library for Windows NT or 95");
         switch (plan.format) {
@@ -197,8 +196,7 @@ Run link(const std::vector<std::string>& arguments, const stdfs::path& folder, c
     try {
         Link(run, folder, library_folders).go(arguments);
     } catch (const Fault& f) {
-        constexpr int kErrors = 2000;
-        run.err += std::format("{}{:04}: {}\n", f.number() < kErrors ? "Error! W" : "Error! E", f.number(), f.what());
+        run.err += std::format("Error: {}\n", f.what());
         run.exit_code = 1;
     }
     return run;

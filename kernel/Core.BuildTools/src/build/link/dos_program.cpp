@@ -94,10 +94,10 @@ private:
         if (f.is_relative && !(to.is_number && plan_.is_like_link)) return add(at, f.place, to.is_number ? value - offset_of(where) - size_of(f.place) : value - linear - size_of(f.place));
         const std::uint32_t offset = value - to.frame * kParagraph;
         const bool has_selector = f.place == Fixup::Place::Selector || f.place == Fixup::Place::Far16 || f.place == Fixup::Place::Far32;
-        if (has_selector && is_raw_) throw Fault(fault::kNotFlat, std::format("file {}: invalid relocation for flat memory model at {:08x}", p_.modules()[module].called(), linear));
+        if (has_selector && is_raw_) throw Fault(fault::kNotFlat, std::format("module {}: at {:08x} the number of a segment is wanted, and a file without a header has no segments", p_.modules()[module].called(), linear));
         if (to.is_number) return put_fixed_name(image_, at, f, {value, to.frame}, plan_.is_like_link, p_.combined(module, segment).is_code);
         if (constexpr std::uint32_t kMost = 0xFFFF; f.place == Fixup::Place::Offset16 && !is_raw_ && offset + number_at(image_, at, 2) > kMost && static_cast<std::int32_t>(value) >= 0 && to.linear - to.frame * kParagraph > kMost)
-            say_(fault::kNotInFrame, std::format("file {}: cannot reference address {:04x}:{:04x} from frame {:04x}", p_.modules()[module].called(), to.linear / kParagraph, to.linear % kParagraph, to.frame));
+            say_(fault::kNotInFrame, std::format("module {}: {:04x}:{:04x} is more than 64 KB behind the paragraph {:04x}, from which it is counted", p_.modules()[module].called(), to.linear / kParagraph, to.linear % kParagraph, to.frame));
         if (!has_selector) return add(at, f.place, offset);
 
         std::uint32_t selector_at = at;
@@ -112,7 +112,7 @@ private:
             selector_at += size_of(part);
         }
         add(selector_at, Fixup::Place::Selector, to.frame);
-        if (is_com_) return say_(kNoSegments, std::format("file {}: segment relocation at {:04x}:{:04x}", p_.modules()[module].called(), p_.paragraph(where.loaded), offset_of(where)));
+        if (is_com_) return say_(kNoSegments, std::format("module {}: at {:04x}:{:04x} the number of a segment is wanted, which DOS does not put into a .com file", p_.modules()[module].called(), p_.paragraph(where.loaded), offset_of(where)));
         const std::uint16_t frame = plan_.is_like_link ? p_.paragraph(module, segment) : p_.paragraph(where.loaded);
         relocations_.emplace_back(frame, static_cast<std::uint16_t>(p_.first_address() + selector_at - frame * kParagraph));
     }
@@ -128,12 +128,12 @@ private:
     // The file is the memory from the program's first instruction on: DOS puts it to 100h, and there the source has it begin.
     Bytes com() {
         const auto start = p_.start();
-        if (start && p_.paragraph(start->loaded) != 0) say_(fault::kNoComStart, "invalid starting address for .COM file");
-        if (p_.stack()) say_(kStackIgnored, "stack segment ignored in .COM file");
+        if (start && p_.paragraph(start->loaded) != 0) say_(fault::kNoComStart, "the program starts in another segment than its first, which a .com file cannot do");
+        if (p_.stack()) say_(kStackIgnored, "a .com file gets its stack from DOS: the one of the program is not used");
         constexpr std::size_t kMost = 0x10000 - 0x200;
         const std::size_t begin = start ? std::min<std::size_t>(p_.linear(*start), image_.size()) : 0;
         Bytes out(image_.begin() + static_cast<std::ptrdiff_t>(begin), image_.end());
-        if (out.size() > kMost) say_(fault::kComTooLarge, "program too large for a .COM file");
+        if (out.size() > kMost) say_(fault::kComTooLarge, "the program does not fit into a .com file");
         return out;
     }
 

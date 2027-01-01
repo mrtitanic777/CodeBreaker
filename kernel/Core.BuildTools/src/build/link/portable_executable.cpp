@@ -158,7 +158,7 @@ private:
             return add(has_place ? to + base() : to);
         case Fixup::Place::LowByte:
         case Fixup::Place::Offset16: return add(target ? to + base() : to);
-        default: throw Fault(fault::kNotSupported, std::format("file {}: a kind of address that a program for Windows NT does not have", p_.modules()[module].called()));
+        default: throw Fault(fault::kNotSupported, std::format("module {}: a kind of address that a program for Windows NT does not have", p_.modules()[module].called()));
         }
     }
 

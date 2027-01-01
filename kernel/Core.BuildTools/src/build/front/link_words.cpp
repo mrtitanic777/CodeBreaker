@@ -43,30 +43,30 @@ public:
         std::istringstream in(said);
         for (std::string line; std::getline(in, line);) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (const auto library = between(line, "W1008: cannot open ", " : ")) return missing_library(*library);
-            if (const auto object = between(line, "E2008: cannot open ", " : ")) return is_16_ ? "LINK : fatal error L1093: " + *object + " : object file not found\n" : "LINK : error LNK1104: cannot open file \"" + *object + "\"\n";
-            if (const auto made = between(line, "E3008: cannot open ", " : "); made && !is_16_) return "LINK : error LNK1104: cannot open file \"" + *made + "\"\n";
-            if (const auto name = between(line, ": exported symbol ", " not found"); name && !is_16_) {
+            if (const auto library = between(line, ": the library ", " is not there")) return missing_library(*library);
+            if (const auto object = between(line, ": the object ", " is not there")) return is_16_ ? "LINK : fatal error L1093: " + *object + " : object file not found\n" : "LINK : error LNK1104: cannot open file \"" + *object + "\"\n";
+            if (const auto made = between(line, ": the resources ", " are not there"); made && !is_16_) return "LINK : error LNK1104: cannot open file \"" + *made + "\"\n";
+            if (const auto name = between(line, ": the export ", " is nowhere"); name && !is_16_) {
                 missing_exports_.push_back(*name);
                 continue;
             }
-            if (const auto name = between(line, ": symbol ", " not found for ordering")) {
+            if (const auto name = between(line, ": the order names ", ", which is nowhere")) {
                 out_ += order_ + " : warning LNK4037: \"" + *name + "\" does not exist; ignored\n";
                 continue;
             }
-            if (const auto name = between(line, ": symbol ", " cannot be ordered")) {
+            if (const auto name = between(line, ": the order names ", ", which has no section to itself")) {
                 out_ += order_ + " : warning LNK4065: \"" + *name + "\" cannot be ordered; ignored\n";
                 continue;
             }
-            if (is_16_ && line.find("W1023: no starting address found") != std::string::npos) {
+            if (is_16_ && line.find(": nothing says where the program starts") != std::string::npos) {
                 has_start_ = false;
                 continue;
             }
-            if (is_16_ && line.find("W1014: stack segment not found") != std::string::npos) {
+            if (is_16_ && line.find(": the program has no stack") != std::string::npos) {
                 if (!files_.has_stack_size) out_.insert(0, "LINK : warning L4021: no stack segment\n");       // (LINK says it first)
                 continue;
             }
-            if (is_16_ && line.find("W1172: stack size is less than 512") != std::string::npos) continue;       // (LINK does not mind)
+            if (is_16_ && line.find(": the stack has less than 512 bytes") != std::string::npos) continue;       // (LINK does not mind)
             if (!defined_twice(line) && !not_exported(line) && !undefined(line)) out_ += line + "\n";
         }
         // LINK makes the import library first and ends when that fails.
@@ -105,17 +105,20 @@ private:
         return is_16_ ? "LINK : fatal error L4051: " + name + " : cannot find library\n" : "LINK : error LNK1104: cannot open file \"" + name + "\"\n";
     }
     bool defined_twice(const std::string& line) {
-        const auto name = between(line, "): redefinition of ", " ignored");
-        const auto where = between(line, ": file ", ": redefinition of ");
+        const auto name = between(line, ") has ", "; the first one stays");
+        const auto where = between(line, ": module ", " has ");
         if (!name || !where) return false;
-        const bool is_error = line.starts_with("Error!");
-        const std::size_t by = name->find(" by ");
-        const std::string symbol = name->substr(0, by), at = place(*where);
+        const bool is_error = line.starts_with("Error: ");
+        constexpr std::string_view kAgain = " once more", kAfter = " after ";
+        const std::size_t again = name->find(kAgain);
+        if (again == std::string::npos) return false;
+        const std::size_t after = name->find(kAfter, again);
+        const std::string symbol = name->substr(0, again), at = place(*where);
         if (is_16_) {
             const bool is_library = at.ends_with(")");
             out_ += at + (is_error ? " : error " : " : warning ") + (is_library ? "L2044: " + symbol + " : symbol multiply defined, use /NOE\n" : "L2025: " + symbol + " : symbol defined more than once\n");
         } else {
-            const std::string first = by == std::string::npos ? "" : " already defined in " + place(name->substr(by + 4));
+            const std::string first = after == std::string::npos ? "" : " already defined in " + place(name->substr(after + kAfter.size()));
             out_ += at + (is_error ? " : error LNK2005: " + symbol + first + "\n" : " : warning LNK4006: " + symbol + first + "; second definition ignored\n");
         }
         twice_ += is_error ? 1 : 0;
@@ -123,7 +126,7 @@ private:
         return true;
     }
     bool not_exported(const std::string& line) {
-        const auto name = between(line, ": exported symbol ", " not found");
+        const auto name = between(line, ": the export ", " is nowhere");
         if (!name || !is_16_) return false;
         out_ += "LINK : error L2022: " + *name + " : export undefined\n";
         placed_.insert(*name);
@@ -132,15 +135,15 @@ private:
     }
     // Each place that wants the name comes first, then that the name is nowhere.
     bool undefined(const std::string& line) {
-        if (line.starts_with("file "))
-            if (const auto name = between(line, "): undefined symbol ", "")) {
+        if (line.starts_with("module "))
+            if (const auto name = between(line, ") asks for ", ", which is nowhere")) {
                 if (placed_.empty()) before_places_ = out_;
-                if (placed_.insert(*name).second || !is_16_) say_undefined(place(*between(line, "file ", ": undefined symbol ")), *name);
+                if (placed_.insert(*name).second || !is_16_) say_undefined(place(*between(line, "module ", " asks for ")), *name);
                 return true;
             }
-        const auto name = between(line, ": ", " is an undefined reference");
+        const auto name = between(line, ": nothing has the name ", "");
         if (!name) return false;
-        stops_ |= line.starts_with("Error!");
+        stops_ |= line.starts_with("Error: ");
         unplaced_.insert(*name);
         return true;
     }

@@ -68,9 +68,9 @@ CB_TEST("link.program.an_empty_segment_moves_the_next_one", [] {
 
 CB_TEST("link.program.two_definitions", [] {
     const Linked l = linked(kLibrary, {module("a"), module("a")});
-    CB_CHECK_EQ(l.said, "1027 file 2.obj(2.obj): redefinition of a ignored;");
+    CB_CHECK_EQ(l.said, "1027 module 2.obj(2.obj) has a once more; the first one stays;");
     CB_CHECK_EQ(l.at("a"), "0001:0000");
-    CB_CHECK_EQ(linked("format windows dll option noredefsok ", {module("a"), module("a")}).said, "2027 file 2.obj(2.obj): redefinition of a ignored;");
+    CB_CHECK_EQ(linked("format windows dll option noredefsok ", {module("a"), module("a")}).said, std::to_string(linking::fault::kRedefined) + " module 2.obj(2.obj) has a once more; the first one stays;");
 });
 
 CB_TEST("link.program.only_what_is_asked_for_comes_out_of_a_library", [] {
@@ -126,7 +126,7 @@ CB_TEST("link.program.the_address_of_a_function_of_the_program_itself", [] {
     for (const std::string& directives : {usual, by_link}) {
         const Linked l = linked(directives, {object(true)});
         CB_CHECK(l.program->undefined().empty());
-        CB_CHECK_EQ(l.said, "1171 locally defined symbol c imported;1171 locally defined symbol b imported;");
+        CB_CHECK_EQ(l.said, "1171 c is asked for as an import, and the program has it itself;1171 b is asked for as an import, and the program has it itself;");
         CB_CHECK_EQ(linked(directives, {object(false)}).program->undefined().size(), 1u);
     }
     const Linked l = linked(usual, {object(true)}), sections = linked(by_link, {object(true)});
@@ -184,7 +184,7 @@ CB_TEST("link.program.a_library_that_is_not_there", [] {
     } catch (const linking::Fault& f) {
         said = f.what();
     }
-    CB_CHECK_EQ(said, "cannot open LIBC.lib : no such file");
+    CB_CHECK_EQ(said, "the library LIBC.lib is not there");
 });
 
 // Each name comes out of the first library that has it, in the order in which the names were asked for.
@@ -320,7 +320,7 @@ CB_TEST("link.program.a_segment_over_64k", [] {
         o.segment("_TEXT", "CODE", 40000);
         return o.done();
     };
-    CB_CHECK_EQ(linked(kLibrary, {object(), object()}).said, "2021 size of segment _TEXT exceeds 64k by 14464 bytes;");
+    CB_CHECK_EQ(linked(kLibrary, {object(), object()}).said, std::to_string(linking::fault::kTooLarge) + " the segment _TEXT is 14464 bytes larger than 64 KB;");
 });
 
 CB_TEST("link.program.other_names", [] {

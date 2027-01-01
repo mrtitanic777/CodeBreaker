@@ -1302,7 +1302,7 @@ std::string record(const std::string& text, const RandomProgram& program, std::s
     const RunResult ours = run(MadeBy::Own, switches);
     if (!ours.failed.empty()) return "our own without optimization: " + ours.failed;
     // (it passes over #pragma aux: a function whose instructions stand in one is missing then)
-    const auto takes = [](const RunResult& r) { return r.failed.starts_with(kNotCompiled) ? !is_refused_c(r.failed) : r.failed.find("undefined symbol") == std::string::npos; };
+    const auto takes = [](const RunResult& r) { return r.failed.starts_with(kNotCompiled) ? !is_refused_c(r.failed) : r.failed.find("which is nowhere") == std::string::npos; };
     RunResult theirs = run(MadeBy::Microsoft, switches);
     if (const std::string other = without_entries_for_windows(switches); !takes(theirs) && other != switches) theirs = run(MadeBy::Microsoft, other);   // (what the program does is the same)
     const bool is_taken = takes(theirs);

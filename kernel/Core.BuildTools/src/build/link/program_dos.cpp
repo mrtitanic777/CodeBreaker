@@ -64,7 +64,7 @@ void Program::load_for_dos() {
         l.is_code &= s.is_code;             // (a group of both is data)
         l.combined.push_back(i);
         next += s.size;
-        if (!is_raw && !s.group.empty() && !s.is_32 && l.size > kMost && l.size - s.size <= kMost) say_(fault::kGroupTooLarge, std::format("size of group {} exceeds 64k by {} bytes", s.group, l.size - kMost));
+        if (!is_raw && !s.group.empty() && !s.is_32 && l.size > kMost && l.size - s.size <= kMost) say_(fault::kGroupTooLarge, std::format("the group {} is {} bytes larger than 64 KB", s.group, l.size - kMost));
     }
 }
 

@@ -98,41 +98,41 @@ const char* const kFakeLinker =
     "echo DLL> m.dll\r\n"
     "if exist %~dp0map.txt copy /y %~dp0map.txt m.map >nul\r\n"
     "if exist %~dp0undefined.txt findstr /C:\"original.obj\" m.lnk >nul\r\n"
-    "if exist %~dp0undefined.txt if errorlevel 1 echo Warning! W1028: _missing is an undefined reference\r\n"
+    "if exist %~dp0undefined.txt if errorlevel 1 echo Warning 1028: nothing has the name _missing\r\n"
     "findstr /C:\"f0000.obj\" m.lnk >nul\r\n"
     "if errorlevel 1 exit /b 0\r\n"
     "findstr /C:\"REAL\" f0000.obj >nul 2>nul\r\n"
     "if errorlevel 1 exit /b 0\r\n"
-    "if exist %~dp0lacks.txt echo file f0000.obj(f0000.c): undefined symbol _nowhere\r\n"
-    "if exist %~dp0unread.txt echo file f0000.obj(f0000.c): undefined symbol _halt_baddata\r\n"
+    "if exist %~dp0lacks.txt echo module f0000.obj(f0000.c) asks for _nowhere, which is nowhere\r\n"
+    "if exist %~dp0unread.txt echo module f0000.obj(f0000.c) asks for _halt_baddata, which is nowhere\r\n"
     "exit /b 0\r\n"
     ":near\r\n"
-    "echo Error! E2028: file f0001.obj(f0001.c): not in the same segment\r\n"
+    "echo Error: module f0001.obj(f0001.c): at 0001:0005 it reaches near into another segment\r\n"
     "exit /b 1\r\n"
     ":big\r\n"
-    "echo Error! E2038: size of segment CODE1 exceeds 64k by 100 bytes\r\n"
+    "echo Error: the segment CODE1 is 100 bytes larger than 64 KB\r\n"
     "exit /b 1\r\n"
     ":nolink\r\n"
-    "echo Error! E3000: cannot open something\r\n"
+    "echo Error: something is not there\r\n"
     "echo and another line\r\n"
     "exit /b 1\r\n";
 
 const char* const kFakeLinkerShell = R"SH(
 HERE=$(dirname "$0")
 echo "$*" >> links.txt
-if [ -f "$HERE/nolink.txt" ]; then echo "Error! E3000: cannot open something"; echo "and another line"; exit 1; fi
+if [ -f "$HERE/nolink.txt" ]; then echo "Error: something is not there"; echo "and another line"; exit 1; fi
 if [ -f "$HERE/fail_near.txt" ] && [ -f f0001.obj ] && grep -qF REAL f0001.obj; then
-    echo "Error! E2028: file f0001.obj(f0001.c): not in the same segment"; exit 1
+    echo "Error: module f0001.obj(f0001.c): at 0001:0005 it reaches near into another segment"; exit 1
 fi
 if [ -f "$HERE/fail_64k.txt" ] && cat f0000.obj f0001.obj f0002.obj 2>/dev/null | grep -qF REAL; then
-    echo "Error! E2038: size of segment CODE1 exceeds 64k by 100 bytes"; exit 1
+    echo "Error: the segment CODE1 is 100 bytes larger than 64 KB"; exit 1
 fi
 echo DLL > m.dll
 if [ -f "$HERE/map.txt" ]; then cp "$HERE/map.txt" m.map; fi
-if [ -f "$HERE/undefined.txt" ] && ! grep -qF original.obj m.lnk; then echo "Warning! W1028: _missing is an undefined reference"; fi
+if [ -f "$HERE/undefined.txt" ] && ! grep -qF original.obj m.lnk; then echo "Warning 1028: nothing has the name _missing"; fi
 if grep -qF f0000.obj m.lnk && grep -qF REAL f0000.obj; then
-    if [ -f "$HERE/lacks.txt" ]; then echo "file f0000.obj(f0000.c): undefined symbol _nowhere"; fi
-    if [ -f "$HERE/unread.txt" ]; then echo "file f0000.obj(f0000.c): undefined symbol _halt_baddata"; fi
+    if [ -f "$HERE/lacks.txt" ]; then echo "module f0000.obj(f0000.c) asks for _nowhere, which is nowhere"; fi
+    if [ -f "$HERE/unread.txt" ]; then echo "module f0000.obj(f0000.c) asks for _halt_baddata, which is nowhere"; fi
 fi
 exit 0
 )SH";
@@ -685,7 +685,7 @@ CB_TEST("build.functions.build16_failing_to_link_blames_every_function_that_was_
     CB_CHECK(!b.dll.has_value());
     CB_CHECK(b.where.empty());
     CB_CHECK_EQ(b.dropped.size(), 2u);
-    CB_CHECK_EQ(b.dropped.at("alpha"), "link: Error! E3000: cannot open something");   // the first error, not the lines around it
+    CB_CHECK_EQ(b.dropped.at("alpha"), "link: Error: something is not there");   // the first error, not the lines around it
     CB_CHECK(b.dropped.at("broken").starts_with("E1002"));   // its own reason stands
     // a tool that is not there is a mistake of the caller
     Tools16 none = tools16(k);

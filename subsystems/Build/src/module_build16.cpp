@@ -1642,8 +1642,8 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     // As the function-by-function build does (build/functions): a function that reaches near for something in another segment (the original called it
     // far; the text has lost that) cannot be linked, and a segment whose rebuilt functions come to more than 64K cannot be either. Those functions become
     // stand-ins -- the largest first, for a segment too big -- and the module is linked again.
-    static const Regex file_apart(R"(file (s\d+/f\d+)\.obj.*?not in the same segment)");
-    static const Regex size_over(R"(size of segment CODE(\d+) exceeds 64k by (\d+) bytes)");
+    static const Regex file_apart(R"(module (s\d+/f\d+)\.obj.*?reaches near into another segment)");
+    static const Regex size_over(R"(the segment CODE(\d+) is (\d+) bytes larger than 64 KB)");
     std::map<std::string, std::string> by_stem;
     for (const auto& [name, stem] : c.stems) by_stem[stem] = name;
     const auto object_size = [&](const std::string& n) { return fs::file_size(folder / (c.stems.at(n) + ".obj")); };

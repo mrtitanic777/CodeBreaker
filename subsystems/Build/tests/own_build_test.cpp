@@ -250,5 +250,5 @@ CB_TEST("own_build.a_32_bit_function_that_is_judged_has_the_c_library", [] {
     for (const auto& [name, why] : built.dropped) std::cerr << "  " << name << ": " << why << '\n';
     CB_CHECK(built.dropped.empty() && built.dll.has_value());
     const std::string map = fs::read_text(dir.path() / "m.map");
-    CB_CHECK(map.find("Unresolved References") == std::string::npos);
+    CB_CHECK(map.find("Names That Are Nowhere") == std::string::npos);
 });

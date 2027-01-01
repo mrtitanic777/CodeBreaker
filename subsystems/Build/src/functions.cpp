@@ -565,7 +565,7 @@ struct FunctionBuilder::Impl {
         if (!r.timed_out && stdfs::is_regular_file(outdir / "m.dll", ec)) return {outdir / "m.dll", ""};
         if (r.timed_out) return {std::nullopt, "the linker ran past its time limit and was stopped"};
         for (std::string_view line : text::lines(text::trim(log)))
-            if (contains(line, "Error!")) return {std::nullopt, head_of(text::trim(line), kMaxLinkReason)};   // not the warnings around them
+            if (line.starts_with("Error: ")) return {std::nullopt, head_of(text::trim(line), kMaxLinkReason)};   // not the warnings around them
         std::string why = tail_of(text::trim(log), kMaxLinkLogTail);
         return {std::nullopt, why.empty() ? "the linker produced nothing" : why};
     }
@@ -890,7 +890,7 @@ void require_tool(const stdfs::path& exe, const char* what) {
 
 // The names that a link with `option undefsok` left undefined, by the function's object that uses each: {f0003: {_strlen}}.
 std::map<std::string, std::set<std::string>> left_undefined(const std::string& log) {
-    static const Regex use(R"(file (f\d+)\.obj\([^\r\n]*\): undefined symbol (\S+))");
+    static const Regex use(R"(module (f\d+)\.obj\([^\r\n]*\) asks for (\S+), which is nowhere)");
     std::map<std::string, std::set<std::string>> out;
     use.for_each_match(log, [&](const RegexMatch& m) {
         out[std::string(m.group(1))].emplace(m.group(2));
@@ -978,8 +978,8 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     // fit: those few are not built, the others are judged.
     std::map<std::string, std::string> by_stem;
     for (const auto& [name, stem] : stems) by_stem[stem] = name;
-    static const Regex apart_rx(R"(file (f[0-9]+)[.]obj.*not in the same segment)");
-    static const Regex over_rx(R"(size of segment CODE(\d+) exceeds 64k by (\d+) bytes)");
+    static const Regex apart_rx(R"(module (f[0-9]+)[.]obj.*reaches near into another segment)");
+    static const Regex over_rx(R"(the segment CODE(\d+) is (\d+) bytes larger than 64 KB)");
     for (int attempt = 0; attempt < kMaxLinkRepairs; ++attempt) {
         // ... and a function that reaches near for something that is in another segment (the original called it far; the
         // decompiler's text has lost that) cannot be linked at all
@@ -1202,7 +1202,7 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
         if (const auto there = in_the_original(tools, outdir, lacking, in.originals)) lines.push_back("file " + *there);
     auto [dll, why] = impl_->link(tools.linker, tools.compiler.env, outdir, with_exports(lines));
     if (dll && !in.originals.empty()) {
-        static const Regex undefined_rx(R"(W1028: (\S+) is an undefined reference)");
+        static const Regex undefined_rx(R"(Warning 1028: nothing has the name (\S+))");
         std::vector<std::string> missing;
         const std::string log = impl_->last_link_log(outdir);
         undefined_rx.for_each_match(log, [&](const RegexMatch& m) {

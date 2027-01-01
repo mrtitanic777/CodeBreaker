@@ -106,7 +106,7 @@ void Program::link_sections(Libraries& libraries) {
     for (const PlannedExport& e : plan_.exports)
         if (e.passed_on.empty()) want(e.internal);
     for (const std::string& name : plan_.libraries)
-        if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", library_file_name(name)));
+        if (!libraries.add(name)) throw Fault(fault::kNoLibrary, std::format("the library {} is not there", library_file_name(name)));
     libraries_searched_ = libraries.all().size();
     for (std::size_t m = 0; m < modules_.size(); ++m) take_libraries_of(m, libraries);
     resolve_in_turn(libraries);
@@ -155,7 +155,7 @@ void Program::define(std::size_t m) {
                 left_out_.emplace(s.place->module, *s.place->segment);      // (one that stands with others goes before)
                 s.place = Symbol::Place{m, p.segment, p.offset, p.paragraph};
             } else {
-                say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("file {}: redefinition of {}{} ignored", module.called(), p.name, plan_.names_first_definition ? " by " + modules_[s.place->module].called() : ""));
+                say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("module {} has {} once more{}; the first one stays", module.called(), p.name, plan_.names_first_definition ? " after " + modules_[s.place->module].called() : ""));
             }
             continue;
         }
@@ -222,7 +222,7 @@ void Program::ask(std::size_t m) {
         }
         if (e.is_local) {
             const auto own = std::ranges::find_if(module.publics, [&](const PublicName& p) { return p.is_local && p.name == e.name; });
-            if (own == module.publics.end()) throw Fault(fault::kUndefined, std::format("{} is an undefined reference", e.name));
+            if (own == module.publics.end()) throw Fault(fault::kUndefined, std::format("nothing has the name {}", e.name));
             tie(*own);
             continue;
         }
@@ -254,7 +254,7 @@ void Program::take_wishes_of(std::size_t m) {
 // LINK ends there; the directives go on, and say it only when a name is looked for there.
 void Program::cannot_open(const std::string& library, const Libraries& libraries) {
     const std::string file = library_file_name(library);
-    if (plan_.is_like_link || plan_.is_like_link_32) throw Fault(fault::kNoLibrary, std::format("cannot open {} : no such file", file));
+    if (plan_.is_like_link || plan_.is_like_link_32) throw Fault(fault::kNoLibrary, std::format("the library {} is not there", file));
     if (std::ranges::find(plan_.optional_libraries, library) != plan_.optional_libraries.end()) return;
     if (std::ranges::any_of(libraries_not_there_, [&](const NotThere& other) { return upper(other.file) == upper(file); })) return;
     libraries_not_there_.push_back({file, libraries.all().size()});
@@ -267,7 +267,7 @@ bool Program::is_looked_for(const Symbol& s) const {
 void Program::say_what_is_not_there() const {
     for (const NotThere& library : libraries_not_there_) {
         const bool is_asked = std::ranges::any_of(asked_in_turn_, [&](const Symbol* s) { return is_looked_for(*s) || (s->place && library_of(s->place->module) > library.before); });
-        if (is_asked) say_(fault::kNoLibrary, std::format("cannot open {} : No such file or directory", library.file));
+        if (is_asked) say_(fault::kNoLibrary, std::format("the library {} is not there", library.file));
     }
 }
 
@@ -542,9 +542,9 @@ void Program::put_in_order() {
             if (placed) placed->segment = now[placed->segment];
 
     for (auto c = plan_.order.rbegin(); c != plan_.order.rend(); ++c) {
-        if (std::ranges::find(segments_, c->name, &CombinedSegment::class_name) == segments_.end()) say_(kNoClass, std::format("class name {} not found", c->name));
+        if (std::ranges::find(segments_, c->name, &CombinedSegment::class_name) == segments_.end()) say_(kNoClass, std::format("no segment is of the class {}", c->name));
         for (const std::string& s : c->segments)
-            if (std::ranges::find(segments_, s, &CombinedSegment::name) == segments_.end()) say_(kNoSegment, std::format("segment name {} not found", s));
+            if (std::ranges::find(segments_, s, &CombinedSegment::name) == segments_.end()) say_(kNoSegment, std::format("no segment has the name {}", s));
     }
 }
 
@@ -597,8 +597,8 @@ void Program::load() {
         if (is_stack(s) && is_for_windows_16()) l.stack = s.size = stack_size_;
         if (s.size != 0 || !is_driver()) l.size = s.offset + s.size;        // (an empty one does not round up a driver's object)
         constexpr std::uint32_t kMost = 0x10000;
-        if (!s.is_32 && is_for_windows_16() && l.size > kMost) say_(fault::kTooLarge, std::format("size of segment {} exceeds 64k by {} bytes", s.name, l.size - kMost));
-        if (is_flat() && s.is_32 != l.is_32) say_(fault::kMixedSizes, std::format("cannot combine 32-bit segments ({}) with 16-bit segments ({})", s.is_32 ? s.name : segments_[l.combined.front()].name, s.is_32 ? segments_[l.combined.front()].name : s.name));
+        if (!s.is_32 && is_for_windows_16() && l.size > kMost) say_(fault::kTooLarge, std::format("the segment {} is {} bytes larger than 64 KB", s.name, l.size - kMost));
+        if (is_flat() && s.is_32 != l.is_32) say_(fault::kMixedSizes, std::format("{} is of 32 bits and {} of 16: they cannot stand in one segment", s.is_32 ? s.name : segments_[l.combined.front()].name, s.is_32 ? segments_[l.combined.front()].name : s.name));
         if (!is_driver()) l.is_code &= s.is_code;           // (a group of both is data)
         l.combined.push_back(i);
     }

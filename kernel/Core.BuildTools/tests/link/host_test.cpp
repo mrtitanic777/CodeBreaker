@@ -46,7 +46,7 @@ CB_TEST("link.host.what_ours_does_not_make_is_said", [] {
         return run.out + run.err;
     };
     const auto says = [](const std::string& text, const char* what) { return text.find(what) != std::string::npos; };
-    CB_CHECK_EQ(said(a_link({"os2"})), "Error! E3099: CodeBreaker's linker does not make OS/2 programs. It makes programs for DOS, 16-bit Windows, Windows NT and 95, and VxD drivers\n");
+    CB_CHECK_EQ(said(a_link({"os2"})), "Error: CodeBreaker's linker does not make OS/2 programs. It makes programs for DOS, 16-bit Windows, Windows NT and 95, and VxD drivers\n");
     CB_CHECK(says(said(a_link({"novell", "nlm"})), "does not make NetWare modules"));
     CB_CHECK(says(said(a_link({"elf"})), "does not make ELF programs"));
     CB_CHECK(says(said(a_link({"phar"})), "does not make programs for Phar Lap's extender"));
@@ -87,15 +87,15 @@ CB_TEST("link.host.libraries_are_found_in_the_folders_of_LIB", [] {
     // Without the folder: what is missing is said, though undefined names are allowed; of the system's own libraries nothing.
     const auto missing = cb::build::tools::link({"system", "windows", "option", "undefsok", "name", "a.exe", "file", "main.obj", "library", "other"}, here);
     CB_CHECK_EQ(missing.exit_code, 0);
-    CB_CHECK(missing.err.find("Warning! W1008: cannot open other.lib : No such file or directory\n") != std::string::npos);
+    CB_CHECK(missing.err.find("Warning 1008: the library other.lib is not there\n") != std::string::npos);
     CB_CHECK(missing.err.find("windows.lib") == std::string::npos);
     // Nor of one that is optional, nor when no name is looked for there.
     const auto optional = cb::build::tools::link({"format", "windows", "option", "undefsok", "name", "a.exe", "file", "main.obj", "optlib", "other"}, here);
-    CB_CHECK(optional.err.find("helper_") != std::string::npos && optional.err.find("W1008") == std::string::npos);
+    CB_CHECK(optional.err.find("helper_") != std::string::npos && optional.err.find("Warning 1008") == std::string::npos);
     const auto before = cb::build::tools::link({"format", "windows", "name", "a.exe", "file", "main.obj", "library", "other,windows"}, here, folders);
-    CB_CHECK(before.exit_code == 0 && before.err.find("W1008") != std::string::npos);
+    CB_CHECK(before.exit_code == 0 && before.err.find("Warning 1008") != std::string::npos);
     const auto behind = cb::build::tools::link({"format", "windows", "name", "a.exe", "file", "main.obj", "library", "windows,other"}, here, folders);
-    CB_CHECK(behind.exit_code == 0 && behind.err.find("W1008") == std::string::npos);
+    CB_CHECK(behind.exit_code == 0 && behind.err.find("Warning 1008") == std::string::npos);
     const auto alone = cb::build::tools::link({"format", "windows", "name", "a.exe", "file", "called.obj", "library", "other"}, here);
-    CB_CHECK(alone.err.find("W1008") == std::string::npos);
+    CB_CHECK(alone.err.find("Warning 1008") == std::string::npos);
 });
