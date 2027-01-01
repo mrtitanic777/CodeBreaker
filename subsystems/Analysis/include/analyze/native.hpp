@@ -226,13 +226,14 @@ public:
     // Both repeat until nothing new turns up. Every function is decoded on the way. Returns the starts added, in
     // the order found; they have no name until the caller gives one (set_function_name).
     std::vector<Va> discover();
+    // Each C++ function with an exception frame goes up to the next start that is no part of it (discover() does this at its end).
+    void span_cxx_functions();
 
 private:
     struct Decoder;
     std::unique_ptr<Function> decode(Va start);
     bool jump_table(const Function& fn, const Instruction& ins, const std::map<Va, Instruction>& seen, JumpTable& out);
     std::set<Va> held_code_addresses();
-    void span_cxx_functions();
     bool looks_like_code(Va va, int most = 48);
     bool reads_as_code(Va va, int most);   // (looks_like_code, worked out)
 

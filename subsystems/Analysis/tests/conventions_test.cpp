@@ -184,6 +184,29 @@ CB_TEST("analyze.conventions.a_function_with_a_catch_goes_on_behind_it", [] {
     CB_CHECK(!fact(0).args.has_value());   // (its facts do not name what comes next: another function, and no return is seen)
 });
 
+// Code made without optimisation loads EAX right before it jumps to the end for `return x;`: a function that comes there without gives nothing back.
+CB_TEST("analyze.conventions.the_code_shows_that_a_function_gives_nothing_back", [] {
+    const auto nothing = [](std::vector<std::uint8_t> body, std::vector<std::uint8_t> end = {0xC9, 0xC3}) {   // push ebp / mov ebp, esp / body / leave / ret
+        std::vector<std::uint8_t> code = {0x55, 0x8B, 0xEC};
+        code.insert(code.end(), body.begin(), body.end());
+        code.insert(code.end(), end.begin(), end.end());
+        test::Asm a(0x401000);
+        for (const std::uint8_t b : code) a.raw({b});
+        a.pad_to(0x401080);
+        Image image = program(a, {0x401000}, 0x401080);
+        image.discover();
+        return cv::gives_nothing_back(image.function(0x401000));
+    };
+    CB_CHECK(!nothing({0x33, 0xC0, 0xE9, 0, 0, 0, 0}));                                       // xor eax, eax / jmp the next place: return 0;
+    CB_CHECK(nothing({0x8B, 0x45, 0xFC, 0x89, 0x45, 0xF8, 0xE9, 0, 0, 0, 0}));                // mov eax, [ebp-4] / mov [ebp-8], eax / jmp: a = b;
+    CB_CHECK(nothing({0x83, 0x7D, 0xFC, 0x00, 0x74, 0x03, 0x8B, 0x45, 0xFC, 0xE9, 0, 0, 0, 0}));   // ... / je the jump / mov eax, [ebp-4] / jmp: one way comes there without
+    CB_CHECK(!nothing({0xE8, 0x73, 0, 0, 0, 0x83, 0xC4, 0x04, 0xE9, 0, 0, 0, 0}));            // call / add esp, 4 / jmp: `return f(x);` or `f(x);`
+    CB_CHECK(!nothing({0x8B, 0x45, 0xFC, 0x89, 0x45, 0xF8}));                                 // (optimised code has no such jump, and says nothing)
+    const std::vector<std::uint8_t> by_eax = {0x8B, 0x45, 0xF4, 0x64, 0xA3, 0, 0, 0, 0, 0xC9, 0xC3}, by_ecx = {0x8B, 0x4D, 0xF4, 0x64, 0x89, 0x0D, 0, 0, 0, 0, 0xC9, 0xC3};
+    CB_CHECK(nothing({0x90}, by_eax));                                                        // mov eax, [ebp-0Ch] / mov fs:[0], eax / leave / ret
+    CB_CHECK(!nothing({0x90}, by_ecx));
+});
+
 CB_TEST("analyze.conventions.a_function_that_removes_its_own_arguments_is_stdcall", [] {
     // S: ret 8 -- the function removes its eight bytes of arguments itself
     test::Asm a(0x401000);

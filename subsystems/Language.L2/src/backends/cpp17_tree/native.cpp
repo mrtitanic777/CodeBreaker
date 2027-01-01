@@ -375,6 +375,13 @@ private:
         return "_CxxThrowException((void *)(" + expr(x, kAssign + 1) + "), 0)";
     }
     std::string mk_cast(const std::string& type, const std::string& x) const { return c_mode_ || options_.before_1998 ? "((" + type + ")(" + x + "))" : "cb_cast<" + type + ">(" + x + ")"; }
+    // a pointer, or what may be one, as the number it is. (Before 1998 by its type where that is known: code made without optimisation would call a helper.)
+    std::string number_of(Node* x) {
+        const TypeP t = old() ? type_of(x) : TypeP();
+        if (t && (is_ptr(t) || std::holds_alternative<ir::ArrayType>(t->body))) return "((unsigned int)(" + expr(x) + "))";
+        if (t && (is_prim(t) || is_scalar_class(t))) return "((" + type_text(t) + ")(" + expr(x) + "))";
+        return "cb_num(" + expr(x) + ")";
+    }
     // a store into a place whose type is not known here (or not the value's): the value converted to what the place is
     std::string stored(Node* place, Node* value) {
         if (old()) {
@@ -385,6 +392,8 @@ private:
             const TypeP held = type_of(place);
             if (held && (is_fnptr(held) || (is_ptr(held) && std::get<ir::PtrType>(held->body).to && std::holds_alternative<ir::FnType>(std::get<ir::PtrType>(held->body).to->body))))   // (nor a pointer to a function by reference)
                 return "cb_set(*(void **)&(" + expr(place, kAssign + 1) + "), (void *)(" + expr(value, kAssign + 1) + "))";
+            if (const auto* variable = ir::get<ir::Name>(place); variable != nullptr && variable->sym && variable->sym->kind == ir::SymKind::Local && held && (is_ptr(held) || is_prim(held)))
+                return expr(place, kUnary) + " = " + mk_cast(type_text(held), function ? "(void *)" + name->sym->name : expr(value, kAssign + 1));
             return "cb_set(" + expr(place, kAssign + 1) + ", " + (function ? "(void *)" + name->sym->name : expr(value, kAssign + 1)) + ")";
         }
         return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(value, kAssign + 1) + ")";
@@ -405,6 +414,21 @@ private:
     std::string unset_result() {
         if (!old() || !ret_type_ || std::holds_alternative<ir::VoidType>(ret_type_->body) || !(is_ptr(ret_type_) || is_prim(ret_type_) || is_scalar_class(ret_type_))) return ";";
         return " { " + type_text(ret_type_) + " as_it_is; return as_it_is; }";
+    }
+    // the slot a call through an object's table is of, and with how many arguments
+    static std::optional<std::pair<std::int64_t, std::size_t>> slot_of(const ir::Call& c) {
+        constexpr std::int64_t kMostSlots = 512;
+        if (c.args.size() < 2) return std::nullopt;
+        const Node* at = c.args[1];
+        while (const auto* cast = ir::get<ir::Cast>(at)) at = cast->x;
+        const auto* literal = ir::get<ir::Lit>(at);
+        std::optional<std::int64_t> number;
+        if (literal != nullptr) {
+            if (const auto* i = std::get_if<std::int64_t>(&literal->value)) number = *i;
+            if (const auto* u = std::get_if<std::uint64_t>(&literal->value); u != nullptr && *u < static_cast<std::uint64_t>(kMostSlots)) number = static_cast<std::int64_t>(*u);
+        }
+        if (!number || *number < 0 || *number >= kMostSlots) return std::nullopt;
+        return std::pair(*number, c.args.size() - 2);
     }
     std::string outside() const { return c_mode_ || options_.before_1998 ? "" : "cbx::"; }   // (where what the program names and does not hold is declared)
     // the same for a call of `name`: a method of that name (MFC's CDC::SaveDC, whose code calls Windows' SaveDC) would be found first
@@ -435,6 +459,7 @@ private:
     bool c_mode_ = false;   // the C unit: the same tree written as C (a function the C++ writer could not make compile)
     Node* statement_call_ = nullptr;   // the call that is a whole statement (its value is not used)
     std::set<std::string> extern_functions_, extern_variables_;
+    std::set<std::string> direct_;                  // the imports the original calls through their slots: declared dllimport for the compilers of its time
     std::set<std::string> stdcall_;                 // the imports a 32-bit program calls with the callee clearing the stack (their names are decorated with the bytes of their arguments)
     std::map<std::string, std::size_t> extern_arity_;   // the most arguments a call of each external gives
     std::map<std::string, std::size_t> declared_arity_;   // what an import takes, by its declaration (the unit's "stdcall:Name:bytes")
@@ -454,6 +479,7 @@ private:
     void write_support();
     void write_support_before_1998();
     void write_vcall_before_1998();
+    void write_slots_before_1998();
 
     void collect_units();
     void walk_types(Node* root);
@@ -592,7 +618,9 @@ void Writer::collect_units() {
         if (const auto* unit = ir::get<ir::Unit>(u); unit != nullptr && unit->target && unit->target->pointer && *unit->target->pointer == 32) word_ = "std::uint32_t";
         if (const auto* unit = ir::get<ir::Unit>(u))
             for (const std::string& i : unit->imports)
-                if (i.starts_with("stdcall:")) {   // ("stdcall:Name" or "stdcall:Name:bytes", the bytes of arguments its declaration gives)
+                if (i.starts_with("direct:")) {   // (called through its slot, not through a stub of the program's)
+                    direct_.insert(i.substr(7));
+                } else if (i.starts_with("stdcall:")) {   // ("stdcall:Name" or "stdcall:Name:bytes", the bytes of arguments its declaration gives)
                     const std::string rest = i.substr(8);
                     const std::size_t colon = rest.find(':');
                     const std::string name = rest.substr(0, colon);
@@ -1007,7 +1035,8 @@ void Writer::write_global(Node* node) {
         // ("at:BLOCK:OFFSET": a global that is a place in the program's data block -- its name stands for the object there)
         const std::size_t colon = m.find(':', 3);
         const std::string block = m.substr(3, colon - 3), offset = m.substr(colon + 1);
-        line("#define " + f.sym->name + " (*(" + type_text(f.type) + " *)((unsigned char *)" + block + " + 0x" + offset + "))");
+        if (std::holds_alternative<ir::ArrayType>(f.type->body)) line("#define " + f.sym->name + " ((unsigned char *)" + block + " + 0x" + offset + ")");   // (an address in it, of what is not known)
+        else line("#define " + f.sym->name + " (*(" + type_text(f.type) + " *)((unsigned char *)" + block + " + 0x" + offset + "))");
         return;
     }
     if (const auto* words = ir::get<ir::NewArray>(f.init); words != nullptr && !c_mode_ && std::ranges::any_of(f.mods, [](const std::string& m) { return m.starts_with("block:"); })) {
@@ -1113,7 +1142,7 @@ void Writer::stmt(Node* s) {
         line("}");
     } else if (const auto* sw = ir::get<ir::Switch>(s)) {
         const TypeP st = type_of(sw->expr);   // (a pointer switched on: the number it is)
-        line("switch (" + (st && is_ptr(st) ? (c_mode_ ? "(uintptr_t)(" + expr(sw->expr) + ")" : "cb_num(" + expr(sw->expr) + ")") : expr(sw->expr)) + ") {");
+        line("switch (" + (st && is_ptr(st) ? (c_mode_ ? "(uintptr_t)(" + expr(sw->expr) + ")" : number_of(sw->expr)) : expr(sw->expr)) + ") {");
         for (Node* c : sw->cases) {
             const auto* cs = ir::get<ir::Case>(c);
             if (cs == nullptr) decline("a switch member that is not a case");
@@ -1559,7 +1588,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 };
                 if (to_word(type_of(pointer)) || to_word(pointer->type)) return raw();
                 if (const TypeP held = type_of(pointer); held && (is_prim(held) || is_scalar_class(held)) && !is_ptr(held) && !std::holds_alternative<ir::VoidType>(held->body))   // (a number the program keeps an address in: the bytes at that address)
-                    return "(*" + mk_cast((e->type ? type_text(e->type) : strip_std(word_)) + " *", "cb_num(" + expr(pointer) + ")" + std::format(" + 0x{:x}", *at)) + ")";
+                    return "(*" + mk_cast((e->type ? type_text(e->type) : strip_std(word_)) + " *", number_of(pointer) + std::format(" + 0x{:x}", *at)) + ")";
                 return std::nullopt;
             }
             const auto it = class_by_name_.find(of);
@@ -1667,14 +1696,24 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         if (!c_mode_ && (b->op == "<" || b->op == "<=" || b->op == ">" || b->op == ">=" || b->op == "==" || b->op == "!=")) {   // (pointers of unlike kinds: the numbers they are)
             const TypeP lt = type_of(b->left), rt = type_of(b->right);
             if (lt && rt && is_ptr(lt) && is_ptr(rt) && !(*lt == *rt) && std::get<ir::PtrType>(lt->body).to && std::get<ir::PtrType>(rt->body).to && !std::holds_alternative<ir::VoidType>(std::get<ir::PtrType>(lt->body).to->body) && !std::holds_alternative<ir::VoidType>(std::get<ir::PtrType>(rt->body).to->body))
-                return "cb_num(" + expr(b->left) + ") " + b->op + " cb_num(" + expr(b->right) + ")";
+                return number_of(b->left) + " " + b->op + " " + number_of(b->right);
+        }
+        if (old() && b->op == "&") {   // (the low word or byte of a number: LOWORD and LOBYTE are casts, which that compiler makes another instruction of than of a mask)
+            const auto* mask = ir::get<ir::Lit>(b->right);
+            const auto* i = mask != nullptr ? std::get_if<std::int64_t>(&mask->value) : nullptr;
+            const auto* u = mask != nullptr ? std::get_if<std::uint64_t>(&mask->value) : nullptr;
+            const std::uint64_t value = i != nullptr ? static_cast<std::uint64_t>(*i) : u != nullptr ? *u : 0;
+            const TypeP t = type_of(b->left);
+            const std::string whole = t && (is_prim(t) || is_scalar_class(t)) ? type_text(t) : std::string();
+            if ((value == 0xFFFF || value == 0xFF) && (whole == "std::int32_t" || whole == "std::uint32_t" || whole == "int" || whole == "unsigned int" || whole == "unsigned"))
+                return std::string(whole.find('u') != std::string::npos ? "(unsigned int)" : "") + (value == 0xFF ? "(unsigned char)(" : "(unsigned short)(") + expr(b->left) + ")";
         }
         if (b->op == "<" || b->op == "<=" || b->op == ">" || b->op == ">=") {   // (a pointer against a number: the pointer as the number it is)
             const auto addressy = [&](Node* x) { const TypeP t = type_of(x); return t && (is_ptr(t) || std::holds_alternative<ir::ArrayType>(t->body)); };
             const bool l = addressy(b->left), r = addressy(b->right);
             const auto number = [](Node* x) { while (const auto* c = ir::get<ir::Cast>(x)) x = c->x; while (const auto* p = ir::get<ir::Paren>(x)) x = p->x; return ir::is<ir::Lit>(x); };
             if (!c_mode_ && number(b->left) != number(b->right))   // (a number against a variable whose type is not known here: it may be a pointer)
-                return (number(b->left) ? expr(b->left, prec) : "cb_num(" + expr(b->left) + ")") + " " + b->op + " " + (number(b->right) ? expr(b->right, prec + 1) : "cb_num(" + expr(b->right) + ")");
+                return (number(b->left) ? expr(b->left, prec) : number_of(b->left)) + " " + b->op + " " + (number(b->right) ? expr(b->right, prec + 1) : number_of(b->right));
             if (l != r && !c_mode_) {
                 const std::string lt = l ? "reinterpret_cast<std::uintptr_t>(" + expr(b->left) + ")" : expr(b->left, prec);
                 const std::string rt = r ? "reinterpret_cast<std::uintptr_t>(" + expr(b->right) + ")" : expr(b->right, prec + 1);
@@ -1690,7 +1729,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             if (!same && !(plain_number(b->left, lt) && plain_number(b->right, rt)) && !(lt && rt && is_ptr(lt) && is_ptr(rt) && *lt == *rt && !nonzero_number(b->left) && !nonzero_number(b->right))) {
                 const auto as_number = [&](Node* x, const TypeP& t, int min) {
                     if (is_zero_lit(x) || (number(x) && !(t && is_ptr(t)))) return expr(x, min);
-                    return c_mode_ ? expr(x, min) : "cb_num(" + expr(x) + ")";
+                    return c_mode_ ? expr(x, min) : number_of(x);
                 };
                 return as_number(b->left, lt, prec) + " " + b->op + " " + as_number(b->right, rt, prec + 1);
             }
@@ -1706,13 +1745,13 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 return t && is_ptr(t) && !lit(other) && ot && is_prim(ot) && !is_ptr(ot);
             };
             if (addressy(b->left) || addressy(b->right))
-                return (addressy(b->left) ? "cb_num(" + expr(b->left) + ")" : expr(b->left, prec)) + " + " + (addressy(b->right) ? "cb_num(" + expr(b->right) + ")" : expr(b->right, prec + 1));
+                return (addressy(b->left) ? number_of(b->left) : expr(b->left, prec)) + " + " + (addressy(b->right) ? number_of(b->right) : expr(b->right, prec + 1));
         }
         if (b->op == "-") {   // (a pointer taken from a number, or from a pointer of another kind: the difference of the addresses)
             const TypeP lt = type_of(b->left), rt = type_of(b->right);
             const auto addressy = [](const TypeP& t) { return t && (is_ptr(t) || std::holds_alternative<ir::ArrayType>(t->body)); };
             if ((addressy(rt) && !addressy(lt)) || (addressy(lt) && addressy(rt) && !(*lt == *rt))) {
-                const auto number = [&](Node* x, const TypeP& t) { return addressy(t) ? (c_mode_ ? "((uintptr_t)(" + expr(x) + "))" : "cb_num(" + expr(x) + ")") : expr(x, kUnary); };
+                const auto number = [&](Node* x, const TypeP& t) { return addressy(t) ? (c_mode_ ? "((uintptr_t)(" + expr(x) + "))" : number_of(x)) : expr(x, kUnary); };
                 return number(b->left, lt) + " - " + number(b->right, rt);
             }
         }
@@ -1749,7 +1788,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         }
         if ((b->op == "&" || b->op == "|" || b->op == "^" || b->op == "<<" || b->op == ">>" || b->op == "*" || b->op == "/" || b->op == "%")) {   // (arithmetic of numbers on what the program kept as a pointer)
             const auto addressy = [&](Node* x) { const TypeP t = type_of(x); return t && (is_ptr(t) || std::holds_alternative<ir::ArrayType>(t->body)); };
-            const auto number = [&](Node* x) { return c_mode_ ? "((uintptr_t)(" + expr(x) + "))" : "cb_num(" + expr(x) + ")"; };
+            const auto number = [&](Node* x) { return c_mode_ ? "((uintptr_t)(" + expr(x) + "))" : number_of(x); };
             const std::string l = addressy(b->left) ? number(b->left) : expr(b->left, prec);
             const std::string r = addressy(b->right) ? number(b->right) : expr(b->right, prec + 1);
             return l + " " + b->op + " " + r;
@@ -1907,7 +1946,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 std::string adapted;
                 for (std::size_t i = 0; i < c->args.size(); ++i) {
                     const TypeP at = type_of(c->args[i]);
-                    adapted += (i ? ", " : "") + (at && (is_ptr(at) || std::holds_alternative<ir::ArrayType>(at->body)) ? "cb_num(" + expr(c->args[i]) + ")" : expr(c->args[i], kAssign + 1));
+                    adapted += (i ? ", " : "") + (at && (is_ptr(at) || std::holds_alternative<ir::ArrayType>(at->body)) ? number_of(c->args[i]) : expr(c->args[i], kAssign + 1));
                 }
                 a = adapted;
             }
@@ -1991,7 +2030,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                         else if (const std::string* words = plain_text(i)) one = string_literal(*words);
                         else if (i < kinds.size() && (kinds[i] == 'p' || kinds[i] == 's' || kinds[i] == 'm') && !c_mode_) one = (kinds[i] == 's' ? "static_cast<char *>(cb_ptr(" : kinds[i] == 'm' ? "static_cast<void *>(cb_ptr(" : "cb_ptr(") + expr(c->args[i]) + (kinds[i] == 'p' ? ")" : "))");
                         else if (i < kinds.size() && kinds[i] == 'F' && !c_mode_) one = "cb_cast<void (*)()>(" + expr(c->args[i]) + ")";
-                        else if (i < kinds.size() && kinds[i] == 'n' && !c_mode_ && [&] { const TypeP at = type_of(c->args[i]); return at && (is_ptr(at) || std::holds_alternative<ir::ArrayType>(at->body)); }()) one = "cb_num(" + expr(c->args[i]) + ")";   // (a pointer the engine kept where a number goes)
+                        else if (i < kinds.size() && kinds[i] == 'n' && !c_mode_ && [&] { const TypeP at = type_of(c->args[i]); return at && (is_ptr(at) || std::holds_alternative<ir::ArrayType>(at->body)); }()) one = number_of(c->args[i]);   // (a pointer the engine kept where a number goes)
                         else one = expr(c->args[i], kAssign + 1);
                         adapted += (i ? ", " : "") + one;
                     }
@@ -2094,6 +2133,12 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         }
         if (name == "cb_vcall") {
             std::string targs = c->typeargs.empty() ? "void" : (std::holds_alternative<TypeP>(c->typeargs[0]) ? type_text(std::get<TypeP>(c->typeargs[0])) : "void");
+            if (const auto slot = old() ? slot_of(*c) : std::nullopt) {   // (the slot of a class with that many virtual functions, called as the original called it)
+                std::string given;
+                for (std::size_t i = 2; i < c->args.size(); ++i) given += (i > 2 ? ", " : "") + ("(unsigned int)(" + expr(c->args[i], kAssign + 1) + ")");
+                const std::string call = std::format("((cb_slot_{}_{} *)({}))->call({})", slot->first, slot->second, expr(c->args[0], kAssign + 1), given);
+                return targs == "void" ? call : mk_cast(targs, call);
+            }
             if (old()) return targs == "void" ? "cb_vcall(" + a + ")" : mk_cast(targs, "cb_vcall(" + a + ")");
             return "cb_vcall<" + targs + ">(" + a + ")";
         }
@@ -2249,7 +2294,7 @@ void Writer::write_helpers() {
             if (stdcall_.contains(f)) {   // (a 32-bit import: the bytes of its arguments are in its name)
                 std::string ps;
                 for (std::size_t i = 0; i < extern_arity_[f]; ++i) ps += (i ? ", " : "") + std::string("std::uint32_t");
-                emit("extern " + std::string(1, '"') + "C" + std::string(1, '"') + " std::uint32_t __stdcall " + f + "(" + ps + ");");
+                emit("extern " + std::string(1, '"') + "C" + std::string(1, '"') + (old() && direct_.contains(f) ? " __declspec(dllimport)" : "") + " std::uint32_t __stdcall " + f + "(" + ps + ");");
             } else {
                 emit("extern " + std::string(1, '"') + "C" + std::string(1, '"') + " std::uint64_t " + f + "(...);");
             }
@@ -2584,6 +2629,28 @@ void Writer::write_vcall_before_1998() {
     blank();
 }
 
+// The classes whose only purpose is a slot: `((cb_slot_5_2 *)object)->call(a, b)` calls the sixth virtual function with two arguments.
+void Writer::write_slots_before_1998() {
+    std::set<std::pair<std::int64_t, std::size_t>> used;
+    const auto note = [&](Node* n) {
+        for (Node* x : ir::walk(n))
+            if (const auto* c = ir::get<ir::Call>(x); c != nullptr && c->sym && c->sym->name == "cb_vcall")
+                if (const auto slot = slot_of(*c)) used.insert(*slot);
+    };
+    for (Node* n : functions_) note(n);
+    for (Node* n : classes_) note(n);
+    if (used.empty()) return;
+    line("// an object of a class not known here, as one with so many virtual functions before the one that is called");
+    line("class cb_slots_0 {};");
+    for (std::int64_t k = 0; k < used.rbegin()->first; ++k) line(std::format("class cb_slots_{} : public cb_slots_{} {{ public: virtual void slot_{}() = 0; }};", k + 1, k, k));
+    for (const auto& [slot, count] : used) {
+        std::string words;
+        for (std::size_t i = 0; i < count; ++i) words += i ? ", unsigned int" : "unsigned int";
+        line(std::format("class cb_slot_{}_{} : public cb_slots_{} {{ public: virtual unsigned int call({}) = 0; }};", slot, count, slot, words));
+    }
+    blank();
+}
+
 Output Writer::run() {
     collect_units();
     // what the companion holds: what the options name, and what the writer cannot write (found by writing each body once where nothing is kept)
@@ -2728,6 +2795,7 @@ Output Writer::run() {
     for (Node* n : classes_) for (Node* x : ir::walk(n)) if (const auto* c = ir::get<ir::Call>(x)) vcall = vcall || (c->sym && c->sym->name == "cb_vcall");
     if (vcall && old()) {
         write_vcall_before_1998();
+        write_slots_before_1998();
     } else if (vcall) {
         line("// a call through the object's table: slot `slot` of the table its first word points to (the class of the object is not known here)");
         line("#if defined(_M_IX86)");

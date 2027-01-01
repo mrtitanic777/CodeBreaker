@@ -1160,10 +1160,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 15341,
-      "publicHeaderLines": 2384,
+      "lines": 15418,
+      "publicHeaderLines": 2389,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1166
+      "largestFileLines": 1215
     },
     {
       "binary": "Build.lib",
@@ -1196,7 +1196,7 @@
       "exports": [],
       "linked": true,
       "files": 109,
-      "lines": 37852,
+      "lines": 37862,
       "publicHeaderLines": 2901,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1273,10 +1273,10 @@
       "exports": [],
       "linked": true,
       "files": 126,
-      "lines": 49209,
-      "publicHeaderLines": 4172,
+      "lines": 49559,
+      "publicHeaderLines": 4177,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 5486
+      "largestFileLines": 5642
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1717,10 +1717,10 @@
       "exports": [],
       "linked": true,
       "files": 54,
-      "lines": 29066,
+      "lines": 29134,
       "publicHeaderLines": 3905,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
-      "largestFileLines": 2814
+      "largestFileLines": 2882
     },
     {
       "binary": "Language.Python.lib",
@@ -1923,7 +1923,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17410,
+      "lines": 17442,
       "publicHeaderLines": 2869,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -2472,7 +2472,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1681370,
+    "lines": 1681907,
     "exports": 116
   }
 }

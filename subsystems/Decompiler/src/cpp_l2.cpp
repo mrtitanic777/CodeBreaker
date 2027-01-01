@@ -12,7 +12,10 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "analyze/conventions.hpp"
+#include "analyze/image.hpp"
 #include "core/env.hpp"
+#include "core/error.hpp"
 #include "core/fs.hpp"
 #include "symbols/cpp_eh.hpp"
 #include "symbols/demangle.hpp"
@@ -124,6 +127,7 @@ struct Fn {
     std::size_t decl = 0;
     std::string member;
     bool idiomatic = false;  // a ctor: a C++ constructor
+    bool told_apart = false; // ... and another of its class differs from it in a number's sign alone: what it is given is cast to what it takes
     bool secondary = false;  // a virtual function overriding one of a secondary base (Fn::decl indexes the class's sec_decls)
     std::optional<std::size_t> this_cls;   // ... whose object is that base's sub-object (the compiler gave it the base's `this`)
     std::int64_t this_disp = 0;             // ... and where in the object that sub-object is
@@ -273,6 +277,14 @@ std::int64_t scalar_bytes(const TypeP& t) {
     return 0;
 }
 
+// A 32-bit number that is written `int`.
+bool is_signed_word(const TypeP& t) {
+    if (!t) return false;
+    if (const auto* p = std::get_if<ir::PrimType>(&t->body)) return p->prim == ir::Prim::I32;
+    const auto* c = std::get_if<ir::ClassType>(&t->body);
+    return c != nullptr && (c->name == "int4" || c->name == "xunknown4" || c->name == "undefined4" || c->name == "int");
+}
+
 bool is_float(const TypeP& t) {
     if (!t) return false;
     if (const auto* p = std::get_if<ir::PrimType>(&t->body)) return p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64 || p->prim == ir::Prim::F80;
@@ -304,6 +316,9 @@ private:
     ir::SymP block_sym_;
     bool in_block(std::uint64_t va) const { return block_hi_ != 0 && va >= block_lo_ && va < block_hi_; }
     Node* block_decl();                                        // the block: its bytes as the image starts them, as 4-byte words
+    std::string linker_stub(Va va) const;
+    bool takes_unsigned(Fn& f, std::size_t at);
+    bool takes_as(Fn& f, std::size_t at, const TypeP& whole);
     Node* block_place(std::uint64_t va, const TypeP& type);    // the address va in the block, as the type
     std::vector<Cls> classes_;
     std::map<std::string, std::size_t> by_decorated_;
@@ -766,6 +781,10 @@ void Recoverer::assign_roles() {
             if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "&")
                 if (const auto* nm = ir::get<ir::Name>(strip(u->x)); nm != nullptr && nm->sym && (nm->sym->name.find("StackX") != std::string::npos || nm->sym->name.starts_with("param_"))) spilled = true;
         f.printf = iob && (vfprintf || spilled);
+        if (const std::string import = of_the_time_ ? linker_stub(f.va) : std::string(); !import.empty()) {   // (`jmp [slot]`: what it is called for is the import)
+            f.thunk_to = import;
+            continue;
+        }
         // a thunk: its whole body calls one function of the runtime, with no argument, and may hand its result on (`x = malloc(); return x;`)
         if (const auto* m = ir::get<ir::MethodDecl>(f.tree); m != nullptr && !f.printf) {
             const std::vector<Node*> body = ir::statements(m->body);
@@ -1006,6 +1025,24 @@ std::string Recoverer::class_at_descriptor(std::uint64_t va) const {
     return {};
 }
 
+// The import a `jmp [slot]` at this address goes to; empty: something else is there. A compiler of before 1998 makes no such jump of a function that
+// calls an import with its own arguments, so it is the linker's stub.
+std::string Recoverer::linker_stub(Va va) const {
+    if (pointer_ != 4 || in_.image == nullptr || in_.import_slots == nullptr || static_cast<std::uint64_t>(va) < base_) return {};
+    const std::uint64_t rva = static_cast<std::uint64_t>(va) - base_;
+    constexpr std::size_t kStub = 6;
+    for (const formats::pe::Section& s : in_.image->sections()) {
+        if (!s.is_code() || rva < s.virtual_address) continue;
+        const ByteView d = in_.image->section_data(s);
+        const std::size_t at = static_cast<std::size_t>(rva - s.virtual_address);
+        if (at + kStub > d.size() || d[at] != 0xFF || d[at + 1] != 0x25) continue;
+        std::uint32_t slot = 0;
+        std::memcpy(&slot, d.data() + at + 2, sizeof slot);
+        if (const auto it = in_.import_slots->find(static_cast<Va>(slot)); it != in_.import_slots->end()) return it->second;
+    }
+    return {};
+}
+
 Node* Recoverer::global_for(const std::string& name, const TypeP& type) {
     // `iRam00000001400051d0`: the address is the hex digits after "Ram"; one global to an address, whatever the letter that says its type
     const std::size_t at = name.find("Ram");
@@ -1179,6 +1216,19 @@ Node* Recoverer::block_place(std::uint64_t va, const TypeP& type) {
     if (const auto it = global_syms_.find(std::format("g{:x}", va)); it != global_syms_.end())
         return mk_.cast(mk_.unary("&", mk_.name(it->second, it->second->type), ir::pointer_to(it->second->type)), want);
     const TypeP byte = scalar_of(1, false);
+    if (of_the_time_) {   // (by a name of its own: a compiler of that time works "block + offset" out in two steps where the original named the thing)
+        const std::string key = std::format("data_{:x}", va);
+        auto it = global_syms_.find(key);
+        if (it == global_syms_.end()) {
+            ir::FieldDecl f;
+            f.sym = ir::make_sym(ir::SymKind::Global, key, std::nullopt, true, ir::make_type(ir::ArrayType{.elem = byte}));
+            f.type = f.sym->type;
+            f.mods.push_back(std::format("at:{}:{:x}", block_sym_->name, va - block_lo_));
+            it = global_syms_.emplace(key, f.sym).first;
+            global_order_.push_back(mk_.make(std::move(f)));
+        }
+        return mk_.cast(mk_.name(it->second, it->second->type), want);
+    }
     Node* base = mk_.cast(mk_.name(block_sym_, block_sym_->type), ir::pointer_to(byte));
     return mk_.cast(mk_.binary("+", base, mk_.lit(static_cast<std::int64_t>(va - block_lo_)), ir::pointer_to(byte)), want);
 }
@@ -1825,6 +1875,9 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
                 if (target.idiomatic) {
                     ir::New nw;
                     nw.sym = ir::make_sym(ir::SymKind::Ctor, classes_[target.cls].leaf, cpp, false);
+                    if (const auto* own = ir::get<ir::MethodDecl>(target.tree); target.told_apart && own != nullptr)   // (which of the two is called: by the types)
+                        for (std::size_t k = 0, object = own->params.size() > rest.size() ? 1 : 0; k < rest.size() && k + object < own->params.size(); ++k)   // (its object is no parameter once it is written)
+                            if (const auto* p = ir::get<ir::Param>(own->params[k + object]); p != nullptr && p->type) rest[k] = mk_.cast(rest[k], p->type);
                     nw.args = rest;
                     nw.outer = mk_.cast(self, ir::pointer_to(ir::void_type()));
                     Node* made = mk_.make(std::move(nw), ct);
@@ -3493,8 +3546,9 @@ void Recoverer::finish_roles() {
             default: break;
         }
     }
-    {   // (two constructors of a class that take the same parameters cannot both be its constructors: the second is a method that does what it did)
-        std::map<std::size_t, std::vector<const ir::MethodDecl*>> seen;
+    {   // (two constructors of a class that take the same parameters cannot both be its constructors: the second takes one of its numbers unsigned -- MFC's
+        // CDialog(name, parent) and CDialog(number, parent) -- or, where it has no number it only reads, is a method that does what it did)
+        std::map<std::size_t, std::vector<std::pair<const ir::MethodDecl*, Fn*>>> seen;
         const auto same = [](const ir::MethodDecl& a, const ir::MethodDecl& b) {
             if (a.params.size() != b.params.size()) return false;
             for (std::size_t p = 1; p < a.params.size(); ++p) {   // (the first is the object)
@@ -3509,17 +3563,54 @@ void Recoverer::finish_roles() {
             const auto* m = ir::get<ir::MethodDecl>(f.tree);
             if (m == nullptr) continue;
             auto& mine = seen[f.cls];
-            if (std::any_of(mine.begin(), mine.end(), [&](const ir::MethodDecl* o) { return same(*o, *m); })) {
+            const auto clash = [&] { return std::ranges::find_if(mine, [&](const auto& o) { return same(*o.first, *m); }); };
+            for (std::size_t p = 1; p < m->params.size() && clash() != mine.end(); ++p) {
+                Fn* other = clash()->second;
+                if (takes_unsigned(f, p)) f.told_apart = other->told_apart = true;
+            }
+            if (clash() != mine.end()) {
                 f.role = Role::Init;
+                if (!f.synthetic) f.idiomatic = false;   // (called by that name: as a constructor, the other would be the one called)
                 f.member = std::format("ctor_{:06x}", static_cast<std::uint64_t>(f.va) - base_);
             } else {
-                mine.push_back(m);
+                mine.emplace_back(m, &f);
             }
         }
     }
     for (const Fn& f : fns_)
         if (f.role == Role::Ctor) classes_[f.cls].has_ctor = true;
     adopt_methods();
+}
+
+// The function's parameter `at`, a signed number it only reads, taken as the unsigned one (and read as the signed one it was). False: it is something else.
+bool Recoverer::takes_unsigned(Fn& f, std::size_t at) {
+    const auto* p = ir::get<ir::Param>(ir::get<ir::MethodDecl>(f.tree)->params[at]);
+    return p != nullptr && is_signed_word(p->type) && takes_as(f, at, ir::class_type("uint4"));
+}
+
+// The function's parameter `at`, which it only reads, declared as `whole` and read as what it was. False: the function writes it or takes its address.
+bool Recoverer::takes_as(Fn& f, std::size_t at, const TypeP& whole) {
+    auto* m = ir::get<ir::MethodDecl>(f.tree);
+    auto* p = ir::get<ir::Param>(m->params[at]);
+    if (p == nullptr || !p->sym || !p->type) return false;
+    const TypeP number = p->type;
+    const std::string name = p->sym->name;
+    for (const Node* n : ir::walk(f.tree)) {
+        if (const auto* a = ir::get<ir::Assign>(n); a != nullptr && is_name(a->target, name)) return false;
+        if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && (u->op == "&" || u->op == "++" || u->op == "--") && is_name(u->x, name)) return false;
+    }
+    const std::function<void(Node*&)> read = [&](Node*& n) {
+        if (n == nullptr) return;
+        if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym && nm->sym->name == name) {
+            n = mk_.cast(mk_.name(nm->sym, whole), number);
+            return;
+        }
+        ir::visit(*n, [&](auto& k) { k.each_child([&](Node*& child) { read(child); }); });
+    };
+    for (Node*& s : body_list(*m)) read(s);
+    p->type = whole;
+    p->sym->type = whole;
+    return true;
 }
 
 // The methods no table holds (32-bit: the object comes in ECX). A class's functions hand their own object on to them: such a function is a method of the
@@ -3728,18 +3819,18 @@ void Recoverer::plain_classes(const std::set<Va>& candidates) {
 namespace {
 
 // The type a decompiled parameter or result takes in a virtual function's family: a floating-point one stays so; others are `uint8`
-// (a register's whole width) unless every implementation agrees.
-TypeP family_type(const std::vector<TypeP>& seen) {
+// (a register's whole width; `int` in a 32-bit program, where nothing seen is wider) unless every implementation agrees.
+TypeP family_type(const std::vector<TypeP>& seen, std::int64_t pointer) {
     TypeP first;
-    bool same = true;
+    bool same = true, wide = pointer != 4;
     for (const TypeP& t : seen) {
         if (!t) continue;
         if (is_float(t)) return t;
+        if (!ptr_of(t) && scalar_bytes(t) > 4) wide = true;
         if (!first) first = t;
         else if (!(*first == *t)) same = false;
     }
-    if (!first) return ir::class_type("uint8");
-    return same ? first : ir::class_type("uint8");
+    return first && same ? first : ir::class_type(wide ? "uint8" : "int4");
 }
 
 }  // namespace
@@ -3767,6 +3858,11 @@ struct Recoverer::ValueFolder {
     std::size_t run();
 
     static Node*& bare(Node*& at);
+    static const Node* under(const Node* n) {   // (without its casts)
+        n = strip(n);
+        while (const auto* cs = ir::get<ir::Cast>(n)) n = strip(cs->x);
+        return n;
+    }
     static bool acts(Node* n);
     void find_temps();
     void count();
@@ -3805,7 +3901,7 @@ Node*& Recoverer::ValueFolder::bare(Node*& at) {
 
 void Recoverer::ValueFolder::find_temps() {
     for (const Node* n : ir::walk(tree_))
-        if (const auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && l->init == nullptr && l->sym->name.find("Stack") == std::string::npos && (!l->sym->name.starts_with("in_") || l->sym->name == "in_EAX") &&
+        if (const auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && (l->init == nullptr || (l->sym->name == "self" && ir::is<ir::This>(under(l->init)))) && l->sym->name.find("Stack") == std::string::npos && (!l->sym->name.starts_with("in_") || l->sym->name == "in_EAX") &&
             (ptr_of(l->type) != nullptr || scalar_bytes(l->type) > 0))
             if (!temps.emplace(l->sym->name, l->type).second) temps[l->sym->name] = TypeP();   // (two of one name)
     for (Node* n : ir::walk(tree_))
@@ -4072,6 +4168,11 @@ void Recoverer::ValueFolder::fold(std::vector<Node*>& list, std::size_t j) {
         --uses[v], ++made, changed = true;
         return;
     }
+    if (!e_acts && times_in(*value, v) == 0 && dead_from(list, j + 1, v)) {   // (what a register was left with)
+        list.erase(list.begin() + static_cast<std::ptrdiff_t>(j));
+        --uses[v], ++made, changed = true;
+        return;
+    }
     if (j + 1 >= list.size()) return;
     Node** at = read_at(list, j, v, e_acts);
     if (at == nullptr) return;
@@ -4093,6 +4194,25 @@ std::size_t Recoverer::ValueFolder::run() {
     }
     count();
     std::erase_if(body, [&](const Node* st) { const auto* l = ir::get<ir::Local>(st); return l != nullptr && l->sym && temps.contains(l->sym->name) && uses[l->sym->name] == 0; });
+    // `self`, the object in a register of its own, that nothing else is ever put in is the object
+    Node* object = nullptr;
+    bool set = !temps.contains("self");
+    for (Node* st : body)
+        if (auto* l = ir::get<ir::Local>(st); l != nullptr && l->sym && l->sym->name == "self" && l->init != nullptr) object = object == nullptr ? st : object, set = set || object != st;
+    for (Node* n : ir::walk(tree_))
+        if (const auto* a = ir::get<ir::Assign>(n); a != nullptr && a->target != nullptr && temp_of(under(a->target)) == "self") set = true;
+    if (object != nullptr && !set) {
+        const auto* l = ir::get<ir::Local>(object);
+        const TypeP own = under(l->init)->type, as = l->type;
+        for (Node* n : ir::walk(tree_))
+            if (temp_of(n) == "self") {
+                const Node* const written = r_.mk_.cast(r_.mk_.this_node(own), as);
+                n->kind = written->kind;
+                n->type = written->type;
+            }
+        std::erase(body, object);
+        ++made;
+    }
     return made;
 }
 
@@ -4157,6 +4277,28 @@ void Recoverer::return_nothing() {
         while (const auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
         return x;
     };
+    // what the functions' own code says
+    std::set<Va> shown;
+    if (in_.image != nullptr && in_.classes86 != nullptr) {
+        try {
+            analyze::ImageSpec spec = analyze::image::pe_spec(*in_.image);
+            std::set<analyze::Va> starts;
+            for (const Fn& f : fns_)
+                if (!f.synthetic) starts.insert(static_cast<analyze::Va>(f.va));
+            spec.functions.clear();
+            for (auto it = starts.begin(); it != starts.end(); ++it) {
+                const auto next = std::next(it);
+                for (const analyze::Span& s : spec.spans)
+                    if (s.executable && *it >= s.va && *it < s.va + static_cast<analyze::Va>(s.data.size()))
+                        spec.functions.emplace_back(*it, std::min(next != starts.end() ? *next : s.va + static_cast<analyze::Va>(s.data.size()), s.va + static_cast<analyze::Va>(s.data.size())));
+            }
+            analyze::Image image(std::move(spec));
+            image.span_cxx_functions();
+            for (const Fn& f : fns_)
+                if (!f.synthetic && image.is_function(static_cast<analyze::Va>(f.va)) && analyze::conventions::gives_nothing_back(image.function(static_cast<analyze::Va>(f.va)))) shown.insert(f.va);
+        } catch (const Error&) {   // (a program the analysis does not read: its callers say it)
+        }
+    }
     std::set<Va> none;   // (those found so far: what a call of one leaves is nothing either)
     const auto left_by = [&](const Node* x) {
         const auto* c = ir::get<ir::Call>(x);
@@ -4167,6 +4309,7 @@ void Recoverer::return_nothing() {
         const auto* m = ir::get<ir::MethodDecl>(f.tree);
         if (m == nullptr || f.printf || f.synthetic || !f.thunk_to.empty()) return false;
         if (f.role != Role::Free && f.role != Role::Method && f.role != Role::Virtual) return false;
+        if (shown.contains(f.va) && m->ret && !std::holds_alternative<ir::VoidType>(m->ret->body)) return true;
         std::size_t returned = 0, named = 0, others = 0, untouched = 0;
         for (const Node* n : ir::walk(f.tree)) {
             if (is_name(n, "in_EAX")) ++named;
@@ -4371,8 +4514,8 @@ Recovered Recoverer::assemble() {
                 const std::size_t first = f->ecx_object ? 0 : 1;
                 for (std::size_t i = first; i < m->params.size(); ++i) ps[i - first].push_back(ir::get<ir::Param>(m->params[i])->type);
             }
-            sg.ret = sg.all_void ? ir::void_type() : family_type(rets);
-            for (const auto& p : ps) sg.params.push_back(family_type(p));
+            sg.ret = sg.all_void ? ir::void_type() : family_type(rets, pointer_);
+            for (const auto& p : ps) sg.params.push_back(family_type(p, pointer_));
             sigs[family] = std::move(sg);
         }
     }
@@ -4489,6 +4632,8 @@ Recovered Recoverer::assemble() {
                 for (std::size_t a = 0; a < m->params.size() && a < sg.params.size(); ++a) {
                     auto* p = ir::get<ir::Param>(m->params[a]);
                     if (!(*p->type == *sg.params[a])) {
+                        const auto word = [](const TypeP& t) { return ptr_of(t) != nullptr || scalar_bytes(t) == 4; };
+                        if (pointer_ == 4 && word(p->type) && !is_float(p->type) && word(sg.params[a]) && takes_as(*impl, a, sg.params[a])) continue;
                         ir::Local l;
                         l.sym = ir::make_sym(ir::SymKind::Local, p->sym->name, std::nullopt, false, p->type);
                         l.type = p->type;
@@ -5332,6 +5477,17 @@ Recovered Recoverer::layout_and_unit() {
                     u.imports.push_back("stdcall:" + *sym.name + (bytes && *bytes >= 0 && *bytes % 4 == 0 ? ":" + std::to_string(*bytes) : std::string()));
                 }
             }
+    if (pointer_ == 4 && in_.image != nullptr && in_.import_slots != nullptr) {   // ("direct:GetCursor": no stub `jmp [slot]` is there for it, so its declaration said dllimport)
+        std::set<Va> stubs;
+        for (const formats::pe::Section& s : in_.image->sections()) {
+            if (!s.is_code()) continue;
+            const ByteView d = in_.image->section_data(s);
+            for (std::size_t i = 0; i + 6 <= d.size(); ++i)
+                if (d[i] == 0xFF && d[i + 1] == 0x25) stubs.insert(static_cast<Va>(d[i + 2] | d[i + 3] << 8 | d[i + 4] << 16 | static_cast<std::uint32_t>(d[i + 5]) << 24));
+        }
+        for (const auto& [slot, name] : *in_.import_slots)
+            if (!stubs.contains(slot)) u.imports.push_back("direct:" + name);
+    }
     u.path = in_.module;
     u.types = std::move(types);
     out.unit = mk_.make(std::move(u));

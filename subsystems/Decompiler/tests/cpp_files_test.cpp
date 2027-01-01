@@ -64,6 +64,37 @@ CB_TEST("decompile.cpp_files.a_class_is_its_header_and_its_source", [] {
     CB_CHECK(files["game_data.cpp"].find("\ndouble g20 = 0.5;") != std::string::npos);
 });
 
+CB_TEST("decompile.cpp_files.the_data_block_as_assembly_names_the_places_in_it", [] {
+    const std::string text =
+        "class Widget {\n"
+        "};\n"
+        "extern \"C\" unsigned int program_data[5] = {0x46be10,0x1020304,0x7};\n"
+        "#define g5 (*(unsigned char *)((unsigned char *)program_data + 0x5))\n"
+        "#define data_8 ((unsigned char *)program_data + 0x8)\n"
+        "#define g10 (*(char * *)((unsigned char *)program_data + 0x10))\n"
+        "void f() {\n"
+        "}\n";
+    Layout l;
+    l.classes = {{"Widget", 1, 2}};
+    l.bodies = {{"f", 7, 8}};
+    l.globals_first = 3;
+    l.globals_last = 6;
+    std::map<std::string, std::string> files, plain;
+    for (auto& [name, body] : by_class(text, l, "game", true)) files[name] = body;
+    for (auto& [name, body] : by_class(text, l, "game", false)) plain[name] = body;
+    const std::string& h = files["game.h"];
+    CB_CHECK(h.find("extern \"C\" unsigned int program_data[5];") != std::string::npos);
+    CB_CHECK(h.find("extern \"C\" unsigned char g5;") != std::string::npos);
+    CB_CHECK(h.find("extern \"C\" unsigned char data_8[];") != std::string::npos);
+    CB_CHECK(h.find("extern \"C\" char * g10;") != std::string::npos);
+    CB_CHECK(files["game_data.cpp"].find("program_data[") == std::string::npos);   // (defined once)
+    const std::string& a = files["game_data.asm"];
+    CB_CHECK(a.find("_program_data LABEL DWORD\n        DD      046be10h\n        DB      04h\n_g5 LABEL BYTE\n        DB      03h\n        DB      02h\n        DB      01h\n"
+                    "_data_8 LABEL BYTE\n        DD      07h\n        DB      4 DUP (0)\n_g10 LABEL BYTE\n        DB      4 DUP (0)\n        END\n") != std::string::npos);
+    CB_CHECK(!plain.contains("game_data.asm"));
+    CB_CHECK(plain["game.h"].find("#define data_8 ") != std::string::npos);
+});
+
 CB_TEST("decompile.cpp_files.a_program_without_classes_stays_one_file", [] {
     Layout l = layout();
     l.classes.clear();
