@@ -10,6 +10,7 @@
 #include "core/io.hpp"
 #include "core/json.hpp"
 #include "core/process.hpp"
+#include "core/regex.hpp"
 #include "core/text.hpp"
 #include "core/ascii.hpp"
 #include "toolchain/asm/own_assembler.hpp"
@@ -137,6 +138,18 @@ std::string instruction(std::string_view name, std::string_view text) {
         shown = std::format("{}{}{}", text.substr(0, at), size, text.substr(at + kPtr.size()));
     }
     return std::string(text::rtrim(std::format("{:<6} {}", word, operands(shown))));
+}
+
+bool has_another_encoding_in_masm(ByteView code) {
+    const std::size_t at = !code.empty() && code[0] == 0x66 ? 1 : 0;
+    if (code.size() != at + 2 || code[at + 1] < 0xC0) return false;
+    const std::uint8_t op = code[at];
+    return op == 0x38 || op == 0x3A || op == 0x86 || op == 0x87;
+}
+
+std::string with_its_index_said(std::string_view text) {
+    static const Regex index(R"((\[[^\]]*?\be(?:ax|bx|cx|dx|si|di|bp|sp) \+ e(?:ax|bx|cx|dx|si|di|bp))(?![*\w]))");
+    return index.replace_first(text, "$1*1");
 }
 
 std::vector<std::string> data_lines(ByteView data, std::size_t per_line) {
