@@ -1246,6 +1246,27 @@ CB_TEST("decompile.decompiler.a_local_declared_without_sign_is_compared_with_it"
     CB_CHECK_EQ(dt_has(text, "xunknown4 axStack_c [2];") && dt_has(text, "(int4)axStack_c[0] < 0") ? string() : text, string());
 });
 
+// OPENGL32's sub_09B048: the address of a table is read as a float and left in EAX. A C function that returns a float leaves it in ST0: what highlights
+// were drawn with was not there, and everything was white.
+CB_TEST("decompile.decompiler.a_float_left_in_eax_is_given_back_as_its_bits", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // mov ecx, [esp+4] / fld [esp+8] / fmul [ecx] / fstp [ecx] / mov eax, [esp+8] / ret
+    cb::Bytes code = {0x8B, 0x4C, 0x24, 0x04, 0xD9, 0x44, 0x24, 0x08, 0xD8, 0x09, 0xD9, 0x19, 0x8B, 0x44, 0x24, 0x08, 0xC3};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    for (const char* result : {"", "\t-1"}) {   // (a function of which no result is said)
+        cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                              "\t0\t11\nF\t10000000\ttable" + result + "\n");
+        const string text = dc::Decompiler(c).run(f.description).texts.at("table");
+        CB_CHECK_EQ(text.find("float4 __cdecl table") == string::npos && text.find("float4 table") == string::npos && dt_has(text, "uint4 ") ? string() : text, string());
+    }
+});
+
 // SETUPX's 22:46C6: a loop's character begins as a buffer's first, read there, and is each next one after: a variable of its own. As the buffer's first byte, it was
 // written there each time round.
 CB_TEST("decompile.decompiler.a_loops_character_is_not_the_buffers_first", [] {

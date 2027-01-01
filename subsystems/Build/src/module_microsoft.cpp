@@ -1619,12 +1619,27 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         }
         if (i.place) i.same = same_code(i.object, original, *i.place);
     };
-    parallel::parallel_for(pool, first_piece, [&](std::size_t n) {
-        if (items[n].no_result) return;
+    // Many functions a run: the compiler starts three programs each time, which takes as long as the function. A run that fails says nothing of the others
+    // in it for certain, and each of its functions is compiled by itself.
+    constexpr std::size_t kPerRun = 20;
+    std::vector<std::size_t> functions;
+    for (std::size_t n = 0; n < first_piece; ++n)
+        if (!items[n].no_result) functions.push_back(n);
+    std::vector<char> together(first_piece, 0);
+    parallel::parallel_for(pool, (functions.size() + kPerRun - 1) / kPerRun, [&](std::size_t batch) {
+        const std::size_t from_here = batch * kPerRun, to_here = std::min(functions.size(), from_here + kPerRun);
+        std::vector<std::string> args = {"-nologo", "-c"};
+        args.insert(args.end(), tools.flags.begin(), tools.flags.end());
+        for (std::size_t k = from_here; k < to_here; ++k) args.push_back(items[functions[k]].stem + ".c");
+        if (!run(tools.compiler / "CL.EXE", std::move(args), folder, tools).ok) return;
+        for (std::size_t k = from_here; k < to_here; ++k) together[functions[k]] = 1;
+    });
+    parallel::parallel_for(pool, functions.size(), [&](std::size_t k) {
+        const std::size_t n = functions[k];
         std::vector<std::string> args = {"-nologo", "-c"};
         args.insert(args.end(), tools.flags.begin(), tools.flags.end());
         args.push_back(items[n].stem + ".c");
-        take(items[n], run(tools.compiler / "CL.EXE", args, folder, tools));
+        take(items[n], together[n] != 0 ? Ran{true, {}} : run(tools.compiler / "CL.EXE", args, folder, tools));
         // (Visual C++ 4.0 divides by its library's __adj_fdiv for the first Pentiums, which brings all of the library in: SSFLWBOX.SCR was built without)
         constexpr std::string_view kDivides = "__adj_f";
         if (const Bytes& made_of = items[n].object; items[n].ok && !items[n].same && !std::ranges::search(made_of, kDivides, {}, {}, [](char c) { return static_cast<std::uint8_t>(c); }).empty()) {

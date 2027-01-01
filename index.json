@@ -185,7 +185,7 @@
       "exports": [],
       "linked": true,
       "files": 149,
-      "lines": 26956,
+      "lines": 26966,
       "publicHeaderLines": 8651,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -788,10 +788,10 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4761,
-      "publicHeaderLines": 989,
+      "lines": 4797,
+      "publicHeaderLines": 991,
       "largestFile": "src/store.cpp",
-      "largestFileLines": 691
+      "largestFileLines": 696
     },
     {
       "binary": "Core.KnowledgeBase.lib",
@@ -809,10 +809,10 @@
       "exports": [],
       "linked": true,
       "files": 3,
-      "lines": 630,
+      "lines": 655,
       "publicHeaderLines": 108,
       "largestFile": "src/knowledge_base.cpp",
-      "largestFileLines": 455
+      "largestFileLines": 458
     },
     {
       "binary": "Core.Store.lib",
@@ -877,9 +877,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 40,
-      "lines": 9008,
-      "publicHeaderLines": 1158,
+      "files": 41,
+      "lines": 9119,
+      "publicHeaderLines": 1159,
       "largestFile": "src/format_engine.cpp",
       "largestFileLines": 1456
     },
@@ -990,10 +990,10 @@
       ],
       "linked": true,
       "files": 25,
-      "lines": 5220,
+      "lines": 5234,
       "publicHeaderLines": 724,
       "largestFile": "src/media.cpp",
-      "largestFileLines": 965
+      "largestFileLines": 970
     },
     {
       "binary": "Formats.Platforms.lib",
@@ -1033,10 +1033,10 @@
       "exports": [],
       "linked": true,
       "files": 58,
-      "lines": 8498,
+      "lines": 8517,
       "publicHeaderLines": 1123,
       "largestFile": "src/inspect.cpp",
-      "largestFileLines": 1396
+      "largestFileLines": 1415
     },
     {
       "binary": "Formats.Windows.dll",
@@ -1082,9 +1082,9 @@
         }
       ],
       "linked": true,
-      "files": 64,
-      "lines": 16785,
-      "publicHeaderLines": 2354,
+      "files": 67,
+      "lines": 17315,
+      "publicHeaderLines": 2443,
       "largestFile": "src/pe_functions.cpp",
       "largestFileLines": 979
     },
@@ -1196,8 +1196,8 @@
       "exports": [],
       "linked": true,
       "files": 106,
-      "lines": 37421,
-      "publicHeaderLines": 2861,
+      "lines": 37516,
+      "publicHeaderLines": 2863,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1273,8 +1273,8 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 48031,
-      "publicHeaderLines": 4150,
+      "lines": 48132,
+      "publicHeaderLines": 4153,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 5312
     },
@@ -1923,7 +1923,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17379,
+      "lines": 17377,
       "publicHeaderLines": 2869,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -2032,7 +2032,7 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 32134,
+      "lines": 32135,
       "publicHeaderLines": 5086,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 1800
@@ -2340,7 +2340,7 @@
       "exports": [],
       "linked": true,
       "files": 231,
-      "lines": 49449,
+      "lines": 49477,
       "publicHeaderLines": 5415,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2486
@@ -2472,7 +2472,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1675987,
+    "lines": 1676955,
     "exports": 116
   }
 }

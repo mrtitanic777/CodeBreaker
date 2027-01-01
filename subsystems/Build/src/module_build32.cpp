@@ -797,8 +797,9 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         std::map<std::uint64_t, std::string> wanted;
         for (const auto& [start, why] : by_code) wanted[start] = function(start).value_or(std::string());
         const std::optional<Pieces32::Section> kept = section_found_by_name(pe);
-        const auto before_data = [&](std::uint64_t address) -> std::optional<std::string> {
-            static constexpr std::uint64_t kBefore = 0x2000;   // (a window's own messages begin at 400h, so four bytes each at 1000h)
+        const auto before_data = [&](std::uint64_t address, bool inside) -> std::optional<std::string> {
+            // (a window's own messages begin at 400h, so four bytes each at 1000h; where no table can begin, a number of 16 bits, eight bytes each)
+            const std::uint64_t kBefore = inside ? 0x80000 : 0x2000;
             const formats::pe::Section *in = nullptr, *next = nullptr;
             for (const formats::pe::Section& s : pe.sections()) {
                 const std::uint64_t from = image_base + s.virtual_address;
