@@ -113,3 +113,27 @@ CB_TEST("translate.rust_native.a_null_pointer_kept_as_a_number_is_zero", [] {
     CB_CHECK_EQ(crate.functions.at(0).why, std::string());
     CB_CHECK(rnt_has(crate.functions.at(0).text, "n = 0;"));
 });
+
+// Every part of an expression is written once, however deep it lies: written again at each level, 60 levels would never end.
+CB_TEST("translate.rust_native.a_deep_expression_is_written_once", [] {
+    const Json wide = Json{{"kind", "u64"}}, word = Json{{"kind", "i32"}};
+    const auto cast = [](const Json& to, const char* conv, const Json& x) { return Json{{"node", "Cast"}, {"to", to}, {"conv", conv}, {"x", x}, {"type", to}}; };
+    const auto any = [&](Json x, const char* op) {
+        for (int k = 0; k < 60; ++k) x = k % 3 == 2 ? cast(wide, "bitcast", x) : rnt_binary(op, x, rnt_name("param", "a"));
+        return x;
+    };
+    Json chosen = rnt_name("param", "a");
+    for (int k = 0; k < 40; ++k) chosen = Json{{"node", "Cond"}, {"cond", rnt_name("param", "a")}, {"then", chosen}, {"orelse", rnt_number(k)}};
+    Json body = Json::array({rnt_variable("Local", "n", wide), rnt_variable("Local", "p", rnt_pointer(Json{{"kind", "u8"}}))});
+    for (const char* op : {"+", "^", "<<", "=="}) body.push_back(rnt_assign(rnt_name("local", "n"), any(rnt_name("param", "a"), op)));
+    body.push_back(rnt_assign(rnt_name("local", "n"), chosen));
+    body.push_back(rnt_assign(rnt_name("local", "p"), rnt_binary("+", rnt_name("local", "p"), any(rnt_name("param", "a"), "-"))));
+    for (const char* name : {"GetTickCount", "CONCAT44", "SUB84", "f"}) {   // (a function that is not the program's, two of the decompiler's own, and the program's)
+        Json called = rnt_name("param", "a");
+        for (int k = 0; k < 40; ++k) called = rnt_call(name, std::string(name) == "f" ? Json::array({called}) : Json::array({called, rnt_number(4)}));
+        body.push_back(rnt_assign(rnt_name("local", "n"), called));
+    }
+    body.push_back(Json{{"node", "Return"}, {"expr", rnt_name("local", "n")}});
+    const auto crate = rnt_write({{"f", rnt_function("f", Json::array({rnt_variable("Param", "a", word)}), wide, body)}});
+    CB_CHECK_EQ(crate.functions.at(0).why, std::string());
+});

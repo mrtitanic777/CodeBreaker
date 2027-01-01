@@ -237,6 +237,12 @@ CB_TEST("decompile.decompiler.split_notes", [] {
     CB_CHECK(!s.notes.l2_exact_json);
     CB_CHECK_EQ(cb::translate::l2::to_json(*s.notes.l2).at("name").get<string>(), "f");
 
+    // a place in the upper half of the 64-bit addresses is no global of the program: the function is kept, and the globals beside it
+    const dc::Split far_away = dc::split_notes(arena, "/*@G 9024848b48fffffc 8 */\n/*@G 401000 4 */\nint h(void)\n{\n}\n");
+    CB_CHECK_EQ(far_away.text, "int h(void)\n{\n}\n");
+    CB_CHECK_EQ(far_away.notes.globals.size(), std::size_t{1});
+    CB_CHECK_EQ(far_away.notes.globals[0].address, 0x401000);
+
     // nothing before the C: the text is as it was; notes are only on the lines before it
     const dc::Split plain = dc::split_notes(arena, "int g(void)\n{\n  /*@G 1 2 3 */\n}\n");
     CB_CHECK_EQ(plain.text, "int g(void)\n{\n  /*@G 1 2 3 */\n}\n");

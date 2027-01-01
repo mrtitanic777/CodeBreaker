@@ -11,7 +11,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   same number itself got the import's name there: TAPI compares with D000h, and its C compared with the address of a KERNEL function (31 functions; 2 in SYSDETMG). The numbers
   are now ones the program does not use.
 - **Large 64-bit programs without an exception table start at once** (2027-01-01): the search for their functions read the same code again for every function; 16 MB took over half an hour, and now
-  takes under two minutes. The functions found are the same.
+  takes under two minutes. The functions found are the same. One impossible address in what the decompiler notes no longer throws the whole program's source away.
+- **Recovered Rust of deeply nested expressions is written at once** (2027-01-01): each side of an operation was written twice, so every level of nesting doubled the work, and a large program
+  never finished. The Rust is the same.
 - **Recovered Rust that the Rust compiler refused** (2027-01-01): a null pointer kept as a number, the address of a value that has no place of its own, and the bits of a number written out. An
   office suite of 3,743 functions comes back as 117 files that `rustc` takes without an error.
 - **C++ of 1990s programs: the objects made before `main` and Windows' structures come back** (2027-01-01), with `CB_CPP_BEFORE_1998=1`: an object outside the functions is its definition, not the

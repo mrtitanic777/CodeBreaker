@@ -219,7 +219,9 @@ ParsedNotes parse_notes(std::string_view text) {
             const std::vector<std::string_view> parts = text::split_ws(rest);
             if (kind == "G") {
                 if (parts.size() < 2) throw FormatError("decompiler", 0, std::format("a global note without an address and size: {}", rest));
-                out.notes.globals.push_back({hex_field(parts[0], "global address"), decimal_field(parts[1], "global size"),
+                const std::optional<std::uint64_t> whole = text::parse_int<std::uint64_t>(parts[0], 16);
+                const bool nowhere = whole && *whole > static_cast<std::uint64_t>(INT64_MAX);   // (data read as code names such a place: no program has anything there)
+                if (!nowhere) out.notes.globals.push_back({hex_field(parts[0], "global address"), decimal_field(parts[1], "global size"),
                                              parts.size() > 2 ? decimal_field(parts[2], "global element size") : 0});
             } else {
                 if (parts.size() < 2) throw FormatError("decompiler", 0, std::format("a pointer note without a name and size: {}", rest));
