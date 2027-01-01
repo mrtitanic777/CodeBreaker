@@ -1261,6 +1261,33 @@ CB_TEST("verify.isolated16.a_record_a_call_is_handed_the_address_of_is_compared"
     }
 });
 
+// A double is eight bytes. Its upper half, which is all there is of 1.0 and 2.0, is compared where it is left in memory and where a call gets its address; two stores
+// of four bytes are as good as one of eight.
+CB_TEST("verify.isolated16.the_upper_half_of_a_double_is_compared", [] {
+    HandingOver h;
+    const Bytes one{0x9B, 0xD9, 0xE8}, two{0x9B, 0xD9, 0xE8, 0xDC, 0xC0};   // fld1; fld1 / fadd st(0), st(0)
+    const auto left = [](const Bytes& number) {   // enter 0, 0 / the number / fstp qword [20h]
+        Bytes code{0xC8, 0, 0, 0};
+        code.insert(code.end(), number.begin(), number.end());
+        code.insert(code.end(), {0xDD, 0x1E, 0x20, 0});
+        return HandingOver::ended(std::move(code));
+    };
+    // mov dword [20h], 0 / mov dword [24h], 3FF00000h
+    const Bytes halves = HandingOver::ended({0xC8, 0, 0, 0, 0x66, 0xC7, 0x06, 0x20, 0, 0, 0, 0, 0, 0x66, 0xC7, 0x06, 0x24, 0, 0, 0, 0xF0, 0x3F});
+    CB_CHECK_EQ(h.judge(left(one), left(one)).why, "");
+    CB_CHECK_EQ(h.judge(left(one), halves).why, "");
+    CB_CHECK(h.judge(left(one), left(two)).verdict == store::Verdict::Divergent);
+    const auto handed = [](const Bytes& number) {   // enter 8, 0 / the number / fstp qword [bp-8] / call one
+        Bytes code{0xC8, 8, 0, 0};
+        code.insert(code.end(), number.begin(), number.end());
+        code.insert(code.end(), {0xDD, 0x5E, 0xF8});
+        HandingOver::hand_over(code, -8);
+        return HandingOver::ended(std::move(code));
+    };
+    CB_CHECK_EQ(h.judge(handed(one), handed(one)).why, "");
+    CB_CHECK(h.judge(handed(one), handed(two)).verdict == store::Verdict::Divergent);
+});
+
 // The same for a record in the data segment that holds something else again when the function returns.
 CB_TEST("verify.isolated16.a_record_in_the_data_segment_is_compared_as_it_is_at_the_call", [] {
     HandingOver h;

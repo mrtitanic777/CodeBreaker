@@ -81,7 +81,7 @@ std::vector<HandedRecord> handed_records(const w16::Trace16& t, const FrameUse& 
             run.next = w.addr + w.size;
             ++run.pieces;
             for (std::uint64_t i = 0; i < w.size; ++i) {
-                if (i < 4) now.insert_or_assign(w.addr + i, Byte{static_cast<std::uint8_t>(w.value >> (8 * i)), static_cast<std::int64_t>(w.addr)});
+                if (i < 8) now.insert_or_assign(w.addr + i, Byte{static_cast<std::uint8_t>(w.value >> (8 * i)), static_cast<std::int64_t>(w.addr)});
                 else now.erase(w.addr + i);   // (what it stored there is not recorded)
             }
             if (run.pieces >= 3)

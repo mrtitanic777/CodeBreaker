@@ -27,6 +27,7 @@ using lanes::Vector16;
 
 using Places = std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>;   // (segment, offset) -> the module's function there
 
+constexpr std::uint32_t kMostWritten = 8;   // the bytes of one write that are recorded: a double's
 constexpr std::uint32_t kImports = 0xFFFF;   // the segment of Places the imports' own addresses are under
 
 // The module's own function a far pointer (offset, selector) names, if it names one -- or the import (NETDI's 36:03D4 hands VCPOPEN the address of
@@ -479,7 +480,7 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
             into = &far;
             at = &far_before;
         }
-        for (std::uint32_t i = 0; i < std::min<std::uint32_t>(w.size, 4); ++i) {
+        for (std::uint32_t i = 0; i < std::min<std::uint32_t>(w.size, kMostWritten); ++i) {
             const std::int64_t k = static_cast<std::int64_t>(w.address - base) + i;
             at->try_emplace(k, static_cast<std::uint8_t>(w.old.value_or(0) >> (8 * i)));
             (*into)[k] = static_cast<std::uint8_t>(w.value >> (8 * i));
@@ -535,11 +536,11 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
     // wide the store is: COMMCTRL's 6:2404 stores a new item's parent, and its C, which wrote one byte of the four, was taken for right over zeros)
     std::map<std::uint64_t, std::uint64_t> written_first;   // (a byte's address: the instruction that first wrote it)
     for (const auto& w : t.observed.mem_writes)
-        for (std::uint64_t i = 0; i < std::min<std::uint64_t>(w.size, 4); ++i) written_first.try_emplace(w.addr + i, w.n);
+        for (std::uint64_t i = 0; i < std::min<std::uint64_t>(w.size, kMostWritten); ++i) written_first.try_emplace(w.addr + i, w.n);
     std::set<std::int64_t> read_first;
     if (!far.empty())
         for (const auto& read : t.observed.mem_reads)
-            for (std::uint64_t i = 0; i < std::min<std::uint64_t>(read.size, 4); ++i)
+            for (std::uint64_t i = 0; i < std::min<std::uint64_t>(read.size, kMostWritten); ++i)
                 if (const auto w = written_first.find(read.addr + i); w != written_first.end() && read.n <= w->second) read_first.insert(static_cast<std::int64_t>(read.addr + i));
     for (const auto& [k, x] : far)
         if (const auto was = far_before.find(k); was != far_before.end() && was->second == x && read_first.contains(k)) out.far_kept.insert(k);
@@ -2224,7 +2225,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                             const std::uint64_t ds = *(*trace)->layout.data_base;
                             for (const emulate::MemoryWrite& w : r.writes) {
                                 if (w.address < ds || w.address >= ds + 0x10000) continue;
-                                for (std::uint32_t i = 0; i < std::min<std::uint32_t>(w.size, 4); ++i)
+                                for (std::uint32_t i = 0; i < std::min<std::uint32_t>(w.size, kMostWritten); ++i)
                                     carry[static_cast<std::int64_t>(w.address - ds) + i] = static_cast<std::uint8_t>(w.value >> (8 * i));
                             }
                         };
