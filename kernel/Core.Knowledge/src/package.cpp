@@ -19,11 +19,12 @@ namespace cb::knowledge {
 // ---- platforms ----------------------------------------------------------------------------------------------------------
 
 std::span<const PlatformInfo> known_platforms() {
-    static constexpr std::array<PlatformInfo, 6> kAll = {{{"win16", "16-bit Windows"},
+    static constexpr std::array<PlatformInfo, 7> kAll = {{{"win16", "16-bit Windows"},
                                                           {"win32", "32-bit Windows"},
                                                           {"windows", "16- and 32-bit Windows"},
                                                           {"vxd", "ring-0 drivers"},
                                                           {"dos", "DOS"},
+                                                          {"pc", "PC hardware and BIOS"},
                                                           {"xbox360", "Xbox 360"}}};
     return kAll;
 }

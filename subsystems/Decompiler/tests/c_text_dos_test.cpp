@@ -378,7 +378,7 @@ CB_TEST("decompile.c_text_dos.structure_fields_are_as_wide_as_the_decompiler_fou
     const Result r = compilable(text, "", layout);
     // (the byte at 0xb is its own field, not inside a word at 0xa)
     CB_CHECK(ctdt_has(r.text, "typedef struct s_sub_00100_v { uint1 pad_0[10]; xunknown1 f_a; uint1 f_b; } s_sub_00100_v;"));
-    CB_CHECK(ctdt_has(compilable(text, "").text, "typedef struct s_sub_00100_v { uint1 pad_0[10]; xunknown2 f_a; } s_sub_00100_v;"));
+    CB_CHECK(ctdt_has(compilable(text, "").text, "typedef struct s_sub_00100_v { uint1 pad_0[10]; union { xunknown2 f_a; struct { uint1 low_a; xunknown1 f_b; }; }; } s_sub_00100_v;"));
 });
 
 CB_TEST("decompile.c_text_dos.a_library_call_passes_each_pointer_as_its_header_declares", [] {
@@ -404,7 +404,7 @@ CB_TEST("decompile.c_text_dos.arguments_a_function_never_reads_are_not_passed_un
         "  a1 = sub_00100(a2,sub_00100());\n  return;\n}\n";
     const Result r = compilable(text, "");
     CB_CHECK(ctdt_has(r.text, "  a1 = sub_00100();\n  a1 = sub_00100();\n"));
-    CB_CHECK(ctdt_has(r.text, "  a1 = sub_00100(a2,sub_00100());\n"));   // (a call among them: kept, the old way)
+    CB_CHECK(ctdt_has(r.text, "  a1 = ((int2 (__cdecl16far *)())sub_00100)(a2,sub_00100());\n"));   // (a call among them: kept, through a cast)
 });
 
 CB_TEST("decompile.c_text_dos.an_argument_pair_read_as_one_pointer_is_named_in_a_function_returning_a_pointer", [] {
@@ -414,6 +414,27 @@ CB_TEST("decompile.c_text_dos.an_argument_pair_read_as_one_pointer_is_named_in_a
     const Result r = compilable(text, "");
     // (a1 and a2 volatile in the definition: written through _a1, read by name -- not kept in a register across the write)
     CB_CHECK(ctdt_has(r.text, "#define _a1 (*(xunknown2 **)&a1)\nxunknown2 * __cdecl16far sub_00100(int2 volatile a1,int2 volatile a2)\n"));
+});
+
+CB_TEST("decompile.c_text_dos.a_first_line_that_is_broken_or_names_no_convention_still_begins_a_function", [] {
+    const std::string text =
+        "/* T.EXE */\n\n"
+        "void __cdecl16near\nsub_00100(int2 a1,int2 a2,\n         int2 a3)\n\n{\n  return;\n}\n\n"
+        "char sub_00200(int2 a1)\n\n{\n  return '\\0';\n}\n";
+    const Result r = compilable(text, "");
+    CB_CHECK_EQ(r.report.functions, std::size_t{2});
+    CB_CHECK(ctdt_has(r.text, "void __cdecl16near sub_00100(int2 a1,int2 a2,int2 a3);"));
+    CB_CHECK(ctdt_has(r.text, "char __cdecl16near sub_00200(int2 a1);"));
+});
+
+CB_TEST("decompile.c_text_dos.what_c_has_no_operation_for_is_said_with_the_bytes", [] {
+    const std::string text =
+        "/* T.EXE */\n\n"
+        "void __cdecl16near sub_00100(void)\n\n{\n  s_sub_00100_p sVar1;\n  xunknown2 *uVar2;\n  uint2 uVar3;\n  \n"
+        "  uVar3 = (uint2)(uVar3 * uVar2);\n  (*(code *)sVar1)();\n  return;\n}\n";
+    const Result r = compilable(text, "");
+    CB_CHECK(ctdt_has(r.text, "  uint4 uVar2;\n"));
+    CB_CHECK(ctdt_has(r.text, "(*(code *)*(xunknown2 *)&sVar1)();"));
 });
 
 }  // namespace

@@ -8,6 +8,7 @@
 #include "core/testing.hpp"
 #include "formats/dell_test_image.hpp"
 #include "formats/detect.hpp"
+#include "formats/dos.hpp"
 
 namespace {
 
@@ -81,21 +82,23 @@ CB_TEST("formats.dell_bios.what_is_none_and_what_is_damaged", [] {
 });
 
 CB_TEST("formats.dell_bios.code_as_a_dos_program", [] {
-    const Bytes code(33, 0x90);
+    Bytes code(33, 0x90);
+    code[3] = code[0x20] = 0xC3;
     const std::uint16_t entries[] = {3, 0x20};
-    const Bytes program = dell_bios::as_dos_program(code, entries);
-    const auto head = detect::dos_header(program);
-    CB_CHECK(head.has_value());
-    CB_CHECK_EQ(head->load_size, program.size() - head->header_size);
-    CB_CHECK_EQ(head->cs, 3u);   // the segment behind the code's three paragraphs
-    CB_CHECK_EQ(head->relocation_entries.size(), 2u);
+    const Bytes program = dell_bios::as_dos_program(code, entries, 0xF000);
+    const dos::Program read = dos::read_program(program, "rom.exe");
+    // read where the code runs: F000:0 is its first byte, and the calls in front of it go there
+    const std::uint32_t at = 0xF0000 - read.base;
+    CB_CHECK(Bytes(read.image.begin() + at, read.image.end()) == code);
+    CB_CHECK_EQ(read.ds.value_or(0), dos::kBiosData);
+    CB_CHECK_EQ(read.relocations.size(), 2u);
     for (std::size_t k = 0; k < 2; ++k) {
-        const auto& r = head->relocation_entries[k];
-        const std::size_t at = head->header_size + r.segment * 16u + r.offset;   // the segment of a far call
-        CB_CHECK_EQ(program[at - 3], 0x9A);
-        CB_CHECK_EQ(program[at - 2] | program[at - 1] << 8, int{entries[k]});
-        CB_CHECK_EQ(program[at] | program[at + 1] << 8, 0);
+        const std::uint32_t r = read.relocations[k] - read.base;
+        CB_CHECK_EQ(read.image[r - 3], 0x9A);
+        CB_CHECK_EQ(read.image[r - 2] | read.image[r - 1] << 8, int{entries[k]});
+        CB_CHECK_EQ(read.image[r] | read.image[r + 1] << 8, 0xF000);
     }
+    CB_CHECK(!dos::fixed_segment(ByteView(program).first(0x1E)));
 });
 
 CB_TEST("formats.dell_bios.an_update_as_files", [] {

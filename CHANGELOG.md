@@ -10,6 +10,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **The C of more 32-bit programs compiles** (2026-12-31). Locals that share bytes are written at their own places in the function's frame, and so is a place of the frame that no local
   begins at; before, such a function named something that was declared nowhere (SKDLL, FASTFAT, CDFS and PROGMAN of Windows NT 4). A `switch` whose number the code never checks no longer
   loses its function (HAL's `HalBeginSystemInterrupt`). The Pentium's `rdtsc`, `rdmsr` and `wrmsr` are written so that compilers older than the Pentium take them.
+- **A PC's BIOS comes out as source a person can read** (2026-12-31). The assembly of a BIOS is read at the address the chip has in the computer, and 695 routines are known by their
+  code: each gets a name and a line on what it does (`cmos_read`, `floppy_recalibrate`, `hdd_dma_allowed`). Ports, CMOS bytes, the BIOS's variables and the handlers of the interrupts
+  have their names too, and a message shown on the screen stands beside the line that shows it. The Dimension 3000's main BIOS and its three option ROMs build back to the same bytes.
+  The C beside it compiles with Open Watcom (the larger parts with `-zm`, their C being more than 64 KB of code); it is for reading, the assembly is what builds the BIOS. The names were made
+  on that one BIOS: another Phoenix BIOS gets those whose routines are the same in it.
+- **Assembly of large 16-bit programs keeps its instructions** (2026-12-31). A program with more than 2,048 different instructions had them written as bytes, and so had the programs
+  converted after it, since the trials are remembered. `les` and `lds` are written as instructions now, and so is a loop that counts with ECX.
 - **Dell BIOS updates of the 2000s** (2026-12-31). CodeBreaker looks behind the Windows program in a file like `D3000A03.EXE` and finds the BIOS. `inspect` says which computer and version
   it is for; `extract` writes the chip's image, every block unpacked and the pictures shown at startup as PNG; `convert` turns the main BIOS, the option ROMs and the updater into source.
   Tried on one file so far, the Dimension 3000's A03.

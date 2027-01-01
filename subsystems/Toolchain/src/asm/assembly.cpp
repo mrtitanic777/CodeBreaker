@@ -174,12 +174,19 @@ std::set<int> error_lines(std::string_view messages) {
 
 }  // namespace
 
+// In the file of what is known: its refusals are each instruction's own.
+static constexpr const char* kProbesMark = " refusals are sure";
+
 std::map<std::string, bool> Prober::known() const {
     std::map<std::string, bool> out;
     try {
         const Json doc = json::load(known_file_);
         if (!doc.is_object()) return out;
-        for (auto it = doc.begin(); it != doc.end(); ++it) out[it.key()] = it.value().is_boolean() ? it.value().get<bool>() : !it.value().is_null();
+        // (a file without the mark is of a time when a program of more than 2048 different instructions had all of them written down as refused:
+        // what it says cannot be assembled is asked again)
+        const bool sure = doc.contains(kProbesMark);
+        for (auto it = doc.begin(); it != doc.end(); ++it)
+            if (it.key() != kProbesMark && (sure || !it.value().is_boolean() || it.value().get<bool>())) out[it.key()] = it.value().is_boolean() ? it.value().get<bool>() : !it.value().is_null();
     } catch (const IoError&) {
         out.clear();   // no file yet
     } catch (const ParseError&) {
@@ -193,60 +200,61 @@ std::set<Candidate> Prober::probe(std::span<const Candidate> candidates, const s
     const std::lock_guard<std::mutex> one_at_a_time(mutex_);   // the probes share the file of what is known
     std::map<std::string, bool> known = this->known();
     const std::set<Candidate> wanted(candidates.begin(), candidates.end());
-    std::vector<Candidate> todo;
+    std::vector<Candidate> asked;
     for (const Candidate& c : wanted) {
-        if (!known.contains(probe_key(c, mode))) todo.push_back(c);
+        if (!known.contains(probe_key(c, mode))) asked.push_back(c);
     }
     std::set<Candidate> refused;
     const std::string use = mode == Mode::Flat32 ? "use32" : "use16";
-    for (int attempt = 0; attempt < 16 && !todo.empty(); ++attempt) {
-        std::vector<std::string> lines = mode == Mode::Flat32 ? std::vector<std::string>{".386p", ".model flat"} : std::vector<std::string>{".386p"};
-        lines.push_back("PD segment para public " + use + " 'PXCODE'");
-        for (const std::string& n : labels) lines.push_back(n + " label " + (near.contains(n) ? "near" : "byte"));
-        lines.push_back("PD ends");
-        lines.push_back("PC segment para public " + use + " 'PCODE'");
-        if (mode == Mode::Real16) lines.push_back("        assume cs:PC, ds:nothing, es:nothing, ss:nothing");
-        std::map<int, const Candidate*> line_of;   // the line of the source each candidate's instruction is on
-        for (std::size_t n = 0; n < todo.size(); ++n) {
-            lines.push_back("        org  " + std::to_string(32 * n));
-            line_of[static_cast<int>(lines.size()) + 1] = &todo[n];
-            lines.push_back("        " + (refused.contains(todo[n]) ? std::string("nop") : todo[n].text));
-        }
-        lines.push_back("PC ends");
-        lines.push_back("end");
-
-        const stdfs::path src = outdir / "probe.asm";
-        std::string body;
-        for (const std::string& line : lines) body += line + "\r\n";
-        fs::write_file(src, text::to_latin1(body));
-        const Made made = assemble(tools_, src, outdir);
-        if (made.file) {
-            const std::map<std::uint32_t, Bytes> got = last_segment_data(fs::read_file(*made.file));
+    constexpr std::size_t kAtOnce = 2000;   // (32 bytes each: a 16-bit segment holds 2048)
+    for (std::size_t from = 0; from < asked.size(); from += kAtOnce) {
+        std::vector<Candidate> todo(asked.begin() + static_cast<std::ptrdiff_t>(from), asked.begin() + static_cast<std::ptrdiff_t>(std::min(asked.size(), from + kAtOnce)));
+        for (int attempt = 0; attempt < 16 && !todo.empty(); ++attempt) {
+            std::vector<std::string> lines = mode == Mode::Flat32 ? std::vector<std::string>{".386p", ".model flat"} : std::vector<std::string>{".386p"};
+            lines.push_back("PD segment para public " + use + " 'PXCODE'");
+            for (const std::string& n : labels) lines.push_back(n + " label " + (near.contains(n) ? "near" : "byte"));
+            lines.push_back("PD ends");
+            lines.push_back("PC segment para public " + use + " 'PCODE'");
+            if (mode == Mode::Real16) lines.push_back("        assume cs:PC, ds:nothing, es:nothing, ss:nothing");
+            std::map<int, const Candidate*> line_of;   // the line of the source each candidate's instruction is on
             for (std::size_t n = 0; n < todo.size(); ++n) {
-                const Candidate& c = todo[n];
-                const auto at = got.find(static_cast<std::uint32_t>(32 * n));
-                const ByteView out = at == got.end() ? ByteView() : ByteView(at->second);
-                Bytes outside;   // the bytes the instruction has outside its patched fields
-                for (std::size_t i = 0; i < out.size() && i < c.mask.size(); ++i) {
-                    if (c.mask[i] == 0) outside.push_back(out[i]);
-                }
-                known[probe_key(c, mode)] = !refused.contains(c) && out.size() == c.mask.size() && outside == c.original;
+                lines.push_back("        org  " + std::to_string(32 * n));
+                line_of[static_cast<int>(lines.size()) + 1] = &todo[n];
+                lines.push_back("        " + (refused.contains(todo[n]) ? std::string("nop") : todo[n].text));
             }
-            todo.clear();
-            break;
+            lines.push_back("PC ends");
+            lines.push_back("end");
+
+            const stdfs::path src = outdir / "probe.asm";
+            std::string body;
+            for (const std::string& line : lines) body += line + "\r\n";
+            fs::write_file(src, text::to_latin1(body));
+            const Made made = assemble(tools_, src, outdir);
+            if (made.file) {
+                const std::map<std::uint32_t, Bytes> got = last_segment_data(fs::read_file(*made.file));
+                for (std::size_t n = 0; n < todo.size(); ++n) {
+                    const Candidate& c = todo[n];
+                    const auto at = got.find(static_cast<std::uint32_t>(32 * n));
+                    const ByteView out = at == got.end() ? ByteView() : ByteView(at->second);
+                    Bytes outside;   // the bytes the instruction has outside its patched fields
+                    for (std::size_t i = 0; i < out.size() && i < c.mask.size(); ++i) {
+                        if (c.mask[i] == 0) outside.push_back(out[i]);
+                    }
+                    known[probe_key(c, mode)] = !refused.contains(c) && out.size() == c.mask.size() && outside == c.original;
+                }
+                todo.clear();
+                break;
+            }
+            std::set<Candidate> failed;
+            for (const int line : error_lines(made.log)) {
+                if (const auto it = line_of.find(line); it != line_of.end()) failed.insert(*it->second);
+            }
+            if (failed.empty()) break;   // the probe file itself is refused: nothing is known good, and nothing is written down
+            refused.insert(failed.begin(), failed.end());
         }
-        std::set<Candidate> failed;
-        for (const int line : error_lines(made.log)) {
-            if (const auto it = line_of.find(line); it != line_of.end()) failed.insert(*it->second);
-        }
-        if (failed.empty()) {   // the probe file itself is refused: nothing is known good
-            for (const Candidate& c : todo) known[probe_key(c, mode)] = false;
-            todo.clear();
-            break;
-        }
-        refused.insert(failed.begin(), failed.end());
     }
     Json doc = Json::object();
+    doc[kProbesMark] = true;
     for (const auto& [key, value] : known) doc[key] = value;   // sorted, so the file is the same whenever it is written
     fs::make_dirs(known_file_.parent_path());
     json::save(known_file_, doc, json::Style::PythonCompatible);

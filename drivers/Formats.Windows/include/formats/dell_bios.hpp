@@ -64,9 +64,10 @@ std::optional<png::Image> picture(ByteView block);
 // Whether a block is an option ROM: 55h AAh, its size in 512-byte units, and bytes that add up to 0.
 bool is_option_rom(ByteView block);
 
-// Real-mode code that is no file of its own, as a DOS program whose first segment it is (at most 64 KB): a second segment calls each of
-// `entries` and ends, so what reads DOS programs finds the functions. It is for reading, not for running.
-Bytes as_dos_program(ByteView code, std::span<const std::uint16_t> entries);
+// Real-mode code that is no file of its own (at most 64 KB, run at `segment`:0), as a DOS program whose second segment it is: the first calls
+// each of `entries` and ends, so what reads DOS programs finds the functions, and the header says where the code runs (dos::kFixedMark), so
+// it is read at its own addresses. It is for reading, not for running.
+Bytes as_dos_program(ByteView code, std::span<const std::uint16_t> entries, std::uint16_t segment);
 
 // An updater as files: updater.exe (the program without the BIOS), bios.rom (the chip), main-bios.exe (segment F000h) and option-rom-XX.exe
 // (both made by as_dos_program), pictures/XX.png, and every block unpacked as blocks/NN-XX.bin (its place in the chain, its id).

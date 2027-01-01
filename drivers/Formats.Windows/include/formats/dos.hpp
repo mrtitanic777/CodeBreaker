@@ -23,6 +23,10 @@ inline constexpr std::uint32_t kLoadSegment = 0x1000;    // the segment a progra
 inline constexpr std::uint32_t kKernelSegment = 0x0070;  // where the boot sector and the loader put IO.SYS
 inline constexpr std::uint32_t kLoaderSegment = 0x9000;  // where the loader moves itself
 inline constexpr std::uint32_t kSysinitSegment = 0x4000; // a free segment for SYSINIT
+// Code that runs at one address only (a computer's ROM), kept as an MZ file: this mark behind the header's fixed part, then the segment its
+// load module lies at (formats/dell_bios.hpp writes them). Such a program is read at that segment.
+inline constexpr std::string_view kFixedMark = "ROM@";
+inline constexpr std::uint32_t kBiosData = 0x0040;       // the segment of the BIOS's own variables
 inline constexpr std::uint32_t kStubProgram = 0x400;     // a DOS stub this big is a program of its own
 
 enum class Kind {
@@ -72,6 +76,7 @@ struct Program {
     Kind kind = Kind::Mz;
     std::optional<Packer> packer;
     std::optional<Unpacked> unpacked;
+    std::uint32_t load_segment = kLoadSegment;   // what its relocated words have had added
     std::uint32_t base = kLoadSegment * 16;  // linear address of image[0]
     Bytes image;
     std::vector<Span> spans;
@@ -103,6 +108,8 @@ using PkliteUnpacker = std::optional<Unpack> (*)(ByteView module);
 void set_pklite_unpacker(PkliteUnpacker unpacker);
 
 std::optional<MzHeader> mz_header(ByteView data, bool stub = false);
+// The segment an MZ file with kFixedMark is read at; nullopt for every other.
+std::optional<std::uint16_t> fixed_segment(ByteView data);
 std::vector<Device> devices(ByteView image, std::uint64_t at = 0,
                             const std::vector<std::uint32_t>& segments = {0, 0xFFFF}, std::size_t limit = 64);
 // Where IO.SYS's BIOS+DOS body starts in the file, and its first device header; nullopt if it is not a kernel.

@@ -263,6 +263,13 @@ private:
             ins.flow = op == 0x9A ? Flow::Call : Flow::Jump;
             ins.far = true;
             ins.targets = {seg * 16 + off};
+            const bool fixed = program_.load_segment != formats::dos::kLoadSegment;   // a ROM: its segments are numbers
+            if (fixed && inside(seg * 16 + off)) return ins;
+            if (fixed && op == 0xEA && seg % 8 == 0 && seg < 0x200 && inside(cs + off)) {   // into protected mode: the same code by a selector
+                ins.far = false;
+                ins.targets = {cs + off};
+                return ins;
+            }
             if (!relocs_.empty() && !relocs_.contains(static_cast<std::uint32_t>(va + static_cast<Lin>(k) + 3))) {
                 ins.targets.clear();   // an absolute segment: not this program
             }
@@ -460,6 +467,8 @@ private:
                         vectors_.try_emplace(*ds * 16 + *off, static_cast<std::uint8_t>(*regs.at(Reg::Al)));
                     }
                     ends = ends_program(*ins, regs.at(Reg::Ah));
+                    // a ROM that starts a system (int 19h) or finds none (int 18h) does not go on behind it
+                    ends = ends || (program_.load_segment != formats::dos::kLoadSegment && (*ins->number == 0x18 || *ins->number == 0x19));
                 }
                 if (const std::optional<Vector> vector = constants(a, *ins, regs)) vectors_.try_emplace(vector->handler, vector->number);
                 if (ins->ret) returns.push_back(*ins->ret);

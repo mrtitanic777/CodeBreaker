@@ -41,7 +41,7 @@ std::string registers_text(const std::array<std::uint32_t, 4>& r, const std::arr
 
 }  // namespace
 
-LoadModule read_load_module(const stdfs::path& built, bool is_mz) {
+LoadModule read_load_module(const stdfs::path& built, bool is_mz, std::uint32_t load_segment) {
     const Bytes data = fs::read_file(built);
     LoadModule m;
     if (!is_mz) {
@@ -59,10 +59,10 @@ LoadModule read_load_module(const stdfs::path& built, bool is_mz) {
         const std::size_t at = seg * 16 + off;
         if (at + 2 <= m.image.size()) {
             m.relocations.insert(static_cast<std::uint32_t>(at));
-            put_u16(m.image, at, (endian::le16(m.image, at) + dos::kLoadSegment) & 0xFFFF);
+            put_u16(m.image, at, (endian::le16(m.image, at) + load_segment) & 0xFFFF);
         }
     }
-    m.registers = std::array<std::uint32_t, 4>{(dos::kLoadSegment + h->cs) & 0xFFFF, h->ip, (dos::kLoadSegment + h->ss) & 0xFFFF, h->sp};
+    m.registers = std::array<std::uint32_t, 4>{(load_segment + h->cs) & 0xFFFF, h->ip, (load_segment + h->ss) & 0xFFFF, h->sp};
     return m;
 }
 
@@ -91,7 +91,7 @@ DosProgramResult write_dos_program(const dos::Program& p, const std::string& ste
     for (const auto& [at, c] : candidates)
         if (ok.contains(c)) good.insert(at);
     for (const auto& [at, i] : w.instructions())
-        if (i.target) good.insert(at);   // a jump to a label is the assembler's own business
+        if (i.target && w.mnemonic(at)) good.insert(at);   // a jump to a label is the assembler's own business
     const ByteView whole = w.image();
     const ByteView original = w.flat() ? whole.subspan(std::min<std::size_t>(w.origin(), whole.size())) : whole;
 
@@ -146,7 +146,7 @@ DosProgramResult write_dos_program(const dos::Program& p, const std::string& ste
         }
         result.image = linked.file;
         result.linked = true;
-        LoadModule built = read_load_module(*linked.file, !w.flat());
+        LoadModule built = read_load_module(*linked.file, !w.flat(), p.load_segment);
         const std::size_t n = std::min(built.image.size(), original.size());
         std::optional<std::size_t> first;
         for (std::size_t a = 0; a < n; ++a)
@@ -167,15 +167,15 @@ DosProgramResult write_dos_program(const dos::Program& p, const std::string& ste
                     // written as the original has them.
                     Bytes file = fs::read_file(*linked.file);
                     if (file.size() >= 0x18) {
-                        put_u16(file, 0x0E, (p.ss - dos::kLoadSegment) & 0xFFFF);
+                        put_u16(file, 0x0E, (p.ss - p.load_segment) & 0xFFFF);
                         put_u16(file, 0x10, p.sp);
                         put_u16(file, 0x14, p.ip);
-                        put_u16(file, 0x16, (p.cs - dos::kLoadSegment) & 0xFFFF);
+                        put_u16(file, 0x16, (p.cs - p.load_segment) & 0xFFFF);
                         fs::write_file(*linked.file, file);
                     }
-                    built = read_load_module(*linked.file, true);
+                    built = read_load_module(*linked.file, true, p.load_segment);
                     result.remarks.emplace_back("entry and stack set in the file's header after linking");
-                    result.header_words = std::array<std::uint32_t, 4>{(p.ss - dos::kLoadSegment) & 0xFFFF, p.sp, p.ip, (p.cs - dos::kLoadSegment) & 0xFFFF};
+                    result.header_words = std::array<std::uint32_t, 4>{(p.ss - p.load_segment) & 0xFFFF, p.sp, p.ip, (p.cs - p.load_segment) & 0xFFFF};
                 }
                 if (built.registers && *built.registers != want) notes.push_back(registers_text(*built.registers, want));
             }

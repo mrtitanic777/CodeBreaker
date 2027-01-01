@@ -43,7 +43,7 @@ struct LoadModule {
 // A built file: an MZ program is read plainly, as stored (the built file IS the program as it runs; read the way an original is, a
 // program that moves or unpacks itself at start would be undone twice); anything else is its own bytes. FormatError for a header that
 // is not one.
-LoadModule read_load_module(const std::filesystem::path& built, bool is_mz);
+LoadModule read_load_module(const std::filesystem::path& built, bool is_mz, std::uint32_t load_segment = formats::dos::kLoadSegment);
 
 struct DosProgramOptions {
     build::assembly::Tools tools;

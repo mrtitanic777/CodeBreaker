@@ -1,5 +1,6 @@
 #include "toolchain/asm/assembly.hpp"
 
+#include <format>
 #include <fstream>
 
 #include "core/error.hpp"
@@ -372,12 +373,28 @@ CB_TEST("build.assembly.probe_compares_only_the_bytes_outside_patched_fields", [
     CB_CHECK(!prober.known().at("real16|mov ebx, label|bb|0001010101"));
 });
 
+CB_TEST("build.assembly.a_large_program_is_probed_in_pieces_a_segment_can_hold", [] {
+    FakeTools fake;
+    fake.canned({bytes_of({0x90})});
+    std::vector<Candidate> many;
+    for (int n = 0; n < 2100; ++n) many.push_back({std::format("mov ax, {:04}", n), bytes_of({0x90}), bytes_of({0})});
+    Prober prober(fake.tools, fake.dir.path() / "known.json");
+    (void)prober.probe(many, {}, {}, fake.dir.path(), Mode::Real16);
+    const std::string last = fs::read_text(fake.dir.path() / "probe.asm");   // 2000, then these
+    CB_CHECK(has(last, "        org  0\r\n        mov ax, 2000\r\n"));
+    CB_CHECK(has(last, "        org  3168\r\n        mov ax, 2099\r\nPC ends"));
+    CB_CHECK_EQ(prober.known().size(), 2100u);
+    // refusals written down before that was so are asked again; what assembled, did
+    fs::write_text(fake.dir.path() / "old.json", "{\"real16|nop|90|00\": true, \"real16|cli|fa|00\": false}");
+    CB_CHECK_EQ(Prober(fake.tools, fake.dir.path() / "old.json").known().size(), 1u);
+});
+
 CB_TEST("build.assembly.probe_without_an_assembler_trusts_nothing", [] {
     fs::ScopedTempDir dir{"cbassembly"};
     Prober prober(Tools{}, dir.path() / "known.json");
     const Candidate c{"nop", bytes_of({0x90}), bytes_of({0})};
     CB_CHECK(prober.probe(std::vector<Candidate>{c}, {}, {}, dir.path()).empty());
-    CB_CHECK(!prober.known().at("flat32|nop|90|00"));   // remembered as not assembling, so it is not tried again
+    CB_CHECK(!prober.known().contains("flat32|nop|90|00"));   // nothing was tried, so nothing is written down
     // a damaged file of known answers is the same as none
     fs::write_text(dir.path() / "damaged.json", "{ not json");
     CB_CHECK(Prober(Tools{}, dir.path() / "damaged.json").known().empty());

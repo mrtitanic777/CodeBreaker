@@ -2,6 +2,7 @@
 // from the corpus and the knowledge base (see lane_kit.hpp).
 #include <algorithm>
 #include <format>
+#include <fstream>
 #include <mutex>
 
 #include "store/knowledge_proposals.hpp"
@@ -31,6 +32,7 @@
 #include "engine/analysis/function_evidence.hpp"
 #include "analyze/strings.hpp"
 #include "naming/proposals.hpp"
+#include "source/dos_image.hpp"
 #include "source/plain_names.hpp"
 #include "source/readable.hpp"
 #include "toolchain/watcom.hpp"
@@ -411,8 +413,20 @@ std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> KitE
 
 // The names accepted for a program's functions (names MODULE --suggest ... --accept): proposals the knowledge base keeps under the
 // program's hash, by the namer's key (a real-mode program's: its function's linear address in hex).
+// A PC's ROM has those its own code is recognised by besides (source/rom_notes.hpp), as in its assembly.
 std::map<decompile::decompiler::Va, std::string> KitEnvironment::program_names(const stdfs::path& module) {
     std::map<decompile::decompiler::Va, std::string> out;
+    Bytes head(0x200);
+    std::ifstream file(module, std::ios::binary);
+    file.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+    head.resize(static_cast<std::size_t>(std::max<std::streamsize>(file.gcount(), 0)));
+    if (formats::dos::fixed_segment(head)) {
+        const formats::dos::Program program = formats::dos::read_program(fs::read_file(module), fs::to_text(module.filename()));
+        platforms::DecoderSet decoders;
+        for (const auto& [address, name] : source::dos_image::DosImage(program, fs::to_text(module.filename()), symbols::dos_interrupts::ServiceTable::standard(),
+                                                                      decoders.get(platforms::Arch::X86, 16, true)).rom_routines())
+            out[address] = name;
+    }
     const std::optional<std::string> sha = impl_->corpus.sha(module);
     if (!sha) return out;
     store::KnowledgeProposals proposals(impl_->kb.store());

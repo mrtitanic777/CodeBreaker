@@ -788,7 +788,7 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4797,
+      "lines": 4798,
       "publicHeaderLines": 991,
       "largestFile": "src/store.cpp",
       "largestFileLines": 696
@@ -1083,8 +1083,8 @@
       ],
       "linked": true,
       "files": 67,
-      "lines": 17315,
-      "publicHeaderLines": 2443,
+      "lines": 17357,
+      "publicHeaderLines": 2451,
       "largestFile": "src/pe_functions.cpp",
       "largestFileLines": 979
     },
@@ -1160,7 +1160,7 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 15049,
+      "lines": 15058,
       "publicHeaderLines": 2383,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1166
@@ -1273,7 +1273,7 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 48166,
+      "lines": 48352,
       "publicHeaderLines": 4155,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 5312
@@ -1518,7 +1518,7 @@
       "exports": [],
       "linked": true,
       "files": 202,
-      "lines": 31829,
+      "lines": 31843,
       "publicHeaderLines": 3462,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1885,9 +1885,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 281,
-      "lines": 60147,
-      "publicHeaderLines": 8216,
+      "files": 284,
+      "lines": 61106,
+      "publicHeaderLines": 8349,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -1923,7 +1923,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17377,
+      "lines": 17410,
       "publicHeaderLines": 2869,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -1992,7 +1992,7 @@
       "exports": [],
       "linked": true,
       "files": 51,
-      "lines": 9654,
+      "lines": 9679,
       "publicHeaderLines": 1832,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1058
@@ -2472,7 +2472,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1677054,
+    "lines": 1678323,
     "exports": 116
   }
 }

@@ -334,16 +334,27 @@ Loaded load_module(ByteView data, const MzHeader& h, Program& p, std::uint32_t s
 
 void set_pklite_unpacker(PkliteUnpacker unpacker) { g_pklite_unpacker = unpacker; }
 
+std::optional<std::uint16_t> fixed_segment(ByteView data) {
+    constexpr std::size_t kFixedHead = 0x1C;
+    const std::optional<MzHeader> h = mz_header(data);
+    if (!h || h->relocation_offset < kFixedHead + kFixedMark.size() + 2 || !starts_with(data, kFixedHead, kFixedMark)) return std::nullopt;
+    return try_get<std::uint16_t>(data, kFixedHead + kFixedMark.size());
+}
+
 static void read_mz(ByteView data, const MzHeader& h, Program& p, Kind what, bool run_movers) {
-    Loaded L = load_module(data, h, p, kLoadSegment, run_movers);
+    const std::optional<std::uint16_t> fixed = fixed_segment(data);
+    const std::uint32_t load = fixed ? *fixed : kLoadSegment;
+    p.load_segment = load;
+    p.base = load * 16;
+    Loaded L = load_module(data, h, p, load, run_movers);
     p.image = std::move(L.image);
     p.ip = L.ip;
     p.sp = L.sp;
-    p.cs = (kLoadSegment + L.cs) & 0xFFFF;
-    p.ss = (kLoadSegment + L.ss) & 0xFFFF;
+    p.cs = (load + L.cs) & 0xFFFF;
+    p.ss = (load + L.ss) & 0xFFFF;
     p.relocations.clear();
-    for (std::uint32_t r : L.relocs) p.relocations.push_back(kLoadSegment * 16 + r);
-    p.spans = {{kLoadSegment * 16, static_cast<std::uint32_t>(p.image.size()), "program"}};
+    for (std::uint32_t r : L.relocs) p.relocations.push_back(load * 16 + r);
+    p.spans = {{load * 16, static_cast<std::uint32_t>(p.image.size()), "program"}};
     const ByteView overlay = h.size < data.size() ? data.subspan(h.size) : ByteView();
     p.overlay.assign(overlay.begin(), overlay.end());
     const std::uint32_t entry = (p.cs * 16 + p.ip) & 0xFFFFF;
@@ -354,7 +365,8 @@ static void read_mz(ByteView data, const MzHeader& h, Program& p, Kind what, boo
     p.devices = p.packer ? std::vector<Device>{} : devices(head_of(p.image, 0x10000));
     p.ds = std::nullopt;
     if (!p.entries.empty()) p.ds = data_segment(p.image, p.base, p.ip, p.kind, p.relocations, entry);
-    if (!p.ds) p.ds = p.relocations.empty() || p.cs < kLoadSegment ? p.cs : kLoadSegment;  // one segment for all, or the first
+    if (!p.ds) p.ds = p.relocations.empty() || p.cs < load ? p.cs : load;  // one segment for all, or the first
+    if (fixed) p.ds = kBiosData;   // (a ROM is called, by programs with any DS; what it works on is the BIOS's data)
 }
 
 static void read_kernel(ByteView data, Program& p, std::string_view name) {

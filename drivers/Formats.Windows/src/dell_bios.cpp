@@ -4,11 +4,13 @@
 #include <array>
 #include <format>
 #include <numeric>
+#include <set>
 #include <utility>
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/deflate.hpp"
+#include "formats/dos.hpp"
 #include "formats/read.hpp"
 
 namespace cb::formats::dell_bios {
@@ -85,11 +87,23 @@ Bytes main_segment(std::span<const Block> blocks) {
 constexpr std::uint16_t kFixedEntries[] = {0xE05B, 0xE2C3, 0xE3FE, 0xE6F2, 0xE739, 0xE82E, 0xE987, 0xEC59, 0xEF57, 0xEFD2, 0xF841, 0xF84D, 0xF859, 0xFE6E, 0xFEA5, 0xF065};
 constexpr std::uint8_t kIret = 0xCF;
 
-std::vector<std::uint16_t> entries_of_main(ByteView segment) {
-    std::vector<std::uint16_t> out;
-    for (const std::uint16_t at : kFixedEntries)
-        if (const std::uint8_t first = segment[at]; first != 0x00 && first != 0xFF && first != kIret) out.push_back(at);
-    return out;
+constexpr std::uint16_t kVectors = 0xFEF3, kVectorCount = 21;   // where the handlers of interrupts 8 to 1Fh are listed, as on the IBM PC; 1Dh to 1Fh are tables, no code
+constexpr std::uint16_t kMainSegment = 0xF000, kOptionSegment = 0xC000;
+
+// Where code of segment F000h starts: the fixed places, the handlers in the list of them, and every place some block calls or jumps to in
+// that segment (`call far F000:x`, `jmp far F000:x`).
+std::vector<std::uint16_t> entries_of_main(ByteView segment, std::span<const Block> blocks) {
+    std::set<std::uint16_t> out;
+    const auto add = [&](std::uint16_t at) {
+        if (const std::uint8_t first = segment[at]; first != 0x00 && first != 0xFF && first != kIret) out.insert(at);
+    };
+    for (const std::uint16_t at : kFixedEntries) add(at);
+    for (std::uint32_t k = 0; k < kVectorCount; ++k)
+        if (const auto at = static_cast<std::uint16_t>(u16(segment, kVectors + 2 * k)); at >= 0x1000) add(at);
+    for (const Block& b : blocks)
+        for (std::size_t k = 0; k + 5 <= b.data.size(); ++k)
+            if ((b.data[k] == 0x9A || b.data[k] == 0xEA) && u16(b.data, k + 3) == kMainSegment) add(static_cast<std::uint16_t>(u16(b.data, k + 1)));
+    return {out.begin(), out.end()};
 }
 
 }  // namespace
@@ -228,31 +242,36 @@ bool is_option_rom(ByteView b) {
     return (std::accumulate(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(size), 0u) & 0xFF) == 0;
 }
 
-Bytes as_dos_program(ByteView code, std::span<const std::uint16_t> entries) {
+Bytes as_dos_program(ByteView code, std::span<const std::uint16_t> entries, std::uint16_t segment) {
     if (code.empty() || code.size() > 0x10000) throw InternalError(std::format("dell_bios: {} bytes are not one segment", code.size()));
-    const std::uint32_t caller = static_cast<std::uint32_t>((code.size() + 15) / 16);   // the second segment
+    // the calls come first and the code behind them, so that the segments of both are in reach of the address the code runs at
+    constexpr std::uint32_t kCall = 5, kStack = 0x80;
     Bytes calls, relocations;
+    const std::uint32_t own = (static_cast<std::uint32_t>(entries.size()) * kCall + 5 + kStack + 15) / 16;   // paragraphs in front of the code
+    if (own > segment) throw InternalError(std::format("dell_bios: no room below segment {:04X}h", segment));
     for (const std::uint16_t e : entries) {
         put16(relocations, static_cast<std::uint32_t>(calls.size() + 3));
-        put16(relocations, caller);
-        calls.push_back(0x9A);   // call far 0:e
+        put16(relocations, 0);
+        calls.push_back(0x9A);   // call far own:e
         put16(calls, e);
-        put16(calls, 0);
+        put16(calls, own);
     }
     append(calls, as_bytes("\xB8\x01\x4C\xCD\x21"));   // mov ax,4C01h / int 21h
-    constexpr std::uint32_t kFixedHead = 0x1C, kStack = 0x400;
-    const std::uint32_t head = (kFixedHead + static_cast<std::uint32_t>(relocations.size()) + 15) / 16;
-    const std::uint32_t total = head * 16 + caller * 16 + static_cast<std::uint32_t>(calls.size());
+    calls.resize(own * 16);
+    constexpr std::uint32_t kTable = 0x24;   // behind the header's fixed part, the mark and the segment
+    const std::uint32_t head = (kTable + static_cast<std::uint32_t>(relocations.size()) + 15) / 16;
+    const std::uint32_t total = (head + own) * 16 + static_cast<std::uint32_t>(code.size());
     Bytes out = to_bytes("MZ");
-    const std::uint32_t stack = caller + static_cast<std::uint32_t>((calls.size() + 15) / 16);
-    for (const std::uint32_t field : {total % 512, (total + 511) / 512, static_cast<std::uint32_t>(entries.size()), head, kStack / 16 + 1, 0xFFFFu, stack, kStack,
-                                      0u /* checksum */, 0u /* ip */, caller, kFixedHead, 0u /* overlay */})
+    for (const std::uint32_t field : {total % 512, (total + 511) / 512, static_cast<std::uint32_t>(entries.size()), head, 0u /* memory behind it */, 0xFFFFu,
+                                      0u /* ss */, own * 16 /* sp */, 0u /* checksum */, 0u /* ip */, 0u /* cs */, kTable, 0u /* overlay */})
         put16(out, field);
+    append(out, as_bytes(dos::kFixedMark));
+    put16(out, segment - own);
+    out.resize(kTable);
     append(out, relocations);
     out.resize(head * 16);
-    append(out, code);
-    out.resize((head + caller) * 16);
     append(out, calls);
+    append(out, code);
     return out;
 }
 
@@ -282,7 +301,7 @@ std::optional<DellBiosVolume> DellBiosVolume::try_open(const std::filesystem::pa
     v.add("updater.exe", Bytes(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(bios->payload)), 0);
     v.add("bios.rom", bios->rom, bios->payload);
     if (const Bytes main = main_segment(bios->blocks); !main.empty())
-        if (const std::vector<std::uint16_t> entries = entries_of_main(main); !entries.empty()) v.add("main-bios.exe", as_dos_program(main, entries), bios->payload);
+        if (const std::vector<std::uint16_t> entries = entries_of_main(main, bios->blocks); !entries.empty()) v.add("main-bios.exe", as_dos_program(main, entries, kMainSegment), bios->payload);
     const auto folder = [&](const char* name) {
         media::Entry e;
         e.path = e.short_name = name;
@@ -298,7 +317,7 @@ std::optional<DellBiosVolume> DellBiosVolume::try_open(const std::filesystem::pa
         const std::string name = seen[b.id]++ == 0 ? std::format("{:02x}", b.id) : std::format("{:02x}-{:02}", b.id, k);
         if (is_option_rom(b.data) && b.data.size() <= 0x10000) {
             constexpr std::uint16_t kStart[] = {3};   // where the BIOS calls every option ROM
-            v.add("option-rom-" + name + ".exe", as_dos_program(b.data, kStart), b.offset);
+            v.add("option-rom-" + name + ".exe", as_dos_program(b.data, kStart, kOptionSegment), b.offset);
         } else if (picture(b.data)) {
             pictures.emplace_back("pictures/" + name + ".png", &b);
         }

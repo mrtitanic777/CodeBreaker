@@ -33,6 +33,7 @@
 #include "toolchain/asm/assembly.hpp"
 #include "symbols/dos_interrupts.hpp"
 #include "l2/l2.hpp"
+#include "source/rom_notes.hpp"
 
 namespace cb::source::dos_image {
 
@@ -85,6 +86,8 @@ public:
 
     // The segment an offset is in.
     std::uint32_t segment_of(std::uint32_t at) const;
+    // A ROM's routines that are known by name (rom_notes.hpp), by linear address; empty for every other program.
+    std::map<std::uint32_t, std::string> rom_routines() const;
     // The program's name for a place, else L_<position>.
     std::string label(std::uint32_t at) const;
     // A relocated word's value (relative to where the program is loaded) as an expression: `seg S0605 + 4`.
@@ -110,7 +113,10 @@ public:
 private:
     void decode_instructions(const platforms::Decoder& decoder);
     void divide();
+    void name_rom();                                      // a ROM's code: what it works on, by name
+    std::uint32_t rom_offset(std::uint32_t at) const { return at - rom_start_; }
     std::string segment_at(std::uint32_t at) const;      // the word at `at` as a segment expression
+    std::optional<std::uint32_t> rom_call(std::uint32_t at) const;
     std::vector<std::string> raw_lines(std::uint32_t at) const;
 
     const formats::dos::Program& program_;
@@ -128,6 +134,10 @@ private:
     std::set<std::uint32_t> labels_;
     std::map<std::uint32_t, Instruction> ins_;
     std::map<std::uint32_t, std::string> calls_;         // an `int`'s offset -> the service it asks for
+    bool rom_ = false;                                    // it runs at one address only (formats/dos.hpp, kFixedMark)
+    std::uint32_t rom_start_ = 0;                         // where its own segment begins: labels are offsets from here
+    std::optional<rom_notes::RomNotes> notes_;
+    std::set<std::uint32_t> tables_;                      // the words of a ROM's jump tables: written as the labels they hold
     std::set<std::uint32_t> crossing_;                    // jumps across a place the program was divided at: written as bytes
 };
 

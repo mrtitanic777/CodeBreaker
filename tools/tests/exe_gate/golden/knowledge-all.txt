@@ -26,6 +26,8 @@ exit: 0
   nes      registers                     30       4.3 KB  authored 30                  config/knowledge/nes/registers.json
   ngp      registers                     71      11.5 KB  authored 71                  config/knowledge/ngp/registers.json
   o2       registers                      4       0.6 KB  authored 4                   config/knowledge/o2/registers.json
+  pc       registers                    314      50.4 KB  authored 314                 config/knowledge/pc/registers.json
+  pc       routines                     695     132.2 KB  authored 695                 config/knowledge/pc/routines.json
   pce      registers                     35       5.3 KB  authored 35                  config/knowledge/pce/registers.json
   ps1      registers                     69      11.1 KB  authored 69                  config/knowledge/ps1/registers.json
   ps2      registers                    199      31.8 KB  authored 199                 config/knowledge/ps2/registers.json
