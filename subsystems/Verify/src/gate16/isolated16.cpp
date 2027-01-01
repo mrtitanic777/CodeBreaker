@@ -16,6 +16,7 @@
 #include "formats/ne.hpp"
 #include "jobs/pool.hpp"
 #include "verify/gate16/handed16.hpp"
+#include "verify/gate16/high_half16.hpp"
 #include "verify/gate16/imports16.hpp"
 #include "verify/gate16/pointer_calls16.hpp"
 
@@ -165,7 +166,14 @@ knowledge::Value IsolatedTables::to_value() const {
     for (const auto& [name, at] : place) p.insert_or_assign(name, KV(KV::List{KV(static_cast<std::int64_t>(at.seg)), KV(static_cast<std::int64_t>(at.off))}));
     KV::List w;
     for (const std::string& n : wide) w.emplace_back(n);
-    return KV(KV::Map{{"funcs", KV(std::move(f))}, {"wide", KV(std::move(w))}, {"place", KV(std::move(p))}});
+    KV::Map out{{"funcs", KV(std::move(f))}, {"wide", KV(std::move(w))}, {"place", KV(std::move(p))}};
+    for (const auto& [key, names] : {std::pair{"declared_wide", &declared_wide}, {"wide_imports", &wide_imports}}) {
+        if (names->empty()) continue;
+        KV::List l;
+        for (const std::string& n : *names) l.emplace_back(n);
+        out.insert_or_assign(key, KV(std::move(l)));
+    }
+    return KV(std::move(out));
 }
 
 IsolatedTables IsolatedTables::from_value(const knowledge::Value& doc) {
@@ -183,6 +191,15 @@ IsolatedTables IsolatedTables::from_value(const knowledge::Value& doc) {
     for (const knowledge::Value& n : *w->list()) {
         if (n.text() == nullptr) throw FormatError("gate tables", 0, "a wide function is not a name");
         out.wide.push_back(*n.text());
+    }
+    for (const auto& [key, names] : {std::pair{"declared_wide", &out.declared_wide}, {"wide_imports", &out.wide_imports}}) {
+        const knowledge::Value* given = doc.get(key);
+        if (given == nullptr) continue;
+        if (given->list() == nullptr) throw FormatError("gate tables", 0, std::string(key) + " is not a list");
+        for (const knowledge::Value& n : *given->list()) {
+            if (n.text() == nullptr) throw FormatError("gate tables", 0, std::string(key) + ": not a name");
+            names->push_back(*n.text());
+        }
     }
     for (const auto& [name, row] : *p->map()) {
         const knowledge::Value::List* l = row.list();
@@ -1539,6 +1556,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         }
         const bool far = fn->far;
         const bool wide = wide_set.contains(name);
+        const bool declared_wide = std::ranges::binary_search(s.tables.declared_wide, name);
         const auto print_of = [&, byte = fn->byte](const emulate::Run& r, const Places& places) {
             GatePrint print = gate_print(r, wide, data.size(), places, stack_in_data);
             if (byte && print.result_kind == GatePrint::ResultKind::Number) {
@@ -1622,6 +1640,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         struct Original {
             GatePrint print;
             concolic::Trail trail;
+            std::vector<std::uint64_t> way;   // the instructions that ran, in order (of an export declared with four bytes)
             bool overran = false;       // it wrote over its own return address
             bool past_tables = false;   // it read its code segment outside the data the C has a copy of
         };
@@ -1633,6 +1652,23 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             std::vector<std::pair<std::string, std::uint32_t>> answered;
         };
         std::vector<Brought> brought;   // the inputs judged on which the original returned and jumped a way it had not before
+        // (whether a call of the original's leaves four bytes in DX:AX: an import the SDK declares so, or one of the module's functions whose C returns them or that is
+        // declared so)
+        const auto gives_four = [&](const decompile::describe::Insn& i) {
+            core16::SegOff to{oseg, 0x10000};
+            if (i.bytes[0] == 0x9A) {
+                const auto call = code_orig.far.find({oseg, static_cast<std::uint32_t>(i.address)});
+                if (call == code_orig.far.end()) return false;
+                if (!call->second.api.empty()) return std::ranges::binary_search(s.tables.wide_imports, call->second.api);
+                to = call->second.to;
+            } else if (i.imm_first()) {
+                to.off = static_cast<std::uint32_t>(i.first_imm() & 0xFFFF);
+            }
+            return std::ranges::any_of(s.tables.place, [&](const auto& p) { return p.second == to && (wide_set.contains(p.first) || std::ranges::binary_search(s.tables.declared_wide, p.first)); });
+        };
+        // (the build may hold the function's own instructions, as assembly: those leave in DX what the original does)
+        const bool copied = std::ranges::equal(body_orig, run_ours, [](const decompile::describe::Insn& a, const decompile::describe::Insn& b) { return a.size == b.size && a.mn == b.mn; });
+        bool high_half_left = false;
         std::set<std::uint32_t> pointed_known;   // the original's calls through a pointer whose arguments were compared
         std::set<std::uint64_t> last_path, agreed;   // the original's instructions: its last run's, and those of every run on which the two did the same
         std::shared_ptr<concolic::Exploration<Vector16>> exploration;
@@ -1710,6 +1746,11 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             Original out;
             out.print = print_of(r, input.context ? places_orig : orig_here);
             out.trail = jumps.trail(span, r.path);
+            // (its own instructions, as offsets in the segment; a record that stopped growing does not have the last ones)
+            constexpr std::size_t kMostRecorded = 20000;
+            if (declared_wide && r.path.size() < kMostRecorded)
+                for (const std::uint64_t base = w16::segment_base(oseg); const std::uint64_t a : r.path)
+                    if (a >= base + span.start && a < base + span.end) out.way.push_back(a - base);
             last_path = std::set<std::uint64_t>(r.path.begin(), r.path.end());
             const auto* trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
             if (trace == nullptr || !*trace) return out;
@@ -2352,6 +2393,12 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 }
                 pointed_known.merge(pointed_compared(theirs, mine));
             }
+            // (its C returns two bytes. What our compiler leaves in DX may be right by chance -- SETUPX's SUREGSAVEKEY returns the low word of what it called, and DX is
+            // still that callee's --, but nothing says so to the next compiler, and a caller gets the SDK's four)
+            if (declared_wide && fa.print.exit == "ret" && !v.context) {
+                if (!gives_high_half(body_orig, fa.way, gives_four)) high_half_left = true;
+                else if (!copied) return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": returns four bytes, as the SDK declares it, and ours two"};
+            }
             agreed.insert(went.begin(), went.end());
             cases_judged.insert(cases.begin(), cases.end());
             if (fb.exit == "ret")
@@ -2844,6 +2891,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         for (const std::uint32_t at : reach.pointer_calls_run)
             if (!pointed_known.contains(at)) unknown += std::format(" {:04X}", at);
         if (!unknown.empty()) ran += "; arguments not known:" + unknown;
+        if (high_half_left) ran += "; declared with four bytes, DX is a leftover";
         answers.push_back({name, why.empty() ? store::Verdict::Equivalent : store::Verdict::Inconclusive, why.empty() ? seen : why, std::move(ran)});
     }
     return answers;

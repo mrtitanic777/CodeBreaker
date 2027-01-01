@@ -4,6 +4,7 @@
 #include <map>
 #include <set>
 #include <utility>
+#include <variant>
 
 #include "decompile/describe.hpp"
 #include "decompile/origin.hpp"
@@ -160,16 +161,31 @@ verify::gate16::IsolatedTables kit_tables_of(const decompile::c_text::Module16& 
 }  // namespace
 
 void kit_detail::add_declared_wide16(verify::gate16::IsolatedTables& tables, const formats::ne::Module& module, decompile::describe::Knowledge& known) {
+    const auto four_bytes = [&](std::string_view name) {
+        const auto declared = known.declared16(name);   // (LocalLock's `void NEAR *` is two bytes)
+        return declared && declared->returns.find("NEAR") == std::string::npos && decompile::describe::returns_long16(declared->returns);
+    };
     std::set<std::pair<std::uint32_t, std::uint32_t>> exported;
     for (const formats::ne::Entry& e : module.entries())
         if (e.kind != formats::ne::Entry::Kind::Unused && (e.flags & 1)) exported.emplace(e.segment, e.offset);
-    for (const auto& [name, place] : tables.place) {
-        if (!exported.contains({static_cast<std::uint32_t>(place.seg), static_cast<std::uint32_t>(place.off)}) || std::ranges::find(tables.wide, name) != tables.wide.end()) continue;
-        const auto declared = known.declared16(name);
-        // (LocalLock's `void NEAR *` is two bytes)
-        if (declared && declared->returns.find("NEAR") == std::string::npos && decompile::describe::returns_long16(declared->returns)) tables.wide.push_back(name);
+    for (const auto& [name, place] : tables.place)   // (in the order of the names)
+        if (exported.contains({static_cast<std::uint32_t>(place.seg), static_cast<std::uint32_t>(place.off)}) && std::ranges::find(tables.wide, name) == tables.wide.end() && four_bytes(name))
+            tables.declared_wide.push_back(name);
+    if (tables.declared_wide.empty()) return;
+    const std::vector<std::string> modules = module.module_refs();
+    std::set<std::string> imports;
+    for (const formats::ne::Segment& s : module.segments()) {
+        for (const formats::ne::Relocation& r : module.relocations(s)) {
+            if (const auto* by_ordinal = std::get_if<formats::ne::ImportOrdinalRef>(&r.target); by_ordinal != nullptr && by_ordinal->module >= 1 && by_ordinal->module <= modules.size()) {
+                const std::string& from = modules[by_ordinal->module - 1u];
+                if (const auto name = known.export_name(from, by_ordinal->ordinal); name && four_bytes(*name)) imports.insert(std::format("{}.@{}", from, by_ordinal->ordinal));
+            } else if (const auto* by_name = std::get_if<formats::ne::ImportNameRef>(&r.target); by_name != nullptr && by_name->module >= 1 && by_name->module <= modules.size()) {
+                const std::string name = module.imported_name(by_name->name_offset);
+                if (four_bytes(name)) imports.insert(modules[by_name->module - 1u] + "." + name);
+            }
+        }
     }
-    std::ranges::sort(tables.wide);
+    tables.wide_imports.assign(imports.begin(), imports.end());
 }
 
 // The gate's tables of a 16-bit module, made by the lane's preparation (the decompiler keeps what it decompiled: asked once it is cheap).
@@ -420,7 +436,7 @@ build::module::Services LaneKit::module_services() {
         // 5 only for real-mode modules; checker 61: a byte written with the value it had counts unless it was read first; checker 60: many values in the registers a function takes its arguments in, a full record judged without its memory; emulators 17: a stand-in at a segment's last byte; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
         // call to call, running on past a segment's code, and places in a frame that are each build's own)
         std::string text = "gate16 checker 71, emulators 21, explorers; compiler ours";
-        // (checker 71: an import ours alone names, DX of an export declared with four bytes, a record handed on ends before the saved DS and before ours' own locals)
+        // (checker 71: an import ours alone names, an export declared with four bytes that returns them and whose C does not, a record handed on ends before the saved DS and before ours' own locals)
         // (checker 70: what a call through a pointer is handed, and a text in a code segment whose address is a plain number or moved)
         // (checker 69 and emulators 21: all eight bytes of a double that is stored)
         // (checker 68: what a call is handed the address of; checker 67: every case of a jump through a table, a word with a high byte where one is read, a function named in a table of the code segment; checker 66: a byte that is compared with one from 80h on, or with another byte, is given such a one)
