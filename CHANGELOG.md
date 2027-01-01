@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **C++ of 1990s programs: objects of classes without virtual functions, and what functions give back** (2027-01-01). With `CB_CPP_BEFORE_1998=1` an object on the stack whose class has no virtual
+  functions is a declaration, `Class_01796a object_14(a1);`, where its constructor and destructor were calls. A function returns a `char` or a `short` where its code sets no more than that, and in
+  code built without optimisation the variable a value was kept in is there again. Of Windows 95's WB32, 898 functions compile to the original's bytes under one of the settings its parts were built
+  with (861 before), and of CB32, 624 as before; the first with an object and its exception frame is among them.
 - **16-bit: C that needs what has no body keeps its original instructions** (2027-01-01). A word of the decompiler's own (`CONCAT26`, `SUB82`, `to_bcd`) or a helper of the compiler's
   that the link did not find was given an empty stand-in, and the function around it stayed C: 14 of OLE2DISP's, VarDateFromI2 and VarBoolFromR8 among them.
 - **32-bit: a long function behind a table is found, and C never calls an empty stand-in** (2027-01-01). A function of which only calls tell was looked at for 400 instructions, and

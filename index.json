@@ -1083,7 +1083,7 @@
       ],
       "linked": true,
       "files": 73,
-      "lines": 18254,
+      "lines": 18258,
       "publicHeaderLines": 2542,
       "largestFile": "src/pe_functions.cpp",
       "largestFileLines": 1007
@@ -1160,10 +1160,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 15532,
-      "publicHeaderLines": 2395,
+      "lines": 15647,
+      "publicHeaderLines": 2403,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1249
+      "largestFileLines": 1315
     },
     {
       "binary": "Build.lib",
@@ -1196,8 +1196,8 @@
       "exports": [],
       "linked": true,
       "files": 109,
-      "lines": 37946,
-      "publicHeaderLines": 2911,
+      "lines": 38002,
+      "publicHeaderLines": 2915,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1272,11 +1272,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 134,
-      "lines": 51914,
+      "files": 136,
+      "lines": 52563,
       "publicHeaderLines": 4289,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 6258
+      "largestFileLines": 6720
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1519,7 +1519,7 @@
       "exports": [],
       "linked": true,
       "files": 202,
-      "lines": 31868,
+      "lines": 31906,
       "publicHeaderLines": 3464,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1718,10 +1718,10 @@
       "exports": [],
       "linked": true,
       "files": 55,
-      "lines": 29331,
+      "lines": 29349,
       "publicHeaderLines": 3946,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
-      "largestFileLines": 2919
+      "largestFileLines": 2937
     },
     {
       "binary": "Language.Python.lib",
@@ -1888,7 +1888,7 @@
       "exports": [],
       "linked": true,
       "files": 284,
-      "lines": 61870,
+      "lines": 61871,
       "publicHeaderLines": 8386,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1686921,
+    "lines": 1687802,
     "exports": 116
   }
 }

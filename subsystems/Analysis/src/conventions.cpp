@@ -640,9 +640,70 @@ std::map<Va, std::size_t> pushes_after_calls(const Function& fn) {
     return out;
 }
 
+// Visual C++ without optimisation saves EBX, ESI and EDI whether the function uses them or not.
+static bool saves_unused(const Function& fn) {
+    const std::vector<Instruction>& code = fn.insns;
+    const auto pushes = [&](std::size_t k, std::string_view reg) { return code[k].mnemonic == "push" && code[k].operands.size() == 1 && is_register(code[k].operands[0]) && code[k].operands[0].reg == reg; };
+    std::size_t at = 0;
+    while (at + 2 < code.size() && at < 12 && !(pushes(at, "ebx") && pushes(at + 1, "esi") && pushes(at + 2, "edi"))) ++at;
+    if (at + 2 >= code.size() || at >= 12) return false;
+    for (std::size_t k = at + 1; k < code.size(); ++k)
+        if (code[k].mnemonic != "pop" && code[k].flow != Flow::Call && (code[k].reads.contains("ebx") || code[k].writes.contains("ebx"))) return false;
+    return true;
+}
+
+std::vector<Returned> returned_variables(const Function& fn) {
+    const std::vector<Instruction>& code = fn.insns;
+    if (!saves_unused(fn)) return {};
+    const auto follows = [&](std::size_t k) { return k > 0 && code[k - 1].addr + code[k - 1].size == code[k].addr; };
+    std::optional<std::size_t> end;
+    for (std::size_t r = 0; r < code.size(); ++r) {
+        if (code[r].flow != Flow::Return) continue;
+        if (end) return {};
+        std::size_t k = r;
+        while (follows(k) && (code[k - 1].mnemonic == "pop" || code[k - 1].mnemonic == "leave")) --k;
+        end = k;
+    }
+    if (!end) return {};
+    const auto in_frame = [](const Operand& o) { return is_memory(o) && o.base == "ebp" && o.index.empty(); };
+    const auto accumulator = [](const Operand& o) { return is_register(o) && (o.reg == "eax" || o.reg == "ax" || o.reg == "al"); };
+    std::vector<Returned> out;
+    bool any = false;
+    for (std::size_t k = 0; k < code.size(); ++k) {
+        if ((code[k].flow != Flow::Jump && code[k].flow != Flow::CondJump) || code[k].target != code[*end].addr) continue;
+        out.emplace_back();
+        if (code[k].flow != Flow::Jump || k < 2 || !follows(k) || !follows(k - 1)) continue;
+        const Instruction &load = code[k - 1], &store = code[k - 2];
+        if (load.mnemonic != "mov" || store.mnemonic != "mov" || load.operands.size() != 2 || store.operands.size() != 2) continue;
+        if (!accumulator(load.operands[0]) || !in_frame(load.operands[1]) || !in_frame(store.operands[0]) || !accumulator(store.operands[1])) continue;
+        const Operand& place = load.operands[1];
+        if (place.value != store.operands[0].value || place.size != store.operands[0].size || static_cast<std::int32_t>(place.value) >= 0) continue;
+        bool alone = true;
+        std::optional<std::int64_t> first;
+        for (std::size_t j = 0; j < code.size() && alone; ++j) {
+            if (j == k - 1 || j == k - 2) continue;
+            for (std::size_t o = 0; o < code[j].operands.size(); ++o) {
+                const Operand& x = code[j].operands[o];
+                if (!is_memory(x) || x.base != "ebp" || (x.index.empty() && x.value != place.value)) continue;
+                const bool constant = j < k && o == 0 && !first && x.index.empty() && code[j].mnemonic == "mov" && x.size == place.size && code[j].operands[1].kind == Operand::Kind::Immediate;
+                if (constant) first = static_cast<std::int64_t>(code[j].operands[1].value);
+                else alone = false;
+            }
+        }
+        if (!alone) continue;
+        out.back() = Returned{true, place.size, first};
+        any = true;
+    }
+    return any ? out : std::vector<Returned>{};
+}
+
 bool gives_nothing_back(const Function& fn) {
     const std::vector<Instruction>& code = fn.insns;
-    if (code.size() < 4 || code[0].mnemonic != "push" || code[1].mnemonic != "mov" || code[1].operands.size() != 2 || !is_register(code[1].operands[0]) || code[1].operands[0].reg != "ebp") return false;
+    // (optimised, `mov eax, fs:[0]` of an exception frame comes before `push ebp / mov ebp, esp`)
+    const std::size_t top = !code.empty() && code[0].mnemonic == "mov" && code[0].operands.size() == 2 && is_memory(code[0].operands[1]) && code[0].operands[1].seg == "fs" ? 1 : 0;
+    if (code.size() < top + 4 || code[top].mnemonic != "push" || code[top + 1].mnemonic != "mov" || code[top + 1].operands.size() != 2 || !is_register(code[top + 1].operands[0]) ||
+        code[top + 1].operands[0].reg != "ebp")
+        return false;
     std::set<Va> entered;
     for (const Instruction& ins : code)
         if ((ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && ins.target) entered.insert(*ins.target);
@@ -658,12 +719,17 @@ bool gives_nothing_back(const Function& fn) {
             const Instruction& ins = code[end - 1];
             const bool chain = ins.mnemonic == "mov" && ins.operands.size() == 2 && is_memory(ins.operands[0]) && ins.operands[0].seg == "fs" && is_register(ins.operands[1]);
             const bool loads_chain = to_register(ins) && is_memory(code[end].operands.empty() ? Operand{} : code[end].operands[0]) && code[end].operands[0].seg == "fs";
-            if (ins.mnemonic != "pop" && ins.mnemonic != "leave" && !chain && !loads_chain) break;
+            const bool frame = ins.mnemonic == "mov" && ins.operands.size() == 2 && is_register(ins.operands[0]) && ins.operands[0].reg == "esp";   // (mov esp, ebp)
+            if (ins.mnemonic != "pop" && ins.mnemonic != "leave" && !frame && !chain && !loads_chain) break;
             if (chain && ins.operands[1].reg == "eax" && !over) chain_in_eax = true;
             over = over || (ins.writes.contains("eax") && !loads_chain);
             --end;
         }
         if (chain_in_eax) {
+            nothing = true;
+            continue;
+        }
+        if (end < r && follows(end) && code[end - 1].flow != Flow::Jump && saves_unused(fn)) {   // (without optimisation, and the code runs into the end: `return x;` jumps there)
             nothing = true;
             continue;
         }

@@ -90,6 +90,14 @@ Facts functions(Image& image, const call_graph::Graph& graph);
 // Whether a 32-bit function's own code shows that it gives nothing back (false: nothing says so). Visual C++ without optimisation loads EAX just before it
 // jumps to the end, `return x;`, and a function that returns nothing comes there without; one with an exception frame puts the chain of handlers back with EAX.
 bool gives_nothing_back(const Function& fn);
+// What a 32-bit function built without optimisation gives back at each jump to its end, in the order of the code: whether the value was put in a variable of its
+// own just before (`r = f(); return r;`), one nothing else reads or writes. Empty: optimised code, or no such variable.
+struct Returned {
+    bool kept = false;
+    int bytes = 0;                       // the variable's size
+    std::optional<std::int64_t> first;   // the constant it was given before that
+};
+std::vector<Returned> returned_variables(const Function& fn);
 // The bytes of arguments a 32-bit function removes at each of its returns (`ret 8`); 0: none, or not the same at each.
 std::int64_t removed_on_return(const Function& fn);
 // How many values a 32-bit function pushes between a call and the next one, by what is called (a function's address, or an import's slot), where nothing jumps

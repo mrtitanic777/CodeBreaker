@@ -65,6 +65,8 @@ rules.
 | Arguments pushed for a later call (x86) | `add(l->state(), r, n)` pushes `n` and `r` before it calls `state`: they are given to `add` where it needs all of them. Where the stack can be read in two ways, as in `add(s->weigh(r, 2), l->state(), 9)`, the arguments can come back at the wrong call |
 | Objects made before `main` (x86, `CB_CPP_BEFORE_1998=1`) | The C runtime's table of start-up functions says which there are: `Class_X data_43bc08(args);`, a definition outside the functions |
 | Windows' structures on the stack (x86, `CB_CPP_BEFORE_1998=1`) | What the system's functions are declared to take: `RECT rectStack_14;` and `rectStack_14.left`, where the code shows separate variables (`decompile/windows_records`: 23 structures) |
+| Objects of a class without virtual functions (x86) | The unwinding tables name the destructor; what is called first on such an object in a frame is a constructor. `Class_01796a object_14(a1);`, and no calls of the two |
+| What a function gives back (x86, `CB_CPP_BEFORE_1998=1`) | A `char` or a `short` where the code sets only that part of `EAX`. In code built without optimisation, the variable the value was kept in (`result = f(); return result;`); nothing where the code runs into the end |
 | `try`, `catch`, `throw` | From the unwinding tables (x86 FH3, x64 FH4); the handler funclets become the catch blocks |
 | `std::string`, `std::vector` | Identified by signature (`config/symbols/runtime_signatures.json`, `std_calls.txt`) and written as library calls |
 | The C runtime on x86 | Identified by signature, not decompiled, called by name |
