@@ -93,7 +93,7 @@ namespace {
 using GetPartName = const char*(CB_CALL*)(uint32_t index);
 
 GetPartName FindPartNames() {
-    return reinterpret_cast<GetPartName>(GetProcAddress(GetModuleHandleW(nullptr), "CbProgram_GetPartName"));
+    return reinterpret_cast<GetPartName>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(nullptr), "CbProgram_GetPartName")));
 }
 
 bool IsProgramPart(const std::string& path) {
