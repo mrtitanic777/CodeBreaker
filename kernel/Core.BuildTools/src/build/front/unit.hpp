@@ -1,6 +1,8 @@
 // A translation unit: one source file with all it includes, read.
 #pragma once
 
+#include <algorithm>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -27,6 +29,14 @@ struct HeldWarning {
     Diagnostic said;
 };
 
+// A segment of 16-bit code that the source names: #pragma data_seg, code_seg and alloc_text, _segname("X").
+struct NamedSegment {
+    enum class Kind : std::uint8_t { Unknown, Data, Code };     // (only the pragmas say it)
+    Name name = nullptr;
+    Kind kind = Kind::Unknown;
+    Name class_name = nullptr;      // the first a pragma gives it holds for all of it; null: the usual one
+};
+
 struct Unit {
     explicit Unit(const Target& t) : target(t), diagnostics(files), types(arena, target), file_scope(arena.make<Scope>(ScopeKind::File, nullptr)) {}
     Unit(const Unit&) = delete;
@@ -41,6 +51,11 @@ struct Unit {
     std::vector<ValueDeclaration*> defined;     // the functions and variables of the object file, in the order of the source
     std::vector<LinkerComment> comments;
     std::vector<HeldWarning> held_warnings;
+    std::vector<NamedSegment> segments;         // in the order in which the source first names them
+    NamedSegment& segment(Name name) {
+        const auto known = std::ranges::find(segments, name, &NamedSegment::name);
+        return known != segments.end() ? *known : segments.emplace_back(NamedSegment{name});
+    }
     Name initializers_segment = nullptr;        // #pragma init_seg: where the addresses of the functions stand that make the objects
     std::size_t initializers_from = 0;          // how many of `defined` there were before it
     std::vector<Name> return_twice;             // #pragma returns_twice: functions that are setjmp by another name

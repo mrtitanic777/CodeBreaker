@@ -203,6 +203,8 @@ In 32 bits also exceptions with `/GX`. Object layout, tables and decorated names
 | Without effect | `component`, `hdrstop`, `linesize`, `loop_opt`, `page`, `pagesize`, `setlocale`, `skip`, `subtitle`, `title`; `same_seg` (with a warning) |
 | Refused | `check_pointer(on)`; in C++ `vtordisp` and `pointers_to_members` |
 
+In 16 bits a segment that `data_seg` or `code_seg` names is there even when nothing goes into it, has the class that is given with it (`data_seg("X", "MCODE")`: the first one holds for all of it), and is never in DGROUP. Objects that are `__based` on it stand in the same one. A linker that puts segments in order by their class leaves it among those of that class.
+
 **In-place expansion.** Inline functions go into their callers with `/O1`, `/O2` and `/Ox` (in 16 bits with any optimizing switch); `/Ob0` to `/Ob2` decide whatever else is said. `/Ob2` also takes small functions that are not marked
 inline. A function stays a call when it calls itself, takes a variable number of arguments, uses `setjmp` or `_alloca`, or has objects to destroy when an exception passes.
 

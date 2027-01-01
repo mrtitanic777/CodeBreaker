@@ -149,10 +149,16 @@ private:
 
     void segments() {
         unsigned next = 0;
-        for (const ObjectFile::Section& s : file_.sections) {
-            if (!s.is_common) segment_.push_back(++next);
-            else segment_.push_back(segment_.at(static_cast<std::size_t>(std::ranges::find(file_.sections, s.name, &ObjectFile::Section::name) - file_.sections.begin())));
-            if (s.is_common) continue;
+        std::vector<std::size_t> in_order;
+        for (std::size_t i = 0; i < file_.sections.size(); ++i)
+            if (!file_.sections[i].is_common) in_order.push_back(i);
+        std::ranges::stable_sort(in_order, {}, [&](std::size_t i) { return file_.sections[i].place; });
+        segment_.resize(file_.sections.size());
+        for (const std::size_t i : in_order) segment_[i] = ++next;
+        for (std::size_t i = 0; i < file_.sections.size(); ++i)
+            if (file_.sections[i].is_common) segment_[i] = segment_.at(static_cast<std::size_t>(std::ranges::find(file_.sections, file_.sections[i].name, &ObjectFile::Section::name) - file_.sections.begin()));
+        for (const std::size_t i : in_order) {
+            const ObjectFile::Section& s = file_.sections[i];
             const std::uint32_t size = s.size();
             if (is_debug(s)) {
                 // (each module's own, and with the size in 32 bits: there may be more than 64K)

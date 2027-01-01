@@ -106,8 +106,17 @@ private:
     }
 
     bool segment() {
-        if (take(Mark::LeftParenthesis) && (at(Mark::RightParenthesis) || at(TokenKind::Text))) return true;
-        return say(4612, "bad #pragma syntax, pragma ignored");
+        const auto bad = [&] { return say(4612, "bad #pragma syntax, pragma ignored"); };
+        if (!take(Mark::LeftParenthesis) || !(at(Mark::RightParenthesis) || at(TokenKind::Text))) return bad();
+        if (!is_16_) return true;
+        // ("NAME", or "NAME", "CLASS")
+        while (at(TokenKind::Text)) ++i_;
+        if (take(Mark::Comma)) {
+            if (!at(TokenKind::Text)) return bad();
+            while (at(TokenKind::Text)) ++i_;
+        }
+        closes();
+        return true;
     }
 
     bool optimize() {

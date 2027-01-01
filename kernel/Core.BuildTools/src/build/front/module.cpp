@@ -45,6 +45,8 @@ public:
             else out_.comments.push_back(c.text);
         }
         usual_sections();
+        const std::size_t usual = out_.sections.size();
+        segments_of_pragmas();
         if (options_.symbols) {
             debug_.emplace(unit_, options_.object, [this](const std::string& name) { return named_section(name, false); });
             find_statics();
@@ -72,6 +74,7 @@ public:
         if (has_floats_ && unit_.target.asks_for_floats) external("__fltused", false);      // (the library's printf and the like know floating numbers then)
         out_.is_32 = !is_16_;
         if (debug_) debug_sections();
+        if (is_16_ && !unit_.target.is_rebuild) order_segments(usual);
         if (options_.notes != nullptr) note_symbols();
         if (!is_16_ && !unit_.target.in_omf) directives();
         return std::move(out_);
@@ -136,6 +139,28 @@ private:
             zero_ = section(".bss", "", Section::Kind::Zero, 8, false);
         }
     }
+    // What #pragma data_seg and code_seg name is there, if nothing goes into it too. (A segment of data is never in DGROUP.)
+    void segments_of_pragmas() {
+        if (!is_16_ && !unit_.target.in_omf) return;
+        for (const NamedSegment& s : unit_.segments)
+            if (s.kind != NamedSegment::Kind::Unknown) named_section(*s.name, s.kind == NamedSegment::Kind::Code);
+    }
+    // Behind the `usual` ones come the segments of data that the source names, the last named first, then other data, then code. (Measured with 1.52c.)
+    void order_segments(std::size_t usual) {
+        const int named = static_cast<int>(unit_.segments.size());
+        for (std::size_t i = usual; i < out_.sections.size(); ++i) {
+            Section& s = out_.sections[i];
+            const auto known = std::ranges::find_if(unit_.segments, [&](const NamedSegment& n) { return *n.name == s.name; });
+            const bool is_named = known != unit_.segments.end() && s.kind == Section::Kind::Data && !is_of_start_up(s.name);
+            s.place = is_named ? named - static_cast<int>(known - unit_.segments.begin()) : s.kind == Section::Kind::Code ? named + 2 : named + 1;
+        }
+    }
+    static bool is_of_start_up(std::string_view name) { return name == "XIFU" || name == "XIFL" || name == "XIFM"; }
+    // The class a pragma gives a segment, or else the usual one.
+    std::string_view class_of(std::string_view name, std::string_view usual) const {
+        const auto known = std::ranges::find_if(unit_.segments, [&](const NamedSegment& s) { return *s.name == name; });
+        return known != unit_.segments.end() && known->class_name != nullptr ? std::string_view(*known->class_name) : usual;
+    }
     // The table _fatexit writes to is put together from all object files: a far address for each call. Without it there is room for 32.
     // (1.52c takes the other table in the medium and the compact model, and its programs forget what comes after the 32nd)
     void room_for_ends() {
@@ -149,12 +174,12 @@ private:
         if (name == "_CONST" || name == "CONST") return constants_;
         // The start-up code's tables of constructors: a program's own, and those of `#pragma init_seg(lib)` and `(compiler)`. They stand between two
         // marks, and all five are named in their order: LINK keeps the order it first sees, and the library's marks may come later.
-        if (is_16_ && (name == "XIFU" || name == "XIFL" || name == "XIFM")) {
+        if (is_16_ && is_of_start_up(name)) {
             for (const std::string_view each : {"XIFCB", "XIFU", "XIFL", "XIFM", "XIFCE"}) section(each, "DATA", Section::Kind::Data, 2, false);
             return section(name, "DATA", Section::Kind::Data, 2, false);
         }
-        if (is_16_) return section(name, is_code ? options_.code_class : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? code_alignment() : 2, false);
-        if (unit_.target.in_omf) return section(name, is_code ? "CODE" : "FAR_DATA", is_code ? Section::Kind::Code : Section::Kind::Data, 4, false);
+        if (is_16_) return section(name, class_of(name, is_code ? options_.code_class : "FAR_DATA"), is_code ? Section::Kind::Code : Section::Kind::Data, is_code ? code_alignment() : 2, false);
+        if (unit_.target.in_omf) return section(name, class_of(name, is_code ? "CODE" : "FAR_DATA"), is_code ? Section::Kind::Code : Section::Kind::Data, 4, false);
         const bool is_table = name.starts_with(".xdata");     // (of exceptions: nobody writes there)
         return section(name, "", is_code ? Section::Kind::Code : is_table ? Section::Kind::Constants : Section::Kind::Data, is_code ? 16 : 8, false);
     }
@@ -166,7 +191,9 @@ private:
         return new_far_data();
     }
     int new_far_data() {
-        return far_data_.emplace_back(section(module_name(options_.source) + std::to_string(out_.sections.size() + 1) + "_DATA", "FAR_DATA", Section::Kind::Data, 16, false));
+        // (segments of code that the source names have their numbers behind it)
+        const auto code = std::ranges::count_if(unit_.segments, [](const NamedSegment& s) { return s.kind == NamedSegment::Kind::Code; });
+        return far_data_.emplace_back(section(module_name(options_.source) + std::to_string(out_.sections.size() + 1 - static_cast<std::size_t>(code)) + "_DATA", "FAR_DATA", Section::Kind::Data, 16, false));
     }
 
     // Where a huge array of more than 64 KB begins in its first segment: so that no element lies across the first border. (Measured with 1.52c,
