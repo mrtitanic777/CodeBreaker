@@ -288,7 +288,8 @@ private:
     void emit(std::uint64_t done, std::uint64_t total, std::string_view detail) {
         last_done_ = done;
         last_total_ = total;
-        last_detail_ = std::string(detail);
+        last_detail_ = std::string(detail);   // (a trickle hands in last_detail_ itself, whose text this frees: from here on, the one just kept)
+        detail = last_detail_;
         last_emit_ = std::chrono::steady_clock::now();
         if (progress_) scan();
         double before = 0;

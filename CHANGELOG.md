@@ -9,6 +9,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## 4.1.0 — 2027-01-01
 
+- **Converting no longer crashes now and then between two steps** (2027-01-01). When a step was quiet for a moment, the text of its progress was freed and then read
+  again. Windows XP ended the program for it, right after the last function was decompiled. It was so since 4.0.0, on every system.
 - **What CodeBreaker converts goes onto the desktop, each program in a folder of its own** (2027-01-01): `game.exe` becomes the folder `game` there, or `game_2`
   when there is one already. That holds for the one-file program; on a USB stick it stays on the stick, and the setting "Converted source folder" chooses another
   place. `tidy-state` never looks at the desktop.
