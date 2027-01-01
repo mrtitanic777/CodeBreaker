@@ -35,8 +35,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   still not found. A program with the table is read as before.
 - **HFS Plus disks open** (2027-01-01): `inspect`, `list` and `extract` read a Mac OS Extended volume, at the start of an image or after boot code, with files in many pieces and resource forks
   (each as `<name>.rsrc`). Nothing is written to one, and files the system keeps compressed are not unpacked.
-- **Almost every `__try` comes back in the C of a 32-bit program** (2027-01-01): 4,100 of the 4,188 in Windows NT 4.0's own programs, where 3,504 did. A filter may choose and share its ends,
+- **Almost every `__try` comes back in the C of a 32-bit program** (2027-01-01): 4,156 of the 4,188 in Windows NT 4.0's own programs, where 3,504 did. A filter may choose and share its ends,
   code of a `__finally` may read the thread's block, and a store the compiler hid in a `__try` is kept. A small function in front of one with a `__try` is not taken for it.
+  A `return` in the middle of a `__try` with a `__finally`, where Microsoft's compiler calls its runtime, is a `return` again.
 - **Programs that import from a driver, and what Windows NT 4.0's programs showed when their C was built and run beside the original** (2027-01-01): the functions of `WIN32K.SYS`, `CLASS2.SYS`
   and the other drivers are known with their arguments. Tables that lie among the code with breakpoints between them, places counted from a table, and `p - _iob` are names now and no numbers; a table whose
   first index is a character is the right table (Microsoft's `printf` wrote no numbers). A store of what is there already, which asks whether a place can be written, stays. One `case` of a `switch` that

@@ -34,6 +34,7 @@ struct Insn {
     std::vector<Va> next;        // where it may go on
     bool away = false;           // `jmp dword ptr [an import]`: a call and a return in one
     bool pushes_way = false;     // `push <address>` in front of the code of a `__finally`, whose `ret` goes there: a call in code made small
+    bool unwinds = false;        // `push N / lea eax, [ebp - 10h] / push eax / call __local_unwind2 / add esp, 8`, taken for the `mov [ebp - 4], N` it comes to
     bool jumps() const { return name.starts_with("j") || name.starts_with("loop"); }
     bool ends() const { return away || name.starts_with("ret"); }
 };
@@ -263,6 +264,7 @@ public:
         for (const auto& [site, to] : sites_) {
             Va va = site;
             std::size_t size = code_.at(site).size;
+            if (code_.at(site).unwinds && code_.upper_bound(site) != code_.end() && code_.upper_bound(site)->first < site + static_cast<Va>(size)) return false;   // (something goes into the middle of it)
             struct Piece {
                 Bytes own;
                 std::optional<Va> calls;   // `call` with an address: said from where it goes to
@@ -315,7 +317,7 @@ public:
             const auto mark = [&](bool enters, int level) {
                 const Scope& scope = scopes_[static_cast<std::size_t>(level)];
                 const bool filters = enters && !scope.asks.empty();
-                frame.markers.push_back({enters, level, cell, filters});
+                frame.markers.push_back({.enters = enters, .level = level, .cell = cell, .filters = filters, .unwinds = code_.at(site).unwinds});
                 if (!enters) {
                     const std::vector<Read> reads = only_read(site, targets, scope.keeps);
                     if (!scope.keeps.empty() || !reads.empty()) {
@@ -628,6 +630,17 @@ private:
         return i.size == 3 && b.size() == 3 && b[2] == 0xEC && ((b[0] == 0x8B && (b[1] & 0xC7) == 0x45) || (b[0] == 0xFF && b[1] == 0x75));
     }
 
+    // `return` (or a jump) out of a `__try` with a `__finally`: the runtime is called with the frame and the number of the `__try` it goes back to, and runs what is
+    // left. Its bytes and that number; 0 bytes for anything else. (62 functions of Windows NT 4.0's KERNEL32, OLEAUT32, kernel and others.)
+    std::pair<std::size_t, int> leaves_by_the_runtime(Va at) const {
+        const Bytes b = bytes(at, 15);
+        if (b.size() < 15 || b[0] != 0x6A || b[2] != 0x8D || b[3] != 0x45 || b[4] != 0xF0 || b[5] != 0x50) return {};
+        const std::size_t call = b[6] == 0xE8 ? 5 : b[6] == 0xFF && b[7] == 0x15 ? 6 : 0;
+        if (call == 0 || b[6 + call] != 0x83 || b[7 + call] != 0xC4) return {};
+        const std::size_t size = 9 + call;
+        return bytes(at + static_cast<Va>(size) - 1, 1) == Bytes{8} ? std::pair{size, static_cast<int>(static_cast<std::int8_t>(b[1]))} : std::pair<std::size_t, int>{};
+    }
+
     void follow(Va from) {
         std::vector<Va> todo{from};
         while (!todo.empty() && why_.empty()) {
@@ -640,6 +653,7 @@ private:
                 return;
             }
             Insn& i = *read;
+            if (const auto [size, level] = leaves_by_the_runtime(at); size != 0) i = Insn{.at = at, .size = size, .name = "mov", .operands = {"dword ptr [ebp - 4]", std::to_string(level)}, .unwinds = true};
             const Va after = at + static_cast<Va>(i.size);
             const bool jumps = i.jumps();
             if (i.name == "jmp" && !i.target) {
@@ -724,6 +738,7 @@ private:
                 }
                 sites_[at] = level;
                 s.levels = {level};
+                if (i.unwinds) s.registers[0].reset(), s.registers[1].reset(), s.registers[2].reset();
                 for (const int l : around(level)) {   // (its handler runs in the one around it, with registers that hold anything)
                     State h;
                     h.levels = {scopes_[static_cast<std::size_t>(l)].enclosing};
@@ -1219,7 +1234,7 @@ public:
         }
         if (!values_kept(root_)) return no("its handler uses a value it changes: " + changed_);
         every(root_, [&](Nodes& block, std::size_t i) {
-            while (i < block.size() && ends(block[i])) block.erase(block.begin() + static_cast<std::ptrdiff_t>(i));
+            while (i < block.size() && (ends(block[i]) || goes_out(block[i]))) block.erase(block.begin() + static_cast<std::ptrdiff_t>(i));
             if (i > 0 && i == block.size() && block.back().kind == Node::Kind::Plain && is_label(block.back().head)) block.push_back({.head = ";"});   // (a label stands before something)
         });
         drop_own_words();
@@ -1310,9 +1325,19 @@ private:
         const std::size_t equals = n.head.find(" = ");
         if (equals == std::string::npos) return std::nullopt;
         for (const Marker& m : frame_.markers)
-            if (!m.enters && !m.done && is_cell(std::string_view(n.head).substr(0, equals), m.cell)) return m.level;
+            if (!m.enters && !m.done && !m.unwinds && is_cell(std::string_view(n.head).substr(0, equals), m.cell)) return m.level;
         return std::nullopt;
     }
+    // ... or is where the code goes out of it in the middle: in the C the `return` or the jump behind it says so by itself.
+    std::optional<int> goes_out(const Node& n) const {
+        if (n.kind != Node::Kind::Plain) return std::nullopt;
+        const std::size_t equals = n.head.find(" = ");
+        if (equals == std::string::npos) return std::nullopt;
+        for (const Marker& m : frame_.markers)
+            if (m.unwinds && is_cell(std::string_view(n.head).substr(0, equals), m.cell)) return m.level;
+        return std::nullopt;
+    }
+    bool is_left_in_the_middle(int level) const { return std::ranges::any_of(frame_.markers, [&](const Marker& m) { return m.unwinds && m.level == level; }); }
     bool is_final(int level) const { return std::ranges::any_of(frame_.markers, [&](const Marker& m) { return m.done && m.level == level; }); }
 
     // `_abnormal_termination(0x13818)`, which takes nothing: what is pushed there is the way back from a `__finally` the code runs into.
@@ -1925,9 +1950,14 @@ private:
     }
 
     // `goto L;`, `break;` and `continue;` out of the body of a `__try`: done behind the words, which the code leaves by the end of the block. (OpenWatcom
-    // leaves the `__try` it jumps out of in force.)
+    // leaves the `__try` it jumps out of in force, and its `__finally` undone. A `return` it knows.)
     void jumps_behind(Nodes& block, std::size_t& i) {
-        if (block[i].kind != Node::Kind::Try || block[i].finally) return;
+        if (block[i].kind != Node::Kind::Try) return;
+        if (block[i].finally) {
+            std::set<const std::string*> own;
+            strings(block[i].other, own);   // (one that asks how it was come to has another answer then)
+            if (!is_left_in_the_middle(block[i].level) || std::ranges::any_of(own, [](const std::string* s) { return s->find("_abnormal_termination") != std::string::npos; })) return;
+        }
         std::set<std::string> here;
         every(block[i].body, [&](Nodes& b, std::size_t k) {
             if (b[k].kind == Node::Kind::Plain && is_label(b[k].head)) here.insert(b[k].head.substr(0, b[k].head.size() - 1));
@@ -2051,11 +2081,14 @@ private:
         for (const Node* t : tries)
             if (t->level == level) strings(t->body, inside);
         bool agrees = true;
+        // (left in the middle: where a `return` stands, or the code is out of the words, the runtime has been asked. What is done between that and the jump raises nothing)
+        const bool middle = is_left_in_the_middle(level);
         Walk walk;
         walk.entering = [&](const Node& t, unsigned v) { return t.level == level && v ? 2u : v; };
         walk.caught = [&](const Node& t, unsigned v) { return t.level == level ? 1u : v; };
         walk.step = [&](const std::string& s, unsigned v) {
-            if (ends(Node{.head = s}) == level) return 1u;
+            if (ends(Node{.head = s}) == level || goes_out(Node{.head = s}) == level) return 1u;
+            if (middle && (v & 2u) && (!inside.contains(&s) || s.starts_with("return"))) agrees = false;
             if (v != (inside.contains(&s) ? 2u : 1u) && !harmless(s)) agrees = false;
             return v;
         };
@@ -2081,11 +2114,13 @@ private:
             return go(go, block, false, false);
         };
         std::set<std::string> to, here, handler_to, handler, all_to, all;
+        const bool middle = t.finally && is_left_in_the_middle(t.level);   // (a `return` is as it was written: each was asked for in level_agrees)
         if (!jumps(t.body, to, here)) return false;
         const bool fine = jumps(t.other, handler_to, handler);
         if (t.finally) {   // (nor out of a `__finally`, and no `return` in either: the original has a call of the runtime there)
             std::set<const std::string*> both;
-            strings(t.body, both), strings(t.other, both);
+            if (!middle) strings(t.body, both);
+            strings(t.other, both);
             if (!fine || std::ranges::any_of(handler_to, [&](const std::string& l) { return !handler.contains(l); }) || std::ranges::any_of(both, [](const std::string* s) { return s->starts_with("return"); })) return false;
         }
         (void)jumps(root_, all_to, all);

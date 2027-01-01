@@ -48,6 +48,7 @@ MadeFrame made_of(std::initializer_list<Changed> changes, const std::filesystem:
     cb::append(code, word(at + 0x39));
     cb::append(code, word(at + 0x3F));
     code.resize(code.size() + 12);   // 6C: where the next function's table may be
+    for (const Changed& c : changes) code.resize(std::max(code.size(), static_cast<std::size_t>(c.at) + c.bytes.size()));
     for (const Changed& c : changes) std::ranges::copy(c.bytes, code.begin() + static_cast<std::ptrdiff_t>(c.at));
     std::ranges::copy(code, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(rva).value()));
     const std::vector<tries::Va> functions{static_cast<tries::Va>(at)};
@@ -350,6 +351,28 @@ CB_TEST("decompile.try_frames.a_finally_is_shown_as_part_of_its_function", [] {
     };
     CB_CHECK_EQ(why({{0x3F, {0x90, 0x90, 0x90, 0xC3}}, {0x64, {0, 0, 0, 0}}}), string("a __finally that nothing but the system calls"));
     CB_CHECK_EQ(why({{0x35, {0xE8, 5, 0, 0, 0, 0x33, 0xC0, 0xEB, 0x10, 0x90}}, {0x3F, {0x90, 0x90, 0x90}}, {0x64, {0, 0, 0, 0}}}), string("a __finally with a __try in it"));
+});
+
+// KERNEL32's OpenProfileUserMapping and 61 others of Windows NT 4.0: a `return` in a `__try` with a `__finally`, where the runtime is called to do the `__finally`
+CB_TEST("decompile.try_frames.a_return_out_of_a_try_stays_in_it", [] {
+    cb::fs::ScopedTempDir dir("tries");
+    // in place of `mov [ebp - 4], -1 / xor eax, eax / jmp`: jmp 6Ch, where there is push -1 / lea eax, [ebp - 10h] / push eax / call / add esp, 8 / jmp back
+    const MadeFrame m = made_of({{0x2E, {0xEB, 0x3C, 0x90, 0x90, 0x90, 0x90, 0x90}}, {0x6C, {0x6A, 0xFF, 0x8D, 0x45, 0xF0, 0x50, 0xE8, 0x00, 0x01, 0x00, 0x00, 0x83, 0xC4, 0x08, 0xEB, 0xB9}}}, dir.path());
+    CB_CHECK(m.shown.refused.empty() && m.shown.frames.contains(m.at));
+    const auto& markers = m.shown.frames.at(m.at).markers;
+    CB_CHECK(std::ranges::count_if(markers, [](const tries::Marker& k) { return k.unwinds && !k.enters && k.level == 0; }) == 1);
+
+    const tries::Frame one{{{true, 0, 0xC0010000}, {false, 0, 0xC0010008}, {false, 0, 0xC0010010, false, true}, {false, 0, 0xC0010018, false, false, true}}, {-1}, {}};
+    const string tail = "    xRamc0010008 = 1;\n  }\n  h(a1);\n  xRamc0010010 = 1;\n  return 1;\n", end = "  }\n  __finally {\n    h(a1);\n  }\n  return 1;\n";
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (g(a1) == 0) {\n      xRamc0010018 = 1;\n      return 5;\n    }\n    k(a1);\n" + tail, one),
+                "  __try {\n    if (g(a1) == 0) {\n      return 5;\n    }\n    k(a1);\n" + end);
+    // ... behind the words: done behind the block
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (g(a1) == 0) {\n      goto out;\n    }\n    k(a1);\n" + tail + "out:\n  xRamc0010018 = 1;\n  return 5;\n", one),
+                "  volatile int4 way_out_1;\n  way_out_1 = 0;\n  __try {\n    if (g(a1) == 0) {\n      way_out_1 = 1;\n      goto leave_try_1;\n    }\n    k(a1);\nleave_try_1:\n    ;\n"
+                "  }\n  __finally {\n    h(a1);\n  }\n  if (way_out_1 == 1) {\n    goto out;\n  }\n  return 1;\nout:\n  return 5;\n");
+    // a way out where the runtime is not called, and something done after it was
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (g(a1) == 0) {\n      xRamc0010018 = 1;\n      return 5;\n    }\n    if (g(0) == 0) {\n      return 6;\n    }\n" + tail, one), string("no"));
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (g(a1) == 0) {\n      xRamc0010018 = 1;\n      k(a1);\n      return 5;\n    }\n" + tail, one), string("no"));
 });
 
 CB_TEST("decompile.try_frames.a_finally_is_written_with_its_word", [] {

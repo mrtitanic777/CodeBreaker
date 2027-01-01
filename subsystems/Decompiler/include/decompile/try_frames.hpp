@@ -38,6 +38,7 @@ struct Marker {
     bool filters = false;   // its filter has code, which comes before the handler: it reads what it is told of the exception at `cell`, and its answer is
                             // stored in the word behind the one that is asked
     bool done = false;      // the end of its `__finally`
+    bool unwinds = false;   // one ends because the code leaves it in the middle (`return` in a `__try` with a `__finally`): the runtime is asked to do the `__finally`
 };
 
 struct Frame {
