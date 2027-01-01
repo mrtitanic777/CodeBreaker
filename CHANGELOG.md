@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Linking several programs at once no longer mixes up their calls into Windows** (2027-01-01). When CodeBreaker linked several Windows programs side by side in one
+  process, a program could now and then get a jump to the wrong imported function, without an error. Each link keeps its own now. For Alpha and MIPS the address of one
+  import also no longer runs into the next one's.
 - **A driver for Windows 9x, made with CodeBreaker alone** (2027-01-01). The assembler, the C compiler and the linker in CodeBreaker build a virtual device driver and its 16-bit half from source you write, and
   the new page [Writing a driver for Windows 9x](docs/guides/windows-9x-drivers.md) says how. For MASM source the assembler (`build --nasm --masm -f obj`) now keeps a segment's alignment, kind and
   class, reads `NAME group A, B`, gives a far procedure's `ret` its far form (it was a near one, without a word), takes the program's start from `end LABEL`, and stores text in a word or a

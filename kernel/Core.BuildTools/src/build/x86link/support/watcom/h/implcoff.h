@@ -34,7 +34,7 @@
 /*
  * ALPHA transfer code
  */
-static unsigned_32  CoffImportAxpText[] = {
+static const unsigned_32  CoffImportAxpText[] = {
     0x277F0000,     // ldah     r27,hioff(r31)
     0xA37B0000,     // ldl      r27,looff(r27)
     0x6BFB0000      // jmp      r31,0(r27)
@@ -43,7 +43,7 @@ static unsigned_32  CoffImportAxpText[] = {
 /*
  * MIPS transfer code
  */
-static unsigned_32  CoffImportMipsText[] = {
+static const unsigned_32  CoffImportMipsText[] = {
     0x3C080000,     // lui      r8,hioff(r0)
     0x8D080000,     // lw       r8,looff(r8)
     0x01000008,     // jr       r8
@@ -57,7 +57,7 @@ static unsigned_32  CoffImportMipsText[] = {
  * Reloc for first instruction:
  *    TOCREL16,TOCDEFN __imp_<function_name>
  */
-static unsigned_32  CoffImportPpcText[] = {
+static const unsigned_32  CoffImportPpcText[] = {
     0x81620000,     // lwz      r11,[tocv]__imp_<function_name>(r2)
     0x818B0000,     // lwz      r12,(r11)
     0x90410004,     // stw      r2,0x4(r1)
@@ -67,7 +67,7 @@ static unsigned_32  CoffImportPpcText[] = {
 };
 
 #ifndef INSIDE_WLINK
-static unsigned_32  CoffImportPpcPdata[] = {
+static const unsigned_32  CoffImportPpcPdata[] = {
     0x00000000,
     0x00000018,
     0x00000000,
@@ -77,11 +77,11 @@ static unsigned_32  CoffImportPpcPdata[] = {
 #endif
 
 #include "pushpck1.h"
-static unsigned_8   CoffImportX64Text[] = {
+static const unsigned_8   CoffImportX64Text[] = {
     0xFF,0x25,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00
 };
 
-static unsigned_8   CoffImportX86Text[] = {
+static const unsigned_8   CoffImportX86Text[] = {
     0xFF,0x25,0x00,0x00,0x00,0x00
 };
 #include "poppck.h"

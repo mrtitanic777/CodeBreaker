@@ -8,6 +8,7 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/testing_work.hpp"
 #include "core/text.hpp"
 
 namespace stdfs = std::filesystem;
@@ -24,7 +25,7 @@ CB_TEST("x86link.replay.every_captured_link_is_the_same_in_process", [] {
     if (!stdfs::is_regular_file(watcom / "binnt64" / "wlink.lnk", ec)) {
         throw cb::testing::Skipped("needs OpenWatcom (" + cb::fs::to_text(watcom) + ")");
     }
-    const stdfs::path scratch = cb::testing::data_path("../work/x86link-replay");
+    const stdfs::path scratch = cb::testing::work_path("x86link-replay");
     const auto outcomes = xl::replay::all(corpus, scratch, stdfs::absolute(watcom).lexically_normal(), 8);   // (8 at once: runs share nothing)
     std::size_t same = 0, skipped = 0;
     for (const auto& o : outcomes) {
@@ -60,7 +61,7 @@ CB_TEST("x86link.replay.the_directive_corpus_is_the_same_but_the_known_cases", [
     for (std::string_view line : cb::text::lines(known_text)) {
         if (!line.empty() && line[0] != '#') known.insert(std::string(line.substr(0, line.find(' '))));
     }
-    const stdfs::path scratch = cb::testing::data_path("../work/x86link-directives");
+    const stdfs::path scratch = cb::testing::work_path("x86link-directives");
     const auto outcomes = xl::replay::all(corpus, scratch, stdfs::absolute(watcom).lexically_normal(), 8);   // (8 at once: runs share nothing)
     std::size_t same = 0, skipped = 0, now_same = 0, unexpected = 0;
     for (const auto& o : outcomes) {

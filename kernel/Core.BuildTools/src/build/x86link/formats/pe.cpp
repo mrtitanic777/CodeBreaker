@@ -234,8 +234,8 @@ static int GetTransferGlueSize(Link& link)
     }
 }
 
-static void *GetTransferGlueCode(Link& link)
-/**************************************/
+static const void *GetTransferGlueCode(Link& link)
+/********************************************/
 {
     switch( link.LinkState & LS_HAVE_MACHTYPE_MASK ) {
     case LS_HAVE_ALPHA_CODE:    return( CoffImportAxpText );
@@ -271,7 +271,6 @@ static void GenPETransferTable(Link& link)
     offset          off;
     offset          base;
     symbol          *sym;
-    void*           data;
     size_t          datalen;
     group_entry     *group;
     local_import    *loc_imp;
@@ -283,20 +282,27 @@ static void GenPETransferTable(Link& link)
     base = st.XFerSegData->u.leader->seg_addr.off + st.XFerSegData->a.delta;
     if( link.IDataGroup != nullptr ) {
         datalen = GetTransferGlueSize(link);
-        data = GetTransferGlueCode(link);
         WALK_IMPORT_SYMBOLS( sym ) {
+            // (each import's code is patched in a copy of its own: links run side by side in one process, and one that
+            // wrote in the shared template left its address in another's image)
+            union {
+                unsigned_32     words[6];
+                unsigned_8      bytes[24];
+            } glue = {};
+            DbgAssert( datalen <= sizeof( glue ) );
+            memcpy( &glue, GetTransferGlueCode(link), datalen );
             switch( link.LinkState & LS_HAVE_MACHTYPE_MASK ) {
             case LS_HAVE_ALPHA_CODE:
               {
                 offset dest = FindIATSymAbsOff( sym );
-                CoffImportAxpText[0] |= ( dest >> 16 );     // hioff
-                CoffImportAxpText[1] |= ( dest & 0xFFFF );  // looff
+                glue.words[0] |= ( dest >> 16 );     // hioff
+                glue.words[1] |= ( dest & 0xFFFF );  // looff
                 if( link.LinkState & LS_MAKE_RELOCS ) {
                     if( (link.FmtData.objalign & 0xFFFF) == 0 ) {
                         XFerReloc(link,  sym->addr.off + 0, group, PE_FIX_HIGH, 0 );
                     } else {
                         XFerReloc(link,  sym->addr.off + 4, group, PE_FIX_LOW, 0 );
-                        XFerReloc(link,  sym->addr.off + 0, group, PE_FIX_HIGHADJ, CoffImportAxpText[0] );
+                        XFerReloc(link,  sym->addr.off + 0, group, PE_FIX_HIGHADJ, glue.words[0] );
                     }
                 }
               }
@@ -304,27 +310,26 @@ static void GenPETransferTable(Link& link)
             case LS_HAVE_MIPS_CODE:
               {
                 offset dest = FindIATSymAbsOff( sym );
-                CoffImportMipsText[0] |= ( dest >> 16 );     // hioff
-                CoffImportMipsText[1] |= ( dest & 0xFFFF );  // looff
+                glue.words[0] |= ( dest >> 16 );     // hioff
+                glue.words[1] |= ( dest & 0xFFFF );  // looff
                 if( link.LinkState & LS_MAKE_RELOCS ) {
                     if( (link.FmtData.objalign & 0xFFFF) == 0 ) {
                         XFerReloc(link,  sym->addr.off + 0, group, PE_FIX_HIGH, 0 );
                     } else {
                         XFerReloc(link,  sym->addr.off + 4, group, PE_FIX_LOW, 0 );
-                        XFerReloc(link,  sym->addr.off + 0, group, PE_FIX_HIGHADJ, CoffImportMipsText[0] );
+                        XFerReloc(link,  sym->addr.off + 0, group, PE_FIX_HIGHADJ, glue.words[0] );
                     }
                 }
               }
                 break;
             case LS_HAVE_PPC_CODE:
-                CoffImportPpcText[0] = (CoffImportPpcText[0] & 0xffff0000) | (FindSymPosInTocv(link,  sym ) & 0x0000ffff);
+                glue.words[0] = (glue.words[0] & 0xffff0000) | (FindSymPosInTocv(link,  sym ) & 0x0000ffff);
                 break;
             case LS_HAVE_X64_CODE:
                 // TODO
               {
                 offset dest = FindIATSymAbsOff( sym );
-                reinterpret_cast<unsigned_64 *>( CoffImportX64Text + 2 )->u._32[0] = dest;
-                reinterpret_cast<unsigned_64 *>( CoffImportX64Text + 2 )->u._32[1] = 0;
+                MPUT_32_UN( glue.bytes + 2, dest );     // (the high half stays 0)
                 if( link.LinkState & LS_MAKE_RELOCS ) {
                     XFerReloc(link,  sym->addr.off + 2, group, PE_FIX_HIGHLOW, 0 );
                 }
@@ -334,7 +339,7 @@ static void GenPETransferTable(Link& link)
               {
                 offset dest = FindIATSymAbsOff( sym );
 
-                MPUT_32_UN( CoffImportX86Text + 2, dest );
+                MPUT_32_UN( glue.bytes + 2, dest );
                 if( link.LinkState & LS_MAKE_RELOCS ) {
                     XFerReloc(link,  sym->addr.off + 2, group, PE_FIX_HIGHLOW, 0 );
                 }
@@ -344,7 +349,7 @@ static void GenPETransferTable(Link& link)
                 break;
             }
             off = sym->addr.off - base;
-            PutInfo( st.XFerSegData->u1.vm_ptr + off, data, datalen );
+            PutInfo( st.XFerSegData->u1.vm_ptr + off, &glue, datalen );
         }
     }
     /* dump the local addresses table */
