@@ -13,6 +13,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   A decimal number handed to another DLL keeps its bits. Found by building the C of 1,002 Windows NT 4 programs.
 - **Your own file format in CodeBreaker: the `Addons` folder** (2026-12-31). A DLL put into a folder `Addons` beside the program is loaded before CodeBreaker's own format drivers.
   The kernel and the judge can't be replaced that way. The [guide](docs/guides/add-ons.md) has a complete small one.
+- **The one-file CodeBreaker for Windows XP and every 32-bit Windows** (2026-12-31, not in the downloads yet). `CodeBreaker-32-bit.exe` is one file of 164 MB where the 32-bit folder
+  held about 350. It writes the same C as the 64-bit one and its judge comes to the same verdicts (LZEXPAND.DLL rebuilt with both: 74 files, all alike). Not tried on XP itself yet.
+- **Less memory for the first decompile of a Windows program** (2026-12-31). The prototypes of Windows' headers are put into the knowledge base one at a time. XCOPY32 on a computer with
+  little memory takes 105 to 111 MB, from 130.
 - **The one-file CodeBreaker updates itself** (2026-12-31, not in the downloads yet). It downloads the new program, checks its SHA-256, starts it once as a test and then changes places
   with it; if anything fails the old one stays. The licenses are inside: `version --licenses`, or Licenses in the window's list of commands.
 - **A 16-bit file is rebuilt with less waiting** (2026-12-31). A build goes through rounds, and each round wrote the C of the whole file again, though it is the same in all of them: it is

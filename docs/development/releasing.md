@@ -97,12 +97,17 @@ The next release's Windows download is one program instead of the ZIP ([why](../
 ```
 
 ```powershell
+.\Build.cmd gcc32 Release CodeBreaker.One.exe
+```
+
+```powershell
 tools\Scripts\src\package_program.cmd X.Y.Z
 ```
 
-This makes `build\release\CodeBreaker.exe`, with the files it reads and every license in it (`CodeBreaker version --licenses`, or Licenses in
+This makes `build\release\CodeBreaker.exe` and `CodeBreaker-32-bit.exe` (Windows XP and later), with the files it reads and every license in it (`CodeBreaker version --licenses`, or Licenses in
 the window's list of commands). It needs no `unicorn.dll`: CodeBreaker's own x86 machine gives the same verdicts (WCOMMDLG.DLL rebuilt
-both ways at the same moment: the same report, in 274 s against 268 with it). **The file's name never changes**: a copy people have finds the
+both ways at the same moment: the same report, in 274 s against 268 with it). It stops if the 32-bit program asks Windows for a function that XP lacks
+(`package/xp_imports.txt`): XP would not start it. **The files' names never change**: a copy people have finds the
 new one by it, downloads it, checks its SHA-256, starts it once as a test, and only then takes its place. If anything fails the old one stays.
 Try that with a server of your own and `CB_UPDATE_FROM` ([environment](../reference/environment.md)) before you publish.
 
