@@ -192,7 +192,6 @@ build::module::Services LaneKit::module_services() {
     base::Corpus& corpus = *i.corpus;
     const config::Config& config = i.config;
     knowledge::Knowledge& kb = i.knowledge();
-    const toolchain::watcom::OpenWatcom ow = i.openwatcom();
     const std::shared_ptr<const verify::lanes::Kind> win16 = win16_lane();
     const std::shared_ptr<const verify::lanes::Kind> win32 = win32_lane();
     const std::shared_ptr<verify::gate16::Isolated16> gate = std::make_shared<verify::gate16::Isolated16>(isolated16_spec());
@@ -200,8 +199,8 @@ build::module::Services LaneKit::module_services() {
         std::lock_guard hold(i.lock);
         if (!i.prober_) {
             build::assembly::Tools t;
-            t.wasm = ow.tool("wasm");
-            t.wlink = ow.tool("wlink");
+            t.assembler = toolchain::wincompiler::assembler();
+            t.linker = toolchain::wincompiler::linker();
             i.prober_ = std::make_shared<build::assembly::Prober>(t, config.state() / "assembly_probes.json");
         }
     }
@@ -209,7 +208,6 @@ build::module::Services LaneKit::module_services() {
     build::module::Services s;
     s.builder = &builder;
     s.cache = i.build_cache_.get();
-    s.open_watcom = ow;
     s.prober = i.prober_.get();
     // (the 32-bit compiler is <compilers>/msvc-2.0/BIN: the others are beside it)
     s.microsoft_compilers = config.path("period_compiler").value_or(stdfs::path()).parent_path().parent_path();

@@ -1,6 +1,6 @@
 // Tests of the module builder: what it decides without the tools (which functions go where, what a link line says, how an image is
 // compared with the original, how the gate's verdicts are kept), with the pieces it is given replaced by recorded answers. A build with
-// OpenWatcom is the product check of the area (the 15 MINI.CAB modules, byte for byte), not a unit test.
+// WinCompiler is the product check of the area (the 15 MINI.CAB modules, byte for byte), not a unit test.
 #include "build/module.hpp"
 
 #include <format>

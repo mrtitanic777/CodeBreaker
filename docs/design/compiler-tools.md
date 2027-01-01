@@ -38,11 +38,11 @@ program uses it again until you delete it.
 
 ```powershell
 codebreaker nasm <NASM's arguments>
-codebreaker compile SOURCE.c [--target i86|i386] [wcc's arguments]
-codebreaker link <wlink's arguments>
+codebreaker compile SOURCE.c [--target i86|i386] [switches]
+codebreaker link DIRECTIVES
 ```
 
-`codebreaker compile` makes an OMF object from C with CodeBreaker's own compiler, WinCompiler, and takes the arguments of `wcc`: `-ml`, `-zq`, `-fo=a.obj`.
+`codebreaker compile` makes an OMF object from C with CodeBreaker's own compiler, WinCompiler, and takes the switches of the module builds: `-ml`, `-zq`, `-fo=a.obj`.
 Our C library's headers and those of Windows come with it, so nothing else has to be installed. An argument it does not know is an error. Calls are C's
 (`-ecc`) unless `-ecd` is given; there is no register convention of Open Watcom's.
 
@@ -50,7 +50,7 @@ Our C library's headers and those of Windows come with it, so nothing else has t
 
 `codebreaker cl`, `link`, `lib`, `implib`, `ml`, `rc` and `nmake` with Microsoft's arguments are [WinCompiler's](../development/own-compiler.md#calling-it).
 
-Any other caller that names `wlink` is answered in-process.
+Any other caller that names `cb_link` (or `wlink`, its name before) is answered in-process.
 
 ## x86asm: the assembler
 
@@ -159,8 +159,8 @@ It is called in one of two ways:
   in OMF or, with `/coff`, in COFF.
   With `/FPi` or `OPTION EMULATOR` each 16-bit floating point instruction carries a relocation to one of the emulator library's names (`FIDRQQ` and so on), which
   the linker makes an interrupt of.
-- **As the module builds do** (`-zq -fo=a.obj a.asm`): DOS programs, drivers (VxD) and 32-bit modules write some pieces for OpenWatcom's `wasm`. Any
-  caller that names `wasm` is answered inside the program. Here the objects follow `wasm`, byte for byte, and the exit code is the number of errors.
+- **As the module builds do** (`-zq -fo=a.obj a.asm`): DOS programs, drivers (VxD) and 32-bit modules write some pieces in the words of Open Watcom's `wasm`. Any
+  caller that names `cb_asm` (or `wasm`, its name before) is answered inside the program. Here the objects follow `wasm`, byte for byte, and the exit code is the number of errors.
 
 **Listings.** `/Fl` writes each line of the source with its place and the bytes made of it, then a table of the names; errors stand under their lines. `R`
 behind a number marks what the linker fills in, `E` a name of another file, `[ ]` a repetition; `C` marks a line of an included file, a digit how deep in

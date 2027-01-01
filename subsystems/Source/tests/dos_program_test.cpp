@@ -1,5 +1,5 @@
 // Tests of source/dos_program: reading a built MZ file as it loads, and the loop's first round with no assembler to hand (the
-// rounds with OpenWatcom's wasm and wlink are what `codebreaker dos-source` runs; they are not run here).
+// rounds with the assembler and the linker are what `codebreaker dos-source` runs; they are not run here).
 //
 // Design notes:
 //   * a build that is not an MZ file, a header that does not describe the file and a relocation table past the end are errors
@@ -97,7 +97,7 @@ CB_TEST("source.dos_program.without_an_assembler_the_first_round_says_so", [] {
     p.spans[0].length = static_cast<std::uint32_t>(p.image.size());
     p.entries[0].address = p.base + 0x100;
     std::vector<std::string> said;
-    DosProgramOptions options;   // no tools: wasm is an empty path
+    DosProgramOptions options;   // no tools: the assembler is an empty path
     options.log = [&](const std::string& s) { said.push_back(s); };
     const DosProgramResult r = write_dos_program(p, "tiny", "TINY.COM", tmp.path() / "out", options, services, decoder);
     CB_CHECK(!r.linked && !r.same);

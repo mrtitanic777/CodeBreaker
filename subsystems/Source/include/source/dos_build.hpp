@@ -12,7 +12,7 @@
 
 namespace cb::source::dos_build {
 
-// The tools the program is assembled and linked with (OpenWatcom's); nothing else of the writer is used.
+// The tools the program is assembled and linked with; nothing else of the writer is used.
 cli::Command command(const dos_writer::Options& options);
 
 }  // namespace cb::source::dos_build

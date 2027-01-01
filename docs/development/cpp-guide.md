@@ -148,7 +148,7 @@ Don't use `std::regex` in new code; it's too slow. (A few old uses remain in the
 Start programs through `core/process.hpp`:
 
 ```cpp
-process::ProcessResult r = process::run({.argv = {"wasm", "-zq", source},
+process::ProcessResult r = process::run({.argv = {"cb_asm", "-zq", source},
                                          .cwd = work,
                                          .err = process::Capture::Merge,
                                          .timeout = std::chrono::minutes(5)});

@@ -80,14 +80,14 @@ struct Row {
     store::ByteMatch msc8_vs_original = store::ByteMatch::NoCompile;
     std::size_t msc8_bytes_off = 0;
     std::string compiler = "OpenWatcom -zmsc";                    // whose code stands beside Microsoft C 8's (a board that does not say is from the time of that one)
-    std::optional<std::size_t> watcom;                            // that compiler's (`watcom` in the boards that are kept)
-    Agreement watcom_vs_msc8 = Agreement::NotApplicable;
+    std::optional<std::size_t> other;                             // that compiler's
+    Agreement other_vs_msc8 = Agreement::NotApplicable;
     bool fits = false;                                            // it is no longer than the original
     std::vector<std::pair<std::string, std::size_t>> patterns;   // the decompiler's patterns the C shows, and how often
     bool library = false;                                         // the compiler's run-time library, linked and not written
     std::string c;
     struct Hex {
-        std::string original, msc8, watcom;
+        std::string original, msc8, other;
     } hex;
 };
 

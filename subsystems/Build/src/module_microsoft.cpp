@@ -227,7 +227,7 @@ bool same_code(const Bytes& object, const formats::pe::Image& original, std::uin
 
 // ---- the build's working folder -----------------------------------------------------------------------------------------------
 
-// What the build told OpenWatcom's linker (m.lnk).
+// What the build told our linker (m.lnk).
 struct Lines {
     struct Imported {
         std::string symbol, module, name;   // name "" = by number

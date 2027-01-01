@@ -2,7 +2,7 @@
 // (the DOS reader tells them apart). Their source is assembly, rebuilt and compared.
 //
 // What the descriptor says: the 8086 in real mode; the near and far C conventions the decompiler writes; no emulator --
-// nothing is run: a program that comes back byte for byte IS the original; OpenWatcom's wasm assembles it, wlink links
+// nothing is run: a program that comes back byte for byte IS the original; CodeBreaker's assembler and linker build
 // it. (The DOS reader, the writer of the source and the toolchain's paths are the formats, source and build layers'.)
 #pragma once
 

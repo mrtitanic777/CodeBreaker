@@ -27,7 +27,7 @@ inline constexpr std::string_view kVxdUsage = R"DOC(vxd -- a virtual device driv
     masm FILE                     assemble a driver's objects and compare them with the original
     link FILE [NAME]              the whole driver rebuilt with ML and LINK, and compared
     from-source FILE [OUT]        a loadable driver from its kit-macro source
-    owbuild ...                   the same with OpenWatcom's assembler and linker only
+    own-build ...                 the same with CodeBreaker's assembler and linker only
     finalize BUILT ORIGINAL OUT   what the loader of Windows 95 needs of a linked driver that the
                                   linkers leave out: fix-ups grouped as Microsoft's LINK groups them,
                                   the real-mode entry point, the module's flags and version resource
@@ -43,7 +43,7 @@ writes it in the kit's macro form, which is how the Windows 95 tree's drivers ar
 
 // The tools the command offers.
 inline constexpr std::array<std::string_view, 11> kVxdTools = {
-    "idiom", "tree", "masm", "link", "from-source", "owbuild", "finalize", "disassembly", "corpus", "loadable-corpus", "boot"};
+    "idiom", "tree", "masm", "link", "from-source", "own-build", "finalize", "disassembly", "corpus", "loadable-corpus", "boot"};
 
 // args[0] names a tool of `tools`; the rest are its arguments, and its exit code is returned. With no tool or an
 // unknown one, the usage and the registered tool names are written to stdout and cb::kExitUsage is returned.

@@ -92,7 +92,7 @@
 {"CB_VCVARS", P, W, "The vcvars batch file to build with (default: found in Visual Studio)"},
 {"CB_MSYS2", P, W, "The MSYS2 folder (default: found on this computer)"},
 {"CB_CLANGXX", P, W, "The clang++ program (default: found on this computer)"},
-{"CB_OPENWATCOM", P, W, "The Open Watcom folder (default: the toolchain's)"},
+{"CB_OPENWATCOM", P, W, "Not read any more: the builds use CodeBreaker's own tools"},
 {"CB_PYTHON", P, W, "The Python program the Python lane runs (default: python on PATH)"},
 {"CB_DOTNET", P, W, "The dotnet program the C# lane runs (default: found on this computer)"},
 {"CB_LDC2", P, W, "The D compiler (ldc2) the D lane runs"},

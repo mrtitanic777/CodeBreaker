@@ -1,6 +1,6 @@
 // engine/win16.hpp -- the 16-bit module build as steps of the engine: describe, decompile, compile, gate, link.
 //
-//     Win16 win16(steps, engine, {.builder = builder, .wcc = wcc, .options = platform_options, .stages = stages});
+//     Win16 win16(steps, engine, {.builder = builder, .compiler = compiler, .options = platform_options, .stages = stages});
 //     Built16 b = win16.build("USER.EXE");                // the image in the database's build folder, or `outdir`
 //     auto db = engine.open(path); engine.get(db, "ne.image");
 //
@@ -150,7 +150,7 @@ struct Stages {
 
 struct Config {
     build::functions::FunctionBuilder& builder;
-    build::functions::Compiler wcc;                       // the compiler and the environment it runs in
+    build::functions::Compiler compiler;                  // the compiler and the environment it runs in
     std::vector<std::string> options;              // the platform's compiler options
     Stages stages;
     std::function<std::string()> compiler_stamp;   // the compiler's identity (its bytes)

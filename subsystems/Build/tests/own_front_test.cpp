@@ -18,7 +18,7 @@ using namespace cb::build;
 
 namespace {
 
-std::string as_cl(Processor target, const std::vector<std::string>& wcc) { return text::join(own_front::switches(target, wcc), " "); }
+std::string as_cl(Processor target, const std::vector<std::string>& given) { return text::join(own_front::switches(target, given), " "); }
 
 CB_TEST("own_front.the_switches_of_wcc_are_written_as_those_of_cl", [] {
     CB_CHECK_EQ(as_cl(Processor::i86, {"-bt=dos", "-d_WINDOWS", "-mm", "-ecd", "-zu", "-zl", "-w0", "-s", "-3", "-e=20", "-j", "-os", "-oh", "-nt=CODE3", "-nc=MCODE", "f0001.c"}),
@@ -35,13 +35,13 @@ CB_TEST("own_front.the_switches_of_wcc_are_written_as_those_of_cl", [] {
 CB_TEST("own_front.the_compiler_knows_every_switch_that_is_written", [] {
     const fs::ScopedTempDir dir("cb-own-front-switches");
     fs::write_text(dir.path() / "a.c", "int f(int a) { return a + 1; }\n");
-    for (const char* compiler : {"wcc", "wcc386"}) {
+    for (const char* compiler : {"cb_cc16", "cb_cc32"}) {
         std::vector<std::string> all = {"-ecc", "-ecd", "-os", "-oh", "-ot", "-od", "-ox", "-of+", "-zc", "-obmilr", "-zmsc", "-zmss", "-oilr", "-3", "-4", "-5", "-dNAME=1", "-j", "-zfp", "-zgp", "-zastd=c99", "-e=20"};
-        if (std::string_view(compiler) == "wcc") all.insert(all.end(), {"-mm", "-mc", "-ml", "-mh", "-zu", "-zW", "-fpi87", "-nt=CODE3", "-nc=MCODE", "-0", "-1", "-2"});
-        if (std::string_view(compiler) == "wcc386") all.insert(all.end(), {"-vc=11", "-vc=20", "-vc=21", "-vc=40"});
+        if (std::string_view(compiler) == "cb_cc16") all.insert(all.end(), {"-mm", "-mc", "-ml", "-mh", "-zu", "-zW", "-fpi87", "-nt=CODE3", "-nc=MCODE", "-0", "-1", "-2"});
+        if (std::string_view(compiler) == "cb_cc32") all.insert(all.end(), {"-vc=11", "-vc=20", "-vc=21", "-vc=40"});
         for (const std::string& s : all) {
             std::vector<std::string> arguments = {"-zq", "-w0", "-s", "-zl", s, "a.c"};
-            if (std::string_view(compiler) == "wcc" && !s.starts_with("-m")) arguments.insert(arguments.begin(), "-ms");
+            if (std::string_view(compiler) == "cb_cc16" && !s.starts_with("-m")) arguments.insert(arguments.begin(), "-ms");
             const auto compiled = own_front::compile(compiler, arguments, dir.path(), {});
             CB_CHECK_EQ(s + ": " + std::to_string(compiled.exit_code) + " " + compiled.out, s + ": 0 a.c\n");
         }
@@ -68,7 +68,7 @@ CB_TEST("own_front.a_program_by_itself_gets_the_headers_of_c_and_windows", [] {
     }
 });
 
-// (each function's variable is named, or is not, as wcc's W200 does it)
+// (each function's variable is named, or is not)
 CB_TEST("own_front.variables_that_nothing_sets_are_named", [] {
     const fs::ScopedTempDir dir("cb-own-front-never-set");
     const std::pair<const char*, const char*> functions[] = {
@@ -94,11 +94,11 @@ CB_TEST("own_front.variables_that_nothing_sets_are_named", [] {
         {"void f(int c) { int b, a; h(b + a); }", "a b"},                           // (sorted)
         {"void f(void) { int x; h(x) }", ""},                                       // (does not compile)
     };
-    for (const char* compiler : {"wcc", "wcc386"}) {
+    for (const char* compiler : {"cb_cc16", "cb_cc32"}) {
         for (const auto& [text, names] : functions) {
             fs::write_text(dir.path() / "a.c", "int g(int *); int h(int); struct S { int a, b; }; struct S gs;\n" + std::string(text) + "\n");
             std::vector<std::string> arguments = {"-zq", "-w0", "-s", "-zl"};
-            if (std::string_view(compiler) == "wcc") arguments.emplace_back("-mm");
+            if (std::string_view(compiler) == "cb_cc16") arguments.emplace_back("-mm");
             CB_CHECK_EQ(std::string(text) + ": " + text::join(own_front::never_set(compiler, arguments, "a.c", dir.path(), {}), " "), std::string(text) + ": " + names);
         }
     }
@@ -148,7 +148,7 @@ CB_TEST("own_front.objects_of_32_bits_are_linked_and_run", [] {
     fs::write_text(dir.path() / "b.c", "int numbers[4] = {10, 20, 30, 40};\nint shared = 100;\nextern int common;\nint add(int a, int b) { return a + b; }\nint add8();\n#pragma aux add8 \"_add@8\"\nint __cdecl stub(void) { add8(); return; }\n");
     for (const char* name : {"a.c", "b.c"}) {
         const std::vector<std::string> arguments = {"-bt=nt", "-zq", "-w0", "-s", "-zl", "-ecd", "-4r", "-zmss", "-oilr", "-oh", name};
-        const auto compiled = build::own_front::compile("wcc386", arguments, dir.path(), {});
+        const auto compiled = build::own_front::compile("cb_cc32", arguments, dir.path(), {});
         CB_CHECK_EQ(compiled.exit_code, 0);
         CB_CHECK_EQ(compiled.out + compiled.err, std::string(name) + "\n");      // (cl names the file)
     }

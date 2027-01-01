@@ -57,7 +57,7 @@ using Reasons = OrderedMap<std::string, std::string>;         // {function name:
 // Medium model (far code, near data), as the module build has it: the C runtime's helpers (long multiply, divide,
 // shifts) are then called far, so a function reaches them from whichever physical segment the linker packs it into.
 // -ecd: a function declared without a convention is __stdcall, the decompiler's default. -j: char is signed, as the
-// decompiler means it (OpenWatcom's own is unsigned, and a byte compared with -1 never matched).
+// decompiler means it (the builds' own is unsigned without it, and a byte compared with -1 never matched).
 // CodeBreaker's own compiler reads them (own_front.hpp), and the routines of long_routines16.hpp that its code calls are linked in.
 // CB_WINCOMPILER_OD=1: without optimization, for a module that was made so.
 const std::vector<std::string>& cflags16();
@@ -71,7 +71,7 @@ struct MadeOf {
 std::string made_by(const MadeOf& tools = MadeOf::this_program());
 // ... and which linker makes the program of it, " linked by ...".
 std::string linked_by(const MadeOf& tools = MadeOf::this_program());
-// The compiler built into this program that takes the place of `exe` (wcc, wcc386); empty where `exe` itself runs.
+// Which compiler of ours `exe` names (toolchain/wincompiler.hpp); empty where `exe` is a program that runs itself.
 std::string built_in_compiler(const std::filesystem::path& exe, const MadeOf& tools = MadeOf::this_program());
 // Those of 32-bit builds, for the C as the decompiler means it (c_text::cflags). They are
 // made for size (-zmss: build/codegen32), and library_routines32_source's routines that the code calls are linked in.
@@ -121,7 +121,7 @@ std::string object_digest(ByteView object, const Labels& labels = {});
 
 struct Compiler {
     std::filesystem::path exe;
-    Env env;   // added to the environment the compiler runs in (INCLUDE, WATCOM, PATH ...)
+    Env env;   // added to the environment the compiler runs in (INCLUDE, PATH ...)
     // 16-bit Windows: the text is compiled, and kept, in the period's spelling (decompile/period16: WORD, not uint2); the header
     // the functions include is then the period's too (period16::header)
     bool period16 = false;
@@ -136,7 +136,7 @@ public:
     virtual void put(std::string_view kind, std::string_view key, ByteView value) = 0;
 };
 
-// How one object of a build was made: the tool ("wcc", "wcc386", "own-asm16", "x86asm"), the options it was given, the
+// How one object of a build was made: the tool ("cb_cc16", "cb_cc32", "own-asm16", "x86asm"), the options it was given, the
 // source file (relative to the folder the tool ran in) and that file's text as it was when the object was made, and the folder
 // the tool ran in.
 struct MadeObject {
@@ -182,19 +182,19 @@ struct Compiled {
 
 // ---- what a build is given ------------------------------------------------------------------------------------------
 
-// The tools of a 16-bit Windows build. `wcc` and `wlink` are names for CodeBreaker's own.
+// The tools of a 16-bit Windows build (toolchain/wincompiler.hpp).
 struct Tools16 {
-    Compiler wcc;
-    std::filesystem::path wlink;
+    Compiler compiler;
+    std::filesystem::path linker;
     // The assembler text of the routines the interrupt helpers call (decompile/c_text interrupt_routines).
     std::function<std::string(const std::set<int>& vectors)> interrupt_routines;
 };
 
 // Those of a 32-bit build, and the knowledge of formats the link needs.
 struct Tools32 {
-    Compiler wcc;
-    std::filesystem::path wlink;
-    std::filesystem::path wasm;                      // assembles the jumps into the original
+    Compiler compiler;
+    std::filesystem::path linker;
+    std::filesystem::path assembler;                 // assembles the jumps into the original
     std::vector<std::string> link_head;              // the link lines that follow `option undefsok` (the base address ...)
     // The link lines (import statements) an object file needs for the imports its code calls.
     std::function<std::vector<std::string>(ByteView object)> import_lines;

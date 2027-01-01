@@ -12,7 +12,7 @@ vxd -- a virtual device driver as the source its authors wrote: the driver kit's
     masm FILE                     assemble a driver's objects and compare them with the original
     link FILE [NAME]              the whole driver rebuilt with ML and LINK, and compared
     from-source FILE [OUT]        a loadable driver from its kit-macro source
-    owbuild ...                   the same with OpenWatcom's assembler and linker only
+    own-build ...                 the same with CodeBreaker's assembler and linker only
     finalize BUILT ORIGINAL OUT   what the loader of Windows 95 needs of a linked driver that the
                                   linkers leave out: fix-ups grouped as Microsoft's LINK groups them,
                                   the real-mode entry point, the module's flags and version resource
@@ -25,6 +25,6 @@ vxd -- a virtual device driver as the source its authors wrote: the driver kit's
 
 V2's own driver writer (`driver-source`) writes a driver as plain labelled assembly; this chain
 writes it in the kit's macro form, which is how the Windows 95 tree's drivers are kept.
-tools: boot, corpus, disassembly, finalize, from-source, idiom, link, loadable-corpus, masm, owbuild, tree
+tools: boot, corpus, disassembly, finalize, from-source, idiom, link, loadable-corpus, masm, own-build, tree
 --- files
 --- stderr (not compared)

@@ -41,14 +41,14 @@ public:
     }
 };
 
-sb::Row row_of(ByteMatch msc8, std::size_t off, sb::Agreement agree, std::optional<std::size_t> watcom, std::size_t original, bool library = false) {
+sb::Row row_of(ByteMatch msc8, std::size_t off, sb::Agreement agree, std::optional<std::size_t> other, std::size_t original, bool library = false) {
     sb::Row r;
     r.original = original;
     r.msc8_vs_original = msc8;
     r.msc8_bytes_off = off;
-    r.watcom_vs_msc8 = agree;
-    r.watcom = watcom;
-    r.fits = watcom && *watcom <= original;
+    r.other_vs_msc8 = agree;
+    r.other = other;
+    r.fits = other && *other <= original;
     r.library = library;
     return r;
 }
@@ -102,7 +102,7 @@ CB_TEST("verify.scoreboard16.report", [] {
     CB_CHECK_EQ(lines[0], std::string("3 functions (runtime library aside)"));
     CB_CHECK(has(lines[1], "   1   (decompiler's work: 2)"));
     CB_CHECK(has(lines[2], "   1   (compiler's work: 2)"));
-    CB_CHECK(has(lines[3], "   1   (would move: 2)"));   // b is 2 bytes over; c has no OpenWatcom code
+    CB_CHECK(has(lines[3], "   1   (would move: 2)"));   // b is 2 bytes over; c has no code of the other compiler
     CB_CHECK_EQ(lines[4], std::string("  bytes over the original's length, all together: 2"));
     // the patterns of the functions Microsoft C 8 does not match, the largest (by bytes off) first: MK_FP 37 (b 7 + c 30), CONCAT 7
     CB_CHECK_EQ(lines.size(), std::size_t{8});
@@ -126,20 +126,20 @@ CB_TEST("verify.scoreboard16.json_round_trip", [] {
     const std::string json = sb::rows_to_json(rows);
     // the keys are the board's names, in the order of the rows; a missing compile is null
     CB_CHECK(has(json, "\"msc8_vs_original\": \"same size\""));
-    CB_CHECK(has(json, "\"watcom_vs_msc8\": \"differs\""));
+    CB_CHECK(has(json, "\"other_vs_msc8\": \"differs\"") && has(json, "\"watcom_vs_msc8\": \"differs\""));   // (the old name beside it: old_names.hpp)
     CB_CHECK(json.find("\"b\"") < json.find("\"a\""));
     const sb::Rows back = sb::rows_from_json(json);
     CB_CHECK_EQ(back.size(), std::size_t{2});
     const sb::Row& r = back.at("b");
     CB_CHECK(r.segment == std::optional<std::uint32_t>(3));
-    CB_CHECK(r.msc8 == std::optional<std::size_t>(12) && r.watcom == std::optional<std::size_t>(14));
-    CB_CHECK(r.msc8_vs_original == ByteMatch::SameSize && r.watcom_vs_msc8 == A::Differs && r.fits == false);
+    CB_CHECK(r.msc8 == std::optional<std::size_t>(12) && r.other == std::optional<std::size_t>(14));
+    CB_CHECK(r.msc8_vs_original == ByteMatch::SameSize && r.other_vs_msc8 == A::Differs && r.fits == false);
     CB_CHECK((r.patterns == b.patterns));
     CB_CHECK_EQ(r.c, b.c);
     CB_CHECK_EQ(r.compiler, "WinCompiler");
-    CB_CHECK_EQ(sb::rows_from_json(cb::text::replace_all(json, "\"compiler\"", "\"other\"")).at("b").compiler, "OpenWatcom -zmsc");   // (a board of before)
+    CB_CHECK_EQ(sb::rows_from_json(cb::text::replace_all(json, "\"compiler\"", "\"nobody\"")).at("b").compiler, "OpenWatcom -zmsc");   // (a board of before)
     CB_CHECK_EQ(r.hex.original, std::string("55c3"));
-    CB_CHECK(!back.at("a").watcom && back.at("a").msc8_vs_original == ByteMatch::NoCompile);
+    CB_CHECK(!back.at("a").other && back.at("a").msc8_vs_original == ByteMatch::NoCompile);
     CB_CHECK_THROWS_AS(cb::FormatError, sb::rows_from_json("[1, 2]"));
     CB_CHECK_THROWS_AS(cb::FormatError, sb::rows_from_json("{\"f\": {\"original\": 1}}"));
 });
@@ -216,12 +216,12 @@ CB_TEST("verify.scoreboard16.our_compiler_for_real", [] {
     CB_CHECK_EQ(rows.size(), std::size_t{2});
     CB_CHECK_EQ(rows.begin()->first, std::string("add1"));
     const sb::Row& a = rows.at("add1");
-    CB_CHECK(a.msc8_vs_original == ByteMatch::Identical && a.watcom_vs_msc8 == sb::Agreement::Same && a.fits && !a.library);
-    CB_CHECK(a.segment == std::optional<std::uint32_t>(1) && a.msc8 == a.watcom && a.original == *a.msc8);
+    CB_CHECK(a.msc8_vs_original == ByteMatch::Identical && a.other_vs_msc8 == sb::Agreement::Same && a.fits && !a.library);
+    CB_CHECK(a.segment == std::optional<std::uint32_t>(1) && a.msc8 == a.other && a.original == *a.msc8);
     CB_CHECK_EQ(a.c, texts.at("add1"));
     const sb::Row& t = rows.at("twice");
-    CB_CHECK(!t.msc8 && t.watcom && t.msc8_vs_original == ByteMatch::NoCompile && t.watcom_vs_msc8 == sb::Agreement::NotApplicable && !t.fits);
-    CB_CHECK(t.hex.msc8.empty() && !t.hex.watcom.empty() && t.hex.original == "90");
+    CB_CHECK(!t.msc8 && t.other && t.msc8_vs_original == ByteMatch::NoCompile && t.other_vs_msc8 == sb::Agreement::NotApplicable && !t.fits);
+    CB_CHECK(t.hex.msc8.empty() && !t.hex.other.empty() && t.hex.original == "90");
     // only a segment's functions
     in.segment = 2;
     CB_CHECK(sb::run(in).empty());

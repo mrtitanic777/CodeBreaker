@@ -36,7 +36,6 @@
 
 #include "formats/pklite.hpp"
 #include "analyze/dos_functions.hpp"
-#include "toolchain/watcom.hpp"
 #include "toolchain/asm/assembly.hpp"
 #include "source/dos_program.hpp"
 #include "source/stub.hpp"
@@ -69,15 +68,15 @@ struct WindowsBuild {
 using BuildWindows = std::function<WindowsBuild(const std::filesystem::path& program, const std::filesystem::path& outdir)>;
 
 struct Options {
-    build::assembly::Tools tools;                        // OpenWatcom's assembler and linker
+    build::assembly::Tools tools;                        // the assembler and the linker
     std::filesystem::path probes;                 // the file what has been probed is kept in (<state>/assembly_probes.json)
     Log log;                                      // a round's account, when given
     WriteVxd write_vxd;                           // a driver+vxd file needs it (UsageError without)
     BuildWindows build_windows;                   // a DOS+Windows file needs it (UsageError without)
 };
 
-// The tools of an OpenWatcom tree, as the DOS programs are assembled and linked.
-Options options_for(const toolchain::watcom::OpenWatcom& open_watcom, const std::filesystem::path& probes);
+// CodeBreaker's own assembler and linker, as the DOS programs are made with them; `probes`: where what the assembler answered is kept.
+Options options_for(const std::filesystem::path& probes);
 
 // What laying the file out takes from the original (kept in <stem>.build.json).
 struct Facts {

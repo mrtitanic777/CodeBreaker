@@ -5,7 +5,7 @@
 // steps made of it -- the segment table, the functions, the description's lines, and for the first dozen functions the C, the
 // source as the build compiles it, the contract; the notes of two; and, for the first six, the compiler's options and text of the
 // object and the flow check. The C++ steps, given the same module by a stage, must make the same documents. (The compiler here is a
-// stand-in program: what OpenWatcom made of the text is the compiler's; that the steps hand it the same options and text is what the
+// stand-in program: what a compiler makes of the text is the compiler's; that the steps hand it the same options and text is what the
 // golden holds.)
 //
 // Design notes:
@@ -162,8 +162,8 @@ struct World16 {
         for (const Json& s : golden().at("facts").at("ne.segments"))
             segments.push_back({s.at("idx").get<std::int64_t>(), s.at("kind").get<std::string>(), s.at("file_off").get<std::int64_t>(),
                                 s.at("length").get<std::int64_t>(), s.at("flags").get<std::int64_t>(), s.at("minalloc").get<std::int64_t>()});
-        Config config{.builder = builder, .wcc = {compiler, {}}, .options = options(), .stages = {}, .gate = gate};
-        config.compiler_stamp = [] { return std::string("fake wcc"); };
+        Config config{.builder = builder, .compiler = {compiler, {}}, .options = options(), .stages = {}, .gate = gate};
+        config.compiler_stamp = [] { return std::string("fake compiler"); };
         config.stages.segments = [this](const std::filesystem::path&) { return segments; };
         config.stages.prepare = [this](const std::filesystem::path&, const std::filesystem::path& work) {
             ++prepares;
@@ -579,5 +579,5 @@ CB_TEST("engine.win16.the_errors_of_the_steps", [] {
     knowledge::ReadDigests digests([](const knowledge::Read&) { return std::string(knowledge::kAbsent); });
     Engine engine(steps, databases, digests, 1);
     build::functions::FunctionBuilder builder;
-    CB_CHECK_THROWS_AS(UsageError, (void)Win16(steps, engine, Config{.builder = builder, .wcc = {}, .options = {}, .stages = {}}));
+    CB_CHECK_THROWS_AS(UsageError, (void)Win16(steps, engine, Config{.builder = builder, .compiler = {}, .options = {}, .stages = {}}));
 });

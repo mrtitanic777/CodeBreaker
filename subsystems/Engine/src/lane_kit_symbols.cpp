@@ -37,7 +37,7 @@
 #include "source/plain_names.hpp"
 #include "source/readable.hpp"
 #include "toolchain/imports.hpp"
-#include "toolchain/watcom.hpp"
+#include "toolchain/wincompiler.hpp"
 #include "symbols/runtime_library.hpp"
 #include "symbols/knowledge_tables.hpp"
 

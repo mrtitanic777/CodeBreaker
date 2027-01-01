@@ -1,6 +1,6 @@
 // Tests of the driver build: finding the source and the original, the linker script, the structural check on real VxDs
 // (the pairs' notes are recorded), the report line, the command, and
-// -- when OpenWatcom and the Windows 95 DDK's include folder are named in CB_OPENWATCOM and CB_DRIVER_KIT -- a real
+// -- when the Windows 95 DDK's include folder is named in CB_DRIVER_KIT -- a real
 // assemble, link and check of a small driver source.
 //
 // Notes:
@@ -28,7 +28,6 @@ using namespace cb::build::driver;
 namespace stdfs = std::filesystem;
 namespace le = cb::formats::le;
 namespace drv = cb::build::driver;
-using cb::toolchain::watcom::OpenWatcom;
 
 le::Module vxd(const std::string& name) {
     return le::Module::open(testing::data_path("formats/testdata/" + name));
@@ -38,11 +37,11 @@ bool contains(const std::vector<std::string>& v, const std::string& s) {
     return std::find(v.begin(), v.end(), s) != v.end();
 }
 
-// The wlink script a link wrote: the tool fails on `@script`, but the script is there.
+// The script of directives a link wrote: the tool fails on `@script`, but the script is there.
 std::string link_script(const stdfs::path& dir, const LinkOptions& options, std::string_view device = "VKD") {
     // (a program that rejects any argument: `where @script` is an invalid pattern)
     Tools tools;
-    tools.wlink = fs::from_text(env::get("SystemRoot").value_or("C:/Windows")) / "System32" / "where.exe";
+    tools.linker = fs::from_text(env::get("SystemRoot").value_or("C:/Windows")) / "System32" / "where.exe";
     const ToolResult r = link(tools, dir / "vkd.obj", device, dir / "out" / "vkd.vxd", options);
     CB_CHECK(!r.file.has_value()); // it made no image
     return fs::read_text(dir / "out" / "vkd.lnk");
@@ -114,9 +113,9 @@ CB_TEST("build.driver.kit_folder", [] {
 
 CB_TEST("build.driver.the_tools_are_our_own", [] {
     fs::ScopedTempDir dir("drv");
-    const Tools tools = find_tools(OpenWatcom(stdfs::path()), {}, dir.path() / "state");
-    CB_CHECK_EQ(fs::to_text(tools.wasm), "wasm.exe");
-    CB_CHECK_EQ(fs::to_text(tools.wlink), "wlink.exe");
+    const Tools tools = find_tools({}, dir.path() / "state");
+    CB_CHECK_EQ(fs::to_text(tools.assembler), "cb_asm.exe");
+    CB_CHECK_EQ(fs::to_text(tools.linker), "cb_link.exe");
     CB_CHECK(tools.kit.empty());
 });
 
@@ -125,7 +124,7 @@ CB_TEST("build.driver.assemble_and_link_say_what_is_missing", [] {
     Tools none;
     CB_CHECK_EQ(assemble(none, "x.asm", dir.path()).log, "no assembler");
     Tools no_kit;
-    no_kit.wasm = "wasm.exe";
+    no_kit.assembler = "cb_asm.exe";
     const ToolResult r = assemble(no_kit, "x.asm", dir.path());
     CB_CHECK(!r.file.has_value());
     CB_CHECK_EQ(r.log, "the driver kit's include files were not found");
@@ -135,7 +134,7 @@ CB_TEST("build.driver.assemble_and_link_say_what_is_missing", [] {
 CB_TEST("build.driver.a_tool_that_cannot_start_is_a_failed_run", [] {
     fs::ScopedTempDir dir("drv");
     Tools tools;
-    tools.wasm = dir.path() / "no_such_assembler.exe";
+    tools.assembler = dir.path() / "no_such_assembler.exe";
     tools.kit = dir.path();
     const ToolResult r = assemble(tools, dir.path() / "x.asm", dir.path());
     CB_CHECK(!r.file.has_value());
@@ -358,14 +357,13 @@ CB_TEST("build.driver.command_prints_a_line_per_source", [] {
 
 // ---- the real tools ------------------------------------------------------------------------------------------------
 
-// With CB_OPENWATCOM (the OpenWatcom tree) and CB_DRIVER_KIT (the Windows 95 DDK's include folder) set, a small driver
+// With CB_DRIVER_KIT (the Windows 95 DDK's include folder) set, a small driver
 // is assembled and linked, and the result checked against itself.
-CB_TEST("build.driver.build_a_driver_with_openwatcom", [] {
-    const std::optional<std::string> ow_root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
+CB_TEST("build.driver.a_driver_is_built_with_the_kit", [] {
     const std::optional<std::string> kit = cb::testing::opt_in("CB_DRIVER_KIT", "the Windows 95 DDK include folder");
     fs::ScopedTempDir dir("drv");
-    const Tools tools = find_tools(OpenWatcom(fs::from_text(*ow_root)), fs::from_text(*kit), dir.path() / "state");
-    CB_CHECK(!tools.wasm.empty() && !tools.wlink.empty() && !tools.kit.empty());
+    const Tools tools = find_tools(fs::from_text(*kit), dir.path() / "state");
+    CB_CHECK(!tools.assembler.empty() && !tools.linker.empty() && !tools.kit.empty());
     fs::write_file(dir.path() / "mini" / "mini.asm", fs::read_file(testing::data_path("build/testdata/mini.asm")));
     const BuildResult r = drv::build(tools, {.source = dir.path() / "mini", .work = dir.path() / "out"});
     CB_CHECK(r.assembled);

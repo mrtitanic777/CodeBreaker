@@ -10,7 +10,7 @@
 //
 //     codebreaker vxd tree FILE [OUT]
 //
-// With an assembler to probe with (nasm in MASM mode, or OpenWatcom's wasm), each file is converged until it assembles clean, by writing
+// With an assembler to probe with (nasm in MASM mode, or the builds' own assembler), each file is converged until it assembles clean, by writing
 // as raw bytes (db) the instructions the assembler rejects: the bytes stay exact, only an unassemblable reading of data as code goes.
 #pragma once
 
@@ -44,9 +44,9 @@ std::optional<std::pair<std::uint32_t, std::uint32_t>> entry_table_ddb(const for
 
 // The assembler a file is converged against.
 struct Probe {
-    enum class Kind { Nasm, Wasm };
+    enum class Kind { Nasm, Builds };
     Kind kind = Kind::Nasm;
-    std::filesystem::path program;   // `nasm --masm -f bin`, or `wasm -zcm=masm`
+    std::filesystem::path program;   // `nasm --masm -f bin`, or `cb_asm -zcm=masm`
 };
 
 struct Options {
@@ -55,7 +55,7 @@ struct Options {
     const link::ForceRaw* force_raw = nullptr;   // a byte-exact build: write these instructions raw (nothing else is probed)
 };
 
-// The lines the assembler's message names as in error: `file:NN: error` (nasm), `file(NN): Error!` (wasm).
+// The lines the assembler's message names as in error: `file:NN: error` (nasm), `file(NN): Error!` (the builds' assembler).
 std::vector<std::size_t> error_lines(std::string_view message, Probe::Kind kind);
 
 // Write the source tree of `driver` into <out>/<name in lower case>/, and return the names of the files written (the index <name>.txt is

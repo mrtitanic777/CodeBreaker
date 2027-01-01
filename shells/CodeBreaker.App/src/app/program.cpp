@@ -85,7 +85,7 @@ int cb::app::run_program(int argc, char** argv, const std::function<void(Command
     cb::app::report_crashes();
     cb::log::init_from_env();   // CB_LOG, CB_LOG_TIME
     cb::build::pklite::install();    // PKLITE programs are read from their streams
-    cb::build::period_link::install();   // links run in this program, not as wlink.exe
+    cb::build::period_link::install();   // links run in this program, not as a program of their own
     cb::decompile::install_capstone_provider();   // the Capstone API is answered by CodeBreaker's own disassembler
     // a process this program started writes to its log (a worker that crashes says so there); the first one settles where that is below
     if (cb::env::is_set("CB_LOG_FILE")) cb::app::open_run_log(cb::config::current());

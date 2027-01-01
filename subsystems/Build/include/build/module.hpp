@@ -7,7 +7,7 @@
 // The per-function builds (build/functions) make a throw-away DLL to judge functions in: it has no data, no resources, no
 // entry table of its own. This makes the module: the same decompiled functions, compiled the same way, plus the module's
 // data as C (build/data), its resources compiled from `.rc` (build/resources) and its exports and imports
-// (build/definitions), linked by OpenWatcom into a 16-bit NE or 32-bit PE image. Then the image is checked against the
+// (build/definitions), linked by CodeBreaker's linker into a 16-bit NE or 32-bit PE image. Then the image is checked against the
 // original:
 //
 //     format      the same kind of file, library or program as the original
@@ -23,7 +23,7 @@
 //
 // Toolchain facts this relies on (each cost a failed build once):
 //
-//   * OpenWatcom's tools are started by full path: Windows searches the caller's PATH, not the environment handed to the tool.
+//   * A program that is no tool of CodeBreaker's is started by full path: Windows searches the caller's PATH, not the environment handed to the tool.
 //   * 16-bit: the C library to link is lib286/win/clib?.lib. lib286/clibl.lib one level up is an empty stub, and it is found
 //     first if lib286 is on the library path before lib286/win.
 //   * 16-bit: floating point needs -fpi87 (the emulator library lacks the fix-up symbols -fpi asks for, and -fpc does not
@@ -75,7 +75,6 @@
 #include "build/definitions.hpp"
 #include "build/functions.hpp"
 #include "build/resources.hpp"
-#include "toolchain/watcom.hpp"
 #include "core/arena.hpp"
 #include "core/bytes.hpp"
 #include "core/cli.hpp"
@@ -348,7 +347,6 @@ struct Services {
     // ---- the tools
     functions::FunctionBuilder* builder = nullptr;       // compiles, and keeps what compiles made
     functions::BuildCache* cache = nullptr;              // the shared build cache (may be null: nothing is kept)
-    toolchain::watcom::OpenWatcom open_watcom{std::filesystem::path()};
     std::filesystem::path microsoft_compilers;           // the folder of Microsoft's compilers by version (msvc-2.0 ...), for `build --microsoft`
     build::assembly::Prober* prober = nullptr;          // which instruction texts the assembler turns back into the original's bytes
 

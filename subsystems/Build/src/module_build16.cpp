@@ -21,6 +21,7 @@
 #include "base/config.hpp"
 #include "core/crypto.hpp"
 #include "toolchain/msc6.hpp"
+#include "toolchain/wincompiler.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
@@ -130,7 +131,7 @@ struct Ctx16 {
     const stdfs::path& folder;
     formats::ne::Module ne;
     functions::Compiler cc;
-    stdfs::path wlink;
+    stdfs::path linker;
     Env env;
     Segments segs;
     OrderedMap<std::uint64_t, std::string> by_va;
@@ -1179,12 +1180,10 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
 
 std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& original, const ct::Module16& m, const stdfs::path& folder) const {
     const Services& s = services_;
-    const toolchain::watcom::OpenWatcom& ow = s.open_watcom;
-    const stdfs::path wcc = ow.tool("wcc"), wlink = ow.tool("wlink");   // (16-bit Windows: its compiler and packager)
-    if (wcc.empty() || wlink.empty()) throw UsageError("the 16-bit compiler is not set up (settings.json: openwatcom)");
+    const stdfs::path compiler = toolchain::wincompiler::compiler(toolchain::wincompiler::Target::Win16), linker = toolchain::wincompiler::linker();
     if (!m.description) throw UsageError("a 16-bit module is built with its description");
     const Env env{};   // (these tools need nothing said)
-    Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {wcc, env, true}, .wlink = wlink, .env = env};
+    Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {compiler, env, true}, .linker = linker, .env = env};
     c.iface = s.interface_of(original);
     for (const formats::ne::Segment& sg : c.ne.segments()) c.segs[sg.index] = sg;
     c.by_va = m.made.by_va();
@@ -1639,7 +1638,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     }
     const auto stand_in = [&](const std::string& symbol) { return stand_in_from_header(c.mheader, symbol); };
     const auto compile_extra = [&](const std::string& stem, const std::string& text) { return c.extra(stem, text); };
-    std::optional<stdfs::path> image = link_resolving(b, wlink, env, folder, lines, stand_in, compile_extra);
+    std::optional<stdfs::path> image = link_resolving(b, linker, env, folder, lines, stand_in, compile_extra);
     // As the function-by-function build does (build/functions): a function that reaches near for something in another segment (the original called it
     // far; the text has lost that) cannot be linked, and a segment whose rebuilt functions come to more than 64K cannot be either. Those functions become
     // stand-ins -- the largest first, for a segment too big -- and the module is linked again.
@@ -1696,7 +1695,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             if (moved_now) {
                 b.error.clear();
                 b.absent.clear();
-                image = link_resolving(b, wlink, env, folder, lines, stand_in, compile_extra);
+                image = link_resolving(b, linker, env, folder, lines, stand_in, compile_extra);
                 continue;
             }
             // Then the largest that stand after the segment's frame as C go back to their instructions, which fill the places left for them: the module is
@@ -1735,7 +1734,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         }
         b.error.clear();
         b.absent.clear();
-        image = link_resolving(b, wlink, env, folder, lines, stand_in, compile_extra);
+        image = link_resolving(b, linker, env, folder, lines, stand_in, compile_extra);
     }
     // (what reaches near across the end of its segment is told, or on request goes back to its instructions, and the module is built again)
     if (std::error_code ec; image && !b.only_c && stdfs::is_regular_file(folder / "m.map", ec)) {

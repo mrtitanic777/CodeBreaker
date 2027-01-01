@@ -1,6 +1,6 @@
-// decompile/c_text_dos.hpp -- a real-mode program's decompiled C made into C that OpenWatcom's 16-bit compiler accepts.
+// decompile/c_text_dos.hpp -- a real-mode program's decompiled C made into C that the builds' 16-bit compiler accepts.
 //
-//     const c_text_dos::Result r = c_text_dos::compilable(text, c_text::header16());   wcc -ml r.text
+//     const c_text_dos::Result r = c_text_dos::compilable(text, c_text::header16());   compile -ml r.text
 //
 // The decompiler writes each function of a DOS program in its own words: types it has no C name for (int2, xunknown2), far
 // pointers as MK_FP(segment, (T *)offset), a piece of a variable as x._2_2_, memory outside the program as xRam000000fa,

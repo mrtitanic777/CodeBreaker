@@ -108,7 +108,6 @@ knowledge::Knowledge& LaneKit::Impl::knowledge() {
     return *knowledge_;
 }
 
-toolchain::watcom::OpenWatcom LaneKit::Impl::openwatcom() const { return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")); }
 
 emulate::pcode::LifterSet* LaneKit::Impl::lifters() {
     std::lock_guard hold(lock);
@@ -193,15 +192,14 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win32_lane() {
     emulate::pcode::LifterSet* lifters = i.lifters();
     base::cache::Cache& cache = i.cache();
     knowledge::Knowledge& kb = i.knowledge();
-    const toolchain::watcom::OpenWatcom ow = i.openwatcom();
 
     verify::lanes::Win32Lane::Services services{.lifters = lifters};
     // The 32-bit tools: the compiler and the linker, and the base address the link lines carry
     build::functions::Tools32& tools = services.tools;
-    tools.wcc = {ow.tool("wcc386"), {}};
-    tools.wlink = ow.tool("wlink");
-    tools.wasm = ow.tool("wasm");
-    tools.link_head = {std::string(text::trim(toolchain::watcom::kBaseOption))};
+    tools.compiler = {toolchain::wincompiler::compiler(toolchain::wincompiler::Target::Win32), {}};
+    tools.linker = toolchain::wincompiler::linker();
+    tools.assembler = toolchain::wincompiler::assembler();
+    tools.link_head = {std::string(text::trim(toolchain::wincompiler::kBaseOption))};
     tools.publics = [](ByteView object) {
         std::set<std::string> names;
         for (const std::string& s : formats::omf::publics(object)) names.insert(s);   // (sorted: the first match is always the same one)

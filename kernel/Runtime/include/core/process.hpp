@@ -1,4 +1,4 @@
-// core/process.hpp -- running external programs (OpenWatcom, MASM, cmd) the one way.
+// core/process.hpp -- running external programs (MASM, cmd) the one way.
 //
 // Everything goes through ProcessSpec: an argv (never a shell string), a working directory, environment
 // overrides, what to do with stdin/stdout/stderr, a timeout and a priority. Output is *bytes*; the caller
@@ -9,7 +9,7 @@
 // code in CodeBreaker walks process trees or kills by name or PID: the job is how children-of-children are
 // cleaned up without it (the standing safety rule).
 //
-//     ProcessResult r = process::run({.argv = {"wasm", "-zq", src.string()}, .cwd = work,
+//     ProcessResult r = process::run({.argv = {"cb_asm", "-zq", src.string()}, .cwd = work,
 //                                     .err = Capture::Merge, .timeout = std::chrono::minutes(5)});
 //     std::string log = text::from_latin1(r.out);
 //
@@ -86,7 +86,7 @@ struct ProcessResult {
 };
 
 // A program this process runs itself instead of starting it: the hook answers for a spec it takes, and nullopt starts the
-// program as ever. Hooks are added at startup (period_link runs wlink in-process); run() asks
+// program as ever. Hooks are added at startup (period_link runs cb_link in-process); run() asks
 // them first, in the order added, so every caller of a tool one takes gets the in-process one without a change of its own.
 using InProcess = std::function<std::optional<ProcessResult>(const ProcessSpec&)>;
 void add_in_process(InProcess hook);

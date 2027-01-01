@@ -1,15 +1,15 @@
-// source/vxd/owbuild.hpp -- a ring-0 VxD built from the recovered source with CodeBreaker's own tools and no Microsoft ones: `wasm` or nasm
-// (assemble) and `wlink` (link), which this program does itself.
+// source/vxd/own_build.hpp -- a ring-0 VxD built from the recovered source with CodeBreaker's own tools and no Microsoft ones, all in
+// this program.
 //
 // The per-segment source of tree.hpp is written UNSPLIT (one file per LE object, so every branch target is inside its file), each file is
 // assembled to an object, and the objects are linked into an LE VxD with the DDB as its single required export (`export VXD_DDB.1`).
 // A byte-exact build writes raw the instructions the assembler re-encodes differently from the original (the force-raw set of the
 // object-level test) and assembles with nasm in MASM mode, the assembler that set was verified against; a buildable one converges each
-// file against wasm and may drift.
+// file against the builds' assembler and may drift.
 //
-//     const owbuild::Result r = owbuild::build_vxd(env, driver, "VKD", out_folder);       // -> <out>/vkd/vkd.vxd
+//     const own_build::Result r = own_build::build_vxd(env, driver, "VKD", out_folder);       // -> <out>/vkd/vkd.vxd
 //
-//     codebreaker vxd owbuild VXD [--out DIR]
+//     codebreaker vxd own-build VXD [--out DIR]
 //
 // 211 of the 215 standalone ring-0 drivers of the Windows 95 corpus build into valid LE binaries this way.
 #pragma once
@@ -30,11 +30,11 @@
 #include "source/vxd/disassembly.hpp"
 #include "source/vxd/link.hpp"
 
-namespace cb::source::vxd::owbuild {
+namespace cb::source::vxd::own_build {
 
 // The names of the tools, as process::run knows them.
 struct Tools {
-    std::filesystem::path wasm, wlink;
+    std::filesystem::path assembler, linker;
 };
 
 // The byte-exact build assembles with x86asm, in this process.
@@ -82,4 +82,4 @@ struct CommandEnvironment {
 // `VXD [--out DIR]`: the first driver of the file (or a corpus name) built, and a line about it. Returns 0.
 int main(const CommandEnvironment& env, std::span<const std::string> args);
 
-}  // namespace cb::source::vxd::owbuild
+}  // namespace cb::source::vxd::own_build

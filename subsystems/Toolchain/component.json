@@ -3,7 +3,7 @@
   "kind": "lib",
   "layer": "subsystem",
   "prefix": "",
-  "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting.",
+  "description": "Where each period compiler and assembler is and how it runs (CodeBreaker's own, Microsoft C 6, MASM), and their DOS hosting.",
   "dependencies": [
     "Core.Assembler.lib",
     "Core.Base.lib",

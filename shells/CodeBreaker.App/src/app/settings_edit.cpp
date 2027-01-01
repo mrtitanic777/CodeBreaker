@@ -24,7 +24,7 @@ struct StWords {
 };
 
 constexpr StWords kStWords[] = {
-    {"openwatcom", "OpenWatcom folder", "The compiler that builds C source back into programs."},
+    {"openwatcom", "OpenWatcom folder", "Not needed any more: CodeBreaker builds with its own compiler."},
     {"masm", "MASM assembler", "Microsoft's assembler, for source that needs it."},
     {"msc6", "Microsoft C 6", "The period compiler for 16-bit Windows code."},
     {"msvc152", "Visual C++ 1.52", "The period compiler for 16-bit Windows 95 code."},

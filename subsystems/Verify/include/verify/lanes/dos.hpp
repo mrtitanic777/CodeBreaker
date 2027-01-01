@@ -31,7 +31,7 @@ public:
     // The revision of what a DOS verdict depends on; bump it when that changes.
     static constexpr int kRev = 93;
 
-    // The tools that assemble and link, by name ("wasm", "wlink") and where they are.
+    // The tools that assemble and link, by the names that stand in a kept verdict's settings, and where they are.
     using Tools = std::function<std::map<std::string, std::filesystem::path>()>;
 
     DosLane(Writer writer, Tools tools) : writer_(std::move(writer)), tools_(std::move(tools)) {}

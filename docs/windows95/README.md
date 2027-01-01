@@ -331,7 +331,7 @@ that holds many drivers.
 | `idiom` | writes a driver as source in the kit's macro form (`Declare_Virtual_Device`, `Begin_Control_Dispatch`, `VMMcall`) |
 | `tree` | the same, one file per segment, built back object by object |
 | `masm`, `link` | assemble or link a driver's source with the period tools and compare with the original |
-| `from-source`, `owbuild` | a loadable driver from the source; `owbuild` uses OpenWatcom's assembler and linker only |
+| `from-source`, `own-build` | a loadable driver from the source; `own-build` (before: `owbuild`) uses CodeBreaker's assembler and linker only |
 | `finalize` | adds what Windows' loader needs and linkers leave out: fix-ups grouped as Microsoft's LINK groups them, the real-mode entry, flags, the version resource |
 | `disassembly`, `corpus`, `loadable-corpus` | the code as a reader sees it; a whole folder through `masm` or `from-source` |
 | `boot` | puts rebuilt drivers into a copy of an installed Windows 95 disk and boots it |

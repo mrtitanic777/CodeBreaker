@@ -5,6 +5,7 @@
 #include <set>
 
 #include "build/module.hpp"
+#include "build/own_tools.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -268,9 +269,8 @@ cli::Command sweep(const Environment& environment) {
                                              if (const auto lane = base::lane_from_name(kind)) return corpus.modules(*lane);
                                              return {};
                                          }};
-        services.tools_missing = [&world]() -> std::optional<std::string> {
-            if (toolchain::watcom::OpenWatcom::from_settings(world.config().text("openwatcom")).tool("wcc386").empty())
-                return "OpenWatcom is not set up (settings.json: openwatcom): nothing could be built";
+        services.tools_missing = []() -> std::optional<std::string> {
+            if (!build::own_tools::available()) return "the build tools are the kernel's (Core.dll), and this program has none with it: nothing could be built";
             return std::nullopt;
         };
         services.out = [](std::string_view line) { cb::out("{}\n", line); };

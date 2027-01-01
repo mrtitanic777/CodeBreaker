@@ -1039,8 +1039,8 @@
       "exports": [],
       "linked": true,
       "files": 58,
-      "lines": 8498,
-      "publicHeaderLines": 1123,
+      "lines": 8497,
+      "publicHeaderLines": 1122,
       "largestFile": "src/inspect.cpp",
       "largestFileLines": 1396
     },
@@ -1202,8 +1202,8 @@
       "exports": [],
       "linked": true,
       "files": 522,
-      "lines": 72814,
-      "publicHeaderLines": 2986,
+      "lines": 72822,
+      "publicHeaderLines": 2983,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -1524,7 +1524,7 @@
       "exports": [],
       "linked": true,
       "files": 205,
-      "lines": 32111,
+      "lines": 32099,
       "publicHeaderLines": 3482,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1892,8 +1892,8 @@
       "exports": [],
       "linked": true,
       "files": 281,
-      "lines": 60269,
-      "publicHeaderLines": 8222,
+      "lines": 60241,
+      "publicHeaderLines": 8220,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -1971,7 +1971,7 @@
       "folder": "subsystems/Toolchain",
       "layer": "subsystem",
       "kind": "lib",
-      "description": "Where each period compiler and assembler is and how it runs (OpenWatcom, Microsoft C 6, MASM), and their DOS hosting.",
+      "description": "Where each period compiler and assembler is and how it runs (CodeBreaker's own, Microsoft C 6, MASM), and their DOS hosting.",
       "dependencies": [
         "Core.Assembler.lib",
         "Core.Base.lib",
@@ -1997,9 +1997,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 63,
-      "lines": 10332,
-      "publicHeaderLines": 1885,
+      "files": 64,
+      "lines": 10356,
+      "publicHeaderLines": 1921,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1062
     },
@@ -2038,7 +2038,7 @@
       "exports": [],
       "linked": true,
       "files": 98,
-      "lines": 34741,
+      "lines": 34752,
       "publicHeaderLines": 5206,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 2572
@@ -2346,7 +2346,7 @@
       "exports": [],
       "linked": true,
       "files": 231,
-      "lines": 49392,
+      "lines": 49390,
       "publicHeaderLines": 5410,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2486

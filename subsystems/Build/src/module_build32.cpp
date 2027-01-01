@@ -12,6 +12,7 @@
 #include "build/library_routines32.hpp"
 #include "build/module_internal.hpp"
 #include "build/own_front.hpp"
+#include "toolchain/wincompiler.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
@@ -146,11 +147,9 @@ static void share_imports(const stdfs::path& image) {
 
 std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& original, const ct::Compilable32& prepared, const stdfs::path& folder) const {
     const Services& s = services_;
-    const toolchain::watcom::OpenWatcom& ow = s.open_watcom;
-    const stdfs::path wcc = ow.cc(toolchain::watcom::Target::Win32), wlink = ow.tool("wlink");
-    if (wcc.empty()) throw UsageError("the 32-bit compiler is not set up (settings.json: openwatcom)");
+    const stdfs::path linker = toolchain::wincompiler::linker();
     const Env env{};   // (these tools need nothing said)
-    const functions::Compiler cc{wcc, env};
+    const functions::Compiler cc{toolchain::wincompiler::compiler(toolchain::wincompiler::Target::Win32), env};
     functions::FunctionBuilder& builder = *s.builder;
     std::vector<std::string> cflags = functions::cflags32();
     cflags.push_back("-e=20");
@@ -926,7 +925,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     if (data_object && std::ranges::any_of(d->parts, &decompile::data::Part::shared)) lines.push_back("segment " + std::string(decompile::data::kSharedSegment) + " shared");
     const bool all_shared = data_object && shares_all_it_writes(pe);
     if (all_shared) {
-        lines.push_back("segment class 'DATA' shared");   // (not `segment type data`: wlink takes that for the code)
+        lines.push_back("segment class 'DATA' shared");   // (not `segment type data`: the linker takes that for the code)
         lines.push_back("segment class 'BSS' shared");
     }
     if (!resources::read_module(original).resources.empty()) {
@@ -1028,7 +1027,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         library_routines32_import_lines(wanted, lines, [&](const std::string& name) { return std::ranges::any_of(system, [&](const formats::pe::Export& e) { return e.name == name; }); });
     }
     const auto link = [&] {
-        return link_resolving(b, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
+        return link_resolving(b, linker, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
     };
     std::optional<stdfs::path> image = link();
     if (const auto moved = image ? another_place(original, pe, formats::pe::Image::open(*image).optional_header().image_size) : std::nullopt) {

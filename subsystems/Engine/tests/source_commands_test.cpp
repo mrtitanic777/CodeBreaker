@@ -70,7 +70,7 @@ CB_TEST("engine.source_commands.a_command_names_its_tools_when_none_is_given", [
         CB_CHECK_EQ(world.production->vxd()(std::vector<std::string>{}), cb::kExitUsage);
         const std::string said = cap.out();
         CB_CHECK(said.starts_with("vxd -- a virtual device driver as the source its authors wrote"));
-        CB_CHECK(said.find("tools: boot, corpus, disassembly, finalize, from-source, idiom, link, loadable-corpus, masm, owbuild, tree\n") != std::string::npos);
+        CB_CHECK(said.find("tools: boot, corpus, disassembly, finalize, from-source, idiom, link, loadable-corpus, masm, own-build, tree\n") != std::string::npos);
     }
     {
         cb::testing::CapturedStd cap;

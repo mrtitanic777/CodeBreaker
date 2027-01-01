@@ -14,6 +14,7 @@
 #include "core/ascii.hpp"
 #include "formats/detect.hpp"
 #include "l2/l2.hpp"
+#include "toolchain/old_names.hpp"
 
 namespace cb::build::module {
 
@@ -607,7 +608,7 @@ ir::Node* module_document(Arena& arena, std::string_view module, const ct::Modul
             ir::MachineFragment frag;
             frag.name = name;
             frag.reason = assembled.at(name);
-            frag.syntax = "wasm";
+            frag.syntax = toolchain::old_names::kFragmentSyntax;
             if (end && *end > static_cast<std::int64_t>(place.off)) frag.length = static_cast<std::uint64_t>(*end - place.off);
             const auto stem = stems.find(name);
             std::optional<std::string> held = holder_without_stem;

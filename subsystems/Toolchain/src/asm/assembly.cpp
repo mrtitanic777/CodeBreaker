@@ -46,17 +46,17 @@ Ran run_tool(const Tools& tools, std::vector<std::string> argv, const stdfs::pat
 }  // namespace
 
 Made assemble(const Tools& tools, const stdfs::path& source, const stdfs::path& work) {
-    if (tools.wasm.empty()) return {std::nullopt, "no assembler (openwatcom is not configured)"};
+    if (tools.assembler.empty()) return {std::nullopt, "no assembler"};
     const stdfs::path dir = stdfs::absolute(work);   // the assembler runs with this as its working folder
     const stdfs::path obj = dir / (source.stem().string() + ".obj");
     std::error_code ec;
     stdfs::remove(obj, ec);
-    const Ran r = run_tool(tools, {fs::to_text(tools.wasm), "-zq", "-fo=" + fs::to_text(obj), fs::to_text(stdfs::absolute(source))}, dir);
+    const Ran r = run_tool(tools, {fs::to_text(tools.assembler), "-zq", "-fo=" + fs::to_text(obj), fs::to_text(stdfs::absolute(source))}, dir);
     return {r.ok && stdfs::is_regular_file(obj, ec) ? std::optional<stdfs::path>(obj) : std::nullopt, r.log};
 }
 
 Made link(const Tools& tools, std::span<const std::string> lines, const stdfs::path& out, const stdfs::path& work) {
-    if (tools.wlink.empty()) return {std::nullopt, "no linker (openwatcom is not configured)"};
+    if (tools.linker.empty()) return {std::nullopt, "no linker"};
     const stdfs::path dir = stdfs::absolute(work), target = stdfs::absolute(out);
     stdfs::path script = target;
     script.replace_extension(".lnk");
@@ -67,7 +67,7 @@ Made link(const Tools& tools, std::span<const std::string> lines, const stdfs::p
     fs::write_text(script, body);
     std::error_code ec;
     stdfs::remove(target, ec);
-    const Ran r = run_tool(tools, {fs::to_text(tools.wlink), "@" + fs::to_text(script)}, dir);
+    const Ran r = run_tool(tools, {fs::to_text(tools.linker), "@" + fs::to_text(script)}, dir);
     return {r.ok && stdfs::is_regular_file(target, ec) ? std::optional<stdfs::path>(target) : std::nullopt, r.log};
 }
 
@@ -174,7 +174,7 @@ std::vector<std::string> data_lines(ByteView data, std::size_t per_line) {
 namespace {
 
 // Whose answers they are, with a number to raise when what was answered before holds no more (the answers of other numbers are forgotten).
-// Our own assembler does not choose as wasm does, so an answer of one says nothing of the other.
+// Our own assembler does not choose as Open Watcom's did, so an answer of one says nothing of the other.
 std::string_view answers_of(Mode mode, bool is_ours) {
     switch (mode) {
         case Mode::Flat32: return is_ours ? "flat32 ours 1" : "flat32 2";
@@ -269,7 +269,7 @@ std::set<Candidate> Prober::probe(std::span<const Candidate> candidates, const s
     const std::lock_guard<std::mutex> one_at_a_time(mutex_);   // the probes share the file of what is known
     std::map<std::string, bool> known = this->known();
     std::erase_if(known, [](const auto& answer) { return !is_kept(answer.first); });
-    const std::string_view whose = answers_of(mode, !tools_.wasm.empty() && !tools_.wasm.has_parent_path());   // (the bare name: this program does its work)
+    const std::string_view whose = answers_of(mode, !tools_.assembler.empty() && !tools_.assembler.has_parent_path());   // (the bare name: this program does its work)
     const std::set<Candidate> wanted(candidates.begin(), candidates.end());
     std::vector<Candidate> todo;
     for (const Candidate& c : wanted) {

@@ -1,5 +1,7 @@
 #include "toolchain/vxd/driver.hpp"
 
+#include "toolchain/wincompiler.hpp"
+
 #include <algorithm>
 #include <format>
 #include <set>
@@ -160,10 +162,10 @@ stdfs::path kit_folder(const stdfs::path& kit_source, const stdfs::path& copy_to
     return fs::to_text(copy_to).find(' ') != std::string::npos ? stdfs::path() : copy_to;
 }
 
-Tools find_tools(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::path& kit_source, const stdfs::path& state) {
+Tools find_tools(const stdfs::path& kit_source, const stdfs::path& state) {
     Tools tools;
-    tools.wasm = open_watcom.tool("wasm");
-    tools.wlink = open_watcom.tool("wlink");
+    tools.assembler = toolchain::wincompiler::assembler();
+    tools.linker = toolchain::wincompiler::linker();
     tools.kit = kit_folder(kit_source, state / "driver_kit");
     return tools;
 }
@@ -193,7 +195,7 @@ std::optional<stdfs::path> original_of(const stdfs::path& source, std::span<cons
 // ---- assembling and linking ------------------------------------------------------------------------------------
 
 ToolResult assemble(const Tools& tools, const stdfs::path& source, const stdfs::path& work) {
-    if (tools.wasm.empty())
+    if (tools.assembler.empty())
         return {std::nullopt, "no assembler"};
     if (tools.kit.empty())
         return {std::nullopt, "the driver kit's include files were not found"};
@@ -201,7 +203,7 @@ ToolResult assemble(const Tools& tools, const stdfs::path& source, const stdfs::
     std::error_code ec;
     stdfs::remove(obj, ec);
     const Ran r = run_tool(tools,
-                           {fs::to_text(tools.wasm), "-zq", "-dIS_32=1", "-i=" + fs::to_text(tools.kit),
+                           {fs::to_text(tools.assembler), "-zq", "-dIS_32=1", "-i=" + fs::to_text(tools.kit),
                             "-fo=" + native_text(obj), native_text(source)},
                            work);
     return {r.ok && is_file(obj) ? std::optional<stdfs::path>(obj) : std::nullopt, r.log};
@@ -209,7 +211,7 @@ ToolResult assemble(const Tools& tools, const stdfs::path& source, const stdfs::
 
 ToolResult link(const Tools& tools, const stdfs::path& obj, std::string_view device, const stdfs::path& out_in,
                 const LinkOptions& options) {
-    if (tools.wlink.empty())
+    if (tools.linker.empty())
         return {std::nullopt, "no linker"};
     const stdfs::path out =
         stdfs::absolute(out_in).lexically_normal(); // the linker runs with its folder as its directory
@@ -244,7 +246,7 @@ ToolResult link(const Tools& tools, const stdfs::path& obj, std::string_view dev
     fs::write_text(script, text::join(lines, "\r\n") + "\r\n");
     std::error_code ec;
     stdfs::remove(out, ec);
-    const Ran r = run_tool(tools, {fs::to_text(tools.wlink), "@" + native_text(script)}, out.parent_path());
+    const Ran r = run_tool(tools, {fs::to_text(tools.linker), "@" + native_text(script)}, out.parent_path());
     return {r.ok && is_file(out) ? std::optional<stdfs::path>(out) : std::nullopt, r.log};
 }
 

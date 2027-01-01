@@ -36,9 +36,9 @@ Also:
     disassemble FILE                CodeBreaker's disassembler: any program or ROM, for any processor (`disassemble
                                     --list`)
     assemble SOURCE --cpu NAME      CodeBreaker's assembler: source for any processor to its bytes (`assemble --list`)
-    compile SOURCE.c                CodeBreaker's own C compiler: C to an object, called as OpenWatcom's wcc / wcc386
-    link                            CodeBreaker's linker: objects to a program, called as Microsoft's LINK or as
-                                    OpenWatcom's wlink
+    compile SOURCE.c                CodeBreaker's own C compiler: C to an object, with the module builds' switches
+    link                            CodeBreaker's linker: objects to a program, called as Microsoft's LINK or with
+                                    directives
     cl                              CodeBreaker's own C and C++ compiler, called as Microsoft's cl: for makefiles
     lib                             CodeBreaker's librarian: objects to a library, called as Microsoft's LIB
     implib                          import library of 16-bit DLLs, called as Microsoft's IMPLIB

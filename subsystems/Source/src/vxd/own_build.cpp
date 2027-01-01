@@ -1,6 +1,6 @@
-// source/vxd/owbuild.cpp -- a ring-0 VxD built with CodeBreaker's own tools (see owbuild.hpp).
+// source/vxd/own_build.cpp -- a ring-0 VxD built with CodeBreaker's own tools (see own_build.hpp).
 // cb-unity: alone
-#include "source/vxd/owbuild.hpp"
+#include "source/vxd/own_build.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -17,9 +17,9 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "source/vxd/tree.hpp"
-#include "toolchain/watcom.hpp"
+#include "toolchain/wincompiler.hpp"
 
-namespace cb::source::vxd::owbuild {
+namespace cb::source::vxd::own_build {
 
 namespace stdfs = std::filesystem;
 namespace le = formats::le;
@@ -52,8 +52,7 @@ bool assemble_object(const stdfs::path& folder, const std::string& file, const s
 }  // namespace
 
 Tools tools_of_this_program() {
-    const toolchain::watcom::OpenWatcom ours{stdfs::path()};
-    return {.wasm = ours.tool("wasm"), .wlink = ours.tool("wlink")};
+    return {.assembler = toolchain::wincompiler::assembler(), .linker = toolchain::wincompiler::linker()};
 }
 
 Result build_vxd(const Environment& env, const le::Module& driver, std::string_view name, const stdfs::path& out, bool byte_exact) {
@@ -69,7 +68,7 @@ Result build_vxd(const Environment& env, const le::Module& driver, std::string_v
         force_raw = link::byte_exact_force_raw(env.link, driver).force_raw;
         options.force_raw = &force_raw;
     } else {
-        options.probe = tree::Probe{tree::Probe::Kind::Wasm, tools.wasm};
+        options.probe = tree::Probe{tree::Probe::Kind::Builds, tools.assembler};
     }
     const std::string upper = text::upper(name);
     const std::vector<std::string> files = tree::emit_tree(driver, upper, out, env.link.names, options);
@@ -82,7 +81,7 @@ Result build_vxd(const Environment& env, const le::Module& driver, std::string_v
         if (fs::read_text(folder / file).find("public VXD_DDB") != std::string::npos) has_ddb = true;
         const std::string object = file.substr(0, file.size() - 4) + ".obj";
         // the byte-exact build uses the same MASM-mode assembler (COFF) the force-raw set was verified against (x86asm, in this process);
-        // the buildable one uses wasm
+        // the buildable one the builds' assembler
         bool made = false;
         if (byte_exact) {
             made = assemble_object(folder, file, object);
@@ -90,7 +89,7 @@ Result build_vxd(const Environment& env, const le::Module& driver, std::string_v
             process::ProcessSpec spec;
             spec.cwd = folder;
             spec.timeout = kToolLimit;
-            spec.argv = {fs::to_text(tools.wasm), "-zcm=masm", "-q", "-fo=" + object, file};
+            spec.argv = {fs::to_text(tools.assembler), "-zcm=masm", "-q", "-fo=" + object, file};
             made = process::run(spec).exit_code == 0;
         }
         if (made && is_file(folder / object)) objects.push_back(object);
@@ -100,13 +99,13 @@ Result build_vxd(const Environment& env, const le::Module& driver, std::string_v
         result.error = "assemble failed: " + text::join(failed, ", ");
         return result;
     }
-    // (what `system win_vxd` stands for in Open Watcom's wlink.lnk)
+    // (a driver for Windows)
     const std::string_view system = "option osname='Windows VxD'\nformat windows vxd";
     std::string link_file = std::format("{}\nname {}.vxd\noption quiet\nfile {}\n", system, text::lower(name), text::join(objects, ","));
     if (has_ddb) link_file += "export VXD_DDB.1\n";   // a VxD's single required export is its DDB
     fs::write_text(folder / "link.lnk", link_file);
     process::ProcessSpec link_spec;
-    link_spec.argv = {fs::to_text(tools.wlink), "@link.lnk"};
+    link_spec.argv = {fs::to_text(tools.linker), "@link.lnk"};
     link_spec.cwd = folder;
     link_spec.timeout = kToolLimit;
     process::run(link_spec);
@@ -160,7 +159,7 @@ BundleResult build_w3(const Environment& env, const stdfs::path& bundle, const s
         std::uint32_t end = static_cast<std::uint32_t>(data.size());
         for (const Component& other : components)
             if (other.offset > c.offset) end = std::min(end, other.offset);
-        fs::ScopedTempDir scratch("cbowbuildw3");
+        fs::ScopedTempDir scratch("cbownbuildw3");
         const stdfs::path part = scratch.path() / "part.vxd";
         fs::write_file(part, ByteView(data).subspan(c.offset, end - c.offset));
         const auto modules = le::open_modules(part);
@@ -217,7 +216,7 @@ BundleResult build_w3(const Environment& env, const stdfs::path& bundle, const s
 
 int main(const CommandEnvironment& env, std::span<const std::string> args) {
     const cli::Command command{
-        "owbuild",
+        "own-build",
         "a driver built from its source with an assembler and a linker only",
         {cli::Positional{"vxd", "a .vxd or .386 file, or a corpus name", true},
          cli::Option{"--out", "", "where the built driver goes (default: the state folder's vxd_ow)", cli::Arg::Value, "DIR"}},
@@ -237,10 +236,10 @@ int main(const CommandEnvironment& env, std::span<const std::string> args) {
             return kExitOk;
         },
         {}, {}, {}};
-    const cli::Cli program("owbuild", {command});
-    std::vector<std::string> line = {"owbuild"};
+    const cli::Cli program("own-build", {command});
+    std::vector<std::string> line = {"own-build"};
     line.insert(line.end(), args.begin(), args.end());
     return program.run(line);
 }
 
-}  // namespace cb::source::vxd::owbuild
+}  // namespace cb::source::vxd::own_build

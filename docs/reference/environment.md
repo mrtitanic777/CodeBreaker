@@ -169,7 +169,7 @@ A tool, a folder or a file CodeBreaker would otherwise look for itself.
 | `CB_MAIN_CHECKOUT` | path | The main checkout when you work in another copy (tests that need the shared test inputs) *(tests)* |
 | `CB_MCP_LAUNCHER` | text | The command that starts the background service for the MCP server (default: this program) |
 | `CB_MSYS2` | path | The MSYS2 folder (default: found on this computer) |
-| `CB_OPENWATCOM` | path | The Open Watcom folder (default: the toolchain's) |
+| `CB_OPENWATCOM` | path | Not read any more: the builds use CodeBreaker's own tools |
 | `CB_PCODECHECK` | path | The p-code check program (default: pcodecheck beside the decompiler engine) |
 | `CB_PYTHON` | path | The Python program the Python lane runs (default: python on PATH) |
 | `CB_RESEARCH` | path | The folder of Microsoft compiler research material (tests that need it) *(tests)* |

@@ -139,7 +139,7 @@ CB_TEST("build.source_form.a_typed_variable_is_named_too", [] {
     const std::filesystem::path b = dir.path();
     fs::write_text(b / "m.h", "int sub_7_2C3A(int a1);\n");
     std::map<std::filesystem::path, build::functions::MadeObject> made;
-    made[b / "s07/f0000.obj"] = {"wcc", {"-zq"}, "f0000.c", "#include \"m.h\"\n\nint sub_7_2C3A(a1)\nint a1;\n{\n  int iVar1;\n  iVar1 = GetDC(a1);\n  return iVar1;\n}\n", b / "s07"};
+    made[b / "s07/f0000.obj"] = {"cb_cc16", {"-zq"}, "f0000.c", "#include \"m.h\"\n\nint sub_7_2C3A(a1)\nint a1;\n{\n  int iVar1;\n  iVar1 = GetDC(a1);\n  return iVar1;\n}\n", b / "s07"};
     sf::Input in;
     in.build_folder = b;
     in.module = "sysdm.cpl";
@@ -167,9 +167,9 @@ CB_TEST("build.source_form.written_folder", [] {
                                           "file data.obj", "file s03/f0000.obj", "file s03/f0001.obj", "file asm/frame03_01.obj",
                                           "option stub=stub.exe", "import _KERNEL_18 KERNEL.18", "library clibm.lib"};
     std::map<std::filesystem::path, build::functions::MadeObject> made;
-    made[b / "data.obj"] = {"wcc", {"-zq", "-nc=XCODE"}, "data.c", "#include \"m.h\"\n\nchar codebreaker_data_segment = 1;\n", b};
-    made[b / "s03/f0000.obj"] = {"wcc", {"-zq", "-nt=CODE3"}, "f0000.c", "#include \"m.h\"\n\nint sub_3_0488(void)\n{\n  return KERNEL_18(1);\n}\n", b / "s03"};
-    made[b / "s03/f0001.obj"] = {"wcc", {"-zq", "-nt=CODE3"}, "f0001.c", "#include \"m.h\"\n\nint WEP(void)\n{\n  return sub_3_0488();\n}\n", b / "s03"};
+    made[b / "data.obj"] = {"cb_cc16", {"-zq", "-nc=XCODE"}, "data.c", "#include \"m.h\"\n\nchar codebreaker_data_segment = 1;\n", b};
+    made[b / "s03/f0000.obj"] = {"cb_cc16", {"-zq", "-nt=CODE3"}, "f0000.c", "#include \"m.h\"\n\nint sub_3_0488(void)\n{\n  return KERNEL_18(1);\n}\n", b / "s03"};
+    made[b / "s03/f0001.obj"] = {"cb_cc16", {"-zq", "-nt=CODE3"}, "f0001.c", "#include \"m.h\"\n\nint WEP(void)\n{\n  return sub_3_0488();\n}\n", b / "s03"};
     made[b / "asm/frame03_01.obj"] = {"own-asm16", {}, "asm/frame03_01.asm", "        extrn _KERNEL_18:far\nend\n", b};
     sf::Input in;
     in.build_folder = b;

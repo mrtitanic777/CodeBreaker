@@ -8,9 +8,9 @@
   "binnt/wcc386.exe",
   "binnt64/wcc386.exe"
  ],
- "needed_for": "rebuilding Windows and DOS programs from their C",
+ "needed_for": "nothing any more",
  "download": "https://github.com/open-watcom/open-watcom-v2/releases",
- "description": "The headers, libraries and tools the built-in C compiler uses.",
+ "description": "Not needed any more: CodeBreaker builds with its own compiler, headers and libraries.",
  "find": [
   {
    "env": "WATCOM"

@@ -582,7 +582,7 @@ CB_TEST("verify.reconstruct.a_lane_whose_tools_are_missing_has_no_digest", [] {
             static const std::string kName = "notools";
             return kName;
         }
-        lanes::Profile profile(const std::filesystem::path&) const override { throw ToolError("wasm", 1, "OpenWatcom is not set up"); }
+        lanes::Profile profile(const std::filesystem::path&) const override { throw ToolError("cb_asm", 1, "it is not there"); }
         std::unique_ptr<lanes::Prepared> prepare(const std::filesystem::path&, const std::filesystem::path&) const override { return nullptr; }
         lanes::Built build(const lanes::Prepared&, const std::filesystem::path&, const std::filesystem::path&) const override { return {}; }
     };

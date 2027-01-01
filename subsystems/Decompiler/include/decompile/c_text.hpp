@@ -63,7 +63,7 @@ using Va = std::int64_t;
 
 // ---- constants --------------------------------------------------------------------------------------------------------
 
-// The options OpenWatcom's 32-bit compiler is given (decompiled C is stdcall by default: -ecd).
+// The options the 32-bit compiler is given (decompiled C is stdcall by default: -ecd).
 std::span<const std::string_view> cflags();
 // The C the 16-bit modules' headers start with (base types, helpers); the 32-bit one is the types and helpers below.
 std::string_view header16();

@@ -1,4 +1,4 @@
-// Whole modules built by the program beside the tests, with an empty folder in the place of Open Watcom's. The modules are made here, by our own compiler
+// Whole modules built by the program beside the tests, with an empty folder in the place of any other tools. The modules are made here, by our own compiler
 // and linker.
 #include <chrono>
 #include <cstdint>
@@ -15,7 +15,7 @@
 #include "core/testing.hpp"
 #include "formats/pe.hpp"
 #include "jobs/workers.hpp"
-#include "toolchain/watcom.hpp"
+#include "toolchain/wincompiler.hpp"
 
 namespace {
 
@@ -236,13 +236,11 @@ CB_TEST("own_build.a_32_bit_module_with_a_refused_function_and_one_that_lacks_a_
 // The functions of a 32-bit module as they are linked to be judged: `option undefsok` lets a link go through without the C library, and then what calls it
 // does something else than the original.
 CB_TEST("own_build.a_32_bit_function_that_is_judged_has_the_c_library", [] {
-    const toolchain::watcom::OpenWatcom ow{std::filesystem::path()};
     if (!own_tools::available()) throw testing::Skipped("needs the build tools in the kernel");
-    constexpr auto k32 = toolchain::watcom::Target::Win32;
     functions::Tools32 tools;
-    tools.wcc = {ow.cc(k32), {}};
-    tools.wlink = ow.tool("wlink");
-    tools.wasm = ow.tool("wasm");
+    tools.compiler = {toolchain::wincompiler::compiler(toolchain::wincompiler::Target::Win32), {}};
+    tools.linker = toolchain::wincompiler::linker();
+    tools.assembler = toolchain::wincompiler::assembler();
     tools.link_head = {"option map"};
     tools.publics = [](ByteView) { return Words{"_measured"}; };
     const fs::ScopedTempDir dir("ownbuild");

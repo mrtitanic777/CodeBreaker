@@ -26,7 +26,6 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::driver_lane() {
     }
     Impl& i = *impl_;
     knowledge::Knowledge& kb = i.knowledge();
-    const toolchain::watcom::OpenWatcom ow = i.openwatcom();
     const config::Config& config = i.config;
     emulate::pcode::LifterSet* lifters = i.lifters();
     base::Corpus& corpus = *i.corpus;
@@ -41,14 +40,13 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::driver_lane() {
     } catch (const Error&) {
     }
     const std::filesystem::path kit = symbols::driver_services::find_include_dir(config.text("driver_kit"), design_reference);
-    const build::driver::Tools tools = build::driver::find_tools(ow, kit, config.state());
+    const build::driver::Tools tools = build::driver::find_tools(kit, config.state());
 
     verify::lanes::DriverLaneSpec spec;
     if (const LaneMakers* makers = lane_makers()) makers->driver(tools, spec);
-    spec.tools = [tools] {
+    spec.tools = [] {
         std::map<std::string, stdfs::path> out;
-        out["wasm"] = tools.wasm;
-        out["wlink"] = tools.wlink;
+        for (const auto& [name, program] : toolchain::old_names::kStamped) out.emplace(name, program);   // (the names are in the stamps of kept verdicts)
         return out;
     };
     spec.services = table.get();

@@ -618,7 +618,7 @@ if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
 endif()
 set_target_properties(cb_sqlite3 PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# The toolchain drivers (docs/sdk/README.md, rule 3, layer 1): where each compiler and assembler is and how it runs (OpenWatcom,
+# The toolchain drivers (docs/sdk/README.md, rule 3, layer 1): where each compiler and assembler is and how it runs (CodeBreaker's own,
 # Microsoft C 6), and the DOS hosting that runs the period tools (the native DOS runner).
 cb_area(toolchain)
 cb_area(database)

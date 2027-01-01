@@ -242,7 +242,7 @@ CB_TEST("build.assembly.culprits_ignores_patched_fields_and_unkeyed_pieces", [] 
 
 namespace {
 
-// OpenWatcom's tools stood in for by batch files: the "assembler" copies a canned object file to where it was asked to
+// The tools stood in for by batch files: the "assembler" copies a canned object file to where it was asked to
 // write one, after refusing the lines that hold BADINSN, as the real one refuses what it cannot encode; the "linker"
 // copies its script to the file its `name` line names.
 struct FakeTools {
@@ -250,7 +250,7 @@ struct FakeTools {
     Tools tools;
 
     FakeTools() {
-        tools.wasm = testing::write_stand_in(dir.path() / "wasm",
+        tools.assembler = testing::write_stand_in(dir.path() / "wasm",
                        "@echo off\r\n"
                        "set o=%~3\r\n"   // (cmd takes the = of -fo=<object> for a separator: the object is argument 3, the source 4)
                        "findstr /C:\"BADINSN\" \"%~4\" >nul\r\n"
@@ -268,7 +268,7 @@ if grep -qF BADINSN "$src"; then
 fi
 cp "$(dirname "$0")/canned.obj" "$o"
 )SH");
-        tools.wlink = testing::write_stand_in(dir.path() / "wlink",
+        tools.linker = testing::write_stand_in(dir.path() / "wlink",
                        "@echo off\r\n"
                        "set s=%~1\r\n"
                        "set s=%s:~1%\r\n"
@@ -318,7 +318,7 @@ CB_TEST("build.assembly.the_assembler_is_run_and_its_object_found", [] {
     CB_CHECK(!none.file.has_value());
     CB_CHECK(has(none.log, "no assembler"));
     Tools missing = fake.tools;
-    missing.wasm = fake.dir.path() / "not-there.exe";
+    missing.assembler = fake.dir.path() / "not-there.exe";
     CB_CHECK(!assemble(missing, fake.dir.path() / "a.asm", fake.dir.path()).file.has_value());
 });
 

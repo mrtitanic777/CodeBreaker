@@ -25,6 +25,7 @@
 #include "decompile/period16.hpp"
 #include "formats/omf.hpp"
 #include "toolchain/asm/own_assembler.hpp"
+#include "toolchain/wincompiler.hpp"
 #include "tool_calls.hpp"
 
 namespace cb::build::functions {
@@ -156,7 +157,7 @@ struct Complaint {
     bool with_line = false;
 };
 
-Complaint complaint_wcc(std::string_view log, std::string_view text) {
+Complaint complaint_numbered(std::string_view log, std::string_view text) {
     static const Regex error_line(R"(\((\d+)\): Error! (E\d+: [^\r\n]*))");
     Complaint c;
     if (const auto m = error_line.search(log)) {
@@ -178,7 +179,7 @@ Complaint complaint_wcc(std::string_view log, std::string_view text) {
 // The same of WinCompiler's own compiler. The line is that of the text, as above.
 Complaint complaint_own(std::string_view log, std::string_view file, std::string_view text) {
     const auto error = own_front::first_error(log, file);
-    if (!error) return complaint_wcc(log, text);
+    if (!error) return complaint_numbered(log, text);
     Complaint c{head_of(error->text, kMaxReason), true};
     const std::vector<std::string_view> lines = text::lines(text);
     if (error->line > 2 && error->line - 3 < lines.size()) c.why += " -- " + head_of(text::trim(lines[error->line - 3]), kMaxSourceLine);
@@ -199,8 +200,7 @@ std::string made_by(const MadeOf& tools) { return " made by the own compiler " +
 std::string linked_by(const MadeOf& tools) { return " linked by " + tools.linker; }
 
 std::string built_in_compiler(const stdfs::path& exe, const MadeOf& tools) {
-    const std::string stem = text::lower(fs::to_text(exe.stem()));
-    if (stem != "wcc" && stem != "wcc386") return {};
+    if (!own_front::takes(exe)) return {};
     return "own compiler " + tools.compiler;
 }
 
@@ -491,7 +491,7 @@ CompileOutcome run_compile(const Compiler& cc, std::span<const std::string> cfla
         // no listing file: the log is what was on the console
     }
     if (r.timed_out) return {"the compiler ran past its time limit and was stopped", false};
-    const Complaint c = complaint_wcc(log, text);
+    const Complaint c = complaint_numbered(log, text);
     return {c.why, c.with_line};
 }
 
@@ -549,13 +549,13 @@ struct FunctionBuilder::Impl {
     int jobs_for(std::optional<int> jobs) const { return jobs && *jobs > 0 ? *jobs : parallel::workers(options.workers); }
 
     // Link: <outdir>/m.dll from the lines of m.lnk. Returns the DLL's path, or nullopt and the reason.
-    std::pair<std::optional<stdfs::path>, std::string> link(const stdfs::path& wlink, const Env& env, const stdfs::path& outdir,
+    std::pair<std::optional<stdfs::path>, std::string> link(const stdfs::path& linker, const Env& env, const stdfs::path& outdir,
                                                             const std::vector<std::string>& lines) {
         write_source(outdir / "m.lnk", text::join(lines, "\n") + "\n");
         remove_quietly(outdir / "m.dll");
         remove_quietly(outdir / "m.map");
         const std::vector<std::string> args = {"@m.lnk"};
-        const process::ProcessResult r = run_tool(wlink, args, outdir, env, kLinkTimeout);
+        const process::ProcessResult r = run_tool(linker, args, outdir, env, kLinkTimeout);
         const std::string log = log_of(r);
         {
             std::lock_guard lock(links_mutex);
@@ -885,7 +885,7 @@ std::string chunked(const Bytes& image) {
 }
 
 void require_tool(const stdfs::path& exe, const char* what) {
-    if (!toolchain::watcom::can_start(exe)) throw UsageError(std::string(what) + " is not set up (settings.json: openwatcom)");
+    if (!toolchain::wincompiler::can_start(exe)) throw UsageError(std::string(what) + " is not there: " + fs::to_text(exe));
 }
 
 // The names that a link with `option undefsok` left undefined, by the function's object that uses each: {f0003: {_strlen}}.
@@ -910,13 +910,13 @@ bool contains_name(const std::vector<std::string>& v, const std::string& x) { re
 }  // namespace
 
 Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
-    require_tool(tools.wcc.exe, "the 16-bit compiler");
-    require_tool(tools.wlink, "the linker");
-    const Compiler& wcc = tools.wcc;
+    require_tool(tools.compiler.exe, "the 16-bit compiler");
+    require_tool(tools.linker, "the linker");
+    const Compiler& cc = tools.compiler;
     const stdfs::path& outdir = in.outdir;
     ExtraFlags more;
     for (const auto& [name, seg] : in.code_segment) more[name] = {"-nt=CODE" + std::to_string(seg)};
-    Compiled c = compile_all(wcc, cflags16(), in.header, in.texts, in.order, outdir, in.jobs, more);
+    Compiled c = compile_all(cc, cflags16(), in.header, in.texts, in.order, outdir, in.jobs, more);
     std::map<std::string, std::string>& stems = c.stems;
     Reasons dropped = std::move(c.dropped);
     std::vector<std::string> live;
@@ -927,14 +927,14 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     std::vector<std::string> data = {"unsigned char codebreaker_data_start[] = {1};"};
     for (const auto& [n, image] : in.segments)   // other segments the code reads from
         data.push_back(std::format("uint1 __based(__segname(\"CODEBREAKER_SEGMENT_{0}\")) codebreaker_segment_{0}[] = {{\n{1}\n}};", n, chunked(image)));
-    const std::string data_problem = compile(wcc, cflags16(), outdir, "data", text::join(data, "\n"));
+    const std::string data_problem = compile(cc, cflags16(), outdir, "data", text::join(data, "\n"));
     // (every routine our code calls is among ours)
     std::vector<std::string> lines = {"format windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok", "option stack=8k, heapsize=1k"};
     std::vector<std::pair<int, std::string>> images;   // (first in their segments: at offset 0)
     for (const auto& [seg, image] : in.code_image) {
         const std::string stem = std::format("image{:02}", seg);
         const std::string source = std::format("uint1 __based(__segname(\"_CODE\")) codebreaker_code_image_{}[] = {{\n{}\n}};", seg, chunked(image));
-        if (compile(wcc, plus(cflags16(), "-nt=CODE" + std::to_string(seg)), outdir, stem, source).empty())
+        if (compile(cc, plus(cflags16(), "-nt=CODE" + std::to_string(seg)), outdir, stem, source).empty())
             images.emplace_back(seg, "file " + stem + ".obj");
     }
     if (!images.empty()) lines.push_back("option packcode=0");   // (each its own segment, not packed after another)
@@ -943,7 +943,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         if (stems.contains(n)) lines.push_back("file " + stems.at(n) + ".obj");
     for (const auto& [seg, source] : in.code_data) {   // (beside the functions of its segment)
         const std::string stem = std::format("code{:02}", seg);
-        if (compile(wcc, plus(cflags16(), "-nt=CODE" + std::to_string(seg)), outdir, stem, source).empty())
+        if (compile(cc, plus(cflags16(), "-nt=CODE" + std::to_string(seg)), outdir, stem, source).empty())
             lines.push_back("file " + stem + ".obj");
     }
     lines.push_back("file data.obj");
@@ -972,7 +972,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         lines.push_back(std::format("import {}{} {}.{}", sdk_order ? "" : "_", sdk_order ? text::upper(name) : name, import.module,
                                     import.name.empty() ? std::to_string(import.ordinal) : import.name));
     }
-    auto [dll, why] = impl_->link(tools.wlink, wcc.env, outdir, lines);
+    auto [dll, why] = impl_->link(tools.linker, cc.env, outdir, lines);
     // A segment holds 64K. Where the rebuilt functions of one of the original's segments come to more (other compiler; or
     // the decompiler took a table for code and wrote pages of it), the largest are replaced by stand-ins until the rest
     // fit: those few are not built, the others are judged.
@@ -988,10 +988,10 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
             const auto stem = by_stem.find(std::string(apart->group(1)));
             if (stem != by_stem.end() && contains_name(live, stem->second)) {
                 const std::string& n = stem->second;
-                if (!compile(wcc, flags_for(cflags16(), more, n), outdir, stems.at(n), stand_in(in.texts.at(n))).empty()) break;
+                if (!compile(cc, flags_for(cflags16(), more, n), outdir, stems.at(n), stand_in(in.texts.at(n))).empty()) break;
                 dropped.insert_or_assign(n, "reaches near for something in another segment");
                 live.erase(std::remove(live.begin(), live.end(), n), live.end());
-                std::tie(dll, why) = impl_->link(tools.wlink, wcc.env, outdir, lines);
+                std::tie(dll, why) = impl_->link(tools.linker, cc.env, outdir, lines);
                 continue;
             }
         }
@@ -1006,7 +1006,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         });
         if (image != images.end()) {   // (the original's image goes first)
             lines.erase(std::find(lines.begin(), lines.end(), image->second));
-            std::tie(dll, why) = impl_->link(tools.wlink, wcc.env, outdir, lines);
+            std::tie(dll, why) = impl_->link(tools.linker, cc.env, outdir, lines);
             continue;
         }
         std::vector<std::pair<std::uint64_t, std::string>> sized;
@@ -1019,7 +1019,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         std::int64_t freed = 0;
         for (const auto& [size, n] : sized) {
             if (freed >= need) break;
-            if (compile(wcc, flags_for(cflags16(), more, n), outdir, stems.at(n), stand_in(in.texts.at(n))).empty()) {
+            if (compile(cc, flags_for(cflags16(), more, n), outdir, stems.at(n), stand_in(in.texts.at(n))).empty()) {
                 freed += static_cast<std::int64_t>(size);
                 dropped.insert_or_assign(n, "too large: the functions of its segment do not fit in 64K when rebuilt");
             }
@@ -1029,7 +1029,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         for (const std::string& n : live)
             if (!dropped.contains(n)) kept.push_back(n);
         live = std::move(kept);
-        std::tie(dll, why) = impl_->link(tools.wlink, wcc.env, outdir, lines);
+        std::tie(dll, why) = impl_->link(tools.linker, cc.env, outdir, lines);
     }
     // A function that uses a name nothing has would run into nothing there: that is no verdict on its C. A stand-in takes its place, and the reason
     // names what is missing.
@@ -1039,11 +1039,11 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
             const auto of = by_stem.find(stem);
             if (of == by_stem.end() || !contains_name(live, of->second)) continue;
             const std::string& n = of->second;
-            replaced |= compile(wcc, flags_for(cflags16(), more, n), outdir, stem, stand_in(in.texts.at(n))).empty();
+            replaced |= compile(cc, flags_for(cflags16(), more, n), outdir, stem, stand_in(in.texts.at(n))).empty();
             dropped.insert_or_assign(n, links_without(names));
             std::erase(live, n);
         }
-        if (replaced) std::tie(dll, why) = impl_->link(tools.wlink, wcc.env, outdir, lines);
+        if (replaced) std::tie(dll, why) = impl_->link(tools.linker, cc.env, outdir, lines);
     }
     Built16 built;
     Labels labels;
@@ -1114,10 +1114,10 @@ std::optional<std::string> in_the_original(const Tools32& tools, const stdfs::pa
     lines.push_back("_TEXT ends");
     lines.push_back("end");
     write_source(outdir / "original.asm", text::join(lines, "\n") + "\n");
-    if (tools.wasm.empty()) return std::nullopt;
+    if (tools.assembler.empty()) return std::nullopt;
     remove_quietly(outdir / "original.obj");
     const std::vector<std::string> args = {"-zq", "-fo=original.obj", "original.asm"};
-    (void)run_tool(tools.wasm, args, outdir, tools.wcc.env, kAssemblerTimeout);
+    (void)run_tool(tools.assembler, args, outdir, tools.compiler.env, kAssemblerTimeout);
     std::error_code ec;
     return stdfs::is_regular_file(outdir / "original.obj", ec) ? std::optional<std::string>("original.obj") : std::nullopt;
 }
@@ -1132,10 +1132,10 @@ bool is_decorated(std::string_view symbol, std::string_view name) {   // [_@]nam
 }  // namespace
 
 Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
-    require_tool(tools.wcc.exe, "the 32-bit compiler");
-    require_tool(tools.wlink, "the linker");
+    require_tool(tools.compiler.exe, "the 32-bit compiler");
+    require_tool(tools.linker, "the linker");
     const stdfs::path& outdir = in.outdir;
-    Compiled c = compile_all(tools.wcc, plus(in.cflags, "-e=20"), in.header, in.texts, in.order, outdir, in.jobs);
+    Compiled c = compile_all(tools.compiler, plus(in.cflags, "-e=20"), in.header, in.texts, in.order, outdir, in.jobs);
     std::map<std::string, std::string>& stems = c.stems;
     Reasons dropped = std::move(c.dropped);
     std::vector<std::string> gone;
@@ -1200,7 +1200,7 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
     // Those are the original's: GDI32's CreateBrushIndirect calls its own CreatePatternBrush, not an import of GDI32.
     if (!lacking.empty())
         if (const auto there = in_the_original(tools, outdir, lacking, in.originals)) lines.push_back("file " + *there);
-    auto [dll, why] = impl_->link(tools.wlink, tools.wcc.env, outdir, with_exports(lines));
+    auto [dll, why] = impl_->link(tools.linker, tools.compiler.env, outdir, with_exports(lines));
     if (dll && !in.originals.empty()) {
         static const Regex undefined_rx(R"(W1028: (\S+) is an undefined reference)");
         std::vector<std::string> missing;
@@ -1215,7 +1215,7 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
             missing.insert(missing.end(), lacking.begin(), lacking.end());
             if (const auto there = in_the_original(tools, outdir, missing, in.originals)) {
                 more_lines.push_back("file " + *there);
-                std::tie(dll, why) = impl_->link(tools.wlink, tools.wcc.env, outdir, with_exports(more_lines));
+                std::tie(dll, why) = impl_->link(tools.linker, tools.compiler.env, outdir, with_exports(more_lines));
                 lines = std::move(more_lines);
                 lacking = std::move(missing);
             }
@@ -1243,7 +1243,7 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
         }
         std::erase(lines, "file original.obj");
         if (const auto there = in_the_original(tools, outdir, lacking, in.originals)) lines.push_back("file " + *there);
-        std::tie(dll, why) = impl_->link(tools.wlink, tools.wcc.env, outdir, with_exports(lines));
+        std::tie(dll, why) = impl_->link(tools.linker, tools.compiler.env, outdir, with_exports(lines));
     }
     built.dropped = std::move(dropped);
     if (!dll) {

@@ -61,10 +61,10 @@ CB_TEST("source.vxd.tree.segment_class_by_flags", [] {
 CB_TEST("source.vxd.tree.error_lines_of_each_assembler", [] {
     const std::string nasm = "a.asm:12: error: parser: instruction expected\nA.ASM:7: Fatal: out of memory\nx:3: warning: nothing\nb.asm:99:  ERROR: shouted\n";
     CB_CHECK(tr::error_lines(nasm, tr::Probe::Kind::Nasm) == (std::vector<std::size_t>{12, 7, 99}));
-    const std::string wasm = "a.asm(31): Error! E032: nope\na.asm(32): Warning! W001: fine\na.asm(5): error: lower\nfoo (8)\n";
-    CB_CHECK(tr::error_lines(wasm, tr::Probe::Kind::Wasm) == (std::vector<std::size_t>{31, 5}));
+    const std::string said = "a.asm(31): Error! E032: nope\na.asm(32): Warning! W001: fine\na.asm(5): error: lower\nfoo (8)\n";
+    CB_CHECK(tr::error_lines(said, tr::Probe::Kind::Builds) == (std::vector<std::size_t>{31, 5}));
     CB_CHECK(tr::error_lines("", tr::Probe::Kind::Nasm).empty());
-    CB_CHECK(tr::error_lines("a.asm:12: error", tr::Probe::Kind::Wasm).empty());   // the other assembler's spelling is not this one's
+    CB_CHECK(tr::error_lines("a.asm:12: error", tr::Probe::Kind::Builds).empty());   // the other assembler's spelling is not this one's
 });
 
 CB_TEST("source.vxd.tree.the_entry_table_names_the_ddb", [] {

@@ -1,8 +1,8 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of source/vxd/owbuild: where the OpenWatcom tools are, the W3 bundle header, and what a build says when the tools are not there. A build
-// with the real tools runs where the settings name them (SPLITTER.VXD, which builds into a 1935-byte driver with one object); the
+// Tests of source/vxd/own_build: the W3 bundle header, and a build
+// of a driver (SPLITTER.VXD, which builds into a 1935-byte driver with one object); the
 // proof that the images are the recorded ones is in the report of the change.
-#include "source/vxd/owbuild.hpp"
+#include "source/vxd/own_build.hpp"
 
 #include <tuple>
 
@@ -13,10 +13,9 @@
 #include "core/log.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
-#include "toolchain/watcom.hpp"
 
 namespace vx = cb::source::vxd;
-namespace ow = cb::source::vxd::owbuild;
+namespace ow = cb::source::vxd::own_build;
 
 namespace {
 
@@ -38,7 +37,7 @@ cb::Bytes ow_bundle(std::uint32_t lfa, std::initializer_list<std::tuple<const ch
 }
 
 struct OwWorld {
-    cb::fs::ScopedTempDir dir{"owbuildtest"};
+    cb::fs::ScopedTempDir dir{"ownbuildtest"};
     vx::DdkNames names;
     vx::masm::Toolchain no_tools;
     std::unique_ptr<vx::link::Environment> link;
@@ -51,7 +50,7 @@ struct OwWorld {
 
 }  // namespace
 
-CB_TEST("source.vxd.owbuild.the_header_of_a_w3_bundle", [] {
+CB_TEST("source.vxd.own_build.the_header_of_a_w3_bundle", [] {
     const cb::Bytes bundle = ow_bundle(0x100, {{"VMM", 0x2000, 0x1800}, {"VKD     ", 0x4000, 0x900}, {"A", 0x6000, 7}});
     const std::vector<ow::Component> parts = ow::w3_components(bundle);
     CB_CHECK_EQ(parts.size(), std::size_t{3});
@@ -69,7 +68,7 @@ CB_TEST("source.vxd.owbuild.the_header_of_a_w3_bundle", [] {
     CB_CHECK_THROWS_AS(cb::TruncatedError, ow::w3_components(cut));
 });
 
-CB_TEST("source.vxd.owbuild.a_file_that_is_no_bundle_is_refused", [] {
+CB_TEST("source.vxd.own_build.a_file_that_is_no_bundle_is_refused", [] {
     OwWorld world(ow::tools_of_this_program());
     cb::fs::write_file(world.dir.path() / "not-a-bundle.vxd", cb::fs::read_file(cb::testing::data_path("formats/testdata/splitter.vxd")));
     const ow::BundleResult b = ow::build_w3(*world.env, world.dir.path() / "not-a-bundle.vxd", world.dir.path() / "out");
@@ -77,8 +76,8 @@ CB_TEST("source.vxd.owbuild.a_file_that_is_no_bundle_is_refused", [] {
     CB_CHECK_EQ(b.error, "not a W3 bundle");
 });
 
-// Our own assembler and the linker in Core.dll need nothing of an Open Watcom folder.
-CB_TEST("source.vxd.owbuild.our_own_tools_build_without_the_folder", [] {
+// Our own assembler and the linker in Core.dll need no folder of tools.
+CB_TEST("source.vxd.own_build.our_own_tools_build_without_the_folder", [] {
     OwWorld world(ow::tools_of_this_program());
     const cb::formats::le::Module splitter = cb::formats::le::Module::open(cb::testing::data_path("formats/testdata/splitter.vxd"));
     const ow::Result r = ow::build_vxd(*world.env, splitter, "SPLITTER", world.dir.path() / "out");
@@ -90,7 +89,7 @@ CB_TEST("source.vxd.owbuild.our_own_tools_build_without_the_folder", [] {
     CB_CHECK_EQ(built.exports().size(), splitter.exports().size());   // (the DDB)
 });
 
-CB_TEST("source.vxd.owbuild.the_command_says_what_happened_to_the_first_driver", [] {
+CB_TEST("source.vxd.own_build.the_command_says_what_happened_to_the_first_driver", [] {
     OwWorld world(ow::tools_of_this_program());
     cb::fs::ScopedEnv no_name{"CB_CORPUS_NAME", std::nullopt};
     cb::fs::ScopedEnv root{"CB_CORPUS_ROOT", cb::fs::to_text(world.dir.path() / "corpus")};
@@ -118,7 +117,7 @@ CB_TEST("source.vxd.owbuild.the_command_says_what_happened_to_the_first_driver",
     }
 });
 
-CB_TEST("source.vxd.owbuild.splitter_builds_with_the_real_tools", [] {
+CB_TEST("source.vxd.own_build.splitter_builds_with_the_real_tools", [] {
     // with the configuration in force; the byte-exact objects come from x86asm
     const cb::config::Config& config = cb::config::current();
     const ow::Tools tools = ow::tools_of_this_program();

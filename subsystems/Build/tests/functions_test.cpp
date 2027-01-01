@@ -16,7 +16,7 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
-// ---- stand-ins for OpenWatcom: batch files that act like the tools do on what the builds ask of them ---------------
+// ---- stand-ins for the tools: batch files that act like the tools do on what the builds ask of them ---------------
 
 // The compiler: the last argument is the source file. It logs its whole command line to calls.txt (in the folder it
 // runs in), and answers by what the source says: FAIL_WITH_LINE is an error with a line number (the third line of the
@@ -82,7 +82,7 @@ else echo REAL > "$OBJ"
 fi
 )SH";
 
-// The linker, run as `wlink @m.lnk` in the build folder. Its behaviour is set by files beside the script:
+// The linker, run as `cb_link @m.lnk` in the build folder. Its behaviour is set by files beside the script:
 // map.txt is the map it writes; fail_near.txt makes it refuse a link in which f0001.obj is not a stand-in (a function
 // that reaches near across segments); fail_64k.txt makes it refuse while any function is not a stand-in (a segment over
 // 64K); undefined.txt makes it warn about an undefined reference the first time; nolink.txt makes it fail outright;
@@ -150,12 +150,12 @@ const char* const kFakeAssembler =
 
 struct Kit {
     fs::ScopedTempDir dir{"cbfn"};
-    stdfs::path cc, wlink, wasm;
+    stdfs::path cc, linker, assembler;
     Compiler compiler;
     Kit() {
         cc = testing::write_stand_in(dir.path() / "fakecc", kFakeCompiler, kFakeCompilerShell);
-        wlink = testing::write_stand_in(dir.path() / "fakelink", kFakeLinker, kFakeLinkerShell);
-        wasm = testing::write_stand_in(dir.path() / "fakeasm", kFakeAssembler, kFakeAssemblerShell);
+        linker = testing::write_stand_in(dir.path() / "fakelink", kFakeLinker, kFakeLinkerShell);
+        assembler = testing::write_stand_in(dir.path() / "fakeasm", kFakeAssembler, kFakeAssemblerShell);
         compiler.exe = cc;
     }
     stdfs::path work(const char* name) {
@@ -255,7 +255,7 @@ CB_TEST("build.functions.a_method_is_found_by_its_decorated_name_and_keeps_its_c
 
 // What is kept depends on the tools that made it, and on no other.
 CB_TEST("build.functions.keys_name_the_tools_that_take_part", [] {
-    const auto all_of = [](const MadeOf& tools) { return made_by(tools) + "|" + linked_by(tools) + "|" + built_in_compiler("wcc386.exe", tools); };
+    const auto all_of = [](const MadeOf& tools) { return made_by(tools) + "|" + linked_by(tools) + "|" + built_in_compiler("cb_cc32.exe", tools); };
     const MadeOf ours{"c", "a", "l"};
     for (std::string MadeOf::* const part : {&MadeOf::compiler, &MadeOf::linker, &MadeOf::assembler}) {
         MadeOf changed = ours;
@@ -264,7 +264,7 @@ CB_TEST("build.functions.keys_name_the_tools_that_take_part", [] {
     }
     MadeOf changed = ours;
     changed.compiler = "another";
-    CB_CHECK(built_in_compiler("wcc.exe", changed) != built_in_compiler("wcc.exe", ours));
+    CB_CHECK(built_in_compiler("cb_cc16.exe", changed) != built_in_compiler("cb_cc16.exe", ours));
     CB_CHECK_EQ(built_in_compiler("cl.exe", ours), "");
     CB_CHECK_EQ(linked_by().size(), std::string(" linked by ").size() + 64);   // (this program's own)
 });
@@ -606,8 +606,8 @@ namespace {
 
 Tools16 tools16(Kit& k) {
     Tools16 t;
-    t.wcc = k.compiler;
-    t.wlink = k.wlink;
+    t.compiler = k.compiler;
+    t.linker = k.linker;
     t.interrupt_routines = [](const std::set<int>& vectors) {
         std::string vs;
         for (int v : vectors) vs += std::to_string(v) + " ";
@@ -689,7 +689,7 @@ CB_TEST("build.functions.build16_failing_to_link_blames_every_function_that_was_
     CB_CHECK(b.dropped.at("broken").starts_with("E1002"));   // its own reason stands
     // a tool that is not there is a mistake of the caller
     Tools16 none = tools16(k);
-    none.wlink.clear();
+    none.linker.clear();
     CB_CHECK_THROWS_AS(UsageError, (void)builder.build16(none, {.header = "h", .texts = texts, .order = {"alpha"}, .outdir = dir}));
 });
 
@@ -761,9 +761,9 @@ CB_TEST("build.functions.build32_exports_what_it_built_and_jumps_to_the_original
     const stdfs::path dir = k.work("out");
     Texts texts = {{"alpha", fn("alpha")}, {"beta", fn("beta")}, {"fails", "int fails(void)\n{ FAIL_WITH_LINE }"}};
     Tools32 t;
-    t.wcc = k.compiler;
-    t.wlink = k.wlink;
-    t.wasm = k.wasm;
+    t.compiler = k.compiler;
+    t.linker = k.linker;
+    t.assembler = k.assembler;
     t.link_head = {"option map", "option offset=0x10000000"};
     t.import_lines = [](ByteView) { return std::vector<std::string>{"import GetVersion KERNEL32.GetVersion", "", "import Sleep KERNEL32.Sleep"}; };
     t.publics = [](ByteView obj) {   // (the fake objects are text: say what each one defines by what it holds)
@@ -816,9 +816,9 @@ CB_TEST("build.functions.build32_says_which_name_a_function_links_without", [] {
     const stdfs::path dir = k.work("out");
     const Texts texts = {{"alpha", fn("alpha")}, {"beta", fn("beta")}};
     Tools32 t;
-    t.wcc = k.compiler;
-    t.wlink = k.wlink;
-    t.wasm = k.wasm;
+    t.compiler = k.compiler;
+    t.linker = k.linker;
+    t.assembler = k.assembler;
     t.exports = [](const stdfs::path&) {
         Tools32::PeExports e;
         e.image_base = 0x10000000;
@@ -849,7 +849,7 @@ CB_TEST("build.functions.build_powerpc_compiles_links_at_a_base_and_reads_the_ma
     FunctionBuilder builder({});
     const stdfs::path dir = k.work("out");
     Texts texts = {{"alpha", fn("alpha")}, {"ugly", "int FAIL_WITH_LINE ugly(void)\n{ }"}};
-    const PowerPcTools tools{k.cc, k.wlink, "C:/xdk/lib/xboxkrnl.lib"};
+    const PowerPcTools tools{k.cc, k.linker, "C:/xdk/lib/xboxkrnl.lib"};
     const std::vector<std::string> externs = {"outside", "other"};
     const BuiltPowerPc b = builder.build_powerpc(tools, "ppc header", texts, std::vector<std::string>{"alpha", "ugly"}, externs, dir, 0x82000000, 1);
     CB_CHECK(b.dll.has_value());
@@ -913,7 +913,7 @@ CB_TEST("build.functions.build_x64_compiles_links_at_a_base_and_reads_16_digit_a
     FunctionBuilder builder({});
     const stdfs::path dir = k.work("out");
     Texts texts = {{"alpha", fn("alpha")}};
-    const X64Tools tools{k.cc, k.wlink};
+    const X64Tools tools{k.cc, k.linker};
     const BuiltPowerPc b = builder.build_x64(tools, "x64 header", texts, std::vector<std::string>{"alpha"}, dir, 0x150040000, 1);
     CB_CHECK(b.dll.has_value());
     CB_CHECK_EQ(b.where.size(), 1u);
@@ -972,7 +972,7 @@ CB_TEST("build.functions.build_x64_compiles_many_functions_in_one_compiler_run",
     FunctionBuilder builder({});
     const stdfs::path dir = k.work("out");
     Texts texts = {{"alpha", fn("alpha")}, {"beta", fn("beta")}, {"ugly", fn("ugly", "FAIL_WITH_LINE")}, {"odd", fn("odd", "BREAKS_THE_HEADER")}};
-    const X64Tools tools{cl, k.wlink};
+    const X64Tools tools{cl, k.linker};
     const BuiltPowerPc b = builder.build_x64(tools, "x64 header", texts, std::vector<std::string>{"alpha", "beta", "ugly", "odd"}, dir, 0x150040000, 1);
     CB_CHECK(b.dll.has_value());
     CB_CHECK_EQ(b.dropped.size(), 2u);

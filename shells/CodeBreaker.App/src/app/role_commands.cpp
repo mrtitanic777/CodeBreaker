@@ -5,9 +5,9 @@
 //     codebreaker assemble SOURCE --cpu NAME [-o OUT]                    source for any processor to its bytes
 //     codebreaker assemble SOURCE -f obj [-o OUT]                        x86 source to an object file for `link`
 //     codebreaker assemble SOURCE --target i86 [-o OUT]                  the same from 16-bit source in MASM's words
-//     codebreaker compile SOURCE.c [--target i86|i386] [compiler args]   C to an object (CodeBreaker's own compiler, with wcc's arguments)
+//     codebreaker compile SOURCE.c [--target i86|i386] [compiler args]   C to an object (CodeBreaker's own compiler, with the module builds' switches)
 //     codebreaker compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]  Swift to a Windows program (CodeBreaker's own Swift compiler)
-//     codebreaker link <linker args>                                      objects to a program (CodeBreaker's own linker, with wlink's directives)
+//     codebreaker link <linker args>                                      objects to a program (CodeBreaker's own linker, with directives)
 //     codebreaker cl|link|lib|rc [--target i86|i386] ARGUMENTS            WinCompiler's own tools, called as Microsoft's cl, LINK, LIB and RC are
 //     codebreaker implib ARGUMENTS                                        ... and as its IMPLIB: the import library of 16-bit DLLs
 //     codebreaker ml /c ARGUMENTS                                         ... and as its ML: sources in MASM's language to objects
@@ -326,7 +326,7 @@ int compile_swift(std::span<const std::string> args) {
 int compile(std::span<const std::string> args) {
     if (std::ranges::any_of(args, [](const std::string& a) { return a.ends_with(".swift"); })) return compile_swift(args);
     const Words w = take(args, {"--target"}, {"--help", "--own-front"});   // (--own-front says nothing any more: the makefiles of source forms had it)
-    constexpr const char* usage = "compile SOURCE.c [--target i86|i386] [compiler arguments, as wcc's]   (C to an object, by CodeBreaker's own compiler)\n"
+    constexpr const char* usage = "compile SOURCE.c [--target i86|i386] [switches, as the module builds give them]   (C to an object, by CodeBreaker's own compiler)\n"
                                   "compile PROGRAM.swift... [-o PROGRAM.exe] [--c FILE.c]   (Swift, made into a Windows program, or written as C)";
     if (w.flags.contains("--help")) {
         out_text(std::string(usage) + "\n");
@@ -383,7 +383,7 @@ int rc(std::span<const std::string> args) {
 
 int link(std::span<const std::string> args) {
     constexpr const char* usage = "link [--target i86|i386] ARGUMENTS   (with the arguments of Microsoft's LINK: `link /out:a.exe a.obj libc.lib`)\n"
-                                  "link <linker arguments, as wlink's>   (the linker's directives, as wlink takes them: `link system dos file a.obj name a.exe`)";
+                                  "link DIRECTIVES   (the linker's own: `link system dos file a.obj name a.exe`)";
     if (!build::own_tools::are_directives(args, stdfs::current_path())) return own_tool(build::own_tools::Tool::Linker, usage, args);
     if (!build::period_link::available()) throw UsageError("this build of CodeBreaker has no linker in it");
     const std::vector<std::string> directives(args.begin(), args.end());

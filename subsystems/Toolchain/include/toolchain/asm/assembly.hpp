@@ -12,7 +12,7 @@
 // file, and its bytes are read back from the object file. What the probe has established is remembered in a file
 // (<state>/assembly_probes.json), so a text is assembled once however many programs use it; each assembler has answers of its own.
 //
-// The assembler and linker are OpenWatcom's, given as `Tools` (where they are, the environment they run in).
+// The assembler and the linker are given as `Tools` (where they are, the environment they run in).
 #pragma once
 
 #include <algorithm>
@@ -34,11 +34,11 @@
 
 namespace cb::build::assembly {
 
-// OpenWatcom's assembler and linker, and the environment they run in (WATCOM, PATH, INCLUDE ...). A tool that is not
+// The assembler and the linker (toolchain/wincompiler.hpp), and the environment they run in. A tool that is not
 // there is an empty path: using it fails with a message, not an exception.
 struct Tools {
-    std::filesystem::path wasm;
-    std::filesystem::path wlink;
+    std::filesystem::path assembler;
+    std::filesystem::path linker;
     std::map<std::string, std::string> env;
     std::chrono::milliseconds timeout = std::chrono::minutes(5);
 };
@@ -49,10 +49,10 @@ struct Made {
     std::string log;
 };
 
-// Assemble one file with `wasm -zq`; the object file is `<work>/<source stem>.obj`.
+// Assemble one file with `-zq`; the object file is `<work>/<source stem>.obj`.
 Made assemble(const Tools& tools, const std::filesystem::path& source, const std::filesystem::path& work);
 
-// Link with `wlink` from the directives in `lines` (written to <out stem>.lnk, with a `name <out>` line added).
+// Link from the directives in `lines` (written to <out stem>.lnk, with a `name <out>` line added).
 Made link(const Tools& tools, std::span<const std::string> lines, const std::filesystem::path& out, const std::filesystem::path& work);
 
 // ---- spelling ---------------------------------------------------------------------------------------------

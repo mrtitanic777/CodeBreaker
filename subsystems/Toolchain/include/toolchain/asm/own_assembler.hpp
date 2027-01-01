@@ -1,8 +1,8 @@
-// toolchain/asm/own_assembler.hpp -- 16-bit assembly in MASM's words, as the builds write it for Open Watcom's wasm, by CodeBreaker's own assembler.
+// toolchain/asm/own_assembler.hpp -- 16-bit assembly in MASM's words, as the builds write it, by CodeBreaker's own assembler.
 //
 //     Assembled made = assemble_own(text, "frame01_00.asm");
 //     if (made.object) linked = *made.object;            // an object file (OMF)
-//     else log = made.log;                               // "frame01_00.asm(12): Error! ...", as wasm says it
+//     else log = made.log;                               // "frame01_00.asm(12): Error! ...", with its line
 //
 // x86asm reads MASM's instructions (`--masm`), but its MASM mode is one for flat 32-bit programs. Here the lines around the instructions -- segments with
 // their class and width, `public`, `extrn`, `proc`, far addresses -- are put into its own words, and the object is finished as the linker wants it: a

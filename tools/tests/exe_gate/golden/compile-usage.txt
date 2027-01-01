@@ -2,4 +2,4 @@ exit: 2
 --- stdout
 --- files
 --- stderr (not compared)
-codebreaker: compile SOURCE.c [--target i86|i386] [compiler arguments, as wcc's]   (C to an object, by CodeBreaker's own compiler)
+codebreaker: compile SOURCE.c [--target i86|i386] [switches, as the module builds give them]   (C to an object, by CodeBreaker's own compiler)

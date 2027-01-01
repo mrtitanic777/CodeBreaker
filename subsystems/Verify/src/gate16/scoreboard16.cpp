@@ -7,6 +7,8 @@
 #include <nlohmann/json.hpp>
 
 #include "toolchain/msc6.hpp"
+#include "toolchain/old_names.hpp"
+#include "toolchain/wincompiler.hpp"
 #include "build/own_front.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -18,6 +20,8 @@
 #include "store/verdicts.hpp"
 
 namespace cb::verify::gate16::scoreboard16 {
+
+namespace old_names = toolchain::old_names;
 
 namespace {
 
@@ -116,7 +120,7 @@ std::string_view word(Agreement a) {
 namespace {
 
 // The compiler a new board sets beside Microsoft C 8, as the report names it.
-constexpr std::string_view kOtherCompiler = toolchain::watcom::kCompilerName;
+constexpr std::string_view kOtherCompiler = toolchain::wincompiler::kName;
 
 // Whether it made its object, and what it said.
 struct Compile {
@@ -245,8 +249,8 @@ Rows run(const Inputs& in) {
         if (ms_trim) r.msc8 = ms_trim->code.size();
         r.msc8_vs_original = ms ? msv.match : store::ByteMatch::NoCompile;
         r.msc8_bytes_off = ms ? msv.differing : 0;
-        if (o_trim) r.watcom = o_trim->code.size();
-        r.watcom_vs_msc8 = ms_trim && o_trim ? (same_code(*o_trim, *ms_trim) ? Agreement::Same : Agreement::Differs) : Agreement::NotApplicable;
+        if (o_trim) r.other = o_trim->code.size();
+        r.other_vs_msc8 = ms_trim && o_trim ? (same_code(*o_trim, *ms_trim) ? Agreement::Same : Agreement::Differs) : Agreement::NotApplicable;
         r.fits = o_trim && o_trim->code.size() <= r.original;
         const auto text = in.texts->find(n);
         r.c = text == in.texts->end() ? std::string() : text->second;
@@ -255,7 +259,7 @@ Rows run(const Inputs& in) {
         r.library = verdict != result.verdicts.end() && verdict->second.match == store::ByteMatch::Identified;
         r.hex.original = hex_text(f->original.code);
         r.hex.msc8 = ms ? hex_text(ms->code) : "";
-        r.hex.watcom = o ? hex_text(o->code) : "";
+        r.hex.other = o ? hex_text(o->code) : "";
         rows.insert_or_assign(n, std::move(r));
     }
     return rows;
@@ -269,9 +273,9 @@ std::vector<std::string> report_lines(const Rows& rows) {
     std::size_t ident = 0, same_ow = 0, fits = 0, off = 0;
     for (const Row* r : c) {
         ident += r->msc8_vs_original == store::ByteMatch::Identical;
-        same_ow += r->watcom_vs_msc8 == Agreement::Same;
+        same_ow += r->other_vs_msc8 == Agreement::Same;
         fits += r->fits;
-        off += r->watcom.value_or(0) > r->original ? *r->watcom - r->original : 0;
+        off += r->other.value_or(0) > r->original ? *r->other - r->original : 0;
     }
     std::vector<std::string> out;
     out.push_back(std::format("{} functions (runtime library aside)", n));
@@ -308,7 +312,7 @@ std::vector<std::string> show_lines(const Row& row) {
     std::vector<std::string> out;
     out.push_back(row.c);
     std::vector<std::vector<std::string>> cols;
-    for (const std::string* hex : {&row.hex.original, &row.hex.msc8, &row.hex.watcom}) {
+    for (const std::string* hex : {&row.hex.original, &row.hex.msc8, &row.hex.other}) {
         std::vector<std::string> col;
         for (const platforms::Insn& i : cs.disasm(bytes_of_hex(*hex), 0)) col.push_back(i.mnemonic + " " + i.op_str);
         cols.push_back(std::move(col));
@@ -335,17 +339,24 @@ std::string rows_to_json(const Rows& rows) {
         row["msc8_vs_original"] = std::string(store::word(r.msc8_vs_original));
         row["msc8_bytes_off"] = r.msc8_bytes_off;
         row["compiler"] = r.compiler;
-        row["watcom"] = r.watcom ? Json(*r.watcom) : Json(nullptr);
-        row["watcom_vs_msc8"] = std::string(word(r.watcom_vs_msc8));
+        for (const char* name : {"other", old_names::kBoardOther}) row[name] = r.other ? Json(*r.other) : Json(nullptr);
+        for (const char* name : {"other_vs_msc8", old_names::kBoardAgreement}) row[name] = std::string(word(r.other_vs_msc8));
         row["fits"] = r.fits;
         row["patterns"] = std::move(patterns);
         row["library"] = r.library;
         row["c"] = r.c;
-        row["hex"] = Json{{"original", r.hex.original}, {"msc8", r.hex.msc8}, {"watcom", r.hex.watcom}};
+        row["hex"] = Json{{"original", r.hex.original}, {"msc8", r.hex.msc8}, {"other", r.hex.other}, {old_names::kBoardOther, r.hex.other}};
         doc[name] = std::move(row);
     }
     return doc.dump(1);
 }
+
+namespace {
+
+// A field about the other compiler's code: a board of before has it by its old name alone.
+const Json& of_other(const Json& row, const char* name, const char* before) { return row.at(row.contains(name) ? name : before); }
+
+}  // namespace
 
 Rows rows_from_json(std::string_view json) {
     Json doc;
@@ -360,15 +371,15 @@ Rows rows_from_json(std::string_view json) {
             r.msc8_vs_original = store::parse_byte_match(v.at("msc8_vs_original").get<std::string>()).value_or(store::ByteMatch::NoCompile);
             r.msc8_bytes_off = v.at("msc8_bytes_off").get<std::size_t>();
             if (v.contains("compiler")) r.compiler = v.at("compiler").get<std::string>();
-            if (!v.at("watcom").is_null()) r.watcom = v.at("watcom").get<std::size_t>();
-            const std::string agree = v.at("watcom_vs_msc8").get<std::string>();
-            r.watcom_vs_msc8 = agree == "same" ? Agreement::Same : agree == "differs" ? Agreement::Differs : Agreement::NotApplicable;
+            if (const Json& other = of_other(v, "other", old_names::kBoardOther); !other.is_null()) r.other = other.get<std::size_t>();
+            const std::string agree = of_other(v, "other_vs_msc8", old_names::kBoardAgreement).get<std::string>();
+            r.other_vs_msc8 = agree == "same" ? Agreement::Same : agree == "differs" ? Agreement::Differs : Agreement::NotApplicable;
             r.fits = v.at("fits").get<bool>();
             for (const auto& [p, k] : v.at("patterns").items()) r.patterns.emplace_back(p, k.get<std::size_t>());
             r.library = v.at("library").get<bool>();
             r.c = v.at("c").get<std::string>();
             r.hex = {v.at("hex").at("original").get<std::string>(), v.at("hex").at("msc8").get<std::string>(),
-                     v.at("hex").at("watcom").get<std::string>()};
+                     of_other(v.at("hex"), "other", old_names::kBoardOther).get<std::string>()};
             rows.insert_or_assign(name, std::move(r));
         }
     } catch (const nlohmann::json::exception& e) {

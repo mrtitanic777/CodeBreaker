@@ -17,7 +17,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
-#include "toolchain/watcom.hpp"
+#include "toolchain/wincompiler.hpp"
 
 #ifndef SDK_REQUIRE
 #define SDK_REQUIRE(...)                                             \

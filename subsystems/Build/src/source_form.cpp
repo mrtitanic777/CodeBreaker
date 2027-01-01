@@ -11,6 +11,8 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "decompile/calls16.hpp"
+#include "toolchain/old_names.hpp"
+#include "toolchain/wincompiler.hpp"
 
 namespace cb::build::source_form {
 
@@ -60,9 +62,10 @@ std::optional<std::string> sf_linked_object(std::string_view line) {
 std::string sf_command_of(const functions::MadeObject& made, std::string_view object, std::string_view source) {
     if (made.tool == "x86asm") return std::format("codebreaker assemble -f obj -o {} {}", object, source);   // (CodeBreaker's own assembler)
     if (made.tool == "own-asm16") return std::format("codebreaker assemble --target i86 -o {} {}", object, source);
-    std::string out = made.tool == "wcc"      ? std::string("codebreaker compile --target i86")
-                      : made.tool == "wcc386" ? std::string("codebreaker compile --target i386")
-                                              : made.tool;
+    const std::string_view tool = toolchain::old_names::tool_today(made.tool);
+    std::string out = tool == toolchain::wincompiler::kCompiler16   ? std::string("codebreaker compile --target i86")
+                      : tool == toolchain::wincompiler::kCompiler32 ? std::string("codebreaker compile --target i386")
+                                                                    : made.tool;
     for (const std::string& f : made.flags) out += " " + f;
     out += std::format(" -fo={} {}", object, source);
     return out;

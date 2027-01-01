@@ -15,7 +15,8 @@
 #include "base/config.hpp"
 #include "base/corpus.hpp"
 #include "build/functions.hpp"
-#include "toolchain/watcom.hpp"
+#include "toolchain/old_names.hpp"
+#include "toolchain/wincompiler.hpp"
 #include "decompile/decompiler.hpp"
 #include "engine/argument_sizes.hpp"
 #include "engine/lane_kit.hpp"
@@ -116,7 +117,7 @@ struct LaneMakers {
     void (*win64)(LaneKit& kit, const build::functions::X64Tools& tools, verify::lanes::Win64Lane::Services& services);
     void (*powerpc)(LaneKit& kit, const build::functions::PowerPcTools& tools, verify::lanes::PowerPcLane::Services& services);
     void (*driver)(const build::driver::Tools& tools, verify::lanes::DriverLaneSpec& spec);
-    verify::lanes::Writer (*dos)(LaneKit& kit, const toolchain::watcom::OpenWatcom& openwatcom);
+    verify::lanes::Writer (*dos)(LaneKit& kit);
     verify::lanes::JavaLane::Convert (*java)(const config::Config& config, const java::JavaData& data);
     source::image_writer::Written (*console)(std::string_view console, const std::filesystem::path& module, const std::filesystem::path& out);
     // The module's functions that belong to a runtime library (reconstruct's `identify`).
@@ -143,7 +144,6 @@ struct LaneKit::Impl {
     emulate::pcode::LifterSet* lifters();
     kit_detail::KitEnvironment& environment();
     ArgumentSizes& sizes();
-    toolchain::watcom::OpenWatcom openwatcom() const;
 
     std::unique_ptr<base::cache::Cache> cache_;
     std::unique_ptr<knowledge::Store> store_;

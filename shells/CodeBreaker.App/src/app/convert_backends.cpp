@@ -35,7 +35,6 @@
 #include "app/convert_judge.hpp"
 #include "app/parts.hpp"
 #include "base/config.hpp"
-#include "toolchain/watcom.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -73,9 +72,8 @@ struct CvTools {
     config::Config config;
 
     explicit CvTools(const config::Config& c) : config(c) {}
-    toolchain::watcom::OpenWatcom open_watcom() const { return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")); }
     source::dos_writer::Options dos_options() const {
-        return source::dos_writer::options_for(open_watcom(), config.state() / "assembly_probes.json");
+        return source::dos_writer::options_for(config.state() / "assembly_probes.json");
     }
     source::FindStub stub_finder() const { return source::dos_writer::stub_finder(dos_options()); }
 };
