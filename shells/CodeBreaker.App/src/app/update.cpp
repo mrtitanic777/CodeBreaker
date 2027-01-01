@@ -656,7 +656,7 @@ std::size_t write_list(const stdfs::path& top) {
 
 std::size_t write_licenses(const stdfs::path& folder, const stdfs::path& out) {
     const std::vector<stdfs::path> files = fs::files_in(folder, true);
-    std::string text = "The licenses of the parts of CodeBreaker that others wrote (NOTICE says which part is whose). Each file stands here under its\n"
+    std::string text = "CodeBreaker's license, and those of the parts of it that others wrote (NOTICE says which part is whose). Each file stands here under its\n"
                        "name in CodeBreaker's source.\n";
     for (const stdfs::path& file : files) {
         const std::string name = fs::to_text(file.lexically_relative(folder)), line(name.size() + 4, '=');

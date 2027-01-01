@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **CodeBreaker for Linux is one file as well** (2027-01-01): `CodeBreaker-linux-x64` holds everything, as the one-file program for Windows does, and leaves nothing beside itself. Every
+  build on GitHub starts it, converts a program and draws the window with it on Ubuntu 22.04, Debian 12, Fedora and Arch. It is not in the downloads yet.
+- **`version --licenses` shows CodeBreaker's own license and NOTICE too** (2027-01-01), which says whose each part is.
 - **16-bit functions return as much as the original's** (2027-01-01). The ending that functions a Windows library exports have hid the upper half of a long: LZEXPAND's `LZSeek` and ten others
   returned two of their four bytes. The other way round, 53 functions of Windows 95 that return nothing and end with a question whether a far pointer is null were taken for longs.
 - **Calls through a pointer in DOS programs** (2027-01-01): a far call is no longer handed the code segment as an argument, and a near call is written as a near call, not as a far one that

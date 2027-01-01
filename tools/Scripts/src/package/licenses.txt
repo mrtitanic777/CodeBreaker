@@ -1,3 +1,5 @@
+LICENSE
+NOTICE
 config/java/LICENSE
 config/knowledge/windows/openwatcom/LICENSE.txt
 config/nids/LICENSE-PSL1GHT.txt

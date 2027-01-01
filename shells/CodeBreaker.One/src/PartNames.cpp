@@ -4,6 +4,6 @@
 
 #include <cstddef>
 
-extern "C" const char* CbProgram_GetPartName(uint32_t index) {
+extern "C" const char* CB_CALL CbProgram_GetPartName(uint32_t index) {
     return index < sizeof PartNames / sizeof *PartNames ? PartNames[index] : nullptr;
 }
