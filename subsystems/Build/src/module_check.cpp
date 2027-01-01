@@ -651,6 +651,27 @@ ir::Node* module_document32(Arena& arena, std::string_view module, const ct::Com
     return l2::module_node(arena, units);
 }
 
+bool holds_offset(std::string_view text, std::uint16_t offset) {
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t from = at;
+        while (at < text.size() && text::is_word(text[at])) ++at;
+        if (at == from) {
+            ++at;
+            continue;
+        }
+        if (text[from] < '0' || text[from] > '9') continue;   // (a name)
+        std::string_view number = text.substr(from, at - from);
+        while (!number.empty() && std::string_view("uUlL").find(number.back()) != std::string_view::npos) number.remove_suffix(1);
+        const bool hex = number.starts_with("0x") || number.starts_with("0X");
+        if (hex) number.remove_prefix(2);
+        const auto value = text::parse_int<std::uint64_t>(number, hex ? 16 : 10);
+        if (!value) continue;
+        const std::uint16_t low = static_cast<std::uint16_t>(*value);
+        if (low == offset || (from > 0 && text[from - 1] == '-' && static_cast<std::uint16_t>(0 - low) == offset)) return true;
+    }
+    return false;
+}
+
 bool reads_original_frame(std::string_view text) {
     // (`codebreaker_stack(int2 *, 0xffa6)`, a place written so: GDI's 1:9900 pushes a driver's arguments round another call, which its C left there and called the
     // driver without them, and the driver took them from what it was returning through)

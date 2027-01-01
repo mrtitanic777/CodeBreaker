@@ -283,6 +283,8 @@ std::string second_halves_reloaded(std::string_view text);
 // `codebreaker_entry_sp() + -6`, `codebreaker_entry_sp() + (int)0xfffa`, `codebreaker_entry_sp() + iVar20 + -0x2a` (a negative number in the sum that
 // follows it). Its arguments, `codebreaker_entry_sp() + 2` and up, are where they were.
 bool reads_original_frame(std::string_view text);
+// Whether C text holds `offset` as a number: in hexadecimal or decimal, as the same 16 bits below 0 (`-30918` is 873Ah), or as the low half of a longer one.
+bool holds_offset(std::string_view text, std::uint16_t offset);
 // The same where the selector is already written as the segment of a function (the decompiler does that for a loader fix-up):
 // `a = 0x1587; b = ((uint2)((uint4)(void __far *)&sub_10_009C >> 16));` -- the offset is then the offset of a function in sub_10_009C's segment, and is written
 // as that function's address. `lookup(anchor, offset)` gives the far function at that offset of the anchor's segment, or nothing.

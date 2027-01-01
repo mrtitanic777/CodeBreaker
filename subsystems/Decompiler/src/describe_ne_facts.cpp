@@ -2259,6 +2259,26 @@ std::uint32_t byte_argument_words(const Code16& code, std::int64_t off, bool far
     return low & ~whole;
 }
 
+// {where the code of `s` has a segment's selector alone: that segment} (a fix-up's place is told as two bytes before)
+static std::map<std::int64_t, std::uint32_t> selectors_alone(const formats::ne::Module& ne, const formats::ne::Segment& s) {
+    std::map<std::int64_t, std::uint32_t> out;
+    for (const formats::ne::InternalPlace& p : ne.internal_places(s))
+        if (p.source == 2) out[static_cast<std::int64_t>(p.site) + 2] = p.segment;
+    return out;
+}
+
+// Whether two instructions beside each other give the offset and the selector of one far pointer: `push seg / push offset`, or the two words of it stored
+// (`mov [bp-1Eh], offset / mov [bp-1Ch], seg`, either first). The shapes in which the assembly of a function that is kept names it (asm16.cpp, pointer_selector).
+static bool one_far_pointer(const Insn& offset, const Insn& selector) {
+    constexpr std::int64_t kPushWord = 3;
+    if (offset.mn == "push") return selector.mn == "push" && selector.end() == offset.address && offset.size == kPushWord && selector.size == kPushWord;
+    if (offset.mn != "mov" || selector.mn != "mov" || (selector.end() != offset.address && offset.end() != selector.address)) return false;
+    const Operand& low = offset.operands.front();
+    const Operand& high = selector.operands.front();
+    return low.kind == OperandKind::Memory && high.kind == OperandKind::Memory && low.size == 2 && high.size == 2 && low.base == high.base &&
+           low.index == high.index && low.segment == high.segment && low.disp + 2 == high.disp;
+}
+
 std::set<SegOff> named_by_number(const formats::ne::Module& ne, const std::set<SegOff>& at) {
     std::set<SegOff> named, reached;
     for (const formats::ne::Entry& e : ne.entries())
@@ -2279,15 +2299,26 @@ std::set<SegOff> named_by_number(const formats::ne::Module& ne, const std::set<S
         const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
         const ByteView bytes = file.subspan(from, std::min<std::size_t>(s.length, file.size() - from));
         const Code16 code(Bytes(bytes.begin(), bytes.end()));
+        const std::map<std::int64_t, std::uint32_t> selectors = selectors_alone(ne, s);
+        // (beside its own segment's selector it is a far pointer's offset, which the C names, and the assembly as well: named_by_halves)
+        const auto gives_selector = [&](const std::vector<Insn>& ins, std::size_t q, const Insn& offset) {
+            if (q >= ins.size() || ins[q].operands.empty()) return false;
+            const auto selector = selectors.find(ins[q].end() - 2);
+            return selector != selectors.end() && selector->second == s.index && one_far_pointer(offset, ins[q]);
+        };
         std::vector<std::uint32_t>& offs = own->second;
         std::sort(offs.begin(), offs.end());
         for (std::size_t k = 0; k < offs.size(); ++k) {
-            for (const Insn& i : function_code(code, offs[k], k + 1 < offs.size() ? offs[k + 1] : code.size(), true)) {
+            const std::vector<Insn> ins = function_code(code, offs[k], k + 1 < offs.size() ? offs[k + 1] : code.size(), true);
+            for (std::size_t q = 0; q < ins.size(); ++q) {
+                const Insn& i = ins[q];
                 if (i.operands.empty() || i.operands.back().kind != OperandKind::Immediate) continue;
                 const std::int64_t value = i.operands.back().imm & 0xFFFF;
                 const SegOff place{s.index, static_cast<std::uint32_t>(value)};
                 if ((i.in_group(kGroupCall) || i.in_group(kGroupJump)) && i.imm_first()) reached.insert(place);
-                else if (eq_any(i.mn, {"push", "mov"}) && value != 0 && at.contains(place) && !placed.contains(s.file_offset + static_cast<std::uint64_t>(i.end()) - 2)) named.insert(place);
+                else if (eq_any(i.mn, {"push", "mov"}) && value != 0 && at.contains(place) && !placed.contains(s.file_offset + static_cast<std::uint64_t>(i.end()) - 2) &&
+                         !selectors.contains(i.end() - 2) && !gives_selector(ins, q - 1, i) && !gives_selector(ins, q + 1, i))
+                    named.insert(place);
             }
         }
     }
@@ -2303,9 +2334,7 @@ std::map<SegOff, std::set<SegOff>> named_by_halves(const formats::ne::Module& ne
     for (const formats::ne::Segment& s : segments_read(ne)) {
         const auto own = starts.find(s.index);
         if (s.is_data() || s.file_offset == 0 || own == starts.end()) continue;
-        std::map<std::int64_t, std::uint32_t> selectors;   // (where a segment's selector alone is written: a fix-up's place is told as two bytes before)
-        for (const formats::ne::InternalPlace& p : ne.internal_places(s))
-            if (p.source == 2) selectors[static_cast<std::int64_t>(p.site) + 2] = p.segment;
+        const std::map<std::int64_t, std::uint32_t> selectors = selectors_alone(ne, s);
         if (selectors.empty()) continue;
         const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
         const ByteView bytes = file.subspan(from, std::min<std::size_t>(s.length, file.size() - from));

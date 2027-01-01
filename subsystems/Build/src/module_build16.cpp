@@ -811,18 +811,14 @@ void decide_forced(Ctx16& c) {
             c.evidence(n, "its offset is given as a number, and nothing else reaches it -- kept as its instructions, at its place");
         }
     }
-    // (... and one of another segment, by an offset beside that segment's selector, where the C that names it still has the number)
+    // (... and one by an offset beside its segment's selector, where the C that names it still has the number)
     for (const auto& [user, named] : decompile::describe::named_by_halves(c.ne, places)) {
         const std::string& by = c.at.at(Place{static_cast<std::uint32_t>(user.seg), static_cast<std::uint32_t>(user.off)});
         const auto t = c.texts.find(by);
         if (!c.stems.contains(by) || c.forced.contains(by) || t == c.texts.end()) continue;
         for (const core16::SegOff& place : named) {
             const std::string& n = c.at.at(Place{static_cast<std::uint32_t>(place.seg), static_cast<std::uint32_t>(place.off)});
-            const std::string digits = std::format("0x{:x}", place.off);
-            bool still = false;
-            for (std::size_t at = t->second.find(digits); at != std::string::npos && !still; at = t->second.find(digits, at + 1))
-                still = at + digits.size() == t->second.size() || !text::is_word(t->second[at + digits.size()]);
-            if (!still) continue;
+            if (!holds_offset(t->second, static_cast<std::uint16_t>(place.off))) continue;
             if (c.stems.contains(n) && !c.forced.contains(n)) {
                 c.forced.insert(n);
                 c.evidence(n, std::format("{} gives its offset as a number beside its segment -- kept as its instructions, at its place", by));

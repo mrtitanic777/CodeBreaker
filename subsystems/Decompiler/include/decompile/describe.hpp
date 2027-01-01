@@ -569,7 +569,8 @@ struct NearCodeTables {
 };
 NearCodeTables near_code_tables(const formats::ne::Module& module, const std::set<SegOff>& starts);
 // The functions the code of their own segment gives by their offset as a number (`push 973Ah`, a routine to call for each object: GDI's 1:9710), and that
-// nothing calls, jumps to, exports or has a fix-up of: that number is the only way to them.
+// nothing calls, jumps to, exports or has a fix-up of: that number is the only way to them. Not one whose number stands each time beside its segment's
+// selector, as one far pointer's two halves (`push seg / push offset`, or both stored side by side): named_by_halves gives those.
 std::set<SegOff> named_by_number(const formats::ne::Module& module, const std::set<SegOff>& starts);
 // {a function: the functions of `starts` it names by an offset beside a segment's selector (`mov ax, 6642h / mov dx, seg 1`)}: a far pointer in two moves.
 std::map<SegOff, std::set<SegOff>> named_by_halves(const formats::ne::Module& module, const std::set<SegOff>& starts);
