@@ -17,9 +17,17 @@ private:
     int number_;
 };
 
-// The numbers are those that CodeBreaker's callers know.
+// Warnings have the numbers that the directive `disable` takes: a new one goes to the end. The numbers of errors are never shown.
 namespace fault {
-inline constexpr int kNoLibrary = 1008, kOwnSymbolImported = 1171, kNotFound = 2008, kBadObject = 2010, kNoResource = 3008, kMixedSizes = 2064, kGroupTooLarge = 2020, kTooLarge = 2021, kRedefined = 2027, kUndefined = 2028, kNoExport = 2044, kNotNear = 2052, kTwoStarts = 2166, kTooFar = 2030, kNotFlat = 2063, kNotInFrame = 2083, kNoComStart = 2086, kComTooLarge = 2089, kUnknownDirective = 3033, kNotSupported = 3099, kTooMuchData = 3173;
+enum Warning : int {
+    kNoLibrary = 1, kOwnSymbolImported, kNoStack, kSmallStack, kNoStart, kNoSegments, kStackIgnored, kTwoDefinitions, kNowhere, kNoSegment, kNoClass, kNoStub,
+    kOrderNowhere, kOrderNotApart,
+};
+inline constexpr int kFirstError = 5001;
+enum Error : int {
+    kNotFound = kFirstError, kBadObject, kNoResource, kMixedSizes, kGroupTooLarge, kTooLarge, kRedefined, kUndefined, kNoExport, kNotNear, kTwoStarts, kTooFar, kNotFlat,
+    kNotInFrame, kNoComStart, kComTooLarge, kUnknownDirective, kNotSupported, kTooMuchData, kNotOneExport,
+};
 }
 
 }  // namespace cb::build::linking

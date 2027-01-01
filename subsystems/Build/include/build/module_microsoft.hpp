@@ -3,7 +3,7 @@
 //     const microsoft::Tools tools = *microsoft::tools_for(2, 23, "toolchains/microsoft/compilers");
 //     const microsoft::Made made = microsoft::build(b, tools, out / "microsoft", 4);
 //
-// The build with OpenWatcom leaves its working folder: a C file for each function rebuilt from C, the functions kept as their
+// The build with WinCompiler leaves its working folder: a C file for each function rebuilt from C, the functions kept as their
 // instructions in one assembly source, the data as C, and the linker's lines (module_build32.cpp). This one reads that folder and
 // changes nothing in it. The C goes through Microsoft's compiler, the instructions through MASM (each function a source of its own, so
 // that the linker can put it where the original has it), and Microsoft's linker puts all of it together in the original's order.
@@ -105,6 +105,10 @@ struct ImportedModule {
 Bytes import_object(const std::vector<ImportedModule>& modules, const std::set<std::string>& called);
 // Several objects as one: every section, symbol and relocation of each, in their order.
 Bytes join_objects(const std::vector<Bytes>& objects);
+// A COFF object with the symbol `from` under the name `to`, which is as long.
+Bytes with_symbol_renamed(Bytes object, std::string_view from, std::string_view to);
+// The symbols a linker says the module has and the compiler's library has too (LNK2005 of something in LIBC.LIB).
+std::set<std::string> also_in_library(std::string_view said);
 
 // Resources as a 32-bit .RES file, each as its own bytes.
 Bytes resource_file(const std::vector<formats::resources::Resource>& all);
@@ -123,7 +127,7 @@ struct Made {
     std::vector<std::string> assembled_different;        // pieces whose bytes MASM wrote otherwise
     std::string report(const Tools& tools) const;
 };
-// Build `b` (built with OpenWatcom: its working folder is read) with `tools` in `folder`, which is made new. `workers`: tools run at once.
+// Build `b` (built with WinCompiler: its working folder is read) with `tools` in `folder`, which is made new. `workers`: tools run at once.
 Made build(const Built& b, const Tools& tools, const std::filesystem::path& folder, int workers);
 
 }  // namespace cb::build::module::microsoft

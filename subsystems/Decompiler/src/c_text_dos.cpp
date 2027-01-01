@@ -10,6 +10,7 @@
 #include <set>
 #include <vector>
 
+#include "core/regex.hpp"
 #include "core/text.hpp"
 #include "decompile/conventions.hpp"
 
@@ -137,6 +138,7 @@ std::vector<std::string> ctd_params(std::string_view signature) {
     const std::size_t close = signature.rfind(')');
     const std::string_view inside = ctd_trim(signature.substr(open + 1, close - open - 1));
     if (inside.empty() || inside == "void") return {};
+    if (inside == "void...") return {"..."};   // (a function whose callers agree on no word at all)
     return ctd_args(inside);
 }
 
@@ -201,7 +203,7 @@ std::string ctd_segment_registers(const std::string& body) {
     for (const std::string_view line : text::lines(body)) {
         const std::string_view t = ctd_trim(line);
         bool taken = false;
-        if (line.starts_with("  ") && t.ends_with(';') && t.find_first_of("=(*[") == std::string_view::npos) {
+        if (line.starts_with("  ") && t.ends_with(';') && t.find_first_of("=(*[") == std::string_view::npos && !t.starts_with("return ")) {
             const std::string name = ctd_declared(t.substr(0, t.size() - 1));
             for (const std::string_view reg : kOrder)
                 if ((name == "in_" + std::string(reg) || name == "unaff_" + std::string(reg)) && !found.contains(std::string(reg))) {
@@ -352,7 +354,7 @@ CtdFrame ctd_caller_stack(const std::string& body) {
         const std::string_view t = ctd_trim(line);
         if (line.starts_with("  ") && t.ends_with(';') && t.find_first_of("=(*[") == std::string_view::npos) {
             const std::string name = ctd_declared(t.substr(0, t.size() - 1));
-            if (name.starts_with("in_stack_") && name.size() == 17 && std::all_of(name.begin() + 9, name.end(), ctd_hex)) {
+            if (t.find(')') == std::string_view::npos && name.starts_with("in_stack_") && name.size() == 17 && std::all_of(name.begin() + 9, name.end(), ctd_hex)) {
                 const std::string type(ctd_trim(t.substr(0, t.size() - 1 - name.size())));
                 const auto off = std::stoul(name.substr(9), nullptr, 16);
                 out.defines += std::format("\n#define {} (*({} __far *)codebreaker_far(codebreaker_ss(),(uint2)(codebreaker_entry_sp() + 0x{:x})))", name, type, off);
@@ -717,7 +719,7 @@ std::string ctd_drop_registers(const CtdFunction& f, std::size_t& dropped) {
     const std::string whole = f.signature + "\n" + f.body;
     for (const std::string_view line : text::lines(f.body)) {
         const std::string_view t = ctd_trim(line);
-        if (line.starts_with(' ') && t.ends_with(';') && t.find('=') == std::string_view::npos) {
+        if (line.starts_with(' ') && t.ends_with(';') && t.find('=') == std::string_view::npos && !t.starts_with("return ")) {
             const std::string name = ctd_declared(t.substr(0, t.size() - 1));
             const bool reg = (name.starts_with("in_") || name.starts_with("unaff_")) && name.size() <= 9;
             if (reg && ctd_count(whole, name) == 1) {
@@ -949,9 +951,86 @@ std::vector<std::pair<std::string, std::string>> ctd_source_files(const std::str
     return out;
 }
 
-Result compilable(std::string_view text, std::string_view header, const Layout& layout) {
+// A function's first line whole: one broken after its convention or between its parameters is joined, and one that names no convention
+// (`char sub_04365(int2 a1)`) is given the near one every other has.
+static std::string ctd_whole_signatures(std::string_view text) {
+    static const Regex begins(R"(^[A-Za-z_][\w ]*[\w*][ *]*$)");
+    static const Regex plain(R"(^([A-Za-z_]\w*(?: [A-Za-z_]\w*)*(?: \*)?) ?\b(\w+\([^;{}]*\))$)");
+    const std::vector<std::string_view> lines = text::lines(text);
+    std::string out;
+    for (std::size_t n = 0; n < lines.size(); ++n) {
+        std::string line(lines[n]);
+        static const Regex unnamed(R"(^[A-Za-z_]\w*(?: [A-Za-z_]\w*)*(?: \*)? ?\w+\([^;{}]*,$)");   // (broken between its parameters, no convention)
+        static const Regex returns_pointer(R"(^[A-Za-z_]\w*(?: [A-Za-z_]\w*)* \*$)");   // (broken before its name, no convention: `s_X *` / `find_block(int2 a1)`)
+        const bool name_next = n + 1 < lines.size() && returns_pointer.search(ctd_trim(line)) && std::isalpha(static_cast<unsigned char>(line.front())) && !lines[n + 1].empty() &&
+                               ctd_word(lines[n + 1].front()) && lines[n + 1].find('(') != std::string_view::npos && lines[n + 1].find(';') == std::string_view::npos;
+        const bool open = (conventions::mentions_16bit(line) || unnamed.search(line) || name_next) && !line.empty() && line.find(';') == std::string::npos && !ctd_trim(line).ends_with(')') && std::isalpha(static_cast<unsigned char>(line.front())) != 0;
+        if (open && (line.find('(') != std::string::npos || begins.search(line))) {
+            std::size_t e = n + 1;
+            std::string whole(ctd_trim(line));
+            for (constexpr std::size_t kMost = 12; e < lines.size() && e < n + kMost && !whole.ends_with(')'); ++e) {
+                const std::string_view more = ctd_trim(lines[e]);
+                if (more.empty() || more.find_first_of(";{}") != std::string_view::npos) break;
+                if (!whole.ends_with(',')) whole += ' ';
+                whole += more;
+            }
+            if (whole.ends_with(')')) line = std::move(whole), n = e - 1;
+        }
+        if (!line.empty() && line.back() == ')' && !conventions::mentions_16bit(line)) {
+            std::size_t e = n + 1;
+            while (e < lines.size() && ctd_trim(lines[e]).empty()) ++e;
+            if (const auto m = plain.search(line); m && e < lines.size() && lines[e] == "{" && !std::string_view((*m)[2]).starts_with("entry(")) line = std::format("{} __cdecl16near {}", (*m)[1], (*m)[2]);
+        }
+        out += line;
+        out += '\n';
+    }
+    return out;
+}
+
+// `(*((xunknown2 __far *)codebreaker_far(SEG,(uint2)(p))))(`: a call through the near pointer `p`, whose code is in the caller's segment. What
+// is called is where `p` points, not a word read there.
+static std::string ctd_near_calls(std::string body) {
+    static constexpr std::string_view kBegin = "(*((xunknown2 __far *)codebreaker_far(";
+    for (std::size_t k = body.find(kBegin); k != std::string::npos; k = body.find(kBegin, k + 1)) {
+        const std::size_t end = ctd_close(body, k);
+        if (end == std::string::npos || end >= body.size() || body[end] != '(') continue;
+        const std::size_t open = k + kBegin.size() - 1, close = ctd_close(body, open);
+        const std::vector<std::string> parts = ctd_args(std::string_view(body).substr(open + 1, close - open - 2));
+        if (parts.size() != 2 || !ctd_trim(parts[1]).starts_with("(uint2)")) continue;
+        body.replace(k, end - k, std::format("(*(code __near *){})", ctd_trim(parts[1])));
+    }
+    return body;
+}
+
+// What C has no operation for, said with the variable's own bytes: a structure called through is the word at its start; a product's operand
+// declared a pointer is the long it is.
+static std::string ctd_values(std::string body) {
+    static const Regex called(R"(\(\*\((code4?)( __far| __near)? \*\)(sVar\d+)\)\()");
+    body = called.replace_all(body, "(*($1$2 *)*(xunknown2 *)&$3)(");
+    static const Regex twice(R"(\b(xStack_[0-9a-f]+|p*[a-z]Var\d+) = \(code \*\*\))");   // (given a pointer to a code pointer: it is one)
+    std::set<std::string> deeper;
+    twice.for_each_match(body, [&](const RegexMatch& m) {
+        deeper.emplace(m[1]);
+        return true;
+    });
+    for (const std::string& name : deeper) body = Regex("\\n  code \\*" + name + ";").replace_all(body, "\n  code **" + name + ";");
+    static const Regex declared(R"(\n  (?:xunknown|u?int)[124](?: __far| __near)? \*([ui]Var\d+);)");
+    std::vector<std::string> names;
+    declared.for_each_match(body, [&](const RegexMatch& m) {
+        names.emplace_back(m[1]);
+        return true;
+    });
+    for (const std::string& name : names) {
+        if (!Regex("[\\w)] \\* " + name + "\\b|[=(,] ?" + name + " \\* ").search(body)) continue;
+        body = Regex("\n  (?:xunknown|u?int)[124](?: __far| __near)? \\*" + name + ";").replace_all(body, std::format("\n  {}int4 {};", name.front() == 'u' ? "u" : "", name));
+    }
+    return body;
+}
+
+Result compilable(std::string_view said, std::string_view header, const Layout& layout) {
     Result result;
     Report& r = result.report;
+    const std::string text = ctd_whole_signatures(said);
 
     // the lines before the first function (the title, the #includes), and the functions
     std::string pre;
@@ -1009,6 +1088,22 @@ Result compilable(std::string_view text, std::string_view header, const Layout& 
         f.signature = ctd_pieces(f.signature);
     }
 
+    // a structure stored as the word it is, `*((s_X __far *)p) = (s_X)(n)`: C casts nothing to a structure
+    for (CtdFunction& f : fns) {
+        static const Regex stored(R"(\*\(\((s_\w+)((?: __near| __far)*) \*\)([^;={}]*?)\s*=\s*\((s_\w+)\)([^;{}]*;))");
+        f.body = stored.replace_all(f.body, [](const RegexMatch& m) {
+            return m[1] == m[4] ? std::format("*((xunknown2{} *){} = (xunknown2){}", m[2], m[3], m[5]) : std::string(m.whole());
+        });
+        static const Regex compared(R"(\(code\)(0x[0-9a-f]+))");
+        f.body = compared.replace_all(f.body, "(code *)$1");
+        static const Regex array_piece(R"(CODEBREAKER_PIECE([124])\((a\w*Stack_\w+),)");   // (an array is where it begins)
+        f.body = array_piece.replace_all(f.body, "CODEBREAKER_PIECE$1(*$2,");
+        f.body = ctd_values(ctd_near_calls(std::move(f.body)));
+        // the stack pointer moved by hand
+        static const Regex moved(R"(register0x00000010 = (?:\(BADSPACEBASE \*\))?([^;]*);)");
+        f.body = moved.replace_all(f.body, "codebreaker_set_sp((uint2)($1));");
+    }
+
     // the structures the decompiler named: a word at each offset a field is read at
     std::map<std::string, std::set<std::uint32_t>> structures;
     std::map<std::pair<std::string, std::uint32_t>, std::string> field_names;
@@ -1042,7 +1137,9 @@ Result compilable(std::string_view text, std::string_view header, const Layout& 
         for (const auto& [var, type] : typed) {
             for (std::size_t k = whole.find(var); k != std::string::npos; k = whole.find(var, k + var.size())) {
                 if (!ctd_whole(whole, k, var.size())) continue;
-                const std::size_t after = k + var.size();
+                std::size_t after = k + var.size();
+                if (after < whole.size() && whole[after] == '[')   // (`v[-1].f_2`)
+                    if (const std::size_t close = whole.find(']', after); close != std::string::npos) after = close + 1;
                 if (whole.compare(after, 2, "->") == 0) field_at(whole, after + 2, type);
                 else if (whole.compare(after, 1, ".") == 0) field_at(whole, after + 1, type);
             }
@@ -1064,13 +1161,22 @@ Result compilable(std::string_view text, std::string_view header, const Layout& 
         std::string fields;
         std::uint32_t at = 0;
         const auto known = layout.structure_fields.find(name);
+        std::uint32_t word_at = 0;       // the field before, where this one may be its second byte
+        std::size_t word_from = 0;
         for (const std::uint32_t off : offsets) {
-            if (off < at) continue;
+            if (off < at) {   // (a byte of the word before, named too: both are kept)
+                if (off != word_at + 1 || at != off + 1) continue;
+                const auto named = field_names.find({name, off});
+                fields = fields.substr(0, word_from) + "union { " + fields.substr(word_from) +
+                         std::format("struct {{ uint1 low_{:x}; xunknown1 {}{:x}; }}; }}; ", word_at, named == field_names.end() ? "f_" : named->second, off);
+                continue;
+            }
             if (off > at) fields += std::format("uint1 pad_{:x}[{}]; ", at, off - at);
             const auto named = field_names.find({name, off});
             std::string type = "xunknown2";
             if (known != layout.structure_fields.end())
                 if (const auto t = known->second.find(off); t != known->second.end()) type = t->second;
+            word_at = off, word_from = fields.size();
             fields += std::format("{} {}{:x}; ", type, named == field_names.end() ? "f_" : named->second, off);
             at = off + static_cast<std::uint32_t>(ctd_words(type) == 2 ? 4 : type.ends_with('1') ? 1 : 2);
         }
@@ -1139,6 +1245,8 @@ Result compilable(std::string_view text, std::string_view header, const Layout& 
         }
     }
     std::vector<std::string> prototypes;
+    std::map<std::string, std::vector<std::size_t>> old_bytes;   // the bytes of each of their parameters
+    std::map<std::string, std::pair<std::size_t, std::string>> old_style;   // defined without a prototype -> its parameters, its type as a cast
     for (CtdFunction& f : fns) {
         const std::string name = ctd_name(f.signature);
         std::vector<std::string> params = ctd_params(f.signature);
@@ -1176,13 +1284,14 @@ Result compilable(std::string_view text, std::string_view header, const Layout& 
             ++r.old_style;
             continue;
         }
-        if (!variadic && (seen == calls.end() || (seen->second.size() == 1 && *seen->second.begin() <= params.size()))) {
+        if (!variadic && (seen == calls.end() || (seen->second.size() == 1 && *seen->second.begin() == params.size()))) {
             prototypes.push_back(f.signature + ";");
             continue;
         }
         const std::size_t most = std::max(seen == calls.end() ? 0 : *seen->second.rbegin(), params.size());
-        for (std::size_t k = params.size(); k < most; ++k) params.push_back(std::format("xunknown2 param_{}", k + 1));
-        if (!variadic && seen->second.size() == 1) {   // every caller passes the same number: the function takes them all
+        const bool agreed = !variadic && seen->second.size() == 1;
+        for (std::size_t k = params.size(); k < most && (agreed || !params.empty()); ++k) params.push_back(std::format("xunknown2 param_{}", k + 1));
+        if (!variadic && seen->second.size() == 1 && *seen->second.begin() == most) {   // every caller passes the same number: the function takes them all
             f.signature = head + text::join(params, ",") + ")";
             prototypes.push_back(f.signature + ";");
             ++r.widened;
@@ -1197,6 +1306,38 @@ Result compilable(std::string_view text, std::string_view header, const Layout& 
         if (f.signature.ends_with('\n')) f.signature.pop_back();
         prototypes.push_back(head + ");");
         ++r.old_style;
+        const std::string_view before = ctd_trim(std::string_view(head).substr(0, head.rfind(name)));
+        const std::size_t convention = before.find("__cdecl");
+        for (const std::string& p : params) old_bytes[name].push_back(ctd_bytes(ctd_trim(std::string_view(p).substr(0, p.size() - ctd_declared(p).size()))));
+        old_style[name] = {params.size(), std::format("({} ({}*)())", ctd_trim(before.substr(0, convention)),
+                                                      convention == std::string_view::npos ? std::string() : std::string(ctd_trim(before.substr(convention))) + " ")};
+    }
+    // (a call with another number of words than the definition has, which Open Watcom refuses where it has seen that one: through a cast)
+    for (CtdFunction& f : fns) {
+        std::string out;
+        std::size_t from = 0;
+        std::map<std::string, std::size_t> bytes;   // of its own variables
+        for (const std::string_view line : text::lines(f.body)) {
+            const std::string_view t = ctd_trim(line);
+            if (!line.starts_with("  ") || !t.ends_with(';') || t.find_first_of("=([") != std::string_view::npos || t.starts_with("return ")) continue;
+            const std::string var = ctd_declared(t.substr(0, t.size() - 1));
+            bytes[var] = ctd_bytes(ctd_trim(t.substr(0, t.size() - 1 - var.size())));
+        }
+        for (const std::string_view id : ctd_identifiers(f.body)) {
+            const auto old = old_style.find(std::string(id));
+            const std::size_t k = static_cast<std::size_t>(id.data() - f.body.data()), open = k + id.size();
+            if (old == old_style.end() || open >= f.body.size() || f.body[open] != '(') continue;
+            const std::size_t end = ctd_close(f.body, open);
+            const std::vector<std::string> given = ctd_args(std::string_view(f.body).substr(open + 1, end - open - 2));
+            const std::vector<std::size_t>& taken = old_bytes[old->first];
+            bool same = given.size() == old->second.first;
+            for (std::size_t n = 0; same && n < given.size(); ++n)
+                if (const auto v = bytes.find(std::string(ctd_trim(given[n]))); v != bytes.end() && (v->second == 4) != (taken[n] == 4)) same = false;
+            if (same) continue;
+            out += f.body.substr(from, k - from) + "(" + old->second.second + std::string(id) + ")";
+            from = open;
+        }
+        if (from != 0) f.body = out + f.body.substr(from);
     }
 
     // the data segment's words, named; memory outside the program; the helpers nothing declares
@@ -1408,11 +1549,42 @@ Result compilable(std::string_view text, std::string_view header, const Layout& 
         const char kind = name.front();
         std::string type = kind == 'b' ? "uint1" : kind == 'c' ? "char" : kind == 'i' ? "int2" : kind == 'u' ? "uint2" : "xunknown2";
         if (const auto given = ram_type.find(name); given != ram_type.end() && kind == 'x') type = given->second;
+        // (given a segment and an offset: a far pointer)
+        const Regex made("\\b" + name + " = \\((\\w+) \\*\\)\\s*CONCAT22\\(");
+        for (const CtdFunction& f : fns)
+            if (kind != 'p')
+                if (const auto m = made.search(f.body)) type = std::format("{} __far *", (*m)[1]);
+        // (called through: a code pointer, far -- near where it is a jump's whose table was not read)
+        if (kind == 'p' && name.starts_with("pc") && std::ranges::any_of(fns, [&](const CtdFunction& f) { return f.body.find("(*" + name + ")(") != std::string::npos; }))
+            type = std::ranges::any_of(fns, [&](const CtdFunction& f) { return Regex("jumptable[^\n]*\n[^\n]*\n *\\(\\*" + name + "\\)\\(").search(f.body).has_value(); })
+                       ? "code __near *"
+                       : "code __far *";
+        else if (kind == 'p' && std::ranges::any_of(fns, [&](const CtdFunction& f) { return f.body.find("*" + name) != std::string::npos; })) {
+            // (read through: a pointer, far unless the word after it is another variable)
+            const char to = name[1];
+            const bool letters = ram.contains("pc" + name.substr(2)) || to == 'c';
+            type = std::format("{} __{} *", letters ? "char" : to == 'i' ? "int2" : to == 'b' || to == 'u' ? "uint1" : "xunknown1", places.contains(place_of(name) + 2) ? "near" : "far");
+        }
         std::string segment = std::format("0x{:x}", seg);
         if (ram_segments.data && seg == *ram_segments.data) segment = "codebreaker_ds()";
         else if (const auto n = ram_segments.names.find(seg); n != ram_segments.names.end()) segment = "CODEBREAKER_SEG(" + n->second + ")";
         defines += std::format("#define {} (*({} __far *)codebreaker_far({}, 0x{:x}))   /* {:04X}:{:04X} */\n", name, type, segment, off, seg, off);
     }
+
+    for (CtdFunction& f : fns) {   // (a word past a two-byte structure, `v[0xb] = (s_X)((uint2)v[0xb] | 1)`: a number, which C makes of no structure)
+        static const Regex read_far(R"(\((u?int2|xunknown2)\)\s*\*\(\(s_\w+(?: __near)? __far \*\)codebreaker_far\()");
+        static const Regex written(R"(\b(\w+)\[(\w+)\] = \(s_\w+\)\(\(uint2\)(\w+)\[(\w+)\])");
+        f.body = read_far.replace_all(f.body, "($1)*(($1 __far *)codebreaker_far(");
+        f.body = written.replace_all(f.body, "((uint2 __near *)$1)[$2] = (uint2)(((uint2 __near *)$3)[$4]");
+    }
+
+    // a word kept among the code, at a place the program also begins a function at: `_sub_005A9`
+    std::set<std::string> words_in_code;
+    for (const CtdFunction& f : fns)
+        for (const std::string_view id : ctd_identifiers(f.body))
+            if (id.starts_with("_") && defined.contains(std::string(id.substr(1))) && !defined.contains(std::string(id))) words_in_code.insert(std::string(id));
+    for (const std::string& name : words_in_code)
+        defines += std::format("#define {} (*(xunknown2 __far *)codebreaker_far(codebreaker_cs(),(uint2){}))\n", name, name.substr(1));
 
     // the whole: the title, the header, the program's declarations, then the functions
     std::string out;
@@ -1430,6 +1602,8 @@ Result compilable(std::string_view text, std::string_view header, const Layout& 
            "/* the stack pointer, where the decompiler names it as the register it is (a program's start-up code sets it) */\n"
            "uint2 codebreaker_sp(void);\n"
            "#pragma aux codebreaker_sp = \"mov ax,sp\" value [ax] modify exact [ax];\n"
+           "void codebreaker_set_sp(uint2 sp);\n"
+           "#pragma aux codebreaker_set_sp = \"mov sp,ax\" parm [ax] modify exact [];\n"
            "#define register0x00000010 codebreaker_sp()\n";
     if (title_end != std::string::npos) out += pre.substr(title_end + 1);
     if (!declarations.empty()) out += "\n/* structures the functions read through (a word at each offset a field is read at) */\n" + declarations;
@@ -1490,6 +1664,7 @@ Result compilable(std::string_view text, std::string_view header, const Layout& 
         // (the pointer's type as the body gives it, `_a1 = (char *)CONCAT22(a2,...)`: read through as a word, `*_a1 == '\0'`
         // compared two bytes where the original compared one -- C1's strchr, sub_18CE7)
         auto joined_type = [&](const std::string& j) -> std::string {
+            if (Regex("\\b" + j + " (?:[<>]=?|[-+*/]) \\(\\*\\(u?int4 ").search(f.body)) return "uint4 ";   // (a long beside a long)
             const std::string assign = j + " = (";
             for (std::size_t k = f.body.find(assign); k != std::string::npos; k = f.body.find(assign, k + 1)) {
                 if (k > 0 && ctd_word(f.body[k - 1])) continue;

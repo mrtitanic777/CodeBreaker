@@ -114,7 +114,7 @@ CB_TEST("link.dos.com", [] {
     // the program begins at 100h, and so does the file
     o.record(0x8A, {0xC0, 0x50, static_cast<std::uint8_t>(code), 0, 1});
     CB_CHECK_EQ(hex(file("format dos com ", {o.done()}).bytes), "a10601" "00c3" "00" "0506");
-    CB_CHECK(file("format dos com ", {start(), function()}).said.find("1019 file 1.obj(1.obj): segment relocation at 0000:0001;") != std::string::npos);
+    CB_CHECK(file("format dos com ", {start(), function()}).said.find("6 module 1.obj(1.obj): at 0000:0001 the number of a segment is wanted") != std::string::npos);
 });
 
 CB_TEST("link.dos.raw_image", [] {

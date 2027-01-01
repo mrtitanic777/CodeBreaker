@@ -357,6 +357,7 @@ struct Facts {
     const std::set<std::string>* functions = nullptr;
     const std::map<std::string, std::int64_t>* struct_sizes = nullptr;
     const std::set<std::string>* called_through = nullptr;
+    const std::set<std::string>* imports = nullptr;      // functions of other modules, declared without their parameters
     const std::map<std::string, std::string>* aliases = nullptr;
     const std::set<std::string>* pointer_globals = nullptr;
     const std::map<std::string, std::int64_t>* takes = nullptr;
@@ -370,7 +371,6 @@ struct Facts {
     std::optional<std::int64_t> selector;                // the made-up selector of its code segment
     std::map<std::string, std::int64_t> widths_far, widths_near;   // {a<n>: bytes read through far pointer argument n}
     std::set<std::int64_t> loads;                        // BP offsets of the argument words loaded as far pointers
-    std::vector<std::int64_t> ss_stores, ds_stores;
     std::map<std::int64_t, std::pair<std::string, std::string>> selector_values;   // {made-up value: (import, "segment" | "offset")}
     std::map<std::int64_t, std::string> code_places;     // {node: the code segment's member written there}
     // --- both
@@ -385,7 +385,7 @@ struct Facts {
     std::map<std::pair<std::int64_t, std::int64_t>, std::string> segment_places;   // {(segment, offset): function}
     bool said = false;                                   // whether the module said anything of the function
     struct Own {
-        std::set<std::string> functions, called_through, pointer_globals;
+        std::set<std::string> functions, called_through, pointer_globals, imports;
         std::map<std::string, std::int64_t> struct_sizes, takes;
         std::map<std::string, std::string> aliases;
         std::map<std::string, PlannedStruct> struct_fields;
@@ -485,8 +485,8 @@ struct Now {
 
 extern thread_local Now* now;                      // the function being written (one per thread)
 
-// What the writer wrote otherwise than the tree spells it, by node: asked by a caller that compiles the tree itself (build/l2cc,
-// docs/design/compiler-tools.md, "Compiling from L2"), which builds those nodes from the text the passes gave them. The passes mark nodes and give them text
+// What the writer wrote otherwise than the tree spells it, by node: asked by a caller that compiles the tree itself,
+// which builds those nodes from the text the passes gave them. The passes mark nodes and give them text
 // rather than change the tree; this hands the marks over beside it. Kept while a function is written, when asked.
 struct Handover {
     std::unordered_map<Id, std::string> whole;       // an expression written as this text

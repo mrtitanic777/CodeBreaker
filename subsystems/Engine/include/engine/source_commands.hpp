@@ -40,7 +40,7 @@ public:
     Production(const Production&) = delete;
     Production& operator=(const Production&) = delete;
 
-    // `vxd <tool> ...`: idiom, tree, masm, link, from-source, owbuild, finalize, disassembly, corpus, loadable-corpus, boot.
+    // `vxd <tool> ...`: idiom, tree, masm, link, from-source, own-build, finalize, disassembly, corpus, loadable-corpus, boot.
     Runner vxd() const;
     base::commands::ToolTable vxd_tools() const;
     // `ne-asm <tool> ...`: idiom, sweep, recon, segdiff, reachability, datacode, segment, fixups, debug-names, debug-names-estimate, msvc152.

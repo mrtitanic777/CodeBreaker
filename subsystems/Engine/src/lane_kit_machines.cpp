@@ -443,15 +443,11 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::dos_lane() {
         std::lock_guard hold(impl_->lock);
         if (impl_->dos_) return impl_->dos_;
     }
-    Impl& i = *impl_;
-    const toolchain::watcom::OpenWatcom ow = i.openwatcom();
-    if (build::driver::tool(ow, "wasm").empty() || build::driver::tool(ow, "wlink").empty()) return nullptr;
     const LaneMakers* makers = lane_makers();
-    lanes::Writer writer = makers != nullptr ? makers->dos(*this, ow) : lanes::Writer();
-    lanes::DosLane::Tools tools = [ow] {
+    lanes::Writer writer = makers != nullptr ? makers->dos(*this) : lanes::Writer();
+    lanes::DosLane::Tools tools = [] {
         std::map<std::string, stdfs::path> out;
-        out["wasm"] = build::driver::tool(ow, "wasm");
-        out["wlink"] = build::driver::tool(ow, "wlink");
+        for (const auto& [name, program] : toolchain::old_names::kStamped) out.emplace(name, program);   // (the names are in the stamps of kept verdicts)
         return out;
     };
     auto lane = std::make_shared<lanes::DosLane>(std::move(writer), std::move(tools));

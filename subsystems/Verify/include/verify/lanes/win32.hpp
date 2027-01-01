@@ -1,6 +1,6 @@
 // verify/lanes/win32.hpp -- what is particular to reconstructing a 32-bit Windows module: the 32-bit judge lane.
 //
-// The module is decompiled and made compilable (decompile/c_text), every function is compiled with OpenWatcom and one DLL linked
+// The module is decompiled and made compilable (decompile/c_text), every function is compiled with WinCompiler and one DLL linked
 // (build/functions), and each function is run beside the original in the 32-bit emulator (emulate/emulator, Unicorn) and compared
 // (verify/compare): how the run ended, the calls into imports and their arguments, the result, the memory left changed outside the
 // function's own frame, the stack, the saved registers, and the instructions that ran.
@@ -196,7 +196,7 @@ public:
     // The import-call part of a fingerprint's name for an import: upper case, the module's extension dropped, one separator, so that the two
     // builds' import-table spellings of the same import compare equal ("KERNEL32.dll!#21" and "KERNEL32!#21").
     static std::string normalise_import(std::string_view name);
-    // Toolchain and thunk imports that differ by code generation (OpenWatcom's against Microsoft's), not by the body's logic: left out of the
+    // Toolchain and thunk imports that differ by code generation (ours against Microsoft's), not by the body's logic: left out of the
     // fingerprint.
     static bool is_noise(std::string_view api);
 

@@ -1601,31 +1601,31 @@ F	RegisterServiceProcess	DWORD	stdcall	WINAPI	windows.h	KERNEL.491		DWORD	dwProc
 F	RegisterNetworkCapabilities	VOID	stdcall	WINAPI	windows.h			DWORD	dwBitsToSet	DWORD	dwValues
 F	lstrbscan	LPSTR	stdcall	WINAPI	winexp.h			LPSTR		LPSTR	
 F	lstrbskip	LPSTR	stdcall	WINAPI	winexp.h			LPSTR		LPSTR	
-F	OpenPathName	int	stdcall	WINAPI	winexp.h	KERNEL.75	only by the DLL	LPSTR		int	
-F	DeletePathName	int	stdcall	WINAPI	winexp.h	KERNEL.76	only by the DLL	LPSTR	
+F	OpenPathName	int	stdcall	WINAPI	winexp.h	KERNEL.75		LPSTR		int	
+F	DeletePathName	int	stdcall	WINAPI	winexp.h	KERNEL.76		LPSTR	
 F	_ldup	WORD	stdcall	WINAPI	winexp.h			int	
 F	WaitEvent	BOOL	stdcall	WINAPI	winexp.h	KERNEL.30		HANDLE	
-F	PostEvent	BOOL	stdcall	WINAPI	winexp.h	KERNEL.31	only by the DLL	HANDLE	
+F	PostEvent	BOOL	stdcall	WINAPI	winexp.h	KERNEL.31		HANDLE	
 F	KillTask	BOOL	stdcall	WINAPI	winexp.h			HANDLE	
 F	SetPrtScHook	BOOL	stdcall	WINAPI	winexp.h			FARPROC	
 F	GetPrtScHook	FARPROC	stdcall	WINAPI	winexp.h		
-F	WNetOpenJob	WORD	stdcall	WINAPI	winnet.h	USER.501	only by the DLL	LPSTR		LPSTR		WORD		LPINT	
-F	WNetCloseJob	WORD	stdcall	WINAPI	winnet.h	USER.502	only by the DLL	WORD		LPINT		LPSTR	
+F	WNetOpenJob	WORD	stdcall	WINAPI	winnet.h	USER.501		LPSTR		LPSTR		WORD		LPINT	
+F	WNetCloseJob	WORD	stdcall	WINAPI	winnet.h	USER.502		WORD		LPINT		LPSTR	
 F	WNetWriteJob	WORD	stdcall	WINAPI	winnet.h	USER.524	only by the DLL	HANDLE		LPSTR		LPINT	
 F	WNetAbortJob	WORD	stdcall	WINAPI	winnet.h	USER.503	only by the DLL	WORD		LPSTR	
-F	WNetHoldJob	WORD	stdcall	WINAPI	winnet.h	USER.504	only by the DLL	LPSTR		WORD	
-F	WNetReleaseJob	WORD	stdcall	WINAPI	winnet.h	USER.505	only by the DLL	LPSTR		WORD	
-F	WNetCancelJob	WORD	stdcall	WINAPI	winnet.h	USER.506	only by the DLL	LPSTR		WORD	
-F	WNetSetJobCopies	WORD	stdcall	WINAPI	winnet.h	USER.507	only by the DLL	LPSTR		WORD		WORD	
-F	WNetWatchQueue	WORD	stdcall	WINAPI	winnet.h	USER.508	only by the DLL	HWND		LPSTR		LPSTR		WORD	
-F	WNetUnwatchQueue	WORD	stdcall	WINAPI	winnet.h	USER.509	only by the DLL	LPSTR	
-F	WNetLockQueueData	WORD	stdcall	WINAPI	winnet.h	USER.510	only by the DLL	LPSTR		LPSTR		LPQUEUESTRUCT FAR *	
-F	WNetUnlockQueueData	WORD	stdcall	WINAPI	winnet.h	USER.511	only by the DLL	LPSTR	
+F	WNetHoldJob	WORD	stdcall	WINAPI	winnet.h	USER.504		LPSTR		WORD	
+F	WNetReleaseJob	WORD	stdcall	WINAPI	winnet.h	USER.505		LPSTR		WORD	
+F	WNetCancelJob	WORD	stdcall	WINAPI	winnet.h	USER.506		LPSTR		WORD	
+F	WNetSetJobCopies	WORD	stdcall	WINAPI	winnet.h	USER.507		LPSTR		WORD		WORD	
+F	WNetWatchQueue	WORD	stdcall	WINAPI	winnet.h	USER.508		HWND		LPSTR		LPSTR		WORD	
+F	WNetUnwatchQueue	WORD	stdcall	WINAPI	winnet.h	USER.509		LPSTR	
+F	WNetLockQueueData	WORD	stdcall	WINAPI	winnet.h	USER.510		LPSTR		LPSTR		LPQUEUESTRUCT FAR *	
+F	WNetUnlockQueueData	WORD	stdcall	WINAPI	winnet.h	USER.511		LPSTR	
 F	WNetRestoreConnection	WORD	stdcall	WINAPI	winnet.h	USER.523	only by the DLL	HWND		LPSTR	
-F	WNetGetCaps	WORD	stdcall	WINAPI	winnet.h	USER.513	only by the DLL	WORD	
-F	WNetGetUser	WORD	stdcall	WINAPI	winnet.h	USER.516	only by the DLL	LPSTR		LPINT	
-F	WNetDeviceMode	WORD	stdcall	WINAPI	winnet.h	USER.514	only by the DLL	HWND	
-F	WNetBrowseDialog	WORD	stdcall	WINAPI	winnet.h	USER.515	only by the DLL	HWND		WORD		LPSTR	
+F	WNetGetCaps	WORD	stdcall	WINAPI	winnet.h	USER.513		WORD	
+F	WNetGetUser	WORD	stdcall	WINAPI	winnet.h	USER.516		LPSTR		LPINT	
+F	WNetDeviceMode	WORD	stdcall	WINAPI	winnet.h	USER.514		HWND	
+F	WNetBrowseDialog	WORD	stdcall	WINAPI	winnet.h	USER.515		HWND		WORD		LPSTR	
 F	WNetConnectDialog	WORD	stdcall	WINAPI	winnet.h	USER.525	only by the DLL	HWND		WORD	
 F	WNetDisconnectDialog	WORD	stdcall	WINAPI	winnet.h	USER.526	only by the DLL	HWND		WORD	
 F	WNetConnectionDialog	WORD	stdcall	WINAPI	winnet.h	USER.527	only by the DLL	HWND		WORD	
@@ -1634,8 +1634,8 @@ F	WNetPropertyDialog	WORD	stdcall	WINAPI	winnet.h	USER.529	only by the DLL	HWND	
 F	WNetGetPropertyText	WORD	stdcall	WINAPI	winnet.h	USER.532	only by the DLL	WORD	iButton	WORD	nPropSel	LPSTR	lpszName	LPSTR	lpszButtonName	WORD	cbButtonName	WORD	nType
 F	WNetGetDirectoryType	WORD	stdcall	WINAPI	winnet.h	USER.530	only by the DLL	LPSTR		LPINT	
 F	WNetDirectoryNotify	WORD	stdcall	WINAPI	winnet.h	USER.531	only by the DLL	HWND		LPSTR		WORD	
-F	WNetGetError	WORD	stdcall	WINAPI	winnet.h	USER.519	only by the DLL	LPINT	
-F	WNetGetErrorText	WORD	stdcall	WINAPI	winnet.h	USER.520	only by the DLL	WORD		LPSTR		LPINT	
+F	WNetGetError	WORD	stdcall	WINAPI	winnet.h	USER.519		LPINT	
+F	WNetGetErrorText	WORD	stdcall	WINAPI	winnet.h	USER.520		WORD		LPSTR		LPINT	
 F	LFNFindFirst	WORD	stdcall	WINAPI	winnet.h			LPSTR		WORD		LPINT		LPINT		WORD		PFILEFINDBUF2	
 F	LFNFindNext	WORD	stdcall	WINAPI	winnet.h			HANDLE		LPINT		WORD		PFILEFINDBUF2	
 F	LFNFindClose	WORD	stdcall	WINAPI	winnet.h			HANDLE	
@@ -9844,4 +9844,4 @@ X	ICMCHECKCOLORSINGAMUT	GDI.824
 X	GETBIOSKEYPROC	KEYBOARD.137
 X	InquireEx	KEYBOARD.9
 X	NewTableEx	KEYBOARD.13
-end	9846	905018e250955fa6884be08562cac6270739dd0c8a36a2cc37aadc774d0b2477
+end	9846	57006e44d5cdc7978ffa4bc9fd1e7ced8edfb2b778700358a3897a7355fdff52

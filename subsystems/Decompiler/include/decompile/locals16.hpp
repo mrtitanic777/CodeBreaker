@@ -13,7 +13,7 @@
 //   how it counts    it steps by one inside a loop whose condition reads it: i, then j, k
 //
 // The 16-bit build keeps the decompiler's names in what it compiles (its passes read them: a name's first letter is its type to some)
-// and writes these into the module's source form (build/source_form), where the image wmake links from it is checked to be the same.
+// and writes these into the module's source form (build/source_form), where the image nmake links from it is checked to be the same.
 //
 // A name taken by anything else the function names (another local, a parameter, a function, a global) is not given; the registers
 // as the function was entered (in_AX, unaff_DS) and the frame's slots of the build's own passes keep their names. Names change no
@@ -57,7 +57,7 @@ std::string sdk_variable_type(std::string_view sdk_type);
 // The two must not disagree. A variable the decompiler made signed (int) and the type is a word (unsigned) is typed only where every
 // use of it is the same code either way: assigned, assigned to a word, passed, returned, compared for (in)equality, tested, cast to a
 // word -- never compared for order, divided, shifted or widened. The source form writes the declarations so (build/source_form), where
-// the image wmake links from it is checked to be the same.
+// the image nmake links from it is checked to be the same.
 std::map<std::string, std::string> types(const Json& doc, const ResultTypes& results, const structs16::ParamTypes* params = nullptr);
 
 }  // namespace cb::decompile::locals16

@@ -273,6 +273,7 @@ Expression* Parser::parse_primary() {
             auto* e = make<SegmentNameExpression>(t.at);
             e->segment = unit_.arena.name(name.kind == TokenKind::Text ? read_characters(unit_, *name.text, name.at).bytes : "");
             e->type = unit_.types.basic(TypeKind::Segment);
+            unit_.segment(e->segment);
             return e;
         }
         if (at_name()) {

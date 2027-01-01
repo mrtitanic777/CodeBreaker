@@ -17,7 +17,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
-#include "toolchain/watcom.hpp"
+#include "toolchain/wincompiler.hpp"
 
 #ifndef SDK_REQUIRE
 #define SDK_REQUIRE(...)                                             \
@@ -293,9 +293,8 @@ CB_TEST("sdk.judge.errors", [] {
     cb_binary_close(text);
 });
 
-// A small DLL made here, judged with our own compiler and assembler, and the linker in Core.dll. (Not with CB_OWN_FRONT=0.)
+// A small DLL made here, judged with our own compiler and assembler, and the linker in Core.dll.
 CB_TEST("sdk.judge.a_library_with_the_own_front_end", [] {
-    if (!cb::toolchain::watcom::is_replaced()) throw cb::testing::Skipped("is about our own tools: not with CB_OWN_FRONT=0");
     if (!cb::build::own_tools::available()) throw cb::testing::Skipped("needs the build tools in the kernel");
     namespace own = cb::build::own_tools;
     const cb::fs::ScopedTempDir dir("sdkjudge");

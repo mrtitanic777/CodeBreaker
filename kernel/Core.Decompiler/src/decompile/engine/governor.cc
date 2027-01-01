@@ -11,7 +11,7 @@
 #include "core/crash_trace.hpp"
 #include "core/process_memory.hpp"
 #include "decompile/engine/governor.hh"
-#include "decompile/engine/small_blocks.hh"
+#include "decompile/engine/governor_account.hh"
 
 // ---- The governor: one function may not take the machine down -------------------------------
 // A wrong function start (the middle of an instruction, data that decodes) sends the analysis
@@ -55,6 +55,7 @@ Slot slots[kMaxSlots];
 std::atomic<bool> taken[kMaxSlots];
 std::atomic<int> nslots{0};
 thread_local Slot* my_slot = nullptr;
+bool counts_all = true;                  // (in_shared_process: only what the analysing threads take)
 
 void fail_and_exit(const char* why, int code, const Slot* s) {
   if (in_kernel) return;                 // (the function stops at its next check: over_budget)
@@ -79,58 +80,20 @@ void fail_and_exit(const char* why, int code, const Slot* s) {
 namespace governor {
 // (each thread counts what it takes and gives back, and tells the account every 64 KB: one count that every thread changed at every
 // allocation held them all up)
-thread_local long long untold = 0;
 void tell() {
   const long long n = untold;
   untold = 0;
   const long long now = held.fetch_add(n, std::memory_order_relaxed) + n;
   if (my_slot) my_slot->held.fetch_add(n, std::memory_order_relaxed);
-  if (n > 0 && budget && now > budget) fail_and_exit("over the memory budget (CB_MEMORY_MB)", 3, my_slot);
-}
-inline void count(long long n) {
-  untold += n;
-  if (untold > 65536 || untold < -65536) tell();
+  if (n > 0 && counts_all && budget && now > budget) fail_and_exit("over the memory budget (CB_MEMORY_MB)", 3, my_slot);
 }
 // A big piece that would take the function past the whole budget is refused, and the function fails there: a list that doubles for ever does
 // not come to a check (over_budget). Only what the function itself holds counts, so another one's never makes it fail.
-const std::size_t kBig = 1 << 20;
 bool refuse(std::size_t n) {
   if (!in_kernel || !budget || !my_slot || my_slot->started_ms.load() == 0) return false;
   return my_slot->held.load() + untold - my_slot->base_held.load() + (long long)n > budget;
 }
 }  // namespace governor
-
-void* operator new(std::size_t n) {
-  if (n <= small_blocks::kLargest) {
-    if (void* const p = small_blocks::take(n)) {
-      governor::count((long long)small_blocks::rounded(n));
-      return p;
-    }
-  }
-  if (n > governor::kBig && governor::refuse(n)) throw std::bad_alloc();
-  governor::count((long long)n);
-  void* p = std::malloc(n + 16);
-  if (!p) {
-    governor::count(-(long long)n);
-    throw std::bad_alloc();
-  }
-  *(std::size_t*)p = n;
-  return (char*)p + 16;
-}
-void operator delete(void* p) noexcept {
-  if (!p) return;
-  if (small_blocks::holds(p)) {
-    governor::count(-(long long)small_blocks::give(p));
-    return;
-  }
-  char* q = (char*)p - 16;
-  governor::count(-(long long)*(std::size_t*)q);
-  std::free(q);
-}
-void operator delete(void* p, std::size_t) noexcept { operator delete(p); }
-void* operator new[](std::size_t n) { return operator new(n); }
-void operator delete[](void* p) noexcept { operator delete(p); }
-void operator delete[](void* p, std::size_t) noexcept { operator delete(p); }
 
 namespace governor {
 long long now_ms();
@@ -148,6 +111,15 @@ long long base_bytes = 0;                // what the account held when the funct
 long long soft_bytes = 0;
 unsigned long long max_steps = 0;
 thread_local char soft_why[200];
+
+// What the account holds against the budget. In a process that does other work too, only the running functions' own is known.
+long long all_held() {
+  if (counts_all) return held.load();
+  long long sum = 0;
+  for (int i = 0, n = nslots.load(); i < n; ++i)
+    if (slots[i].started_ms.load()) sum += slots[i].held.load() - slots[i].base_held.load();
+  return sum;
+}
 
 const char* over_budget() {
   if (max_steps && ghidra::cb_steps > max_steps) {
@@ -173,7 +145,7 @@ const char* over_budget() {
   }
   long long own = s->held.load() - s->base_held.load();
   bool stop = soft_bytes && own > soft_bytes;
-  if (!stop && soft_bytes && held.load() > soft_bytes) {
+  if (!stop && soft_bytes && all_held() > soft_bytes) {
     // the account is past three quarters of its budget: the function holding the most stops
     stop = true;
     for (int i = 0, n = nslots.load(); i < n; ++i)
@@ -199,12 +171,14 @@ void claim_slot() {
   slots[i].rule = &ghidra::cb_rule;
   slots[i].steps = &ghidra::cb_steps;
   my_slot = &slots[i];
+  analysing = true;
 }
 
 void release_slot() {
   Slot* s = my_slot;
   if (s == nullptr) return;
   my_slot = nullptr;
+  analysing = false;
   s->started_ms = 0;
   s->expired = 0;
   s->held = 0;
@@ -280,6 +254,8 @@ void set_up() {
     }
   }).detach();
 }
+
+void in_shared_process() { counts_all = false; }
 
 void set_up_in_kernel(long long memory_bytes, long long function_ms) {
   in_kernel = true;

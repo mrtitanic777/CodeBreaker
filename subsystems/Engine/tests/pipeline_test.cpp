@@ -16,7 +16,6 @@
 #include "decompile/decompiler.hpp"
 #include "java/production.hpp"
 #include "engine/pipeline_world.hpp"
-#include "toolchain/watcom.hpp"
 #include "verify/gate16/scoreboard16.hpp"
 
 namespace stdfs = std::filesystem;
@@ -37,10 +36,6 @@ struct Surroundings {
     // What a command that decompiles needs is asked for before it runs: an error it ends with is a failure of the test, whatever it says.
     void need_decompiler() const {
         cb::testing::require(decompile::decompiler::engine_bin(config) / fs::program_file("decompiler"), "the native decompiler");
-    }
-    void need_compiler(toolchain::watcom::Target target) const {
-        const stdfs::path compiler = toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")).cc(target);
-        if (compiler.empty() || !toolchain::watcom::can_start(compiler)) throw cb::testing::Skipped("needs OpenWatcom (the openwatcom setting)");
     }
 };
 
@@ -97,8 +92,7 @@ void module_matches_golden(Surroundings& w, const std::string& name, const std::
     testing::CapturedStd cap;
     CB_CHECK_EQ(w.cli.run({"module", name, "--out", fs::to_text(out.path())}), 0);
     for (const std::string& file : files) {
-        // (the comment at the top names the compiler in force; the golden file has our own, the usual one)
-        const std::string wrote = text::replace_all(fs::read_text(out.path() / file), toolchain::watcom::compiler_name(), "WinCompiler");
+        const std::string wrote = fs::read_text(out.path() / file);
         const std::string golden = fs::read_text(testing::data_path("source/testdata/pipeline/" + file));
         CB_CHECK_EQ(without_status_line(wrote), without_status_line(golden));
     }
@@ -110,7 +104,6 @@ CB_TEST("engine.pipeline.module_writes_the_recorded_source_for_a_32_bit_module",
     Surroundings w;
     if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
     w.need_decompiler();
-    w.need_compiler(toolchain::watcom::Target::Win32);
     module_matches_golden(w, "lz32.dll", {"lz32.c", "lz32.h"});
 });
 
@@ -118,7 +111,6 @@ CB_TEST("engine.pipeline.module_writes_the_recorded_source_for_a_16_bit_module",
     Surroundings w;
     if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
     w.need_decompiler();
-    w.need_compiler(toolchain::watcom::Target::Win16);
     module_matches_golden(w, "lzexpand.dll", {"lzexpand.h"});
 });
 

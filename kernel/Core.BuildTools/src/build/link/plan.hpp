@@ -112,7 +112,7 @@ struct Plan {
     bool is_font = false, runs_in_protected_mode = false;       // (programs of Windows 2: `memory`, `font`)
     bool keeps_far_calls = false;
     bool has_upper_case_exports = false;
-    bool is_like_link = false;              // details as LINK 5.60 has them, where x86link differs
+    bool is_like_link = false;              // details as LINK 5.60 has them, where wlink differs
     bool is_like_link_32 = false;           // objects with sections, and details as LINK 2.50 has them
     std::vector<std::string> libraries_left_out;                // by plain_library_name(): they are not taken though objects ask for them
     std::vector<std::pair<std::string, std::string>> merged_sections;           // the first becomes a part of the second

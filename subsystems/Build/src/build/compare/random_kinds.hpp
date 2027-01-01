@@ -24,7 +24,7 @@ struct KindProgram {
     std::vector<std::string> calls;        // what each of the results comes from
     std::vector<std::uint32_t> expected;   // what is there afterwards: words with 16 bits
 };
-// `word`: the bytes of an int, 2 or 4. `own_stack`: for a stack that is not in the data segment (/AMw). `long_long`: 16 bits, for our own front end:
+// `word`: the bytes of an int, 2 or 4. `own_stack`: for a stack that is not in the data segment (/AMw). `long_long`: 16 bits, for our compiler:
 // numbers of 8 bytes too, which Microsoft C 8 does not have. (With 32 bits the kind `wide` always has them.)
 KindProgram random_kind(std::uint32_t seed, Kind kind, int word, bool own_stack = false, bool long_long = false);
 

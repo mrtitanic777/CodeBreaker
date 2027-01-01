@@ -2,8 +2,7 @@
 // Tests of the driver writer over real Windows 95 drivers: BIOS, SPLITTER and SRAMMTD (formats/testdata), and DRVSPACE.BIN, a real-mode driver
 // with a VxD (DSVXD) behind it (testdata/writers). The source the writer makes is held to the recorded `driver-source` output (run on the
 // same files): byte for byte for the text with every instruction as a mnemonic (testdata/writers/driver_*.all.golden.asm, made by
-// Writer.source(None)), and -- where OpenWatcom's assembler and linker are on the machine (settings: openwatcom, or
-// CB_OPENWATCOM; those tests are skipped where there is none) -- for the source after the rounds (driver_*.final.golden.asm), the driver it
+// Writer.source(None)), and, with CodeBreaker's own assembler and linker, for the source after the rounds (driver_*.final.golden.asm), the driver it
 // builds (it must be the original's module, and the recorded image is kept as driver_srammtd.built.vxd) and the VxD file DRVSPACE.BIN
 // is put together from.
 //
@@ -67,18 +66,10 @@ ServiceLabel drw_label() {
     return [](std::uint32_t device, std::uint32_t service) { return drw_table().label(device, service); };
 }
 
-// The tools: OpenWatcom from the checkout's settings (or CB_OPENWATCOM), and a file for what is probed that lives as long as the tests.
-std::optional<Options> drw_options() {
+// Our own tools, and a file for what is probed that lives as long as the tests.
+Options drw_options() {
     static const fs::ScopedTempDir probes_dir("cb_driver_writer_probes");
-    try {
-        const config::Config main = cb::testing::config_of_this_tree();
-        const auto root = main.path("openwatcom");
-        const toolchain::watcom::OpenWatcom ow = toolchain::watcom::OpenWatcom::from_settings(root ? fs::to_text(*root) : std::string());
-        if (ow.tool("wasm").empty() || ow.tool("wlink").empty()) return std::nullopt;
-        return options_for(ow, probes_dir.path() / "assembly_probes.json", drw_label());
-    } catch (const Error&) {   // (no configuration to read: no tools to test with)
-        return std::nullopt;
-    }
+    return options_for(probes_dir.path() / "assembly_probes.json", drw_label());
 }
 
 // The first driver of a file, read and decoded, with the writer over it.
@@ -202,7 +193,7 @@ CB_TEST("source.driver_writer.the_command_says_how_to_use_it_and_names_a_driver_
     CB_CHECK_THROWS_AS(UsageError, (void)command(no_folder, env, say));
 });
 
-// ---- with OpenWatcom's assembler and linker ----------------------------------------------------------------------------
+// ---- with our assembler and linker ----------------------------------------------------------------------------
 
 void drw_check_built(const Result& r, std::size_t instructions, std::size_t raw, std::size_t data) {
     CB_CHECK(r.linked);
@@ -218,9 +209,8 @@ void drw_check_built(const Result& r, std::size_t instructions, std::size_t raw,
 
 CB_TEST("source.driver_writer.a_driver_is_written_built_and_comes_back_the_original_module", [] {
     const auto options = drw_options();
-    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     fs::ScopedTempDir dir("cb_driver_writer");
-    const Result r = reconstruct(drw_driver("srammtd.vxd"), dir.path(), *options);
+    const Result r = reconstruct(drw_driver("srammtd.vxd"), dir.path(), options);
     drw_check_built(r, 415, 4, 341);
     CB_CHECK(r.source == dir.path() / "srammtd.asm");
     // the source after the rounds is the recorded one, the four instructions it could not have back written as bytes
@@ -231,15 +221,14 @@ CB_TEST("source.driver_writer.a_driver_is_written_built_and_comes_back_the_origi
     CB_CHECK(fs::read_text(dir.path() / "module.l2.json").find("\"reason\": \"function\"") != std::string::npos);
     // made again in the same folder: the .def is kept as it is
     const std::string def = fs::read_text(*r.definitions);
-    const Result again = reconstruct(drw_driver("srammtd.vxd"), dir.path(), *options);
+    const Result again = reconstruct(drw_driver("srammtd.vxd"), dir.path(), options);
     CB_CHECK(again.same() && fs::read_text(*again.definitions) == def);
 });
 
 CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_the_hook_of_the_dos_writer", [] {
     const auto options = drw_options();
-    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     fs::ScopedTempDir dir("cb_driver_writer");
-    const Result direct = reconstruct(drw_data("drvspace.bin"), dir.path() / "direct", *options);
+    const Result direct = reconstruct(drw_data("drvspace.bin"), dir.path() / "direct", options);
     drw_check_built(direct, 241, 2, 100);
     CB_CHECK(direct.source == dir.path() / "direct" / "dsvxd.asm");
     CB_CHECK(drw_lf(direct.source) == drw_lf(drw_data("driver_dsvxd.final.golden.asm")));
@@ -247,7 +236,7 @@ CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_th
 
     // the hook: what dos_writer asks for, answered with the same
     std::vector<std::string> said;
-    const dos_writer::WriteVxd hook = vxd_writer(*options);
+    const dos_writer::WriteVxd hook = vxd_writer(options);
     const dos_writer::VxdPart part = hook(drw_data("drvspace.bin"), dir.path() / "hook", [&](const std::string& line) { said.push_back(line); });
     CB_CHECK(part.linked && part.same);
     CB_CHECK_EQ(part.instructions, 241u);
@@ -259,8 +248,7 @@ CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_th
     CB_CHECK(said.empty());   // (nothing came back different: no round to report)
 
     // and wired into the DOS writer, DRVSPACE.BIN is laid out as the original is
-    dos_writer::Options dos = dos_writer::options_for(toolchain::watcom::OpenWatcom::from_settings(fs::to_text(*cb::testing::config_of_this_tree().path("openwatcom"))),
-                                                      dir.path() / "dos_probes.json");
+    dos_writer::Options dos = dos_writer::options_for(dir.path() / "dos_probes.json");
     dos.write_vxd = hook;
     const dos_writer::Result file = dos_writer::reconstruct(drw_data("drvspace.bin"), dir.path() / "file", dos);
     CB_CHECK_EQ(file.kind, "driver+vxd");
@@ -280,12 +268,11 @@ CB_TEST("source.driver_writer.the_drivers_named_in_the_environment_come_back", [
     const std::optional<std::string> files = cb::testing::opt_in("CB_DRIVER_WRITER_FILES", "drivers to write (separated by ;)");
     const std::optional<std::string> out = cb::testing::opt_in("CB_DRIVER_WRITER_OUT", "the folder to write the driver sources under");
     auto options = drw_options();
-    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
-    if (const auto probes = env::get("CB_DRIVER_WRITER_PROBES")) options->probes = fs::from_text(*probes);   // (a file that keeps what was probed: warm)
+    if (const auto probes = env::get("CB_DRIVER_WRITER_PROBES")) options.probes = fs::from_text(*probes);   // (a file that keeps what was probed: warm)
     for (const std::string_view file : text::split(*files, ';')) {
         const std::filesystem::path path = fs::from_text(file);
         const auto begun = std::chrono::steady_clock::now();
-        const Result r = reconstruct(path, fs::from_text(*out) / path.stem(), *options);
+        const Result r = reconstruct(path, fs::from_text(*out) / path.stem(), options);
         const auto took = std::chrono::duration<double>(std::chrono::steady_clock::now() - begun).count();
         std::cout << std::format("{}: linked {} same {} instructions {} raw {} data {} rounds {} in {:.2f} s\n", fs::to_text(path.filename()), r.linked, r.same(), r.instructions,
                                  r.raw, r.data, r.rounds, took);
@@ -295,12 +282,11 @@ CB_TEST("source.driver_writer.the_drivers_named_in_the_environment_come_back", [
 
 CB_TEST("source.driver_writer.the_command_writes_and_reports_a_driver", [] {
     const auto options = drw_options();
-    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     fs::ScopedTempDir dir("cb_driver_writer");
     std::vector<std::string> said;
     const auto say = [&](std::string_view line) { said.emplace_back(line); };
     Environment env;
-    env.options = *options;
+    env.options = options;
     env.state = dir.path() / "state";
     const std::vector<std::string> args = {fs::to_text(drw_driver("splitter.vxd"))};
     CB_CHECK_EQ(command(args, env, say), 0);

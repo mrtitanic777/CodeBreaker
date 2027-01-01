@@ -146,9 +146,9 @@ CB_TEST("verify.sweep.status_does_no_work", [] {
 
 CB_TEST("verify.sweep.nothing_is_swept_without_the_build_tools", [] {
     Sweeping s;
-    s.services->tools_missing = [] { return std::optional<std::string>("OpenWatcom is not set up (settings.json: openwatcom): nothing could be built"); };
+    s.services->tools_missing = [] { return std::optional<std::string>("no build tools: nothing could be built"); };
     CB_CHECK_EQ(sweep::run({}, *s.services), 1);
     CB_CHECK(s.out.empty());
     CB_CHECK_EQ(s.err.size(), 1u);
-    CB_CHECK(s.err[0].starts_with("OpenWatcom is not set up"));
+    CB_CHECK(s.err[0].starts_with("no build tools"));
 });

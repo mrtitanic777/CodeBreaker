@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <compare>
+#include <set>
 #include <vector>
 
 namespace cb::analyze::pointer_calls {
@@ -682,6 +683,55 @@ std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts&
     std::map<Va, Call> out = Solver{image, whole, facts, imports, {}, {}, {}}.run(arguments);
     if (const Function& own = image.function(start); own.insns.size() != whole.insns.size())   // (the calls of the rest are the other function's to say)
         std::erase_if(out, [&](const auto& call) { return std::ranges::find(own.insns, call.first, &Instruction::addr) == own.insns.end(); });
+    return out;
+}
+
+std::map<Va, std::int64_t> counted_calls(const Function& function) {
+    std::map<Va, std::int64_t> out;
+    const std::vector<Instruction>& code = function.insns;
+    std::set<Va> entered;   // (where another way comes in)
+    for (const Instruction& in : code)
+        if (in.target && in.flow != Flow::Call) entered.insert(*in.target);
+    for (const JumpTable& table : function.tables) {
+        entered.insert(table.targets.begin(), table.targets.end());
+        if (table.default_target) entered.insert(*table.default_target);
+    }
+    const auto next_to = [&](std::size_t i) { return i + 1 < code.size() && code[i + 1].addr == code[i].addr + code[i].size && !entered.contains(code[i + 1].addr); };
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        const Instruction& call = code[i];
+        const bool named = call.target || (call.operands.size() == 1 && call.operands[0].kind == Operand::Kind::Memory && call.operands[0].base.empty() && call.operands[0].index.empty());
+        if (call.flow != Flow::Call || call.mnemonic != "call" || !named) continue;
+        // what the caller takes off: `add esp, N`, or `pop ecx` once a word, at most a few instructions on
+        std::int64_t removed = 0;
+        bool number = false;   // (its result is on the x87 stack: a count alone would lose it)
+        for (std::size_t k = i; k < i + 5 && next_to(k); ++k) {
+            const Instruction& after = code[k + 1];
+            if (after.mnemonic.starts_with("f") && !after.mnemonic.starts_with("fld") && !after.mnemonic.starts_with("fild")) number = true;
+            if (after.mnemonic == "pop" && after.operands.size() == 1 && is_register(after.operands[0], "ecx")) {
+                removed += 4;
+                continue;
+            }
+            if (removed != 0) break;
+            if (after.mnemonic == "add" && after.operands.size() == 2 && is_register(after.operands[0], "esp") && after.operands[1].kind == Operand::Kind::Immediate) {
+                removed = after.operands[1].value;
+                if (next_to(k + 1) && code[k + 2].mnemonic.starts_with("fst")) number = true;
+                break;
+            }
+            if (after.flow != Flow::None || after.writes.contains("esp") || after.reads.contains("esp") || after.reads.contains("ecx")) break;
+        }
+        if (number || removed <= 0 || removed > 256 || removed % 4 != 0) continue;
+        std::int64_t pushed = 0;
+        for (std::size_t k = i; pushed < removed && k > 0 && !entered.contains(code[k].addr) && code[k - 1].addr + code[k - 1].size == code[k].addr;) {
+            const Instruction& before = code[--k];
+            if (before.mnemonic == "push") {
+                if (k < 4 && before.operands.size() == 1 && is_register(before.operands[0], "ecx")) break;   // (`push ecx` at the start makes room for a local)
+                pushed += 4;
+            } else if ((before.flow != Flow::None && before.flow != Flow::CondJump) || before.writes.contains("esp")) {   // (a branch not taken changes nothing: RCP pushes the name, compares, and then the number)
+                break;
+            }
+        }
+        if (pushed == removed) out.emplace(call.addr, removed);
+    }
     return out;
 }
 

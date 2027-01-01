@@ -101,7 +101,7 @@ std::string_view usage() {
 
     le-source <driver> [--out DIR] [--dialect nasm|masm]
 
-driver_writer writes a driver as the driver kit's macro source, built by wasm and wlink: that is the
+driver_writer writes a driver as the driver kit's macro source, built by our assembler and linker: that is the
 driver as it was written, and it comes back the same in structure. This writes the FILE, the way
 pe_writer and ne_writer do: one NASM source assembled flat (-f bin). The headers and tables are a
 section of their own; each object is a section at its first page's place in the file (start=) whose

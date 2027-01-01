@@ -1,6 +1,6 @@
 // source/driver_writer.hpp -- a virtual device driver as assembly source that builds back into it.
 //
-//     driver_writer::Result r = driver_writer::reconstruct("vkd.vxd", "out", driver_writer::options_for(open_watcom, probes));
+//     driver_writer::Result r = driver_writer::reconstruct("vkd.vxd", "out", driver_writer::options_for(probes));
 //     r.source, r.image, r.linked, r.built->checks, r.instructions, r.raw, r.rounds
 //
 // A driver was written in assembly, so assembly is what its source is. What makes assembly of a driver SOURCE rather than a listing is that
@@ -24,8 +24,8 @@
 //
 // The VxD of a driver+vxd file (DRVSPACE.BIN) is this writer's: `vxd_writer` fills dos_writer::Options::write_vxd.
 //
-//     dos_writer::Options o = dos_writer::options_for(open_watcom, probes);
-//     o.write_vxd = driver_writer::vxd_writer(driver_writer::options_for(open_watcom, probes, label_of_service));
+//     dos_writer::Options o = dos_writer::options_for(probes);
+//     o.write_vxd = driver_writer::vxd_writer(driver_writer::options_for(probes, label_of_service));
 #pragma once
 
 #include <cstddef>
@@ -42,7 +42,6 @@
 #include <vector>
 
 #include "toolchain/vxd/driver.hpp"
-#include "toolchain/watcom.hpp"
 #include "core/bytes.hpp"
 #include "formats/le.hpp"
 #include "platforms/decoder.hpp"
@@ -61,15 +60,15 @@ using ServiceLabel = std::function<std::string(std::uint32_t device, std::uint32
 std::string placeholder_label(std::uint32_t device, std::uint32_t service);
 
 struct Options {
-    build::driver::Tools tools;          // wasm and wlink (the driver kit's include folder is not needed: nothing here uses its macros)
+    build::driver::Tools tools;          // the assembler and the linker (the driver kit's include folder is not needed: nothing here uses its macros)
     std::filesystem::path probes;        // the file what has been probed is kept in (<state>/assembly_probes.json); empty: in the out folder
     Log log;                             // a round's account, when given
     ServiceLabel service_label;          // the kit's names (symbols/driver_services); empty: placeholders
     std::size_t max_rounds = 40;
 };
 
-// The tools of an OpenWatcom tree, as drivers are assembled and linked.
-Options options_for(const toolchain::watcom::OpenWatcom& open_watcom, const std::filesystem::path& probes, ServiceLabel service_label = {});
+// CodeBreaker's own assembler and linker, as drivers are made with them.
+Options options_for(const std::filesystem::path& probes, ServiceLabel service_label = {});
 
 // A place in a driver: object (1-based) and offset.
 using Place = formats::le::Place;
@@ -199,7 +198,7 @@ Result reconstruct(const std::filesystem::path& module, const std::filesystem::p
 // The hook of dos_writer::Options::write_vxd: the driver of a driver+vxd file (DRVSPACE.BIN) written into <outdir> as `reconstruct` does.
 // The integrator wires it where a dos_writer::Options is made:
 //
-//     dos_options.write_vxd = driver_writer::vxd_writer(driver_writer::options_for(open_watcom, probes, service_label));
+//     dos_options.write_vxd = driver_writer::vxd_writer(driver_writer::options_for(probes, service_label));
 dos_writer::WriteVxd vxd_writer(Options options);
 
 // What the command `driver-source <driver> [--out DIR]` needs of its surroundings.

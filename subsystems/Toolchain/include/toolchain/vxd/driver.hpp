@@ -2,12 +2,12 @@
 //
 //     codebreaker driver-build <source folder or .asm> [--original FILE] [--out DIR]
 //
-//     Tools tools = find_tools(open_watcom, kit_include_dir, state_folder);
+//     Tools tools = find_tools(kit_include_dir, state_folder);
 //     BuildResult r = build(tools, {.source = "..\\Windows95\\vmm32\\vkd", .work = work, .original = "vkd.vxd"});
 //     r.assembled, r.linked, r.path, r.checks, r.notes
 //
 // The source is one .asm written with the driver kit's macros (Declare_Virtual_Device, Begin_Service_Table,
-// VMMcall ...). It is assembled with OpenWatcom's wasm against the kit's include files and linked with wlink into an LE
+// VMMcall ...). It is assembled with our own assembler against the kit's include files and linked with our linker into an LE
 // image whose one export is the device descriptor block. Segments get the attributes the kit's own module-definition
 // file gives each class of segment (locked code is preloaded, initialisation code is discardable, ...); whether the
 // driver is loaded at start-up or on demand is taken from the original when there is one.
@@ -40,13 +40,12 @@
 #include <string_view>
 #include <vector>
 
-#include "toolchain/watcom.hpp"
 #include "core/cli.hpp"
 #include "formats/le.hpp"
 
 namespace cb::build::driver {
 
-// What the kit's module-definition file says of each class of segment, as wlink spells it.
+// What the kit's module-definition file says of each class of segment, as the linker's directives spell it.
 struct SegmentClass {
     std::string_view name;
     std::string_view attributes;
@@ -65,11 +64,6 @@ inline constexpr std::chrono::seconds kToolTimeout{300};
 
 // ---- the tools -----------------------------------------------------------------------------------------------------
 
-// The assembler or linker to use. Drivers need the builds of wasm and wlink that understand the kit's macros and write
-// the driver flavour of LE; in the OpenWatcom tree those are the ones in binnt. Absolute path, or empty when there is
-// none.
-std::filesystem::path tool(const toolchain::watcom::OpenWatcom& open_watcom, std::string_view name);
-
 // The kit's include files in a folder whose path has no spaces (the assembler cannot be given one that has):
 // `kit_source` itself if it has none, else a copy of its .INC files in `copy_to` (made once). Empty when there is no
 // kit (`kit_source` empty) or no folder without spaces to put a copy in.
@@ -77,13 +71,13 @@ std::filesystem::path kit_folder(const std::filesystem::path& kit_source, const 
 
 // Where the assembler, the linker and the kit are, and what they run under.
 struct Tools {
-    std::filesystem::path wasm, wlink;      // empty: not found
+    std::filesystem::path assembler, linker; // empty: not found
     std::filesystem::path kit;              // the include folder (no spaces); empty: not found
     std::map<std::string, std::string> env; // added to the environment of both
 };
-// The tools of `open_watcom`, run for Win32 targets. `kit_source` is the Windows 95 DDK's include folder; its copy (if
+// CodeBreaker's own tools. `kit_source` is the Windows 95 DDK's include folder; its copy (if
 // it has spaces in its path) goes to `<state>/driver_kit`.
-Tools find_tools(const toolchain::watcom::OpenWatcom& open_watcom, const std::filesystem::path& kit_source,
+Tools find_tools(const std::filesystem::path& kit_source,
                  const std::filesystem::path& state);
 
 // The .asm to build: `path` itself, or in a folder the file named after the folder. UsageError when the folder has

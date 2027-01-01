@@ -6,7 +6,9 @@
 #include <system_error>
 
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/sys.hpp"
+#include "core/text.hpp"
 
 namespace cb::files {
 namespace {
@@ -75,12 +77,20 @@ Kernel::Kernel(const std::filesystem::path& folder) : platform_(component(folder
     CB_REQUEST(Em, SetMemoryRoutines);
 #undef CB_REQUEST
     if (CB_FAILED(Initialize())) throw IoError("Core", 0, "the kernel did not start");
-    std::vector<std::filesystem::path> found;
+    // (an add-on goes before the drivers that come with CodeBreaker, as CbSdk_LoadDrivers has it)
+    std::vector<std::filesystem::path> found, added;
     std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(folder / "Addons", ec))
+        if (text::iequals(fs::to_text(entry.path().extension()), kLibraryExtension)) added.push_back(entry.path());
+    std::ranges::sort(added);
+    for (const std::filesystem::path& driver : added) LoadDriver(fs::to_text(driver).c_str());
     for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
         const std::string name = fs::to_text(entry.path().filename());
         if (name.starts_with("Formats.") && name.ends_with(kLibraryExtension)) found.push_back(entry.path());
     }
+    for (const std::string& part : parts::names())
+        if (const std::filesystem::path driver = folder / fs::from_text(part); part.starts_with("Formats.") && std::ranges::find(found, driver) == found.end())
+            found.push_back(driver);
     std::ranges::sort(found);
     // (one that is loaded already, by the shell, or that will not load is left out)
     for (const std::filesystem::path& driver : found) LoadDriver(fs::to_text(driver).c_str());

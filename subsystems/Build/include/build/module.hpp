@@ -7,7 +7,7 @@
 // The per-function builds (build/functions) make a throw-away DLL to judge functions in: it has no data, no resources, no
 // entry table of its own. This makes the module: the same decompiled functions, compiled the same way, plus the module's
 // data as C (build/data), its resources compiled from `.rc` (build/resources) and its exports and imports
-// (build/definitions), linked by OpenWatcom into a 16-bit NE or 32-bit PE image. Then the image is checked against the
+// (build/definitions), linked by CodeBreaker's linker into a 16-bit NE or 32-bit PE image. Then the image is checked against the
 // original:
 //
 //     format      the same kind of file, library or program as the original
@@ -23,7 +23,7 @@
 //
 // Toolchain facts this relies on (each cost a failed build once):
 //
-//   * OpenWatcom's tools are started by full path: Windows searches the caller's PATH, not the environment handed to the tool.
+//   * A program that is no tool of CodeBreaker's is started by full path: Windows searches the caller's PATH, not the environment handed to the tool.
 //   * 16-bit: the C library to link is lib286/win/clib?.lib. lib286/clibl.lib one level up is an empty stub, and it is found
 //     first if lib286 is on the library path before lib286/win.
 //   * 16-bit: floating point needs -fpi87 (the emulator library lacks the fix-up symbols -fpi asks for, and -fpc does not
@@ -75,7 +75,6 @@
 #include "build/definitions.hpp"
 #include "build/functions.hpp"
 #include "build/resources.hpp"
-#include "toolchain/watcom.hpp"
 #include "core/arena.hpp"
 #include "core/bytes.hpp"
 #include "core/cli.hpp"
@@ -245,7 +244,7 @@ std::optional<std::string> name_of_stem(std::string_view stem, const std::map<st
 OrderedMap<std::string, std::string> kept_as_asm(std::string_view text, std::string_view module);
 
 // A far pointer to one of the module's functions that the decompiler left as two plain stores -- a window class built on the stack, `lpfnWndProc` as
-// `xStack_1a = 0x1587; xStack_18 = 0x1048;` (the offset and the selector the decompiler gives the function's segment) -- written as the function's address:
+// `xStack_1a = 0x1587; xStack_18 = 0x684b;` (the offset and the selector the decompiler gives the function's segment) -- written as the function's address:
 // `xStack_1a = (uint2)(uint4)(void __far *)&BEAR306; xStack_18 = (uint2)((uint4)(void __far *)&BEAR306 >> 16);`. As numbers they keep the function's
 // ORIGINAL offset (the selector alone is fixed up), so a function rebuilt from C that lands elsewhere is registered at an address with other code, or the
 // filler, behind it: BEAR306 and sub_25_0429 of USER, registered as window procedures that way, stopped the boot for that reason and no other.
@@ -301,6 +300,7 @@ struct Prepared {
     std::size_t functions = 0;                           // every function the module has
     std::shared_ptr<decompile::c_text::Module16> win16;  // a 16-bit Windows module
     std::shared_ptr<decompile::c_text::Compilable32> win32;
+    std::optional<OrderedMap<std::string, std::string>> as_written;   // 16-bit: every function's C as it was before this build's rounds changed any
 };
 
 // How a call of an exported function in the emulator ended.
@@ -347,7 +347,6 @@ struct Services {
     // ---- the tools
     functions::FunctionBuilder* builder = nullptr;       // compiles, and keeps what compiles made
     functions::BuildCache* cache = nullptr;              // the shared build cache (may be null: nothing is kept)
-    toolchain::watcom::OpenWatcom open_watcom{std::filesystem::path()};
     std::filesystem::path microsoft_compilers;           // the folder of Microsoft's compilers by version (msvc-2.0 ...), for `build --microsoft`
     build::assembly::Prober* prober = nullptr;          // which instruction texts the assembler turns back into the original's bytes
 
@@ -424,6 +423,8 @@ struct BuildOptions {
     bool gate = false;
     // 16-bit: the functions that an earlier round of this build wrote with their far pointers loaded late (their marks: load_late).
     std::set<std::string> late;
+    // 16-bit: what an earlier round of this build prepared. The module's C is the same in every round; writing it again took longer than building it.
+    std::shared_ptr<const Prepared> prepared;
     // 32-bit: the only functions that are C, the rest their own instructions (in the environment, as CB_ASM_KEEP_C, MSHTML's 2500 names are more than Windows takes).
     std::optional<std::set<std::string>> only_c;
     bool check_source = false;                          // 16-bit: make the source form in a copy and compare the image

@@ -213,20 +213,41 @@ void Parser::end_of_unit() {
     }
 }
 
+// A pragma names a segment. (Measured with 1.52c; for 32 bits Microsoft has no classes, and nobody asks what they are called.)
+void Parser::name_segment(Position at, Name name, NamedSegment::Kind kind, Name class_name) {
+    using Kind = NamedSegment::Kind;
+    if (name == nullptr || (!unit_.target.is_16() && !unit_.target.in_omf)) return;
+    const auto keeps = [&] { unit_.diagnostics.warning(at, 4613, 1, "'" + *name + "' : class of segment cannot be changed"); };
+    // (the usual ones have a class already)
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 5> kUsual{{{"_CODE", "CODE"}, {"_DATA", "DATA"}, {"_CONST", "CONST"}, {"CONST", "CONST"}, {"_BSS", "BSS"}}};
+    if (const auto usual = std::ranges::find(kUsual, std::string_view(*name), &std::pair<std::string_view, std::string_view>::first); usual != kUsual.end()) {
+        if (class_name != nullptr && *class_name != usual->second) keeps();
+        return;
+    }
+    NamedSegment& s = unit_.segment(name);
+    if (s.kind == Kind::Unknown) s.kind = kind;
+    else if (s.kind != kind && unit_.target.is_16()) unit_.diagnostics.error(at, kind == Kind::Data ? 2194 : 2195, "'" + *name + "' : is a " + (kind == Kind::Data ? "text" : "data") + " segment");
+    if (class_name == nullptr) return;
+    if (s.class_name == nullptr) s.class_name = class_name->empty() ? unit_.arena.name(kind == Kind::Data ? "FAR_DATA" : "CODE") : class_name;
+    else if (s.class_name != class_name) keeps();
+}
+
 void Parser::pragma(const Pragma& p) {
     const std::string& name = *p.tokens[0].text;
     std::size_t i = 1;
     const auto is = [&](Mark m) { return i < p.tokens.size() && p.tokens[i].is(m); };
     // The words, numbers and texts in the parentheses, without their commas.
     std::vector<Token> given;
-    std::size_t before_comma = 0;       // so many of them stand before the first comma
+    std::size_t before_comma = 0, before_second = 0;        // so many of them stand before the first comma, and before the second
     if (is(Mark::LeftParenthesis))
         for (++i; i < p.tokens.size() && !is(Mark::RightParenthesis); ++i) {
             if (is(Mark::Comma)) {
                 if (before_comma == 0) before_comma = given.size();
+                else if (before_second == 0) before_second = given.size();
             } else given.push_back(p.tokens[i]);
         }
     if (before_comma == 0) before_comma = given.size();
+    if (before_second == 0) before_second = given.size();
     const auto text = [&](std::size_t n) -> std::string {
         if (n >= given.size()) return {};
         return given[n].kind == TokenKind::Text ? read_characters(unit_, *given[n].text, p.at).bytes : *given[n].text;
@@ -236,6 +257,11 @@ void Parser::pragma(const Pragma& p) {
         std::string all;                // (texts that stand beside each other are one)
         for (std::size_t n = 0; n < before_comma; ++n) all += text(n);
         return given.empty() ? nullptr : unit_.arena.name(all);
+    };
+    const auto segment_class = [&]() -> Name {
+        std::string all;
+        for (std::size_t n = before_comma; n < before_second; ++n) all += text(n);
+        return given.size() == before_comma ? nullptr : unit_.arena.name(all);
     };
     const auto is_on = [&](std::size_t n) { return text(n) == "on" || text(n) == "+"; };
 
@@ -267,10 +293,13 @@ void Parser::pragma(const Pragma& p) {
             if (cpp_ == nullptr && !unit_.target.is_rebuild && find(given[n].text) == nullptr) unit_.diagnostics.error(p.at, 2157, std::format("'{}' : must be declared before use in pragma list", *given[n].text));
             placed_.push_back({given[n].text, segment()});
         }
+        name_segment(p.at, segment(), NamedSegment::Kind::Code, nullptr);
     } else if (name == "code_seg") {
         code_segment_ = segment();
+        name_segment(p.at, code_segment_, NamedSegment::Kind::Code, segment_class());
     } else if (name == "data_seg") {
         data_segment_ = segment();
+        name_segment(p.at, data_segment_, NamedSegment::Kind::Data, segment_class());
     } else if (name == "const_seg") {
         constant_segment_ = segment();
     } else if (name == "bss_seg") {

@@ -10,6 +10,7 @@
 // a volume whose size is not more than its own tables is not a FAT volume;
 // a file that is not a module bundle is not read whole when it is
 // larger than 64 MB.
+#include "formats/dell_test_image.hpp"
 #include "formats/media.hpp"
 
 #include <algorithm>
@@ -253,6 +254,14 @@ CB_TEST("formats.media.windows_1_boot_image_is_a_bundle_of_modules", [] {
     media::Entry gone;
     gone.path = "NOPE.EXE";
     CB_CHECK_THROWS_AS(NotFoundError, (void)v->read(gone));
+});
+
+CB_TEST("formats.media.a_dell_bios_update_is_a_volume", [] {
+    fs::ScopedTempDir dir("media-test");
+    fs::write_file(dir.path() / "D9999A07.EXE", formats::dell_test::updater());
+    const auto v = only_volume(dir.path() / "D9999A07.EXE");
+    CB_CHECK(v->kind() == media::VolumeKind::DellBios);
+    CB_CHECK(media::listing_text(*v).starts_with("dell-bios volume 'Dell Dimension 9999 A07': 10 files, 2 folders, "));
 });
 
 CB_TEST("formats.media.things_that_are_not_images", [] {

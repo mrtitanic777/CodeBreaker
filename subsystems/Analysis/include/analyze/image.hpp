@@ -35,7 +35,7 @@ namespace cb::analyze::image {
 
 // ---- the address spaces of the 16-bit and driver layouts -----------------------------------------------------------
 
-inline constexpr std::int64_t kFirstSelector = 0x1000;      // segment n's selector is kFirstSelector + 8 * (n - 1)
+inline constexpr std::int64_t kFirstSelector = 0x6803;      // segment n's selector is kFirstSelector + 8 * (n - 1)
 inline constexpr std::int64_t kExternSelector = 0xE000;     // imported function k stands at kExternSelector:16*k
 inline constexpr Va kLeBase = 0x01000000, kLeStride = 0x01000000;   // object n sits at kLeBase + (n-1) * kLeStride
 

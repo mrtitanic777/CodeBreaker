@@ -129,10 +129,8 @@ Profile Win32Lane::profile(const stdfs::path&) const {
     for (const Vector& v : confirm_vectors()) settings += " [" + win32::vector_text(v) + "]";
     settings += " cflags";
     for (const std::string& flag : build::functions::cflags32()) settings += std::format(" {}", flag);
-    settings += " runtime";
-    for (const std::string& line : services_.tools.runtime_lines) settings += std::format(" {}", line);
     // (not the decompiler's revision: a verdict is for a text, whichever revision wrote it)
-    settings += std::format(" compiler {}{}{}", file_stamp(services_.tools.wcc.exe), build::functions::made_by(), build::functions::linked_by());
+    settings += std::format(" compiler {}{}{}", file_stamp(services_.tools.compiler.exe), build::functions::made_by(), build::functions::linked_by());
     return {crypto::to_hex(crypto::sha1(as_bytes(settings))).substr(0, 12), settings};
 }
 

@@ -54,6 +54,47 @@ CB_TEST("analyze.pointer_calls.a_function_that_leaves_with_its_stack_as_it_came_
     CB_CHECK(!found.at(one).caller_removes);
 });
 
+// ROUTE of Windows NT 4: four pushes, `call PutMsg / add esp, 10h`. What is pushed before another call, or where another way comes in, is not counted.
+CB_TEST("analyze.pointer_calls.a_call_cleaned_up_right_after_says_its_own_count", [] {
+    test::Asm a(kCode);
+    a.raw({0x51});                                            // push ecx        (room for a local)
+    a.raw({0x50, 0x68, 0x16, 0x27, 0x00, 0x00, 0x6A, 0x02});  // push eax / push 2716h / push 2
+    const Va one = a.here();
+    a.raw({0xE8, 0x00, 0x00, 0x00, 0x00, 0x83, 0xC4, 0x0C});  // call / add esp, 0Ch
+    a.raw({0x6A, 0x01});                                      // push 1
+    const Va two = a.here();
+    a.raw({0xFF, 0x15, 0x00, 0x20, 0x40, 0x00, 0x85, 0xC0, 0x59});   // call [402000h] / test eax, eax / pop ecx
+    a.raw({0x6A, 0x05});                                      // push 5          (taken off with the next call's)
+    a.raw({0xE8, 0x00, 0x00, 0x00, 0x00, 0x6A, 0x06});        // call / push 6
+    a.raw({0xE8, 0x00, 0x00, 0x00, 0x00, 0x83, 0xC4, 0x08});  // call / add esp, 8
+    a.raw({0x6A, 0x07, 0x74, 0x02, 0x6A, 0x08});              // push 7 / je in / push 8
+    a.raw({0xE8, 0x00, 0x00, 0x00, 0x00, 0x83, 0xC4, 0x08});  // in: call / add esp, 8
+    a.raw({0x6A, 0x09, 0x74, 0x0A, 0x6A, 0x0A});              // push 9 / je out / push 10
+    const Va last = a.here();
+    a.raw({0xE8, 0x00, 0x00, 0x00, 0x00, 0x83, 0xC4, 0x08});  // call / add esp, 8  (the branch was not taken: both are its)
+    a.raw({0x59});
+    a.ret();
+    ImageSpec spec;
+    spec.kind = ImageKind::Pe;
+    spec.bits = 32;
+    spec.flat = true;
+    Span code;
+    code.va = kCode;
+    code.data = a.bytes();
+    code.executable = true;
+    code.initialised = static_cast<Va>(a.bytes().size());
+    code.name = ".text";
+    spec.spans.push_back(code);
+    spec.functions.push_back({kCode, a.here()});
+    spec.roots.push_back(kCode);
+    Image image(spec);
+    const auto found = pc::counted_calls(image.function(kCode));
+    CB_CHECK_EQ(found.size(), 3u);
+    CB_CHECK_EQ(found.at(last), 8);
+    CB_CHECK_EQ(found.at(one), 12);
+    CB_CHECK_EQ(found.at(two), 4);
+});
+
 CB_TEST("analyze.pointer_calls.two_calls_in_a_row_with_all_pushed_before_the_first_share_a_sum", [] {
     test::Asm a(kCode);
     a.raw({0x6A, 0x07, 0x6A, 0x01});        // push 7 / push 1

@@ -290,6 +290,7 @@ private:
     bool scroll_source(float x, float y, int lines);
     void palette_refresh();
     void open_palette();
+    void open_licenses();
     void close_palette();
     void palette_run(int pick);
     void palette_key(Key key);

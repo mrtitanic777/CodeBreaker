@@ -471,7 +471,7 @@ bool Assembler::in_structure(const std::string& line, Cursor& c) {
     const Word first = c.peek(), second = c.peek(1);
     if (first.kind == Word::Kind::Name && (first.small == "ends" || (second.kind == Word::Kind::Name && second.small == "ends"))) {
         const bool is_outer = first.small != "ends";
-        if (is_outer == (open_types_.size() > 1) || (is_outer && !same_name(first.text, open_types_[0].type->name))) throw Fault{1010, open_types_.back().type->name};
+        if (is_outer == (open_types_.size() > 1) || (is_outer && !is_same(first.text, open_types_[0].type->name))) throw Fault{1010, open_types_.back().type->name};
         end_structure();
         return true;
     }
@@ -494,7 +494,7 @@ bool Assembler::in_structure(const std::string& line, Cursor& c) {
         return true;
     }
     const auto field = [&](const std::string& name, const Word& kind, std::string_view rest) {
-        const Type* type = data_type(kind.small);
+        const Type* type = data_type(kind.text);
         if (type == nullptr) {
             Cursor inside{words_of(std::string_view(line).substr(kind.at))};
             type = take_type(inside);
@@ -505,7 +505,7 @@ bool Assembler::in_structure(const std::string& line, Cursor& c) {
         add_field(name, *type, rest);
         return true;
     };
-    if (first.kind == Word::Kind::Name && data_type(first.small) != nullptr && !(second.kind == Word::Kind::Name && data_type(second.small) != nullptr))
+    if (first.kind == Word::Kind::Name && data_type(first.text) != nullptr && !(second.kind == Word::Kind::Name && data_type(second.text) != nullptr))
         return field("", first, trimmed(std::string_view(line).substr(first.end)));
     if (second.kind == Word::Kind::Name) return field(first.text, second, trimmed(std::string_view(line).substr(second.end)));
     return false;

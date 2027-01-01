@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "formats/dell_test_image.hpp"
 
 using namespace cb;
 using namespace cb::app;
@@ -179,6 +180,15 @@ CB_TEST("app.verbs.extract_looks_at_the_container", [] {
     CB_CHECK(routed("extract", {"--cab", "x.dat", "out"}) == Route{step("cab", {"extract", "x.dat", "out"})}); // a kind named: no looking
     CB_CHECK_THROWS_AS(UsageError, (void)routed("extract", {"blob.bin", "out"}));
     CB_CHECK(!route("extract", Words{}, fake_probe()).has_value());
+});
+
+CB_TEST("app.verbs.extract_takes_the_bios_out_of_a_dell_update", [] {
+    fs::ScopedTempDir dir("verbs-dell");
+    fs::write_file(dir.path() / "D9999A07.EXE", formats::dell_test::updater());
+    const std::string path = fs::to_text(dir.path() / "D9999A07.EXE");
+    CB_CHECK(route("extract", Words{path, "--list"}, file_probe()) == Route{step("media", {"list", path})});
+    CB_CHECK(route("extract", Words{path, "out"}, file_probe()) == Route{step("media", {"extract", path, "out"})});
+    CB_CHECK(route("convert", Words{path, "--asm"}, file_probe()) == Route{step("pe-source", {path})});   // (the updater is still a Windows program)
 });
 
 CB_TEST("app.verbs.extract_takes_the_modules_out_of_a_windows_1_boot_image", [] {

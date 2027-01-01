@@ -83,13 +83,22 @@ std::vector<Module> codeview_modules(const formats::pe::Image& image) {
     return out;
 }
 
+// An import's stub that has the import's name: `jmp [import]` in C is a function that calls itself and never comes back. The calls of it are the import's, and
+// it is no function of the program's C. (USERINIT of Windows NT 4 would have stopped at SpoolerInit, and 494 of its programs had such.)
+bool calls_itself(const Function& f) {
+    const std::size_t body = f.text.find("\n{");
+    for (std::size_t at = body == std::string::npos ? body : f.text.find(f.name + "(", body); at != std::string::npos; at = f.text.find(f.name + "(", at + 1))
+        if (const char before = f.text[at - 1]; !(before == '_' || (before >= '0' && before <= '9') || (before >= 'a' && before <= 'z') || (before >= 'A' && before <= 'Z'))) return true;
+    return false;
+}
+
 bool runtime_module(std::string_view name) {
     const std::string n = text::lower(name);
     if (n.find("\\obj\\") != std::string::npos || n.find("/obj/") != std::string::npos) return true;   // (how the C library's are named)
     for (const std::string_view end : {".dll", ".exp", ".lib"})
         if (n.ends_with(end)) return true;
     const std::string leaf = ps_leaf(n);
-    for (const std::string_view start : {"crtexe", "crtdll", "dllcrt", "dllmain", "dllargv", "atonexit", "fp8"})
+    for (const std::string_view start : {"crtexe", "crtdll", "dllcrt", "dllmain", "dllargv", "atonexit", "fp8", "adj_fdiv"})
         if (leaf.starts_with(start)) return true;
     return false;
 }
@@ -227,6 +236,7 @@ Split plan(std::span<const Function> functions, std::span<const Module> modules,
     std::vector<std::string> placed_order, class_order;
     for (std::size_t i = 0; i < functions.size(); ++i) {
         const Function& f = functions[i];
+        if (f.stub && calls_itself(f)) continue;
         const Module* module = nullptr;
         for (const Module& m : modules) {
             for (const auto& [at, size] : m.code)

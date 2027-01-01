@@ -125,7 +125,7 @@ private:
             const std::string name = word();
             auto file = read_(name);
             if (!file && !std::filesystem::path(name).has_extension()) file = read_(name + ".lnk");
-            if (!file) throw Fault(fault::kNotFound, "cannot open " + name);
+            if (!file) throw Fault(fault::kNotFound, "the file of directives " + name + " is not there");
             return run(std::string(as_text(*file)));
         }
         const std::string said = word("=");

@@ -1,4 +1,4 @@
-// tool_calls.hpp -- the kernel's build tools (Core.dll's Bd functions, CbBuild.h) as x86cc.cpp and period_link.cpp call them.
+// tool_calls.hpp -- the kernel's build tools (Core.dll's Bd functions, CbBuild.h) as own_front.cpp, own_tools.cpp and period_link.cpp call them.
 #pragma once
 
 #include <filesystem>
@@ -20,8 +20,7 @@ struct Calls {
     decltype(&BdLinkProgram) link = nullptr;
     decltype(&BdRunOwnTool) run_own_tool = nullptr;
     bool available = false;     // a kernel beside this program, with the tools in it
-    std::string compilers;      // what its compilers are made of
-    std::string own_compiler, own_linker, own_assembler;   // ... and CodeBreaker's own tools
+    std::string own_compiler, own_linker, own_assembler;   // what each of them is made of
 };
 const Calls& calls();
 
@@ -34,7 +33,7 @@ ToolOutcome run(const char* tool, const std::vector<std::string>& args, const st
 using RunFn = std::function<ToolOutcome(const std::vector<std::string>& args, const std::filesystem::path& folder, const Environment& environment)>;
 
 // From now on process::run runs each program named in `programs` (lower case, with and without .exe) with its function instead
-// of starting it, unless the process's variable `choice` is "exe".
-void install(const char* choice, std::vector<std::pair<std::string, RunFn>> programs);
+// of starting it.
+void install(std::vector<std::pair<std::string, RunFn>> programs);
 
 }  // namespace cb::build::tool_calls

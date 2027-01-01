@@ -201,6 +201,20 @@ CB_TEST("decompile.c_text.the_upper_bytes_of_a_parameter_are_a_local", [] {
                 "int2 f(a3)\nint2 a3;\n{\n  uint4 param_bytes_7;\n  xunknown4 x;\n  param_bytes_7 = SUB43(x,1);\n  x = CONCAT31(param_bytes_7,1);\n}");
     const std::string read_first = "int2 f(a3)\nint2 a3;\n{\n  x = stack0x0007;\n  stack0x0007 = 1;\n}";
     CB_CHECK_EQ(ct::with_split_parameters(read_first), read_first);
+
+    // a text of another data segment, by its name: in a far pointer, and as two words
+    const std::string_view kept("ab\0\0%d\n\0\x01z\0", 11);
+    const cb::Bytes segment(kept.begin(), kept.end());
+    const std::map<std::int64_t, cb::ByteView> segments{{5, segment}};
+    std::set<std::pair<std::int64_t, std::int64_t>> named;
+    const std::string sel = "((uint2)((uint4)(void __far *)codebreaker_segment_5 >> 16))", other = "((uint2)((uint4)(void __far *)codebreaker_segment_6 >> 16))";
+    CB_CHECK_EQ(ct::with_named_texts("f(1,MK_FP(" + sel + ",4),0," + sel + ",g(0x4," + sel + "),CONCAT22(" + sel + ",0x0003));", segments, named),
+                "f(1,MK_FP(" + sel + ",text_5_0004),text_5_0000," + sel + ",g(text_5_0004," + sel + "),CONCAT22(" + sel + ",text_5_0003));");
+    CB_CHECK((named == std::set<std::pair<std::int64_t, std::int64_t>>{{5, 0}, {5, 3}, {5, 4}}));
+    // (inside a text, at what is none, a variable, another segment: as they are)
+    const std::string left = "f(1," + sel + ",5," + sel + ",8," + sel + ",x4," + sel + ",4," + other + ",(char *)0x4," + sel + ",MK_FP(" + sel + ",x + 4));";
+    CB_CHECK_EQ(ct::with_named_texts(left, segments, named), left);
+    CB_CHECK_EQ(ct::text_of_segment(segment, 4).value_or(""), "%d\n");
 });
 
 CB_TEST("decompile.c_text.a_word_of_a_long_is_used_as_a_word", [] {
@@ -260,24 +274,14 @@ CB_TEST("decompile.c_text.module_facts16_reads_the_instructions", [] {
     const cb::Bytes code = {0x55, 0x8b, 0xec, 0xc4, 0x5e, 0x06, 0x26, 0x8b, 0x07, 0x8c, 0x56, 0xfe, 0xc3};
     const ct::ModuleFacts f = ct::module_facts16(cb::ByteView(code), 0, 13, "near", std::nullopt, std::nullopt, false, 1);
     CB_CHECK(f.have_code);
-    CB_CHECK_EQ(f.selector.value_or(0), 0x1000);
+    CB_CHECK_EQ(f.selector.value_or(0), cb::core16::kFirstSelector);
     CB_CHECK(f.loads.contains(6));
     CB_CHECK_EQ(f.widths_near.at("a2"), 2);   // (a near function takes its first argument at bp+4: the far pointer at bp+6 is its second, read as a word)
     CB_CHECK_EQ(f.widths_far.at("a1"), 2);    // (a far function takes its first at bp+6)
-    CB_CHECK(f.ss_stores == std::vector<std::int64_t>{4});   // `mov [bp-2], ss`: offset 2 + 2
     CB_CHECK(!f.exported);
     const cb::Bytes exported = {0x8c, 0xd8, 0x90, 0x55};
     CB_CHECK(ct::module_facts16(cb::ByteView(exported), 0, 4, "far", std::nullopt, std::nullopt, false).exported);
     CB_CHECK(!ct::module_facts16(std::nullopt, 0, 4, "far", std::nullopt, std::nullopt, false).have_code);
-});
-
-CB_TEST("decompile.c_text.ss_store_places", [] {
-    const cb::Bytes code = {0x8c, 0x56, 0xfc, 0x8c, 0x56, 0xfe};   // mov [bp-4], ss ; mov [bp-2], ss
-    CB_CHECK(ct::ss_store_places(code, 0, 6) == (std::vector<std::int64_t>{6, 4}));
-    CB_CHECK(ct::ss_store_places(code, 0, 0).empty());
-    CB_CHECK(ct::ss_store_places(code, 0, 6, "ds").empty());
-    const cb::Bytes ds = {0x8c, 0x5e, 0xfa};   // mov [bp-6], ds: the segment of a far pointer (Windows 1.01 WRITE's class names)
-    CB_CHECK(ct::ss_store_places(ds, 0, 3, "ds") == (std::vector<std::int64_t>{8}));
 });
 
 CB_TEST("decompile.c_text.call_counts", [] {
@@ -595,6 +599,8 @@ CB_TEST("decompile.c_text.the_data_segments_selector_as_a_number", [] {
     const cb::translate::ctree::Plans plans = cb::translate::ctree::segment_plan_of(in);
     CB_CHECK(has(plans.at("f").at("segment_values"), "codebreaker_data_segment()"));
     CB_CHECK(has(plans.at("g").at("segment_values"), "codebreaker_ds()"));
+    // (and a function's own segment is CS where no fix-up names it: `push cs`)
+    CB_CHECK(has(plans.at("f").at("segment_values"), "\"0x1000\":\"codebreaker_cs()\""));
 });
 
 // `mov eax, fs:[18h]`: WSHNETBS of Windows NT 4 took its heap from a variable nobody gave.
@@ -631,11 +637,50 @@ CB_TEST("decompile.c_text.a_read_through_fs_reads_the_threads_block", [] {
     CB_CHECK(ct::with_fs_reads("  int4 unaff_FS_OFFSET;\n  \n  *(int4 *)(unaff_FS_OFFSET + 8) = *(int4 *)(unaff_FS_OFFSET + 4);\n").starts_with("  int4 unaff_FS_OFFSET;\n"));
 });
 
+// (ADVAPI32 of Windows NT 4 took its heap through a variable nobody set, and the HALs their task's descriptor)
+CB_TEST("decompile.c_text.what_is_stored_through_fs_goes_to_the_threads_block", [] {
+    CB_CHECK_EQ(ct::with_fs_base("\n  s_f_v *unaff_FS_OFFSET;\n  \n  unaff_FS_OFFSET->f_24 = 1;\n"), "\n  s_f_v *unaff_FS_OFFSET = (s_f_v *)fs_base();\n  \n  unaff_FS_OFFSET->f_24 = 1;\n");
+    const std::vector<std::string> structs = {"struct s_f_v { uint1 _pad_0[24]; xunknown4 f_18; code * f_1c; int4 f_20; };"};   // (WIN32K's EngStretchBlt)
+    CB_CHECK_EQ(ct::with_code_fields_counted("\n  s_f_v *psVar7;\n  s_g_v *q;\n  \n  (**(code **)(psVar7->f_1c + 0x5c))(psVar7->f_18 + 4,psVar7->f_20 + 8,q->f_1c + 4);\n  (*psVar7->f_1c)();\n", structs),
+                "\n  s_f_v *psVar7;\n  s_g_v *q;\n  \n  (**(code **)((int4)psVar7->f_1c + 0x5c))(psVar7->f_18 + 4,psVar7->f_20 + 8,q->f_1c + 4);\n  (*psVar7->f_1c)();\n");
+    CB_CHECK_EQ(ct::with_fs_base("\n  return *unaff_FS_OFFSET;\n"), "\n  return *unaff_FS_OFFSET;\n");
+    CB_CHECK_EQ(ct::with_fs_base("\n  int4 unaff_FS_OFFSET;\n"), "\n  int4 unaff_FS_OFFSET = (int4)fs_base();\n");
+    CB_CHECK_EQ(ct::with_fs_base("\n  xunknown4 *unaff_FS_OFFSET;\n"), "\n  xunknown4 *unaff_FS_OFFSET = (xunknown4 *)fs_base();\n");
+});
+
+CB_TEST("decompile.c_text.the_decompilers_words_are_said_in_c", [] {
+    const auto is = [](const std::string& from, const std::string& to) { CB_CHECK_EQ(ct::with_c_words(from), to); };
+    is("\n  (*(xunknown4 *)_f.xStack_14)((int4)a,b);\n", "\n  (*(code *)_f.xStack_14)((int4)a,b);\n");
+    is("\n  if (*(int4 *)a1 == -1) {\n", "\n  if (*(int4 *)a1 == -1) {\n");
+    is("\n  p = &(s_g_v *)_f.xStack_8->f_30;\n", "\n  p = &((s_g_v *)_f.xStack_8)->f_30;\n");
+    is("\n  p = (int4 *)_f.psStack_8->f_30;\n", "\n  p = (int4 *)_f.psStack_8->f_30;\n");
+    is("\n  *(BADSPACEBASE **)(iVar1 + 8) = a;\n", "\n  *(uint1 **)(iVar1 + 8) = a;\n");   // (WOW32's wowlock5)
+    is("\n  code *pcVar1;\n  code cVar2;\n  \n  pcVar1[3] = (code)0x21;\n  q[3] = 1;\n", "\n  code *pcVar1;\n  uint1 cVar2;\n  \n  ((uint1 *)pcVar1)[3] = (uint1)0x21;\n  q[3] = 1;\n");
+    is("\n  *(xunknown1 (*) [4])a3 = _f.axStack_58;\n", "\n  *(int4 *)a3 = *(int4 *)_f.axStack_58;\n");
+    is("\n  _f.axStack_c = *(xunknown1 (*) [4])(p->f_ea0 + i * 4);\n", "\n  *(int4 *)_f.axStack_c = *(int4 *)(p->f_ea0 + i * 4);\n");
+    is("\n  u = TaskRegister();\n  TaskRegister(0x28);\n", "\n  u = store_task_register();\n  load_task_register(0x28);\n");
+    is("\n  u = LocalDescriptorTableRegister();\n  LocalDescriptorTableRegister(0);\n", "\n  u = store_local_table_register();\n  load_local_table_register(0);\n");
+    is("\n  a1->f_10 = register0x00000010;\n  pxRamffdff60c = (xunknown1 *)register0x00000010;\n", "\n  a1->f_10 = stack_on_entry();\n  pxRamffdff60c = (xunknown1 *)stack_on_entry();\n");
+    is("\n  pxVar6 = (xunknown4 *)register0x00000010;\n", "\n  pxVar6 = (xunknown4 *)register0x00000010;\n");
+    is("\nint4 __cdecl _abnormal_termination(void)\n\n{\n", "\nint4 __cdecl library_abnormal_termination(void)\n\n{\n");
+    is("\n  _abnormal_termination(0x76d4d7c0);\n", "\n  0 /* _abnormal_termination() */;\n");
+    is("\n  fVar6 = (float10)CONCAT44(in_EAX,iStack_1c);\n", "\n  fVar6 = (float10)(int8)CONCAT44(in_EAX,iStack_1c);\n");
+    is("\n  p = (s_x *)_abnormal_termination(a);\n", "\n  p = (s_x *)0 /* _abnormal_termination() */;\n");
+    is("  __finally {\n    i = _abnormal_termination();\n  }\n", "  __finally {\n    i = _abnormal_termination();\n  }\n");
+});
+
+CB_TEST("decompile.c_text.a_c_function_kept_in_a_pointer_to_code", [] {
+    const std::set<std::string> c = {"strncmp"};
+    CB_CHECK_EQ(ct::with_c_functions_as_code("  p = strncmp;\n  i = strncmp(a,b,3);\n  if (p == strncmp) q = xstrncmp;\n", c), "  p = (code *)strncmp;\n  i = strncmp(a,b,3);\n  if (p == (code *)strncmp) q = xstrncmp;\n");
+});
+
 // `mov si, ax / push esi`: the argument is a short, and what was above it in ESI is the caller's.
 CB_TEST("decompile.c_text.a_global_that_is_a_floating_number_is_declared_one", [] {
     CB_CHECK_EQ(ct::internal::ram_type("f", 8, false), "float8");
     CB_CHECK_EQ(ct::internal::ram_type("f", 4, false), "float4");
     CB_CHECK_EQ(ct::internal::ram_type("u", 8, false), "uint8");
+    CB_CHECK(ct::internal::parse_ram_name("Ram01d37c00") == std::make_pair(string(), string("01d37c00")));
+    CB_CHECK(!ct::internal::parse_ram_name("Ramstein0000") && !ct::internal::parse_ram_name("_Ram01d37c00"));
 });
 
 CB_TEST("decompile.c_text.the_variables_of_another_module_have_their_names", [] {
@@ -648,6 +693,11 @@ CB_TEST("decompile.c_text.the_variables_of_another_module_have_their_names", [] 
                                                          "extern __declspec(dllimport) uint2 NtBuildNumber;"});
     CB_CHECK_EQ(found.named(text), string("  uVar6 = KeTickCount;\n  if (KdDebuggerEnabled != 0) {\n    f(ExFreePool,NtBuildNumber,\"_KeTickCount\");\n    iVar1 = iRame3a51004;\n  }\n"));
     CB_CHECK_EQ(found.named("  int4 a;   /* the original's _KeTickCount */\n  a = _KeTickCount + '\\'' + '\"';\n"), string("  int4 a;   /* the original's _KeTickCount */\n  a = KeTickCount + '\\'' + '\"';\n"));
+    const string one = "  b = KdDebuggerEnabled == (code)0x1;\n";   // (NBF's only use of KeNumberProcessors)
+    const string* const in_one[] = {&one};
+    const ct::internal::ImportedVariables beside = ct::internal::imported_variables(places, {"KdDebuggerEnabled"}, {"f"}, {}, in_one);
+    CB_CHECK(beside.declarations() == std::vector<string>{"extern __declspec(dllimport) uint1 KdDebuggerEnabled;"});
+    CB_CHECK_EQ(beside.named(one), one);
     CB_CHECK_EQ(found.placed("#define iRame3a51004 (*(int4 *)0xe3a51004)", places), string("#define iRame3a51004 (*(int4 *)((char *)&KeTickCount + 4))"));
     CB_CHECK_EQ(found.placed("#define iRam00401014 (*(int4 *)0x00401014)", places), string("#define iRam00401014 (*(int4 *)0x00401014)"));
     CB_CHECK_EQ(ct::internal::without_stubs("DbgPrint_thunk(\"DbgPrint_thunk\",a1);", {{"DbgPrint_thunk", "DbgPrint"}}), string("DbgPrint(\"DbgPrint_thunk\",a1);"));
@@ -670,6 +720,15 @@ CB_TEST("decompile.c_text.a_function_with_an_open_list", [] {
     text = plain;
     const std::string* agree[] = {&agrees, &text};
     CB_CHECK(!ct::internal::open_list("put", heading, text, agree));
+    // a definition the printer broke over two lines, and one that also reads what its callers give more of (FONTVIEW's FmtMessageBox, RASDD's WriteChannel)
+    string broken = "int4 __cdecl\nput(int4 id,int4 n,\n    xunknown1 a3)\n\n{\n  p = &a3;\n  q = a3;\n}\n";
+    const string more = "  put(1,2,3,4);\n  put(1,2);\n", fewer = "  put(1,2);\n";
+    const string whole = "int4 __cdecl put(int4 id,int4 n,xunknown1 a3)";
+    const string* only_fewer[] = {&fewer, &broken};
+    CB_CHECK(!ct::internal::open_list("put", whole, broken, only_fewer));
+    const string* with_more[] = {&more, &broken};
+    CB_CHECK_EQ(ct::internal::open_list("put", whole, broken, with_more).value_or("none"), string("int4 __cdecl put(int4 id,int4 n,...)"));
+    CB_CHECK_EQ(broken, string("int4 __cdecl put(int4 id,int4 n,...)\n\n{\n  p = (xunknown1 *)((int4 *)&n + 1);\n  q = *(xunknown1 *)((int4 *)&n + 1);\n}\n"));
     CB_CHECK_EQ(text, plain);
 });
 
@@ -686,6 +745,37 @@ CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {
     CB_CHECK(helpers.find("builtin_wcsncpy") == std::string::npos);
     CB_CHECK(ct::internal::handed_on("DefWindowProcA", used));
     CB_CHECK(!ct::internal::handed_on("CallWindowProcA", used));
+    CB_CHECK(ct::internal::called_with("_inpw", 1, used) && ct::internal::called_with("builtin_strncpy", 3, used) && ct::internal::called_with("DefWindowProcA", 4, used));
+    CB_CHECK(!ct::internal::called_with("builtin_strncpy", 2, used) && !ct::internal::called_with("_inpw", 0, used));
+    const std::string nested = "  a = f(g(1,2),\"a,(\",(b,c));\n  f(',',\n    x,y);\n";
+    const std::string* in_it[] = {&nested};
+    CB_CHECK(ct::internal::called_with("f", 3, in_it) && ct::internal::called_with("g", 2, in_it));
+    // the Pentium's clock and model registers (Windows NT 4's HAL)
+    // the tables of segments and interrupts: six bytes of a register, in the low ones of eight (Windows NT 4's HALs)
+    const std::string tables = "x = sidt();\n  lgdt(x);\n";
+    const std::string* in_tables[] = {&tables};
+    const std::string with_tables = ct::internal::helpers_used(in_tables);
+    CB_CHECK(with_tables.find("static uint8 codebreaker_sidt(void)\n") != std::string::npos && with_tables.find("__asm { sidt fword ptr place }") != std::string::npos &&
+             with_tables.find("#define sidt() codebreaker_sidt()\n") != std::string::npos);
+    CB_CHECK(with_tables.find("static void codebreaker_lgdt(uint8 place)\n") != std::string::npos && with_tables.find("sgdt") == std::string::npos && with_tables.find("lidt") == std::string::npos);
+    const std::string pentium = "x = rdmsr(a);\n  wrmsr(a,x);\n  y = rdtsc();\n";
+    const std::vector<const std::string*> of_pentium = {&pentium};
+    const std::string registers = ct::internal::helpers_used(of_pentium);
+    for (const char* name : {"#define rdtsc() codebreaker_rdtsc()\n", "#define rdmsr(n) codebreaker_rdmsr(n)\n", "#define wrmsr(n, v) codebreaker_wrmsr(n, v)\n"}) CB_CHECK(registers.find(name) != string::npos);
+});
+
+// XCHG with memory, as LZ32 of Windows 95 sets a flag: what stands around it is defined, once, and says that the C does not keep it one instruction
+CB_TEST("decompile.c_text.a_locked_instruction_has_its_two_words_defined", [] {
+    const std::string one = "int4 f(void)\n\n{\n  int4 iVar1;\n  \n  LOCK();\n  iVar1 = iRam00403000;\n  iRam00403000 = 0;\n  UNLOCK();\n  return iVar1;\n}\n";
+    const std::string other = "void g(void)\n\n{\n  LOCK();\n  UNLOCK();\n  return;\n}\n";
+    const std::string named = "void h(void)\n\n{\n  LOCKED(\"LOCK()\");\n  return;\n}\n";
+    const std::string* both[] = {&one, &other};
+    const std::string helpers = ct::internal::helpers_used(both);
+    CB_CHECK(helpers.ends_with("#ifndef LOCK\n#define LOCK()\n#define UNLOCK()\n#endif\n"));
+    CB_CHECK(helpers.find("Here it may be several.") != std::string::npos);
+    CB_CHECK_EQ(helpers.find("#define LOCK()"), helpers.rfind("#define LOCK()"));
+    const std::string* neither[] = {&named};
+    CB_CHECK_EQ(ct::internal::helpers_used(neither), string());
 });
 
 CB_TEST("decompile.c_text.the_upper_half_of_a_callers_register_is_nothing", [] {

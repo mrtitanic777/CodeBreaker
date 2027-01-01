@@ -51,7 +51,14 @@ CB_TEST("decompile.pe_split.library_code_is_the_runtime_file", [] {
     for (const Unit& u : s.units)
         if (u.file == "t_runtime.c") found = u.tier == Tier::Runtime && u.functions == std::vector<std::size_t>{2, 4, 5};
     CB_CHECK(found);
+    // one with its import's own name calls itself for ever, and is left out
+    f[5].name = "SpoolerInit";
+    f[5].text = "int4 __cdecl SpoolerInit(void)\n\n{\n  int4 iVar1;\n  \n  iVar1 = SpoolerInit();\n  return iVar1;\n}\n";
+    for (const Unit& u : plan(f, modules, {0x1040}, "t").units) CB_CHECK(std::ranges::find(u.functions, std::size_t{5}) == u.functions.end());
+    f[5].text = "int4 __cdecl SpoolerInit(void)\n\n{\n  return pSpoolerInit();\n}\n";
+    CB_CHECK(std::ranges::any_of(plan(f, modules, {0x1040}, "t").units, [](const Unit& u) { return std::ranges::find(u.functions, std::size_t{5}) != u.functions.end(); }));
     CB_CHECK(runtime_module("startup\\obj\\i386\\crt0.obj") && runtime_module("KERNEL32.dll") && !runtime_module("worker.obj"));
+    CB_CHECK(runtime_module("adj_fdiv.obj"));   // (the library's way round the Pentium's division fault, written in assembly: CALC and OLEAUT32 of Windows NT 4)
 });
 
 CB_TEST("decompile.pe_split.a_classes_virtual_functions_are_its_own_file", [] {

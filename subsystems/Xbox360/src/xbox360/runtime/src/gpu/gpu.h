@@ -78,8 +78,9 @@ namespace gpu
 
     void InitializeRingBuffer(uint32_t physical, uint32_t sizeLog2);
     void EnableReadPointerWriteBack(uint32_t address, uint32_t blockSizeLog2);
-    // Sleeps until the GPU writes something the CPU may be polling for (a fence, a write-back), or the time is up.
-    void WaitForProgress(uint32_t microseconds);
+    // Sleeps until the GPU writes something the CPU may be polling for (a fence, a write-back), or the time is up. `seen`: how far the GPU was when last
+    // looked at, brought up to now. True when it had got further, or did in that time.
+    bool WaitForProgressSince(uint64_t& seen, uint32_t microseconds);
     void SetInterruptCallback(uint32_t callback, uint32_t userData);
     // Drops the interrupt callback when it is code in [start, end) (a title ExTerminateTitleProcess ends).
     void ClearInterruptCallbackIn(uint32_t start, uint32_t end);

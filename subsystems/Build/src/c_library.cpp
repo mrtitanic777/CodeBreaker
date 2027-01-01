@@ -448,9 +448,8 @@ std::vector<Object> needed(std::span<const Bytes> program, const std::set<std::s
                     add(std::string(name), {}, number16(name, value));
             if (const std::string name(kFloatingOfWindows); is_windows16(target.system) && wanted.contains(name) && !named.contains(name)) add(name, {}, floating_of_windows());
             if (std::set<std::string> routines = long_routines_among(wanted); std::erase_if(routines, [&](const std::string& name) { return named.contains(name) || source_of.contains(name); }), !routines.empty()) {
-                const bool far_code = target.has_far_code();
                 named.insert(routines.begin(), routines.end());
-                add(*routines.begin(), {}, long_routines_object(routines, far_code, "_TEXT", "CODE"));
+                add(*routines.begin(), {}, long_routines_object(routines, "_TEXT", "CODE"));
             }
         } else {
             for (const auto& [name, value] : kNumbers)

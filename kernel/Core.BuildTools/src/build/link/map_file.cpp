@@ -12,7 +12,7 @@ public:
     Map(const Program& program, const std::vector<Library>& libraries) : p_(program), libraries_(libraries) {}
 
     std::string run(const std::string& output) {
-        out_ = "WinCompiler linker\nExecutable Image: " + output + "\n";
+        out_ = "WinCompiler linker\nMap of " + output + "\n";
         groups();
         segments();
         names();
@@ -66,8 +66,8 @@ private:
     }
     // Each module's names in the order of its object.
     void names() {
-        title("Memory Map");
-        line("* = unreferenced symbol\n+ = symbol only referenced locally\n");
+        title("Names by Module");
+        line("* nobody uses the name\n+ only its own module uses it\n");
         line("Address        Symbol");
         for (std::size_t m = 0; m < p_.modules().size(); ++m) {
             const ObjectModule& module = p_.modules()[m];
@@ -89,7 +89,7 @@ private:
     void missing() {
         const auto all = p_.undefined();
         if (all.empty()) return;
-        title("Unresolved References");
+        title("Names That Are Nowhere");
         for (const Symbol* const s : all) line(std::format("{:<31} {}", s->name, s->users.empty() ? std::string() : p_.modules()[s->users.front()].called()));
     }
     void imports() {
@@ -97,16 +97,16 @@ private:
         for (const auto& [key, s] : p_.symbols())
             if (s.import != nullptr && (p_.is_flat() || !s.users.empty())) all.push_back(&s);
         if (all.empty()) return;
-        title("Imported Symbols");
+        title("Imports");
         for (const Symbol* const s : all) line(std::format("{:<35} {}", s->name, s->import->module));
     }
     void numbers() {
         title("Sizes");
         std::uint32_t memory = 0;
         for (const LoadedSegment& l : p_.loaded()) memory = p_.is_for_dos() ? std::max(memory, l.address + l.size - p_.first_address()) : memory + l.size;
-        line(std::format("Stack size:  {0:0{1}x} ({0}.)", p_.stack_size(), p_.is_flat() && p_.stack_size() != 0 ? 8 : 4));
-        line(std::format("Memory size:  {0:04x} ({0}.)", memory));
-        if (const auto start = p_.is_flat() || p_.is_for_dos() ? p_.start() : std::nullopt) line("Entry point address: " + place(*start));
+        line(std::format("Stack:  {0:0{1}x} ({0}.)", p_.stack_size(), p_.is_flat() && p_.stack_size() != 0 ? 8 : 4));
+        line(std::format("In memory:  {0:04x} ({0}.)", memory));
+        if (const auto start = p_.is_flat() || p_.is_for_dos() ? p_.start() : std::nullopt) line("Start: " + place(*start));
     }
 
     const Program& p_;

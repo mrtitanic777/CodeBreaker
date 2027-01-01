@@ -2,11 +2,10 @@
 // come back as C or, where they were written in assembly, as assembly.
 //
 // What the descriptor says: the x86 in 16-bit protected mode; the Pascal and C conventions of 16-bit Windows (the
-// decompiler writes __stdcall16far ...); the 16-bit emulator is the judge's runner; OpenWatcom's wcc compiles the C,
-// and the module is linked by wlink with what is kept as assembly assembled by wasm. Its steps on the engine are the
+// decompiler writes __stdcall16far ...); the 16-bit emulator is the judge's runner; WinCompiler compiles the C,
+// and CodeBreaker's linker links the module with what is kept as assembly. Its steps on the engine are the
 // win16 ones. (The NE reader, the emulator, the build and the lane that reconstructs it are the formats, emulate,
-// build and verify layers'; they key their own tables on `Id::Win16`. The toolchain's paths are the build layer's:
-// `build::Watcom` finds wcc, wlink, wasm and the medium-model library clibm.lib.)
+// build and verify layers'; they key their own tables on `Id::Win16`.)
 //
 // What this module does itself is what the stages ask of the NE reader through the platform: the segment table, the
 // entry table, and calling one export with zero arguments.

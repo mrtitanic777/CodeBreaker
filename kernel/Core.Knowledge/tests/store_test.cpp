@@ -177,6 +177,35 @@ CB_TEST("knowledge.store.a_make_that_throws_leaves_the_kind_as_it_was", [] {
     CB_CHECK(t.store.table("dos", "interrupt").contains("k"));
 });
 
+CB_TEST("knowledge.store.a_kind_told_a_row_at_a_time_is_the_one_made_at_once", [] {
+    TestStore made, told;
+    const KindId kind{"win32", "prototype"};
+    Rows rows;
+    for (const char* key : {"zeta", "alpha", "middle"}) rows.insert_or_assign(key, Value(std::string("of ") + key));
+    int tells = 0;
+    const auto tell_all = [&](const Store::RowTold& tell) {
+        ++tells;
+        for (const auto& [key, value] : rows) tell(key, value);
+    };
+    made.store.ensure_made(kind, "s1", [&] { return rows; }, "src", Origin::Derived);
+    told.store.ensure_told(kind, "s1", tell_all, "src", Origin::Derived);
+    const Read whole{"win32", "prototype", std::string(kWholeKind)};
+    CB_CHECK_EQ(told.store.digest(whole), made.store.digest(whole));
+    std::vector<std::string> keys;
+    for (const auto& [key, value] : told.store.table("win32", "prototype")) keys.push_back(key);
+    CB_CHECK((keys == std::vector<std::string>{"zeta", "alpha", "middle"}));   // (in the order told)
+    CB_CHECK_EQ(told.store.provenance("win32", "prototype", "alpha")->origin, "derived");
+    told.store.ensure_told(kind, "s1", tell_all, "src", Origin::Derived);
+    CB_CHECK_EQ(tells, 1);   // the same stamp: not told again
+    // one that throws half way leaves the kind as it was
+    CB_CHECK_THROWS_AS(cb::ParseError, told.store.ensure_told(kind, "s2", [](const Store::RowTold& tell) {
+        tell("half", Value(1));
+        throw cb::ParseError("x", 1, 1, "bad file");
+    }, "src", Origin::Derived));
+    CB_CHECK_EQ(told.store.digest(whole), made.store.digest(whole));
+    CB_CHECK(told.store.stamp_of("win32", "prototype") == std::optional<std::string>("s1"));
+});
+
 CB_TEST("knowledge.store.digests_follow_the_piece", [] {
     TestStore t;
     const Read piece{"win32", "argument_bytes.code", "A.f"};

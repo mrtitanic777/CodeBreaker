@@ -359,6 +359,34 @@ CB_TEST("front_compile.functions_by_themselves", [] {
     CB_CHECK(apart.at(1).find("\x9A") != std::string::npos && apart.at(2).find("\x9A") != std::string::npos);
 });
 
+// A number whose low half is FFFFh, or 0 on the other side, leaves the high halves to say it; and what a variable gets before the comma of a test
+// needs no place in the frame.
+CB_TEST("front_compile.longs_compared_by_their_high_halves", [] {
+    const auto code = [](const std::string& body) {
+        const Done d = run({"/c", "/AM", "/O1", "/Oh", "a.c"}, {{"a.c", "extern long f(int); extern unsigned long u(int); extern int g;\nint t(int h) { long v; unsigned long w; " + body + " return 2; }\n"}});
+        std::string all;
+        if (d.exit_code == 0)
+            for (const std::string& b : bodies(records(d.written.at("a.obj")), 0xA0)) all += b.substr(3);
+        return all;
+    };
+    const auto has_bytes = [](const std::string& all, std::string_view what) { return all.find(what) != std::string::npos; };
+    constexpr std::string_view kLowWithAll = "\x3D\xFF\xFF", kLowWithNothing = "\x0B\xC0", kHighWithMinusOne = "\x83\xFA\xFF", kHighWithFive = "\x83\xFA\x05", kRoom = "\x83\xEC";
+    for (const char* test : {"v > -1", "v <= -1", "-1 < v"}) {
+        const std::string all = code(std::string("v = f(h); if (") + test + ") return 1;");
+        CB_CHECK(has_bytes(all, kHighWithMinusOne) && !has_bytes(all, kLowWithAll));
+    }
+    for (const char* test : {"v >= 0x50000L", "v < 0x50000L"}) {
+        const std::string all = code(std::string("v = f(h); if (") + test + ") return 1;");
+        CB_CHECK(has_bytes(all, kHighWithFive) && !has_bytes(all, kLowWithNothing));
+    }
+    CB_CHECK(!has_bytes(code("w = u(h); if (w > 0xFFFFL) return 1;"), kLowWithAll));
+    CB_CHECK(has_bytes(code("v = f(h); if (v > 0x5FFFEL) return 1;"), "\x3D\xFE\xFF"));   // (here the low half has its say)
+    for (const char* body : {"v = f(h); g = (int)v; if (v > -1 && (v = f(h), v == 0)) return 1;", "if (h && (v = f(h), v == 0)) return 1;", "if (v = f(h), v > 5) return (int)v;"}) {
+        const std::string all = code(body);
+        CB_CHECK(!all.empty() && !has_bytes(all, kRoom));
+    }
+});
+
 // The marks on both sides of the start-up code's table come first: LINK keeps the order of segments it first sees. None of them is in DGROUP.
 CB_TEST("front_compile.the_table_of_constructors_of_16_bits", [] {
     const auto segments = [](const std::string& path, const std::string& text) {
@@ -557,6 +585,87 @@ CB_TEST("front_compile.an_omf_file_of_32_bits", [] {
     CB_CHECK_EQ(int(object.at(0)), 0x80);
     CB_CHECK(std::string(object.begin(), object.end()).find("ELSEWHERE") != std::string::npos);
     CB_CHECK(run({"/c", "a.c"}, files, Machine::Bits32).exit_code != 0);       // (Visual C++ 2.0 has no __segname)
+});
+
+namespace {
+// An OMF file's own segments, those the source names, as "NAME CLASS size"; behind "| " what stands in DGROUP; then the names of variables with their places.
+std::string named_segments(const Bytes& object) {
+    std::vector<std::string> names{""}, segments{""};
+    std::string made, group, publics;
+    for (const Record& r : records(object)) {
+        std::size_t at = 0;
+        const auto byte = [&] { return static_cast<std::size_t>(static_cast<unsigned char>(r.body.at(at++))); };
+        const auto word = [&] { const std::size_t low = byte(); return low + 256 * byte(); };
+        const auto text = [&] { const std::size_t size = byte(); at += size; return r.body.substr(at - size, size); };
+        if (r.kind == 0x96) {
+            while (at < r.body.size()) names.push_back(text());
+        } else if (r.kind == 0x98) {
+            ++at;
+            const std::size_t size = word();
+            const std::string name = names.at(byte()), class_name = names.at(byte());
+            segments.push_back(name);
+            if (segments.size() > 5) made += name + " " + class_name + " " + std::to_string(size) + ", ";      // (behind the code and the three of DGROUP)
+        } else if (r.kind == 0x9A) {
+            for (at = 1; at < r.body.size();) {
+                ++at;
+                group += " " + segments.at(byte());
+            }
+        } else if (r.kind == 0x90) {
+            ++at;
+            const std::string& in = segments.at(byte());
+            while (at < r.body.size()) {
+                const std::string name = text();
+                publics += " " + name + "=" + in + ":" + std::to_string(word());
+                ++at;
+            }
+        }
+    }
+    return made + "|" + group + " |" + publics;
+}
+}  // namespace
+
+// All of it is as Visual C++ 1.52c has it, the order of the segments too.
+CB_TEST("front_compile.a_segment_has_the_class_a_pragma_gives_it", [] {
+    const auto of = [](const std::string& source, const std::vector<std::string>& more = {"/AM"}) {
+        std::vector<std::string> arguments{"/c", "/nologo", "/G2", "/f-", "/Ox"};
+        arguments.insert(arguments.end(), more.begin(), more.end());
+        arguments.push_back("a.c");
+        const Done d = run(arguments, {{"a.c", source}});
+        std::string out = d.out.starts_with("a.c\n") ? d.out.substr(4) : d.out;
+        if (const auto at = d.written.find("a.obj"); at != d.written.end()) out += named_segments(at->second);
+        return out;
+    };
+    const std::string x = "#pragma data_seg(\"X\", \"MCODE\")\n", end = "#pragma data_seg()\n", in_x = "__based(__segname(\"X\")) ";
+    const std::string group = "| CONST _BSS _DATA |";
+    for (const char* model : {"/AS", "/AM", "/AL"}) {
+        CB_CHECK_EQ(of(x + end + "const char " + in_x + "t[] = \"hello\";\n", {model}), "X MCODE 6, " + group + " _t=X:0");
+        CB_CHECK_EQ(of(x + end + "char " + in_x + "t[] = \"hello\"; char " + in_x + "u[] = \"world!\"; static int " + in_x + "q = 3; int *p(void) { return (int *)&q; }\n", {model}).substr(0, 43),
+                    "X MCODE 16, | CONST _BSS _DATA | _t=X:0 _u=");
+    }
+    // Named and not used; the object is not based on it and stands in it all the same; both.
+    CB_CHECK_EQ(of(x + end + "int v = 1;\n"), "X MCODE 0, " + group + " _v=_DATA:0");
+    CB_CHECK_EQ(of("#pragma data_seg(\"X\")\n" + end), "X FAR_DATA 0, " + group);
+    CB_CHECK_EQ(of(x + "int v = 1;\n" + end), "X MCODE 2, " + group + " _v=X:0");
+    CB_CHECK_EQ(of(x + "int v = 1;\n" + end + "int " + in_x + "w = 2;\n"), "X MCODE 4, " + group + " _v=X:0 _w=X:2");
+    // The class may come after the segment's first object. Without one it is as ever.
+    CB_CHECK_EQ(of("int " + in_x + "w = 2;\n" + x + end), "X MCODE 2, " + group + " _w=X:0");
+    CB_CHECK_EQ(of("#pragma data_seg(\"X\")\nint v = 1;\n" + x + end), "X MCODE 2, " + group + " _v=X:0");
+    CB_CHECK_EQ(of("int " + in_x + "w = 2;\n"), "X FAR_DATA 2, " + group + " _w=X:0");
+    // The first class holds.
+    const std::string kept = "warning C4613: 'X' : class of segment cannot be changed\n";
+    CB_CHECK_EQ(of(x + x + "#pragma data_seg(\"X\", \"mcode\")\n" + end), "a.c(3) : " + kept + "X MCODE 0, " + group);
+    CB_CHECK_EQ(of("#pragma data_seg(\"X\", \"\")\n" + x + end), "a.c(2) : " + kept + "X FAR_DATA 0, " + group);
+    CB_CHECK_EQ(of("#pragma data_seg(\"_DATA\", \"MCODE\")\nint v = 1;\n"), "a.c(1) : warning C4613: '_DATA' : class of segment cannot be changed\n" + group + " _v=_DATA:0");
+    // Data: the last named first; then far data, then code.
+    CB_CHECK_EQ(of("#pragma data_seg(\"SB\", \"CB\")\n#pragma data_seg(\"SA\", \"CA\")\n" + end + "int " + in_x + "w = 1;\n"), "X FAR_DATA 2, SA CA 0, SB CB 0, " + group + " _w=X:0");
+    CB_CHECK_EQ(of("char _far fa = 1;\n#pragma code_seg(\"KA\")\nint f(void) { return 1; }\n#pragma code_seg(\"KB\", \"KC\")\n#pragma code_seg(\"KA\", \"KD\")\nint " + in_x + "w = 1;\n"), "X FAR_DATA 2, A5_DATA FAR_DATA 1, KA KD 4, KB KC 0, " + group + " _fa=A5_DATA:0 _f=KA:0 _w=X:0");
+    CB_CHECK_EQ(of("#pragma code_seg(\"KA\", \"KD\")\nint f(void) { return 1; }\n#pragma code_seg(\"KB\")\n"), "KA KD 4, KB CODE 0, " + group + " _f=KA:0");
+    CB_CHECK_EQ(of("#pragma data_seg(\"X\" \"Y\", \"C\" \"D\", \"E\")\n"), "a.c(1) : warning C4095: expected ')'; found ','\nXY CD 0, " + group);
+    for (const char* bad : {"\"X\", MCODE", "\"X\",", "X"}) CB_CHECK_EQ(of("#pragma data_seg(" + std::string(bad) + ")\n"), "a.c(1) : warning C4612: bad #pragma syntax, pragma ignored\n" + group);
+    CB_CHECK(of("#pragma code_seg(\"X\")\n" + x).find("a.c(2) : error C2194: 'X' : is a text segment") != std::string::npos);
+    CB_CHECK(of(x + "#pragma code_seg(\"X\")\n").find("a.c(2) : error C2195: 'X' : is a data segment") != std::string::npos);
+    // (in a module that is rebuilt the segments stand as the source names them)
+    CB_CHECK_EQ(of("#pragma data_seg(\"SB\", \"CB\")\n#pragma data_seg(\"SA\", \"CA\")\n" + end, {"/AM", "/NF"}), "SB CB 0, SA CA 0, " + group);
 });
 
 CB_TEST("front_compile.what_is_wrong_is_said", [] {

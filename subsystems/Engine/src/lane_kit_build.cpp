@@ -192,7 +192,6 @@ build::module::Services LaneKit::module_services() {
     base::Corpus& corpus = *i.corpus;
     const config::Config& config = i.config;
     knowledge::Knowledge& kb = i.knowledge();
-    const toolchain::watcom::OpenWatcom ow = i.openwatcom();
     const std::shared_ptr<const verify::lanes::Kind> win16 = win16_lane();
     const std::shared_ptr<const verify::lanes::Kind> win32 = win32_lane();
     const std::shared_ptr<verify::gate16::Isolated16> gate = std::make_shared<verify::gate16::Isolated16>(isolated16_spec());
@@ -200,9 +199,8 @@ build::module::Services LaneKit::module_services() {
         std::lock_guard hold(i.lock);
         if (!i.prober_) {
             build::assembly::Tools t;
-            t.wasm = ow.tool("wasm");
-            t.wlink = ow.tool("wlink");
-            t.env = ow.environment(toolchain::watcom::Target::Win32);
+            t.assembler = toolchain::wincompiler::assembler();
+            t.linker = toolchain::wincompiler::linker();
             i.prober_ = std::make_shared<build::assembly::Prober>(t, config.state() / "assembly_probes.json");
         }
     }
@@ -210,7 +208,6 @@ build::module::Services LaneKit::module_services() {
     build::module::Services s;
     s.builder = &builder;
     s.cache = i.build_cache_.get();
-    s.open_watcom = ow;
     s.prober = i.prober_.get();
     // (the 32-bit compiler is <compilers>/msvc-2.0/BIN: the others are beside it)
     s.microsoft_compilers = config.path("period_compiler").value_or(stdfs::path()).parent_path().parent_path();
@@ -308,8 +305,8 @@ build::module::Services LaneKit::module_services() {
         }
         return out;
     };
-    s.import_lines32 = [&env, ow](ByteView object, const stdfs::path& file, const std::set<std::string>& used) {
-        return env.import_lines(file, std::vector<std::string>(used.begin(), used.end()), ow)(object);
+    s.import_lines32 = [&env](ByteView object, const stdfs::path& file, const std::set<std::string>& used) {
+        return env.import_lines(file, std::vector<std::string>(used.begin(), used.end()))(object);
     };
     s.call_export = [&i, &corpus, &kb](const stdfs::path& file, std::string_view kind, const build::definitions::Export& e, const stdfs::path& beside) -> build::module::CallOutcome {
         ArgumentSizes& sizes = i.sizes();
@@ -406,9 +403,9 @@ build::module::Services LaneKit::module_services() {
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
         // 5 only for real-mode modules; checker 61: a byte written with the value it had counts unless it was read first; checker 60: many values in the registers a function takes its arguments in, a full record judged without its memory; emulators 17: a stand-in at a segment's last byte; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
         // call to call, running on past a segment's code, and places in a frame that are each build's own)
-        std::string text = "gate16 checker 67, emulators 20, explorers; compiler ";
-        text += build::functions::compiler_stamp(i.openwatcom().tool("wcc"));
-        // (checker 67: every case of a jump through a table, a word with a high byte where one is read, a function named in a table of the code segment; checker 66: a byte that is compared with one from 80h on, or with another byte, is given such a one)
+        std::string text = "gate16 checker 69, emulators 21, explorers; compiler ours";
+        // (checker 69 and emulators 21: all eight bytes of a double that is stored)
+        // (checker 68: what a call is handed the address of; checker 67: every case of a jump through a table, a word with a high byte where one is read, a function named in a table of the code segment; checker 66: a byte that is compared with one from 80h on, or with another byte, is given such a one)
         // (checker 65: what lies at a place among the function's own arguments is compared only where the original can take the address of one; emulators 20: lstrlen
         // answers what a text there can have for a length)
         // (checker 64: a number is an import or one of the module's functions only where the module can have that address; a byte a call leaves in a local is one byte,

@@ -7,15 +7,95 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Every routine of the Dimension 3000's BIOS has a name, and routines that answer in a flag say so in the C** (2026-12-31). The video, network and USB option ROMs are known as well: 1,124
+  routines and their tables and variables, in `config/knowledge/pc/roms.json`. A ROM whose parts run in segments of their own is read that way, 32-bit code inside a BIOS is found, and a
+  known ROM says where its code begins. In the C of any DOS program or ROM, a hand-written routine whose callers test the carry or zero flag returns it (`hdd_dma_allowed` was an empty
+  function); a flag no longer seems to survive a call. Three faults that kept C with long names from compiling are gone.
+- **Functions with an open list of arguments are found in more 32-bit programs** (2026-12-31): where the definition is broken over two lines, and where callers give more than the function
+  names. A function whose first bytes are written over, and an argument read together with the next, are written as the bytes they are; an array of pages that nothing uses is left out.
+  The stack pointer kept as a number is no array of 2 GB, and the library's answer to the Pentium's division fault goes with the library. A table's address
+  kept where another function keeps a function's is counted from as a number: WIN32K.SYS of Windows NT 4.0 compiles.
+- **A stub of an import is no function that calls itself** (2026-12-31): `jmp [import]` with the import's own name was written as one that never came back. The calls are the import's, and
+  the stub is left out of a 32-bit program's C.
+- **32-bit code that reads the processor's interrupt or segment table keeps the whole address** (2026-12-31). `sidt`, `sgdt`, `lidt` and `lgdt` move six bytes, of which the C had
+  four; they are helpers that build now. Nine HALs of Windows NT 4 compile. A float used as a number, an address made a float, a NAN and a float in a structure keep their bits.
+- **Functions behind a table are found in more 32-bit programs** (2026-12-31). A function that other code calls was missed when a table lay right before it and it began with an unusual
+  instruction, or read a port as drivers do: WINFILE, SYNCENG and some network and disk drivers of Windows NT 4. A function of another DLL whose address is handed on is declared with
+  its arguments, which the linker needs (OLE32, COMCTL32). A decimal number kept in a variable taken for a pointer is written as its bits; C has no such cast (PINBALL, MGA).
+- **The C of more 32-bit programs compiles** (2026-12-31). Locals that share bytes are written at their own places in the function's frame, and so is a place of the frame that no local
+  begins at; before, such a function named something that was declared nowhere (SKDLL, FASTFAT, CDFS and PROGMAN of Windows NT 4). A `switch` whose number the code never checks no longer
+  loses its function (HAL's `HalBeginSystemInterrupt`). The Pentium's `rdtsc`, `rdmsr` and `wrmsr` are written so that compilers older than the Pentium take them.
+- **A PC's BIOS comes out as source a person can read** (2026-12-31). The assembly of a BIOS is read at the address the chip has in the computer, and 695 routines are known by their
+  code: each gets a name and a line on what it does (`cmos_read`, `floppy_recalibrate`, `hdd_dma_allowed`). Ports, CMOS bytes, the BIOS's variables and the handlers of the interrupts
+  have their names too, and a message shown on the screen stands beside the line that shows it. The Dimension 3000's main BIOS and its three option ROMs build back to the same bytes.
+  The C beside it compiles with Open Watcom (the larger parts with `-zm`, their C being more than 64 KB of code); it is for reading, the assembly is what builds the BIOS. The names were made
+  on that one BIOS: another Phoenix BIOS gets those whose routines are the same in it.
+- **Assembly of large 16-bit programs keeps its instructions** (2026-12-31). A program with more than 2,048 different instructions had them written as bytes, and so had the programs
+  converted after it, since the trials are remembered. `les` and `lds` are written as instructions now, and so is a loop that counts with ECX.
+- **Dell BIOS updates of the 2000s** (2026-12-31). CodeBreaker looks behind the Windows program in a file like `D3000A03.EXE` and finds the BIOS. `inspect` says which computer and version
+  it is for; `extract` writes the chip's image, every block unpacked and the pictures shown at startup as PNG; `convert` turns the main BIOS, the option ROMs and the updater into source.
+  Tried on one file so far, the Dimension 3000's A03.
+- **Calls keep their arguments in the C of 32-bit programs** (2026-12-31). A function like `printf` takes another number of arguments at every call, and where the decompiler had lost
+  track of the stack such a call was written with none: `PutMsg();`. The number is read from the original's own clean-up after the call now. The same goes for calls that go through a
+  small jump to another DLL, as the network drivers of Windows NT do. Code that reads the thread's or the processor's own block (`fs:`) gets its address; it was a variable nobody set.
+  A decimal number handed to another DLL keeps its bits. Found by building the C of 1,002 Windows NT 4 programs.
+- **Your own file format in CodeBreaker: the `Addons` folder** (2026-12-31). A DLL put into a folder `Addons` beside the program is loaded before CodeBreaker's own format drivers.
+  The kernel and the judge can't be replaced that way. The [guide](docs/guides/add-ons.md) has a complete small one.
+- **The one-file CodeBreaker for Windows XP and every 32-bit Windows** (2026-12-31, not in the downloads yet). `CodeBreaker-32-bit.exe` is one file of 164 MB where the 32-bit folder
+  held about 350. It writes the same C as the 64-bit one and its judge comes to the same verdicts (LZEXPAND.DLL rebuilt with both: 74 files, all alike).
+  On Windows XP (a virtual machine, 512 MB) it ran from a disc: XP's version.dll came out as C, 96 of 96 functions, and the window opens. The judge was not tried there.
+- **Less memory for the first decompile of a Windows program** (2026-12-31). The prototypes of Windows' headers are put into the knowledge base one at a time. XCOPY32 on a computer with
+  little memory takes 105 to 111 MB, from 130.
+- **The one-file CodeBreaker updates itself** (2026-12-31, not in the downloads yet). It downloads the new program, checks its SHA-256, starts it once as a test and then changes places
+  with it; if anything fails the old one stays. The licenses are inside: `version --licenses`, or Licenses in the window's list of commands.
+- **A 16-bit file is rebuilt with less waiting** (2026-12-31). A build goes through rounds, and each round wrote the C of the whole file again, though it is the same in all of them: it is
+  written once now. The pieces of a segment's assembly are put through the assembler side by side and no longer one after the other.
+- **A very long function no longer waits for all the others** (2026-12-31). A function longer than 20,000 instructions is tried again with room, on its own. That began when everything else
+  was done, and one after the other; it begins when the first try ends now, up to four at once. KERNEL32 has one that takes 13 seconds alone.
+- **The processes of one job share the processor's instruction table** (2026-12-31, Windows). Each copy of the judge and of the decompiler made the whole table of x86 instructions for
+  itself, about 35 MB. The first one makes it now and the others read the same memory. Building COMDLG32 went from 2,483 to 1,967 MB at its highest, with the same source, verdicts and file.
+- **Java is decompiled on several cores, in less memory** (2026-12-31). Up to five classes are written at once, and the lists of variables that every step copied are shared until one of
+  the two changes. Minecraft Beta 1.6.6 went from 19 seconds to 6, and from 1,036 MB to 941; all 823 files are the same as before.
+- **Kotlin's coroutines no longer end the Java decompiler** (2026-12-31). Such a class has no name and makes another of itself, so it was written inside itself without end, until the
+  memory was full. It is a local class with a name now (`splitToSequence1`). A class whose base constructor is not found no longer crashes either. Kotlin's own library, 751 files, comes
+  out in 10 seconds.
+- **A converted Xbox 360 game uses a quarter of the processor time** (2026-12-31). A game waits for the graphics card in a loop that never lets go of its core. The console had cores to
+  spare for that; on a PC it kept one busy at 100%. The thread sleeps now until the graphics side gets further. Pac-Man C.E. went from 1.13 cores to 0.33, still at 60 frames a second.
+  Games converted before have to be built again.
+- **A call through a pointer no longer passes the program's own code segment, in 16-bit C** (2026-12-31). What each call passes is read from the original's instructions, but only up to
+  a function's first `switch`: its table of places is not code, and the reading stopped there. The calls behind it were guessed, and a far one got the segment of its own return address
+  as its first argument. The reading goes on past the table now, and a far call says that it is far even where nothing is pushed for it. OLE2DISP, DSKMAINT, USER, UNIMDM, NETOS and
+  NetMeeting's MNMSHCO_ had functions with that fault in use.
+- **All of CodeBreaker in one `CodeBreaker.exe`** (2026-12-31, not in the downloads yet). The kernel, the format drivers, the judge and the workers can be linked into one program from the
+  same source; nothing is unpacked when it starts ([how](docs/design/kernel.md#two-forms-from-one-source)). Settings, keys and the cache go to the user's application data, or to
+  `CodeBreaker data` beside the program on a USB stick.
+- **An Xbox 360 game is compiled when `--out` is a relative folder too** (2026-12-31). `convert GAME --out game\pac` wrote the source, then looked for its Build- script inside the folder
+  itself and reported a failed compile.
+
+## 4.0.3 — 2026-12-31
+
+- **A segment stored in the stack is stored where the original does it, in 16-bit C** (2026-12-31). The C writer looked for the original's `mov [bp-n], ss` and `mov [bp-n], ds` and added a store of its own
+  where it thought one was missing. The decompiler keeps those stores itself, so the writer's step is gone. It wrote a segment into null pointers and over right ones: NDDEAPI's password windows, a telephony
+  function of TAPI and the modem control panel had that. About 60 functions in use as C in the 146 16-bit files of Windows 95 have a needless line less. OLECLI and OLESVR did need one, the segment of the name of their
+  window class: the decompiler follows DS through every copy an exported function makes of it now.
+- **A place counted from a field's address is as wide as the field, in 16-bit C** (2026-12-31). `&p->field + i` read through a segment was one byte: a routine of Windows 95's Program Manager compared one byte of
+  a two-byte offset, and DSKMAINT never found the end of a long file name's entries.
+- **A number in 16-bit C is no longer written as a segment** (2026-12-31). The decompiler gives a program's segments numbers of its own, and they began at 1000h: where a function also
+  used that segment, the program's own 1000h or 1008h became one too. THREED.VBX missed a message (`a4 == 0x1008` compared with the data segment), COMMCTRL tested a flag of 1000h
+  against its code segment and AVICAP handed one over in place of its options. About 25 functions in the 146 16-bit files of Windows 95 had it, five of them in use as C. The numbers
+  are ones that programs do not use now. The other way round, a function that hands its own code segment over (`push cs`) says so (`codebreaker_cs()`): TAPI, MSVIDEO and MMSYSTEM gave
+  a number that is no segment at run time. A segment whose only function takes registers has a name too.
 - **A copy into the stack goes there in 16-bit C** (2026-12-31). Where a near pointer is made far, the C writer worked out from the text whether it points into the stack; it asks L2 now,
   and that guess is gone too. Functions in 14 of the 146 16-bit files of Windows 95 had their copies in the data segment instead (USER, KRNL386, GDI, SYSDETMG and NetMeeting among them),
   all of them still kept as their instructions. L2 no longer calls a pointer one of two segments because a variable it went through also held another.
+- **A 16-bit routine is no longer said to change DS because of its jump table** (2026-12-31). The build keeps a function as assembly when it calls a routine that leaves DS changed. That was read from
+  top to bottom, so the numbers of a jump table hid the `pop ds` behind them; now every way to a return is followed. 102 routines of Windows 95 are cleared; one whose ways cannot be followed is judged as before.
 - **The 16-bit C writer no longer guesses which segment a read is in** (2026-12-31). What is read through the stack or a far pointer is what L2 states, and the code that worked it out from
   the text is gone. The C of the 146 16-bit files of Windows 95 stays the same but for a byte that DSKMAINT cleared in the wrong segment and shorter C in GDI and MCIAVI. A pointer kept
   through a near one is written as a 32-bit offset or a far pointer as its value is: 17 places in KRNL386 and USER said the other.
 - **CodeBreaker links with a linker of its own** (2026-12-30). Rebuilt modules, `cl`, `link` and drivers no longer go through Open Watcom's. A rebuilt 32-bit module is
   the same file but for the words of its DOS stub, the time stamp and, in a few, the order of two imports. Ours does not make programs
-  for OS/2, NetWare, ELF, Phar Lap, QNX, DOS/16M or RDOS, and no overlays; `CB_WLINK=x86link` links with Open Watcom's for now.
+  for OS/2, NetWare, ELF, Phar Lap, QNX, DOS/16M or RDOS, and no overlays. Open Watcom's linker is no longer in the program.
 - **A byte or a half of a wider number keeps its sign** (2026-12-31), in C of 16 and 32 bits. Two bytes were compared for equality where one had a sign and the other not, which is never
   equal from 80h on (SYSDETMG looks for a function number 81h, a routine of NetMeeting for F2h and F7h), and the upper half of a screen position lost its sign when it was made wider:
   KERNEL32's console functions took a row above the top for one of 65,000 and more. 18 functions in the 146 16-bit files of Windows 95 change, and 31 in seven of its 32-bit files.
@@ -95,6 +175,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Judge.exe has no decompiler in it again** (2026-12-30). Decompiling whole folders had brought it in two days before.
 - **Windows 95: NetMeeting's 16-bit programs find the end of their lists** (2026-12-30). The offset of a place in another segment, compared with a near pointer in 16-bit C, never matched, and a
   loop went on without end. The address of a local passed with its segment after it takes two words again, not three.
+- **The check of 16-bit functions looks at what a call is handed the address of** (2026-12-31). A record in the frame was compared as "a place in the stack" and a wrong number in it passed.
+  Now the bytes the function stored there before the call are compared, in the frame and in the data segment.
 - **The check of 16-bit functions compares the records that calls are handed** (2027-01-01). A record on the stack whose address goes to a call is held against the original's, byte
   for byte, but for what the original itself left there by chance. An input on which two of the known causes meet is left out, and one on which only the original ends in time is no fault.
 - **The checks of 16-bit functions and of drivers see a whole double** (2026-12-31). Of eight bytes stored at once the emulator's record kept four, and 1.0 and 2.0 were the same.

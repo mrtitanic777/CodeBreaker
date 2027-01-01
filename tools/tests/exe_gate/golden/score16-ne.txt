@@ -14,9 +14,9 @@ exit: 0
   3 functions nearer under another of their segment's switches than its first
 3 functions (runtime library aside)
   C        Microsoft C 8 gives the original's bytes:    0   (decompiler's work: 3)
-  compiler OpenWatcom -zmsc gives Microsoft C 8's:      0   (compiler's work: 3)
-  fits     OpenWatcom's no longer than the original:     3   (would move: 0)
-  bytes over the original's length, all together: 0
+  compiler WinCompiler      gives Microsoft C 8's:      0   (compiler's work: 3)
+  fits     its code no longer than the original:         2   (would move: 1)
+  bytes over the original's length, all together: 5
   the decompiler's patterns in functions Microsoft C 8 does not match (functions, bytes off):
     segment helper              3     284
     xunknown                    3     284

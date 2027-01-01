@@ -26,8 +26,6 @@ ctree::Given given_of(const ModuleFacts& m) {
         g.loads = m.loads;
         g.exported = m.exported;
         g.loadds = m.loadds;
-        g.ss_stores = m.ss_stores;
-        g.ds_stores = m.ds_stores;
         g.selector_structs = m.selector_structs;
         g.callee_pops = m.callee_pops;
         g.register_callees = m.register_callees;
@@ -43,6 +41,7 @@ ctree::Given given_of(const ModuleFacts& m) {
         const FlatShared* s = m.shared.get();
         g.lane = ctree::Lane::flat32;
         g.functions = s ? &s->functions : &m.functions;
+        g.imports = s ? &s->imports : nullptr;
         g.struct_sizes = &m.struct_sizes;
         g.called_through = s ? &s->called_through : &m.called_through;
         g.aliases = &m.aliases;

@@ -144,6 +144,11 @@ public:
             bool guessed = false;          // nothing checked the count
         };
         std::map<Va, PointerCall> pointer_calls;   // the calls through a pointer whose arguments the stack gives (analyze/pointer_calls.hpp), by address
+        // The direct calls that say their own count (pointer_calls::counted_calls), of a C function whose count its own code does not say (one with `...`).
+        struct CountedCall { std::int64_t bytes = 0; Va function = 0; };
+        std::map<Va, CountedCall> counted_calls;
+        // The jumps through a table that no code before them checks the number of, and where the table's places lead: as many as lie in the function.
+        std::map<Va, std::vector<Va>> unchecked_tables;
         std::set<Va> hand_on;                      // the functions that hand their call on, each call with its own count of arguments (pointer_calls::hands_on)
         // The functions all of whose calls through a pointer are of C functions, which leave their arguments to the caller.
         std::set<Va> callers_of_c_pointers() const {
@@ -258,6 +263,12 @@ private:
 
 // The instructions of `code` from address `at`, to the end (what Capstone decodes before the first byte it cannot).
 std::vector<Insn> decode16(ByteView code, std::int64_t at, bool detail, std::size_t count = 0);
+// A function's instructions, from `from` to `end`, with the tables its switches jump through left out. A table (`jmp word ptr cs:[bx + 0B54h]`) is stepped
+// over, up to the first place it sends to; past other bytes that decode to nothing, the reading goes on at the next place a jump of the function lands.
+// Read in a line, MODEM.CPL's CPLAPPLET ended in its table: the `mov dx, [bp-2]` before its return was never seen, its C returned a word of the long,
+// and the Control Panel showed no Modems.
+std::vector<Insn> function_code(const Code16& code, std::int64_t from, std::int64_t end, bool detail, std::set<std::int64_t>* cases = nullptr);   // (`cases`: the places its tables send to are added)
+std::vector<Insn> function_code(ByteView code, std::int64_t from, std::int64_t end, bool detail);
 // Capstone's name of a register id ("" when it has none).
 std::string register_name16(std::uint32_t reg);
 
@@ -343,6 +354,7 @@ struct DosDescription : Description {
     formats::dos::Program program;
     std::shared_ptr<const analyze::dos_functions::Analysis> analysis;
     std::map<std::string, std::vector<analyze::dos_functions::Interrupt>> interrupts;   // function name -> its interrupt calls
+    std::map<Va, char> flag_results;   // the functions that answer in a flag: 'c' the carry, 'z' the zero flag, 'a' a flag beside AX or both
 };
 
 // --- PE (and PowerPC) -----------------------------------------------------------------------------------------------
@@ -403,6 +415,9 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
 // --- NE: finding functions and how they return ---------------------------------------------------------------------
 // Every function start that can be established, and whether it is far or near.
 std::map<SegOff, Distance> find_functions(const formats::ne::Module& module);
+// The module's segments as they are to be read: a code segment that holds nothing but texts (Microsoft's compiler puts constant texts there: NETDI's 54) is
+// data, and its C names it as it does the other data segments.
+std::vector<formats::ne::Segment> segments_read(const formats::ne::Module& module);
 // The places in a code segment kept as near pointers in words of the data it calls through (`mov word [9A44h], 282h` ... `call word [9A44h]`): the word,
 // and the function's offset in the segment.
 std::set<std::pair<std::uint16_t, std::uint16_t>> near_pointer_targets(ByteView code);
@@ -460,6 +475,9 @@ bool enters_far(const Code16& code, std::int64_t off);
 bool falls_into_far(const Code16& code, std::int64_t off);
 // Bytes of arguments a function takes off the stack itself at its start, or nullopt.
 std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off, Distance kind);
+// The bytes a far function puts under its return address at its start, for the code it shares with others (`mov cl, 0A0h / pop eax / push cx / push eax`):
+// its return removes them, and no caller passed them.
+std::int64_t pushed_under_return(const Code16& code, std::int64_t off);
 // The bytes of arguments a function reads through BP, or nullopt when it keeps no such frame.
 std::optional<std::int64_t> args_read(const Code16& code, std::int64_t start, std::int64_t end, Distance kind);
 // Is this the prologue of a far function that Windows calls (exports, callbacks)?
@@ -576,6 +594,7 @@ NeDescription describe16(const formats::ne::Module& module, const std::filesyste
 LeDescription describe_le(const formats::le::Module& module, std::string_view name, const std::filesystem::path& outdir,
                           Knowledge& knowledge);
 // Describe a real-mode program to the decompiler.
+std::map<Va, char> dos_flag_results(const formats::dos::Program& program, const analyze::dos_functions::Analysis& found);
 DosDescription describe_dos(const formats::dos::Program& program, const std::filesystem::path& outdir);
 // Write the description of a NES cartridge. `functions` are the function starts of its fixed address space
 // (Rom::functions). -> the path of the description and {va: name}

@@ -3,7 +3,7 @@
 // Some packages are a set of tools, each with its own command line (the compiler models, the driver-kit source
 // chain). A command names them in a table and hands the rest of its arguments to the one asked for:
 //
-//     commands::ToolTable tools = {{"wcc", run_wcc}, {"wlink", run_wlink}};
+//     commands::ToolTable tools = {{"compile", run_compile}, {"link", run_link}};
 //     return commands::dispatch(tools, args, "usage: codebreaker compilers <tool> [arguments]");
 #pragma once
 #include <functional>

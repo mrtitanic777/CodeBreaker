@@ -1,13 +1,13 @@
 // build/source_form.hpp -- a built module's source form: its sources alone, in one folder, with a makefile.
 //
 //     SourceForm f = source_form::write(input);            <build folder>/source: every source the link used, m.lnk, makefile
-//     std::string why = source_form::check(f, ow, scratch, image);   "" when a copy of it makes `image`, byte for byte
+//     std::string why = source_form::check(f, scratch, image);   "" when a copy of it makes `image`, byte for byte
 //
 // The build's folder is its working area: trial compiles, the error listings of what did not compile, the cache's objects, the
 // probes. The source form holds only what the image is made from -- each object's source as it was when that object was made
 // (the build compiles some functions more than once), the header, the definition and resource files, the DOS stub carried from
-// the original -- and a `makefile` (for wmake, or for our nmake where our own compiler built the module) that makes each object with the tool and the options the build used, and links them
-// with `codebreaker link` (the linker the build used). No path in it is absolute: the libraries are found under %WATCOM%.
+// the original -- and a `makefile` (for `codebreaker nmake`) that makes each object with the tool and the options the build used, and links them
+// with `codebreaker link` (the linker the build used). No path in it is absolute.
 //
 // The names a person reads replace the build's placeholders where they are known and free: an import the module calls by number
 // (`KERNEL_18`) by the name its exporting module gives it (`GlobalLock`), an internal function (`sub_3_0488`) by the name the
@@ -25,7 +25,6 @@
 #include <vector>
 
 #include "build/functions.hpp"
-#include "toolchain/watcom.hpp"
 #include "symbols/windows_declarations.hpp"
 
 namespace cb::build::source_form {
@@ -66,14 +65,10 @@ struct Input {
     std::vector<std::filesystem::path> resource_files;
     std::vector<std::filesystem::path> carried;          // other files linked as they are (stub.exe), relative to the build folder
     std::vector<std::filesystem::path> documents;        // written beside the sources, not made (the .def, the public header)
-    std::string libpath = "lib286\\win";                // the libraries under %WATCOM%
-    bool own_front = false;                             // the build used CodeBreaker's own compiler and assembler
-    bool own_resources = false;                         // the resources that were linked are of CodeBreaker's resource compiler
 };
 
 struct SourceForm {
     std::filesystem::path folder;
-    bool own_front = false;                       // built by CodeBreaker's own compiler: the makefile is for our nmake
     std::size_t c_files = 0, asm_files = 0;
     std::map<std::string, std::string> renamed;   // build symbol -> written name
     std::size_t named_parameters = 0;             // a<N> placeholders given the SDK's parameter name
@@ -124,10 +119,9 @@ std::string sdk_type_definitions(const std::set<std::string>& types, const std::
 // Write the source form into <build folder>/source (made afresh).
 SourceForm write(const Input& in);
 
-// Make the form with wmake, or with our nmake (own_front), in `scratch` (a copy, made afresh and removed after) and compare what it links with `image`: "" when
+// Make the form with `codebreaker nmake` in `scratch` (a copy, made afresh and removed after) and compare what it links with `image`: "" when
 // they are the same bytes, else what differed.
-std::string check(const SourceForm& form, const toolchain::watcom::OpenWatcom& ow, const std::filesystem::path& scratch,
-                  const std::filesystem::path& image);
+std::string check(const SourceForm& form, const std::filesystem::path& scratch, const std::filesystem::path& image);
 
 // What RECOVERY.md says of a module: where it came from, how it is made, what each function is (C, or assembly and why) and where
 // every name that is not the binary's own came from.
@@ -145,8 +139,6 @@ struct RecoveryInput {
     std::map<std::string, std::string> import_of;   // build symbol of an import by number -> "MODULE.ordinal"
     std::map<std::string, std::string> sources;     // "MODULE.ordinal" / "seg:off" -> where its name is from
     std::map<std::string, std::string> headers;     // export -> the SDK header declaring it
-    bool own_front = false;                         // the C was compiled by WinCompiler's own compiler (own_front.hpp)
-    bool own_resources = false;                     // and the resources by CodeBreaker's
 };
 std::string recovery(const RecoveryInput& in, const SourceForm& form);
 
@@ -176,7 +168,6 @@ struct Rule {
     std::vector<std::string> needs;  // its sources
     std::string command;
 };
-// For wmake; `own_front`: for our nmake, and with no library folder (such a build links none of OpenWatcom's libraries).
-std::string makefile(std::string_view module, const std::vector<Rule>& rules, std::string_view libpath, bool own_front = false);
+std::string makefile(std::string_view module, const std::vector<Rule>& rules);
 
 }  // namespace cb::build::source_form

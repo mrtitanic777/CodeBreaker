@@ -1,21 +1,21 @@
 // cb_compiler_compare <folder> [--list]                             our compiler's code beside the recorded code of Microsoft's (compiler_compare.hpp)
 // cb_compiler_compare <folder> --agree                              agreed.txt there: the functions that are the same, which the tests hold it to
 // cb_compiler_compare <folder> --record <Visual C++ 1.52c's folder> [--switches "/AM /G2s /Ox"]     that record made
-// cb_compiler_compare --run <first seed> <how many> [--switches "/AM /G2s /Ox"] [--keep <folder>] [--judge <Visual C++ 1.52c's folder>]   random programs run (compiler_run.hpp): those our own code generator does another thing with
+// cb_compiler_compare --run <first seed> <how many> [--switches "/AM /G2s /Ox"] [--keep <folder>] --judge <Visual C++ 1.52c's folder>   random programs run (compiler_run.hpp): those our compiler does another thing with
 // ... --run <seed> 1 --judge <folder> --reduce [--keep <file>]      that program with the lines left out that its fault does not need (the file: what is left so far)
 // cb_compiler_compare --programs <folder> [--judge <Visual C++ 1.52c's folder>]   the programs there run, and their results beside those of Microsoft's (recorded anew with --judge)
 // ... --32 vc20                                                     32-bit code, beside the record NAME.vc20.expected of Visual C++ 2.0's (vc40: 4.0's)
-// cb_compiler_compare --32 vc20 --run <first seed> <how many> [--level 0 to 9] [--switches "/O1"] [--keep <folder>] [--judge <Visual C++ 2.0's folder>]   the same for 32-bit code (compiler_run_32.hpp)
+// cb_compiler_compare --32 vc20 --run <first seed> <how many> [--level 0 to 9] [--switches "/O1"] [--keep <folder>] --judge <Visual C++ 2.0's folder>   the same for 32-bit code (compiler_run_32.hpp)
 //
-// ... --run <first seed> <how many> --kind inline|chains|huge|records|conventions|bitfields|wide|floats|switches|alloca|unreachable|all [--front] [--judge <folder>]
+// ... --run <first seed> <how many> --kind inline|chains|huge|records|conventions|bitfields|wide|floats|switches|alloca|unreachable|all [--judge <folder>]
 //     programs whose results are known without another compiler (random_kinds.hpp), 16 bits or 32; the judge's beside them
-// ... --run <first seed> <how many> --alone [--pc <cl.exe>]          no other compiler: ours beside ours without optimization, and with --32 beside what this PC's own compiler for 32 bits makes
+// ... --run <first seed> <how many> [--pc <cl.exe>]          no other compiler (as without --judge): ours beside ours without optimization, and with --32 beside what this PC's own compiler for 32 bits makes
 //
 // --source <file> with --run: that C in place of the C of the first seed, whose functions and calls stay (to make a fault smaller by hand).
 //
 // --whole with --32 and --run: our code of every function by the generator that takes them all, in place of the optimizing one.
 //
-// --front: our compiler with its own front end (build/front) in place of Open Watcom's.
+// --front and --alone say nothing any more: our compiler has one front end, and without --judge no other compiler is asked.
 //
 // --jobs <how many>: compiles or programs at once (4).
 //
@@ -44,7 +44,7 @@ namespace {
 
 namespace compare = cb::build::compare;
 
-int run_random(std::uint32_t first, std::uint32_t count, const std::string& switches, const std::string& keep, const std::string& judge, const cb::build::compare::Level* level, const std::string& source, std::size_t jobs, bool whole, compare::MadeBy ours, bool alone, const std::string& pc) {
+int run_random(std::uint32_t first, std::uint32_t count, const std::string& switches, const std::string& keep, const std::string& judge, const cb::build::compare::Level* level, const std::string& source, std::size_t jobs, bool whole, const std::string& pc) {
     std::vector<compare::Verdict> said(count);
     cb::parallel::ThreadPool pool(jobs);
     cb::parallel::parallel_for(pool, count, [&](std::size_t i) {
@@ -56,13 +56,13 @@ int run_random(std::uint32_t first, std::uint32_t count, const std::string& swit
             if (level != nullptr) wide = compare::random_functions(seed, *level);
             wide.all_to_one_generator = whole;
             if (i == 0 && !source.empty()) wide.source = cb::fs::read_text(cb::fs::from_text(source));
-            if (alone) {
-                said[i] = level == nullptr ? compare::difference_alone(compare::random_program(seed, cb::toolchain::has_own_stack_segment(switches)), switches, kept, ours)
-                                           : compare::difference_alone_32(wide, switches, pc.empty() ? std::filesystem::path() : cb::fs::from_text(pc), kept, ours);
+            if (judge.empty()) {
+                said[i] = level == nullptr ? compare::difference_alone(compare::random_program(seed, cb::toolchain::has_own_stack_segment(switches)), switches, kept)
+                                           : compare::difference_alone_32(wide, switches, pc.empty() ? std::filesystem::path() : cb::fs::from_text(pc), kept);
                 return;
             }
-            said[i] = level == nullptr ? compare::difference(compare::random_program(seed, cb::toolchain::has_own_stack_segment(switches)), switches, kept, microsoft, ours)
-                                       : compare::difference_32(wide, switches, judge.empty() ? compare::MadeBy::OpenWatcom : compare::MadeBy::Microsoft, kept, microsoft, ours);
+            said[i] = level == nullptr ? compare::difference(compare::random_program(seed, cb::toolchain::has_own_stack_segment(switches)), switches, microsoft, kept)
+                                       : compare::difference_32(wide, switches, microsoft, kept);
         } catch (const std::exception& e) {
             said[i].differs = std::string(e.what()) + "\n";
         }
@@ -86,7 +86,7 @@ std::string without_optimization(std::string_view switches) {
 }
 
 // The programs of a kind: ours beside what each is worked out to give, and with `judge` Microsoft's beside that too.
-int run_kind(std::uint32_t first, std::uint32_t count, compare::Kind kind, const std::string& switches, const std::string& keep, const std::string& judge, const std::string& source, std::size_t jobs, int word, bool whole, compare::MadeBy ours) {
+int run_kind(std::uint32_t first, std::uint32_t count, compare::Kind kind, const std::string& switches, const std::string& keep, const std::string& judge, const std::string& source, std::size_t jobs, int word, bool whole) {
     struct Said {
         std::string ours, theirs, unoptimized;
     };
@@ -105,9 +105,9 @@ int run_kind(std::uint32_t first, std::uint32_t count, compare::Kind kind, const
             }
         };
         compare::KindProgram program = compare::random_kind(seed, kind, word, word == 2 && cb::toolchain::has_own_stack_segment(switches),
-                                                               word == 2 && ours == compare::MadeBy::OwnFront && judge.empty());
+                                                               word == 2 && judge.empty());
         if (i == 0 && !source.empty()) program.source = cb::fs::read_text(cb::fs::from_text(source));
-        said[i].ours = run(program, ours, "own", switches);
+        said[i].ours = run(program, compare::MadeBy::Own, "own", switches);
         if (judge.empty()) return;
         said[i].theirs = run(program, compare::MadeBy::Microsoft, "microsoft", switches);
         // (is its optimizer wrong, or what the program is said to give?)
@@ -128,8 +128,8 @@ int run_kind(std::uint32_t first, std::uint32_t count, compare::Kind kind, const
     return wrong == 0 ? 0 : 1;
 }
 
-// The program without the lines its fault does not need. A shorter one is taken only while Microsoft's compiler and Open Watcom's agree on what it does
-// and ours does not: what C leaves open would set those two apart as well. Where they do not agree from the start, Microsoft's alone says what is right.
+// The program without the lines its fault does not need. A shorter one is taken only while Microsoft's compiler does the same with optimization and
+// without, and ours does not: what C leaves open may set those two apart as well. Where they do not agree from the start, the usual one alone says what is right.
 int reduce(std::uint32_t seed, const std::string& switches, const std::string& keep, const std::string& judge) {
     namespace compare = cb::build::compare;
     constexpr std::size_t kMost = compare::kMostInstructions / 2;
@@ -139,15 +139,15 @@ int reduce(std::uint32_t seed, const std::string& switches, const std::string& k
         compare::RandomProgram shorter = program;
         shorter.source.clear();
         for (const std::string& line : lines) shorter.source += line + "\n";
-        const auto run = [&](compare::MadeBy maker) {
-            return compare::run_program(shorter, switches, maker, cb::fs::ScopedTempDir("cbreduce").path(), cb::fs::from_text(judge), kMost);
+        const auto run = [&](compare::MadeBy maker, const std::string& with) {
+            return compare::run_program(shorter, with, maker, cb::fs::ScopedTempDir("cbreduce").path(), cb::fs::from_text(judge), kMost);
         };
-        const compare::RunResult own = run(compare::MadeBy::Own);
+        const compare::RunResult own = run(compare::MadeBy::Own, switches);
         if (!own.failed.empty()) return false;
-        const compare::RunResult watcom = both ? run(compare::MadeBy::OpenWatcom) : compare::RunResult{};
-        if (both && (!watcom.failed.empty() || watcom.results == own.results)) return false;
-        const compare::RunResult microsoft = run(compare::MadeBy::Microsoft);
-        return microsoft.failed.empty() && microsoft.results != own.results && (!both || microsoft.results == watcom.results);
+        const compare::RunResult plain = both ? run(compare::MadeBy::Microsoft, without_optimization(switches)) : compare::RunResult{};
+        if (both && (!plain.failed.empty() || plain.results == own.results)) return false;
+        const compare::RunResult microsoft = run(compare::MadeBy::Microsoft, switches);
+        return microsoft.failed.empty() && microsoft.results != own.results && (!both || microsoft.results == plain.results);
     };
     std::vector<std::string> lines;
     for (std::size_t at = 0; at < program.source.size();) {
@@ -161,7 +161,7 @@ int reduce(std::uint32_t seed, const std::string& switches, const std::string& k
             std::printf("nothing to reduce: ours is right, or one of them does not end\n");
             return 1;
         }
-        std::printf("/* Open Watcom's compiler does not agree with Microsoft's */\n");
+        std::printf("/* Microsoft's does another thing without optimization */\n");
     }
     const auto depth = [](std::string_view line) { return std::ranges::count(line, '{') - std::ranges::count(line, '}'); };
     // [from, to) left out, or only the two lines at its ends
@@ -245,7 +245,7 @@ int reduce(std::uint32_t seed, const std::string& switches, const std::string& k
 int main(int argc, char** argv) {
     namespace compare = cb::build::compare;
     std::string folder, microsoft, keep, judge, programs, source, switches, pc;
-    bool whole = false, alone = false;
+    bool whole = false;
     std::optional<compare::Kind> kind;
     compare::Level level = compare::kLastLevel;
     compare::Lane lane;
@@ -257,13 +257,12 @@ int main(int argc, char** argv) {
         if (word == "--list") list = true;
         else if (word == "--agree") agree = true;
         else if (word == "--reduce") shorten = true;
-        else if (word == "--front") lane.own_front = true;
-        else if (word == "--32" && i + 1 < argc) lane = {compare::Lane::Bits::ThirtyTwo, argv[++i], lane.own_front};
+        else if (word == "--front" || word == "--alone") continue;
+        else if (word == "--32" && i + 1 < argc) lane = {compare::Lane::Bits::ThirtyTwo, argv[++i]};
         else if (word == "--keep" && i + 1 < argc) keep = argv[++i];
         else if (word == "--judge" && i + 1 < argc) judge = argv[++i];
         else if (word == "--source" && i + 1 < argc) source = argv[++i];
         else if (word == "--whole") whole = true;
-        else if (word == "--alone") alone = true;
         else if (word == "--pc" && i + 1 < argc) pc = argv[++i];
         else if (word == "--kind" && i + 1 < argc && compare::kind_named(argv[i + 1])) kind = compare::kind_named(argv[++i]);
         else if (word == "--level" && i + 1 < argc) level = static_cast<compare::Level>(std::min(std::strtoul(argv[++i], nullptr, 10), static_cast<unsigned long>(compare::kLastLevel)));
@@ -280,10 +279,10 @@ int main(int argc, char** argv) {
     }
     if (switches.empty()) switches = lane.is_32() ? "/O1" : "/AM /G2s /Ox";
     if (!usage && shorten && count == 1 && !judge.empty() && !lane.is_32()) return reduce(first, switches, keep, judge);
-    if (!usage && count != 0 && kind) return run_kind(first, count, *kind, switches, keep, judge, source, jobs, lane.is_32() ? 4 : 2, whole, lane.own_front ? compare::MadeBy::OwnFront : compare::MadeBy::Own);
-    if (!usage && count != 0) return run_random(first, count, switches, keep, judge, lane.is_32() ? &level : nullptr, source, jobs, whole, lane.own_front ? compare::MadeBy::OwnFront : compare::MadeBy::Own, alone, pc);
+    if (!usage && count != 0 && kind) return run_kind(first, count, *kind, switches, keep, judge, source, jobs, lane.is_32() ? 4 : 2, whole);
+    if (!usage && count != 0) return run_random(first, count, switches, keep, judge, lane.is_32() ? &level : nullptr, source, jobs, whole, pc);
     if (!usage && !programs.empty()) {
-        const compare::ProgramsRun ran = compare::run_folder(cb::fs::from_text(programs), judge.empty() ? std::filesystem::path() : cb::fs::from_text(judge), jobs, lane.own_front ? compare::MadeBy::OwnFront : compare::MadeBy::Own);
+        const compare::ProgramsRun ran = compare::run_folder(cb::fs::from_text(programs), judge.empty() ? std::filesystem::path() : cb::fs::from_text(judge), jobs);
         for (const std::string& line : ran.wrong) std::printf("%s\n", line.c_str());
         std::printf("%zu programs run, %zu lines of what is wrong\n", ran.programs, ran.wrong.size());
         return ran.wrong.empty() ? 0 : 1;

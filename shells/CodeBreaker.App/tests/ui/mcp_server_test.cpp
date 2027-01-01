@@ -70,7 +70,7 @@ struct Fixture {
         s.hexdump = [](const sfs::path& p, std::int64_t offset, std::int64_t n) {
             return formats::inspect::hexdump(p, static_cast<std::uint64_t>(offset), static_cast<std::uint64_t>(n));
         };
-        s.version = [] { return std::string("4.0.2"); };
+        s.version = [] { return std::string("4.0.3"); };
         s.command_help = [](std::string_view) { return std::nullopt; };
         s.command_names = [] { return std::vector<std::string>{"decompile", "app", "measure", "mcp", "progress", "reach", "decompile"}; };
         s.usage = [] { return std::string("usage: codebreaker <command>"); };
@@ -497,6 +497,16 @@ CB_TEST("ui.mcp.commands_and_jobs", [] {
 
 namespace {
 
+// The head, and as much behind it as the head says; of one sent in pieces, its last one.
+bool is_whole(const std::string& reply) {
+    const std::size_t split = reply.find("\r\n\r\n");
+    if (split == std::string::npos) return false;
+    constexpr std::string_view LENGTH = "\r\ncontent-length: ";
+    const std::size_t at = reply.find(LENGTH);
+    if (at == std::string::npos || at > split) return std::string_view(reply).substr(split + 4).ends_with("\r\n0\r\n\r\n");
+    return reply.size() - split - 4 >= std::stoul(reply.substr(at + LENGTH.size()));
+}
+
 // One request on the HTTP transport; (status line, the headers as text, the body).
 std::tuple<std::string, std::string, std::string> http(int port, const std::string& request) {
     std::optional<net::Socket> sock;
@@ -505,14 +515,12 @@ std::tuple<std::string, std::string, std::string> http(int port, const std::stri
     sock->send(request);
     std::string reply;
     std::uint8_t buf[4096];
-    sock->set_receive_timeout(std::chrono::milliseconds(3000));
+    sock->set_receive_timeout(std::chrono::seconds(60));     // (a full machine answers late; a whole answer is not waited for any longer)
     for (;;) {
         const auto n = sock->receive(buf);
         if (n <= 0) break;
         reply.append(reinterpret_cast<const char*>(buf), static_cast<std::size_t>(n));
-        if (reply.find("\r\n\r\n") != std::string::npos && (reply.find("content-length: 0") != std::string::npos || reply.find("0\r\n\r\n") != std::string::npos ||
-                                                            reply.find("\r\n\r\n", reply.find("\r\n\r\n") + 4) != std::string::npos))
-            break;
+        if (is_whole(reply)) break;
     }
     const std::size_t split = reply.find("\r\n\r\n");
     const std::string head = reply.substr(0, split), body = split == std::string::npos ? "" : reply.substr(split + 4);

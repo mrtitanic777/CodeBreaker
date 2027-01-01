@@ -39,7 +39,23 @@ jobs:
           arch: x64
       - name: Build
         shell: cmd
-        run: call Build.cmd msvc Release codebreaker cb_tests cb_exe_gate cb_lane_worker cb_observe_worker
+        run: call Build.cmd msvc Release codebreaker cb_tests cb_exe_gate cb_lane_worker cb_observe_worker CodeBreaker.One.exe
+      # (the same parts linked into one program, as it is downloaded: tools/Scripts/src/package_program.cmd)
+      - name: CodeBreaker as one file starts
+        shell: cmd
+        run: |
+          git archive --format=tar -o "%RUNNER_TEMP%\one.tar" HEAD config kernel subsystems thirdparty NOTICE || exit /b 1
+          mkdir "%RUNNER_TEMP%\one" || exit /b 1
+          "%SystemRoot%\System32\tar.exe" -xf "%RUNNER_TEMP%\one.tar" -C "%RUNNER_TEMP%\one" || exit /b 1
+          copy build\msvc\Migrated\one\Release\CodeBreaker.exe "%RUNNER_TEMP%\CodeBreaker.exe" || exit /b 1
+          build\msvc\Migrated\bin\Release\codebreaker.exe update --write-data "%RUNNER_TEMP%\one" "%RUNNER_TEMP%\CodeBreaker.exe" || exit /b 1
+          "%RUNNER_TEMP%\CodeBreaker.exe" version || exit /b 1
+          "%RUNNER_TEMP%\CodeBreaker.exe" decompile "%SystemRoot%\System32\version.dll" --out "%RUNNER_TEMP%\version.c" || exit /b 1
+          findstr /c:"return" "%RUNNER_TEMP%\version.c" > nul || exit /b 1
+          rem (at the top of a drive, as on a USB stick)
+          subst Q: "%RUNNER_TEMP%" || exit /b 1
+          Q:\CodeBreaker.exe version --licenses | findstr /c:"CodeBreaker Authors" > nul || exit /b 1
+          Q:\CodeBreaker.exe disasm "%SystemRoot%\System32\version.dll" > nul || exit /b 1
       - name: Unit tests
         shell: cmd
         env:

@@ -33,8 +33,8 @@ struct Outcome {
 };
 
 // `body` calls a routine (near, or far with this segment's number pushed by `push cs`); it is run to its `hlt`.
-Outcome run(const std::string& body, const std::string& name, bool far_code, std::uint32_t number = 0) {
-    std::string source = build::long_routines_assembly({name}, far_code, "CODE16", "CODE");
+Outcome run(const std::string& body, const std::string& name, std::uint32_t number = 0) {
+    std::string source = build::long_routines_assembly({name}, "CODE16", "CODE");
     source = text::replace_all(source, "segment CODE16 class=CODE align=2\n", body + "    hlt\n");
     source = text::replace_all(source, "extern __AHSHIFT\n", "__AHSHIFT equ 12\n");
     build::x86asm::Request request;
@@ -119,7 +119,7 @@ CB_TEST("long_routines16.assembled_they_multiply_divide_and_shift", [] {
                 body = shifts ? std::format("    push word {}\n", b) : pushed(b);
                 body += (form == LongForm::Far ? std::string("    push ds\n") : std::string()) + std::format("    push word {}\n", kNumber);
             }
-            const Outcome o = run(body + call(name, far_code), name, far_code, a);
+            const Outcome o = run(body + call(name, far_code), name, a);
             CB_CHECK_EQ(o.result, right(op, a, b));
             if (form != LongForm::Values) CB_CHECK_EQ(o.number, right(op, a, b));
             check_kept(o);
@@ -135,56 +135,37 @@ CB_TEST("long_routines16.assembled_they_multiply_divide_and_shift", [] {
     }
 });
 
-CB_TEST("long_routines16.assembled_open_watcoms_own_give_the_rest_too", [] {
-    for (const bool far_code : {false, true})
-        for (const std::uint32_t a : kNumbers)
-            for (const std::uint32_t b : kNumbers) {
-                const std::string body = in_registers("dx", "ax", a) + in_registers("cx", "bx", b);
-                const auto of = [&](const std::string& name) {
-                    const Outcome o = run(body + call(name, far_code), name, far_code);
-                    check_kept(o);
-                    return o;
-                };
-                CB_CHECK_EQ(of("__U4M").result, a * b);
-                CB_CHECK_EQ(of("__U4D").result, a / b);
-                CB_CHECK_EQ(of("__U4D").rest, a % b);
-                if (a == 0x80000000 && b == 0xFFFFFFFF) continue;
-                CB_CHECK_EQ(of("__I4D").result, right(LongOperator::Div, a, b));
-                CB_CHECK_EQ(of("__I4D").rest, right(LongOperator::Rem, a, b));
-            }
-});
-
 CB_TEST("long_routines16.assembled_the_others", [] {
     for (const bool far_code : {false, true}) {
         const std::string kind = far_code ? "F" : "N";
         // the frame is that much lower, and what was on the stack before it is where it was
-        const Outcome frame = run("    push word 7\n    mov ax, 100\n" + call("__a" + kind + "chkstk", far_code), "__a" + kind + "chkstk", far_code);
+        const Outcome frame = run("    push word 7\n    mov ax, 100\n" + call("__a" + kind + "chkstk", far_code), "__a" + kind + "chkstk");
         CB_CHECK_EQ(frame.sp, kStack - 2 - 100);
         // (with the size in CX: what `r` stands for, the other registers keep the arguments)
-        const Outcome kept = run("    push word 7\n    mov ax, 5\n    mov dx, 6\n    mov cx, 100\n" + call("__a" + kind + "rchkstk", far_code), "__a" + kind + "rchkstk", far_code);
+        const Outcome kept = run("    push word 7\n    mov ax, 5\n    mov dx, 6\n    mov cx, 100\n" + call("__a" + kind + "rchkstk", far_code), "__a" + kind + "rchkstk");
         CB_CHECK_EQ(kept.sp, kStack - 2 - 100);
         CB_CHECK_EQ(kept.result, 0x00060005u);
         CB_CHECK_EQ(kept.si, 0x2222);
         CB_CHECK_EQ(kept.bp, 0x1111);
         // 3000:0010 - 1000:0020, with segments 1000h apart for 64 KB
-        const Outcome far_apart = run(pushed(0x10000020) + pushed(0x30000010) + call("__a" + kind + "ahdiff", far_code), "__a" + kind + "ahdiff", far_code);
+        const Outcome far_apart = run(pushed(0x10000020) + pushed(0x30000010) + call("__a" + kind + "ahdiff", far_code), "__a" + kind + "ahdiff");
         CB_CHECK_EQ(far_apart.result, 0x1FFF0u);
         check_kept(far_apart);
-        const Outcome whole = run("    push word 0C020h\n    push word 0\n    mov bp, sp\n    fld dword [bp]\n    add sp, 4\n    mov bp, 1111h\n" + call("__a" + kind + "ftol", far_code), "__a" + kind + "ftol", far_code);
+        const Outcome whole = run("    push word 0C020h\n    push word 0\n    mov bp, sp\n    fld dword [bp]\n    add sp, 4\n    mov bp, 1111h\n" + call("__a" + kind + "ftol", far_code), "__a" + kind + "ftol");
         CB_CHECK_EQ(whole.result, static_cast<std::uint32_t>(-2));   // -2.5
         check_kept(whole);
         for (const std::uint32_t by : {0u, 1u, 16u, 31u}) {
             const std::string body = in_registers("dx", "ax", 0x92345679) + std::format("    mov cl, {}\n", by);
             const std::uint32_t left = by == 0 ? 0x92345679 : 0x92345679u << by | 0x92345679u >> (32 - by), to_right = by == 0 ? 0x92345679 : 0x92345679u >> by | 0x92345679u << (32 - by);
-            CB_CHECK_EQ(run(body + call("__a" + kind + "llrot", far_code), "__a" + kind + "llrot", far_code).result, left);
-            CB_CHECK_EQ(run(body + call("__a" + kind + "lrrot", far_code), "__a" + kind + "lrrot", far_code).result, to_right);
+            CB_CHECK_EQ(run(body + call("__a" + kind + "llrot", far_code), "__a" + kind + "llrot").result, left);
+            CB_CHECK_EQ(run(body + call("__a" + kind + "lrrot", far_code), "__a" + kind + "lrrot").result, to_right);
         }
     }
 });
 
 CB_TEST("long_routines16.an_object_holds_the_routines_asked_for", [] {
     const std::set<std::string> names = {"__aFlmul", "__aFulmul", "__aFahdiff", "__fac"};
-    const auto [publics, externals] = formats::omf::names_of(build::long_routines_object(names, true, "longs_TEXT", "XCODE"));
+    const auto [publics, externals] = formats::omf::names_of(build::long_routines_object(names, "longs_TEXT", "XCODE"));
     CB_CHECK(publics == names);
     CB_CHECK(externals == std::set<std::string>{"__AHSHIFT"});
 });

@@ -29,7 +29,7 @@ Set them the same way in the runs you compare.
 | `CB_AUDIO` | flag | Game runtime: 0 never opens an audio device; 1 opens one even when headless *(game runtime)* |
 | `CB_BATCH` | number | Exact draft: how many candidates are compiled in one run (0 for none) |
 | `CB_BISECT` | text | Module build experiment: <name>:<hex>,<hex>[:<default>] -- a window procedure answers only those messages with its own C (to find which function breaks a module) |
-| `CB_BUILD_FILES` | flag | Write every source and object a build makes to its folder (they are kept in memory otherwise), and leave the program's temporary files there when it ends |
+| `CB_BUILD_FILES` | flag | Leave the sources and objects of a build, and the program's other temporary files, in their folder when it ends |
 | `CB_CALLER_ARGS` | flag | Describe: take a callee's arguments from what its callers pass (on by default; 0 turns it off) |
 | `CB_CALLER_RESULTS` | flag | Describe: take a callee's result from how its callers use it (on by default; 0 turns it off) |
 | `CB_CODE_DATA` | flag | Keep data read through CS inside its code segment in 16-bit C (on by default; 0 moves every such segment's code into the data) |
@@ -93,15 +93,10 @@ Set them the same way in the runs you compare.
 | `CB_NO_RENDER` | flag | Game runtime: do not draw (the GPU commands are still read) *(game runtime)* |
 | `CB_NO_UNSET` | flag | Gate: skip the Win16 gate's second run over other bytes below the frame (a local read and never set) |
 | `CB_NO_VARIED` | flag | Gate: skip the Win16 gate's runs whose calls answer differently from one another |
-| `CB_OWN_CODE_ALONE` | flag | WinCompiler: a function its own generators do not take is an error, instead of going to Open Watcom's (for tests) |
 | `CB_OWN_CODE_COFF` | flag | WinCompiler: 32-bit code for a rebuild (/NF) in a COFF object, not in OMF (for tests) |
-| `CB_OWN_CODE_NAMES` | flag | WinCompiler: print the numbers of the names in 32-bit code |
-| `CB_OWN_CODE_OFF` | flag | WinCompiler: every function goes to Open Watcom's generator |
-| `CB_OWN_CODE_SHOW` | flag | WinCompiler: print the 32-bit instructions after each step |
 | `CB_OWN_CODE_SMALL_STEPS` | flag | WinCompiler: 16-bit code is made in small steps, by what takes over when nothing better does (for tests) |
 | `CB_OWN_CODE_WHOLE` | flag | WinCompiler: every 32-bit function goes to the generator that takes them all |
 | `CB_OWN_CODE_WHY` | flag | WinCompiler: say of each function its own generators do not take why, and of each they made wrong at first |
-| `CB_OWN_FRONT` | flag | Module builds and codebreaker compile: WinCompiler compiles the C, with its resource compiler, assembler and routines (on by default; 0: Open Watcom's tools; docs/development/own-compiler.md) |
 | `CB_OWN_FRONT_VC` | text | WinCompiler: the version of Visual C++ 32-bit code is made for: 11, 20 (the default), 21 or 40 |
 | `CB_PCODE_BLOCKS` | flag | The p-code emulator runs a block of instructions at a time (on by default; 0 steps one at a time) *(decompiler engine)* |
 | `CB_PCODE_EMU` | flag | Run the 6502 family on CodeBreaker's own p-code emulator (on by default; 0 or no uses the older per-chip emulators) |
@@ -118,11 +113,7 @@ Set them the same way in the runs you compare.
 | `CB_STRUCTS` | flag | The decompiler engine recovers structures from memory accesses (0 turns it off) *(decompiler engine)* |
 | `CB_THREADS` | number | Decompiler engine: how many functions it works on at once (default 1) *(decompiler engine)* |
 | `CB_TIGHT_FRAME` | text | Module build: where a function rebuilt from C leaves room, the assembly after it moves up (on, the default), keeps its place (off), or moves up only in these segments (numbers, comma-separated) |
-| `CB_WASM` | text | Set to exe: run the real wasm.exe instead of the assembler inside CodeBreaker (with CB_OWN_FRONT=0 it is run anyway) |
-| `CB_WCC` | text | Set to exe: run the real wcc.exe / wcc386.exe instead of CodeBreaker's own compiler |
-| `CB_WINCOMPILER` | flag | With CB_OWN_FRONT=0, 16-bit and 32-bit builds: the functions' C is compiled by WinCompiler's own generators, as Microsoft C 8 and Visual C++ 2.0 would (docs/development/own-compiler.md) |
 | `CB_WINCOMPILER_OD` | flag | WinCompiler: 16-bit code without optimization, for a module that Microsoft C made at /Od |
-| `CB_WLINK` | text | Set to x86link: link with Open Watcom's linker in this program instead of CodeBreaker's own; to exe: run the real wlink.exe |
 | `CB_X360_CONVERTED` | path | XAM's own modules, recompiled: the dashboard's SystemUpdate/converted folder (Xbox 360 recompile tests) *(tests)* |
 | `CB_XAM_OVERLAY_ENDIAN` | number | Game runtime: byte order of the XAM overlay texture (0 or 1) *(game runtime)* |
 | `CB_XAM_OVERLAY_LINEAR` | flag | Game runtime: the XAM overlay texture is linear, not tiled *(game runtime)* |
@@ -178,7 +169,7 @@ A tool, a folder or a file CodeBreaker would otherwise look for itself.
 | `CB_MAIN_CHECKOUT` | path | The main checkout when you work in another copy (tests that need the shared test inputs) *(tests)* |
 | `CB_MCP_LAUNCHER` | text | The command that starts the background service for the MCP server (default: this program) |
 | `CB_MSYS2` | path | The MSYS2 folder (default: found on this computer) |
-| `CB_OPENWATCOM` | path | The Open Watcom folder (default: the toolchain's) |
+| `CB_OPENWATCOM` | path | Not read any more: the builds use CodeBreaker's own tools |
 | `CB_PCODECHECK` | path | The p-code check program (default: pcodecheck beside the decompiler engine) |
 | `CB_PYTHON` | path | The Python program the Python lane runs (default: python on PATH) |
 | `CB_RESEARCH` | path | The folder of Microsoft compiler research material (tests that need it) *(tests)* |
@@ -193,8 +184,6 @@ A tool, a folder or a file CodeBreaker would otherwise look for itself.
 | `CB_VB6` | path | The Visual Basic 6 compiler the VB6 lane runs |
 | `CB_VCVARS` | path | The vcvars batch file to build with (default: found in Visual Studio) |
 | `CB_VISUAL_STUDIO` | path | The Visual Studio folder to build with (default: found on this computer) |
-| `CB_WCC_CAPTURE` | path | Folder where a copy of every Watcom compiler input is kept, for whoever studies a compile |
-| `CB_WLINK_CAPTURE` | path | Folder where a copy of every linker (wlink) input is kept, for whoever studies a link |
 | `CB_WORK_FOLDER` | path | The work folder that holds a target's corpus and outputs (overrides the setting) |
 | `CB_ZIG` | path | The Zig program the Zig lane runs |
 | `CELL_SDK` | path | The PlayStation 3 SDK folder (the older name of SCE_PS3_ROOT) |
@@ -274,8 +263,6 @@ Logs, traces, dumps and kept scratch files.
 | `CB_INVERT_DEBUG` | flag | Invert: say what Microsoft C 6 said when a function does not compile |
 | `CB_JAVAJUDGE_TIMES` | flag | Java judge: print how long each step took *(tests)* |
 | `CB_KEEP_SRC` | path | Keep the sources written for conformance runs of the Kotlin and Scala lanes in this folder |
-| `CB_L2CC_KEEP` | flag | Keep the C the L2 C compiler check writes, even when it agrees |
-| `CB_L2CC_MEASURE` | flag | Keep the C written by the L2 C compiler check, to measure it |
 | `CB_L2_OPEN` | path | A file told of each read and write a decompiled function's L2 leaves open (no size, no segment) |
 | `CB_LANE_KIT_TRACE` | flag | Trace the lane kit's argument-count lookups |
 | `CB_LOG` | text | Log level (error, warn, info, debug, trace); the game runtime: the log file |
@@ -385,7 +372,6 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_KERNEL_TEST_WRITES` | text | Game runtime kernel self-test: where it may write *(game runtime)* |
 | `CB_KOTLIN_FREEZE` | flag | Kotlin test: freeze the corpus output *(tests)* |
 | `CB_KOTLIN_OUT` | path | Kotlin tests: write the corpus output to this folder *(tests)* |
-| `CB_L2CC_ROUNDS` | number | L2 C compiler corpus test: how many timing rounds (best of these) *(tests)* |
 | `CB_L2CS_HARNESS_RECORD` | flag | C# L2 harness: record instead of compare *(tests)* |
 | `CB_L2CS_OUT` | path | C# L2 tests: write the output to this folder *(tests)* |
 | `CB_LANE_KIT_BUILD` | list | Lane kit build: the modules to build, separated by ; (opt-in) *(tests)* |
@@ -450,7 +436,6 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_TEST_CRASH_DUMP_FOLDER` | path | Tests: the folder in which the test of crash dumps, run again for it, crashes *(tests)* |
 | `CB_TEST_CRASH_TRACE` | flag | Tests: on a crash, write where it was (the test that uses the stack up ends the run then) *(tests)* |
 | `CB_TEST_ENV_VAR` | text | Environment tests: a variable they set and read back (never set outside a test) *(tests)* |
-| `CB_TEST_OLD_READER` | flag | Tests: also compare our code generators behind Open Watcom's reader of C with Microsoft's compilers *(tests)* |
 | `CB_TEST_OPT_IN_PROBE` | text | Tests of the opt-in rule: a variable they set and unset *(tests)* |
 | `CB_TEST_STRICT` | flag | Tests: a test skipped for want of something it needs fails (cb_tests --strict) *(tests)* |
 | `CB_TEST_XEX` | path | LZX test: a real XEX file to decompress *(tests)* |
@@ -513,13 +498,13 @@ Not CodeBreaker's: it reads them to find things.
 
 | Variable | Type | Meaning |
 | --- | --- | --- |
+| `APPDATA` | path | The user's application data folder (Windows) |
 | `CL` | text | Options cl.exe reads from the environment (passed on to the compiler CodeBreaker runs) |
 | `ComSpec` | path | The command interpreter (cmd.exe) (Windows) |
 | `DISPLAY` | text | The X11 screen the window opens on (Linux) |
-| `FORCE` | text | The Open Watcom compiler's FORCE variable (a file to include first) |
 | `GDK_SCALE` | number | How large the window's things are where the desktop sets no Xft.dpi (Linux) |
 | `HOME` | path | The user's home folder (not Windows) |
-| `INCLUDE` | list | Folders cl.exe and the Open Watcom compilers search for headers (passed on to the compilers CodeBreaker runs; `codebreaker cl` and `codebreaker rc` read it too) |
+| `INCLUDE` | list | Folders cl.exe searches for headers (passed on to the compilers CodeBreaker runs; `codebreaker cl` and `codebreaker rc` read it too) |
 | `JAVA_HOME` | path | The Java development kit folder |
 | `JRT_MAIN` | text | Read by the Java programs CodeBreaker writes as C or C++: the name of the main class to run *(programs CodeBreaker writes)* |
 | `LANG` | text | The user's language, for the C# documentation provider |
@@ -529,7 +514,6 @@ Not CodeBreaker's: it reads them to find things.
 | `ML` | text | Options `codebreaker ml` reads from the environment, as Microsoft's assembler does |
 | `PATH` | list | Where programs are found (CodeBreaker also puts toolchain folders in front for the programs it runs) |
 | `PATHEXT` | list | The file extensions that make a file a program (Windows) |
-| `PROCESSOR_ARCHITEW6432` | text | The computer's own processor, seen from a 32-bit program on 64-bit Windows |
 | `ProgramFiles` | path | The Program Files folder (Windows) |
 | `ProgramFiles(x86)` | path | The 32-bit Program Files folder (Windows) |
 | `ProgramW6432` | path | The 64-bit Program Files folder seen from a 32-bit program (Windows) |
@@ -538,11 +522,9 @@ Not CodeBreaker's: it reads them to find things.
 | `USERPROFILE` | path | The user's profile folder (Windows) |
 | `WATCOM` | path | The Open Watcom folder the Open Watcom tools themselves read (a capture records it; CodeBreaker sets it only where one of them runs) |
 | `WAYLAND_DISPLAY` | text | Set on a Wayland desktop, where the window can have clear corners and a shadow (Linux) |
-| `WCC` | text | Options the Open Watcom 16-bit C compiler reads from the environment |
-| `WCC386` | text | Options the Open Watcom 32-bit C compiler reads from the environment |
-| `WCGMEMORY` | text | The Open Watcom code generator's memory limit variable |
 | `WINDIR` | path | The Windows folder (Windows) |
 | `WindowsSdkDir` | path | The Windows SDK folder (set by a Visual Studio prompt) |
 | `XDG_CACHE_HOME` | path | The user's cache folder (Linux and macOS) |
 | `XDG_CONFIG_HOME` | path | The user's settings folder (Linux; the window reads KDE's colours from it) |
 | `XDG_CURRENT_DESKTOP` | text | Which desktop this is, as GNOME or KDE (Linux; the window) |
+| `XDG_DATA_HOME` | path | The user's data folder (Linux) |

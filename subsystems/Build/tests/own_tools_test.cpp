@@ -367,7 +367,7 @@ CB_TEST("own_tools.directives_find_our_c_library", [] {
     compiled("c", "int nowhere(void);\nint main(void) { return nowhere(); }\n");
     const build::ToolOutcome c = linked({"system nt library other.lib file c.obj name c.exe"});
     CB_CHECK_EQ(c.exit_code, 1);
-    CB_CHECK(c.err.find("cannot open other.lib") != std::string::npos && c.err.find("_nowhere is an undefined reference") != std::string::npos);
+    CB_CHECK(c.err.find("the library other.lib is not there") != std::string::npos && c.err.find("nothing has the name _nowhere") != std::string::npos);
     CB_CHECK(c.err.find("LIBC") == std::string::npos);
 });
 

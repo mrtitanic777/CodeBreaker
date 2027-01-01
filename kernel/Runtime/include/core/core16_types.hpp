@@ -25,9 +25,6 @@
 namespace cb::translate::ir {
 struct Node;   // a node of the typed L2 model (translate/ir.hpp)
 }
-namespace cb::translate::native_l2 {
-struct Written;   // a function's tree as the C back end wrote it (translate/native_l2.hpp)
-}
 
 namespace cb::core16 {
 
@@ -44,7 +41,9 @@ struct SegOff {
 // Segment n stands at selector kFirstSelector + 8*(n-1); an address is (selector << 16) + offset. Imported functions stand at
 // kExternSelector:16*n, an import used as a selector at kImportSelector + n; an LE object n at kLeBase + (n-1)*kLeStride.
 using Va = std::int64_t;
-inline constexpr Va kFirstSelector = 0x1000;
+// (Numbers programs do not use for anything else: a number equal to a selector is written as the segment. They began at 1000h, and THREED.VBX's
+// message 1008h was written as its data segment, COMMCTRL's flag 1000h as its code.)
+inline constexpr Va kFirstSelector = 0x6803;
 inline constexpr Va kExternSelector = 0xE000;
 inline constexpr Va kImportSelector = 0xD000;
 inline constexpr Va kLeBase = 0x1000000;
@@ -117,9 +116,6 @@ struct FunctionNotes {
     // Why the C back end's text was not used although there was a document: its "bad value" / "missing" (a document it could
     // not read), kept with the printed C that stood in. Empty when the back end wrote the text, or declined by its own account.
     std::string l2_fallback;
-    // The tree the C back end wrote the text from (`l2` after the module's passes on the document) and what it wrote otherwise than
-    // the tree spells it: kept only when asked (CB_L2CC_MEASURE=1), for compiling the tree itself (docs/design/compiler-tools.md, "Compiling from L2").
-    std::shared_ptr<const translate::native_l2::Written> written;
 };
 
 // ==== emulate: the Unicorn engine as the emulators, the shadows and the lanes use it ================================

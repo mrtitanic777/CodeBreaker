@@ -1,102 +1,108 @@
 arch	x86:LE:16:Protected Mode:default
-bytes	10000000	describe.bin	0	1c8
-bytes	10080000	describe.bin	1c8	75a
-bytes	10100000	describe.bin	922	18
-bytes	10180000	describe.bin	93a	1f8
-bytes	10200000	describe.bin	b32	192
-bytes	10280000	describe.bin	cc4	10c
-bytes	10300000	describe.bin	dd0	2f0
-bytes	10380000	describe.bin	10c0	248
-bytes	10400000	describe.bin	1308	33a
-bytes	10480000	describe.bin	1642	2f8
-bytes	10500000	describe.bin	193a	372
-bytes	10580000	describe.bin	1cac	284
-reg	DS	1058
-F	10000000	sub_1_0000	0	__cdecl16far	2
-F	100000b2	sub_1_00B2	0	__cdecl16far	2
-F	10000116	sub_1_0116	0	__cdecl16far	2
-F	10080000	LZINIT	2	__stdcall16far	2
-F	100801bc	GETEXPANDEDNAME	8	__stdcall16far	2
-F	10080262	LZOPENFILE	10	__stdcall16far	2
-F	100802ee	LZSEEK	8	__stdcall16far	2
-F	100803d6	LZREAD	8	__stdcall16far	2
-F	100806f0	LZCLOSE	2	__stdcall16far
-F	10100000	WEP	2	__stdcall16far
-F	10180000	LZSTART	0	__cdecl16far	2
-F	101800a6	LZDONE	0	__cdecl16far
-F	1018013a	COPYLZFILE	4	__stdcall16far	4
-F	1018015c	LZCOPY	4	__stdcall16far	4
-F	10200000	sub_5_0000	0	__cdecl16far	2
-F	10200052	sub_5_0052	0	__cdecl16far	2
-F	102000d0	sub_5_00D0	0	__cdecl16far	2
-F	10280000	sub_6_0000	0	__cdecl16far	2
-F	102800a4	sub_6_00A4	0	__cdecl16far	2
-F	10300000	sub_7_0000	0	__cdecl16far	2
-F	103000f4	sub_7_00F4	0	__cdecl16far	2
-F	103001e0	sub_7_01E0	0	__cdecl16far	2
-F	103800aa	sub_8_00AA	0	__cdecl16far	2
-F	103801a2	sub_8_01A2	0	__cdecl16far	2
-F	103801ec	sub_8_01EC	0	__cdecl16far	2
-F	10400000	sub_9_0000	0	__cdecl16far	2
-F	10480000	sub_10_0000	0	__cdecl16far	2
-F	1048004e	sub_10_004E	0	__cdecl16far	4
-F	104800a2	sub_10_00A2	0	__cdecl16far	2
-F	10480124	sub_10_0124	0	__cdecl16far	2
-F	104801b6	sub_10_01B6	0	__cdecl16far	2
-F	104802a8	sub_10_02A8	0	__cdecl16far	2
-F	10500010	sub_11_0010	0	__cdecl16far
-F	10500042	sub_11_0042	0	__cdecl16far
-F	105000ab	sub_11_00AB	0	__fastcall16near	2
-F	105000d8	sub_11_00D8	0	__cdecl16far	2
-F	105001b7	sub_11_01B7	0	__cdecl16far	2
-F	105001c5	sub_11_01C5	0	__cdecl16far	2
-F	105001d4	sub_11_01D4	0	__cdecl16far	2
-F	105001e5	sub_11_01E5	0	__cdecl16far	2
-F	10500253	sub_11_0253	0	__cdecl16near	2
-F	105002a0	sub_11_02A0	0	__cdecl16near	2
-F	105002e2	sub_11_02E2	2	__stdcall16far	2
-F	10500319	sub_11_0319	2	__stdcall16far	2
-F	1050034e	sub_11_034E	0	__cdecl16far	2
-F	1050035e	___EXPORTEDSTUB	0	__cdecl16far	2
-O	10080018	10080000	6	__cdecl16far
-O	10080049	10080000	4	__cdecl16far
-O	10080121	10080000	4	__cdecl16far
-O	10080173	10080000	4	__cdecl16far
-O	100801f2	100801bc	6	__cdecl16far
-O	10080235	100801bc	4	__cdecl16far
-O	1008024a	100801bc	6	__cdecl16far
-O	100802a8	10080262	4	__cdecl16far
-O	1008047d	100803d6	4	__cdecl16far
-O	10080652	100803d6	12	__cdecl16far
-O	100806b0	100803d6	4	__cdecl16far
-O	101801c2	1018015c	4	__cdecl16far
-O	102000ea	102000d0	4	__cdecl16far
-O	1030010c	103000f4	6	__cdecl16far
-O	10300133	103000f4	4	__cdecl16far
-O	10300172	103000f4	12	__cdecl16far
-O	10300181	103000f4	4	__cdecl16far
-O	10300193	103000f4	4	__cdecl16far
-O	103001a8	103000f4	4	__cdecl16far
-O	103001fe	103001e0	10	__cdecl16far
-O	10300218	103001e0	6	__cdecl16far
-O	10300263	103001e0	6	__cdecl16far
-O	10300270	103001e0	4	__cdecl16far
-O	1030028c	103001e0	10	__cdecl16far
-O	103002af	103001e0	10	__cdecl16far
-O	103002cb	103001e0	4	__cdecl16far
-O	104000e2	10400000	6	__cdecl16far
-O	10400155	10400000	6	__cdecl16far
-O	1040019d	10400000	4	__cdecl16far
-O	104001f6	10400000	6	__cdecl16far
-O	10400213	10400000	6	__cdecl16far
-O	1040028a	10400000	4	__cdecl16far
-O	10480063	1048004e	4	__cdecl16far
-O	104800b9	104800a2	4	__cdecl16far
-O	1048013f	10480124	4	__cdecl16far
-O	104801cd	104801b6	4	__cdecl16far
-O	104802be	104802a8	6	__cdecl16far
-O	104802db	104802a8	6	__cdecl16far
-U	104801b6	sub_10_01B6
+bytes	68030000	describe.bin	0	1c8
+bytes	680b0000	describe.bin	1c8	75a
+bytes	68130000	describe.bin	922	18
+bytes	681b0000	describe.bin	93a	1f8
+bytes	68230000	describe.bin	b32	192
+bytes	682b0000	describe.bin	cc4	10c
+bytes	68330000	describe.bin	dd0	2f0
+bytes	683b0000	describe.bin	10c0	248
+bytes	68430000	describe.bin	1308	33a
+bytes	684b0000	describe.bin	1642	2f8
+bytes	68530000	describe.bin	193a	372
+bytes	685b0000	describe.bin	1cac	284
+reg	DS	685b
+F	68030000	sub_1_0000	0	__cdecl16far	2
+F	680300b2	sub_1_00B2	0	__cdecl16far	2
+F	68030116	sub_1_0116	0	__cdecl16far	2
+F	680b0000	LZINIT	2	__stdcall16far	2
+F	680b01bc	GETEXPANDEDNAME	8	__stdcall16far	2
+F	680b0262	LZOPENFILE	10	__stdcall16far	2
+F	680b02ee	LZSEEK	8	__stdcall16far	2
+F	680b03d6	LZREAD	8	__stdcall16far	2
+F	680b06f0	LZCLOSE	2	__stdcall16far
+F	68130000	WEP	2	__stdcall16far
+F	681b0000	LZSTART	0	__cdecl16far	2
+F	681b00a6	LZDONE	0	__cdecl16far
+F	681b013a	COPYLZFILE	4	__stdcall16far	4
+F	681b015c	LZCOPY	4	__stdcall16far	4
+F	68230000	sub_5_0000	0	__cdecl16far	2
+F	68230052	sub_5_0052	0	__cdecl16far	2
+F	682300d0	sub_5_00D0	0	__cdecl16far	2
+F	682b0000	sub_6_0000	0	__cdecl16far	2
+F	682b00a4	sub_6_00A4	0	__cdecl16far	2
+F	68330000	sub_7_0000	0	__cdecl16far	2
+F	683300f4	sub_7_00F4	0	__cdecl16far	2
+F	683301e0	sub_7_01E0	0	__cdecl16far	2
+F	683b00aa	sub_8_00AA	0	__cdecl16far	2
+F	683b01a2	sub_8_01A2	0	__cdecl16far	2
+F	683b01ec	sub_8_01EC	0	__cdecl16far	2
+F	68430000	sub_9_0000	0	__cdecl16far	2
+F	684b0000	sub_10_0000	0	__cdecl16far	2
+F	684b004e	sub_10_004E	0	__cdecl16far	4
+F	684b00a2	sub_10_00A2	0	__cdecl16far	2
+F	684b0124	sub_10_0124	0	__cdecl16far	2
+F	684b01b6	sub_10_01B6	0	__cdecl16far	2
+F	684b02a8	sub_10_02A8	0	__cdecl16far	2
+F	68530010	sub_11_0010	0	__cdecl16far	2
+F	68530042	sub_11_0042	0	__cdecl16far	2
+F	685300ab	sub_11_00AB	0	__fastcall16near	2
+F	685300d8	sub_11_00D8	0	__cdecl16far	2
+F	685301b7	sub_11_01B7	0	__cdecl16far	2
+F	685301c5	sub_11_01C5	0	__cdecl16far	2
+F	685301d4	sub_11_01D4	0	__cdecl16far	2
+F	685301e5	sub_11_01E5	0	__cdecl16far	2
+F	68530253	sub_11_0253	0	__cdecl16near	2
+F	685302a0	sub_11_02A0	0	__cdecl16near	2
+F	685302e2	sub_11_02E2	2	__stdcall16far	2
+F	68530319	sub_11_0319	2	__stdcall16far	2
+F	6853034e	sub_11_034E	0	__cdecl16far	2
+F	6853035e	___EXPORTEDSTUB	0	__cdecl16far	2
+O	680b0018	680b0000	6	__cdecl16far
+O	680b0049	680b0000	4	__cdecl16far
+O	680b0121	680b0000	4	__cdecl16far
+O	680b0173	680b0000	4	__cdecl16far
+O	680b01f2	680b01bc	6	__cdecl16far
+O	680b0235	680b01bc	4	__cdecl16far
+O	680b024a	680b01bc	6	__cdecl16far
+O	680b02a8	680b0262	4	__cdecl16far
+O	680b047d	680b03d6	4	__cdecl16far
+O	680b0652	680b03d6	12	__cdecl16far
+O	680b06b0	680b03d6	4	__cdecl16far
+O	681b01c2	681b015c	4	__cdecl16far
+O	682300ea	682300d0	4	__cdecl16far
+O	6833010c	683300f4	6	__cdecl16far
+O	68330133	683300f4	4	__cdecl16far
+O	68330172	683300f4	12	__cdecl16far
+O	68330181	683300f4	4	__cdecl16far
+O	68330193	683300f4	4	__cdecl16far
+O	683301a8	683300f4	4	__cdecl16far
+O	683301fe	683301e0	10	__cdecl16far
+O	68330218	683301e0	6	__cdecl16far
+O	68330263	683301e0	6	__cdecl16far
+O	68330270	683301e0	4	__cdecl16far
+O	6833028c	683301e0	10	__cdecl16far
+O	683302af	683301e0	10	__cdecl16far
+O	683302cb	683301e0	4	__cdecl16far
+O	684300e2	68430000	6	__cdecl16far
+O	68430155	68430000	6	__cdecl16far
+O	6843019d	68430000	4	__cdecl16far
+O	684301f6	68430000	6	__cdecl16far
+O	68430213	68430000	6	__cdecl16far
+O	6843028a	68430000	4	__cdecl16far
+O	684b0063	684b004e	4	__cdecl16far
+O	684b00b9	684b00a2	4	__cdecl16far
+O	684b013f	684b0124	4	__cdecl16far
+O	684b01cd	684b01b6	4	__cdecl16far
+O	684b02be	684b02a8	6	__cdecl16far
+O	684b02db	684b02a8	6	__cdecl16far
+O	68530136	685300d8	0	__cdecl16far
+O	6853014c	685300d8	0	__cdecl16far
+O	6853025c	68530253	0	__cdecl16far
+O	685302ae	685302a0	0	__cdecl16far
+U	684b01b6	sub_10_01B6
+U	68530010	sub_11_0010
+U	68530042	sub_11_0042
 X	e0000000	KERNEL_15	6	__stdcall16far
 X	e0000010	KERNEL_17	2	__stdcall16far
 X	e0000020	KERNEL_81	2	__stdcall16far

@@ -218,7 +218,7 @@ public:
             // (the loader makes the heap in the segment as well)
             constexpr std::uint32_t kMost = 0xFFFD;
             const std::uint32_t all = loaded(*automatic_).size - loaded(*automatic_).stack + p_.stack_size() + plan_.heap_size.value_or(0);
-            if (all > kMost) throw Fault(fault::kTooMuchData, std::format("default data segment exceeds maximum size by {} bytes", all - kMost));
+            if (all > kMost) throw Fault(fault::kTooMuchData, std::format("the data that DS points to is {} bytes larger than it may be", all - kMost));
         }
         fill_segments();
         relocations_.resize(p_.loaded().size());
@@ -291,7 +291,7 @@ private:
                 if (e.ordinal.has_value() != with_ordinal) continue;
                 const Symbol* const s = p_.symbol(e.internal);
                 EntryTable::Entry entry{.is_asked_for = true};
-                if (s == nullptr || !s->place) throw Fault(fault::kNoExport, std::format("exported symbol {} not found", e.internal));
+                if (s == nullptr || !s->place) throw Fault(fault::kNoExport, std::format("the export {} is nowhere", e.internal));
                 if (const auto at = p_.location(*s)) {
                     entry.at = *at;
                 } else {
@@ -390,7 +390,7 @@ private:
 
     void internal(std::size_t module, const Location& at, const Fixup& f, const Location& target) {
         if (f.is_relative) {
-            if (target.loaded != at.loaded) throw Fault(fault::kNotNear, std::format("file {}: the target of {:04x}:{:04x} is not in the same segment", p_.modules()[module].called(), p_.number(at.loaded), at.offset));
+            if (target.loaded != at.loaded) throw Fault(fault::kNotNear, std::format("module {}: at {:04x}:{:04x} it reaches near into another segment", p_.modules()[module].called(), p_.number(at.loaded), at.offset));
             return add(at, f.place, target.offset - at.offset - size_of(f.place));
         }
         switch (f.place) {
@@ -480,7 +480,7 @@ private:
         const std::uint32_t entries_at = here();
         std::size_t moveable = 0;
         append(out, entries_.write([&](std::size_t i) { return is_moveable(i); }, [&](std::size_t i) { return static_cast<std::uint32_t>(p_.number(i)); }, moveable));
-        if (!plan_.is_like_link) put(out, 0, 1);            // (one zero ends the table; x86link writes two)
+        if (!plan_.is_like_link) put(out, 0, 1);            // (one zero ends the table; wlink writes two)
         const std::uint32_t entries_size = here() - entries_at;
 
         const std::size_t others_at = out.size();

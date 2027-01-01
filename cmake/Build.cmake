@@ -519,11 +519,11 @@ endfunction()
 set_property(GLOBAL PROPERTY CB_TEST_SOURCES "")
 set_property(GLOBAL PROPERTY CB_AREAS "")
 # The engines that live inside an area but are built by their own rules (their own CMakeLists.txt, flags and programs:
-# the decompiler, the DOS runner, the Python parser, the XEX tools, the Open Watcom compiler and linker...). An
+# the decompiler, the DOS runner, the Python parser, the XEX tools...). An
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec l2/support translate/frontends/python/pyfront formats/xex
-  third_party build/x86link build/x86cc build/codegen16 build/codegen32 build/replay build/compare)
+  third_party build/codegen16 build/codegen32 build/compare)
 # The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
 # through (native_l2), the C and C++17 back ends on the tree, the Java object model they share and the literal and tree helpers every L2 back end uses (l2_kit). It lives in translate/ but is
 # its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
@@ -591,6 +591,7 @@ if(WIN32)
     cb_delay_import(cb_late_kernel32 kernel32 GetDynamicTimeZoneInformation QueryFullProcessImageNameW)
     cb_delay_import(cb_late_psapi psapi EnumProcessModulesEx)
     target_link_libraries(cb_core PUBLIC cb_late_kernel32 cb_late_psapi psapi)
+    set(CB_PROCESS_LIBS cb_late_psapi psapi)   # (the late one first: the linker takes a function from the first library that has it)
   endif()
   target_link_libraries(cb_core PUBLIC cb_late_bcrypt ws2_32 winhttp)   # (winhttp: core/http, the downloads of a game version)
 else()
@@ -618,7 +619,7 @@ if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
 endif()
 set_target_properties(cb_sqlite3 PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# The toolchain drivers (docs/sdk/README.md, rule 3, layer 1): where each compiler and assembler is and how it runs (OpenWatcom,
+# The toolchain drivers (docs/sdk/README.md, rule 3, layer 1): where each compiler and assembler is and how it runs (CodeBreaker's own,
 # Microsoft C 6), and the DOS hosting that runs the period tools (the native DOS runner).
 cb_area(toolchain)
 cb_area(database)
@@ -723,43 +724,19 @@ add_executable(format_check EXCLUDE_FROM_ALL ${CB_REPO}/drivers/Formats.Platform
 cb_apply_flags(format_check)
 target_link_libraries(format_check PRIVATE cb_platforms cb_formats cb_core)
 
-# The kernel's build tools (kernel/Core.BuildTools): OpenWatcom's linker, wlink (build/x86link), and its C compilers, wcc and wcc386
-# (build/x86cc, their globals renamed per target), from their own source, and the host that runs them (build/tools). Off Windows
-# they call Windows' C library functions that build/host/Posix gives (it is in cb_build_tools, which links them; they link it back).
-add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86link "${CMAKE_BINARY_DIR}/wlink")
-add_subdirectory(${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc "${CMAKE_BINARY_DIR}/x86cc")
-# WinCompiler's 16-bit code generator (build/codegen16; docs/development/own-compiler.md). cb_build_tools links it for WinCompiler's front end; wcc gives it its
-# functions too.
+# The kernel's build tools (kernel/Core.BuildTools).
+# WinCompiler's 16-bit code generator (build/codegen16; docs/development/own-compiler.md). cb_build_tools links it for WinCompiler's front end.
 file(GLOB CB_CODEGEN16_SOURCES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*.cpp")
 add_library(cb_codegen16 STATIC ${CB_CODEGEN16_SOURCES})
 cb_apply_flags(cb_codegen16)
-target_link_libraries(cb_wcc_i86 INTERFACE "$<LINK_ONLY:cb_codegen16>")   # (none of its flags: they are not the old C sources')
-# ... and the 32-bit one (build/codegen32), which wcc386 uses as well. It takes the tree and some passes of the other.
+# ... and the 32-bit one (build/codegen32). It takes the tree and some passes of the other.
 file(GLOB CB_CODEGEN32_SOURCES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*.cpp")
 add_library(cb_codegen32 STATIC ${CB_CODEGEN32_SOURCES})
 cb_apply_flags(cb_codegen32)
 target_link_libraries(cb_codegen32 PUBLIC cb_codegen16)
-target_link_libraries(cb_wcc_386 INTERFACE "$<LINK_ONLY:cb_codegen32>")
 cb_area(build_tools)
-target_link_libraries(cb_build_tools PRIVATE cb_codegen32 cb_codegen16)   # (WinCompiler's; the next line's are OpenWatcom's)
-target_link_libraries(cb_build_tools PUBLIC cb_wlink cb_wcc_i86 cb_wcc_386)
-if(NOT WIN32)
-  foreach(tool cb_wlink_support cb_wlink cb_wcc_i86 cb_wcc_386)
-    target_link_libraries(${tool} PRIVATE cb_build_tools)
-  endforeach()
-endif()
-# (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
-file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen16/*" "${CB_REPO}/kernel/Core.BuildTools/src/build/codegen32/*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*")
-set(CB_X86CC_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/x86cc")
-add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
-  COMMAND "${CMAKE_COMMAND}" "-DROOT=${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
-          -P "${CB_REPO}/kernel/Core.BuildTools/src/build/x86cc/identity.cmake"
-  COMMAND "${CMAKE_COMMAND}" -E touch "${CB_X86CC_IDENTITY_DIR}/identity.stamp"
-  DEPENDS ${CB_X86CC_FILES} VERBATIM)
-add_custom_target(cb_x86cc_identity DEPENDS "${CB_X86CC_IDENTITY_DIR}/identity.stamp")
-add_dependencies(cb_build_tools cb_x86cc_identity)
-target_include_directories(cb_build_tools PRIVATE "${CB_X86CC_IDENTITY_DIR}")
-# (and what CodeBreaker's own compiler, linker and assembler are made of: build/tools/identity.cmake)
+target_link_libraries(cb_build_tools PRIVATE cb_codegen32 cb_codegen16)
+# (what CodeBreaker's own compiler, linker and assembler are made of, for the keys of what is kept: build/tools/identity.cmake)
 set(CB_OWN_TOOLS_SOURCES "${CB_REPO}/kernel/Core.BuildTools/src/build")
 file(GLOB_RECURSE CB_OWN_TOOLS_FILES CONFIGURE_DEPENDS "${CB_OWN_TOOLS_SOURCES}/front/*" "${CB_OWN_TOOLS_SOURCES}/codegen16/*" "${CB_OWN_TOOLS_SOURCES}/codegen32/*" "${CB_OWN_TOOLS_SOURCES}/link/*"
   "${CB_OWN_TOOLS_SOURCES}/masm/*" "${CB_OWN_TOOLS_SOURCES}/rc/resource_file.*" "${CB_REPO}/kernel/Core.BuildTools/include/build/codegen16/*" "${CB_REPO}/kernel/Core.Assembler/src/*"
@@ -774,18 +751,6 @@ add_dependencies(cb_build_tools cb_own_tools_identity)
 target_include_directories(cb_build_tools PRIVATE "${CB_OWN_TOOLS_IDENTITY_DIR}")
 # and the assembler (kernel/Core.Assembler)
 cb_area(assembler)
-# The proof of both tools against the captured runs (build/replay): a library of its own that only cb_tests and the replay programs
-# link (x86cc_replay / x86link_replay <corpus> <scratch> <watcom rel folder>), so codebreaker.exe does not carry it.
-add_library(cb_build_replay STATIC ${CB_REPO}/subsystems/Build/src/build/replay/replay_case.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86cc_replay.cpp ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay.cpp)
-cb_apply_flags(cb_build_replay)
-cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/replay/x86cc_replay_test.cpp")
-cb_add_test_source("${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay_test.cpp")
-add_executable(x86cc_replay EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/replay/x86cc_replay_main.cpp)
-cb_apply_flags(x86cc_replay)
-target_link_libraries(x86cc_replay PRIVATE cb_build_replay)
-add_executable(x86link_replay EXCLUDE_FROM_ALL ${CB_REPO}/subsystems/Build/src/build/replay/x86link_replay_main.cpp)
-cb_apply_flags(x86link_replay)
-target_link_libraries(x86link_replay PRIVATE cb_build_replay)
 # What CodeBreaker's C compiler makes of small C functions beside what Microsoft's made of them (build/compare): a library of its own, for
 # cb_tests and for cb_compiler_compare <folder>, which a change to the compiler is measured with.
 add_library(cb_build_compare STATIC ${CB_REPO}/subsystems/Build/src/build/compare/compiler_compare.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run.cpp ${CB_REPO}/subsystems/Build/src/build/compare/compiler_run_32.cpp ${CB_REPO}/subsystems/Build/src/build/compare/recorded_results.cpp ${CB_REPO}/subsystems/Build/src/build/compare/random_kinds.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16.cpp ${CB_REPO}/subsystems/Build/src/build/compare/program_run16_windows.cpp ${CB_REPO}/subsystems/Build/src/long_routines16.cpp ${CB_REPO}/subsystems/Build/src/library_routines32.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_exceptions.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_math.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_names.cpp ${CB_REPO}/subsystems/Build/src/library_routines32_types.cpp)
@@ -929,7 +894,6 @@ target_link_libraries(cb_assembler PUBLIC cb_core)
 target_link_libraries(cb_knowledge_base PUBLIC cb_core cb_database)
 target_link_libraries(cb_database PUBLIC cb_core cb_sqlite3)
 target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_translate)
-target_link_libraries(cb_build_replay PUBLIC cb_build cb_core)
 target_link_libraries(cb_compare PUBLIC cb_analyze cb_base cb_core cb_decompile cb_formats cb_jobs cb_knowledge cb_platforms cb_store)
 target_link_libraries(cb_conform PUBLIC cb_base cb_build cb_core cb_dotnet_client cb_java cb_l2 cb_translate)
 target_link_libraries(cb_coverage PUBLIC cb_base cb_core cb_engine cb_formats cb_platforms cb_store cb_verify)
@@ -965,8 +929,8 @@ target_link_libraries(cb_xna PUBLIC cb_base cb_core cb_decompile cb_dotnet_clien
 target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})
 
 target_link_libraries(cb_tests PRIVATE cb_formats cb_core)
-if(TARGET cb_build_replay)
-  target_link_libraries(cb_tests PRIVATE cb_build_compare cb_build_replay)   # (the replay tests: the proof of x86cc and x86link, not in codebreaker)
+if(TARGET cb_build_compare)
+  target_link_libraries(cb_tests PRIVATE cb_build_compare)
 endif()
 endif()
 # A running program cannot be overwritten but can be renamed: before codebreaker.exe and cb_tests.exe are linked, a running

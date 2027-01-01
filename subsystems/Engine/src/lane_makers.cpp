@@ -86,7 +86,7 @@ static void win32(LaneKit& kit, verify::lanes::Win32Lane::Services& services) {
             if (call.bytes >= 0 && call.bytes % 4 == 0) out[static_cast<std::uint64_t>(site)] = call.caller_removes ? 0 : call.bytes / 4;
         return out;
     };
-    services.build_dll = [&builder, &env, tools = services.tools, ow = kit.impl_->openwatcom()](
+    services.build_dll = [&builder, &env, tools = services.tools](
                              const stdfs::path& module, const decompile::c_text::Compilable32& made, const std::vector<std::string>& order, const stdfs::path& work) {
         build::functions::Texts texts;
         for (const auto& [name, text] : made.texts) texts[name] = text;
@@ -101,7 +101,7 @@ static void win32(LaneKit& kit, verify::lanes::Win32Lane::Services& services) {
         for (const auto& [va, name] : decompile::describe::function_names(carve.image(), starts, imported)) input.originals[name] = static_cast<std::uint64_t>(va);
         // the link lines an object file of THIS module needs for the imports its code calls: what it imports by name and by number is its own
         build::functions::Tools32 module_tools = tools;
-        module_tools.import_lines = env.import_lines(module, made.imports, ow);
+        module_tools.import_lines = env.import_lines(module, made.imports);
         return builder.build32(module_tools, input);
     };
 }
@@ -109,17 +109,14 @@ static void win32(LaneKit& kit, verify::lanes::Win32Lane::Services& services) {
 static void win16(LaneKit& kit, verify::lanes::Win16LaneSpec& spec) {
     decompile::decompiler::Decompiler& decompiler = kit.decompiler();
     build::functions::FunctionBuilder& builder = kit.builder();
-    const toolchain::watcom::OpenWatcom ow = kit.impl_->openwatcom();
     // the module decompiled and made compilable
     spec.compilable = [&decompiler](const stdfs::path& module, const stdfs::path& work) {
         return std::make_shared<decompile::c_text::Module16>(decompile::c_text::compilable16(decompiler, module, work, decompile::c_text::Policy::from_environment()));
     };
-    // OpenWatcom's 16-bit tools
+    // The 16-bit tools
     build::functions::Tools16 tools;
-    tools.wcc = {ow.tool("wcc"), ow.environment(toolchain::watcom::Target::Win16)};
-    tools.wlink = ow.tool("wlink");
-    tools.wasm = ow.tool("wasm");
-    tools.lib_dir = ow.lib_dir(toolchain::watcom::Target::Win16);
+    tools.compiler = {toolchain::wincompiler::compiler(toolchain::wincompiler::Target::Win16), {}};
+    tools.linker = toolchain::wincompiler::linker();
     tools.interrupt_routines = [](const std::set<int>& vectors) {
         return decompile::c_text::interrupt_routines({vectors.begin(), vectors.end()});
     };
@@ -184,7 +181,7 @@ static void driver(const build::driver::Tools& tools, verify::lanes::DriverLaneS
         if (!r.log.empty()) w.notes.push_back(r.log);
         return w;
     };
-    // A source folder of the driver kit's macros built by OpenWatcom's wasm and wlink, checked against the original.
+    // A source folder of the driver kit's macros built by our assembler and linker, checked against the original.
     spec.build_source = [tools](const stdfs::path& source, const stdfs::path& original, const stdfs::path& out) {
         fs::make_dirs(out);
         const build::driver::BuildResult r = build::driver::build(tools, {.source = source, .work = out, .original = original});
@@ -196,8 +193,8 @@ static void driver(const build::driver::Tools& tools, verify::lanes::DriverLaneS
     };
 }
 
-static verify::lanes::Writer dos(LaneKit& kit, const toolchain::watcom::OpenWatcom& ow) {
-    source::dos_writer::Options options = source::dos_writer::options_for(ow, kit.config().state() / "assembly_probes.json");
+static verify::lanes::Writer dos(LaneKit& kit) {
+    source::dos_writer::Options options = source::dos_writer::options_for(kit.config().state() / "assembly_probes.json");
     options.build_windows = [&kit](const stdfs::path& program, const stdfs::path& outdir) {   // a DOS+Windows file: its Windows module built whole
         source::dos_writer::WindowsBuild w;
         try {

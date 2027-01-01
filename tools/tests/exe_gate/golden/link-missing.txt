@@ -2,4 +2,4 @@ exit: 1
 --- stdout
 --- files
 --- stderr (not compared)
-Error! E2008: cannot open <work>/no_such_file.obj : No such file or directory
+Error: the object <work>/no_such_file.obj is not there

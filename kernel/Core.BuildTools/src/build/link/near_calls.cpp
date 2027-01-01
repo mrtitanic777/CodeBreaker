@@ -17,7 +17,7 @@ bool NearCalls::make_near(Bytes& bytes, std::size_t segment, std::uint32_t at, s
     const std::size_t begin = at - 1;
     const std::uint8_t what = bytes[begin];
     if (what != kCallFar && what != kJumpFar) return false;
-    // (measured: x86link leaves the few last places as they are; LINK makes all near)
+    // (measured: wlink leaves the few last places as they are; LINK makes all near)
     constexpr std::int64_t kReach = 0x7FF0;
     if (!is_like_link_ && std::abs(static_cast<std::int64_t>(target) - at) > kReach) return false;
 
@@ -45,7 +45,7 @@ bool NearCalls::make_near(Bytes& bytes, std::size_t segment, std::uint32_t at, s
         return true;
     }
     write({kPushCs, kDs, kCallNear}, 2);
-    // (the nop behind the call before becomes part of this one, as x86link has it; another byte 90h may be the end of an instruction)
+    // (the nop behind the call before becomes part of this one, as wlink has it; another byte 90h may be the end of an instruction)
     if (last_nop_ && last_nop_->segment == segment && last_nop_->at + 2 == at) bytes[last_nop_->at] = kSs;
     return true;
 }

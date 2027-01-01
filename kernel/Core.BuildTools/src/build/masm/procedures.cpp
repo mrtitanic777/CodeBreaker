@@ -85,7 +85,7 @@ void Assembler::prototype_statement(const std::string& name, Cursor& c) {
     if (s.pass == pass_ && s.kind != Symbol::Kind::None) return;
     if (s.kind == Symbol::Kind::Label && s.pass == pass_ - 1) return;       // (it comes later in this file)
     s.kind = Symbol::Kind::External;
-    s.name = name;
+    spell(s, name, Symbol::Spelling::Declared);
     s.pass = pass_;
     s.is_soft = true;
     s.segment = nullptr;
@@ -94,18 +94,17 @@ void Assembler::prototype_statement(const std::string& name, Cursor& c) {
 }
 
 void Assembler::procedure_statement(const std::string& name, Cursor& c) {
-    if (procedure_) throw Fault{2144, ""};       // (one within another: what follows would be taken for the outer one's)
     Procedure p;
     p.name = name;
     p.key = key(name);
     p.distance = usual_distance();
     p.convention = language_;
-    bool is_public = !are_procedures_private_ && (!settings_.is_for_builds || language_ != Convention::None), is_said_private = false, is_export = false;
+    bool is_public = !are_procedures_private_ && (!settings_.is_for_builds || language_ != Convention::None), is_said_public = false, is_said_private = false, is_export = false;
     for (;;) {
         if (takes_distance(c, p.distance) || takes_language(c, p.convention)) continue;
-        if (c.take_name("public")) is_public = true;
+        if (c.take_name("public")) is_public = is_said_public = true;
         else if (c.take_name("private")) is_said_private = true;
-        else if (c.take_name("export")) is_public = is_export = true;
+        else if (c.take_name("export")) is_public = is_said_public = is_export = true;
         else if (c.take_mark("<")) {        // arguments of the prologue
             while (!c.is_end() && !c.take_mark(">"))
                 if (const std::string how = c.take().small; how == "loadds") p.loads_ds = p.wants_frame = true;
@@ -134,10 +133,12 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     end_run();
     define_label(name, type, 1, false);
     Symbol& s = symbol(name);
+    spell(s, name, Symbol::Spelling::Procedure);
     s.is_procedure = true;
     s.first_instruction = 0;
     if (settings_.is_coff && settings_.has_lines) code_ranges_.push_back({&s, nullptr, file_source().file, file_source().line});
     if (p.convention != Convention::None) s.convention = p.convention;
+    if (is_510_ && !is_said_public && p.convention == Convention::None) is_public = false;
     if (is_public && !is_said_private) {
         s.is_public = true;
         if (!is_among(publics_, &s)) publics_.push_back(&s);
@@ -155,12 +156,18 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     p.is_begun = p.parameters.empty() && p.saved.empty() && !p.loads_ds && !p.wants_frame;
     p.line = file_source().line;
     p.file = file_source().file;
+    const bool is_refused = procedure_ && !(procedure_->is_plain() && p.is_plain());
+    if (procedure_) {
+        procedure_->has_inner = true;
+        outer_procedures_.push_back(std::move(*procedure_));
+    }
     procedure_ = std::move(p);
 
     // The parameters' places: above the saved BP and the way back.
     const std::uint32_t back = (is_far(procedure_->distance) ? 2 : 1) * (own_masm::is_wide(procedure_->distance) || is_wide() ? 4u : 2u);
     std::uint32_t at = word + back;
     const auto place = [&](const Prototype::Parameter& one) {
+        refuse_known(one.name);
         Symbol& local = symbol(one.name, true);
         local.kind = Symbol::Kind::Local;
         local.pass = pass_;
@@ -173,10 +180,12 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     const std::vector<Prototype::Parameter>& all = procedure_->parameters;
     if (is_pushed_forwards(procedure_->convention)) std::for_each(all.rbegin(), all.rend(), place);
     else std::for_each(all.begin(), all.end(), place);
+    if (is_refused) throw Fault{2144, ""};      // (it is open all the same: its ENDP comes)
 }
 
 void Assembler::local_statement(Cursor& c) {
     Procedure& p = *procedure_;
+    if (p.has_inner || !outer_procedures_.empty()) throw Fault{2012, ""};
     p.is_begun = false;
     const std::uint32_t word = is_wide() ? 4 : 2;
     do {
@@ -191,6 +200,7 @@ void Assembler::local_statement(Cursor& c) {
             type = take_type(c);
             if (type == nullptr) throw Fault{2008, c.peek().text};
         }
+        refuse_known(name);
         Symbol& s = symbol(name, true);
         s.kind = Symbol::Kind::Local;
         s.pass = pass_;
@@ -280,9 +290,17 @@ bool Assembler::return_statement(const std::string& small, Cursor& c) {
 }
 
 void Assembler::end_procedure(const std::string& name) {
-    if (!procedure_ || !same_name(procedure_->name, name)) throw Fault{1010, name};
+    if (!procedure_ || !is_same(procedure_->name, name)) throw Fault{1010, name};
     if (segment_ != nullptr) symbol(name).size = segment_->at - static_cast<std::uint32_t>(symbol(name).value);
     procedure_.reset();
+    if (outer_procedures_.empty()) return;
+    procedure_ = std::move(outer_procedures_.back());       // (what follows is the outer one's again)
+    outer_procedures_.pop_back();
+}
+
+void Assembler::leave_procedures() {
+    procedure_.reset();
+    outer_procedures_.clear();
 }
 
 // ---- INVOKE

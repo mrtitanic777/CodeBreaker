@@ -2,10 +2,10 @@
  *
  * STATUS, generated 2026-12-25 by CodeBreaker (verifier settings caef7376767d).
  * 41 functions:
- *   VERIFIED                        18   43.9%
+ *   VERIFIED                        19   46.3%
  *   VERIFIED (weak)                  1    2.4%
  *   IDENTIFIED (runtime library)    19   46.3%
- *   UNVERIFIED                       3    7.3%
+ *   UNVERIFIED                       2    4.9%
  *   NOT JUDGED                       0    0.0%
  *   DOES NOT COMPILE                 0    0.0%
  *   NO SOURCE                        0    0.0%
@@ -28,7 +28,7 @@
 
 #include "lz32.h"
 
-/* [UNVERIFIED] sub_001000  @ bfea1000 -- ends differently (one side faults or runs away); calls DisableThreadLibraryCalls */
+/* [VERIFIED] sub_001000  @ bfea1000 -- 100% of it exercised; calls DisableThreadLibraryCalls */
 int4 sub_001000(int4 hLibModule,int4 a2,int4 a3)
 
 {

@@ -7,7 +7,6 @@
 #include "source/ne_writer.hpp"
 #include "source/pe_writer.hpp"
 #include "source/xex_edit.hpp"
-#include "toolchain/watcom.hpp"
 
 namespace cb::parts {
 
@@ -23,10 +22,10 @@ constexpr CommandDoc kDocs[] = {
 void introduce(Commands& commands, const Surroundings& around) {
     const auto say = [](std::string_view line) { out("{}\n", line); };
     // a VxD, a 32-bit or a 16-bit Windows module as NASM source that reassembles to it; a module's DOS stub is written by the DOS writer
-    // (OpenWatcom's wasm/wlink, the probes kept in <state>/assembly_probes.json)
+    // (our own assembler and linker, the probes kept in <state>/assembly_probes.json)
     const auto stub_finder = [&config = around.config] {
         return source::dos_writer::stub_finder(
-            source::dos_writer::options_for(toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")), config.state() / "assembly_probes.json"));
+            source::dos_writer::options_for(config.state() / "assembly_probes.json"));
     };
     commands.set("le-source", [&config = around.config, say](std::span<const std::string> args) -> int {
         source::le_writer::Environment environment;

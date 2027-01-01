@@ -322,11 +322,11 @@ Value Assembler::field_of(Value left, Cursor& c) {
         return sum(std::move(left), primary(c));
     }
     if (w.kind != Word::Kind::Name) throw Fault{2008, w.text};
-    const std::string name = w.small.starts_with('.') ? w.small.substr(1) : w.small;
+    const std::string name = w.text.substr(w.text.starts_with('.') ? 1 : 0);
 
     const std::function<const Field*(const Type&, std::uint32_t&)> find_field = [&](const Type& in, std::uint32_t& at) -> const Field* {
         for (const Field& f : in.fields) {
-            if (!f.name.empty() && same_name(f.name, name)) {
+            if (!f.name.empty() && is_same(f.name, name)) {
                 at += f.offset;
                 return &f;
             }
@@ -548,7 +548,7 @@ Value Assembler::named(const Word& w, Cursor& c) {
     if (has_old_structures_)                // a field's name alone is how far it stands from the start
         for (const auto& type : types_)
             for (const Field& f : type->fields) {
-                if (!type->is_structure() || !same_name(f.name, w.text)) continue;
+                if (!type->is_structure() || !is_same(f.name, w.text)) continue;
                 Value v;
                 v.number = f.offset;
                 v.type = f.type;
@@ -588,7 +588,7 @@ Value Assembler::operator_value(const std::string& name, Cursor& c) {
         const Word w = c.take();
         for (const auto& type : types_) {
             if (type->kind != Type::Kind::Record) continue;
-            if (same_name(type->name, w.text)) {
+            if (is_same(type->name, w.text)) {
                 unsigned bits = 0;
                 std::int64_t all = 0;
                 for (const Field& f : type->fields) {
@@ -598,7 +598,7 @@ Value Assembler::operator_value(const std::string& name, Cursor& c) {
                 return number_value(name == "width" ? bits : all);
             }
             for (const Field& f : type->fields)
-                if (same_name(f.name, w.text)) return number_value(name == "width" ? f.width : ((std::int64_t{1} << f.width) - 1) << f.shift);
+                if (is_same(f.name, w.text)) return number_value(name == "width" ? f.width : ((std::int64_t{1} << f.width) - 1) << f.shift);
         }
         if (pass_ > 1) throw Fault{2006, w.text};
         Value v;

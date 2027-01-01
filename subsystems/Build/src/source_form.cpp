@@ -11,6 +11,8 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "decompile/calls16.hpp"
+#include "toolchain/old_names.hpp"
+#include "toolchain/wincompiler.hpp"
 
 namespace cb::build::source_form {
 
@@ -56,16 +58,14 @@ std::optional<std::string> sf_linked_object(std::string_view line) {
     return std::string(stem);
 }
 
-// The command line of a tool the build ran (without the program's folder: wmake finds it on PATH).
+// The command line of a tool the build ran (without the program's folder: it is found on PATH).
 std::string sf_command_of(const functions::MadeObject& made, std::string_view object, std::string_view source) {
     if (made.tool == "x86asm") return std::format("codebreaker assemble -f obj -o {} {}", object, source);   // (CodeBreaker's own assembler)
     if (made.tool == "own-asm16") return std::format("codebreaker assemble --target i86 -o {} {}", object, source);
-    // (C by CodeBreaker's compiler, x86cc, the one the build compiled with: it has gone on from OpenWatcom's wcc -- a real-mode module's
-    // far frames, for one -- so OpenWatcom's own wcc.exe would not make the build's objects)
-    std::string out = made.tool == "wcc"      ? std::string("codebreaker compile --target i86")
-                      : made.tool == "wcc386" ? std::string("codebreaker compile --target i386")
-                                              : made.tool;
-    if (made.by_own_front) out += " --own-front";
+    const std::string_view tool = toolchain::old_names::tool_today(made.tool);
+    std::string out = tool == toolchain::wincompiler::kCompiler16   ? std::string("codebreaker compile --target i86")
+                      : tool == toolchain::wincompiler::kCompiler32 ? std::string("codebreaker compile --target i386")
+                                                                    : made.tool;
     for (const std::string& f : made.flags) out += " " + f;
     out += std::format(" -fo={} {}", object, source);
     return out;
@@ -73,26 +73,6 @@ std::string sf_command_of(const functions::MadeObject& made, std::string_view ob
 
 // What the makefile says of itself.
 constexpr std::string_view sf_kMakefileHead =
-    "# {0} -- the module's source form, as `codebreaker build` wrote it from the module it rebuilt: every object of the image\n"
-    "# from the sources beside this file, with OpenWatcom's tools, CodeBreaker's linker (the one that linked the build) and the\n"
-    "# options the build used.\n"
-    "#\n"
-    "#     set WATCOM=<OpenWatcom>  (its binnt64 or binnt on PATH; INCLUDE as OpenWatcom's setvars sets it, for the resources)\n"
-    "#                              (codebreaker.exe on PATH: `codebreaker link` is the linker)\n"
-    "#     wmake                    links m.dll, the image the build made of {0}\n"
-    "#\n"
-    "# The C pieces are the functions written in C; the asm pieces are those written in assembly, each with its reason as its first\n"
-    "# lines; data.c is the module's data. stub.exe is the original's DOS part, carried as it is.\n"
-    "\n"
-    "# (`codebreaker compile` with OpenWatcom's compiler, which the build used)\n"
-    "%CB_OWN_FRONT = 0\n"
-    "\n"
-    ".ERASE\n"
-    ".EXTENSIONS:\n"
-    "\n";
-
-// The same for a module our own compiler built.
-constexpr std::string_view sf_kOwnMakefileHead =
     "# {0} -- the module's source form, as `codebreaker build` wrote it from the module it rebuilt: every object of the image\n"
     "# from the sources beside this file, with CodeBreaker's compiler, assembler, resource compiler and linker and the options the\n"
     "# build used.\n"
@@ -863,14 +843,12 @@ std::map<std::string, std::string> sdk_parameter_names(std::string_view c_text, 
 
 // ---- the recipe ------------------------------------------------------------------------------------------------------------------
 
-std::string makefile(std::string_view module, const std::vector<Rule>& rules, std::string_view libpath, bool own_front) {
-    std::string out = std::vformat(own_front ? sf_kOwnMakefileHead : sf_kMakefileHead, std::make_format_args(module));
+std::string makefile(std::string_view module, const std::vector<Rule>& rules) {
+    std::string out = std::vformat(sf_kMakefileHead, std::make_format_args(module));
     out += "objects =";
-    for (const Rule& r : rules) out += (own_front ? " \\\n    " : " &\n    ") + r.object;
+    for (const Rule& r : rules) out += " \\\n    " + r.object;
     out += "\n\nm.dll: $(objects) m.lnk\n";
-    // (CodeBreaker's linker: wlink's directives and those it added for the modules it rebuilds -- a Windows 1 module's
-    // `option realmode`, `export ... internal`, `option entryoffsets`, `option resalignment` -- that OpenWatcom's own wlink does not know)
-    out += own_front ? std::string("    codebreaker link @m.lnk\n") : std::format("    codebreaker link libpath $(%WATCOM)\\{} @m.lnk\n", libpath);
+    out += "    codebreaker link @m.lnk\n";
     for (const Rule& r : rules) {
         out += "\n" + r.object + ":";
         for (const std::string& n : r.needs) out += " " + n;
@@ -884,7 +862,6 @@ std::string makefile(std::string_view module, const std::vector<Rule>& rules, st
 SourceForm write(const Input& in) {
     SourceForm form;
     form.folder = in.build_folder / "source";
-    form.own_front = in.own_front;
     fs::remove_tree(form.folder);
     fs::make_dirs(form.folder);
 
@@ -1052,7 +1029,7 @@ SourceForm write(const Input& in) {
     if (in.rc && in.res) {
         const std::string rc = fs::to_text(in.rc->filename()), res = fs::to_text(in.res->filename());
         stdfs::copy_file(*in.rc, form.folder / rc, stdfs::copy_options::overwrite_existing);
-        Rule r{res, {rc}, in.own_resources ? std::format("codebreaker resources --compile {} --out {}", rc, res) : std::format("wrc -q -r -bt=windows -fo={} {}", res, rc)};
+        Rule r{res, {rc}, std::format("codebreaker resources --compile {} --out {}", rc, res)};
         for (const stdfs::path& f : in.resource_files) {
             fs::make_dirs((form.folder / f).parent_path());
             stdfs::copy_file(in.build_folder / f, form.folder / f, stdfs::copy_options::overwrite_existing);
@@ -1064,7 +1041,7 @@ SourceForm write(const Input& in) {
     for (const stdfs::path& f : in.documents)
         if (stdfs::is_regular_file(in.build_folder / f)) fs::write_text(form.folder / f, rename_identifiers(fs::read_text(in.build_folder / f), form.renamed));
 
-    // the link: as the build's, its objects by their written names, the library folder given by the makefile; an import declared __pascal
+    // the link: as the build's, its objects by their written names, and with no library folder; an import declared __pascal
     // (decompile/calls16) by the symbol Watcom gives its written name (GLOBALALLOC), the assembly's `_name` by its own
     std::map<std::string, std::string> link_names = form.renamed;
     for (const std::string& symbol : in.pascal_imports) {
@@ -1084,7 +1061,7 @@ SourceForm write(const Input& in) {
         lnk.push_back(rename_identifiers(line, link_names));
     }
     fs::write_text(form.folder / "m.lnk", text::join(lnk, "\n") + "\n");
-    fs::write_text(form.folder / "makefile", makefile(in.module, rules, in.libpath, in.own_front));
+    fs::write_text(form.folder / "makefile", makefile(in.module, rules));
     return form;
 }
 
@@ -1103,13 +1080,10 @@ std::string recovery(const RecoveryInput& in, const SourceForm& form) {
                                   "data, its exported names, its imports by number) is evidence; every other name here is CodeBreaker's, with where "
                                   "it came from below.\n\n",
                                   in.module, in.size, in.sha256);
-    out += "## How it is made\n\n" +
-           std::string(in.own_front ? "`codebreaker nmake` in this folder" : "`wmake` in this folder (OpenWatcom: `WATCOM` set, its `binnt64` or `binnt` on `PATH`)") +
-           " compiles each C piece with " +
-           std::string(in.own_front ? "`codebreaker compile --own-front` (CodeBreaker's own compiler)" : "`wcc`") +
-           ", assembles each assembly piece with " + (in.own_front ? "`codebreaker assemble`" : "`wasm`") + ", compiles the resources with " +
-           (in.own_resources ? "`codebreaker resources --compile`" : "`wrc`") + " and links `m.dll` with `codebreaker link` (CodeBreaker's linker, the one the build used), with the "
-           "options the build used (`makefile`, `m.lnk`). `--check-source` makes this folder alone that way and checks that it links "
+    out += "## How it is made\n\n"
+           "`codebreaker nmake` in this folder compiles each C piece with `codebreaker compile` (CodeBreaker's own compiler), assembles each "
+           "assembly piece with `codebreaker assemble`, compiles the resources with `codebreaker resources --compile` and links `m.dll` with `codebreaker "
+           "link` (CodeBreaker's linker, the one the build used), with the options the build used (`makefile`, `m.lnk`). `--check-source` makes this folder alone that way and checks that it links "
            "the build's image byte for byte; a folder goes into the tree only when it does.\n\n";
     out += std::format("## What is C, what is assembly\n\n{} functions: {} rebuilt from C (one file each, `s<segment>/<name>.c`), {} kept "
                        "as their instructions in assembly (`asm/`, each piece's first lines say which functions it holds and why). `data.c` "
@@ -1215,17 +1189,12 @@ std::string sf_declared_as_built(std::string header, std::string_view import) {
 
 }  // namespace
 
-std::string check(const SourceForm& form, const toolchain::watcom::OpenWatcom& ow, const stdfs::path& scratch, const stdfs::path& image) {
+std::string check(const SourceForm& form, const stdfs::path& scratch, const stdfs::path& image) {
     fs::remove_tree(scratch);
     fs::copy_tree(form.folder, scratch);
-    const std::string maker = form.own_front ? "nmake" : "wmake";
-    const stdfs::path own = fs::executable_path(), wmake = form.own_front ? stdfs::path() : ow.tool("wmake");
-    if (!form.own_front && wmake.empty()) return "OpenWatcom's wmake is not set up";
-    std::map<std::string, std::string> env;
-    if (!form.own_front) env = ow.environment(toolchain::watcom::Target::Win16);
-    // (its tools by their names, as a person's PATH finds them)
-    // (and this program, whose `link` is the linker: codebreaker.exe is beside the running one)
-    env["PATH"] = (form.own_front ? "" : fs::to_text(wmake.parent_path()) + ";") + fs::to_text(own.parent_path()) + ";" + env::get("PATH").value_or("");
+    const stdfs::path own = fs::executable_path();
+    // (codebreaker by its name, as a person's PATH finds it: codebreaker.exe is beside the running program)
+    const std::map<std::string, std::string> env = {{"PATH", fs::to_text(own.parent_path()) + ";" + env::get("PATH").value_or("")}};
     const auto run = [&](std::vector<std::string> argv) {
         process::ProcessSpec spec;
         spec.argv = std::move(argv);
@@ -1238,20 +1207,20 @@ std::string check(const SourceForm& form, const toolchain::watcom::OpenWatcom& o
     const Bytes wanted = fs::read_file(image);
     const auto make = [&]() -> std::string {
         sf_remove(made);
-        const process::ProcessResult r = form.own_front ? run({fs::to_text(own), "nmake", "/nologo"}) : run({fs::to_text(wmake), "-h"});
+        const process::ProcessResult r = run({fs::to_text(own), "nmake", "/nologo"});
         if (!r.ok() || !stdfs::is_regular_file(made)) {
             const std::string said = text::from_latin1(r.out) + text::from_latin1(r.err);
-            return std::format("{} failed (exit {}): {}", maker, r.exit_code, said.size() > 600 ? said.substr(said.size() - 600) : said);
+            return std::format("nmake failed (exit {}): {}", r.exit_code, said.size() > 600 ? said.substr(said.size() - 600) : said);
         }
         if (fs::read_file(made) != wanted)
-            return std::format("the image {} links differs from the build's ({} bytes against {})", maker, fs::file_size(made), fs::file_size(image));
+            return std::format("the image nmake links differs from the build's ({} bytes against {})", fs::file_size(made), fs::file_size(image));
         return "";
     };
     std::string why = make();
     // An import the SDK declares void (no caller reads its result) can make the compiler choose other registers in a caller than the
     // build's two-word result did (CONTROL's COLORDLG with EndPaint: the result 1 kept in AX, not SI -- two bytes shorter). Each caller of
     // each is compiled both ways; one that changes any keeps the build's declaration, and the form is made again.
-    if (why.starts_with("the image " + maker + " links differs") && stdfs::is_regular_file(scratch / "makefile")) {
+    if (why.starts_with("the image nmake links differs") && stdfs::is_regular_file(scratch / "makefile")) {
         const std::string header = fs::read_text(scratch / "m.h");
         // (each C piece's compile command, from the makefile: `obj: source.c m.h` and the command under it)
         std::vector<std::pair<std::string, std::vector<std::string>>> compiles;   // (source, argv)

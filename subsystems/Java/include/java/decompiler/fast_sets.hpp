@@ -22,6 +22,9 @@
 //  * The original's iterator's next() returns null past the end: here E{}. toPlainSet()'s java.util.HashSet is a JavaHashSet<E, Hash> (the hash is the
 //    caller's: JavaIntHash for the Integer sets); getLoad's int[2] is a std::array.
 //  * A Java `Set<E>` / `Collection<E>` parameter (addAll, removeAll, the factories' constructors) is a std::vector<E> in the set's iteration order.
+//  * A copy of a FastSparseSet shares the original's blocks until one of the two is changed (own()): the SSA construction copies every live variable's
+//    set at every branch and changes few of them, and those copies were most of a large class's memory. Union, intersection, symdiff and complement read
+//    the other set where it is; the copies they once made of it stayed in the arena.
 //  * FastSparseSet.EMPTY_ARRAY (an empty array of sets) is not needed: the map's arrays are vectors.
 #pragma once
 
@@ -248,7 +251,7 @@ template <class E>
 class FastSparseSet : public ArenaObject {
 public:
     static constexpr bool holds_only_arena_memory = true;   // (pointers and ArenaVector arrays only: never destroyed one by one)
-    FastSparseSet<E>* get_copy() const;   // a new set of the arena, the data copied
+    FastSparseSet<E>* get_copy() const;   // a new set of the arena; the blocks are shared until either changes
     void add(const E& element);
     void set_all_elements();
     void add_all(const std::vector<E>& set);
@@ -276,22 +279,26 @@ private:
     friend class FastSparseSetIterator<E>;
 public:  // (made by spawn_empty_set / get_copy: they put it in the arena)
     explicit FastSparseSet(FastSparseSetFactory<E>* factory);
-public:  // (made by spawn_empty_set / get_copy: they put it in the arena)
-    FastSparseSet(FastSparseSetFactory<E>* factory, IntArray data, IntArray next);
 private:
+    struct Blocks : ArenaObject {
+        static constexpr bool holds_only_arena_memory = true;
+        IntArray data;
+        IntArray next;
+        bool shared = false;   // (more than one set has, or had, them: who changes them takes a copy)
+    };
+public:  // (get_copy's)
+    FastSparseSet(FastSparseSetFactory<E>* factory, Blocks* blocks);
 private:
-    IntArray& ensure_capacity(int index);   // data and next grow together
-    void set_next();                                         // rebuilds the chain
+    Blocks& own();                          // the blocks, this set's alone
+    IntArray& ensure_capacity(int index);   // data and next grow together (of own blocks)
+    void set_next();                        // rebuilds the chain
     static void change_next(IntArray& arrnext, int key, int oldnext, int newnext);
-    IntArray& get_data() { return data_; }
-    const IntArray& get_data() const { return data_; }
-    IntArray& get_next() { return next_; }
-    const IntArray& get_next() const { return next_; }
+    const IntArray& get_data() const { return blocks_->data; }
+    const IntArray& get_next() const { return blocks_->next; }
 
     FastSparseSetFactory<E>* factory_;
     KeyedList<FastSetPointer, E>* col_values_internal_;
-    IntArray data_;
-    IntArray next_;
+    Blocks* blocks_;
 };
 
 template <class E>
@@ -306,8 +313,7 @@ private:
     explicit FastSparseSetIterator(FastSparseSet<E>* set);
     int get_next_index(int index) const;
     KeyedList<FastSetPointer, E>* col_values_internal_;
-    IntArray* data_;
-    IntArray* next_;
+    FastSparseSet<E>* set_;   // (its blocks may become others while it is walked)
     int size_;
     int pointer_ = -1;
     int next_pointer_ = -1;
@@ -964,23 +970,37 @@ FastSparseSet<E>* FastSparseSetFactory<E>::spawn_empty_set() {
 
 template <class E>
 FastSparseSet<E>::FastSparseSet(FastSparseSetFactory<E>* factory)
-    : factory_(factory), col_values_internal_(&factory->get_internal_values_collection()) {
+    : factory_(factory), col_values_internal_(&factory->get_internal_values_collection()), blocks_(fast_sets_detail::adopt<Blocks>()) {
     const std::size_t length = static_cast<std::size_t>(factory->get_last_block() + 1);
-    data_.assign(length, 0);
-    next_.assign(length, 0);
+    blocks_->data.assign(length, 0);
+    blocks_->next.assign(length, 0);
 }
 
 template <class E>
-FastSparseSet<E>::FastSparseSet(FastSparseSetFactory<E>* factory, IntArray data, IntArray next)
-    : factory_(factory), col_values_internal_(&factory->get_internal_values_collection()), data_(std::move(data)), next_(std::move(next)) {}
+FastSparseSet<E>::FastSparseSet(FastSparseSetFactory<E>* factory, Blocks* blocks)
+    : factory_(factory), col_values_internal_(&factory->get_internal_values_collection()), blocks_(blocks) {}
 
 template <class E>
 FastSparseSet<E>* FastSparseSet<E>::get_copy() const {
-    return fast_sets_detail::adopt<FastSparseSet<E>>(factory_, data_, next_);
+    blocks_->shared = true;
+    return fast_sets_detail::adopt<FastSparseSet<E>>(factory_, blocks_);
+}
+
+template <class E>
+typename FastSparseSet<E>::Blocks& FastSparseSet<E>::own() {
+    if (blocks_->shared) {
+        Blocks* mine = fast_sets_detail::adopt<Blocks>();
+        mine->data = blocks_->data;
+        mine->next = blocks_->next;
+        blocks_ = mine;
+    }
+    return *blocks_;
 }
 
 template <class E>
 IntArray& FastSparseSet<E>::ensure_capacity(int index) {
+    IntArray& data_ = own().data;
+    IntArray& next_ = blocks_->next;
     std::size_t newlength = data_.size();
     if (newlength == 0) newlength = 1;
     while (newlength <= static_cast<std::size_t>(index)) newlength *= 2;
@@ -995,6 +1015,9 @@ void FastSparseSet<E>::add(const E& element) {
     if (const FastSetPointer* p = col_values_internal_->find(element)) index = *p;
     else index = factory_->add_element(element);
     const int block = index[0];
+    if (block < static_cast<int>(blocks_->data.size()) && (blocks_->data[static_cast<std::size_t>(block)] & index[1]) != 0) return;
+    IntArray& data_ = own().data;
+    IntArray& next_ = blocks_->next;
     if (block >= static_cast<int>(data_.size())) ensure_capacity(block);
     data_[static_cast<std::size_t>(block)] |= index[1];
     change_next(next_, block, next_[static_cast<std::size_t>(block)], block);
@@ -1002,6 +1025,8 @@ void FastSparseSet<E>::add(const E& element) {
 
 template <class E>
 void FastSparseSet<E>::set_all_elements() {
+    IntArray& data_ = own().data;
+    IntArray& next_ = blocks_->next;
     const int lastblock = factory_->get_last_block();
     const int lastmask = factory_->get_last_mask();
     if (lastblock < 0) throw std::out_of_range("FastSparseSet::set_all_elements: empty universe");
@@ -1025,7 +1050,9 @@ void FastSparseSet<E>::remove(const E& element) {
     if (const FastSetPointer* p = col_values_internal_->find(element)) index = *p;
     else index = factory_->add_element(element);
     const int block = index[0];
-    if (block < static_cast<int>(data_.size())) {
+    if (block < static_cast<int>(blocks_->data.size()) && (blocks_->data[static_cast<std::size_t>(block)] & index[1]) != 0) {
+        IntArray& data_ = own().data;
+        IntArray& next_ = blocks_->next;
         data_[static_cast<std::size_t>(block)] &= ~index[1];
         if (data_[static_cast<std::size_t>(block)] == 0) change_next(next_, block, block, next_[static_cast<std::size_t>(block)]);
     }
@@ -1038,6 +1065,7 @@ void FastSparseSet<E>::remove_all(const std::vector<E>& set) {
 
 template <class E>
 bool FastSparseSet<E>::contains(const E& element) {
+    const IntArray& data_ = blocks_->data;
     FastSetPointer index;
     if (const FastSetPointer* p = col_values_internal_->find(element)) index = *p;
     else index = factory_->add_element(element);
@@ -1046,11 +1074,14 @@ bool FastSparseSet<E>::contains(const E& element) {
 
 template <class E>
 bool FastSparseSet<E>::contains(const FastSparseSet<E>* set) const {
+    const IntArray& data_ = blocks_->data;
     return fast_sets_detail::data_contains(data_, set->get_data());
 }
 
 template <class E>
 void FastSparseSet<E>::set_next() {
+    IntArray& data_ = own().data;
+    IntArray& next_ = blocks_->next;
     int link = 0;
     for (int i = static_cast<int>(data_.size()) - 1; i >= 0; i--) {
         next_[static_cast<std::size_t>(i)] = link;
@@ -1068,8 +1099,11 @@ void FastSparseSet<E>::change_next(IntArray& arrnext, int key, int oldnext, int 
 
 template <class E>
 void FastSparseSet<E>::union_(const FastSparseSet<E>* set) {
-    const IntArray extdata = set->get_data();
-    const IntArray extnext = set->get_next();
+    if (!set->get_data().empty() && (set->blocks_ == blocks_ || fast_sets_detail::data_contains(blocks_->data, set->get_data()))) return;   // (nothing to add)
+    IntArray& data_ = own().data;
+    IntArray& next_ = blocks_->next;
+    const IntArray& extdata = set->get_data();
+    const IntArray& extnext = set->get_next();
     const int intlength = static_cast<int>(data_.size());
     int pointer = 0;
     do {
@@ -1083,7 +1117,9 @@ void FastSparseSet<E>::union_(const FastSparseSet<E>* set) {
 
 template <class E>
 void FastSparseSet<E>::intersection(const FastSparseSet<E>* set) {
-    const IntArray extdata = set->get_data();
+    if (set->blocks_ == blocks_) return;
+    IntArray& data_ = own().data;
+    const IntArray& extdata = set->get_data();
     const int minlength = static_cast<int>(std::min(extdata.size(), data_.size()));
     for (int i = minlength - 1; i >= 0; i--) data_[static_cast<std::size_t>(i)] &= extdata[static_cast<std::size_t>(i)];
     for (int i = static_cast<int>(data_.size()) - 1; i >= minlength; i--) data_[static_cast<std::size_t>(i)] = 0;
@@ -1092,7 +1128,8 @@ void FastSparseSet<E>::intersection(const FastSparseSet<E>* set) {
 
 template <class E>
 void FastSparseSet<E>::symdiff(const FastSparseSet<E>* set) {
-    const IntArray extdata = set->get_data();
+    IntArray& data_ = own().data;
+    const IntArray extdata = set->get_data();   // (a copy: it may be this set)
     const int minlength = static_cast<int>(std::min(extdata.size(), data_.size()));
     for (int i = minlength - 1; i >= 0; i--) data_[static_cast<std::size_t>(i)] ^= extdata[static_cast<std::size_t>(i)];
     for (int i = static_cast<int>(extdata.size()) - 1; i >= minlength; i--) {
@@ -1106,7 +1143,9 @@ void FastSparseSet<E>::symdiff(const FastSparseSet<E>* set) {
 
 template <class E>
 void FastSparseSet<E>::complement(const FastSparseSet<E>* set) {
-    const IntArray extdata = set->get_data();
+    IntArray& data_ = own().data;
+    IntArray& next_ = blocks_->next;
+    const IntArray& extdata = set->get_data();
     const int extlength = static_cast<int>(extdata.size());
     int pointer = 0;
     do {
@@ -1119,6 +1158,7 @@ void FastSparseSet<E>::complement(const FastSparseSet<E>* set) {
 
 template <class E>
 bool FastSparseSet<E>::equals(const FastSparseSet<E>* o) const {
+    const IntArray& data_ = blocks_->data;
     if (o == this) return true;
     if (o == nullptr) return false;
     return fast_sets_detail::data_equal(data_, o->get_data());
@@ -1126,11 +1166,14 @@ bool FastSparseSet<E>::equals(const FastSparseSet<E>* o) const {
 
 template <class E>
 int FastSparseSet<E>::get_cardinality() const {
+    const IntArray& data_ = blocks_->data;
     return fast_sets_detail::cardinality_of(data_);
 }
 
 template <class E>
 bool FastSparseSet<E>::is_empty() const {
+    const IntArray& data_ = blocks_->data;
+    const IntArray& next_ = blocks_->next;
     return data_.empty() || (next_[0] == 0 && data_[0] == 0);
 }
 
@@ -1142,6 +1185,7 @@ FastSparseSetIterator<E> FastSparseSet<E>::iterator() {
 template <class E>
 template <class Hash>
 JavaHashSet<E, Hash> FastSparseSet<E>::to_plain_set() const {
+    const IntArray& data_ = blocks_->data;
     JavaHashSet<E, Hash> set;
     fast_sets_detail::collect_marked<E>(*col_values_internal_, data_, set);
     return set;
@@ -1161,11 +1205,13 @@ std::string FastSparseSet<E>::to_string() const {
 
 template <class E>
 std::string FastSparseSet<E>::to_binary() const {
+    const IntArray& data_ = blocks_->data;
     return fast_sets_detail::binary_of(data_);
 }
 
 template <class E>
 std::array<int, 2> FastSparseSet<E>::get_load() const {
+    const IntArray& data_ = blocks_->data;
     return fast_sets_detail::load_of(data_);
 }
 
@@ -1173,15 +1219,17 @@ std::array<int, 2> FastSparseSet<E>::get_load() const {
 
 template <class E>
 FastSparseSetIterator<E>::FastSparseSetIterator(FastSparseSet<E>* set)
-    : col_values_internal_(set->col_values_internal_), data_(&set->data_), next_(&set->next_), size_(static_cast<int>(set->col_values_internal_->size())) {}
+    : col_values_internal_(set->col_values_internal_), set_(set), size_(static_cast<int>(set->col_values_internal_->size())) {}
 
 template <class E>
 int FastSparseSetIterator<E>::get_next_index(int index) const {
     index++;
     int bindex = static_cast<int>(static_cast<std::uint32_t>(index) >> 5);
     int dindex = index & 0x1F;
-    while (bindex < static_cast<int>(data_->size())) {
-        std::uint32_t block = static_cast<std::uint32_t>((*data_)[static_cast<std::size_t>(bindex)]);
+    const IntArray& data = set_->get_data();
+    const IntArray& next = set_->get_next();
+    while (bindex < static_cast<int>(data.size())) {
+        std::uint32_t block = static_cast<std::uint32_t>(data[static_cast<std::size_t>(bindex)]);
         if (block != 0) {
             block >>= dindex;
             while (dindex < 32) {
@@ -1191,7 +1239,7 @@ int FastSparseSetIterator<E>::get_next_index(int index) const {
             }
         }
         dindex = 0;
-        bindex = (*next_)[static_cast<std::size_t>(bindex)];
+        bindex = next[static_cast<std::size_t>(bindex)];
         if (bindex == 0) break;
     }
     return -1;
@@ -1218,7 +1266,7 @@ E FastSparseSetIterator<E>::next() {
 template <class E>
 void FastSparseSetIterator<E>::remove() {
     const FastSetPointer& index = (*col_values_internal_)[static_cast<std::size_t>(pointer_)];
-    (*data_)[static_cast<std::size_t>(index[0])] &= ~index[1];
+    set_->own().data[static_cast<std::size_t>(index[0])] &= ~index[1];
 }
 
 }  // namespace cb::java::decompiler

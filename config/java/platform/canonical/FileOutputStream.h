@@ -30,6 +30,7 @@ public:
 		DWORD w = 0; if (!_buf.empty()) WriteFile(h, &_buf[0], (DWORD)_buf.size(), &w, NULL);
 		CloseHandle(h);
 		_buf.clear();
+		_path.clear();   // closed: Java allows a second close(), which must not empty the file again
 	}
 };
 #endif // FILEOUTPUTSTREAM_H

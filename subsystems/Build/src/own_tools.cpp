@@ -134,7 +134,7 @@ ToolOutcome run_once(Tool tool, Processor target, const std::vector<std::string>
         case Tool::ResourceCompiler: return calls.run_own_tool(is_16 ? CB_RESOURCE_COMPILER_OWN_16 : CB_RESOURCE_COMPILER_OWN_32, &given);
         case Tool::Compiler: break;
         }
-        return calls.compile(is_16 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given, nullptr);
+        return calls.compile(is_16 ? CB_COMPILER_OWN_16 : CB_COMPILER_OWN_32, &given);
     }, files);
 }
 
@@ -368,7 +368,7 @@ std::string start_of(const std::vector<std::string>& words, const std::filesyste
 struct Lacking {
     std::set<std::string> libraries, symbols;
     explicit Lacking(const std::string& said) {
-        static const Regex library(R"re(^Warning! W1008: cannot open (.+?) : No such file)re"), symbol(R"re(^Error! E2028: (.+) is an undefined reference)re");
+        static const Regex library(R"re(^Warning 1: the library (.+) is not there)re"), symbol(R"re(^Error: nothing has the name (.+))re");
         for (const std::string_view line : text::lines(said)) {
             if (const auto m = library.search(line)) libraries.emplace(m->group(1));
             else if (const auto s = symbol.search(line)) symbols.emplace(s->group(1));

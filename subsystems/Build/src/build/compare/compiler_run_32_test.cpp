@@ -21,7 +21,7 @@ RecordedResults& recorded() {
 }
 
 // Functions f0, f1... of two numbers, each called with twenty pairs: one number for all that each gives, as Visual C++ 2.0's code gives them.
-void gives(const std::string& functions, const std::vector<std::uint32_t>& wanted, MadeBy maker = MadeBy::OwnFront) {
+void gives(const std::string& functions, const std::vector<std::uint32_t>& wanted, MadeBy maker = MadeBy::Own) {
     std::string source = functions + "unsigned results[" + std::to_string(wanted.size()) + "] = {0};\n"
                          "static int kA[5] = {(int)0x80000005, -8, 0, 1, 200}, kB[4] = {0x7FFFFFF0, 1, 4, 200};\n"
                          "void start(void) { int i, j; for (i = 0; i < 5; i++) for (j = 0; j < 4; j++) { int a = kA[i], b = kB[j];\n";
@@ -44,7 +44,7 @@ void gives_program(const std::string& declarations, const std::vector<std::strin
     for (const bool all_to_one : {false, true})
         for (const std::string_view switches : {"/O1", "/O2", "/Od", "/O1 /Oh"}) {
             const cb::fs::ScopedTempDir folder("run32");
-            const RunResult32 made = run_program_32(source, wanted.size(), switches, MadeBy::OwnFront, folder.path(), {}, all_to_one);
+            const RunResult32 made = run_program_32(source, wanted.size(), switches, MadeBy::Own, folder.path(), {}, all_to_one);
             CB_CHECK_EQ(made.failed, std::string());
             CB_CHECK_EQ(made.results.size(), wanted.size());
             for (std::size_t i = 0; i < made.results.size(); ++i) CB_CHECK_EQ(std::format("{} {}: {:x}", switches, values[i], made.results[i]), std::format("{} {}: {:x}", switches, values[i], wanted[i]));
@@ -53,20 +53,18 @@ void gives_program(const std::string& declarations, const std::vector<std::strin
 
 }  // namespace
 
-// Asked for one generator, both front ends give every function to that one: its code is not the other's.
+// Asked for one generator, every function goes to that one: its code is not the other's.
 CB_TEST("build.compare.compiler_run_32.one_generator_for_all_is_obeyed", [] {
     const std::string source = "unsigned results[1] = {0}; int f(int a, int b) { if (a > b) a = a * b + 3; return a - b; } void start(void) { results[0] = f(7, 5); }";
-    for (const MadeBy maker : {MadeBy::Own, MadeBy::OwnFront}) {
-        cb::Bytes objects[2];
-        for (const bool all_to_one : {false, true}) {
-            const cb::fs::ScopedTempDir folder("run32");
-            const RunResult32 made = run_program_32(source, 1, "/O1", maker, folder.path(), {}, all_to_one);
-            CB_CHECK_EQ(made.failed, std::string());
-            CB_CHECK(made.results == std::vector<std::uint32_t>{33});
-            objects[all_to_one ? 1 : 0] = cb::fs::read_file(folder.path() / "r.obj");
-        }
-        CB_CHECK_NE(objects[0].size(), objects[1].size());
+    cb::Bytes objects[2];
+    for (const bool all_to_one : {false, true}) {
+        const cb::fs::ScopedTempDir folder("run32");
+        const RunResult32 made = run_program_32(source, 1, "/O1", MadeBy::Own, folder.path(), {}, all_to_one);
+        CB_CHECK_EQ(made.failed, std::string());
+        CB_CHECK(made.results == std::vector<std::uint32_t>{33});
+        objects[all_to_one ? 1 : 0] = cb::fs::read_file(folder.path() / "r.obj");
     }
+    CB_CHECK_NE(objects[0].size(), objects[1].size());
 });
 
 // What the code of our 32-bit compiler does is what other compilers' does: every level of C, for size, for speed and as short as it can be.
@@ -312,7 +310,7 @@ CB_TEST("build.compare.compiler_run_32.a_convention_not_understood_refuses_its_u
                                "void start(void) { results[0] = 42; }\n";
     const auto said = [&](const std::string& more) {
         const cb::fs::ScopedTempDir folder("run32");
-        const RunResult32 made = run_program_32(source + more, 1, "/O1", MadeBy::OwnFront, folder.path());
+        const RunResult32 made = run_program_32(source + more, 1, "/O1", MadeBy::Own, folder.path());
         return made.failed.empty() ? "gives " + std::to_string(made.results.at(0)) : made.failed;
     };
     CB_CHECK_EQ(said(""), std::string("gives 42"));
@@ -322,58 +320,6 @@ CB_TEST("build.compare.compiler_run_32.a_convention_not_understood_refuses_its_u
         CB_CHECK(why.find("'start'") == std::string::npos);
     }
     CB_CHECK(said("int f(int a) { return a; }\n").find("'f' : not compiled: #pragma aux : not understood: 'st0'") != std::string::npos);
-});
-
-// Conventions that Microsoft C has not: arguments and results in registers of their own, `#pragma aux`, __watcall, __pascal, __syscall, _Optlink.
-// (Our own reader of C has none but `#pragma aux` with whole registers: this one goes with Open Watcom's.)
-CB_TEST("build.compare.compiler_run_32.conventions_of_open_watcoms_reader", [] {
-    RandomFunctions program;
-    program.source =
-        "#pragma aux ab parm [eax] [ebx] value [ecx] modify [eax ebx ecx];\n"
-        "int ab(int a, int b) { return a * 10 + b; }\n"
-        "#pragma aux loop parm [esi] [edi] value [edi] modify exact [edi];\n"
-        "int loop(int a, int b) { int i, s = 0; for (i = 0; i < (a & 7); i++) s += b ^ i; return s; }\n"
-        "#pragma aux narrow parm [eax] [edx] [ecx] value [ebx];\n"
-        "int narrow(signed char a, unsigned char b, short c) { return a * 10000 + b * 100 + c; }\n"
-        "#pragma aux eight parm [edx eax] [ecx ebx] value [ecx ebx];\n"
-        "__int64 eight(__int64 a, __int64 b) { return (a ^ b) - b; }\n"
-        "#pragma aux backwards parm reverse [eax] value no8087;\n"
-        "float backwards(int a, float b, int c) { return a * 100 + b + c * 10; }\n"
-        "#pragma aux high = 0x88 0xC4 parm [al] value [ah];\n"
-        "extern unsigned char high(unsigned char v);\n"
-        "#pragma aux added = 0x01 0xD8 0x11 0xCA parm [edx eax] [ecx ebx] value [edx eax];\n"
-        "extern __int64 added(__int64 a, __int64 b);\n"
-        "struct s4 { int i; }; struct s8 { int a, b; }; struct s20 { int v[5]; };\n"
-        "int __watcall w6(int a, int b, int c, int d, int e, signed char f) { return a + b * 10 + c * 100 + d * 1000 + e * 10000 + f * 100000; }\n"
-        "double __watcall wd(double a, int b, float c, int d) { return a * b + c * d; }\n"
-        "struct s4 __watcall w4(int a) { struct s4 r; r.i = a + 4; return r; }\n"
-        "struct s8 __watcall w8(int a, int b) { struct s8 r; r.a = a * 2; r.b = b * 3; return r; }\n"
-        "struct s20 __watcall w20(struct s20 r, int b, int c) { r.v[0] += b; r.v[4] -= c; return r; }\n"
-        "int __pascal p3(int a, signed char b, short c) { return a * 10000 + b * 100 + c; }\n"
-        "double __pascal pd(double a, int b, float c) { return a * b - c; }\n"
-        "struct s4 __pascal p4(struct s8 b, int a) { struct s4 r; r.i = b.a * 100 + b.b * 10 + a; return r; }\n"
-        "int __syscall sy(int a, int b) { return a * 3 + b; }\n"
-        "int _Optlink o5(int a, int b, int c, int d, int e) { return a + b * 10 + c * 100 + d * 1000 + e * 10000; }\n"
-        "double _Optlink od(double a, int b, float c, double d, int e, double f) { return a - b + c * 10 - d * 100 + e * 1000 + f * 7; }\n"
-        "int __watcall down(int n) { return n < 2 ? 1 : n * down(n - 1); }\n"
-        "int f0(int *p, int k) { return ab(k, ab(p[0], k)) + loop(p[1], loop(k, p[2])) - narrow(k, p[1], p[2]) + p[3]; }\n"
-        "int f1(int *p, int k) { union { __int64 q; int i[2]; } a, b; a.q = p[0]; b.i[0] = -7; b.i[1] = k; a.q = eight(added(a.q, b.q), added(b.q, p[1])); return a.i[0] ^ a.i[1] ^ high(k); }\n"
-        "int f2(int *p, int k) { float r = backwards(k & 63, 1.5f, k & 15) + backwards(3, (float)(k & 31), 4); return r > 700 ? (r > 5000) + 2 : r == k; }\n"
-        "int f3(int *p, int k) { int (__watcall *w)(int, int, int, int, int, signed char) = w6; return w6(p[0], k, p[1], p[2], 5, k) ^ w(k, 1, 2, 3, p[3], -k) ^ down(k & 7); }\n"
-        "int f4(int *p, int k) { struct s8 a = w8(k, p[0]); struct s20 b, c; b.v[0] = k; b.v[1] = 1; b.v[2] = 2; b.v[3] = 3; b.v[4] = p[1]; c = w20(b, 3, a.a); return a.b + w4(k).i + c.v[0] * c.v[3] + w20(w20(c, 1, 2), 3, 4).v[4]; }\n"
-        "int f5(int *p, int k) { struct s8 a; a.a = k; a.b = p[0]; return p3(k, k + 1, p[1]) + p4(a, p[2]).i + sy(k, p[3]) * o5(k, 1, p[0], 2, p[1]); }\n"
-        "int f6(int *p, int k) { double r = wd(k, p[0] & 15, 2.5f, p[1] & 15) + pd(1.5, k & 255, 0.5f) + od(k, 2, 1.5f, p[2] & 3, k & 7, 0.25); return (r > 0) + 2 * (r > 1000) + 4 * (r < k); }\n";
-    for (int f = 0; f <= 6; ++f) {
-        RandomFunctions::Function& made = program.functions.emplace_back();
-        made.name = "f" + std::to_string(f);
-        made.parameters = 2;
-        for (const std::uint32_t k : {5U, 1234567U, 0xFFFFFF83U}) program.calls.push_back({f, {0x20060, k}});
-    }
-    for (const std::string_view switches : {"/O1", "/O2", "/Od", "/O1 /Oh"}) {
-        const Verdict said = difference_32(program, switches, MadeBy::OpenWatcom);
-        CB_CHECK_EQ(said.differs, std::string());
-        CB_CHECK_EQ(said.not_judged, std::string());
-    }
 });
 
 // The shortest code (/Oh) gives registers to what the generator for every function keeps in its frame: carries, copies of records, values of 4 bytes beside
@@ -499,7 +445,7 @@ CB_TEST("build.compare.compiler_run_32.library_functions_done_in_place", [] {
         "int f9(int a, int b) { return _rotl(a, b) ^ _rotr(b, a) + _rotl(a, 7) - _rotr(b, 1) ^ _lrotl(a, 0) ^ _lrotr(b, 31); }\n"
         "int f10(int a, int b) { fresh(a, b); memcpy(to(), from(), many(a)); if (memcpy(to(), from(), many(b)) != t + 40) return 1; strcpy(to(), from()); return sum(_rotl(many(a), many(b))); }\n"
         "int f11(int a, int b) { double x = a; int i; fresh(a, b); for (i = 0; i < 6; i++) { x = x * 0.5 + strlen(u + i); memset(t + i, i + b, 5); x += t[i + 4]; } return (int)x + sum(i); }\n",
-        {0x62DFB27EU, 0xBB43C2A0U, 0x6A72D98EU, 0x5F0C3934U, 0xC9F7C75DU, 0xF382E72EU, 0x40F788B1U, 0x6688825CU, 0xECD1F063U, 0x90E2A3D1U, 0x5B358F01U, 0x1F96EDDBU}, MadeBy::OwnFront);
+        {0x62DFB27EU, 0xBB43C2A0U, 0x6A72D98EU, 0x5F0C3934U, 0xC9F7C75DU, 0xF382E72EU, 0x40F788B1U, 0x6688825CU, 0xECD1F063U, 0x90E2A3D1U, 0x5B358F01U, 0x1F96EDDBU}, MadeBy::Own);
 });
 
 // Two ends that share what comes behind their comparisons: neither block may put anything between its comparison and there that changes the flags.
@@ -521,7 +467,7 @@ CB_TEST("build.compare.compiler_run_32.calls_of_unknown_convention", [] {
     CB_CHECK_EQ(wanted.size(), std::size_t{30});
     for (const bool all_to_one : {false, true})
         for (const std::string_view switches : {"/O1 /Oh /NF /J /Gs", "/O1 /Oh /NF /J /Gs /Gz", "/O2 /Oh /NF /J", "/O2 /Oh /NF /J /Gz"}) {
-            const RunResult32 made = run_program_32(source, wanted.size(), switches, MadeBy::OwnFront, cb::fs::ScopedTempDir("run32").path(), {}, all_to_one);
+            const RunResult32 made = run_program_32(source, wanted.size(), switches, MadeBy::Own, cb::fs::ScopedTempDir("run32").path(), {}, all_to_one);
             CB_CHECK_EQ(made.failed, std::string());
             CB_CHECK(made.results == wanted);
         }

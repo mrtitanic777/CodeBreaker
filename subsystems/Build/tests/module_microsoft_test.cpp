@@ -201,6 +201,12 @@ CB_TEST("build.module_microsoft.the_header_for_microsofts_compilers", [] {
     CB_CHECK(jumps.find("int __cdecl _setjmp();\nextern struct codebreaker_unsaid codebreaker_setjmp;\n#define _setjmp(p0) codebreaker_setjmp(p0)\n") != std::string::npos);
     CB_CHECK(microsoft::header_for("int __cdecl _setjmp();\n", {"_setjmp"}, true).find("CODEBREAKER_IMPORT int __cdecl _setjmp();") != std::string::npos);
     // (C 8.00 has no 64-bit integers: eight bytes that no arithmetic takes)
+    // (what is for OpenWatcom alone is not for them: the ports, in SHELL32.DLL of Windows 95)
+    const std::string ports = microsoft::header_for("#ifdef __WATCOMC__\nuint1 _inp(uint2 port);\n#pragma aux _inp = 0xEC parm [dx] value [al];\n#if 1\nint4 x;\n#else\nint4 y;\n#endif\n#else\n"
+                                                    "int __cdecl _inp(unsigned short port);\n#if 1\n#pragma intrinsic(_inp)\n#endif\n#endif\nint4 after;\n", {}, true);
+    CB_CHECK(ports.find("codebreaker_unsaid") == std::string::npos && ports.find("__WATCOMC__") == std::string::npos && ports.find("int4 x;") == std::string::npos && ports.find("int4 y;") == std::string::npos);
+    CB_CHECK(ports.find("int __cdecl _inp(unsigned short port);\n#if 1\n#pragma intrinsic(_inp)\n#endif\nint4 after;\n") != std::string::npos);
+    CB_CHECK(ports.find("#define halt_baddata() codebreaker_halt()\n") != std::string::npos);
     const std::string without = microsoft::header_for(header, {}, false);
     CB_CHECK(without.find("typedef struct codebreaker_eight uint8;") != std::string::npos);
     CB_CHECK(without.find("__int64") == std::string::npos);
@@ -282,6 +288,26 @@ CB_TEST("build.module_microsoft.two_objects_as_one", [] {
             if (there && here && here->sec > 0) CB_CHECK_EQ(there->sec, here->sec + (later ? static_cast<int>(a.sections().size()) : 0));
         }
     }
+});
+
+CB_TEST("build.module_microsoft.a_function_the_library_has_too_gets_another_name", [] {
+    const std::string said = "LIBC.LIB(exsup.obj) : error LNK2005: __local_unwind2 already defined in k0028.obj\nk0002.obj : error LNK2005: _mine already defined in k0001.obj\n"
+                             "LIBC.LIB(a.obj) : error LNK2005: \"_free\" already defined in k0001.obj\nwininet.dll : error LNK1169: one or more multiply defined symbols found\n";
+    CB_CHECK(microsoft::also_in_library(said) == (std::set<std::string>{"__local_unwind2", "_free"}));
+    const cb::Bytes object = microsoft::import_object({{"KERNEL32.dll", {{"CloseHandle", 12, {"_CloseHandle@4"}}, {"Beep", 13, {"_Beep@8"}}}}}, {"_CloseHandle@4", "_Beep@8"});
+    const auto names = [](const cb::Bytes& b) {
+        std::vector<std::string> out;
+        const coff::Object o = coff::Object::parse(b);
+        for (const auto& s : o.symbols())
+            if (s) out.push_back(s->name);
+        return out;
+    };
+    std::vector<std::string> expected = names(object);
+    std::ranges::replace(expected, std::string("_CloseHandle@4"), std::string("_CloseHandle@$"));
+    std::ranges::replace(expected, std::string("_Beep@8"), std::string("_Beep@$"));
+    const cb::Bytes now = microsoft::with_symbol_renamed(microsoft::with_symbol_renamed(object, "_CloseHandle@4", "_CloseHandle@$"), "_Beep@8", "_Beep@$");
+    CB_CHECK(names(now) == expected && expected != names(object));
+    CB_CHECK(microsoft::with_symbol_renamed(object, "_CloseHandle@", "_CloseHandle$") == object);   // (the whole name only)
 });
 
 CB_TEST("build.module_microsoft.a_function_that_runs_on_stays_with_the_next", [] {

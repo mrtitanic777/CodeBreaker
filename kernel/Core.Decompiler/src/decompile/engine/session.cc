@@ -38,6 +38,8 @@ thread_local unsigned g_max_instructions = 20000;
 
 struct Fact { uint64_t va; std::string name; int pop; std::string model; int result = -1; std::vector<std::string> args;
               bool result_float = false; };   // result_float: `4f`/`8f`, a float or double in ST0 (32-bit x86)   // result: bytes it returns in AX (DX:AX), when known
+// (`__cdecl16near_cf`, `__cdecl16far_zf`: a routine that answers in the carry or the zero flag, languages/x86-16.cspec)
+bool answersInFlag(const std::string& model) { return model.size() > 3 && (model.compare(model.size() - 3, 3, "_cf") == 0 || model.compare(model.size() - 3, 3, "_zf") == 0); }
 struct Span { uint64_t va; std::vector<uint8_t> data; };
 // A function's prototype as the describer knows it (`P <hexVA> <result> <args> [noreturn]`),
 // for processors whose code does not state it (PowerPC: the arguments are in r3.., nothing in
@@ -65,7 +67,7 @@ struct StructDef { std::string name; int size; std::vector<FieldDef> fields; };
 struct GlobalDef { uint64_t va; std::string spec, name, space; };
 // A call through a pointer (a driver's dispatch table, a callback): what it is passed, as the
 // code pushed it -- the callee is not known, so the analysis cannot tell what it takes.
-struct CallSite { uint64_t site; uint64_t func; int pop; std::string model; };
+struct CallSite { uint64_t site; uint64_t func; int pop; std::string model; uint64_t callee = 0; };   // (callee: 0 when the line does not name it)
 // A switch jump through a table, and the places its table sends to (`J <site> <t>,<t>,...`):
 // the describer reads the table as the code bounds it; the analysis would take the range it can
 // prove for the index, which can be wrong (USER 1:03A5: odd offsets of an even index, garbage
@@ -690,7 +692,7 @@ void setUp(Analysis& a, const Description& d) {
           pieces.innames.push_back("a" + std::to_string(i + 1));
         }
         if (f.result == 1 || f.result == 2 || f.result == 4)
-          pieces.outtype = m.types->getBase(f.result, TYPE_INT);
+          pieces.outtype = m.types->getBase(f.result, answersInFlag(f.model) ? TYPE_BOOL : TYPE_INT);
         fp.setPieces(pieces);
         fp.setInputLock(true);
         // the result: what its instructions leave in AX (DX:AX) when it returns, where the
@@ -704,7 +706,7 @@ void setUp(Analysis& a, const Description& d) {
           PrototypePieces pieces;
           pieces.model = m.getModel(f.model);
           pieces.name = f.name;
-          pieces.outtype = m.types->getBase(f.result, TYPE_INT);
+          pieces.outtype = m.types->getBase(f.result, answersInFlag(f.model) ? TYPE_BOOL : TYPE_INT);
           pieces.firstVarArgSlot = -1;
           fp.setPieces(pieces);
           fp.setInputLock(false);
@@ -1055,10 +1057,10 @@ std::string l2Function(Architecture& m, Funcdata* fd, bool flat, const Near32& n
                    ",\"params\":[" + params + "],\"result\":" + result + ",\"variadic\":" +
                    (p.isDotdotdot() ? "true" : "false") + "}";
   // (where it is in the original: a 16-bit function by segment and offset -- the description gives
-  // segment n the made-up selector 1000h + 8(n-1) -- a 32-bit one by its address)
+  // segment n the made-up selector 6803h + 8(n-1), core16_types.hpp -- a 32-bit one by its address)
   uint64_t va = fd->getAddress().getOffset();
   std::string origin = flat ? "{\"module\":\"\",\"va\":" + std::to_string(va) + "}"
-      : "{\"module\":\"\",\"segment\":" + std::to_string((((va >> 16) & 0xFFFF) - 0x1000) / 8 + 1) +
+      : "{\"module\":\"\",\"segment\":" + std::to_string((((va >> 16) & 0xFFFF) - 0x6803) / 8 + 1) +
         ",\"offset\":" + std::to_string(va & 0xFFFF) + "}";
   return "{\"node\":\"MethodDecl\",\"name\":" + jsonText(fd->getName()) + ",\"kind\":\"function\"," +
          "\"sym\":{\"kind\":\"function\",\"name\":" + jsonText(fd->getName()) + ",\"static\":true,\"type\":" + fn + "}," +
@@ -1286,6 +1288,11 @@ class PrintL2 : public PrintC {
           return "{\"node\":\"Lit\"" + ty + ",\"value\":" + std::to_string((long long)v - (1ll << bits)) + "}";
         return "{\"node\":\"Lit\"" + ty + ",\"value\":" + std::to_string((unsigned long long)v) + "}";
       }
+      // (`-NAN`, an INFINITY: C before 1999 has no word for them, and which of the NANs it is counts: its bits. OPENGL32 of Windows NT 4)
+      if (flat_ && isFloat(ct) && (t.name.find("NAN") != std::string::npos || t.name.find("INFINITY") != std::string::npos)) {
+        const std::string bits = std::to_string((unsigned long long)vn->getOffset());
+        return "{\"node\":\"Cast\",\"conv\":\"bitcast\",\"type\":" + type(ct) + ",\"x\":{\"node\":\"Lit\",\"type\":" + type(baseType(ct->getSize(), TYPE_UINT)) + ",\"value\":" + bits + "}}";
+      }
     }
     return "{\"node\":\"Lit\"" + ty + ",\"value\":" + jsonText(t.name) + "}";
   }
@@ -1361,7 +1368,7 @@ class PrintL2 : public PrintC {
     if (s->isConstant()) {
       const uintb v = s->getOffset();
       if (dataSegmentKnown && v == dataSegment) return "\"ds\"";
-      return v >= 0x1000 && (v & 7) == 0 ? "{\"module_segment\":" + std::to_string((v - 0x1000) / 8 + 1) + "}" : std::string();
+      return v >= 0x6803 && v < 0x7003 && (v & 7) == 3 ? "{\"module_segment\":" + std::to_string((v - 0x6803) / 8 + 1) + "}" : std::string();
     }
     return enteredSegment(s, "DS") ? "\"ds\"" : enteredSegment(s, "SS") ? "\"ss\"" : "";
   }
@@ -1535,6 +1542,9 @@ class PrintL2 : public PrintC {
     const type_metatype m = d->getMetatype();
     return m == TYPE_INT || m == TYPE_UINT || m == TYPE_UNKNOWN;
   }
+  // (a variable taken for a pointer that holds a float at times, `pfStack_8 = (float4 *)(a * b)`: C has no such cast, and the bits are what is meant. PINBALL
+  // and OPENGL32 of Windows NT 4. A far pointer of 16-bit code has two parts, and is left.)
+  bool isAddress(const Datatype* d) const { return flat_ && d != nullptr && d->getMetatype() == TYPE_PTR && (d->getSize() == 4 || d->getSize() == 8); }
   // (the type the C of `t` has, where that is certain)
   static const Datatype* valueType(const Tree& t) {
     if (t.tok == nullptr) {
@@ -1567,6 +1577,7 @@ class PrintL2 : public PrintC {
     }
     return "{\"node\":\"Cast\",\"conv\":\"bitcast\",\"type\":" + type(to) + ",\"x\":" + expr(t, t.tok) + "}";
   }
+  std::string addressOfBits(const Datatype* to, const std::string& bits) { return "{\"node\":\"Cast\",\"type\":" + type(to) + ",\"x\":" + bits + "}"; }
   const Datatype* baseType(int4 size, type_metatype m) const { return glb->types->getBase(size, m); }
   // what an operation takes of a value whose C is of the other kind
   std::string operand(const Tree& t, const PcodeOp* op, const OpToken* parent) {
@@ -1576,10 +1587,19 @@ class PrintL2 : public PrintC {
     case CPUI_FLOAT_ADD: case CPUI_FLOAT_SUB: case CPUI_FLOAT_MULT: case CPUI_FLOAT_DIV: case CPUI_FLOAT_EQUAL: case CPUI_FLOAT_NOTEQUAL:
     case CPUI_FLOAT_LESS: case CPUI_FLOAT_LESSEQUAL: case CPUI_FLOAT_NEG: case CPUI_FLOAT_ABS: case CPUI_FLOAT_SQRT: case CPUI_FLOAT_NAN:
     case CPUI_FLOAT_FLOAT2FLOAT: case CPUI_FLOAT_TRUNC: case CPUI_FLOAT_CEIL: case CPUI_FLOAT_FLOOR: case CPUI_FLOAT_ROUND:
-      if (isBits(d)) return bitcast(baseType(d->getSize(), TYPE_FLOAT), t, parent);
+      if (isBits(d) || isAddress(d)) return bitcast(baseType(d->getSize(), TYPE_FLOAT), t, parent);
       break;
     case CPUI_SUBPIECE: case CPUI_PIECE:
       if (isFloat(d)) return bitcast(baseType(d->getSize(), TYPE_UINT), t, parent);
+      break;
+    // (a whole number in a variable that is a float elsewhere: `a1 + fVar3 * 4` counts with its bits. SSPIPES of Windows NT 4)
+    case CPUI_INT_ADD: case CPUI_INT_SUB: case CPUI_INT_MULT: case CPUI_INT_LEFT: case CPUI_INT_RIGHT: case CPUI_INT_SRIGHT: case CPUI_INT_AND: case CPUI_INT_OR:
+    case CPUI_INT_XOR: case CPUI_INT_NEGATE: case CPUI_INT_2COMP:
+      if (flat_ && isFloat(d)) return bitcast(baseType(d->getSize(), TYPE_INT), t, parent);
+      break;
+    // (`fild` of a variable taken for a pointer: C makes a float of a number only. OPENGL32)
+    case CPUI_FLOAT_INT2FLOAT:
+      if (isAddress(d)) return addressOfBits(baseType(d->getSize(), TYPE_INT), expr(t, parent));
       break;
     default: break;
     }
@@ -1595,8 +1615,10 @@ class PrintL2 : public PrintC {
       const std::string& p = k.print1;
       if (p == "=" && t.kids.size() == 2) {
         const Datatype *to = valueType(*t.kids[0]), *from = valueType(*t.kids[1]);
-        if (to != nullptr && from != nullptr && to->getSize() == from->getSize() && ((isBits(to) && isFloat(from)) || (isFloat(to) && isBits(from))))
+        if (to != nullptr && from != nullptr && to->getSize() == from->getSize() && ((isBits(to) && isFloat(from)) || (isFloat(to) && (isBits(from) || isAddress(from)))))
           return "{\"node\":\"Assign\",\"target\":" + kid(0) + ",\"value\":" + bitcast(to, *t.kids[1], &k) + "}";
+        if (from != nullptr && isAddress(to) && isFloat(from) && to->getSize() == from->getSize())
+          return "{\"node\":\"Assign\",\"target\":" + kid(0) + ",\"value\":" + addressOfBits(to, bitcast(baseType(to->getSize(), TYPE_UINT), *t.kids[1], &k)) + "}";
       }
       if (p == "=")
         return "{\"node\":\"Assign\",\"target\":" + kid(0) + ",\"value\":" + kid(1) + "}";
@@ -1638,8 +1660,9 @@ class PrintL2 : public PrintC {
             return m == TYPE_INT || m == TYPE_UINT || m == TYPE_UNKNOWN;
           };
           if (to->getSize() == from->getSize() && (to->getSize() == 4 || to->getSize() == 8) &&
-              ((to->getMetatype() == TYPE_FLOAT && number(from)) || (from->getMetatype() == TYPE_FLOAT && number(to))))
+              ((to->getMetatype() == TYPE_FLOAT && (number(from) || isAddress(from) || (flat_ && from->getMetatype() == TYPE_STRUCT))) || (from->getMetatype() == TYPE_FLOAT && number(to))))
             conv = ",\"conv\":\"bitcast\"";
+          if (isAddress(to) && isFloat(from) && to->getSize() == from->getSize()) return addressOfBits(to, bitcast(baseType(to->getSize(), TYPE_UINT), *t.kids.back(), &k));
         }
         if (!flat_ && t.op != nullptr && t.op->code() == CPUI_SEGMENTOP && t.ct != nullptr && t.ct->getMetatype() == TYPE_PTR) {
           // `(int2 *)MK_FP(s, o)`, or the cast of the offset alone, `(int2 *)0x298`: near, in the segment of the address
@@ -2684,7 +2707,9 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
       if (!m.hasModel(c.model)) continue;
       FuncProto* p = new FuncProto();
       p->setInternal(m.getModel(c.model), m.types->getTypeVoid());
-      if (c.model.compare(0, 7, "__int16") == 0) {   // (an interrupt: its registers are found as any other's, only what it leaves alone is said)
+      // (an interrupt: its registers are found as any other's, only what it leaves alone is said -- and a far call whose arguments nobody could count, -1:
+      // the analysis finds them, past a return address of four bytes)
+      if (c.model.compare(0, 7, "__int16") == 0 || c.pop < 0) {
         t.first->getOverride().insertProtoOverride(Address(code, (uintb)c.site), p);
         continue;
       }
@@ -2700,9 +2725,17 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
         pieces.intypes.push_back(m.types->getBase(word, TYPE_INT));
         pieces.innames.push_back("p" + std::to_string(k + 1));
       }
+      bool result_known = false;   // (what the function called returns, where that is told: the line speaks of its arguments alone)
+      if (c.callee != 0) {
+        const Funcdata* callee = m.symboltab->getGlobalScope()->queryFunction(Address(code, (uintb)c.callee));
+        if (callee != nullptr && callee->getFuncProto().isOutputLocked()) {
+          pieces.outtype = callee->getFuncProto().getOutputType();
+          result_known = true;
+        }
+      }
       p->setPieces(pieces);
       p->setInputLock(true);
-      p->setOutputLock(false);
+      p->setOutputLock(result_known);
       // (the callee removes them -- or, a C function's, its caller does: only the return address)
       p->setExtraPop((c.model.find("cdecl") != std::string::npos ? 0 : c.pop) +
                      (d.x86_32 ? 4 : c.model.find("far") != std::string::npos ? 4 : 2));
@@ -2935,7 +2968,7 @@ std::shared_ptr<const Program> read(std::istream& in, const std::string& name, c
         (f[0] == "I" ? d.imports : f[0] == "X" ? d.externs : d.funcs).push_back(x);
       } else if (f.size() >= 5 && f[0] == "O") {
         d.calls.push_back({strtoull(f[1].c_str(), nullptr, 16), strtoull(f[2].c_str(), nullptr, 16),
-                           atoi(f[3].c_str()), f[4]});
+                           atoi(f[3].c_str()), f[4], f.size() > 5 ? strtoull(f[5].c_str(), nullptr, 16) : 0});
       } else if (f.size() >= 3 && f[0] == "J") {
         JumpOverride j{strtoull(f[1].c_str(), nullptr, 16), {}};
         std::stringstream ts(f[2]);

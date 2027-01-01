@@ -1,8 +1,8 @@
 // platforms/vxd.hpp -- Windows 95 device drivers: LE images that run in ring 0 (VxDs), written in assembly.
 //
 // What the descriptor says: the 386 in flat ring 0; a driver's register convention (arguments and results in
-// registers, the carry and zero flags an answer too); the driver emulator is the judge's runner; the kit's wasm (the
-// one that knows the DDK's macros) assembles it and wlink links the LE. A driver file is an LE image, or a W3 bundle
+// registers, the carry and zero flags an answer too); the driver emulator is the judge's runner; CodeBreaker's assembler
+// (with the DDK's macros) assembles it and its linker links the LE. A driver file is an LE image, or a W3 bundle
 // of them (vmm32.vxd). The LE reader, the writer of the source and the toolchain's paths are the formats, source and
 // build layers'; they key their own tables on `Id::Vxd`.
 #pragma once

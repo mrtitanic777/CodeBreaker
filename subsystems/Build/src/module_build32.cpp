@@ -9,10 +9,10 @@
 #include <map>
 #include <set>
 
-#include "build/l2cc/measure.hpp"
 #include "build/library_routines32.hpp"
 #include "build/module_internal.hpp"
 #include "build/own_front.hpp"
+#include "toolchain/wincompiler.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
@@ -26,7 +26,6 @@
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
 #include "l2/l2.hpp"
-#include "l2/native_l2.hpp"
 #include "symbols/cpp_eh.hpp"
 
 namespace cb::build::module {
@@ -53,48 +52,11 @@ namespace ct = decompile::c_text;
 
 namespace {
 
-// CB_L2CC_MEASURE=1: each function compiled again through L2 (build/l2cc/measure.hpp) beside what the build compiled -- its tree
-// against the build's final text, with the build's header and options; the counts in <folder>/l2cc.txt. Nothing the build makes changes.
-void measure_through_l2_32(const std::string& module, const ct::Compilable32& m, functions::FunctionBuilder& builder,
-                           const std::map<std::string, std::string>& stems, const std::string& header, const Env& env, const stdfs::path& folder,
-                           const std::map<std::string, std::map<std::string, std::string, std::less<>>>& words) {
-    const translate::native_l2::Library lib = translate::native_l2::Library::builtin();
-    constexpr std::string_view include = "#include \"m.h\"\n\n";
-    std::vector<l2cc::BuiltFunction> functions;
-    for (const auto& [name, stem] : stems) {
-        const std::optional<functions::MadeObject> made = builder.made(folder / (stem + ".obj"));
-        if (!made || !made->text.starts_with(include)) continue;   // (not a function's own compile)
-        l2cc::BuiltFunction f;
-        f.name = name;
-        f.text = made->text.substr(include.size());
-        f.flags = made->flags;
-        if (const auto w = words.find(name); w != words.end()) f.words = w->second;   // (the addresses the build relocated)
-        if (const std::string* t = m.texts.find(name)) f.passed_text = *t;
-        if (const auto it = m.docs.find(name); it != m.docs.end() && it->second != nullptr) {
-            try {
-                f.tree_text = lib.function(translate::l2::to_json(*it->second));
-                f.tree = it->second;
-            } catch (const std::exception&) {
-            }
-        }
-        functions.push_back(std::move(f));
-    }
-    const stdfs::path scratch = folder / "l2cc";
-    const l2cc::Measured measured = l2cc::measure(x86cc::Target::i386, header, functions, scratch, env, {});
-    const std::string text = l2cc::report(module, measured);
-    fs::write_text(folder / "l2cc.txt", text);
-    std::fputs(text.c_str(), stderr);
-    if (measured.differing.empty() && !env::flag("CB_L2CC_KEEP")) {
-        std::error_code ec;
-        stdfs::remove_all(scratch, ec);
-    }
-}
-
 // What the decompiler writes for a value nothing in the function gave: a register its caller left, the stack's own address, an exception frame's place.
 // (Not `in_EAX`: a function with nothing to return gives back what was there.)
 bool says_less_than_the_code(std::string_view text) {
     static const Regex unset(R"(\b(?:in_(?!EAX\b)[A-Z]\w*|unaff_\w+|extraout_\w+|_?register0x\w+|_?unique0x\w+|_?stack0x\w+)\b|)"
-                             R"(\b(?:builtin_\w+|swi|in|out|segment|LOCK|UNLOCK|cpuid\w*|SegmentLimit|TaskRegister|\w+DescriptorTableRegister|rdtsc|rdmsr|wrmsr|clts|invlpg|swap_bytes|)"
+                             R"(\b(?:builtin_\w+|swi|in|out|segment|LOCK|UNLOCK|cpuid\w*|SegmentLimit|TaskRegister|\w+DescriptorTableRegister|[sl][gi]dt|rdtsc|rdmsr|wrmsr|clts|invlpg|swap_bytes|)"
                              R"(f2xm1|from_bcd|to_bcd|fcos|fsin|ffree|fldenv|fpatan|fptan|fscale|extract_significand|extract_exponent|log2)\()");   // (`swi(20h)`: an instruction with no C)
     return unset.search(text).has_value();
 }
@@ -119,13 +81,13 @@ bool thunk_helper(std::string_view name) {
 
 // {function: the symbol its declaration in the header gives it} of the named ones, asked of the compiler: an object that points at each.
 std::map<std::string, std::string> decorated(const std::set<std::string>& names, const std::function<std::string(const std::string&, const std::string&)>& extra,
-                                             const functions::FunctionBuilder& builder, const stdfs::path& folder) {
+                                             const stdfs::path& folder) {
     std::map<std::string, std::string> out;
     if (names.empty()) return out;
     std::string c = "void *codebreaker_names[] = {\n";
     for (const std::string& n : names) c += "  (void *)" + n + ",\n";
     if (!extra("names", c + "};\n").empty()) return out;
-    for (const std::string& symbol : formats::omf::externs(builder.object(folder / "names.obj")))
+    for (const std::string& symbol : formats::omf::externs(fs::read_file(folder / "names.obj")))
         for (const std::string& n : {functions::plain_symbol(symbol), symbol.starts_with("_") ? symbol.substr(1, symbol.find('@') - 1) : symbol})
             if (names.contains(n)) out[n] = symbol;
     return out;
@@ -185,18 +147,10 @@ static void share_imports(const stdfs::path& image) {
 
 std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& original, const ct::Compilable32& prepared, const stdfs::path& folder) const {
     const Services& s = services_;
-    const toolchain::watcom::OpenWatcom& ow = s.open_watcom;
-    const stdfs::path wcc = ow.cc(toolchain::watcom::Target::Win32), wlink = ow.tool("wlink");
-    if (wcc.empty()) throw UsageError("OpenWatcom's 32-bit compiler is not set up (settings.json: openwatcom)");
-    const Env env = ow.environment(toolchain::watcom::Target::Win32);
-    const functions::Compiler cc{wcc, env};
+    const stdfs::path linker = toolchain::wincompiler::linker();
+    const Env env{};   // (these tools need nothing said)
+    const functions::Compiler cc{toolchain::wincompiler::compiler(toolchain::wincompiler::Target::Win32), env};
     functions::FunctionBuilder& builder = *s.builder;
-    builder.keep_in_memory(cc, folder);
-    const struct Release {
-        functions::FunctionBuilder& builder;
-        const stdfs::path& folder;
-        ~Release() { builder.release_memory(folder); }
-    } released{builder, folder};
     std::vector<std::string> cflags = functions::cflags32();
     cflags.push_back("-e=20");
     const formats::pe::Image pe = formats::pe::Image::open(original);
@@ -539,7 +493,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             const bool floats = pieces->takes_floats(start);
             if (floats) by_code.try_emplace(start, "it takes its numbers on the floating-point stack");
             if (floats || (known.starts_with("_CI") && float_helper.test(known))) on_the_stack.insert(start);
-            if (own_front::wanted() && name != at.end() && is_compilers_routine32("_" + name->second)) by_code.try_emplace(start, "a routine that the compiler itself calls (its C would call itself)");
+            if (name != at.end() && is_compilers_routine32("_" + name->second)) by_code.try_emplace(start, "a routine that the compiler itself calls (its C would call itself)");
         }
         for (const std::uint64_t start : starts) {
             const Pieces32::Uses uses = uses_of(start);
@@ -661,7 +615,6 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     attempts.emplace_back();
     std::shared_ptr<decompile::data::Data> d;
     std::vector<std::string> slot_lines;   // the imports whose slot the C reads as a number, for the linker
-    std::map<std::string, std::map<std::string, std::string, std::less<>>> relocated_words;   // (by function: l2cc::BuiltFunction::words)
     // What the functions use that no data section holds: texts and tables the compiler kept beside the code (SHELL32's C used 1100 of them at the
     // original's addresses, where its image has something else).
     read_only.starts = starts;
@@ -724,7 +677,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const std::string why = builder.compile(cc, data_flags, folder, "data", d->source);
         if (!why.empty()) {
             b.data_error = "the data does not compile: " + why;
-        } else if (decompile::data::layout_holds(builder.object(folder / "data.obj"), *d)) {
+        } else if (decompile::data::layout_holds(fs::read_file(folder / "data.obj"), *d)) {
             data_object = "data.obj";
             exported = named;
             break;
@@ -743,7 +696,6 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                                                                               image_base + 0x1000, image_base + pe.optional_header().image_size);
             if (pieces && !relocated.lost.empty()) by_code.try_emplace(va.at(n), std::format("its C has the address {:x} as a number", relocated.lost.front()));
             texts[n] = relocated.text;
-            if (!relocated.words.empty()) relocated_words[n] = relocated.words;
             b.lost_addresses += relocated.lost.size();
             for (const auto& address : relocated.lost) problems += std::format("unplaced\t{}\t{:x}\n", n, address);
         }
@@ -774,7 +726,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             for (const auto& [address, name] : at)
                 if (in_header.contains(name)) declared.insert(name);
         }
-        const std::map<std::string, std::string> symbols = decorated(declared, extra, builder, folder);
+        const std::map<std::string, std::string> symbols = decorated(declared, extra, folder);
         const auto function = [&](std::uint64_t address) -> std::optional<std::string> {
             const auto name = at.find(address);
             if (name == at.end()) return std::nullopt;
@@ -817,8 +769,9 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         std::map<std::uint64_t, std::string> wanted;
         for (const auto& [start, why] : by_code) wanted[start] = function(start).value_or(std::string());
         const std::optional<Pieces32::Section> kept = section_found_by_name(pe);
-        const auto before_data = [&](std::uint64_t address) -> std::optional<std::string> {
-            static constexpr std::uint64_t kBefore = 0x2000;   // (a window's own messages begin at 400h, so four bytes each at 1000h)
+        const auto before_data = [&](std::uint64_t address, bool inside) -> std::optional<std::string> {
+            // (a window's own messages begin at 400h, so four bytes each at 1000h; where no table can begin, a number of 16 bits, eight bytes each)
+            const std::uint64_t kBefore = inside ? 0x80000 : 0x2000;
             const formats::pe::Section *in = nullptr, *next = nullptr;
             for (const formats::pe::Section& s : pe.sections()) {
                 const std::uint64_t from = image_base + s.virtual_address;
@@ -912,7 +865,6 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         for (const auto& [start, why] : made.refused) b.assembly_refused[at.contains(start) ? at.at(start) : std::format("{:x}", start)] = why;
     }
     const std::map<std::string, std::string>& stems = compiled.stems;
-    if (env::flag("CB_L2CC_MEASURE")) measure_through_l2_32(b.name, m, builder, stems, header, env, folder, relocated_words);
     b.rejected = compiled.dropped;
     for (const auto& [name, why] : b.assembled) problems += std::format("assembled\t{}\t{}\n", name, why);
     for (const auto& [name, why] : b.assembly_refused) problems += std::format("refused\t{}\t{}\n", name, why);
@@ -954,11 +906,6 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       "option quiet, map, caseexact",
                                       std::format("option modname='{}'", iface.name),
                                       std::format("option offset=0x{:X}", image_base)};
-    const bool has_library = !own_front::wanted();   // (else the routines our code calls are ours: library_routines32)
-    if (has_library) {
-        lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32)));
-        lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32).parent_path()));   // (the libraries of floating point)
-    }
     // The original's DOS part, where it is a program of its own and not the usual message: XCOPY32 and REGEDIT are used from DOS as well.
     constexpr std::uint32_t kMessageEnds = 0x200;
     const Bytes program = fs::read_file(original);
@@ -979,11 +926,11 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     if (data_object && std::ranges::any_of(d->parts, &decompile::data::Part::shared)) lines.push_back("segment " + std::string(decompile::data::kSharedSegment) + " shared");
     const bool all_shared = data_object && shares_all_it_writes(pe);
     if (all_shared) {
-        lines.push_back("segment class 'DATA' shared");   // (not `segment type data`: wlink takes that for the code)
+        lines.push_back("segment class 'DATA' shared");   // (not `segment type data`: the linker takes that for the code)
         lines.push_back("segment class 'BSS' shared");
     }
     if (!resources::read_module(original).resources.empty()) {
-        b.resources = resources::rebuild(ow, original, folder);
+        b.resources = resources::rebuild(original, folder);
         if (b.resources->link_res) lines.push_back("option resource=" + b.resources->link_res->filename().string());
     }
     // the functions the original imports by name, bound to the same DLL; then those by ordinal (an ordinal is written as a bare number: `'MOD'.'@17'`
@@ -1006,7 +953,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     lines.insert(lines.end(), asm_lines.begin(), asm_lines.end());
     lines.insert(lines.end(), slot_lines.begin(), slot_lines.end());
     for (const std::string& o : objects) {
-        const Bytes obj = builder.object(folder / o);
+        const Bytes obj = fs::read_file(folder / o);
         std::vector<std::string> binds = s.import_lines32 ? s.import_lines32(obj, original, import_names) : std::vector<std::string>();
         for (const std::string& sym : formats::omf::externs(obj)) {
             if (const auto mm = ordinal_import.full_match(sym)) {
@@ -1071,21 +1018,17 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         lines.insert(lines.end(), directives.lines.begin(), directives.lines.end());
         b.exports_missing = std::move(directives.missing);
     }
-    if (functions::with_wincompiler()) {
-        std::vector<Bytes> made;
-        for (const std::string& o : objects) made.push_back(builder.object(folder / o));
-        if (const std::set<std::string> wanted = library_routines32_missing(made, lines); !wanted.empty()) {
-            fs::write_file(folder / "library.obj", library_routines32_object(wanted));
-            lines.push_back("file library.obj");
-            const auto system = pe.exports();
-            library_routines32_import_lines(wanted, lines, [&](const std::string& name) { return std::ranges::any_of(system, [&](const formats::pe::Export& e) { return e.name == name; }); });
-        }
-    }
-    for (std::string_view x : text::split(toolchain::watcom::kRuntimeLibrary, '\n')) {
-        if (has_library && !text::trim(x).empty()) lines.emplace_back(text::trim(x));
+    // (every routine our code calls is among ours)
+    std::vector<Bytes> made;
+    for (const std::string& o : objects) made.push_back(fs::read_file(folder / o));
+    if (const std::set<std::string> wanted = library_routines32_missing(made, lines); !wanted.empty()) {
+        fs::write_file(folder / "library.obj", library_routines32_object(wanted));
+        lines.push_back("file library.obj");
+        const auto system = pe.exports();
+        library_routines32_import_lines(wanted, lines, [&](const std::string& name) { return std::ranges::any_of(system, [&](const formats::pe::Export& e) { return e.name == name; }); });
     }
     const auto link = [&] {
-        return link_resolving(b, builder, wlink, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
+        return link_resolving(b, linker, env, folder, lines, [&](const std::string& symbol) { return stand_in_from_header(header, symbol); }, extra);
     };
     std::optional<stdfs::path> image = link();
     if (const auto moved = image ? another_place(original, pe, formats::pe::Image::open(*image).optional_header().image_size) : std::nullopt) {
@@ -1093,10 +1036,10 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         b.absent.clear();
         image = link();
     }
-    // (a program that calls a stand-in, or has 0 for its data, runs and does something else. The usual build still delivers it and says so in its report)
-    if (own_front::wanted() && image) {
+    // (a program that calls a stand-in, or has 0 for its data, runs and does something else)
+    if (image) {
         if (const std::string missing = missing_parts(b); !missing.empty()) {
-            b.error = missing + " (CB_OWN_FRONT=0 builds the module as before, with these parts missing)";
+            b.error = missing;
             return std::nullopt;
         }
     }

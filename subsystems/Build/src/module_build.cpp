@@ -9,7 +9,6 @@
 #include "base/cache.hpp"
 #include "build/module_internal.hpp"
 #include "build/module_microsoft.hpp"
-#include "build/own_front.hpp"
 #include "build/source_form.hpp"
 #include "build/working_folder.hpp"
 #include "core/env.hpp"
@@ -74,8 +73,17 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     const stdfs::path folder = *b.folder;
     std::error_code ec;
     stdfs::create_directories(folder, ec);
-    say(log, std::format("{}: decompiling", b.name));
-    const Prepared prepared = s.prepare(path, folder / "decompiled");
+    const std::shared_ptr<const Prepared> ready = [&] {
+        if (options.prepared && options.prepared->win16 && options.prepared->as_written) {
+            options.prepared->win16->made.update_texts(*options.prepared->as_written);
+            return options.prepared;
+        }
+        say(log, std::format("{}: decompiling", b.name));
+        auto made = std::make_shared<Prepared>(s.prepare(path, folder / "decompiled"));
+        if (made->win16) made->as_written = made->win16->made.texts();
+        return std::shared_ptr<const Prepared>(std::move(made));
+    }();
+    const Prepared& prepared = *ready;
     b.functions = prepared.functions;
     bool from_cache = false;
     const std::shared_ptr<decompile::c_text::Module16>& m16 = prepared.win16;
@@ -101,6 +109,7 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
         now.gated = b.gated;
         now.gate = !gated || from_cache || options.gate;
         next.late = late_marks;
+        next.prepared = ready;
         next.gated = std::move(merged);
         next.gate = gate;
         if (is_same_round(now, next)) {
@@ -198,9 +207,8 @@ Built ModuleBuilder::build(std::string_view module, const BuildOptions& options)
     if (options.check_source && b.source_form) {   // (the image as the link wrote it: m.dll, before the whole file is made)
         source_form::SourceForm form;
         form.folder = *b.source_form;
-        form.own_front = own_front::wanted();
-        say(log, std::format("{}: making its source form with {}", b.name, form.own_front ? "nmake" : "wmake"));
-        b.source_check = source_form::check(form, s.open_watcom, folder / "source_check", folder / "m.dll");
+        say(log, std::format("{}: making its source form with nmake", b.name));
+        b.source_check = source_form::check(form, folder / "source_check", folder / "m.dll");
     }
     if (m16) b.calls = calls_beside(b, *m16);
     check(b);
@@ -356,17 +364,15 @@ cli::Command ModuleBuilder::command() const {
                     const microsoft::Tools tools = microsoft::tools_for(header.linker_major, header.linker_minor, s.microsoft_compilers);
                     const stdfs::path folder = b.image->parent_path() / "microsoft" / b.name / "work";
                     const int at_once = s.workers ? s.workers() : 1;
-                    s.builder->write_sources(*b.folder);   // (read from there; the build itself kept them in memory)
                     microsoft::Made second = microsoft::build(b, tools, folder, at_once);
                     if (!second.refused_c.empty() || !second.without_result.empty()) {
-                        // (C OpenWatcom takes and this compiler does not: those functions as their instructions, which takes the build before it again)
+                        // (C our compiler takes and this one does not: those functions as their instructions, which takes the build before it again)
                         BuildOptions again;
                         again.only_c.emplace(second.kept_c.begin(), second.kept_c.end());
                         again.call = false;
                         again.outdir = folder.parent_path() / "first";
                         const Built split = build(name, again);
                         const std::string refused = text::join(second.refused_c, ", "), without = text::join(second.without_result, ", ");
-                        if (split.linked()) s.builder->write_sources(*split.folder);
                         if (split.linked()) second = microsoft::build(split, tools, folder, at_once);
                         if (!refused.empty()) second.notes.push_back("kept as instructions because this compiler does not take their C: " + refused);
                         if (!without.empty()) second.notes.push_back("kept as instructions because their C leaves out their result: " + without);

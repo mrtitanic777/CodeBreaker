@@ -9,7 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "toolchain/vxd/driver.hpp"
-#include "toolchain/watcom.hpp"
+#include "toolchain/wincompiler.hpp"
 #include "formats/exepack.hpp"
 #include "formats/mzfile.hpp"
 #include "formats/pklite.hpp"
@@ -713,7 +713,7 @@ Result dos_and_windows(Context& cx, const std::filesystem::path& path, const Byt
     result.file_same = together == original;
     std::erase_if(result.remarks, [](const std::string& r) { return r.starts_with("the file differs"); });
     if (!*result.file_same) {
-        result.remarks.push_back(std::format("the file is {} bytes, the original {}: the module is {}'s build of its reconstruction", together.size(), original.size(), toolchain::watcom::compiler_name()));
+        result.remarks.push_back(std::format("the file is {} bytes, the original {}: the module is {}'s build of its reconstruction", together.size(), original.size(), toolchain::wincompiler::kName));
     }
     std::string extra;
     if (!b.stand_ins.empty()) {
@@ -807,7 +807,7 @@ Result driver_and_vxd(Context& cx, const std::filesystem::path& path, const Byte
         result.equivalent = r.same && v.same;
         if (result.equivalent) {
             result.notes.push_back(std::format("the driver is the original's byte for byte and the VxD the same module (objects, descriptor, services, exports); laid out by "
-                                               "{}'s linker, its tables differ", toolchain::watcom::compiler_name()));
+                                               "{}'s linker, its tables differ", toolchain::wincompiler::kName));
         }
     }
     return result;
@@ -845,7 +845,7 @@ std::filesystem::path rebuild_program(const std::filesystem::path& folder, const
         rebuild_program(folder / text::lower(*facts->packer), options, text::lower(*facts->packer) + ".build.json");
     }
     const build::assembly::Made object = build::assembly::assemble(options.tools, folder / (stem + ".asm"), folder);
-    if (!object.file) throw ToolError("wasm", 1, object.log, "the assembler rejects the source");
+    if (!object.file) throw ToolError(std::string(toolchain::wincompiler::kAssembler), 1, object.log, "the assembler rejects the source");
     const std::filesystem::path product = desc.at("product").get<std::string>();
     const std::filesystem::path out = folder / product;
     std::vector<std::string> lines;
@@ -855,7 +855,7 @@ std::filesystem::path rebuild_program(const std::filesystem::path& folder, const
         if (!t.empty() && !text::istarts_with(line, "name ")) lines.emplace_back(line);
     }
     const build::assembly::Made linked = build::assembly::link(options.tools, lines, out, folder);
-    if (!linked.file) throw ToolError("wlink", 1, linked.log, "the linker rejects the objects");
+    if (!linked.file) throw ToolError(std::string(toolchain::wincompiler::kLinker), 1, linked.log, "the linker rejects the objects");
     if (desc.contains("regs") && desc["regs"].is_array() && desc["regs"].size() == 4) {
         Bytes file = fs::read_file(*linked.file);
         put_word(file, 0x0E, desc["regs"][0].get<std::uint32_t>());
@@ -896,11 +896,10 @@ as the original's, packed again), .COM files, device drivers, IO.SYS, and a DOS 
 )";
 }
 
-Options options_for(const toolchain::watcom::OpenWatcom& open_watcom, const std::filesystem::path& probes) {
+Options options_for(const std::filesystem::path& probes) {
     Options o;
-    o.tools.wasm = build::driver::tool(open_watcom, "wasm");   // the same assembler and linker as build/driver.tool: the verifier profile names them
-    o.tools.wlink = build::driver::tool(open_watcom, "wlink");
-    o.tools.env = open_watcom.environment(toolchain::watcom::Target::Win32);
+    o.tools.assembler = toolchain::wincompiler::assembler();
+    o.tools.linker = toolchain::wincompiler::linker();
     o.probes = probes;
     return o;
 }

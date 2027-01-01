@@ -109,6 +109,22 @@ CB_TEST("emulate.native_driver.records_a_run", [] {
     CB_CHECK_EQ(rec.outside, 0);
 });
 
+// A double is stored as one write of eight bytes: its upper half is all there is of 1.0.
+CB_TEST("emulate.native_driver.a_stored_double_is_recorded_whole", [] {
+    Engine e;
+    const Bytes store{0xD9, 0xE8, 0xDD, 0x5C, 0x24, 0xF0, 0xC3};   // fld1 / fstp qword [esp-10h] / ret
+    emu::unicorn::check(emu::unicorn::api().uc_mem_write(e.engine, kCode, store.data(), store.size()), "write code");
+    nt::Governor gov{0, 100000};
+    DriverRun run(e.engine, base(gov));
+    CB_CHECK_EQ(run.start(kCode, 1001), 0);
+    const DriverRecord rec = run.collect();
+    run.detach();
+    CB_CHECK_EQ(rec.mem_writes.size(), 1u);
+    if (rec.mem_writes.size() != 1) return;
+    CB_CHECK_EQ(rec.mem_writes[0].size, 8u);
+    CB_CHECK_EQ(rec.mem_writes[0].value, 0x3FF0000000000000ull);
+});
+
 CB_TEST("emulate.native_driver.a_resolver_that_throws_comes_out_of_the_run", [] {
     Engine e;
     nt::Governor gov{0, 100000};

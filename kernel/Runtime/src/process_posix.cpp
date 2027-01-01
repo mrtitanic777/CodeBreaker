@@ -20,6 +20,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
 
@@ -189,7 +190,9 @@ std::unique_ptr<Process::Impl> launch(const ProcessSpec& spec, bool stdin_pipe) 
     impl->tool = spec.argv[0];
 
     const Env env = effective_env(spec);
-    const auto program = resolve_program(spec.argv[0], env, spec.cwd);
+    auto program = resolve_program(spec.argv[0], env, spec.cwd);
+    // (a part of this program: it is started again, and the name it is started by says which part it is to be)
+    if (!program && parts::is_inside(fs::from_text(spec.argv[0]))) program = fs::executable_path();
     if (!program) throw ToolError(spec.argv[0], 0, "", "cannot start: program not found");
 
     Fd child_in, child_out, child_err;
@@ -328,11 +331,7 @@ bool wait_for(Process::Impl& impl, std::optional<std::chrono::milliseconds> time
 }  // namespace
 
 ProcessResult run(const ProcessSpec& spec) {
-    const auto watched = watch_before(spec);   // (the watchers added at startup: x86link's cases)
-    if (std::optional<ProcessResult> in = run_in_process(spec)) {   // (a program this process runs itself: x86link)
-        watch_after(watched, spec, *in);
-        return std::move(*in);
-    }
+    if (std::optional<ProcessResult> in = run_in_process(spec)) return std::move(*in);   // (a program this process runs itself: a build tool of the kernel)
     auto impl = launch(spec, !spec.stdin_data.empty());
     ProcessResult result;
 
@@ -367,7 +366,6 @@ ProcessResult run(const ProcessSpec& spec) {
     result.out = std::move(out_bytes);
     result.err = std::move(err_bytes);
     result.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - impl->started);
-    watch_after(watched, spec, result);
     return result;
 }
 

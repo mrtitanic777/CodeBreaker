@@ -731,10 +731,42 @@ static bool reads_by_number(std::string_view line) {
     return m != "jmp" && m != "call" && open != std::string_view::npos && close != std::string_view::npos && line.substr(open, close - open).find('*') != std::string_view::npos;
 }
 
+// ... or by a number a register holds already multiplied, `[eax + table]` (GLU32's rows of 900h bytes, the first of them number 1).
+static bool reads_by_register(std::string_view line) {
+    static const Regex held(R"(\[[^\]]*\be(?:[abcd]x|[sd]i|bp)\b[^\]]*\])");
+    if (const std::size_t comment = line.find("; "); mnemonic_of(line) == "db" && comment != std::string_view::npos) line.remove_prefix(comment + 2);
+    const std::string_view m = mnemonic_of(line);
+    return m != "jmp" && m != "call" && held.test(line);
+}
+
+// Whether no table can begin at an instruction, or inside it: the one in front goes on into it, and no table of the code itself begins just behind (one whose
+// numbers begin at 1 is named by the place an element before it: ICCVID's squares, ACCESS.CPL's times).
+bool Pieces32::no_table_at(std::uint64_t address) const {
+    static constexpr std::uint64_t kBehind = 256;   // (thirty-two elements of eight bytes: OLEAUT32's powers of ten are counted from 27 before the first)
+    const auto it = at_.find(address);
+    if (it == at_.end()) return false;
+    for (std::size_t i = it->second; i < listing_.lines.size() && listing_.lines[i].at <= address + kBehind; ++i) {
+        const std::string_view text = text::trim(listing_.lines[i].text);
+        if (listing_.lines[i].label || !text.starts_with("db ") || text.find(';') != std::string_view::npos || call_in_bytes(listing_.lines[i])) continue;
+        // (what only fills up to the next function is no table)
+        const std::vector<std::string_view> bytes = text::split(text.substr(3), ',');
+        if (std::ranges::any_of(bytes, [&](std::string_view b) { return text::trim(b) != text::trim(bytes[0]); })) return false;
+    }
+    for (std::size_t i = it->second; i > 0; --i) {
+        std::string_view line = listing_.lines[i - 1].text;
+        if (listing_.lines[i - 1].label || line.find(" equ $") != std::string_view::npos) continue;
+        if (const std::size_t comment = line.find("; "); mnemonic_of(line) == "db" && comment != std::string_view::npos) line.remove_prefix(comment + 2);
+        const std::string_view m = mnemonic_of(line);
+        const bool data = m == "db" || m == "dw" || m == "dd" || m == "dq" || m == "times" || m == "align";
+        return !data && !m.empty() && m != "jmp" && !m.starts_with("ret") && !m.starts_with("iret") && m != "int3" && m != "nop" && m != "hlt";
+    }
+    return false;
+}
+
 Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wanted, const std::set<std::uint64_t>& middles,
                                  const std::function<std::optional<std::string>(std::uint64_t)>& function,
                                  const std::function<std::optional<std::string>(std::uint64_t)>& data, const std::optional<Section>& kept,
-                                 const std::function<std::optional<std::string>(std::uint64_t)>& before_data) const {
+                                 const std::function<std::optional<std::string>(std::uint64_t, bool)>& before_data) const {
     Object out;
     std::map<std::uint64_t, std::string> as, pieces;
     std::set<std::string> externs, slots;
@@ -781,6 +813,7 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
                 }
                 bool outside = false, no_code = false;
                 const bool indexed = reads_by_number(line.text) || (m == "dd" && i > first && reads_by_number(listing_.lines[i - 1].text));
+                const bool based = indexed || reads_by_register(line.text) || (m == "dd" && i > first && reads_by_register(listing_.lines[i - 1].text));
                 std::string said = each_word(line.text, [&](std::string_view w) -> std::string {
                     const std::string same(w);
                     if (w.starts_with("__imp_")) slots.insert(same);
@@ -801,8 +834,8 @@ Pieces32::Object Pieces32::write(const std::map<std::uint64_t, std::string>& wan
                             return std::format("({}+0x{:x})", *place, *a - table->second);
                         }
                     }
-                    if (indexed && before_data && code(*a))
-                        if (const auto place = before_data(*a)) {
+                    if (const bool no_table = based && before_data && code(*a) && no_table_at(*a); no_table || (indexed && before_data && code(*a)))
+                        if (const auto place = before_data(*a, no_table)) {
                             externs.insert(place->substr(0, place->find_first_of("+-")));
                             return "(" + *place + ")";
                         }

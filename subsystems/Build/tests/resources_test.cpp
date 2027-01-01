@@ -1,6 +1,6 @@
 // Tests of build/resources: the pieces of an .rc statement, the statements of every kind of resource on real
 // templates, the .rc and payload files of real 16-bit and 32-bit modules, reading the compiler's .res layout, comparing
-// two sets of resources, and -- when OpenWatcom is named in CB_OPENWATCOM -- the whole round trip through wrc.
+// two sets of resources, and the whole round trip.
 //
 // What an old harness (recorded outputs on 28 Windows 95 modules)
 // established, and these tests reproduce: the .rc and every payload file of 25 of the 28 modules byte for byte (the first
@@ -30,7 +30,6 @@
 #include "core/log.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
-#include "usual_build.hpp"
 
 namespace {
 
@@ -102,12 +101,6 @@ CB_TEST("build.resources.quoted_refuses_what_the_compiler_cannot_take", [] {
         CB_CHECK(!r.ok());
         CB_CHECK_EQ(std::string(r.error().kind()), std::string("NoSourceForm"));
     }
-    // the compiler counts a string table's UTF-8 strings in bytes, not characters: beyond ASCII, no source form there
-    const auto counted = br::quoted("\xE2\x82\xAC", Text::Unicode, true);
-    CB_CHECK(!counted.ok());
-    CB_CHECK_EQ(std::string(counted.error().kind()), std::string("NoSourceForm"));
-    CB_CHECK_EQ(br::quoted("ascii only", Text::Unicode, true).value(), std::string("\"ascii only\""));
-    CB_CHECK_EQ(br::quoted("caf\xC3\xA9", Text::Wide, true).value(), std::string("\"caf\\351\""));   // octal is counted right
 });
 
 // ---- the statements of the kinds that have a source form ----------------------------------------------------------
@@ -324,9 +317,7 @@ CB_TEST("build.resources.a_resource_beyond_latin1_makes_the_whole_source_utf8", 
     CB_CHECK_EQ(files, std::size_t{2});
 });
 
-CB_TEST("build.resources.string_tables_beyond_ascii_are_payloads_in_a_utf8_source", [] {
-    cb::testing::needs_open_watcoms_tools();
-    // the compiler counts a UTF-8 string table's strings in bytes: such a table is carried as it is
+CB_TEST("build.resources.string_tables_beyond_ascii_are_text_in_a_utf8_source", [] {
     br::Module m;
     m.path = "t.dll";
     m.text = Text::Unicode;
@@ -344,11 +335,18 @@ CB_TEST("build.resources.string_tables_beyond_ascii_are_payloads_in_a_utf8_sourc
     m.resources = {table, ascii};
     cb::fs::ScopedTempDir dir("cb-res");
     const br::RcFiles rc = br::write_rc(m, dir.path());
-    CB_CHECK_EQ(rc.how.fallback.size(), std::size_t{1});
-    CB_CHECK_EQ(rc.how.text.size(), std::size_t{1});
+    CB_CHECK(rc.how.fallback.empty());
+    CB_CHECK_EQ(rc.how.text.size(), std::size_t{2});
     const std::string text = cb::fs::read_text(rc.rc);
-    CB_CHECK(contains(text, "1 6 \"res/string_1_0409.bin\"\n"));
-    CB_CHECK(contains(text, "STRINGTABLE\nBEGIN\n  16, \"hi\"\nEND\n"));
+    CB_CHECK(contains(text, "  0, \"\xE2\x82\xAC" "1\"\n"));
+    CB_CHECK(contains(text, "  16, \"hi\"\n"));
+    // ... and the compiler gives the same tables back
+    const br::Compiled made = br::compile_own(rc.rc, dir.path() / "own.res", rc.text);
+    CB_CHECK_EQ(made.log, std::string());
+    CB_CHECK(made.res.has_value());
+    br::Rebuilt r;
+    br::compare(m.resources, br::read_res(cb::fs::read_file(*made.res), true), true, r);
+    CB_CHECK_EQ(r.identical, std::size_t{2});
 });
 
 CB_TEST("build.resources.a_name_with_no_source_form_is_a_no_source_form_error", [] {
@@ -663,27 +661,16 @@ CB_TEST("build.resources.the_result_says_what_came_back", [] {
 
 CB_TEST("build.resources.rebuild_of_a_module_without_resources_says_so", [] {
     cb::fs::ScopedTempDir dir("cb-res");
-    const br::Rebuilt r = br::rebuild(cb::toolchain::watcom::OpenWatcom(stdfs::path()), module("find.exe"), dir.path());
+    const br::Rebuilt r = br::rebuild(module("find.exe"), dir.path());
     CB_CHECK_EQ(r.error, std::string("the module has no resources"));
     CB_CHECK(!r.same());
     CB_CHECK(!r.rc.has_value());
 });
 
-CB_TEST("build.resources.without_a_resource_compiler_the_compile_is_a_tool_error", [] {
-    cb::testing::needs_open_watcoms_tools();
+// A real module goes through the whole round trip: written, compiled, read back and compared.
+CB_TEST("build.resources.a_16_bit_module_survives_the_round_trip", [] {
     cb::fs::ScopedTempDir dir("cb-res");
-    cb::fs::write_text(dir.path() / "x.rc", "");
-    CB_CHECK_THROWS_AS(cb::ToolError, (void)br::compile_rc(cb::toolchain::watcom::OpenWatcom(dir.path() / "no-openwatcom"), dir.path() / "x.rc", Text::Wide));
-    CB_CHECK_THROWS_AS(cb::ToolError, (void)br::rebuild(cb::toolchain::watcom::OpenWatcom(dir.path() / "no-openwatcom"), module("charmap.exe"), dir.path() / "out"));
-});
-
-// With CB_OPENWATCOM (the OpenWatcom tree) set, a real module goes through the whole round trip: written, compiled by
-// wrc, read back and compared.
-CB_TEST("build.resources.a_16_bit_module_survives_the_round_trip_through_wrc", [] {
-    const std::optional<std::string> root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
-    const cb::toolchain::watcom::OpenWatcom ow{cb::fs::from_text(*root)};
-    cb::fs::ScopedTempDir dir("cb-res");
-    const br::Rebuilt r = br::rebuild(ow, module("charmap.exe"), dir.path());
+    const br::Rebuilt r = br::rebuild(module("charmap.exe"), dir.path());
     CB_CHECK_EQ(r.error, std::string());
     CB_CHECK(r.same());
     CB_CHECK_EQ(r.total, std::size_t{6});
@@ -697,11 +684,9 @@ CB_TEST("build.resources.a_16_bit_module_survives_the_round_trip_through_wrc", [
     CB_CHECK_EQ(back.size(), std::size_t{8});
 });
 
-CB_TEST("build.resources.a_32_bit_module_survives_the_round_trip_through_wrc", [] {
-    const std::optional<std::string> root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
-    const cb::toolchain::watcom::OpenWatcom ow{cb::fs::from_text(*root)};
+CB_TEST("build.resources.a_32_bit_module_survives_the_round_trip", [] {
     cb::fs::ScopedTempDir dir("cb-res");
-    const br::Rebuilt r = br::rebuild(ow, module("xcopy32.exe"), dir.path());
+    const br::Rebuilt r = br::rebuild(module("xcopy32.exe"), dir.path());
     CB_CHECK_EQ(r.error, std::string());
     CB_CHECK(r.same());
     CB_CHECK_EQ(r.total, std::size_t{3});
@@ -711,11 +696,9 @@ CB_TEST("build.resources.a_32_bit_module_survives_the_round_trip_through_wrc", [
 });
 
 CB_TEST("build.resources.a_resource_the_compiler_rejects_is_carried_as_a_payload", [] {
-    const std::optional<std::string> root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
-    const cb::toolchain::watcom::OpenWatcom ow{cb::fs::from_text(*root)};
     // a 16-bit module's version block is the example the compiler gets wrong; SETUP.EXE has one and an icon group
     cb::fs::ScopedTempDir dir("cb-res");
-    const br::Rebuilt r = br::rebuild(ow, module("resources/SETUP.EXE"), dir.path());
+    const br::Rebuilt r = br::rebuild(module("resources/SETUP.EXE"), dir.path());
     CB_CHECK_EQ(r.error, std::string());
     CB_CHECK(r.same());
     CB_CHECK_EQ(r.fallback, std::size_t{1});
@@ -723,7 +706,6 @@ CB_TEST("build.resources.a_resource_the_compiler_rejects_is_carried_as_a_payload
     CB_CHECK(r.not_source[0] == key(fr::kVersion, 1));
 });
 
-// (without Open Watcom)
 CB_TEST("build.resources.our_own_compiler_makes_the_scripts_of_both_kinds_of_modules", [] {
     for (const char* name : {"charmap.exe", "xcopy32.exe", "comcat.dll"}) {
         cb::fs::ScopedTempDir dir("cb-res");
@@ -764,10 +746,8 @@ CB_TEST("build.resources.the_command_names_a_module_it_cannot_find", [] {
 });
 
 CB_TEST("build.resources.the_command_prints_a_line_and_the_rc_it_wrote", [] {
-    const std::optional<std::string> root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
     cb::fs::ScopedTempDir dir("cb-res");
     br::Environment env;
-    env.open_watcom = cb::toolchain::watcom::OpenWatcom(cb::fs::from_text(*root));
     env.retail = [&](std::string_view name) -> std::optional<stdfs::path> {
         return name == "charmap.exe" ? std::optional<stdfs::path>(module("charmap.exe")) : std::nullopt;
     };

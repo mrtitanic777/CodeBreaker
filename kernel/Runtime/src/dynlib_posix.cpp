@@ -14,10 +14,15 @@
 
 #include "core/dynlib.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 
 namespace cb {
 
 DynLib DynLib::load(const std::filesystem::path& path) {
+    std::error_code none;
+    if (parts::is_inside(path) && !std::filesystem::exists(path, none)) {   // (a part of this program: it exports the part's functions)
+        if (void* const program = ::dlopen(nullptr, RTLD_NOW)) return DynLib(program, path);
+    }
     // RTLD_LOCAL: the library's symbols stay its own (as a DLL's do); RTLD_NOW: an unresolved symbol is an error here, not at the call.
     void* module = ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (module == nullptr) {

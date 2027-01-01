@@ -5,11 +5,11 @@
 Building programs again from source: the assemblers, the build of whole modules, and disc and boot images.
 
 A library linked into the program (RULES.md, "Linked components"), built by `cmake/Build.cmake` as `cb_build`.
-The C compilers and the linker are the kernel's (`Core.BuildTools`): `build/x86cc/x86cc.hpp` and `build/period_link.hpp` call its `Bd` functions.
+The C compiler and the linkers are the kernel's (`Core.BuildTools`): `build/own_front.hpp`, `build/own_tools.hpp` and `build/period_link.hpp` call its `Bd` functions.
 
 `build MODULE --microsoft` builds a 32-bit module a second time, with the Microsoft tools of its day (`module_microsoft.hpp`): the
 compiler and linker the version in its header says, MASM for what was kept as instructions, and the resource compiler of the same kit.
-It says how many functions have the original's bytes again. The OpenWatcom build comes first and stays the one that is judged.
+It says how many functions have the original's bytes again. The build with WinCompiler comes first and stays the one that is judged.
 
 `swift_program.hpp` makes a Windows program from Swift source, with these same tools and nothing else (`codebreaker compile PROGRAM.swift`).
 

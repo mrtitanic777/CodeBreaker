@@ -58,7 +58,7 @@ private:
 
 class Image {
 public:
-    explicit Image(const ne::Module& module) : module_(module), segments_(module.segments()), modules_(module.module_refs()) {
+    explicit Image(const ne::Module& module) : module_(module), segments_(decompile::describe::segments_read(module)), modules_(module.module_refs()) {
         for (const ne::Entry& e : module.entries())
             if (e.kind != ne::Entry::Kind::Unused) entries_[e.ordinal] = {e.segment, e.offset};
     }

@@ -98,9 +98,8 @@ CB_TEST("build.late_pointers.a_module_is_the_same_without_the_cache", [] {
         const std::filesystem::path out = dir.path() / ("out" + no_cache);
         process::ProcessSpec spec;
         spec.argv = {fs::to_text(program), "build", fs::to_text(dir.path() / "late.dll"), "--module", "--out", fs::to_text(out)};
-        spec.env = {{"CB_NO_CACHE", no_cache}, {"CB_OWN_FRONT", "1"}, {"CB_C_FROM", fs::to_text(dir.path() / "by_hand")}, {"CB_STATE", fs::to_text(dir.path() / ("state" + no_cache))},
+        spec.env = {{"CB_NO_CACHE", no_cache}, {"CB_C_FROM", fs::to_text(dir.path() / "by_hand")}, {"CB_STATE", fs::to_text(dir.path() / ("state" + no_cache))},
                     {"CB_SERVICE", "off"},     {"CB_JOBS", "2"}};
-        spec.env_remove = {"CB_WLINK", "CB_WCC", "CB_WASM"};
         spec.err = process::Capture::Merge;
         spec.timeout = std::chrono::minutes(5);   // (some seconds)
         const process::ProcessResult r = process::run(spec);

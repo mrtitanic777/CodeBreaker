@@ -17,7 +17,6 @@
 #include "symbols/flat_thunk.hpp"
 #include "symbols/prototypes.hpp"
 #include "toolchain/vxd/driver.hpp"
-#include "toolchain/watcom.hpp"
 
 namespace cb::parts {
 
@@ -32,8 +31,6 @@ constexpr CommandDoc kDocs[] = {
     {"source-score", "source-score <curated folder> <source form> [--pairs]", "a source form scored against hand-curated C of the module, by kind of gap"},
     {"disc", "disc <folder> <out.iso>", "write a CD image (also --list, --extract)"},
 };
-
-toolchain::watcom::OpenWatcom open_watcom(const Surroundings& around) { return toolchain::watcom::OpenWatcom::from_settings(around.config.text("openwatcom")); }
 
 // flat-thunk: the period tools from the settings, the SDK prototypes read from the headers when first asked
 cli::Command flat_thunk(const Surroundings& around) {
@@ -59,7 +56,7 @@ cli::Command flat_thunk(const Surroundings& around) {
     return build::flat_thunk::command(std::move(services));
 }
 
-// driver-build: OpenWatcom's wasm/wlink against the Windows 95 DDK's 32-bit includes; originals from the corpus
+// driver-build: CodeBreaker's assembler and linker against the Windows 95 DDK's 32-bit includes; originals from the corpus
 cli::Command driver_build(const Surroundings& around) {
     build::driver::Environment environment;
     std::filesystem::path design_reference;
@@ -68,7 +65,7 @@ cli::Command driver_build(const Surroundings& around) {
     } catch (const Error&) {
     }
     const std::filesystem::path kit = symbols::driver_services::find_include_dir(around.config.text("driver_kit"), design_reference);
-    environment.tools = build::driver::find_tools(open_watcom(around), kit, around.config.state());
+    environment.tools = build::driver::find_tools(kit, around.config.state());
     environment.retail = around.retail();
     for (const auto& [name, copies] : *around.corpus->index())
         if (!copies.empty() && formats::detect::holds_drivers(copies.front())) environment.corpus_drivers.push_back(copies.front());
@@ -84,11 +81,10 @@ cli::Command driver_build(const Surroundings& around) {
 void introduce(Commands& commands, const Surroundings& around) {
     commands.later("flat-thunk", [around] { return flat_thunk(around); });
     commands.later("driver-build", [around] { return driver_build(around); });
-    // a module's resources as .rc and files, compiled with OpenWatcom's wrc and compared; without --out into the module's project folder
+    // a module's resources as .rc and files, compiled and compared; without --out into the module's project folder
     // (Converted/<name>/assets/resources/)
     commands.later("resources", [around] {
         build::resources::Environment environment;
-        environment.open_watcom = open_watcom(around);
         environment.retail = around.retail();
         environment.project = [converted = around.config.converted_root()](const std::filesystem::path& binary) { return store::converted::Store(converted).project(binary); };
         return build::resources::command(environment);

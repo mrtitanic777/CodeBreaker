@@ -1,5 +1,7 @@
 #include "toolchain/vxd/driver.hpp"
 
+#include "toolchain/wincompiler.hpp"
+
 #include <algorithm>
 #include <format>
 #include <set>
@@ -143,15 +145,6 @@ std::string trimmed_line(std::string_view line) {
 
 // ---- the tools -------------------------------------------------------------------------------------------------
 
-stdfs::path tool(const toolchain::watcom::OpenWatcom& open_watcom, std::string_view name) {
-    if (!open_watcom.root().empty() && !toolchain::watcom::is_replaced()) {
-        const stdfs::path exe = open_watcom.root() / "binnt" / (std::string(name) + ".exe");
-        if (is_file(exe))
-            return exe;
-    }
-    return open_watcom.tool(name);
-}
-
 stdfs::path kit_folder(const stdfs::path& kit_source, const stdfs::path& copy_to) {
     if (kit_source.empty())
         return {};
@@ -169,12 +162,11 @@ stdfs::path kit_folder(const stdfs::path& kit_source, const stdfs::path& copy_to
     return fs::to_text(copy_to).find(' ') != std::string::npos ? stdfs::path() : copy_to;
 }
 
-Tools find_tools(const toolchain::watcom::OpenWatcom& open_watcom, const stdfs::path& kit_source, const stdfs::path& state) {
+Tools find_tools(const stdfs::path& kit_source, const stdfs::path& state) {
     Tools tools;
-    tools.wasm = tool(open_watcom, "wasm");
-    tools.wlink = tool(open_watcom, "wlink");
+    tools.assembler = toolchain::wincompiler::assembler();
+    tools.linker = toolchain::wincompiler::linker();
     tools.kit = kit_folder(kit_source, state / "driver_kit");
-    tools.env = open_watcom.environment(toolchain::watcom::Target::Win32);
     return tools;
 }
 
@@ -203,15 +195,17 @@ std::optional<stdfs::path> original_of(const stdfs::path& source, std::span<cons
 // ---- assembling and linking ------------------------------------------------------------------------------------
 
 ToolResult assemble(const Tools& tools, const stdfs::path& source, const stdfs::path& work) {
-    if (tools.wasm.empty())
+    if (tools.assembler.empty())
         return {std::nullopt, "no assembler"};
     if (tools.kit.empty())
         return {std::nullopt, "the driver kit's include files were not found"};
     const stdfs::path obj = work / (source.stem().string() + ".obj");
     std::error_code ec;
     stdfs::remove(obj, ec);
+    // The kit's include files write a name now in one case and now in another, and a driver's entries jump to labels of
+    // each other's procedures.
     const Ran r = run_tool(tools,
-                           {fs::to_text(tools.wasm), "-zq", "-dIS_32=1", "-i=" + fs::to_text(tools.kit),
+                           {fs::to_text(tools.assembler), "-zq", "-cx", "-noscoped", "-dIS_32=1", "-i=" + fs::to_text(tools.kit),
                             "-fo=" + native_text(obj), native_text(source)},
                            work);
     return {r.ok && is_file(obj) ? std::optional<stdfs::path>(obj) : std::nullopt, r.log};
@@ -219,7 +213,7 @@ ToolResult assemble(const Tools& tools, const stdfs::path& source, const stdfs::
 
 ToolResult link(const Tools& tools, const stdfs::path& obj, std::string_view device, const stdfs::path& out_in,
                 const LinkOptions& options) {
-    if (tools.wlink.empty())
+    if (tools.linker.empty())
         return {std::nullopt, "no linker"};
     const stdfs::path out =
         stdfs::absolute(out_in).lexically_normal(); // the linker runs with its folder as its directory
@@ -254,7 +248,7 @@ ToolResult link(const Tools& tools, const stdfs::path& obj, std::string_view dev
     fs::write_text(script, text::join(lines, "\r\n") + "\r\n");
     std::error_code ec;
     stdfs::remove(out, ec);
-    const Ran r = run_tool(tools, {fs::to_text(tools.wlink), "@" + native_text(script)}, out.parent_path());
+    const Ran r = run_tool(tools, {fs::to_text(tools.linker), "@" + native_text(script)}, out.parent_path());
     return {r.ok && is_file(out) ? std::optional<stdfs::path>(out) : std::nullopt, r.log};
 }
 

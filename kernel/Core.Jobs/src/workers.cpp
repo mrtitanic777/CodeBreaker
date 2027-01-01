@@ -5,6 +5,7 @@
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/log.hpp"
+#include "core/parts.hpp"
 #include "core/text.hpp"
 #include "core/win.hpp"
 #include "core/env.hpp"
@@ -63,7 +64,7 @@ WorkerLauncher::WorkerLauncher(std::filesystem::path exe) : exe_(std::move(exe))
 }
 
 WorkerLauncher WorkerLauncher::for_this_program() {
-    return WorkerLauncher(fs::executable_path());
+    return WorkerLauncher(parts::this_program());
 }
 
 std::vector<std::string> WorkerLauncher::command(std::string_view kind, const Args& args) const {

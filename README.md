@@ -301,7 +301,7 @@ CodeBreaker says what it is and what's inside.
 | **Java programs** (`.class` and `.jar`) | Java, written by CodeBreaker's C++ port of Fernflower: `codebreaker java fernflower` | Not checked against the original; methods it can't recover are marked |
 | **Console and handheld games** | Assembly for most systems; some also support C | The assembly assembles back to the original's bytes. Some functions are also run |
 
-CodeBreaker can also open many disc images, cabinets and packages, and it unpacks supported UPX files. Support varies by system.
+CodeBreaker can also open many disc images, cabinets and packages, the BIOS in a Dell BIOS update, and it unpacks supported UPX files. Support varies by system.
 See the [platform guide](docs/guides/platforms.md) for details and limits, and the [list of tested software](docs/guides/tested-software.md) for real results.
 
 <details>
@@ -469,7 +469,7 @@ flowchart LR
    C# is written by CodeBreaker's C++ port of ILSpy; Java by its C++ port of Fernflower; the native decompiler is a fork of
    Ghidra's decompiler core (the Ghidra application is not used, see [the fork](docs/design/decompiler-fork.md)). CodeBreaker
    adds the rest: checking, building, and the pipeline. WinCompiler, the compiler for C and C++ of the 1990s, is CodeBreaker's
-   own; a second x86 linker and a second pair of x86 compilers are OpenWatcom's code, and the x86 assembler is a C++ port of NASM
+   own, with its linker; the x86 assembler is a C++ port of NASM
    ([compiler tools](docs/design/compiler-tools.md)). Every project and licence is in [NOTICE](NOTICE).
 4. **Check it.** Where a check is available, the source is built and compared with the original, by behaviour or byte for byte.
 

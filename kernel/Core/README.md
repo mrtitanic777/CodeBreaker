@@ -31,7 +31,6 @@ module's last handle closes the image in its driver.
 | `CacheBody` | an open cache of results (`Core.Cache`) |
 | `KnowledgeBody` | an open knowledge base (`Core.KnowledgeBase`) |
 | `MachineBody` | a processor that runs code, and the lock its callers take turns by |
-| `BodyCalls` | function bodies a compile's caller gives as calls (`Core.BuildTools`) |
 | `CrashGuard.hpp` | an analysis that crashed (the guard itself is `core/crash_guard.hpp`, in Runtime) |
 | `ExportGate.hpp` | the gate every export goes through: no exception crosses it |
 | `CoreExports.cpp`, `DriverExports.cpp`, `VolumeExports.cpp`, `DecompilerExports.cpp`, `CacheExports.cpp`, `KnowledgeExports.cpp`, `BuildExports.cpp`, `EmulatorExports.cpp`, `VerifyExports.cpp` | the C exports |

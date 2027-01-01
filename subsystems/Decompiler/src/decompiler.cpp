@@ -9,7 +9,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <exception>
+#include <future>
 #include <mutex>
+#include <semaphore>
 #include <thread>
 #include <utility>
 
@@ -19,6 +21,7 @@
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
 #include "core/parallel.hpp"
@@ -309,8 +312,7 @@ std::filesystem::path Decompiler::scratch_for(std::initializer_list<std::string_
 }
 
 bool Decompiler::available() const {
-    std::error_code ec;
-    return std::filesystem::is_regular_file(context_.settings.program, ec) && fs::is_folder(context_.settings.languages);
+    return parts::is_there(context_.settings.program) && fs::is_folder(context_.settings.languages);
 }
 
 const std::string& Decompiler::language_stamp() const {
@@ -542,7 +544,10 @@ std::string keyed_text(const std::string& description_text);
 // Run the native program on the description; chunks of functions as processes of their own. -> (stdout, stderr, whether every
 // function was attempted)
 Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& description, std::span<const Va> only,
-                                                std::optional<std::int64_t> max_instructions, bool l2) const {
+                                                std::optional<std::int64_t> max_instructions, bool l2, const Watch& watch) const {
+    const auto progress = [&](std::size_t done, std::size_t total) {
+        if (progress_ && !watch.quiet) progress_(done, total);
+    };
     // Settings "threads": functions analysed at once in the one process, by hand; unset, one thread, and the functions are
     // shared among processes instead (below).
     const std::string& threads = context_.settings.threads;
@@ -567,7 +572,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
         wanted.assign(found.begin(), found.end());
     }
     if (wanted.empty()) return {};   // (no code: a font or resource-only module)
-    if (progress_) progress_(0, wanted.size());
+    progress(0, wanted.size());
     // A few functions: the kernel, where the program's analysis is kept ready. Not one tried again with room for a large function: it may take
     // more memory than anything else here, and over the limit only a process of its own can say so.
     if (threads.empty() && wanted.size() <= kChunk && !max_instructions) {
@@ -577,7 +582,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
             const kernel_programs::Request request{.key = key, .description = text, .structures = env["CB_STRUCTS"] == "1", .l2 = l2 || env::flag("CB_L2"),
                                                    .frame16 = env::flag("CB_FRAME16")};
             const auto told = [&](std::size_t done) {
-                if (progress_) progress_(done, wanted.size());
+                progress(done, wanted.size());
             };
             if (const auto out = kernel_programs::decompile(*core, context_.settings.languages, request, wanted, told)) return {program_text(as_bytes(*out)), {}, true, {}};
         }
@@ -624,11 +629,11 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
         });
         while (!finished) {
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
-            if (progress_ && !finished) progress_(noted(), wanted.size());
+            if (!finished) progress(noted(), wanted.size());
         }
         runner.join();
         if (failed) std::rethrow_exception(failed);
-        if (progress_) progress_(wanted.size(), wanted.size());
+        progress(wanted.size(), wanted.size());
         return whole_run;
     }
     // More than a chunk: the functions in fixed chunks of kChunk, in address order, each chunk a process of its own on one
@@ -658,6 +663,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
                 std::map<std::string, std::string> chunk_env = env;
                 chunk_env["CB_PROGRESS_FILE"] = fs::to_text(notes / std::format("chunk-{}.txt", i));
                 NativeOutput made = run_chunk(chunks[i], true, chunk_env);
+                if (watch.made) watch.made(made.out);
                 made.parts.emplace_back(std::exchange(made.out, std::string()));   // (held small until every chunk is there)
                 parts[i] = std::move(made);
             } catch (...) {   // (handed to the caller below, once every process has ended)
@@ -689,17 +695,17 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
             while (chunks_told < chunks.size() && chunk_finished[chunks_told]) {
                 functions_told += chunks[chunks_told++].size();
                 hold.unlock();
-                if (progress_) progress_(functions_told, wanted.size());
+                progress(functions_told, wanted.size());
                 hold.lock();
             }
         };
         while (chunks_done < chunks.size()) {
             changed.wait_for(hold, std::chrono::seconds(1));
             tell_finished();
-            if (progress_ && chunks_told < chunks.size()) {   // (between chunks: what the processes have noted)
+            if (progress_ && !watch.quiet && chunks_told < chunks.size()) {   // (between chunks: what the processes have noted)
                 const std::size_t now = std::max(functions_told, noted());
                 hold.unlock();
-                progress_(now, wanted.size());
+                progress(now, wanted.size());
                 hold.lock();
             }
             hold.unlock();
@@ -860,7 +866,7 @@ void Decompiler::not_made(Va va, std::string_view name, std::string_view said) c
 // The native program on a description as a whole (or on `only`). The description holds the module's bytes and every fact given
 // with them, so what the program says of it is kept under its hash: a module is decompiled once.
 Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description, std::span<const Va> only,
-                                        std::optional<std::int64_t> max_instructions, bool l2) const {
+                                        std::optional<std::int64_t> max_instructions, bool l2, const Watch& watch) const {
     const std::string description_text = fs::read_text(description);
     std::string only_hex;
     for (const Va va : only) only_hex += (only_hex.empty() ? "" : "\x1f") + hex(va);
@@ -884,8 +890,32 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
             }
         }
     }
+    const bool retried = !(max_instructions && *max_instructions);   // (one too long is tried again with room)
+    // Functions longer than a wrong start would run, each on its own: from the moment its chunk says so, beside the chunks still to come (KERNEL32's
+    // one took 13 seconds, after all the others were done), and after them where memory is little.
+    struct Larges {
+        std::mutex lock;
+        std::counting_semaphore<> room{kLargeAtOnce};
+        std::map<Va, std::future<Texts>> of;
+    } larges;
+    const auto try_with_room = [&](Va va, std::launch how) {
+        const std::scoped_lock hold(larges.lock);
+        if (larges.of.contains(va)) return;
+        larges.of.emplace(va, std::async(how, [this, &larges, &description, va, l2] {
+            larges.room.acquire();
+            const std::unique_ptr<std::counting_semaphore<>, void (*)(std::counting_semaphore<>*)> back(&larges.room, [](auto* room) { room->release(); });
+            const Va one[] = {va};
+            return run_functions(description, one, kLargeInstructionLimit, l2, {.quiet = true, .made = {}});
+        }));
+    };
     if (!had) {
-        NativeOutput made = run_native(description, only, max_instructions, l2);
+        Watch watched{.quiet = watch.quiet, .made = {}};
+        if (retried && !parallel::little_memory())
+            watched.made = [&](const std::string& piece) {
+                for (const Block& b : scan_blocks(piece))
+                    if (text::trim(std::string_view(piece).substr(b.body, b.end - b.body)).starts_with(kTooLong)) try_with_room(b.va, std::launch::async);
+            };
+        NativeOutput made = run_native(description, only, max_instructions, l2, watched);
         if (!made.whole) cut_short_ = true;
         pieces = std::move(made.parts);
         if (!made.out.empty()) pieces.emplace_back(std::move(made.out));
@@ -903,7 +933,6 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
     }
     Texts result;
     std::vector<Va> large;
-    const bool retried = !(max_instructions && *max_instructions);   // (one too long is tried again with room, below)
     for (HeldText& held : pieces) {
       const std::string piece = held.take();   // (let go once its functions are taken out)
       for (const Block& b : scan_blocks(piece)) {
@@ -932,12 +961,19 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
                 if (phase) phase("");
             }
         } phase_ends{phase_};
-        const Texts more = run_functions(description, large, kLargeInstructionLimit, l2);
-        for (const auto& [name, text] : more.texts) result.texts.insert_or_assign(name, text);
-        for (const std::string& n : more.order)
-            if (std::find(result.order.begin(), result.order.end(), n) == result.order.end()) result.order.push_back(n);
-        for (const auto& [va, name] : more.by_va) result.by_va[va] = name;
-        for (const auto& [va, name] : more.failed) result.failed.try_emplace(va, name);   // (failed with room too: that is its answer)
+        for (const Va va : large) try_with_room(va, parallel::little_memory() ? std::launch::deferred : std::launch::async);
+        for (auto& [at, made] : larges.of) {
+            const Texts more = made.get();
+            for (const auto& [name, text] : more.texts) result.texts.insert_or_assign(name, text);
+            for (const std::string& n : more.order)
+                if (std::find(result.order.begin(), result.order.end(), n) == result.order.end()) result.order.push_back(n);
+            const std::scoped_lock hold(not_made_lock_);
+            for (const auto& [va, name] : more.by_va) {
+                result.by_va[va] = name;
+                not_made_.erase(va);   // (said to be too long, above)
+            }
+            for (const auto& [va, name] : more.failed) result.failed.try_emplace(va, name);   // (failed with room too: that is its answer)
+        }
     }
     result.err = err;
     return result;
@@ -949,7 +985,7 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
 // calls). A function whose lines are all as they were is not decompiled again: a change to the description -- one function found
 // to take its arguments off by hand -- has only the functions it touches made again.
 Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& description, std::span<const Va> only,
-                                            std::optional<std::int64_t> max_instructions, bool l2) const {
+                                            std::optional<std::int64_t> max_instructions, bool l2, const Watch& watch) const {
     const std::string description_text = fs::read_text(description);
     std::map<Va, std::string> fn_line;
     std::map<std::string, std::string> name_line;
@@ -973,7 +1009,7 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
             base_lines.emplace_back(ln);
         }
     }
-    if (fn_line.empty()) return run_whole(description, only, max_instructions, l2);
+    if (fn_line.empty()) return run_whole(description, only, max_instructions, l2, watch);
     base::cache::Cache* cache = context_.cache;
     std::string common;
     if (cache != nullptr) {
@@ -1079,7 +1115,7 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
     Texts out;
     if (!misses.empty()) {
         const bool whole_set = !only.empty() || misses.size() < starts.size();
-        out = run_whole(description, whole_set ? std::span<const Va>(misses) : std::span<const Va>(), max_instructions, l2);
+        out = run_whole(description, whole_set ? std::span<const Va>(misses) : std::span<const Va>(), max_instructions, l2, watch);
     }
     // (kept beside the entries it has for other descriptions, the newest first; one for the same lines is this one again)
     auto keep = [&](Va va, FnEntry entry) {
@@ -1309,26 +1345,15 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
             c_text::apply_left(*module, std::move(left));
         } else if (module != nullptr) {
             const bool win16 = module->path == c_text::ModuleFacts::Path::Win16;
-            // (CB_L2CC_MEASURE=1: the tree written from kept, with what the back end wrote otherwise than it spells it, for a build
-            // that compiles it again through L2 -- build/l2cc/measure.hpp. Nothing written changes.)
-            static const bool keep_written = env::flag("CB_L2CC_MEASURE");
-            std::vector<nl2::Handed> handed;
             translate::ctree::Left left;
             try {
-                body = lib.function(doc, kMoved, c_text::given_of(*module), &left, keep_written && win16 ? &handed : nullptr);
+                body = lib.function(doc, kMoved, c_text::given_of(*module), &left);
             } catch (...) {
                 if (win16) module->left = true;   // (the 16-bit path's flags() reads the facts it was given)
                 throw;
             }
             c_text::apply_left(*module, std::move(left));
             if (win16) module->left = true;
-            if (keep_written && win16) {
-                auto written = std::make_shared<nl2::Written>();
-                written->arena = std::make_shared<Arena>();
-                written->tree = translate::l2::from_json(*written->arena, doc);
-                written->handed = std::move(handed);
-                notes.written = std::move(written);
-            }
         } else {
             body = lib.function(doc, kMoved);
         }

@@ -13,6 +13,7 @@ New here? The [main README](../README.md) shows what CodeBreaker does, how to ge
 | [Exact rebuilds](guides/exact-rebuilds.md) | Rebuilding an old program byte for byte |
 | [Names](guides/naming.md) | Finding, suggesting and reviewing function names |
 | [MCP server](guides/mcp.md) | Using CodeBreaker from an AI assistant |
+| [Add-ons](guides/add-ons.md) | Your own file format in CodeBreaker: the `Addons` folder |
 | [USB stick](guides/usb.md) | One stick for any Windows from XP on |
 | [Linux](guides/linux.md) | Building the experimental Linux version |
 | [Files and tools you add](development/not-in-repo.md) | What isn't in the repository, and how to connect your own |

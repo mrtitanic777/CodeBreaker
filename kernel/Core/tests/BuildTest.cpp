@@ -1,7 +1,8 @@
-// Core.dll's Bd functions: a compile, a body given as calls, a link, runs at the same time, and a run that crashes.
+// Core.dll's Bd functions: a compile, a link, runs at the same time, and a run that crashes.
 #include "CbBuild.h"
 
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -71,14 +72,14 @@ Said Run(const Folder& folder, const std::vector<const char*>& arguments, Call c
     return said;
 }
 
-Said Compile(const Folder& folder, const std::vector<const char*>& arguments, const CbBodySource* bodies = nullptr) {
-    return Run(folder, arguments, [&](CbToolRun& run) { return BdCompileSource(CB_COMPILER_I386, &run, bodies); });
+Said Compile(const Folder& folder, const std::vector<const char*>& arguments) {
+    return Run(folder, arguments, [](CbToolRun& run) { return BdCompileSource(CB_COMPILER_OWN_32, &run); });
 }
 
 void TestParameters() {
     CbToolRun run{};
-    EXPECT(BdCompileSource(CB_COMPILER_I386, nullptr, nullptr) == CB_STATUS_INVALID_PARAMETER);
-    EXPECT(BdCompileSource(CB_COMPILER_I386, &run, nullptr) == CB_STATUS_INVALID_PARAMETER);
+    EXPECT(BdCompileSource(CB_COMPILER_OWN_32, nullptr) == CB_STATUS_INVALID_PARAMETER);
+    EXPECT(BdCompileSource(CB_COMPILER_OWN_32, &run) == CB_STATUS_INVALID_PARAMETER);
     EXPECT(BdLinkProgram(&run) == CB_STATUS_INVALID_PARAMETER);
     EXPECT(BdRunOwnTool(CB_LINKER_OWN_32, &run) == CB_STATUS_INVALID_PARAMETER);
     CbBuildInfo info{};
@@ -88,48 +89,21 @@ void TestParameters() {
 void TestCompileAndLink() {
     const Folder folder("build");
     folder.Write("t.c", "int add(int a, int b) { return a + b; }\n");
-    const Said compiled = Compile(folder, {"-zq", "-zl", "-s", "-fo=t.obj", "t.c"});
+    const Said compiled = Compile(folder, {"/c", "/nologo", "/Zl", "/Fot.obj", "t.c"});
     EXPECT(compiled.status == CB_STATUS_SUCCESS && compiled.exitCode == 0 && !folder.Read("t.obj").empty());
-    folder.Write("bad.c", "int f(void) { return x; }\n");
-    const Said refused = Compile(folder, {"-zq", "bad.c"});
-    EXPECT(refused.status == CB_STATUS_SUCCESS && refused.exitCode == 1 && refused.errors.find("bad.c(1)") != std::string::npos);
     const auto link = [](CbToolRun& run) { return BdLinkProgram(&run); };
-    const Said linked = Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=add_", "file", "t.obj", "name", "t.bin"}, link);
+    const Said linked = Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=_add", "file", "t.obj", "name", "t.bin"}, link);
     EXPECT(linked.status == CB_STATUS_SUCCESS && linked.exitCode == 0 && !folder.Read("t.bin").empty());
-    // the same, its files in memory: the same object, none of it on the disk, and the same program from it
-    const std::string source = "#include \"t.h\"\nint add(int a, int b) { return a + b + MORE; }\n", header = "#define MORE 1\n";
-    struct Kept {
-        Said said;
-        std::string object;
-    } kept;
-    const CbToolFile given[] = {{"mem.c", source.data(), source.size()}, {"T.H", header.data(), header.size()}};
-    const std::string in = folder.path.string();
-    const std::vector<const char*> arguments = {"-zq", "-zl", "-s", "-fo=mem.obj", "mem.c"};
-    CbToolRun run{};
-    run.size = sizeof run;
-    run.argumentCount = static_cast<uint32_t>(arguments.size());
-    run.arguments = arguments.data();
-    run.folder = in.c_str();
-    run.text = [](void* context, uint32_t stream, const char* text, size_t size) { Keep(&static_cast<Kept*>(context)->said, stream, text, size); };
-    run.context = &kept;
-    run.files = given;
-    run.fileCount = 2;
-    run.wrote = [](void* context, const CbToolFile* file) { static_cast<Kept*>(context)->object.assign(static_cast<const char*>(file->bytes), file->size); };
-    EXPECT(BdCompileSource(CB_COMPILER_I386, &run, nullptr) == CB_STATUS_SUCCESS && run.exitCode == 0 && !kept.object.empty());
-    EXPECT(!std::filesystem::exists(folder.path / "mem.obj") && !std::filesystem::exists(folder.path / "mem.c"));
-    const CbToolFile object{"mem.obj", kept.object.data(), kept.object.size()};
-    const std::vector<const char*> toLink = {"option", "quiet", "format", "raw", "bin", "option", "start=add_", "file", "mem.obj", "name", "mem.bin"};
-    run.argumentCount = static_cast<uint32_t>(toLink.size());
-    run.arguments = toLink.data();
-    run.files = &object;
-    run.fileCount = 1;
-    run.wrote = nullptr;
-    EXPECT(BdLinkProgram(&run) == CB_STATUS_SUCCESS && run.exitCode == 0);
-    folder.Write("mem.c", source);
-    folder.Write("t.h", header);
-    EXPECT(Compile(folder, {"-zq", "-zl", "-s", "-fo=mem.obj", "mem.c"}).exitCode == 0);
-    EXPECT(Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=add_", "file", "mem.obj", "name", "disk.bin"}, link).exitCode == 0);
-    EXPECT(!folder.Read("mem.bin").empty() && folder.Read("mem.bin") == folder.Read("disk.bin"));
+    // the same, its object in memory: the same program from it
+    const std::string bytes = folder.Read("t.obj");
+    const CbToolFile object{"mem.obj", bytes.data(), bytes.size()};
+    const Said given = Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=_add", "file", "mem.obj", "name", "mem.bin"}, [&](CbToolRun& run) {
+        run.files = &object;
+        run.fileCount = 1;
+        return BdLinkProgram(&run);
+    });
+    EXPECT(given.status == CB_STATUS_SUCCESS && given.exitCode == 0 && !std::filesystem::exists(folder.path / "mem.obj"));
+    EXPECT(!folder.Read("mem.bin").empty() && folder.Read("mem.bin") == folder.Read("t.bin"));
     const Said missing = Run(folder, {"option", "quiet", "format", "raw", "bin", "file", "none.obj", "name", "n.bin"}, link);
     EXPECT(missing.status == CB_STATUS_SUCCESS && missing.exitCode == 1 && missing.errors.find("none.obj") != std::string::npos);
 }
@@ -147,7 +121,7 @@ void TestOwnCompiler() {
         const auto compile = [&](CbToolRun& run) {
             run.variables = &include;
             run.variableCount = 1;
-            return BdCompileSource(compiler, &run, nullptr);
+            return BdCompileSource(compiler, &run);
         };
         const Said compiled = Run(folder, {"/c", "/nologo", "/Ox", "/Fot.obj", "t.c"}, compile);
         EXPECT(compiled.status == CB_STATUS_SUCCESS && compiled.exitCode == 0 && !folder.Read("t.obj").empty());
@@ -168,7 +142,55 @@ void TestOwnCompiler() {
         run.folder = "";
         run.text = Keep;
         run.wrote = [](void*, const CbToolFile*) {};
-        EXPECT(BdCompileSource(compiler, &run, nullptr) == CB_STATUS_INVALID_PARAMETER);
+        EXPECT(BdCompileSource(compiler, &run) == CB_STATUS_INVALID_PARAMETER);
+    }
+}
+
+// A source and its header from memory: the same program as from the disk, and only the object is written
+void TestOwnCompilerFromMemory() {
+    const std::string source = "#include \"t.h\"\nint add(int a, int b) { return a + b + MORE; }\n", header = "#define MORE 1\n";
+    const CbToolFile given[] = {{"t.c", source.data(), source.size()}, {"T.H", header.data(), header.size()}};
+    const std::vector<const char*> arguments = {"/c", "/nologo", "/Zl", "/Fot.obj", "t.c"};
+    const Folder memory("memory"), disk("disk");
+    const Said said = Run(memory, arguments, [&](CbToolRun& run) {
+        run.files = given;
+        run.fileCount = 2;
+        return BdCompileSource(CB_COMPILER_OWN_32, &run);
+    });
+    EXPECT(said.status == CB_STATUS_SUCCESS && said.exitCode == 0 && !std::filesystem::exists(memory.path / "t.c"));
+    disk.Write("t.c", source);
+    disk.Write("t.h", header);
+    EXPECT(Run(disk, arguments, [](CbToolRun& run) { return BdCompileSource(CB_COMPILER_OWN_32, &run); }).exitCode == 0);
+    const auto linked = [](const Folder& folder) {
+        const Said link = Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=_add", "file", "t.obj", "name", "t.bin"}, [](CbToolRun& run) { return BdLinkProgram(&run); });
+        return link.exitCode == 0 ? folder.Read("t.bin") : std::string();
+    };
+    EXPECT(!linked(memory).empty() && linked(memory) == linked(disk));
+}
+
+// A compile that crashes ends alone: the caller is told, and the next one makes what the one before it made. (The crash: a file whose bytes are nowhere.)
+void TestOwnCompilerCrash() {
+    const Folder folder("crash");
+    folder.Write("t.c", "int add(int a, int b) { return a + b; }\n");
+    folder.Write("bad.c", "#include \"nowhere.h\"\n");
+    const void* volatile nowhere = reinterpret_cast<const void*>(static_cast<std::uintptr_t>(16));
+    const CbToolFile file{"nowhere.h", nowhere, 64};
+    for (const uint32_t compiler : {CB_COMPILER_OWN_16, CB_COMPILER_OWN_32}) {
+        const auto good = [&] {
+            std::filesystem::remove(folder.path / "t.obj");
+            const Said said = Run(folder, {"/c", "/nologo", "/Fot.obj", "t.c"}, [&](CbToolRun& run) { return BdCompileSource(compiler, &run); });
+            return said.status == CB_STATUS_SUCCESS && said.exitCode == 0 ? folder.Read("t.obj").size() : 0;
+        };
+        const std::size_t before = good();
+        for (int i = 0; i < 2; ++i) {
+            const Said crashed = Run(folder, {"/c", "/nologo", "bad.c"}, [&](CbToolRun& run) {
+                run.files = &file;
+                run.fileCount = 1;
+                return BdCompileSource(compiler, &run);
+            });
+            EXPECT(crashed.status == CB_STATUS_UNHANDLED_EXCEPTION && !crashed.errors.empty());
+            EXPECT(before != 0 && good() == before);
+        }
     }
 }
 
@@ -177,7 +199,7 @@ void TestOwnLinkerAndLibrarian() {
     const Folder folder("own-link");
     folder.Write("a.c", "int twice(int a) { return a * 2; }\n");
     folder.Write("b.c", "int twice(int);\nint start(void) { return twice(21); }\n");
-    EXPECT(Run(folder, {"/c", "/Zl", "a.c", "b.c"}, [](CbToolRun& run) { return BdCompileSource(CB_COMPILER_OWN_32, &run, nullptr); }).exitCode == 0);
+    EXPECT(Compile(folder, {"/c", "/Zl", "a.c", "b.c"}).exitCode == 0);
     const auto tool = [&](uint32_t which, const std::vector<const char*>& arguments) { return Run(folder, arguments, [which](CbToolRun& run) { return BdRunOwnTool(which, &run); }); };
     EXPECT(tool(CB_LIBRARIAN_OWN_32, {"/out:a.lib", "a.obj"}).exitCode == 0 && !folder.Read("a.lib").empty());
     EXPECT(tool(CB_LINKER_OWN_32, {"/entry:start", "/subsystem:console", "/out:b.exe", "b.obj", "a.lib"}).exitCode == 0 && !folder.Read("b.exe").empty());
@@ -283,76 +305,6 @@ void TestAssembleCrash() {
     EXPECT(!Assemble(kGood).made.empty());
 }
 
-// return a + b, as calls
-struct Adding {
-    int built = 0;
-    bool crash = false;
-};
-
-uint32_t CB_CALL Gives(void*, const char* function, size_t size) { return std::string(function, size) == "add" ? 1 : 0; }
-
-void CB_CALL BuildAdd(void* context, const char*, size_t, const CbBodyBuilder* builder) {
-    Adding& adding = *static_cast<Adding*>(context);
-    ++adding.built;
-    if (adding.crash) {
-        volatile int* volatile nowhere = nullptr;
-        *nowhere = 1;
-    }
-    const auto step = [&](uint32_t operation, uint32_t detail = 0, void* left = nullptr, void* right = nullptr, const char* text = nullptr) {
-        CbBodyStep s{};
-        s.operation = operation;
-        s.detail = detail;
-        s.left = left;
-        s.right = right;
-        s.text = text;
-        s.textSize = text == nullptr ? 0 : std::string(text).size();
-        CbBodyTree tree{};
-        const uint32_t is = builder->step(builder->builder, &s, &tree);
-        return operation == CB_BODY_HAS_FAILED ? reinterpret_cast<void*>(static_cast<uintptr_t>(is)) : tree.tree;
-    };
-    step(CB_BODY_STATEMENT);
-    step(CB_BODY_EXPRESSION_START);
-    void* const a = step(CB_BODY_NAME, 0, nullptr, nullptr, "a");
-    void* const b = step(CB_BODY_NAME, 0, nullptr, nullptr, "b");
-    step(CB_BODY_RETURN_VALUE, 2, step(CB_BODY_BINARY, 0, a, b));
-    EXPECT(step(CB_BODY_HAS_FAILED) == nullptr);
-    int32_t parameters = 0;
-    EXPECT(builder->macro(builder->builder, "TWICE", 5, &parameters, [](void*, const char*, size_t, int32_t) {}, nullptr) == 1 &&
-           parameters == 1);
-    EXPECT(builder->macro(builder->builder, "NONE", 4, &parameters, [](void*, const char*, size_t, int32_t) {}, nullptr) == 0);
-}
-
-void TestBodies() {
-    const Folder folder("bodies");
-    folder.Write("text.c", "#define TWICE(x) ((x) + (x))\nint add(int a, int b) { return a + b; }\nint two(int a) { return a * 2; }\n");
-    folder.Write("calls.c", "#define TWICE(x) ((x) + (x))\nint add(int a, int b) {}\nint two(int a) { return a * 2; }\n");
-    EXPECT(Compile(folder, {"-zq", "-s", "-nm=m", "-fo=text.obj", "text.c"}).exitCode == 0);
-    Adding adding;
-    CbBodySource source{};
-    source.size = sizeof source;
-    source.context = &adding;
-    source.gives = Gives;
-    source.build = BuildAdd;
-    const Said said = Compile(folder, {"-zq", "-s", "-nm=m", "-fo=calls.obj", "calls.c"}, &source);
-    EXPECT(said.status == CB_STATUS_SUCCESS && said.exitCode == 0 && adding.built == 1);
-    // the same code: linked, the two are the same bytes
-    const auto linked = [&](const char* object) {
-        return Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=add_", "file", object, "name", "t.bin"},
-                   [](CbToolRun& run) { return BdLinkProgram(&run); }).exitCode == 0 ? folder.Read("t.bin") : std::string();
-    };
-    EXPECT(!linked("text.obj").empty() && linked("text.obj") == linked("calls.obj"));
-    const std::string calls = folder.Read("calls.obj");
-    // a run that crashes ends alone
-    for (int i = 0; i < 2; ++i) {
-        adding.crash = true;
-        const Said crashed = Compile(folder, {"-zq", "-s", "-nm=m", "-fo=crash.obj", "calls.c"}, &source);
-        EXPECT(crashed.status == CB_STATUS_UNHANDLED_EXCEPTION && !crashed.errors.empty());
-        adding.crash = false;
-        EXPECT(Compile(folder, {"-zq", "-s", "-nm=m", "-fo=calls.obj", "calls.c"}, &source).exitCode == 0);
-        EXPECT(folder.Read("calls.obj") == calls);
-    }
-}
-
 void TestAtTheSameTime() {
     std::atomic<int> right{0};
     std::vector<std::thread> threads;
@@ -363,9 +315,9 @@ void TestAtTheSameTime() {
             folder.Write("t.c", "int f(int a) { return a * " + number + "; }\n");
             std::string first;
             for (int i = 0; i < 10; ++i) {
-                const Said said = Compile(folder, {"-zq", "-zl", "-s", "-fo=t.obj", "t.c"});
+                const Said said = Compile(folder, {"/c", "/nologo", "/Zl", "/Fot.obj", "t.c"});
                 const Said linked =
-                    Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=f_", "file", "t.obj", "name", "t.bin"},
+                    Run(folder, {"option", "quiet", "format", "raw", "bin", "option", "start=_f", "file", "t.obj", "name", "t.bin"},
                         [](CbToolRun& run) { return BdLinkProgram(&run); });
                 const std::string made = folder.Read("t.bin");
                 if (i == 0) {
@@ -391,15 +343,15 @@ int RunBuildTests() {
     info.size = sizeof info;
     EXPECT(BdQueryTools(&info) == CB_STATUS_SUCCESS);
     if (info.isAvailable != 0) {
-        EXPECT(std::string(info.compilers).size() == 64);
-        EXPECT(std::string(info.ownCompiler).size() == 64 && std::string(info.ownCompiler) != info.compilers);
+        EXPECT(std::string(info.ownCompiler).size() == 64);
         EXPECT(std::string(info.ownLinker).size() == 64 && std::string(info.ownAssembler).size() == 64 && std::string(info.ownLinker) != info.ownCompiler);
         TestCompileAndLink();
         TestOwnCompiler();
+        TestOwnCompilerFromMemory();
+        TestOwnCompilerCrash();
         TestOwnLinkerAndLibrarian();
         TestOwnResourceCompiler();
         TestAssemblerForFiles();
-        TestBodies();
         TestAtTheSameTime();
         TestAssembleCrash();
     }

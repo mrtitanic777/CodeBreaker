@@ -11,7 +11,7 @@
 //
 // The lanes, the reconstructor, the module builder and the gate are each given what they need (their `Services`); nothing in them looks
 // for a thing in the world. This is where the application builds those things from the settings -- the corpus, the cache, the knowledge
-// base, the decompiler and what it asks of the symbol tables and the analyses, OpenWatcom and the other tools, the emulators and the
+// base, the decompiler and what it asks of the symbol tables and the analyses, the compilers and the other tools, the emulators and the
 // p-code lifters -- and hands each one to whoever asks. One kit is one process's surroundings: its parts are made when first used, and
 // share each other (one decompiler, one function builder, one knowledge base).
 //
@@ -83,7 +83,7 @@ public:
     std::shared_ptr<const verify::lanes::Kind> powerpc_lane();     // "powerpc": the Xbox 360 compiler (settings powerpc_tools, powerpc_lib) is set up
     std::shared_ptr<const verify::lanes::Kind> win64_lane();       // "win64": Visual C++'s x64 compiler (the setting msvc_x64, else the newest installed)
     std::shared_ptr<const verify::lanes::Kind> java_lane();        // "java"
-    std::shared_ptr<const verify::lanes::Kind> dos_lane();         // "dos": real-mode programs, written back as assembly and compared whole; null without OpenWatcom's wasm and wlink
+    std::shared_ptr<const verify::lanes::Kind> dos_lane();         // "dos": real-mode programs, written back as assembly and compared whole
     // "nes", "sms", "gb", "genesis", "ps1", "gba", "zx", "msx", "coleco", "cpc": a cartridge, snapshot or tape written back by its machine's writer, rebuilt, and run beside the original's; null for another name.
     std::shared_ptr<const verify::lanes::Kind> machine_lane(std::string_view name);
     // Adds every lane that can be made, with the traits the reconstruction path is told of it.

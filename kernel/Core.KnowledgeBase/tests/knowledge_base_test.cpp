@@ -31,6 +31,28 @@ CB_TEST("knowledge_base.many_open_a_new_one_at_once", [] {
     CB_CHECK_EQ(refused.load(), 0);
 });
 
+CB_TEST("knowledge_base.the_digest_of_one_piece_is_the_one_in_the_file", [] {
+    // Asked for by its key, before and after its kind was, and after another connection wrote it.
+    cb::fs::ScopedTempDir dir("cb-knowledge-base-digest");
+    cb::knowledge_base::KnowledgeBase base(dir.path() / "k.sqlite"), other(dir.path() / "k.sqlite");
+    const cb::Bytes value{1, 2, 3};
+    const auto make = [&](cb::knowledge_base::KnowledgeBase& in, const std::string& stamp, std::string_view digest) {
+        const std::vector<cb::knowledge_base::Change> changes{{.key = "a", .value = value, .digest = digest, .source = "test", .origin = "derived"},
+                                                              {.key = "b", .value = value, .digest = "same", .source = "test", .origin = "derived"}};
+        in.replace_kind("p", "k", stamp, "test", changes);
+    };
+    CB_CHECK(!base.digest("p", "k", "a").has_value());
+    make(base, "1", "first");
+    CB_CHECK(base.digest("p", "k", "a") == std::optional<std::string>("first"));
+    CB_CHECK(base.digest("p", "k", "b") == std::optional<std::string>("same"));
+    CB_CHECK(!base.digest("p", "k", "c").has_value());
+    CB_CHECK(!base.digest("p", "other", "a").has_value());
+    const std::optional<std::string> whole = base.digest("p", "k", std::nullopt);
+    make(other, "2", "second");
+    CB_CHECK(base.digest("p", "k", "a") == std::optional<std::string>("second"));
+    CB_CHECK(base.digest("p", "k", std::nullopt) != whole);
+});
+
 CB_TEST("knowledge_base.readers_see_whole_writes_only", [] {
     // A kind is made again and again while others read it: a reader finds one make's pieces, never a mix or half.
     cb::fs::ScopedTempDir dir("cb-knowledge-base");

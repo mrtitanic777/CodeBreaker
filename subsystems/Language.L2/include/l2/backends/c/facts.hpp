@@ -130,8 +130,6 @@ struct Given {
     std::set<std::int64_t> loads;                        // BP offsets of the argument words loaded as far pointers
     bool exported = false;
     bool loadds = false;
-    std::vector<std::int64_t> ss_stores;
-    std::vector<std::int64_t> ds_stores;
     bool selector_structs = false;
     bool callee_pops = false;
     std::set<std::string> register_callees;              // the module's functions that take arguments in registers
@@ -146,6 +144,7 @@ struct Given {
     const std::set<std::string>* functions = nullptr;
     const std::map<std::string, std::int64_t>* struct_sizes = nullptr;
     const std::set<std::string>* called_through = nullptr;
+    const std::set<std::string>* imports = nullptr;
     const std::map<std::string, std::string>* aliases = nullptr;
     const std::set<std::string>* pointer_globals = nullptr;
     const std::map<std::string, std::int64_t>* takes = nullptr;

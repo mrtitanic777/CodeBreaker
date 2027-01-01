@@ -13,6 +13,7 @@
 //  - a code segment whose table says it has no data in the file is read as empty;
 //  - a program that sets no data segment is an UnsupportedError.
 
+#include "decompile/data.hpp"
 #include "decompile/describe.hpp"
 
 #include <algorithm>
@@ -176,9 +177,11 @@ CB_TEST("decompile.describe.a_function_that_asks_a_driver_for_a_service", [] {
 });
 
 CB_TEST("decompile.describe.address_spaces", [] {
-    CB_CHECK_EQ(dsc::selector(1), 0x1000);
-    CB_CHECK_EQ(dsc::selector(3), 0x1010);
-    CB_CHECK_EQ(dsc::address(2, 0x1234), (0x1008LL << 16) + 0x1234);
+    CB_CHECK_EQ(dsc::selector(1), dsc::kFirstSelector);
+    CB_CHECK_EQ(dsc::selector(3), dsc::kFirstSelector + 0x10);
+    CB_CHECK_EQ(dsc::address(2, 0x1234), ((dsc::kFirstSelector + 8) << 16) + 0x1234);
+    // (no round number is a segment's: a message 1008h or a flag 1000h was written as one)
+    for (int n = 1; n <= 255; ++n) CB_CHECK(dsc::selector(n) % 8 == 3 && dsc::selector(n) > 0x2000 && dsc::selector(n) < 0x8000);
     const dsc::SegOff w = dsc::where(dsc::address(5, 0x34));
     CB_CHECK_EQ(w.seg, 5u);
     CB_CHECK_EQ(w.off, 0x34u);
@@ -397,6 +400,42 @@ CB_TEST("decompile.describe.what_a_function_returns", [] {
     CB_CHECK_EQ(passes[0].offset, 0x13);
 });
 
+CB_TEST("decompile.describe.numbers_behind_a_return_lead_nowhere", [] {
+    // ret / numbers: 74 03 (read as jz 6), ff ff (no instruction), 90, fa (read as cli)
+    const cb::Bytes numbers = {0xC3, 0x74, 0x03, 0xFF, 0xFF, 0x90, 0xFA};
+    for (const dsc::Insn& i : dsc::function_code(cb::ByteView(numbers), 0, 7, true)) CB_CHECK(i.mn != "cli");
+    // jz 6 / ret / ff ff / 90 / (6) cli: the same jump, where the function comes to it
+    const cb::Bytes code = {0x74, 0x04, 0xC3, 0xFF, 0xFF, 0x90, 0xFA};
+    const auto read = dsc::function_code(cb::ByteView(code), 0, 7, true);
+    CB_CHECK_EQ(read.back().mn, string("cli"));
+});
+
+CB_TEST("decompile.describe.a_function_is_read_past_its_switch_table", [] {
+    // 401: cmp bx, 0 / ja 40Fh / shl bx, 1 / jmp cs:[bx+40Dh]   40D: the table, 0F 04 -- no instruction   40F: mov ax, [bp-4] / mov dx, [bp-2] / leave / ret
+    cb::Bytes code(0x401, 0x90);
+    for (const int b : {0x83, 0xFB, 0x00, 0x77, 0x09, 0xD1, 0xE3, 0x2E, 0xFF, 0xA7, 0x0D, 0x04, 0x0F, 0x04, 0x8B, 0x46, 0xFC, 0x8B, 0x56, 0xFE, 0xC9, 0xC3}) code.push_back(static_cast<std::uint8_t>(b));
+    const auto end = static_cast<std::int64_t>(code.size());
+    for (const bool kept : {false, true}) {
+        const dsc::Code16 segment(code);
+        const std::vector<dsc::Insn> ins = kept ? dsc::function_code(segment, 0x401, end, true) : dsc::function_code(ByteView(code), 0x401, end, true);
+        CB_CHECK_EQ(ins.size(), 8u);
+        CB_CHECK_EQ(ins[4].address, 0x40F);
+        CB_CHECK_EQ(ins.back().mn, std::string("ret"));
+    }
+    CB_CHECK_EQ(dsc::result_bytes(dsc::Code16(code), 0x401, end), 4);   // (a long: MODEM.CPL's CPLAPPLET, taken for a word, lost its icon)
+    CB_CHECK(dsc::function_code(ByteView(code), end + 5, end + 9, true).empty());
+});
+
+CB_TEST("decompile.describe.a_switch_table_from_8000h_on", [] {
+    // 8101h: shl bx, 1 / jmp cs:[bx-7EF8h]   8108h: the table, 0C 81 0E 81   810Ch: push ax / ret   810Eh: push cx / ret
+    Bytes code(0x8101, 0x90);
+    for (const int b : {0xD1, 0xE3, 0x2E, 0xFF, 0xA7, 0x08, 0x81, 0x0C, 0x81, 0x0E, 0x81, 0x50, 0xC3, 0x51, 0xC3}) code.push_back(static_cast<std::uint8_t>(b));
+    std::set<std::int64_t> cases;
+    const std::vector<dsc::Insn> ins = dsc::function_code(dsc::Code16(code), 0x8101, static_cast<std::int64_t>(code.size()), true, &cases);
+    CB_CHECK((cases == std::set<std::int64_t>{0x810C, 0x810E}));
+    CB_CHECK_EQ(ins.size(), 6u);
+});
+
 CB_TEST("decompile.describe.the_small_readers", [] {
     // mov ax, 0x1234 / push ax / ret: a jump through the address pushed
     const std::vector<dsc::Insn> jump = dsc::decode16(Bytes{0xB8, 0x34, 0x12, 0x50, 0xC3}, 0, true);
@@ -413,6 +452,11 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     // pop ebx / xor eax, eax / pop ax / push ebx / retf (USER's IsWindow); and one that changes the address before it gives it back
     CB_CHECK_EQ(dsc::popped_by_hand(code_of({0x66, 0x5B, 0x66, 0x33, 0xC0, 0x58, 0x66, 0x53, 0xCB}), 0, dsc::Distance::Far).value_or(-1), 2);
     CB_CHECK(!dsc::popped_by_hand(code_of({0x66, 0x5B, 0x43, 0x58, 0x66, 0x53, 0xCB}), 0, dsc::Distance::Far));
+    // mov cl, 80h / jmp 6 / mov cl, 0A0h / pop eax / push cx / push eax: a word of its own under the return address (GDI's 1:6B76 and 1:6B7A)
+    const dsc::Code16 under = code_of({0xB1, 0x80, 0xEB, 0x02, 0xB1, 0xA0, 0x66, 0x58, 0x51, 0x66, 0x50, 0xCA, 0x04, 0x00});
+    CB_CHECK_EQ(dsc::pushed_under_return(under, 0), 2);
+    CB_CHECK_EQ(dsc::pushed_under_return(under, 4), 2);
+    CB_CHECK_EQ(dsc::pushed_under_return(by_hand, 0), 0);
     // (a helper called first does it, with both words of the return address in one pop: Windows 95 USER's GetSysColor)
     CB_CHECK_EQ(dsc::popped_by_hand(code_of({0x5B, 0x66, 0x58, 0x59, 0x66, 0x50, 0xB8, 0x44, 0x7C, 0x8E, 0xC0, 0xFF, 0xE3, 0xE8, 0xF0, 0xFF, 0x8B, 0x07, 0xCB}), 13, dsc::Distance::Far).value_or(-1), 2);
     CB_CHECK(!dsc::popped_by_hand(code_of({0x5B, 0x66, 0x58, 0x59, 0x66, 0x51, 0xB8, 0x44, 0x7C, 0x8E, 0xC0, 0xFF, 0xE3, 0xE8, 0xF0, 0xFF, 0x8B, 0x07, 0xCB}), 13, dsc::Distance::Far));
@@ -782,7 +826,8 @@ CB_TEST("decompile.describe.a_high_word_no_caller_reads_is_no_result", [] {
     kept.results = d.results;
     kept.images[1] = kept.segment_bytes[1] = code;
     CB_CHECK(dsc::unread_dx(kept, {}, {}).empty());
-    put(0x00, {0x6A, 0x20, 0x9A, 0x20, 0x00, 0x00, 0x10, 0xA3, 0x00, 0x00, 0xC3});                 // push 20h / lcall 1000h:20h / mov [0], ax / ret: where the call goes
+    constexpr auto kLow = static_cast<std::uint8_t>(dsc::kFirstSelector), kHigh = static_cast<std::uint8_t>(dsc::kFirstSelector >> 8);
+    put(0x00, {0x6A, 0x20, 0x9A, 0x20, 0x00, kLow, kHigh, 0xA3, 0x00, 0x00, 0xC3});                // push 20h / lcall segment 1:20h / mov [0], ax / ret: where the call goes
     dsc::NeDescription through;
     through.names = d.names;
     through.results = d.results;
@@ -899,13 +944,18 @@ CB_TEST("decompile.describe.a_text_in_a_code_segment_is_no_function", [] {
         over(0x200, {0xB8, static_cast<std::uint8_t>(to), 0, 0xBA, 0xFF, 0xFF, 0x52, 0x50, 0x90, 0x90, 0x90, 0x90, 0xCB});
         CB_CHECK_EQ(dsc::find_functions(formats::ne::Module::open(loaded)).contains(cb::core16::SegOff{2, static_cast<std::uint32_t>(to)}), to == 0x1C);
     }
-    // a segment of texts alone: one far block, however its bytes decode
+    // a segment of texts alone: data, with no function in it, however its bytes decode
     std::fill(f.begin() + 0x300, f.begin() + 0x330, std::uint8_t{'a'});
     f[0x30F] = f[0x31F] = f[0x32F] = 0;
     const auto texts = dsc::find_functions(formats::ne::Module::open(f));
-    CB_CHECK_EQ(texts.size(), 2u);
-    const auto block = texts.find(cb::core16::SegOff{2, 0});
-    CB_CHECK(block != texts.end() && block->second == dsc::Distance::Far);
+    CB_CHECK_EQ(texts.size(), 1u);
+    CB_CHECK(texts.contains(cb::core16::SegOff{1, 0}));
+    const auto read = dsc::segments_read(formats::ne::Module::open(f));
+    CB_CHECK(!read.at(0).is_data() && read.at(1).is_data());
+    const auto texts_module = formats::ne::Module::open(f);   // (and as C of the code's class: the linker leaves it its place)
+    CB_CHECK(cb::decompile::data::far_segments({{std::uint16_t{2}, Bytes(f.begin() + 0x300, f.begin() + 0x330)}}, &texts_module)
+                 .find("\n#pragma data_seg(\"CODEBREAKER_SEGMENT_2\", \"MCODE\")\n#pragma data_seg()\n") != std::string::npos);
+    CB_CHECK(!formats::ne::Module::open(f).segments().at(1).is_data());   // (as the file marks it)
 });
 
 // A function only its offset names, by a fix-up of its own beside the selector's (NETDI's 49:1A26, a dialog's procedure), its frame made by the other encoding
@@ -999,7 +1049,7 @@ CB_TEST("decompile.describe.ne_library_is_what_the_original_wrote", [] {
     CB_CHECK(d.data_segment != 0);
     for (const auto& [va, name] : d.names) CB_CHECK(d.inside(va));
     CB_CHECK(!d.inside(0x20000000));
-    CB_CHECK(!d.inside(0x10000001 + (1 << 16)));   // not on a selector
+    CB_CHECK(!d.inside(dsc::address(1, 1) + (1 << 16)));   // not on a selector
     CB_CHECK_EQ(d.results.size(), d.names.size());
     // the readers that ask a description (every one of them runs on the whole module)
     CB_CHECK(!dsc::call_overrides(d).empty() || true);
@@ -1078,6 +1128,62 @@ CB_TEST("decompile.describe.a_segment_pushed_and_never_popped_is_an_argument", [
     CB_CHECK(line(true).find("\t4\t__stdcall16far") != string::npos);
 });
 
+// A call behind a switch's table is described like one before it (OLE2DISP's 4:0F74), and a far call nothing is pushed for says that it is far: taken for a
+// near one, it was handed the segment of its own return address (NETOS's 1:1CA8).
+CB_TEST("decompile.describe.a_far_call_through_a_pointer_always_says_so", [] {
+    const auto line = [](const Bytes& code) {
+        dsc::NeDescription d;
+        d.segment_bytes[1] = code;
+        d.names[dsc::address(1, 0)] = "f";
+        d.where_map[dsc::address(1, 0)] = {1, 0};
+        const std::vector<string> lines = dsc::call_overrides(d);
+        return lines.size() == 1 ? lines.front() : string();
+    };
+    CB_CHECK(line({0x55, 0x8B, 0xEC, 0x8B, 0x5E, 0x06, 0x2E, 0xFF, 0xA7, 0x0B, 0x00,               // push bp / mov bp, sp / mov bx, [bp+6] / jmp cs:[bx+0Bh]
+                   0x0F, 0x00, 0x0F, 0x00, 0x6A, 0x01, 0xFF, 0x5E, 0x08, 0xC9, 0xC3})              // (two places, 0Fh) / push 1 / call far [bp+8] / leave / ret
+                 .find("\t2\t__stdcall16far") != string::npos);
+    CB_CHECK(line({0x55, 0x8B, 0xEC, 0xFF, 0x5E, 0x08, 0xC9, 0xC3}).find("\t0\t__cdecl16far") != string::npos);
+    CB_CHECK(line({0x55, 0x8B, 0xEC, 0xFF, 0x5E, 0x08, 0x83, 0xC4, 0x04, 0xC9, 0xC3}).find("\t-1\t__cdecl16far") != string::npos);   // (add sp, 4: pushed out of sight)
+    CB_CHECK(line({0x55, 0x8B, 0xEC, 0xFF, 0x56, 0x08, 0xC9, 0xC3}).empty());                      // (a near one)
+});
+
+// Nothing is on the stack where NETDI's 10:0034 calls a driver, whose service number goes in AX: the call before it, whose arguments nobody can count, took
+// none either, and the driver's was handed the function's first variable.
+CB_TEST("decompile.describe.a_call_with_nothing_on_the_stack_has_no_arguments", [] {
+    dsc::NeDescription d;
+    d.segment_bytes[1] = Bytes{0xC8, 0x08, 0x00, 0x00, 0xC7, 0x46, 0xF8, 0x3B, 0x00, 0x0E, 0xE8, 0x13, 0x00,   // enter 8, 0 / mov [bp-8], 3Bh / push cs / call 20h
+                               0x89, 0x46, 0xFA, 0x89, 0x56, 0xFC, 0x8B, 0x46, 0xF8, 0xFF, 0x5E, 0xFA,         // mov [bp-6], ax / mov [bp-4], dx / mov ax, [bp-8] / call far [bp-6]
+                               0xC9, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90, 0xFF, 0xE3};                          // leave / ret; 20h: jmp bx
+    d.names[dsc::address(1, 0)] = "f";
+    d.where_map[dsc::address(1, 0)] = {1, 0};
+    bool found = false;
+    for (const string& line : dsc::call_overrides(d)) found |= line.find("\t0\t__cdecl16far") != string::npos;
+    CB_CHECK(found);
+});
+
+// Nor has the direct call before it, when what it calls is a C function: the caller's lowest local is no argument.
+CB_TEST("decompile.describe.a_c_function_called_with_nothing_on_the_stack_has_no_arguments", [] {
+    dsc::NeDescription d;
+    Bytes code{0xC8, 0x08, 0x00, 0x00, 0xC7, 0x46, 0xF8, 0x3B, 0x00, 0x0E, 0xE8, 0x13, 0x00,   // enter 8, 0 / mov [bp-8], 3Bh / push cs / call 20h
+               0x8B, 0x46, 0xF8, 0xC9, 0xC3};                                                  // mov ax, [bp-8] / leave / ret
+    code.resize(0x20, 0x90);
+    code.insert(code.end(), {0x55, 0x8B, 0xEC, 0x33, 0xC0, 0xC9, 0xCB});                       // 20h: push bp / mov bp, sp / xor ax, ax / leave / retf
+    d.images[1] = d.segment_bytes[1] = code;
+    d.names[dsc::address(1, 0)] = "f";
+    d.where_map[dsc::address(1, 0)] = {1, 0};
+    const std::vector<string> lines = dsc::call_overrides(d);
+    CB_CHECK_EQ(lines.size(), std::size_t{1});
+    CB_CHECK(!lines.empty() && lines.front().find("\t0\t__cdecl16far") != string::npos);
+    // One that keeps AX in its frame has its argument there, not on the stack (WINFILE's 21:0000): nothing is said of it.
+    code.resize(0x20);
+    code.insert(code.end(), {0x55, 0x8B, 0xEC, 0x50, 0x8B, 0x46, 0xFE, 0xC9, 0xCB});           // 20h: push bp / mov bp, sp / push ax / mov ax, [bp-2] / leave / retf
+    d = dsc::NeDescription{};
+    d.images[1] = d.segment_bytes[1] = code;
+    d.names[dsc::address(1, 0)] = "f";
+    d.where_map[dsc::address(1, 0)] = {1, 0};
+    CB_CHECK(dsc::call_overrides(d).empty());
+});
+
 // DS saved at the start and pushed again once it is set is the first argument (UMDM16's 1:003E: seven words for ThunkConnect16's stub, and it was given six).
 CB_TEST("decompile.describe.a_segment_pushed_again_after_it_is_saved_is_an_argument", [] {
     dsc::NeDescription d;
@@ -1151,8 +1257,8 @@ CB_TEST("decompile.describe.arguments_pushed_before_the_calls_that_find_the_poin
         return string();
     };
     CB_CHECK(line(true, 4).find("\t4\t__cdecl16far") != string::npos);
-    CB_CHECK_EQ(line(false, 6), "");   // (the called function's word is among the six)
-    CB_CHECK_EQ(line(true, 8), "");    // (more than was pushed)
+    CB_CHECK(line(false, 6).find("\t-1\t__cdecl16far") != string::npos);   // (the called function's word is among the six)
+    CB_CHECK(line(true, 8).find("\t-1\t__cdecl16far") != string::npos);   // (more than was pushed)
 });
 
 // Which DOS services leave DS and ES alone, where the number is seen: SETUPX's 22:36EC sets the disk transfer address (1Ah) and reads ES after.
@@ -1277,6 +1383,40 @@ CB_TEST("decompile.describe.a_call_whose_arguments_are_pushed_on_two_ways", [] {
     CB_CHECK_EQ(same.size(), std::size_t{1});
     CB_CHECK(!same.empty() && same[0].find("\t6\t__cdecl16near") != string::npos);
     CB_CHECK(lines({0x6A, 2, 0x6A, 2}).empty());
+});
+
+// Two cases of a switch push two words each and share the last two and the call through a pointer: it takes all four (MNMNET_'s 4:0132 and DSKMAINT's
+// 4:BC80 gave it the shared two, and the function called took the rest off the stack of its caller). DS, saved after `mov ax, 1`, is not one of them (8:00C2).
+CB_TEST("decompile.describe.a_pointer_called_with_words_the_cases_of_a_switch_push", [] {
+    dsc::NeDescription d;
+    const Bytes code = {0xB8, 1, 0, 0xC8, 2, 0, 0, 0x1E, 0x8E, 0xD8,                                               // mov ax, 1 / enter 2, 0 / push ds / mov ds, ax
+                        0x8B, 0x5E, 6, 0x83, 0xFB, 1, 0x77, 0x1D, 0xD1, 0xE3, 0x2E, 0xFF, 0xA7, 0x19, 0,           // mov bx, [bp+6] / cmp bx, 1 / ja 2Fh / shl bx, 1 / jmp cs:[bx+19h]
+                        0x1D, 0, 0x23, 0,                                                                          // 19h: the table
+                        0x6A, 1, 0x6A, 2, 0xEB, 4, 0x6A, 3, 0x6A, 4,                                               // 1Dh: push 1 / push 2 / jmp 27h   23h: push 3 / push 4
+                        0x6A, 0, 0x6A, 0, 0xFF, 0x1E, 0x10, 0, 0x1F, 0xC9, 0xCB};                                  // 27h: push 0, twice / call far [10h]   2Fh: pop ds / leave / retf
+    d.images[1] = d.segment_bytes[1] = code;
+    d.code[1] = static_cast<std::int64_t>(code.size());
+    d.names = {{dsc::address(1, 0), "caller"}};
+    d.where_map = {{dsc::address(1, 0), {1, 0}}};
+    const std::vector<string> lines = dsc::call_overrides(d);
+    CB_CHECK_EQ(lines.size(), std::size_t{1});
+    CB_CHECK(!lines.empty() && lines[0].find("\t8\t__stdcall16far") != string::npos);
+});
+
+// SI and DI saved after a call (the stack check's) are no words for the pointer called, where DS is given back after them through `lea sp, [bp-2]` (TWAIN's 1:0088).
+CB_TEST("decompile.describe.registers_saved_after_the_stack_check_are_not_passed", [] {
+    dsc::NeDescription d;
+    const Bytes code = {0xB8, 1, 0, 0x55, 0x8B, 0xEC, 0x1E, 0x8E, 0xD8, 0x33, 0xC0, 0xE8, 0x1E, 0, 0x56, 0x57,   // mov ax, 1 / push bp / mov bp, sp / push ds / mov ds, ax / xor ax, ax / call 2Ch / push si / push di
+                        0x0B, 0xC0, 0x74, 0, 0xFF, 0x76, 8, 0xFF, 0x76, 6, 0xFF, 0x1E, 0x10, 0,                  // or ax, ax / je 14h / push [bp+8] / push [bp+6] / call far [10h]
+                        0xEB, 0, 0x5F, 0x5E, 0x8D, 0x66, 0xFE, 0x1F, 0x5D, 0xCA, 4, 0, 0x90, 0x90,               // jmp 20h / pop di / pop si / lea sp, [bp-2] / pop ds / pop bp / retf 4
+                        0xC3};                                                                                     // 2Ch: ret
+    d.images[1] = d.segment_bytes[1] = code;
+    d.code[1] = static_cast<std::int64_t>(code.size());
+    d.names = {{dsc::address(1, 0), "caller"}, {dsc::address(1, 0x2C), "check"}};
+    d.where_map = {{dsc::address(1, 0), {1, 0}}, {dsc::address(1, 0x2C), {1, 0x2C}}};
+    bool four = false;
+    for (const string& line : dsc::call_overrides(d)) four |= line.find("\t4\t__stdcall16far") != string::npos;
+    CB_CHECK(four);
 });
 
 // A callee that only jumps on, to where no return is seen (KRNL386's entries to its 32-bit code), says nothing of what it takes: each call is given
@@ -1599,4 +1739,27 @@ CB_TEST("decompile.describe.a_register_argument_read_as_32_bits", [] {
     CB_CHECK(!pair.wide);
     // test bx, bx / call 6 / ret / or ebx, ebx / ret: handed on by a near call
     CB_CHECK(dsc::register_argument_bits(code_of({0x85, 0xDB, 0xE8, 0x01, 0x00, 0xC3, 0x66, 0x0B, 0xDB, 0xC3}), 0).wide);
+});
+
+CB_TEST("decompile.describe.a_routine_whose_callers_test_a_flag_answers_in_it", [] {
+    Bytes image(0x70, 0xFF);
+    const auto place = [&](std::size_t at, std::initializer_list<int> code) {
+        for (const int b : code) image[at++] = static_cast<std::uint8_t>(b);
+    };
+    place(0x00, {0xE8, 0x1D, 0x00, 0x74, 0x00});                                // call 20h / je
+    place(0x05, {0xE8, 0x28, 0x00, 0x72, 0x00});                                // call 30h / jb
+    place(0x0A, {0xE8, 0x53, 0x00, 0x72, 0x00, 0x8B, 0xD8, 0xEB, 0xFE});        // call 60h / jb / mov bx, ax / jmp $
+    place(0x20, {0xA8, 0x01, 0xC3});                                            // test al, 1 / ret
+    place(0x30, {0xE8, 0x0D, 0x00, 0xC3});                                      // call 40h / ret: the other's answer
+    place(0x40, {0xF9, 0xC3});                                                  // stc / ret
+    place(0x60, {0xB8, 0x01, 0x00, 0xF8, 0xC3});                                // mov ax, 1 / clc / ret: two answers
+    formats::dos::Program p;
+    p.kind = formats::dos::Kind::Mz;
+    p.base = formats::dos::kLoadSegment * 16;
+    p.spans.push_back({p.base, static_cast<std::uint32_t>(image.size()), "image"});
+    p.entries.push_back({p.base, "start", formats::dos::Entry::Call::Near});
+    p.image = image;
+    const std::map<dsc::Va, char> flags = dsc::dos_flag_results(p, cb::analyze::dos_functions::discover(p));
+    const std::map<dsc::Va, char> expected = {{p.base + 0x20, 'z'}, {p.base + 0x30, 'c'}, {p.base + 0x40, 'c'}, {p.base + 0x60, 'a'}};
+    CB_CHECK(flags == expected);
 });

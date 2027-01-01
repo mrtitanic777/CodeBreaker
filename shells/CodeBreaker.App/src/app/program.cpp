@@ -22,13 +22,13 @@
 #include "app/run_log.hpp"
 #include "app/window.hpp"
 #include "base/config.hpp"
-#include "build/capture.hpp"
-#include "build/x86cc/x86cc.hpp"
 #include "formats/pklite.hpp"
 #include "build/period_link.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
+#include "core/parts.hpp"
+#include "core/sys.hpp"
 #include "decompile/capstone_provider.hpp"
 
 extern "C" int cb_host_main_hook(int argc, char** argv);
@@ -41,10 +41,14 @@ void results_off_a_locked_disk() {
     const cb::config::Config& config = cb::config::current();
     if (config.work_folder() || (config.path("state") && config.path("converted"))) return;
     std::error_code ec;
-    const std::filesystem::path trial = (std::filesystem::is_directory(config.checkout_root() / "work", ec) ? config.checkout_root() / "work" : config.checkout_root()) /
-                                        ("trial-" + cb::fs::unique_suffix());   // (tried: a locked disk does not say so in its attributes)
+    std::filesystem::path place = config.checkout_root() / "work";
+    while (!std::filesystem::is_directory(place, ec) && place.has_relative_path()) place = place.parent_path();
+    const std::filesystem::path trial = place / ("trial-" + cb::fs::unique_suffix());   // (tried: a locked disk does not say so in its attributes)
     if (std::ofstream(trial, std::ios::binary).is_open()) {
         std::filesystem::remove(trial, ec);
+        // (the one program's home is a folder nobody looks into: what it converts goes where the user finds it)
+        if (cb::parts::home().folder.empty() || cb::parts::home().travels || config.path("converted")) return;
+        if (const auto user = cb::env::path(cb::sys::kWindows ? "USERPROFILE" : "HOME")) cb::fs::set_env("CB_CONVERTED", cb::fs::to_text(*user / "CodeBreaker" / "converted"));
         return;
     }
     const auto user = cb::env::path("USERPROFILE");
@@ -81,10 +85,8 @@ int cb::app::run_program(int argc, char** argv, const std::function<void(Command
     cb::app::report_crashes();
     cb::log::init_from_env();   // CB_LOG, CB_LOG_TIME
     cb::build::pklite::install();    // PKLITE programs are read from their streams
-    cb::build::period_link::install();   // links run in this program, not as wlink.exe
+    cb::build::period_link::install();   // links run in this program, not as a program of their own
     cb::decompile::install_capstone_provider();   // the Capstone API is answered by CodeBreaker's own disassembler
-    cb::build::x86cc::install();     // and wcc / wcc386 (x86cc), not as wcc.exe / wcc386.exe
-    cb::build::capture::install();   // CB_WLINK_CAPTURE / CB_WCC_CAPTURE: keep the cases of those tools (nothing when neither is set)
     // a process this program started writes to its log (a worker that crashes says so there); the first one settles where that is below
     if (cb::env::is_set("CB_LOG_FILE")) cb::app::open_run_log(cb::config::current());
     if (const int code = cb_host_main_hook(argc, argv); code >= 0) return code;   // a worker process: its share, then exit

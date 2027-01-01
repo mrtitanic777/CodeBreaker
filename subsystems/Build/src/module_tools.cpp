@@ -216,14 +216,13 @@ ToolRun run_tool(const stdfs::path& exe, std::vector<std::string> args, const st
     return {r.exit_code, decoded(r.out), decoded(r.err)};
 }
 
-Linked link_image(functions::FunctionBuilder& builder, const stdfs::path& linker, const Env& env, const stdfs::path& folder, const std::vector<std::string>& lines) {
+Linked link_image(const stdfs::path& linker, const Env& env, const stdfs::path& folder, const std::vector<std::string>& lines) {
     fs::write_text(folder / "m.lnk", text::join(lines, "\n") + "\n");
     for (const char* stale : {"m.dll", "m.map"}) {
         std::error_code ec;
         stdfs::remove(folder / stale, ec);
     }
-    const process::ProcessResult ran = builder.run_linker(linker, std::vector<std::string>{"@m.lnk"}, folder, env, std::chrono::minutes(30));
-    const ToolRun r{ran.exit_code, decoded(ran.out), decoded(ran.err)};
+    const ToolRun r = run_tool(linker, {"@m.lnk"}, folder, env, std::chrono::minutes(30));
     const stdfs::path out = folder / "m.dll";
     std::error_code ec;
     return {stdfs::is_regular_file(out, ec) ? std::optional<stdfs::path>(out) : std::nullopt, r.said()};
@@ -233,7 +232,7 @@ namespace {
 
 // The names the linker says it cannot find, sorted and each once.
 std::vector<std::string> undefined_in(std::string_view log) {
-    static const Regex undefined(R"((\S+) is an undefined reference)");
+    static const Regex undefined(R"(nothing has the name (\S+))");
     std::set<std::string> found;
     undefined.for_each_match(log, [&](const RegexMatch& m) {
         found.emplace(m.group(1));
@@ -244,11 +243,11 @@ std::vector<std::string> undefined_in(std::string_view log) {
 
 }  // namespace
 
-std::optional<stdfs::path> link_resolving(Built& b, functions::FunctionBuilder& builder, const stdfs::path& linker, const Env& env, const stdfs::path& folder,
+std::optional<stdfs::path> link_resolving(Built& b, const stdfs::path& linker, const Env& env, const stdfs::path& folder,
                                           std::vector<std::string> lines,
                                           const std::function<std::optional<std::string>(const std::string&)>& stand_in,
                                           const std::function<std::string(const std::string&, const std::string&)>& compile_extra) {
-    Linked linked = link_image(builder, linker, env, folder, lines);
+    Linked linked = link_image(linker, env, folder, lines);
     std::vector<std::string> names = undefined_in(linked.log);
     if (!names.empty()) {
         // `__imp__Name@N` is asked for by the compiler's own runtime library, pulled in by a library routine the functions use: it
@@ -285,12 +284,12 @@ std::optional<stdfs::path> link_resolving(Built& b, functions::FunctionBuilder& 
         lines = plain;
         for (const std::string& o : objects) lines.push_back("file " + o);
         lines.insert(lines.end(), libs.begin(), libs.end());
-        linked = link_image(builder, linker, env, folder, lines);
+        linked = link_image(linker, env, folder, lines);
         b.undefined = undefined_in(linked.log);
         if (!b.undefined.empty()) {
             std::vector<std::string> forgiving = lines;
             forgiving.push_back("option undefsok");
-            linked = link_image(builder, linker, env, folder, forgiving);
+            linked = link_image(linker, env, folder, forgiving);
         }
         // (a name this build makes itself is one it lost: the image would read other bytes for it)
         if (const auto own = std::find_if(b.undefined.begin(), b.undefined.end(), [](const std::string& s) { return s.starts_with("_codebreaker_"); }); own != b.undefined.end()) {
@@ -407,83 +406,25 @@ std::optional<std::string> write_dos_stub(const stdfs::path& original, const std
 
 // ---- the assembler -------------------------------------------------------------------------------------------------------
 
-std::string Assembler::tool_inputs() const {
-    if (own_) return "own assembler " + functions::MadeOf::this_program().assembler;
-    return services_.builder == nullptr ? std::string() : services_.builder->tool_inputs({exe_, env_}, "WASM");
-}
+std::string Assembler::tool_inputs() const { return "own assembler " + functions::MadeOf::this_program().assembler; }
 
-Assembler::Result Assembler::assemble(const std::string& stem, std::string_view text, const std::vector<std::string>& flags) const {
+Assembler::Result Assembler::assemble(const std::string& stem, std::string_view text) const {
     fs::write_text(folder_ / (stem + ".asm"), text);
-    const stdfs::path obj = folder_ / (stem + ".obj");
-    // (every input of the object, in the shared build cache: the assembler by its bytes, the INCLUDE files it may read and the WASM
-    // variable of options, the options, the text, and the stem -- the object names its source file, stem.asm, and the messages of a
-    // failure name it too)
-    std::string key;
-    if (services_.cache != nullptr && !own_) {
-        key = base::cache::key({"wasm16 cb 1", tool_inputs(), flags, stem, text});
-        if (const std::optional<Bytes> had = services_.cache->get("wasm16", key); had && had->size() >= 2) {
-            const ByteView rest = ByteView(*had).subspan(2);
-            if ((*had)[0] == 'O' && (*had)[1] == 'K') {
-                // (as wasm writes it in this folder, now)
-                if (const std::optional<Bytes> here = functions::omf_here(rest, obj.parent_path())) {
-                    fs::write_file(obj, *here);
-                    note(stem, text, flags);
-                    return {0, ""};
-                }
-            } else {
-                return {1, functions::message_here(rest, folder_)};
-            }
-        }
-    }
-    {
-        std::error_code ec;
-        stdfs::remove(obj, ec);
-    }
-    if (own_) {   // (nothing of it is kept: it takes no longer than to look for it)
-        const assembly::Assembled made = assembly::assemble_own(text, fs::to_text(stdfs::path(stem).filename()) + ".asm");
-        if (!made.object) return {1, made.log};
-        fs::write_file(obj, *made.object);
-        note(stem, text, {});
-        return {0, ""};
-    }
-    std::vector<std::string> args = flags;
-    args.push_back("-fo=" + stem + ".obj");
-    args.push_back(stem + ".asm");
-    const ToolRun r = run_tool(exe_, std::move(args), folder_, env_);
-    const std::string message = r.said();
+    const stdfs::path object = folder_ / (stem + ".obj");
     std::error_code ec;
-    // (W275: a public that is no number and no label is written as 0 -- an object with a wrong address in it, not one to link)
-    if (r.code == 0 && message.find("W275") != std::string::npos) return {1, message};
-    if (r.code == 0 && stdfs::is_regular_file(obj, ec)) {
-        note(stem, text, flags);
-        if (services_.cache != nullptr) {
-            Bytes kept = {'O', 'K'};
-            const Bytes object = fs::read_file(obj);
-            kept.insert(kept.end(), object.begin(), object.end());
-            services_.cache->put("wasm16", key, kept);
-        }
-        return {0, message};
-    }
-    // (a failure that says nothing is the assembler stopped from outside -- a build interrupted -- not the text: kept, every later
-    // build of the module found that piece "not assembling" and gave up its whole frame, USER's segment 1 with all its C)
-    if (services_.cache != nullptr && !text::trim(message).empty()) {
-        Bytes kept = {'E', 'R'};
-        const Bytes said = functions::message_kept(message, folder_);
-        kept.insert(kept.end(), said.begin(), said.end());
-        services_.cache->put("wasm16", key, kept);
-    }
-    return {r.code != 0 ? r.code : 1, message};
-}
-
-void Assembler::note(const std::string& stem, std::string_view text, const std::vector<std::string>& flags) const {
-    if (services_.builder != nullptr)
-        services_.builder->note_made(folder_ / (stem + ".obj"), {own_ ? std::string("own-asm16") : fs::to_text(exe_.stem()), flags, stem + ".asm", std::string(text), folder_});
+    stdfs::remove(object, ec);
+    // (nothing of it is kept: it takes no longer than to look for it)
+    const assembly::Assembled made = assembly::assemble_own(text, fs::to_text(stdfs::path(stem).filename()) + ".asm");
+    if (!made.object) return {1, made.log};
+    fs::write_file(object, *made.object);
+    // (how it was made, for the recipe of the module's source form)
+    if (services_.builder != nullptr) services_.builder->note_made(object, {"own-asm16", {}, stem + ".asm", std::string(text), folder_});
+    return {0, ""};
 }
 
 std::string write_filler(const Assembler& assembler, std::uint32_t seg, std::string_view stem, std::uint32_t n) {
     const std::string name = "asm/" + std::string(stem);
-    assembler.assemble(name, std::format("CODE{} segment byte public 'MCODE'\n        db   {} dup (0CCh)\nCODE{} ends\nend\n", seg, n, seg),
-                       {"-q"});
+    assembler.assemble(name, std::format("CODE{} segment byte public 'MCODE'\n        db   {} dup (0CCh)\nCODE{} ends\nend\n", seg, n, seg));
     return name;
 }
 
@@ -496,7 +437,7 @@ std::map<std::string, PublicSymbol> publics_of(const Services& services, const s
         Bytes body;
         try {
             const stdfs::path object = folder / (stem + ".obj");
-            body = services.builder != nullptr ? services.builder->object(object) : fs::read_file(object);
+            body = fs::read_file(object);
         } catch (const IoError&) {
             continue;   // (no object: it defines nothing)
         }

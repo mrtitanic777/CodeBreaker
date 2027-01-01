@@ -2,6 +2,7 @@
 // from the corpus and the knowledge base (see lane_kit.hpp).
 #include <algorithm>
 #include <format>
+#include <fstream>
 #include <iterator>
 #include <mutex>
 
@@ -34,10 +35,11 @@
 #include "engine/analysis/function_evidence.hpp"
 #include "analyze/strings.hpp"
 #include "naming/proposals.hpp"
+#include "source/dos_image.hpp"
 #include "source/plain_names.hpp"
 #include "source/readable.hpp"
 #include "toolchain/imports.hpp"
-#include "toolchain/watcom.hpp"
+#include "toolchain/wincompiler.hpp"
 #include "symbols/runtime_library.hpp"
 #include "symbols/knowledge_tables.hpp"
 
@@ -414,8 +416,20 @@ std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> KitE
 
 // The names accepted for a program's functions (names MODULE --suggest ... --accept): proposals the knowledge base keeps under the
 // program's hash, by the namer's key (a real-mode program's: its function's linear address in hex).
+// A PC's ROM has those its own code is recognised by besides (source/rom_notes.hpp), as in its assembly.
 std::map<decompile::decompiler::Va, std::string> KitEnvironment::program_names(const stdfs::path& module) {
     std::map<decompile::decompiler::Va, std::string> out;
+    Bytes head(0x200);
+    std::ifstream file(module, std::ios::binary);
+    file.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+    head.resize(static_cast<std::size_t>(std::max<std::streamsize>(file.gcount(), 0)));
+    if (formats::dos::fixed_segment(head)) {
+        const formats::dos::Program program = formats::dos::read_program(fs::read_file(module), fs::to_text(module.filename()));
+        platforms::DecoderSet decoders;
+        for (const auto& [address, name] : source::dos_image::DosImage(program, fs::to_text(module.filename()), symbols::dos_interrupts::ServiceTable::standard(),
+                                                                      decoders.get(platforms::Arch::X86, 16, true)).rom_routines())
+            out[address] = name;
+    }
     const std::optional<std::string> sha = impl_->corpus.sha(module);
     if (!sha) return out;
     store::KnowledgeProposals proposals(impl_->kb.store());
@@ -426,8 +440,7 @@ std::map<decompile::decompiler::Va, std::string> KitEnvironment::program_names(c
     return out;
 }
 
-std::function<std::vector<std::string>(ByteView)> KitEnvironment::import_lines(const stdfs::path& module, const std::vector<std::string>& used,
-                                                                                const toolchain::watcom::OpenWatcom&) {
+std::function<std::vector<std::string>(ByteView)> KitEnvironment::import_lines(const stdfs::path& module, const std::vector<std::string>& used) {
     const std::shared_ptr<const toolchain::ImportMap> map = impl_->imports.of(module);
     std::unordered_map<std::string, toolchain::NumberedImport> numbered;
     {
@@ -435,11 +448,9 @@ std::function<std::vector<std::string>(ByteView)> KitEnvironment::import_lines(c
         if (const auto it = impl_->numbered.find(module); it != impl_->numbered.end()) numbered = it->second;
     }
     std::vector<std::string> named = used;
-    if (build::own_front::wanted()) {
-        std::vector<std::string> all;
-        for (const auto& [name, dll] : *map) all.push_back(name);
-        std::ranges::move(build::imported_routines32(all), std::back_inserter(named));
-    }
+    std::vector<std::string> all;
+    for (const auto& [name, dll] : *map) all.push_back(name);
+    std::ranges::move(build::imported_routines32(all), std::back_inserter(named));
     return [this, map, numbered = std::move(numbered), used = std::move(named), module](ByteView object) {
         const std::vector<std::string> externs = formats::omf::externs(object);
         const std::string text = toolchain::import_lines(externs, used, *map, impl_->imports, &numbered);

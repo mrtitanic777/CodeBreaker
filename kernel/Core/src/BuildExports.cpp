@@ -1,5 +1,4 @@
 // Core.dll's Bd functions (CbBuild.h). No lock is held while a tool runs.
-#include "BodyCalls.hpp"
 #include "CbBuild.h"
 #include "ExportGate.hpp"
 
@@ -50,8 +49,13 @@ CbStatus RunGuarded(CbToolRun& run, Operation operation) {
     return Core::WithManager([&](Core::ObjectManager&) -> CbStatus {
         std::optional<tools::Run> done;
         auto work = [&] { done = operation(); };
+        // (a crash runs no destructor: what the run gave its thread, its files and its folder, is taken back here)
+        cb::build::tool_files::Table* const filesBefore = cb::build::tool_files::slot();
+        const std::string folderBefore = cb::build::tool_folder::slot();
         try {
             if (cb::run_guarded([](void* context) { (*static_cast<decltype(work)*>(context))(); }, &work) != 0) {
+                cb::build::tool_files::slot() = filesBefore;
+                cb::build::tool_folder::slot() = folderBefore;
                 Tell(run, CB_TOOL_ERRORS, "the tool crashed");
                 return CB_STATUS_UNHANDLED_EXCEPTION;
             }
@@ -70,7 +74,7 @@ CbStatus RunGuarded(CbToolRun& run, Operation operation) {
 
 std::vector<std::string> ArgumentsOf(const CbToolRun& run) { return {run.arguments, run.arguments + run.argumentCount}; }
 
-// Runs `operation(arguments, folder, variables)`: a compiler or the linker.
+// Runs `operation(arguments, folder, variables)`: the compiler or the linker.
 template <typename Operation>
 CbStatus RunTool(CbToolRun& run, Operation operation) {
     if (!tools::available()) {
@@ -125,7 +129,6 @@ extern "C" CbStatus CB_CALL BdQueryTools(CbBuildInfo* info) {
         info->size = sizeof(CbBuildInfo);
         info->isAvailable = tools::available() ? 1 : 0;
         const auto give = [](auto& field, std::string_view identity) { std::memcpy(field, identity.data(), std::min(identity.size(), sizeof field - 1)); };
-        give(info->compilers, tools::compilers_identity());
         give(info->ownCompiler, tools::own_compiler_identity());
         give(info->ownLinker, tools::own_linker_identity());
         give(info->ownAssembler, tools::own_assembler_identity());
@@ -133,34 +136,12 @@ extern "C" CbStatus CB_CALL BdQueryTools(CbBuildInfo* info) {
     });
 }
 
-namespace {
-
-CbStatus CompileWithOwn(tools::Bits bits, CbToolRun* run, const CbBodySource* bodies) {
-    if (!IsRun(run) || bodies != nullptr || run->wrote != nullptr) {
+extern "C" CbStatus CB_CALL BdCompileSource(uint32_t compiler, CbToolRun* run) {
+    if ((compiler != CB_COMPILER_OWN_16 && compiler != CB_COMPILER_OWN_32) || !IsRun(run) || run->wrote != nullptr) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     return RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
-        return tools::compile_c(bits, arguments, folder, variables);
-    });
-}
-
-}  // namespace
-
-extern "C" CbStatus CB_CALL BdCompileSource(uint32_t compiler, CbToolRun* run, const CbBodySource* bodies) {
-    if (compiler == CB_COMPILER_OWN_16 || compiler == CB_COMPILER_OWN_32) {
-        return CompileWithOwn(compiler == CB_COMPILER_OWN_16 ? tools::Bits::Sixteen : tools::Bits::ThirtyTwo, run, bodies);
-    }
-    if ((compiler != CB_COMPILER_I86 && compiler != CB_COMPILER_I386) || !IsRun(run) ||
-        (bodies != nullptr && (bodies->size != sizeof(CbBodySource) || bodies->gives == nullptr || bodies->build == nullptr))) {
-        return CB_STATUS_INVALID_PARAMETER;
-    }
-    return RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
-        const tools::Compiler wanted = compiler == CB_COMPILER_I86 ? tools::Compiler::I86 : tools::Compiler::I386;
-        if (bodies == nullptr) {
-            return tools::compile(wanted, arguments, folder, variables);
-        }
-        Core::CallerBodies given(*bodies);
-        return tools::compile(wanted, arguments, folder, variables, &given);
+        return tools::compile_c(compiler == CB_COMPILER_OWN_16 ? tools::Bits::Sixteen : tools::Bits::ThirtyTwo, arguments, folder, variables);
     });
 }
 
@@ -168,13 +149,9 @@ extern "C" CbStatus CB_CALL BdLinkProgram(CbToolRun* run) {
     if (!IsRun(run)) {
         return CB_STATUS_INVALID_PARAMETER;
     }
-    const CbStatus status = RunTool(*run, [](const auto& arguments, const auto& folder, const auto& variables) {
+    return RunTool(*run, [](const auto& arguments, const auto& folder, const auto& variables) {
         return tools::link(arguments, folder, variables);
     });
-    if (status == CB_STATUS_UNHANDLED_EXCEPTION) {
-        tools::abandon_link();
-    }
-    return status;
 }
 
 extern "C" CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run) {
@@ -190,13 +167,9 @@ extern "C" CbStatus CB_CALL BdRunOwnTool(uint32_t tool, CbToolRun* run) {
         return CB_STATUS_INVALID_PARAMETER;
     }
     const tools::Bits bits = tool == CB_LINKER_OWN_16 || tool == CB_LIBRARIAN_OWN_16 || tool == CB_RESOURCE_COMPILER_OWN_16 ? tools::Bits::Sixteen : tools::Bits::ThirtyTwo;
-    const CbStatus status = RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
+    return RunTool(*run, [&](const auto& arguments, const auto& folder, const auto& variables) {
         return isLinker ? tools::link_c(bits, arguments, folder, variables) : isLibrarian ? tools::library_c(bits, arguments, folder) : isImportLibrarian ? tools::import_library_c(arguments, folder) : tools::compile_resources(bits, arguments, folder, variables);
     });
-    if (status == CB_STATUS_UNHANDLED_EXCEPTION && isLinker) {
-        tools::abandon_link();
-    }
-    return status;
 }
 
 extern "C" CbStatus CB_CALL BdAssembleSource(CbToolRun* run, const CbAssembly* assembly) {

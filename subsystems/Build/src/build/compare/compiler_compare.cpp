@@ -196,24 +196,14 @@ std::vector<std::string> switches_of(std::string_view source, std::string_view f
 }
 
 Compiled compile_ours(const stdfs::path& folder, std::string_view source_name, std::string_view switches, const Lane& lane) {
-    const bool is_32 = lane.is_32();
     const fs::ScopedTempDir work("cbcc");
     copy_sources(folder, source_name, work.path());
     Compiled out{std::string(switches), {}, {}};
-    if (lane.own_front) {
-        std::vector<std::string> own{"/c", "/Zl", "/Foo.obj", std::string(source_name)};
-        for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
-        const tools::Run run = tools::compile_c(is_32 ? tools::Bits::ThirtyTwo : tools::Bits::Sixteen, own, work.path());
-        if (run.exit_code == 0) out.functions = functions_of(fs::read_file(work.path() / "o.obj"), lane.bits);
-        else out.refused = first_error(run.out);
-        return out;
-    }
-    std::vector<std::string> args = is_32 ? toolchain::compiler_arguments_32(switches) : toolchain::compiler_arguments(switches);
-    args.push_back("-fo=o.obj");
-    args.emplace_back(source_name);
-    const tools::Run run = tools::compile(is_32 ? tools::Compiler::I386 : tools::Compiler::I86, args, work.path());
+    std::vector<std::string> own{"/c", "/Zl", "/Foo.obj", std::string(source_name)};
+    for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
+    const tools::Run run = tools::compile_c(lane.is_32() ? tools::Bits::ThirtyTwo : tools::Bits::Sixteen, own, work.path());
     if (run.exit_code == 0) out.functions = functions_of(fs::read_file(work.path() / "o.obj"), lane.bits);
-    else out.refused = first_error(run.out + run.err);
+    else out.refused = first_error(run.out);
     return out;
 }
 

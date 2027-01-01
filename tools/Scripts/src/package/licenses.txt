@@ -13,10 +13,6 @@ drivers/Formats.Xbox/src/xbox/THIRD_PARTY.txt
 drivers/Formats.Xbox/src/xbox/crypto/ATTRIBUTION.md
 drivers/Formats.Xbox/src/xbox/crypto/LICENSE
 kernel/Core.Assembler/src/x86asm/LICENSE.txt
-kernel/Core.BuildTools/src/build/x86cc/LICENSE.txt
-kernel/Core.BuildTools/src/build/x86cc/OPEN_WATCOM.md
-kernel/Core.BuildTools/src/build/x86link/LICENSE.txt
-kernel/Core.BuildTools/src/build/x86link/OPEN_WATCOM.md
 kernel/Core.Decompiler/src/decompile/engine/core/LICENSE
 kernel/Core.Decompiler/src/decompile/engine/core/NOTICE
 subsystems/DotNet/src/decompiler/NOTICE

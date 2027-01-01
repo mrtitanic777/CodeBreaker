@@ -5,7 +5,7 @@
 // path is told of, and a lane whose tools are not set up on this machine is left out (the tests say so and pass).
 //
 // `engine.lane_kit.proof` is the product check: with CB_LANE_KIT_PROOF set to a folder and CB_LANE_KIT_MODULES to the modules to run (corpus
-// names or paths, separated by ';'), it runs the new Reconstructor with the wired lanes on each module -- the decompiler, OpenWatcom, the
+// names or paths, separated by ';'), it runs the new Reconstructor with the wired lanes on each module -- the decompiler, WinCompiler, the
 // emulators, the judge -- and writes <folder>/<module>.json: {module, seconds, functions: {address: {name, verdict, reason, limits, detail}}},
 // the same shape as the recorded <module>.python.json documents. It is slow
 // (minutes per module), so it is off unless asked for; CB_STATE should name a folder of its own.
@@ -108,7 +108,7 @@ void kit_check_handed_over(std::string_view lane, const stdfs::path& module, std
     const verify::lanes::Built made = [&] {
         try {
             return makes->build(*prepared, module, state.path() / "work");
-        } catch (const UsageError& e) {   // (a tool this machine lacks: OpenWatcom)
+        } catch (const UsageError& e) {   // (a tool this machine lacks)
             if (std::string_view(e.what()).find("is not set up") == std::string_view::npos) throw;
             throw cb::testing::Skipped(std::string("needs the lane's tools: ") + e.what());
         }

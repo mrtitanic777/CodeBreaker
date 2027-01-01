@@ -1,5 +1,4 @@
-// build/tool_folder.hpp -- the folder an in-process tool (the compilers of build/x86cc, the linker of build/x86link) opens its
-// files in.
+// build/tool_folder.hpp -- the folder an in-process tool (the assembler, the linker) opens its files in.
 //
 // The tools were programs: every relative name they were given meant "in the folder I was started in". Run inside this process
 // they must not move the process's working folder for that (the other threads of the process use relative paths too), so each
@@ -7,17 +6,13 @@
 //
 //     const tool_folder::Scope in(tool_folder::folder_text(folder));          // build/tool_folder_scope.hpp
 //     ...
-//     std::FILE* f = std::fopen(tool_folder::resolve(name).c_str(), "rb");   // in the vendored file layer
+//     std::FILE* f = std::fopen(tool_folder::resolve(name).c_str(), "rb");
 //
 // The folder belongs to the thread that runs the tool, so two runs on two threads, each in a folder of its own, never see each
-// other's. Only <string> and the C headers are used, so the vendored sources (compiled with their own macros) may include it.
-// The tools write names as Windows does on every system; resolve() gives the name this one opens (core/dos_name.hpp).
+// other's. The tools write names as Windows does on every system; resolve() gives the name this one opens (core/dos_name.hpp).
 #pragma once
 
 #include <cctype>
-#include <cerrno>
-#include <cstddef>
-#include <cstring>
 #include <string>
 #include <utility>
 
@@ -25,7 +20,7 @@
 
 namespace cb::build::tool_folder {
 
-// The folder of the run on this thread: absolute, in the form getcwd gives, no trailing separator; empty outside a run.
+// The folder of the run on this thread: absolute, no trailing separator; empty outside a run.
 inline std::string& slot() {
     static thread_local std::string folder;
     return folder;
@@ -47,21 +42,6 @@ inline std::string resolve(const char* name) {
     if (out.back() != '\\' && out.back() != '/') out += '\\';
     out += name;
     return fs::dos_name(std::move(out));
-}
-
-// getcwd for the tool: the run's folder (null, and errno set as getcwd sets it, when it does not fit in `size` bytes).
-inline char* current_folder(char* buffer, std::size_t size) {
-    const std::string& folder = slot();
-    if (folder.empty()) {
-        errno = ENOENT;
-        return nullptr;
-    }
-    if (buffer == nullptr || folder.size() + 1 > size) {
-        errno = ERANGE;
-        return nullptr;
-    }
-    std::memcpy(buffer, folder.c_str(), folder.size() + 1);
-    return buffer;
 }
 
 // One run's folder, given for the length of the scope (and what it replaced given back after it).

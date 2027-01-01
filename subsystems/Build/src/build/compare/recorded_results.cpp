@@ -1,6 +1,8 @@
 // recorded_results.cpp -- see recorded_results.hpp.
 #include "build/compare/recorded_results.hpp"
 
+#include <algorithm>
+#include <array>
 #include <format>
 #include <utility>
 
@@ -19,7 +21,8 @@ std::string key_of(std::string_view program) {
     return crypto::to_hex(ByteView(digest.data(), digest.size())).substr(0, 16);
 }
 
-constexpr std::string_view kBoth = "both", kWatcom = "watcom";
+// By RecordedResults::From.
+constexpr std::array<std::string_view, 4> kFrom = {"both", "watcom", "microsoft", "own"};
 
 // What the file says of itself: above all, where its numbers come from.
 constexpr std::string_view kHead =
@@ -27,7 +30,9 @@ constexpr std::string_view kHead =
     "# One program a line: 16 digits that stand for its text, where its numbers come from, and the numbers, all in base 16.\n"
     "#   both    Open Watcom's compiler and one of Microsoft's (1.52c for 16 bits, Visual C++ 2.0 for 32) made programs that gave these same numbers.\n"
     "#   watcom  Microsoft's compilers refuse this C or pass over its #pragma aux. The numbers are those of Open Watcom's program, and our own compiler's without\n"
-    "#           optimization gave the same. No compiler of Microsoft's has confirmed them.\n";
+    "#           optimization gave the same. No compiler of Microsoft's has confirmed them.\n"
+    "#   microsoft  One of Microsoft's compilers and our own, both without optimization, made programs that gave these same numbers.\n"
+    "#   own     Microsoft's compilers do not take this C. Our own compiler gave the numbers without optimization: no other one has confirmed them.\n";
 
 }  // namespace
 
@@ -38,8 +43,9 @@ RecordedResults::RecordedResults(std::filesystem::path file) : file_(std::move(f
     for (const std::string_view line : text::lines(all)) {
         const auto words = text::split_ws(line);
         if (words.empty() || words[0].starts_with('#')) continue;
-        if (words.size() < 3 || (words[1] != kBoth && words[1] != kWatcom)) throw Error("not a line of recorded results: " + std::string(line));
-        Entry entry{words[1] == kBoth ? From::Both : From::OpenWatcom, {}};
+        const auto from = words.size() < 3 ? kFrom.end() : std::ranges::find(kFrom, words[1]);
+        if (from == kFrom.end()) throw Error("not a line of recorded results: " + std::string(line));
+        Entry entry{static_cast<From>(from - kFrom.begin()), {}};
         for (std::size_t i = 2; i < words.size(); ++i) {
             const auto number = text::parse_int<std::uint32_t>(words[i], 16);
             if (!number) throw Error("not a number in the recorded results: " + std::string(words[i]));
@@ -65,7 +71,7 @@ void RecordedResults::add(std::string_view program, From from, std::span<const s
     }
     std::string out(kHead);
     for (const auto& [key, entry] : entries_) {
-        out += std::format("{} {}", key, entry.from == From::Both ? kBoth : kWatcom);
+        out += std::format("{} {}", key, kFrom[static_cast<std::size_t>(entry.from)]);
         for (const std::uint32_t v : entry.numbers) out += std::format(" {:x}", v);
         out += "\n";
     }

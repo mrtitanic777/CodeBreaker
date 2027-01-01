@@ -830,65 +830,46 @@ Bytes compiled(const RandomFunctions& program, std::string_view switches, MadeBy
         why = text::from_latin1(made.out);
         return {};
     }
-    std::map<std::string, std::string> environment;
-    if (program.all_to_one_generator && maker != MadeBy::OpenWatcom) environment["CB_OWN_CODE_WHOLE"] = "1";
-    if (maker == MadeBy::OwnFront) {
-        environment["CB_OWN_CODE_COFF"] = "1";
-        std::vector<std::string> own{"/c", "/Zl", "/For.obj", "r.c"};
-        for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
-        const tools::Run made = tools::compile_c(tools::Bits::ThirtyTwo, own, folder, environment);
-        if (made.exit_code == 0) return fs::read_file(folder / "r.obj");
-        why = made.out;
-        return {};
-    }
-    std::vector<std::string> args = toolchain::compiler_arguments_32(switches);
-    if (maker == MadeBy::OpenWatcom) {
-        std::erase_if(args, [](const std::string& a) { return a.starts_with("-zms") || a.starts_with("-o"); });
-        args.emplace_back("-od");
-        args.emplace_back("-s");
-    }
-    args.emplace_back("-fo=r.obj");
-    args.emplace_back("r.c");
-    const tools::Run made = tools::compile(tools::Compiler::I386, args, folder, environment);
-    if (made.exit_code != 0) {
-        why = made.out + made.err;
-        return {};
-    }
-    return fs::read_file(folder / "r.obj");
+    std::map<std::string, std::string> environment{{"CB_OWN_CODE_COFF", "1"}};
+    if (program.all_to_one_generator) environment["CB_OWN_CODE_WHOLE"] = "1";
+    std::vector<std::string> own{"/c", "/Zl", "/For.obj", "r.c"};
+    for (const std::string_view word : text::split_ws(switches)) own.emplace_back(word);
+    const tools::Run made = tools::compile_c(tools::Bits::ThirtyTwo, own, folder, environment);
+    if (made.exit_code == 0) return fs::read_file(folder / "r.obj");
+    why = made.out;
+    return {};
 }
 
 // Every call done by both; where they part.
 // `judged_by`: the other one's switches.
-Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft, MadeBy made_by, std::string_view judged_by);
+Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft, std::string_view judged_by);
 
 }  // namespace
 
 RandomFunctions random_functions(std::uint32_t seed, Level level) { return Maker(seed, level).run(); }
 
-Verdict difference_32(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft, MadeBy ours) {
-    const Verdict said = beside(program, switches, judge, keep, microsoft, ours, switches);
-    if (said.differs.empty() || judge != MadeBy::Microsoft) return said;
+Verdict difference_32(const RandomFunctions& program, std::string_view switches, const std::filesystem::path& microsoft, const std::filesystem::path& keep) {
+    const Verdict said = beside(program, switches, MadeBy::Microsoft, keep, microsoft, switches);
+    if (said.differs.empty()) return said;
     // (Visual C++ 2.0 has faults of its own: it shifts a byte whose upper bits it has not made)
-    Verdict third = beside(program, switches, MadeBy::OpenWatcom, keep, microsoft, ours, switches);
-    // (Open Watcom's object may be one that is not understood here; or it has faults, too)
-    if (!third.differs.empty() || !third.not_judged.empty()) third = beside(program, switches, MadeBy::Microsoft, keep, microsoft, ours, "/Od");
+    const Verdict third = beside(program, switches, MadeBy::Microsoft, keep, microsoft, "/Od");
     return third.differs.empty() && third.not_judged.empty() ? Verdict{{}, "Microsoft's is alone: " + said.differs} : said;
 }
 
 namespace {
 
-Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft, MadeBy made_by, std::string_view judged_by) {
+Verdict beside(const RandomFunctions& program, std::string_view switches, MadeBy judge, const std::filesystem::path& keep, const std::filesystem::path& microsoft, std::string_view judged_by) {
     const auto object = [&](MadeBy maker, bool is_judge, std::string& why) {
         const std::string_view with = is_judge ? judged_by : switches;
         if (keep.empty()) return compiled(program, with, maker, fs::ScopedTempDir("cbrun").path(), microsoft, why);
-        const std::filesystem::path folder = keep / (!is_judge ? "own" : maker == made_by ? "unoptimized" : maker == MadeBy::OpenWatcom ? "watcom" : maker == MadeBy::Pc ? "pc" : "microsoft");
+        const std::filesystem::path folder = keep / (!is_judge ? "own" : maker == MadeBy::Own ? "unoptimized" : maker == MadeBy::Pc ? "pc" : "microsoft");
         std::filesystem::create_directories(folder);
         return compiled(program, with, maker, folder, microsoft, why);
     };
     std::string why;
     const Bytes theirs = object(judge, true, why);
     if (!why.empty()) return {{}, "the other one's is not compiled: " + why + "\n"};
-    const Bytes ours = object(made_by, false, why);
+    const Bytes ours = object(MadeBy::Own, false, why);
     if (!why.empty()) return {"not compiled: " + why + "\n", {}};
     std::optional<Side> a, b;
     try {
@@ -962,33 +943,30 @@ Numbers numbers_of(const RandomFunctions& program, std::string_view switches, Ma
 }
 
 // (as with 16 bits: record in compiler_run.cpp)
-std::string record(const std::string& text, const RandomFunctions& program, std::string_view switches, const std::filesystem::path& microsoft, RecordedResults& right) {
-    const Numbers watcom = numbers_of(program, switches, MadeBy::OpenWatcom, {}, 0xA5);
-    if (!watcom.failed.empty()) return "Open Watcom's: " + watcom.failed;
-    Numbers theirs = numbers_of(program, switches, MadeBy::Microsoft, microsoft, 0xA5);
+std::string record(const std::string& text, const RandomFunctions& program, const std::filesystem::path& microsoft, RecordedResults& right) {
+    const Numbers ours = numbers_of(program, "/Od", MadeBy::Own, {}, 0x5A);
+    if (!ours.failed.empty()) return "our own without optimization: " + ours.failed;
+    const Numbers theirs = numbers_of(program, "/Od", MadeBy::Microsoft, microsoft, 0xA5);
     // (it passes over #pragma aux: a function whose instructions stand in one is missing then)
     const bool is_taken = theirs.is_compiled ? !theirs.failed.starts_with(kAsksFor) : !is_refused_c(theirs.failed);
-    if (is_taken && theirs.all != watcom.all) theirs = numbers_of(program, "/Od", MadeBy::Microsoft, microsoft, 0xA5);
-    if (!is_taken) theirs = numbers_of(program, "/Od", MadeBy::OwnFront, {}, 0x5A);
-    const std::string other = is_taken ? "Microsoft's" : "our own without optimization";
-    if (!theirs.failed.empty()) return other + ": " + theirs.failed;
-    if (theirs.all != watcom.all) return "Open Watcom's gives other numbers than " + other;
-    right.add(text, is_taken ? RecordedResults::From::Both : RecordedResults::From::OpenWatcom, watcom.all);
+    if (is_taken && !theirs.failed.empty()) return "Microsoft's: " + theirs.failed;
+    if (is_taken && theirs.all != ours.all) return "Microsoft's gives other numbers than our own, both without optimization";
+    right.add(text, is_taken ? RecordedResults::From::Microsoft : RecordedResults::From::Own, ours.all);
     return {};
 }
 
 }  // namespace
 
-Verdict difference_alone_32(const RandomFunctions& program, std::string_view switches, const std::filesystem::path& pc, const std::filesystem::path& keep, MadeBy ours) {
-    Verdict said = beside(program, switches, ours, keep, {}, ours, "/Od");
+Verdict difference_alone_32(const RandomFunctions& program, std::string_view switches, const std::filesystem::path& pc, const std::filesystem::path& keep) {
+    Verdict said = beside(program, switches, MadeBy::Own, keep, {}, "/Od");
     if (!said.differs.empty()) return {"beside /Od: " + said.differs, {}};
     if (pc.empty() || !said.not_judged.empty()) return said;
-    said = beside(program, switches, MadeBy::Pc, keep, pc, ours, "/Od");
+    said = beside(program, switches, MadeBy::Pc, keep, pc, "/Od");
     if (!said.differs.empty()) return {"beside the PC's compiler: " + said.differs, {}};
     return said;
 }
 
-Verdict difference_recorded_32(const RandomFunctions& program, std::string_view switches, RecordedResults& right, MadeBy made_by) {
+Verdict difference_recorded_32(const RandomFunctions& program, std::string_view switches, RecordedResults& right) {
     std::vector<std::string> calls;
     for (const RandomFunctions::Call& c : program.calls) {
         std::string arguments;
@@ -998,10 +976,10 @@ Verdict difference_recorded_32(const RandomFunctions& program, std::string_view 
     std::string text = program.source;
     for (const std::string& call : calls) text += "\n" + call;
     std::string why;
-    if (const auto microsoft = recording_with(1); microsoft && !right.of(text)) why = record(text, program, switches, *microsoft, right);
+    if (const auto microsoft = recording_with(1); microsoft && !right.of(text)) why = record(text, program, *microsoft, right);
     const auto recorded = right.of(text);
     if (!recorded) return {{}, "its results are not recorded" + (why.empty() ? why : ": " + why) + "\n"};
-    const Numbers ours = numbers_of(program, switches, made_by, {}, 0x5A);
+    const Numbers ours = numbers_of(program, switches, MadeBy::Own, {}, 0x5A);
     if (!ours.failed.empty()) return {"our own: " + ours.failed + "\n", {}};
     if (ours.all.size() != recorded->size()) return {{}, "the record has another number of results\n"};
     for (std::size_t i = 0; i < calls.size(); ++i) {

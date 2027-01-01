@@ -93,7 +93,7 @@ std::vector<std::string> list(std::string_view name);
 // a family row, or the program stops.
 std::optional<std::string> family(std::string_view prefix, std::string_view name);
 
-// The value of any variable, for a program CodeBreaker runs in the place of another (the Open Watcom compiler reads INCLUDE, WCC and what a
+// The value of any variable, for a program CodeBreaker runs in the place of another (the Open Watcom linker reads what a
 // directive file names; a script reads %!NAME): the name is the tool's, not CodeBreaker's, so it is not checked against the table.
 std::optional<std::string> inherited(std::string_view name);
 

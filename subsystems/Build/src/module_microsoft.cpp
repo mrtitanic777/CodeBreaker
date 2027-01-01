@@ -227,7 +227,7 @@ bool same_code(const Bytes& object, const formats::pe::Image& original, std::uin
 
 // ---- the build's working folder -----------------------------------------------------------------------------------------------
 
-// What the build told OpenWatcom's linker (m.lnk).
+// What the build told our linker (m.lnk).
 struct Lines {
     struct Imported {
         std::string symbol, module, name;   // name "" = by number
@@ -946,14 +946,43 @@ std::string function_for(std::string_view text, std::string_view header) {
     return c != conventions.end() && c->second.said ? defined_as(std::string(text), name, c->second) : std::string(text);
 }
 
+// What a header says to other compilers than OpenWatcom: of `#ifdef __WATCOMC__ .. #else .. #endif` the second part.
+std::string not_for_watcom(std::string_view header) {
+    std::string out;
+    std::size_t inside = 0;   // (how deep in #if's, counted from that one)
+    bool theirs = false;
+    for (const std::string_view line : text::lines(header)) {
+        if (inside == 0 && line == "#ifdef __WATCOMC__") {
+            inside = 1;
+            theirs = true;
+            continue;
+        }
+        if (inside != 0) {
+            if (line.starts_with("#if")) ++inside;
+            if (inside == 1 && line == "#else") {
+                theirs = false;
+                continue;
+            }
+            if (line.starts_with("#endif") && --inside == 0) {
+                theirs = false;
+                continue;
+            }
+        }
+        if (!theirs) out += std::string(line) + "\n";
+    }
+    return out;
+}
+
 std::string header_for(std::string_view header, const std::set<std::string>& imports, bool has_int64) {
     std::string out;
     if (!has_int64) out += std::string(kEight) + " { unsigned long low, high; };\n";
     out += "#ifdef CODEBREAKER_DATA\n#define CODEBREAKER_IMPORT\n#else\n#define CODEBREAKER_IMPORT __declspec(dllimport)\n#endif\n";
+    // (code that ends at bytes which are no instruction: a table in the code that was taken for a function. OPENGL32 and WMSUI32 of Windows 95)
+    if (header.find("halt_baddata(") == std::string_view::npos) out += "static void codebreaker_halt(void) { __asm int 3 }\n#define halt_baddata() codebreaker_halt()\n";
     // (where OpenWatcom is told of a segment, Microsoft's linker is told of a section, or the place does not matter)
     int depth = 0;
     std::string text;
-    for (const std::string& as_c = c_text(header, has_int64); const std::string_view line : text::lines(as_c)) text += closed_up(line) + "\n";
+    for (const std::string& as_c = c_text(not_for_watcom(header), has_int64); const std::string_view line : text::lines(as_c)) text += closed_up(line) + "\n";
     const std::map<std::string, Convention> conventions = conventions_of(text);
     bool unsaid = false;
     for (const std::string_view line : text::lines(text)) {
@@ -1127,6 +1156,36 @@ Bytes import_object(const std::vector<ImportedModule>& modules, const std::set<s
 }
 
 // The build's .rc as Microsoft's resource compiler reads it: there the quotes around a name or a kind are part of it.
+Bytes with_symbol_renamed(Bytes object, std::string_view from, std::string_view to) {
+    constexpr std::size_t kHead = 20, kSymbol = 18, kShort = 8;
+    if (from.size() != to.size()) throw InternalError("a symbol's new name is not as long as its old one");
+    if (object.size() < kHead) return object;
+    const std::size_t table = word32(object, 8), entries = word32(object, 12), strings = table + kSymbol * entries;
+    for (std::size_t n = 0; n < entries; ++n) {
+        const std::size_t row = table + kSymbol * n;
+        const bool is_long = word32(object, row) == 0;
+        const std::size_t at = is_long ? strings + word32(object, row + 4) : row, limit = is_long ? object.size() : row + kShort;
+        if (at + from.size() <= limit && std::equal(from.begin(), from.end(), object.begin() + static_cast<std::ptrdiff_t>(at), [](char a, std::uint8_t b) { return static_cast<std::uint8_t>(a) == b; }) &&
+            (at + from.size() == limit || object[at + from.size()] == 0))
+            std::ranges::copy(to, object.begin() + static_cast<std::ptrdiff_t>(at));
+        n += object[row + 17];
+    }
+    return object;
+}
+
+std::set<std::string> also_in_library(std::string_view said) {
+    constexpr std::string_view kTwice = "error LNK2005: ", kAlready = " already defined in ";
+    std::set<std::string> out;
+    for (const std::string_view line : text::lines(said)) {
+        const std::size_t at = line.find(kTwice), end = line.find(kAlready);
+        if (at == std::string_view::npos || end == std::string_view::npos || end < at || line.substr(0, at).find("LIBC.LIB(") == std::string_view::npos) continue;
+        std::string name(line.substr(at + kTwice.size(), end - at - kTwice.size()));
+        if (name.size() > 1 && name.front() == '"' && name.back() == '"') name = name.substr(1, name.size() - 2);
+        out.insert(std::move(name));
+    }
+    return out;
+}
+
 Bytes join_objects(const std::vector<Bytes>& objects) {
     constexpr std::size_t kHead = 20, kSection = 40, kSymbol = 18, kFix = 10;
     constexpr std::uint8_t kFile = 103;
@@ -1619,12 +1678,27 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         }
         if (i.place) i.same = same_code(i.object, original, *i.place);
     };
-    parallel::parallel_for(pool, first_piece, [&](std::size_t n) {
-        if (items[n].no_result) return;
+    // Many functions a run: the compiler starts three programs each time, which takes as long as the function. A run that fails says nothing of the others
+    // in it for certain, and each of its functions is compiled by itself.
+    constexpr std::size_t kPerRun = 20;
+    std::vector<std::size_t> functions;
+    for (std::size_t n = 0; n < first_piece; ++n)
+        if (!items[n].no_result) functions.push_back(n);
+    std::vector<char> together(first_piece, 0);
+    parallel::parallel_for(pool, (functions.size() + kPerRun - 1) / kPerRun, [&](std::size_t batch) {
+        const std::size_t from_here = batch * kPerRun, to_here = std::min(functions.size(), from_here + kPerRun);
+        std::vector<std::string> args = {"-nologo", "-c"};
+        args.insert(args.end(), tools.flags.begin(), tools.flags.end());
+        for (std::size_t k = from_here; k < to_here; ++k) args.push_back(items[functions[k]].stem + ".c");
+        if (!run(tools.compiler / "CL.EXE", std::move(args), folder, tools).ok) return;
+        for (std::size_t k = from_here; k < to_here; ++k) together[functions[k]] = 1;
+    });
+    parallel::parallel_for(pool, functions.size(), [&](std::size_t k) {
+        const std::size_t n = functions[k];
         std::vector<std::string> args = {"-nologo", "-c"};
         args.insert(args.end(), tools.flags.begin(), tools.flags.end());
         args.push_back(items[n].stem + ".c");
-        take(items[n], run(tools.compiler / "CL.EXE", args, folder, tools));
+        take(items[n], together[n] != 0 ? Ran{true, {}} : run(tools.compiler / "CL.EXE", args, folder, tools));
         // (Visual C++ 4.0 divides by its library's __adj_fdiv for the first Pentiums, which brings all of the library in: SSFLWBOX.SCR was built without)
         constexpr std::string_view kDivides = "__adj_f";
         if (const Bytes& made_of = items[n].object; items[n].ok && !items[n].same && !std::ranges::search(made_of, kDivides, {}, {}, [](char c) { return static_cast<std::uint8_t>(c); }).empty()) {
@@ -1899,7 +1973,24 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     if (stdfs::is_regular_file(folder / "resources.obj", ec)) link.emplace_back("resources.obj");
     if (library) link.push_back(fs::to_text(tools.libraries / "LIBC.LIB"));   // (what the compiler itself calls: _ftol, the stack probe)
     fs::write_text(folder / "m.rsp", text::join(link, "\r\n") + "\r\n");
-    const Ran r = run(tools.linker / "LINK.EXE", {"@m.rsp"}, folder, tools);
+    Ran r = run(tools.linker / "LINK.EXE", {"@m.rsp"}, folder, tools);
+    // (a module that was linked with a C library has that library's functions, by their names once they are known, and what the compiler calls may bring
+    // the library's own in beside them: __local_unwind2 of WININET. The module's get another name, as long, in every object; one it exports keeps its name.)
+    for (int round = 0; round < 4 && !r.ok; ++round) {
+        std::map<std::string, std::string> others;
+        for (const std::string& symbol : also_in_library(r.said))
+            if (!linked_as.contains(symbol) && std::ranges::none_of(asked_for, [&](const Exported& e) { return c_name(symbol) == e.symbol; })) others.emplace(symbol, symbol.substr(0, symbol.size() - 1) + "$");
+        if (others.empty()) break;
+        std::vector<std::string> ours = objects;
+        ours.emplace_back("data.obj");
+        for (const std::string& object : ours) {
+            const Bytes before = fs::read_file(folder / object);
+            Bytes changed = before;
+            for (const auto& [symbol, other] : others) changed = with_symbol_renamed(std::move(changed), symbol, other);
+            if (changed != before) fs::write_file(folder / object, changed);
+        }
+        r = run(tools.linker / "LINK.EXE", {"@m.rsp"}, folder, tools);
+    }
     if (const stdfs::path image = folder / b.name; r.ok && stdfs::is_regular_file(image, ec)) {
         finish(image, linked_as);
         fs::write_file(image, with_rights_of(fs::read_file(image), original));

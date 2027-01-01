@@ -94,7 +94,7 @@ std::vector<Call> calls(const platforms::Decoder& decoder, ByteView image, unsig
 
 // The selector of a segment in a described module (moves to describe.hpp when that module
 // is refactored) and the address of an offset in it.
-inline constexpr std::uint32_t kFirstSelector = 0x1000;
+inline constexpr std::uint32_t kFirstSelector = 0x6803;
 inline constexpr std::uint32_t kFirstImport = 0xE0000000;   // (where a description puts the functions of other modules)
 constexpr std::uint32_t address_of(unsigned segment, std::uint32_t offset) {
     return ((kFirstSelector + 8 * (segment - 1)) << 16) + offset;

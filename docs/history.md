@@ -17,6 +17,7 @@ the other pages; for each release's changes read the [changelog](../CHANGELOG.md
 | 4.0.0 | 2026-12-23 | Rebuilt as layers and components; CodeBreaker's own solver instead of Z3; runs on Windows XP |
 | 4.0.1 | 2026-12-26 | One kernel that does the work (`Core.dll`); starts in a third of the time; crash and Windows XP fixes |
 | 4.0.2 | 2026-12-30 | One Windows download for XP to 11, without the source code; a Linux download; Xbox 360 games are compiled as they are converted; works with 256 MB of memory; a Swift compiler; a log of every run |
+| 4.0.3 | 2026-12-31 | The download's 1,700 loose files are built into the program; many fixes in 16- and 32-bit C; names in the C of 32-bit programs; Xbox 360 games are built much faster and have a settings panel |
 
 3.0.0 was refreshed: on 2026-11-29 the history was rewritten to remove a product key and attribution lines (every commit id changed,
 so ids in older records do not match), and on 2026-11-30 earlier downloads were withdrawn because they held a private signing key.

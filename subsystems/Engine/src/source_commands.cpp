@@ -13,7 +13,6 @@
 #include "build/module.hpp"
 #include "toolchain/msvc152.hpp"
 #include "toolchain/native_dos.hpp"
-#include "toolchain/watcom.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
@@ -43,7 +42,7 @@
 #include "source/vxd/link.hpp"
 #include "source/vxd/loadable_corpus.hpp"
 #include "source/vxd/masm.hpp"
-#include "source/vxd/owbuild.hpp"
+#include "source/vxd/own_build.hpp"
 #include "source/vxd/run.hpp"
 #include "source/vxd/tree.hpp"
 #include "naming/debug_build.hpp"
@@ -186,8 +185,8 @@ struct Production::Impl {
         source::vxd::masm::Environment masm;
         source::vxd::Environment disassembly;
         source::vxd::corpus::Environment corpus;
-        source::vxd::owbuild::Environment owbuild;
-        source::vxd::owbuild::CommandEnvironment owbuild_command;
+        source::vxd::own_build::Environment own_build;
+        source::vxd::own_build::CommandEnvironment own_build_command;
         source::vxd::loadable_corpus::Environment loadable_corpus;
         verify::vxd_boot::Environment boot;
 
@@ -205,8 +204,8 @@ struct Production::Impl {
               masm{names, tools},
               disassembly{*impl.corpus, names, impl.config.state(stdfs::path("vxd") / "listing")},
               corpus{names, tools, *impl.corpus, impl.config.state(stdfs::path("vxd") / "byte_exact.json")},
-              owbuild{standard_link, source::vxd::owbuild::tools_from_settings(impl.config.checkout_root(), impl.config.text("openwatcom"))},
-              owbuild_command{owbuild, *impl.corpus, impl.config.state("vxd_ow")},
+              own_build{standard_link, source::vxd::own_build::tools_of_this_program()},
+              own_build_command{own_build, *impl.corpus, impl.config.state("vxd_ow")},
               loadable_corpus{linker_260, *impl.corpus, impl.config.state(stdfs::path("vxd") / "loadable.json")},
               boot{names, *impl.corpus, impl.config.state("vxdboot"), impl.config.path("qemu").value_or(stdfs::path(R"(C:\Program Files\qemu\qemu-system-i386.exe)")),
                    impl.config.number("min_free_gb").value_or(6.0),
@@ -275,7 +274,6 @@ struct Production::Impl {
         if (!kit_) kit_ = std::make_shared<engine::LaneKit>(config, corpus);
         return kit_;
     }
-    toolchain::watcom::OpenWatcom open_watcom() const { return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")); }
     stdfs::path probes() const { return config.state() / "assembly_probes.json"; }
 
     // The names of the kit's services, as the driver lane has them: from the knowledge base.
@@ -294,9 +292,9 @@ struct Production::Impl {
     // dos-source: the program written and built; the driver of a driver+vxd file by the driver writer, the Windows module of a DOS+Windows file by the
     // module builder.
     source::dos_writer::Options dos_options() {
-        source::dos_writer::Options options = source::dos_writer::options_for(open_watcom(), probes());
+        source::dos_writer::Options options = source::dos_writer::options_for(probes());
         const std::shared_ptr<const symbols::driver_services::Table> table = service_names();
-        source::driver_writer::Options driver = source::driver_writer::options_for(open_watcom(), probes(), [table](std::uint32_t device, std::uint32_t service) { return table->label(device, service); });
+        source::driver_writer::Options driver = source::driver_writer::options_for(probes(), [table](std::uint32_t device, std::uint32_t service) { return table->label(device, service); });
         options.write_vxd = source::driver_writer::vxd_writer(std::move(driver));
         std::shared_ptr<engine::LaneKit> k = kit();
         options.build_windows = [k](const stdfs::path& program, const stdfs::path& outdir) {
@@ -339,7 +337,7 @@ base::commands::ToolTable Production::vxd_tools() const {
     tools["masm"] = [i](std::span<const std::string> a) { return source::vxd::masm::main(i->vxd_world().masm, a); };
     tools["link"] = [i](std::span<const std::string> a) { return source::vxd::link::main(i->vxd_world().standard_link, a); };
     tools["from-source"] = [i](std::span<const std::string> a) { return source::vxd::from_source::main(i->vxd_world().linker_260, a); };
-    tools["owbuild"] = [i](std::span<const std::string> a) { return source::vxd::owbuild::main(i->vxd_world().owbuild_command, a); };
+    tools["own-build"] = [i](std::span<const std::string> a) { return source::vxd::own_build::main(i->vxd_world().own_build_command, a); };
     tools["finalize"] = [](std::span<const std::string> a) { return source::vxd::coalesce::main(a); };
     tools["disassembly"] = [i](std::span<const std::string> a) { return source::vxd::main(i->vxd_world().disassembly, a); };
     tools["corpus"] = [i](std::span<const std::string> a) { return source::vxd::corpus::main(i->vxd_world().corpus, a); };
@@ -404,7 +402,7 @@ Runner Production::driver_source() const {
     return [i](std::span<const std::string> args) {
         const std::shared_ptr<const symbols::driver_services::Table> table = i->service_names();
         source::driver_writer::Environment env;
-        env.options = source::driver_writer::options_for(i->open_watcom(), i->probes(),
+        env.options = source::driver_writer::options_for(i->probes(),
                                                  [table](std::uint32_t device, std::uint32_t service) { return table->label(device, service); });
         env.state = i->state();
         env.retail = i->retail();
@@ -424,7 +422,7 @@ Runner Production::dos_source() const {
 }
 
 cli::Command Production::dos_build() const {
-    return source::dos_build::command(source::dos_writer::options_for(impl_->open_watcom(), impl_->probes()));
+    return source::dos_build::command(source::dos_writer::options_for(impl_->probes()));
 }
 
 cli::Command Production::boot_floppy() const {

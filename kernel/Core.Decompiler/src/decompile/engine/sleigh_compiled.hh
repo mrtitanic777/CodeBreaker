@@ -39,13 +39,15 @@ public:
     };
     enum class Part : std::uint8_t { Length, Text, All };
 
-    // `context_words`: how many words the context is, as read() is given it. The tables are made once for all who use them at the time.
+    // `context_words`: how many words the context is, as read() is given it. The tables are made once for all
+    // who use them at the time, in every process.
     Compiled(const ghidra::Sleigh& description, std::size_t context_words);
     ~Compiled();
     Compiled(const Compiled&) = delete;
     Compiled& operator=(const Compiled&) = delete;
 
-    // Whether the tables of this description are made already (making them takes as long as reading 100,000 to 200,000 instructions without).
+    // Whether the tables of this description are made already (by this process or another; making them takes as long as reading
+    // 100,000 to 200,000 instructions without).
     static bool made(const ghidra::Sleigh& description, std::size_t context_words);
 
     // Whether any reading can be answered from the tables (not a description of a word-addressed processor).

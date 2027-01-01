@@ -20,6 +20,7 @@ the root, and `tools/Scripts/src/Measure.py` runs the unit tests on their own.
 | `sdk/inventory.py`, `sdk/report.py` | List what each area of the code uses of the others |
 | `sdk/abi_baseline.txt`, `sdk/layer_baseline.txt` | Read by the SDK's and the app's tests |
 | `speed/x86prof.cmd` | Builds the instruction reader's profiler ([speed](../../docs/development/speed.md)) |
+| `speed/flame.cmd` | Builds the tool that draws what a run costs, processor, memory, disk and graphics, as flame graphs ([speed](../../docs/development/speed.md)) |
 | `prof_sampler.cpp`, `check_png.ps1`, `disk_guard.cmd` | Pieces the other scripts use |
 
 ## Exports

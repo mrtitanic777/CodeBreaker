@@ -11,7 +11,7 @@ Two things use it:
 - **Old source code.** A project for Visual C++ 1.52c or 2.0 is built with its own switches and the old headers and libraries, which you must have: the repository holds nothing of Microsoft's.
 - **Rebuilt programs.** CodeBreaker's module builds compile the C they made from a program with it, so that the result is close to the original.
 
-It is part of the kernel (`Core.dll`) and starts no other program. The module builds use it unless `CB_OWN_FRONT=0` is set. The linker behind it is CodeBreaker's own too; no
+It is part of the kernel (`Core.dll`) and starts no other program. The module builds use it. The linker behind it is CodeBreaker's own too; no
 Open Watcom needs to be installed ([compiler tools](../design/compiler-tools.md)).
 
 **Jump to:** [At a glance](#at-a-glance) · [Calling it](#calling-it) · [Building a project](#building-a-project) · [Switches of cl](#switches-of-cl) · [The language](#the-language) · [Linking](#linking) · [Resources](#resources) ·
@@ -28,7 +28,7 @@ Open Watcom needs to be installed ([compiler tools](../design/compiler-tools.md)
 | Same instructions as Microsoft's | 12,260 of 14,885 functions | 653 of 868 functions |
 
 The last row counts our own small test functions, each once for every set of switches it is compiled with. The others are made with other instructions.
-Both numbers are with our own front end; with Open Watcom's before our generators the 16-bit one is 12,248. Against Visual C++ 4.0 the 32-bit code agrees in 615 of 868.
+Against Visual C++ 4.0 the 32-bit code agrees in 615 of 868.
 
 ## Calling it
 
@@ -202,6 +202,8 @@ In 32 bits also exceptions with `/GX`. Object layout, tables and decorated names
 |---|---|
 | Without effect | `component`, `hdrstop`, `linesize`, `loop_opt`, `page`, `pagesize`, `setlocale`, `skip`, `subtitle`, `title`; `same_seg` (with a warning) |
 | Refused | `check_pointer(on)`; in C++ `vtordisp` and `pointers_to_members` |
+
+In 16 bits a segment that `data_seg` or `code_seg` names is there even when nothing goes into it, has the class that is given with it (`data_seg("X", "MCODE")`: the first one holds for all of it), and is never in DGROUP. Objects that are `__based` on it stand in the same one. A linker that puts segments in order by their class leaves it among those of that class.
 
 **In-place expansion.** Inline functions go into their callers with `/O1`, `/O2` and `/Ox` (in 16 bits with any optimizing switch); `/Ob0` to `/Ob2` decide whatever else is said. `/Ob2` also takes small functions that are not marked
 inline. A function stays a call when it calls itself, takes a variable number of arguments, uses `setjmp` or `_alloca`, or has objects to destroy when an exception passes.
@@ -424,12 +426,12 @@ Different from Microsoft's:
 
 ## Module builds
 
-`codebreaker build FILE --module` rebuilds a Windows program or DLL from the C that CodeBreaker made of it. These variables choose the compiler ([all variables](../reference/environment.md)). WinCompiler makes everything unless `CB_OWN_FRONT=0` is set; the others are off by default.
+`codebreaker build FILE --module` rebuilds a Windows program or DLL from the C that CodeBreaker made of it. WinCompiler does the compiling. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. In 32 bits the original's instructions need the module's relocation table; where a function is missing and they cannot be used, or the module's data cannot be carried, the build ends with an error that names what is missing and the reason.
+
+These variables change what the compiler does ([all variables](../reference/environment.md)); none is set by default.
 
 | Variable | What it does |
 |---|---|
-| `CB_WINCOMPILER=1` | With `CB_OWN_FRONT=0`: Open Watcom's front end reads the C and our generators make the code. A function that ours refuse is made by Open Watcom's generator, so the build goes on. |
-| `CB_OWN_FRONT` | On by default; `0` builds with Open Watcom's compilers, `wasm` and `wrc`, as before December 2026. WinCompiler does the compiling: our own front end reads the C too. The linker is CodeBreaker's own either way. Nothing stands behind it: a refused function is an error, and the build puts the original's instructions in its place. Our resource compiler makes the resources. In a 16-bit build our assembler does the rest, so no other program is started. In 32 bits the original's instructions need the module's relocation table; where a function is missing and they cannot be used, or the module's data cannot be carried, the build ends with an error that names what is missing and the reason. |
 | `CB_OWN_FRONT_VC=40` | The version of Visual C++ for 32-bit code, as `/vc` says it to `cl`. The instructions of C are the same for all of them; what changes is said at `/vc` |
 | `CB_WINCOMPILER_OD=1` | 16-bit code is not optimized, for a module that was made so, such as Windows 95's `TWAIN.DLL` |
 | `CB_OWN_CODE_WHY=1` | Names each function that our generators refuse, and why |
@@ -445,14 +447,14 @@ Which version a Windows module was made with cannot be told from its header alon
 | 3.00 | Visual C++ 4.0 (`MSVCRT40`) | 46 |
 | 3.10 | After 4.0 (`MSVCRT40`, `MFC40`) | 160 |
 
-Whichever compiler is used, a function whose C is not proved to do what the original does keeps the original's instructions.
+A function whose C is not proved to do what the original does keeps the original's instructions.
 
 The build's switches are turned into those of `cl` (`subsystems/Build/src/own_front.cpp`). It adds **`/NF`**, which makes an object that fits the rebuild: OMF also in 32 bits, the functions in the order of the file, no in-place expansion,
 and no request for the C library's floating point. The code is made as short as possible (`/Oh`).
 
 The C of a rebuild is not Microsoft's C: arguments come in registers that a pragma names, and some functions read their caller's frame. WinCompiler takes that too.
 
-**The other parts of a 16-bit rebuild.** A rebuilt Windows 3.1 module is more than C. CodeBreaker makes the other parts itself too, where `CB_OWN_FRONT=0` starts Open Watcom's programs. Each is also a command:
+**The other parts of a 16-bit rebuild.** A rebuilt Windows 3.1 module is more than C. CodeBreaker makes the other parts itself too. Each is also a command:
 
 | Part | Made by | Command |
 |---|---|---|
@@ -465,7 +467,7 @@ The assembler reads what the module builds write, not everything that MASM knows
 `--module`, the first argument of `rc`, says that CodeBreaker wrote the script: a name in quotes keeps its letters, each memory word counts as it stands, and the font of a dialog may name a character set. In 32 bits `/c 28591` or `/c 65001` says how the texts are written.
 Of 1,682 resources of 78 modules of Windows 11 and Visual C++ all came back from the 32-bit script: 1,510 with the same bytes, the others with images under new numbers or other blanks. With Open Watcom's compiler 1,140 have the same bytes.
 
-**Variables that nothing sets.** In the C of a rebuild such a variable stands for something that the original had in a register or a buffer, so that function keeps the original's instructions. With `CB_OWN_FRONT=0` a build finds them by Open Watcom's warning W200. Our front end finds them with **`/NV`**, by the same rule: it only reads the file and writes one line for each, `f0001.c : never set: in_AX`.
+**Variables that nothing sets.** In the C of a rebuild such a variable stands for something that the original had in a register or a buffer, so that function keeps the original's instructions. The compiler finds them with **`/NV`**, by the rule of Open Watcom's warning W200: it only reads the file and writes one line for each, `f0001.c : never set: in_AX`.
 
 ## How it works
 
@@ -528,15 +530,15 @@ Nothing here needs Microsoft's compiler: what it made of our test programs is re
 
 ```powershell
 .\Build.cmd msvc Release cb_compiler_compare
-build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\testdata\compiler16 --front
+build\msvc\Migrated\bin\Release\cb_compiler_compare.exe subsystems\Build\tests\testdata\compiler16
 ```
 
 | Check | What it does |
 |---|---|
-| `cb_compiler_compare FOLDER` | Compares each function's bytes with Microsoft's. `--front`: with our own front end. `--32 vc20` or `--32 vc40`: 32 bits. `--record FOLDER`: records again, with a Microsoft compiler in that folder. `agreed.txt` lists what must stay the same. |
+| `cb_compiler_compare FOLDER` | Compares each function's bytes with Microsoft's. `--32 vc20` or `--32 vc40`: 32 bits. `--record FOLDER`: records again, with a Microsoft compiler in that folder. `agreed.txt` lists what must stay the same. |
 | `cb_compiler_compare --programs FOLDER` | Runs whole small programs in the emulator and compares their results with the recorded ones |
-| `cb_compiler_compare --run FIRST COUNT` | Makes random C programs and compares what they do with Open Watcom's compiler, or with Microsoft's (`--judge FOLDER`) |
-| `cb_compiler_compare --run FIRST COUNT --kind KIND` | Random programs that work out their own results, so no other compiler is needed. `KIND` is `inline`, `chains`, `huge`, `records`, `conventions`, `bitfields`, `wide`, `floats`, `switches`, `alloca`, `unreachable`, `endings`, `jumps` (gotos and cases into the middle of loops and switches), `longs` (4-byte integers that are stored, compared at once and then wanted by halves) or `all`. Works with `--32`, `--level`, `--front`, `--switches` and `--whole`; with `--judge`, Microsoft's compiler is checked too. |
+| `cb_compiler_compare --run FIRST COUNT` | Makes random C programs and compares what they do with Microsoft's compiler (`--judge FOLDER`), or without it with what our own code does without optimization |
+| `cb_compiler_compare --run FIRST COUNT --kind KIND` | Random programs that work out their own results, so no other compiler is needed. `KIND` is `inline`, `chains`, `huge`, `records`, `conventions`, `bitfields`, `wide`, `floats`, `switches`, `alloca`, `unreachable`, `endings`, `jumps` (gotos and cases into the middle of loops and switches), `longs` (4-byte integers that are stored, compared at once and then wanted by halves) or `all`. Works with `--32`, `--level`, `--switches` and `--whole`; with `--judge`, Microsoft's compiler is checked too. |
 | Tests `front_*`, `compiler_compare.`, `compiler_run.`, `program_run16.` | The front end, the linker's options and messages, and the checks above, small |
 
 **What has run**

@@ -1,4 +1,4 @@
-// core/process.hpp -- running external programs (OpenWatcom, MASM, cmd) the one way.
+// core/process.hpp -- running external programs (MASM, cmd) the one way.
 //
 // Everything goes through ProcessSpec: an argv (never a shell string), a working directory, environment
 // overrides, what to do with stdin/stdout/stderr, a timeout and a priority. Output is *bytes*; the caller
@@ -9,7 +9,7 @@
 // code in CodeBreaker walks process trees or kills by name or PID: the job is how children-of-children are
 // cleaned up without it (the standing safety rule).
 //
-//     ProcessResult r = process::run({.argv = {"wasm", "-zq", src.string()}, .cwd = work,
+//     ProcessResult r = process::run({.argv = {"cb_asm", "-zq", src.string()}, .cwd = work,
 //                                     .err = Capture::Merge, .timeout = std::chrono::minutes(5)});
 //     std::string log = text::from_latin1(r.out);
 //
@@ -86,7 +86,7 @@ struct ProcessResult {
 };
 
 // A program this process runs itself instead of starting it: the hook answers for a spec it takes, and nullopt starts the
-// program as ever. Hooks are added at startup (build/x86link runs wlink in-process, build/x86cc wcc and wcc386); run() asks
+// program as ever. Hooks are added at startup (period_link runs cb_link in-process); run() asks
 // them first, in the order added, so every caller of a tool one takes gets the in-process one without a change of its own.
 using InProcess = std::function<std::optional<ProcessResult>(const ProcessSpec&)>;
 void add_in_process(InProcess hook);
@@ -97,18 +97,6 @@ std::optional<ProcessResult> run_in_process(const ProcessSpec& spec);
 // itself. Java otherwise claims 1/64 of the computer's memory at once -- 2 GB of 128 -- and a few dozen of them at work use up what
 // Windows can promise, so that they, or other programs, stop. The heap still grows as the program needs.
 std::vector<std::string> as_started(std::vector<std::string> argv);
-
-// A watcher of every run (the capture of a tool's cases, for whoever studies them): `before` may keep a note of a run (a null note: this
-// run is not watched), `after` is handed that note and the result. Watchers are added at startup by the program that wants one; with none,
-// run() does nothing of the kind. A watcher must not throw: watching never changes what the run does.
-struct Watch {
-    std::function<std::shared_ptr<void>(const ProcessSpec&)> before;
-    std::function<void(const std::shared_ptr<void>& note, const ProcessSpec&, const ProcessResult&)> after;
-};
-void add_watch(Watch watch);
-// The notes of the watchers for `spec`, and then their `after`s: what run() calls around a child.
-std::vector<std::shared_ptr<void>> watch_before(const ProcessSpec& spec);
-void watch_after(const std::vector<std::shared_ptr<void>>& notes, const ProcessSpec& spec, const ProcessResult& result);
 
 // Run to completion. Throws ToolError only if the program cannot be started (not found, access denied).
 // A program that runs and fails is a ProcessResult with a non-zero exit_code, not an exception: the caller

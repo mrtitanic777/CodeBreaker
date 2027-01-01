@@ -48,9 +48,6 @@ CB_TEST("build.tool_folder.names_are_made_absolute_against_the_run", [] {
         CB_CHECK_EQ(tf::resolve("D:\\x\\a.obj"), fs::dos_name("D:\\x\\a.obj"));
         CB_CHECK_EQ(tf::resolve("\\x\\a.obj"), fs::dos_name("\\x\\a.obj"));
         CB_CHECK_EQ(tf::resolve("//server/x"), fs::dos_name("//server/x"));
-        char buffer[64];
-        CB_CHECK_EQ(std::string(tf::current_folder(buffer, sizeof(buffer))), std::string("C:\\work\\one"));
-        CB_CHECK(tf::current_folder(buffer, 4) == nullptr);   // (does not fit)
         {
             const tf::Scope inner("C:\\work\\two");
             CB_CHECK_EQ(tf::resolve("a.obj"), fs::dos_name("C:\\work\\two\\a.obj"));

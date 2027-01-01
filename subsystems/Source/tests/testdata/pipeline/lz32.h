@@ -205,6 +205,11 @@ int4 sub_001436(int4 a1);
 int4 sub_00143C(int4 a1);
 #define cRambfea2016 (*(uint1 *)0xbfea2016)
 #define pcRambfea106d (*(code * *)0xbfea106d)
+/* LOCK() to UNLOCK(): one instruction in the original, which no other processor comes between (XCHG with memory, or a LOCK prefix). Here it may be several. */
+#ifndef LOCK
+#define LOCK()
+#define UNLOCK()
+#endif
 
 /* globals (type recovered from use; still at the original's address):
  *   bfea106d  function pointer                   read by 9, written by 0  initially &bfea201c

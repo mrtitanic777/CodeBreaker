@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <format>
 #include <map>
+#include <mutex>
 #include <set>
 
 #include "base/cache.hpp"
@@ -96,7 +97,6 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
     b.kept_numbers.clear();
     b.publics = publics;
     std::map<std::string, asm16::Import> out;
-    if (!assembler.available()) return out;
 
     std::map<std::string, Place> where;   // function -> its place
     std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
@@ -151,7 +151,12 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
     }
 
     const PieceAssembler assemble_piece = [&](const std::string& stem, Piece& piece, std::uint32_t lo, std::uint32_t hi) -> std::string {
-        const Assembler::Result r = assembler.assemble(stem, piece.f->write(piece.good, std::make_pair(lo, hi)));
+        static std::mutex writing;   // (the first text written of a function looks through its bytes and keeps what it finds)
+        const std::string text = [&] {
+            std::lock_guard<std::mutex> hold(writing);
+            return piece.f->write(piece.good, std::make_pair(lo, hi));
+        }();
+        const Assembler::Result r = assembler.assemble(stem, text);
         const stdfs::path obj = folder / (stem + ".obj");
         std::error_code ec;
         if (r.code != 0 || !stdfs::is_regular_file(obj, ec)) return "the assembler: " + trimmed_tail(r.message, 160);
@@ -168,7 +173,7 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         if (!candidates.empty() && services.prober != nullptr) {
             std::vector<build::assembly::Candidate> values;
             for (const auto& [offset, candidate] : candidates) values.push_back(candidate);
-            ok = services.prober->probe(values, {}, {}, folder, assembler.own() ? build::assembly::Mode::Own16 : build::assembly::Mode::Real16);
+            ok = services.prober->probe(values, {}, {}, folder, build::assembly::Mode::Own16);
         }
         std::set<std::uint32_t>& good = piece.good;
         good.clear();

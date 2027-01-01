@@ -188,6 +188,17 @@ std::vector<std::string> environment_names() {
     return names;
 }
 
+bool is_removable(const std::filesystem::path&) { return false; }
+
+void* own_export(const char* name) {
+    void* const program = ::dlopen(nullptr, RTLD_NOW);
+    void* const found = program == nullptr ? nullptr : ::dlsym(program, name);
+    // (the search goes on in the libraries the program is linked with: only its own counts)
+    const std::filesystem::path file = found == nullptr ? std::filesystem::path() : module_file(found);
+    if (program != nullptr) ::dlclose(program);
+    return !file.empty() && file == fs::executable_path() ? found : nullptr;
+}
+
 std::filesystem::path module_file(const void* address) {
     Dl_info info{};
     link_map* module = nullptr;

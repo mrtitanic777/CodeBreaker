@@ -269,6 +269,7 @@ private:
     int packing_;
     std::vector<std::pair<Name, int>> packings_;        // #pragma pack(push)
     FunctionDeclaration::Options options_;              // as they hold now
+    void name_segment(Position at, Name name, NamedSegment::Kind kind, Name class_name);
     Name code_segment_ = nullptr, data_segment_ = nullptr, constant_segment_ = nullptr, zero_segment_ = nullptr;
     std::vector<Placed> placed_;
     std::unordered_map<Name, bool> intrinsics_;         // #pragma intrinsic, function

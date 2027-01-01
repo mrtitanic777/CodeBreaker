@@ -35,7 +35,6 @@
 #include "app/convert_judge.hpp"
 #include "app/parts.hpp"
 #include "base/config.hpp"
-#include "toolchain/watcom.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -47,6 +46,7 @@
 #include "files/files.hpp"
 #include "formats/language.hpp"
 #include "formats/cab.hpp"
+#include "formats/dell_bios.hpp"
 #include "formats/detect.hpp"
 #include "formats/pe.hpp"
 #include "symbols/cpp_classes.hpp"
@@ -73,9 +73,8 @@ struct CvTools {
     config::Config config;
 
     explicit CvTools(const config::Config& c) : config(c) {}
-    toolchain::watcom::OpenWatcom open_watcom() const { return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")); }
     source::dos_writer::Options dos_options() const {
-        return source::dos_writer::options_for(open_watcom(), config.state() / "assembly_probes.json");
+        return source::dos_writer::options_for(config.state() / "assembly_probes.json");
     }
     source::FindStub stub_finder() const { return source::dos_writer::stub_finder(dos_options()); }
 };
@@ -617,6 +616,11 @@ Plan cv_plan(const stdfs::path& input) {
     if (!identified.empty()) plan.what = identified.front().format;
     const cb::convert::File file{input, "original", plan.what};
     if (std::optional<Plan> claimed = cv_claimed(file, false)) return std::move(*claimed);
+
+    if (formats::dell_bios::find(input)) {   // (the BIOS and its option ROMs, and the program that writes them into the chip)
+        plan.route = cv_container_route();
+        return plan;
+    }
 
     std::optional<formats::detect::Lane> lane;
     try {

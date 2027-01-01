@@ -1,109 +1,124 @@
 arch	x86:LE:16:Protected Mode:default
-bytes	10000000	describe.bin	0	71
-bytes	10080000	describe.bin	71	801
-bytes	10100000	describe.bin	872	b7
-bytes	10180000	describe.bin	929	c8
-bytes	10200000	describe.bin	9f1	a5
-bytes	10280000	describe.bin	a96	36
-bytes	10300000	describe.bin	acc	f5
-bytes	10380000	describe.bin	bc1	a4
-bytes	10400000	describe.bin	c65	1114
-bytes	10480000	describe.bin	1d79	394
-reg	DS	1048
-F	10000000	sub_1_0000	0	__cdecl16far	2
-F	10080035	NEWTABLE	0	__cdecl16far	2
-F	1008004a	sub_2_004A	6	__stdcall16near	2
-F	10080106	sub_2_0106	2	__stdcall16near	2
-F	1008011a	sub_2_011A	4	__stdcall16near	2
-F	10080146	sub_2_0146	0	__cdecl16near	2
-F	100801ce	sub_2_01CE	0	__cdecl16far	2
-F	1008031f	sub_2_031F	0	__cdecl16far	2
-F	100803e4	INQUIRE	4	__stdcall16far
-F	10080403	sub_2_0403	8	__stdcall16far	2
-F	10080483	sub_2_0483	0	__fastcall16near	2
-F	100804e0	NEWTABLEEX	8	__stdcall16far	2
-F	100806b6	sub_2_06B6	0	__cdecl16near	2
-F	1008071b	sub_2_071B	0	__cdecl16near	2
-F	10100000	OEMKEYSCAN	2	__stdcall16far	4
-F	10180000	VKKEYSCAN	2	__stdcall16far	2
-F	10180013	VKKEYSCANEX	6	__stdcall16far	2
-F	10200020	SETSPEED	2	__stdcall16far	2
-F	10200074	sub_5_0074	0	__fastcall16near	2
-F	10280000	GETKEYBOARDTYPE	2	__stdcall16far	2
-F	10300000	MAPVIRTUALKEY	4	__stdcall16far	2
-F	10300013	MAPVIRTUALKEYEX	8	__stdcall16far	2
-F	10380000	GETKEYNAMETEXT	10	__stdcall16far	2
-F	1040002e	GETBIOSKEYPROC	0	__cdecl16far	4
-F	10400214	sub_9_0214	0	__fastcall16near	2
-F	10400367	sub_9_0367	0	__cdecl16near
-F	1040037d	sub_9_037D	0	__fastcall16near	2
-F	10400416	sub_9_0416	0	__fastcall16near	2
-F	10400430	sub_9_0430	0	__fastcall16near
-F	10400434	sub_9_0434	0	__fastcall16near	2
-F	1040048e	sub_9_048E	0	__cdecl16far	4
-F	104004b4	sub_9_04B4	0	__fastcall16far	2
-F	104004c6	INQUIREEX	8	__stdcall16far	4
-F	1040052c	GETTABLESEG	0	__cdecl16far	2
-F	10400540	TOASCII	14	__stdcall16far	2
-F	10400553	TOASCIIEX	18	__stdcall16far	2
-F	10400871	sub_9_0871	0	__cdecl16near
-F	10400881	sub_9_0881	0	__cdecl16near	2
-F	10400889	sub_9_0889	0	__fastcall16near	2
-F	104009e8	GETKBCODEPAGE	0	__cdecl16far	2	0
-F	104009ed	ANSITOOEM	8	__stdcall16far	2
-F	10400a16	OEMTOANSI	8	__stdcall16far	2
-F	10400a62	sub_9_0A62	0	__cdecl16near	2
-F	10400a6b	sub_9_0A6B	0	__cdecl16near		0
-F	10400a79	sub_9_0A79	0	__cdecl16near	2	0
-F	10400a95	ANSITOOEMBUFF	10	__stdcall16far
-F	10400abd	OEMTOANSIBUFF	10	__stdcall16far
-F	10400afc	SCREENSWITCHENABLE	2	__stdcall16far
-F	10400aff	ENABLEKBSYSREQ	2	__stdcall16far	2
-F	10400b3c	ENABLE	8	__stdcall16far	2
-F	10400b73	sub_9_0B73	0	__cdecl16near
-F	10400baa	sub_9_0BAA	0	__fastcall16near
-F	10400bb7	DISABLE	0	__cdecl16far
-F	10400c04	WEP	2	__stdcall16far	2
-F	10400cd7	sub_9_0CD7	10	__stdcall16far	2
-F	10400cf0	sub_9_0CF0	0	__cdecl16near	2
-F	10400d44	sub_9_0D44	0	__cdecl16near	2
-F	10400d4e	sub_9_0D4E	0	__cdecl16near	2
-F	10400dc0	sub_9_0DC0	0	__cdecl16near	2
-F	10400dcf	sub_9_0DCF	0	__cdecl16near	2
-F	10400de2	sub_9_0DE2	0	__cdecl16near	2
-F	10400df8	sub_9_0DF8	0	__cdecl16near	2
-F	10400e62	sub_9_0E62	2	__stdcall16near	2
-F	10400e8d	sub_9_0E8D	2	__stdcall16near	2
-F	10400e9e	sub_9_0E9E	0	__fastcall16near	4
-F	10400eca	sub_9_0ECA	0	__cdecl16near	2	0
-F	10400fa3	sub_9_0FA3	0	__fastcall16near	2
-F	10401009	sub_9_1009	0	__fastcall16near	2
-F	1040102a	sub_9_102A	0	__cdecl16near	2
-F	1040103a	sub_9_103A	0	__cdecl16near	2
-F	10401084	sub_9_1084	0	__cdecl16near	2
-F	10401098	sub_9_1098	0	__cdecl16near	2
-F	104010f2	sub_9_10F2	0	__cdecl16near	2
-F	10401100	___EXPORTEDSTUB	0	__cdecl16far	2
-O	10080178	10080146	2	__cdecl16far
-O	10080193	10080146	0	__int16keepseg
-O	100801b7	10080146	0	__int16keepseg
-O	100801c8	10080146	0	__int16keepseg
-O	10080351	1008031f	0	__int16keepseg
-O	10380096	10380000	10	__stdcall16far
-O	10400084	1040002e	4	__stdcall16far
-O	1040009d	1040002e	2	__cdecl16near
-O	10400337	10400214	4	__stdcall16far
-O	1040036f	10400367	4	__stdcall16far
-O	10400394	1040037d	2	__cdecl16near
-O	10400408	1040037d	4	__stdcall16far
-O	10400be7	10400bb7	0	__int16keepseg
-O	10400cc6	10400c04	6	__cdecl16near
-O	10400ead	10400e9e	2	__cdecl16near
-O	10401074	1040103a	2	__cdecl16near
-O	104010a5	10401098	2	__cdecl16near
-O	104010b7	10401098	2	__cdecl16near
-J	10080411	10080428,1008043d,10080447,1008041a,1008041f,10080423
-U	10400df8	sub_9_0DF8
+bytes	68030000	describe.bin	0	71
+bytes	680b0000	describe.bin	71	801
+bytes	68130000	describe.bin	872	b7
+bytes	681b0000	describe.bin	929	c8
+bytes	68230000	describe.bin	9f1	a5
+bytes	682b0000	describe.bin	a96	36
+bytes	68330000	describe.bin	acc	f5
+bytes	683b0000	describe.bin	bc1	a4
+bytes	68430000	describe.bin	c65	1114
+bytes	684b0000	describe.bin	1d79	394
+reg	DS	684b
+F	68030000	sub_1_0000	0	__cdecl16far	2
+F	680b0035	NEWTABLE	0	__cdecl16far	2
+F	680b004a	sub_2_004A	6	__stdcall16near	2
+F	680b0106	sub_2_0106	2	__stdcall16near	2
+F	680b011a	sub_2_011A	4	__stdcall16near	2
+F	680b0146	sub_2_0146	0	__cdecl16near	2
+F	680b01ce	sub_2_01CE	0	__cdecl16far	2
+F	680b031f	sub_2_031F	0	__cdecl16far	2
+F	680b03e4	INQUIRE	4	__stdcall16far
+F	680b0403	sub_2_0403	8	__stdcall16far	2
+F	680b0483	sub_2_0483	0	__fastcall16near	2
+F	680b04e0	NEWTABLEEX	8	__stdcall16far	2
+F	680b06b6	sub_2_06B6	0	__cdecl16near	2
+F	680b071b	sub_2_071B	0	__cdecl16near	2
+F	68130000	OEMKEYSCAN	2	__stdcall16far	4
+F	681b0000	VKKEYSCAN	2	__stdcall16far	2
+F	681b0013	VKKEYSCANEX	6	__stdcall16far	2
+F	68230020	SETSPEED	2	__stdcall16far	2
+F	68230074	sub_5_0074	0	__fastcall16near	2
+F	682b0000	GETKEYBOARDTYPE	2	__stdcall16far	2
+F	68330000	MAPVIRTUALKEY	4	__stdcall16far	2
+F	68330013	MAPVIRTUALKEYEX	8	__stdcall16far	2
+F	683b0000	GETKEYNAMETEXT	10	__stdcall16far	2
+F	6843002e	GETBIOSKEYPROC	0	__cdecl16far	4
+F	68430214	sub_9_0214	0	__fastcall16near	2
+F	68430367	sub_9_0367	0	__cdecl16near
+F	6843037d	sub_9_037D	0	__fastcall16near	2
+F	68430416	sub_9_0416	0	__fastcall16near	2
+F	68430430	sub_9_0430	0	__fastcall16near
+F	68430434	sub_9_0434	0	__fastcall16near	2
+F	6843048e	sub_9_048E	0	__cdecl16far	4
+F	684304b4	sub_9_04B4	0	__fastcall16far	2
+F	684304c6	INQUIREEX	8	__stdcall16far	4
+F	6843052c	GETTABLESEG	0	__cdecl16far	2
+F	68430540	TOASCII	14	__stdcall16far	2
+F	68430553	TOASCIIEX	18	__stdcall16far	2
+F	68430871	sub_9_0871	0	__cdecl16near
+F	68430881	sub_9_0881	0	__cdecl16near	2
+F	68430889	sub_9_0889	0	__fastcall16near	2
+F	684309e8	GETKBCODEPAGE	0	__cdecl16far	2	0
+F	684309ed	ANSITOOEM	8	__stdcall16far	2
+F	68430a16	OEMTOANSI	8	__stdcall16far	2
+F	68430a62	sub_9_0A62	0	__cdecl16near	2
+F	68430a6b	sub_9_0A6B	0	__cdecl16near		0
+F	68430a79	sub_9_0A79	0	__cdecl16near	2	0
+F	68430a95	ANSITOOEMBUFF	10	__stdcall16far
+F	68430abd	OEMTOANSIBUFF	10	__stdcall16far
+F	68430afc	SCREENSWITCHENABLE	2	__stdcall16far
+F	68430aff	ENABLEKBSYSREQ	2	__stdcall16far	2
+F	68430b3c	ENABLE	8	__stdcall16far	2
+F	68430b73	sub_9_0B73	0	__cdecl16near
+F	68430baa	sub_9_0BAA	0	__fastcall16near
+F	68430bb7	DISABLE	0	__cdecl16far
+F	68430c04	WEP	2	__stdcall16far	2
+F	68430cd7	sub_9_0CD7	10	__stdcall16far	2
+F	68430cf0	sub_9_0CF0	0	__cdecl16near	2
+F	68430d44	sub_9_0D44	0	__cdecl16near	2
+F	68430d4e	sub_9_0D4E	0	__cdecl16near	2
+F	68430dc0	sub_9_0DC0	0	__cdecl16near	2
+F	68430dcf	sub_9_0DCF	0	__cdecl16near	2
+F	68430de2	sub_9_0DE2	0	__cdecl16near	2
+F	68430df8	sub_9_0DF8	0	__cdecl16near	2
+F	68430e62	sub_9_0E62	2	__stdcall16near	2
+F	68430e8d	sub_9_0E8D	2	__stdcall16near	2
+F	68430e9e	sub_9_0E9E	0	__fastcall16near	4
+F	68430eca	sub_9_0ECA	0	__cdecl16near	2	0
+F	68430fa3	sub_9_0FA3	0	__fastcall16near	2
+F	68431009	sub_9_1009	0	__fastcall16near	2
+F	6843102a	sub_9_102A	0	__cdecl16near	2
+F	6843103a	sub_9_103A	0	__cdecl16near	2
+F	68431084	sub_9_1084	0	__cdecl16near	2
+F	68431098	sub_9_1098	0	__cdecl16near	2
+F	684310f2	sub_9_10F2	0	__cdecl16near	2
+F	68431100	___EXPORTEDSTUB	0	__cdecl16far	2
+O	680b0178	680b0146	2	__cdecl16far
+O	680b0193	680b0146	0	__int16keepseg
+O	680b01b7	680b0146	0	__int16keepseg
+O	680b01c8	680b0146	0	__int16keepseg
+O	680b0351	680b031f	0	__int16keepseg
+O	680b0382	680b031f	0	__cdecl16near	680b0146
+O	680b038c	680b031f	0	__cdecl16near	680b071b
+O	683b0096	683b0000	10	__stdcall16far
+O	68430084	6843002e	4	__stdcall16far
+O	68430099	6843002e	-1	__stdcall16far
+O	6843009d	6843002e	2	__cdecl16near
+O	6843015b	6843002e	-1	__stdcall16far
+O	68430190	6843002e	-1	__stdcall16far
+O	6843019a	6843002e	-1	__stdcall16far
+O	68430337	68430214	4	__stdcall16far
+O	68430353	68430214	0	__cdecl16far
+O	68430362	68430214	0	__cdecl16far
+O	6843036f	68430367	4	__stdcall16far
+O	68430376	68430367	-1	__stdcall16far
+O	68430394	6843037d	2	__cdecl16near
+O	68430408	6843037d	4	__stdcall16far
+O	68430411	6843037d	-1	__stdcall16far
+O	6843042b	68430416	0	__cdecl16far
+O	68430884	68430881	0	__cdecl16far
+O	68430be7	68430bb7	0	__int16keepseg
+O	68430cc6	68430c04	6	__cdecl16near
+O	68430d1f	68430cf0	-1	__stdcall16far
+O	68430da0	68430d4e	-1	__stdcall16far
+O	68430ddd	68430dcf	0	__cdecl16far
+O	68430ead	68430e9e	2	__cdecl16near
+O	68431074	6843103a	2	__cdecl16near
+O	684310a5	68431098	2	__cdecl16near
+O	684310b7	68431098	2	__cdecl16near
+J	680b0411	680b0428,680b043d,680b0447,680b041a,680b041f,680b0423
+U	68430df8	sub_9_0DF8
 X	e0000000	KERNEL_4	6	__stdcall16far
 X	e0000010	KERNEL_5	4	__stdcall16far
 X	e0000020	KERNEL_173	-1	__stdcall16far

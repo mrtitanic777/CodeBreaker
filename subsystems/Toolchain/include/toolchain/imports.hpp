@@ -66,7 +66,7 @@ struct NumberedImport {
     std::optional<std::uint32_t> argument_bytes;   // bytes of arguments the callee removes
 };
 
-// wlink `import` directives binding each wanted name's decorated symbol to DLL.name -- or to DLL.number for one
+// The linker's `import` directives binding each wanted name's decorated symbol to DLL.name -- or to DLL.number for one
 // the original imports by number (`numbered`). `externs` are the external symbols of the compiled object (the
 // OMF reader's answer), `wanted` the names to bind, in any order: the lines come out in name order.
 std::string import_lines(std::span<const std::string> externs, std::span<const std::string> wanted, const ImportMap& imports,

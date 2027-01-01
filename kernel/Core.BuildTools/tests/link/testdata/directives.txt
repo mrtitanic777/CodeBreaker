@@ -17,102 +17,102 @@
 # with its words in the stub and the messages, are not in the repository.
 
 [format raw bin]
-=> 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-alias foo=add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-debug all => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug codeview => 0, out.bin 5462ce4ae4709606, out.map | Warning! W1014: stack segment not found
-debug codeview types => 1 | Error! E3033: the directive types is not known
-debug dwarf => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug dwarf lines => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug hll => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.bin 15b0c5799a18d2e2, out.map
-disable 1014, 1023 => 0, out.bin 15b0c5799a18d2e2, out.map
-language chinese => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-language japanese => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-language korean => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-libfile extra16.obj => 0, out.bin ed92cd84b8369e45, out.map | Warning! W1027: file extra.obj(extra.obj): redefinition of add_ ignored / Warning! W1027: file extra.obj(extra.obj): redefinition of exported_ ignored / Warning! W1014: stack segment not found
-libpath . => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-library nosuch => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-modfile main16.obj => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-modtrace main16 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-nosuchdirective => 1 | Error! E3033: the directive nosuchdirective is not known
-option artificial => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option cache => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option caseexact => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option cvpack => 1 | Error! E3033: the option cvpack is not known
-option dosseg => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option eliminate => 1 | Error! E3033: the option eliminate is not known
-option farcalls => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option hllpack => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option incremental=x.ilk => 1 | Error! E3033: the option incremental is not known
-option mangled => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option map= => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option map=x.map => 0, out.bin 15b0c5799a18d2e2, x.map | Warning! W1014: stack segment not found
-option maxerrors=3 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option namelen=8 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option nocache => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option nocaseexact => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option nodefaultlibs => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option noextension => 0, out 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option nofarcalls => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option noredefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option nosuchoption => 1 | Error! E3033: the option nosuchoption is not known
-option noundefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option offset=0x100 => 0, out.bin 9708a2bfdd56032e, out.map | Warning! W1014: stack segment not found
-option offset=0x7c00 => 0, out.bin 9bfdc226cbefbb4d, out.map | Warning! W1014: stack segment not found
-option osname= => 1 | Error! E3033: a word is missing at the end
-option osname='Corpus OS' => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option quiet => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option redefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option stack= => 1 | Error! E3033: a word is missing at the end
-option stack=0x2000 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option stack=8k => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option start=nosuch_ => 1 | Error! E2166: both start_ and nosuch_ are to be the start
-option start=start_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option statics => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option symfile => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option symfile=x.sym => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option undefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option verbose => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-option vfremoval => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-optlib nosuch => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-path . => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-reference add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-sort alphabetical => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-sort global => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-sort global alphabetical => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
-symtrace add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning! W1014: stack segment not found
+=> 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+alias foo=add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug codeview => 0, out.bin 5462ce4ae4709606, out.map | Warning 3: the program has no stack
+debug codeview types => 1 | Error: the directive types is not known
+debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+disable 3 => 0, out.bin 15b0c5799a18d2e2, out.map
+disable 3, 5 => 0, out.bin 15b0c5799a18d2e2, out.map
+language chinese => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+language japanese => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+language korean => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+libfile extra16.obj => 0, out.bin ed92cd84b8369e45, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Warning 3: the program has no stack
+libpath . => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+library nosuch => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+modfile main16.obj => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+modtrace main16 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+nosuchdirective => 1 | Error: the directive nosuchdirective is not known
+option artificial => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option cache => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option caseexact => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option cvpack => 1 | Error: the option cvpack is not known
+option dosseg => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option eliminate => 1 | Error: the option eliminate is not known
+option farcalls => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option hllpack => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option incremental=x.ilk => 1 | Error: the option incremental is not known
+option mangled => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option map= => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option map=x.map => 0, out.bin 15b0c5799a18d2e2, x.map | Warning 3: the program has no stack
+option maxerrors=3 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option namelen=8 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option nocache => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option nocaseexact => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option nodefaultlibs => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option noextension => 0, out 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option nofarcalls => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option noredefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option nosuchoption => 1 | Error: the option nosuchoption is not known
+option noundefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option offset=0x100 => 0, out.bin 9708a2bfdd56032e, out.map | Warning 3: the program has no stack
+option offset=0x7c00 => 0, out.bin 9bfdc226cbefbb4d, out.map | Warning 3: the program has no stack
+option osname= => 1 | Error: a word is missing at the end
+option osname='Corpus OS' => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option quiet => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option redefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option stack= => 1 | Error: a word is missing at the end
+option stack=0x2000 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option stack=8k => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
+option start=start_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option statics => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option symfile => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option symfile=x.sym => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option undefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option verbose => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option vfremoval => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+optlib nosuch => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+path . => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+reference add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+sort alphabetical => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+sort global => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+sort global alphabetical => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+symtrace add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
 
 [format dos com]
 => 0, out.com a29b2a98560f1010, out.map
 alias foo=add_ => 0, out.com a29b2a98560f1010, out.map
-debug all => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug codeview => 0, out.com a29b2a98560f1010, out.dbg a15119d1569d5c52, out.map
-debug codeview types => 1 | Error! E3033: the directive types is not known
-debug dwarf => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug dwarf lines => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug hll => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.com a29b2a98560f1010, out.map
-disable 1014, 1023 => 0, out.com a29b2a98560f1010, out.map
+debug codeview types => 1 | Error: the directive types is not known
+debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+disable 3 => 0, out.com a29b2a98560f1010, out.map
+disable 3, 5 => 0, out.com a29b2a98560f1010, out.map
 language chinese => 0, out.com a29b2a98560f1010, out.map
 language japanese => 0, out.com a29b2a98560f1010, out.map
 language korean => 0, out.com a29b2a98560f1010, out.map
-libfile extra16.obj => 0, out.com 8049bd86b98e6004, out.map | Warning! W1027: file extra.obj(extra.obj): redefinition of add_ ignored / Warning! W1027: file extra.obj(extra.obj): redefinition of exported_ ignored
+libfile extra16.obj => 0, out.com 8049bd86b98e6004, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays
 libpath . => 0, out.com a29b2a98560f1010, out.map
 library nosuch => 0, out.com a29b2a98560f1010, out.map
 modfile main16.obj => 0, out.com a29b2a98560f1010, out.map
 modtrace main16 => 0, out.com a29b2a98560f1010, out.map
-nosuchdirective => 1 | Error! E3033: the directive nosuchdirective is not known
+nosuchdirective => 1 | Error: the directive nosuchdirective is not known
 option artificial => 0, out.com a29b2a98560f1010, out.map
 option cache => 0, out.com a29b2a98560f1010, out.map
 option caseexact => 0, out.com a29b2a98560f1010, out.map
-option cvpack => 1 | Error! E3033: the option cvpack is not known
+option cvpack => 1 | Error: the option cvpack is not known
 option dosseg => 0, out.com a29b2a98560f1010, out.map
-option eliminate => 1 | Error! E3033: the option eliminate is not known
+option eliminate => 1 | Error: the option eliminate is not known
 option farcalls => 0, out.com a29b2a98560f1010, out.map
 option fullheader => 0, out.com a29b2a98560f1010, out.map
 option hllpack => 0, out.com a29b2a98560f1010, out.map
-option incremental=x.ilk => 1 | Error! E3033: the option incremental is not known
+option incremental=x.ilk => 1 | Error: the option incremental is not known
 option mangled => 0, out.com a29b2a98560f1010, out.map
 option map= => 0, out.com a29b2a98560f1010, out.map
 option map=x.map => 0, out.com a29b2a98560f1010, x.map
@@ -124,16 +124,16 @@ option nodefaultlibs => 0, out.com a29b2a98560f1010, out.map
 option noextension => 0, out a29b2a98560f1010, out.map
 option nofarcalls => 0, out.com a29b2a98560f1010, out.map
 option noredefsok => 0, out.com a29b2a98560f1010, out.map
-option nosuchoption => 1 | Error! E3033: the option nosuchoption is not known
+option nosuchoption => 1 | Error: the option nosuchoption is not known
 option noundefsok => 0, out.com a29b2a98560f1010, out.map
-option osname= => 1 | Error! E3033: a word is missing at the end
+option osname= => 1 | Error: a word is missing at the end
 option osname='Corpus OS' => 0, out.com a29b2a98560f1010, out.map
 option quiet => 0, out.com a29b2a98560f1010, out.map
 option redefsok => 0, out.com a29b2a98560f1010, out.map
-option stack= => 1 | Error! E3033: a word is missing at the end
+option stack= => 1 | Error: a word is missing at the end
 option stack=0x2000 => 0, out.com a29b2a98560f1010, out.map
 option stack=8k => 0, out.com a29b2a98560f1010, out.map
-option start=nosuch_ => 1 | Error! E2166: both start_ and nosuch_ are to be the start
+option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
 option start=start_ => 0, out.com a29b2a98560f1010, out.map
 option statics => 0, out.com a29b2a98560f1010, out.map
 option symfile => 0, out.com a29b2a98560f1010, out.map
@@ -150,175 +150,175 @@ sort global alphabetical => 0, out.com a29b2a98560f1010, out.map
 symtrace add_ => 0, out.com a29b2a98560f1010, out.map
 
 [format dos]
-=> 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-alias foo=add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-debug all => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug codeview => 0, out.exe dc7b9c395822ff7d, out.map | Warning! W1014: stack segment not found
-debug codeview types => 1 | Error! E3033: the directive types is not known
-debug dwarf => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug dwarf lines => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug hll => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.exe cc4cf05b557980eb, out.map
-disable 1014, 1023 => 0, out.exe cc4cf05b557980eb, out.map
-language chinese => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-language japanese => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-language korean => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-libfile extra16.obj => 0, out.exe 10e7559b0ec4aa97, out.map | Warning! W1027: file extra.obj(extra.obj): redefinition of add_ ignored / Warning! W1027: file extra.obj(extra.obj): redefinition of exported_ ignored / Warning! W1014: stack segment not found
-libpath . => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-library nosuch => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-modfile main16.obj => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-modtrace main16 => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-newsegment => 1 | Error! E3033: the directive newsegment is not known
-nosuchdirective => 1 | Error! E3033: the directive nosuchdirective is not known
-option artificial => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option cache => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option caseexact => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option cvpack => 1 | Error! E3033: the option cvpack is not known
-option dosseg => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option eliminate => 1 | Error! E3033: the option eliminate is not known
-option farcalls => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option fullheader => 0, out.exe 848f2bd52e64b7f3, out.map | Warning! W1014: stack segment not found
-option hllpack => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option incremental=x.ilk => 1 | Error! E3033: the option incremental is not known
-option mangled => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option map= => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option map=x.map => 0, out.exe cc4cf05b557980eb, x.map | Warning! W1014: stack segment not found
-option maxerrors=3 => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option namelen=8 => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option nocache => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option nocaseexact => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option nodefaultlibs => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option noextension => 0, out cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option nofarcalls => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option noredefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option nosuchoption => 1 | Error! E3033: the option nosuchoption is not known
-option noundefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option osname= => 1 | Error! E3033: a word is missing at the end
-option osname='Corpus OS' => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option packcode=0x4000 => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option packdata=0x4000 => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option quiet => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option redefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option stack= => 1 | Error! E3033: a word is missing at the end
-option stack=0x2000 => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option stack=8k => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option start=nosuch_ => 1 | Error! E2166: both start_ and nosuch_ are to be the start
-option start=start_ => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option statics => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option symfile => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option symfile=x.sym => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option undefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option verbose => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-option vfremoval => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-optlib nosuch => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-path . => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-reference add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-sort alphabetical => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-sort global => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-sort global alphabetical => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
-symtrace add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning! W1014: stack segment not found
+=> 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+alias foo=add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug codeview => 0, out.exe dc7b9c395822ff7d, out.map | Warning 3: the program has no stack
+debug codeview types => 1 | Error: the directive types is not known
+debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+disable 3 => 0, out.exe cc4cf05b557980eb, out.map
+disable 3, 5 => 0, out.exe cc4cf05b557980eb, out.map
+language chinese => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+language japanese => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+language korean => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+libfile extra16.obj => 0, out.exe 10e7559b0ec4aa97, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Warning 3: the program has no stack
+libpath . => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+library nosuch => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+modfile main16.obj => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+modtrace main16 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+newsegment => 1 | Error: the directive newsegment is not known
+nosuchdirective => 1 | Error: the directive nosuchdirective is not known
+option artificial => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option cache => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option caseexact => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option cvpack => 1 | Error: the option cvpack is not known
+option dosseg => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option eliminate => 1 | Error: the option eliminate is not known
+option farcalls => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option fullheader => 0, out.exe 848f2bd52e64b7f3, out.map | Warning 3: the program has no stack
+option hllpack => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option incremental=x.ilk => 1 | Error: the option incremental is not known
+option mangled => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option map= => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option map=x.map => 0, out.exe cc4cf05b557980eb, x.map | Warning 3: the program has no stack
+option maxerrors=3 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option namelen=8 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option nocache => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option nocaseexact => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option nodefaultlibs => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option noextension => 0, out cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option nofarcalls => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option noredefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option nosuchoption => 1 | Error: the option nosuchoption is not known
+option noundefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option osname= => 1 | Error: a word is missing at the end
+option osname='Corpus OS' => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option packcode=0x4000 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option packdata=0x4000 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option quiet => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option redefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option stack= => 1 | Error: a word is missing at the end
+option stack=0x2000 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option stack=8k => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
+option start=start_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option statics => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option symfile => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option symfile=x.sym => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option undefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option verbose => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option vfremoval => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+optlib nosuch => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+path . => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+reference add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+sort alphabetical => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+sort global => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+sort global alphabetical => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+symtrace add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 
 [format windows]
-=> 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-alias foo=add_ => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-debug all => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug codeview => 0, out.exe 749a23f7b9d2f548, out.map | Warning! W1014: stack segment not found
-debug codeview types => 1 | Error! E3033: the directive types is not known
-debug dwarf => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug dwarf lines => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug hll => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.exe b2ad07118b30d153, out.map
-disable 1014, 1023 => 0, out.exe b2ad07118b30d153, out.map
-export add_ => 0, out.exe 1ccab7944f5e6ebd, out.map | Warning! W1014: stack segment not found
-export add_ private => 0, out.exe 1ccab7944f5e6ebd, out.map | Warning! W1014: stack segment not found
-export add_.3=add_ resident => 0, out.exe 81aef12dd88b1a2b, out.map | Warning! W1014: stack segment not found
-format windows memory font => 0, out.exe a4a86307de05960f, out.map | Warning! W1014: stack segment not found
-import ExtFn KERNEL.EXTFN => 0, out.exe 71b55b42681a098a, out.map | Warning! W1014: stack segment not found
-import ExtOrd KERNEL.17 => 0, out.exe 14143d1d8ce91fbe, out.map | Warning! W1014: stack segment not found
-language chinese => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-language japanese => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-language korean => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-libfile extra16.obj => 0, out.exe 50d2d59d8a938512, out.map | Warning! W1027: file extra.obj(extra.obj): redefinition of add_ ignored / Warning! W1027: file extra.obj(extra.obj): redefinition of exported_ ignored / Warning! W1014: stack segment not found
-libpath . => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-library nosuch => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-modfile main16.obj => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-modtrace main16 => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-newsegment => 1 | Error! E3033: the directive newsegment is not known
-nosuchdirective => 1 | Error! E3033: the directive nosuchdirective is not known
-option alignment=16 => 0, out.exe e532368f09445da9, out.map | Warning! W1014: stack segment not found
-option artificial => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option cache => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option caseexact => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option cvpack => 1 | Error! E3033: the option cvpack is not known
-option description 'corpus' => 0, out.exe e19d737253927ace, out.map | Warning! W1014: stack segment not found
-option dosseg => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option eliminate => 1 | Error! E3033: the option eliminate is not known
-option farcalls => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option heapsize=4k => 0, out.exe 57bd520a2c3b0c33, out.map | Warning! W1014: stack segment not found
-option hllpack => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option impfile => 1 | Error! E3033: a value is missing after an option
-option implib => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option mangled => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option manyautodata => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option map= => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option map=x.map => 0, out.exe b2ad07118b30d153, x.map | Warning! W1014: stack segment not found
-option maxerrors=3 => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option modname=CORPUS => 0, out.exe 65e99390ee366e08, out.map | Warning! W1014: stack segment not found
-option namelen=8 => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option noautodata => 0, out.exe 20a3f90c24831bb1, out.map | Warning! W1014: stack segment not found
-option nocache => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option nocaseexact => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option nodefaultlibs => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option noextension => 0, out 8cbbb7cc86e8fc71, out.map | Warning! W1014: stack segment not found
-option nofarcalls => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option noredefsok => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option nostub => 0, out.exe aac8519f4c9116f8, out.map | Warning! W1014: stack segment not found
-option nosuchoption => 1 | Error! E3033: the option nosuchoption is not known
-option noundefsok => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option oldlibrary=OLD.DLL => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option oneautodata => 0, out.exe 2f6aaca296cf133e, out.map | Warning! W1014: stack segment not found
-option osname= => 1 | Error! E3033: a word is missing at the end
-option osname='Corpus OS' => 0, out.exe 4588b52a96c43e8a, out.map | Warning! W1014: stack segment not found
-option packcode=0x8000 => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option quiet => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option redefsok => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option resource=nosuch.res => 1, out.map | Warning! W1014: stack segment not found / Error! E3008: cannot open nosuch.res : no such file
-option rwreloccheck => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option stack= => 1 | Error! E3033: a word is missing at the end
+=> 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+alias foo=add_ => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug codeview => 0, out.exe 749a23f7b9d2f548, out.map | Warning 3: the program has no stack
+debug codeview types => 1 | Error: the directive types is not known
+debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+disable 3 => 0, out.exe b2ad07118b30d153, out.map
+disable 3, 5 => 0, out.exe b2ad07118b30d153, out.map
+export add_ => 0, out.exe 1ccab7944f5e6ebd, out.map | Warning 3: the program has no stack
+export add_ private => 0, out.exe 1ccab7944f5e6ebd, out.map | Warning 3: the program has no stack
+export add_.3=add_ resident => 0, out.exe 81aef12dd88b1a2b, out.map | Warning 3: the program has no stack
+format windows memory font => 0, out.exe a4a86307de05960f, out.map | Warning 3: the program has no stack
+import ExtFn KERNEL.EXTFN => 0, out.exe 71b55b42681a098a, out.map | Warning 3: the program has no stack
+import ExtOrd KERNEL.17 => 0, out.exe 14143d1d8ce91fbe, out.map | Warning 3: the program has no stack
+language chinese => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+language japanese => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+language korean => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+libfile extra16.obj => 0, out.exe 50d2d59d8a938512, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Warning 3: the program has no stack
+libpath . => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+library nosuch => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+modfile main16.obj => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+modtrace main16 => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+newsegment => 1 | Error: the directive newsegment is not known
+nosuchdirective => 1 | Error: the directive nosuchdirective is not known
+option alignment=16 => 0, out.exe e532368f09445da9, out.map | Warning 3: the program has no stack
+option artificial => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option cache => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option caseexact => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option cvpack => 1 | Error: the option cvpack is not known
+option description 'corpus' => 0, out.exe e19d737253927ace, out.map | Warning 3: the program has no stack
+option dosseg => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option eliminate => 1 | Error: the option eliminate is not known
+option farcalls => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option heapsize=4k => 0, out.exe 57bd520a2c3b0c33, out.map | Warning 3: the program has no stack
+option hllpack => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option impfile => 1 | Error: a value is missing after an option
+option implib => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option mangled => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option manyautodata => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option map= => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option map=x.map => 0, out.exe b2ad07118b30d153, x.map | Warning 3: the program has no stack
+option maxerrors=3 => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option modname=CORPUS => 0, out.exe 65e99390ee366e08, out.map | Warning 3: the program has no stack
+option namelen=8 => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option noautodata => 0, out.exe 20a3f90c24831bb1, out.map | Warning 3: the program has no stack
+option nocache => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option nocaseexact => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option nodefaultlibs => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option noextension => 0, out 8cbbb7cc86e8fc71, out.map | Warning 3: the program has no stack
+option nofarcalls => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option noredefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option nostub => 0, out.exe aac8519f4c9116f8, out.map | Warning 3: the program has no stack
+option nosuchoption => 1 | Error: the option nosuchoption is not known
+option noundefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option oldlibrary=OLD.DLL => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option oneautodata => 0, out.exe 2f6aaca296cf133e, out.map | Warning 3: the program has no stack
+option osname= => 1 | Error: a word is missing at the end
+option osname='Corpus OS' => 0, out.exe 4588b52a96c43e8a, out.map | Warning 3: the program has no stack
+option packcode=0x8000 => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option quiet => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option redefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option resource=nosuch.res => 1, out.map | Warning 3: the program has no stack / Error: the resources nosuch.res are not there
+option rwreloccheck => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option stack= => 1 | Error: a word is missing at the end
 option stack=0x2000 => 0, out.exe 4a20ec16678c9172, out.map
 option stack=8k => 0, out.exe 4a20ec16678c9172, out.map
-option start=nosuch_ => 1 | Error! E2166: both start_ and nosuch_ are to be the start
-option start=start_ => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option statics => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option stub=nosuch.exe => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found / Warning! W1093: cannot open nosuch.exe
-option symfile => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option symfile=x.sym => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option undefsok => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option verbose => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-option version=3.10 => 0, out.exe e612ae20fff9cf3a, out.map | Warning! W1014: stack segment not found
-option vfremoval => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-optlib nosuch => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-path . => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-reference add_ => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-segment _TEXT preload moveable discardable => 0, out.exe 49d329e4045746ce, out.map | Warning! W1014: stack segment not found
-segment class CODE loadoncall fixed => 0, out.exe 65f9749a626f16e3, out.map | Warning! W1014: stack segment not found
-segment type data shared => 0, out.exe 5222a0e3d2e95c5f, out.map | Warning! W1014: stack segment not found
-sort alphabetical => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-sort global => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-sort global alphabetical => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
-symtrace add_ => 0, out.exe b2ad07118b30d153, out.map | Warning! W1014: stack segment not found
+option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
+option start=start_ => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option statics => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option stub=nosuch.exe => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack / Warning 12: the stub nosuch.exe is not there
+option symfile => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option symfile=x.sym => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option undefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option verbose => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option version=3.10 => 0, out.exe e612ae20fff9cf3a, out.map | Warning 3: the program has no stack
+option vfremoval => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+optlib nosuch => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+path . => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+reference add_ => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+segment _TEXT preload moveable discardable => 0, out.exe 49d329e4045746ce, out.map | Warning 3: the program has no stack
+segment class CODE loadoncall fixed => 0, out.exe 65f9749a626f16e3, out.map | Warning 3: the program has no stack
+segment type data shared => 0, out.exe 5222a0e3d2e95c5f, out.map | Warning 3: the program has no stack
+sort alphabetical => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+sort global => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+sort global alphabetical => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+symtrace add_ => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
 
 [format windows dll]
 => 0, out.dll f9d007744a189d12, out.map
 alias foo=add_ => 0, out.dll f9d007744a189d12, out.map
-debug all => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug codeview => 0, out.dll 8a08d5e903bc992b, out.map
-debug codeview types => 1 | Error! E3033: the directive types is not known
-debug dwarf => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug dwarf lines => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug hll => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.dll f9d007744a189d12, out.map
-disable 1014, 1023 => 0, out.dll f9d007744a189d12, out.map
+debug codeview types => 1 | Error: the directive types is not known
+debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+disable 3 => 0, out.dll f9d007744a189d12, out.map
+disable 3, 5 => 0, out.dll f9d007744a189d12, out.map
 export add_ => 0, out.dll 0aa17888de126687, out.map
 export exported_.5 => 0, out.dll bc8612fb0c635e65, out.map
 format windows dll initglobal => 0, out.dll f9d007744a189d12, out.map
@@ -326,18 +326,18 @@ format windows dll initinstance => 0, out.dll 0b481b0dda3c8b19, out.map
 language chinese => 0, out.dll f9d007744a189d12, out.map
 language japanese => 0, out.dll f9d007744a189d12, out.map
 language korean => 0, out.dll f9d007744a189d12, out.map
-libfile extra16.obj => 0, out.dll 675023d9aa85c9c0, out.map | Warning! W1027: file extra.obj(extra.obj): redefinition of add_ ignored / Warning! W1027: file extra.obj(extra.obj): redefinition of exported_ ignored
+libfile extra16.obj => 0, out.dll 675023d9aa85c9c0, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays
 libpath . => 0, out.dll f9d007744a189d12, out.map
 library nosuch => 0, out.dll f9d007744a189d12, out.map
 modfile main16.obj => 0, out.dll f9d007744a189d12, out.map
 modtrace main16 => 0, out.dll f9d007744a189d12, out.map
-nosuchdirective => 1 | Error! E3033: the directive nosuchdirective is not known
+nosuchdirective => 1 | Error: the directive nosuchdirective is not known
 option artificial => 0, out.dll f9d007744a189d12, out.map
 option cache => 0, out.dll f9d007744a189d12, out.map
 option caseexact => 0, out.dll f9d007744a189d12, out.map
-option cvpack => 1 | Error! E3033: the option cvpack is not known
+option cvpack => 1 | Error: the option cvpack is not known
 option dosseg => 0, out.dll f9d007744a189d12, out.map
-option eliminate => 1 | Error! E3033: the option eliminate is not known
+option eliminate => 1 | Error: the option eliminate is not known
 option farcalls => 0, out.dll f9d007744a189d12, out.map
 option hllpack => 0, out.dll f9d007744a189d12, out.map
 option mangled => 0, out.dll f9d007744a189d12, out.map
@@ -351,16 +351,16 @@ option nodefaultlibs => 0, out.dll f9d007744a189d12, out.map
 option noextension => 0, out 557e20dea793a25e, out.map
 option nofarcalls => 0, out.dll f9d007744a189d12, out.map
 option noredefsok => 0, out.dll f9d007744a189d12, out.map
-option nosuchoption => 1 | Error! E3033: the option nosuchoption is not known
+option nosuchoption => 1 | Error: the option nosuchoption is not known
 option noundefsok => 0, out.dll f9d007744a189d12, out.map
-option osname= => 1 | Error! E3033: a word is missing at the end
+option osname= => 1 | Error: a word is missing at the end
 option osname='Corpus OS' => 0, out.dll 246069738b9eb839, out.map
 option quiet => 0, out.dll f9d007744a189d12, out.map
 option redefsok => 0, out.dll f9d007744a189d12, out.map
-option stack= => 1 | Error! E3033: a word is missing at the end
+option stack= => 1 | Error: a word is missing at the end
 option stack=0x2000 => 0, out.dll f9d007744a189d12, out.map
 option stack=8k => 0, out.dll f9d007744a189d12, out.map
-option start=nosuch_ => 1 | Error! E2166: both start_ and nosuch_ are to be the start
+option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
 option start=start_ => 0, out.dll f9d007744a189d12, out.map
 option statics => 0, out.dll f9d007744a189d12, out.map
 option symfile => 0, out.dll f9d007744a189d12, out.map
@@ -382,14 +382,14 @@ symtrace add_ => 0, out.dll f9d007744a189d12, out.map
 alias foo=add_ => 0, out.exe 7999a30c8150483f, out.map
 commit heap=64k, stack=32k => 0, out.exe 00750074e667ca7e, out.map
 commit stack=64k => 0, out.exe 7999a30c8150483f, out.map
-debug all => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug codeview => 0, out.exe 7999a30c8150483f, out.map
-debug codeview types => 1 | Error! E3033: the directive types is not known
-debug dwarf => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug dwarf lines => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug hll => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.exe 7999a30c8150483f, out.map
-disable 1014, 1023 => 0, out.exe 7999a30c8150483f, out.map
+debug codeview types => 1 | Error: the directive types is not known
+debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+disable 3 => 0, out.exe 7999a30c8150483f, out.map
+disable 3, 5 => 0, out.exe 7999a30c8150483f, out.map
 export add_ => 0, out.exe 4a74dd985dc2e632, out.map
 export add_.3=add_ => 0, out.exe 80a162d30029c589, out.map
 export exported_ private => 0, out.exe b60adbcf48d18013, out.map
@@ -398,24 +398,24 @@ import ExtOrd kernel32.17 => 0, out.exe 4bbfc3a3470f80bf, out.map
 language chinese => 0, out.exe 7999a30c8150483f, out.map
 language japanese => 0, out.exe 7999a30c8150483f, out.map
 language korean => 0, out.exe 7999a30c8150483f, out.map
-libfile extra16.obj => 1 | Warning! W1027: file extra.obj(extra.obj): redefinition of add_ ignored / Warning! W1027: file extra.obj(extra.obj): redefinition of exported_ ignored / Error! E2064: cannot combine 32-bit segments (_TEXT) with 16-bit segments (_TEXT)
+libfile extra16.obj => 1 | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Error: _TEXT is of 32 bits and _TEXT of 16: they cannot stand in one segment
 libpath . => 0, out.exe 7999a30c8150483f, out.map
 library nosuch => 0, out.exe 7999a30c8150483f, out.map
 modfile main16.obj => 0, out.exe 7999a30c8150483f, out.map
 modtrace main16 => 0, out.exe 7999a30c8150483f, out.map
-nosuchdirective => 1 | Error! E3033: the directive nosuchdirective is not known
+nosuchdirective => 1 | Error: the directive nosuchdirective is not known
 option alignment=512 => 0, out.exe 7999a30c8150483f, out.map
 option artificial => 0, out.exe 7999a30c8150483f, out.map
 option cache => 0, out.exe 7999a30c8150483f, out.map
 option caseexact => 0, out.exe 7999a30c8150483f, out.map
-option cvpack => 1 | Error! E3033: the option cvpack is not known
+option cvpack => 1 | Error: the option cvpack is not known
 option description 'corpus' => 0, out.exe 28e4de5c1d35ca85, out.map
 option dosseg => 0, out.exe 7999a30c8150483f, out.map
-option eliminate => 1 | Error! E3033: the option eliminate is not known
+option eliminate => 1 | Error: the option eliminate is not known
 option farcalls => 0, out.exe 7999a30c8150483f, out.map
 option heapsize=1m => 0, out.exe 6ee428c665b1474c, out.map
 option hllpack => 0, out.exe 7999a30c8150483f, out.map
-option impfile => 1 | Error! E3033: a value is missing after an option
+option impfile => 1 | Error: a value is missing after an option
 option implib => 0, out.exe 7999a30c8150483f, out.map
 option implib=x.lib => 0, out.exe 7999a30c8150483f, out.map
 option mangled => 0, out.exe 7999a30c8150483f, out.map
@@ -432,20 +432,20 @@ option nofarcalls => 0, out.exe 7999a30c8150483f, out.map
 option noredefsok => 0, out.exe 7999a30c8150483f, out.map
 option nostdcall => 0, out.exe 7999a30c8150483f, out.map
 option nostub => 0, out.exe ce696a98dfd499dc, out.map
-option nosuchoption => 1 | Error! E3033: the option nosuchoption is not known
+option nosuchoption => 1 | Error: the option nosuchoption is not known
 option noundefsok => 0, out.exe 7999a30c8150483f, out.map
 option objalign=4096 => 0, out.exe 7999a30c8150483f, out.map
 option offset=0x10000000 => 0, out.exe bb0a6450c5fcf61c, out.map
 option oldlibrary=old.dll => 0, out.exe 7999a30c8150483f, out.map
-option osname= => 1 | Error! E3033: a word is missing at the end
+option osname= => 1 | Error: a word is missing at the end
 option osname='Corpus OS' => 0, out.exe 7999a30c8150483f, out.map
 option quiet => 0, out.exe 7999a30c8150483f, out.map
 option redefsok => 0, out.exe 7999a30c8150483f, out.map
-option stack= => 1 | Error! E3033: a word is missing at the end
+option stack= => 1 | Error: a word is missing at the end
 option stack=0x2000 => 0, out.exe 51754db298732ab4, out.map
 option stack=1m => 0, out.exe 7999a30c8150483f, out.map
 option stack=8k => 0, out.exe 51754db298732ab4, out.map
-option start=nosuch_ => 1 | Error! E2166: both start_ and nosuch_ are to be the start
+option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
 option start=start_ => 0, out.exe 7999a30c8150483f, out.map
 option statics => 0, out.exe 7999a30c8150483f, out.map
 option symfile => 0, out.exe 7999a30c8150483f, out.map
@@ -459,11 +459,11 @@ path . => 0, out.exe 7999a30c8150483f, out.map
 reference add_ => 0, out.exe 7999a30c8150483f, out.map
 runtime console=4.0 => 0, out.exe b0f28beca64b84ea, out.map
 runtime dosstyle => 0, out.exe 428984e26a1aed05, out.map
-runtime efiboot => 1 | Error! E3033: the runtime efiboot is not known
+runtime efiboot => 1 | Error: the runtime efiboot is not known
 runtime native => 0, out.exe 33967243fbb14535, out.map
 runtime os2 => 0, out.exe 2d09c56cc677a780, out.map
 runtime posix => 0, out.exe 7225061f2e167146, out.map
-runtime rdos => 1 | Error! E3033: the runtime rdos is not known
+runtime rdos => 1 | Error: the runtime rdos is not known
 runtime windows => 0, out.exe 7999a30c8150483f, out.map
 segment _TEXT shared pageable => 0, out.exe ba57f6b97862cd9b, out.map
 segment type data nonshared nonpageable => 0, out.exe ed3602bb00167b20, out.map
@@ -475,14 +475,14 @@ symtrace add_ => 0, out.exe 7999a30c8150483f, out.map
 [format windows nt dll]
 => 0, out.dll 87e3b10532538aa7, out.map
 alias foo=add_ => 0, out.dll 87e3b10532538aa7, out.map
-debug all => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug codeview => 0, out.dll 87e3b10532538aa7, out.map
-debug codeview types => 1 | Error! E3033: the directive types is not known
-debug dwarf => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug dwarf lines => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug hll => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.dll 87e3b10532538aa7, out.map
-disable 1014, 1023 => 0, out.dll 87e3b10532538aa7, out.map
+debug codeview types => 1 | Error: the directive types is not known
+debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+disable 3 => 0, out.dll 87e3b10532538aa7, out.map
+disable 3, 5 => 0, out.dll 87e3b10532538aa7, out.map
 export add_ => 0, out.dll e4fb0c6be529e1e6, out.map
 export exported_.7=exported_ => 0, out.dll e7db7b10fff44e22, out.map
 format windows nt dll initglobal termglobal => 0, out.dll 87e3b10532538aa7, out.map
@@ -491,18 +491,18 @@ format windows nt dll initthread termthread => 0, out.dll 87e7ace48ac6c36f, out.
 language chinese => 0, out.dll 87e3b10532538aa7, out.map
 language japanese => 0, out.dll 87e3b10532538aa7, out.map
 language korean => 0, out.dll 87e3b10532538aa7, out.map
-libfile extra16.obj => 1 | Warning! W1027: file extra.obj(extra.obj): redefinition of add_ ignored / Warning! W1027: file extra.obj(extra.obj): redefinition of exported_ ignored / Error! E2064: cannot combine 32-bit segments (_TEXT) with 16-bit segments (_TEXT)
+libfile extra16.obj => 1 | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Error: _TEXT is of 32 bits and _TEXT of 16: they cannot stand in one segment
 libpath . => 0, out.dll 87e3b10532538aa7, out.map
 library nosuch => 0, out.dll 87e3b10532538aa7, out.map
 modfile main16.obj => 0, out.dll 87e3b10532538aa7, out.map
 modtrace main16 => 0, out.dll 87e3b10532538aa7, out.map
-nosuchdirective => 1 | Error! E3033: the directive nosuchdirective is not known
+nosuchdirective => 1 | Error: the directive nosuchdirective is not known
 option artificial => 0, out.dll 87e3b10532538aa7, out.map
 option cache => 0, out.dll 87e3b10532538aa7, out.map
 option caseexact => 0, out.dll 87e3b10532538aa7, out.map
-option cvpack => 1 | Error! E3033: the option cvpack is not known
+option cvpack => 1 | Error: the option cvpack is not known
 option dosseg => 0, out.dll 87e3b10532538aa7, out.map
-option eliminate => 1 | Error! E3033: the option eliminate is not known
+option eliminate => 1 | Error: the option eliminate is not known
 option farcalls => 0, out.dll 87e3b10532538aa7, out.map
 option hllpack => 0, out.dll 87e3b10532538aa7, out.map
 option implib => 0, out.dll 87e3b10532538aa7, out.map
@@ -517,16 +517,16 @@ option nodefaultlibs => 0, out.dll 87e3b10532538aa7, out.map
 option noextension => 0, out 87e3b10532538aa7, out.map
 option nofarcalls => 0, out.dll 87e3b10532538aa7, out.map
 option noredefsok => 0, out.dll 87e3b10532538aa7, out.map
-option nosuchoption => 1 | Error! E3033: the option nosuchoption is not known
+option nosuchoption => 1 | Error: the option nosuchoption is not known
 option noundefsok => 0, out.dll 87e3b10532538aa7, out.map
-option osname= => 1 | Error! E3033: a word is missing at the end
+option osname= => 1 | Error: a word is missing at the end
 option osname='Corpus OS' => 0, out.dll 87e3b10532538aa7, out.map
 option quiet => 0, out.dll 87e3b10532538aa7, out.map
 option redefsok => 0, out.dll 87e3b10532538aa7, out.map
-option stack= => 1 | Error! E3033: a word is missing at the end
+option stack= => 1 | Error: a word is missing at the end
 option stack=0x2000 => 0, out.dll 87e3b10532538aa7, out.map
 option stack=8k => 0, out.dll 87e3b10532538aa7, out.map
-option start=nosuch_ => 1 | Error! E2166: both start_ and nosuch_ are to be the start
+option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
 option start=start_ => 0, out.dll 87e3b10532538aa7, out.map
 option statics => 0, out.dll 87e3b10532538aa7, out.map
 option symfile => 0, out.dll 87e3b10532538aa7, out.map
@@ -543,69 +543,69 @@ sort global alphabetical => 0, out.dll 87e3b10532538aa7, out.map
 symtrace add_ => 0, out.dll 87e3b10532538aa7, out.map
 
 [format windows vxd]
-=> 1, out.map | Error! E3168: exactly one export must exist for VxD format
-alias foo=add_ => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-debug all => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug codeview => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-debug codeview types => 1 | Error! E3033: the directive types is not known
-debug dwarf => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug dwarf lines => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug hll => 1 | Error! E3099: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-disable 1014, 1023 => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-format windows vxd dynamic => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-format windows vxd static => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-language chinese => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-language japanese => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-language korean => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-libfile extra16.obj => 1, out.map | Warning! W1027: file extra.obj(extra.obj): redefinition of add_ ignored / Warning! W1027: file extra.obj(extra.obj): redefinition of exported_ ignored / Error! E3168: exactly one export must exist for VxD format
-libpath . => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-library nosuch => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-modfile main16.obj => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-modtrace main16 => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-nosuchdirective => 1 | Error! E3033: the directive nosuchdirective is not known
-option artificial => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option cache => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option caseexact => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option cvpack => 1 | Error! E3033: the option cvpack is not known
-option dosseg => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option eliminate => 1 | Error! E3033: the option eliminate is not known
-option farcalls => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option hllpack => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option incremental=x.ilk => 1 | Error! E3033: the option incremental is not known
-option mangled => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option map= => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option map=x.map => 1, x.map | Error! E3168: exactly one export must exist for VxD format
-option maxerrors=3 => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option namelen=8 => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option nocache => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option nocaseexact => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option nodefaultlibs => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option noextension => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option nofarcalls => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option noredefsok => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option nosuchoption => 1 | Error! E3033: the option nosuchoption is not known
-option noundefsok => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option osname= => 1 | Error! E3033: a word is missing at the end
-option osname='Corpus OS' => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option quiet => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option redefsok => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option stack= => 1 | Error! E3033: a word is missing at the end
-option stack=0x2000 => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option stack=8k => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option start=nosuch_ => 1 | Error! E2166: both start_ and nosuch_ are to be the start
-option start=start_ => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option statics => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option symfile => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option symfile=x.sym => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option undefsok => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option verbose => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-option vfremoval => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-optlib nosuch => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-path . => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-reference add_ => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-segment _TEXT shared => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-sort alphabetical => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-sort global => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-sort global alphabetical => 1, out.map | Error! E3168: exactly one export must exist for VxD format
-symtrace add_ => 1, out.map | Error! E3168: exactly one export must exist for VxD format
+=> 1, out.map | Error: a driver has one export, the block that describes it, and no other
+alias foo=add_ => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug codeview => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+debug codeview types => 1 | Error: the directive types is not known
+debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
+disable 3 => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+disable 3, 5 => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+format windows vxd dynamic => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+format windows vxd static => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+language chinese => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+language japanese => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+language korean => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+libfile extra16.obj => 1, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Error: a driver has one export, the block that describes it, and no other
+libpath . => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+library nosuch => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+modfile main16.obj => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+modtrace main16 => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+nosuchdirective => 1 | Error: the directive nosuchdirective is not known
+option artificial => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option cache => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option caseexact => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option cvpack => 1 | Error: the option cvpack is not known
+option dosseg => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option eliminate => 1 | Error: the option eliminate is not known
+option farcalls => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option hllpack => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option incremental=x.ilk => 1 | Error: the option incremental is not known
+option mangled => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option map= => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option map=x.map => 1, x.map | Error: a driver has one export, the block that describes it, and no other
+option maxerrors=3 => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option namelen=8 => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option nocache => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option nocaseexact => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option nodefaultlibs => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option noextension => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option nofarcalls => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option noredefsok => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option nosuchoption => 1 | Error: the option nosuchoption is not known
+option noundefsok => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option osname= => 1 | Error: a word is missing at the end
+option osname='Corpus OS' => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option quiet => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option redefsok => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option stack= => 1 | Error: a word is missing at the end
+option stack=0x2000 => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option stack=8k => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
+option start=start_ => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option statics => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option symfile => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option symfile=x.sym => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option undefsok => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option verbose => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+option vfremoval => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+optlib nosuch => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+path . => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+reference add_ => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+segment _TEXT shared => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+sort alphabetical => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+sort global => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+sort global alphabetical => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+symtrace add_ => 1, out.map | Error: a driver has one export, the block that describes it, and no other

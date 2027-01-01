@@ -8118,17 +8118,17 @@ F	QueryThreadProfiling	DWORD	stdcall	APIENTRY	winbase.h			HANDLE	ThreadHandle	PB
 F	ReadThreadProfilingData	DWORD	stdcall	APIENTRY	winbase.h			HANDLE	PerformanceDataHandle	DWORD	Flags	PPERFORMANCE_DATA	PerformanceData
 F	RaiseCustomSystemEventTrigger	DWORD	stdcall	WINAPI	winbase.h			PCUSTOM_SYSTEM_EVENT_TRIGGER_CONFIG	CustomSystemEventTriggerConfig
 F	InterlockedCompareExchange	PVOID	stdcall	WINAPI	winbase.h	kernel32.dll		PVOID *	Destination	PVOID	Exchange	PVOID	Comperand
-F	ber_init	BerElement *	stdcall	BERAPI	winber.h			BERVAL *	pBerVal
-F	ber_free	VOID	stdcall	BERAPI	winber.h			BerElement *	pBerElement	INT	fbuf
-F	ber_bvfree	VOID	stdcall	BERAPI	winber.h			BERVAL *	pBerVal
-F	ber_bvecfree	VOID	stdcall	BERAPI	winber.h			PBERVAL *	pBerVal
-F	ber_bvdup	BERVAL *	stdcall	BERAPI	winber.h			BERVAL *	pBerVal
-F	ber_alloc_t	BerElement *	stdcall	BERAPI	winber.h			INT	options
-F	ber_skip_tag	ULONG	stdcall	BERAPI	winber.h			BerElement *	pBerElement	ULONG *	pLen
-F	ber_peek_tag	ULONG	stdcall	BERAPI	winber.h			BerElement *	pBerElement	ULONG *	pLen
-F	ber_first_element	ULONG	stdcall	BERAPI	winber.h			BerElement *	pBerElement	ULONG *	pLen	CHAR **	ppOpaque
-F	ber_next_element	ULONG	stdcall	BERAPI	winber.h			BerElement *	pBerElement	ULONG *	pLen	CHAR *	opaque
-F	ber_flatten	INT	stdcall	BERAPI	winber.h			BerElement *	pBerElement	PBERVAL *	pBerVal
+F	ber_init	BerElement *	cdecl	BERAPI	winber.h			BERVAL *	pBerVal
+F	ber_free	VOID	cdecl	BERAPI	winber.h			BerElement *	pBerElement	INT	fbuf
+F	ber_bvfree	VOID	cdecl	BERAPI	winber.h			BERVAL *	pBerVal
+F	ber_bvecfree	VOID	cdecl	BERAPI	winber.h			PBERVAL *	pBerVal
+F	ber_bvdup	BERVAL *	cdecl	BERAPI	winber.h			BERVAL *	pBerVal
+F	ber_alloc_t	BerElement *	cdecl	BERAPI	winber.h			INT	options
+F	ber_skip_tag	ULONG	cdecl	BERAPI	winber.h			BerElement *	pBerElement	ULONG *	pLen
+F	ber_peek_tag	ULONG	cdecl	BERAPI	winber.h			BerElement *	pBerElement	ULONG *	pLen
+F	ber_first_element	ULONG	cdecl	BERAPI	winber.h			BerElement *	pBerElement	ULONG *	pLen	CHAR **	ppOpaque
+F	ber_next_element	ULONG	cdecl	BERAPI	winber.h			BerElement *	pBerElement	ULONG *	pLen	CHAR *	opaque
+F	ber_flatten	INT	cdecl	BERAPI	winber.h			BerElement *	pBerElement	PBERVAL *	pBerVal
 F	ber_printf	INT	cdecl	WINAPIV	winber.h		a function with any number of arguments is cdecl	BerElement *	pBerElement	PSTR	fmt	...	
 F	ber_scanf	ULONG	cdecl	WINAPIV	winber.h		a function with any number of arguments is cdecl	BerElement *	pBerElement	PSTR	fmt	...	
 F	DnsQueryConfig	DNS_STATUS	stdcall	WINAPI	windns.h			DNS_CONFIG_TYPE	Config	DWORD	Flag	PCWSTR	pwsAdapterName	PVOID	pReserved	PVOID	pBuffer	PDWORD	pBufLen
@@ -8558,237 +8558,237 @@ F	IsWindowArranged	BOOL	stdcall	WINAPI	winuser.h			HWND	hwnd
 F	GetCurrentMonitorTopologyId	UINT	stdcall	WINAPI	winuser.h		
 F	RegisterCloakedNotification	BOOL	stdcall	WINAPI	winuser.h			HWND	hwnd	BOOL	fRegister
 F	EnterMoveSizeLoop	BOOL	stdcall	WINAPI	winuser.h			HWND	hwnd	POINT	ptCursor	MOVESIZE_OPERATION	moveSizeCode
-F	ldap_openW	LDAP *	stdcall	LDAPAPI	winldap.h			const PWSTR	HostName	ULONG	PortNumber
-F	ldap_openA	LDAP *	stdcall	LDAPAPI	winldap.h			const PSTR	HostName	ULONG	PortNumber
-F	ldap_initW	LDAP *	stdcall	LDAPAPI	winldap.h			const PWSTR	HostName	ULONG	PortNumber
-F	ldap_initA	LDAP *	stdcall	LDAPAPI	winldap.h			const PSTR	HostName	ULONG	PortNumber
-F	ldap_sslinitW	LDAP *	stdcall	LDAPAPI	winldap.h			PWSTR	HostName	ULONG	PortNumber	int	secure
-F	ldap_sslinitA	LDAP *	stdcall	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber	int	secure
-F	ldap_connect	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	struct l_timeval *	timeout
-F	ldap_open	LDAP *	stdcall	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber
-F	ldap_init	LDAP *	stdcall	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber
-F	ldap_sslinit	LDAP *	stdcall	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber	int	secure
-F	cldap_openW	LDAP *	stdcall	LDAPAPI	winldap.h			PWSTR	HostName	ULONG	PortNumber
-F	cldap_openA	LDAP *	stdcall	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber
-F	cldap_open	LDAP *	stdcall	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber
-F	ldap_unbind	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld
-F	ldap_unbind_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld
-F	ldap_get_option	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	int	option	void *	outvalue
-F	ldap_get_optionW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	int	option	void *	outvalue
-F	ldap_set_option	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	int	option	const void *	invalue
-F	ldap_set_optionW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	int	option	const void *	invalue
-F	ldap_simple_bindW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	PWSTR	passwd
-F	ldap_simple_bindA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	PSTR	passwd
-F	ldap_simple_bind_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	PWSTR	passwd
-F	ldap_simple_bind_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	PSTR	passwd
-F	ldap_bindW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	PWCHAR	cred	ULONG	method
-F	ldap_bindA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	PCHAR	cred	ULONG	method
-F	ldap_bind_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	PWCHAR	cred	ULONG	method
-F	ldap_bind_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	PCHAR	cred	ULONG	method
-F	ldap_sasl_bindA	INT	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistName	const PSTR	AuthMechanism	const BERVAL *	cred	PLDAPControlA *	ServerCtrls	PLDAPControlA *	ClientCtrls	int *	MessageNumber
-F	ldap_sasl_bindW	INT	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistName	const PWSTR	AuthMechanism	const BERVAL *	cred	PLDAPControlW *	ServerCtrls	PLDAPControlW *	ClientCtrls	int *	MessageNumber
-F	ldap_sasl_bind_sA	INT	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistName	const PSTR	AuthMechanism	const BERVAL *	cred	PLDAPControlA *	ServerCtrls	PLDAPControlA *	ClientCtrls	PBERVAL *	ServerData
-F	ldap_sasl_bind_sW	INT	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistName	const PWSTR	AuthMechanism	const BERVAL *	cred	PLDAPControlW *	ServerCtrls	PLDAPControlW *	ClientCtrls	PBERVAL *	ServerData
-F	ldap_simple_bind	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	passwd
-F	ldap_simple_bind_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	passwd
-F	ldap_bind	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PCHAR	cred	ULONG	method
-F	ldap_bind_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PCHAR	cred	ULONG	method
-F	ldap_searchW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	base	ULONG	scope	const PWSTR	filter	PZPWSTR	attrs	ULONG	attrsonly
-F	ldap_searchA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	base	ULONG	scope	const PSTR	filter	PZPSTR	attrs	ULONG	attrsonly
-F	ldap_search_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	base	ULONG	scope	const PWSTR	filter	PZPWSTR	attrs	ULONG	attrsonly	LDAPMessage **	res
-F	ldap_search_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	base	ULONG	scope	const PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	LDAPMessage **	res
-F	ldap_search_stW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	base	ULONG	scope	const PWSTR	filter	PZPWSTR	attrs	ULONG	attrsonly	struct l_timeval *	timeout	PLDAPMessage *	res
-F	ldap_search_stA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	base	ULONG	scope	const PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	struct l_timeval *	timeout	PLDAPMessage *	res
-F	ldap_search_extW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	base	ULONG	scope	const PWSTR	filter	PZPWSTR	attrs	ULONG	attrsonly	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG	TimeLimit	ULONG	SizeLimit	ULONG *	MessageNumber
-F	ldap_search_extA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	base	ULONG	scope	const PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG	TimeLimit	ULONG	SizeLimit	ULONG *	MessageNumber
-F	ldap_search_ext_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	base	ULONG	scope	const PWSTR	filter	PZPWSTR	attrs	ULONG	attrsonly	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	struct l_timeval *	timeout	ULONG	SizeLimit	PLDAPMessage *	res
-F	ldap_search_ext_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	base	ULONG	scope	const PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	struct l_timeval *	timeout	ULONG	SizeLimit	PLDAPMessage *	res
-F	ldap_search	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	base	ULONG	scope	PSTR	filter	PZPSTR	attrs	ULONG	attrsonly
-F	ldap_search_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	base	ULONG	scope	PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	PLDAPMessage *	res
-F	ldap_search_st	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	base	ULONG	scope	PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	struct l_timeval *	timeout	PLDAPMessage *	res
-F	ldap_search_ext	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	base	ULONG	scope	PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG	TimeLimit	ULONG	SizeLimit	ULONG *	MessageNumber
-F	ldap_search_ext_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	base	ULONG	scope	PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	struct l_timeval *	timeout	ULONG	SizeLimit	PLDAPMessage *	res
-F	ldap_check_filterW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	SearchFilter
-F	ldap_check_filterA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	SearchFilter
-F	ldap_modifyW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	LDAPModW *[]	mods
-F	ldap_modifyA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	mods
-F	ldap_modify_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	LDAPModW *[]	mods
-F	ldap_modify_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	mods
-F	ldap_modify_extW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	LDAPModW *[]	mods	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
-F	ldap_modify_extA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	mods	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_modify_ext_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	LDAPModW *[]	mods	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
-F	ldap_modify_ext_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	mods	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_modify	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	mods
-F	ldap_modify_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	mods
-F	ldap_modify_ext	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	mods	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_modify_ext_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	mods	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_modrdn2W	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistinguishedName	const PWSTR	NewDistinguishedName	INT	DeleteOldRdn
-F	ldap_modrdn2A	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName	INT	DeleteOldRdn
-F	ldap_modrdnW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistinguishedName	const PWSTR	NewDistinguishedName
-F	ldap_modrdnA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName
-F	ldap_modrdn2_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistinguishedName	const PWSTR	NewDistinguishedName	INT	DeleteOldRdn
-F	ldap_modrdn2_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName	INT	DeleteOldRdn
-F	ldap_modrdn_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistinguishedName	const PWSTR	NewDistinguishedName
-F	ldap_modrdn_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName
-F	ldap_modrdn2	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName	INT	DeleteOldRdn
-F	ldap_modrdn	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName
-F	ldap_modrdn2_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName	INT	DeleteOldRdn
-F	ldap_modrdn_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName
-F	ldap_rename_extW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	NewRDN	const PWSTR	NewParent	INT	DeleteOldRdn	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
-F	ldap_rename_extA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	NewRDN	const PSTR	NewParent	INT	DeleteOldRdn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_rename_ext_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	NewRDN	const PWSTR	NewParent	INT	DeleteOldRdn	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
-F	ldap_rename_ext_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	NewRDN	const PSTR	NewParent	INT	DeleteOldRdn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_rename_ext	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	NewRDN	const PSTR	NewParent	INT	DeleteOldRdn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_rename_ext_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	NewRDN	const PSTR	NewParent	INT	DeleteOldRdn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_addW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	LDAPModW *[]	attrs
-F	ldap_addA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	attrs
-F	ldap_add_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	LDAPModW *[]	attrs
-F	ldap_add_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	attrs
-F	ldap_add_extW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	LDAPModW *[]	attrs	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
-F	ldap_add_extA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	attrs	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_add_ext_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	LDAPModW *[]	attrs	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
-F	ldap_add_ext_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	attrs	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_add	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPMod *[]	attrs
-F	ldap_add_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPMod *[]	attrs
-F	ldap_add_ext	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	attrs	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_add_ext_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	attrs	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_compareW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	attr	PWSTR	value
-F	ldap_compareA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	attr	PSTR	value
-F	ldap_compare_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	attr	PWSTR	value
-F	ldap_compare_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	attr	PSTR	value
-F	ldap_compare	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	attr	PSTR	value
-F	ldap_compare_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	attr	PSTR	value
-F	ldap_compare_extW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	Attr	const PWSTR	Value	struct berval *	Data	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
-F	ldap_compare_extA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	Attr	const PSTR	Value	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_compare_ext_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	Attr	const PWSTR	Value	struct berval *	Data	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
-F	ldap_compare_ext_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	Attr	const PSTR	Value	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_compare_ext	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	Attr	const PSTR	Value	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_compare_ext_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	Attr	const PSTR	Value	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_deleteW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn
-F	ldap_deleteA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn
-F	ldap_delete_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn
-F	ldap_delete_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn
-F	ldap_delete_extW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
-F	ldap_delete_extA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_delete_ext_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
-F	ldap_delete_ext_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_delete	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn
-F	ldap_delete_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn
-F	ldap_delete_ext	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_delete_ext_s	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_abandon	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	ULONG	msgid
-F	ldap_result	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	ULONG	msgid	ULONG	all	PLDAP_TIMEVAL	timeout	PLDAPMessage *	res
-F	ldap_msgfree	ULONG	stdcall	LDAPAPI	winldap.h			LDAPMessage *	res
-F	ldap_result2error	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	res	ULONG	freeit
-F	ldap_parse_resultW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	ULONG *	ReturnCode	PWSTR *	MatchedDNs	PWSTR *	ErrorMessage	PZPWSTR *	Referrals	PLDAPControlW **	ServerControls	BOOLEAN	Freeit
-F	ldap_parse_resultA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	ULONG *	ReturnCode	PSTR *	MatchedDNs	PSTR *	ErrorMessage	PZPSTR *	Referrals	PLDAPControlA **	ServerControls	BOOLEAN	Freeit
-F	ldap_parse_extended_resultA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	PSTR *	ResultOID	struct berval **	ResultData	BOOLEAN	Freeit
-F	ldap_parse_extended_resultW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	PWSTR *	ResultOID	struct berval **	ResultData	BOOLEAN	Freeit
-F	ldap_controls_freeA	ULONG	stdcall	LDAPAPI	winldap.h			LDAPControlA **	Controls
-F	ldap_control_freeA	ULONG	stdcall	LDAPAPI	winldap.h			LDAPControlA *	Controls
-F	ldap_controls_freeW	ULONG	stdcall	LDAPAPI	winldap.h			LDAPControlW **	Control
-F	ldap_control_freeW	ULONG	stdcall	LDAPAPI	winldap.h			LDAPControlW *	Control
-F	ldap_free_controlsW	ULONG	stdcall	LDAPAPI	winldap.h			LDAPControlW **	Controls
-F	ldap_free_controlsA	ULONG	stdcall	LDAPAPI	winldap.h			LDAPControlA **	Controls
-F	ldap_parse_result	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	ULONG *	ReturnCode	PSTR *	MatchedDNs	PSTR *	ErrorMessage	PSTR **	Referrals	PLDAPControlA **	ServerControls	BOOLEAN	Freeit
-F	ldap_controls_free	ULONG	stdcall	LDAPAPI	winldap.h			LDAPControlA **	Controls
-F	ldap_control_free	ULONG	stdcall	LDAPAPI	winldap.h			LDAPControlA *	Control
-F	ldap_free_controls	ULONG	stdcall	LDAPAPI	winldap.h			LDAPControlA **	Controls
-F	ldap_err2stringW	PWCHAR	stdcall	LDAPAPI	winldap.h			ULONG	err
-F	ldap_err2stringA	PCHAR	stdcall	LDAPAPI	winldap.h			ULONG	err
-F	ldap_err2string	PCHAR	stdcall	LDAPAPI	winldap.h			ULONG	err
-F	ldap_perror	void	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PCHAR	msg
-F	ldap_first_entry	LDAPMessage *	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	res
-F	ldap_next_entry	LDAPMessage *	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry
-F	ldap_count_entries	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	res
-F	ldap_first_attributeW	PWCHAR	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement **	ptr
-F	ldap_first_attributeA	PCHAR	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement **	ptr
-F	ldap_first_attribute	PCHAR	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement **	ptr
-F	ldap_next_attributeW	PWCHAR	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement *	ptr
-F	ldap_next_attributeA	PCHAR	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement *	ptr
-F	ldap_next_attribute	PCHAR	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement *	ptr
-F	ldap_get_valuesW	PWCHAR *	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	const PWSTR	attr
-F	ldap_get_valuesA	PCHAR *	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	const PSTR	attr
-F	ldap_get_values	PCHAR *	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	const PSTR	attr
-F	ldap_get_values_lenW	struct berval * *	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	LDAPMessage *	Message	const PWSTR	attr
-F	ldap_get_values_lenA	struct berval * *	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	LDAPMessage *	Message	const PSTR	attr
-F	ldap_get_values_len	struct berval * *	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	LDAPMessage *	Message	const PSTR	attr
-F	ldap_count_valuesW	ULONG	stdcall	LDAPAPI	winldap.h			PWCHAR *	vals
-F	ldap_count_valuesA	ULONG	stdcall	LDAPAPI	winldap.h			PCHAR *	vals
-F	ldap_count_values	ULONG	stdcall	LDAPAPI	winldap.h			PCHAR *	vals
-F	ldap_count_values_len	ULONG	stdcall	LDAPAPI	winldap.h			struct berval **	vals
-F	ldap_value_freeW	ULONG	stdcall	LDAPAPI	winldap.h			PWCHAR *	vals
-F	ldap_value_freeA	ULONG	stdcall	LDAPAPI	winldap.h			PCHAR *	vals
-F	ldap_value_free	ULONG	stdcall	LDAPAPI	winldap.h			PCHAR *	vals
-F	ldap_value_free_len	ULONG	stdcall	LDAPAPI	winldap.h			struct berval **	vals
-F	ldap_get_dnW	PWCHAR	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry
-F	ldap_get_dnA	PCHAR	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry
-F	ldap_get_dn	PCHAR	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry
-F	ldap_explode_dnW	PWCHAR *	stdcall	LDAPAPI	winldap.h			const PWSTR	dn	ULONG	notypes
-F	ldap_explode_dnA	PCHAR *	stdcall	LDAPAPI	winldap.h			const PSTR	dn	ULONG	notypes
-F	ldap_explode_dn	PCHAR *	stdcall	LDAPAPI	winldap.h			const PSTR	dn	ULONG	notypes
-F	ldap_dn2ufnW	PWCHAR	stdcall	LDAPAPI	winldap.h			const PWSTR	dn
-F	ldap_dn2ufnA	PCHAR	stdcall	LDAPAPI	winldap.h			const PSTR	dn
-F	ldap_dn2ufn	PCHAR	stdcall	LDAPAPI	winldap.h			const PSTR	dn
-F	ldap_memfreeW	VOID	stdcall	LDAPAPI	winldap.h			PWCHAR	Block
-F	ldap_memfreeA	VOID	stdcall	LDAPAPI	winldap.h			PCHAR	Block
-F	ldap_memfree	VOID	stdcall	LDAPAPI	winldap.h			PCHAR	Block
-F	ldap_ufn2dnW	ULONG	stdcall	LDAPAPI	winldap.h			const PWSTR	ufn	PWSTR *	pDn
-F	ldap_ufn2dnA	ULONG	stdcall	LDAPAPI	winldap.h			const PSTR	ufn	PSTR *	pDn
-F	ldap_ufn2dn	ULONG	stdcall	LDAPAPI	winldap.h			const PSTR	ufn	PSTR *	pDn
-F	ldap_startup	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP_VERSION_INFO	version	HANDLE *	Instance
-F	ldap_cleanup	ULONG	stdcall	LDAPAPI	winldap.h			HANDLE	hInstance
-F	ldap_escape_filter_elementW	ULONG	stdcall	LDAPAPI	winldap.h			PCHAR	sourceFilterElement	ULONG	sourceLength	PWCHAR	destFilterElement	ULONG	destLength
-F	ldap_escape_filter_elementA	ULONG	stdcall	LDAPAPI	winldap.h			PCHAR	sourceFilterElement	ULONG	sourceLength	PCHAR	destFilterElement	ULONG	destLength
-F	ldap_escape_filter_element	ULONG	stdcall	LDAPAPI	winldap.h			PCHAR	sourceFilterElement	ULONG	sourceLength	PCHAR	destFilterElement	ULONG	destLength
-F	ldap_set_dbg_flags	ULONG	stdcall	LDAPAPI	winldap.h			ULONG	NewFlags
-F	ldap_set_dbg_routine	VOID	stdcall	LDAPAPI	winldap.h			DBGPRINT	DebugPrintRoutine
-F	LdapUTF8ToUnicode	int	stdcall	LDAPAPI	winldap.h			LPCSTR	lpSrcStr	int	cchSrc	LPWSTR	lpDestStr	int	cchDest
-F	LdapUnicodeToUTF8	int	stdcall	LDAPAPI	winldap.h			LPCWSTR	lpSrcStr	int	cchSrc	LPSTR	lpDestStr	int	cchDest
-F	ldap_create_sort_controlA	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyA *	SortKeys	UCHAR	IsCritical	PLDAPControlA *	Control
-F	ldap_create_sort_controlW	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyW *	SortKeys	UCHAR	IsCritical	PLDAPControlW *	Control
-F	ldap_parse_sort_controlA	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlA *	Control	ULONG *	Result	PCHAR *	Attribute
-F	ldap_parse_sort_controlW	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlW *	Control	ULONG *	Result	PWCHAR *	Attribute
-F	ldap_create_sort_control	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyA *	SortKeys	UCHAR	IsCritical	PLDAPControlA *	Control
-F	ldap_parse_sort_control	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlA *	Control	ULONG *	Result	PCHAR *	Attribute
-F	ldap_encode_sort_controlW	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyW *	SortKeys	PLDAPControlW	Control	BOOLEAN	Criticality
-F	ldap_encode_sort_controlA	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyA *	SortKeys	PLDAPControlA	Control	BOOLEAN	Criticality
-F	ldap_encode_sort_control	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyA *	SortKeys	PLDAPControlA	Control	BOOLEAN	Criticality
-F	ldap_create_page_controlW	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	ULONG	PageSize	struct berval *	Cookie	UCHAR	IsCritical	PLDAPControlW *	Control
-F	ldap_create_page_controlA	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	ULONG	PageSize	struct berval *	Cookie	UCHAR	IsCritical	PLDAPControlA *	Control
-F	ldap_parse_page_controlW	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlW *	ServerControls	ULONG *	TotalCount	struct berval **	Cookie
-F	ldap_parse_page_controlA	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlA *	ServerControls	ULONG *	TotalCount	struct berval **	Cookie
-F	ldap_create_page_control	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	ULONG	PageSize	struct berval *	Cookie	UCHAR	IsCritical	PLDAPControlA *	Control
-F	ldap_parse_page_control	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlA *	ServerControls	ULONG *	TotalCount	struct berval **	Cookie
-F	ldap_search_init_pageW	PLDAPSearch	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	const PWSTR	DistinguishedName	ULONG	ScopeOfSearch	const PWSTR	SearchFilter	PZPWSTR	AttributeList	ULONG	AttributesOnly	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG	PageTimeLimit	ULONG	TotalSizeLimit	PLDAPSortKeyW *	SortKeys
-F	ldap_search_init_pageA	PLDAPSearch	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	const PSTR	DistinguishedName	ULONG	ScopeOfSearch	const PSTR	SearchFilter	PZPSTR	AttributeList	ULONG	AttributesOnly	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG	PageTimeLimit	ULONG	TotalSizeLimit	PLDAPSortKeyA *	SortKeys
-F	ldap_search_init_page	PLDAPSearch	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	const PSTR	DistinguishedName	ULONG	ScopeOfSearch	const PSTR	SearchFilter	PZPSTR	AttributeList	ULONG	AttributesOnly	PLDAPControl *	ServerControls	PLDAPControl *	ClientControls	ULONG	PageTimeLimit	ULONG	TotalSizeLimit	PLDAPSortKey *	SortKeys
-F	ldap_get_next_page	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSearch	SearchHandle	ULONG	PageSize	ULONG *	MessageNumber
-F	ldap_get_next_page_s	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSearch	SearchHandle	struct l_timeval *	timeout	ULONG	PageSize	ULONG *	TotalCount	LDAPMessage **	Results
-F	ldap_get_paged_count	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSearch	SearchBlock	ULONG *	TotalCount	PLDAPMessage	Results
-F	ldap_search_abandon_page	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSearch	SearchBlock
-F	ldap_create_vlv_controlW	INT	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPVLVInfo	VlvInfo	UCHAR	IsCritical	PLDAPControlW *	Control
-F	ldap_create_vlv_controlA	INT	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPVLVInfo	VlvInfo	UCHAR	IsCritical	PLDAPControlA *	Control
-F	ldap_parse_vlv_controlW	INT	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlW *	Control	PULONG	TargetPos	PULONG	ListCount	PBERVAL *	Context	PINT	ErrCode
-F	ldap_parse_vlv_controlA	INT	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlA *	Control	PULONG	TargetPos	PULONG	ListCount	PBERVAL *	Context	PINT	ErrCode
-F	ldap_start_tls_sW	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PULONG	ServerReturnValue	LDAPMessage **	result	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
-F	ldap_start_tls_sA	ULONG	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PULONG	ServerReturnValue	LDAPMessage **	result	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
-F	ldap_stop_tls_s	BOOLEAN	stdcall	LDAPAPI	winldap.h			PLDAP	ExternalHandle
-F	ldap_first_reference	LDAPMessage *	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	res
-F	ldap_next_reference	LDAPMessage *	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry
-F	ldap_count_references	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	res
-F	ldap_parse_referenceW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	PWCHAR **	Referrals
-F	ldap_parse_referenceA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	PCHAR **	Referrals
-F	ldap_parse_reference	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	PCHAR **	Referrals
-F	ldap_extended_operationW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	Oid	struct berval *	Data	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
-F	ldap_extended_operationA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	Oid	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_extended_operation_sA	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	PSTR	Oid	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	PCHAR *	ReturnedOid	struct berval **	ReturnedData
-F	ldap_extended_operation_sW	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ExternalHandle	PWSTR	Oid	struct berval *	Data	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	PWCHAR *	ReturnedOid	struct berval **	ReturnedData
-F	ldap_extended_operation	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	Oid	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
-F	ldap_close_extended_op	ULONG	stdcall	LDAPAPI	winldap.h			LDAP *	ld	ULONG	MessageNumber
-F	LdapGetLastError	ULONG	stdcall	LDAPAPI	winldap.h		
-F	LdapMapErrorToWin32	ULONG	stdcall	LDAPAPI	winldap.h			ULONG	LdapError
-F	ldap_conn_from_msg	LDAP *	stdcall	LDAPAPI	winldap.h			LDAP *	PrimaryConn	LDAPMessage *	res
+F	ldap_openW	LDAP *	cdecl	LDAPAPI	winldap.h			const PWSTR	HostName	ULONG	PortNumber
+F	ldap_openA	LDAP *	cdecl	LDAPAPI	winldap.h			const PSTR	HostName	ULONG	PortNumber
+F	ldap_initW	LDAP *	cdecl	LDAPAPI	winldap.h			const PWSTR	HostName	ULONG	PortNumber
+F	ldap_initA	LDAP *	cdecl	LDAPAPI	winldap.h			const PSTR	HostName	ULONG	PortNumber
+F	ldap_sslinitW	LDAP *	cdecl	LDAPAPI	winldap.h			PWSTR	HostName	ULONG	PortNumber	int	secure
+F	ldap_sslinitA	LDAP *	cdecl	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber	int	secure
+F	ldap_connect	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	struct l_timeval *	timeout
+F	ldap_open	LDAP *	cdecl	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber
+F	ldap_init	LDAP *	cdecl	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber
+F	ldap_sslinit	LDAP *	cdecl	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber	int	secure
+F	cldap_openW	LDAP *	cdecl	LDAPAPI	winldap.h			PWSTR	HostName	ULONG	PortNumber
+F	cldap_openA	LDAP *	cdecl	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber
+F	cldap_open	LDAP *	cdecl	LDAPAPI	winldap.h			PSTR	HostName	ULONG	PortNumber
+F	ldap_unbind	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld
+F	ldap_unbind_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld
+F	ldap_get_option	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	int	option	void *	outvalue
+F	ldap_get_optionW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	int	option	void *	outvalue
+F	ldap_set_option	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	int	option	const void *	invalue
+F	ldap_set_optionW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	int	option	const void *	invalue
+F	ldap_simple_bindW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	PWSTR	passwd
+F	ldap_simple_bindA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	PSTR	passwd
+F	ldap_simple_bind_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	PWSTR	passwd
+F	ldap_simple_bind_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	PSTR	passwd
+F	ldap_bindW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	PWCHAR	cred	ULONG	method
+F	ldap_bindA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	PCHAR	cred	ULONG	method
+F	ldap_bind_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	PWCHAR	cred	ULONG	method
+F	ldap_bind_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	PCHAR	cred	ULONG	method
+F	ldap_sasl_bindA	INT	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistName	const PSTR	AuthMechanism	const BERVAL *	cred	PLDAPControlA *	ServerCtrls	PLDAPControlA *	ClientCtrls	int *	MessageNumber
+F	ldap_sasl_bindW	INT	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistName	const PWSTR	AuthMechanism	const BERVAL *	cred	PLDAPControlW *	ServerCtrls	PLDAPControlW *	ClientCtrls	int *	MessageNumber
+F	ldap_sasl_bind_sA	INT	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistName	const PSTR	AuthMechanism	const BERVAL *	cred	PLDAPControlA *	ServerCtrls	PLDAPControlA *	ClientCtrls	PBERVAL *	ServerData
+F	ldap_sasl_bind_sW	INT	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistName	const PWSTR	AuthMechanism	const BERVAL *	cred	PLDAPControlW *	ServerCtrls	PLDAPControlW *	ClientCtrls	PBERVAL *	ServerData
+F	ldap_simple_bind	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	passwd
+F	ldap_simple_bind_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	passwd
+F	ldap_bind	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PCHAR	cred	ULONG	method
+F	ldap_bind_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PCHAR	cred	ULONG	method
+F	ldap_searchW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	base	ULONG	scope	const PWSTR	filter	PZPWSTR	attrs	ULONG	attrsonly
+F	ldap_searchA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	base	ULONG	scope	const PSTR	filter	PZPSTR	attrs	ULONG	attrsonly
+F	ldap_search_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	base	ULONG	scope	const PWSTR	filter	PZPWSTR	attrs	ULONG	attrsonly	LDAPMessage **	res
+F	ldap_search_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	base	ULONG	scope	const PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	LDAPMessage **	res
+F	ldap_search_stW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	base	ULONG	scope	const PWSTR	filter	PZPWSTR	attrs	ULONG	attrsonly	struct l_timeval *	timeout	PLDAPMessage *	res
+F	ldap_search_stA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	base	ULONG	scope	const PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	struct l_timeval *	timeout	PLDAPMessage *	res
+F	ldap_search_extW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	base	ULONG	scope	const PWSTR	filter	PZPWSTR	attrs	ULONG	attrsonly	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG	TimeLimit	ULONG	SizeLimit	ULONG *	MessageNumber
+F	ldap_search_extA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	base	ULONG	scope	const PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG	TimeLimit	ULONG	SizeLimit	ULONG *	MessageNumber
+F	ldap_search_ext_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	base	ULONG	scope	const PWSTR	filter	PZPWSTR	attrs	ULONG	attrsonly	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	struct l_timeval *	timeout	ULONG	SizeLimit	PLDAPMessage *	res
+F	ldap_search_ext_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	base	ULONG	scope	const PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	struct l_timeval *	timeout	ULONG	SizeLimit	PLDAPMessage *	res
+F	ldap_search	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	base	ULONG	scope	PSTR	filter	PZPSTR	attrs	ULONG	attrsonly
+F	ldap_search_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	base	ULONG	scope	PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	PLDAPMessage *	res
+F	ldap_search_st	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	base	ULONG	scope	PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	struct l_timeval *	timeout	PLDAPMessage *	res
+F	ldap_search_ext	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	base	ULONG	scope	PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG	TimeLimit	ULONG	SizeLimit	ULONG *	MessageNumber
+F	ldap_search_ext_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	base	ULONG	scope	PSTR	filter	PZPSTR	attrs	ULONG	attrsonly	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	struct l_timeval *	timeout	ULONG	SizeLimit	PLDAPMessage *	res
+F	ldap_check_filterW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	SearchFilter
+F	ldap_check_filterA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	SearchFilter
+F	ldap_modifyW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	LDAPModW *[]	mods
+F	ldap_modifyA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	mods
+F	ldap_modify_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	LDAPModW *[]	mods
+F	ldap_modify_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	mods
+F	ldap_modify_extW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	LDAPModW *[]	mods	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
+F	ldap_modify_extA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	mods	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_modify_ext_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	LDAPModW *[]	mods	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
+F	ldap_modify_ext_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	mods	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_modify	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	mods
+F	ldap_modify_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	mods
+F	ldap_modify_ext	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	mods	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_modify_ext_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	mods	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_modrdn2W	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistinguishedName	const PWSTR	NewDistinguishedName	INT	DeleteOldRdn
+F	ldap_modrdn2A	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName	INT	DeleteOldRdn
+F	ldap_modrdnW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistinguishedName	const PWSTR	NewDistinguishedName
+F	ldap_modrdnA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName
+F	ldap_modrdn2_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistinguishedName	const PWSTR	NewDistinguishedName	INT	DeleteOldRdn
+F	ldap_modrdn2_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName	INT	DeleteOldRdn
+F	ldap_modrdn_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PWSTR	DistinguishedName	const PWSTR	NewDistinguishedName
+F	ldap_modrdn_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName
+F	ldap_modrdn2	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName	INT	DeleteOldRdn
+F	ldap_modrdn	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName
+F	ldap_modrdn2_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName	INT	DeleteOldRdn
+F	ldap_modrdn_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	const PSTR	DistinguishedName	const PSTR	NewDistinguishedName
+F	ldap_rename_extW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	NewRDN	const PWSTR	NewParent	INT	DeleteOldRdn	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
+F	ldap_rename_extA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	NewRDN	const PSTR	NewParent	INT	DeleteOldRdn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_rename_ext_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	NewRDN	const PWSTR	NewParent	INT	DeleteOldRdn	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
+F	ldap_rename_ext_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	NewRDN	const PSTR	NewParent	INT	DeleteOldRdn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_rename_ext	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	NewRDN	const PSTR	NewParent	INT	DeleteOldRdn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_rename_ext_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	NewRDN	const PSTR	NewParent	INT	DeleteOldRdn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_addW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	LDAPModW *[]	attrs
+F	ldap_addA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	attrs
+F	ldap_add_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PWSTR	dn	LDAPModW *[]	attrs
+F	ldap_add_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPModA *[]	attrs
+F	ldap_add_extW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	LDAPModW *[]	attrs	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
+F	ldap_add_extA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	attrs	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_add_ext_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	LDAPModW *[]	attrs	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
+F	ldap_add_ext_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	attrs	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_add	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPMod *[]	attrs
+F	ldap_add_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn	LDAPMod *[]	attrs
+F	ldap_add_ext	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	attrs	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_add_ext_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	LDAPModA *[]	attrs	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_compareW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	attr	PWSTR	value
+F	ldap_compareA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	attr	PSTR	value
+F	ldap_compare_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	attr	PWSTR	value
+F	ldap_compare_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	attr	PSTR	value
+F	ldap_compare	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	attr	PSTR	value
+F	ldap_compare_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	attr	PSTR	value
+F	ldap_compare_extW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	Attr	const PWSTR	Value	struct berval *	Data	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
+F	ldap_compare_extA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	Attr	const PSTR	Value	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_compare_ext_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	const PWSTR	Attr	const PWSTR	Value	struct berval *	Data	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
+F	ldap_compare_ext_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	Attr	const PSTR	Value	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_compare_ext	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	Attr	const PSTR	Value	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_compare_ext_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	const PSTR	Attr	const PSTR	Value	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_deleteW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn
+F	ldap_deleteA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn
+F	ldap_delete_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn
+F	ldap_delete_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn
+F	ldap_delete_extW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
+F	ldap_delete_extA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_delete_ext_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	dn	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
+F	ldap_delete_ext_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_delete	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn
+F	ldap_delete_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	PSTR	dn
+F	ldap_delete_ext	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_delete_ext_s	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	dn	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_abandon	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	ULONG	msgid
+F	ldap_result	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	ULONG	msgid	ULONG	all	PLDAP_TIMEVAL	timeout	PLDAPMessage *	res
+F	ldap_msgfree	ULONG	cdecl	LDAPAPI	winldap.h			LDAPMessage *	res
+F	ldap_result2error	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	res	ULONG	freeit
+F	ldap_parse_resultW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	ULONG *	ReturnCode	PWSTR *	MatchedDNs	PWSTR *	ErrorMessage	PZPWSTR *	Referrals	PLDAPControlW **	ServerControls	BOOLEAN	Freeit
+F	ldap_parse_resultA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	ULONG *	ReturnCode	PSTR *	MatchedDNs	PSTR *	ErrorMessage	PZPSTR *	Referrals	PLDAPControlA **	ServerControls	BOOLEAN	Freeit
+F	ldap_parse_extended_resultA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	PSTR *	ResultOID	struct berval **	ResultData	BOOLEAN	Freeit
+F	ldap_parse_extended_resultW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	PWSTR *	ResultOID	struct berval **	ResultData	BOOLEAN	Freeit
+F	ldap_controls_freeA	ULONG	cdecl	LDAPAPI	winldap.h			LDAPControlA **	Controls
+F	ldap_control_freeA	ULONG	cdecl	LDAPAPI	winldap.h			LDAPControlA *	Controls
+F	ldap_controls_freeW	ULONG	cdecl	LDAPAPI	winldap.h			LDAPControlW **	Control
+F	ldap_control_freeW	ULONG	cdecl	LDAPAPI	winldap.h			LDAPControlW *	Control
+F	ldap_free_controlsW	ULONG	cdecl	LDAPAPI	winldap.h			LDAPControlW **	Controls
+F	ldap_free_controlsA	ULONG	cdecl	LDAPAPI	winldap.h			LDAPControlA **	Controls
+F	ldap_parse_result	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	ULONG *	ReturnCode	PSTR *	MatchedDNs	PSTR *	ErrorMessage	PSTR **	Referrals	PLDAPControlA **	ServerControls	BOOLEAN	Freeit
+F	ldap_controls_free	ULONG	cdecl	LDAPAPI	winldap.h			LDAPControlA **	Controls
+F	ldap_control_free	ULONG	cdecl	LDAPAPI	winldap.h			LDAPControlA *	Control
+F	ldap_free_controls	ULONG	cdecl	LDAPAPI	winldap.h			LDAPControlA **	Controls
+F	ldap_err2stringW	PWCHAR	cdecl	LDAPAPI	winldap.h			ULONG	err
+F	ldap_err2stringA	PCHAR	cdecl	LDAPAPI	winldap.h			ULONG	err
+F	ldap_err2string	PCHAR	cdecl	LDAPAPI	winldap.h			ULONG	err
+F	ldap_perror	void	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PCHAR	msg
+F	ldap_first_entry	LDAPMessage *	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	res
+F	ldap_next_entry	LDAPMessage *	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry
+F	ldap_count_entries	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	res
+F	ldap_first_attributeW	PWCHAR	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement **	ptr
+F	ldap_first_attributeA	PCHAR	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement **	ptr
+F	ldap_first_attribute	PCHAR	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement **	ptr
+F	ldap_next_attributeW	PWCHAR	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement *	ptr
+F	ldap_next_attributeA	PCHAR	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement *	ptr
+F	ldap_next_attribute	PCHAR	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	BerElement *	ptr
+F	ldap_get_valuesW	PWCHAR *	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	const PWSTR	attr
+F	ldap_get_valuesA	PCHAR *	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	const PSTR	attr
+F	ldap_get_values	PCHAR *	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry	const PSTR	attr
+F	ldap_get_values_lenW	struct berval * *	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	LDAPMessage *	Message	const PWSTR	attr
+F	ldap_get_values_lenA	struct berval * *	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	LDAPMessage *	Message	const PSTR	attr
+F	ldap_get_values_len	struct berval * *	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	LDAPMessage *	Message	const PSTR	attr
+F	ldap_count_valuesW	ULONG	cdecl	LDAPAPI	winldap.h			PWCHAR *	vals
+F	ldap_count_valuesA	ULONG	cdecl	LDAPAPI	winldap.h			PCHAR *	vals
+F	ldap_count_values	ULONG	cdecl	LDAPAPI	winldap.h			PCHAR *	vals
+F	ldap_count_values_len	ULONG	cdecl	LDAPAPI	winldap.h			struct berval **	vals
+F	ldap_value_freeW	ULONG	cdecl	LDAPAPI	winldap.h			PWCHAR *	vals
+F	ldap_value_freeA	ULONG	cdecl	LDAPAPI	winldap.h			PCHAR *	vals
+F	ldap_value_free	ULONG	cdecl	LDAPAPI	winldap.h			PCHAR *	vals
+F	ldap_value_free_len	ULONG	cdecl	LDAPAPI	winldap.h			struct berval **	vals
+F	ldap_get_dnW	PWCHAR	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry
+F	ldap_get_dnA	PCHAR	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry
+F	ldap_get_dn	PCHAR	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry
+F	ldap_explode_dnW	PWCHAR *	cdecl	LDAPAPI	winldap.h			const PWSTR	dn	ULONG	notypes
+F	ldap_explode_dnA	PCHAR *	cdecl	LDAPAPI	winldap.h			const PSTR	dn	ULONG	notypes
+F	ldap_explode_dn	PCHAR *	cdecl	LDAPAPI	winldap.h			const PSTR	dn	ULONG	notypes
+F	ldap_dn2ufnW	PWCHAR	cdecl	LDAPAPI	winldap.h			const PWSTR	dn
+F	ldap_dn2ufnA	PCHAR	cdecl	LDAPAPI	winldap.h			const PSTR	dn
+F	ldap_dn2ufn	PCHAR	cdecl	LDAPAPI	winldap.h			const PSTR	dn
+F	ldap_memfreeW	VOID	cdecl	LDAPAPI	winldap.h			PWCHAR	Block
+F	ldap_memfreeA	VOID	cdecl	LDAPAPI	winldap.h			PCHAR	Block
+F	ldap_memfree	VOID	cdecl	LDAPAPI	winldap.h			PCHAR	Block
+F	ldap_ufn2dnW	ULONG	cdecl	LDAPAPI	winldap.h			const PWSTR	ufn	PWSTR *	pDn
+F	ldap_ufn2dnA	ULONG	cdecl	LDAPAPI	winldap.h			const PSTR	ufn	PSTR *	pDn
+F	ldap_ufn2dn	ULONG	cdecl	LDAPAPI	winldap.h			const PSTR	ufn	PSTR *	pDn
+F	ldap_startup	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP_VERSION_INFO	version	HANDLE *	Instance
+F	ldap_cleanup	ULONG	cdecl	LDAPAPI	winldap.h			HANDLE	hInstance
+F	ldap_escape_filter_elementW	ULONG	cdecl	LDAPAPI	winldap.h			PCHAR	sourceFilterElement	ULONG	sourceLength	PWCHAR	destFilterElement	ULONG	destLength
+F	ldap_escape_filter_elementA	ULONG	cdecl	LDAPAPI	winldap.h			PCHAR	sourceFilterElement	ULONG	sourceLength	PCHAR	destFilterElement	ULONG	destLength
+F	ldap_escape_filter_element	ULONG	cdecl	LDAPAPI	winldap.h			PCHAR	sourceFilterElement	ULONG	sourceLength	PCHAR	destFilterElement	ULONG	destLength
+F	ldap_set_dbg_flags	ULONG	cdecl	LDAPAPI	winldap.h			ULONG	NewFlags
+F	ldap_set_dbg_routine	VOID	cdecl	LDAPAPI	winldap.h			DBGPRINT	DebugPrintRoutine
+F	LdapUTF8ToUnicode	int	cdecl	LDAPAPI	winldap.h			LPCSTR	lpSrcStr	int	cchSrc	LPWSTR	lpDestStr	int	cchDest
+F	LdapUnicodeToUTF8	int	cdecl	LDAPAPI	winldap.h			LPCWSTR	lpSrcStr	int	cchSrc	LPSTR	lpDestStr	int	cchDest
+F	ldap_create_sort_controlA	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyA *	SortKeys	UCHAR	IsCritical	PLDAPControlA *	Control
+F	ldap_create_sort_controlW	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyW *	SortKeys	UCHAR	IsCritical	PLDAPControlW *	Control
+F	ldap_parse_sort_controlA	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlA *	Control	ULONG *	Result	PCHAR *	Attribute
+F	ldap_parse_sort_controlW	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlW *	Control	ULONG *	Result	PWCHAR *	Attribute
+F	ldap_create_sort_control	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyA *	SortKeys	UCHAR	IsCritical	PLDAPControlA *	Control
+F	ldap_parse_sort_control	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlA *	Control	ULONG *	Result	PCHAR *	Attribute
+F	ldap_encode_sort_controlW	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyW *	SortKeys	PLDAPControlW	Control	BOOLEAN	Criticality
+F	ldap_encode_sort_controlA	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyA *	SortKeys	PLDAPControlA	Control	BOOLEAN	Criticality
+F	ldap_encode_sort_control	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSortKeyA *	SortKeys	PLDAPControlA	Control	BOOLEAN	Criticality
+F	ldap_create_page_controlW	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	ULONG	PageSize	struct berval *	Cookie	UCHAR	IsCritical	PLDAPControlW *	Control
+F	ldap_create_page_controlA	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	ULONG	PageSize	struct berval *	Cookie	UCHAR	IsCritical	PLDAPControlA *	Control
+F	ldap_parse_page_controlW	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlW *	ServerControls	ULONG *	TotalCount	struct berval **	Cookie
+F	ldap_parse_page_controlA	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlA *	ServerControls	ULONG *	TotalCount	struct berval **	Cookie
+F	ldap_create_page_control	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	ULONG	PageSize	struct berval *	Cookie	UCHAR	IsCritical	PLDAPControlA *	Control
+F	ldap_parse_page_control	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlA *	ServerControls	ULONG *	TotalCount	struct berval **	Cookie
+F	ldap_search_init_pageW	PLDAPSearch	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	const PWSTR	DistinguishedName	ULONG	ScopeOfSearch	const PWSTR	SearchFilter	PZPWSTR	AttributeList	ULONG	AttributesOnly	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG	PageTimeLimit	ULONG	TotalSizeLimit	PLDAPSortKeyW *	SortKeys
+F	ldap_search_init_pageA	PLDAPSearch	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	const PSTR	DistinguishedName	ULONG	ScopeOfSearch	const PSTR	SearchFilter	PZPSTR	AttributeList	ULONG	AttributesOnly	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG	PageTimeLimit	ULONG	TotalSizeLimit	PLDAPSortKeyA *	SortKeys
+F	ldap_search_init_page	PLDAPSearch	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	const PSTR	DistinguishedName	ULONG	ScopeOfSearch	const PSTR	SearchFilter	PZPSTR	AttributeList	ULONG	AttributesOnly	PLDAPControl *	ServerControls	PLDAPControl *	ClientControls	ULONG	PageTimeLimit	ULONG	TotalSizeLimit	PLDAPSortKey *	SortKeys
+F	ldap_get_next_page	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSearch	SearchHandle	ULONG	PageSize	ULONG *	MessageNumber
+F	ldap_get_next_page_s	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSearch	SearchHandle	struct l_timeval *	timeout	ULONG	PageSize	ULONG *	TotalCount	LDAPMessage **	Results
+F	ldap_get_paged_count	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSearch	SearchBlock	ULONG *	TotalCount	PLDAPMessage	Results
+F	ldap_search_abandon_page	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPSearch	SearchBlock
+F	ldap_create_vlv_controlW	INT	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPVLVInfo	VlvInfo	UCHAR	IsCritical	PLDAPControlW *	Control
+F	ldap_create_vlv_controlA	INT	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPVLVInfo	VlvInfo	UCHAR	IsCritical	PLDAPControlA *	Control
+F	ldap_parse_vlv_controlW	INT	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlW *	Control	PULONG	TargetPos	PULONG	ListCount	PBERVAL *	Context	PINT	ErrCode
+F	ldap_parse_vlv_controlA	INT	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PLDAPControlA *	Control	PULONG	TargetPos	PULONG	ListCount	PBERVAL *	Context	PINT	ErrCode
+F	ldap_start_tls_sW	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PULONG	ServerReturnValue	LDAPMessage **	result	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls
+F	ldap_start_tls_sA	ULONG	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle	PULONG	ServerReturnValue	LDAPMessage **	result	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls
+F	ldap_stop_tls_s	BOOLEAN	cdecl	LDAPAPI	winldap.h			PLDAP	ExternalHandle
+F	ldap_first_reference	LDAPMessage *	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	res
+F	ldap_next_reference	LDAPMessage *	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	entry
+F	ldap_count_references	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	LDAPMessage *	res
+F	ldap_parse_referenceW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	PWCHAR **	Referrals
+F	ldap_parse_referenceA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	PCHAR **	Referrals
+F	ldap_parse_reference	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	Connection	LDAPMessage *	ResultMessage	PCHAR **	Referrals
+F	ldap_extended_operationW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PWSTR	Oid	struct berval *	Data	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	ULONG *	MessageNumber
+F	ldap_extended_operationA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	Oid	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_extended_operation_sA	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	PSTR	Oid	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	PCHAR *	ReturnedOid	struct berval **	ReturnedData
+F	ldap_extended_operation_sW	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ExternalHandle	PWSTR	Oid	struct berval *	Data	PLDAPControlW *	ServerControls	PLDAPControlW *	ClientControls	PWCHAR *	ReturnedOid	struct berval **	ReturnedData
+F	ldap_extended_operation	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	const PSTR	Oid	struct berval *	Data	PLDAPControlA *	ServerControls	PLDAPControlA *	ClientControls	ULONG *	MessageNumber
+F	ldap_close_extended_op	ULONG	cdecl	LDAPAPI	winldap.h			LDAP *	ld	ULONG	MessageNumber
+F	LdapGetLastError	ULONG	cdecl	LDAPAPI	winldap.h		
+F	LdapMapErrorToWin32	ULONG	cdecl	LDAPAPI	winldap.h			ULONG	LdapError
+F	ldap_conn_from_msg	LDAP *	cdecl	LDAPAPI	winldap.h			LDAP *	PrimaryConn	LDAPMessage *	res
 F	WTSStopRemoteControlSession	BOOL	stdcall	WINAPI	wtsapi32.h			ULONG	LogonId
 F	WTSStartRemoteControlSessionW	BOOL	stdcall	WINAPI	wtsapi32.h			LPWSTR	pTargetServerName	ULONG	TargetLogonId	BYTE	HotkeyVk	USHORT	HotkeyModifiers
 F	WTSStartRemoteControlSessionA	BOOL	stdcall	WINAPI	wtsapi32.h			LPSTR	pTargetServerName	ULONG	TargetLogonId	BYTE	HotkeyVk	USHORT	HotkeyModifiers
@@ -8987,16 +8987,16 @@ F	OpenTraceA	PROCESSTRACE_HANDLE	stdcall	WMIAPI	evntrace.h			PEVENT_TRACE_LOGFIL
 F	SetTraceCallback	ULONG	stdcall	WMIAPI	evntrace.h			LPCGUID	pGuid	PEVENT_CALLBACK	EventCallback
 F	RemoveTraceCallback	ULONG	stdcall	WMIAPI	evntrace.h			LPCGUID	pGuid
 F	TraceMessage	ULONG	cdecl	__cdecl	evntrace.h			TRACELOGGER_HANDLE	LoggerHandle	ULONG	MessageFlags	LPCGUID	MessageGuid	USHORT	MessageNumber	...	
-F	FCICreate	HFCI	stdcall	DIAMONDAPI	fci.h			PERF	perf	PFNFCIFILEPLACED	pfnfcifp	PFNFCIALLOC	pfna	PFNFCIFREE	pfnf	PFNFCIOPEN	pfnopen	PFNFCIREAD	pfnread	PFNFCIWRITE	pfnwrite	PFNFCICLOSE	pfnclose	PFNFCISEEK	pfnseek	PFNFCIDELETE	pfndelete	PFNFCIGETTEMPFILE	pfnfcigtf	PCCAB	pccab	void *	pv
-F	FCIAddFile	BOOL	stdcall	DIAMONDAPI	fci.h			HFCI	hfci	LPSTR	pszSourceFile	LPSTR	pszFileName	BOOL	fExecute	PFNFCIGETNEXTCABINET	pfnfcignc	PFNFCISTATUS	pfnfcis	PFNFCIGETOPENINFO	pfnfcigoi	TCOMP	typeCompress
-F	FCIFlushCabinet	BOOL	stdcall	DIAMONDAPI	fci.h			HFCI	hfci	BOOL	fGetNextCab	PFNFCIGETNEXTCABINET	pfnfcignc	PFNFCISTATUS	pfnfcis
-F	FCIFlushFolder	BOOL	stdcall	DIAMONDAPI	fci.h			HFCI	hfci	PFNFCIGETNEXTCABINET	pfnfcignc	PFNFCISTATUS	pfnfcis
-F	FCIDestroy	BOOL	stdcall	DIAMONDAPI	fci.h			HFCI	hfci
-F	FDICreate	HFDI	stdcall	DIAMONDAPI	fdi.h			PFNALLOC	pfnalloc	PFNFREE	pfnfree	PFNOPEN	pfnopen	PFNREAD	pfnread	PFNWRITE	pfnwrite	PFNCLOSE	pfnclose	PFNSEEK	pfnseek	int	cpuType	PERF	perf
-F	FDIIsCabinet	BOOL	stdcall	DIAMONDAPI	fdi.h			HFDI	hfdi	INT_PTR	hf	PFDICABINETINFO	pfdici
-F	FDICopy	BOOL	stdcall	DIAMONDAPI	fdi.h			HFDI	hfdi	LPSTR	pszCabinet	LPSTR	pszCabPath	int	flags	PFNFDINOTIFY	pfnfdin	PFNFDIDECRYPT	pfnfdid	void *	pvUser
-F	FDIDestroy	BOOL	stdcall	DIAMONDAPI	fdi.h			HFDI	hfdi
-F	FDITruncateCabinet	BOOL	stdcall	DIAMONDAPI	fdi.h			HFDI	hfdi	LPSTR	pszCabinetName	USHORT	iFolderToDelete
+F	FCICreate	HFCI	cdecl	DIAMONDAPI	fci.h			PERF	perf	PFNFCIFILEPLACED	pfnfcifp	PFNFCIALLOC	pfna	PFNFCIFREE	pfnf	PFNFCIOPEN	pfnopen	PFNFCIREAD	pfnread	PFNFCIWRITE	pfnwrite	PFNFCICLOSE	pfnclose	PFNFCISEEK	pfnseek	PFNFCIDELETE	pfndelete	PFNFCIGETTEMPFILE	pfnfcigtf	PCCAB	pccab	void *	pv
+F	FCIAddFile	BOOL	cdecl	DIAMONDAPI	fci.h			HFCI	hfci	LPSTR	pszSourceFile	LPSTR	pszFileName	BOOL	fExecute	PFNFCIGETNEXTCABINET	pfnfcignc	PFNFCISTATUS	pfnfcis	PFNFCIGETOPENINFO	pfnfcigoi	TCOMP	typeCompress
+F	FCIFlushCabinet	BOOL	cdecl	DIAMONDAPI	fci.h			HFCI	hfci	BOOL	fGetNextCab	PFNFCIGETNEXTCABINET	pfnfcignc	PFNFCISTATUS	pfnfcis
+F	FCIFlushFolder	BOOL	cdecl	DIAMONDAPI	fci.h			HFCI	hfci	PFNFCIGETNEXTCABINET	pfnfcignc	PFNFCISTATUS	pfnfcis
+F	FCIDestroy	BOOL	cdecl	DIAMONDAPI	fci.h			HFCI	hfci
+F	FDICreate	HFDI	cdecl	DIAMONDAPI	fdi.h			PFNALLOC	pfnalloc	PFNFREE	pfnfree	PFNOPEN	pfnopen	PFNREAD	pfnread	PFNWRITE	pfnwrite	PFNCLOSE	pfnclose	PFNSEEK	pfnseek	int	cpuType	PERF	perf
+F	FDIIsCabinet	BOOL	cdecl	DIAMONDAPI	fdi.h			HFDI	hfdi	INT_PTR	hf	PFDICABINETINFO	pfdici
+F	FDICopy	BOOL	cdecl	DIAMONDAPI	fdi.h			HFDI	hfdi	LPSTR	pszCabinet	LPSTR	pszCabPath	int	flags	PFNFDINOTIFY	pfnfdin	PFNFDIDECRYPT	pfnfdid	void *	pvUser
+F	FDIDestroy	BOOL	cdecl	DIAMONDAPI	fdi.h			HFDI	hfdi
+F	FDITruncateCabinet	BOOL	cdecl	DIAMONDAPI	fdi.h			HFDI	hfdi	LPSTR	pszCabinetName	USHORT	iFolderToDelete
 F	ImmAssociateContextEx	BOOL	stdcall	WINAPI	imm.h			HWND		HIMC		DWORD	
 F	ImmDisableIME	BOOL	stdcall	WINAPI	imm.h			DWORD	
 F	ImmEnumInputContext	BOOL	stdcall	WINAPI	imm.h			DWORD	idThread	IMCENUMPROC	lpfn	LPARAM	lParam
@@ -10332,8 +10332,8 @@ F	SaslInitializeSecurityContextA	SECURITY_STATUS	stdcall	WINAPI	sspi.h			PCredHa
 F	SaslAcceptSecurityContext	SECURITY_STATUS	stdcall	WINAPI	sspi.h			PCredHandle	phCredential	PCtxtHandle	phContext	PSecBufferDesc	pInput	unsigned long	fContextReq	unsigned long	TargetDataRep	PCtxtHandle	phNewContext	PSecBufferDesc	pOutput	unsigned long *	pfContextAttr	PTimeStamp	ptsExpiry
 F	SaslSetContextOption	SECURITY_STATUS	stdcall	WINAPI	sspi.h			PCtxtHandle	ContextHandle	ULONG	Option	PVOID	Value	ULONG	Size
 F	SaslGetContextOption	SECURITY_STATUS	stdcall	WINAPI	sspi.h			PCtxtHandle	ContextHandle	ULONG	Option	PVOID	Value	ULONG	Size	PULONG	Needed
-F	SspiPromptForCredentialsW	unsigned long	stdcall	WINAPI	sspi.h			PCWSTR	pszTargetName	PCREDUI_INFOW	pUiInfo	PVOID	pUiInfo	unsigned long	dwAuthError	PCWSTR	pszPackage	PSEC_WINNT_AUTH_IDENTITY_OPAQUE	pInputAuthIdentity	PSEC_WINNT_AUTH_IDENTITY_OPAQUE *	ppAuthIdentity	int *	pfSave	unsigned long	dwFlags
-F	SspiPromptForCredentialsA	unsigned long	stdcall	WINAPI	sspi.h			PCSTR	pszTargetName	PCREDUI_INFOA	pUiInfo	PVOID	pUiInfo	unsigned long	dwAuthError	PCSTR	pszPackage	PSEC_WINNT_AUTH_IDENTITY_OPAQUE	pInputAuthIdentity	PSEC_WINNT_AUTH_IDENTITY_OPAQUE *	ppAuthIdentity	int *	pfSave	unsigned long	dwFlags
+F	SspiPromptForCredentialsW	unsigned long	stdcall	WINAPI	sspi.h			PCWSTR	pszTargetName	PVOID	pUiInfo	unsigned long	dwAuthError	PCWSTR	pszPackage	PSEC_WINNT_AUTH_IDENTITY_OPAQUE	pInputAuthIdentity	PSEC_WINNT_AUTH_IDENTITY_OPAQUE *	ppAuthIdentity	int *	pfSave	unsigned long	dwFlags
+F	SspiPromptForCredentialsA	unsigned long	stdcall	WINAPI	sspi.h			PCSTR	pszTargetName	PVOID	pUiInfo	unsigned long	dwAuthError	PCSTR	pszPackage	PSEC_WINNT_AUTH_IDENTITY_OPAQUE	pInputAuthIdentity	PSEC_WINNT_AUTH_IDENTITY_OPAQUE *	ppAuthIdentity	int *	pfSave	unsigned long	dwFlags
 F	SspiGetCredUIContext	SECURITY_STATUS	stdcall	WINAPI	sspi.h			HANDLE	ContextHandle	GUID *	CredType	LUID *	LogonId	PSEC_WINNT_CREDUI_CONTEXT_VECTOR *	CredUIContexts	HANDLE *	TokenHandle
 F	SspiUpdateCredentials	SECURITY_STATUS	stdcall	WINAPI	sspi.h			HANDLE	ContextHandle	GUID *	CredType	ULONG	FlatCredUIContextLength	PUCHAR	FlatCredUIContext
 F	SspiUnmarshalCredUIContext	SECURITY_STATUS	stdcall	WINAPI	sspi.h			PUCHAR	MarshaledCredUIContext	ULONG	MarshaledCredUIContextLength	PSEC_WINNT_CREDUI_CONTEXT *	CredUIContext
@@ -10712,8 +10712,8 @@ F	CertIsStrongHashToSign	BOOL	stdcall	WINAPI	wincrypt.h			PCCERT_STRONG_SIGN_PAR
 F	CryptHashToBeSigned	BOOL	stdcall	WINAPI	wincrypt.h			HCRYPTPROV_LEGACY	hCryptProv	DWORD	dwCertEncodingType	const BYTE *	pbEncoded	DWORD	cbEncoded	BYTE *	pbComputedHash	DWORD *	pcbComputedHash
 F	CryptHashCertificate	BOOL	stdcall	WINAPI	wincrypt.h			HCRYPTPROV_LEGACY	hCryptProv	ALG_ID	Algid	DWORD	dwFlags	const BYTE *	pbEncoded	DWORD	cbEncoded	BYTE *	pbComputedHash	DWORD *	pcbComputedHash
 F	CryptHashCertificate2	BOOL	stdcall	WINAPI	wincrypt.h			LPCWSTR	pwszCNGHashAlgid	DWORD	dwFlags	void *	pvReserved	const BYTE *	pbEncoded	DWORD	cbEncoded	BYTE *	pbComputedHash	DWORD *	pcbComputedHash
-F	CryptSignCertificate	BOOL	stdcall	WINAPI	wincrypt.h			BCRYPT_KEY_HANDLE	hBCryptKey	HCRYPTPROV_OR_NCRYPT_KEY_HANDLE	hCryptProvOrNCryptKey	DWORD	dwKeySpec	DWORD	dwCertEncodingType	const BYTE *	pbEncodedToBeSigned	DWORD	cbEncodedToBeSigned	PCRYPT_ALGORITHM_IDENTIFIER	pSignatureAlgorithm	const void *	pvHashAuxInfo	BYTE *	pbSignature	DWORD *	pcbSignature
-F	CryptSignAndEncodeCertificate	BOOL	stdcall	WINAPI	wincrypt.h			BCRYPT_KEY_HANDLE	hBCryptKey	HCRYPTPROV_OR_NCRYPT_KEY_HANDLE	hCryptProvOrNCryptKey	DWORD	dwKeySpec	DWORD	dwCertEncodingType	LPCSTR	lpszStructType	const void *	pvStructInfo	PCRYPT_ALGORITHM_IDENTIFIER	pSignatureAlgorithm	const void *	pvHashAuxInfo	BYTE *	pbEncoded	DWORD *	pcbEncoded
+F	CryptSignCertificate	BOOL	stdcall	WINAPI	wincrypt.h			HCRYPTPROV_OR_NCRYPT_KEY_HANDLE	hCryptProvOrNCryptKey	DWORD	dwKeySpec	DWORD	dwCertEncodingType	const BYTE *	pbEncodedToBeSigned	DWORD	cbEncodedToBeSigned	PCRYPT_ALGORITHM_IDENTIFIER	pSignatureAlgorithm	const void *	pvHashAuxInfo	BYTE *	pbSignature	DWORD *	pcbSignature
+F	CryptSignAndEncodeCertificate	BOOL	stdcall	WINAPI	wincrypt.h			HCRYPTPROV_OR_NCRYPT_KEY_HANDLE	hCryptProvOrNCryptKey	DWORD	dwKeySpec	DWORD	dwCertEncodingType	LPCSTR	lpszStructType	const void *	pvStructInfo	PCRYPT_ALGORITHM_IDENTIFIER	pSignatureAlgorithm	const void *	pvHashAuxInfo	BYTE *	pbEncoded	DWORD *	pcbEncoded
 F	CertVerifyTimeValidity	LONG	stdcall	WINAPI	wincrypt.h			LPFILETIME	pTimeToVerify	PCERT_INFO	pCertInfo
 F	CertVerifyCRLTimeValidity	LONG	stdcall	WINAPI	wincrypt.h			LPFILETIME	pTimeToVerify	PCRL_INFO	pCrlInfo
 F	CertVerifyValidityNesting	BOOL	stdcall	WINAPI	wincrypt.h			PCERT_INFO	pSubjectInfo	PCERT_INFO	pIssuerInfo
@@ -79109,4 +79109,4 @@ C	REASON_SERVICEHANG	196613	winreg.h
 C	REASON_UNSTABLE	327686	winreg.h
 C	REASON_SWHWRECONF	196612	winreg.h
 C	REASON_OTHER	0	winreg.h
-end	79111	2b2822a178979c8901a7412718e308ca8cbe1bb4eddc176fa12987c99e945d9c
+end	79111	9afa22eb33e58e6d877b61b70ad81b181cec77fb17010544577746c7fcb54188

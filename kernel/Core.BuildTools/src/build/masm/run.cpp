@@ -33,6 +33,7 @@ constexpr std::pair<int, std::string_view> kTexts[] = {
     {2006, "undefined symbol : {}"},
     {2008, "syntax error : {}"},
     {2009, "syntax error in expression"},
+    {2012, "PROC, MACRO, or macro repeat directive must precede LOCAL"},
     {2013, "cannot override the segment this instruction needs"},
     {2015, "segment attribute cannot change : {}"},
     {2016, "PTR needs a type before it"},
@@ -210,7 +211,9 @@ Plan plan_of(std::vector<std::string> arguments) {
             else if (o.starts_with("d") && o.size() > 1) {
                 const std::size_t equals = o.find('=');
                 s.definitions.emplace_back(o.substr(1, equals - 1), equals == std::string_view::npos ? "" : o.substr(equals + 1));
-            } else if (o != "zq" && o != "q" && !o.starts_with("zcm") && !o.starts_with("w")) {
+            } else if (o == "cx") s.letters = Settings::Case::KeepOutside;       // (names are the same whatever their case, as for drivers' include files)
+            else if (o == "noscoped") s.is_scoped = false;
+            else if (o != "zq" && o != "q" && !o.starts_with("zcm") && !o.starts_with("w")) {
                 refuse(a);
             }
             continue;
@@ -227,9 +230,10 @@ Plan plan_of(std::vector<std::string> arguments) {
             const std::size_t equals = one.find('=');
             s.definitions.emplace_back(one.substr(0, equals), equals == std::string::npos ? "" : one.substr(equals + 1));
         } else if (o.starts_with("I")) s.include_folders.push_back(value(1));
-        else if (o == "Cu") s.letters = Settings::Case::Capitals;
-        else if (o == "Cx") s.letters = Settings::Case::KeepOutside;
-        else if (o == "Cp") s.letters = Settings::Case::Keep;
+        else if (o == "Cu" || o == "Cx" || o == "Cp") {
+            s.letters = o == "Cu" ? Settings::Case::Capitals : o == "Cx" ? Settings::Case::KeepOutside : Settings::Case::Keep;
+            s.are_letters_said = true;
+        }
         else if (o == "Gd") s.language = Convention::C;
         else if (o == "Gc") s.language = Convention::Pascal;
         else if (o == "Gz") s.language = Convention::StdCall;
@@ -264,6 +268,7 @@ Plan plan_of(std::vector<std::string> arguments) {
         } else if (o.starts_with("H")) continue;    // (how long outside names may be: ours have no limit)
         else refuse(a);
     }
+    if (s.is_510 && !s.are_letters_said) s.letters = Settings::Case::Capitals;
     if (s.listing.is_made && plan.lists_first_pass) refuse("/Sf");
     if (s.listing.is_made && plan.lists_times) refuse("/Sc");
     return plan;

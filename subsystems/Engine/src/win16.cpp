@@ -369,7 +369,7 @@ struct Win16::Impl : std::enable_shared_from_this<Win16::Impl> {
                 const std::filesystem::path d = w16_folder(ctx, self->config.builder, self->folder_mutex, w16_int(w16_member(src, "seg")), header);
                 const std::string hk = build::functions::FunctionBuilder::header_digest(header);
                 auto compile = [&](const std::string& source) {
-                    return self->config.builder.compile_kept(self->config.wcc, build::functions::adjust_flags(flags, source), d, stem, source, hk);
+                    return self->config.builder.compile_kept(self->config.compiler, build::functions::adjust_flags(flags, source), d, stem, source, hk);
                 };
                 Value::Map out{{"flags", w16_texts(flags)}, {"text", Value(text)}};
                 const build::functions::CompileOutcome made = compile(text);
@@ -398,7 +398,7 @@ struct Win16::Impl : std::enable_shared_from_this<Win16::Impl> {
                 std::string stem = "n" + ctx.key();   // (only its scratch file's name)
                 std::replace(stem.begin(), stem.end(), ':', '_');
                 const std::vector<std::string> names = self->config.builder.never_set_kept(
-                    self->config.wcc, self->flags, d, stem, text, build::functions::FunctionBuilder::header_digest(header));
+                    self->config.compiler, self->flags, d, stem, text, build::functions::FunctionBuilder::header_digest(header));
                 return w16_fact(Value(Value::Map{{"flags", w16_texts(self->flags)}, {"text", Value(text)}, {"names", w16_texts(names)}}));
             }, "The variables the function reads and never sets (the compiler's flow check), with the options and text it was asked of: {flags, text, names}.");
             s.stamp = [self] { return self->compiler_stamp() + "|" + self->flags_text(); };

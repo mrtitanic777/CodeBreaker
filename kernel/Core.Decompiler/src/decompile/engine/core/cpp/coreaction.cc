@@ -1437,6 +1437,16 @@ bool storesSegmentRegister(Funcdata &data,Varnode *vn,PcodeOp *op)
   return code[prefixed ? 1 : 0] == 0x8c;
 }
 
+/// CodeBreaker: the same through any number of copies: an exported function's DS comes `push ds / pop ax / mov ds, ax`, and OLECLI's window
+/// class had the name of its class without a segment. \b vn is what \b op stores.
+bool storesIncomingSegment(Funcdata &data,Varnode *vn,PcodeOp *op)
+
+{
+  while(vn->isWritten() && vn->getDef()->code() == CPUI_COPY)
+    vn = vn->getDef()->getIn(0);
+  return vn->isInput() && storesSegmentRegister(data,vn,op);
+}
+
 int4 ActionDirectWrite::apply(Funcdata &data)
 
 {
@@ -1477,7 +1487,7 @@ int4 ActionDirectWrite::apply(Funcdata &data)
 		invn = curop->getIn(0);
 	    }
 	    // CodeBreaker: or half of a far pointer (`mov [bp-62h], ds`): DS as it came in is no parameter, and the store was cut
-	    if ((invn->isWritten() && invn->getDef()->isMarker()) || (invn->isInput() && storesSegmentRegister(data,invn,op))) {	// if source is from an INDIRECT
+	    if ((invn->isWritten() && invn->getDef()->isMarker()) || storesIncomingSegment(data,invn,op)) {	// if source is from an INDIRECT
 	      vn->setDirectWrite();					// then treat this as a direct write
 	      worklist.push_back(vn);
 	    }
@@ -5281,6 +5291,32 @@ int4 ActionInputPrototype::apply(Funcdata &data)
   return 0;
 }
 
+// CodeBreaker: a float in EAX is its bits there: 32-bit x86 returns one in ST0. Declared as a float it was taken from ST0 by whoever calls it, and given
+// there by a C compiler (OPENGL32's shininess: the address of a table, read as a float on its way).
+static void floatInEaxIsBits(Funcdata &data)
+
+{
+  ProtoParameter *outparam = data.getFuncProto().getOutput();
+  Datatype *ct = outparam->getType();
+  const bool sized = outparam->isSizeTypeLocked();	// (its size is known, its type is not)
+  if ((outparam->isTypeLocked() && !sized) || ct == (Datatype *)0 || ct->getMetatype() != TYPE_FLOAT || ct->getSize() != 4) return;
+  Architecture *glb = data.getArch();
+  if (glb->archid.compare(0,10,"x86:LE:32:") != 0) return;
+  // (the value may be named where it came from -- an argument's place, a load -- and no longer EAX; one left in ST0 is ten bytes there)
+  const VarnodeData &st0( glb->translate->getRegister("ST0") );
+  Address addr = outparam->getAddress();
+  if (addr.getSpace() == st0.space && addr.getOffset() == st0.offset) return;
+  if (sized) {
+    outparam->overrideSizeLockType(glb->types->getBase(4,TYPE_UINT));
+    return;
+  }
+  ParameterPieces pieces;
+  pieces.addr = addr;
+  pieces.type = glb->types->getBase(4,TYPE_UINT);
+  pieces.flags = 0;
+  data.getFuncProto().setOutput(pieces);
+}
+
 int4 ActionOutputPrototype::apply(Funcdata &data)
 
 {
@@ -5292,8 +5328,10 @@ int4 ActionOutputPrototype::apply(Funcdata &data)
       for(int4 i=1;i<op->numInput();++i)
 	vnlist.push_back(op->getIn(i));
     }
-    if (data.isHighOn())
+    if (data.isHighOn()) {
       data.getFuncProto().updateOutputTypes(vnlist);
+      floatInEaxIsBits(data);
+    }
     else
       data.getFuncProto().updateOutputNoTypes(vnlist,data.getArch()->types);
   }

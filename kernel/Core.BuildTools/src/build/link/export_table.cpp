@@ -30,7 +30,7 @@ std::vector<ExportEntry> exports_of(const Program& program) {
         entry.is_private = e.is_private;
         if (e.passed_on.empty()) {
             const Symbol* const s = program.symbol(e.internal);
-            if (s == nullptr || !s->place) throw Fault(fault::kNoExport, std::format("exported symbol {} not found", e.internal));
+            if (s == nullptr || !s->place) throw Fault(fault::kNoExport, std::format("the export {} is nowhere", e.internal));
             const auto at = program.location(*s);
             entry.address = at ? program.loaded()[at->loaded].address + at->offset : s->place->offset;
         }

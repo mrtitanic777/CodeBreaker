@@ -14,6 +14,7 @@
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/sys.hpp"
 #include "core/parallel.hpp"
 #include "core/text.hpp"
@@ -135,8 +136,7 @@ std::optional<std::filesystem::path> kernel_for(const std::filesystem::path& pro
     if (!description.starts_with("arch\tx86:") && description.find("\narch\tx86:") == std::string_view::npos) return std::nullopt;
     constexpr std::string_view kName = sys::kWindows ? "Core.dll" : "Core.so";
     const std::filesystem::path core = program.parent_path() / std::string(kName);
-    std::error_code ec;
-    return std::filesystem::is_regular_file(core, ec) ? std::optional(core) : std::nullopt;
+    return parts::is_there(core) ? std::optional(core) : std::nullopt;
 }
 
 std::optional<std::string> decompile(const std::filesystem::path& core, const std::filesystem::path& languages, const Request& request,

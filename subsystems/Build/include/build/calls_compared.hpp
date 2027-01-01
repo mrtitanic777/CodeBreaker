@@ -48,7 +48,7 @@ Compared compare(const formats::ne::Module& original, const formats::ne::Module&
 // "sub_25_0838: never calls KERNEL.88"
 std::string text_of(const Finding& finding);
 
-// Where a linker's map (WLINK's) has each symbol of the image.
+// Where our linker's map has each symbol of the image.
 std::map<std::string, core16::SegOff> places_in_map(std::string_view map_text);
 
 // What a build's report says of it; nothing when nothing was found.

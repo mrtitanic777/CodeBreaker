@@ -543,8 +543,15 @@ std::set<std::pair<std::uint16_t, std::uint16_t>> near_pointer_targets(ByteView 
 }
 
 // Every function start that can be established.
+std::vector<Segment> segments_read(const formats::ne::Module& m) {
+    std::vector<Segment> out = m.segments();
+    for (Segment& s : out)
+        if (!s.is_data() && s.file_offset != 0 && of_texts(stored_bytes(m, s))) s.flags |= formats::ne::kSegmentData;
+    return out;
+}
+
 std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
-    const std::vector<Segment> seglist = m.segments();
+    const std::vector<Segment> seglist = segments_read(m);
     std::map<std::uint16_t, Segment> segs;
     for (const Segment& s : seglist) segs[s.index] = s;
     auto is_code = [&](std::uint32_t idx) {
@@ -600,18 +607,12 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
     // a word to the stack on every call: ten in a loop, then a `retf` into nothing, Illegal Instruction)
     for (const Segment& s : seglist) {
         if (!s.is_data() && s.length != 0 && !used.count(s.index) && !out.contains(SegOff{s.index, 0})) {
-            const Code16 code(s.file_offset != 0 ? Bytes(stored_bytes(m, s).begin(), stored_bytes(m, s).end()) : Bytes{});
-            // (a segment of texts is far: its selector is taken as this one's -- NETDI's C passed 11A8h, the number the description gives segment 54,
-            // with each of its strings)
-            out[SegOff{s.index, 0}] = of_texts(code.bytes()) ? Distance::Far : returns(Code16(loaded_bytes(m, s)), 0, 600).kind.value_or(Distance::Far);
+            out[SegOff{s.index, 0}] = returns(Code16(loaded_bytes(m, s)), 0, 600).kind.value_or(Distance::Far);
         }
     }
     // what the code calls, followed from every start known -- one call is enough when it is in code that is followed (a
     // stray E8 in data is not)
     std::set<SegOff> done;
-    for (const auto& [place, how] : out)   // (a segment of texts, kept as what starts at 0: nothing in it is a call)
-        if (const auto s = segs.find(static_cast<std::uint16_t>(place.seg)); place.off == 0 && s != segs.end() && s->second.file_offset != 0 && of_texts(stored_bytes(m, s->second)))
-            done.insert(place);
     for (;;) {
         std::vector<SegOff> fresh;
         for (const auto& [place, how] : out)
@@ -630,7 +631,7 @@ std::map<SegOff, Distance> find_functions(const formats::ne::Module& m) {
 // that the build would take them for the tail of the function before.
 std::vector<SegOff> hidden_functions(const formats::ne::Module& m, const std::set<SegOff>& known) {
     std::vector<SegOff> out;
-    for (const Segment& s : m.segments()) {
+    for (const Segment& s : segments_read(m)) {
         if (s.is_data() || s.file_offset == 0) continue;
         const ByteView stored = stored_bytes(m, s);
         const Code16 code{Bytes(stored.begin(), stored.end())};

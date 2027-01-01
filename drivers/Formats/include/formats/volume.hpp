@@ -42,8 +42,9 @@ enum class VolumeKind {
     Fat12, Fat16, Fat32, Iso9660, Bundle,
     // the Xbox containers (formats/xbox/volumes.hpp)
     Stfs, Xdvdfs, God, Fatx, Nand, HeavyIron, Zar, Xzp, Pck, Parts,
+    DellBios,   // (formats/dell_bios.hpp)
 };
-// "fat12" | "fat16" | "fat32" | "iso9660" | "bundle" | "stfs" | "xdvdfs" | "god" | "fatx" | "nand" | "heavyiron" | "zar" | "xzp" | "pck" | "parts"
+// "fat12" | "fat16" | "fat32" | "iso9660" | "bundle" | "stfs" | "xdvdfs" | "god" | "fatx" | "nand" | "heavyiron" | "zar" | "xzp" | "pck" | "parts" | "dell-bios"
 std::string_view kind_name(VolumeKind kind);
 
 // One extent of a file on an ISO 9660 disc: where it starts (a block) and how long it is.

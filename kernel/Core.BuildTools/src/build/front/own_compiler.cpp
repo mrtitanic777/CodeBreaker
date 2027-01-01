@@ -107,7 +107,9 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
         const Run linked = link({"@" + std::string(kDirectives)}, folder, {});
         return std::pair(linked.exit_code, linked.out + linked.err);
     };
-    host.generators_16.optimizing = [](codegen16::Function& f) {
+    // (CB_OWN_CODE_SMALL_STEPS=1: every 16-bit function in small steps, to test what takes over when nothing better does)
+    host.generators_16.optimizing = [in_small_steps = value_of(variables, "CB_OWN_CODE_SMALL_STEPS") == "1"](codegen16::Function& f) {
+        f.in_small_steps = f.in_small_steps || in_small_steps;
         codegen16::Result made = codegen16::generate(f);
         if (!made.fault.empty() && env::flag("CB_OWN_CODE_WHY")) std::fprintf(stderr, "the function of line %d: %s\n", f.line, made.fault.c_str());
         return made;

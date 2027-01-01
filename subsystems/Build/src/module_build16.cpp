@@ -11,18 +11,17 @@
 #include <set>
 
 #include "base/cache.hpp"
-#include "build/l2cc/measure.hpp"
 #include "build/long_routines16.hpp"
 #include "build/lost_segment.hpp"
 #include "build/own_front.hpp"
 #include "build/module_internal.hpp"
 #include "build/source_form.hpp"
-#include "build/period_link.hpp"
 #include "decompile/calls16.hpp"
 #include "decompile/period16.hpp"
 #include "base/config.hpp"
 #include "core/crypto.hpp"
 #include "toolchain/msc6.hpp"
+#include "toolchain/wincompiler.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
@@ -37,7 +36,6 @@
 #include "symbols/prototypes.hpp"
 #include "symbols/windows_declarations.hpp"
 #include "l2/l2.hpp"
-#include "l2/native_l2.hpp"
 
 namespace cb::build::module {
 
@@ -133,7 +131,7 @@ struct Ctx16 {
     const stdfs::path& folder;
     formats::ne::Module ne;
     functions::Compiler cc;
-    stdfs::path wlink, wasm;
+    stdfs::path linker;
     Env env;
     Segments segs;
     OrderedMap<std::uint64_t, std::string> by_va;
@@ -146,9 +144,6 @@ struct Ctx16 {
     std::map<std::uint32_t, std::vector<std::string>> by_segment;
     std::map<std::string, std::uint32_t> segment_of;
     std::map<std::string, std::string> texts;      // each function's text, its calls by address named
-    // what the build's text passes wrote in place of a word of each function's text (`func_0x00011234` named, `in_AX` as 0), for
-    // compiling the function's tree as the build compiled its text (CB_L2CC_MEASURE=1: l2cc::BuiltFunction::words)
-    std::map<std::string, std::map<std::string, std::string, std::less<>>> words;
     std::map<std::int64_t, Bytes> carried;         // every data segment of the module the build carries
     std::uint32_t autodata = 0;
     std::set<std::string> forced;                  // functions rebuilt from their instructions
@@ -191,10 +186,9 @@ struct Ctx16 {
         }
         return out;
     }
-    // The switches of single functions. Today's compiler gives every far function the entry for Windows; WinCompiler those whose original has it.
+    // The switches of single functions. The compiler gives those the entry for Windows whose original has it.
     functions::ExtraFlags of_functions() const {
         functions::ExtraFlags out = helper_framed();
-        if (!functions::with_wincompiler()) return out;
         for (const auto& [place, name] : at) {
             const auto sg = segs.find(place.seg);
             if (sg == segs.end() || sg->second.is_data()) continue;
@@ -214,7 +208,6 @@ struct Ctx16 {
     // function that calls one has in memory: they hold when it comes back a second time.)
     std::string returning_twice() const {
         std::string out;
-        if (!own_front::wanted()) return out;
         for (const auto& [place, name] : at) {
             const auto sg = segs.find(place.seg);
             if (sg == segs.end() || sg->second.is_data()) continue;
@@ -266,48 +259,6 @@ std::string unspecified_entry_result(std::string text) {
     return text;
 }
 
-// CB_L2CC_MEASURE=1: each function compiled again through L2 (build/l2cc/measure.hpp) beside what the build compiled -- its tree
-// against the build's final text, with the build's header and options; the counts in <folder>/l2cc.txt. Nothing the build makes changes.
-void measure_through_l2(const Ctx16& c) {
-    const translate::native_l2::Library lib = translate::native_l2::Library::builtin();
-    std::vector<l2cc::BuiltFunction> functions;
-    for (const auto& [name, stem] : c.stems) {
-        const std::optional<functions::MadeObject> made = c.builder().made(c.folder / (stem + ".obj"));
-        l2cc::BuiltFunction f;
-        f.name = name;
-        if (const auto it = c.m.description->notes.find(name); it != c.m.description->notes.end()) {
-            f.tree = it->second.l2;
-            if (const auto& w = it->second.written; w != nullptr && w->tree != nullptr) {   // (the tree as written from, and its marks)
-                f.tree = w->tree;
-                f.handed = &w->handed;
-            }
-        }
-        if (!made || !made->text.starts_with("#include \"m.h\"\n\n")) continue;   // (not a function's own compile)
-        f.text = made->text.substr(std::string_view("#include \"m.h\"\n\n").size());
-        f.flags = made->flags;
-        f.stand_in = c.b.rejected.contains(name);   // (its text did not compile: the build compiled a stand-in in its place)
-        if (const auto w = c.words.find(name); w != c.words.end()) f.words = w->second;
-        if (const std::string* t = c.mtexts.find(name)) f.passed_text = decompile::period16::text(*t);
-        if (f.tree != nullptr) {
-            try {
-                f.tree_text = decompile::period16::text(lib.function(translate::l2::to_json(*f.tree)));
-            } catch (const std::exception&) {
-                f.tree = nullptr;   // (the back end does not write the tree alone)
-            }
-        }
-        functions.push_back(std::move(f));
-    }
-    const stdfs::path scratch = c.folder / "l2cc";
-    const l2cc::Measured m = l2cc::measure(x86cc::Target::i86, c.mheader, functions, scratch, c.cc.env, {.period16 = true});
-    const std::string text = l2cc::report(c.b.name, m);
-    fs::write_text(c.folder / "l2cc.txt", text);
-    std::fputs(text.c_str(), stderr);
-    if (m.differing.empty() && !env::flag("CB_L2CC_KEEP")) {
-        std::error_code ec;
-        stdfs::remove_all(scratch, ec);
-    }
-}
-
 // Compile each function into the code segment it came from.
 void compile_functions(Ctx16& c) {
     Built& b = c.b;
@@ -328,11 +279,7 @@ void compile_functions(Ctx16& c) {
             const std::string* target = c.by_va.find(va);
             if (target == nullptr) return std::nullopt;
             const auto where = c.segment_of.find(*target);
-            if (!c.m.near.contains(*target) || (where != c.segment_of.end() && where->second == seg)) {
-                c.words[name][std::format("func_0x{:08x}", va)] = *target;
-                return *target;
-            }
-            return std::nullopt;
+            return !c.m.near.contains(*target) || (where != c.segment_of.end() && where->second == seg) ? std::optional(*target) : std::nullopt;
         });
         // (in protected mode too: a copy in the frame is lost with what is written past a small buffer beside it, where the original pushed the register -- SYSDETMG's
         // 3:75F2, SUWIN's 3:082E)
@@ -385,11 +332,7 @@ void compile_functions(Ctx16& c) {
                     });
             }
         }
-        {
-            const std::size_t before = c.texts[name].size();
-            c.texts[name] = unspecified_entry_result(std::move(c.texts[name]));
-            if (c.texts[name].size() != before) c.words[name]["in_AX"] = "0";   // (its returns: the declaration goes with the head's text)
-        }
+        c.texts[name] = unspecified_entry_result(std::move(c.texts[name]));
         // (CB_BISECT=<name>:<hex>,<hex>[:<default>]: a window procedure of five words answers only those messages (its fourth word) with its own C; every other
         // goes to `<default>` (sub_1_5D4F, the DefWindowProc-like call of USER's wndprocs) with the same arguments. For finding which message's C breaks a
         // boot: run with a set, and halve it. The function is not run beside the original by the gate (module_build.cpp), whose answer it would differ from.)
@@ -435,7 +378,6 @@ void compile_functions(Ctx16& c) {
         }
     }
     fs::write_text(c.folder / "m.h", c.mheader);   // for what is compiled beside the functions
-    if (env::flag("CB_L2CC_MEASURE")) measure_through_l2(c);
 }
 
 // The tables of near code pointers in the module's data.
@@ -951,38 +893,6 @@ bool loads_itself(ByteView head) {
     return pages * 512 >= static_cast<std::int64_t>(head.size()) - 511;
 }
 
-// Compile the function again without the Windows prologue when the original's has none, and keep that object if it is smaller. True: it is.
-bool refit_without_prologue(Ctx16& c, std::int64_t seg, std::uint32_t at, const std::string& name, OrderedMap<std::string, std::uint32_t>& size) {
-    const std::uint32_t sg = static_cast<std::uint32_t>(seg);
-    if (functions::with_wincompiler() || decompile::describe::windows_far_prologue(c.segment_bytes(c.segs.at(sg)), at)) return false;
-    const std::string& stem = c.stems.at(name);
-    const std::size_t slash = stem.find('/');
-    if (slash == std::string::npos) return false;
-    const stdfs::path dir = c.folder / stem.substr(0, slash);
-    const std::string leaf = stem.substr(slash + 1);
-    const auto code_size = [&]() -> std::optional<std::uint32_t> {
-        try {
-            return static_cast<std::uint32_t>(toolchain::msc6::object_code(fs::read_file(c.folder / (stem + ".obj"))).code.size());
-        } catch (const IoError&) {
-            return std::nullopt;
-        }
-    };
-    std::vector<std::string> flags = c.flags_for(sg);
-    flags.push_back("-zW");
-    const std::optional<std::uint32_t> was = code_size();
-    if (!c.builder().compile(c.cc, flags, dir, leaf, c.texts.at(name)).empty()) {
-        c.builder().compile(c.cc, c.flags_for(sg), dir, leaf, c.texts.at(name));   // (the object as it was)
-        return false;
-    }
-    const std::optional<std::uint32_t> now = code_size();
-    if (!now || (was && *now >= *was)) {
-        c.builder().compile(c.cc, c.flags_for(sg), dir, leaf, c.texts.at(name));
-        return false;
-    }
-    size.insert_or_assign(name, *now);
-    return true;
-}
-
 void decide_resident(Ctx16& c, bool self_loading) {
     Built& b = c.b;
     b.resident_limit.clear();
@@ -1057,7 +967,6 @@ void decide_resident(Ctx16& c, bool self_loading) {
                 // (no object for it: it has no size, and takes no part in the packing)
             }
         }
-        std::set<std::string> refitted;
         while (true) {
             std::vector<HoleSpec> holes;
             std::map<std::string, std::uint32_t> own;
@@ -1074,14 +983,7 @@ void decide_resident(Ctx16& c, bool self_loading) {
                 }
             }
             if (stuck.empty()) break;
-            // A function whose original has no Windows prologue (a driver's stub: `xor ax, ax / retf`) is compiled without the one the compiler
-            // writes for a far function (-zW), once, before it is given up: the prologue is what made it too big for its place.
-            std::vector<std::string> give_up;
             for (const std::string& nm : stuck) {
-                if (!refitted.insert(nm).second || !refit_without_prologue(c, sg, own.at(nm), nm, size)) give_up.push_back(nm);
-            }
-            if (give_up.empty()) continue;
-            for (const std::string& nm : give_up) {
                 c.forced.insert(nm);
                 size.erase(nm);
                 c.evidence(nm, limit < c.segs.at(static_cast<std::uint32_t>(sg)).length
@@ -1177,8 +1079,6 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     source_form::Input in;
     in.build_folder = c.folder;
     in.module = b.name;
-    in.own_front = own_front::wanted();
-    in.own_resources = in.own_front || !period_link::is_chosen();
     const std::string linked = fs::read_text(c.folder / "m.lnk");
     for (std::string_view line : text::lines(linked)) in.link_lines.emplace_back(line);
     in.made = [&c](const stdfs::path& object) { return c.builder().made(object); };
@@ -1232,8 +1132,6 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)
     {
         source_form::RecoveryInput r;
-        r.own_front = in.own_front;
-        r.own_resources = in.own_resources;
         r.module = b.name;
         const Bytes original = fs::read_file(c.path);
         r.size = original.size();
@@ -1282,15 +1180,12 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
 
 std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& original, const ct::Module16& m, const stdfs::path& folder) const {
     const Services& s = services_;
-    const toolchain::watcom::OpenWatcom& ow = s.open_watcom;
-    const stdfs::path wcc = ow.tool("wcc"), wlink = ow.tool("wlink");   // (16-bit Windows: its compiler and packager)
-    if (wcc.empty() || wlink.empty()) throw UsageError("OpenWatcom's 16-bit compiler is not set up (settings.json: openwatcom)");
+    const stdfs::path compiler = toolchain::wincompiler::compiler(toolchain::wincompiler::Target::Win16), linker = toolchain::wincompiler::linker();
     if (!m.description) throw UsageError("a 16-bit module is built with its description");
-    const Env env = ow.environment(toolchain::watcom::Target::Win16);
-    Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {wcc, env, true}, .wlink = wlink,
-            .wasm = ow.tool("wasm"), .env = env};
+    const Env env{};   // (these tools need nothing said)
+    Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {compiler, env, true}, .linker = linker, .env = env};
     c.iface = s.interface_of(original);
-    for (const formats::ne::Segment& sg : c.ne.segments()) c.segs[sg.index] = sg;
+    for (const formats::ne::Segment& sg : decompile::describe::segments_read(c.ne)) c.segs[sg.index] = sg;
     c.by_va = m.made.by_va();
     c.mtexts = m.made.texts();
     c.mheader = decompile::period16::header(m.made.header());   // (what the functions compile against, in the period's spelling)
@@ -1380,17 +1275,11 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
                     if (const auto text = c.texts.find(name); text != c.texts.end() && reads_code_data(text->second, seg)) b.code_data_readers[n].insert(name);
         }
     }
-    const Assembler assembler(s, c.wasm, env, folder, own_front::wanted());   // (with our own front end, our own assembler)
+    const Assembler assembler(s, folder);
     // What the build writes in assembly itself.
     const auto assemble_part = [&](const std::string& stem, const std::string& text) -> ToolRun {
-        if (assembler.own()) {
-            const Assembler::Result r = assembler.assemble(stem, text);
-            return {r.code, r.message, {}};
-        }
-        fs::write_text(folder / (stem + ".asm"), text);
-        ToolRun r = run_tool(c.wasm, {"-q", "-fo=" + stem + ".obj", stem + ".asm"}, folder, env, std::chrono::minutes(10));
-        if (r.code == 0) c.builder().note_made(folder / (stem + ".obj"), {fs::to_text(c.wasm.stem()), {"-q"}, stem + ".asm", text, folder});
-        return r;
+        const Assembler::Result r = assembler.assemble(stem, text);
+        return {r.code, r.message, {}};
     };
     const ReadInPlaceFn read_in_place = [&](std::uint32_t seg, const CodeDataInPlace& layout) -> std::optional<std::map<std::string, std::string>> {
         for (const auto& [name, text] : c.texts) {   // (C of another segment has the other layout)
@@ -1461,7 +1350,6 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         if (header.flags & 0x0008) lines.push_back("option protmode");
         if (!(header.flags & 0x0300)) lines.push_back("option noapptype");
     }
-    if (!own_front::wanted()) lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win16)));   // lib286/win: the real library, not the stub above it
     const std::uint32_t cs = header.cs_ip >> 16, ip = header.cs_ip & 0xFFFF;
     const auto entry = cs != 0 ? c.at.find(Place{cs, ip}) : c.at.end();
     const bool entry_rebuilt = entry != c.at.end() && c.publics.contains(entry->second);
@@ -1593,11 +1481,16 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     // ... and where the original's was: its code segments first, by their numbers (segment n is the original's segment n -- what reaches one by its
     // number finds it), what the build adds (CODE<n>X, the runtime's _TEXT) after them
     std::vector<std::uint32_t> code_numbers, data_numbers;   // (data_numbers: the ones that are not code)
-    for (const auto& [n, sg] : c.segs) (sg.is_data() ? data_numbers : code_numbers).push_back(n);
-    const bool all_rebuilt = !code_numbers.empty() && std::all_of(code_numbers.begin(), code_numbers.end(), [&](std::uint32_t n) { return c.by_segment.contains(n); });
+    std::set<std::uint32_t> text_numbers;                    // (the code segments that hold only texts: data to the C, code to the loader)
+    for (const auto& [n, sg] : c.segs) {
+        const bool data = c.ne.segments().at(n - 1).is_data();
+        (data ? data_numbers : code_numbers).push_back(n);
+        if (!data && sg.is_data()) text_numbers.insert(n);
+    }
+    const bool all_rebuilt = !code_numbers.empty() && std::all_of(code_numbers.begin(), code_numbers.end(), [&](std::uint32_t n) { return c.by_segment.contains(n) || text_numbers.contains(n); });
     if (all_rebuilt) {
         std::vector<std::string> segment_names;
-        for (std::uint32_t n : code_numbers) segment_names.push_back(std::format("segment CODE{}", n));
+        for (std::uint32_t n : code_numbers) segment_names.push_back(std::format("segment {}{}", text_numbers.contains(n) ? "CODEBREAKER_SEGMENT_" : "CODE", n));
         std::string order_line = "order clname MCODE " + text::join(segment_names, " ");
         // the data segments after them, each at its number as there: the automatic one (its classes) and those carried as they were
         // (CODEBREAKER_SEGMENT_<n>, class FAR_DATA). Anything the build adds goes after all of the original's -- a runtime helper's code put before a
@@ -1628,12 +1521,12 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     } else {
         std::vector<std::string> missing;
         for (std::uint32_t n : code_numbers)
-            if (!c.by_segment.contains(n)) missing.push_back(std::to_string(n));
+            if (!c.by_segment.contains(n) && !text_numbers.contains(n)) missing.push_back(std::to_string(n));
         b.layout = "segments renumbered: the original's code segments [" + text::join(missing, ", ") + "] are not all rebuilt";
     }
     // the module's resources
     if (!resources::read_module(original).resources.empty()) {
-        b.resources = resources::rebuild(ow, original, folder);
+        b.resources = resources::rebuild(original, folder);
         if (b.resources->link_res) lines.push_back("option resource=" + b.resources->link_res->filename().string());
     }
     std::map<std::string, asm16::Import> imports;
@@ -1736,35 +1629,26 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             lines.push_back(std::format("export codebreaker_entry_{0}.{0}='{1}' internal", e.ordinal, symbol));
         }
     }
-    if (functions::with_wincompiler()) {
-        std::vector<Bytes> objects;
-        for (const std::string& line : lines)
-            if (line.starts_with("file ") && line.ends_with(".obj")) objects.push_back(c.builder().object(folder / line.substr(5)));
-        if (const auto wanted = long_routines_missing(objects); !wanted.empty()) {
-            // (by our assembler with our own front end: Microsoft's 16-bit C has no word for a function without an entry)
-            std::string why;
-            if (own_front::wanted()) {
-                const std::string source = long_routines_assembly(wanted, true, "longs_TEXT", "XCODE");
-                fs::write_text(folder / "longs.asm", source);
-                fs::write_file(folder / "longs.obj", long_routines_object(wanted, true, "longs_TEXT", "XCODE"));
-                c.builder().note_made(folder / "longs.obj", {"x86asm", {}, "longs.asm", source, folder});
-            } else why = c.extra("longs", long_routines_source(wanted, true));
-            if (why.empty()) lines.push_back("file longs.obj");
-            else {
-                b.left_out.push_back("the routines for integers of 4 bytes: " + why);
-                if (b.error.empty()) b.error = b.left_out.back();
-            }
-        }
+    // The compiler's routines for integers of 4 bytes that the code calls: every routine it calls is among ours.
+    std::vector<Bytes> objects;
+    for (const std::string& line : lines)
+        if (line.starts_with("file ") && line.ends_with(".obj")) objects.push_back(fs::read_file(folder / line.substr(5)));
+    if (const auto wanted = long_routines_missing(objects); !wanted.empty()) {
+        // (by our assembler: Microsoft's 16-bit C has no word for a function without an entry)
+        const std::string source = long_routines_assembly(wanted, "longs_TEXT", "XCODE");
+        fs::write_text(folder / "longs.asm", source);
+        fs::write_file(folder / "longs.obj", long_routines_object(wanted, "longs_TEXT", "XCODE"));
+        c.builder().note_made(folder / "longs.obj", {"x86asm", {}, "longs.asm", source, folder});
+        lines.push_back("file longs.obj");
     }
-    if (!own_front::wanted()) lines.push_back("library clibm.lib");   // (else every routine our code calls is among ours)
     const auto stand_in = [&](const std::string& symbol) { return stand_in_from_header(c.mheader, symbol); };
     const auto compile_extra = [&](const std::string& stem, const std::string& text) { return c.extra(stem, text); };
-    std::optional<stdfs::path> image = link_resolving(b, *services_.builder, wlink, env, folder, lines, stand_in, compile_extra);
+    std::optional<stdfs::path> image = link_resolving(b, linker, env, folder, lines, stand_in, compile_extra);
     // As the function-by-function build does (build/functions): a function that reaches near for something in another segment (the original called it
     // far; the text has lost that) cannot be linked, and a segment whose rebuilt functions come to more than 64K cannot be either. Those functions become
     // stand-ins -- the largest first, for a segment too big -- and the module is linked again.
-    static const Regex file_apart(R"(file (s\d+/f\d+)\.obj.*?not in the same segment)");
-    static const Regex size_over(R"(size of segment CODE(\d+) exceeds 64k by (\d+) bytes)");
+    static const Regex file_apart(R"(module (s\d+/f\d+)\.obj.*?reaches near into another segment)");
+    static const Regex size_over(R"(the segment CODE(\d+) is (\d+) bytes larger than 64 KB)");
     std::map<std::string, std::string> by_stem;
     for (const auto& [name, stem] : c.stems) by_stem[stem] = name;
     const auto object_size = [&](const std::string& n) { return fs::file_size(folder / (c.stems.at(n) + ".obj")); };
@@ -1816,7 +1700,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
             if (moved_now) {
                 b.error.clear();
                 b.absent.clear();
-                image = link_resolving(b, *services_.builder, wlink, env, folder, lines, stand_in, compile_extra);
+                image = link_resolving(b, linker, env, folder, lines, stand_in, compile_extra);
                 continue;
             }
             // Then the largest that stand after the segment's frame as C go back to their instructions, which fill the places left for them: the module is
@@ -1855,7 +1739,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         }
         b.error.clear();
         b.absent.clear();
-        image = link_resolving(b, *services_.builder, wlink, env, folder, lines, stand_in, compile_extra);
+        image = link_resolving(b, linker, env, folder, lines, stand_in, compile_extra);
     }
     // (what reaches near across the end of its segment is told, or on request goes back to its instructions, and the module is built again)
     if (std::error_code ec; image && !b.only_c && stdfs::is_regular_file(folder / "m.map", ec)) {

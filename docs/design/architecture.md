@@ -292,9 +292,9 @@ corpus.
 | Emulate | The p-code emulator: `engine/pcode_emulator.cc`, `subsystems/Emulator/src/cpu` | x86 judging uses Unicorn |
 | Assemble | SLEIGH's assembler (`sleigh_assembler.cc`) plus a dialect layer (`config/dialects`) | x86 is x86asm |
 | Write console source | `Source/src/console_writer.cpp` and `config/platforms/<name>.json` (46) | WonderSwan, PS4, PS5, Xbox One also need a `Formats.Platforms` descriptor |
-| Compile C for x86 | WinCompiler; with `CB_OWN_FRONT=0`, and for compiling from L2, x86cc: OpenWatcom's `wcc`/`wcc386` in the program | x64 uses MSVC |
-| Link x86 | CodeBreaker's linker; x86link, OpenWatcom's `wlink` in the program, with `CB_WLINK=x86link` | |
-| Assemble files in MASM's language | masm: WinCompiler's own assembler (`codebreaker ml`); module builds use it unless `CB_OWN_FRONT=0` is set | Its instructions' bytes are x86asm's |
+| Compile C for x86 | WinCompiler | x64 uses MSVC |
+| Link x86 | CodeBreaker's linker | |
+| Assemble files in MASM's language | masm: WinCompiler's own assembler (`codebreaker ml`); module builds use it | Its instructions' bytes are x86asm's |
 | Make a project from its makefile | nmake (`codebreaker nmake`), called as Microsoft's NMAKE is | Runs our own compiler, assembler, linker and resource compiler without starting a program; everything else through the shell |
 | Run DOS tools and programs | The DOS executive, `subsystems/Verify.Exact` | |
 | Recompile Xbox 360 | The p-code translator, `subsystems/Recompile` ([recompiler](../xbox360/recompiler.md)) | |
@@ -306,7 +306,7 @@ The commands `disassemble`, `assemble`, `compile`, `link` and `decompile` pick t
 An engine is built in when it runs inside `codebreaker.exe`, with no process of its own.
 
 - **x86asm** (NASM 3.02 with a MASM mode) replaced the NASM child process ([compiler tools](compiler-tools.md)).
-- **x86cc and x86link** replaced OpenWatcom's programs; `CB_WCC=exe` and `CB_WLINK=exe` start the real ones again. CodeBreaker's own linker has since taken x86link's place; `CB_WLINK=x86link` goes back to it.
+- **WinCompiler** compiles C and C++, in place of OpenWatcom's compilers. **CodeBreaker's linker** links, in place of its `wlink`.
 - **The DOS executive** runs Microsoft C 6.0a, MASM, ML, Visual C++ 1.52 and DOS programs. A run it cannot finish fails with its
   reason.
 - **The disassembler** replaced `capstone.dll` ([the disassembler](disassembler.md)).
@@ -321,8 +321,6 @@ Still started as programs:
 | Program | Use | Plan |
 |---|---|---|
 | `decompiler.exe`, `pcodecheck.exe` | Native decompiles; the p-code check | Link the core in. It needs: a crashing function must not kill CodeBreaker (guarded worker threads), parallel decompiles must keep working, and the fork keeps its licence |
-| OpenWatcom `wasm` | MASM-style assembly (DOS programs, VxDs, Win16 modules) | CodeBreaker's own (masm), unless `CB_OWN_FRONT=0` is set |
-| OpenWatcom `wrc`, `wmake` | Resources; the source-form check | None |
 | `javac` | The Java translator's front end | None: porting it is about 120,000 lines |
 | `de4dot` | Removes a .NET obfuscator before decompiling | None |
 

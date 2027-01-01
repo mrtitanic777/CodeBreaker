@@ -419,7 +419,8 @@ std::optional<std::pair<std::string, std::string>> parse_ram_name(std::string_vi
     std::size_t letters = 0;
     while (letters < name.size() && name[letters] >= 'a' && name[letters] <= 'z') ++letters;
     const std::string_view rest = name.substr(letters);
-    if (letters == 0 || rest.size() != 11 || rest.substr(0, 3) != "Ram") return std::nullopt;
+    if (rest.size() != 11 ||   // (no letter before it: bytes of no known type, `&Ram01d37c00`. OS2)
+        rest.substr(0, 3) != "Ram") return std::nullopt;
     for (const char c : rest.substr(3))
         if (!ct_is_hex_digit(c)) return std::nullopt;
     return std::make_pair(std::string(name.substr(0, letters)), std::string(rest.substr(3)));
@@ -517,7 +518,13 @@ ImportedVariables imported_variables(std::span<const std::string> places, const 
             const auto i = place.find(std::string(word));
             if (i == place.end() || not_these.contains(i->first)) return std::string(word);
             const std::string_view before = std::string_view(*text).substr(0, at), after = std::string_view(*text).substr(end);
-            if (before.ends_with("(char)") && !after.starts_with("(")) add(i->second, 1);
+            // (or compared with a byte: `KeNumberProcessors == (uint1)0x1`, NBF's only use of it)
+            const bool beside_a_byte = [&] {
+                for (const std::string_view with : {" == (code)", " != (code)", " == (uint1)", " != (uint1)", " == (char)", " != (char)"})
+                    if (after.starts_with(with)) return true;
+                return false;
+            }();
+            if ((before.ends_with("(char)") && !after.starts_with("(")) || beside_a_byte) add(i->second, 1);
             else if (after.starts_with(" + ") && !out.names.contains(i->first)) {
                 add(i->second, 1);
                 out.arrays.insert(i->first);
@@ -558,15 +565,51 @@ bool handed_on(std::string_view name, std::span<const std::string* const> texts)
     return found;
 }
 
+bool called_with(std::string_view name, std::size_t count, std::span<const std::string* const> texts) {
+    bool all = true;
+    for (const std::string* text : texts) {
+        if (!all || text->find(name) == std::string::npos) continue;
+        with_words(*text, [&](std::string_view word, std::size_t, std::size_t& end) {
+            if (word != name || text->compare(end, 1, "(") != 0) return std::string(word);
+            std::size_t depth = 1, commas = 0;
+            bool any = false;
+            for (std::size_t i = end + 1; i < text->size() && depth != 0; ++i) {
+                const char c = (*text)[i];
+                if (c == '"' || c == '\'') {   // (to the end of the text or the character)
+                    while (++i < text->size() && (*text)[i] != c)
+                        if ((*text)[i] == '\\') ++i;
+                    any = true;
+                } else if (c == '(') ++depth;
+                else if (c == ')') --depth;
+                else if (c == ',' && depth == 1) ++commas;
+                any = any || (depth != 0 && std::isspace(static_cast<unsigned char>(c)) == 0);
+            }
+            all = all && (any ? commas + 1 : 0) == count;
+            return std::string(word);
+        });
+    }
+    return all;
+}
+
 std::string helpers_used(std::span<const std::string* const> texts) {
     static constexpr std::string_view kPorts[] = {"_inp", "_inpw", "_inpd", "_outp", "_outpw", "_outpd"};
-    static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"};
-    std::set<std::string, std::less<>> ports, copies, interrupts;
+    static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"}, kTables[] = {"sgdt", "sidt", "lgdt", "lidt"};
+    std::set<std::string, std::less<>> ports, copies, interrupts, tables;
+    std::set<std::string, std::less<>> leaves;   // (the names the decompiler has for CPUID with one number or another)
+    bool three = false, locked = false, bits = false, clock = false, reads_msr = false, writes_msr = false;
     for (const std::string* text : texts)
         with_words(*text, [&](std::string_view word, std::size_t, std::size_t& end) {
             if (text->compare(end, 1, "(") != 0) return std::string(word);
             if (std::ranges::find(kPorts, word) != std::end(kPorts)) ports.emplace(word);
             if (std::ranges::find(kCopies, word) != std::end(kCopies)) copies.emplace(word);
+            three = three || word == "codebreaker_set3";
+            locked = locked || word == "LOCK" || word == "UNLOCK";
+            bits = bits || word == "POPCOUNT";
+            clock = clock || word == "rdtsc";
+            reads_msr = reads_msr || word == "rdmsr";
+            writes_msr = writes_msr || word == "wrmsr";
+            if (std::ranges::find(kTables, word) != std::end(kTables)) tables.emplace(word);
+            if (word == "cpuid" || (word.starts_with("cpuid_") && word.ends_with("_info"))) leaves.emplace(word);
             if (word == "swi")
                 if (const std::size_t close = text->find(')', end); close != std::string::npos && close - end < 8) interrupts.insert(text->substr(end + 1, close - end - 1));
             return std::string(word);
@@ -587,6 +630,37 @@ std::string helpers_used(std::span<const std::string* const> texts) {
                "#pragma intrinsic(_inp, _inpw, _inpd, _outp, _outpw, _outpd)\n"
                "#endif\n";
     if (!interrupts.empty()) out += "#define swi(n) swi_##n\n";
+    if (three) out += "static void codebreaker_set3(void *to, uint4 v) { uint1 *t = (uint1 *)to; t[0] = (uint1)v; t[1] = (uint1)(v >> 8); t[2] = (uint1)(v >> 16); }\n";
+    if (bits) out += "static int4 codebreaker_popcount(uint4 v) { int4 n = 0; for (; v != 0; v &= v - 1) ++n; return n; }\n#define POPCOUNT(v) codebreaker_popcount(v)\n";
+    if (!leaves.empty()) {   // (EAX, EBX, EDX, ECX, in that order, as the decompiler reads them; its bytes, for a compiler older than the instruction)
+        out += "static uint4 *codebreaker_cpuid(uint4 leaf)\n{\n  static uint4 r[4];\n  uint4 a, b, c, d;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n"
+               "  __asm__(\"cpuid\" : \"=a\"(a), \"=b\"(b), \"=c\"(c), \"=d\"(d) : \"a\"(leaf), \"c\"(0));\n#else\n"
+               "  __asm {\n    push ebx\n    mov eax, leaf\n    xor ecx, ecx\n    _emit 0x0F\n    _emit 0xA2\n    mov a, eax\n    mov b, ebx\n    mov c, ecx\n    mov d, edx\n    pop ebx\n  }\n#endif\n"
+               "  r[0] = a; r[1] = b; r[2] = d; r[3] = c;\n  return r;\n}\n";
+        for (const std::string& name : leaves) out += "#define " + name + "(leaf) codebreaker_cpuid(leaf)\n";
+    }
+    // (the Pentium's: their bytes, for a compiler older than the instructions)
+    if (clock)
+        out += "static uint8 codebreaker_rdtsc(void)\n{\n  uint4 lower, upper;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"rdtsc\" : \"=a\"(lower), \"=d\"(upper));\n#else\n"
+               "  __asm {\n    _emit 0x0F\n    _emit 0x31\n    mov lower, eax\n    mov upper, edx\n  }\n#endif\n  return (uint8)upper << 32 | lower;\n}\n#define rdtsc() codebreaker_rdtsc()\n";
+    if (reads_msr)
+        out += "static uint8 codebreaker_rdmsr(uint4 number)\n{\n  uint4 lower, upper;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"rdmsr\" : \"=a\"(lower), \"=d\"(upper) : \"c\"(number));\n#else\n"
+               "  __asm {\n    mov ecx, number\n    _emit 0x0F\n    _emit 0x32\n    mov lower, eax\n    mov upper, edx\n  }\n#endif\n  return (uint8)upper << 32 | lower;\n}\n#define rdmsr(n) codebreaker_rdmsr(n)\n";
+    if (writes_msr)
+        out += "static void codebreaker_wrmsr(uint4 number, uint8 value)\n{\n  uint4 lower = (uint4)value, upper = (uint4)(value >> 32);\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"wrmsr\" : : \"a\"(lower), \"d\"(upper), \"c\"(number));\n#else\n"
+               "  __asm {\n    mov ecx, number\n    mov eax, lower\n    mov edx, upper\n    _emit 0x0F\n    _emit 0x30\n  }\n#endif\n}\n#define wrmsr(n, v) codebreaker_wrmsr(n, v)\n";
+    // (the processor's tables of segments and of interrupts: six bytes, how long the table is and where it is. Every HAL of Windows NT 4 reads the second.)
+    for (const std::string& name : tables) {
+        const bool stores = name[0] == 's';
+        out += stores ? "static uint8 codebreaker_" + name + "(void)\n{\n  uint2 place[4];\n  place[3] = 0;\n" : "static void codebreaker_" + name + "(uint8 place)\n{\n";
+        out += "#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"" + name + (stores ? " %0\" : \"=m\"(place)" : " %0\" : : \"m\"(place)") + ");\n#else\n"
+               "  __asm { " + name + " fword ptr place }\n#endif\n" + (stores ? "  return *(uint8 *)place;\n}\n" : "}\n");
+        out += stores ? "#define " + name + "() codebreaker_" + name + "()\n" : "#define " + name + "(v) codebreaker_" + name + "(v)\n";
+    }
+    // (most often an XCHG with memory, which locks without the prefix. The value is right; that it was one instruction is lost, so a rebuilt module keeps the original's code there.)
+    if (locked)
+        out += "/* LOCK() to UNLOCK(): one instruction in the original, which no other processor comes between (XCHG with memory, or a LOCK prefix). Here it may be several. */\n"
+               "#ifndef LOCK\n#define LOCK()\n#define UNLOCK()\n#endif\n";
     for (const std::string& n : interrupts) out += "static int4 swi_" + n + "(void) { __asm int " + n + " }\n";
     for (const std::string& name : copies) {
         const std::string of = name == "builtin_wcsncpy" ? "uint2" : "uint1";
@@ -595,9 +669,33 @@ std::string helpers_used(std::span<const std::string* const> texts) {
     return out;
 }
 
+namespace {
+// Where `heading` stands in the text, its lines broken wherever the printer broke them. -> where it begins and ends
+std::optional<std::pair<std::size_t, std::size_t>> heading_in(std::string_view text, std::string_view heading) {
+    const auto space = [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
+    if (heading.empty() || space(heading[0])) return std::nullopt;
+    for (std::size_t from = text.find(heading[0]); from != std::string_view::npos; from = text.find(heading[0], from + 1)) {
+        if (from != 0 && text[from - 1] != '\n') continue;   // (a definition begins its line)
+        std::size_t at = from, in = 0;
+        for (;;) {
+            while (at < text.size() && space(text[at])) ++at;
+            while (in < heading.size() && space(heading[in])) ++in;
+            if (in == heading.size() || at == text.size() || text[at] != heading[in]) break;
+            ++at, ++in;
+        }
+        if (in != heading.size()) continue;
+        while (at > from && space(text[at - 1])) --at;
+        return std::make_pair(from, at);
+    }
+    return std::nullopt;
+}
+}  // namespace
+
 std::optional<std::string> open_list(const std::string& name, const std::string& heading, std::string& text, std::span<const std::string* const> texts) {
-    const std::size_t open = heading.find('('), body = text.find(heading);
-    if (!has(heading, "__cdecl") || open == std::string::npos || !heading.ends_with(")") || body == std::string::npos) return std::nullopt;
+    const std::size_t open = heading.find('(');
+    const auto place = heading_in(text, heading);
+    if (!has(heading, "__cdecl") || open == std::string::npos || !heading.ends_with(")") || !place) return std::nullopt;
+    const auto [body, after] = *place;
     const std::string inside = heading.substr(open + 1, heading.size() - open - 2);
     if (inside.find('(') != std::string::npos || inside.find("...") != std::string::npos) return std::nullopt;
     std::vector<std::string> parameters;
@@ -607,11 +705,11 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
         if (comma == std::string::npos) break;
         from = comma + 1;
     }
-    std::size_t fewest = parameters.size();
+    std::size_t fewest = parameters.size(), most = fewest;
     bool differ = false;
     for (const std::string* t : texts)
         with_words(*t, [&](std::string_view word, std::size_t at, std::size_t& end) {
-            if (word != name || t->compare(end, 1, "(") != 0 || (t == &text && at < body + heading.size())) return std::string(word);
+            if (word != name || t->compare(end, 1, "(") != 0 || (t == &text && at < place->second)) return std::string(word);
             std::size_t count = 0, deep = 0;
             char quote = 0;
             for (std::size_t i = end; i < t->size(); ++i) {
@@ -631,6 +729,7 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
             }
             differ = differ || count != parameters.size();
             fewest = std::min(fewest, count);
+            most = std::max(most, count);
             return std::string(word);
         });
     if (!differ || fewest == 0) return std::nullopt;
@@ -639,10 +738,10 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
         while (from > 0 && variable_word(parameter[from - 1])) --from;
         return std::make_pair(std::string(text::trim(std::string_view(parameter).substr(0, from))), parameter.substr(from));
     };
-    // the first whose address is all that is used of it, with nothing said of any behind it
+    // the first whose address is all that is used of it, with nothing said of any behind it (or is used, where a caller gives more than there are: RASDD's
+    // WriteChannel reads the first by its name as well)
     std::map<std::string, std::pair<std::size_t, std::size_t>, std::less<>> uses;   // -> how often it is named, how often by its address
-    const std::size_t after = body + heading.size();
-    with_words(std::string_view(text).substr(after), [&](std::string_view word, std::size_t at, std::size_t&) {
+    with_words(std::string_view(text).substr(after), [&, after = after](std::string_view word, std::size_t at, std::size_t&) {
         auto& [all, by_address] = uses[std::string(word)];
         ++all;
         if (at > 0 && text[after + at - 1] == '&' && (at < 2 || text[after + at - 2] != '&')) ++by_address;
@@ -652,7 +751,7 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
     while (first > 0 && !uses.contains(name_of(parameters[first - 1]).second)) --first;
     if (first < 2) return std::nullopt;
     const auto [type, last] = name_of(parameters[first - 1]);
-    if (const auto& [all, by_address] = uses[last]; all != by_address || fewest + 1 < first) return std::nullopt;
+    if (const auto& [all, by_address] = uses[last]; (all != by_address && (by_address == 0 || most == parameters.size())) || fewest + 1 < first) return std::nullopt;
     const std::string before = name_of(parameters[first - 2]).second;
     std::string with = heading.substr(0, open + 1);
     for (std::size_t i = 0; i + 1 < first; ++i) with += parameters[i] + ",";
@@ -717,5 +816,15 @@ std::optional<std::pair<std::string, std::int64_t>> split_import_symbol(std::str
 }
 
 }  // namespace internal
+
+// The functions whose caller takes the arguments off, kept in or compared with a pointer to one that takes them off itself: `pcVar2 = strncmp;`.
+std::string with_c_functions_as_code(std::string_view text, const std::set<std::string>& c_functions) {
+    return internal::with_words(text, [&](std::string_view word, std::size_t at, std::size_t& end) {
+        if (at < 3 || !c_functions.contains(std::string(word))) return std::string(word);
+        const std::string_view before = text.substr(at - 2, 2), after = text.substr(end, 4);
+        const bool kept = before == "= " && after.starts_with(";"), compared = after == " == " || after == " != " || ((after.starts_with(")") || after.starts_with(";")) && before == "= ");
+        return (kept || compared ? "(code *)" : "") + std::string(word);
+    });
+}
 
 }  // namespace cb::decompile::c_text

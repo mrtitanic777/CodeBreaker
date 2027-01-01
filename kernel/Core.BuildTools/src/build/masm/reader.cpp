@@ -733,9 +733,9 @@ std::string Assembler::filled_in(const std::string& line, const std::vector<std:
                 std::size_t end = start;
                 while (end < line.size() && is_in_name(line[end])) ++end;
                 const std::string_view name = std::string_view(line).substr(start, end - start);
-                if (std::ranges::any_of(values, [&](const auto& v) { return same_name(v.first, name); })) {
+                if (std::ranges::any_of(values, [&](const auto& v) { return is_same(v.first, name); })) {
                     for (const auto& [p, value] : values) {
-                        if (!same_name(p, name)) continue;
+                        if (!is_same(p, name)) continue;
                         out += value;
                         break;
                     }
@@ -751,7 +751,7 @@ std::string Assembler::filled_in(const std::string& line, const std::vector<std:
         while (i < line.size() && is_in_name(line[i])) ++i;
         const std::string_view name = std::string_view(line).substr(start, i - start);
         const bool is_joined = i < line.size() && line[i] == '&';
-        const auto known = std::ranges::find_if(values, [&](const auto& v) { return same_name(v.first, name); });
+        const auto known = std::ranges::find_if(values, [&](const auto& v) { return is_same(v.first, name); });
         if (known == values.end() || (quote != 0 && !is_joined)) {
             out += name;
             continue;

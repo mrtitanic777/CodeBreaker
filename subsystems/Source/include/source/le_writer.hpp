@@ -3,7 +3,7 @@
 //     le_writer::Result r = le_writer::reconstruct("vmouse.vxd", "out", {});
 //     r.source, r.image, r.same, r.instructions, r.raw, r.rounds
 //
-// source/driver_writer writes a driver as the driver kit's macro source, built by wasm and wlink: that is the driver as it was written, and
+// source/driver_writer writes a driver as the driver kit's macro source, built by our assembler and linker: that is the driver as it was written, and
 // it comes back the same in structure. This writes the FILE, the way pe_writer and ne_writer do: one NASM source assembled flat (-f bin).
 // The headers and tables are a section of their own; each object is a section at its first page's place in the file (start=) whose addresses
 // are the object's offsets (vstart=0), so a label is what a fix-up names. Every fix-up record's place is written as its label less the

@@ -37,7 +37,7 @@ void Program::load_for_dos() {
     constexpr std::uint32_t kMost = 0x10000, kUsualLimit = 0xFFFF;
     const bool is_raw = plan_.format == Format::RawBinary;
     std::uint32_t next = first_address_ = is_raw ? plan_.base.value_or(0) : 0;
-    std::uint32_t together = 0;             // the size of what may go together without a group, as x86link counts it
+    std::uint32_t together = 0;             // the size of what may go together without a group, as wlink counts it
     const CombinedSegment* first = nullptr; // of the loaded segment
     for (std::size_t i = 0; i < segments_.size(); ++i) {
         CombinedSegment& s = segments_[i];
@@ -64,7 +64,7 @@ void Program::load_for_dos() {
         l.is_code &= s.is_code;             // (a group of both is data)
         l.combined.push_back(i);
         next += s.size;
-        if (!is_raw && !s.group.empty() && !s.is_32 && l.size > kMost && l.size - s.size <= kMost) say_(fault::kGroupTooLarge, std::format("size of group {} exceeds 64k by {} bytes", s.group, l.size - kMost));
+        if (!is_raw && !s.group.empty() && !s.is_32 && l.size > kMost && l.size - s.size <= kMost) say_(fault::kGroupTooLarge, std::format("the group {} is {} bytes larger than 64 KB", s.group, l.size - kMost));
     }
 }
 

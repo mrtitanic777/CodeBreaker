@@ -73,7 +73,7 @@ void Program::make_own_addresses() {
         if (!address->name.starts_with(kAddressOfImport)) continue;
         const Symbol* const s = symbol(address->name.substr(kAddressOfImport.size()));
         if (s == nullptr || !is_imported_from_itself(*s)) continue;
-        say_(fault::kOwnSymbolImported, std::format("locally defined symbol {} imported", s->name));
+        say_(fault::kOwnSymbolImported, std::format("{} is asked for as an import, and the program has it itself", s->name));
         addresses.push_back(address);
         own.externals.push_back({.name = s->name});
     }

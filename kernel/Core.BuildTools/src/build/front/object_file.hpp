@@ -42,6 +42,7 @@ struct ObjectFile {
         std::vector<Reference> references;
         std::vector<Line> lines;
         int belongs_to = -1;        // COFF: the common section it is kept and left out with; it defines no name for others
+        int place = 0;              // OMF: the segments stand in this order, those of one place as they stand here
         int turn = 0;               // COFF, of code: which one had a function first (0: not said)
 
         std::uint32_t size() const { return kind == Kind::Zero ? zeros : static_cast<std::uint32_t>(bytes.size()); }

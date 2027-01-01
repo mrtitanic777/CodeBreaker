@@ -11,6 +11,7 @@
 #include "CbDecompiler.h"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "decompile/kernel_programs.hpp"
@@ -159,8 +160,7 @@ End ask(Worker& worker, const Request& request, std::vector<Va>& left, std::opti
 std::optional<std::filesystem::path> worker_for(const std::filesystem::path& program) {
     if (!kernel_programs::may_replace(program)) return std::nullopt;
     const std::filesystem::path worker = program.parent_path() / fs::program_file("Worker");
-    std::error_code ec;
-    return std::filesystem::is_regular_file(worker, ec) ? std::optional(worker) : std::nullopt;
+    return parts::is_there(worker) ? std::optional(worker) : std::nullopt;
 }
 
 std::optional<Made> decompile(const std::filesystem::path& worker, const std::filesystem::path& languages, const Request& request,

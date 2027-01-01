@@ -15,6 +15,7 @@
 #include "core/regex.hpp"
 #include "core/text.hpp"
 #include "source/image_writer.hpp"
+#include "toolchain/wincompiler.hpp"
 #include <nlohmann/json.hpp>
 
 namespace cb::source::driver_writer {
@@ -87,11 +88,10 @@ std::string placeholder_label(std::uint32_t device, std::uint32_t service) {
     return device == 1 ? std::format("VMM_{:04X}", n) : std::format("VxD_{:04X}_{:04X}", device, n);
 }
 
-Options options_for(const toolchain::watcom::OpenWatcom& open_watcom, const std::filesystem::path& probes, ServiceLabel service_label) {
+Options options_for(const std::filesystem::path& probes, ServiceLabel service_label) {
     Options o;
-    o.tools.wasm = build::driver::tool(open_watcom, "wasm");
-    o.tools.wlink = build::driver::tool(open_watcom, "wlink");
-    o.tools.env = open_watcom.environment(toolchain::watcom::Target::Win32);
+    o.tools.assembler = toolchain::wincompiler::assembler();
+    o.tools.linker = toolchain::wincompiler::linker();
     o.probes = probes;
     o.service_label = std::move(service_label);
     return o;
@@ -763,8 +763,8 @@ Result reconstruct(const std::filesystem::path& module_path, const std::filesyst
     const std::filesystem::path src = outdir / (stem + ".asm");
     const std::filesystem::path out = outdir / (stem + ".vxd");
     build::assembly::Tools tools;
-    tools.wasm = options.tools.wasm;
-    tools.wlink = options.tools.wlink;
+    tools.assembler = options.tools.assembler;
+    tools.linker = options.tools.linker;
     tools.env = options.tools.env;
     build::assembly::Prober prober(tools, options.probes.empty() ? outdir / "assembly_probes.json" : options.probes);
     std::set<Place> good = w.probe(prober, outdir);

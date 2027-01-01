@@ -72,7 +72,7 @@ std::map<Va, std::string> decorated_names(const formats::ne::Module& m) {
 std::map<std::string, std::string> import_names16(const formats::ne::Module& m, Knowledge& knowledge) {
     const std::vector<std::string> refs = m.module_refs();
     std::map<std::string, std::optional<std::string>> got;   // the first ask of each symbol stands
-    for (const Segment& s : m.segments()) {
+    for (const Segment& s : segments_read(m)) {
         for (const formats::ne::Relocation& r : m.relocations(s)) {
             const auto* by_number = std::get_if<formats::ne::ImportOrdinalRef>(&r.target);
             if (by_number && 0 < by_number->module && by_number->module <= refs.size()) {
@@ -94,7 +94,7 @@ void relocate_far_pointers(NeDescription& d, const formats::ne::Module& m, std::
     Bytes img = bytes->second;
     const std::int64_t len = static_cast<std::int64_t>(img.size());
     std::optional<std::map<std::uint32_t, Entry>> entries;
-    for (const Segment& s : m.segments()) {
+    for (const Segment& s : segments_read(m)) {
         if (s.index != seg) continue;
         for (const formats::ne::Relocation& r : m.relocations(s)) {
             if (r.source != 2 && r.source != 3) continue;   // (a segment alone, its offset in the file already; a whole far pointer)
@@ -127,7 +127,7 @@ void relocate_far_pointers(NeDescription& d, const formats::ne::Module& m, std::
 
 // Write the description (and the relocated image it points at).
 NeDescription describe16(const formats::ne::Module& m, const std::filesystem::path& outdir, Knowledge& knowledge, const Policy& policy) {
-    const std::vector<Segment> segs = m.segments();
+    const std::vector<Segment> segs = segments_read(m);
     const std::map<std::uint32_t, Entry> entries = entry_table(m);
     const std::vector<std::string> refs = m.module_refs();
     const ByteView file = m.data();

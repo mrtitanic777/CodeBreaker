@@ -102,11 +102,11 @@ struct Linked {
     std::optional<stdfs::path> image;
     std::string log;
 };
-Linked link_image(functions::FunctionBuilder& builder, const stdfs::path& linker, const Env& env, const stdfs::path& folder, const std::vector<std::string>& lines);
+Linked link_image(const stdfs::path& linker, const Env& env, const stdfs::path& folder, const std::vector<std::string>& lines);
 
 // Link; give whatever is undefined a stand-in and link again; whatever is still undefined after that is left unresolved (and
 // reported). `stand_in(symbol)` gives C text or nothing; `compile_extra(stem, text)` gives "" or why it does not compile.
-std::optional<stdfs::path> link_resolving(Built& b, functions::FunctionBuilder& builder, const stdfs::path& linker, const Env& env, const stdfs::path& folder,
+std::optional<stdfs::path> link_resolving(Built& b, const stdfs::path& linker, const Env& env, const stdfs::path& folder,
                                           std::vector<std::string> lines,
                                           const std::function<std::optional<std::string>(const std::string&)>& stand_in,
                                           const std::function<std::string(const std::string&, const std::string&)>& compile_extra);
@@ -130,36 +130,23 @@ bool names_one_of(std::string_view text, const std::map<std::uint64_t, std::stri
 // -> the file's name in `folder`, or nullopt.
 std::optional<std::string> write_dos_stub(const stdfs::path& original, const stdfs::path& folder);
 
-// The assembler, with what it made of a text kept in the build cache: a piece the same as in an earlier build, or earlier in this
-// one, is not assembled again.
+// CodeBreaker's own assembler (toolchain/asm/own_assembler) at work in a folder: no program is started.
 class Assembler {
 public:
-    Assembler(const Services& services, stdfs::path exe, Env env, stdfs::path folder, bool own = false)
-        : services_(services), exe_(std::move(exe)), env_(std::move(env)), folder_(std::move(folder)), own_(own) {}
-    bool available() const { return own_ || !exe_.empty(); }
-    // Whether it is CodeBreaker's own (toolchain/asm/own_assembler), and no program is started.
-    bool own() const { return own_; }
-    const stdfs::path& exe() const { return exe_; }
+    Assembler(const Services& services, stdfs::path folder) : services_(services), folder_(std::move(folder)) {}
     const stdfs::path& folder() const { return folder_; }
-    const Env& env() const { return env_; }
     struct Result {
-        std::uint32_t code = 0;   // 0, or the assembler's exit code
+        std::uint32_t code = 0;   // 0, or 1 when it was refused
         std::string message;
     };
     // Write `text` as <stem>.asm in the folder and assemble it into <stem>.obj.
-    Result assemble(const std::string& stem, std::string_view text,
-                    const std::vector<std::string>& flags = {"-q", "-zcm"}) const;
-    // What the assembler is: its bytes, the files it may read, the options it reads (a cache key).
+    Result assemble(const std::string& stem, std::string_view text) const;
+    // What the assembler is (a cache key).
     std::string tool_inputs() const;
 
 private:
-    // (how the object was made, for the recipe of the module's source form)
-    void note(const std::string& stem, std::string_view text, const std::vector<std::string>& flags) const;
     const Services& services_;
-    stdfs::path exe_;
-    Env env_;
     stdfs::path folder_;
-    bool own_ = false;
 };
 
 // The functions of a 32-bit module's listing, cut out of it.
@@ -247,15 +234,17 @@ public:
         std::uint64_t from = 0, to = 0;
     };
     // `before_data`: a place near the end of the code, counted from the data behind it (COMCTL32's toolbar reads `[message*4 + table - 409h*4]`, an address
-    // in the middle of another function; as that function's it read what is there).
+    // in the middle of another function; as that function's it read what is there). Its second argument says whether no table can begin at the place, however far
+    // the data is: OPENGL32 counts from 8074h, a dialog of SHELL32 from 3730h.
     Object write(const std::map<std::uint64_t, std::string>& wanted, const std::set<std::uint64_t>& middles,
                  const std::function<std::optional<std::string>(std::uint64_t)>& function,
                  const std::function<std::optional<std::string>(std::uint64_t)>& data, const std::optional<Section>& kept = std::nullopt,
-                 const std::function<std::optional<std::string>(std::uint64_t)>& before_data = nullptr) const;
+                 const std::function<std::optional<std::string>(std::uint64_t, bool)>& before_data = nullptr) const;
 
 private:
     std::pair<std::size_t, std::size_t> lines(std::uint64_t start) const;
     void table_ends(std::size_t first, std::size_t end, Uses& out) const;
+    bool no_table_at(std::uint64_t address) const;
     int section(std::uint64_t address) const;
     Assembly32 listing_;
     void set_apart();
@@ -322,6 +311,7 @@ std::string data_past_its_room(std::string_view map, std::uint32_t room);
 // Whether a function's instructions load DS and do not put it back (`own_data_loads`: the `mov ax, imm` instructions that are fixed to the
 // module's own data segment, whose `mov ds, ax` changes nothing for a caller that has it already).
 bool leaves_ds(const std::vector<decompile::describe::Insn>& ins, const std::set<std::int64_t>& own_data_loads = {});
+std::optional<bool> leaves_ds_on_a_way(ByteView code, std::uint32_t start, const std::set<std::int64_t>& own_data_loads = {});
 // Whether DS was loaded from the module's own data segment before instruction `k` (see leaves_ds).
 bool loads_own_ds_before(const std::vector<decompile::describe::Insn>& ins, std::size_t k, const std::set<std::int64_t>& own_data_loads);
 // Where a self-loading KERNEL cuts its own code segment after start-up: GlobalReAlloc of CS to `mov cx, size`.

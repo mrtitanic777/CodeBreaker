@@ -1955,7 +1955,6 @@ std::string wrong_in(const KindProgram& program, int word, std::string_view swit
         RandomProgram p;
         p.source = program.source;
         p.calls = program.calls;
-        p.ours_alone = true;
         const RunResult r = run_program(p, switches, maker, folder, microsoft);
         got.assign(r.results.begin(), r.results.end());
         failed = r.failed;

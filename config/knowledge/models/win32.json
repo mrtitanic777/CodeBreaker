@@ -1,5 +1,5 @@
 {
- "_about": "Built-in stdcall argument counts for common Win32 APIs, for the emulator's stand-in of an import (emulate/emulator.py _builtin_argc) when the exporting module's code does not say (symbols/api_arguments.py). Public, documented ABI facts (the number of dword arguments each takes) -- not inferences about the binary -- so the environment can clean the stack correctly for the frequent cases with no SDK configured. Extend as real targets surface more. wsprintf-family (cdecl/variadic) are intentionally absent (cdecl cleanup is 0, the default). Keyed by bare name; A/W variants share a count.",
+ "_about": "How many dwords of arguments common Win32 functions take, for the emulator's stand-in of an import when the exporting module's code does not say. Written for CodeBreaker; all 97 are as in Microsoft's import libraries (the number after the @). wsprintf and its like are not here: their caller takes the arguments off. A and W forms have one entry, without the letter.",
  "functions": {
   "GetLastError": {"argc": 0},
   "SetLastError": {"argc": 1},

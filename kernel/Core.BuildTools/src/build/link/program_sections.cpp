@@ -45,7 +45,7 @@ void Program::name_exports() {
     std::vector<PlannedExport> found;
     for (PlannedExport& e : plan_.exports) {
         if (find_export(e)) found.push_back(std::move(e));
-        else say_(fault::kNoExport, std::format("exported symbol {} not found", e.internal));
+        else say_(fault::kNoExport, std::format("the export {} is nowhere", e.internal));
     }
     plan_.exports = std::move(found);
 }
@@ -315,11 +315,10 @@ void Program::make_sections() {
 }
 
 void Program::check_first_functions() const {
-    constexpr int kNotThere = 1119, kNotApart = 1120;
     for (const std::string& name : plan_.first_functions) {
         const Symbol* const s = symbol(name);
-        if (s == nullptr || !s->place) say_(kNotThere, std::format("symbol {} not found for ordering", name));
-        else if (!s->place->segment || !modules_[s->place->module].segments[*s->place->segment].apart) say_(kNotApart, std::format("symbol {} cannot be ordered", name));
+        if (s == nullptr || !s->place) say_(fault::kOrderNowhere, std::format("the order names {}, which is nowhere", name));
+        else if (!s->place->segment || !modules_[s->place->module].segments[*s->place->segment].apart) say_(fault::kOrderNotApart, std::format("the order names {}, which has no section to itself", name));
     }
 }
 

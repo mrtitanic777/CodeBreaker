@@ -1,6 +1,6 @@
 // Tests of the module builder: what it decides without the tools (which functions go where, what a link line says, how an image is
 // compared with the original, how the gate's verdicts are kept), with the pieces it is given replaced by recorded answers. A build with
-// OpenWatcom is the product check of the area (the 15 MINI.CAB modules, byte for byte), not a unit test.
+// WinCompiler is the product check of the area (the 15 MINI.CAB modules, byte for byte), not a unit test.
 #include "build/module.hpp"
 
 #include <format>
@@ -13,7 +13,6 @@
 #include "core/testing.hpp"
 #include "formats/omf.hpp"
 #include "l2/l2.hpp"
-#include "usual_build.hpp"
 
 namespace {
 
@@ -882,8 +881,7 @@ CB_TEST("build.module.build_names_a_module_that_is_not_in_the_corpus", [] {
     CB_CHECK_THROWS_AS(UsageError, ModuleBuilder(services).build("nothing.dll"));
 });
 
-CB_TEST("build.module.build_without_openwatcom_is_a_usage_error_and_a_foreign_kind_is_refused", [] {
-    cb::testing::needs_open_watcoms_tools();
+CB_TEST("build.module.a_foreign_kind_is_refused", [] {
     fs::ScopedTempDir dir("cb-module");
     mt_write(dir.path() / "m.dll", Bytes(64, 1));
     Services services;
@@ -891,19 +889,6 @@ CB_TEST("build.module.build_without_openwatcom_is_a_usage_error_and_a_foreign_ki
     services.build_folder = [&](std::string_view name) { return dir.path() / "build" / std::string(name); };
     services.kind_of = [](const std::filesystem::path&) { return std::optional<std::string>("dos"); };
     CB_CHECK_THROWS_AS(UsageError, ModuleBuilder(services).build("m.dll"));   // a program that is not linked whole here
-    services.kind_of = [](const std::filesystem::path&) { return std::optional<std::string>("ne"); };
-    int prepared = 0;
-    services.prepare = [&](const std::filesystem::path&, const std::filesystem::path&) {
-        ++prepared;
-        Prepared p;
-        p.functions = 1;
-        p.win16 = std::make_shared<decompile::c_text::Module16>();
-        p.win16->description = std::make_shared<decompile::describe::NeDescription>();
-        return p;
-    };
-    // (no OpenWatcom root: the compiler is not set up)
-    CB_CHECK_THROWS_AS(UsageError, ModuleBuilder(services).build("m.dll", {.outdir = dir.path() / "out"}));
-    CB_CHECK_EQ(prepared, 1);
 });
 
 CB_TEST("build.module.two_programs_of_one_name_built_at_once_do_not_share_a_folder", [] {
@@ -988,6 +973,30 @@ CB_TEST("build.module.leaves_ds_is_a_ds_load_that_nothing_puts_back", [] {
     CB_CHECK(leaves_ds(decode({0xB8, 0x00, 0x00, 0xB8, 0x05, 0x00, 0x8E, 0xD8, 0xCB}), {0}));
     // mov dx, ds / mov ds, ax(from elsewhere) / mov ds, dx / retf: a copy taken and put back
     CB_CHECK(!leaves_ds(decode({0x8C, 0xDA, 0x8E, 0xD8, 0x8E, 0xDA, 0xCB})));
+});
+
+CB_TEST("build.module.ds_is_followed_along_the_ways_to_each_return", [] {
+    using namespace internal;
+    const auto on = [](const Bytes& code) { return leaves_ds_on_a_way(ByteView(code), 0); };
+    // push ds / mov ds, ax / jmp cs:[bx+8] / nop / table 0Ch, 0Eh / pop ds / retf / nop / jmp back to it (USER's 1:5D4F: the table hid the `pop ds`)
+    const Bytes table = {0x1E, 0x8E, 0xD8, 0x2E, 0xFF, 0xA7, 0x0A, 0x00, 0x90, 0x90, 0x0E, 0x00, 0x11, 0x00, 0x1F, 0xCB, 0x90, 0xEB, 0xFB};
+    CB_CHECK(on(table).has_value() && !*on(table));
+    // ... and one row of it returns without it
+    const Bytes missed = {0x1E, 0x8E, 0xD8, 0x2E, 0xFF, 0xA7, 0x0A, 0x00, 0x90, 0x90, 0x0E, 0x00, 0x10, 0x00, 0x1F, 0xCB, 0xCB};
+    CB_CHECK(on(missed).value_or(false));
+    // mov ds, [01C4h] / retf; push ax / pop ds / ret; push ds / push ax / pop ds / pop ds / ret
+    CB_CHECK(on({0x8E, 0x1E, 0xC4, 0x01, 0xCB}).value_or(false));
+    CB_CHECK(on({0x50, 0x1F, 0xC3}).value_or(false));
+    CB_CHECK(!on({0x1E, 0x50, 0x1F, 0x1F, 0xC3}).value_or(true));
+    // mov ds, dx / push ss / pop ds / ret: a program's DS is its SS (DIALER's 4:218A)
+    CB_CHECK(!on({0x8E, 0xDA, 0x16, 0x1F, 0xC3}).value_or(true));
+    // push ds / mov ds, ax / ja 0Fh / jmp cs:[bx+0Bh] / table 11h, 11h / 0Fh: jmp 11h / pop ds / ret: the table ends where a jump goes to
+    CB_CHECK(!on({0x1E, 0x8E, 0xD8, 0x77, 0x0A, 0x2E, 0xFF, 0xA7, 0x0B, 0x00, 0x90, 0x11, 0x00, 0x11, 0x00, 0xEB, 0x00, 0x1F, 0xC3}).value_or(true));
+    // mov ax, ds / mov ds, ax / ret; the same with a call between, which may leave anything in AX
+    CB_CHECK(!on({0x8C, 0xD8, 0x8E, 0xD8, 0xC3}).value_or(true));
+    CB_CHECK(on({0x8C, 0xD8, 0xE8, 0x00, 0x00, 0x8E, 0xD8, 0xC3}).value_or(false));
+    // jmp bx: nobody knows where to
+    CB_CHECK(!on({0xFF, 0xE3}).has_value());
 });
 
 CB_TEST("build.module.a_call_with_another_segment_in_ds", [] {

@@ -16,7 +16,7 @@
 #include "source/classes_writer.hpp"
 #include "symbols/demangle.hpp"
 #include "symbols/ordinals.hpp"
-#include "toolchain/watcom.hpp"
+#include "toolchain/wincompiler.hpp"
 
 namespace cb::source::module_writer {
 
@@ -264,7 +264,7 @@ Written write_module(const Prepared& m, store::FunctionStore& store, const std::
     mf::Facts facts;
     facts.name = m.name;
     facts.stem = m.stem;
-    facts.compiler = toolchain::watcom::compiler_name();
+    facts.compiler = toolchain::wincompiler::kName;
     facts.date = m.date;
     facts.digest = m.profile;
     facts.statuses = statuses(counts);

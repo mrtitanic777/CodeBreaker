@@ -14,6 +14,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
+#include "core/parts.hpp"
 #include "core/text.hpp"
 #include "decompile/decompiler.hpp"
 #include "engine/lane_kit_internal.hpp"
@@ -107,7 +108,6 @@ knowledge::Knowledge& LaneKit::Impl::knowledge() {
     return *knowledge_;
 }
 
-toolchain::watcom::OpenWatcom LaneKit::Impl::openwatcom() const { return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")); }
 
 emulate::pcode::LifterSet* LaneKit::Impl::lifters() {
     std::lock_guard hold(lock);
@@ -115,8 +115,7 @@ emulate::pcode::LifterSet* LaneKit::Impl::lifters() {
         lifters_ = std::make_unique<emulate::pcode::LifterSet>(emulate::pcode::PcodeConfig::from_environment(
             decompile::decompiler::engine_bin(config), decompile::decompiler::languages(config)));
     }
-    std::error_code ec;
-    if (stdfs::exists(lifters_->config().exe, ec)) return lifters_.get();
+    if (parts::is_there(lifters_->config().exe)) return lifters_.get();
     // (Said once: a program folder copied without it judged functions for days with no inputs found path by path, and nothing told.)
     if (!std::exchange(missing_lifter_said_, true))
         log::warn(std::format("{} is not there: functions are judged without inputs found path by path, a weaker check", fs::to_text(lifters_->config().exe)));
@@ -193,17 +192,14 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win32_lane() {
     emulate::pcode::LifterSet* lifters = i.lifters();
     base::cache::Cache& cache = i.cache();
     knowledge::Knowledge& kb = i.knowledge();
-    const toolchain::watcom::OpenWatcom ow = i.openwatcom();
 
     verify::lanes::Win32Lane::Services services{.lifters = lifters};
-    // OpenWatcom's 32-bit tools: the compiler and the linker, the base address and the C runtime the link lines carry
+    // The 32-bit tools: the compiler and the linker, and the base address the link lines carry
     build::functions::Tools32& tools = services.tools;
-    tools.wcc = {ow.tool("wcc386"), ow.environment(toolchain::watcom::Target::Win32)};
-    tools.wlink = ow.tool("wlink");
-    tools.wasm = ow.tool("wasm");
-    tools.link_head = ow.library_folder_lines(toolchain::watcom::Target::Win32);
-    tools.link_head.insert(tools.link_head.begin(), std::string(text::trim(toolchain::watcom::kBaseOption)));
-    for (const std::string_view line : text::lines(text::trim(toolchain::watcom::kRuntimeLibrary))) tools.runtime_lines.emplace_back(line);
+    tools.compiler = {toolchain::wincompiler::compiler(toolchain::wincompiler::Target::Win32), {}};
+    tools.linker = toolchain::wincompiler::linker();
+    tools.assembler = toolchain::wincompiler::assembler();
+    tools.link_head = {std::string(text::trim(toolchain::wincompiler::kBaseOption))};
     tools.publics = [](ByteView object) {
         std::set<std::string> names;
         for (const std::string& s : formats::omf::publics(object)) names.insert(s);   // (sorted: the first match is always the same one)

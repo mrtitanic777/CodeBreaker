@@ -82,13 +82,12 @@ private:
                 if (number_said(e).has_value() != with_ordinal) continue;
                 const Symbol* const s = p_.symbol(e.internal);
                 const auto at = s == nullptr ? std::nullopt : p_.location(*s);
-                if (!at) throw Fault(fault::kNoExport, std::format("exported symbol {} not found", e.internal));
+                if (!at) throw Fault(fault::kNoExport, std::format("the export {} is nowhere", e.internal));
                 exports_.push_back({e, number_said(e).value_or(last + 1), *at});
                 last = std::max(last, exports_.back().ordinal);
             }
         std::ranges::stable_sort(exports_, {}, &Export::ordinal);
-        constexpr int kNotOne = 3168;
-        if (!is_like_link_ && exports_.size() != 1) throw Fault(kNotOne, "exactly one export must exist for VxD format");
+        if (!is_like_link_ && exports_.size() != 1) throw Fault(fault::kNotOneExport, "a driver has one export, the block that describes it, and no other");
     }
 
     void fix(std::size_t module, std::size_t segment, const Fixup& f) {
@@ -133,7 +132,7 @@ private:
         case Fixup::Place::Offset16: return relocation::kOffset16;
         case Fixup::Place::Far32: return relocation::kFar32;
         case Fixup::Place::Offset32: return relocation::kOffset32;
-        default: throw Fault(fault::kNotSupported, std::format("file {}: a kind of address that a driver does not have", p_.modules()[module].called()));
+        default: throw Fault(fault::kNotSupported, std::format("module {}: a kind of address that a driver does not have", p_.modules()[module].called()));
         }
     }
     // Each page has its relocations; one that goes over the end of a page stands in the next one too, there with a place before its beginning.
@@ -175,7 +174,7 @@ private:
         put_flag(t.is_io_privileged.value_or(false), kPrivileged);
         return v;
     }
-    // (x86link loads all at once that nobody said anything about)
+    // (wlink loads all at once that nobody said anything about)
     bool is_preloaded(std::size_t i) const { return p_.loaded()[i].traits.is_preloaded.value_or(!is_like_link_); }
     // Four letters: of the section, or else of the class.
     std::string name_of(std::size_t i) const {

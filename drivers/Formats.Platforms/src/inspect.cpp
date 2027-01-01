@@ -14,6 +14,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "formats/dell_bios.hpp"
 #include "formats/xex.hpp"
 
 namespace cb::formats::inspect {
@@ -728,6 +729,19 @@ Description describe(Bytes data, std::string_view name) {
 
 namespace {
 
+// What to say of the BIOS a Dell BIOS update carries behind the program; nullopt for every other file.
+std::optional<std::string> bios_note(ByteView file) {
+    try {
+        const std::optional<dell_bios::Bios> bios = dell_bios::open(file);
+        if (!bios) return std::nullopt;
+        return std::format("a Dell BIOS update: behind the program is the BIOS{}{}, {} KB in {} blocks (codebreaker extract FILE --list)",
+                           bios->model.empty() ? std::string() : " of the " + bios->model, bios->version.empty() ? std::string() : ", version " + bios->version,
+                           bios->rom.size() / 1024, bios->blocks.size());
+    } catch (const Error& e) {
+        return std::format("a Dell BIOS update whose BIOS cannot be read: {}", e.what());
+    }
+}
+
 // An MZ-family executable, read whole into `d` (whose path and name are set).
 void describe_executable(Bytes data, Description& d) {
     const std::optional<detect::NewHeader> sig = detect::new_header(ByteView(data));
@@ -738,7 +752,12 @@ void describe_executable(Bytes data, Description& d) {
         const std::optional<detect::DosHeader> dos = detect::dos_header(data);
         d.dos = dos;
         switch (*sig) {
-            case detect::NewHeader::Pe: describe_pe(std::move(data), d.name, d); break;
+            case detect::NewHeader::Pe: {
+                std::optional<std::string> bios = bios_note(data);
+                describe_pe(std::move(data), d.name, d);
+                if (bios) d.notes.push_back(std::move(*bios));
+                break;
+            }
             case detect::NewHeader::Ne: describe_ne(std::move(data), d); break;
             case detect::NewHeader::Le:
             case detect::NewHeader::Lx: describe_le(std::move(data), d); break;

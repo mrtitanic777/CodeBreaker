@@ -51,7 +51,7 @@ struct Services {
     store::FunctionStore& store;
     // The modules of a kind, in the order to sweep them (smallest first): "pe", "ne", "le" (drivers), "dos" (programs).
     std::function<std::vector<std::filesystem::path>(std::string_view kind)> modules;
-    // Why nothing could be built here (OpenWatcom is not set up), or nullopt when the tools are there.
+    // Why nothing could be built here (the kernel's build tools are not there), or nullopt when the tools are there.
     std::function<std::optional<std::string>()> tools_missing = {};
     std::function<void(std::string_view)> out;        // a line of the report (stdout)
     std::function<void(std::string_view)> err;       // a line of trouble (stderr)

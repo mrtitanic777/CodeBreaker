@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -10,6 +11,7 @@
 #include "toolchain/msc6.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 
 namespace cb::build::module::internal {
 
@@ -208,6 +210,14 @@ static bool moves_whole(const asm16::Function& f) {
     return true;
 }
 
+static std::vector<std::string> side_by_side(std::size_t count, const std::function<std::string(std::size_t)>& one) {
+    std::vector<std::string> out(count);
+    if (count == 0) return out;
+    parallel::ThreadPool pool(std::min(count, static_cast<std::size_t>(std::max(1, parallel::workers()))));
+    parallel::parallel_for(pool, count, [&](std::size_t i) { out[i] = one(i); });
+    return out;
+}
+
 // The frame of a segment with assembly in it, in the order the linker is to lay it out: its pieces at the original's places, and in the
 // places of the functions rebuilt from C (the frame's holes) those functions -- each in its own place when it fits there, and the ones
 // that do not, packed into what room the holes have left (biggest first; a near call reaches anywhere in the segment), filler for the
@@ -308,14 +318,22 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
             if (h.name && size.contains(*h.name) && places.contains(h.lo)) pinned.insert(*h.name);
         }
         near.insert(pinned.begin(), pinned.end());
-        for (const std::string& name : pinned) {
+        // (each piece is a run of the assembler: as many at once as there are processors, here and below. The first that fails, in their order, is the one named)
+        const std::vector<std::string> jumps(pinned.begin(), pinned.end());
+        const std::vector<std::string> failed = side_by_side(jumps.size(), [&](std::size_t i) -> std::string {
+            const std::string& name = jumps[i];
             const std::string stem = std::format("asm/jump{:02d}_{}", seg, name), symbol = b.publics.at(name).symbol;
-            const Assembler::Result made = assembler.assemble(stem, std::format("CODE{0} segment byte public 'MCODE'\n        extrn {1}:near\n        jmp  near ptr {1}\nCODE{0} ends\nend\n", seg, symbol), {"-q"});
-            if (made.code != 0 || toolchain::msc6::object_code(fs::read_file(folder / (stem + ".obj"))).code.size() != kJumpBytes) {
-                b.frame_why = std::format("{}: {}", stem, made.message);
+            const Assembler::Result made = assembler.assemble(stem, std::format("CODE{0} segment byte public 'MCODE'\n        extrn {1}:near\n        jmp  near ptr {1}\nCODE{0} ends\nend\n", seg, symbol));
+            if (made.code != 0 || toolchain::msc6::object_code(fs::read_file(folder / (stem + ".obj"))).code.size() != kJumpBytes)
+                return std::format("{}: {}", stem, made.message);
+            return "";
+        });
+        for (std::size_t i = 0; i < jumps.size(); ++i) {
+            if (!failed[i].empty()) {
+                b.frame_why = failed[i];
                 return std::nullopt;
             }
-            cstem[kJumpMark + name] = stem;
+            cstem[kJumpMark + jumps[i]] = std::format("asm/jump{:02d}_{}", seg, jumps[i]);
         }
     }
     bool joined = !moves && join_holes(seg);
@@ -399,6 +417,14 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
         if (!b.moved_c.contains(name) && name != data_name) b.placed_c.insert(name);
     }
     std::vector<std::string> out;
+    std::vector<std::function<std::string()>> pieces;   // (what is to be assembled: each says why it could not be, or nothing)
+    const auto filler = [&](std::string stem, std::uint32_t n) {
+        out.push_back("asm/" + stem);
+        pieces.push_back([&assembler, seg, stem = std::move(stem), n] {
+            write_filler(assembler, seg, stem, n);
+            return std::string();
+        });
+    };
     std::uint32_t at = f.start();
     std::vector<Bin> all = packed.bins;
     all.push_back(Bin{.lo = f.end(), .hi = f.end(), .objects = {}, .used = f.end()});
@@ -406,17 +432,16 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
         const Bin& bin = all[k];
         if (at < bin.lo) {
             const std::string stem = std::format("asm/frame{:02d}_{:02d}", seg, k);
-            const std::string why = assemble_piece(stem, piece, at, bin.lo);
-            if (!why.empty()) {
-                b.frame_why = std::format("{} ({:04x}-{:04x}): {}", stem, at, bin.lo, why);
-                return std::nullopt;
-            }
+            pieces.push_back([&, stem, lo = at, hi = bin.lo] {
+                const std::string why = assemble_piece(stem, piece, lo, hi);
+                return why.empty() ? why : std::format("{} ({:04x}-{:04x}): {}", stem, lo, hi, why);
+            });
             out.push_back(stem);
         }
         if (bin.lo == bin.hi) break;
         std::uint32_t pos = bin.lo;
         for (const auto& [pad, name] : bin.objects) {
-            if (pad != 0) out.push_back(write_filler(assembler, seg, std::format("pad{:02d}_{:04x}", seg, pos), pad));
+            if (pad != 0) filler(std::format("pad{:02d}_{:04x}", seg, pos), pad);
             out.push_back(cstem.at(name));
             if (name.starts_with(kJumpMark)) {
                 pos += pad + kJumpBytes;
@@ -427,8 +452,13 @@ std::optional<std::vector<std::string>> frame_pieces(Built& b, Piece& piece, std
         }
         // (no filler where the assembly can move up into the room left: see moves_whole)
         if (bin.hi > bin.used && !moves)
-            out.push_back(write_filler(assembler, seg, std::format("fill{:02d}_{:04x}", seg, bin.used), bin.hi - bin.used));
+            filler(std::format("fill{:02d}_{:04x}", seg, bin.used), bin.hi - bin.used);
         at = bin.hi;
+    }
+    for (const std::string& why : side_by_side(pieces.size(), [&](std::size_t i) { return pieces[i](); })) {
+        if (why.empty()) continue;
+        b.frame_why = why;
+        return std::nullopt;
     }
     out.insert(out.end(), after.begin(), after.end());
     if (in_place) {
