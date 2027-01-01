@@ -752,6 +752,41 @@ CB_TEST("verify.win32.a_constant_outside_the_code_is_the_files", [] {
     CB_CHECK(cb::verify::lanes::win32::fingerprint(context, context.original, at, told).ret == std::optional<std::int64_t>(kValue));
 });
 
+// A double is eight bytes: its upper half, which is all there is of 1.0 and 2.0, is compared, and two stores of four bytes are as good.
+CB_TEST("verify.win32.the_upper_half_of_a_double_is_compared", [] {
+    using cb::formats::pe::Image;
+    const cb::fs::ScopedTempDir dir("cb_win32_doubles");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && at == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x20) at = functions[i];
+    CB_CHECK(at != 0);
+    if (at == 0) return;
+    const auto with = [&](const char* name, std::initializer_list<std::uint8_t> store) {   // mov ecx, [esp+4]; the store; ret
+        cb::Bytes body = {0x8B, 0x4C, 0x24, 0x04};
+        body.insert(body.end(), store);
+        body.push_back(0xC3);
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+        for (const cb::formats::pe::Section& s : image.sections())
+            if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(body, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        cb::fs::write_file(dir.path() / name, bytes);
+        return dir.path() / name;
+    };
+    Win32Lane::Services services;
+    services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+    const Win32Lane::Context context(services, with("original.dll", {0xD9, 0xE8, 0xDD, 0x19}));   // fld1; fstp qword [ecx]
+    const auto judged = [&](const char* name, std::initializer_list<std::uint8_t> store) {
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = with(name, store), item.entry = at;
+        return Win32Lane::judge_function(context, item).verdict;
+    };
+    CB_CHECK(judged("two.dll", {0xD9, 0xE8, 0xDC, 0xC0, 0xDD, 0x19}) == cb::store::Verdict::Divergent);   // fld1; fadd st0, st0; fstp qword [ecx]
+    CB_CHECK(judged("halves.dll", {0xC7, 0x01, 0x00, 0x00, 0x00, 0x00, 0xC7, 0x41, 0x04, 0x00, 0x00, 0xF0, 0x3F}) == cb::store::Verdict::Equivalent);   // mov dword [ecx], 0; mov dword [ecx+4], 3FF00000h
+});
+
 // A byte the inputs put in memory has no sign: one that is taken with a sign where the original takes it without is asked for with one.
 CB_TEST("verify.win32.a_value_is_tried_with_its_sign_turned", [] {
     using cb::formats::pe::Image;
