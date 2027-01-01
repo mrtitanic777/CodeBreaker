@@ -62,6 +62,22 @@ std::vector<HandedRecord> handed_records(const w16::Trace16& t, const FrameUse& 
             bp = static_cast<std::int64_t>(w.addr - w16::kStackBase);
             break;
         }
+    // (a far function of Windows pushes its caller's DS right below BP, before it stores anything else: that word is nobody's local, and a record under it ends there.
+    // CALENDAR's 3:08B3 hands on a text of 12 bytes and the two behind it. The DS of a far pointer a record ends with is stored after other words of it)
+    const bool keeps_ds = bp && [&] {
+        const std::uint64_t place = w16::kStackBase + static_cast<std::uint64_t>(*bp - 2);
+        bool pushed = false, below = false;
+        for (const auto& w : writes) {
+            if (w.addr < w16::kStackBase || w.addr >= place + 2) continue;
+            if (w.addr + w.size > place) {
+                if (below || pushed || w.addr != place || w.size != 2 || w.value != t.entry_regs.ds) return false;
+                pushed = true;
+            }
+            below = true;
+        }
+        return pushed;
+    }();
+    const int top = keeps_ds ? -2 : 0;
     struct Byte {
         std::uint8_t value;
         std::int64_t block;   // where the run of stores by one instruction that it is in begins; its own place where there is none
@@ -85,7 +101,7 @@ std::vector<HandedRecord> handed_records(const w16::Trace16& t, const FrameUse& 
                 else now.erase(w.addr + i);   // (what it stored there is not recorded)
             }
             if (run.pieces >= 3)
-                for (auto it = now.lower_bound(run.first); it != now.end() && it->first < run.next; ++it) it->second.block = static_cast<std::int64_t>(run.first);
+                for (auto it = now.lower_bound(run.pieces == 3 ? run.first : w.addr); it != now.end() && it->first < run.next; ++it) it->second.block = static_cast<std::int64_t>(run.first);
         }
         const std::vector<std::int64_t>& words = made[call].words;
         for (std::size_t k = 0; k < words.size(); ++k) {
@@ -94,7 +110,7 @@ std::vector<HandedRecord> handed_records(const w16::Trace16& t, const FrameUse& 
             if (bp && in_stack && words[k] < *bp && use.taken.contains(static_cast<int>(words[k] - *bp))) {
                 const int from = static_cast<int>(words[k] - *bp);
                 const auto next = use.taken.upper_bound(from);
-                record.border = (next == use.taken.end() ? 0 : *next) - from;
+                record.border = (next == use.taken.end() ? top : std::min(*next, top)) - from;
                 const std::int64_t place = static_cast<std::int64_t>(w16::kStackBase) + words[k];
                 for (auto it = now.lower_bound(static_cast<std::uint64_t>(place)); it != now.end() && static_cast<std::int64_t>(it->first) < place + record.border; ++it) {
                     const int j = static_cast<int>(static_cast<std::int64_t>(it->first) - place);
