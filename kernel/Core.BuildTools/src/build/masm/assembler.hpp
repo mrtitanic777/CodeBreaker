@@ -252,6 +252,7 @@ private:
         std::uint32_t line = 0;             // of PROC
         const std::string* file = nullptr;
         bool has_inner = false;             // another one stood in it
+        bool has_code = false;              // an instruction or a label did: no LOCAL may follow
         // Nothing but its name: only such a one may stand in another, and have others in it.
         bool is_plain() const { return parameters.empty() && saved.empty() && local_bytes == 0 && !loads_ds && !wants_frame; }
     };
@@ -270,6 +271,7 @@ private:
     Prototype read_prototype(Cursor& c, bool has_names, Symbol* of);
     void local_statement(Cursor& c);
     void begin_procedure();
+    void code_begins();                                 // an instruction or a label comes: what PROC asks for stands before it
     bool return_statement(const std::string& small, Cursor& c);
     void invoke(std::string_view rest);
     bool block_statement(const std::string& small, std::string_view rest);

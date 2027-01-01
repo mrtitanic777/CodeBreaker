@@ -641,6 +641,10 @@ void Assembler::publics(Cursor& c) {
         const Word w = c.take();
         if (w.kind != Word::Kind::Name) throw Fault{2008, w.text};
         Symbol& s = symbol(w.text);
+        if (const Symbol* const inner = find(w.text); inner != nullptr && inner != &s && inner->kind != Symbol::Kind::None)       // (the procedure's own)
+            throw Fault{inner->kind == Symbol::Kind::Label ? 2203 : 2014, inner->name};
+        if (s.is_private) throw Fault{2203, s.name};
+        if (s.kind == Symbol::Kind::Type || s.kind == Symbol::Kind::Macro || s.kind == Symbol::Kind::Segment) throw Fault{2014, s.name};
         s.is_public = true;
         spell(s, w.text, Symbol::Spelling::Public);
         if (language != Convention::None) s.convention = language;
@@ -974,7 +978,8 @@ bool Assembler::directive(const std::string& line, Cursor& c) {
         option(c, line);
         return true;
     }
-    if (name == "local" && procedure_) {
+    if (name == "local" && c.peek(1).kind == Word::Kind::Name) {
+        if (!procedure_) throw Fault{2012, ""};
         c.take();
         local_statement(c);
         return done();

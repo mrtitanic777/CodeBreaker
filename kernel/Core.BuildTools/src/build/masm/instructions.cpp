@@ -448,7 +448,7 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
 
     // The names that are not the encoder's.
     if (name == "ret" || name == "retn" || name == "retf" || name == "iret" || name == "iretd") {
-        if (procedure_ && !procedure_->is_begun) begin_procedure();
+        code_begins();
         if (return_statement(name, c)) return true;
     }
     const bool wide = here().is_32;
@@ -473,7 +473,7 @@ bool Assembler::instruction(const std::string&, Cursor& c) {
         ins.opcode = static_cast<Opcode>(found.integer);
         if (opcode_is_db(ins.opcode) || ins.opcode == I_EQU) return false;
     }
-    if (procedure_ && !procedure_->is_begun) begin_procedure();
+    code_begins();
 
     std::vector<Value> values;
     if (!c.is_end()) {

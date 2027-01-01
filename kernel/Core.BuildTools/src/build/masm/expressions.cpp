@@ -43,10 +43,11 @@ std::int64_t attributes_of(const Value& v) {
     std::int64_t out = 0;
     if (v.is_unknown) return 0;
     const bool is_code = v.type != nullptr && v.type->kind == Type::Kind::Code;
-    if (is_place(v) && is_code && !v.is_memory) out |= 1;
-    if (is_place(v) && (v.is_memory || (!is_code && v.part == Part::Place)) && v.external == nullptr) out |= 2;
+    const bool is_label = is_place(v) && is_code && !v.is_memory;      // (its place is a number, as it is used in jumps)
+    if (is_label) out |= 1 | 4;
+    if (is_place(v) && (v.is_memory || (!is_code && v.part == Part::Place))) out |= 2;
     if (v.is_number() || v.kind == Kind::Type) out |= 4;
-    if (is_place(v) && !v.has_registers() && v.leads_somewhere() && v.part == Part::Place) out |= 8;
+    if (is_place(v) && !is_label && !v.has_registers() && v.leads_somewhere() && v.part == Part::Place) out |= 8;
     if (v.kind == Kind::Register) out |= 16;
     if (is_place(v) && (v.base == x86asm::R_BP || v.base == x86asm::R_EBP)) out |= 64;
     if (v.external != nullptr) out |= 128;
@@ -612,7 +613,9 @@ Value Assembler::operator_value(const std::string& name, Cursor& c) {
             out.is_unknown = true;
             return out;
         }
-        if (name == "type") {
+        const bool is_of_code = is_place(v) && v.type != nullptr && v.type->kind == Type::Kind::Code;
+        if (is_of_code && name.ends_with("of")) throw Fault{2143, ""};
+        if (name == "type" || (name == "size" && is_of_code)) {        // (the size of a place of code is how far away it is)
             if (v.kind == Kind::Register) return number_value(size_of_register(v.reg));
             if (v.is_number() || v.type == nullptr) return number_value(0);
             if (v.type->kind == Type::Kind::Code) {
