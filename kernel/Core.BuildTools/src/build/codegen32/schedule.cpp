@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "build/codegen32/flow.hpp"
 #include "build/codegen32/tidy.hpp"
 
 namespace cb::build::codegen32 {
@@ -130,7 +131,8 @@ Pairs pairs_of(const Ins& i) {
 
 class Region {
 public:
-    Region(Unit& u, std::vector<Item>& items) : u_(u), items_(items) {
+    // `flags_wanted`: what comes behind the region looks at the flags it leaves (two ends that share the instructions behind a comparison).
+    Region(Unit& u, std::vector<Item>& items, bool flags_wanted) : u_(u), items_(items), flags_wanted_(flags_wanted) {
         for (std::size_t i = 0; i < items_.size(); ++i) left_.push_back(static_cast<int>(i));
     }
 
@@ -168,7 +170,7 @@ private:
     bool open() const { return cycle_[0].second == kNone || cycle_[0].second == kEmpty; }
 
     void mark_flags() {
-        bool live = false;
+        bool live = flags_wanted_;
         for (std::size_t i = items_.size(); i-- > 0;) {
             const Footprint f = footprint_of(items_[i].ins, u_);
             if (live && f.writes_flags) {
@@ -738,6 +740,7 @@ private:
 
     Unit& u_;
     std::vector<Item>& items_;
+    bool flags_wanted_;
     std::vector<int> left_, done_;
     std::vector<Ready> ready_;
     std::array<Cycle, 3> cycle_;      // the instructions begun last, those before, and those before them
@@ -759,14 +762,14 @@ bool flags_wanted_in_region(const std::vector<Ins>& code, std::size_t at) {
 void schedule(Unit& u) {
     std::vector<Ins> code;
     std::vector<Item> items;
-    const auto finish = [&] {
+    const auto finish = [&](std::size_t last) {
         if (!items.empty())
-            for (Ins& i : Region(u, items).run()) code.push_back(std::move(i));
+            for (Ins& i : Region(u, items, flags_wanted_after(u.code, last)).run()) code.push_back(std::move(i));
         items.clear();
     };
     for (std::size_t i = 0; i < u.code.size(); ++i) {
         if (u.code[i].op == Mop::Label) {
-            finish();
+            if (i != 0) finish(i - 1);
             code.push_back(u.code[i]);
             continue;
         }
@@ -777,9 +780,9 @@ void schedule(Unit& u) {
         const bool is_state = to.is_memory() && to.local >= 0 && u.slots[static_cast<std::size_t>(to.local)].is_fixed;
         next.last = ends_region(next.ins) || is_state || (items.size() >= kLongest && !flags_wanted_in_region(u.code, i));
         items.push_back(next);
-        if (next.last) finish();
+        if (next.last) finish(i);
     }
-    finish();
+    if (!u.code.empty()) finish(u.code.size() - 1);
     u.code = std::move(code);
 }
 

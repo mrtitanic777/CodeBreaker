@@ -25,10 +25,10 @@ Open Watcom needs to be installed ([compiler tools](../design/compiler-tools.md)
 | Programs | DOS `.exe` and `.com`; Windows 3.1 programs and DLLs | Windows programs and DLLs |
 | Object files | OMF | COFF (OMF with `/NF`) |
 | Processors | 8086 to 80386 (`/G0` to `/G3`) | 80386 and later; the switch does not change the code of C |
-| Same instructions as Microsoft's | 12,248 of 14,885 functions | 615 of 806 functions |
+| Same instructions as Microsoft's | 12,260 of 14,885 functions | 653 of 868 functions |
 
 The last row counts our own small test functions, each once for every set of switches it is compiled with. The others are made with other instructions.
-The 16-bit number is with Open Watcom's front end before our generators; with our own front end it is 12,260. Against Visual C++ 4.0 the 32-bit code agrees in 571 of 806.
+Both numbers are with our own front end; with Open Watcom's before our generators the 16-bit one is 12,248. Against Visual C++ 4.0 the 32-bit code agrees in 615 of 868.
 
 ## Calling it
 
