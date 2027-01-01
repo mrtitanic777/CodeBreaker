@@ -78,6 +78,8 @@ void Assembler::put_bytes(std::span<const std::uint8_t> bytes, bool is_number) {
     Segment& s = here();
     const std::size_t end = std::size_t{s.at} + bytes.size();
     if (is_beyond(s, end)) throw Fault{2103, s.name};
+    // (ORG below 0 ends here: in a pass whose jumps are still short, `org $ - 5` can go there for a while)
+    if (end > kMostBytes) throw Fault{1004, ""};
     if (s.bytes.size() < end) {
         s.bytes.resize(end);
         s.is_written.resize(end);
@@ -245,9 +247,9 @@ void Assembler::put_value(const Value& v, std::uint32_t size) {
     if (size == 1) throw Fault{2071, ""};
     if (size == 2) return refer_at(Fixup::Kind::Offset16, 2);
     if (size == 6) return refer_at(Fixup::Kind::Far32, 6);
-    // (DD x: a far address in 16 bits, a place in 32; DD OFFSET x is as wide as the place is)
+    // (DD x: a far address in a segment of 16 bits, a place in one of 32, whatever x is; DD OFFSET x is as wide as the place is)
     if (v.part == Part::Offset && !is_wide_place && !v.is_flat) return refer_at(Fixup::Kind::Offset16, 2);
-    if (v.part == Part::Offset || is_wide_place || v.is_flat) return refer_at(Fixup::Kind::Offset32, 4);
+    if (v.part == Part::Offset || is_wide() || v.is_flat) return refer_at(Fixup::Kind::Offset32, 4);
     return refer_at(Fixup::Kind::Far16, 4);
 }
 

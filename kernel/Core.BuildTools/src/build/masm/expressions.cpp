@@ -56,7 +56,7 @@ std::int64_t attributes_of(const Value& v) {
 
 }  // namespace
 
-void Assembler::add_register(Value& v, int reg, int scale) const {
+void Assembler::add_register(Value& v, int reg, int scale, bool has_scale) const {
     if (!is_general_register(reg)) throw Fault{2032, ""};
     v.kind = Kind::Address;
     v.is_memory = true;
@@ -70,6 +70,14 @@ void Assembler::add_register(Value& v, int reg, int scale) const {
         int& to = is_base ? v.base : v.index;
         if (to != 0) throw Fault{is_base ? 2029 : 2030, ""};
         to = reg;
+        return;
+    }
+    // (a scale that is written says which the index is, also *1)
+    if (has_scale && !settings_.is_for_builds) {
+        if (reg == x86asm::R_ESP) throw Fault{2032, ""};
+        if (v.index != 0) throw Fault{2030, ""};
+        v.index = reg;
+        v.scale = scale;
         return;
     }
     if (scale == 1 && v.base == 0) {
@@ -93,7 +101,7 @@ Value Assembler::sum(Value a, const Value& b) const {
     const auto as_address = [&](const Value& v) {
         if (v.kind != Kind::Register) return v;
         Value out;
-        add_register(out, v.reg, v.scale);
+        add_register(out, v.reg, v.scale, false);
         return out;
     };
     if (a.kind == Kind::Register || b.kind == Kind::Register) return sum(as_address(a), as_address(b));
@@ -108,8 +116,8 @@ Value Assembler::sum(Value a, const Value& b) const {
         out.is_segment_itself = b.is_segment_itself;
     }
     if (is_place(b)) out.kind = Kind::Address;
-    if (b.base != 0) add_register(out, b.base, 1);
-    if (b.index != 0) add_register(out, b.index, b.scale);
+    if (b.base != 0) add_register(out, b.base, 1, false);
+    if (b.index != 0) add_register(out, b.index, b.scale, true);
     out.number += b.number;
     out.is_memory |= b.is_memory;
     out.is_unknown |= b.is_unknown;
@@ -169,6 +177,7 @@ Value Assembler::joined(const std::string& how, Value a, Value b) {
     if (how == "*" && (a.kind == Kind::Register) != (b.kind == Kind::Register)) {
         if (b.kind == Kind::Register) std::swap(a, b);
         if (!b.is_number() || !is_wide_register(a.reg) || (b.number != 1 && b.number != 2 && b.number != 4 && b.number != 8)) throw Fault{2083, ""};
+        if (a.reg == x86asm::R_ESP && !settings_.is_for_builds) throw Fault{2032, ""};
         Value out;
         out.kind = Kind::Address;
         out.is_memory = true;
@@ -349,7 +358,7 @@ Value Assembler::field_of(Value left, Cursor& c) {
         if (left.kind == Kind::Register) {
             const int reg = left.reg;
             left = Value{};
-            add_register(left, reg, 1);
+            add_register(left, reg, 1, false);
         }
         if (left.kind == Kind::Number) left.kind = Kind::Address;
         left.number += at;
@@ -373,7 +382,7 @@ Value Assembler::field_of(Value left, Cursor& c) {
         if (left.kind == Kind::Register) {
             const int reg = left.reg;
             left = Value{};
-            add_register(left, reg, 1);
+            add_register(left, reg, 1, false);
         }
         left.type = type;
         return left;

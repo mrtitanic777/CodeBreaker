@@ -160,7 +160,7 @@ private:
     const Type* type_named(std::string_view name, bool late_too = false) const;    // ... one that this pass has not come to yet, too
     const Type* take_type(Cursor& c);                   // null: none stands here
     const Type* pointer_to(const Type* target, Distance distance);
-    void add_register(Value& v, int reg, int scale) const;
+    void add_register(Value& v, int reg, int scale, bool has_scale) const;
 
     // ---- Names
     std::string key(std::string_view name) const;
@@ -233,6 +233,7 @@ private:
     std::uint32_t length_of(const Type& type, const std::vector<Item>& items) const;
 
     static constexpr std::uint32_t kLongestPiece = 1012;
+    static constexpr std::size_t kMostBytes = 0x10000000;        // of a segment: 256 MB, more than anything real
 
     // ---- Procedures (procedures.cpp)
     struct Local {

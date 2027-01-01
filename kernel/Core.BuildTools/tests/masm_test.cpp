@@ -437,6 +437,62 @@ CB_TEST("build_tools.the_assembler_for_builds_pushes_negative_numbers_as_wasm_do
 
 // Many runs at once, some with errors between them: each writes what the first, alone, wrote.
 // ML goes on at 0 without a word where ORG leads beyond the segment; we say what it says of data there.
+// The distance to another segment as a number, in a driver: a jump is written for its fix-up, and its first byte
+// is written over. In the first pass the jump is short, and ORG goes below 0 for that pass only.
+CB_TEST("build_tools.org_back_over_a_jump_to_another_segment", [] {
+    const Folder folder("back_over");
+    const auto source = [](const std::string& text) {
+        return ".386p\n.model flat\nS1 segment dword public flat 'A'\nnop\n" + text + "S1 ends\nS2 segment dword public flat 'B'\nnop\nL2: nop\nS2 ends\nS3 segment dword public use16 'C'\nL3: nop\nS3 ends\nend\n";
+    };
+    const auto data_of = [&](const std::string& text) {
+        std::string out;
+        const std::string object = assembled(folder, source(text)).object;
+        for (const Record& r : records_of(object))
+            if (r.kind == 0xA1 || r.kind == 0xA0) { out = std::string(r.bytes); break; }
+        return out;
+    };
+    for (const char* const jump : {"jmp L2", "jmp near ptr L2"})
+        CB_CHECK(data_of("db 3Dh\norg $ - 1\n" + std::string(jump) + "\norg $ - 5\ndb 3Dh\norg $ + 4\nnop\n").find(std::string("\x90\x3D", 2)) != std::string::npos);
+    // What stays below 0 cannot be written.
+    fs::write_text(folder.at / "m.asm", source("org $ - 9\nnop\n"));
+    const tools::Run made = tools::assemble({"/nologo", "/c", "m.asm"}, folder.at);
+    CB_CHECK_EQ(made.exit_code, 1);
+    CB_CHECK(made.out.find("A1004") != std::string::npos);
+});
+
+// DD of a place: its offset in a segment of 32 bits, a far address in one of 16, whatever the place lies in.
+CB_TEST("build_tools.dd_of_a_place_goes_by_the_segment_it_stands_in", [] {
+    const Folder folder("dd_place");
+    const auto kind_of = [&](const std::string& here, const std::string& there) {
+        const std::string object = assembled(folder, ".386p\nS1 segment dword public " + here + " 'A'\ndd L2\nS1 ends\nS2 segment dword public " + there + " 'B'\nL2: nop\nS2 ends\nend\n").object;
+        for (const Record& r : records_of(object))
+            if (r.kind == 0x9C || r.kind == 0x9D) return (static_cast<unsigned char>(r.bytes[0]) >> 2) & 15;
+        return -1;
+    };
+    for (const char* const there : {"use16", "use32"}) {
+        const int narrow = kind_of("use16", there);
+        const int wide = kind_of("use32", there);
+        CB_CHECK_EQ(narrow, 3);
+        CB_CHECK_EQ(wide, 9);
+    }
+});
+
+// Of two registers ML takes the second for the base, unless a scale says which the index is, *1 too.
+CB_TEST("build_tools.a_written_scale_of_one_names_the_index", [] {
+    const Folder folder("scale_one");
+    const auto code_of = [&](const std::string& address) {
+        fs::write_text(folder.at / "m.asm", ".386\n_TEXT segment use32\nlea edi, " + address + "\n_TEXT ends\nend\n");
+        if (tools::assemble({"/nologo", "/c", "m.asm"}, folder.at).exit_code != 0) return std::string("refused");
+        const std::string object = fs::read_text(folder.at / "m.obj");
+        for (const Record& r : records_of(object))
+            if (r.kind == 0xA0) return std::string(r.bytes.substr(3));
+        return std::string();
+    };
+    CB_CHECK_EQ(code_of("[esi+eax]"), std::string("\x8D\x3C\x30"));
+    for (const char* const address : {"[esi+eax*1]", "[esi][eax*1]", "[eax*1+esi]"}) CB_CHECK_EQ(code_of(address), std::string("\x8D\x3C\x06"));
+    for (const char* const address : {"[esi*1+eax*1]", "[eax+esp*1]"}) CB_CHECK_EQ(code_of(address), std::string("refused"));
+});
+
 CB_TEST("build_tools.a_16_bit_segment_of_more_than_64_kb", [] {
     const Folder folder("beyond");
     const auto source = [](const std::string& text) { return ".386\n_TEXT segment para public use16 'CODE'\nassume cs:_TEXT\n" + text + "_TEXT ends\nend\n"; };

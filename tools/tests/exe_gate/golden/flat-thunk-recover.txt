@@ -14,8 +14,8 @@ exit: 0
   recovered (from binary): lz32.def, lz32k32.def, 12/12 signatures (stub arity)
   scaffolded (need curation): lz32.thk, lz32.c
 --- files
-lz32.c 2961 3e625cec4aec301e19c94d50064e57a226b030848d0ffbb744eb051c83840ed3
+lz32.c 3089 693ad53880e76a93cda698f2813c8e64a7701ba17a7a36946c3b02382aa99a01
 lz32.def 338 56cb07f7adad2383915b8174188c26a7981487ae922fe2a99f2c702361b21cdf
-lz32.thk 1513 8cee0ded516c08e89e73f0fa9c6587b73e57c66548e8d58b66591d109e5140fe
+lz32.thk 1655 d8162704e8babfcfbfca61e9911605a506ed33a1657176a67163081e8c4efeaa
 lz32k32.def 607 f18abcaf118246f69cb25efff92306b7d1f8f8085ad4cc20fc2fcbf02df20a66
 --- stderr (not compared)

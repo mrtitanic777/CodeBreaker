@@ -3,6 +3,6 @@ exit: 0
 lz32.dll: 41 functions, 41 judged now: VERIFIED 19, VERIFIED (weak) 1, IDENTIFIED (runtime library) 19, UNVERIFIED 2  <~>
 <work>/out/lz32.c: VERIFIED 19, VERIFIED (weak) 1, IDENTIFIED (runtime library) 19, UNVERIFIED 2
 --- files
-lz32.c 14397 72cbd81417d7f8a5bb2f424586124f095625ba71a48abd5cfd7e5a9abf568d90
-lz32.h 12378 74aeaae567965bc2c36c393f9022f6e10cf81e8526270009bf95d1c96cc2239c
+lz32.c 14398 396b3a454146d0d6c1bb896fee6e70ad62335ec93fedb6058d03362b26e59315
+lz32.h 12448 f71adc3ba556a2cf9f63be3c284d3c15a5226a47a8afa0447454e1db6512dc41
 --- stderr (not compared)

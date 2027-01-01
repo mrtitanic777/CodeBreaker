@@ -8,23 +8,25 @@ exit: 0
  46%  Decompiling
  91%  Writing the source
  92%  Writing the source: SOURCE_FILES.txt
- 93%  Writing the source: build/BUILD.txt
- 94%  Writing the source: build/lz32.dll
- 95%  Writing the source: lz32.dll.asm
- 96%  Writing the source: lz32.h
+ 93%  Writing the source: build/lz32.dll
+ 94%  Writing the source: lz32.dll.asm
+ 95%  Writing the source: lz32.h
+ 96%  Writing the source: lz32_data.c
  97%  Writing the source: lz32_part01.c
  98%  Writing the source: lz32_part02.c
- 99%  Writing the source: lz32_runtime.c
+ 99%  Writing the source: lz32_part03.c
 100%  Done
-8 files written to <work>/out/lz32
+10 files written to <work>/out/lz32
 Compiled: yes, build/lz32.dll. Ready to run: it is the original byte for byte. It needs the files the original has beside it (DLLs, data).
 --- files
-lz32/SOURCE_FILES.txt 576 a8aa8fc0143afd12fc4862bbe2867b76a61cb6d462fa4944b5cf056392f98262
+lz32/SOURCE_FILES.txt 721 fd06fcbe020131ee2cccfc471e6e0d0fc258fe0e1cc21859051f0c3cd76a6d77
 lz32/build/BUILD.txt 691 7a094c1d518ecc67578ff71236f51e0f9d18a24070517474ade7576f955606b9
 lz32/build/lz32.dll 5632 31680afbd8006a6edd0e18611f53fbea10776bc9937171fee017495d940f39af
 lz32/lz32.dll.asm 41164 f9fccea66010f5f363727d3c0cde5143fa91f4037237e88cea2534b6cb96abf8
-lz32/lz32.h 11776 54b43e3fda7daa6d3247309adb39557482c1db020a316753cf1a6a64c8bbbd10
-lz32/lz32_part01.c 596 9e0c720934d7ef0ebcdd0dc2641f6b001e0694b48ec913a53d34c0c5f91c260d
-lz32/lz32_part02.c 3280 a6c8866769c9e4ab12c97a93baed0d4a1cd82fcd74d20cecd67a819e773dd78e
-lz32/lz32_runtime.c 3747 449640fd78f82612e8208b2c8e643889244bedc9c87e36a6ce46760615712c6e
+lz32/lz32.h 12504 0f7042e02de9a2f0d02846a64a8e3e469d5b89a752deac70fa446b5f1403990b
+lz32/lz32_data.c 747 7f0efe2a59a249af01e06e749cb8f86f73fadae91c8cda570659b66f4825a08b
+lz32/lz32_part01.c 864 f2aaedea08b86ed262e04a9fe1f2c37d99dbe7744747cb151577ad0631546081
+lz32/lz32_part02.c 1053 1642bf32df3709e28081482a952c2a87adc621d8a7f8ab54f9ef24f6416fc590
+lz32/lz32_part03.c 2725 c2098956056a3bf5ecaf883e439d102dd0c272ea52e43278f631fe1981f5a6d5
+lz32/lz32_runtime.c 6137 b8f2088debf72e40451b49da1c1175f67494bfda7783b0037f184bbaa0649999
 --- stderr (not compared)

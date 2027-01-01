@@ -6,12 +6,13 @@ lz32.dll: linked, 6144 bytes (the original is 5632: 109%)
   functions   41 in the module, 41 with reconstructed C, 41 compiled, 0 rejected by the compiler (stand-ins)
               0 called but not reconstructed (stand-ins), 0 left unresolved
               32 linked as the module's own instructions
+  from C      9 of 41 functions; the original's instructions: 0 because the compiler refused their C, 19 because their C was not seen to be right, 13 for other reasons
   data        547 bytes as C, 4 pointers written as pointers, 0 left as numbers, 0 addresses used by the code not placed
   entry       sub_001000, the function at the original's entry point
   format      same as the original
   exports     12 of 12 with the original's ordinal and name (0 of them point at stand-ins)
   imports     17 (the original has 17); all are the original's
-  resources   1 of 1 the same in the image (0 identical, 1 equivalent); written as text 1, image files 0, opaque payload 0, fallback payload 0
+  resources   1 of 1 the same in the image (1 identical, 0 equivalent); written as text 1, image files 0, opaque payload 0, fallback payload 0
   runs        12 exported functions called with zero arguments: 12 returned, 12 did what the original does (same end, same result)
   image      <work>/out/lz32.dll
 --- files

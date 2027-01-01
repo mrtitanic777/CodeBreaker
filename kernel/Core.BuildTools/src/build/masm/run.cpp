@@ -25,6 +25,7 @@ namespace {
 // What each number means, in our own words; {} is the name or the word it is about.
 constexpr std::pair<int, std::string_view> kTexts[] = {
     {1000, "cannot open file : {}"},
+    {1004, "out of memory"},
     {1007, "nesting level too deep"},
     {1008, "unmatched macro nesting"},
     {1010, "unmatched block nesting : {}"},
