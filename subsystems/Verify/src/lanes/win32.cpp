@@ -396,19 +396,21 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             Vector given = shaped(v);
             given.pads = win32::pads_called(a);
             compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, given, item.va);
+            if (b.truncated && b.exit != compare::kExitWildCall && a.exit != compare::kExitWildCall) {
+                Vector roomy = given;
+                roomy.room = kRoom;
+                b = win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
+            }
             if (!a.err && !b.err && a.exit == compare::kExitTruncated && b.exit != compare::kExitTruncated) {   // (what the calls take that the original comes to later)
                 Vector roomy = shaped(v);
                 roomy.room = kRoom;
                 const compare::Fingerprint on = win32::fingerprint(context, context.original, item.va, roomy);
                 if (auto pads = win32::pads_called(on); !on.err && pads.size() > given.pads->size()) {
                     given.pads = std::move(pads);
-                    b = win32::fingerprint(context, item.dll, item.entry, given, item.va);
+                    Vector longer = given;   // (it may have needed the room itself)
+                    longer.room = kRoom;
+                    b = win32::fingerprint(context, item.dll, item.entry, longer, item.va);
                 }
-            }
-            if (b.truncated && b.exit != compare::kExitWildCall && a.exit != compare::kExitWildCall) {
-                Vector roomy = given;
-                roomy.room = kRoom;
-                b = win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
             }
             const RunOriginal again = [&](const Vector& w) {   // (the same run asked for more: with room, which changes nothing of a run that ended)
                 Vector roomy = shaped(w);
@@ -424,7 +426,8 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             if (!a.err && !b.err) {
                 const compare::Difference d = compare::first_difference(a, b);
                 const bool by_way = d == compare::Difference::Exit || d == compare::Difference::Deps, given_something = v.given_back || !v.answers.empty();
-                if (d != compare::Difference::None && (by_way || given_something) && follows_leftovers(original, v, a, b, d, again)) b.err = kLeftOut;
+                const bool left_over = d != compare::Difference::None && (by_way || given_something) && follows_leftovers(original, v, a, b, d, again);
+                if (left_over || (d != compare::Difference::None && win32::reads_its_frame_at_0(context, item.va, shaped(v)))) b.err = kLeftOut;
             }
             if (b.err == kLeftOut) ++left_out;
             if (!a.err && !b.err && alike.size() < kLogged && compare::first_difference(a, b) == compare::Difference::None && ways.insert(a.reach).second) {

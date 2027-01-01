@@ -1562,8 +1562,23 @@ CB_TEST("verify.win32.what_the_check_itself_brings_about_is_no_difference", [] {
         CB_CHECK(seen == cb::store::Verdict::Equivalent || seen == cb::store::Verdict::Consistent);
         CB_CHECK(judged(late(kPasses + 200, {0x6A, 0x07}), late(kPasses - 200, {0x6A, 0x08})) == cb::store::Verdict::Divergent);
         CB_CHECK(judged(late(100, {0x6A, 0x07}), late(100, {0x6A, 0x08})) == cb::store::Verdict::Divergent);   // (and where no limit is near)
+        const auto both = judged(late(kPasses + 200, {0x6A, 0x07}), late(kPasses + 300, stored(7)));             // (the rebuild needs more steps too)
+        CB_CHECK(both == cb::store::Verdict::Equivalent || both == cb::store::Verdict::Consistent);
+        CB_CHECK(judged(late(kPasses + 200, {0x6A, 0x07}), late(kPasses + 300, {0x6A, 0x08})) == cb::store::Verdict::Divergent);
     }
     entry = at;
+    // the word at 0 is where the address of the handler's record in the frame is kept, and a pointer that wraps round reads it
+    const auto handler = [&](std::uint16_t frame, const cb::Bytes& then) {
+        cb::Bytes body = {0x55, 0x8B, 0xEC, 0x81, 0xEC, std::uint8_t(frame), std::uint8_t(frame >> 8), 0, 0, 0x64, 0x89, 0x25, 0, 0, 0, 0};   // push ebp; mov ebp, esp; sub esp, frame; mov fs:[0], esp
+        body.insert(body.end(), then.begin(), then.end());
+        body.insert(body.end(), {0x64, 0xC7, 0x05, 0, 0, 0, 0, 0, 0, 0, 0, 0x33, 0xC0, 0xC9, 0xC3});             // mov dword fs:[0], 0; xor eax, eax; leave; ret
+        return with(body);
+    };
+    const cb::Bytes wrapped = {0xA1, 1, 0, 0, 0, 0xA3, 0, 0, 0x50, 0};                                          // mov eax, [1]; mov [500000h], eax
+    const auto chained = [](std::uint8_t value) { return cb::Bytes{0x64, 0xA1, 0, 0, 0, 0, 0xC7, 0x05, 0, 0, 0x50, 0, value, 0, 0, 0}; };   // mov eax, fs:[0]; mov dword [500000h], value
+    CB_CHECK(judged(handler(0x40, wrapped), handler(0x440, wrapped)) == cb::store::Verdict::Inconclusive);
+    CB_CHECK(judged(handler(0x40, chained(5)), handler(0x440, chained(5))) == cb::store::Verdict::Equivalent);
+    CB_CHECK(judged(handler(0x40, chained(5)), handler(0x440, chained(6))) == cb::store::Verdict::Divergent);   // (through FS it is the chain itself)
     // the second call works with what the first left in its local
     const auto number = [](std::uint32_t v) { return cb::Bytes{std::uint8_t(v), std::uint8_t(v >> 8), std::uint8_t(v >> 16), std::uint8_t(v >> 24)}; };
     const auto twice = [&](std::uint8_t left, std::uint8_t added) {

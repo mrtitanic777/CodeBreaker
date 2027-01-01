@@ -635,6 +635,31 @@ std::optional<emulate::Run> logged_run(const Context& context, const stdfs::path
     }
 }
 
+bool reads_its_frame_at_0(const Context& context, std::uint64_t func, const Vector& spec) {
+    constexpr std::uint64_t kWord = 4, kEnd = std::uint64_t{1} << 32;
+    try {
+        emu::TraceOptions options = trace_options(context, spec, false, nullptr, std::nullopt);
+        options.reads = true;
+        options.lean = options.fast = options.reuse = false;
+        auto lease = context.tracers.acquire();
+        const emulate::Run run = lease.get().recorded(fs::to_text(context.original), emu::FuncSelector{func}, options);
+        const auto& record = trace_of(run)->record;
+        return std::ranges::any_of(record.mem_reads, [&](const emulate::native_trace::MemRead& read) {
+            if (read.addr >= kWord && read.addr + read.size <= kEnd) return false;
+            const std::string* const text = record.mnemonics.find(read.pc);
+            if (text == nullptr || text->contains("fs:")) return false;
+            bool frame = false;   // what the last write before it has left there
+            for (const emulate::native_trace::MemWrite& write : record.mem_writes)
+                if (write.addr == 0 && write.size == kWord && write.n < read.n) frame = Win32Lane::kStackLow <= write.value && write.value < Win32Lane::kStackHigh;
+            return frame;
+        });
+    } catch (const NotFoundError&) {
+        throw;
+    } catch (const Error&) {   // one run of many, as in trace_fingerprint
+        return false;
+    }
+}
+
 void name_functions_as_the_original(emulate::Run& run, const std::map<std::uint64_t, std::uint32_t>& original_of) {
     const auto original = [&](std::uint64_t value) -> std::optional<std::uint32_t> {
         const auto at = original_of.find(value & 0xFFFFFFFFu);
