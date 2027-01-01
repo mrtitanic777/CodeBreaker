@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -35,13 +36,27 @@ public:
         turn_loops();
         find_variables();
         for (Step& s : f_.body) {
-            if (s.kind == Step::Kind::Label) known_.clear();
             if (s.value == nullptr) continue;
             if (s.kind == Step::Kind::Evaluate && s.value->op == Op::Update) s.value->old_value = false;
             written_out(s.value);
-            s.value = forward(s.value);
-            s.value = of(s.value);
-            remember(s.value);
+        }
+        find_pairs();
+        // Again as long as something is found: a test that is decided takes stores away with it, and what is worked out may be a number then.
+        const bool has_ways = std::ranges::any_of(f_.body, [](const Step& s) { return s.kind == Step::Kind::Label; });
+        for (int round = 0; round < kRounds; ++round) {
+            is_changed_ = round == 0 && has_ways;
+            if (has_ways) find_known_at_labels();
+            known_.clear();
+            for (Step& s : f_.body) {
+                if (s.kind == Step::Kind::Label) known_ = std::move(at_label_[s.label]);
+                if (s.value == nullptr) continue;
+                forget_written(s.value, known_);
+                put_known(s.value);
+                s.value = of(s.value);
+                remember(s.value, known_);
+            }
+            decide();
+            if (!is_changed_) break;
         }
         join_returns();
     }
@@ -117,6 +132,16 @@ private:
         }
         drop_unreached();
     }
+    // if (c) return 1; return 2; as it was written. Two returns that only meet because a test between them, or a part of the test before them, was decided
+    // stay a branch (measured).
+    static bool is_of_two(const Node* n) { return n->op == Op::AndAnd || n->op == Op::OrOr; }
+    void find_pairs() {
+        for (std::size_t i = 0; i + 3 < f_.body.size(); ++i) {
+            const Step& first = f_.body[i];
+            if (first.kind == Step::Kind::Branch && f_.body[i + 1].kind == Step::Kind::Return && f_.body[i + 2].kind == Step::Kind::Label && f_.body[i + 2].label == first.label
+                && f_.body[i + 3].kind == Step::Kind::Return) pairs_.emplace(first.label, is_of_two(first.value));
+        }
+    }
     // if (c) return 1; return 2; is return c ? 1 : 2;
     void join_returns() {
         std::map<int, int> used = uses();
@@ -126,6 +151,7 @@ private:
             const Step &then = f_.body[i + 1], &label = f_.body[i + 2], &other = f_.body[i + 3];
             if (first.kind != Step::Kind::Branch || !gives_number(then) || label.kind != Step::Kind::Label || label.label != first.label || used[label.label] != 1 || !gives_number(other)
                 || then.value->type != other.value->type) continue;
+            if (const auto pair = pairs_.find(label.label); pair == pairs_.end() || (pair->second && !is_of_two(first.value))) continue;
             Node* n = f_.make(Op::Choose, then.value->type);
             n->a = first.value;
             n->b = first.when ? other.value : then.value;
@@ -136,7 +162,82 @@ private:
         }
     }
 
+    // Branches whose way is known go, and what is reached by none.
+    void decide() {
+        bool any = false;
+        for (std::size_t i = 0; i < f_.body.size(); ++i) {
+            Step& s = f_.body[i];
+            if (s.kind != Step::Kind::Branch) continue;
+            const Node* last = s.value;
+            while (last->op == Op::Comma) last = last->b;
+            if (!is_number(last)) continue;
+            any = true;
+            const bool jumps = (last->value != 0) == s.when;
+            const bool does_something = changes_something(s.value);
+            if (!does_something && !jumps) {
+                f_.body.erase(f_.body.begin() + static_cast<std::ptrdiff_t>(i--));
+                continue;
+            }
+            Step jump;
+            jump.kind = Step::Kind::Jump;
+            jump.label = s.label;
+            jump.line = s.line;
+            jump.block = s.block;
+            if (!does_something) {
+                s = jump;
+                continue;
+            }
+            s.kind = Step::Kind::Evaluate;
+            s.label = -1;
+            s.when = true;
+            s.repeats = s.leaves = false;
+            if (jumps) f_.body.insert(f_.body.begin() + static_cast<std::ptrdiff_t>(++i), jump);
+        }
+        if (!any) return;
+        drop_unreached();
+        is_changed_ = true;
+    }
+
     // --- the values of variables ---
+    // What is known of variables at a place: the number, the name or the other variable that the only store that reaches it puts there. Two stores that both
+    // reach it say nothing, not even of the same number, and neither does one beside a way on which nothing was stored (measured).
+    using Values = std::map<int, const Node*>;
+
+    void find_known_at_labels() {
+        at_label_.clear();
+        for (bool again = true; again;) {
+            again = false;
+            Values now;
+            bool reached = true;
+            const auto goes_to = [&](int label) {
+                const auto [at, is_new] = at_label_.try_emplace(label, now);
+                if (is_new || std::erase_if(at->second, [&](const auto& k) {
+                        const auto here = now.find(k.first);
+                        return here == now.end() || here->second != k.second;
+                    }) != 0) again = true;
+            };
+            for (const Step& s : f_.body) {
+                if (s.kind == Step::Kind::Label) {
+                    if (reached) goes_to(s.label);
+                    const auto at = at_label_.find(s.label);
+                    reached = at != at_label_.end();
+                    if (reached) now = at->second;
+                }
+                if (!reached) continue;
+                if (s.value != nullptr) {
+                    forget_written(s.value, now);
+                    remember(s.value, now);
+                }
+                if (s.kind == Step::Kind::Branch || s.kind == Step::Kind::Jump || s.kind == Step::Kind::Switch) goes_to(s.label);
+                for (const auto& c : s.cases) goes_to(c.label);
+                reached = s.kind != Step::Kind::Jump && s.kind != Step::Kind::Return && s.kind != Step::Kind::Switch;
+            }
+        }
+        // (what a register held when the function began, or behind a call, is read where it is there)
+        for (auto& [label, values] : at_label_)
+            std::erase_if(values, [&](const auto& k) { return k.second->op == Op::Load && f_.locals[static_cast<std::size_t>(variable(k.second))].left_in >= 0; });
+    }
+
     // Those whose address is not used and that are always read and written whole.
     void find_variables() {
         simple_.assign(f_.locals.size(), true);
@@ -179,9 +280,9 @@ private:
         written_in(n->c, all);
         for (const Node* a : n->arguments) written_in(a, all);
     }
-    void forget(int local) {
-        known_.erase(local);
-        std::erase_if(known_, [&](const auto& k) { return k.second->op == Op::Load && variable(k.second) == local; });
+    void forget(int local, Values& known) const {
+        known.erase(local);
+        std::erase_if(known, [&](const auto& k) { return k.second->op == Op::Load && variable(k.second) == local; });
     }
     Node* copy(const Node* n) {
         Node* c = f_.make(n->op, n->type);
@@ -189,16 +290,11 @@ private:
         if (n->a != nullptr) c->a = copy(n->a);
         return c;
     }
-    Node* forward(Node* n) {
+    void forget_written(const Node* root, Values& known) const {
         std::set<int> written;
-        const Node* root = n;
         const bool plain = (root->op == Op::Assign || root->op == Op::Update) && variable(root) >= 0;     // (its value is worked out before it is written)
-        if (plain) {
-            written_in(root->b, written);
-        } else written_in(root, written);
-        for (const int w : written) forget(w);
-        put_known(n);
-        return n;
+        written_in(plain ? root->b : root, written);
+        for (const int w : written) forget(w, known);
     }
     void put_known(Node*& n) {
         if (n == nullptr) return;
@@ -213,6 +309,7 @@ private:
                     } else v = cast(v, n->type);
                 }
                 n = v;
+                is_changed_ = true;
             }
             return;
         }
@@ -221,13 +318,13 @@ private:
         put_known(n->c);
         for (Node*& a : n->arguments) put_known(a);
     }
-    void remember(const Node* n) {
+    void remember(const Node* n, Values& known) const {
         if ((n->op != Op::Assign && n->op != Op::Update) || variable(n) < 0) return;
         const int local = variable(n);
-        forget(local);
+        forget(local, known);
         if (n->op != Op::Assign) return;
         const Node* v = n->b;
-        if (v->op == Op::Constant || (v->op == Op::Load && variable(v) >= 0 && variable(v) != local && size_of(v->type) == size_of(n->type))) known_[local] = v;
+        if (v->op == Op::Constant || v->op == Op::GlobalAddress || (v->op == Op::Load && variable(v) >= 0 && variable(v) != local && size_of(v->type) == size_of(n->type))) known[local] = v;
     }
 
     // --- one tree ---
@@ -273,8 +370,31 @@ private:
                 n->relation = codegen16::swapped(n->relation);
             }
             return n;
+        case Op::Not: return is_number(n->a) ? f_.constant(n->type, n->a->value == 0 ? 1 : 0) : n;
+        case Op::AndAnd: case Op::OrOr: return both_or_one(n);
+        case Op::Choose: return is_number(n->a) ? (n->a->value != 0 ? n->b : n->c) : n;
         default: return n;
         }
+    }
+
+    // a && b, a || b, where one of them is a number.
+    Node* both_or_one(Node* n) {
+        const bool decides = n->op == Op::OrOr;      // (what one of them has to be for the other not to matter)
+        const auto number = [&](const Node* x) { return is_number(x) ? std::optional(x->value != 0) : std::nullopt; };
+        const std::optional<bool> a = number(n->a), b = number(n->b);
+        if (a) return *a == decides ? f_.constant(n->type, decides ? 1 : 0) : truth_of(n->b, n->type);
+        if (!b) return n;
+        if (*b != decides) return truth_of(n->a, n->type);
+        Node* k = f_.constant(n->type, decides ? 1 : 0);
+        return changes_something(n->a) ? two(Op::Comma, n->type, n->a, k) : k;
+    }
+    // 0 or 1.
+    Node* truth_of(Node* n, Type type) {
+        if (n->type == type && (n->op == Op::Not || n->op == Op::Compare || n->op == Op::AndAnd || n->op == Op::OrOr)) return n;
+        if (is_number(n)) return f_.constant(type, n->value != 0 ? 1 : 0);
+        Node* c = two(Op::Compare, type, n, f_.constant(n->type, 0));
+        c->relation = codegen16::Relation::NotEqual;
+        return c;
     }
 
     static bool holds(const Node& n) {
@@ -432,7 +552,11 @@ private:
 
     Function& f_;
     std::vector<bool> simple_;
-    std::map<int, const Node*> known_;
+    static constexpr int kRounds = 32;
+    Values known_;
+    std::map<int, Values> at_label_;
+    bool is_changed_ = false;
+    std::map<int, bool> pairs_;      // the labels between two returns that belong together, and whether the test before them had two parts
 };
 
 }  // namespace

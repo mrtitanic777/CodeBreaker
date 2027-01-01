@@ -3,6 +3,7 @@
 #include "ExportGate.hpp"
 
 #include "core/fs.hpp"
+#include "core/parts.hpp"
 #include "core/process.hpp"
 
 #include <algorithm>
@@ -94,7 +95,7 @@ private:
 CbStatus AskJudge(CbJudgeRequest& request, char* reason, size_t reasonSize) {
     const std::filesystem::path folder = cb::fs::from_text(request.folder);
     std::error_code ignored;
-    if (!std::filesystem::is_regular_file(cb::fs::from_text(request.program), ignored)) {
+    if (!cb::parts::is_there(cb::fs::from_text(request.program))) {
         return CB_STATUS_FILE_NOT_FOUND;
     }
     cb::process::ProcessSpec spec;

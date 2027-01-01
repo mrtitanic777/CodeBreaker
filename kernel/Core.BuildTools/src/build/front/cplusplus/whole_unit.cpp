@@ -33,7 +33,7 @@ void Cplusplus::declare_new_and_delete(Parser& p) {
 
 void Cplusplus::read_used_bodies(Parser& p) {
     const auto is_needed = [](const FunctionDeclaration& f) {
-        if (f.is_used) return true;
+        if (f.is_used || (f.storage == Storage::Extern && f.made_from == nullptr)) return true;
         // (a class with objects has its tables, and they have its virtual functions)
         if (!f.is_virtual || f.of == nullptr || f.of->members == nullptr) return false;
         return std::ranges::any_of(f.of->members->all(), [](const Declaration* d) {
@@ -64,7 +64,7 @@ bool Cplusplus::bring(Parser& p, FunctionDeclaration& f) {
 std::vector<const FunctionDeclaration*> Cplusplus::unused_members() const {
     std::vector<const FunctionDeclaration*> out;
     const auto add = [&](const FunctionDeclaration* f) {
-        if (f->is_inline && !f->is_used && !f->is_virtual && !f->is_implicit && f->name != nullptr) out.push_back(f);
+        if (f->is_inline && !f->is_used && f->storage != Storage::Extern && !f->is_virtual && !f->is_implicit && f->name != nullptr) out.push_back(f);
     };
     for (const FunctionDeclaration* const f : in_classes_) add(f);
     for (const Waiting& w : when_used_)
@@ -77,6 +77,9 @@ void Cplusplus::end_of_unit(Parser& p) {
     check_member_pointers(p.peek().at);
     check_jumps();
     if (!makes_c_ || unit_.diagnostics.errors() != 0) return;
+    // (a friend that is written in the class and declared extern is there without a call)
+    for (FunctionDeclaration* const f : in_classes_)
+        if (f->of == nullptr && f->storage == Storage::Extern) unit_.defined.push_back(f);
     Lowering(unit_, means(p), source_, [&](FunctionDeclaration& f) { return bring(p, f); }).unit_ended(all_here_);
 }
 

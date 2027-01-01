@@ -448,6 +448,14 @@ CB_TEST("build.compare.compiler_run_32.library_functions_done_in_place", [] {
         {0x62DFB27EU, 0xBB43C2A0U, 0x6A72D98EU, 0x5F0C3934U, 0xC9F7C75DU, 0xF382E72EU, 0x40F788B1U, 0x6688825CU, 0xECD1F063U, 0x90E2A3D1U, 0x5B358F01U, 0x1F96EDDBU}, MadeBy::Own);
 });
 
+// Two ends that share what comes behind their comparisons: neither block may put anything between its comparison and there that changes the flags.
+CB_TEST("build.compare.compiler_run_32.a_comparison_whose_reader_is_shared", [] {
+    const std::string functions = "unsigned char zero = 0; short row[10] = {0}; int one(int x) { return x; }\n"
+                                  "int first(int p, int k) { short *v = row; if (k) { v = row + 2; if (one(p) == 3) { one(-1); return !zero; } } v[p & 7] = 0; return !((short)p); }\n"
+                                  "int second(int p, int k) { short *v = row; if (one(k)) { one(-1); return !zero; } if (one(3)) v++; v[p & 7] = 0; return !((short)p); }\n";
+    gives_program(functions, {"first(0x40000, 0)", "first(9, 0)", "first(3, 1)", "second(0x40000, 0)", "second(9, 0)", "second(9, 1)"}, {1, 0, 1, 1, 0, 1});
+});
+
 // A rebuilt module's calls of which nothing says who takes the arguments off the stack: ESP is where it was behind each, or a loop of them would write over
 // the variables, the registers saved and the way back.
 CB_TEST("build.compare.compiler_run_32.calls_of_unknown_convention", [] {

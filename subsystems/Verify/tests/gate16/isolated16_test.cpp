@@ -1072,6 +1072,153 @@ CB_TEST("verify.isolated16.two_bytes_that_are_equal_are_tried_from_80h_on", [] {
     CB_CHECK(judge(module_of("mixed", {0x98, 0x8B, 0xC8, 0x8A, 0x46, 0xFF, 0x2A, 0xE4, 0x3B, 0xC1})) == store::Verdict::Divergent);
 });
 
+// Every case of a jump through a table is asked for, and counted: one that is another number in ours is found wherever it is.
+CB_TEST("verify.isolated16.every_case_of_a_table_of_jumps_is_run", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, int wrong) {
+        // enter 0, 0 / mov bx, [bp+4] / cmp bx, 5 / ja none / shl bx, 1 / jmp cs:[bx+14Eh] / nop / the table / six cases / none: xor ax, ax / leave / ret 2
+        Bytes code{0xC8, 0, 0, 0, 0x8B, 0x5E, 4, 0x83, 0xFB, 5, 0x77, 0x3E, 0xD1, 0xE3, 0x2E, 0xFF, 0xA7, 0x4E, 0x01, 0x90};
+        for (int i = 0; i < 6; ++i) code.insert(code.end(), {static_cast<std::uint8_t>(0x5A + 7 * i), 0x01});
+        for (int i = 0; i < 6; ++i) code.insert(code.end(), {0xB8, static_cast<std::uint8_t>(0x30 + i + (i == wrong ? 0x10 : 0)), 0, 0xC9, 0xC2, 2, 0});   // mov ax, n / leave / ret 2
+        code.insert(code.end(), {0x33, 0xC0, 0xC9, 0xC2, 2, 0});
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _chooses\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", -1);
+    const auto judge = [&](const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        options.tables->funcs.insert_or_assign("chooses", IsolatedTables::Function{2, false});
+        options.tables->place["chooses"] = {4, 0x13A};
+        return gate.check(original, ours.parent_path(), {"chooses"}, options).at(0);
+    };
+    const Isolated16Answer same = judge(module_of("same", -1));
+    CB_CHECK_EQ(same.why, "");
+    CB_CHECK_EQ(same.ran, "ran 27 of 27 instructions, 0 of 0 calls");   // (six before the table, three in each case and in the default)
+    for (int wrong = 0; wrong < 6; ++wrong) CB_CHECK(judge(module_of(std::format("wrong{}", wrong), wrong)).verdict == store::Verdict::Divergent);
+});
+
+// A word read as a byte is found: one with a high byte is put there, and what each of the two leads to is told apart (PROGMAN's 2:196A).
+CB_TEST("verify.isolated16.a_word_that_is_read_as_a_byte_is_another_place", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, std::uint8_t clears) {
+        // enter 0, 0 / call one / mov es, dx / mov bx, ax / mov bx, es:[bx+4] / two nops, or sub bh, bh / mov al, es:[bx] / sub ah, ah / leave / ret ... one: ret
+        Bytes code{0xC8, 0, 0, 0, 0xE8, 0x29, 0, 0x8E, 0xC2, 0x8B, 0xD8, 0x26, 0x8B, 0x5F, 4};
+        code.insert(code.end(), {clears, static_cast<std::uint8_t>(clears == 0x2A ? 0xFF : 0x90), 0x26, 0x8A, 0x07, 0x2A, 0xE4, 0xC9, 0xC3});
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        bytes[at + 0x30] = 0xC3;
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _reads\n0004:0000016a  _one\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", 0x90);
+    const auto judge = [&](const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        for (const auto& [name, offset] : {std::pair{"reads", 0x13Au}, {"one", 0x16Au}}) {
+            options.tables->funcs.insert_or_assign(name, IsolatedTables::Function{0, false});
+            options.tables->place[name] = {4, offset};
+        }
+        return gate.check(original, ours.parent_path(), {"reads"}, options).at(0).verdict;
+    };
+    CB_CHECK(judge(module_of("same", 0x90)) == store::Verdict::Equivalent);
+    CB_CHECK(judge(module_of("byte", 0x2A)) == store::Verdict::Divergent);
+});
+
+// A call that is the same whatever is in the frame is compared, though a later one is handed a local nothing set: that one alone says nothing (PROGMAN's 2:196A).
+CB_TEST("verify.isolated16.a_call_before_the_first_that_minds_the_frame_is_compared", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, std::uint8_t less) {
+        // enter 2, 0 / call one / push ax / call one / pop dx / sub dx, ax, or sub dx, dx / push dx / call two / push [bp-2] / call two / xor ax, ax / leave / ret ...
+        // one: ret / two: ret 2. (Only where the two calls of one answer differently, in a varied run, is what two is handed first not 0.)
+        const Bytes code{0xC8, 2, 0, 0, 0xE8, 0x29, 0, 0x50, 0xE8, 0x25, 0, 0x5A, 0x2B, less, 0x52, 0xE8, 0x20, 0, 0xFF, 0x76, 0xFE, 0xE8, 0x1A, 0, 0x33, 0xC0, 0xC9, 0xC3};
+        const Bytes called{0xC3, 0x90, 0xC2, 2, 0};
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        std::copy(called.begin(), called.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + 0x30));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _calls\n0004:0000016a  _one\n0004:0000016c  _two\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", 0xD0);
+    const auto judge = [&](const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        for (const auto& [name, offset, removes] : {std::tuple{"calls", 0x13Au, 0}, {"one", 0x16Au, 0}, {"two", 0x16Cu, 2}}) {
+            options.tables->funcs.insert_or_assign(name, IsolatedTables::Function{removes, false});
+            options.tables->place[name] = {4, offset};
+        }
+        return gate.check(original, ours.parent_path(), {"calls"}, options).at(0);
+    };
+    CB_CHECK(judge(module_of("same", 0xD0)).verdict == store::Verdict::Equivalent);
+    const Isolated16Answer other = judge(module_of("nothing", 0xD2));
+    CB_CHECK(other.verdict == store::Verdict::Divergent);
+    CB_CHECK(other.why.starts_with("varied "));
+});
+
+// A function whose far address is in a table of the code segment, which C reads as data, is that function wherever a build has it (PIFMGR's ENUMPROPERTYSHEETS).
+CB_TEST("verify.isolated16.a_function_named_in_a_table_of_the_code_segment_is_that_function", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const formats::ne::Segment segment = formats::ne::Module::open(module).segments()[3];
+    const std::size_t at = segment.file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, std::uint8_t function, std::uint8_t named) {
+        // enter 0, 0 / les bx, [bp+4] / mov eax, cs:[18Ah] / mov es:[bx], eax / xor ax, ax / leave / ret 4 ... one: ret ... 18Ah: one, and the segment it is in
+        const Bytes code{0xC8, 0, 0, 0, 0xC4, 0x5E, 4, 0x66, 0x2E, 0xA1, 0x8A, 0x01, 0x66, 0x26, 0x89, 0x07, 0x33, 0xC0, 0xC9, 0xC2, 4, 0};
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        bytes[segment.file_offset + 0x100 + function] = 0xC3;
+        const Bytes table{named, 0x01, 0xFF, 0xFF};
+        std::copy(table.begin(), table.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + 0x50));
+        const Bytes fix{2, 0, 0x8C, 0x01, 4, 0, 0, 0};   // (the segment's first relocation: a selector at 18Ch, segment 4's)
+        std::copy(fix.begin(), fix.end(), bytes.begin() + static_cast<std::ptrdiff_t>(segment.file_offset + segment.length + 2));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", std::format("0004:0000013a  _stores\n0004:0000018a  _codebreaker_code_4\n0004:000001{:02x}  _one\n", function));
+        fs::write_text(w.dir.path() / label / "m.h", "_Packed struct codebreaker_code_4 {\n  void __far *at_018a[1];\n};\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", 0x6A, 0x6A);
+    const auto judge = [&](const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        for (const auto& [name, offset, removes] : {std::tuple{"stores", 0x13Au, 4}, {"one", 0x16Au, 0}}) {
+            options.tables->funcs.insert_or_assign(name, IsolatedTables::Function{removes, false});
+            options.tables->place[name] = {4, offset};
+        }
+        return gate.check(original, ours.parent_path(), {"stores"}, options).at(0);
+    };
+    const Isolated16Answer moved = judge(module_of("moved", 0x72, 0x72));
+    CB_CHECK_EQ(moved.why, "");
+    CB_CHECK(moved.verdict == store::Verdict::Equivalent);
+    CB_CHECK(judge(module_of("another", 0x72, 0x74)).verdict == store::Verdict::Divergent);
+});
+
 // A loop of ours with no end, or one that only takes longer than a run may: the first passed, its run cut off with nothing done differently (SETUPX's 25:0838, where
 // Setup of Windows 95 hung).
 CB_TEST("verify.isolated16.a_loop_with_no_end_is_not_the_same", [] {

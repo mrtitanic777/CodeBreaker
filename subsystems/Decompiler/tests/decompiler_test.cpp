@@ -293,7 +293,6 @@ CB_TEST("decompile.decompiler.given_of", [] {
     win16.have_code = true;
     win16.widths_far = {{"a1", 4}};
     win16.loads = {6, 4};
-    win16.ss_stores = {-2};
     win16.selector_values = {{0x2000, {"KERNEL_91", dsc::SelectorUse::Offset}}};
     g = ct::given_of(win16);
     CB_CHECK(g.lane == tc::Lane::win16);
@@ -943,6 +942,44 @@ CB_TEST("decompile.decompiler.a_truth_stored_in_the_data_segment_is_near", [] {
     CB_CHECK(!dt_has(tree, R"("space":"far")"));
 });
 
+// SYSDETMG's 4:4B3C tests through a far pointer it keeps on the stack, and then each way puts DS in the pointer's upper half. One store for both, above the
+// test, made it read its own data segment in place of the BIOS's printer ports.
+CB_TEST("decompile.decompiler.a_store_both_ways_make_stays_behind_the_test_that_reads_what_was_there", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // mov dword [bp-4], 400008h / takes(&[bp-12]) / cmp word [bp-12], 0 / jnz other / les bx, [bp-4] / cmp word es:[bx], 1 / jz other
+    // mov word [bp-4], 1234h / mov [bp-2], ds / if (takes(0, 0) != 0) mov word [bp-8], 1 / jmp both
+    // other: mov word [bp-4], 5678h / mov [bp-2], ds / mov word [bp-8], 2 / both: takes(&[bp-12]) / takes(dword [bp-4]) / leave / retf
+    // (70h) takes: push bp / mov bp, sp / mov ax, [bp+6] / add ax, [bp+8] / pop bp / retf 4
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x0C, 0x66, 0xC7, 0x46, 0xFC, 0x08, 0x00, 0x40, 0x00, 0x8D, 0x46, 0xF4, 0x16, 0x50, 0x0E, 0xE8, 0x59, 0x00, 0x83,
+                      0x7E, 0xF4, 0x00, 0x75, 0x24, 0xC4, 0x5E, 0xFC, 0x26, 0x83, 0x3F, 0x01, 0x74, 0x1B, 0xC7, 0x46, 0xFC, 0x34, 0x12, 0x8C, 0x5E, 0xFE, 0x6A, 0x00,
+                      0x6A, 0x00, 0x0E, 0xE8, 0x3A, 0x00, 0x0B, 0xC0, 0x74, 0x14, 0xC7, 0x46, 0xF8, 0x01, 0x00, 0xEB, 0x0D, 0xC7, 0x46, 0xFC, 0x78, 0x56, 0x8C, 0x5E,
+                      0xFE, 0xC7, 0x46, 0xF8, 0x02, 0x00, 0x8D, 0x46, 0xF4, 0x16, 0x50, 0x0E, 0xE8, 0x19, 0x00, 0x66, 0xFF, 0x76, 0xFC, 0x0E, 0xE8, 0x11, 0x00, 0xC9,
+                      0xCB};
+    code.resize(0x70, 0x90);
+    for (const int b : {0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x06, 0x03, 0x46, 0x08, 0x5D, 0xCA, 0x04, 0x00}) code.push_back(static_cast<std::uint8_t>(b));
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t7d\nF\t10000000\tasks\t0\t__cdecl16far\t2\nF\t10000070\ttakes\t4\t__stdcall16far\t2\n");
+    const dc::Run r = dc::Decompiler(c).run(f.description, {}, dc::RunOptions{.l2 = true, .write = false});
+    CB_CHECK(r.notes.at("asks").l2 != nullptr);
+    const string tree = cb::translate::l2::to_json(*r.notes.at("asks").l2).dump();
+    const auto count = [](std::string_view text, std::string_view what) {
+        std::size_t n = 0;
+        for (std::size_t at = text.find(what); at != std::string_view::npos; at = text.find(what, at + 1)) ++n;
+        return n;
+    };
+    const std::size_t test = tree.find(R"("node":"If")");
+    CB_CHECK(test != string::npos);
+    CB_CHECK_EQ(count(std::string_view(tree).substr(0, test), "\"unaff_DS\""), 1u);   // (its declaration)
+    CB_CHECK_EQ(count(std::string_view(tree).substr(test), "\"unaff_DS\""), 2u);      // (a store on each way)
+});
+
 // USER's 4:0B40 reads a far pointer through a near one, `les bx, [bx]`, in a program with 32-bit offsets: what the near one points at stays far.
 CB_TEST("decompile.decompiler.a_far_pointer_read_through_a_near_one_is_far", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
@@ -1296,6 +1333,19 @@ CB_TEST("decompile.decompiler.the_segment_of_a_far_pointer_kept_in_a_local_is_st
                                           "\t0\t47\nF\t10000000\tasks\t0\t__cdecl16near\t2\nF\t10000040\tg\t2\t__stdcall16near\t2\n");
     const string text = dc::Decompiler(c).run(f.description).texts.at("asks");
     CB_CHECK_EQ(dt_has(text, "= unaff_DS;") ? string() : text, string());
+    // The same in an exported function, whose DS came through AX, `push ds / pop ax / .. / push ds / mov ds, ax`: a class filled in, registered, its name changed and
+    // registered again, `mov [bp-4], ds` before each (OLECLI's 2:0000: the name had no segment)
+    code = {0x1E, 0x58, 0x90, 0x45, 0x55, 0x8B, 0xEC, 0x1E, 0x8E, 0xD8, 0x83, 0xEC, 0x1C, 0xC7, 0x46, 0xE6, 0x28, 0x0C, 0x2B, 0xC0, 0x89, 0x46, 0xE4, 0x89, 0x46, 0xF8,
+            0xC7, 0x46, 0xFA, 0x54, 0, 0x8C, 0x5E, 0xFC, 0x8D, 0x46, 0xE4, 0x16, 0x50, 0xE8, 0x56, 0, 0x0B, 0xC0, 0x74, 0x10, 0xC7, 0x46, 0xFA, 0x63, 0, 0x8C,
+            0x5E, 0xFC, 0x8D, 0x46, 0xE4, 0x16, 0x50, 0xE8, 0x42, 0, 0x4D, 0x4D, 0x8B, 0xE5, 0x1F, 0x5D, 0x4D, 0xC3};
+    code.resize(0x80, 0x90);
+    for (const int x : {0x55, 0x8B, 0xEC, 0x5D, 0xC2, 0x04, 0x00}) code.push_back(static_cast<std::uint8_t>(x));   // g
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t87\nF\t10000000\tasks\t0\t__cdecl16near\t2\nF\t10000080\tg\t4\t__stdcall16near\t2\n");
+    const string exported = dc::Decompiler(c).run(f.description).texts.at("asks");
+    const auto stored = exported.find("= unaff_DS;");
+    CB_CHECK_EQ(stored != string::npos && exported.find("= unaff_DS;", stored + 1) != string::npos ? string() : exported, string());
 });
 
 // DS given another segment register's value for an interrupt is that register's, and is handed to it (SETUPX's 24:0216: `push ss / pop ds / int 21h`).

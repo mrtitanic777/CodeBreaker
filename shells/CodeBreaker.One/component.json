@@ -1,0 +1,73 @@
+{
+  "name": "CodeBreaker.One",
+  "kind": "exe",
+  "layer": "shell",
+  "prefix": "CbProgram_",
+  "description": "CodeBreaker as one file: the program of shells/CodeBreaker with the kernel, the format drivers, .NET, the judge, the worker and the decompiler's programs linked in. It exports their functions under numbers of its own, as xboxkrnl.exe does.",
+  "dependencies": [
+    "CodeBreaker.App.lib",
+    "Core.Decompiler.lib",
+    "Runtime.lib"
+  ],
+  "exports": [
+    {
+      "name": "CbProgram_GetPartName",
+      "ordinal": 1100
+    }
+  ],
+  "parts": [
+    {
+      "name": "Core.dll",
+      "base": 0
+    },
+    {
+      "name": "CodeBreaker.dll",
+      "base": 0
+    },
+    {
+      "name": "Platform.dll",
+      "base": 1200
+    },
+    {
+      "name": "DotNet.dll",
+      "base": 1300
+    },
+    {
+      "name": "Formats.Archives.dll",
+      "base": 1400
+    },
+    {
+      "name": "Formats.Consoles.dll",
+      "base": 1410
+    },
+    {
+      "name": "Formats.Media.dll",
+      "base": 1420
+    },
+    {
+      "name": "Formats.Windows.dll",
+      "base": 1430
+    },
+    {
+      "name": "Formats.Xbox.dll",
+      "base": 1440
+    },
+    {
+      "name": "CodeBreaker.exe"
+    },
+    {
+      "name": "Judge.exe"
+    },
+    {
+      "name": "Worker.exe"
+    },
+    {
+      "name": "decompiler.exe",
+      "of": "Core.Decompiler.lib"
+    },
+    {
+      "name": "pcodecheck.exe",
+      "of": "Core.Decompiler.lib"
+    }
+  ]
+}

@@ -63,6 +63,19 @@ CB_TEST("java.decompiler.decompile.workspace_tool_jar_as_the_original", [] {
     CB_CHECK_EQ(same, total);
 });
 
+// Kotlin's coroutines are such classes. Made by javac of an anonymous class that makes a Again_1, whose name in the class file was then changed to its own, Again$1.
+CB_TEST("java.decompiler.decompile.a_class_with_no_name_that_makes_another_of_itself_gets_one", [] {
+    DecompileRequest req;
+    req.sources.push_back(testing::data_path("java/decompiler/testdata/again"));
+    const DecompileResult res = decompile(req);
+    const auto texts = res.java_texts();
+    CB_CHECK_EQ(texts.size(), std::size_t{1});
+    const std::string text = texts.empty() ? "" : texts.begin()->second;
+    CB_CHECK(text.find("class Again1 implements Runnable {") != std::string::npos);
+    CB_CHECK(text.find("return new Again1();") != std::string::npos);
+    CB_CHECK(text.find("couldn't be") == std::string::npos);
+});
+
 CB_TEST("java.decompiler.decompile.options", [] {
     std::map<std::string, std::string> o;
     CB_CHECK(parse_option_argument("-dgs=true", o) && o["dgs"] == "1");

@@ -7,9 +7,48 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A 16-bit file is rebuilt with less waiting** (2026-12-31). A build goes through rounds, and each round wrote the C of the whole file again, though it is the same in all of them: it is
+  written once now. The pieces of a segment's assembly are put through the assembler side by side and no longer one after the other.
+- **A very long function no longer waits for all the others** (2026-12-31). A function longer than 20,000 instructions is tried again with room, on its own. That began when everything else
+  was done, and one after the other; it begins when the first try ends now, up to four at once. KERNEL32 has one that takes 13 seconds alone.
+- **The processes of one job share the processor's instruction table** (2026-12-31, Windows). Each copy of the judge and of the decompiler made the whole table of x86 instructions for
+  itself, about 35 MB. The first one makes it now and the others read the same memory. Building COMDLG32 went from 2,483 to 1,967 MB at its highest, with the same source, verdicts and file.
+- **Java is decompiled on several cores, in less memory** (2026-12-31). Up to five classes are written at once, and the lists of variables that every step copied are shared until one of
+  the two changes. Minecraft Beta 1.6.6 went from 19 seconds to 6, and from 1,036 MB to 941; all 823 files are the same as before.
+- **Kotlin's coroutines no longer end the Java decompiler** (2026-12-31). Such a class has no name and makes another of itself, so it was written inside itself without end, until the
+  memory was full. It is a local class with a name now (`splitToSequence1`). A class whose base constructor is not found no longer crashes either. Kotlin's own library, 751 files, comes
+  out in 10 seconds.
+- **A converted Xbox 360 game uses a quarter of the processor time** (2026-12-31). A game waits for the graphics card in a loop that never lets go of its core. The console had cores to
+  spare for that; on a PC it kept one busy at 100%. The thread sleeps now until the graphics side gets further. Pac-Man C.E. went from 1.13 cores to 0.33, still at 60 frames a second.
+  Games converted before have to be built again.
+- **A call through a pointer no longer passes the program's own code segment, in 16-bit C** (2026-12-31). What each call passes is read from the original's instructions, but only up to
+  a function's first `switch`: its table of places is not code, and the reading stopped there. The calls behind it were guessed, and a far one got the segment of its own return address
+  as its first argument. The reading goes on past the table now, and a far call says that it is far even where nothing is pushed for it. OLE2DISP, DSKMAINT, USER, UNIMDM, NETOS and
+  NetMeeting's MNMSHCO_ had functions with that fault in use.
+- **All of CodeBreaker in one `CodeBreaker.exe`** (2026-12-31, not in the downloads yet). The kernel, the format drivers, the judge and the workers can be linked into one program from the
+  same source; nothing is unpacked when it starts ([how](docs/design/kernel.md#two-forms-from-one-source)). Settings, keys and the cache go to the user's application data, or to
+  `CodeBreaker data` beside the program on a USB stick.
+- **An Xbox 360 game is compiled when `--out` is a relative folder too** (2026-12-31). `convert GAME --out game\pac` wrote the source, then looked for its Build- script inside the folder
+  itself and reported a failed compile.
+
+## 4.0.3 — 2026-12-31
+
+- **A segment stored in the stack is stored where the original does it, in 16-bit C** (2026-12-31). The C writer looked for the original's `mov [bp-n], ss` and `mov [bp-n], ds` and added a store of its own
+  where it thought one was missing. The decompiler keeps those stores itself, so the writer's step is gone. It wrote a segment into null pointers and over right ones: NDDEAPI's password windows, a telephony
+  function of TAPI and the modem control panel had that. About 60 functions in use as C in the 146 16-bit files of Windows 95 have a needless line less. OLECLI and OLESVR did need one, the segment of the name of their
+  window class: the decompiler follows DS through every copy an exported function makes of it now.
+- **A place counted from a field's address is as wide as the field, in 16-bit C** (2026-12-31). `&p->field + i` read through a segment was one byte: a routine of Windows 95's Program Manager compared one byte of
+  a two-byte offset, and DSKMAINT never found the end of a long file name's entries.
+- **A number in 16-bit C is no longer written as a segment** (2026-12-31). The decompiler gives a program's segments numbers of its own, and they began at 1000h: where a function also
+  used that segment, the program's own 1000h or 1008h became one too. THREED.VBX missed a message (`a4 == 0x1008` compared with the data segment), COMMCTRL tested a flag of 1000h
+  against its code segment and AVICAP handed one over in place of its options. About 25 functions in the 146 16-bit files of Windows 95 had it, five of them in use as C. The numbers
+  are ones that programs do not use now. The other way round, a function that hands its own code segment over (`push cs`) says so (`codebreaker_cs()`): TAPI, MSVIDEO and MMSYSTEM gave
+  a number that is no segment at run time. A segment whose only function takes registers has a name too.
 - **A copy into the stack goes there in 16-bit C** (2026-12-31). Where a near pointer is made far, the C writer worked out from the text whether it points into the stack; it asks L2 now,
   and that guess is gone too. Functions in 14 of the 146 16-bit files of Windows 95 had their copies in the data segment instead (USER, KRNL386, GDI, SYSDETMG and NetMeeting among them),
   all of them still kept as their instructions. L2 no longer calls a pointer one of two segments because a variable it went through also held another.
+- **A 16-bit routine is no longer said to change DS because of its jump table** (2026-12-31). The build keeps a function as assembly when it calls a routine that leaves DS changed. That was read from
+  top to bottom, so the numbers of a jump table hid the `pop ds` behind them; now every way to a return is followed. 102 routines of Windows 95 are cleared; one whose ways cannot be followed is judged as before.
 - **The 16-bit C writer no longer guesses which segment a read is in** (2026-12-31). What is read through the stack or a far pointer is what L2 states, and the code that worked it out from
   the text is gone. The C of the 146 16-bit files of Windows 95 stays the same but for a byte that DSKMAINT cleared in the wrong segment and shorter C in GDI and MCIAVI. A pointer kept
   through a near one is written as a 32-bit offset or a far pointer as its value is: 17 places in KRNL386 and USER said the other.
@@ -95,6 +134,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Judge.exe has no decompiler in it again** (2026-12-30). Decompiling whole folders had brought it in two days before.
 - **Windows 95: NetMeeting's 16-bit programs find the end of their lists** (2026-12-30). The offset of a place in another segment, compared with a near pointer in 16-bit C, never matched, and a
   loop went on without end. The address of a local passed with its segment after it takes two words again, not three.
+- **The check of 16-bit functions goes into every case of a switch** (2026-12-31). Where a function jumps through a table, each case is asked for, and the instructions behind the table count as
+  not run until they are. Each word a function reads is given a number above 255 as well, so that C that reads one byte of it is found.
 - **The check of 16-bit functions tries bytes from 80h on** (2026-12-31). A byte that is compared with such a number, or with another byte, is given one: by the calls and interrupts that
   answer it, behind the pointers and in the arguments. C that takes a byte without a sign for one with a sign goes wrong for these only, and some of it passed.
 - **The check of 16-bit functions is stricter** (2026-12-30). A function that takes arguments in registers is run with many values there, not one. A run that writes more than its record keeps is

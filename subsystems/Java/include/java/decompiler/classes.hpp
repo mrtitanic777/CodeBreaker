@@ -91,6 +91,7 @@ struct ClassNode : ArenaObject {
     ClassNode* parent = nullptr;
     std::optional<LambdaInformation> lambda_information;
     bool nameless_constructor_stub = false;
+    bool being_written = false;   // (an anonymous class met again while it is written would go on for ever)
 
     // A lambda class: `class_struct` is the class holding the lambda's code.
     ClassNode(const std::string& content_class_name, const std::string& content_method_name, const std::string& content_method_descriptor,
@@ -358,7 +359,13 @@ public:
     void add_space(const std::filesystem::path& file, bool is_own);
     // Renames (RENAME_ENTITIES), builds the class tree and saves every own unit through the saver.
     void decompile_context();
+    // (its first half alone: renamed, the class tree built, nothing written)
+    void read_context();
     void clear_context();
+    // The classes of the own units in the order decompile_context() saves them.
+    std::vector<const StructClass*> own_classes() const;
+    // Not upstream: where a class's content comes from instead of get_class_content -- the class's number in own_classes().
+    std::function<std::optional<std::string>(std::size_t number, const StructClass* cl)> content_of;
     StructContext& get_struct_context() { return *struct_context_; }
 
     std::optional<std::string> get_class_entry_name(const StructClass* cl, const std::string& entry_name) override;
@@ -377,6 +384,7 @@ private:
     std::unique_ptr<ClassesProcessor> classes_processor_;
     std::shared_ptr<IdentifierConverter> renamer_;   // keeps the renamer's helper alive (RENAME_ENTITIES)
     std::vector<std::pair<std::filesystem::path, bool>> spaces_;
+    std::size_t saved_ = 0;   // the classes of the own units gone through so far
 };
 
 }  // namespace cb::java::decompiler

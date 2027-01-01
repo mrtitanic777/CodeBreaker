@@ -101,6 +101,7 @@ stdfs::path decompile(std::string_view version, const stdfs::path& workspace_in,
     namespace prep = java::minecraft::prep;
     prep::PrepareOptions po;
     po.setup = options.setup;
+    po.side = options.side == "client" ? prep::Side::Client : options.side == "server" ? prep::Side::Server : prep::Side::Any;
     po.gl_constants = options.gl_constants;
     po.on_output = [&](const std::string& line) { say(line); };
     prep::PrepareResult r;

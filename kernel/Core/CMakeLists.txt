@@ -4,7 +4,7 @@ cb_component()
 
 # The engine's session, and its governor, which gives this DLL its operator new. The engine registers its printers and
 # processors through static objects, so all of its library is linked in.
-target_sources(Core.dll PRIVATE $<TARGET_OBJECTS:cb_decompiler_session>)
+target_sources(Core.dll PRIVATE $<TARGET_OBJECTS:cb_decompiler_session> $<TARGET_OBJECTS:cb_decompiler_memory>)
 if(MSVC)
   target_link_options(Core.dll PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:cb_decompiler>")
 elseif(APPLE)

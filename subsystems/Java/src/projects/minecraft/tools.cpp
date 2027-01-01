@@ -187,6 +187,7 @@ int applet_ping_tool(const cli::Args& a) {
 int decompile_tool(const JavaData& data, const cli::Args& a) {
     jar::DecompileOptions options;
     options.gl_constants = data.path({"projects", "minecraft", "gl_constants.json"});
+    options.side = a.value_or("side", "any");
     options.on_output = [](std::string_view line) { say_out("  " + std::string(line)); };
     try {
         const stdfs::path src = jar::decompile(a.required("version"), fs::from_text(a.required("workspace")), options);
@@ -205,8 +206,9 @@ std::vector<run::Tool> tools_of(const JavaData& data) {
     return {
         {"decompile", "decompile a Minecraft version to Java source (downloaded, remapped with its mappings, decompiled and patched by CodeBreaker)", kTranspile,
          {pos("version", "Minecraft version id (a1.2.6, b1.6.6, c0.30_01c, inf-20100618)"),
-          pos("workspace", "workspace folder; the source lands under <workspace>/minecraft_*/src")},
-         {}, [data](const cli::Args& a) { return decompile_tool(data, a); }, "convert"},
+          pos("workspace", "workspace folder; the source lands under <workspace>/minecraft_*/src"),
+          opt("--side", "any (the game and its server), client or server: only that one is downloaded and decompiled", "NAME", "any")},
+         {{"side", {"any", "client", "server"}}}, [data](const cli::Args& a) { return decompile_tool(data, a); }, "convert"},
         {"achievements", "map the program's achievements to the console system (XLAST and the unlock seam)", kConsole,
          {pos("code_dir", "converted C++ (or Java) tree to scan"), pos("out_dir", "output folder for ACHIEVEMENTS.md, achievements.xlast, Achievements.*"),
           opt("--lang", "a .lang file for names and descriptions", "FILE"),

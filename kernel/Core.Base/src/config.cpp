@@ -20,6 +20,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "core/parts.hpp"
 
 #include <nlohmann/json.hpp>
 #include "core/text.hpp"
@@ -407,6 +408,7 @@ stdfs::path Config::main_checkout() const {
 
 stdfs::path find_checkout() {
     if (const auto env = env::path("CB_CHECKOUT_ROOT")) return *env;
+    if (const stdfs::path& home = parts::home().folder; !home.empty()) return home;
     if (const stdfs::path exe = running_executable(); !exe.empty())
         if (auto c = checkout_at_or_above(exe.parent_path())) return *c;
     std::error_code ec;

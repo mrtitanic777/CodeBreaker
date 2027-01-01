@@ -12,7 +12,9 @@
 #include <deque>
 #include <functional>
 #include <memory>
-#include <memory_resource>
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -54,11 +56,59 @@ public:
     static constexpr bool holds_only_arena_memory = false;
 };
 
+// Memory handed out piece by piece and given back whole: blocks of 64 KB, then up to 1 MB, never larger (std::pmr's grow without end, and the last one of a
+// large class was hundreds of megabytes, half of it unused). Blocks of 1 MB given back are kept for the next region: `spare`.
+class ArenaRegion {
+public:
+    using Block = std::unique_ptr<std::byte[]>;
+    explicit ArenaRegion(std::vector<Block>& spare) : spare_(spare) {}
+    ~ArenaRegion() {
+        for (Block& b : large_)
+            if (spare_.size() < kSpares) spare_.push_back(std::move(b));
+    }
+    ArenaRegion(const ArenaRegion&) = delete;
+    ArenaRegion& operator=(const ArenaRegion&) = delete;
+
+    void* allocate(std::size_t bytes, std::size_t align) {
+        std::size_t skip = (align - reinterpret_cast<std::uintptr_t>(at_) % align) % align;
+        if (skip + bytes > left_) {
+            if (bytes > kFirst / 4) return other_.emplace_back(std::make_unique_for_overwrite<std::byte[]>(bytes)).get();   // (one of its own)
+            next_block();
+            skip = 0;   // (operator new's alignment is enough for everything made here)
+        }
+        std::byte* p = at_ + skip;
+        at_ = p + bytes;
+        left_ -= skip + bytes;
+        return p;
+    }
+
+private:
+    static constexpr std::size_t kFirst = std::size_t{1} << 16, kLargest = std::size_t{1} << 20, kSpares = 8;
+    void next_block() {
+        const std::size_t size = size_ == 0 ? kFirst : std::min(size_ * 2, kLargest);
+        size_ = size;
+        std::vector<Block>& kept = size == kLargest ? large_ : other_;
+        if (size == kLargest && !spare_.empty()) {
+            kept.push_back(std::move(spare_.back()));
+            spare_.pop_back();
+        } else {
+            kept.push_back(std::make_unique_for_overwrite<std::byte[]>(size));
+        }
+        at_ = kept.back().get();
+        left_ = size;
+    }
+
+    std::vector<Block>& spare_;
+    std::vector<Block> large_, other_;   // (the blocks of 1 MB; the smaller ones, and those of one large array)
+    std::byte* at_ = nullptr;
+    std::size_t left_ = 0, size_ = 0;
+};
+
 // The run's objects and the memory they (and their arrays, through ArenaAllocator) are made in: bump regions, one for the run and one for each class
 // being written, each given back whole (Arena::ClassRegion). A kept object is made on the heap, as before.
 class Arena {
 public:
-    Arena() { regions_.push_back(std::make_unique<std::pmr::monotonic_buffer_resource>(kFirstBlock)); }
+    Arena() { regions_.push_back(std::make_unique<ArenaRegion>(spare_)); }
     ~Arena() { destroy_since(0, false); }
     Arena(const Arena&) = delete;
     Arena& operator=(const Arena&) = delete;
@@ -82,7 +132,7 @@ public:
     class ClassRegion {
     public:
         explicit ClassRegion(Arena& arena) : arena_(arena), mark_(arena.objects_.size()) {
-            arena.regions_.push_back(std::make_unique<std::pmr::monotonic_buffer_resource>(kFirstBlock));
+            arena.regions_.push_back(std::make_unique<ArenaRegion>(arena.spare_));
         }
         ~ClassRegion() {
             arena_.destroy_since(mark_, true);
@@ -97,7 +147,6 @@ public:
     };
 
 private:
-    static constexpr std::size_t kFirstBlock = 1 << 16;
     struct Held {
         ArenaObject* object;
         bool on_heap;
@@ -117,7 +166,8 @@ private:
     }
 
     std::deque<Held> objects_;   // (blocks: no copying as it grows)
-    std::vector<std::unique_ptr<std::pmr::monotonic_buffer_resource>> regions_;
+    std::vector<ArenaRegion::Block> spare_;
+    std::vector<std::unique_ptr<ArenaRegion>> regions_;
 };
 
 // The run's counters: statement ids, expression ids, variable indexes (each starts at 1).

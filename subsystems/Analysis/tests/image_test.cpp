@@ -109,8 +109,8 @@ CB_TEST("analyze.image.generated_names_by_kind", [] {
     CB_CHECK_EQ(image::auto_name(ImageKind::Pe, 0x400000, 0x401234), std::string("sub_001234"));
     CB_CHECK_EQ(image::auto_name(ImageKind::Ne, 0, image::ne_address(3, 0x12)), std::string("sub_3_0012"));
     CB_CHECK_EQ(image::auto_name(ImageKind::Le, 0, image::le_address(2, 0x345)), std::string("sub_2_00345"));
-    CB_CHECK_EQ(image::ne_address(1, 0), Va{0x10000000});
-    CB_CHECK_EQ(image::ne_address(2, 5), Va{0x10080005});
+    CB_CHECK_EQ(image::ne_address(1, 0), Va{image::kFirstSelector << 16});
+    CB_CHECK_EQ(image::ne_address(2, 5), Va{((image::kFirstSelector + 8) << 16) + 5});
     CB_CHECK_EQ(image::extern_address(3), Va{0xE0000030});
 });
 
