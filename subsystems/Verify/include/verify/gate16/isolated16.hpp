@@ -38,6 +38,7 @@
 #include "knowledge/value.hpp"
 #include "verify/lanes/win16.hpp"
 #include "store/verdicts.hpp"
+#include "verify/gate16/result16.hpp"
 
 namespace cb::verify::gate16 {
 
@@ -155,8 +156,7 @@ struct GatePrint {
     bool writes_lost = false;                                      // more writes than a run's record keeps: what it left in memory is not all here
     std::map<std::int64_t, std::string> code_pointers;             // the far pointers to the module's own functions it stored, by where (a data
                                                                    // offset * 2, or an address * 2 + 1): the function each names
-    // The result, as two builds agree on it: a number; "DS" (its own data selector, a leftover); none (AX as it came in); a byte (AL set).
-    enum class ResultKind { Absent, Number, DataSelector, NoResult, Byte };
+    using ResultKind = gate16::ResultKind;                         // (gate16/result16)
     ResultKind result_kind = ResultKind::Absent;
     std::int64_t result = 0;
     std::optional<std::string> result_place;                       // four bytes that are a far pointer to one of the module's functions, or to its data beside the code

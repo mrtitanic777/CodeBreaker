@@ -546,25 +546,13 @@ GatePrint gate_print(const emulate::Run& r, bool wide, std::size_t data_length, 
     for (const auto& [k, x] : far)
         if (const auto was = far_before.find(k); was != far_before.end() && was->second == x && read_first.contains(k)) out.far_kept.insert(k);
     if (out.exit != "ret") return out;
-    std::int64_t result = static_cast<std::int64_t>(wide ? t.dx_ax : t.ax);
-    out.result_kind = GatePrint::ResultKind::Number;
-    out.result = result;
+    const GateResult result = gate_result(t, wide);
+    out.result_kind = result.kind;
+    out.result = result.value;
+    out.low_word_only = result.low_word_only;
     if (t.unsure) return out;   // a callee removing it is not known how many bytes: the stack after it says nothing
-    if (wide && result == ((static_cast<std::int64_t>(entry.dx) << 16) | entry.ax)) {
-        out.result_kind = GatePrint::ResultKind::NoResult;   // (DX:AX as they came in)
-    } else if (wide) {
-        out.low_word_only = entry.dx == w16::kEntryDx && (result >> 16) == w16::kEntryDx;
-        out.result_place = iso_place(result & 0xFFFF, (result >> 16) & 0xFFFF, places);   // (the function sits elsewhere in a rebuild: SYSDETMG's 5:37FA looks one up)
-    } else if ((result & 0xFFFF) == entry.ds && !wide) {
-        out.result_kind = GatePrint::ResultKind::DataSelector;
-    } else if ((result & 0xFFFF) == entry.ax && !wide) {
-        out.result_kind = GatePrint::ResultKind::NoResult;   // (AX as it came in: no result set)
-    } else if (!wide && (((result & 0xFFFF) == w16::kEntryBx && entry.bx == w16::kEntryBx) || ((result & 0xFFFF) == w16::kEntryCx && entry.cx == w16::kEntryCx))) {
-        out.result_kind = GatePrint::ResultKind::NoResult;   // (BX as it came in: SETUPX's 22:231C goes into its table with `xchg bx, ax`)
-    } else if ((result & 0xFF00) == (entry.ax & 0xFF00) && !wide) {
-        out.result_kind = GatePrint::ResultKind::Byte;       // (AL set, AH the caller's: a byte result)
-        out.result = result & 0xFF;
-    }
+    if (wide && result.kind == GatePrint::ResultKind::Number)   // (the function sits elsewhere in a rebuild: SYSDETMG's 5:37FA looks one up)
+        out.result_place = iso_place(result.value & 0xFFFF, (result.value >> 16) & 0xFFFF, places);
     out.pop = t.sp_delta;
     out.kept = std::array<bool, 3>{t.exit_regs.si == entry.si, t.exit_regs.di == entry.di, t.exit_regs.ds == entry.ds};
     return out;
@@ -688,16 +676,8 @@ std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& 
     // (nor does one that leaves its own data selector in AX where it came in with it: a far function's Windows prologue loads AX with DS -- `push ds / pop
     // ax`, `mov ax, ds` -- and a function that sets no result leaves it there: WRITE's sub_18_0483, all of whose returns are bare, "returned" DS and its C
     // the 5 last in AX)
-    if (a.result_kind != GatePrint::ResultKind::NoResult && a.result_kind != GatePrint::ResultKind::DataSelector) {
-        bool same = a.result_kind == b.result_kind && a.result == b.result;
-        if (!same && a.result_kind == GatePrint::ResultKind::Byte) {   // (the original returns a byte: AL is all)
-            const std::int64_t low = b.result_kind == GatePrint::ResultKind::Byte ? b.result : b.result_kind == GatePrint::ResultKind::Number ? (b.result & 0xFF) : -1;
-            same = low == a.result;
-        }
-        if (!same && a.result_place && a.result_place == b.result_place) same = true;
-        if (!same && a.low_word_only && b.result_kind == GatePrint::ResultKind::Number) same = (a.result & 0xFFFF) == (b.result & 0xFFFF);
-        if (!same) return std::format("returns: original {}, ours {}", iso_result_text(a.result_kind, a.result), iso_result_text(b.result_kind, b.result));
-    }
+    if (!same_result({a.result_kind, a.result, a.low_word_only}, {b.result_kind, b.result, b.low_word_only}) && !(a.result_place && a.result_place == b.result_place))
+        return std::format("returns: original {}, ours {}", iso_result_text(a.result_kind, a.result), iso_result_text(b.result_kind, b.result));
     if (a.pop != b.pop) return std::format("removes argument bytes: original {}, ours {}", a.pop ? std::to_string(*a.pop) : "none", b.pop ? std::to_string(*b.pop) : "none");
     if (a.kept != b.kept) {
         const auto show = [](const std::optional<std::array<bool, 3>>& k) {
