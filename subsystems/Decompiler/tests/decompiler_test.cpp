@@ -1763,6 +1763,15 @@ CB_TEST("decompile.decompiler.dos_program_as_c", [] {
     CB_CHECK(!d.description->lines.empty());
 });
 
+CB_TEST("decompile.decompiler.a_far_call_through_a_pointer_of_a_dos_program_is_not_passed_its_return_segment", [] {
+    Fixture f;
+    const stdfs::path program = f.dir.path() / "FAR.COM";
+    // lcall [010Ch] / call [0110h] / ret, and the two pointers
+    cb::fs::write_file(program, cb::Bytes{0xFF, 0x1E, 0x0C, 0x01, 0xFF, 0x16, 0x10, 0x01, 0xC3, 0x90, 0x90, 0x90, 0, 0, 0, 0, 0, 0});
+    const dc::DosProgramC d = f.decompiler.decompile_dos(program);
+    CB_CHECK(std::ranges::any_of(d.description->lines, [](const std::string& line) { return line.starts_with("O\t") && line.ends_with("\t-1\t__cdecl16far"); }));
+});
+
 CB_TEST("decompile.decompiler.a_finished_source_is_saved_until_anything_it_is_made_from_changes", [] {
     Fixture f;
     const cb::knowledge::Read fact{"win16", "argument_bytes", "KERNEL.1"};

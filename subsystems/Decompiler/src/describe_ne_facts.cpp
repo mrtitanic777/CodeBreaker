@@ -2,6 +2,7 @@
 // and what the callers say (see describe.hpp).
 // cb-unity: alone
 
+#include <algorithm>
 #include <deque>
 
 #include "core/capstone_api.hpp"
@@ -651,9 +652,15 @@ std::int64_t result_bytes(const Code16& code, std::int64_t start, std::int64_t e
                 }
                 continue;
             }
-            const bool wn = wide || (hits_dx(p.regs_write) && steps < 3 && (p.mn != "pop" || !saves_dx));
+            // (`or dx, ax / jne` asks whether the far pointer there is null: neither what it leaves in DX nor what was there before is half of a
+            // result. NDDENB's _NDDETIMESLICE and 53 more that return nothing, MNMSHCO's SWL_ENUMERATESHAREDWINDOWS, were taken for longs)
+            const bool asks = p.mn == "or" && p.op_str == "dx, ax";
+            const bool wn = wide || (hits_dx(p.regs_write) && !asks && steps < 3 && (p.mn != "pop" || !saves_dx));
             const bool u = used || hits_ax(p.regs_read);
-            const std::int64_t ns = steps + ((p.mn == "pop" || p.mn == "leave" || p.mn == "push") ? 0 : 1);
+            // (nor a `dec bp` of the ending an exported function of Windows has, `dec bp / dec bp / mov sp, bp / pop ds / pop bp / dec bp`: with its three counted,
+            // LZEXPAND's LZSEEK returned the low half of its long)
+            const bool takes_down = p.mn == "pop" || p.mn == "leave" || p.mn == "push" || (p.mn == "dec" && p.op_str == "bp");
+            const std::int64_t ns = asks ? std::max<std::int64_t>(steps + 1, 3) : steps + (takes_down ? 0 : 1);
             for (std::int64_t q : into_of(a)) work.push_back({q, wn, ns, opaque, u});
         }
     }

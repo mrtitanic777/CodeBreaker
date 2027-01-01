@@ -371,6 +371,10 @@ CB_TEST("decompile.describe.what_a_function_returns", [] {
     CB_CHECK_EQ(dsc::result_bytes(code_of({0xB8, 0x01, 0x00, 0xBA, 0x02, 0x00, 0xC3}), 0, 7), 4);
     // nothing sets AX
     CB_CHECK_EQ(dsc::result_bytes(code_of({0x90, 0xC3}), 0, 2), 0);
+    // mov ax, 1 / mov dx, 2 / dec bp / dec bp / mov sp, bp / pop ds / pop bp / dec bp / retf 8: the ending of an exported function of Windows
+    CB_CHECK_EQ(dsc::result_bytes(code_of({0xB8, 0x01, 0x00, 0xBA, 0x02, 0x00, 0x4D, 0x4D, 0x8B, 0xE5, 0x1F, 0x5D, 0x4D, 0xCA, 0x08, 0x00}), 0, 16), 4);
+    // mov ax, [di + 4] / mov dx, [di + 6] / or dx, ax / ret: a pointer asked for null, and no long
+    CB_CHECK_EQ(dsc::result_bytes(code_of({0x8B, 0x45, 0x04, 0x8B, 0x55, 0x06, 0x0B, 0xD0, 0xC3}), 0, 9), 2);
     // jcxz 7 / call / ret / call / mov ax, 1 / ret: a number beside a call's DX on one way, so what the other way hands on is a word too
     {
         std::vector<dsc::PassOn> on;

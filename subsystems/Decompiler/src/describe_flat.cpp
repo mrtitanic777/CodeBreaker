@@ -638,13 +638,16 @@ bool dos_touches_dx(const std::vector<std::uint16_t>& regs) {
 // `O` lines: each call through a pointer in a compiler's function (`push si / lcall es:[50E6h] / add sp, 2`) passes the bytes
 // its caller takes off right after it -- Microsoft C's caller removes a call's arguments. Without them the decompiler wrote
 // such a call with none (C1's sub_15A66 called its scanner's ungetc-style callback without the character it hands back).
+// A far one whose arguments nobody takes off there, and each in a function without a frame, says that it is far (-1: the decompiler finds what it is passed).
+// Taken for a near one, its first argument was the segment of its own return address (SETVER's `lcall [0118h]`).
 static std::vector<std::string> dos_pointer_calls(const formats::dos::Program& program, const analyze::dos_functions::Analysis& found) {
     std::vector<std::string> lines;
     std::map<std::uint32_t, Code16> segments;
     for (auto f = found.functions.begin(); f != found.functions.end(); ++f) {
         const analyze::dos_functions::Function& fn = f->second;
         const std::size_t at = fn.address >= program.base ? fn.address - program.base : program.image.size();
-        if (at + 3 > program.image.size() || program.image[at] != 0x55 || program.image[at + 1] != 0x8B || program.image[at + 2] != 0xEC) continue;
+        if (at + 3 > program.image.size()) continue;
+        const bool compiled = program.image[at] == 0x55 && program.image[at + 1] == 0x8B && program.image[at + 2] == 0xEC;
         if (fn.cs > fn.address || fn.address - fn.cs >= 0x10000 || fn.cs < program.base) continue;
         auto it = segments.find(fn.cs);
         if (it == segments.end()) {
@@ -663,10 +666,10 @@ static std::vector<std::string> dos_pointer_calls(const formats::dos::Program& p
         for (std::size_t j = 0; j < ins.size(); ++j) {
             const Insn& i = ins[j];
             if (!i.in_group(kGroupCall) || i.operands.empty() || i.operands[0].kind == OperandKind::Immediate) continue;
-            const std::int64_t took = caller_cleanup(ins, j);
-            if (took <= 0) continue;
+            const std::int64_t took = compiled ? caller_cleanup(ins, j) : 0;
             const bool is_far = i.mn == "lcall" || i.op_str.find("dword") != std::string::npos;
-            lines.push_back(std::format("O\t{}\t{}\t{}\t__cdecl16{}", hx(static_cast<Va>(fn.cs) + static_cast<Va>(i.address)), hx(fn.address), took,
+            if (took <= 0 && !is_far) continue;
+            lines.push_back(std::format("O\t{}\t{}\t{}\t__cdecl16{}", hx(static_cast<Va>(fn.cs) + static_cast<Va>(i.address)), hx(fn.address), took > 0 ? took : -1,
                                         is_far ? "far" : "near"));
         }
     }

@@ -819,6 +819,13 @@ CB_TEST("build.module.a_long_returned_behind_a_switch_table_is_found", [] {
     CB_CHECK(internal::registers_c_cannot_carry(m, segments, at, {}, {{"applet", "int4 applet()\n{\n  return 1;\n}"}}).empty());
 });
 
+CB_TEST("build.module.a_far_pointer_asked_for_null_is_no_long_returned", [] {
+    // mov dx, [bp-2] / or dx, ax / jne 0 / leave / ret
+    const ne::Module m = ne::Module::open(tiny_ne(Bytes{0x8B, 0x56, 0xFE, 0x0B, 0xD0, 0x75, 0xF9, 0xC9, 0xC3}, {}));
+    namespace internal = cb::build::module::internal;
+    CB_CHECK(internal::registers_c_cannot_carry(m, {{1, m.segments().at(0)}}, {{{1, 0}, "waits"}}, {}, {{"waits", "int2 waits()\n{\n  return 1;\n}"}}).empty());
+});
+
 CB_TEST("build.asm16.a_jump_from_bytes_kept_into_the_middle_of_c_is_told", [] {
     // 0: ret / 1: call 5 / ret / 5: push ax / push dx / jmp 0Ch / 9: (rebuilt from C) call far .. / 0Ch: pop cx / ret -- WINOA386's 2:4670 and 2:4687
     const auto run = [](std::uint8_t jump) {

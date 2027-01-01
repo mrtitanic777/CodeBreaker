@@ -988,16 +988,26 @@ static std::string ctd_whole_signatures(std::string_view text) {
 }
 
 // `(*((xunknown2 __far *)codebreaker_far(SEG,(uint2)(p))))(`: a call through the near pointer `p`, whose code is in the caller's segment. What
-// is called is where `p` points, not a word read there.
+// is called is where `p` points, not a word read there. Typed as code, `(*((code __far *)codebreaker_far(CS,(uint2)((code __near *)p))))(`, it is one where the
+// segment is a number, the function's own code segment (a far pointer's is a value read with it): called as a far one it would leave four bytes for its return address where `p`'s function takes two.
 static std::string ctd_near_calls(std::string body) {
-    static constexpr std::string_view kBegin = "(*((xunknown2 __far *)codebreaker_far(";
-    for (std::size_t k = body.find(kBegin); k != std::string::npos; k = body.find(kBegin, k + 1)) {
-        const std::size_t end = ctd_close(body, k);
-        if (end == std::string::npos || end >= body.size() || body[end] != '(') continue;
-        const std::size_t open = k + kBegin.size() - 1, close = ctd_close(body, open);
-        const std::vector<std::string> parts = ctd_args(std::string_view(body).substr(open + 1, close - open - 2));
-        if (parts.size() != 2 || !ctd_trim(parts[1]).starts_with("(uint2)")) continue;
-        body.replace(k, end - k, std::format("(*(code __near *){})", ctd_trim(parts[1])));
+    static constexpr std::string_view kWord = "(*((xunknown2 __far *)codebreaker_far(", kCode = "(*((code __far *)codebreaker_far(";
+    for (const std::string_view begin : {kWord, kCode}) {
+        for (std::size_t k = body.find(begin); k != std::string::npos; k = body.find(begin, k + 1)) {
+            const std::size_t end = ctd_close(body, k);
+            if (end == std::string::npos || end >= body.size() || body[end] != '(') continue;
+            const std::size_t open = k + begin.size() - 1, close = ctd_close(body, open);
+            const std::vector<std::string> parts = ctd_args(std::string_view(body).substr(open + 1, close - open - 2));
+            if (parts.size() != 2 || !ctd_trim(parts[1]).starts_with("(uint2)")) continue;
+            std::string to(ctd_trim(parts[1]));
+            if (begin == kCode) {
+                const std::string_view segment = ctd_trim(parts[0]);
+                if (!segment.starts_with("0x") && !segment.starts_with("codebreaker_cs(")) continue;
+                static constexpr std::string_view kNear = "(uint2)((code __near *)";
+                if (to.starts_with(kNear) && ctd_close(to, kNear.find("((")) == to.size()) to = to.substr(kNear.size(), to.size() - kNear.size() - 1);
+            }
+            body.replace(k, end - k, std::format("(*(code __near *){})", to));
+        }
     }
     return body;
 }
@@ -1468,7 +1478,7 @@ Result compilable(std::string_view said, std::string_view header, const Layout& 
             while (b > 0 && ctd_word(f.body[b - 1])) --b;
             const auto ty = types.find(f.body.substr(b, k - b));
             if (ty == types.end() || ctd_bytes(ty->second) != 4) continue;
-            for (const std::string_view cast : {std::string_view("(*(code *)"), std::string_view("(*((code __far *)")})
+            for (const std::string_view cast : {std::string_view("(*(code *)"), std::string_view("(*((code __far *)"), std::string_view("(*(code __near *)")})
                 if (f.body.compare(k + 3, cast.size(), cast) == 0) f.body.replace(k + 3 + cast.find("code"), 4, "code4");
         }
     }

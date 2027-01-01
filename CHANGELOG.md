@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **16-bit functions return as much as the original's** (2027-01-01). The ending that functions a Windows library exports have hid the upper half of a long: LZEXPAND's `LZSeek` and ten others
+  returned two of their four bytes. The other way round, 53 functions of Windows 95 that return nothing and end with a question whether a far pointer is null were taken for longs.
+- **Calls through a pointer in DOS programs** (2027-01-01): a far call is no longer handed the code segment as an argument, and a near call is written as a near call, not as a far one that
+  would take two words off the stack on its return.
 - **The functions of a 64-bit program without an exception table are found** (2027-01-01). EFI loaders and kernels of one's own often have none, and only their entry point came back as C.
   Now the functions they call, jump to at their end or keep the address of are found as well: the kernel of Picasso PC went from 1 function to 271. What only a computed address reaches is
   still not found. A program with the table is read as before.
