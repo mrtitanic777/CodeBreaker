@@ -3908,6 +3908,7 @@ void RulePropagateCopy::getOpList(vector<uint4> &oplist) const
 }
 
 extern bool storesIncomingSegment(Funcdata &data,Varnode *vn,PcodeOp *op);	// CodeBreaker: (coreaction.cc)
+extern Varnode *copiedFrom(Varnode *vn);
 
 int4 RulePropagateCopy::applyOp(PcodeOp *op,Funcdata &data)
 
@@ -3930,6 +3931,12 @@ int4 RulePropagateCopy::applyOp(PcodeOp *op,Funcdata &data)
 	if (vn->isAddrForce()) continue;		// Don't propagate if we are keeping the COPY anyway
 	// CodeBreaker: nor the segment of a far pointer kept in a local, a constant in all but name: its store went with the COPY
 	if (vn->isStackStore() && storesIncomingSegment(data,invn,op)) continue;
+	// CodeBreaker: nor what a call left in another place of the stack, when it came through a register: the same as the next test says of a value that did not
+	if (vn->isStackStore() && otherOp->getOut()->isAddrTied()) {
+	  Varnode *first = copiedFrom(invn);
+	  if (first->isAddrTied() && first->isWritten() && first->getDef()->isMarker() && first->getAddr() != otherOp->getOut()->getAddr())
+	    continue;
+	}
 	if (invn->isAddrTied() && otherOp->getOut()->isAddrTied() &&
 	    (otherOp->getOut()->getAddr() != invn->getAddr()))
 	  continue;		// We must not allow merging of different addrtieds

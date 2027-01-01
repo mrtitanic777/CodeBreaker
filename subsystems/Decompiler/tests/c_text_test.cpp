@@ -712,6 +712,27 @@ CB_TEST("decompile.c_text.the_parts_of_a_number_of_80_bits", [] {
     CB_CHECK(ct::internal::helpers_used(texts).find("static uint4 codebreaker_part10(float8 value, int4 at)") != std::string::npos);
 });
 
+// Windows NT 4's VIDEOPRT.SYS: a cast to a type of three bytes that C only has with four cleared nothing.
+CB_TEST("decompile.c_text.the_low_three_bytes_of_a_number", [] {
+    const auto with = [](const std::string& text) { return ct::internal::with_parts_of_wide_numbers(text); };
+    CB_CHECK_EQ(with("  _f.x = (s_a *)(uint4)(unkuint3)_f.x;\n"), std::string("  _f.x = (s_a *)((uint4)_f.x & 0xffffff);\n"));
+    CB_CHECK_EQ(with("  a = (uint4)\n      (unkuint3)((uint4)b >> 8) | c;\n"), std::string("  a = ((uint4)((uint4)b >> 8) & 0xffffff) | c;\n"));
+    CB_CHECK_EQ(with("  a = f((uint4)(unkuint3)*(int4 *)(p + 1),(uint4)(unkuint3)q->f_4[2]);\n"),
+                std::string("  a = f(((uint4)*(int4 *)(p + 1) & 0xffffff),((uint4)q->f_4[2] & 0xffffff));\n"));
+    const std::string other = "  Var2 = (unkuint3)((uint4)iVar2 >> 8);\n  a = CONCAT13(1,(unkuint3)b);\n";
+    CB_CHECK_EQ(with(other), other);
+});
+
+// Windows NT 4's NTBACKUP copies its arguments from the stack; NTVDM asks how long a segment is.
+CB_TEST("decompile.c_text.the_stack_at_entry_and_the_length_of_a_segment", [] {
+    const auto with = [](const std::string& text) { return ct::internal::with_parts_of_wide_numbers(text); };
+    CB_CHECK_EQ(with("int4 f(int4 a1,s_a *a2)\n\n{\n  p = (xunknown4 *)register0x00000010;\n}\n"), std::string("int4 f(int4 a1,s_a *a2)\n\n{\n  p = (xunknown4 *)((int4)&a1 - 4);\n}\n"));
+    for (const std::string other : {"int4 f(void)\n\n{\n  p = (xunknown4 *)register0x00000010;\n}\n", "int4 f(int4 a1)\n\n{\n  register0x00000010 = a1;\n}\n"}) CB_CHECK_EQ(with(other), other);
+    const std::string asks = "  a = SegmentLimit(b | 7);\n";
+    const std::string* texts[] = {&asks};
+    CB_CHECK(ct::internal::helpers_used(texts).find("#define SegmentLimit(s) codebreaker_segment_limit(s)") != std::string::npos);
+});
+
 CB_TEST("decompile.c_text.a_call_without_its_last_arguments_has_zeros_for_them", [] {
     const std::string text = "int4 __cdecl notify(int4 what,int4 of,int4 a3)\n\n{\n  notify(0,g(\",)\",notify(1)));\n  notify(1,2,3);\n  notify();\n  h = notify;\n}\n";
     CB_CHECK_EQ(ct::internal::with_all_arguments(text, {{"notify", 3}}),

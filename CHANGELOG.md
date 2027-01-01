@@ -76,6 +76,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   not the last byte of the table before it (ADVAPI32's password functions, 192 places in 74 programs), and a loop over a table among the code ends at the table, not at the name of the
   function behind it. An argument pushed before a jump belongs to the call it is counted for, one left out is a zero, and 3,748 more functions of Windows have their argument
   sizes, from the import libraries of the SDK and the DDK (four were wrong, `OleDraw` among them). The parts of an 80-bit number compile (OLEAUT32).
+- **32-bit C: half of a register is stored, and three bytes are three** (2027-01-01), found the same way. Part of what a call left in a buffer is stored where the original stores
+  it (the Event Log service of Windows NT 4.0 did not start: the path of its log had a length of nothing). The low three bytes of a number are cut out of it, where a cast cleared
+  nothing (209 places in 133 programs; the video port driver answered success after a failure). A function that copies its arguments from the stack (NTBACKUP) and one that asks
+  how long a segment is (NTVDM) are C that compiles.
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

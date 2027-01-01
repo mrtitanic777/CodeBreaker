@@ -604,7 +604,7 @@ std::string helpers_used(std::span<const std::string* const> texts) {
     static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"}, kTables[] = {"sgdt", "sidt", "lgdt", "lidt"};
     std::set<std::string, std::less<>> ports, own_ports, copies, interrupts, tables;
     std::set<std::string, std::less<>> leaves;   // (the names the decompiler has for CPUID with one number or another)
-    bool three = false, locked = false, bits = false, wide = false, clock = false, reads_msr = false, writes_msr = false;
+    bool three = false, locked = false, bits = false, wide = false, limit = false, clock = false, reads_msr = false, writes_msr = false;
     for (const std::string* text : texts)
         with_words(*text, [&](std::string_view word, std::size_t, std::size_t& end) {
             if (text->compare(end, 1, "(") != 0) return std::string(word);
@@ -614,6 +614,7 @@ std::string helpers_used(std::span<const std::string* const> texts) {
             locked = locked || word == "LOCK" || word == "UNLOCK";
             bits = bits || word == "POPCOUNT";
             wide = wide || word == "codebreaker_part10";
+            limit = limit || word == "SegmentLimit";
             clock = clock || word == "rdtsc";
             reads_msr = reads_msr || word == "rdmsr";
             writes_msr = writes_msr || word == "wrmsr";
@@ -660,6 +661,10 @@ std::string helpers_used(std::span<const std::string* const> texts) {
                "  r[0] = a; r[1] = b; r[2] = d; r[3] = c;\n  return r;\n}\n";
         for (const std::string& name : leaves) out += "#define " + name + "(leaf) codebreaker_cpuid(leaf)\n";
     }
+    // (LSL: how long the segment of a selector is; 0 for one that is none)
+    if (limit)
+        out += "static uint4 codebreaker_segment_limit(uint4 selector)\n{\n  uint4 limit;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__(\"xorl %0, %0\\n\\tlsll %1, %0\" : \"=&r\"(limit) : \"r\"(selector));\n#else\n"
+               "  __asm {\n    mov ecx, selector\n    xor eax, eax\n    lsl eax, ecx\n    mov limit, eax\n  }\n#endif\n  return limit;\n}\n#define SegmentLimit(s) codebreaker_segment_limit(s)\n";
     // (the Pentium's: their bytes, for a compiler older than the instructions)
     if (clock)
         out += "static uint8 codebreaker_rdtsc(void)\n{\n  uint4 lower, upper;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"rdtsc\" : \"=a\"(lower), \"=d\"(upper));\n#else\n"
@@ -748,7 +753,74 @@ std::string with_all_arguments(std::string text, const std::map<std::string, std
     return text;
 }
 
+// The low three bytes of a number, `(uint4)(unkuint3)x`: C has no type of three bytes, and with four the cast clears nothing. VIDEOPRT.SYS clears
+// all but them of a local nobody set, looks at the fourth for "a device was found", and said so when none was.
+static std::string with_three_bytes(std::string text) {
+    static constexpr std::string_view kThree = "(unkuint3)", kWhole = "(uint4)";
+    const auto space = [](char c) { return c == ' ' || c == '\n'; };
+    const auto closed = [&](std::size_t at) {   // (behind what the bracket at `at` opens)
+        int deep = 0;
+        do {
+            if (text[at] == '(' || text[at] == '[') ++deep;
+            else if (text[at] == ')' || text[at] == ']') --deep;
+            ++at;
+        } while (deep > 0 && at < text.size());
+        return at;
+    };
+    for (std::size_t at = 0; (at = text.find(kThree, at)) != std::string::npos; ++at) {
+        std::size_t whole = at;
+        while (whole > 0 && space(text[whole - 1])) --whole;
+        if (whole < kWhole.size() || text.compare(whole - kWhole.size(), kWhole.size(), kWhole) != 0) continue;
+        whole -= kWhole.size();
+        const std::size_t from = at + kThree.size();
+        std::size_t end = from;
+        const auto skip = [&] { while (end < text.size() && space(text[end])) ++end; };
+        for (skip(); end < text.size() && (text[end] == '*' || text[end] == '&' || text[end] == '~' || text[end] == '-'); skip()) ++end;
+        while (end < text.size() && text[end] == '(') {   // (casts, or an expression in brackets)
+            const std::size_t next = closed(end);
+            const std::string_view inside = std::string_view(text).substr(end + 1, next - end - 2);
+            const bool cast = next < text.size() && (variable_word(text[next]) || text[next] == '(' || text[next] == '*' || text[next] == '&') &&
+                              std::ranges::all_of(inside, [](char c) { return variable_word(c) || c == ' ' || c == '*'; });
+            end = next;
+            if (!cast) break;
+            for (; end < text.size() && (text[end] == '*' || text[end] == '&');) ++end;
+        }
+        while (end < text.size() && variable_word(text[end])) ++end;
+        while (end < text.size()) {   // (its members, its index, its arguments)
+            if (text[end] == '(' || text[end] == '[') {
+                end = closed(end);
+            } else if (text[end] == '.' || text.compare(end, 2, "->") == 0) {
+                end += text[end] == '.' ? 1 : 2;
+                while (end < text.size() && variable_word(text[end])) ++end;
+            } else {
+                break;
+            }
+        }
+        text = text.substr(0, whole) + "((uint4)" + text.substr(from, end - from) + " & 0xffffff)" + text.substr(end);
+        at = whole;
+    }
+    return text;
+}
+
+// The stack where the function began, `register0x00000010`: its return address is there and its first parameter behind it. NTBACKUP copies its arguments
+// from there on as so many bytes.
+static std::string with_the_stack_at_entry(std::string text) {
+    static constexpr std::string_view kStack = "register0x00000010";
+    if (text.find(kStack) == std::string::npos) return text;
+    const std::size_t body = text.find("\n{"), said = body == std::string::npos ? body : text.rfind("*/", body);   // (a comment may stand before its heading)
+    const std::size_t open = text.find('(', said == std::string::npos ? 0 : said);
+    if (body == std::string::npos || open == std::string::npos || open > body) return text;
+    const std::size_t last = text.find_first_of(",)", open);
+    std::size_t from = last;
+    while (from > open + 1 && variable_word(text[from - 1])) --from;
+    const std::string first = text.substr(from, last - from);
+    if (first.empty() || first == "void" || text[last - 1] == '(') return text;
+    if (Regex(R"(register0x00000010\s*=[^=])").search(text)) return text;   // (it is moved)
+    return text::replace_all(text, kStack, "((int4)&" + first + " - 4)");
+}
+
 std::string with_parts_of_wide_numbers(std::string text) {
+    text = with_the_stack_at_entry(std::move(text));
     static constexpr std::string_view kWide = "(unkuint10)", kBits = "(BADTYPE)";
     // where what a cast is of ends: casts, a name, and its members, its index or its arguments
     const auto end_of = [&](std::size_t at) -> std::optional<std::size_t> {
@@ -790,6 +862,7 @@ std::string with_parts_of_wide_numbers(std::string text) {
     for (std::size_t at = 0; (at = text.find(kBits, at)) != std::string::npos; ++at)
         if (const auto end = end_of(at + kBits.size()))
             text = text.substr(0, at) + "codebreaker_bits8(" + text.substr(at + kBits.size(), *end - at - kBits.size()) + ")" + text.substr(*end);
+    text = with_three_bytes(std::move(text));
     // (the processor makes no double of an unsigned number of 64 bits: such a cast is of a double's own eight bytes, kept in a local of bytes)
     static constexpr std::string_view kCounted = "(float8)(*(uint8 *)";
     if (text.find(kCounted) != std::string::npos) {
