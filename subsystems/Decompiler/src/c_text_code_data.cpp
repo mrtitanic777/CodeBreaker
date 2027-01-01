@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <format>
 
+#include "decompile/describe.hpp"
 #include "decompile/data.hpp"
 #include "core/error.hpp"
 #include "core/io.hpp"
@@ -109,7 +110,7 @@ CodeData code_segment_data(const std::vector<std::pair<std::string, const CodeRe
     if (found.empty()) return out;
     const formats::ne::Module ne = formats::ne::Module::open_file(module);
     std::map<std::int64_t, formats::ne::Segment> segs;
-    for (const formats::ne::Segment& s : ne.segments()) segs[s.index] = s;
+    for (const formats::ne::Segment& s : describe::segments_read(ne)) segs[s.index] = s;
     std::map<std::int64_t, std::vector<std::int64_t>> starts;
     for (const auto& [va, place] : d.where_map) starts[place.seg].push_back(place.off);
     std::map<std::int64_t, std::vector<Run>> runs;
@@ -464,7 +465,7 @@ std::map<std::int64_t, std::vector<std::pair<std::int64_t, std::int64_t>>> selec
     const formats::ne::Module ne = formats::ne::Module::open_file(module);
     const std::vector<formats::ne::Entry> entries = ne.entries();
     std::map<std::int64_t, std::vector<std::pair<std::int64_t, std::int64_t>>> out;
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : describe::segments_read(ne)) {
         if (s.file_offset == 0) continue;
         const ByteView raw = io::checked_range(ne.data(), s.file_offset, s.length);
         for (const formats::ne::Relocation& r : ne.relocations(s)) {

@@ -198,6 +198,20 @@ CB_TEST("decompile.c_text.the_upper_bytes_of_a_parameter_are_a_local", [] {
                 "int2 f(a3)\nint2 a3;\n{\n  uint4 param_bytes_7;\n  xunknown4 x;\n  param_bytes_7 = SUB43(x,1);\n  x = CONCAT31(param_bytes_7,1);\n}");
     const std::string read_first = "int2 f(a3)\nint2 a3;\n{\n  x = stack0x0007;\n  stack0x0007 = 1;\n}";
     CB_CHECK_EQ(ct::with_split_parameters(read_first), read_first);
+
+    // a text of another data segment, by its name: in a far pointer, and as two words
+    const std::string_view kept("ab\0\0%d\n\0\x01z\0", 11);
+    const cb::Bytes segment(kept.begin(), kept.end());
+    const std::map<std::int64_t, cb::ByteView> segments{{5, segment}};
+    std::set<std::pair<std::int64_t, std::int64_t>> named;
+    const std::string sel = "((uint2)((uint4)(void __far *)codebreaker_segment_5 >> 16))", other = "((uint2)((uint4)(void __far *)codebreaker_segment_6 >> 16))";
+    CB_CHECK_EQ(ct::with_named_texts("f(1,MK_FP(" + sel + ",4),0," + sel + ",g(0x4," + sel + "),CONCAT22(" + sel + ",0x0003));", segments, named),
+                "f(1,MK_FP(" + sel + ",text_5_0004),text_5_0000," + sel + ",g(text_5_0004," + sel + "),CONCAT22(" + sel + ",text_5_0003));");
+    CB_CHECK((named == std::set<std::pair<std::int64_t, std::int64_t>>{{5, 0}, {5, 3}, {5, 4}}));
+    // (inside a text, at what is none, a variable, another segment: as they are)
+    const std::string left = "f(1," + sel + ",5," + sel + ",8," + sel + ",x4," + sel + ",4," + other + ",(char *)0x4," + sel + ",MK_FP(" + sel + ",x + 4));";
+    CB_CHECK_EQ(ct::with_named_texts(left, segments, named), left);
+    CB_CHECK_EQ(ct::text_of_segment(segment, 4).value_or(""), "%d\n");
 });
 
 CB_TEST("decompile.c_text.a_word_of_a_long_is_used_as_a_word", [] {

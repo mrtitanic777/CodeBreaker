@@ -374,6 +374,12 @@ std::string with_function_bytes(std::string text, const std::function<bool(std::
 // `stack0x0007`, the decompiler's name for the upper bytes of a parameter that it splits, as a local of its own, where the function sets it before it
 // reads it. Read first, they are the caller's: the text stays, and does not compile.
 std::string with_split_parameters(std::string text);
+// A text of one of the module's data segments passed as its offset, a plain number, beside the segment (`f(0x28,((uint2)((uint4)(void __far *)codebreaker_segment_5 >> 16)))`
+// or the far pointer made of both): the number by the text's name, text_5_0028. `segments`: each such segment's bytes; the names used are added to `named`, as
+// segment and offset.
+std::string with_named_texts(std::string text, const std::map<std::int64_t, ByteView>& segments, std::set<std::pair<std::int64_t, std::int64_t>>& named);
+// The text that starts at `at` of a segment (right behind another's end, or at its start); nullopt: none does.
+std::optional<std::string> text_of_segment(ByteView segment, std::int64_t at);
 // The variables a function uses fewer bytes of than others do, each written as those bytes: `(*(uint2 *)&xRam101803dc)`. `narrower` answers with the
 // type for a name (`uint2 *`), or with nothing where the name is used whole.
 std::string with_narrower_globals(std::string text, const std::function<std::optional<std::string>(std::string_view prefix, std::uint32_t address)>& narrower);

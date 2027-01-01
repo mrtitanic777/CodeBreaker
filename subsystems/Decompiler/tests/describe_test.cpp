@@ -13,6 +13,7 @@
 //  - a code segment whose table says it has no data in the file is read as empty;
 //  - a program that sets no data segment is an UnsupportedError.
 
+#include "decompile/data.hpp"
 #include "decompile/describe.hpp"
 
 #include <algorithm>
@@ -898,13 +899,18 @@ CB_TEST("decompile.describe.a_text_in_a_code_segment_is_no_function", [] {
         over(0x200, {0xB8, static_cast<std::uint8_t>(to), 0, 0xBA, 0xFF, 0xFF, 0x52, 0x50, 0x90, 0x90, 0x90, 0x90, 0xCB});
         CB_CHECK_EQ(dsc::find_functions(formats::ne::Module::open(loaded)).contains(cb::core16::SegOff{2, static_cast<std::uint32_t>(to)}), to == 0x1C);
     }
-    // a segment of texts alone: one far block, however its bytes decode
+    // a segment of texts alone: data, with no function in it, however its bytes decode
     std::fill(f.begin() + 0x300, f.begin() + 0x330, std::uint8_t{'a'});
     f[0x30F] = f[0x31F] = f[0x32F] = 0;
     const auto texts = dsc::find_functions(formats::ne::Module::open(f));
-    CB_CHECK_EQ(texts.size(), 2u);
-    const auto block = texts.find(cb::core16::SegOff{2, 0});
-    CB_CHECK(block != texts.end() && block->second == dsc::Distance::Far);
+    CB_CHECK_EQ(texts.size(), 1u);
+    CB_CHECK(texts.contains(cb::core16::SegOff{1, 0}));
+    const auto read = dsc::segments_read(formats::ne::Module::open(f));
+    CB_CHECK(!read.at(0).is_data() && read.at(1).is_data());
+    const auto texts_module = formats::ne::Module::open(f);   // (and as C of the code's class: the linker leaves it its place)
+    CB_CHECK(cb::decompile::data::far_segments({{std::uint16_t{2}, Bytes(f.begin() + 0x300, f.begin() + 0x330)}}, &texts_module)
+                 .find("\n#pragma data_seg(\"CODEBREAKER_SEGMENT_2\", \"MCODE\")\n#pragma data_seg()\n") != std::string::npos);
+    CB_CHECK(!formats::ne::Module::open(f).segments().at(1).is_data());   // (as the file marks it)
 });
 
 // A function only its offset names, by a fix-up of its own beside the selector's (NETDI's 49:1A26, a dialog's procedure), its frame made by the other encoding

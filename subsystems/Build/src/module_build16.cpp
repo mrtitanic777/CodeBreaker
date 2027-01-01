@@ -1238,7 +1238,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {wcc, env, true}, .wlink = wlink,
             .wasm = ow.tool("wasm"), .env = env};
     c.iface = s.interface_of(original);
-    for (const formats::ne::Segment& sg : c.ne.segments()) c.segs[sg.index] = sg;
+    for (const formats::ne::Segment& sg : decompile::describe::segments_read(c.ne)) c.segs[sg.index] = sg;
     c.by_va = m.made.by_va();
     c.mtexts = m.made.texts();
     c.mheader = decompile::period16::header(m.made.header());   // (what the functions compile against, in the period's spelling)
@@ -1498,11 +1498,16 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     // ... and where the original's was: its code segments first, by their numbers (segment n is the original's segment n -- what reaches one by its
     // number finds it), what the build adds (CODE<n>X, the runtime's _TEXT) after them
     std::vector<std::uint32_t> code_numbers, data_numbers;   // (data_numbers: the ones that are not code)
-    for (const auto& [n, sg] : c.segs) (sg.is_data() ? data_numbers : code_numbers).push_back(n);
-    const bool all_rebuilt = !code_numbers.empty() && std::all_of(code_numbers.begin(), code_numbers.end(), [&](std::uint32_t n) { return c.by_segment.contains(n); });
+    std::set<std::uint32_t> text_numbers;                    // (the code segments that hold only texts: data to the C, code to the loader)
+    for (const auto& [n, sg] : c.segs) {
+        const bool data = c.ne.segments().at(n - 1).is_data();
+        (data ? data_numbers : code_numbers).push_back(n);
+        if (!data && sg.is_data()) text_numbers.insert(n);
+    }
+    const bool all_rebuilt = !code_numbers.empty() && std::all_of(code_numbers.begin(), code_numbers.end(), [&](std::uint32_t n) { return c.by_segment.contains(n) || text_numbers.contains(n); });
     if (all_rebuilt) {
         std::vector<std::string> segment_names;
-        for (std::uint32_t n : code_numbers) segment_names.push_back(std::format("segment CODE{}", n));
+        for (std::uint32_t n : code_numbers) segment_names.push_back(std::format("segment {}{}", text_numbers.contains(n) ? "CODEBREAKER_SEGMENT_" : "CODE", n));
         std::string order_line = "order clname MCODE " + text::join(segment_names, " ");
         // the data segments after them, each at its number as there: the automatic one (its classes) and those carried as they were
         // (CODEBREAKER_SEGMENT_<n>, class FAR_DATA). Anything the build adds goes after all of the original's -- a runtime helper's code put before a
@@ -1533,7 +1538,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     } else {
         std::vector<std::string> missing;
         for (std::uint32_t n : code_numbers)
-            if (!c.by_segment.contains(n)) missing.push_back(std::to_string(n));
+            if (!c.by_segment.contains(n) && !text_numbers.contains(n)) missing.push_back(std::to_string(n));
         b.layout = "segments renumbered: the original's code segments [" + text::join(missing, ", ") + "] are not all rebuilt";
     }
     // the module's resources

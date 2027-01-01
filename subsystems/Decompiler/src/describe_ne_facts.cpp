@@ -2242,14 +2242,14 @@ std::set<SegOff> named_by_number(const formats::ne::Module& ne, const std::set<S
     std::set<std::uint64_t> placed;   // (a fix-up's word is no number: its place in the file)
     std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
     for (const SegOff& place : at) starts[static_cast<std::uint32_t>(place.seg)].push_back(static_cast<std::uint32_t>(place.off));
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : segments_read(ne)) {
         for (const formats::ne::InternalPlace& p : ne.internal_places(s)) {
             reached.insert(SegOff{p.segment, p.offset});
             placed.insert(s.file_offset + p.site);
         }
     }
     const ByteView file = ne.data();
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : segments_read(ne)) {
         const auto own = starts.find(s.index);
         if (s.is_data() || s.file_offset == 0 || own == starts.end()) continue;
         const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
@@ -2276,7 +2276,7 @@ std::map<SegOff, std::set<SegOff>> named_by_halves(const formats::ne::Module& ne
     std::map<std::uint32_t, std::vector<std::uint32_t>> starts;
     for (const SegOff& place : at) starts[static_cast<std::uint32_t>(place.seg)].push_back(static_cast<std::uint32_t>(place.off));
     const ByteView file = ne.data();
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : segments_read(ne)) {
         const auto own = starts.find(s.index);
         if (s.is_data() || s.file_offset == 0 || own == starts.end()) continue;
         std::map<std::int64_t, std::uint32_t> selectors;   // (where a segment's selector alone is written: a fix-up's place is told as two bytes before)
@@ -2316,7 +2316,7 @@ std::vector<FaultRange> fault_ranges(const formats::ne::Module& ne) {
     for (const formats::ne::Entry& e : ne.entries())
         if (e.kind != formats::ne::Entry::Kind::Unused && e.ordinal == *ordinal) table = SegOff{e.segment, e.offset};
     const ByteView file = ne.data();
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : segments_read(ne)) {
         if (s.index != table.seg || s.file_offset == 0) continue;
         const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
         const ByteView bytes = file.subspan(from, std::min<std::size_t>(s.length, file.size() - from));
@@ -2337,7 +2337,7 @@ NearCodeTables near_code_tables(const formats::ne::Module& ne, const std::set<Se
     NearCodeTables out;
     const std::uint32_t auto_seg = ne.header().autodata_segment;
     std::map<std::uint32_t, formats::ne::Segment> segs;
-    for (const formats::ne::Segment& s : ne.segments()) segs[s.index] = s;
+    for (const formats::ne::Segment& s : segments_read(ne)) segs[s.index] = s;
     const auto auto_it = segs.find(auto_seg);
     if (auto_seg == 0 || auto_it == segs.end() || auto_it->second.file_offset == 0) return out;
     const ByteView file = ne.data();

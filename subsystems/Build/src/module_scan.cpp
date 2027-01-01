@@ -237,7 +237,7 @@ std::string beyond_c(ByteView code, std::uint32_t start, std::uint32_t end) {
 
 bool segment_number_fixups(const formats::ne::Module& ne) {
     bool seen = false;
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : decompile::describe::segments_read(ne)) {
         if (!(s.flags & formats::ne::kRelocInfo) || s.file_offset == 0) continue;
         for (const formats::ne::Relocation& r : ne.relocations(s)) {
             if ((r.flags & 3) != 0) continue;   // not a place of the module's own
@@ -250,7 +250,7 @@ bool segment_number_fixups(const formats::ne::Module& ne) {
 }
 
 bool entry_offset_fixups(const formats::ne::Module& ne) {
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : decompile::describe::segments_read(ne)) {
         if (!(s.flags & formats::ne::kRelocInfo) || s.file_offset == 0) continue;
         for (const formats::ne::Relocation& r : ne.relocations(s)) {
             const auto* own = std::get_if<formats::ne::InternalRef>(&r.target);
@@ -352,7 +352,7 @@ bool ax_only_handed_back(std::string_view body) {
 // loader's chain (where the next one of the same target is), not where it goes.
 static std::map<std::pair<std::uint32_t, std::uint32_t>, std::pair<std::uint32_t, std::uint32_t>> far_places(const formats::ne::Module& ne) {
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::pair<std::uint32_t, std::uint32_t>> out;
-    for (const formats::ne::Segment& s : ne.segments())
+    for (const formats::ne::Segment& s : decompile::describe::segments_read(ne))
         for (const formats::ne::InternalPlace& p : ne.internal_places(s))
             if (p.source != 5) out[{s.index, p.site}] = {p.segment, p.offset};
     return out;
@@ -612,7 +612,7 @@ std::optional<std::uint32_t> calls_on_another_ds(const std::vector<desc::Insn>& 
 std::map<std::string, std::uint32_t> other_ds_calls(const formats::ne::Module& ne, const Places& at) {
     std::map<std::string, std::uint32_t> out;
     const ByteView file = ne.data();
-    for (const formats::ne::Segment& s : ne.segments()) {
+    for (const formats::ne::Segment& s : decompile::describe::segments_read(ne)) {
         if (s.file_offset == 0) continue;
         const std::size_t from = std::min<std::size_t>(s.file_offset, file.size());
         const ByteView code = file.subspan(from, std::min<std::size_t>(s.length, file.size() - from));
@@ -666,7 +666,7 @@ std::optional<std::uint32_t> loaded_for_a_call(const std::vector<desc::Insn>& in
 
 std::set<std::string> register_argument_calls(const formats::ne::Module& ne, const Places& at) {
     std::map<std::uint32_t, formats::ne::Segment> segs;
-    for (const formats::ne::Segment& s : ne.segments()) segs[s.index] = s;
+    for (const formats::ne::Segment& s : decompile::describe::segments_read(ne)) segs[s.index] = s;
     std::map<std::uint32_t, std::vector<std::pair<std::uint32_t, std::string>>> by_seg;
     for (const auto& [place, name] : at) by_seg[place.seg].emplace_back(place.off, name);   // (offsets in order, as `at` is)
     std::set<std::string> out;

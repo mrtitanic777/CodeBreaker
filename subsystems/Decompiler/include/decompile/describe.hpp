@@ -415,6 +415,9 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
 // --- NE: finding functions and how they return ---------------------------------------------------------------------
 // Every function start that can be established, and whether it is far or near.
 std::map<SegOff, Distance> find_functions(const formats::ne::Module& module);
+// The module's segments as they are to be read: a code segment that holds nothing but texts (Microsoft's compiler puts constant texts there: NETDI's 54) is
+// data, and its C names it as it does the other data segments.
+std::vector<formats::ne::Segment> segments_read(const formats::ne::Module& module);
 // The places in a code segment kept as near pointers in words of the data it calls through (`mov word [9A44h], 282h` ... `call word [9A44h]`): the word,
 // and the function's offset in the segment.
 std::set<std::pair<std::uint16_t, std::uint16_t>> near_pointer_targets(ByteView code);

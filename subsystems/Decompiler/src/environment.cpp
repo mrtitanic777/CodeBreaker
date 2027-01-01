@@ -1,4 +1,5 @@
 // cb-unity: alone (helpers named for what they do here)
+#include "decompile/describe.hpp"
 #include "decompile/environment.hpp"
 
 #include <algorithm>
@@ -80,7 +81,7 @@ struct CorpusModules::Impl {
         auto ne = std::make_shared<Ne>(Ne{formats::ne::Module::open_file(path), {}, {}, fs::to_text(path)});
         for (const formats::ne::Entry& e : ne->module.entries())
             if (e.kind == formats::ne::Entry::Kind::Fixed || e.kind == formats::ne::Entry::Kind::Moveable) ne->entries.insert_or_assign(e.ordinal, e);
-        for (const formats::ne::Segment& s : ne->module.segments()) ne->segments.insert_or_assign(s.index, s);
+        for (const formats::ne::Segment& s : describe::segments_read(ne->module)) ne->segments.insert_or_assign(s.index, s);
         return ne;
     }
 

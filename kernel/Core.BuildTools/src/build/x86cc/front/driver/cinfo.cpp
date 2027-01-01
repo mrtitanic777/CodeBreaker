@@ -448,6 +448,10 @@ static segment_id AddSeg( FrontRun& front, const char *segname, const char *clas
     }
     for( lnk = &front.cinfo->userSegments; (useg = *lnk) != NULL; lnk = &useg->next ) {
         if( strcmp( segname, useg->name ) == 0 ) {
+            /* one that holds an object based on it is far, though "#pragma data_seg" named it first (to give its class): not one of DGROUP's */
+            if( segtype == SEGTYPE_BASED && useg->segtype == SEGTYPE_DATA ) {
+                useg->segtype = SEGTYPE_BASED;
+            }
             return( useg->segid ); /* was return( segment ) */
         }
     }
