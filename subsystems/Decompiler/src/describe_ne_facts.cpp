@@ -40,7 +40,7 @@ std::set<std::int64_t> jump_targets(const std::vector<Insn>& ins) {
 // WRITE's sub_70_0000 keeps its table at 70:00EF and its return at 70:00FD, which `add [bp+di+2EDh], al` at 00FC swallowed: no return was seen
 // to carry its DX:AX, and its callers' C read one word of it.
 std::vector<Insn> decode_resynced(const Code16& code, std::int64_t start, std::int64_t end) {
-    std::vector<Insn> ins = code.decode(start, end, true);
+    std::vector<Insn> ins = function_code(code, start, end, true);
     for (int round = 0; round < 16; ++round) {
         std::set<std::int64_t> starts;
         for (const Insn& i : ins) starts.insert(i.address);
@@ -70,18 +70,26 @@ std::vector<Insn> decode_resynced(const Code16& code, std::int64_t start, std::i
 
 // The instructions of a function that lies from `from` to `end`. A switch's table of offsets is no code: read in one line, a function ended there, or at the
 // first bytes of it that are no instruction. A table (`jmp word ptr cs:[bx + 2322h]`) is stepped over, up to the first place it sends to; past other bytes that
-// decode to nothing, the reading goes on at the next place a jump of the function lands. `cases`: the places its tables send to are added.
-std::vector<Insn> function_code(const Code16& code, std::int64_t from, std::int64_t end, bool detail, std::set<std::int64_t>* cases = nullptr) {
-    const auto word = [&](std::int64_t at) -> std::int64_t { return code.bytes()[static_cast<std::size_t>(at)] | code.bytes()[static_cast<std::size_t>(at + 1)] << 8; };
+// decode to nothing, the reading goes on at the next place a jump of the function lands (a jump it can come to: SYSDETMG's 5:B05E has a table of numbers behind
+// its return, and what looks like a jump in there led on to a "cli"). `cases`: the places its tables send to are added.
+// `decode(a, b)`: those from a up to b, in a line.
+template <class Decode>
+std::vector<Insn> past_tables(const Decode& decode, ByteView code, std::int64_t from, std::int64_t end, std::set<std::int64_t>* cases) {
+    const auto word = [&](std::int64_t at) -> std::int64_t { return code[static_cast<std::size_t>(at)] | code[static_cast<std::size_t>(at + 1)] << 8; };
     std::vector<Insn> out;
     std::set<std::int64_t> lands;   // (where its jumps and tables go)
+    bool comes = true;              // (false behind a return or a jump, up to the next place something lands)
     for (std::int64_t pos = from; pos < end;) {
-        std::vector<Insn> ins = code.decode(pos, end, detail);
+        std::vector<Insn> ins = decode(pos, end);
         std::int64_t next = end, cut = end;
+        comes = true;
         for (const Insn& i : ins) {
             if (i.address >= cut) break;
+            comes = comes || lands.contains(i.address);
+            const bool here = comes;
+            if (i.mn.starts_with("ret") || i.mn.starts_with("iret") || i.mn == "jmp" || i.mn == "ljmp") comes = false;
             const auto to = i.mn.starts_with('j') || i.mn.starts_with("loop") ? number_of(i.op_str) : std::nullopt;
-            if (to && i.mn != "ljmp") lands.insert(*to & 0xFFFF);
+            if (to && here && i.mn != "ljmp") lands.insert(*to & 0xFFFF);
             static constexpr std::string_view kTable = "word ptr cs:[";
             const std::size_t plus = i.op_str.find(" + 0x");
             if (i.mn != "jmp" || !i.op_str.starts_with(kTable) || plus == std::string::npos) continue;
@@ -114,6 +122,22 @@ std::vector<Insn> function_code(const Code16& code, std::int64_t from, std::int6
     }
     return out;
 }
+
+}  // namespace
+
+std::vector<Insn> function_code(const Code16& code, std::int64_t from, std::int64_t end, bool detail, std::set<std::int64_t>* cases) {
+    from = std::clamp<std::int64_t>(from, 0, code.size());
+    return past_tables([&](std::int64_t a, std::int64_t b) { return code.decode(a, b, detail); }, code.bytes(), from, std::clamp<std::int64_t>(end, from, code.size()), cases);
+}
+
+std::vector<Insn> function_code(ByteView code, std::int64_t from, std::int64_t end, bool detail) {
+    const auto size = static_cast<std::int64_t>(code.size());
+    from = std::clamp<std::int64_t>(from, 0, size);
+    return past_tables([&](std::int64_t a, std::int64_t b) { return decode16(code.subspan(static_cast<std::size_t>(a), static_cast<std::size_t>(b - a)), a, detail); }, code, from,
+                       std::clamp<std::int64_t>(end, from, size), nullptr);
+}
+
+namespace {
 
 // A code segment's instructions, function by function (function_code). Read in one line from its start, a segment ended at the first bytes that are no
 // instruction: SETUPX's segment 22 was read to 2345h of its 789Ch, and what its callers say of a function (what they push, whether they read its AX or DX) was
@@ -360,7 +384,7 @@ bool loader_gives_data(ByteView code, std::int64_t off) {
 // -- or nullopt when it keeps no such frame (its reads are not known here).
 std::optional<std::int64_t> args_read(const Code16& code, std::int64_t start, std::int64_t end, Distance kind) {
     if (windows_far_prologue(code.bytes(), start)) return std::nullopt;
-    const std::vector<Insn> ins = code.decode(start, std::min(end, start + 0x4000), true);
+    const std::vector<Insn> ins = function_code(code, start, std::min(end, start + 0x4000), true);
     std::size_t k;
     if (!ins.empty() && ins[0].mn == "enter") {
         k = 1;
@@ -2202,7 +2226,7 @@ std::set<SegOff> named_by_number(const formats::ne::Module& ne, const std::set<S
         std::vector<std::uint32_t>& offs = own->second;
         std::sort(offs.begin(), offs.end());
         for (std::size_t k = 0; k < offs.size(); ++k) {
-            for (const Insn& i : code.decode(offs[k], k + 1 < offs.size() ? offs[k + 1] : code.size(), true)) {
+            for (const Insn& i : function_code(code, offs[k], k + 1 < offs.size() ? offs[k + 1] : code.size(), true)) {
                 if (i.operands.empty() || i.operands.back().kind != OperandKind::Immediate) continue;
                 const std::int64_t value = i.operands.back().imm & 0xFFFF;
                 const SegOff place{s.index, static_cast<std::uint32_t>(value)};
@@ -2233,7 +2257,7 @@ std::map<SegOff, std::set<SegOff>> named_by_halves(const formats::ne::Module& ne
         std::vector<std::uint32_t>& offs = own->second;
         std::sort(offs.begin(), offs.end());
         for (std::size_t k = 0; k < offs.size(); ++k) {
-            const std::vector<Insn> ins = code.decode(offs[k], k + 1 < offs.size() ? offs[k + 1] : code.size(), true);
+            const std::vector<Insn> ins = function_code(code, offs[k], k + 1 < offs.size() ? offs[k + 1] : code.size(), true);
             const auto number = [](const Insn& i) { return eq_any(i.mn, {"mov", "push"}) && !i.operands.empty() && i.operands.back().kind == OperandKind::Immediate; };
             for (std::size_t q = 0; q < ins.size(); ++q) {
                 const auto selector = number(ins[q]) ? selectors.find(ins[q].end() - 2) : selectors.end();
@@ -2758,14 +2782,14 @@ bool DxReturns::every_way(const SegOff& place, const std::set<SegOff>& four, boo
                 for (std::int64_t o : st->second)
                     if (o > off) later.push_back(o);
             std::int64_t end = !later.empty() ? later[0] : img.size();
-            std::vector<Insn> ins = img.decode(off, end, true);
+            std::vector<Insn> ins = function_code(img, off, end, true);
             // (one that runs on into the next function's start, with no return or jump of its own at the end, is that code
             // too: SETUPX's 3:8246 is cut by a start found inside one of its instructions, 3:8259)
             for (int n = 0; n < 4; ++n) {
                 if (ins.empty() || ends_flow(ins.back().mn) || end - ins.back().end() >= 16 || end >= img.size()) break;
                 std::erase_if(later, [&](std::int64_t o) { return o <= end; });
                 end = !later.empty() ? later[0] : img.size();
-                ins = img.decode(off, end, true);
+                ins = function_code(img, off, end, true);
             }
             // (a jump out of its range into the middle of other code in the segment -- GDI's 1:1268, a body shared by several entries, jumps to
             // 1:52D6 and 1:5281, which set DX and return: that code is its ways too, to the end of the function it lies in)
@@ -3270,7 +3294,7 @@ std::set<SegOff> unread_dx(const NeDescription& d, const std::set<SegOff>& expor
         const auto& offs = starts[it->seg];
         const auto next = std::upper_bound(offs.begin(), offs.end(), static_cast<std::int64_t>(it->off));
         const Code16& code = d.loaded(it->seg);
-        const std::vector<Insn> body = code.decode(it->off, next == offs.end() ? code.size() : *next, true);
+        const std::vector<Insn> body = function_code(code, it->off, next == offs.end() ? code.size() : *next, true);
         for (std::size_t k = 0; k < body.size() && !out; ++k) {
             if (body[k].mn != "ret" && body[k].mn != "retf") continue;
             out = body[k].mn == "ret" && near_numbers.contains(*it);

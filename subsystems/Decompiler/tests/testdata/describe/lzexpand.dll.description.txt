@@ -44,8 +44,8 @@ F	684b00a2	sub_10_00A2	0	__cdecl16far	2
 F	684b0124	sub_10_0124	0	__cdecl16far	2
 F	684b01b6	sub_10_01B6	0	__cdecl16far	2
 F	684b02a8	sub_10_02A8	0	__cdecl16far	2
-F	68530010	sub_11_0010	0	__cdecl16far
-F	68530042	sub_11_0042	0	__cdecl16far
+F	68530010	sub_11_0010	0	__cdecl16far	2
+F	68530042	sub_11_0042	0	__cdecl16far	2
 F	685300ab	sub_11_00AB	0	__fastcall16near	2
 F	685300d8	sub_11_00D8	0	__cdecl16far	2
 F	685301b7	sub_11_01B7	0	__cdecl16far	2
@@ -101,6 +101,8 @@ O	6853014c	685300d8	0	__cdecl16far
 O	6853025c	68530253	0	__cdecl16far
 O	685302ae	685302a0	0	__cdecl16far
 U	684b01b6	sub_10_01B6
+U	68530010	sub_11_0010
+U	68530042	sub_11_0042
 X	e0000000	KERNEL_15	6	__stdcall16far
 X	e0000010	KERNEL_17	2	__stdcall16far
 X	e0000020	KERNEL_81	2	__stdcall16far

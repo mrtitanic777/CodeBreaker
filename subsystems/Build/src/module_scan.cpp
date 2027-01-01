@@ -196,7 +196,7 @@ bool loads_own_ds_before(const std::vector<desc::Insn>& ins, std::size_t k, cons
 
 std::optional<std::uint32_t> result_in_ax(ByteView code, std::uint32_t start, std::uint32_t end) {
     const std::size_t to = std::min<std::size_t>(end, code.size());
-    const std::vector<desc::Insn> ins = desc::decode16(code.subspan(std::min<std::size_t>(start, to), to - std::min<std::size_t>(start, to)), start, true);
+    const std::vector<desc::Insn> ins = desc::function_code(code, start, static_cast<std::int64_t>(to), true);
     std::int64_t prologue = start;
     for (std::size_t i = 0; i < std::min<std::size_t>(6, ins.size()); ++i) {
         if (ins[i].mn == "mov" && ins[i].op_str == "ds, ax") {
@@ -225,8 +225,7 @@ std::optional<std::uint32_t> result_in_ax(ByteView code, std::uint32_t start, st
 }
 
 std::string beyond_c(ByteView code, std::uint32_t start, std::uint32_t end) {
-    const std::size_t to = std::min<std::size_t>(end, code.size()), from = std::min<std::size_t>(start, to);
-    const std::vector<desc::Insn> ins = desc::decode16(code.subspan(from, to - from), start, true);
+    const std::vector<desc::Insn> ins = desc::function_code(code, start, end, true);
     for (std::size_t k = 0; k < ins.size(); ++k) {
         if (ins[k].mn == "cli" || ins[k].mn == "sti") return std::format("turns interrupts off or on ({} at {:04x}), which its C does not say", ins[k].mn, ins[k].address);
         if (k + 1 < ins.size() && ins[k].in_group(desc::kGroupCall) && !ins[k].imm_first() &&
@@ -483,9 +482,8 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
                 break;
             }
         }
-        const std::uint32_t from = std::min<std::uint32_t>(o, static_cast<std::uint32_t>(code.size()));
         // (with their operands: without them no call has a target, and every rule on calls below was silent)
-        const std::vector<desc::Insn> ins = desc::decode16(ByteView(code).subspan(from, std::min<std::size_t>(stop, code.size()) - std::min<std::size_t>(from, stop)), o, true);
+        const std::vector<desc::Insn> ins = desc::function_code(ByteView(code), o, stop, true);
         const bool wide = wide_result.test(std::string_view(text->second).substr(0, text->second.find('(')));
         // (it loads DS and never puts it back: it leaves the caller another DS -- sub_1_222B's `mov ds, ax; ret`, KERNEL's sub_2_0170
         // `mov ds, cs:[16Eh]; ret`. Not USER's copy helper sub_1_39E2: `mov dx, ds` ... `mov ds, dx` puts it back)
@@ -623,7 +621,7 @@ std::map<std::string, std::uint32_t> other_ds_calls(const formats::ne::Module& n
             const auto next = std::next(it);
             const std::size_t off = it->first.off, end = next != at.end() && next->first.seg == it->first.seg ? next->first.off : code.size();
             if (end > code.size() || off >= end) continue;
-            if (const auto call = calls_on_another_ds(desc::decode16(code.subspan(off, end - off), off, false))) out[it->second] = *call;
+            if (const auto call = calls_on_another_ds(desc::function_code(code, static_cast<std::int64_t>(off), static_cast<std::int64_t>(end), false))) out[it->second] = *call;
         }
     }
     return out;
@@ -683,7 +681,7 @@ std::set<std::string> register_argument_calls(const formats::ne::Module& ne, con
             const std::size_t end = k + 1 < functions.size() ? functions[k + 1].first : code.size();
             if (off > code.size() || end > code.size() || off > end) continue;
             const desc::Insn* prev = nullptr;
-            const std::vector<desc::Insn> ins = desc::decode16(code.subspan(off, end - off), off, false);
+            const std::vector<desc::Insn> ins = desc::function_code(code, static_cast<std::int64_t>(off), static_cast<std::int64_t>(end), false);
             if (loaded_for_a_call(ins)) out.insert(functions[k].second);
             for (const desc::Insn& i : ins) {
                 if (i.mn == "lcall" && i.op_str.starts_with("[bp - ") && prev != nullptr && prev->mn == "mov" &&
