@@ -62,7 +62,10 @@ const Home& home() {
 std::filesystem::path licenses() {
     std::vector<std::filesystem::path> folders;
     if (!home().folder.empty()) folders.push_back(home().folder);
-    for (std::filesystem::path at = fs::executable_path().parent_path(); at.has_relative_path(); at = at.parent_path()) folders.push_back(at);
+    for (std::filesystem::path at = fs::executable_path().parent_path();; at = at.parent_path()) {
+        folders.push_back(at);   // (the top of a drive too: a USB stick's)
+        if (!at.has_relative_path()) break;
+    }
     for (const char* const name : {"LICENSES.txt", "NOTICE"})
         for (const std::filesystem::path& folder : folders)
             if (fs::is_file(folder / name)) return folder / name;

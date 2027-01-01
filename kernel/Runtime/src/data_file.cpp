@@ -213,6 +213,13 @@ struct DfOpen {
     stdfs::path file;
 };
 
+// A folder as df_place walks it: no '/' at its end, which the top of a drive has ("E:/", a USB stick's).
+std::string df_folder_text(const stdfs::path& folder) {
+    std::string text = fs::to_text(folder.lexically_normal());
+    while (text.size() > 1 && text.back() == '/') text.pop_back();
+    return text;
+}
+
 // The program that holds the files above a path. The ones found stay open; a folder that has none is asked again, as one may be put there.
 DfPlace df_place(const stdfs::path& path) {
     static std::mutex lock;
@@ -231,7 +238,7 @@ DfPlace df_place(const stdfs::path& path) {
             std::vector<stdfs::path> files;
             if (df_in_this_program())
                 if (const stdfs::path self = fs::executable_path();
-                    text::iequals(fs::to_text(self.parent_path()), folder) || text::iequals(fs::to_text(parts::home().folder.lexically_normal()), folder))
+                    text::iequals(df_folder_text(self.parent_path()), folder) || text::iequals(df_folder_text(parts::home().folder), folder))
                     files.push_back(self);
             for (const std::string_view carrier : df_carriers()) files.push_back(fs::from_text(folder + std::string(carrier)));
             for (const stdfs::path& file : files) {
@@ -242,7 +249,7 @@ DfPlace df_place(const stdfs::path& path) {
             if (known == open.end()) continue;
         }
         if (!known->second.pack) continue;
-        return {known->second.pack, fs::from_text(folder), known->second.file, text::lower(end < text.size() ? std::string_view(text).substr(end + 1) : std::string_view())};
+        return {known->second.pack, fs::from_text(folder.ends_with(':') ? folder + "/" : folder), known->second.file, text::lower(end < text.size() ? std::string_view(text).substr(end + 1) : std::string_view())};
     }
     return {};
 }
