@@ -8,6 +8,8 @@
 #
 # Inputs are small real files kept in the repository (*/*/tests/testdata, tools/tests/fixtures, tools/tests/exe_gate/in) and, for what only
 # exists on the owner's machine, the Win95 corpus (@needs=corpus) and the Xbox 360 games folder (@needs=games: skipped when absent).
+# A case whose output is another one where Windows 95's files are (KERNEL32.DLL says how many bytes its numbered functions take, the DDK beside
+# the corpus names a driver's numbers) has @needs=corpus as well, also when its own input is in the repository: it is recorded with them.
 fmt = {repo}/drivers/Formats/tests/testdata
 td = {repo}/tools/tests/exe_gate/in
 
@@ -30,6 +32,8 @@ identify-dos: identify {fmt}/setver.exe
 demangle-function: demangle "?foo@@YAXH@Z"
 demangle-method: demangle "?Run@Widget@@QAEHPBDH@Z"
 demangle-plain: demangle plain_name
+# Recorded WITHOUT Windows 95's files, and another result with them (the argument sizes of KERNEL32's numbered functions): decompile-pe and
+# decompile-pe-again. A case cannot say that it runs without them, so where they are configured these two differ.
 decompile-pe: decompile {fmt}/lz32.dll --out {out}/lz32.c
 decompile-ne: decompile {fmt}/lzexpand.dll --out {out}/lzexpand.c
 # What CodeBreaker takes of the computer: a first run and a run again of the same file (saved: a second and little memory).
@@ -157,10 +161,10 @@ le-source: le-source {fmt}/splitter.vxd --out {out}
 dos-source: dos-source {fmt}/choice.com --out {out} @sizeonly=.obj @needs=toolchains
 dos-build: dos-build {td}/choice_src --against {fmt}/choice.com @needs=toolchains
 driver-source: driver-source {fmt}/splitter.vxd --out {out} @sizeonly=.obj,.map
-driver-build: driver-build {td}/splitter --original {fmt}/splitter.vxd --out {out} @sizeonly=.vxd,.obj,.map,.lnk
+driver-build: driver-build {td}/splitter --original {fmt}/splitter.vxd --out {out} @sizeonly=.vxd,.obj,.map,.lnk @needs=corpus
 driver-judge-self: driver-judge --self-check {fmt}/splitter.vxd
 driver-judge-pair: driver-judge {fmt}/splitter.vxd {fmt}/splitter.vxd
-vxd-idiom: vxd idiom {fmt}/splitter.vxd
+vxd-idiom: vxd idiom {fmt}/splitter.vxd @needs=corpus
 vxd-masm: vxd masm {fmt}/splitter.vxd
 vxd-usage: vxd
 ne-asm-idiom: ne-asm idiom lzexpand.dll 1 0 whole @needs=corpus @needs=toolchains
@@ -170,14 +174,14 @@ build16-usage: build16
 flat-thunk-classify: flat-thunk {fmt}/lz32.dll
 flat-thunk-recover: flat-thunk {fmt}/lz32.dll --recover {out}
 flat-thunk-ne: flat-thunk {fmt}/lzexpand.dll
-build-pe: build {fmt}/lz32.dll --out {out} @sizeonly=.dll
+build-pe: build {fmt}/lz32.dll --out {out} @sizeonly=.dll @needs=corpus
 build-usage: build --help
 exact-toolchains: exact --toolchains
 exact-help: exact
 invert-frame: invert --tool early-c-frame
 invert-usage: invert
 place-list: place lz32.dll --list @needs=corpus
-place-file: place {fmt}/lz32.dll --list
+place-file: place {fmt}/lz32.dll --list @needs=corpus
 place-usage: place
 assemble-usage: assemble
 assemble-list: assemble --list @head=6
@@ -199,24 +203,24 @@ source-score-usage: source-score
 source-score-missing: source-score {work}/no_such_folder {work}/no_such_folder_either @stderr
 
 # --- the verdicts: module, measure, match, repair, teeth, score16, versions, sweep -----------------------------------------------
-module-pe: module {fmt}/lz32.dll --out {out} @timeout=300 @mask="\(\d+s: [^)]*\)" @mask="verifier settings [0-9a-f]{12}"
+module-pe: module {fmt}/lz32.dll --out {out} @timeout=300 @mask="\(\d+s: [^)]*\)" @mask="verifier settings [0-9a-f]{12}" @needs=corpus
 module-usage: module --help
 scoreboard: scoreboard --out {out} @mask="(?m)^Generated .*$" @needs=corpus
-measure-pe: measure {fmt}/lz32.dll @timeout=300 @mask="\(\d+s: [^)]*\)"
+measure-pe: measure {fmt}/lz32.dll @timeout=300 @mask="\(\d+s: [^)]*\)" @needs=corpus
 measure-usage: measure --help
-check-pe: check {fmt}/lz32.dll @timeout=300 @mask="\(\d+s: [^)]*\)"
-check-bytes: check {fmt}/lz32.dll --bytes
+check-pe: check {fmt}/lz32.dll @timeout=300 @mask="\(\d+s: [^)]*\)" @needs=corpus
+check-bytes: check {fmt}/lz32.dll --bytes @needs=corpus
 check-usage: check
 check-missing: check {work}/no_such_file.dll
 compare-same: compare {fmt}/lz32.dll {fmt}/lz32.dll @mask="\(\d+\.\d+s\)"
 compare-source-score: compare {repo}/tools/tests/fixtures/lzexpand {repo}/tools/tests/fixtures/lzexpand --source-score
 compare-usage: compare
 compare-missing: compare {fmt}/lz32.dll {work}/no_such_file.dll @stderr
-match-pe: match {fmt}/lz32.dll
+match-pe: match {fmt}/lz32.dll @needs=corpus
 match-usage: match --help
 repair-pe: repair {fmt}/lz32.dll --first 3 @timeout=600
 repair-usage: repair
-teeth-pe: teeth {fmt}/lz32.dll --rounds 1 --json {out}/t.json @timeout=300
+teeth-pe: teeth {fmt}/lz32.dll --rounds 1 --json {out}/t.json @timeout=300 @needs=corpus
 teeth-usage: teeth --help
 score16-ne: score16 {fmt}/lzexpand.dll --segment 1 @timeout=600
 score16-usage: score16
@@ -244,7 +248,7 @@ mcp-session: mcp @stdin={td}/mcp_session.txt @sort
 mcp-help: mcp --help
 corpus-unknown: corpus no_such_word
 corpus-list: corpus list @needs=corpus @head=5
-corpus-place-file: corpus place {fmt}/lz32.dll --list
+corpus-place-file: corpus place {fmt}/lz32.dll --list @needs=corpus
 corpus-reach-file: corpus reach {fmt}/lz32.dll
 report-pe: report {fmt}/lz32.dll --out {out}/lz32.html @needs=corpus @sizeonly=.html
 report-usage: report
@@ -277,7 +281,7 @@ cli-help: --help
 cli-unknown: no_such_command
 
 # --- convert: the window's pipeline on the command line (stages and percentages; the source goes to {out}) ---------------------------
-convert-pe: convert {fmt}/lz32.dll --out {out}/lz32 @drop=Decompiling:.\d+.of.\d+.functions
+convert-pe: convert {fmt}/lz32.dll --out {out}/lz32 @drop=Decompiling:.\d+.of.\d+.functions @needs=corpus
 convert-dos: convert {fmt}/setver.exe --out {out}/setver @drop=Decompiling:.\d+.of.\d+.functions
 convert-unsupported: convert {td}/pixel.png
 convert-unknown: convert {td}/noise.dat
