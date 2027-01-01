@@ -1,8 +1,8 @@
 ; LZEXPAND, _f1_b6: 1:00b6-0116 -- written in assembly, as its author wrote it: what the
 ; loader fixes and the calls out of the function are written as what they refer to;
 ; an instruction the assembler would encode differently is given as bytes.
-.386p
 CODE1 segment byte public use16 'MCODE'
+.386p
         assume cs:CODE1, ds:nothing, es:nothing, ss:nothing
         extrn _IMP_KERNEL_17:far
         public _f1_b6

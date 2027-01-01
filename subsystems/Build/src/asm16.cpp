@@ -1359,8 +1359,8 @@ std::string Function::write(const Good& good_in, std::optional<std::pair<std::ui
     out.push_back(std::format("; {}, {}: {}:{:04x}-{:04x} -- written in assembly, as its author wrote it: what the", module_, public_, seg_, lo, hi));
     out.push_back("; loader fixes and the calls out of the function are written as what they refer to;");
     out.push_back("; an instruction the assembler would encode differently is given as bytes.");
-    out.push_back(".386p");
     out.push_back(std::format("CODE{} segment byte public use16 'MCODE'", seg_));
+    out.push_back(".386p");   // (behind the segment's line: in front of it MASM takes 32 bits as what an address without a register has, `ds:[046h]`)
     out.push_back(std::format("        assume cs:CODE{0}, ds:nothing, es:nothing, ss:nothing", seg_));
     std::set<std::string> mine;
     std::map<std::string, Linkage> links;   // other pieces of the frame are near; what the code names comes after and wins
