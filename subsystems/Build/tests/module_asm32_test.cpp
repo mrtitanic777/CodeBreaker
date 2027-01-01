@@ -180,7 +180,12 @@ CB_TEST("build.module_asm32.a_library_that_outgrows_its_place_gets_another", [] 
     CB_CHECK(!another_place(oleaut, 0x80000, others, 3));
     CB_CHECK(another_place(oleaut, 0x87000, others, 3) == std::uint64_t{0x20600000});
     CB_CHECK(!another_place(Room{0x7ff50000, 0x20000}, 0x30000, others, 3));   // (they met in the original too)
-    CB_CHECK(another_place(Room{0xbfed0000, 0x5f000}, 0x67000, others, 3) == std::uint64_t{0xbfe10000});   // (shared memory: below)
+    // shared memory: below; and COMCTL32 and ADVAPI32, each built with the original of the other beside it, do not meet where they go
+    const Room comctl{0xbfed0000, 0x5f000}, advapi{0xbfec0000, 0xe000}, gdi{0xbff30000, 0x25000}, imm{0xbfe60000, 0x6000}, ole{0xbfe80000, 0x7000};
+    const auto c = another_place(comctl, 0x68000, {advapi, gdi, imm, ole}, 3), a = another_place(advapi, 0x11000, {comctl, gdi, imm, ole}, 1);
+    CB_CHECK(c && a && *c < comctl.base && *a < advapi.base);
+    CB_CHECK(*c + 0x68000 <= *a || *a + 0x11000 <= *c);
+    for (const Room& o : {gdi, imm, ole}) CB_CHECK((*c + 0x68000 <= o.base || o.base + o.size <= *c) && (*a + 0x11000 <= o.base || o.base + o.size <= *a));
 });
 
 // MCM exports variables from the middle of its data, which have no symbol there.

@@ -64,5 +64,24 @@ CB_TEST("build_tools.a_source_with_an_error_is_an_exit_code_and_a_message", [] {
     CB_CHECK(!tools::compilers_identity().empty());
 });
 
+// A DLL with no address to adjust: Windows 95 would not move IMM32, marked as one that can't be moved, and NetMeeting's Whiteboard did not start.
+CB_TEST("build_tools.a_dll_without_fixups_can_still_be_moved", [] {
+    if (!tools::available()) return;
+    const Folder folder("movable");
+    fs::write_text(folder.at / "m.c", "int __stdcall start(int a, int b, int c) { return a + b + c; }\n");
+    CB_CHECK_EQ(tools::compile(tools::Compiler::I386, {"-zq", "-s", "-zl", "m.c"}, folder.at).exit_code, 0);
+    for (const bool dll : {true, false}) {
+        const std::string name = dll ? "m.dll" : "m.exe";
+        fs::write_text(folder.at / "m.lnk", std::string("format windows nt") + (dll ? " dll" : "") + "\nname " + name + "\nfile m.obj\noption quiet, nodefaultlibs\noption start='_start@12'\n");
+        const tools::Run linked = tools::link({"@m.lnk"}, folder.at);
+        CB_CHECK_EQ(linked.exit_code == 0 ? std::string() : linked.out + linked.err, std::string());
+        const Bytes image = fs::read_file(folder.at / name);
+        const auto word = [&](std::size_t at) { return image.at(at) | image.at(at + 1) << 8 | image.at(at + 2) << 16 | image.at(at + 3) << 24; };
+        const auto header = static_cast<std::size_t>(word(60));
+        CB_CHECK_EQ(image.at(header + 22) & 1, dll ? 0 : 1);   // (relocations stripped)
+        CB_CHECK_EQ(word(header + 164), dll ? 8 : 0);          // (the table's size: a block without entries)
+    }
+});
+
 }  // namespace
 }  // namespace cb::build

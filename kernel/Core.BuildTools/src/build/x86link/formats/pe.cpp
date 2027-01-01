@@ -753,6 +753,12 @@ static unsigned WriteFixupInfo(Link& link,  pe_object *object, unsigned file_ali
             }
         }
     }
+    if( size == 0 ) {
+        /* nothing to fix up: a block without entries, as Microsoft's linker writes it */
+        WriteLoadU32(link,  0 );
+        WriteLoadU32(link,  sizeof( pe_fixup_header ) );
+        size = sizeof( pe_fixup_header );
+    }
     PadLoad(link,  sizeof( pe_fixup_header ) );
     size += sizeof( pe_fixup_header );
     object->physical_size = __ROUND_UP_SIZE( size, file_align );
@@ -902,12 +908,14 @@ static unsigned WriteDebugTable(Link& link,  pe_object *object, const char *symf
 static void CheckNumRelocs(Link& link)
 /*********************************
  * don't want to generate a .reloc section if we don't have any relocs
+ * (but a DLL keeps an empty one: without it the DLL is marked as one that
+ * can't be moved, and Windows 95 refuses to load it when it has to move it)
  */
 {
     group_entry     *group;
     symbol          *sym;
 
-    if( (link.LinkState & LS_MAKE_RELOCS) == 0 )
+    if( (link.LinkState & LS_MAKE_RELOCS) == 0 || link.FmtData.dll )
         return;
     for( group = link.Groups; group != nullptr; group = group->next ) {
         if( group->g.reloclist_array != nullptr ) {
