@@ -37,7 +37,7 @@ bool is_common_opcode(std::string_view m) {
 
 std::string attributes_of(std::uint32_t flags) {
     std::string words = (flags & 0x40) != 0 ? "preload" : "loadoncall";
-    static constexpr std::pair<std::uint32_t, std::string_view> extra[] = {{0x10, "discardable"}, {0x20, "shared"}, {0x8000, "iopl"}, {0x4000, "conforming"}};
+    static constexpr std::pair<std::uint32_t, std::string_view> extra[] = {{0x10, "discardable"}, {0x200, "resident"}, {0x20, "shared"}, {0x8000, "iopl"}, {0x4000, "conforming"}};
     for (const auto& [bit, word] : extra) {
         if ((flags & bit) != 0) words += " " + std::string(word);
     }
@@ -151,7 +151,13 @@ Writer::Writer(const le::Module& image, const platforms::Decoder& decoder, Servi
         names_.emplace(at, name);   // (the first label of a place names it)
         if (const auto ob = objects_.find(at.object); ob != objects_.end()) ob->second.labels.insert(at.offset);
     }
-    if (descriptor_) names_[descriptor_->where] = std::string(text::trim(descriptor_->name)) + "_DDB";
+    if (descriptor_) {
+        // (the name it is exported under, which need not be the device's: LMOUSE's has an underscore)
+        std::string name = std::string(text::trim(descriptor_->name)) + "_DDB";
+        for (const le::Export& e : image.exports())
+            if (e.name && text::is_identifier(*e.name) && Place{e.object, e.offset} == descriptor_->where) name = *e.name;
+        names_[descriptor_->where] = name;
+    }
 
     decode();
     // places inside an instruction, and every name that will be needed, before writing starts
@@ -419,7 +425,14 @@ std::optional<std::string> Writer::mnemonic(const Object& ob, Off at) {
         // the distance is said, so the assembler keeps the original's size
         const std::string where = label(ob.index, *ins.target);
         static constexpr std::string_view loops[] = {"loop", "loope", "loopne", "jecxz", "jcxz"};
-        if (std::ranges::find(loops, ins.mnemonic) != std::end(loops)) return std::format("{:<6} {}", ins.mnemonic, where);
+        // (behind a prefix -- text read as code -- a jump is longer, and no word gives it that: it stays its bytes. Only jcxz has its 67h by its name)
+        const std::uint8_t first = ins.bytes.front();
+        if (std::ranges::find(loops, ins.mnemonic) != std::end(loops)) {
+            if (n != 2 && !(n == 3 && first == 0x67 && ins.mnemonic.ends_with("cxz"))) return std::nullopt;
+            return std::format("{:<6} {}", ins.mnemonic, where);
+        }
+        const bool is_near = (n == 5 && (first == 0xE8 || first == 0xE9)) || (n == 6 && first == 0x0F);
+        if (n != 2 && !is_near) return std::nullopt;
         return std::format("{:<6} {} {}", ins.mnemonic, n == 2 ? "short" : "near ptr", where);
     }
     std::string ops = ins.operands;

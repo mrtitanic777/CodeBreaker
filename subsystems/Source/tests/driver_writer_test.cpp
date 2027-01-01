@@ -184,6 +184,59 @@ CB_TEST("source.driver_writer.an_address_in_a_16_bit_segment_is_written_in_full"
     CB_CHECK(text.find("L1_00000:\n        dd   offset flat:BIOS_Service_0000\n        dd   offset flat:BIOS_Service_0001\n") != std::string::npos);
 });
 
+// BIOS with other bytes where its second object begins (an entry of the driver, so they are decoded as code).
+std::string drw_bios_that_begins_with(const Bytes& code) {
+    Bytes file = fs::read_file(drw_driver("bios.vxd"));
+    const formats::le::Module image = formats::le::Module::from_buffer(file);
+    const auto at = static_cast<std::size_t>(*image.file_offset(2, 0));
+    std::ranges::copy(code, file.begin() + static_cast<std::ptrdiff_t>(at));
+    const fs::ScopedTempDir folder("cb_driver_writer_jump");
+    fs::write_file(folder.path() / "jump.vxd", file);
+    return DrwWritten(folder.path() / "jump.vxd").writer->source(nullptr).text;
+}
+
+// Text read as code has jumps behind a prefix ("er" and a space: gs: jb). `near ptr` makes them longer than they are, and all behind them moves.
+CB_TEST("source.driver_writer.a_jump_behind_a_prefix_stays_its_bytes", [] {
+    const std::string text = drw_bios_that_begins_with({0x65, 0x72, 0x02, 0x72, 0x01, 0x90, 0xC3});
+    CB_CHECK(text.find("        db   065h, 072h, 002h") != std::string::npos);
+    CB_CHECK(text.find("        jb     short ") != std::string::npos);
+    CB_CHECK(text.find("        jb     near ptr ") == std::string::npos);
+});
+
+CB_TEST("source.driver_writer.a_jecxz_behind_a_prefix_stays_its_bytes", [] {
+    const std::string text = drw_bios_that_begins_with({0x66, 0xE3, 0x05, 0xE3, 0x03, 0x67, 0xE3, 0x00, 0xC3});
+    CB_CHECK(text.find("        db   066h, 0E3h, 005h") != std::string::npos);
+    CB_CHECK(text.find("        jecxz  ") != std::string::npos);
+    CB_CHECK(text.find("        jcxz   ") != std::string::npos);
+});
+
+// An object that stays in memory (CDFS's fourth has the flag 200h) is one the linker is told of.
+CB_TEST("source.driver_writer.a_resident_object_is_said_to_the_linker", [] {
+    Bytes file = fs::read_file(drw_driver("bios.vxd"));
+    const auto number = [&](std::size_t at) { return file[at] | file[at + 1] << 8 | file[at + 2] << 16 | file[at + 3] << 24; };
+    const std::size_t le = static_cast<std::size_t>(number(0x3C)), second = le + static_cast<std::size_t>(number(le + 0x40)) + 24;
+    file.at(second + 9) |= 0x02;
+    const fs::ScopedTempDir folder("cb_driver_writer_resident");
+    fs::write_file(folder.path() / "resident.vxd", file);
+    const DrwWritten d(folder.path() / "resident.vxd");
+    const auto classes = d.writer->classes();
+    CB_CHECK(classes.at(0).second.find("resident") == std::string::npos);
+    CB_CHECK(classes.at(1).second.find(" resident") != std::string::npos);
+});
+
+// LMOUSE's descriptor block is exported as _LMOUSE_DDB: the source's public name is the one the .def exports.
+CB_TEST("source.driver_writer.the_descriptor_block_has_the_name_it_is_exported_under", [] {
+    Bytes file = fs::read_file(drw_driver("bios.vxd"));
+    const std::string_view name = "BIOS_DDB";
+    const auto found = std::search(file.begin(), file.end(), name.begin(), name.end());
+    CB_CHECK(found != file.end());
+    *found = 'V';
+    const fs::ScopedTempDir folder("cb_driver_writer_export");
+    fs::write_file(folder.path() / "export.vxd", file);
+    const std::string text = DrwWritten(folder.path() / "export.vxd").writer->source(nullptr).text;
+    CB_CHECK(text.find("public VIOS_DDB\nVIOS_DDB:\n") != std::string::npos);
+});
+
 CB_TEST("source.driver_writer.a_service_call_is_the_int_and_its_two_words_with_the_service_named_beside", [] {
     DrwWritten d(drw_driver("bios.vxd"));
     const Writer::Text written = d.writer->source(nullptr);
