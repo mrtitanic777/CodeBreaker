@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **C++ of 1990s programs: the objects made before `main` and Windows' structures come back** (2027-01-01), with `CB_CPP_BEFORE_1998=1`: an object outside the functions is its definition, not the
+  functions the compiler made for it, and a `RECT` or `MSG` on the stack is one structure with its fields' names, where it was separate variables of which the compiler could drop some. Values are
+  worked out in the original's order, and comparisons keep its constants. Of Windows 95's CB32, 624 functions compile to the original's bytes under one of the settings its parts were built with, and
+  of WB32, 861 (434 and 717 before).
 - **64-bit Rust programs come back as Rust** (2027-01-01), in the source files they were made from: such a program keeps the file, line and column of every place it can stop with a panic, so
   a function is put in `crates/xlsx/src/xls.rs` where its code names that file, and the call of a panic says its place. Jumps that have no form in Rust are numbered blocks; a function Rust cannot say
   stays as C in a comment, with the reason.

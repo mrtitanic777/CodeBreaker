@@ -207,6 +207,39 @@ CB_TEST("analyze.conventions.the_code_shows_that_a_function_gives_nothing_back",
     CB_CHECK(!nothing({0x90}, by_ecx));
 });
 
+CB_TEST("analyze.conventions.what_a_function_removes_is_the_same_at_each_return", [] {
+    const auto removed = [](std::vector<std::uint8_t> code) {
+        test::Asm a(0x401000);
+        for (const std::uint8_t b : code) a.raw({b});
+        a.pad_to(0x401080);
+        Image image = program(a, {0x401000}, 0x401080);
+        image.discover();
+        return cv::removed_on_return(image.function(0x401000));
+    };
+    CB_CHECK_EQ(removed({0x33, 0xC0, 0xC2, 0x08, 0x00}), std::int64_t{8});                            // xor eax, eax / ret 8
+    CB_CHECK_EQ(removed({0x33, 0xC0, 0xC3}), std::int64_t{0});
+    CB_CHECK_EQ(removed({0x85, 0xC0, 0x74, 0x03, 0xC2, 0x08, 0x00, 0xC2, 0x08, 0x00}), std::int64_t{8});   // two returns
+    CB_CHECK_EQ(removed({0x85, 0xC0, 0x74, 0x03, 0xC2, 0x08, 0x00, 0xC2, 0x04, 0x00}), std::int64_t{0});   // (not one function's)
+});
+
+CB_TEST("analyze.conventions.what_is_pushed_after_a_call_tells_when_it_was_called", [] {
+    const auto pushed = [](std::vector<std::uint8_t> code) {   // (at 401000; functions at 401040 and 401050)
+        test::Asm a(0x401000);
+        for (const std::uint8_t b : code) a.raw({b});
+        a.pad_to(0x401040).raw({0xC3}).pad_to(0x401050).raw({0xC3}).pad_to(0x401080);
+        Image image = program(a, {0x401000, 0x401040, 0x401050}, 0x401080);
+        image.discover();
+        return cv::pushes_after_calls(image.function(0x401000));
+    };
+    using Counts = std::map<Va, std::size_t>;
+    // call 401040 / push 1 / push eax / call 401050 / ret: v = g(); f(v, 1)
+    CB_CHECK(pushed({0xE8, 0x3B, 0, 0, 0, 0x6A, 0x01, 0x50, 0xE8, 0x43, 0, 0, 0, 0xC3}) == (Counts{{0x401040, 2}}));
+    // push 1 / call 401040 / push eax / call 401050 / ret: f(g(), 1)
+    CB_CHECK(pushed({0x6A, 0x01, 0xE8, 0x39, 0, 0, 0, 0x50, 0xE8, 0x43, 0, 0, 0, 0xC3}) == (Counts{{0x401040, 1}}));
+    // call 401040 / test eax, eax / je (the ret) / push eax / call 401050 / ret: (not straight on)
+    CB_CHECK(pushed({0xE8, 0x3B, 0, 0, 0, 0x85, 0xC0, 0x74, 0x06, 0x50, 0xE8, 0x41, 0, 0, 0, 0xC3}).empty());
+});
+
 CB_TEST("analyze.conventions.a_function_that_removes_its_own_arguments_is_stdcall", [] {
     // S: ret 8 -- the function removes its eight bytes of arguments itself
     test::Asm a(0x401000);

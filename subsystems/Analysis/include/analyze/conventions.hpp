@@ -90,6 +90,11 @@ Facts functions(Image& image, const call_graph::Graph& graph);
 // Whether a 32-bit function's own code shows that it gives nothing back (false: nothing says so). Visual C++ without optimisation loads EAX just before it
 // jumps to the end, `return x;`, and a function that returns nothing comes there without; one with an exception frame puts the chain of handlers back with EAX.
 bool gives_nothing_back(const Function& fn);
+// The bytes of arguments a 32-bit function removes at each of its returns (`ret 8`); 0: none, or not the same at each.
+std::int64_t removed_on_return(const Function& fn);
+// How many values a 32-bit function pushes between a call and the next one, by what is called (a function's address, or an import's slot), where nothing jumps
+// in between and it is the same after each call of it: none says `f(a, g())`, where a was pushed before g was called; one says `v = g(); f(a, v)`.
+std::map<Va, std::size_t> pushes_after_calls(const Function& fn);
 
 // The smaller record dispatch and structures read.
 ConventionFacts summary(const Facts& facts);

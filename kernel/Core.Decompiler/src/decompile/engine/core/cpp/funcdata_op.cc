@@ -963,6 +963,7 @@ PcodeOp *Funcdata::findPrimaryBranch(const Address &addr,bool findBranch,bool fi
 bool Funcdata::replaceLessequal(PcodeOp *op)
 
 {
+  if (glb->as_compiled) return false;	// (the constant stays the one the instruction compares with)
   Varnode *vn;
   int4 i;
   uintb val;
@@ -980,6 +981,8 @@ bool Funcdata::replaceLessequal(PcodeOp *op)
     return false;
 
   val = vn->getOffset();
+  // (the end of a table, DISK.SYS's ScsiDiskBadControllers: one less is no address any more, and a program built again kept the old number)
+  if (op->code() == CPUI_INT_LESSEQUAL && vn->getSize() >= 4 && glb->loader != (LoadImage *)0 && glb->loader->spans(val)) return false;
   if (op->code() == CPUI_INT_SLESSEQUAL) {
     // Check for signed overflow
     if ((diff == -1) && (val == calc_int_min(vn->getSize()))) return false;

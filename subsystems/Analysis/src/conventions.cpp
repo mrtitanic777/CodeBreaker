@@ -606,6 +606,40 @@ std::optional<Function> run_on(Image& image, Va start) {
 
 }  // namespace
 
+std::int64_t removed_on_return(const Function& fn) {
+    std::optional<std::int64_t> bytes;
+    for (const Instruction& ins : fn.insns) {
+        if (ins.flow != Flow::Return) continue;
+        const std::int64_t here = ins.operands.empty() ? 0 : static_cast<std::int64_t>(ins.operands[0].value);
+        if (bytes && *bytes != here) return 0;
+        bytes = here;
+    }
+    return bytes.value_or(0);
+}
+
+std::map<Va, std::size_t> pushes_after_calls(const Function& fn) {
+    const std::vector<Instruction>& code = fn.insns;
+    std::set<Va> entered;
+    for (const Instruction& ins : code)
+        if ((ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && ins.target) entered.insert(*ins.target);
+    for (const JumpTable& table : fn.tables) entered.insert(table.targets.begin(), table.targets.end());
+    std::map<Va, std::size_t> out;
+    std::set<Va> unlike;
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        if (code[i].flow != Flow::Call) continue;
+        const bool slot = !code[i].target && code[i].operands.size() == 1 && is_memory(code[i].operands[0]) && code[i].operands[0].base.empty() && code[i].operands[0].index.empty();
+        if (!code[i].target && !slot) continue;
+        const Va called = code[i].target ? *code[i].target : code[i].operands[0].value;
+        std::size_t pushed = 0, k = i + 1;
+        while (k < code.size() && code[k].flow == Flow::None && !entered.contains(code[k].addr) && code[k - 1].addr + code[k - 1].size == code[k].addr) pushed += code[k++].mnemonic == "push";
+        const bool straight = k < code.size() && code[k].flow == Flow::Call && !entered.contains(code[k].addr);
+        const auto [at, fresh] = out.try_emplace(called, pushed);
+        if (!straight || (!fresh && at->second != pushed)) unlike.insert(called);
+    }
+    for (const Va called : unlike) out.erase(called);
+    return out;
+}
+
 bool gives_nothing_back(const Function& fn) {
     const std::vector<Instruction>& code = fn.insns;
     if (code.size() < 4 || code[0].mnemonic != "push" || code[1].mnemonic != "mov" || code[1].operands.size() != 2 || !is_register(code[1].operands[0]) || code[1].operands[0].reg != "ebp") return false;

@@ -344,7 +344,9 @@ private:
     std::string method_head(const ir::ClassDecl& c, const ir::MethodDecl& m, bool in_class);
     void write_method_body(const ir::ClassDecl& c, Node* node);
     void write_function(Node* node);
+    void write_objects();
     void write_global(Node* node);
+    std::string own_name(const ir::MethodDecl& m) const { return (m.name && clears_.contains(*m.name) ? "__stdcall " : "") + m.name.value_or("f"); }   // (with its calling convention)
     void write_prototype(Node* node);
 
     // ---- statements and expressions
@@ -460,6 +462,7 @@ private:
     Node* statement_call_ = nullptr;   // the call that is a whole statement (its value is not used)
     std::set<std::string> extern_functions_, extern_variables_;
     std::set<std::string> direct_;                  // the imports the original calls through their slots: declared dllimport for the compilers of its time
+    std::set<std::string> clears_;                  // the program's own functions that do ("clears:Name")
     std::set<std::string> stdcall_;                 // the imports a 32-bit program calls with the callee clearing the stack (their names are decorated with the bytes of their arguments)
     std::map<std::string, std::size_t> extern_arity_;   // the most arguments a call of each external gives
     std::map<std::string, std::size_t> declared_arity_;   // what an import takes, by its declaration (the unit's "stdcall:Name:bytes")
@@ -618,7 +621,9 @@ void Writer::collect_units() {
         if (const auto* unit = ir::get<ir::Unit>(u); unit != nullptr && unit->target && unit->target->pointer && *unit->target->pointer == 32) word_ = "std::uint32_t";
         if (const auto* unit = ir::get<ir::Unit>(u))
             for (const std::string& i : unit->imports)
-                if (i.starts_with("direct:")) {   // (called through its slot, not through a stub of the program's)
+                if (i.starts_with("clears:")) {   // (a function of the program that removes its own arguments)
+                    clears_.insert(i.substr(7));
+                } else if (i.starts_with("direct:")) {   // (called through its slot, not through a stub of the program's)
                     direct_.insert(i.substr(7));
                 } else if (i.starts_with("stdcall:")) {   // ("stdcall:Name" or "stdcall:Name:bytes", the bytes of arguments its declaration gives)
                     const std::string rest = i.substr(8);
@@ -697,6 +702,13 @@ void Writer::collect_externals() {
     };
     for (Node* n : functions_) scan(n);
     for (Node* n : classes_) scan(n);
+    for (Node* g : globals_)   // (what an object outside the functions is made from)
+        if (const auto* f = ir::get<ir::FieldDecl>(g); f != nullptr && f->init != nullptr && f->mods.size() == 2) {
+            scan(f->init);
+            for (Node* x : ir::walk(f->init))
+                if (const auto* call = ir::get<ir::Call>(x); call != nullptr && call->target != nullptr && !call->sym)
+                    if (const auto* t = ir::get<ir::Name>(call->target); t != nullptr && t->sym) extern_arity_[t->sym->name] = std::max(extern_arity_[t->sym->name], call->args.size());
+        }
     for (Node* root : functions_)
         for (Node* x : ir::walk(root))
             if (const auto* call = ir::get<ir::Call>(x); call != nullptr && call->target != nullptr && !call->sym)
@@ -907,7 +919,7 @@ void Writer::write_method_body(const ir::ClassDecl& c, Node* node) {
 
 void Writer::write_prototype(Node* node) {
     const auto& m = *ir::get<ir::MethodDecl>(node);
-    line(std::string(c_unit_ && !c_mode_ ? "extern " + std::string(1, '"') + "C" + std::string(1, '"') + " " : "") + decl(m.ret ? m.ret : ir::void_type(), m.name.value_or("f") + "(" + params_text(m.params, false) + ")") + ";");
+    line(std::string(c_unit_ && !c_mode_ ? "extern " + std::string(1, '"') + "C" + std::string(1, '"') + " " : "") + decl(m.ret ? m.ret : ir::void_type(), own_name(m) + "(" + params_text(m.params, false) + ")") + ";");
 }
 
 // A free function's definition. false: the writer cannot write its body (what was begun is taken back: nothing of it is left).
@@ -976,7 +988,7 @@ bool Writer::write_function_body(Node* node, bool want_head) {
     };
     try {
         // (before 1998: said by the prototype alone, or the templates the body is the first to use would be C's too)
-        if (want_head) line(std::string(c_unit_ && !c_mode_ && !old() ? "extern " + std::string(1, '"') + "C" + std::string(1, '"') + " " : "") + decl(m.ret ? m.ret : ir::void_type(), m.name.value_or("f") + "(" + params_text(m.params, true) + ")") + " {");
+        if (want_head) line(std::string(c_unit_ && !c_mode_ && !old() ? "extern " + std::string(1, '"') + "C" + std::string(1, '"') + " " : "") + decl(m.ret ? m.ret : ir::void_type(), own_name(m) + "(" + params_text(m.params, true) + ")") + " {");
         ++depth_;
         used_end_label_ = false;
         for (const auto& [label, tr] : label_try_) line("bool cb_go_" + label + " = false;");
@@ -1028,6 +1040,29 @@ void Writer::write_function(Node* node) {
     spans_.push_back({where_, first, line_now() - 1});
 }
 
+// The objects outside the functions and the variables that start with what a call gives, in the order they are made ("starts:42999a": by the function there).
+void Writer::write_objects() {
+    std::map<std::uint64_t, const ir::FieldDecl*> made;
+    constexpr std::string_view kStarts = "starts:";
+    for (Node* g : globals_)
+        if (const auto* f = ir::get<ir::FieldDecl>(g); f != nullptr && f->init != nullptr && f->sym)
+            for (const std::string& m : f->mods)
+                if (m.starts_with(kStarts)) made.emplace(std::stoull(m.substr(kStarts.size()), nullptr, 16), f);
+    for (const auto& [at, f] : made) {
+        where_ = f->sym->name;
+        const std::size_t first = line_now();
+        line(std::format("// made before main, at {:#x}", at));
+        const std::string text = decl(f->type, f->sym->name);
+        if (const auto* object = ir::get<ir::New>(f->init)) {
+            const std::string given = object->sym && object->sym->owner ? ctor_args(*object->sym->owner, object->args) : args_text(object->args);
+            line(text + (given.empty() ? "" : "(" + given + ")") + ";");
+        } else {
+            line(text + " = " + coerced(f->init, f->type, kAssign + 1) + ";");
+        }
+        spans_.push_back({"object " + f->sym->name, first, line_now() - 1});
+    }
+}
+
 void Writer::write_global(Node* node) {
     const auto& f = *ir::get<ir::FieldDecl>(node);
     for (const std::string& m : f.mods) {
@@ -1035,7 +1070,8 @@ void Writer::write_global(Node* node) {
         // ("at:BLOCK:OFFSET": a global that is a place in the program's data block -- its name stands for the object there)
         const std::size_t colon = m.find(':', 3);
         const std::string block = m.substr(3, colon - 3), offset = m.substr(colon + 1);
-        if (std::holds_alternative<ir::ArrayType>(f.type->body)) line("#define " + f.sym->name + " ((unsigned char *)" + block + " + 0x" + offset + ")");   // (an address in it, of what is not known)
+        if (c_mode_ && std::holds_alternative<ir::ClassType>(f.type->body) && ir::is<ir::New>(f.init)) line("#define " + f.sym->name + " (*((unsigned char *)" + block + " + 0x" + offset + "))");   // (an object: C knows its place alone)
+        else if (std::holds_alternative<ir::ArrayType>(f.type->body)) line("#define " + f.sym->name + " ((unsigned char *)" + block + " + 0x" + offset + ")");   // (an address in it, of what is not known)
         else line("#define " + f.sym->name + " (*(" + type_text(f.type) + " *)((unsigned char *)" + block + " + 0x" + offset + "))");
         return;
     }
@@ -2853,6 +2889,7 @@ Output Writer::run() {
         write_function(n);
         blank();
     }
+    write_objects();
     Output result;
     if (c_unit_) write_c_unit();
     write_link_aliases();

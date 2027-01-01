@@ -505,6 +505,7 @@ std::vector<std::string> split(const std::string& line) {
 // What the description says, read once; every analysis (one per thread) is built from it
 struct Description {
   std::string path, arch;
+  bool codeOrder = false;                          // (`codeorder`: the bodies of an `if` in the order of their code, as the source had them)
   std::vector<Fact> funcs, imports, externs;
   std::vector<std::pair<std::string, uint64_t>> regs;
   struct RegAt { uint64_t va; std::string reg; uint64_t value; };
@@ -759,6 +760,7 @@ void setUp(Analysis& a, const Description& d) {
       applyModel(glb->addFunction(ea, x.name)->getFunction(), x);
     }
   }
+  m.as_compiled = d.codeOrder;
   const std::set<uint64_t> read(d.resultsRead.begin(), d.resultsRead.end());
   for (const auto& f : d.funcs) {
     Address addr(code, (uintb)f.va);
@@ -2978,6 +2980,7 @@ std::shared_ptr<const Program> read(std::istream& in, const std::string& name, c
     while (std::getline(in, line)) {
       std::vector<std::string> f = split(line);
       if (f.size() >= 2 && f[0] == "arch") d.arch = f[1];
+      else if (!f.empty() && f[0] == "codeorder") d.codeOrder = true;
       else if (f.size() >= 5 && f[0] == "bytes") {
         Span s;
         s.va = strtoull(f[1].c_str(), nullptr, 16);

@@ -855,6 +855,8 @@ describe::PeDescription Decompiler::describe_module(const std::filesystem::path&
         description = describe::describe32(module, image, starts, outdir, context_.environment->knowledge(), nullptr, fold_pieces_);
         if (image.header().machine == kMachineX86) lanes_x86_frame_helpers(description, context_.environment->pe_library(module), context_.environment->knowledge(), image,
                                                                      context_.environment->knowledge().conventions(module));
+        if (image.header().machine == kMachineX86 && env::flag("CB_CPP_BEFORE_1998"))   // (for the compiler of the time, which may make the same code of it again)
+            fs::write_text(description.path, fs::read_text(description.path) + "codeorder\n");
         if (const auto keep = env::get("CB_CPP_CHECK_KEEP")) {   // (the description too: each function's convention, as the engine was told it)
             fs::make_dirs(fs::from_text(*keep));
             fs::write_text(fs::from_text(*keep) / "description.txt", fs::read_text(description.path));

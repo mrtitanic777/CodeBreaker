@@ -63,6 +63,8 @@ rules.
 | Values kept in a register (x86) | Written where they are used: `return f();`, not `v = f(); return v;`. A function that only gives back what a call left, and whose value nobody takes, is `void`, and so is every function of a virtual function's slot when one of them gives nothing back |
 | `new`, `delete`, `dynamic_cast`, virtual calls | Named from the runtime's calls and the tables; `cb_vcall<R>(object, slot, ...)` where the class is unknown |
 | Arguments pushed for a later call (x86) | `add(l->state(), r, n)` pushes `n` and `r` before it calls `state`: they are given to `add` where it needs all of them. Where the stack can be read in two ways, as in `add(s->weigh(r, 2), l->state(), 9)`, the arguments can come back at the wrong call |
+| Objects made before `main` (x86, `CB_CPP_BEFORE_1998=1`) | The C runtime's table of start-up functions says which there are: `Class_X data_43bc08(args);`, a definition outside the functions |
+| Windows' structures on the stack (x86, `CB_CPP_BEFORE_1998=1`) | What the system's functions are declared to take: `RECT rectStack_14;` and `rectStack_14.left`, where the code shows separate variables (`decompile/windows_records`: 23 structures) |
 | `try`, `catch`, `throw` | From the unwinding tables (x86 FH3, x64 FH4); the handler funclets become the catch blocks |
 | `std::string`, `std::vector` | Identified by signature (`config/symbols/runtime_signatures.json`, `std_calls.txt`) and written as library calls |
 | The C runtime on x86 | Identified by signature, not decompiled, called by name |

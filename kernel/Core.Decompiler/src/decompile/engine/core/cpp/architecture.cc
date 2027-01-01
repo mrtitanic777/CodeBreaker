@@ -1418,6 +1418,7 @@ void Architecture::resetDefaultsInternal(void)
   max_baddata = 4;
   infer_pointers = true;
   analyze_for_loops = true;
+  as_compiled = false;
   readonlypropagate = false;
   nan_ignore_all = false;
   nan_ignore_compare = true;	// Ignore only NaN operations associated with floating-point comparisons by default
