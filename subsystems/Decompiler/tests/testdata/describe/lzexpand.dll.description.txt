@@ -18,7 +18,7 @@ F	68030116	sub_1_0116	0	__cdecl16far	2
 F	680b0000	LZINIT	2	__stdcall16far	2
 F	680b01bc	GETEXPANDEDNAME	8	__stdcall16far	2
 F	680b0262	LZOPENFILE	10	__stdcall16far	2
-F	680b02ee	LZSEEK	8	__stdcall16far	2
+F	680b02ee	LZSEEK	8	__stdcall16far	4
 F	680b03d6	LZREAD	8	__stdcall16far	2
 F	680b06f0	LZCLOSE	2	__stdcall16far
 F	68130000	WEP	2	__stdcall16far
@@ -38,9 +38,9 @@ F	683b00aa	sub_8_00AA	0	__cdecl16far	2
 F	683b01a2	sub_8_01A2	0	__cdecl16far	2
 F	683b01ec	sub_8_01EC	0	__cdecl16far	2
 F	68430000	sub_9_0000	0	__cdecl16far	2
-F	684b0000	sub_10_0000	0	__cdecl16far	2
+F	684b0000	sub_10_0000	0	__cdecl16far	4
 F	684b004e	sub_10_004E	0	__cdecl16far	4
-F	684b00a2	sub_10_00A2	0	__cdecl16far	2
+F	684b00a2	sub_10_00A2	0	__cdecl16far	4
 F	684b0124	sub_10_0124	0	__cdecl16far	2
 F	684b01b6	sub_10_01B6	0	__cdecl16far	2
 F	684b02a8	sub_10_02A8	0	__cdecl16far	2

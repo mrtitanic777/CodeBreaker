@@ -263,7 +263,7 @@ int2 __cdecl16far __export sub_1_0116();
 int2 __stdcall16far __export LZINIT(int2 a1);
 int2 __stdcall16far __export GETEXPANDEDNAME(uint1 __far * a1, uint1 __far * a3);
 int2 __stdcall16far __export LZOPENFILE(int2 a1, void __far * a2, uint1 __far * a4);
-int2 __stdcall16far __export LZSEEK(int2 a1, int2 a2, int2 a3, int2 a4);
+int4 __stdcall16far __export LZSEEK(int2 a1, int2 a2, int2 a3, int2 a4);
 int2 __stdcall16far __export LZREAD(int2 a1, uint1 __far * a2, int2 a4);
 xunknown2 __stdcall16far __export LZCLOSE(int2 a1);
 xunknown2 __stdcall16far __export WEP(int2 a1);
@@ -285,7 +285,7 @@ int2 __cdecl16far __export sub_8_01EC(void __far * param_1, xunknown1 param_3, x
 int2 __cdecl16far __export sub_9_0000();
 int4 __cdecl16far __export sub_10_0000();
 int4 __cdecl16far __export sub_10_004E();
-int2 __cdecl16far __export sub_10_00A2(uint1 __far * param_1, int2 param_3, int2 param_4);
+int4 __cdecl16far __export sub_10_00A2(uint1 __far * param_1, int2 param_3, int2 param_4);
 int2 __cdecl16far __export sub_10_0124(int2 param_1, int2 param_2);
 int2 __cdecl16far __export sub_10_01B6();
 int2 __cdecl16far __export sub_10_02A8(int2 param_1, int2 param_2);

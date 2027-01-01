@@ -480,7 +480,9 @@ The Intel files of the Workstation CD (build 1381), the user's own, kept outside
 - **All 1,357 programs, DLLs and drivers** convert and are rebuilt byte for byte (2026-12-30). That is the rebuilt assembly; the C is checked program by program:
 - **58 keyboard layouts (`KBD*.DLL`)**, compiled from their C with Visual C++ 4.0, hold the original's data.
 - **WSHNETBS.DLL, USERINIT.EXE and SPOOLSS.DLL**, compiled from their C with Visual C++ 4.0, answer as the originals do, function by function, in a program that stands in for Windows
-  (SPOOLSS: 16,440 questions to 274 functions; two C runtime helpers cannot be asked that way). None has run in Windows NT itself yet.
+  (SPOOLSS: 16,440 questions to 274 functions; two C runtime helpers cannot be asked that way).
+- **Running in Windows NT 4.0 itself**, in a virtual machine, in place of Microsoft's (2027-01-01): the US keyboard layout, Solitaire, Winver, Character Map and Task Manager, each compiled from
+  its C. Task Manager shows the same numbers as the original beside it.
 
 ### Windows x64 (64-bit PE32+)
 
@@ -592,6 +594,26 @@ repository; the tests use one made for them.
 - The C was not compiled or judged. "Identical" is the part as `extract` writes it, a DOS program made around the code so that it can be read.
 - The other blocks (setup screens, diagnostics, tables) are unpacked but not decompiled. The code that starts the computer, at the end of
   the chip, is in `bios.rom` as it is.
+- `build` on the extracted folder (2027-01-01) writes the 448 KB chip image again, byte for byte. With seven parts changed and one added, the BIOS's own
+  unpacking routine reads all 23 packed parts back correctly, and its Setup program runs from the image with new settings. That was tried in a
+  small emulator of parts of the computer, not on a Dimension 3000.
+
+### Picasso PC
+
+A 64-bit operating system for PCs in the manner of the Apple IIGS, from its live disc (PicassoPC.iso, 2026-12-24; tried 2027-01-01). Its EFI loader and its
+kernel have no exception table, and its system volume is HFS Plus behind 9 KB of boot code.
+
+| Program | Functions as C | Verified | Weak | Unverified | Does not compile | No source |
+|---|---:|---:|---:|---:|---:|---:|
+| KERNEL.X64 (480,256 bytes) | 271 | 84 | 138 | 24 | 21 | 4 |
+| BOOTX64.EFI (8,704 bytes) | 2 | 0 | 1 | 0 | 1 | 0 |
+
+- `convert --asm` rebuilds both byte for byte.
+- Its programs are in a format of its own (OMF 3.0, code for several processors in one file), which CodeBreaker does not read. Taken out by a script and put in
+  a PE file each, the 32-bit x86 code of all 35 programs that have it came back as C and as assembly source that rebuilds that PE file byte for byte.
+- The 64-bit code of 39 of its programs came back in the language each was written in: 34 as C with a header and its system calls as assembly, and the tools as816,
+  dis816, ld816, lib816 and omfdump as C++. Of their 5,330 functions, 1,508 are verified, 2,715 weak, 740 unverified, 351 do not compile and 16 have no source. 13 of the 39,
+  the five C++ tools among them, compile whole with Visual C++; in the others, functions that use 128-bit vectors do not.
 
 ## Xbox 360 titles
 

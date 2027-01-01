@@ -63,8 +63,12 @@ ImportedVariables imported_variables(std::span<const std::string> places, const 
 std::string without_stubs(std::string_view text, const std::map<std::string, std::string>& stubs);
 // What the texts call of the helpers that are declared only where they are used: the ports (_inp ..), an interrupt (swi), a text stored piece by piece.
 std::string helpers_used(std::span<const std::string* const> texts);
+// The instruction a function's text defines by its C name (`int __cdecl _outp(...) {`: the C runtime's own, whose C can only call itself); empty: none.
+std::string defined_port(std::string_view text);
 // Whether a name stands alone as a value in one of the texts: `x = DefWindowProcA;`, `f(a,DefWindowProcA)`.
 bool handed_on(std::string_view name, std::span<const std::string* const> texts);
+// Whether one of the texts has the name as a word at all: called, handed on, or its address taken under a cast (`p = (code *)V86TrapDRecovery;`).
+bool named_in(std::string_view name, std::span<const std::string* const> texts);
 // A function whose callers give it more arguments or fewer, and that takes only the address of the one from which they differ, was written with an open list:
 // `int4 __cdecl put(int4 id,xunknown1 a2) { .. = &a2; }` is `put(int4 id,...)`. -> its heading, and `text` with it, or nullopt.
 // Whether every call of `name` in the texts has `count` arguments (true where nothing calls it).

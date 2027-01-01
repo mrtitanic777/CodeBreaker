@@ -344,6 +344,20 @@ CB_TEST("decompile.c_text_dos.the_compilers_stack_probe_is_not_the_sources", [] 
     CB_CHECK_EQ(r.report.stack_probes, std::size_t{1});
 });
 
+CB_TEST("decompile.c_text_dos.a_call_through_a_near_pointer_is_near", [] {
+    const std::string text =
+        "/* T.EXE */\n\n"
+        "void __cdecl16near sub_00100(int2 a1,int2 a2)\n\n{\n  \n"
+        "  (*MK_FP(0x1089,(code __near *)a1))(5);\n  (*MK_FP(a2,(code __near *)a1))(6);\n  return;\n}\n";
+    const Result r = compilable(text, "");
+    const std::size_t near_call = r.text.find("(5);"), far_call = r.text.find("(6);");
+    CB_CHECK(near_call != std::string::npos && far_call != std::string::npos);
+    const std::string first = r.text.substr(r.text.rfind('\n', near_call), near_call - r.text.rfind('\n', near_call));
+    CB_CHECK(ctdt_has(first, "code __near *"));
+    CB_CHECK(!ctdt_has(first, "codebreaker_far"));
+    CB_CHECK(ctdt_has(r.text.substr(near_call, far_call - near_call), "codebreaker_far(a2,"));   // (its segment is a value: a far pointer)
+});
+
 CB_TEST("decompile.c_text_dos.a_far_offset_cast_then_stepped_keeps_its_cast", [] {
     const std::string text =
         "/* T.EXE */\n\n"

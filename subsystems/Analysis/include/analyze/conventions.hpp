@@ -87,6 +87,10 @@ std::optional<std::int64_t> stack_delta(const Instruction& ins);
 // How every function is called, worked out from the code and the callers the graph knows.
 Facts functions(Image& image, const call_graph::Graph& graph);
 
+// Whether a 32-bit function's own code shows that it gives nothing back (false: nothing says so). Visual C++ without optimisation loads EAX just before it
+// jumps to the end, `return x;`, and a function that returns nothing comes there without; one with an exception frame puts the chain of handlers back with EAX.
+bool gives_nothing_back(const Function& fn);
+
 // The smaller record dispatch and structures read.
 ConventionFacts summary(const Facts& facts);
 

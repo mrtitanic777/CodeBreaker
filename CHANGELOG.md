@@ -7,6 +7,37 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **64-bit Rust programs come back as Rust** (2027-01-01), in the source files they were made from: such a program keeps the file, line and column of every place it can stop with a panic, so
+  a function is put in `crates/xlsx/src/xls.rs` where its code names that file, and the call of a panic says its place. Jumps that have no form in Rust are numbered blocks; a function Rust cannot say
+  stays as C in a comment, with the reason.
+- **64-bit C comes with the header it needs** (2027-01-01): `NAME.c` and `NAME.h`, where the types and helpers the C uses were nowhere. Functions that return nothing are `void`, and the stubs that
+  call the system are assembly, `NAME_calls.asm`, which gives the program's own bytes.
+- **C++ built with LLVM's library and without type information is recognised** (2027-01-01) and comes back as C++, not as C.
+- **CodeBreaker for Linux is one file as well** (2027-01-01): `CodeBreaker-linux-x64` holds everything, as the one-file program for Windows does, and leaves nothing beside itself. Every
+  build on GitHub starts it, converts a program and draws the window with it on Ubuntu 22.04, Debian 12, Fedora and Arch. It is not in the downloads yet.
+- **`version --licenses` shows CodeBreaker's own license and NOTICE too** (2027-01-01), which says whose each part is.
+- **64-bit arithmetic in 32-bit programs is written as arithmetic** (2027-01-01): `(total * 100) / elapsed` in place of calls of `_allmul`, `_alldiv`, `_allshr` and the others, whose upper half was
+  lost. Windows NT 4.0's Task Manager, built from its C, runs in it and shows the right numbers; over 100 of its programs use these, the disk drivers among them.
+- **16-bit functions return as much as the original's** (2027-01-01). The ending that functions a Windows library exports have hid the upper half of a long: LZEXPAND's `LZSeek` and ten others
+  returned two of their four bytes. The other way round, 53 functions of Windows 95 that return nothing and end with a question whether a far pointer is null were taken for longs.
+- **Calls through a pointer in DOS programs** (2027-01-01): a far call is no longer handed the code segment as an argument, and a near call is written as a near call, not as a far one that
+  would take two words off the stack on its return.
+- **The functions of a 64-bit program without an exception table are found** (2027-01-01). EFI loaders and kernels of one's own often have none, and only their entry point came back as C.
+  Now the functions they call, jump to at their end or keep the address of are found as well: the kernel of Picasso PC went from 1 function to 271. What only a computed address reaches is
+  still not found. A program with the table is read as before.
+- **HFS Plus disks open** (2027-01-01): `inspect`, `list` and `extract` read a Mac OS Extended volume, at the start of an image or after boot code, with files in many pieces and resource forks
+  (each as `<name>.rsrc`). Nothing is written to one, and files the system keeps compressed are not unpacked.
+- **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
+  behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
+  be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.
+- **C calls the methods of a C++ object with their object** (2027-01-01). A call through an object's table, `(**(code_thiscall **)(*page + 0x18))(page)`, passes the object in ECX, in a loop over
+  several objects as well. Without it a program written in C++ and brought back as C stopped at its first such call.
+- **Tables that lie among the code are variables** (2027-01-01), a name at two addresses is written once, and functions without C that others use are declared: SHELL32 of Windows NT 4.0 builds
+  from its C.
+- **A changed Dell BIOS becomes a chip image again** (2027-01-01). `extract` a BIOS update, change what you like in `blocks/` and `pictures/`, add parts of your own, and `build FOLDER` writes
+  `bios-new.rom`: changed parts are packed again the way Dell's are, and everything else keeps its bytes. Parts the start code reads straight from the chip, the processor's microcode among
+  them, stay at their address. Without a change the image is the original's, byte for byte. It is an image for a chip programmer or an emulator: the header Dell's own updater
+  checks is not made, so that program cannot install it.
 - **Every routine of the Dimension 3000's BIOS has a name, and routines that answer in a flag say so in the C** (2026-12-31). The video, network and USB option ROMs are known as well: 1,124
   routines and their tables and variables, in `config/knowledge/pc/roms.json`. A ROM whose parts run in segments of their own is read that way, 32-bit code inside a BIOS is found, and a
   known ROM says where its code begins. In the C of any DOS program or ROM, a hand-written routine whose callers test the carry or zero flag returns it (`hdd_dma_allowed` was an empty
@@ -17,6 +48,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   kept where another function keeps a function's is counted from as a number: WIN32K.SYS of Windows NT 4.0 compiles.
 - **A stub of an import is no function that calls itself** (2026-12-31): `jmp [import]` with the import's own name was written as one that never came back. The calls are the import's, and
   the stub is left out of a 32-bit program's C.
+- **A switch over every character and -1 is read whole** (2027-01-01): the index the program checks (257 values) is taken, not the byte its table gives, and a table of places ends where
+  one is outside the program. Functions whose only use is their address stay in the C, and the list of source files names the functions that have no C.
 - **32-bit code that reads the processor's interrupt or segment table keeps the whole address** (2026-12-31). `sidt`, `sgdt`, `lidt` and `lgdt` move six bytes, of which the C had
   four; they are helpers that build now. Nine HALs of Windows NT 4 compile. A float used as a number, an address made a float, a NAN and a float in a structure keep their bits.
 - **Functions behind a table are found in more 32-bit programs** (2026-12-31). A function that other code calls was missed when a table lay right before it and it began with an unusual

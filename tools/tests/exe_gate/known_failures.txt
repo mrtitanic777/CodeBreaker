@@ -4,5 +4,4 @@
 
 # 2026-12-21, when the gate first ran in this repository:
 decompile-ne   # the 16-bit C is being changed (the Windows 95 work); record it again when that lands
-convert-dos   # the same: SETVER's 16-bit C and assembly
 test verify.gate16.setup16.make_cd_replaces_a_file_of_another_cabinet_and_keeps_the_set_together   # Windows' antivirus blocks a file the test makes

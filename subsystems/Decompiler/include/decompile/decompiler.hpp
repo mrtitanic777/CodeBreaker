@@ -65,6 +65,7 @@
 #include "formats/pe.hpp"
 #include "l2/ir.hpp"
 #include "l2/native_l2.hpp"
+#include "l2/rust_crate.hpp"
 
 namespace cb::knowledge {
 struct Read;
@@ -160,6 +161,8 @@ public:
     // The object files a 32-bit module was linked from, and the (address, size) of what each gave to it, where symbol files beside the module say
     // so (Windows NT's .DBG files). None by default.
     virtual std::vector<std::pair<std::string, std::vector<std::pair<Va, std::uint32_t>>>> linked_objects(const std::filesystem::path&) { return {}; }
+    // What writes a Rust program's functions from their trees (translate/backends/rust_native). Empty: nothing does, and such a program comes back as C.
+    virtual translate::rust_crate::Write rust_writer() { return {}; }
     // The functions of an x64 module that are a runtime library's (Visual C++'s start-up code, the Universal CRT), by signature:
     // {address: what}. Nothing identified by default.
     virtual std::map<Va, LibraryFunction> pe_library(const std::filesystem::path&) { return {}; }

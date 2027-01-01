@@ -165,3 +165,24 @@ CB_TEST("source.plain_names.a_symbol_file_names_the_data", [] {
     CB_CHECK(f.says("g_WinMain"));      // (a function has the name already)
     CB_CHECK(f.says("cUsers"));
 });
+
+CB_TEST("source.plain_names.tables_among_the_code_and_places_beside_a_table", [] {
+    Fixture f;
+    Bytes file = program_file();
+    for (std::uint32_t i = 0; i < 4; ++i) put32(file, 0x380 + 4 * i, 0x100 + i);   // (at 0x401180, where nothing is run)
+    for (std::uint32_t i = 0; i < 2; ++i) put32(file, 0x3a0 + 4 * i, i == 0 ? 0xcccc1eeb : 0xcccccccc);   // (at 0x4011a0: a jump over padding, which nothing is seen to call)
+    f.image = formats::pe::Image::parse(file);
+    f.evidence.is_code = [](std::uint32_t at) { return at < 0x401180 || (at >= 0x401190 && at < 0x4011a0) || at >= 0x4011a8; };
+    f.evidence.symbols = {{0x401180, "_Ids"}, {0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402040, "_Table"}, {0x402050, "_Numbers"}, {0x402070, "_cDone"}, {0x402200, "_cUsers"}};
+    f.add(0x401140, "Walk", "int4 Walk(int4 a1)\n\n{\n  int4 *p;\n  p = (int4 *)0x402050;\n  while (p < (int4 *)0x402070) {\n    p = p + 1;\n  }\n  p = (int4 *)0x402044;\n  do {\n    p = p + 2;\n  } while (p < (int4 *)0x402054);\n  _initterm(0x402050,0x402070);\n  sub_001080(0x402050,0x402070);\n"
+                            "  if (a1 < 2) {\n    return *(int4 *)(a1 * 4 + 0x401180);\n  }\n  return *(int4 *)(a1 * 4 + 0x402048) + *(int4 *)0x4011a0;\n}");
+    const std::string data = pn::write(f.program, f.evidence).data_file;
+    CB_CHECK(has(data, "Ids[4] = {\n    0x100, 0x101, 0x102, 0x103\n};"));
+    CB_CHECK(f.says("(a1 * 4 + (int4)Ids)"));
+    CB_CHECK(f.says("*(int4 *)0x4011a0"));
+    CB_CHECK(f.says("p < (int4 *)((int4)((char *)Numbers + 0x20))"));      // the end of the table, wherever what follows it lies
+    CB_CHECK(f.says("p < (int4 *)((int4)((char *)Table + 0x14))"));        // (a walk over second members ends behind the table)
+    CB_CHECK(f.says("((int4)Numbers,(int4)&cDone)") || f.says("((int4)Numbers,(int4)cDone)"));   // (two variables)
+    CB_CHECK(f.says("_initterm((int4)Numbers,((int4)((char *)Numbers + 0x20)))"));   // (the same as the end of a range)
+    CB_CHECK(f.says("(a1 * 4 + ((int4)((char *)Table + 0x8)))"));          // (inside a table: that table, though the next one starts two numbers on)
+});

@@ -479,8 +479,12 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     // (One that is handed an object in ECX as well has no model here, and is left to the decompiler -- but for the C++ writer, which knows the object by its
     // table and lacks an argument where a call before it was given it. Not a count that is a guess: `printf("%d %d", a->legs(), a->speed())` pushes the
     // speed before it calls `legs`, which takes none)
+    // (In C a method whose object is surely in ECX is called as one, `(**(code_thiscall **)(*self + 0x18))(self)`: without it the method had whatever was in the
+    // register. Task Manager of Windows NT 4.0 stopped at its first page.)
     for (const auto& [site, call] : conventions.pointer_calls)
-        if ((!call.object || (fold_pieces && !call.guessed)) && call.bytes >= 0) lines.push_back(std::format("O\t{}\t{}\t{}\t{}", hx(site), hx(call.function), call.bytes, call.caller_removes ? "__cdecl" : "__stdcall"));
+        if (call.method && !fold_pieces && !x64)
+            lines.push_back(std::format("O\t{}\t{}\t{}\t__thiscall", hx(site), hx(call.function), call.guessed ? -1 : call.bytes));
+        else if ((!call.object || (fold_pieces && !call.guessed)) && call.bytes >= 0) lines.push_back(std::format("O\t{}\t{}\t{}\t{}", hx(site), hx(call.function), call.bytes, call.caller_removes ? "__cdecl" : "__stdcall"));
     for (const auto& [site, targets] : conventions.unchecked_tables) {
         std::string joined;
         for (const Va to : targets) joined += (joined.empty() ? "" : ",") + hx(to);
@@ -638,13 +642,16 @@ bool dos_touches_dx(const std::vector<std::uint16_t>& regs) {
 // `O` lines: each call through a pointer in a compiler's function (`push si / lcall es:[50E6h] / add sp, 2`) passes the bytes
 // its caller takes off right after it -- Microsoft C's caller removes a call's arguments. Without them the decompiler wrote
 // such a call with none (C1's sub_15A66 called its scanner's ungetc-style callback without the character it hands back).
+// A far one whose arguments nobody takes off there, and each in a function without a frame, says that it is far (-1: the decompiler finds what it is passed).
+// Taken for a near one, its first argument was the segment of its own return address (SETVER's `lcall [0118h]`).
 static std::vector<std::string> dos_pointer_calls(const formats::dos::Program& program, const analyze::dos_functions::Analysis& found) {
     std::vector<std::string> lines;
     std::map<std::uint32_t, Code16> segments;
     for (auto f = found.functions.begin(); f != found.functions.end(); ++f) {
         const analyze::dos_functions::Function& fn = f->second;
         const std::size_t at = fn.address >= program.base ? fn.address - program.base : program.image.size();
-        if (at + 3 > program.image.size() || program.image[at] != 0x55 || program.image[at + 1] != 0x8B || program.image[at + 2] != 0xEC) continue;
+        if (at + 3 > program.image.size()) continue;
+        const bool compiled = program.image[at] == 0x55 && program.image[at + 1] == 0x8B && program.image[at + 2] == 0xEC;
         if (fn.cs > fn.address || fn.address - fn.cs >= 0x10000 || fn.cs < program.base) continue;
         auto it = segments.find(fn.cs);
         if (it == segments.end()) {
@@ -663,10 +670,10 @@ static std::vector<std::string> dos_pointer_calls(const formats::dos::Program& p
         for (std::size_t j = 0; j < ins.size(); ++j) {
             const Insn& i = ins[j];
             if (!i.in_group(kGroupCall) || i.operands.empty() || i.operands[0].kind == OperandKind::Immediate) continue;
-            const std::int64_t took = caller_cleanup(ins, j);
-            if (took <= 0) continue;
+            const std::int64_t took = compiled ? caller_cleanup(ins, j) : 0;
             const bool is_far = i.mn == "lcall" || i.op_str.find("dword") != std::string::npos;
-            lines.push_back(std::format("O\t{}\t{}\t{}\t__cdecl16{}", hx(static_cast<Va>(fn.cs) + static_cast<Va>(i.address)), hx(fn.address), took,
+            if (took <= 0 && !is_far) continue;
+            lines.push_back(std::format("O\t{}\t{}\t{}\t__cdecl16{}", hx(static_cast<Va>(fn.cs) + static_cast<Va>(i.address)), hx(fn.address), took > 0 ? took : -1,
                                         is_far ? "far" : "near"));
         }
     }

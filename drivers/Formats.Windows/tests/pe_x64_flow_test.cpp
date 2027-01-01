@@ -1,0 +1,73 @@
+// Tests of formats/pe_x64_flow.hpp: an x64 program without an exception directory, its functions found from what its code calls.
+#include "formats/pe_x64_flow.hpp"
+
+#include <algorithm>
+#include <initializer_list>
+#include <string_view>
+#include <vector>
+
+#include "core/testing.hpp"
+
+using namespace cb;
+namespace pe = cb::formats::pe;
+
+namespace {
+
+constexpr std::uint64_t kBase = 0x1000000;
+
+void put(Bytes& b, std::size_t at, std::uint64_t v, int width) {
+    for (int k = 0; k < width; ++k) b[at + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(v >> (8 * k));
+}
+void code(Bytes& b, std::uint32_t rva, std::initializer_list<int> bytes) {
+    std::size_t at = rva - 0x1000 + 0x400;
+    for (const int v : bytes) b[at++] = static_cast<std::uint8_t>(v);
+}
+
+// .text at 0x1000 (0x200 bytes, int3 where nothing is), .rdata at 0x2000 (0x200 bytes); the entry is 0x1000. `pdata`: with an exception directory of one entry.
+Bytes image(bool pdata) {
+    Bytes f(0x800, 0);
+    f[0] = 'M', f[1] = 'Z';
+    put(f, 0x3C, 0x80, 4);
+    f[0x80] = 'P', f[0x81] = 'E';
+    put(f, 0x84, 0x8664, 2), put(f, 0x86, 2, 2), put(f, 0x94, 0xF0, 2), put(f, 0x96, 0x22, 2);
+    const std::size_t opt = 0x98;
+    put(f, opt, 0x20B, 2), put(f, opt + 16, 0x1000, 4), put(f, opt + 20, 0x1000, 4), put(f, opt + 24, kBase, 8);
+    put(f, opt + 32, 0x1000, 4), put(f, opt + 36, 0x200, 4), put(f, opt + 56, 0x3000, 4), put(f, opt + 60, 0x400, 4);
+    put(f, opt + 68, 1, 2), put(f, opt + 108, 16, 4);
+    if (pdata) put(f, opt + 112 + 3 * 8, 0x2100, 4), put(f, opt + 112 + 3 * 8 + 4, 12, 4);
+    const std::size_t sec = opt + 0xF0;
+    const auto section = [&](std::size_t at, std::string_view name, std::uint32_t rva, std::uint32_t raw, std::uint32_t flags) {
+        std::copy(name.begin(), name.end(), f.begin() + static_cast<std::ptrdiff_t>(at));
+        put(f, at + 8, 0x200, 4), put(f, at + 12, rva, 4), put(f, at + 16, 0x200, 4), put(f, at + 20, raw, 4), put(f, at + 36, flags, 4);
+    };
+    section(sec, ".text", 0x1000, 0x400, 0x60000020);
+    section(sec + 40, ".rdata", 0x2000, 0x600, 0x40000040);
+    std::fill(f.begin() + 0x400, f.begin() + 0x600, std::uint8_t{0xCC});
+    code(f, 0x1000, {0xE8, 0x1B, 0, 0, 0,                     // call 1020
+                     0x48, 0x8D, 0x05, 0x34, 0, 0, 0,         // lea rax, [1040]
+                     0x74, 0x01, 0xC3,                        // je over the ret
+                     0xE9, 0x4C, 0, 0, 0});                   // jmp 1060: a tail call
+    code(f, 0x1020, {0x31, 0xC0, 0xC3});                      // called
+    code(f, 0x1040, {0xFF, 0xE1, 0xE8, 0x39, 0, 0, 0, 0xC3}); // its address taken; jmp rcx, then a case that calls 1080
+    code(f, 0x1060, {0xEB, 0x01, 0xC3, 0xC3});                // jumped to; its own jump stays inside it
+    code(f, 0x1080, {0xC3});                                  // called from the case
+    code(f, 0x10A0, {0xC3});                                  // its address in the data
+    code(f, 0x10C0, {0xC3});                                  // nothing names it
+    put(f, 0x608, kBase + 0x10A0, 8);
+    put(f, 0x610, kBase + 0x10A1, 8);                         // (padding: no function)
+    put(f, 0x618, kBase + 0x1002, 8);                         // (the middle of one)
+    if (pdata) put(f, 0x700, 0x1020, 4), put(f, 0x704, 0x1023, 4), put(f, 0x708, 0x2180, 4), put(f, 0x780, 1, 1);
+    return f;
+}
+
+}  // namespace
+
+CB_TEST("formats.pe_x64_flow.functions_without_an_exception_directory", [] {
+    const std::vector<std::uint32_t> want = {0x1000, 0x1020, 0x1040, 0x1060, 0x1080, 0x10A0};
+    CB_CHECK(pe::Image::parse(image(false)).x64_function_starts() == want);
+});
+
+CB_TEST("formats.pe_x64_flow.an_exception_directory_is_believed", [] {
+    const std::vector<std::uint32_t> want = {0x1000, 0x1020};
+    CB_CHECK(pe::Image::parse(image(true)).x64_function_starts() == want);
+});

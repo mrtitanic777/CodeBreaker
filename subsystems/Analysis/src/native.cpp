@@ -539,7 +539,44 @@ std::vector<Va> Image::discover() {
         discovered_set_.insert(fresh.begin(), fresh.end());
         pending.assign(redo.begin(), redo.end());
     }
+    span_cxx_functions();
     return added;
+}
+
+// A C++ function with an exception frame holds code that only the runtime enters: its `catch`es and what destroys its objects. Each is a start of its own, and
+// the function ended at the first -- before its return, where it goes on behind them. Its facts, which the frame's handler gives the runtime, name them: it
+// goes up to the next start that is none of them.
+void Image::span_cxx_functions() {
+    if (kind_ != ImageKind::Pe || bits_ != 32) return;
+    constexpr Va kFrame = 24, kHandler = 10, kMostParts = 1024;
+    for (std::size_t i = 0; i < functions_.size(); ++i) {
+        const Va start = functions_[i];
+        const Bytes head = read(start, static_cast<int>(kFrame));
+        std::optional<Va> handler;   // (`push -1 / push handler`, and `fs:[0]` read before or after)
+        bool chain = false;
+        for (std::size_t k = 0; k + 7 <= head.size(); ++k) {
+            if (!handler && head[k] == 0x6A && head[k + 1] == 0xFF && head[k + 2] == 0x68) handler = u32(start + static_cast<Va>(k) + 3);
+            if (head[k] == 0x64 && head[k + 1] == 0xA1 && head[k + 2] == 0 && head[k + 3] == 0 && head[k + 4] == 0 && head[k + 5] == 0) chain = true;
+        }
+        if (!handler || !chain || *handler <= start || !is_code(*handler)) continue;
+        const Bytes gives = read(*handler, static_cast<int>(kHandler));   // mov eax, facts / jmp the runtime
+        if (gives.size() < static_cast<std::size_t>(kHandler) || gives[0] != 0xB8 || gives[5] != 0xE9) continue;
+        const Va facts = u32(*handler + 1).value_or(0);
+        const Va magic = u32(facts).value_or(0), states = u32(facts + 4).value_or(0), unwind = u32(facts + 8).value_or(0), tries = u32(facts + 12).value_or(0), map = u32(facts + 16).value_or(0);
+        if (magic < 0x19930520 || magic > 0x19930522 || states > kMostParts || tries > kMostParts) continue;
+        std::set<Va> parts{*handler};
+        for (Va k = 0; k < states; ++k) parts.insert(u32(unwind + 8 * k + 4).value_or(0));
+        for (Va k = 0; k < tries; ++k) {
+            const Va count = std::min<Va>(u32(map + 20 * k + 12).value_or(0), kMostParts), list = u32(map + 20 * k + 16).value_or(0);
+            for (Va c = 0; c < count; ++c) parts.insert(u32(list + 16 * c + 12).value_or(0));
+        }
+        std::size_t next = i + 1;
+        while (next < functions_.size() && parts.contains(functions_[next])) ++next;
+        Va end = limits_[functions_[next - 1]];
+        if (next == i + 1 || end <= *handler) continue;   // (the parts lie elsewhere, or another function comes before the handler)
+        limits_[start] = end;
+        decoded_.erase(start);
+    }
 }
 
 // Addresses the file marks as addresses that point at code no known function reaches.
@@ -573,6 +610,9 @@ std::set<Va> Image::held_code_addresses() {
                 }
                 if (run.size() < 2 || !known) continue;
             } else {
+                // (`mov eax, place / ret`, the end of a `catch`: where its function goes on. One of nothing else gives back a function's address.)
+                const Bytes end = read(ins->addr - 1, 7);
+                if (end.size() == 7 && end[1] == 0xB8 && end[6] == 0xC3 && end[0] != 0xC3 && end[0] != 0xCC && end[0] != 0x90 && read(t, 1) != Bytes{0x55}) continue;
                 // an instruction in the code holds the address as an immediate and is not a branch: a handler handed on
                 bool held = false;
                 for (const Operand& op : ins->operands)

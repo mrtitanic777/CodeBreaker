@@ -148,6 +148,45 @@ public:
         return out;
     }
 
+    // What the code before the end of a `__try` at `site` has only read: a register it loads from memory and uses for nothing (`mov al, [ecx]`: whether the
+    // place can be read is all that is asked). The value is given to kKeeps, or the decompiler would leave the read out, and nothing could raise an exception.
+    struct Read { std::uint8_t reg = 0; int size = 4; };
+    std::vector<Read> only_read(Va site, const std::set<Va>& targets, const std::set<Va>& kept) const {
+        static constexpr std::array<std::array<std::string_view, 3>, 8> kNames = {{{"eax", "ax", "al"}, {"ecx", "cx", "cl"}, {"edx", "dx", "dl"}, {"ebx", "bx", "bl"}, {"esp", "sp", "-"},
+                                                                                     {"ebp", "bp", "-"}, {"esi", "si", "-"}, {"edi", "di", "-"}}};
+        const auto named = [](std::string_view text, std::size_t r) {
+            const auto word = [&](std::string_view w) {
+                for (std::size_t i = text.find(w); i != std::string_view::npos; i = text.find(w, i + 1)) {
+                    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };
+                    if ((i == 0 || !letter(text[i - 1])) && (i + w.size() == text.size() || !letter(text[i + w.size()]))) return true;
+                }
+                return false;
+            };
+            return word(kNames[r][0]) || word(kNames[r][1]) || word(kNames[r][2]) || (r < 4 && word(std::string(1, kNames[r][1][0]) + "h"));
+        };
+        std::vector<Read> out;
+        std::set<std::size_t> used;   // (or known)
+        auto at = code_.find(site);
+        for (int steps = 0; steps < 12 && at != code_.begin() && at != code_.end() && !targets.contains(at->first); ++steps) {
+            const auto before = std::prev(at);
+            if (before->first + static_cast<Va>(before->second.size) != at->first) break;
+            at = before;
+            const Insn& in = at->second;
+            if (in.jumps() || in.name == "call" || in.next.size() != 1) break;
+            const bool loads = in.name == "mov" && in.operands.size() == 2 && in.operands[1].find('[') != std::string::npos && in.operands[1].find("[ebp") == std::string::npos &&
+                               in.operands[1].find(':') == std::string::npos && in.operands[0].find('[') == std::string::npos;
+            const auto into = in.name == "mov" && in.operands.size() == 2 ? place_of(in.operands[0]) : std::nullopt;
+            const bool puts_away = into && into->frame && into->at < 0 && !kept.contains(into->at);   // (in a local; one the handler uses is kept by itself)
+            for (std::size_t r = 0; r < kNames.size(); ++r) {
+                if (loads && !used.contains(r))
+                    for (int k = 0; k < 3; ++k)
+                        if (in.operands[0] == kNames[r][static_cast<std::size_t>(k)]) out.push_back({static_cast<std::uint8_t>(r), 4 >> k}), used.insert(r);
+                if (!puts_away && std::ranges::any_of(in.operands, [&](const std::string& o) { return named(o, r); })) used.insert(r);
+            }
+        }
+        return out;
+    }
+
     // The bytes shown in place of its own ({address: bytes}); its markers, whose code goes to `code`, which is at `code_at`.
     bool patch(std::map<Va, Bytes>& out, Bytes& code, Va code_at, Va& cell, Frame& frame) {
         for (const Scope& s : scopes_) {
@@ -278,8 +317,16 @@ public:
                 const bool filters = enters && !scope.asks.empty();
                 frame.markers.push_back({enters, level, cell, filters});
                 if (!enters) {
-                    if (!scope.keeps.empty()) {
+                    const std::vector<Read> reads = only_read(site, targets, scope.keeps);
+                    if (!scope.keeps.empty() || !reads.empty()) {
                         code.insert(code.end(), {0x50, 0x51, 0x52});   // (push eax, ecx, edx: they may hold something)
+                        for (const Read& r : reads) {   // movzx eax, r / push eax / call kKeeps
+                            if (r.reg != 0 && r.size == 4) code.insert(code.end(), {0x8B, static_cast<std::uint8_t>(0xC0 | r.reg)});
+                            if (r.size != 4) code.insert(code.end(), {0x0F, static_cast<std::uint8_t>(r.size == 1 ? 0xB6 : 0xB7), static_cast<std::uint8_t>(0xC0 | r.reg)});
+                            code.insert(code.end(), {0x50, 0xE8});
+                            word(code, code_at - (here() + 4));
+                            code.insert(code.end(), {0x8B, 0x54, 0x24, 0x00, 0x8B, 0x4C, 0x24, 0x04, 0x8B, 0x44, 0x24, 0x08});   // mov edx, [esp] / mov ecx, [esp + 4] / mov eax, [esp + 8]
+                        }
                         keep(scope);
                         code.insert(code.end(), {0x5A, 0x59, 0x58});
                     }
@@ -796,7 +843,7 @@ private:
         while (!whole() && at_ < lines_.size()) s += " " + std::string(lines_[at_++]);
         if (s == "do {") {
             n.kind = Node::Kind::Do;
-            if (!block(n.body) || !lines_[at_].starts_with("} while (")) return false;
+            if (!block(n.body) || !lines_[at_].starts_with("} while")) return false;
             n.foot = lines_[at_++].substr(2);
             while (!n.foot.ends_with(";") && at_ < lines_.size()) n.foot += " " + std::string(lines_[at_++]);
             return true;
@@ -881,6 +928,15 @@ bool leaves(const Nodes& block) {
     const Node& n = block.back();
     if (n.kind == Node::Kind::If) return !n.other.empty() && leaves(n.body) && leaves(n.other);
     return n.kind == Node::Kind::Plain && (n.head.starts_with("return") || is_goto(n.head));
+}
+
+// ... or goes on at another place of the loop around it.
+bool goes_away(const Nodes& block) {
+    if (leaves(block)) return true;
+    if (block.empty()) return false;
+    const Node& n = block.back();
+    if (n.kind == Node::Kind::If) return !n.other.empty() && goes_away(n.body) && goes_away(n.other);
+    return n.kind == Node::Kind::Plain && (n.head == "break;" || n.head == "continue;");
 }
 
 // One value (a set of bits; 0: never reached) carried through the statements. `step` gives what a statement or a condition makes of it; `caught` what
@@ -979,7 +1035,7 @@ bool harmless(std::string_view s) {
 
 template <class F> void every(Nodes& block, const F& f) {
     for (std::size_t i = 0; i < block.size(); ++i) {
-        f(block, i);
+        f(block, i);   // (which may say, by its `i`, that what it looked at is further on now)
         if (i >= block.size()) break;
         every(block[i].body, f);
         every(block[i].other, f);
@@ -998,18 +1054,28 @@ public:
     Writer(Nodes& root, const Frame& frame, std::string_view heading) : root_(root), frame_(frame), heading_(heading) {}
 
     bool run() {
-        if (!keeps()) return false;
+        const auto no = [&](std::string reason) { return why = std::move(reason), false; };
+        say_answers_first();
+        if (!keeps()) return no("a local its handler uses has no place of its own");
         every(root_, [](Nodes& block, std::size_t i) { asks_nothing(block[i].head), asks_nothing(block[i].foot); });
         for (const Marker& m : frame_.markers)
             if (m.enters && is_final(m.level)) join_exits(m);
         for (const Marker& m : frame_.markers)
-            if (m.enters && !joined_.contains(m.level) && !begin(m)) return false;
+            if (m.enters && !joined_.contains(m.level) && !begin(m)) return no(asked_ ? "where it begins has a form without words" : "nothing asks where it begins");
+        every(root_, [&](Nodes& block, std::size_t i) { enters_at_the_end(block, i); });
         std::vector<const Node*> tries;
         gather(root_, tries);
         for (std::size_t level = 0; level < frame_.enclosing.size(); ++level)
-            if (!level_agrees(static_cast<int>(level), tries)) return false;
-        for (const Node* t : tries)
-            if (!closed(*t) || !values_kept(*t)) return false;
+            if (!level_agrees(static_cast<int>(level), tries)) return no("something is in it on one way and not on another");
+        every(root_, [&](Nodes& block, std::size_t& i) { jumps_behind(block, i); });
+        tries.clear();
+        gather(root_, tries);
+        for (const Node* t : tries) {
+            if (!closed(*t)) return no("the code jumps into it or out of it");
+            if (!t->finally && std::ranges::all_of(t->body, [&](const Node& n) { return n.kind == Node::Kind::Plain && (n.head == ";" || is_label(n.head) || ends(n) >= 0); }))
+                return no("what it guards is somewhere else");   // (a read that only asks whether there is memory, made one with a later read)
+        }
+        if (!values_kept(root_)) return no("its handler uses a value it changes: " + changed_);
         every(root_, [&](Nodes& block, std::size_t i) {
             while (i < block.size() && ends(block[i])) block.erase(block.begin() + static_cast<std::ptrdiff_t>(i));
             if (i > 0 && i == block.size() && block.back().kind == Node::Kind::Plain && is_label(block.back().head)) block.push_back({.head = ";"});   // (a label stands before something)
@@ -1017,6 +1083,8 @@ public:
         drop_own_words();
         return true;
     }
+
+    std::string why;   // (run's `false`)
 
 private:
     static bool is_frame(const Node& n) { return n.kind == Node::Kind::Plain && (n.head.starts_with("struct {") || n.head.starts_with("volatile struct {")) && n.head.find("} _f;") != std::string::npos; }
@@ -1026,6 +1094,12 @@ private:
         bool fine = true;
         const std::string call = std::string(kKeeps) + "(";
         every(root_, [&](Nodes& block, std::size_t i) {
+            if (block[i].kind == Node::Kind::Plain)   // (`iVar1 = keeps(...);`: what was in EAX, which the handler gives no value)
+                if (const std::size_t at = block[i].head.find(" = " + call); at != std::string::npos) {
+                    const std::string name = block[i].head.substr(0, at);
+                    block[i].head.erase(0, at + 3);
+                    block.insert(block.begin() + static_cast<std::ptrdiff_t>(i) + 1, Node{.head = name + " = 0;"});
+                }
             while (i < block.size() && block[i].kind == Node::Kind::Plain && block[i].head.starts_with(call)) {
                 std::string_view given = std::string_view(block[i].head).substr(call.size());
                 if (!given.ends_with(");")) return void(fine = false);
@@ -1035,6 +1109,11 @@ private:
                     if (end == std::string_view::npos || end + 1 >= given.size()) break;
                     given.remove_prefix(end + 1);
                 }
+                if (!given.starts_with("&") && (!harmless(given) || given.find('*') != std::string_view::npos)) {   // (only_read's: a place that is read, and nothing done with it)
+                    if (added_.empty() || !added_.front().head.ends_with(" only_read;")) added_.insert(added_.begin(), Node{.head = "volatile int4 only_read;"});
+                    block[i].head = "only_read = (int4)" + std::string(given) + ";";
+                    return;
+                }
                 if (given.starts_with("&")) given.remove_prefix(1);
                 if (given.starts_with("_f.")) given = "_f";   // (the structure the frame's locals are in)
                 if (given.empty() || !std::ranges::all_of(given, word_char)) return void(fine = false);
@@ -1043,20 +1122,31 @@ private:
                 block.erase(block.begin() + static_cast<std::ptrdiff_t>(i));
             }
         });
-        for (const std::string& name : kept_) {
-            const auto declares = [&](const Node& n) {   // `int4 iStack_20;`, `int4 *piStack_20;`, `uint1 auStack_30 [16];`, `struct { ... } _f;`
+        for (const std::string& name : kept_)
+            if (!make_volatile(name)) return false;
+        return fine;
+    }
+
+    // Where a local is declared (`int4 iStack_20;`), in the function's first statements.
+    Node* declared(const std::string& name) {
+        const auto here = [&](const Node& n) {   // `int4 iStack_20;`, `int4 *piStack_20;`, `uint1 auStack_30 [16];`, `struct { ... } _f;`
                 if (name == "_f") return is_frame(n);
                 const std::size_t at = find_word(n.head, name);
                 return n.kind == Node::Kind::Plain && at != std::string::npos && at != 0 && !n.head.starts_with("return") && n.head.find_first_of("=(") == std::string::npos &&
                        (n.head[at + name.size()] == ';' || n.head.substr(at + name.size(), 2) == " [");
-            };
-            const auto found = std::ranges::find_if(root_, declares);
-            if (found == root_.end()) return false;
-            const std::size_t at = find_word(found->head, name);
-            if (found->head[at - 1] == '*') found->head.insert(at, " volatile ");
-            else found->head.insert(0, "volatile ");
-        }
-        return fine;
+        };
+        for (Nodes* in : {&added_, &root_})
+            if (const auto at = std::ranges::find_if(*in, here); at != in->end()) return &*at;
+        return nullptr;
+    }
+    bool make_volatile(const std::string& name) {
+        Node* const found = declared(name);
+        if (found == nullptr) return false;
+        if (find_word(found->head, "volatile") != std::string::npos) return true;
+        const std::size_t at = find_word(found->head, name);
+        if (found->head[at - 1] == '*') found->head.insert(at, " volatile ");
+        else found->head.insert(0, "volatile ");
+        return true;
     }
 
     bool is_parameter(std::string_view name) const {
@@ -1294,9 +1384,27 @@ private:
             }
             const std::string_view compared = asked(asks);
             if (compared.empty()) return;
-            done = true;
+            done = asked_ = true;
             const bool final = is_final(m.level);
             if (final && (either || !before.empty())) return void(fine = false);
+            if (either && before.empty() && !after.empty() && compared == " != 0" && !final && shorter(block[i].body, 8) && (leaves(block[i].body) || !block[i].other.empty() || shorter(block[i].body, 4))) {
+                // `if (caught || cond) { X } else { Y }`: X is the handler, and done in the `__try` too
+                Node t{.kind = Node::Kind::Try, .level = m.level};
+                t.other = block[i].body;
+                if (m.filters) return void(fine = false);
+                say_exception(t.other, m.cell);
+                Node asks_rest{.kind = Node::Kind::If, .head = "if (" + plain(after) + ")"};
+                asks_rest.body = std::move(block[i].body);
+                asks_rest.other = std::move(block[i].other);
+                t.body.push_back(std::move(asks_rest));
+                if (leaves(t.other)) {
+                    t.body.insert(t.body.end(), std::make_move_iterator(block.begin() + static_cast<std::ptrdiff_t>(i) + 1), std::make_move_iterator(block.end()));
+                    block.resize(i + 1);
+                }
+                block[i] = std::move(t);
+                share_the_end(block, i), exits_behind(block, i), split(block, i);
+                return;
+            }
             if (either) {   // what the handler does is done without an exception too: it is short, and is said twice
                 if (compared != " != 0" || !after.empty() || !shorter(block[i].body, 4) || block[i].other.empty()) return void(fine = false);
                 Node t{.kind = Node::Kind::Try, .level = m.level};
@@ -1310,9 +1418,10 @@ private:
                 return;
             }
             if (!after.empty()) {
-                if (compared != " == 0" || !block[i].other.empty()) return void(fine = false);
+                if (compared != " == 0" || (!block[i].other.empty() && (!shorter(block[i].other, 6) || m.filters || final))) return void(fine = false);
                 Node rest{.kind = Node::Kind::If, .head = "if (" + plain(after) + ")"};
                 rest.body = std::move(block[i].body);
+                rest.other = block[i].other;   // (`if (!caught && cond) { } else { X }`: X is done for both)
                 block[i].body.clear();
                 block[i].body.push_back(std::move(rest));
             }
@@ -1323,28 +1432,126 @@ private:
             if (compared == " != 0") {
                 std::swap(t.body, t.other);
                 if (t.body.empty()) {   // `if (caught) { ...; return; }`: what follows is the body
-                    if (!leaves(t.other)) return void(fine = false);
-                    t.body.assign(std::make_move_iterator(block.begin() + static_cast<std::ptrdiff_t>(i) + 1), std::make_move_iterator(block.end()));
-                    block.resize(i + 1);
+                    std::size_t to = block.size();
+                    if (!leaves(t.other) && (final || !goes_away(t.other))) {   // (or only up to where it ends: both go on from there)
+                        to = i + 1;
+                        while (to < block.size() && ends(block[to]) != m.level) ++to;
+                        if (final || to++ == block.size()) return void(fine = false);
+                    }
+                    t.body.assign(std::make_move_iterator(block.begin() + static_cast<std::ptrdiff_t>(i) + 1), std::make_move_iterator(block.begin() + static_cast<std::ptrdiff_t>(to)));
+                    block.erase(block.begin() + static_cast<std::ptrdiff_t>(i) + 1, block.begin() + static_cast<std::ptrdiff_t>(to));
                 }
             }
+            if (m.filters && t.other.empty() && before.empty() && leaves(t.body)) {   // (behind the `__try`: the filter's code, and the handler's)
+                t.other.assign(std::make_move_iterator(block.begin() + static_cast<std::ptrdiff_t>(i) + 1), std::make_move_iterator(block.end()));
+                block.resize(i + 1);
+            }
             if (m.filters && !filter(t, m)) return void(fine = false);
+            if (!m.filters) {   // (the handler asks for the code itself: `if (caught == 0) { ...; return; }  use(code)` has it behind the `__try`)
+                if (t.other.empty() && before.empty() && leaves(t.body)) {
+                    if (std::any_of(block.begin() + static_cast<std::ptrdiff_t>(i) + 1, block.end(), [&](const Node& n) { return mentions(n, m.cell); })) {
+                        t.other.assign(std::make_move_iterator(block.begin() + static_cast<std::ptrdiff_t>(i) + 1), std::make_move_iterator(block.end()));
+                        block.resize(i + 1);
+                    }
+                }
+                say_exception(t.other, m.cell);
+            }
             if (!before.empty()) {
                 if (compared != " == 0" || !t.other.empty()) return void(fine = false);
                 Node around{.kind = Node::Kind::If, .head = "if (" + plain(before) + ")"};
                 around.body.push_back(std::move(t));
                 block[i] = std::move(around);
-                split(block[i].body, 0);
+                std::size_t at = 0;
+                exits_behind(block[i].body, at), split(block[i].body, at);
             } else {
                 block[i] = std::move(t);
-                if (!final) share_the_end(block, i), split(block, i);
+                if (!final) share_the_end(block, i), exits_behind(block, i), split(block, i);
                 else if (!finish(block, i)) fine = false;
             }
         });
+        if (done && fine) code_outside(m);
         return done && fine;
     }
+    static bool mentions(const Node& n, Va cell) {
+        return cell_in(n.head, cell, 0).first != std::string::npos || cell_in(n.foot, cell, 0).first != std::string::npos || std::ranges::any_of(n.body, [&](const Node& k) { return mentions(k, cell); }) ||
+               std::ranges::any_of(n.other, [&](const Node& k) { return mentions(k, cell); });
+    }
+    static void say_exception(Nodes& handler, Va cell) {
+        every(handler, [&](Nodes& block, std::size_t i) { say_code(block[i].head, cell), say_code(block[i].foot, cell); });
+    }
+    // `return (uint4)(cell == 0);` and `bVar1 = cell == 0; if (bVar1) { ...`: what asks where a `__try` begins, made an `if` of its own.
+    void say_answers_first() {
+        // `while (caught == 0) { X }`: X is the `__try`, and its handler leaves the loop
+        every(root_, [&](Nodes& block, std::size_t i) {
+            Node& n = block[i];
+            if (n.kind != Node::Kind::Loop || !n.head.starts_with("while (")) return;
+            const std::string asks = n.head.substr(7, n.head.size() - 8);
+            const std::size_t op = asks.find(' ');
+            if (op == std::string::npos || (asks.substr(op) != " == 0" && asks.substr(op) != " != 0")) return;
+            if (std::ranges::none_of(frame_.markers, [&](const Marker& m) { return m.enters && is_cell(std::string_view(asks).substr(0, op), m.cell + 4); })) return;
+            Node first{.kind = Node::Kind::If, .head = "if (" + asks.substr(0, op) + " != 0)"};
+            if (asks.substr(op) == " == 0") {
+                first.body.push_back({.head = "break;"});
+            } else {   // `while (caught != 0) { H }  X; return;`: X again when H is done
+                Nodes rest(block.begin() + static_cast<std::ptrdiff_t>(i) + 1, block.end());
+                if (says_loop_words(rest) || says_loop_words(n.body)) return;
+                if (!leaves(rest)) rest.push_back({.head = "break;"});
+                first.body = std::move(n.body);
+                first.body.push_back({.head = "continue;"});
+                n.body = std::move(rest);
+                block.resize(i + 1);
+            }
+            Node& now = block[i];
+            now.head = "while( true )";
+            now.body.insert(now.body.begin(), std::move(first));
+        });
+        for (const Marker& m : frame_.markers) {
+            if (!m.enters) continue;
+            bool done = false;
+            every(root_, [&](Nodes& block, std::size_t i) {
+                if (done || block[i].kind != Node::Kind::Plain) return;
+                const auto [at, end] = cell_in(block[i].head, m.cell + 4, 0);
+                if (at == std::string::npos) return;
+                done = true;
+                const std::string head = block[i].head, compared = head.substr(end, 5);
+                const std::size_t equals = head.find(" = ");
+                if (compared != " == 0" && compared != " != 0") return;
+                if (cell_in(head, m.cell + 4, end).first != std::string::npos) return;
+                const bool returns = head.starts_with("return");
+                if (!returns && (equals == std::string::npos || equals > at || !std::ranges::all_of(head.substr(0, equals), word_char))) return;
+                // (the two answers: the comparison's value put in its place)
+                const auto with = [&](bool body) { return head.substr(0, at) + ((compared == " == 0") == body ? "1" : "0") + head.substr(end + 5); };
+                Node t{.kind = Node::Kind::If, .head = "if (" + head.substr(at, end - at) + " == 0)"};
+                t.body.push_back({.head = tidy(with(true))});
+                t.other.push_back({.head = tidy(with(false))});
+                const std::string name = returns ? std::string() : head.substr(0, equals);
+                if (!returns && i + 1 < block.size() && block[i + 1].kind == Node::Kind::If && (block[i + 1].head == "if (" + name + ")" || block[i + 1].head == "if (!" + name + ")")) {
+                    Node next = std::move(block[i + 1]);   // (the same question again: one `if`)
+                    if (next.head.starts_with("if (!") == (compared == " == 0")) std::swap(next.body, next.other);
+                    t.body.insert(t.body.end(), std::make_move_iterator(next.body.begin()), std::make_move_iterator(next.body.end()));
+                    t.other.insert(t.other.end(), std::make_move_iterator(next.other.begin()), std::make_move_iterator(next.other.end()));
+                    block.erase(block.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+                }
+                block[i] = std::move(t);
+            });
+        }
+    }
+    // Whether a `break;` or `continue;` in a block is about a loop around it.
+    static bool says_loop_words(const Nodes& block) {
+        return std::ranges::any_of(block, [](const Node& n) {
+            if (n.kind == Node::Kind::Plain) return n.head == "break;" || n.head == "continue;";
+            if (n.kind == Node::Kind::Loop || n.kind == Node::Kind::Do) return false;
+            return says_loop_words(n.body) || says_loop_words(n.other);
+        });
+    }
+    static std::string tidy(std::string s) {   // (`return (uint4)(1);`)
+        for (const std::string_view v : {"(uint4)(0)", "(uint4)(1)", "(int4)(0)", "(int4)(1)"})
+            if (const std::size_t at = s.find(v); at != std::string::npos) s.replace(at, v.size(), v.substr(v.size() - 2, 1));
+        return s;
+    }
+
     // The filter's statements, which the way to the handler begins with, made the `__except`'s expression.
-    static bool filter(Node& t, const Marker& m) {
+    bool filter(Node& t, const Marker& m) {
         every(t.other, [&](Nodes& block, std::size_t i) { say_code(block[i].head, m.cell), say_code(block[i].foot, m.cell); });
         std::vector<std::string> parts;
         Nodes saved;   // `code = _exception_code();`: the handler can ask for itself, and what the filter does with it says the word
@@ -1375,7 +1582,8 @@ private:
                 t.gone.insert(name);
                 codes.emplace_back(std::move(name), "(" + value + ")");
             }
-            else return false;   // (a filter that gives a local a value: the handler would not find it there)
+            else if (std::ranges::all_of(name, word_char) && declared(name) != nullptr && make_volatile(name)) parts.push_back(s);   // (a local the handler finds as the filter leaves it)
+            else return false;
         }
         return false;
     }
@@ -1465,6 +1673,163 @@ private:
         now.body.insert(now.body.end(), rest.begin(), rest.end());
         now.other.insert(now.other.end(), rest.begin(), end);
         now.other.insert(now.other.end(), end + 1, rest.end());
+    }
+
+    // `if (a) { end of the __try; X; return 1; }  more;`: what comes behind the end is done behind the words, which the code leaves by the end of the
+    // block -- with a number that says which X it is, where there are several ways there.
+    void exits_behind(Nodes& block, std::size_t& i) {
+        Node& t = block[i];
+        struct Exit { Nodes* in; std::size_t at; bool tail; };
+        std::vector<Exit> exits;
+        bool fine = true, deep = false;
+        const std::function<void(Nodes&, bool, bool)> look = [&](Nodes& b, bool tail, bool loop) {
+            for (std::size_t k = 0; k < b.size(); ++k) {
+                if (ends(b[k]) == t.level) {
+                    const Nodes rest(b.begin() + static_cast<std::ptrdiff_t>(k) + 1, b.end());
+                    std::set<const std::string*> all;
+                    strings(rest, all);
+                    const bool still = std::ranges::all_of(all, [](const std::string* s) { return harmless(*s) && !is_goto(*s) && *s != "break;" && *s != "continue;"; });
+                    if (still && &b != &t.body && (leaves(rest) || tail)) return;   // (nothing there can raise: it can stay)
+                    if ((!goes_away(rest) && !tail) || (loop && says_loop_words(rest))) fine = false;
+                    deep = deep || &b != &t.body;
+                    exits.push_back({&b, k, tail});
+                    return;
+                }
+                const bool last = tail && k + 1 == b.size();
+                const bool inner = b[k].kind == Node::Kind::Loop || b[k].kind == Node::Kind::Do || b[k].kind == Node::Kind::Switch;
+                if (b[k].kind == Node::Kind::Try) continue;
+                look(b[k].body, last && !inner, loop || inner), look(b[k].other, last && !inner, loop || inner);
+            }
+        };
+        look(t.body, true, false);
+        if (!fine || !deep) return;
+        const Node end = (*exits.front().in)[exits.front().at];
+        const int number = ++labels_;
+        const std::string label = std::format("leave_try_{}", number), way = std::format("way_out_{}", number);
+        std::vector<Nodes> behind;
+        bool named = false;
+        for (const Exit& e : exits) behind.emplace_back(e.in->begin() + static_cast<std::ptrdiff_t>(e.at) + 1, e.in->end());
+        for (const Exit& e : exits) e.in->resize(e.at);
+        for (Nodes& b : behind)   // (a jump to what follows it anyway)
+            if (b.size() == 1 && is_goto(b[0].head) && i + 1 < block.size() && block[i + 1].kind == Node::Kind::Plain && block[i + 1].head == label_of(b[0].head) + ":") b.clear();
+        const bool one = exits.size() == 1 && !exits[0].tail && goes_away(t.other) && leaves(t.body);
+        const bool numbered = !one && std::ranges::any_of(behind, [](const Nodes& b) { return !b.empty(); });
+        for (std::size_t k = 0; k < exits.size(); ++k) {
+            if (!one && !behind[k].empty()) exits[k].in->push_back({.head = std::format("{} = {};", way, k + 1)});
+            if (!exits[k].tail) exits[k].in->push_back({.head = "goto " + label + ";"}), named = true;
+        }
+        if (named) t.body.push_back({.head = label + ":"});
+        t.body.push_back(end);
+        Nodes after;
+        for (std::size_t k = 0; k < exits.size(); ++k) {
+            if (behind[k].empty()) continue;
+            if (one) {
+                after = std::move(behind[k]);
+                continue;
+            }
+            Node asks{.kind = Node::Kind::If, .head = std::format("if ({} == {})", way, k + 1)};
+            asks.body = std::move(behind[k]);
+            after.push_back(std::move(asks));
+        }
+        block.insert(block.begin() + static_cast<std::ptrdiff_t>(i) + 1, std::make_move_iterator(after.begin()), std::make_move_iterator(after.end()));
+        if (!numbered) return;
+        added_.push_back({.head = "volatile int4 " + way + ";"});
+        block.insert(block.begin() + static_cast<std::ptrdiff_t>(i++), Node{.head = way + " = 0;"});
+    }
+
+    // `L: end of the __try` with a jump to L from behind the handler: it goes to what follows the words.
+    void enters_at_the_end(Nodes& block, std::size_t i) {
+        if (block[i].kind != Node::Kind::Try || block[i].finally) return;
+        Nodes& body = block[i].body;
+        std::size_t at = body.size();
+        while (at > 0 && ends(body[at - 1])) --at;
+        if (at == body.size() || at == 0 || body[at - 1].kind != Node::Kind::Plain || !is_label(body[at - 1].head)) return;
+        const std::string label = body[at - 1].head.substr(0, body[at - 1].head.size() - 1), jump = "goto " + label + ";";
+        std::set<const std::string*> inside, all;
+        strings(body, inside), strings(root_, all);
+        bool any = false;
+        every(root_, [&](Nodes& b, std::size_t k) {
+            if (b[k].head != jump || inside.contains(&b[k].head)) return;
+            b[k].head = "goto " + label + "_end;";
+            any = true;
+        });
+        if (any) block.insert(block.begin() + static_cast<std::ptrdiff_t>(i) + 1, Node{.head = label + "_end:"});
+    }
+
+    // `goto L;`, `break;` and `continue;` out of the body of a `__try`: done behind the words, which the code leaves by the end of the block. (OpenWatcom
+    // leaves the `__try` it jumps out of in force.)
+    void jumps_behind(Nodes& block, std::size_t& i) {
+        if (block[i].kind != Node::Kind::Try || block[i].finally) return;
+        std::set<std::string> here;
+        every(block[i].body, [&](Nodes& b, std::size_t k) {
+            if (b[k].kind == Node::Kind::Plain && is_label(b[k].head)) here.insert(b[k].head.substr(0, b[k].head.size() - 1));
+        });
+        std::vector<std::string> ways;
+        const auto look = [&](const auto& self, Nodes& b, bool loop, bool either, const std::function<void(Nodes&, std::size_t&)>& found) -> void {
+            for (std::size_t k = 0; k < b.size(); ++k) {
+                const Node::Kind kind = b[k].kind;
+                if (kind == Node::Kind::Plain) {
+                    const std::string& s = b[k].head;
+                    if (is_goto(s) ? !here.contains(label_of(s)) : (s == "break;" && !either) || (s == "continue;" && !loop)) found(b, k);
+                    continue;
+                }
+                const bool l = loop || kind == Node::Kind::Loop || kind == Node::Kind::Do;
+                self(self, b[k].body, l, either || l || kind == Node::Kind::Switch, found);
+                self(self, b[k].other, loop, either, found);
+            }
+        };
+        look(look, block[i].body, false, false, [&](Nodes& b, std::size_t& k) {
+            if (std::ranges::find(ways, b[k].head) == ways.end()) ways.push_back(b[k].head);
+        });
+        if (ways.empty()) return;
+        const int number = ++labels_;
+        const std::string label = std::format("leave_try_{}", number), way = std::format("way_out_{}", number);
+        // (a jump to what follows it anyway)
+        const auto next = [&](const std::string& s) { return is_goto(s) && i + 1 < block.size() && block[i + 1].kind == Node::Kind::Plain && block[i + 1].head == label_of(s) + ":"; };
+        const bool all_next = std::ranges::all_of(ways, next);
+        while (!block[i].body.empty() && ends(block[i].body.back())) block[i].body.pop_back();   // (the levels are known to agree by now)
+        const bool one = ways.size() == 1 && leaves(block[i].body) && goes_away(block[i].other);
+        look(look, block[i].body, false, false, [&](Nodes& b, std::size_t& k) {
+            const auto which = std::ranges::find(ways, b[k].head) - ways.begin() + 1;
+            b[k].head = "goto " + label + ";";
+            if (!one && !all_next) b.insert(b.begin() + static_cast<std::ptrdiff_t>(k++), Node{.head = std::format("{} = {};", way, which)});
+        });
+        block[i].body.push_back({.head = label + ":"});
+        block[i].body.push_back({.head = ";"});
+        if (all_next) return;
+        Nodes after;
+        for (std::size_t k = 0; k < ways.size(); ++k) {
+            if (one) {
+                after.push_back({.head = ways[k]});
+                continue;
+            }
+            Node asks{.kind = Node::Kind::If, .head = std::format("if ({} == {})", way, k + 1)};
+            asks.body.push_back({.head = ways[k]});
+            after.push_back(std::move(asks));
+        }
+        block.insert(block.begin() + static_cast<std::ptrdiff_t>(i) + 1, std::make_move_iterator(after.begin()), std::make_move_iterator(after.end()));
+        if (one) return;
+        added_.push_back({.head = "volatile int4 " + way + ";"});
+        block.insert(block.begin() + static_cast<std::ptrdiff_t>(i++), Node{.head = way + " = 0;"});
+    }
+
+    // The code of the exception asked for behind the handler: kept in a variable, for only the handler can ask.
+    void code_outside(const Marker& m) {
+        const std::string name = std::format("exception_code_{}", m.level + 1);
+        bool used = false;
+        const auto say = [&](std::string& s) {
+            if (cell_in(s, m.cell, 0).first == std::string::npos) return;
+            say_code(s, m.cell);
+            const std::string told = text::replace_all(s, "_exception_code()", name);
+            used = used || told != s;
+            s = told;
+        };
+        every(root_, [&](Nodes& block, std::size_t i) { say(block[i].head), say(block[i].foot); });
+        if (!used) return;
+        every(root_, [&](Nodes& block, std::size_t i) {
+            if (block[i].kind == Node::Kind::Try && block[i].level == m.level) block[i].other.insert(block[i].other.begin(), Node{.head = name + " = _exception_code();"});
+        });
+        added_.push_back({.head = "int4 " + name + ";"});
     }
 
     // What follows the end of the `__try` in its body, moved behind it when it could raise something.
@@ -1577,8 +1942,64 @@ private:
     }
 
     // The decompiler has the handler begin with the values from before the `__try`: a variable the body gives another, and that is used from the handler
-    // on, would have the wrong one there.
-    bool values_kept(const Node& t) const {
+    // on, would have the wrong one there -- where something can raise an exception after it was given. Then it is kept in front of the `__try` and given
+    // back first thing in the handler.
+    bool values_kept(Nodes& block) {
+        for (std::size_t i = 0; i < block.size(); ++i) {
+            for (Nodes* inner : {&block[i].body, &block[i].other})
+                if (!values_kept(*inner)) return false;
+            if (block[i].kind != Node::Kind::Try) continue;
+            for (const std::string& v : values_changed(block[i])) {
+                changed_ = v;
+                if (find_word(block[i].filter, v) != std::string::npos || block[i].finally) return false;
+                const Node* const at = declared(v);
+                if (at == nullptr && !is_parameter(v)) return false;
+                if (!raises_after(block[i].body, v)) {
+                    if (at != nullptr && !make_volatile(v)) return false;   // (given where nothing can raise: and not before, by a compiler)
+                    continue;
+                }
+                if (at == nullptr || at->head.ends_with("];")) return false;
+                const std::string before = v + std::format("_before_{}", ++labels_);
+                std::string line = at->head;
+                line.replace(find_word(line, v), v.size(), before);
+                added_.push_back({.head = std::move(line)});
+                block[i].other.insert(block[i].other.begin(), Node{.head = v + " = " + before + ";"});
+                block.insert(block.begin() + static_cast<std::ptrdiff_t>(i), Node{.head = before + " = " + v + ";"});
+                ++i;
+            }
+        }
+        if (&block == &root_ && !added_.empty()) {
+            root_.insert(root_.begin(), std::make_move_iterator(added_.begin()), std::make_move_iterator(added_.end()));
+            added_.clear();
+        }
+        return true;
+    }
+    // Whether something in a `__try` can raise an exception when `v` has been given a value there.
+    static bool raises_after(const Nodes& body, const std::string& v) {
+        bool raises = false;
+        Walk walk;
+        walk.step = [&](const std::string& s, unsigned now) {
+            const std::string set = v + " = ";
+            std::size_t at = find_word(s, v);
+            while (at != std::string::npos && s.compare(at, set.size(), set) != 0) at = find_word(s, v, at + 1);
+            if (at == std::string::npos) {
+                if ((now & 2u) && !harmless(s)) raises = true;
+                return now;
+            }
+            if ((now & 2u) && !harmless(s)) raises = true;
+            if (at != 0) {   // (in a condition: what is behind it there)
+                int deep = 0;
+                std::size_t end = at;
+                for (; end < s.size() && (deep > 0 || (s[end] != ',' && s[end] != ')')); ++end) deep += s[end] == '(' ? 1 : s[end] == ')' ? -1 : 0;
+                if (!harmless(std::string_view(s).substr(end))) raises = true;
+            }
+            return 2u;
+        };
+        walk.over(body, 1);
+        return raises;
+    }
+    std::vector<std::string> values_changed(const Node& t) const {
+        std::vector<std::string> changed;
         std::set<const std::string*> body;
         strings(t.body, body);
         std::set<std::string> given;
@@ -1591,7 +2012,7 @@ private:
         given.insert(t.gone.begin(), t.gone.end());
         for (const std::string& v : given) {
             if (kept_.contains(v) || kept_parameters_.contains(v)) continue;
-            if (find_word(t.filter, v) != std::string::npos) return false;
+            if (find_word(t.filter, v) != std::string::npos) changed.push_back(v);
             if (v.find("Ram") != std::string::npos) continue;   // (a global is where it was)
             bool used = false;
             Walk walk;
@@ -1604,12 +2025,15 @@ private:
                 return now;
             };
             walk.over(root_, 2);
-            if (used) return false;
+            if (used && std::ranges::find(changed, v) == changed.end()) changed.push_back(v);
         }
-        return true;
+        return changed;
     }
 
     Nodes& root_;
+    bool asked_ = false;             // begin() found what asks for its cell
+    std::string changed_;            // what values_kept found
+    Nodes added_;                    // ... and the declarations it adds
     const Frame& frame_;
     std::string_view heading_;   // `int4 f(int4 a1,char *a2)`
     int labels_ = 0;
@@ -1669,23 +2093,27 @@ std::set<Va> inside(const formats::pe::Image& image, Va function) {
     return Function(image, static_cast<Va>(image.header().image_base), function).filters_and_handlers();
 }
 
-std::optional<std::string> written(std::string_view text, const Frame& frame) {
+std::optional<std::string> written(std::string_view text, const Frame& frame, std::string* why) {
+    const auto no = [&](std::string reason) {
+        if (why != nullptr) *why = std::move(reason);
+        return std::nullopt;
+    };
     const std::size_t open = text.find("\n{");
-    if (open == std::string_view::npos) return std::nullopt;
+    if (open == std::string_view::npos) return no("it has no body");
     Reader reader(text.substr(open + 2));
     Nodes root;
-    if (!reader.block(root) || !reader.at_end()) return std::nullopt;
+    if (!reader.block(root) || !reader.at_end()) return no("its C has a form this does not read");
     Writer writer(root, frame, text.substr(0, open));
-    if (!writer.run()) return std::nullopt;
+    if (!writer.run()) return no(writer.why);
     std::string out(text.substr(0, open + 2));
     out += "\n";
     write(out, root, 1);
     out += "}";
-    if (out.find(kKeeps) != std::string::npos) return std::nullopt;
+    if (out.find(kKeeps) != std::string::npos) return no("a local is kept where no statement can stand");
     // (a marker that is still named was somewhere else than where one can stand)
     for (const Marker& m : frame.markers)
         for (const Va at : {m.cell, m.cell + 4, m.cell + (m.filters ? 8 : 0)})
-            if (out.find(std::format("Ram{:08x}", at)) != std::string::npos) return std::nullopt;
+            if (out.find(std::format("Ram{:08x}", at)) != std::string::npos) return no(std::format("a mark is left ({} of {:x})", at - m.cell, m.cell));
     return out;
 }
 
