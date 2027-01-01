@@ -210,6 +210,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   loop went on without end. The address of a local passed with its segment after it takes two words again, not three.
 - **The check of 16-bit functions looks at what a call is handed the address of** (2026-12-31). A record in the frame was compared as "a place in the stack" and a wrong number in it passed.
   Now the bytes the function stored there before the call are compared, in the frame and in the data segment.
+- **The check of 16-bit functions builds tables of far pointers beside the code whole** (2027-01-01). A pointer into the data in such a table got segment 0, for the small module the check
+  builds had the data under another name. SYSDETMG has such tables; the rebuilt modules themselves were right.
 - **The check of 16-bit functions compares the records that calls are handed** (2027-01-01). A record on the stack whose address goes to a call is held against the original's, byte
   for byte, but for what the original itself left there by chance. An input on which two of the known causes meet is left out, and one on which only the original ends in time is no fault.
 - **The checks of 16-bit functions and of drivers see a whole double** (2026-12-31). Of eight bytes stored at once the emulator's record kept four, and 1.0 and 2.0 were the same.

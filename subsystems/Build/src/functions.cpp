@@ -923,8 +923,9 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
     for (const std::string& n : in.order)
         if (!dropped.contains(n)) live.push_back(n);
     // One initialised byte, so the DLL has a data segment at all: that segment is where the original's data is put when
-    // the DLL is run for judging. (Its name is the one a module's header declares when its C uses the segment's value.)
-    std::vector<std::string> data = {"unsigned char codebreaker_data_start[] = {1};"};
+    // the DLL is run for judging. (By the name its offsets are added to in a table of far pointers beside the code -- SYSDETMG's 5:3269 -- and that a
+    // module's header declares when its C uses the segment's value.)
+    std::vector<std::string> data = {"unsigned char codebreaker_data[] = {1};"};
     for (const auto& [n, image] : in.segments)   // other segments the code reads from
         data.push_back(std::format("uint1 __based(__segname(\"CODEBREAKER_SEGMENT_{0}\")) codebreaker_segment_{0}[] = {{\n{1}\n}};", n, chunked(image)));
     const std::string data_problem = compile(cc, cflags16(), outdir, "data", text::join(data, "\n"));
