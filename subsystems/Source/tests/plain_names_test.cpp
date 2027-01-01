@@ -188,6 +188,35 @@ CB_TEST("source.plain_names.an_address_that_spells_a_text_is_an_address", [] {
     CB_CHECK(has(pn::write(f.program, f.evidence).data_file, "Table[4] = {\n    (int4)szSize, 0, (int4)szSize\n};"));
 });
 
+// Windows NT 4's EVENTLOG: the interface for remote calls is no whole number of addresses long, and two bytes in it look like a text of two characters.
+CB_TEST("source.plain_names.a_table_of_an_uneven_length_keeps_its_addresses", [] {
+    Fixture f;
+    Bytes file = program_file();
+    put32(file, 0x480, 0x402020);
+    put16(file, 0x48a, 0x4030);   // ("0@")
+    put32(file, 0x4a0, 0x40208a);
+    put16(file, 0x4aa, 0x7766);   // (the next one's)
+    put32(file, 0x98 + 96 + 5 * 8, 0x1180);
+    put32(file, 0x98 + 96 + 5 * 8 + 4, 12);
+    put32(file, 0x380, 0x2000);
+    put32(file, 0x384, 12);
+    put16(file, 0x388, 0x3080);
+    put16(file, 0x38a, 0x30a0);
+    f.image = formats::pe::Image::parse(file);
+    f.evidence.string_at = [&f](std::uint32_t at) -> std::optional<pn::Text> {
+        const auto held = f.image.read_rva(at - 0x400000, 0x20);
+        const std::string text(held ? reinterpret_cast<const char*>(held->data()) : "");
+        return text.size() < 2 ? std::nullopt : std::optional<pn::Text>(pn::Text{text, false});
+    };
+    f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402040, "_Table"}, {0x402050, "_Numbers"}, {0x402080, "_Interface"}, {0x4020aa, "_Next"}};
+    const std::string data = pn::write(f.program, f.evidence).data_file;
+    const std::size_t at = data.find("int4 Interface[11] = {");
+    CB_CHECK(at != std::string::npos);
+    const std::string table = at == std::string::npos ? data : data.substr(at, data.find("};", at) - at);
+    CB_CHECK(has(table, "(int4)szSize, 0, 0x40300000,"));
+    CB_CHECK(has(table, "((int4)((char *)Interface + 0xa)), 0, 0x77660000"));
+});
+
 CB_TEST("source.plain_names.a_table_whose_first_index_is_a_character", [] {
     Fixture f;
     f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402030, "_Before"}, {0x402050, "_Lookup"}, {0x402070, "_cDone"}};

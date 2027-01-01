@@ -84,6 +84,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   it (the Event Log service of Windows NT 4.0 did not start: the path of its log had a length of nothing). The low three bytes of a number are cut out of it, where a cast cleared
   nothing (209 places in 133 programs; the video port driver answered success after a failure). A function that copies its arguments from the stack (NTBACKUP) and one that asks
   how long a segment is (NTVDM) are C that compiles.
+- **32-bit C: a table keeps its addresses whatever its length** (2027-01-01). One whose length is no multiple of four was written as single bytes, with the original's addresses in it:
+  the services of Windows NT 4.0 ended at the first remote call to the Event Log. Two stray bytes that look like a text no longer cut a table in two.
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

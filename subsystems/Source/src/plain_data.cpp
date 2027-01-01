@@ -264,7 +264,10 @@ private:
     std::optional<Text> text_at(std::uint32_t at) const {
         if (used_as_data_.contains(at) || is_loaders(at)) return std::nullopt;
         if (const auto name = symbols_.find(at); name != symbols_.end()) return std::nullopt;
-        return string_at(at);
+        const auto found = string_at(at);
+        // (two characters that no compiler put there: they stand where no text begins. EVENTLOG's descriptions of its calls, `30 40 00`, were cut in the middle.)
+        if (found && at % 4 != 0 && found->text.size() < 3) return std::nullopt;
+        return found;
     }
     // (an address the loader corrects is none, whatever its four bytes spell: `X3Cu` for 75433358, the first word of a table of PJLMON's)
     std::optional<Text> string_at(std::uint32_t at) const { return pointers_.contains(at) ? std::nullopt : evidence_.string_at(at); }
@@ -315,6 +318,13 @@ private:
                 text.end = *rest;
                 objects_.emplace(text.start, std::move(text));
                 o.start = *rest;
+            }
+            // (addresses the loader corrects are whole numbers of four bytes: what starts between two of those ends before the first)
+            if (const auto first = pointers_.lower_bound(o.start); o.start % 4 != 0 && !b->among_code && first != pointers_.end() && first->first + 4 <= o.end && first->first % 4 == 0) {
+                Object front = o;
+                front.end = first->first;
+                objects_.emplace(front.start, std::move(front));
+                o.start = first->first;
             }
             objects_.emplace(o.start, std::move(o));
         }
@@ -461,6 +471,9 @@ private:
         for (auto& [at, o] : objects_) {
             if (!o.wanted) continue;
             if (block_of(at)->among_code) end_before_code(o);
+            // (a table with addresses whose last number is no whole one takes the next object's first bytes with it: as single bytes its addresses would be the
+            // original's. EVENTLOG's interface for remote calls was so, and the first call to the service ended it.)
+            else if (holds_pointers(o) && pointers_fit(o)) o.end += (4 - o.size() % 4) % 4;
             const bool pointers = holds_pointers(o) && pointers_fit(o);
             if (const auto of = types.find(at); of != types.end()) {
                 o.type = std::ranges::max_element(of->second, {}, [](const auto& t) { return t.second; })->first;
