@@ -1,6 +1,7 @@
 // What any C compiler for these programs has to do, asked of ours (WinCompiler): the cases were faults of the compilers it took the place of. The 32-bit
 // programs are run by Windows and end with 100, or with the number of the first thing that is wrong.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <initializer_list>
@@ -101,6 +102,50 @@ CB_TEST("own_c.members_in_assembly_and_a_pointer_that_counts_from_its_base", [] 
                   "int check(void) { static struct pt p = {1, 100, {5, -7}}; static int room[4] = {1, 2, 3, 4}; int __based(base) *q;\n"
                   "  if (members(&p) != 105 || p.x != 2) return 1;\n"
                   "  base = (char *)room; q = offset(&room[2]); if (*q != 3) return 2; base = (char *)&room[1]; if (*q != 4) return 3; return 100; }");
+});
+
+// An innermost loop keeps the floats it works on on the coprocessor's stack, but those whose place is used in another way than to read or set the whole number.
+// Every loop goes over the products 6, -4, -10 and 1.
+CB_TEST("own_c.a_float_in_a_loop_whose_bits_are_used_has_its_place", [] {
+    const std::string head = "int _fltused; typedef struct g { float a, b; struct g *next; } G; struct f { float v; };\n"
+                             "G e[4] = {{2, 3, &e[1]}, {-1, 4, &e[2]}, {5, -2, &e[3]}, {1, 1, 0}};\nvoid twice(float *v) { *v = *v * 2; }\n";
+    const std::string same = "float sum = 1, t; int n = 0;", eight = "double sum = 1, d; int n = 0;";
+    std::string functions, check = "int check(void) {";
+    int number = 0;
+    for (const auto& [before, body, right] : std::initializer_list<std::array<std::string, 3>>{
+             // an int of the same size: read, tested, set, changed, and a pointer
+             {same, "t = p->a * p->b; if (*(int *)&t > 0) sum = t * p->a + sum;", "sum == 14"},
+             {same, "t = p->a * p->b; if (*(int *)&t & 0x400000) sum = t * 2 + sum;", "sum == 13"},
+             {same, "t = p->a * p->b; n ^= *(int *)&t; sum = t + sum;", "n == (0x40C00000 ^ 0xC0800000 ^ 0xC1200000 ^ 0x3F800000) && sum == -6"},
+             {same, "t = p->a * p->b; *(int *)&t = 0x40A00000; sum = t * p->a + sum;", "sum == 36"},
+             {same, "t = p->a * p->b; *(unsigned *)&t ^= 0x80000000; sum = t + sum;", "sum == 8"},
+             {same, "sum = p->a * p->b + sum; *(int *)&sum &= 0x7FFFFFFF;", "sum == 8"},
+             {same, "t = p->a * p->b; n += *(void **)&t == (void *)0x40C00000; sum = t + sum;", "n == 1 && sum == -6"},
+             {same + " union { float v; int i; } u;", "u.v = p->a * p->b; if (u.i < 0) n++; sum = u.v + sum;", "n == 2 && sum == -6"},
+             // its bytes, and half of it
+             {same, "t = p->a * p->b; if (((char *)&t)[3] & 0x80) n++; sum = t + sum;", "n == 2 && sum == -6"},
+             {same, "t = p->a * p->b; n += ((unsigned short *)&t)[1] == 0xC120; sum = t + sum;", "n == 1 && sum == -6"},
+             // an int of half a double, and an __int64 of all of it
+             {eight, "d = p->a * p->b; if (((int *)&d)[1] < 0) n++; sum = d + sum;", "n == 2 && sum == -6"},
+             {eight, "d = p->a * p->b; ((int *)&d)[1] ^= 0x80000000; sum = d + sum;", "sum == 8"},
+             {eight, "d = p->a * p->b; n += ((int *)&d)[0]; sum = d + sum;", "n == 0 && sum == -6"},
+             {eight, "d = p->a * p->b; if (*(__int64 *)&d > 0) n++; sum = d + sum;", "n == 2 && sum == -6"},
+             {eight, "d = p->a * p->b; *(__int64 *)&d = 0x4014000000000000i64; sum = d * p->a + sum;", "sum == 36"},
+             // a structure that is copied
+             {same + " struct f s, c;", "s.v = p->a * p->b; c = s; sum = c.v * 2 + s.v + sum;", "sum == -20"},
+             {same + " struct f s;", "s = *(struct f *)p; s.v = s.v * p->b; sum = s.v + sum;", "sum == -6"},
+             // its address
+             {same + " float *q;", "q = &t; *q = p->a * p->b; t = t * 2; sum = *q + sum;", "sum == -13"},
+             {same + " float other = 1, *q;", "t = p->a * p->b; q = p->a > 0 ? &t : &other; *q = *q * 2; sum = t + other + sum;", "sum == -2"},
+             // assembly
+             {same, "t = p->a * p->b; __asm { mov eax, t } __asm { xor n, eax } sum = t + sum;", "n == (0x40C00000 ^ 0xC0800000 ^ 0xC1200000 ^ 0x3F800000) && sum == -6"},
+             {same, "t = p->a * p->b; __asm { fld t } __asm { fadd sum } __asm { fstp sum }", "sum == -6"},
+             {same, "t = p->a * p->b; twice(&t); sum = t + sum;", "sum == -13"}}) {
+        const std::string name = "loop" + std::to_string(++number);
+        functions += "int " + name + "(void) { " + before + " G *p; for (p = e; p; p = p->next) { " + body + " } return " + right + "; }\n";
+        check += " if (!" + name + "()) return " + std::to_string(number) + ";";
+    }
+    ends_with_100(head + functions + check + " return 100; }");
 });
 
 CB_TEST("own_c.each_static_variable_has_its_place", [] {

@@ -51,13 +51,20 @@ struct Pair {
     Reg low = kNoReg, high = kNoReg;
 };
 
+// What is kept on the coprocessor's stack is wanted in a way that only a place in memory has.
+struct HasNoPlace : std::logic_error {
+    using std::logic_error::logic_error;
+};
+
 class Generator {
 public:
     explicit Generator(Function& f) : f_(f) {}
+    // Once more, of a function that the first time has made ready: every float in its place.
+    Generator(Function& f, const HasNoPlace&) : f_(f), is_ready_(true) {}
 
     Result run(std::string* steps) {
         is_shortened_ = why_not_shortened() == nullptr;
-        if (is_shortened_) {
+        if (is_shortened_ && !is_ready_) {
             put_known_numbers(f_);
             plain_statements(f_);
             use_strings(f_);
@@ -779,7 +786,7 @@ private:
     // --- places ---
     std::int32_t offset_of(const Node* n) const { return static_cast<std::int32_t>(n->value) + (n->local < 0 ? 0 : offsets_[static_cast<std::size_t>(n->local)]); }
     Operand direct(const Node* a) const {
-        if (keeping_ != nullptr && a->op == Op::LocalAddress && std::ranges::find(keeping_->locals, a->local) != keeping_->locals.end()) throw std::logic_error("the place of a value that is on the stack");
+        if (keeping_ != nullptr && a->op == Op::LocalAddress && std::ranges::find(keeping_->locals, a->local) != keeping_->locals.end()) throw HasNoPlace("the place of a value that is on the stack");
         if (a->op == Op::Add) return above(direct(a->a), static_cast<std::int32_t>(a->b->value));
         if (a->op == Op::LocalAddress) {
             Operand o = frame(offset_of(a));
@@ -2766,6 +2773,7 @@ private:
     std::vector<int> outer_parts_;
     std::vector<bool> is_handler_{false};      // of each part: a handler of C++
     std::vector<int> goes_on_;         // the labels where the function goes on after a handler
+    const bool is_ready_ = false;      // the trees are as this generator wants them
     bool is_shortened_ = false;        // ... unless something against it is met on the way
     PlacesOfScopes at_ = kNew;
     Operand result_place_;             // where the address is that a record goes to
@@ -2781,7 +2789,15 @@ private:
 
 }  // namespace
 
-Result generate(Function& function, std::string* steps) { return Generator(function).run(steps); }
+Result generate(Function& function, std::string* steps) {
+    const std::size_t told = steps == nullptr ? 0 : steps->size();
+    try {
+        return Generator(function).run(steps);
+    } catch (const HasNoPlace& why) {
+        if (steps != nullptr) steps->resize(told);
+        return Generator(function, why).run(steps);
+    }
+}
 bool is_better_in_loops(Function& function) { return Generator(function).is_better_in_loops(); }
 
 }  // namespace cb::build::codegen32::whole
