@@ -1375,7 +1375,7 @@ private:
     void enter(const CodePoint& at, const std::vector<std::uint16_t>& args) {
         const RegIds& r = regs();
         if (setup_.context) return enter_recorded(at);
-        std::uint32_t sp = 0xFFF0;
+        std::uint32_t sp = setup_.stack_top;
         arg_places_.clear();
         for (const std::uint16_t a : args) {
             sp = (sp - 2) & 0xFFFF;
@@ -2112,6 +2112,7 @@ Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& opt
             }
             if (!size && options.pushed)
                 if (const auto known = options.pushed->find(hit.api); known != options.pushed->end()) size = known->second;
+            if (!size && impl_->env.later_argument_bytes) size = impl_->env.later_argument_bytes(hit.api);
             if (size) hit.arg_bytes = *size;
             else hit.arg_bytes.reset();
             if (size && *size) res.pop = *size;
