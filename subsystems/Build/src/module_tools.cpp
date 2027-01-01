@@ -211,6 +211,13 @@ std::optional<std::string> stand_in_from_header(std::string_view header, std::st
     return std::format("int {}()\n{{\n  return 0;\n}}\n", name);
 }
 
+std::string missing_of(const std::vector<std::string>& names, const std::vector<std::string>& absent) {
+    std::vector<std::string> out;
+    for (const std::string& name : names)
+        if (std::ranges::find(absent, name) != absent.end() && std::ranges::find(out, name) == out.end()) out.push_back(name);
+    return text::join(out, ", ");
+}
+
 std::optional<std::string> write_dos_stub(const stdfs::path& original, const stdfs::path& folder) {
     const Bytes file = fs::read_file(original);
     const std::optional<formats::detect::DosHeader> h = formats::detect::dos_header(ByteView(file).first(std::min<std::size_t>(file.size(), 0x40)));

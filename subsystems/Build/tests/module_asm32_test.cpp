@@ -777,3 +777,10 @@ CB_TEST("build.module_asm32.a_call_of_a_place_without_a_function_is_told", [] {
     CB_CHECK(!calls_an_unknown_place("void f(void)\n{\n  func_0x63598144();\n  sub_016880();\n}", known));
     CB_CHECK_EQ(calls_an_unknown_place("void f(void)\n{\n  func_0x63598144();\n  func_0x63595914();\n}", known).value_or(0), std::uint64_t{0x63595914});
 });
+
+// An object that needs a name only an empty stand-in has is told by it (OLE2DISP's VarDateFromI2 and SUB82).
+CB_TEST("build.module.what_has_no_body_is_told", [] {
+    using cb::build::module::internal::missing_of;
+    CB_CHECK_EQ(missing_of({"_CONCAT26", "__aullshr", "_SUB82", "_CONCAT26"}, {"_SUB82", "_CONCAT26", "_ROUND"}), std::string("_CONCAT26, _SUB82"));
+    CB_CHECK_EQ(missing_of({"__aullshr"}, {"_SUB82"}), std::string());
+});

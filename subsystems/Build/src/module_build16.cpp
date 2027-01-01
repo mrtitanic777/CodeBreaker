@@ -42,6 +42,9 @@ namespace {
 namespace desc = decompile::describe;
 namespace ct = decompile::c_text;
 
+// Why a function is kept as its instructions when its object names what only an empty stand-in has.
+constexpr std::string_view kNoBody = "its C needs what has no body: ";
+
 // The linker's options for a segment as the original's flags say it was loaded: {flag bit, when set, when clear}.
 struct SegmentOption {
     std::uint16_t bit;
@@ -881,7 +884,7 @@ void decide_forced(Ctx16& c) {
     for (const auto& [name, why] : b.gated) {   // (C that, run, did not do what the original does)
         if (c.stems.contains(name)) {
             c.forced.insert(name);
-            c.evidence(name, "its C, run beside the original, differs (not trusted as C): " + why.substr(0, 160));
+            c.evidence(name, (why.starts_with(kNoBody) ? "" : "its C, run beside the original, differs (not trusted as C): ") + why.substr(0, 160));
         }
     }
     const std::string force_c = env_text("CB_FORCE_C");
@@ -1750,6 +1753,20 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         b.error.clear();
         b.absent.clear();
         image = link_resolving(b, *services_.builder, wlink, env, folder, lines, stand_in, compile_extra);
+    }
+    // C that needs a name nothing gives a body (one of the decompiler's own words, `CONCAT26`, or the compiler's `__CHP`) was linked to an empty stand-in, and
+    // gives 0 for it: OLE2DISP's VarDateFromI2. The module is built again with the instructions of such functions. (One that is C all the same, its
+    // instructions not placed, stays.)
+    if (image && !b.absent.empty()) {
+        for (const auto& [n, stem] : c.stems) {
+            if (b.rejected.contains(n) || b.assembled.contains(n) || b.gated.contains(n) || stem.starts_with("asm/")) continue;
+            std::error_code ec;
+            const stdfs::path object = folder / (stem + ".obj");
+            if (!stdfs::is_regular_file(object, ec)) continue;
+            if (const std::string missing = missing_of(formats::omf::externs(fs::read_file(object)), b.absent); !missing.empty())
+                b.resident_overflow.insert_or_assign(n, std::string(kNoBody) + missing);
+        }
+        if (!b.resident_overflow.empty()) return image;
     }
     b.stand_in_addresses.clear();
     for (const auto& [va, name] : c.by_va) {

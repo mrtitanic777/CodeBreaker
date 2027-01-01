@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **16-bit: C that needs what has no body keeps its original instructions** (2027-01-01). A word of the decompiler's own (`CONCAT26`, `SUB82`, `to_bcd`) or a helper of the compiler's
+  that the link did not find was given an empty stand-in, and the function around it stayed C: 14 of OLE2DISP's, VarDateFromI2 and VarBoolFromR8 among them.
 - **32-bit: a long function behind a table is found, and C never calls an empty stand-in** (2027-01-01). A function of which only calls tell was looked at for 400 instructions, and
   one that first returned after 790 was none (MSHTML's reading of its settings): two C functions then called an empty one, without a word. A call of a place where no
   function was found keeps its caller's own instructions now.
