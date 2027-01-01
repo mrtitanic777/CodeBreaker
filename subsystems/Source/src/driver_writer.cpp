@@ -15,6 +15,7 @@
 #include "core/regex.hpp"
 #include "core/text.hpp"
 #include "source/image_writer.hpp"
+#include "toolchain/wincompiler.hpp"
 #include <nlohmann/json.hpp>
 
 namespace cb::source::driver_writer {

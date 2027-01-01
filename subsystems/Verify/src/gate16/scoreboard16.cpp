@@ -339,8 +339,8 @@ std::string rows_to_json(const Rows& rows) {
         row["msc8_vs_original"] = std::string(store::word(r.msc8_vs_original));
         row["msc8_bytes_off"] = r.msc8_bytes_off;
         row["compiler"] = r.compiler;
-        for (const char* name : {"other", old_names::kBoardOther}) row[name] = r.other ? Json(*r.other) : Json(nullptr);
-        for (const char* name : {"other_vs_msc8", old_names::kBoardAgreement}) row[name] = std::string(word(r.other_vs_msc8));
+        for (const char* field : {"other", old_names::kBoardOther}) row[field] = r.other ? Json(*r.other) : Json(nullptr);
+        for (const char* field : {"other_vs_msc8", old_names::kBoardAgreement}) row[field] = std::string(word(r.other_vs_msc8));
         row["fits"] = r.fits;
         row["patterns"] = std::move(patterns);
         row["library"] = r.library;

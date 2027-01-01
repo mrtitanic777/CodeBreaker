@@ -1476,7 +1476,7 @@
       "exports": [],
       "linked": true,
       "files": 249,
-      "lines": 70050,
+      "lines": 70088,
       "publicHeaderLines": 8630,
       "largestFile": "src/windows16.cpp",
       "largestFileLines": 2239
@@ -1892,7 +1892,7 @@
       "exports": [],
       "linked": true,
       "files": 281,
-      "lines": 60241,
+      "lines": 60242,
       "publicHeaderLines": 8220,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2037,11 +2037,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 98,
-      "lines": 34752,
-      "publicHeaderLines": 5206,
+      "files": 100,
+      "lines": 35248,
+      "publicHeaderLines": 5263,
       "largestFile": "src/gate16/isolated16.cpp",
-      "largestFileLines": 2572
+      "largestFileLines": 2635
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -2478,7 +2478,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1540397,
+    "lines": 1540932,
     "exports": 117
   }
 }

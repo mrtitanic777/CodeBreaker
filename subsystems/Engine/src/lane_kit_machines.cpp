@@ -443,7 +443,6 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::dos_lane() {
         std::lock_guard hold(impl_->lock);
         if (impl_->dos_) return impl_->dos_;
     }
-    Impl& i = *impl_;
     const LaneMakers* makers = lane_makers();
     lanes::Writer writer = makers != nullptr ? makers->dos(*this) : lanes::Writer();
     lanes::DosLane::Tools tools = [] {
