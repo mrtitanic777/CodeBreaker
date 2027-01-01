@@ -347,6 +347,45 @@ CB_TEST("front_link.exports_of_16_bits_are_numbered_as_by_LINK", [] {
 });
 
 // A library for Windows 3.1, as LINK 5.60 makes it of the same definition file.
+// Texts in a segment of the class of the code: it stands among the code and is not the library's own data. Another module only says where they are.
+CB_TEST("front_link.data_in_a_segment_of_a_class_of_its_own", [] {
+    const Folder f("data-class");
+    f.write("a.c", "#pragma data_seg(\"TEXTS\", \"MCODE\")\n#pragma data_seg()\n"
+                   "char __based(__segname(\"TEXTS\")) one[] = \"first\"; char __based(__segname(\"TEXTS\")) two[] = \"second\";\nint near_one = 0x1234;\n"
+                   "char __far * __far __pascal __export where(void) { return two; }\n");
+    f.write("b.c", "extern char __based(__segname(\"TEXTS\")) two[];\nchar __far *at = two;\nint __far __pascal __export letter(void) { return two[1]; }\n");
+    f.write("c.c", "int __far __pascal __export last(void) { return 5; }\n");
+    f.write("a.def", "LIBRARY a\nEXETYPE WINDOWS\nCODE PRELOAD MOVEABLE\nDATA PRELOAD SINGLE\nEXPORTS\n WHERE @1\n LETTER @2\n LAST @3\n");
+    f.run({"/c", "/Zl", "/GD", "/AM", "/Gs", "/NC", "MCODE", "a.c", "b.c", "c.c"}, 0, Bits::Sixteen);
+    CB_CHECK_EQ(link_c(Bits::Sixteen, {"/NOI", "/NOD", "/NOPACKC", "a+b+c,a.dll,a.map,,a;"}, f.path).out, std::string());
+    const std::string program = f.read("a.dll"), map = f.read("a.map");
+    CB_CHECK(map.find("TEXTS") != std::string::npos);
+    const std::size_t header = number(program, 0x3C), count = number(program, header + 0x1C, 2), own = number(program, header + 0x0E, 2);
+    const std::size_t table = header + number(program, header + 0x22, 2), shift = number(program, header + 0x32, 2);
+    const auto entry = [&](std::size_t segment, std::size_t at) { return number(program, table + 8 * (segment - 1) + at, 2); };
+    const auto bytes = [&](std::size_t segment) { return program.substr(std::size_t{entry(segment, 0)} << shift, entry(segment, 2)); };
+    std::size_t texts = 0;
+    for (std::size_t s = 1; s <= count; ++s)
+        if (bytes(s).find(std::string("first\0second", 12)) != std::string::npos) texts = s;
+    CB_CHECK_EQ(texts, 2u);                     // (behind the code of its module, before that of the next)
+    CB_CHECK_EQ(bytes(own), std::string("\x34\x12\x06\0\xFF\xFF", 6));     // (the pointer's offset, and its segment for the loader)
+    CB_CHECK_EQ(entry(texts, 4) & 1u, 0u);      // (code, as its class says)
+    CB_CHECK_EQ(count, 5u);
+    CB_CHECK_EQ(own, 5u);
+    // Three far addresses lead to it: in both functions, and in the pointer among the data. (Places that want the same are one chain.)
+    int found = 0;
+    for (std::size_t s = 1; s <= count; ++s) {
+        if ((entry(s, 4) & 0x100) == 0) continue;
+        const std::size_t behind = (std::size_t{entry(s, 0)} << shift) + entry(s, 2);
+        for (std::size_t i = 0; i < number(program, behind, 2); ++i) {
+            const std::size_t r = behind + 2 + 8 * i;
+            if ((number(program, r + 1, 1) & 3) != 0 || number(program, r + 4, 1) != texts) continue;
+            for (std::size_t at = number(program, r + 2, 2); at != 0xFFFF && found < 9; at = number(bytes(s), at, 2)) ++found;
+        }
+    }
+    CB_CHECK_EQ(found, 3);
+});
+
 CB_TEST("front_link.a_library_of_16_bits", [] {
     const Folder f("library16");
     f.write("a.c", "int kept = 5;\nextern int __far __pascal Tick(int);\nint __far __pascal __export Other(int a) { return a + kept; }\nint __far __cdecl __export Third(void) { return Tick(3); }\n");
