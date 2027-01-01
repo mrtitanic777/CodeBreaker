@@ -228,7 +228,7 @@ CB_TEST("translate.native_l2.a_far_pointer_in_memory_is_read_through_whole", [] 
 
 // What a 16-bit function's C must keep of its numbers' kinds, from bodies MMSYSTEM and COMMCTRL have.
 static std::string win16_text(const nl::Library* lib, const Json& body, const std::vector<std::pair<std::string, Json>>& params, const std::set<std::string>& locals4 = {},
-                              cb::translate::ctree::Lane lane = cb::translate::ctree::Lane::win16) {
+                              cb::translate::ctree::Lane lane = cb::translate::ctree::Lane::win16, const std::set<std::string>* called_through = nullptr) {
     Json doc = function_doc(body);
     Json given_params = Json::array();
     for (const auto& [n, type] : params) given_params.push_back(Json{{"node", "Param"}, {"sym", Json{{"kind", "param"}, {"name", n}}}, {"type", type}});
@@ -240,6 +240,7 @@ static std::string win16_text(const nl::Library* lib, const Json& body, const st
     doc["origin"] = parse(lane == cb::translate::ctree::Lane::win16 ? R"({"module":"","segment":1,"offset":0})" : R"({"module":"","va":4096})");
     cb::translate::ctree::Given given;
     given.lane = lane;
+    given.called_through = called_through;
     if (lane == cb::translate::ctree::Lane::win16) given.selector = 0x1018;
     return lib->function(doc, moved_all(), given, nullptr);
 }
@@ -325,6 +326,26 @@ CB_TEST("translate.native_l2.a_byte_without_a_sign_is_equal_to_a_char", [] {
     const Json kept = Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", "cStack_10"}}}, {"type", byte}};
     const std::string framed = win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", binary("==", part, kept)}}}), {}, {"cStack_10", "xStack_a"}, cb::translate::ctree::Lane::flat32);
     CB_CHECK(framed.find("== (uint1)_f.cStack_10") != std::string::npos);
+});
+
+// Locals that share bytes, and a place of the frame no local begins at: each at its own place in `_f`. (Windows NT 4's SKDLL and FASTFAT did not compile.)
+CB_TEST("translate.native_l2.locals_that_share_bytes_keep_their_places_in_the_frame", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const auto named = [](const char* name) { return Json{{"node", "Name"}, {"sym", Json{{"kind", "local"}, {"name", name}}}, {"type", Json{{"kind", "i32"}}}}; };
+    const auto address = [](const Json& x) { return Json{{"node", "Unary"}, {"op", "&"}, {"x", x}}; };
+    const std::set<std::string> none;
+    const auto text = [&](const char* place, const std::set<std::string>& locals) {
+        const Json call = Json{{"node", "Call"}, {"target", named("take")}, {"args", Json::array({address(named(place)), named(locals.begin()->c_str())})}};
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", call}}}), {}, locals, cb::translate::ctree::Lane::flat32, &none);
+    };
+    const std::string over = text("xStack_8", {"xStack_6", "xStack_8"});   // (the last two bytes of one are the first two of the other)
+    CB_CHECK_EQ(over.find("union {") != std::string::npos && over.find("uint1 _whole[8]; }; } _f;") != std::string::npos && over.find("uint1 _gap_1_6[2]; xunknown4 xStack_6;") != std::string::npos
+                    ? std::string() : over, std::string());
+    const std::string below = text("stack0xffffffdc", {"xStack_8"});
+    CB_CHECK_EQ(below.find("uint1 lowStack_24[1];") != std::string::npos && below.find("stack0x") == std::string::npos ? std::string() : below, std::string());
+    const std::string given = text("stack0xffffffdc", {"in_stack_ffffffdc", "xStack_8"});   // (FASTFAT's FatFastLock: the place is there, read before it is written)
+    CB_CHECK_EQ(given.find("xunknown4 in_stack_ffffffdc;") != std::string::npos && given.find("lowStack") == std::string::npos && given.find("stack0x") == std::string::npos ? std::string() : given, std::string());
 });
 
 // A pointer's own segment with a place worked out from it, cast to a word: the pointer that far on. NETDI's 17:06CE lost the segment, and DS took its place.

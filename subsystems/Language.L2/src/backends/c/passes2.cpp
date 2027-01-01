@@ -2050,12 +2050,25 @@ void p_stack_compares(Nodes& nodes, const std::set<std::string>&) {
 
 void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex FL("(?m)^  ([A-Za-z_][\\w ]*?(?:\\s*\\*+\\s*|\\s))([a-z]+Stack_([0-9a-f]+))(?: \\[(\\d+)\\])?;[ \\t]*$"),
-        AMP("&\\s*\\Z");
+        AMP("&\\s*\\Z"),
+        // (and a place of the frame read before the function wrote it, named by where it is: `in_stack_ffffffdc`, 24h below the frame's end)
+        PLACES("(?m)^  ([A-Za-z_][\\w ]*?(?:\\s*\\*+\\s*|\\s))([a-z]+StackY?_([0-9a-f]+)|in_stack_(ffff[0-9a-f]{4}))(?: \\[(\\d+)\\])?;[ \\t]*$"),
+        NAMELESS("stack0x(ffff[0-9a-f]{4})");
     std::vector<X> locs = live_locals();
     if (locs.empty()) return;
     Locals lv(nodes, locs);
     std::string region = lv.region;
-    auto found = FL.finditer(region);
+    std::int64_t deepest = 0;   // the deepest place the 32-bit C names that no local begins at: `&stack0xffffffdc`
+    if (now->f.called_through != nullptr)
+        for (auto& np : nodes)
+            if (at(np.e, "node") == "Name" && now->seen.count(id(np.e)))
+                if (const re::Match m = NAMELESS.fullmatch(name_of(np.e))) deepest = std::max<std::int64_t>(deepest, 0x100000000LL - std::stoll(m.group(1), nullptr, 16));
+    const bool entry = std::ranges::any_of(nodes, [](const auto& np) { return at(np.e, "node") == "Name" && name_of(np.e) == ENTRY_SP && now->seen.count(id(np.e)) != 0; });
+    // (RASMXS copies with its entry ESP, and has no local but those places: they are the frame)
+    const bool by_places = deepest != 0 || (now->f.called_through != nullptr && entry && FL.finditer(region).empty());
+    const re::Regex& line = by_places ? PLACES : FL;
+    const int counted = by_places ? 5 : 4;
+    auto found = line.finditer(region);
     if (found.empty()) return;
     std::set<std::string> names;
     for (auto& m : found) names.insert(m.group(2));
@@ -2077,9 +2090,9 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
         return false;
     };
     bool any_arr = false;
-    for (auto& m : found) any_arr = any_arr || (m.has(4) && !m.group(4).empty());
-    bool any_addr = false;
-    if (!esp && !any_arr)
+    for (auto& m : found) any_arr = any_arr || (m.has(counted) && !m.group(counted).empty());
+    bool any_addr = deepest != 0;
+    if (!esp && !any_arr && !any_addr)
         for (auto& np : nodes)
             // (`_axStack_10`: the local read wider than it is, with those behind it)
             if (at(np.e, "node") == "Name" && seen.count(id(np.e)) && ((names.count(name_of(np.e)) && addressed(np.e)) || (py::startswith(name_of(np.e), "_") && names.count(name_of(np.e).substr(1))))) {
@@ -2101,6 +2114,7 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
         else {
             auto it = SIZEOF.find(ty);
             if (it != SIZEOF.end()) size = it->second;
+            else if (by_places && (ty == "unkbyte3" || ty == "unkint3" || ty == "unkuint3")) size = 4;   // (an int, in the C)
             else {
                 if (sizes == nullptr) return;
                 const auto s = sizes->find(ty);
@@ -2108,9 +2122,15 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
                 size = s->second;
             }
         }
-        bool has = m.has(4) && !m.group(4).empty();
-        int64_t count = has ? py::int_parse(m.group(4), 10) : 1;
-        items.push_back({py::int_parse(m.group(3), 16), size * count, ty, m.group(2), has ? m.group(4) : "", has});
+        bool has = m.has(counted) && !m.group(counted).empty();
+        int64_t count = has ? py::int_parse(m.group(counted), 10) : 1;
+        const bool by_place = by_places && m.has(4) && !m.group(4).empty();
+        items.push_back({by_place ? 0x100000000LL - py::int_parse(m.group(4), 16) : py::int_parse(m.group(3), 16), size * count, ty, m.group(2), has ? m.group(counted) : "", has});
+    }
+    if (deepest != 0 && std::ranges::none_of(items, [&](const Item& it) { return it.off >= deepest; })) {
+        const std::string name = "lowStack_" + pyx(deepest);   // (the frame reaches down to it)
+        names.insert(name);
+        items.push_back({deepest, 1, "uint1", name, "1", true});
     }
     std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
         if (a.off != b.off) return a.off > b.off;
@@ -2119,6 +2139,29 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
         return a.name > b.name;
     });
     Strs fields;
+    // Locals that share bytes: `uStack_224`, and `axStack_223 [260]` in its last three. In the 32-bit C each is at its own place, in as many structures over
+    // one another as that takes. (Windows NT 4's SKDLL: the function had no frame at all, and its entry ESP no name.)
+    bool shared = false;
+    if (now->f.called_through != nullptr && !items.empty()) {
+        int64_t end = -items.front().off;
+        for (const Item& it : items) shared = shared || -it.off < end, end = std::max(end, -it.off + it.size);
+    }
+    if (shared) {
+        const int64_t top = items.front().off;
+        std::vector<std::pair<int64_t, std::string>> layers;   // where each ends, and its fields
+        for (const Item& it : items) {
+            auto layer = std::ranges::find_if(layers, [&](const auto& l) { return l.first <= -it.off; });
+            if (layer == layers.end()) layer = layers.insert(layers.end(), {-top, std::string()});
+            if (const int64_t gap = -it.off - layer->first; gap > 0) layer->second += " uint1 _gap_" + std::to_string(layer - layers.begin()) + "_" + pyx(it.off) + "[" + std::to_string(gap) + "];";
+            layer->second += " " + it.ty + " " + it.name + (it.has_arr ? "[" + it.arr + "]" : std::string()) + ";";
+            layer->first = -it.off + it.size;
+        }
+        std::string all = "union {";
+        for (const auto& [end, text] : layers) all += " struct {" + text + " };";
+        fields.push_back(all + " uint1 _whole[" + std::to_string(top) + "]; };");
+        items.clear();
+        if (std::ranges::any_of(layers, [](const auto& l) { return l.first > 0; })) return;
+    }
     std::optional<int64_t> pos;
     for (auto& it : items) {
         int64_t addr = -it.off;
@@ -2133,7 +2176,7 @@ void p_keep_frame(Nodes& nodes, const std::set<std::string>&) {
     if (pos && *pos < 0) fields.push_back("uint1 _rest[" + std::to_string(-*pos) + "];");
     std::string decl = "  struct { " + py::join(" ", fields) + " } _f;   /* locals at their offsets in the original's frame */";
     bool first = true;
-    now->locals_text = FL.sub_fn([&](const re::Match&) {
+    now->locals_text = line.sub_fn([&](const re::Match&) {
         if (first) {
             first = false;
             return decl;
@@ -2218,10 +2261,11 @@ void p_locals_through(Nodes& nodes, const std::set<std::string>&) {
 // (A place no local begins at has a name by itself, `stack0xffffffd9` or `_Stack_20`: 27h and 20h below the frame's end, which is the end of `_f`.)
 void p_wide_locals(Nodes& nodes, const std::set<std::string>&) {
     if (now->f.called_through == nullptr || now->frame.empty()) return;
-    static const re::Regex PLACE("stack0x([0-9a-f]{8})|_?Stack_([0-9a-f]+)"), OWN("\\w*Stack_([0-9a-f]+)(?:_\\d+)?");
+    static const re::Regex PLACE("stack0x([0-9a-f]{8})|_?Stack_([0-9a-f]+)"), OWN("\\w*StackY?_([0-9a-f]+)(?:_\\d+)?");
     std::int64_t longest = 0;
     for (const std::string& n : now->frame)
         if (const re::Match m = OWN.fullmatch(n)) longest = std::max<std::int64_t>(longest, std::stoll(m.group(1), nullptr, 16));
+        else if (py::startswith(n, "in_stack_ffff")) longest = std::max<std::int64_t>(longest, 0x100000000LL - std::stoll(n.substr(9), nullptr, 16));
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") != "Name" || in_whole(e)) continue;

@@ -1273,8 +1273,8 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 48132,
-      "publicHeaderLines": 4153,
+      "lines": 48166,
+      "publicHeaderLines": 4155,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 5312
     },
@@ -1717,7 +1717,7 @@
       "exports": [],
       "linked": true,
       "files": 54,
-      "lines": 28774,
+      "lines": 28839,
       "publicHeaderLines": 3905,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
       "largestFileLines": 2814
@@ -2472,7 +2472,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1676955,
+    "lines": 1677054,
     "exports": 116
   }
 }

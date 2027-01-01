@@ -606,6 +606,7 @@ CB_TEST("decompile.c_text.the_decompilers_words_are_said_in_c", [] {
     is("\n  if (*(int4 *)a1 == -1) {\n", "\n  if (*(int4 *)a1 == -1) {\n");
     is("\n  p = &(s_g_v *)_f.xStack_8->f_30;\n", "\n  p = &((s_g_v *)_f.xStack_8)->f_30;\n");
     is("\n  p = (int4 *)_f.psStack_8->f_30;\n", "\n  p = (int4 *)_f.psStack_8->f_30;\n");
+    is("\n  *(BADSPACEBASE **)(iVar1 + 8) = a;\n", "\n  *(uint1 **)(iVar1 + 8) = a;\n");   // (WOW32's wowlock5)
     is("\n  code *pcVar1;\n  code cVar2;\n  \n  pcVar1[3] = (code)0x21;\n  q[3] = 1;\n", "\n  code *pcVar1;\n  uint1 cVar2;\n  \n  ((uint1 *)pcVar1)[3] = (uint1)0x21;\n  q[3] = 1;\n");
     is("\n  *(xunknown1 (*) [4])a3 = _f.axStack_58;\n", "\n  *(int4 *)a3 = *(int4 *)_f.axStack_58;\n");
     is("\n  _f.axStack_c = *(xunknown1 (*) [4])(p->f_ea0 + i * 4);\n", "\n  *(int4 *)_f.axStack_c = *(int4 *)(p->f_ea0 + i * 4);\n");
@@ -674,6 +675,11 @@ CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {
     CB_CHECK(helpers.find("builtin_wcsncpy") == std::string::npos);
     CB_CHECK(ct::internal::handed_on("DefWindowProcA", used));
     CB_CHECK(!ct::internal::handed_on("CallWindowProcA", used));
+    // the Pentium's clock and model registers (Windows NT 4's HAL)
+    const std::string pentium = "x = rdmsr(a);\n  wrmsr(a,x);\n  y = rdtsc();\n";
+    const std::vector<const std::string*> of_pentium = {&pentium};
+    const std::string registers = ct::internal::helpers_used(of_pentium);
+    for (const char* name : {"#define rdtsc() codebreaker_rdtsc()\n", "#define rdmsr(n) codebreaker_rdmsr(n)\n", "#define wrmsr(n, v) codebreaker_wrmsr(n, v)\n"}) CB_CHECK(registers.find(name) != string::npos);
 });
 
 CB_TEST("decompile.c_text.the_upper_half_of_a_callers_register_is_nothing", [] {

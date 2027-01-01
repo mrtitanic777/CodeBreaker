@@ -41,6 +41,8 @@ std::string with_c_words(std::string text) {
         static const Regex field(R"((\(\w+ \*\)_f\.[xiu]Stack_\w+)->)");
         text = field.replace_all(text, [](const RegexMatch& m) { return std::format("({})->", m.group(1)); });
     }
+    // (the decompiler's name for what the stack pointer points at: `*(BADSPACEBASE **)(p + 8) = ...`)
+    if (has("BADSPACEBASE")) text = text::replace_all(text, "BADSPACEBASE", "uint1");
     // a byte of code is a byte, and `p[3]` of a pointer to code the third
     if (has("(code)")) text = text::replace_all(text, "(code)", "(uint1)");
     if (has("code *")) {

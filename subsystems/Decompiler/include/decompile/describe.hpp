@@ -147,6 +147,8 @@ public:
         // The direct calls that say their own count (pointer_calls::counted_calls), of a C function whose count its own code does not say (one with `...`).
         struct CountedCall { std::int64_t bytes = 0; Va function = 0; };
         std::map<Va, CountedCall> counted_calls;
+        // The jumps through a table that no code before them checks the number of, and where the table's places lead: as many as lie in the function.
+        std::map<Va, std::vector<Va>> unchecked_tables;
         std::set<Va> hand_on;                      // the functions that hand their call on, each call with its own count of arguments (pointer_calls::hands_on)
         // The functions all of whose calls through a pointer are of C functions, which leave their arguments to the caller.
         std::set<Va> callers_of_c_pointers() const {

@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **The C of more 32-bit programs compiles** (2026-12-31). Locals that share bytes are written at their own places in the function's frame, and so is a place of the frame that no local
+  begins at; before, such a function named something that was declared nowhere (SKDLL, FASTFAT, CDFS and PROGMAN of Windows NT 4). A `switch` whose number the code never checks no longer
+  loses its function (HAL's `HalBeginSystemInterrupt`). The Pentium's `rdtsc`, `rdmsr` and `wrmsr` are written so that compilers older than the Pentium take them.
 - **Dell BIOS updates of the 2000s** (2026-12-31). CodeBreaker looks behind the Windows program in a file like `D3000A03.EXE` and finds the BIOS. `inspect` says which computer and version
   it is for; `extract` writes the chip's image, every block unpacked and the pictures shown at startup as PNG; `convert` turns the main BIOS, the option ROMs and the updater into source.
   Tried on one file so far, the Dimension 3000's A03.

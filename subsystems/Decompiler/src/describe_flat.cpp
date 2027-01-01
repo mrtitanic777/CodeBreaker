@@ -481,6 +481,11 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     // speed before it calls `legs`, which takes none)
     for (const auto& [site, call] : conventions.pointer_calls)
         if ((!call.object || (fold_pieces && !call.guessed)) && call.bytes >= 0) lines.push_back(std::format("O\t{}\t{}\t{}\t{}", hx(site), hx(call.function), call.bytes, call.caller_removes ? "__cdecl" : "__stdcall"));
+    for (const auto& [site, targets] : conventions.unchecked_tables) {
+        std::string joined;
+        for (const Va to : targets) joined += (joined.empty() ? "" : ",") + hx(to);
+        lines.push_back(std::format("J\t{}\t{}", hx(site), joined));
+    }
     // (not for the C++ writer, which follows the pushes itself: with some calls counted and others not, it gave a printf one value too many)
     if (!x64 && !fold_pieces)
         for (const auto& [site, call] : conventions.counted_calls) lines.push_back(std::format("O\t{}\t{}\t{}\t__cdecl", hx(site), hx(call.function), call.bytes));

@@ -563,7 +563,7 @@ std::string helpers_used(std::span<const std::string* const> texts) {
     static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"};
     std::set<std::string, std::less<>> ports, copies, interrupts;
     std::set<std::string, std::less<>> leaves;   // (the names the decompiler has for CPUID with one number or another)
-    bool three = false, locked = false, bits = false;
+    bool three = false, locked = false, bits = false, clock = false, reads_msr = false, writes_msr = false;
     for (const std::string* text : texts)
         with_words(*text, [&](std::string_view word, std::size_t, std::size_t& end) {
             if (text->compare(end, 1, "(") != 0) return std::string(word);
@@ -572,6 +572,9 @@ std::string helpers_used(std::span<const std::string* const> texts) {
             three = three || word == "codebreaker_set3";
             locked = locked || word == "LOCK" || word == "UNLOCK";
             bits = bits || word == "POPCOUNT";
+            clock = clock || word == "rdtsc";
+            reads_msr = reads_msr || word == "rdmsr";
+            writes_msr = writes_msr || word == "wrmsr";
             if (word == "cpuid" || (word.starts_with("cpuid_") && word.ends_with("_info"))) leaves.emplace(word);
             if (word == "swi")
                 if (const std::size_t close = text->find(')', end); close != std::string::npos && close - end < 8) interrupts.insert(text->substr(end + 1, close - end - 1));
@@ -602,6 +605,16 @@ std::string helpers_used(std::span<const std::string* const> texts) {
                "  r[0] = a; r[1] = b; r[2] = d; r[3] = c;\n  return r;\n}\n";
         for (const std::string& name : leaves) out += "#define " + name + "(leaf) codebreaker_cpuid(leaf)\n";
     }
+    // (the Pentium's: their bytes, for a compiler older than the instructions)
+    if (clock)
+        out += "static uint8 codebreaker_rdtsc(void)\n{\n  uint4 lower, upper;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"rdtsc\" : \"=a\"(lower), \"=d\"(upper));\n#else\n"
+               "  __asm {\n    _emit 0x0F\n    _emit 0x31\n    mov lower, eax\n    mov upper, edx\n  }\n#endif\n  return (uint8)upper << 32 | lower;\n}\n#define rdtsc() codebreaker_rdtsc()\n";
+    if (reads_msr)
+        out += "static uint8 codebreaker_rdmsr(uint4 number)\n{\n  uint4 lower, upper;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"rdmsr\" : \"=a\"(lower), \"=d\"(upper) : \"c\"(number));\n#else\n"
+               "  __asm {\n    mov ecx, number\n    _emit 0x0F\n    _emit 0x32\n    mov lower, eax\n    mov upper, edx\n  }\n#endif\n  return (uint8)upper << 32 | lower;\n}\n#define rdmsr(n) codebreaker_rdmsr(n)\n";
+    if (writes_msr)
+        out += "static void codebreaker_wrmsr(uint4 number, uint8 value)\n{\n  uint4 lower = (uint4)value, upper = (uint4)(value >> 32);\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"wrmsr\" : : \"a\"(lower), \"d\"(upper), \"c\"(number));\n#else\n"
+               "  __asm {\n    mov ecx, number\n    mov eax, lower\n    mov edx, upper\n    _emit 0x0F\n    _emit 0x30\n  }\n#endif\n}\n#define wrmsr(n, v) codebreaker_wrmsr(n, v)\n";
     if (locked) out += "#ifndef LOCK\n" + intrinsics16().at("LOCK") + "\n" + intrinsics16().at("UNLOCK") + "\n#endif\n";
     for (const std::string& n : interrupts) out += "static int4 swi_" + n + "(void) { __asm int " + n + " }\n";
     for (const std::string& name : copies) {

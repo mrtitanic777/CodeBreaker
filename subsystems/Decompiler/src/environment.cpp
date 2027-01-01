@@ -339,6 +339,12 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
     if (image.bits() == 32)
         for (const analyze::Va start : std::vector<analyze::Va>(image.functions())) {
             const analyze::Function& fn = image.function(start);
+            for (const analyze::JumpTable& table : fn.tables) {   // (HAL's HalBeginSystemInterrupt: `sub ecx, 30h / jmp [ecx*4 + table]`, and the table read past its end)
+                const bool checked = table.bounded || table.targets.size() < 2 || std::ranges::any_of(fn.insns, [&](const analyze::Instruction& in) {
+                    return in.addr < table.site && (in.mnemonic == "cmp" || in.mnemonic == "and" || in.mnemonic == "test");
+                });
+                if (!checked) out.unchecked_tables.emplace(table.site, std::vector<describe::Va>(table.targets.begin(), table.targets.end()));
+            }
             for (const auto& [site, count] : analyze::pointer_calls::counted_calls(fn)) {
                 const auto call = std::ranges::find(fn.insns, site, &analyze::Instruction::addr);
                 if (call == fn.insns.end() || out.pointer_calls.contains(site)) continue;
