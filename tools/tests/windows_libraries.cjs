@@ -1,10 +1,11 @@
-// Compares the functions of config/knowledge/windows/declarations that name a DLL with the import libraries of SDKs and DDKs on this machine:
-// the DLL, in 16 bits the module and its number, in 32 bits the bytes of the arguments. Nothing of those libraries is kept or written.
+// Compares the functions of config/knowledge/windows/declarations with the import libraries of SDKs and DDKs on this machine: the DLL, in 16 bits
+// the module and its number, in 32 bits the bytes of the arguments (of functions that name no DLL as well: in any library). Nothing of those
+// libraries is kept or written.
 //
 //     node tools/tests/windows_libraries.cjs FOLDER...        every .lib below the folders (32 bits: those for x86 only)
 //
 // It ends with 1 where a library has the function with other bytes or another number, where only another DLL's library has it, and where the
-// list's mark "only by the DLL" is missing or is there without need.
+// list's mark "only by the DLL" is missing or is there without need. And where a function has two parameters of one name: both sides of an #ifdef.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -120,17 +121,30 @@ const byName = new Map();
 for (const key of imports32.keys()) add(byName, key.slice(key.indexOf('|') + 1), key.slice(0, key.indexOf('|')));
 const wrong = [];
 const only = new Map();
-const count = { functions32: 0, given32: 0, functions16: 0, given16: 0 };
+const count = { functions32: 0, given32: 0, withoutDll: 0, functions16: 0, given16: 0 };
 function mark(row, given) {
     const marked = row[7] === 'only by the DLL';
     if (row[0] === 'F' && marked === given) wrong.push(`${row[1]} (${row[6]}): ${given ? 'marked, but a library has it' : 'in no library, and not marked'}`);
     if (!given) only.set(row[6].split('.')[0], (only.get(row[6].split('.')[0]) ?? 0) + 1);
 }
-for (const row of list32.filter((r) => r[0] === 'F' && r[6])) {
-    const found = imports32.get(`${row[6].toLowerCase()}|${row[1]}`);
+function symbolOf(row) {
     let bytes = 0;
     for (let i = 8; i < row.length; i += 2) bytes += argumentBytes(row[i]);
-    const symbol = row[3] === 'cdecl' ? `_${row[1]}` : `_${row[1]}@${bytes}`;
+    return row[3] === 'cdecl' ? `_${row[1]}` : `_${row[1]}@${bytes}`;
+}
+for (const row of [...list32, ...list16].filter((r) => r[0] === 'F')) {
+    const names = row.filter((cell, i) => i > 8 && i % 2 && cell && !cell.startsWith('_'));
+    if (new Set(names).size !== names.length) wrong.push(`${row[1]} (${row[5]}): two parameters of one name`);
+}
+for (const row of list32.filter((r) => r[0] === 'F' && !r[6])) {
+    const symbols = (byName.get(row[1]) ?? []).flatMap((dll) => imports32.get(`${dll}|${row[1]}`)).filter((one) => /^_\w+(@\d+)?$/.test(one.symbol));
+    if (!symbols.length) continue;
+    ++count.withoutDll;
+    if (!symbols.some((one) => one.symbol === symbolOf(row))) wrong.push(`${row[1]} (${row[5]}): we say ${symbolOf(row)}, ${path.basename(symbols[0].file)} has ${symbols[0].symbol}`);
+}
+for (const row of list32.filter((r) => r[0] === 'F' && r[6])) {
+    const found = imports32.get(`${row[6].toLowerCase()}|${row[1]}`);
+    const symbol = symbolOf(row);
     ++count.functions32;
     if (found) ++count.given32;
     mark(row, Boolean(found));
@@ -148,7 +162,7 @@ for (const row of list16.filter((r) => (r[0] === 'F' && r[6]) || r[0] === 'X')) 
     if (!given && found.some((one) => one.number)) wrong.push(`${row[1]}: we say ${module}.${number}, ${path.basename(found[0].file)} has ${found[0].number}`);
 }
 console.log(`libraries read: ${files}`);
-console.log(`32 bits: ${count.functions32} functions with a DLL, ${count.given32} of them in an import library`);
+console.log(`32 bits: ${count.functions32} functions with a DLL, ${count.given32} of them in an import library; ${count.withoutDll} without a DLL that a library has`);
 console.log(`16 bits: ${count.functions16} names with module and number, ${count.given16} of them in an import library`);
 console.log(`only by the DLL: ${[...only].sort((a, b) => b[1] - a[1]).map(([dll, n]) => `${dll} ${n}`).join(', ')}`);
 for (const line of wrong) console.log(`  ${line}`);

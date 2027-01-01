@@ -12,8 +12,8 @@
 //     caller takes them off.
 // A library is believed before a header. Where two libraries have different numbers for a name, the one that the header says is taken; without a
 // header the name is left out: a wrong number spoils every caller, a missing one is found out from the module that exports the function.
-// The table does not say which DLL it means, so names that other DLLs are likely to have as well stay out: the C library's (its functions take off
-// nothing anyway), those of winsqlite3.dll (stdcall there, cdecl in every sqlite3.dll that a program brings along), and a library's names of one plain
+// The table does not say which DLL it means, so names that other DLLs are likely to have as well stay out: the C library's, in whatever library they
+// stand (the kernel's have some too; its functions take off nothing, and a 0 here would say that they have no arguments), those of winsqlite3.dll (stdcall there, cdecl in every sqlite3.dll that a program brings along), and a library's names of one plain
 // word ("Free", "help") where neither our list of Windows' functions nor a library of the system's own DLLs has them. SVRAPI.DLL of Windows 95 has functions by the names of NETAPI32.DLL's and with other arguments: these are
 // netapi32's.
 'use strict';
@@ -42,6 +42,7 @@ const isOfKernel = (file) => /^(ntoskrnl|ntkrnlpa|hal|ndis|tdi|scsiport|videoprt
 function symbol(decorated, file) {
     const found = /^_([A-Za-z_]\w*)(?:@(\d+))?$/.exec(decorated);
     if (!found) return;
+    if (isOfC(file)) return void namesOfC.add(found[1]);
     if (isOfKernel(file)) kernels.add(found[1]);
     if (found[2] === undefined) return void plain.set(found[1], file);
     const numbers = libraries.get(found[1]) ?? libraries.set(found[1], new Map()).get(found[1]);
@@ -72,7 +73,9 @@ function archive(bytes, file) {
         at += 60 + size + (size & 1);
     }
 }
-const isPassedOver = (file) => /^(svrapi|winsqlite3|ucrt.*|msvc.*|crtdll|vcruntime.*|xapobase.*|libc.*)\.lib$/i.test(path.basename(file));
+const isPassedOver = (file) => /^(svrapi|winsqlite3|xapobase.*)\.lib$/i.test(path.basename(file));
+const isOfC = (file) => /^(ucrt.*|msvc.*|crtdll|vcruntime.*|libc.*)\.lib$/i.test(path.basename(file));
+const namesOfC = new Set();
 const isOfSystem = (file) => /^(kernel32|user32|gdi32|advapi32|ntdll|ntoskrnl|hal|wsock32|ws2_32)\.lib$/i.test(path.basename(file));
 const isOfWindows95 = (file) => /^svrapi\.dll$/i.test(path.basename(file));
 const words = new Set();      // of all headers
@@ -101,7 +104,7 @@ folders.forEach(walk);
 const untold = [...libraries.keys()].filter((name) => !words.has(name) && !kernels.has(name));
 for (const name of untold) libraries.delete(name);
 for (const [name, file] of plain) {
-    if (cdecls.has(name) && !libraries.has(name)) libraries.set(name, new Map([[0, new Set([file])]]));
+    if (cdecls.has(name) && !namesOfC.has(name) && !libraries.has(name)) libraries.set(name, new Map([[0, new Set([file])]]));
 }
 
 // ---- the headers: name -> numbers ------------------------------------------------------------------------------------------------------------------
