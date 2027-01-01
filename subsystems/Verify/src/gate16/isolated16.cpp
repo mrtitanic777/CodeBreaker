@@ -15,6 +15,7 @@
 #include "decompile/describe.hpp"
 #include "formats/ne.hpp"
 #include "jobs/pool.hpp"
+#include "verify/gate16/handed16.hpp"
 
 namespace cb::verify::gate16 {
 
@@ -1111,6 +1112,20 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
     }
     for (const auto& [offset, api] : runner.import_places(s.original)) places_orig[{kImports, offset}] = "api " + api;
     for (const auto& [offset, api] : runner.import_places(s.image)) places_ours[{kImports, offset}] = "api " + api;
+    // The build's code of the function at a place: up to the next one its map names.
+    std::set<std::pair<std::uint32_t, std::uint32_t>> built_starts;
+    for (const auto& [n, at] : s.ours) built_starts.emplace(at.seg, at.off);
+    const auto ours_code = [built = formats::ne::Module::open_file(s.image), built_starts](std::uint32_t segment, std::uint32_t offset) {
+        const auto& all = built.segments();
+        if (segment < 1 || segment > all.size()) return Bytes();
+        const formats::ne::Segment& sg = all[segment - 1];
+        const auto next = built_starts.upper_bound({segment, offset});
+        const std::uint64_t end = std::min<std::uint64_t>(next != built_starts.end() && next->first == segment ? next->second : sg.length, sg.length);
+        const std::uint64_t from = std::uint64_t{sg.file_offset} + offset;
+        if (sg.file_offset == 0 || offset >= end || from + (end - offset) > built.data().size()) return Bytes();
+        const ByteView bytes = built.data().subspan(from, end - offset);
+        return Bytes(bytes.begin(), bytes.end());
+    };
     // Our C runs over the original's data, where a pointer to one of the module's functions holds the original's place for it: in ours that is the middle of
     // something else, or the padding between two functions (SETUPX's 22:756C calls the function its table names; 20 of its functions "faulted" so). So
     // each such pointer names, in ours, the function where the build put it; and the pattern over the zeros leaves the pointers whole, on both sides.
@@ -1356,6 +1371,9 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             code.assign(bytes.begin(), bytes.end());
         }
         const Bytes code_bytes = code;
+        const auto span_of = [](ByteView bytes, std::size_t from, std::size_t to) { return bytes.subspan(std::min(from, bytes.size()), std::min(to, bytes.size()) - std::min(from, bytes.size())); };
+        const FrameUse frame_orig = frame_use(span_of(code_bytes, span.start, span.end));
+        const FrameUse frame_ours = frame_use(ours_code(bseg, boff));
         base_orig.argument_places = base_ours.argument_places = takes_argument_place(ByteView(code).subspan(std::min<std::size_t>(span.start, code.size())), span.end - span.start);
         lanes::JumpTable jumps(std::move(code), oseg);
         lanes::Win16Target original_target{s.original, oseg, ooff, !far, wide, span};
@@ -2031,6 +2049,50 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 }
                 if (diverging) diverge_write(s.image, name, gate_input_text(v), *d, last_orig, fa.print, last_ours, fb);
                 return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + *d};
+            }
+            // (and what the calls were handed the address of: SYSDETMG's 4:4B3C puts a number for each of seven kinds of port in a record, and with any of them
+            // wrong it passed, the argument being "a place in the stack" on both sides)
+            if (orig_trace != nullptr && ours_trace != nullptr && !v.context) {
+                const std::vector<HandedRecord> theirs = handed_records(*orig_trace, frame_orig, data.size());
+                const std::vector<HandedRecord> mine = handed_records(*ours_trace, frame_ours, data.size());
+                const std::size_t calls = std::min(fa.print.calls.size(), fb.calls.size());
+                std::set<HandedByte> unsaid;
+                const auto names = [](const Places& places) -> lanes::PointerName { return [&places](std::int64_t offset, std::int64_t selector) { return iso_place(offset, selector, places); }; };
+                const lanes::PointerName name_orig = names(orig_here), name_ours = names(ours_here);
+                auto d = handed_difference(theirs, name_orig, mine, name_ours, calls, unsaid);
+                if (d) {
+                    const emulate::Run kept_orig = last_orig, kept_ours = last_ours;
+                    const std::shared_ptr<const w16::Trace16> kept_orig_trace = orig_trace, kept_ours_trace = ours_trace;
+                    const Bytes& dimg = v.noisy ? noisy : Bytes();
+                    try {
+                        // (a byte that is another one over other bytes in the frame was copied from where nothing was set)
+                        for (std::uint32_t salt = 0; salt < 5; ++salt) {
+                            const GatePrint other = original_run(over_junk(v, salt), dimg, nullptr).print;
+                            const std::vector<HandedRecord> again = handed_records(*orig_trace, frame_orig, data.size());
+                            add_unsaid(unsaid, theirs, again, [&](std::size_t call) { return call < other.calls.size() && other.calls[call] == fa.print.calls[call]; });
+                        }
+                        d = handed_difference(theirs, name_orig, mine, name_ours, calls, unsaid);
+                        // (nor is a function's address, picked out of the data and taken for a number, another number: as above)
+                        if (d && !moved.empty()) {
+                            unmoved = true;
+                            ours_run(v, dimg);
+                            unmoved = false;
+                            if (ours_trace != nullptr && !handed_difference(theirs, name_orig, handed_records(*ours_trace, frame_ours, data.size()), name_orig, calls, unsaid)) d.reset();
+                        }
+                    } catch (const NotFoundError&) {
+                        throw;
+                    } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+                        unmoved = false;
+                    }
+                    last_orig = kept_orig;
+                    last_ours = kept_ours;
+                    orig_trace = kept_orig_trace;
+                    ours_trace = kept_ours_trace;
+                }
+                if (d) {
+                    if (diverging) diverge_write(s.image, name, gate_input_text(v), d->second, last_orig, fa.print, last_ours, fb);
+                    return Isolated16Answer{name, store::Verdict::Divergent, gate_input_text(v) + ": " + d->second};
+                }
             }
             agreed.insert(went.begin(), went.end());
             cases_judged.insert(cases.begin(), cases.end());
