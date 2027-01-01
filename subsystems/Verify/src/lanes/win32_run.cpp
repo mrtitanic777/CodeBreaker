@@ -615,6 +615,22 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
 
 std::string vector_text(const Vector& v) { return describe_vector(v); }
 
+std::optional<emulate::Run> logged_run(const Context& context, const stdfs::path& module, std::uint64_t func, const Vector& spec, std::optional<std::uint64_t> rebuild_of,
+                                       emulate::native_trace::StackLog& log, std::uint32_t& entered) {
+    try {
+        emu::TraceOptions options = trace_options(context, spec, false, nullptr, rebuild_of ? std::optional<stdfs::path>(context.original) : std::nullopt);
+        options.stack_log = &log;
+        auto lease = context.tracers.acquire();
+        emulate::Run run = lease.get().recorded(fs::to_text(module), emu::FuncSelector{func}, options);
+        entered = trace_of(run)->entry_esp;
+        return run;
+    } catch (const NotFoundError&) {
+        throw;
+    } catch (const Error&) {   // one run of many, as in trace_fingerprint
+        return std::nullopt;
+    }
+}
+
 void name_functions_as_the_original(emulate::Run& run, const std::map<std::uint64_t, std::uint32_t>& original_of) {
     const auto original = [&](std::uint64_t value) -> std::optional<std::uint32_t> {
         const auto at = original_of.find(value & 0xFFFFFFFFu);

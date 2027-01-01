@@ -513,7 +513,7 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
 
     // A machine with the module laid out is kept between runs (reuse) and put back exactly as it was after each: laying a module out costs more
     // than most runs of a function do.
-    const bool reuse = options.reuse && !options.mark_leftovers;
+    const bool reuse = options.reuse && !options.mark_leftovers && options.stack_log == nullptr;
     const MachineKey key{loaded->path.lexically_normal().string(), loaded->sha256, overlay ? overlay->path.lexically_normal().string() : std::string(), stub,
                          options.fast, options.branches};
     std::unique_ptr<Machine> mach;
@@ -616,7 +616,9 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
     o.module_hash = loaded->sha256;
     if (reuse) o.host = mach->host.get();   // the hooks stay on the kept machine: its translated code lives on from run to run
     o.governor = &s.governor;
-    o.fast = options.fast && s.governor.ceil == 0 && options.shadow == nullptr;
+    o.fast = options.fast && s.governor.ceil == 0 && options.shadow == nullptr && options.stack_log == nullptr;
+    o.stack_log = options.stack_log;
+    if (o.stack_log != nullptr) o.stack_log->stack = {kStackBase, std::uint64_t{kStackBase} + kStackSize};
     o.lean = options.lean;
     o.reads = options.reads;
     if (options.quiet_stack) o.quiet = native_trace::AddressRange{kStackBase, std::uint64_t{kStackBase} + kStackSize};

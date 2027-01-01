@@ -1159,6 +1159,79 @@ CB_TEST("verify.win32.an_input_on_which_the_original_follows_the_stack_is_left_o
     CB_CHECK(judged(with("argument.dll", false, true, true), silent).verdict == cb::store::Verdict::Divergent);              // ... or by its argument
 });
 
+// What lies in a record of the function's own frame when its address is handed on, to an import or to a function of the module that shows nothing of it.
+CB_TEST("verify.win32.a_record_handed_on_is_compared_by_what_the_function_wrote", [] {
+    using cb::formats::pe::Image;
+    cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(cb::fs::executable_path().parent_path(), cb::testing::data_path("decompile/engine/languages")));
+    if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) throw cb::testing::Skipped("no x86 lifter");
+    const cb::fs::ScopedTempDir dir("cb_win32_records");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0, callee = 0, slot = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && callee == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x40) (at == 0 ? at : callee) = functions[i];
+    const auto carve = cb::formats::pe_functions::PeCarve::open(module);
+    for (const auto& import : carve.imports())
+        if (import.second.name == "GlobalFree") slot = import.first;
+    CB_CHECK(at != 0 && callee != 0 && slot != 0);
+    if (at == 0 || callee == 0 || slot == 0) return;
+    int made = 0;
+    // int record[2]; record[0] = argument; `second`; callee(record); `after`; return 0;
+    const auto with = [&](const cb::Bytes& second, bool import, const cb::Bytes& after = {}) {
+        cb::Bytes body = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x8B, 0x45, 0x08, 0x89, 0x45, 0xF8};   // push ebp; mov ebp, esp; sub esp, 16; mov eax, [ebp+8]; mov [ebp-8], eax
+        body.insert(body.end(), second.begin(), second.end());
+        body.insert(body.end(), {0x8D, 0x45, 0xF8, 0x50});                                           // lea eax, [ebp-8]; push eax
+        const auto number = [&](std::uint32_t v) { for (int k = 0; k < 4; ++k) body.push_back(static_cast<std::uint8_t>(v >> (8 * k))); };
+        if (import) {
+            body.insert(body.end(), {0xFF, 0x15});
+            number(slot);
+        } else {
+            body.push_back(0xE8);
+            number(callee - (at + static_cast<std::uint32_t>(body.size()) + 4));
+        }
+        body.insert(body.end(), after.begin(), after.end());
+        body.insert(body.end(), {0x33, 0xC0, 0xC9, 0xC3});                                           // xor eax, eax; leave; ret
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto put = [&](std::uint32_t where, const cb::Bytes& code) {
+            const auto rva = static_cast<std::uint32_t>(where - image.header().image_base);
+            for (const cb::formats::pe::Section& s : image.sections())
+                if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(code, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        };
+        put(at, body);
+        put(callee, {0x33, 0xC0, 0xC2, 0x04, 0x00});                                                 // xor eax, eax; ret 4
+        const std::filesystem::path out = dir.path() / std::format("record{}.dll", made++);
+        cb::fs::write_file(out, bytes);
+        return out;
+    };
+    Win32Lane::Services services{.lifters = &lifters};
+    services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+    services.import_argc = [](std::string_view, std::string_view) -> std::optional<std::int64_t> { return 1; };
+    const auto judged = [&](const std::filesystem::path& original, const std::filesystem::path& rebuilt) {
+        const Win32Lane::Context context(services, original);
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = rebuilt, item.entry = at;
+        return Win32Lane::judge_function(context, item);
+    };
+    const auto stores = [](std::uint8_t value) { return cb::Bytes{0xC7, 0x45, 0xFC, value, 0, 0, 0}; };   // mov dword [ebp-4], value
+    for (const bool import : {true, false}) {
+        const auto seven = with(stores(7), import);
+        CB_CHECK(judged(seven, with(stores(7), import)).verdict == cb::store::Verdict::Equivalent);
+        const cb::store::Judgement other = judged(seven, with(stores(8), import));
+        CB_CHECK(other.verdict == cb::store::Verdict::Divergent);
+        CB_CHECK_EQ(other.reason, std::string("record-differs"));
+        CB_CHECK(judged(seven, with({}, import)).verdict == cb::store::Verdict::Divergent);               // it stores nothing there
+        // a variable of its own behind the record, which it reads again: another compiler has another one there
+        const cb::Bytes read = {0x8B, 0x4D, 0xFC};                                                        // mov ecx, [ebp-4]
+        CB_CHECK(judged(with(stores(7), import, read), with(stores(8), import, read)).verdict == cb::store::Verdict::Equivalent);
+        CB_CHECK(judged(seven, with(stores(8), import, read)).verdict == cb::store::Verdict::Equivalent);
+        // an address of the frame is one, wherever it is
+        CB_CHECK(judged(with({0x89, 0x6D, 0xFC}, import), with({0x89, 0x65, 0xFC}, import)).verdict == cb::store::Verdict::Equivalent);   // mov [ebp-4], ebp; mov [ebp-4], esp
+        // what nothing gave the original
+        CB_CHECK(judged(with({0x8B, 0x4C, 0x24, 0xE0, 0x89, 0x4D, 0xFC}, import), seven).verdict == cb::store::Verdict::Equivalent);      // mov ecx, [esp-32]; mov [ebp-4], ecx
+    }
+});
+
 // Only what the original does otherwise at the same place as the rebuild, or before it, says that the rebuild is not to blame.
 CB_TEST("verify.win32.a_rebuild_that_is_different_sooner_than_the_original_is_wrong", [] {
     using cb::verify::compare::Difference;

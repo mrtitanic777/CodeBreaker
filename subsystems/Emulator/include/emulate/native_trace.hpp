@@ -164,6 +164,30 @@ struct GivenMemory {
     std::int64_t blocks = 0;
 };
 
+// What happens in the stack during a run, in order, for a reader who wants to know what lay there at a call and who had put it there. Each store; what a
+// stand-in gives back through a pointer; each import entered, in the order of the calls recorded; and ESP and EBP before the instructions asked for.
+struct StackLog {
+    enum class Kind : std::uint8_t { Store, Given, Import, Registers };
+    struct Event {
+        Kind kind = Kind::Store;
+        std::uint32_t size = 0;      // Store, Given: bytes
+        std::uint64_t pc = 0;        // Store, Registers: the instruction
+        std::uint64_t address = 0;   // Store, Given: where; Import, Registers: ESP
+        std::uint64_t value = 0;     // Store, Given: what; Registers: EBP
+    };
+    static constexpr std::size_t kMost = 1 << 18;
+
+    AddressRange stack;                             // stores outside it are left out
+    std::unordered_set<std::uint64_t> registers_at; // instructions of the function
+    std::vector<Event> events;
+    bool full = false;                              // more happened than is kept: the log says nothing
+
+    void add(const Event& event) {
+        if (events.size() < kMost) events.push_back(event);
+        else full = true;
+    }
+};
+
 struct Options {
     TraceCache* cache = nullptr;             // required
     std::vector<StaticId> statics;           // code ranges, in trace_function's order
@@ -224,6 +248,7 @@ struct Options {
     ImportResolver resolver;                 // empty: no import is answered
     HookHost* host = nullptr;                // keep the hooks on the engine after the run (see HookHost); none: they are taken off
     tracer::Shadow* shadow = nullptr;        // the path explorer's, stepped before each instruction
+    StackLog* stack_log = nullptr;           // kept when given: one instruction at a time, and not with a host
 };
 
 // ---- what the run recorded ------------------------------------------------------------------------------------

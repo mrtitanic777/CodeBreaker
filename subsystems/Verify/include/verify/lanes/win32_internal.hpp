@@ -204,6 +204,21 @@ std::optional<guided::Observation> branch_run(const Context& context, std::uint6
 std::optional<emulate::Run> observed_run(const Context& context, std::uint64_t func, const Vector& spec, emulate::native_shadow::Shadow* shadow = nullptr);
 guided::Observation observation_of(const emulate::Run& run);
 
+// A run with what happens in the stack kept (emulate::native_trace::StackLog), and the stack pointer it was entered with; nothing when it is no observation.
+std::optional<emulate::Run> logged_run(const Context& context, const std::filesystem::path& module, std::uint64_t func, const Vector& spec, std::optional<std::uint64_t> rebuild_of,
+                                       emulate::native_trace::StackLog& log, std::uint32_t& entered);
+
+// ---- what a function hands on in its own frame (win32_records.cpp)
+
+// An input as each side is given it.
+struct Logged {
+    Vector original, rebuilt;
+};
+// The first byte of a record or text in the function's frame that the rebuild has otherwise when the function hands its address to an import or to a function
+// of the module; empty: none. The inputs are ones on which the two do the same as far as the fingerprints say. Left out are bytes the original has
+// otherwise itself with something else left in the stack, and addresses are compared as those of arguments are.
+std::string records(const Context& context, const Win32Lane::Item& item, const std::vector<Logged>& inputs);
+
 // ---- inputs aimed at branches (win32_paths.cpp)
 
 // Inputs chosen for THIS function. Generic inputs stop at the first guard (`if (msg != 0x4E) return`, `if (!g_initialised) return`), so most

@@ -102,6 +102,9 @@ public:
     // another function's. Where the original is cut off at the step limit and the rebuild ended, the original gets the rebuild's larger limit too, and its
     // own end is what counts. An input on which the original ends or calls otherwise with something else left on the stack, no later than the
     // rebuild does, is left out (it was where calls were answered, only), and their number is among the limits.
+    // What the original does otherwise itself is excused and nothing beside it. What a function wrote into a record or text of its own frame is compared
+    // where it hands the address to a call (win32_records.cpp). Of what the original reads, one argument, one byte of memory or one answer of an import at a
+    // time is tried with its sign turned.
     static constexpr int kRev = 76;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
@@ -199,7 +202,7 @@ public:
     using RunOriginal = std::function<compare::Fingerprint(const Vector&)>;
     static std::uint32_t undefined_ret_bits(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a);
     // The input with other values in the saved registers and on the stack nothing has written.
-    static Vector with_leftovers(const Vector& v);
+    static Vector with_leftovers(const Vector& v, std::uint8_t byte = 0xA5);
     // The dwords of arguments a flat thunk takes off, from its own code followed to its end: its `ret`, or the FT_Exit function it jumps to. Nothing when it
     // ends elsewhere.
     static std::optional<std::int64_t> thunk_arguments(const formats::pe_functions::PeCarve& module, const platforms::Decoder& decoder, std::uint32_t va);

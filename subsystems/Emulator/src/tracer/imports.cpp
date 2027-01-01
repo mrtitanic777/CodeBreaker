@@ -12,6 +12,13 @@
 
 namespace cb::emulate::tracer {
 
+// (the hooks do not see what the host writes)
+static void log_given(Run *r, uint64_t address, const uint8_t *bytes, size_t n) {
+    for (size_t i = 0; r->stack_log && i < n; i += 4)
+        if (r->stack_log->stack.lo <= address + i && address + i < r->stack_log->stack.hi)
+            r->stack_log->add({native_trace::StackLog::Kind::Given, 4, 0, address + i, little(bytes + i, 4)});
+}
+
 int stand_in(Run *r, uint64_t address, int64_t hit) {
     uc_engine *uc = r->uc;
     bool callback = hit < 0;                   // a landing pad: CALLBACK!k
@@ -80,6 +87,8 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
         }
         r->api_calls.insert(r->api_calls.end(), row.begin(), row.end());
         r->napi_calls++;
+        if (r->stack_log)
+            r->stack_log->add({native_trace::StackLog::Kind::Import, 0, 0, esp_now, 0});
     }
     // what the API gives back through a pointer: a handle by its place, or a number (0)
     if (argc_known && argc && !callback) {
@@ -101,6 +110,7 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
                     }
                     if (ucl().mem_write(uc, p, b, 4) == UC_ERR_OK && r->shadow)
                         sh_written(r->shadow, p, 4);
+                    log_given(r, p, b, 4);
                 }
             }
         }
@@ -136,6 +146,7 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
             const uint8_t b[4] = {uint8_t(value), uint8_t(value >> 8), uint8_t(value >> 16), uint8_t(value >> 24)};
             if (ucl().mem_write(uc, p, b, 4) == UC_ERR_OK && r->shadow)
                 sh_given(r->shadow, p, value, place);
+            log_given(r, p, b, 4);
         }
     }
     if (r->fills && !callback && turn >= 0) {
@@ -157,6 +168,7 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
             }
             if (ucl().mem_write(uc, p, b, size_t(4 * words)) == UC_ERR_OK && r->shadow)
                 sh_written(r->shadow, p, 4 * words);
+            log_given(r, p, b, size_t(4 * words));
         }
     }
     if (r->shadow)                             // (its result: an input of the run)

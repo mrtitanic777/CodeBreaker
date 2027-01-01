@@ -156,6 +156,7 @@ struct TraceOptions {
     std::optional<native_trace::AddressRange> watch;     // reads in it are noted by place (TraceRecord::watched)
     bool branches = false;                               // log each conditional jump of the function
     std::vector<native_trace::Sentinel> stub_at;         // functions entered as if they were imports
+    native_trace::StackLog* stack_log = nullptr;         // what happens in the stack (its range is set here); `reuse` and `fast` are not looked at
     native_shadow::Shadow* shadow = nullptr;             // a Flat32 shadow kept up beside the run (one instruction at a time)
 };
 

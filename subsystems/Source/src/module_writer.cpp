@@ -93,6 +93,7 @@ std::string_view why(std::string_view reason) {
     static const std::map<std::string, std::string, std::less<>> kWhy = {
         {"ret-differs", "returns a different value"},
         {"deps-differ", "makes different API calls, or passes them different arguments"},
+        {"record-differs", "hands on a record or text of its own with something else in it"},
         {"exit-differs", "ends differently (one side faults or runs away)"},
         {"registers-lost", "the original itself comes back with its caller's registers changed"},
         {"writes-differ", "leaves different values in memory"},
