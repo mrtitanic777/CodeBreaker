@@ -44,7 +44,6 @@ unsigned __cdecl _bios_printer(unsigned service, unsigned printer, unsigned data
 #define _COM_STOP2 4
 #define _COM_NOPARITY 0
 #define _COM_ODDPARITY 8
-#define _COM_SPACEPARITY 16
 #define _COM_EVENPARITY 24
 #define _COM_110 0
 #define _COM_150 32
