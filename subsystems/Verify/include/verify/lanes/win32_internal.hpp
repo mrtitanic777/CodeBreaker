@@ -184,7 +184,7 @@ std::string vector_text(const Vector& v);
 // everything else is judged by give a function memory wherever it reads, and never come to its handlers.
 std::optional<Handlers> handlers(const Context& context, const Win32Lane::Item& item);
 
-// The landing pads the original called in a run, in order, with the dwords each took off the stack.
+// The landing pads the original called in a run, in order, with the dwords each took off the stack (-1-n: none, its caller took off n).
 // A rebuild's run with each address of a rebuilt function (`original_of`: where it is -> where the original's is), returned, given to a call or stored, the
 // original function's: a window procedure handed to Windows is the same one in both.
 void name_functions_as_the_original(emulate::Run& run, const std::map<std::uint64_t, std::uint32_t>& original_of);

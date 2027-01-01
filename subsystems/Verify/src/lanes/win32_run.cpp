@@ -659,7 +659,9 @@ std::vector<std::pair<std::string, std::int64_t>> pads_called(const compare::Fin
         const std::size_t open = call.find('(');
         if (!(call.starts_with("CALLBACK.") || call.starts_with(std::format("{}.", kHandsOn))) || open == std::string::npos) continue;
         const std::string_view args = std::string_view(call).substr(open + 1, call.size() - open - 2);
-        out.emplace_back(call.substr(0, open), args.empty() ? 0 : 1 + std::ranges::count(args, ','));
+        const std::int64_t given = args.empty() ? 0 : 1 + std::ranges::count(args, ',');
+        if (call.starts_with("CALLBACK.") && call[open - 1] == 'C') out.emplace_back(call.substr(0, open - 1), -1 - given);   // (a C function's: its caller takes them off)
+        else out.emplace_back(call.substr(0, open), given);
     }
     return out;
 }

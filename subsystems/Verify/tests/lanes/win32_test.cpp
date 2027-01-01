@@ -151,8 +151,8 @@ CB_TEST("verify.win32.a_landing_pad_is_a_number_of_its_own_and_an_object_has_som
 
 CB_TEST("verify.win32.the_pads_a_run_called", [] {
     cb::verify::compare::Fingerprint f;
-    f.deps = {"CALLBACK.3(a0,S,1)", "KERNEL32.CLOSEHANDLE(1)", "CALLBACK.740()", "CALLBACK.3(7)"};
-    const std::vector<std::pair<std::string, std::int64_t>> want = {{"CALLBACK.3", 3}, {"CALLBACK.740", 0}, {"CALLBACK.3", 1}};
+    f.deps = {"CALLBACK.3(a0,S,1)", "KERNEL32.CLOSEHANDLE(1)", "CALLBACK.740()", "CALLBACK.3(7)", "CALLBACK.3C(1,2)", "GATE.GATE_BFF8641C(1)"};
+    const std::vector<std::pair<std::string, std::int64_t>> want = {{"CALLBACK.3", 3}, {"CALLBACK.740", 0}, {"CALLBACK.3", 1}, {"CALLBACK.3", -3}, {"GATE.GATE_BFF8641C", 1}};
     CB_CHECK(cb::verify::lanes::win32::pads_called(f) == want);
 });
 
@@ -786,6 +786,57 @@ CB_TEST("verify.win32.the_upper_half_of_a_double_is_compared", [] {
     };
     CB_CHECK(judged("two.dll", {0xD9, 0xE8, 0xDC, 0xC0, 0xDD, 0x19}) == cb::store::Verdict::Divergent);   // fld1; fadd st0, st0; fstp qword [ecx]
     CB_CHECK(judged("halves.dll", {0xC7, 0x01, 0x00, 0x00, 0x00, 0x00, 0xC7, 0x41, 0x04, 0x00, 0x00, 0xF0, 0x3F}) == cb::store::Verdict::Equivalent);   // mov dword [ecx], 0; mov dword [ecx+4], 3FF00000h
+});
+
+// What a function called through a pointer is given is compared, whoever takes it off the stack.
+CB_TEST("verify.win32.the_arguments_of_a_call_through_a_pointer_are_compared", [] {
+    using cb::formats::pe::Image;
+    const cb::fs::ScopedTempDir dir("cb_win32_pointers");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && at == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x20) at = functions[i];
+    CB_CHECK(at != 0);
+    if (at == 0) return;
+    const auto with = [&](const std::string& name, std::initializer_list<std::uint8_t> pushes, std::uint8_t removes, bool frame) {
+        cb::Bytes body = frame ? cb::Bytes{0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08} : cb::Bytes{0x8B, 0x44, 0x24, 0x04};   // mov eax, its argument
+        for (const std::uint8_t value : pushes) body.insert(body.end(), {0x6A, value});
+        const auto call = static_cast<std::uint32_t>(at + body.size());
+        body.insert(body.end(), {0xFF, 0xD0});                                             // call eax
+        if (removes != 0) body.insert(body.end(), {0x83, 0xC4, removes});                  // add esp, removes
+        if (frame) body.insert(body.end(), {0x8B, 0xE5, 0x5D});                            // mov esp, ebp / pop ebp
+        body.push_back(0xC3);
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+        for (const cb::formats::pe::Section& s : image.sections())
+            if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(body, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        cb::fs::write_file(dir.path() / name, bytes);
+        return std::pair(dir.path() / name, call);
+    };
+    Win32Lane::Services services;
+    services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+    using cb::store::Verdict;
+    for (const bool frame : {false, true}) {
+        for (const bool c_function : {false, true}) {
+            const std::string kind = std::format("{}{}", frame ? "frame" : "bare", c_function ? "_c" : "");
+            const auto [original, call] = with(kind + ".dll", {2, 1}, c_function ? 8 : 0, frame);
+            Win32Lane::Context context(services, original);
+            context.pointer_calls[call] = c_function ? -3 : 2;
+            const auto judged = [&](const char* name, std::initializer_list<std::uint8_t> pushes) {
+                Win32Lane::Item item;
+                item.key = std::format("{:x}", at), item.va = at, item.entry = at;
+                item.dll = with(kind + name, pushes, static_cast<std::uint8_t>(c_function ? 4 * pushes.size() : 0), frame).first;
+                return Win32Lane::judge_function(context, item).verdict;
+            };
+            CB_CHECK(judged("_same.dll", {2, 1}) == Verdict::Equivalent);
+            CB_CHECK(judged("_value.dll", {3, 1}) == Verdict::Divergent);
+            CB_CHECK(judged("_fewer.dll", {1}) == Verdict::Divergent);
+            // (one too many changes nothing where the stack is put right afterwards, here as in Windows)
+            CB_CHECK(judged("_more.dll", {9, 2, 1}) == (frame || c_function ? Verdict::Equivalent : Verdict::Divergent));
+        }
+    }
 });
 
 // A function that sets AL alone returns a byte: what its caller left in the rest of EAX is not its result. One that sets all of EAX returns all of it.

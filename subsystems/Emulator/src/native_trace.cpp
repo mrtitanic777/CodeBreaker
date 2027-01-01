@@ -132,6 +132,7 @@ struct TraceRun::Impl {
     }
 
     std::string api_text(std::int64_t code) const {
+        if (code < -tr::Run::LEFT) return std::format("CALLBACK!{}C", -(code + tr::Run::LEFT) - 1);
         if (code < 0) return std::format("CALLBACK!{}", -code - 1);
         const ImportName& n = name_at(code);
         return n.dll + "!" + n.name;

@@ -162,6 +162,7 @@ bool gives_a_long_number(std::string_view import);
 bool leaves_its_arguments(const ImportName& import);
 
 // How many dwords the callee of a call into the pads takes off, by the address the call returns to and the pad's number; -1: not known.
+// -1-n: none, and the n it was given are its caller's to take off (a C function's). They are recorded, the call as "CALLBACK!kC".
 using PadCount = std::function<std::int64_t(std::uint64_t ret, std::int64_t pad)>;
 
 // Memory for the imports that give some out: the n-th call of one returns the n-th block, the last block once they are used up.

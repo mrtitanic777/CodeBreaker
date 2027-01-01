@@ -275,7 +275,7 @@ public:
         std::function<std::vector<std::uint64_t>(const std::filesystem::path& module)> flat_thunk_stubs = {};
         // The functions of a module that hand their call on to code outside it, which takes off the arguments of each call.
         std::function<std::vector<std::uint64_t>(const std::filesystem::path& module)> hand_on = {};
-        // The calls through a pointer of a module's code, by the call's address: the dwords the callee takes off (0 where the caller does). Those
+        // The calls through a pointer of a module's code, by the call's address: the dwords the callee takes off (-1-n where the caller takes off n). Those
         // nothing says it of are left out.
         std::function<std::map<std::uint64_t, std::int64_t>(const std::filesystem::path& module)> pointer_calls = {};
         // The functions of a module whose result a caller in it reads.
