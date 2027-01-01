@@ -68,6 +68,18 @@ std::vector<Insn> decode_resynced(const Code16& code, std::int64_t start, std::i
     return ins;
 }
 
+// Where the table of a switch's jump lies, from its operand (`word ptr cs:[bx + 2322h]`). One from 8000h on is written as a distance below zero: DSKMAINT's
+// 4:C164, `jmp word ptr cs:[bx - 3E97h]`, has its table at C169h.
+std::optional<std::int64_t> switch_table(std::string_view operand) {
+    if (!operand.starts_with("word ptr cs:[") || !operand.ends_with(']')) return std::nullopt;
+    const bool high = contains(operand, " - 0x");
+    const std::size_t sign = operand.find(high ? " - 0x" : " + 0x");
+    if (sign == std::string_view::npos) return std::nullopt;
+    const auto distance = number_of(operand.substr(sign + 3, operand.size() - sign - 4));
+    if (!distance || *distance < 0 || *distance > 0xFFFF) return std::nullopt;
+    return high ? (0x10000 - *distance) & 0xFFFF : *distance;
+}
+
 // The instructions of a function that lies from `from` to `end`. A switch's table of offsets is no code: read in one line, a function ended there, or at the
 // first bytes of it that are no instruction. A table (`jmp word ptr cs:[bx + 2322h]`) is stepped over, up to the first place it sends to; past other bytes that
 // decode to nothing, the reading goes on at the next place a jump of the function lands (a jump it can come to: SYSDETMG's 5:B05E has a table of numbers behind
@@ -90,10 +102,7 @@ std::vector<Insn> past_tables(const Decode& decode, ByteView code, std::int64_t 
             if (i.mn.starts_with("ret") || i.mn.starts_with("iret") || i.mn == "jmp" || i.mn == "ljmp") comes = false;
             const auto to = i.mn.starts_with('j') || i.mn.starts_with("loop") ? number_of(i.op_str) : std::nullopt;
             if (to && here && i.mn != "ljmp") lands.insert(*to & 0xFFFF);
-            static constexpr std::string_view kTable = "word ptr cs:[";
-            const std::size_t plus = i.op_str.find(" + 0x");
-            if (i.mn != "jmp" || !i.op_str.starts_with(kTable) || plus == std::string::npos) continue;
-            const std::int64_t table = number_of(std::string_view(i.op_str).substr(plus + 3, i.op_str.size() - plus - 4)).value_or(-1);
+            const std::int64_t table = i.mn == "jmp" ? switch_table(i.op_str).value_or(-1) : -1;
             if (table < i.end() || table + 1 >= cut) continue;
             std::int64_t stop = end;
             for (std::int64_t at = table; at + 1 < stop; at += 2) {
@@ -767,11 +776,11 @@ std::vector<std::string> jump_tables(const NeDescription& d) {
                 const std::string_view os = jmp.op_str;
                 if (!(os.starts_with(kPre) && os.size() > kPre.size() + 2 + 5 && os.back() == ']')) continue;
                 const std::string_view r = os.substr(kPre.size(), 2), rest = os.substr(kPre.size() + 2);
-                if (!eq_any(r, {"bx", "si", "di"}) || !rest.starts_with(" + 0x")) continue;
-                const std::string_view digits = rest.substr(5, rest.size() - 6);
-                if (digits.empty() || !is_hex_lit(std::string("0x") + std::string(digits))) continue;
+                if (!eq_any(r, {"bx", "si", "di"}) || (!rest.starts_with(" + 0x") && !rest.starts_with(" - 0x"))) continue;
+                const auto found = switch_table(os);
+                if (!found) continue;
                 reg = r;
-                table = hex_of(digits).value_or(0);
+                table = *found;
             }
             // the guard: back from the jump, the last conditional branch on an unsigned compare
             std::vector<Insn> back;
@@ -1000,6 +1009,10 @@ std::optional<std::int64_t> taken_off(const NeDescription& d, std::int64_t sg, c
         callee = direct_call_target(*r, sg);
     }
     if (!callee || !d.images.contains(callee->seg)) return std::nullopt;
+    // (one that works on its own return address and goes on elsewhere: what its instructions leave. GDI's 1:4ACB puts a word before its one and jumps to
+    // KERNEL's LocalAlloc, which takes both off)
+    const bool far = i.mn == "lcall" || (k > 0 && ins[k - 1].mn == "push" && ins[k - 1].op_str == "cs");
+    if (const auto known = far ? forwards(d, callee->seg, callee->off, Distance::Far) : std::nullopt) return known;
     const Code16& there = d.loaded(callee->seg);
     const std::int64_t pops = returns(there, callee->off).pops;
     return pops < 0 ? std::nullopt : std::optional(std::max<std::int64_t>(pops - pushed_under_return(there, callee->off), 0));
@@ -2841,10 +2854,8 @@ bool DxReturns::every_way(const SegOff& place, const std::set<SegOff>& four, boo
                 if (i.in_group(kGroupJump) && i.imm_first() && i.mn != "ljmp") landed.insert(i.first_imm() & 0xFFFF);
             std::vector<std::pair<std::int64_t, std::int64_t>> tables;
             for (const Insn& i : ins) {
-                static constexpr std::string_view kTable = "word ptr cs:[";
-                const std::string_view os = i.op_str;
-                if (i.mn != "jmp" || !os.starts_with(kTable) || !contains(os, " + 0x")) continue;
-                const std::int64_t t = number_of(os.substr(os.find(" + 0x") + 3, os.size() - os.find(" + 0x") - 4)).value_or(-1);
+                if (i.mn != "jmp") continue;
+                const std::int64_t t = switch_table(i.op_str).value_or(-1);
                 if (t <= i.address || t >= end) continue;
                 const auto next = landed.upper_bound(t);
                 tables.emplace_back(t, next == landed.end() ? end : *next);

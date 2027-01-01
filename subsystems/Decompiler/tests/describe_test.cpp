@@ -412,6 +412,16 @@ CB_TEST("decompile.describe.a_function_is_read_past_its_switch_table", [] {
     CB_CHECK(dsc::function_code(ByteView(code), end + 5, end + 9, true).empty());
 });
 
+CB_TEST("decompile.describe.a_switch_table_from_8000h_on", [] {
+    // 8101h: shl bx, 1 / jmp cs:[bx-7EF8h]   8108h: the table, 0C 81 0E 81   810Ch: push ax / ret   810Eh: push cx / ret
+    Bytes code(0x8101, 0x90);
+    for (const int b : {0xD1, 0xE3, 0x2E, 0xFF, 0xA7, 0x08, 0x81, 0x0C, 0x81, 0x0E, 0x81, 0x50, 0xC3, 0x51, 0xC3}) code.push_back(static_cast<std::uint8_t>(b));
+    std::set<std::int64_t> cases;
+    const std::vector<dsc::Insn> ins = dsc::function_code(dsc::Code16(code), 0x8101, static_cast<std::int64_t>(code.size()), true, &cases);
+    CB_CHECK((cases == std::set<std::int64_t>{0x810C, 0x810E}));
+    CB_CHECK_EQ(ins.size(), 6u);
+});
+
 CB_TEST("decompile.describe.the_small_readers", [] {
     // mov ax, 0x1234 / push ax / ret: a jump through the address pushed
     const std::vector<dsc::Insn> jump = dsc::decode16(Bytes{0xB8, 0x34, 0x12, 0x50, 0xC3}, 0, true);
