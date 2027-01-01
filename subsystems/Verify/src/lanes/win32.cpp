@@ -396,6 +396,15 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             Vector given = shaped(v);
             given.pads = win32::pads_called(a);
             compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, given, item.va);
+            if (!a.err && !b.err && a.exit == compare::kExitTruncated && b.exit != compare::kExitTruncated) {   // (what the calls take that the original comes to later)
+                Vector roomy = shaped(v);
+                roomy.room = kRoom;
+                const compare::Fingerprint on = win32::fingerprint(context, context.original, item.va, roomy);
+                if (auto pads = win32::pads_called(on); !on.err && pads.size() > given.pads->size()) {
+                    given.pads = std::move(pads);
+                    b = win32::fingerprint(context, item.dll, item.entry, given, item.va);
+                }
+            }
             if (b.truncated && b.exit != compare::kExitWildCall && a.exit != compare::kExitWildCall) {
                 Vector roomy = given;
                 roomy.room = kRoom;

@@ -199,6 +199,7 @@ CB_TEST("verify.win32.each_call_a_run_answers_has_an_answer_of_its_own", [] {
     names["ret1"] = {InputVar::Place::Ret, 2, 32, 9};
     names["given"] = {InputVar::Place::Ret, place, 32, Win32Lane::kSafe};
     CB_CHECK(!Win32Lane::derive(v, {{"ret1", 9}, {"given", Win32Lane::kSafe}}, names, {}));
+    CB_CHECK(!Win32Lane::derive(v, {{"ret1", Win32Lane::kStackLow + 0x100}}, names, {}));   // the address of a local is no answer
     const auto w = Win32Lane::derive(v, {{"ret1", 5}, {"given", 3}}, names, {});
     CB_CHECK(w.has_value());
     if (!w) return;
@@ -924,7 +925,8 @@ CB_TEST("verify.win32.an_argument_that_an_earlier_call_left_is_no_difference", [
     CB_CHECK(judged(written, with("written2.dll", 0x4321, Own::Written, 7)) == cb::store::Verdict::Equivalent);
     CB_CHECK(judged(written, other) == cb::store::Verdict::Divergent);                                            // the original wrote it
     CB_CHECK(judged(written, with("wrong.dll", 0x1234, Own::Written, 8)) == cb::store::Verdict::Divergent);
-    CB_CHECK(judged(with("counted.dll", 0x1234, Own::Counted), with("counted2.dll", 0x4321, Own::Counted)) == cb::store::Verdict::Divergent);   // worked out from it
+    // worked out from it: the original itself gives another number with something else there, so such a run says nothing, for the rebuild or against it
+    CB_CHECK(judged(with("counted.dll", 0x1234, Own::Counted), with("counted2.dll", 0x4321, Own::Counted)) == cb::store::Verdict::Inconclusive);
 });
 
 // Two builds that only ever fault alike, or only ever run on, are not judged; one input that returns is enough to be.
@@ -1168,6 +1170,14 @@ CB_TEST("verify.win32.an_original_cut_off_beside_a_shorter_rebuild_is_run_on", [
     CB_CHECK(!differs(ended(original(end, end), later)));
     const auto unset = ended(original(endless, run(returned, 300, 0, {"A(1)"})), b);         // it ends or not by what is left on the stack
     CB_CHECK(unset && unset->err == Win32Lane::kLeftOut);
+    // the rebuild calls into nothing: so does the original, with more steps, or it does not
+    const std::string_view wild = cb::verify::compare::kExitWildCall;
+    Fingerprint nowhere;
+    nowhere.err = "call-into-nothing";
+    const auto both = ended(original(nowhere, nowhere), run(wild, 19000, 0, {"A(1)"}));
+    CB_CHECK(both && both->err == nowhere.err);
+    CB_CHECK(differs(ended(original(end, end), run(wild, 19000, 0, {"A(1)"}))));
+    CB_CHECK(!ended(original(nowhere, nowhere), run(wild, 19000, 0, {"B(1)"})));
     runs = 0;
     CB_CHECK(!ended(original(a, a), run(cut, 500000, 5, {"A(1)"})) && !ended(original(a, a), run(returned, 100, 5, {"B(1)"})));   // no such case: nothing is run
     CB_CHECK_EQ(runs, 0);
@@ -1488,6 +1498,90 @@ CB_TEST("verify.win32.a_loop_just_past_the_limit_is_judged_by_its_end", [] {
     };
     CB_CHECK(judged("shorter.dll", kPasses - 200, 5) != cb::store::Verdict::Divergent);
     CB_CHECK(judged("other.dll", kPasses - 200, 6) == cb::store::Verdict::Divergent);
+});
+
+// Through the judge: runs that end at a limit of the emulator's, calls that come after it, and what a function finds of its own earlier calls.
+CB_TEST("verify.win32.what_the_check_itself_brings_about_is_no_difference", [] {
+    using cb::formats::pe::Image;
+    cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(cb::fs::executable_path().parent_path(), cb::testing::data_path("decompile/engine/languages")));
+    if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) throw cb::testing::Skipped("no x86 lifter");
+    const cb::fs::ScopedTempDir dir("cb_win32_itself");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0, callee = 0, slot = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && callee == 0; ++i)   // (the one at the start of the code is tried by itself, below)
+        if (functions[i] - functions[0] >= 0x40 && functions[i + 1] - functions[i] >= 0x40) (at == 0 ? at : callee) = functions[i];
+    const auto carve = cb::formats::pe_functions::PeCarve::open(module);
+    for (const auto& import : carve.imports())
+        if (import.second.name == "GlobalFree") slot = import.first;
+    CB_CHECK(at != 0 && callee != 0 && slot != 0);
+    if (at == 0 || callee == 0 || slot == 0) return;
+    int made = 0;
+    std::uint32_t entry = at;
+    const auto with = [&](const cb::Bytes& body, const cb::Bytes& called = {}) {
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto put = [&](std::uint32_t where, const cb::Bytes& code) {
+            const auto rva = static_cast<std::uint32_t>(where - image.header().image_base);
+            for (const cb::formats::pe::Section& s : image.sections())
+                if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(code, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        };
+        put(entry, body);
+        put(callee, called);
+        const std::filesystem::path out = dir.path() / std::format("itself{}.dll", made++);
+        cb::fs::write_file(out, bytes);
+        return out;
+    };
+    Win32Lane::Services services{.lifters = &lifters};
+    services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+    services.import_argc = [](std::string_view, std::string_view) -> std::optional<std::int64_t> { return 1; };
+    const auto judged = [&](const std::filesystem::path& original, const std::filesystem::path& rebuilt) {
+        const Win32Lane::Context context(services, original);
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", entry), item.va = entry, item.dll = rebuilt, item.entry = entry;
+        return Win32Lane::judge_function(context, item).verdict;
+    };
+    // a byte in each page, without end: the one that looked at a page more gets to one less
+    const cb::Bytes pages = {0xB9, 0, 0, 0, 0x10, 0xC6, 0x01, 0x01, 0x81, 0xC1, 0, 0x10, 0, 0, 0xEB, 0xF5};   // mov ecx, 10000000h; again: mov byte [ecx], 1; add ecx, 1000h; jmp again
+    cb::Bytes more = {0xA0, 0, 0, 0, 0x40};                                                                     // mov al, [40000000h]
+    more.insert(more.end(), pages.begin(), pages.end());
+    CB_CHECK(judged(with(pages), with(more)) != cb::store::Verdict::Divergent);
+    // a loop that takes the original past the limit unless the second field of the object is 0, and then a call through the object's table
+    const auto late = [&](std::uint32_t passes, const cb::Bytes& give) {
+        cb::Bytes body = {0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0xB9, 1, 0, 0, 0, 0x83, 0x78, 0x04, 0x00, 0x74, 0x05};                  // push ebp; mov ebp, esp; mov eax, [ebp+8]; mov ecx, 1; cmp dword [eax+4], 0; je again
+        body.insert(body.end(), {0xB9, std::uint8_t(passes), std::uint8_t(passes >> 8), 0, 0, 0x49, 0x75, 0xFD});                     // mov ecx, passes; again: dec ecx; jnz again
+        body.insert(body.end(), give.begin(), give.end());
+        body.insert(body.end(), {0x8B, 0x45, 0x08, 0x8B, 0x00, 0xFF, 0x10, 0x33, 0xC0, 0xC9, 0xC3});            // mov eax, [ebp+8]; mov eax, [eax]; call [eax]; xor eax, eax; leave; ret
+        return with(body);
+    };
+    constexpr std::uint32_t kPasses = static_cast<std::uint32_t>(emu::kMaxInsns) / 2;
+    const auto stored = [](std::uint8_t value) { return cb::Bytes{0xC7, 0x44, 0x24, 0xFC, value, 0, 0, 0, 0x83, 0xEC, 0x04}; };   // mov dword [esp-4], value; sub esp, 4
+    for (const std::uint32_t where : {functions[0], at}) {   // at the start of the code too, where nothing is before the call to count its arguments by
+        entry = where;
+        const auto seen = judged(late(kPasses + 200, {0x6A, 0x07}), late(kPasses - 200, stored(7)));                                  // push 7
+        CB_CHECK(seen == cb::store::Verdict::Equivalent || seen == cb::store::Verdict::Consistent);
+        CB_CHECK(judged(late(kPasses + 200, {0x6A, 0x07}), late(kPasses - 200, {0x6A, 0x08})) == cb::store::Verdict::Divergent);
+        CB_CHECK(judged(late(100, {0x6A, 0x07}), late(100, {0x6A, 0x08})) == cb::store::Verdict::Divergent);   // (and where no limit is near)
+    }
+    entry = at;
+    // the second call works with what the first left in its local
+    const auto number = [](std::uint32_t v) { return cb::Bytes{std::uint8_t(v), std::uint8_t(v >> 8), std::uint8_t(v >> 16), std::uint8_t(v >> 24)}; };
+    const auto twice = [&](std::uint8_t left, std::uint8_t added) {
+        cb::Bytes body;
+        for (const std::uint8_t second : {std::uint8_t{0}, std::uint8_t{1}}) {   // push second; call callee; pop ecx
+            body.insert(body.end(), {0x6A, second, 0xE8});
+            const cb::Bytes to = number(callee - (at + static_cast<std::uint32_t>(body.size()) + 4));
+            body.insert(body.end(), to.begin(), to.end());
+            body.push_back(0x59);
+        }
+        body.insert(body.end(), {0x33, 0xC0, 0xC3});
+        cb::Bytes called = {0x83, 0xEC, 0x08, 0x83, 0x7C, 0x24, 0x0C, 0x00, 0x74, 0x0D, 0x8B, 0x04, 0x24, 0x83, 0xC0, added, 0x50, 0xFF, 0x15};   // sub esp, 8; cmp dword [esp+12], 0; je leave; mov eax, [esp]; add eax, added; push eax; call [GlobalFree]
+        const cb::Bytes import = number(slot);
+        called.insert(called.end(), import.begin(), import.end());
+        called.insert(called.end(), {0xC7, 0x04, 0x24, left, 0, 0, 0, 0x83, 0xC4, 0x08, 0xC3});                 // leave: mov dword [esp], left; add esp, 8; ret
+        return with(body, called);
+    };
+    CB_CHECK(judged(twice(7, 1), twice(9, 1)) == cb::store::Verdict::Inconclusive);
 });
 
 // What a register held above a byte is nothing to a function that takes a byte.

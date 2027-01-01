@@ -229,6 +229,8 @@ std::optional<Vector> Win32Lane::derive(const Vector& v, const concolic::Values&
         if (found == names.end()) continue;
         const concolic::InputVar& var = found->second;
         const std::uint64_t value = raw_value;
+        // (nobody hands a function the address of a local of its own, or answers it with one it did not tell: where that lies is the build's affair)
+        if (var.place != concolic::InputVar::Place::Mem && kStackLow <= (value & kLow32) && (value & kLow32) < kStackHigh) return std::nullopt;
         switch (var.place) {
         case concolic::InputVar::Place::Arg:
             if (var.where >= 0 && static_cast<std::size_t>(var.where) < w.args.size()) {
@@ -399,7 +401,13 @@ std::set<std::string_view> places_apart(std::string_view x, std::string_view y) 
 bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, const compare::Fingerprint& b, compare::Difference d,
                                   const RunOriginal& rebuilt) {
     using compare::Difference;
-    const compare::Fingerprint c = original(with_leftovers(v));
+    // (something else in the stack to begin with, and again below each function called: what its own earlier calls left there is no more its work)
+    const auto stirred = [](const Vector& w) {
+        Vector other = with_leftovers(w);
+        other.marked = true;
+        return other;
+    };
+    const compare::Fingerprint c = original(stirred(v));
     if (c.err) return false;   // (where it went another way is not known)
     switch (d) {
     case Difference::None: return false;
@@ -410,7 +418,7 @@ bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, 
         if (a.writes == c.writes || !rebuilt) return false;
         Vector placed = v;
         placed.places = true;
-        const compare::Fingerprint x = original(placed), y = rebuilt(placed), z = original(with_leftovers(placed));
+        const compare::Fingerprint x = original(placed), y = rebuilt(placed), z = original(stirred(placed));
         if (x.err || y.err || z.err || !x.writes || !y.writes || !z.writes) return false;
         return std::ranges::includes(places_apart(*x.writes, *z.writes), places_apart(*x.writes, *y.writes));
     }
@@ -427,12 +435,19 @@ bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, 
 std::optional<compare::Fingerprint> Win32Lane::ended_past_the_limit(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, const compare::Fingerprint& b,
                                                                      std::uint32_t no_result, const RunOriginal& rebuilt, std::string* further) {
     using compare::Difference;
-    if (a.err || b.err || a.exit != compare::kExitTruncated || b.truncated || b.exit == compare::kExitTruncated || b.exit == compare::kExitWildCall) return std::nullopt;
+    if (a.err || b.err || a.exit != compare::kExitTruncated || b.exit == compare::kExitTruncated) return std::nullopt;
+    const bool wild = b.exit == compare::kExitWildCall;
+    if (wild ? b.deps.size() < a.deps.size() || !std::equal(a.deps.begin(), a.deps.end(), b.deps.begin()) : b.truncated) return std::nullopt;
     if (const Difference start = compare::first_difference(a, b); start != Difference::None && start != Difference::Exit) return std::nullopt;   // (other calls: that is said already)
     Vector roomy = v;
     roomy.room = kRoom;
     const compare::Fingerprint on = original(roomy);
-    if (on.err) return std::nullopt;
+    if (on.err && !wild) return std::nullopt;
+    if (on.err) {   // (it ends where nothing is as well, and how it got there is not seen)
+        compare::Fingerprint out = b;
+        out.err = on.err;
+        return out;
+    }
     const bool ends = on.exit != compare::kExitTruncated;
     Difference d = compare::first_difference(on, b, ends ? no_result | undefined_ret_bits(original, roomy, on) : 0);
     if (!ends && d != Difference::Deps) d = Difference::Exit;   // (a call it made by then and the rebuild did not is a difference, whatever follows)
