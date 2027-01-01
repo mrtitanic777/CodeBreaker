@@ -32,6 +32,7 @@ rmdir /s /q "%STAGE%-licenses"
 rem no private key may be in it
 dir /a-d /b /s "%STAGE%\*.key" >nul 2>&1 && (echo a .key file must not be in the package& exit /b 1)
 call :make "%WIN64%" "%REL%\CodeBreaker.exe" %1 || exit /b 1
+if exist "%WIN32%" (powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%package\xp_imports.ps1" "%WIN32%" || exit /b 1)
 if exist "%WIN32%" (call :make "%WIN32%" "%REL%\CodeBreaker-32-bit.exe" %1 || exit /b 1) else echo the 32-bit program is not built: left out
 rmdir /s /q "%STAGE%"
 exit /b 0
