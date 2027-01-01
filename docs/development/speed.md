@@ -28,6 +28,9 @@ learned, and what is open.
   `build\testprof`, and builds `testprof.exe`, which starts a program and samples it from outside:
   `testprof.exe -lines 30 -seconds 45 build\testprof\cb_tests.exe --filter NAME` (`-of NAME` lists a function's callers). Give the program's
   path with backslashes. `cb_tests --filter NAME --times` gives the seconds.
+- **A whole run, every process of it:** `speed\flame.cmd` builds `build\flame\flame.exe` and copies of the programs that note who holds the memory.
+  `flame.exe -out run.json -title "a build" -heap build\flame\heap build\flame\CodeBreaker.exe build FILE` measures processor time, real time, memory,
+  disk and graphics card. `flame_page.html` draws it: write `[`, the file's text and `]` in place of its `/*RUNS*/[]`.
 - **Timing tests** that print and do not check: `pcode_cpu_bench_test` (p-code emulator against the own core), `asset_bench_test`
   (`CB_XBOX_BENCH_DIR`), `fixes_speed_test` (a loose bound that catches an accidental quadratic), `port.arith16.bench` (`CB_BENCH_JSON`,
   `CB_BENCH_SOURCE`), `CB_P2_TIME` (old-C port passes), and `cb_sdk_bench` (each SDK call against the internal one: the SDK may add no
