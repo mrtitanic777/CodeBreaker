@@ -255,6 +255,16 @@ CB_TEST("front_lower_whole.a_division_by_a_number_is_a_product", [] {
     CB_CHECK(divides("3", "/Op") && divides("1e-320", "/Ob1") && divides("1e308", "/Ob1"));
 });
 
+// A float whose bits the loop tests is stored before (fstp / cmp), while the sum stays on the stack (faddp): as Visual C++ 2.0 has it.
+CB_TEST("front_lower_whole.a_float_whose_bits_a_loop_tests_is_in_memory", [] {
+    const std::string head = "struct g { float a, b; struct g *next; }; float f(struct g *p) { float sum = 1, t; while (p) { t = p->a * p->b; if (";
+    for (const char* how : {"/O1", "/O2"}) {
+        const Made made = made_of(head + "*(int *)&t > 0) sum = t * p->a + sum; p = p->next; } return sum; }", {how});
+        CB_CHECK_EQ(made.said.find("error"), std::string::npos);
+        CB_CHECK(made.holds({0xDE, 0xC1}));
+    }
+});
+
 // *p; reads what is there when it is volatile: mov eax,[ebp+8] / mov eax,[eax]
 CB_TEST("front_lower_whole.a_volatile_place_alone_is_read", [] {
     CB_CHECK(made_of("int f(volatile int *p) { __try { *p; } __except (1) { return 1; } return 0; }", {"/Od"}).holds({0x8B, 0x45, 0x08, 0x8B, 0x00}));
