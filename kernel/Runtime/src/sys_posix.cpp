@@ -190,6 +190,23 @@ std::vector<std::string> environment_names() {
 
 bool is_removable(const std::filesystem::path&) { return false; }
 
+std::filesystem::path desktop() {
+    const auto home = env::path("HOME");
+    if (!home) return {};
+    std::filesystem::path found = *home / "Desktop";
+    // (its name in the user's language: XDG_DESKTOP_DIR="$HOME/Schreibtisch" in user-dirs.dirs)
+    std::ifstream names(env::path("XDG_CONFIG_HOME").value_or(*home / ".config") / "user-dirs.dirs");
+    constexpr std::string_view key = "XDG_DESKTOP_DIR=\"", start = "$HOME";
+    for (std::string line; std::getline(names, line);) {
+        if (!line.starts_with(key) || !line.ends_with('"') || line.size() <= key.size()) continue;
+        const std::string said = line.substr(key.size(), line.size() - key.size() - 1);
+        found = said.starts_with(start) ? std::filesystem::path(home->string() + said.substr(start.size())) : std::filesystem::path(said);
+    }
+    std::error_code ec;
+    if (!std::filesystem::is_directory(found, ec) || std::filesystem::equivalent(found, *home, ec)) return {};   // (the home folder itself: no desktop)
+    return found;
+}
+
 void* own_export(const char* name) {
     void* const program = ::dlopen(nullptr, RTLD_NOW);
     void* const found = program == nullptr ? nullptr : ::dlsym(program, name);

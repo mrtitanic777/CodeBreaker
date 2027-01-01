@@ -455,7 +455,12 @@ build::module::Services LaneKit::module_services() {
     };
     s.build_apart = [this](const std::string& module, const std::optional<stdfs::path>& outdir, bool call) { return build_apart(module, outdir, call); };
     s.project_build_folder = [&config](const stdfs::path& file) {
-        return config.converted_root() / fs::to_text(file.stem()) / "build";
+        // (a folder of this name that is not ours -- they lie on the desktop, perhaps -- is left alone)
+        const stdfs::path root = config.converted_root(), named = root / file.stem();
+        std::error_code ec;
+        bool ours = !stdfs::exists(named, ec);
+        for (const char* mark : {"project.json", "build/RECOVERY.md", "build/source/RECOVERY.md"}) ours = ours || stdfs::exists(named / mark, ec);
+        return (ours ? named : root / (fs::to_text(file.stem()) + "-codebreaker")) / "build";
     };
     s.workers = [&config] { return static_cast<int>(parallel::workers(config.worker_policy())); };
     s.log = [](std::string_view line) {   // (flushed: a build's lines must show as they happen when the output goes to a file)

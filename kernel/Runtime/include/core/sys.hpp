@@ -103,6 +103,8 @@ std::filesystem::path module_file(const void* address);
 void* own_export(const char* name);
 // Whether a folder is on a disk that is carried around: a USB stick, a memory card (Windows; elsewhere always false).
 bool is_removable(const std::filesystem::path& folder);
+// The user's desktop, where it really is (it may have been moved, into OneDrive's folder for one); empty when there is none.
+std::filesystem::path desktop();
 // Text for a C interface that takes wchar_t: UTF-16 on Windows, UTF-32 elsewhere.
 std::wstring to_wide(std::string_view utf8);
 std::string from_wide(std::wstring_view wide);

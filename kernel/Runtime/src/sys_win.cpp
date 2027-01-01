@@ -176,6 +176,18 @@ bool is_removable(const std::filesystem::path& folder) {
     return GetDriveTypeW(std::filesystem::absolute(folder, ec).root_path().c_str()) == DRIVE_REMOVABLE;
 }
 
+std::filesystem::path desktop() {
+    // (shell32 is loaded when it is asked for: the programs that never ask, each worker among them, start without it)
+    using Ask = HRESULT(WINAPI*)(HWND, int, HANDLE, DWORD, LPWSTR);
+    const HMODULE shell = LoadLibraryW(L"shell32.dll");
+    const auto ask = shell == nullptr ? nullptr : reinterpret_cast<Ask>(reinterpret_cast<void*>(GetProcAddress(shell, "SHGetFolderPathW")));
+    constexpr int kDesktopFolder = 0x10;   // CSIDL_DESKTOPDIRECTORY
+    wchar_t folder[MAX_PATH] = L"";
+    std::error_code ec;
+    if (ask == nullptr || ask(nullptr, kDesktopFolder, nullptr, 0, folder) != S_OK || !std::filesystem::is_directory(folder, ec)) return {};
+    return folder;
+}
+
 std::filesystem::path module_file(const void* address) {
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,

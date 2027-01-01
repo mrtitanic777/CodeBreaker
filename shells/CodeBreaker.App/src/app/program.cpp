@@ -37,8 +37,15 @@ extern "C" int cb_host_main_hook(int argc, char** argv);
 
 namespace {
 
-// On a write-protected USB stick or a disc, what CodeBreaker makes goes into CodeBreaker\ in the user's own folder instead of beside it:
-// its state, and what it converts.
+// Where the one program puts what it converts: on the desktop, each program in a folder of its own (Logan, 2027-01-01); CodeBreaker/converted in the
+// user's own folder when there is no desktop.
+std::filesystem::path converted_for(const std::filesystem::path& user) {
+    const std::filesystem::path desktop = cb::sys::desktop();
+    return desktop.empty() ? user / "CodeBreaker" / "converted" : desktop;
+}
+
+// On a write-protected USB stick or a disc, what CodeBreaker makes goes to the user's own folders instead of beside it: its state into CodeBreaker,
+// what it converts where converted_for says.
 void results_off_a_locked_disk() {
     const cb::config::Config& config = cb::config::current();
     if (config.work_folder() || (config.path("state") && config.path("converted"))) return;
@@ -48,16 +55,16 @@ void results_off_a_locked_disk() {
     const std::filesystem::path trial = place / ("trial-" + cb::fs::unique_suffix());   // (tried: a locked disk does not say so in its attributes)
     if (std::ofstream(trial, std::ios::binary).is_open()) {
         std::filesystem::remove(trial, ec);
-        // (the one program's home is a folder nobody looks into: what it converts goes where the user finds it)
+        // (the one program's home is a folder nobody looks into: what it converts goes where the user finds it; on a stick it stays on the stick)
         if (cb::parts::home().folder.empty() || cb::parts::home().travels || config.path("converted")) return;
-        if (const auto user = cb::env::path(cb::sys::kWindows ? "USERPROFILE" : "HOME")) cb::fs::set_env("CB_CONVERTED", cb::fs::to_text(*user / "CodeBreaker" / "converted"));
+        if (const auto user = cb::env::path(cb::sys::kWindows ? "USERPROFILE" : "HOME")) cb::fs::set_env("CB_CONVERTED", cb::fs::to_text(converted_for(*user)));
         return;
     }
     const auto user = cb::env::path("USERPROFILE");
     if (!user) return;
     const std::filesystem::path own = *user / "CodeBreaker";
     if (!config.path("state")) cb::fs::set_env("CB_STATE", cb::fs::to_text(own / "state"));
-    if (!config.path("converted")) cb::fs::set_env("CB_CONVERTED", cb::fs::to_text(own / "converted"));
+    if (!config.path("converted")) cb::fs::set_env("CB_CONVERTED", cb::fs::to_text(converted_for(*user)));
 }
 
 // With no work folder (and no "state" setting), what a command makes of a file it is given goes beside that file:

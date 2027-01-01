@@ -18,6 +18,12 @@ int deep(int depth) {
     return depth == 0 ? 0 : deep(depth - 1) + 1 + (frame[0] - static_cast<char>(depth));
 }
 
+// Where converted programs go: a folder that is there, or nothing.
+CB_TEST("core.sys.the_desktop_is_a_folder_or_nothing", [] {
+    const std::filesystem::path desktop = cb::sys::desktop();
+    CB_CHECK(desktop.empty() || std::filesystem::is_directory(desktop));
+});
+
 CB_TEST("core.sys.a_run_with_its_own_stack_goes_deeper_than_a_thread_does", [] {
     int reached = 0;
     run_with_stack(std::size_t{64} << 20, [&] { reached = deep(20'000); });   // (about 20 MB: a thread has 1 to 8)
