@@ -368,7 +368,16 @@ std::vector<std::int64_t> prologues_after_ends(const Code16& code) {
     return out;
 }
 
-// Whether what was pushed just before `at` is an argument: only more pushes and the loading of registers come between it and a far call, or one
+// Whether an instruction takes something off the stack, or moves SP in another way than by a push.
+static bool moves_stack(const Insn& i) {
+    if (i.mn.starts_with("pop") || eq_any(i.mn, {"leave", "enter"})) return true;
+    if (eq_any(i.mn, {"push", "cmp", "test"})) return false;
+    return i.op_str == "sp" || i.op_str == "esp" || i.op_str.starts_with("sp,") || i.op_str.starts_with("esp,") || (i.mn == "xchg" && i.op_str.ends_with(", sp"));
+}
+
+// Whether what was pushed just before `at` is an argument: nothing that leaves the code's line or takes from the stack comes between it and a far
+// call -- other arguments are worked out there, with any arithmetic (PIFMGR's 2:55E2 pushes a window's style, 5000h, and divides before the call;
+// rebuilt below 5000h, where a `ret 2` stood, it was read as removing two bytes of its four) --, or a call
 // within the segment (`push cs / call`: SYSDETMG's 5:3534 pushes a text's place, 4862h, for its 5:41B2; what lies there of its own segment ends in a
 // `retf 0Ch`, and its own `retf 12h` was never read). A short jump forward to the call is gone along: two arms push a different number each for
 // one call (USER's 19:0C28: `push 200Fh / jmp / .. / push E00Fh / lcall`; at 200Fh, inside an instruction, a `ret 2` is met: its own is `ret 4`).
@@ -376,7 +385,7 @@ std::vector<std::int64_t> prologues_after_ends(const Code16& code) {
 static bool pushed_for_a_call(const Code16& code, std::int64_t at, std::int64_t value) {
     bool cs = false;   // (CS was pushed last)
     bool jumped = false;
-    for (int n = 0; n < 12; ++n) {
+    for (int n = 0; n < 64; ++n) {
         const Insn* i = code.one(at);
         if (i == nullptr) return false;
         if (i->mn == "lcall" || (i->mn == "call" && cs)) return true;
@@ -389,7 +398,7 @@ static bool pushed_for_a_call(const Code16& code, std::int64_t at, std::int64_t 
         }
         if (jumped && i->mn == "push" && i->op_str == "bp") return false;   // (a function's start: the worker of a stub)
         cs = i->mn == "push" && i->op_str == "cs";
-        if (!eq_any(i->mn, {"push", "mov", "lea", "les", "xor", "sub", "add"})) return false;
+        if (i->mn.starts_with("j") || i->mn.starts_with("loop") || i->mn == "call" || i->mn == "ljmp" || i->mn == "lret" || i->mn == "hlt" || ends_function(i->mn) || moves_stack(*i)) return false;
         at = i->end();
     }
     return false;
