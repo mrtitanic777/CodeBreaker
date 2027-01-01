@@ -466,6 +466,9 @@ bool enters_far(const Code16& code, std::int64_t off);
 bool falls_into_far(const Code16& code, std::int64_t off);
 // Bytes of arguments a function takes off the stack itself at its start, or nullopt.
 std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off, Distance kind);
+// The bytes a far function puts under its return address at its start, for the code it shares with others (`mov cl, 0A0h / pop eax / push cx / push eax`):
+// its return removes them, and no caller passed them.
+std::int64_t pushed_under_return(const Code16& code, std::int64_t off);
 // The bytes of arguments a function reads through BP, or nullopt when it keeps no such frame.
 std::optional<std::int64_t> args_read(const Code16& code, std::int64_t start, std::int64_t end, Distance kind);
 // Is this the prologue of a far function that Windows calls (exports, callbacks)?

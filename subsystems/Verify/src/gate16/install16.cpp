@@ -119,7 +119,8 @@ private:
     // The page a key of the wizard leads to (Timing::recognise).
     enum class Next { License, Page };
     // Press `k` and wait for the page it leads to: the License page, or a wizard page ready for a key whose heading is not the one `k` was pressed
-    // on; the same on two looks in a row (a second apart), then a second more. `at_most` is the limit, as in settle; a page not seen by then is
+    // on; the same on two looks in a row (a second apart), then a second more. `at_most` is the limit, as in settle (long: on a PC at work on other
+    // things the License page took eight minutes, and the keys for the pages after it were pressed before it came); a page not seen by then is
     // noted in the log and the run goes on, as the fixed waits would.
     bool step(std::string_view k, Next next, seconds at_most, std::string_view page) {
         const std::optional<Picture> pre = last_;   // (the screen the key is pressed on)
@@ -320,26 +321,26 @@ bool Driver::wizard(const Entries& entries) {
 // The same keys, each when the page it is for is on the screen (Timing::recognise); the limits are the fixed waits' (the detection's longer: it was
 // a fixed wait of 240 s, and on the TCG interpreter takes longer).
 bool Driver::wizard_by_screen(const Entries& entries) {
-    if (!on(step("ret", Next::License, seconds(240), "the Welcome dialog"), "the Welcome dialog")) return false;          // Welcome: Continue
-    if (!on(step("alt-y", Next::Page, seconds(240), "the License page"), "the License page")) return false;               // License: Yes
-    if (!on(step("ret", Next::Page, seconds(240), "the Setup Wizard page"), "the Setup Wizard page")) return false;       // Setup Wizard: Next
-    if (!on(step("ret", Next::Page, seconds(240), "Choose Directory"), "Choose Directory")) return false;                 // Directory: Next
-    if (!on(step("ret", Next::Page, seconds(240), "Setup Options"), "Setup Options")) return false;                       // Setup options: Next
+    if (!on(step("ret", Next::License, seconds(900), "the Welcome dialog"), "the Welcome dialog")) return false;          // Welcome: Continue
+    if (!on(step("alt-y", Next::Page, seconds(900), "the License page"), "the License page")) return false;               // License: Yes
+    if (!on(step("ret", Next::Page, seconds(900), "the Setup Wizard page"), "the Setup Wizard page")) return false;       // Setup Wizard: Next
+    if (!on(step("ret", Next::Page, seconds(900), "Choose Directory"), "Choose Directory")) return false;                 // Directory: Next
+    if (!on(step("ret", Next::Page, seconds(900), "Setup Options"), "Setup Options")) return false;                       // Setup options: Next
     for (const std::string& group : entries.product_id_groups) {                                                          // Product identification
         type(group);
         nap(seconds(1));
     }
     nap(seconds(1));
-    if (!on(step("ret", Next::Page, seconds(240), "Product Identification"), "Product Identification")) return false;     // Next
+    if (!on(step("ret", Next::Page, seconds(900), "Product Identification"), "Product Identification")) return false;     // Next
     type(entries.name);
     nap(seconds(1));
-    if (!on(step("ret", Next::Page, seconds(240), "User Information"), "User Information")) return false;                 // User information: Next
+    if (!on(step("ret", Next::Page, seconds(900), "User Information"), "User Information")) return false;                 // User information: Next
     // Analyzing your computer: Next (the detection runs; Next is grey till it ends)
     if (!on(step("ret", Next::Page, seconds(600), "Analyzing Your Computer"), "Analyzing Your Computer")) return false;
-    if (!on(step("ret", Next::Page, seconds(240), "Windows Components"), "Windows Components")) return false;             // Windows components: Next
+    if (!on(step("ret", Next::Page, seconds(900), "Windows Components"), "Windows Components")) return false;             // Windows components: Next
     press("alt-n");                                                                                                       // Startup disk: No
     nap(seconds(2));
-    if (!on(step("ret", Next::Page, seconds(240), "Startup Disk"), "Startup Disk")) return false;                         // Next: Start Copying
+    if (!on(step("ret", Next::Page, seconds(900), "Startup Disk"), "Startup Disk")) return false;                         // Next: Start Copying
     stage_ends("wizard", "to Start Copying");
     return true;
 }

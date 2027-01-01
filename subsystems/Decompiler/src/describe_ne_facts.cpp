@@ -273,6 +273,24 @@ std::vector<Va> return_jumps(const NeDescription& d) {
 
 // Bytes of arguments a function takes off the stack itself at its start: its return address popped (one word near, two
 // far), then more words popped, then the return address pushed back. nullopt when it does not start so.
+std::int64_t pushed_under_return(const Code16& code, std::int64_t off) {
+    std::int64_t at = off;
+    for (int k = 0; k < 3; ++k) {   // (the word loaded, and a jump to where its like goes on: GDI's 1:6B76, `mov cl, 80h / jmp 6B7Ch`)
+        const Insn* i = code.one(at);
+        if (i == nullptr) return 0;
+        if (i->mn == "mov" && eq_any(before_comma(i->op_str), {"ax", "bx", "cx", "dx", "al", "bl", "cl", "dl"})) {
+            at = i->end();
+        } else if (const auto to = i->mn == "jmp" ? number_of(i->op_str) : std::nullopt) {
+            at = *to & 0xFFFF;
+        } else {
+            break;
+        }
+    }
+    const std::vector<Insn> ins = code.decode(at, at + 8, false, 3);
+    if (ins.size() < 3 || ins[0].mn != "pop" || !eq_any(ins[0].op_str, {"eax", "ebx", "ecx", "edx"})) return 0;
+    return ins[1].mn == "push" && eq_any(ins[1].op_str, {"ax", "bx", "cx", "dx"}) && ins[2].mn == "push" && ins[2].op_str == ins[0].op_str ? 2 : 0;
+}
+
 std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off, Distance kind) {
     std::vector<Insn> ins = code.decode(off, off + 40, false);
     if (ins.size() > 20) ins.resize(20);
@@ -982,8 +1000,9 @@ std::optional<std::int64_t> taken_off(const NeDescription& d, std::int64_t sg, c
         callee = direct_call_target(*r, sg);
     }
     if (!callee || !d.images.contains(callee->seg)) return std::nullopt;
-    const std::int64_t pops = returns(d.loaded(callee->seg), callee->off).pops;
-    return pops < 0 ? std::nullopt : std::optional(pops);
+    const Code16& there = d.loaded(callee->seg);
+    const std::int64_t pops = returns(there, callee->off).pops;
+    return pops < 0 ? std::nullopt : std::optional(std::max<std::int64_t>(pops - pushed_under_return(there, callee->off), 0));
 }
 
 std::int64_t push_size(const Insn& p) { return p.first_size() == 4 ? 4 : 2; }
@@ -999,8 +1018,9 @@ bool pushes_return_segment(const std::vector<Insn>& ins, std::size_t k) { return
 // calls 1:46B5 for the last two, and USER's 4:286E gives a driver eight, the last two from a call or from its own arguments. Their C gave each two.
 class PushedForPointers {
 public:
-    PushedForPointers(const NeDescription& d, std::int64_t sg, const std::vector<Insn>& ins, std::int64_t prologue, const std::set<std::int64_t>& targets, const ArgumentBytes& removes)
-        : ins_(ins), targets_(targets), taken_(ins.size()) {
+    PushedForPointers(const NeDescription& d, std::int64_t sg, const std::vector<Insn>& ins, std::int64_t prologue, const std::set<std::int64_t>& targets, const std::set<std::int64_t>& cases,
+                      const ArgumentBytes& removes)
+        : ins_(ins), targets_(targets), cases_(cases), taken_(ins.size()) {
         for (std::size_t k = 0; k < ins.size(); ++k) {
             place_[ins[k].address] = k;
             if (ins[k].in_group(kGroupCall)) taken_[k] = taken_off(d, sg, ins, k, removes);
@@ -1022,6 +1042,11 @@ public:
         if (*known->second == 0) return 0;
         const auto later = needed_later(j);
         return later && *known->second >= *later ? std::optional(*known->second - *later) : std::nullopt;
+    }
+    // Whether all there is on the stack before the call ins[j] is known.
+    bool counted(std::size_t j) const {
+        const auto known = depth_.find(j);
+        return known != depth_.end() && known->second.has_value();
     }
     // Whether there is nothing on the stack before the call ins[j], on every way to it.
     bool nothing_before(std::size_t j) const {
@@ -1081,6 +1106,11 @@ private:
                 if (p.in_group(kGroupJump)) {
                     if (p.imm_first())
                         if (const auto to = place_.find(p.first_imm() & 0xFFFF); to != place_.end()) work.emplace_back(to->second, depth);
+                    // (a switch goes on at its cases, with what was there before it: MNMNET_'s 4:0132 pushes eight words in each, the last of them shared, and
+                    // the C gave the pointer two)
+                    if (!p.imm_first() && p.mn == "jmp")
+                        for (const std::int64_t to : cases_)
+                            if (const auto there = place_.find(to); there != place_.end()) work.emplace_back(there->second, depth);
                     if (p.mn == "jmp" || p.mn == "ljmp") break;
                     continue;
                 }
@@ -1153,7 +1183,9 @@ private:
                         if (ins_[end].mn == "pop" && ins_[end].op_str != "bp") given_back += push_size(ins_[end]);
                     if (end < ins_.size() && (eq_any(ins_[end].mn, {"leave", "ret", "retf"}) || ins_[end].op_str == "sp, bp" ||
                                                (ins_[end].mn == "dec" && ins_[end].op_str == "bp") || (ins_[end].mn == "lea" && ins_[end].op_str.starts_with("sp, ")))) {   // (dec bp, twice / mov sp, bp: with DS saved below BP)
-                        later = std::max(later, given_back - saved_ - w.depth);
+                        // (DS, given back after `lea sp, [bp-2]`, is not among them: TWAIN's 1:0088 saves SI and DI after its stack check, and a pointer got a word too many)
+                        const bool apart = (ins_[end].mn == "dec" && ins_[end].op_str == "bp") || (ins_[end].mn == "lea" && ins_[end].op_str.starts_with("sp, ") && ins_[end].op_str.ends_with("bp - 2]"));
+                        later = std::max(later, given_back - (apart ? std::max<std::int64_t>(saved_ - 2, 0) : saved_) - w.depth);
                         break;
                     }
                     w.depth -= push_size(p);
@@ -1179,6 +1211,7 @@ private:
 
     const std::vector<Insn>& ins_;
     const std::set<std::int64_t>& targets_;
+    const std::set<std::int64_t>& cases_;
     std::vector<std::optional<std::int64_t>> taken_;   // (by the call at each place, its callee known)
     std::map<std::int64_t, std::size_t> place_;        // an address: its instruction
     std::map<std::size_t, std::optional<std::int64_t>> depth_;
@@ -1269,6 +1302,7 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
             std::set<std::int64_t> cases;
             const std::vector<Insn> ins = function_code(code, off, end, true, &cases);
             std::set<std::int64_t> targets = jump_targets(ins);
+            const std::set<std::int64_t> switch_cases = cases;
             targets.merge(cases);
             // (what the prologue pushes is saved registers, not arguments: the count stops there)
             // (DS, SI or DI pushed there and never popped is no register saved: MSGSRV32's 1:0D9C begins `push bp / mov bp, sp / push si / push ds /
@@ -1292,7 +1326,8 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                 if (argument(q) || saved_before(q)) break;
                 if (i.mn == "nop" || i.mn == "enter" || i.op_str == "ax, ds" || i.op_str == "bp, sp" || i.op_str == "ds, ax" ||
                     ((i.mn == "push" || i.mn == "inc") && eq_any(i.op_str, {"bp", "ds", "si", "di"})) || (i.mn == "pop" && i.op_str == "ax") ||
-                    (i.mn == "mov" && i.op_str.starts_with("ax, 0x")) || (i.mn == "sub" && i.op_str.starts_with("sp,"))) {
+                    (i.mn == "mov" && i.op_str.starts_with("ax, ") && i.operands.size() == 2 && i.operands[1].kind == OperandKind::Immediate) ||   // (a small one is written `1`)
+                    (i.mn == "sub" && i.op_str.starts_with("sp,"))) {
                     prologue = i.end();
                 } else {
                     break;
@@ -1330,7 +1365,7 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                         }
                     }
                     if (!callee.empty()) {
-                        if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
+                        if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, switch_cases, removes);
                         std::optional<std::int64_t> bytes = for_pointers->all_of(j);
                         if (!bytes && (j + 1 == ins.size() || ins[j + 1].mn != "pop")) bytes = std::max(for_pointers->of(j).value_or(0), pushed_through_joins(ins, j, targets, prologue));
                         if (bytes) (*unsized)[callee].push_back(*bytes);
@@ -1432,7 +1467,7 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                     } else if (const std::optional<SegOff> callee = d.policy.caller_args ? calls_c_function(j) : std::nullopt) {
                         // (nothing pushed for a C function that says it takes nothing off: it has no arguments. Not said, the analysis takes the caller's lowest
                         // local for one: NETDI's 10:0034 keeps 3Bh there while it asks 10:0000 for a driver's entry. The line names the function: what it returns stays known)
-                        if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
+                        if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, switch_cases, removes);
                         const bool is_far = i.mn == "lcall" || (j > 0 && ins[j - 1].mn == "push" && ins[j - 1].op_str == "cs");
                         if (for_pointers->nothing_before(j)) lines.push_back(std::format("O\t{}\t{}\t0\t__cdecl16{}\t{}", hx(address(sg, i.address)), hx(va), is_far ? "far" : "near", hx(address(callee->seg, callee->off))));
                     }
@@ -1442,12 +1477,13 @@ std::vector<std::string> call_overrides(const NeDescription& d, const ArgumentBy
                 const bool is_far = i.mn == "lcall" || (i.mn == "call" && contains(i.op_str, "dword"));
                 const bool caller_pops = j + 1 < ins.size() && ins[j + 1].mn == "add" && ins[j + 1].op_str.starts_with("sp,");
                 if (!caller_pops) {
-                    if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
-                    pushed = std::max(pushed, for_pointers->of(j).value_or(0));
+                    if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, switch_cases, removes);
+                    const std::int64_t of_all = for_pointers->of(j).value_or(0);
+                    pushed = for_pointers->counted(j) && of_all != 0 ? of_all : std::max(pushed, of_all);   // (registers saved just before: pushed, and not for it)
                 } else if (const std::int64_t took = caller_cleanup(ins, j); took > pushed) {
                     // (SETUPX's FCEGETOTHERVALUE pushes five words for the resource's own function, makes two calls to find it, and takes off the seven: its C
                     // passed none, and a network card's Resources page ended in "An error has occurred in your program")
-                    if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, removes);
+                    if (!for_pointers) for_pointers.emplace(d, sg, ins, prologue, targets, switch_cases, removes);
                     if (for_pointers->takes_off_its_own(j, took)) pushed = took;
                 }
                 if (!pushed) {
@@ -3411,6 +3447,8 @@ std::string model_line(const NeDescription& d, Va va, const std::string& name, D
     kd = kind.value_or(dflt);
     const std::int64_t hand = popped_by_hand(code, off, kd).value_or(0);
     if (hand && pop >= 0) pop += hand;
+    // (and what it put there itself is no argument: GDI's 1:6B7A takes a handle, ends in `retf 4`, and every caller's C gave it a second word)
+    if (pop >= 2) pop -= std::min(pop, pushed_under_return(code, off));
     if (pop < 0)
         if (const auto by_callers = callers_push(d, w)) pop = *by_callers;
     std::string conv = pop == 0 ? "__cdecl16" : "__stdcall16";

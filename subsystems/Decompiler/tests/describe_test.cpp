@@ -428,6 +428,11 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     // pop ebx / xor eax, eax / pop ax / push ebx / retf (USER's IsWindow); and one that changes the address before it gives it back
     CB_CHECK_EQ(dsc::popped_by_hand(code_of({0x66, 0x5B, 0x66, 0x33, 0xC0, 0x58, 0x66, 0x53, 0xCB}), 0, dsc::Distance::Far).value_or(-1), 2);
     CB_CHECK(!dsc::popped_by_hand(code_of({0x66, 0x5B, 0x43, 0x58, 0x66, 0x53, 0xCB}), 0, dsc::Distance::Far));
+    // mov cl, 80h / jmp 6 / mov cl, 0A0h / pop eax / push cx / push eax: a word of its own under the return address (GDI's 1:6B76 and 1:6B7A)
+    const dsc::Code16 under = code_of({0xB1, 0x80, 0xEB, 0x02, 0xB1, 0xA0, 0x66, 0x58, 0x51, 0x66, 0x50, 0xCA, 0x04, 0x00});
+    CB_CHECK_EQ(dsc::pushed_under_return(under, 0), 2);
+    CB_CHECK_EQ(dsc::pushed_under_return(under, 4), 2);
+    CB_CHECK_EQ(dsc::pushed_under_return(by_hand, 0), 0);
     // (a helper called first does it, with both words of the return address in one pop: Windows 95 USER's GetSysColor)
     CB_CHECK_EQ(dsc::popped_by_hand(code_of({0x5B, 0x66, 0x58, 0x59, 0x66, 0x50, 0xB8, 0x44, 0x7C, 0x8E, 0xC0, 0xFF, 0xE3, 0xE8, 0xF0, 0xFF, 0x8B, 0x07, 0xCB}), 13, dsc::Distance::Far).value_or(-1), 2);
     CB_CHECK(!dsc::popped_by_hand(code_of({0x5B, 0x66, 0x58, 0x59, 0x66, 0x51, 0xB8, 0x44, 0x7C, 0x8E, 0xC0, 0xFF, 0xE3, 0xE8, 0xF0, 0xFF, 0x8B, 0x07, 0xCB}), 13, dsc::Distance::Far));
@@ -1317,6 +1322,40 @@ CB_TEST("decompile.describe.a_call_whose_arguments_are_pushed_on_two_ways", [] {
     CB_CHECK_EQ(same.size(), std::size_t{1});
     CB_CHECK(!same.empty() && same[0].find("\t6\t__cdecl16near") != string::npos);
     CB_CHECK(lines({0x6A, 2, 0x6A, 2}).empty());
+});
+
+// Two cases of a switch push two words each and share the last two and the call through a pointer: it takes all four (MNMNET_'s 4:0132 and DSKMAINT's
+// 4:BC80 gave it the shared two, and the function called took the rest off the stack of its caller). DS, saved after `mov ax, 1`, is not one of them (8:00C2).
+CB_TEST("decompile.describe.a_pointer_called_with_words_the_cases_of_a_switch_push", [] {
+    dsc::NeDescription d;
+    const Bytes code = {0xB8, 1, 0, 0xC8, 2, 0, 0, 0x1E, 0x8E, 0xD8,                                               // mov ax, 1 / enter 2, 0 / push ds / mov ds, ax
+                        0x8B, 0x5E, 6, 0x83, 0xFB, 1, 0x77, 0x1D, 0xD1, 0xE3, 0x2E, 0xFF, 0xA7, 0x19, 0,           // mov bx, [bp+6] / cmp bx, 1 / ja 2Fh / shl bx, 1 / jmp cs:[bx+19h]
+                        0x1D, 0, 0x23, 0,                                                                          // 19h: the table
+                        0x6A, 1, 0x6A, 2, 0xEB, 4, 0x6A, 3, 0x6A, 4,                                               // 1Dh: push 1 / push 2 / jmp 27h   23h: push 3 / push 4
+                        0x6A, 0, 0x6A, 0, 0xFF, 0x1E, 0x10, 0, 0x1F, 0xC9, 0xCB};                                  // 27h: push 0, twice / call far [10h]   2Fh: pop ds / leave / retf
+    d.images[1] = d.segment_bytes[1] = code;
+    d.code[1] = static_cast<std::int64_t>(code.size());
+    d.names = {{dsc::address(1, 0), "caller"}};
+    d.where_map = {{dsc::address(1, 0), {1, 0}}};
+    const std::vector<string> lines = dsc::call_overrides(d);
+    CB_CHECK_EQ(lines.size(), std::size_t{1});
+    CB_CHECK(!lines.empty() && lines[0].find("\t8\t__stdcall16far") != string::npos);
+});
+
+// SI and DI saved after a call (the stack check's) are no words for the pointer called, where DS is given back after them through `lea sp, [bp-2]` (TWAIN's 1:0088).
+CB_TEST("decompile.describe.registers_saved_after_the_stack_check_are_not_passed", [] {
+    dsc::NeDescription d;
+    const Bytes code = {0xB8, 1, 0, 0x55, 0x8B, 0xEC, 0x1E, 0x8E, 0xD8, 0x33, 0xC0, 0xE8, 0x1E, 0, 0x56, 0x57,   // mov ax, 1 / push bp / mov bp, sp / push ds / mov ds, ax / xor ax, ax / call 2Ch / push si / push di
+                        0x0B, 0xC0, 0x74, 0, 0xFF, 0x76, 8, 0xFF, 0x76, 6, 0xFF, 0x1E, 0x10, 0,                  // or ax, ax / je 14h / push [bp+8] / push [bp+6] / call far [10h]
+                        0xEB, 0, 0x5F, 0x5E, 0x8D, 0x66, 0xFE, 0x1F, 0x5D, 0xCA, 4, 0, 0x90, 0x90,               // jmp 20h / pop di / pop si / lea sp, [bp-2] / pop ds / pop bp / retf 4
+                        0xC3};                                                                                     // 2Ch: ret
+    d.images[1] = d.segment_bytes[1] = code;
+    d.code[1] = static_cast<std::int64_t>(code.size());
+    d.names = {{dsc::address(1, 0), "caller"}, {dsc::address(1, 0x2C), "check"}};
+    d.where_map = {{dsc::address(1, 0), {1, 0}}, {dsc::address(1, 0x2C), {1, 0x2C}}};
+    bool four = false;
+    for (const string& line : dsc::call_overrides(d)) four |= line.find("\t4\t__stdcall16far") != string::npos;
+    CB_CHECK(four);
 });
 
 // A callee that only jumps on, to where no return is seen (KRNL386's entries to its 32-bit code), says nothing of what it takes: each call is given
