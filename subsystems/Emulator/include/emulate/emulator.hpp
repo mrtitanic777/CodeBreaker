@@ -150,6 +150,7 @@ struct TraceOptions {
     bool fast = false;                                   // told of whole straight runs, not of each instruction (not with a shadow or a governor ceiling)
     bool lean = false;                                   // writes as (address, size, value, pc) with the pages as first written
     std::optional<std::uint32_t> ecx, edx;               // an argument in ECX / EDX: a member function's object
+    std::uint32_t eax = 0;                               // what EAX holds at entry: no argument, and in the result's upper bits where a function sets AL alone
     std::optional<native_trace::AddressRange> pads;      // padding bytes: a call into it is a callback
     std::optional<native_trace::GivenMemory> memory;     // what the imports that give out memory return
     native_trace::PadCount pad_count;                    // ... and what it takes off the stack

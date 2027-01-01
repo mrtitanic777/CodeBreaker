@@ -162,6 +162,7 @@ public:
     struct Vector : compare::Input {
         std::optional<std::vector<guided::MemInit>> mem_init;
         std::optional<std::uint32_t> ecx, edx;
+        std::uint32_t eax = 0;                               // (what the caller left there: undefined_ret_bits)
         std::optional<std::vector<std::int64_t>> given;      // before ecx / edx took some
         std::optional<std::int64_t> room;
         std::optional<std::map<std::int64_t, std::uint32_t>> given_back;   // calls give kSafe back through pointers to locals, or these (native_trace::GivenBack's places)

@@ -307,7 +307,15 @@ std::uint32_t Win32Lane::undefined_ret_bits(const RunOriginal& original, const V
     // the whole upper half follows the caller's registers and the low half moves too: the function returns nothing, and EAX is simply what
     // its last instructions left there
     if ((flips & 0xFFFF0000u) == 0xFFFF0000u && (flips & 0xFFFFu) != 0) return 0xFFFFFFFFu;
-    return 0;
+    // EAX itself, as the caller left it, above a result of one or two bytes: `xor al, al / ret` (the 16-bit check has the same rule for AH). It is zero at
+    // entry, so the upper part is zero here, and all of it must follow what EAX held.
+    if (flips != 0 || (*a.ret & 0xFFFF0000u) != 0) return 0;
+    other = v;
+    other.eax = 0xFFFFFFFFu;
+    const compare::Fingerprint d = original(other);
+    if (d.err || d.exit != "ret" || !d.ret || d.deps != a.deps) return 0;
+    const std::uint32_t follows = static_cast<std::uint32_t>((*a.ret ^ *d.ret) & kLow32);
+    return follows == 0xFFFF0000u || follows == 0xFFFFFF00u ? follows : 0;
 }
 
 Win32Lane::Vector Win32Lane::with_leftovers(const Vector& v, std::uint8_t byte) {
