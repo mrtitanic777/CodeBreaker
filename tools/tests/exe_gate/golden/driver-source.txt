@@ -12,5 +12,5 @@ splitter.def 176 232339629f7b001c4288ab96ae88eef282c002146ee694e2c9c08fb70f09f3a
 splitter.lnk 237 807da2d7581ebbb6cda05192906b6d874c47e54954271a8d924d3ca5efbcde40
 splitter.map  (content not compared)
 splitter.obj  (content not compared)
-splitter.vxd 2192 f40ae79b48584da32d4e910bd17e482b24cc52f03d7272651f47c0b9a9d55862
+splitter.vxd 2620 00a0b5d94871299e08a5e56ac363d252f848a289568ec76e244553fc4037cb18
 --- stderr (not compared)
