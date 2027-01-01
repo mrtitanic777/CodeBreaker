@@ -21,6 +21,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **64-bit C comes with the header it needs** (2027-01-01): `NAME.c` and `NAME.h`, where the types and helpers the C uses were nowhere. Functions that return nothing are `void`, and the stubs that
   call the system are assembly, `NAME_calls.asm`, which gives the program's own bytes.
 - **C++ built with LLVM's library and without type information is recognised** (2027-01-01) and comes back as C++, not as C.
+- **Windows 95 drivers: the addresses in them are all the original's again** (2027-01-01). In 33 of the 208 drivers of Windows 95 (EE16, NDIS, VMM's V86MMGR, VDD, IFSMGR, the
+  CD-ROM and network drivers) a call to another part of the driver, in code that was not found as code, was written as a number: the linker then makes no note to the loader,
+  and the rebuilt driver would have called a wrong place. `driver-source` writes the `call` or `jmp` itself now, also where text before it had been read as code, and the
+  address of a place in a 16-bit segment in full. Five distances in VMM itself that it turns into jumps to its debug code by writing one byte are the loader's again too.
+- **The check of a rebuilt driver compares the addresses the loader writes** (2027-01-01), each place and what it means: it left them out before, so such a driver passed.
 - **CodeBreaker for Linux is one file as well** (2027-01-01): `CodeBreaker-linux-x64` holds everything, as the one-file program for Windows does, and leaves nothing beside itself. Every
   build on GitHub starts it, converts a program and draws the window with it on Ubuntu 22.04, Debian 12, Fedora and Arch. It is not in the downloads yet.
 - **`version --licenses` shows CodeBreaker's own license and NOTICE too** (2027-01-01), which says whose each part is.

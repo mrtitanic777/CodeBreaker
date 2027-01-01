@@ -257,6 +257,19 @@ void Writer::decode() {
             }
             for (Off x = off; x < off + n; ++x) covered.insert(x);
         }
+        // ...that end in the opcode of a call or jump to another object: text read as code, whose last byte is the start of the real instruction
+        // (IRLAPFRM's), or that begin with the distance itself
+        for (const auto& [a, f] : ob.fix) {
+            if (f.kind != 8 || f.object == index || a < 2) continue;
+            const std::uint8_t last = ob.data.at(static_cast<std::size_t>(a) - 1), before = ob.data.at(static_cast<std::size_t>(a) - 2);
+            if (last != 0xE8 && last != 0xE9 && !(before == 0x0F && last >= 0x80 && last <= 0x8F)) continue;
+            ob.ins.erase(a);
+            const auto after = ob.ins.lower_bound(a);
+            if (after == ob.ins.begin()) continue;
+            const Off start = std::prev(after)->first, end = start + static_cast<Off>(std::prev(after)->second.bytes.size());
+            const Off opcode = last == 0xE8 || last == 0xE9 ? a - 1 : a - 2;
+            if (end == a || (end > a && start != opcode)) ob.ins.erase(std::prev(after));   // (VFAT's: a `jnz` read from its second byte on)
+        }
         // ...and jumps to places that are not the start of anything (so not code either)
         for (bool again = true; again;) {
             again = false;
@@ -383,6 +396,13 @@ Writer::Followed Writer::follow(Object& ob, Off start) {
 
 // ---- writing --------------------------------------------------------------------------------------------------
 
+// Whether the field at `at` follows the opcode of a call or jump that takes a distance of four bytes.
+static bool follows_a_jumps_opcode(ByteView data, std::int64_t at) {
+    const auto byte = [&](std::int64_t x) { return x < 0 ? std::uint8_t{0} : data[static_cast<std::size_t>(x)]; };
+    const std::uint8_t last = byte(at - 1);
+    return last == 0xE8 || last == 0xE9 || (byte(at - 2) == 0x0F && last >= 0x80 && last <= 0x8F);
+}
+
 std::optional<std::string> Writer::mnemonic(const Object& ob, Off at) {
     const Instruction& ins = ob.ins.at(at);
     const Off n = static_cast<Off>(ins.bytes.size());
@@ -409,6 +429,8 @@ std::optional<std::string> Writer::mnemonic(const Object& ob, Off at) {
         if (ops.find(marker) == std::string::npos) return std::nullopt;
         const std::string name = label(f.object, f.offset);
         if (f.kind == 8) {
+            // a distance that is not a jump's (VMM's `cmp eax, ...`, which it makes a jump to its debug code by writing one byte): no operand says it
+            if (!follows_a_jumps_opcode(ob.data, fixes.front())) return std::nullopt;
             ops = text::replace_all(ops, marker, name);
         } else {
             // inside square brackets the label is the address; anywhere else it is the offset
@@ -422,6 +444,18 @@ std::optional<std::string> Writer::mnemonic(const Object& ob, Off at) {
     }
     ops = build::assembly::operands(ops);
     return std::string(text::rtrim(std::format("{:<6} {}", build::assembly::mnemonic(ins.mnemonic), ops)));
+}
+
+// The four bytes of a patched field among data. `offset` of a place in a 16-bit segment is two bytes to the assembler, which the loader would
+// then write alone (IFSMGR's two); the place without it is all four.
+// A distance to another object is a jump's, with the byte before it put back: no assembler makes the loader's note for it in a `dd`.
+std::vector<std::string> Writer::address_lines(const Object& ob, Off at, const Fix& f, const std::string& name) const {
+    if (f.kind == 8 && f.object != ob.index && at > 0)
+        return {"        org  $ - 1", std::format("        jmp  near ptr {}", name), "        org  $ - 5",
+                std::format("        db   0{:02X}h", ob.data[static_cast<std::size_t>(at) - 1]), "        org  $ + 4"};
+    if (f.kind == 8) return {std::format("        dd   offset {} - ($ + 4)", name)};
+    const auto of = objects_.find(f.object);
+    return {std::format("        dd   {}{}", of == objects_.end() || of->second.wide ? "offset " : "", name)};
 }
 
 // An instruction as its bytes, each patched field as the label it holds.
@@ -457,7 +491,7 @@ std::vector<std::string> Writer::raw_lines(const Object& ob, Off at) {
                 lines.push_back(std::format("        j{:<3} near ptr {}", cc, name));
             } else {
                 flush();
-                lines.push_back(std::format("        dd   offset {}{}", name, f->kind == 8 ? " - ($ + 4)" : ""));
+                for (std::string& line : address_lines(ob, x, *f, name)) lines.push_back(std::move(line));
             }
             x += 4;
         } else {
@@ -466,7 +500,10 @@ std::vector<std::string> Writer::raw_lines(const Object& ob, Off at) {
         }
     }
     flush();
-    const std::string spelled = mnemonic(ob, at).value_or(std::string(text::trim(ins.mnemonic + " " + ins.operands)));
+    std::string spelled = mnemonic(ob, at).value_or(std::string(text::trim(ins.mnemonic + " " + ins.operands)));
+    for (Off x = at; x < at + n; ++x)
+        if (const Fix* f = fix_at(ob, x); f != nullptr && f->kind == 8)
+            spelled = text::replace_all(spelled, std::format("0x{:x}", kMark + (static_cast<std::uint32_t>(x) & 0xFFFFF)), "the distance to " + label(f->object, f->offset));
     if (!lines.empty()) lines.front() = std::format("{:<44} ; {}", lines.front(), spelled);
     return lines;
 }
@@ -524,25 +561,30 @@ Writer::Text Writer::source(const std::set<Place>* good) {
             out.extend(build::assembly::data_lines(run));
             run.clear();
         };
-        const auto jump_at_label = [&](Off a) {
-            // The kind of fix-up at `a` is a distance, and the bytes before it in the data are the opcode of a call or jump
-            return a >= 0 && ob.labels.contains(a) && ob.fix.contains(a) && !ob.ins.contains(a) && ob.fix.at(a).kind == 8;
+        const auto jump_field = [&, index = i](Off a) {
+            // The fix-up at `a` is a distance, and the bytes before it in the data may be the opcode of a call or jump. One to this object that
+            // nothing refers to stays a `dd` of the distance; one to another object has to be the instruction (EE16's call in code that was not
+            // found as code): a distance between two segments is refused by MASM, and OpenWatcom's assembler writes a wrong number without a fix-up.
+            return a >= 0 && ob.fix.contains(a) && !ob.ins.contains(a) && ob.fix.at(a).kind == 8 && (ob.labels.contains(a) || ob.fix.at(a).object != index);
+        };
+        const auto label_of_field = [&, index = i](Off a) {   // (the four bytes before the instruction's end)
+            if (ob.labels.contains(a)) out.append(std::format("{} equ $ - 4", label(index, a)));
         };
         Off a = 0;
         while (a < static_cast<Off>(ob.size)) {
-            if (jump_at_label(a) && run.size() > 1 && run[run.size() - 2] == 0x0F && run.back() >= 0x80 && run.back() <= 0x8F) {
+            if (jump_field(a) && run.size() > 1 && run[run.size() - 2] == 0x0F && run.back() >= 0x80 && run.back() <= 0x8F) {
                 const std::string_view cc = build::assembly::kConditions[run.back() - 0x80];   // the same, for a conditional jump
                 run.pop_back();
                 run.pop_back();
                 flush();
                 const Fix& f = ob.fix.at(a);
                 out.append(std::format("        j{:<3} near ptr {}", cc, label(f.object, f.offset)));
-                out.append(std::format("{} equ $ - 4", label(i, a)));
+                label_of_field(a);
                 counts.data -= 2;
                 a += 4;
                 continue;
             }
-            if (jump_at_label(a) && !run.empty() && (run.back() == 0xE8 || run.back() == 0xE9)) {
+            if (jump_field(a) && !run.empty() && (run.back() == 0xE8 || run.back() == 0xE9)) {
                 // A call or jump among the data whose distance field is itself referred to (code that rewrites the jump): written as the
                 // instruction, so the loader's patch is kept -- a `dd` of the distance to another object loses it -- and the label is the
                 // four bytes before the instruction's end.
@@ -551,7 +593,7 @@ Writer::Text Writer::source(const std::set<Place>* good) {
                 flush();
                 const Fix& f = ob.fix.at(a);
                 out.append(std::format("        {} {}", op == 0xE8 ? "call" : "jmp ", label(f.object, f.offset)));
-                out.append(std::format("{} equ $ - 4", label(i, a)));
+                label_of_field(a);
                 counts.data -= 1;
                 a += 4;
                 continue;
@@ -580,7 +622,7 @@ Writer::Text Writer::source(const std::set<Place>* good) {
             } else if (ob.fix.contains(a)) {
                 flush();
                 const Fix& f = ob.fix.at(a);
-                out.append(std::format("        dd   offset {}{}", label(f.object, f.offset), f.kind == 8 ? " - ($ + 4)" : ""));
+                out.extend(address_lines(ob, a, f, label(f.object, f.offset)));
                 a += 4;
             } else {
                 run.push_back(ob.data[static_cast<std::size_t>(a)]);

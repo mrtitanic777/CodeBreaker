@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <set>
 
 #include "core/env.hpp"
@@ -283,6 +284,33 @@ CB_TEST("build.driver.compare_counts_equal_bytes_outside_patched_places", [] {
     CB_CHECK(c.checks.all()); // the structure is the same
     CB_CHECK(c.same.has_value());
     CB_CHECK(std::abs(*c.same - (outside - 2.0) / outside) < 1e-12);
+});
+
+// An address the loader writes elsewhere, or not at all, is told: the bytes compared leave those places out, so they are all right.
+CB_TEST("build.driver.compare_tells_an_address_the_loader_writes_otherwise", [] {
+    const Bytes original = fs::read_file(testing::data_path("formats/testdata/splitter.vxd"));
+    const le::Module a = le::Module::from_buffer(original);
+    const auto low = [](std::int64_t n) { return static_cast<std::uint8_t>(n & 0xFF); };
+    std::size_t tried = 0;
+    for (const le::Reference& r : a.references()) {
+        const Bytes tail{low(r.at.offset), low((r.at.offset & 0xFFF) >> 8), low(r.target_object), low(r.target_offset), low(r.target_offset >> 8)};
+        std::vector<std::size_t> found;
+        for (std::size_t i = 0; i + 2 + tail.size() <= original.size(); ++i)
+            if (original[i] == r.source && std::equal(tail.begin(), tail.end(), original.begin() + static_cast<std::ptrdiff_t>(i) + 2))
+                found.push_back(i);
+        if (found.size() != 1)
+            continue;
+        Bytes changed = original;
+        changed[found.front() + 5] ^= 4; // another place is meant
+        const Comparison c = compare(le::Module::from_buffer(changed), a);
+        CB_CHECK(!c.checks.objects);
+        CB_CHECK(!c.checks.all());
+        const std::string told = std::format("places: the loader patches 1 otherwise than in the original, first {}:{:#x}", r.at.object, r.at.offset);
+        CB_CHECK_EQ(std::ranges::count(c.notes, told), 1); // (a service table that is said to lie elsewhere is told a second time, as that)
+        if (++tried == 3)
+            break;
+    }
+    CB_CHECK_EQ(tried, 3u);
 });
 
 // ---- the whole build and its report
