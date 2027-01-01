@@ -28,7 +28,7 @@ Open Watcom needs to be installed ([compiler tools](../design/compiler-tools.md)
 | Same instructions as Microsoft's | 12,260 of 14,885 functions | 653 of 868 functions |
 
 The last row counts our own small test functions, each once for every set of switches it is compiled with. The others are made with other instructions.
-Both numbers are with our own front end; with Open Watcom's before our generators the 16-bit one is 12,248. Against Visual C++ 4.0 the 32-bit code agrees in 615 of 868.
+Against Visual C++ 4.0 the 32-bit code agrees in 615 of 868.
 
 ## Calling it
 
