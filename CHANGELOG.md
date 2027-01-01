@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Dell BIOS updates of the 2000s** (2026-12-31). CodeBreaker looks behind the Windows program in a file like `D3000A03.EXE` and finds the BIOS. `inspect` says which computer and version
+  it is for; `extract` writes the chip's image, every block unpacked and the pictures shown at startup as PNG; `convert` turns the main BIOS, the option ROMs and the updater into source.
+  Tried on one file so far, the Dimension 3000's A03.
 - **Calls keep their arguments in the C of 32-bit programs** (2026-12-31). A function like `printf` takes another number of arguments at every call, and where the decompiler had lost
   track of the stack such a call was written with none: `PutMsg();`. The number is read from the original's own clean-up after the call now. The same goes for calls that go through a
   small jump to another DLL, as the network drivers of Windows NT do. Code that reads the thread's or the processor's own block (`fs:`) gets its address; it was a variable nobody set.

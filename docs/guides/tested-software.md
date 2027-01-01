@@ -573,6 +573,26 @@ that comes back is `upx -d`'s, byte for byte.
 - `convert` (63 s): unpacked, its 84 functions as C (seven files and a header), and its NASM source, which rebuilds the unpacked program
   identical.
 
+### Dell BIOS updates
+
+`inspect`, `extract` and `convert` on a BIOS update as Dell offers it for download (2026-12-31). The file is Dell's own, so it is not in the
+repository; the tests use one made for them.
+
+| Program | What is in it | Result |
+|---|---|---|
+| D3000A03.EXE (Dimension 3000, version A03, 550,783 bytes) | The Windows updater and a 448 KB BIOS in 25 blocks: 3 option ROMs and 8 pictures among them | All unpacked; 5 programs converted in 4.5 minutes |
+
+| Part | Functions as C | Assembly source |
+|---|---:|---|
+| Main BIOS (segment F000h, a Phoenix ROM BIOS PLUS) | 491 of 494 | Identical |
+| Option ROM 03 (Intel's video BIOS) | 483 of 484 | Identical |
+| Option ROM 08 (Intel's network boot) | 491 of 511 | Identical |
+| Option ROM 16 | 48 of 49 | Identical |
+
+- The C was not compiled or judged. "Identical" is the part as `extract` writes it, a DOS program made around the code so that it can be read.
+- The other blocks (setup screens, diagnostics, tables) are unpacked but not decompiled. The code that starts the computer, at the end of
+  the chip, is in `bios.rom` as it is.
+
 ## Xbox 360 titles
 
 The titles, what each did and what it needed are in [Xbox 360 games](../xbox360/games.md#how-titles-run). The last sweep of every

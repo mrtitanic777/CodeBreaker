@@ -48,6 +48,7 @@ std::string_view kind_name(VolumeKind kind) {
     case VolumeKind::Xzp: return "xzp";
     case VolumeKind::Pck: return "pck";
     case VolumeKind::Parts: return "parts";
+    case VolumeKind::DellBios: return "dell-bios";
     }
     return "?";
 }

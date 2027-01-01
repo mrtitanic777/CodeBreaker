@@ -7,9 +7,10 @@ usage: codebreaker extract FILE [OUT] [--list]
 take the files out of a disc image, cabinet, archive, package or font file
 
 Looks at FILE and takes the files out: a cabinet, a floppy, hard-disk or CD image, an Xbox 360 package or disc, a game archive, a menu, a
-font, an Xbox 360 program, the program a packer (UPX) packed, a program that decrypts itself as it runs. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them.
+font, an Xbox 360 program, the program a packer (UPX) packed, a program that decrypts itself as it runs, a Dell BIOS update. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them.
 
 options:
+  --file            one file out of a disc, disk or package
   --media           files of a floppy, hard-disk or CD image
   --cab             Microsoft cabinet files
   --xbox-disc       an Xbox 360 disc image's files: listed, one read, all unpacked
@@ -24,6 +25,7 @@ options:
                     read its decrypted image back, and write a PE to decompile (Windows only)
 
 Old names (they still work, and print what they always did):
+  extract-file       = extract FILE --file
   media              = extract FILE --media
   cab                = extract FILE --cab
   xbox-disc          = extract FILE --xbox-disc

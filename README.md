@@ -301,7 +301,7 @@ CodeBreaker says what it is and what's inside.
 | **Java programs** (`.class` and `.jar`) | Java, written by CodeBreaker's C++ port of Fernflower: `codebreaker java fernflower` | Not checked against the original; methods it can't recover are marked |
 | **Console and handheld games** | Assembly for most systems; some also support C | The assembly assembles back to the original's bytes. Some functions are also run |
 
-CodeBreaker can also open many disc images, cabinets and packages, and it unpacks supported UPX files. Support varies by system.
+CodeBreaker can also open many disc images, cabinets and packages, the BIOS in a Dell BIOS update, and it unpacks supported UPX files. Support varies by system.
 See the [platform guide](docs/guides/platforms.md) for details and limits, and the [list of tested software](docs/guides/tested-software.md) for real results.
 
 <details>
