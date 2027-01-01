@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -74,9 +75,32 @@ void TestDoor() {
     EXPECT(ObCloseHandle(root) == CB_STATUS_SUCCESS && ObCloseHandle(root) == CB_STATUS_INVALID_HANDLE);
 }
 
+// A driver a person put into Addons\ is loaded, before the ones that come with CodeBreaker; what is no driver is passed over.
+void TestAddons(const std::filesystem::path& program) {
+    const std::filesystem::path driver = program.parent_path() / "Formats.Media.dll";
+    if (!std::filesystem::exists(driver)) {
+        return;  // (not built beside this test)
+    }
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "cb_addons_test";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder / "Addons");
+    std::filesystem::copy_file(driver, folder / "Addons" / "Formats.Media.dll");
+    std::filesystem::copy_file(program.parent_path() / "Platform.dll", folder / "Addons" / "NoDriver.dll");
+    EXPECT(KeInitialize() == CB_STATUS_SUCCESS);
+    uint32_t loaded = 99;
+    EXPECT(CbSdk_LoadDrivers(folder.string().c_str(), &loaded) == CB_STATUS_SUCCESS && loaded == 1);
+    EXPECT(CbSdk_LoadDrivers(program.parent_path().string().c_str(), &loaded) == CB_STATUS_SUCCESS);
+    Visited all;
+    EXPECT(CbSdk_WalkNamespace("\\Drivers", 8, Record, &all) == CB_STATUS_SUCCESS);
+    EXPECT(all.paths.size() > 1 && all.paths.size() == loaded + 2);  // (the folder and every driver, the added one's twin refused)
+    EXPECT(KeShutdown() == CB_STATUS_SUCCESS);
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+
 }  // namespace
 
-int main() {
+int main(int, char** arguments) {
     EXPECT(CbSdk_Start() == CB_STATUS_SUCCESS);
     uint32_t loaded = 99;
     EXPECT(CbSdk_LoadDrivers(CB_TEST_SOURCE_DIR, &loaded) == CB_STATUS_SUCCESS && loaded == 0);
@@ -86,6 +110,7 @@ int main() {
     EXPECT(std::strcmp(CbSdk_GetStatusName(CB_STATUS_NO_MORE_ENTRIES), "CB_STATUS_NO_MORE_ENTRIES") == 0);
     EXPECT(CbSdk_Stop() == CB_STATUS_SUCCESS);
     EXPECT(CbSdk_Stop() == CB_STATUS_NOT_INITIALIZED);
+    TestAddons(std::filesystem::absolute(arguments[0]));
     if (failures != 0) {
         std::fprintf(stderr, "%d checks failed\n", failures);
         return 1;
