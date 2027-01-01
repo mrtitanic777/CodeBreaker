@@ -61,10 +61,69 @@ private:
     std::map<std::string, std::shared_ptr<const aa::ExportingModule>> found_;
 };
 
-// How the exports of the corpus's 16-bit modules return: KERNEL is KRNL386.EXE, DISPLAY an display driver ...
+// Where 16-bit modules are looked for: by file name, and all there are.
+class Shelf16 {
+public:
+    virtual ~Shelf16() = default;
+    virtual std::optional<stdfs::path> file(const std::string& name) = 0;
+    virtual std::vector<stdfs::path> files() = 0;
+};
+
+class CorpusShelf16 final : public Shelf16 {
+public:
+    explicit CorpusShelf16(base::Corpus& corpus) : corpus_(corpus) {}
+    std::optional<stdfs::path> file(const std::string& name) override {
+        const std::optional<stdfs::path> path = corpus_.retail(name);
+        if (!path || path->empty()) return std::nullopt;
+        const std::optional<base::Lane> lane = corpus_.lane(*path);
+        return lane && *lane == base::Lane::Ne ? path : std::nullopt;
+    }
+    std::vector<stdfs::path> files() override {
+        std::vector<stdfs::path> out;
+        for (const base::Corpus::Executable& e : corpus_.executables())
+            if (e.lane == base::Lane::Ne) out.push_back(e.path);
+        return out;
+    }
+
+private:
+    base::Corpus& corpus_;
+};
+
+// The modules of Windows 1 or 2 in one folder.
+class FolderShelf16 final : public Shelf16 {
+public:
+    explicit FolderShelf16(const stdfs::path& folder) {
+        std::error_code failed;
+        for (const stdfs::directory_entry& e : stdfs::directory_iterator(folder, failed)) {
+            const std::string ext = kit_lower(fs::to_text(e.path().extension()));
+            if (ext != ".exe" && ext != ".drv" && ext != ".dll") continue;
+            try {
+                if (formats::ne::before_windows3(formats::ne::Module::open_file(e.path()).header())) files_.push_back(e.path());
+            } catch (const Error&) {   // (not a 16-bit module)
+            }
+        }
+        std::ranges::sort(files_);
+    }
+    std::optional<stdfs::path> file(const std::string& name) override {
+        const auto at = std::ranges::find_if(files_, [&](const stdfs::path& f) { return kit_lower(fs::to_text(f.filename())) == name; });
+        return at != files_.end() ? std::optional(*at) : std::nullopt;
+    }
+    std::vector<stdfs::path> files() override { return files_; }
+
+private:
+    std::vector<stdfs::path> files_;
+};
+
+// How the exports of 16-bit modules return: KERNEL is KRNL386.EXE, DISPLAY a display driver ...
 class KitExports16 final : public aa::Win16Exports {
 public:
-    explicit KitExports16(base::Corpus& corpus) : corpus_(corpus) {}
+    explicit KitExports16(std::unique_ptr<Shelf16> shelf) : shelf_(std::move(shelf)) {}
+
+    // Whether the module of that name is there and made for Windows 1 or 2.
+    bool before_windows3(std::string_view module) {
+        const std::shared_ptr<const formats::ne::Module> ne = module_named(module);
+        return ne && formats::ne::before_windows3(ne->header());
+    }
 
     std::optional<Found> find(std::string_view module, std::uint32_t ordinal) override {
         const std::shared_ptr<const formats::ne::Module> ne = module_named(module);
@@ -179,10 +238,8 @@ private:
         for (const char* ext : {".dll", ".exe", ".drv"}) candidates.push_back(kit_lower(name) + ext);
         std::shared_ptr<const formats::ne::Module> found;
         for (const std::string& candidate : candidates) {
-            const std::optional<stdfs::path> path = corpus_.retail(candidate);
-            if (!path || path->empty()) continue;
-            const std::optional<base::Lane> lane = corpus_.lane(*path);
-            if (!lane || *lane != base::Lane::Ne) continue;
+            const std::optional<stdfs::path> path = shelf_->file(candidate);
+            if (!path) continue;
             try {
                 found = std::make_shared<formats::ne::Module>(formats::ne::Module::open_file(*path));
                 file_of_[name] = kit_lower(fs::to_text(path->filename()));
@@ -213,18 +270,17 @@ private:
     const std::vector<std::pair<stdfs::path, std::string>>& named_modules() {
         if (named_) return *named_;
         named_.emplace();
-        for (const base::Corpus::Executable& e : corpus_.executables()) {
-            if (e.lane != base::Lane::Ne) continue;
+        for (const stdfs::path& path : shelf_->files()) {
             try {
-                const std::vector<formats::ne::Name> names = formats::ne::Module::open_file(e.path).resident_names();
-                if (!names.empty()) named_->emplace_back(e.path, text::upper(names.front().name));
+                const std::vector<formats::ne::Name> names = formats::ne::Module::open_file(path).resident_names();
+                if (!names.empty()) named_->emplace_back(path, text::upper(names.front().name));
             } catch (const Error&) {   // (not a module that reads: not one to find)
             }
         }
         return *named_;
     }
 
-    base::Corpus& corpus_;
+    std::unique_ptr<Shelf16> shelf_;
     std::map<std::string, std::shared_ptr<const formats::ne::Module>> modules_;
     std::map<std::string, std::string> file_of_;
     std::optional<std::vector<std::pair<stdfs::path, std::string>>> named_;
@@ -235,7 +291,7 @@ private:
 // ---- the sizes ---------------------------------------------------------------------------------------------------------------
 
 struct ArgumentSizes::Impl {
-    Impl(base::Corpus& c, knowledge::Knowledge& k) : corpus(c), kb(k), modules(c), scanner(modules), exports16(c), or_shipped(exports16, [this](std::string_view module, std::uint32_t ordinal) {
+    Impl(base::Corpus& c, knowledge::Knowledge& k) : corpus(c), kb(k), modules(c), scanner(modules), exports16(std::make_unique<CorpusShelf16>(c)), or_shipped(exports16, [this](std::string_view module, std::uint32_t ordinal) {
           return shipped_bytes(module, ordinal);
       }) {}
 
@@ -248,6 +304,8 @@ struct ArgumentSizes::Impl {
     aa::Win16ExportsOrShipped or_shipped;   // (a module the corpus has not got: as ordinal_names.json has it)
     std::unique_ptr<aa::Win32Memory> memory32;
     std::unique_ptr<aa::Win16Memory> memory16;
+    std::map<stdfs::path, std::unique_ptr<KitExports16>> beside;   // the modules of Windows 1 or 2 in a folder
+    std::map<stdfs::path, bool> early;                             // before_windows3
     std::map<stdfs::path, std::shared_ptr<const aa::ExportingModule>> by_path;
     std::map<stdfs::path, std::vector<std::uint64_t>> stubs;
 
@@ -359,6 +417,37 @@ std::optional<std::uint32_t> ArgumentSizes::win16_bytes(std::string_view api) {
         by_number = std::format("{}.@{}", api.substr(0, dot), *ordinal);
     }
     return aa::Win16Arguments(impl_->m16(), impl_->or_shipped).of(by_number);
+}
+
+bool ArgumentSizes::before_windows3(const stdfs::path& original) {
+    std::lock_guard hold(impl_->lock);
+    const auto known = impl_->early.find(original);
+    if (known != impl_->early.end()) return known->second;
+    bool early = false;
+    try {
+        early = formats::ne::before_windows3(formats::ne::Module::open_file(original).header());
+    } catch (const Error&) {   // (not a 16-bit module)
+    }
+    return impl_->early[original] = early;
+}
+
+std::optional<std::uint32_t> ArgumentSizes::win16_bytes_for(const stdfs::path& original, std::string_view api) {
+    if (!before_windows3(original)) return win16_bytes(api);
+    const auto name = aa::parse_api_name(api);   // (Windows 1 and 2 import by number)
+    if (!name) return win16_bytes(api);
+    {
+        std::lock_guard hold(impl_->lock);
+        if (!impl_->exports16.before_windows3(name->module)) {
+            std::unique_ptr<KitExports16>& beside = impl_->beside[original.parent_path()];
+            if (!beside) beside = std::make_unique<KitExports16>(std::make_unique<FolderShelf16>(original.parent_path()));
+            const auto found = beside->find(name->module, name->ordinal);
+            if (!found || !found->what) return std::nullopt;
+            const aa::ExportReturn& r = *found->what;
+            if (r.forwarded) return r.forwarded;
+            return r.far_return && r.pop >= 0 ? std::optional<std::uint32_t>(static_cast<std::uint32_t>(r.pop)) : std::nullopt;
+        }
+    }
+    return win16_bytes(api);
 }
 
 std::string ArgumentSizes::win16_table_text() {

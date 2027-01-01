@@ -188,6 +188,8 @@ std::string boot_module_file_name(const Module& module);
 // Is the segment 32-bit code (flag 2000h: GDI's flat thunks)? Only a module made for Windows 3.0 or later by linker 5 or later means that.
 // In one made for Windows 1 or 2 (linker 4) the flags' top four bits are the segment's discard priority: Windows 1.01's CALC has F130.
 bool is_32bit_code(const Header& header, const Segment& segment);
+// Was the module made for Windows 1 or 2? Their linkers are LINK4 and earlier (Windows 1's files leave the version they expect empty or hold chance bytes there).
+bool before_windows3(const Header& header);
 // The same from files; `overlay` defaults to the file of the same name ending .OVL beside `resident`.
 std::vector<std::pair<std::string, Module>> open_boot_image_files(const std::filesystem::path& resident,
                                                                   const std::optional<std::filesystem::path>& overlay = std::nullopt);

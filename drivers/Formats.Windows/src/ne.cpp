@@ -566,6 +566,8 @@ bool is_32bit_code(const Header& header, const Segment& segment) {
     return header.linker_version >= 5 && header.expected_windows_version.value_or(0) >= 0x0300;
 }
 
+bool before_windows3(const Header& header) { return header.linker_version < 5; }
+
 std::string boot_module_file_name(const Module& module) {
     // Windows' own system libraries ship as .EXE files (KERNEL.EXE, GDI.EXE, USER.EXE, MSDOSD.EXE), the other libraries of a boot image
     // are its device drivers (SYSTEM, KEYBOARD, MOUSE, DISPLAY, SOUND, COMM: .DRV), a module of resources alone is a font file (.FON)

@@ -36,6 +36,11 @@ public:
     std::optional<std::uint32_t> pe_function_pop(const std::filesystem::path& module, std::uint32_t rva);
     // The 16-bit table: "USER.@171" or "USER_171".
     std::optional<std::uint32_t> win16_bytes(std::string_view api);
+    // The same for a call of `original`, by its own Windows: USER, KERNEL and GDI kept their numbers from Windows 1 on, but not each function its arguments.
+    // A module made for Windows 1 or 2 is told what the modules of its product say, where those are as old, or the modules beside it; else nullopt.
+    std::optional<std::uint32_t> win16_bytes_for(const std::filesystem::path& original, std::string_view api);
+    // Whether `original` is a 16-bit module made for Windows 1 or 2.
+    bool before_windows3(const std::filesystem::path& original);
     // The sizes found so far for the 16-bit exports, as text (what a cache of the gate's verdicts is keyed by).
     std::string win16_table_text();
     // The starts of the functions the thunk compiler generated in a flat-thunk module.
