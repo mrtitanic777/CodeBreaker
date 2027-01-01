@@ -182,7 +182,7 @@ static void on_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, 
         size_t n = size < 8 ? size_t(size < 0 ? 0 : size) : 8;
         uint8_t buf[8];
         if (is_write) {
-            v = uint64_t(value) & 0xFFFFFFFFull;
+            v = size >= 8 ? uint64_t(value) : uint64_t(value) & 0xFFFFFFFFull;   // (a double is stored whole)
             old = ucl().mem_read(uc, address, buf, n) == UC_ERR_OK ? little(buf, n) : 0;
         } else if (ucl().mem_read(uc, address, buf, n) == UC_ERR_OK) {
             v = little(buf, n);

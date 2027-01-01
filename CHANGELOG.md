@@ -95,6 +95,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **Judge.exe has no decompiler in it again** (2026-12-30). Decompiling whole folders had brought it in two days before.
 - **Windows 95: NetMeeting's 16-bit programs find the end of their lists** (2026-12-30). The offset of a place in another segment, compared with a near pointer in 16-bit C, never matched, and a
   loop went on without end. The address of a local passed with its segment after it takes two words again, not three.
+- **The checks of 16-bit functions and of drivers see a whole double** (2026-12-31). Of eight bytes stored at once the emulator's record kept four, and 1.0 and 2.0 were the same.
 - **The check of 16-bit functions knows programs and Windows 1.0 better** (2026-12-31). A program has its stack in its data segment. The original gets as many steps as its C. A function of
   Windows takes from the stack what it took in the module's own Windows: read from the modules beside it, else from what the module pushes. An input on which the original goes by what
   happened to lie on its stack is left out, and the verdict says how many.

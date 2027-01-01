@@ -1301,3 +1301,25 @@ CB_TEST("emulate.windows16.a_later_windows_is_asked_last_what_a_function_removes
     CB_CHECK_EQ(left(std::nullopt, std::nullopt, 4), 0);
     CB_CHECK_EQ(left(std::nullopt, std::nullopt, std::nullopt), 4);
 });
+
+// A store of eight bytes is recorded with all eight: the low half of 1.0 is 0, as that of 2.0 is.
+CB_TEST("emulate.windows16.a_double_is_recorded_whole", [] {
+    World w;
+    fs::ScopedTempDir dir("doubles");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    constexpr std::uint32_t kPlace = 0x13A;
+    const std::size_t at = formats::ne::Module::open(bytes).segments()[3].file_offset + kPlace;
+    // fld1 / fstp qword [200h] / mov dword [208h], 12345678h / retf
+    const Bytes code{0xD9, 0xE8, 0xDD, 0x1E, 0, 2, 0x66, 0xC7, 0x06, 8, 2, 0x78, 0x56, 0x34, 0x12, 0xCB};
+    std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+    fs::write_file(copy, bytes);
+    ProbeOptions o;
+    o.function = CodePoint{4, kPlace};
+    const Trace16 t = w.runner.probe(copy, o);
+    CB_CHECK_EQ(t.exit_text(), "ret");
+    std::map<std::uint64_t, std::uint64_t> stored;
+    for (const native_trace::MemWrite& m : t.observed.mem_writes) stored[m.size] = m.value;
+    CB_CHECK_EQ(stored[8], 0x3FF0000000000000ull);
+    CB_CHECK_EQ(stored[4], 0x12345678ull);
+});
