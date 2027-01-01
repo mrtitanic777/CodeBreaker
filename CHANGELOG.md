@@ -23,8 +23,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   takes under two minutes. The functions found are the same. One impossible address in what the decompiler notes no longer throws the whole program's source away.
 - **Recovered Rust of deeply nested expressions is written at once** (2027-01-01): each side of an operation was written twice, so every level of nesting doubled the work, and a large program
   never finished. The Rust is the same.
-- **Recovered Rust that the Rust compiler refused** (2027-01-01): a null pointer kept as a number, the address of a value that has no place of its own, and the bits of a number written out. An
-  office suite of 3,743 functions comes back as 117 files that `rustc` takes without an error.
+- **Recovered Rust that the Rust compiler refused** (2027-01-01): a null pointer kept as a number, the address of a value that has no place of its own, the bits of a number written out, a
+  structure whose fields lie over each other, and a null pointer used where it stands. An office suite of 3,743 functions comes back as 117 files, and a web browser of 12,896 as 639, that `rustc`
+  takes without an error.
 - **C++ of 1990s programs: the objects made before `main` and Windows' structures come back** (2027-01-01), with `CB_CPP_BEFORE_1998=1`: an object outside the functions is its definition, not the
   functions the compiler made for it, and a `RECT` or `MSG` on the stack is one structure with its fields' names, where it was separate variables of which the compiler could drop some. Values are
   worked out in the original's order, and comparisons keep its constants. Of Windows 95's CB32, 624 functions compile to the original's bytes under one of the settings its parts were built with, and

@@ -195,25 +195,35 @@ public:
         for (std::size_t k = 0;; ++k) {
             const std::string as = k == 0 ? name : name + "_" + std::to_string(k + 1);
             const auto it = records_.find(as);
-            if (it != records_.end() && it->second.first == r) return as;
+            if (it != records_.end() && it->second.type == r) return as;
             if (it != records_.end()) continue;
-            records_.emplace(as, std::pair{r, std::string()});   // (known before its fields are written: one may point to it)
+            records_.emplace(as, Record{r, {}, {}});   // (known before its fields are written: one may point to it)
             std::string text = "#[repr(C, packed)]\n#[derive(Clone, Copy)]\npub struct " + as + " {\n";
             std::uint64_t at = 0;
             for (const ir::RecordField& f : r.fields) {
                 if (f.pad) continue;
                 const TypeP ft = rn_type(f.type);
-                if (f.offset < at) throw Decline("a structure whose fields overlap (" + as + ")");
+                std::string written;
+                try {
+                    written = type(ft);
+                } catch (const Decline&) {   // (only what reads the field is not written)
+                }
+                // (read by its place where it is used: a field over another, one past the structure's end)
+                if (written.empty() || f.offset < at || (r.size != 0 && f.offset + size(ft) > r.size)) {
+                    records_.at(as).apart.insert(f.name);
+                    continue;
+                }
                 if (f.offset > at) text += std::format("    pub gap_{:x}: [u8; {}],\n", at, f.offset - at);
-                text += "    pub " + rust_emit::member_ident(f.name) + ": " + type(ft) + ",\n";
+                text += "    pub " + rust_emit::member_ident(f.name) + ": " + written + ",\n";
                 at = f.offset + size(ft);
             }
-            if (at > r.size && r.size != 0) throw Decline("a structure smaller than its fields (" + as + ")");
             if (at < r.size) text += std::format("    pub gap_{:x}: [u8; {}],\n", at, r.size - at);
-            records_.at(as).second = text + "}\n";
+            records_.at(as).text = text + "}\n";
             return as;
         }
     }
+    // Whether a field of a structure could not be declared as one.
+    bool apart(const ir::RecordType& r, const std::string& field) { return records_.at(record(r)).apart.contains(field); }
 
     // A global's type: as the first function that names it has it.
     TypeP global(const std::string& name, const TypeP& t) {
@@ -233,7 +243,7 @@ public:
         std::string globals, out;
         for (const auto& [name, t] : globals_) globals += "pub static mut " + rust_emit::member_ident(name) + ": " + type(t) + " = " + first_value(name, t) + ";\n";
         for (const auto& [name, r] : records_)
-            if (!r.second.empty()) out += r.second + "\n";
+            if (!r.text.empty()) out += r.text + "\n";
         out += globals + (globals.empty() ? "" : "\n");
         if (!outside_.empty()) {
             out += "extern \"C\" {\n";
@@ -282,7 +292,12 @@ private:
     }
 
     const Options& options_;
-    std::map<std::string, std::pair<ir::RecordType, std::string>> records_;
+    struct Record {
+        ir::RecordType type;
+        std::string text;
+        std::set<std::string> apart;   // the fields its text does not have
+    };
+    std::map<std::string, Record> records_;
     std::map<std::string, TypeP> globals_;
     std::map<std::string, Signature> outside_;
 };
@@ -352,6 +367,7 @@ protected:
         if (const auto* call = ir::get<ir::Call>(x); call != nullptr && !stops_.empty() && call->args.empty() && call->target != nullptr) {
             const ir::Node* at = strip_paren(call->target);
             if (const auto* d = ir::get<ir::Unary>(at); d != nullptr && d->op == "*") at = strip_paren(d->x);
+            while (const auto* c = ir::get<ir::Cast>(at)) at = strip_paren(c->x);
             const auto* n = ir::get<ir::Name>(at);
             const bool same = n != nullptr && n->sym && n->sym->name == stops_;
             stops_.clear();
@@ -476,8 +492,13 @@ private:
 
     // -- conversions
     static constexpr std::string_view kNull = "std::ptr::null_mut()";
+    // A null pointer that is used where it stands has to say what it points to.
+    Code said(Code p) {
+        if (p.text == kNull && rn_ptr(p.type) != nullptr) p.text = "std::ptr::null_mut::<" + s_.type(rn_ptr(p.type)->to) + ">()";
+        return p;
+    }
     Code truth(const Code& given) {
-        const Code c = decay(given);
+        const Code c = said(decay(given));
         if (rn_bool(c.type)) return c;
         if (rn_ptr(c.type) != nullptr) return Code{"!" + wrap(c, kAtom) + ".is_null()", ir::bool_type(), kUnary};
         if (rn_float(c.type)) return Code{wrap(c, kCmp + 1) + " != 0.0", ir::bool_type(), kCmp};
@@ -608,7 +629,7 @@ private:
     // -- places
     std::string address_of(const ir::Node* place, const Code* written = nullptr) {   // a place's address, as a pointer of whatever type it has
         place = strip_paren(place);
-        if (const auto* d = ir::get<ir::Unary>(place); d != nullptr && d->op == "*") return wrap(decay(value(d->x)), kCast);
+        if (const auto* d = ir::get<ir::Unary>(place); d != nullptr && d->op == "*") return wrap(said(decay(value(d->x))), kCast);
         if (!ir::is<ir::Name>(place) && !ir::is<ir::Select>(place) && !ir::is<ir::Index>(place)) throw Decline("the address of a value that has none");
         return "std::ptr::addr_of_mut!(" + (written != nullptr ? *written : value(place)).text + ")";
     }
@@ -644,7 +665,7 @@ private:
         }
         Code o;
         if (const auto* d = ir::get<ir::Unary>(object); d != nullptr && d->op == "*") {
-            const Code p = decay(value(d->x));
+            const Code p = said(decay(value(d->x)));
             o = Code{"(*" + wrap(p, kUnary) + ")", rn_ptr(p.type) != nullptr ? rn_ptr(p.type)->to : TypeP()};
         } else {
             o = written ? *written : value(object);
@@ -652,7 +673,11 @@ private:
         const auto* r = rn_record(o.type);
         if (r == nullptr) throw Decline("the field " + name + " of a value that is no structure");
         for (const ir::RecordField& f : r->fields)
-            if (!f.pad && f.name == name) return Code{wrap(o, kAtom) + "." + rust_emit::member_ident(name), rn_type(f.type)};
+            if (!f.pad && f.name == name) {
+                const TypeP ft = rn_type(f.type);
+                if (!s_.apart(*r, name)) return Code{wrap(o, kAtom) + "." + rust_emit::member_ident(name), ft};
+                return Code{"*((std::ptr::addr_of_mut!(" + o.text + ") as *mut u8).add(" + std::to_string(f.offset) + ") as *mut " + s_.type(ft) + ")", ft, kUnary};
+            }
         throw Decline("the field " + name + ", which its structure does not have");
     }
 
@@ -675,6 +700,7 @@ private:
     }
 
     Code moved(const Code& p, const ir::Node* count, const std::optional<Code>& written, bool back) {   // (`written`: the count, where it has been)
+        if (p.text == kNull) return moved(said(p), count, written, back);
         if (const auto v = rn_integer(count)) {
             const std::int64_t n = back ? -*v : *v;
             if (n == 0) return p;
@@ -697,7 +723,7 @@ private:
     Code prefix(const ir::Unary& u, const TypeP& t) {
         const std::string& op = u.op;
         if (op == "*") {
-            const Code p = decay(value(u.x));
+            const Code p = said(decay(value(u.x)));
             if (rn_ptr(p.type) != nullptr) return Code{"*" + wrap(p, kUnary), rn_ptr(p.type)->to, kUnary};
             if (rn_void(t)) throw Decline("what a number points to");
             return Code{"*(" + convert(p, ir::pointer_to(t)).text + ")", t, kUnary};
@@ -749,7 +775,7 @@ private:
                 return rn_integer(e) == std::optional<std::int64_t>(0);
             };
             if ((lp || rp) && (op == "==" || op == "!=") && (null(left) || null(right))) {
-                const Code& p = null(left) ? r : l;
+                const Code p = said(null(left) ? r : l);
                 if (rn_ptr(p.type) != nullptr) return Code{(op == "==" ? "" : "!") + wrap(p, kAtom) + ".is_null()", ir::bool_type(), op == "==" ? kAtom : kUnary};
             }
             if (lp || rp) {
@@ -770,7 +796,7 @@ private:
         if ((op == "+" || op == "-") && (lp || rp)) {
             if (lp && rp) {
                 if (op == "+") return arithmetic(op, convert(l, rn_int(64, true)), convert(r, rn_int(64, true)), rn_int(64, true), std::nullopt);
-                return Code{wrap(l, kAtom) + ".offset_from(" + convert(r, l.type).text + ") as i64", rn_int(64, true), kCast};
+                return Code{wrap(said(l), kAtom) + ".offset_from(" + convert(r, l.type).text + ") as i64", rn_int(64, true), kCast};
             }
             if (lp) return moved(l, right, r, op == "-");
             if (op == "+") return moved(r, left, l, false);

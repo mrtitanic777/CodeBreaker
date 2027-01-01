@@ -137,3 +137,34 @@ CB_TEST("translate.rust_native.a_deep_expression_is_written_once", [] {
     const auto crate = rnt_write({{"f", rnt_function("f", Json::array({rnt_variable("Param", "a", word)}), wide, body)}});
     CB_CHECK_EQ(crate.functions.at(0).why, std::string());
 });
+
+// A structure whose fields lie over each other is declared without the one that does not fit, in every function that has it; the field is read by its place.
+CB_TEST("translate.rust_native.a_field_over_another_is_read_by_its_place", [] {
+    const Json wide = Json{{"kind", "u64"}};
+    const Json twice = Json{{"kind", "record"}, {"size", 16}, {"name", "twice"}, {"fields", Json::array({Json{{"name", "f_0"}, {"offset", 0}, {"type", wide}}, Json{{"name", "f_4"}, {"offset", 4}, {"type", wide}}})}};
+    const auto field = [](const Json& of, const char* name) {
+        return Json{{"node", "Select"}, {"obj", Json{{"node", "Unary"}, {"op", "*"}, {"x", of}}}, {"sym", Json{{"kind", "field"}, {"name", name}}}};
+    };
+    const Json params = Json::array({rnt_variable("Param", "a", rnt_pointer(twice))}), a = rnt_name("param", "a");
+    const Json body = Json::array({rnt_variable("Local", "n", wide), rnt_assign(rnt_name("local", "n"), field(a, "f_0")),
+                                   Json{{"node", "Return"}, {"expr", rnt_binary("+", rnt_name("local", "n"), field(a, "f_4"))}}});
+    const Json nowhere = Json{{"node", "Cast"}, {"to", rnt_pointer(twice)}, {"x", rnt_number(0)}, {"type", rnt_pointer(twice)}};
+    const auto crate = rnt_write({{"f", rnt_function("f", params, wide, body)}, {"g", rnt_function("g", params, wide, body)},
+                                  {"h", rnt_function("h", params, wide, Json::array({Json{{"node", "Return"}, {"expr", field(nowhere, "f_0")}}}))}});
+    for (const auto& f : crate.functions) CB_CHECK_EQ(f.why, std::string());
+    CB_CHECK(rnt_has(crate.shared, "pub struct twice {\n    pub f_0: u64,\n    pub gap_8: [u8; 8],\n}"));
+    for (const int k : {0, 1}) CB_CHECK(rnt_has(crate.functions.at(static_cast<std::size_t>(k)).text, "(*((std::ptr::addr_of_mut!((*a)) as *mut u8).add(4) as *mut u64))"));
+    CB_CHECK(rnt_has(crate.functions.at(2).text, "(*std::ptr::null_mut::<twice>()).f_0"));   // (a null pointer used where it stands says what it points to)
+});
+
+// The instruction that stops a program is an assignment and a call through what it gave, with or without a cast to the call's type: one line.
+CB_TEST("translate.rust_native.a_stop_is_one_line", [] {
+    const Json code = rnt_pointer(Json{{"kind", "u8"}}), stop = rnt_name("local", "p");
+    for (const Json& through : {stop, Json{{"node", "Cast"}, {"to", code}, {"x", stop}, {"type", code}}}) {
+        const Json body = Json::array({rnt_variable("Local", "p", code), rnt_assign(stop, rnt_call("invalidInstructionException", Json::array())),
+                                       Json{{"node", "ExprStmt"}, {"expr", Json{{"node", "Call"}, {"target", Json{{"node", "Unary"}, {"op", "*"}, {"x", through}}}, {"args", Json::array()}}}}});
+        const auto crate = rnt_write({{"f", rnt_function("f", Json::array(), Json{{"kind", "void"}}, body)}});
+        CB_CHECK(rnt_has(crate.functions.at(0).text, "unreachable!();"));
+        CB_CHECK(!rnt_has(crate.functions.at(0).text, "transmute"));
+    }
+});

@@ -1766,10 +1766,10 @@
       "exports": [],
       "linked": true,
       "files": 21,
-      "lines": 6164,
+      "lines": 6221,
       "publicHeaderLines": 660,
       "largestFile": "src/backends/rust_native.cpp",
-      "largestFileLines": 1185
+      "largestFileLines": 1211
     },
     {
       "binary": "Language.Swift.lib",
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1687802,
+    "lines": 1687859,
     "exports": 116
   }
 }

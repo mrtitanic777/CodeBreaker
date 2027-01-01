@@ -103,7 +103,7 @@ Source source(const Given& given) {
     const std::string head = std::format(
         "// {}.rs -- decompiled by CodeBreaker; not built, not judged.\n"
         "// {} of {} functions are Rust; {} of them name the file they were written in. The program keeps no names of its functions.\n"
-        "#![allow(dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, static_mut_refs, unused)]\n"
+        "#![allow(dead_code, deref_nullptr, non_camel_case_types, non_snake_case, non_upper_case_globals, static_mut_refs, unused)]\n"
         "#![allow(clippy::all)]\n\n",
         given.name, made.written, crate.functions.size(), made.placed);
     std::string outside, inside;
