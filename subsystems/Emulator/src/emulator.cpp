@@ -679,8 +679,9 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
         } catch (const unicorn_uc::UcFault&) {
         }
     } else {
-        out.exit = Exit::Faulted;
-        out.fault = unicorn_uc::describe_error(status);
+        // (a run stopped because it asked for more memory than one gets was cut off, as at the step limit: the program did not fail there)
+        out.exit = run.truncated() ? Exit::Truncated : Exit::Faulted;
+        if (out.exit == Exit::Faulted) out.fault = unicorn_uc::describe_error(status);
         try {
             out.ret = static_cast<std::uint32_t>(uc.reg_read(reg.eax));
         } catch (const unicorn_uc::UcFault&) {

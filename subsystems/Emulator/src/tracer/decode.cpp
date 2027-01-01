@@ -3,6 +3,7 @@
 #include "emulate/tracer/run.hpp"
 #include "core/text.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
@@ -140,8 +141,14 @@ int64_t callee_pops(const Run *r, uint64_t ret, bool removes_none) {
         return 0;
     if ((after[0] == 0x83 || after[0] == 0x81) && after[1] == 0xC4)   // add esp, imm: the caller's
         return 0;
-    if (ret < 64 || ucl().mem_read(uc, ret - 64, before, 64) != UC_ERR_OK)
+    if (ret < 64)
         return 0;
+    if (ucl().mem_read(uc, ret - 64, before, 64) != UC_ERR_OK) {   // the code begins behind there: no instruction is before it (int3 ends the look back)
+        const uint64_t begin = (ret - 1) & ~(PAGE - 1), none = begin - (ret - 64);
+        if (begin <= ret - 64 || ucl().mem_read(uc, begin, before + none, size_t(ret - begin)) != UC_ERR_OK)
+            return 0;
+        std::fill_n(before, size_t(none), uint8_t(0xCC));
+    }
     // Every run asks it again of the same calls, and finding where the instructions before one start takes up to 60 decodes.
     thread_local std::unordered_map<std::string, Pushes> known;
     const auto [it, fresh] = known.try_emplace(std::string(reinterpret_cast<const char *>(before), 64), Pushes());
