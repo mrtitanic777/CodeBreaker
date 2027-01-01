@@ -1083,8 +1083,8 @@
       ],
       "linked": true,
       "files": 67,
-      "lines": 17390,
-      "publicHeaderLines": 2453,
+      "lines": 17676,
+      "publicHeaderLines": 2474,
       "largestFile": "src/pe_functions.cpp",
       "largestFileLines": 986
     },
@@ -1195,9 +1195,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 106,
-      "lines": 37627,
-      "publicHeaderLines": 2867,
+      "files": 109,
+      "lines": 37852,
+      "publicHeaderLines": 2901,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
     },
@@ -2340,8 +2340,8 @@
       "exports": [],
       "linked": true,
       "files": 231,
-      "lines": 49477,
-      "publicHeaderLines": 5415,
+      "lines": 49487,
+      "publicHeaderLines": 5416,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2486
     },
@@ -2472,7 +2472,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1680004,
+    "lines": 1680525,
     "exports": 116
   }
 }

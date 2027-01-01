@@ -592,6 +592,9 @@ repository; the tests use one made for them.
 - The C was not compiled or judged. "Identical" is the part as `extract` writes it, a DOS program made around the code so that it can be read.
 - The other blocks (setup screens, diagnostics, tables) are unpacked but not decompiled. The code that starts the computer, at the end of
   the chip, is in `bios.rom` as it is.
+- `build` on the extracted folder (2027-01-01) writes the 448 KB chip image again, byte for byte. With seven parts changed and one added, the BIOS's own
+  unpacking routine reads all 23 packed parts back correctly, and its Setup program runs from the image with new settings. That was tried in a
+  small emulator of parts of the computer, not on a Dimension 3000.
 
 ## Xbox 360 titles
 

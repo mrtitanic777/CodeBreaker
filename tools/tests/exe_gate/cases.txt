@@ -298,6 +298,8 @@ x360-image-usage: x360-image
 x360-image-missing: x360-image {work}/no_such.xex {out}/m.x3m
 x360-image-not-xex: x360-image {fmt}/choice.com {out}/m.x3m
 x360-sdk-import-missing: x360-sdk-import --sdk {work}/no_such_sdk
+bios-image-usage: bios-image
+bios-image-not-a-folder: bios-image {fmt}
 boot-image-usage: boot-image
 boot-image-missing: boot-image {work}/no_such/WIN100.BIN {out}/boot
 boot-image-no-overlay: boot-image {fmt}/choice.com {out}/boot

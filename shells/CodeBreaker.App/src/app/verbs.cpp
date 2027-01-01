@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
+#include "build/bios_image.hpp"
 #include "formats/dell_bios.hpp"
 #include "formats/detect.hpp"
 #include "formats/pe.hpp"
@@ -79,6 +80,7 @@ constexpr Mode kModes[] = {
     {"build", "--resources",     "resources",         std::nullopt},
     {"build", "--floppy",        "boot-floppy",       std::nullopt},
     {"build", "--boot-image",    "boot-image",        std::nullopt},
+    {"build", "--bios",          "bios-image",        std::nullopt},
     {"build", "--nasm",          "nasm",              std::nullopt},
     {"build", "--disc",          "disc",              std::nullopt},
     {"build", "--xenon",         "xenon-recompile",   std::nullopt},
@@ -296,7 +298,7 @@ std::optional<Route> route_inspect(std::span<const std::string> args, const Prob
     }
     if (rest.empty()) return std::nullopt;
     switch (first_kind(args, probe)) {
-        case Kind::Folder: case Kind::DriverSource: case Kind::DosSource: case Kind::CSource: return one("reach", std::move(rest));
+        case Kind::Folder: case Kind::DriverSource: case Kind::DosSource: case Kind::CSource: case Kind::BiosFolder: return one("reach", std::move(rest));
         default: return one("info", std::move(rest));
     }
 }
@@ -315,6 +317,7 @@ std::optional<Route> route_build(std::span<const std::string> args, const Probe&
         case Kind::DriverSource: return one("driver-build", std::move(rest));
         case Kind::DosSource: return one("dos-build", std::move(rest));
         case Kind::CSource: return one("build16", std::move(rest));
+        case Kind::BiosFolder: return one("bios-image", std::move(rest));
         case Kind::Folder:
             throw UsageError(std::format("build: '{}' holds no source it knows how to build (assembly or C); name the kind: --dos, --driver, --disc OUT.iso", in.front()));
         default: break;
@@ -378,6 +381,7 @@ std::optional<Route> route_word(std::string_view verb, std::span<const std::stri
 
 // A folder's kind from what is in it (the top level only).
 Kind classify_folder(const stdfs::path& dir) {
+    if (build::bios_image::is_folder(dir)) return Kind::BiosFolder;
     std::error_code ec;
     bool asm_found = false, driver = false, c = false;
     int seen = 0;
@@ -503,8 +507,9 @@ constexpr Picks kPicks[] = {
      "Looks at FILE and takes the files out: a cabinet, a floppy, hard-disk or CD image, an Xbox 360 package or disc, a game archive, a menu, a\n"
      "font, an Xbox 360 program, the program a packer (UPX) packed, a program that decrypts itself as it runs, a Dell BIOS update. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them."},
     {"build",
-     "FOLDER is a source folder; build looks at what is in it: a driver's assembly, a DOS program's assembly, or a 16-bit DLL's C. A .toml file is a\n"
-     "recompiler configuration. A module name or a file is the whole-module build, as before. Name the kind to be sure."},
+     "FOLDER is a source folder; build looks at what is in it: a driver's assembly, a DOS program's assembly, a 16-bit DLL's C, or a BIOS taken\n"
+     "apart by `extract` (its chip image is made again, with what you changed). A .toml file is a recompiler configuration. A module name\n"
+     "or a file is the whole-module build, as before. Name the kind to be sure."},
     {"check",
      "Proves rebuilt source behaves like the original by running both. A .java, .cs or .py file is run against its C++ translation; two driver files\n"
      "are compared entry point by entry point; anything else is a module, reconstructed and judged. `--bytes` asks the stricter, optional question."},

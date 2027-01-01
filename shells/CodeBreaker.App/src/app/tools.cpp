@@ -43,6 +43,7 @@ const std::vector<LeftOut> kLeftOut = {
     {"capture", "it runs the program, which a person should choose to do knowingly, and can take a process id (the command line has it)"},
     {"x360-nand", "it takes an operation and its files or a serial port, typed (the command line has it)"},
     {"boot-image", "it takes the original WIN100.BIN and the rebuilt modules to put in it, a list a person types (the command line has it)"},
+    {"bios-image", "it takes the folder a BIOS was extracted to, which `build FOLDER` recognises (the command line has it)"},
     {"disassemble", "it reads at an address or with a processor a person types (the command line and the assistant's disasm have it)"},
     {"assemble", "it needs the processor the source is for, typed (the command line has it; Rebuild from source assembles a source folder)"},
     {"compile", "it takes the compiler's own options, typed (the command line has it; Rebuild from source compiles a source folder)"},

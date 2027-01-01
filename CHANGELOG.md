@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A changed Dell BIOS becomes a chip image again** (2027-01-01). `extract` a BIOS update, change what you like in `blocks/` and `pictures/`, add parts of your own, and `build FOLDER` writes
+  `bios-new.rom`: changed parts are packed again the way Dell's are, and everything else keeps its bytes. Parts the start code reads straight from the chip, the processor's microcode among
+  them, stay at their address. Without a change the image is the original's, byte for byte. It is an image for a chip programmer or an emulator: the header Dell's own updater
+  checks is not made, so that program cannot install it.
 - **Every routine of the Dimension 3000's BIOS has a name, and routines that answer in a flag say so in the C** (2026-12-31). The video, network and USB option ROMs are known as well: 1,124
   routines and their tables and variables, in `config/knowledge/pc/roms.json`. A ROM whose parts run in segments of their own is read that way, 32-bit code inside a BIOS is found, and a
   known ROM says where its code begins. In the C of any DOS program or ROM, a hand-written routine whose callers test the carry or zero flag returns it (`hdd_dma_allowed` was an empty

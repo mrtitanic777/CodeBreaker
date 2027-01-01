@@ -28,6 +28,9 @@
 
 namespace cb::formats::dell_bios {
 
+// The id write_image gives a block of erased bytes. No BIOS asks for it.
+constexpr std::uint8_t kFiller = 0xFF;
+
 struct Block {
     std::uint8_t id = 0;
     std::uint32_t offset = 0;        // of its 3-byte head, in the chip's image
@@ -55,11 +58,29 @@ std::optional<Bios> open(ByteView file);
 // The data of a packed block; nullopt when it is not packed so (a copy from before its beginning, or an end that is not the block's).
 std::optional<Bytes> unpack(ByteView packed);
 
+// The other way: data as `unpack` reads it, in the fewest bytes the packing allows. Empty for empty data.
+Bytes pack(ByteView data);
+
 // The chain of blocks at the start of a chip's image. FormatError when there is none.
 std::vector<Block> read_blocks(ByteView rom);
 
+// A chip's image with these blocks as its chain, one behind the other in this order, and everything behind the original's chain as it is:
+// the erased room, now smaller or larger, and the code that starts the computer. A block whose id and data one of the original's has keeps
+// its stored bytes, so an image written from its own blocks is the same image; any other is packed, or stored when `packed` is false.
+// The start code reads stored blocks in place, so one that the original has too stays at its address while there is room before it, and
+// keeps its distance from a 16-byte line after that; a block with the id kFiller takes up what is left between.
+// FormatError when the blocks do not fit, or a block to be stored would be taken for a packed one. `offset` and `stored_size` are not read.
+Bytes write_image(ByteView rom, std::span<const Block> blocks);
+
+// The bytes between the chain of blocks and the code at the chip's end: what there is room for.
+std::size_t free_room(ByteView rom);
+
 // The picture a block is: 16 or 256 colours with its palette. nullopt when it is none.
 std::optional<png::Image> picture(ByteView block);
+
+// A picture as a block to put in place of the picture `like`: of its size and its kind (16 or 256 colours). FormatError when the picture has
+// another size, or more colours than `like` has room for.
+Bytes picture_block(const png::Image& image, ByteView like);
 
 // Whether a block is an option ROM: 55h AAh, its size in 512-byte units, and bytes that add up to 0.
 bool is_option_rom(ByteView block);
