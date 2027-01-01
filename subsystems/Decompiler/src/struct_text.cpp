@@ -49,6 +49,10 @@ std::optional<FieldType> kind(std::string_view base, std::size_t stars) {
     return std::nullopt;
 }
 
+namespace {
+constexpr std::int64_t kNoOffset = 0x10000;   // no structure a parameter points at is known to this far
+}
+
 Plan plan(std::string_view module_path, const std::set<std::string>& docs,
           const std::map<std::uint64_t, std::string>& by_va, const std::map<std::string, std::string>& declared,
           const Analysis& analysis) {
@@ -84,6 +88,9 @@ Plan plan(std::string_view module_path, const std::set<std::string>& docs,
     std::map<std::string, std::map<std::int64_t, std::map<FieldType, std::size_t>>> votes;
     for (const auto& [key, sname] : owner) {
         for (const Access& a : analysis.struct_accesses(key.first, key.second)) {
+            // (a number as large as an address is the table, and the parameter its index: VBSCRIPT asks `table[c] & 1` with the table's
+            // address in the instruction, and read the "field" 7cb589c0 of a character, where the original has the table)
+            if (a.offset >= kNoOffset) continue;
             if (auto field = kind(a.base, a.stars)) ++votes[sname][a.offset][*field];
         }
     }

@@ -1,6 +1,7 @@
 // kernel_programs: the kernel writes a few functions as decompiler.exe does, whichever is asked first, and says when it is not for it.
 #include "decompile/kernel_programs.hpp"
 
+#include <format>
 #include <vector>
 
 #include "core/fs.hpp"
@@ -53,6 +54,41 @@ CB_TEST("decompile.kernel_programs.a_few_functions_are_written_as_the_program_wr
     CB_CHECK_EQ(by_kernel({0x401000}), by_program({"401000"}));
     CB_CHECK_EQ(by_kernel({0x40100b, 0x401000}), by_program({"401000", "40100b"}));
     CB_CHECK_EQ(told, std::size_t{4});
+});
+
+// A register points at the table's rows, and is used again for the row's offset: the table is added to it and is no index of it (OLEAUT32's
+// GetInsensitiveCompTbl was `p[0x1ffcd15c]`, the address divided by four, which no program linked elsewhere could put right).
+CB_TEST("decompile.kernel_programs.a_table_added_to_its_index_keeps_its_address", [] {
+    const stdfs::path program = decompiler_program();
+    const stdfs::path languages = stdfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(languages)) throw cb::testing::Skipped("needs the checkout's language files");
+    const cb::fs::ScopedTempDir dir("kernel_programs");
+    const cb::Bytes code = {0x8B, 0x54, 0x24, 0x04,                                          // mov edx,[esp+4]
+                            0x33, 0xC9,                                                      // xor ecx,ecx
+                            0xB8, 0x00, 0x30, 0x40, 0x00,                                    // mov eax,403000h
+                            0x39, 0x10,                                                      // next: cmp [eax],edx
+                            0x74, 0x0C,                                                      // je found
+                            0x83, 0xC0, 0x0C,                                                // add eax,12
+                            0x41,                                                            // inc ecx
+                            0x3D, 0xE0, 0x31, 0x40, 0x00,                                    // cmp eax,4031E0h
+                            0x72, 0xF1,                                                      // jb next
+                            0xC3,                                                            // ret
+                            0x8D, 0x04, 0x49,                                                // found: lea eax,[ecx+ecx*2]
+                            0xC1, 0xE0, 0x02,                                                // shl eax,2
+                            0xC7, 0x80, 0x00, 0x30, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00,      // mov dword [eax+403000h],0
+                            0xC7, 0x80, 0x04, 0x30, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00,      // mov dword [eax+403004h],0
+                            0xC3};                                                           // ret
+    cb::fs::write_file(dir.path() / "code.bin", code);
+    cb::fs::write_file(dir.path() / "data.bin", cb::Bytes(0x1E0, 1));
+    const std::string description = "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(dir.path() / "code.bin") + "\t0\t" + std::format("{:x}", code.size()) +
+                                    "\nbytes\t403000\t" + cb::fs::to_text(dir.path() / "data.bin") + "\t0\t1e0\nF\t401000\tforget\t0\n";
+    cb::fs::write_text(dir.path() / "description.txt", description);
+    const std::optional<stdfs::path> core = kp::kernel_for(program, description);
+    CB_CHECK(core.has_value());
+    const std::string c = kp::decompile(*core, languages, {.key = "table", .description = description}, std::vector<kp::Va>{0x401000}, [](std::size_t) {}).value_or("");
+    CB_CHECK(c.find("forget") != std::string::npos);
+    CB_CHECK(c.find("0x100c") == std::string::npos);   // 403000h / 4
+    CB_CHECK(c.find("403004") != std::string::npos);
 });
 
 CB_TEST("decompile.kernel_programs.what_the_kernel_is_not_asked", [] {

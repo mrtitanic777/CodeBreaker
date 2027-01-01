@@ -6118,6 +6118,13 @@ bool AddTreeState::checkTerm(Varnode *vn,uint8 treeCoeff)
       valid = false;
       return false;
     }
+    // Nor is one that is added: then the constant is the table and the "pointer" its index (`mov eax, [eax*4 + table]`, the register counted
+    // in bytes before). OLEAUT32's GetInsensitiveCompTbl read `p[0x1ffcd15c]`, the table at the place the original has it.
+    uintb added = val & ptrmask;
+    if (ptrsize >= 4 && added >= 0x10000 && baseType->getMetatype() != TYPE_SPACEBASE && data.getArch()->loader->spans(added)) {
+      valid = false;
+      return false;
+    }
     intb sval = sign_extend(val,vn->getSize()*8-1);
     intb rem = (size == 0) ? sval : (sval % size);
     if (rem!=0) {		// constant is not multiple of size
