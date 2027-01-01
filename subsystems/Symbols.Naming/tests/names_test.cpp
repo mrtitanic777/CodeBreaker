@@ -509,10 +509,11 @@ CB_TEST("naming.names.the_digests_are_the_ones_the_original_module_made", [] {
     cb::naming::names::Namer namer(w.services());
     const auto sixteen = namer.bodies(w.lz16);
     CB_CHECK_EQ(sixteen.size(), 39U);
-    CB_CHECK_EQ(sixteen.at(0x10000000), "781e270f7e8b9f48");   // segment 1, offset 0 (selector 0x1000)
-    CB_CHECK_EQ(sixteen.at(0x100000B2), "26ce7fb56b27c0a3");
-    CB_CHECK_EQ(sixteen.at(0x10000116), "cac4b674a92170e1");
-    CB_CHECK_EQ(sixteen.rbegin()->first, 0x10500319U);
+    const auto at = [](unsigned segment, unsigned offset) { return static_cast<nm::Address>(cb::core16::address(segment, offset)); };     // (whatever selectors the segments have)
+    CB_CHECK_EQ(sixteen.at(at(1, 0)), "781e270f7e8b9f48");
+    CB_CHECK_EQ(sixteen.at(at(1, 0xB2)), "26ce7fb56b27c0a3");
+    CB_CHECK_EQ(sixteen.at(at(1, 0x116)), "cac4b674a92170e1");
+    CB_CHECK_EQ(sixteen.rbegin()->first, at(11, 0x319));
     CB_CHECK_EQ(sixteen.rbegin()->second, "691a2ef9acdcface");
     const auto thirty_two = namer.bodies(w.lz32);
     CB_CHECK_EQ(thirty_two.size(), 15U);

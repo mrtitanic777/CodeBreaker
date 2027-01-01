@@ -1961,10 +1961,10 @@
       "exports": [],
       "linked": true,
       "files": 22,
-      "lines": 5516,
+      "lines": 5517,
       "publicHeaderLines": 660,
       "largestFile": "tests/names_test.cpp",
-      "largestFileLines": 1134
+      "largestFileLines": 1135
     },
     {
       "binary": "Toolchain.lib",
@@ -2478,7 +2478,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1545654,
+    "lines": 1545655,
     "exports": 117
   }
 }
