@@ -10,6 +10,9 @@
 // is moved out of the way and the new one moved in (Windows lets the files of a running program be moved), so no helper program is needed and nothing is
 // overwritten in place. When any step fails, every file goes back; when the computer stops in the middle, tidy() does that at the next start.
 //
+// A CodeBreaker that is one file has it simpler: the new program is downloaded beside it, started once to see that it runs here, and the two change
+// places. The old one is deleted at the next start.
+//
 // Only files that come with CodeBreaker are touched: settings.json, the work folder, converted projects and keys stay. `installed-files.txt` in a package
 // lists its files with their SHA-256, so an update knows which ones went away, and which ones the person changed: those are kept in a folder of their own.
 #pragma once
@@ -41,6 +44,7 @@ public:
 };
 
 enum class Layout {
+    One,        // CodeBreaker.exe, which is all of it (core/parts.hpp)
     Package,    // CodeBreaker-X-win64.zip, up to 4.0.1: the program in bin\ of the folder that holds config\.
     Usb,        // CodeBreaker-X.zip: the starter, and all of it in CodeBreaker\ beside it (from a USB stick too)
     Linux,      // CodeBreaker-X-linux-x64.zip: laid out as Package
@@ -49,8 +53,9 @@ enum class Layout {
 
 struct Installation {
     std::filesystem::path top;     // the folder a package's files are placed in
-    std::filesystem::path root;    // the folder with config\ and docs\ (Usb: top\CodeBreaker)
+    std::filesystem::path root;    // the folder with config\ and docs\ (Usb: top\CodeBreaker; One: where its settings are)
     Layout layout = Layout::Checkout;
+    std::filesystem::path program;  // One: the program
 };
 Installation installation_at(const std::filesystem::path& root, const std::filesystem::path& program);
 Installation this_installation();
@@ -68,6 +73,9 @@ struct Release {
 bool newer(std::string_view a, std::string_view b);
 // The "What's new" part of a release's page as plain lines: a table's row is "name: text", a list's item its text; the parts folded away are left out.
 std::vector<std::string> plain_notes(std::string_view markdown);
+// The name a release has the one file under, for this system: CodeBreaker.exe, CodeBreaker-32-bit.exe, CodeBreaker-linux-x64. Always the same, so that
+// .../releases/latest/download/<name> is the newest.
+std::string program_name();
 // The release GitHub's answer (the JSON of releases/latest) describes. UpdateError when it is not one.
 Release read_release(std::string_view answer, Layout layout);
 
@@ -89,6 +97,9 @@ struct Installed {
 Installed install(const Installation& here, const Release& release, const Progress& progress = {});
 // The second half: the package `zip` put in place.
 Installed install_package(const Installation& here, const std::filesystem::path& zip, std::string_view version, const Progress& progress = {});
+
+// The same for a CodeBreaker that is one file, with the new program `fresh` (moved into its place). It is not started first: install() does that.
+Installed install_program(const Installation& here, const std::filesystem::path& fresh);
 
 // Finish what an earlier update left: the replaced files are deleted, or put back when it never got to its end. Quiet, and quick when there is nothing.
 void tidy(const Installation& here);

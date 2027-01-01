@@ -84,7 +84,8 @@ std::vector<Item> make_items(const std::vector<tools::Tool>& tool_list, const st
                   {"Tools", "Ctrl+2", Place::Tools},
                   {"Settings", "Ctrl+3", Place::Settings},
                   {"Settings: Advanced", "Ctrl+,", Place::SettingsAdvanced},
-                  {"Check for updates", "", Place::Update}};
+                  {"Check for updates", "", Place::Update},
+                  {"Licenses", "", Place::Licenses}};
     for (const auto& p : places) {
         Item it;
         it.kind = Kind::GoTo;

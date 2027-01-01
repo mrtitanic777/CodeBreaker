@@ -23,6 +23,9 @@
 #include "core/io.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
+#include "core/parts.hpp"
+#include "core/process.hpp"
+#include "core/sys.hpp"
 #include "core/text.hpp"
 #include "core/version.hpp"
 #include "formats/zip.hpp"
@@ -282,9 +285,42 @@ file_lock::FileLock up_take(const Installation& here, const UpWork& work) {
     }
 }
 
+// One: the new program while it comes, and the old one until the next start, both beside the program (a move within a folder).
+stdfs::path up_beside(const Installation& here, const char* ending) { return stdfs::path(here.program) += ending; }
+constexpr const char* kUpFresh = ".new";
+constexpr const char* kUpOld = ".old";
+
+file_lock::FileLock up_take_program(const Installation& here) {
+    try {
+        fs::make_dirs(here.root);
+        std::optional<file_lock::FileLock> lock = file_lock::try_acquire(here.root / ".update-lock");
+        if (!lock) throw UpdateError("another CodeBreaker is updating this copy already");
+        fs::write_file(up_beside(here, kUpFresh), {});
+        return std::move(*lock);
+    } catch (const IoError& e) {
+        throw UpdateError("CodeBreaker cannot change the folder it is in, so it cannot update itself: " + std::string(e.what()));
+    }
+}
+
+// Whether the new program starts on this computer and is the version it should be: asked before the old one is moved.
+void up_try_program(const stdfs::path& fresh, const std::string& version) {
+    process::ProcessSpec spec;
+    spec.argv = {fs::to_text(fresh), "version"};
+    spec.timeout = std::chrono::seconds(120);   // (a virus scanner reads all of it first)
+    std::string said;
+    try {
+        const process::ProcessResult r = process::run(spec);
+        said = std::string(as_text(r.out)) + std::string(as_text(r.err));
+        if (r.ok() && said.find(version) != std::string::npos) return;
+    } catch (const std::exception& e) {
+        said = e.what();
+    }
+    throw UpdateError("the new CodeBreaker did not pass its test start on this computer, so the one you have stays. It said: " + std::string(text::trim(std::string_view(said).substr(0, 300))));
+}
+
 void up_need_space(const Installation& here, std::uint64_t bytes) {
     std::error_code ec;
-    const stdfs::space_info space = stdfs::space(here.root, ec);
+    const stdfs::space_info space = stdfs::space(here.top, ec);
     if (!ec && space.available < bytes)
         throw UpdateError("the update needs " + std::to_string((bytes >> 20) + 1) + " MB of free space on the disk CodeBreaker is on; it has " + std::to_string(space.available >> 20) + " MB");
 }
@@ -405,7 +441,7 @@ Installed up_place(const Installation& here, const UpWork& work, const stdfs::pa
 }  // namespace
 
 Installation installation_at(const stdfs::path& root, const stdfs::path& program) {
-    Installation here{root, root, Layout::Checkout};
+    Installation here{root, root, Layout::Checkout, {}};
     std::error_code ec;
     if (stdfs::exists(root / ".git", ec)) return here;
     const stdfs::path folder = program.parent_path();
@@ -423,7 +459,16 @@ Installation installation_at(const stdfs::path& root, const stdfs::path& program
     return here;
 }
 
-Installation this_installation() { return installation_at(config::current().checkout_root(), fs::executable_path()); }
+Installation this_installation() {
+    // (built from source it has no files in it, and is no download)
+    if (parts::has(sys::kWindows ? "Core.dll" : "Core.so")) {
+        const stdfs::path program = fs::executable_path(), home = parts::home().folder;
+        return {program.parent_path(), home, data_file::is_root(home) ? Layout::One : Layout::Checkout, program};
+    }
+    return installation_at(config::current().checkout_root(), fs::executable_path());
+}
+
+std::string program_name() { return !sys::kWindows ? "CodeBreaker-linux-x64" : sizeof(void*) == 8 ? "CodeBreaker.exe" : "CodeBreaker-32-bit.exe"; }
 
 bool newer(std::string_view a, std::string_view b) {
     const std::vector<int> left = up_numbers(a), right = up_numbers(b);
@@ -473,7 +518,7 @@ Release read_release(std::string_view answer, Layout layout) {
         r.page = doc.at("html_url").get<std::string>();
         if (doc.contains("body") && doc["body"].is_string()) r.notes = plain_notes(doc["body"].get<std::string>());
         if (layout == Layout::Checkout) return r;
-        const std::string wanted = "CodeBreaker-" + r.version + (layout == Layout::Usb ? ".zip" : layout == Layout::Linux ? "-linux-x64.zip" : "-win64.zip");
+        const std::string wanted = layout == Layout::One ? program_name() : "CodeBreaker-" + r.version + (layout == Layout::Usb ? ".zip" : layout == Layout::Linux ? "-linux-x64.zip" : "-win64.zip");
         for (const Json& asset : doc.at("assets")) {
             if (asset.at("name").get<std::string>() != wanted) continue;
             const std::string url = asset.at("browser_download_url").get<std::string>();
@@ -509,6 +554,22 @@ std::optional<Release> look(const Installation& here, std::string_view current) 
 
 Installed install(const Installation& here, const Release& release, const Progress& progress) {
     if (here.layout != Layout::Checkout && release.url.empty()) throw UpdateError("release " + release.version + " has no package for this installation. See " + release.page);
+    if (here.layout == Layout::One) {
+        file_lock::FileLock lock = up_take_program(here);
+        const stdfs::path fresh = up_beside(here, kUpFresh);
+        try {
+            up_need_space(here, release.size);
+            up_download(release, fresh, progress);
+            if (progress && !progress({Stage::Installing, 0, 1})) throw UpdateStopped("the update was stopped; nothing was changed");
+            up_mark_program(fresh, fs::read_file(fresh));
+            up_try_program(fresh, release.version);
+            return install_program(here, fresh);
+        } catch (...) {
+            std::error_code ec;
+            stdfs::remove(fresh, ec);
+            throw;
+        }
+    }
     const UpWork work(here);
     file_lock::FileLock lock = up_take(here, work);
     try {
@@ -540,8 +601,33 @@ Installed install_package(const Installation& here, const stdfs::path& zip, std:
     }
 }
 
+Installed install_program(const Installation& here, const stdfs::path& fresh) {
+    const stdfs::path old = up_beside(here, kUpOld);
+    std::error_code ec;
+    stdfs::remove(old, ec);
+    up_move(here.program, old);
+    try {
+        up_move(fresh, here.program);
+    } catch (const UpdateError& e) {
+        up_move(old, here.program);
+        throw UpdateError(std::string(e.what()) + " Everything is as it was.");
+    }
+    return {1, std::nullopt};
+}
+
 void tidy(const Installation& here) {
     if (here.layout == Layout::Checkout) return;
+    if (here.layout == Layout::One) {
+        std::error_code ec;
+        if (!up_is_file(up_beside(here, kUpOld)) && !up_is_file(up_beside(here, kUpFresh))) return;
+        try {
+            const std::optional<file_lock::FileLock> lock = file_lock::try_acquire(here.root / ".update-lock");
+            if (!lock) return;   // (an update is at work)
+            for (const char* ending : {kUpOld, kUpFresh}) stdfs::remove(up_beside(here, ending), ec);   // (one that still runs stays until the next start)
+        } catch (const std::exception&) {
+        }
+        return;
+    }
     const UpWork work(here);
     std::error_code ec;
     if (!stdfs::is_directory(work.folder, ec)) return;
@@ -681,7 +767,8 @@ int command(std::span<const std::string> args) {
         flush_out();
         return true;
     });
-    out("CodeBreaker {} is installed ({} files changed). It is used from the next start.\n", release->version, done.files);
+    const std::string changed = here.layout == Layout::One ? std::string() : " (" + std::to_string(done.files) + " files changed)";
+    out("CodeBreaker {} is installed{}. It is used from the next start.\n", release->version, changed);
     if (done.kept) out("Files of CodeBreaker's that you had changed are in {}\n", fs::to_text(*done.kept));
     return kExitOk;
 }

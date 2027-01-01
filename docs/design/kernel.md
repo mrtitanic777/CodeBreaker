@@ -70,7 +70,8 @@ library (`Core.dll.Objects`), and linked twice:
 Nothing is unpacked. The one program finds a part by asking itself (`CbProgram_GetPartName`, [parts.hpp](../../kernel/Runtime/include/core/parts.hpp)),
 "loads" one by looking in its own export list, and starts `Judge.exe` or a worker as a second copy of itself under that name. The judge is a process of
 its own in both forms, so what may record "verified" is the same. The one program keeps its settings, keys and cache in the user's application data
-(`CodeBreaker` folder), or in `CodeBreaker data` beside it on a USB stick.
+(`CodeBreaker` folder), or in `CodeBreaker data` beside it on a USB stick. A format driver of someone else's goes into `Addons` beside it
+([add-ons](../guides/add-ons.md)); the judge loads none.
 
 Measured on December 31, 2026, 64-bit, the same source in both forms: 102 MB against 150 MB on disk; `version` in 0.051 s against 0.057 s, with 8 MB
 of memory against 11; `version.dll` decompiled in 4.66 s against 4.71, with 162 MB against 172; LZEXPAND.DLL rebuilt in 18.2 s against 19.3, with

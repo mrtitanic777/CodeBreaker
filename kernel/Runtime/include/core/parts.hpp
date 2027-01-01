@@ -32,6 +32,10 @@ struct Home {
 const Home& home();
 Home home_of(const std::filesystem::path& program);   // (the same for the one program at `program`)
 
+// The licenses of CodeBreaker and of what others wrote in it: LICENSES.txt of a download (built in, perhaps: read it with core/fs.hpp), NOTICE of a
+// checkout. Empty when there is neither.
+std::filesystem::path licenses();
+
 // The program this process is, for one that starts more of itself: the running file, or, when it was started as a part, that part's place
 // (run_as, said once at the start of main).
 void run_as(std::string_view file_name);
