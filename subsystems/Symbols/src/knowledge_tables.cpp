@@ -160,12 +160,19 @@ private:
 };
 
 
-// The base's declarations, a name at a time.
+// The Windows SDK's declarations, for 64-bit modules, kept apart: read only when the SDK changes, and never with the period headers.
+void make_win64(Store& store, const prototypes::HeaderFolders& folders) {
+    store.ensure_told({"win64", "prototype"}, prototypes::stamp64(folders),
+                      [&](const Store::RowTold& tell) { tell_rows(prototypes::read_headers64(folders), tell); }, "the Windows SDK", Origin::Derived);
+}
+
+// The base's declarations, a name at a time. The 64-bit ones are the most by far and are made when the first is asked for: a 16- or 32-bit module
+// needs none of them.
 class KeptPrototypes : public prototypes::PrototypeSource {
 public:
-    KeptPrototypes(Store& store, bool w64) : store_(store), w64_(w64) {}
+    KeptPrototypes(Store& store, prototypes::HeaderFolders folders) : store_(store), folders_(std::move(folders)) {}
     std::optional<prototypes::Prototype> find(const std::string& name, prototypes::Bits bits) const override {
-        if (bits == prototypes::Bits::W64 && !w64_) return std::nullopt;
+        if (bits == prototypes::Bits::W64 && !has_win64()) return std::nullopt;
         const std::optional<Value> row = store_.get(bits == prototypes::Bits::W16 ? "win16" : bits == prototypes::Bits::W64 ? "win64" : "win32", "prototype", name);
         return row ? std::optional(prototype_of(*row)) : std::nullopt;
     }
@@ -176,12 +183,19 @@ public:
     }
     prototypes::Headers all() const override {
         return {map_of(store_.table("win32", "prototype")), map_of(store_.table("win16", "prototype")),
-                w64_ ? map_of(store_.table("win64", "prototype")) : prototypes::PrototypeMap()};
+                has_win64() ? map_of(store_.table("win64", "prototype")) : prototypes::PrototypeMap()};
     }
 
 private:
+    bool has_win64() const {
+        if (folders_.w64.empty()) return false;
+        std::call_once(win64_made_, [&] { make_win64(store_, folders_); });
+        return true;
+    }
+
     Store& store_;
-    bool w64_;
+    prototypes::HeaderFolders folders_;
+    mutable std::once_flag win64_made_;
 };
 
 // {NAME: as the headers write it}: the 16-bit headers' before the 32-bit ones'.
@@ -210,11 +224,10 @@ const prototypes::PrototypeTable& prototypes_of(knowledge::Knowledge& kb) {
         store.ensure_told({"win32", "prototype"}, stamp, [&](const Store::RowTold& tell) { tell_rows(headers().w32, tell); }, "the headers", Origin::Derived);
         store.ensure_told({"win16", "prototype"}, stamp, [&](const Store::RowTold& tell) { tell_rows(headers().w16, tell); }, "the headers", Origin::Derived);
         store.ensure_made({"windows", "prototype.spelling"}, stamp, [&] { return spellings(headers()); }, "the headers", Origin::Derived);
-        // (the Windows SDK's declarations, for 64-bit modules, kept apart: read only when the SDK changes, and never with the period headers)
-        if (!folders.w64.empty())
-            store.ensure_told({"win64", "prototype"}, prototypes::stamp64(folders),
-                              [&](const Store::RowTold& tell) { tell_rows(prototypes::read_headers64(folders), tell); }, "the Windows SDK", Origin::Derived);
-        return std::make_shared<prototypes::PrototypeTable>(std::make_unique<const KeptPrototypes>(store, !folders.w64.empty()));
+        read.reset();
+        // (rows of an SDK that has changed are made again now: what was made from them is judged by them before anything asks for one)
+        if (!folders.w64.empty() && store.stamp_of("win64", "prototype")) make_win64(store, folders);
+        return std::make_shared<prototypes::PrototypeTable>(std::make_unique<const KeptPrototypes>(store, folders));
     });
     return *static_cast<const prototypes::PrototypeTable*>(made.get());
 }

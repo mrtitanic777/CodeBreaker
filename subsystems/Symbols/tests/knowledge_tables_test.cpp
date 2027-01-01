@@ -87,6 +87,26 @@ CB_TEST("symbols.knowledge_tables.prototype_rows_survive_the_trip_through_the_ba
     CB_CHECK(*box2 == direct);
 });
 
+CB_TEST("symbols.knowledge_tables.the_64_bit_prototypes_are_made_when_one_is_asked_for", [] {
+    TestKnowledge t(true);
+    const std::filesystem::path sdk = t.dir.path() / "um";
+    fs::write_text(sdk / "winuser.h", "WINUSERAPI LONG_PTR WINAPI GetWindowLongPtrA(HWND hWnd, int nIndex);\n");
+    t.folders.w64 = {sdk};
+    t.kb = std::make_unique<Knowledge>(t.store, t.folders);
+    CB_CHECK(symbols::prototype(*t.kb, "pe", "GetDlgItem") != nullptr);
+    CB_CHECK(!t.store.stamp_of("win64", "prototype").has_value());   // (a 32-bit module's question made none)
+    const auto* get = symbols::prototype(*t.kb, "win64", "GetWindowLongPtrA");
+    CB_CHECK(get != nullptr);
+    CB_CHECK_EQ(get->returns, "LONG_PTR");
+    CB_CHECK_EQ(t.store.table("win64", "prototype").size(), std::size_t{1});
+
+    // another SDK: the rows that are there are made again by the first question, a 32-bit one too
+    fs::write_text(sdk / "winbase.h", "WINBASEAPI BOOL WINAPI CloseHandle(HANDLE hObject);\n");
+    Knowledge again(t.store, t.folders);
+    CB_CHECK(symbols::prototype(again, "pe", "GetDlgItem") != nullptr);
+    CB_CHECK_EQ(t.store.table("win64", "prototype").size(), std::size_t{2});
+});
+
 CB_TEST("symbols.knowledge_tables.signatures_of_the_real_files", [] {
     TestKnowledge t;
     const auto rows16 = symbols::signatures(*t.kb, "ne");
