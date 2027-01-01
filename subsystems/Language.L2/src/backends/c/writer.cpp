@@ -64,6 +64,9 @@ std::string record_text(const ir::RecordType& t) {
     return std::string(t.packed && *t.packed ? "_Packed " : "") + "struct { " + py::join(" ", fields) + " }";
 }
 
+// The word for a function that is called through a pointer: one whose object is in ECX (a C++ method) has its own, declared in the program's header.
+const char* function_word(const ir::FnType& fn) { return fn.conv == ir::CallingConvention::Thiscall ? "code_thiscall" : "code"; }
+
 }  // namespace
 
 TypeStack type_stack(const ir::Type* t) {
@@ -96,10 +99,11 @@ TypeStack type_stack(const ir::Type* t) {
         } else if (std::holds_alternative<ir::FnPtrType>(t->body)) {
             r.mods.push_back("ptr");
             r.is_ptr.push_back(true);
-            r.base = "code";
+            const ir::TypeP& fn = std::get<ir::FnPtrType>(t->body).fn;
+            r.base = fn && std::holds_alternative<ir::FnType>(fn->body) ? function_word(std::get<ir::FnType>(fn->body)) : "code";
             return r;
-        } else if (std::holds_alternative<ir::FnType>(t->body)) {
-            r.base = "code";
+        } else if (const auto* fn = std::get_if<ir::FnType>(&t->body)) {
+            r.base = function_word(*fn);
             return r;
         } else if (const auto* a = std::get_if<ir::ArrayType>(&t->body)) {
             r.mods.push_back(a->count ? std::to_string(*a->count) : std::string());

@@ -520,7 +520,7 @@ std::vector<std::pair<std::string, std::vector<std::pair<decompile::decompiler::
 void KitEnvironment::finish(const stdfs::path& module, const Finished& source) {
     (void)knowledge();   // (it holds the SDK)
     const formats::pe::Image pe = formats::pe::Image::open(module);
-    const analyze::Image image = analyze::image::load_pe(pe, decompile::environment::function_starts(pe));
+    analyze::Image image = analyze::image::load_pe(pe, decompile::environment::function_starts(pe));
     source::plain_names::Evidence evidence;
     evidence.sdk = &impl_->describing->sdk();
     evidence.image = &pe;
@@ -528,6 +528,11 @@ void KitEnvironment::finish(const stdfs::path& module, const Finished& source) {
         const auto found = analyze::strings::string_at(image, static_cast<analyze::Va>(address));
         if (!found) return std::nullopt;
         return source::plain_names::Text{found->text, found->encoding == analyze::strings::Encoding::Wide};
+    };
+    evidence.is_code = [&image, looked = false](std::uint32_t address) mutable {
+        if (!looked) image.discover();   // (the functions only a table or a pointer leads to)
+        looked = true;
+        return image.is_function(address) || image.covering(address) != nullptr;
     };
     try {
         naming::Workbench bench(symbols::Environment{&impl_->corpus, &impl_->config});

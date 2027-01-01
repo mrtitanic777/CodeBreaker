@@ -1612,13 +1612,13 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
         text = std::move(r.text);
         files = std::move(r.files);
     } else if (!pe_places.empty()) {   // a 32-bit program as its source files, where every function has its place
-        const auto written = static_cast<std::size_t>(std::count_if(order.begin(), order.end(), [&](const std::string& n) { return texts.find(n) != nullptr; }));
-        std::map<std::string, std::size_t> places;   // (a text is copied for each place but its last)
-        for (const auto& [va, name] : pe_places) ++places[name];
+        const std::set<std::string> functions_named(order.begin(), order.end());
+        const auto written = static_cast<std::size_t>(std::ranges::count_if(functions_named, [&](const std::string& n) { return texts.find(n) != nullptr; }));
+        std::set<std::string> placed;   // (one name at two addresses -- SHELL32's two copies of __alloca_probe -- is one function to C: written at the first)
         std::vector<std::tuple<pe_split::Va, std::string, std::string>> named;
         for (const auto& [va, name] : pe_places)
-            if (std::string* body = texts.find(name); body != nullptr)
-                named.emplace_back(static_cast<pe_split::Va>(va), name, --places[name] == 0 ? std::move(*body) : *body);
+            if (std::string* body = texts.find(name); body != nullptr && placed.insert(name).second)
+                named.emplace_back(static_cast<pe_split::Va>(va), name, std::move(*body));
         if (named.size() == written) {
             const formats::pe_functions::PeCarve carve = formats::pe_functions::PeCarve::open(module);
             const std::vector<pe_split::Function> functions = pe_split::functions_of(carve, named);

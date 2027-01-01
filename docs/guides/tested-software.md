@@ -480,7 +480,9 @@ The Intel files of the Workstation CD (build 1381), the user's own, kept outside
 - **All 1,357 programs, DLLs and drivers** convert and are rebuilt byte for byte (2026-12-30). That is the rebuilt assembly; the C is checked program by program:
 - **58 keyboard layouts (`KBD*.DLL`)**, compiled from their C with Visual C++ 4.0, hold the original's data.
 - **WSHNETBS.DLL, USERINIT.EXE and SPOOLSS.DLL**, compiled from their C with Visual C++ 4.0, answer as the originals do, function by function, in a program that stands in for Windows
-  (SPOOLSS: 16,440 questions to 274 functions; two C runtime helpers cannot be asked that way). None has run in Windows NT itself yet.
+  (SPOOLSS: 16,440 questions to 274 functions; two C runtime helpers cannot be asked that way).
+- **Running in Windows NT 4.0 itself**, in a virtual machine, in place of Microsoft's (2027-01-01): the US keyboard layout, Solitaire, Winver, Character Map and Task Manager, each compiled from
+  its C. Task Manager shows the same numbers as the original beside it.
 
 ### Windows x64 (64-bit PE32+)
 

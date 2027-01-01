@@ -560,6 +560,16 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
             decls.push_back("#pragma aux " + n + " \"_*\" parm " + (internal::has(heading, "__cdecl") ? "caller" : "routine") + taken + value + " modify exact [eax ecx edx];");
         }
     }
+    // (one that has no C -- an assembly routine C cannot say -- and whose address is used, or that is called: declared, as what the program is built
+    // with beside its C. NTOSKRNL's V86TrapDRecovery.)
+    for (const std::string& n : order)
+        if (const std::string* text = out.find(n); !declared.contains(n) && (text == nullptr || text->empty()) && (names.contains(n) || called.contains(n)))
+            decls.push_back("int4 __cdecl " + n + "();");
+    // (calls of methods through a table, their object in ECX: the type they are called through)
+    if (std::ranges::any_of(out, [](const auto& f) { return internal::has(f.second, "(code_thiscall *"); })) {
+        decls.push_back("typedef int4 code_thiscall();");
+        decls.push_back("#pragma aux code_thiscall \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];");
+    }
     // the core's names for values of sizes C has no type for (5 bytes of a 64-bit product, 10 of a floating-point register): each is
     // given the next type that holds it. One left undeclared in a function's heading broke the header, and with it every function of
     // the module.
@@ -692,18 +702,31 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     }
 
     // Each `__try` the decompiler was shown, in its own words.
+    std::map<Va, std::size_t> uncaught;   // the cells of those that could not be written, each with its place in codebreaker_not_caught
     std::vector<std::string> finals;
     for (const auto& [va, frame] : got.tries) {
         const auto name = got.by_va.find(va);
         if (name == got.by_va.end() || !out.contains(name->second) || out.at(name->second).empty()) continue;
-        if (std::optional<std::string> with = tries::written(out.at(name->second), frame)) {
+        std::string why;
+        if (std::optional<std::string> with = tries::written(out.at(name->second), frame, &why)) {
             out.insert_or_assign(name->second, std::move(*with));
             // (the code of its `__finally` is in it now, and no function of its own)
             for (const Va block : frame.finals)
                 if (const auto part = got.by_va.find(block); part != got.by_va.end()) finals.push_back(part->second);
         }
-        else out.insert_or_assign(name->second, "/* its __try could not be written: the globals from " + std::format("{:x}", frame.markers.front().cell) + " on stand for where it begins and ends */\n" + out.at(name->second));
+        else {
+            // (left as it is shown, with the cells that say where the `__try` begins and ends in a variable: it does what it does where no exception comes, which
+            // is not caught. At their made-up addresses there is nothing, and every call of the function stopped the program: WINMM's ValidateReadPointer.)
+            for (const tries::Marker& m : frame.markers)
+                for (const Va at : {m.cell, m.cell + 4, m.cell + 8, m.cell + 12}) {
+                    const std::string number = std::format("*){:#x})", at), number8 = std::format("*)0x{:08x})", at);
+                    for (const std::string& there : {number, number8})
+                        if (internal::has(preamble, there)) preamble = text::replace_all(preamble, there, std::format("*)&codebreaker_not_caught[{}])", uncaught.emplace(at, uncaught.size()).first->second));
+                }
+            out.insert_or_assign(name->second, "/* its __try could not be written (" + why + "): an exception in it is not caught */\n" + out.at(name->second));
+        }
     }
+    if (!uncaught.empty()) preamble += std::format("static uint4 codebreaker_not_caught[{}];   /* stands for where a __try that could not be written begins and ends */\n", uncaught.size());
 
     std::set<std::string> c_functions;   // whose caller takes the arguments off
     for (const std::string& line : decls)

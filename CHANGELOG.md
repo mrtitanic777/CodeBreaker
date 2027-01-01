@@ -10,6 +10,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **CodeBreaker for Linux is one file as well** (2027-01-01): `CodeBreaker-linux-x64` holds everything, as the one-file program for Windows does, and leaves nothing beside itself. Every
   build on GitHub starts it, converts a program and draws the window with it on Ubuntu 22.04, Debian 12, Fedora and Arch. It is not in the downloads yet.
 - **`version --licenses` shows CodeBreaker's own license and NOTICE too** (2027-01-01), which says whose each part is.
+- **64-bit arithmetic in 32-bit programs is written as arithmetic** (2027-01-01): `(total * 100) / elapsed` in place of calls of `_allmul`, `_alldiv`, `_allshr` and the others, whose upper half was
+  lost. Windows NT 4.0's Task Manager, built from its C, runs in it and shows the right numbers; over 100 of its programs use these, the disk drivers among them.
 - **16-bit functions return as much as the original's** (2027-01-01). The ending that functions a Windows library exports have hid the upper half of a long: LZEXPAND's `LZSeek` and ten others
   returned two of their four bytes. The other way round, 53 functions of Windows 95 that return nothing and end with a question whether a far pointer is null were taken for longs.
 - **Calls through a pointer in DOS programs** (2027-01-01): a far call is no longer handed the code segment as an argument, and a near call is written as a near call, not as a far one that
@@ -19,6 +21,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   still not found. A program with the table is read as before.
 - **HFS Plus disks open** (2027-01-01): `inspect`, `list` and `extract` read a Mac OS Extended volume, at the start of an image or after boot code, with files in many pieces and resource forks
   (each as `<name>.rsrc`). Nothing is written to one, and files the system keeps compressed are not unpacked.
+- **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
+  behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
+  be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.
+- **C calls the methods of a C++ object with their object** (2027-01-01). A call through an object's table, `(**(code_thiscall **)(*page + 0x18))(page)`, passes the object in ECX, in a loop over
+  several objects as well. Without it a program written in C++ and brought back as C stopped at its first such call.
+- **Tables that lie among the code are variables** (2027-01-01), a name at two addresses is written once, and functions without C that others use are declared: SHELL32 of Windows NT 4.0 builds
+  from its C.
 - **A changed Dell BIOS becomes a chip image again** (2027-01-01). `extract` a BIOS update, change what you like in `blocks/` and `pictures/`, add parts of your own, and `build FOLDER` writes
   `bios-new.rom`: changed parts are packed again the way Dell's are, and everything else keeps its bytes. Parts the start code reads straight from the chip, the processor's microcode among
   them, stay at their address. Without a change the image is the original's, byte for byte. It is an image for a chip programmer or an emulator: the header Dell's own updater

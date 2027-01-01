@@ -1370,7 +1370,13 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
         }
     } catch (const nl2::LibraryError& e) {
         const std::string& kind = e.type();
-        if (kind == "Decline") return text;
+        if (kind == "Decline") {   // (what C has no way to write: a 32-bit program's source files list the function, with the reason)
+            const auto* at = notes.l2->origin ? std::get_if<ir::OriginVa>(notes.l2->origin.get()) : nullptr;
+            const auto* method = ir::get<ir::MethodDecl>(notes.l2);
+            if (module != nullptr && module->path == c_text::ModuleFacts::Path::Flat32 && at != nullptr && method != nullptr && method->sym != nullptr)
+                not_made(static_cast<Va>(at->va), method->sym->name, std::string("C cannot say it: ") + e.what());
+            return text;
+        }
         if (kind == nl2::fault::bad_value || kind == nl2::fault::missing) {   // a document the back end could not read: the printed C stays, and says so
             notes.l2_fallback = std::format("{}: {}", kind, e.what());
             log::warn(std::format("c_from_l2: the C back end could not read the document ({}); the printed C stays", notes.l2_fallback));

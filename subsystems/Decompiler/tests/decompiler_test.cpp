@@ -1180,6 +1180,30 @@ CB_TEST("decompile.decompiler.a_number_past_the_end_of_a_small_array_is_the_numb
     CB_CHECK_EQ(dt_has(text, "stack0xfff8 >> 0x10") && !dt_has(text, "*)stack0xfff8") ? string() : text, string());
 });
 
+// Task Manager of Windows NT 4.0 showed 143% CPU: what _allmul and _alldiv gave back was half of it.
+CB_TEST("decompile.decompiler.the_helpers_for_64_bit_numbers_are_operators", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    cb::Bytes code{0x6A, 0x00, 0x6A, 0x64, 0xFF, 0x74, 0x24, 0x10, 0xFF, 0x74, 0x24, 0x10,   // push 0 / push 100 / push [esp + 10h] twice: the first argument
+               0xE8, 0x6F, 0x00, 0x00, 0x00,                                             // call _allmul (1080h)
+               0xFF, 0x74, 0x24, 0x10, 0xFF, 0x74, 0x24, 0x10, 0x52, 0x50,               // push [esp + 10h] twice: the second / push edx / push eax
+               0xE8, 0x70, 0x00, 0x00, 0x00,                                             // call _alldiv (1090h)
+               0xB1, 0x03,                                                               // mov cl, 3
+               0xE8, 0x79, 0x00, 0x00, 0x00,                                             // call _allshr (10A0h)
+               0xC2, 0x10, 0x00};                                                        // ret 10h
+    code.resize(0xB0, 0xC3);
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\tb0\nF\t10000000\task\t16\t__stdcall\t4\nF\t10000080\t_allmul\t16\nF\t10000090\t_alldiv\t16\nF\t100000a0\t_allshr\t0\nresultread\t10000000\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("ask");
+    CB_CHECK_EQ(!dt_has(text, "_allmul(") && !dt_has(text, "_alldiv(") && !dt_has(text, "_allshr(") && dt_has(text, "(int8)(") && dt_has(text, "* 100") && dt_has(text, "/ (int8)CONCAT44(") && dt_has(text, ">> 3") ? string() : text, string());
+});
+
 // WINHLP32's 41210C: a word of a record, copied and never counted with, compared with FFFFh. Written as an unsigned number it is never -1, and the C compiler
 // left the test out: Windows 95's first start said it could not open WINDOWS.CNT.
 CB_TEST("decompile.decompiler.a_word_of_no_known_kind_can_be_minus_one", [] {

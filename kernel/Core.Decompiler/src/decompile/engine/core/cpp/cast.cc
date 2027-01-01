@@ -455,6 +455,15 @@ Datatype *CastStrategyC::arithmeticOutputStandard(const PcodeOp *op)
   if (res1->getMetatype() == TYPE_BOOL)	// Treat boolean as if it is cast to an integer
     res1 = tlst->getBase(res1->getSize(),TYPE_INT);
   Datatype *res2;
+  // (a variable of no known type is declared as an unsigned number: what is counted with it is unsigned in C)
+  bool isUnsigned = false;
+  for(int4 i=0;i<op->numInput();++i) {
+    const Varnode *vn = op->getIn(i);
+    if (vn->isConstant() || vn->getSize() < promoteSize) continue;
+    type_metatype meta = declaredFacing(vn,op,true)->getMetatype();
+    if (meta == TYPE_UNKNOWN || meta == TYPE_UINT)
+      isUnsigned = true;
+  }
 
   for(int4 i=1;i<op->numInput();++i) {
     res2 = op->getIn(i)->getHighTypeReadFacing(op);
@@ -462,6 +471,8 @@ Datatype *CastStrategyC::arithmeticOutputStandard(const PcodeOp *op)
     if (0>res2->typeOrder(*res1))
       res1 = res2;
   }
+  if (isUnsigned && res1->getMetatype() == TYPE_INT)
+    res1 = tlst->getBase(res1->getSize(),TYPE_UINT);
   return res1;
 }
 

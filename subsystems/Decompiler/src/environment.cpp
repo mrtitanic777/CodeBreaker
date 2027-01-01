@@ -325,7 +325,7 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
         if (image.bits() == 32 && analyze::pointer_calls::hands_on(image.function(start))) out.hand_on.insert(start);
         std::int64_t arguments = 0;
         for (const auto& [site, call] : analyze::pointer_calls::of_function(image, start, facts, bytes, &arguments))
-            out.pointer_calls[site] = {call.bytes, call.caller_removes, call.object, start, call.guessed};
+            out.pointer_calls[site] = {call.bytes, call.caller_removes, call.object, start, call.guessed, call.method};
         // (an argument a function without a frame reads after its first call: MMSYS's 7C471400 writes the title of a tab to its second, and was one of a
         // single argument that read the other from nowhere)
         const auto fact = facts.find(start);

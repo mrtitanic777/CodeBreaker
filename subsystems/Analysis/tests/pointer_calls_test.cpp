@@ -178,6 +178,7 @@ CB_TEST("analyze.pointer_calls.a_c_function_and_a_method_that_takes_its_object_i
     CB_CHECK(found.at(one).caller_removes);
     CB_CHECK(!found.at(one).object);
     CB_CHECK(found.at(two).object);
+    CB_CHECK(!found.at(one).method && found.at(two).method);
 });
 
 // OLEAUT32's 7FEFA2DD: written without the object, the call gave the method an address on the stack, and REGSVR32 crashed.
@@ -195,7 +196,7 @@ CB_TEST("analyze.pointer_calls.an_object_in_ecx_since_the_entry_is_handed_over",
     a.ret();
     const auto found = calls(a);
     CB_CHECK_EQ(found.at(one).bytes, 4);
-    CB_CHECK(found.at(one).object);
+    CB_CHECK(found.at(one).object && found.at(one).method);
 });
 
 CB_TEST("analyze.pointer_calls.an_object_that_is_pushed_or_no_longer_in_ecx_is_not_handed_over_there", [] {
@@ -212,8 +213,24 @@ CB_TEST("analyze.pointer_calls.an_object_that_is_pushed_or_no_longer_in_ecx_is_n
     a.ret();
     const auto found = calls(a);
     CB_CHECK_EQ(found.at(one).bytes, 4);
-    CB_CHECK(!found.at(one).object);
-    CB_CHECK(!found.at(two).object);
+    CB_CHECK(!found.at(one).object && !found.at(one).method);
+    CB_CHECK(!found.at(two).object && !found.at(two).method);
+});
+
+// Windows NT 4.0's Task Manager calls a method of each of its pages: on the second round of the loop EAX was no longer known as the table of ECX.
+CB_TEST("analyze.pointer_calls.an_object_out_of_a_list_in_a_loop_is_handed_over", [] {
+    test::Asm a(kCode);
+    a.raw({0x56, 0xBE, 0x00, 0x30, 0x00, 0x00});   // push esi / mov esi, 3000h
+    a.raw({0x8B, 0x0E});                    // again: mov ecx, [esi]
+    a.raw({0x83, 0xC6, 0x04});              // add esi, 4
+    a.raw({0x8B, 0x01});                    // mov eax, [ecx]
+    const Va one = a.here();
+    a.raw({0xFF, 0x50, 0x18});              // call [eax + 18h]
+    a.raw({0x81, 0xFE, 0x0C, 0x30, 0x00, 0x00});   // cmp esi, 300Ch
+    a.raw({0x72, 0xEE});                    // jb again
+    a.raw({0x5E});                          // pop esi
+    a.ret();
+    CB_CHECK(calls(a).at(one).method);
 });
 
 CB_TEST("analyze.pointer_calls.what_holds_on_one_way_only_is_not_taken_for_the_object", [] {
