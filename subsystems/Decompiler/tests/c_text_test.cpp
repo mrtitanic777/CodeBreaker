@@ -764,6 +764,20 @@ CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {
     for (const char* name : {"#define rdtsc() codebreaker_rdtsc()\n", "#define rdmsr(n) codebreaker_rdmsr(n)\n", "#define wrmsr(n, v) codebreaker_wrmsr(n, v)\n"}) CB_CHECK(registers.find(name) != string::npos);
 });
 
+// XCHG with memory, as LZ32 of Windows 95 sets a flag: what stands around it is defined, once, and says that the C does not keep it one instruction
+CB_TEST("decompile.c_text.a_locked_instruction_has_its_two_words_defined", [] {
+    const std::string one = "int4 f(void)\n\n{\n  int4 iVar1;\n  \n  LOCK();\n  iVar1 = iRam00403000;\n  iRam00403000 = 0;\n  UNLOCK();\n  return iVar1;\n}\n";
+    const std::string other = "void g(void)\n\n{\n  LOCK();\n  UNLOCK();\n  return;\n}\n";
+    const std::string named = "void h(void)\n\n{\n  LOCKED(\"LOCK()\");\n  return;\n}\n";
+    const std::string* both[] = {&one, &other};
+    const std::string helpers = ct::internal::helpers_used(both);
+    CB_CHECK(helpers.ends_with("#ifndef LOCK\n#define LOCK()\n#define UNLOCK()\n#endif\n"));
+    CB_CHECK(helpers.find("Here it may be several.") != std::string::npos);
+    CB_CHECK_EQ(helpers.find("#define LOCK()"), helpers.rfind("#define LOCK()"));
+    const std::string* neither[] = {&named};
+    CB_CHECK_EQ(ct::internal::helpers_used(neither), string());
+});
+
 CB_TEST("decompile.c_text.the_upper_half_of_a_callers_register_is_nothing", [] {
     const std::string shorts = "int4 f(int4 a1)\n\n{\n  xunknown4 unaff_ESI;\n  \n  g(CONCAT22((int2)((uint4)unaff_ESI >> 0x10),(xunknown2)a1));\n  return 0;\n}\n";
     CB_CHECK_EQ(ct::without_leftover_halves(shorts), "int4 f(int4 a1)\n\n{\n  \n  g(CONCAT22((int2)0,(xunknown2)a1));\n  return 0;\n}\n");

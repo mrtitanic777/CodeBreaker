@@ -657,7 +657,10 @@ std::string helpers_used(std::span<const std::string* const> texts) {
                "  __asm { " + name + " fword ptr place }\n#endif\n" + (stores ? "  return *(uint8 *)place;\n}\n" : "}\n");
         out += stores ? "#define " + name + "() codebreaker_" + name + "()\n" : "#define " + name + "(v) codebreaker_" + name + "(v)\n";
     }
-    if (locked) out += "#ifndef LOCK\n" + intrinsics16().at("LOCK") + "\n" + intrinsics16().at("UNLOCK") + "\n#endif\n";
+    // (most often an XCHG with memory, which locks without the prefix. The value is right; that it was one instruction is lost, so a rebuilt module keeps the original's code there.)
+    if (locked)
+        out += "/* LOCK() to UNLOCK(): one instruction in the original, which no other processor comes between (XCHG with memory, or a LOCK prefix). Here it may be several. */\n"
+               "#ifndef LOCK\n#define LOCK()\n#define UNLOCK()\n#endif\n";
     for (const std::string& n : interrupts) out += "static int4 swi_" + n + "(void) { __asm int " + n + " }\n";
     for (const std::string& name : copies) {
         const std::string of = name == "builtin_wcsncpy" ? "uint2" : "uint1";
