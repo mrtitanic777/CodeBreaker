@@ -514,3 +514,13 @@ CB_TEST("verify.win16.an_input_on_which_the_original_follows_its_stack_is_left_o
     CB_CHECK(p.judged(half(1), {0xB8, 7, 2, 0xCB}).verdict == Verdict::Divergent);
     CB_CHECK(p.judged(half(1), {0xB8, 7, 1, 0xCB}).verdict != Verdict::Divergent);
 });
+
+CB_TEST("verify.win16.the_upper_half_of_a_double_is_compared", [] {
+    Patched16 p;
+    // fld1 (/ fadd st, st) / fstp qword [200h] / xor ax, ax / retf: the low half of 1.0 and of 2.0 is 0
+    const Bytes one{0xD9, 0xE8, 0xDD, 0x1E, 0, 2, 0x33, 0xC0, 0xCB}, two{0xD9, 0xE8, 0xD8, 0xC0, 0xDD, 0x1E, 0, 2, 0x33, 0xC0, 0xCB};
+    // mov dword [200h], 0 / mov dword [204h], 3FF00000h: 1.0 as two numbers
+    const Bytes halves{0x66, 0xC7, 0x06, 0, 2, 0, 0, 0, 0, 0x66, 0xC7, 0x06, 4, 2, 0, 0, 0xF0, 0x3F, 0x33, 0xC0, 0xCB};
+    CB_CHECK(p.judged(one, two).verdict == Verdict::Divergent);
+    CB_CHECK(p.judged(one, halves).verdict == Verdict::Equivalent);
+});

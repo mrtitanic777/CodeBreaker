@@ -705,12 +705,12 @@ Win16Print win16_fingerprint(w16::Runner& runner, const w16::ProbeOptions& base,
             for (std::uint32_t i = 0; i < size; ++i)
                 frame_places[w16::kStackBase + ((kWin16CallerBp - less + i) & 0xFFFF)] = {"F", -static_cast<std::int64_t>(less) + i};
     lane_common::ChangedOptions where;
-    where.most = 4;
+    where.most = 8;   // (a double)
     where.everything = false;   // a byte left holding what it held on entry is not an effect (one compiler clears a flag with a word write, another with a byte write)
     where.place = [&](std::uint64_t a) -> lane_common::Where {
         if (!frame_places.empty()) {
             bool any = false;
-            for (std::uint32_t i = 0; i < 4; ++i) any |= frame_places.contains(a + i);
+            for (std::uint32_t i = 0; i < where.most; ++i) any |= frame_places.contains(a + i);
             if (any)
                 return lane_common::ByteNamer([&frame_places, a](std::size_t i) -> std::optional<lane_common::Place> {
                     const auto it = frame_places.find(a + i);
