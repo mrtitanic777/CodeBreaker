@@ -429,6 +429,8 @@ CB_TEST("app.convert.a_64_bit_windows_program_becomes_its_c_with_no_whole_file_a
     CB_CHECK(done.compiled.state == Compiled::State::NotTried && !done.compiled.words.empty());
     CB_CHECK(stdfs::exists(done.output / "demo.c"));   // its C, as the decompiler gives it (nothing in it says C++)
     CB_CHECK(fs::read_text(done.output / "demo.c").find("Sleep") != std::string::npos);
+    CB_CHECK(fs::read_text(done.output / "demo.c").find("#include \"demo.h\"") != std::string::npos);   // (with the types and declarations it is compiled with)
+    CB_CHECK(fs::read_text(done.output / "demo.h").find("typedef") != std::string::npos);
 });
 
 CB_TEST("app.convert.a_32_bit_program_with_much_code_goes_straight_to_its_c", [] {

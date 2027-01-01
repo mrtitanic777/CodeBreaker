@@ -680,6 +680,12 @@ bool written_in_cpp(const formats::pe::Image& image, const Classes& classes) {
         }
     for (const formats::pe::ExportSymbol& s : image.export_table().symbols)
         if (s.name && decorated(*s.name)) return true;
+    // (LLVM's C++ library inside the program: what std::string and std::vector say when they cannot throw, built with -fno-exceptions)
+    static constexpr std::string_view kNoExceptions = "was thrown in -fno-exceptions mode";
+    for (const formats::pe::Section& s : image.sections()) {
+        const ByteView data = image.section_data(s);
+        if (std::string_view(reinterpret_cast<const char*>(data.data()), data.size()).find(kNoExceptions) != std::string_view::npos) return true;
+    }
     return false;
 }
 

@@ -473,4 +473,7 @@ CB_TEST("symbols.cpp_classes.x64.a_program_is_cpp_when_it_imports_the_cpp_librar
     Bytes decorated = xt::pe(false);
     xt::put_text(decorated, 0x472, "?Run@Game@@QEAAXXZ");
     CB_CHECK(cpp(decorated));
+    Bytes llvm = xt::pe(false);   // LLVM's library in the program, built without exceptions: no import and no type information says it
+    xt::put_text(llvm, 0x480, "length_error was thrown in -fno-exceptions mode with message \"%s\"");
+    CB_CHECK(cpp(llvm));
 });

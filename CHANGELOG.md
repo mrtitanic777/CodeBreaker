@@ -7,6 +7,12 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **64-bit Rust programs come back as Rust** (2027-01-01), in the source files they were made from: such a program keeps the file, line and column of every place it can stop with a panic, so
+  a function is put in `crates/xlsx/src/xls.rs` where its code names that file, and the call of a panic says its place. Jumps that have no form in Rust are numbered blocks; a function Rust cannot say
+  stays as C in a comment, with the reason.
+- **64-bit C comes with the header it needs** (2027-01-01): `NAME.c` and `NAME.h`, where the types and helpers the C uses were nowhere. Functions that return nothing are `void`, and the stubs that
+  call the system are assembly, `NAME_calls.asm`, which gives the program's own bytes.
+- **C++ built with LLVM's library and without type information is recognised** (2027-01-01) and comes back as C++, not as C.
 - **CodeBreaker for Linux is one file as well** (2027-01-01): `CodeBreaker-linux-x64` holds everything, as the one-file program for Windows does, and leaves nothing beside itself. Every
   build on GitHub starts it, converts a program and draws the window with it on Ubuntu 22.04, Debian 12, Fedora and Arch. It is not in the downloads yet.
 - **`version --licenses` shows CodeBreaker's own license and NOTICE too** (2027-01-01), which says whose each part is.

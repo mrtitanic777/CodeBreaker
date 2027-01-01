@@ -73,11 +73,12 @@ private:
 class Writer {
 public:
     Writer(Program& program, const ir::MethodDecl* fn);   // a function; none: the expressions of a package-level variable
+    virtual ~Writer() = default;
 
-    Lines function();
+    virtual Lines function();
     Code global_value(const ir::Node* init, const ir::TypeP& type);
 
-private:
+protected:   // (what is virtual, a rule set for another kind of C says its own way: rust_native.cpp, the decompiler's)
     struct Target {
         bool loop = false;                  // a loop (a switch is not)
         std::string label;                  // 'l1
@@ -95,22 +96,27 @@ private:
     void list_range(const std::vector<ir::Node*>& list, std::size_t from, std::size_t to, Lines& out, std::size_t depth);
     void suite(const ir::Suite& s, Lines& out, std::size_t depth);
     void stmt(const ir::Node* s, Lines& out, std::size_t depth);
-    void local(const ir::Local& k, Lines& out, std::size_t depth);
-    void expr_stmt(const ir::Node* e, Lines& out, std::size_t depth);
+    virtual void local(const ir::Local& k, Lines& out, std::size_t depth);
+    virtual void expr_stmt(const ir::Node* e, Lines& out, std::size_t depth);
     void if_stmt(const ir::If& k, Lines& out, std::size_t depth, const std::string& lead);
     void while_stmt(const ir::While& k, Lines& out, std::size_t depth);
     void do_while(const ir::DoWhile& k, Lines& out, std::size_t depth);
     void for_stmt(const ir::For& k, Lines& out, std::size_t depth);
-    void switch_stmt(const ir::Switch& k, Lines& out, std::size_t depth);
-    void return_stmt(const ir::Return& k, Lines& out, std::size_t depth);
-    std::string simple(const ir::Node* e);             // an expression statement as Rust text ending in `;`
+    virtual void switch_stmt(const ir::Switch& k, Lines& out, std::size_t depth);
+    virtual void return_stmt(const ir::Return& k, Lines& out, std::size_t depth);
+    virtual std::string head() const { return "unsafe fn "; }
+    virtual std::string type_text(const ir::TypeP& type) const { return p_.rtype(type); }
+    virtual std::string unless(const ir::Node* test) { return "!" + wrap(cond(test), kUnary); }   // what ends a do loop
+    virtual std::string selector(const ir::Switch& k) { return value(k.expr).text; }
+    virtual std::string case_label(const ir::Node* label, const ir::Switch&) { return value(label).text; }
+    virtual std::string simple(const ir::Node* e);             // an expression statement as Rust text ending in `;`
     bool has_goto_to(const ir::Node* node, const std::string& label) const;
     bool declares_used_after(const std::vector<ir::Node*>& list, std::size_t from, std::size_t to) const;
 
     // expressions
-    Code value(const ir::Node* e);                      // the C value
+    virtual Code value(const ir::Node* e);                      // the C value
     Code natural(const ir::Node* e);
-    Code cond(const ir::Node* e);                       // the C value as a condition (Rust bool)
+    virtual Code cond(const ir::Node* e);                       // the C value as a condition (Rust bool)
     Code binary(const ir::Binary& b, const ir::Node& n);
     Code unary(const ir::Unary& u, const ir::Node& n);
     Code cast(const ir::Cast& c, const ir::Node& n);

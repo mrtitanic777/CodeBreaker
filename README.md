@@ -565,8 +565,10 @@ CodeBreaker is in active development. Here are its main limits:
 - **C++ recovery is incomplete.** It works best on programs with Visual C++'s type information. Optimised code, classes
   without virtual functions and some templates are still difficult. On large programs, some functions may stay as C or be
   missing, and some missing library calls can stop the rebuilt program when it reaches them.
-- **Most native languages don't come back as themselves yet.** CodeBreaker can recognise signs of languages such as
-  Delphi, Go, Rust and Swift in native programs. Today, those programs come back as C instead.
+- **Most native languages don't come back as themselves yet.** C, C++ and (in 64-bit Windows programs) Rust do. CodeBreaker
+  can recognise signs of other languages such as Delphi, Go and Swift in native programs, but today those come back as C.
+- **Recovered Rust is low-level.** It has the original's files and behaviour as far as the program keeps them, but it works on
+  raw pointers in `unsafe` functions: the original's types, generics and most names are not in the program.
 - **Java has a known bug.** In programs compiled for Java 9 or newer, methods that join text with `+` may not be
   recovered. They're marked `Couldn't be decompiled`.
 - **Every system has its own limits.** Encryption, unusual cartridge hardware, graphics and sound may not be supported.

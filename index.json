@@ -1082,9 +1082,9 @@
         }
       ],
       "linked": true,
-      "files": 70,
-      "lines": 17948,
-      "publicHeaderLines": 2497,
+      "files": 73,
+      "lines": 18167,
+      "publicHeaderLines": 2542,
       "largestFile": "src/pe_functions.cpp",
       "largestFileLines": 999
     },
@@ -1272,9 +1272,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 126,
-      "lines": 50221,
-      "publicHeaderLines": 4179,
+      "files": 131,
+      "lines": 50738,
+      "publicHeaderLines": 4240,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 5741
     },
@@ -1502,6 +1502,7 @@
         "Formats.lib",
         "Java.lib",
         "Language.L2.lib",
+        "Language.Rust.lib",
         "Runtime.lib",
         "Source.lib",
         "Symbols.Naming.lib",
@@ -1518,8 +1519,8 @@
       "exports": [],
       "linked": true,
       "files": 202,
-      "lines": 31866,
-      "publicHeaderLines": 3462,
+      "lines": 31868,
+      "publicHeaderLines": 3464,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -1716,9 +1717,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 54,
-      "lines": 29138,
-      "publicHeaderLines": 3905,
+      "files": 55,
+      "lines": 29179,
+      "publicHeaderLines": 3946,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
       "largestFileLines": 2882
     },
@@ -1759,15 +1760,16 @@
         "Runtime.lib"
       ],
       "usedBy": [
+        "Engine.lib",
         "Verify.Translate.lib"
       ],
       "exports": [],
       "linked": true,
-      "files": 18,
-      "lines": 4811,
-      "publicHeaderLines": 633,
-      "largestFile": "src/backends/rust_java_stmt.cpp",
-      "largestFileLines": 742
+      "files": 21,
+      "lines": 6108,
+      "publicHeaderLines": 660,
+      "largestFile": "src/backends/rust_native.cpp",
+      "largestFileLines": 1167
     },
     {
       "binary": "Language.Swift.lib",
@@ -1923,7 +1925,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17442,
+      "lines": 17451,
       "publicHeaderLines": 2869,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -2340,7 +2342,7 @@
       "exports": [],
       "linked": true,
       "files": 231,
-      "lines": 49487,
+      "lines": 49492,
       "publicHeaderLines": 5416,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2486
@@ -2472,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1682816,
+    "lines": 1684906,
     "exports": 116
   }
 }

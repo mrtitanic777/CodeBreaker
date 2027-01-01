@@ -24,13 +24,16 @@
 #include "decompile/to_file.hpp"
 #include "decompile/decompiler_internal.hpp"
 #include "decompile/pe_split.hpp"
+#include "decompile/rust_files.hpp"
 #include "decompile/m6502.hpp"
 #include "formats/detect.hpp"
 #include "formats/dos.hpp"
+#include "formats/language.hpp"
 #include "formats/le.hpp"
 #include "formats/nes.hpp"
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
+#include "formats/rust_places.hpp"
 #include "decompile/cpp_check.hpp"
 #include "decompile/cpp_l2.hpp"
 #include "decompile/cpp_program.hpp"
@@ -1144,6 +1147,9 @@ struct AsCParts {
     OrderedMap<std::string, std::string> texts;
     std::vector<std::string> order;
     std::string header;
+    std::optional<rust_files::Source> rust;   // a program that was written in Rust
+    std::map<std::string, std::string> stubs_x64;   // ... its stubs of the system's calls, as assembly
+    std::string header_x64;   // a 64-bit C program: what its functions are compiled with, a file of its own
     std::size_t total = 0;
     std::size_t library = 0;
     bool dos = false;   // a real-mode program: its C made compilable as a whole (c_text_dos)
@@ -1462,16 +1468,43 @@ void Decompiler::as_c_x64(AsCParts& p, const std::filesystem::path& module, cons
     // a C++ program (the classes its run-time type information names): the functions' L2 is asked for, for the class model
     const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
     // (a program written in C++ -- its run-time type information, its imports of the C++ runtime, a decorated name -- comes back as C++ whatever it holds)
-    const bool as_cpp = cpp_program::written_in_cpp(image) && !env::flag("CB_CPP_TEXT");
-    Run r = as_cpp ? run(d.path, own, RunOptions{.l2 = true, .write = false}) : run(d.path, own);
+    // (a program written in Rust: its code names the places in its source it can panic at. It may hold the C++ runtime's classes, or a library's, all the same)
+    const translate::rust_crate::Write write_rust = context_.environment->rust_writer();
+    std::vector<formats::rust_places::Place> places = write_rust ? formats::rust_places::find(image) : std::vector<formats::rust_places::Place>();
+    if (!places.empty()) {
+        const formats::language::Verdict verdict = formats::language::detect(module);
+        if (verdict.primary() == nullptr || verdict.primary()->language != "rust") places.clear();
+    }
+    const bool as_cpp = places.empty() && cpp_program::written_in_cpp(image) && !env::flag("CB_CPP_TEXT");
+    Run r = as_cpp || !places.empty() ? run(d.path, own, RunOptions{.l2 = true, .write = false}) : run(d.path, own);
     if (as_cpp) as_c_x64_called(module, image, starts, identified, stem, d, r);
     texts = std::move(r.texts);
     order = std::move(r.order);
     total = starts.size();
     library = identified.size();
+    if (!places.empty()) {
+        std::map<std::string, std::uint64_t> addresses;
+        for (const auto& [va, n] : r.by_va) addresses.emplace(n, static_cast<std::uint64_t>(va));
+        std::map<std::string, const translate::ir::Node*> trees;
+        for (const auto& [n, notes] : r.notes)
+            if (notes.l2 != nullptr) trees.emplace(n, notes.l2);
+        p.rust = rust_files::source({&image, &places, &order, &addresses, &trees, &texts, arena_.get(), write_rust, stem.substr(0, stem.rfind('.'))});
+        return;
+    }
     // a C++ program: its classes declared, its methods written as their members, the whole a .cpp file
-    if (as_cpp || !classes.classes.empty())
+    if (as_cpp || !classes.classes.empty()) {
         as_c_x64_classes(p, image, classes, as_cpp, r, d, context_.settings.checkout, arena_.get(), scratch_for({"decompiler", stem, "cpp_check"}), context_.cache);
+        return;
+    }
+    c_text::SourceX64 source = c_text::source_x64(c_text::compilable_x64(*this, module, scratch_for({"decompiler", stem})), texts, order);
+    for (const std::string& n : source.left)
+        source.texts.insert_or_assign(n, "#if 0   /* not C a compiler takes: as the decompiler left it */\n" + std::string(text::trim(source.texts.at(n))) + "\n#endif");
+    texts = std::move(source.texts);
+    order = std::move(source.order);
+    p.header_x64 = std::move(source.header);
+    for (const auto& [va, n] : r.by_va)
+        if (const auto code = image.read_rva(va - image.header().image_base, 11))
+            if (std::string stub = c_text::system_call_procedure(n, *code); !stub.empty()) p.stubs_x64.emplace(n, std::move(stub));
 }
 
 // A PowerPC image, as the decompiler gives it.
@@ -1574,6 +1607,9 @@ void Decompiler::as_c_dos(AsCParts& p, const std::filesystem::path& module) {
     }
 }
 
+// Where a 64-bit C program's header goes in its text.
+constexpr std::string_view kIncludeX64 = "/* its types, helpers and declarations */";
+
 // The text of the one .c file from the steps' functions, and the files a program's source comes as.
 AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
     if (p.unchecked) cut_short_ = true;
@@ -1586,10 +1622,12 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
     const bool dos = p.dos;
     const std::string& cpp_file = p.cpp_file;
     const std::string& native_companion = p.native_companion;
+    if (p.rust) return {std::move(p.rust->text), std::move(p.rust->files), order.size(), p.total, p.library, p.rust->written, std::move(p.rust->left)};
     std::string text = std::move(p.native_text);   // (a C++ program's, whole; else the functions' one after the other)
     if (text.empty()) {
         text = "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n";
         if (!header.empty()) text += header + "\n\n";
+        if (!p.header_x64.empty()) text += std::string(kIncludeX64) + "\n\n";
         bool first = true;
         for (const std::string& n : order) {
             const std::string* body = texts.find(n);
@@ -1606,6 +1644,27 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
         files.emplace_back(cpp_file, text);
         if (!native_companion.empty()) files.emplace_back(cpp_file.substr(0, cpp_file.rfind('.')) + "_c.c", native_companion);
         class_files = cpp_files::by_class(text, p.native_layout, cpp_file.substr(0, cpp_file.rfind('.')));
+    } else if (!p.header_x64.empty()) {   // (the one text holds the header; as files it is beside the functions)
+        const std::string base = stem.substr(0, stem.rfind('.'));
+        const std::size_t at = text.find(kIncludeX64);
+        // (the stubs of the system's calls were written in assembly: as files they are again, and the C calls them)
+        std::string source = text, stubs;
+        for (const std::string& n : order) {
+            const std::string* body = texts.find(n);
+            if (body == nullptr) continue;
+            const auto stub = p.stubs_x64.find(n);
+            if (stub == p.stubs_x64.end()) continue;
+            const std::string_view written = text::trim(*body);
+            const std::size_t where = source.find(written);
+            if (where == std::string::npos) continue;
+            source.erase(where, written.size() + (source.compare(where + written.size(), 2, "\n\n") == 0 ? 2 : 0));
+            stubs += "\n" + stub->second;
+        }
+        if (!stubs.empty())
+            files.emplace_back(base + "_calls.asm", "; " + base + "_calls.asm -- the calls of the system " + base + ".c makes (ml64 /c)\n\n_TEXT SEGMENT\n" + stubs + "\n_TEXT ENDS\nEND\n");
+        files.emplace(files.begin(), base + ".c", source.replace(at, kIncludeX64.size(), "#include \"" + base + ".h\""));
+        files.emplace_back(base + ".h", "/* " + base + ".h -- the types, helpers and declarations of " + base + ".c */\n\n" + std::string(text::trim(p.header_x64)) + "\n");
+        text.replace(at, kIncludeX64.size(), text::trim(p.header_x64));
     } else if (dos) {
         dos_layout.stem = stem.substr(0, stem.rfind('.'));
         c_text_dos::Result r = c_text_dos::compilable(text, c_text::header16(), dos_layout);
@@ -1693,14 +1752,15 @@ AsC Decompiler::make_c(const std::filesystem::path& module) {
 ToFile decompile_to_file(Decompiler& decompiler, const store::converted::Store& converted, const std::filesystem::path& module, const Destination& to) {
     const AsC c = decompiler.as_c(module);
     const bool cpp = c.files.size() == 1 && c.files.front().first.ends_with(".cpp");   // (a C++ program)
+    const bool rust = !c.files.empty() && c.files.front().first.ends_with(".rs");
     std::optional<store::converted::Project> project;
     std::filesystem::path out;
     if (to.file) {
         out = *to.file;
-        if (cpp && to.name_by_language) out.replace_extension(".cpp");
+        if ((cpp || rust) && to.name_by_language) out.replace_extension(cpp ? ".cpp" : ".rs");
     } else {   // the binary's project folder: Converted/<name>/src/
         project = converted.project(module);
-        out = project->src() / (text::lower(fs::to_text(module.stem())) + (cpp ? ".cpp" : ".c"));
+        out = project->src() / (text::lower(fs::to_text(module.stem())) + (cpp ? ".cpp" : rust ? ".rs" : ".c"));
     }
     ToFile made;
     const auto write = [&](const std::filesystem::path& file, const std::string& body) {
@@ -1714,7 +1774,7 @@ ToFile decompile_to_file(Decompiler& decompiler, const store::converted::Store& 
     for (const auto& [name, body] : c.files)   // (a C++ program's companion C unit, beside it)
         if (name.ends_with("_c.c")) write(out.parent_path() / name, body);
     if (project)
-        project->record("decompile", {out}, std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions as C (readable; not built or judged)");
+        project->record("decompile", {out}, std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions as " + (rust ? "Rust" : "C") + " (readable; not built or judged)");
     made.line = fs::to_text(module.filename()) + ": " + std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions -> " + fs::to_text(out);
     return made;
 }
