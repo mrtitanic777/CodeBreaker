@@ -76,7 +76,7 @@ const std::vector<AuthoredKind>& AuthoredSources::catalogue() {
                  "names of numbered exports from their makers' definition files and import libraries: "
                  "{module: {from, names: {ordinal: name}}}"),
             kind("win32", "argument_bytes.header", S, "win32_arguments.json", Layout::Whole, "",
-                 "bytes of arguments as the Win32 headers declare them (tools/make_api_table.py)"),
+                 "bytes of arguments by Microsoft's import libraries and headers (tools/tests/win32_arguments.cjs)"),
             kind("win32", "signature", S, "runtime_signatures.json", Layout::Signatures, "32",
                  "32-bit runtime-library functions: [leading bytes, size, mask, digest, name, library]"),
             kind("win16", "signature", S, "runtime_signatures.json", Layout::Signatures, "16",
