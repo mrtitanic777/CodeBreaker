@@ -558,6 +558,32 @@ bool handed_on(std::string_view name, std::span<const std::string* const> texts)
     return found;
 }
 
+bool called_with(std::string_view name, std::size_t count, std::span<const std::string* const> texts) {
+    bool all = true;
+    for (const std::string* text : texts) {
+        if (!all || text->find(name) == std::string::npos) continue;
+        with_words(*text, [&](std::string_view word, std::size_t, std::size_t& end) {
+            if (word != name || text->compare(end, 1, "(") != 0) return std::string(word);
+            std::size_t depth = 1, commas = 0;
+            bool any = false;
+            for (std::size_t i = end + 1; i < text->size() && depth != 0; ++i) {
+                const char c = (*text)[i];
+                if (c == '"' || c == '\'') {   // (to the end of the text or the character)
+                    while (++i < text->size() && (*text)[i] != c)
+                        if ((*text)[i] == '\\') ++i;
+                    any = true;
+                } else if (c == '(') ++depth;
+                else if (c == ')') --depth;
+                else if (c == ',' && depth == 1) ++commas;
+                any = any || (depth != 0 && std::isspace(static_cast<unsigned char>(c)) == 0);
+            }
+            all = all && (any ? commas + 1 : 0) == count;
+            return std::string(word);
+        });
+    }
+    return all;
+}
+
 std::string helpers_used(std::span<const std::string* const> texts) {
     static constexpr std::string_view kPorts[] = {"_inp", "_inpw", "_inpd", "_outp", "_outpw", "_outpd"};
     static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"};

@@ -1535,6 +1535,9 @@ class PrintL2 : public PrintC {
     const type_metatype m = d->getMetatype();
     return m == TYPE_INT || m == TYPE_UINT || m == TYPE_UNKNOWN;
   }
+  // (a variable taken for a pointer that holds a float at times, `pfStack_8 = (float4 *)(a * b)`: C has no such cast, and the bits are what is meant. PINBALL
+  // and OPENGL32 of Windows NT 4. A far pointer of 16-bit code has two parts, and is left.)
+  bool isAddress(const Datatype* d) const { return flat_ && d != nullptr && d->getMetatype() == TYPE_PTR && (d->getSize() == 4 || d->getSize() == 8); }
   // (the type the C of `t` has, where that is certain)
   static const Datatype* valueType(const Tree& t) {
     if (t.tok == nullptr) {
@@ -1567,6 +1570,7 @@ class PrintL2 : public PrintC {
     }
     return "{\"node\":\"Cast\",\"conv\":\"bitcast\",\"type\":" + type(to) + ",\"x\":" + expr(t, t.tok) + "}";
   }
+  std::string addressOfBits(const Datatype* to, const std::string& bits) { return "{\"node\":\"Cast\",\"type\":" + type(to) + ",\"x\":" + bits + "}"; }
   const Datatype* baseType(int4 size, type_metatype m) const { return glb->types->getBase(size, m); }
   // what an operation takes of a value whose C is of the other kind
   std::string operand(const Tree& t, const PcodeOp* op, const OpToken* parent) {
@@ -1576,7 +1580,7 @@ class PrintL2 : public PrintC {
     case CPUI_FLOAT_ADD: case CPUI_FLOAT_SUB: case CPUI_FLOAT_MULT: case CPUI_FLOAT_DIV: case CPUI_FLOAT_EQUAL: case CPUI_FLOAT_NOTEQUAL:
     case CPUI_FLOAT_LESS: case CPUI_FLOAT_LESSEQUAL: case CPUI_FLOAT_NEG: case CPUI_FLOAT_ABS: case CPUI_FLOAT_SQRT: case CPUI_FLOAT_NAN:
     case CPUI_FLOAT_FLOAT2FLOAT: case CPUI_FLOAT_TRUNC: case CPUI_FLOAT_CEIL: case CPUI_FLOAT_FLOOR: case CPUI_FLOAT_ROUND:
-      if (isBits(d)) return bitcast(baseType(d->getSize(), TYPE_FLOAT), t, parent);
+      if (isBits(d) || isAddress(d)) return bitcast(baseType(d->getSize(), TYPE_FLOAT), t, parent);
       break;
     case CPUI_SUBPIECE: case CPUI_PIECE:
       if (isFloat(d)) return bitcast(baseType(d->getSize(), TYPE_UINT), t, parent);
@@ -1595,8 +1599,10 @@ class PrintL2 : public PrintC {
       const std::string& p = k.print1;
       if (p == "=" && t.kids.size() == 2) {
         const Datatype *to = valueType(*t.kids[0]), *from = valueType(*t.kids[1]);
-        if (to != nullptr && from != nullptr && to->getSize() == from->getSize() && ((isBits(to) && isFloat(from)) || (isFloat(to) && isBits(from))))
+        if (to != nullptr && from != nullptr && to->getSize() == from->getSize() && ((isBits(to) && isFloat(from)) || (isFloat(to) && (isBits(from) || isAddress(from)))))
           return "{\"node\":\"Assign\",\"target\":" + kid(0) + ",\"value\":" + bitcast(to, *t.kids[1], &k) + "}";
+        if (from != nullptr && isAddress(to) && isFloat(from) && to->getSize() == from->getSize())
+          return "{\"node\":\"Assign\",\"target\":" + kid(0) + ",\"value\":" + addressOfBits(to, bitcast(baseType(to->getSize(), TYPE_UINT), *t.kids[1], &k)) + "}";
       }
       if (p == "=")
         return "{\"node\":\"Assign\",\"target\":" + kid(0) + ",\"value\":" + kid(1) + "}";
@@ -1638,8 +1644,9 @@ class PrintL2 : public PrintC {
             return m == TYPE_INT || m == TYPE_UINT || m == TYPE_UNKNOWN;
           };
           if (to->getSize() == from->getSize() && (to->getSize() == 4 || to->getSize() == 8) &&
-              ((to->getMetatype() == TYPE_FLOAT && number(from)) || (from->getMetatype() == TYPE_FLOAT && number(to))))
+              ((to->getMetatype() == TYPE_FLOAT && (number(from) || isAddress(from))) || (from->getMetatype() == TYPE_FLOAT && number(to))))
             conv = ",\"conv\":\"bitcast\"";
+          if (isAddress(to) && isFloat(from) && to->getSize() == from->getSize()) return addressOfBits(to, bitcast(baseType(to->getSize(), TYPE_UINT), *t.kids.back(), &k));
         }
         if (!flat_ && t.op != nullptr && t.op->code() == CPUI_SEGMENTOP && t.ct != nullptr && t.ct->getMetatype() == TYPE_PTR) {
           // `(int2 *)MK_FP(s, o)`, or the cast of the offset alone, `(int2 *)0x298`: near, in the segment of the address

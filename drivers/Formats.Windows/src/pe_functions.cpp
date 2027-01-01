@@ -139,6 +139,7 @@ struct Kept {
     std::set<Va> addresses;
     std::vector<Va> words;   // where the relocation table's words are, sorted: no instruction begins at one, so no function does
     std::set<Va> read;       // the tables of bytes or words beside the code that `mov dl, [eax + table]` reads: a `switch`'s case numbers
+    bool driver = false;     // a program of the kernel's side: its functions read and write ports
 };
 Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> sections) {
     const Va base = static_cast<Va>(image.header().image_base);
@@ -219,7 +220,7 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
         out.insert(*target);
     }
     for (const Va table : read) out.erase(table);
-    return {std::move(out), std::move(places), std::move(read)};
+    return {std::move(out), std::move(places), std::move(read), image.optional_header().subsystem == 1};
 }
 
 // Whether a short text lies at `at`: three printable characters or more and a zero, or an empty one before another. `QSUVWh` and a zero is a function
@@ -263,8 +264,8 @@ int kept_register(std::string_view name) {
 }
 
 // Whether an identifier or a table read as instructions lies at `at` (SHELL32 pushes the addresses of the ones it has beside its code): one of the first six
-// is none a compiler writes, or there is none.
-bool reads_as_data(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at) {
+// is none a compiler writes, or there is none. `driver`: what a driver calls, which may begin with `in al, dx` (ETH16I.SYS).
+bool reads_as_data(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at, bool driver = false) {
     static const std::set<std::string_view> odd{"in",  "out", "insb", "insd", "outsb", "outsd", "hlt",  "arpl", "bound", "into", "aaa",  "aas",  "daa",
                                                 "das", "aam", "aad",  "salc", "ljmp",  "lcall", "popal", "pushal", "int1", "les", "xlatb", "cmc"};
     if (identifier(data, at)) return true;
@@ -282,7 +283,8 @@ bool reads_as_data(Decoder& decoder, std::span<const std::uint8_t> data, std::si
             all_saved = pushed = true;
             continue;
         }
-        if ((odd.contains(m) && !(all_saved && m == "popal")) || (here[0] == 0 && p - here >= 2 && here[1] == 0)) return true;
+        const bool port = driver && (m == "in" || m == "out");
+        if ((odd.contains(m) && !port && !(all_saved && m == "popal")) || (here[0] == 0 && p - here >= 2 && here[1] == 0)) return true;
         if (m == "pop" && !pushed && (ops == "ds" || ops == "es" || ops == "ss")) return true;
         if (m == "push") pushed = true;
         // (an identifier may begin with the byte of a `ret`, HLINK's 79EAC9C3: a function of nothing else has another behind it, or padding)
@@ -318,7 +320,8 @@ bool pushes_a_number(Decoder& decoder, std::span<const std::uint8_t> data, std::
 // register it keeps for its caller before it has one of its own there: a `case` or a handler goes on with the registers of the function it is in.
 // `word`: how far behind `at` the first address is that the loader changes. (`push esi / push 1002838h` reads as "Vh8(" and a zero, but no text has such an
 // address in it: 3DTEXT's cleaning up at its end.)
-bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at, std::size_t word = std::string_view::npos) {
+bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std::size_t at, std::size_t word = std::string_view::npos,
+                       bool driver = false) {
     constexpr std::size_t kInstructions = 400;
     if ((short_text(data, at) && !inside_a_text(data, at, word) && !pushes_a_number(decoder, data, at, word)) || identifier(data, at)) return false;
     const auto starts_with = [&](std::initializer_list<std::uint8_t> bytes, std::size_t skip = 0) {
@@ -339,7 +342,8 @@ bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std
         if (ins == nullptr) return false;
         const std::string_view m = ins->mnemonic, ops = ins->op_str;
         if (m == "ret") return true;
-        if (m == "in" || m == "out" || m == "insb" || m == "insd" || m == "outsb" || m == "outsd" || m == "hlt" || m == "arpl" || m == "bound" || m == "into" ||
+        if (!driver && (m == "in" || m == "out" || m == "insb" || m == "insd" || m == "outsb" || m == "outsd" || m == "hlt")) return false;
+        if (m == "arpl" || m == "bound" || m == "into" ||
             m == "retf" || m == "aaa" || m == "aas" || m == "daa" || m == "das" || m == "aam" || m == "aad" || m == "iretd" || m == "salc")
             return false;
         const std::size_t comma = ops.find(',');
@@ -353,7 +357,9 @@ bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std
             own[static_cast<std::size_t>(target)] = true;
         } else {
             const std::string_view rest = comma == std::string_view::npos ? std::string_view{} : ops.substr(comma + 1);
-            const bool cleared = (m == "xor" || m == "sub") && target >= 0 && rest.find(first) != std::string_view::npos && rest.find('[') == std::string_view::npos;
+            // (`sbb esi, esi` is 0 or -1 by the carry, `or esi, -1` is -1: whatever was in it is gone)
+            const bool all_ones = m == "or" && target >= 0 && (rest == " 0xffffffff" || rest == " -1");
+            const bool cleared = all_ones || (m == "xor" || m == "sub" || m == "sbb") && target >= 0 && rest.find(first) != std::string_view::npos && rest.find('[') == std::string_view::npos;
             const bool written = cleared || m == "mov" || m == "lea" || m == "movzx" || m == "movsx";
             const std::string_view read = cleared ? std::string_view{} : written && target >= 0 ? rest : ops;
             for (std::size_t i = 0; i < read.size();) {
@@ -479,7 +485,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         const CodeSection* sec = section_holding(sections, k);
         if (sec == nullptr || starts.contains(k)) continue;
         const std::size_t at = k - sec->va;
-        if (!ended_before(*sec, k) || reads_as_data(decoder, sec->data, at) || !begins_a_function(decoder, sec->data, at, first_word(k))) continue;
+        if (!ended_before(*sec, k) || reads_as_data(decoder, sec->data, at) || !begins_a_function(decoder, sec->data, at, first_word(k), kept.driver)) continue;
         starts.insert(k);
         followed.insert(k);
     }
@@ -528,7 +534,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
     for (Va t : called) {
         const CodeSection* sec = section_holding(sections, t);
         if (sec == nullptr || decoded.contains(t) || exports.contains(t) || also.contains(t) || followed.contains(t) || (entry && t == *entry)) continue;
-        if (reads_as_data(decoder, sec->data, t - sec->va) || !begins_a_function(decoder, sec->data, t - sec->va)) starts.erase(t);
+        if (reads_as_data(decoder, sec->data, t - sec->va, kept.driver) || !begins_a_function(decoder, sec->data, t - sec->va, std::string_view::npos, kept.driver)) starts.erase(t);
     }
     // (a table of pointers whose address the code pushes: GDI32 gives its thunks one; nor does one begin inside such a word, where a call that a table read as
     // instructions makes may go: EXPLORER's 421456, in a class's table)
@@ -562,8 +568,8 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
                 if (detail) called.insert(*t);
                 // (a function only such code calls: a table before it had led the sweep astray, NAC's 7D5357A0)
                 const CodeSection* const holds = section_holding(sections, *t);
-                if (holds != nullptr && !starts.contains(*t) && !in_a_word(*t) && !reads_as_data(decoder_ahead, holds->data, *t - holds->va) &&
-                    begins_a_function(decoder_ahead, holds->data, *t - holds->va)) {
+                if (holds != nullptr && !starts.contains(*t) && !in_a_word(*t) && !reads_as_data(decoder_ahead, holds->data, *t - holds->va, kept.driver) &&
+                    begins_a_function(decoder_ahead, holds->data, *t - holds->va, std::string_view::npos, kept.driver)) {
                     starts.insert(*t);
                     followed.insert(*t);
                     if (!decoded.contains(*t)) pending.push_back(*t);

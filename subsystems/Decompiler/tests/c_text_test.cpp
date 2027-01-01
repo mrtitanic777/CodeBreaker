@@ -675,6 +675,11 @@ CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {
     CB_CHECK(helpers.find("builtin_wcsncpy") == std::string::npos);
     CB_CHECK(ct::internal::handed_on("DefWindowProcA", used));
     CB_CHECK(!ct::internal::handed_on("CallWindowProcA", used));
+    CB_CHECK(ct::internal::called_with("_inpw", 1, used) && ct::internal::called_with("builtin_strncpy", 3, used) && ct::internal::called_with("DefWindowProcA", 4, used));
+    CB_CHECK(!ct::internal::called_with("builtin_strncpy", 2, used) && !ct::internal::called_with("_inpw", 0, used));
+    const std::string nested = "  a = f(g(1,2),\"a,(\",(b,c));\n  f(',',\n    x,y);\n";
+    const std::string* in_it[] = {&nested};
+    CB_CHECK(ct::internal::called_with("f", 3, in_it) && ct::internal::called_with("g", 2, in_it));
     // the Pentium's clock and model registers (Windows NT 4's HAL)
     const std::string pentium = "x = rdmsr(a);\n  wrmsr(a,x);\n  y = rdtsc();\n";
     const std::vector<const std::string*> of_pentium = {&pentium};

@@ -528,8 +528,11 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         // EBP and a value in EAX, and nothing is pushed for them)
         const bool nothing = pop && *pop == 0 && takes_no_arguments(imports.at(n), n, texts) &&
                              std::ranges::all_of(got.stubs, [&](const auto& s) { return s.second != n || n.find("MapLS_IP_EBP_") != std::string::npos || called_with_nothing(s.first, texts); });
+        // (handed on as well as called, `p = HeapFree;`: the linker knows a function that removes its arguments by how many bytes they are, which an open list
+        // does not say. OLE32, COMCTL32 and MSACM32 of Windows NT 4 did not link.)
+        const bool listed = pop && (handed.contains(n) || (*pop > 0 && internal::handed_on(n, texts) && internal::called_with(n, static_cast<std::size_t>(*pop / 4), texts)));
         decls.push_back(std::string("int ") + conventions::name_of(pop && *pop == 0 && !nothing ? conventions::Convention::Cdecl : conventions::Convention::Stdcall) + " " + n + "(" +
-                        (pop && handed.contains(n) ? text::join(std::vector<std::string>(static_cast<std::size_t>(*pop / 4), "int4"), ",") : std::string()) + ");");
+                        (listed ? text::join(std::vector<std::string>(static_cast<std::size_t>(*pop / 4), "int4"), ",") : std::string()) + ");");
     }
     for (const std::string& n : order) {   // each function, declared before any use
         const auto it = declared.find(n);

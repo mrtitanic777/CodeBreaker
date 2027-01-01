@@ -1083,10 +1083,10 @@
       ],
       "linked": true,
       "files": 67,
-      "lines": 17357,
+      "lines": 17384,
       "publicHeaderLines": 2451,
       "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 979
+      "largestFileLines": 985
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1273,8 +1273,8 @@
       "exports": [],
       "linked": true,
       "files": 125,
-      "lines": 48352,
-      "publicHeaderLines": 4155,
+      "lines": 48409,
+      "publicHeaderLines": 4157,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 5312
     },
@@ -2472,7 +2472,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1678323,
+    "lines": 1678407,
     "exports": 116
   }
 }

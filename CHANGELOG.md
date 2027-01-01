@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Functions behind a table are found in more 32-bit programs** (2026-12-31). A function that other code calls was missed when a table lay right before it and it began with an unusual
+  instruction, or read a port as drivers do: WINFILE, SYNCENG and some network and disk drivers of Windows NT 4. A function of another DLL whose address is handed on is declared with
+  its arguments, which the linker needs (OLE32, COMCTL32). A decimal number kept in a variable taken for a pointer is written as its bits; C has no such cast (PINBALL, MGA).
 - **The C of more 32-bit programs compiles** (2026-12-31). Locals that share bytes are written at their own places in the function's frame, and so is a place of the frame that no local
   begins at; before, such a function named something that was declared nowhere (SKDLL, FASTFAT, CDFS and PROGMAN of Windows NT 4). A `switch` whose number the code never checks no longer
   loses its function (HAL's `HalBeginSystemInterrupt`). The Pentium's `rdtsc`, `rdmsr` and `wrmsr` are written so that compilers older than the Pentium take them.
