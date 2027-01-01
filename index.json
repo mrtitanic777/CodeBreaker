@@ -1083,7 +1083,7 @@
       ],
       "linked": true,
       "files": 73,
-      "lines": 18167,
+      "lines": 18215,
       "publicHeaderLines": 2542,
       "largestFile": "src/pe_functions.cpp",
       "largestFileLines": 999
@@ -1766,10 +1766,10 @@
       "exports": [],
       "linked": true,
       "files": 21,
-      "lines": 6108,
+      "lines": 6132,
       "publicHeaderLines": 660,
       "largestFile": "src/backends/rust_native.cpp",
-      "largestFileLines": 1167
+      "largestFileLines": 1177
     },
     {
       "binary": "Language.Swift.lib",
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1685849,
+    "lines": 1685921,
     "exports": 116
   }
 }

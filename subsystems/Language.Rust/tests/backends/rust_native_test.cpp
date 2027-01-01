@@ -99,3 +99,17 @@ CB_TEST("translate.rust_native.a_global_has_the_bytes_of_the_program", [] {
     const auto crate = rnt_write({{"f", rnt_function("f", Json::array(), Json{{"kind", "u32"}}, Json::array({Json{{"node", "Return"}, {"expr", global}}}))}}, options);
     CB_CHECK(rnt_has(crate.shared, "pub static mut uRam0000000140003000: u32 = 0x2010;"));
 });
+
+// What has no type or no place of its own in Rust: a null pointer kept as a number, the bits of a number written out.
+CB_TEST("translate.rust_native.a_null_pointer_kept_as_a_number_is_zero", [] {
+    const Json pointer = rnt_pointer(Json{{"kind", "u8"}}), wide = Json{{"kind", "u64"}};
+    const auto cast = [](const Json& to, const Json& x) { return Json{{"node", "Cast"}, {"to", to}, {"x", x}, {"type", to}}; };
+    const Json body = Json::array({
+        rnt_variable("Local", "n", wide),
+        rnt_assign(rnt_name("local", "n"), cast(pointer, rnt_number(0))),
+        Json{{"node", "Return"}, {"expr", rnt_name("local", "n")}},
+    });
+    const auto crate = rnt_write({{"f", rnt_function("f", Json::array(), wide, body)}});
+    CB_CHECK_EQ(crate.functions.at(0).why, std::string());
+    CB_CHECK(rnt_has(crate.functions.at(0).text, "n = 0;"));
+});

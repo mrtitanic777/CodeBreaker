@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Large 64-bit programs without an exception table start at once** (2027-01-01): the search for their functions read the same code again for every function; 16 MB took over half an hour, and now
+  takes under two minutes. The functions found are the same.
+- **Recovered Rust that the Rust compiler refused** (2027-01-01): a null pointer kept as a number, the address of a value that has no place of its own, and the bits of a number written out. An
+  office suite of 3,743 functions comes back as 117 files that `rustc` takes without an error.
 - **C++ of 1990s programs: the objects made before `main` and Windows' structures come back** (2027-01-01), with `CB_CPP_BEFORE_1998=1`: an object outside the functions is its definition, not the
   functions the compiler made for it, and a `RECT` or `MSG` on the stack is one structure with its fields' names, where it was separate variables of which the compiler could drop some. Values are
   worked out in the original's order, and comparisons keep its constants. Of Windows 95's CB32, 624 functions compile to the original's bytes under one of the settings its parts were built with, and
