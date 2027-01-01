@@ -315,11 +315,10 @@ void Program::make_sections() {
 }
 
 void Program::check_first_functions() const {
-    constexpr int kNotThere = 1119, kNotApart = 1120;
     for (const std::string& name : plan_.first_functions) {
         const Symbol* const s = symbol(name);
-        if (s == nullptr || !s->place) say_(kNotThere, std::format("the order names {}, which is nowhere", name));
-        else if (!s->place->segment || !modules_[s->place->module].segments[*s->place->segment].apart) say_(kNotApart, std::format("the order names {}, which has no section to itself", name));
+        if (s == nullptr || !s->place) say_(fault::kOrderNowhere, std::format("the order names {}, which is nowhere", name));
+        else if (!s->place->segment || !modules_[s->place->module].segments[*s->place->segment].apart) say_(fault::kOrderNotApart, std::format("the order names {}, which has no section to itself", name));
     }
 }
 

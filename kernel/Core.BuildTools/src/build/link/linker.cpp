@@ -82,9 +82,9 @@ public:
         const Plan& p = program.plan();
         missing(program);
         if (p.format == Format::Windows || program.is_for_dos()) {
-            if (p.format == Format::Windows ? !program.has_stack() : p.format != Format::DosCom && !program.stack()) say(1014, "the program has no stack");
-            if (p.format == Format::Windows ? program.stack_size() < 512 : p.stack_size && *p.stack_size < 512) say(1172, "the stack has less than 512 bytes");
-            if (p.start.empty() && std::ranges::none_of(program.modules(), [](const ObjectModule& m) { return m.start.has_value(); })) say(1023, std::string("nothing says where the program starts, so it starts at ") + (p.format == Format::Windows ? "0001:0000" : p.format == Format::RawBinary ? "00000000" : "0000:0000"));
+            if (p.format == Format::Windows ? !program.has_stack() : p.format != Format::DosCom && !program.stack()) say(fault::kNoStack, "the program has no stack");
+            if (p.format == Format::Windows ? program.stack_size() < 512 : p.stack_size && *p.stack_size < 512) say(fault::kSmallStack, "the stack has less than 512 bytes");
+            if (p.start.empty() && std::ranges::none_of(program.modules(), [](const ObjectModule& m) { return m.start.has_value(); })) say(fault::kNoStart, std::string("nothing says where the program starts, so it starts at ") + (p.format == Format::Windows ? "0001:0000" : p.format == Format::RawBinary ? "00000000" : "0000:0000"));
         }
         if (has_failed_) return;
         const Bytes stub = this->stub(p);
@@ -155,13 +155,13 @@ private:
             });
         for (const Symbol* const s : all)
             for (const std::size_t m : s->users) run_.err += std::format("module {} asks for {}, which is nowhere\n", program.modules()[m].called(), s->name);
-        for (const Symbol* const s : all) say(p.allows_undefined ? 1028 : fault::kUndefined, "nothing has the name " + s->name);
+        for (const Symbol* const s : all) say(p.allows_undefined ? int{fault::kNowhere} : int{fault::kUndefined}, "nothing has the name " + s->name);
     }
     Bytes stub(const Plan& plan) {
         if (!plan.has_stub) return {};
         if (!plan.stub.empty()) {
             if (auto file = read(plan.stub)) return std::move(*file);
-            say(1093, std::format("the stub {} is not there", plan.stub));
+            say(fault::kNoStub, std::format("the stub {} is not there", plan.stub));
         }
         if (plan.is_like_link_32) return usual_stub("A program or library for Windows NT or 95");
         switch (plan.format) {

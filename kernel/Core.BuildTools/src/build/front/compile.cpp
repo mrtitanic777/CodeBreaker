@@ -77,7 +77,7 @@ private:
             if (host_.remove) host_.remove(plan.program);
             failed("LINK : fatal error L4050: file not suitable for /EXEPACK; relink without");
         }
-        if (plan.is_one_segment && said.find("Warning 1019") != std::string::npos) failed("LINK : fatal error L1127: far segment references not allowed with /TINY");
+        if (plan.is_one_segment && said.find("Warning 6:") != std::string::npos) failed("LINK : fatal error L1127: far segment references not allowed with /TINY");
         if (plan.import_list.empty()) return;
         const std::string list = host_.read(plan.import_list).value_or("");
         if (host_.remove) host_.remove(plan.import_list);

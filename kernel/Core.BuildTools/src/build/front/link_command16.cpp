@@ -169,7 +169,7 @@ public:
         d.push_back(!is_windows ? is_tiny ? "format dos com" : "format dos" : is_library_ ? "format windows dll" + starts_ : "format windows");
         d.push_back("name " + in_marks(out_.program));
         if (is_windows) {
-            d.push_back("disable 1014, 1046");              // (a stack is made without a segment of its own; SEGMENTS may name some that are not there)
+            d.push_back("disable 3, 10");              // (a stack is made without a segment of its own; SEGMENTS may name some that are not there)
             d.push_back("option version=3.10, protmode, upperexports, selectorfixups");
             if (is_library_) d.push_back("option noapptype");
             d.push_back("option alignment=" + std::to_string(alignment_));

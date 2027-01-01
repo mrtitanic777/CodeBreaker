@@ -17,71 +17,71 @@
 # with its words in the stub and the messages, are not in the repository.
 
 [format raw bin]
-=> 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-alias foo=add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
+=> 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+alias foo=add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
 debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug codeview => 0, out.bin 5462ce4ae4709606, out.map | Warning 1014: the program has no stack
+debug codeview => 0, out.bin 5462ce4ae4709606, out.map | Warning 3: the program has no stack
 debug codeview types => 1 | Error: the directive types is not known
 debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.bin 15b0c5799a18d2e2, out.map
-disable 1014, 1023 => 0, out.bin 15b0c5799a18d2e2, out.map
-language chinese => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-language japanese => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-language korean => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-libfile extra16.obj => 0, out.bin ed92cd84b8369e45, out.map | Warning 1027: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 1027: module extra.obj(extra.obj) has exported_ once more; the first one stays / Warning 1014: the program has no stack
-libpath . => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-library nosuch => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-modfile main16.obj => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-modtrace main16 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
+disable 3 => 0, out.bin 15b0c5799a18d2e2, out.map
+disable 3, 5 => 0, out.bin 15b0c5799a18d2e2, out.map
+language chinese => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+language japanese => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+language korean => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+libfile extra16.obj => 0, out.bin ed92cd84b8369e45, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Warning 3: the program has no stack
+libpath . => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+library nosuch => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+modfile main16.obj => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+modtrace main16 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
 nosuchdirective => 1 | Error: the directive nosuchdirective is not known
-option artificial => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option cache => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option caseexact => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
+option artificial => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option cache => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option caseexact => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
 option cvpack => 1 | Error: the option cvpack is not known
-option dosseg => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
+option dosseg => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
 option eliminate => 1 | Error: the option eliminate is not known
-option farcalls => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option hllpack => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
+option farcalls => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option hllpack => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
 option incremental=x.ilk => 1 | Error: the option incremental is not known
-option mangled => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option map= => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option map=x.map => 0, out.bin 15b0c5799a18d2e2, x.map | Warning 1014: the program has no stack
-option maxerrors=3 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option namelen=8 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option nocache => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option nocaseexact => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option nodefaultlibs => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option noextension => 0, out 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option nofarcalls => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option noredefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
+option mangled => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option map= => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option map=x.map => 0, out.bin 15b0c5799a18d2e2, x.map | Warning 3: the program has no stack
+option maxerrors=3 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option namelen=8 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option nocache => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option nocaseexact => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option nodefaultlibs => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option noextension => 0, out 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option nofarcalls => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option noredefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
 option nosuchoption => 1 | Error: the option nosuchoption is not known
-option noundefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option offset=0x100 => 0, out.bin 9708a2bfdd56032e, out.map | Warning 1014: the program has no stack
-option offset=0x7c00 => 0, out.bin 9bfdc226cbefbb4d, out.map | Warning 1014: the program has no stack
+option noundefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option offset=0x100 => 0, out.bin 9708a2bfdd56032e, out.map | Warning 3: the program has no stack
+option offset=0x7c00 => 0, out.bin 9bfdc226cbefbb4d, out.map | Warning 3: the program has no stack
 option osname= => 1 | Error: a word is missing at the end
-option osname='Corpus OS' => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option quiet => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option redefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
+option osname='Corpus OS' => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option quiet => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option redefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
 option stack= => 1 | Error: a word is missing at the end
-option stack=0x2000 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option stack=8k => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
+option stack=0x2000 => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option stack=8k => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
 option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
-option start=start_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option statics => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option symfile => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option symfile=x.sym => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option undefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option verbose => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-option vfremoval => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-optlib nosuch => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-path . => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-reference add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-sort alphabetical => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-sort global => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-sort global alphabetical => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
-symtrace add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 1014: the program has no stack
+option start=start_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option statics => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option symfile => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option symfile=x.sym => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option undefsok => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option verbose => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+option vfremoval => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+optlib nosuch => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+path . => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+reference add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+sort alphabetical => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+sort global => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+sort global alphabetical => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
+symtrace add_ => 0, out.bin 15b0c5799a18d2e2, out.map | Warning 3: the program has no stack
 
 [format dos com]
 => 0, out.com a29b2a98560f1010, out.map
@@ -92,12 +92,12 @@ debug codeview types => 1 | Error: the directive types is not known
 debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.com a29b2a98560f1010, out.map
-disable 1014, 1023 => 0, out.com a29b2a98560f1010, out.map
+disable 3 => 0, out.com a29b2a98560f1010, out.map
+disable 3, 5 => 0, out.com a29b2a98560f1010, out.map
 language chinese => 0, out.com a29b2a98560f1010, out.map
 language japanese => 0, out.com a29b2a98560f1010, out.map
 language korean => 0, out.com a29b2a98560f1010, out.map
-libfile extra16.obj => 0, out.com 8049bd86b98e6004, out.map | Warning 1027: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 1027: module extra.obj(extra.obj) has exported_ once more; the first one stays
+libfile extra16.obj => 0, out.com 8049bd86b98e6004, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays
 libpath . => 0, out.com a29b2a98560f1010, out.map
 library nosuch => 0, out.com a29b2a98560f1010, out.map
 modfile main16.obj => 0, out.com a29b2a98560f1010, out.map
@@ -150,163 +150,163 @@ sort global alphabetical => 0, out.com a29b2a98560f1010, out.map
 symtrace add_ => 0, out.com a29b2a98560f1010, out.map
 
 [format dos]
-=> 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-alias foo=add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
+=> 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+alias foo=add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug codeview => 0, out.exe dc7b9c395822ff7d, out.map | Warning 1014: the program has no stack
+debug codeview => 0, out.exe dc7b9c395822ff7d, out.map | Warning 3: the program has no stack
 debug codeview types => 1 | Error: the directive types is not known
 debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.exe cc4cf05b557980eb, out.map
-disable 1014, 1023 => 0, out.exe cc4cf05b557980eb, out.map
-language chinese => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-language japanese => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-language korean => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-libfile extra16.obj => 0, out.exe 10e7559b0ec4aa97, out.map | Warning 1027: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 1027: module extra.obj(extra.obj) has exported_ once more; the first one stays / Warning 1014: the program has no stack
-libpath . => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-library nosuch => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-modfile main16.obj => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-modtrace main16 => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
+disable 3 => 0, out.exe cc4cf05b557980eb, out.map
+disable 3, 5 => 0, out.exe cc4cf05b557980eb, out.map
+language chinese => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+language japanese => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+language korean => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+libfile extra16.obj => 0, out.exe 10e7559b0ec4aa97, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Warning 3: the program has no stack
+libpath . => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+library nosuch => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+modfile main16.obj => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+modtrace main16 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 newsegment => 1 | Error: the directive newsegment is not known
 nosuchdirective => 1 | Error: the directive nosuchdirective is not known
-option artificial => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option cache => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option caseexact => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
+option artificial => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option cache => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option caseexact => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 option cvpack => 1 | Error: the option cvpack is not known
-option dosseg => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
+option dosseg => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 option eliminate => 1 | Error: the option eliminate is not known
-option farcalls => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option fullheader => 0, out.exe 848f2bd52e64b7f3, out.map | Warning 1014: the program has no stack
-option hllpack => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
+option farcalls => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option fullheader => 0, out.exe 848f2bd52e64b7f3, out.map | Warning 3: the program has no stack
+option hllpack => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 option incremental=x.ilk => 1 | Error: the option incremental is not known
-option mangled => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option map= => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option map=x.map => 0, out.exe cc4cf05b557980eb, x.map | Warning 1014: the program has no stack
-option maxerrors=3 => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option namelen=8 => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option nocache => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option nocaseexact => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option nodefaultlibs => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option noextension => 0, out cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option nofarcalls => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option noredefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
+option mangled => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option map= => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option map=x.map => 0, out.exe cc4cf05b557980eb, x.map | Warning 3: the program has no stack
+option maxerrors=3 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option namelen=8 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option nocache => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option nocaseexact => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option nodefaultlibs => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option noextension => 0, out cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option nofarcalls => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option noredefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 option nosuchoption => 1 | Error: the option nosuchoption is not known
-option noundefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
+option noundefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 option osname= => 1 | Error: a word is missing at the end
-option osname='Corpus OS' => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option packcode=0x4000 => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option packdata=0x4000 => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option quiet => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option redefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
+option osname='Corpus OS' => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option packcode=0x4000 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option packdata=0x4000 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option quiet => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option redefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 option stack= => 1 | Error: a word is missing at the end
-option stack=0x2000 => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option stack=8k => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
+option stack=0x2000 => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option stack=8k => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
-option start=start_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option statics => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option symfile => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option symfile=x.sym => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option undefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option verbose => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-option vfremoval => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-optlib nosuch => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-path . => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-reference add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-sort alphabetical => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-sort global => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-sort global alphabetical => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
-symtrace add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 1014: the program has no stack
+option start=start_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option statics => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option symfile => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option symfile=x.sym => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option undefsok => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option verbose => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+option vfremoval => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+optlib nosuch => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+path . => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+reference add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+sort alphabetical => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+sort global => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+sort global alphabetical => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
+symtrace add_ => 0, out.exe cc4cf05b557980eb, out.map | Warning 3: the program has no stack
 
 [format windows]
-=> 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-alias foo=add_ => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
+=> 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+alias foo=add_ => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
 debug all => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-debug codeview => 0, out.exe 749a23f7b9d2f548, out.map | Warning 1014: the program has no stack
+debug codeview => 0, out.exe 749a23f7b9d2f548, out.map | Warning 3: the program has no stack
 debug codeview types => 1 | Error: the directive types is not known
 debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.exe b2ad07118b30d153, out.map
-disable 1014, 1023 => 0, out.exe b2ad07118b30d153, out.map
-export add_ => 0, out.exe 1ccab7944f5e6ebd, out.map | Warning 1014: the program has no stack
-export add_ private => 0, out.exe 1ccab7944f5e6ebd, out.map | Warning 1014: the program has no stack
-export add_.3=add_ resident => 0, out.exe 81aef12dd88b1a2b, out.map | Warning 1014: the program has no stack
-format windows memory font => 0, out.exe a4a86307de05960f, out.map | Warning 1014: the program has no stack
-import ExtFn KERNEL.EXTFN => 0, out.exe 71b55b42681a098a, out.map | Warning 1014: the program has no stack
-import ExtOrd KERNEL.17 => 0, out.exe 14143d1d8ce91fbe, out.map | Warning 1014: the program has no stack
-language chinese => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-language japanese => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-language korean => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-libfile extra16.obj => 0, out.exe 50d2d59d8a938512, out.map | Warning 1027: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 1027: module extra.obj(extra.obj) has exported_ once more; the first one stays / Warning 1014: the program has no stack
-libpath . => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-library nosuch => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-modfile main16.obj => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-modtrace main16 => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
+disable 3 => 0, out.exe b2ad07118b30d153, out.map
+disable 3, 5 => 0, out.exe b2ad07118b30d153, out.map
+export add_ => 0, out.exe 1ccab7944f5e6ebd, out.map | Warning 3: the program has no stack
+export add_ private => 0, out.exe 1ccab7944f5e6ebd, out.map | Warning 3: the program has no stack
+export add_.3=add_ resident => 0, out.exe 81aef12dd88b1a2b, out.map | Warning 3: the program has no stack
+format windows memory font => 0, out.exe a4a86307de05960f, out.map | Warning 3: the program has no stack
+import ExtFn KERNEL.EXTFN => 0, out.exe 71b55b42681a098a, out.map | Warning 3: the program has no stack
+import ExtOrd KERNEL.17 => 0, out.exe 14143d1d8ce91fbe, out.map | Warning 3: the program has no stack
+language chinese => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+language japanese => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+language korean => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+libfile extra16.obj => 0, out.exe 50d2d59d8a938512, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Warning 3: the program has no stack
+libpath . => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+library nosuch => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+modfile main16.obj => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+modtrace main16 => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
 newsegment => 1 | Error: the directive newsegment is not known
 nosuchdirective => 1 | Error: the directive nosuchdirective is not known
-option alignment=16 => 0, out.exe e532368f09445da9, out.map | Warning 1014: the program has no stack
-option artificial => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option cache => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option caseexact => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
+option alignment=16 => 0, out.exe e532368f09445da9, out.map | Warning 3: the program has no stack
+option artificial => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option cache => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option caseexact => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
 option cvpack => 1 | Error: the option cvpack is not known
-option description 'corpus' => 0, out.exe e19d737253927ace, out.map | Warning 1014: the program has no stack
-option dosseg => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
+option description 'corpus' => 0, out.exe e19d737253927ace, out.map | Warning 3: the program has no stack
+option dosseg => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
 option eliminate => 1 | Error: the option eliminate is not known
-option farcalls => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option heapsize=4k => 0, out.exe 57bd520a2c3b0c33, out.map | Warning 1014: the program has no stack
-option hllpack => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
+option farcalls => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option heapsize=4k => 0, out.exe 57bd520a2c3b0c33, out.map | Warning 3: the program has no stack
+option hllpack => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
 option impfile => 1 | Error: a value is missing after an option
-option implib => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option mangled => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option manyautodata => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option map= => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option map=x.map => 0, out.exe b2ad07118b30d153, x.map | Warning 1014: the program has no stack
-option maxerrors=3 => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option modname=CORPUS => 0, out.exe 65e99390ee366e08, out.map | Warning 1014: the program has no stack
-option namelen=8 => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option noautodata => 0, out.exe 20a3f90c24831bb1, out.map | Warning 1014: the program has no stack
-option nocache => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option nocaseexact => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option nodefaultlibs => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option noextension => 0, out 8cbbb7cc86e8fc71, out.map | Warning 1014: the program has no stack
-option nofarcalls => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option noredefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option nostub => 0, out.exe aac8519f4c9116f8, out.map | Warning 1014: the program has no stack
+option implib => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option mangled => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option manyautodata => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option map= => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option map=x.map => 0, out.exe b2ad07118b30d153, x.map | Warning 3: the program has no stack
+option maxerrors=3 => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option modname=CORPUS => 0, out.exe 65e99390ee366e08, out.map | Warning 3: the program has no stack
+option namelen=8 => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option noautodata => 0, out.exe 20a3f90c24831bb1, out.map | Warning 3: the program has no stack
+option nocache => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option nocaseexact => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option nodefaultlibs => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option noextension => 0, out 8cbbb7cc86e8fc71, out.map | Warning 3: the program has no stack
+option nofarcalls => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option noredefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option nostub => 0, out.exe aac8519f4c9116f8, out.map | Warning 3: the program has no stack
 option nosuchoption => 1 | Error: the option nosuchoption is not known
-option noundefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option oldlibrary=OLD.DLL => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option oneautodata => 0, out.exe 2f6aaca296cf133e, out.map | Warning 1014: the program has no stack
+option noundefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option oldlibrary=OLD.DLL => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option oneautodata => 0, out.exe 2f6aaca296cf133e, out.map | Warning 3: the program has no stack
 option osname= => 1 | Error: a word is missing at the end
-option osname='Corpus OS' => 0, out.exe 4588b52a96c43e8a, out.map | Warning 1014: the program has no stack
-option packcode=0x8000 => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option quiet => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option redefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option resource=nosuch.res => 1, out.map | Warning 1014: the program has no stack / Error: the resources nosuch.res are not there
-option rwreloccheck => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
+option osname='Corpus OS' => 0, out.exe 4588b52a96c43e8a, out.map | Warning 3: the program has no stack
+option packcode=0x8000 => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option quiet => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option redefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option resource=nosuch.res => 1, out.map | Warning 3: the program has no stack / Error: the resources nosuch.res are not there
+option rwreloccheck => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
 option stack= => 1 | Error: a word is missing at the end
 option stack=0x2000 => 0, out.exe 4a20ec16678c9172, out.map
 option stack=8k => 0, out.exe 4a20ec16678c9172, out.map
 option start=nosuch_ => 1 | Error: both start_ and nosuch_ are to be the start
-option start=start_ => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option statics => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option stub=nosuch.exe => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack / Warning 1093: the stub nosuch.exe is not there
-option symfile => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option symfile=x.sym => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option undefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option verbose => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-option version=3.10 => 0, out.exe e612ae20fff9cf3a, out.map | Warning 1014: the program has no stack
-option vfremoval => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-optlib nosuch => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-path . => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-reference add_ => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-segment _TEXT preload moveable discardable => 0, out.exe 49d329e4045746ce, out.map | Warning 1014: the program has no stack
-segment class CODE loadoncall fixed => 0, out.exe 65f9749a626f16e3, out.map | Warning 1014: the program has no stack
-segment type data shared => 0, out.exe 5222a0e3d2e95c5f, out.map | Warning 1014: the program has no stack
-sort alphabetical => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-sort global => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-sort global alphabetical => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
-symtrace add_ => 0, out.exe b2ad07118b30d153, out.map | Warning 1014: the program has no stack
+option start=start_ => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option statics => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option stub=nosuch.exe => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack / Warning 12: the stub nosuch.exe is not there
+option symfile => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option symfile=x.sym => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option undefsok => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option verbose => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+option version=3.10 => 0, out.exe e612ae20fff9cf3a, out.map | Warning 3: the program has no stack
+option vfremoval => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+optlib nosuch => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+path . => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+reference add_ => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+segment _TEXT preload moveable discardable => 0, out.exe 49d329e4045746ce, out.map | Warning 3: the program has no stack
+segment class CODE loadoncall fixed => 0, out.exe 65f9749a626f16e3, out.map | Warning 3: the program has no stack
+segment type data shared => 0, out.exe 5222a0e3d2e95c5f, out.map | Warning 3: the program has no stack
+sort alphabetical => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+sort global => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+sort global alphabetical => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
+symtrace add_ => 0, out.exe b2ad07118b30d153, out.map | Warning 3: the program has no stack
 
 [format windows dll]
 => 0, out.dll f9d007744a189d12, out.map
@@ -317,8 +317,8 @@ debug codeview types => 1 | Error: the directive types is not known
 debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.dll f9d007744a189d12, out.map
-disable 1014, 1023 => 0, out.dll f9d007744a189d12, out.map
+disable 3 => 0, out.dll f9d007744a189d12, out.map
+disable 3, 5 => 0, out.dll f9d007744a189d12, out.map
 export add_ => 0, out.dll 0aa17888de126687, out.map
 export exported_.5 => 0, out.dll bc8612fb0c635e65, out.map
 format windows dll initglobal => 0, out.dll f9d007744a189d12, out.map
@@ -326,7 +326,7 @@ format windows dll initinstance => 0, out.dll 0b481b0dda3c8b19, out.map
 language chinese => 0, out.dll f9d007744a189d12, out.map
 language japanese => 0, out.dll f9d007744a189d12, out.map
 language korean => 0, out.dll f9d007744a189d12, out.map
-libfile extra16.obj => 0, out.dll 675023d9aa85c9c0, out.map | Warning 1027: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 1027: module extra.obj(extra.obj) has exported_ once more; the first one stays
+libfile extra16.obj => 0, out.dll 675023d9aa85c9c0, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays
 libpath . => 0, out.dll f9d007744a189d12, out.map
 library nosuch => 0, out.dll f9d007744a189d12, out.map
 modfile main16.obj => 0, out.dll f9d007744a189d12, out.map
@@ -388,8 +388,8 @@ debug codeview types => 1 | Error: the directive types is not known
 debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.exe 7999a30c8150483f, out.map
-disable 1014, 1023 => 0, out.exe 7999a30c8150483f, out.map
+disable 3 => 0, out.exe 7999a30c8150483f, out.map
+disable 3, 5 => 0, out.exe 7999a30c8150483f, out.map
 export add_ => 0, out.exe 4a74dd985dc2e632, out.map
 export add_.3=add_ => 0, out.exe 80a162d30029c589, out.map
 export exported_ private => 0, out.exe b60adbcf48d18013, out.map
@@ -398,7 +398,7 @@ import ExtOrd kernel32.17 => 0, out.exe 4bbfc3a3470f80bf, out.map
 language chinese => 0, out.exe 7999a30c8150483f, out.map
 language japanese => 0, out.exe 7999a30c8150483f, out.map
 language korean => 0, out.exe 7999a30c8150483f, out.map
-libfile extra16.obj => 1 | Warning 1027: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 1027: module extra.obj(extra.obj) has exported_ once more; the first one stays / Error: _TEXT is of 32 bits and _TEXT of 16: they cannot stand in one segment
+libfile extra16.obj => 1 | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Error: _TEXT is of 32 bits and _TEXT of 16: they cannot stand in one segment
 libpath . => 0, out.exe 7999a30c8150483f, out.map
 library nosuch => 0, out.exe 7999a30c8150483f, out.map
 modfile main16.obj => 0, out.exe 7999a30c8150483f, out.map
@@ -481,8 +481,8 @@ debug codeview types => 1 | Error: the directive types is not known
 debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 0, out.dll 87e3b10532538aa7, out.map
-disable 1014, 1023 => 0, out.dll 87e3b10532538aa7, out.map
+disable 3 => 0, out.dll 87e3b10532538aa7, out.map
+disable 3, 5 => 0, out.dll 87e3b10532538aa7, out.map
 export add_ => 0, out.dll e4fb0c6be529e1e6, out.map
 export exported_.7=exported_ => 0, out.dll e7db7b10fff44e22, out.map
 format windows nt dll initglobal termglobal => 0, out.dll 87e3b10532538aa7, out.map
@@ -491,7 +491,7 @@ format windows nt dll initthread termthread => 0, out.dll 87e7ace48ac6c36f, out.
 language chinese => 0, out.dll 87e3b10532538aa7, out.map
 language japanese => 0, out.dll 87e3b10532538aa7, out.map
 language korean => 0, out.dll 87e3b10532538aa7, out.map
-libfile extra16.obj => 1 | Warning 1027: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 1027: module extra.obj(extra.obj) has exported_ once more; the first one stays / Error: _TEXT is of 32 bits and _TEXT of 16: they cannot stand in one segment
+libfile extra16.obj => 1 | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Error: _TEXT is of 32 bits and _TEXT of 16: they cannot stand in one segment
 libpath . => 0, out.dll 87e3b10532538aa7, out.map
 library nosuch => 0, out.dll 87e3b10532538aa7, out.map
 modfile main16.obj => 0, out.dll 87e3b10532538aa7, out.map
@@ -551,14 +551,14 @@ debug codeview types => 1 | Error: the directive types is not known
 debug dwarf => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug dwarf lines => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
 debug hll => 1 | Error: CodeBreaker's linker writes information for debuggers in CodeView's form only: debug codeview all
-disable 1014 => 1, out.map | Error: a driver has one export, the block that describes it, and no other
-disable 1014, 1023 => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+disable 3 => 1, out.map | Error: a driver has one export, the block that describes it, and no other
+disable 3, 5 => 1, out.map | Error: a driver has one export, the block that describes it, and no other
 format windows vxd dynamic => 1, out.map | Error: a driver has one export, the block that describes it, and no other
 format windows vxd static => 1, out.map | Error: a driver has one export, the block that describes it, and no other
 language chinese => 1, out.map | Error: a driver has one export, the block that describes it, and no other
 language japanese => 1, out.map | Error: a driver has one export, the block that describes it, and no other
 language korean => 1, out.map | Error: a driver has one export, the block that describes it, and no other
-libfile extra16.obj => 1, out.map | Warning 1027: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 1027: module extra.obj(extra.obj) has exported_ once more; the first one stays / Error: a driver has one export, the block that describes it, and no other
+libfile extra16.obj => 1, out.map | Warning 8: module extra.obj(extra.obj) has add_ once more; the first one stays / Warning 8: module extra.obj(extra.obj) has exported_ once more; the first one stays / Error: a driver has one export, the block that describes it, and no other
 libpath . => 1, out.map | Error: a driver has one export, the block that describes it, and no other
 library nosuch => 1, out.map | Error: a driver has one export, the block that describes it, and no other
 modfile main16.obj => 1, out.map | Error: a driver has one export, the block that describes it, and no other

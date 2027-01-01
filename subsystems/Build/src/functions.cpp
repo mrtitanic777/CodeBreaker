@@ -1202,7 +1202,7 @@ Built32 FunctionBuilder::build32(const Tools32& tools, const Build32Input& in) {
         if (const auto there = in_the_original(tools, outdir, lacking, in.originals)) lines.push_back("file " + *there);
     auto [dll, why] = impl_->link(tools.linker, tools.compiler.env, outdir, with_exports(lines));
     if (dll && !in.originals.empty()) {
-        static const Regex undefined_rx(R"(Warning 1028: nothing has the name (\S+))");
+        static const Regex undefined_rx(R"(Warning 9: nothing has the name (\S+))");
         std::vector<std::string> missing;
         const std::string log = impl_->last_link_log(outdir);
         undefined_rx.for_each_match(log, [&](const RegexMatch& m) {

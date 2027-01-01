@@ -368,7 +368,7 @@ std::string start_of(const std::vector<std::string>& words, const std::filesyste
 struct Lacking {
     std::set<std::string> libraries, symbols;
     explicit Lacking(const std::string& said) {
-        static const Regex library(R"re(^Warning 1008: the library (.+) is not there)re"), symbol(R"re(^Error: nothing has the name (.+))re");
+        static const Regex library(R"re(^Warning 1: the library (.+) is not there)re"), symbol(R"re(^Error: nothing has the name (.+))re");
         for (const std::string_view line : text::lines(said)) {
             if (const auto m = library.search(line)) libraries.emplace(m->group(1));
             else if (const auto s = symbol.search(line)) symbols.emplace(s->group(1));

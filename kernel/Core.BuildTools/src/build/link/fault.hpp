@@ -17,9 +17,12 @@ private:
     int number_;
 };
 
-// Warnings have the numbers that the directive `disable` takes: files of directives name them. The numbers of errors are never shown.
+// Warnings have the numbers that the directive `disable` takes: a new one goes to the end. The numbers of errors are never shown.
 namespace fault {
-inline constexpr int kNoLibrary = 1008, kOwnSymbolImported = 1171;
+enum Warning : int {
+    kNoLibrary = 1, kOwnSymbolImported, kNoStack, kSmallStack, kNoStart, kNoSegments, kStackIgnored, kTwoDefinitions, kNowhere, kNoSegment, kNoClass, kNoStub,
+    kOrderNowhere, kOrderNotApart,
+};
 inline constexpr int kFirstError = 5001;
 enum Error : int {
     kNotFound = kFirstError, kBadObject, kNoResource, kMixedSizes, kGroupTooLarge, kTooLarge, kRedefined, kUndefined, kNoExport, kNotNear, kTwoStarts, kTooFar, kNotFlat,

@@ -114,7 +114,7 @@ public:
         d.push_back("option onedefinition");
         d.push_back(takes_two_ ? "option redefsok" : "option noredefsok");
         const std::string start = entry();
-        d.push_back("disable 1171");       // (a function of the library that its import library also has)
+        d.push_back("disable 2");       // (a function of the library that its import library also has)
         const bool is_first = command_.target.version < 1000;     // (the numbers of LINK 2.50, Visual C++ 2.0's; 4.0's was not there to be asked)
         if (version_.empty()) version_ = subsystem_ == "posix" ? "19.90" : is_first && subsystem_ == "native" ? "1.0" : is_first ? "3.10" : "4.0";
         d.push_back("runtime " + subsystem_ + "=" + version_);

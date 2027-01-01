@@ -15,7 +15,6 @@ namespace cb::build::linking {
 namespace {
 
 constexpr std::uint32_t kParagraph = 16;
-constexpr int kNoSegments = 1019, kStackIgnored = 1087;                 // warnings
 
 class Writer {
 public:
@@ -112,7 +111,7 @@ private:
             selector_at += size_of(part);
         }
         add(selector_at, Fixup::Place::Selector, to.frame);
-        if (is_com_) return say_(kNoSegments, std::format("module {}: at {:04x}:{:04x} the number of a segment is wanted, which DOS does not put into a .com file", p_.modules()[module].called(), p_.paragraph(where.loaded), offset_of(where)));
+        if (is_com_) return say_(fault::kNoSegments, std::format("module {}: at {:04x}:{:04x} the number of a segment is wanted, which DOS does not put into a .com file", p_.modules()[module].called(), p_.paragraph(where.loaded), offset_of(where)));
         const std::uint16_t frame = plan_.is_like_link ? p_.paragraph(module, segment) : p_.paragraph(where.loaded);
         relocations_.emplace_back(frame, static_cast<std::uint16_t>(p_.first_address() + selector_at - frame * kParagraph));
     }
@@ -129,7 +128,7 @@ private:
     Bytes com() {
         const auto start = p_.start();
         if (start && p_.paragraph(start->loaded) != 0) say_(fault::kNoComStart, "the program starts in another segment than its first, which a .com file cannot do");
-        if (p_.stack()) say_(kStackIgnored, "a .com file gets its stack from DOS: the one of the program is not used");
+        if (p_.stack()) say_(fault::kStackIgnored, "a .com file gets its stack from DOS: the one of the program is not used");
         constexpr std::size_t kMost = 0x10000 - 0x200;
         const std::size_t begin = start ? std::min<std::size_t>(p_.linear(*start), image_.size()) : 0;
         Bytes out(image_.begin() + static_cast<std::ptrdiff_t>(begin), image_.end());

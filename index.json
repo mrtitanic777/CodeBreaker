@@ -794,7 +794,7 @@
       "exports": [],
       "linked": true,
       "files": 24,
-      "lines": 4763,
+      "lines": 4764,
       "publicHeaderLines": 990,
       "largestFile": "src/store.cpp",
       "largestFileLines": 696
@@ -2478,7 +2478,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1540396,
+    "lines": 1540397,
     "exports": 117
   }
 }

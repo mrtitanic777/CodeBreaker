@@ -211,7 +211,7 @@ inline Bytes library(const std::vector<Bytes>& objects, const std::vector<std::v
 }
 
 struct Linked {
-    std::string said;                       // `1027 text;`
+    std::string said;                       // `8 text;`
     std::optional<linking::Program> program;
 
     // `ssss:oooo` of a name.

@@ -98,7 +98,7 @@ const char* const kFakeLinker =
     "echo DLL> m.dll\r\n"
     "if exist %~dp0map.txt copy /y %~dp0map.txt m.map >nul\r\n"
     "if exist %~dp0undefined.txt findstr /C:\"original.obj\" m.lnk >nul\r\n"
-    "if exist %~dp0undefined.txt if errorlevel 1 echo Warning 1028: nothing has the name _missing\r\n"
+    "if exist %~dp0undefined.txt if errorlevel 1 echo Warning 9: nothing has the name _missing\r\n"
     "findstr /C:\"f0000.obj\" m.lnk >nul\r\n"
     "if errorlevel 1 exit /b 0\r\n"
     "findstr /C:\"REAL\" f0000.obj >nul 2>nul\r\n"
@@ -129,7 +129,7 @@ if [ -f "$HERE/fail_64k.txt" ] && cat f0000.obj f0001.obj f0002.obj 2>/dev/null 
 fi
 echo DLL > m.dll
 if [ -f "$HERE/map.txt" ]; then cp "$HERE/map.txt" m.map; fi
-if [ -f "$HERE/undefined.txt" ] && ! grep -qF original.obj m.lnk; then echo "Warning 1028: nothing has the name _missing"; fi
+if [ -f "$HERE/undefined.txt" ] && ! grep -qF original.obj m.lnk; then echo "Warning 9: nothing has the name _missing"; fi
 if grep -qF f0000.obj m.lnk && grep -qF REAL f0000.obj; then
     if [ -f "$HERE/lacks.txt" ]; then echo "module f0000.obj(f0000.c) asks for _nowhere, which is nowhere"; fi
     if [ -f "$HERE/unread.txt" ]; then echo "module f0000.obj(f0000.c) asks for _halt_baddata, which is nowhere"; fi

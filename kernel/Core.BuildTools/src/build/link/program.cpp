@@ -14,7 +14,6 @@
 namespace cb::build::linking {
 namespace {
 
-constexpr int kRedefined = 1027, kNoClass = 1047, kNoSegment = 1046;    // warnings
 constexpr std::string_view kDataGroup = "DGROUP";
 
 std::string upper(std::string_view s) {
@@ -155,7 +154,7 @@ void Program::define(std::size_t m) {
                 left_out_.emplace(s.place->module, *s.place->segment);      // (one that stands with others goes before)
                 s.place = Symbol::Place{m, p.segment, p.offset, p.paragraph};
             } else {
-                say_(plan_.allows_two_definitions ? kRedefined : fault::kRedefined, std::format("module {} has {} once more{}; the first one stays", module.called(), p.name, plan_.names_first_definition ? " after " + modules_[s.place->module].called() : ""));
+                say_(plan_.allows_two_definitions ? int{fault::kTwoDefinitions} : int{fault::kRedefined}, std::format("module {} has {} once more{}; the first one stays", module.called(), p.name, plan_.names_first_definition ? " after " + modules_[s.place->module].called() : ""));
             }
             continue;
         }
@@ -542,9 +541,9 @@ void Program::put_in_order() {
             if (placed) placed->segment = now[placed->segment];
 
     for (auto c = plan_.order.rbegin(); c != plan_.order.rend(); ++c) {
-        if (std::ranges::find(segments_, c->name, &CombinedSegment::class_name) == segments_.end()) say_(kNoClass, std::format("no segment is of the class {}", c->name));
+        if (std::ranges::find(segments_, c->name, &CombinedSegment::class_name) == segments_.end()) say_(fault::kNoClass, std::format("no segment is of the class {}", c->name));
         for (const std::string& s : c->segments)
-            if (std::ranges::find(segments_, s, &CombinedSegment::name) == segments_.end()) say_(kNoSegment, std::format("no segment has the name {}", s));
+            if (std::ranges::find(segments_, s, &CombinedSegment::name) == segments_.end()) say_(fault::kNoSegment, std::format("no segment has the name {}", s));
     }
 }
 

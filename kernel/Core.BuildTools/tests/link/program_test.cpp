@@ -68,7 +68,7 @@ CB_TEST("link.program.an_empty_segment_moves_the_next_one", [] {
 
 CB_TEST("link.program.two_definitions", [] {
     const Linked l = linked(kLibrary, {module("a"), module("a")});
-    CB_CHECK_EQ(l.said, "1027 module 2.obj(2.obj) has a once more; the first one stays;");
+    CB_CHECK_EQ(l.said, "8 module 2.obj(2.obj) has a once more; the first one stays;");
     CB_CHECK_EQ(l.at("a"), "0001:0000");
     CB_CHECK_EQ(linked("format windows dll option noredefsok ", {module("a"), module("a")}).said, std::to_string(linking::fault::kRedefined) + " module 2.obj(2.obj) has a once more; the first one stays;");
 });
@@ -126,7 +126,7 @@ CB_TEST("link.program.the_address_of_a_function_of_the_program_itself", [] {
     for (const std::string& directives : {usual, by_link}) {
         const Linked l = linked(directives, {object(true)});
         CB_CHECK(l.program->undefined().empty());
-        CB_CHECK_EQ(l.said, "1171 c is asked for as an import, and the program has it itself;1171 b is asked for as an import, and the program has it itself;");
+        CB_CHECK_EQ(l.said, "2 c is asked for as an import, and the program has it itself;2 b is asked for as an import, and the program has it itself;");
         CB_CHECK_EQ(linked(directives, {object(false)}).program->undefined().size(), 1u);
     }
     const Linked l = linked(usual, {object(true)}), sections = linked(by_link, {object(true)});
