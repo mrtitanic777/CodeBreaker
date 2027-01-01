@@ -752,6 +752,41 @@ CB_TEST("verify.win32.a_constant_outside_the_code_is_the_files", [] {
     CB_CHECK(cb::verify::lanes::win32::fingerprint(context, context.original, at, told).ret == std::optional<std::int64_t>(kValue));
 });
 
+// A byte the inputs put in memory has no sign: one that is taken with a sign where the original takes it without is asked for with one.
+CB_TEST("verify.win32.a_value_is_tried_with_its_sign_turned", [] {
+    using cb::formats::pe::Image;
+    cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(cb::fs::executable_path().parent_path(), cb::testing::data_path("decompile/engine/languages")));
+    if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) throw cb::testing::Skipped("no x86 lifter");
+    const cb::fs::ScopedTempDir dir("cb_win32_signs");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && at == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x20) at = functions[i];
+    CB_CHECK(at != 0);
+    if (at == 0) return;
+    const auto with = [&](const char* name, std::uint8_t extension) {   // mov ecx, [esp+4]; movzx or movsx eax, byte [ecx]; ret
+        const cb::Bytes body = {0x8B, 0x4C, 0x24, 0x04, 0x0F, extension, 0x01, 0xC3};
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+        for (const cb::formats::pe::Section& s : image.sections())
+            if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(body, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        cb::fs::write_file(dir.path() / name, bytes);
+        return dir.path() / name;
+    };
+    Win32Lane::Services services{.lifters = &lifters};
+    services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+    const Win32Lane::Context context(services, with("original.dll", 0xB6));
+    const auto judged = [&](const char* name, std::uint8_t extension) {
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = with(name, extension), item.entry = at;
+        return Win32Lane::judge_function(context, item).verdict;
+    };
+    CB_CHECK(judged("same.dll", 0xB6) == cb::store::Verdict::Equivalent);
+    CB_CHECK(judged("signed.dll", 0xBE) == cb::store::Verdict::Divergent);
+});
+
 // A function hands on a local of its own that it never wrote: what an earlier call left at that place, which each compiler lays out in its own way.
 CB_TEST("verify.win32.an_argument_that_an_earlier_call_left_is_no_difference", [] {
     using cb::formats::pe::Image;
