@@ -193,6 +193,7 @@ private:
     void find_functions() {
         for (const auto& [address, name] : program_.places)
             if (program_.texts.find(name) != nullptr) functions_.emplace(static_cast<std::uint32_t>(address), name);
+        for (const auto& [address, name] : functions_) function_at_.emplace(name, address);
     }
 
     // ---- how the texts call it ------------------------------------------------------------------------------------------------------------------
@@ -647,6 +648,8 @@ private:
         if (!by.added()) return std::nullopt;
         if (exact && by.before == '+')
             if (Object* o = behind_a_character(text, n)) return place(o);
+        if (exact)
+            if (Object* o = counted_from_one(at, users)) return place(o);
         // (only where nothing of the program's own is: a place inside a structure may lie a number of the function's away from the next one by chance)
         if (exact && block_of(at) != nullptr && !is_loaders(at)) return std::nullopt;
         if (exact)
@@ -657,6 +660,28 @@ private:
         }
         const auto next = objects_.upper_bound(at);   // (nothing of the program's own is there: the table after it)
         return next != objects_.end() && next->first - at < 0x1000 ? place(&next->second) : std::nullopt;
+    }
+    // A table whose first index is 1 is added to from right before its start, which is in the last bytes of the object before it: ADVAPI32's `preS[2fh + j]` with j from
+    // 1 is the key schedule behind preS (a password was scrambled another way where the two no longer lay side by side). Not where the function has to do with the
+    // one before as well.
+    Object* counted_from_one(std::uint32_t at, const std::vector<std::uint32_t>& users) {
+        static constexpr std::uint32_t kElement = 4;
+        Object* o = object_at(at);
+        if (o == nullptr || at == o->start || o->end - at > kElement || o->end - o->start <= kElement || text_at(o->start)) return nullptr;
+        if (std::ranges::any_of(users, [&](std::uint32_t from) { return from != at && from >= o->start && from < o->end; })) return nullptr;
+        const auto next = objects_.find(o->end);
+        return next != objects_.end() ? &next->second : nullptr;
+    }
+    // The end of a table among the code is the function behind it, and the decompiler wrote that one's name: SHELL32's `while (p < CheckUpdateSFCache)` over
+    // c_SpecialDirInfo. Built again, that function is somewhere else. -> the place in the table the function walks
+    std::optional<Place> end_named_by_function(std::string_view text, const Token& t, const std::vector<std::uint32_t>& users) {
+        static constexpr std::uint32_t kPadding = 16;
+        const auto function = function_at_.find(t.text);
+        if (function == function_at_.end() || !beside(text, {function->second, t.at, t.text.size()}).ordered()) return std::nullopt;
+        const std::uint32_t at = function->second;
+        for (const std::uint32_t from : users)
+            if (Object* o = object_at(from); o->end <= at && at - o->end < kPadding + (from - o->start)) return Place{o, static_cast<std::int64_t>(at) - static_cast<std::int64_t>(o->start)};
+        return std::nullopt;
     }
     // The address the program has that a number is a few bytes off: the next one, or the one before.
     std::optional<std::uint32_t> near_target(std::uint32_t at) const {
@@ -718,6 +743,7 @@ private:
                 before = t.text;
                 if (!t.number) {
                     if (const auto to = words.find(t.text); to != words.end()) edits.push_back({t.at, t.text.size(), to->second});
+                    else if (const auto place = end_named_by_function(text, t, users)) edits.push_back({t.at, t.text.size(), from_start(*place->object, place->offset, place->object->start)});
                     continue;
                 }
                 if (last == "case") continue;
@@ -854,6 +880,7 @@ private:
     std::map<std::uint32_t, std::uint32_t> pointers_;   // where the program holds an address -> the address
     std::set<std::uint32_t> targets_;
     std::map<std::uint32_t, std::string> functions_;
+    std::map<std::string, std::uint32_t, std::less<>> function_at_;
     std::vector<Use> uses_;
     std::map<std::string, std::size_t, std::less<>> use_of_;
     std::set<std::uint32_t> referred_, used_as_data_;

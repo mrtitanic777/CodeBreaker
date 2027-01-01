@@ -689,6 +689,36 @@ CB_TEST("decompile.c_text.the_variables_of_another_module_have_their_names", [] 
     CB_CHECK_EQ(ct::internal::without_stubs("DbgPrint_thunk(\"DbgPrint_thunk\",a1);", {{"DbgPrint_thunk", "DbgPrint"}}), string("DbgPrint(\"DbgPrint_thunk\",a1);"));
 });
 
+CB_TEST("decompile.c_text.locals_are_declared_as_what_they_hold", [] {
+    CB_CHECK_EQ(ct::with_declared_locals("int4 f(void)\n\n{\n  code cVar1;\n  code cVar2;\n  code *pcVar3;\n  \n  cVar1 = *pcVar3;\n}\n"),
+                std::string("int4 f(void)\n\n{\n  xunknown1 cVar1;\n  xunknown1 cVar2;\n  code *pcVar3;\n  \n  cVar1 = *pcVar3;\n}\n"));
+    CB_CHECK_EQ(ct::with_declared_locals("int4 f(int4 a1,int4 a2)\n\n{\n  int4 iStackY_24;\n  \n  _iStackY_24 = CONCAT44(a2,a1);\n  return (int4)(_iStackY_24 * 100);\n}\n"),
+                std::string("int4 f(int4 a1,int4 a2)\n\n{\n  int8 _iStackY_24;\n  \n  _iStackY_24 = CONCAT44(a2,a1);\n  return (int4)(_iStackY_24 * 100);\n}\n"));
+    const std::string used = "int4 f(int4 a1,int4 a2)\n\n{\n  int4 iStackY_24;\n  \n  _iStackY_24 = CONCAT44(a2,a1);\n  return iStackY_24;\n}\n";
+    CB_CHECK_EQ(ct::with_declared_locals(used), used);
+});
+
+CB_TEST("decompile.c_text.the_parts_of_a_number_of_80_bits", [] {
+    const auto with = [](const std::string& text) { return ct::internal::with_parts_of_wide_numbers(text); };
+    CB_CHECK_EQ(with("  u = (uint2)((unkuint10)(float10)codebreaker_float8(CONCAT44(a2,a1)) >> 0x40);\n"), std::string("  u = (uint2)(codebreaker_part10((float10)codebreaker_float8(CONCAT44(a2,a1)),8));\n"));
+    CB_CHECK_EQ(with("  a = (int4)((unkuint10)_f.in[1] >> 0x20);\n  f(1);\n"), std::string("  a = (int4)(codebreaker_part10(_f.in[1],4));\n  f(1);\n"));
+    CB_CHECK_EQ(with("  (*(uint8 *)&_f.at) = (BADTYPE)fVar10;\n"), std::string("  (*(uint8 *)&_f.at) = codebreaker_bits8(fVar10);\n"));
+    CB_CHECK_EQ(with("  (*(uint8 *)((char *)&_f.at + 0)) = -(float8)(*(uint8 *)((char *)&_f.at + 0));\n  d = (float8)(*(uint8 *)p) + 1;\n  (*(uint8 *)p) = q;\n"),
+                std::string("  (*(float8 *)((char *)&_f.at + 0)) = -(*(float8 *)((char *)&_f.at + 0));\n  d = (*(float8 *)p) + 1;\n  (*(uint8 *)p) = q;\n"));
+    const std::string other = "  fscale((unkuint10)0x8000000000000000,(float10)0.5);\n  a = (unkuint10)b;\n";
+    CB_CHECK_EQ(with(other), other);
+    const std::string uses = "  a = codebreaker_part10(b,8);\n";
+    const std::string* texts[] = {&uses};
+    CB_CHECK(ct::internal::helpers_used(texts).find("static uint4 codebreaker_part10(float8 value, int4 at)") != std::string::npos);
+});
+
+CB_TEST("decompile.c_text.a_call_without_its_last_arguments_has_zeros_for_them", [] {
+    const std::string text = "int4 __cdecl notify(int4 what,int4 of,int4 a3)\n\n{\n  notify(0,g(\",)\",notify(1)));\n  notify(1,2,3);\n  notify();\n  h = notify;\n}\n";
+    CB_CHECK_EQ(ct::internal::with_all_arguments(text, {{"notify", 3}}),
+                std::string("int4 __cdecl notify(int4 what,int4 of,int4 a3)\n\n{\n  notify(0,g(\",)\",notify(1,0,0)),0);\n  notify(1,2,3);\n  notify(0,0,0);\n  h = notify;\n}\n"));
+    CB_CHECK_EQ(ct::internal::with_all_arguments(text, {}), text);
+});
+
 // The messages of Windows NT 4's PING: `NlsPutMsg(1,10000)` and `NlsPutMsg(1,0x2711,name)`, and the function takes only its third argument's address.
 CB_TEST("decompile.c_text.a_function_with_an_open_list", [] {
     const std::string heading = "int4 __cdecl put(int4 id,int4 n,xunknown1 a3)";

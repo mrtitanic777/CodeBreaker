@@ -337,6 +337,31 @@ std::string without_impossible_locals(std::string text) {
     return text;
 }
 
+std::string with_declared_locals(std::string text) {
+    // (a table with code right behind it: its first byte was declared a function)
+    static const Regex function(R"(\n  code (\w+);)");
+    text = function.replace_all(text, "\n  xunknown1 $1;");
+    // (`_iStackY_24 = CONCAT44(a4,a3)`: eight bytes from iStackY_24 on, and nothing is said of the two halves)
+    static const Regex whole(R"(\n  _(\w*StackY_[0-9a-f]+) = CONCAT44\()");
+    std::set<std::string> names;
+    whole.for_each_match(text, [&](const RegexMatch& m) {
+        names.emplace(m.group(1));
+        return true;
+    });
+    for (const std::string& name : names) {
+        const std::string declared = " " + name + ";\n";
+        const std::size_t at = text.find(declared);
+        if (at == std::string::npos || text.find("  _" + name + ";\n") != std::string::npos) continue;
+        std::size_t alone = 0;
+        for (std::size_t i = text.find(name); i != std::string::npos; i = text.find(name, i + 1)) alone += i == 0 || text[i - 1] != '_';
+        if (alone != 1) continue;
+        const std::size_t line = text.rfind('\n', at) + 1;
+        text.replace(line, at - line, "  int8");
+        text.insert(line + std::string_view("  int8 ").size(), "_");
+    }
+    return text;
+}
+
 // The helpers with_fs_reads names. (`__asm` is every Microsoft compiler's for the x86, and OpenWatcom's.)
 static std::string fs_helpers() {
     std::string out;
@@ -602,6 +627,11 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         decls.push_back("typedef int4 code_thiscall();");
         decls.push_back("#pragma aux code_thiscall \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];");
     }
+    // (and of functions with two arguments in registers)
+    if (std::ranges::any_of(out, [](const auto& f) { return internal::has(f.second, "(code_fastcall *"); })) {
+        decls.push_back("typedef int4 code_fastcall();");
+        decls.push_back("#pragma aux code_fastcall \"_*\" parm routine [ecx] [edx] value [eax] modify [eax ecx edx];");
+    }
     // the core's names for values of sizes C has no type for (5 bytes of a 64-bit product, 10 of a floating-point register): each is
     // given the next type that holds it. One left undeclared in a function's heading broke the header, and with it every function of
     // the module.
@@ -688,6 +718,9 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     for (const std::string& name : order)
         if (const std::string* text = out.find(name); text != nullptr && text->find("StackY_") != std::string::npos)
             if (std::string without = without_impossible_locals(*text); without != *text) out.insert_or_assign(name, std::move(without));
+    for (const std::string& name : order)
+        if (const std::string* text = out.find(name); text != nullptr && (text->find("StackY_") != std::string::npos || text->find("\n  code ") != std::string::npos))
+            if (std::string with = with_declared_locals(*text); with != *text) out.insert_or_assign(name, std::move(with));
 
     bool reads_fs = false;
     for (const std::string& name : order)
@@ -727,6 +760,17 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
             opened.emplace(name, std::move(text));
         }
         for (auto& [name, text] : opened) out.insert_or_assign(name, std::move(text));
+        std::map<std::string, std::size_t, std::less<>> parameters;
+        for (const auto& [name, heading] : final_declared) {
+            const std::size_t open = heading.find('(');
+            if (open == std::string::npos || !heading.ends_with(")") || !internal::has(heading, "__cdecl") || !out.contains(name)) continue;
+            const std::string_view inside = std::string_view(heading).substr(open + 1, heading.size() - open - 2);
+            if (inside.empty() || inside == "void" || internal::has(inside, "(") || internal::has(inside, "...")) continue;
+            parameters.emplace(name, static_cast<std::size_t>(std::ranges::count(inside, ',')) + 1);
+        }
+        for (const std::string& name : order)
+            if (const std::string* text = out.find(name); text != nullptr)
+                if (std::string all = internal::with_parts_of_wide_numbers(internal::with_all_arguments(*text, parameters)); all != *text) out.insert_or_assign(name, std::move(all));
         now.clear();
         for (const std::string& name : order)
             if (const std::string* text = out.find(name); text != nullptr) now.push_back(text);

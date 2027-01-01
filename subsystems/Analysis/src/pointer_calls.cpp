@@ -345,6 +345,23 @@ struct Solver {
         return false;
     }
 
+    // How many arguments the call at `i` surely has in registers. What is put in EDX in the straight line before it and read by nothing is its second, and then it
+    // has a first, in ECX, wherever that was set; what is put in ECX so is its first. No compiler writes a register for nobody.
+    int in_registers(std::size_t i) const {
+        static const std::set<std::string_view> kSets = {"mov", "lea", "xor", "movzx", "movsx", "add", "sub", "and", "or", "shl", "shr", "sar", "inc", "dec", "neg", "not"};
+        const auto put = [&](const char* reg) {
+            if (fn.insns[i].reads.contains(reg)) return false;
+            for (std::size_t k = i; k > 0;) {
+                const Instruction& in = fn.insns[--k];
+                if (in.flow != Flow::None || in.addr + in.size != fn.insns[k + 1].addr) return false;
+                if (in.writes.contains(reg)) return kSets.contains(in.mnemonic) && !in.operands.empty() && in.operands[0].kind == Operand::Kind::Register;
+                if (in.reads.contains(reg)) return false;
+            }
+            return false;
+        };
+        return put("edx") ? 2 : put("ecx") ? 1 : 0;
+    }
+
     // Whether the push at `k` saves a register for the caller: one of those a function keeps, which nothing before it has set.
     bool saves(std::size_t k) const {
         const Operand& o = fn.insns[k].operands[0];
@@ -590,6 +607,7 @@ struct Solver {
                 if (object == SameValues::Object::Yes) left_there.insert(at);
                 if (object == SameValues::Object::PushedToo) pushed_too.insert(at);
                 out[at] = {-1, false, false, near || object == SameValues::Object::Yes};
+                out[at].registers = in_registers(u.at);
                 out[at].method = whose == SameValues::Object::Yes;   // (as far as the code before the call says: what follows can say more, below)
             }
         }
@@ -671,6 +689,7 @@ struct Solver {
             if (call.bytes < 0 && (u.pushed == 0 || u.none)) call.bytes = 0;
         }
         for (auto& [at, call] : out) {
+            if (call.caller_removes) call.registers = 0;   // (a C function takes none)
             if (left_there.contains(at) && call.caller_removes) call.object = false;   // (a C function out of a table: no method leaves its arguments there)
             if (pushed_too.contains(at) && call.bytes == 0) call.object = true;         // (what was pushed made room for a local, and is no argument)
             call.method = handed.contains(at) && !call.caller_removes && (call.bytes == 0 || !pushed_last.contains(at));
@@ -720,6 +739,20 @@ std::map<Va, std::int64_t> counted_calls(const Function& function) {
         entered.insert(table.targets.begin(), table.targets.end());
         if (table.default_target) entered.insert(*table.default_target);
     }
+    // The one jump that leads to instruction `k`, when nothing else does: what was pushed before it is there as well. (WKSVIEW's `push 1 / push 3 / call xbseek /
+    // add esp, 0Ch`, the file pushed before the test that leads there: it was written `xbseek(3,1)`)
+    const auto only_way_to = [&](std::size_t k) -> std::optional<std::size_t> {
+        if (k == 0 || (code[k - 1].flow != Flow::Jump && code[k - 1].flow != Flow::Return) || code[k].addr == function.start) return std::nullopt;
+        for (const JumpTable& table : function.tables)
+            if (std::ranges::find(table.targets, code[k].addr) != table.targets.end() || table.default_target == code[k].addr) return std::nullopt;
+        std::optional<std::size_t> from;
+        for (std::size_t j = 0; j < code.size(); ++j)
+            if (code[j].target == code[k].addr && code[j].flow != Flow::Call) {
+                if (from) return std::nullopt;
+                from = j;
+            }
+        return from;
+    };
     const auto next_to = [&](std::size_t i) { return i + 1 < code.size() && code[i + 1].addr == code[i].addr + code[i].size && !entered.contains(code[i + 1].addr); };
     for (std::size_t i = 0; i < code.size(); ++i) {
         const Instruction& call = code[i];
@@ -745,7 +778,14 @@ std::map<Va, std::int64_t> counted_calls(const Function& function) {
         }
         if (number || removed <= 0 || removed > 256 || removed % 4 != 0) continue;
         std::int64_t pushed = 0;
-        for (std::size_t k = i; pushed < removed && k > 0 && !entered.contains(code[k].addr) && code[k - 1].addr + code[k - 1].size == code[k].addr;) {
+        int jumps = 0;
+        for (std::size_t k = i; pushed < removed && k > 0;) {
+            if (entered.contains(code[k].addr) || code[k - 1].addr + code[k - 1].size != code[k].addr) {
+                const std::optional<std::size_t> from = pushed > 0 && ++jumps <= 4 ? only_way_to(k) : std::nullopt;
+                if (!from) break;
+                k = *from;
+                continue;
+            }
             const Instruction& before = code[--k];
             if (before.mnemonic == "push") {
                 if (k < 4 && before.operands.size() == 1 && is_register(before.operands[0], "ecx")) break;   // (`push ecx` at the start makes room for a local)

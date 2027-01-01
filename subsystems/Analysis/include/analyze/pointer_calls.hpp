@@ -25,6 +25,8 @@ struct Call {
     bool alone = true;           // its count follows from the stack alone (false: one of several that share a sum, or nothing after it says)
     bool object = false;         // it seems to be handed something in ECX as well (a C++ method its object)
     bool method = false;         // and that is sure: the call goes through the table of the object in ECX, which is not pushed as well
+    int registers = 0;           // the arguments that are surely in registers: 1, in ECX; 2, in ECX and EDX (__fastcall). Something is put there right before the call
+                                 // that nothing else reads: the HAL's table, `mov edx, [ecx+14h] / mov ecx, [edi] / call [eax+14h]`
     bool guessed = false;        // several share a sum and the function has a frame, so nothing says whether what was pushed before each comes to it
 };
 

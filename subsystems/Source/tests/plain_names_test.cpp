@@ -213,6 +213,36 @@ CB_TEST("source.plain_names.a_loop_ends_at_the_end_of_its_own_table", [] {
     CB_CHECK(!g.says("Before + 0x34"));
 });
 
+// ADVAPI32's key schedule is filled from index 1: `preS + 2fh + j` is the table behind preS, counted from one.
+CB_TEST("source.plain_names.a_table_counted_from_one_is_itself", [] {
+    Fixture f;
+    f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402050, "_Before"}, {0x402070, "_Next"}, {0x402080, "_cDone"}};
+    f.add(0x401140, "Fill", "int4 Fill(int4 a1)\n\n{\n  int4 j;\n  j = 0;\n  do {\n    j = j + 1;\n    *(uint1 *)(a1 + 0x40206f + j) = 1;\n  } while (j < 8);\n  return j;\n}");
+    pn::write(f.program, f.evidence);
+    CB_CHECK(f.says("Next - 0x1"));
+    CB_CHECK(!f.says("Before + 0x1f"));
+    Fixture g;   // (the one before is the function's as well: its last byte)
+    g.evidence.symbols = f.evidence.symbols;
+    g.add(0x401140, "Fill", "int4 Fill(int4 a1)\n\n{\n  *(uint1 *)(a1 + 0x402050) = 2;\n  *(uint1 *)(a1 + 0x40206f) = 1;\n  return 0;\n}");
+    pn::write(g.program, g.evidence);
+    CB_CHECK(g.says("Before + 0x1f"));
+});
+
+// SHELL32's c_SpecialDirInfo lies right before a function: the loop over it was written to end at that one's name.
+CB_TEST("source.plain_names.a_loop_does_not_end_at_a_functions_name", [] {
+    Fixture f;
+    Bytes file = program_file();
+    for (std::uint32_t i = 0; i < 4; ++i) put32(file, 0x380 + 4 * i, 0x30 + i);
+    f.image = formats::pe::Image::parse(file);
+    f.evidence.is_code = [](std::uint32_t at) { return at < 0x401180 || at >= 0x401190; };
+    f.evidence.symbols = {{0x401180, "_c_Info"}, {0x402040, "_Table"}, {0x402050, "_Numbers"}};
+    f.add(0x401190, "Check", "int4 Check(void)\n\n{\n  return 1;\n}");
+    f.add(0x401140, "Look", "int4 Look(int4 a1)\n\n{\n  code *p;\n  p = (code *)0x401180;\n  do {\n    if (*(int4 *)p == a1) break;\n    p = (char *)p + 8;\n  } while ((uint4)p < (uint4)Check);\n  return Check();\n}");
+    pn::write(f.program, f.evidence);
+    CB_CHECK(f.says("while ((uint4)p < (uint4)((int4)((char *)c_Info + 0x10)))"));
+    CB_CHECK(f.says("return Check();"));
+});
+
 // A function of Windows that is handed on is its name, not what is at a number.
 CB_TEST("source.plain_names.a_function_of_windows_handed_on", [] {
     Fixture f;

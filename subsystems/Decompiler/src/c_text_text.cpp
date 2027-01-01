@@ -604,7 +604,7 @@ std::string helpers_used(std::span<const std::string* const> texts) {
     static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"}, kTables[] = {"sgdt", "sidt", "lgdt", "lidt"};
     std::set<std::string, std::less<>> ports, own_ports, copies, interrupts, tables;
     std::set<std::string, std::less<>> leaves;   // (the names the decompiler has for CPUID with one number or another)
-    bool three = false, locked = false, bits = false, clock = false, reads_msr = false, writes_msr = false;
+    bool three = false, locked = false, bits = false, wide = false, clock = false, reads_msr = false, writes_msr = false;
     for (const std::string* text : texts)
         with_words(*text, [&](std::string_view word, std::size_t, std::size_t& end) {
             if (text->compare(end, 1, "(") != 0) return std::string(word);
@@ -613,6 +613,7 @@ std::string helpers_used(std::span<const std::string* const> texts) {
             three = three || word == "codebreaker_set3";
             locked = locked || word == "LOCK" || word == "UNLOCK";
             bits = bits || word == "POPCOUNT";
+            wide = wide || word == "codebreaker_part10";
             clock = clock || word == "rdtsc";
             reads_msr = reads_msr || word == "rdmsr";
             writes_msr = writes_msr || word == "wrmsr";
@@ -647,6 +648,10 @@ std::string helpers_used(std::span<const std::string* const> texts) {
     }
     if (!interrupts.empty()) out += "#define swi(n) swi_##n\n";
     if (three) out += "static void codebreaker_set3(void *to, uint4 v) { uint1 *t = (uint1 *)to; t[0] = (uint1)v; t[1] = (uint1)(v >> 8); t[2] = (uint1)(v >> 16); }\n";
+    // (the processor's own number of 80 bits, in memory: the exponent is at its 8th byte. Microsoft's C has no type for it.)
+    if (wide)
+        out += "static uint4 codebreaker_part10(float8 value, int4 at)\n{\n  uint4 place[3];\n  place[2] = 0;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"fldl %1\\n\\tfstpt %0\" : \"=m\"(place) : \"m\"(value));\n"
+               "#else\n  __asm {\n    fld value\n    fstp tbyte ptr place\n  }\n#endif\n  return place[at / 4];\n}\n";
     if (bits) out += "static int4 codebreaker_popcount(uint4 v) { int4 n = 0; for (; v != 0; v &= v - 1) ++n; return n; }\n#define POPCOUNT(v) codebreaker_popcount(v)\n";
     if (!leaves.empty()) {   // (EAX, EBX, EDX, ECX, in that order, as the decompiler reads them; its bytes, for a compiler older than the instruction)
         out += "static uint4 *codebreaker_cpuid(uint4 leaf)\n{\n  static uint4 r[4];\n  uint4 a, b, c, d;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n"
@@ -704,6 +709,97 @@ std::optional<std::pair<std::size_t, std::size_t>> heading_in(std::string_view t
 }
 }  // namespace
 
+// The arguments of the call whose `(` is at `open`: how many, and where its `)` is.
+static std::pair<std::size_t, std::size_t> arguments_at(std::string_view text, std::size_t open) {
+    std::size_t count = 0, deep = 0;
+    char quote = 0;
+    for (std::size_t i = open; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quote != 0) {
+            if (c == '\\') ++i;
+            else if (c == quote) quote = 0;
+        } else if (c == '"' || c == '\'') {
+            quote = c;
+        } else if (c == '(' || c == '[') {
+            if (deep++ == 0 && i + 1 < text.size() && text[i + 1] != ')') count = 1;
+        } else if (c == ')' || c == ']') {
+            if (--deep == 0) return {count, i};
+        } else if (c == ',' && deep == 1) {
+            ++count;
+        }
+    }
+    return {count, std::string_view::npos};
+}
+
+std::string with_all_arguments(std::string text, const std::map<std::string, std::size_t, std::less<>>& parameters) {
+    std::vector<std::pair<std::size_t, std::string>> missing;   // where, and the zeros
+    with_words(text, [&](std::string_view word, std::size_t, std::size_t& end) {
+        const auto known = parameters.find(word);
+        if (known == parameters.end() || end >= text.size() || text[end] != '(') return std::string(word);
+        const auto [count, close] = arguments_at(text, end);
+        if (close == std::string_view::npos || count >= known->second) return std::string(word);
+        std::string zeros;
+        for (std::size_t i = count; i < known->second; ++i) zeros += i == 0 ? "0" : ",0";
+        missing.emplace_back(close, std::move(zeros));
+        return std::string(word);
+    });
+    std::ranges::sort(missing, std::greater<>{});   // (a call among the arguments of another comes after it and ends before it)
+    for (const auto& [at, zeros] : missing) text.insert(at, zeros);
+    return text;
+}
+
+std::string with_parts_of_wide_numbers(std::string text) {
+    static constexpr std::string_view kWide = "(unkuint10)", kBits = "(BADTYPE)";
+    // where what a cast is of ends: casts, a name, and its members, its index or its arguments
+    const auto end_of = [&](std::size_t at) -> std::optional<std::size_t> {
+        while (at < text.size() && text[at] == '(') {
+            const std::size_t close = text.find(')', at);
+            if (close == std::string::npos || !std::ranges::all_of(text.substr(at + 1, close - at - 1), [](char c) { return variable_word(c) || c == ' ' || c == '*'; })) return std::nullopt;
+            at = close + 1;
+        }
+        const std::size_t name = at;
+        while (at < text.size() && variable_word(text[at])) ++at;
+        if (at == name || (text[name] >= '0' && text[name] <= '9')) return std::nullopt;
+        while (at < text.size()) {
+            if (text[at] == '(' || text[at] == '[') {
+                int deep = 0;
+                do {
+                    if (text[at] == '(' || text[at] == '[') ++deep;
+                    else if (text[at] == ')' || text[at] == ']') --deep;
+                    ++at;
+                } while (deep > 0 && at < text.size());
+            } else if (text[at] == '.' || text.compare(at, 2, "->") == 0) {
+                at += text[at] == '.' ? 1 : 2;
+                while (at < text.size() && variable_word(text[at])) ++at;
+            } else {
+                break;
+            }
+        }
+        return at;
+    };
+    for (std::size_t at = 0; (at = text.find(kWide, at)) != std::string::npos; ++at) {
+        const std::size_t from = at + kWide.size();
+        const auto end = end_of(from);
+        if (!end) continue;
+        for (const auto& [shift, place] : {std::pair<std::string_view, std::string_view>{" >> 0x20", ",4)"}, {" >> 0x40", ",8)"}})
+            if (text.compare(*end, shift.size(), shift) == 0) {
+                text = text.substr(0, at) + "codebreaker_part10(" + text.substr(from, *end - from) + std::string(place) + text.substr(*end + shift.size());
+                break;
+            }
+    }
+    for (std::size_t at = 0; (at = text.find(kBits, at)) != std::string::npos; ++at)
+        if (const auto end = end_of(at + kBits.size()))
+            text = text.substr(0, at) + "codebreaker_bits8(" + text.substr(at + kBits.size(), *end - at - kBits.size()) + ")" + text.substr(*end);
+    // (the processor makes no double of an unsigned number of 64 bits: such a cast is of a double's own eight bytes, kept in a local of bytes)
+    static constexpr std::string_view kCounted = "(float8)(*(uint8 *)";
+    if (text.find(kCounted) != std::string::npos) {
+        text = text::replace_all(text, kCounted, "(*(float8 *)");
+        static const Regex put(R"(\(\*\(uint8 \*\)([^\n;=]*\) = -\(\*\(float8 \*\)))");
+        text = put.replace_all(text, "(*(float8 *)$1");
+    }
+    return text;
+}
+
 std::optional<std::string> open_list(const std::string& name, const std::string& heading, std::string& text, std::span<const std::string* const> texts) {
     const std::size_t open = heading.find('(');
     const auto place = heading_in(text, heading);
@@ -723,23 +819,7 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
     for (const std::string* t : texts)
         with_words(*t, [&](std::string_view word, std::size_t at, std::size_t& end) {
             if (word != name || t->compare(end, 1, "(") != 0 || (t == &text && at < place->second)) return std::string(word);
-            std::size_t count = 0, deep = 0;
-            char quote = 0;
-            for (std::size_t i = end; i < t->size(); ++i) {
-                const char c = (*t)[i];
-                if (quote != 0) {
-                    if (c == '\\') ++i;
-                    else if (c == quote) quote = 0;
-                } else if (c == '"' || c == '\'') {
-                    quote = c;
-                } else if (c == '(' || c == '[') {
-                    if (deep++ == 0 && (*t)[i + 1] != ')') count = 1;
-                } else if (c == ')' || c == ']') {
-                    if (--deep == 0) break;
-                } else if (c == ',' && deep == 1) {
-                    ++count;
-                }
-            }
+            const std::size_t count = arguments_at(*t, end).first;
             differ = differ || count != parameters.size();
             fewest = std::min(fewest, count);
             most = std::max(most, count);

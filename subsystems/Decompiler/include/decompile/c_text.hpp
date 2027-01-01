@@ -304,6 +304,9 @@ bool takes_no_arguments(std::string_view dll, std::string_view name, std::span<c
 // ... without the variables no machine has room for and nothing reads: `int2 aiStackY_7ffffffe [1073741539];`, left where a function compares a pointer
 // with a place beyond its own frame (SPOOLSS's STRING_HANDLE_bind). Visual C++ stops at one (C1126).
 std::string without_impossible_locals(std::string text);
+// A local declared as a function (`code cVar1;`, the first byte of a table with code behind it) is a byte, and one of eight bytes that only its first half was
+// declared of (`_iStackY_24 = CONCAT44(a4,a3)`, CMD's CopyProgressRtn) is declared whole.
+std::string with_declared_locals(std::string text);
 // The same from what the decompiler already made of them.
 Compilable32 compilable32(Services& services, const std::filesystem::path& module, Decompiled made);
 

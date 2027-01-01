@@ -143,6 +143,7 @@ public:
             Va function = 0;               // the function that calls
             bool guessed = false;          // nothing checked the count
             bool method = false;           // what is in ECX is the object the call's table is of
+            int registers = 0;             // the arguments that are surely in registers: 1, in ECX; 2, in ECX and EDX
         };
         std::map<Va, PointerCall> pointer_calls;   // the calls through a pointer whose arguments the stack gives (analyze/pointer_calls.hpp), by address
         // The direct calls that say their own count (pointer_calls::counted_calls), of a C function whose count its own code does not say (one with `...`).
