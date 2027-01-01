@@ -1,6 +1,7 @@
 // Tests of formats/dell_bios.hpp on a BIOS update made for it (dell_test_image.hpp).
 #include "formats/dell_bios.hpp"
 
+#include <algorithm>
 #include <string>
 
 #include "core/error.hpp"
@@ -120,4 +121,91 @@ CB_TEST("formats.dell_bios.an_update_as_files", [] {
     CB_CHECK_EQ(detect::dos_header(volume->read(volume->files()[2]))->relocation_entries.size(), 2u);   // (the interrupt that is a lone iret is left out)
     fs::write_file(path, Bytes(file.begin(), file.begin() + 0x400));
     CB_CHECK(!dell_bios::DellBiosVolume::try_open(path));
+});
+
+CB_TEST("formats.dell_bios.what_is_packed_unpacks_to_the_same", [] {
+    const auto round = [](const Bytes& data) {
+        const Bytes small = dell_bios::pack(data);
+        const std::optional<Bytes> again = dell_bios::unpack(small);
+        CB_CHECK(again && *again == data);
+        return small.size();
+    };
+    CB_CHECK_EQ(round({}), 0u);
+    CB_CHECK_EQ(round({7}), 2u);
+    CB_CHECK_EQ(round(Bytes(5000, 0)), 2u + 2 * 20);               // the first byte, then 4,999 more, 256 at a time
+    CB_CHECK_EQ(round(to_bytes("abcabcabcabc")), 4u + 2);          // three bytes, and nine from three back
+    for (const std::size_t n : {14u, 15u, 16u, 269u, 270u, 271u, 600u}) {   // no byte pair twice: the counts at each code's edge
+        Bytes data;
+        for (std::size_t k = 0; k < n; ++k) data.push_back(static_cast<std::uint8_t>(k % 2 == 0 ? k / 2 : k / 2 * 7 + k / 512));
+        round(data);
+    }
+    // copies from every distance a code can say, and from one more
+    for (const std::size_t far : {1u, 2u, 4095u, 4096u, 4097u, 16383u, 16384u, 16385u}) {
+        Bytes data;
+        std::uint32_t seed = 1;
+        for (std::size_t k = 0; k < far; ++k) data.push_back(static_cast<std::uint8_t>((seed = seed * 1103515245 + 12345) >> 16));
+        for (std::size_t k = 0; k < 200; ++k) data.push_back(data[data.size() - far]);
+        round(data);
+    }
+});
+
+CB_TEST("formats.dell_bios.an_image_is_written_with_other_blocks", [] {
+    const Bytes rom = chip_image();
+    std::vector<dell_bios::Block> blocks = dell_bios::read_blocks(rom);
+    CB_CHECK(dell_bios::write_image(rom, blocks) == rom);   // its own blocks: the same image
+
+    blocks[2].data[9] ^= 1;
+    dell_bios::Block added;
+    added.id = 0x30;
+    added.packed = true;
+    added.data = to_bytes("a program of our own, a program of our own");
+    blocks.push_back(added);
+    const Bytes changed = dell_bios::write_image(rom, blocks);
+    CB_CHECK_EQ(changed.size(), rom.size());
+    std::vector<dell_bios::Block> read = dell_bios::read_blocks(changed);
+    CB_CHECK(dell_bios::write_image(changed, read) == changed);
+    std::erase_if(read, [](const dell_bios::Block& b) { return b.id == dell_bios::kFiller; });
+    CB_CHECK_EQ(read.size(), 6u);
+    for (std::size_t k = 0; k < read.size(); ++k) CB_CHECK(read[k].id == blocks[k].id && read[k].data == blocks[k].data && read[k].packed == blocks[k].packed);
+    CB_CHECK(dell_bios::free_room(changed) < dell_bios::free_room(rom));
+
+    added.data.clear();
+    for (std::uint32_t k = 0, seed = 1; k < 0xFF00; ++k) added.data.push_back(static_cast<std::uint8_t>((seed = seed * 1103515245 + 12345) >> 16));
+    blocks.back() = added;
+    CB_CHECK_THROWS_AS(FormatError, (void)dell_bios::write_image(rom, blocks));   // more than the chip holds
+    blocks.back().data = {0x00, 'a'};
+    blocks.back().packed = false;
+    CB_CHECK_THROWS_AS(FormatError, (void)dell_bios::write_image(rom, blocks));   // stored, it would be read as packed
+});
+
+CB_TEST("formats.dell_bios.a_stored_block_stays_where_it_was", [] {
+    const Bytes rom = chip_image();
+    std::vector<dell_bios::Block> blocks = dell_bios::read_blocks(rom);
+    const auto stored_at = [](const Bytes& image) {
+        const std::vector<dell_bios::Block> all = dell_bios::read_blocks(image);
+        return std::ranges::find(all, std::uint8_t{0x15}, &dell_bios::Block::id)->offset;
+    };
+    const std::uint32_t was = blocks[3].offset;
+    const Bytes before = blocks[2].data;
+    for (std::uint32_t size = 1; size <= 40; ++size) {   // the block in front of it smaller and larger, by every remainder
+        Bytes noise;
+        for (std::uint32_t k = 0, seed = size; k < size; ++k) noise.push_back(static_cast<std::uint8_t>((seed = seed * 1103515245 + 12345) >> 16));
+        blocks[2].data = noise;
+        CB_CHECK(stored_at(dell_bios::write_image(rom, blocks)) % 16 == was % 16);
+        blocks[2].data = before;
+        append(blocks[2].data, noise);
+        const std::uint32_t now = stored_at(dell_bios::write_image(rom, blocks));
+        CB_CHECK(now % 16 == was % 16 && now >= was);
+    }
+    blocks[2].data = {1};
+    CB_CHECK_EQ(stored_at(dell_bios::write_image(rom, blocks)), was);
+});
+
+CB_TEST("formats.dell_bios.a_picture_is_made_into_its_block", [] {
+    png::Image image = *dell_bios::picture(small_picture());
+    CB_CHECK(dell_bios::picture(dell_bios::picture_block(image, small_picture()))->rgba == image.rgba);
+    image.pixel(2, 1)[1] = 200;   // a fourth colour: the block has room for three
+    CB_CHECK_THROWS_AS(FormatError, (void)dell_bios::picture_block(image, small_picture()));
+    CB_CHECK_THROWS_AS(FormatError, (void)dell_bios::picture_block(png::blank(4, 2), small_picture()));
+    CB_CHECK_THROWS_AS(FormatError, (void)dell_bios::picture_block(image, option_rom()));
 });

@@ -272,7 +272,7 @@ void Assembler::active_statement(std::string line, int depth) {
             if (name == "@@") name = "@@" + std::to_string(++unnamed_);
             static const Type kPlace{.kind = Type::Kind::Code, .name = "near"};
             if (!open_types_.empty()) throw Fault{2008, name};
-            if (procedure_ && !procedure_->is_begun) begin_procedure();
+            code_begins();
             define_label(name, &kPlace, 1, procedure_.has_value() && is_scoped_ && !is_outside);
             list_place();
             if (!after.empty()) active_statement(std::string(after), depth);

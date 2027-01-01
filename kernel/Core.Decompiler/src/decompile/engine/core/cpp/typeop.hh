@@ -28,6 +28,7 @@ namespace ghidra {
 
 class PcodeOp;
 class Translate;
+extern Datatype *declaredFacing(const Varnode *vn,const PcodeOp *op,bool issigned);	///< (CodeBreaker) The type a variable has in the C where its sign matters
 
 /// \brief Associate data-type and behavior information with a specific p-code op-code.
 ///

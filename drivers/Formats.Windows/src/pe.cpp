@@ -9,6 +9,7 @@
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "formats/format_builtin.hpp"
+#include "formats/pe_x64_flow.hpp"
 #include "formats/read.hpp"
 
 namespace cb::formats::pe {
@@ -602,6 +603,7 @@ std::vector<std::uint32_t> Image::x64_function_starts() const {
         if (!e.forward && in_code(e.rva)) starts.insert(e.rva);
     for (const RuntimeFunction& f : runtime_functions())
         if (!f.chained && in_code(f.begin)) starts.insert(f.begin);
+    if (header_.machine == kMachineX64 && runtime_functions().empty()) starts = pe_x64_flow::follow(*this, std::move(starts));   // (no table: what the code calls)
     return {starts.begin(), starts.end()};
 }
 

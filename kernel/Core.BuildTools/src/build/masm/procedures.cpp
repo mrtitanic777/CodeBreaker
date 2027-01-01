@@ -135,6 +135,7 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
     Symbol& s = symbol(name);
     spell(s, name, Symbol::Spelling::Procedure);
     s.is_procedure = true;
+    s.is_private = is_said_private;
     s.first_instruction = 0;
     if (settings_.is_coff && settings_.has_lines) code_ranges_.push_back({&s, nullptr, file_source().file, file_source().line});
     if (p.convention != Convention::None) s.convention = p.convention;
@@ -185,7 +186,7 @@ void Assembler::procedure_statement(const std::string& name, Cursor& c) {
 
 void Assembler::local_statement(Cursor& c) {
     Procedure& p = *procedure_;
-    if (p.has_inner || !outer_procedures_.empty()) throw Fault{2012, ""};
+    if (p.has_code || p.has_inner || !outer_procedures_.empty()) throw Fault{2012, ""};
     p.is_begun = false;
     const std::uint32_t word = is_wide() ? 4 : 2;
     do {
@@ -214,6 +215,12 @@ void Assembler::local_statement(Cursor& c) {
         p.local_bytes = (p.local_bytes + count * type->size + to - 1) / to * to;
         s.value = -static_cast<std::int64_t>(p.local_bytes);
     } while (c.take_mark(","));
+}
+
+void Assembler::code_begins() {
+    if (!procedure_) return;
+    procedure_->has_code = true;
+    if (!procedure_->is_begun) begin_procedure();
 }
 
 // What stands before the procedure's first instruction.
@@ -270,7 +277,7 @@ bool Assembler::return_statement(const std::string& small, Cursor& c) {
         for (auto reg = p.saved.rbegin(); reg != p.saved.rend(); ++reg) write("pop " + *reg);
         if (p.loads_ds) write("pop ds");
         if (p.has_frame) {
-            if (cpu_ >= 1) {
+            if (wide || cpu_ == 2 || cpu_ >= 5) {       // (ML does not use it on the 186, 386 and 486)
                 write("leave");
             } else {
                 if (p.local_bytes != 0) write(wide ? "mov esp, ebp" : "mov sp, bp");

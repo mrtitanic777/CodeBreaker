@@ -136,6 +136,7 @@ struct Symbol {
     enum class Spelling : std::uint8_t { Seen, Public, Procedure, Declared } spelling = Spelling::Seen;     // who says how others read it: the last of these does
     Kind kind = Kind::None;
     int pass = 0;                           // the pass that defined it last
+    bool is_private = false;                // PROC PRIVATE
     bool is_public = false, is_changeable = false, is_changed = false, is_procedure = false, is_used = false, is_export = false;
     bool is_difference = false;             // a number that is the distance of two places
     bool is_soft = false;                   // EXTERNDEF, PROTO: an external name only when it is used and not defined

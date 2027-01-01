@@ -2,8 +2,10 @@
 #include "symbols/cpp_classes.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <functional>
+#include <optional>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -678,6 +680,12 @@ bool written_in_cpp(const formats::pe::Image& image, const Classes& classes) {
         }
     for (const formats::pe::ExportSymbol& s : image.export_table().symbols)
         if (s.name && decorated(*s.name)) return true;
+    // (LLVM's C++ library inside the program: what std::string and std::vector say when they cannot throw, built with -fno-exceptions)
+    static constexpr std::string_view kNoExceptions = "was thrown in -fno-exceptions mode";
+    for (const formats::pe::Section& s : image.sections()) {
+        const ByteView data = image.section_data(s);
+        if (std::string_view(reinterpret_cast<const char*>(data.data()), data.size()).find(kNoExceptions) != std::string_view::npos) return true;
+    }
     return false;
 }
 
@@ -828,6 +836,18 @@ std::map<std::uint32_t, MfcRecord> mfc_records(const X64Memory& m, const RttiVie
     return out;
 }
 
+// The address a member function built without optimisation returns, when that is all it does: `push ebp / mov ebp, esp / sub esp, 4 / push ebx, esi, edi /
+// mov [ebp - 4], ecx / mov eax, address / jmp to the end / pop edi, esi, ebx / leave / ret`.
+std::optional<std::uint32_t> returned_unoptimised(ByteView code, std::size_t k) {
+    static constexpr std::array<std::uint8_t, 13> kBefore = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x04, 0x53, 0x56, 0x57, 0x89, 0x4D, 0xFC, 0xB8};
+    static constexpr std::array<std::uint8_t, 10> kAfter = {0xE9, 0, 0, 0, 0, 0x5F, 0x5E, 0x5B, 0xC9, 0xC3};
+    const std::size_t value = k + kBefore.size(), after = value + 4;
+    if (after + kAfter.size() > code.size() || !std::equal(kBefore.begin(), kBefore.end(), code.begin() + static_cast<std::ptrdiff_t>(k)) ||
+        !std::equal(kAfter.begin(), kAfter.end(), code.begin() + static_cast<std::ptrdiff_t>(after)))
+        return std::nullopt;
+    return static_cast<std::uint32_t>(code[value] | code[value + 1] << 8 | code[value + 2] << 16) | static_cast<std::uint32_t>(code[value + 3]) << 24;
+}
+
 }  // namespace
 
 std::size_t add_mfc_classes(const formats::pe::Image& image, Classes& classes) {
@@ -837,16 +857,17 @@ std::size_t add_mfc_classes(const formats::pe::Image& image, Classes& classes) {
     const std::uint64_t base = m.image_base();
     const auto u32 = [](ByteView b, std::size_t k) { return static_cast<std::uint32_t>(b[k] | (b[k + 1] << 8) | (b[k + 2] << 16)) | (static_cast<std::uint32_t>(b[k + 3]) << 24); };
     std::map<std::uint32_t, std::uint32_t> returns;   // `mov eax, address` / `ret`: the function and what it returns
-    std::set<std::uint32_t> stored;                   // what the code stores into an object: `mov [reg + n], address`
+    std::set<std::uint32_t> stored;                   // what the code stores into an object: `mov [reg + n], address`, or `mov [place], address` for a static one
     for (const formats::pe::Section& s : image.sections()) {
         if (!s.is_code()) continue;
         const ByteView code = image.section_data(s);
         const std::uint32_t at = static_cast<std::uint32_t>(base + s.virtual_address);
         for (std::size_t k = 0; k + 10 <= code.size(); ++k) {
             if (code[k] == 0xB8 && code[k + 5] == 0xC3) returns[at + static_cast<std::uint32_t>(k)] = u32(code, k + 1);
+            if (const auto given = returned_unoptimised(code, k)) returns[at + static_cast<std::uint32_t>(k)] = *given;
             if (code[k] != 0xC7 || (code[k + 1] & 0x38) != 0 || (code[k + 1] & 7) == 4) continue;
             const int mod = code[k + 1] >> 6;
-            if (mod == 0 && (code[k + 1] & 7) != 5) stored.insert(u32(code, k + 2));
+            if (mod == 0) stored.insert(u32(code, (code[k + 1] & 7) != 5 ? k + 2 : k + 6));
             if (mod == 1) stored.insert(u32(code, k + 3));
             if (mod == 2) stored.insert(u32(code, k + 6));
         }

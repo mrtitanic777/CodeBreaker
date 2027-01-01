@@ -152,7 +152,7 @@ private:
 // ---- any image ---------------------------------------------------------------------------------------------------------
 
 // Every volume inside an image file: an ISO 9660 volume (and its boot floppy), a FAT volume, the FAT volumes of the
-// partitions, a Dell BIOS update (formats/dell_bios.hpp) or a module bundle, whichever the file is. `long_names`: the Joliet names of a disc rather than the primary
+// partitions, an HFS Plus volume (formats/hfsplus.hpp), a Dell BIOS update (formats/dell_bios.hpp) or a module bundle, whichever the file is. `long_names`: the Joliet names of a disc rather than the primary
 // ones. NotFoundError when the file is missing; FormatError when it is a folder or nothing in it is recognised.
 std::vector<std::unique_ptr<Volume>> volumes(const std::filesystem::path& image, bool long_names = true);
 

@@ -226,6 +226,8 @@ public:
     // Both repeat until nothing new turns up. Every function is decoded on the way. Returns the starts added, in
     // the order found; they have no name until the caller gives one (set_function_name).
     std::vector<Va> discover();
+    // Each C++ function with an exception frame goes up to the next start that is no part of it (discover() does this at its end).
+    void span_cxx_functions();
 
 private:
     struct Decoder;

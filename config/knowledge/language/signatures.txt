@@ -175,6 +175,7 @@ import | pe | cpp | clang | 40 | 1 | libc++* | the LLVM C++ standard library
 string | elf,macho,pe | cpp | gcc | 40 | 1 | libstdc++ | the GNU C++ standard library
 string | elf | cpp | gcc | 25 | 1 | GLIBCXX_ | versions of the GNU C++ standard library
 string | elf,macho,pe | cpp | clang | 40 | 1 | libc++. | the LLVM C++ standard library
+string | elf,macho,pe | cpp | clang | 40 | 1 | was thrown in -fno-exceptions mode | the LLVM C++ standard library, built without exceptions
 string | elf,macho,pe | cpp | - | 35 | 1 | __gxx_personality_v0 | the C++ exception personality (Itanium ABI)
 string | elf,macho,pe | cpp | - | 30 | 1 | __cxa_throw | the C++ throw
 string | elf,macho,pe | cpp | - | 25 | 1 | __cxa_begin_catch | the C++ catch

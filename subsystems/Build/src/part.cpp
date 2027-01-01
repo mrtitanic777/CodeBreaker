@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "base/part.hpp"
+#include "build/bios_image.hpp"
 #include "build/boot_image.hpp"
 #include "build/disc_image.hpp"
 #include "build/own_tools.hpp"
@@ -25,6 +26,7 @@ namespace {
 constexpr CommandDoc kDocs[] = {
     {"build16", "build16 <source folder>", "a 16-bit DLL built with Microsoft C 6 and LINK 5.60, compared by segment"},
     {"flat-thunk", "flat-thunk <module> [--recover DIR] [--build DIR] [--own-build DIR]", "a 32-to-16-bit thunk DLL (lz32 and its kind): its source recovered, built with the thunk compiler, ML, CL and LINK, and compared"},
+    {"bios-image", "bios-image FOLDER [OUT.rom]", "a Dell BIOS's chip image made again from the folder extract wrote, with changed and added parts"},
     {"boot-image", "boot-image WIN100.BIN OUTDIR [MODULE ...]", "a Windows 1.x boot image (WIN100.BIN + WIN100.OVL) made again, with rebuilt modules in place of the original's"},
     {"driver-build", "driver-build <folder or .asm>", "assemble and link a driver, check it against the original"},
     {"resources", "resources <module> [--out DIR]", "a module's resources as .rc and files, compiled and compared"},
@@ -91,6 +93,7 @@ void introduce(Commands& commands, const Surroundings& around) {
     });
     commands.set(build::source_score::command());
     commands.set(build::disc_image::command());
+    commands.set(build::bios_image::command());   // (a Dell BIOS's chip image made again)
     commands.set(build::boot_image::command());   // (a Windows 1.x WIN100.BIN + WIN100.OVL made again)
     // a Win16 module built with the period toolchain (Microsoft C 6 on the DOS executive), compared with the original
     commands.set(build::period16::command(build::period16::Environment{around.config, around.corpus}));

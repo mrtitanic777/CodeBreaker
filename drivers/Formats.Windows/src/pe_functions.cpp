@@ -401,8 +401,20 @@ std::optional<Va> checked_function(const CodeSection& s, std::size_t at) {
 Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, std::string>& exports,
                       std::optional<Va> entry, bool detail, const Kept& kept, const std::set<Va>& also = {}) {
     Decoder decoder(detail);
-    std::unordered_set<Va> decoded, called, constants, checked;
+    std::unordered_set<Va> decoded, called, constants, checked, continued;
 
+    // The end of a `catch`: `mov eax, place / ret` tells the runtime where its function goes on, with the frame it has. (A function of nothing else, behind
+    // padding or another's end, gives back a function's address -- unless the place is right behind it. One that makes a frame is a function.)
+    const auto goes_on_at = [&](const CodeSection& s, const cs_insn& ins) -> std::optional<Va> {
+        const std::size_t here = static_cast<std::size_t>(ins.address - s.va);
+        if (ins.size != 5 || s.data[here] != 0xB8 || here + 5 >= s.data.size() || s.data[here + 5] != 0xC3) return std::nullopt;
+        const Va place = s.data[here + 1] | (s.data[here + 2] << 8) | (s.data[here + 3] << 16) | (static_cast<Va>(s.data[here + 4]) << 24);
+        const CodeSection* const there = section_holding(sections, place);
+        if (there == nullptr || there->data[place - there->va] == 0x55) return std::nullopt;
+        const std::uint8_t ahead = here > 0 ? s.data[here - 1] : std::uint8_t{0xCC};
+        const bool alone = ahead == 0xC3 || ahead == 0xCC || ahead == 0x90;
+        return !alone || place == static_cast<Va>(ins.address) + 6 ? std::optional<Va>(place) : std::nullopt;
+    };
     // The sweep: every section from its start; a byte that does not decode is stepped over.
     for (const CodeSection& s : sections) {
         const std::uint8_t* p = s.data.data();
@@ -418,6 +430,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
             }
             decoded.insert(static_cast<Va>(ins->address));
             if (const auto behind = checked_function(s, static_cast<std::size_t>(ins->address - s.va))) checked.insert(*behind);
+            if (const auto place = goes_on_at(s, *ins)) continued.insert(*place);
             if (auto t = call_target_of(*ins, detail)) called.insert(*t);
             else if (auto k = constant_of(*ins)) {
                 // (not the handler a frame installs: `push -1 / push handler / mov eax, fs:[0]` -- it is the function's own)
@@ -484,7 +497,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
     std::set<Va> followed;
     for (Va k : kept.addresses) {
         const CodeSection* sec = section_holding(sections, k);
-        if (sec == nullptr || starts.contains(k)) continue;
+        if (sec == nullptr || starts.contains(k) || continued.contains(k)) continue;
         const std::size_t at = k - sec->va;
         if (!ended_before(*sec, k) || reads_as_data(decoder, sec->data, at) || !begins_a_function(decoder, sec->data, at, first_word(k), kept.driver)) continue;
         starts.insert(k);

@@ -1180,6 +1180,30 @@ CB_TEST("decompile.decompiler.a_number_past_the_end_of_a_small_array_is_the_numb
     CB_CHECK_EQ(dt_has(text, "stack0xfff8 >> 0x10") && !dt_has(text, "*)stack0xfff8") ? string() : text, string());
 });
 
+// Task Manager of Windows NT 4.0 showed 143% CPU: what _allmul and _alldiv gave back was half of it.
+CB_TEST("decompile.decompiler.the_helpers_for_64_bit_numbers_are_operators", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    cb::Bytes code{0x6A, 0x00, 0x6A, 0x64, 0xFF, 0x74, 0x24, 0x10, 0xFF, 0x74, 0x24, 0x10,   // push 0 / push 100 / push [esp + 10h] twice: the first argument
+               0xE8, 0x6F, 0x00, 0x00, 0x00,                                             // call _allmul (1080h)
+               0xFF, 0x74, 0x24, 0x10, 0xFF, 0x74, 0x24, 0x10, 0x52, 0x50,               // push [esp + 10h] twice: the second / push edx / push eax
+               0xE8, 0x70, 0x00, 0x00, 0x00,                                             // call _alldiv (1090h)
+               0xB1, 0x03,                                                               // mov cl, 3
+               0xE8, 0x79, 0x00, 0x00, 0x00,                                             // call _allshr (10A0h)
+               0xC2, 0x10, 0x00};                                                        // ret 10h
+    code.resize(0xB0, 0xC3);
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\tb0\nF\t10000000\task\t16\t__stdcall\t4\nF\t10000080\t_allmul\t16\nF\t10000090\t_alldiv\t16\nF\t100000a0\t_allshr\t0\nresultread\t10000000\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("ask");
+    CB_CHECK_EQ(!dt_has(text, "_allmul(") && !dt_has(text, "_alldiv(") && !dt_has(text, "_allshr(") && dt_has(text, "(int8)(") && dt_has(text, "* 100") && dt_has(text, "/ (int8)CONCAT44(") && dt_has(text, ">> 3") ? string() : text, string());
+});
+
 // WINHLP32's 41210C: a word of a record, copied and never counted with, compared with FFFFh. Written as an unsigned number it is never -1, and the C compiler
 // left the test out: Windows 95's first start said it could not open WINDOWS.CNT.
 CB_TEST("decompile.decompiler.a_word_of_no_known_kind_can_be_minus_one", [] {
@@ -1626,6 +1650,30 @@ CB_TEST("decompile.decompiler.a_dos_switch_reads_its_table_in_its_own_segment", 
     CB_CHECK_EQ(dt_has(text, "0x51") && dt_has(text, "0x52") && dt_has(text, "0x53") ? string() : text, string());
 });
 
+// A switch over a character and the -1 behind the last one: 257 values, looked up in a table of bytes. A byte was taken as the smaller choice, and its 256 values read
+// from a table of three places (VSWPF's VwStreamRead and the kernel's own opcodes, both of Windows NT 4, were lost).
+CB_TEST("decompile.decompiler.a_switch_over_a_character_and_its_end_reads_both_tables", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // mov eax, [esp+4] / inc eax / cmp eax, 100h / ja other / movzx ecx, byte ptr [eax+401038h] / jmp [ecx*4+40102Ch] / other: xor eax, eax / ret
+    // mov eax, 51h / ret / mov eax, 52h / ret; the table of places; the table of bytes
+    cb::Bytes code = {0x8B, 0x44, 0x24, 0x04, 0x40, 0x3D, 0, 1, 0, 0, 0x77, 0x0E, 0x0F, 0xB6, 0x88, 0x38, 0x10, 0x40, 0, 0xFF, 0x24, 0x8D, 0x2C, 0x10, 0x40, 0,
+                      0x33, 0xC0, 0xC3, 0xB8, 0x51, 0, 0, 0, 0xC3, 0xB8, 0x52, 0, 0, 0, 0xC3, 0xCC, 0xCC, 0xCC,
+                      0x1A, 0x10, 0x40, 0, 0x1D, 0x10, 0x40, 0, 0x23, 0x10, 0x40, 0};
+    code.resize(0x38 + 0x101);
+    code[0x38] = 1;
+    code[0x38 + 0x42] = 2;
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\t139\nF\t401000\tpicks\t0\nP\t401000\t-\t4\n");
+    const auto text = dc::Decompiler(c).run(f.description).texts.at("picks");
+    CB_CHECK_EQ(dt_has(text, "0x51") && dt_has(text, "0x52") && !dt_has(text, "failed") ? string() : text, string());
+});
+
 // A local's far address given to a function is its two words: the stack's segment, pushed as it is, was taken for a register saved (NETDI's sub_42_00A0).
 CB_TEST("decompile.decompiler.a_locals_far_address_is_passed_as_one", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
@@ -1737,6 +1785,15 @@ CB_TEST("decompile.decompiler.dos_program_as_c", [] {
     CB_CHECK_EQ(d.functions.order.size(), std::size_t{1});
     CB_CHECK(dt_has(d.functions.texts.at(d.functions.order[0]), "DOS_Exit(AL = return code)"));   // (the interrupt's service named: AH=4Ch)
     CB_CHECK(!d.description->lines.empty());
+});
+
+CB_TEST("decompile.decompiler.a_far_call_through_a_pointer_of_a_dos_program_is_not_passed_its_return_segment", [] {
+    Fixture f;
+    const stdfs::path program = f.dir.path() / "FAR.COM";
+    // lcall [010Ch] / call [0110h] / ret, and the two pointers
+    cb::fs::write_file(program, cb::Bytes{0xFF, 0x1E, 0x0C, 0x01, 0xFF, 0x16, 0x10, 0x01, 0xC3, 0x90, 0x90, 0x90, 0, 0, 0, 0, 0, 0});
+    const dc::DosProgramC d = f.decompiler.decompile_dos(program);
+    CB_CHECK(std::ranges::any_of(d.description->lines, [](const std::string& line) { return line.starts_with("O\t") && line.ends_with("\t-1\t__cdecl16far"); }));
 });
 
 CB_TEST("decompile.decompiler.a_finished_source_is_saved_until_anything_it_is_made_from_changes", [] {

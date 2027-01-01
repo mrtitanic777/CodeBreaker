@@ -1,6 +1,7 @@
 #!/bin/bash
 # try_package.sh FOLDER -- in a fresh Linux (a container of GitHub's build): installs the package in FOLDER as a person would, converts a
-# program and draws the window. FOLDER is a checkout with CodeBreaker-*-linux-x64.zip in it.
+# program and draws the window; then the same with CodeBreaker as one file, if it is there. FOLDER is a checkout with
+# CodeBreaker-*-linux-x64.zip in it, and CodeBreaker-linux-x64.
 set -euo pipefail
 
 folder="${1:?usage: try_package.sh FOLDER}"
@@ -33,14 +34,27 @@ codebreaker update --check >"$home/update.log" 2>&1 || grep -qE 'HTTP status (40
     fail "it cannot ask GitHub for a newer version (HTTPS, over the system's OpenSSL)"
 }
 cat "$home/update.log"
-cp "$folder/drivers/Formats/tests/testdata/language/mingw_cpp.exe" .   # (a conversion keeps its cache beside the program)
-codebreaker convert mingw_cpp.exe --out "$home/converted" >"$home/convert.log" 2>&1 || {
-    cat "$home/convert.log"
-    fail "the conversion failed"
+try() {   # PROGRAM FOLDER: converts a program and draws the window, in FOLDER
+    mkdir -p "$2"
+    cp "$folder/drivers/Formats/tests/testdata/language/mingw_cpp.exe" "$2/"   # (a conversion keeps its cache beside the program)
+    "$1" convert "$2/mingw_cpp.exe" --out "$2/converted" >"$2/convert.log" 2>&1 || {
+        cat "$2/convert.log"
+        fail "the conversion failed"
+    }
+    find "$2/converted" -type f -size +0 | grep -E '\.(c|cpp)$' || fail "the conversion wrote no source"
+    "$1" app --screenshot "$2/window.png"
+    [ "$(stat -c %s "$2/window.png")" -gt 10000 ] || fail "the window was not drawn"
 }
-find "$home/converted" -type f -size +0 | grep -E '\.(c|cpp)$' || fail "the conversion wrote no source"
-codebreaker app --screenshot "$home/window.png"
-[ "$(stat -c %s "$home/window.png")" -gt 10000 ] || fail "the window was not drawn"
+try codebreaker "$home/package"
 "$home"/CodeBreaker-*-linux-x64/install.sh --remove
 [ ! -e "$home/.local/bin/codebreaker" ] || fail "install.sh --remove left the command"
 echo "the package works here"
+
+[ -e "$folder/CodeBreaker-linux-x64" ] || exit 0
+mkdir "$home/one"
+install -m 755 "$folder/CodeBreaker-linux-x64" "$home/one/CodeBreaker"   # (a download may not be marked as a program)
+"$home/one/CodeBreaker" version
+"$home/one/CodeBreaker" version --licenses | grep -F "CodeBreaker Authors" >/dev/null || fail "the one file does not show its licenses"
+try "$home/one/CodeBreaker" "$home/trial"
+[ "$(ls -A "$home/one")" = CodeBreaker ] || fail "the one file left something beside it: $(ls -A "$home/one")"
+echo "the one file works here"

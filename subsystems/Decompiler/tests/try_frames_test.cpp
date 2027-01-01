@@ -123,6 +123,58 @@ CB_TEST("decompile.try_frames.markers_are_written_as_try_and_except", [] {
                 string("  if (a1 != 0) {\n    __try {\n      *a1 = 'x';\n      return 0;\n    }\n    __except (1) {\n    }\n  }\n  return 1;\n"));
 });
 
+// WINMM's ValidateReadPointer
+CB_TEST("decompile.try_frames.whether_it_was_caught_is_the_answer", [] {
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    *a1 = 'x';\n    xRamc0010008 = 1;\n  }\n  return (uint4)(iRamc0010004 == 0);\n"), string("no"));   // (asked twice)
+    CB_CHECK_EQ(written("  bool bVar1;\n  bVar1 = iRamc0010004 == 0;\n  if (bVar1) {\n    *a1 = 'x';\n    xRamc0010008 = 1;\n  }\n  return (uint4)bVar1;\n"),
+                string("  bool bVar1;\n  __try {\n    bVar1 = 1;\n    *a1 = 'x';\n  }\n  __except (1) {\n    bVar1 = 0;\n  }\n  return (uint4)bVar1;\n"));
+    CB_CHECK_EQ(written("  return (uint4)(iRamc0010004 == 0);\n"), string("  __try {\n    return 1;\n  }\n  __except (1) {\n    return 0;\n  }\n"));
+});
+
+CB_TEST("decompile.try_frames.a_value_the_handler_needs_as_it_was", [] {
+    // given where nothing can raise an exception any more
+    CB_CHECK_EQ(written("  int4 iVar1;\n  iVar1 = 0;\n  if (iRamc0010004 == 0) {\n    *a1 = 'x';\n    iVar1 = 1;\n  }\n  xRamc0010008 = 1;\n  return iVar1;\n"),
+                string("  volatile int4 iVar1;\n  iVar1 = 0;\n  __try {\n    *a1 = 'x';\n    iVar1 = 1;\n  }\n  __except (1) {\n  }\n  return iVar1;\n"));
+    // and before something that can
+    CB_CHECK_EQ(written("  int4 iVar1;\n  iVar1 = 0;\n  if (iRamc0010004 == 0) {\n    iVar1 = g(a1);\n    *a1 = 'x';\n  }\n  xRamc0010008 = 1;\n  return iVar1;\n"),
+                string("  int4 iVar1_before_1;\n  int4 iVar1;\n  iVar1 = 0;\n  iVar1_before_1 = iVar1;\n  __try {\n    iVar1 = g(a1);\n    *a1 = 'x';\n  }\n  __except (1) {\n    iVar1 = iVar1_before_1;\n  }\n  return iVar1;\n"));
+});
+
+CB_TEST("decompile.try_frames.a_handler_that_asks_for_the_code", [] {
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    *a1 = 'x';\n    xRamc0010008 = 1;\n    return 0;\n  }\n  return f(*(int4 *)*pxRamc0010000);\n"),
+                string("  __try {\n    *a1 = 'x';\n    return 0;\n  }\n  __except (1) {\n    return f(_exception_code());\n  }\n"));
+    CB_CHECK_EQ(written("  if (iRamc0010004 != 0) {\n    return f(*(int4 *)*pxRamc0010000);\n  }\n  *a1 = 'x';\n  xRamc0010008 = 1;\n  return 0;\n"),
+                string("  __try {\n    *a1 = 'x';\n    return 0;\n  }\n  __except (1) {\n    return f(_exception_code());\n  }\n"));
+});
+
+// SETUPAPI's SetupDiDeleteDevRegKey, TAPISRV's SendProxyRequest
+CB_TEST("decompile.try_frames.a_condition_whose_other_way_is_the_handler", [] {
+    CB_CHECK_EQ(written("  int4 iStack_20;\n  if ((iRamc0010004 == 0) && (g(a1) != 0)) {\n    h(a1);\n    iStack_20 = 0;\n  }\n  else {\n    iStack_20 = 0x57;\n  }\n  xRamc0010008 = 1;\n  return iStack_20;\n"),
+                string("  int4 iStack_20;\n  __try {\n    if (g(a1) != 0) {\n      h(a1);\n      iStack_20 = 0;\n    }\n    else {\n      iStack_20 = 0x57;\n    }\n  }\n  __except (1) {\n    iStack_20 = 0x57;\n  }\n  return iStack_20;\n"));
+    CB_CHECK_EQ(written("  if ((iRamc0010004 != 0) || (g(a1) == 0)) {\n    xRamc0010008 = 1;\n    return 5;\n  }\n  h(a1);\n  xRamc0010008 = 1;\n  return 0;\n"),
+                string("  __try {\n    if (g(a1) == 0) {\n      return 5;\n    }\n    h(a1);\n    return 0;\n  }\n  __except (1) {\n    return 5;\n  }\n"));
+});
+
+// The kernel's KeEnterKernelDebugger
+CB_TEST("decompile.try_frames.a_loop_that_ends_when_it_is_caught", [] {
+    CB_CHECK_EQ(written("  while (iRamc0010004 == 0) {\n    g(5);\n    xRamc0010008 = 1;\n  }\n  return 1;\n"),
+                string("  while( true ) {\n    __try {\n      g(5);\n    }\n    __except (1) {\n      break;\n    }\n  }\n  return 1;\n"));
+});
+
+// a jump out of the __try behind its end
+CB_TEST("decompile.try_frames.a_jump_behind_the_end_is_done_behind_the_words", [] {
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (*a1 == 0) {\n      xRamc0010008 = 1;\n      goto out;\n    }\n    xRamc0010008 = 1;\n  }\n  g(1);\nout:\n  return 1;\n"),
+                string("  volatile int4 way_out_1;\n  way_out_1 = 0;\n  __try {\n    if (*a1 == 0) {\n      way_out_1 = 1;\n      goto leave_try_1;\n    }\nleave_try_1:\n    ;\n  }\n  __except (1) {\n  }\n"
+                       "  if (way_out_1 == 1) {\n    goto out;\n  }\n  g(1);\nout:\n  return 1;\n"));
+});
+
+// TAPISRV's EventNotificationThread
+CB_TEST("decompile.try_frames.ways_out_that_go_on_behind_the_try", [] {
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (*a1 == 'x') {\n      xRamc0010008 = 1;\n      g(a1);\n      return 2;\n    }\n    h(a1);\n    xRamc0010008 = 1;\n    k(a1);\n  }\n  return 1;\n"),
+                string("  volatile int4 way_out_1;\n  way_out_1 = 0;\n  __try {\n    if (*a1 == 'x') {\n      way_out_1 = 1;\n      goto leave_try_1;\n    }\n    h(a1);\n    way_out_1 = 2;\nleave_try_1:\n    ;\n  }\n"
+                       "  __except (1) {\n  }\n  if (way_out_1 == 1) {\n    g(a1);\n    return 2;\n  }\n  if (way_out_1 == 2) {\n    k(a1);\n  }\n  return 1;\n"));
+});
+
 CB_TEST("decompile.try_frames.what_follows_the_try_is_not_in_it", [] {
     // the handler goes on to a return of its own
     CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    *a1 = 'x';\n    xRamc0010008 = 1;\n    g(a1);\n    return 0;\n  }\n  return 1;\n"),
@@ -133,12 +185,8 @@ CB_TEST("decompile.try_frames.what_follows_the_try_is_not_in_it", [] {
 });
 
 CB_TEST("decompile.try_frames.a_try_that_c_cannot_say_is_not_written", [] {
-    // a call behind the end of the __try, in the middle of it
-    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (*a1 == 0) {\n      xRamc0010008 = 1;\n      g(a1);\n      return 0;\n    }\n    xRamc0010008 = 1;\n  }\n  return 1;\n"), string("no"));
     // the handler would find the variable changed
     CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    a1 = a1 + 1;\n    *a1 = 'x';\n    xRamc0010008 = 1;\n    return 0;\n  }\n  return a1;\n"), string("no"));
-    // a jump out of it
-    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (*a1 == 0) {\n      xRamc0010008 = 1;\n      goto out;\n    }\n    xRamc0010008 = 1;\n  }\n  g(1);\nout:\n  return 1;\n"), string("no"));
     // a marker where none can stand
     CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    *a1 = 'x';\n    g(xRamc0010008 = 1);\n  }\n  return 1;\n"), string("no"));
 });
@@ -192,8 +240,13 @@ CB_TEST("decompile.try_frames.a_local_the_handler_uses_is_kept", [] {
     CB_CHECK(m.shown.refused.empty() && m.shown.frames.contains(m.at));
     CB_CHECK(m.shown.lines.back().starts_with("F\t") && m.shown.lines.back().ends_with(string(tries::kKeeps) + "\t4"));
     const Bytes all = cb::fs::read_file(dir.path() / "tries.bin");
-    const Bytes gives{0x50, 0x51, 0x52, 0x8D, 0x85, 0xE4, 0xFF, 0xFF, 0xFF, 0x50, 0xE8};   // push eax, ecx, edx / lea eax, [ebp - 1Ch] / push eax / call
+    const Bytes gives{0x8D, 0x85, 0xE4, 0xFF, 0xFF, 0xFF, 0x50, 0xE8};   // lea eax, [ebp - 1Ch] / push eax / call
     CB_CHECK(!std::ranges::search(all, gives).empty());
+    // and `mov al, [eax]`, which only asks whether the place can be read
+    const Bytes asked{0x50, 0x51, 0x52, 0x0F, 0xB6, 0xC0, 0x50, 0xE8};   // push eax, ecx, edx / movzx eax, al / push eax / call
+    CB_CHECK(!std::ranges::search(all, asked).empty());
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    " + string(tries::kKeeps) + "((uint4)*(uint1 *)a1);\n    xRamc0010008 = 1;\n    return 1;\n  }\n  return 0;\n"),
+                string("  volatile int4 only_read;\n  __try {\n    only_read = (int4)*(uint1 *)a1;\n    return 1;\n  }\n  __except (1) {\n  }\n  return 0;\n"));
 
     const string keeps(tries::kKeeps);
     CB_CHECK_EQ(written("  int4 iStack_20;\n  iStack_20 = 0;\n  if (iRamc0010004 == 0) {\n    iStack_20 = 1;\n    g(a1);\n    " + keeps + "(&iStack_20);\n    xRamc0010008 = 1;\n  }\n  else {\n    " +
@@ -320,6 +373,28 @@ CB_TEST("decompile.try_frames.a_filter_with_a_value_of_its_own", [] {
     CB_CHECK_EQ(written(begins + "  }\n  xRamc0010010 = 1;\n  return iVar1;\n", one), string("no"));   // (the value is not there behind the __except)
 });
 
+CB_TEST("decompile.try_frames.jumps_and_codes_around_a_try", [] {
+    // (a jump out of it is made behind the words)
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (*a1 == 0) {\n      xRamc0010008 = 1;\n      goto out;\n    }\n    g(a1);\n    xRamc0010008 = 1;\n  }\n  else {\n    h(a1);\n  }\n  k(a1);\nout:\n  return 1;\n"),
+                string("  volatile int4 way_out_1;\n  way_out_1 = 0;\n  __try {\n    if (*a1 == 0) {\n      way_out_1 = 1;\n      goto leave_try_1;\n    }\n    g(a1);\nleave_try_1:\n    ;\n  }\n  __except (1) {\n    h(a1);\n  }\n  if (way_out_1 == 1) {\n    goto out;\n  }\n  k(a1);\nout:\n  return 1;\n"));
+    // (and needs no number when it goes to what follows anyway)
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    if (*a1 == 0) {\n      xRamc0010008 = 1;\n      goto out;\n    }\n    g(a1);\n    xRamc0010008 = 1;\n  }\nout:\n  return 1;\n"),
+                string("  __try {\n    if (*a1 == 0) {\n      goto leave_try_1;\n    }\n    g(a1);\nleave_try_1:\n    ;\n  }\n  __except (1) {\n  }\nout:\n  return 1;\n"));
+    // NETAPI32 of Windows NT 4.0 asks again when the server is an old one
+    CB_CHECK_EQ(written("  while (iRamc0010004 != 0) {\n    if (*(int4 *)*pxRamc0010000 != 0x6bf) {\n      h(*(int4 *)*pxRamc0010000);\n      goto done;\n    }\n  }\n  g(a1);\ndone:\n  xRamc0010008 = 1;\n  k(a1);\n  return 1;\n"),
+                string("  while( true ) {\n    __try {\n      g(a1);\ndone:\n      ;\n    }\n    __except (1) {\n      if (_exception_code() != 0x6bf) {\n        h(_exception_code());\n        goto done_end;\n      }\n      continue;\n      goto after_try_1;\n    }\ndone_end:\n    k(a1);\n    return 1;\nafter_try_1:\n    ;\n  }\n"));
+    // (only the handler can ask for the code of the exception)
+    CB_CHECK_EQ(written("  do {\n    if (iRamc0010004 == 0) {\n      g(a1);\n      xRamc0010008 = 1;\n      return 1;\n    }\n  } while (*(int4 *)*pxRamc0010000 == 0x6bf);\n  h(*(int4 *)*pxRamc0010000);\n  return 0;\n"),
+                string("  int4 exception_code_1;\n  do {\n    __try {\n      g(a1);\n      return 1;\n    }\n    __except (1) {\n      exception_code_1 = _exception_code();\n    }\n  } while (exception_code_1 == 0x6bf);\n  h(exception_code_1);\n  return 0;\n"));
+    CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    g(a1);\n    xRamc0010008 = 1;\n  }\n  else {\n    h(a1);\n  }\n  k(*(int4 *)*pxRamc0010000);\n  return 0;\n"),
+                string("  int4 exception_code_1;\n  __try {\n    g(a1);\n  }\n  __except (1) {\n    exception_code_1 = _exception_code();\n    h(a1);\n  }\n  k(exception_code_1);\n  return 0;\n"));
+    // (the handler goes on behind it, too)
+    CB_CHECK_EQ(written("  if (iRamc0010004 != 0) {\n    h(a1);\n  }\n  g(a1);\n  xRamc0010008 = 1;\n  return 1;\n"),
+                string("  __try {\n    g(a1);\n  }\n  __except (1) {\n    h(a1);\n  }\n  return 1;\n"));
+    // (a read that only asks whether there is memory, made one with a later read: nothing would be guarded)
+    CB_CHECK_EQ(written("  if (iRamc0010004 != 0) {\n    h(a1);\n  }\n  xRamc0010008 = 1;\n  return 1;\n"), string("no"));
+});
+
 CB_TEST("decompile.try_frames.loops_are_read", [] {
     CB_CHECK_EQ(written("  if (iRamc0010004 == 0) {\n    for (p = *(int4 **)(a1 + 6); a1 - p != -0xc;\n        p = (int4 *)*p) {\n      g(p);\n    }\n    while( true ) {\n      g(p);\n    }\n  }\n  xRamc0010008 = 1;\n  return 0;\n"),
                 string("  __try {\n    for (p = *(int4 **)(a1 + 6); a1 - p != -0xc; p = (int4 *)*p) {\n      g(p);\n    }\n    while( true ) {\n      g(p);\n    }\n  }\n  __except (1) {\n  }\n  return 0;\n"));
@@ -332,8 +407,9 @@ CB_TEST("decompile.try_frames.a_try_inside_a_condition", [] {
     // what its handler does is done for another reason too
     CB_CHECK_EQ(written("  if ((a1 == 0) || (iRamc0010004 != 0)) {\n    iVar1 = 1;\n  }\n  else {\n    *a1 = 'x';\n    xRamc0010008 = 1;\n    iVar1 = 0;\n  }\n  return iVar1;\n"),
                 string("  if (a1 == 0) {\n    iVar1 = 1;\n  }\n  else {\n    __try {\n      *a1 = 'x';\n      iVar1 = 0;\n    }\n    __except (1) {\n      iVar1 = 1;\n    }\n  }\n  return iVar1;\n"));
-    // an `else` that both a handler and a condition lead to is not taken apart
-    CB_CHECK_EQ(written("  if ((iRamc0010004 == 0) && (*a1 == 4)) {\n    xRamc0010008 = 1;\n    return 0;\n  }\n  else {\n    h(1);\n  }\n  return 1;\n"), string("no"));
+    // an `else` that both a handler and a condition lead to is done for both
+    CB_CHECK_EQ(written("  if ((iRamc0010004 == 0) && (*a1 == 4)) {\n    xRamc0010008 = 1;\n    return 0;\n  }\n  else {\n    h(1);\n  }\n  return 1;\n"),
+                string("  __try {\n    if (*a1 == 4) {\n      return 0;\n    }\n    else {\n      h(1);\n    }\n  }\n  __except (1) {\n    h(1);\n  }\n  return 1;\n"));
 });
 
 CB_TEST("decompile.try_frames.locals_in_the_frame_s_structure", [] {

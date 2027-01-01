@@ -58,7 +58,8 @@ Shown show(const formats::pe::Image& image, std::span<const Va> functions, const
 // Where the filters and handlers of a function's frame begin: places inside it, though nothing in it goes there and a search for functions takes each for one.
 std::set<Va> inside(const formats::pe::Image& image, Va function);
 
-// A function's C with its markers written as `__try` and `__except`; nullopt when they are not where that can be said.
-std::optional<std::string> written(std::string_view text, const Frame& frame);
+// A function's C with its markers written as `__try` and `__except`; nullopt when they are not where that can be said,
+// and `why` (when given) what is in the way.
+std::optional<std::string> written(std::string_view text, const Frame& frame, std::string* why = nullptr);
 
 }  // namespace cb::decompile::tries

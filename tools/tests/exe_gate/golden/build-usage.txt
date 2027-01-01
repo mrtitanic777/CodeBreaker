@@ -4,8 +4,9 @@ usage: codebreaker build FOLDER [--against F] [--out DIR]
 
 make a program again from its source folder, and check it against the original
 
-FOLDER is a source folder; build looks at what is in it: a driver's assembly, a DOS program's assembly, or a 16-bit DLL's C. A .toml file is a
-recompiler configuration. A module name or a file is the whole-module build, as before. Name the kind to be sure.
+FOLDER is a source folder; build looks at what is in it: a driver's assembly, a DOS program's assembly, a 16-bit DLL's C, or a BIOS taken
+apart by `extract` (its chip image is made again, with what you changed). A .toml file is a recompiler configuration. A module name
+or a file is the whole-module build, as before. Name the kind to be sure.
 
 options:
   --module          the whole-module build: a corpus name or a file, built from its recovered source and checked
@@ -15,6 +16,7 @@ options:
   --floppy          the Win95 Setup boot floppy, made from the rebuilt files
   --boot-image      a Windows 1.x boot image (WIN100.BIN + WIN100.OVL) made again, with rebuilt modules in place of
                     the original's
+  --bios            a Dell BIOS's chip image made again from the folder extract wrote, with changed and added parts
   --nasm            x86asm, CodeBreaker's own x86 assembler, run on files as NASM is (NASM 3.02 with the MASM mode:
                     --masm)
   --disc            write a CD image (also --list, --extract)
@@ -27,6 +29,7 @@ Old names (they still work, and print what they always did):
   resources          = build FILE --resources
   boot-floppy        = build FILE --floppy
   boot-image         = build FILE --boot-image
+  bios-image         = build FILE --bios
   nasm               = build FILE --nasm
   disc               = build FILE --disc
   xenon-recompile    = build FILE --xenon

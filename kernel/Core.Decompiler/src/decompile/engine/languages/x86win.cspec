@@ -407,6 +407,126 @@
   </pcode>
 </callfixup>
 
+<!-- The compiler's own helpers for 64-bit numbers in 32-bit code (llmul.asm, lldiv.asm, llshl.asm ...): the operands on the stack, taken off by the
+     helper, or in EDX:EAX with the count in CL, and the result in EDX:EAX. As calls they gave back 32 bits, and the upper half was whatever a variable
+     held (Task Manager of Windows NT 4.0 showed 143% CPU); as this, the caller reads `a * b`. -->
+<callfixup name="allmul">
+  <target name="_allmul"/>
+  <target name="__allmul"/>
+  <pcode>
+   <body><![CDATA[
+    llfirst:8 = *:8 (ESP + 4);
+    llsecond:8 = *:8 (ESP + 12);
+    llresult:8 = llfirst * llsecond;
+    EAX = llresult:4;
+    EDX = llresult(4);
+    ESP = ESP + 20;
+   ]]></body>
+  </pcode>
+</callfixup>
+
+<callfixup name="alldiv">
+  <target name="_alldiv"/>
+  <target name="__alldiv"/>
+  <pcode>
+   <body><![CDATA[
+    llfirst:8 = *:8 (ESP + 4);
+    llsecond:8 = *:8 (ESP + 12);
+    llresult:8 = llfirst s/ llsecond;
+    EAX = llresult:4;
+    EDX = llresult(4);
+    ESP = ESP + 20;
+   ]]></body>
+  </pcode>
+</callfixup>
+
+<callfixup name="allrem">
+  <target name="_allrem"/>
+  <target name="__allrem"/>
+  <pcode>
+   <body><![CDATA[
+    llfirst:8 = *:8 (ESP + 4);
+    llsecond:8 = *:8 (ESP + 12);
+    llresult:8 = llfirst s% llsecond;
+    EAX = llresult:4;
+    EDX = llresult(4);
+    ESP = ESP + 20;
+   ]]></body>
+  </pcode>
+</callfixup>
+
+<callfixup name="aulldiv">
+  <target name="_aulldiv"/>
+  <target name="__aulldiv"/>
+  <pcode>
+   <body><![CDATA[
+    llfirst:8 = *:8 (ESP + 4);
+    llsecond:8 = *:8 (ESP + 12);
+    llresult:8 = llfirst / llsecond;
+    EAX = llresult:4;
+    EDX = llresult(4);
+    ESP = ESP + 20;
+   ]]></body>
+  </pcode>
+</callfixup>
+
+<callfixup name="aullrem">
+  <target name="_aullrem"/>
+  <target name="__aullrem"/>
+  <pcode>
+   <body><![CDATA[
+    llfirst:8 = *:8 (ESP + 4);
+    llsecond:8 = *:8 (ESP + 12);
+    llresult:8 = llfirst % llsecond;
+    EAX = llresult:4;
+    EDX = llresult(4);
+    ESP = ESP + 20;
+   ]]></body>
+  </pcode>
+</callfixup>
+
+<callfixup name="allshl">
+  <target name="_allshl"/>
+  <target name="__allshl"/>
+  <pcode>
+   <body><![CDATA[
+    llfirst:8 = (zext(EDX) << 32) | zext(EAX);
+    llresult:8 = llfirst << CL;
+    EAX = llresult:4;
+    EDX = llresult(4);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+
+<callfixup name="allshr">
+  <target name="_allshr"/>
+  <target name="__allshr"/>
+  <pcode>
+   <body><![CDATA[
+    llfirst:8 = (zext(EDX) << 32) | zext(EAX);
+    llresult:8 = llfirst s>> CL;
+    EAX = llresult:4;
+    EDX = llresult(4);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+
+<callfixup name="aullshr">
+  <target name="_aullshr"/>
+  <target name="__aullshr"/>
+  <pcode>
+   <body><![CDATA[
+    llfirst:8 = (zext(EDX) << 32) | zext(EAX);
+    llresult:8 = llfirst >> CL;
+    EAX = llresult:4;
+    EDX = llresult(4);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+
 <callfixup name="__RTC_CheckEsp">
   <target name="__RTC_CheckEsp"/>
   <pcode>

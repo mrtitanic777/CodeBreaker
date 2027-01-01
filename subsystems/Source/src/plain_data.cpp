@@ -2,6 +2,13 @@
 //
 // An object starts where the symbol file says one does; in a program with none, where the code or a relocation refers to, and it runs to the next. So
 // without symbols a table the code also reaches into the middle of is cut there: its parts follow each other in the data file as in the program.
+//
+// Microsoft's linker puts constants among the code too (help ids, interface ids, tables of numbers): what the code refers to there and nothing runs
+// is an object as well.
+//
+// A number need not be the address of what it is about: a loop that counts a pointer up ends at the address after its table, which is the next
+// object's (so does the runtime library's list of start-up functions), and a table whose index starts at 0x400 is written as the place 0x400 elements before it. Both are written from their own table, since
+// the next object need not lie behind it in a program that is built again.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -20,7 +27,8 @@ namespace {
 // A section of the program that holds data, and what the file has of it.
 struct Block {
     std::uint32_t start = 0, end = 0;
-    ByteView bytes;   // from `start`; what is past it is zero
+    ByteView bytes;            // from `start`; what is past it is zero
+    bool among_code = false;   // constants between two functions
 };
 
 struct Object {
@@ -119,10 +127,37 @@ private:
             if (const auto held = image_.read_rva(rva, 4)) pointers_.emplace(at, le32(*held));
         }
         for (const auto& [at, to] : pointers_) targets_.insert(to);
+        find_blocks_among_code();
         // (the loader's own tables among the data: imports, exports, the load configuration)
         for (const std::size_t index : {std::size_t{0}, std::size_t{1}, std::size_t{12}, std::size_t{6}}) {
             const formats::pe::DataDirectory d = image_.directory(index);
             if (d.size != 0) loaders_.emplace_back(base_ + d.rva, base_ + d.rva + d.size);
+        }
+    }
+    // What the program refers to in a section of code and never runs, as far as the next byte it runs.
+    void find_blocks_among_code() {
+        if (!evidence_.is_code) return;
+        std::set<std::uint32_t> places = targets_;
+        if (places.empty())   // (a program that cannot be moved lists no address: the numbers of its C)
+            for (const auto& [name, text] : program_.texts)
+                for (const Token& t : tokens(text))
+                    if (const auto n = t.number ? number_at(text, t) : std::nullopt) places.insert(n->value);
+        for (const formats::pe::Section& s : image_.sections()) {
+            if (!s.is_code() || (s.characteristics & formats::pe::kScnCntCode) == 0) continue;
+            const ByteView held = image_.section_data(s);
+            const std::uint32_t start = base_ + s.virtual_address;
+            const auto size = static_cast<std::uint32_t>(std::min<std::size_t>(held.size(), s.virtual_size != 0 ? s.virtual_size : s.raw_size));
+            std::uint32_t done = start;
+            for (auto at = places.lower_bound(start); at != places.end() && *at < start + size; ++at) {
+                if (*at < done || evidence_.is_code(*at)) continue;
+                std::uint32_t end = *at;
+                while (end < start + size && !evidence_.is_code(end)) ++end;
+                done = end;
+                // (code nothing is seen to call, by the breakpoints that pad it: Windows 95's LZ32 finds its way to 16 bits by a pointer to such)
+                static constexpr std::uint8_t kPadding[] = {0xCC, 0xCC, 0xCC, 0xCC};
+                if (!std::ranges::search(held.subspan(*at - start, end - *at), kPadding).empty()) continue;
+                blocks_.push_back({*at, end, held.subspan(*at - start, end - *at), true});
+            }
         }
     }
     static std::uint32_t le32(ByteView b) { return std::uint32_t{b[0]} | std::uint32_t{b[1]} << 8 | std::uint32_t{b[2]} << 16 | std::uint32_t{b[3]} << 24; }
@@ -259,7 +294,16 @@ private:
             if (!text_at(at))
                 if (Object* o = object_at(at)) o->wanted = true;
         for (const auto& [at, name] : symbols_)
-            if (Object* o = object_at(at)) o->wanted = true;
+            if (Object* o = object_at(at); o != nullptr && !block_of(at)->among_code) o->wanted = true;
+        for (const auto& [name, text] : program_.texts) {
+            const std::vector<std::uint32_t> users = objects_in(text);
+            for (const Token& t : tokens(text))
+                if (const auto n = t.number ? number_at(text, t) : std::nullopt)
+                    if (const auto place = meant(text, *n, users)) place->object->wanted = true;
+        }
+        std::set<std::uint32_t> called;   // (what such a one points at is code, whether or not anything was seen to run it)
+        for (const Use& use : uses_)
+            if (const Object* o = use.type == "code *" ? object_at(use.address) : nullptr) called.insert(o->start);
         // (what the wanted ones point at is wanted too)
         for (bool any = true; any;) {
             any = false;
@@ -267,6 +311,7 @@ private:
                 const Object* from = object_at(at);
                 Object* o = object_at(to);
                 if (from == nullptr || o == nullptr || !from->wanted || o->wanted || text_at(to)) continue;
+                if (block_of(to)->among_code && called.contains(from->start)) continue;
                 o->wanted = any = true;
             }
         }
@@ -424,6 +469,132 @@ private:
         return Number{0u - *value, t.at - 1, t.text.size() + 1};
     }
 
+    // ---- a number that is about another place than its own ------------------------------------------------------------------------------------------
+
+    struct Place {
+        Object* object = nullptr;
+        std::int64_t offset = 0;   // from its start
+    };
+    // What stands on either side of a number: `<` in `(int4 *)0x763e7870 < p`, `+` in `x * 4 + 0x779c3000`.
+    struct Beside {
+        char before = 0, after = 0;
+        bool pointer = false;   // written as one
+        bool compared() const { return before == '<' || before == '>' || before == '=' || after == '<' || after == '>' || after == '='; }
+        bool ordered() const { return before == '<' || before == '>' || after == '<' || after == '>'; }
+        bool added() const { return before == '+' || after == '+'; }
+    };
+    static Beside beside(std::string_view text, const Number& n) {
+        const auto blank = [](char c) { return c == ' ' || c == '\n'; };
+        Beside out;
+        std::size_t i = n.at;
+        while (i > 0 && blank(text[i - 1])) --i;
+        while (i > 0 && text[i - 1] == ')') {   // (a cast)
+            const std::size_t open = text.rfind('(', i - 1);
+            if (open == std::string_view::npos) break;
+            const std::string_view type = text.substr(open + 1, i - open - 2);
+            if (!std::ranges::all_of(type, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == ' ' || c == '*'; })) break;
+            out.pointer = out.pointer || type.ends_with('*');
+            i = open;
+            while (i > 0 && blank(text[i - 1])) --i;
+        }
+        if (i > 0) out.before = text[i - 1];
+        if (out.before == '=' && (i < 2 || std::string_view("=!<>").find(text[i - 2]) == std::string_view::npos)) out.before = 0;   // (an assignment)
+        std::size_t k = n.at + n.length;
+        while (k < text.size() && blank(text[k])) ++k;
+        if (k < text.size()) out.after = text[k];
+        if (out.after == '!' || (out.after == '=' && text.substr(k, 2) != "==")) out.after = text.substr(k, 2) == "!=" ? '=' : '\0';
+        return out;
+    }
+    // The places a function's C refers to in the objects.
+    std::vector<std::uint32_t> objects_in(std::string_view text) {
+        std::vector<std::uint32_t> out;
+        const auto add = [&](std::uint32_t at) {
+            if (object_at(at) != nullptr) out.push_back(at);
+        };
+        for (const Token& t : tokens(text)) {
+            if (!t.number) {
+                if (const auto use = use_of_.find(t.text); use != use_of_.end()) add(uses_[use->second].address);
+            } else if (const auto n = number_at(text, t); n && is_address(n->value)) {
+                add(n->value);
+            }
+        }
+        return out;
+    }
+    // The object that starts at `at`, where the symbol file or the code says one does.
+    Object* starts_at(std::uint32_t at) {
+        const auto found = objects_.find(at);
+        return found != objects_.end() && (symbols_.size() < 2 || symbols_.contains(at)) ? &found->second : nullptr;
+    }
+    // A table whose index does not start at 0: a number the function has too is the first index (`0x3ff < a1`, `a1 * 4 + 0x779c3000`).
+    Object* behind(std::string_view text, const Number& n) {
+        std::uint32_t scale = 1;
+        std::string_view before = text.substr(0, n.at);
+        static const Regex scaled(R"(\* (0x[0-9a-f]+|[0-9]+)\)? \+\s*$)");
+        if (const auto m = scaled.search(before.substr(before.size() - std::min<std::size_t>(before.size(), 24)))) {
+            const std::string_view digits = m->group(1);
+            scale = (digits.starts_with("0x") ? text::parse_int<std::uint32_t>(digits.substr(2), 16) : text::parse_int<std::uint32_t>(digits, 10)).value_or(1);
+        }
+        for (const Token& t : tokens(text)) {
+            if (!t.number) continue;
+            const auto first = t.text.starts_with("0x") ? text::parse_int<std::uint32_t>(t.text.substr(2), 16) : text::parse_int<std::uint32_t>(t.text, 10);
+            if (!first || *first < 2 || *first > 0x1000) continue;
+            for (const std::uint32_t index : {*first, *first + 1})
+                if (Object* o = starts_at(n.value + index * scale)) return o;
+        }
+        return nullptr;
+    }
+    // The number that is the first argument of the `_initterm` the one at `at` is the second of. (Two neighbours passed to any other function are two.)
+    static std::optional<std::uint32_t> argument_before(std::string_view text, std::size_t at) {
+        static const Regex number(R"(\w*initterm\(\s*(?:\([\w *]+\)\s*)?(-?)(0x[0-9a-f]+)\s*,\s*(?:\([\w *]+\)\s*)?$)");
+        const std::string_view before = text.substr(0, at);
+        const auto m = number.search(before.substr(before.size() - std::min<std::size_t>(before.size(), 60)));
+        if (!m) return std::nullopt;
+        const auto value = literal(m->group(2));
+        return value && !m->group(1).empty() ? std::optional<std::uint32_t>(0u - *value) : value;
+    }
+    // The place a number is about, where that is not simply what is at it.
+    std::optional<Place> meant(std::string_view text, const Number& n, const std::vector<std::uint32_t>& users) {
+        const std::uint32_t at = n.value;
+        const bool exact = is_address(at);
+        const Beside by = beside(text, n);
+        const auto place = [&](Object* o) { return o == nullptr ? std::nullopt : std::optional<Place>(Place{o, static_cast<std::int64_t>(at) - static_cast<std::int64_t>(o->start)}); };
+        if (by.ordered() && (by.pointer || exact))   // (not `==`: two lists' heads beside each other are two. A walk over an array's second members, from `table + 4`, ends 4 bytes behind the table)
+            for (const std::uint32_t from : users)
+                if (Object* o = object_at(from); o->end + (from - o->start) == at) return place(o);
+        if (functions_.contains(at) || (!exact && (pointers_.empty() || block_of(at) == nullptr))) return std::nullopt;
+        if (by.compared()) {
+            return exact || !by.pointer || !near_target(at) ? std::nullopt : place(object_at(at));
+        }
+        if (by.before == ',' && exact)   // (the runtime library's ranges, passed as their two ends: `_initterm(&__xc_a, &__xc_z)`)
+            if (Object* first = object_at(at - 1); first != nullptr && first->end == at)
+                if (const auto from = argument_before(text, n.at); from && object_at(*from) == first) return place(first);
+        if (!by.added()) return std::nullopt;
+        // (only where nothing of the program's own is: a place inside a structure may lie a number of the function's away from the next one by chance)
+        if (exact && block_of(at) != nullptr && !is_loaders(at)) return std::nullopt;
+        if (exact)
+            if (Object* o = behind(text, n)) return place(o);
+        if (!exact) {
+            const auto near = near_target(at);
+            return near ? place(object_at(*near)) : std::nullopt;
+        }
+        const auto next = objects_.upper_bound(at);   // (nothing of the program's own is there: the table after it)
+        return next != objects_.end() && next->first - at < 0x1000 ? place(&next->second) : std::nullopt;
+    }
+    // The address the program has that a number is a few bytes off: the next one, or the one before.
+    std::optional<std::uint32_t> near_target(std::uint32_t at) const {
+        const auto after = targets_.lower_bound(at);
+        if (after != targets_.end() && *after - at <= 64 && block_of(*after) != nullptr && !is_loaders(*after)) return *after;
+        if (after == targets_.begin() || at - *std::prev(after) > 64) return std::nullopt;
+        const std::uint32_t before = *std::prev(after);
+        return block_of(before) != nullptr && !is_loaders(before) ? std::optional<std::uint32_t>(before) : std::nullopt;
+    }
+    static std::string from_start(const Object& o, std::int64_t offset, std::uint32_t at) {
+        const char* number = at > 0x7fffffffu ? "uint4" : "int4";
+        if (offset == 0) return std::format("({}){}{}", number, o.array ? "" : "&", o.name);
+        // (counted in bytes from the place, not from its number: Microsoft's C 10 to 11 stops with an internal error on `x = ((int)table + 8)`)
+        return std::format("(({})((char *){}{} {} 0x{:x}))", number, o.array ? "" : "&", o.name, offset < 0 ? '-' : '+', offset < 0 ? -offset : offset);
+    }
+
     // The address of what is at `at`, as a number: `(int4)&g_Window`; nullopt where nothing is known there.
     std::optional<std::string> address_of(std::uint32_t at) {
         const char* number = at > 0x7fffffffu ? "uint4" : "int4";
@@ -437,9 +608,7 @@ private:
         if (const auto text = text_at(at)) return std::format("({}){}", number, quoted(text->text, text->wide));
         const Object* o = object_at(at);
         if (o == nullptr || !o->wanted) return std::nullopt;
-        if (at == o->start) return std::format("({}){}{}", number, o->array ? "" : "&", o->name);
-        // (counted in bytes from the place, not from its number: Microsoft's C 10 to 11 stops with an internal error on `x = ((int)table + 8)`)
-        return std::format("(({})((char *){}{} + 0x{:x}))", number, o->array ? "" : "&", o->name, at - o->start);
+        return from_start(*o, static_cast<std::int64_t>(at) - static_cast<std::int64_t>(o->start), at);
     }
 
     void rewrite() {
@@ -465,6 +634,7 @@ private:
         for (auto& [name, text] : program_.texts) {
             std::vector<Edit> edits;
             std::string_view before;
+            const std::vector<std::uint32_t> users = objects_in(text);
             for (const Token& t : tokens(text)) {
                 const std::string_view last = before;
                 before = t.text;
@@ -473,8 +643,10 @@ private:
                     continue;
                 }
                 const auto n = number_at(text, t);
-                if (!n || last == "case" || !is_address(n->value)) continue;
-                const auto to = address_of(n->value);
+                if (!n || last == "case") continue;
+                const auto place = meant(text, *n, users);
+                if (!place && !is_address(n->value)) continue;
+                const auto to = place ? std::optional<std::string>(from_start(*place->object, place->offset, n->value)) : address_of(n->value);
                 if (!to) continue;
                 std::size_t length = n->length;
                 // (the text the readable pass put beside the number: it is the argument now)

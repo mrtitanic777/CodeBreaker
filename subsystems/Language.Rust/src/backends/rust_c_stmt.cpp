@@ -51,6 +51,8 @@ namespace {
 bool rcs_terminates(const ir::Node* s);
 }  // namespace
 
+bool Writer::breaks_here(const ir::Node* node) const { return rcs_breaks_here(node, false); }
+
 bool Writer::continues_here(const ir::Node* node) const {
     if (node == nullptr) return false;
     if (ir::is<ir::Continue>(node)) return true;
@@ -123,12 +125,12 @@ Lines Writer::function() {
         if (param == nullptr || !param->sym) throw Decline("a parameter that is not a Param");
         const ir::TypeP t = param->type ? param->type : param->sym->type;
         const std::string name = param->sym->name.empty() ? "_" : local_name(*param->sym);
-        params.push_back((name == "_" ? name : "mut " + name) + ": " + p_.rtype(t));
+        params.push_back((name == "_" ? name : "mut " + name) + ": " + type_text(t));
     }
     const bool has_result = fn.ret && !std::holds_alternative<ir::VoidType>(fn.ret->body);
-    std::string head = "unsafe fn " + p_.function_name(fn_name_) + "(" + rust_emit::join(params) + ")";
-    if (has_result) head += " -> " + p_.rtype(fn.ret);
-    Lines out = {head + " {"};
+    std::string line = head() + p_.function_name(fn_name_) + "(" + rust_emit::join(params) + ")";
+    if (has_result) line += " -> " + type_text(fn.ret);
+    Lines out = {line + " {"};
     const std::vector<ir::Node*> body = rcs_flat(fn.body);
     list_range(body, 0, body.size(), out, 1);
     if (has_result && !rcs_terminates_list(body)) out.push_back(rcs_in(1) + (fn_name_ == "main" ? "0" : "unreachable!()"));
@@ -378,7 +380,7 @@ void Writer::while_stmt(const ir::While& k, Lines& out, std::size_t depth) {
 
 void Writer::do_while(const ir::DoWhile& k, Lines& out, std::size_t depth) {
     const std::string in = rcs_in(depth);
-    const Code c = cond(k.cond);
+    const std::string ends = unless(k.cond);
     bool continues = false;
     for (const ir::Node* s : ir::statements(k.body)) continues = continues || continues_here(s);
     Target t;
@@ -398,7 +400,7 @@ void Writer::do_while(const ir::DoWhile& k, Lines& out, std::size_t depth) {
     } else {
         for (std::string& line : inner) out.push_back(std::move(line));
     }
-    out.push_back(in + "    if !" + wrap(c, kUnary) + " {");
+    out.push_back(in + "    if " + ends + " {");
     out.push_back(in + "        break;");
     out.push_back(in + "    }");
     out.push_back(in + "}");
@@ -449,7 +451,7 @@ void Writer::switch_stmt(const ir::Switch& k, Lines& out, std::size_t depth) {
     for (std::size_t i = 0; i < k.cases.size(); ++i) {
         const auto* c = ir::get<ir::Case>(k.cases[i]);
         std::vector<std::string> pats;
-        for (const ir::Node* l : c->labels) pats.push_back(value(l).text);
+        for (const ir::Node* l : c->labels) pats.push_back(case_label(l, k));
         for (const auto& [lo, hi] : c->ranges) pats.push_back(std::to_string(lo) + "..=" + std::to_string(hi));
         if (c->is_default) default_at = i;
         if (!pats.empty()) arms.push_back(rust_emit::join(pats, " | ") + " => " + std::to_string(i) + ",");
@@ -467,7 +469,7 @@ void Writer::switch_stmt(const ir::Switch& k, Lines& out, std::size_t depth) {
     const Target done = targets_.back();
     targets_.pop_back();
     out.push_back(in + (done.label_used ? done.label + ": " : std::string()) + "{");
-    out.push_back(in + "    let " + sel + " = match " + value(k.expr).text + " {");
+    out.push_back(in + "    let " + sel + " = match " + selector(k) + " {");
     for (const std::string& a : arms) out.push_back(in + "        " + a);
     out.push_back(in + "        _ => " + std::to_string(default_at) + ",");
     out.push_back(in + "    };");

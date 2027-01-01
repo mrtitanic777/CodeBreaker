@@ -62,9 +62,29 @@ public:
     explicit SameValues(const Function& fn) : fn_(fn), in_(fn.insns.size()) {
         std::map<Va, std::size_t> index;
         for (std::size_t i = 0; i < fn.insns.size(); ++i) index[fn.insns[i].addr] = i;
+        // (where only one way comes in, the state is that way's, as it is now: met with what it was the round before, `mov eax, [ecx]` in a loop no longer
+        // knew EAX as the table of ECX, and every call of a loop over objects lost its object -- Task Manager's three pages)
+        std::vector<int> ways(fn.insns.size(), 0);
+        const auto way_to = [&](Va va) {
+            if (const auto it = index.find(va); it != index.end()) ++ways[it->second];
+        };
+        way_to(fn.start);
+        for (const Instruction& in : fn.insns) {
+            if (in.flow == Flow::Return) continue;
+            if (in.flow != Flow::Call && in.target) way_to(*in.target);
+            if (in.flow != Flow::Jump) way_to(in.addr + in.size);
+            for (const JumpTable& t : fn.tables)
+                if (in.flow == Flow::Jump && t.site == in.addr)
+                    for (const Va target : t.targets) way_to(target);
+        }
         std::vector<std::size_t> left;
         const auto reach = [&](Va va, const State& with) {
-            if (const auto it = index.find(va); it != index.end() && meet(it->second, with)) left.push_back(it->second);
+            const auto it = index.find(va);
+            if (it == index.end()) return;
+            if (ways[it->second] > 1 ? meet(it->second, with) : in_[it->second] != with) {
+                if (ways[it->second] <= 1) in_[it->second] = with;
+                left.push_back(it->second);
+            }
         };
         State entry{};
         for (std::size_t r = 0; r < kSlots; ++r) entry[r] = value({Kind::Entry, 0, static_cast<std::int64_t>(r)});
@@ -553,7 +573,7 @@ struct Solver {
         }
         leave_for_later(joined);
         std::map<Va, Call> out;
-        std::set<Va> left_there, pushed_too;   // the calls whose object is still in ECX from long before; those that push it as well
+        std::set<Va> left_there, pushed_too, handed, pushed_last;   // the calls whose object is still in ECX from long before; those that push it as well
         if (std::ranges::any_of(unknown, &Unknown::ask)) {
             SameValues same(fn);
             for (const Unknown& u : unknown) {
@@ -564,10 +584,13 @@ struct Solver {
                     continue;
                 }
                 const bool near = takes_ecx(u.at);
-                const SameValues::Object object = near ? SameValues::Object::No : same.handed_over(u.at);
+                const SameValues::Object whose = same.handed_over(u.at), object = near ? SameValues::Object::No : whose;
+                if (whose != SameValues::Object::No) handed.insert(at);
+                if (whose == SameValues::Object::PushedToo) pushed_last.insert(at);
                 if (object == SameValues::Object::Yes) left_there.insert(at);
                 if (object == SameValues::Object::PushedToo) pushed_too.insert(at);
                 out[at] = {-1, false, false, near || object == SameValues::Object::Yes};
+                out[at].method = whose == SameValues::Object::Yes;   // (as far as the code before the call says: what follows can say more, below)
             }
         }
         if (!sound) return out;
@@ -650,6 +673,7 @@ struct Solver {
         for (auto& [at, call] : out) {
             if (left_there.contains(at) && call.caller_removes) call.object = false;   // (a C function out of a table: no method leaves its arguments there)
             if (pushed_too.contains(at) && call.bytes == 0) call.object = true;         // (what was pushed made room for a local, and is no argument)
+            call.method = handed.contains(at) && !call.caller_removes && (call.bytes == 0 || !pushed_last.contains(at));
         }
         return out;
     }

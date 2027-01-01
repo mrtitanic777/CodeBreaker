@@ -159,6 +159,75 @@ std::optional<Bytes> unpack(ByteView in) {
     return out;
 }
 
+Bytes pack(ByteView in) {
+    // The cheapest way from every place to the end, found from the end: what a code costs there and what is behind it.
+    constexpr std::size_t kNear = 4096, kFar = 16384, kNearCount = 15, kFarCount = 65, kRun = 256, kLiteral = 14, kLongLiteral = 15 + 255;
+    enum class Code : std::uint8_t { Literal, Repeat, Near, Far };
+    struct Step {
+        std::uint32_t cost = 0;
+        std::uint16_t count = 0, distance = 0;
+        Code code = Code::Literal;
+    };
+    const std::size_t size = in.size();
+    std::vector<Step> best(size + 1);
+    constexpr std::size_t kNone = ~std::size_t{0};
+    // the place before each that begins with the same two bytes
+    std::vector<std::size_t> before(size, kNone);
+    std::vector<std::size_t> last(0x10000, kNone);
+    for (std::size_t at = 0; at + 1 < size; ++at) {
+        std::size_t& l = last[in[at] | in[at + 1] << 8];
+        before[at] = l;
+        l = at;
+    }
+    for (std::size_t at = size; at-- > 0;) {
+        Step& s = best[at];
+        s.cost = ~0u;
+        const auto take = [&](Code code, std::size_t count, std::size_t distance, std::size_t bytes) {
+            if (const auto cost = static_cast<std::uint32_t>(bytes + best[at + count].cost); cost < s.cost)
+                s = {cost, static_cast<std::uint16_t>(count), static_cast<std::uint16_t>(distance), code};
+        };
+        const std::size_t left = size - at;
+        for (std::size_t n = 1; n <= std::min(left, kLongLiteral); ++n) take(Code::Literal, n, 0, (n <= kLiteral ? 1 : 2) + n);
+        if (at > 0)
+            for (std::size_t n = 1; n <= std::min(left, kRun) && in[at + n - 1] == in[at - 1]; ++n) take(Code::Repeat, n, 1, 2);
+        std::size_t near = 1, far = 1;   // the longest copies found so far
+        for (std::size_t from = before[at]; from != kNone && at - from <= kFar && far < std::min(left, kFarCount); from = before[from]) {
+            std::size_t n = 2;
+            while (n < std::min(left, kFarCount) && in[from + n] == in[at + n]) ++n;
+            if (at - from <= kNear)
+                for (; near < std::min(n, kNearCount);) take(Code::Near, ++near, at - from, 2);
+            for (; far < n;) take(Code::Far, ++far, at - from, 3);
+        }
+    }
+    Bytes out;
+    const auto put = [&](std::size_t b) { out.push_back(static_cast<std::uint8_t>(b)); };
+    for (std::size_t at = 0; at < size; at += best[at].count) {
+        const Step& s = best[at];
+        const std::size_t count = s.count, distance = s.distance - std::size_t{1};
+        switch (s.code) {
+            case Code::Literal:
+                put(count <= kLiteral ? (count - 1) << 4 : 0xF0);
+                if (count > kLiteral) put(count - 15);
+                append(out, in.subspan(at, count));
+                break;
+            case Code::Repeat:
+                put(0xE0);
+                put(count - 1);
+                break;
+            case Code::Near:
+                put((distance >> 8) << 4 | (count - 1));
+                put(distance);
+                break;
+            case Code::Far:
+                put(((count - 2) & 15) << 4 | 15);
+                put(distance);
+                put((distance >> 8) << 2 | (count - 2) >> 4);
+                break;
+        }
+    }
+    return out;
+}
+
 std::vector<Block> read_blocks(ByteView rom) {
     std::vector<Block> out;
     std::size_t at = 0;
@@ -181,6 +250,87 @@ std::vector<Block> read_blocks(ByteView rom) {
         at += kBlockHead + size;
     }
     if (out.empty()) throw FormatError(kReader, 0, "no chain of blocks at the start of the BIOS image");
+    return out;
+}
+
+namespace {
+
+struct Room {
+    std::size_t begin = 0, end = 0;   // the erased bytes behind the chain of blocks
+};
+
+Room room_behind(ByteView rom, std::span<const Block> blocks) {
+    Room r;
+    r.begin = r.end = blocks.back().offset + kBlockHead + blocks.back().stored_size;
+    while (r.end < rom.size() && rom[r.end] == 0xFF) ++r.end;
+    return r;
+}
+
+}  // namespace
+
+std::size_t free_room(ByteView rom) {
+    const Room r = room_behind(rom, read_blocks(rom));
+    return r.end - r.begin;
+}
+
+namespace {
+
+// A block of erased bytes, which nothing asks for: it keeps the block behind it where that was. Five bytes at least.
+bool is_filler(const Block& b) { return b.id == kFiller && b.packed && std::ranges::all_of(b.data, [](std::uint8_t v) { return v == 0xFF; }); }
+
+void fill(Bytes& out, std::size_t size) {
+    put16(out, static_cast<std::uint32_t>(size - kBlockHead));
+    out.push_back(kFiller);
+    std::size_t left = size - kBlockHead;
+    if (left % 2 != 0) {   // "copy the next two bytes", then "copy the next byte" as often as needed
+        append(out, Bytes{0x10, 0xFF, 0xFF});
+        left -= 3;
+    }
+    for (; left != 0; left -= 2) append(out, Bytes{0x00, 0xFF});
+}
+
+// The bytes to leave free before a stored block that was at `was`, when the chain so far ends at `now`: up to its old place, or else
+// up to the next place with the same distance from a 16-byte line.
+std::size_t gap_before(std::size_t was, std::size_t now) {
+    constexpr std::size_t kLine = 16, kLeast = kBlockHead + 2;
+    std::size_t gap = was >= now ? was - now : (was + kLine - now % kLine) % kLine;
+    while (gap != 0 && gap < kLeast) gap += kLine;
+    return gap;
+}
+
+}  // namespace
+
+Bytes write_image(ByteView rom, std::span<const Block> blocks) {
+    const std::vector<Block> original = read_blocks(rom);
+    const Room room = room_behind(rom, original);
+    Bytes out;
+    for (const Block& b : blocks) {
+        if (is_filler(b)) continue;   // (made again where one is needed)
+        if (!b.packed) {              // (read from the chip as it is: a processor takes its update from there)
+            const auto was = std::ranges::find_if(original, [&](const Block& o) { return o.id == b.id && !o.packed; });
+            const std::size_t gap = was == original.end() ? 0 : gap_before(was->offset, out.size());
+            if (gap != 0) fill(out, gap);
+        }
+        const auto same = std::ranges::find_if(original, [&](const Block& o) { return o.id == b.id && o.packed == b.packed && o.data == b.data; });
+        Bytes stored;
+        if (same != original.end()) {
+            const ByteView was = rom.subspan(same->offset + kBlockHead, same->stored_size);
+            stored.assign(was.begin(), was.end());
+        } else if (b.packed) {
+            stored = pack(b.data);
+        } else {
+            if (unpack(b.data)) throw FormatError(kReader, out.size(), std::format("block {:02X}h is to be stored as it is, and would be read as packed data", b.id));
+            stored = b.data;
+        }
+        if (stored.empty() || stored.size() >= 0xFFFF) throw FormatError(kReader, out.size(), std::format("block {:02X}h has {} bytes; a block holds 1 to 65534", b.id, stored.size()));
+        put16(out, static_cast<std::uint32_t>(stored.size()));
+        out.push_back(b.id);
+        append(out, stored);
+    }
+    // (the chain ends at an erased byte, so one has to be left)
+    if (out.size() + 2 > room.end) throw FormatError(kReader, out.size(), std::format("the blocks take {} bytes, and the chip has room for {}", out.size(), room.end - 2));
+    out.resize(room.end, 0xFF);
+    append(out, rom.subspan(room.end));
     return out;
 }
 
@@ -232,6 +382,33 @@ std::optional<png::Image> picture(ByteView b) {
             to[2] = from[0];
             to[3] = 255;
         }
+    return out;
+}
+
+Bytes picture_block(const png::Image& image, ByteView like) {
+    const std::optional<png::Image> old = picture(like);
+    if (!old) throw FormatError(kReader, 0, "the block to replace is no picture");
+    if (image.width != old->width || image.height != old->height)
+        throw FormatError(kReader, 0, std::format("the picture is {} x {}; the BIOS shows {} x {} here", image.width, image.height, old->width, old->height));
+    const bool nibbles = like[2] == 3;
+    const std::size_t colours = u16(like, 7), pixels = 9 + 4 * colours, stride = ((nibbles ? (image.width + 1) / 2 : image.width) + 3) & ~std::size_t{3};
+    Bytes out(like.begin(), like.begin() + static_cast<std::ptrdiff_t>(pixels));
+    out.resize(pixels + stride * image.height);
+    std::vector<std::array<std::uint8_t, 3>> palette;
+    for (std::uint32_t y = 0; y < image.height; ++y)
+        for (std::uint32_t x = 0; x < image.width; ++x) {
+            const std::uint8_t* from = &image.rgba[4 * (std::size_t{y} * image.width + x)];
+            const std::array<std::uint8_t, 3> colour{from[2], from[1], from[0]};
+            const auto found = static_cast<std::size_t>(std::ranges::find(palette, colour) - palette.begin());
+            if (found == palette.size()) {
+                if (found == colours) throw FormatError(kReader, 0, std::format("the picture has more than the {} colours there is room for", colours));
+                palette.push_back(colour);
+                std::ranges::copy(colour, out.begin() + static_cast<std::ptrdiff_t>(9 + 4 * found));
+            }
+            std::uint8_t& to = out[pixels + y * stride + (nibbles ? x / 2 : x)];
+            to = static_cast<std::uint8_t>(nibbles ? to | found << (x % 2 == 0 ? 4 : 0) : found);
+        }
+    append(out, like.subspan(out.size()));   // (the bytes behind the picture)
     return out;
 }
 

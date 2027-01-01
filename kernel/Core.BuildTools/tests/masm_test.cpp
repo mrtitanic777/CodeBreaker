@@ -600,6 +600,54 @@ CB_TEST("build_tools.the_assembler_knows_when_case_makes_another_name", [] {
     CB_CHECK_EQ(said_to(folder, "abC: nop\nexterndef ABc:near\n"), "90 abC@0");
 });
 
+CB_TEST("build_tools.the_assembler_ends_a_frame_as_ml_does", [] {
+    const Folder folder("frames");
+    // (with another processor before the segment; said_to says .386, and a segment of 16 bits)
+    const auto ended = [&](const std::string& processor, bool has_local) {
+        return said_to(folder, processor + "\na proc c x:word\n" + (has_local ? " local y:word\n" : "") + " ret\na endp\n");
+    };
+    for (const std::string processor : {".186", ".386", ".386p", ".486"}) {
+        CB_CHECK_EQ(ended(processor, false), "558BEC5DC3 _a@0");
+        CB_CHECK_EQ(ended(processor, true), "558BEC83C4FE8BE55DC3 _a@0");
+    }
+    for (const std::string processor : {".286", ".586"}) {
+        CB_CHECK_EQ(ended(processor, false), "558BECC9C3 _a@0");
+        CB_CHECK_EQ(ended(processor, true), "558BEC83C4FEC9C3 _a@0");
+    }
+    // In a segment of 32 bits it is always LEAVE, with .MODEL and without.
+    for (const std::string head : {".model small\n.code\n", ".model flat\n.code\n"}) {
+        fs::write_text(folder.at / "t.asm", ".386\n" + head + "a proc c x:dword\n local y:dword\n ret\na endp\nend\n");
+        CB_CHECK_EQ(tools::assemble({"/nologo", "/c", "t.asm"}, folder.at).exit_code, 0);
+        const Bytes bytes = fs::read_file(folder.at / "t.obj");
+        CB_CHECK_EQ(code_of(std::string(bytes.begin(), bytes.end())), "558BEC83C4FCC9C3");
+    }
+});
+
+CB_TEST("build_tools.the_assembler_says_what_a_procedure_may_not", [] {
+    const Folder folder("refusals");
+    // LOCAL stands before the first instruction and the first label; data and what makes nothing may come before it.
+    for (const std::string before : {" nop\n", "x:\n", "@@:\n", ".if ax\n.endif\n"})
+        CB_CHECK_EQ(said_to(folder, "a proc\n" + before + " local y:word\n ret\na endp\n"), "A2012: PROC, MACRO, or macro repeat directive must precede LOCAL");
+    CB_CHECK_EQ(said_to(folder, " local y:word\n"), "A2012: PROC, MACRO, or macro repeat directive must precede LOCAL");
+    CB_CHECK_EQ(said_to(folder, "a proc\n db 1\n local y:word\n local z:word\n ret\na endp\n"), "01558BEC83C4FC8BE55DC3 a@0");
+    // PUBLIC
+    for (const std::string both : {"a proc private\na endp\npublic a\n", "public a\na proc private\na endp\n"}) CB_CHECK_EQ(said_to(folder, both), "A2203: cannot declare scoped code label as PUBLIC : a");
+    CB_CHECK_EQ(said_to(folder, "option proc:private\na proc\na endp\npublic a\n"), " a@0");
+    CB_CHECK_EQ(said_to(folder, "externdef a:near\na proc private\na endp\n"), " a@0");
+    CB_CHECK_EQ(said_to(folder, "a proc\npublic x\nx: nop\na endp\n"), "A2203: cannot declare scoped code label as PUBLIC : x");
+    CB_CHECK_EQ(said_to(folder, "a proc c x:word\npublic x\n ret\na endp\n"), "A2014: cannot define as public or external : x");
+    CB_CHECK_EQ(said_to(folder, "m1 macro\nendm\npublic m1\n"), "A2014: cannot define as public or external : m1");
+});
+
+CB_TEST("build_tools.the_assembler_tells_the_size_of_a_procedure_as_its_distance", [] {
+    const Folder folder("sizes");
+    CB_CHECK_EQ(said_to(folder, "a proc near\n nop\na endp\n dw length a, size a, type a\n"), "90010002FF02FF a@0");
+    CB_CHECK_EQ(said_to(folder, "a proc far\n nop\na endp\n dw length a, size a, type a\n"), "90010005FF05FF a@0");
+    CB_CHECK_EQ(said_to(folder, "x: nop\nextern q:far\n dw size x, size q\n"), "9002FF05FF");
+    for (const std::string asked : {"sizeof", "lengthof"}) CB_CHECK_EQ(said_to(folder, "x: nop\n dw " + asked + " x\n"), "A2143: expected data label");
+    CB_CHECK_EQ(said_to(folder, "x: nop\nz db 1\nextern q:near, r:byte\n dw opattr x, opattr z, opattr q, opattr r\n"), "900125002A00A500AA00");
+});
+
 // A driver's source is assembled with names that are the same whatever their case, and labels that everyone sees; other builds keep both apart.
 CB_TEST("build_tools.the_assembler_has_a_way_for_drivers", [] {
     const Folder folder("drivers");

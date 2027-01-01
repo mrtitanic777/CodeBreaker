@@ -20,6 +20,7 @@
 #include "core/json.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "decompile/c_text_internal.hpp"
 #include "decompile/try_frames.hpp"
 #include "formats/detect.hpp"
 #include "formats/omf.hpp"
@@ -247,6 +248,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             else if (uses.stub && text->find("(void)") != std::string::npos) by_code[start] = "an import's stub, whose arguments nothing says";
             else if (std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) by_code[start] = "a thunk to 16-bit code";
             else if (says_less_than_the_code(*text)) by_code[start] = "its C reads what nothing gave";
+            else if (!decompile::c_text::internal::defined_port(*text).empty()) by_code[start] = "its C would call itself: it is the instruction the C name stands for";
             else if (gives_what_is_not_taken(*text)) by_code[start] = "it gives arguments to a function that takes none: they are the next call's";
             else if (text->find("((int4 (*)())") != std::string::npos || text->find("((int4 (__cdecl *)())") != std::string::npos)   // (MFC30 calls memset through a stub of no known arguments: such a call leaves them on the stack)
                 by_code[start] = "it gives arguments to a function said to take none, and nothing says who takes them off the stack";
@@ -657,20 +659,12 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             exported.clear();
             break;
         }
-        const decompile::data::Relocated relocated = decompile::data::relocate_header(m.preamble, *d);
-        header = relocated.text + middle_declarations;
+        // (before the addresses of data: where the original's table of imports lies in a section that is carried, its slots would be that section's copy)
+        internal::ImportSlots import_slots = internal::name_import_slots(m.preamble, pe.imports());
+        slot_lines = std::move(import_slots.linker_lines);
+        const decompile::data::Relocated relocated = decompile::data::relocate_header(import_slots.header, *d);
+        header = relocated.text + middle_declarations + import_slots.declarations;
         b.lost_addresses = relocated.lost.size();   // globals that are in no carried section
-        // An import's slot read as a number (the address of a variable of MFC's): the linker's own slot, by its name `__imp_` and the import's symbol.
-        slot_lines.clear();
-        for (const formats::pe::Import& i : pe.imports()) {
-            const std::string place = std::format(")0x{:08x})", i.slot_va);
-            if (i.name.empty() || header.find(place) == std::string::npos) continue;
-            const std::string symbol = std::format("_codebreaker_slot_{}", slot_lines.size());
-            header = text::replace_all(header, place, ")&_imp_" + symbol + ")") + "extern int _imp_" + symbol + ";\n";
-            const std::string file = text::upper(i.dll.substr(0, i.dll.rfind('.')));
-            slot_lines.push_back(i.name[0] == '#' ? std::format("import '{}' '{}'.{}", symbol, file, i.name.substr(1)) : std::format("import '{}' '{}'.'{}'", symbol, file, i.name));
-            if (b.lost_addresses > 0) --b.lost_addresses;
-        }
         fs::write_text(folder / "m.h", header);
         std::vector<std::string> data_flags(cflags.begin(), cflags.end());
         data_flags.push_back("-d" + std::string(decompile::data::kDefinesShared));
@@ -1067,3 +1061,22 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
 }
 
 }  // namespace cb::build::module
+
+namespace cb::build::module::internal {
+
+ImportSlots name_import_slots(std::string header, const std::vector<formats::pe::Import>& imports) {
+    ImportSlots out;
+    for (const formats::pe::Import& i : imports) {
+        const std::string place = std::format(")0x{:08x})", i.slot_va);
+        if (i.name.empty() || header.find(place) == std::string::npos) continue;
+        const std::string symbol = std::format("_codebreaker_slot_{}", out.linker_lines.size());
+        header = text::replace_all(header, place, ")&_imp_" + symbol + ")");
+        out.declarations += "extern int _imp_" + symbol + ";\n";
+        const std::string file = text::upper(i.dll.substr(0, i.dll.rfind('.')));
+        out.linker_lines.push_back(i.name[0] == '#' ? std::format("import '{}' '{}'.{}", symbol, file, i.name.substr(1)) : std::format("import '{}' '{}'.'{}'", symbol, file, i.name));
+    }
+    out.header = std::move(header);
+    return out;
+}
+
+}  // namespace cb::build::module::internal

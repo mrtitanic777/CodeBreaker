@@ -438,6 +438,33 @@ CB_TEST("formats.pe_functions.where_a_function_goes_on_behind_its_finally_is_no_
     CB_CHECK(!begins({' ', ' ', ' ', 'I', 'd', ' ', '=', ' ', '%', 'x', '\n', 0}));   // a driver's message that ends its line (NCR53C9X.SYS)
 });
 
+// A `catch` ends with `mov eax, place / ret`: its function goes on there, which is no function. One that only gives back a function's address names one.
+CB_TEST("formats.pe_functions.where_a_function_goes_on_behind_its_catch_is_no_function", [] {
+    // nops / before / mov eax, there / ret / int3 / there: ... / ret, the address where the loader changes one
+    const auto begins = [](std::vector<std::uint8_t> before, std::vector<std::uint8_t> there) {
+        Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+        const pe::Image image = pe::Image::parse(file);
+        const std::uint64_t first = image.exports().front().rva;
+        constexpr std::uint64_t kRoom = 24;
+        const std::vector<std::uint64_t> words = image.base_relocs();
+        std::size_t w = 1;
+        while (w + 1 < words.size() && (words[w] < first + kRoom || words[w] - words[w - 1] < kRoom || words[w + 1] - words[w] < kRoom)) ++w;
+        CB_CHECK(w + 1 < words.size());
+        const pf::Va k = static_cast<pf::Va>(image.header().image_base + words[w] + 6);
+        std::vector<std::uint8_t> code(16, 0x90);
+        code.insert(code.end(), before.begin(), before.end());
+        const std::uint64_t rva = words[w] - code.size() - 1;
+        for (const std::uint32_t b : {0xB8u, k, k >> 8, k >> 16, k >> 24, 0xC3u, 0xCCu}) code.push_back(static_cast<std::uint8_t>(b));
+        code.insert(code.end(), there.begin(), there.end());
+        code.push_back(0xC3);
+        std::ranges::copy(code, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(static_cast<std::uint32_t>(rva)).value()));
+        return pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(k);
+    };
+    CB_CHECK(!begins({0x83, 0xC4, 0x04}, {0x33, 0xC0}));          // add esp, 4 / mov eax, there / ret: the end of a catch
+    CB_CHECK(begins({0x40, 0xC3}, {0x33, 0xC0}));                 // ... and a function of its own
+    CB_CHECK(begins({0x83, 0xC4, 0x04}, {0x55, 0x8B, 0xEC, 0x5D}));   // (what it gives back makes a frame)
+});
+
 // A byte of a table in front of a function leads the sweep astray; the call says where the function begins, if what is there reads as one.
 CB_TEST("formats.pe_functions.a_called_function_behind_a_table_is_one", [] {
     const auto found = [](std::vector<std::uint8_t> there, bool driver) {   // call there / ret / a byte of a table, B8h, read as `mov eax, <the next four>` / there: ...
