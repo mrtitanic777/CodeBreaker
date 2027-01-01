@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A 16-bit file is rebuilt with less waiting** (2026-12-31). A build goes through rounds, and each round wrote the C of the whole file again, though it is the same in all of them: it is
+  written once now. The pieces of a segment's assembly are put through the assembler side by side and no longer one after the other.
+- **A very long function no longer waits for all the others** (2026-12-31). A function longer than 20,000 instructions is tried again with room, on its own. That began when everything else
+  was done, and one after the other; it begins when the first try ends now, up to four at once. KERNEL32 has one that takes 13 seconds alone.
 - **The processes of one job share the processor's instruction table** (2026-12-31, Windows). Each copy of the judge and of the decompiler made the whole table of x86 instructions for
   itself, about 35 MB. The first one makes it now and the others read the same memory. Building COMDLG32 went from 2,483 to 1,967 MB at its highest, with the same source, verdicts and file.
 - **Java is decompiled on several cores, in less memory** (2026-12-31). Up to five classes are written at once, and the lists of variables that every step copied are shared until one of

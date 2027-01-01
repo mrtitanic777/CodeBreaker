@@ -292,6 +292,7 @@ struct Prepared {
     std::size_t functions = 0;                           // every function the module has
     std::shared_ptr<decompile::c_text::Module16> win16;  // a 16-bit Windows module
     std::shared_ptr<decompile::c_text::Compilable32> win32;
+    std::optional<OrderedMap<std::string, std::string>> as_written;   // 16-bit: every function's C as it was before this build's rounds changed any
 };
 
 // How a call of an exported function in the emulator ended.
@@ -411,6 +412,8 @@ struct BuildOptions {
     bool gate = false;
     // 16-bit: the functions that an earlier round of this build wrote with their far pointers loaded late (their marks: load_late).
     std::set<std::string> late;
+    // 16-bit: what an earlier round of this build prepared. The module's C is the same in every round; writing it again took longer than building it.
+    std::shared_ptr<const Prepared> prepared;
     // 32-bit: the only functions that are C, the rest their own instructions (in the environment, as CB_ASM_KEEP_C, MSHTML's 2500 names are more than Windows takes).
     std::optional<std::set<std::string>> only_c;
     bool check_source = false;                          // 16-bit: make the source form with wmake in a copy and compare the image

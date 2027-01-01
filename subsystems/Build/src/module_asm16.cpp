@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <format>
 #include <map>
+#include <mutex>
 #include <set>
 
 #include "base/cache.hpp"
@@ -151,7 +152,12 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
     }
 
     const PieceAssembler assemble_piece = [&](const std::string& stem, Piece& piece, std::uint32_t lo, std::uint32_t hi) -> std::string {
-        const Assembler::Result r = assembler.assemble(stem, piece.f->write(piece.good, std::make_pair(lo, hi)));
+        static std::mutex writing;   // (the first text written of a function looks through its bytes and keeps what it finds)
+        const std::string text = [&] {
+            std::lock_guard<std::mutex> hold(writing);
+            return piece.f->write(piece.good, std::make_pair(lo, hi));
+        }();
+        const Assembler::Result r = assembler.assemble(stem, text);
         const stdfs::path obj = folder / (stem + ".obj");
         std::error_code ec;
         if (r.code != 0 || !stdfs::is_regular_file(obj, ec)) return "the assembler: " + trimmed_tail(r.message, 160);

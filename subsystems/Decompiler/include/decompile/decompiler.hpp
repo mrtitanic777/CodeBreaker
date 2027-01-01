@@ -79,6 +79,8 @@ using Va = std::int64_t;
 inline constexpr int kRevision = 44;
 // Instructions a function may have, tried again when the first limit stops it.
 inline constexpr std::int64_t kLargeInstructionLimit = 200000;
+// So many of them at once (each may take as much memory as all the rest).
+inline constexpr int kLargeAtOnce = 4;
 // Functions to a process of the native program, and what the governor counts for each (the program's own budget).
 inline constexpr std::size_t kChunk = 64;
 inline constexpr int kProcessMegabytes = 1536;
@@ -414,6 +416,11 @@ public:
     void set_phase(std::function<void(std::string_view phase)> phase) { phase_ = std::move(phase); }
 
 private:
+    // Who follows a run: `made` is given each chunk's text as it is there, from the thread that made it; a quiet one tells no progress.
+    struct Watch {
+        bool quiet;
+        std::function<void(const std::string&)> made;
+    };
     struct NativeOutput {
         std::string out, err;
         bool whole = true;   // every function was attempted
@@ -424,7 +431,7 @@ private:
     NativeOutput resuming(const std::filesystem::path& description, bool first_has_at, std::map<std::string, std::string> env,
                           std::vector<Va> left) const;
     NativeOutput run_native(const std::filesystem::path& description, std::span<const Va> only, std::optional<std::int64_t> max_instructions,
-                            bool l2) const;
+                            bool l2, const Watch& watch = {false, {}}) const;
     struct Texts {
         OrderedMap<std::string, HeldText> texts;
         std::vector<std::string> order;
@@ -435,9 +442,9 @@ private:
         std::map<Va, std::string> failed;
     };
     Texts run_whole(const std::filesystem::path& description, std::span<const Va> only, std::optional<std::int64_t> max_instructions,
-                    bool l2) const;
+                    bool l2, const Watch& watch = {false, {}}) const;
     Texts run_functions(const std::filesystem::path& description, std::span<const Va> only, std::optional<std::int64_t> max_instructions,
-                        bool l2) const;
+                        bool l2, const Watch& watch = {false, {}}) const;
     std::vector<base::cache::KeyPart> l2_key(bool l2) const;
 
     // The folder a module's description is written in when none is given: under the context's scratch, else the build's.
