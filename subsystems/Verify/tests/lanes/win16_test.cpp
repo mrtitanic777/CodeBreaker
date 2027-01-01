@@ -419,6 +419,7 @@ namespace {
 struct Patched16 {
     Win16World w;
     bool program = false;
+    std::uint8_t import_at_19c = 0;   // KERNEL's function the relocation at 4:19C names, when it is to be another
 
     sfs::path module_of(const std::string& label, const Bytes& code) const {
         Bytes bytes = fs::read_file(w16_module());
@@ -427,6 +428,13 @@ struct Patched16 {
         if (program) {
             const std::size_t header = bytes[0x3C] | bytes[0x3D] << 8;
             bytes[header + 0x0D] &= 0x7F;   // (the flag of a library)
+        }
+        if (import_at_19c != 0) {
+            const formats::ne::Segment s = formats::ne::Module::open(bytes).segments()[3];
+            constexpr std::size_t kCount = 2, kRecord = 8;
+            const std::size_t table = s.file_offset + s.length;
+            for (std::size_t record = table + kCount; record < table + kCount + kRecord * bytes[table]; record += kRecord)
+                if (bytes[record + 2] == 0x9C && bytes[record + 3] == 1) bytes[record + 6] = import_at_19c;
         }
         const sfs::path file = w.dir.path() / label / "lz.dll";
         fs::write_file(file, bytes);
@@ -445,6 +453,10 @@ struct Patched16 {
         context.dll = module_of("ours", ours);
         context.order = {{4, 4}};
         context.data_image = data;
+        const auto places = std::make_shared<Win16Lane::Places>();
+        places->original[{4, 0x13A}] = places->rebuilt[{4, 0x13A}] = item.key;
+        places->rebuilt[{4, 0x13A + static_cast<std::uint32_t>(ours.size())}] = "the next";
+        context.places = places;
         return Win16Lane(w.spec()).judge_function(context, item);
     }
 };
@@ -464,6 +476,9 @@ CB_TEST("verify.win16.an_original_cut_off_gets_the_steps_its_rebuild_would_get",
     CB_CHECK(p.judged(turns(2, 1), turns(1, 1)).verdict == Verdict::Equivalent);
     CB_CHECK(p.judged(turns(2, 1), turns(1, 2)).verdict == Verdict::Divergent);
     CB_CHECK(p.judged(turns(1, 1), turns(2, 1)).verdict == Verdict::Equivalent);
+    // (and C so slow that it is still going when its time is up, 248000 steps to the original's 24000, is no other C)
+    CB_CHECK(p.judged(turns(2, 1), turns(30, 1)).verdict != Verdict::Divergent);
+    CB_CHECK(p.judged(turns(2, 1), turns(30, 2)).verdict == Verdict::Divergent);   // (its result is another with 0)
     // jmp $: one that never ends beside one that returns at once
     CB_CHECK(p.judged({0xEB, 0xFE}, {0xB8, 1, 0, 0xCB}).verdict == Verdict::Divergent);
 });
@@ -493,6 +508,17 @@ CB_TEST("verify.win16.a_pointer_of_the_data_copied_byte_by_byte_is_no_difference
     const auto copies = [](std::uint8_t n) { return Bytes{0xA0, 0x11, 0, 0x04, n, 0xA2, 0, 2, 0x33, 0xC0, 0xCB}; };
     CB_CHECK(p.judged(copies(1), copies(1), ours).verdict == Verdict::Equivalent);
     CB_CHECK(p.judged(copies(1), copies(2), ours).verdict == Verdict::Divergent);
+    // enter 2, 0 / mov al, [11h] / out 21h, al / mov al, n / out 21h, al / mov al, [bp-2] (or 7) / out 21h, al / xor ax, ax / leave / retf: the pointer and then what
+    // nothing gave, in one run: nothing can be said of it, but a number of its own between them is compared
+    const auto both = [](std::uint8_t n, bool local) {
+        Bytes code{0xC8, 2, 0, 0, 0xA0, 0x11, 0, 0xE6, 0x21, 0xB0, n, 0xE6, 0x21};
+        for (const int b : local ? std::vector<int>{0x8A, 0x46, 0xFE} : std::vector<int>{0xB0, 7}) code.push_back(static_cast<std::uint8_t>(b));
+        for (const int b : {0xE6, 0x21, 0x33, 0xC0, 0xC9, 0xCB}) code.push_back(static_cast<std::uint8_t>(b));
+        return code;
+    };
+    const Judgement two = p.judged(both(1, true), both(1, false), ours);
+    CB_CHECK(two.verdict != Verdict::Divergent && two.verdict != Verdict::Equivalent);
+    CB_CHECK(p.judged(both(1, true), both(2, false), ours).verdict == Verdict::Divergent);
 });
 
 CB_TEST("verify.win16.an_input_on_which_the_original_follows_its_stack_is_left_out", [] {
@@ -513,6 +539,40 @@ CB_TEST("verify.win16.an_input_on_which_the_original_follows_its_stack_is_left_o
     const auto half = [](std::uint8_t high) { return Bytes{0xC8, 2, 0, 0, 0x8A, 0x46, 0xFE, 0xB4, high, 0xC9, 0xCB}; };
     CB_CHECK(p.judged(half(1), {0xB8, 7, 2, 0xCB}).verdict == Verdict::Divergent);
     CB_CHECK(p.judged(half(1), {0xB8, 7, 1, 0xCB}).verdict != Verdict::Divergent);
+});
+
+CB_TEST("verify.win16.the_record_a_call_is_handed_is_compared", [] {
+    // enter n, 0 / mov word [bp-n], low / mov word [bp-n+2], high / lea ax, [bp-n] / push ss / push ax / push 0 / jmp on / call KERNEL.85
+    // (the module has a call at 19Bh) / mov ax, 0 / leave / retf
+    // (or with enter 0, 0 / push ds / sub sp, n-2 before it; or with mov word [bp-n+2], ds for the second word)
+    enum class Ds { Nowhere, Saved, InRecord };
+    const auto hands = [](std::uint8_t n, std::uint8_t low, std::uint8_t high, Ds ds = Ds::Nowhere) {
+        const std::uint8_t at = static_cast<std::uint8_t>(-n), second = static_cast<std::uint8_t>(at + 2);
+        Bytes code = ds == Ds::Saved ? Bytes{0xC8, 0, 0, 0, 0x1E, 0x83, 0xEC, static_cast<std::uint8_t>(n - 2)} : Bytes{0xC8, n, 0, 0};
+        const Bytes stores = ds == Ds::InRecord ? Bytes{0xC7, 0x46, at, low, 0, 0x8C, 0x5E, second} : Bytes{0xC7, 0x46, at, low, 0, 0xC7, 0x46, second, high, 0}, hand{0x8D, 0x46, at, 0x16, 0x50, 0x6A, 0, 0xE9};
+        code.insert(code.end(), stores.begin(), stores.end());
+        code.insert(code.end(), hand.begin(), hand.end());
+        constexpr std::size_t kCall = 0x19B - 0x13A;
+        const std::size_t over = kCall - (code.size() + 2);
+        code.push_back(static_cast<std::uint8_t>(over));
+        code.push_back(0);
+        code.resize(kCall, 0x90);
+        for (const int b : {0x9A, 0xFF, 0xFF, 0, 0, 0xB8, 0, 0, 0xC9, 0xCB}) code.push_back(static_cast<std::uint8_t>(b));
+        return code;
+    };
+    Patched16 p;
+    p.import_at_19c = 85;
+    CB_CHECK(p.judged(hands(4, 1, 2), hands(4, 1, 2)).verdict == Verdict::Equivalent);
+    CB_CHECK(p.judged(hands(4, 1, 2), hands(8, 1, 2)).verdict == Verdict::Equivalent);
+    CB_CHECK(p.judged(hands(4, 1, 2), hands(4, 3, 2)).verdict == Verdict::Divergent);
+    CB_CHECK(p.judged(hands(6, 1, 2, Ds::Saved), hands(8, 1, 2)).verdict == Verdict::Equivalent);   // (the DS right above it is no part of it)
+    CB_CHECK(p.judged(hands(6, 1, 2, Ds::Saved), hands(8, 1, 3)).verdict == Verdict::Divergent);
+    // (and the DS of a far pointer the record ends with is: it reaches to BP)
+    CB_CHECK(p.judged(hands(4, 1, 0, Ds::InRecord), hands(8, 1, 0, Ds::InRecord)).verdict == Verdict::Equivalent);
+    CB_CHECK(p.judged(hands(4, 1, 0, Ds::InRecord), hands(4, 1, 3)).verdict == Verdict::Divergent);
+    const Judgement second = p.judged(hands(4, 1, 2), hands(8, 1, 3));
+    CB_CHECK(second.verdict == Verdict::Divergent);
+    CB_CHECK(second.detail.find("another record") != std::string::npos);
 });
 
 CB_TEST("verify.win16.the_upper_half_of_a_double_is_compared", [] {

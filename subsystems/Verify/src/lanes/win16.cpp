@@ -15,6 +15,7 @@
 #include "decompile/describe.hpp"
 #include "emulate/native_shadow.hpp"
 #include "platforms/win16.hpp"
+#include "verify/gate16/handed16.hpp"
 #include "verify/gate16/isolated16.hpp"
 #include "l2/backends/c.hpp"
 #include "jobs/workers.hpp"
@@ -679,7 +680,7 @@ std::string win16_call_text(const emulate::ImportHit& hit, std::span<const std::
 }
 
 Win16Print win16_fingerprint(w16::Runner& runner, const w16::ProbeOptions& base, const Win16Target& target, const Vector16& v, const Win16Side& side,
-                             const emulate::Run* ran) {
+                             const emulate::Run* ran, std::shared_ptr<const w16::Trace16>* record) {
     emulate::Run r;
     if (ran != nullptr) {
         r = *ran;
@@ -697,6 +698,7 @@ Win16Print win16_fingerprint(w16::Runner& runner, const w16::ProbeOptions& base,
     const auto trace_ptr = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
     if (trace_ptr == nullptr || !*trace_ptr) throw InternalError("a 16-bit run without its record");
     const w16::Trace16& t = **trace_ptr;
+    if (record != nullptr) *record = *trace_ptr;
     const std::string ex = r.ended();
     const std::optional<std::uint32_t> ds = t.layout.data_base;
     std::map<std::uint64_t, std::pair<std::string, std::int64_t>> frame_places;   // a frame helper's places in the stack: byte -> its own
@@ -1296,6 +1298,12 @@ void Win16Lane::complete(Context& context, const std::map<std::string, Item>& it
         tables.funcs.insert_or_assign(name, gate16::IsolatedTables::Function{dsc::returns(at->second, item.offset).pops, !item.near_entry});
         tables.place[name] = {item.segment, item.offset};
     }
+    const auto places = std::make_shared<Places>();
+    for (const auto& [name, item] : items) {
+        places->original[{item.segment, item.offset}] = item.key;
+        places->rebuilt[{item.built_segment, item.built_offset}] = item.key;
+    }
+    context.places = places;
     context.pushed = gate16::pushed_sizes(spec_.environment, context.module, tables);
 }
 
@@ -1312,6 +1320,37 @@ CallText call_parts(std::string_view call) {
     const std::size_t open = call.find('(');
     if (open == std::string_view::npos) return {call, {}};
     return {call.substr(0, open), text::split(call.substr(open + 1, call.size() - open - 1 - (call.ends_with(')') ? 1 : 0)), ',')};
+}
+
+// The places in `fp.deps` of the calls of Windows, in order: the rest are accesses to devices.
+std::vector<std::size_t> windows_calls(const compare::Fingerprint& fp) {
+    std::vector<std::size_t> out;
+    for (std::size_t k = 0; k < fp.deps.size(); ++k)
+        if (const std::string& call = fp.deps[k]; call != "..." && !call.starts_with("in(") && !call.starts_with("out(")) out.push_back(k);
+    return out;
+}
+
+// The words of a record that are one of `selectors`, as what that stands for: after an offset, where a far pointer has its segment.
+void with_selectors(gate16::HandedRecord& record, const std::map<std::uint16_t, std::uint16_t>& selectors) {
+    const std::map<int, std::uint8_t> was = record.stored;
+    for (const auto& [at, low] : was) {
+        const auto high = was.find(at + 1);
+        if (high == was.end() || !was.contains(at - 1) || !was.contains(at - 2)) continue;
+        const auto named = selectors.find(static_cast<std::uint16_t>(low | high->second << 8));
+        if (named == selectors.end()) continue;
+        record.stored[at] = static_cast<std::uint8_t>(named->second & 0xFF);
+        record.stored[at + 1] = static_cast<std::uint8_t>(named->second >> 8);
+    }
+}
+
+// The functions of `places` as far pointers name them in a run: the module's segments have their selectors one after another.
+PointerName function_names(const std::map<std::pair<std::uint32_t, std::uint32_t>, std::string>& places) {
+    return [&places](std::int64_t offset, std::int64_t selector) -> std::optional<std::string> {
+        const std::int64_t segment = (selector >> 3) - static_cast<std::int64_t>(w16::kModuleSlot) + 1;
+        if (segment < 1 || offset < 0) return std::nullopt;
+        const auto found = places.find({static_cast<std::uint32_t>(segment), static_cast<std::uint32_t>(offset)});
+        return found != places.end() ? std::optional(found->second) : std::nullopt;
+    };
 }
 
 // Whether the calls and the end of `b`, which are not `a`'s, may be put down to what the original found on its stack (see leaves_out).
@@ -1390,16 +1429,30 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                 base.data_place = w16::DataPlace::Stack;
             }
         }
-        const auto code_of = [&](std::uint32_t segment) {
+        const auto code_in = [](const formats::ne::Module& module, std::uint32_t segment) {
+            const std::vector<formats::ne::Segment> all = module.segments();
             Bytes code;
-            if (segment >= 1 && segment <= segments.size() && segments[segment - 1].file_offset < nef.data().size()) {
-                const formats::ne::Segment& s = segments[segment - 1];
-                const ByteView bytes = nef.data().subspan(s.file_offset, std::min<std::uint64_t>(s.length, nef.data().size() - s.file_offset));
+            if (segment >= 1 && segment <= all.size() && all[segment - 1].file_offset < module.data().size()) {
+                const formats::ne::Segment& s = all[segment - 1];
+                const ByteView bytes = module.data().subspan(s.file_offset, std::min<std::uint64_t>(s.length, module.data().size() - s.file_offset));
                 code.assign(bytes.begin(), bytes.end());
             }
             return code;
         };
-        JumpTable jumps(code_of(item.segment), item.segment);
+        const Bytes original_code = code_in(nef, item.segment), rebuilt_code = code_in(formats::ne::Module::open_file(c.dll), item.built_segment);
+        JumpTable jumps(original_code, item.segment);
+        // What either takes the address of, for the records its calls are handed (gate16/handed16). The rebuild's function ends where its next one begins.
+        const Places places = c.places ? *c.places : Places{};
+        std::uint32_t built_end = static_cast<std::uint32_t>(rebuilt_code.size());
+        if (const auto next = places.rebuilt.upper_bound({item.built_segment, item.built_offset}); next != places.rebuilt.end() && next->first.first == item.built_segment)
+            built_end = std::min(built_end, next->first.second);
+        const auto part = [](const Bytes& code, std::uint32_t start, std::uint32_t end) {
+            return start < end && end <= code.size() ? ByteView(code).subspan(start, end - start) : ByteView();
+        };
+        const gate16::FrameUse original_use = gate16::frame_use(part(original_code, item.span.start, std::min<std::uint32_t>(item.span.end, static_cast<std::uint32_t>(original_code.size()))));
+        const gate16::FrameUse rebuilt_use = gate16::frame_use(part(rebuilt_code, item.built_offset, built_end));
+        const PointerName name_original = function_names(places.original), name_rebuilt = function_names(places.rebuilt);
+        const std::size_t data_length = own_data != 0 && own_data <= segments.size() ? std::max(segments[own_data - 1].length, segments[own_data - 1].min_alloc) : 0;
         std::vector<std::uint32_t> original_segments;
         for (const auto& [mine, theirs] : c.order) original_segments.push_back(theirs);
         const std::map<std::uint16_t, std::string> original_names = named_segments(original_segments);
@@ -1417,8 +1470,13 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
         rebuilt_side.segs = rebuilt_names;
 
         // the original's run depends only on the original: it is kept within this judgement (the path explorer's runs too)
-        std::map<std::string, Win16Print> runs;
-        std::optional<Win16Print> held;   // the original's last run
+        struct OriginalRun {
+            Win16Print print;
+            std::vector<gate16::HandedRecord> handed;
+            std::uint16_t ds = 0;
+        };
+        std::map<std::string, OriginalRun> runs;
+        std::optional<OriginalRun> held;   // the original's last run
         std::size_t left_out = 0;
         std::optional<Bytes> plain_data;   // the original's data as it is loaded, its pointers its own
         const auto run_key = [](const Vector16& v) {
@@ -1439,25 +1497,34 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
             const std::string k = run_key(v);
             auto it = runs.find(k);
             if (it == runs.end()) {   // (a run the explorer made is the original's run of that input: no other is made)
-                Win16Print p = win16_fingerprint(runner, base, original_target, v, original_side, ran);
-                it = runs.emplace(k, std::move(p)).first;
+                std::shared_ptr<const w16::Trace16> record;
+                OriginalRun made{win16_fingerprint(runner, base, original_target, v, original_side, ran, &record), {}, 0};
+                if (record) {
+                    made.handed = gate16::handed_records(*record, original_use, data_length);
+                    made.ds = record->entry_regs.ds;
+                }
+                it = runs.emplace(k, std::move(made)).first;
             }
             held = it->second;
-            return it->second;
+            return it->second.print;
         };
         const auto rebuilt = [&](const Vector16& input) -> compare::Fingerprint {
             Vector16 v = input;
             if (item.frame) v.args = w16_frame_arguments(*item.frame);   // (pointers to the places, not the input's words)
             const std::int64_t roomy = kWin16Retry * emulate::emulator::kMaxInsns;
+            std::shared_ptr<const w16::Trace16> record;   // of the last run
+            std::map<std::uint16_t, std::uint16_t> selectors;   // the rebuild's -> the original's
+            for (const auto& [mine, theirs] : c.order) selectors[w16::selector(w16::kModuleSlot + mine - 1)] = w16::selector(w16::kModuleSlot + theirs - 1);
             const auto run_with = [&](const Win16Target& target, const Vector16& given, Win16Side side, std::optional<std::int64_t> most, Win16Side::Stack stack = Win16Side::Stack::Usual) {
                 side.steps = most;
                 side.stack = stack;
-                return win16_fingerprint(runner, base, target, given, side);
+                return win16_fingerprint(runner, base, target, given, side, nullptr, &record);
             };
             Win16Print ran = run_with(rebuilt_target, v, rebuilt_side, std::nullopt);
             compare::Fingerprint& fp = ran.fp;
             if (!held) return fp;
-            Win16Print first = *held;   // what the rebuild is held against
+            if (record) selectors[record->entry_regs.ds] = held->ds;
+            Win16Print first = held->print;   // what the rebuild is held against
             const bool cut = first.fp.exit == compare::kExitTruncated;
             // (its C was still going: C takes more instructions than the code it was made from. Given RETRY times the steps; one still going then does not end)
             if (fp.exit == compare::kExitTruncated && first.fp.exit != compare::kExitWildCall) ran = run_with(rebuilt_target, v, rebuilt_side, roomy);
@@ -1466,6 +1533,10 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
             };
             no_result(first, fp);
             if (fp.err) return fp;
+            const auto same_so_far = [](const compare::Fingerprint& a, const compare::Fingerprint& b) {
+                const auto both = static_cast<std::ptrdiff_t>(std::min(a.deps.size(), b.deps.size()));
+                return std::equal(b.deps.begin(), b.deps.begin() + both, a.deps.begin());
+            };
             std::optional<std::int64_t> steps;
             if (cut && fp.exit != compare::kExitWildCall) {   // (the original was still going: it gets as many steps as its C)
                 steps = roomy;
@@ -1474,8 +1545,7 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                 no_result(first, fp);
                 if (first.fp.exit == compare::kExitTruncated) {
                     // The original does not end. As far as both got, the calls have to be the same.
-                    const std::size_t both = std::min(first.fp.deps.size(), fp.deps.size());
-                    const bool alike = std::equal(fp.deps.begin(), fp.deps.begin() + static_cast<std::ptrdiff_t>(both), first.fp.deps.begin());
+                    const bool alike = same_so_far(first.fp, fp);
                     if (alike && fp.exit == compare::kExitTruncated) return fp;
                     // (neither end is known to be the original's; C that ended within the steps the original began with ended early)
                     if (alike && ran.steps > emulate::emulator::kMaxInsns) {
@@ -1484,13 +1554,13 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                     }
                 }
             }
-            const auto differs = [&] {
-                return first.fp.exit == compare::kExitTruncated || compare::first_difference(first.fp, fp) != compare::Difference::None;
-            };
-            bool different = differs();
-            if (different && !c.data_image.empty()) {
-                // (a pointer of its data copied byte by byte, or a word off, is not seen to be one -- GDI's 11:0885: with the original's own pointers in its data the
-                // rebuild has to do all the original does)
+            // (the original took longer than its first run had, and its C is still going after all it is given: a loop of 400h rounds in SETUPX's 6:53B6, its shifts made by
+            // calls. On an input the original is done with sooner C that never ends is found)
+            if (cut && first.fp.exit != compare::kExitTruncated && fp.exit == compare::kExitTruncated && same_so_far(first.fp, fp)) {
+                fp.err = compare::kNoEnd;
+                return fp;
+            }
+            const auto with_plain_data = [&] {
                 if (!plain_data) {
                     std::map<std::uint32_t, std::uint32_t> same;
                     for (const formats::ne::Segment& s : segments) same[s.index] = s.index;
@@ -1498,11 +1568,59 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                 }
                 Win16Side plain = rebuilt_side;
                 plain.data_image = *plain_data;
-                Win16Print so = run_with(rebuilt_target, v, std::move(plain), roomy);
+                return plain;
+            };
+            const auto differs = [&] {
+                return first.fp.exit == compare::kExitTruncated || compare::first_difference(first.fp, fp) != compare::Difference::None;
+            };
+            bool different = differs();
+            // The same calls with the same arguments, one of them the address of something in the frame: what the function put there has to be the same too.
+            if (!different && !cut && record) {
+                const std::vector<std::size_t> calls = windows_calls(first.fp);
+                const auto of_rebuilt = [&] {   // (the data and the code segments have other selectors in the rebuild: a far pointer in a record is told with the original's)
+                    std::vector<gate16::HandedRecord> records = gate16::handed_records(*record, rebuilt_use, data_length);
+                    for (gate16::HandedRecord& one : records) with_selectors(one, selectors);
+                    return records;
+                };
+                const std::vector<gate16::HandedRecord> mine = of_rebuilt();
+                std::set<gate16::HandedByte> unsaid;
+                const auto difference = [&](const std::vector<gate16::HandedRecord>& ours, const PointerName& name_ours) {
+                    return gate16::handed_difference(held->handed, name_original, ours, name_ours, calls.size(), unsaid);
+                };
+                auto other = difference(mine, name_rebuilt);
+                if (other) {   // (a byte that is another one where the frame lies elsewhere, over something else, was set by nothing)
+                    for (const Win16Side::Stack stack : {Win16Side::Stack::LowerJunk, Win16Side::Stack::LowerZeros}) {
+                        const Win16Print moved = run_with(original_target, input, original_side, steps, stack);
+                        if (moved.fp.err || !record) continue;
+                        const std::vector<std::size_t> there = windows_calls(moved.fp);
+                        gate16::add_unsaid(unsaid, held->handed, gate16::handed_records(*record, original_use, data_length), [&](std::size_t call) {
+                            return call < there.size() && call < calls.size() && moved.fp.deps[there[call]] == first.fp.deps[calls[call]];
+                        });
+                    }
+                    other = difference(mine, name_rebuilt);
+                }
+                if (other && !c.data_image.empty()) {   // (a pointer of its data, copied a byte at a time: as below)
+                    const Win16Print so = run_with(rebuilt_target, v, with_plain_data(), roomy);
+                    if (!so.fp.err && record && !difference(of_rebuilt(), name_original)) other.reset();
+                }
+                if (other) {
+                    const std::size_t call = std::get<0>(other->first);
+                    if (call < calls.size() && calls[call] < fp.deps.size()) fp.deps[calls[call]] += " -- " + other->second;
+                    return fp;
+                }
+            }
+            std::optional<Win16Print> with_plain;   // (and what it did with them, when that is not the same yet)
+            if (different && !c.data_image.empty()) {
+                // (a pointer of its data copied byte by byte, or a word off, is not seen to be one -- GDI's 11:0885: with the original's own pointers in its data the
+                // rebuild has to do all the original does)
+                Win16Print so = run_with(rebuilt_target, v, with_plain_data(), roomy);
                 no_result(first, so.fp);
+                if (!so.fp.err && first.fp.exit == compare::kExitTruncated && so.fp.exit == compare::kExitTruncated && same_so_far(first.fp, so.fp)) return so.fp;
                 if (!so.fp.err && first.fp.exit != compare::kExitTruncated && compare::first_difference(first.fp, so.fp) == compare::Difference::None) {
                     ran = std::move(so);
                     different = false;
+                } else if (!so.fp.err) {
+                    with_plain = std::move(so);
                 }
             }
             // Is it the input's doing? The original tells, run again with its stack elsewhere: it differs from itself in the same, or it does something else there and the
@@ -1510,7 +1628,8 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
             const auto by_the_stack = [&](Win16Side::Stack stack) {
                 const Win16Print moved = run_with(original_target, input, original_side, steps, stack);
                 if (moved.fp.err || compare::first_difference(first.fp, moved.fp) == compare::Difference::None) return false;
-                if (leaves_out(first, moved, ran)) return true;
+                // (CALENDAR's 3:4799 takes a pointer of its data for a handle, and later what lies in its stack: two causes in one run)
+                if (leaves_out(first, moved, ran) || (with_plain && leaves_out(first, moved, *with_plain))) return true;
                 if (moved.fp.exit != compare::kExitReturned) return false;
                 Win16Print so = run_with(rebuilt_target, v, rebuilt_side, roomy, stack);
                 no_result(moved, so.fp);
@@ -1523,7 +1642,7 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
             }
             // (past the limit: said of the end, for the run the comparer has of the original ended there)
             if (different && cut && fp.exit == compare::kExitTruncated) fp.exit = "other calls past the limit";
-            return cut && !different ? held->fp : fp;   // (as far as the original's first run got, they are the same)
+            return cut && !different ? held->print.fp : fp;   // (as far as the original's first run got, they are the same)
         };
         std::shared_ptr<concolic::Exploration<Vector16>> found;
         const std::vector<Vector16> fixed = win16_vectors();

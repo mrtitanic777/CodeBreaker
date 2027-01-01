@@ -201,9 +201,10 @@ std::string win16_call_text(const emulate::ImportHit& hit, std::span<const std::
                             const std::map<std::uint16_t, std::string>& segs, const PointerName& pointer = {});
 
 // What one run of one function did, in a form two builds can be compared on. `ran`: the record of this very run, made already (by the path explorer);
-// else the run is made in `runner`.
+// else the run is made in `runner`. `record`: gets the run's own record.
 Win16Print win16_fingerprint(emulate::windows16::Runner& runner, const emulate::windows16::ProbeOptions& base, const Win16Target& target,
-                             const Vector16& v, const Win16Side& side, const emulate::Run* ran = nullptr);
+                             const Vector16& v, const Win16Side& side, const emulate::Run* ran = nullptr,
+                             std::shared_ptr<const emulate::windows16::Trace16>* record = nullptr);
 
 // ---- the path explorer --------------------------------------------------------------------------------------------------------------------------
 
@@ -274,7 +275,7 @@ public:
     // removes are those of the module's own Windows, or what its calls push; pointers the original's data holds are no difference when copied byte by byte; an
     // input on which the original does something else as soon as its stack lies elsewhere is left out. (And the cases of `jmp cs:[bx+T]` count as reached:
     // that came with number 67 of the gate, under 27.)
-    static constexpr int kRev = 28;
+    static constexpr int kRev = 29;
 
     explicit Win16Lane(Win16LaneSpec spec);
 
@@ -304,12 +305,17 @@ public:
         std::uint32_t built_segment = 0, built_offset = 0;
         std::optional<Frame16> frame;
     };
+    // Where the functions of a build are, by segment and offset, with their keys: in the original, and in the rebuild.
+    struct Places {
+        std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> original, rebuilt;
+    };
     // What judge_function is handed for every function of a build.
     struct Context {
         std::filesystem::path module, dll;
         Bytes data_image;                         // the original's data segment, its pointers the rebuild's (rebuilt_data)
         std::map<std::uint32_t, std::uint32_t> order;       // rebuilt code segment -> the original's
         std::shared_ptr<const std::map<std::string, std::uint32_t>> pushed;   // ProbeOptions::pushed (gate16::pushed_sizes)
+        std::shared_ptr<const Places> places;
     };
 
     // Judge one function of a build: the original and the rebuilt DLL run on the same inputs, and compared.
@@ -336,7 +342,7 @@ public:
     const Win16LaneSpec& spec() const { return spec_; }
 
 private:
-    // What every function of a build is judged with, that the build does not say: Context::pushed.
+    // What every function of a build is judged with, that the build does not say: Context::pushed and Context::places.
     void complete(Context& context, const std::map<std::string, Item>& items) const;
     struct State;
     std::shared_ptr<State> state_;
