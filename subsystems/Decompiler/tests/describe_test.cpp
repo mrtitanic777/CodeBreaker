@@ -1053,6 +1053,15 @@ CB_TEST("decompile.describe.an_imports_offset_and_its_selector_are_told_apart", 
         if (import.symbol == "KERNEL_15") ++(import.use == dsc::SelectorUse::Segment ? segment : offset);
     CB_CHECK_EQ(segment, std::size_t{1});
     CB_CHECK_EQ(offset, std::size_t{1});
+
+    // ...and that value is no number of the program's own (TAPI compares with D000h, and its D001h was written as KERNEL.621's offset)
+    CB_CHECK(d.selector_imports.contains(0xD000));
+    const std::size_t code = word(segments) << shift;
+    file[code + 0x11] = 0xD0, file[code + 0x10] = 0x00;
+    const auto with_it = formats::ne::Module::open(file);
+    const dsc::NeDescription other = dsc::describe16(with_it, dir.path(), knowledge, {});
+    CB_CHECK_EQ(other.selector_imports.size(), d.selector_imports.size());
+    CB_CHECK(!other.selector_imports.contains(0xD000));
 });
 
 // Which of two routines a segment calls, kept in a word of the data by its offset: both are functions; a number in a word nothing calls through, or one that

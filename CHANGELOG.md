@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **16-bit C: a plain number is no longer taken for an import** (2027-01-01). The decompiler gives each import a made-up number while it works, and a program that used the
+  same number itself got the import's name there: TAPI compares with D000h, and its C compared with the address of a KERNEL function (31 functions; 2 in SYSDETMG). The numbers
+  are now ones the program does not use.
 - **Large 64-bit programs without an exception table start at once** (2027-01-01): the search for their functions read the same code again for every function; 16 MB took over half an hour, and now
   takes under two minutes. The functions found are the same.
 - **Recovered Rust that the Rust compiler refused** (2027-01-01): a null pointer kept as a number, the address of a value that has no place of its own, and the bits of a number written out. An

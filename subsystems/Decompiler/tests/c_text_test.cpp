@@ -719,8 +719,8 @@ CB_TEST("decompile.c_text.helpers_are_declared_where_they_are_used", [] {
     const std::string runtimes = "/* 1 */\nunkuint6 __cdecl _outp(a1,a2)\nint4 a1;\nint4 a2;\n{\n  _outp(a1,a2);\n  return a2;\n}", reader = "int4 f(void)\n{\n  return _inp(0x60);\n}";
     const std::string* const of_runtime[] = {&runtimes, &reader};
     const std::string* const alone[] = {&runtimes};
-    CB_CHECK_EQ(ct::internal::defined_port(runtimes), string("_outp"));
-    CB_CHECK_EQ(ct::internal::defined_port(reader), string());
+    CB_CHECK_EQ(ct::defined_port(runtimes), string("_outp"));
+    CB_CHECK_EQ(ct::defined_port(reader), string());
     CB_CHECK(ct::internal::helpers_used(of_runtime).find("void _outp(") == string::npos);
     CB_CHECK(ct::internal::helpers_used(of_runtime).find("#pragma intrinsic(_inp, _inpw, _inpd, _outpw, _outpd)") != string::npos);
     CB_CHECK_EQ(ct::internal::helpers_used(alone), string());

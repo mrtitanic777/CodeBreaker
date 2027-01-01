@@ -446,4 +446,7 @@ std::string system_call_procedure(const std::string& name, ByteView code);
 std::map<std::string, std::int64_t> call_counts(const std::map<std::string, std::set<std::int64_t>>& calls,
                                                 const std::set<std::string>& names);
 
+// The instruction a function's text defines by its C name (`int __cdecl _outp(...) {`: the C runtime's own, whose C can only call itself); empty: none.
+std::string defined_port(std::string_view text);
+
 }  // namespace cb::decompile::c_text
