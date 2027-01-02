@@ -50,6 +50,7 @@ std::string_view kind_name(VolumeKind kind) {
     case VolumeKind::Parts: return "parts";
     case VolumeKind::DellBios: return "dell-bios";
     case VolumeKind::HfsPlus: return "hfsplus";
+    case VolumeKind::Uefi: return "uefi";
     }
     return "?";
 }

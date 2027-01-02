@@ -3,6 +3,7 @@
 #include "formats/disc_image.hpp"
 #include "formats/hfsplus.hpp"
 #include "formats/iso9660.hpp"
+#include "formats/uefi.hpp"
 #include "core/sys.hpp"
 
 #include <algorithm>
@@ -525,8 +526,12 @@ std::vector<std::unique_ptr<Volume>> volumes(const std::filesystem::path& image,
         out.push_back(std::make_unique<BundleVolume>(std::move(*bundle)));
         return out;
     }
+    if (auto firmware = uefi::UefiVolume::try_open(image)) {   // (last: it looks through the whole file)
+        out.push_back(std::make_unique<uefi::UefiVolume>(std::move(*firmware)));
+        return out;
+    }
     throw FormatError(kReader, 0,
-                      std::format("{}: no FAT, HFS Plus or ISO 9660 volume, partition table or module bundle found", image.filename().string()));
+                      std::format("{}: no FAT, HFS Plus or ISO 9660 volume, partition table, module bundle or UEFI firmware found", image.filename().string()));
 }
 
 // ---- writing into a FAT volume ---------------------------------------------------------------------------------------------------

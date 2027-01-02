@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **UEFI firmware is read** (2027-01-01). `inspect`, `list` and `extract` take the BIOS image of a PC of today, as the board's maker offers it: every firmware volume through every level, its
+  programs as `.efi` files with their own names, pictures and ACPI tables, the settings with their default values, Intel's flash regions, and what AMD's chips hold for the security processor. LZMA
+  (with and without its x86 filter), EFI and Tiano compression, gzip and AMD's zlib sections are unpacked; programs with the short TE header get their PE headers back, so every other command reads
+  them. `contents.txt` lists it all, with what each driver waits for. Sections packed with Brotli are kept as they are, and the menus of the Setup program are not decoded.
 - **Windows 2000's debug symbols are read** (2027-01-01). Microsoft's symbols for Windows 2000 keep the names in a `.PDB` beside each `.DBG`. With both under the work folder's `reference`,
   functions and variables of the build they belong to get Microsoft's own names, and the C is split into the object files the program was linked from, as with Windows NT 4's `.DBG` files. Programs whose
   code was reordered after linking (the kernel, WIN32K, NTDLL) get them in the right places, and symbols that are off by the same distance everywhere are left alone.

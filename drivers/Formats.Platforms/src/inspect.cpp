@@ -15,6 +15,7 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "formats/dell_bios.hpp"
+#include "formats/uefi.hpp"
 #include "formats/xex.hpp"
 
 namespace cb::formats::inspect {
@@ -590,7 +591,14 @@ void describe_other(const std::filesystem::path& path, const DescribeHooks& hook
                {"type", m.detail},
                {"family", m.family},
                {"read with", m.command.empty() ? "(nothing yet)" : "codebreaker " + m.command}};
-    if ((m.command == "media" || m.family == "xbox" || m.family == "xbox360") && hooks.xbox_summary) {
+    if (m.family == "firmware") {
+        try {
+            if (const auto firmware = uefi::UefiVolume::try_open(path))
+                for (const media::BootField& f : firmware->boot()) d.facts.emplace_back(f.name, f.text);
+        } catch (const std::exception& e) {
+            d.notes.push_back(std::string(e.what()).substr(0, 120));
+        }
+    } else if ((m.command == "media" || m.family == "xbox" || m.family == "xbox360") && hooks.xbox_summary) {
         try {
             for (auto& fact : hooks.xbox_summary(path, m)) {
                 auto same = std::find_if(d.facts.begin(), d.facts.end(), [&](const auto& f) { return f.first == fact.first; });

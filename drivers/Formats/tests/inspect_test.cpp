@@ -16,6 +16,7 @@
 #include "formats/inspect.hpp"
 #include "formats/ne.hpp"
 #include "formats/pe.hpp"
+#include "formats/uefi_test_image.hpp"
 
 namespace insp = cb::formats::inspect;
 namespace fs = std::filesystem;
@@ -199,6 +200,22 @@ CB_TEST("formats.inspect.the_xbox_hook_adds_facts_to_a_container_and_its_failure
 });
 
 // ---- damaged input -----------------------------------------------------------------------------------------------
+CB_TEST("formats.inspect.uefi_firmware_says_what_is_in_it", [] {
+    cb::fs::ScopedTempDir dir("inspect-test");
+    cb::fs::write_file(dir.path() / "chip.rom", cb::formats::uefi_test::image());
+    const insp::Description d = insp::describe(dir.path() / "chip.rom");
+    CB_CHECK(d.ok);
+    CB_CHECK_EQ(*d.format, std::string("UEFI firmware"));
+    const auto fact = [&](std::string_view name) {
+        for (const auto& [key, value] : d.facts)
+            if (key == name) return value;
+        return std::string();
+    };
+    CB_CHECK_EQ(fact("volumes"), std::string("3"));
+    CB_CHECK_EQ(fact("programs"), std::string("2"));
+    CB_CHECK_EQ(fact("problems"), std::string("0"));
+});
+
 CB_TEST("formats.inspect.damaged_files_are_described_never_thrown", [] {
     cb::fs::ScopedTempDir dir("inspect");
     int described = 0, not_ok = 0;
