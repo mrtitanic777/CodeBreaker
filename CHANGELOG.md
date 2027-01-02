@@ -19,6 +19,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   its sign; and a shift of 64 bits by nothing leaves the number as it is. More calls through a gate or a register have all their arguments. The check no longer takes an import without arguments for one
   that takes what was pushed for the next call, nor two addresses for different ones because a run laid them elsewhere.
 - **32-bit C: a function whose result nobody reads, and whose code shows none, is `void`** (2027-01-01), where it gave back what its last call, or a pointer it had used, happened to leave.
+- **32-bit C: two calls through one variable hand over the same registers** (2027-01-01), also where the code looks at the value in EDX before it hands it over.
+- **The 32-bit check runs more inputs as Windows would** (2027-01-01): `UnionRect`, `IntersectRect` and `SetRectEmpty` fill their rectangle, an input with the address of one of the module's functions gives the
+  rebuild its own, and memory that only takes what an earlier call left on the stack is no difference.
 - **32-bit: a function that reads or writes through a segment register keeps its own instructions** (2027-01-01), also where it is GS or SS, or an ES its caller loaded: C reads plain memory there.
 - **32-bit: C that calls a slot of the import table no longer stops the build** (2027-01-01): the function that does keeps its own instructions.
 - **16-bit: the check keeps the original's data segments apart** (2027-01-01), and leaves out an input on which the original itself loads something that is no selector.

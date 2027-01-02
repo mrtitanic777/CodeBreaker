@@ -230,6 +230,25 @@ CB_TEST("analyze.pointer_calls.arguments_in_registers_that_nothing_else_reads_ar
     CB_CHECK_EQ(found.at(pushed).registers + found.at(cleaned).registers + found.at(popped).registers, 0);
 });
 
+// GDI32's BFF40940 looks at the character it takes from a list before it hands it over in EDX; the one it counts up goes there unseen.
+CB_TEST("analyze.pointer_calls.a_call_through_the_same_variable_takes_the_same_registers", [] {
+    const auto second = [](std::uint8_t slot) {
+        test::Asm a(kCode);
+        a.raw({0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08});         // push ebp / mov ebp, esp / sub esp, 8
+        a.raw({0x89, 0x4D, 0xFC});                           // mov [ebp - 4], ecx
+        a.raw({0x57, 0x8B, 0xD6, 0x8B, 0xCB});               // push edi / mov edx, esi / mov ecx, ebx
+        a.raw({0xFF, 0x55, 0xFC});                           // call [ebp - 4]
+        a.raw({0x66, 0x8B, 0x16, 0x66, 0x83, 0xFA, 0xFF});   // mov dx, [esi] / cmp dx, -1
+        a.raw({0x74, 0x06, 0x57, 0x8B, 0xCB});               // je the leave / push edi / mov ecx, ebx
+        const Va at = a.here();
+        a.raw({0xFF, 0x55, slot, 0xC9});                     // call [ebp + slot] / leave
+        a.ret();
+        return calls(a).at(at).registers;
+    };
+    CB_CHECK_EQ(second(0xFC), 2);
+    CB_CHECK_EQ(second(0xF8), 1);   // another variable
+});
+
 // OLEAUT32's 7FEFA2DD: written without the object, the call gave the method an address on the stack, and REGSVR32 crashed.
 CB_TEST("analyze.pointer_calls.an_object_in_ecx_since_the_entry_is_handed_over", [] {
     test::Asm a(kCode);

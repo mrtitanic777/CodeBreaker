@@ -374,6 +374,30 @@ struct Solver {
         return put("edx") ? 2 : put("ecx") ? 1 : 0;
     }
 
+    // Whether the calls at `i` and `j` go through the same variable, a local or a global that the function sets once at most.
+    bool one_variable(std::size_t i, std::size_t j) const {
+        const Instruction &a = fn.insns[i], &b = fn.insns[j];
+        if (a.operands.empty() || b.operands.empty()) return false;
+        const auto same = [&x = a.operands[0]](const Operand& y) { return y.kind == Operand::Kind::Memory && y.base == x.base && y.index == x.index && y.value == x.value; };
+        const Operand& slot = a.operands[0];
+        if (slot.kind != Operand::Kind::Memory || !slot.index.empty() || !(slot.base.empty() || (slot.base == "ebp" && framed())) || !same(b.operands[0])) return false;
+        return std::ranges::count_if(fn.insns, [&](const Instruction& in) { return in.flow == Flow::None && in.operands.size() == 2 && in.mnemonic != "cmp" && in.mnemonic != "test" && same(in.operands[0]); }) <= 1;
+    }
+
+    bool framed() const {
+        return std::ranges::any_of(fn.insns, [](const Instruction& in) { return in.mnemonic == "mov" && in.operands.size() == 2 && is_register(in.operands[0], "ebp") && is_register(in.operands[1], "esp"); });
+    }
+
+    // Whether EDX was given a value since the call before the one at `i`, whatever has read it there.
+    bool sets_edx(std::size_t i) const {
+        for (std::size_t k = i; k > 0;) {
+            const Instruction& in = fn.insns[--k];
+            if ((in.flow != Flow::None && in.flow != Flow::CondJump) || in.addr + in.size != fn.insns[k + 1].addr) return false;
+            if (in.writes.contains("edx")) return in.mnemonic.starts_with("mov");
+        }
+        return false;
+    }
+
     // Whether the push at `k` saves a register for the caller: one of those a function keeps, which nothing before it has set.
     bool saves(std::size_t k) const {
         const Operand& o = fn.insns[k].operands[0];
@@ -710,6 +734,15 @@ struct Solver {
                     }
             if (call.bytes < 0 && (u.pushed == 0 || u.none)) call.bytes = 0;
         }
+        // What one call through a variable takes in registers, another through it takes as well. (GDI32's BFF40940 calls its [ebp - 4] with a character from a count,
+        // `mov edx, esi`, or from a list, `mov dx, [esi] / cmp dx, 0FFFFh / je`: read by the comparison, the second looked like nobody's argument and was not handed over)
+        std::vector<std::size_t> alike;
+        for (const Unknown& one : unknown)
+            for (const Unknown& other : unknown)
+                if (const auto a = out.find(code[one.at].addr), b = out.find(code[other.at].addr); a != out.end() && b != out.end() && a->second.registers == 2 && b->second.registers < 2 &&
+                    one_variable(one.at, other.at) && sets_edx(other.at))
+                    alike.push_back(other.at);
+        for (const std::size_t i : alike) out.at(code[i].addr).registers = 2;
         for (auto& [at, call] : out) {
             if (call.caller_removes) call.registers = 0;   // (a C function takes none)
             if (left_there.contains(at) && call.caller_removes) call.object = false;   // (a C function out of a table: no method leaves its arguments there)
