@@ -537,6 +537,7 @@ struct Description {
   std::map<uint64_t, std::vector<std::string>> argumentsNone;   // function -> the registers it does not read as its caller left them
   std::map<uintb, uint4> tableLengths;             // how many entries the table of a switch jump has (`table <site> <entries>`), where the jump checks no bound
   std::vector<uint64_t> resultsRead;               // functions whose callers read a result in EAX (`resultread <va>`): given back, whatever else its value is used for
+  std::map<uint64_t, int> floatResults;            // functions whose result is a number in XMM0 (`floatresult <va> 8`), and its bytes
   std::vector<uint64_t> noResults;                 // functions that give nothing back (`noresult <va>`): `void`, whatever EAX holds as they return
   std::vector<RegAt> regsAt;                       // what a register holds on entry to one function (`regat <va> <register> <value>`)
   // `regtype <register> <type> <name>`: what a register holds on entry to every function, typed and
@@ -844,6 +845,15 @@ void setUp(Analysis& a, const Description& d) {
       nothing.type = m.types->getTypeVoid();
       nothing.flags = 0;
       fd->getFuncProto().setOutput(nothing);
+      fd->getFuncProto().setOutputLock(true);
+    }
+    if (const auto size = d.floatResults.find(f.va); size != d.floatResults.end() && f.model != "inline" && (p == d.protos.end() || !p->second.resultKnown)) {
+      const VarnodeData& r = m.translate->getRegister(size->second == 4 ? "XMM0_Da" : "XMM0_Qa");
+      ParameterPieces number;
+      number.addr = Address(r.space, r.offset);
+      number.type = m.types->getBase(size->second, TYPE_FLOAT);
+      number.flags = 0;
+      fd->getFuncProto().setOutput(number);
       fd->getFuncProto().setOutputLock(true);
     }
     // a function the compiler's specification replaces calls of (x86win.cspec: _EH_prolog3 builds the
@@ -3133,6 +3143,13 @@ std::shared_ptr<const Program> read(std::istream& in, const std::string& name, c
           }
           places.emplace_back(a.substr(0, colon), size);
         }
+      } else if (f.size() >= 3 && f[0] == "floatresult") {
+        const int size = std::atoi(f[2].c_str());
+        if (size != 4 && size != 8) {
+          error = said("bad floatresult line: %s", line.c_str());
+          return nullptr;
+        }
+        d.floatResults[strtoull(f[1].c_str(), nullptr, 16)] = size;
       } else if (f.size() >= 2 && f[0] == "noresult") {
         d.noResults.push_back(strtoull(f[1].c_str(), nullptr, 16));
       } else if (f[0] == "P") {

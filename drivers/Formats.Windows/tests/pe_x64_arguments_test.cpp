@@ -226,6 +226,78 @@ CB_TEST("formats.pe_x64_arguments.a_register_no_call_gives_anything_is_no_argume
     CB_CHECK(int{got.at(0x10C0).integer[4]} == 1);
 });
 
+// RDX is the call's own on one way to the store (two words of it are read) and a copy of RAX on the other, after another call: that one gives one word.
+CB_TEST("formats.pe_x64_arguments.a_register_set_after_the_call_is_none_of_its_result", [] {
+    const auto got = read({
+        {0x53, 0x85, 0xFF, 0x78, 0x0A, 0xE8, 0x36, 0x00, 0x00, 0x00, 0x48, 0x89, 0xC2, 0xEB, 0x05,                     // push rbx ; test edi, edi ; js L ; call 0x1040 ; mov rdx, rax ; jmp J
+         0xE8, 0x6C, 0x00, 0x00, 0x00, 0x48, 0x89, 0x13, 0x48, 0x89, 0x43, 0x08, 0x5B, 0xC3},                         // L: call 0x1080 ; J: mov [rbx], rdx ; mov [rbx+8], rax ; pop rbx ; ret
+        {0x8B, 0x17, 0x8B, 0x06, 0x03, 0xC2, 0xC3}, {0x8B, 0x17, 0x8B, 0x06, 0x03, 0xC2, 0xC3},                       // mov edx, [rdi] ; mov eax, [rsi] ; add eax, edx ; ret
+        {0x8B, 0x07, 0x03, 0x06, 0xC3}, {0x8B, 0x07, 0x03, 0x06, 0xC3},
+    });
+    CB_CHECK(got.at(0x1040).convention == formats::pe_x64_arguments::Convention::SystemV);
+    CB_CHECK(!got.at(0x1040).pair && got.at(0x1080).pair);
+});
+
+// A way out of it leaves RAX as it came: no result. Nor has one that goes on to it.
+CB_TEST("formats.pe_x64_arguments.a_function_that_leaves_rax_as_it_was_gives_nothing_back", [] {
+    const auto got = read({
+        {0x50, 0x48, 0x85, 0xFF, 0x74, 0x07, 0x89, 0x37, 0xE8, 0x33, 0x00, 0x00, 0x00, 0x59, 0xC3},   // push rax ; test rdi, rdi ; je L ; mov [rdi], esi ; call 0x1040 ; L: pop rcx ; ret
+        {0x48, 0x8B, 0x3F, 0x8B, 0x36, 0xE9, 0xB6, 0xFF, 0xFF, 0xFF},                                 // mov rdi, [rdi] ; mov esi, [rsi] ; jmp 0x1000
+        {0x8B, 0x07, 0x03, 0x06, 0xC3},                                                              // mov eax, [rdi] ; add eax, [rsi] ; ret
+        {0xF2, 0x0F, 0x10, 0x07, 0xF2, 0x0F, 0x58, 0x06, 0xC3},                                       // movsd xmm0, [rdi] ; addsd xmm0, [rsi] ; ret
+        {0x0F, 0x10, 0x06, 0x0F, 0x11, 0x07, 0xC3},                                                  // movups xmm0, [rsi] ; movups [rdi], xmm0 ; ret
+    });
+    CB_CHECK(got.at(0x1000).no_result && got.at(0x1040).no_result && !got.at(0x1080).no_result);
+    CB_CHECK(!got.at(0x10C0).no_result && got.at(0x1100).no_result);
+});
+
+// What a caller has in XMM0 after copying sixteen bytes is no argument of a function that only might read one (it calls through a pointer).
+CB_TEST("formats.pe_x64_arguments.bytes_on_their_way_through_xmm0_are_no_argument", [] {
+    const auto got = read({
+        {0x50, 0x8B, 0x07, 0x03, 0x06, 0xFF, 0xD0, 0x59, 0xC3},                                      // push rax ; mov eax, [rdi] ; add eax, [rsi] ; call rax ; pop rcx ; ret
+        {0x50, 0x0F, 0x10, 0x07, 0x0F, 0x11, 0x06, 0xE8, 0xB4, 0xFF, 0xFF, 0xFF, 0x59, 0xC3},        // push rax ; movups xmm0, [rdi] ; movups [rsi], xmm0 ; call 0x1000 ; pop rcx ; ret
+        {0x50, 0xF2, 0x0F, 0x10, 0x07, 0xE8, 0xB6, 0xFF, 0xFF, 0xFF, 0x03, 0x06, 0x59, 0xC3},        // push rax ; movsd xmm0, [rdi] ; call 0x1040 ; add eax, [rsi] ; pop rcx ; ret
+    });
+    CB_CHECK_EQ(int(got.at(0x1000).maybe_floating & 1), 0);
+    CB_CHECK_EQ(int(got.at(0x1040).maybe_floating & 1), 0);
+});
+
+// A Windows function's first argument is in RCX or in XMM0, never in both.
+CB_TEST("formats.pe_x64_arguments.a_windows_argument_is_in_one_register_of_two", [] {
+    const auto got = read({
+        {0x48, 0x8B, 0x01, 0xF2, 0x0F, 0x58, 0xC1, 0xF2, 0x0F, 0x11, 0x01, 0xC3},                    // mov rax, [rcx] ; addsd xmm0, xmm1 ; movsd [rcx], xmm0 ; ret
+    });
+    CB_CHECK_EQ(int(got.at(0x1000).integer[0]), 8);
+    CB_CHECK_EQ(int(got.at(0x1000).floating[0]), 0);
+    CB_CHECK_EQ(int(got.at(0x1000).floating[1]), 8);
+});
+
+// Its callers read XMM0 after it: a number of the size they read, or, where they only copy the register, of the size it works with. One whose RAX is read has another result.
+CB_TEST("formats.pe_x64_arguments.a_result_read_in_xmm0_is_a_floating_point_number", [] {
+    const auto got = read({
+        {0xF2, 0x0F, 0x10, 0x07, 0xC3},                                                              // movsd xmm0, [rdi] ; ret
+        {0xF3, 0x0F, 0x10, 0x07, 0xC3},                                                              // movss xmm0, [rdi] ; ret
+        {0xF2, 0x0F, 0x10, 0x07, 0x8B, 0x07, 0xC3},                                                  // movsd xmm0, [rdi] ; mov eax, [rdi] ; ret
+        {0x53, 0x48, 0x89, 0xFB, 0xE8, 0x37, 0xFF, 0xFF, 0xFF, 0xF2, 0x0F, 0x11, 0x43, 0x08,         // push rbx ; mov rbx, rdi ; call 0x1000 ; movsd [rbx+8], xmm0
+         0x48, 0x89, 0xDF, 0xE8, 0x6A, 0xFF, 0xFF, 0xFF, 0x0F, 0x28, 0xC8, 0xF3, 0x0F, 0x11, 0x0B,   // mov rdi, rbx ; call 0x1040 ; movaps xmm1, xmm0 ; movss [rbx], xmm1
+         0x48, 0x89, 0xDF, 0xE8, 0x9B, 0xFF, 0xFF, 0xFF, 0x89, 0x03, 0x5B, 0xC3},                    // mov rdi, rbx ; call 0x1080 ; mov [rbx], eax ; pop rbx ; ret
+    });
+    CB_CHECK_EQ(int(got.at(0x1000).float_result), 8);
+    CB_CHECK_EQ(int(got.at(0x1040).float_result), 4);
+    CB_CHECK_EQ(int(got.at(0x1080).float_result), 0);
+});
+
+// What no call gives stays an argument in front of one that every call does: a Rust `assert_failed(kind, left, right, None, place)`, whose `None` leaves R8 as it is.
+CB_TEST("formats.pe_x64_arguments.a_register_in_front_of_an_argument_stays_one", [] {
+    const auto got = read({
+        {0x8B, 0x06, 0x44, 0x88, 0x07, 0x44, 0x88, 0x4F, 0x09, 0xC3},   // mov eax, [rsi] ; mov [rdi], r8b ; mov [rdi+9], r9b ; ret
+        {0x50, 0xE8, 0x7A, 0x00, 0x00, 0x00, 0x41, 0xB1, 0x01, 0x48, 0x89, 0xDF, 0x48, 0x89, 0xDE, 0xE8, 0xAC, 0xFF, 0xFF, 0xFF, 0x59, 0xC3},   // push rax ; call 0x10C0 ; mov r9b, 1 ; mov rdi, rbx ; mov rsi, rbx ; call 0x1000 ; ..
+        {0x8B, 0x07, 0x03, 0x06, 0xC3}, {0x8B, 0x07, 0x03, 0x06, 0xC3}, {0x8B, 0x07, 0x03, 0x06, 0xC3},   // mov eax, [rdi] ; add eax, [rsi] ; ret
+    });
+    CB_CHECK(got.at(0x1000).convention == formats::pe_x64_arguments::Convention::SystemV);
+    CB_CHECK(int{got.at(0x1000).integer[4]} == 1 && int{got.at(0x1000).integer[5]} == 1);
+});
+
 // A copy of an enum moves registers it was never given, and one caller happens to have something in them: three that most calls leave out are no arguments.
 CB_TEST("formats.pe_x64_arguments.registers_most_calls_leave_out_are_no_arguments", [] {
     const auto got = read({

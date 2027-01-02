@@ -11,6 +11,7 @@
 #include "CbVerify.h"
 #include "base/kernel.hpp"
 #include "core/env.hpp"
+#include "core/log.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/parts.hpp"
@@ -65,6 +66,8 @@ int judge_module(const jobs::Args& args) {
     const bool workers = in.integer() != 0;
     const stdfs::path store = fs::from_text(in.text());
     const fs::ScopedEnv same_state("CB_STATE", state);   // (the store the asking program reads, whatever told it where)
+    std::optional<fs::ScopedEnv> apart;
+    if (in.integer() != 0) apart.emplace("CB_JUDGE_APART", "1");
     std::string answer;
     try {
         pipeline::World world(pipeline::Environment{.config = std::move(config), .corpus = nullptr, .workers = workers, .store = store});
@@ -121,8 +124,17 @@ stdfs::path judge_program() {
     return fs::executable_path().parent_path() / name;
 }
 
-rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& module, const rc::Made& made, const rc::Services& services, bool workers,
-                             const stdfs::path& store) {
+namespace {
+
+// Thrown where the judge's program ended by itself: one of the functions it ran stopped it.
+struct JudgeStopped {
+    std::uint32_t exit_code = 0;
+    std::string crash;   // the file that says what it was doing, where it wrote one
+};
+
+// `apart`: the judge runs none of the functions itself, but in processes of its own.
+rc::Outcome ask_judge(const config::Config& config, const stdfs::path& module, const rc::Made& made, const rc::Services& services, bool workers, const stdfs::path& store,
+                      bool apart) {
     const stdfs::path program = judge_program();
     if (!parts::is_there(program))
         throw ToolError("Judge", 0, "", std::format("{} is missing: it is the program that judges, and comes with CodeBreaker", fs::to_text(program)));
@@ -132,7 +144,7 @@ rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& mo
     jobs::TokenWriter job;
     kit_detail::write_settings(job, config);
     job.text(fs::to_text(stdfs::absolute(config.state()))).text(fs::to_text(stdfs::absolute(module))).integer(workers ? 1 : 0)
-        .text(store.empty() ? std::string() : fs::to_text(stdfs::absolute(store)));
+        .text(store.empty() ? std::string() : fs::to_text(stdfs::absolute(store))).integer(apart ? 1 : 0);
     hand.write("job.txt", job.str());
     hand.write("made.txt", made.written());
     const std::string judge = fs::to_text(program), folder = fs::to_text(hand.path());
@@ -150,12 +162,7 @@ rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& mo
         case CB_STATUS_SUCCESS: break;
         case CB_STATUS_CANCELLED: throw rc::Stopped();
         case CB_STATUS_UNSUCCESSFUL: throw ToolError("Judge", 0, "", reason.data());
-        case CB_STATUS_UNHANDLED_EXCEPTION: {
-            const std::string crash = keep_crashes(hand.path(), config.state());
-            throw ToolError("Judge", request.exitCode, "",
-                            std::format("{}: the judge stopped before it answered; nothing was recorded{}", fs::to_text(module.filename()),
-                                        crash.empty() ? std::string() : std::format("; what it was doing: {} (and the .dmp beside it)", crash)));
-        }
+        case CB_STATUS_UNHANDLED_EXCEPTION: throw JudgeStopped{static_cast<std::uint32_t>(request.exitCode), keep_crashes(hand.path(), config.state())};
         default:
             throw ToolError("Judge", request.exitCode, "", std::format("the judge could not be asked (status {:08X}): {}", static_cast<std::uint32_t>(status), reason.data()));
     }
@@ -163,6 +170,30 @@ rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& mo
     rc::Outcome outcome = outcome_of(answer);
     if (services.log) services.log(outcome.line());
     return outcome;
+}
+
+}  // namespace
+
+rc::Outcome judge_in_program(const config::Config& config, const stdfs::path& module, const rc::Made& made, const rc::Services& services, bool workers,
+                             const stdfs::path& store) {
+    JudgeStopped last;
+    try {
+        return ask_judge(config, module, made, services, workers, store, false);
+    } catch (const JudgeStopped& stopped) {
+        last = stopped;
+    }
+    // Once more, with the functions run apart from the judge: the one that stops its process is not run, the others are judged.
+    if (workers) {
+        log::warn(std::format("{}: the judge stopped before it answered; the functions are judged again, apart from it", fs::to_text(module.filename())));
+        try {
+            return ask_judge(config, module, made, services, workers, store, true);
+        } catch (const JudgeStopped& stopped) {
+            last = stopped;
+        }
+    }
+    throw ToolError("Judge", last.exit_code, "",
+                    std::format("{}: the judge stopped before it answered; nothing was recorded{}", fs::to_text(module.filename()),
+                                last.crash.empty() ? std::string() : std::format("; what it was doing: {} (and the .dmp beside it)", last.crash)));
 }
 
 void register_judge_kinds(jobs::WorkerKinds& kinds) {

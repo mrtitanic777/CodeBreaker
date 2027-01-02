@@ -81,6 +81,18 @@ static __inline void _mm_clwb(void const *p) { CB_ASM("clwb (%0)" : : "r"(p) : "
 #undef CB_ASM
 #undef CB_STATE
 #endif
+/* what the processor says of its extended states (`xgetbv`): all of them in use where that was not asked */
+#ifdef __clang__
+static __inline unsigned long long __cb_xgetbv(unsigned int n) { unsigned int lo, hi; __asm__ __volatile__("xgetbv" : "=a"(lo), "=d"(hi) : "c"(n)); return (unsigned long long)hi << 32 | lo; }
+#else
+unsigned __int64 _xgetbv(unsigned int);
+#define __cb_xgetbv _xgetbv
+#endif
+/* what Unix bases FS on: its own address is its first word, and the thread's variables are below it */
+#ifdef __clang__
+static __inline long long *__cb_thread(void) { long long *at; __asm__("movq %%fs:0, %0" : "=r"(at)); return at; }
+#endif
+#define xinuse(asked) ((asked) ? __cb_xgetbv(1) : ~0ull)
 typedef unsigned long long unkbyte5; typedef long long unkint5; typedef unsigned long long unkuint5;
 typedef unsigned long long unkbyte6; typedef long long unkint6; typedef unsigned long long unkuint6;
 typedef unsigned long long unkbyte7; typedef long long unkint7; typedef unsigned long long unkuint7;
@@ -1174,8 +1186,13 @@ std::string mxcsr_writes(const std::string& s) {
 }
 
 // `int8 unaff_GS_OFFSET;`, the decompiler's name for the GS segment's base (the thread's environment block, which `gs:[0x30]` reads
-// `*(unaff_GS_OFFSET + 0x30)`), declared with no value: given the base, which the block holds at 0x30.
+// `*(unaff_GS_OFFSET + 0x30)`), declared with no value: given the base, which the block holds at 0x30. And FS's, which Unix's programs have their thread's
+// variables below (`int8 *in_FS_OFFSET;`, read as `*in_FS_OFFSET + -0xa8`).
 std::string gs_base(const std::string& s) {
+    if (s.find("_FS_OFFSET;") != std::string::npos) {
+        static const std::regex thread(R"((\n\s*)(\w+ \*)(in|unaff)(_FS_OFFSET);)");
+        return gs_base(std::regex_replace(s, thread, "$1$2$3$4 = ($2)__cb_thread();"));
+    }
     if (s.find("_GS_OFFSET") == std::string::npos) return s;
     static const std::regex decl(R"((^|\n)(\s*)(\w[\w ]*?\s*\**)\s*\b((?:unaff|in)_GS_OFFSET);)");
     std::string out;
@@ -1264,6 +1281,15 @@ std::string places_of_calls_set(const std::string& s) {
     if (s.find("in_stack_ffff") == std::string::npos) return s;
     static const std::regex place(R"((\n\s*\w[\w ]*\**in_stack_ffff[0-9a-f]+);)");
     return std::regex_replace(s, place, "$1 = 0;");
+}
+
+// The address of a few bytes of a number (`(uint1 *)&(SUB85(param_3,0))`), which C has of no value: of the lowest, the number's own. And what the processor
+// says of its extended states, which the decompiler has as an input of the function (`uint8 in_XCR0;`).
+std::string bytes_of_numbers(std::string s) {
+    static const std::regex low(R"(&\(SUB8[1-7]\((\w+),0\)\))"), states(R"((\n  uint8 in_XCR0);)");
+    if (s.find("&(SUB8") != std::string::npos) s = std::regex_replace(s, low, "&($1)");
+    if (s.find(" in_XCR0;") != std::string::npos) s = std::regex_replace(s, states, "$1 = __cb_xgetbv(0);");
+    return s;
 }
 
 // Bytes moved or written through what the decompiler takes for a pointer to code elsewhere (`((code *)((int8)pcVar1 + 1))[i] = c;`, `*(code *)&p->f_0 = c;`), and a
@@ -1549,9 +1575,9 @@ std::string odd_values(std::string s) {
 
 std::string x64_function_text(std::string_view text, const std::map<std::string, std::int64_t>& struct_sizes, const std::map<std::string, int>& wide_fields) {
     const auto wide_products_left = [](std::string s) { return s.find("SUB16") == std::string::npos ? s : internal::wide_values(s, {}, true); };
-    return code_as_bytes(places_of_calls_set(whole_frame(mxcsr_writes(followed_numbers(numbers_of_pointers(code_pointer_arithmetic(structure_casts(gs_base(crc32_widths(array_pointer_result(pointer_locals(single_labels(close_labels(
+    return bytes_of_numbers(code_as_bytes(places_of_calls_set(whole_frame(mxcsr_writes(followed_numbers(numbers_of_pointers(code_pointer_arithmetic(structure_casts(gs_base(crc32_widths(array_pointer_result(pointer_locals(single_labels(close_labels(
         array_assignments(wide_products_left(products_128(wide_assignments(wide_products(unprototyped_self_calls(address_of_unnamed_fields(
-            frame_reads(stack_pieces(partial_access(internal::wide_values(odd_values(std::string(text::trim(text))), wide_fields)))))))))))))))))))))), struct_sizes)));
+            frame_reads(stack_pieces(partial_access(internal::wide_values(odd_values(std::string(text::trim(text))), wide_fields)))))))))))))))))))))), struct_sizes))));
 }
 
 // A stub: nothing but the first argument's move (`mov r10, rcx`), the number's (`mov eax, N`), an argument set to an address, and Windows' test of
@@ -1975,6 +2001,10 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
             macros.push_back(std::format("#define {} (*(xunknown1 (*)[{}])0x{})", name, bytes, digits));
             continue;
         }
+        if (prefix == "t" && !m.system_v.empty()) {   // (a result in two registers, kept)
+            macros.push_back(std::format("#define {} (*(two_words *)0x{})", name, digits));
+            continue;
+        }
         if (prefix == "pax" && !called_through.contains(name)) {   // (a pointer to an array: `(*paxRam0000000040034b70)[u + 8]`)
             macros.push_back(std::format("#define {} (*(xunknown1 (**)[16])0x{})", name, digits));
             continue;
@@ -2077,8 +2107,9 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
         const std::string& t = out.at(n);
         return t.find("__cb_wst(") != std::string::npos || t.find("__cb_wn(") != std::string::npos || t.find("__cb_weq(") != std::string::npos || t.find("__cb_wtwo(") != std::string::npos;
     });
+    const bool aes = std::ranges::any_of(order, [&](const std::string& n) { return out.at(n).find("__cb_w_aes") != std::string::npos; });
     const std::string types = c_types + std::string(internal::helpers_text()) + internal::x86_helpers() + std::string(internal::float_bits_text()) + std::string(kX64Text) +
-                              (wide ? std::string(internal::wide_header()) : std::string()) +
+                              (wide ? std::string(internal::wide_header()) : std::string()) + (aes ? std::string(internal::aes_header()) : std::string()) +
                               "#pragma pack(1)   /* (a structure below says its own gaps) */\n";
     std::string header = types + internal::lines_of(internal::struct_decls(structs, types, false, true)) + text::join(macros, "\n") + "\n" +
                          text::join(decls, "\n") + "\n" + (not_intrinsic.empty() ? std::string() : text::join(not_intrinsic, "\n") + "\n");

@@ -5756,6 +5756,22 @@ bool FuncCallSpecs::notReadByCallee(const ParamTrial &trial,bool &hole) const
   };
   const int4 mine = number(*at);
   const vector<VarnodeData> &read(proto.getArgumentsRead());
+  if (!sysv) {
+    // (Windows: an argument is in one register of two, by its number, so one that is read says the other of that number is none)
+    const auto place = [&](const VarnodeData &v) {
+      const int4 k = number(v);
+      if (k >= 0) return k;
+      for(int4 f=0;f<8;++f) {
+	const VarnodeData &reg(translate->getRegister("XMM" + std::to_string(f) + "_Qa"));
+	if (reg.space == v.space && reg.offset <= v.offset && v.offset < reg.offset + 16) return f;
+      }
+      return -1;
+    };
+    const int4 here = place(*at);
+    if (here >= 4) return true;
+    for(int4 i=0;i<read.size();++i)
+      if (here >= 0 && read[i].space->getType() != IPTR_SPACEBASE && place(read[i]) == here) return true;
+  }
   for(int4 i=0;i<read.size();++i) {
     if (sysv) {
       if (read[i].space->getType() == IPTR_SPACEBASE) continue;

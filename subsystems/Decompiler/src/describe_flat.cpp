@@ -443,7 +443,8 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
                                    : conventions.wide.contains(va) && pop ? std::format("{}\t8", *convention ? "" : "\t") : "";
         lines.push_back(std::format("F\t{}\t{}\t{}{}{}", hx(va), out.names.at(va), pop ? *pop : -1, convention, result));
         if ((conventions.results_kept.contains(va) && !conventions.keeps_eax.contains(va)) || (read != arguments.end() && read->second.result_read)) lines.push_back("resultread\t" + hx(va));
-        if (conventions.no_result.contains(va) && !conventions.keeps_eax.contains(va)) lines.push_back("noresult\t" + hx(va));
+        if ((conventions.no_result.contains(va) && !conventions.keeps_eax.contains(va)) || (read != arguments.end() && read->second.no_result)) lines.push_back("noresult\t" + hx(va));
+        if (read != arguments.end() && read->second.float_result != 0) lines.push_back(std::format("floatresult\t{}\t{}", hx(va), read->second.float_result));
         // (one that takes any number of arguments, as `printf`: the named ones, each a register whole, and each call's own after them)
         const bool variadic = read != arguments.end() && read->second.variadic && read->second.named != 0;
         if (read != arguments.end() && !read->second.none() && !variadic) lines.push_back("args\t" + hx(va) + "\t" + x64_arguments_text(read->second));

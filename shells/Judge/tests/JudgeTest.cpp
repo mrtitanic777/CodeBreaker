@@ -3,6 +3,7 @@
 #include "JudgeProgram.hpp"
 
 #include "core/crash_dump.hpp"
+#include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/sys.hpp"
 #include "engine/judge_program.hpp"
@@ -10,6 +11,7 @@
 #include "store/judge_seat.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -62,6 +64,14 @@ int PretendJudge(const char* program, const char* handed) {
         cb::write_crashes_to(handed);
         int* volatile nowhere = nullptr;
         *nowhere = 1;
+    }
+    // (where a function is to stop the judge: it does, unless the judge runs none of them itself, which is the last thing it is told)
+    if (std::filesystem::exists(folder / "stops")) {
+        std::ifstream job(std::filesystem::path(handed) / "job.txt");
+        std::string word, last;
+        while (job >> word) last = word;
+        std::ofstream(folder / "asked", std::ios::app) << last;
+        if (last != "1") std::_Exit(3);
     }
     cb::store::FunctionStore store(folder / "functions.sqlite", folder / "db");
     std::ofstream(folder / "tried") << (Records(store, "3000", "equivalent") || Records(store, "3000", "consistent") ? "recorded" : "refused");
@@ -117,6 +127,24 @@ void TestAskingRecordsNothing(cb::store::FunctionStore& store, const std::filesy
         std::fprintf(stderr, "%s\n", e.what());
         EXPECT(!"the judge was asked");
     }
+    // A judge that is stopped is asked once more, with the functions in processes of their own; without those it says so.
+    std::ofstream(folder / "stops") << "";
+    try {
+        EXPECT(cb::engine::judge_in_program(cb::config::Config::load(folder), folder / "m.dll", made, services, true).judged == 1);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        EXPECT(!"the judge was asked again");
+    }
+    std::string asked;
+    std::ifstream(folder / "asked") >> asked;
+    EXPECT(asked == "01");
+    bool said = false;
+    try {
+        (void)cb::engine::judge_in_program(cb::config::Config::load(folder), folder / "m.dll", made, services, false);
+    } catch (const cb::ToolError&) {
+        said = true;
+    }
+    EXPECT(said);
     std::string tried;
     std::ifstream(folder / "tried") >> tried;
     EXPECT(tried == "refused");

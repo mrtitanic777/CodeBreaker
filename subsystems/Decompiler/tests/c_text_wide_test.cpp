@@ -53,6 +53,13 @@ CB_TEST("decompile.c_text_wide.vector_instructions", [] {
 });
 
 // A result in two registers made of a wide value, and one that is made one; an overflow seen in a product; assignments in a list with commas.
+CB_TEST("decompile.c_text_wide.aes_and_numbers_with_an_exponent", [] {
+    CB_CHECK_EQ(one("ax = aesenc(ax ^ *pa,pa[1]);"), "__cb_wst(ax, 16, __cb_w_aesenc(__cb_wxor(__cb_wl(ax, 16), __cb_wl(pa, 16)), __cb_wl(pa[1], 16)));");
+    CB_CHECK_EQ(one("ax = aesimc(ay);"), "__cb_wst(ax, 16, __cb_w_aesimc(__cb_wl(ay, 16)));");
+    CB_CHECK_EQ(one("ax = aeskeygenassist(ay,0x10);"), "__cb_wst(ax, 16, __cb_w_aeskeygenassist(__cb_wl(ay, 16), (int)(0x10)));");
+    CB_CHECK(one("ax._0_8_ = f(3.95252516672997e-323,ax);").find("3.95252516672997e-323") != std::string::npos);
+});
+
 CB_TEST("decompile.c_text_wide.two_words_products_and_lists", [] {
     CB_CHECK_EQ(one("return (two_words)(ax << 0x40);"), "return __cb_wtwo(__cb_wshl(__cb_wl(ax, 16), (int)(0x40), 16));");
     CB_CHECK_EQ(one("return (two_words)ZEXT816(1);"), "return __cb_wtwo(__cb_wzx(1, 8));");

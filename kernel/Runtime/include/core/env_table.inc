@@ -198,6 +198,8 @@
 {"CB_DN_CS_CRASH", F, D, "C# decompiler tests: install the crash filter", "tests"},
 {"CB_DN_L2_CHECK", F, D, "C# decompiler: check each L2 body against the old text path"},
 {"CB_JAVAJUDGE_TIMES", F, D, "Java judge: print how long each step took", "tests"},
+{"CB_JUDGE_APART", F, D, "The judge runs no function itself, only in processes of its own (CodeBreaker sets it where a function stopped the judge)"},
+{"CB_JUDGE_ONLY", T, D, "check: judge only these functions of the module (their names, with commas between), say the verdicts and record nothing"},
 {"CB_KEEP_SRC", P, D, "Keep the sources written for conformance runs of the Kotlin and Scala lanes in this folder"},
 {"CB_DN_CS_L2", P, D, "C# decompiler tests: write L2 statistics to this file", "tests"},
 {"CB_SYSTEM_COMMANDS_DUMP", F, D, "Game runtime: dump the system's GPU commands", "runtime"},

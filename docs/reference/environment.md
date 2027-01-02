@@ -262,6 +262,8 @@ Logs, traces, dumps and kept scratch files.
 | `CB_HOST_LOG` | number | Game runtime: log what the host renderer does in this frame *(game runtime)* |
 | `CB_INVERT_DEBUG` | flag | Invert: say what Microsoft C 6 said when a function does not compile |
 | `CB_JAVAJUDGE_TIMES` | flag | Java judge: print how long each step took *(tests)* |
+| `CB_JUDGE_APART` | flag | The judge runs no function itself, only in processes of its own (CodeBreaker sets it where a function stopped the judge) |
+| `CB_JUDGE_ONLY` | text | check: judge only these functions of the module (their names, with commas between), say the verdicts and record nothing |
 | `CB_KEEP_SRC` | path | Keep the sources written for conformance runs of the Kotlin and Scala lanes in this folder |
 | `CB_L2_OPEN` | path | A file told of each read and write a decompiled function's L2 leaves open (no size, no segment) |
 | `CB_LANE_KIT_TRACE` | flag | Trace the lane kit's argument-count lookups |

@@ -185,8 +185,8 @@
       "exports": [],
       "linked": true,
       "files": 159,
-      "lines": 27930,
-      "publicHeaderLines": 8707,
+      "lines": 27938,
+      "publicHeaderLines": 8715,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1088,9 +1088,9 @@
         }
       ],
       "linked": true,
-      "files": 82,
-      "lines": 20634,
-      "publicHeaderLines": 2846,
+      "files": 85,
+      "lines": 22026,
+      "publicHeaderLines": 2916,
       "largestFile": "src/pe_functions.cpp",
       "largestFileLines": 1038
     },
@@ -1166,10 +1166,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 17088,
+      "lines": 17118,
       "publicHeaderLines": 2483,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1806
+      "largestFileLines": 1819
     },
     {
       "binary": "Build.lib",
@@ -1202,7 +1202,7 @@
       "exports": [],
       "linked": true,
       "files": 530,
-      "lines": 74661,
+      "lines": 74780,
       "publicHeaderLines": 3133,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1278,9 +1278,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 145,
-      "lines": 57167,
-      "publicHeaderLines": 4493,
+      "files": 150,
+      "lines": 59315,
+      "publicHeaderLines": 4522,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 8270
     },
@@ -1476,7 +1476,7 @@
       "exports": [],
       "linked": true,
       "files": 253,
-      "lines": 72017,
+      "lines": 72043,
       "publicHeaderLines": 8797,
       "largestFile": "src/windows16.cpp",
       "largestFileLines": 2267
@@ -1525,7 +1525,7 @@
       "exports": [],
       "linked": true,
       "files": 205,
-      "lines": 32549,
+      "lines": 32560,
       "publicHeaderLines": 3495,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -1894,7 +1894,7 @@
       "exports": [],
       "linked": true,
       "files": 284,
-      "lines": 62463,
+      "lines": 62519,
       "publicHeaderLines": 8406,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1931,7 +1931,7 @@
       "exports": [],
       "linked": true,
       "files": 79,
-      "lines": 18983,
+      "lines": 18987,
       "publicHeaderLines": 3125,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1400
@@ -2040,8 +2040,8 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 38829,
-      "publicHeaderLines": 5546,
+      "lines": 40263,
+      "publicHeaderLines": 5650,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 2947
     },
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1572440,
+    "lines": 1577668,
     "exports": 117
   }
 }
