@@ -254,6 +254,11 @@ std::string stand_in(std::string_view text) {
     const std::string_view whole = text::rtrim(text.substr(0, text.find('{')));
     const auto words = text::split_ws(head);
     const bool is_void = !words.empty() && words.front() == "void";
+    // (a structure returned by value, of two registers' words or its own fields, has no 0: a placeholder that did not compile left its callers a call of 0)
+    const auto by_value = std::ranges::find_if(words, [](const std::string_view w) { return w == "two_words" || w.starts_with("s_") || w.find('(') != std::string::npos; });
+    if (by_value != words.end() && by_value->find('(') == std::string::npos && by_value->find('*') == std::string::npos && std::next(by_value) != words.end() &&
+        !std::next(by_value)->starts_with("*"))
+        return std::string(whole) + "\n{\n  " + std::string(*by_value) + " nothing = { 0 };\n  return nothing;\n}\n";
     return std::string(whole) + (is_void ? "\n{\n}\n" : "\n{\n  return 0;\n}\n");
 }
 

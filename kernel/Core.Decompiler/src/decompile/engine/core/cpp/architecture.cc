@@ -1420,6 +1420,7 @@ void Architecture::resetDefaultsInternal(void)
   analyze_for_loops = true;
   as_compiled = false;
   readonlypropagate = false;
+  float_order_exact = false;
   nan_ignore_all = false;
   nan_ignore_compare = true;	// Ignore only NaN operations associated with floating-point comparisons by default
   alias_block_level = 2;	// Block structs and arrays by default, but not more primitive data-types

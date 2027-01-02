@@ -290,9 +290,15 @@ static __forceinline double __cb_sqrt(double v) { return _mm_cvtsd_f64(_mm_sqrt_
 #undef ROUND
 #define ROUND(x) __cb_round(x, 8)
 #else
-static double __cb_sqrt(double v) { return __builtin_sqrt(v); }
-#define FLOOR(x) __builtin_floor((double)(x))
-#define CEIL(x) __builtin_ceil((double)(x))
+/* (the instructions themselves: __builtin_sqrt and __builtin_floor may call the C library's function, which nothing here defines) */
+static __inline double __cb_sqrt(double v) { double r; __asm__("sqrtsd %1, %0" : "=x"(r) : "x"(v)); return r; }
+static __inline double __cb_floor(double v) { double r; __asm__("roundsd $9, %1, %0" : "=x"(r) : "x"(v)); return r; }
+static __inline double __cb_ceil(double v) { double r; __asm__("roundsd $10, %1, %0" : "=x"(r) : "x"(v)); return r; }
+static __inline double __cb_nearest(double v) { double r; __asm__("roundsd $8, %1, %0" : "=x"(r) : "x"(v)); return r; }
+#define FLOOR(x) __cb_floor((double)(x))
+#define CEIL(x) __cb_ceil((double)(x))
+#undef ROUND
+#define ROUND(x) __cb_nearest((double)(x))
 #endif
 #undef SQRT
 #define SQRT(x) __cb_sqrt((double)(x))
@@ -1508,6 +1514,48 @@ std::string whole_frame(const std::string& s, const std::map<std::string, std::i
     return s.substr(0, begin) + text::join(kept, "\n") + done;
 }
 
+// The numbers a call passes on the stack, `first` of its arguments on, as eight bytes each: where the function's declaration names no parameters, C passes `9` as
+// an `int`, and the compiler writes four bytes of the eight. (In a register it is whole.)
+std::string whole_numbers_on_the_stack(std::string s, std::size_t first) {
+    struct Open {
+        bool call = false;
+        std::size_t argument = 0, from = 0;
+    };
+    std::vector<Open> open;
+    std::vector<std::size_t> casts;
+    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    const auto ends = [&](std::size_t at) {
+        if (open.empty()) return;
+        const Open& o = open.back();
+        std::string_view each = std::string_view(s).substr(o.from, at - o.from);
+        const std::size_t blank = each.find_first_not_of(" \n");
+        if (!o.call || o.argument < first || blank == std::string_view::npos) return;
+        each = text::trim(each);
+        const std::string_view digits = each.starts_with("-") ? each.substr(1) : each;
+        const bool hex = digits.starts_with("0x");
+        if (digits.empty() || digits.size() > 10) return;
+        if (std::ranges::all_of(hex ? digits.substr(2) : digits, [&](char c) { return hex ? std::isxdigit(static_cast<unsigned char>(c)) != 0 : c >= '0' && c <= '9'; })) casts.push_back(o.from + blank);
+    };
+    for (std::size_t at = 0; at < s.size(); ++at) {
+        const char c = s[at];
+        if (c == '"' || c == '\'') {
+            for (++at; at < s.size() && s[at] != c; ++at)
+                if (s[at] == '\\') ++at;
+        } else if (c == '(' || c == '[' || c == '{') {
+            open.push_back({c == '(' && at > 0 && (word(s[at - 1]) || s[at - 1] == ')'), 0, at + 1});
+        } else if (c == ')' || c == ']' || c == '}') {
+            if (c == ')') ends(at);
+            if (!open.empty()) open.pop_back();
+        } else if (c == ',' && !open.empty()) {
+            ends(at);
+            ++open.back().argument;
+            open.back().from = at + 1;
+        }
+    }
+    for (auto at = casts.rbegin(); at != casts.rend(); ++at) s.insert(*at, "(int8)");
+    return s;
+}
+
 // What the decompiler writes of values C has no such numbers for, as C has them: a local of two words given one number (`tStack_60 = (two_words)ZEXT816(x);`),
 // an array of 1 to 8 bytes compared with a number, a switch on a pointer, and the low bytes of half a 128-bit product (`SUB164(a * ZEXT816(3),8)`).
 std::string odd_values(std::string s) {
@@ -1530,6 +1578,17 @@ std::string odd_values(std::string s) {
     static const std::regex eight_stored(R"((\w*axStack_[0-9a-f]+) = \(xunknown1\s*\[8\]\))"), eight(R"(\(xunknown1\s*\[8\]\)(?=[\w(*]))");
     if (s.find("(xunknown1") != std::string::npos)
         s = std::regex_replace(std::regex_replace(std::regex_replace(s, eight_bytes, "(uint8)$1 $2 *(uint8 *)$3"), eight_stored, "*(uint8 *)$1 = (uint8)"), eight, "(uint8)");
+    // (and the other way round, `axStack_78 == (xunknown1 [8])0x0`: what the bytes hold, not where they are)
+    if (s.find("axStack_") != std::string::npos) {
+        static const std::regex held(R"(\n\s*xunknown1 (\w*axStack_[0-9a-f]+) \[([1248])\];)");
+        std::vector<std::pair<std::string, std::string>> arrays;
+        for (auto it = std::sregex_iterator(s.begin(), s.end(), held); it != std::sregex_iterator(); ++it) arrays.emplace_back((*it)[1].str(), (*it)[2].str());
+        for (const auto& [n, width] : arrays) {
+            const std::string as = "*(uint" + width + " *)" + n;
+            s = std::regex_replace(s, std::regex(R"((\(|&& |\|\| |= |return ))" + n + R"( (?=[!=]= (?!\(xunknown1 \(\*\))))"), "$1" + as + " ");
+            s = std::regex_replace(s, std::regex(R"(( [!=]= ))" + n + R"(\b(?!\s*\[))"), "$1" + as);
+        }
+    }
     // A value in a register the decompiler calls an array of 1 to 8 bytes (`xunknown1 axVar20 [8];`) is a number: given an array on the stack it is what
     // that holds (`axVar20 = axStack_c8;`), given one with a cast, where that is (`axVar20 = (xunknown1 [8])axStack_c8;`).
     static const std::regex in_register(R"(\n(\s*)xunknown1 (\w*axVar\d+) \[([1248])\];)");
@@ -1541,6 +1600,13 @@ std::string odd_values(std::string s) {
         s = std::regex_replace(s, std::regex("\\b" + n + " = (axStack_[0-9a-f]+);"), n + " = *(uint" + width + " *)$1;");
         s = std::regex_replace(s, std::regex("\\b" + n + R"( = \*\(xunknown1 \(\*\)\s*\[)" + width + R"(\]\))"), n + " = *(uint" + width + " *)");
         s = std::regex_replace(s, std::regex("\\b(" + n + " (?:=|==|!=) )" + cast), "$1" + number);
+    }
+    // (and one of characters stays an array: `acVar4 = acStack_258;`)
+    static const std::regex characters(R"(\n\s*char (acVar\d+) \[([1248])\];)");
+    if (s.find("char acVar") != std::string::npos) {
+        std::vector<std::pair<std::string, std::string>> arrays;
+        for (auto it = std::sregex_iterator(s.begin(), s.end(), characters); it != std::sregex_iterator(); ++it) arrays.emplace_back((*it)[1].str(), "*(uint" + (*it)[2].str() + " *)");
+        for (const auto& [n, whole] : arrays) s = std::regex_replace(s, std::regex("(\\n\\s*)" + n + " = (ac(?:Var\\d+|Stack_[0-9a-f]+));"), "$1" + whole + n + " = " + whole + "$2;");
     }
     static const std::regex compared(R"(\b(\w+) ([!=]=) \(xunknown1\s*\[([1248])\]\)(0x[0-9a-f]+))");
     if (s.find("= (xunknown1") != std::string::npos) s = std::regex_replace(s, compared, "*(uint$3 *)$1 $2 $4");
@@ -1854,6 +1920,7 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
             head = std::regex_replace(head, std::regex(R"(\bcode\b)"), "sysv_code");
             body = std::regex_replace(text::replace_all(body, "(*)(", "(CB_SYSV *)("), std::regex(R"(\bcode\b)"), "sysv_code");
         }
+        body = whole_numbers_on_the_stack(std::move(body), system_v ? 6 : 4);
         any_variadic = any_variadic || variadic;
         // (clang takes no `f()` for a function with a parameter narrower than C passes one without a declaration: that one is declared whole)
         static const std::regex narrow(R"([(,] ?(?:bool|char|float4|xunknown[12]|u?int[12]) \w+(?=\s*[,)]))");

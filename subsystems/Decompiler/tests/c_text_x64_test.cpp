@@ -65,6 +65,12 @@ CB_TEST("decompile.c_text_x64.the_gs_segments_base_is_the_thread_blocks_own_addr
         "xunknown4 f(void)\n\n{\n  int8 unaff_GS_OFFSET;\n  \n  return *(xunknown4 *)(unaff_GS_OFFSET + 0x68);\n}");
     CB_CHECK(x64_has(got, "  int8 unaff_GS_OFFSET = (int8)__readgsqword(0x30);\n"));
     const std::string of_unix = ct::x64_function_text("char f(void)\n\n{\n  int8 *in_FS_OFFSET;\n  \n  return *(char *)(*in_FS_OFFSET + -0xa8);\n}");
+    const std::string compared = ct::x64_function_text("int4 f(void)\n\n{\n  uint8 uVar1;\n  xunknown1 axStack_78 [8];\n  \n  axStack_78 = (xunknown1  [8])g();\n"
+                                                       "  if (axStack_78 == (xunknown1  [8])0x0) {\n    return 0;\n  }\n  if ((uVar1 != 0) && (uVar1 != axStack_78)) {\n    return 1;\n  }\n  return h(axStack_78);\n}");
+    CB_CHECK_EQ(compared.substr(compared.find("  if (*")), "  if (*(uint8 *)_f.axStack_78 == (uint8)0x0) {\n    return 0;\n  }\n  if ((uVar1 != 0) && (uVar1 != *(uint8 *)_f.axStack_78)) {\n    return 1;\n  }\n  return h(_f.axStack_78);\n}");
+    const std::string letters = ct::x64_function_text("char f(void)\n\n{\n  char acVar4 [8];\n  char acStack_258 [8];\n  \n  g(acStack_258);\n  acVar4 = acStack_258;\n  return acVar4[7];\n}");
+    CB_CHECK(x64_has(letters, "  *(uint8 *)acVar4 = *(uint8 *)_f.acStack_258;\n") || x64_has(letters, "  *(uint8 *)acVar4 = *(uint8 *)acStack_258;\n"));
+    CB_CHECK_EQ(ct::whole_numbers_on_the_stack("  f(1,g(2,3),\"a,b\",',',5,0x9,-1,x + 1,\n    0x123456789,p[1]);\n", 4), "  f(1,g(2,3),\"a,b\",',',(int8)5,(int8)0x9,(int8)-1,x + 1,\n    0x123456789,p[1]);\n");
     const std::string read_alone = ct::x64_function_text("int8 f(void)\n\n{\n  int8 iVar1;\n  int8 *in_FS_OFFSET;\n  \n  iVar1 = *in_FS_OFFSET;\n  return iVar1;\n}");
     CB_CHECK(x64_has(read_alone, "  int8 *in_FS_OFFSET = (int8 *)__cb_thread();\n") && x64_has(read_alone, "iVar1 = *in_FS_OFFSET;"));
     CB_CHECK(x64_has(of_unix, "  int8 *in_FS_OFFSET = (int8 *)__cb_thread();\n"));

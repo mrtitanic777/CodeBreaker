@@ -58,7 +58,7 @@ public:
     // pointer given one into the scratch memory. 9: memory is there wherever the code reaches, a call to where no code is is answered,
     // runs with every callee answered (Vector::alone), an address in the frame is the same on both sides, a refused callee is the original's.
     // No run ends by the clock.
-    static constexpr int kRev = 36;
+    static constexpr int kRev = 37;
     static constexpr std::size_t kArguments = 6;                              // RCX, RDX, R8, R9 and two on the stack
     static constexpr std::uint64_t kStackBase = 0x10000000, kStackSize = 0x400000;
     static constexpr std::uint64_t kScratchBase = 0x20000000, kScratchSize = 0x10000;   // where pointer arguments are aimed
@@ -210,6 +210,7 @@ public:
         std::map<std::uint64_t, std::uint64_t> elsewhere;   // the words changed where nothing was mapped
         std::string fault;      // the emulator's words and the registers there; empty for a run that did not fault
         std::string saved;      // the saved registers not handed back
+        std::uint64_t low = 0, high = 0;   // a result of two words, each
     };
     // What one run of `entry` did on input `v`: with the rebuilt DLL in memory too (`rebuilt`: every rebuilt function but `entry`
     // jumping to the original's), and the original's own instructions counted (`own`, for the original's side).

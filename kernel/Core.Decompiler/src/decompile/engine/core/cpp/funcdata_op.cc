@@ -1273,6 +1273,7 @@ bool Funcdata::opNormalizeFlip(PcodeOp *cbranch)
   if (boolVn->loneDescend() != cbranch) return false;
   PcodeOp *condOp = boolVn->getDef();
   bool flipyes;
+  if (glb->float_order_exact && (condOp->code() == CPUI_FLOAT_LESS || condOp->code() == CPUI_FLOAT_LESSEQUAL)) return false;
   OpCode opc = get_booleanflip(condOp->code(), flipyes);
   if (opc == CPUI_MAX) return false;
   opSetOpcode(condOp,opc); // Set the negated opcode

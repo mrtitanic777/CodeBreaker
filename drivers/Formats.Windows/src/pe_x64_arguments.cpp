@@ -110,6 +110,8 @@ struct State {
     std::uint8_t spent = 0;                           // a bit for each integer register that may hold what a call left there
     std::uint8_t spent_floating = 0;                  // ... and for each of XMM0 to XMM7
     std::uint8_t written = 0;                         // a bit for each integer register written over on some path
+    std::uint8_t consumed = 0;                        // a bit for each integer register read here since it was last written, on every path
+    std::uint8_t consumed_floating = 0;               // ... and for each of XMM0 to XMM7
     std::uint16_t handed = 0;                         // a bit for each stack argument of the next call stored since the last one, on every path
     std::uint8_t result = 0;                          // the low bytes of RAX set so far
     bool zero_above = false;                          // RAX was last written as EAX, on every path
@@ -119,6 +121,7 @@ struct State {
     std::vector<std::uint32_t> calls;                 // the calls that may have left what RDX holds (while `spent` says one did)
     std::vector<std::uint32_t> gave;                  // ... and those whose result RAX may still hold
     std::vector<std::uint32_t> gave_float;            // ... and XMM0
+    bool first = true;                                // no jump yet: still the instructions the function begins with
     bool value = false;                               // XMM0 was given something here that was not stored whole since, on some path
     std::optional<std::int64_t> rsp, rbp, rax;        // less the value of RSP at the entry, where known (RAX: `mov rax, rsp` before the prologue)
 
@@ -132,6 +135,8 @@ struct State {
         spent |= o.spent;
         spent_floating |= o.spent_floating;
         written |= o.written;
+        consumed &= o.consumed;
+        consumed_floating &= o.consumed_floating;
         handed &= o.handed;
         high = high && o.high;
         low_only |= o.low_only;
@@ -145,6 +150,7 @@ struct State {
         add(gave, o.gave);
         add(gave_float, o.gave_float);
         value = value || o.value;
+        first = first && o.first;
         if (rsp != o.rsp) rsp.reset();
         if (rbp != o.rbp) rbp.reset();
         if (rax != o.rax) rax.reset();
@@ -165,6 +171,10 @@ struct Site {
     std::uint16_t stack = 0;      // (a jump with the stack as the caller left it: its stack arguments are the callee's)
     std::uint32_t at = 0;         // the call's own address
     std::uint8_t spent_floating = 0;
+    std::uint8_t consumed = 0;
+    std::uint8_t consumed_floating = 0;
+    std::vector<std::uint32_t> high_of;   // the calls one of which left what is in RDX here
+    bool second_word = false;     // ... and RDX is the second word of their result: as good an argument as any (find_pairs)
 };
 
 // An argument of a Windows function is in one register of two, by its number: where it reads the integer one, what the floating-point one of that number holds
@@ -179,15 +189,18 @@ struct Function {
     Arguments own;                // (its `integer` in this file's order until read() gives it out)
     bool system_call = false;
     bool saves = false;           // it pushes RDI or RSI as its caller left it: they are its caller's to have back, as Windows' convention says
+    std::uint8_t unlikely = 0, unlikely_floating = 0;   // registers most of its calls leave out: none of its arguments, unless it is seen to read them
     std::vector<Site> sites;
     std::set<std::uint32_t> through_pointers;   // the calls it makes of what no instruction names
     std::set<std::uint32_t> high_read;          // the calls after which it reads what they left in RDX
     std::set<std::uint32_t> high_returned;      // ... and those whose RDX it may return with
     std::optional<bool> zero_above;             // RAX was last written as EAX at every return seen so far
     std::set<std::uint32_t> result_read;        // the calls whose result (RAX) it reads
+    std::set<std::uint32_t> result_kept;        // ... and those after which it only puts RAX by, on its own stack
     std::set<std::uint32_t> result_returned;    // ... and those whose result it may return with
     std::map<std::uint32_t, std::uint8_t> float_read;   // the same of XMM0, with the fewest bytes it reads at once
     std::set<std::uint32_t> float_returned;
+    std::size_t dropped = 0;                    // how many calls of it nothing looks at a result after (find_results)
     std::set<std::uint32_t> left_over;          // the calls whose RAX it may return with, with nothing of its own in XMM0
     bool bare = false;                          // a `ret` is reached with RAX as the caller left it, and nothing in XMM0
     bool in_xmm0 = false;                       // ... or with something in XMM0
@@ -267,8 +280,12 @@ public:
             if (name == "syscall") f.system_call = true;
             if (name.starts_with('f')) f.x87 = true;
 
+            // (`__rust_probestack` takes its argument in RAX, and reads it at once. Further on, a copy of a Rust enum moves what R10 and R11 happen to hold)
+            const bool own_way = convention != Convention::SystemV || s.first;
             const auto reads = [&](const Named& r, std::uint8_t float_bytes, bool home = false) {
                 const auto k = static_cast<std::size_t>(r.index);
+                if (r.floating) s.consumed_floating |= static_cast<std::uint8_t>(1u << r.index);
+                else s.consumed |= static_cast<std::uint8_t>(1u << r.index);
                 if (r.floating) {
                     if (r.index == 0)
                         for (const std::uint32_t call : s.gave_float)
@@ -320,8 +337,9 @@ public:
                 for (std::size_t k = 0; k < x.op_count; ++k) {
                     const cs_x86_op& op = x.operands[k];
                     if (op.type == X86_OP_REG) {
-                        if ((op.access & CS_AC_READ) != 0 && (scratch_bit(op.reg) & s.scratch) != 0) f.own.own_convention = true;
-                        if ((op.access & CS_AC_READ) != 0 && scratch_bit(op.reg) == kRax) f.result_read.insert(s.gave.begin(), s.gave.end());
+                        if ((op.access & CS_AC_READ) != 0 && (scratch_bit(op.reg) & s.scratch) != 0 && own_way) f.own.own_convention = true;
+                        if ((op.access & CS_AC_READ) != 0 && scratch_bit(op.reg) == kRax)
+                            (k == 1 && name == "mov" && place(x.operands[0]) ? f.result_kept : f.result_read).insert(s.gave.begin(), s.gave.end());
                         const Named r = named(op.reg);
                         if (r.index < 0 || (op.access & CS_AC_READ) == 0) continue;
                         if (r.floating && k == 0 && merges(name) && x.op_count >= 2 && x.operands[1].reg != op.reg) continue;
@@ -335,7 +353,7 @@ public:
                     } else if (op.type == X86_OP_MEM) {
                         for (const unsigned reg : {static_cast<unsigned>(op.mem.base), static_cast<unsigned>(op.mem.index)}) {
                             if (const Named r = named(reg); r.index >= 0) reads(r, 0);
-                            if ((scratch_bit(reg) & s.scratch) != 0) f.own.own_convention = true;
+                            if ((scratch_bit(reg) & s.scratch) != 0 && own_way) f.own.own_convention = true;
                             if (scratch_bit(reg) == kRax) f.result_read.insert(s.gave.begin(), s.gave.end());
                         }
                         const std::optional<std::int64_t> from = place(op);
@@ -363,7 +381,8 @@ public:
             const auto hands_over = [&](std::uint32_t to, bool jump) {
                 f.own.calls = true;
                 f.writes_high = true;
-                f.sites.push_back({to, s.integer, s.floating, s.spent, s.written, s.handed, jump, jump && s.rsp == 0 ? s.stack : std::uint16_t{0}, at, s.spent_floating});
+                f.sites.push_back({to, s.integer, s.floating, s.spent, s.written, s.handed, jump, jump && s.rsp == 0 ? s.stack : std::uint16_t{0}, at, s.spent_floating, s.consumed, s.consumed_floating,
+                                   (s.spent & kRdx) != 0 ? s.calls : std::vector<std::uint32_t>{}});
                 if (jump) f.high_returned.insert(at), f.result_returned.insert(at), f.float_returned.insert(at), f.left_over.insert(at), f.zero_above = false;
             };
             const auto goes_anywhere = [&] {   // (through a pointer, with these registers as the caller left them)
@@ -395,6 +414,7 @@ public:
                 continue;
             }
             if (name == "jmp") {
+                s.first = false;
                 if (const auto table = tables_.find(at); !target && table != tables_.end()) {   // (a switch: each of its cases)
                     for (const std::uint32_t to : table->second) reach(to, s);
                     continue;
@@ -449,6 +469,7 @@ public:
                         if (name.ends_with("ss")) f.floats = true;
                         if (name.ends_with("sd") || name.ends_with("pd")) f.doubles = true;
                     }
+                    (r.floating ? s.consumed_floating : s.consumed) &= static_cast<std::uint8_t>(~(1u << r.index));
                     if (!r.floating) s.written |= static_cast<std::uint8_t>(1u << r.index);
                     if (!r.floating) s.spent &= static_cast<std::uint8_t>(~(1u << r.index));
                     if (r.index == 1 && !r.floating) s.calls.clear();   // (what the call left in RDX is gone: where another path joins this one, it is that one's call that is read)
@@ -509,6 +530,7 @@ public:
             s.rbp = rbp;
             s.rax = rax;
             if (name.starts_with('j') || name.starts_with("loop")) {
+                s.first = false;
                 if (target) {
                     if (*target != start && starts_.contains(static_cast<std::uint32_t>(*target))) hands_over(static_cast<std::uint32_t>(*target), true);
                     else reach(*target, s);
@@ -609,7 +631,7 @@ void drop_what_nobody_gives(std::map<std::uint32_t, Function>& functions) {
             for (const Site& s : f.sites) {
                 Given& to = now.try_emplace(s.callee, Given{0, 0}).first->second;
                 for (std::size_t k = 0; k < kRegisters; ++k)
-                    if ((s.spent >> k & 1) == 0 && (s.integer[k] == 0 || (mine.integer >> k & 1) != 0)) to.integer |= static_cast<std::uint8_t>(1u << k);
+                    if (((s.spent >> k & 1) == 0 || (k == 1 && s.second_word)) && (s.integer[k] == 0 || (mine.integer >> k & 1) != 0)) to.integer |= static_cast<std::uint8_t>(1u << k);
                 to.floating |= static_cast<std::uint8_t>(~s.spent_floating & (~s.floating | mine.floating));
             }
         }
@@ -622,6 +644,9 @@ void drop_what_nobody_gives(std::map<std::uint32_t, Function>& functions) {
         int calls = 0;
         std::array<int, kRegisters> integer{};
         std::array<int, kFloating> floating{};
+        // ... and those where the caller wrote it for itself, and read it: what is left of its own work
+        std::array<int, kRegisters> worn{};
+        std::array<int, kFloating> worn_floating{};
     };
     std::map<std::uint32_t, Left> left;
     for (const auto& [caller, f] : functions) {
@@ -630,9 +655,11 @@ void drop_what_nobody_gives(std::map<std::uint32_t, Function>& functions) {
             Left& to = left[s.callee];
             ++to.calls;
             for (std::size_t k = 0; k < kRegisters; ++k)
-                if ((s.spent >> k & 1) != 0 || (s.integer[k] != 0 && (mine.integer >> k & 1) == 0)) ++to.integer[k];
+                if (((s.spent >> k & 1) != 0 && !(k == 1 && s.second_word)) || (s.integer[k] != 0 && (mine.integer >> k & 1) == 0)) ++to.integer[k];
+                else if (s.integer[k] == 0 && (s.consumed >> k & 1) != 0) ++to.worn[k];
             for (std::size_t k = 0; k < kFloating; ++k)
                 if ((s.spent_floating >> k & 1) != 0 || ((s.floating >> k & 1) != 0 && (mine.floating >> k & 1) == 0)) ++to.floating[k];
+                else if ((s.floating >> k & 1) == 0 && (s.consumed_floating >> k & 1) != 0) ++to.worn_floating[k];
         }
     }
     for (auto& [start, g] : given) {
@@ -641,11 +668,26 @@ void drop_what_nobody_gives(std::map<std::uint32_t, Function>& functions) {
         if (l == left.end() || f == functions.end()) continue;
         Given less = g;
         int dropped = 0;
+        // (one behind a register the function never reads may be worn in some calls and left out in others: together most of them)
+        const auto most = [&](int out, int worn, bool behind) { return 2 * out >= l->second.calls || (behind && out > 0 && 2 * (out + worn) >= l->second.calls); };
+        bool behind = false;
+        std::array<bool, kRegisters> after{};
+        if (f->second.own.convention == Convention::SystemV)
+            for (const std::size_t k : {4, 5, 1, 0, 2, 3}) {   // (RDI, RSI, RDX, RCX, R8, R9)
+                after[k] = behind;
+                behind = behind || f->second.own.integer[k] == 0;
+            }
         for (std::size_t k = 0; k < kRegisters; ++k)
-            if (f->second.own.integer[k] != 0 && 2 * l->second.integer[k] >= l->second.calls) less.integer &= static_cast<std::uint8_t>(~(1u << k)), ++dropped;
+            if (f->second.own.integer[k] != 0 && most(l->second.integer[k], l->second.worn[k], after[k])) less.integer &= static_cast<std::uint8_t>(~(1u << k)), ++dropped;
         for (std::size_t k = 0; k < kFloating; ++k)
-            if (f->second.own.floating[k] != 0 && 2 * l->second.floating[k] >= l->second.calls) less.floating &= static_cast<std::uint8_t>(~(1u << k)), ++dropped;
+            if (f->second.own.floating[k] != 0 && most(l->second.floating[k], l->second.worn_floating[k], true)) less.floating &= static_cast<std::uint8_t>(~(1u << k)), ++dropped;
         if (dropped >= 3) g = less;
+        // One it only may read (it is still the caller's where the function calls through a pointer), and most calls leave out, is none -- but where a function
+        // it calls does read it, it is one: that is known later.
+        for (std::size_t k = 0; k < kRegisters; ++k)
+            if (2 * l->second.integer[k] >= l->second.calls) f->second.unlikely |= static_cast<std::uint8_t>(1u << k);
+        for (std::size_t k = 0; k < kFloating; ++k)
+            if (2 * l->second.floating[k] >= l->second.calls) f->second.unlikely_floating |= static_cast<std::uint8_t>(1u << k);
     }
     for (auto& [start, f] : functions) {
         if (f.own.convention != Convention::SystemV || !called.contains(start)) continue;
@@ -786,19 +828,48 @@ void find_endless(Reader& reader, std::map<std::uint32_t, Function>& functions) 
 }
 
 // Which results are read: by a caller, or by a caller's caller to which it hands the result on.
+//
+// A variable that has no value yet where paths meet is put by, or handed on, or even reckoned with, with whatever the register has: once in a while that is what a
+// function that gives nothing left there. So each such use is weighed against the calls nothing looks at RAX after.
+constexpr std::size_t kRead = 256, kKept = 16;
 void find_results(std::map<std::uint32_t, Function>& functions) {
-    std::set<std::uint32_t> work;
-    const auto read_after = [&](const Function& f, const std::set<std::uint32_t>& calls) {
-        for (const Site& s : f.sites)
-            if (calls.contains(s.at))
-                if (const auto callee = functions.find(s.callee); callee != functions.end() && !std::exchange(callee->second.own.result_read, true)) work.insert(s.callee);
+    struct Seen {
+        std::set<std::uint32_t> dropped, kept, read;
     };
-    for (const auto& [start, f] : functions) read_after(f, f.result_read);
+    std::map<std::uint32_t, Seen> seen;   // the calls of each
+    std::set<std::uint32_t> work;
+    const auto weigh = [&](std::uint32_t at, const Seen& of) {
+        if (kRead * of.read.size() + kKept * of.kept.size() <= of.dropped.size()) return;
+        if (const auto f = functions.find(at); f != functions.end() && !std::exchange(f->second.own.result_read, true)) work.insert(at);
+    };
+    for (const auto& [start, f] : functions)
+        for (const Site& s : f.sites) {
+            Seen& of = seen[s.callee];
+            if (f.result_read.contains(s.at)) of.read.insert(s.at);
+            else if (f.result_kept.contains(s.at)) of.kept.insert(s.at);
+            else if (!s.jump && !f.result_returned.contains(s.at)) of.dropped.insert(s.at);
+        }
+    for (const auto& [at, of] : seen) weigh(at, of);
     while (!work.empty()) {
         const Function& f = functions.at(*work.begin());
         work.erase(work.begin());
-        read_after(f, f.result_returned);
+        for (const Site& s : f.sites)
+            if (f.result_returned.contains(s.at)) {
+                Seen& of = seen[s.callee];
+                of.kept.insert(s.at);
+                weigh(s.callee, of);
+            }
     }
+    // (what is in XMM0 after a call, the same)
+    std::map<std::uint32_t, std::set<std::uint32_t>> floats;
+    for (const auto& [start, f] : functions)
+        for (const Site& s : f.sites)
+            if (f.float_read.contains(s.at)) floats[s.callee].insert(s.at), seen[s.callee].dropped.erase(s.at);
+    for (auto& [start, f] : functions)
+        for (const Site& s : f.sites)
+            if (const auto of = floats.find(s.callee); of != floats.end() && kKept * of->second.size() <= seen[s.callee].dropped.size()) f.float_read.erase(s.at);
+    for (const auto& [at, of] : seen)
+        if (const auto f = functions.find(at); f != functions.end()) f->second.dropped = of.dropped.size();
 }
 
 // Which functions give nothing back. RAX always holds something, so it is what shows that it means nothing: a path that returns with what the caller had in it, or
@@ -806,9 +877,14 @@ void find_results(std::map<std::uint32_t, Function>& functions) {
 void find_no_results(std::map<std::uint32_t, Function>& functions) {
     constexpr int kSeveral = 8;
     std::set<std::uint32_t> read, work;   // whose XMM0 is read
+    std::map<std::uint32_t, std::set<std::uint32_t>> handed;
     const auto read_after = [&](const Function& f, const std::set<std::uint32_t>& calls) {
-        for (const Site& s : f.sites)
-            if (calls.contains(s.at) && read.insert(s.callee).second) work.insert(s.callee);
+        for (const Site& s : f.sites) {
+            if (!calls.contains(s.at)) continue;
+            handed[s.callee].insert(s.at);
+            if (const auto callee = functions.find(s.callee); callee != functions.end() && kKept * handed[s.callee].size() <= callee->second.dropped) continue;
+            if (read.insert(s.callee).second) work.insert(s.callee);
+        }
     };
     std::map<std::uint32_t, int> dropped;   // the calls after which nothing is done with the result
     for (const auto& [start, f] : functions) {
@@ -864,11 +940,15 @@ void find_floats(std::map<std::uint32_t, Function>& functions) {
         const auto f = functions.find(at);
         is_float(at, size != 16 || f == functions.end() || f->second.floats == f->second.doubles ? size : f->second.doubles ? 8 : 4);
     }
+    std::map<std::uint32_t, std::set<std::uint32_t>> handed;
     while (!work.empty()) {
         const Function& f = functions.at(*work.begin());
         work.erase(work.begin());
-        for (const Site& s : f.sites)
-            if (f.float_returned.contains(s.at)) is_float(s.callee, f.own.float_result);
+        for (const Site& s : f.sites) {
+            if (!f.float_returned.contains(s.at)) continue;
+            handed[s.callee].insert(s.at);
+            if (const auto callee = functions.find(s.callee); callee != functions.end() && kKept * handed[s.callee].size() > callee->second.dropped) is_float(s.callee, f.own.float_result);
+        }
     }
 }
 
@@ -897,6 +977,18 @@ void find_pairs(std::map<std::uint32_t, Function>& functions) {
         Function& f = functions.at(*work.begin());
         work.erase(work.begin());
         read_after(f, f.high_returned);
+    }
+    // (`f(out, name(x))`, where the two words of a name are two arguments: nothing between the calls writes RDX)
+    for (auto& [start, f] : functions) {
+        std::map<std::uint32_t, std::uint32_t> callee_of;
+        for (const Site& s : f.sites) callee_of.emplace(s.at, s.callee);
+        for (Site& s : f.sites)
+            s.second_word = !s.high_of.empty() && std::ranges::all_of(s.high_of, [&](std::uint32_t at) {
+                const auto to = callee_of.find(at);
+                if (to == callee_of.end()) return f.own.pair_calls.contains(at);
+                const auto callee = functions.find(to->second);
+                return callee != functions.end() && callee->second.own.pair;
+            });
     }
 }
 
@@ -937,9 +1029,9 @@ std::map<std::uint32_t, Arguments> read(const pe::Image& image, const std::set<s
         });
         if (!more) f.own.variadic = false, f.own.named = 0, f.own.integer[kWindows - 1] = 8;
     }
+    find_pairs(functions);
     drop_what_nobody_gives(functions);
     find_results(functions);
-    find_pairs(functions);
     for (auto& [start, f] : functions) one_of_each_number(f.own);
     find_no_results(functions);
     find_floats(functions);
@@ -958,7 +1050,8 @@ std::map<std::uint32_t, Arguments> read(const pe::Image& image, const std::set<s
         const auto from = callers.find(callee);
         const auto what = functions.find(callee);
         if (from == callers.end() || what == functions.end()) continue;
-        const Arguments reads = what->second.own;
+        Arguments reads = what->second.own;
+        if (reads.convention == Convention::SystemV) reads.maybe_integer &= static_cast<std::uint8_t>(~what->second.unlikely), reads.maybe_floating &= static_cast<std::uint8_t>(~what->second.unlikely_floating);
         for (const std::uint32_t caller : from->second) {
             Function& f = functions.at(caller);
             for (const Site& s : f.sites)
@@ -968,7 +1061,8 @@ std::map<std::uint32_t, Arguments> read(const pe::Image& image, const std::set<s
     std::map<std::uint32_t, Arguments> out;
     for (auto& [start, f] : functions) {
         const std::array<std::uint8_t, kRegisters> here = f.own.integer;
-        const std::uint8_t maybe = f.own.maybe_integer;
+        const std::uint8_t maybe = f.own.convention == Convention::SystemV ? static_cast<std::uint8_t>(f.own.maybe_integer & ~f.unlikely) : f.own.maybe_integer;
+        if (f.own.convention == Convention::SystemV) f.own.maybe_floating &= static_cast<std::uint8_t>(~f.unlikely_floating);
         f.own.integer.fill(0);
         if (f.own.convention == Convention::SystemV) {
             f.own.maybe_integer = 0;

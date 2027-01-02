@@ -15,6 +15,7 @@
  */
 #include "decompile/engine/core/cpp/expression.hh"
 #include "decompile/engine/core/cpp/database.hh"
+#include "decompile/engine/core/cpp/funcdata.hh"
 
 namespace ghidra {
 
@@ -205,6 +206,8 @@ int4 BooleanMatch::evaluate(Varnode *vn1,Varnode *vn2,int4 depth)
     int4 slot2 = 0;
     bool reorder;
     if (opc1 != get_booleanflip(opc2,reorder))
+      return uncorrelated;
+    if ((opc1 == CPUI_FLOAT_LESS || opc1 == CPUI_FLOAT_LESSEQUAL) && op1->getParent()->getFuncdata()->getArch()->float_order_exact)
       return uncorrelated;
     if (reorder) slot2 = 1;
     if (!varnodeSame(op1->getIn(slot1),op2->getIn(slot2)))

@@ -198,6 +198,11 @@ class Machine : public SleighArchitecture {
   void resolveArchitecture(void) override {
     archid = getTarget();
     SleighArchitecture::resolveArchitecture();
+    // (its compilers turn no comparison round that a number which is none decides, and say where one may be: with the flags of `ucomisd`)
+    if (archid.find("x86:LE:64") != string::npos) {
+      float_order_exact = true;
+      nan_ignore_compare = false;
+    }
   }
  public:
   Machine(const string& fname, const string& target, ostream* estream, Image* image)

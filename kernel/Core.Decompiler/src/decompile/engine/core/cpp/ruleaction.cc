@@ -357,6 +357,11 @@ int4 RuleOrConsume::applyOp(PcodeOp *op,Funcdata &data)
   int4 size = outvn->getSize();
   if (size > sizeof(uintb)) return 0; // FIXME: uintb should be arbitrary precision
   uintb consume = outvn->getConsume();
+  // A switch's value is used for more than the address made of it: an index whose top bits the multiplication by the size of an entry
+  // loses ( V ^ 0x8000000000000000 ) is the number the cases are given in, and is read whole once they are known.
+  if (op->code() == CPUI_INT_XOR && op->getIn(1)->isConstant() && (consume & op->getIn(1)->getNZMask()) == 0 && op->getIn(1)->getOffset() > consume)
+    for(int4 i=0;i<data.numJumpTables();++i)
+      if (!data.getJumpTable(i)->isLabelled()) return 0;
   if ((consume & op->getIn(0)->getNZMask()) == 0) {
     data.opRemoveInput(op,0);
     data.opSetOpcode(op, CPUI_COPY);
@@ -5517,6 +5522,7 @@ int4 RuleBoolNegate::applyOp(PcodeOp *op,Funcdata &data)
   vn = op->getIn(0);
   if (!vn->isWritten()) return 0;
   flip_op = vn->getDef();
+  if (data.getArch()->float_order_exact && (flip_op->code() == CPUI_FLOAT_LESS || flip_op->code() == CPUI_FLOAT_LESSEQUAL)) return 0;
 
   list<PcodeOp *>::const_iterator iter;
 
@@ -9797,6 +9803,183 @@ int4 RuleIgnoreNan::applyOp(PcodeOp *op,Funcdata &data)
     }
   }
   return (count > 0) ? 1 : 0;
+}
+
+/// \class RuleFloatTruth
+/// \brief Write a boolean expression over one pair of floating-point values as the one comparison it is
+///
+/// Two values are in one of four orders: less, equal, greater, or none (one of them is NaN).  An expression of comparisons
+/// of the two and of NaN tests is true in some of these, and where a comparison, or the negation of one, is true in the same:
+///  - `NAN(V) || NAN(W) || V == W || V < W   =>  !(W < V)`
+///  - `V == W && !NAN(V) && !NAN(W)          =>  V == W`
+/// Only for an Architecture with \e float_order_exact.
+void RuleFloatTruth::getOpList(vector<uint4> &oplist) const
+
+{
+  oplist.push_back(CPUI_BOOL_AND);
+  oplist.push_back(CPUI_BOOL_OR);
+  oplist.push_back(CPUI_BOOL_NEGATE);
+}
+
+/// The two values compared somewhere in the expression
+bool RuleFloatTruth::findPair(Varnode *vn,int4 depth)
+
+{
+  if (!vn->isWritten()) return false;
+  PcodeOp *op = vn->getDef();
+  switch(op->code()) {
+  case CPUI_FLOAT_LESS:
+  case CPUI_FLOAT_LESSEQUAL:
+  case CPUI_FLOAT_EQUAL:
+  case CPUI_FLOAT_NOTEQUAL:
+    a = op->getIn(0);
+    b = op->getIn(1);
+    return true;
+  case CPUI_BOOL_AND:
+  case CPUI_BOOL_OR:
+    if (depth == 0) return false;
+    return findPair(op->getIn(0),depth-1) || findPair(op->getIn(1),depth-1);
+  case CPUI_BOOL_NEGATE:
+    if (depth == 0) return false;
+    return findPair(op->getIn(0),depth-1);
+  default:
+    return false;
+  }
+}
+
+bool RuleFloatTruth::same(const Varnode *x,const Varnode *y)
+
+{
+  return x == y || (x->isConstant() && y->isConstant() && x->getSize() == y->getSize() && x->getOffset() == y->getOffset());
+}
+
+/// The orders in which the expression is true, or -1 where it has anything else in it
+int4 RuleFloatTruth::truth(Varnode *vn,int4 depth) const
+
+{
+  if (!vn->isWritten()) return -1;
+  PcodeOp *op = vn->getDef();
+  OpCode opc = op->code();
+  if (opc == CPUI_BOOL_NEGATE || opc == CPUI_BOOL_AND || opc == CPUI_BOOL_OR) {
+    if (depth == 0) return -1;
+    int4 x = truth(op->getIn(0),depth-1);
+    if (x < 0) return -1;
+    if (opc == CPUI_BOOL_NEGATE) return every & ~x;
+    int4 y = truth(op->getIn(1),depth-1);
+    if (y < 0) return -1;
+    return (opc == CPUI_BOOL_AND) ? (x & y) : (x | y);
+  }
+  if (opc == CPUI_FLOAT_NAN) {
+    if (same(op->getIn(0),a)) return first_none | both_none;
+    if (same(op->getIn(0),b)) return second_none | both_none;
+    return -1;
+  }
+  if (opc != CPUI_FLOAT_LESS && opc != CPUI_FLOAT_LESSEQUAL && opc != CPUI_FLOAT_EQUAL && opc != CPUI_FLOAT_NOTEQUAL) return -1;
+  bool straight = same(op->getIn(0),a) && same(op->getIn(1),b);
+  if (!straight && !(same(op->getIn(0),b) && same(op->getIn(1),a))) return -1;
+  if (opc == CPUI_FLOAT_EQUAL) return equal;
+  if (opc == CPUI_FLOAT_NOTEQUAL) return every & ~equal;
+  return (straight ? less : greater) | (opc == CPUI_FLOAT_LESSEQUAL ? equal : 0);
+}
+
+/// The expression is true where the two are equal and where there is no order.  Is the latter decided by the branch before or after it?
+bool RuleFloatTruth::decidedByNext(PcodeOp *op,int4 care) const
+
+{
+  const int4 none = (first_none | second_none | both_none) & care;
+  PcodeOp *branch = op->getOut()->loneDescend();
+  bool negated = false;
+  while(branch != (PcodeOp *)0 && branch->code() == CPUI_BOOL_NEGATE) {
+    negated = !negated;
+    branch = branch->getOut()->loneDescend();
+  }
+  if (branch == (PcodeOp *)0 || branch->code() != CPUI_CBRANCH) return false;
+  if (branch->isBooleanFlip()) negated = !negated;
+  const BlockBasic *block = branch->getParent();
+  if (block->sizeOut() != 2) return false;
+  // The one behind it: where there is no order it goes on to where the unequal ones go
+  const FlowBlock *then = block->getOut(negated ? 0 : 1), *otherwise = block->getOut(negated ? 1 : 0);
+  PcodeOp *last = then->lastOp();
+  if (then->sizeIn() == 1 && last != (PcodeOp *)0 && last->code() == CPUI_CBRANCH && then->sizeOut() == 2) {
+    int4 t = truth(last->getIn(1),4);
+    if (t >= 0) {
+      t &= care;
+      if (last->isBooleanFlip()) t = care & ~t;
+      if ((t & none) == none && (t & equal) == 0 && then->getOut(1) == otherwise) return true;
+      if ((t & none) == 0 && (t & equal) != 0 && then->getOut(0) == otherwise) return true;
+    }
+  }
+  // The one before it: it is not reached where there is no order
+  if (block->sizeIn() == 1) {
+    const FlowBlock *before = block->getIn(0);
+    last = before->lastOp();
+    if (last != (PcodeOp *)0 && last->code() == CPUI_CBRANCH && before->sizeOut() == 2 && before->getOut(0) != before->getOut(1)) {
+      int4 t = truth(last->getIn(1),4);
+      if (t >= 0) {
+	t &= care;
+	if (last->isBooleanFlip()) t = care & ~t;
+	if (before->getOut(0) == block) t = care & ~t;
+	if ((t & none) == 0) return true;
+      }
+    }
+  }
+  return false;
+}
+
+int4 RuleFloatTruth::applyOp(PcodeOp *op,Funcdata &data)
+
+{
+  if (!data.getArch()->float_order_exact) return 0;
+  Varnode *out = op->getOut();
+  if (!findPair(out,5)) return 0;
+  if ((!a->isConstant() && a->isFree()) || (!b->isConstant() && b->isFree())) return 0;
+  if (same(a,b)) return 0;
+  int4 is = truth(out,5);
+  if (is < 0) return 0;
+  int4 care = every;
+  if (b->isConstant()) care &= ~(second_none | both_none);	// (a constant is a number)
+  if (a->isConstant()) care &= ~(first_none | both_none);
+  is &= care;
+  const int4 none = first_none | second_none | both_none;
+  struct Form { int4 in; OpCode opc; bool swap; bool negate; };
+  static const Form forms[] = {
+    { less, CPUI_FLOAT_LESS, false, false }, { less | equal, CPUI_FLOAT_LESSEQUAL, false, false },
+    { greater, CPUI_FLOAT_LESS, true, false }, { greater | equal, CPUI_FLOAT_LESSEQUAL, true, false },
+    { equal, CPUI_FLOAT_EQUAL, false, false }, { less | greater | none, CPUI_FLOAT_NOTEQUAL, false, false },
+    { equal | greater | none, CPUI_FLOAT_LESS, false, true }, { greater | none, CPUI_FLOAT_LESSEQUAL, false, true },
+    { less | equal | none, CPUI_FLOAT_LESS, true, true }, { less | none, CPUI_FLOAT_LESSEQUAL, true, true } };
+  const Form *found = (const Form *)0;
+  for(const Form &f : forms)
+    if ((f.in & care) == is) {
+      found = &f;
+      break;
+    }
+  if (found == (const Form *)0) {
+    if (is == ((equal | none) & care) && decidedByNext(op,care)) found = &forms[4];
+    else return 0;
+  }
+  if (op->code() == CPUI_BOOL_NEGATE) {
+    if (found->negate && op->getIn(0)->getDef()->getOpcode()->isFloatingPointOp()) return 0;	// (written so already)
+  }
+  vector<Varnode *> in;
+  Varnode *x = found->swap ? b : a, *y = found->swap ? a : b;
+  in.push_back(x->isConstant() ? data.newConstant(x->getSize(),x->getOffset()) : x);
+  in.push_back(y->isConstant() ? data.newConstant(y->getSize(),y->getOffset()) : y);
+  if (!found->negate) {
+    data.opSetOpcode(op,found->opc);
+    data.opSetAllInput(op,in);
+    return 1;
+  }
+  PcodeOp *compare = data.newOp(2,op->getAddr());
+  data.opSetOpcode(compare,found->opc);
+  Varnode *result = data.newUniqueOut(1,compare);
+  data.opSetAllInput(compare,in);
+  data.opInsertBefore(compare,op);
+  vector<Varnode *> one;
+  one.push_back(result);
+  data.opSetOpcode(op,CPUI_BOOL_NEGATE);
+  data.opSetAllInput(op,one);
+  return 1;
 }
 
 /// \class RuleUnsigned2Float

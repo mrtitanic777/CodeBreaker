@@ -92,6 +92,19 @@ CB_TEST("formats.pe_x64_flow.no_ops_are_padding_and_a_switchs_cases_are_no_funct
     CB_CHECK(formats::pe_x64_flow::tables(pe::Image::parse(f), {0x1000, 0x1050, 0x1070}) == tables);
 });
 
+// The last byte of a jump on a condition is CC, as padding is: what is behind it is the same function's, though a jump leads there.
+CB_TEST("formats.pe_x64_flow.a_distance_of_cc_is_no_padding", [] {
+    Bytes f = image(false);
+    std::fill(f.begin() + 0x400, f.begin() + 0x600, std::uint8_t{0xCC});
+    code(f, 0x1000, {0x85, 0xC9, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90});   // test ecx, ecx
+    for (std::uint32_t at = 0x1008; at < 0x103C; ++at) code(f, at, {0x90});
+    code(f, 0x1018, {0xEB, 0x26});                                       // jmp 0x1040
+    code(f, 0x103C, {0xFF, 0xC9, 0x72, 0xCC});                           // dec ecx ; jb 0x100C
+    code(f, 0x1040, {0x31, 0xC0, 0xC3});
+    const std::vector<std::uint32_t> want = {0x1000};
+    CB_CHECK(pe::Image::parse(f).x64_function_starts() == want);
+});
+
 CB_TEST("formats.pe_x64_flow.an_exception_directory_is_believed", [] {
     const std::vector<std::uint32_t> want = {0x1000, 0x1020};
     CB_CHECK(pe::Image::parse(image(true)).x64_function_starts() == want);

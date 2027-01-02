@@ -449,6 +449,8 @@ SourceX64 source_x64(const ModuleX64& module, const OrderedMap<std::string, std:
 // variables, unnamed fields, 128-bit products, whole-array assignments, labels at a block's end, locals it reaches as pointers.
 // (`wide_fields`: the structures' fields of 9 to 16 bytes, `structure.f_10`, and how many)
 std::string x64_function_text(std::string_view text, const std::map<std::string, std::int64_t>& struct_sizes = {}, const std::map<std::string, int>& wide_fields = {});
+// `s` with the plain numbers its calls pass from argument `first` on (those on the stack) eight bytes wide, which a call without a prototype does not make them.
+std::string whole_numbers_on_the_stack(std::string s, std::size_t first);
 // A system call stub's number (`mov eax, N` before its `syscall`, in its first bytes) and its text written as the stub does it:
 // the four register arguments taken and handed to the call of that number, whose result it gives back.
 std::optional<std::uint32_t> system_call_number(ByteView code);

@@ -92,6 +92,7 @@ CB_TEST("decompile.c_text_wide.a_structures_field_of_16_bytes", [] {
     };
     CB_CHECK_EQ(fields("param_1->f_10 = ax;"), "__cb_wst(param_1->f_10, 16, __cb_wl(ax, 16));");
     CB_CHECK_EQ(fields("ax = param_1->f_0 | param_1->f_10;"), "__cb_wst(ax, 16, __cb_wor(__cb_wl(param_1->f_0, 16), __cb_wl(param_1->f_10, 16)));");
+    CB_CHECK_EQ(fields("ax = *&param_1->f_10 | *&param_1->f_0;"), "__cb_wst(ax, 16, __cb_wor(__cb_wl(param_1->f_10, 16), __cb_wl(param_1->f_0, 16)));");
     CB_CHECK_EQ(fields("v = *(uint8 *)(param_1->f_0 + v);"), "v = *(uint8 *)(param_1->f_0 + v);");
     CB_CHECK_EQ(fields("v = (uint8)param_1->f_0[v];"), "v = (uint8)param_1->f_0[v];");
     CB_CHECK_EQ(fields("((s_a *)(param_2->f_0 + v))->f_0 = ax;"), "__cb_wst(((s_a *)(param_2->f_0 + v))->f_0, 16, __cb_wl(ax, 16));");

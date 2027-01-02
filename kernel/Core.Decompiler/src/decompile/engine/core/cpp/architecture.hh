@@ -179,6 +179,7 @@ public:
   bool infer_pointers;		///< True if we should infer pointers from constants that are likely addresses
   bool analyze_for_loops;	///< True if we should attempt conversion of \e whiledo loops to \e for loops
   bool as_compiled;	///< True if the output keeps what a compiler needs to make the same code again: the bodies of an \e if in the order of their code, and comparisons with the constant of the instruction
+  bool float_order_exact;	///< True if a comparison of numbers one of which may be none stays what it is: `!(a < b)` is not `b <= a`
   bool nan_ignore_all;		///< True if we should ignore NaN operations, i.e. nan() always returns false
   bool nan_ignore_compare;	///< True if we should ignore NaN operations protecting floating-point comparisons
   vector<AddrSpace *> inferPtrSpaces;	///< Set of address spaces in which a pointer constant is inferable

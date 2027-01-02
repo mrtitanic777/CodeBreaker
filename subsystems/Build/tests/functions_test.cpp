@@ -276,6 +276,10 @@ CB_TEST("build.functions.prototype_and_stand_in", [] {
     CB_CHECK_EQ(prototype("int f(a, b)\nint a;\nchar *b;\n{ }"), "int f(a, b);");
     CB_CHECK_EQ(prototype("no brace or paren"), "no brace or paren;");
     CB_CHECK_EQ(stand_in("int f(int a)\n{ return a; }"), "int f(int a)\n{\n  return 0;\n}\n");
+    CB_CHECK_EQ(stand_in("two_words f(int a)\n{ return g(a); }"), "two_words f(int a)\n{\n  two_words nothing = { 0 };\n  return nothing;\n}\n");
+    CB_CHECK_EQ(stand_in("s_x f(void)\n{ return g(); }"), "s_x f(void)\n{\n  s_x nothing = { 0 };\n  return nothing;\n}\n");
+    CB_CHECK_EQ(stand_in("s_x *f(s_x *a)\n{ return a; }"), "s_x *f(s_x *a)\n{\n  return 0;\n}\n");
+    CB_CHECK_EQ(stand_in("int f(s_x a)\n{ return 1; }"), "int f(s_x a)\n{\n  return 0;\n}\n");
     CB_CHECK_EQ(stand_in("void g(void)\n{ x = 1; }"), "void g(void)\n{\n}\n");
     // the old-style argument lines are kept in the stand-in: a parameter they declare, left out, would be an int
     CB_CHECK_EQ(stand_in("int f(a)\nchar *a;\n{ return 1; }"), "int f(a)\nchar *a;\n{\n  return 0;\n}\n");

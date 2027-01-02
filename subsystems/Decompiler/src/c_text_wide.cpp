@@ -265,6 +265,13 @@ private:
                 }
                 at_ = back;
             }
+            if (at_ < s_.size() && s_[at_] == '&') {   // (`*&param_1->f_30`, a member of sixteen bytes: the member)
+                const std::size_t back = at_++;
+                space();
+                if (!word_here().empty())
+                    if (const Value v = primary(); v.wide) return v;
+                at_ = back;
+            }
             const Value v = unary();
             if (!v.place.empty()) return {"*" + v.place, 0, false};
             if (v.wide) throw Unknown{};

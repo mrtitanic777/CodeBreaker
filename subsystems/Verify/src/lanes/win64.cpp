@@ -611,6 +611,10 @@ public:
             for (const std::string_view r : {"R10", "R11"}) uc.reg_write(reg(r), v.garbage);
         }
         for (std::size_t a = 0; a < registers.size() && a < v.args.size(); ++a) uc.reg_write(reg(registers[a]), static_cast<std::uint64_t>(v.args[a]));
+        // (and the registers its instructions never read an argument in)
+        if (const auto known = context.arguments.find(entry); v.garbage != 0 && known != context.arguments.end())
+            for (std::size_t a = 0; a < registers.size(); ++a)
+                if (known->second.integer[a] == 0 && (known->second.maybe_integer >> a & 1) == 0) uc.reg_write(reg(registers[a]), v.garbage + 0x1010 * (a + 1));
         for (std::size_t a = 0; a < formats::pe_x64_arguments::floating_registers(called_.convention) && a < v.args.size(); ++a) {
             // (the same argument as a floating-point one: its number)
             const double as_double = static_cast<double>(v.args[a]);
@@ -623,6 +627,35 @@ public:
 
     core16::Uc& uc() { return *uc_; }
     std::uint64_t rsp() const { return rsp_; }
+
+    // Garbage in the registers a call need not keep, after each call the code at `own` makes: what the function called happened to leave there is nothing it gave.
+    // (Not in RAX and, in the System V convention, RDX: its result.)
+    void spoil_after_calls(std::pair<std::uint64_t, std::uint64_t> own) {
+        uc_->hook_add_code(
+            [this](core16::Uc& m, std::uint64_t address, std::uint32_t size) {
+                const std::uint64_t call = std::exchange(last_, address), after = std::exchange(next_, address + size);
+                if (after != address || size == 0 || call == 0) return;
+                const Bytes code = m.mem_read(call, static_cast<std::size_t>(after - call));
+                const std::size_t op = !code.empty() && code[0] >= 0x40 && code[0] < 0x50 ? 1 : 0;   // (REX)
+                const bool direct = op < code.size() && code[op] == 0xE8;
+                if (!direct && !(op + 1 < code.size() && code[op] == 0xFF && (code[op + 1] >> 3 & 7) == 2)) return;
+                Convention convention = called_.convention;
+                if (direct && code.size() >= op + 5) {
+                    std::int32_t away = 0;
+                    std::memcpy(&away, code.data() + op + 1, 4);
+                    if (const auto callee = context_.arguments.find(after + static_cast<std::uint64_t>(static_cast<std::int64_t>(away))); callee != context_.arguments.end()) {
+                        if (callee->second.own_convention) return;
+                        convention = callee->second.convention;
+                    }
+                }
+                std::uint64_t n = 0;
+                for (const std::string_view r : {"RCX", "R8", "R9", "R10", "R11"}) m.reg_write(reg(r), v_.garbage + 0x10100 * ++n);
+                if (convention == Convention::SystemV)
+                    for (const std::string_view r : {"RSI", "RDI"}) m.reg_write(reg(r), v_.garbage + 0x10100 * ++n);
+                else m.reg_write(reg("RDX"), v_.garbage + 0x10100 * ++n);
+            },
+            own.first, own.second - 1);
+    }
     const std::vector<std::pair<std::string, std::uint64_t>>& answered() const { return answered_; }
     // Memory at an address the next instruction reads, made now as it would be then.
     void make_ready(std::uint64_t address, unsigned size) {
@@ -827,6 +860,7 @@ private:
     std::uint64_t landing_size_ = 0, callees_size_ = 0, rsp_ = 0;
     std::set<std::uint64_t> pages_;
     std::vector<std::pair<std::string, std::uint64_t>> answered_;
+    std::uint64_t last_ = 0, next_ = 0;           // (spoil_after_calls) the last instruction of its own it ran, and the one behind that
     bool ended_ = false;                          // it called a function that never returns
     std::optional<std::uint64_t> elsewhere_;      // where a call went that holds no code
     Record record_;
@@ -944,6 +978,7 @@ compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_
                     if (const auto table = context.tables.find(address); table != context.tables.end()) from_table = &table->second;
                 },
                 own->first, own->second - 1);
+        if (own && v.garbage != 0) machine.spoil_after_calls(*own);
         std::string fault;
         const std::string exit = machine.run(most_steps, &fault);
         if (traced != nullptr && !fault.empty())
@@ -957,7 +992,7 @@ compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_
         fp.exit = exit;
         fp.truncated = exit == compare::kExitTruncated;
         // (a compiler leaves a switch's test out where the value has no other: what the original does with one is no behaviour of the program's)
-        if (past_table || (from_table != nullptr && !fp.truncated)) fp.err = "a switch was given a value its table has nothing for";
+        if (past_table || from_table != nullptr) fp.err = "a switch was given a value its table has nothing for";
         for (std::size_t k = 0; k < covered.size(); ++k)
             if (covered[k]) fp.cov.push_back(static_cast<std::int64_t>(own->first + k));
         if (exit == compare::kExitReturned) {
@@ -971,10 +1006,12 @@ compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_
             if (const auto known = context.arguments.find(original != context.originals.end() ? original->second : entry); known != context.arguments.end() && !floating)
                 result &= mask_of(known->second.result);
             if (how.pair && result_kind == 0) {   // (both words of it, as one number)
+                if (traced != nullptr) traced->low = result;
                 std::uint64_t high = uc->reg_read(reg("RDX"));
                 if (rebuilt)
                     if (const auto o = context.originals.find(high); o != context.originals.end()) high = o->second;
                 if (high >= kStackBase && high < kStackBase + kStackSize) high = kStackBase;
+                if (traced != nullptr) traced->high = high;
                 result ^= (high + 0x9E3779B97F4A7C15) * 0xBF58476D1CE4E5B9;
             }
             if (result_kind == kLowFourBytes || result_kind == kFloatFour) result &= mask_of(4);   // (a 32-bit result: what is above it nobody may read)
@@ -1661,49 +1698,65 @@ std::vector<std::string> parts(const std::string& call) {
 }  // namespace
 
 compare::Fingerprint Win64Lane::less_its_garbage(const Context& context, const Item& item, const Vector& v, const compare::Fingerprint& first, compare::Fingerprint made) {
-    constexpr std::uint64_t kGarbage = 0x5B6D3A17C4E92F80;
-    Vector other = v;
-    other.garbage = kGarbage;
-    Traced a, a_other, b;
-    const compare::Fingerprint moved = fingerprint(context, item.va, other, false, item.result_kind, std::nullopt, &a_other);
-    (void)fingerprint(context, item.va, v, false, item.result_kind, std::nullopt, &a);
-    const auto decided = [&] {   // (what it does, or whom it calls, is another thing altogether)
-        if (moved.exit != first.exit || moved.deps.size() != first.deps.size()) return true;
-        for (std::size_t k = 0; k < first.deps.size(); ++k) {
-            const std::vector<std::string> x = parts(first.deps[k]), y = parts(moved.deps[k]);
-            if (x.size() != y.size() || x[0] != y[0]) return true;
-        }
-        return false;
-    };
+    // (more than one: a byte of the first may be what was there, by chance)
+    static constexpr std::uint64_t kGarbage[] = {0x5B6D3A17C4E92F80, 0xA7C2951F386D5BE8, 0x3D19E8C6527BA450};
     if (first.truncated) return made;
-    if (decided()) {
-        made = first;
-        made.truncated = true;
-        return made;
+    struct Other {
+        compare::Fingerprint moved;
+        Traced left;
+    };
+    std::vector<Other> others;
+    Traced a, b;
+    (void)fingerprint(context, item.va, v, false, item.result_kind, std::nullopt, &a);
+    for (const std::uint64_t garbage : kGarbage) {
+        Vector on = v;
+        on.garbage = garbage;
+        Other o;
+        o.moved = fingerprint(context, item.va, on, false, item.result_kind, std::pair{item.va, item.end}, &o.left);
+        bool decided = o.moved.exit != first.exit || o.moved.deps.size() != first.deps.size();   // (what it does, or whom it calls, is another thing altogether)
+        for (std::size_t k = 0; k < first.deps.size() && !decided; ++k) {
+            const std::vector<std::string> x = parts(first.deps[k]), y = parts(o.moved.deps[k]);
+            decided = x.size() != y.size() || x[0] != y[0];
+        }
+        if (decided) {
+            made = first;
+            made.truncated = true;
+            return made;
+        }
+        others.push_back(std::move(o));
     }
     if (made.exit != first.exit || made.deps.size() != first.deps.size()) return made;
     std::vector<std::string> deps = made.deps;
     for (std::size_t k = 0; k < first.deps.size(); ++k) {
         if (first.deps[k] == made.deps[k]) continue;
-        const std::vector<std::string> x = parts(first.deps[k]), y = parts(made.deps[k]), z = parts(moved.deps[k]);
+        const std::vector<std::string> x = parts(first.deps[k]), y = parts(made.deps[k]);
         if (x.size() != y.size() || x[0] != y[0]) return made;
         for (std::size_t n = 1; n < x.size(); ++n)
-            if (x[n] != y[n] && x[n] == z[n]) return made;
+            if (x[n] != y[n] && std::ranges::all_of(others, [&](const Other& o) { return parts(o.moved.deps[k])[n] == x[n]; })) return made;
         deps[k] = first.deps[k];
     }
-    if (first.ret != made.ret && first.ret == moved.ret) return made;
+    if (first.ret != made.ret || first.writes != made.writes) (void)fingerprint(context, item.rebuilt_va, v, true, item.result_kind, std::nullopt, &b);
+    if (first.ret != made.ret) {
+        const auto given = [&](const auto& what) { return std::ranges::all_of(others, [&](const Other& o) { return what(o) == what(Other{first, a}); }); };
+        if (given([](const Other& o) { return o.moved.ret; })) return made;
+        if (a.low != b.low && given([](const Other& o) { return o.left.low; })) return made;   // (each of two words for itself)
+        if (a.high != b.high && given([](const Other& o) { return o.left.high; })) return made;
+    }
     if (first.writes != made.writes) {
-        (void)fingerprint(context, item.rebuilt_va, v, true, item.result_kind, std::nullopt, &b);
-        if (a.left.size() != b.left.size() || a.left.size() != a_other.left.size()) return made;
+        if (a.left.size() != b.left.size() || std::ranges::any_of(others, [&](const Other& o) { return o.left.left.size() != a.left.size(); })) return made;
         for (std::size_t at = 0; at < a.left.size(); ++at)
-            if (a.left[at] != b.left[at] && a.left[at] == a_other.left[at]) return made;
+            if (a.left[at] != b.left[at] && std::ranges::all_of(others, [&](const Other& o) { return o.left.left[at] == a.left[at]; })) return made;
         for (const auto& [at, value] : b.elsewhere)
             if (!a.elsewhere.contains(at)) return made;
         for (const auto& [at, value] : a.elsewhere) {
-            const auto there = b.elsewhere.find(at), another = a_other.elsewhere.find(at);
+            const auto there = b.elsewhere.find(at);
             if (there != b.elsewhere.end() && there->second == value) continue;
             const std::uint64_t differs = there == b.elsewhere.end() ? ~std::uint64_t{0} : there->second ^ value;
-            const std::uint64_t garbage = another == a_other.elsewhere.end() ? ~std::uint64_t{0} : another->second ^ value;
+            std::uint64_t garbage = 0;
+            for (const Other& o : others) {
+                const auto another = o.left.elsewhere.find(at);
+                garbage |= another == o.left.elsewhere.end() ? ~std::uint64_t{0} : another->second ^ value;
+            }
             for (int k = 0; k < 64; k += 8)
                 if ((differs >> k & 0xFF) != 0 && (garbage >> k & 0xFF) == 0) return made;
         }
@@ -1848,6 +1901,9 @@ store::Judgement Win64Lane::judge_function(const Context& context, const Item& i
             if (const compare::Difference d = compare::first_difference(first, made); d == compare::Difference::Deps || d == compare::Difference::Ret) made = less_its_place(context, item, v, first, std::move(made));
             if (compare::first_difference(first, made) == compare::Difference::Writes && differs_by_place_alone(context, item, v)) made.writes = first.writes;
             if (compare::first_difference(first, made) != compare::Difference::None) made = less_its_garbage(context, item, v, first, std::move(made));
+            // (cut off on both sides, the rebuilt one some calls earlier: its loop is some instructions longer)
+            if (made.truncated && first.truncated && made.deps.size() < first.deps.size() && std::equal(made.deps.begin(), made.deps.end(), first.deps.begin()))
+                made = fingerprint(context, item.rebuilt_va, v, true, item.result_kind, std::nullopt, nullptr, kLonger);
             if (made.truncated && !first.truncated) return fingerprint(context, item.rebuilt_va, v, true, item.result_kind, std::nullopt, nullptr, kLonger);
             if (first.truncated && !made.truncated) {
                 const compare::Fingerprint whole = fingerprint(context, item.va, v, false, item.result_kind, std::nullopt, nullptr, kLonger);

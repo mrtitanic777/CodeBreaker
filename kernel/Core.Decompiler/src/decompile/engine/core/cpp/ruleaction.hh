@@ -1480,6 +1480,23 @@ public:
   virtual int4 applyOp(PcodeOp *op,Funcdata &data);
 };
 
+class RuleFloatTruth : public Rule {
+  enum { less = 1, equal = 2, greater = 4, first_none = 8, second_none = 16, both_none = 32, every = 63 };	// The orders two values are in
+  Varnode *a,*b;		///< The two compared
+  static bool same(const Varnode *x,const Varnode *y);
+  bool findPair(Varnode *vn,int4 depth);
+  int4 truth(Varnode *vn,int4 depth) const;
+  bool decidedByNext(PcodeOp *op,int4 care) const;
+public:
+  RuleFloatTruth(const string &g) : Rule( g, 0, "floattruth"), a((Varnode *)0), b((Varnode *)0) {}	///< Constructor
+  virtual Rule *clone(const ActionGroupList &grouplist) const {
+    if (!grouplist.contains(getGroup())) return (Rule *)0;
+    return new RuleFloatTruth(getGroup());
+  }
+  virtual void getOpList(vector<uint4> &oplist) const;
+  virtual int4 applyOp(PcodeOp *op,Funcdata &data);
+};
+
 class RuleUnsigned2Float : public Rule {
 public:
   RuleUnsigned2Float(const string &g) : Rule( g, 0, "unsigned2float") {}	///< Constructor

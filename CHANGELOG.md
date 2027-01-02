@@ -18,7 +18,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   declared as such, each function gets the arguments its own instructions read, `printf`-like functions are written with `...`, a switch keeps the length of its own table, and 128-bit values are C
   that compiles. Loads and stores of globals keep their order. The check of 64-bit functions gives pointers, lists and values the function itself asks for, and no longer counts as a difference what the
   original only found left over in a register or on the stack. A rebuilt function that calls something nothing defines is reported as not compiling, where it was judged for calling nothing.
-  Of the C++ tool as816 of Picasso PC, 170 of 232 functions are verified, 57 weakly, 4 differ and 1 does not compile; the numbers of others are in
+  Comparisons of fractions are right where one of them is no number (NaN), a switch over a Rust enum takes the case the original takes, and a second result word handed straight on to another
+  function is an argument of it. Of the C++ tool as816 of Picasso PC, 170 of 232 functions are verified, 57 weakly, 4 differ and 1 does not compile; the numbers of others are in
   [Tested software](docs/guides/tested-software.md). Functions of Unix's convention need Visual Studio's clang to be checked.
 ## 4.1.0 — 2027-01-01
 

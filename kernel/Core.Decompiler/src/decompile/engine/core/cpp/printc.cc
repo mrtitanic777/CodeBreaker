@@ -2718,6 +2718,7 @@ bool PrintC::checkPrintNegation(const Varnode *vn)
   if (!vn->isWritten()) return false;
   const PcodeOp *op = vn->getDef();
   bool reorder = false;
+  if (glb->float_order_exact && (op->code() == CPUI_FLOAT_LESS || op->code() == CPUI_FLOAT_LESSEQUAL)) return false;
   OpCode opc = get_booleanflip(op->code(),reorder); // This is the set of ops that can be negated as a token
   if (opc == CPUI_MAX)
     return false;

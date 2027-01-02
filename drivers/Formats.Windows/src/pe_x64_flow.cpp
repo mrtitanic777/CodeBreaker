@@ -7,6 +7,7 @@
 #include <optional>
 #include <set>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/capstone_api.hpp"
@@ -103,19 +104,23 @@ private:
         const std::uint8_t* p = c.bytes.data();
         std::size_t left = c.bytes.size();
         std::uint64_t address = c.rva;
-        bool ended = true;
+        bool ended = true, padded = false;
         std::map<unsigned, std::uint64_t> taken;   // register -> the address a `lea` put there
         std::optional<std::uint64_t> relative;     // a table a distance was read from, until the jump
         while (left != 0) {
             if (!cs::api().cs_disasm_iter(engine_.handle(), &p, &left, &address, engine_.slot())) {
                 ++p, --left, ++address;
-                ended = false;
+                ended = false, padded = true;   // (no code: what is behind it may be anything)
                 continue;
             }
             const cs_insn& i = *engine_.slot();
             const std::string_view name = i.mnemonic;
             const cs_x86& x = i.detail->x86;
-            if (name == "nop" || name == "int3") continue;
+            if (name == "nop" || name == "int3") {
+                padded = true;
+                continue;
+            }
+            if (!ended && !std::exchange(padded, false) && i.address % kAlignment == 0) run_into_.insert(static_cast<std::uint32_t>(i.address));
             // (a jump on a condition reads flags nobody has set: no function starts with one)
             const bool conditional = name.starts_with('j') && name != "jmp";
             if (ended && !conditional && i.address % kAlignment == 0 && c.bytes[i.address - c.rva] != 0) after_padding_.insert(static_cast<std::uint32_t>(i.address));
@@ -213,6 +218,7 @@ private:
         const std::size_t at = static_cast<std::size_t>(rva - c->rva);
         if (c->bytes[at] == kInt3 || c->bytes[at] == 0 || cases_.contains(static_cast<std::uint32_t>(rva))) return false;
         if (after_padding_.contains(static_cast<std::uint32_t>(rva))) return true;
+        if (run_into_.contains(static_cast<std::uint32_t>(rva))) return false;   // (`jb` with a distance of CC before it)
         return at == 0 || c->bytes[at - 1] == kInt3 || c->bytes[at - 1] == kRet;
     }
 
@@ -284,6 +290,7 @@ private:
         if (target < start) return true;
         if (target < at) return false;
         const Code* c = holding(target);
+        if (run_into_.contains(static_cast<std::uint32_t>(target))) return false;
         return c->bytes[static_cast<std::size_t>(target - c->rva) - 1] == kInt3 || (after_padding_.contains(static_cast<std::uint32_t>(target)) && starts_.contains(static_cast<std::uint32_t>(target)));
     }
 
@@ -291,6 +298,7 @@ private:
     std::vector<Code> code_;
     std::set<std::uint32_t> starts_;
     std::set<std::uint32_t> after_padding_;             // aligned, after an end and nothing but padding
+    std::set<std::uint32_t> run_into_;                  // aligned, and the instruction before goes on to it
     std::set<std::uint32_t> after_end_;                 // the same, aligned or not
     std::vector<std::pair<std::uint32_t, std::uint32_t>> jumps_;   // every direct jump: from, to
     std::map<std::uint64_t, Table> tables_;             // by the jump through each

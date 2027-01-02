@@ -1236,6 +1236,48 @@ void Heritage::guardCallOverlappingInput(FuncCallSpecs *fc,const Address &addr,c
   }
 }
 
+/// \brief Guard a stack range that holds several of the arguments the called function is known to read
+///
+/// CodeBreaker: one store may write two arguments (`movups [rsp], xmm0` with a string's address and its length). Taken as one argument
+/// of the range's size, neither was what the function reads. Each is pulled out of the range and given by itself.
+/// \param fc is the call site
+/// \param addr is the starting address of the range
+/// \param transAddr is the start of the same range from the callee's stack perspective
+/// \param size is the size of the range in bytes
+/// \return \b true if the range holds more than one argument (and they have been given)
+bool Heritage::guardCallArgumentsWithin(FuncCallSpecs *fc,const Address &addr,const Address &transAddr,int4 size)
+
+{
+  if (fc->getFuncdata() == (Funcdata *)0) return false;
+  if (addr.getSpace()->getType() != IPTR_SPACEBASE || addr.isBigEndian()) return false;
+  const vector<VarnodeData> &read(fc->getFuncdata()->getFuncProto().getArgumentsRead());
+  vector<VarnodeData> within;
+  for(int4 i=0;i<read.size();++i) {
+    if (read[i].space != transAddr.getSpace() || read[i].offset < transAddr.getOffset()) continue;
+    if (read[i].offset + read[i].size <= transAddr.getOffset() + size)
+      within.push_back(read[i]);
+  }
+  if (within.size() < 2) return false;
+  ParamActive *active = fc->getActiveInput();
+  PcodeOp *op = fc->getOp();
+  for(int4 i=0;i<within.size();++i) {
+    Address place(within[i].space,within[i].offset);
+    if (active->whichTrial(place,within[i].size) >= 0) continue;	// Already a trial
+    int4 skip = (int4)(within[i].offset - transAddr.getOffset());
+    PcodeOp *subpieceOp = fd->newOp(2,op->getAddr());
+    fd->opSetOpcode(subpieceOp,CPUI_SUBPIECE);
+    Varnode *wholeVn = fd->newVarnode(size,addr);
+    wholeVn->setActiveHeritage();
+    fd->opSetInput(subpieceOp,wholeVn,0);
+    fd->opSetInput(subpieceOp,fd->newConstant(4,skip),1);
+    Varnode *vn = fd->newVarnodeOut(within[i].size,addr + skip,subpieceOp);
+    fd->opInsertBefore(subpieceOp,op);
+    active->registerTrial(place,within[i].size);
+    fd->opInsertInput(op,vn,op->numInput());
+  }
+  return true;
+}
+
 /// \brief Insert \e created INDIRECT ops, to guard the output of a call
 ///
 /// The potential \e return storage is an \b indirect \b creation at this stage, and the guarded range properly
@@ -1504,7 +1546,10 @@ void Heritage::guardCalls(uint4 fl,const Address &addr,int4 size,vector<Varnode 
     }
     if (fc->isInputActive() && tryregister) {
       int4 inputCharacter = fc->characterizeAsInputParam(transAddr,size);
-      if (inputCharacter == ParamEntry::contains_justified) {	// Call could be using this range as an input parameter
+      if (inputCharacter != ParamEntry::no_containment && guardCallArgumentsWithin(fc,addr,transAddr,size)) {
+	// CodeBreaker: (several arguments written at once, each given)
+      }
+      else if (inputCharacter == ParamEntry::contains_justified) {	// Call could be using this range as an input parameter
 	ParamActive *active = fc->getActiveInput();
 	if (active->whichTrial(transAddr,size)<0) { // If not already a trial
 	  PcodeOp *op = fc->getOp();

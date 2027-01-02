@@ -6307,6 +6307,7 @@ void ActionDatabase::universalAction(Architecture *conf)
 	actprop->addRule( new RuleFuncPtrEncoding("analysis") );
 	actprop->addRule( new RuleSubfloatConvert("floatprecision") );
 	actprop->addRule( new RuleFloatCast("floatprecision") );
+	actprop->addRule( new RuleFloatTruth("floatprecision") );
 	actprop->addRule( new RuleIgnoreNan("floatprecision") );
 	actprop->addRule( new RuleUnsigned2Float("analysis") );
 	actprop->addRule( new RuleInt2FloatCollapse("analysis") );

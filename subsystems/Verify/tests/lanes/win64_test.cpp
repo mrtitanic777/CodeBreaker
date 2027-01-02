@@ -564,10 +564,11 @@ CB_TEST("verify.lanes.win64.a_result_made_of_the_stacks_place_is_no_difference",
 });
 
 CB_TEST("verify.lanes.win64.what_the_original_never_set_is_no_difference", [] {
-    const auto judged = [&](Bytes original, Bytes rebuilt) {
+    const auto judged = [&](Bytes original, Bytes rebuilt, const formats::pe_x64_arguments::Arguments* how = nullptr) {
         Lane::Item item;
         item.va = kCode, item.end = kCode + original.size(), item.rebuilt_va = kRebuilt;
         Lane::Context c = made_of(std::move(original));
+        if (how != nullptr) c.arguments.emplace(kCode, *how);
         Lane::Image image;
         image.base = kRebuilt;
         image.end = kRebuilt + 0x1000;
@@ -588,6 +589,18 @@ CB_TEST("verify.lanes.win64.what_the_original_never_set_is_no_difference", [] {
     // test bl, bl ; js forward ; xor eax, eax ; ret ; push 1 ; pop rax ; ret: what it does hangs on it, and the number with it
     const auto decided = judged({0x84, 0xDB, 0x78, 0x03, 0x31, 0xC0, 0xC3, 0x6A, 0x01, 0x58, 0xC3}, nothing);
     CB_CHECK(passes(decided));
+    // two words of which the second has what no caller gave: each is looked at for itself
+    formats::pe_x64_arguments::Arguments how;
+    how.convention = formats::pe_x64_arguments::Convention::SystemV;
+    how.pair = true;
+    const Bytes other_high = {0x31, 0xC0, 0xBA, 0x07, 0x00, 0x00, 0x00, 0xC3};                       // xor eax, eax ; mov edx, 7 ; ret
+    CB_CHECK(passes(judged({0x31, 0xC0, 0xC3}, other_high, &how)));                                  // xor eax, eax ; ret
+    CB_CHECK(!passes(judged({0xB0, 0x01, 0xC3}, other_high, &how)));                                 // mov al, 1 ; ret: the first is another
+    how.integer[2] = 8;
+    CB_CHECK(!passes(judged({0x31, 0xC0, 0xC3}, other_high, &how)));                                 // (the second is what it was given)
+    how.integer[2] = 0;
+    // push rax ; mov ecx, 5 ; call next ; next: pop rdx ; pop rdx ; xor eax, eax ; mov rdx, rcx ; ret: a register a call need not keep, after one
+    CB_CHECK(passes(judged({0x50, 0xB9, 0x05, 0x00, 0x00, 0x00, 0xE8, 0x00, 0x00, 0x00, 0x00, 0x5A, 0x5A, 0x31, 0xC0, 0x48, 0x89, 0xCA, 0xC3}, other_high, &how)));
 });
 
 }  // namespace cb::verify::lanes
