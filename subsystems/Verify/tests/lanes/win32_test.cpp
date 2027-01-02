@@ -455,6 +455,14 @@ CB_TEST("verify.win32.c_that_reads_what_nothing_gave_is_not_the_same", [] {
     const cb::store::Judgement lost = judged(with("same.dll", {0x33, 0xC0, 0xC3}), Win32Lane::Result::Lost);
     CB_CHECK(lost.verdict == cb::store::Verdict::Divergent);
     CB_CHECK_EQ(lost.reason, std::string("result-lost"));
+    // EAX as it was at the call, for a caller that goes on with it: no C gives that back (KERNEL32's BFF7426D)
+    const Win32Lane::Context keeps(services, with("keeps.dll", {0x50, 0x31, 0xC0, 0x58, 0xC3}));   // push eax; xor eax, eax; pop eax; ret
+    for (const Win32Lane::Result result : {Win32Lane::Result::Lost, Win32Lane::Result::Nothing}) {
+        Win32Lane::Item item;
+        item.result = result;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = dir.path() / "same.dll", item.entry = at;
+        CB_CHECK_EQ(Win32Lane::judge_function(keeps, item).reason, std::string(result == Win32Lane::Result::Lost ? "result-lost" : ""));
+    }
 });
 
 // A call that is sent to the original's function gets there with nothing of the caller's in EAX (KERNEL32's bff7426d gives back the EAX it was called with).

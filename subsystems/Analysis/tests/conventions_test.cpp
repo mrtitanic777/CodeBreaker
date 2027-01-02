@@ -518,6 +518,22 @@ CB_TEST("analyze.conventions.functions_that_leave_eax_as_it_was_give_nothing", [
     CB_CHECK(nothing(true, {}).empty());             // a caller reads what the last call left, through the function that ends with it
 });
 
+// KERNEL32's BFF7426D leaves a critical section; its callers have their results in EAX as they call it.
+CB_TEST("analyze.conventions.a_function_that_puts_eax_away_and_takes_it_back_keeps_it", [] {
+    const auto keeps = [](std::initializer_list<int> body) {
+        test::Asm a(0x401000);
+        a.raw({0x8B, 0x54, 0x24, 0x04}).raw(body).pad_to(0x401020);   // mov edx, [esp + 4] / `body`
+        a.raw({0xFF, 0x0A, 0xC3}).pad_to(0x401040);                   // dec [edx] / ret
+        Image image = program(a, {0x401000, 0x401020}, 0x401040);
+        image.discover();
+        return cv::keep_eax(image, cv::functions(image, call_graph::build(image))).contains(0x401000);
+    };
+    CB_CHECK(keeps({0x50, 0xE8, 0x16, 0, 0, 0, 0x58, 0xC2, 0x04, 0}));               // push eax / call 401020 / pop eax / ret 4
+    CB_CHECK(!keeps({0x50, 0x52, 0xE8, 0x15, 0, 0, 0, 0x58, 0x59, 0xC2, 0x04, 0}));   // push eax / push edx / call / pop eax / pop ecx / ret 4
+    CB_CHECK(!keeps({0x31, 0xC0, 0x50, 0xE8, 0x14, 0, 0, 0, 0x58, 0xC2, 0x04, 0}));   // xor eax, eax first
+    CB_CHECK(!keeps({0x50, 0xE8, 0x16, 0, 0, 0, 0x59, 0xC2, 0x04, 0}));               // pop ecx
+});
+
 // KERNEL32's BFF76994 adds two numbers of 64 bits; who calls it reads the upper half in EDX.
 CB_TEST("analyze.conventions.a_result_whose_upper_half_is_read_is_one_of_64_bits", [] {
     const auto wide = [](std::initializer_list<int> reads, std::initializer_list<int> sets) {

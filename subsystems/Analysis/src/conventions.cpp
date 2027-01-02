@@ -863,8 +863,8 @@ namespace {
 constexpr Va kElsewhere = -1;
 
 // Where the value in a register (EAX or EDX) can come from, before each instruction of a function: 0 stands for the caller's own, a function's start for what a
-// call of it left, kElsewhere for what a call of anything else did. A value the function gave it itself is not told.
-std::vector<std::set<Va>> sources_of(const std::string& reg, const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Facts& facts) {
+// call of it left, kElsewhere for what a call of anything else did. A value the function gave it itself is not told. A call of one in `keeps` changes nothing.
+std::vector<std::set<Va>> sources_of(const std::string& reg, const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Facts& facts, const std::set<Va>& keeps = {}) {
     std::vector<std::set<Va>> before(fn.insns.size());
     std::vector<bool> reached(fn.insns.size(), false);
     std::vector<std::size_t> work;
@@ -883,8 +883,7 @@ std::vector<std::set<Va>> sources_of(const std::string& reg, const Function& fn,
         std::set<Va> sources = before[work.back()];
         work.pop_back();
         if (ins.flow == Flow::Call) {
-            sources.clear();
-            sources.insert(ins.target && facts.contains(*ins.target) ? *ins.target : kElsewhere);
+            if (!ins.target || !keeps.contains(*ins.target)) sources = {ins.target && facts.contains(*ins.target) ? *ins.target : kElsewhere};
         } else if (ins.writes.contains(reg) || (ins.mnemonic.starts_with("pop") && (ins.operands.empty() || (is_register(ins.operands[0]) && fam(ins.operands[0].reg) == reg)))) {
             sources.clear();
         }
@@ -909,7 +908,41 @@ bool takes_eax(const Fact& fact) { return std::find(fact.reg_args.begin(), fact.
 
 }  // namespace
 
+std::set<Va> keep_eax(Image& image, const Facts& facts) {
+    std::set<Va> out;
+    for (const auto& [start, fact] : facts) {
+        const std::vector<Instruction>& code = image.function(start).insns;
+        std::optional<std::int64_t> saved;   // the depth of the stack with EAX on it
+        std::int64_t depth = 0;
+        for (std::size_t i = 0; i < code.size(); ++i) {
+            const Instruction& ins = code[i];
+            if (ins.flow == Flow::Call) {
+                const auto to = ins.target ? facts.find(*ins.target) : facts.end();
+                if (!saved || to == facts.end() || !to->second.removes) break;
+                depth -= *to->second.removes;
+                continue;
+            }
+            const std::optional<std::int64_t> delta = stack_delta(ins);
+            if (ins.flow != Flow::None || !delta) break;
+            const bool eax = ins.operands.size() == 1 && is_register(ins.operands[0]) && ins.operands[0].reg == "eax";
+            if (!saved && eax && ins.mnemonic == "push") {
+                saved = depth += 4;
+                continue;
+            }
+            if (!saved && (ins.writes.contains("eax") || ins.reads.contains("eax"))) break;
+            if (saved && eax && ins.mnemonic == "pop" && depth == *saved && i + 2 == code.size() && code[i + 1].flow == Flow::Return) {
+                out.insert(start);
+                break;
+            }
+            depth += *delta;
+            if (saved && depth < *saved) break;
+        }
+    }
+    return out;
+}
+
 std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& kept) {
+    const std::set<Va> keeps = keep_eax(image, facts);
     std::set<Va> used = kept, out;
     // (an address in the file, or in the code: what calls the function there reads what it likes)
     for (const auto& [at, pointer] : image.pointer_list())
@@ -918,7 +951,7 @@ std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& 
     for (const auto& [start, fact] : facts) {
         const Function& fn = image.function(start);
         const std::unordered_map<Va, std::size_t> index = index_of(fn);
-        const std::vector<std::set<Va>> sources = sources_of("eax", fn, index, facts);
+        const std::vector<std::set<Va>> sources = sources_of("eax", fn, index, facts, keeps);
         for (std::size_t i = 0; i < fn.insns.size(); ++i) {
             const Instruction& ins = fn.insns[i];
             const bool away = (ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && ins.target && !index.contains(*ins.target);

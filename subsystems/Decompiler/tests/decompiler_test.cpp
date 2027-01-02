@@ -1587,6 +1587,31 @@ CB_TEST("decompile.decompiler.a_result_its_callers_read_is_given_back", [] {
     CB_CHECK_EQ(returns_nothing(texts.at("used_before")) ? texts.at("used_before") : string(), string());
 });
 
+// KERNEL32's BFF7426D gives EAX back as it was: what its caller has there is the caller's result. And BFF9B860, a shift of 64 bits: by 0 it is the lower half alone.
+CB_TEST("decompile.decompiler.eax_is_kept_over_a_call_that_keeps_it_and_a_double_shift_by_nothing_is_none", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    cb::Bytes code(0x80, 0xCC);
+    const auto put = [&](std::size_t at, const cb::Bytes& bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0x8B, 0x54, 0x24, 0x04, 0x50, 0xFF, 0x0A, 0x58, 0xC2, 0x04, 0x00});   // 401000: mov edx, [esp + 4] / push eax / dec [edx] / pop eax / ret 4
+    // 401020: mov eax, [esp + 4] / or al, 1 / push 403000h / call 401000 / ret 4
+    put(0x20, {0x8B, 0x44, 0x24, 0x04, 0x0C, 0x01, 0x68, 0x00, 0x30, 0x40, 0x00, 0xE8, 0xD0, 0xFF, 0xFF, 0xFF, 0xC2, 0x04, 0x00});
+    // 401040: mov ecx, [esp + 0Ch] / and ecx, 1Fh / mov eax, [esp + 4] / mov edx, [esp + 8] / shrd eax, edx, cl / ret 0Ch
+    put(0x40, {0x8B, 0x4C, 0x24, 0x0C, 0x83, 0xE1, 0x1F, 0x8B, 0x44, 0x24, 0x04, 0x8B, 0x54, 0x24, 0x08, 0x0F, 0xAD, 0xD0, 0xC2, 0x0C, 0x00});
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t80\nF\t401000\tleaves\t4\t__keepseax\nF\t401020\tholds\t4\nF\t401040\tshifts\t12\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    CB_CHECK_EQ(dt_has(texts.at("leaves"), "void leaves(") && !dt_has(texts.at("leaves"), "EAX") ? string() : texts.at("leaves"), string());
+    CB_CHECK_EQ(dt_has(texts.at("holds"), "| 1") && !dt_has(texts.at("holds"), "= leaves(") ? string() : texts.at("holds"), string());
+    CB_CHECK_EQ(dt_has(texts.at("shifts"), "a2 << 1 << 0x1f - ") && !dt_has(texts.at("shifts"), "0x20 - ") ? string() : texts.at("shifts"), string());
+});
+
 // A result of 64 bits is one number (KERNEL32's BFF76994; both halves of QUARTZ's products), and a call of _adj_fdiv_m64 changes no register (QUARTZ's 7D0D773C).
 CB_TEST("decompile.decompiler.nothing_is_read_from_a_register_as_a_call_left_it", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");

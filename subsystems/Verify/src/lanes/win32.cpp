@@ -454,7 +454,12 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         // (also where the build left the right value there: by chance, and only as this compiler builds it)
         const auto gives = [&](const Vector& v) {
             const compare::Fingerprint a = original(v);
-            return !a.err && a.ret && undefined_ret_bits(original, v, a) == 0;
+            if (a.err || !a.ret) return false;
+            if (undefined_ret_bits(original, v, a) == 0) return true;
+            // (EAX as it was at the call is a result as well where a caller goes on with it, and no C gives that back: KERNEL32's BFF7426D)
+            Vector other = v;
+            other.eax = 0x5A5A1234;
+            return original(other).ret == other.eax;
         };
         if (item.result == Result::Lost && outcome.verdict != store::Verdict::Divergent && (leaves || std::ranges::any_of(fixed, gives)))
             return {store::Verdict::Divergent, "result-lost", limits, "a caller reads the original's result, and its C gives none", false};

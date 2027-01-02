@@ -286,7 +286,8 @@ describe::Knowledge::Conventions conventions_of(const analyze::conventions::Fact
 
 // The functions whose result in EAX a caller reads. One that such a function calls last, its EAX untouched up to the return, gives it that result: it too.
 // `kept`: the functions nothing in the module calls count as well -- MFC40's 5737, a list's search called by the programs alone, gave them nothing.
-std::set<std::int64_t> results_read(analyze::Image& image, const analyze::conventions::Facts& facts, bool kept) {
+// (`keep_eax`: what a call before one of these left in EAX is there still)
+std::set<std::int64_t> results_read(analyze::Image& image, const analyze::conventions::Facts& facts, bool kept, const std::set<std::int64_t>& keep_eax) {
     using analyze::conventions::ResultKind;
     std::set<std::int64_t> out;
     std::vector<std::int64_t> todo;
@@ -307,7 +308,10 @@ std::set<std::int64_t> results_read(analyze::Image& image, const analyze::conven
             if (last.flow != analyze::Flow::Return) continue;
             for (std::size_t b = k; b-- > 0;) {   // (straight back: what a branch brings in is another return's or a guess)
                 const analyze::Instruction& before = fn.insns[b];
-                if (before.flow == analyze::Flow::Call && before.target) add(*before.target);
+                if (before.flow == analyze::Flow::Call && before.target) {
+                    add(*before.target);
+                    if (keep_eax.contains(*before.target)) continue;
+                }
                 if (before.flow != analyze::Flow::None || before.writes.contains("eax")) break;
             }
         }
@@ -361,8 +365,9 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
             }
         }
     if (image.bits() == 32) {
-        out.results_read = results_read(image, facts, false);
-        out.results_kept = results_read(image, facts, true);
+        out.keeps_eax = analyze::conventions::keep_eax(image, facts);
+        out.results_read = results_read(image, facts, false, out.keeps_eax);
+        out.results_kept = results_read(image, facts, true, out.keeps_eax);
         out.wide = analyze::conventions::wide_results(image, facts);
         if (image.has_pointers()) out.no_result = analyze::conventions::give_nothing(image, facts, out.results_kept);   // (else nothing says whose address is taken)
     }

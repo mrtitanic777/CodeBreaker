@@ -94,6 +94,11 @@ Facts functions(Image& image, const call_graph::Graph& graph);
 // leaves EAX alone on another.
 std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& kept);
 
+// The functions of a 32-bit module that put EAX on the stack before they touch it and take it from there as the last thing they do, with no branch between: EAX is
+// after a call of one what it was before, and their callers go on with it. (KERNEL32's BFF7426D, which leaves a critical section: `mov eax, result / push [section] /
+// call BFF7426D / ret`. The callers gave back what was in a variable nothing set.)
+std::set<Va> keep_eax(Image& image, const Facts& facts);
+
 // The functions of a 32-bit module that give back 64 bits, in EDX and EAX: a caller reads what the call left in EDX, and the function puts something there on every
 // way out. KERNEL32's BFF76994 adds two such numbers, QUARTZ's 7D1202C0 multiplies them.
 std::set<Va> wide_results(Image& image, const Facts& facts);
