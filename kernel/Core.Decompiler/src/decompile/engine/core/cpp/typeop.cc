@@ -2287,8 +2287,10 @@ Datatype *TypeOpPiece::getOutputToken(const PcodeOp *op,CastStrategy *castStrate
   const Varnode *vn = op->getOut();
   Datatype *dt = vn->getHighTypeDefFacing();
   type_metatype meta = dt->getMetatype();
-  // (eight bytes are always without a sign, as CONCAT44 and its like are in the C: a signed division of two of them was written without a cast)
-  if ((meta == TYPE_UINT)||(meta == TYPE_INT && vn->getSize() != 8))		// PIECE casts to uint or int, based on output
+  // (without a sign, as CONCAT44 and its like are in the C: a signed division of two of them was written without a cast, and GDI32's BFF41158 widened two
+  // bytes, `(int4)CONCAT11(a,b)`, without the sign its movsx gives them. The long of 16-bit code, CONCAT22, is left to the passes that write it)
+  const bool asOutput = vn->getSize() != 8 && vn->getSize() != 2 && nearPointerSize != 0;
+  if ((meta == TYPE_UINT)||(meta == TYPE_INT && asOutput))		// PIECE casts to uint or int, based on output
     return dt;
   return tlst->getBase(vn->getSize(),TYPE_UINT);	// If output is unknown or pointer, treat as cast to uint
 }
