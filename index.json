@@ -1160,10 +1160,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 16390,
+      "lines": 16420,
       "publicHeaderLines": 2444,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1454
+      "largestFileLines": 1467
     },
     {
       "binary": "Build.lib",
@@ -1888,7 +1888,7 @@
       "exports": [],
       "linked": true,
       "files": 284,
-      "lines": 62224,
+      "lines": 62280,
       "publicHeaderLines": 8401,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -1925,7 +1925,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17592,
+      "lines": 17596,
       "publicHeaderLines": 2871,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1694438,
+    "lines": 1694528,
     "exports": 116
   }
 }

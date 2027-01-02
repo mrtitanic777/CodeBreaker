@@ -294,8 +294,9 @@ std::optional<std::uint32_t> StackScanner::scan(const ExportingModule& m, std::i
                 p.depth = (p.depth && r) ? std::optional<std::int64_t>(*p.depth - *r) : std::nullopt;
             } else if (mn == "push") {
                 if (p.depth) *p.depth += 4;
-                // (the address of code of this function that uses its frame: `mov eax, [ebp-20h]`)
-                if (const auto to = ops.starts_with("0x") ? number(ops) : std::nullopt; to && *to > base + p.at && *to < base + p.at + 0x8000)
+                // (the address of code of this function that uses its frame: `mov eax, [ebp-20h]`. It may lie before the push: FTSRCH's ConstructSortKeys has the
+                // code of its `__finally` last, and with that one's `ret` for its own it took no argument)
+                if (const auto to = ops.starts_with("0x") ? number(ops) : std::nullopt; to && *to > base + rva && *to < base + p.at + 0x8000)
                     if (const ByteView there = m.bytes_at(*to - base, 2); there.size() == 2 && (there[0] == 0x8B || there[0] == 0x83 || there[0] == 0xC7 || there[0] == 0xFF) &&
                                                                           ((there[1] & 0xC7) == 0x45 || (there[1] & 0xC7) == 0x85))
                         p.way = *to - base, p.depth_at_way = p.depth;
