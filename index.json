@@ -1166,7 +1166,7 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 17045,
+      "lines": 17088,
       "publicHeaderLines": 2483,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1806
@@ -1279,7 +1279,7 @@
       "exports": [],
       "linked": true,
       "files": 145,
-      "lines": 57165,
+      "lines": 57167,
       "publicHeaderLines": 4493,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 8270
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1572395,
+    "lines": 1572440,
     "exports": 117
   }
 }

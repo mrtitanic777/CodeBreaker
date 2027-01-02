@@ -123,7 +123,7 @@ private:
     static constexpr std::size_t kEcx = 1, kPushed = 8, kSlots = 9;
     static constexpr std::int64_t kNothing = -1;
     using State = std::array<std::int64_t, kSlots>;   // the registers, and what was pushed last since the call before
-    enum class Kind { Entry, Set, Met, Older, Load };   // Load: what memory holds at {value, distance}; the others: {the instruction, the register}
+    enum class Kind { Entry, Set, Met, Older, Load, Global };   // Load: what memory holds at {value, distance}; Global: at {address}; the others: {the instruction, the register}
     struct Value {
         Kind kind;
         std::int64_t a, b;
@@ -146,6 +146,8 @@ private:
             return r ? at[*r] : kNothing;
         }
         if (o.kind != Operand::Kind::Memory || !o.index.empty() || !(o.seg.empty() || o.seg == "ds" || o.seg == "ss")) return kNothing;
+        // (the object is a variable of the program: `mov eax, [1E5196Ch] / mov eax, [eax] / push 9 / mov ecx, [1E5196Ch] / call [eax]`, Pinball's FlipperRebounderControl1)
+        if (o.base.empty()) return value({Kind::Global, o.value, 0});
         const auto r = slot(o.base);
         if (!r || o.base == "esp" || depth(at[*r]) > 6) return kNothing;   // (a list walked in a loop has no end of such names)
         return value({Kind::Load, at[*r], static_cast<std::int64_t>(static_cast<std::int32_t>(o.value))});
@@ -350,12 +352,24 @@ struct Solver {
     bool takes_ecx(std::size_t i) const {
         const Instruction& call = fn.insns[i];
         if (call.reads.contains("ecx")) return false;
+        // the register that holds the table; of `call eax` the one the function was read from: `mov eax, [ecx] / mov eax, [eax+14h] / call eax`
+        const bool in_memory = !call.operands.empty() && call.operands[0].kind == Operand::Kind::Memory;
+        std::string through = call.operands.empty() ? "" : std::string(in_memory ? call.operands[0].base : call.operands[0].reg);
+        bool read = in_memory;
         for (std::size_t k = i; k > 0;) {
             const Instruction& in = fn.insns[--k];
             if (in.flow != Flow::None || in.addr + in.size != fn.insns[k + 1].addr) return false;
             // (`mov eax, [ecx]` reads the table of the object ECX holds: it is handed over all the same)
             const bool table = in.mnemonic == "mov" && in.operands.size() == 2 && in.operands[1].kind == Operand::Kind::Memory && in.operands[1].base == "ecx" &&
-                               in.operands[1].index.empty() && in.operands[1].value == 0;
+                               in.operands[1].index.empty() && in.operands[1].value == 0 && read && is_register(in.operands[0], through.c_str());
+            // (only what the call goes through is the table: `mov eax, [ecx] / push eax / mov eax, [eax] / call [eax+4]` reads a pointer from where ECX points, and the
+            // object is the one pushed. SHELL32's RegItems_AddToShellFolder took its return address for its first argument after such a call)
+            if (!through.empty() && in.writes.contains(through) && !table) {
+                const bool moved = in.mnemonic == "mov" && in.operands.size() == 2;
+                const bool loads = moved && !read && in.operands[1].kind == Operand::Kind::Memory;
+                through = loads ? std::string(in.operands[1].base) : moved && in.operands[1].kind == Operand::Kind::Register ? std::string(in.operands[1].reg) : "";
+                read = read || loads;
+            }
             if (in.reads.contains("ecx") && !in.writes.contains("ecx") && !table) return false;
             // (`rep stosd` counts ECX down to nothing: VSW6 of Windows NT 4 clears its record between the arguments of its first callback, which was taken for a
             // method, and came back with three of them in the registers its caller had saved)
