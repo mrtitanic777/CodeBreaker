@@ -405,6 +405,35 @@ CB_TEST("source.plain_names.addresses_of_a_program_that_moves", [] {
     CB_CHECK(f.says("return (a1 - (int4)Numbers >> 5) + (a1 - (int4)Numbers) + (a1 - (int4)Numbers);"));
 });
 
+// A table whose first index is a command's number lies outside the program when that is taken off its address. Task Manager of Windows NT 4: its update speeds.
+CB_TEST("source.plain_names.a_table_whose_first_index_takes_it_out_of_the_program", [] {
+    Fixture f;
+    Bytes file = program_file();
+    put32(file, 0x98 + 28, 0x10000000);
+    for (std::uint32_t i = 0; i < 2; ++i) put32(file, 0x440 + 4 * i, 0x10001000);
+    put32(file, 0x480, 0x10002050 - 0x9c56 * 4);   // (what its code has, by numbers in its data)
+    put32(file, 0x484, 0x10002050);
+    put32(file, 0x98 + 96 + 5 * 8, 0x11c0);
+    put32(file, 0x98 + 96 + 5 * 8 + 4, 16);
+    put32(file, 0x3c0, 0x2000);
+    put32(file, 0x3c4, 16);
+    put16(file, 0x3c8, 0x3040);
+    put16(file, 0x3ca, 0x3044);
+    put16(file, 0x3cc, 0x3080);
+    put16(file, 0x3ce, 0x3084);
+    f.image = formats::pe::Image::parse(file);
+    f.evidence.string_at = [](std::uint32_t) -> std::optional<pn::Text> { return std::nullopt; };
+    f.evidence.symbols = {{0x10002040, "_Table"}, {0x10002050, "_Speeds"}, {0x10002080, "_Places"}};
+    f.add(0x10001140, "Command", "int4 Command(int4 a1)\n\n{\n  switch(a1) {\n  case 0x9c47:\n    return 0;\n  case 0x9c52:\n    return 2;\n  case 0x9c56:\n  case 0x9c57:\n    return *(int4 *)(a1 * 4 + 0xffdaef8);\n  }\n  return 1;\n}");   // (0x9c52 leads to Table)
+    f.add(0x10001160, "Above", "int4 Above(int4 a1)\n\n{\n  if (0x9c55 < a1) {\n    return *(int4 *)(a1 * 4 + 0xffdaef8);\n  }\n  return 1;\n}");
+    f.add(0x10001180, "Below", "int4 Below(int4 a1)\n\n{\n  if (a1 < 0x9c5a) {\n    return *(int4 *)(a1 * 4 + 0xffdaef8);\n  }\n  return 1;\n}");
+    f.add(0x100011a0, "Short", "int4 Short(int4 a1)\n\n{\n  if ((int2)a1 == -0x63a8) {\n    return *(int4 *)((a1 & 0xffff) * 4 + 0xffdaef8);\n  }\n  return 1;\n}");   // (0x9c58)
+    const std::string data = pn::write(f.program, f.evidence).data_file;
+    CB_CHECK(!f.says("0xffdaef8"));
+    CB_CHECK(f.says("return *(int4 *)(a1 * 4 + ((int4)((char *)Speeds - 0x27158)));"));
+    CB_CHECK(!f.says("(char *)Table") && !f.says("(char *)Places"));
+});
+
 CB_TEST("source.plain_names.tables_among_the_code_and_places_beside_a_table", [] {
     Fixture f;
     Bytes file = program_file();

@@ -130,6 +130,35 @@ bool w16_loads_dgroup(ByteView code, std::int64_t off, std::int64_t dgroup) {
     return false;
 }
 
+// Whether a function reaches its own data segment through ES alone (`mov bx, DGROUP` / `mov es, bx` / `and word ptr es:[44h], ...`) and never
+// takes DS for anything: it works whatever DS its caller has. Its C reads the same data through DS, so it has to load DS itself (DIBENG's
+// DIB_EndAccess, which the display drivers call with their own DS, tested and wrote the driver's data instead). One that calls a near function is
+// left alone: that one may get its DS from the caller.
+bool w16_reaches_dgroup_by_es(ByteView code, std::int64_t off, std::int64_t end, std::int64_t dgroup) {
+    std::set<std::string> holding;   // the registers that hold the data segment's number
+    bool reached = false;
+    std::size_t pushes = 0, pops = 0;   // of DS: saved once and given back at each way out (pushed and not popped it is an argument)
+    for (const describe::Insn& i : describe::decode16(w16_slice(code, off, end), off, false)) {
+        const std::string& ops = i.op_str;
+        const std::size_t comma = ops.find(", ");
+        const std::string to = ops.substr(0, comma), from = comma == std::string::npos ? std::string() : ops.substr(comma + 2);
+        if (i.mn == "call" || to == "ds" || from == "ds") {
+            if (i.mn == "push") ++pushes;
+            else if (i.mn == "pop") ++pops;
+            else return false;
+            continue;
+        }
+        if (const std::size_t at = ops.find('['); at != std::string::npos && i.mn != "lea") {
+            const bool own_segment = at > 0 && ops[at - 1] == ':' && ops.find("ds:[") == std::string::npos;
+            if (!own_segment && !ops.substr(at).starts_with("[bp")) return false;
+        }
+        if (i.mn == "mov" && from == std::format("0x{:x}", dgroup)) holding.insert(to);
+        else if (i.mn == "mov" && to == "es" && holding.contains(from)) reached = true;
+        else holding.erase(to);
+    }
+    return reached && pushes <= 1 && pops >= pushes;
+}
+
 // Does the function at `off` set up BP as its frame -- Windows' far prologue, `push bp / mov bp, sp`, or `enter`?
 bool w16_keeps_frame(ByteView code, std::int64_t off) {
     const ByteView head = w16_slice(code, off, off + 3);
@@ -306,7 +335,7 @@ ModuleFacts module_facts16(std::optional<ByteView> code, std::int64_t off, std::
         const ByteView head = w16_slice(*code, off, off + 3);
         auto is = [&](std::initializer_list<std::uint8_t> bytes) { return std::equal(head.begin(), head.end(), bytes.begin(), bytes.end()); };
         f.exported = is({0x8c, 0xd8, 0x90}) || is({0x1e, 0x58, 0x90});   // mov ax, ds / nop (either encoding)
-        f.loadds = dgroup && w16_loads_dgroup(*code, off, *dgroup);
+        f.loadds = dgroup && (w16_loads_dgroup(*code, off, *dgroup) || w16_reaches_dgroup_by_es(*code, off, end, *dgroup));
     }
     return f;
 }

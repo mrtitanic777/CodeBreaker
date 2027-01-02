@@ -441,6 +441,17 @@ void returns_of(const Function& fn, std::vector<std::int64_t>& pops, std::vector
     }
 }
 
+// The plain `ret` of a `__finally` or of an `__except`'s question leads back to the runtime library, not to the function's caller: where a function with an exception frame has
+// another that removes something, only that one counts. (FTSRCH's CTokenList::ConstructSortKeys: `ret` behind its `__finally`, `ret 4` at its end; with the
+// smaller of the two it had no argument.)
+void leave_out_handlers(const Function& fn, std::vector<std::int64_t>& pops) {
+    if (std::ranges::count(pops, 0) == 0 || std::ranges::count(pops, 0) == std::ssize(pops)) return;
+    const bool frame = std::ranges::any_of(fn.insns, [](const Instruction& ins) {
+        return std::ranges::any_of(ins.operands, [](const Operand& o) { return is_memory(o) && o.seg == "fs" && o.base.empty() && o.index.empty() && o.value == 0; });
+    });
+    if (frame) std::erase(pops, 0);
+}
+
 // Where a jump or call goes: its direct target, or the import its `[address]` operand names.
 std::optional<Va> destination(const Image& image, const Instruction& ins) {
     if (ins.target) return ins.target;
@@ -1298,6 +1309,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
             std::vector<std::int64_t> pops;
             std::vector<ReturnKind> returns;
             returns_of(code_of(start), pops, returns);
+            leave_out_handlers(code_of(start), pops);
             if (!pops.empty() && pops[0] > 0 && std::ranges::all_of(pops, [&](std::int64_t n) { return n == pops[0]; })) removes.emplace(start, pops[0]);
             if (!pops.empty() && std::ranges::all_of(pops, [&](std::int64_t n) { return n == pops[0]; })) leaves_with.emplace(start, pops[0]);
         }
@@ -1339,6 +1351,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
         std::vector<std::int64_t> pops;
         std::vector<ReturnKind> returns;
         returns_of(fn, pops, returns);
+        if (image.bits() == 32) leave_out_handlers(fn, pops);
         bool far = false;
         if (image.bits() == 16)
             for (const Instruction& ins : fn.insns)

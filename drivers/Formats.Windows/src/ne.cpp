@@ -561,12 +561,12 @@ BootImage fuse_boot_image(ByteView resident, ByteView overlay, const std::vector
     return image;
 }
 
-bool is_32bit_code(const Header& header, const Segment& segment) {
-    if (segment.is_data() || (segment.flags & 0x2000) == 0) return false;
-    return header.linker_version >= 5 && header.expected_windows_version.value_or(0) >= 0x0300;
+bool is_32bit(const Header& header, std::uint32_t segment_flags) {
+    return (segment_flags & 0x2000) != 0 && header.linker_version >= 5 && header.expected_windows_version.value_or(0) >= 0x0300;
 }
 
 bool before_windows3(const Header& header) { return header.linker_version < 5; }
+bool is_32bit_code(const Header& header, const Segment& segment) { return !segment.is_data() && is_32bit(header, segment.flags); }
 
 std::string boot_module_file_name(const Module& module) {
     // Windows' own system libraries ship as .EXE files (KERNEL.EXE, GDI.EXE, USER.EXE, MSDOSD.EXE), the other libraries of a boot image

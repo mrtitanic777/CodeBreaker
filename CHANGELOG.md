@@ -186,6 +186,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   `GetWindowLongA`), and a function imported by its number alone could get one argument too many or too few (RPCLTSCM's `setsockopt`). Both are called as the original calls them.
 - **Calls through an object keep the count of their arguments** (2027-01-02). Where the object was read through ECX and pushed (SHELL32's `RegItems_AddToShellFolder`), or held in a variable of
   the program (Pinball's `FlipperRebounderControl1`), the count was dropped although it was known, and the C took the function's return address for its first argument. Now it is the argument.
+- 32-bit C: a table whose first index is a large number, such as a menu command's, is counted from the table itself when its
+  address lies outside the program. Task Manager of Windows NT 4 built again read its update speeds from the wrong place.
+- 32-bit C: a function whose `__finally` is written behind its end keeps its arguments. The plain return of that block was taken for the function's.
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

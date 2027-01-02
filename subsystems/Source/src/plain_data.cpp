@@ -624,6 +624,7 @@ private:
             const std::string_view digits = m->group(1);
             scale = (digits.starts_with("0x") ? text::parse_int<std::uint32_t>(digits.substr(2), 16) : text::parse_int<std::uint32_t>(digits, 10)).value_or(1);
         }
+        if (block_of(n.value) == nullptr && scale > 1) return behind_far(text, n, scale);
         for (const Token& t : tokens(text)) {
             if (!t.number) continue;
             const auto first = t.text.starts_with("0x") ? text::parse_int<std::uint32_t>(t.text.substr(2), 16) : text::parse_int<std::uint32_t>(t.text, 10);
@@ -632,6 +633,32 @@ private:
                 if (Object* o = starts_at(n.value + index * scale)) return o;
         }
         return nullptr;
+    }
+    // An address outside the program is a table's whose first index may be a command's or an error's number: the one nearest to it in the text that leads into the
+    // program's data says which. (Task Manager's `case 0x9c56: ... wParam * 4 + 0x24f3338` is the table of its update speeds; ODBCJT32's two functions that have
+    // `n * 8 + 0x4bd9e98` have `(int2)n == -0x5156` and `n != 0xaea7`: 0xaea7 is the first of its table, and 0xaeaa is in it.)
+    Object* behind_far(std::string_view text, const Number& n, std::uint32_t scale) {
+        Object* found = nullptr;
+        std::size_t nearest = text.size();
+        for (const Token& t : tokens(text)) {
+            if (!t.number || t.at == n.at) continue;
+            auto said = t.text.starts_with("0x") ? text::parse_int<std::uint32_t>(t.text.substr(2), 16) : text::parse_int<std::uint32_t>(t.text, 10);
+            if (!said || *said < 2 || *said > 0x1000000) continue;
+            const std::string_view before = text.substr(0, t.at);
+            if (before.ends_with(" -") && *said <= 0x8000) said = 0x10000 - *said;   // (a number of two bytes)
+            const std::size_t away = t.at < n.at ? n.at - t.at : t.at - n.at;
+            if (away >= nearest) continue;
+            const bool above = text.substr(t.at + t.text.size()).starts_with(" < ");   // (`0x9c55 < a1`: the first is the next)
+            const bool below = before.ends_with(" < ");   // (`a1 < 0x9c5a`: the last is the one before)
+            const std::uint32_t at = n.value + (*said + (above ? 1u : 0u) - (below ? 1u : 0u)) * scale;
+            const Block* b = block_of(at);
+            if (b == nullptr || b->among_code || is_loaders(at)) continue;
+            if (Object* o = object_at(at); o != nullptr && !text_at(o->start)) {
+                found = o;
+                nearest = away;
+            }
+        }
+        return found;
     }
     // A table whose first index is a character: `if (c < ' ' || 'x' < c) ... else c[0x763e7850]` is the runtime library's __lookuptable, which begins 20h on.
     // (Microsoft's printf: in POSIX.EXE what lay there was another table's, and a program built again printed no number.)

@@ -709,6 +709,23 @@ CB_TEST("analyze.conventions.what_is_not_code_has_a_short_document", [] {
                                          "\"convention\", \"name\": \"401000\", \"shape\": \"not code\"}"));
 });
 
+// FTSRCH of Windows NT 4: a `__finally` inside the function ends in a `ret` of its own, which is not the function's.
+CB_TEST("analyze.conventions.the_return_of_a_handler_removes_nothing_of_the_functions", [] {
+    const auto removes = [](bool frame) {
+        test::Asm a(0x401000);
+        if (frame) a.raw({0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x50});   // mov eax, fs:[0] / push eax
+        else a.raw({0xA1, 0x00, 0x20, 0x40, 0x00, 0x50});               // mov eax, [402000h] / push eax
+        a.raw({0x85, 0xC0, 0x74, 0x03, 0x33, 0xC0, 0xC3});              // test eax, eax / jz over it / xor eax, eax / ret
+        a.raw({0x58, 0x8B, 0x44, 0x24, 0x04, 0xC2, 0x04, 0x00});        // pop eax / mov eax, [esp+4] / ret 4
+        a.pad_to(0x401020);
+        Image image = program(a, {0x401000}, 0x401020);
+        image.discover();
+        return cv::functions(image, call_graph::build(image)).at(0x401000).removes;
+    };
+    CB_CHECK(removes(true) == 4);
+    CB_CHECK(removes(false) == 0);   // (the smaller of two)
+});
+
 CB_TEST("analyze.conventions.the_summary_is_what_dispatch_and_structures_read", [] {
     Analysed a;
     const ConventionFacts summary = cv::summary(a.facts);
