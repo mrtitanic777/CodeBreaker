@@ -8,6 +8,8 @@
 
 namespace cb::emulate::tracer {
 
+static constexpr uint64_t NO_CODE_BELOW = 0x10000;
+
 void code_step(Run *r, uint64_t address, uint32_t csize) {
     uc_engine *uc = r->uc;
     if (r->entered)
@@ -58,6 +60,13 @@ void code_step(Run *r, uint64_t address, uint32_t csize) {
             }
             if (!failed)
                 zero2 = two[0] == 0 && two[1] == 0;
+        }
+        // No code is below 64 KB: a call there went through a number a stand-in gave, and what is there but zeros the function itself wrote through it.
+        if (!failed && !zero2 && r->stop_wild && address < NO_CODE_BELOW) {
+            r->bogus = 1;
+            r->truncated = true;
+            r->stop();
+            return;
         }
         if (failed) {
             r->zeros = 0;

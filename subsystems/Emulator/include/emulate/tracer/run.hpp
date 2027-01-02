@@ -106,7 +106,9 @@ struct Run {
     size_t mapped_count() const { return mapped.size() + (common_mapped ? common_mapped->size() : 0); }
     std::function<int(int32_t index, int64_t *out, int32_t cap)> resolver;   // an import entered (see cbtrace.h cbt_resolver)
     // what a call of a landing pad takes off the stack, in dwords, by the address it returns to and the pad's number; -1: not known (what was pushed is counted)
+    // (-1-n: nothing, and it was given n)
     std::function<int64_t(uint64_t ret, int64_t pad)> pad_count;
+    static constexpr int64_t LEFT = int64_t(1) << 40;   // taken from a pad's number in `api_calls`: its caller takes the arguments off
     // what an import that gives out memory returns, by its place; -1: it is none (stub_ret is)
     std::function<int64_t(int64_t hit)> memory_of;
     // what the first stand-ins return, in order, and how many were called; those `uncounted` says are not of the order
@@ -114,6 +116,8 @@ struct Run {
     int64_t counted = 0;
     std::function<bool(int64_t hit)> uncounted;
     std::function<bool(int64_t hit)> on_number_stack;   // (they take nothing off the stack, whatever was pushed)
+    std::function<bool(int64_t hit)> long_number;       // (EDX holds the upper half of what they give)
+    std::function<bool(int64_t hit)> leaves_arguments;  // (known to take nothing off the stack: their caller does, wherever)
     std::function<bool(int64_t hit)> counted_by_call;   // (their arguments are counted call by call, by `pad_count`)
     // the dword given back through a pointer to a local, by the call's turn and the argument's number, and its place (none: nothing is)
     std::function<std::pair<uint32_t, int64_t>(int64_t turn, int64_t argument)> gives_back;

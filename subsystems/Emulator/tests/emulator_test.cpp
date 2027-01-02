@@ -488,6 +488,88 @@ CB_TEST("emulate.emulator.a_routine_with_its_number_on_the_coprocessor_takes_not
     }
 });
 
+// ... and gives 64 bits: EDX is the sign of what EAX is given, whatever was in it.
+CB_TEST("emulate.emulator.ftol_gives_its_upper_half_in_edx", [] {
+    for (const std::string_view name : {"ftol", "_ftol2", "_CIpow", ""}) CB_CHECK(!nt::gives_a_long_number(name));
+    Bytes code(0x200, 0xCC);
+    emu_place(code, 0, {0xBA, 0x78, 0x56, 0x34, 0x12, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8B, 0xC2, 0xC3});   // mov edx,12345678h / call [the slot] / mov eax,edx / ret
+    Modules mods;
+    Bytes module = emu_pe(kBase, code, kText, true);
+    TraceOptions o;
+    o.stub_externals = true;
+    o.argc = [](const nt::ImportName&) { return std::optional<std::int64_t>(0); };
+    const auto upper = [&](std::uint32_t given) {
+        o.stub_ret = given;
+        Tracer tracer(mods.environment());
+        return tracer.trace("main.dll", FuncSelector{std::uint64_t{0}}, o).ret.value_or(1);
+    };
+    fs::write_file(mods.main_path, module);
+    CB_CHECK_EQ(upper(7), 0x12345678u);   // (Sleep)
+    const char name[] = "_ftol";
+    std::copy(name, name + sizeof name, module.begin() + 0x472);
+    fs::write_file(mods.main_path, module);
+    CB_CHECK_EQ(upper(7), 0u);
+    CB_CHECK_EQ(upper(0xFFFFFFF9u), 0xFFFFFFFFu);
+});
+
+CB_TEST("emulate.emulator.imports_that_leave_their_arguments", [] {
+    const auto leaves = [](const char* dll, const char* name) { return nt::leaves_its_arguments(nt::ImportName{dll, name}); };
+    CB_CHECK(leaves("USER32", "wsprintfA") && leaves("MSVCRT40", "??3@YAXPAX@Z") && leaves("msvcrt", "strcpy") && leaves("CRTDLL", "sprintf"));
+    CB_CHECK(!leaves("USER32", "wvsprintfA") && !leaves("KERNEL32", "Sleep") && !leaves("MSVCRT40", "??1type_info@@UAE@XZ") && !leaves("MSVCRT40", "_adj_fdiv_m64"));
+    CB_CHECK(!leaves("MSVCRT40", "_CxxThrowException") && !leaves("MSVCRT40", "#12"));
+    CB_CHECK(!leaves("MSVCRT", "_CxxThrowException@8") && !leaves("MSVCRT", "?f@@YGHH@Z") && !leaves("NTDLL", "_allmul"));
+});
+
+// The add esp of such a call is anywhere behind it, and what it was given may be pushed further before it than is looked at.
+CB_TEST("emulate.emulator.a_caller_takes_off_arguments_far_from_the_call", [] {
+    constexpr std::uint32_t kFarBehind = 0x00, kMany = 0x80;
+    Bytes code(0x200, 0xCC);
+    // push 1 / call [the slot] / four times mov dword [500000h],0 / add esp,4 / ret: 40 bytes between
+    emu_place(code, kFarBehind, {0x6A, 0x01, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00});
+    for (std::uint32_t i = 0; i < 4; ++i) emu_place(code, kFarBehind + 8 + 10 * i, {0xC7, 0x05, 0x00, 0x00, 0x50, 0x00, 0, 0, 0, 0});
+    emu_place(code, kFarBehind + 48, {0x83, 0xC4, 0x04, 0xC3});
+    // push 1, 13 times with five bytes each / call [the slot] / lea eax,[esp+8] / add esp,34h / ret: 65 bytes of pushes
+    for (std::uint32_t i = 0; i < 13; ++i) emu_place(code, kMany + 5 * i, {0x68, 1, 0, 0, 0});
+    emu_place(code, kMany + 65, {0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8D, 0x44, 0x24, 0x08, 0x83, 0xC4, 0x34, 0xC3});
+    Modules mods;
+    Bytes module = emu_pe(kBase, code, kText, true);
+    TraceOptions o;
+    o.stub_externals = true;
+    o.argc = [](const nt::ImportName&) { return std::optional<std::int64_t>(0); };
+    for (const bool named : {false, true}) {   // (by what follows the call, and by the name)
+        const char name[] = "wsprintfA";
+        if (named) std::copy(name, name + sizeof name, module.begin() + 0x472);
+        fs::write_file(mods.main_path, module);
+        Tracer tracer(mods.environment());
+        for (const std::uint32_t function : {kFarBehind, kMany}) {
+            if (function == kMany && !named) continue;   // (only its name says so: not all that was pushed is seen)
+            const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, o);
+            CB_CHECK(t.exit == Exit::Returned);
+            CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
+        }
+    }
+});
+
+// A stand-in gives 1 for an address; the function writes there and calls it: the bytes it wrote are not run.
+CB_TEST("emulate.emulator.a_call_to_a_number_a_stand_in_gave_ends_the_run", [] {
+    Bytes code(0x200, 0xCC);
+    emu_place(code, 0, {0xFF, 0x15, 0x50, 0x20, 0x40, 0x00,      // call [the slot]
+                        0xC7, 0x00, 0xB0, 0x05, 0xC3, 0x00,      // mov dword [eax],00C305B0h: mov al,5 / ret
+                        0xFF, 0xD0, 0xC3});                      // call eax / ret
+    Modules mods;
+    fs::write_file(mods.main_path, emu_pe(kBase, code, kText, true));
+    TraceOptions o;
+    o.stub_externals = true;
+    o.stub_ret = 1;
+    for (const bool stops : {false, true}) {
+        o.stop_wild = stops;
+        Tracer tracer(mods.environment());
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{0}}, o);
+        CB_CHECK(t.exit == (stops ? Exit::Truncated : Exit::Returned));
+        CB_CHECK_EQ(t.record.bogus_stubs.value_or(0), stops ? 1 : 0);
+    }
+});
+
 // Unicorn resizes a table of its own at most every 100 ms: a jump back past address 0 crashed it when that happened in the middle of one.
 CB_TEST("emulate.emulator.a_jump_back_past_address_0_ends_the_run_whenever_it_comes", [] {
     Modules mods;

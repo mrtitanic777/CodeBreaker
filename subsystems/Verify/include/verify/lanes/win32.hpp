@@ -105,7 +105,7 @@ public:
     // What the original does otherwise itself is excused and nothing beside it. What a function wrote into a record or text of its own frame is compared
     // where it hands the address to a call (win32_records.cpp). Of what the original reads, one argument, one byte of memory or one answer of an import at a
     // time is tried with its sign turned.
-    static constexpr int kRev = 76;
+    static constexpr int kRev = 77;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -276,7 +276,7 @@ public:
         std::function<std::vector<std::uint64_t>(const std::filesystem::path& module)> flat_thunk_stubs = {};
         // The functions of a module that hand their call on to code outside it, which takes off the arguments of each call.
         std::function<std::vector<std::uint64_t>(const std::filesystem::path& module)> hand_on = {};
-        // The calls through a pointer of a module's code, by the call's address: the dwords the callee takes off (0 where the caller does). Those
+        // The calls through a pointer of a module's code, by the call's address: the dwords the callee takes off (-1-n where the caller takes off n). Those
         // nothing says it of are left out.
         std::function<std::map<std::uint64_t, std::int64_t>(const std::filesystem::path& module)> pointer_calls = {};
         // The functions of a module whose result a caller in it reads.

@@ -83,7 +83,7 @@ static void win32(LaneKit& kit, verify::lanes::Win32Lane::Services& services) {
     services.pointer_calls = [&env](const stdfs::path& module) {
         std::map<std::uint64_t, std::int64_t> out;
         for (const auto& [site, call] : env.knowledge().conventions(module).pointer_calls)
-            if (call.bytes >= 0 && call.bytes % 4 == 0) out[static_cast<std::uint64_t>(site)] = call.caller_removes ? 0 : call.bytes / 4;
+            if (call.bytes >= 0 && call.bytes % 4 == 0) out[static_cast<std::uint64_t>(site)] = call.caller_removes && call.bytes > 0 ? -1 - call.bytes / 4 : call.bytes / 4;
         return out;
     };
     services.build_dll = [&builder, &env, tools = services.tools](
