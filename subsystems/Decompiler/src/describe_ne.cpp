@@ -57,6 +57,9 @@ std::vector<formats::ne::Name> exported_names(const formats::ne::Module& m) {
     return all;
 }
 
+// KERNEL's DOS3Call, by its number.
+constexpr std::uint32_t kDos3Call = 102;
+
 // The made-up numbers imports get that are used for their selector or offset, the best first. One that the program's code has as a number of
 // its own would be written as the import there (TAPI compares with D000h, and "less than D001h" became "less than KERNEL.621's offset"), so a
 // number counts as used when it, or one beside it, is in the code anywhere. They are four apart: "up to this one" is "less than the next".
@@ -173,6 +176,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
     // (SUWIN's 9:0396 keeps DefDlgProc's address so, and with one value for the two the segment went into both)
     std::map<std::string, std::pair<std::string, std::string>> named_imports;
     std::map<std::pair<std::string, SelectorUse>, Va> import_values;
+    std::vector<std::pair<std::int64_t, std::int64_t>> dos_calls;   // the calls of DOS3Call: segment, offset
     std::vector<Va> unused;
     auto import_value = [&](const std::string& name, SelectorUse use) {
         const auto [at, fresh] = import_values.try_emplace({name, use}, 0);
@@ -218,6 +222,8 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
             } else {
                 continue;   // floating-point emulator fixups
             }
+            const auto* ordinal = std::get_if<formats::ne::ImportOrdinalRef>(&r.target);
+            const bool is_dos = ordinal && ordinal->ordinal == kDos3Call && nm == std::format("KERNEL_{}", kDos3Call) && !s.is_data() && !r.additive();
             const std::string nid = is_import ? text::sanitize_identifier(nm) : std::string();
             // Where the same target is needed in several places the file chains them: each place holds the offset of the next,
             // ending at 0xFFFF. An "additive" record is one place.
@@ -230,6 +236,7 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
                 if (src == 3 && off + 3 < len) {   // far pointer: offset, selector
                     put16(img, off, (toff + add) & 0xFFFF);
                     put16(img, off + 2, tsel);
+                    if (is_dos && off > 0) dos_calls.emplace_back(s.index, off - 1);
                 } else if (src == 2) {   // selector only
                     // an imported selector is a segment of its own: what is read through it is told apart, and named by its
                     // import (not one shared made-up selector)
@@ -268,6 +275,8 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         if (s.is_data()) continue;
         if (const auto img = images.find(s.index); img != images.end()) frame_helper_calls_as_enter(img->second);
     }
+    // (DOS3Call is `int 21h` by another door)
+    for (const auto& [segment, at] : dos_calls) dos_call_as_interrupt(images.at(segment), at);
     // (a stack probe's call likewise: the room it makes)
     std::map<std::uint16_t, std::int64_t> code_behind;   // selector -> segment
     for (const Segment& s : segs)
