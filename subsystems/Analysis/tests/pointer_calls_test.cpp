@@ -319,6 +319,25 @@ CB_TEST("analyze.pointer_calls.each_call_of_a_function_that_hands_on_has_its_own
     CB_CHECK(!found.at(two).caller_removes && !found.at(two).object);
 });
 
+// KERNEL32's BFF766CC: two registers wait on the stack while the gate is called with three arguments, and are popped into the structure it filled.
+CB_TEST("analyze.pointer_calls.what_is_popped_into_memory_after_a_call_is_no_argument_of_it", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x40});   // push ebp / mov ebp, esp / sub esp, 40h
+    a.raw({0x50, 0x57, 0x8D, 0x7D, 0xC0});         // push eax / push edi / lea edi, [ebp - 40h]
+    a.raw({0x57, 0x6A, 0x00, 0x6A, 0x14});         // push edi / push 0 / push 14h
+    const Va one = a.here();
+    a.raw({0xE8, 0x08, 0, 0, 0});                  // call gate
+    a.raw({0x8F, 0x47, 0x1C, 0x8F, 0x47, 0x30});   // pop [edi + 1Ch] / pop [edi + 30h]
+    a.raw({0xC9, 0xC3});                           // leave / ret
+    const Va gate = a.here();
+    a.raw({0x8B, 0x44, 0x24, 0x04});               // gate: mov eax, [esp + 4]
+    a.raw({0x8F, 0x04, 0x24});                     // pop [esp]
+    a.raw({0xFF, 0x1D, 0, 0x20, 0x40, 0});         // call far [402000h]
+    a.raw({0xC2, 0x08, 0x00});                     // ret 8
+    const auto found = calls(a, nullptr, gate);
+    CB_CHECK_EQ(found.at(one).bytes, 12);
+});
+
 // The same with the service's number in the function itself (KERNEL32's BFF713E2).
 CB_TEST("analyze.pointer_calls.a_function_that_has_the_services_number_hands_on_too", [] {
     test::Asm a(kCode);

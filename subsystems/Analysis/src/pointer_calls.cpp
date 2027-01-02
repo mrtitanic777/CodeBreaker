@@ -378,17 +378,27 @@ struct Solver {
         return false;
     }
 
+    // (What is popped into memory right after the call was pushed before it and is none of its arguments: KERNEL32's BFF766CC keeps EAX and EDI on the stack while it
+    // calls the gate with three, and pops them into the structure the gate has filled. It was given four.)
     std::int64_t pushed_before(std::size_t i, const std::set<Va>& joined) const {
-        std::int64_t n = 0;
+        std::int64_t n = 0, kept = 0;
+        for (std::size_t k = i + 1; k < fn.insns.size() && !joined.contains(fn.insns[k].addr) && fn.insns[k].addr == fn.insns[k - 1].addr + fn.insns[k - 1].size; ++k) {
+            const Instruction& in = fn.insns[k];
+            if (in.mnemonic != "pop" || in.operands.empty() || in.operands[0].kind != Operand::Kind::Memory || conventions::stack_delta(in) != std::int64_t{-4}) break;
+            kept += 4;
+        }
+        std::vector<std::pair<std::int64_t, bool>> pushes;   // the last first: its size, and whether it may be an argument
         for (std::size_t k = i; k > 0;) {
             if (joined.contains(fn.insns[k].addr)) break;
             const Instruction& in = fn.insns[--k];
             if (in.flow != Flow::None || in.addr + in.size != fn.insns[k + 1].addr) break;
             const std::optional<std::int64_t> d = conventions::stack_delta(in);
             if (!d || *d < 0 || (*d > 0 && in.mnemonic != "push")) break;
-            if (in.mnemonic == "push" && !in.operands.empty() && saves(k)) continue;
-            n += *d;
+            if (*d > 0) pushes.emplace_back(*d, in.operands.empty() || !saves(k));
         }
+        for (; kept > 0 && pushes.size() > 1 && pushes.back().first == 4; kept -= 4) pushes.pop_back();
+        for (const auto& [bytes, argument] : pushes)
+            if (argument) n += bytes;
         return n;
     }
 
