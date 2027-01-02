@@ -243,7 +243,11 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
 void Win32Lane::place_originals(Context& context, const std::map<std::string, Item>& items) {
     if (items.empty()) return;
     const std::uint64_t base = context.image_span(items.begin()->second.dll).first;
-    for (const auto& [name, item] : items) context.original_of[item.entry < base ? base + item.entry : item.entry] = item.va;
+    for (const auto& [name, item] : items) {
+        const std::uint64_t at = item.entry < base ? base + item.entry : item.entry;
+        context.original_of[at] = item.va;
+        context.rebuilt_of[item.va] = static_cast<std::uint32_t>(at);
+    }
 }
 
 std::map<std::string, Win32Lane::Item> Win32Lane::read_handed(const std::string& handed, Context& context, std::vector<std::string>& order) {

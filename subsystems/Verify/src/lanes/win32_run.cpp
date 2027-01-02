@@ -564,7 +564,9 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
     emulate::Run run;
     try {
         auto lease = context.tracers.acquire();
-        run = lease.get().recorded(fs::to_text(module), emu::FuncSelector{func}, trace_options(context, spec, false, nullptr, rebuild_of ? std::optional<stdfs::path>(context.original) : std::nullopt));
+        run = lease.get().recorded(fs::to_text(module), emu::FuncSelector{func},
+                                  rebuild_of ? trace_options(context, with_functions_of_the_rebuild(spec, context.rebuilt_of), false, nullptr, context.original)
+                                             : trace_options(context, spec, false, nullptr, std::nullopt));
     } catch (const NotFoundError&) {
         throw;
     } catch (const Error& e) {   // one run of many: a trace that failed is no observation, and is never kept
@@ -631,7 +633,8 @@ std::string vector_text(const Vector& v) { return describe_vector(v); }
 std::optional<emulate::Run> logged_run(const Context& context, const stdfs::path& module, std::uint64_t func, const Vector& spec, std::optional<std::uint64_t> rebuild_of,
                                        emulate::native_trace::StackLog& log, std::uint32_t& entered) {
     try {
-        emu::TraceOptions options = trace_options(context, spec, false, nullptr, rebuild_of ? std::optional<stdfs::path>(context.original) : std::nullopt);
+        emu::TraceOptions options = rebuild_of ? trace_options(context, with_functions_of_the_rebuild(spec, context.rebuilt_of), false, nullptr, context.original)
+                                               : trace_options(context, spec, false, nullptr, std::nullopt);
         options.stack_log = &log;
         auto lease = context.tracers.acquire();
         emulate::Run run = lease.get().recorded(fs::to_text(module), emu::FuncSelector{func}, options);
@@ -642,6 +645,27 @@ std::optional<emulate::Run> logged_run(const Context& context, const stdfs::path
     } catch (const Error&) {   // one run of many, as in trace_fingerprint
         return std::nullopt;
     }
+}
+
+// (GDI32's BFF493B2 compares the function it is given with two of its own, `cmp edx, 0BFF4930Eh`, and so an input has that number: the rebuild compares with where
+// its own is. BFF477A3 does it with one in a variable)
+Vector with_functions_of_the_rebuild(const Vector& v, const std::map<std::uint32_t, std::uint32_t>& rebuilt_of) {
+    const auto at = [&](std::uint32_t value) {
+        const auto found = rebuilt_of.find(value);
+        return found == rebuilt_of.end() ? value : found->second;
+    };
+    Vector out = v;
+    for (std::int64_t& a : out.args)
+        if (const auto value = static_cast<std::uint32_t>(a); at(value) != value) a = at(value);
+    if (out.ecx) out.ecx = at(*out.ecx);
+    if (out.edx) out.edx = at(*out.edx);
+    if (out.mem_init)
+        for (guided::MemInit& m : *out.mem_init) {
+            if (m.data.size() != 4) continue;   // (one place with a value of its own: what an input aims at a comparison)
+            const std::uint32_t value = m.data[0] | (m.data[1] << 8) | (m.data[2] << 16) | (static_cast<std::uint32_t>(m.data[3]) << 24);
+            for (std::size_t i = 0; i < 4; ++i) m.data[i] = static_cast<std::uint8_t>(at(value) >> (8 * i));
+        }
+    return out;
 }
 
 void name_functions_as_the_original(emulate::Run& run, const std::map<std::uint64_t, std::uint32_t>& original_of) {

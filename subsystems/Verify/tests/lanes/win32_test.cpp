@@ -410,6 +410,21 @@ CB_TEST("verify.win32.an_imports_argument_count_is_asked_once", [] {
     CB_CHECK(!context.import_argc("USER32", "CloseHandle").has_value() || asked == 3);   // (the module is part of the question)
 });
 
+// GDI32's BFF493B2 asks which of its own functions it was given: in a rebuild that one is somewhere else.
+CB_TEST("verify.win32.an_input_that_is_a_function_is_the_rebuilds_own_in_its_run", [] {
+    Vector v;
+    v.args = {0x206080, 0xBFF4930E, 7};
+    v.ecx = 0xBFF4930E;
+    v.edx = 0xBFF4930F;   // (inside it)
+    v.mem_init = std::vector<cb::verify::guided::MemInit>{{0x206000, {0x0E, 0x93, 0xF4, 0xBF}}, {0x206010, {0x0E, 0x93, 0xF4, 0xBF, 0}}};
+    const Vector given = cb::verify::lanes::win32::with_functions_of_the_rebuild(v, {{0xBFF4930E, 0x10001234}});
+    CB_CHECK(given.args == (std::vector<std::int64_t>{0x206080, 0x10001234, 7}));
+    CB_CHECK(given.ecx == 0x10001234u && given.edx == 0xBFF4930Fu);
+    CB_CHECK(given.mem_init->at(0).data == (cb::Bytes{0x34, 0x12, 0x00, 0x10}));
+    CB_CHECK(given.mem_init->at(1).data == v.mem_init->at(1).data);
+    CB_CHECK(cb::verify::lanes::win32::with_functions_of_the_rebuild(v, {}).args == v.args);
+});
+
 // The harness's stack is all zeros: what reads a variable nothing gave a value gives back the same as `xor eax, eax` on it, and must not count as the same.
 CB_TEST("verify.win32.c_that_reads_what_nothing_gave_is_not_the_same", [] {
     using cb::formats::pe::Image;
