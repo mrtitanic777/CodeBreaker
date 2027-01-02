@@ -92,6 +92,8 @@ Facts functions(Image& image, const call_graph::Graph& graph);
 // Whether a 32-bit function's own code shows that it gives nothing back (false: nothing says so). Visual C++ without optimisation loads EAX just before it
 // jumps to the end, `return x;`, and a function that returns nothing comes there without; one with an exception frame puts the chain of handlers back with EAX.
 bool gives_nothing_back(const Function& fn);
+// Whether a 32-bit function built without optimisation shows that it gives something back: EAX is loaded from memory, or with a constant, and the code jumps to its end.
+bool gives_something_back(const Function& fn);
 // What a 32-bit function built without optimisation gives back at each jump to its end, in the order of the code: whether the value was put in a variable of its
 // own just before (`r = f(); return r;`), one nothing else reads or writes. Empty: optimised code, or no such variable.
 struct Returned {
@@ -108,6 +110,20 @@ struct InlinedEnd {
     bool last = false;   // nothing but the function's own way out comes after it
 };
 std::vector<InlinedEnd> inlined_ends(const Function& fn);
+// A `goto` of a 32-bit function built without optimisation, to a label near its end. Visual C++ 4 does not jump to the label itself but to a jump of its own, which it puts
+// after the code of the function, before the way out (one for each `goto`); and after the first jump it leaves one to the label, which nothing reaches.
+struct Goto {
+    Va at = 0;             // the jump
+    Va label = 0;          // where the label's code begins
+    Va next = 0;           // where the jump after it goes, which nothing reaches: the label too
+    bool chosen = false;   // `if (c) goto done;`: a conditional jump round it comes just before
+    Va otherwise = 0;      // ... where the `else` of that ends (0: it has none)
+    bool leaves = false;   // it is `if (c) return;`: to the way out itself, and with no second jump
+};
+// All of them, in the order of the code; empty where there are none, or where those to a label do not all go to one.
+std::vector<Goto> gotos(const Image& image, const Function& fn);
+// The comparisons with 0 that only numbers without a sign make (`cmp x, 0` and `jbe` or `ja`), where `x != 0` and `x == 0` say the same: the addresses of both instructions.
+std::set<Va> above_zero(const Function& fn);
 // The bytes of arguments a 32-bit function removes at each of its returns (`ret 8`); 0: none, or not the same at each.
 std::int64_t removed_on_return(const Function& fn);
 // What a 32-bit function built without optimisation calls (a function's address, or an import's slot) and puts in a variable each time: `v = g(); f(v);`, not `f(g())`.
@@ -125,6 +141,7 @@ std::vector<FrameStore> frame_stores(const Function& fn);
 struct PairHandedOn {
     Va called = 0;   // a function, or an import's slot
     std::size_t before = 0;
+    Va copied = 0;   // where the code puts it in a variable of its own first, which nothing else uses (0: it does not)
 };
 std::vector<PairHandedOn> pairs_handed_on(const Function& fn);
 // The calls whose value a 32-bit function built without optimisation holds in EBX, from the call to the instruction that puts it there: it does so only for the first of
