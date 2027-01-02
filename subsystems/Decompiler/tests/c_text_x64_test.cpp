@@ -65,6 +65,8 @@ CB_TEST("decompile.c_text_x64.the_gs_segments_base_is_the_thread_blocks_own_addr
         "xunknown4 f(void)\n\n{\n  int8 unaff_GS_OFFSET;\n  \n  return *(xunknown4 *)(unaff_GS_OFFSET + 0x68);\n}");
     CB_CHECK(x64_has(got, "  int8 unaff_GS_OFFSET = (int8)__readgsqword(0x30);\n"));
     const std::string of_unix = ct::x64_function_text("char f(void)\n\n{\n  int8 *in_FS_OFFSET;\n  \n  return *(char *)(*in_FS_OFFSET + -0xa8);\n}");
+    const std::string read_alone = ct::x64_function_text("int8 f(void)\n\n{\n  int8 iVar1;\n  int8 *in_FS_OFFSET;\n  \n  iVar1 = *in_FS_OFFSET;\n  return iVar1;\n}");
+    CB_CHECK(x64_has(read_alone, "  int8 *in_FS_OFFSET = (int8 *)__cb_thread();\n") && x64_has(read_alone, "iVar1 = *in_FS_OFFSET;"));
     CB_CHECK(x64_has(of_unix, "  int8 *in_FS_OFFSET = (int8 *)__cb_thread();\n"));
     const std::string typed = ct::x64_function_text(
         "xunknown4 f(void)\n\n{\n  s_f_unaff_GS_OFFSET *unaff_GS_OFFSET;\n  \n  return unaff_GS_OFFSET->f_68;\n}");

@@ -1188,10 +1188,10 @@ std::string mxcsr_writes(const std::string& s) {
 // `int8 unaff_GS_OFFSET;`, the decompiler's name for the GS segment's base (the thread's environment block, which `gs:[0x30]` reads
 // `*(unaff_GS_OFFSET + 0x30)`), declared with no value: given the base, which the block holds at 0x30. And FS's, which Unix's programs have their thread's
 // variables below (`int8 *in_FS_OFFSET;`, read as `*in_FS_OFFSET + -0xa8`).
-std::string gs_base(const std::string& s) {
-    if (s.find("_FS_OFFSET;") != std::string::npos) {
-        static const std::regex thread(R"((\n\s*)(\w+ \*)(in|unaff)(_FS_OFFSET);)");
-        return gs_base(std::regex_replace(s, thread, "$1$2$3$4 = ($2)__cb_thread();"));
+std::string gs_base(std::string s) {
+    if (s.find("_FS_OFFSET;") != std::string::npos) {   // (`iVar1 = *in_FS_OFFSET;` is read here too, and stays)
+        static const std::regex thread(R"((\n\s*)((?!return\b)\w+ \**)((?:in|unaff)_FS_OFFSET);)");
+        s = std::regex_replace(s, thread, "$1$2$3 = ($2)__cb_thread();");
     }
     if (s.find("_GS_OFFSET") == std::string::npos) return s;
     static const std::regex decl(R"((^|\n)(\s*)(\w[\w ]*?\s*\**)\s*\b((?:unaff|in)_GS_OFFSET);)");
