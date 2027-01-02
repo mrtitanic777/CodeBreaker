@@ -115,6 +115,68 @@ CB_TEST("translate.native_l2.a_line_of_cpp_before_1998", [] {
     CB_CHECK_EQ(before_1998("s = \"std::nullptr true\"; c = '\\''; // true, std::int32_t"), std::string("s = \"std::nullptr true\"; c = '\\''; // true, std::int32_t"));
 });
 
+// What Visual C++ 4 takes and makes the original's code of (subsystems/Decompiler/tests/testdata/native_cpp/leaving.cpp has the program some of these are from).
+CB_TEST("translate.native_l2.cpp_before_1998_calls_stores_and_compares_as_the_program_did", [] {
+    namespace ir = cb::translate::ir;
+    cb::Arena arena;
+    const ir::TypeP number = ir::class_type("int4"), plain = ir::class_type("uint4"), pair = ir::class_type("cb_pair");
+    const auto symbol = [](ir::SymKind kind, const char* name, const ir::TypeP& type) { return ir::make_sym(kind, name, std::nullopt, false, type); };
+    const auto named = [&](const ir::SymP& s, const ir::TypeP& type) { return ir::make(arena, ir::Name{.sym = s}, type); };
+    const auto called = [&](const char* name, std::vector<ir::Node*> args, const ir::TypeP& type) {
+        ir::Call c;
+        c.target = named(symbol(ir::SymKind::Function, name, type), type);
+        c.args = std::move(args);
+        return ir::make(arena, std::move(c), type);
+    };
+    const ir::SymP a = symbol(ir::SymKind::Param, "a", number), p = symbol(ir::SymKind::Param, "p", pair), level = symbol(ir::SymKind::Field, "level", plain);
+    ir::ArrayType bytes;
+    bytes.elem = ir::class_type("uint1");
+    bytes.count = 0x7FFFFFF0;
+    const ir::TypeP whole = ir::make_type(bytes);
+    ir::FieldDecl global;
+    global.sym = level;
+    global.type = plain;
+    ir::Local local;   // (bigger than the program's memory, and named by nothing)
+    local.sym = symbol(ir::SymKind::Local, "huge", whole);
+    local.type = whole;
+    ir::If compared;   // (level is declared without a sign; here it is compared with one)
+    compared.cond = ir::make(arena, ir::Binary{.op = "<", .left = named(level, number), .right = named(a, number)}, number);
+    compared.then = std::vector<ir::Node*>{ir::make(arena, ir::ExprStmt{.expr = called("PtInRect", {named(a, number), named(p, pair)}, number)})};
+    ir::While always;
+    always.cond = ir::make(arena, ir::Lit{.value = std::int64_t{1}}, number);
+    always.body = std::vector<ir::Node*>{ir::make(arena, ir::ExprStmt{.expr = called("fclose", {named(a, number)}, number)})};
+    ir::MethodDecl f;
+    f.sym = symbol(ir::SymKind::Function, "f", number);
+    f.name = "f";
+    f.kind = "function";
+    f.ret = number;
+    f.params = {ir::make(arena, ir::Param{.sym = a, .type = number}), ir::make(arena, ir::Param{.sym = p, .type = pair})};
+    f.body = ir::make(arena, ir::Block{.stmts = {ir::make(arena, std::move(local)), ir::make(arena, std::move(compared)), ir::make(arena, std::move(always))}});
+    ir::Unit unit;
+    unit.lang = "cpp";
+    unit.target = ir::CompilerTarget{};
+    unit.target->pointer = 32;
+    unit.imports = {"stdcall:PtInRect:12", "direct:PtInRect"};
+    unit.types = {ir::make(arena, std::move(global)), ir::make(arena, std::move(f))};
+    ir::Node* units[] = {ir::make(arena, std::move(unit))};
+    cb::translate::cpp17tree::native::Options options;
+    options.before_1998 = true;
+    options.word = 4;
+    const std::string text = cb::translate::cpp17tree::native::write(units, options).text;
+    const auto has = [&](const char* what) {
+        const bool there = text.find(what) != std::string::npos;
+        if (!there) std::cerr << "not in the text: " << what << "\n" << text.substr(text.size() > 1500 ? text.size() - 1500 : 0) << "\n";
+        return there;
+    };
+    CB_CHECK(has("((int)(level)) < a"));
+    CB_CHECK(has("((unsigned int (__stdcall *)(unsigned int, cb_pair))PtInRect)("));
+    CB_CHECK(has("PtInRect(unsigned int, unsigned int, unsigned int);"));   // (its declaration keeps the three words its name has)
+    CB_CHECK(has("(*)(...))fclose)("));
+    CB_CHECK(text.find("huge") == std::string::npos);
+    const std::size_t loop = text.rfind("fclose");
+    CB_CHECK(loop != std::string::npos && text.find("return", loop) != std::string::npos);   // (Visual C++ 4 takes no function that gives a value without one)
+});
+
 // CRTDLL of Windows NT 4 has expressions a hundred deep: written on a thread's own 1 MB of stack, they ended the program.
 CB_TEST("translate.native_l2.an_expression_nested_deep_is_written_as_cpp", [] {
     namespace ir = cb::translate::ir;

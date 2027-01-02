@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <format>
@@ -392,6 +393,53 @@ private:
         if (t && (is_prim(t) || is_scalar_class(t))) return "((" + type_text(t) + ")(" + expr(x) + "))";
         return "cb_num(" + expr(x) + ")";
     }
+    // a structure of two words by value (a POINT)
+    static bool is_pair(const Node* x) {
+        const auto* c = x != nullptr && x->type ? std::get_if<ir::ClassType>(&x->type->body) : nullptr;
+        return c != nullptr && c->name == "cb_pair";
+    }
+    // whether a number of 32 bits has a sign, as it is written or as the engine says it (nothing: no such number, or one of which the engine only knows the bytes)
+    static std::optional<bool> has_sign(const TypeP& t, bool written) {
+        if (const auto* p = t ? std::get_if<ir::PrimType>(&t->body) : nullptr) return p->prim == ir::Prim::I32 ? std::optional(true) : p->prim == ir::Prim::U32 ? std::optional(false) : std::nullopt;
+        const auto* c = t ? std::get_if<ir::ClassType>(&t->body) : nullptr;
+        if (c == nullptr || (!written && c->name != "int4" && c->name != "uint4")) return std::nullopt;
+        const std::string as = scalar_name(c->name);
+        return as == "std::int32_t" ? std::optional(true) : as == "std::uint32_t" ? std::optional(false) : std::nullopt;
+    }
+    // A comparison of two numbers the program compares with their signs (or without them), one of which is declared the other way: a variable outside the functions that
+    // another function uses otherwise (WB32's 42fac0 is `if (1 < g47aa3c)`, by jle). Converted for it; nothing where the declarations say what the program does.
+    std::string compared(const ir::Binary& b, int prec) {
+        struct Side {
+            Node* x = nullptr;
+            bool literal = false;
+            std::optional<bool> is, written;
+        };
+        bool large = false;   // (a number that is none of an `int`: it says itself how it is compared)
+        const auto side = [&](Node* x) {
+            const Node* bare = x;
+            while (true) {
+                if (const auto* p = ir::get<ir::Paren>(bare)) bare = p->x;
+                else if (const auto* c = ir::get<ir::Cast>(bare)) bare = c->x;
+                else break;
+            }
+            if (const auto* lit = ir::get<ir::Lit>(bare); lit != nullptr) {
+                const auto* i = std::get_if<std::int64_t>(&lit->value);
+                const auto* u = std::get_if<std::uint64_t>(&lit->value);
+                large = large || !((i != nullptr && *i >= INT32_MIN && *i <= INT32_MAX) || (u != nullptr && *u <= static_cast<std::uint64_t>(INT32_MAX)));
+            }
+            return Side{x, ir::is<ir::Lit>(bare), x != nullptr ? has_sign(x->type, false) : std::nullopt, has_sign(type_of(x), true)};
+        };
+        const Side l = side(b.left), r = side(b.right);
+        if (large || (l.literal && r.literal) || (!l.literal && (!l.is || !l.written)) || (!r.literal && (!r.is || !r.written))) return std::string();
+        const bool sign = (l.literal || *l.is) && (r.literal || *r.is);   // (C compares without signs where either has none)
+        const bool now = (l.literal || *l.written) && (r.literal || *r.written);
+        if (sign == now) return std::string();
+        const auto text = [&](const Side& s, int min) {
+            if (s.literal || *s.written == sign) return expr(s.x, min);
+            return mk_cast(sign ? "std::int32_t" : "std::uint32_t", expr(s.x, kAssign + 1));
+        };
+        return text(l, prec) + " " + b.op + " " + text(r, prec + 1);
+    }
     // a store into a place whose type is not known here (or not the value's): the value converted to what the place is
     std::string stored(Node* place, Node* value) {
         if (old()) {
@@ -402,9 +450,12 @@ private:
             const TypeP held = type_of(place);
             if (held && (is_fnptr(held) || (is_ptr(held) && std::get<ir::PtrType>(held->body).to && std::holds_alternative<ir::FnType>(std::get<ir::PtrType>(held->body).to->body))))   // (nor a pointer to a function by reference)
                 return "cb_set(*(void **)&(" + expr(place, kAssign + 1) + "), (void *)(" + expr(value, kAssign + 1) + "))";
+            const std::string given = function ? "(void *)" + name->sym->name : expr(value, kAssign + 1);
             if (const auto* variable = ir::get<ir::Name>(place); variable != nullptr && variable->sym && variable->sym->kind == ir::SymKind::Local && held && (is_ptr(held) || is_prim(held)))
-                return expr(place, kUnary) + " = " + mk_cast(type_text(held), function ? "(void *)" + name->sym->name : expr(value, kAssign + 1));
-            return "cb_set(" + expr(place, kAssign + 1) + ", " + (function ? "(void *)" + name->sym->name : expr(value, kAssign + 1)) + ")";
+                return expr(place, kUnary) + " = " + mk_cast(type_text(held), given);
+            // (a word, stored as the word it is: code made without optimisation has a jump where cb_set ends, which a store of the source has not -- WB32's 42fda0)
+            if (!ir::is<ir::Name>(place) && held && (is_ptr(held) || has_sign(held, true))) return "*(unsigned int *)&(" + expr(place, kAssign + 1) + ") = (unsigned int)(" + given + ")";
+            return "cb_set(" + expr(place, kAssign + 1) + ", " + given + ")";
         }
         return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(value, kAssign + 1) + ")";
     }
@@ -420,11 +471,34 @@ private:
             "vsprintf", "wcscat", "wcschr", "wcscmp", "wcscpy", "wcslen", "wcsncmp", "wcsncpy", "wcsrchr", "wcstombs", "wctomb"};
         return old() && names.contains(name);
     }
+    std::string by_address(const std::string& name, const std::string& arguments) const { return "((" + result_word() + " (*)(...))" + name + ")(" + arguments + ")"; }
     // the end of a function that gives a value and gives none there: before 1998 the compiler wants a return (what is in the result's register stays)
     std::string unset_result() {
         if (!old() || !ret_type_ || std::holds_alternative<ir::VoidType>(ret_type_->body) || !(is_ptr(ret_type_) || is_prim(ret_type_) || is_scalar_class(ret_type_))) return ";";
         return " { " + type_text(ret_type_) + " as_it_is; return as_it_is; }";
     }
+    // a function that gives a value, with a loop without an end as its last statement and no `return` anywhere: Visual C++ 4 does not take it without one (C2202), and makes
+    // no code of it there
+    bool never_ends(Node* function, const std::vector<Node*>& stmts) {
+        if (!old() || unset_result() == ";" || stmts.empty()) return false;
+        const auto always = [](const Node* cond) {
+            const auto* l = ir::get<ir::Lit>(cond);
+            const auto* i = l != nullptr ? std::get_if<std::int64_t>(&l->value) : nullptr;
+            const auto* u = l != nullptr ? std::get_if<std::uint64_t>(&l->value) : nullptr;
+            const auto* b = l != nullptr ? std::get_if<bool>(&l->value) : nullptr;
+            return cond == nullptr || (i != nullptr && *i != 0) || (u != nullptr && *u != 0) || (b != nullptr && *b);
+        };
+        const auto* w = ir::get<ir::While>(stmts.back());
+        const auto* d = ir::get<ir::DoWhile>(stmts.back());
+        if (!(w != nullptr && always(w->cond)) && !(d != nullptr && always(d->cond))) return false;
+        return std::ranges::none_of(ir::walk(function), [](const Node* n) { return ir::is<ir::Return>(n); });
+    }
+    // an array bigger than the program's whole memory, which nothing names: a place the engine took for a variable (C1126)
+    bool no_variable(const ir::Local& l) const {
+        const auto* a = l.type ? std::get_if<ir::ArrayType>(&l.type->body) : nullptr;
+        return old() && a != nullptr && a->count && *a->count >= 0x40000000u && l.init == nullptr && !named_.contains(l.sym->name);
+    }
+    std::set<std::string> named_;   // the variables the function being written names
     // the slot a call through an object's table is of, and with how many arguments
     static std::optional<std::pair<std::int64_t, std::size_t>> slot_of(const ir::Call& c) {
         constexpr std::int64_t kMostSlots = 512;
@@ -722,7 +796,7 @@ void Writer::collect_externals() {
             if (const auto* call = ir::get<ir::Call>(x); call != nullptr && call->target != nullptr && !call->sym)
                 if (const auto* t = ir::get<ir::Name>(call->target); t != nullptr && t->sym) {
                     std::size_t& most = extern_arity_[t->sym->name];
-                    most = std::max(most, call->args.size());
+                    most = std::max(most, call->args.size() + static_cast<std::size_t>(std::ranges::count_if(call->args, [](const Node* a) { return is_pair(a); })));   // (a structure of two words is two)
                 }
     for (const auto& [name, n] : declared_arity_) extern_arity_[name] = n;   // (an import's declaration says how many it takes: what the calls show is only a guess)
     for (const std::string& n : called)
@@ -898,6 +972,9 @@ void Writer::write_method_body(const ir::ClassDecl& c, Node* node) {
         if (const auto* l = ir::get<ir::Local>(n)) local_types_[l->sym->name] = l->type;
     for (Node* pn : m.params)   // (a parameter is what it is declared, as a local is)
         if (const auto* pp = ir::get<ir::Param>(pn); pp != nullptr && pp->sym && pp->type) local_types_[pp->sym->name] = pp->type;
+    named_.clear();
+    for (const Node* n : ir::walk(node))
+        if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym) named_.insert(nm->sym->name);
     const std::size_t first = line_now();
     line(method_head(c, m, false) + init + " {");
     ++depth_;
@@ -910,6 +987,7 @@ void Writer::write_method_body(const ir::ClassDecl& c, Node* node) {
         used_end_label_ = false;
         block_body(stmts);
         if (used_end_label_) line("result_as_it_is_:" + unset_result());
+        else if (never_ends(node, stmts)) line(unset_result());
     } catch (const Declined& d) {
         out_.resize(mark);
         counted_to_ = counted_lines_ = 0;   // (the lines are counted again)
@@ -945,6 +1023,9 @@ bool Writer::write_function_body(Node* node, bool want_head) {
         if (const auto* l = ir::get<ir::Local>(n)) local_types_[l->sym->name] = l->type;
     for (Node* pn : m.params)   // (a parameter is what it is declared, as a local is)
         if (const auto* pp = ir::get<ir::Param>(pn); pp != nullptr && pp->sym && pp->type) local_types_[pp->sym->name] = pp->type;
+    named_.clear();
+    for (const Node* n : ir::walk(node))
+        if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym) named_.insert(nm->sym->name);
     redirected_gotos_.clear();
     try_entries_.clear();
     label_try_.clear();
@@ -1002,6 +1083,7 @@ bool Writer::write_function_body(Node* node, bool want_head) {
         for (const auto& [label, tr] : label_try_) line("bool cb_go_" + label + " = false;");
         block_body(ir::statements(m.body));
         if (used_end_label_) line("result_as_it_is_:" + unset_result());
+        else if (never_ends(node, ir::statements(m.body))) line(unset_result());
         --depth_;
         line("}");
         if (c_mode_) {   // (the allocator's names in C)
@@ -1132,6 +1214,7 @@ void Writer::stmt(Node* s) {
         line("}");
     } else if (const auto* l = ir::get<ir::Local>(s)) {
         local_types_[l->sym->name] = l->type;
+        if (no_variable(*l)) return;
         std::string text = decl(l->type, l->sym->name);
         if (const auto* made = ir::get<ir::New>(l->init); made != nullptr && std::ranges::find(l->mods, "object") != l->mods.end()) {   // (an object of its class, not a pointer to one)
             const std::string given = made->sym && made->sym->owner ? ctor_args(*made->sym->owner, made->args) : args_text(made->args);
@@ -1538,6 +1621,11 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     prec = kPrimary;
     if (const auto* n = ir::get<ir::Name>(e)) {
         if (n->sym && !c_mode_ && extern_variables_.contains(n->sym->name)) return outside() + n->sym->name;
+        if (n->sym && old() && is_float_type(e->type) && !local_types_.contains(n->sym->name))   // (a floating number the unit declares as its bytes, for another function reads those: read as what it is, not converted -- DCWbGraphicFreehand's 1.5)
+            if (const auto it = global_types_.find(n->sym->name); it != global_types_.end() && it->second && (is_prim(it->second) || is_scalar_class(it->second)) && !is_ptr(it->second) && !is_float_type(it->second)) {
+                prec = kUnary;
+                return "*(" + type_text(e->type) + " *)&" + n->sym->name;
+            }
         return n->sym ? n->sym->name : std::string("_");
     }
     if (ir::is<ir::Lit>(e)) {
@@ -1723,6 +1811,8 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         prec = binary_precedence(b->op);
         if (b->op == ",")   // (`x = x, y`: the engine's copy of a register into itself is no step -- `this = this` cannot be written)
             if (const auto* as = ir::get<ir::Assign>(b->left); as != nullptr && (!as->op || *as->op == "=") && expr(as->target) == expr(as->value)) return expr(b->right, 1);
+        if (!c_mode_ && (b->op == "<" || b->op == "<=" || b->op == ">" || b->op == ">="))
+            if (std::string t = compared(*b, prec); !t.empty()) return t;
         if (!c_mode_ && (b->op == "==" || b->op == "!=" || b->op == "<" || b->op == "<=" || b->op == ">" || b->op == ">=")) {   // (the null pointer against a number is that number's zero)
             const auto null_lit = [](Node* x) {
                 while (true) {
@@ -2057,7 +2147,10 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     {"fflush", "p"}, {"fclose", "p"}, {"fopen", "ss"}, {"fread", "pnnp"}, {"fwrite", "pnnp"}, {"free", "p"}, {"realloc", "pn"}, {"atoi", "s"}, {"atol", "s"}, {"strtol", "spn"},
                     {"strtoul", "spn"}, {"qsort", "pnnp"}, {"bsearch", "ppnnp"}, {"getenv", "s"}, {"system", "s"}, {"atexit", "F"},
                     {"printf", "s"}, {"fprintf", "ps"}, {"sprintf", "ss"}, {"scanf", "s"}, {"fscanf", "ps"}, {"sscanf", "ss"}};
-                if (const auto lib = library_arguments.find(nm->sym->name); lib != library_arguments.end() && !c->args.empty()) {
+                // (before 1998 nothing converts an address to a FILE's: a function that takes one is called by its own address)
+                static const std::set<std::string> takes_a_file = {"fclose", "fflush", "fprintf", "fputc", "fputs", "fread", "fwrite"};
+                const bool file = in_headers(nm->sym->name) && takes_a_file.contains(nm->sym->name);
+                if (const auto lib = library_arguments.find(nm->sym->name); lib != library_arguments.end() && !c->args.empty() && !file) {
                     std::string adapted;
                     const std::string& kinds = lib->second;
                     // (text of the program given where the function only reads: the text itself. A first argument of two is a place to write or one the result points into)
@@ -2115,8 +2208,17 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 if (stdcall_.contains(nm->sym->name)) {   // (an import of a 32-bit program: as many arguments as its name says)
                     std::string adapted;
                     const std::size_t want = extern_arity_[nm->sym->name];
-                    for (std::size_t i = 0; i < want; ++i) adapted += (i ? ", " : "") + (i < c->args.size() ? mk_cast(stdcall_word(), expr(c->args[i], kAssign + 1)) : std::string("0"));
-                    const std::string call = outside(nm->sym->name) + nm->sym->name + "(" + adapted + ")";
+                    std::string takes;   // (what it takes as this call gives it, where that is a structure by value: `PtInRect(&rect, point)`)
+                    const bool pairs = std::ranges::any_of(c->args, [](const Node* a) { return is_pair(a); });
+                    std::size_t words = 0;
+                    for (std::size_t i = 0; words < want; ++i) {
+                        const bool pair = i < c->args.size() && is_pair(c->args[i]);
+                        adapted += (i ? ", " : "") + (i >= c->args.size() ? std::string("0") : pair ? expr(c->args[i], kAssign + 1) : mk_cast(stdcall_word(), expr(c->args[i], kAssign + 1)));
+                        takes += (i ? ", " : "") + (pair ? std::string("cb_pair") : stdcall_word());
+                        words += pair ? 2 : 1;
+                    }
+                    const std::string called = outside(nm->sym->name) + nm->sym->name;
+                    const std::string call = (pairs ? "((" + stdcall_word() + " (__stdcall *)(" + takes + "))" + called + ")" : called) + "(" + adapted + ")";
                     const TypeP rt = e->type;
                     if (rt && (is_ptr(rt) || is_fnptr(rt) || is_prim(rt) || is_scalar_class(rt)) && e != statement_call_) {
                         prec = kPostfix;
@@ -2125,13 +2227,19 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     return call;
                 }
                 if (extern_functions_.contains(nm->sym->name) && !c_mode_) {   // (what the library gives back, as the kind of thing the program took it for)
-                    const std::string call = in_headers(nm->sym->name) ? "((" + result_word() + " (*)(...))" + nm->sym->name + ")(" + a + ")" : outside(nm->sym->name) + nm->sym->name + "(" + a + ")";
+                    const std::string call = in_headers(nm->sym->name) ? by_address(nm->sym->name, a) : outside(nm->sym->name) + nm->sym->name + "(" + a + ")";
                     const TypeP rt = e->type;
                     if (rt && (is_ptr(rt) || is_fnptr(rt) || is_prim(rt) || is_scalar_class(rt)) && e != statement_call_) {
                         prec = kPostfix;
                         return mk_cast(type_text(rt), call);
                     }
                     return call;
+                }
+                if (in_headers(nm->sym->name)) {   // (the program's own copy of a function the headers declare: WB32's vsprintf)
+                    const std::string call = by_address(nm->sym->name, a);
+                    if (e == statement_call_ || !e->type || !(is_ptr(e->type) || is_prim(e->type) || is_scalar_class(e->type))) return call;
+                    prec = kPostfix;
+                    return mk_cast(type_text(e->type), call);
                 }
                 return nm->sym->name + "(" + a + ")";
             }
