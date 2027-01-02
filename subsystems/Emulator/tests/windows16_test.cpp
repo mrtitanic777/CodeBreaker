@@ -611,7 +611,7 @@ CB_TEST("emulate.windows16.dos3call_is_recorded_with_its_registers", [] {
     World w;
     ProbeOptions o;
     o.function = CodePoint{11, 0x10};
-    o.args = {0x55, 0x100, 0x102};
+    o.args = {0x100, 0x102, 0x55};   // (the handle, pushed first, is the last of them)
     o.interrupts = true;
     const Trace16 t = w.runner.probe(module_path("lz"), o);
     CB_CHECK(!t.imports_hit.empty());

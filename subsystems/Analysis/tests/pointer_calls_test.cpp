@@ -344,7 +344,7 @@ CB_TEST("analyze.pointer_calls.a_function_that_pops_its_argument_first_has_taken
     a.raw({0x56, 0x50, 0xE8, 0x18, 0, 0, 0});              // push esi / push eax / call enter
     a.raw({0x6A, 0x04, 0x6A, 0x03, 0x6A, 0x02, 0x6A, 0x01});   // push 4 / push 3 / push 2 / push 1
     const Va one = a.here();
-    a.raw({0xE8, 0x10, 0, 0, 0});                          // call gate
+    a.raw({0xE8, 0x11, 0, 0, 0});                          // call gate
     a.raw({0x5E, 0xC3}).pad_to(kCode + 0x1F);              // pop esi / ret
     const Va enter = a.here();
     a.raw({0x59, 0x5A, 0x51, 0xFF, 0x0A, 0xC3});           // enter: pop ecx / pop edx / push ecx / dec [edx] / ret

@@ -1609,7 +1609,7 @@ CB_TEST("decompile.decompiler.eax_is_kept_over_a_call_that_keeps_it_and_a_double
     const auto texts = dc::Decompiler(c).run(f.description).texts;
     CB_CHECK_EQ(dt_has(texts.at("leaves"), "void leaves(") && !dt_has(texts.at("leaves"), "EAX") ? string() : texts.at("leaves"), string());
     CB_CHECK_EQ(dt_has(texts.at("holds"), "| 1") && !dt_has(texts.at("holds"), "= leaves(") ? string() : texts.at("holds"), string());
-    CB_CHECK_EQ(dt_has(texts.at("shifts"), "a2 << 1 << 0x1f - ") && !dt_has(texts.at("shifts"), "0x20 - ") ? string() : texts.at("shifts"), string());
+    CB_CHECK_EQ(dt_has(texts.at("shifts"), "(a2 << 1) << 0x1f - ") && !dt_has(texts.at("shifts"), "0x20 - ") ? string() : texts.at("shifts"), string());
 });
 
 // A result of 64 bits is one number (KERNEL32's BFF76994; both halves of QUARTZ's products), and a call of _adj_fdiv_m64 changes no register (QUARTZ's 7D0D773C).
@@ -1635,7 +1635,7 @@ CB_TEST("decompile.decompiler.nothing_is_read_from_a_register_as_a_call_left_it"
     const auto texts = dc::Decompiler(c).run(f.description).texts;
     CB_CHECK_EQ(dt_has(texts.at("adds"), "int8 adds(") ? string() : texts.at("adds"), string());
     for (const char* const name : {"calls", "divides"}) CB_CHECK_EQ(dt_has(texts.at(name), "extraout") ? texts.at(name) : string(), string());
-    CB_CHECK_EQ(dt_has(texts.at("divides"), "*a1 = 1;") ? string() : texts.at("divides"), string());
+    CB_CHECK_EQ(dt_has(texts.at("divides"), "*(xunknown4 *)a1 = 1;") ? string() : texts.at("divides"), string());
 });
 
 // -0x80000000 is an unsigned number in C: a comparison with it has to say that it is an int (COMCTL32's BFEE6B24).

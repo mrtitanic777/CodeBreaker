@@ -570,8 +570,8 @@ CB_TEST("analyze.conventions.functions_that_leave_eax_as_it_was_give_nothing", [
         return cv::give_nothing(image, cv::functions(image, call_graph::build(image)), kept);
     };
     CB_CHECK(nothing(false, {}) == (std::set<Va>{0x401020, 0x401040}));
-    CB_CHECK(nothing(false, {0x401020}).empty());    // its result is somebody's
-    CB_CHECK(nothing(false, {0x401040}).empty());    // and so is that of the one that gives it on
+    CB_CHECK(nothing(false, {0x401020}) == (std::set<Va>{0x401040}));   // its result is somebody's; what the one that gives it on leaves, nobody reads
+    CB_CHECK(nothing(false, {0x401040}).empty());    // that of the one that gives it on is somebody's, and so this one's
     CB_CHECK(nothing(true, {}).empty());             // a caller reads what the last call left, through the function that ends with it
 });
 

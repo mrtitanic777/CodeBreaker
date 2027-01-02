@@ -10,7 +10,7 @@ typedef signed char int1; typedef short int2; typedef long int4;
 typedef unsigned char uint1; typedef unsigned short uint2; typedef unsigned long uint4;
 typedef unsigned char xunknown1; typedef unsigned short xunknown2; typedef unsigned long xunknown4;
 typedef unsigned char undefined; typedef unsigned char undefined1; typedef unsigned short undefined2;
-typedef unsigned long undefined4; typedef unsigned char bool; typedef unsigned long float4;
+typedef unsigned long undefined4; typedef unsigned char bool; typedef float float4;
 typedef int2 __cdecl code();                    /* (a convention named: Watcom's own would pass the arguments in registers) */
 typedef int4 __cdecl code4();                   /* a call through a pointer whose DX:AX the caller keeps (a far pointer, a long) */
 typedef int2 __stdcall code_callee_pops();      /* a call through a pointer whose callee removes its arguments */
@@ -132,14 +132,14 @@ static uint4 codebreaker_int21_ax_bx(volatile struct codebreaker_registers __far
 #define int21_ax_bx(ax, bx) codebreaker_int21_ax_bx(codebreaker_int_here, ax, bx)
 static uint4 codebreaker_int21_ax_bx_cx_dx(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 bx, uint2 cx, uint2 dx) { r->ax = ax; r->bx = bx; r->cx = cx; r->dx = dx; r->set = 0x0f; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
 #define int21_ax_bx_cx_dx(ax, bx, cx, dx) codebreaker_int21_ax_bx_cx_dx(codebreaker_int_here, ax, bx, cx, dx)
+static uint4 codebreaker_int21_ax_bx_cx_dx_si_di_ds(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 bx, uint2 cx, uint2 dx, uint2 si, uint2 di, uint2 ds) { r->ax = ax; r->bx = bx; r->cx = cx; r->dx = dx; r->si = si; r->di = di; r->ds = ds; r->set = 0x7f; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
+#define int21_ax_bx_cx_dx_si_di_ds(ax, bx, cx, dx, si, di, ds) codebreaker_int21_ax_bx_cx_dx_si_di_ds(codebreaker_int_here, ax, bx, cx, dx, si, di, ds)
 static uint4 codebreaker_int21_ax_cx_dx(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 cx, uint2 dx) { r->ax = ax; r->cx = cx; r->dx = dx; r->set = 0x0d; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
 #define int21_ax_cx_dx(ax, cx, dx) codebreaker_int21_ax_cx_dx(codebreaker_int_here, ax, cx, dx)
 static uint4 codebreaker_int21_ax_cx_dx_ds(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 cx, uint2 dx, uint2 ds) { r->ax = ax; r->cx = cx; r->dx = dx; r->ds = ds; r->set = 0x4d; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
 #define int21_ax_cx_dx_ds(ax, cx, dx, ds) codebreaker_int21_ax_cx_dx_ds(codebreaker_int_here, ax, cx, dx, ds)
 static uint4 codebreaker_int21_ax_cx_si_di(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 cx, uint2 si, uint2 di) { r->ax = ax; r->cx = cx; r->si = si; r->di = di; r->set = 0x35; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
 #define int21_ax_cx_si_di(ax, cx, si, di) codebreaker_int21_ax_cx_si_di(codebreaker_int_here, ax, cx, si, di)
-static uint4 codebreaker_int21_ax_dx_ds(volatile struct codebreaker_registers __far *r, uint2 ax, uint2 dx, uint2 ds) { r->ax = ax; r->dx = dx; r->ds = ds; r->set = 0x49; codebreaker_int21(r); return (uint4)r->dx << 16 | r->ax; }
-#define int21_ax_dx_ds(ax, dx, ds) codebreaker_int21_ax_dx_ds(codebreaker_int_here, ax, dx, ds)
 #define MK_FP(s, o) ((void __far *)(((uint4)(uint2)(s) << 16) | (uint2)(o)))
 #define FP_SEG(p) ((uint2)((uint4)(void __far *)(p) >> 16))
 #define FP_OFF(p) ((uint2)(uint4)(void __far *)(p))
@@ -205,7 +205,7 @@ typedef _Packed struct s_0010 { int2 hf; uint1 _pad_2[1]; uint1 f_3; uint1 _pad_
 #define uRam68530071 (*(uint2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x71))
 typedef struct s_LZSEEK_iVar4 s_LZSEEK_iVar4;
 _Packed struct s_LZSEEK_iVar4 { uint1 _pad_0[5]; uint2 f_5; int2 f_7; uint1 _pad_9[4]; uint2 f_d; int2 f_f; };
-typedef _Packed struct seg_sub_11_00D8_unaff_DS { uint1 _pad_0[164]; xunknown2 f_a4; xunknown2 f_a6; } seg_sub_11_00D8_unaff_DS;
+typedef _Packed struct seg_sub_11_00D8_xVar11 { uint1 _pad_0[164]; xunknown2 f_a4; xunknown2 f_a6; } seg_sub_11_00D8_xVar11;
 /* the original's bytes of code segment 11 (006d-0076) that its C reads through CS */
 _Packed struct codebreaker_code_11 {
   uint1 at_006d[4];
@@ -237,7 +237,6 @@ extern _Packed struct codebreaker_code_11 __based(__segname("_CODE")) codebreake
 #define LZERROR_UNKNOWNALG (-8)
 #endif
 extern uint4 __far __pascal FatalExit(int2);
-extern uint4 __far __stdcall DOS3CALL();
 extern uint4 __far __pascal OutputDebugString(void __far *);
 extern uint4 __far __pascal FatalAppExit(uint2, void __far *);
 extern uint4 __far __pascal GlobalAlloc(uint2, uint4);

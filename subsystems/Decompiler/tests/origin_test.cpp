@@ -457,7 +457,7 @@ CB_TEST("decompile.origin.verdicts_on_a_real_module", [] {
     CB_CHECK(verdict("LZINIT").language == Language::C);
     CB_CHECK(verdict("LZCOPY").language == Language::C);
     CB_CHECK(verdict("sub_11_00D8").language == Language::Assembly);
-    CB_CHECK_EQ(verdict("sub_11_00D8").evidence.at(1), "INT 0x21 (00f9)");
+    CB_CHECK_EQ(verdict("sub_11_00D8").evidence.at(1), "INT 0x21 (00f2)");
     CB_CHECK_EQ(verdict("sub_11_02E2").evidence.at(0), "LODSW without REP (02f6)");
     CB_CHECK(verdict("sub_5_0052").language == Language::C);   // (00AC is `sub cx, [54h] / sbb si, si`, a borrow kept: no argument in SI)
     // asked again, the same
