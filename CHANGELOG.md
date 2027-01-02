@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **32-bit C: the C library's mathematics inside a program is known without its name** (2027-01-02). `pow`, `fmod`, `acos` and the others begin with a table that names them, and CodeBreaker reads it there;
+  functions that end with one of them give their fraction back. Windows NT 4's Calculator has the library in itself.
 - **32-bit C: fractions come back where the program left them** (2027-01-02). A `float` or `double` result is found by counting the coprocessor's stack along every path of the function; the C library's
   `floor`, `atof` and the like are declared with their fractions; and `_CIpow`, `_CIfmod`, `_CIacos` and the others are written `pow(x, y)`. Windows NT 4's Performance Monitor drew flat lines.
 - **32-bit C: what the system gives back in 64 bits is 64 bits** (2027-01-02). `RtlExtendedLargeIntegerDivide`, `KeQueryPerformanceCounter`, `MmGetPhysicalAddress` and their like answer in

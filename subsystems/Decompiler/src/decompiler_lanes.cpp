@@ -10,6 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "analyze/conventions.hpp"
 #include "core/error.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -555,6 +556,17 @@ void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, Libr
             if (helper == ftol_slots.end()) continue;
             name = helper->second;
             renamed.emplace("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", name);
+        }
+    // (and the same in the program itself, known by the table it takes)
+    const std::uint64_t base = image.header().image_base;
+    const auto bytes_at = [&](Va at, std::int64_t n) {
+        const auto there = static_cast<std::uint64_t>(at) < base ? std::nullopt : image.read_rva(static_cast<std::uint64_t>(at) - base, static_cast<std::size_t>(n));
+        return there ? Bytes(there->begin(), there->end()) : Bytes();
+    };
+    for (auto& [va, name] : d.names)
+        if (const auto known = analyze::conventions::mathematics_of(bytes_at, static_cast<Va>(va)); known && known->starts_with("_CI")) {
+            name = *known;
+            renamed.insert_or_assign("F\t" + hex(static_cast<std::int64_t>(va)) + "\t", name);
         }
     std::map<std::string, std::string> argued;   // "F\t<va>\t" -> its arguments, `4,4`
     for (const auto& [va, what] : identified) {

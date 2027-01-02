@@ -680,6 +680,26 @@ CB_TEST("analyze.conventions.a_result_whose_upper_half_is_read_is_one_of_64_bits
     CB_CHECK(wide(store, {0x90}).empty());                                            // the function leaves EDX alone
 });
 
+// Calculator of Windows NT 4 has fmod in itself: `mov edx, table / jmp`, and the table begins with the name.
+CB_TEST("analyze.conventions.the_librarys_mathematics_in_a_program_is_known_by_its_table", [] {
+    test::Asm a(0x401000);
+    a.raw({0xBA}).dword(0x401080).jmp(0x401040).pad_to(0x401010);                                                // fmod
+    a.raw({0xBA}).dword(0x401080).raw({0xEB, 0x01, 0xCC}).jmp(0x401060).pad_to(0x401020);                        // _CIfmod, by way of another jump
+    a.raw({0xBA}).dword(0x401090).jmp(0x401040).pad_to(0x401040);                                                // a table with no name
+    a.raw({0x55, 0x8B, 0xEC, 0x81, 0xC4, 0x60, 0xFD, 0xFF, 0xFF, 0x53, 0xFF, 0x75, 0x0C, 0xC3}).pad_to(0x401060);   // push [ebp + 0Ch]
+    a.raw({0x55, 0x8B, 0xEC, 0x81, 0xC4, 0x60, 0xFD, 0xFF, 0xFF, 0x53, 0x9B, 0xD9, 0xBD, 0xC3}).pad_to(0x401080);   // fstcw
+    a.raw({4, 'f', 'm', 'o', 'd', 0, 0, 0, 0, 0, 0, 0, 0, 2}).pad_to(0x401090, 0);
+    a.raw({4, 'f', 'm', 'o', 'd', 1, 0, 0, 0, 0, 0, 0, 0, 2}).pad_to(0x4010A0, 0);
+    const auto read = [&](Va at, std::int64_t n) {
+        const auto& all = a.bytes();
+        const std::size_t from = static_cast<std::size_t>(at - 0x401000);
+        return from >= all.size() ? cb::Bytes() : cb::Bytes(all.begin() + static_cast<std::ptrdiff_t>(from), all.begin() + static_cast<std::ptrdiff_t>(std::min(all.size(), from + static_cast<std::size_t>(n))));
+    };
+    CB_CHECK(cv::mathematics_of(read, 0x401000) == "fmod");
+    CB_CHECK(cv::mathematics_of(read, 0x401010) == "_CIfmod");
+    CB_CHECK(!cv::mathematics_of(read, 0x401020) && !cv::mathematics_of(read, 0x401040));
+});
+
 // Performance Monitor's eGetTimeInterval: two ways to one end, a number on the coprocessor's stack on both.
 CB_TEST("analyze.conventions.a_number_left_on_the_coprocessors_stack_on_every_path_is_the_result", [] {
     test::Asm a(0x401000);

@@ -29,6 +29,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -108,6 +109,11 @@ std::set<Va> wide_results(Image& image, const Facts& facts);
 // What a function of the C library that works with fractions takes and gives, by its name, as a description's `P` line has it: floor "8f\t8f", pow "8f\t8f,8f",
 // strtod "8f\t4,4"; nullopt for any other. (Its result is on the coprocessor's stack, where nothing in the program's own code says it is.)
 std::optional<std::string_view> float_library(std::string_view name);
+
+// Which of the C library's mathematics the function at `place` is, in a program of the 1990s that has the library in itself and no names: its first instruction
+// takes a table that begins with the name (`mov edx, table / jmp`, table "\x04fmod ... 2"). "fmod" for the one a program calls; "_CIfmod" for the one the compiler
+// calls, its numbers and its result on the coprocessor's stack. nullopt for any other. `read` gives the program's bytes. (Windows NT 4's Calculator.)
+std::optional<std::string> mathematics_of(const std::function<Bytes(Va, std::int64_t)>& read, Va place);
 
 // Whether a function of 32-bit Windows gives back 64 bits in EDX and EAX, by its name: a LARGE_INTEGER, a PHYSICAL_ADDRESS, a long long, a div_t. (Windows NT 4's
 // File Manager divides by 1,024 with RtlExtendedLargeIntegerDivide until nothing is left: of 32 bits alone, the upper half never changed, and it never ended.)

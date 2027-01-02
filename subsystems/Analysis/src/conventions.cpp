@@ -490,8 +490,15 @@ std::optional<Va> destination(const Image& image, const Instruction& ins) {
 // along every path, or along some where the others leave none (Performance Monitor's Counter_Counter_Common forgets a `return`). Its eGetTimeInterval:
 // `fld 0 / jmp end`, `fdiv / end: mov esp, ebp / pop ebp / ret`; its callers took EAX for the seconds gone by, and every line of the chart was flat.
 void give_floats_back(Image& image, Facts& facts) {
+    std::map<Va, std::string> mathematics;   // (the C library's own in the program, by the tables they name themselves in)
+    for (auto& [start, fact] : facts)
+        if (const auto name = mathematics_of([&](Va at, std::int64_t n) { return image.read(at, n); }, start)) {
+            mathematics.emplace(start, *name);
+            if (!name->starts_with("_CI")) fact.result = ResultKind::Float, fact.float_bytes = 8;
+        }
     std::map<Va, int> takes;   // (the functions without a name that take numbers of their caller's from that stack, as _ftol does: how many they leave more)
     const auto name_at = [&](Va place) -> std::string {
+        if (const auto known = mathematics.find(place); known != mathematics.end()) return known->second;
         const auto fact = facts.find(place);
         if (fact != facts.end() && !fact->second.thunk_of) return fact->second.name;
         const std::string whole = fact != facts.end() ? *fact->second.thunk_of : image.import_name(place);
@@ -552,7 +559,7 @@ void give_floats_back(Image& image, Facts& facts) {
     for (bool more = true; more;) {
         more = false;
         for (auto& [start, fact] : facts) {
-            if (fact.result == ResultKind::Float || takes.contains(start)) continue;
+            if (fact.result == ResultKind::Float || takes.contains(start) || mathematics.contains(start)) continue;
             const auto ends = ends_of(image.function(start), 0);
             if (!ends || !ends->contains(1) || *ends->rbegin() != 1) continue;
             fact.result = ResultKind::Float;
@@ -1230,6 +1237,33 @@ std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& 
         if (!shows.contains(start) || std::ranges::any_of(sources, [&](Va from) { return from == 0 || out.contains(from); })) out.insert(start);
     });
     return out;
+}
+
+std::optional<std::string> mathematics_of(const std::function<Bytes(Va, std::int64_t)>& read, Va place) {
+    const auto number = [](const Bytes& b, std::size_t at) { return static_cast<Va>(b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (static_cast<std::uint32_t>(b[at + 3]) << 24)); };
+    Bytes code = read(place, 5);
+    if (code.size() < 5 || code[0] != 0xBA) return std::nullopt;   // mov edx, table
+    const Bytes table = read(number(code, 1), 14);
+    if (table.size() < 14 || table[0] < 3 || table[0] > 5 || (table[13] != 1 && table[13] != 2)) return std::nullopt;
+    std::string name;
+    for (std::size_t i = 1; i < 13; ++i) {
+        const bool letter = (table[i] >= 'a' && table[i] <= 'z') || (i > 1 && table[i] >= '0' && table[i] <= '9');
+        if (i <= table[0] ? !letter : table[i] != 0) return std::nullopt;
+        if (i <= table[0]) name += static_cast<char>(table[i]);
+    }
+    Va at = place + 5;
+    for (int jumps = 0; jumps < 4; ++jumps) {
+        code = read(at, 5);
+        if (code.size() == 5 && code[0] == 0xE9) at += 5 + static_cast<std::int32_t>(number(code, 1));
+        else if (code.size() >= 2 && code[0] == 0xEB) at += 2 + static_cast<std::int8_t>(code[1]);
+        else break;
+    }
+    // push ebp / mov ebp, esp / add esp, -2A0h / push ebx, and then the numbers: pushed from the caller's stack, or on the coprocessor's already (fstcw)
+    code = read(at, 13);
+    if (code.size() < 13 || code[0] != 0x55 || code[1] != 0x8B || code[2] != 0xEC || code[3] != 0x81 || code[4] != 0xC4 || code[9] != 0x53) return std::nullopt;
+    if (code[10] == 0xFF && code[11] == 0x75) return name;
+    if (code[10] == 0xD9 || (code[10] == 0x9B && code[11] == 0xD9)) return "_CI" + name;
+    return std::nullopt;
 }
 
 std::optional<std::string_view> float_library(std::string_view name) {
