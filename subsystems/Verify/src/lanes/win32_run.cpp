@@ -647,7 +647,7 @@ bool reads_its_frame_at_0(const Context& context, std::uint64_t func, const Vect
         return std::ranges::any_of(record.mem_reads, [&](const emulate::native_trace::MemRead& read) {
             if (read.addr >= kWord && read.addr + read.size <= kEnd) return false;
             const std::string* const text = record.mnemonics.find(read.pc);
-            if (text == nullptr || text->contains("fs:")) return false;
+            if (text == nullptr || text->find("fs:") != std::string::npos) return false;
             bool frame = false;   // what the last write before it has left there
             for (const emulate::native_trace::MemWrite& write : record.mem_writes)
                 if (write.addr == 0 && write.size == kWord && write.n < read.n) frame = Win32Lane::kStackLow <= write.value && write.value < Win32Lane::kStackHigh;
