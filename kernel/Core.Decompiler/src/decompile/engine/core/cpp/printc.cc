@@ -1571,6 +1571,12 @@ void PrintC::push_integer(uintb val,int4 sz,bool sign,tagtype tag,
   }
 
   ostringstream t;
+  // CodeBreaker: C reads -0x80000000 as the unsigned 0x80000000, and compares, divides and shifts without a sign then (COMCTL32's BFEE6B24, `-0x80000000 <= x`)
+  if (print_negsign && (sz == 4 || sz == 8) && val == (calc_mask(sz) >> 1) + 1 && op != (const PcodeOp *)0) {
+    const OpCode opc = op->code();
+    if (opc == CPUI_INT_SLESS || opc == CPUI_INT_SLESSEQUAL || opc == CPUI_INT_SDIV || opc == CPUI_INT_SREM || opc == CPUI_INT_SRIGHT || opc == CPUI_FLOAT_INT2FLOAT)
+      t << (sz == 4 ? "(int4)" : "(int8)");
+  }
   if (print_negsign)
     t << '-';
   if (displayFormat == Symbol::force_hex)

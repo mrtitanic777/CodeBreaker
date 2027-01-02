@@ -1587,6 +1587,24 @@ CB_TEST("decompile.decompiler.a_result_its_callers_read_is_given_back", [] {
     CB_CHECK_EQ(returns_nothing(texts.at("used_before")) ? texts.at("used_before") : string(), string());
 });
 
+// -0x80000000 is an unsigned number in C: a comparison with it has to say that it is an int (COMCTL32's BFEE6B24).
+CB_TEST("decompile.decompiler.the_least_int_is_compared_with_its_sign", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // mov ecx, [esp + 4] / mov eax, 80000000h / cmp ecx, eax / jl the ret / mov eax, ecx / ret 4
+    cb::Bytes code = {0x8B, 0x4C, 0x24, 0x04, 0xB8, 0x00, 0x00, 0x00, 0x80, 0x3B, 0xC8, 0x7C, 0x02, 0x8B, 0xC1, 0xC2, 0x04, 0x00};
+    code.resize(0x20, 0xCC);
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\t20\nF\t401000\tat_least\t4\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("at_least");
+    CB_CHECK_EQ(dt_has(text, "(int4)-0x80000000") ? string() : text, string());
+});
+
 // A function that leaves EAX as it was on a way out gives nothing, and the one that ends with a call of it neither (GDI32's BFF497EB and BFF495C6: both gave back
 // an `in_EAX` nobody had set).
 CB_TEST("decompile.decompiler.a_function_said_to_give_nothing_is_void", [] {
