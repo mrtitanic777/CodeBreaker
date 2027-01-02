@@ -144,6 +144,9 @@ struct Fn {
     Node* pristine = nullptr;          // the function's L2 as the engine gave it (a funclet is folded into its parent from this)
     std::int64_t removes = 0;          // (32-bit) the bytes of arguments its return removes, the same at each
     bool shows_nothing = false;        // ... and whether its code shows that it gives nothing back
+    bool shows_something = false;      // ... or that it does give something back (code built without optimisation)
+    std::vector<analyze::conventions::Goto> gotos;   // ... and the source's `goto`s to a label at its end
+    std::set<Va> above_zero;           // ... and where it compares a number without a sign with 0
     std::vector<analyze::conventions::Returned> returned;   // ... and the variables its values were in before it gave them back (code built without optimisation)
     std::vector<analyze::conventions::InlinedEnd> inlined;   // ... and where the source's inline functions ended in it
     std::optional<analyze::conventions::ReturnedChoice> choice;   // ... and whether it ends with `return c ? a : b;`
@@ -396,6 +399,8 @@ private:
         std::set<std::string> traps;           // a local holding the address of the debugger trap (`swi`): what follows calls it
     };
     void rewrite(Node*& n, Ctx& c);
+    Node* as_taken(Node* x, const TypeP& was, std::string_view op) const;
+    Node* negated(Node* x) const;
     Node* pre(Node* n, Ctx& c);
     Node* post(Node* n, Ctx& c);
     Node* this_access(Node* n, Ctx& c);
@@ -457,6 +462,8 @@ private:
     void returned_variables();
     void narrow_results();
     void mark_inlined();
+    void write_gotos();
+    void compare_with_zero();
     void drop_unread(Fn& f);
     void place_variables();
     void returned_choices();
@@ -478,6 +485,12 @@ private:
     void return_nothing();
     void return_leftovers();
     void give_nothing(Fn& f);
+    struct Leftover {
+        Node* st = nullptr;     // `v = f();`
+        Node* call = nullptr;
+        bool returned = false;  // (a `return v;` comes after it)
+    };
+    std::vector<Leftover> leftovers(const Fn& f, const std::function<bool(const Node*)>& is) const;
     std::map<std::pair<std::size_t, std::size_t>, std::size_t> family_params_;   // parameters (besides `this`) of each virtual function's slot
     std::set<std::pair<std::size_t, std::size_t>> family_void_;   // those whose functions give nothing back
     std::map<std::pair<std::size_t, std::size_t>, std::size_t> family_weight_;   // how many classes declare it
@@ -2057,6 +2070,23 @@ Node* Recoverer::post(Node* n, Ctx& c) {
     return nullptr;
 }
 
+// A member of the object, now one of bytes, where `op` is not the same for them as for what the program has there: a number with a sign that is compared, divided or
+// shifted to the right (WB32's 419b50, `0 < f_80` by jle), a pointer a number is added to (CMapPtrToPtr's table, by elements).
+Node* Recoverer::as_taken(Node* x, const TypeP& was, std::string_view op) const {
+    const auto* member = ir::get<ir::Select>(strip(x));
+    if (member == nullptr || member->obj == nullptr || !ir::is<ir::This>(strip(member->obj)) || !was || !x->type || ptr_of(x->type) != nullptr || scalar_bytes(x->type) != (ptr_of(was) != nullptr ? pointer_ : scalar_bytes(was))) return x;
+    if (op == "<" || op == "<=" || op == ">" || op == ">=" || op == "/" || op == "%" || op == ">>") {
+        const auto* of = std::get_if<ir::ClassType>(&was->body);
+        const auto* prim = std::get_if<ir::PrimType>(&was->body);
+        const bool sign = (of != nullptr && (of->name == "int4" || of->name == "int8")) || (prim != nullptr && (prim->prim == ir::Prim::I32 || prim->prim == ir::Prim::I64));
+        return sign ? mk_.cast(x, was) : x;
+    }
+    if (op != "+" && op != "-") return x;
+    const auto* pointer = ptr_of(was);
+    if (pointer == nullptr || !pointer->to || std::holds_alternative<ir::VoidType>(pointer->to->body) || scalar_bytes(pointer->to) == 1) return x;
+    return mk_.cast(x, was);
+}
+
 void Recoverer::rewrite(Node*& n, Ctx& c) {
     if (n == nullptr) return;
     if (c.this_sym != nullptr && (ir::is<ir::Select>(n) || ir::is<ir::Unary>(n) || ir::is<ir::Index>(n)))
@@ -2085,7 +2115,13 @@ void Recoverer::rewrite(Node*& n, Ctx& c) {
                         return;
                     }
     if (Node* p = pre(n, c)) n = p;
+    const auto* sum = ir::get<ir::Binary>(n);
+    const TypeP left = sum != nullptr && sum->left != nullptr ? strip(sum->left)->type : TypeP(), right = sum != nullptr && sum->right != nullptr ? strip(sum->right)->type : TypeP();
     ir::visit(*n, [&](auto& k) { k.each_child([&](Node*& child) { rewrite(child, c); }); });
+    if (auto* b = ir::get<ir::Binary>(n); b != nullptr && b == sum) {   // (a member is declared as the bytes it has: what the program takes it for here is said here)
+        if (c.this_sym != nullptr && b->left != nullptr) b->left = as_taken(b->left, left, b->op);
+        if (c.this_sym != nullptr && b->right != nullptr) b->right = as_taken(b->right, right, b->op);
+    }
     if (Node* r = post(n, c)) n = r;
 }
 
@@ -5100,6 +5136,158 @@ void Recoverer::mark_inlined() {
     if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: %zu of %zu ends of inline functions marked\n", placed, wanted);
 }
 
+// `(unsigned)x > 0` where the code has `cmp x, 0` and `jbe`: the engine says `x != 0`, of which the compiler makes `je`.
+void Recoverer::compare_with_zero() {
+    std::size_t made = 0;
+    for (Fn& f : fns_) {
+        if (f.synthetic || f.above_zero.empty() || ir::get<ir::MethodDecl>(f.tree) == nullptr) continue;
+        for (Node* n : ir::walk(f.tree)) {
+            const auto* i = ir::get<ir::If>(n);
+            const auto* w = ir::get<ir::While>(n);
+            Node* cond = i != nullptr ? i->cond : w != nullptr ? w->cond : nullptr;
+            if (cond == nullptr) continue;
+            bool there = false;
+            const auto here = [&](const Node* x) {
+                if (const auto* o = x->origin ? std::get_if<ir::OriginAddresses>(x->origin.get()) : nullptr; o != nullptr)
+                    there = there || std::ranges::any_of(o->at, [&](std::uint64_t at) { return f.above_zero.contains(static_cast<Va>(at)); });
+            };
+            here(n);
+            std::vector<Node*> tests;
+            for (Node* x : ir::walk(cond)) {
+                here(x);
+                if (const auto* b = ir::get<ir::Binary>(x); b != nullptr && (b->op == "==" || b->op == "!=" || b->op == "<" || b->op == "<=" || b->op == ">" || b->op == ">=")) tests.push_back(x);
+            }
+            if (!there || tests.size() != 1) continue;   // (of several, the addresses do not say which)
+            auto* b = ir::get<ir::Binary>(tests.front());
+            if ((b->op != "==" && b->op != "!=") || int_of(b->right) != 0 || scalar_bytes(b->left->type) != 4 || is_float(b->left->type)) continue;
+            b->op = b->op == "!=" ? ">" : "<=";
+            b->left = mk_.cast(b->left, ir::class_type("uint4"));
+            b->right = mk_.lit(0, ir::class_type("int4"));
+            ++made;
+        }
+    }
+    if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: %zu comparisons with 0 are of numbers without a sign\n", made);
+}
+
+// The condition that holds where `x` does not.
+Node* Recoverer::negated(Node* x) const {
+    x = strip(x);
+    if (const auto* u = ir::get<ir::Unary>(x); u != nullptr && u->op == "!") return u->x;
+    if (const auto* b = ir::get<ir::Binary>(x); b != nullptr) {
+        static const std::map<std::string, const char*, std::less<>> other = {{"==", "!="}, {"!=", "=="}, {"<", ">="}, {">=", "<"}, {">", "<="}, {"<=", ">"}};
+        if (const auto it = other.find(b->op); it != other.end() && !is_float(b->left->type) && !is_float(b->right->type)) return mk_.binary(it->second, b->left, b->right, x->type);
+        if (b->op == "&&" || b->op == "||") return mk_.binary(b->op == "&&" ? "||" : "&&", negated(b->left), negated(b->right), x->type);
+        if (b->op == ",") return mk_.binary(",", b->left, negated(b->right), x->type);
+    }
+    return mk_.unary("!", x, ir::i32_type());
+}
+
+// The source's `goto`s to a label at the end of a function (analyze::conventions::gotos), where the tree has the same way round without them: `if (ok) { .. }` of
+// `if (!ok) { goto done; } ..; done:`. Each leaves a jump of its own in code built without optimisation. All of a function's are written, or none.
+void Recoverer::write_gotos() {
+    std::size_t made = 0, wanted = 0;
+    for (Fn& f : fns_) {
+        auto* m = ir::get<ir::MethodDecl>(f.tree);
+        if (m == nullptr || f.synthetic || f.gotos.empty() || f.eh_info != 0) continue;
+        if (m->ret && !std::holds_alternative<ir::VoidType>(m->ret->body)) std::erase_if(f.gotos, [](const analyze::conventions::Goto& j) { return j.leaves; });   // (`return x;` is in the tree)
+        if (f.gotos.empty()) continue;
+        ++wanted;
+        if (std::ranges::any_of(ir::walk(f.tree), [](const Node* n) { return ir::is<ir::Goto>(n) || ir::is<ir::Labeled>(n) || ir::is<ir::Try>(n); })) continue;
+        const auto addresses = [](const Node* x, Va& first, Va& last) {
+            if (const auto* o = x->origin ? std::get_if<ir::OriginAddresses>(x->origin.get()) : nullptr; o != nullptr)
+                for (const std::uint64_t at : o->at) {
+                    first = first == 0 ? static_cast<Va>(at) : std::min(first, static_cast<Va>(at));
+                    last = std::max(last, static_cast<Va>(at));
+                }
+        };
+        const auto range = [&](Node* root) {   // (0 and 0: no address is known)
+            std::pair<Va, Va> r{0, 0};
+            for (const Node* x : ir::walk(root)) addresses(x, r.first, r.second);
+            return r;
+        };
+        auto& body = body_list(*m);
+        const auto named = std::ranges::find(f.gotos, false, &analyze::conventions::Goto::leaves);
+        const Va label = named != f.gotos.end() ? named->label : f.gotos.front().label;
+        std::size_t place = body.size();
+        for (std::size_t k = body.size(); k-- > 0;)
+            if (!ir::is<ir::Local>(body[k]) && range(body[k]).first >= label) place = k;
+        if (place == body.size() && !body.empty() && ir::is<ir::Return>(body.back())) {
+            if (range(body.back()).first != 0) continue;   // (what it gives back is worked out before the label)
+            --place;
+        }
+        bool parted = true;
+        for (std::size_t k = 0; k < body.size(); ++k)
+            if (const auto r = range(body[k]); r.first != 0 && (k < place ? r.second >= label : r.first < label)) parted = false;
+        if (!parted) continue;
+        const auto jump = [&] { return mk_.make(ir::Goto{"done"}); };
+        const auto is_mark = [](const Node* st) {
+            const auto* e = ir::get<ir::ExprStmt>(st);
+            const auto* c = e != nullptr ? ir::get<ir::Call>(e->expr) : nullptr;
+            return c != nullptr && c->sym && c->sym->name == "cb_inlined";
+        };
+        std::function<std::optional<std::vector<Node*>>(std::vector<Node*>, std::size_t)> with = [&](std::vector<Node*> list, std::size_t g) -> std::optional<std::vector<Node*>> {
+            const analyze::conventions::Goto& j = f.gotos[g];
+            const bool last = g + 1 == f.gotos.size();
+            if (!j.chosen) {   // (the last thing done before the label)
+                if (!last) return std::nullopt;
+                for (Node* st : list)
+                    if (range(st).second > j.at) return std::nullopt;
+                list.push_back(jump());
+                return list;
+            }
+            std::vector<Node*> marks;   // (the ends of inline functions after it: where the condition does not hold the code goes past them)
+            for (; !list.empty() && range(list.back()).first == 0 && is_mark(list.back()); list.pop_back()) marks.insert(marks.begin(), list.back());
+            auto* i = list.empty() ? nullptr : ir::get<ir::If>(list.back());
+            if (i == nullptr) return std::nullopt;
+            const bool turn = !ir::statements(i->then).empty();   // (`if (c) {} else { .. }`: as it is)
+            if (turn && !ir::statements(i->orelse).empty()) return std::nullopt;
+            Va first = 0, tested = 0;
+            addresses(list.back(), first, tested);
+            for (const Node* x : ir::walk(i->cond)) addresses(x, first, tested);
+            if (tested == 0 || tested > j.at || (g > 0 && first < f.gotos[g - 1].at)) return std::nullopt;
+            std::vector<Node*> then = ir::statements(turn ? i->then : i->orelse);
+            while (then.size() == 1 && ir::is<ir::Block>(then.front())) then = ir::get<ir::Block>(then.front())->stmts;
+            for (Node* st : then)
+                if (const Va at = range(st).first; at != 0 && at < j.at) return std::nullopt;
+            then.insert(then.end(), marks.begin(), marks.end());
+            ir::If turned;
+            turned.cond = turn ? negated(i->cond) : i->cond;
+            turned.then = std::vector<Node*>{j.leaves ? mk_.make(ir::Return{}) : jump()};
+            const std::shared_ptr<const ir::Origin> origin = list.back()->origin;
+            list.pop_back();
+            const auto put = [&](std::vector<Node*> other) {
+                turned.orelse = std::move(other);
+                Node* st = mk_.make(std::move(turned));
+                st->origin = origin;
+                list.push_back(st);
+            };
+            if (j.otherwise == 0) {   // `if (!c) { goto done; } ..`
+                put({});
+                list.insert(list.end(), then.begin(), then.end());
+                return last ? std::optional(std::move(list)) : with(std::move(list), g + 1);
+            }
+            if (j.otherwise == label) {   // ( .. `else`, and that is all before the label)
+                std::optional<std::vector<Node*>> other = last ? std::optional(std::move(then)) : with(std::move(then), g + 1);
+                if (!other) return std::nullopt;
+                put(std::move(*other));
+                return list;
+            }
+            if (!last && g + 2 == f.gotos.size() && !f.gotos[g + 1].chosen && j.otherwise == f.gotos[g + 1].at) {   // ( .. `else`, and then a `goto` to the label that follows)
+                put(std::move(then));
+                return with(std::move(list), g + 1);
+            }
+            return std::nullopt;
+        };
+        std::optional<std::vector<Node*>> before = with(std::vector<Node*>(body.begin(), body.begin() + static_cast<std::ptrdiff_t>(place)), 0);
+        if (!before) continue;
+        if (named != f.gotos.end()) before->push_back(mk_.make(ir::Labeled{"done", std::vector<Node*>{}}));
+        before->insert(before->end(), body.begin() + static_cast<std::ptrdiff_t>(place), body.end());
+        body = std::move(*before);
+        ++made;
+    }
+    if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: the jumps to a label at the end are written in %zu of %zu functions\n", made, wanted);
+}
+
 // The part of a returned value that is `bytes` (1, 2) wide, where the rest is what the register held before, or nothing: null where the value is a whole one.
 // (sure: the code set that part of the register alone, which it does for no wider value)
 Node* Recoverer::low_part(Node* x, int bytes, bool& sure) const {
@@ -5261,7 +5449,79 @@ void Recoverer::pairs_by_value() {
             }
         }
     }
-    if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: %zu functions are given a structure of eight bytes\n", made.size());
+    // the system's functions that take one (PtInRect, ChildWindowFromPoint), and a variable it is put in first
+    std::size_t imports = 0, variables = 0;
+    for (Fn& f : fns_) {
+        auto* m = ir::get<ir::MethodDecl>(f.tree);
+        if (m == nullptr || f.synthetic || f.pairs.empty()) continue;
+        std::map<std::pair<Va, std::size_t>, std::vector<const analyze::conventions::PairHandedOn*>> given;
+        for (const auto& p : f.pairs) given[{static_cast<Va>(p.called), p.before}].push_back(&p);
+        for (const auto& [to, all] : given) {
+            std::vector<ir::Call*> calls;
+            for (Node* n : ir::walk(f.tree))
+                if (auto* c = ir::get<ir::Call>(n); c != nullptr && called_by(*c) == to.first) calls.push_back(c);
+            if (calls.size() != all.size()) continue;   // (one of them is given two numbers)
+            const std::size_t k = to.second;
+            for (ir::Call* c : calls) {
+                const auto is_one = [](const Node* x) { const auto* t = x->type ? std::get_if<ir::ClassType>(&x->type->body) : nullptr; return t != nullptr && t->name == "cb_pair"; };
+                if (!fn_at_.contains(to.first) && c->args.size() > k + 1 && !is_one(c->args[k])) {
+                    Node* one = as_pair(c->args[k], c->args[k + 1], *m);
+                    if (ir::is<ir::Call>(one)) continue;   // (two numbers of different places)
+                    c->args[k] = one;
+                    c->args.erase(c->args.begin() + static_cast<std::ptrdiff_t>(k) + 1);
+                    ++imports;
+                }
+                if (calls.size() != 1 || all.front()->copied == 0 || c->args.size() <= k || !is_one(c->args[k]) || ir::is<ir::Call>(c->args[k])) continue;
+                bool there = false;   // (the tree has the variable)
+                for (const Node* x : ir::walk(c->args[k]))
+                    if (const auto* nm = ir::get<ir::Name>(x); nm != nullptr && nm->sym && nm->sym->name.find("Stack") != std::string::npos) there = true;
+                if (there) continue;
+                std::vector<Node*>* list = nullptr;
+                std::size_t at = 0;
+                const std::function<bool(std::vector<Node*>&)> find = [&](std::vector<Node*>& in) {
+                    for (std::size_t j = 0; j < in.size(); ++j) {
+                        if (std::ranges::none_of(ir::walk(in[j]), [&](const Node* x) { return ir::get<ir::Call>(x) == c; })) continue;
+                        list = &in, at = j;
+                        const auto inside = [&](ir::Suite& suite) {
+                            std::vector<Node*> inner = ir::statements(suite);
+                            suite = std::move(inner);
+                            find(std::get<std::vector<Node*>>(suite));
+                        };
+                        if (auto* i = ir::get<ir::If>(in[j])) inside(i->then), inside(i->orelse);
+                        else if (auto* b = ir::get<ir::Block>(in[j])) find(b->stmts);
+                        else if (ir::is<ir::While>(in[j]) || ir::is<ir::DoWhile>(in[j]) || ir::is<ir::For>(in[j]) || ir::is<ir::Switch>(in[j]) || ir::is<ir::Try>(in[j]) || ir::is<ir::Labeled>(in[j])) list = nullptr;
+                        return true;
+                    }
+                    return false;
+                };
+                find(body_list(*m));
+                if (list == nullptr) continue;
+                std::set<std::string> taken;
+                for (const Node* x : ir::walk(f.tree)) {
+                    if (const auto* nm = ir::get<ir::Name>(x); nm != nullptr && nm->sym) taken.insert(nm->sym->name);
+                    if (const auto* l = ir::get<ir::Local>(x); l != nullptr && l->sym) taken.insert(l->sym->name);
+                }
+                std::string name = "pair";
+                for (int j = 1; taken.contains(name); ++j) name = std::format("pair{}", j);
+                const ir::SymP variable = ir::make_sym(ir::SymKind::Local, name, std::nullopt, false, pair);
+                ir::Assign set;
+                set.target = mk_.name(variable, pair);
+                set.value = c->args[k];
+                c->args[k] = mk_.name(variable, pair);
+                Node* st = mk_.make(ir::ExprStmt{mk_.make(std::move(set), pair)});
+                st->origin = std::make_shared<const ir::Origin>(ir::OriginAddresses{{static_cast<std::uint64_t>(all.front()->copied)}});
+                list->insert(list->begin() + static_cast<std::ptrdiff_t>(at), st);
+                ir::Local l;
+                l.sym = variable;
+                l.type = pair;
+                auto& body = body_list(*m);
+                body.insert(body.begin(), mk_.make(std::move(l)));
+                ++variables;
+            }
+        }
+    }
+    if (env::get("CB_CPP_L2_TRACE").has_value())
+        std::fprintf(stderr, "cpp_l2: %zu functions are given a structure of eight bytes, and so are %zu calls of the system's; %zu are put in a variable first\n", made.size(), imports, variables);
 }
 
 // `if (x) { if (y) return 1; } return 0;` is `return x && y ? 1 : 0;` where the code has one way out for both.
@@ -5876,6 +6136,9 @@ void Recoverer::read_code() {
             f.choice = analyze::conventions::returned_choice(code);
             f.inlined = analyze::conventions::inlined_ends(code);
             f.removes = analyze::conventions::removed_on_return(code);
+            f.shows_something = analyze::conventions::gives_something_back(code);
+            f.gotos = analyze::conventions::gotos(image, code);
+            f.above_zero = analyze::conventions::above_zero(code);
         }
     } catch (const Error&) {   // (a program the analysis does not read: its callers say it)
     }
@@ -5894,6 +6157,90 @@ std::optional<Va> Recoverer::called_by(const ir::Call& c) const {
     const auto* nm = ir::get<ir::Name>(t);
     const auto it = nm != nullptr && nm->sym ? slot_of_.find(nm->sym->name) : slot_of_.end();
     return it == slot_of_.end() ? std::nullopt : std::optional(it->second);
+}
+
+// The statements `v = f();` of a function (`is`: the calls that matter) after which `v` is read by nothing, or by `return v;` alone.
+std::vector<Recoverer::Leftover> Recoverer::leftovers(const Fn& f, const std::function<bool(const Node*)>& is) const {
+    std::vector<Leftover> out;
+    auto* m = ir::get<ir::MethodDecl>(f.tree);
+    if (m == nullptr || f.synthetic) return out;
+    std::set<std::string> plain;   // the variables that are registers alone
+    for (const Node* n : ir::walk(f.tree)) {
+        if (ir::is<ir::Goto>(n) || ir::is<ir::Labeled>(n)) return out;   // (what comes after is not what stands after)
+        if (const auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && l->init == nullptr && l->sym->name.find("Stack") == std::string::npos) plain.insert(l->sym->name);
+    }
+    for (const Node* n : ir::walk(f.tree))
+        if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "&")
+            if (const auto* nm = ir::get<ir::Name>(strip(u->x)); nm != nullptr && nm->sym) plain.erase(nm->sym->name);
+    const auto bare = [](const Node* x) {
+        x = strip(x);
+        while (const auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
+        return x;
+    };
+    // what a statement set, `v = ..;`
+    const auto set_by = [&](const Node* st) -> const ir::Assign* {
+        const auto* e = ir::get<ir::ExprStmt>(st);
+        const auto* a = e != nullptr ? ir::get<ir::Assign>(strip(e->expr)) : nullptr;
+        return a != nullptr && !a->op && ir::is<ir::Name>(strip(a->target)) ? a : nullptr;
+    };
+    struct Above {
+        const std::vector<Node*>* list;
+        std::size_t at;
+        bool again;   // the statement there runs its parts more than once, or not in their order
+    };
+    std::vector<Above> above;
+    // whether `v` is read in a tree other than by `return v;`
+    const auto reads = [&](Node* st, const std::string& v, bool& returned) {
+        std::set<const Node*> apart;
+        for (const Node* n : ir::walk(st)) {
+            if (const auto* r = ir::get<ir::Return>(n); r != nullptr && r->expr != nullptr && is_name(bare(r->expr), v)) apart.insert(bare(r->expr)), returned = true;
+            if (const auto* a = ir::get<ir::Assign>(n); a != nullptr && !a->op && is_name(strip(a->target), v)) apart.insert(strip(a->target));
+        }
+        for (const Node* n : ir::walk(st))
+            if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym && nm->sym->name == v && !apart.contains(n)) return true;
+        return false;
+    };
+    std::function<void(const std::vector<Node*>&)> look = [&](const std::vector<Node*>& list) {
+        for (std::size_t k = 0; k < list.size(); ++k) {
+            Node* st = list[k];
+            if (const auto* a = set_by(st); a != nullptr && is(bare(a->value))) {
+                const std::string v = ir::get<ir::Name>(strip(a->target))->sym ? ir::get<ir::Name>(strip(a->target))->sym->name : std::string();
+                bool fine = plain.contains(v), returned = false, over = false, within = true;   // (within: the list it is in itself)
+                above.push_back({&list, k, false});
+                for (std::size_t up = above.size(); fine && !over && up-- > 0;) {
+                    const Above& w = above[up];
+                    if (!within && w.again && reads((*w.list)[w.at], v, returned)) fine = false;
+                    within = false;
+                    for (std::size_t j = w.at + 1; fine && !over && j < w.list->size(); ++j) {
+                        Node* next = (*w.list)[j];
+                        if (reads(next, v, returned)) fine = false;
+                        const auto* again = set_by(next);
+                        // (given another value, or left: what comes after that is not reached by this one. In a loop a `break` may have gone round it)
+                        over = ir::is<ir::Return>(next) || (again != nullptr && is_name(strip(again->target), v) && std::ranges::none_of(above, [](const Above& x) { return x.again; }));
+                    }
+                }
+                above.pop_back();
+                if (fine) out.push_back({st, const_cast<Node*>(bare(a->value)), returned});
+            }
+            const auto inside = [&](const ir::Suite& suite, bool again) {
+                const std::vector<Node*> inner = ir::statements(suite);
+                above.push_back({&list, k, again});
+                look(inner);
+                above.pop_back();
+            };
+            if (const auto* i = ir::get<ir::If>(st)) inside(i->then, false), inside(i->orelse, false);
+            else if (const auto* b = ir::get<ir::Block>(st)) inside(ir::Suite(b->stmts), false);
+            else if (const auto* w = ir::get<ir::While>(st)) inside(w->body, true);
+            else if (const auto* d = ir::get<ir::DoWhile>(st)) inside(d->body, true);
+            else if (const auto* fr = ir::get<ir::For>(st)) inside(fr->body, true);
+            else if (const auto* sw = ir::get<ir::Switch>(st)) {
+                for (const Node* c : sw->cases)
+                    if (const auto* cs = ir::get<ir::Case>(c)) inside(ir::Suite(cs->body), true);
+            }
+        }
+    };
+    look(body_list(*m));
+    return out;
 }
 
 // A 32-bit function whose every return gives back EAX as it found it (`return in_EAX`) gives nothing back, where no call takes a value from it: `void`.
@@ -5967,9 +6314,14 @@ void Recoverer::return_nothing() {
                     if (const auto* r = ir::get<ir::Return>(x); r != nullptr && r->expr != nullptr && ir::is<ir::Call>(bare(r->expr))) return false;
         return true;
     };
+    // the calls of such functions whose "value" the tree keeps in a variable that from there on nothing reads, or a return alone: what the register was left with
+    std::map<Va, std::vector<Leftover>> left_of;
+    for (const Fn& f : fns_)
+        left_of.emplace(f.va, leftovers(f, [&](const Node* x) { return left_by(x); }));
     std::set<Va> valued;   // (a call of it, or its address, is a value somewhere)
     for (const Fn& f : fns_) {
         std::set<const Node*> alone, called;
+        for (const Leftover& l : left_of[f.va]) alone.insert(l.call);
         for (const Node* n : ir::walk(f.tree))
             if (const auto* e = ir::get<ir::ExprStmt>(n)) alone.insert(bare(e->expr));
             else if (const auto* r = ir::get<ir::Return>(n); r != nullptr && r->expr != nullptr && (none.contains(f.va) || of_empty_slot(f))) alone.insert(bare(r->expr));
@@ -5991,6 +6343,13 @@ void Recoverer::return_nothing() {
         less = false;
         for (const Fn& f : fns_) {
             if (gone.contains(f.va)) continue;
+            for (const Leftover& l : left_of[f.va])   // (given back by one that stays with its value)
+                if (const auto to = callee(ir::get<ir::Call>(l.call)->target); l.returned && to && gone.contains(*to)) {
+                    const auto slot = slot_of(fns_[fn_at_.at(*to)]);
+                    for (const Fn& g : fns_)
+                        if (g.va == *to || (slot && slot_of(g) == slot)) gone.erase(g.va);
+                    less = true;
+                }
             for (const Node* n : ir::walk(f.tree))   // (this one stays with its value: so do its slot's others, those whose value it gives back, and theirs)
                 if (const auto* r = ir::get<ir::Return>(n); r != nullptr && r->expr != nullptr) {
                     if (const auto slot = slot_of(f))
@@ -6006,6 +6365,9 @@ void Recoverer::return_nothing() {
                 }
         }
     }
+    for (Fn& f : fns_)
+        for (const Leftover& l : left_of[f.va])
+            if (const auto to = callee(ir::get<ir::Call>(l.call)->target); to && gone.contains(*to)) ir::get<ir::ExprStmt>(l.st)->expr = l.call;
     std::size_t made = 0;
     for (Fn& f : fns_) {
         if (!gone.contains(f.va)) continue;
@@ -6038,6 +6400,7 @@ void Recoverer::return_leftovers() {
     for (const Fn& f : fns_) {
         const auto* m = ir::get<ir::MethodDecl>(f.tree);
         if (m == nullptr || f.printf || f.synthetic || !f.thunk_to.empty() || (f.role != Role::Free && f.role != Role::Method) || !f.name.starts_with("sub_") || pointed.contains(f.va)) continue;
+        if (f.shows_something) continue;   // (it is given back, if nobody takes it -- WB32's 43a090, `return SendMessage(..);`)
         if (!m->ret || std::holds_alternative<ir::VoidType>(m->ret->body)) continue;
         std::set<std::string> registers;
         for (const Node* n : ir::walk(f.tree))
@@ -6883,8 +7246,10 @@ Recovered Recoverer::layout_and_unit() {
         narrow_results();
         returned_choices();
         pairs_by_value();
+        compare_with_zero();
         mark_inlined();
         place_variables();
+        write_gotos();
     }
     // ---- the members laid out, bases first (a class is after its bases)
     auto align_of = [&](std::int64_t bytes) { return std::min<std::int64_t>(std::max<std::int64_t>(bytes, 1), 8); };

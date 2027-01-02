@@ -72,7 +72,7 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
     for (std::size_t at = c.text.find("std::string"); at != std::string::npos; at = c.text.find("std::string", at + 1)) ++m.library;
     const stdfs::path re = dir.path() / "re.exe";
     const std::string command = std::string("cmd /c \"\"") + fs::to_text(vcvarsall()) + "\" " + arch + " >nul 2>&1 && cl /nologo /std:c++17 /EHsc /MD /w /Fe:\"" + fs::to_text(re) +
-                                "\" /Fo:\"" + fs::to_text(dir.path()) + "\\\\\" \"" + fs::to_text(cpp) + "\""+ companion + " > \"" + fs::to_text(dir.path() / "cl.log") + "\" 2>&1\"";
+                                "\" /Fo:\"" + fs::to_text(dir.path()) + "\\\\\" \"" + fs::to_text(cpp) + "\"" + companion + " user32.lib > \"" + fs::to_text(dir.path() / "cl.log") + "\" 2>&1\"";
     std::system(command.c_str());
     m.compiled = stdfs::exists(re);
     std::string printed, expected;
@@ -307,6 +307,28 @@ CB_TEST("engine.native_cpp.what_unoptimised_functions_give_back_is_as_it_was", [
     CB_CHECK(text.find("CONCAT") == std::string::npos);
     CB_CHECK(m.compiled);
     CB_CHECK(m.same);
+});
+
+// How they leave (`goto done;`, `return;` in a condition), what they compare with its sign, and a POINT handed to the system.
+CB_TEST("engine.native_cpp.unoptimised_functions_leave_and_compare_as_they_did", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    const fs::ScopedEnv old("CB_CPP_BEFORE_1998", "1");
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    std::string text;
+    const Measured m = measure(kit, "leaving_vc4_Od", "x86", &text);
+    std::size_t gotos = 0;
+    for (std::size_t at = text.find("goto done;"); at != std::string::npos; at = text.find("goto done;", at + 1)) ++gotos;
+    CB_CHECK_EQ(gotos, std::size_t{2});   // open, close
+    CB_CHECK(text.find("return;") != std::string::npos);   // lock
+    CB_CHECK(text.find("(__stdcall *)(unsigned int, cb_pair))PtInRect)(") != std::string::npos);   // inside
+    CB_CHECK(text.find("pair = ") != std::string::npos);
+    CB_CHECK(std::regex_search(text, std::regex(R"(\(\(unsigned int\)\(\w+\)\) > 0)")));   // steps
+    CB_CHECK(m.compiled);
+    CB_CHECK(m.same);   // (below, half: a member with a sign)
 });
 
 // The C++ library's string and vector: the compiler's own code for their members is identified by signature (the probe program's, built by the same
