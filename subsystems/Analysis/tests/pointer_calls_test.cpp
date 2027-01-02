@@ -319,6 +319,26 @@ CB_TEST("analyze.pointer_calls.each_call_of_a_function_that_hands_on_has_its_own
     CB_CHECK(!found.at(two).caller_removes && !found.at(two).object);
 });
 
+// KERNEL32's BFF74230 pops its argument before anything else and ends with a plain `ret`; QueueUserAPC calls it, and then the gate with four arguments.
+CB_TEST("analyze.pointer_calls.a_function_that_pops_its_argument_first_has_taken_it_off", [] {
+    test::Asm a(kCode);
+    a.raw({0x56, 0x50, 0xE8, 0x18, 0, 0, 0});              // push esi / push eax / call enter
+    a.raw({0x6A, 0x04, 0x6A, 0x03, 0x6A, 0x02, 0x6A, 0x01});   // push 4 / push 3 / push 2 / push 1
+    const Va one = a.here();
+    a.raw({0xE8, 0x10, 0, 0, 0});                          // call gate
+    a.raw({0x5E, 0xC3}).pad_to(kCode + 0x1F);              // pop esi / ret
+    const Va enter = a.here();
+    a.raw({0x59, 0x5A, 0x51, 0xFF, 0x0A, 0xC3});           // enter: pop ecx / pop edx / push ecx / dec [edx] / ret
+    const Va gate = a.here();
+    a.raw({0x8B, 0x44, 0x24, 0x04});                       // gate: mov eax, [esp + 4]
+    a.raw({0x8F, 0x04, 0x24});                             // pop [esp]
+    a.raw({0xFF, 0x1D, 0, 0x20, 0x40, 0});                 // call far [402000h]
+    a.raw({0xC2, 0x08, 0x00});                             // ret 8
+    const auto found = calls(a, nullptr, enter, gate);
+    CB_CHECK_EQ(found.at(one).bytes, 16);
+    CB_CHECK(found.at(one).alone);
+});
+
 // KERNEL32's BFF766CC: two registers wait on the stack while the gate is called with three arguments, and are popped into the structure it filled.
 CB_TEST("analyze.pointer_calls.what_is_popped_into_memory_after_a_call_is_no_argument_of_it", [] {
     test::Asm a(kCode);

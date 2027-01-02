@@ -267,6 +267,17 @@ Function with_its_end(Image& image, Va start, bool past_starts = false) {
     return out;
 }
 
+// What a function takes off before its own code runs: it pops its return address and its arguments and pushes the return address back (`pop ecx / pop edx /
+// push ecx`), and its plain `ret` removes nothing more. (KERNEL32's BFF74230, which takes a critical section. With nothing said of its argument the stack of each
+// function that calls it did not come out, no call in them had a count, and QueueUserAPC called the gate with two arguments of four.)
+std::int64_t taken_at_the_start(const Function& fn) {
+    const std::vector<Instruction>& code = fn.insns;
+    const auto moves = [&](std::size_t i, std::string_view how) { return i < code.size() && code[i].mnemonic == how && code[i].operands.size() == 1 && code[i].operands[0].kind == Operand::Kind::Register; };
+    std::size_t n = 0;
+    while (moves(n, "pop") && conventions::stack_delta(code[n]) == std::int64_t{-4}) ++n;
+    return n >= 2 && moves(n, "push") && code[n].operands[0].reg == code[0].operands[0].reg ? static_cast<std::int64_t>(n - 1) * 4 : 0;
+}
+
 struct Solver {
     Image& image;
     const Function& fn;
@@ -307,7 +318,8 @@ struct Solver {
             }
             for (const Instruction& in : image.function(*ins.target).insns)   // (`_chkstk`: it leaves with more stack than it came with)
                 if ((in.mnemonic == "mov" || in.mnemonic == "xchg") && in.writes.contains("esp") && in.operands.size() == 2 && !is_register(in.operands[1], "ebp")) plain = false;
-            return f->second.removes ? f->second.removes : at_its_end(*ins.target);
+            const std::optional<std::int64_t> removes = f->second.removes ? f->second.removes : at_its_end(*ins.target);
+            return removes ? std::optional(*removes + taken_at_the_start(image.function(*ins.target))) : std::nullopt;
         }
         if (ins.operands.empty()) return std::nullopt;
         const Operand& to = ins.operands[0];
