@@ -111,7 +111,10 @@ public:
     // 78: an address of the stack is one wherever a run gives it: as the result (COMCTL32's BFED6C4D), and with the number every import answers added to it, the
     // end of a text in a local (`lstrcpyA(text + LoadStringA(..., text, ...), ...)`, SHLWAPI's StrFromTimeIntervalA).
     // A function that gives EAX back as it was called with, whose callers go on with it, has lost its result in C (KERNEL32's BFF7426D).
-    static constexpr int kRev = 80;
+    // 81: an input that is a function's address by chance is the same number for the rebuild, and only where the two differ then its own function's (COMCTL32's
+    // BFEFBB6D multiplies it); and what lay in a record already is nothing the rebuild put there (GDI32's BFF3AD45).
+    // And the stack is empty when a run begins, whatever ran before (GDI32's BFF388A1).
+    static constexpr int kRev = 81;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
@@ -177,6 +180,7 @@ public:
         std::optional<std::vector<std::pair<std::string, std::int64_t>>> pads;   // a rebuild's run: the landing pads the original called, in order, with the arguments each took
         Result result = Result::Word;            // which registers the run's result is read from
         bool marked = false;                     // a called function's locals hold a mark until it writes them (emulator::TraceOptions::mark_leftovers)
+        bool own_functions = false;              // a rebuild's run: an input that is one of the original's functions is the rebuilt one (win32::with_functions_of_the_rebuild)
         bool places = false;                     // the memory the run left changed is given place by place, "address=byte ...", not as a digest
     };
     // How the arguments are given to a function: the identity, or the first one or two in ECX and EDX.

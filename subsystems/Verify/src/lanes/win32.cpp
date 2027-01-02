@@ -387,7 +387,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         std::set<std::vector<std::int64_t>> ways;
         std::string further;        // where the larger limit told the two apart: how
         const bool gives_none = item.result == Result::Nothing || item.result == Result::Lost;
-        const RunOriginal rebuilt = [&](const Vector& v) {
+        const auto rebuilt_as = [&](const Vector& v, bool own_functions) {
             // A rebuild may spend many more instructions than the original on the same work -- a C loop where the original filled memory with one
             // `rep stosd` (dnr.exe's memset over 64 KB: 16,418 steps for the original, 229,414 for the loop, the same 16,387 writes) -- and stop at
             // the step limit where the original returned. Such a run is tried again with room before it counts as different -- also where the
@@ -396,6 +396,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             const compare::Fingerprint a = win32::fingerprint(context, context.original, item.va, shaped(v));   // (kept: made once)
             if (!a.err && a.saved && !*a.saved && !v.given_back && v.answers.empty()) lost = true;
             Vector given = shaped(v);
+            given.own_functions = own_functions;
             given.pads = win32::pads_called(a);
             compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, given, item.va);
             if (b.truncated && b.exit != compare::kExitWildCall && a.exit != compare::kExitWildCall) {
@@ -417,6 +418,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             const RunOriginal again = [&](const Vector& w) {   // (the same run asked for more: with room, which changes nothing of a run that ended)
                 Vector roomy = shaped(w);
                 roomy.pads = given.pads;
+                roomy.own_functions = own_functions;
                 roomy.room = kRoom;
                 return win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
             };
@@ -432,12 +434,28 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                 const bool left_over = d != compare::Difference::None && (by_way || given_something) && follows_leftovers(original, v, a, b, d, again);
                 if (left_over) b.err = kLeftOut;
             }
-            if (b.err == kLeftOut) ++left_out;
             if (!a.err && !b.err && alike.size() < kLogged && compare::first_difference(a, b) == compare::Difference::None && ways.insert(a.reach).second) {
                 Vector roomy = given;
                 roomy.room = kRoom;
                 alike.push_back({shaped(v), std::move(roomy)});
             }
+            return b;
+        };
+        // An input with the address of one of the module's functions is most often that function, and the rebuild's own is somewhere else. It may be a number all
+        // the same -- COMCTL32's BFEFBB6D multiplies the one an input has there by chance -- or go to the original's own code, which a rebuild calls where its C
+        // is wrong (GDI32's BFF4946C, whose BFF493B2 compares it). So it is the same for both first, and the rebuild's own only where they differ then.
+        const RunOriginal rebuilt = [&](const Vector& v) {
+            const std::string before = further;
+            compare::Fingerprint b = rebuilt_as(v, false);
+            if (win32::holds_a_function(shaped(v), context.rebuilt_of)) {
+                const compare::Fingerprint a = original(v);
+                if (!a.err && (b.err || compare::first_difference(a, b) != compare::Difference::None))
+                    if (compare::Fingerprint own = rebuilt_as(v, true); !own.err && compare::first_difference(a, own) == compare::Difference::None) {
+                        b = std::move(own);
+                        further = before;
+                    }
+            }
+            if (b.err == kLeftOut) ++left_out;
             return b;
         };
 

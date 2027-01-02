@@ -426,6 +426,51 @@ CB_TEST("verify.win32.an_input_that_is_a_function_is_the_rebuilds_own_in_its_run
     CB_CHECK(given.mem_init->at(0).data == (cb::Bytes{0x34, 0x12, 0x00, 0x10}));
     CB_CHECK(given.mem_init->at(1).data == v.mem_init->at(1).data);
     CB_CHECK(cb::verify::lanes::win32::with_functions_of_the_rebuild(v, {}).args == v.args);
+    CB_CHECK(cb::verify::lanes::win32::holds_a_function(v, {{0xBFF4930E, 0x10001234}}));
+    CB_CHECK(!cb::verify::lanes::win32::holds_a_function(v, {{0xBFF49310, 0x10001234}}));
+});
+
+// ... and where it is a number to the function, it is that number in both (COMCTL32's BFEFBB6D multiplies it).
+CB_TEST("verify.win32.an_input_that_is_a_function_by_chance_stays_the_number", [] {
+    using cb::formats::pe::Image;
+    cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(cb::fs::executable_path().parent_path(), cb::testing::data_path("decompile/engine/languages")));
+    if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) throw cb::testing::Skipped("no x86 lifter");
+    const cb::fs::ScopedTempDir dir("cb_win32_functions");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && at == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x20) at = functions[i];
+    CB_CHECK(at != 0);
+    if (at == 0) return;
+    const std::uint32_t given = functions.back(), its_own = given + 0x10;   // one of the original's functions, and where the rebuild has it
+    const auto with = [&](const char* name, cb::Bytes body, std::uint32_t function, const cb::Bytes& after) {
+        for (int k = 0; k < 4; ++k) body.push_back(static_cast<std::uint8_t>(function >> (8 * k)));
+        body.insert(body.end(), after.begin(), after.end());
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+        for (const cb::formats::pe::Section& s : image.sections())
+            if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(body, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        cb::fs::write_file(dir.path() / name, bytes);
+        return dir.path() / name;
+    };
+    Win32Lane::Services services{.lifters = &lifters};
+    services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+    const auto judged = [&](const std::filesystem::path& original, const std::filesystem::path& rebuilt) {
+        Win32Lane::Context context(services, original);
+        context.original_of[its_own] = given;
+        context.rebuilt_of[given] = its_own;
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = rebuilt, item.entry = at;
+        return Win32Lane::judge_function(context, item).verdict;
+    };
+    const cb::Bytes asks = {0x33, 0xC0, 0x81, 0x7C, 0x24, 0x04}, answers = {0x0F, 0x94, 0xC0, 0xC3};              // xor eax, eax; cmp dword [esp+4], function; sete al; ret
+    const auto which = with("which.dll", asks, given, answers);
+    CB_CHECK(judged(which, with("own.dll", asks, its_own, answers)) == cb::store::Verdict::Equivalent);
+    CB_CHECK(judged(which, with("other.dll", asks, its_own + 4, answers)) == cb::store::Verdict::Divergent);
+    const cb::Bytes takes = {0x8B, 0x44, 0x24, 0x04, 0x3D}, triples = {0x74, 0x01, 0x90, 0x6B, 0xC0, 0x03, 0xC3};   // mov eax, [esp+4]; cmp eax, function; je over; nop; over: imul eax, eax, 3; ret
+    CB_CHECK(judged(with("number.dll", takes, given, triples), with("number2.dll", takes, its_own, triples)) == cb::store::Verdict::Equivalent);
 });
 
 // The harness's stack is all zeros: what reads a variable nothing gave a value gives back the same as `xor eax, eax` on it, and must not count as the same.
@@ -1066,7 +1111,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 80 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 81 compare "));
     CB_CHECK(a.settings.find(" paths 0 ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 0 0 0 0 ret 0]") != std::string::npos);
@@ -1431,6 +1476,10 @@ CB_TEST("verify.win32.a_record_handed_on_is_compared_by_what_the_function_wrote"
         CB_CHECK(judged(seven, without(8, import)).verdict == cb::store::Verdict::Divergent);
         // an address of the frame is one, wherever it is
         CB_CHECK(judged(with({0x89, 0x6D, 0xFC}, import), with({0x89, 0x65, 0xFC}, import)).verdict == cb::store::Verdict::Equivalent);   // mov [ebp-4], ebp; mov [ebp-4], esp
+        // what lay there, stored again beside two bytes of its own, is nothing it wrote; zeros are
+        const auto two = with({0x66, 0xC7, 0x45, 0xFC, 7, 0}, import);                                    // mov word [ebp-4], 7
+        CB_CHECK(judged(two, with({0x81, 0x65, 0xFC, 0, 0, 0xFF, 0xFF, 0x83, 0x4D, 0xFC, 7}, import)).verdict == cb::store::Verdict::Equivalent);   // and dword [ebp-4], FFFF0000h; or dword [ebp-4], 7
+        CB_CHECK(judged(two, seven).verdict == cb::store::Verdict::Divergent);
         // what nothing gave the original
         CB_CHECK(judged(with({0x8B, 0x4C, 0x24, 0xE0, 0x89, 0x4D, 0xFC}, import), seven).verdict == cb::store::Verdict::Equivalent);      // mov ecx, [esp-32]; mov [ebp-4], ecx
     }

@@ -191,6 +191,7 @@ std::optional<Handlers> handlers(const Context& context, const Win32Lane::Item& 
 void name_functions_as_the_original(emulate::Run& run, const std::map<std::uint64_t, std::uint32_t>& original_of);
 // An input as a rebuild's run is given it: where it has the address of one of the original's functions (`rebuilt_of`), the rebuilt one's.
 Win32Lane::Vector with_functions_of_the_rebuild(const Win32Lane::Vector& v, const std::map<std::uint32_t, std::uint32_t>& rebuilt_of);
+bool holds_a_function(const Win32Lane::Vector& v, const std::map<std::uint32_t, std::uint32_t>& rebuilt_of);   // whether that changes anything
 std::vector<std::pair<std::string, std::int64_t>> pads_called(const compare::Fingerprint& original);
 
 // Fingerprint one run of `func` in `module`. For a REBUILT image `rebuild_of` is the function's address in the original: its own statics are then

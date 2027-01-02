@@ -565,7 +565,7 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
     try {
         auto lease = context.tracers.acquire();
         run = lease.get().recorded(fs::to_text(module), emu::FuncSelector{func},
-                                  rebuild_of ? trace_options(context, with_functions_of_the_rebuild(spec, context.rebuilt_of), false, nullptr, context.original)
+                                  rebuild_of ? trace_options(context, spec.own_functions ? with_functions_of_the_rebuild(spec, context.rebuilt_of) : spec, false, nullptr, context.original)
                                              : trace_options(context, spec, false, nullptr, std::nullopt));
     } catch (const NotFoundError&) {
         throw;
@@ -633,7 +633,7 @@ std::string vector_text(const Vector& v) { return describe_vector(v); }
 std::optional<emulate::Run> logged_run(const Context& context, const stdfs::path& module, std::uint64_t func, const Vector& spec, std::optional<std::uint64_t> rebuild_of,
                                        emulate::native_trace::StackLog& log, std::uint32_t& entered) {
     try {
-        emu::TraceOptions options = rebuild_of ? trace_options(context, with_functions_of_the_rebuild(spec, context.rebuilt_of), false, nullptr, context.original)
+        emu::TraceOptions options = rebuild_of ? trace_options(context, spec.own_functions ? with_functions_of_the_rebuild(spec, context.rebuilt_of) : spec, false, nullptr, context.original)
                                                : trace_options(context, spec, false, nullptr, std::nullopt);
         options.stack_log = &log;
         auto lease = context.tracers.acquire();
@@ -645,6 +645,16 @@ std::optional<emulate::Run> logged_run(const Context& context, const stdfs::path
     } catch (const Error&) {   // one run of many, as in trace_fingerprint
         return std::nullopt;
     }
+}
+
+namespace {
+std::uint32_t dword_of(const guided::MemInit& m) { return m.data[0] | (m.data[1] << 8) | (m.data[2] << 16) | (static_cast<std::uint32_t>(m.data[3]) << 24); }
+}  // namespace
+
+bool holds_a_function(const Vector& v, const std::map<std::uint32_t, std::uint32_t>& rebuilt_of) {
+    return std::ranges::any_of(v.args, [&](std::int64_t a) { return rebuilt_of.contains(static_cast<std::uint32_t>(a)); }) || (v.ecx && rebuilt_of.contains(*v.ecx)) ||
+           (v.edx && rebuilt_of.contains(*v.edx)) ||
+           (v.mem_init && std::ranges::any_of(*v.mem_init, [&](const guided::MemInit& m) { return m.data.size() == 4 && rebuilt_of.contains(dword_of(m)); }));
 }
 
 // (GDI32's BFF493B2 compares the function it is given with two of its own, `cmp edx, 0BFF4930Eh`, and so an input has that number: the rebuild compares with where
@@ -662,7 +672,7 @@ Vector with_functions_of_the_rebuild(const Vector& v, const std::map<std::uint32
     if (out.mem_init)
         for (guided::MemInit& m : *out.mem_init) {
             if (m.data.size() != 4) continue;   // (one place with a value of its own: what an input aims at a comparison)
-            const std::uint32_t value = m.data[0] | (m.data[1] << 8) | (m.data[2] << 16) | (static_cast<std::uint32_t>(m.data[3]) << 24);
+            const std::uint32_t value = dword_of(m);
             for (std::size_t i = 0; i < 4; ++i) m.data[i] = static_cast<std::uint8_t>(at(value) >> (8 * i));
         }
     return out;

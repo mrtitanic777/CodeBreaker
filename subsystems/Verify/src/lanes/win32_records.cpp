@@ -324,7 +324,7 @@ std::string records(const Context& context, const Win32Lane::Item& item, const s
     }
 
     for (const Pair& p : pairs) {
-        std::vector<std::optional<Seen>> refilled;   // the original's runs with something else left in the stack, made when a difference asks for them
+        std::vector<std::optional<Seen>> refilled, refilled_rebuilt;   // the runs with something else left in the stack, made when a difference asks for them
         const std::vector<std::int64_t>& args = p.input->original.given ? *p.input->original.given : p.input->original.args;
         const auto span = context.image_span(item.dll);
         const auto same_word = [&](std::uint32_t x, std::uint32_t y) {
@@ -353,6 +353,21 @@ std::string records(const Context& context, const Win32Lane::Item& item, const s
                                same->second.cells[at].value == a.cells[at].value;
                     });
                     if (!its_own) continue;   // (what nothing gave it)
+                    // (the rebuild may store what lay there itself: the C of GDI32's BFF3AD45 puts a word into a variable of four bytes, `x = x & 0xFFFF0000`,
+                    // where the original stores two bytes)
+                    if (a.cells[at].who == Who::Nobody) {
+                        if (refilled_rebuilt.empty())
+                            for (const std::uint8_t byte : kFillings) refilled_rebuilt.push_back(run_of(context, rebuilt, Win32Lane::with_leftovers(p.input->rebuilt, byte)));
+                        bool lay_there = true;
+                        for (std::size_t k = 0; k < kFillings.size() && lay_there; ++k) {
+                            lay_there = false;
+                            if (!refilled_rebuilt[k]) break;
+                            const auto& records = (*refilled_rebuilt[k]).*part;
+                            const auto same = records.find(key);
+                            lay_there = same != records.end() && same->second.at == other->second.at && same->second.cells[at].value == kFillings[k];
+                        }
+                        if (lay_there) continue;
+                    }
                     const auto shown = [&](const Record& r) { return r.cells[at].who == Who::Nobody ? std::string("nothing") : std::format("{:02x}", r.cells[at].value); };
                     return std::format("call #{} of {} {}: argument {} points at what the function wrote, and byte {} of it differs: {} vs {}", key.first, part == &Seen::imports ? "an import" : "a function", a.callee,
                                        key.second, j, shown(a), shown(other->second));
