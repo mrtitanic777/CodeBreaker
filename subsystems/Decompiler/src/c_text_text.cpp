@@ -940,6 +940,107 @@ std::string with_numbers_as_structures(std::string text, const std::set<std::str
     return text;
 }
 
+std::string with_shallow_blocks(std::string text) {
+    constexpr std::size_t kDeep = 32;
+    struct Block {
+        std::size_t open = 0, close = 0, condition = 0, if_at = std::string::npos;   // `if_at`: of an `if` with no `else` before or behind it; `condition`: its `(`
+        int parent = -1;
+        std::size_t depth = 0;
+    };
+    const auto past_space = [&](std::size_t at) { return std::min(text.find_first_not_of(" \n", at), text.size()); };
+    std::vector<Block> blocks;
+    std::size_t deepest = 0;
+    {
+        std::vector<std::size_t> open, rounds;   // (the blocks, and the brackets, that are open)
+        std::size_t round_from = 0, round_to = 0;
+        for (std::size_t at = 0; at < text.size(); ++at) {
+            const char c = text[at];
+            if (c == '"' || c == '\'') {
+                while (++at < text.size() && text[at] != c)
+                    if (text[at] == '\\') ++at;
+            } else if (c == '/' && text.compare(at, 2, "/*") == 0) {
+                at = std::min(text.find("*/", at), text.size());
+            } else if (c == '(') {
+                rounds.push_back(at);
+            } else if (c == ')' && !rounds.empty()) {
+                round_from = rounds.back(), round_to = at;
+                rounds.pop_back();
+            } else if (c == '{') {
+                Block b;
+                b.open = at;
+                b.parent = open.empty() ? -1 : static_cast<int>(open.back());
+                b.depth = open.size();
+                deepest = std::max(deepest, b.depth);
+                if (round_to != 0 && past_space(round_to + 1) == at) {
+                    const std::size_t word = text.find_last_not_of(" \n", round_from - 1);
+                    if (word != std::string::npos && word >= 3 && text.compare(word - 1, 2, "if") == 0 && !variable_word(text[word - 2])) {
+                        const std::size_t before = text.find_last_not_of(" \n", word - 2);
+                        if (before != std::string::npos && (text[before] == ';' || text[before] == '{' || text[before] == '}' || text[before] == ':')) b.if_at = word - 1, b.condition = round_from;
+                    }
+                }
+                open.push_back(blocks.size());
+                blocks.push_back(b);
+            } else if (c == '}' && !open.empty()) {
+                Block& b = blocks[open.back()];
+                b.close = at;
+                if (text.compare(past_space(at + 1), 4, "else") == 0) b.if_at = std::string::npos;
+                open.pop_back();
+            }
+        }
+        if (!open.empty()) return text;
+    }
+    if (deepest <= kDeep) return text;
+    // the label each block's end falls through to: that behind it, or its parent's when nothing but the parent's end is
+    std::vector<std::string> to(blocks.size());
+    std::map<std::size_t, std::string> put;      // (where a text begins, what stands there instead of one character)
+    std::vector<std::pair<std::size_t, std::size_t>> gone;
+    for (std::size_t i = 0; i < blocks.size(); ++i) {   // (a parent comes before its blocks)
+        const Block& b = blocks[i];
+        if (b.if_at == std::string::npos) continue;
+        const std::size_t next = past_space(b.close + 1);
+        std::size_t end = next;
+        while (end < text.size() && variable_word(text[end])) ++end;
+        if (end > next && end < text.size() && text[end] == ':' && text.compare(next, end - next, "default") != 0) to[i] = text.substr(next, end - next);
+        else if (next < text.size() && text[next] == '}' && b.parent >= 0 && blocks[static_cast<std::size_t>(b.parent)].close == next) to[i] = to[static_cast<std::size_t>(b.parent)];
+        if (to[i].empty()) continue;
+        put.emplace(b.condition, "(!(");
+        put.emplace(b.open, "goto " + to[i] + ";");
+        gone.emplace_back(b.open, b.close);
+        put.emplace(b.close, "");
+        const std::size_t last = text.find_last_not_of(" \n", b.open - 1);   // (the condition's closing bracket)
+        put.emplace(last, "))");
+    }
+    if (gone.empty()) return text;
+    std::string out;
+    std::size_t from = 0;
+    for (const auto& [at, what] : put) {
+        out.append(text, from, at - from).append(what);
+        from = at + 1;
+    }
+    out.append(text, from, std::string::npos);
+    // each line as far in as the blocks that are left have it, and none empty where a block ended
+    std::string shallow;
+    std::size_t less = 0, was = 0;
+    std::sort(gone.begin(), gone.end());
+    std::vector<std::size_t> opened, closed;
+    for (const auto& [o, c] : gone) opened.push_back(o), closed.push_back(c);
+    std::sort(closed.begin(), closed.end());
+    std::size_t next_open = 0, next_close = 0;
+    for (const std::string_view line : text::split(out, '\n')) {
+        const std::size_t line_end = text.find('\n', was);
+        while (next_close < closed.size() && closed[next_close] < std::min(line_end, text.size())) ++next_close, --less;
+        const std::size_t space = std::min(line.find_first_not_of(' '), line.size());
+        const bool ended = space == line.size() && !line.empty();
+        if (!ended) {
+            shallow.append(line.substr(std::min(space, 2 * less)));
+            if (line_end != std::string::npos) shallow += '\n';
+        }
+        while (next_open < opened.size() && opened[next_open] < std::min(line_end, text.size())) ++next_open, ++less;
+        was = line_end == std::string::npos ? text.size() : line_end + 1;
+    }
+    return shallow;
+}
+
 std::string with_parts_of_wide_numbers(std::string text) {
     text = with_the_stack_at_entry(std::move(text));
     static constexpr std::string_view kWide = "(unkuint10)", kBits = "(BADTYPE)";

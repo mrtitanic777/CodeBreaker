@@ -133,6 +133,7 @@ struct CoffSymbol {
     std::string name;
     std::uint32_t rva;
     unsigned storage = 2, type = 0x20, more = 0;
+    std::string held{};   // what its further records hold
 };
 struct LinkedFrom {
     std::string object;
@@ -258,7 +259,9 @@ Bytes dbg_file(const DbgFile& f) {
             put16(table, s.type);
             put8(table, s.storage);
             put8(table, s.more);
-            table.insert(table.end(), std::size_t{18} * s.more, 0);
+            Bytes held(s.held.begin(), s.held.end());
+            held.resize(std::size_t{18} * s.more);
+            table.insert(table.end(), held.begin(), held.end());
         }
         table.insert(table.end(), strings.begin(), strings.end());
         parts.emplace_back(1, std::move(table));
@@ -538,6 +541,22 @@ CB_TEST("naming.names.a_dbg_file_names_places_and_lists_its_objects", [] {
     CB_CHECK(!nm::read_dbg(cb::ByteView(whole).first(whole.size() - 1)));
 });
 
+CB_TEST("naming.names.a_dbg_file_lists_the_sources_that_were_assembly", [] {
+    DbgFile f;
+    f.sections = {0x1000};
+    const std::string size("\x18\0\0\0", 4), none("\0\0\0\0", 4);
+    f.coff = {{".file", 0, 103, 0, 1, "main.c"}, {".text", 0x1000, 3, 0, 1, size},
+              {".file", 0, 103, 0, 2, "..\\i386\\trapentry.asm"}, {".text", 0x1018, 3, 0, 1, size}, {".data", 0x1018, 3, 0, 1, none},
+              {"$$$00001", 0x1018, 3, 0, 1, size}, {"_Trap", 0x1018}, {"_Local", 0x1020, 3, 0x20, 1}};
+    const auto got = nm::read_dbg(dbg_file(f));
+    CB_CHECK(got.has_value());
+    CB_CHECK_EQ(got->assembly.size(), 1U);   // (main.c is none)
+    CB_CHECK_EQ(got->assembly[0].name, "..\\i386\\trapentry.asm");   // (longer than one record)
+    CB_CHECK(got->assembly[0].spans == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{0x1018, 0x18}}));
+    CB_CHECK(got->shared == (std::set<std::uint32_t>{0x1018}));
+    CB_CHECK(got->functions == (std::set<std::uint32_t>{0x1018, 0x1020}));
+});
+
 CB_TEST("naming.names.a_dbg_file_of_a_reordered_image_gives_the_final_places", [] {
     // linked with its code at 0x1000 and its data at 0x5000; then the code's two halves were swapped, a piece was dropped, and the data moved
     DbgFile f;
@@ -551,6 +570,10 @@ CB_TEST("naming.names.a_dbg_file_of_a_reordered_image_gives_the_final_places", [
     CB_CHECK(got->symbols == (std::map<std::uint32_t, std::string>{{0x2100, "_First"}, {0x2008, "_Second"}, {0x4010, "_Data"}}));
     CB_CHECK_EQ(got->objects.size(), 1U);   // (nothing is left of dropped.obj)
     CB_CHECK(got->objects[0].spans == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{0x2180, 0x80}, {0x2000, 0x80}}));
+    // a piece whose last branch is shorter now ends where the next one begins
+    f.objects = {{"whole.obj", 1, 0x0, 0x200}};
+    f.moved = {{0x1000, 0x20FD}, {0x1100, 0x2000}, {0x1200, 0x21FA}, {0x5000, 0x4000}};
+    CB_CHECK(nm::read_dbg(dbg_file(f))->objects[0].spans == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{0x20FD, 0xFD}, {0x2000, 0xFD}}));
 });
 
 CB_TEST("naming.names.a_dbg_file_with_its_names_in_a_pdb", [] {

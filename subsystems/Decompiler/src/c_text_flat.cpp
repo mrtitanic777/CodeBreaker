@@ -359,6 +359,9 @@ std::string with_declared_locals(std::string text) {
     // (a table with code right behind it: its first byte was declared a function)
     static const Regex function(R"(\n  code (\w+);)");
     text = function.replace_all(text, "\n  xunknown1 $1;");
+    // (`CONCAT31(ram0x01d37c01,x)`: three bytes with no name of their own, as no type has three. The helper keeps three of the four from there. OS2's dllioctl)
+    static const Regex bare(R"(\bCONCAT31\(ram0x([0-9a-f]{8}),)");
+    text = bare.replace_all(text, "CONCAT31(uRam$1,");
     // (`_iStackY_24 = CONCAT44(a4,a3)`: eight bytes from iStackY_24 on, and nothing is said of the two halves)
     static const Regex whole(R"(\n  _(\w*StackY_[0-9a-f]+) = CONCAT44\()");
     std::set<std::string> names;
@@ -746,8 +749,16 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         if (const std::string* text = out.find(name); text != nullptr && text->find("StackY_") != std::string::npos)
             if (std::string without = without_impossible_locals(*text); without != *text) out.insert_or_assign(name, std::move(without));
     for (const std::string& name : order)
-        if (const std::string* text = out.find(name); text != nullptr && (text->find("StackY_") != std::string::npos || text->find("\n  code ") != std::string::npos))
-            if (std::string with = with_declared_locals(*text); with != *text) out.insert_or_assign(name, std::move(with));
+        if (const std::string* text = out.find(name); text != nullptr && (text->find("StackY_") != std::string::npos || text->find("\n  code ") != std::string::npos || text->find("(ram0x") != std::string::npos))
+            if (std::string with = with_declared_locals(*text); with != *text) {
+                static const Regex three(R"(\bCONCAT31\(uRam([0-9a-f]{8}),)");
+                three.for_each_match(with, [&](const RegexMatch& m) {
+                    const std::string macro = std::format("#define uRam{0} (*(uint4 *)0x{0})\n", m.group(1));
+                    if (!internal::has(preamble, "#define uRam" + std::string(m.group(1)) + " ")) preamble += macro;
+                    return true;
+                });
+                out.insert_or_assign(name, std::move(with));
+            }
 
     bool reads_fs = false;
     for (const std::string& name : order)
@@ -848,6 +859,9 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         if (const auto name = got.by_va.find(va); name != got.by_va.end())
             if (const std::string* text = out.find(name->second); text != nullptr)
                 if (std::string whole = with_whole_frame(*text, depth); whole != *text) out.insert_or_assign(name->second, std::move(whole));
+    for (const std::string& name : order)
+        if (const std::string* text = out.find(name); text != nullptr)
+            if (std::string shallow = internal::with_shallow_blocks(*text); shallow != *text) out.insert_or_assign(name, std::move(shallow));
 
     // (a `__finally` of such a function stays a function of its own, which asks for the same cells: it has its own variable. NTFS's NtfsAllocateBitmapRun)
     if (!uncaught.empty()) {

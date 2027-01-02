@@ -224,7 +224,7 @@ std::vector<std::size_t> boundaries(std::span<const Function> functions) {
     return cuts;
 }
 
-Split plan(std::span<const Function> functions, std::span<const Module> modules, const std::set<Va>& runtime, std::string_view stem) {
+Split plan(std::span<const Function> functions, std::span<const Module> modules, const std::set<Va>& runtime, std::string_view stem, std::span<const Module> assembly) {
     Split out;
     const std::string base(stem);
     std::vector<std::size_t> library;
@@ -234,15 +234,31 @@ Split plan(std::span<const Function> functions, std::span<const Module> modules,
     std::vector<std::size_t> own;
     std::map<std::string, std::vector<std::size_t>> placed, by_class;
     std::vector<std::string> placed_order, class_order;
+    const auto among = [](std::span<const Module> all, Va start) -> const Module* {
+        for (const Module& m : all)
+            if (std::ranges::any_of(m.code, [&](const auto& c) { return start >= c.first && start - c.first < c.second; })) return &m;
+        return nullptr;
+    };
+    std::map<std::string, std::vector<std::size_t>> by_hand;
+    std::set<std::string> by_library;
+    for (std::size_t i = 0; i < functions.size() && !assembly.empty(); ++i) {
+        const Module* file = among(assembly, functions[i].start);
+        if (file == nullptr) continue;
+        const std::string name = text::lower(ps_leaf(file->name));
+        const Module* module = among(modules, functions[i].start);
+        if (runtime.contains(functions[i].start) || (module != nullptr && runtime_module(module->name)) || runtime_module(name)) by_library.insert(name);
+        by_hand[name].push_back(i);
+    }
+    std::set<std::size_t> taken;
+    for (auto& [name, members] : by_hand)
+        if (!by_library.contains(name)) {
+            taken.insert(members.begin(), members.end());
+            keep(name, Tier::Assembly, std::move(members));
+        }
     for (std::size_t i = 0; i < functions.size(); ++i) {
         const Function& f = functions[i];
-        if (f.stub && calls_itself(f)) continue;
-        const Module* module = nullptr;
-        for (const Module& m : modules) {
-            for (const auto& [at, size] : m.code)
-                if (f.start >= at && f.start - at < size) module = &m;
-            if (module != nullptr) break;
-        }
+        if (taken.contains(i) || (f.stub && calls_itself(f))) continue;
+        const Module* module = among(modules, f.start);
         if (f.stub || runtime.contains(f.start) || (module != nullptr && runtime_module(module->name))) {
             library.push_back(i);
         } else if (module != nullptr) {
@@ -295,6 +311,7 @@ std::vector<std::pair<std::string, std::string>> source_files(std::string_view s
     const std::string_view rest = title_end == std::string_view::npos ? common : common.substr(title_end + 1);
     out.emplace_back(base + ".h", std::format("{}#ifndef {}\n#define {}\n{}\n#endif\n", title, guard, guard, rest));
     std::string manifest = std::format("{}: its source files, and how far each is known.\n\n"
+                                       "assembly    the program's own debug information names this file, which was assembly\n"
                                        "proven      the program's own debug information names this object and its code\n"
                                        "class       one C++ class's virtual functions, from its virtual table; the class's name, not the original's file\n"
                                        "best guess  neighbouring functions that call and share data most; NOT the original's file\n"
@@ -302,11 +319,15 @@ std::vector<std::pair<std::string, std::string>> source_files(std::string_view s
                                        "data        the variables and tables of the whole program\n\n",
                                        base);
     for (const Unit& unit : split.units) {
-        const char* tier = unit.tier == Tier::Proven ? "proven" : unit.tier == Tier::Class ? "class" : unit.tier == Tier::Runtime ? "runtime" : "best guess";
+        const char* tier = unit.tier == Tier::Assembly ? "assembly" : unit.tier == Tier::Proven ? "proven" : unit.tier == Tier::Class ? "class" : unit.tier == Tier::Runtime ? "runtime" : "best guess";
         const char* said = unit.tier == Tier::Proven       ? "named by the program's debug information"
                            : unit.tier == Tier::Class      ? "the virtual functions of one C++ class, from its virtual table; the file's name is the class's"
                            : unit.tier == Tier::Runtime    ? "import stubs and the compiler's library"
                                                            : "a best guess at a source file: its name and its edges are not the original's";
+        if (unit.tier == Tier::Assembly) {
+            manifest += std::format("{:<10}  {:<24} {:>5} functions  {:x}\n", tier, unit.file, unit.functions.size(), functions[unit.functions.front()].start);
+            continue;
+        }
         std::string body = std::format("/* {} -- {} */\n\n#include \"{}.h\"\n", unit.file, said, base);
         manifest += std::format("{:<10}  {:<24} {:>5} functions  {:x}\n", tier, unit.file, unit.functions.size(),
                                 unit.functions.empty() ? 0 : functions[unit.functions.front()].start);

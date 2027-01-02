@@ -528,6 +528,20 @@ std::vector<std::pair<std::string, std::vector<std::pair<decompile::decompiler::
     return out;
 }
 
+std::vector<std::pair<std::string, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>>> KitEnvironment::assembly_files(const stdfs::path& module) {
+    std::vector<std::pair<std::string, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>>> out;
+    try {
+        naming::Workbench bench(symbols::Environment{&impl_->corpus, &impl_->config});
+        for (const naming::names::LinkedObject& file : bench.namer().assembly_files(module).files) {
+            auto& spans = out.emplace_back(file.name, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>{}).second;
+            for (const auto& [at, size] : file.spans) spans.emplace_back(static_cast<decompile::decompiler::Va>(at), size);
+        }
+    } catch (const Error&) {   // (a module the namer cannot read)
+        out.clear();
+    }
+    return out;
+}
+
 // A 32-bit program's C as a person reads it (source/plain_names): what its symbol files, its strings and the naming rules say of it, written in.
 void KitEnvironment::finish(const stdfs::path& module, const Finished& source) {
     (void)knowledge();   // (it holds the SDK)
@@ -563,7 +577,10 @@ void KitEnvironment::finish(const stdfs::path& module, const Finished& source) {
         }
     }
     source::plain_names::Program program{std::move(source.texts), std::move(source.order), std::move(source.header), std::move(source.places)};
-    source.data = source::plain_names::write(program, evidence).data_file;
+    source::plain_names::Made made = source::plain_names::write(program, evidence);
+    source.data = std::move(made.data_file);
+    for (source::plain_names::Variable& v : made.defined)
+        source.variables.push_back({static_cast<decompile::decompiler::Va>(v.address), v.size, std::move(v.name), std::move(v.definition)});
     source.texts = std::move(program.texts);
     source.order = std::move(program.order);
     source.header = std::move(program.header);

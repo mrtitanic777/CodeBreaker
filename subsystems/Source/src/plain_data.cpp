@@ -1014,7 +1014,8 @@ private:
         for (auto& [at, o] : objects_) {
             if (!o.wanted) continue;
             externs += "extern " + declared(o) + ";\n";
-            text += definition(o) + "\n";
+            made_.defined.push_back({o.start, static_cast<std::uint32_t>(o.size()), o.name, definition(o) + "\n"});
+            text += made_.defined.back().definition;
             ++made_.variables;
         }
         if (made_.variables == 0) return;

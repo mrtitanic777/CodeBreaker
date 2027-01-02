@@ -39,7 +39,7 @@ struct Saved {
 template <>
 struct cb::base::cache::Codec<cb::decompile::decompiler::Saved> {
     using Named = std::vector<std::pair<std::string, std::string>>;
-    static constexpr std::uint32_t kSchema = 1;
+    static constexpr std::uint32_t kSchema = 2;
     static void write(io::ByteWriter& w, const decompile::decompiler::Saved& v) {
         const decompile::decompiler::AsC& s = v.source;
         Codec<std::string>::write(w, s.text);
@@ -47,6 +47,16 @@ struct cb::base::cache::Codec<cb::decompile::decompiler::Saved> {
         for (const std::size_t n : {s.decompiled, s.found, s.library, s.written, s.kept_as_c, s.kept_raw}) w.u64(n);
         Codec<std::vector<std::string>>::write(w, s.omitted);
         Codec<Named>::write(w, s.class_files);
+        w.u64(s.assembly.files.size());
+        for (const auto& f : s.assembly.files) {
+            Codec<std::string>::write(w, f.name);
+            w.u64(f.spans.size());
+            for (const auto& [at, size] : f.spans) w.u64(static_cast<std::uint64_t>(at)), w.u32(size);
+        }
+        w.u64(s.assembly.functions.size());
+        for (const auto& [at, name] : s.assembly.functions) w.u64(static_cast<std::uint64_t>(at)), Codec<std::string>::write(w, name);
+        w.u64(s.assembly.variables.size());
+        for (const auto& [at, size, name] : s.assembly.variables) w.u64(static_cast<std::uint64_t>(at)), w.u32(size), Codec<std::string>::write(w, name);
         Codec<Named>::write(w, v.facts);
     }
     static decompile::decompiler::Saved read(io::ByteReader& r) {
@@ -57,6 +67,23 @@ struct cb::base::cache::Codec<cb::decompile::decompiler::Saved> {
         for (std::size_t* n : {&s.decompiled, &s.found, &s.library, &s.written, &s.kept_as_c, &s.kept_raw}) *n = static_cast<std::size_t>(r.u64());
         s.omitted = Codec<std::vector<std::string>>::read(r);
         s.class_files = Codec<Named>::read(r);
+        for (std::uint64_t n = r.u64(); n > 0; --n) {
+            auto& f = s.assembly.files.emplace_back();
+            f.name = Codec<std::string>::read(r);
+            for (std::uint64_t k = r.u64(); k > 0; --k) {
+                const auto at = static_cast<decompile::decompiler::Va>(r.u64());
+                f.spans.emplace_back(at, r.u32());
+            }
+        }
+        for (std::uint64_t n = r.u64(); n > 0; --n) {
+            const auto at = static_cast<decompile::decompiler::Va>(r.u64());
+            s.assembly.functions.emplace(at, Codec<std::string>::read(r));
+        }
+        for (std::uint64_t n = r.u64(); n > 0; --n) {
+            const auto at = static_cast<decompile::decompiler::Va>(r.u64());
+            const std::uint32_t size = r.u32();
+            s.assembly.variables.emplace_back(at, size, Codec<std::string>::read(r));
+        }
         v.facts = Codec<Named>::read(r);
         return v;
     }
@@ -109,7 +136,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         if (!surroundings) return std::nullopt;
         const Policy& p = context_.policy;
         return base::cache::key({kRevision, this_program(), program_named(), language_stamp(), fs::to_text(module.filename()), cache->tool_bytes_id(module),
-                                 context_.settings.struct_recovery, context_.settings.threads, p.frame16, p.asm_blocks, p.c_from_l2, p.l2_requested,
+                                 context_.settings.struct_recovery, context_.settings.threads, p.frame16, p.asm_blocks, p.c_from_l2, p.l2_requested, std::vector<std::string>(assembly_apart_.begin(), assembly_apart_.end()),
                                  settings_in_force(), cpp_check::compiler_identity(true), cpp_check::compiler_identity(false), *surroundings});
     };
     const std::optional<std::string> key = key_of_now();

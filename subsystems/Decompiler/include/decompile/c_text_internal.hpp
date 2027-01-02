@@ -101,6 +101,9 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
 std::string with_parts_of_wide_numbers(std::string text);
 // A structure given the 64 bits one of `wide` gives back (`when = (s_time)AddDelta(a,b);`, as C has no such cast): the number stored where it is.
 std::string with_numbers_as_structures(std::string text, const std::set<std::string, std::less<>>& wide);
+// A function whose blocks lie more than 32 deep in one another has fewer: `if (a) { ... }` with nothing behind it but the ends of blocks and a label is
+// `if (!(a)) goto label;`. (Visual C++ of the 1990s takes no more than about fifty; Windows NT 4's AUTOCHK has a Create of 43 checks, each within the last)
+std::string with_shallow_blocks(std::string text);
 // A text whose calls of the functions given, each with how many arguments it has, have them all: those left out are zeros. (A C function that reads the last of its
 // arguments for some values of the first is called without them for the others: `ScsiPortNotification(0,extension,request)`. C takes no such call behind the definition.)
 std::string with_all_arguments(std::string text, const std::map<std::string, std::size_t, std::less<>>& parameters);

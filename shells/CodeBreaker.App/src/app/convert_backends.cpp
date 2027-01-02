@@ -52,6 +52,8 @@
 #include "formats/rust_places.hpp"
 #include "symbols/cpp_classes.hpp"
 #include "formats/upx.hpp"
+#include "naming/workbench.hpp"
+#include "source/assembly_parts.hpp"
 #include "source/dos_writer.hpp"
 #include "source/le_writer.hpp"
 #include "source/ne_writer.hpp"
@@ -187,10 +189,54 @@ std::string cv_decompile_words(std::string_view phase, std::size_t done, std::si
     return words;
 }
 
-// The functions decompiled, as the decompiler counts them, reach the reporter.
-void cv_decompile(Reporter& r, const config::Config& config, const stdfs::path& input, const stdfs::path& work) {
+// A 32-bit program's files that were assembly, as its symbol file lists them, by the name each is written under; and the linker's names.
+struct CvAssembly {
+    std::vector<source::assembly_parts::File> files;
+    source::assembly_parts::Names names;
+    std::set<std::uint64_t> functions;
+    std::string listing;   // the program's own, with a label where each of them begins and ends
+};
+
+CvAssembly cv_assembly_files(const config::Config& config, const stdfs::path& input) {
+    CvAssembly out;
+    try {
+        engine::LaneKit kit(config);
+        naming::Workbench bench(symbols::Environment{&kit.corpus(), &kit.config()});
+        const naming::names::AssemblyFiles& known = bench.namer().assembly_files(input);
+        std::map<std::string, source::assembly_parts::File> by_name;   // (a file may be listed once for each piece of it)
+        for (const naming::names::LinkedObject& file : known.files) {
+            const std::string name = cv_lower(file.name.substr(file.name.find_last_of("\\/") + 1));
+            source::assembly_parts::File& whole = by_name.try_emplace(name, source::assembly_parts::File{name, {}}).first->second;
+            for (const auto& [at, size] : file.spans) whole.spans.emplace_back(at, static_cast<std::uint32_t>(size));
+        }
+        for (auto& [name, file] : by_name) out.files.push_back(std::move(file));
+        out.names.program = fs::to_text(input.filename());
+        for (const auto& [at, name] : known.linker_names) out.names.linker.emplace(at, name);
+        out.names.shared.insert(known.shared.begin(), known.shared.end());
+        out.functions.insert(known.functions.begin(), known.functions.end());
+    } catch (const Error&) {   // (a file the namer cannot read: nothing is known of it)
+        out.files.clear();
+    }
+    return out;
+}
+
+// The functions decompiled, as the decompiler counts them, reach the reporter. `assembly`: the files that can be written in assembly are, and are no C.
+void cv_decompile(Reporter& r, const config::Config& config, const stdfs::path& input, const stdfs::path& work, CvAssembly assembly = {}) {
     engine::LaneKit kit(config);
     decompile::decompiler::Decompiler& decompiler = kit.decompiler();
+    std::optional<source::assembly_parts::Listing> listing;
+    std::string cannot;   // the files of assembly that are written as C all the same, and why
+    if (!assembly.files.empty()) {
+        listing.emplace(assembly.listing);
+        std::set<std::string> can;
+        for (const source::assembly_parts::File& file : assembly.files) {
+            r.check();
+            const source::assembly_parts::Cut made = source::assembly_parts::cut(*listing, file, assembly.names);
+            if (!made.text.empty()) can.insert(file.name);
+            else cannot += std::format("{:<16}  {}\n", file.name, made.why.substr(0, made.why.find('\n')));
+        }
+        decompiler.set_assembly_apart(std::move(can));
+    }
     std::string phase;
     auto since = std::chrono::steady_clock::now();
     std::size_t last_total = 0;
@@ -210,7 +256,19 @@ void cv_decompile(Reporter& r, const config::Config& config, const stdfs::path& 
     decompiler.set_phase(nullptr);
     r.check();
     if (c.files.empty()) fs::write_text(work / (cv_lower(fs::to_text(input.stem())) + ".c"), c.text);
-    for (const auto& [name, text] : c.files) fs::write_text(work / name, text);   // (a program as the source files it was made of)
+    for (const auto& [name, text] : c.files)   // (a program as the source files it was made of)
+        fs::write_text(work / name, name == "SOURCE_FILES.txt" && !cannot.empty() ? text + "\nwere assembly too, and are C here:\n" + cannot : text);
+    assembly.names.functions.insert(c.assembly.functions.begin(), c.assembly.functions.end());
+    for (const auto& [at, size, name] : c.assembly.variables) assembly.names.variables.push_back({static_cast<std::uint64_t>(at), size, name});
+    for (const auto& apart : c.assembly.files)
+        for (const auto& [at, size] : apart.spans) assembly.names.assembly.emplace_back(static_cast<std::uint64_t>(at), static_cast<std::uint64_t>(at) + size);
+    for (const auto& apart : c.assembly.files) {
+        source::assembly_parts::File file{apart.name, {}};
+        for (const auto& [at, size] : apart.spans) file.spans.emplace_back(static_cast<std::uint64_t>(at), size);
+        const source::assembly_parts::Cut made = source::assembly_parts::cut(*listing, file, assembly.names);
+        if (made.text.empty()) throw FormatError("convert", file.spans.front().first, file.name + " could not be written in assembly: " + made.why);
+        fs::write_text(work / file.name, made.text);
+    }
     std::string words = std::format("{} of {} functions", c.decompiled, std::max(c.found, c.decompiled));
     if (!c.files.empty() && c.files.front().first.ends_with(".rs")) words += std::format(" ({} written as Rust)", c.written);
     else if (c.written > 0) words += std::format(" ({} written as C++, {} of them kept as C, {} raw)", c.written, c.kept_as_c, c.kept_raw);   // (a C++ program: what became of each function)
@@ -264,12 +322,18 @@ Route cv_mz_route(CvMz kind, std::string route_name, bool whole_file = true) {
         r.enter(State::Disassembling);
         const stdfs::path scratch = cv_scratch(work);
         const auto say = [&r](std::string_view) { r.check(); };
+        CvAssembly assembly;
         switch (kind) {
             case CvMz::Pe: {
                 source::pe_writer::Options o;
                 o.find_stub = tools.stub_finder();
                 o.say = say;
+                assembly = cv_assembly_files(config, input);
+                o.marks = source::assembly_parts::marks(assembly.files, assembly.names.linker);
+                if (!assembly.files.empty()) o.functions = assembly.functions;
                 const source::pe_writer::Result done = source::pe_writer::reconstruct(input, scratch, o);
+                assembly.names.imports = done.imports;
+                if (!assembly.files.empty()) assembly.listing = fs::read_text(done.source);
                 cv_keep(done.source, work);
                 cv_keep_built(r, done.image, done.same, input, work);
                 break;
@@ -305,7 +369,7 @@ Route cv_mz_route(CvMz kind, std::string route_name, bool whole_file = true) {
         stdfs::remove_all(scratch, ec);
 
         r.enter(State::Decompiling);
-        cv_decompile(r, config, input, work);
+        cv_decompile(r, config, input, work, std::move(assembly));
     };
     return route;
 }

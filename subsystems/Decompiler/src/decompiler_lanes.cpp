@@ -1229,6 +1229,7 @@ struct AsCParts {
     bool dos = false;   // a real-mode program: its C made compilable as a whole (c_text_dos)
     c_text_dos::Layout dos_layout;   // and its source files, where it names them
     OrderedMap<std::uint64_t, std::string> pe_places;   // a 32-bit x86 module: each function's address (pe_split)
+    std::vector<decompiler::Environment::Variable> variables;   // ... its variables and tables one by one
     std::string data;                                   // ... and the definitions of its variables and tables
     std::string cpp_file;                               // an x64 C++ program: the one .cpp file its source is
     std::size_t native_written = 0, native_kept_c = 0, native_kept_raw = 0;
@@ -1479,7 +1480,7 @@ void Decompiler::as_c_x86(AsCParts& p, const std::filesystem::path& module) {
     header = made.header();
     total = made.by_va().size();
     pe_places = made.by_va();
-    context_.environment->finish(module, {texts, order, header, pe_places, p.data});
+    context_.environment->finish(module, {texts, order, header, pe_places, p.data, p.variables});
 }
 
 // The functions a C++ program's code calls that no unwind table or table of the classes started (a constructor that stores one table and returns
@@ -1686,6 +1687,31 @@ void Decompiler::as_c_dos(AsCParts& p, const std::filesystem::path& module) {
 constexpr std::string_view kIncludeX64 = "/* its types, helpers and declarations */";
 
 // The text of the one .c file from the steps' functions, and the files a program's source comes as.
+namespace {
+
+// What a program's files of assembly are, for whoever cuts them out of its listing; and its data without what they define.
+void lanes_assembly_apart(AssemblyApart& out, const pe_split::Split& split, std::span<const pe_split::Module> by_hand, const OrderedMap<std::uint64_t, std::string>& places, AsCParts& p) {
+    for (const pe_split::Unit& unit : split.units) {
+        if (unit.tier != pe_split::Tier::Assembly) continue;
+        AssemblyApart::File& file = out.files.emplace_back(AssemblyApart::File{unit.file, {}});
+        for (const pe_split::Module& m : by_hand)   // (one file may be listed more than once: a piece of it each time)
+            if (const std::string name = text::lower(m.name); name == unit.file || name.ends_with("\\" + unit.file) || name.ends_with("/" + unit.file))
+                for (const auto& [at, size] : m.code) file.spans.emplace_back(static_cast<Va>(at), size);
+    }
+    if (out.files.empty()) return;
+    for (const auto& [at, name] : places) out.functions.emplace(static_cast<Va>(at), name);
+    p.data.clear();
+    for (const auto& v : p.variables) {
+        out.variables.emplace_back(v.address, v.size, v.name);
+        const bool theirs = std::ranges::any_of(out.files, [&](const auto& f) {
+            return std::ranges::any_of(f.spans, [&](const auto& s) { return v.address >= s.first && v.address - s.first < static_cast<Va>(s.second); });
+        });
+        if (!theirs) p.data += v.definition;
+    }
+}
+
+}  // namespace
+
 AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
     if (p.unchecked) cut_short_ = true;
     auto& texts = p.texts;
@@ -1715,6 +1741,7 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
         if (!p.data.empty()) text += "\n/* ---- variables and tables ---- */\n\n" + p.data;
     }
     std::vector<std::pair<std::string, std::string>> files, class_files;
+    AssemblyApart apart;
     const auto calls_file = [](const std::string& base, std::string_view source, const std::string& stubs) {
         return std::pair<std::string, std::string>(base + "_calls.asm", std::format("; {}_calls.asm -- the calls of the system {} makes (ml64 /c)\n\n_TEXT SEGMENT\n{}\n_TEXT ENDS\nEND\n", base, source, stubs));
     };
@@ -1784,7 +1811,15 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
                     objects.push_back(std::move(made));
                 }
             }
-            const pe_split::Split split = pe_split::plan(functions, objects, runtime, base);
+            std::vector<pe_split::Module> by_hand;
+            if (!assembly_apart_.empty())
+                for (auto& [file, spans] : context_.environment->assembly_files(module)) {
+                    if (!assembly_apart_.contains(text::lower(file.substr(file.find_last_of("\\/") + 1)))) continue;
+                    pe_split::Module& made = by_hand.emplace_back(pe_split::Module{std::move(file), {}});
+                    for (const auto& [at, size] : spans) made.code.emplace_back(static_cast<pe_split::Va>(at), size);
+                }
+            const pe_split::Split split = pe_split::plan(functions, objects, runtime, base, by_hand);
+            lanes_assembly_apart(apart, split, by_hand, pe_places, p);
             files = pe_split::source_files(base, "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n" + header + "\n", split, functions);
             if (!p.data.empty()) {
                 files.emplace(files.end() - 1, base + "_data.c", std::format("/* {0}_data.c -- the program's variables and tables, in its order */\n\n#include \"{0}.h\"\n\n{1}", base, p.data));
@@ -1798,7 +1833,7 @@ AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
         text += "\n/* " + missing + "*/\n";
         if (!files.empty() && files.back().first.ends_with(".txt")) files.back().second += "\n" + missing;   // (several files: in the list of them)
     }
-    return {std::move(text), std::move(files), order.size(), p.total, p.library, p.native_written, std::move(p.native_omitted), p.native_kept_c, p.native_kept_raw, std::move(class_files)};
+    return {std::move(text), std::move(files), order.size(), p.total, p.library, p.native_written, std::move(p.native_omitted), p.native_kept_c, p.native_kept_raw, std::move(class_files), std::move(apart)};
 }
 
 // Any executable as C: the text, the functions decompiled, the functions found. UnsupportedError for a file that is not an

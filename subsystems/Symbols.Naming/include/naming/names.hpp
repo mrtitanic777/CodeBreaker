@@ -81,6 +81,13 @@ struct LinkedObject {
     std::vector<std::pair<symbols::names::Address, std::uint32_t>> spans;
 };
 
+struct AssemblyFiles {
+    std::vector<LinkedObject> files;                            // ..\i386\trap.asm
+    std::map<symbols::names::Address, std::string> linker_names;   // as the linker had them: _CcFindBcb@16
+    std::set<symbols::names::Address> shared;                   // of those, what other files see
+    std::set<symbols::names::Address> functions;                // ... and the functions
+};
+
 class Namer {
 public:
     struct Services {
@@ -122,6 +129,8 @@ public:
 
     // The object files the module was linked from, in the order the linker had them, where a .DBG file of this very build lists them. Else none.
     const std::vector<LinkedObject>& linked_objects(const std::filesystem::path& module);
+    // The source files of the module that were assembly, each with the code it gave, and the linker's names: from the same .DBG file.
+    const AssemblyFiles& assembly_files(const std::filesystem::path& module);
     // The symbol files (.SYM, .DBG) of the reference folder with the module's name, whichever build they are of.
     std::vector<std::filesystem::path> symbol_files(const std::filesystem::path& module);
 

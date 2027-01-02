@@ -57,6 +57,20 @@ CB_TEST("source.pe_writer.the_code_of_a_program_is_found_from_its_entry_function
     CB_CHECK(!lz32.relocated().empty());
 });
 
+CB_TEST("source.pe_writer.a_place_asked_for_has_a_label", [] {
+    const Image plain = Image::open(pe_version());
+    const fs::ScopedTempDir dir("cb_pe_writer");
+    Options o;
+    const auto inside = std::next(plain.instructions().find(*plain.function_starts().begin()));   // the second instruction of a function: nothing names it
+    o.marks = {inside->first, inside->first + inside->second.size};
+    const Result r = reconstruct(pe_version(), dir.path(), o);
+    CB_CHECK(r.same);
+    CB_CHECK(fs::read_text(r.source).find(std::format("\nL{:x}:", inside->first)) != std::string::npos);
+    CB_CHECK(!r.imports.empty());
+    // a function nothing in the program tells of, by a symbol file
+    CB_CHECK(Image::open(pe_version(), {inside->first}).function_starts().contains(inside->first));
+});
+
 // SHDOCVW and MSHTML keep the texts and the identifiers their functions name behind their code: each was read as instructions.
 CB_TEST("source.pe_writer.a_text_of_16_bit_characters_and_an_identifier_are_no_code", [] {
     const Image lz32 = Image::open(pe_lz32());

@@ -162,6 +162,8 @@ public:
     // The object files a 32-bit module was linked from, and the (address, size) of what each gave to it, where symbol files beside the module say
     // so (Windows NT's .DBG files). None by default.
     virtual std::vector<std::pair<std::string, std::vector<std::pair<Va, std::uint32_t>>>> linked_objects(const std::filesystem::path&) { return {}; }
+    // The source files of a 32-bit module that were assembly (..\i386\trap.asm), the same way. None by default.
+    virtual std::vector<std::pair<std::string, std::vector<std::pair<Va, std::uint32_t>>>> assembly_files(const std::filesystem::path&) { return {}; }
     // What writes a Rust program's functions from their trees (translate/backends/rust_native). Empty: nothing does, and such a program comes back as C.
     virtual translate::rust_crate::Write rust_writer() { return {}; }
     // The functions of an x64 module that are a runtime library's (Visual C++'s start-up code, the Universal CRT), by signature:
@@ -169,12 +171,18 @@ public:
     virtual std::map<Va, LibraryFunction> pe_library(const std::filesystem::path&) { return {}; }
     // A 32-bit program's C is finished, for a person to read: names, types and the program's data may be written into it. `data` is the definitions of
     // its variables, a source file of their own. (The C that is built and judged does not pass here.) Nothing by default.
+    struct Variable {
+        Va address = 0;
+        std::uint32_t size = 0;
+        std::string name, definition;
+    };
     struct Finished {
         OrderedMap<std::string, std::string>& texts;      // function -> its C
         std::vector<std::string>& order;
         std::string& header;
         OrderedMap<std::uint64_t, std::string>& places;   // address -> function
         std::string& data;
+        std::vector<Variable>& variables;                 // ... the same one by one
     };
     virtual void finish(const std::filesystem::path& module, const Finished& source) {
         (void)module;
@@ -294,6 +302,18 @@ struct DosProgramC {
 };
 
 // An executable as the text of one .c file: the functions decompiled, and the functions found.
+// Of a 32-bit program with files that were assembly, when those are left to whoever has its listing (Decompiler::set_assembly_apart): which they are, and what the
+// C calls the program's functions and variables. `files` has neither these files nor what they define.
+struct AssemblyApart {
+    struct File {
+        std::string name;                                 // trap.asm
+        std::vector<std::pair<Va, std::uint32_t>> spans;  // (address, size)
+    };
+    std::vector<File> files;
+    std::map<Va, std::string> functions;
+    std::vector<std::tuple<Va, std::uint32_t, std::string>> variables;   // (address, size, name), by address
+};
+
 struct AsC {
     std::string text;
     std::vector<std::pair<std::string, std::string>> files;   // a program as its source files (c_text_dos, pe_split)
@@ -308,6 +328,7 @@ struct AsC {
     std::size_t kept_as_c = 0;     // of `written`: the functions the C++ could not take, written as C from the typed tree in the companion unit (<name>_c.c, a second entry of `files`)
     std::size_t kept_raw = 0;      // ... and those C did not take either: the decompiler's own C text, in the companion behind CB_RAW_C (not built yet): the class to bring to zero
     std::vector<std::pair<std::string, std::string>> class_files;   // a C++ program as a header and a source file a class (cpp_files::by_class; empty: no class)
+    AssemblyApart assembly;
 };
 
 // ---- the decompiler -----------------------------------------------------------------------------------------------------
@@ -424,8 +445,11 @@ public:
     // Told when a pass of its own begins ("large": the functions too long for the first pass, again with room) and ends (""), so a
     // window can say which job the count is of.
     void set_phase(std::function<void(std::string_view phase)> phase) { phase_ = std::move(phase); }
+    // These files of a 32-bit program that were assembly (trap.asm) are not written as C: AsC::assembly says what whoever writes them needs. None: every function is C.
+    void set_assembly_apart(std::set<std::string> files) { assembly_apart_ = std::move(files); }
 
 private:
+    std::set<std::string> assembly_apart_;
     // Who follows a run: `made` is given each chunk's text as it is there, from the thread that made it; a quiet one tells no progress.
     struct Watch {
         bool quiet;

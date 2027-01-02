@@ -181,7 +181,7 @@ or, given --stub, assembled from its own source (dos-source) and included.
 
 // ---- reading the program ---------------------------------------------------------------------------------------------------------
 
-Image::Image(formats::pe::Image pe, std::string file_name) : pe_(std::move(pe)), file_name_(std::move(file_name)) {
+Image::Image(formats::pe::Image pe, std::string file_name, const std::set<Va>& functions) : pe_(std::move(pe)), file_name_(std::move(file_name)) {
     base_ = pe_.header().image_base;
     headers_ = pe_.optional_header().headers_size;
     const std::span<const formats::pe::Section> table = pe_.sections();
@@ -216,10 +216,10 @@ Image::Image(formats::pe::Image pe, std::string file_name) : pe_(std::move(pe)),
         for (const formats::pe::ImportSymbol& symbol : module.symbols) imports_[base_ + symbol.slot_rva] = import_label(module.module, symbol);
     }
     rva_fields_ = import_rva_fields();
-    decode_code();
+    decode_code(functions);
 }
 
-Image Image::open(const std::filesystem::path& program) { return Image(formats::pe::Image::open(program), fs::to_text(program.filename())); }
+Image Image::open(const std::filesystem::path& program, const std::set<Va>& functions) { return Image(formats::pe::Image::open(program), fs::to_text(program.filename()), functions); }
 
 ByteView Image::bytes(std::size_t lo, std::size_t hi) const {
     // (the file may end inside what a table says: what is there is all there is)
@@ -286,11 +286,11 @@ std::map<std::size_t, std::uint32_t> Image::import_rva_fields() const {
 
 // ---- code ------------------------------------------------------------------------------------------------------------------------
 
-void Image::decode_code() {
+void Image::decode_code(const std::set<Va>& functions) {
     const platforms::Decoder& decoder = decoders_.get(platforms::Arch::X86, 32, true);
     std::vector<Va> seeds;
     if (pe_.header().entry_rva != 0) seeds.push_back(base_ + pe_.header().entry_rva);
-    std::set<Va> found;
+    std::set<Va> found = functions;
     for (const formats::pe_functions::Function& f : formats::pe_functions::function_spans(pe_)) found.insert(f.start);
     seeds.insert(seeds.end(), found.begin(), found.end());
     const std::vector<Va> entries = seeds;   // (the entry and the functions found: each a function)
@@ -495,6 +495,8 @@ std::set<Va> Image::wanted() const {
         if (const auto target = xf::branch_target(insn)) want.insert(*target);
     }
     if (pe_.header().entry_rva != 0) want.insert(base_ + pe_.header().entry_rva);
+    for (const Va at : marks_)
+        if (const auto start = covered_.find(at); start == covered_.end() || start->second == at) want.insert(at);
     return want;
 }
 
@@ -919,7 +921,7 @@ Result reconstruct(const std::filesystem::path& program, const std::filesystem::
     const std::function<void(std::string_view)> say = options.say ? options.say : [](std::string_view) {};
     const std::filesystem::path outdir = std::filesystem::absolute(outdir_);
     fs::make_dirs(outdir);
-    Image image = Image::open(program);
+    Image image = Image::open(program, options.functions);
     const std::string name = text::lower(fs::to_text(program.filename()));
     std::optional<std::filesystem::path> stub;
     if (std::holds_alternative<SearchStub>(options.stub)) {
@@ -929,6 +931,7 @@ Result reconstruct(const std::filesystem::path& program, const std::filesystem::
     }
     if (stub && stub->empty()) stub.reset();
     image.set_stub(stub);
+    image.set_marks(options.marks);
 
     const flat_rounds::FlatResult<Va> fr = flat_rounds::flat<Va>(image.pe().data(), image, outdir, name, {.say = say, .dialect = options.dialect});
     Result r;
@@ -940,6 +943,7 @@ Result reconstruct(const std::filesystem::path& program, const std::filesystem::
     r.log = fr.log;
     r.instructions = image.instruction_count();
     r.raw = fr.raw.size();
+    for (const auto& [at, label] : image.import_labels()) r.imports.emplace(label, at);
     return r;
 }
 

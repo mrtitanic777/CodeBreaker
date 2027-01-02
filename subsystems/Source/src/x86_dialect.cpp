@@ -808,6 +808,10 @@ Printed to_masm(std::string_view nasm_source, const PrintOptions& options) {
             const std::string check = as_flat(views, &index);
             const Assembled masm = assemble_text(check, true, c.read);
             std::set<std::size_t> bad;
+            // (x86asm takes an address of 16 bits in a 32-bit segment, MASM does not: `mov word ptr [bp + 6], ax`)
+            static const Regex short_address(R"(\[(?:bx|bp|si|di)\b)");
+            for (std::size_t k = 0; c.flat_model && k < lines.size(); ++k)
+                if (lines[k].instruction && !lines[k].raw && short_address.search(lines[k].text)) bad.insert(k);
             for (const std::size_t n : flat_rounds::error_lines(masm.messages)) {
                 if (n >= 1 && n <= index.size() && index[n - 1] != kNone) bad.insert(index[n - 1]);
             }

@@ -83,7 +83,12 @@ public:
     void add(std::uint32_t from, std::uint32_t to) { moves_.emplace_back(from, to); }
     bool empty() const { return moves_.empty(); }
     std::uint32_t first() const { return moves_.front().first; }   // where the linker put the first of it
-    void sort() { std::stable_sort(moves_.begin(), moves_.end(), [](const auto& a, const auto& b) { return a.first < b.first; }); }
+    void sort() {
+        std::stable_sort(moves_.begin(), moves_.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (const auto& [from, to] : moves_)
+            if (to != 0) begins_.push_back(to);
+        std::sort(begins_.begin(), begins_.end());
+    }
 
     // nullopt: what was there is no longer in the image.
     std::optional<std::uint32_t> place(std::uint32_t rva) const {
@@ -103,7 +108,12 @@ public:
         for (std::uint64_t at = rva; at < end;) {
             const std::uint64_t stop = next == moves_.end() ? end : std::min<std::uint64_t>(end, next->first);
             if (const auto now = place(static_cast<std::uint32_t>(at)); now && stop > at) {
-                const auto length = static_cast<std::uint32_t>(stop - at);
+                auto length = static_cast<std::uint32_t>(stop - at);
+                // (a whole piece ends where the next begins: the branch at its end may have another size than it had)
+                if (next != moves_.end() && stop == next->first) {
+                    const auto behind = std::upper_bound(begins_.begin(), begins_.end(), *now);
+                    if (behind != begins_.end() && *behind - *now <= length + 16) length = *behind - *now;
+                }
                 if (!out.empty() && out.back().first + out.back().second == *now) out.back().second += length;
                 else out.emplace_back(*now, length);
             }
@@ -118,11 +128,13 @@ private:
         return std::upper_bound(moves_.begin(), moves_.end(), rva, [](std::uint32_t at, const auto& move) { return at < move.first; });
     }
     std::vector<std::pair<std::uint32_t, std::uint32_t>> moves_;   // (from, to), by where each piece came from
+    std::vector<std::uint32_t> begins_;                              // where each piece is now, ascending
 };
 
 struct CoffName {
     std::string name;
     bool external = false;
+    bool function = false;
 };
 
 // The names of a COFF symbol table, by address as linked: of several at one place, one that other files see before a private one.
@@ -152,8 +164,37 @@ std::map<std::uint32_t, CoffName> coff_names(ByteView table) {
             name = text::from_latin1(in_place.first(static_cast<std::size_t>(std::find(in_place.begin(), in_place.end(), std::uint8_t{0}) - in_place.begin())));
         }
         if (name.empty() || name.front() == '.' || name.front() == '$') continue;   // (the compiler's own labels)
-        const auto [there, added] = out.try_emplace(value, CoffName{name, external});
-        if (!added && external && !there->second.external) there->second = {std::move(name), true};
+        const auto [there, added] = out.try_emplace(value, CoffName{name, external, type == 0x20});
+        if (!added && external && !there->second.external) there->second = {std::move(name), true, type == 0x20};
+    }
+    return out;
+}
+
+// The assembly files a COFF symbol table lists (each a `.file` record, and behind it a record for every section it gave something to), the places as linked.
+std::vector<SeparateDebug::Object> assembly_files(ByteView table) {
+    constexpr std::uint8_t kFile = 103, kStatic = 3;
+    io::ByteReader r(table, "COFF symbols");
+    const std::uint64_t count = r.u32(), first = r.u32();
+    std::vector<SeparateDebug::Object> out;
+    bool open = false;   // the file whose records these are is one of assembly
+    for (std::uint64_t i = 0; i < count;) {
+        const std::uint64_t at = first + i * 18;
+        r.seek(at);
+        const std::uint8_t lead = r.u8();
+        r.seek(at + 8);
+        const std::uint32_t value = r.u32();
+        const std::int16_t section = r.i16();
+        const std::uint16_t type = r.u16();
+        const std::uint8_t storage = r.u8(), more = r.u8();
+        i += 1 + std::uint64_t{more};
+        if (storage == kFile) {
+            const ByteView held = r.bytes(std::size_t{18} * more);
+            std::string name = text::from_latin1(held.first(static_cast<std::size_t>(std::find(held.begin(), held.end(), std::uint8_t{0}) - held.begin())));
+            open = text::lower(name).ends_with(".asm");
+            if (open) out.push_back({std::move(name), {}});
+        } else if (open && storage == kStatic && type == 0 && more == 1 && section > 0 && lead != '$') {   // (`$$$00001`: a procedure's record of its frame)
+            if (const std::uint32_t size = r.u32(); size != 0) out.back().spans.emplace_back(value, size);
+        }
     }
     return out;
 }
@@ -377,6 +418,10 @@ std::optional<SeparateDebug> read_dbg(ByteView data, ByteView database) {
             std::map<std::string, std::uint32_t> places;
             for (auto& [rva, found] : coff_names(coff)) {
                 places.try_emplace(found.name, rva);
+                if (const auto now = moved.place(rva); now && (found.external || found.function)) {
+                    if (found.external) out.shared.insert(*now);
+                    if (found.function) out.functions.insert(*now);
+                }
                 linked.emplace(rva, std::move(found.name));
             }
             // The headers give the sections' places after a reordering, the CodeView block its places before it: what most of the
@@ -399,6 +444,12 @@ std::optional<SeparateDebug> read_dbg(ByteView data, ByteView database) {
                     for (const auto& piece : moved.spans(base->second + span.offset, span.size)) placed.spans.push_back(piece);
             if (!placed.spans.empty()) out.objects.push_back(std::move(placed));
         }
+        if (!coff.empty())
+            for (SeparateDebug::Object& file : assembly_files(coff)) {
+                SeparateDebug::Object placed{std::move(file.name), {}};
+                for (const auto& [rva, size] : file.spans) std::ranges::copy(moved.spans(rva, size), std::back_inserter(placed.spans));
+                if (!placed.spans.empty()) out.assembly.push_back(std::move(placed));
+            }
         return out;
     } catch (const FormatError&) {
         return std::nullopt;

@@ -49,7 +49,7 @@ struct Module {
     std::vector<std::pair<Va, std::uint32_t>> code;
 };
 
-enum class Tier { Proven, Class, BestGuess, Runtime };
+enum class Tier { Assembly, Proven, Class, BestGuess, Runtime };
 
 struct Unit {
     std::string file;
@@ -74,10 +74,11 @@ std::vector<Function> functions_of(const formats::pe_functions::PeCarve& carve,
 // Where each run of neighbouring functions begins (indexes above 0, ascending).
 std::vector<std::size_t> boundaries(std::span<const Function> functions);
 
-// The module's source files. `stem`: its lower-case name; `runtime`: the addresses signatures say are a library's.
-Split plan(std::span<const Function> functions, std::span<const Module> modules, const std::set<Va>& runtime, std::string_view stem);
+// The module's source files. `stem`: its lower-case name; `runtime`: the addresses signatures say are a library's. `assembly`: the files the debug
+// information says were assembly (..\i386\trap.asm): each that holds functions of the program and none of a library is a unit of its own, trap.asm.
+Split plan(std::span<const Function> functions, std::span<const Module> modules, const std::set<Va>& runtime, std::string_view stem, std::span<const Module> assembly = {});
 
-// `<stem>.h` (`common`: everything before the functions), each file, and SOURCE_FILES.txt.
+// `<stem>.h` (`common`: everything before the functions), each file, and SOURCE_FILES.txt. A unit of assembly is in the list only: its text is its maker's.
 std::vector<std::pair<std::string, std::string>> source_files(std::string_view stem, std::string_view common, const Split& split,
                                                               std::span<const Function> functions);
 

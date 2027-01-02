@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **A 32-bit program's assembly files stay assembly** (2027-01-02). Where the program's symbol file names the sources it was made of, `convert` writes those that were assembly (`trap.asm`, `colorpat.asm`) as
+  assembly again, cut out of the byte-exact listing with their own names, for `ml /c /coff`; no C is written for them. `SOURCE_FILES.txt` lists them, and those that could not be cut with the reason.
+- **32-bit C: no function is nested too deep for an old compiler** (2027-01-02). More than 32 blocks within one another (AUTOCHK has 43) leave by a label instead.
 - **32-bit C: stack space a function reserves while it runs is `_alloca`** (2027-01-02). Such a function of Visual C++ had its later calls written as stores to made-up places below its frame; now it
   reads `text = _alloca(length * 2 + 5U & 0xfffffffc);`. Windows NT 4 does it 568 times in 23 programs. And a structure given a result of 64 bits is C a compiler takes (SAMSRV).
 - **32-bit C: functions with a `__try` keep their arguments and their return** (2027-01-02). A function of Visual C++ 4 that reads the exception chain before its frame was taken for two, and one with

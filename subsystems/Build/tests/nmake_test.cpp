@@ -33,7 +33,7 @@ public:
         std::filesystem::create_directories(path_);
     }
     // (as when one file more is put into it)
-    void make_newer(const std::string& folder) const { fs::set_last_write_time(path_ / folder, std::filesystem::file_time_type::clock::now() + std::chrono::hours(1)); }
+    void make_newer(const std::string& folder) const { fs::set_last_write_time(path_ / folder, std::filesystem::file_time_type::clock::now() + std::chrono::hours(2)); }
     // `age` in hours.
     void file(const std::string& name, const std::string& text = "", int age = 0) const {
         std::filesystem::create_directories((path_ / name).parent_path());
@@ -235,7 +235,7 @@ CB_TEST("nmake.a_folder_is_as_old_as_it_was_made", [] {
     const Folder f("folder");
     f.file("d/first", "");
     f.make_newer("d");
-    f.file("a", "");
+    f.file("a", "", -1);   // (an hour newer than the folder was made: GCC's library gives a file its time in whole seconds)
     CB_CHECK_EQ(f.run("a : d\n\techo made\n").out, "'a' is up-to-date\n");
 });
 

@@ -757,6 +757,7 @@ CB_TEST("decompile.c_text.locals_are_declared_as_what_they_hold", [] {
                 std::string("int4 f(int4 a1,int4 a2)\n\n{\n  int8 _iStackY_24;\n  \n  _iStackY_24 = CONCAT44(a2,a1);\n  return (int4)(_iStackY_24 * 100);\n}\n"));
     const std::string used = "int4 f(int4 a1,int4 a2)\n\n{\n  int4 iStackY_24;\n  \n  _iStackY_24 = CONCAT44(a2,a1);\n  return iStackY_24;\n}\n";
     CB_CHECK_EQ(ct::with_declared_locals(used), used);
+    CB_CHECK_EQ(ct::with_declared_locals("  IO = CONCAT31(ram0x01d37c01,1);\n"), std::string("  IO = CONCAT31(uRam01d37c01,1);\n"));
 });
 
 CB_TEST("decompile.c_text.the_parts_of_a_number_of_80_bits", [] {
@@ -780,6 +781,24 @@ CB_TEST("decompile.c_text.a_number_of_64_bits_given_to_a_structure", [] {
     CB_CHECK_EQ(with("  sVar1 = (s_time)\n          AddDelta(a,\n            b);\n  _f.s = (s_time)AddDelta(1,2);\n"), std::string("  *(int8 *)&sVar1 = AddDelta(a,\n            b);\n  *(int8 *)&_f.s = AddDelta(1,2);\n"));
     const std::string other = "  sVar1 = (s_time)Another(a);\n  p = (s_time *)AddDelta(a,b);\n  x = (s_time)AddDelta;\n";
     CB_CHECK_EQ(with(other), other);
+});
+
+// Windows NT 4's AUTOCHK: one check within the last, 43 deep, was more than its own compiler reads.
+CB_TEST("decompile.c_text.blocks_too_deep_for_a_compiler_are_a_label", [] {
+    const auto nested = [](int deep, const std::string& behind) {
+        std::string text = "int f(int a)\n\n{\n", in = "  ";
+        for (int k = 0; k < deep; ++k, in += "  ") text += in + "if ((a & " + std::to_string(k) + ") !=\n" + in + "    0) {\n" + in + "  g(\"{\");\n";
+        for (int k = 0; k < deep; ++k) in.resize(in.size() - 2), text += in + "}\n";
+        return text + behind + "}\n";
+    };
+    const std::string made = ct::internal::with_shallow_blocks(nested(40, "none:\n  return 0;\n"));
+    CB_CHECK(made.starts_with("int f(int a)\n\n{\n  if (!((a & 0) !=\n      0)) goto none;\n  g(\"{\");\n  if (!((a & 1) !=\n      0)) goto none;\n  g(\"{\");\n"));
+    CB_CHECK(made.ends_with("  g(\"{\");\nnone:\n  return 0;\n}\n"));
+    for (const std::string& same : {nested(30, "none:\n  return 0;\n"), nested(40, "  return 0;\n")}) CB_CHECK_EQ(ct::internal::with_shallow_blocks(same), same);
+    // one with an `else`, or within a loop, goes on elsewhere
+    std::string other = nested(40, "none:\n  return 0;\n");
+    other.replace(other.find("  if"), 4, "  while");
+    CB_CHECK_EQ(ct::internal::with_shallow_blocks(other), other);
 });
 
 // Windows NT 4's VIDEOPRT.SYS: a cast to a type of three bytes that C only has with four cleared nothing.

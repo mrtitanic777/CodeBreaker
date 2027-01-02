@@ -54,6 +54,8 @@ struct Options {
     Stub stub = SearchStub{};
     FindStub find_stub;                                 // used for SearchStub; none: the stub's bytes are kept
     std::function<void(std::string_view)> say;          // progress, one line a round
+    std::set<Va> functions;                             // where functions begin, by the program's symbol file
+    std::set<Va> marks;                                 // places that get a label whatever names them (not one inside an instruction)
     x86_dialect::Dialect dialect = x86_dialect::Dialect::Nasm;   // the source is also written in this one (NASM is always written; MASM beside it as <name>.masm.asm)
 };
 
@@ -72,11 +74,13 @@ struct Section {
 class Image final : public flat_rounds::FlatImage<Va> {
 public:
     // `file_name` is how the source names the program. FormatError when `pe` has no sections or lies about its tables.
-    Image(formats::pe::Image pe, std::string file_name);
-    static Image open(const std::filesystem::path& program);
+    // `functions`: where functions begin that are known from elsewhere (a symbol file), beside those the program itself tells of.
+    Image(formats::pe::Image pe, std::string file_name, const std::set<Va>& functions = {});
+    static Image open(const std::filesystem::path& program, const std::set<Va>& functions = {});
 
     // The DOS program in front of the headers: assembled from its source at `stub` (included by NASM), instead of the bytes kept.
     void set_stub(std::optional<std::filesystem::path> stub) { stub_ = std::move(stub); }
+    void set_marks(std::set<Va> marks) { marks_ = std::move(marks); }
 
     const formats::pe::Image& pe() const { return pe_; }
     Va image_base() const { return base_; }
@@ -111,7 +115,7 @@ private:
     bool in_code(Va va) const;
     std::map<std::size_t, std::uint32_t> import_rva_fields() const;
 
-    void decode_code();
+    void decode_code(const std::set<Va>& functions);
     bool text_at(Va va) const;
     bool pushes_a_number(const platforms::Decoder& decoder, Va va) const;
     bool identifier_at(Va va) const;
@@ -142,6 +146,7 @@ private:
     std::unordered_map<Va, std::string> imports_;                // an import address table slot -> its label (looked up only)
     std::map<std::size_t, std::uint32_t> rva_fields_;            // file offset of an RVA field of the import directory -> the RVA
     std::optional<std::filesystem::path> stub_;
+    std::set<Va> marks_;
     platforms::DecoderSet decoders_;
     std::map<Va, x86_flat::Insn> insns_;
     std::unordered_map<Va, Va> covered_;                         // every byte of an instruction -> where its instruction starts (looked up only)
@@ -173,6 +178,7 @@ struct Result {
     std::size_t raw = 0;                          // instructions written as bytes
     std::string log;
     std::size_t instructions = 0;
+    std::map<std::string, Va> imports;            // the label of each slot of the import address table -> where it is
     std::optional<flat_rounds::MasmFile> masm;    // with Options::dialect MASM
 
     flat_rounds::FlatReport report() const;

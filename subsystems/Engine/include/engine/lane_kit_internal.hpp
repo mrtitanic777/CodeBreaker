@@ -93,6 +93,7 @@ public:
     std::map<decompile::decompiler::Va, std::string> program_names(const std::filesystem::path& module) override;
     std::set<decompile::decompiler::Va> runtime_functions(const std::filesystem::path& module) override;
     std::vector<std::pair<std::string, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>>> linked_objects(const std::filesystem::path& module) override;
+    std::vector<std::pair<std::string, std::vector<std::pair<decompile::decompiler::Va, std::uint32_t>>>> assembly_files(const std::filesystem::path& module) override;
     std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> pe_library(const std::filesystem::path& module) override;
     void finish(const std::filesystem::path& module, const Finished& source) override;
     translate::rust_crate::Write rust_writer() override { return &translate::backends::rust_native::write; }

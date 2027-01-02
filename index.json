@@ -1279,8 +1279,8 @@
       "exports": [],
       "linked": true,
       "files": 153,
-      "lines": 59673,
-      "publicHeaderLines": 4557,
+      "lines": 59933,
+      "publicHeaderLines": 4585,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 8271
     },
@@ -1525,8 +1525,8 @@
       "exports": [],
       "linked": true,
       "files": 205,
-      "lines": 32605,
-      "publicHeaderLines": 3495,
+      "lines": 32623,
+      "publicHeaderLines": 3496,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
     },
@@ -1893,9 +1893,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 284,
-      "lines": 62519,
-      "publicHeaderLines": 8406,
+      "files": 287,
+      "lines": 63076,
+      "publicHeaderLines": 8493,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -1931,8 +1931,8 @@
       "exports": [],
       "linked": true,
       "files": 79,
-      "lines": 18987,
-      "publicHeaderLines": 3125,
+      "lines": 19041,
+      "publicHeaderLines": 3128,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1400
     },
@@ -1963,10 +1963,10 @@
       "exports": [],
       "linked": true,
       "files": 22,
-      "lines": 5691,
-      "publicHeaderLines": 660,
+      "lines": 5734,
+      "publicHeaderLines": 669,
       "largestFile": "tests/names_test.cpp",
-      "largestFileLines": 1281
+      "largestFileLines": 1304
     },
     {
       "binary": "Toolchain.lib",
@@ -2348,7 +2348,7 @@
       "exports": [],
       "linked": true,
       "files": 231,
-      "lines": 49637,
+      "lines": 49701,
       "publicHeaderLines": 5422,
       "largestFile": "src/app/window/painter.cpp",
       "largestFileLines": 2486
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1578431,
+    "lines": 1579427,
     "exports": 117
   }
 }

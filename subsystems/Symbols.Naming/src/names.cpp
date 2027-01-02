@@ -74,6 +74,7 @@ struct Namer::Impl {
         symbols::names::Named names;
         std::map<symbols::names::Address, std::string> files;
         std::vector<LinkedObject> objects;
+        AssemblyFiles assembly;
     };
     std::map<std::string, Debugged> debugged;   // by absolute path; lookup only
 
@@ -176,10 +177,19 @@ struct Namer::Impl {
                 if (!found || found->symbols.empty() || all_moved(found->symbols, pe_exports)) continue;
                 const std::string where = fs::to_text(p.filename());
                 for (const auto& [rva, name] : found->symbols) out.names.try_emplace(image_base + rva, symbols::names::NameSource{symbols::demangle::plain(name).name, where});
-                for (const symbols::names::SeparateDebug::Object& object : found->objects) {
-                    LinkedObject placed{object.name, {}};
-                    for (const auto& [rva, size] : object.spans) placed.spans.emplace_back(image_base + rva, size);
-                    out.objects.push_back(std::move(placed));
+                const auto place_all = [&](const std::vector<symbols::names::SeparateDebug::Object>& from, std::vector<LinkedObject>& to) {
+                    for (const symbols::names::SeparateDebug::Object& object : from) {
+                        LinkedObject placed{object.name, {}};
+                        for (const auto& [rva, size] : object.spans) placed.spans.emplace_back(image_base + rva, size);
+                        to.push_back(std::move(placed));
+                    }
+                };
+                place_all(found->objects, out.objects);
+                if (!found->assembly.empty()) {
+                    place_all(found->assembly, out.assembly.files);
+                    for (const auto& [rva, name] : found->symbols) out.assembly.linker_names.emplace(image_base + rva, name);
+                    for (const std::uint32_t rva : found->shared) out.assembly.shared.insert(image_base + rva);
+                    for (const std::uint32_t rva : found->functions) out.assembly.functions.insert(image_base + rva);
                 }
                 return out;
             }
@@ -492,6 +502,7 @@ std::map<symbols::names::Address, std::string> Namer::bodies(const std::filesyst
 const symbols::names::Named& Namer::debug_names(const std::filesystem::path& module) { return impl_->debug(module).names; }
 const std::map<symbols::names::Address, std::string>& Namer::source_files(const std::filesystem::path& module) { return impl_->debug(module).files; }
 const std::vector<LinkedObject>& Namer::linked_objects(const std::filesystem::path& module) { return impl_->debug(module).objects; }
+const AssemblyFiles& Namer::assembly_files(const std::filesystem::path& module) { return impl_->debug(module).assembly; }
 std::vector<std::filesystem::path> Namer::symbol_files(const std::filesystem::path& module) { return impl_->sym_files_of(text::upper(fs::to_text(module.stem()))); }
 symbols::names::Named Namer::own_names(const std::filesystem::path& module) { return impl_->own(module); }
 symbols::names::Named Namer::powerpc_names(const std::filesystem::path& module) { return impl_->powerpc(module); }

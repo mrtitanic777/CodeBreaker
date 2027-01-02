@@ -1,6 +1,7 @@
 // Tests of a 32-bit program's functions as source files (pe_split.hpp).
 #include "decompile/pe_split.hpp"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -59,6 +60,20 @@ CB_TEST("decompile.pe_split.library_code_is_the_runtime_file", [] {
     CB_CHECK(std::ranges::any_of(plan(f, modules, {0x1040}, "t").units, [](const Unit& u) { return std::ranges::find(u.functions, std::size_t{5}) != u.functions.end(); }));
     CB_CHECK(runtime_module("startup\\obj\\i386\\crt0.obj") && runtime_module("KERNEL32.dll") && !runtime_module("worker.obj"));
     CB_CHECK(runtime_module("adj_fdiv.obj"));   // (the library's way round the Pentium's division fault, written in assembly: CALC and OLEAUT32 of Windows NT 4)
+});
+
+CB_TEST("decompile.pe_split.a_file_that_was_assembly_is_a_unit_of_its_own", [] {
+    const std::vector<Function> f = pst_two_files();
+    const std::vector<Module> files{{"..\\i386\\Trap.asm", {{0x1010, 0x20}}}, {"chkstk.asm", {{0x1040, 0x20}}}};
+    const std::vector<Module> objects{{"obj\\i386\\trap.obj", {{0x1010, 0x20}}}, {"main.obj", {{0x1000, 0x10}, {0x1030, 0x10}}}};
+    const Split s = plan(f, objects, {0x1050}, "t", files);   // (of chkstk.asm, one function is the library's: the file is)
+    const auto unit = std::ranges::find(s.units, Tier::Assembly, &Unit::tier);
+    CB_CHECK(unit != s.units.end());
+    CB_CHECK_EQ(unit->file, std::string("trap.asm"));
+    CB_CHECK(unit->functions == (std::vector<std::size_t>{1, 2}));
+    CB_CHECK_EQ(std::ranges::count(s.units, Tier::Assembly, &Unit::tier), 1);
+    for (const Unit& u : s.units)
+        if (u.tier != Tier::Assembly) CB_CHECK(std::ranges::find(u.functions, 1U) == u.functions.end());
 });
 
 CB_TEST("decompile.pe_split.a_classes_virtual_functions_are_its_own_file", [] {

@@ -58,10 +58,17 @@ struct Evidence {
     std::map<std::uint32_t, Suggested> suggested;    // names other rules work out (naming/proposals), by function address
 };
 
+struct Variable {
+    std::uint32_t address = 0, size = 0;
+    std::string name;
+    std::string definition;
+};
+
 struct Made {
     std::size_t functions = 0;   // functions given a name
     std::size_t variables = 0;   // variables and tables defined
     std::string data_file;       // their definitions, "" without any; its first lines include nothing
+    std::vector<Variable> defined;   // the same one by one, by address
 };
 
 Made write(Program& program, const Evidence& evidence);

@@ -96,6 +96,9 @@ struct SeparateDebug {
         std::vector<std::pair<std::uint32_t, std::uint32_t>> spans;   // (rva, size)
     };
     std::vector<Object> objects;
+    std::vector<Object> assembly;                     // the source files that are assembly (..\i386\trap.asm), each with the code it gave
+    std::set<std::uint32_t> shared;                   // of `symbols`, those other files see
+    std::set<std::uint32_t> functions;                // ... and those the symbol table says are functions
     std::string database;   // the .PDB file the names are in instead (as the linker was given it: path and all); empty when the .DBG has them itself
 };
 // nullopt for a file that is not a .DBG file or is damaged. Windows 2000's .DBG files keep their names in a .PDB beside them (`database`): given that
