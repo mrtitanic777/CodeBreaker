@@ -478,9 +478,6 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         }
         const bool branch = (m == "call" || m.starts_with("j") || m.starts_with("loop")) && line.text.find('[') == std::string::npos;
         if (line.text.find("fs:") != std::string::npos && line.text.find("db ") == std::string::npos) out.frame_chain = true;
-        if (m == "lds" || m == "les" || m == "lfs" || m == "lgs" || m == "lss" || line.text.find("mov ds,") != std::string::npos ||
-            line.text.find("mov es,") != std::string::npos || line.text.find("mov ss,") != std::string::npos)
-            out.segments = true;
         (void)each_word(line.text, [&](std::string_view w) {
             if (const auto a = label_address(w); a && !ranges.contains(holder(*a).value_or(0)) && !(m == "cmp" && out.ends.contains(*a))) (branch ? out.branches : out.data).insert(*a);
             if (w.starts_with("__imp_")) out.imports.insert(std::string(w));
@@ -529,6 +526,7 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
     registers_kept(body, out);
     registers_taken(body, out);
     out.callers_frame = reads_callers_frame(body);
+    out.segments = through_segments(body);
     // (OLECLI32's `mov eax, [the 16-bit function's address] / jmp` into the common part of its thunks: a function takes nothing in EAX otherwise)
     // (nor a number in ECX or EDX: USER32's `mov cl, 47h / jmp` into the common part of its calls. DestroyIcon's C had no number, and Explorer crashed)
     static const Regex number(R"(^(?:e?cx|c[lh]|e?dx|d[lh]),\s*(?:strict\s+)?(?:byte\s+|word\s+|dword\s+)?(?:0x[0-9a-fA-F]+|[0-9]+)$)");
@@ -592,6 +590,28 @@ Pieces32::Uses Pieces32::uses(std::uint64_t start) const {
         });
     }
     return out;
+}
+
+// C has no word for a segment register: what goes through one comes out as a plain pointer, and nothing in the C says so. So the instructions are asked, as the
+// writer gives them (`mov eax, [gs:ecx]`), or Capstone's text behind bytes (`db 0x65,0x8B,0x01 ; mov eax, dword ptr gs:[ecx]`).
+bool Pieces32::through_segments(const std::vector<Assembly32::Line>& body) {
+    // (KERNEL32's sub_001ADC reads the 16-bit side's number through GS, and the check, whose memory is flat, finds its C right)
+    static const Regex loads(R"(\bmov (?:[defgs]s), ?|\bl[defgs]s e?[a-ds][xpi],)");
+    // (a flat program's compiler writes neither: KERNEL32's sub_0395C4 has `ss:[esi]` because its callers come with another DS, and its GS and ES readers are
+    // handed a selector. CS is left out: a table in the code is the same memory either way. A string instruction's ES:EDI is no choice of its author's)
+    static const Regex memory(R"(\[(?:gs|ss):|\b(?:gs|ss):\[|\[es:)"), by_es(R"(\bes:\[)"), string_work(R"(\b(?:movs|stos|scas|cmps|ins)[bwd]\b)");
+    static const Regex pops(R"(^\s*pop ([defgs]s)\b)"), pushes(R"(^\s*push )"), pushes_segment(R"(^\s*push [cdefgs]s\b)");
+    bool saved = false, other = false;   // a segment register was pushed; the instruction before pushed something else
+    for (const Assembly32::Line& line : body) {
+        if (line.label) continue;
+        if (loads.test(line.text) || memory.test(line.text) || (by_es.test(line.text) && !string_work.test(line.text))) return true;
+        // (`push es / .. / pop es` and `push ds / pop es` leave every one flat: COMCTL32's sub_00CCD2. `push eax / pop es` is a load)
+        if (pops.test(line.text) && (other || !saved)) return true;
+        const bool segment = pushes_segment.test(line.text);
+        saved |= segment;
+        other = !segment && pushes.test(line.text);
+    }
+    return false;
 }
 
 bool Pieces32::reads_callers_frame(const std::vector<Assembly32::Line>& body) {

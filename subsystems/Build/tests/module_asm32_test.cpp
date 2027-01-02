@@ -234,6 +234,32 @@ CB_TEST("build.module_asm32.what_is_given_in_ecx_since_the_call_before_is_known"
     CB_CHECK(!uses.segments);
 });
 
+CB_TEST("build.module_asm32.what_goes_through_a_segment_register_is_known", [] {
+    const auto segments = [](const std::vector<std::string>& lines) {
+        Assembly32 a;
+        a.lines.push_back({0x1000, 0, true, "L1000:"});
+        for (const std::string& line : lines) a.lines.push_back({0x1000, 0, false, "    " + line});
+        return Pieces32(a, {0x1000}, [](std::uint64_t, std::uint64_t) { return std::optional<cb::ByteView>(); }).uses(0x1000).segments;
+    };
+    CB_CHECK(segments({"mov es, word [0xbffbfa24]", "mov [es:ebx], eax", "ret"}));
+    CB_CHECK(segments({"les ebx, [ebp + 8]", "ret"}));
+    CB_CHECK(segments({"mov gs, word [fs:0xc]", "mov ax, word [gs:0x1c]", "ret"}));   // KERNEL32's sub_001ADC
+    CB_CHECK(segments({"mov gs, ecx", "ret"}));
+    CB_CHECK(segments({"mov al, byte [es:edi]", "ret"}));   // handed on by its caller
+    CB_CHECK(segments({"mov eax, [ss:esi]", "ret"}));       // KERNEL32's sub_0395C4
+    CB_CHECK(segments({"db 0x65,0x8b,0x01    ; mov eax, dword ptr gs:[ecx]", "ret"}));
+    CB_CHECK(segments({"db 0x26,0x8b,0x07    ; mov eax, dword ptr es:[edi]", "ret"}));
+    CB_CHECK(segments({"db 0xf3,0x65,0xa5    ; rep movsd dword ptr es:[edi], dword ptr gs:[esi]", "ret"}));
+    CB_CHECK(segments({"push eax", "pop es", "ret"}));
+    CB_CHECK(segments({"push es", "push eax", "pop es", "stosd", "pop es", "ret"}));
+    CB_CHECK(segments({"pop ds", "ret"}));   // what its caller pushed
+    // what leaves every segment flat
+    CB_CHECK(!segments({"push es", "push edi", "push ds", "pop es", "rep movsd", "pop edi", "pop es", "ret"}));   // COMCTL32's sub_00CCD2
+    CB_CHECK(!segments({"db 0xf3,0xa5    ; rep movsd dword ptr es:[edi], dword ptr [esi]", "ret"}));
+    CB_CHECK(!segments({"db 0x2e,0xff,0x24,0x8d    ; jmp dword ptr cs:[ecx*4 + 0x1000]", "ret"}));
+    CB_CHECK(!segments({"mov eax, [fs:0]", "mov ecx, [ebp + 8]", "pop esi", "ret"}));   // (an exception frame, which is asked for by itself)
+});
+
 CB_TEST("build.module_asm32.instructions_an_address_is_taken_of_stay_instructions", [] {
     Assembly32 a;
     const auto line = [&](std::uint64_t at, const char* text) { a.lines.push_back({at, 0, std::string_view(text).ends_with(":"), text}); };

@@ -18,6 +18,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   function has in EAX stays its result over a call that gives EAX back as it was (KERNEL32's own way out of a critical section, in dozens of functions); a comparison with the least number there is keeps
   its sign; and a shift of 64 bits by nothing leaves the number as it is. More calls through a gate or a register have all their arguments. The check no longer takes an import without arguments for one
   that takes what was pushed for the next call, nor two addresses for different ones because a run laid them elsewhere.
+- **32-bit: a function that reads or writes through a segment register keeps its own instructions** (2027-01-01), also where it is GS or SS, or an ES its caller loaded: C reads plain memory there.
 - **32-bit: C that calls a slot of the import table no longer stops the build** (2027-01-01): the function that does keeps its own instructions.
 - **16-bit: the check keeps the original's data segments apart** (2027-01-01), and leaves out an input on which the original itself loads something that is no selector.
 
