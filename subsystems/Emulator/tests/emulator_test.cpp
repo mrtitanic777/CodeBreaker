@@ -657,6 +657,30 @@ CB_TEST("emulate.emulator.a_structure_that_an_import_fills", [] {
     }
 });
 
+// A kept machine has an empty stack for the next run, and no page of it with what the function had put beside what an import filled.
+CB_TEST("emulate.emulator.a_page_of_the_stack_that_an_import_filled_is_empty_for_the_next_run", [] {
+    Bytes code(0x200, 0xCC);
+    // ... / sub esp,3000h / mov eax,[esp+8] / mov [ebp-4],eax / mov dword [esp+8],1234h / lea eax,[esp] / push eax / call [Sleep slot] / mov eax,[ebp-4] / leave / ret:
+    // what lay there before it wrote there itself
+    emu_place(code, 0, {0x55, 0x8B, 0xEC, 0x81, 0xEC, 0x00, 0x30, 0x00, 0x00, 0x8B, 0x44, 0x24, 0x08, 0x89, 0x45, 0xFC, 0xC7, 0x44, 0x24, 0x08, 0x34, 0x12, 0x00, 0x00,
+                        0x8D, 0x04, 0x24, 0x50, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x8B, 0x45, 0xFC, 0xC9, 0xC3});
+    const Modules mods;
+    fs::write_file(mods.main_path, emu_pe(kBase, code, kText, true));
+    Tracer tracer(mods.environment());
+    for (const bool lean : {false, true}) {
+        TraceOptions o;
+        o.stub_externals = o.reuse = o.fast = true;
+        o.lean = lean;
+        o.argc = emu_argc_of_sleep();
+        o.fills = [](const nt::ImportName&, std::int64_t argument) { return argument == 0 ? nt::Options::Filled{2, {}} : nt::Options::Filled{}; };
+        for (int i = 0; i < 3; ++i) {
+            const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{0}}, o);
+            CB_CHECK_EQ(t.exit_text(), "ret");
+            CB_CHECK_EQ(t.ret.value_or(1), 0u);
+        }
+    }
+});
+
 // Nothing says how many arguments the import takes: what was pushed is counted, but for the registers the function saves below its variables. What is
 // popped directly after the call is the caller's to remove.
 CB_TEST("emulate.emulator.what_an_import_was_given_when_nothing_says_it", [] {

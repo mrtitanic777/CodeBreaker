@@ -704,7 +704,6 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
     if (options.lean) out.record.writes_seen = run.lean_seen();
     if (reuse) {   // the machine, as it was, for the next run
         try {
-            if (options.lean) uc.mem_write(kStackBase, Bytes(kStackSize, 0));   // (its writes were not followed)
             run.detach();
             for (const auto& [base, held] : saved) {
                 if (!held) {
@@ -717,6 +716,13 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
                 }
             }
             run.restore();   // (the pages its hooks saved, after ours)
+            // A lean run's own writes into the stack were not followed, and a page of it that an import filled was saved with them in it: put back last, as it
+            // is in every run that begins. (GDI32's BFF388A1 compared what functions judged before it had left there, and was right or wrong by which those were.)
+            if (options.lean) {
+                uc.mem_write(kStackBase, Bytes(kStackSize, 0));
+                for (const auto& [base, held] : saved)
+                    if (held && kStackBase <= base && base < std::uint64_t{kStackBase} + kStackSize) uc.mem_write(base, *held);
+            }
             const std::lock_guard<std::mutex> hold(s.mutex);
             while (s.machines.size() >= kMaxMachines) s.machines.erase(s.machines.begin());
             s.machines.emplace_back(key, std::move(mach));
