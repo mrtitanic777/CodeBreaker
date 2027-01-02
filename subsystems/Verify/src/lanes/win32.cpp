@@ -399,7 +399,8 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             given.own_functions = own_functions;
             given.pads = win32::pads_called(a);
             compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, given, item.va);
-            if (b.truncated && b.exit != compare::kExitWildCall && a.exit != compare::kExitWildCall) {
+            const bool does_all = !a.err && !b.err && a.truncated && compare::first_difference(a, b) == compare::Difference::None;   // (cut off both, and ours has done what the original had by then)
+            if (b.truncated && !does_all && b.exit != compare::kExitWildCall && a.exit != compare::kExitWildCall) {
                 Vector roomy = given;
                 roomy.room = kRoom;
                 b = win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
