@@ -233,9 +233,10 @@ CB_TEST("formats.amd_psp.directories_and_their_entries", [] {
     CB_CHECK(amd_psp::directories(chip).empty());
 });
 CB_TEST("formats.amd_psp.a_microcode_patch_tells_which_chip_it_is_for", [] {
-    // A raw patch header: BCD date 2026-06-20, patch id, and the equivalence id 0xB441 that stands for CPUID 0x00B40F41.
+    // A raw patch header: the date reads MMDDYYYY in hex (bytes 26 20 20 06 -> year 2026, day 20, month 06), a patch id, and the
+    // equivalence id 0xB441 that stands for CPUID 0x00B40F41.
     Bytes raw(0x40, 0);
-    raw[0] = 0x26; raw[1] = 0x20; raw[2] = 0x06; raw[3] = 0x20;   // year 2026, month 06, day 20
+    raw[0] = 0x26; raw[1] = 0x20; raw[2] = 0x20; raw[3] = 0x06;
     put(raw, 0x04, 0x0B40410E, 4);
     put(raw, 0x18, 0xB441, 2);
     const auto m = amd_psp::microcode(raw);
@@ -249,14 +250,14 @@ CB_TEST("formats.amd_psp.a_microcode_patch_tells_which_chip_it_is_for", [] {
     CB_CHECK_EQ(m->processor, std::string("Granite Ridge (Ryzen 9000 desktop)"));
     CB_CHECK(!m->is_signed);
 
-    // The same header inside a $PS1 signing wrapper, for a Zen 4 Raphael chip; the day and month are the other way round here.
+    // The same header inside a $PS1 signing wrapper, for a Zen 4 Raphael chip (bytes 24 20 10 11 -> 2024, day 10, month 11).
     Bytes signed_(0x140, 0);
     std::copy_n("$PS1", 4, signed_.begin() + 0x10);
-    signed_[0x100] = 0x24; signed_[0x101] = 0x20; signed_[0x102] = 0x10; signed_[0x103] = 0x11;   // 2024-10-11
+    signed_[0x100] = 0x24; signed_[0x101] = 0x20; signed_[0x102] = 0x10; signed_[0x103] = 0x11;
     put(signed_, 0x118, 0xA612, 2);
     const auto s = amd_psp::microcode(signed_);
     CB_CHECK(s.has_value() && s->is_signed);
-    CB_CHECK_EQ(s->date, std::string("2024-10-11"));
+    CB_CHECK_EQ(s->date, std::string("2024-11-10"));
     CB_CHECK(s->family == 0x19 && s->model == 0x61 && s->stepping == 2);
     CB_CHECK_EQ(s->codename, std::string("Raphael"));
 

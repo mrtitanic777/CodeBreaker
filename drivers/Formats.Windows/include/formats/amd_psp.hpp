@@ -36,8 +36,9 @@ struct Directory {
     std::vector<Entry> entries;
 };
 
-// What a processor-microcode entry (type 0x66) says about itself. The body of the patch -- the microcode words -- is an undocumented AMD
-// format and stays opaque; only this header is readable. A patch carries a BCD date, the patch's own id, and a 16-bit "equivalence id"
+// What a processor-microcode entry (type 0x66) says about itself. The body of the patch -- the microcode words -- is encrypted and its
+// format is only partly mapped in public research, so it stays opaque; only this header is readable. A patch carries a BCD date (read as
+// MMDDYYYY), the patch's own id, and a 16-bit "equivalence id"
 // that stands for the processor's signature (CPUID), from which the family, model and stepping follow.
 struct Microcode {
     std::string date;                  // "2026-06-20"

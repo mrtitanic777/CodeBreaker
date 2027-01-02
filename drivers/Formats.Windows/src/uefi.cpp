@@ -882,7 +882,7 @@ std::string contents_text(const Image& image) {
             out += std::format("  {:>8} {:>9}  {}", e.present ? std::format("{:08X}", e.offset) : "-", e.size, psp_entry_name(d, e));
             if (e.type == 0x66)
                 if (const auto mc = amd_psp::microcode(e.data); mc)
-                    out += std::format(", {}, patch {:08X}, CPUID {:06X}{}", mc->date, mc->patch_id, mc->cpuid, mc->is_signed ? ", signed" : "");
+                    out += std::format(", {}, patch {:08X}, CPUID {:06X}", mc->date, mc->patch_id, mc->cpuid);
             if (!e.version.empty()) out += ", version " + e.version;
             if (e.encrypted) out += ", encrypted";
             if (e.packed) out += std::format(", packed ({} bytes unpacked)", e.data.size());

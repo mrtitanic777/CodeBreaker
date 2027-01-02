@@ -141,13 +141,10 @@ std::optional<Microcode> microcode(ByteView data) {
     const std::size_t at = starts_with(data, 0x10, "$PS1") ? kEntryHead : 0;
     if (data.size() < at + 0x20) return std::nullopt;
     const ByteView h = data.subspan(at);
-    // Date: 0x26 0x20 0x06 0x20 -> year 2026, then month and day (whichever ordering is a real month/day).
+    // Date: the 4-byte field reads MMDDYYYY when its bytes are written out high to low (0x26 0x20 0x06 0x20 -> month 06, day 20, year 2026).
     const std::uint32_t year = bcd(h[1]) * 100 + bcd(h[0]);
-    const std::uint32_t a = bcd(h[2]), b = bcd(h[3]);
-    std::uint32_t month = 0, day = 0;
-    if (a >= 1 && a <= 12 && b >= 1 && b <= 31) { month = a; day = b; }
-    else if (b >= 1 && b <= 12 && a >= 1 && a <= 31) { month = b; day = a; }
-    if (month == 0 || year < 2015 || year > 2035) return std::nullopt;   // not a microcode patch header we understand
+    const std::uint32_t month = bcd(h[3]), day = bcd(h[2]);
+    if (month < 1 || month > 12 || day < 1 || day > 31 || year < 2015 || year > 2035) return std::nullopt;   // not a header we understand
 
     Microcode m;
     m.is_signed = at != 0;
