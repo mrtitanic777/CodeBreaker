@@ -12,7 +12,8 @@ arguments:
 options:
       --no-engine  run the old direct path instead of the engine
       --engine     run the engine (the default; kept for scripts)
-      --why        also list, under each cause, the commonest first differences
+      --why        also list, under each cause, the commonest first differences, and what kept the others from being proven
+      --each       also list every function: its verdict, why, and what differed first
   -h, --help       show this help
 --- files
 --- stderr (not compared)
