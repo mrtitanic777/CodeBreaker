@@ -545,7 +545,39 @@ CB_TEST("formats.pe_functions.a_method_behind_a_change_of_base_is_one", [] {
     CB_CHECK(found({0x83, 0xE9, 0x08}));               // sub ecx, 8
     CB_CHECK(found({0x8B, 0x01, 0xFF, 0x20}));         // mov eax, [ecx] / jmp [eax] (DIGSIG)
     CB_CHECK(found({0x08, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}));   // IID_IDispatch's like (OLEAUT32)
+    CB_CHECK(found({0x20, 0xB1, 0xF2, 0x1C, 0x7D, 0x54, 0x1B, 0x10, 0x8E, 0x65, 0x08, 0x00, 0x2B, 0x2B, 0xD1, 0x19}));   // IErrorInfo's (the clock of one of Digital's machines)
     CB_CHECK(!found({0x83, 0xC0, 0x04}));              // add eax, 4: in the middle of a function
+});
+
+// A variable among the code that holds an address, and that an instruction names, lies between two functions: what a table points at right behind it begins one.
+CB_TEST("formats.pe_functions.a_method_behind_a_variable_among_the_code_is_one", [] {
+    const auto found = [](bool named) {   // in the code: a word that names the variable, or the data; the variable; mov eax, [esp+4] / mov eax, [eax+8] / ret 4
+        Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+        const pe::Image image = pe::Image::parse(file);
+        const auto base = static_cast<std::uint32_t>(image.header().image_base);
+        std::vector<std::uint32_t> code, data;
+        for (const std::uint64_t r : image.base_relocs()) {
+            const auto at = static_cast<std::uint32_t>(r);
+            const bool in_code = std::ranges::any_of(image.sections(), [&](const pe::Section& s) { return s.is_code() && at >= s.virtual_address && at < s.virtual_address + s.raw_size; });
+            if (image.file_offset(at).has_value()) (in_code ? code : data).push_back(at);
+        }
+        constexpr std::uint32_t kRoom = 20;
+        std::size_t k = 1;
+        while (k + 1 < code.size() && (code[k] - code[k - 1] < kRoom || code[k + 1] - code[k] < kRoom)) ++k;
+        CB_CHECK(k + 1 < code.size() && !data.empty());
+        if (k + 1 >= code.size() || data.empty()) return false;
+        const auto put = [&](std::uint32_t at, std::uint32_t value) {
+            for (std::uint32_t i = 0; i < 4; ++i) file[static_cast<std::size_t>(image.file_offset(at).value()) + i] = static_cast<std::uint8_t>(value >> (8 * i));
+        };
+        const std::uint32_t variable = code[k], method = variable + 4;
+        put(code[k - 1], base + (named ? variable : data.back()));
+        put(variable, base + data.back());
+        put(data.front(), base + method);
+        constexpr std::array<std::uint8_t, 10> kMethod = {0x8B, 0x44, 0x24, 0x04, 0x8B, 0x40, 0x08, 0xC2, 0x04, 0x00};
+        std::ranges::copy(kMethod, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(method).value()));
+        return pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(static_cast<pf::Va>(base + method));
+    };
+    CB_CHECK(found(true));
 });
 
 // AVIFIL32 exports identifiers that lie among its code.

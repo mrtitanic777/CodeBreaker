@@ -1083,10 +1083,10 @@
       ],
       "linked": true,
       "files": 73,
-      "lines": 18291,
+      "lines": 18334,
       "publicHeaderLines": 2542,
       "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 1013
+      "largestFileLines": 1024
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1689812,
+    "lines": 1689855,
     "exports": 116
   }
 }
