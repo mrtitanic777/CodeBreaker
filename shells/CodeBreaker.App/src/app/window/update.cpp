@@ -130,7 +130,9 @@ void WwApp::update_show() {
     box.phase = UpdateBox::Phase::Asking;
     box.title = "CodeBreaker " + update_found_->version + " is out";
     box.can_install = !update_found_->url.empty();
-    box.subtitle = "You have " + std::string(kVersion) + "." + (box.can_install ? " The update is " + wu_megabytes(update_found_->size) + "." : "");
+    box.subtitle = "You have " + std::string(kVersion) + "." + (box.can_install ? " The update is " + wu_megabytes(update_found_->size) + "."
+                   : update_here_.layout == update::Layout::Checkout ? " This one was built from source: update it with Git, or download the new one."
+                                                                     : " This one cannot install it by itself: download it once from the page Read more opens.");
     box.notes = update_found_->notes;
     if (box.notes.empty()) box.message = "What is new in it is on the release's page.";
     // (one that comes by itself has no button chosen: an Enter meant for something else installs nothing)

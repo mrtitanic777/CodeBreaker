@@ -37,6 +37,17 @@ CB_TEST("core.parts.its_home_is_beside_it_only_when_it_was_put_there", [] {
     CB_CHECK(parts::home_of(program).folder == dir.path() / "CodeBreaker data");
     CB_CHECK(parts::home_of(program).travels);
 
+    // an update of CodeBreaker 4.0 put it into that one's folder: the settings there stay in use, and it does not travel for it
+    for (const char* const place : {"bin", "win64", "win32"}) {
+        const std::filesystem::path older = dir.path() / "older" / place, updated = older / "CodeBreaker.exe";
+        std::filesystem::create_directories(older);
+        std::filesystem::remove(older.parent_path() / "installed-files.txt");
+        CB_CHECK(parts::home_of(updated).folder == of_the_user.folder);
+        fs::write_text(older.parent_path() / "installed-files.txt", "");
+        CB_CHECK(parts::home_of(updated).folder == older.parent_path());
+        CB_CHECK(!parts::home_of(updated).travels);
+    }
+
     fs::write_text(dir.path() / "settings.json", "{}");
     CB_CHECK(parts::home_of(program).folder == dir.path());
 });

@@ -23,11 +23,12 @@ bool is_there(const std::filesystem::path& file);
 
 // Where the one program keeps what is not in it: settings.json, the keys, what it works with. Empty for the other form, which has its folder.
 //   beside the program, when its settings.json is there;
+//   the folder of CodeBreaker 4.0, when an update put the program into it;
 //   "CodeBreaker data" beside the program, when that folder is there or the program is on a USB stick;
 //   else CodeBreaker\ in the user's application data (~/.local/share/codebreaker on Linux).
 struct Home {
     std::filesystem::path folder;
-    bool travels = false;   // it goes with the program (the first two)
+    bool travels = false;   // it goes with the program: on a USB stick, or its settings.json or data folder is beside it
 };
 const Home& home();
 Home home_of(const std::filesystem::path& program);   // (the same for the one program at `program`)

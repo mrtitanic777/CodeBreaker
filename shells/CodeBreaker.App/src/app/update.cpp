@@ -619,6 +619,8 @@ void tidy(const Installation& here) {
     if (here.layout == Layout::Checkout) return;
     if (here.layout == Layout::One) {
         std::error_code ec;
+        // (what CodeBreaker 4.0 left behind when it put the one program in its own place: its files were in use until now)
+        if (const UpWork work(here); stdfs::is_directory(work.folder, ec) && (up_is_file(work.done()) || !up_is_file(work.plan()))) up_clean(work);
         if (!up_is_file(up_beside(here, kUpOld)) && !up_is_file(up_beside(here, kUpFresh))) return;
         try {
             const std::optional<file_lock::FileLock> lock = file_lock::try_acquire(here.root / ".update-lock");

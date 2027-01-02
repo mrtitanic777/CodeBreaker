@@ -38,10 +38,24 @@ bool is_there(const std::filesystem::path& file) {
     return std::filesystem::is_regular_file(file, ec) || is_inside(file);
 }
 
+namespace {
+
+// The folder CodeBreaker 4.0 was in, when an update put the one program at the place of the old one (bin; win64 or win32 of a USB stick's folder):
+// the list of a download's files is there. Its settings and keys are in it, and stay in use.
+std::filesystem::path folder_of_an_older_one(const std::filesystem::path& beside) {
+    const std::string name = text::lower(fs::to_text(beside.filename()));
+    std::error_code ec;
+    if ((name == "bin" || name == "win64" || name == "win32") && std::filesystem::is_regular_file(beside.parent_path() / "installed-files.txt", ec)) return beside.parent_path();
+    return {};
+}
+
+}  // namespace
+
 Home home_of(const std::filesystem::path& program) {
     std::error_code ec;
     const std::filesystem::path beside = program.parent_path(), own = beside / "CodeBreaker data";
     if (std::filesystem::is_regular_file(beside / "settings.json", ec)) return {beside, true};
+    if (const std::filesystem::path older = folder_of_an_older_one(beside); !older.empty()) return {older, sys::is_removable(beside)};
     if (std::filesystem::is_directory(own, ec) || sys::is_removable(beside)) return {own, true};
     if (sys::kWindows) {
         // (Windows XP has no LOCALAPPDATA)

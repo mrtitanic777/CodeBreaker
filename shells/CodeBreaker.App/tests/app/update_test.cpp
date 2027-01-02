@@ -183,6 +183,21 @@ CB_TEST("app.update.one_file_changes_places_with_the_new_one", [] {
 });
 
 // A folder where the new version has a file: the move into its place fails in the middle.
+CB_TEST("app.update.what_the_older_form_left_behind_goes_at_the_next_start", [] {
+    const fs::ScopedTempDir dir("cb-update");
+    const Installation here{dir.path() / "bin", dir.path(), Layout::One, dir.path() / "bin" / "CodeBreaker.exe"};
+    const stdfs::path work = dir.path() / ".update";
+    fs::write_text(here.program, "the new one");
+    fs::write_text(work / "old" / "bin" / "CodeBreaker.exe", "the old one");
+    fs::write_text(work / "plan.txt", "replace\tbin/CodeBreaker.exe\n");
+    tidy(here);   // (not finished: the old files are all there is of them)
+    CB_CHECK(stdfs::exists(work / "old" / "bin" / "CodeBreaker.exe"));
+    fs::write_text(work / "done", "done\n");
+    tidy(here);
+    CB_CHECK(!stdfs::exists(work));
+    CB_CHECK_EQ(fs::read_text(here.program), "the new one");
+});
+
 CB_TEST("app.update.a_move_that_fails_puts_everything_back", [] {
     UtWorld w;
     w.put("bin/Formats.New.dll/in the way", "x");

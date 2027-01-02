@@ -11,6 +11,7 @@ the root, and `tools/Scripts/src/Measure.py` runs the unit tests on their own.
 | `package_release.cmd` | Makes a release's Windows ZIP, both programs in one, from the commit and what is built ([releasing](../../docs/development/releasing.md)) |
 | `build_linux.sh` | Builds CodeBreaker on Linux ([guide](../../docs/guides/linux.md)) |
 | `package_linux.sh` | Makes a release's Linux ZIP from the commit and the built program |
+| `package_updates.cmd` | Makes the ZIP files that CodeBreaker 4.0.0 to 4.0.3 for Windows update themselves with |
 | `package_program.sh` | Makes `CodeBreaker-linux-x64`, CodeBreaker as one file for Linux, the same way |
 | `package/` | `files.txt`: the files the program reads, all that a download holds besides the programs; and the downloads' `README.txt` |
 | `linux/` | What that ZIP and build need: `install.sh` (the menu entry), the icon, `older_glibc.c` (for older systems) |

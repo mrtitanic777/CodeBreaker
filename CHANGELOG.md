@@ -11,6 +11,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   each function that comes out with the original's code and the original's addresses takes the place of its C or its instructions. The report says how many. Windows 95's CB32 and WB32 link this way.
 - **C++ of 1990s programs: a structure of eight bytes handed on by value is one argument** (2027-01-01), a `POINT` or a `SIZE`, where it was two numbers. With `CB_CPP_BEFORE_1998=1`.
 - **The source of a Windows 95 driver assembles with Microsoft's MASM 6.13 too** (2027-01-01), to the same object as with CodeBreaker's own assembler: all 208 drivers of the collection.
+- **CodeBreaker 4.0.0 to 4.0.3 can update themselves to the one-file program** (2027-01-01): four ZIP files with the names they look for hold it. Settings, keys and what was converted stay
+  where they are. And when a copy can't install an update by itself, the box with the news says why; 4.0.0 showed no "Update now" for 4.0.2 and 4.0.3, and not a word about it.
 - **32-bit C: more functions are right, and the check sees more** (2027-01-01). A function that hands its second register argument on untouched takes it itself; two joined bytes are widened
   with their sign where the original does so (and a shift of them compares with 0 as a signed number); a slot of the import address table is never a function. In a run, `_ftol` and `_CIpow` take
   their number off the coprocessor's stack, which begins empty. Of Windows 95's GDI32, 688 functions behave as the original (648 before), and all of them compile.

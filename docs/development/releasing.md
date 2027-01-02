@@ -93,6 +93,22 @@ in 274 s against 268 with it).
 takes its place. If anything fails the old one stays. Try that with a server of your own and `CB_UPDATE_FROM`
 ([environment](../reference/environment.md)) before you publish.
 
+### For those who have 4.0
+
+CodeBreaker 4.0.0 to 4.0.3 look for ZIP files and show no **Update now** without them. These hold the one program at the old one's place; the settings and
+what was converted stay:
+
+```powershell
+.\Build.cmd gcc32 Release cb_window_starter CodeBreaker.Start.exe
+```
+
+```powershell
+tools\Scripts\src\package_updates.cmd X.Y.Z
+```
+
+Publish `CodeBreaker-X.Y.Z.zip`, `-usb.zip`, `-win64.zip` and, from the Linux build, `-linux-x64.zip` with every release, and say on its page that they
+are only for updating. Try each: unzip an old release, and let it update itself from a server of your own.
+
 ### The Linux download
 
 The Linux download is made by GitHub's Linux build of the same commit, once its tests pass. Fetch it from that run:
