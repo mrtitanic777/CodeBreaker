@@ -136,11 +136,11 @@ const CodeSection* section_holding(std::span<const CodeSection> sections, Va va)
 // code (a virtual table, a list of commands). Left out: what lies inside a function -- a `switch`'s jump table, and the filters and handlers of a
 // `__try` (triples of the data: the enclosing one's number, the filter or 0, the handler), and where a `__finally` goes back to.
 struct Kept {
-    std::set<Va> slots;   // the import address table's
     std::set<Va> addresses;
     std::vector<Va> words;   // where the relocation table's words are, sorted: no instruction begins at one, so no function does
     std::set<Va> read;       // the tables of bytes or words beside the code that `mov dl, [eax + table]` reads: a `switch`'s case numbers
     bool driver = false;     // a program of the kernel's side: its functions read and write ports
+    std::set<Va> slots;      // the import address table's (with_import_slots)
 };
 Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> sections) {
     const Va base = static_cast<Va>(image.header().image_base);
