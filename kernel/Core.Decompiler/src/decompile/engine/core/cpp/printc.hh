@@ -340,7 +340,7 @@ public:
   virtual void opIndirect(const PcodeOp *op) {}
   virtual void opPiece(const PcodeOp *op) { opFunc(op); }
   virtual void opSubpiece(const PcodeOp *op);
-  virtual void opCast(const PcodeOp *op) { opTypeCast(op); }
+  virtual void opCast(const PcodeOp *op);
   virtual void opPtradd(const PcodeOp *op);
   virtual void opPtrsub(const PcodeOp *op);
   virtual void opSegmentOp(const PcodeOp *op);

@@ -5,6 +5,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <format>
 #include <functional>
 #include <set>
@@ -20,6 +21,7 @@
 #include "core/core16_types.hpp"
 #include "emulate/unicorn_uc.hpp"
 #include "formats/pe.hpp"
+#include "formats/pe_x64_arguments.hpp"
 #include "jobs/workers.hpp"
 #include "platforms/decoder.hpp"
 
@@ -41,6 +43,28 @@ struct Saved {
 constexpr Saved kSaved[] = {{"RBX", 0xB0B0B0B0B0B0B0B0}, {"RBP", 0xBDBDBDBDBDBDBDBD}, {"RSI", 0x5151515151515151}, {"RDI", 0xD1D1D1D1D1D1D1D1},
                             {"R12", 0x1212121212121212}, {"R13", 0x1313131313131313}, {"R14", 0x1414141414141414}, {"R15", 0x1515151515151515}};
 constexpr const char* kArgRegisters[] = {"RCX", "RDX", "R8", "R9"};
+constexpr const char* kFloatRegisters[] = {"XMM0", "XMM1", "XMM2", "XMM3", "XMM4", "XMM5", "XMM6", "XMM7"};
+
+using formats::pe_x64_arguments::Convention;
+
+// How a function is called: what its own convention says.
+struct Called {
+    Convention convention = Convention::Windows;
+    bool pair = false;                       // its result is RAX and RDX
+    std::span<const std::string_view> registers() const { return formats::pe_x64_arguments::integer_registers(convention); }
+    // Where the first argument would be if each had its place on the stack, from RSP at the entry: the first that is there stands after those in registers.
+    std::int64_t args_at() const { return convention == Convention::SystemV ? 8 - 48 : 8; }
+    std::int64_t on_stack() const { return args_at() + 8 * static_cast<std::int64_t>(registers().size()); }
+    // Whether it gives the register back as it was.
+    bool saves(std::string_view name) const { return convention == Convention::Windows || (name != "RSI" && name != "RDI"); }
+};
+
+// The function at `entry`, of either image.
+Called called(const Win64Lane::Context& context, std::uint64_t entry) {
+    const auto original = context.originals.find(entry);
+    const auto known = context.arguments.find(original != context.originals.end() ? original->second : entry);
+    return known == context.arguments.end() ? Called{} : Called{known->second.convention, known->second.pair};
+}
 
 int reg(std::string_view name) {
     const std::optional<int> id = emulate::unicorn_uc::x86_register(name);
@@ -54,6 +78,10 @@ std::string vector_text(const Win64Lane::Vector& v) {
     if (v.stub_ret) out += std::format(" ret {:x}", static_cast<std::uint64_t>(*v.stub_ret));
     if (v.fill == Win64Lane::Fill::Pointers) out += " pointers";
     if (v.fill == Win64Lane::Fill::Zeros) out += " zeros";
+    if (v.fill == Win64Lane::Fill::Lists) out += " lists";
+    if (v.fill == Win64Lane::Fill::CountedLists) out += " counted lists";
+    if (v.alone) out += " alone";
+    for (const auto& [turn, answer] : v.replies) out += std::format(" answer {}={:x}", turn, answer);
     for (const guided::MemInit& m : v.mem) out += std::format(" mem {:x}:{}", m.address, crypto::to_hex(m.data));
     return out;
 }
@@ -74,10 +102,23 @@ const Bytes& scratch_bytes(Win64Lane::Fill fill) {
         }
         return b;
     }();
+    // (a list as it is held: where its items are and how many, 1 to 3, the items lists themselves; `count_first` the other way round)
+    const auto pairs = [](bool count_first) {
+        Bytes b(Win64Lane::kScratchSize);
+        for (std::size_t o = 0; o < b.size(); o += 8) {
+            const bool count = (o % 16 == 0) == count_first;
+            const std::uint64_t word = count ? 1 + o / 16 % 3 : Win64Lane::kScratchBase + (o / 16 * 16 + 0x150) % Win64Lane::kScratchSize;
+            for (int k = 0; k < 8; ++k) b[o + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(word >> (8 * k));
+        }
+        return b;
+    };
+    static const Bytes lists = pairs(false), counted = pairs(true);
     static const Bytes zeros(Win64Lane::kScratchSize, 0);
     switch (fill) {
     case Win64Lane::Fill::Pointers: return linked;
     case Win64Lane::Fill::Zeros: return zeros;
+    case Win64Lane::Fill::Lists: return lists;
+    case Win64Lane::Fill::CountedLists: return counted;
     case Win64Lane::Fill::Counting: break;
     }
     return counting;
@@ -113,9 +154,48 @@ Bytes peb_bytes(std::uint64_t image_base) {
     return b;
 }
 
-void map_image(core16::Uc& uc, const Win64Lane::Image& image) {
-    uc.mem_map(image.base, page_up(image.end) - image.base);
-    for (const Win64Lane::Image::Region& r : image.regions) uc.mem_write(r.va, r.bytes);
+const std::uint8_t* first_page(const Bytes& laid_out) {
+    return reinterpret_cast<const std::uint8_t*>((reinterpret_cast<std::uintptr_t>(laid_out.data()) + kPage - 1) & ~static_cast<std::uintptr_t>(kPage - 1));
+}
+
+// The image as it is loaded, its slots holding the landings of `slots` in their order.
+void lay_out(Win64Lane::Image& image, const std::map<std::uint64_t, std::string>& slots) {
+    const std::uint64_t size = page_up(image.end) - image.base;
+    auto made = std::make_shared<Bytes>(static_cast<std::size_t>(size + kPage), std::uint8_t{0});
+    std::uint8_t* const at = const_cast<std::uint8_t*>(first_page(*made));
+    image.own_pages.clear();
+    for (const Win64Lane::Image::Region& r : image.regions) {
+        if (r.va < image.base || r.va - image.base >= size) continue;
+        std::copy_n(r.bytes.begin(), static_cast<std::ptrdiff_t>(std::min<std::uint64_t>(r.bytes.size(), size - (r.va - image.base))), at + (r.va - image.base));
+        if (r.writable)
+            for (std::uint64_t page = page_down(r.va); page < r.va + r.bytes.size(); page += kPage) image.own_pages.insert(page);
+    }
+    std::uint64_t landing = Win64Lane::kLandingBase;
+    for (const auto& [slot, name] : slots) {
+        if (slot >= image.base && slot + 8 <= image.base + size) std::memcpy(at + (slot - image.base), &landing, 8);
+        landing += 16;
+    }
+    image.laid_out = std::move(made);
+}
+
+// `own`: pages this run has a copy of, beside the image's.
+void map_image(core16::Uc& uc, const Win64Lane::Image& image, std::set<std::uint64_t> own) {
+    const std::uint8_t* const at = first_page(*image.laid_out);
+    const std::uint64_t end = page_up(image.end);
+    own.insert(image.own_pages.begin(), image.own_pages.end());
+    for (std::uint64_t from = image.base; from < end;) {
+        const bool copied = own.contains(from);
+        std::uint64_t to = from + kPage;
+        while (to < end && own.contains(to) == copied) to += kPage;
+        if (copied || !uc.mem_map_shared(from, to - from, at + (from - image.base))) {
+            uc.mem_map(from, to - from);
+            uc.mem_write(from, ByteView(at + (from - image.base), static_cast<std::size_t>(to - from)));
+            // (a page of the code stays one: the rebuilt image's are not where the original's are, and a write there is a fault on both sides)
+            for (std::uint64_t page = from; page < to; page += kPage)
+                if (!image.own_pages.contains(page)) uc.mem_read_only(page, kPage);
+        }
+        from = to;
+    }
 }
 
 // "const char *", " LPVOID ": the type without `const`, `CONST` and the spaces round it.
@@ -192,6 +272,21 @@ std::vector<Win64Lane::Vector> Win64Lane::vectors() {
     add({s(0), s(1), s(2), s(3), s(4), s(5)}, std::nullopt, Fill::Zeros);
     add({s(0), 1, s(2), 0, 0, 0}, 1, Fill::Zeros);
     add({s(0), s(1), s(2), s(3), 0, 0}, s(6), Fill::Pointers);
+    add({s(0), s(1), s(2), s(3), s(4), s(5)}, s(6), Fill::Lists);
+    add({s(0), s(1), 2, s(3), 1, s(5)}, s(6), Fill::CountedLists);
+    // the function by itself: each one it calls is answered, not run, and what it is given is compared
+    const std::size_t first_alone = out.size();
+    add({0, 0, 0, 0, 0, 0});
+    add({1, 2, 3, 4, 5, 6}, 1);
+    add({s(0), s(1), s(2), s(3), s(4), s(5)});
+    add({s(0), s(1), s(2), s(3), s(4), s(5)}, 1, Fill::Pointers);
+    add({s(0), 1, s(2), 0, 0, 0}, -1, Fill::Zeros);
+    add({s(0), 1, s(2), 3, s(4), 5}, s(6), Fill::Pointers);
+    add({s(0), s(1), s(2), s(3), s(4), s(5)}, s(6), Fill::CountedLists);
+    add({s(0), s(1), 2, s(3), 1, s(5)}, s(6), Fill::Lists);
+    add({s(0), 2, s(2), 1, s(4), 7});
+    for (std::size_t k = first_alone; k < out.size(); ++k) out[k].alone = true;
+    for (int k = 0; k < 16; k += 2) out.back().replies[std::to_string(k)] = 1;   // (one call in two succeeds)
     return out;
 }
 
@@ -223,6 +318,8 @@ std::vector<Win64Lane::Vector> Win64Lane::directed(ByteView code, std::uint64_t 
         for (std::size_t a = 0; a < kArguments; ++a) beside.args.push_back(a % 2 == 0 ? static_cast<std::int64_t>(kScratchBase + 0x1000 * a) : c);
         beside.stub_ret = c;
         out.push_back(beside);
+        all.alone = true;
+        out.push_back(all);
     }
     return out;
 }
@@ -233,6 +330,8 @@ guided::Input Win64Lane::to_guided(const Vector& v) {
     g.stub_ret = static_cast<std::uint64_t>(v.stub_ret.value_or(0));   // (zero is a value imports return too: a test of it can be turned)
     g.mem_init = v.mem;
     g.extra["fill"] = static_cast<std::int64_t>(v.fill);
+    if (v.alone) g.extra["alone"] = std::int64_t{1};
+    g.answers = v.replies;
     return g;
 }
 
@@ -243,7 +342,9 @@ Win64Lane::Vector Win64Lane::from_guided(const guided::Input& g) {
     if (g.stub_ret && *g.stub_ret != 0) v.stub_ret = static_cast<std::int64_t>(*g.stub_ret);
     if (g.mem_init) v.mem = *g.mem_init;
     if (const auto f = g.extra.find("fill"); f != g.extra.end())
-        if (const std::int64_t* n = std::get_if<std::int64_t>(&f->second); n && *n >= 0 && *n <= static_cast<std::int64_t>(Fill::Zeros)) v.fill = static_cast<Fill>(*n);
+        if (const std::int64_t* n = std::get_if<std::int64_t>(&f->second); n && *n >= 0 && *n <= static_cast<std::int64_t>(Fill::CountedLists)) v.fill = static_cast<Fill>(*n);
+    v.alone = g.extra.contains("alone");
+    v.replies = g.answers;
     return v;
 }
 
@@ -407,185 +508,519 @@ Win64Lane::Image Win64Lane::read_image(const stdfs::path& path) {
 
 namespace {
 
+constexpr std::string_view kFault = "exception: fault";   // memory was asked for that no program has
+constexpr std::size_t kMostPages = 1024;          // pages a run is given where nothing was
+constexpr int kMostElsewhere = 1024;               // calls to where no code is that a run may make
+constexpr std::uint64_t kLandingStep = 16;         // (lay_out's too)
+constexpr std::uint8_t kLanding[] = {0x66, 0x48, 0x0F, 0x6E, 0xC0, 0xC3};   // movq xmm0, rax ; ret -- what a call answers, whichever register its result is read from
+
+Bytes landings(std::size_t count) {
+    Bytes b(static_cast<std::size_t>(page_up(std::max<std::uint64_t>(kLandingStep * count, kLandingStep))), 0xCC);
+    for (std::size_t k = 0; k + kLandingStep <= b.size(); k += kLandingStep) std::copy(std::begin(kLanding), std::end(kLanding), b.begin() + static_cast<std::ptrdiff_t>(k));
+    return b;
+}
+
 // A machine made ready to run `entry` on input `v`: the images, the import landings, the scratch memory as the input fills it, the
 // stack as a call leaves it and the argument registers.
-struct Ready {
-    std::unique_ptr<core16::Uc> uc;
-    std::vector<std::string> landed;    // the import of each landing, in order
-    std::uint64_t landing_size = 0;
-    std::uint64_t rsp = 0;
-};
+//
+// Memory nobody mapped is there when the code reaches for it: a page is made then, filled as the scratch memory is, the same for both sides. An input's
+// pointers lead somewhere this way however many of them the code follows, and a load the compiler moved, or left out because nothing used it, is no
+// difference. Code is another matter: a call to where there is none is recorded and answered, as an import's is.
+class Machine {
+public:
+    // What a run is told of: a call it made, as text (made only when it is wanted).
+    using Record = std::function<void(const std::function<std::string()>&)>;
 
-Ready ready(const Win64Lane::Context& context, std::uint64_t entry, const Win64Lane::Vector& v, bool rebuilt) {
-    Ready r;
-    r.uc = emulate::unicorn_uc::open_x86(64);
-    core16::Uc& uc = *r.uc;
-    map_image(uc, context.original);
-    if (rebuilt && context.rebuilt) {
-        map_image(uc, *context.rebuilt);
-        // jmp qword ptr [rip+0] ; <the original's address>   -- 14 bytes: Visual C++ starts every x64 function 16 bytes from the last
-        for (const auto& [at, original] : context.originals) {
-            if (at == entry) continue;
-            Bytes jump = {0xFF, 0x25, 0, 0, 0, 0};
-            const Bytes to = le64(original);
-            jump.insert(jump.end(), to.begin(), to.end());
-            uc.mem_write(at, jump);
+    Machine(const Win64Lane::Context& context, std::uint64_t entry, const Win64Lane::Vector& v, bool rebuilt)
+        : context_(context), v_(v), entry_(entry), called_(called(context, entry)), rebuilt_(rebuilt && context.rebuilt), uc_(emulate::unicorn_uc::open_x86(64)) {
+        core16::Uc& uc = *uc_;
+        std::set<std::uint64_t> own;   // (where the function judged starts, and the input's own bytes)
+        for (std::uint64_t page = page_down(entry); page < entry + kJump; page += kPage) own.insert(page);
+        map_image(uc, v.alone ? context.alone : context.running, own);
+        if (rebuilt_) map_image(uc, context.rebuilt_calls ? *context.rebuilt_calls : *context.rebuilt, own);
+        // (the function judged is itself: the images have a jump where it starts)
+        const auto restore = [&](const Win64Lane::Image& from) {
+            for (const Win64Lane::Image::Region& r : from.regions)
+                if (entry >= r.va && entry < r.va + r.bytes.size())
+                    uc.mem_write(entry, ByteView(r.bytes).subspan(static_cast<std::size_t>(entry - r.va), std::min<std::size_t>(kJump, r.bytes.size() - static_cast<std::size_t>(entry - r.va))));
+        };
+        if (rebuilt_ && entry >= context.rebuilt->base && entry < context.rebuilt->end) restore(*context.rebuilt);
+        else restore(context.original);
+        // every import slot lands on one answer of its own
+        for (const auto& [slot, name] : context.original.slots) landed_.push_back(name);   // (lay_out put it there)
+        const Bytes landing = landings(landed_.size());
+        landing_size_ = landing.size();
+        uc.mem_map(Win64Lane::kLandingBase, landing_size_);
+        uc.mem_write(Win64Lane::kLandingBase, landing);
+        uc.mem_map(Win64Lane::kReturnAddress, kPage);
+        uc.mem_write(Win64Lane::kReturnAddress, landings(1));
+        if (!context.callees.empty()) {
+            const Bytes answers = landings(context.callees.size());
+            callees_size_ = answers.size();
+            uc.mem_map(context.callee_base, callees_size_);
+            uc.mem_write(context.callee_base, answers);
+        }
+        uc.mem_map(Win64Lane::kScratchBase, Win64Lane::kScratchSize);
+        uc.mem_write(Win64Lane::kScratchBase, scratch_bytes(v.fill));
+        // the thread's and the process's environment blocks (GS's base) and the data the kernel shares
+        uc.mem_map(Win64Lane::kTebBase, Win64Lane::kTebSize + Win64Lane::kPebSize);
+        uc.mem_write(Win64Lane::kTebBase, teb_bytes());
+        uc.mem_write(Win64Lane::kPebBase, peb_bytes(context.original.base));
+        uc.mem_map(Win64Lane::kSharedUserData, Win64Lane::kSharedUserDataSize);
+        uc.reg_write(reg("GS_BASE"), Win64Lane::kTebBase);
+        uc.mem_map(Win64Lane::kStackBase, Win64Lane::kStackSize);
+        // the input's own bytes: over the scratch memory, the original's globals, or where nothing is
+        for (const guided::MemInit& m : v.mem) {
+            const std::uint64_t end = m.address + m.data.size();
+            if (end <= m.address) continue;
+            const bool scratch = m.address >= Win64Lane::kScratchBase && end <= Win64Lane::kScratchBase + Win64Lane::kScratchSize;
+            // (only the writable sections: both sides read those at the original's addresses, but the rebuilt DLL keeps its own constants)
+            const bool global = std::ranges::any_of(context.original.regions, [&](const Win64Lane::Image::Region& r) {
+                return r.writable && m.address >= r.va && end <= r.va + r.bytes.size();
+            });
+            if (scratch || global) {
+                uc.mem_write(m.address, m.data);
+                continue;
+            }
+            bool made = true;
+            for (std::uint64_t page = page_down(m.address); page < end && made; page += kPage) made = pages_.contains(page) || page_at(page);
+            if (made) uc.mem_write(m.address, m.data);
+        }
+        uc.hook_add_mem_unmapped([this](core16::Uc&, std::uint64_t address, std::uint32_t) { return page_at(page_down(address)); });
+        // the stack as a call leaves it: the return address, the 32 bytes kept for the register arguments, the rest above them
+        rsp_ = Win64Lane::kStackBase + Win64Lane::kStackSize - 0x10000 - 8 - v.lower;
+        const std::size_t n = std::min(std::max(v.args.size(), Win64Lane::kArguments), Win64Lane::kMostArguments);
+        const std::span<const std::string_view> registers = called_.registers();
+        Bytes frame(40 + 8 * (n - 4), 0);
+        put_le64(frame, 0, Win64Lane::kReturnAddress);
+        for (std::size_t a = registers.size(); a < v.args.size() && a < n; ++a)
+            put_le64(frame, static_cast<std::size_t>(called_.args_at() + 8 * static_cast<std::int64_t>(a)), static_cast<std::uint64_t>(v.args[a]));
+        uc.mem_write(rsp_, frame);
+        uc.reg_write(reg("RSP"), rsp_);
+        for (const Saved& s : kSaved) uc.reg_write(reg(s.name), s.sentinel ^ v.garbage);
+        if (v.garbage != 0) {
+            Bytes under(0x10000);
+            for (std::size_t at = 0; at < under.size(); at += 8) put_le64(under, at, v.garbage + at);
+            uc.mem_write(rsp_ - under.size(), under);
+            for (const std::string_view r : {"R10", "R11"}) uc.reg_write(reg(r), v.garbage);
+        }
+        for (std::size_t a = 0; a < registers.size() && a < v.args.size(); ++a) uc.reg_write(reg(registers[a]), static_cast<std::uint64_t>(v.args[a]));
+        for (std::size_t a = 0; a < formats::pe_x64_arguments::floating_registers(called_.convention) && a < v.args.size(); ++a) {
+            // (the same argument as a floating-point one: its number)
+            const double as_double = static_cast<double>(v.args[a]);
+            std::uint64_t bits = 0;
+            std::memcpy(&bits, &as_double, sizeof bits);
+            uc.reg_write(reg(kFloatRegisters[a]), bits);
+        }
+        uc.reg_write(reg("RAX"), 0);
+    }
+
+    core16::Uc& uc() { return *uc_; }
+    std::uint64_t rsp() const { return rsp_; }
+    const std::vector<std::pair<std::string, std::uint64_t>>& answered() const { return answered_; }
+    // Memory at an address the next instruction reads, made now as it would be then.
+    void make_ready(std::uint64_t address, unsigned size) {
+        for (std::uint64_t page = page_down(address); page <= page_down(address + std::max(size, 1u) - 1); page += kPage) {
+            try {
+                (void)uc_->mem_read(page, 1);
+            } catch (const emulate::unicorn_uc::UcFault&) {
+                if (!page_at(page)) return;
+            }
+            if (page > ~std::uint64_t{0} - kPage) return;
         }
     }
-    // every import slot lands on one `ret` of its own
-    for (const auto& [slot, name] : context.original.slots) {
-        uc.mem_write(slot, le64(Win64Lane::kLandingBase + 16 * r.landed.size()));
-        r.landed.push_back(name);
+    // The pages made, and what each was filled with.
+    const std::set<std::uint64_t>& pages() const { return pages_; }
+    ByteView filled(std::uint64_t page) const { return ByteView(scratch_bytes(v_.fill)).subspan(static_cast<std::size_t>(page % Win64Lane::kScratchSize), kPage); }
+
+    // A value as both sides name it: the stack is laid out differently, and a rebuilt function stands for the original's.
+    std::string argument(std::uint64_t value) const {
+        if (value >= Win64Lane::kStackBase && value < Win64Lane::kStackBase + Win64Lane::kStackSize) return "stack";
+        if (rebuilt_ && value >= context_.rebuilt->base && value < context_.rebuilt->end) {   // (a callback handed out)
+            if (const auto o = context_.originals.find(value); o != context_.originals.end()) return std::format("{:x}", o->second);
+            return "rebuilt";
+        }
+        return std::format("{:x}", value);
     }
-    r.landing_size = page_up(std::max<std::uint64_t>(16 * r.landed.size(), 16));
-    uc.mem_map(Win64Lane::kLandingBase, r.landing_size);
-    uc.mem_write(Win64Lane::kLandingBase, Bytes(r.landing_size, 0xC3));
-    uc.mem_map(Win64Lane::kReturnAddress, kPage);
-    uc.mem_write(Win64Lane::kReturnAddress, Bytes(kPage, 0xC3));
-    uc.mem_map(Win64Lane::kScratchBase, Win64Lane::kScratchSize);
-    uc.mem_write(Win64Lane::kScratchBase, scratch_bytes(v.fill));
-    // the input's own bytes: over the scratch memory, or the original's globals
-    for (const guided::MemInit& m : v.mem) {
-        const std::uint64_t end = m.address + m.data.size();
-        const bool scratch = m.address >= Win64Lane::kScratchBase && end <= Win64Lane::kScratchBase + Win64Lane::kScratchSize;
-        // (only the writable sections: both sides read those at the original's addresses, but the rebuilt DLL keeps its own constants)
-        const bool global = std::ranges::any_of(context.original.regions, [&](const Win64Lane::Image::Region& r) {
-            return r.writable && m.address >= r.va && end <= r.va + r.bytes.size();
-        });
-        if ((scratch || global) && end > m.address) uc.mem_write(m.address, m.data);
-    }
-    // the thread's and the process's environment blocks (GS's base) and the data the kernel shares
-    uc.mem_map(Win64Lane::kTebBase, Win64Lane::kTebSize + Win64Lane::kPebSize);
-    uc.mem_write(Win64Lane::kTebBase, teb_bytes());
-    uc.mem_write(Win64Lane::kPebBase, peb_bytes(context.original.base));
-    uc.mem_map(Win64Lane::kSharedUserData, Win64Lane::kSharedUserDataSize);
-    uc.reg_write(reg("GS_BASE"), Win64Lane::kTebBase);
-    uc.mem_map(Win64Lane::kStackBase, Win64Lane::kStackSize);
-    // the stack as a call leaves it: the return address, the 32 bytes kept for the register arguments, the rest above them
-    r.rsp = Win64Lane::kStackBase + Win64Lane::kStackSize - 0x10000 - 8;
-    const std::size_t n = std::min(std::max(v.args.size(), Win64Lane::kArguments), Win64Lane::kMostArguments);
-    Bytes frame(8 + 32 + 8 * (n - 4), 0);
-    for (int k = 0; k < 8; ++k) frame[static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(Win64Lane::kReturnAddress >> (8 * k));
-    for (std::size_t a = 4; a < v.args.size() && a < n; ++a)
-        for (int k = 0; k < 8; ++k) frame[40 + 8 * (a - 4) + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(static_cast<std::uint64_t>(v.args[a]) >> (8 * k));
-    uc.mem_write(r.rsp, frame);
-    uc.reg_write(reg("RSP"), r.rsp);
-    for (std::size_t a = 0; a < 4 && a < v.args.size(); ++a) uc.reg_write(reg(kArgRegisters[a]), static_cast<std::uint64_t>(v.args[a]));
-    for (const Saved& s : kSaved) uc.reg_write(reg(s.name), s.sentinel);
-    uc.reg_write(reg("RAX"), 0);
-    return r;
-}
 
-// Runs the machine from `entry` until it returns or has made its instructions.
-void run_whole(const Win64Lane::Context& context, core16::Uc& uc, std::uint64_t entry) {
-    const auto began = std::chrono::steady_clock::now();
-    uc.emu_start(entry, Win64Lane::kReturnAddress, static_cast<std::uint64_t>(context.at_most.count()), Win64Lane::kMaxSteps);
-    if (uc.reg_read(reg("RIP")) != Win64Lane::kReturnAddress && std::chrono::steady_clock::now() - began >= context.at_most)
-        throw lane_common::OutOfTime(std::format("win64: the run from {:x} was stopped by the clock", entry));
-}
-
-}  // namespace
-
-compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_t entry, const Vector& v, bool rebuilt, bool novalue,
-                                            std::optional<std::pair<std::uint64_t, std::uint64_t>> own) {
-    compare::Fingerprint fp;
-    try {
-        Ready made = ready(context, entry, v, rebuilt);
-        core16::Uc* uc = made.uc.get();
-        const std::vector<std::string>& landed = made.landed;
-        const std::uint64_t rsp = made.rsp;
-
-        const std::uint64_t rebuilt_lo = rebuilt && context.rebuilt ? context.rebuilt->base : 0, rebuilt_hi = rebuilt && context.rebuilt ? context.rebuilt->end : 0;
-        const auto argument = [&](std::uint64_t value) -> std::string {
-            if (value >= kStackBase && value < kStackBase + kStackSize) return "stack";   // (the two frames are laid out differently)
-            if (value >= rebuilt_lo && value < rebuilt_hi) {   // a rebuilt function stands for the original's (a callback handed out)
-                if (const auto o = context.originals.find(value); o != context.originals.end()) return std::format("{:x}", o->second);
-                return "rebuilt";
-            }
-            return std::format("{:x}", value);
-        };
-        constexpr std::size_t kMaxDeps = 64;
-        const std::uint64_t result = static_cast<std::uint64_t>(v.stub_ret.value_or(0));
-        const auto record = [&](const std::function<std::string()>& call) {   // (a call past the cap is counted as "...")
-            if (fp.deps.size() < kMaxDeps) fp.deps.push_back(call());
-            else if (fp.deps.size() == kMaxDeps) fp.deps.emplace_back("...");
-        };
-        uc->hook_add_code(
-            [&](core16::Uc& m, std::uint64_t address, std::uint32_t) {
-                const std::size_t k = static_cast<std::size_t>((address - kLandingBase) / 16);
-                if (k >= landed.size()) return;
-                const std::string& name = landed[k];
-                record([&] {
+    // Answer the calls that leave the code: imports, the other functions (Vector::alone) and system calls, each told to `record`.
+    void listen(Record record) {
+        record_ = std::move(record);
+        uc_->hook_add_code(
+            [this](core16::Uc& m, std::uint64_t address, std::uint32_t) {
+                const std::uint64_t at = address - Win64Lane::kLandingBase;
+                if (at % kLandingStep != 0 || at / kLandingStep >= landed_.size()) return;
+                const std::string& name = landed_[static_cast<std::size_t>(at / kLandingStep)];
+                tell([&] {
                     std::string call = name + "(";
-                    if (const auto n = context.argc.find(name); n != context.argc.end()) {
+                    if (const auto n = context_.argc.find(name); n != context_.argc.end()) {
                         for (int a = 0; a < std::min(n->second, 4); ++a) call += (a == 0 ? "" : ",") + argument(m.reg_read(reg(kArgRegisters[a])));
                     } else {
                         call += "?";
                     }
                     return call + ")";
                 });
-                m.reg_write(reg("RAX"), answer(context, name, v));
+                m.reg_write(reg("RAX"), give(Win64Lane::answer(context_, name, v_)));
             },
-            kLandingBase, kLandingBase + made.landing_size - 1);
+            Win64Lane::kLandingBase, Win64Lane::kLandingBase + landing_size_ - 1);
+        if (callees_size_ != 0)
+            uc_->hook_add_code(
+                [this](core16::Uc& m, std::uint64_t address, std::uint32_t) {
+                    const std::uint64_t at = address - context_.callee_base;
+                    if (at % kLandingStep != 0 || at / kLandingStep >= context_.callees.size()) return;
+                    const Win64Lane::Callee& callee = context_.callees[static_cast<std::size_t>(at / kLandingStep)];
+                    tell([&] { return std::format("{:x}({})", callee.va, arguments(m, callee.reads)); });
+                    if (!callee.reads.returns) {
+                        ended_ = true;
+                        m.emu_stop();
+                        return;
+                    }
+                    std::uint64_t given = give(static_cast<std::uint64_t>(v_.stub_ret.value_or(0)));
+                    if (callee.reads.zero_above) given &= mask_of(4);   // (it gives back no more, and its callers count on that)
+                    m.reg_write(reg("RAX"), given);
+                    if (callee.reads.convention == Convention::SystemV) m.reg_write(reg("RDX"), given);   // (the second word of a result: the same on both sides)
+                },
+                context_.callee_base, context_.callee_base + callees_size_ - 1);
         // a system call: its number (EAX) and, where the stub's declaration says how many there are, its arguments as the kernel reads
         // them (R10 for RCX, then RDX, R8, R9, and the first two on the stack) -- else the number alone, compared as a call whose
         // arguments are not known; it gives back what the input says imports give
-        uc->hook_add_insn_syscall([&](core16::Uc& m) {
-            record([&] {
+        uc_->hook_add_insn_syscall([this](core16::Uc& m) {
+            tell([&] {
                 const auto number = static_cast<std::uint32_t>(m.reg_read(reg("EAX")));
-                const std::uint64_t sp = m.reg_read(reg("RSP"));
-                // (made by the function judged itself, a stub, with the stack as its caller left it: every argument it can pass on)
-                const bool own = sp == rsp;
-                const auto n = context.syscall_argc.find(number);
-                if (!own && n == context.syscall_argc.end()) return std::format("syscall {:x}", number);
+                // (the function judged is a stub itself: every argument it can pass on)
+                const auto original = rebuilt_ ? context_.originals.find(entry_) : context_.originals.end();
+                const bool own = context_.syscall_stubs.contains(original != context_.originals.end() ? original->second : entry_);
+                const auto n = context_.syscall_argc.find(number);
+                if (!own && n == context_.syscall_argc.end()) return std::format("syscall {:x}", number);
                 const int count = own ? 6 : n->second;
                 std::string call = std::format("syscall({:x}", number);
                 static constexpr const char* kSyscallRegisters[] = {"R10", "RDX", "R8", "R9"};
                 for (int a = 0; a < std::min(count, 4); ++a) call += "," + argument(m.reg_read(reg(kSyscallRegisters[a])));
                 for (int slot = 0; slot < std::min(count - 4, 2); ++slot) {
-                    const std::optional<std::uint64_t> word = read_stack(m, sp + 0x28 + 8 * static_cast<std::uint64_t>(slot));
+                    const std::optional<std::uint64_t> word = read_stack(m, m.reg_read(reg("RSP")) + 0x28 + 8 * static_cast<std::uint64_t>(slot));
                     call += "," + (word ? argument(*word) : std::string("?"));
                 }
                 return call + ")";
             });
-            m.reg_write(reg("RAX"), result);
+            m.reg_write(reg("RAX"), give(static_cast<std::uint64_t>(v_.stub_ret.value_or(0))));
         });
-        std::set<std::int64_t> covered;
-        if (own) uc->hook_add_code([&](core16::Uc&, std::uint64_t address, std::uint32_t) { covered.insert(static_cast<std::int64_t>(address)); }, own->first, own->second - 1);
-        std::string exit;
+        // where no code is: everything between the images and the landings
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> code = {{context_.original.base, page_up(context_.original.end)},
+                                                                     {Win64Lane::kLandingBase, Win64Lane::kLandingBase + landing_size_},
+                                                                     {Win64Lane::kReturnAddress, Win64Lane::kReturnAddress + kPage}};
+        if (rebuilt_) code.emplace_back(context_.rebuilt->base, page_up(context_.rebuilt->end));
+        if (callees_size_ != 0) code.emplace_back(context_.callee_base, context_.callee_base + callees_size_);
+        std::ranges::sort(code);
+        std::uint64_t from = 0;
+        code.emplace_back(~std::uint64_t{0}, ~std::uint64_t{0});
+        for (const auto& [lo, hi] : code) {
+            if (lo > from)
+                uc_->hook_add_code(
+                    [this](core16::Uc& m, std::uint64_t address, std::uint32_t) {
+                        if (elsewhere_) return;
+                        elsewhere_ = address;
+                        m.emu_stop();
+                    },
+                    from, lo - 1);
+            from = hi;
+        }
+    }
+
+    // The run, and how it ended; `fault` is told of one (the emulator's words).
+    std::string run(std::uint64_t most_steps, std::string* fault = nullptr) {
+        std::uint64_t at = entry_;
+        for (int calls = 0;; ++calls) {
+            elsewhere_.reset();
+            try {
+                const auto began = std::chrono::steady_clock::now();
+                uc_->emu_start(at, Win64Lane::kReturnAddress, static_cast<std::uint64_t>(context_.at_most.count()), most_steps);
+                if (!ended_ && !elsewhere_ && uc_->reg_read(reg("RIP")) != Win64Lane::kReturnAddress && std::chrono::steady_clock::now() - began >= context_.at_most)
+                    throw lane_common::OutOfTime(std::format("win64: the run from {:x} was stopped by the clock", entry_));
+            } catch (const emulate::unicorn_uc::UcFault& e) {
+                if (ended_) return std::string(compare::kExitNeverReturns);
+                if (!elsewhere_ && e.code() == kFetchUnmapped) elsewhere_ = uc_->reg_read(reg("RIP"));
+                if (!elsewhere_) {
+                    if (fault != nullptr) *fault = e.what();
+                    // (a fault is a fault: which access faults first -- a read, a write, a fetch -- is the emulated environment's, not the code's)
+                    return std::string(kFault);
+                }
+            }
+            if (ended_) return std::string(compare::kExitNeverReturns);
+            if (!elsewhere_) return std::string(uc_->reg_read(reg("RIP")) == Win64Lane::kReturnAddress ? compare::kExitReturned : compare::kExitTruncated);
+            if (calls == kMostElsewhere) return std::string(compare::kExitTruncated);
+            // the call is answered, and the run goes on where it returns to
+            const std::uint64_t sp = uc_->reg_read(reg("RSP"));
+            const std::optional<std::uint64_t> back = read_stack(*uc_, sp);
+            if (!back) return std::string(kFault);
+            tell([&] { return "call " + argument(*elsewhere_); });
+            const std::uint64_t given = give(static_cast<std::uint64_t>(v_.stub_ret.value_or(0)));
+            uc_->reg_write(reg("RAX"), given);
+            if (called_.convention == Convention::SystemV) uc_->reg_write(reg("RDX"), given);
+            uc_->reg_write(reg("RSP"), sp + 8);
+            at = *back;
+            if (at == Win64Lane::kReturnAddress) {
+                uc_->reg_write(reg("RIP"), at);
+                return std::string(compare::kExitReturned);
+            }
+        }
+    }
+
+private:
+    static constexpr int kFetchUnmapped = 8;      // UC_ERR_FETCH_UNMAPPED
+    static constexpr std::size_t kJump = 14;      // the bytes of the jump put over a function's start, at most
+
+    bool page_at(std::uint64_t page) {
+        if (pages_.size() >= kMostPages || pages_.contains(page)) return false;
         try {
-            run_whole(context, *uc, entry);
-            exit = uc->reg_read(reg("RIP")) == kReturnAddress ? std::string(compare::kExitReturned) : std::string(compare::kExitTruncated);
-        } catch (const emulate::unicorn_uc::UcFault& e) {
-            // (a fault is a fault: which access faults first -- a read, a write, a fetch -- is the emulated environment's, not the code's)
-            exit = "exception: fault";
-            if (env::flag("CB_WIN64_TRACE"))   // (where it faulted, for the one looking into a verdict)
-                std::fprintf(stderr, "win64: %s side, entry %llx: %s at rip %llx (rax %llx rcx %llx rdx %llx rsp %llx)\n", rebuilt ? "rebuilt" : "original",
-                             static_cast<unsigned long long>(entry), e.what(), static_cast<unsigned long long>(uc->reg_read(reg("RIP"))),
-                             static_cast<unsigned long long>(uc->reg_read(reg("RAX"))), static_cast<unsigned long long>(uc->reg_read(reg("RCX"))),
-                             static_cast<unsigned long long>(uc->reg_read(reg("RDX"))), static_cast<unsigned long long>(uc->reg_read(reg("RSP"))));
+            uc_->mem_map(page, kPage);
+            uc_->mem_write(page, filled(page));
+        } catch (const emulate::unicorn_uc::UcFault&) {   // (no address the processor has)
+            return false;
+        }
+        pages_.insert(page);
+        return true;
+    }
+
+    void tell(const std::function<std::string()>& call) {
+        if (record_) record_(call);
+    }
+
+    // What the next call answers: the input's own answer to it, else `usual`.
+    std::uint64_t give(std::uint64_t usual) {
+        const std::string turn = std::to_string(answered_.size());
+        if (const auto own = v_.replies.find(turn); own != v_.replies.end()) usual = own->second;
+        answered_.emplace_back(turn, usual);
+        return usual;
+    }
+
+    // The arguments a function is known to read, each as wide as it reads it.
+    std::string arguments(core16::Uc& m, const formats::pe_x64_arguments::Arguments& reads) const {
+        std::string out;
+        const auto add = [&](std::uint64_t value, unsigned bytes) { out += (out.empty() ? "" : ",") + argument(value & mask_of(bytes)); };
+        const Called how{reads.convention};
+        const std::span<const std::string_view> registers = how.registers();
+        for (std::size_t k = 0; k < registers.size(); ++k)
+            if (reads.integer[k] != 0) add(m.reg_read(reg(registers[k])), reads.integer[k]);
+        for (std::size_t k = 0; k < reads.floating.size(); ++k)
+            if (reads.floating[k] != 0) add(m.reg_read(reg(kFloatRegisters[k])), reads.floating[k]);
+        const std::uint64_t sp = m.reg_read(reg("RSP"));
+        for (const auto& [number, bytes] : reads.stack) {
+            const std::optional<std::uint64_t> word = read_stack(m, sp + static_cast<std::uint64_t>(how.args_at() + 8 * static_cast<std::int64_t>(number)));
+            if (word) add(*word, bytes);
+            else out += ",?";
+        }
+        return out;
+    }
+
+    const Win64Lane::Context& context_;
+    const Win64Lane::Vector& v_;
+    std::uint64_t entry_ = 0;
+    Called called_;
+    bool rebuilt_ = false;
+    std::unique_ptr<core16::Uc> uc_;
+    std::vector<std::string> landed_;             // the import of each landing, in order
+    std::uint64_t landing_size_ = 0, callees_size_ = 0, rsp_ = 0;
+    std::set<std::uint64_t> pages_;
+    std::vector<std::pair<std::string, std::uint64_t>> answered_;
+    bool ended_ = false;                          // it called a function that never returns
+    std::optional<std::uint64_t> elsewhere_;      // where a call went that holds no code
+    Record record_;
+};
+
+}  // namespace
+
+void Win64Lane::finish(Context& context, std::span<const std::uint64_t> starts) {
+    context.syscall_stubs.clear();
+    context.callees.clear();
+    context.alone = context.original;
+    context.running = context.original;
+    std::set<std::uint64_t> all(starts.begin(), starts.end());
+    for (const auto& [rebuilt, original] : context.originals) all.insert(original);
+    const auto jump = [](Image& image, std::uint64_t at, ByteView code) {
+        for (Image::Region& r : image.regions)
+            if (at >= r.va && at + code.size() <= r.va + r.bytes.size()) std::ranges::copy(code, r.bytes.begin() + static_cast<std::ptrdiff_t>(at - r.va));
+    };
+    if (context.rebuilt) {
+        context.rebuilt_calls = context.rebuilt;
+        // jmp rel32, or from further away jmp qword ptr [rip+0] ; <the original's address>   -- 14 bytes: Visual C++ starts every x64 function 16 bytes from
+        // the last (clang puts a function's own constants right behind the one before)
+        for (const auto& [at, original] : context.originals) {
+            if (const std::int64_t away = static_cast<std::int64_t>(original - (at + 5)); away >= -0x80000000LL && away <= 0x7FFFFFFF) {
+                Bytes near_jump = {0xE9};
+                for (int k = 0; k < 4; ++k) near_jump.push_back(static_cast<std::uint8_t>(static_cast<std::uint64_t>(away) >> (8 * k)));
+                jump(*context.rebuilt_calls, at, near_jump);
+                continue;
+            }
+            Bytes code = {0xFF, 0x25, 0, 0, 0, 0};
+            const Bytes to = le64(original);
+            code.insert(code.end(), to.begin(), to.end());
+            jump(*context.rebuilt_calls, at, code);
+        }
+    }
+    context.callee_base = page_up(std::max(context.original.end, context.rebuilt ? context.rebuilt->end : 0)) + 0x10000;
+    for (auto at = all.begin(); at != all.end(); ++at) {
+        const std::uint64_t va = *at;
+        const Image::Region* region = nullptr;
+        for (const Image::Region& r : context.original.regions)
+            if (va >= r.va && va < r.va + r.bytes.size()) region = &r;
+        if (region == nullptr) continue;
+        const auto next = std::next(at);
+        ByteView code = ByteView(region->bytes).subspan(static_cast<std::size_t>(va - region->va));
+        if (const auto number = decompile::c_text::system_call_number(code.first(std::min<std::size_t>({code.size(), 64, next != all.end() ? static_cast<std::size_t>(*next - va) : 64})))) {
+            // (recorded as the system call it is, with what its calls give it where no declaration says)
+            context.syscall_stubs.insert(va);
+            if (const auto given = context.arguments.find(va); given != context.arguments.end() && given->second.handed && !context.declared_syscalls.contains(*number)) {
+                const int count = static_cast<int>(std::ranges::count_if(given->second.integer, [](std::uint8_t n) { return n != 0; }) + static_cast<std::ptrdiff_t>(given->second.stack.size()));
+                const auto [known, fresh] = context.syscall_argc.try_emplace(*number, std::min(count, 6));
+                if (!fresh) known->second = std::min(known->second, count);
+            }
+            continue;
+        }
+        const auto reads = context.arguments.find(va);
+        // One that calls nothing (strlen, memset) runs: what it does to the memory it is given is the caller's business. So does one C does not call
+        // the usual way (__chkstk), and the check of the stack's cookie (`cmp rcx, [cookie]`), whose argument is the frame's own.
+        constexpr std::size_t kNear = 5;
+        if (reads == context.arguments.end() || (!reads->second.calls && reads->second.returns) || reads->second.own_convention || code.size() < kNear) continue;
+        if (next != all.end() && *next < va + kNear) continue;
+        if (code[0] == 0x48 && code[1] == 0x3B && code[2] == 0x0D) continue;
+        const std::int64_t away = static_cast<std::int64_t>(context.callee_base + kLandingStep * context.callees.size() - (va + kNear));
+        if (away > 0x7FFFFFFF) break;
+        Bytes near_jump = {0xE9};
+        for (int k = 0; k < 4; ++k) near_jump.push_back(static_cast<std::uint8_t>(static_cast<std::uint64_t>(away) >> (8 * k)));
+        jump(context.alone, va, near_jump);
+        if (!reads->second.returns) jump(context.running, va, near_jump);
+        context.callees.push_back({va, reads->second});
+    }
+    std::string facts;
+    for (const auto& [name, count] : context.argc) facts += std::format("{}:{};", name, count);
+    for (const auto& [number, count] : context.syscall_argc) facts += std::format("{:x}:{};", number, count);
+    for (const std::uint64_t stub : context.syscall_stubs) facts += std::format("{:x};", stub);
+    for (const auto& [va, a] : context.arguments) {
+        facts += std::format("{:x}:{}{}{}{}", va, a.calls, a.own_convention, a.result, a.zero_above ? "z" : "");
+        if (a.convention == Convention::SystemV) facts += a.pair ? "vv" : "v";
+        for (const std::uint8_t n : a.integer) facts += std::format(",{}", n);
+        for (const std::uint8_t n : a.floating) facts += std::format(",{}", n);
+        for (const auto& [number, bytes] : a.stack) facts += std::format(",{}:{}", number, bytes);
+    }
+    lay_out(context.original, context.original.slots);
+    lay_out(context.alone, context.original.slots);
+    lay_out(context.running, context.original.slots);
+    if (context.rebuilt) lay_out(*context.rebuilt, {});
+    if (context.rebuilt_calls) lay_out(*context.rebuilt_calls, {});
+    context.facts = crypto::to_hex(crypto::sha1(Bytes(facts.begin(), facts.end())));
+}
+
+compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_t entry, const Vector& v, bool rebuilt, int result_kind,
+                                            std::optional<std::pair<std::uint64_t, std::uint64_t>> own, Traced* traced, std::uint64_t most_steps) {
+    compare::Fingerprint fp;
+    try {
+        const Called how = called(context, entry);
+        Machine machine(context, entry, v, rebuilt);
+        core16::Uc* uc = &machine.uc();
+        // (the first calls as they are; of all after them, how many they were and a sum of them: every call is compared, and only the first are told apart)
+        constexpr std::size_t kCallsKept = 64;
+        std::uint64_t more_calls = 0, sum = 0xCBF29CE484222325;
+        machine.listen([&](const std::function<std::string()>& call) {
+            if (fp.deps.size() < kCallsKept) {
+                fp.deps.push_back(call());
+                return;
+            }
+            ++more_calls;
+            for (const char c : call() + "\n") sum = (sum ^ static_cast<std::uint8_t>(c)) * 0x100000001B3;
+        });
+        std::vector<bool> covered(own ? static_cast<std::size_t>(own->second - own->first) : 0);
+        if (own) uc->hook_add_code([&](core16::Uc&, std::uint64_t address, std::uint32_t) { covered[static_cast<std::size_t>(address - own->first)] = true; }, own->first, own->second - 1);
+        std::string fault;
+        const std::string exit = machine.run(most_steps, &fault);
+        if (traced != nullptr && !fault.empty())
+            traced->fault = std::format("{} at rip {:x} (rax {:x} rcx {:x} rdx {:x} rsp {:x})", fault, uc->reg_read(reg("RIP")), uc->reg_read(reg("RAX")),
+                                        uc->reg_read(reg("RCX")), uc->reg_read(reg("RDX")), uc->reg_read(reg("RSP")));
+        if (more_calls != 0) {
+            // (a run cut off is so after as many calls as its compiler's instructions let it make)
+            if (exit == compare::kExitTruncated) fp.deps.emplace_back("...");
+            else fp.deps.push_back(std::format("{} calls more, {:x}", more_calls, sum));
         }
         fp.exit = exit;
         fp.truncated = exit == compare::kExitTruncated;
-        fp.cov.assign(covered.begin(), covered.end());
+        for (std::size_t k = 0; k < covered.size(); ++k)
+            if (covered[k]) fp.cov.push_back(static_cast<std::int64_t>(own->first + k));
         if (exit == compare::kExitReturned) {
-            fp.ret = novalue ? 0 : static_cast<std::int64_t>(uc->reg_read(reg("RAX")));
+            const bool floating = result_kind == kFloatFour || result_kind == kFloatEight;   // (in XMM0)
+            std::uint64_t result = uc->reg_read(reg(floating ? "XMM0" : "RAX"));
+            if (rebuilt)
+                if (const auto o = context.originals.find(result); o != context.originals.end()) result = o->second;   // (a function given back)
+            if (result >= kStackBase && result < kStackBase + kStackSize) result = kStackBase;   // (a place in the frame: laid out differently)
+            // (what it leaves above the part of RAX it sets is no result)
+            const auto original = rebuilt ? context.originals.find(entry) : context.originals.end();
+            if (const auto known = context.arguments.find(original != context.originals.end() ? original->second : entry); known != context.arguments.end() && !floating)
+                result &= mask_of(known->second.result);
+            if (how.pair && result_kind == 0) {   // (both words of it, as one number)
+                std::uint64_t high = uc->reg_read(reg("RDX"));
+                if (rebuilt)
+                    if (const auto o = context.originals.find(high); o != context.originals.end()) high = o->second;
+                if (high >= kStackBase && high < kStackBase + kStackSize) high = kStackBase;
+                result ^= (high + 0x9E3779B97F4A7C15) * 0xBF58476D1CE4E5B9;
+            }
+            if (result_kind == kLowFourBytes || result_kind == kFloatFour) result &= mask_of(4);   // (a 32-bit result: what is above it nobody may read)
+            fp.ret = result_kind == kNoResult ? 0 : static_cast<std::int64_t>(result);
             fp.ret_width = 64;   // (RAX whole: the high half of a pointer or a 64-bit integer is a result)
-            fp.pop = static_cast<std::int64_t>(uc->reg_read(reg("RSP")) - rsp);
+            fp.pop = static_cast<std::int64_t>(uc->reg_read(reg("RSP")) - machine.rsp());
             bool saved = true;
-            for (const Saved& s : kSaved) saved = saved && uc->reg_read(reg(s.name)) == s.sentinel;
+            for (const Saved& s : kSaved) saved = saved && (!how.saves(s.name) || uc->reg_read(reg(s.name)) == (s.sentinel ^ v.garbage));
             fp.saved = saved;
         }
-        // what it left: the module's writable data, the memory behind the pointer arguments, the environment blocks
+        // what it left: the memory behind the pointer arguments, the environment blocks, the module's writable data
         Bytes left = uc->mem_read(kScratchBase, kScratchSize);
         const Bytes blocks = uc->mem_read(kTebBase, kTebSize + kPebSize);
         left.insert(left.end(), blocks.begin(), blocks.end());
-        for (const Image::Region& r : context.original.regions) {
+        for (std::size_t n = 0; n < context.original.regions.size(); ++n) {
+            const Image::Region& r = context.original.regions[n];
             if (!r.writable) continue;
-            const Bytes now = uc->mem_read(r.va, r.bytes.size());
+            Bytes now = uc->mem_read(r.va, r.bytes.size());
+            // (code in memory that can be written: where the function judged starts, the original's run has its own bytes, the rebuilt one's the jump of
+            // every other function)
+            constexpr std::size_t kNear = 5;
+            if (const std::uint64_t at = entry - r.va; !rebuilt && entry >= r.va && at + kNear <= now.size() && std::equal(now.begin() + static_cast<std::ptrdiff_t>(at), now.begin() + static_cast<std::ptrdiff_t>(at + kNear), r.bytes.begin() + static_cast<std::ptrdiff_t>(at))) {
+                const Image& ran = v.alone ? context.alone : context.running;
+                if (n < ran.regions.size()) std::copy_n(ran.regions[n].bytes.begin() + static_cast<std::ptrdiff_t>(at), kNear, now.begin() + static_cast<std::ptrdiff_t>(at));
+            }
             left.insert(left.end(), now.begin(), now.end());
         }
-        fp.writes = crypto::to_hex(crypto::sha1(left));
+        // ... an address in its own frame, or of a rebuilt function, stored there being the same on both sides
+        const auto same = [&](std::uint64_t value) {
+            if (value >= kStackBase && value < kStackBase + kStackSize) return kStackBase;
+            if (rebuilt)
+                if (const auto o = context.originals.find(value); o != context.originals.end()) return o->second;
+            return value;
+        };
+        for (std::size_t at = 0; at + 8 <= left.size(); at += 8) {
+            std::uint64_t value = 0;
+            std::memcpy(&value, left.data() + at, 8);
+            if (const std::uint64_t as = same(value); as != value) std::memcpy(left.data() + at, &as, 8);
+        }
+        // ... and what it changed of the pages it was given on the way (but for the stack's own)
+        std::string more;
+        for (const std::uint64_t page : machine.pages()) {
+            if (page < kStackBase && page + 0x1000000 >= kStackBase) continue;
+            const Bytes now = uc->mem_read(page, kPage);
+            const ByteView was = machine.filled(page);
+            if (std::ranges::equal(now, was)) continue;
+            for (std::size_t at = 0; at < kPage; at += 8) {
+                std::uint64_t value = 0, before = 0;
+                std::memcpy(&value, now.data() + at, 8);
+                std::memcpy(&before, was.data() + at, 8);
+                if (value == before) continue;
+                more += std::format("{:x}={:x};", page + at, same(value));
+                if (traced != nullptr) traced->elsewhere[page + at] = same(value);
+            }
+        }
+        Bytes all = left;
+        all.insert(all.end(), more.begin(), more.end());
+        fp.writes = crypto::to_hex(crypto::sha1(all));
+        if (traced != nullptr) {
+            traced->left = std::move(left);
+            for (const Saved& s : kSaved) traced->saved += !how.saves(s.name) || uc->reg_read(reg(s.name)) == s.sentinel ? "" : std::format(" {}={:x}", s.name, uc->reg_read(reg(s.name)));
+        }
     } catch (const emulate::unicorn_uc::UcFault& e) {   // (the machine could not be set up: no observation)
         fp.err = std::string("emulator: ") + e.what();
     }
@@ -596,17 +1031,19 @@ compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_
 
 namespace {
 
-constexpr std::uint64_t kRetStub = Win64Lane::kScratchBase + Win64Lane::kScratchSize - 0x10;   // a `ret` a repaired code pointer leads to
-constexpr std::size_t kRepairSlots = 15;          // places a repair points at, 0x800 apart from kRepairBase (below the `ret`)
-constexpr int kRepairSteps = 6;                   // repairs in a row on one input
-constexpr std::size_t kRepairSeeds = 8;           // inputs repaired at most
 constexpr int kSwitchRuns = 40;                   // runs spent on the cases of switches
 constexpr std::uint64_t kMostCases = 64;          // a bound above this is not taken for a switch's
-constexpr std::size_t kMostBranches = 4096;       // decisions a trace keeps (a loop makes one each time round)
+constexpr std::size_t kMostBranches = 1024;       // decisions a trace keeps (a loop makes one each time round)
+constexpr int kGuidedRuns = 384;                  // runs of the original spent turning comparisons
+constexpr int kGuidedKept = 64;                   // inputs of those kept
+constexpr std::uint64_t kTraceIdle = 6000;        // ... that goes round in a loop: it is left after so many
+constexpr std::uint64_t kTraceSteps = 40000;      // instructions of a run that is only looked at
 
 // One instruction of the original as the trace reads it.
 struct Decoded {
     enum class What : std::uint8_t { Other, Compare, Decision, Load, Call, Neutral };
+    // What it does to where values came from.
+    enum class Moves : std::uint8_t { Nothing, Writes, Copy, Load, Store, Lea, Push, Pop, Arithmetic, Choose, SignExtendRax, Wide, VectorLoad, VectorStore };
     What what = What::Other;
     guided::CompareOp op = guided::CompareOp::Other;
     std::string cc;                                     // Decision: the condition
@@ -615,45 +1052,205 @@ struct Decoded {
     std::uint32_t size = 0;
     std::vector<std::optional<Win64Lane::Operand>> ops;
     bool indirect = false;                              // an indirect jmp
+    Moves moves = Moves::Nothing;
+    bool is_signed = false;                             // Copy, Load: the value is sign-extended
+    guided::Origin::Op does = guided::Origin::Op::Add;  // Arithmetic (`sub`: Add, `less` set)
+    bool less = false;
+    std::string vector;                                 // VectorLoad, VectorStore: the register ("XMM3")
+    unsigned vector_size = 16;
 };
+
+// How many of a function's instructions its start leads to, padding left out: what stands behind them belongs to nothing that calls it. All of them where a jump
+// goes through a register or a table: where it leads is not to be seen.
+std::int64_t reached_from_start(const std::vector<platforms::Insn>& all, std::uint64_t start) {
+    std::map<std::uint64_t, const platforms::Insn*> at;
+    for (const platforms::Insn& insn : all) at.emplace(static_cast<std::uint64_t>(insn.address), &insn);
+    const auto is_padding = [](const platforms::Insn& insn) { return insn.mnemonic == "nop" || insn.mnemonic == "int3"; };
+    std::set<std::uint64_t> seen;
+    std::vector<std::uint64_t> todo{start};
+    std::int64_t count = 0;
+    while (!todo.empty()) {
+        std::uint64_t address = todo.back();
+        todo.pop_back();
+        for (auto i = at.find(address); i != at.end() && seen.insert(address).second; i = at.find(address)) {
+            const platforms::Insn& insn = *i->second;
+            count += is_padding(insn) ? 0 : 1;
+            address += insn.size;
+            if (insn.mnemonic.find("ret") != std::string::npos || insn.mnemonic == "int3" || insn.mnemonic == "ud2" || insn.mnemonic == "hlt") break;
+            if (!insn.mnemonic.starts_with("j") && !insn.mnemonic.starts_with("loop")) continue;
+            const std::optional<std::uint64_t> to = insn.op_str.starts_with("0x") ? text::parse_int<std::uint64_t>(std::string_view(insn.op_str).substr(2), 16) : std::nullopt;
+            if (!to) return std::ranges::count_if(all, [&](const platforms::Insn& one) { return !is_padding(one); });
+            todo.push_back(*to);
+            if (insn.mnemonic == "jmp") break;
+        }
+    }
+    return count;
+}
 
 Decoded decode(const platforms::Insn& insn) {
     Decoded d;
     d.size = insn.size;
     const std::string_view m = insn.mnemonic;
     d.ops = Win64Lane::operands(insn.op_str);
+    const auto kind_is = [&](std::size_t k, Win64Lane::Operand::Kind kind) { return d.ops.size() > k && d.ops[k] && d.ops[k]->kind == kind; };
+    using Kind = Win64Lane::Operand::Kind;
     const auto first_is = [&](std::string_view full) {
-        if (d.ops.empty() || !d.ops[0] || d.ops[0]->kind != Win64Lane::Operand::Kind::Reg) return false;
+        if (!kind_is(0, Kind::Reg)) return false;
         const std::optional<Gpr> g = gpr(d.ops[0]->reg);
         return g && g->full == full;
     };
+    const bool to_register = kind_is(0, Kind::Reg);
     if (m == "jmp") {
-        d.indirect = !d.ops.empty() && d.ops[0] && d.ops[0]->kind != Win64Lane::Operand::Kind::Imm;
+        d.indirect = !d.ops.empty() && d.ops[0] && d.ops[0]->kind != Kind::Imm;
     } else if (m.starts_with("j") || m.starts_with("set") || m.starts_with("cmov")) {
         const std::string_view cc = m.substr(m.starts_with("j") ? 1 : m.starts_with("set") ? 3 : 4);
         if (Win64Lane::condition(cc, 0, 0)) {
             d.what = Decoded::What::Decision;
             d.cc = std::string(cc);
             d.jump = m.starts_with("j");
+            d.moves = d.jump ? Decoded::Moves::Nothing : m.starts_with("cmov") ? Decoded::Moves::Choose : Decoded::Moves::Writes;
         }
     } else if (m == "cmp" || m == "test" || m == "sub" || m == "and" || m == "or" || m == "xor" || m == "add" || m == "dec" || m == "inc") {
-        const bool zeroing = m == "xor" && d.ops.size() == 2 && d.ops[0] && d.ops[1] && d.ops[0]->kind == Win64Lane::Operand::Kind::Reg &&
-                             d.ops[1]->kind == Win64Lane::Operand::Kind::Reg && d.ops[0]->reg == d.ops[1]->reg;
+        const bool zeroing = m == "xor" && kind_is(0, Kind::Reg) && kind_is(1, Kind::Reg) && d.ops[0]->reg == d.ops[1]->reg;
+        d.writes = m != "cmp" && m != "test";
         if (!first_is("RSP") && !first_is("RBP") && !zeroing) {
             d.what = Decoded::What::Compare;
             d.op = m == "cmp" || m == "sub" ? guided::CompareOp::Other : guided::parse_compare_op(m);
-            d.writes = m != "cmp" && m != "test";
         }
-    } else if ((m == "mov" || m == "movzx" || m == "movsx" || m == "movsxd") && d.ops.size() == 2 && d.ops[0] && d.ops[1] &&
-               d.ops[0]->kind == Win64Lane::Operand::Kind::Reg && d.ops[1]->kind == Win64Lane::Operand::Kind::Mem) {
-        d.what = Decoded::What::Load;
+        if (d.writes) {
+            d.moves = zeroing ? Decoded::Moves::Writes : Decoded::Moves::Arithmetic;
+            d.less = m == "sub" || m == "dec";
+            d.does = m == "and" ? guided::Origin::Op::And : m == "or" ? guided::Origin::Op::Or : m == "xor" ? guided::Origin::Op::Xor : guided::Origin::Op::Add;
+        }
+    } else if ((m == "mov" || m == "movabs" || m == "movzx" || m == "movsx" || m == "movsxd") && d.ops.size() == 2 && d.ops[0] && d.ops[1]) {
+        d.what = to_register && kind_is(1, Kind::Mem) ? Decoded::What::Load : Decoded::What::Neutral;
+        d.is_signed = m == "movsx" || m == "movsxd";
+        d.moves = !to_register ? Decoded::Moves::Store : kind_is(1, Kind::Mem) ? Decoded::Moves::Load : kind_is(1, Kind::Reg) ? Decoded::Moves::Copy : Decoded::Moves::Writes;
     } else if (m == "call") {
         d.what = Decoded::What::Call;
-    } else if (m.starts_with("mov") || m == "lea" || m == "nop" || m == "push" || m == "pop") {
+    } else if (m == "lea" || m == "push" || m == "pop") {
         d.what = Decoded::What::Neutral;   // (leaves the flags as they were)
+        d.moves = m == "lea" ? Decoded::Moves::Lea : m == "push" ? Decoded::Moves::Push : Decoded::Moves::Pop;
+    } else if (m == "nop") {
+        d.what = Decoded::What::Neutral;
+    } else if (m == "shl" || m == "shr" || m == "imul" || m == "neg" || m == "not") {
+        d.moves = m == "imul" && d.ops.size() == 1 ? Decoded::Moves::Wide : Decoded::Moves::Arithmetic;
+        d.does = m == "shl" ? guided::Origin::Op::ShiftLeft : m == "shr" ? guided::Origin::Op::ShiftRight : m == "imul" ? guided::Origin::Op::Multiply
+                 : m == "neg" ? guided::Origin::Op::Negate : guided::Origin::Op::Not;
+    } else if (m == "cdqe") {
+        d.what = Decoded::What::Neutral;
+        d.moves = Decoded::Moves::SignExtendRax;
+    } else if (m == "mul" || m == "div" || m == "idiv" || m == "cdq" || m == "cqo" || m == "cwde" || m == "cpuid" || m == "rdtsc") {
+        d.moves = Decoded::Moves::Wide;
+    } else {
+        if (m.starts_with("mov")) d.what = Decoded::What::Neutral;
+        d.moves = Decoded::Moves::Writes;
+        if (m == "movups" || m == "movaps" || m == "movdqu" || m == "movdqa" || m == "movupd" || m == "movapd" || m == "movq" || m == "movd" || m == "movsd" || m == "movss") {
+            d.vector_size = m == "movq" || m == "movsd" ? 8 : m == "movd" || m == "movss" ? 4 : 16;
+            const auto parts = text::split(insn.op_str, ',');
+            for (std::size_t k = 0; k < 2 && parts.size() == 2; ++k)
+                if (const std::string_view name = text::trim(parts[k], " "); name.starts_with("xmm") && kind_is(1 - k, Kind::Mem)) {
+                    d.vector = text::upper(name);
+                    d.moves = k == 0 ? Decoded::Moves::VectorLoad : Decoded::Moves::VectorStore;
+                }
+        }
+        if (d.moves == Decoded::Moves::Writes && d.vector.empty())
+            if (const std::string_view name = text::trim(std::string_view(insn.op_str).substr(0, std::string_view(insn.op_str).find(',')), " "); name.starts_with("xmm")) d.vector = text::upper(name);
     }
     return d;
 }
+
+// Where the values in the registers and in the memory the function wrote came from, kept as it runs.
+class Followed {
+public:
+    using Origin = guided::Origin;
+    // `args_at`: where the first argument's home is; the others follow, eight bytes apart.
+    Followed(std::uint64_t args_at, const std::vector<std::int64_t>& args, const Called& how) : args_at_(args_at), how_(how) {
+        const std::span<const std::string_view> in = how.registers();
+        for (std::size_t k = 0; k < in.size() && k < args.size(); ++k) registers_[std::string(in[k])] = {Origin::Kind::Arg, k, {}, 8, {}, static_cast<std::uint64_t>(args[k])};
+    }
+
+    std::optional<Origin> of_register(std::string_view name) const {
+        const std::optional<Gpr> g = gpr(name);
+        if (!g || g->high) return std::nullopt;
+        const auto it = registers_.find(g->full);
+        return it == registers_.end() ? std::nullopt : std::optional(it->second);
+    }
+
+    // What `size` bytes at `address` hold, now `value`.
+    std::optional<Origin> of_memory(std::uint64_t address, unsigned size, std::uint64_t value) const {
+        if (auto it = written_.upper_bound(address); it != written_.begin()) {
+            --it;
+            const auto& [from, held] = *it;
+            if (address + size <= from + held.size) {
+                if (!held.origin) return std::nullopt;
+                if (held.block) return of_memory_itself(held.origin->index + (address - from), size, value);
+                Origin o = *held.origin;
+                if (address != from) o.done(Origin::Op::ShiftRight, 8 * (address - from), 8);
+                if (size < 8) o.done(Origin::Op::ZeroExtend, size, 8);
+                return o;
+            }
+            if (address < from + held.size) return std::nullopt;   // (partly)
+        }
+        if (const auto next = written_.lower_bound(address); next != written_.end() && next->first < address + size) return std::nullopt;
+        return of_memory_itself(address, size, value);
+    }
+
+    void set(std::string_view name, std::optional<Origin> origin) {
+        const std::optional<Gpr> g = gpr(name);
+        if (!g) return;
+        if (!origin || g->high || g->size < 4 || origin->steps.size() > kMostSteps) registers_.erase(std::string(g->full));
+        else registers_.insert_or_assign(std::string(g->full), std::move(*origin));
+    }
+    void set_vector(const std::string& name, std::optional<std::uint64_t> address) {
+        if (address) vectors_[name] = *address;
+        else vectors_.erase(name);
+    }
+    void write(std::uint64_t address, unsigned size, std::optional<Origin> origin) { put(address, {size, std::move(origin), false}); }
+    void write_vector(std::uint64_t address, unsigned size, const std::string& name) {
+        const auto from = vectors_.find(name);
+        put(address, from == vectors_.end() ? Held{size, std::nullopt, true} : Held{size, Origin{Origin::Kind::Memory, from->second, {}, size, {}, 0}, true});
+    }
+    void call() {
+        for (const std::string_view r : {"RAX", "RCX", "RDX", "R8", "R9", "R10", "R11"}) registers_.erase(std::string(r));
+        if (how_.convention == Convention::SystemV)
+            for (const std::string_view r : {"RSI", "RDI"}) registers_.erase(std::string(r));
+        for (const std::string_view r : {"XMM0", "XMM1", "XMM2", "XMM3", "XMM4", "XMM5"}) vectors_.erase(std::string(r));
+    }
+
+private:
+    static constexpr std::size_t kMostSteps = 12;
+    struct Held {
+        unsigned size = 8;
+        std::optional<Origin> origin;   // nullopt: a value nothing is known of
+        bool block = false;             // a copy of memory, byte for byte: `origin` is its first byte
+    };
+
+    std::optional<Origin> of_memory_itself(std::uint64_t address, unsigned size, std::uint64_t value) const {
+        if (address >= Win64Lane::kStackBase && address < Win64Lane::kStackBase + Win64Lane::kStackSize) {
+            if (address < args_at_ + 8 * how_.registers().size() || (address - args_at_) % 8 + size > 8) return std::nullopt;
+            const std::uint64_t number = (address - args_at_) / 8;
+            if (number >= Win64Lane::kMostArguments || (address - args_at_) % 8 != 0) return std::nullopt;
+            return Origin{Origin::Kind::Arg, number, {}, size, {}, value};
+        }
+        return Origin{Origin::Kind::Memory, address, {}, size, {}, value};
+    }
+
+    void put(std::uint64_t address, Held held) {
+        if (written_.size() > 4096) written_.clear();   // (a long loop over memory: what it writes is not looked back at)
+        auto it = written_.lower_bound(address);
+        if (it != written_.begin())
+            if (const auto before = std::prev(it); before->first + before->second.size > address) it = before;
+        while (it != written_.end() && it->first < address + held.size) it = written_.erase(it);
+        written_.emplace(address, std::move(held));
+    }
+
+    std::uint64_t args_at_ = 0;
+    Called how_;
+    std::map<std::string, Origin, std::less<>> registers_;
+    std::map<std::string, std::uint64_t> vectors_;   // a vector register holding a copy of memory: from where
+    std::map<std::uint64_t, Held> written_;
+};
 
 // The register's value as wide as it is (AH: bits 8-15).
 std::uint64_t register_value(core16::Uc& uc, std::string_view name) {
@@ -690,16 +1287,9 @@ std::optional<Win64Lane::Trace> Win64Lane::trace(const Context& context, std::ui
     const platforms::Decoder& decoder = decoders.get(platforms::Arch::X86, 64);
     Trace t;
     try {
-        Ready made = ready(context, entry, v, false);
-        core16::Uc& uc = *made.uc;
-        const std::uint64_t result = static_cast<std::uint64_t>(v.stub_ret.value_or(0));
-        uc.hook_add_code(
-            [&](core16::Uc& m, std::uint64_t address, std::uint32_t) {
-                const std::size_t k = static_cast<std::size_t>((address - kLandingBase) / 16);
-                if (k < made.landed.size()) m.reg_write(reg("RAX"), answer(context, made.landed[k], v));
-            },
-            kLandingBase, kLandingBase + made.landing_size - 1);
-        uc.hook_add_insn_syscall([&](core16::Uc& m) { m.reg_write(reg("RAX"), result); });
+        Machine made(context, entry, v, false);
+        core16::Uc& uc = made.uc();
+        made.listen(nullptr);
 
         std::unordered_map<std::uint64_t, Decoded> code;   // the instructions met, by address
         const auto decoded = [&](std::uint64_t address) -> const Decoded* {
@@ -716,41 +1306,164 @@ std::optional<Win64Lane::Trace> Win64Lane::trace(const Context& context, std::ui
             if (one.empty()) return nullptr;
             return &code.emplace(address, decode(one[0])).first->second;
         };
-        // where a register's value was loaded from, while it holds it: (address, size)
-        std::unordered_map<std::string_view, std::pair<std::uint64_t, unsigned>> loaded_from;
-        std::unordered_map<std::uint64_t, std::uint64_t> loads;   // an 8-byte value loaded -> where it was last loaded from
         std::optional<guided::Compare> pending;                   // the comparison the next decision reads
         guided::Observation& o = t.observation;
-        o.args_at = made.rsp + 8;                                 // the home of argument 0; the others follow, eight bytes apart
+        const Called how = called(context, entry);
+        o.args_at = made.rsp() + static_cast<std::uint64_t>(how.args_at());   // the home of argument 0; the others follow, eight bytes apart
         o.stack_low = kStackBase;
-        o.stack_high = made.rsp + 8;
+        o.stack_high = made.rsp() + 8;
+        if (how.convention == Convention::SystemV) o.stack_args_at = made.rsp() + static_cast<std::uint64_t>(how.on_stack());
+        Followed followed(*o.args_at, v.args, how);
+        std::optional<std::size_t> asked;                         // a call was made when so many had been answered
+        std::uint64_t since_new = 0;                              // instructions of its own since the last that had not run before
+        const Decoded* last = nullptr;                            // the last instruction of its own that began
 
-        const auto value_of = [&](const Operand& op, unsigned size, std::uint64_t next, std::optional<std::uint64_t>& at) -> std::optional<std::uint64_t> {
+
+        struct Value {
+            std::optional<std::uint64_t> value, at;
+            std::optional<guided::Origin> from;
+        };
+        const auto value_of = [&](const Operand& op, unsigned size, std::uint64_t next) -> Value {
             switch (op.kind) {
-            case Operand::Kind::Imm: return op.imm & mask_of(size);
+            case Operand::Kind::Imm: return {op.imm & mask_of(size), std::nullopt, std::nullopt};
             case Operand::Kind::Reg: {
-                const std::optional<Gpr> g = gpr(op.reg);
-                if (!g->high)
-                    if (const auto f = loaded_from.find(g->full); f != loaded_from.end() && f->second.second >= size) at = f->second.first;
-                return register_value(uc, op.reg) & mask_of(size);
+                Value v{register_value(uc, op.reg) & mask_of(size), std::nullopt, followed.of_register(op.reg)};
+                if (v.from && v.from->steps.empty() && v.from->kind == guided::Origin::Kind::Memory && v.from->size >= size) v.at = v.from->index;
+                return v;
             }
             case Operand::Kind::Mem: {
-                at = address_of(uc, op, next);
-                return read_le(uc, *at, size);
+                Value v;
+                v.at = address_of(uc, op, next);
+                made.make_ready(*v.at, size);
+                v.value = read_le(uc, *v.at, size);
+                if (v.value) v.from = followed.of_memory(*v.at, size, *v.value);
+                return v;
             }
             }
-            return std::nullopt;
+            return {};
+        };
+        // What the instruction does to where values came from (before it runs; `taken`: a cmov that moves).
+        const auto move = [&](const Decoded& d, std::uint64_t next, bool taken) {
+            using Moves = Decoded::Moves;
+            using Op = guided::Origin::Op;
+            const Operand* const to = !d.ops.empty() && d.ops[0] ? &*d.ops[0] : nullptr;
+            const Operand* const from = d.ops.size() > 1 && d.ops[1] ? &*d.ops[1] : nullptr;
+            const auto writes = [&](std::optional<guided::Origin> origin) {   // the first operand
+                if (to == nullptr) return;
+                if (to->kind == Operand::Kind::Reg) followed.set(to->reg, std::move(origin));
+                else if (to->kind == Operand::Kind::Mem) followed.write(address_of(uc, *to, next), to->size != 0 ? to->size : 8, std::move(origin));
+            };
+            switch (d.moves) {
+            case Moves::Nothing: break;
+            case Moves::Writes:
+                if (!d.vector.empty()) followed.set_vector(d.vector, std::nullopt);
+                else writes(std::nullopt);
+                break;
+            case Moves::Choose:
+                if (!taken) break;
+                [[fallthrough]];
+            case Moves::Copy:
+            case Moves::Load: {
+                const unsigned size = from == nullptr ? 0 : from->size != 0 ? from->size : to->size;
+                Value v = from == nullptr ? Value{} : value_of(*from, size, next);
+                if (v.from && size < 8) v.from->done(d.is_signed ? Op::SignExtend : Op::ZeroExtend, size, d.is_signed ? to->size : 8);
+                writes(std::move(v.from));
+                break;
+            }
+            case Moves::Store: {
+                const unsigned size = to == nullptr ? 8 : to->size != 0 ? to->size : from != nullptr && from->size != 0 ? from->size : 8;
+                std::optional<guided::Origin> origin = from != nullptr && from->kind == Operand::Kind::Reg ? followed.of_register(from->reg) : std::nullopt;
+                if (to != nullptr) followed.write(address_of(uc, *to, next), size, std::move(origin));
+                break;
+            }
+            case Moves::Lea: {
+                std::optional<guided::Origin> origin;
+                if (from != nullptr && from->kind == Operand::Kind::Mem) {
+                    const std::uint64_t whole = address_of(uc, *from, next);
+                    if (!from->base.empty() && from->base != "RIP") origin = followed.of_register(from->base);
+                    if (!origin && !from->index.empty()) {
+                        origin = followed.of_register(from->index);
+                        if (origin && from->scale != 1) origin->done(Op::Multiply, from->scale, 8);
+                    }
+                    if (origin) origin->done(Op::Add, whole - origin->value, 8);
+                    if (origin && to->size == 4) origin->done(Op::ZeroExtend, 4, 8);
+                }
+                writes(std::move(origin));
+                break;
+            }
+            case Moves::Push:
+                followed.write(uc.reg_read(reg("RSP")) - 8, 8, to != nullptr && to->kind == Operand::Kind::Reg ? followed.of_register(to->reg) : std::nullopt);
+                break;
+            case Moves::Pop: {
+                const std::uint64_t at = uc.reg_read(reg("RSP"));
+                const std::optional<std::uint64_t> value = read_le(uc, at, 8);
+                writes(value ? followed.of_memory(at, 8, *value) : std::nullopt);
+                break;
+            }
+            case Moves::Arithmetic: {
+                if (to == nullptr || to->kind != Operand::Kind::Reg || to->size < 4) {
+                    writes(std::nullopt);
+                    break;
+                }
+                const unsigned size = to->size;
+                // (`imul r, x, n`: the product of the other two)
+                const bool three = d.ops.size() == 3;
+                const Operand* const other = three ? (d.ops[2] ? &*d.ops[2] : nullptr) : from;
+                Value x = three ? (from != nullptr ? value_of(*from, size, next) : Value{}) : value_of(*to, size, next);
+                Value y = other != nullptr ? value_of(*other, size, next) : Value{d.does == Op::ShiftLeft || d.does == Op::ShiftRight || d.does == Op::Add ? 1 : 0, std::nullopt, std::nullopt};
+                const bool shifts = d.does == Op::ShiftLeft || d.does == Op::ShiftRight;
+                if (!x.value || !y.value) {
+                    writes(std::nullopt);
+                    break;
+                }
+                if (shifts) y.value = *y.value & (size == 8 ? 63 : 31);
+                if (x.from) {
+                    x.from->done(d.does, d.less ? std::uint64_t{0} - *y.value : *y.value, size);
+                    writes(std::move(x.from));
+                } else if (y.from && !shifts) {
+                    if (d.less) y.from->done(Op::Negate, 0, size);
+                    y.from->done(d.does, *x.value, size);
+                    writes(std::move(y.from));
+                } else {
+                    writes(std::nullopt);
+                }
+                break;
+            }
+            case Moves::SignExtendRax: {
+                std::optional<guided::Origin> origin = followed.of_register("RAX");
+                if (origin) origin->done(Op::SignExtend, 4, 8);
+                followed.set("RAX", std::move(origin));
+                break;
+            }
+            case Moves::Wide:
+                followed.set("RAX", std::nullopt);
+                followed.set("RDX", std::nullopt);
+                break;
+            case Moves::VectorLoad: followed.set_vector(d.vector, from != nullptr ? std::optional(address_of(uc, *from, next)) : std::nullopt); break;
+            case Moves::VectorStore:
+                if (to != nullptr) followed.write_vector(address_of(uc, *to, next), d.vector_size, d.vector);
+                break;
+            }
         };
         uc.hook_add_code(
             [&](core16::Uc& m, std::uint64_t address, std::uint32_t) {
-                o.reach.insert(address);
+                if (o.reach.insert(address).second) since_new = 0;
+                else if (++since_new > kTraceIdle) m.emu_stop();
                 const Decoded* d = decoded(address);
+                last = d;
                 if (!d) return;
+                if (asked) {   // (back from a call: what it gave is an answer of the input's, where no function ran for it)
+                    if (const auto& answered = made.answered(); answered.size() == *asked + 1)
+                        followed.set("RAX", guided::Origin{guided::Origin::Kind::Answer, 0, answered.back().first, 8, {}, answered.back().second});
+                    asked.reset();
+                }
                 const std::uint64_t next = address + d->size;
+                if (o.branches.size() >= kMostBranches) return;   // (a long loop: nothing more is asked of it than where it gets to)
+                bool taken = false;
                 switch (d->what) {
                 case Decoded::What::Decision: {
-                    const std::optional<bool> taken = condition(d->cc, m.reg_read(reg("RFLAGS")), m.reg_read(reg("RCX")));
-                    if (o.branches.size() < kMostBranches) o.branches.push_back({address, taken.value_or(false), pending});
+                    taken = condition(d->cc, m.reg_read(reg("RFLAGS")), m.reg_read(reg("RCX"))).value_or(false);
+                    o.branches.push_back({address, taken, pending});
                     break;
                 }
                 case Decoded::What::Compare: {
@@ -762,93 +1475,40 @@ std::optional<Win64Lane::Trace> Win64Lane::trace(const Context& context, std::ui
                     const std::optional<Operand> b = d->ops.size() > 1 ? d->ops[1] : std::optional<Operand>(Operand{Operand::Kind::Imm, 0, "", 1});
                     if (!b) break;
                     c.size = a.size != 0 ? a.size : b->size != 0 ? b->size : 8;
-                    const std::optional<std::uint64_t> av = value_of(a, c.size, next, c.a_at), bv = value_of(*b, c.size, next, c.b_at);
-                    if (!av || !bv) break;
-                    c.a = *av;
-                    c.b = *bv;
-                    pending = c;
-                    if (d->writes && a.kind == Operand::Kind::Reg) loaded_from.erase(gpr(a.reg)->full);   // (all but cmp and test write it)
-                    break;
-                }
-                case Decoded::What::Load: {
-                    const Operand& to = *d->ops[0];
-                    const Operand& from = *d->ops[1];
-                    const unsigned size = from.size != 0 ? from.size : to.size;
-                    const std::uint64_t at = address_of(m, from, next);
-                    const std::optional<Gpr> g = gpr(to.reg);
-                    if (g->high) break;
-                    loaded_from[g->full] = {at, size};
-                    if (size == 8)
-                        if (const std::optional<std::uint64_t> value = read_le(m, at, 8)) loads[*value] = at;
+                    Value av = value_of(a, c.size, next), bv = value_of(*b, c.size, next);
+                    if (!av.value || !bv.value) break;
+                    c.a = *av.value;
+                    c.b = *bv.value;
+                    c.a_at = av.at;
+                    c.b_at = bv.at;
+                    c.a_from = std::move(av.from);
+                    c.b_from = std::move(bv.from);
+                    pending = std::move(c);
                     break;
                 }
                 case Decoded::What::Call:
                     pending.reset();
-                    for (const std::string_view r : {"RAX", "RCX", "RDX", "R8", "R9", "R10", "R11"}) loaded_from.erase(r);
+                    followed.call();
+                    asked = made.answered().size();
                     break;
-                case Decoded::What::Neutral:
-                case Decoded::What::Other:
-                    if (d->what == Decoded::What::Other) pending.reset();
-                    if (!d->ops.empty() && d->ops[0] && d->ops[0]->kind == Operand::Kind::Reg)   // (what it writes holds another value now)
-                        if (const std::optional<Gpr> g = gpr(d->ops[0]->reg)) loaded_from.erase(g->full);
-                    break;
+                case Decoded::What::Other: pending.reset(); break;
+                case Decoded::What::Load:
+                case Decoded::What::Neutral: break;
                 }
+                move(*d, next, taken);
             },
             span.first, span.second - 1);
-        try {
-            run_whole(context, uc, entry);
-        } catch (const emulate::unicorn_uc::UcFault&) {
-            t.faulted = true;
-            // where the faulting address came from: the register it was made of, and where that register's value came from
-            const std::uint64_t rip = uc.reg_read(reg("RIP"));
-            std::vector<std::uint64_t> suspects;
-            const Decoded* d = decoded(rip);
-            if (d == nullptr) {
-                suspects.push_back(rip);   // a call or jump to an address that holds nothing: a code pointer
-                t.fetch = true;
-            } else {
-                for (const std::optional<Operand>& op : d->ops)
-                    if (op && op->kind == Operand::Kind::Mem) {
-                        if (!op->base.empty() && op->base != "RIP") suspects.push_back(register_value(uc, op->base));
-                        if (!op->index.empty()) suspects.push_back(register_value(uc, op->index));
-                        break;
-                    }
-            }
-            for (const std::uint64_t x : suspects) {
-                if (const auto l = loads.find(x); l != loads.end()) {
-                    t.fix = guided::Place{guided::PlaceKind::Addr, l->second, 0};
-                } else if (const auto a = std::ranges::find(v.args, static_cast<std::int64_t>(x)); a != v.args.end()) {
-                    t.fix = guided::Place{guided::PlaceKind::Arg, static_cast<std::uint64_t>(a - v.args.begin()), 0};
-                } else if (static_cast<std::uint64_t>(v.stub_ret.value_or(0)) == x && x != 0) {
-                    t.fix = guided::Place{guided::PlaceKind::StubRet, 0, 0};
-                }
-                if (t.fix) break;
-            }
-        }
+        t.faulted = made.run(kTraceSteps) == kFault;
+        if (t.faulted && last != nullptr)   // the address the last instruction went to
+            for (const std::optional<Operand>& op : last->ops)
+                if (op && op->kind == Operand::Kind::Mem)
+                    for (const std::string& r : {op->base, op->index})
+                        if (!o.bad_pointer && !r.empty() && r != "RIP" && r != "RSP") o.bad_pointer = followed.of_register(r);
+        o.answered = made.answered();
     } catch (const emulate::unicorn_uc::UcFault&) {   // (the machine could not be set up)
         return std::nullopt;
     }
     return t;
-}
-
-Win64Lane::Vector Win64Lane::repaired(const Vector& v, const guided::Place& fix, bool code) {
-    Vector w = v;
-    std::uint64_t to = kRepairBase + 0x800 * (v.mem.size() % kRepairSlots);
-    if (code) {
-        to = kRetStub;
-        if (std::ranges::none_of(w.mem, [](const guided::MemInit& m) { return m.address == kRetStub; })) w.mem.push_back({kRetStub, Bytes{0xC3}});
-    }
-    switch (fix.kind) {
-    case guided::PlaceKind::Arg:
-        if (fix.index >= kMostArguments) return w;
-        if (w.args.size() <= fix.index) w.args.resize(static_cast<std::size_t>(fix.index) + 1, 0);
-        w.args[static_cast<std::size_t>(fix.index)] = static_cast<std::int64_t>(to);
-        break;
-    case guided::PlaceKind::StubRet: w.stub_ret = static_cast<std::int64_t>(to); break;
-    case guided::PlaceKind::Addr:
-    case guided::PlaceKind::Mem: w.mem.push_back({fix.index, le64(to)}); break;
-    }
-    return w;
 }
 
 std::vector<Win64Lane::Vector> Win64Lane::guided_inputs(const Context& context, std::pair<std::uint64_t, std::uint64_t> span, std::span<const Vector> seeds) {
@@ -864,36 +1524,15 @@ std::vector<Win64Lane::Vector> Win64Lane::guided_inputs(const Context& context, 
     };
     std::vector<guided::Seen> seen;
     std::vector<Vector> out;
-    std::vector<std::pair<Vector, Trace>> faulted;   // seeds whose run faulted on an address the input made
     for (const Vector& v : seeds) {
         const std::optional<Trace> t = trace(context, span.first, span, v);
         if (!t) continue;
         fresh(t->observation);
         seen.push_back({to_guided(v), t->observation});
-        if (t->faulted && t->fix && faulted.size() < kRepairSeeds) faulted.emplace_back(v, *t);
     }
     if (seen.empty()) return {};
 
-    // 1. pointers where a run faulted: the place the faulting address came from is given a pointer, until the run gets past
-    for (auto& [v, t] : faulted) {
-        Vector w = v;
-        std::set<std::pair<int, std::uint64_t>> fixed;
-        Trace at = t;
-        for (int step = 0; step < kRepairSteps && at.fix; ++step) {
-            if (!fixed.emplace(static_cast<int>(at.fix->kind), at.fix->index).second) break;   // (the same place again: not the cause)
-            w = repaired(w, *at.fix, at.fetch);
-            const std::optional<Trace> next = trace(context, span.first, span, w);
-            if (!next) break;
-            if (fresh(next->observation)) {
-                out.push_back(w);
-                seen.push_back({to_guided(w), next->observation});
-            }
-            if (!next->faulted) break;
-            at = *next;
-        }
-    }
-
-    // 2. each case of a switch: a bound compared before an indirect jump, every value up to it in the place the value compared was
+    // 1. each case of a switch: a bound compared before an indirect jump, every value up to it in the place the value compared was
     const bool has_switch = [&] {
         thread_local platforms::DecoderSet decoders;
         ByteView code;
@@ -939,51 +1578,296 @@ std::vector<Win64Lane::Vector> Win64Lane::guided_inputs(const Context& context, 
         }
     }
 
-    // 3. each comparison before a jump turned the other way (verify/guided)
+    // 2. each comparison before a jump turned the other way (verify/guided)
     const guided::Run run = [&](const guided::Input& in) -> std::optional<guided::Observation> {
         const std::optional<Trace> t = trace(context, span.first, span, from_guided(in));
         if (!t) return std::nullopt;
         return t->observation;
     };
     guided::Options options;
-    options.budget = lane_common::kGuidedBudget;
-    options.keep = lane_common::kMaxGuided;
+    options.budget = kGuidedRuns;
+    options.keep = kGuidedKept;
     options.seed = span.first & 0xFFFF;
     options.machine = machine;
     options.observed = seen;
+    options.pointers = {kScratchBase + 0x5000, kScratchBase + 0x2800};
     for (const guided::Input& g : guided::guided_inputs(run, {}, options)) out.push_back(from_guided(g));
     return out;
 }
 
+std::map<std::size_t, std::uint8_t> Win64Lane::narrow_parameters(std::string_view text, bool system_v) {
+    std::map<std::size_t, std::uint8_t> out;
+    const std::size_t brace = text.find("\n{"), close = brace == std::string_view::npos ? brace : text.rfind(')', brace);
+    const std::size_t open = close == std::string_view::npos ? close : text.rfind('(', close);
+    if (open == std::string_view::npos) return out;
+    std::size_t number = 0, floating = 0;
+    for (const std::string_view whole : text::split(text.substr(open + 1, close - open - 1), ',')) {
+        const std::string_view one = text::trim(whole);
+        const std::string_view type = one.substr(0, one.find_first_of(" *"));
+        const bool plain = one.find_first_of("*[") == std::string_view::npos;
+        if (system_v && plain && type.starts_with("float")) {
+            ++floating;
+            continue;
+        }
+        static constexpr std::string_view kOne[] = {"char", "bool", "int1", "uint1", "xunknown1"}, kTwo[] = {"int2", "uint2", "xunknown2"},
+                                          kFour[] = {"int4", "uint4", "xunknown4"};
+        if (plain && std::ranges::find(kOne, type) != std::end(kOne)) out[number] = 1;
+        else if (plain && std::ranges::find(kTwo, type) != std::end(kTwo)) out[number] = 2;
+        else if (plain && std::ranges::find(kFour, type) != std::end(kFour)) out[number] = 4;
+        ++number;
+    }
+    return out;
+}
+
+bool Win64Lane::differs_by_place_alone(const Context& context, const Item& item, const Vector& v) {
+    return std::ranges::any_of(kPlaces, [&](std::uint64_t place) { return differs_by_place(context, item, v, place); });
+}
+
+namespace {
+
+// What a call was given, apart: `4007aaf0`, `1`, `stack`.
+std::vector<std::string> parts(const std::string& call) {
+    std::vector<std::string> out(1);
+    for (const char c : call)
+        if (c == '(' || c == ',' || c == ')') out.emplace_back();
+        else out.back() += c;
+    return out;
+}
+
+}  // namespace
+
+compare::Fingerprint Win64Lane::less_its_garbage(const Context& context, const Item& item, const Vector& v, const compare::Fingerprint& first, compare::Fingerprint made) {
+    constexpr std::uint64_t kGarbage = 0x5B6D3A17C4E92F80;
+    Vector other = v;
+    other.garbage = kGarbage;
+    Traced a, a_other, b;
+    const compare::Fingerprint moved = fingerprint(context, item.va, other, false, item.result_kind, std::nullopt, &a_other);
+    (void)fingerprint(context, item.va, v, false, item.result_kind, std::nullopt, &a);
+    const auto decided = [&] {   // (what it does, or whom it calls, is another thing altogether)
+        if (moved.exit != first.exit || moved.deps.size() != first.deps.size()) return true;
+        for (std::size_t k = 0; k < first.deps.size(); ++k) {
+            const std::vector<std::string> x = parts(first.deps[k]), y = parts(moved.deps[k]);
+            if (x.size() != y.size() || x[0] != y[0]) return true;
+        }
+        return false;
+    };
+    if (first.truncated) return made;
+    if (decided()) {
+        made = first;
+        made.truncated = true;
+        return made;
+    }
+    if (made.exit != first.exit || made.deps.size() != first.deps.size()) return made;
+    std::vector<std::string> deps = made.deps;
+    for (std::size_t k = 0; k < first.deps.size(); ++k) {
+        if (first.deps[k] == made.deps[k]) continue;
+        const std::vector<std::string> x = parts(first.deps[k]), y = parts(made.deps[k]), z = parts(moved.deps[k]);
+        if (x.size() != y.size() || x[0] != y[0]) return made;
+        for (std::size_t n = 1; n < x.size(); ++n)
+            if (x[n] != y[n] && x[n] == z[n]) return made;
+        deps[k] = first.deps[k];
+    }
+    if (first.ret != made.ret && first.ret == moved.ret) return made;
+    if (first.writes != made.writes) {
+        (void)fingerprint(context, item.rebuilt_va, v, true, item.result_kind, std::nullopt, &b);
+        if (a.left.size() != b.left.size() || a.left.size() != a_other.left.size()) return made;
+        for (std::size_t at = 0; at < a.left.size(); ++at)
+            if (a.left[at] != b.left[at] && a.left[at] == a_other.left[at]) return made;
+        for (const auto& [at, value] : b.elsewhere)
+            if (!a.elsewhere.contains(at)) return made;
+        for (const auto& [at, value] : a.elsewhere) {
+            const auto there = b.elsewhere.find(at), another = a_other.elsewhere.find(at);
+            if (there != b.elsewhere.end() && there->second == value) continue;
+            const std::uint64_t differs = there == b.elsewhere.end() ? ~std::uint64_t{0} : there->second ^ value;
+            const std::uint64_t garbage = another == a_other.elsewhere.end() ? ~std::uint64_t{0} : another->second ^ value;
+            for (int k = 0; k < 64; k += 8)
+                if ((differs >> k & 0xFF) != 0 && (garbage >> k & 0xFF) == 0) return made;
+        }
+    }
+    made.deps = std::move(deps);
+    made.ret = first.ret;
+    made.writes = first.writes;
+    return made;
+}
+
+compare::Fingerprint Win64Lane::less_its_place(const Context& context, const Item& item, const Vector& v, const compare::Fingerprint& first, compare::Fingerprint made) {
+    if (first.exit != made.exit || first.truncated || first.deps.size() != made.deps.size()) return made;
+    struct Moved {
+        compare::Fingerprint original, rebuilt;
+    };
+    std::vector<Moved> moved;
+    for (const std::uint64_t place : kPlaces) {
+        Vector on = v;
+        on.lower = place;
+        Moved m{fingerprint(context, item.va, on, false, item.result_kind, std::pair{item.va, item.end}), fingerprint(context, item.rebuilt_va, on, true, item.result_kind)};
+        if (m.original.exit == first.exit && m.rebuilt.exit == first.exit && m.original.deps.size() == first.deps.size() && m.rebuilt.deps.size() == first.deps.size()) moved.push_back(std::move(m));
+    }
+    for (std::size_t k = 0; k < first.deps.size(); ++k) {
+        if (first.deps[k] == made.deps[k]) continue;
+        const std::vector<std::string> a = parts(first.deps[k]), b = parts(made.deps[k]);
+        if (a.size() != b.size() || a[0] != b[0]) return made;
+        for (std::size_t n = 1; n < a.size(); ++n) {
+            if (a[n] == b[n]) continue;
+            bool a_moves = false, b_moves = false;
+            for (const Moved& m : moved) {
+                const std::vector<std::string> x = parts(m.original.deps[k]), y = parts(m.rebuilt.deps[k]);
+                a_moves = a_moves || (x.size() == a.size() && x[0] == a[0] && x[n] != a[n]);
+                b_moves = b_moves || (y.size() == b.size() && y[0] == b[0] && y[n] != b[n]);
+            }
+            if (!a_moves || !b_moves) return made;
+        }
+    }
+    made.deps = first.deps;
+    if (first.ret != made.ret && std::ranges::any_of(moved, [&](const Moved& m) { return m.original.ret != first.ret; }) &&
+        std::ranges::any_of(moved, [&](const Moved& m) { return m.rebuilt.ret != made.ret; }))
+        made.ret = first.ret;
+    return made;
+}
+
+bool Win64Lane::differs_by_place(const Context& context, const Item& item, const Vector& v, std::uint64_t place) {
+    Vector moved = v;
+    moved.lower = place;
+    const auto left = [&](bool rebuilt, const Vector& on) {
+        Traced t;
+        (void)fingerprint(context, rebuilt ? item.rebuilt_va : item.va, on, rebuilt, item.result_kind, std::nullopt, &t);
+        return t;
+    };
+    const Traced a = left(false, v), b = left(true, v), a_moved = left(false, moved), b_moved = left(true, moved);
+    if (a.left.size() != b.left.size() || a.left.size() != a_moved.left.size() || a.left.size() != b_moved.left.size()) return false;
+    const auto word = [](const Traced& t, std::size_t at) {
+        std::uint64_t w = 0;
+        std::memcpy(&w, t.left.data() + at, std::min<std::size_t>(8, t.left.size() - at));
+        return w;
+    };
+    for (std::size_t at = 0; at < a.left.size(); at += 8)
+        if (const std::uint64_t x = word(a, at), y = word(b, at); x != y && (x == word(a_moved, at) || y == word(b_moved, at))) return false;
+    const auto moves = [](const Traced& t, const Traced& other, std::uint64_t at) {
+        const auto x = t.elsewhere.find(at), y = other.elsewhere.find(at);
+        return x != t.elsewhere.end() && y != other.elsewhere.end() && x->second != y->second;
+    };
+    // (a place found by adding one in the frame to something else is another one too: as many such on both sides)
+    const auto same = [&](const Traced& one, const Traced& one_moved, const Traced& two) {
+        return std::ranges::all_of(one.elsewhere, [&](const auto& w) {
+            const auto there = two.elsewhere.find(w.first);
+            if (there == two.elsewhere.end()) return !one_moved.elsewhere.contains(w.first);
+            return (there->second == w.second || (moves(a, a_moved, w.first) && moves(b, b_moved, w.first)));
+        });
+    };
+    return a.elsewhere.size() == b.elsewhere.size() && same(a, a_moved, b) && same(b, b_moved, a);
+}
+
+std::string Win64Lane::difference_told(const Context& context, const Item& item, const Vector& v) {
+    Traced a, b;
+    const compare::Fingerprint fa = fingerprint(context, item.va, v, false, item.result_kind, std::pair{item.va, item.end}, &a);
+    const compare::Fingerprint fb = fingerprint(context, item.rebuilt_va, v, true, item.result_kind, std::nullopt, &b);
+    const auto side = [&](std::string_view name, const compare::Fingerprint& f, const Traced& t) {
+        std::string out = std::format("  {}: {} {}", name, f.exit, t.fault);
+        if (!t.saved.empty() && f.exit == compare::kExitReturned) out += " changed" + t.saved;
+        for (std::size_t k = 0; k < f.deps.size() && k < 8; ++k) out += " | " + f.deps[k];
+        return out + "\n";
+    };
+    std::string out = std::format("  input {}\n", vector_text(v)) + side("original", fa, a) + side(std::format("rebuilt (at {:x})", item.rebuilt_va), fb, b);
+    // where the memory left differs, word by word: an address and what each side has there
+    std::vector<std::pair<std::uint64_t, std::size_t>> spans = {{kScratchBase, kScratchSize}, {kTebBase, kTebSize + kPebSize}};
+    for (const Image::Region& r : context.original.regions)
+        if (r.writable) spans.emplace_back(r.va, r.bytes.size());
+    std::size_t at = 0, told = 0;
+    for (const auto& [va, size] : spans) {
+        for (std::size_t o = 0; o < size && at + size <= std::min(a.left.size(), b.left.size()); o += 8) {
+            std::uint64_t x = 0, y = 0;
+            for (std::size_t k = 0; k < 8 && o + k < size; ++k) {
+                x |= static_cast<std::uint64_t>(a.left[at + o + k]) << (8 * k);
+                y |= static_cast<std::uint64_t>(b.left[at + o + k]) << (8 * k);
+            }
+            if (x != y && ++told <= 8) out += std::format("  at {:x}: {:x} vs {:x}\n", va + o, x, y);
+        }
+        at += size;
+    }
+    for (const auto& [at_, x] : a.elsewhere)
+        if (const auto y = b.elsewhere.find(at_); (y == b.elsewhere.end() || y->second != x) && ++told <= 8)
+            out += std::format("  at {:x}: {:x} vs {}\n", at_, x, y == b.elsewhere.end() ? std::string("unchanged") : std::format("{:x}", y->second));
+    for (const auto& [at_, y] : b.elsewhere)
+        if (!a.elsewhere.contains(at_) && ++told <= 8) out += std::format("  at {:x}: unchanged vs {:x}\n", at_, y);
+    if (told > 8) out += std::format("  ... {} words differ\n", told);
+    return out;
+}
+
 store::Judgement Win64Lane::judge_function(const Context& context, const Item& item) {
+    compare::Fingerprint first;   // the original's, on the input being compared
+    Vector last;   // the last input both sides ran on: of a function that differs, the one they differed on
+    std::set<std::string> longer;                                       // the inputs both sides are given more instructions on
+    std::map<std::string, std::vector<std::int64_t>> cut_off;           // an input the original was cut off on -> what it had reached
+    std::set<std::int64_t> ended;                                       // what the runs that came to their end reached
     const store::Judgement made = lane_common::judged([&]() -> store::Judgement {
         const std::function<compare::Fingerprint(const Vector&)> original = [&](const Vector& v) {
             std::optional<std::string> key;
-            // (traced, the original runs again: where it faults is said too)
-            if (context.sha && !env::flag("CB_WIN64_TRACE")) key = compare::cache_key_text(std::format("win64 {} {} {:x} {:x} {} | {}", kRev, *context.sha, item.va, item.end, item.novalue, vector_text(v)));
-            return lane_common::remembered(context.fingerprints, key, [&] {
-                return fingerprint(context, item.va, v, false, item.novalue, std::pair{item.va, item.end});
+            const std::string input = vector_text(v);
+            const std::uint64_t steps = longer.contains(input) ? kMoreSteps : kMaxSteps;
+            if (context.sha) key = compare::cache_key_text(std::format("win64 {} {} {} {:x} {:x} {} {}| {}", kRev, *context.sha, context.facts, item.va, item.end, item.result_kind, steps == kMaxSteps ? "" : "more ", input));
+            first = lane_common::remembered(context.fingerprints, key, [&] {
+                compare::Fingerprint made = fingerprint(context, item.va, v, false, item.result_kind, std::pair{item.va, item.end}, nullptr, steps);
+                if (made.exit == kFault) made.cov.clear();
+                return made;
             });
+            if (first.truncated) cut_off.insert_or_assign(input, first.cov);
+            else if (first.exit == compare::kExitReturned || first.exit == compare::kExitNeverReturns) ended.insert(first.cov.begin(), first.cov.end());
+            return first;
         };
         const std::function<compare::Fingerprint(const Vector&)> rebuilt = [&](const Vector& v) {
-            return fingerprint(context, item.rebuilt_va, v, true, item.novalue);
+            last = v;
+            // Where the original reaches for memory no program has (an address of -1), how far it got by then is its compiler's own affair: an
+            // instruction that loads what is not used is left out by another. Such a run says nothing, and nothing of it counts as checked.
+            if (first.exit == kFault) return first;
+            compare::Fingerprint made = fingerprint(context, item.rebuilt_va, v, true, item.result_kind, std::nullopt, nullptr, longer.contains(vector_text(v)) ? kMoreSteps : kMaxSteps);
+            // One compiler copies memory with one instruction, the other with a loop: a side cut off where the other came to its end is given more.
+            constexpr std::uint64_t kLonger = 64 * kMaxSteps;
+            if (const compare::Difference d = compare::first_difference(first, made); d == compare::Difference::Deps || d == compare::Difference::Ret) made = less_its_place(context, item, v, first, std::move(made));
+            if (compare::first_difference(first, made) == compare::Difference::Writes && differs_by_place_alone(context, item, v)) made.writes = first.writes;
+            if (compare::first_difference(first, made) != compare::Difference::None) made = less_its_garbage(context, item, v, first, std::move(made));
+            if (made.truncated && !first.truncated) return fingerprint(context, item.rebuilt_va, v, true, item.result_kind, std::nullopt, nullptr, kLonger);
+            if (first.truncated && !made.truncated) {
+                const compare::Fingerprint whole = fingerprint(context, item.va, v, false, item.result_kind, std::nullopt, nullptr, kLonger);
+                // (still going after all that, its calls being the rebuilt one's so far: a loop that does nothing is left out by one compiler and counted to its end
+                // by the other. Nothing is known of this input but that; the function is as weakly checked as one cut off on both sides)
+                const bool still_going = whole.truncated && compare::first_difference(whole, made) == compare::Difference::Exit;
+                if (still_going || whole.exit == kFault || (!whole.truncated && compare::first_difference(whole, made) == compare::Difference::None)) made.exit = compare::kExitTruncated, made.truncated = true;
+            }
+            return made;
         };
         const std::vector<Vector> fixed = vectors();
-        const std::int64_t insns = std::max<std::int64_t>(static_cast<std::int64_t>(item.end - item.va) / 4, 1);
         ByteView code;
         for (const Image::Region& r : context.original.regions)
             if (item.va >= r.va && item.va < r.va + r.bytes.size())
                 code = ByteView(r.bytes).subspan(static_cast<std::size_t>(item.va - r.va), static_cast<std::size_t>(std::min<std::uint64_t>(item.end, r.va + r.bytes.size()) - item.va));
-        const compare::Outcome outcome = compare::compare<Vector>(original, rebuilt, fixed, {}, {.insns = insns},
+        thread_local platforms::DecoderSet decoders;
+        const std::int64_t insns = reached_from_start(decoders.get(platforms::Arch::X86, 64).disasm(code, item.va), item.va);
+        const auto judge = [&] { return compare::compare<Vector>(original, rebuilt, fixed, {}, {.insns = std::max<std::int64_t>(insns, 1), .cut_off_counts_for_new_code = true},
                                                                   [&](const std::set<std::int64_t>&, const std::set<std::int64_t>&) {
                                                                       std::vector<Vector> extra = directed(code, item.va);
                                                                       std::vector<Vector> seeds = fixed;
                                                                       seeds.insert(seeds.end(), extra.begin(), extra.end());
                                                                       for (Vector& v : guided_inputs(context, {item.va, item.end}, seeds)) extra.push_back(std::move(v));
                                                                       return extra;
-                                                                  });
+                                                                  }); };
+        compare::Outcome outcome = judge();
+        // Loops that were cut off in code no run to its end got to: the few inputs that got to most of it are given more instructions, and the whole is judged again.
+        if (outcome.verdict != store::Verdict::Divergent && outcome.limits.contains(store::WeakLimit::Truncated)) {
+            std::set<std::int64_t> seen = ended;
+            for (int n = 0; n < kMostLonger; ++n) {
+                const auto adds = [&](const auto& run) { return std::ranges::count_if(run.second, [&](std::int64_t at) { return !seen.contains(at); }); };
+                const auto best = std::ranges::max_element(cut_off, {}, adds);
+                if (best == cut_off.end() || adds(*best) == 0) break;
+                longer.insert(best->first);
+                seen.insert(best->second.begin(), best->second.end());
+            }
+            if (!longer.empty()) outcome = judge();
+        }
         return {outcome.verdict, outcome.reason, outcome.limit_codes(), outcome.detail};
     });
+    if (made.verdict == store::Verdict::Divergent && env::flag("CB_WIN64_TRACE")) {   // (for the one looking into a verdict)
+        const std::string told = difference_told(context, item, last);
+        std::fputs(std::format("win64: {:x} {}: {}\n{}", item.va, made.reason, made.detail, told).c_str(), stderr);
+    }
     return made;
 }
 
@@ -1038,6 +1922,18 @@ std::optional<build::functions::X64Tools> Win64Lane::find_tools(const std::vecto
     return best;
 }
 
+std::optional<build::functions::X64Tools> Win64Lane::find_clang(const build::functions::X64Tools& tools) {
+    if (tools.clang) return tools;
+    // (<Visual Studio>/VC/Tools/MSVC/<version>/bin/Hostx64/x64/cl.exe; its clang is in VC/Tools/Llvm/x64/bin)
+    stdfs::path folder = tools.cl;
+    for (int up = 0; up < 6 && folder.has_parent_path(); ++up) folder = folder.parent_path();
+    for (const stdfs::path& bin : {folder / "Llvm" / "x64" / "bin", folder / "Llvm" / "bin"})
+        if (auto found = tools_in(bin); found && found->clang) return found;
+    const auto clang = tools::on_path("clang"), link = tools::on_path("lld-link");
+    if (clang && link) return build::functions::X64Tools{*clang, *link, true};
+    return std::nullopt;
+}
+
 // ---- the kind ------------------------------------------------------------------------------------------------------------------
 
 const std::string& Win64Lane::name() const {
@@ -1056,6 +1952,7 @@ Profile Win64Lane::profile(const stdfs::path&) const {
     for (const std::string& o : services_.clang ? build::functions::cflags_x64_clang() : build::functions::cflags_x64()) settings += " " + o;
     settings += " vectors";
     for (const Vector& v : vectors()) settings += " [" + vector_text(v) + "]";
+    if (env::flag("CB_WIN64_TRACE")) settings += " traced";   // (judged anew, so that each difference is told)
     return {crypto::to_hex(crypto::sha1(as_bytes(settings))).substr(0, 12), settings};
 }
 
@@ -1091,12 +1988,38 @@ std::string handed_over(const std::optional<stdfs::path>& dll, const Win64Lane::
     for (const std::string& name : context.pointer_results) out.text(name);
     out.integer(static_cast<std::int64_t>(context.syscall_argc.size()));
     for (const auto& [number, count] : context.syscall_argc) out.integer(number).integer(count);
+    out.integer(static_cast<std::int64_t>(context.originals.size()));
+    for (const auto& [rebuilt, original] : context.originals) out.integer(static_cast<std::int64_t>(rebuilt)).integer(static_cast<std::int64_t>(original));
+    out.integer(static_cast<std::int64_t>(context.narrow.size()));
+    for (const auto& [va, which] : context.narrow) {
+        out.integer(static_cast<std::int64_t>(va)).integer(static_cast<std::int64_t>(which.size()));
+        for (const auto& [k, bytes] : which) out.integer(static_cast<std::int64_t>(k)).integer(bytes);
+    }
     out.integer(static_cast<std::int64_t>(items.size()));
     for (const auto& [name, item] : items) {
         out.text(name).text(item.key).integer(static_cast<std::int64_t>(item.va)).integer(static_cast<std::int64_t>(item.end))
-            .integer(static_cast<std::int64_t>(item.rebuilt_va)).integer(item.novalue ? 1 : 0);
+            .integer(static_cast<std::int64_t>(item.rebuilt_va)).integer(item.result_kind);
     }
     return out.str();
+}
+
+// What the original's own code says of its functions, for the runs that answer a call in place of making it.
+void described(Win64Lane::Context& context, const formats::pe::Image& image) {
+    std::set<std::uint32_t> starts;
+    for (const std::uint32_t rva : image.x64_function_starts()) starts.insert(rva);
+    for (const auto& [rebuilt, original] : context.originals) starts.insert(static_cast<std::uint32_t>(original - context.original.base));
+    std::vector<std::uint64_t> addresses;
+    for (const auto& [rva, reads] : formats::pe_x64_arguments::read(image, starts)) {
+        addresses.push_back(context.original.base + rva);
+        formats::pe_x64_arguments::Arguments& kept = context.arguments.emplace(context.original.base + rva, reads).first->second;
+        if (const auto narrow = context.narrow.find(context.original.base + rva); narrow != context.narrow.end())
+            for (const auto& [k, bytes] : narrow->second) {
+                const std::size_t registers = formats::pe_x64_arguments::integer_registers(kept.convention).size();
+                if (k < registers) kept.integer[k] = std::min(kept.integer[k], bytes);
+                else if (const auto on_stack = kept.stack.find(static_cast<std::uint32_t>(k)); on_stack != kept.stack.end()) on_stack->second = std::min(on_stack->second, bytes);
+            }
+    }
+    Win64Lane::finish(context, addresses);
 }
 
 }  // namespace
@@ -1126,7 +2049,7 @@ Built Win64Lane::build(const Prepared& prepared, const stdfs::path& module_path,
             if (!number || ctx->syscall_argc.contains(*number)) continue;
             std::optional<int> n = services_.import_argc(*e.name);
             if (!n) n = services_.import_argc((e.name->starts_with("Nt") ? "Zw" : "Nt") + e.name->substr(2));
-            if (n) ctx->syscall_argc[*number] = *n;
+            if (n) ctx->syscall_argc[*number] = *n, ctx->declared_syscalls.insert(*number);
         }
     }
     if (services_.import_returns)
@@ -1139,11 +2062,20 @@ Built Win64Lane::build(const Prepared& prepared, const stdfs::path& module_path,
 
     Built built;
     std::map<std::string, Item> items;
+    built.calls_original = true;
     for (const auto& [name, why] : b.dropped) built.missing[name] = why;
+    // (one the linker left out has no place, or the address 0)
+    const auto in_build = [&](std::uint64_t at) { return ctx->rebuilt && at >= ctx->rebuilt->base && at < ctx->rebuilt->end; };
+    // (a function the compiler refused has a stand-in that does nothing: a call of it runs the original's, as a call of any other does)
+    for (const auto& [va, name] : m.made.by_va())
+        if (const auto placed = b.where.find(name); placed != b.where.end() && in_build(placed->second)) ctx->originals[placed->second] = va;
+    const auto result_kind = [&](const std::string& name) {
+        return m.novalue.contains(name) ? kNoResult : m.four_bytes.contains(name) ? kLowFourBytes : m.floats.contains(name) ? kFloatFour : m.doubles.contains(name) ? kFloatEight : 0;
+    };
     for (const auto& [va, name] : m.made.by_va()) {
         if (built.missing.contains(name)) continue;
         const auto placed = b.where.find(name);
-        if (placed == b.where.end()) {
+        if (placed == b.where.end() || !in_build(placed->second)) {
             built.missing[name] = "not in the build";
             continue;
         }
@@ -1153,12 +2085,15 @@ Built Win64Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         const auto next = starts.upper_bound(va);
         item.end = next != starts.end() ? *next : ctx->original.end;
         item.rebuilt_va = placed->second;
-        ctx->originals[placed->second] = va;
-        item.novalue = m.novalue.contains(name);
+        item.result_kind = result_kind(name);
         built.items.push_back(name);
         items[name] = item;
     }
-    for (const auto& [name, code] : b.objects) built.objects[name] = std::format("{} {}", code, m.novalue.contains(name));
+    for (const auto& [name, code] : b.objects) built.objects[name] = std::format("{} {}", code, result_kind(name));
+    for (const auto& [va, name] : m.made.by_va())
+        if (const auto text = p.texts.find(name); text != p.texts.end())
+            if (auto narrow = narrow_parameters(text->second, m.system_v.contains(name)); !narrow.empty()) ctx->narrow.emplace(va, std::move(narrow));
+    described(*ctx, image);
     built.handed = handed_over(b.dll, *ctx, items);
     built.judge = [ctx, items = std::move(items)](const std::string& name) { return judge_function(*ctx, items.at(name)); };
     return built;
@@ -1180,8 +2115,22 @@ Built Win64Lane::reopen(const std::string& handed, const stdfs::path& module_pat
     for (std::int64_t n = in.integer(); n > 0; --n) {
         const auto number = static_cast<std::uint32_t>(in.integer());
         ctx->syscall_argc[number] = static_cast<int>(in.integer());
+        ctx->declared_syscalls.insert(number);   // (as worked out before)
     }
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        const std::uint64_t rebuilt = address();
+        ctx->originals[rebuilt] = address();
+    }
+    for (std::int64_t n = in.integer(); n > 0; --n) {
+        auto& which = ctx->narrow[address()];
+        for (std::int64_t m = in.integer(); m > 0; --m) {
+            const auto k = static_cast<std::size_t>(in.integer());
+            which[k] = static_cast<std::uint8_t>(in.integer());
+        }
+    }
+    described(*ctx, formats::pe::Image::open(module_path));
     Built built;
+    built.calls_original = true;   // (as build() says: every other function is the original's)
     std::map<std::string, Item> items;
     for (std::int64_t n = in.integer(); n > 0; --n) {
         std::string name = in.text();
@@ -1190,8 +2139,7 @@ Built Win64Lane::reopen(const std::string& handed, const stdfs::path& module_pat
         item.va = address();
         item.end = address();
         item.rebuilt_va = address();
-        item.novalue = in.integer() != 0;
-        ctx->originals[item.rebuilt_va] = item.va;
+        item.result_kind = static_cast<int>(in.integer());
         built.items.push_back(name);
         items.emplace(std::move(name), std::move(item));
     }

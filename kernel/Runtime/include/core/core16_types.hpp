@@ -127,6 +127,9 @@ public:
     virtual ~Uc() = default;
     virtual void* handle() const = 0;                                      // the uc_engine
     virtual void mem_map(std::uint64_t address, std::uint64_t size) = 0;
+    // `size` bytes of the caller's, kept where they are and alive for as long as the engine, read and run but not written by the code: false where the
+    // binding has no such memory. `host`, `address` and `size` are whole pages.
+    virtual bool mem_map_shared(std::uint64_t address, std::uint64_t size, const void* host) { (void)address, (void)size, (void)host; return false; }
     virtual void mem_unmap(std::uint64_t address, std::uint64_t size) = 0;
     virtual Bytes mem_read(std::uint64_t address, std::uint64_t size) = 0;
     virtual void mem_write(std::uint64_t address, ByteView data) = 0;
@@ -155,6 +158,11 @@ public:
     virtual void hook_add_insn_out(std::function<void(Uc&, std::uint32_t port, std::uint32_t size, std::uint32_t value)> callback) = 0;
     // A hook on `syscall` (x64): called in its place, the run going on after it (a no-op where the binding has no such hook).
     virtual void hook_add_insn_syscall(std::function<void(Uc&)> callback) { (void)callback; }
+    // Mapped pages the code may read and run and no longer write (a no-op where the binding has no such thing).
+    virtual void mem_read_only(std::uint64_t address, std::uint64_t size) { (void)address, (void)size; }
+    // A hook on a read or write (never a fetch) of an address where nothing is mapped: true when it has mapped something there, and the access is made
+    // again; false leaves it the fault it was (a no-op where the binding has no such hook).
+    virtual void hook_add_mem_unmapped(std::function<bool(Uc&, std::uint64_t address, std::uint32_t size)> callback) { (void)callback; }
     // The same reads, for less (a no-op where the binding is not one that can).
     virtual void speed_up() {}
 };

@@ -53,7 +53,7 @@ Bytes image(bool pdata) {
     code(f, 0x1060, {0xEB, 0x01, 0xC3, 0xC3});                // jumped to; its own jump stays inside it
     code(f, 0x1080, {0xC3});                                  // called from the case
     code(f, 0x10A0, {0xC3});                                  // its address in the data
-    code(f, 0x10C0, {0xC3});                                  // nothing names it
+    code(f, 0x10C0, {0xC3});                                  // nothing names it: aligned, after an end
     put(f, 0x608, kBase + 0x10A0, 8);
     put(f, 0x610, kBase + 0x10A1, 8);                         // (padding: no function)
     put(f, 0x618, kBase + 0x1002, 8);                         // (the middle of one)
@@ -64,8 +64,32 @@ Bytes image(bool pdata) {
 }  // namespace
 
 CB_TEST("formats.pe_x64_flow.functions_without_an_exception_directory", [] {
-    const std::vector<std::uint32_t> want = {0x1000, 0x1020, 0x1040, 0x1060, 0x1080, 0x10A0};
+    const std::vector<std::uint32_t> want = {0x1000, 0x1020, 0x1040, 0x1060, 0x1080, 0x10A0, 0x10C0};
     CB_CHECK(pe::Image::parse(image(false)).x64_function_starts() == want);
+});
+
+// A compiler that pads with no-ops, and a switch whose cases are aligned as functions are: the cases are the function's own, the functions nothing calls are found.
+CB_TEST("formats.pe_x64_flow.no_ops_are_padding_and_a_switchs_cases_are_no_functions", [] {
+    Bytes f = image(false);
+    std::fill(f.begin() + 0x400, f.begin() + 0x600, std::uint8_t{0x90});
+    code(f, 0x1000, {0xFF, 0x24, 0xC5, 0x00, 0x20, 0x00, 0x01});   // jmp qword ptr [rax*8 + 0x1002000]
+    code(f, 0x1010, {0x31, 0xC0, 0xC3});                           // a case
+    code(f, 0x1020, {0x48, 0x8D, 0x0D, 0xF9, 0x10, 0, 0,           // ... another: lea rcx, [2120]; movsxd rax, [rcx + rax*4]; add rax, rcx; jmp rax
+                     0x48, 0x63, 0x04, 0x81, 0x48, 0x01, 0xC8, 0xFF, 0xE0});
+    code(f, 0x1040, {0xC3});                                       // a case of that one
+    code(f, 0x1050, {0x31, 0xC0, 0xC3});                           // a function nothing names
+    code(f, 0x1060, {0x31, 0xC0, 0xEB, 0xBE});                     // a piece of what is before: it jumps back into the middle of it
+    code(f, 0x1070, {0x53, 0x5B, 0xC3});                           // another function
+    std::fill(f.begin() + 0x473, f.begin() + 0x600, std::uint8_t{0xCC});
+    std::fill(f.begin() + 0x600, f.end(), std::uint8_t{0});
+    put(f, 0x600, kBase + 0x1010, 8), put(f, 0x608, kBase + 0x1020, 8);
+    put(f, 0x720, 0x1040 - 0x2120 + (std::uint64_t{1} << 32), 4);
+    const std::vector<std::uint32_t> want = {0x1000, 0x1050, 0x1070};
+    CB_CHECK(pe::Image::parse(f).x64_function_starts() == want);
+    // how long each table is: two addresses and then none; one distance, and then one that leads into another function
+    put(f, 0x724, 0x1051 - 0x2120 + (std::uint64_t{1} << 32), 4);
+    const std::map<std::uint32_t, std::vector<std::uint32_t>> tables = {{0x1000, {0x1010, 0x1020}}, {0x102E, {0x1040}}};
+    CB_CHECK(formats::pe_x64_flow::tables(pe::Image::parse(f), {0x1000, 0x1050, 0x1070}) == tables);
 });
 
 CB_TEST("formats.pe_x64_flow.an_exception_directory_is_believed", [] {
@@ -79,6 +103,7 @@ void read_once(const std::function<Bytes(std::uint32_t at, std::uint32_t end)>& 
     constexpr std::uint32_t kCount = 3000, kUnit = 5, kFirst = 0x2000 + 5 * kCount + 1;
     Bytes f = image(false);
     f.resize(0x600);
+    std::fill(f.begin() + 0x400, f.end(), std::uint8_t{0xCC});   // (only the functions below)
     for (std::uint32_t k = 0; k < kCount; ++k) {   // call each
         const std::size_t at = f.size();
         f.resize(at + 5);

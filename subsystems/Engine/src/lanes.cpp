@@ -285,7 +285,7 @@ private:
         const std::map<std::string, std::string> built_sigs = traits.per_function ? verify::reconstruct::built_signatures(module, *built) : std::map<std::string, std::string>{};
         std::set<std::string> dropped;
         for (const auto& [n, why] : built->missing) dropped.insert(n);
-        const std::set<std::string> tainted = verify::reconstruct::reaches(module.texts, built->items, dropped);
+        const std::set<std::string> tainted = built->calls_original ? std::set<std::string>() : verify::reconstruct::reaches(module.texts, built->items, dropped);
         {
             std::filesystem::create_directories(work);
             fs::write_text(work / "built.mark", std::format("{}\n", std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()));

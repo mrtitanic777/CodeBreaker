@@ -32,6 +32,7 @@ struct Row {
     std::string reason; // why the judge said so, or the compiler's message for NoCompile; empty if none
     std::string detail; // for a divergent function: what differed first (verify::compare::difference_detail); empty if none
     std::string name;   // the function's, for an example of a cause; empty if unknown
+    store::WeakLimits limits = {};   // what kept a function no difference was found in from being proven
 };
 
 struct Cause {
@@ -61,6 +62,12 @@ std::string fold_detail(std::string_view detail);
 // `per_cause` of them: "  deps-differ 723: 81 call sub_N(N) not made; ..." -- what to fix first, by how many it would move.
 std::string render_why(std::span<const Row> rows, std::size_t per_cause = 6);
 
+// For `measure --why`: what kept the functions no difference was found in from being proven, commonest first, each with how many it
+// is the only limit of: those would be proven without it. Empty when there is none.
+std::string render_weak(std::span<const Row> rows);
+// For `measure --each`: a line for each function: its name, its verdict, why, and what differed first.
+std::string render_each(std::span<const Row> rows);
+
 // Which way the pipeline runs: the engine (incremental), or the old direct path.
 enum class Engine { Default, On, Off };
 
@@ -72,7 +79,7 @@ struct Services {
 };
 
 // Measure a module and print the tally. NotFoundError if the module is not found. Returns the exit code.
-int run(const Services& services, std::string_view module, Engine engine, bool why = false);
+int run(const Services& services, std::string_view module, Engine engine, bool why = false, bool each = false);
 
 // The declared command (`measure <module> [--no-engine]`).
 cli::Command command(Services services);

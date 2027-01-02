@@ -58,6 +58,7 @@ inline constexpr int kRevision = 30;
 // How a run ended, in the words the emulator uses; these are the ones the comparer reads.
 inline constexpr std::string_view kExitReturned = "ret";
 inline constexpr std::string_view kExitTruncated = "truncated";
+inline constexpr std::string_view kExitNeverReturns = "never returns";   // it called what does not come back (`exit`): as good an end as a return, of calls and memory alone
 inline constexpr std::string_view kExitWildCall = "wild-call";
 
 // Why a body whose original never came to its end is not judged (Options::meant_end): every run faulted, every run was cut off at the step limit, or some
@@ -165,6 +166,7 @@ private:
     int seen_ = 0, clean_ = 0;
     int meant_ = 0, faulted_ = 0;        // of the runs that did not return: ended as meant, and stopped by a fault (the rest were cut off)
     bool cut_off_ = false;               // a run was
+    bool capped_cut_off_ = false;        // ... and made more calls than are kept
     std::optional<int> ret_bits_;
     std::string detail_;
 };

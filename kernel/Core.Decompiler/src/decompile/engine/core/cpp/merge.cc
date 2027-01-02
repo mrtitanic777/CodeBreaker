@@ -465,6 +465,34 @@ void Merge::mergeRangeMust(VarnodeLocSet::const_iterator startiter,VarnodeLocSet
   }
 }
 
+/// \brief Would a value that is put in a global be there too early, were it calculated into the global at once?
+///
+/// `a = *p; b = p[1]; g0 = a; g8 = b;`: with \b b made the global at 8, that one is written before \b a is stored and, where \b p is the globals' own address,
+/// before what is read through it. CodeBreaker, for 64-bit code; not in upstream Ghidra.
+/// \param data is the function
+/// \param vn is the value
+/// \return \b true if something is read or written through a pointer, or a function called, between the value and its copy
+static bool writesGlobalBeforeRead(Funcdata &data,Varnode *vn)
+
+{
+  if (data.getArch()->getDefaultCodeSpace()->getAddrSize() != 8 || !vn->isWritten() || vn->isPersist()) return false;
+  const PcodeOp *def = vn->getDef();
+  if (def->isMarker()) return false;
+  const Cover *cover = vn->getCover();
+  for(list<PcodeOp *>::const_iterator iter=data.beginOp(CPUI_LOAD);iter!=data.endOp(CPUI_LOAD);++iter) {
+    const PcodeOp *load = *iter;
+    if (load->isDead() || load == def) continue;
+    if (cover->contain(load,2)) return true;
+    const Varnode *read = load->getOut();
+    if (read != (Varnode *)0 && read->isImplied() && read->getCover()->contain(def,2)) return true;	// (read where it is used)
+  }
+  for(list<PcodeOp *>::const_iterator iter=data.beginOp(CPUI_STORE);iter!=data.endOp(CPUI_STORE);++iter)
+    if (!(*iter)->isDead() && cover->contain(*iter,2)) return true;
+  for(int4 i=0;i<data.numCalls();++i)
+    if (cover->contain(data.getCallSpecs(i)->getOp(),2)) return true;
+  return false;
+}
+
 /// \brief Try to force merges of input to output for all p-code ops of a given type
 ///
 /// For a given opcode, run through all ops in the function in block/address order and
@@ -492,6 +520,7 @@ void Merge::mergeOpcode(OpCode opc)
 	vn2 = op->getIn(j);
 	if (!mergeTestBasic(vn2)) continue;
 	if (opc == CPUI_COPY && storesIntoReached(vn1->getHigh(),vn2->getHigh())) continue;
+	if (opc == CPUI_COPY && vn1->isPersist() && writesGlobalBeforeRead(data,vn2)) continue;
 	if (mergeTestRequired(vn1->getHigh(),vn2->getHigh()))
 	  merge(vn1->getHigh(),vn2->getHigh(),false);	// This is a required merge
       }
@@ -1163,6 +1192,7 @@ void Merge::mergeAdjacent(void)
       if ((vn2->getDef()==(PcodeOp *)0)&&(!vn2->isInput())) continue;
       high_in = vn2->getHigh();
       if (!mergeTestAdjacent(high_out,high_in)) continue;
+      if (vn1->isPersist() && writesGlobalBeforeRead(data,vn2)) continue;	// (CodeBreaker)
 
       if (!testCache.intersection(high_in,high_out)) // If no interval intersection
 	merge(high_out,high_in,true);

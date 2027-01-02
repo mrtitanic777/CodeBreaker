@@ -295,7 +295,7 @@ Logs, traces, dumps and kept scratch files.
 | `CB_UPDATE_FROM` | text | Updates: ask this address for the newest release instead of GitHub, and download from where its answer says |
 | `CB_WATCH` | text | Game runtime: watch these guest addresses and log writes *(game runtime)* |
 | `CB_WATCH_LIMIT` | number | Game runtime: most watch hits to log *(game runtime)* |
-| `CB_WIN64_TRACE` | flag | Win64 lane: say where it faulted; no cached verdicts |
+| `CB_WIN64_TRACE` | flag | Win64 lane: for each function that differs, how both runs ended and where the memory they left differs |
 | `CB_XMA_DUMP` | flag | Game runtime: dump XMA audio *(game runtime)* |
 | `CB_XMA_TRACE` | flag | Game runtime: trace XMA audio *(game runtime)* |
 | `DOSRUN_DEBUG` | flag | DOS executive: trace every call |

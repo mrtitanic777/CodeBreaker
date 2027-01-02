@@ -5667,6 +5667,126 @@ static bool pushedStackSegment(Funcdata &data,const PcodeOp *call,ParamActive &t
   return false;
 }
 
+/// \brief Is the trial's storage known to be read by the called function
+///
+/// CodeBreaker: what the function's own instructions read before they write it (FuncProto::getArgumentsRead).
+/// \param trial is the given trial
+/// \return \b true if the called function reads any of it
+bool FuncCallSpecs::readByCallee(const ParamTrial &trial) const
+
+{
+  if (fd == (Funcdata *)0) return false;
+  const vector<VarnodeData> &read(fd->getFuncProto().getArgumentsRead());
+  for(int4 i=0;i<read.size();++i) {
+    if (read[i].space != trial.getAddress().getSpace()) continue;
+    uintb first = trial.getAddress().getOffset();
+    if (read[i].offset < first + trial.getSize() && first < read[i].offset + read[i].size)
+      return true;
+  }
+  return false;
+}
+
+/// \brief Is a value put in this stack location on one of the ways to here, and nothing on another
+///
+/// CodeBreaker: what the location held when the function started, or what a call left there, is nothing.
+/// \param vn is the value of the location, where several ways meet
+/// \return \b true if an instruction on at least one of them stores something in it, and on at least one of them none does
+bool FuncCallSpecs::putOnSomeWay(const Varnode *vn)
+
+{
+  if (!vn->isWritten() || vn->getDef()->code() != CPUI_MULTIEQUAL) return false;
+  vector<const Varnode *> work(1,vn);
+  set<const Varnode *> seen;
+  bool put = false, nothing = false;
+  while(!work.empty()) {
+    const Varnode *one = work.back();
+    work.pop_back();
+    if (!seen.insert(one).second) continue;
+    if (!one->isWritten()) {
+      if (one->isInput()) nothing = true;
+      else put = true;
+      continue;
+    }
+    const PcodeOp *def = one->getDef();
+    if (def->code() == CPUI_MULTIEQUAL) {
+      for(int4 i=0;i<def->numInput();++i)
+	work.push_back(def->getIn(i));
+    }
+    else if (def->code() == CPUI_INDIRECT)
+      nothing = true;
+    else
+      put = true;
+  }
+  return put && nothing;
+}
+
+/// \brief Is the trial's storage known to hold no argument of the called function
+///
+/// CodeBreaker: what the function's own instructions never read before they write it (FuncProto::getArgumentsNone). Whatever a caller has
+/// there is a value of its own, left from before.
+/// \param trial is the given trial
+/// \param hole is set to \b true if an argument that is read comes after this place, whose number has to stay what it is
+/// \return \b true if the called function reads none of it
+bool FuncCallSpecs::notReadByCallee(const ParamTrial &trial,bool &hole) const
+
+{
+  hole = false;
+  if (fd == (Funcdata *)0 || trial.getAddress().getSpace()->getType() == IPTR_SPACEBASE) return false;
+  const FuncProto &proto(fd->getFuncProto());
+  const vector<VarnodeData> &none(proto.getArgumentsNone());
+  const VarnodeData *at = (const VarnodeData *)0;
+  for(int4 i=0;i<none.size() && at == (const VarnodeData *)0;++i)
+    if (none[i].space == trial.getAddress().getSpace() && none[i].offset <= trial.getAddress().getOffset() &&
+	trial.getAddress().getOffset() < none[i].offset + none[i].size)
+      at = &none[i];
+  if (at == (const VarnodeData *)0) return false;
+  const Translate *translate = fd->getArch()->translate;
+  const bool sysv = proto.hasModel() && proto.getModelName().compare(0,6,"__sysv") == 0;
+  static const char *const unix_order[] = { "RDI", "RSI", "RDX", "RCX", "R8", "R9" };
+  static const char *const windows_order[] = { "RCX", "RDX", "R8", "R9" };
+  const char *const *order = sysv ? unix_order : windows_order;
+  const int4 count = sysv ? 6 : 4;
+  // which of its kind a register is: -1 a floating-point one (which System V counts for themselves)
+  const auto number = [&](const VarnodeData &v) {
+    for(int4 k=0;k<count;++k) {
+      const VarnodeData &reg(translate->getRegister(order[k]));
+      if (reg.space == v.space && reg.offset <= v.offset && v.offset < reg.offset + reg.size) return k;
+    }
+    return -1;
+  };
+  const int4 mine = number(*at);
+  const vector<VarnodeData> &read(proto.getArgumentsRead());
+  for(int4 i=0;i<read.size();++i) {
+    if (sysv) {
+      if (read[i].space->getType() == IPTR_SPACEBASE) continue;
+      const int4 other = number(read[i]);
+      if ((other < 0) != (mine < 0)) continue;
+      if (mine < 0 ? read[i].offset > at->offset : other > mine) hole = true;
+    }
+    else if (mine < 0 || read[i].space->getType() == IPTR_SPACEBASE || number(read[i]) < 0 || number(read[i]) > mine)
+      return false;	// (one count for both kinds: only what is past every argument is known to be none)
+  }
+  return true;
+}
+
+/// \brief Does the called function read more than the low bytes of an argument
+///
+/// CodeBreaker: a number of fewer bytes, extended for the call, is then an argument of the whole size: without the extension, the
+/// upper bytes would be whatever the register held.
+/// \param slot is the input slot of the argument at the call
+/// \param size is the number of low bytes that matter to the caller
+/// \return \b true if the called function is known to read more
+bool FuncCallSpecs::readsWhole(int4 slot,int4 size) const
+
+{
+  if (fd == (Funcdata *)0) return false;
+  const vector<VarnodeData> &read(fd->getFuncProto().getArgumentsRead());
+  const vector<int4> &place(fd->getFuncProto().getArgumentsPlace());
+  for(int4 i=0;i<read.size();++i)
+    if (place[i] == slot - 1 && read[i].size > size) return true;
+  return false;
+}
+
 /// \brief Mark if input trials are being actively used
 ///
 /// Run through each input trial and try to make a determination if the trial is \e active or not,
@@ -5711,6 +5831,19 @@ void FuncCallSpecs::checkInputTrialUse(Funcdata &data,AliasChecker &aliascheck)
     if (trial.isChecked()) continue;
     int4 slot = trial.getSlot();
     Varnode *vn = op->getIn(slot);
+    if (readByCallee(trial)) {		// CodeBreaker: its code says so: whatever is there is an argument
+      trial.markActive();
+      continue;
+    }
+    bool hole;
+    if (notReadByCallee(trial,hole)) {	// CodeBreaker: ... or that nothing there is (a place before one that is read keeps its number)
+      if (hole)
+	trial.markActive();
+      else
+	trial.markNoUse();
+      data.opSetInput(op,data.newConstant(vn->getSize(),0),slot);
+      continue;
+    }
     if (byPosition && vn->isConstant() && vn->getSpace()->getType() != IPTR_SPACEBASE) {
       trial.markActive();
       continue;
@@ -5735,6 +5868,14 @@ void FuncCallSpecs::checkInputTrialUse(Funcdata &data,AliasChecker &aliascheck)
 	  trial.markActive();
 	else
 	  trial.markNoUse();
+      }
+      // CodeBreaker: a 64-bit program's call of one that takes any number of arguments, reached with more of them on one way than on another
+      // (`sprintf(to, format, a, b)` and `sprintf(to, format2, a, b, c)` made one call at the end): what one of the ways put there is an argument
+      else if (isDotdotdot() && data.getArch()->getDefaultCodeSpace()->getAddrSize() == 8 && putOnSomeWay(vn)) {
+	if (data.ancestorOpUse(maxancestor,vn,op,trial,0,0))
+	  trial.markActive();
+	else
+	  trial.markInactive();
       }
       else if (ancestorReal.execute(op,slot,&trial,false)) {
 	if (data.ancestorOpUse(maxancestor,vn,op,trial,0,0))

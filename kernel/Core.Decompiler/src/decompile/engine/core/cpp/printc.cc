@@ -506,6 +506,33 @@ void PrintC::opTypeCast(const PcodeOp *op)
   pushVn(op->getIn(0),op,mods);
 }
 
+/// CodeBreaker: the same bits taken for a number of the other kind -- `xorps` with a sign bit, `movq rax,xmm0` -- is no conversion, and a C cast between a
+/// float and an integer is one. In the 64-bit x86 code, whose floating-point registers hold bits as often as numbers, it is said as what it is: a
+/// function of the module's header. (Elsewhere the lanes read the cast from its surroundings.)
+/// \param op is the given CAST
+void PrintC::opCast(const PcodeOp *op)
+
+{
+  const Varnode *in = op->getIn(0);
+  const int4 size = in->getSize();
+  const bool to = op->getOut()->getHighTypeDefFacing()->getMetatype() == TYPE_FLOAT;
+  const bool from = in->getHighTypeReadFacing(op)->getMetatype() == TYPE_FLOAT;
+  if (to == from || option_nocasts || size != op->getOut()->getSize() || (size != 4 && size != 8) ||
+      glb->getDefaultCodeSpace()->getAddrSize() != 8 || glb->archid.compare(0,4,"x86:") != 0) {
+    opTypeCast(op);
+    return;
+  }
+  Datatype *dt = op->getOut()->getHighTypeDefFacing();
+  const type_metatype kind = dt->getMetatype();
+  if (!to && kind != TYPE_UINT && kind != TYPE_UNKNOWN) {	// (the bits are an unsigned number: as the pointer or signed number wanted)
+    pushOp(&typecast,op);
+    pushType(dt);
+  }
+  pushOp(&function_call,op);
+  pushAtom(Atom(to ? (size == 4 ? "codebreaker_float4" : "codebreaker_float8") : (size == 4 ? "codebreaker_bits4" : "codebreaker_bits8"),optoken,EmitMarkup::no_color,op));
+  pushVn(in,op,mods);
+}
+
 /// The syntax represents the given op using a function with one input,
 /// where the function name is not printed. The input expression is simply printed
 /// without adornment inside the larger expression, with one minor difference.
@@ -720,6 +747,13 @@ void PrintC::opCallother(const PcodeOp *op)
   uint4 display = userop->getDisplay();
   if (display == 0) {	// Emit using functional syntax
     string nm = op->getOpcode()->getOperatorName(op);
+    // (CodeBreaker: in 64-bit x86 code a port is read and written by the compilers' own names for it, which say how many bytes)
+    if ((nm == "in" || nm == "out") && glb->getDefaultCodeSpace()->getAddrSize() == 8 && glb->archid.compare(0,4,"x86:") == 0) {
+      const bool reads = nm == "in";
+      const int4 size = reads ? (op->getOut() != (const Varnode *)0 ? op->getOut()->getSize() : 4) : op->getIn(op->numInput()-1)->getSize();
+      if (size == 1 || size == 2 || size == 4)
+	nm = string(reads ? "__in" : "__out") + (size == 1 ? "byte" : (size == 2 ? "word" : "dword"));
+    }
     pushOp(&function_call,op);
     pushAtom(Atom(nm,optoken,EmitMarkup::funcname_color,op));
     if (op->numInput() > 1) {
@@ -2313,6 +2347,26 @@ void PrintC::pushPartialSymbol(const Symbol *sym,int4 off,int4 sz,
     }
   }
 
+  // CodeBreaker: part of a variable by its place in it (`axVar1._4_4_`) has no type of its own: where the analysis has it a signed number, or a
+  // floating-point one, nothing said so, and `axVar1._4_4_ >> 0x1f` shifted zeros in. In 64-bit x86 code, whose vector registers are read this way.
+  if (allowCast && !option_nocasts && finalcast == (Datatype *)0 && vn != (const Varnode *)0 && !stack.empty() && stack.back().field == (const TypeField *)0 &&
+      stack.back().size > 0 && stack.back().size == vn->getSize() && glb->getDefaultCodeSpace()->getAddrSize() == 8 && glb->archid.compare(0,4,"x86:") == 0) {
+    Datatype *read = vn->getHighTypeReadFacing(op);
+    const int4 size = read->getSize();
+    if (read->getMetatype() == TYPE_INT && (size == 1 || size == 2 || size == 4 || size == 8))
+      finalcast = read;
+    else if (read->getMetatype() == TYPE_FLOAT && (size == 4 || size == 8)) {
+      pushOp(&function_call,op);
+      pushAtom(Atom(size == 4 ? "codebreaker_float4" : "codebreaker_float8",optoken,EmitMarkup::no_color,op));
+    }
+  }
+  // CodeBreaker: ... and half of a result in two registers is a number by its declaration, followed here as the pointer it is (`*tVar25.low`)
+  if (allowCast && !option_nocasts && finalcast == (Datatype *)0 && vn != (const Varnode *)0 && !stack.empty() && stack.back().field != (const TypeField *)0 &&
+      stack.back().parent->getName() == "two_words" && op != (const PcodeOp *)0 && op->code() != CPUI_CAST) {
+    Datatype *read = vn->getHighTypeReadFacing(op);
+    if (read->getMetatype() == TYPE_PTR && read->getSize() == stack.back().field->type->getSize())
+      finalcast = read;
+  }
   if ((finalcast != (Datatype *)0)&&(!option_nocasts)) {
     pushOp(&typecast,op);
     pushType(finalcast);

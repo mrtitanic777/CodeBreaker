@@ -54,6 +54,20 @@ public:
     data.stopProcessing(); return 0; }
 };
 
+/// \brief A floating-point argument whose whole register became the input is the number the function reads (CodeBreaker, not in upstream Ghidra)
+///
+/// `pxor xmm0,xmm0` later on reads all 16 bytes of XMM0, by the instruction's semantics, so what the register held at the entry is one
+/// 16-byte input, which is no parameter of any convention. Where only the bytes the function is known to read are left in use, the input is those.
+class ActionNumbersFromRegisters : public Action {
+public:
+  ActionNumbersFromRegisters(const string &g) : Action(0,"numbersfromregisters",g) {}	///< Constructor
+  virtual Action *clone(const ActionGroupList &grouplist) const {
+    if (!grouplist.contains(getGroup())) return (Action *)0;
+    return new ActionNumbersFromRegisters(getGroup());
+  }
+  virtual int4 apply(Funcdata &data);
+};
+
 /// \brief Start clean up after main transform phase
 class ActionStartCleanUp : public Action {
 public:
@@ -473,7 +487,10 @@ class ActionMarkImplied : public Action {
   };
   static bool isPossibleAliasStep(Varnode *vn1,Varnode *vn2);	///< Check for additive relationship
   static bool isPossibleAlias(Varnode *vn1,Varnode *vn2,int4 depth);	///< Check for possible duplicate value
-  static bool checkImpliedCover(Funcdata &data,Varnode *vn);	///< Check for cover violation if Varnode is implied
+  vector<const PcodeOp *> global_writes;	///< What is printed as a store to a global (CodeBreaker: for findGlobalWrites())
+  bool globals_known = false;		///< \b true once they have been looked for in this function
+  void findGlobalWrites(Funcdata &data,AddrSpace *spc);
+  bool checkImpliedCover(Funcdata &data,Varnode *vn);	///< Check for cover violation if Varnode is implied
 public:
   ActionMarkImplied(const string &g) : Action(rule_onceperfunc,"markimplied",g) {}	///< Constructor
   virtual Action *clone(const ActionGroupList &grouplist) const {

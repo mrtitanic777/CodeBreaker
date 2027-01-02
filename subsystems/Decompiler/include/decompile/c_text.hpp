@@ -419,6 +419,8 @@ struct ModuleX64 {
     translate::l2::Made made;                         // the header and each function's C, by address
     std::map<std::string, std::uint64_t> outside;     // {name the C calls: where in the original} of what it reaches that is not rebuilt
     std::set<std::string> novalue;                    // the functions the decompiler found to return nothing (written to return uint8)
+    std::set<std::string> four_bytes, floats, doubles;   // ... and those whose C returns a number of four bytes, a `float4`, a `float8`
+    std::set<std::string> system_v;                   // ... and those of the System V convention (declared CB_SYSV in the header; clang's to compile)
     std::uint64_t image_base = 0;
     // A C++ program's: the classes its run-time type information names, declared in the header (decompile/cpp_text_x64), and
     // {the function's C name: the member it is written as} for its methods, whose texts are C++ (by the member's name).
@@ -445,11 +447,19 @@ struct SourceX64 {
 SourceX64 source_x64(const ModuleX64& module, const OrderedMap<std::string, std::string>& decompiled, const std::vector<std::string>& order);
 // One function's text as compilable_x64 writes it, of the rewrites a text needs on its own: the decompiler's names for parts of
 // variables, unnamed fields, 128-bit products, whole-array assignments, labels at a block's end, locals it reaches as pointers.
-std::string x64_function_text(std::string_view text);
+// (`wide_fields`: the structures' fields of 9 to 16 bytes, `structure.f_10`, and how many)
+std::string x64_function_text(std::string_view text, const std::map<std::string, std::int64_t>& struct_sizes = {}, const std::map<std::string, int>& wide_fields = {});
 // A system call stub's number (`mov eax, N` before its `syscall`, in its first bytes) and its text written as the stub does it:
 // the four register arguments taken and handed to the call of that number, whose result it gives back.
 std::optional<std::uint32_t> system_call_number(ByteView code);
-std::string system_call_text(const std::string& text, std::uint32_t number);
+// A stub, the whole of it: the number, and the arguments it sets itself to an address (`lea r8, [rip + n]`: by the argument, from 0, how far
+// from the stub's start).
+struct SystemCall {
+    std::uint32_t number = 0;
+    std::map<int, std::int64_t> addresses;
+};
+std::optional<SystemCall> system_call(ByteView code);
+std::string system_call_text(const std::string& text, std::uint32_t number, const std::map<int, std::uint64_t>& addresses = {});
 // A stub's code as the procedure of the assembler's (ml64) it was, which gives the same bytes again. Empty: `code` does not begin with a stub and nothing else.
 std::string system_call_procedure(const std::string& name, ByteView code);
 

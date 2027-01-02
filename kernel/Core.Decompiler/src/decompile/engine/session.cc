@@ -464,6 +464,20 @@ void buildStructs(Machine& m, const std::vector<StructDef>& defs) {
   for (size_t i = 0; i < defs.size(); ++i) layOut(i);
 }
 
+// A System V function whose result is two words (RAX and RDX): that much is known of it; its arguments are the analysis's to find.
+constexpr const char* kTwoWords = "two_words";
+void applyTwoWords(Machine& m, FuncProto& fp, const std::string& name) {
+  PrototypePieces pieces;
+  pieces.model = m.getModel("__sysvpair");
+  pieces.name = name;
+  pieces.outtype = m.types->findByName(kTwoWords);
+  pieces.firstVarArgSlot = -1;
+  fp.setPieces(pieces);
+  fp.setInputLock(false);
+  fp.setOutputLock(true);
+  fp.setModelLock(true);
+}
+
 // The describer's prototype over whatever the model gave: the arguments and the result it
 // states are locked (each caller passes exactly those, the body reads them as those types); what
 // it leaves as `-` stays the analysis's. noreturn: a call to it ends the caller's path there --
@@ -519,6 +533,9 @@ struct Description {
   std::vector<Fact> funcs, imports, externs;
   std::vector<std::pair<std::string, uint64_t>> regs;
   struct RegAt { uint64_t va; std::string reg; uint64_t value; };
+  std::map<uint64_t, std::vector<std::pair<std::string, int>>> argumentsRead;   // function -> what it reads as its caller left it: a register, or `s28` (the stack at its entry), and the bytes
+  std::map<uint64_t, std::vector<std::string>> argumentsNone;   // function -> the registers it does not read as its caller left them
+  std::map<uintb, uint4> tableLengths;             // how many entries the table of a switch jump has (`table <site> <entries>`), where the jump checks no bound
   std::vector<uint64_t> resultsRead;               // functions whose callers read a result in EAX (`resultread <va>`): given back, whatever else its value is used for
   std::vector<uint64_t> noResults;                 // functions that give nothing back (`noresult <va>`): `void`, whatever EAX holds as they return
   std::vector<RegAt> regsAt;                       // what a register holds on entry to one function (`regat <va> <register> <value>`)
@@ -559,6 +576,7 @@ void setUp(Analysis& a, const Description& d) {
     a.image->setSlot(imports[i].va, kExternBase + (uint64_t)i * PrintC::importStride);
   a.m.reset(new Machine(d.path, d.arch, &a.errs, a.image));
   Machine& m = *a.m;
+  m.jumptable_lengths = d.tableLengths;
   m.init(a.store);
   m.readonlypropagate = true;
   // Nothing stops an escaped local's aliasing: a buffer whose address is passed on is as long as
@@ -602,8 +620,17 @@ void setUp(Analysis& a, const Description& d) {
     set.back().val = (uintb)r.value;
     m.context->createSet(at, at + 1) = set;
   }
+  if (m.hasModel("__sysvpair")) {   // (64-bit x86 in the System V convention: a result of two words is a structure of them)
+    std::vector<StructDef> pair(1);
+    pair[0].name = kTwoWords;
+    pair[0].size = 16;
+    pair[0].fields = {{0, "8x", "low"}, {8, "8x", "high"}};
+    buildStructs(m, pair);
+    for (const char* nm : {"__sysv", "__sysvpair"}) m.getModel(nm)->setPrintInDecl(false);
+  }
   auto applyModel = [&](Funcdata* fd, const Fact& f) {
     if (f.model == "inline") { fd->getFuncProto().setInline(true); return; }
+    if (f.model == "__sysvpair" && m.hasModel(f.model)) { applyTwoWords(m, fd->getFuncProto(), f.name); return; }
     if (x86_32 && f.model.rfind("__regs:", 0) == 0) {   // (`__regs:eax,edi` -- and its stack words, `/2`, when its callers clean up)
       std::string list = f.model.substr(7);
       int stack = -1;
@@ -778,6 +805,37 @@ void setUp(Analysis& a, const Description& d) {
     Address addr(code, (uintb)f.va);
     Funcdata* fd = glb->addFunction(addr, f.name)->getFunction();
     if (read.count(f.va) != 0) fd->getFuncProto().setResultRead(true);
+    if (const auto arguments = d.argumentsRead.find(f.va); arguments != d.argumentsRead.end()) {
+      std::vector<VarnodeData> places;
+      std::vector<int4> numbers;   // which argument each is
+      for (const auto& [where, size] : arguments->second) {
+        VarnodeData v;
+        if (where[0] == 's') v.space = m.getStackSpace(), v.offset = (uintb)strtoull(where.c_str() + 1, nullptr, 16);
+        else v = m.translate->getRegister(where);
+        v.size = (uint4)size;
+        places.push_back(v);
+        const auto among = [&](std::initializer_list<const char*> names) { return std::any_of(names.begin(), names.end(), [&](const char* n) { return where == n; }); };
+        if (f.model.rfind("__sysv", 0) == 0) {   // (the floating-point ones are counted for themselves, and written first)
+          int floats = 0;
+          for (const auto& [other, bytes] : arguments->second)
+            if (other.compare(0, 3, "XMM") == 0) floats = std::max(floats, other[3] - '0' + 1);
+          numbers.push_back(where[0] == 's' ? floats + 6 + (int4)((v.offset - 8) / 8)
+                            : where.compare(0, 3, "XMM") == 0 ? where[3] - '0'
+                            : floats + (among({"DIL", "DI", "EDI", "RDI"}) ? 0 : among({"SIL", "SI", "ESI", "RSI"}) ? 1 : among({"DL", "DX", "EDX", "RDX"}) ? 2
+                                        : among({"CL", "CX", "ECX", "RCX"}) ? 3 : where.compare(0, 2, "R8") == 0 ? 4 : 5));
+          continue;
+        }
+        numbers.push_back(where[0] == 's' ? (int4)((v.offset - 8) / 8)
+                          : where.compare(0, 3, "XMM") == 0 ? where[3] - '0'
+                          : among({"CL", "CX", "ECX", "RCX"}) ? 0 : among({"DL", "DX", "EDX", "RDX"}) ? 1 : where.compare(0, 2, "R8") == 0 ? 2 : 3);
+      }
+      fd->getFuncProto().setArgumentsRead(places, numbers);
+    }
+    if (const auto none = d.argumentsNone.find(f.va); none != d.argumentsNone.end()) {
+      std::vector<VarnodeData> places;
+      for (const std::string& where : none->second) places.push_back(m.translate->getRegister(where));
+      fd->getFuncProto().setArgumentsNone(places);
+    }
     applyModel(fd, f);
     auto p = d.protos.find(f.va);
     if (p != d.protos.end() && f.model != "inline") applyProto(m, fd, f.name, p->second);
@@ -1248,6 +1306,7 @@ class PrintL2 : public PrintC {
   // Of a 32-bit call through a pointer, the convention of a callee that takes its object in ECX, or its first two arguments in ECX and EDX; empty: another.
   static std::string registerCall(const PcodeOp* op) {
     if (op == nullptr || op->code() != CPUI_CALLIND) return {};
+    if (op->getParent()->getFuncdata()->getArch()->getDefaultCodeSpace()->getAddrSize() != 4) return {};   // (64-bit Windows calls its one convention __fastcall)
     const FuncCallSpecs* fc = op->getParent()->getFuncdata()->getCallSpecs(op);
     if (fc == nullptr || !fc->hasModel()) return {};
     return fc->getModelName() == "__thiscall" ? "thiscall" : fc->getModelName() == "__fastcall" ? "fastcall" : "";
@@ -2534,6 +2593,8 @@ std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, 
     for (char& ch : name)                          // (a C name: a decorated function's `?`, `@` ...)
       if (!(std::isalnum((unsigned char)ch) || ch == '_')) ch = '_';
     if (m.types->findByName(name) != nullptr) continue;
+    // (two registers kept as one value, whose first half is followed: no pointer as a whole)
+    if (!c.param && c.sym->getType()->getSize() != (c.sketch->isFar ? 4 : ptr_size)) continue;
     TypeStruct* st = m.types->getTypeStruct(name);
     std::vector<TypeField> fields;
     std::string line = "/*@S " + name + " " + std::to_string(c.end);
@@ -2758,6 +2819,7 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
       if (!m.hasModel(c.model)) continue;
       FuncProto* p = new FuncProto();
       p->setInternal(m.getModel(c.model), m.types->getTypeVoid());
+      if (c.model == "__sysvpair") applyTwoWords(m, *p, "");
       // (an interrupt: its registers are found as any other's, only what it leaves alone is said -- and a far call whose arguments nobody could count, -1:
       // the analysis finds them, past a return address of four bytes)
       if (c.model.compare(0, 7, "__int16") == 0 || c.pop < 0) {
@@ -3050,8 +3112,27 @@ std::shared_ptr<const Program> read(std::istream& in, const std::string& name, c
         d.regs.push_back({f[1], strtoull(f[2].c_str(), nullptr, 16)});
       } else if (f.size() >= 4 && f[0] == "regat") {
         d.regsAt.push_back({strtoull(f[1].c_str(), nullptr, 16), f[2], strtoull(f[3].c_str(), nullptr, 16)});
+      } else if (f.size() >= 3 && f[0] == "noargs") {   // (`noargs <va> RDX,RCX,XMM0_Qa`)
+        std::stringstream as(f[2]);
+        std::string a;
+        while (std::getline(as, a, ',')) d.argumentsNone[strtoull(f[1].c_str(), nullptr, 16)].push_back(a);
+      } else if (f.size() >= 3 && f[0] == "table") {
+        d.tableLengths[strtoull(f[1].c_str(), nullptr, 16)] = static_cast<uint4>(strtoul(f[2].c_str(), nullptr, 10));
       } else if (f.size() >= 2 && f[0] == "resultread") {
         d.resultsRead.push_back(strtoull(f[1].c_str(), nullptr, 16));
+      } else if (f.size() >= 3 && f[0] == "args") {   // (`args <va> RCX:8,XMM1_Qa:8,s28:4`)
+        auto& places = d.argumentsRead[strtoull(f[1].c_str(), nullptr, 16)];
+        std::stringstream as(f[2]);
+        std::string a;
+        while (std::getline(as, a, ',')) {
+          const size_t colon = a.find(':');
+          const int size = colon == std::string::npos || colon == 0 ? 0 : std::atoi(a.c_str() + colon + 1);
+          if (size <= 0 || size > 16) {
+            error = said("bad args line: %s", line.c_str());
+            return nullptr;
+          }
+          places.emplace_back(a.substr(0, colon), size);
+        }
       } else if (f.size() >= 2 && f[0] == "noresult") {
         d.noResults.push_back(strtoull(f[1].c_str(), nullptr, 16));
       } else if (f[0] == "P") {

@@ -714,7 +714,7 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
         std::set<std::string> dropped;
         for (const auto& [n, _] : built.missing)
             dropped.insert(n);
-        const std::set<std::string> tainted = reaches(m.texts, built.items, dropped);
+        const std::set<std::string> tainted = built.calls_original ? std::set<std::string>() : reaches(m.texts, built.items, dropped);
 
         for (const std::string& n : fresh) {
             if (in_build.contains(n))

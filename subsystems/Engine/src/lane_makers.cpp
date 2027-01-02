@@ -154,6 +154,17 @@ static void win64(LaneKit& kit, const build::functions::X64Tools& tools, verify:
     build::functions::FunctionBuilder& builder = kit.builder();
     services.compilable = [&decompiler](const stdfs::path& module, const stdfs::path& work) { return decompile::c_text::compilable_x64(decompiler, module, work); };
     services.build_dll = [&builder, tools](const decompile::c_text::ModuleX64& m, const std::vector<std::string>& order, const stdfs::path& work, std::uint64_t base) {
+        // (functions of the System V convention: clang's alone to compile. Without one they are left out, and the others built as ever)
+        if (!m.system_v.empty()) {
+            if (const auto clang = verify::lanes::Win64Lane::find_clang(tools))
+                return builder.build_x64(*clang, m.made.header(), texts_of(m.made), order, work, base, std::nullopt, m.cplusplus);
+            std::vector<std::string> others;
+            for (const std::string& n : order)
+                if (!m.system_v.contains(n)) others.push_back(n);
+            auto built = builder.build_x64(tools, m.made.header(), texts_of(m.made), others, work, base, std::nullopt, m.cplusplus);
+            for (const std::string& n : m.system_v) built.dropped[n] = "its calling convention is Unix's, which needs clang (Visual Studio's installer has it)";
+            return built;
+        }
         return builder.build_x64(tools, m.made.header(), texts_of(m.made), order, work, base, std::nullopt, m.cplusplus);
     };
 }

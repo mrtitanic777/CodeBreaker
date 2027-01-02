@@ -192,7 +192,7 @@
 {"CB_CPP_CHECK_TRACE", F, D, "Trace the C++ compile checker"},
 {"CB_LANE_KIT_TRACE", F, D, "Trace the lane kit's argument-count lookups"},
 {"CB_INVERT_DEBUG", F, D, "Invert: say what Microsoft C 6 said when a function does not compile"},
-{"CB_WIN64_TRACE", F, D, "Win64 lane: say where it faulted; no cached verdicts"},
+{"CB_WIN64_TRACE", F, D, "Win64 lane: for each function that differs, how both runs ended and where the memory they left differs"},
 {"CB_DN_CS_TRACE", F, D, "C# decompiler tests: trace", "tests"},
 {"CB_DN_IL_TRACE", F, D, "IL decompiler tests: trace", "tests"},
 {"CB_DN_CS_CRASH", F, D, "C# decompiler tests: install the crash filter", "tests"},

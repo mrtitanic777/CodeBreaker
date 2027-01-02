@@ -217,6 +217,7 @@ bool SubvariableFlow::tryCallPull(PcodeOp *op,ReplaceVarnode *rvn,int4 slot)
   if (fc == (FuncCallSpecs *)0) return false;
   if (fc->isInputActive()) return false; // Don't trim while in the middle of figuring out params
   if (fc->isInputLocked() && (!fc->isDotdotdot())) return false;
+  if (fc->readsWhole(slot,flowsize)) return false;	// CodeBreaker: the function reads the extension too
 
   patchlist.emplace_back();
   patchlist.back().type = PatchRecord::parameter_patch;

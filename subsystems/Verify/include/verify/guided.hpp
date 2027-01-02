@@ -81,6 +81,28 @@ struct Input {
 enum class CompareOp : std::uint8_t { Test, And, Or, Dec, Inc, Add, Xor, Other };
 CompareOp parse_compare_op(std::string_view mnemonic); // "test", "and", "or", "dec", "inc", "add", "xor"; else Other
 
+// Where a value came from, when a lane followed it through the code: an argument, memory the input can set, or what a call was answered; and what was done
+// to it since, so that the value to put there for a wanted result can be worked back.
+struct Origin {
+    enum class Kind : std::uint8_t { Arg, Memory, Answer };
+    enum class Op : std::uint8_t { Add, Xor, And, Or, ShiftLeft, ShiftRight, Multiply, Negate, Not, ZeroExtend, SignExtend };
+    struct Step {
+        Op op = Op::Add;
+        std::uint64_t by = 0;       // the other operand (an extension: the bytes extended from)
+        unsigned size = 8;          // the operation's width in bytes: what is above it becomes zero
+        std::uint64_t before = 0;   // the value it was done to
+    };
+    Kind kind = Kind::Arg;
+    std::uint64_t index = 0;        // the argument's number, or the address
+    std::string name;               // Answer: the call's (Observation::answered)
+    unsigned size = 8;              // bytes of it that were read
+    std::vector<Step> steps;
+    std::uint64_t value = 0;        // what it is now
+    void done(Op op, std::uint64_t by, unsigned width);
+};
+// What must be at the origin for the low `size` bytes of the value to be `wanted` (nullopt: nothing makes it that).
+std::optional<std::uint64_t> worked_back(const Origin& origin, std::uint64_t wanted, unsigned size);
+
 // What a comparison before a jump compared: the instruction, the operand size in bytes, the two values, and
 // where each was read from (a stack slot or memory address), when known.
 struct Compare {
@@ -88,6 +110,7 @@ struct Compare {
     unsigned size = 4;
     std::uint64_t a = 0, b = 0;
     std::optional<std::uint64_t> a_at, b_at;
+    std::optional<Origin> a_from, b_from;
 };
 
 // One conditional jump of a traced run.
@@ -101,9 +124,11 @@ struct Branch {
 struct Observation {
     std::vector<Branch> branches;
     std::unordered_set<std::uint64_t> reach; // every address that ran (membership only)
+    std::optional<std::uint64_t> stack_args_at;   // where those on the stack begin, if the places before it are not arguments (they came in registers)
     std::optional<std::uint64_t> args_at;    // where the first argument is on the stack
     std::uint64_t stack_low = 0, stack_high = 0;
     std::vector<std::pair<std::string, std::uint64_t>> answered; // what each call the run made was answered, in order
+    std::optional<Origin> bad_pointer;       // the run ended at an address no memory can be at: where that came from
 };
 
 // An input already run, and what was seen: taken as a seed without running it again.
@@ -123,6 +148,7 @@ struct Options {
     // Values to try as the answer of single calls when nothing aimed opens a branch; and rounds of that which may open nothing before it is given up.
     std::vector<std::uint64_t> answer_values = {};
     int patience = 0;
+    std::vector<std::uint64_t> pointers = {}; // addresses of memory there is, to put where a run's bad pointer came from
     // Inputs to run before any made here, and kept as those are: where they take the function somewhere new.
     std::span<const Input> first = {};
     // Whether a value that was worked out on the way is looked for as what it came from: the number a chain of subtractions began with, two answers that make
@@ -177,5 +203,8 @@ std::vector<Place> places(const Input& v, const Observation& obs, const Compare&
 
 // The input with `value` (of `size` bytes) put at `place`.
 Input put(const Input& v, const Place& place, std::uint64_t value, unsigned size, const Machine& machine);
+
+// The same with the value's origin known; nullopt where nothing at the origin gives `value`.
+std::optional<Input> put(const Input& v, const Origin& origin, std::uint64_t value, unsigned size, const Machine& machine);
 
 } // namespace cb::verify::guided

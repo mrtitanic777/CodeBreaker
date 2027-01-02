@@ -122,4 +122,206 @@
       </localrange>
     </prototype>
   </default_proto>
+  <!-- The System V convention, for code that is not Windows' own (an image of another system in the same processor's code): six integer arguments in
+       registers, eight floating-point ones, no home space, and RDI, RSI and all the XMM registers the callee's to use. `__sysvpair`: a result of two
+       words, the second in RDX. Which functions have them is the description's to say. -->
+  <prototype name="__sysv" extrapop="8" stackshift="8">
+      <input pointermax="8">
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM0_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM1_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM2_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM3_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM4_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM5_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM6_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM7_Qa"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="RDI"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="RSI"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="RDX"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="RCX"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="R8"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="R9"/>
+        </pentry>
+        <pentry minsize="1" maxsize="500" align="8">
+          <addr offset="8" space="stack"/>
+        </pentry>
+      </input>
+      <output>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM0_Qa"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="RAX"/>
+        </pentry>
+      </output>
+      <unaffected>
+        <register name="RBX"/>
+        <register name="RSP"/>
+        <register name="RBP"/>
+        <register name="R12"/>
+        <register name="R13"/>
+        <register name="R14"/>
+        <register name="R15"/>
+        <register name="DF"/>
+        <register name="GS_OFFSET"/>
+      </unaffected>
+      <killedbycall>
+        <register name="RAX"/>
+        <register name="RCX"/>
+        <register name="RDX"/>
+        <register name="RSI"/>
+        <register name="RDI"/>
+        <register name="R8"/>
+        <register name="R9"/>
+        <register name="R10"/>
+        <register name="R11"/>
+        <register name="XMM0"/>
+        <register name="XMM1"/>
+        <register name="XMM2"/>
+        <register name="XMM3"/>
+        <register name="XMM4"/>
+        <register name="XMM5"/>
+        <register name="XMM6"/>
+        <register name="XMM7"/>
+        <register name="XMM8"/>
+        <register name="XMM9"/>
+        <register name="XMM10"/>
+        <register name="XMM11"/>
+        <register name="XMM12"/>
+        <register name="XMM13"/>
+        <register name="XMM14"/>
+        <register name="XMM15"/>
+      </killedbycall>
+      <localrange>
+        <range space="stack" first="0xfffffffffff0bdc1" last="0xffffffffffffffff"/>
+      </localrange>
+  </prototype>
+  <prototype name="__sysvpair" extrapop="8" stackshift="8">
+      <input pointermax="8">
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM0_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM1_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM2_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM3_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM4_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM5_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM6_Qa"/>
+        </pentry>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM7_Qa"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="RDI"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="RSI"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="RDX"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="RCX"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="R8"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="R9"/>
+        </pentry>
+        <pentry minsize="1" maxsize="500" align="8">
+          <addr offset="8" space="stack"/>
+        </pentry>
+      </input>
+      <output>
+        <pentry minsize="4" maxsize="8" metatype="float">
+          <register name="XMM0_Qa"/>
+        </pentry>
+        <pentry minsize="1" maxsize="8">
+          <register name="RAX"/>
+        </pentry>
+        <pentry minsize="9" maxsize="16">
+          <addr space="join" piece1="RDX" piece2="RAX"/>
+        </pentry>
+      </output>
+      <unaffected>
+        <register name="RBX"/>
+        <register name="RSP"/>
+        <register name="RBP"/>
+        <register name="R12"/>
+        <register name="R13"/>
+        <register name="R14"/>
+        <register name="R15"/>
+        <register name="DF"/>
+        <register name="GS_OFFSET"/>
+      </unaffected>
+      <killedbycall>
+        <register name="RAX"/>
+        <register name="RCX"/>
+        <register name="RDX"/>
+        <register name="RSI"/>
+        <register name="RDI"/>
+        <register name="R8"/>
+        <register name="R9"/>
+        <register name="R10"/>
+        <register name="R11"/>
+        <register name="XMM0"/>
+        <register name="XMM1"/>
+        <register name="XMM2"/>
+        <register name="XMM3"/>
+        <register name="XMM4"/>
+        <register name="XMM5"/>
+        <register name="XMM6"/>
+        <register name="XMM7"/>
+        <register name="XMM8"/>
+        <register name="XMM9"/>
+        <register name="XMM10"/>
+        <register name="XMM11"/>
+        <register name="XMM12"/>
+        <register name="XMM13"/>
+        <register name="XMM14"/>
+        <register name="XMM15"/>
+      </killedbycall>
+      <localrange>
+        <range space="stack" first="0xfffffffffff0bdc1" last="0xffffffffffffffff"/>
+      </localrange>
+  </prototype>
 </compiler_spec>

@@ -95,7 +95,9 @@ std::vector<Flip> flips(const Compare& cmp) {
         if (a == b) { // a zero test: zero or not (`mov ax, [78h] / or ax, [7Ah]`, a far pointer's: only the second is known by where it is)
             if (cmp.b_at && !cmp.a_at)
                 return {{0, a, a == 0 ? 1u : 0u}, {1, b, b == 0 ? 1u : 0u}};
-            return {{0, a, a == 0 ? 1u : 0u}};
+            // (and a sign test: below zero or not)
+            const std::uint64_t sign = mask ^ (mask >> 1);
+            return {{0, a, a == 0 ? 1u : 0u}, {0, a, (a & sign) != 0 ? 1u : mask}};
         }
         break;
     default:
@@ -166,7 +168,7 @@ std::vector<Place> places(const Input& v, const Observation& obs, const Compare&
     const std::optional<std::uint64_t> at = operand == 0 ? cmp.a_at : cmp.b_at;
     const std::uint64_t w = machine.word;
     if (at) {
-        if (obs.args_at && *obs.args_at <= *at && *at < *obs.args_at + w * kArgSlotsScanned &&
+        if (obs.args_at && obs.stack_args_at.value_or(*obs.args_at) <= *at && *at < *obs.args_at + w * kArgSlotsScanned &&
             (*at - *obs.args_at) % w + size <= w) {
             const std::uint64_t byte = (*at - *obs.args_at) % w;
             found.push_back({PlaceKind::Arg, (*at - *obs.args_at) / w,
@@ -266,6 +268,92 @@ Input put(const Input& v, const Place& place, std::uint64_t value, unsigned size
         break;
     }
     }
+    return out;
+}
+
+void Origin::done(Op op, std::uint64_t by, unsigned width) {
+    const std::uint64_t mask = mask_of(width), x = value & mask, before = value;
+    std::uint64_t made = 0;
+    switch (op) {
+    case Op::Add: made = x + by; break;
+    case Op::Xor: made = x ^ by; break;
+    case Op::And: made = x & by; break;
+    case Op::Or: made = x | by; break;
+    case Op::ShiftLeft: made = by < 64 ? x << by : 0; break;
+    case Op::ShiftRight: made = by < 64 ? x >> by : 0; break;
+    case Op::Multiply: made = x * by; break;
+    case Op::Negate: made = std::uint64_t{0} - x; break;
+    case Op::Not: made = ~x; break;
+    case Op::ZeroExtend: made = value & mask_of(static_cast<unsigned>(by)); break;
+    case Op::SignExtend: {
+        const std::uint64_t low = mask_of(static_cast<unsigned>(by)), sign = low ^ (low >> 1);
+        made = ((value & low) ^ sign) - sign;
+        break;
+    }
+    }
+    steps.push_back({op, by, width, before});
+    value = made & mask;
+}
+
+std::optional<std::uint64_t> worked_back(const Origin& origin, std::uint64_t wanted, unsigned size) {
+    std::uint64_t w = (origin.value & ~mask_of(size)) | (wanted & mask_of(size));
+    for (auto s = origin.steps.rbegin(); s != origin.steps.rend(); ++s) {
+        const std::uint64_t mask = mask_of(s->size), by = s->by & mask;
+        if ((w & ~mask) != 0) return std::nullopt;
+        std::uint64_t x = 0;
+        switch (s->op) {
+        case Origin::Op::Add: x = w - by; break;
+        case Origin::Op::Xor: x = w ^ by; break;
+        case Origin::Op::And:
+            if ((w & ~by) != 0) return std::nullopt;
+            x = w | (s->before & ~by);
+            break;
+        case Origin::Op::Or:
+            if ((by & ~w) != 0) return std::nullopt;
+            x = (w & ~by) | (s->before & by);
+            break;
+        case Origin::Op::ShiftLeft:
+            if (by >= 64 || (w & ((std::uint64_t{1} << by) - 1)) != 0) return std::nullopt;
+            x = w >> by;
+            break;
+        case Origin::Op::ShiftRight:
+            if (by >= 64 || ((w << by) & mask) >> by != w) return std::nullopt;
+            x = (w << by) | (s->before & ((std::uint64_t{1} << by) - 1));
+            break;
+        case Origin::Op::Multiply:
+            if (by == 0 || w % by != 0) return std::nullopt;
+            x = w / by;
+            break;
+        case Origin::Op::Negate: x = std::uint64_t{0} - w; break;
+        case Origin::Op::Not: x = ~w; break;
+        case Origin::Op::ZeroExtend:
+        case Origin::Op::SignExtend: {
+            const std::uint64_t low = mask_of(static_cast<unsigned>(s->by)), sign = low ^ (low >> 1);
+            const std::uint64_t again = s->op == Origin::Op::ZeroExtend ? w & low : (((w & low) ^ sign) - sign) & mask;
+            if (again != w) return std::nullopt;
+            w = (s->before & ~low) | (w & low);
+            continue;
+        }
+        }
+        w = (s->before & ~mask) | (x & mask);
+    }
+    if ((w & ~mask_of(origin.size)) != 0) return std::nullopt;
+    return w;
+}
+
+std::optional<Input> put(const Input& v, const Origin& origin, std::uint64_t value, unsigned size, const Machine& machine) {
+    const std::optional<std::uint64_t> there = worked_back(origin, value, size);
+    if (!there) return std::nullopt;
+    Input out = v;
+    switch (origin.kind) {
+    case Origin::Kind::Arg: return put(v, Place{PlaceKind::Arg, origin.index, 0}, *there, std::min(origin.size, machine.word), machine);
+    case Origin::Kind::Answer: out.answers[origin.name] = *there; return out;
+    case Origin::Kind::Memory: break;
+    }
+    if (!out.mem_init) out.mem_init.emplace();
+    // (the last block there is written last: what it was given before at that very place goes)
+    std::erase_if(*out.mem_init, [&](const MemInit& m) { return m.address == origin.index && m.data.size() == origin.size; });
+    out.mem_init->push_back({origin.index, encode(*there, origin.size, machine.order)});
     return out;
 }
 
@@ -378,6 +466,17 @@ std::vector<Input> guided_inputs(const Run& run, std::span<const Input> seeds, c
         // (with patience, each round takes other inputs that reached the jump)
         const std::size_t turn = options.patience > 0 ? kSitesPerJump * round : 0;
         ++round;
+        // runs that ended at an address no memory can be at: memory there is, put where the address came from
+        for (std::size_t k = 0; !options.pointers.empty() && k < pool.size() && budget_left() && room(); ++k) {
+            if (!pool[k].observation.bad_pointer)
+                continue;
+            const Seen at = pool[k];
+            for (const std::uint64_t p : options.pointers)
+                if (const std::optional<Input> w = put(at.input, *at.observation.bad_pointer, p, machine.word, machine); w && attempt(*w)) {
+                    progress = true;
+                    break;
+                }
+        }
         for (const auto& [address, sites] : frontier()) {
             (void)address;
             if (!budget_left() || !room())
@@ -392,6 +491,11 @@ std::vector<Input> guided_inputs(const Run& run, std::span<const Input> seeds, c
                 const Input& v = at.input;
                 bool done = false;
                 for (const Flip& f : flips(*c)) {
+                    if (const std::optional<Origin>& from = f.operand == 0 ? c->a_from : c->b_from)
+                        if (const std::optional<Input> w = put(v, *from, f.wanted, c->size, machine); w && attempt(*w)) {
+                            progress = done = true;
+                            break;
+                        }
                     std::vector<Place> where = places(v, at.observation, *c, f.operand, f.seen, c->size, machine, options.origins, options.origins ? kMoreAnswers : kMaxAnswers);
                     // not in the input as it is: try each argument (not with patience: a count compared with a constant took all of the budget that way)
                     if (where.empty() && options.patience == 0)

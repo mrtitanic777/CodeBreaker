@@ -10,6 +10,9 @@
 // address of its own; a call that lands there is recorded (its name and as many arguments as the Windows SDK declares it with)
 // and answered with the input's stand-in result.
 //
+// A module that is not Windows' own may have functions of the System V convention (pe_x64_arguments::Convention): each is called, and its result and saved
+// registers compared, as its own says; the rebuilt ones are compiled by clang, which has both.
+//
 // The Windows x64 convention: the first four arguments in RCX, RDX, R8 and R9, the rest on the stack above 32 bytes the caller
 // keeps for them. Compared: how the run ends, the result in RAX (not for a function that returns nothing), the import calls in
 // order, the module's writable data and the memory behind pointer arguments as the run left them, how far the stack moved, and
@@ -35,6 +38,7 @@
 
 #include "build/functions.hpp"
 #include "decompile/c_text.hpp"
+#include "formats/pe_x64_arguments.hpp"
 #include "verify/compare.hpp"
 #include "verify/guided.hpp"
 #include "verify/lane_common.hpp"
@@ -51,18 +55,21 @@ public:
     // constants the code compares with; scratch memory of pointers. 6: one function at a time. 7: guided inputs (comparisons turned,
     // switch cases, pointers put where a run faulted), zeroed scratch memory. 8: the thread's and the process's environment blocks
     // (GS) and the shared user data, a system call answered and recorded (its number and arguments), an import that returns a
-    // pointer given one into the scratch memory. 9: no run ends by the clock any more.
-    static constexpr int kRev = 9;
+    // pointer given one into the scratch memory. 9: memory is there wherever the code reaches, a call to where no code is is answered,
+    // runs with every callee answered (Vector::alone), an address in the frame is the same on both sides, a refused callee is the original's.
+    // No run ends by the clock.
+    static constexpr int kRev = 35;
     static constexpr std::size_t kArguments = 6;                              // RCX, RDX, R8, R9 and two on the stack
-    static constexpr std::uint64_t kStackBase = 0x10000000, kStackSize = 0x100000;
+    static constexpr std::uint64_t kStackBase = 0x10000000, kStackSize = 0x400000;
     static constexpr std::uint64_t kScratchBase = 0x20000000, kScratchSize = 0x10000;   // where pointer arguments are aimed
     static constexpr std::uint64_t kLandingBase = 0x7FF000000000;             // one 16-byte landing per import slot
     static constexpr std::uint64_t kReturnAddress = 0x7FFE00000000;           // the run ends when it gets here
     static constexpr std::uint64_t kMaxSteps = 200000;                        // instructions a run may take
+    static constexpr std::uint64_t kMoreSteps = 16 * kMaxSteps;               // ... and the few that were cut off in code no other run got through
+    static constexpr int kMostLonger = 4;                                     // how many those are
     static constexpr std::uint64_t kRebuiltGap = 0x10000000;                  // the rebuilt DLL sits at least this far above the original
 
     static constexpr std::size_t kMostArguments = 16;                         // an input sets at most this many (the rest of the stack is zeros)
-    static constexpr std::uint64_t kRepairBase = kScratchBase + 0x8000;       // where a pointer put in by a repair points (0x800 apart)
     static constexpr std::uint64_t kAnswerBase = kScratchBase + 0x7000;       // what an import that returns a pointer gives
     // The thread's environment block (GS's base: itself at 0x30, the process's block at 0x60), the process's, and the page of data the
     // kernel shares with every process (KUSER_SHARED_DATA, whose byte at 0x308 says how a system call is made: 0, `syscall`).
@@ -76,11 +83,18 @@ public:
     //   Pointers   every 8-byte word the address of another place in it -- so code that follows a pointer it read can go on
     //   Zeros      zeros: a structure's pointers are null, its counts nothing
     // `mem` is written after the fill, block by block: into the scratch memory or the original image's writable sections (its
-    // globals); a block anywhere else is left out.
-    enum class Fill : std::uint8_t { Counting, Pointers, Zeros };
+    // globals), or where nothing is mapped; a block over its code or constants is left out.
+    // (Lists: a pointer, a small count, a pointer ... as lists and strings are held, in either order)
+    enum class Fill : std::uint8_t { Counting, Pointers, Zeros, Lists, CountedLists };
     struct Vector : compare::Input {
         Fill fill = Fill::Counting;
         std::vector<guided::MemInit> mem;
+        // The function by itself: a call of another function of the module that makes calls of its own is recorded, with the arguments
+        // that function is known to read, and answered as an import is. So each argument it passes is compared, and the code after the call runs.
+        bool alone = false;
+        std::uint64_t lower = 0;                        // how much further down the stack starts than it does for every other input (differs_by_place_alone)
+        std::uint64_t garbage = 0;                      // what is in place of nothing in every register no function is given anything in, and in the stack below it (less_its_garbage)
+        std::map<std::string, std::uint64_t> replies;   // what single calls answer, by their turn ("0", "1" ...): `stub_ret` is for the others
     };
     // The inputs every function is run on: small numbers, edge values, and pointers into the scratch memory (whose bytes count up).
     static std::vector<Vector> vectors();
@@ -112,20 +126,14 @@ public:
     static std::vector<std::optional<Operand>> operands(std::string_view op_str);
 
     // What the guided search needs of one run of the original: its conditional jumps (and setcc/cmovcc, as decisions) in the
-    // function's own code [span), each with what was compared just before it; every instruction of it that ran; and, for a run that
-    // faulted on an address it loaded, which part of the input that address came from (`fix`: an argument, what imports return, or
-    // memory the input can set), so that the next input can put a pointer there.
+    // function's own code [span), each with what was compared just before it, every instruction of it that ran, and what each call was answered.
     struct Trace {
         guided::Observation observation;
-        std::optional<guided::Place> fix;
         bool faulted = false;
-        bool fetch = false;               // the fault was a jump or call to where nothing is: `fix` is a code pointer
     };
     static std::optional<Trace> trace(const Context& context, std::uint64_t entry, std::pair<std::uint64_t, std::uint64_t> span, const Vector& v);
-    // The input with a pointer to a place of its own in the scratch memory at `fix` (`code`: to a `ret`).
-    static Vector repaired(const Vector& v, const guided::Place& fix, bool code = false);
 
-    // Inputs for the function at [span) beyond `seeds`: pointers repaired where a seed's run faulted, branch-guided inputs (each
+    // Inputs for the function at [span) beyond `seeds`: branch-guided inputs (each
     // comparison before a jump turned the other way), and each case of a switch (a bound compared before an indirect jump). Each
     // takes a direction, or runs an instruction, that no input before it did. None when CB_NO_GUIDED is set.
     static std::vector<Vector> guided_inputs(const Context& context, std::pair<std::uint64_t, std::uint64_t> span, std::span<const Vector> seeds);
@@ -140,10 +148,19 @@ public:
         };
         std::vector<Region> regions;
         std::map<std::uint64_t, std::string> slots;   // import slot -> the import's name
+        // The whole of it laid out as it is loaded, each import slot holding its landing (made by finish()): every run reads this one copy, but for
+        // the pages something writes.
+        std::shared_ptr<const Bytes> laid_out;         // from the first page boundary in it
+        std::set<std::uint64_t> own_pages;             // the pages each run has a copy of: those of the writable sections
     };
     // An x64 PE as the lane runs it (FormatError for a file that is not one).
     static Image read_image(const std::filesystem::path& path);
 
+    // A function of the original that is answered in place of being run (Vector::alone).
+    struct Callee {
+        std::uint64_t va = 0;
+        formats::pe_x64_arguments::Arguments reads;
+    };
     // What judging a function needs of the whole build.
     struct Context {
         Image original;
@@ -152,25 +169,67 @@ public:
         std::set<std::string> pointer_results;         // the imports the Windows SDK declares to return a pointer (or a handle)
         // {system call number: the arguments the SDK declares its stub with} for the module's own stubs (ntdll's NtClose: 0xf, 1)
         std::map<std::uint32_t, int> syscall_argc;
+        std::set<std::uint32_t> declared_syscalls;   // ... those a declaration gives; finish() adds the others, as their stubs' calls give them
         // {where a rebuilt function starts: where the original's does}: judging one function, every other rebuilt one is a jump to the
         // original's, so the verdict is on the function's own C (a wrong callee does not sink its callers)
         std::map<std::uint64_t, std::uint64_t> originals;
+        std::map<std::uint64_t, formats::pe_x64_arguments::Arguments> arguments;   // what each function of the original is seen to read of its caller's
+        // ... and of these only so many bytes, as the C of that function says (its own verdict is on that): {the function: {which integer argument: bytes}}.
+        // `mov ebx, esi` hands on a `char` with whatever its caller left above it.
+        std::map<std::uint64_t, std::map<std::size_t, std::uint8_t>> narrow;
+        // ---- made by finish() of the above
+        Image running;                                 // the original with such a jump only where a function that never returns starts: a run ends there
+        Image alone;                                   // the original with a jump to its landing where each of `callees` starts
+        std::optional<Image> rebuilt_calls;            // the rebuilt DLL with a jump to the original's where each function starts
+        std::vector<Callee> callees;                   // in the order of their landings, from `callee_base`
+        std::uint64_t callee_base = 0;
+        std::set<std::uint64_t> syscall_stubs;         // the original's functions that are a system call and nothing else
         std::optional<std::string> sha;                // the original's content hash: what its fingerprints are filed under
+        std::string facts;                            // ... and a hash of what the judge knows of its functions (set by finish): that decides what a run records
         lane_common::FingerprintStore fingerprints;
         std::chrono::microseconds at_most = std::chrono::minutes(2);   // a run that the clock stops has no result (lane_common::OutOfTime)
     };
+    // Make ready what the runs share, once the rest is there. `starts`: the original's functions.
+    static void finish(Context& context, std::span<const std::uint64_t> starts);
+    // What of RAX a function gives back: nothing (the decompiler found it `void`), the low half (`int f()`: the rest is whatever was there), or all;
+    // or a floating-point number, which is in XMM0.
+    static constexpr int kNoResult = 1, kLowFourBytes = 4, kFloatFour = 5, kFloatEight = 6;
     // One function to judge.
     struct Item {
         std::string key;
         std::uint64_t va = 0, end = 0;                 // [its start, the next function's start)
         std::uint64_t rebuilt_va = 0;
-        bool novalue = false;                          // it returns nothing
+        int result_kind = 0;                           // kNoResult, kLowFourBytes, kFloatFour, kFloatEight, or 0: RAX whole
     };
 
+    // What a run left and where it faulted, kept for `difference_told`.
+    struct Traced {
+        Bytes left;             // the memory compared, in the order fingerprint() reads it
+        std::map<std::uint64_t, std::uint64_t> elsewhere;   // the words changed where nothing was mapped
+        std::string fault;      // the emulator's words and the registers there; empty for a run that did not fault
+        std::string saved;      // the saved registers not handed back
+    };
     // What one run of `entry` did on input `v`: with the rebuilt DLL in memory too (`rebuilt`: every rebuilt function but `entry`
     // jumping to the original's), and the original's own instructions counted (`own`, for the original's side).
-    static compare::Fingerprint fingerprint(const Context& context, std::uint64_t entry, const Vector& v, bool rebuilt, bool novalue,
-                                            std::optional<std::pair<std::uint64_t, std::uint64_t>> own = std::nullopt);
+    static compare::Fingerprint fingerprint(const Context& context, std::uint64_t entry, const Vector& v, bool rebuilt, int result_kind,
+                                            std::optional<std::pair<std::uint64_t, std::uint64_t>> own = std::nullopt, Traced* traced = nullptr,
+                                            std::uint64_t most_steps = kMaxSteps);
+    // The integer parameters a function's C declares narrower than eight bytes: {which one: its bytes}. In the System V convention the
+    // floating-point ones are written first and counted for themselves.
+    static std::map<std::size_t, std::uint8_t> narrow_parameters(std::string_view text, bool system_v);
+    // Whether all that differs in what the two sides left is what depends on where the stack is: a number made of an address in it (an allocator's seed),
+    // which both sides leave another of when their stack starts elsewhere. How deep a function's own frame is, is its compiler's affair.
+    static bool differs_by_place_alone(const Context& context, const Item& item, const Vector& v);
+    // `made` (the rebuilt function's on `v`) with the arguments of its calls and the result that depend on where the stack is, on both sides, as `first` (the
+    // original's) has them: what was read through an index nobody gave it, an entry of an array in its frame a gigabyte away, is another thing for every frame.
+    static compare::Fingerprint less_its_place(const Context& context, const Item& item, const Vector& v, const compare::Fingerprint& first, compare::Fingerprint made);
+    // `made`, a run of the rebuilt function that differs from the original's `first`, with what differs by garbage alone taken as the original's: a value the
+    // original never set (what its caller's registers or the unused stack happened to hold) is another one when they hold something else, and no source says
+    // which. Where such a value decides what the original does, the input says nothing, and counts as one cut off.
+    static compare::Fingerprint less_its_garbage(const Context& context, const Item& item, const Vector& v, const compare::Fingerprint& first, compare::Fingerprint made);
+    // What the two sides did on `v`, for a person: how each ended and where it faulted, the registers it did not hand back, its first
+    // calls, and where the memory it left differs (CB_WIN64_TRACE prints it for every function that differs).
+    static std::string difference_told(const Context& context, const Item& item, const Vector& v);
     // The verdict of one function. Safe to call from several threads at once.
     static store::Judgement judge_function(const Context& context, const Item& item);
 
@@ -197,6 +256,9 @@ public:
     // Visual C++'s x64 compiler and linker on this computer: the newest Hostx64/x64 of a Visual Studio under `roots` (default: the
     // standard places, and with no Visual Studio there, clang and lld-link of the PATH); nullopt when none is installed.
     static std::optional<build::functions::X64Tools> find_tools(const std::vector<std::filesystem::path>& roots = {});
+    // clang and lld-link, for a module with functions of the System V convention, which Visual C++ cannot make: `tools` itself where it is clang, else the one
+    // beside it in its Visual Studio, else the PATH's.
+    static std::optional<build::functions::X64Tools> find_clang(const build::functions::X64Tools& tools);
     // The tools in a folder the settings name: cl.exe and link.exe, else clang and lld-link.
     static std::optional<build::functions::X64Tools> tools_in(const std::filesystem::path& folder);
 
@@ -219,6 +281,9 @@ public:
     static reconstruct::KindTraits traits();
 
 private:
+    // How much further down the stack starts when what depends on its place is looked for (multiples of sixteen, as every frame is).
+    static constexpr std::uint64_t kPlaces[] = {0x1A70, 0x0930, 0x2C50};
+    static bool differs_by_place(const Context& context, const Item& item, const Vector& v, std::uint64_t place);
     Services services_;
 };
 
