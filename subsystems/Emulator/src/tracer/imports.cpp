@@ -29,6 +29,31 @@ static void pop_number(uc_engine *uc) {
     set_reg(uc, UC_X86_REG_FPSW, (status & ~0x3800u) | ((top + 1) & 7) << 11);
 }
 
+// What the host says of an import: [argument count or -1, n, n times (argument, value given back through it)]. Asked once per import per run: the answer is a
+// lookup (the signature's count, the declared out-parameters), the same each time it is asked. Nothing: the host failed.
+static const std::vector<int64_t> *answer_of(Run *r, int64_t hit) {
+    if (const auto known = r->answers.find(hit); known != r->answers.end())
+        return &known->second;
+    int64_t answer[2 + 2 * 64] = {0};
+    if (r->resolver(int32_t(hit), answer, 64))
+        return nullptr;
+    const int64_t n = answer[1] < 0 ? 0 : (answer[1] > 64 ? 64 : answer[1]);
+    return &r->answers.emplace(hit, std::vector<int64_t>(answer, answer + 2 + 2 * n)).first->second;
+}
+
+// Whether the `given` bytes pushed before an import that takes none are for the import called next: `push 5 arguments / call [GetThreadLocale] / push eax /
+// call [CompareStringA]`, which takes six (COMCTL32's BFEFB574).
+static bool given_to_the_next(Run *r, uint32_t ret, int64_t given) {
+    const NextCall next = next_call(r, ret);
+    uint32_t to = next.place;
+    if (!next.found || given == 0 || (next.slot && !read32(r->uc, next.place, to)))
+        return false;
+    const int64_t *const place = r->place_of(to);
+    const std::vector<int64_t> *const answer = place ? answer_of(r, *place) : nullptr;
+    const int64_t takes = answer ? 4 * (*answer)[0] : 0;
+    return takes > next.pushed && takes - next.pushed <= given;
+}
+
 int stand_in(Run *r, uint64_t address, int64_t hit) {
     uc_engine *uc = r->uc;
     bool callback = hit < 0;                   // a landing pad: CALLBACK!k
@@ -45,20 +70,13 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
     if (by_call) {
         argc_known = true;
     } else if (r->resolver) {
-        // asked once per import per run: the answer is a lookup (the signature's count, the
-        // declared out-parameters), the same each time it is asked
-        auto known = r->answers.find(hit);
-        if (known != r->answers.end()) {
-            std::copy(known->second.begin(), known->second.end(), answer);
-        } else {
-            if (r->resolver(int32_t(hit), answer, 64)) {
-                r->hook_error = 1;             // the host failed: stop, and it reports after the run
-                r->stop();
-                return 2;
-            }
-            int64_t n = answer[1] < 0 ? 0 : (answer[1] > 64 ? 64 : answer[1]);
-            r->answers.emplace(hit, std::vector<int64_t>(answer, answer + 2 + 2 * n));
+        const std::vector<int64_t> *const told = answer_of(r, hit);
+        if (!told) {
+            r->hook_error = 1;                 // the host failed: stop, and it reports after the run
+            r->stop();
+            return 2;
         }
+        std::copy(told->begin(), told->end(), answer);
         argc_known = answer[0] >= 0;
         argc = argc_known ? answer[0] : 0;
     }
@@ -75,6 +93,8 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
             const int64_t told = by_call && r->pad_count ? r->pad_count(ret, callback ? -hit - 1 : -1) : -1;
             left = callback && told < -1 ? -1 - told : 0;
             int64_t pops = told < -1 ? 0 : told >= 0 ? 4 * told : callee_pops(r, ret, argc_known && !by_call);
+            if (argc_known && !by_call && r->resolver && pops && given_to_the_next(r, ret, pops))
+                pops = 0;
             if (pops || told != -1)
                 cleanup = pops;
         }
