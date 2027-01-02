@@ -95,6 +95,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **32-bit C: a field set after its structure is cleared is set after it** (2027-01-01). A value waiting in the field while a loop clears the structure was cleared with it: SCSIPORT of Windows NT 4.0
   stopped the system as it started. The raw bits of a fraction kept in a pointer's variable are handed on as the fraction (OPENGL32), INVLPG is C that compiles (NTOSKRNL), and names
   of one to three letters among the code are texts (T1INSTAL).
+- **32-bit: methods behind a change of base are found, and a switch a loop enters with one value is a switch** (2027-01-01). A class with several bases has small methods that correct
+  the object's address and run on into the real one: that one was taken for part of them, and the class's table kept the original's address (OLE32, COMDLG32, DIGSIG of Windows NT 4.0).
+  A loop that begins with its switch came back as one call through the table's first word: the C library's `__strgtold12`, which reads a number, in 14 programs. An empty text among
+  the code is a text (T1INSTAL).
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

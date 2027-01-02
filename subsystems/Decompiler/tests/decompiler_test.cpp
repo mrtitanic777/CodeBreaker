@@ -1683,6 +1683,29 @@ CB_TEST("decompile.decompiler.a_field_set_after_its_structure_is_cleared", [] {
     CB_CHECK_EQ(cleared != string::npos && set != string::npos && cleared < set ? string() : text, string());
 });
 
+// A loop that begins with its switch enters it with one value: until the cases are followed the jump looks like one through the table's first word, and the
+// whole function was `(*table[0])()` (the C library's __strgtold12, in 14 programs of Windows NT 4.0).
+CB_TEST("decompile.decompiler.a_switch_a_loop_enters_with_one_value_is_one", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // xor ecx, ecx / mov edx, [esp+4] / again: mov al, [edx] / inc edx / cmp ecx, 2 / ja none / jmp [ecx*4 + table] / 0: movzx ecx, al / and ecx, 3 / jmp again /
+    // 1: mov ecx, 2 / jmp again / 2: mov eax, edx / ret / none: xor eax, eax / ret / nop / nop / table
+    const cb::Bytes code = {0x33, 0xC9, 0x8B, 0x54, 0x24, 0x04, 0x8A, 0x02, 0x42, 0x83, 0xF9, 0x02, 0x77, 0x19, 0xFF, 0x24, 0x8D, 0x2C, 0x00,
+                            0x00, 0x10, 0x0F, 0xB6, 0xC8, 0x83, 0xE1, 0x03, 0xEB, 0xE9, 0xB9, 0x02, 0x00, 0x00, 0x00, 0xEB, 0xE2, 0x8B, 0xC2,
+                            0xC3, 0x33, 0xC0, 0xC3, 0x90, 0x90, 0x15, 0x00, 0x00, 0x10, 0x1D, 0x00, 0x00, 0x10, 0x24, 0x00, 0x00, 0x10};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t38\nF\t10000000\treads\t4\t__cdecl\t4\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    const string& text = texts.at("reads");
+    CB_CHECK_EQ(text.find("switch") != string::npos || (text.find("== 1") != string::npos && text.find("Could not recover") == string::npos) ? string() : text, string());
+});
+
 // A DOS function reads the table of its switch through CS, which its address does not tell: the segment is the one it was found in (NET.EXE's 1233E lies in the
 // one that begins at 12330; read as the 64K the address is in, its table was other bytes, and the function was lost).
 CB_TEST("decompile.decompiler.a_dos_switch_reads_its_table_in_its_own_segment", [] {

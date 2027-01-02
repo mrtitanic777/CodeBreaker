@@ -213,12 +213,22 @@ CB_TEST("source.plain_names.a_table_of_an_uneven_length_keeps_its_addresses", []
     };
     f.evidence.is_code = [](std::uint32_t at) { return at < 0x401180 || at >= 0x401190; };   // (the name is thought to be a function: a table points at it)
     f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402040, "_Table"}, {0x402050, "_Numbers"}, {0x402080, "_Interface"}, {0x4020aa, "_Next"}};
+    const pn::Program before = f.program;   // (writing it changes it)
     const std::string data = pn::write(f.program, f.evidence).data_file;
     const std::size_t at = data.find("int4 Interface[11] = {");
     CB_CHECK(at != std::string::npos);
     const std::string table = at == std::string::npos ? data : data.substr(at, data.find("};", at) - at);
     CB_CHECK(has(table, "(int4)szSize, (int4)\"AE\", 0x40300000,"));
     CB_CHECK(has(table, "((int4)((char *)Interface + 0xa)), 0, 0x77660000"));
+    put32(file, 0x390, 0);   // (an empty name, and the next one behind it)
+    put_text(file, 0x394, "SY");
+    f.image = formats::pe::Image::parse(file);
+    f.program = before;
+    CB_CHECK(has(pn::write(f.program, f.evidence).data_file, "(int4)szSize, (int4)\"\", 0x40300000,"));
+    put32(file, 0x394, 0);   // (zeros and nothing behind them: no text)
+    f.image = formats::pe::Image::parse(file);
+    f.program = before;
+    CB_CHECK(!has(pn::write(f.program, f.evidence).data_file, "(int4)\"\""));
 });
 
 CB_TEST("source.plain_names.a_table_whose_first_index_is_a_character", [] {

@@ -713,7 +713,8 @@ private:
 
     // A text of one to three characters among the code, which by itself could be anything: at a whole number of four bytes as the linker puts them, and filled up
     // with zeros to the next one (the names `A` and `AE` of letters in Windows NT 4's T1INSTAL). Three are only one where nothing is run; what a table points at
-    // is thought to be run, but no function begins with a letter or two and then two zeros.
+    // is thought to be run, but no function begins with a letter or two and then two zeros. Four zeros before another text are an empty one (the letters T1INSTAL has
+    // no name for).
     std::optional<Text> short_text_among_code(std::uint32_t at) {
         if (pointers_.contains(at) || at % 4 != 0 || !evidence_.is_code) return std::nullopt;
         if (std::ranges::none_of(image_.sections(), [&](const formats::pe::Section& s) {
@@ -721,6 +722,11 @@ private:
             })) return std::nullopt;
         const auto held = image_.read_rva(at - base_, 4);
         if (!held || held->size() < 4) return std::nullopt;
+        if (std::ranges::all_of(*held, [](std::uint8_t b) { return b == 0; })) {
+            const auto next = image_.read_rva(at - base_ + 4, 2);
+            const bool text_follows = next && next->size() == 2 && std::ranges::all_of(*next, [](std::uint8_t b) { return b >= 0x20 && b <= 0x7e; });
+            return text_follows ? std::optional(Text{"", false}) : std::nullopt;
+        }
         std::string text;
         for (const std::uint8_t byte : *held) {
             if (byte == 0) break;
