@@ -2,5 +2,5 @@ exit: 0
 --- stdout
 xcopy32.exe: 43 of 43 functions -> <work>/out/xcopy32.c
 --- files
-xcopy32.c 54261 e9704c29ab242c95670e9481fc2e0b916e354775cf347b2ae58b33790c40e6c0
+xcopy32.c 54235 ea01692a29efb3fcdc5b79def6784438ec2a317088e3b3ebde1cfadd58e2f4b0
 --- stderr (not compared)

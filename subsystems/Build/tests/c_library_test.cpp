@@ -3,11 +3,14 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "build/own_tools.hpp"
@@ -109,6 +112,32 @@ std::string output_of(const std::filesystem::path& dir, const std::string& name,
         for (std::size_t at = 0; here != "dev 0 " && (at = text.find(here, at)) != std::string::npos; at += 6) text.replace(at, here.size(), "dev 2 ");
     }
     return std::format("exit {}\n{}", done.exit_code, text);
+}
+
+// `text` is `wanted`, but that a number written as the two halves of its bits (3feaed54.8f090cee) may be its neighbor: the processor's own FYL2X,
+// F2XM1 and FSIN leave the last bit to its maker, and these were recorded on one of AMD's.
+std::string with_the_last_bits_of(const std::string& text, const std::string& wanted) {
+    const auto bits = [](std::string_view word) -> std::optional<std::uint64_t> {
+        const std::size_t dot = word.find('.');
+        if (dot == std::string_view::npos || dot == 0 || dot > 8 || word.size() - dot > 9) return std::nullopt;
+        std::uint32_t high = 0, low = 0;
+        const char* const at = word.data();
+        const char* const end = at + word.size();
+        if (std::from_chars(at, at + dot, high, 16).ptr != at + dot || std::from_chars(at + dot + 1, end, low, 16).ptr != end) return std::nullopt;
+        return std::uint64_t{high} << 32 | low;
+    };
+    std::string out;
+    std::size_t a = 0, b = 0;
+    while (a < text.size() && b < wanted.size()) {
+        const std::size_t a_end = std::min(text.find_first_of(" \n", a), text.size()), b_end = std::min(wanted.find_first_of(" \n", b), wanted.size());
+        const std::string_view mine = std::string_view(text).substr(a, a_end - a), other = std::string_view(wanted).substr(b, b_end - b);
+        const auto x = bits(mine), y = bits(other);
+        out += x && y && (*x - *y == 1 || *y - *x == 1) ? other : mine;
+        if (a_end < text.size()) out += text[a_end];
+        a = a_end + 1;
+        b = b_end + 1;
+    }
+    return a < text.size() ? out + text.substr(a) : out;
 }
 
 // What the program wrote with Microsoft's library.
@@ -292,8 +321,10 @@ still here
 
 CB_TEST("c_library.programs_do_as_with_microsofts", [] {
     if (!own_tools::available() || !sys::kWindows) return;
-    for (const char* name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country", "frames", "threads", "sharing", "more", "helpers", "wide_strings", "wide_format", "wide_streams", "wide_files", "multibyte", "few", "floating_filter", "bessel"})
-        CB_CHECK_EQ(output_of(program(name), name), recorded(name));
+    for (const std::string name : {"strings", "low_files", "numbers", "program", "print", "scan", "streams", "order", "times", "folders", "math", "math_direct", "math_errors", "arithmetic", "signals", "country", "frames", "threads", "sharing", "more", "helpers", "wide_strings", "wide_format", "wide_streams", "wide_files", "multibyte", "few", "floating_filter", "bessel"}) {
+        const std::string out = output_of(program(name), name);
+        CB_CHECK_EQ(name.starts_with("math") || name == "bessel" ? with_the_last_bits_of(out, recorded(name)) : out, recorded(name));
+    }
     CB_CHECK_EQ(output_of(program("arithmetic", "/O2"), "arithmetic"), recorded("arithmetic"));
 });
 

@@ -242,7 +242,7 @@ CB_TEST("nmake.a_folder_is_as_old_as_it_was_made", [] {
 CB_TEST("nmake.a_browser_file_is_not_made", [] {
     if (!build::own_tools::available()) return;
     const Folder f("browser");
-    f.file("a.c", "int start(void) { return 0; }\n");
+    f.file("a.c", "int start(void) { return 0; }\n", 1);   // (an hour old, as above)
     const std::string text = "all : a.exe a.bsc\na.obj a.sbr : a.c\n\tcl /nologo /c /FR a.c\na.exe : a.obj\n\tlink /nologo /subsystem:console /entry:start /nodefaultlib a.obj\n"
                              "a.bsc : a.sbr\n\tbscmake.exe @<<\n/nologo /oa.bsc a.sbr\n<<\n";
     const Done d = f.run(text);
