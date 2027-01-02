@@ -147,6 +147,7 @@ struct Fn {
     std::vector<analyze::conventions::Returned> returned;   // ... and the variables its values were in before it gave them back (code built without optimisation)
     std::vector<analyze::conventions::InlinedEnd> inlined;   // ... and where the source's inline functions ended in it
     std::optional<analyze::conventions::ReturnedChoice> choice;   // ... and whether it ends with `return c ? a : b;`
+    std::vector<analyze::conventions::PairHandedOn> pairs;   // ... and what it hands structures of eight bytes to
     std::vector<std::pair<Va, Va>> held;   // ... and the calls whose value it holds while it makes another for the same expression
     std::vector<analyze::conventions::FrameStore> frame_puts;   // ... and where it puts values in its frame (code built without optimisation)
     std::set<Va> kept_after;   // ... and the functions whose value it puts in a variable each time
@@ -459,6 +460,8 @@ private:
     void drop_unread(Fn& f);
     void place_variables();
     void returned_choices();
+    void pairs_by_value();
+    Node* as_pair(Node* first, Node* second, const ir::MethodDecl& in) const;
     void split_variables(Fn& f);
     std::int64_t place_of(const Fn& f, Node* st) const;
     Node* low_part(Node* x, int bytes, bool& sure) const;
@@ -5130,6 +5133,137 @@ Node* Recoverer::low_part(Node* x, int bytes, bool& sure) const {
     return nullptr;
 }
 
+// Two arguments as one structure of eight bytes: where the second is in memory right after the first, the structure that is there.
+Node* Recoverer::as_pair(Node* first, Node* second, const ir::MethodDecl& in) const {
+    const TypeP pair = ir::class_type("cb_pair");
+    const auto bare = [](Node* x) {
+        x = strip(x);
+        while (auto* cs = ir::get<ir::Cast>(x)) x = strip(cs->x);
+        return x;
+    };
+    const std::function<bool(Node*, Node*)> same = [&](Node* a, Node* b) -> bool {
+        a = bare(a), b = bare(b);
+        if (a->kind.index() != b->kind.index()) return false;
+        if (const auto* x = ir::get<ir::Name>(a)) return x->sym && ir::get<ir::Name>(b)->sym && x->sym->name == ir::get<ir::Name>(b)->sym->name;
+        if (ir::is<ir::This>(a)) return true;
+        if (const auto* x = ir::get<ir::Select>(a)) return x->sym && ir::get<ir::Select>(b)->sym && x->sym->name == ir::get<ir::Select>(b)->sym->name && same(x->obj, ir::get<ir::Select>(b)->obj);
+        if (const auto* x = ir::get<ir::Unary>(a)) return (x->op == "*" || x->op == "&") && x->op == ir::get<ir::Unary>(b)->op && same(x->x, ir::get<ir::Unary>(b)->x);
+        const auto n = int_of(a), m = int_of(b);
+        return n && m && *n == *m;
+    };
+    Node *a = bare(first), *b = bare(second);
+    bool next = false;
+    const auto at = [&](Node* n) -> std::optional<std::size_t> {
+        const auto* nm = ir::get<ir::Name>(n);
+        for (std::size_t k = 0; nm != nullptr && nm->sym && k < in.params.size(); ++k)
+            if (const auto* p = ir::get<ir::Param>(in.params[k]); p != nullptr && p->sym && p->sym->name == nm->sym->name) return k;
+        return std::nullopt;
+    };
+    if (const auto i = at(a), j = at(b); i && j) next = *j == *i + 1 && scalar_bytes(ir::get<ir::Param>(in.params[*i])->type) == 4 && scalar_bytes(ir::get<ir::Param>(in.params[*j])->type) == 4;
+    if (const auto *x = ir::get<ir::Select>(a), *y = ir::get<ir::Select>(b); x != nullptr && y != nullptr && x->sym && y->sym && same(x->obj, y->obj)) {
+        const std::string &m = x->sym->name, &n = y->sym->name;
+        if (m == "first" && n == "second" && x->obj->type && x->obj->type->body.index() == pair->body.index()) return x->obj;
+        next = (m == "left" && n == "top") || (m == "right" && n == "bottom") || (m == "x" && n == "y");
+        const auto offset = [](const std::string& s) -> std::int64_t {
+            std::int64_t v = -1;
+            if (!s.starts_with("f_")) return -1;
+            const auto r = std::from_chars(s.data() + 2, s.data() + s.size(), v, 16);
+            return r.ec == std::errc() && r.ptr == s.data() + s.size() ? v : -1;
+        };
+        next = next || (offset(m) >= 0 && offset(n) == offset(m) + 4);
+    }
+    if (const auto *x = ir::get<ir::Unary>(a), *y = ir::get<ir::Unary>(b); x != nullptr && y != nullptr && x->op == "*" && y->op == "*") {   // *(int *)(p + 16), *(int *)(p + 20)
+        const auto split = [&](Node* n) -> std::pair<Node*, std::int64_t> {
+            n = bare(n);
+            if (const auto* s = ir::get<ir::Binary>(n); s != nullptr && s->op == "+" && !ptr_of(strip(s->left)->type))
+                if (const auto k = int_of(bare(s->right))) return {s->left, *k};
+            return {n, 0};
+        };
+        const auto [p, i] = split(x->x);
+        const auto [q, j] = split(y->x);
+        next = scalar_bytes(a->type) == 4 && scalar_bytes(b->type) == 4 && j == i + 4 && same(p, q);
+    }
+    if (next) return mk_.unary("*", mk_.cast(mk_.unary("&", a, ir::pointer_to(a->type)), ir::pointer_to(pair)), pair);
+    ir::Call made;
+    made.sym = ir::make_sym(ir::SymKind::Function, "cb_pair_of", std::nullopt, true);
+    made.args = {mk_.cast(first, ir::i32_type()), mk_.cast(second, ir::i32_type())};
+    return mk_.make(std::move(made), pair);
+}
+
+// A POINT by value looks like two numbers to who is called; who calls shows that it is one thing. Both say so then: `f(0x201, *(cb_pair *)&a2)`, `a2.first`.
+void Recoverer::pairs_by_value() {
+    std::map<Va, std::set<std::size_t>> wanted;
+    for (const Fn& f : fns_)
+        for (const auto& p : f.pairs) wanted[static_cast<Va>(p.called)].insert(p.before);
+    const auto method = [&](Va va) -> ir::MethodDecl* {
+        const auto it = fn_at_.find(va);
+        if (it == fn_at_.end()) return nullptr;
+        const Fn& g = fns_[it->second];
+        if (g.printf || g.synthetic || !g.thunk_to.empty() || (g.role != Role::Free && g.role != Role::Method)) return nullptr;
+        return ir::get<ir::MethodDecl>(g.tree);
+    };
+    for (const Fn& f : fns_)   // (every call gives as many as the function takes)
+        for (const Node* n : ir::walk(f.tree))
+            if (const auto* c = ir::get<ir::Call>(n))
+                if (const auto to = called_by(*c); to && wanted.contains(*to))
+                    if (const auto* m = method(*to); m == nullptr || m->params.size() != c->args.size()) wanted.erase(*to);
+    const TypeP pair = ir::class_type("cb_pair"), number = ir::i32_type();
+    std::map<Va, std::vector<std::size_t>> made;   // (the places, last first)
+    for (const auto& [va, places] : wanted) {
+        auto* m = method(va);
+        if (m == nullptr) continue;
+        Fn& g = fns_[fn_at_.at(va)];
+        std::size_t above = m->params.size();
+        for (auto it = places.rbegin(); it != places.rend(); ++it) {
+            const std::size_t k = *it;
+            if (k + 2 > above) continue;
+            auto *p = ir::get<ir::Param>(m->params[k]), *q = ir::get<ir::Param>(m->params[k + 1]);
+            const auto word = [](const ir::Param* x) { return x != nullptr && x->sym && x->type && !ptr_of(x->type) && !is_float(x->type) && scalar_bytes(x->type) == 4; };
+            if (!word(p) || !word(q)) continue;
+            const std::string one = p->sym->name, two = q->sym->name;
+            bool plain = true;   // (only read)
+            for (const Node* n : ir::walk(g.tree)) {
+                if (const auto* a = ir::get<ir::Assign>(n); a != nullptr && (is_name(strip(a->target), one) || is_name(strip(a->target), two))) plain = false;
+                if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && (u->op == "&" || u->op == "++" || u->op == "--") && (is_name(strip(u->x), one) || is_name(strip(u->x), two))) plain = false;
+            }
+            if (!plain) continue;
+            const TypeP first = p->type, second = q->type;
+            const ir::SymP whole = ir::make_sym(ir::SymKind::Param, one, std::nullopt, false, pair);
+            const std::function<void(Node*&)> read = [&](Node*& n) {
+                if (n == nullptr) return;
+                const bool a = is_name(n, one), b = !a && is_name(n, two);
+                if (a || b) {
+                    const ir::SymP field = ir::make_sym(ir::SymKind::Field, a ? "first" : "second", "cb_pair", false, number);
+                    n = mk_.cast(mk_.select(mk_.name(whole, pair), field, number), a ? first : second);
+                    return;
+                }
+                ir::visit(*n, [&](auto& x) { x.each_child([&](Node*& child) { read(child); }); });
+            };
+            for (Node*& s : body_list(*m)) read(s);
+            p->sym = whole;
+            p->type = pair;
+            m->params.erase(m->params.begin() + static_cast<std::ptrdiff_t>(k) + 1);
+            made[va].push_back(k);
+            above = k;
+        }
+    }
+    for (Fn& f : fns_) {
+        const auto* in = ir::get<ir::MethodDecl>(f.tree);
+        if (in == nullptr) continue;
+        for (Node* n : ir::walk(f.tree)) {
+            auto* c = ir::get<ir::Call>(n);
+            const auto to = c != nullptr ? called_by(*c) : std::nullopt;
+            const auto it = to ? made.find(*to) : made.end();
+            if (it == made.end()) continue;
+            for (const std::size_t k : it->second) {
+                c->args[k] = as_pair(c->args[k], c->args[k + 1], *in);
+                c->args.erase(c->args.begin() + static_cast<std::ptrdiff_t>(k) + 1);
+            }
+        }
+    }
+    if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: %zu functions are given a structure of eight bytes\n", made.size());
+}
+
 // `if (x) { if (y) return 1; } return 0;` is `return x && y ? 1 : 0;` where the code has one way out for both.
 void Recoverer::returned_choices() {
     std::size_t made = 0;
@@ -5738,6 +5872,7 @@ void Recoverer::read_code() {
             f.kept_after = analyze::conventions::kept_after_calls(code);
             f.frame_puts = analyze::conventions::frame_stores(code);
             f.held = analyze::conventions::held_results(code);
+            f.pairs = analyze::conventions::pairs_handed_on(code);
             f.choice = analyze::conventions::returned_choice(code);
             f.inlined = analyze::conventions::inlined_ends(code);
             f.removes = analyze::conventions::removed_on_return(code);
@@ -6747,6 +6882,7 @@ Recovered Recoverer::layout_and_unit() {
         returned_variables();
         narrow_results();
         returned_choices();
+        pairs_by_value();
         mark_inlined();
         place_variables();
     }

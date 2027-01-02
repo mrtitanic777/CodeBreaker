@@ -704,6 +704,29 @@ std::vector<FrameStore> frame_stores(const Function& fn) {
     return out;
 }
 
+std::vector<PairHandedOn> pairs_handed_on(const Function& fn) {
+    const std::vector<Instruction>& code = fn.insns;
+    if (!saves_unused(fn)) return {};
+    const auto loads = [&](std::size_t k) { return code[k].mnemonic == "mov" && code[k].operands.size() == 2 && is_register(code[k].operands[0]) && is_memory(code[k].operands[1]) && code[k].operands[1].size == 4; };
+    const auto pushes = [&](std::size_t k, const std::string& reg) { return code[k].mnemonic == "push" && code[k].operands.size() == 1 && is_register(code[k].operands[0]) && code[k].operands[0].reg == reg; };
+    std::vector<PairHandedOn> out;
+    for (std::size_t i = 0; i + 4 < code.size(); ++i) {
+        if (!loads(i) || !loads(i + 1)) continue;
+        const Operand &a = code[i].operands[1], &b = code[i + 1].operands[1];
+        if (a.base != b.base || a.index != b.index || a.scale != b.scale || a.seg != b.seg || static_cast<std::uint32_t>(b.value) != static_cast<std::uint32_t>(a.value) + 4) continue;
+        if (!pushes(i + 2, code[i + 1].operands[0].reg) || !pushes(i + 3, code[i].operands[0].reg)) continue;
+        PairHandedOn p;
+        std::size_t k = i + 4;
+        for (; k < code.size() && code[k].flow == Flow::None; ++k) p.before += code[k].mnemonic == "push";
+        if (k == code.size() || code[k].flow != Flow::Call) continue;
+        const bool slot = !code[k].target && code[k].operands.size() == 1 && is_memory(code[k].operands[0]) && code[k].operands[0].base.empty() && code[k].operands[0].index.empty();
+        if (!code[k].target && !slot) continue;
+        p.called = code[k].target ? *code[k].target : code[k].operands[0].value;
+        out.push_back(p);
+    }
+    return out;
+}
+
 std::vector<std::pair<Va, Va>> held_results(const Function& fn) {
     const std::vector<Instruction>& code = fn.insns;
     if (!saves_unused(fn)) return {};

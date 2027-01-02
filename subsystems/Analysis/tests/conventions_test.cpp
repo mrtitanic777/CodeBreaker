@@ -288,6 +288,24 @@ CB_TEST("analyze.conventions.unoptimised_code_shows_its_variables_and_a_returned
     CB_CHECK(cv::frame_group("qk") == 15 && cv::frame_group("w9wj") == 7 && cv::frame_group("Vgu3Oy5Ten") == 7 && cv::frame_group("uP1NEr6L") == 8 && cv::frame_group("this") == 9);
 });
 
+CB_TEST("analyze.conventions.a_structure_of_eight_bytes_handed_on_by_value_is_loaded_before_it_is_pushed", [] {
+    const auto handed = [](std::vector<int> code) {   // (after push ebp / mov ebp, esp / push ebx, esi, edi, at 401006; a function at 401060)
+        test::Asm a(0x401000);
+        for (const int b : {0x55, 0x8B, 0xEC, 0x53, 0x56, 0x57}) a.raw({static_cast<std::uint8_t>(b)});
+        for (const int b : code) a.raw({static_cast<std::uint8_t>(b)});
+        for (const int b : {0x5F, 0x5E, 0x5B, 0xC9, 0xC3}) a.raw({static_cast<std::uint8_t>(b)});
+        a.pad_to(0x401060).raw({0xC3}).pad_to(0x401080);
+        Image image = program(a, {0x401000, 0x401060}, 0x401080);
+        image.discover();
+        return cv::pairs_handed_on(image.function(0x401000));
+    };
+    // mov eax, [ebp+8] / mov ecx, [ebp+12] / push ecx / push eax / push 7 / call 401060
+    const auto pair = handed({0x8B, 0x45, 0x08, 0x8B, 0x4D, 0x0C, 0x51, 0x50, 0x6A, 0x07, 0xE8, 0x4B, 0, 0, 0});
+    CB_CHECK(pair.size() == 1 && pair[0].called == 0x401060 && pair[0].before == 1);
+    // mov eax, [ebp+12] / push eax / mov eax, [ebp+8] / push eax / call 401060: two numbers
+    CB_CHECK(handed({0x8B, 0x45, 0x0C, 0x50, 0x8B, 0x45, 0x08, 0x50, 0xE8, 0x4D, 0, 0, 0}).empty());
+});
+
 CB_TEST("analyze.conventions.what_a_function_removes_is_the_same_at_each_return", [] {
     const auto removed = [](std::vector<std::uint8_t> code) {
         test::Asm a(0x401000);

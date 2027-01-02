@@ -120,6 +120,13 @@ struct FrameStore {
     bool object = false;   // the object of a method, put away as the function begins
 };
 std::vector<FrameStore> frame_stores(const Function& fn);
+// What a 32-bit function built without optimisation calls with a structure of eight bytes by value (a POINT): both halves are loaded before the first is pushed, which
+// it does for no two numbers. `before`: how many values stand before it among the arguments.
+struct PairHandedOn {
+    Va called = 0;   // a function, or an import's slot
+    std::size_t before = 0;
+};
+std::vector<PairHandedOn> pairs_handed_on(const Function& fn);
 // The calls whose value a 32-bit function built without optimisation holds in EBX, from the call to the instruction that puts it there: it does so only for the first of
 // two calls in one expression, `f() != g()`. (Which of the two is first is the compiler's choice, whatever side each is on.)
 std::vector<std::pair<Va, Va>> held_results(const Function& fn);

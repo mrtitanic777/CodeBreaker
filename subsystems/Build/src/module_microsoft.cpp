@@ -9,6 +9,7 @@
 #include <map>
 #include <system_error>
 
+#include "build/microsoft_cpp.hpp"
 #include "build/module_internal.hpp"
 #include "build/resources.hpp"
 #include "core/env.hpp"
@@ -1557,6 +1558,7 @@ std::string Made::report(const Tools& tools) const {
     } else {
         out.push_back(std::format("  Microsoft   {}: NOT linked", tools.name));
     }
+    if (image && cpp_the_same != 0) out.push_back(std::format("              {} functions are from the program's C++ ({} of it have the original's code)", from_cpp, cpp_the_same));
     if (image && resources != 0) out.back() += std::format("; {} of {} resources the same", resources_same, resources);
     if (!tools.note.empty()) out.push_back("              " + tools.note);
     for (const std::string& n : notes) out.push_back("              " + n);
@@ -1566,7 +1568,7 @@ std::string Made::report(const Tools& tools) const {
     return text::join(out, "\n");
 }
 
-Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int workers) {
+Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int workers, const std::vector<std::pair<std::string, std::string>>& cpp) {
     if (!b.folder || !b.linked()) throw UsageError(std::format("{}: there is no finished build to make again", b.name));
     const stdfs::path& from = *b.folder;
     const formats::pe::Image original = formats::pe::Image::open(b.original);
@@ -1605,6 +1607,8 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         std::string problem;
         Bytes object;
         bool no_result = false;   // (its C leaves it out: not compiled)
+        bool cpp = false;         // from the C++
+        bool better_in_cpp = false;
     };
     std::vector<Item> items;
     std::uint64_t last = 0;
@@ -1851,8 +1855,49 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
         take(i, run(tools.assembler, {"-nologo", "-c", "-coff", "-Cp", i.stem + ".asm"}, folder, tools));
         if (!i.ok) i.problem = pieces[n].symbol + ", " + i.problem;
     });
-    for (std::size_t n = 0; n < first_piece; ++n)
-        if (!items[n].name.empty() && !items[n].no_result) (items[n].ok ? made.kept_c : made.refused_c).push_back(items[n].name);
+    // ---- the C++: each function that has the original's code there takes the place of its C or its instructions
+    if (!cpp.empty()) {
+        const stdfs::path of_cpp = folder / "cpp";
+        fs::make_dirs(of_cpp);
+        // (4.0's headers are not at hand: what the source reads of them, 2.0's have too)
+        const std::string headers = "-I" + fs::to_text(tools.compiler.parent_path().parent_path() / "msvc-2.0" / "INCLUDE");
+        const CppTools with = {
+            [&](const std::vector<std::string>& flags, const std::string& source, const std::string& object) {
+                std::vector<std::string> args = {"-nologo", "-c", headers};
+                args.insert(args.end(), flags.begin(), flags.end());
+                args.insert(args.end(), {"-Fo" + object, source});
+                Ran r = run(tools.compiler / "CL.EXE", std::move(args), of_cpp, tools);
+                return std::make_pair(r.ok, std::move(r.said));
+            },
+            [&](const std::string& name, const std::string& body) { fs::write_text(of_cpp / name, body); },
+            [&](const std::string& name) { return fs::read_file(of_cpp / name); },
+        };
+        // (a program's own files for speed or not optimised at all, and Microsoft's library in it for size: WB32 is the last two)
+        const std::vector<std::vector<std::string>> ways = {{"-O2", "-Gy", "-GX"}, {"-O1", "-Gy", "-GX"}, {"-Od", "-Ob1", "-Gy", "-GX"}};
+        const CppMade of_source = compile_cpp(cpp, ways, original, with, workers);
+        made.cpp_the_same = of_source.functions.size();
+        for (std::size_t n = 0; n < items.size(); ++n) {
+            Item& i = items[n];
+            const auto f = i.place && i.ok ? of_source.functions.find(*i.place) : of_source.functions.end();
+            if (f == of_source.functions.end()) continue;
+            if (!i.same) {
+                i.better_in_cpp = i.c;
+                continue;
+            }
+            Bytes object = object_of_cpp(i.object, f->second);
+            if (object.empty()) continue;
+            i.object = std::move(object);
+            i.cpp = true;
+            fs::write_file(folder / (i.stem + ".obj"), i.object);
+            stdfs::remove(folder / (i.stem + (i.c ? ".c" : ".asm")), ec);
+            ++made.from_cpp;
+        }
+        for (const std::string& why : of_source.not_compiled) made.notes.push_back("C++ not compiled: " + why);
+    }
+    for (std::size_t n = 0; n < first_piece; ++n) {
+        const Item& i = items[n];
+        if (!i.name.empty() && !i.no_result) (!i.ok ? made.refused_c : i.better_in_cpp ? made.better_in_cpp : made.kept_c).push_back(i.name);
+    }
     for (std::size_t n = first_piece; n < items.size(); ++n) {
         if (items[n].ok) note_symbols(items[n].object);
         if (items[n].ok && !items[n].same) made.assembled_different.push_back(pieces[n - first_piece].symbol);
@@ -1926,7 +1971,7 @@ Made build(const Built& b, const Tools& tools, const stdfs::path& folder, int wo
     std::vector<std::string> objects;
     std::vector<std::vector<std::size_t>> joined;
     for (const auto& [place, n] : order) {
-        const bool piece = n >= first_piece && order.size() > kObjects;
+        const bool piece = n >= first_piece && order.size() > kObjects && !items[n].cpp;
         if (piece && !objects.empty() && objects.back().empty() && joined.back().size() < kTogether) {
             joined.back().push_back(n - first_piece);
             continue;

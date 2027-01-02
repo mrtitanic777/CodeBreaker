@@ -125,9 +125,14 @@ struct Made {
     std::vector<std::string> without_result;             // not given to it: their C leaves out their result (leaves_out_its_result)
     std::vector<std::string> problems;                   // what kept it from linking
     std::vector<std::string> assembled_different;        // pieces whose bytes MASM wrote otherwise
+    std::vector<std::string> better_in_cpp;              // not in kept_c: the C++ has the original's code and their C has not (the next build has them as
+                                                         // instructions, and the C++ takes the place of those)
+    std::size_t from_cpp = 0;                            // functions from the program's C++ (microsoft_cpp.hpp), in place of their C or their instructions
+    std::size_t cpp_the_same = 0;                        // functions of the C++ with the original's code (the more: those the build has no piece of their own for)
     std::string report(const Tools& tools) const;
 };
-// Build `b` (built with WinCompiler: its working folder is read) with `tools` in `folder`, which is made new. `workers`: tools run at once.
-Made build(const Built& b, const Tools& tools, const std::filesystem::path& folder, int workers);
+// Build `b` (built with WinCompiler: its working folder is read) with `tools` in `folder`, which is made new. `workers`: tools run at once. `cpp`: the source of a
+// C++ program, {file name, text}, whose functions are taken where they have the original's code.
+Made build(const Built& b, const Tools& tools, const std::filesystem::path& folder, int workers, const std::vector<std::pair<std::string, std::string>>& cpp = {});
 
 }  // namespace cb::build::module::microsoft

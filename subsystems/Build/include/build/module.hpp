@@ -350,6 +350,8 @@ struct Services {
     functions::FunctionBuilder* builder = nullptr;       // compiles, and keeps what compiles made
     functions::BuildCache* cache = nullptr;              // the shared build cache (may be null: nothing is kept)
     std::filesystem::path microsoft_compilers;           // the folder of Microsoft's compilers by version (msvc-2.0 ...), for `build --microsoft`
+    // The source of a C++ program as Visual C++ 2 and 4 read it, {file name, text}; empty: it is none.
+    std::function<std::vector<std::pair<std::string, std::string>>(const std::filesystem::path& module)> cpp_of_the_time;
     build::assembly::Prober* prober = nullptr;          // which instruction texts the assembler turns back into the original's bytes
 
     // ---- the corpus and the state

@@ -6,6 +6,7 @@
 #include <utility>
 #include <variant>
 
+#include "decompile/cpp_program.hpp"
 #include "decompile/describe.hpp"
 #include "decompile/origin.hpp"
 #include "core/error.hpp"
@@ -243,6 +244,11 @@ build::module::Services LaneKit::module_services() {
     s.prober = i.prober_.get();
     // (the 32-bit compiler is <compilers>/msvc-2.0/BIN: the others are beside it)
     s.microsoft_compilers = config.path("period_compiler").value_or(stdfs::path()).parent_path().parent_path();
+    s.cpp_of_the_time = [&i](const stdfs::path& file) -> std::vector<std::pair<std::string, std::string>> {
+        if (!decompile::cpp_program::written_in_cpp(formats::pe::Image::open(file))) return {};
+        const fs::ScopedEnv of_the_time("CB_CPP_BEFORE_1998", "1");
+        return i.decompiler().as_c(file).class_files;
+    };
     s.retail = [&corpus](std::string_view name) { return corpus.retail(name); };
     s.kind_of = [&corpus](const stdfs::path& p) -> std::optional<std::string> {
         const std::optional<base::Lane> lane = corpus.lane(p);
