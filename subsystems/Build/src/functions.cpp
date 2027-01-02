@@ -37,6 +37,7 @@ constexpr std::size_t kMaxLinkReason = 200;
 constexpr std::size_t kMaxLinkLogTail = 160;
 constexpr int kMaxLinkRepairs = 80;               // how often a failed 16-bit link is repaired by standing in for a function
 constexpr std::string_view kMarkedFolder = std::string_view("\0here\0", 6);   // a folder in a kept message
+constexpr int kHeaderRounds = 8;   // how often what the compiler refuses in the header is taken out of it
 constexpr std::string_view kHeaderInclude = "#include \"m.h\"\n\n";
 constexpr milliseconds kLinkTimeout = std::chrono::minutes(15);
 constexpr milliseconds kAssemblerTimeout = std::chrono::minutes(5);
@@ -1424,8 +1425,9 @@ std::string folder_fingerprint(const stdfs::path& folder) {
 }  // namespace
 
 const std::vector<std::string>& cflags_x64() {
+    // (/Gs: no probe of a frame larger than a page: the library function that makes it is not linked)
     // (/we4013: a call to a name nothing declares is an error, not an implicit `int` function the linker would leave unresolved)
-    static const std::vector<std::string> flags = {"/nologo", "/c", "/TC", "/O2", "/GS-", "/Zl", "/Gy", "/W0", "/we4013", "/FIm.h"};
+    static const std::vector<std::string> flags = {"/nologo", "/c", "/TC", "/O2", "/GS-", "/Gs999999999", "/Zl", "/Gy", "/W0", "/we4013", "/FIm.h"};
     return flags;
 }
 
@@ -1436,7 +1438,8 @@ const std::vector<std::string>& cflags_x64_clang() {
     static const std::vector<std::string> flags = [] {
         std::vector<std::string> f = {"--driver-mode=cl", "--target=x86_64-pc-windows-msvc"};
         f.insert(f.end(), cflags_x64().begin(), cflags_x64().end());
-        for (const char* more : {"-fno-caret-diagnostics", "-ferror-limit=0", "-fno-builtin", "-mno-stack-arg-probe", "-fno-strict-aliasing", "-fwrapv",
+        // (-no-enable-noundef-analysis: a value nothing was put in, given to a call, says nothing of whether the call is reached)
+        for (const char* more : {"-Xclang", "-no-enable-noundef-analysis", "-fno-caret-diagnostics", "-ferror-limit=0", "-fno-builtin", "-mno-stack-arg-probe", "-fno-strict-aliasing", "-fwrapv",
                                  "-fno-delete-null-pointer-checks", "-fno-strict-return", "-Wno-int-conversion",
                                  "-Wno-incompatible-function-pointer-types", "-Wno-incompatible-pointer-types", "-Wno-return-type", "-Wno-return-mismatch",
                                  "-Wno-unknown-warning-option"})
@@ -1464,6 +1467,35 @@ BuiltPowerPc FunctionBuilder::build_x64(const X64Tools& tools, std::string_view 
 
 // The functions clang calls without the source saying so, and the mark it leaves in an object that has floating-point code. The header
 // of the module is read before them and may give these names a meaning of its own, so each is bound to its name in the object only.
+// What Visual C++ calls by itself for a loop that fills or copies memory, and for a program with floating-point numbers. One file each: where the module has a
+// function of the name, its declaration may refuse the one here, and the module's is the one that is linked.
+static constexpr std::pair<std::string_view, std::string_view> kVisualCalls[] = {
+    {"call_memset", R"(void *memset(void *, int, unsigned __int64);
+#pragma function(memset)
+void __stosb(unsigned char *, unsigned char, unsigned __int64);
+#pragma intrinsic(__stosb)
+void *memset(void *to, int value, unsigned __int64 n) { __stosb((unsigned char *)to, (unsigned char)value, n); return to; }
+)"},
+    {"call_memcpy", R"(void *memcpy(void *, const void *, unsigned __int64);
+void __movsb(unsigned char *, const unsigned char *, unsigned __int64);
+#pragma intrinsic(__movsb)
+#pragma function(memcpy)
+void *memcpy(void *to, const void *from, unsigned __int64 n) { __movsb((unsigned char *)to, (const unsigned char *)from, n); return to; }
+)"},
+    {"call_memmove", R"(void *memmove(void *, const void *, unsigned __int64);
+#pragma function(memmove)
+void *memmove(void *to, const void *from, unsigned __int64 n)
+{
+    volatile char *t = (volatile char *)to;
+    const volatile char *f = (const volatile char *)from;
+    if (t <= f || t >= f + n) while (n--) *t++ = *f++;
+    else while (n--) t[n] = f[n];
+    return to;
+}
+)"},
+    {"call_fltused", "int _fltused = 1;\n"},
+};
+
 static constexpr std::string_view kClangCalls = R"(int cb_fltused __asm__("_fltused") = 1;
 void *cb_memcpy(void *to, const void *from, unsigned long long n) __asm__("memcpy");
 void *cb_memcpy(void *to, const void *from, unsigned long long n)
@@ -1664,6 +1696,36 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
 
     fs::make_dirs(outdir);
     write_header(outdir, header);
+    // clang, which names every line: a declaration of the header the compiler refuses is taken out of it, and only what uses the declaration is lost, not every
+    // function (PicassoOffice: all 3,850 for one line). A line that is a declaration by itself, no part of a structure, whose place the others need.
+    if (tools.clang) {
+        static const Regex header_error(R"(^(?:[^\r\n(]*[/\\])?m\.h\((\d+)\)\s*:\s*(?:fatal )?error )", RegexFlags::Multiline);
+        write_source(outdir / "header_alone.c", "int header_alone;\n");
+        std::string kept(header);
+        for (int round = 0; round < kHeaderRounds; ++round) {
+            std::vector<std::string> args = tools.cflags;
+            args.insert(args.end(), {"-fsyntax-only", "header_alone.c"});
+            const process::ProcessResult r = run_tool(tools.cl, args, outdir, {}, std::chrono::minutes(10));
+            if (r.exit_code == 0 || r.timed_out) break;
+            const std::string written = fs::read_text(outdir / "m.h"), log = said(r);
+            const std::vector<std::string_view> as_written = text::split(written, '\n');
+            bool changed = false;
+            header_error.for_each_match(log, [&](const RegexMatch& m) {
+                const auto at = text::parse_int<std::size_t>(m.group(1));
+                if (!at || *at == 0 || *at > as_written.size()) return true;
+                const std::string line(text::trim(as_written[*at - 1]));
+                if (line.empty() || as_written[*at - 1].front() == ' ' || line.find_first_of("{}") != std::string::npos || !line.ends_with(';')) return true;
+                const std::size_t place = ("\n" + kept).find("\n" + line);
+                if (place == std::string::npos) return true;
+                kept.erase(place, line.size());
+                changed = true;
+                log::warn(std::format("the header's line `{}` is not C, and was left out", head_of(line, kMaxReason)));
+                return true;
+            });
+            if (!changed) break;
+            write_header(outdir, kept);
+        }
+    }
     std::map<std::string, std::string> stems;
     for (std::size_t i = 0; i < order.size(); ++i) stems[order[i]] = stem_name(i);
     std::vector<Unit> units(order.size());
@@ -1739,6 +1801,11 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
     }
     // (what clang calls by itself. Last of the objects, so a function of the module by one of these names is the one that is linked)
     if (tools.clang) (void)compile_ppc("clang_calls", kClangCalls);
+    const bool visual_x64 = !tools.clang && std::ranges::find(tools.link_flags, "/MACHINE:X64") != tools.link_flags.end();
+    std::vector<std::string> made_calls;
+    if (visual_x64)
+        for (const auto& [name, text] : kVisualCalls)
+            if (compile_ppc(name, text).empty()) made_calls.push_back(std::format("{}.obj", name));
     BuiltPowerPc built;
     built.objects = impl_->note_objects(outdir, stems, dropped);
     std::vector<std::string> objects;
@@ -1746,6 +1813,7 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
         if (stems.contains(n)) objects.push_back(stems.at(n) + ".obj");
     if (!extern_names.empty()) objects.push_back("externs.obj");
     if (tools.clang) objects.push_back("clang_calls.obj");
+    objects.insert(objects.end(), made_calls.begin(), made_calls.end());
     write_source(outdir / "m.rsp", text::join(objects, "\n") + "\n");
     std::vector<std::string> link_args = {"/nologo", "/DLL", "/NOENTRY", "/NODEFAULTLIB", "/FIXED", "/OPT:NOREF", "/OPT:NOICF", "/FORCE",
                                           "/IGNORE:4006,4088", "/MAP:m.map", std::format("/BASE:0x{:X}", base), "/OUT:m.dll", "@m.rsp"};
@@ -1802,6 +1870,34 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
             if (const auto address = text::parse_int<std::uint64_t>(m.group(2), 16)) built.where.try_emplace(wanted, *address);
         return true;
     });
+    // A name that is none of the module's and that nothing defines (one of Visual C++'s own functions clang does not have): /FORCE links the call of it to
+    // nothing, and the function would be judged for that.
+    if (tools.clang) {
+        static const Regex missing(R"((?:undefined symbol: |unresolved external symbol )(\w+))");   // (lld-link's words, Visual C++'s)
+        std::set<std::string> nowhere;
+        missing.for_each_match(log_of(r), [&](const RegexMatch& m) {
+            if (std::string symbol(m.group(1)); !want.contains(symbol)) nowhere.insert(std::move(symbol));
+            return true;
+        });
+        // (who calls it is asked of the objects: lld-link names the first three callers only)
+        if (!nowhere.empty())
+            for (const std::string& n : order) {
+                const auto stem = stems.find(n);
+                if (stem == stems.end() || !built.where.contains(n)) continue;
+                std::string object;
+                try {
+                    object = fs::read_text(outdir / (stem->second + ".obj"));
+                } catch (const IoError&) {
+                    continue;
+                }
+                for (const std::string& symbol : nowhere) {
+                    if (object.find(symbol + '\0') == std::string::npos) continue;
+                    built.dropped.insert_or_assign(n, "link: nothing defines " + symbol);
+                    built.where.erase(n);
+                    break;
+                }
+            }
+    }
     return built;
 }
 

@@ -391,6 +391,7 @@ protected:
   bool isPreferredRange(int4 pos,const CircleRange &newRange);
   void findSmallestNormal(const JumpBasic *previous);
   void findNormalized(Funcdata *fd,BlockBasic *rootbl,int4 pathout,const JumpModel *previous,uint4 maxtablesize);
+  void limitToTable(Funcdata *fd,uint4 length);
   void markFoldableGuards();
   void markModel(bool val);		///< Mark (or unmark) all PcodeOps involved in the model
   bool flowsOnlyToModel(Varnode *vn,PcodeOp *trailOp);	///< Check if the given Varnode flows to anything other than \b this model

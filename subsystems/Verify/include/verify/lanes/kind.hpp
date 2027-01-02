@@ -67,6 +67,7 @@ struct Built {
     std::vector<std::string> items;                         // the names that can be judged, in build order
     std::function<store::Judgement(const std::string& name)> judge; // thread-safe; valid while the Kind and this Built live
     std::map<std::string, std::string> missing;             // name -> why it is not in the build (sorted: reports)
+    bool calls_original = false;                            // a call of a function that is not in the build runs the original's: no verdict rests on a stand-in
     std::string handed;                                     // all `reopen` needs besides the files of the build
     // What a verdict on a function was reached on, so that it is kept, not reached again, where all of it is the same (reconstruct: Made).
     // Of a function that is in neither, nothing is known and its verdict is reached for its text.

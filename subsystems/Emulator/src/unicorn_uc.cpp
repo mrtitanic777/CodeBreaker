@@ -62,6 +62,12 @@ public:
     void mem_map(std::uint64_t address, std::uint64_t size) override {
         check(api_.uc_mem_map(uc_, address, static_cast<std::size_t>(size), UC_PROT_ALL), "uc_mem_map");
     }
+    bool mem_map_shared(std::uint64_t address, std::uint64_t size, const void* host) override {
+        return api_.uc_mem_map_ptr(uc_, address, static_cast<std::size_t>(size), UC_PROT_READ | UC_PROT_EXEC, const_cast<void*>(host)) == UC_ERR_OK;
+    }
+    void mem_read_only(std::uint64_t address, std::uint64_t size) override {
+        check(api_.uc_mem_protect(uc_, address, static_cast<std::size_t>(size), UC_PROT_READ | UC_PROT_EXEC), "uc_mem_protect");
+    }
     void mem_unmap(std::uint64_t address, std::uint64_t size) override {
         check(api_.uc_mem_unmap(uc_, address, static_cast<std::size_t>(size)), "uc_mem_unmap");
     }
@@ -81,7 +87,10 @@ public:
     // ST0 reads back as one integer taken as a float, so that a run is judged as it always was.
     // (An x87 register is 80 bits: its mantissa and a sign and exponent word. The first word is the mantissa.)
     double reg_read_float(int reg) override { return static_cast<double>(reg_read(reg)); }
-    void reg_write(int reg, std::uint64_t value) override { check(api_.uc_reg_write(uc_, reg, &value), "uc_reg_write"); }
+    void reg_write(int reg, std::uint64_t value) override {
+        const std::uint64_t wide[2] = {value, 0};   // (an XMM register takes sixteen bytes)
+        check(api_.uc_reg_write(uc_, reg, wide), "uc_reg_write");
+    }
     void reg_write_descriptor(int reg, const Descriptor& value) override {
         uc_x86_mmr mmr{};
         mmr.selector = static_cast<std::uint16_t>(value.selector);
@@ -140,6 +149,13 @@ public:
                                static_cast<int>(UC_X86_INS_SYSCALL)),
               "uc_hook_add");
     }
+    void hook_add_mem_unmapped(std::function<bool(core16::Uc&, std::uint64_t, std::uint32_t)> callback) override {
+        unmapped_callback_ = std::move(callback);
+        uc_hook hook = 0;
+        const uc_err added = api_.uc_hook_add(uc_, &hook, UC_HOOK_MEM_READ_UNMAPPED | UC_HOOK_MEM_WRITE_UNMAPPED, reinterpret_cast<void*>(&unmapped_hook), this,
+                                              std::uint64_t{1}, std::uint64_t{0});
+        if (added != UC_ERR_HOOK) check(added, "uc_hook_add");   // (an engine without the hook: the accesses stay faults)
+    }
 
 private:
     void check(uc_err code, std::string_view what) const {
@@ -176,6 +192,15 @@ private:
             self->fail(uc);
         }
     }
+    static bool unmapped_hook(uc_engine* uc, uc_mem_type, std::uint64_t address, int size, std::int64_t, void* user) {
+        UnicornUc* self = static_cast<UnicornUc*>(user);
+        try {
+            return self->unmapped_callback_(*self, address, static_cast<std::uint32_t>(size));
+        } catch (...) {
+            self->fail(uc);
+            return false;
+        }
+    }
     static void code_hook(uc_engine* uc, std::uint64_t address, std::uint32_t size, void* user) {
         CodeHook* hook = static_cast<CodeHook*>(user);
         try {
@@ -192,6 +217,7 @@ private:
     std::function<std::uint32_t(core16::Uc&, std::uint32_t, std::uint32_t)> in_callback_;
     std::function<void(core16::Uc&, std::uint32_t, std::uint32_t, std::uint32_t)> out_callback_;
     std::function<void(core16::Uc&)> syscall_callback_;
+    std::function<bool(core16::Uc&, std::uint64_t, std::uint32_t)> unmapped_callback_;
 };
 
 }  // namespace

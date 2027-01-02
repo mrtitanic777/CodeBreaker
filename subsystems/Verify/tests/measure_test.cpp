@@ -92,6 +92,20 @@ CB_TEST("verify.measure.why_lists_the_commonest_first_differences_under_each_cau
                                               "writes-differ 1:\n      1  (no detail recorded)  (e.g. sub_003000)\n"));
 });
 
+CB_TEST("verify.measure.what_kept_a_function_from_being_proven_is_listed", [] {
+    const std::vector<Row> rows = {
+        {Verdict::Equivalent, "", "", "sub_001000", {WeakLimit::ArgcUnknown}},
+        {Verdict::Equivalent, "", "", "sub_002000", {WeakLimit::ArgcUnknown, WeakLimit::LowCoverage}},
+        {Verdict::Equivalent, "", "", "sub_003000", {}},   // (proven)
+        {Verdict::Divergent, "ret-differs", "ret 1 vs 2", "sub_004000", {}}};
+    const std::string weak = render_weak(rows);
+    CB_CHECK(weak.starts_with("weak 2:\n      2  argc-unknown: "));
+    CB_CHECK(weak.find("; alone in 1  (e.g. sub_001000)\n") != std::string::npos);
+    CB_CHECK(weak.find("      1  low-coverage: ") != std::string::npos);
+    CB_CHECK(render_weak(std::vector<Row>{rows[2], rows[3]}).empty());
+    CB_CHECK_EQ(render_each(std::span(rows).last(2)), std::string(word(Verdict::Equivalent)).insert(0, "sub_003000\t") + "\t\nsub_004000\t" + std::string(word(Verdict::Divergent)) + "\tret-differs\tret 1 vs 2\n");
+});
+
 CB_TEST("verify.measure.command", [] {
     std::filesystem::path judged;
     Engine engine_seen = Engine::Default;

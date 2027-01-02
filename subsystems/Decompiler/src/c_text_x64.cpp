@@ -6,6 +6,7 @@
 // import slot, and a function that is not rebuilt -- the runtime library's, one the decompiler did not write -- is called where
 // the original has it. Everything the functions share is declared in the one header every function is compiled against.
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <format>
 #include <functional>
@@ -19,6 +20,7 @@
 #include "decompile/c_text_internal.hpp"
 #include "decompile/cpp_text_x64.hpp"
 #include "formats/pe.hpp"
+#include "formats/pe_x64_arguments.hpp"
 #include "symbols/cpp_classes.hpp"
 
 namespace cb::decompile::c_text {
@@ -51,6 +53,34 @@ bool is_word(char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' &&
 // interrupt as what it does (`int 29h` is __fastfail; any other a breakpoint), and the bus-lock markers around an atomic access
 // (one thread runs here: the access alone is what it does).
 constexpr std::string_view kX64Text = R"CBR(
+#ifdef __clang__
+/* clang has these of Visual C++'s own functions in its <intrin.h> only, not in itself: the instructions */
+#define CB_ASM __asm__ __volatile__
+static __inline void __movsb(unsigned char *to, unsigned char const *from, unsigned long long n) { CB_ASM("rep movsb" : "+D"(to), "+S"(from), "+c"(n) : : "memory"); }
+static __inline unsigned long long __rdtscp(unsigned int *aux) { unsigned int lo, hi; CB_ASM("rdtscp" : "=a"(lo), "=d"(hi), "=c"(*aux)); return (unsigned long long)hi << 32 | lo; }
+static __inline unsigned int _mm_crc32_u8(unsigned int c, unsigned char v) { __asm__("crc32b %1, %0" : "+r"(c) : "r"(v)); return c; }
+static __inline unsigned int _mm_crc32_u16(unsigned int c, unsigned short v) { __asm__("crc32w %1, %0" : "+r"(c) : "r"(v)); return c; }
+static __inline unsigned int _mm_crc32_u32(unsigned int c, unsigned int v) { __asm__("crc32l %1, %0" : "+r"(c) : "r"(v)); return c; }
+static __inline unsigned long long _mm_crc32_u64(unsigned long long c, unsigned long long v) { __asm__("crc32q %1, %0" : "+r"(c) : "r"(v)); return c; }
+static __inline unsigned char __inbyte(unsigned short p) { unsigned char v; CB_ASM("inb %w1, %b0" : "=a"(v) : "d"(p)); return v; }
+static __inline unsigned short __inword(unsigned short p) { unsigned short v; CB_ASM("inw %w1, %w0" : "=a"(v) : "d"(p)); return v; }
+static __inline unsigned long __indword(unsigned short p) { unsigned long v; CB_ASM("inl %w1, %k0" : "=a"(v) : "d"(p)); return v; }
+static __inline void __outbyte(unsigned short p, unsigned char v) { CB_ASM("outb %b0, %w1" : : "a"(v), "d"(p)); }
+static __inline void __outword(unsigned short p, unsigned short v) { CB_ASM("outw %w0, %w1" : : "a"(v), "d"(p)); }
+static __inline void __outdword(unsigned short p, unsigned long v) { CB_ASM("outl %k0, %w1" : : "a"(v), "d"(p)); }
+static __inline unsigned int _rdpid_u32(void) { unsigned long long v; CB_ASM("rdpid %0" : "=r"(v)); return (unsigned int)v; }
+static __inline int _rdrand64_step(unsigned long long *v) { unsigned char ok; CB_ASM("rdrandq %0; setc %1" : "=r"(*v), "=qm"(ok) : : "cc"); return ok; }
+static __inline int _rdseed64_step(unsigned long long *v) { unsigned char ok; CB_ASM("rdseedq %0; setc %1" : "=r"(*v), "=qm"(ok) : : "cc"); return ok; }
+static __inline unsigned long long __readpmc(unsigned long n) { unsigned int lo, hi; CB_ASM("rdpmc" : "=a"(lo), "=d"(hi) : "c"(n)); return (unsigned long long)hi << 32 | lo; }
+static __inline unsigned long __segmentlimit(unsigned long s) { unsigned long v = 0; CB_ASM("lsll %1, %0" : "+r"(v) : "r"(s) : "cc"); return v; }
+#define CB_STATE(name, op, of) static __inline void _##name(of *p, unsigned long long mask) { CB_ASM(op " (%0)" : : "r"(p), "a"((unsigned int)mask), "d"((unsigned int)(mask >> 32)) : "memory"); }
+CB_STATE(xrstor, "xrstor", void const) CB_STATE(xrstor64, "xrstor64", void const) CB_STATE(xsave, "xsave", void) CB_STATE(xsavec, "xsavec", void) CB_STATE(xsaveopt, "xsaveopt", void) CB_STATE(xsaves, "xsaves", void)
+CB_STATE(xsave64, "xsave64", void) CB_STATE(xsavec64, "xsavec64", void) CB_STATE(xsaveopt64, "xsaveopt64", void) CB_STATE(xsaves64, "xsaves64", void)
+static __inline void _mm_clflushopt(void const *p) { CB_ASM("clflushopt (%0)" : : "r"(p) : "memory"); }
+static __inline void _mm_clwb(void const *p) { CB_ASM("clwb (%0)" : : "r"(p) : "memory"); }
+#undef CB_ASM
+#undef CB_STATE
+#endif
 typedef unsigned long long unkbyte5; typedef long long unkint5; typedef unsigned long long unkuint5;
 typedef unsigned long long unkbyte6; typedef long long unkint6; typedef unsigned long long unkuint6;
 typedef unsigned long long unkbyte7; typedef long long unkint7; typedef unsigned long long unkuint7;
@@ -115,6 +145,14 @@ static void *__cb_bits(uint8 v) { static uint8 b[8]; int i; b[0] = v; for (i = 1
 /* the thread's environment block: the GS segment's base, which the block holds at 0x30 */
 unsigned long long __readgsqword(unsigned long);
 #pragma intrinsic(__readgsqword)
+/* the ports */
+unsigned char __inbyte(unsigned short);
+unsigned short __inword(unsigned short);
+unsigned long __indword(unsigned short);
+void __outbyte(unsigned short, unsigned char);
+void __outword(unsigned short, unsigned short);
+void __outdword(unsigned short, unsigned long);
+#pragma intrinsic(__inbyte, __inword, __indword, __outbyte, __outword, __outdword)
 #define monitorx() ((void)0)
 #define monitor() ((void)0)
 /* a wait for a store to the monitored line (or a time out): what the function leaves is the same */
@@ -160,6 +198,13 @@ static uint8 __cb_rdseed(void) { unsigned long long v = 0; __cb_random_valid = _
 #define xsaves64(p, mask) _xsaves64((void *)(p), (unsigned long long)(mask))
 #define xrstor64(p, mask) _xrstor64((void const *)(p), (unsigned long long)(mask))
 #define halt_baddata() __ud2()
+/* `ud2`, where a program stops itself (a Rust panic): called through a pointer, as the decompiler writes it */
+static uint8 __cb_ud2(void) { __ud2(); return 0; }
+#define invalidInstructionException() (code *)__cb_ud2
+/* whether a sum or a difference of 64-bit numbers goes past what they hold */
+#define CARRY8(a, b) ((uint8)(a) > ~(uint8)(b))
+#define SCARRY8(a, b) ((int8)(((uint8)(a) ^ ((uint8)(a) + (uint8)(b))) & ((uint8)(b) ^ ((uint8)(a) + (uint8)(b)))) < 0)
+#define SBORROW8(a, b) ((int8)(((uint8)(a) ^ (uint8)(b)) & ((uint8)(a) ^ ((uint8)(a) - (uint8)(b)))) < 0)
 /* SSE operations on 16-byte values (each an array, or a pointer to one followed) whose result the decompiler gives a 16-byte
    variable: the 16 bytes made, which the variable is given */
 typedef uint1 __cb_x16[16];
@@ -212,6 +257,37 @@ static __cb_x16 *__cb_pmaddwd(const uint1 *a, const uint1 *b) {
     return __cb_x16_out(r);
 }
 #define pmaddwd(a, b) (*__cb_pmaddwd((const uint1 *)(a), (const uint1 *)(b)))
+/* the copies of bytes the original's compiler wrote as moves of constants */
+static void builtin_strncpy(void *to, const void *from, int4 n) { uint1 *t = (uint1 *)to; const uint1 *f = (const uint1 *)from; while (n-- > 0) *t++ = *f++; }
+static void builtin_memcpy(void *to, const void *from, int4 n) { uint1 *t = (uint1 *)to; const uint1 *f = (const uint1 *)from; while (n-- > 0) *t++ = *f++; }
+static void builtin_wcsncpy(void *to, const void *from, int4 n) { uint2 *t = (uint2 *)to; const uint2 *f = (const uint2 *)from; while (n-- > 0) *t++ = *f++; }
+/* the signs of the numbers in 16 bytes (the decompiler's first operand is the register's old value, which is all written) */
+static uint4 __cb_movmsk(const uint1 *a, int lane) { uint4 r = 0; int i; for (i = lane - 1; i < 16; i += lane) r |= (uint4)(a[i] >> 7) << (i / lane); return r; }
+/* the processor's own square root, sign and roundings (sqrtsd, andpd, roundsd): a float's are the same worked out as a double's */
+#if defined(_MSC_VER) && !defined(__clang__)
+typedef union __declspec(intrin_type) __declspec(align(16)) __m128d { double m128d_f64[2]; } __m128d;
+__m128d _mm_set_sd(double);
+__m128d _mm_sqrt_sd(__m128d, __m128d);
+__m128d _mm_round_sd(__m128d, __m128d, int);
+double _mm_cvtsd_f64(__m128d);
+#pragma intrinsic(_mm_set_sd, _mm_sqrt_sd, _mm_round_sd, _mm_cvtsd_f64)
+static __forceinline double __cb_sqrt(double v) { return _mm_cvtsd_f64(_mm_sqrt_sd(_mm_set_sd(v), _mm_set_sd(v))); }
+#define __cb_round(v, how) _mm_cvtsd_f64(_mm_round_sd(_mm_set_sd((double)(v)), _mm_set_sd((double)(v)), how))
+#define FLOOR(x) __cb_round(x, 9)
+#define CEIL(x) __cb_round(x, 10)
+#undef ROUND
+#define ROUND(x) __cb_round(x, 8)
+#else
+static double __cb_sqrt(double v) { return __builtin_sqrt(v); }
+#define FLOOR(x) __builtin_floor((double)(x))
+#define CEIL(x) __builtin_ceil((double)(x))
+#endif
+#undef SQRT
+#define SQRT(x) __cb_sqrt((double)(x))
+#undef ABS
+#define ABS(x) codebreaker_float8(codebreaker_bits8((double)(x)) & 0x7FFFFFFFFFFFFFFF)
+#define movmskps(old, a) __cb_movmsk((const uint1 *)(a), 4)
+#define movmskpd(old, a) __cb_movmsk((const uint1 *)(a), 8)
 /* a cache line written back (it changes nothing the function's result shows), and the float constants C99 names */
 void _mm_clflush(void const *);
 void _mm_clflushopt(void const *);
@@ -285,7 +361,7 @@ std::string partial_access(std::string s) {
             std::size_t eq = end;
             while (eq < s.size() && s[eq] == ' ') ++eq;
             const std::size_t semi = s.find(';', eq);
-            if (eq + 1 < s.size() && s[eq] == '=' && s[eq + 1] == ' ' && semi != std::string::npos) {   // (an assignment: a statement)
+            if (eq + 1 < s.size() && s[eq] == '=' && (s[eq + 1] == ' ' || s[eq + 1] == '\n') && semi != std::string::npos) {   // (an assignment: a statement)
                 out += std::format("__cb_wr{}({}, {})", size, place, partial_access(s.substr(eq + 2, semi - eq - 2)));
                 at = semi;
             } else {
@@ -321,7 +397,11 @@ std::string_view past_notes(std::string_view text) {
 // The address of a part of a structure the decompiler has no field for (`&p->field_0x10`, `&p[3].field_0x25`): the structure's
 // address and the offset, which is how the memory is reached (the C's structure has the fields the function reads and writes, and
 // the bytes between them).
-std::string address_of_unnamed_fields(const std::string& text) {
+std::string address_of_unnamed_fields(const std::string& given) {
+    if (given.find("field_0x") == std::string::npos) return given;
+    // (the name on the next line, or after a space; and through a cast and an index: `&((S *)p.low)[1].field_0xa`)
+    static const std::regex apart(R"(\s*(->|\.)\s*(field_0x))"), indexed(R"(&(\(\(\w+ \*\)\w+(?:\.\w+)?\)\[[^\[\]\n]*\])\.field_0x([0-9a-f]+)\b)");
+    const std::string text = std::regex_replace(std::regex_replace(given, apart, "$1$2"), indexed, "((xunknown1 *)((uint1 *)&$1 + 0x$2))");
     // (cast to the structure first: `&((S *)p)->field_0x8`; or read as a character: `p->field_0x20 == 'a'`)
     static const std::regex cast(R"(&\(\((\w+) \*\)(\w+|\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*\))\)->field_0x([0-9a-f]+)\b)");
     static const std::regex as_char(R"(\b(\w+)->field_0x([0-9a-f]+)( (?:==|!=) '[^']{1,2}'))");
@@ -959,13 +1039,17 @@ std::string array_assignments(const std::string& s) {
     static const std::regex cast_array(R"(^\*\((?:xunknown|uint|int)([1248]) \(\*\) ?\[(\d+)\]\))");
     if (arrays.empty() && s.find("(*) [") == std::string::npos) return s;
     std::vector<std::string> out;
-    for (const std::string_view full : lines) {
-        std::string line(full);
+    for (std::size_t n = 0; n < lines.size(); ++n) {
+        std::string line(lines[n]);
+        // (`axStack_70 = (xunknown1  [8])` and its value on the next lines)
+        if (static const std::regex unfinished(R"( = \(\w+\s*\[\d+\]\)\s*$)"); std::regex_search(line, unfinished))
+            while (n + 1 < lines.size() && line.back() != ';') line = std::string(text::rtrim(line)) + std::string(text::trim(lines[++n]));
+        const std::string full = line;
         const std::string_view t = text::trim(full);
         const std::size_t eq = t.find(" = ");
         if (eq != std::string_view::npos && t.back() == ';') {
             const std::string place(t.substr(0, eq)), value(t.substr(eq + 3, t.size() - eq - 4));
-            static const std::regex filled(R"(^\((?:\w+)\s*\[\d+\]\)(\w+)$|^ZEXT\d+(?:16|32)\((.+)\)$)");
+            static const std::regex filled(R"(^\((?:\w+)\s*\[\d+\]\)(.+)$|^ZEXT\d+(?:16|32)\((.+)\)$)");
             std::smatch f;
             const auto a = arrays.find(place);
             const auto balanced = [](const std::string& e) {   // (`ZEXT816(a) * (b)` is not one value widened)
@@ -974,7 +1058,10 @@ std::string array_assignments(const std::string& s) {
                     if ((depth += c == '(' ? 1 : c == ')' ? -1 : 0) < 0) return false;
                 return depth == 0;
             };
-            if (a != arrays.end() && std::regex_match(value, f, filled) && (f[1].matched || balanced(f[2].str())) &&
+            const bool is_filled = a != arrays.end() && std::regex_match(value, f, filled);
+            if (is_filled && f[1].matched && arrays.contains(f[1].str()))   // (`axVar21 = (xunknown1 [8])axStack_108;`: an array's bytes, not its address)
+                line = std::format("{}__movsb((uint1 *){}, (uint1 *){}, {});", line.substr(0, line.find_first_not_of(' ')), a->first, f[1].str(), std::min(a->second, arrays.at(f[1].str())));
+            else if (is_filled && (f[1].matched || balanced(f[2].str())) &&
                 (a->second == 1 || a->second == 2 || a->second == 4 || a->second == 8 || a->second == 16)) {
                 // (`axStack_58 = (xunknown1 [8])0x0;`, `axStack_98 = ZEXT816(0);`: the value in its low bytes, zeros above)
                 const std::string indent = line.substr(0, line.find_first_not_of(' '));
@@ -1034,6 +1121,8 @@ std::set<std::string> words_of(std::string_view s) {
 }
 
 }  // namespace
+
+std::optional<std::int64_t> internal::stack_place(std::string_view name) { return c_text::stack_place(name); }
 
 // `crc32(crc, value)`, the instruction, as wide as its value is (`xunknown1 xVar8`: a byte; `*pxVar1`, pxVar1 an `xunknown8 *`: 8
 // bytes): the intrinsic of that width.
@@ -1149,16 +1238,69 @@ std::string structure_casts(const std::string& s) {
     return out;
 }
 
-// A function pointer moved by a number (`pcVar3 + -1`, which C does not do to a function's address): the address moved by bytes.
+// A function pointer moved by a number (`pcVar3 + -1`, which C does not do to a function's address): the address moved by bytes. And one the decompiler follows as
+// what it holds (`*pcVar16 == (code)0x2d`, `pcVar20[2]`), a buffer whose address some call through a pointer was also given: followed as one to bytes.
 std::string code_pointer_arithmetic(const std::string& s) {
-    if (s.find("code *") == std::string::npos) return s;
+    if (s.find("code ") == std::string::npos) return s;
     std::string out = s;
     for (const auto& [n, l] : locals_of(s)) {
         if (text::join(text::split_ws(l.type), "") != "code*") continue;
-        const std::regex moved("\\b" + n + " ([+-]) (-?(?:0x[0-9a-f]+|\\d+))\\b");
-        out = std::regex_replace(out, moved, "(code *)((uint1 *)" + n + " $1 $2)");
+        const std::regex indexed("\\b" + n + "\\["), held("(^|[^\\w)*])\\*" + n + " (==|!=|<=|>=|<|>|=) ");
+        out = std::regex_replace(std::regex_replace(out, indexed, "((uint1 *)" + n + ")["), held, "$1*(uint1 *)" + n + " $2 ");
+        // (not the address of a part of it: `&pcStack_60 + 4`)
+        const std::regex moved("(?:^|([^\\w&]))" + n + " ([+-]) (-?(?:0x[0-9a-f]+|\\d+))\\b");
+        out = std::regex_replace(out, moved, "$1(code *)((uint1 *)" + n + " $2 $3)");
     }
+    static const std::regex kept(R"((\n\s*)(?:sysv_)?code (\w+);)");   // (a byte of code kept)
+    out = std::regex_replace(out, kept, "$1uint1 $2;");
+    static const std::regex value(R"(\(code\)(?=[\w(]))"), stored(R"((^|[;{},=] *|\n *|(?:==|!=|<|>) )\*\(code \*\)(?=[\w(]))");
+    if (out.find("(code)") != std::string::npos) out = std::regex_replace(std::regex_replace(out, value, "(uint1)"), stored, "$1*(uint1 *)");
     return out;
+}
+
+// The place of a call's argument on the stack that only some ways to the call fill (`uint4 in_stack_ffffffffffffff58;`): 0 on the others, where the
+// call does not read it. Left unset, a compiler may take the ways that do not fill it for ways never taken.
+std::string places_of_calls_set(const std::string& s) {
+    if (s.find("in_stack_ffff") == std::string::npos) return s;
+    static const std::regex place(R"((\n\s*\w[\w ]*\**in_stack_ffff[0-9a-f]+);)");
+    return std::regex_replace(s, place, "$1 = 0;");
+}
+
+// Bytes moved or written through what the decompiler takes for a pointer to code elsewhere (`((code *)((int8)pcVar1 + 1))[i] = c;`, `*(code *)&p->f_0 = c;`), and a
+// small value read as an array of bytes (`(xunknown1 [4])(x)`): a function is no place to write to, and no cast gives an array.
+std::string code_as_bytes(std::string s) {
+    static const std::regex written(R"((\n\s*\*\()code( \*\)[^\n;=]* = ))"), small(R"(\(xunknown1 +\[([1248])\]\)(?=\())"), whole(R"(\(xunknown1 +\[16\]\)(?=\w+[,)]))");
+    if (s.find("xunknown1") != std::string::npos) {
+        s = std::regex_replace(s, small, "(uint$1)");
+        s = std::regex_replace(s, whole, "(uint1 *)&");
+    }
+    if (s.find("code *)") == std::string::npos) return s;
+    s = std::regex_replace(s, written, "$1uint1$2");
+    constexpr std::string_view cast = "((code *)";
+    for (std::size_t at = 0; (at = s.find(cast, at)) != std::string::npos; at += cast.size()) {
+        int depth = 1;
+        std::size_t e = at + 1;
+        while (e < s.size() && depth != 0) depth += s[e] == '(' ? 1 : s[e] == ')' ? -1 : 0, ++e;
+        if (depth == 0 && e < s.size() && s[e] == '[') s.replace(at + 2, 4, "uint1");
+    }
+    return s;
+}
+
+// A pointer times a number in a sum (`(int8)p + psVar5 * 8`: an index kept in a variable that is a pointer elsewhere): the number it is.
+std::string numbers_of_pointers(const std::string& s) {
+    static const std::regex product(R"(([+-] )(\w+)( \* (?:0x[0-9a-f]+|\d+)\b))");
+    if (!std::regex_search(s, product)) return s;
+    const std::map<std::string, Local> locals = locals_of(s);
+    std::string out;
+    std::size_t at = 0;
+    for (auto it = std::sregex_iterator(s.begin(), s.end(), product); it != std::sregex_iterator(); ++it) {
+        const auto l = locals.find((*it)[2].str());
+        if (l == locals.end() || l->second.type.find('*') == std::string::npos) continue;
+        out.append(s, at, static_cast<std::size_t>(it->position()) - at);
+        out += (*it)[1].str() + "(int8)" + (*it)[2].str() + (*it)[3].str();
+        at = static_cast<std::size_t>(it->position() + it->length());
+    }
+    return out.append(s, at, std::string::npos);
 }
 
 // A local the decompiler declares as a number and follows as a pointer with no index or field (`*xStack_50 == uVar6`): followed
@@ -1205,48 +1347,267 @@ std::string followed_numbers(const std::string& s) {
 }
 
 // A function the decompiler finds to return a pointer to an array writes it as no C declares one (`xunknown1 (*) [16] strrchr(...)`):
-// written to return a pointer to the array's first element, the same address.
+// written to return a pointer to the array's first element, the same address. (A long heading has its name on the next line: as it was, its declaration
+// was none, and every function of PicassoOffice and c816 was refused for it.)
 std::string array_pointer_result(std::string s) {
     const std::string_view head = past_notes(s);
-    static const std::regex result(R"(^(\w+) \(\*\) \[\d+\] (\w+)\()");
+    static const std::regex result(R"(^(\w+) \(\*\) \[\d+\]\s+(\w+)\()");
     std::cmatch m;
     if (!std::regex_search(head.data(), head.data() + head.size(), m, result)) return s;
     const std::size_t at = s.size() - head.size();
     return s.replace(at, static_cast<std::size_t>(m.length()), m[1].str() + " *" + m[2].str() + "(");
 }
 
-std::string x64_function_text(std::string_view text) {
-    return mxcsr_writes(followed_numbers(code_pointer_arithmetic(structure_casts(gs_base(crc32_widths(array_pointer_result(pointer_locals(single_labels(close_labels(
-        array_assignments(products_128(wide_assignments(wide_products(unprototyped_self_calls(address_of_unnamed_fields(
-            frame_reads(stack_pieces(partial_access(std::string(text::trim(text)))))))))))))))))))));
+// The stack variables of a function that hands out the address of one, or has an array, as one structure with each at its place of the
+// original's frame (`struct { ... } _f;`, each named `_f.xStack_38`). The decompiler names the pieces of a structure on the stack by what
+// reads them (`xunknown1 axStack_b0 [4]; int4 iStack_ac; ... int4 iStack_88;`), and a function handed the address of the first fills them
+// all: as variables of their own, which the compiler puts where it likes, the others never got their values and something else was
+// written over. Those that share bytes are in structures over one another. The text as it was when a variable's size is not known.
+std::string whole_frame(const std::string& s, const std::map<std::string, std::int64_t>& struct_sizes) {
+    if (s.find("Stack") == std::string::npos) return s;
+    struct Item {
+        std::int64_t at = 0, size = 0;
+        std::string field, name;
+        bool array = false, odd = false;
+    };
+    static const std::regex decl(R"(^\s*(\w[\w ]*?)\s*(\**)\s*\b(\w*Stack(?:_[0-9a-f]+|[0-9a-f]{16}))\s*(?:\[(\d+)\])?;\s*$)");
+    static const std::regex sized(R"(^(?:xunknown|uint|int|unkbyte|unkint|unkuint|float)(\d+)$)");
+    static const std::regex no_stack_name(R"(^\s*\w[\w ]*?\s*\(?\**\s*\b(?!\w*Stack(?:_[0-9a-f]+|[0-9a-f]{16})\b)\w+\)?\s*(?:\[\d+\])*;\s*$)");
+    static const std::regex to_array(R"(^\s*(\w+) \(\*(\w*Stack_[0-9a-f]+)\) ?\[(\d+)\];\s*$)");
+    const auto [begin, end] = declaration_block(s);
+    std::vector<Item> items;
+    std::vector<std::string> kept;   // the other declarations
+    std::size_t first = std::string::npos;
+    for (const std::string_view line : text::split(std::string_view(s).substr(begin, end - begin), '\n')) {
+        std::cmatch m;
+        if (line.find("Stack") == std::string_view::npos || line.find("StackX_") != std::string_view::npos) {
+            kept.emplace_back(line);
+            continue;
+        }
+        if (std::regex_match(line.data(), line.data() + line.size(), no_stack_name)) {   // (only its type is called after one: `s_sub_0130E0_pxStack_60 *psVar4;`)
+            kept.emplace_back(line);
+            continue;
+        }
+        if (std::regex_match(line.data(), line.data() + line.size(), m, to_array)) {   // (`xunknown1 (*paxStack_40) [16];`)
+            const auto at = stack_place(m[2].str());
+            if (!at || *at >= 0) return s;
+            if (first == std::string::npos) first = kept.size();
+            items.push_back({.at = *at, .size = 8, .field = std::string(text::trim(line)), .name = m[2].str()});
+            continue;
+        }
+        if (!std::regex_match(line.data(), line.data() + line.size(), m, decl)) return s;
+        const std::string type = m[1].str(), name = m[3].str();
+        const auto place = stack_place(name);
+        if (!place) return s;
+        if (*place >= 0) {   // (the caller's part of the stack)
+            kept.emplace_back(line);
+            continue;
+        }
+        Item it;
+        it.at = *place;
+        it.name = name;
+        it.array = m[4].matched;
+        std::cmatch n;
+        if (m[2].length() != 0) it.size = 8;
+        else if (std::regex_match(type.c_str(), n, sized)) it.size = std::stoll(n[1].str());
+        else if (type == "char" || type == "bool" || type == "byte") it.size = 1;
+        else if (const auto known = struct_sizes.find(type); known != struct_sizes.end()) it.size = known->second;
+        if (it.size == 0) return s;
+        if (it.size != 1 && it.size != 2 && it.size != 4 && it.size != 8 && type.starts_with("unk")) {
+            if (it.size > 8 || it.array) return s;
+            it.odd = true;   // (as many bits of a number: written, it leaves the bytes behind it)
+            it.field = std::format("uint{} {} : {};", it.size == 3 ? 4 : 8, name, it.size * 8);
+        } else {
+            it.field = std::format("{}{} {}{};", type, m[2].length() != 0 ? " " + m[2].str() : "", name, it.array ? std::format("[{}]", m[4].str()) : "");
+        }
+        if (it.array) it.size *= std::stoll(m[4].str());
+        if (first == std::string::npos) first = kept.size();
+        items.push_back(std::move(it));
+    }
+    const std::string body = s.substr(end);
+    bool needed = false;
+    for (const Item& it : items) {
+        const std::regex taken("&" + it.name + "\\b|\\b_" + it.name + "\\b");
+        const bool addressed = std::regex_search(body, taken);
+        if (addressed && it.odd) return s;   // (bits have no address)
+        needed = needed || it.array || addressed;
+    }
+    static const std::regex nameless(R"((&?)\bstack0x(f[0-9a-f]{15})\b)");
+    const auto named_place = [](const std::smatch& m) { return static_cast<std::int64_t>(*text::parse_int<std::uint64_t>(m[2].str(), 16)); };
+    std::int64_t top = 0;
+    for (auto m = std::sregex_iterator(body.begin(), body.end(), nameless); m != std::sregex_iterator(); ++m) {
+        top = std::max(top, -named_place(*m));
+        needed = true;
+    }
+    for (const Item& it : items) top = std::max(top, -it.at);
+    if (!needed || top > 0x100000) return s;
+    top = (top + 7) / 16 * 16 + 8;   // (the stack is 8 past a multiple of 16 where a function begins: what the original aligned stays so)
+    std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.at != b.at ? a.at < b.at : a.size > b.size; });
+    struct Layer {
+        std::int64_t end = 0;
+        std::string fields;
+    };
+    std::vector<Layer> layers = {{-top, {}}};
+    for (const Item& it : items) {
+        auto layer = std::ranges::find_if(layers, [&](const Layer& l) { return l.end <= it.at; });
+        if (layer == layers.end()) layer = layers.insert(layers.end(), Layer{-top, {}});
+        const auto which = layer - layers.begin();
+        if (it.at > layer->end) layer->fields += std::format(" uint1 _gap{}_{:x}[{}];", which == 0 ? std::string() : std::to_string(which), -layer->end, it.at - layer->end);
+        layer->fields += " " + it.field;
+        layer->end = it.at + (it.odd ? (it.size == 3 ? 4 : 8) : it.size);
+    }
+    std::string frame;
+    if (layers.size() == 1) {
+        if (layers[0].end < 0) layers[0].fields += std::format(" uint1 _rest[{}];", -layers[0].end);
+        frame = "struct {" + layers[0].fields + " }";
+    } else {
+        frame = "union {";
+        for (const Layer& l : layers) frame += " struct {" + l.fields + " };";
+        frame += std::format(" uint1 _whole[{}]; }}", top);
+    }
+    frame = "  __declspec(align(16)) " + frame + " _f;   /* locals at their offsets in the original's frame */";
+    kept.insert(kept.begin() + static_cast<std::ptrdiff_t>(std::min(first, kept.size())), frame);
+    std::string out = body;
+    for (const Item& it : items) out = replace_word(replace_word(out, it.name, "_f." + it.name), "_" + it.name, "(*(uint8 *)&_f." + it.name + ")");
+    // (`&stack0xffffffffffffff44`, a place no variable begins at)
+    std::string done;
+    std::size_t at = 0;
+    for (auto m = std::sregex_iterator(out.begin(), out.end(), nameless); m != std::sregex_iterator(); ++m) {
+        const bool address = (*m)[1].length() != 0;
+        done.append(out, at, static_cast<std::size_t>(m->position()) - at);
+        done += std::format("{}((uint1 *)&_f + {}){}", address ? "" : "(*(uint8 *)", top + named_place(*m), address ? "" : ")");
+        at = static_cast<std::size_t>(m->position() + m->length());
+    }
+    done.append(out, at, std::string::npos);
+    return s.substr(0, begin) + text::join(kept, "\n") + done;
 }
 
-// The number a system call stub puts in EAX (`mov r10, rcx; mov eax, N; ... syscall`): the last `mov eax, imm32` before the
-// first `syscall` of its first 64 bytes.
-std::optional<std::uint32_t> system_call_number(ByteView code) {
-    std::optional<std::uint32_t> number;
-    for (std::size_t k = 0; k + 1 < code.size(); ++k) {
-        if (code[k] == 0x0F && code[k + 1] == 0x05) return number;
-        if (code[k] == 0xB8 && k + 5 <= code.size()) {
-            number = static_cast<std::uint32_t>(code[k + 1] | code[k + 2] << 8 | code[k + 3] << 16) | static_cast<std::uint32_t>(code[k + 4]) << 24;
-            k += 4;   // (past the number: NtCreateLowBoxToken's is 0xb8, whose byte is the instruction's own)
+// What the decompiler writes of values C has no such numbers for, as C has them: a local of two words given one number (`tStack_60 = (two_words)ZEXT816(x);`),
+// an array of 1 to 8 bytes compared with a number, a switch on a pointer, and the low bytes of half a 128-bit product (`SUB164(a * ZEXT816(3),8)`).
+std::string odd_values(std::string s) {
+    if (s.find("two_words ") != std::string::npos) {
+        static const std::regex pair_local(R"(\n\s*two_words (\w+);)");
+        std::vector<std::string> pairs;
+        for (auto it = std::sregex_iterator(s.begin(), s.end(), pair_local); it != std::sregex_iterator(); ++it) pairs.push_back((*it)[1].str());
+        for (const std::string& p : pairs)
+            s = std::regex_replace(s, std::regex("\\b" + p + R"( = (?:\(two_words\))?ZEXT816\(([^;]+)\);)"), p + ".low = (uint8)($1), " + p + ".high = 0;");
+        // (what a function called through a pointer gives back: the pointer is to one that returns so)
+        for (const std::string& p : pairs) s = std::regex_replace(s, std::regex("\\b" + p + R"( = \(\*(?=[^;]*;))"), p + " = (*(two_words (CB_SYSV *)())");
+    }
+    // (the number that is none, as a value: `-NAN`)
+    static const std::regex no_number(R"((-?)\bNAN\b(?!\())");
+    if (s.find("NAN") != std::string::npos)
+        for (std::smatch m; std::regex_search(s, m, no_number);)
+            s.replace(static_cast<std::size_t>(m.position()), static_cast<std::size_t>(m.length()), m[1].length() != 0 ? "codebreaker_float8(0xfff8000000000000)" : "codebreaker_float8(0x7ff8000000000000)");
+    // (a number and eight bytes on the stack compared: `(xunknown1 [8])psVar26 == _f.axStack_288`)
+    static const std::regex eight_bytes(R"(\(xunknown1\s*\[8\]\)(\w+) ([!=]=) (\w*axStack_[0-9a-f]+)\b)");
+    static const std::regex eight_stored(R"((\w*axStack_[0-9a-f]+) = \(xunknown1\s*\[8\]\))"), eight(R"(\(xunknown1\s*\[8\]\)(?=[\w(*]))");
+    if (s.find("(xunknown1") != std::string::npos)
+        s = std::regex_replace(std::regex_replace(std::regex_replace(s, eight_bytes, "(uint8)$1 $2 *(uint8 *)$3"), eight_stored, "*(uint8 *)$1 = (uint8)"), eight, "(uint8)");
+    // A value in a register the decompiler calls an array of 1 to 8 bytes (`xunknown1 axVar20 [8];`) is a number: given an array on the stack it is what
+    // that holds (`axVar20 = axStack_c8;`), given one with a cast, where that is (`axVar20 = (xunknown1 [8])axStack_c8;`).
+    static const std::regex in_register(R"(\n(\s*)xunknown1 (\w*axVar\d+) \[([1248])\];)");
+    std::vector<std::pair<std::string, std::string>> numbers;
+    for (auto it = std::sregex_iterator(s.begin(), s.end(), in_register); it != std::sregex_iterator(); ++it) numbers.emplace_back((*it)[2].str(), (*it)[3].str());
+    if (!numbers.empty()) s = std::regex_replace(s, in_register, "\n$1uint$3 $2;");
+    for (const auto& [n, width] : numbers) {
+        const std::string number = "(uint" + width + ")", cast = R"(\(xunknown1\s*\[)" + width + R"(\]\))";
+        s = std::regex_replace(s, std::regex("\\b" + n + " = (axStack_[0-9a-f]+);"), n + " = *(uint" + width + " *)$1;");
+        s = std::regex_replace(s, std::regex("\\b" + n + R"( = \*\(xunknown1 \(\*\)\s*\[)" + width + R"(\]\))"), n + " = *(uint" + width + " *)");
+        s = std::regex_replace(s, std::regex("\\b(" + n + " (?:=|==|!=) )" + cast), "$1" + number);
+    }
+    static const std::regex compared(R"(\b(\w+) ([!=]=) \(xunknown1\s*\[([1248])\]\)(0x[0-9a-f]+))");
+    if (s.find("= (xunknown1") != std::string::npos) s = std::regex_replace(s, compared, "*(uint$3 *)$1 $2 $4");
+    // (sixteen zero bytes stored in a member, or from a local on: `*&psVar20->f_8 = (xunknown1 [16])0x0;`, `_axStack_a8 = (xunknown1 [16])0x0;`)
+    static const std::regex cleared(R"((?:\*&([\w.>\[\]-]+)|\b_(axStack_[0-9a-f]+)|\b(stack0xf[0-9a-f]{15})) = \(xunknown1\s*\[16\]\)0x0;)");
+    if (s.find("[16])0x0;") != std::string::npos) s = std::regex_replace(s, cleared, "((uint8 *)&$1$2$3)[0] = 0, ((uint8 *)&$1$2$3)[1] = 0;");
+    static const std::regex widened(R"(\b(stack0xf[0-9a-f]{15}) = ZEXT816\(([^;]+)\);)");
+    if (s.find("stack0xf") != std::string::npos) s = std::regex_replace(s, widened, "((uint8 *)&$1)[0] = (uint8)($2), ((uint8 *)&$1)[1] = 0;");
+    // (a value the decompiler has no variable for: a number of its own)
+    static const std::regex nameless(R"(\b(?:unique0x[0-9a-f]{8}|register0x0000000[08])\b)");
+    std::set<std::string> unnamed;
+    for (auto it = std::sregex_iterator(s.begin(), s.end(), nameless); it != std::sregex_iterator(); ++it) unnamed.insert(it->str());
+    if (const std::size_t brace = s.find("\n{\n"); !unnamed.empty() && brace != std::string::npos) {
+        std::string declared;
+        for (const std::string& n : unnamed) declared += "  uint8 " + n + ";\n";
+        s.insert(brace + 3, declared);
+    }
+    static const std::regex on_pointer(R"(switch\(([^;{}\n]+)\) \{(?=\s*case \(\w+ \**\)))"), pointer_case(R"(\bcase \(\w+ \**\)(0x[0-9a-f]+|\d+):)");
+    if (s.find("case (") != std::string::npos) s = std::regex_replace(std::regex_replace(s, on_pointer, "switch((uint8)($1)) {"), pointer_case, "case $1:");
+    for (const std::string_view part : {"SUB161(", "SUB162(", "SUB164("})
+        for (std::size_t at = s.find(part); at != std::string::npos; at = s.find(part, at + part.size())) {
+            if (at > 0 && is_word(s[at - 1])) continue;
+            int depth = 1;
+            std::size_t e = at + part.size();
+            while (e < s.size() && depth != 0) depth += s[e] == '(' ? 1 : s[e] == ')' ? -1 : 0, ++e;
+            const std::string_view inside = std::string_view(s).substr(at, e - at);
+            if (depth != 0 || inside.find(" * ") == std::string_view::npos || !(inside.ends_with(",8)") || inside.ends_with(",0)"))) continue;
+            s.replace(at, part.size(), std::format("(uint{})SUB168(", part[5]));
+        }
+    return s;
+}
+
+std::string x64_function_text(std::string_view text, const std::map<std::string, std::int64_t>& struct_sizes, const std::map<std::string, int>& wide_fields) {
+    const auto wide_products_left = [](std::string s) { return s.find("SUB16") == std::string::npos ? s : internal::wide_values(s, {}, true); };
+    return code_as_bytes(places_of_calls_set(whole_frame(mxcsr_writes(followed_numbers(numbers_of_pointers(code_pointer_arithmetic(structure_casts(gs_base(crc32_widths(array_pointer_result(pointer_locals(single_labels(close_labels(
+        array_assignments(wide_products_left(products_128(wide_assignments(wide_products(unprototyped_self_calls(address_of_unnamed_fields(
+            frame_reads(stack_pieces(partial_access(internal::wide_values(odd_values(std::string(text::trim(text))), wide_fields)))))))))))))))))))))), struct_sizes)));
+}
+
+// A stub: nothing but the first argument's move (`mov r10, rcx`), the number's (`mov eax, N`), an argument set to an address, and Windows' test of
+// how the system is entered, up to `syscall`. Any other instruction, and it is a function (or the end of one, with a stub after it).
+std::optional<SystemCall> system_call(ByteView code) {
+    SystemCall made;
+    bool numbered = false;
+    const auto at = [&](std::size_t k, std::initializer_list<int> bytes) {
+        if (k + bytes.size() > code.size()) return false;
+        return std::ranges::all_of(bytes, [&](int b) { const int have = code[k++]; return b < 0 || have == b; });
+    };
+    const auto word = [&](std::size_t k) {
+        return static_cast<std::uint32_t>(code[k] | code[k + 1] << 8 | code[k + 2] << 16) | static_cast<std::uint32_t>(code[k + 3]) << 24;
+    };
+    for (std::size_t k = 0; k < code.size();) {
+        if (at(k, {0x0F, 0x05})) return numbered ? std::optional(made) : std::nullopt;
+        if (at(k, {0x4C, 0x8B, 0xD1}) || at(k, {0x49, 0x89, 0xCA})) {
+            k += 3;
+        } else if (at(k, {0xB8, -1, -1, -1, -1})) {
+            made.number = word(k + 1), numbered = true;
+            k += 5;
+        } else if (at(k, {-1, 0x8D, -1, -1, -1, -1, -1}) && (code[k] == 0x48 || code[k] == 0x4C)) {   // lea r64, [rip + n]
+            const int argument = at(k, {0x48, 0x8D, 0x15}) ? 1 : at(k, {0x4C, 0x8D, 0x05}) ? 2 : at(k, {0x4C, 0x8D, 0x0D}) ? 3 : -1;
+            if (argument < 0) return std::nullopt;
+            made.addresses[argument] = static_cast<std::int64_t>(k) + 7 + static_cast<std::int32_t>(word(k + 3));
+            k += 7;
+        } else if (at(k, {0xF6, 0x04, 0x25, -1, -1, -1, -1, 0x01, 0x75, -1})) {   // test byte ptr [n], 1; jne
+            k += 10;
+        } else {
+            return std::nullopt;
         }
     }
     return std::nullopt;
+}
+
+std::optional<std::uint32_t> system_call_number(ByteView code) {
+    const std::optional<SystemCall> made = system_call(code);
+    return made ? std::optional(made->number) : std::nullopt;
 }
 
 // A system call stub's text (`xunknown8 NtClose(void)` ... `syscall(); return 0xf;`: the decompiler sees neither the arguments
 // the call passes on nor what it gives back, and takes EAX, the number, for the result) written as what the stub does: it takes the
 // four register arguments and gives back the call's result, the call made by the stub of its number (`system_call(0xf, ...)`).
 // The rest stays: the test of how the system is entered, and the other way in (`int 2Eh`).
-std::string system_call_text(const std::string& s, std::uint32_t number) {
+std::string system_call_text(const std::string& s, std::uint32_t number, const std::map<int, std::uint64_t>& addresses) {
     const std::string_view head = past_notes(s);
     const std::size_t at = s.size() - head.size();
     const std::size_t open = s.find('(', at), brace = s.find('{', at);
     if (open == std::string::npos || brace == std::string::npos || open > brace) return s;
     const std::size_t close = s.rfind(')', brace);
     if (close == std::string::npos || text::trim(std::string_view(s).substr(open + 1, close - open - 1)) != "void") return s;
-    const std::string args = "param_1,param_2,param_3,param_4";
+    std::string args;
+    for (int k = 0; k < 4; ++k) {
+        const auto set = addresses.find(k);
+        args += (k == 0 ? "" : ",") + (set == addresses.end() ? std::format("param_{}", k + 1) : std::format("0x{:x}", set->second));
+    }
     std::string out = s.substr(0, open + 1) + "uint8 param_1,uint8 param_2,uint8 param_3,uint8 param_4" + s.substr(close);
     static const std::regex call_return(R"(syscall\(\);(\s*)return [^;\n]*;)");
     static const std::regex call(R"(\bsyscall\(\);)");
@@ -1281,31 +1642,163 @@ std::string as_cpp_function(std::string_view name, std::string text) {
     return text.substr(0, open + 3) + std::string(kCppAlternateName) + std::string(name) + "=\" __FUNCDNAME__)\n" + body;
 }
 
+namespace {
+
+// A function whose every return sets all of RAX, and whose result the decompiler took for one or two bytes (`bool f(..)`, of `xor eax, eax ; setle al`):
+// it returns a whole number, whose upper part its callers may read.
+std::string whole_result(std::string body) {
+    const std::size_t at = body.size() - past_notes(body).size();
+    static const std::regex heading(R"(^(bool|char|uint1|uint2|xunknown1|xunknown2) (?=\w+\())");
+    std::smatch m;
+    const std::string rest = body.substr(at);
+    if (!std::regex_search(rest, m, heading)) return body;
+    const std::string narrow = m[1].str() == "uint2" || m[1].str() == "xunknown2" ? "uint2" : "uint1";
+    static const std::regex given(R"(\breturn (?!\*/)([^;{}]+);)");   // (not the end of the note `Subroutine does not return`)
+    return body.substr(0, at) + "uint4 " + std::regex_replace(rest.substr(static_cast<std::size_t>(m.length())), given, "return (" + narrow + ")($1);");
+}
+
+// A function whose every return writes EAX last, and whose result the decompiler took for eight bytes: it returns what EAX holds, with zeros above. `dec r15d ;
+// mov eax, r15d` of a number that was 64 bits wide until then is written `return x - 1;`, which has the number's sign above.
+std::string result_of_four_bytes(std::string body) {
+    const std::size_t at = body.size() - past_notes(body).size();
+    static const std::regex heading(R"(^(?:int8|uint8|xunknown8) \w+\()"), given(R"(\breturn (?!\*/)([^;{}]+);)"), as_it_is(R"(^(?:0x[0-9a-f]{1,8}|\d{1,9}|\(uint4\)\w+|\w+ & 0x[0-9a-f]{1,8})$)");
+    const std::string rest = body.substr(at);
+    if (!std::regex_search(rest, heading)) return body;
+    std::string out = body.substr(0, at);
+    std::size_t from = 0;
+    for (auto m = std::sregex_iterator(rest.begin(), rest.end(), given); m != std::sregex_iterator(); ++m) {
+        const std::string value = (*m)[1].str();
+        out.append(rest, from, static_cast<std::size_t>(m->position()) - from);
+        out += std::regex_match(value, as_it_is) ? m->str() : "return (uint4)(uint8)(" + value + ");";
+        from = static_cast<std::size_t>(m->position() + m->length());
+    }
+    return out.append(rest, from, std::string::npos);
+}
+
+// The globals that hold a pointer to a number, and what they point to. `puRam0000000140034400` says a pointer to an unsigned number and not how wide the number
+// is, which is each function's to say (`points_to`): the text is given what most have it point to, and a function that has it point to another width uses a name
+// of its own (`puRam0000000140034400_uint2`, added to `macros`). A table of 16-bit numbers was read 32 bits at a time.
+std::map<std::string, std::string> pointers_by_width(OrderedMap<std::string, std::string>& out, const std::vector<std::string>& order,
+                                                     const std::map<std::string, std::map<Va, std::int64_t>>& points_to, std::vector<std::string>& macros) {
+    static const std::regex pointer(R"(\bp([uixf])Ram([0-9a-f]{16})\b)");
+    const auto type_of = [](char letter, std::int64_t width) -> std::string {
+        if (width != 1 && width != 2 && width != 4 && width != 8) return "";
+        if (letter == 'f' && width < 4) return "";
+        return std::string(letter == 'u' ? "uint" : letter == 'i' ? "int" : letter == 'f' ? "float" : "xunknown") + std::to_string(width);
+    };
+    std::map<std::string, std::map<std::string, std::string>> said;   // the name -> function -> type
+    for (const std::string& n : order) {
+        const auto known = points_to.find(n);
+        if (known == points_to.end()) continue;
+        const std::string& t = out.at(n);
+        for (auto it = std::sregex_iterator(t.begin(), t.end(), pointer); it != std::sregex_iterator(); ++it)
+            if (const auto at = known->second.find(*text::parse_int<Va>((*it)[2].str(), 16)); at != known->second.end())
+                if (std::string type = type_of(*(*it)[1].first, at->second); !type.empty()) said[it->str()].try_emplace(n, std::move(type));
+    }
+    std::map<std::string, std::string> most;
+    std::set<std::string> named;
+    for (const auto& [name, by_function] : said) {
+        std::map<std::string, std::size_t> count;
+        for (const auto& [function, type] : by_function) ++count[type];
+        most[name] = std::ranges::max_element(count, {}, [](const auto& c) { return c.second; })->first;
+        for (const auto& [function, type] : by_function) {
+            if (type == most[name]) continue;
+            const std::string own_name = name + "_" + type;
+            std::string& t = out.at(function);
+            t = std::regex_replace(t, std::regex("\\b" + name + "\\b"), own_name);
+            if (named.insert(own_name).second) macros.push_back(std::format("#define {} (*({} **)0x{})", own_name, type, name.substr(name.size() - 16)));
+        }
+    }
+    return most;
+}
+
+}  // namespace
+
+// A call of a function that gives back a signed number of four bytes, its result kept in a variable of eight: those are the register as the call left it, zeros
+// above the number. C makes `xVar2 = sub_079BC0(...)` the number widened with its sign.
+std::string internal::four_bytes_kept_in_eight(const std::string& body, const std::set<std::string>& signed_results) {
+    static const std::regex given(R"(\b(\w+) = (\w+)\()");
+    std::map<std::string, Local> locals;
+    bool read = false;
+    std::string out;
+    std::size_t from = 0;
+    for (auto m = std::sregex_iterator(body.begin(), body.end(), given); m != std::sregex_iterator(); ++m) {
+        if (!signed_results.contains((*m)[2].str())) continue;
+        if (!read) locals = locals_of(body), read = true;
+        const auto l = locals.find((*m)[1].str());
+        if (l == locals.end() || !l->second.scalar || l->second.size != 8 || l->second.type.find('*') != std::string::npos || l->second.type.starts_with("float")) continue;
+        const auto at = static_cast<std::size_t>(m->position(2));
+        out.append(body, from, at - from);
+        out += "(uint4)";
+        from = at;
+    }
+    return out.append(body, from, std::string::npos);
+}
+
 ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module, const std::filesystem::path& outdir) {
     const formats::pe::Image image = formats::pe::Image::open(module);
     Decompiled got = services.raw(module, {}, outdir);
     OrderedMap<std::string, std::string> out;
     std::vector<std::string> order;
     std::map<Va, std::set<std::int64_t>> sizes;
+    std::map<std::string, std::map<Va, std::int64_t>> points_to;   // function -> a global that holds a pointer there -> how wide what it points to is
     std::vector<StructNote> structs;
     std::vector<std::string> decls;
     std::set<std::string> own;
     std::map<std::string, Va> va_of;
     for (const auto& [va, name] : got.by_va) va_of.try_emplace(name, va);
     ModuleX64 m;
+    std::set<std::uint32_t> starts;
+    for (const auto& [va, name] : got.by_va) starts.insert(static_cast<std::uint32_t>(va - image.header().image_base));
+    for (const auto& [va, name] : got.described)   // (one that has no C is called all the same, by its convention)
+        if (std::ranges::any_of(image.sections(), [&](const formats::pe::Section& s) {
+                const Va from = image.header().image_base + s.virtual_address;
+                return s.is_code() && va >= from && va < from + std::max(s.virtual_size, s.raw_size);
+            }))
+            starts.insert(static_cast<std::uint32_t>(va - image.header().image_base));
+    const std::map<std::uint32_t, formats::pe_x64_arguments::Arguments> facts = formats::pe_x64_arguments::read(image, starts);
+    const auto unix_like = [&](Va va) {
+        const auto f = facts.find(static_cast<std::uint32_t>(va - image.header().image_base));
+        return f != facts.end() && f->second.convention == formats::pe_x64_arguments::Convention::SystemV;
+    };
+    const bool unix_program = std::ranges::any_of(facts, [](const auto& f) { return f.second.convention == formats::pe_x64_arguments::Convention::SystemV; });
+    const auto is_variadic = [&](Va va) {
+        const auto f = facts.find(static_cast<std::uint32_t>(va - image.header().image_base));
+        return f != facts.end() && f->second.variadic;
+    };
+    const auto code_at = [&](Va va) -> std::string_view { return unix_like(va) ? "sysv_code" : "code"; };
+    bool any_variadic = false, any_windows_variadic = false;
     for (const std::string& n : got.order) {
         const std::string* text = got.texts.find(n);
         if (text == nullptr) continue;
         if (const auto it = got.notes.find(n); it != got.notes.end()) {
-            for (const core16::GlobalNote& g : it->second.globals) sizes[g.address].insert(g.bytes);
+            for (const core16::GlobalNote& g : it->second.globals) {
+                sizes[g.address].insert(g.bytes);
+                if (g.elem != 0) points_to[n].emplace(g.address, g.elem);
+            }
             structs.insert(structs.end(), it->second.structs.begin(), it->second.structs.end());
         }
-        std::string body = x64_function_text(*text);
+        std::vector<StructNote> mine;
+        if (const auto it = got.notes.find(n); it != got.notes.end()) mine = it->second.structs;
+        const bool variadic = va_of.contains(n) && unix_like(va_of.at(n)) && is_variadic(va_of.at(n));
+        const bool windows_variadic = !variadic && va_of.contains(n) && is_variadic(va_of.at(n));
+        any_windows_variadic = any_windows_variadic || windows_variadic;
+        std::string body = x64_function_text(variadic           ? internal::variadic_body(*text)
+                                             : windows_variadic ? internal::windows_variadic_body(*text, facts.at(static_cast<std::uint32_t>(va_of.at(n) - image.header().image_base)).named)
+                                                                : *text,
+                                             internal::struct_sizes(mine), internal::wide_fields(mine));
+        if (const auto va = va_of.find(n); va != va_of.end())
+            if (const auto f = facts.find(static_cast<std::uint32_t>(va->second - image.header().image_base)); f != facts.end()) {
+                if (f->second.result == 8) body = whole_result(std::move(body));
+                if (f->second.zero_above) body = result_of_four_bytes(std::move(body));
+            }
         if (body.find("syscall();") != std::string::npos)
             if (const auto va = va_of.find(n); va != va_of.end())
                 if (const auto code = image.read_rva(va->second - image.header().image_base, 64))
-                    if (const std::optional<std::uint32_t> number = system_call_number(*code)) {
-                        body = system_call_text(body, *number);
+                    if (const std::optional<SystemCall> made = system_call(*code)) {
+                        std::map<int, std::uint64_t> addresses;
+                        for (const auto& [argument, away] : made->addresses) addresses[argument] = va->second + static_cast<std::uint64_t>(away);
+                        body = system_call_text(body, made->number, addresses);
                     }
         const std::string declared = declaration_of(body);
         // (no C: left to the original -- nor C the decompiler says it could not recover: a jump through a table or an import's slot
@@ -1317,14 +1810,38 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
         if (const std::string_view heading = past_notes(body); heading.starts_with("void ")) {
             body = std::string(body.substr(0, body.size() - heading.size())) + "uint8 " + std::string(heading.substr(5));
             m.novalue.insert(n);
+        } else if (std::ranges::any_of(std::array<std::string_view, 3>{"int4 ", "uint4 ", "xunknown4 "}, [&](std::string_view t) { return heading.starts_with(t) && heading.substr(t.size(), 1) != "*"; })) {
+            m.four_bytes.insert(n);
+        } else if (heading.starts_with("float4 ") && !heading.starts_with("float4 *")) {
+            m.floats.insert(n);
+        } else if (heading.starts_with("float8 ") && !heading.starts_with("float8 *")) {
+            m.doubles.insert(n);
         }
         own.insert(n);
         // (declared without its parameters: a call the decompiler wrote with another number of arguments still compiles, as the
         // original's call did)
-        const std::string head = declaration_of(body);
-        decls.push_back(head.substr(0, head.find('(')) + "();");
+        std::string head = declaration_of(body);
+        // (one of the System V convention: declared so, which its definition takes over, and so is what it calls through a pointer)
+        const bool system_v = unix_like(va_of.contains(n) ? va_of.at(n) : 0);
+        if (system_v) {
+            m.system_v.insert(n);
+            head = std::regex_replace(head, std::regex(R"(\bcode\b)"), "sysv_code");
+            body = std::regex_replace(text::replace_all(body, "(*)(", "(CB_SYSV *)("), std::regex(R"(\bcode\b)"), "sysv_code");
+        }
+        any_variadic = any_variadic || variadic;
+        // (clang takes no `f()` for a function with a parameter narrower than C passes one without a declaration: that one is declared whole)
+        static const std::regex narrow(R"([(,] ?(?:bool|char|float4|xunknown[12]|u?int[12]) \w+(?=\s*[,)]))");
+        if (head.find("...") != std::string::npos && !system_v) decls.push_back(head);
+        else if ((system_v || unix_program) && !variadic && std::regex_search(head, narrow)) decls.push_back((system_v ? "CB_SYSV " : "") + head);
+        else decls.push_back((system_v ? "CB_SYSV " : "") + head.substr(0, head.find('(')) + "();");
         out.insert_or_assign(n, std::move(body));
         order.push_back(n);
+    }
+    {
+        std::set<std::string> signed_results;
+        for (const std::string& n : m.four_bytes)
+            if (past_notes(out.at(n)).starts_with("int4 ")) signed_results.insert(n);
+        for (const std::string& n : order) out.insert_or_assign(n, internal::four_bytes_kept_in_eight(out.at(n), signed_results));
     }
     std::map<std::string, std::uint64_t> slots;   // import name -> its slot
     for (const formats::pe::Import& i : image.imports())
@@ -1405,11 +1922,13 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
         done.append(t, at, std::string::npos);
         t = std::move(done);
     }
+    std::vector<std::string> macros;
+    const std::map<std::string, std::string> pointers = pointers_by_width(out, order, points_to, macros);
     static const std::regex ram(R"(\b([a-z]*)Ram([0-9a-f]{16})\b)");
     static const std::regex func(R"(\bfunc_0x([0-9a-f]{8,16})\b)");   // (as many digits as the address needs)
     std::set<std::pair<std::string, std::string>> rams;
     std::set<std::string> indexed;   // the globals the text indexes (`axRam..[1]`)
-    std::set<std::string> funcs, called_through, calls;
+    std::set<std::string> funcs, called_through, calls, given_whole;
     bool stack_pointer = false;   // (the C reads the stack pointer, as the decompiler names it)
     for (const std::string& n : order) {
         const std::string& t = out.at(n);
@@ -1417,8 +1936,12 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
             rams.emplace((*it)[1].str(), (*it)[2].str());
             if (static_cast<std::size_t>(it->position() + it->length()) < t.size() && t[static_cast<std::size_t>(it->position() + it->length())] == '[')
                 indexed.insert(it->str());
+            // (... or reads or writes as sixteen bytes: internal::wide_values)
+            if (const std::string_view before = std::string_view(t).substr(0, static_cast<std::size_t>(it->position())); before.ends_with("__cb_wl(") || before.ends_with("__cb_wst("))
+                indexed.insert(it->str());
             // (a global called through holds a function's address)
             const std::size_t end = static_cast<std::size_t>(it->position() + it->length());
+            if (t.compare(end, 3, " = ") == 0) given_whole.insert(it->str());
             if (it->position() >= 2 && t.compare(static_cast<std::size_t>(it->position()) - 2, 2, "(*") == 0 && t.compare(end, 1, ")") == 0) {
                 std::size_t open = end + 1;   // (the arguments may begin on the next line)
                 while (open < t.size() && (t[open] == ' ' || t[open] == 10 || t[open] == 13)) ++open;
@@ -1433,7 +1956,6 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
             if (w == "register0x00000020") stack_pointer = true;
         }
     }
-    std::vector<std::string> macros;
     for (const auto& [prefix, digits] : rams) {
         const Va at = *text::parse_int<Va>(digits, 16);
         std::int64_t size = 8;
@@ -1444,6 +1966,8 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
             if (widest != 0) size = widest;
         }
         const std::string name = prefix + "Ram" + digits;
+        // (three, five, six or seven bytes, `CONCAT26(a,Ram000000004003298f)`: only read, as the next wider number, of which the text takes what it wants)
+        if (size > 2 && size < 8 && size != 4 && !given_whole.contains(name)) size = size == 3 ? 4 : 8;
         // (an array the text indexes, `axRam00000001801d8a10[1]`: the bytes there, as many as the decompiler says it has)
         if (prefix == "ax" && indexed.contains(name)) {
             std::int64_t bytes = 16;
@@ -1451,10 +1975,18 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
             macros.push_back(std::format("#define {} (*(xunknown1 (*)[{}])0x{})", name, bytes, digits));
             continue;
         }
+        if (prefix == "pax" && !called_through.contains(name)) {   // (a pointer to an array: `(*paxRam0000000040034b70)[u + 8]`)
+            macros.push_back(std::format("#define {} (*(xunknown1 (**)[16])0x{})", name, digits));
+            continue;
+        }
+        if (const auto known = pointers.find(name); known != pointers.end() && !called_through.contains(name)) {
+            macros.push_back(std::format("#define {} (*({} **)0x{})", name, known->second, digits));
+            continue;
+        }
         macros.push_back(std::format("#define {} (*({} *)0x{})", name, internal::ram_type(prefix, size, called_through.contains(name)), digits));
     }
     for (const std::string& digits : funcs)
-        if (!own.contains("func_0x" + digits)) macros.push_back(std::format("#define func_0x{} ((code *)0x{})", digits, digits));
+        if (!own.contains("func_0x" + digits)) macros.push_back(std::format("#define func_0x{} (({} *)0x{})", digits, code_at(text::parse_int<Va>(digits, 16).value_or(0)), digits));
     // (the stack pointer a function reaches its frame by after a stack probe: where the function was entered, which is the
     // closest the rebuilt function has to the original's)
     if (stack_pointer) macros.push_back("#define register0x00000020 ((int8)_AddressOfReturnAddress())");
@@ -1476,7 +2008,7 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
                                                       : std::format("#define {} (*(code **)0x{:x})", w, s->second));
             m.outside.emplace(w, s->second);
         } else if (const auto e = elsewhere.find(w); e != elsewhere.end()) {
-            macros.push_back(std::format("#define {} ((code *)0x{:x})", w, static_cast<std::uint64_t>(e->second)));
+            macros.push_back(std::format("#define {} (({} *)0x{:x})", w, code_at(e->second), static_cast<std::uint64_t>(e->second)));
             m.outside.emplace(w, static_cast<std::uint64_t>(e->second));
         }
     }
@@ -1504,9 +2036,11 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
             n = key;
         }
         out = std::move(written);
-        std::set<std::string> novalue;
-        for (const std::string& n : m.novalue) novalue.insert(renamed.contains(n) ? renamed.at(n) : n);
-        m.novalue = std::move(novalue);
+        for (std::set<std::string>* names : {&m.novalue, &m.four_bytes, &m.floats, &m.doubles}) {
+            std::set<std::string> now;
+            for (const std::string& n : *names) now.insert(renamed.contains(n) ? renamed.at(n) : n);
+            *names = std::move(now);
+        }
         for (std::string& d : decls)   // (C's `f();` takes any arguments: C++'s must say so; a declaration with its parameters stays)
             if (d.ends_with("();")) d = d.substr(0, d.size() - 3) + "(CB_ARGS);";
         m.classes = cpp.classes;
@@ -1514,10 +2048,39 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
     }
     std::string c_types = text::replace_all(internal::types_text(), "typedef int code();",
                                             cplusplus ? "#ifdef __cplusplus\ntypedef uint8 code(...);\n#else\ntypedef uint8 code();\n#endif" : "typedef uint8 code();");
+    if (!m.system_v.empty())
+        c_types += std::string("/* the calling convention of Unix-like systems, which this program's functions have: arguments in RDI, RSI, RDX, RCX, R8 and R9 */\n"
+                               "#if defined(__clang__) || defined(__GNUC__)\n#define CB_SYSV __attribute__((sysv_abi))\n#else\n#define CB_SYSV\n#endif\n") +
+                   (cplusplus ? "#ifdef __cplusplus\ntypedef CB_SYSV uint8 sysv_code(...);\n#else\ntypedef CB_SYSV uint8 sysv_code();\n#endif\n" : "typedef CB_SYSV uint8 sysv_code();\n");
+    std::erase_if(structs, [](const StructNote& s) { return s.name == "two_words"; });
+    if (!m.system_v.empty()) c_types += "typedef struct two_words { uint8 low; uint8 high; } two_words;   /* a result in two registers, RAX and RDX */\n";
+    if (any_variadic) {
+        c_types += "/* a function that takes any number of arguments: those after its named ones are in the registers left, and then on the stack */\n"
+                   "typedef struct { uint4 gp_offset, fp_offset; void *overflow_arg_area, *reg_save_area; uint8 integers[6]; float8 floats[8][2]; } sysv_va_list[1];\n"
+                   "#ifdef __cplusplus\nextern \"C\"\n#endif\nvoid *_AddressOfReturnAddress(void);\n#pragma intrinsic(_AddressOfReturnAddress)\n"
+                   "#define SYSV_REST_6 float8 sysv_x0, float8 sysv_x1, float8 sysv_x2, float8 sysv_x3, float8 sysv_x4, float8 sysv_x5, float8 sysv_x6, float8 sysv_x7\n";
+        for (int k = 5; k > 0; --k) c_types += std::format("#define SYSV_REST_{} uint8 sysv_r{}, SYSV_REST_{}\n", k, k, k + 1);
+        c_types += "#define SYSV_STORE_6(list)\n";
+        for (int k = 5; k > 0; --k) c_types += std::format("#define SYSV_STORE_{}(list) (list)->integers[{}] = sysv_r{}; SYSV_STORE_{}(list)\n", k, k, k, k + 1);
+        c_types += "#define sysv_va_start(list, named) do { SYSV_STORE_##named(list)";
+        for (int k = 0; k < 8; ++k) c_types += std::format(" (list)->floats[{}][0] = sysv_x{};", k, k);
+        c_types += " (list)->gp_offset = 8 * named; (list)->fp_offset = 48; (list)->overflow_arg_area = (char *)_AddressOfReturnAddress() + 8; "
+                   "(list)->reg_save_area = (list)->integers; } while (0)\n";
+    }
+    if (any_windows_variadic)
+        c_types += "/* where the first argument after the named ones is, the others right behind it */\n#if defined(__clang__)\n"
+                   "#define win64_va_start(list, last) __builtin_va_start(*(__builtin_va_list *)&(list), last)\n#else\n"
+                   "#ifdef __cplusplus\nextern \"C\"\n#endif\nvoid __va_start(char **, ...);\n#pragma intrinsic(__va_start)\n#define win64_va_start(list, last) __va_start(&(list), last)\n#endif\n";
     // (C++ has its own bool, one byte as C's typedef is)
     if (cplusplus) c_types = text::replace_all(c_types, "typedef unsigned char bool;", "\n#ifndef __cplusplus\ntypedef unsigned char bool;\n#endif\n");
-    const std::string types = c_types + std::string(internal::helpers_text()) + internal::x86_helpers() + std::string(internal::float_bits_text()) + std::string(kX64Text);
-    std::string header = types + internal::lines_of(internal::struct_decls(structs, types)) + text::join(macros, "\n") + "\n" +
+    const bool wide = std::ranges::any_of(order, [&](const std::string& n) {
+        const std::string& t = out.at(n);
+        return t.find("__cb_wst(") != std::string::npos || t.find("__cb_wn(") != std::string::npos || t.find("__cb_weq(") != std::string::npos || t.find("__cb_wtwo(") != std::string::npos;
+    });
+    const std::string types = c_types + std::string(internal::helpers_text()) + internal::x86_helpers() + std::string(internal::float_bits_text()) + std::string(kX64Text) +
+                              (wide ? std::string(internal::wide_header()) : std::string()) +
+                              "#pragma pack(1)   /* (a structure below says its own gaps) */\n";
+    std::string header = types + internal::lines_of(internal::struct_decls(structs, types, false, true)) + text::join(macros, "\n") + "\n" +
                          text::join(decls, "\n") + "\n" + (not_intrinsic.empty() ? std::string() : text::join(not_intrinsic, "\n") + "\n");
     if (cplusplus) header = std::string(kCppOpen) + header + "#ifdef __cplusplus\n}\n" + cpp.declarations + "#endif\n";
     OrderedMap<std::uint64_t, std::string> by_address;

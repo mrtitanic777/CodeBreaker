@@ -953,13 +953,13 @@ CB_TEST("build.functions.build_x64_compiles_links_at_a_base_and_reads_16_digit_a
     CB_CHECK_EQ(b.where.size(), 1u);
     CB_CHECK_EQ(b.where.at("alpha"), 0x150041000u);
     CB_CHECK(b.dropped.empty());
-    CB_CHECK_EQ(fs::read_text(dir / "m.rsp"), "f0000.obj\n");   // (no externs object)
+    CB_CHECK_EQ(fs::read_text(dir / "m.rsp"), "f0000.obj\ncall_memset.obj\ncall_memcpy.obj\ncall_memmove.obj\ncall_fltused.obj\n");   // (no externs object; what the compiler calls by itself)
     CB_CHECK(!stdfs::exists(dir / "externs.c"));
     const std::string links = fs::read_text(dir / "links.txt");
     CB_CHECK(links.find("/FIXED /MACHINE:X64 /OPT:NOREF") != std::string::npos);
     CB_CHECK(links.find("/BASE:0x150040000 /OUT:m.dll @m.rsp") != std::string::npos);
     CB_CHECK(links.find("XEX") == std::string::npos);
-    CB_CHECK(fs::read_text(dir / "calls.txt").find("/nologo /c /TC /O2 /GS- /Zl /Gy /W0 /we4013 /FIm.h f0000.c") != std::string::npos);   // (a batch of one)
+    CB_CHECK(fs::read_text(dir / "calls.txt").find("/nologo /c /TC /O2 /GS- /Gs999999999 /Zl /Gy /W0 /we4013 /FIm.h f0000.c") != std::string::npos);   // (a batch of one)
 });
 
 // Visual C++ as build_msvc runs it: every source file named on the line compiled in one run, an error said as
@@ -1014,15 +1014,16 @@ CB_TEST("build.functions.build_x64_compiles_many_functions_in_one_compiler_run",
     CB_CHECK_EQ(b.dropped.at("odd"), "C1004: unexpected end-of-file found");   // (from its run alone)
     const std::string calls_text = fs::read_text(dir / "calls.txt");
     const auto calls = text::lines(calls_text);
-    CB_CHECK_EQ(calls.size(), 3u);   // the four together, odd alone, the two stand-ins together
-    if (calls.size() == 3) {
+    CB_CHECK_EQ(calls.size(), 7u);   // the four together, odd alone, the two stand-ins together; then the four functions the compiler calls by itself
+    if (calls.size() == 7) {
         CB_CHECK(calls[0].ends_with("/FIm.h f0000.c f0001.c f0002.c f0003.c"));
         CB_CHECK(calls[1].ends_with("/FIm.h /Fof0003.obj f0003.c"));
         CB_CHECK(calls[2].ends_with("/FIm.h f0002.c f0003.c"));
+        CB_CHECK(calls[3].ends_with("call_memset.c"));
     }
     CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0001.obj")), "REAL");
     CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0002.obj")), "STANDIN");
-    CB_CHECK_EQ(fs::read_text(dir / "m.rsp"), "f0000.obj\nf0001.obj\nf0002.obj\nf0003.obj\n");
+    CB_CHECK_EQ(fs::read_text(dir / "m.rsp"), "f0000.obj\nf0001.obj\nf0002.obj\nf0003.obj\ncall_memset.obj\ncall_memcpy.obj\ncall_memmove.obj\ncall_fltused.obj\n");
 });
 
 CB_TEST("build.functions.a_cache_is_not_needed_to_build", [] {
@@ -1064,20 +1065,35 @@ CB_TEST("build.functions.build_x64_with_clang", [] {
     if (!clang || !link) throw testing::Skipped("needs clang and lld-link on the PATH");
     const fs::ScopedTempDir dir("cbclang");
     FunctionBuilder builder({});
-    const char* const header = "typedef unsigned long long uint8;\ntypedef int int4;\nstruct big { char b[400]; };\n";
+    const char* const header = "typedef unsigned long long uint8;\ntypedef int int4;\nstruct big { char b[400]; };\nvoid nothing_has_it(int);\n";
     const Texts texts = {{"alpha", "uint8 alpha(int4 *p, uint8 n)\n\n{\n  uint8 i;\n  for (i = 0; i < n; i = i + 1) p[i] = 0;\n  return p;\n}"},
                          {"beta", "void beta(struct big *a, struct big *b)\n\n{\n  *a = *b;\n}"},
                          {"half", "double half(double a)\n\n{\n  return a / 2.0;\n}"},
                          {"bare", "uint8 bare(int4 *p)\n\n{\n  *p = 1;\n  return;\n}"},
-                         {"ugly", "uint8 ugly(void)\n\n{\n  return nope;\n}"}};
-    const std::vector<std::string> order = {"alpha", "beta", "half", "bare", "ugly"};
+                         {"ugly", "uint8 ugly(void)\n\n{\n  return nope;\n}"},
+                         {"lost", "uint8 lost(void)\n\n{\n  nothing_has_it(1);\n  return 1;\n}"}};
+    const std::vector<std::string> order = {"alpha", "beta", "half", "bare", "ugly", "lost"};
     const X64Tools tools{*clang, *link, true};
     const BuiltPowerPc b = builder.build_x64(tools, header, texts, order, dir.path() / "c", 0x150040000, 1);
     CB_CHECK(b.dll.has_value());
-    CB_CHECK_EQ(b.dropped.size(), 1u);
+    CB_CHECK_EQ(b.dropped.size(), 2u);
     CB_CHECK_EQ(b.dropped.at("ugly"), "clang: use of undeclared identifier 'nope'");
+    CB_CHECK_EQ(b.dropped.at("lost"), "link: nothing defines nothing_has_it");   // (a call of nothing is no function to judge)
+    CB_CHECK(!b.where.contains("lost"));
     for (const char* name : {"alpha", "beta", "half", "bare"}) CB_CHECK(b.where.contains(name) && b.where.at(name) >= 0x150041000u);
     CB_CHECK(fs::read_text(dir.path() / "c" / "m.map").find("memcpy") != std::string::npos);
+});
+
+// A declaration of the shared header that is no C costs the functions that use it, not every one.
+CB_TEST("build.functions.build_x64_with_clang_leaves_a_broken_declaration_out", [] {
+    const auto clang = tools::on_path("clang"), link = tools::on_path("lld-link");
+    if (!clang || !link) throw testing::Skipped("needs clang and lld-link on the PATH");
+    const fs::ScopedTempDir dir("cbclang");
+    FunctionBuilder builder({});
+    const char* const header = "typedef int int4;\nint4 1bad(int4);\nint4 good(int4);\n";
+    const Texts texts = {{"alpha", "int4 alpha(int4 n)\n\n{\n  return n + 1;\n}"}, {"beta", "int4 beta(int4 n)\n\n{\n  return bad(n);\n}"}};
+    const BuiltPowerPc b = builder.build_x64({*clang, *link, true}, header, texts, std::vector<std::string>{"alpha", "beta"}, dir.path() / "c", 0x150040000, 1);
+    CB_CHECK(b.where.contains("alpha") && !b.dropped.contains("alpha") && b.dropped.contains("beta"));
 });
 
 CB_TEST("build.functions.cpp_repair_casts_where_the_compiler_named_the_type_it_wanted", [] {

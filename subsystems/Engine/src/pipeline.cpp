@@ -214,7 +214,7 @@ cli::Command measure(const Environment& environment) {
             const Judging done = judge_in(world, module, {});
             if (!done.judged) throw UsageError(done.why_not);
             std::vector<verify::measure::Row> rows;
-            for (const JudgedFunction& f : done.functions) rows.push_back({.verdict = f.verdict, .reason = f.reason, .detail = f.detail, .name = f.name});
+            for (const JudgedFunction& f : done.functions) rows.push_back({.verdict = f.verdict, .reason = f.reason, .detail = f.detail, .name = f.name.empty() ? f.key : f.name, .limits = f.classification.reasons});
             return rows;
         };
         return verify::measure::command(std::move(services)).handler(args);

@@ -38,6 +38,7 @@ Lane::Context context_with(Bytes code) {
     rebuilt.regions.push_back({kRebuilt, std::move(code), false});
     c.rebuilt = std::move(rebuilt);
     c.argc["Sleep"] = 1;
+    Lane::finish(c, {});
     return c;
 }
 
@@ -58,6 +59,8 @@ Lane::Context made_of(Bytes code) {
     c.original.regions.push_back({kData, Bytes(0x100, 0), true});
     c.original.regions.push_back({kSlot, Bytes(8, 0), false});
     c.original.slots[kSlot] = "Sleep";
+    const std::uint64_t starts[] = {kCode};
+    Lane::finish(c, starts);
     return c;
 }
 std::pair<std::uint64_t, std::uint64_t> span_of(const Lane::Context& c) { return {kCode, kCode + c.original.regions[0].bytes.size()}; }
@@ -82,25 +85,28 @@ CB_TEST("verify.lanes.win64.the_fixed_inputs_are_six_arguments_each", [] {
     CB_CHECK(std::ranges::any_of(v, [](const Lane::Vector& x) { return x.args[0] == static_cast<std::int64_t>(Lane::kScratchBase); }));
     CB_CHECK(std::ranges::any_of(v, [](const Lane::Vector& x) { return x.fill == Lane::Fill::Pointers; }));
     CB_CHECK(std::ranges::any_of(v, [](const Lane::Vector& x) { return x.fill == Lane::Fill::Zeros; }));
+    for (const Lane::Fill f : {Lane::Fill::Lists, Lane::Fill::CountedLists})   // (each with the calls run and answered)
+        for (const bool alone : {false, true}) CB_CHECK(std::ranges::any_of(v, [&](const Lane::Vector& x) { return x.fill == f && x.alone == alone; }));
 });
 
 CB_TEST("verify.lanes.win64.directed_inputs_aim_at_the_constants_the_code_compares_with", [] {
     // cmp ecx, 0x2a ; jne +2 ; sub edx, 5 ; cmp r8d, 1 ; ret       (1 and 0 tell nothing: left out)
     const Bytes code = {0x83, 0xF9, 0x2A, 0x75, 0x02, 0x83, 0xEA, 0x05, 0x41, 0x83, 0xF8, 0x01, 0xC3};
     const std::vector<Lane::Vector> d = Lane::directed(code, 0x140001000);
-    CB_CHECK_EQ(d.size(), 4u);   // two for each constant
+    CB_CHECK_EQ(d.size(), 6u);   // three for each constant: in every argument, beside pointers, and in every argument with the calls answered
     CB_CHECK_EQ(d[0].args[3], 0x2A);
     CB_CHECK_EQ(*d[0].stub_ret, 0x2A);
     CB_CHECK_EQ(d[1].args[0], static_cast<std::int64_t>(Lane::kScratchBase));
     CB_CHECK_EQ(d[1].args[1], 0x2A);
-    CB_CHECK_EQ(d[2].args[0], 5);
+    CB_CHECK(d[2].alone && d[2].args == d[0].args);
+    CB_CHECK_EQ(d[3].args[0], 5);
 });
 
 CB_TEST("verify.lanes.win64.directed_inputs_take_the_constants_a_test_compares_with_but_not_the_frames", [] {
     // sub rsp, 0x28 ; test cl, 0x40 ; ret
     const Bytes code = {0x48, 0x83, 0xEC, 0x28, 0xF6, 0xC1, 0x40, 0xC3};
     const std::vector<Lane::Vector> d = Lane::directed(code, 0x140001000);
-    CB_CHECK_EQ(d.size(), 2u);
+    CB_CHECK_EQ(d.size(), 3u);
     CB_CHECK_EQ(d[0].args[0], 0x40);
 });
 
@@ -163,32 +169,23 @@ CB_TEST("verify.lanes.win64.guided_inputs_turn_a_comparison_the_fixed_inputs_nev
 CB_TEST("verify.lanes.win64.guided_inputs_set_a_field_read_through_a_pointer_argument", [] {
     // mov rax, [rcx + 0x10] ; cmp dword ptr [rax + 8], 0x77 ; jne +3 ; xor eax, eax ; ret ; mov eax, 1 ; ret
     const Lane::Context c = made_of({0x48, 0x8B, 0x41, 0x10, 0x83, 0x78, 0x08, 0x77, 0x75, 0x03, 0x31, 0xC0, 0xC3, 0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3});
-    // only a pointer in the argument: the counting bytes there are no address, so the run faults on the second read
-    const std::vector<Lane::Vector> seeds = {input({static_cast<std::int64_t>(Lane::kScratchBase)})};
+    // only a pointer in the argument, to memory of pointers
+    std::vector<Lane::Vector> seeds = {input({static_cast<std::int64_t>(Lane::kScratchBase)})};
+    seeds[0].fill = Lane::Fill::Pointers;
     const auto first = Lane::trace(c, kCode, span_of(c), seeds[0]);
-    CB_CHECK(first && first->faulted && first->fix);
-    CB_CHECK(first->fix->kind == guided::PlaceKind::Addr);
-    CB_CHECK_EQ(first->fix->index, Lane::kScratchBase + 0x10);   // the field the address was loaded from
+    CB_CHECK(first && !first->faulted);
     const std::vector<Lane::Vector> got = Lane::guided_inputs(c, span_of(c), seeds);
-    CB_CHECK(takes(c, got, kCode + 8, true));
+    CB_CHECK(takes(c, seeds, kCode + 8, true));
     CB_CHECK(takes(c, got, kCode + 8, false));                   // the field set to what it is compared with
 });
 
-CB_TEST("verify.lanes.win64.a_repair_puts_a_pointer_where_a_null_one_is_followed", [] {
-    // mov rax, [rcx] ; mov eax, [rax] ; ret     -- run on scratch memory of zeros
-    const Lane::Context c = made_of({0x48, 0x8B, 0x01, 0x8B, 0x00, 0xC3});
-    Lane::Vector v = input({static_cast<std::int64_t>(Lane::kScratchBase)});
-    v.fill = Lane::Fill::Zeros;
-    const auto t = Lane::trace(c, kCode, span_of(c), v);
-    CB_CHECK(t && t->faulted && t->fix && t->fix->index == Lane::kScratchBase);
-    const Lane::Vector w = Lane::repaired(v, *t->fix);
-    CB_CHECK_EQ(w.mem.size(), 1u);
-    const auto again = Lane::trace(c, kCode, span_of(c), w);
-    CB_CHECK(again && !again->faulted);
-    // a code pointer leads to a `ret`
-    const Lane::Vector code = Lane::repaired(v, {guided::PlaceKind::Arg, 1, 0}, true);
-    CB_CHECK(static_cast<std::uint64_t>(code.args[1]) == Lane::kScratchBase + Lane::kScratchSize - 0x10);
-    CB_CHECK(code.mem.back().data == Bytes{0xC3});
+CB_TEST("verify.lanes.win64.guided_inputs_set_what_one_call_answers", [] {
+    // push rbx ; sub rsp, 0x20 ; call [Sleep] ; mov ebx, eax ; call [Sleep] ; cmp ebx, eax ; jne +6 ; mov eax, 1 ; jmp +2 ; xor eax, eax ; add rsp, 0x20 ; pop rbx ; ret
+    const Lane::Context c = made_of({0x53, 0x48, 0x83, 0xEC, 0x20, 0xFF, 0x15, 0xF5, 0x1F, 0x00, 0x00, 0x89, 0xC3, 0xFF, 0x15, 0xED, 0x1F, 0x00, 0x00, 0x39, 0xC3, 0x75, 0x07,
+                                     0xB8, 0x01, 0x00, 0x00, 0x00, 0xEB, 0x02, 0x31, 0xC0, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3});
+    const std::vector<Lane::Vector> seeds = {input({})};   // (both calls answer 0: the jump is not taken)
+    CB_CHECK(!takes(c, seeds, kCode + 0x15, true));
+    CB_CHECK(takes(c, Lane::guided_inputs(c, span_of(c), seeds), kCode + 0x15, true));
 });
 
 CB_TEST("verify.lanes.win64.guided_inputs_reach_every_case_of_a_switch", [] {
@@ -215,13 +212,12 @@ CB_TEST("verify.lanes.win64.guided_inputs_reach_every_case_of_a_switch", [] {
     for (std::uint64_t k = 1; k < 4; ++k) CB_CHECK(reached.contains(kCode + 0x40 + 6 * k));
 });
 
-CB_TEST("verify.lanes.win64.an_input_sets_memory_in_the_scratch_and_the_globals_only", [] {
+CB_TEST("verify.lanes.win64.an_input_sets_memory_but_not_the_code", [] {
     // mov eax, [rcx] ; add eax, [rdx] ; ret
     const Lane::Context c = made_of({0x8B, 0x01, 0x03, 0x02, 0xC3});
     Lane::Vector v = input({static_cast<std::int64_t>(Lane::kScratchBase + 0x40), static_cast<std::int64_t>(kData)});
     v.mem.push_back({Lane::kScratchBase + 0x40, Bytes{5, 0, 0, 0}});
     v.mem.push_back({kData, Bytes{6, 0, 0, 0}});
-    v.mem.push_back({0x50000000, Bytes{1}});   // (nowhere the machine has: left out)
     const compare::Fingerprint fp = Lane::fingerprint(c, kCode, v, false, false);
     CB_CHECK(!fp.err);
     CB_CHECK_EQ(*fp.ret, 11);
@@ -243,6 +239,8 @@ CB_TEST("verify.lanes.win64.a_rebuilt_function_handed_to_an_import_is_the_origin
     rebuilt.regions.push_back({kAt, {0x48, 0x8D, 0x0D, 0x07, 0x00, 0x00, 0x00, 0xFF, 0x25, 0xF3, 0x2F, 0x00, 0xF0, 0xCC, 0xC3}, false});
     c.rebuilt = std::move(rebuilt);
     c.originals[kAt + 0xE] = kCode + 0xE;   // (the callback, rebuilt and original)
+    const std::uint64_t starts[] = {kCode};
+    Lane::finish(c, starts);
     const compare::Fingerprint a = Lane::fingerprint(c, kCode, input({}), false, true);
     const compare::Fingerprint b = Lane::fingerprint(c, kAt, input({}), true, true);
     CB_CHECK_EQ(a.deps.size(), 1u);
@@ -279,8 +277,8 @@ CB_TEST("verify.lanes.win64.a_run_records_the_import_call_the_result_and_the_sta
 });
 
 CB_TEST("verify.lanes.win64.a_fault_is_one_ending_and_a_runaway_is_truncated", [] {
-    // mov rax, [0] ; ret          and          jmp $
-    const Lane::Context c = context_with({0x48, 0x8B, 0x04, 0x25, 0x00, 0x00, 0x00, 0x00, 0xC3, 0xEB, 0xFE});
+    // ud2          and          jmp $
+    const Lane::Context c = context_with({0x0F, 0x0B, 0x48, 0x8B, 0x04, 0x25, 0x00, 0x00, 0x00, 0xEB, 0xFE});
     const compare::Fingerprint fault = Lane::fingerprint(c, kRebuilt, input({}), true, false);
     CB_CHECK_EQ(fault.exit, "exception: fault");
     CB_CHECK(!fault.ret);
@@ -367,6 +365,73 @@ CB_TEST("verify.lanes.win64.gs_is_the_thread_block_and_the_shared_user_data_is_t
     CB_CHECK(shared.exit == compare::kExitReturned && shared.ret == 0);
 });
 
+CB_TEST("verify.lanes.win64.memory_is_there_wherever_the_code_reaches", [] {
+    // mov rax, [rcx + 0x30] ; mov dword ptr [rcx + 0x100], edx ; ret
+    const Lane::Context c = made_of({0x48, 0x8B, 0x41, 0x30, 0x89, 0x91, 0x00, 0x01, 0x00, 0x00, 0xC3});
+    Lane::Vector v = input({0x12345000, 5});
+    v.fill = Lane::Fill::Zeros;
+    const compare::Fingerprint a = Lane::fingerprint(c, kCode, v, false, false);
+    CB_CHECK_EQ(a.exit, std::string(compare::kExitReturned));
+    CB_CHECK_EQ(*a.ret, 0);
+    v.args[1] = 6;   // (what is stored there counts)
+    CB_CHECK(Lane::fingerprint(c, kCode, v, false, false).writes != a.writes);
+    v.mem.push_back({0x12345030, Bytes{9}});   // (and an input can set it)
+    CB_CHECK_EQ(*Lane::fingerprint(c, kCode, v, false, false).ret, 9);
+    // a read alone is no difference: xor eax, eax ; ret    and    mov rax, [rcx] ; xor eax, eax ; ret
+    const compare::Fingerprint without = Lane::fingerprint(made_of({0x31, 0xC0, 0xC3}), kCode, v, false, false);
+    const compare::Fingerprint with = Lane::fingerprint(made_of({0x48, 0x8B, 0x81, 0x00, 0x00, 0x10, 0x00, 0x31, 0xC0, 0xC3}), kCode, v, false, false);
+    CB_CHECK(compare::first_difference(without, with) == compare::Difference::None);
+});
+
+CB_TEST("verify.lanes.win64.what_is_above_a_32_bit_result_is_not_compared", [] {
+    const Lane::Context c = made_of({0x48, 0x89, 0xC8, 0xC3});   // mov rax, rcx ; ret
+    const Lane::Vector v = input({-1});
+    CB_CHECK_EQ(*Lane::fingerprint(c, kCode, v, false, 0).ret, -1);
+    CB_CHECK_EQ(*Lane::fingerprint(c, kCode, v, false, Lane::kLowFourBytes).ret, 0xFFFFFFFF);
+    CB_CHECK_EQ(*Lane::fingerprint(c, kCode, v, false, Lane::kNoResult).ret, 0);
+});
+
+CB_TEST("verify.lanes.win64.a_call_to_where_no_code_is_is_answered", [] {
+    // sub rsp, 0x28 ; call rcx ; add eax, 1 ; add rsp, 0x28 ; ret
+    const Lane::Context c = made_of({0x48, 0x83, 0xEC, 0x28, 0xFF, 0xD1, 0x83, 0xC0, 0x01, 0x48, 0x83, 0xC4, 0x28, 0xC3});
+    for (const std::int64_t to : {static_cast<std::int64_t>(Lane::kScratchBase), std::int64_t{0x1234}, std::int64_t{0}}) {   // memory, nothing, a null pointer
+        Lane::Vector v = input({to});
+        v.stub_ret = 0x41;
+        const compare::Fingerprint fp = Lane::fingerprint(c, kCode, v, false, false);
+        CB_CHECK_EQ(fp.exit, std::string(compare::kExitReturned));
+        CB_CHECK_EQ(*fp.ret, 0x42);
+        CB_CHECK(fp.deps == std::vector<std::string>{std::format("call {:x}", to)});
+    }
+});
+
+CB_TEST("verify.lanes.win64.a_function_by_itself_has_its_calls_recorded_with_what_they_pass", [] {
+    // 0: sub rsp, 0x28 ; mov edx, 7 ; call 0x20 ; add eax, 1 ; add rsp, 0x28 ; ret      0x20: reads RCX and EDX, calls Sleep, gives back 3
+    Bytes code = {0x48, 0x83, 0xEC, 0x28, 0xBA, 0x07, 0x00, 0x00, 0x00, 0xE8, 0x12, 0x00, 0x00, 0x00, 0x83, 0xC0, 0x01, 0x48, 0x83, 0xC4, 0x28, 0xC3};
+    code.resize(0x20, 0xCC);
+    for (const int b : {0x48, 0x83, 0xEC, 0x28, 0x01, 0x11, 0xFF, 0x15, 0xD4, 0x1F, 0x00, 0x00, 0xB8, 0x03, 0x00, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x28, 0xC3}) code.push_back(static_cast<std::uint8_t>(b));
+    Lane::Context c = made_of(code);
+    c.argc["Sleep"] = 0;
+    formats::pe_x64_arguments::Arguments reads;
+    reads.integer = {8, 4, 0, 0};
+    reads.calls = true;
+    c.arguments[kCode] = reads;
+    c.arguments[kCode + 0x20] = reads;
+    const std::uint64_t starts[] = {kCode, kCode + 0x20};
+    Lane::finish(c, starts);
+    CB_CHECK_EQ(c.callees.size(), 2u);
+    Lane::Vector v = input({0x20000000, 0x99});
+    const compare::Fingerprint whole = Lane::fingerprint(c, kCode, v, false, false);
+    CB_CHECK(whole.deps == std::vector<std::string>{"Sleep()"});
+    CB_CHECK_EQ(*whole.ret, 4);
+    v.alone = true;
+    v.stub_ret = 0x10;
+    const compare::Fingerprint alone = Lane::fingerprint(c, kCode, v, false, false);
+    CB_CHECK(alone.deps == std::vector<std::string>{std::format("{:x}(20000000,7)", kCode + 0x20)});
+    CB_CHECK_EQ(*alone.ret, 0x11);
+    v.replies["0"] = 0x20;   // (this call answers something else)
+    CB_CHECK_EQ(*Lane::fingerprint(c, kCode, v, false, false).ret, 0x21);
+});
+
 CB_TEST("verify.lanes.win64.an_import_that_returns_a_pointer_is_given_one", [] {
     CB_CHECK(Lane::is_pointer_type("LPVOID"));
     CB_CHECK(Lane::is_pointer_type("HANDLE"));
@@ -383,6 +448,134 @@ CB_TEST("verify.lanes.win64.an_import_that_returns_a_pointer_is_given_one", [] {
     CB_CHECK_EQ(Lane::answer(c, "Sleep", v), 0u);   // (null stays: the failure)
     v.stub_ret = static_cast<std::int64_t>(Lane::kScratchBase + 0x40);
     CB_CHECK_EQ(Lane::answer(c, "Sleep", v), Lane::kScratchBase + 0x40);
+});
+
+// A context whose original is the functions in `code`, each 0x20 bytes from the last, called as `how` says.
+Lane::Context called_so(const std::vector<Bytes>& code, const std::vector<formats::pe_x64_arguments::Arguments>& how) {
+    Bytes all;
+    std::vector<std::uint64_t> starts;
+    for (const Bytes& f : code) {
+        starts.push_back(kCode + all.size());
+        all.insert(all.end(), f.begin(), f.end());
+        all.resize((all.size() + 0x1F) / 0x20 * 0x20, 0xCC);
+    }
+    Lane::Context c;
+    c.original.base = 0x140000000;
+    c.original.end = 0x140004000;
+    c.original.regions.push_back({kCode, std::move(all), false});
+    c.original.regions.push_back({kData, Bytes(0x100, 0), true});
+    for (std::size_t k = 0; k < how.size(); ++k) c.arguments[starts[k]] = how[k];
+    Lane::finish(c, starts);
+    return c;
+}
+
+CB_TEST("verify.lanes.win64.a_system_v_function_is_called_as_its_convention_says", [] {
+    formats::pe_x64_arguments::Arguments how;
+    how.convention = formats::pe_x64_arguments::Convention::SystemV;
+    // lea rax, [rdi + rsi*2] ; add rax, r9 ; add rax, [rsp+8] ; xor esi, esi ; xor edi, edi ; ret
+    const Lane::Context c = called_so({{0x48, 0x8D, 0x04, 0x77, 0x4C, 0x01, 0xC8, 0x48, 0x03, 0x44, 0x24, 0x08, 0x31, 0xF6, 0x31, 0xFF, 0xC3}}, {how});
+    Lane::Vector v = input({1, 2, 3, 4, 5, 6});
+    v.args.push_back(100);
+    const compare::Fingerprint fp = Lane::fingerprint(c, kCode, v, false, 0);
+    CB_CHECK_EQ(*fp.ret, 1 + 4 + 6 + 100);
+    CB_CHECK(fp.saved.value_or(false));   // (RSI and RDI are its own to use)
+    // mov eax, edi ; mov edx, esi ; ret: its result is both
+    how.pair = true;
+    const Lane::Context two = called_so({{0x89, 0xF8, 0x89, 0xF2, 0xC3}}, {how});
+    CB_CHECK(Lane::fingerprint(two, kCode, input({1, 2}), false, 0).ret != Lane::fingerprint(two, kCode, input({1, 3}), false, 0).ret);
+    CB_CHECK(Lane::fingerprint(two, kCode, input({1, 2}), false, 0).ret == Lane::fingerprint(two, kCode, input({1, 2, 3}), false, 0).ret);
+});
+
+CB_TEST("verify.lanes.win64.the_parameters_a_functions_c_declares_narrow", [] {
+    const auto got = Lane::narrow_parameters("/* note (a) */\nvoid f(int8 param_1,char param_2,uint1 *param_3,\n      xunknown2 param_4)\n\n{\n}", false);
+    CB_CHECK_EQ(got.size(), 2u);
+    CB_CHECK(got.at(1) == 1 && got.at(3) == 2);
+    CB_CHECK_EQ(Lane::narrow_parameters("void f(int8 param_1,int4 param_2)\n\n{\n}", false).at(1), 4);
+    CB_CHECK_EQ(Lane::narrow_parameters("void f(float8 param_1,uint1 param_2)\n\n{\n}", true).at(0), 1);
+    CB_CHECK(Lane::narrow_parameters("void f(void)\n\n{\n}", true).empty());
+});
+
+CB_TEST("verify.lanes.win64.a_run_ends_at_a_call_that_never_returns", [] {
+    formats::pe_x64_arguments::Arguments caller, callee;
+    caller.calls = true;
+    callee.returns = false;
+    callee.integer[0] = 4;
+    // mov ecx, 7 ; call +0x16 (0x20) ; (what stands behind it is not run: mov [0], eax)      then: nop x4 ; jmp $
+    const Lane::Context c = called_so({{0xB9, 0x07, 0x00, 0x00, 0x00, 0xE8, 0x16, 0x00, 0x00, 0x00, 0x89, 0x04, 0x25, 0, 0, 0, 0}, {0x90, 0x90, 0x90, 0x90, 0xEB, 0xFE}}, {caller, callee});
+    const compare::Fingerprint fp = Lane::fingerprint(c, kCode, input({}), false, 0);
+    CB_CHECK_EQ(fp.exit, compare::kExitNeverReturns);
+    CB_CHECK_EQ(fp.deps.size(), 1u);
+    CB_CHECK_EQ(fp.deps[0], "140001020(7)");
+});
+
+CB_TEST("verify.lanes.win64.a_number_made_of_the_stacks_place_is_no_difference", [] {
+    // lea rax, [rsp-16] ; not rax ; mov [0x40002000], rax ; ret    and the same from rsp-32; then one that stores a number of its own
+    const auto stores = [](std::uint8_t below) { return Bytes{0x48, 0x8D, 0x44, 0x24, below, 0x48, 0xF7, 0xD0, 0x48, 0xA3, 0x00, 0x20, 0x00, 0x40, 0x01, 0x00, 0x00, 0x00, 0xC3}; };
+    const auto differs = [&](Bytes rebuilt) {
+        Lane::Context c = made_of(stores(0xF0));
+        Lane::Image image;
+        image.base = kRebuilt;
+        image.end = kRebuilt + 0x1000;
+        image.regions.push_back({kRebuilt, std::move(rebuilt), false});
+        c.rebuilt = std::move(image);
+        const std::uint64_t starts[] = {kCode};
+        Lane::finish(c, starts);
+        Lane::Item item;
+        item.va = kCode, item.end = kCode + 19, item.rebuilt_va = kRebuilt;
+        CB_CHECK(Lane::fingerprint(c, kCode, input({}), false, Lane::kNoResult).writes != Lane::fingerprint(c, kRebuilt, input({}), true, Lane::kNoResult).writes);
+        return !Lane::differs_by_place_alone(c, item, input({}));
+    };
+    CB_CHECK(!differs(stores(0xE0)));
+    CB_CHECK(differs({0x31, 0xC0, 0xFF, 0xC0, 0x48, 0xA3, 0x00, 0x20, 0x00, 0x40, 0x01, 0x00, 0x00, 0x00, 0xC3}));   // xor eax, eax ; inc eax ; mov [..], rax ; ret
+});
+
+CB_TEST("verify.lanes.win64.a_result_made_of_the_stacks_place_is_no_difference", [] {
+    // lea rax, [rsp-16] ; not rax ; ret    and the same from rsp-32; then one that gives back a number of its own
+    const auto gives = [](std::uint8_t below) { return Bytes{0x48, 0x8D, 0x44, 0x24, below, 0x48, 0xF7, 0xD0, 0xC3}; };
+    const auto same = [&](Bytes rebuilt) {
+        Lane::Context c = made_of(gives(0xF0));
+        Lane::Image image;
+        image.base = kRebuilt;
+        image.end = kRebuilt + 0x1000;
+        image.regions.push_back({kRebuilt, std::move(rebuilt), false});
+        c.rebuilt = std::move(image);
+        const std::uint64_t starts[] = {kCode};
+        Lane::finish(c, starts);
+        Lane::Item item;
+        item.va = kCode, item.end = kCode + 9, item.rebuilt_va = kRebuilt;
+        const compare::Fingerprint first = Lane::fingerprint(c, kCode, input({}), false, 0), made = Lane::fingerprint(c, kRebuilt, input({}), true, 0);
+        CB_CHECK(first.ret != made.ret);
+        return Lane::less_its_place(c, item, input({}), first, made).ret == first.ret;
+    };
+    CB_CHECK(same(gives(0xE0)));
+    CB_CHECK(!same({0x31, 0xC0, 0xFF, 0xC0, 0xC3}));   // xor eax, eax ; inc eax ; ret
+});
+
+CB_TEST("verify.lanes.win64.what_the_original_never_set_is_no_difference", [] {
+    const auto judged = [&](Bytes original, Bytes rebuilt) {
+        Lane::Item item;
+        item.va = kCode, item.end = kCode + original.size(), item.rebuilt_va = kRebuilt;
+        Lane::Context c = made_of(std::move(original));
+        Lane::Image image;
+        image.base = kRebuilt;
+        image.end = kRebuilt + 0x1000;
+        image.regions.push_back({kRebuilt, std::move(rebuilt), false});
+        c.rebuilt = std::move(image);
+        const std::uint64_t starts[] = {kCode};
+        Lane::finish(c, starts);
+        const compare::Fingerprint first = Lane::fingerprint(c, kCode, input({}), false, 0), made = Lane::fingerprint(c, kRebuilt, input({}), true, 0);
+        CB_CHECK(compare::first_difference(first, made) != compare::Difference::None);
+        return std::pair{first, Lane::less_its_garbage(c, item, input({}), first, made)};
+    };
+    const Bytes nothing = {0x31, 0xC0, 0xC3};   // xor eax, eax ; ret
+    const auto passes = [](const auto& both) { return compare::first_difference(both.first, both.second) == compare::Difference::None; };
+    CB_CHECK(passes(judged({0x48, 0x89, 0xD8, 0xC3}, nothing)));                                  // mov rax, rbx ; ret
+    CB_CHECK(!passes(judged({0x6A, 0x05, 0x58, 0xC3}, nothing)));                                 // push 5 ; pop rax ; ret
+    // mov rax, rbx ; and eax, 0xFF ; ret: a part of it
+    CB_CHECK(passes(judged({0x48, 0x89, 0xD8, 0x25, 0xFF, 0x00, 0x00, 0x00, 0xC3}, nothing)));
+    // test bl, bl ; js forward ; xor eax, eax ; ret ; push 1 ; pop rax ; ret: what it does hangs on it, and the number with it
+    const auto decided = judged({0x84, 0xDB, 0x78, 0x03, 0x31, 0xC0, 0xC3, 0x6A, 0x01, 0x58, 0xC3}, nothing);
+    CB_CHECK(passes(decided));
 });
 
 }  // namespace cb::verify::lanes

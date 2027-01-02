@@ -1373,6 +1373,9 @@ class FuncProto {
   vector<VarnodeData> likelytrash;	///< Locations that may contain \e trash values
   int4 injectid;		///< (If non-negative) id of p-code snippet that should replace this function
   int4 returnBytesConsumed;	///< Number of bytes of return value that are consumed by callers (0 = all bytes)
+  vector<VarnodeData> argumentsnone;	///< CodeBreaker: storage the function is known not to read as its caller left it
+  vector<int4> argumentsplace;		///< CodeBreaker: which argument each of argumentsread is, from 0
+  vector<VarnodeData> argumentsread;	///< CodeBreaker: storage the function is known to read as its caller left it (stack offsets as the function sees them)
   void updateThisPointer(void);	///< Make sure any "this" parameter is properly marked
   void encodeEffect(Encoder &encoder) const;		///< Encode any overriding EffectRecords to stream
   void encodeLikelyTrash(Encoder &encoder) const;	///< Encode any overriding likelytrash registers to stream
@@ -1388,6 +1391,11 @@ public:
   ~FuncProto(void);		///< Destructor
   Architecture *getArch(void) const { return model->getArch(); }	///< Get the Architecture owning \b this
   bool isResultRead(void) const { return ((flags&result_read)!=0); }	///< Are callers known to read the result
+  const vector<VarnodeData> &getArgumentsRead(void) const { return argumentsread; }	///< Get the storage \b this is known to read its arguments from
+  const vector<int4> &getArgumentsPlace(void) const { return argumentsplace; }	///< Get which argument each of getArgumentsRead is
+  const vector<VarnodeData> &getArgumentsNone(void) const { return argumentsnone; }	///< Get the storage \b this is known not to read an argument from
+  void setArgumentsNone(const vector<VarnodeData> &val) { argumentsnone = val; }	///< Set the storage \b this is known not to read an argument from
+  void setArgumentsRead(const vector<VarnodeData> &val,const vector<int4> &place) { argumentsread = val; argumentsplace = place; }	///< Set the storage \b this is known to read its arguments from
   void setResultRead(bool val) { flags = val ? (flags|result_read) : (flags & ~((uint4)result_read)); }	///< Toggle whether callers are known to read the result
   void copy(const FuncProto &op2);					///< Copy another function prototype
   void copyFlowEffects(const FuncProto &op2);	 			///< Copy properties that affect data-flow
@@ -1734,6 +1742,10 @@ public:
   void resolveSpacebaseRelative(Funcdata &data,Varnode *phvn);
   void abortSpacebaseRelative(Funcdata &data);
   void finalInputCheck(void);
+  bool readByCallee(const ParamTrial &trial) const;	///< CodeBreaker: is the trial's storage known to be read by the called function
+  static bool putOnSomeWay(const Varnode *vn);		///< CodeBreaker: is a value put in this stack location on one of the ways to here
+  bool notReadByCallee(const ParamTrial &trial,bool &hole) const;	///< CodeBreaker: is the trial's storage known to hold no argument of the called function
+  bool readsWhole(int4 slot,int4 size) const;		///< CodeBreaker: does the called function read more than \e size bytes of an argument
   void checkInputTrialUse(Funcdata &data,AliasChecker &aliascheck);
   bool siblingTakesTrial(Funcdata &data,const ParamTrial &trial,int4 maxancestor);	///< CodeBreaker: does another call of the function pass this trial's register?
   void checkOutputTrialUse(Funcdata &data,vector<Varnode *> &trialvn);

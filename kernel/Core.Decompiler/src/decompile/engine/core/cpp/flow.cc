@@ -619,6 +619,8 @@ bool FlowInfo::processInstruction(const Address &curaddr,bool &startbasic)
 	  data.opDeadInsertAfter(newReturn,bop);
 	}
       }
+      else if (bop != (PcodeOp *)0 && bop->isDead() && bop->code() == CPUI_CBRANCH)
+	conditionalTailCall(curaddr,bop);
     }
     xrefControlFlow(oiter,startbasic,isfallthru,(FuncCallSpecs *)0);
   }
@@ -626,6 +628,40 @@ bool FlowInfo::processInstruction(const Address &curaddr,bool &startbasic)
   if (isfallthru)
     addrlist.push_back(curaddr+step);
   return isfallthru;
+}
+
+/// `test ecx,ecx / jns f` with nothing on the stack is `if (ecx >= 0) return f(...);`: in 64-bit x86 code, where the jump goes to the start of another known
+/// function and this one has not touched its stack, the jump becomes `if (ecx < 0) go on; call f; return`. Followed like a jump of the function's own, it took
+/// the other function in -- a system call's stub, whose number and arguments were then lost.
+/// \param curaddr is the address of the jump
+/// \param bop is the jump's p-code: the last of its instruction
+void FlowInfo::conditionalTailCall(const Address &curaddr,PcodeOp *bop)
+
+{
+  const Address dest( bop->getIn(0)->getAddr() );
+  if (dest.isConstant() || dest == data.getAddress() || glb->loader->getArchType().compare(0,4,"x86:") != 0 ||
+      glb->getDefaultCodeSpace()->getAddrSize() != 8 || data.getScopeLocal()->getParent()->queryFunction(dest) == (Funcdata *)0)
+    return;
+  list<PcodeOp *>::const_iterator iter = bop->getInsertIter();
+  if (++iter != obank.endDead()) return;
+  const VarnodeData &sp( glb->getStackSpace()->getSpacebase(0) );
+  for(iter=obank.beginDead();iter!=obank.endDead();++iter) {
+    const Varnode *out = (*iter)->getOut();
+    if (out != (const Varnode *)0 && out->getSpace() == sp.space && out->getOffset() == sp.offset) return;
+  }
+  data.opRemoveInput(bop,0);
+  data.opSetOpcode(bop,CPUI_BOOL_NEGATE);
+  Varnode *otherwise = data.newUniqueOut(1,bop);
+  PcodeOp *newBranch = data.newOp(2,curaddr);	// The three ops follow each other: past the last is the next instruction
+  PcodeOp *newCall = data.newOp(1,curaddr);
+  PcodeOp *newReturn = data.newOp(1,curaddr);
+  data.opSetOpcode(newBranch,CPUI_CBRANCH);
+  data.opSetInput(newBranch,data.newConstant(4,(uintb)(newReturn->getTime() - newBranch->getTime()) + 1),0);
+  data.opSetInput(newBranch,otherwise,1);
+  data.opSetOpcode(newCall,CPUI_CALL);
+  data.opSetInput(newCall,data.newCodeRef(dest),0);
+  data.opSetOpcode(newReturn,CPUI_RETURN);
+  data.opSetInput(newReturn,data.newConstant(1,0),0);
 }
 
 /// \param from is the address of the jump

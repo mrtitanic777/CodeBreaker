@@ -1644,6 +1644,17 @@ void ActionFuncLink::funcLinkInput(FuncCallSpecs *fc,Funcdata &data)
       data.opInsertInput(op,data.newVarnode(param->getSize(),param->getAddress()),op->numInput());
     }
   }
+  else if (fc->getFuncdata() != (Funcdata *)0) {
+    // CodeBreaker: a register the called function is known to read is an argument, also where the caller never
+    // mentions it (it hands on its own): without an input here nothing would say so
+    const vector<VarnodeData> &read(fc->getFuncdata()->getFuncProto().getArgumentsRead());
+    for(int4 i=0;i<read.size();++i) {
+      if (read[i].space->getType() == IPTR_SPACEBASE) continue;	// (the caller stores it: the store is seen)
+      Address addr(read[i].space,read[i].offset);
+      data.opInsertInput(fc->getOp(),data.newVarnode(read[i].size,addr),fc->getOp()->numInput());
+      active->registerTrial(addr,read[i].size);
+    }
+  }
   if (spacebase != (AddrSpace *)0)	// If we need it, create the stackplaceholder
     fc->createPlaceholder(data, spacebase);
 }
@@ -2051,8 +2062,14 @@ void ActionReturnRecovery::markReadResult(ParamActive *active,Funcdata &data)
   for(int4 i=0;i<active->getNumTrials();++i)
     if (active->getTrial(i).isActive()) return;
   int4 best = -1;
+  const bool wide = data.getArch()->getDefaultCodeSpace()->getAddrSize() == 8;	// (64-bit code: RAX, or EAX)
+  const Address rax = wide ? data.getArch()->translate->getRegister("RAX").getAddr() : Address();
   for(int4 i=0;i<active->getNumTrials();++i) {
     const ParamTrial &trial(active->getTrial(i));
+    if (wide) {
+      if (trial.getAddress() == rax && (best < 0 || trial.getSize() > active->getTrial(best).getSize())) best = i;
+      continue;
+    }
     if (trial.getSize() != 4 || trial.getAddress().getSpace()->getType() != IPTR_PROCESSOR) continue;
     if (best < 0 || trial.getAddress() < active->getTrial(best).getAddress()) best = i;
   }
@@ -2507,8 +2524,13 @@ int4 ActionDefaultParams::apply(Funcdata &data)
 	if ((!fc->isModelLocked())&& !fc->hasMatchingModel(evalfp))
 	  fc->setModel(evalfp);
       }
-      else
-	fc->setInternal(evalfp,data.getArch()->types->getTypeVoid());
+      else {
+	// CodeBreaker: a function called through a pointer is taken to have its caller's convention, where a program's functions have two
+	ProtoModel *model = evalfp;
+	if (data.getFuncProto().hasModel() && data.getFuncProto().isModelLocked() && data.getFuncProto().getModelName().compare(0,6,"__sysv") == 0)
+	  model = data.getArch()->getModel("__sysv");
+	fc->setInternal(model,data.getArch()->types->getTypeVoid());
+      }
     }
     fc->insertPcode(data);	// Insert any necessary pcode
   }
@@ -3660,6 +3682,31 @@ static bool readsInterruptRegister(const PcodeOp *op,int4 depth)
   return false;
 }
 
+/// The operations that are printed as a store to a global: what gives a value to any variable that became one with the global -- `mov rax,[rcx]` is one
+/// where RAX goes to the global and nowhere else. (A copy within the one variable is not printed.) CodeBreaker, not in upstream Ghidra.
+/// \param data is the function being analyzed
+/// \param spc is the space the globals are in
+void ActionMarkImplied::findGlobalWrites(Funcdata &data,AddrSpace *spc)
+
+{
+  globals_known = true;
+  set<const HighVariable *> seen;
+  const VarnodeLocSet::const_iterator last = data.endLoc(spc);
+  for(VarnodeLocSet::const_iterator g=data.beginLoc(spc);g!=last;++g) {
+    if ((*g)->isFree() || !(*g)->isPersist()) continue;
+    const HighVariable *high = (*g)->getHigh();
+    if (!seen.insert(high).second) continue;
+    for(int4 i=0;i<high->numInstances();++i) {
+      const Varnode *one = high->getInstance(i);
+      if (!one->isWritten()) continue;
+      const PcodeOp *write = one->getDef();
+      if (write->isMarker() || write->isCall() || write->isDead()) continue;
+      if (write->code() == CPUI_COPY && !write->getIn(0)->isFree() && write->getIn(0)->getHigh() == high) continue;
+      global_writes.push_back(write);
+    }
+  }
+}
+
 /// Marking a Varnode as \e implied causes the input Varnodes to its defining op to propagate farther
 /// in the output.  This may cause eventual variables to hold different values at the same
 /// point in the code. Any input must test that its propagated Cover doesn't intersect its current Cover.
@@ -3690,6 +3737,13 @@ bool ActionMarkImplied::checkImpliedCover(Funcdata &data,Varnode *vn)
 	}
       }
     }
+    // (CodeBreaker: ... or a store to a global, which is no STORE: its address is known, and the pointer's is not. `to = *p;` of 64 bytes read first and
+    // written after read what it had just written where the two overlap. In 64-bit code: the older lanes' sources are settled with such loads in place)
+    if (data.getArch()->getDefaultCodeSpace()->getAddrSize() == 8) {
+      if (!globals_known) findGlobalWrites(data,op->getIn(0)->getSpaceFromConst());
+      for(vector<const PcodeOp *>::const_iterator w=global_writes.begin();w!=global_writes.end();++w)
+	if (*w != op && vn->getCover()->contain(*w,2)) return false;
+    }
   }
   // loads crossing calls (CodeBreaker: and what an interrupt left in its registers and flags, which another one writes over)
   if (op->isCall() || (op->code() == CPUI_LOAD) || readsInterruptRegister(op,8)) {
@@ -3717,6 +3771,8 @@ int4 ActionMarkImplied::apply(Funcdata &data)
   Varnode *vn,*vncur,*outvn;
   vector<DescTreeElement> varstack; // Depth first varnode traversal stack
 
+  globals_known = false;
+  global_writes.clear();
   for(viter=data.beginLoc();viter!=data.endLoc();++viter) {
     vn = *viter;
     if (vn->isFree()) continue;
@@ -4967,7 +5023,8 @@ void ActionPrototypeTypes::extendInput(Funcdata &data,Varnode *invn,ProtoParamet
 void ActionPrototypeTypes::readResultAtReturns(Funcdata &data)
 
 {
-  const VarnodeData &reg(data.getArch()->translate->getRegister("EAX"));
+  const bool wide = data.getArch()->getDefaultCodeSpace()->getAddrSize() == 8;
+  const VarnodeData &reg(data.getArch()->translate->getRegister(wide ? "RAX" : "EAX"));
   Address addr = reg.getAddr();
   for(int4 i=0;i<2;++i)		// (AL, AX and EAX, then AH)
     if (data.beginLoc(addr + i) != data.endLoc(addr + i)) return;
@@ -5225,6 +5282,47 @@ void ActionInputPrototype::addRefOnlySymbols(list<InputRef> &refs,Funcdata &data
   }
 }
 
+int4 ActionNumbersFromRegisters::apply(Funcdata &data)
+
+{
+  const vector<VarnodeData> &read(data.getFuncProto().getArgumentsRead());
+  for(int4 i=0;i<read.size();++i) {
+    if (read[i].space->getType() == IPTR_SPACEBASE) continue;
+    Varnode *whole = data.findVarnodeInput(16,read[i].getAddr());
+    if (whole == (Varnode *)0 || read[i].size >= 16) continue;
+    vector<PcodeOp *> parts;
+    bool only = true;
+    for(list<PcodeOp *>::const_iterator iter=whole->beginDescend();only && iter!=whole->endDescend();++iter) {
+      PcodeOp *op = *iter;
+      only = op->code() == CPUI_SUBPIECE && op->getIn(1)->getOffset() + op->getOut()->getSize() <= read[i].size;
+      parts.push_back(op);
+    }
+    if (!only || parts.empty()) continue;
+    for(int4 k=0;k<parts.size();++k) data.opUnsetInput(parts[k],0);
+    data.deleteVarnode(whole);
+    Varnode *number = data.setInputVarnode(data.newVarnode(read[i].size,read[i].getAddr()));
+    for(int4 k=0;k<parts.size();++k) {
+      data.opSetInput(parts[k],number,0);
+      if (parts[k]->getOut()->getSize() == read[i].size) {	// (all of it)
+	data.opRemoveInput(parts[k],1);
+	data.opSetOpcode(parts[k],CPUI_COPY);
+      }
+    }
+    count += 1;
+  }
+  return 0;
+}
+
+// CodeBreaker: whether the function is known not to take an argument where the given value is
+static bool notReadAtEntry(Funcdata &data,Varnode *vn)
+
+{
+  const vector<VarnodeData> &none(data.getFuncProto().getArgumentsNone());
+  for(int4 i=0;i<none.size();++i)
+    if (none[i].space == vn->getSpace() && none[i].offset < vn->getOffset() + vn->getSize() && vn->getOffset() < none[i].offset + none[i].size) return true;
+  return false;
+}
+
 int4 ActionInputPrototype::apply(Funcdata &data)
 
 {
@@ -5246,6 +5344,14 @@ int4 ActionInputPrototype::apply(Funcdata &data)
       vn = *iter;
       ++iter;
       if (data.getFuncProto().possibleInputParam(vn->getAddr(),vn->getSize())) {
+	// CodeBreaker: a register the function's own instructions never read before it is written is no argument: on the way where nothing is in it, the
+	// variable it becomes later has no value (PicassoOffice's sub_1A1EC0, called with two arguments and declared with seven)
+	if (notReadAtEntry(data,vn)) continue;
+	// CodeBreaker: what is handed over in a floating-point register is a floating-point number, also where the function only looks at its bits
+	// (`movq rax,xmm0`): declared as an integer, a C compiler takes it from another register
+	if (data.getArch()->getDefaultCodeSpace()->getAddrSize() == 8 && (vn->getSize() == 4 || vn->getSize() == 8) && !vn->isTypeLock() &&
+	    vn->getType()->getMetatype() != TYPE_FLOAT && data.getArch()->translate->getRegisterName(vn->getSpace(),vn->getOffset(),vn->getSize()).compare(0,3,"XMM") == 0)
+	  vn->updateType(data.getArch()->types->getBase(vn->getSize(),TYPE_FLOAT),true,true);
 	int4 slot = active.getNumTrials();
 	if (vn->isPersist()) {
 	  int4 sz;
@@ -6258,6 +6364,7 @@ void ActionDatabase::universalAction(Architecture *conf)
   }
   act->addAction( actfullloop );
   act->addAction( new ActionMappedLocalSync("localrecovery") );
+  act->addAction( new ActionNumbersFromRegisters("cleanup") );
   act->addAction( new ActionStartCleanUp("cleanup") );
   {
     actcleanup = new ActionPool(Action::rule_repeatapply,"cleanup");

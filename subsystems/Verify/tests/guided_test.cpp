@@ -79,10 +79,11 @@ CB_TEST("verify.guided.parse_compare_op", [] {
 
 CB_TEST("verify.guided.flips_zero_tests", [] {
     // a zero test: zero becomes one, anything else becomes zero
-    CB_CHECK(flips(cmp(CompareOp::Test, 4, 0, 0)) == f({{0, 0, 1}}));
-    CB_CHECK(flips(cmp(CompareOp::Test, 4, 5, 5)) == f({{0, 5, 0}}));
-    CB_CHECK(flips(cmp(CompareOp::Or, 2, 0, 0)) == f({{0, 0, 1}}));
-    CB_CHECK(flips(cmp(CompareOp::And, 1, 9, 9)) == f({{0, 9, 0}}));
+    CB_CHECK(flips(cmp(CompareOp::Test, 4, 0, 0)) == f({{0, 0, 1}, {0, 0, 0xFFFFFFFF}}));   // (zero or not, and below zero or not)
+    CB_CHECK(flips(cmp(CompareOp::Test, 4, 5, 5)) == f({{0, 5, 0}, {0, 5, 0xFFFFFFFF}}));
+    CB_CHECK(flips(cmp(CompareOp::Test, 1, 0x80, 0x80)) == f({{0, 0x80, 0}, {0, 0x80, 1}}));
+    CB_CHECK(flips(cmp(CompareOp::Or, 2, 0, 0)) == f({{0, 0, 1}, {0, 0, 0xFFFF}}));
+    CB_CHECK(flips(cmp(CompareOp::And, 1, 9, 9)) == f({{0, 9, 0}, {0, 9, 0xFF}}));
 });
 
 CB_TEST("verify.guided.flips_flag_tests", [] {
@@ -384,4 +385,28 @@ CB_TEST("verify.guided.extra_keys_ride_along", [] {
         CB_CHECK(in.extra.at("ecx") == Extra(std::int64_t{3}));
         CB_CHECK((in.extra.at("given") == Extra(std::vector<std::int64_t>{1, 2})));
     }
+});
+
+CB_TEST("verify.guided.a_value_is_worked_back_to_where_it_came_from", [] {
+    // mov eax, [m] ; lea rcx, [rax*4 + 0x10] ; sub ecx, 3 -- and ecx is to be 0x2D
+    Origin o{Origin::Kind::Memory, 0x1000, {}, 4, {}, 5};
+    o.done(Origin::Op::ZeroExtend, 4, 8);
+    o.done(Origin::Op::Multiply, 4, 8);
+    o.done(Origin::Op::Add, 0x10, 8);
+    o.done(Origin::Op::Add, std::uint64_t{0} - 3, 4);
+    CB_CHECK_EQ(o.value, 5u * 4 + 0x10 - 3);
+    CB_CHECK(worked_back(o, 0x2D, 4) == std::optional<std::uint64_t>(8));
+    CB_CHECK(!worked_back(o, 0x2E, 4));   // (no number times four gives it)
+    const std::optional<Input> there = put(Input{{1, 2}, {}, {}, {}, {}}, o, 0x2D, 4, Machine{ByteOrder::Little, 8});
+    CB_CHECK(there && there->mem_init && there->mem_init->size() == 1u && (*there->mem_init)[0] == MemInit{0x1000, Bytes{8, 0, 0, 0}});
+    // movsx of an argument's low byte, its bits masked: the rest of the argument stays
+    Origin a{Origin::Kind::Arg, 1, {}, 8, {}, 0x1234};
+    a.done(Origin::Op::SignExtend, 1, 4);
+    CB_CHECK(worked_back(a, 0xFFFFFFFF, 4) == std::optional<std::uint64_t>(0x12FF));
+    CB_CHECK(!worked_back(a, 0x100, 4));
+    a.done(Origin::Op::And, 0x0F, 4);
+    CB_CHECK(worked_back(a, 0x7, 4) == std::optional<std::uint64_t>(0x1237));
+    CB_CHECK(!worked_back(a, 0x17, 4));
+    const std::optional<Input> argument = put(Input{{1, 0x1234}, {}, {}, {}, {}}, a, 7, 4, Machine{ByteOrder::Little, 8});
+    CB_CHECK(argument && argument->args == std::vector<std::uint64_t>{1, 0x1237});
 });

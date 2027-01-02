@@ -1469,6 +1469,41 @@ JumpBasic::~JumpBasic(void)
     delete jrange;
 }
 
+/// \brief CodeBreaker: limit the switch variable to the entries its table has
+///
+/// A program that knows its value is one of a few (a Rust \b match over an enumeration) checks no bound before the jump: any value the
+/// variable's type holds was taken, which ran past the table's end into the next, or was too many for a table at all.
+/// The variable becomes the index itself, the value multiplied by the size of an entry.
+/// Where the index turned out to be one number (a copy of the switch in a case whose value is known), what is read is that one entry of the table.
+/// \param fd is the function containing the switch
+/// \param length is the number of entries
+void JumpBasic::limitToTable(Funcdata *fd,uint4 length)
+
+{
+  for(int4 i=0;i<pathMeld.numCommonVarnode();++i) {
+    Varnode *vn = pathMeld.getVarnode(i);
+    PcodeOp *op = pathMeld.getEarliestOp(i);
+    if (op == (PcodeOp *)0 || op->numInput() < 2 || op->getIn(0) != vn || !op->getIn(1)->isConstant()) continue;
+    const uintb by = op->getIn(1)->getOffset();
+    if (!((op->code() == CPUI_INT_MULT && (by == 4 || by == 8)) || (op->code() == CPUI_INT_LEFT && (by == 2 || by == 3)))) continue;
+    for(int4 j=i;j<varnodeIndex;++j)	// A table of indices in front of this one: its range is the program's own, and its values name the cases
+      if (pathMeld.getVarnode(j)->isWritten() && pathMeld.getVarnode(j)->getDef()->code() == CPUI_LOAD) return;
+    varnodeIndex = i;
+    jrange->setRange(CircleRange(0,length,vn->getSize(),1),vn,op);
+    return;
+  }
+  if (jrange->getSize() <= 1) return;
+  Architecture *glb = fd->getArch();
+  const int4 last = pathMeld.numCommonVarnode() - 1;
+  if (last < 0) return;
+  Varnode *entry = pathMeld.getVarnode(last);
+  PcodeOp *op = pathMeld.getEarliestOp(last);
+  if (op == (PcodeOp *)0 || entry->getSpace() != glb->getDefaultDataSpace() || (entry->getSize() != 4 && entry->getSize() != 8)) return;
+  MemoryImage mem(entry->getSpace(),4,16,glb->loader);
+  varnodeIndex = last;
+  jrange->setRange(CircleRange(mem.getValue(entry->getOffset(),entry->getSize()),entry->getSize()),entry,op);
+}
+
 bool JumpBasic::recoverModel(Funcdata *fd,PcodeOp *indop,const JumpModel *previous,uint4 maxtablesize)
 
 {
@@ -1479,6 +1514,10 @@ bool JumpBasic::recoverModel(Funcdata *fd,PcodeOp *indop,const JumpModel *previo
   jrange = new JumpValuesRange();
   findDeterminingVarnodes(indop,0);
   findNormalized(fd,indop->getParent(),-1,previous,maxtablesize);
+  const map<uintb,uint4> &lengths( fd->getArch()->jumptable_lengths );
+  const map<uintb,uint4>::const_iterator known = lengths.find(indop->getAddr().getOffset());
+  if (known != lengths.end() && (*known).second < jrange->getSize())
+    limitToTable(fd,(*known).second);
   if (jrange->getSize() > maxtablesize)
     return false;
   markFoldableGuards();

@@ -3,12 +3,15 @@
 // cb-unity: alone
 
 #include <algorithm>
+#include <array>
 #include <map>
 
 #include "core/fs.hpp"
 #include "core/intmath.hpp"
 #include "core/log.hpp"
 #include "decompile/describe_internal.hpp"
+#include "formats/pe_x64_arguments.hpp"
+#include "formats/pe_x64_flow.hpp"
 #include "formats/read.hpp"
 #include "symbols/api_arguments.hpp"
 #include "symbols/cpp_eh.hpp"
@@ -43,6 +46,37 @@ std::string stem_upper(std::string_view dll) {
         if (dll.find_first_not_of('.', first) < dot) dll = dll.substr(0, dot);
     }
     return text::upper(dll);
+}
+
+// What a function of an x64 module reads as its caller left it, as an `args` line says it: `RCX:8,EDX:4,XMM2_Qa:8,s28:4`.
+std::string x64_arguments_text(const formats::pe_x64_arguments::Arguments& a) {
+    using formats::pe_x64_arguments::Convention;
+    static constexpr std::array<std::string_view, 4> kC = {"CL", "CX", "ECX", "RCX"}, kD = {"DL", "DX", "EDX", "RDX"}, k8 = {"R8B", "R8W", "R8D", "R8"}, k9 = {"R9B", "R9W", "R9D", "R9"},
+                                                     kDi = {"DIL", "DI", "EDI", "RDI"}, kSi = {"SIL", "SI", "ESI", "RSI"};
+    static constexpr std::array<std::array<std::string_view, 4>, 6> kWindows = {kC, kD, k8, k9, {}, {}}, kSystemV = {kDi, kSi, kD, kC, k8, k9};
+    const auto& names = a.convention == Convention::SystemV ? kSystemV : kWindows;
+    const std::uint32_t in_registers = a.convention == Convention::SystemV ? 6 : 4;
+    std::string out;
+    const auto add = [&](const std::string& where, int bytes) { out += std::format("{}{}:{}", out.empty() ? "" : ",", where, bytes); };
+    for (std::size_t k = 0; k < in_registers; ++k)
+        if (const int n = a.integer[k]; n != 0) add(std::string(names[k][n == 1 ? 0 : n == 2 ? 1 : n == 4 ? 2 : 3]), n);
+    for (std::size_t k = 0; k < a.floating.size(); ++k)   // (16 bytes are passed by their address: a whole register read holds a number all the same)
+        if (const int n = a.floating[k]; n != 0) add(std::format("XMM{}_{}", k, n == 4 ? "Da" : "Qa"), n == 4 ? 4 : 8);
+    for (const auto& [number, bytes] : a.stack) add(std::format("s{:x}", formats::pe_x64_arguments::first_on_stack(a.convention) + 8 * static_cast<std::int64_t>(number - in_registers)), bytes == 3 ? 4 : bytes > 4 ? 8 : bytes);
+    return out;
+}
+
+// The argument registers a function of the System V convention is known not to read as its caller left them: `RDX,RCX,XMM0_Qa`. Empty where that is not known.
+std::string x64_no_arguments_text(const formats::pe_x64_arguments::Arguments& a) {
+    if (a.handed || a.own_convention) return {};
+    const std::span<const std::string_view> names = formats::pe_x64_arguments::integer_registers(a.convention);
+    std::string out;
+    const auto add = [&](const std::string& where) { out += (out.empty() ? "" : ",") + where; };
+    for (std::size_t k = 0; k < names.size(); ++k)
+        if (a.integer[k] == 0 && (a.maybe_integer >> k & 1) == 0) add(std::string(names[k]));
+    for (std::size_t k = 0; k < a.floating.size(); ++k)
+        if (a.floating[k] == 0 && (a.maybe_floating >> k & 1) == 0) add(std::format("XMM{}_Qa", k));
+    return out;
 }
 
 // A file of at least `size` zero bytes in `outdir`, for describing memory the file does not hold.
@@ -364,6 +398,18 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     }
     for (Va va : functions)
         if (conventions.thiscall.contains(va)) out.in_ecx.insert(out.names.at(va));
+    // What each function of an x64 module is seen to read as its caller left it: a call that hands on the caller's own argument, or one the analysis of the
+    // caller takes for a leftover, passes it all the same.
+    std::map<std::uint32_t, formats::pe_x64_arguments::Arguments> arguments;
+    bool unix_program = false;   // (one with functions of the System V convention)
+    if (x64) {
+        std::set<std::uint32_t> rvas;
+        for (const Va va : functions) rvas.insert(static_cast<std::uint32_t>(va - static_cast<Va>(header.image_base)));
+        arguments = formats::pe_x64_arguments::read(image, rvas);
+        unix_program = std::ranges::any_of(arguments, [](const auto& a) { return a.second.convention == formats::pe_x64_arguments::Convention::SystemV; });
+        for (const auto& [jump, entries] : formats::pe_x64_flow::tables(image, rvas))
+            lines.push_back(std::format("table\t{}\t{}", hx(static_cast<Va>(header.image_base) + static_cast<Va>(jump)), entries.size()));
+    }
     std::map<Va, std::size_t> line_of;   // a function -> the line that says what it is
     for (Va va : functions) {
         if (frame_pieces.contains(static_cast<std::uint64_t>(va))) {   // (a part of the function that calls it: shown there)
@@ -386,13 +432,28 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
                 regs_convention += "/" + std::to_string(a != conventions.cdecl_args.end() ? a->second : 0);
             }
         }
-        const char* convention = !regs_convention.empty() ? regs_convention.c_str() : conventions.thiscall.contains(va) && pop ? "\t__thiscall" : conventions.fastcall.contains(va) && pop ? "\t__fastcall" : "";
+        const auto read = arguments.find(static_cast<std::uint32_t>(va - static_cast<Va>(header.image_base)));
+        const bool system_v = read != arguments.end() && read->second.convention == formats::pe_x64_arguments::Convention::SystemV;
+        const char* convention = system_v ? (read->second.pair ? "\t__sysvpair" : "\t__sysv") : !regs_convention.empty() ? regs_convention.c_str() : conventions.thiscall.contains(va) && pop ? "\t__thiscall" : conventions.fastcall.contains(va) && pop ? "\t__fastcall" : "";
         // (a float result, `4f` or `8f`: in ST0 -- its callers read the x87 stack after the call, not EAX)
         line_of[va] = lines.size();
         const auto flt = conventions.floats.find(va);
         const std::string result = flt != conventions.floats.end() && pop ? std::format("{}\t{}f", *convention ? "" : "\t", flt->second) : "";
         lines.push_back(std::format("F\t{}\t{}\t{}{}{}", hx(va), out.names.at(va), pop ? *pop : -1, convention, result));
-        if (conventions.results_kept.contains(va)) lines.push_back("resultread\t" + hx(va));
+        if (conventions.results_kept.contains(va) || (read != arguments.end() && read->second.result_read)) lines.push_back("resultread\t" + hx(va));
+        // (one that takes any number of arguments, as `printf`: the named ones, each a register whole, and each call's own after them)
+        const bool variadic = read != arguments.end() && read->second.variadic && read->second.named != 0;
+        if (read != arguments.end() && !read->second.none() && !variadic) lines.push_back("args\t" + hx(va) + "\t" + x64_arguments_text(read->second));
+        // (the registers that hold none: what the decompiler takes for an argument in one of them is a variable with no value yet)
+        if (const std::string none = unix_program && read != arguments.end() && !variadic ? x64_no_arguments_text(read->second) : ""; !none.empty()) lines.push_back("noargs\t" + hx(va) + "\t" + none);
+        if (variadic) {
+            std::string named;
+            for (int k = 1; k <= read->second.named; ++k) named += std::format("8:param_{},", k);
+            lines.push_back(std::format("P\t{}\t-\t{}...{}", hx(va), named, read->second.returns ? "" : "\tnoreturn"));
+        } else if (read != arguments.end() && !read->second.returns) lines.push_back("P\t" + hx(va) + "\t-\t-\tnoreturn");   // (its caller's path ends at the call)
+        if (system_v)
+            for (const std::uint32_t at : read->second.pair_calls)
+                lines.push_back(std::format("O\t{}\t{}\t-1\t__sysvpair", hx(static_cast<Va>(header.image_base) + static_cast<Va>(at)), hx(va)));
         // (a register it reads that nobody gives it, where any value does: 0, for this function)
         if (const auto any = conventions.any_value.find(va); any != conventions.any_value.end())
             for (const std::string& reg : any->second) lines.push_back(std::format("regat\t{}\t{}\t0", hx(va), text::upper(reg)));

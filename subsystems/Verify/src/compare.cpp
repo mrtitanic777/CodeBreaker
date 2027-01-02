@@ -184,12 +184,14 @@ Difference Tally::observe(const Fingerprint& a, const Fingerprint& b, const Inpu
     if (!a.writes || !b.writes) limits_.insert(store::WeakLimit::WritesCapped);
     if (a.truncated || b.truncated) {
         cut_off_ = true;
-    } else if (a.exit == kExitReturned) {
+    } else if (a.exit == kExitReturned || a.exit == kExitNeverReturns) {
         ++clean_;
         finished_.insert(a.cov.begin(), a.cov.end());
     }
     for (const std::string& dep : a.deps) {
-        if (dep == "...") limits_.insert(store::WeakLimit::CallsCapped);
+        // (more calls than are kept of a run that was cut off: what was not compared is the end it never came to)
+        if (dep == "..." && a.truncated) capped_cut_off_ = true;
+        else if (dep == "...") limits_.insert(store::WeakLimit::CallsCapped);
         else if (dep.find('(') == std::string::npos) limits_.insert(store::WeakLimit::ArgcUnknown);
     }
     return Difference::None;
@@ -213,7 +215,9 @@ Outcome Tally::finish(Options options) && {
         o.limits = limits_;
         return o;
     }
-    if (cut_off_ && !(options.cut_off_counts_for_new_code && finished_ == covered_)) limits_.insert(store::WeakLimit::Truncated);   // (finished_ is part of covered_)
+    const bool nothing_new = options.cut_off_counts_for_new_code && finished_ == covered_;   // (finished_ is part of covered_)
+    if (cut_off_ && !nothing_new) limits_.insert(store::WeakLimit::Truncated);
+    if (capped_cut_off_ && !nothing_new) limits_.insert(store::WeakLimit::CallsCapped);
     if (options.insns != 0) {
         const std::int64_t pct = std::min<std::int64_t>(100, 100 * static_cast<std::int64_t>((options.only_ended ? finished_ : covered_).size()) / options.insns);
         if (pct < 50) limits_.insert(store::WeakLimit::LowCoverage);

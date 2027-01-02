@@ -364,13 +364,21 @@ std::map<std::string, std::int64_t> struct_sizes(const std::vector<StructNote>& 
     return out;
 }
 
+std::map<std::string, int> wide_fields(const std::vector<StructNote>& structs) {
+    std::map<std::string, int> out;
+    for (const StructNote& s : structs)
+        for (const core16::StructField& f : s.fields)
+            if (f.bytes > 8 && f.bytes <= 16 && f.type.find_first_of("*^") == std::string::npos) out.try_emplace(s.name + ".f_" + text::signed_hex(f.offset), static_cast<int>(f.bytes));
+    return out;
+}
+
 std::string lines_of(const std::vector<std::string>& v) {
     std::string out;
     for (const std::string& t : v) out += t + "\n";
     return out;
 }
 
-std::vector<std::string> struct_decls(const std::vector<StructNote>& structs, std::string_view header, bool far16) {
+std::vector<std::string> struct_decls(const std::vector<StructNote>& structs, std::string_view header, bool far16, bool arrays) {
     struct Layout {
         std::int64_t size = 0;
         std::vector<core16::StructField> fields;
@@ -406,8 +414,10 @@ std::vector<std::string> struct_decls(const std::vector<StructNote>& structs, st
             if (stars.empty() && (base == "code" || base == "void")) base = "xunknown1";   // (a function held whole: C has no such field, and JSCRIPT no header with it)
             std::string pointer;
             for (const char c : stars) pointer += (c == '^') ? " __far *" : " *";
-            body.push_back(base + pointer + " f_" + text::signed_hex(f.offset) + ";");
+            const bool bytes_of_it = stars.empty() && base == "xunknown1" && f.bytes > 1;
+            body.push_back(base + pointer + " f_" + text::signed_hex(f.offset) + (bytes_of_it && arrays ? "[" + std::to_string(f.bytes) + "];" : ";"));
             at = f.offset + f.bytes;
+            if (bytes_of_it && !arrays) body.push_back("uint1 _pad_" + text::signed_hex(f.offset + 1) + "[" + std::to_string(f.bytes - 1) + "];");
         }
         if (layout.size > at) body.push_back("uint1 _pad_" + text::signed_hex(at) + "[" + std::to_string(layout.size - at) + "];");
         out.push_back(std::string(far16 ? "_Packed " : "") + "struct " + name + " { " + text::join(body, " ") + " };");

@@ -627,6 +627,9 @@ kernel have no exception table, and its system volume is HFS Plus behind 9 KB of
 - The 64-bit code of 40 of its programs came back in the language each was written in: 34 as C with a header and its system calls as assembly, and the tools as816, c816,
   dis816, ld816, lib816 and omfdump as C++. Of their 6,610 functions, 1,521 are verified, 3,441 weak, 1,110 unverified, 492 do not compile and 46 have no source. 14 of the 40,
   the six C++ tools among them, compile whole with Visual C++; in the others, functions that use 128-bit vectors do not.
+- Nine of those programs were checked again on 2027-01-02, after what the unverified ones had shown was repaired (verified, weak, unverified, does not compile, of all): as816 170, 57, 4, 1
+  of 232; ld816 196, 64, 4, 2 of 267 (one has no source); dis816 78, 12, 2, 0 of 92; lib816 94, 33, 1, 1 of 129; omfdump 95, 16, 2, 0 of 113; echod 55, 8, 0, 0 of 63; pcsound 67, 10, 1, 0
+  of 78; classic 54, 6, 0, 0 of 60; clock 173, 59, 0, 0 of 233 (one has no source). The other programs, and the two written in Rust, have the numbers of 2027-01-01 here.
 - PicassoOffice was written in Rust: 3,619 of its 3,743 functions came back as Rust, in 117 files at the paths its panics name (`crates/calc/src/parser.rs`), which `rustc` takes
   without an error. So was PicassoWeb (16 MB, no exception table): 12,538 of 12,896 functions, in 639 files, which `rustc` takes without an error either. That the Rust does what
   the original does has not been tested. What is judged is the decompiler's C of each function: of PicassoOffice's 3,771, 189 are verified, 2,184 weak, 681 unverified, 651 do not

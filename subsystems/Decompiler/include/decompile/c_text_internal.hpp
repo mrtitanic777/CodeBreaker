@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,9 +37,27 @@ bool is_by_size_type(std::string_view type);
 // The structures declared: every name first (`typedef struct s_f_p s_f_p;`, so one may point at another), then each at its exact
 // layout -- its fields at their offsets with filler between, the whole its full size, packed (the 32-bit header packs everything;
 // a 16-bit structure says so itself). A field type `header` does not know is the bytes it takes.
-std::vector<std::string> struct_decls(const std::vector<StructNote>& structs, std::string_view header, bool far16 = false);
+// `arrays`: a field of some other width than a number's (a vector register's sixteen bytes) is an array of bytes; else its first byte, and the rest room.
+std::vector<std::string> struct_decls(const std::vector<StructNote>& structs, std::string_view header, bool far16 = false, bool arrays = false);
+// The fields of 9 to 16 bytes: `structure.f_10`, and how many.
+std::map<std::string, int> wide_fields(const std::vector<StructNote>& structs);
 // {structure name: its bytes}; the first of a name is kept.
 std::map<std::string, std::int64_t> struct_sizes(const std::vector<StructNote>& structs);
+
+// A function's x64 C with its statements on values of 9 to 16 bytes (`axVar3 = axVar1 & axVar2;`) made calls of the functions wide_header()
+// has, as C has no such numbers; a statement it does not know is left as it is. Before partial_access: a part of up to 8 bytes stays `v._4_4_`.
+// `fields`: as wide_fields gives them; `products`: every product and quotient of such values too, whichever half is taken.
+std::string wide_values(const std::string& text, const std::map<std::string, int>& fields = {}, bool products = false);
+// The same of a function of Windows' convention with `named` named arguments: its list a `va_start`'s (c_text_variadic.cpp).
+std::string windows_variadic_body(const std::string& text, int named);
+// A call of one of `signed_results` (functions that give back an int4) kept in a variable of eight bytes: zeros above the number, as the register has (c_text_x64.cpp).
+std::string four_bytes_kept_in_eight(const std::string& body, const std::set<std::string>& signed_results);
+// The decompiler's C of a System V function that takes any number of arguments (its heading ends `, ...)`) with its first part -- the registers stored
+// for `va_arg` -- made a `sysv_va_start`; the text as it is for any other (c_text_variadic.cpp).
+std::string variadic_body(const std::string& text);
+// Where a stack variable is, from its name: `xStack_30` at -0x30 from where the stack was at entry.
+std::optional<std::int64_t> stack_place(std::string_view name);
+std::string_view wide_header();
 // Each text followed by a line break.
 std::string lines_of(const std::vector<std::string>& v);
 
