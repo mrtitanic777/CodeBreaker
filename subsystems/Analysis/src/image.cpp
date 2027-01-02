@@ -123,6 +123,13 @@ ImageSpec pe_spec(const formats::pe::Image& pe) {
         const Bytes& d = s.data;
         for (std::size_t i = 0; i + 3 <= d.size(); ++i) {
             if (d[i] == 0x55 && d[i + 1] == 0x8B && d[i + 2] == 0xEC) {
+                // (`mov eax, fs:[0]` first: how Visual C++ 4 begins a function with a __try. Entered at the push alone, it was two functions, the first
+                // of them without a return or its arguments: 5,605 functions of Windows NT 4's programs)
+                static constexpr std::array<std::uint8_t, 6> kReadsChain{0x64, 0xA1, 0, 0, 0, 0};
+                if (i >= kReadsChain.size() && std::equal(kReadsChain.begin(), kReadsChain.end(), d.begin() + static_cast<std::ptrdiff_t>(i - kReadsChain.size()))) {
+                    starts.insert(s.va + static_cast<Va>(i - kReadsChain.size()));
+                    continue;
+                }
                 const bool hot_patch = i >= 2 && d[i - 2] == 0x8B && d[i - 1] == 0xFF;      // mov edi,edi first
                 starts.insert(s.va + static_cast<Va>(i));                             // (both the push and the mov before it are starts, as the
                 if (hot_patch) starts.insert(s.va + static_cast<Va>(i - 2));          //  live carve has them)
