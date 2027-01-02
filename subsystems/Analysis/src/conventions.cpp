@@ -733,6 +733,29 @@ std::vector<PairHandedOn> pairs_handed_on(const Function& fn) {
         const bool slot = !code[k].target && code[k].operands.size() == 1 && is_memory(code[k].operands[0]) && code[k].operands[0].base.empty() && code[k].operands[0].index.empty();
         if (!code[k].target && !slot) continue;
         p.called = code[k].target ? *code[k].target : code[k].operands[0].value;
+        // (`POINT p = point; f(p);`: two loads, two stores, and the variable used by nothing but this)
+        const auto half = [&](const Operand& o) -> int {   // (which half of it an operand is, 0 none)
+            if (!is_memory(o) || o.base != "ebp" || !o.index.empty()) return 0;
+            const std::int64_t off = static_cast<std::int64_t>(static_cast<std::int32_t>(o.value)) - static_cast<std::int32_t>(a.value);
+            return off < 0 || off >= 8 ? 0 : off < 4 ? 1 : 2;
+        };
+        if (a.base == "ebp" && a.index.empty() && static_cast<std::int32_t>(a.value) < 0) {
+            std::size_t stored = 0, uses = 0;
+            for (std::size_t j = 0; j < code.size(); ++j)
+                for (std::size_t o = 0; o < code[j].operands.size(); ++o)
+                    if (half(code[j].operands[o]) != 0) {
+                        ++uses;
+                        if (o == 0 && half(code[j].operands[0]) == 1) stored = j;
+                    }
+            const auto stores = [&](std::size_t j, std::size_t load) {
+                return code[j].mnemonic == "mov" && code[j].operands.size() == 2 && code[j].operands[0].size == 4 && is_register(code[j].operands[1]) && code[j].operands[1].reg == code[load].operands[0].reg;
+            };
+            if (uses == 4 && stored >= 2 && stored + 1 < i && loads(stored - 2) && loads(stored - 1) && stores(stored, stored - 2) && half(code[stored + 1].operands.empty() ? Operand{} : code[stored + 1].operands[0]) == 2 &&
+                stores(stored + 1, stored - 1)) {
+                const Operand &x = code[stored - 2].operands[1], &y = code[stored - 1].operands[1];
+                if (x.base == y.base && x.index == y.index && x.scale == y.scale && static_cast<std::uint32_t>(y.value) == static_cast<std::uint32_t>(x.value) + 4) p.copied = code[stored].addr;
+            }
+        }
         out.push_back(p);
     }
     return out;
@@ -794,26 +817,116 @@ std::vector<InlinedEnd> inlined_ends(const Function& fn) {
         if (code[k].flow != Flow::Jump || code[k].target != code[k].addr + code[k].size || code[k + 1].addr != *code[k].target || ends.contains(*code[k].target)) continue;
         InlinedEnd& e = out.emplace_back();
         e.at = code[k].addr;
-        e.last = code[k + 1].flow == Flow::Jump && code[k + 1].target == code[k + 1].addr + code[k + 1].size && ends.contains(*code[k + 1].target);
+        // (a jump to what comes after it: it is in a branch that the others go round)
+        const bool passed = std::ranges::any_of(code, [&](const Instruction& ins) { return &ins != &code[k] && (ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && ins.target == code[k + 1].addr; });
+        e.last = !passed && code[k + 1].flow == Flow::Jump && code[k + 1].target == code[k + 1].addr + code[k + 1].size && ends.contains(*code[k + 1].target);
         for (std::size_t j = 0; j < code.size(); ++j)
             if ((code[j].flow == Flow::Jump || code[j].flow == Flow::CondJump) && code[j].target == e.at && code[j].addr + code[j].size != e.at) e.from.push_back(code[j].addr);
     }
     return out;
 }
 
-std::vector<Returned> returned_variables(const Function& fn) {
+// Where the way out of a function without an exception frame begins, if it has one alone.
+static std::optional<std::size_t> way_out(const Function& fn) {
     const std::vector<Instruction>& code = fn.insns;
-    if (!saves_unused(fn)) return {};
-    const auto follows = [&](std::size_t k) { return k > 0 && code[k - 1].addr + code[k - 1].size == code[k].addr; };
     std::optional<std::size_t> end;
     for (std::size_t r = 0; r < code.size(); ++r) {
         if (code[r].flow != Flow::Return) continue;
-        if (end) return {};
+        if (end) return std::nullopt;
         std::size_t k = r;
-        while (follows(k) && (code[k - 1].mnemonic == "pop" || code[k - 1].mnemonic == "leave")) --k;
+        while (k > 0 && code[k - 1].addr + code[k - 1].size == code[k].addr && (code[k - 1].mnemonic == "pop" || code[k - 1].mnemonic == "leave")) --k;
         end = k;
     }
+    return end;
+}
+
+std::vector<Goto> gotos(const Image& image, const Function& fn) {
+    const std::vector<Instruction>& code = fn.insns;
+    const auto end = saves_unused(fn) ? way_out(fn) : std::nullopt;
     if (!end) return {};
+    const auto follows = [&](std::size_t k) { return k > 0 && code[k - 1].addr + code[k - 1].size == code[k].addr; };
+    std::size_t own = *end;   // (the jumps just before the way out)
+    while (follows(own) && code[own - 1].flow == Flow::Jump) --own;
+    std::map<Va, std::size_t> comes;   // how many jumps go there
+    for (const Instruction& ins : code)
+        if ((ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && ins.target) ++comes[*ins.target];
+    for (const JumpTable& table : fn.tables)
+        for (const Va t : table.targets) ++comes[t];
+    constexpr int kJump = 5;   // (the bytes of `jmp` with a distance of four)
+    std::vector<Goto> out;
+    for (std::size_t g = 0; g < own; ++g) {
+        if (code[g].flow != Flow::Jump || !code[g].target || code[g].size != kJump) continue;
+        const Va after = code[g].addr + kJump;
+        if (code[g].target == code[*end].addr && follows(g) && code[g - 1].flow == Flow::CondJump && code[g - 1].target == after && code[g + 1].addr == after) {
+            Goto& j = out.emplace_back();
+            j.at = code[g].addr;
+            j.label = j.next = code[*end].addr;
+            j.chosen = j.leaves = true;
+            continue;
+        }
+        std::size_t t = own;
+        while (t < *end && code[t].addr != *code[g].target) ++t;
+        if (t == *end || !code[t].target || comes[code[t].addr] != 1 || (follows(t) && code[t - 1].flow != Flow::Jump)) continue;
+        if (g + 1 < code.size() && code[g + 1].addr < after + kJump) continue;   // (something comes to the place after it: no jump nothing reaches)
+        const Bytes left = image.read(after, 1);
+        const auto distance = image.u32(after + 1);
+        if (left.size() != 1 || static_cast<std::uint8_t>(left[0]) != 0xE9 || !distance) continue;
+        Goto& j = out.emplace_back();
+        j.at = code[g].addr;
+        j.next = after + kJump + static_cast<Va>(static_cast<std::int32_t>(*distance));
+        j.label = *code[t].target;
+        if (follows(g) && code[g - 1].flow == Flow::CondJump && code[g - 1].target) {
+            j.chosen = *code[g - 1].target == after + kJump;
+            // (one more jump nothing reaches: the end of the `if`, round its `else`)
+            const auto round = image.u32(after + kJump + 1);
+            if (const Bytes more = image.read(after + kJump, 1); *code[g - 1].target == after + 2 * kJump && more.size() == 1 && static_cast<std::uint8_t>(more[0]) == 0xE9 && round) {
+                j.chosen = true;
+                j.otherwise = after + 2 * kJump + static_cast<Va>(static_cast<std::int32_t>(*round));
+            }
+        }
+    }
+    const auto first = std::ranges::find(out, false, &Goto::leaves);
+    if (first == out.end()) return out;
+    // (the jump nothing reaches goes to the label itself; the other, where nothing but the jump to the way out is after the label, to the way out at once)
+    const Va label = first->next, goes = first->label;
+    for (const Goto& j : out)
+        if (!j.leaves && (j.next != label || j.label != goes)) return {};
+    if (goes != label && std::ranges::none_of(code, [&](const Instruction& ins) { return ins.addr == label && ins.flow == Flow::Jump && ins.target == goes; }) && goes != code[*end].addr) return {};
+    for (Goto& j : out)
+        if (!j.leaves) j.label = label;
+    return out;
+}
+
+std::set<Va> above_zero(const Function& fn) {
+    std::set<Va> out;
+    for (std::size_t k = 1; k < fn.insns.size(); ++k) {
+        const Instruction &jump = fn.insns[k], &test = fn.insns[k - 1];
+        if (jump.flow != Flow::CondJump || (jump.mnemonic != "jbe" && jump.mnemonic != "ja") || test.addr + test.size != jump.addr) continue;
+        if (test.mnemonic != "cmp" || test.operands.size() != 2 || test.operands[1].kind != Operand::Kind::Immediate || test.operands[1].value != 0) continue;
+        out.insert(test.addr);
+        out.insert(jump.addr);
+    }
+    return out;
+}
+
+bool gives_something_back(const Function& fn) {
+    const std::vector<Instruction>& code = fn.insns;
+    const auto end = saves_unused(fn) ? way_out(fn) : std::nullopt;
+    if (!end) return false;
+    for (std::size_t k = 1; k < code.size(); ++k) {
+        const Instruction& load = code[k - 1];
+        if (code[k].flow == Flow::Jump && code[k].target == code[*end].addr && load.addr + load.size == code[k].addr && load.mnemonic == "mov" && load.operands.size() == 2 &&
+            is_register(load.operands[0]) && load.operands[0].reg == "eax" && !is_register(load.operands[1]))
+            return true;
+    }
+    return false;
+}
+
+std::vector<Returned> returned_variables(const Function& fn) {
+    const std::vector<Instruction>& code = fn.insns;
+    const auto end = saves_unused(fn) ? way_out(fn) : std::nullopt;
+    if (!end) return {};
+    const auto follows = [&](std::size_t k) { return k > 0 && code[k - 1].addr + code[k - 1].size == code[k].addr; };
     const auto in_frame = [](const Operand& o) { return is_memory(o) && o.base == "ebp" && o.index.empty(); };
     const auto accumulator = [](const Operand& o) { return is_register(o) && (o.reg == "eax" || o.reg == "ax" || o.reg == "al"); };
     std::vector<Returned> out;
@@ -822,7 +935,10 @@ std::vector<Returned> returned_variables(const Function& fn) {
         if ((code[k].flow != Flow::Jump && code[k].flow != Flow::CondJump) || code[k].target != code[*end].addr) continue;
         out.emplace_back();
         if (code[k].flow != Flow::Jump || k < 2 || !follows(k) || !follows(k - 1)) continue;
-        const Instruction &load = code[k - 1], &store = code[k - 2];
+        // (an inline function of the source may end between the two: `r = SendMessage(..)`, whose jump to the next place is there -- WB32's 43a090)
+        const bool between = k >= 3 && code[k - 2].flow == Flow::Jump && code[k - 2].target == code[k - 1].addr && follows(k - 2);
+        const std::size_t put = between ? k - 3 : k - 2;
+        const Instruction &load = code[k - 1], &store = code[put];
         if (load.mnemonic != "mov" || store.mnemonic != "mov" || load.operands.size() != 2 || store.operands.size() != 2) continue;
         if (!accumulator(load.operands[0]) || !in_frame(load.operands[1]) || !in_frame(store.operands[0]) || !accumulator(store.operands[1])) continue;
         const Operand& place = load.operands[1];
@@ -830,7 +946,7 @@ std::vector<Returned> returned_variables(const Function& fn) {
         bool alone = true;
         std::optional<std::int64_t> first;
         for (std::size_t j = 0; j < code.size() && alone; ++j) {
-            if (j == k - 1 || j == k - 2) continue;
+            if (j == k - 1 || j == put) continue;
             for (std::size_t o = 0; o < code[j].operands.size(); ++o) {
                 const Operand& x = code[j].operands[o];
                 if (!is_memory(x) || x.base != "ebp" || (x.index.empty() && x.value != place.value)) continue;

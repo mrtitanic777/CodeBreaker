@@ -266,6 +266,59 @@ CB_TEST("analyze.conventions.unoptimised_code_shows_where_inline_functions_ended
     CB_CHECK(ends.size() == 2 && ends[1].at == 0x401014 && ends[1].from == std::vector<Va>{0x40100F});
 });
 
+// A function at 401000 as Visual C++ 4 makes it without optimisation: push ebp / mov ebp, esp / sub esp, 4 / push ebx, esi, edi / the code given (from 401009 on) / pop edi, esi, ebx / leave / ret.
+static Image unoptimised(const std::vector<int>& body) {
+    test::Asm a(0x401000);
+    for (const int b : {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x04, 0x53, 0x56, 0x57}) a.raw({static_cast<std::uint8_t>(b)});
+    for (const int b : body) a.raw({static_cast<std::uint8_t>(b)});
+    for (const int b : {0x5F, 0x5E, 0x5B, 0xC9, 0xC3}) a.raw({static_cast<std::uint8_t>(b)});
+    a.pad_to(0x401080);
+    Image image = program(a, {0x401000}, 0x401080);
+    image.discover();
+    return image;
+}
+
+CB_TEST("analyze.conventions.unoptimised_code_shows_its_gotos", [] {
+    const auto gotos = [](const std::vector<int>& body) {
+        Image image = unoptimised(body);
+        return cv::gotos(image, image.function(0x401000));
+    };
+    // cmp dword [ebp+8], 0 / je 401019 / jmp 401021 / jmp 40101c (nothing reaches it) / 401019: inc dword [ebp+8] / 40101c: jmp the end / 401021: jmp the end:
+    // if (a) { goto done; } ++a; done:;
+    const auto chosen = gotos({0x83, 0x7D, 0x08, 0x00, 0x74, 0x0A, 0xE9, 0x0D, 0, 0, 0, 0xE9, 3, 0, 0, 0, 0xFF, 0x45, 0x08, 0xE9, 5, 0, 0, 0, 0xE9, 0, 0, 0, 0});
+    CB_CHECK(chosen.size() == 1 && chosen[0].at == 0x40100F && chosen[0].label == 0x40101C && chosen[0].chosen && !chosen[0].leaves && chosen[0].otherwise == 0);
+    // ... with a third jump, round the `else`: if (a) { goto done; } else { ++a; } done:;
+    const auto other = gotos({0x83, 0x7D, 0x08, 0x00, 0x74, 0x0F, 0xE9, 0x12, 0, 0, 0, 0xE9, 8, 0, 0, 0, 0xE9, 3, 0, 0, 0, 0xFF, 0x45, 0x08, 0xE9, 5, 0, 0, 0, 0xE9, 0, 0, 0, 0});
+    CB_CHECK(other.size() == 1 && other[0].chosen && other[0].label == 0x401021 && other[0].otherwise == 0x401021);
+    // inc dword [ebp+8] / jmp 40101b / jmp 401016 / 401016: jmp the end / 40101b: jmp the end: ++a; goto done; done:;
+    const auto last = gotos({0xFF, 0x45, 0x08, 0xE9, 0x0A, 0, 0, 0, 0xE9, 0, 0, 0, 0, 0xE9, 5, 0, 0, 0, 0xE9, 0, 0, 0, 0});
+    CB_CHECK(last.size() == 1 && last[0].at == 0x40100C && !last[0].chosen && last[0].label == 0x401016);
+    // cmp dword [ebp+8], 0 / jne 401014 / jmp the end / inc dword [ebp+8] / jmp the end: if (!a) return; ++a;
+    const auto leaves = gotos({0x83, 0x7D, 0x08, 0x00, 0x75, 0x05, 0xE9, 8, 0, 0, 0, 0xFF, 0x45, 0x08, 0xE9, 0, 0, 0, 0});
+    CB_CHECK(leaves.size() == 1 && leaves[0].at == 0x40100F && leaves[0].chosen && leaves[0].leaves);
+    // cmp dword [ebp+8], 0 / je over it / inc dword [ebp+8] / jmp the end: if (a) ++a;
+    CB_CHECK(gotos({0x83, 0x7D, 0x08, 0x00, 0x74, 0x03, 0xFF, 0x45, 0x08, 0xE9, 0, 0, 0, 0}).empty());
+});
+
+CB_TEST("analyze.conventions.unoptimised_code_shows_what_it_gives_back_and_compares", [] {
+    const auto in = [](const std::vector<int>& body, const auto& read) {
+        Image image = unoptimised(body);
+        return read(image.function(0x401000));
+    };
+    // mov eax, [ebp+8] / jmp the end: return a; and inc dword [ebp+8] / jmp the end
+    CB_CHECK(in({0x8B, 0x45, 0x08, 0xE9, 0, 0, 0, 0}, cv::gives_something_back));
+    CB_CHECK(!in({0xFF, 0x45, 0x08, 0xE9, 0, 0, 0, 0}, cv::gives_something_back));
+    // mov eax, [ebp+8] / mov [ebp-4], eax / jmp the next place / mov eax, [ebp-4] / jmp the end: an inline function ended between the two
+    const auto kept = in({0x8B, 0x45, 0x08, 0x89, 0x45, 0xFC, 0xE9, 0, 0, 0, 0, 0x8B, 0x45, 0xFC, 0xE9, 0, 0, 0, 0}, cv::returned_variables);
+    CB_CHECK(kept.size() == 1 && kept[0].kept && kept[0].bytes == 4);
+    // cmp dword [ebp+8], 0 / jbe over it / inc dword [ebp+8] / jmp the end; and with je
+    CB_CHECK(in({0x83, 0x7D, 0x08, 0x00, 0x76, 0x03, 0xFF, 0x45, 0x08, 0xE9, 0, 0, 0, 0}, cv::above_zero) == std::set<Va>{0x401009, 0x40100D});
+    CB_CHECK(in({0x83, 0x7D, 0x08, 0x00, 0x74, 0x03, 0xFF, 0x45, 0x08, 0xE9, 0, 0, 0, 0}, cv::above_zero).empty());
+    // cmp dword [ebp+8], 0 / je the last jump / inc dword [ebp+8] / jmp the next place / jmp the end: the inline function ended in the branch, not after it
+    const auto ends = in({0x83, 0x7D, 0x08, 0x00, 0x74, 0x08, 0xFF, 0x45, 0x08, 0xE9, 0, 0, 0, 0, 0xE9, 0, 0, 0, 0}, cv::inlined_ends);
+    CB_CHECK(ends.size() == 1 && ends[0].at == 0x401012 && !ends[0].last);
+});
+
 CB_TEST("analyze.conventions.unoptimised_code_shows_its_variables_and_a_returned_condition", [] {
     test::Asm a(0x401000);
     // push ebp / mov ebp, esp / sub esp, 8 / push ebx, esi, edi / mov [ebp-8], ecx / call 401060 / mov [ebp-4], eax / cmp dword [ebp-4], 0 / je the xor /
@@ -302,6 +355,10 @@ CB_TEST("analyze.conventions.a_structure_of_eight_bytes_handed_on_by_value_is_lo
     // mov eax, [ebp+8] / mov ecx, [ebp+12] / push ecx / push eax / push 7 / call 401060
     const auto pair = handed({0x8B, 0x45, 0x08, 0x8B, 0x4D, 0x0C, 0x51, 0x50, 0x6A, 0x07, 0xE8, 0x4B, 0, 0, 0});
     CB_CHECK(pair.size() == 1 && pair[0].called == 0x401060 && pair[0].before == 1);
+    CB_CHECK(pair.size() == 1 && pair[0].copied == 0);
+    // mov eax, [ebp+8] / mov ecx, [ebp+12] / mov [ebp-8], eax / mov [ebp-4], ecx / mov eax, [ebp-8] / mov ecx, [ebp-4] / push ecx / push eax / call 401060: put in a variable first
+    const auto copied = handed({0x8B, 0x45, 0x08, 0x8B, 0x4D, 0x0C, 0x89, 0x45, 0xF8, 0x89, 0x4D, 0xFC, 0x8B, 0x45, 0xF8, 0x8B, 0x4D, 0xFC, 0x51, 0x50, 0xE8, 0x41, 0, 0, 0});
+    CB_CHECK(copied.size() == 1 && copied[0].called == 0x401060 && copied[0].copied == 0x40100C);
     // mov eax, [ebp+12] / push eax / mov eax, [ebp+8] / push eax / call 401060: two numbers
     CB_CHECK(handed({0x8B, 0x45, 0x0C, 0x50, 0x8B, 0x45, 0x08, 0x50, 0xE8, 0x4D, 0, 0, 0}).empty());
 });
