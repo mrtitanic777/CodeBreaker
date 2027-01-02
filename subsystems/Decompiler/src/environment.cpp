@@ -348,6 +348,7 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
                 });
                 if (!checked) out.unchecked_tables.emplace(table.site, std::vector<describe::Va>(table.targets.begin(), table.targets.end()));
             }
+            if (analyze::pointer_calls::returns_a_word(fn)) out.word_results.insert(start);   // (VSW6 of Windows NT 4 reads its codes through a pointer to mGetByte)
             for (const auto& [site, count] : analyze::pointer_calls::counted_calls(fn)) {
                 const auto call = std::ranges::find(fn.insns, site, &analyze::Instruction::addr);
                 if (call == fn.insns.end() || out.pointer_calls.contains(site)) continue;
@@ -361,6 +362,14 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
                 }
                 out.counted_calls[site] = {count, start};
             }
+            // The C library's functions of no arguments: what was pushed before one is a later call's. (FINDSTR's `push 0 / push 3 / call __p__iob / add eax, 20h /
+            // push eax / call printmessage` printed message 0: the 3, its help, had gone to __p__iob)
+            for (const analyze::Instruction& in : fn.insns)
+                if (in.flow == analyze::Flow::Call && !in.target && in.operands.size() == 1 && in.operands[0].base.empty() && in.operands[0].index.empty() && image.is_import(in.operands[0].value)) {
+                    const std::string whole = image.import_name(in.operands[0].value);
+                    const std::string_view name = std::string_view(whole).substr(whole.find('!') == std::string::npos ? 0 : whole.find('!') + 1);
+                    if (analyze::pointer_calls::takes_nothing(name)) out.counted_calls[in.addr] = {0, start};
+                }
         }
     if (image.bits() == 32) {
         out.results_read = results_read(image, facts, false);

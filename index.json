@@ -877,9 +877,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 44,
-      "lines": 9570,
-      "publicHeaderLines": 1224,
+      "files": 50,
+      "lines": 10353,
+      "publicHeaderLines": 1273,
       "largestFile": "src/format_engine.cpp",
       "largestFileLines": 1456
     },
@@ -990,10 +990,10 @@
       ],
       "linked": true,
       "files": 25,
-      "lines": 5240,
+      "lines": 5245,
       "publicHeaderLines": 724,
       "largestFile": "src/media.cpp",
-      "largestFileLines": 976
+      "largestFileLines": 981
     },
     {
       "binary": "Formats.Platforms.lib",
@@ -1033,10 +1033,10 @@
       "exports": [],
       "linked": true,
       "files": 58,
-      "lines": 8517,
+      "lines": 8525,
       "publicHeaderLines": 1123,
       "largestFile": "src/inspect.cpp",
-      "largestFileLines": 1415
+      "largestFileLines": 1423
     },
     {
       "binary": "Formats.Windows.dll",
@@ -1082,11 +1082,11 @@
         }
       ],
       "linked": true,
-      "files": 73,
-      "lines": 18334,
-      "publicHeaderLines": 2542,
-      "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 1024
+      "files": 78,
+      "lines": 19867,
+      "publicHeaderLines": 2730,
+      "largestFile": "src/uefi.cpp",
+      "largestFileLines": 1037
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1160,10 +1160,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 16150,
-      "publicHeaderLines": 2438,
+      "lines": 16303,
+      "publicHeaderLines": 2444,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1439
+      "largestFileLines": 1454
     },
     {
       "binary": "Build.lib",
@@ -1273,8 +1273,8 @@
       "exports": [],
       "linked": true,
       "files": 136,
-      "lines": 53701,
-      "publicHeaderLines": 4329,
+      "lines": 53716,
+      "publicHeaderLines": 4330,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 7203
     },
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1690469,
+    "lines": 1692966,
     "exports": 116
   }
 }

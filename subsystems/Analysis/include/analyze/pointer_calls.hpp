@@ -52,4 +52,10 @@ std::map<Va, Call> of_image(Image& image, const conventions::Facts& facts, const
 // and where the stack before the call was not known its arguments were lost: ROUTE's `PutMsg();`, with four pushes before it and `add esp, 10h` behind.)
 std::map<Va, std::int64_t> counted_calls(const Function& function);
 
+// Whether the C library's function of this name takes no arguments: what is pushed in front of it is a later call's.
+bool takes_nothing(std::string_view import);
+
+// Whether a function widens a byte to two at every return (`movzx ax, byte [ecx] / ret`): it returns two bytes, and a caller through a pointer reads both.
+bool returns_a_word(const Function& function);
+
 }  // namespace cb::analyze::pointer_calls

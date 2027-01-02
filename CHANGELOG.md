@@ -122,6 +122,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   read from the table, not from behind the first name: Windows NT 4's Word viewer wrote over its own stack (108 places in 58 programs). A
   callback gets the arguments that were pushed before a branch, or separately on each way to one shared call. Calculator and the 3D screen
   saver SS3DFO compile.
+- 32-bit C: a C callback is no method because ECX counts a `rep`, or holds one of two functions of the C library (Windows NT 4's Word viewer VSW6 came
+  back with damaged registers, FINDSTR crashed in a search for two texts). A function of no arguments (`__p__iob`) leaves what was pushed before
+  it to the next call: FINDSTR /? shows its help. `movzx ax, byte` at every return gives two bytes back. A method that ends with a jump to another
+  function takes its object. A function with the name of an import is not called in its place (DIGSIG's own CreateFileA called itself).
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

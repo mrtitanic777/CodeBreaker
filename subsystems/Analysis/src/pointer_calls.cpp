@@ -317,13 +317,14 @@ struct Solver {
         if (const std::string* name = import(to)) return imports(*name);
         if (to.kind == Operand::Kind::Register) {   // (`mov esi, [import]` ... `call esi`)
             const std::string* one = nullptr;
+            bool several = false;
             for (const Instruction& in : fn.insns)
                 if (in.mnemonic == "mov" && in.operands.size() == 2 && is_register(in.operands[0], to.reg))
                     if (const std::string* name = import(in.operands[1])) {
-                        if (one != nullptr && *one != *name) return std::nullopt;
+                        several = several || (one != nullptr && *one != *name);
                         one = name;
                     }
-            if (one != nullptr) return imports(*one);
+            if (one != nullptr && !several) return imports(*one);   // (one of two is a pointer like any other: FINDSTR compares with strncmp or _strnicmp, `call ebx`)
         }
         pointer = true;
         return std::nullopt;
@@ -340,6 +341,9 @@ struct Solver {
             const bool table = in.mnemonic == "mov" && in.operands.size() == 2 && in.operands[1].kind == Operand::Kind::Memory && in.operands[1].base == "ecx" &&
                                in.operands[1].index.empty() && in.operands[1].value == 0;
             if (in.reads.contains("ecx") && !in.writes.contains("ecx") && !table) return false;
+            // (`rep stosd` counts ECX down to nothing: VSW6 of Windows NT 4 clears its record between the arguments of its first callback, which was taken for a
+            // method, and came back with three of them in the registers its caller had saved)
+            if (in.mnemonic.starts_with("rep")) return false;
             if (in.writes.contains("ecx")) return true;
         }
         return false;
@@ -689,10 +693,12 @@ struct Solver {
                 // what was pushed for it goes right behind it: a C function's, whatever becomes of the sums below (DEBMP's CHUpdateParagraphFunctions makes sixty
                 // such calls of one pointer, and the arguments of its last ones come from several branches)
                 bool leaves = false;
-                if (u.pushed > 0 && !u.halves && !u.more && whose == SameValues::Object::No && !near && cleaned_after(u.at, joined, leaves) == u.pushed && !leaves) {
+                // (whatever ECX holds: a method takes its arguments off itself. FINDSTR's `call ebx`, strncmp, with a pointer left in ECX from the call before)
+                if (u.pushed > 0 && !u.halves && !u.more && cleaned_after(u.at, joined, leaves) == u.pushed && !leaves) {
                     out[at].bytes = u.pushed;
                     out[at].caller_removes = true;
                     out[at].registers = 0;
+                    out[at].object = out[at].method = false;
                 }
             }
         }
@@ -776,7 +782,7 @@ struct Solver {
         }
         for (auto& [at, call] : out) {
             if (call.caller_removes) call.registers = 0;   // (a C function takes none)
-            if (left_there.contains(at) && call.caller_removes) call.object = false;   // (a C function out of a table: no method leaves its arguments there)
+            if (call.caller_removes) call.object = false;   // (a C function: no method leaves its arguments there)
             if (pushed_too.contains(at) && call.bytes == 0) call.object = true;         // (what was pushed made room for a local, and is no argument)
             call.method = handed.contains(at) && !call.caller_removes && (call.bytes == 0 || !pushed_last.contains(at));
         }
@@ -813,6 +819,26 @@ std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts&
     if (const Function& own = image.function(start); own.insns.size() != whole.insns.size())   // (the calls of the rest are the other function's to say)
         std::erase_if(out, [&](const auto& call) { return std::ranges::find(own.insns, call.first, &Instruction::addr) == own.insns.end(); });
     return out;
+}
+
+bool takes_nothing(std::string_view import) { return import.starts_with("__p_") || import == "_errno" || import == "__doserrno"; }
+
+bool returns_a_word(const Function& function) {
+    bool any = false;
+    for (std::size_t k = 0; k < function.insns.size(); ++k) {
+        if (function.insns[k].flow != Flow::Return) continue;
+        bool word = false;
+        for (std::size_t b = k; b-- > 0 && !word;) {
+            const Instruction& in = function.insns[b];
+            if (in.flow != Flow::None) return false;
+            if (!in.writes.contains("eax")) continue;
+            if ((in.mnemonic != "movzx" && in.mnemonic != "movsx") || in.operands.size() != 2 || in.operands[0].size != 2 || in.operands[1].size != 1) return false;
+            word = true;
+        }
+        if (!word) return false;
+        any = true;
+    }
+    return any;
 }
 
 std::map<Va, std::int64_t> counted_calls(const Function& function) {

@@ -952,12 +952,14 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
     // the functions that take ECX: those that read it, then those that pass it on to one that does, until no more are found
     std::set<Va> ecx_takers;
     Removes removes;
+    std::map<Va, std::int64_t> leaves_with;   // function -> what every `ret` of it removes, 0 as well
     if (image.bits() == 32) {
         for (const Va start : std::vector<Va>(image.functions())) {
             std::vector<std::int64_t> pops;
             std::vector<ReturnKind> returns;
             returns_of(code_of(start), pops, returns);
             if (!pops.empty() && pops[0] > 0 && std::ranges::all_of(pops, [&](std::int64_t n) { return n == pops[0]; })) removes.emplace(start, pops[0]);
+            if (!pops.empty() && std::ranges::all_of(pops, [&](std::int64_t n) { return n == pops[0]; })) leaves_with.emplace(start, pops[0]);
         }
         std::vector<Va> rest;
         for (const Va start : std::vector<Va>(image.functions())) {
@@ -1072,6 +1074,19 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
                     best_count = count;
                     pop = value;
                 }
+        }
+        // A method whose last act is to jump to another function leaves with that one's `ret` (DIGSIG's ~CFileStream: `mov [ecx], vftable / call CloseFile /
+        // jmp NoteObjectDeath`; with no convention its callers gave it no object)
+        if (!pop && image.bits() == 32 && registers.contains("ecx")) {
+            bool known = true;
+            for (const Instruction& ins : fn.insns) {
+                if (ins.flow == Flow::Return || (ins.flow == Flow::Jump && !ins.target)) known = false;
+                if (ins.flow != Flow::Jump || !ins.target || index.contains(*ins.target)) continue;
+                const auto at = leaves_with.find(*ins.target);
+                if (at == leaves_with.end() || (pop && *pop != at->second)) known = false;
+                else pop = at->second;
+            }
+            if (!known) pop.reset();
         }
         fact.removes = pop;
         const bool has_ecx = registers.contains("ecx"), has_edx = registers.contains("edx");
