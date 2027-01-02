@@ -420,10 +420,11 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             if (std::optional<compare::Fingerprint> own = without_leftover_arguments(original, v, a, b)) b = std::move(*own);
             // (a call that fills nothing leaves the original with a buffer of its own that nobody wrote, and a count that a call was made to give back can lead
             // it past the end of one: what it finds there each compiler lays out its own way. Of a result alone that is said only in the second case: the
-            // upper half of EAX is often left over, and the rest is right or wrong all the same)
+            // upper half of EAX is often left over, and the rest is right or wrong all the same. Of memory it is said on any input, for it is said place by
+            // place: COMCTL32's BFEEAD15 has UnionRect and DrawText fill rectangles of its callees, a run fills none, and what they held went into its caller's)
             if (!a.err && !b.err) {
                 const compare::Difference d = compare::first_difference(a, b);
-                const bool by_way = d == compare::Difference::Exit || d == compare::Difference::Deps, given_something = v.given_back || !v.answers.empty();
+                const bool by_way = d == compare::Difference::Exit || d == compare::Difference::Deps || d == compare::Difference::Writes, given_something = v.given_back || !v.answers.empty();
                 const bool left_over = d != compare::Difference::None && (by_way || given_something) && follows_leftovers(original, v, a, b, d, again);
                 if (left_over) b.err = kLeftOut;
             }

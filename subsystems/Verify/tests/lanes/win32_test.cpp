@@ -1295,6 +1295,25 @@ CB_TEST("verify.win32.an_input_on_which_the_original_follows_the_stack_is_left_o
         const auto run = cb::verify::lanes::win32::fingerprint(context, dir.path() / "writes.dll", at, v);
         CB_CHECK(!run.err && run.writes == std::format("{:x}=07 {:x}=08", to, to + 1));
     }
+    {   // what was on the stack goes into memory: mov eax, [esp-32]; mov ecx, [esp+4]; mov [ecx], eax; xor eax, eax; ret. A rebuild has something else there
+        const auto stores = [&](const char* name, bool own, std::uint8_t place) {
+            cb::Bytes body;
+            if (own) body.insert(body.end(), {0xB8, 0x05, 0x06, 0x07, 0x08});   // (mov eax, 08070605h)
+            else body.insert(body.end(), {0x8B, 0x44, 0x24, 0xE0});
+            body.insert(body.end(), {0x8B, 0x4C, 0x24, 0x04, 0x89, 0x41, place, 0x33, 0xC0, 0xC3});
+            cb::Bytes bytes(image.data().begin(), image.data().end());
+            const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+            for (const cb::formats::pe::Section& s : image.sections())
+                if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(body, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+            cb::fs::write_file(dir.path() / name, bytes);
+            return dir.path() / name;
+        };
+        const auto original = stores("leaves.dll", false, 0);
+        const cb::store::Judgement left = judged(original, stores("leaves2.dll", true, 0));
+        CB_CHECK(left.verdict != cb::store::Verdict::Divergent);
+        CB_CHECK(std::ranges::any_of(left.limits, [](const std::string& s) { return s.starts_with(std::string(Win32Lane::kLeftOutInputs) + "="); }));
+        CB_CHECK(judged(original, stores("beside.dll", true, 8)).verdict == cb::store::Verdict::Divergent);   // another place than the original's
+    }
     const auto silent = with("silent.dll", false, false);
     const cb::store::Judgement left_out = judged(with("asks.dll", true, true), silent);
     CB_CHECK(left_out.verdict == cb::store::Verdict::Inconclusive);

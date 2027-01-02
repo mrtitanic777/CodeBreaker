@@ -111,7 +111,7 @@ public:
     // 78: an address of the stack is one wherever a run gives it: as the result (COMCTL32's BFED6C4D), and with the number every import answers added to it, the
     // end of a text in a local (`lstrcpyA(text + LoadStringA(..., text, ...), ...)`, SHLWAPI's StrFromTimeIntervalA).
     // A function that gives EAX back as it was called with, whose callers go on with it, has lost its result in C (KERNEL32's BFF7426D).
-    static constexpr int kRev = 78;
+    static constexpr int kRev = 79;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
