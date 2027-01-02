@@ -354,6 +354,26 @@ private:
     void write_function(Node* node);
     void write_objects();
     void write_global(Node* node);
+    // A call of a function that returns an object, given the place for it as its first argument: what the compilers of before 1998 make of such a call.
+    static bool returns_object(const ir::Call& c) {
+        const auto* nm = c.target != nullptr ? ir::get<ir::Name>(c.target) : nullptr;
+        const ir::Sym* s = c.sym ? c.sym.get() : nm != nullptr ? nm->sym.get() : nullptr;
+        return s != nullptr && std::find(s->flags.begin(), s->flags.end(), "returns-object") != s->flags.end();
+    }
+    std::string with_place(const ir::Call& c) {
+        std::string words, given;
+        for (Node* x : c.args) {
+            words += words.empty() ? "int" : ", int";
+            given += (given.empty() ? "" : ", ") + mk_cast("int", expr(x));
+        }
+        if (!c.sym) {
+            const std::string& name = ir::get<ir::Name>(c.target)->sym->name;
+            return "((int (" + std::string(clears_.contains(name) ? "__stdcall " : "") + "*)(" + words + "))" + name + ")(" + given + ")";
+        }
+        const auto* u = ir::get<ir::Unary>(c.target);
+        const std::string object = ir::is<ir::This>(c.target) ? std::string("this") : expr(u != nullptr && u->op == "*" ? u->x : c.target, kPostfix), of = c.sym->owner.value_or("");
+        return "(" + object + "->*(int (" + of + "::*)(" + words + "))&" + of + "::" + c.sym->name + ")(" + given + ")";
+    }
     std::string own_name(const ir::MethodDecl& m) const { return (m.name && clears_.contains(*m.name) ? "__stdcall " : "") + m.name.value_or("f"); }   // (with its calling convention)
     void write_prototype(Node* node);
 
@@ -865,6 +885,7 @@ void Writer::write_class(Node* node) {
         }
     }
     if (std::find(c.mods.begin(), c.mods.end(), "default_ctor") != c.mods.end()) line(leaf_of(qname) + (old() ? "() {}" : "() = default;"));
+    if (std::find(c.mods.begin(), c.mods.end(), "first_word") != c.mods.end()) line("int first_word() const { return *(int *)this; }");   // (an inline function of the source: what it gives goes through the register a call's value is in)
     --depth_;
     line("};");
     for (std::size_t i = 0; i < spaces.size(); ++i) line("}");
@@ -1499,6 +1520,7 @@ TypeP Writer::type_of(Node* n) {
             if (b->right != nullptr && (ir::is<ir::Lit>(b->right) || (rt && is_prim(rt) && !is_ptr(rt)) || ir::is<ir::Binary>(b->right) || ir::is<ir::Cast>(b->right))) return lt;
         }
     }
+    if (const auto* call = ir::get<ir::Call>(n); call != nullptr && returns_object(*call)) return ir::i32_type();   // (the place, as the number it is)
     if (const auto* call = ir::get<ir::Call>(n); call != nullptr && !call->sym && call->target != nullptr)   // (a call of a function the program has: what that function returns)
         if (const auto* tn = ir::get<ir::Name>(call->target); tn != nullptr && tn->sym)
             if (const auto fn = function_by_name_.find(tn->sym->name); fn != function_by_name_.end())
@@ -1986,6 +2008,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     }
     if (const auto* c = ir::get<ir::Call>(e)) {
         prec = kPostfix;
+        if (returns_object(*c)) return with_place(*c);
         std::string a = args_text(c->args);
         if (!c_mode_ && !c->args.empty()) {   // (the engine's joins and cuts of a value take numbers: an address the engine kept there is its number)
             const auto* hn = c->target != nullptr ? ir::get<ir::Name>(c->target) : nullptr;
@@ -2235,6 +2258,10 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         prec = kUnary;
         const std::string cls = n->sym && n->sym->owner ? "::" + *n->sym->owner : std::string("void");
         const std::string a = n->sym && n->sym->owner && !c_mode_ ? ctor_args(*n->sym->owner, n->args) : args_text(n->args);
+        if (n->sym && std::find(n->sym->flags.begin(), n->sym->flags.end(), "value") != n->sym->flags.end()) {   // (an object with no name: `Name(1)`)
+            prec = kPostfix;
+            return *n->sym->owner + "(" + a + ")";
+        }
         // (Microsoft's compilers of the time let a constructor be called on a place, and `new (place)` tests the place for null there)
         if (n->outer != nullptr && old() && n->sym && n->sym->owner && n->sym->owner->find("::") == std::string::npos) {
             const std::string& own = *n->sym->owner;

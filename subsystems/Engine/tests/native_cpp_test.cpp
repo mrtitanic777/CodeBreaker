@@ -351,6 +351,31 @@ CB_TEST("engine.native_cpp.a_function_with_a_variable_number_of_arguments_takes_
     }
 });
 
+// A function that returns an object is given the place for it, and gives it back: it is written as returning the object, and a caller that used the object in one
+// statement uses it there. (name, first, most and number return one; only the number asked for in the last printf is used past its statement.)
+CB_TEST("engine.native_cpp.a_function_that_returns_an_object_is_written_as_returning_it", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    const fs::ScopedEnv old("CB_CPP_BEFORE_1998", "1");
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    for (const char* build : {"values_vc4_O2", "values_vc4_Od"}) {
+        std::string text;
+        const Measured m = measure(kit, build, "x86", &text);
+        const auto count = [&](std::string_view what) {
+            std::size_t n = 0;
+            for (std::size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) ++n;
+            return n;
+        };
+        CB_CHECK_EQ(count("return Class_001000("), std::size_t{3});   // name, first and number: the object made where it is returned
+        CB_CHECK(count(")->first_word()") >= 6);                      // (the class's `operator const char *`, on an object with no name)
+        CB_CHECK(m.compiled);
+        CB_CHECK(m.same);
+    }
+});
+
 // The C++ library's string and vector: the compiler's own code for their members is identified by signature (the probe program's, built by the same
 // toolset: config/symbols/runtime_signatures.json) and a call of it is written as the library's (config/symbols/std_calls.txt), not decompiled.
 CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that_behave_the_same", [] {
