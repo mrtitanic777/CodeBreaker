@@ -16,6 +16,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   their number off the coprocessor's stack, which begins empty. Of Windows 95's GDI32, 688 functions behave as the original (648 before), and all of them compile.
 - **32-bit: C that calls a slot of the import table no longer stops the build** (2027-01-01): the function that does keeps its own instructions.
 - **16-bit: the check keeps the original's data segments apart** (2027-01-01), and leaves out an input on which the original itself loads something that is no selector.
+- **16-bit C: more of a program's calculations come back right** (2027-01-01). A call of MS-DOS through KERNEL's DOS3Call is read as the interrupt it is, with its registers; a shift of an unsigned
+  long is one without a sign; numbers of 4 bytes with a fraction are `float`, and the words for joined, cut and rounded numbers have their bodies, so that OLE2DISP's conversions compile.
+- **A Windows 95 driver with a second export behind the end of its table of entries links again** (2027-01-01): SBAWE, the last of the 208 drivers that did not.
+- **A 32-bit program that was linked without relocations is rebuilt without them** (2027-01-01), as KERNEL32 of Windows 95 is.
 
 ## 4.1.0 — 2027-01-01
 
