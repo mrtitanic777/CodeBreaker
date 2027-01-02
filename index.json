@@ -1202,7 +1202,7 @@
       "exports": [],
       "linked": true,
       "files": 527,
-      "lines": 73547,
+      "lines": 73569,
       "publicHeaderLines": 3033,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1894,7 +1894,7 @@
       "exports": [],
       "linked": true,
       "files": 284,
-      "lines": 62000,
+      "lines": 61996,
       "publicHeaderLines": 8390,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2000,8 +2000,8 @@
       "exports": [],
       "linked": true,
       "files": 64,
-      "lines": 10431,
-      "publicHeaderLines": 1921,
+      "lines": 10450,
+      "publicHeaderLines": 1927,
       "largestFile": "src/msc6_text.cpp",
       "largestFileLines": 1062
     },
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1553317,
+    "lines": 1553354,
     "exports": 117
   }
 }

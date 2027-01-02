@@ -81,6 +81,12 @@ std::optional<StringOp> string_op(std::string_view text);
 // "lodsw", "ax, word ptr es:[si]" -> "lods   word ptr es:[si]", "fmul", "st(5)" -> "fmul   st, st(5)".
 std::string instruction(std::string_view name, std::string_view operands);
 
+// Where MASM chooses otherwise than our own assembler and Open Watcom's:
+// between two registers it takes the other of the two encodings (cmp of bytes, xchg), so that no text gives all of them these bytes;
+bool has_another_encoding_in_masm(ByteView code);
+// and of two registers in an address the second is its base, unless the index is said: "[esi + ebx]" -> "[esi + ebx*1]".
+std::string with_its_index_said(std::string_view text);
+
 // Bytes as `db` lines of `per_line` values; runs of five or more printable characters (other than the quote) as quoted
 // text, at most 60 to a line.
 std::vector<std::string> data_lines(ByteView data, std::size_t per_line = 16);

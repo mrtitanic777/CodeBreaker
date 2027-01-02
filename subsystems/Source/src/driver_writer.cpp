@@ -75,9 +75,7 @@ std::optional<std::string> as_masm_takes_it(const Writer::Instruction& ins, cons
     const std::size_t at = !ins.bytes.empty() && ins.bytes.front() == 0x66 ? 1 : 0;
     if (ins.bytes.size() <= at) return text;
     const std::uint8_t op = ins.bytes[at], next = ins.bytes.size() > at + 1 ? ins.bytes[at + 1] : 0;
-    const bool of_registers = next >= 0xC0;
-    // (between two registers MASM takes the other of the two encodings: cmp of bytes, xchg)
-    if (of_registers && ((op >= 0x38 && op <= 0x3B && (op & 1) == 0) || op == 0x86 || op == 0x87)) return std::nullopt;
+    if (build::assembly::has_another_encoding_in_masm(ins.bytes)) return std::nullopt;
     static constexpr std::string_view kUnknown[] = {"int1", "salc", "ud0", "ud1", "ud2"};
     if (std::ranges::find(kUnknown, ins.mnemonic) != std::end(kUnknown)) return std::nullopt;
     if ((op == 0xC2 || op == 0xCA) && ins.bytes.size() == at + 3 && next == 0 && ins.bytes.back() == 0) return std::nullopt;   // (`retf 0` is retf to it)
@@ -87,9 +85,7 @@ std::optional<std::string> as_masm_takes_it(const Writer::Instruction& ins, cons
     if (narrow.search(ops)) return std::nullopt;
     static const Regex number(R"(\[0x[0-9a-f]+\])");                                  // a number in brackets alone is no memory to it
     if (ins.mnemonic == "lea" && number.search(ops)) return std::nullopt;
-    // of two registers it takes the second as the base, unless the index is said
-    static const Regex index(R"((\[[^\]]*?\be(?:ax|bx|cx|dx|si|di|bp|sp) \+ e(?:ax|bx|cx|dx|si|di|bp))(?![*\w]))");
-    text = index.replace_first(text, "$1*1");
+    text = build::assembly::with_its_index_said(text);
     if (ins.mnemonic == "lar" || ins.mnemonic == "lsl") {
         return at == 1 ? text : text::replace_all(text, ", word ptr ", ", dword ptr ");
     }

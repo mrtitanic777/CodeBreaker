@@ -15,7 +15,7 @@ namespace as = cb::build::assembly;
 
 namespace {
 
-constexpr std::string_view kHead = ".386p\nCODE1 segment byte public use16 'MCODE'\n        assume cs:CODE1, ds:nothing, es:nothing, ss:nothing\n";
+constexpr std::string_view kHead = "CODE1 segment byte public use16 'MCODE'\n.386p\n        assume cs:CODE1, ds:nothing, es:nothing, ss:nothing\n";
 constexpr std::string_view kTail = "CODE1 ends\nend\n";
 
 cb::Bytes bytes_of(std::string_view lines) {

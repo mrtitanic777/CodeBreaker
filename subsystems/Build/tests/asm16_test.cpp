@@ -707,6 +707,27 @@ CB_TEST("build.asm16.a_negative_double_word_pushed_stays_its_bytes", [] {
     CB_CHECK(candidates.contains(5));
 });
 
+// Where MASM encodes an instruction otherwise than our own assembler, the text is one that both read alike, or the bytes.
+CB_TEST("build.asm16.an_instruction_that_masm_encodes_otherwise_is_written_for_both", [] {
+    const Bytes code{0x87, 0xFE, 0x3A, 0xDA, 0x3B, 0xDA, 0x66, 0x67, 0x3B, 0x44, 0x1E, 0x24, 0xC3};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 13;
+    r.publics = {{0, "_f"}};
+    r.whole = true;
+    asm16::Function f(m, r, answer_symbols, decoders);
+    const auto candidates = f.candidates();
+    CB_CHECK(!candidates.contains(0));
+    CB_CHECK(!candidates.contains(2));
+    CB_CHECK(candidates.contains(4));
+    CB_CHECK(candidates.contains(6) && candidates.at(6).text.find("[esi + ebx*1 + ") != std::string::npos);
+    const std::string text = f.write(std::nullopt);
+    CB_CHECK(text.find("use16 'MCODE'\n.386p\n") != std::string::npos);
+});
+
 // A pointer to a place no function begins at (SYSDETMG's tables of far pointers to the texts beside them): every such place is told, and with a label there
 // it is written by that name; the place is not read as code.
 CB_TEST("build.asm16.a_pointer_to_a_text_beside_the_code_is_told_and_then_named", [] {

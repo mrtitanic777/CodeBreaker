@@ -1174,7 +1174,7 @@ std::string Function::mnemonic(std::uint32_t at) const {
         }
     }
     shown = default_ds(shown);
-    return assembly::instruction(i.mnemonic, shown);
+    return assembly::with_its_index_said(assembly::instruction(i.mnemonic, shown));
 }
 
 bool Function::stays_inside(std::uint32_t at, std::uint32_t lo, std::uint32_t hi) const {
@@ -1204,7 +1204,8 @@ std::map<std::uint32_t, assembly::Candidate> Function::candidates() const {
     std::map<std::uint32_t, assembly::Candidate> out;
     if (bits_ != 16) return out;   // (see write)
     for (const auto& [at, i] : ins_) {
-        if (pushes_a_negative_double_word(i.bytes)) continue;   // (it stays its bytes, which are the same to both)
+        // (these stay their bytes, which are the same to every assembler)
+        if (pushes_a_negative_double_word(i.bytes) || assembly::has_another_encoding_in_masm(i.bytes)) continue;
         if (!i.target && !cs_labels_.contains(at)) {   // (a CS label is checked in the whole)
             out[at] = assembly::Candidate{mnemonic(at), i.bytes, Bytes(i.bytes.size(), 0)};
         }
@@ -1359,8 +1360,8 @@ std::string Function::write(const Good& good_in, std::optional<std::pair<std::ui
     out.push_back(std::format("; {}, {}: {}:{:04x}-{:04x} -- written in assembly, as its author wrote it: what the", module_, public_, seg_, lo, hi));
     out.push_back("; loader fixes and the calls out of the function are written as what they refer to;");
     out.push_back("; an instruction the assembler would encode differently is given as bytes.");
-    out.push_back(".386p");
     out.push_back(std::format("CODE{} segment byte public use16 'MCODE'", seg_));
+    out.push_back(".386p");   // (behind the segment's line: in front of it MASM takes 32 bits as what an address without a register has, `ds:[046h]`)
     out.push_back(std::format("        assume cs:CODE{0}, ds:nothing, es:nothing, ss:nothing", seg_));
     std::set<std::string> mine;
     std::map<std::string, Linkage> links;   // other pieces of the frame are near; what the code names comes after and wins
