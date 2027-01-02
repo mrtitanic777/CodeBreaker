@@ -508,8 +508,10 @@ private:
             const auto* b = l != nullptr ? std::get_if<bool>(&l->value) : nullptr;
             return cond == nullptr || (i != nullptr && *i != 0) || (u != nullptr && *u != 0) || (b != nullptr && *b);
         };
-        const auto* w = ir::get<ir::While>(stmts.back());
-        const auto* d = ir::get<ir::DoWhile>(stmts.back());
+        const Node* last = stmts.back();
+        for (const ir::Block* inside = ir::get<ir::Block>(last); inside != nullptr && !inside->stmts.empty(); inside = ir::get<ir::Block>(last)) last = inside->stmts.back();   // (the whole body may be one block)
+        const auto* w = ir::get<ir::While>(last);
+        const auto* d = ir::get<ir::DoWhile>(last);
         if (!(w != nullptr && always(w->cond)) && !(d != nullptr && always(d->cond))) return false;
         return std::ranges::none_of(ir::walk(function), [](const Node* n) { return ir::is<ir::Return>(n); });
     }

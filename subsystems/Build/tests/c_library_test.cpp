@@ -104,6 +104,10 @@ std::string output_of(const std::filesystem::path& dir, const std::string& name,
     const process::ProcessResult done = process::run(spec);
     std::string text(done.out.begin(), done.out.end());
     std::erase(text, '\r');
+    if (const std::string drive = fs::to_text(std::filesystem::absolute(dir).root_name()); name == "folders" && drive.size() == 2) {   // (a file's device is its drive: recorded on C:, 2)
+        const std::string here = std::format("dev {} ", (drive[0] | 0x20) - 'a');
+        for (std::size_t at = 0; here != "dev 0 " && (at = text.find(here, at)) != std::string::npos; at += 6) text.replace(at, here.size(), "dev 2 ");
+    }
     return std::format("exit {}\n{}", done.exit_code, text);
 }
 

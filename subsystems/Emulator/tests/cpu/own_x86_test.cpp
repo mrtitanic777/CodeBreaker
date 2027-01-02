@@ -263,7 +263,7 @@ void compare_x87(int cases) {
             const bool known = op == 0xD8 || (op == 0xD9 && (form < 0xD1 || form == 0xE0 || form == 0xE1 || form == 0xE4 || (form >= 0xE8 && form <= 0xEE) || form == 0xF5 || form == 0xF7 || form == 0xF8 || form == 0xFA || form == 0xFC)) ||
                                (op == 0xDA && (form < 0xE0 || form == 0xE9)) || (op == 0xDB && (form < 0xE0 || (form >= 0xE8 && form < 0xF8))) || (op == 0xDC && (form < 0xD0 || form >= 0xE0)) ||
                                (op == 0xDD && (form < 0xC8 || (form >= 0xD0 && form < 0xF0))) || (op == 0xDE && (form < 0xD0 || form == 0xD9 || form >= 0xE0)) || (op == 0xDF && (form == 0xE0 || (form >= 0xE8 && form < 0xF8)));
-            if (!known) continue;
+            if (!known || (op == 0xDD && form < 0xC8)) continue;   // (FFREE: Unicorn reads the register all the same)
             code.insert(code.end(), {op, form});
         }
         code.insert(code.end(), {0x9C, 0x8F, 0x05, 0x80, 0x00, 0x02, 0x00});                  // pushfd / pop [flags]: before FNSTSW
@@ -278,8 +278,9 @@ void compare_x87(int cases) {
             for (u32 k = kData + 32; k < kData + 0x120; k += 2)
                 if (k == kData + 0x80 && op >= 0xDB) {   // FCOMI clears OF, SF and AF; Unicorn leaves them
                     a.memory[k] &= 0x6F, b.memory[k] &= 0x6F, a.memory[k + 1] &= 0xF7, b.memory[k + 1] &= 0xF7;
-                } else if (k == kData + 0x84 && form == 0xFA) {   // (Unicorn sets C2 for the root of a negative number)
-                    a.memory[k + 1] &= 0xFB, b.memory[k + 1] &= 0xFB;
+                } else if (k == kData + 0x84) {   // Unicorn tells of a division by zero, but of no other exception nor of rounding up (x87_arithmetic_test.cpp has a processor's)
+                    a.memory[k] &= 0x04, b.memory[k] &= 0x04, a.memory[k + 1] &= 0x7D, b.memory[k + 1] &= 0x7D;
+                    if (form == 0xFA) a.memory[k + 1] &= 0xFB, b.memory[k + 1] &= 0xFB;   // (and sets C2 for the root of a negative number)
                 }
         if (how.empty())
             for (u32 k = kData + 32; k < kData + 0x120; k += 2)

@@ -6,6 +6,8 @@
 #include <optional>
 #include <utility>
 
+#include "build/switch_word.hpp"
+
 namespace cb::build::front {
 namespace {
 
@@ -31,7 +33,7 @@ public:
             } else if (c == '+' || is_space(c)) {
                 end_word();
             } else {
-                if (c == '/') end_word();
+                if (c == '/' && !is_slash_of_name(all, i, word_)) end_word();
                 word_ += c;
             }
         }
@@ -45,7 +47,7 @@ public:
 private:
     void end_word() {
         if (word_.empty()) return;
-        if (word_[0] == '/') options.push_back(word_);
+        if (word_[0] == '/' && is_switch_word(word_)) options.push_back(word_);
         else names[std::min<std::size_t>(field_, names.size() - 1)].push_back(word_);
         word_.clear();
     }

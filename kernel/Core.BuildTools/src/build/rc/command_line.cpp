@@ -10,6 +10,7 @@
 #include <string_view>
 #include <utility>
 
+#include "build/switch_word.hpp"
 #include "core/text.hpp"
 
 namespace cb::build::rc {
@@ -48,7 +49,7 @@ constexpr std::string_view kHelp32 =
     "   /x    The variable INCLUDE does not count\n"
     "   /c    The code page of the texts\n";
 
-bool is_switch(std::string_view word) { return word.size() > 1 && (word[0] == '-' || word[0] == '/'); }
+bool is_switch(std::string_view word) { return word.size() > 1 && is_switch_word(word); }
 
 // The name without its ending, and the ending with its dot.
 std::pair<std::string_view, std::string_view> parts_of(std::string_view name) {

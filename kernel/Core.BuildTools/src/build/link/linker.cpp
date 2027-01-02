@@ -26,6 +26,7 @@
 #include "build/link/portable_executable.hpp"
 #include "build/link/program.hpp"
 #include "build/tool_files.hpp"
+#include "core/dos_name.hpp"
 #include "core/fs.hpp"
 
 namespace cb::build::linking {
@@ -172,14 +173,15 @@ private:
         default: return usual_stub("This needs " + plan.system_name);
         }
     }
+    stdfs::path there(const std::string& name) const { return fs::from_text(fs::dos_name(fs::to_text(folder_ / fs::from_text(name)))); }
     std::optional<Bytes> read(const std::string& name) const {
-        const stdfs::path path = folder_ / fs::from_text(name);
+        const stdfs::path path = there(name);
         if (const std::string_view* const given = tool_files::find(fs::to_text(path))) return to_bytes(*given);
         std::error_code error;
         if (!stdfs::is_regular_file(path, error)) return std::nullopt;
         return fs::read_file(path);
     }
-    void write(const std::string& name, ByteView bytes) const { fs::write_file(folder_ / fs::from_text(name), Bytes(bytes.begin(), bytes.end())); }
+    void write(const std::string& name, ByteView bytes) const { fs::write_file(there(name), Bytes(bytes.begin(), bytes.end())); }
 
     Run& run_;
     stdfs::path folder_;

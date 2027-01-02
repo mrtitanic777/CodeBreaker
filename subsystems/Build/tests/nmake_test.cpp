@@ -33,7 +33,7 @@ public:
         std::filesystem::create_directories(path_);
     }
     // (as when one file more is put into it)
-    void make_newer(const std::string& folder) const { std::filesystem::last_write_time(path_ / folder, std::filesystem::file_time_type::clock::now() + std::chrono::hours(1)); }
+    void make_newer(const std::string& folder) const { fs::set_last_write_time(path_ / folder, std::filesystem::file_time_type::clock::now() + std::chrono::hours(1)); }
     // `age` in hours.
     void file(const std::string& name, const std::string& text = "", int age = 0) const {
         std::filesystem::create_directories((path_ / name).parent_path());
@@ -221,8 +221,8 @@ CB_TEST("nmake.commands_run", [] {
 CB_TEST("nmake.a_program_with_our_own_tools", [] {
     if (!build::own_tools::available()) return;       // (the build tools are not in this system's kernel)
     const Folder f("program");
-    f.file("a.c", "int twice(int);\nint start(void) { return twice(21); }\n");
-    f.file("b.c", "int twice(int a) { return a * 2; }\n");
+    f.file("a.c", "int twice(int);\nint start(void) { return twice(21); }\n", 1);   // (an hour old: a file's own time comes from a coarser clock)
+    f.file("b.c", "int twice(int a) { return a * 2; }\n", 1);
     const std::string text = "OBJS = a.obj b.obj\nCFLAGS = /O2 /nologo\na.exe : $(OBJS)\n\tlink /nologo /subsystem:console /entry:start /nodefaultlib /out:$@ $**\n";
     const Done d = f.run(text);
     CB_CHECK_EQ(d.code, 0);

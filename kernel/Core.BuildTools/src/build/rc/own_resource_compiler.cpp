@@ -6,6 +6,7 @@
 
 #include "build/own_compiler.hpp"
 #include "build/rc/command.hpp"
+#include "core/dos_name.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
@@ -14,7 +15,7 @@ namespace cb::build::tools {
 Run compile_resources(Bits bits, const std::vector<std::string>& arguments, const std::filesystem::path& folder, const Environment& variables) {
     rc::Host host;
     host.read = [&folder](const std::string& name) -> std::optional<Bytes> {
-        const std::filesystem::path path = folder / fs::from_text(name);
+        const std::filesystem::path path = fs::from_text(fs::dos_name(fs::to_text(folder / fs::from_text(name))));
         std::error_code error;
         if (!std::filesystem::is_regular_file(path, error)) return std::nullopt;
         std::ifstream file(path, std::ios::binary);

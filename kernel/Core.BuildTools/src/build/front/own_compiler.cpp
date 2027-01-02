@@ -19,6 +19,7 @@
 #include "build/front/link_line.hpp"
 #include "build/tool_files.hpp"
 #include "build/tools.hpp"
+#include "core/dos_name.hpp"
 #include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -67,10 +68,13 @@ std::pair<int, std::string> assemble_in(const std::filesystem::path& folder, con
     return {own.exit_code, std::move(own.out)};
 }
 
+// (a source names its files as Windows does, and may write another case than the file has)
+std::filesystem::path there(const std::filesystem::path& folder, const std::string& name) { return fs::from_text(fs::dos_name(fs::to_text(folder / name))); }
+
 front::Host host_in(const std::filesystem::path& folder, const Environment& variables) {
     front::Host host;
     host.read = [folder](const std::string& name) -> std::optional<std::string> {
-        const std::filesystem::path path = folder / name;
+        const std::filesystem::path path = there(folder, name);
         if (const std::string_view* given = tool_files::find(fs::to_text(path.lexically_normal()))) return std::string(*given);
         std::error_code error;
         if (!std::filesystem::is_regular_file(path, error)) return std::nullopt;
@@ -80,18 +84,18 @@ front::Host host_in(const std::filesystem::path& folder, const Environment& vari
     };
     host.changed = [folder](const std::string& name) -> std::optional<std::time_t> {
         std::error_code error;
-        const auto when = std::filesystem::last_write_time(folder / name, error);
+        const auto when = std::filesystem::last_write_time(there(folder, name), error);
         constexpr std::int64_t kTicks = 10'000'000;      // (of a second)
         return error ? std::nullopt : std::optional(static_cast<std::time_t>(fs::kept_time(when) / kTicks));
     };
     host.write = [folder](const std::string& name, const std::vector<std::uint8_t>& bytes) {
-        std::ofstream file(folder / name, std::ios::binary);
+        std::ofstream file(there(folder, name), std::ios::binary);
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         return file.good();
     };
     host.remove = [folder](const std::string& name) {
         std::error_code error;
-        std::filesystem::remove(folder / name, error);
+        std::filesystem::remove(there(folder, name), error);
     };
     host.assemble = [folder, variables](const std::vector<std::string>& arguments) { return assemble_in(folder, variables, arguments); };
     host.standard_folders = folders_of(value_of(variables, "INCLUDE"));

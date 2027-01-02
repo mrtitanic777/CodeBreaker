@@ -13,6 +13,7 @@
 
 #include "build/front/librarian.hpp"
 #include "build/front/library_dictionary.hpp"
+#include "build/switch_word.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -194,7 +195,7 @@ private:
                 end_word();
                 (c == '+' ? command_.adds : c == '-' ? command_.removes : command_.copies) = true;
             } else {
-                if (c == '/') end_word();
+                if (c == '/' && !is_slash_of_name(text, i, word_)) end_word();
                 word_ += c;
             }
         }
@@ -228,7 +229,7 @@ private:
     void end_word() {
         if (word_.empty()) return;
         std::string word = std::exchange(word_, {});
-        if (word[0] == '/') {
+        if (word[0] == '/' && is_switch_word(word)) {
             out_.options.push_back(std::move(word));
             return;
         }

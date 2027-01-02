@@ -8,6 +8,8 @@
 #include <system_error>
 #include <utility>
 
+#include "build/switch_word.hpp"
+
 namespace cb::build::front {
 
 std::string lower_case(std::string_view s) {
@@ -135,7 +137,7 @@ public:
         for (std::size_t i = 0; i < words.size(); ++i) {
             const std::string_view w = words[i];
             if (w.empty()) continue;
-            if (w[0] != '/' && w[0] != '-') {
+            if (!is_switch_word(w)) {
                 file(w);
                 continue;
             }

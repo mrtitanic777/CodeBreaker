@@ -24,6 +24,7 @@
 #include "emulate/cpu/own_x86.hpp"
 #include "emulate/cpu/pcode_cpu_x86_cpuid.hpp"
 #include "emulate/cpu/pcode_ops_x86.hpp"
+#include "emulate/cpu/x87_arithmetic.hpp"
 #include "emulate/cpu/x87_math.hpp"
 
 #ifdef _MSC_VER
@@ -70,12 +71,16 @@ struct Description {
         for (int i = 0; i < kFlags; ++i) flag[i] = emu.regRef(kFlagName[i]);
         status = emu.regRef("FPUStatusWord");
         control = emu.regRef("FPUControlWord");
+        tags = emu.regRef("FPUTagWord");
+        for (unsigned i = 0; i < 8; ++i) stack[i] = emu.regRef("ST" + std::to_string(i)).offset;
+        for (unsigned i = 0; i < 4; ++i) condition[i] = emu.regRef("C" + std::to_string(i));
         mxcsr = emu.regRef("MXCSR");
         context = pcode_ops_x86::make_context(emu);
         binding = pcode_ops_x86::bind(emu, context);
     }
     sl::Emulator emu;
-    RegRef gpr[8], flag[kFlags], status, control, mxcsr;
+    RegRef gpr[8], flag[kFlags], status, control, mxcsr, tags, condition[4];
+    u64 stack[8] = {};   // where ST0 to ST7 are
     pcode_ops_x86::Context context;
     pcode_ops::Binding binding;
 };
@@ -1543,16 +1548,13 @@ private:
             at_ = static_cast<u32>(op == 0xC5 ? at + 3 : op == 0xC4 ? at + 4 : two ? (second == 0x38 || second == 0x3A ? at + 3 : at + 2) : at + 1);
             const Operand o = operand();
             if (o.memory) operand_segment_ = o.segment;
-            if (op == 0xDD && second >= 0xC0 && second <= 0xC7) {   // FFREE
-                used_ &= ~(1u << ((top_ + o.reg) & 7));
-                return;
+            if (op >= 0xD8 && op <= 0xDF) {
+                if (op == 0xD9 && second >= 0xC0 && transcendental(second)) return;
+                if (floating(op, second, o)) return;
             }
-            if (op == 0xD9 && second >= 0xC0 && transcendental(second)) return float_stack(op, second);
-            if (op >= 0xD8 && op <= 0xDE && field_ >= 6 && op != 0xD9 && op != 0xDB && op != 0xDD) by_zero_ = divides_by_zero(op, o);
         }
         reads_ = 0;
-        if (op >= 0xD8 && op <= 0xDF && ((op == 0xDD && second < 0xC0 && ((second >> 3) & 7) >= 6) || (op == 0xDF && second == 0xE0) || (op == 0xD9 && second < 0xC0 && ((second >> 3) & 7) == 6)))
-            emu_->setReg(d_->status, (emu_->reg(d_->status) & ~u64{0x3800}) | (top_ << 11));   // (the description keeps no top of stack: the registers move instead)
+        if (op >= 0xD8 && op <= 0xDF) show_float_state();   // (FNSTENV and FNSAVE store it)
         unserved_ = false;
         d_->context.invalid_instruction = false;
         show_code(pc);
@@ -1561,17 +1563,26 @@ private:
         if (fault_) throw Raise{-1, error_};
         if (status != sl::Emulator::Status::Ok || unserved_ || d_->context.invalid_instruction) throw Raise{kInvalid};
         at_ = static_cast<u32>(emu_->pc()) - pc;
-        if (by_zero_) emu_->setReg(d_->status, emu_->reg(d_->status) | 4);
-        by_zero_ = false;
-        if (op >= 0xD8 && op <= 0xDF) float_stack(op, second);
+        if (op >= 0xD8 && op <= 0xDF) {
+            if (op == 0xDD && second < 0xC0 && field_ == 6) top_ = used_ = 0;   // FNSAVE
+            if ((op == 0xD9 || op == 0xDD) && second < 0xC0 && field_ == 4) take_float_state();   // FLDENV, FRSTOR
+        }
     }
     // The x87's logarithms, powers and angles, which the description only names, and its remainders, which it rounds; false: `m` is none of them. (the caller moves the top of the stack)
     bool transcendental(u8 m) {
         using x87_math::Extended;
-        std::array<Extended, 8> st;
-        const auto place = [&](unsigned i) { return emu_->regRef("ST" + std::to_string(i)).offset; };
+        namespace fp = x87_arithmetic;
         if (m != 0xF0 && m != 0xF1 && m != 0xF2 && m != 0xF3 && m != 0xF5 && m != 0xF8 && m != 0xF9 && m != 0xFB && m != 0xFD && m != 0xFE && m != 0xFF) return false;
-        for (unsigned i = 0; i < 8; ++i) emu_->read(place(i), st[i].data(), 10, "register");
+        const bool has_two = m == 0xF1 || m == 0xF3 || m == 0xF5 || m == 0xF8 || m == 0xF9 || m == 0xFD, pops = m == 0xF1 || m == 0xF3 || m == 0xF9;
+        if (is_empty(0) || (has_two && is_empty(1))) {
+            set_float_register_used(pops ? 1 : 0, fp::kNoNumber);
+            if (pops) pop_float();
+            if (m == 0xF2 || m == 0xFB) push_float(fp::kNoNumber);
+            return raise_empty(0, fp::kC2), true;
+        }
+        std::array<Extended, 8> st;
+        for (unsigned i = 0; i < 8; ++i) st[i] = float_register(i);
+        const Extended first = st[0], second = st[1];
         const auto pop = [&](const Extended& result) {
             std::copy(st.begin() + 1, st.end(), st.begin());
             st[0] = result;
@@ -1581,6 +1592,7 @@ private:
             st[0] = result;
         };
         bool in_range = true;
+        u32 status = 0;
         switch (m) {
             case 0xF0: st[0] = x87_math::two_to_the_power_less_one(st[0]); break;
             case 0xF1: pop(x87_math::y_log2(st[0], st[1])); break;
@@ -1590,8 +1602,7 @@ private:
             case 0xF5: case 0xF8: {   // FPREM1, FPREM
                 const x87::Remainder r = m == 0xF5 ? x87::nearest_remainder(st[0], st[1]) : x87::truncated_remainder(st[0], st[1]);
                 st[0] = r.value;
-                emu_->setReg(d_->status, (emu_->reg(d_->status) & ~u64{x87::kConditionBits}) | (r.status & x87::kConditionBits));
-                for (const auto& [name, bit] : {std::pair{"C0", 0x100}, std::pair{"C1", 0x200}, std::pair{"C2", 0x400}, std::pair{"C3", 0x4000}}) emu_->setReg(emu_->regRef(name), (r.status & bit) != 0 ? 1 : 0);
+                status = r.status;
                 break;
             }
             default: {   // FPTAN, FSINCOS, FSIN, FCOS
@@ -1602,34 +1613,362 @@ private:
                     if (m == 0xF2) push({0, 0, 0, 0, 0, 0, 0, 0x80, 0xFF, 0x3F});   // (1)
                     if (m == 0xFB) push(a.cosine);
                 }
-                emu_->setReg(d_->status, (emu_->reg(d_->status) & ~u64{0x400}) | (in_range ? 0 : 0x400));
-                emu_->setReg(emu_->regRef("C2"), in_range ? 0 : 1);
+                if (!in_range) status = fp::kC2;
             }
         }
-        for (unsigned i = 0; i < 8; ++i) emu_->write(place(i), st[i].data(), 10, "register");
-        if (!in_range && (m == 0xF2 || m == 0xFB)) {   // (nothing was pushed: float_stack must not count it)
+        for (unsigned i = 0; i < 8; ++i) set_float_register(i, st[i]);
+        if (pops) {
+            used_ &= ~(1u << top_);
             top_ = (top_ + 1) & 7;
+        }
+        if (in_range && (m == 0xF2 || m == 0xFB)) {
+            top_ = (top_ + 7) & 7;
+            used_ |= 1u << top_;
+        }
+        if (in_range && m != 0xF5 && m != 0xF8) status |= exceptions_of(st[0], first, has_two ? second : first, m == 0xFD);
+        raise(status, m == 0xF5 || m == 0xF8 ? u32{fp::kConditions} : m == 0xF2 || m == 0xFB || m >= 0xFE ? u32{fp::kC2} : 0u);
+        return true;
+    }
+    // What a logarithm, a power or an angle raises: its result is never exact but for zeros, infinities and what is no number. (FSCALE only moves the exponent.)
+    static u32 exceptions_of(const x87_arithmetic::Extended& result, const x87_arithmetic::Extended& a, const x87_arithmetic::Extended& b, bool is_exact) {
+        namespace fp = x87_arithmetic;
+        const auto is = [](const fp::Extended& x, u16 what) { return (fp::examine(x) & ~fp::kC1 & fp::kConditions) == what; };
+        constexpr u16 kIsNone = fp::kC0, kIsZero = fp::kC3, kIsDenormal = fp::kC3 | fp::kC2;
+        if (is(result, kIsNone)) return is(a, kIsNone) || is(b, kIsNone) ? 0 : fp::kInvalid;
+        u32 status = is(a, kIsDenormal) || is(b, kIsDenormal) ? fp::kDenormal : 0;
+        if (!is_exact && fp::is_number(a) && !is(result, kIsZero)) status |= fp::is_number(result) ? fp::kInexact : fp::is_number(b) ? fp::kByZero : 0;
+        return status;
+    }
+    // ---- the x87 (x87_arithmetic.hpp); what is left to the description: the whole state stored and loaded
+    using Extended = x87_arithmetic::Extended;
+    Extended float_register(unsigned i) const {
+        Extended x{};
+        emu_->read(d_->stack[i & 7], x.data(), x.size(), "register");
+        return x;
+    }
+    void set_float_register(unsigned i, const Extended& x) { emu_->write(d_->stack[i & 7], x.data(), x.size(), "register"); }
+    bool is_empty(unsigned i) const { return ((used_ >> ((top_ + i) & 7)) & 1) == 0; }
+    void set_float_register_used(unsigned i, const Extended& x) {
+        set_float_register(i, x);
+        used_ |= 1u << ((top_ + i) & 7);
+    }
+    void push_float(const Extended& x) {
+        for (unsigned i = 7; i > 0; --i) set_float_register(i, float_register(i - 1));
+        top_ = (top_ + 7) & 7;
+        set_float_register_used(0, x);
+    }
+    void pop_float() {
+        const Extended first = float_register(0);
+        for (unsigned i = 0; i < 7; ++i) set_float_register(i, float_register(i + 1));
+        set_float_register(7, first);
+        used_ &= ~(1u << top_);
+        top_ = (top_ + 1) & 7;
+    }
+    void set_status(u32 status) {
+        constexpr u32 kAny = 0x3F, kSummary = 0x8080;   // (an exception that is not masked shows in ES and B)
+        status &= ~kSummary;
+        if ((status & ~static_cast<u32>(emu_->reg(d_->control)) & kAny) != 0) status |= kSummary;
+        emu_->setReg(d_->status, status);
+        for (const auto& [i, bit] : {std::pair{0, x87_arithmetic::kC0}, std::pair{1, x87_arithmetic::kC1}, std::pair{2, x87_arithmetic::kC2}, std::pair{3, x87_arithmetic::kC3}})
+            emu_->setReg(d_->condition[i], (status & bit) != 0 ? 1 : 0);
+    }
+    // The exceptions stay until the program takes them away; C1 tells of this instruction alone, and the other conditions are `conditions` where it sets them.
+    void raise(u32 status, u32 conditions = 0) { set_status((static_cast<u32>(emu_->reg(d_->status)) & ~(x87_arithmetic::kC1 | conditions)) | status); }
+    void raise_empty(u32 status = 0, u32 conditions = 0) { raise(x87_arithmetic::kInvalid | x87_arithmetic::kStackFault | status, conditions); }
+    void load_float(const Extended& x, u32 status = 0) {
+        if (!is_empty(7)) {
+            push_float(x87_arithmetic::kNoNumber);
+            return raise_empty(x87_arithmetic::kC1);
+        }
+        push_float(x);
+        raise(status);
+    }
+    void show_float_state() {
+        u32 tags = 0;
+        for (unsigned i = 0; i < 8; ++i) {
+            constexpr u32 kValid = 0, kZero = 1, kSpecial = 2, kEmpty = 3;
+            const u16 is = x87_arithmetic::examine(float_register(i)) & ~x87_arithmetic::kC1;
+            tags |= (is_empty(i) ? kEmpty : is == x87_arithmetic::kC2 ? kValid : is == x87_arithmetic::kC3 ? kZero : kSpecial) << (2 * ((top_ + i) & 7));
+        }
+        emu_->setReg(d_->tags, tags);
+        emu_->setReg(d_->status, (emu_->reg(d_->status) & ~u64{0x3800}) | (top_ << 11));   // (the description keeps no top of stack: the registers move instead)
+    }
+    void take_float_state() {
+        const u32 status = static_cast<u32>(emu_->reg(d_->status)), tags = static_cast<u32>(emu_->reg(d_->tags));
+        top_ = (status >> 11) & 7;
+        used_ = 0;
+        for (unsigned i = 0; i < 8; ++i)
+            if (((tags >> (2 * i)) & 3) != 3) used_ |= 1u << i;
+        set_status(status);
+    }
+
+    // Memory of 2, 4, 8 or 10 bytes, the last as the processor goes there: eight and two.
+    u64 float_read(const Operand& o, unsigned size) {
+        u64 value = 0;
+        if (!program_read(seg_[o.segment].base + o.offset, size, value)) throw Raise{-1, error_};
+        return value;
+    }
+    Extended float_read_ten(const Operand& o) {
+        Extended x{};
+        Operand rest = o;
+        rest.offset += 8;
+        const u64 first = float_read(o, 8), last = float_read(rest, 2);
+        std::memcpy(x.data(), &first, 8);
+        std::memcpy(x.data() + 8, &last, 2);
+        return x;
+    }
+    void float_write(const Operand& o, unsigned size, u64 value) {
+        if (!program_write(seg_[o.segment].base + o.offset, size, value)) throw Raise{-1, error_};
+    }
+    void float_write_ten(const Operand& o, const Extended& x) {
+        u64 first = 0, last = 0;
+        std::memcpy(&first, x.data(), 8);
+        std::memcpy(&last, x.data() + 8, 2);
+        Operand rest = o;
+        rest.offset += 8;
+        float_write(o, 8, first);
+        float_write(rest, 2, last);
+    }
+
+    // The instructions D8 to DF with their ModRM byte; false: the description's.
+    bool floating(u8 op, u8 m, const Operand& o) {
+        if (o.memory) return float_memory(op, field_, o);
+        const unsigned field = field_, i = o.reg;
+        switch (op) {
+            case 0xD8: case 0xDC: case 0xDE:
+                if (op == 0xDE && field == 3 && i != 1) return false;
+                if (field == 2 || field == 3) {
+                    compare_float(float_register(i), is_empty(i), false);
+                    if (op == 0xDE || field == 3) pop_float();
+                    if (op == 0xDE && field == 3) pop_float();   // FCOMPP
+                    return true;
+                }
+                compute_float(field, {float_register(i), 0}, is_empty(i), op == 0xD8 ? 0 : i);
+                if (op == 0xDE) pop_float();
+                return true;
+            case 0xD9: return float_single(m, i);
+            case 0xDA: case 0xDB:
+                if (field < 4) return move_float_if(field, op == 0xDA, i), true;
+                if (op == 0xDA && m == 0xE9) {   // FUCOMPP
+                    compare_float(float_register(1), is_empty(1), true);
+                    pop_float();
+                    pop_float();
+                    return true;
+                }
+                if (op == 0xDB && (field == 5 || field == 6)) return compare_to_flags(i, field == 5), true;
+                if (m == 0xE2) return set_status(static_cast<u32>(emu_->reg(d_->status)) & 0x7F00), true;   // FNCLEX
+                if (m == 0xE3) {   // FNINIT
+                    constexpr u32 kControl = 0x37F;
+                    top_ = used_ = 0;
+                    emu_->setReg(d_->control, kControl);
+                    set_status(0);
+                    return true;
+                }
+                return m == 0xE0 || m == 0xE1 || m == 0xE4;   // (FENI, FDISI and FSETPM of the 8087 and the 80287 do nothing)
+            case 0xDD:
+                if (field == 0) return used_ &= ~(1u << ((top_ + i) & 7)), true;   // FFREE
+                if (field == 2 || field == 3) return store_register(i, field == 3), true;
+                if (field != 4 && field != 5) return false;
+                compare_float(float_register(i), is_empty(i), true);
+                if (field == 5) pop_float();
+                return true;
+            default:   // DF
+                if (field == 0) {   // FFREEP
+                    used_ &= ~(1u << ((top_ + i) & 7));
+                    pop_float();
+                    return true;
+                }
+                if (m == 0xE0) return set_reg(0, 2, float_status()), true;   // FNSTSW AX
+                if (field != 5 && field != 6) return false;
+                compare_to_flags(i, field == 5);
+                pop_float();
+                return true;
+        }
+    }
+    u32 float_status() const { return (static_cast<u32>(emu_->reg(d_->status)) & ~0x3800u) | (top_ << 11); }
+    u16 float_control() const { return static_cast<u16>(emu_->reg(d_->control)); }
+    // `to` = ST0 and `other` by the instruction's reg field: + * (two comparisons) ST0-other other-ST0 ST0/other other/ST0
+    void compute_float(unsigned field, const x87_arithmetic::Result& other, bool is_other_empty, unsigned to) {
+        namespace fp = x87_arithmetic;
+        if (is_empty(0) || is_other_empty) {
+            set_float_register_used(to, fp::kNoNumber);
+            return raise_empty();
+        }
+        const Extended first = float_register(0);
+        const u16 control = float_control();
+        const fp::Result made = field == 0   ? fp::add(first, other.value, control)
+                                : field == 1 ? fp::multiply(first, other.value, control)
+                                : field == 4 ? fp::subtract(first, other.value, control)
+                                : field == 5 ? fp::subtract(other.value, first, control)
+                                : field == 6 ? fp::divide(first, other.value, control)
+                                             : fp::divide(other.value, first, control);
+        const fp::Result r = fp::with_operand(made, first, other);
+        set_float_register(to, r.value);
+        raise(r.status);
+    }
+    static constexpr u32 kCompared = x87_arithmetic::kC0 | x87_arithmetic::kC2 | x87_arithmetic::kC3;
+    void compare_float(const Extended& other, bool is_other_empty, bool is_quiet, u16 operand_status = 0) {
+        if (is_empty(0) || is_other_empty) return raise_empty(kCompared, kCompared);
+        const u16 is = x87_arithmetic::compare(float_register(0), other, is_quiet);
+        raise(is | ((is & kCompared) == kCompared ? 0u : operand_status), kCompared);
+    }
+    void compare_to_flags(unsigned i, bool is_quiet) {   // FCOMI, FUCOMI
+        u32 is = kCompared;
+        if (is_empty(0) || is_empty(i)) {
+            raise_empty();
+        } else {
+            is = x87_arithmetic::compare(float_register(0), float_register(i), is_quiet);
+            raise(is & ~kCompared);
+        }
+        constexpr u32 kCarry = 1, kParity = 4, kZero = 0x40, kChanged = 0x8D5;   // (OF, SF and AF are cleared)
+        set_flags((flags() & ~kChanged) | ((is & x87_arithmetic::kC0) != 0 ? kCarry : 0) | ((is & x87_arithmetic::kC2) != 0 ? kParity : 0) | ((is & x87_arithmetic::kC3) != 0 ? kZero : 0));
+    }
+    void move_float_if(unsigned field, bool when, unsigned i) {   // FCMOV: below, equal, below or equal, unordered, and their opposites
+        constexpr u32 kTested[4] = {1, 0x40, 0x41, 4};
+        if (is_empty(0) || is_empty(i)) {
+            set_float_register_used(0, x87_arithmetic::kNoNumber);
+            return raise_empty();
+        }
+        if (((flags() & kTested[field]) != 0) == when) set_float_register(0, float_register(i));
+        raise(0);
+    }
+    void store_register(unsigned i, bool pops) {   // FST, FSTP
+        const bool is_nothing = is_empty(0);
+        set_float_register_used(i, is_nothing ? x87_arithmetic::kNoNumber : float_register(0));
+        is_nothing ? raise_empty() : raise(0);
+        if (pops) pop_float();
+    }
+    bool float_single(u8 m, unsigned i) {   // D9 with a register
+        namespace fp = x87_arithmetic;
+        const auto replace = [&](const fp::Result& r) {
+            set_float_register(0, r.value);
+            raise(r.status);
+        };
+        switch (field_) {
+            case 0:
+                if (is_empty(i)) {
+                    push_float(fp::kNoNumber);
+                    raise_empty();
+                } else {
+                    load_float(float_register(i));
+                }
+                return true;
+            case 1: {   // FXCH
+                const bool is_nothing = is_empty(0) || is_empty(i);
+                const Extended first = is_empty(0) ? fp::kNoNumber : float_register(0), other = is_empty(i) ? fp::kNoNumber : float_register(i);
+                set_float_register_used(0, other);
+                set_float_register_used(i, first);
+                is_nothing ? raise_empty() : raise(0);
+                return true;
+            }
+            case 2: return m == 0xD0;   // FNOP
+            case 3: return store_register(i, true), true;
+            case 5:
+                if (m == 0xEF) return false;
+                return load_float(fp::constant(static_cast<fp::Constant>(m - 0xE8), float_control())), true;
+            default: break;
+        }
+        if (m == 0xF6 || m == 0xF7) {   // FDECSTP, FINCSTP: the stack turns
+            const bool is_up = m == 0xF7;
+            std::array<Extended, 8> all;
+            for (unsigned k = 0; k < 8; ++k) all[k] = float_register(k);
+            for (unsigned k = 0; k < 8; ++k) set_float_register(k, all[(k + (is_up ? 1 : 7)) & 7]);
+            top_ = (top_ + (is_up ? 1 : 7)) & 7;
+            return raise(0), true;
+        }
+        if (m == 0xE5) {   // FXAM
+            const u16 is = fp::examine(float_register(0));
+            return raise(is_empty(0) ? (is & fp::kC1) | fp::kC3 | fp::kC0 : is, kCompared), true;
+        }
+        if (m == 0xE4) return compare_float(Extended{}, false, false), true;   // FTST
+        if (m != 0xE0 && m != 0xE1 && m != 0xF4 && m != 0xFA && m != 0xFC) return false;
+        if (is_empty(0)) {
+            set_float_register_used(0, fp::kNoNumber);
+            if (m == 0xF4) push_float(fp::kNoNumber);
+            return raise_empty(), true;
+        }
+        Extended x = float_register(0);
+        switch (m) {
+            case 0xE0: case 0xE1:   // FCHS, FABS
+                x[9] = static_cast<u8>(m == 0xE0 ? x[9] ^ 0x80 : x[9] & 0x7F);
+                replace({x, 0});
+                break;
+            case 0xF4: {   // FXTRACT
+                const fp::Parts parts = fp::parts_of(x);
+                set_float_register(0, parts.exponent);
+                load_float(parts.significand, parts.status);
+                break;
+            }
+            case 0xFA: replace(fp::square_root(x, float_control())); break;
+            default: replace(fp::round_to_whole(x, float_control()));
         }
         return true;
     }
-    // An x87 division of something that is not zero by zero: the description gives the infinity, not the flag that tells it.
-    bool divides_by_zero(u8 op, const Operand& o) {
-        const auto zero = [&](unsigned i) {
-            u8 b[10] = {};
-            emu_->read(emu_->regRef("ST" + std::to_string(i)).offset, b, 10, "register");
-            b[9] &= 0x7F;
-            return std::all_of(std::begin(b), std::end(b), [](u8 x) { return x == 0; });
-        };
-        bool other = false;
-        if (o.memory) {
-            const unsigned size = op == 0xDC ? 8 : op == 0xDE ? 2 : 4;
-            const u64 bits = fetch_value(seg_[o.segment].base + o.offset, size);
-            other = (op == 0xD8 || op == 0xDC ? bits << (65 - 8 * size) : bits) == 0;
-        } else {
-            other = zero(o.reg);
+    static constexpr u16 kCut = 0xC00;   // the control word's rounding: off
+    bool float_memory(u8 op, unsigned field, const Operand& o) {
+        namespace fp = x87_arithmetic;
+        const u16 control = float_control();
+        if (op == 0xD8 || op == 0xDA || op == 0xDC || op == 0xDE) {   // ST0 and a number of the memory
+            const u64 bits = float_read(o, op == 0xDC ? 8 : op == 0xDE ? 2 : 4);
+            const fp::Result other = op == 0xD8   ? fp::operand_of_single(static_cast<u32>(bits))
+                                     : op == 0xDC ? fp::operand_of_double(bits)
+                                     : op == 0xDA ? fp::Result{fp::of_whole(static_cast<std::int32_t>(bits)), 0}
+                                                  : fp::Result{fp::of_whole(static_cast<std::int16_t>(bits)), 0};
+            if (field != 2 && field != 3) return compute_float(field, other, false, 0), true;
+            compare_float(other.value, false, false, other.status);
+            if (field == 3) pop_float();
+            return true;
         }
-        const bool divisor_is_first = field_ == 7;   // FDIVR of ST0, and FDIV and FDIVP to another register, divide by ST0
-        return divisor_is_first ? zero(0) && !other : other && !zero(0);
+        const bool is_nothing = is_empty(0);
+        const auto store = [&](unsigned size, const auto& made, u64 instead, bool pops) {
+            const fp::Stored s = is_nothing ? fp::Stored{instead, fp::kInvalid | fp::kStackFault} : made(float_register(0));
+            float_write(o, size, s.bits);
+            raise(s.status);
+            if (pops) pop_float();
+            return true;
+        };
+        const auto store_whole = [&](unsigned size, bool is_cut, bool pops) {
+            return store(size, [&](const Extended& x) { return fp::to_whole(x, size, static_cast<u16>(is_cut ? control | kCut : control)); }, u64{1} << (8 * size - 1), pops);
+        };
+        constexpr u32 kSingleNone = 0xFFC00000;
+        constexpr u64 kDoubleNone = 0xFFF8000000000000;
+        const auto load = [&](const fp::Result& operand) {
+            const fp::Result r = fp::loaded(operand);
+            return load_float(r.value, r.status), true;
+        };
+        switch (op) {
+            case 0xD9:
+                if (field == 0) return load(fp::operand_of_single(static_cast<u32>(float_read(o, 4))));
+                if (field == 2 || field == 3) return store(4, [&](const Extended& x) { return fp::to_single(x, control); }, kSingleNone, field == 3);
+                if (field == 5) {   // FLDCW (one bit is always set, and some never are)
+                    emu_->setReg(d_->control, (float_read(o, 2) & 0x1F3F) | 0x40);
+                    return set_status(static_cast<u32>(emu_->reg(d_->status))), true;
+                }
+                return field == 7 ? (float_write(o, 2, control), true) : false;
+            case 0xDB:
+                if (field == 0) return load({fp::of_whole(static_cast<std::int32_t>(float_read(o, 4))), 0});
+                if (field >= 1 && field <= 3) return store_whole(4, field == 1, field != 2);
+                if (field == 5) return load_float(float_read_ten(o)), true;
+                if (field != 7) return false;
+                float_write_ten(o, is_nothing ? fp::kNoNumber : float_register(0));
+                is_nothing ? raise_empty() : raise(0);
+                return pop_float(), true;
+            case 0xDD:
+                if (field == 0) return load(fp::operand_of_double(float_read(o, 8)));
+                if (field == 1) return store_whole(8, true, true);
+                if (field == 2 || field == 3) return store(8, [&](const Extended& x) { return fp::to_double(x, control); }, kDoubleNone, field == 3);
+                return field == 7 ? (float_write(o, 2, float_status()), true) : false;
+            default:   // DF
+                if (field == 0) return load({fp::of_whole(static_cast<std::int16_t>(float_read(o, 2))), 0});
+                if (field >= 1 && field <= 3) return store_whole(2, field == 1, field != 2);
+                if (field == 4) return load_float(fp::of_decimal(float_read_ten(o))), true;
+                if (field == 5) return load({fp::of_whole(static_cast<std::int64_t>(float_read(o, 8))), 0});
+                if (field == 7) return store_whole(8, false, true);
+                const fp::Result r = is_nothing ? fp::Result{fp::kNoNumber, fp::kInvalid | fp::kStackFault} : fp::to_decimal(float_register(0), control);
+                float_write_ten(o, r.value);
+                raise(r.status);
+                return pop_float(), true;
+        }
     }
     bool harmless(const std::string& name) {
         for (const std::string_view known : {"LOCK", "UNLOCK", "XACQUIRE", "XRELEASE", "pause", "mfence", "lfence", "sfence", "clflush", "clflushopt", "clwb", "cldemote"})
@@ -1638,36 +1977,6 @@ private:
         unserved_ = true;
         return false;
     }
-    // Where the top of the x87's stack is after an instruction (the description moves the registers instead), and which registers hold something.
-    void float_stack(u8 op, u8 m) {
-        const unsigned field = (m >> 3) & 7;
-        int pushes = 0;
-        if (m < 0xC0) {
-            const bool loads = (op == 0xD9 && field == 0) || (op == 0xDB && (field == 0 || field == 5)) || (op == 0xDD && field == 0) || (op == 0xDF && (field == 0 || field == 4 || field == 5));
-            const bool stores = field == 3 || ((op == 0xDB || op == 0xDF) && field == 7) || (op == 0xDF && field == 6) || ((op == 0xDB || op == 0xDD || op == 0xDF) && field == 1);
-            pushes = loads ? 1 : stores ? -1 : 0;
-            if (op == 0xDD && field == 6) top_ = used_ = 0;
-        } else if (op == 0xD9) {
-            if (m < 0xC8 || (m >= 0xE8 && m <= 0xEE) || m == 0xF2 || m == 0xF4 || m == 0xFB) pushes = 1;
-            else if (m == 0xF1 || m == 0xF3 || m == 0xF9) pushes = -1;
-            else if (m == 0xF6 || m == 0xF7) top_ = (top_ + (m == 0xF7 ? 1 : 7)) & 7;
-        } else if (op == 0xDB) {
-            if (m == 0xE3) top_ = used_ = 0;
-        } else if ((op == 0xDA && m == 0xE9) || (op == 0xDE && m == 0xD9)) {
-            pushes = -2;
-        } else if (op == 0xDE || (op == 0xD8 && field == 3) || (op == 0xDD && (field == 3 || field == 5)) || (op == 0xDF && (field == 5 || field == 6))) {
-            pushes = -1;
-        }
-        for (; pushes > 0; --pushes) {
-            top_ = (top_ + 7) & 7;
-            used_ |= 1u << top_;
-        }
-        for (; pushes < 0; ++pushes) {
-            used_ &= ~(1u << top_);
-            top_ = (top_ + 1) & 7;
-        }
-    }
-
     const bool sixteen_;   // opened as the 16-bit machine: starts in real mode, and is told where to start as CS * 16 + IP
     bool protected_;       // CR0's bit 0: a selector names a descriptor
     unsigned level_ = 0;   // the privilege level
@@ -1700,7 +2009,7 @@ private:
     unsigned field_ = 0;
     u32 popped_ = 0;
     int operand_segment_ = kDs;
-    bool by_zero_ = false, fault_ = false, unserved_ = false;
+    bool fault_ = false, unserved_ = false;
     uc_err error_ = UC_ERR_OK;
     struct Access {
         u32 address;
@@ -1804,7 +2113,9 @@ uc_err Machine::reg_write(int id, const void* value) {
         return UC_ERR_OK;
     }
     if (id >= UC_X86_REG_ST0 && id <= UC_X86_REG_ST7) {
-        emu_->write(emu_->regRef("ST" + std::to_string(id - UC_X86_REG_ST0)).offset, static_cast<const u8*>(value), 10, "register");
+        Extended x{};
+        std::memcpy(x.data(), value, x.size());
+        set_float_register_used(static_cast<unsigned>(id - UC_X86_REG_ST0), x);
         return UC_ERR_OK;
     }
     switch (id) {

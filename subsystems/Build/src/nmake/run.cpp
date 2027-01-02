@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "build/nmake.hpp"
+#include "build/switch_word.hpp"
 #include "core/bytes.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
@@ -60,7 +61,7 @@ public:
                 for (const std::string& one : names_in(fs::read_text(path)))
                     if (one != "\\") inside.push_back(unquoted(one));
                 read(inside);
-            } else if (w[0] == '/' || w[0] == '-') {
+            } else if (is_switch_word(w)) {
                 const std::string name = text::upper(w.substr(1));
                 if (name == "NOLOGO") line_.switches.no_logo = true;
                 else if (name == "HELP" || name == "?") line_.asks_for_help = true;

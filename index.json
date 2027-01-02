@@ -185,7 +185,7 @@
       "exports": [],
       "linked": true,
       "files": 159,
-      "lines": 27927,
+      "lines": 27930,
       "publicHeaderLines": 8707,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
@@ -659,9 +659,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 451,
-      "lines": 105726,
-      "publicHeaderLines": 274,
+      "files": 452,
+      "lines": 105777,
+      "publicHeaderLines": 307,
       "largestFile": "src/build/codegen16/lower.cpp",
       "largestFileLines": 3192
     },
@@ -1202,7 +1202,7 @@
       "exports": [],
       "linked": true,
       "files": 530,
-      "lines": 74519,
+      "lines": 74529,
       "publicHeaderLines": 3124,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1475,9 +1475,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 249,
-      "lines": 70626,
-      "publicHeaderLines": 8704,
+      "files": 252,
+      "lines": 71697,
+      "publicHeaderLines": 8768,
       "largestFile": "src/windows16.cpp",
       "largestFileLines": 2262
     },
@@ -1724,10 +1724,10 @@
       "exports": [],
       "linked": true,
       "files": 55,
-      "lines": 29676,
+      "lines": 29678,
       "publicHeaderLines": 3946,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
-      "largestFileLines": 3083
+      "largestFileLines": 3085
     },
     {
       "binary": "Language.Python.lib",
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1566349,
+    "lines": 1567486,
     "exports": 117
   }
 }

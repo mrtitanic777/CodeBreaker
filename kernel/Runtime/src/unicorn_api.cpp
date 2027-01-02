@@ -16,6 +16,7 @@
 
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "core/sys.hpp"
 #include "core/x87_remainder.hpp"
 
 #ifdef _MSC_VER
@@ -190,6 +191,8 @@ void remainder_helper(void*) {
 // (mov rax, rsp / mov [rax+18h], rsi / push rdi / sub rsp, 80h: whole instructions, and more bytes than a jump has.)
 constexpr std::array<std::uint8_t, 15> kBeginning{0x48, 0x8B, 0xC4, 0x48, 0x89, 0x70, 0x18, 0x57, 0x48, 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00};
 static_assert(kBeginning.size() >= DynLib::kJump);
+// (off Windows the system's own Unicorn: GCC and Clang begin every function that is called through a table with endbr64)
+constexpr std::array<std::uint8_t, 4> kBranchTarget{0xF3, 0x0F, 0x1E, 0xFA};
 
 // The helper of that name in the library's table, or null when it is not there once and in the library itself.
 void* helper_called(const std::vector<std::span<const std::byte>>& parts, std::string_view name) {
@@ -225,7 +228,7 @@ std::string correct_remainders() {
     for (const auto& [name, function] : ours) {
         void* const helper = helper_called(parts, name);
         if (helper == nullptr) return std::format("its function {} was not found", name);
-        if (std::memcmp(helper, kBeginning.data(), kBeginning.size()) != 0) {
+        if (std::memcmp(helper, kBeginning.data(), kBeginning.size()) != 0 && (sys::kWindows || std::memcmp(helper, kBranchTarget.data(), kBranchTarget.size()) != 0)) {
             std::string bytes;
             for (std::size_t i = 0; i < kBeginning.size(); ++i) bytes += std::format(" {:02x}", static_cast<const std::uint8_t*>(helper)[i]);
             return std::format("its function {} begins with other bytes than expected:{}", name, bytes);

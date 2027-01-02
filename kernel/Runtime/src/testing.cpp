@@ -367,7 +367,7 @@ int run_all(int argc, char** argv) {
     std::vector<const Entry*> selected;
     for (const Entry& t : tests) {
         if (!filter.empty() && t.name.find(filter) == std::string::npos) continue;
-        if (!areas.empty() && !t.file.empty() && !areas.contains(area_of(t.file))) continue;
+        if (!areas.empty() && !t.file.empty() && !areas.contains(area_of(t.file)) && !areas.contains(t.name.substr(0, t.name.find('.')))) continue;
         selected.push_back(&t);
     }
     // This process's share. Without weights: every Nth of the sorted list. With them (seconds a test took last time): longest first onto the lightest

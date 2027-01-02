@@ -2621,8 +2621,6 @@ void p_float_bits(Nodes& nodes, const std::set<std::string>&) {
                 }
         }
     const auto is_changed = [&](const X& x) { return at(x, "node") == "Name" && at(x, "sym").get("kind") == "param" && changed.count(name_of(x)) != 0; };
-    for (auto& np : nodes)
-        if (const X& e = np.e; is_changed(e) && !in_whole(e)) rewrite(e, [](const X& x) { return "(*(float4 *)&" + raw_now(x) + ")"; });
     for (auto& np : nodes) {
         const X& e = np.e;
         if (at(e, "node") != "Call" || in_whole(e)) continue;
@@ -2644,6 +2642,8 @@ void p_float_bits(Nodes& nodes, const std::set<std::string>&) {
             });
         }
     }
+    for (auto& np : nodes)   // (after the calls: what is written over first stays)
+        if (const X& e = np.e; is_changed(e) && !in_whole(e)) rewrite(e, [](const X& x) { return "(*(float4 *)&" + raw_now(x) + ")"; });
 }
 
 void p_same_cast(Nodes& nodes, const std::set<std::string>&) {

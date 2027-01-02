@@ -209,9 +209,11 @@ CB_TEST("own_tools.a_windows_program_needs_no_import_libraries_of_microsofts", [
     const build::ToolOutcome made = run(own_tools::Tool::Linker, {"/nologo", "/subsystem:console", "/entry:start", "a.obj", "kernel32.lib", "user32.lib"});
     CB_CHECK_EQ(made.out, "");
     CB_CHECK_EQ(made.exit_code, 0);
-    const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "a.exe")}, .cwd = dir});
-    CB_CHECK_EQ(ran.exit_code, 3u);
-    CB_CHECK_EQ(std::string(ran.out.begin(), ran.out.end()), "4 left\n");
+    if (sys::kWindows) {
+        const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "a.exe")}, .cwd = dir});
+        CB_CHECK_EQ(ran.exit_code, 3u);
+        CB_CHECK_EQ(std::string(ran.out.begin(), ran.out.end()), "4 left\n");
+    }
     CB_CHECK(run(own_tools::Tool::Linker, {"/nologo", "/entry:start", "a.obj", "nowhere.lib"}).out.find("LNK1104") != std::string::npos);
 });
 
@@ -249,6 +251,7 @@ CB_TEST("own_tools.an_ole_program_needs_nothing_of_microsofts", [] {
         CB_CHECK_EQ(compiled.out, std::string(source) + "\n");
         const build::ToolOutcome made = run(own_tools::Tool::Linker, {"/nologo", "/subsystem:console", "/entry:start", "/out:o.exe", object, "kernel32.lib", "ole32.lib", "uuid.lib"});
         CB_CHECK_EQ(made.out, "");
+        if (!sys::kWindows) continue;
         const process::ProcessResult ran = process::run({.argv = {fs::to_text(dir / "o.exe")}, .cwd = dir});
         CB_CHECK_EQ(ran.exit_code, expected);
     }
@@ -325,6 +328,7 @@ CB_TEST("own_tools.a_c_program_needs_nothing_of_microsofts", [] {
 CB_TEST("own_tools.directives_find_our_c_library", [] {
     if (!own_tools::available() || !sys::kWindows) return;
     const std::filesystem::path dir = empty_folder("directives");
+    const fs::ScopedEnv no_other_headers("INCLUDE", "");
     const auto compiled = [&](const std::string& name, const std::string& text) {
         fs::write_text(dir / (name + ".c"), text);
         const build::ToolOutcome made = build::own_front::compile_alone(build::Processor::i386, Words{"-zq", "-fo=" + name + ".obj", name + ".c"}, dir);

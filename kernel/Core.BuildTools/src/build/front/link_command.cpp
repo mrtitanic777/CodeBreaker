@@ -15,6 +15,7 @@
 #include "build/front/link_exports.hpp"
 #include "build/front/link_line.hpp"
 #include "build/front/object_writer.hpp"
+#include "build/switch_word.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -74,7 +75,7 @@ public:
         if (command_.link.stack != 0) sizes("stack", "stack", std::to_string(command_.link.stack));
         is_debugged_ = command_.line_numbers;             // (cl hands /DEBUG on with /Zd, /Zi and /Z7)
         for (const std::string& a : command_.link.arguments)
-            if (!a.empty() && a[0] != '/' && a[0] != '-' && lower_case(extension(a)) == ".exp") objects_.push_back(a);
+            if (!a.empty() && !is_switch_word(a) && lower_case(extension(a)) == ".exp") objects_.push_back(a);
         take_exports_file();
         for (const std::string& a : command_.link.arguments)
             if (std::ranges::find(objects_, a) == objects_.end() && a != out_.used_exports) argument(a);
@@ -310,7 +311,7 @@ private:
     // One option of Microsoft's LINK.
     void argument(const std::string& a) {
         if (a.empty()) return;
-        if (a[0] != '/' && a[0] != '-') return file(a);
+        if (!is_switch_word(a)) return file(a);
         const std::size_t colon = std::min(a.find(':'), a.size());
         const std::string name = lower_case(std::string_view(a).substr(1, colon - 1)), value = colon < a.size() ? a.substr(colon + 1) : "";
         const auto number = [&](std::string_view s) {

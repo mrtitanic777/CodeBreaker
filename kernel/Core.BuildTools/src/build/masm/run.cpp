@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "build/masm/assembler.hpp"
+#include "build/switch_word.hpp"
 #include "build/tool_files.hpp"
 #include "build/tool_folder.hpp"
 #include "core/error.hpp"
@@ -201,7 +202,7 @@ Plan plan_of(std::vector<std::string> arguments) {
     for (std::size_t i = 0; i < arguments.size(); ++i) {
         const std::string& a = arguments[i];
         if (a.empty()) continue;
-        if (a[0] != '/' && a[0] != '-') {
+        if (!is_switch_word(a)) {
             plan.sources.push_back(a);
             continue;
         }

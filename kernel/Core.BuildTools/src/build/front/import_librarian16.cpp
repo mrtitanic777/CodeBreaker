@@ -13,6 +13,7 @@
 
 #include "build/front/librarian.hpp"
 #include "build/front/library_dictionary.hpp"
+#include "build/switch_word.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -267,7 +268,7 @@ Compiled run_import_librarian16(const std::vector<std::string>& arguments, const
     };
     bool tells_case = false, leaves_out_wep = false, is_nt = false;
     std::size_t next = 0;
-    for (; next < arguments.size() && (arguments[next].starts_with('/') || arguments[next].starts_with('-')); ++next) {
+    for (; next < arguments.size() && is_switch_word(arguments[next]); ++next) {
         const std::string name = lower_case(std::string_view(arguments[next]).substr(1));
         const auto is = [&](std::string_view full, std::size_t least) { return name.size() >= least && full.starts_with(name); };
         if (name == "?" || is("help", 1)) return {0, std::string(kUsage)};
@@ -278,7 +279,7 @@ Compiled run_import_librarian16(const std::vector<std::string>& arguments, const
     }
     if (next == arguments.size()) return {0, out.out + std::string(kUsage)};
     const std::string& made = arguments[next++];
-    if (next == arguments.size() || arguments[next].starts_with('/')) {
+    if (next == arguments.size() || (arguments[next].starts_with('/') && is_switch_word(arguments[next]))) {
         fail("IMPLIB : fatal error IM1608: no .DLL or .DEF file specified");
         return out;
     }

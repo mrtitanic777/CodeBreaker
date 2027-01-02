@@ -14,6 +14,7 @@
 #include "build/front/dll_library.hpp"
 #include "build/front/link_line.hpp"
 #include "build/front/link_words.hpp"
+#include "build/switch_word.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -116,7 +117,7 @@ private:
     void cannot_open(const std::string& file) { fail("LIB : error LNK1104: cannot open file \"" + file + "\""); }
 
     void argument(const std::string& a) {
-        if (!a.starts_with('/') && !a.starts_with('-')) {
+        if (!is_switch_word(a)) {
             files_.push_back(a);
             return;
         }

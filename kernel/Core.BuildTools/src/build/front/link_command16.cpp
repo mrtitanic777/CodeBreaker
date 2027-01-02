@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "build/front/link_command.hpp"
+#include "build/switch_word.hpp"
 
 namespace cb::build::front {
 namespace {
@@ -236,7 +237,7 @@ private:
     void argument(const std::string& given) {
         std::string_view a = given;
         if (a.empty() || a == ";") return;
-        if (a[0] != '/' && a[0] != '-') {
+        if (!is_switch_word(a)) {
             const std::string e = lower_case(extension(a));
             if (e == ".def") definitions_ = given;
             else if (e == ".obj") objects_.push_back(given);

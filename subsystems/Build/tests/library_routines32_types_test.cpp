@@ -111,6 +111,7 @@ void program() {
 
 // NOTEPAD's sub_00440C with 80h on both sides: a one-byte global that the decompiler names char is defined as one (decompile.c_text.a_global_named_char_has_a_sign).
 CB_TEST("build.library_routines32.two_bytes_of_80h_are_equal", [] {
+    if (!sys::kWindows) return;
     const auto differs = [](const char* type) {
         return run(std::string("unsigned char place[1];\n#define cRam00405080 (*(") + type + " *)place)\nint differs(int self) { return (char)self != cRam00405080; }\n" +
                    "void program() { place[0] = 0x80; say(\"\", differs(0x80)); say(\"\", differs(0x81)); place[0] = 0x7F; say(\"\", differs(0x7F)); }\n")

@@ -9,6 +9,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## 4.1.0 — 2027-01-01
 
+- **CodeBreaker's own x86 machine computes with fractions as the processor does** (2027-01-01). Its coprocessor worked in 64-bit numbers and told of no error but a division by zero. It
+  works in all 80 bits now, rounds as the program asked, and tells of overflow, lost digits, empty registers and the rest in the status word. 6.6 million results, and 26 files of Windows 95
+  run on both, are the same as an AMD Ryzen's. OLE2DISP's conversions, which ask the status word whether a number fitted, said it did when it had not.
+- **On Linux, CodeBreaker's compiler, assembler and linker take files by their full path** (2027-01-01): `/home/me/a.c` was read as a switch. File names in another case are found there too.
+- **16-bit C: a `float` handed on to another function as its bits keeps them** (2027-01-01); the call got a number converted to a whole one.
 - **Converting no longer crashes now and then between two steps** (2027-01-01). When a step was quiet for a moment, the text of its progress was freed and then read
   again. Windows XP ended the program for it, right after the last function was decompiled. It was so since 4.0.0, on every system.
 - **What CodeBreaker converts goes onto the desktop, each program in a folder of its own** (2027-01-01): `game.exe` becomes the folder `game` there, or `game_2`

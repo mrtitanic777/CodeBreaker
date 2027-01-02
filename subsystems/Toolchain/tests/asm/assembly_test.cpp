@@ -251,7 +251,7 @@ struct FakeTools {
     Tools tools;
 
     FakeTools() {
-        tools.assembler = testing::write_stand_in(dir.path() / "wasm",
+        tools.assembler = testing::write_stand_in(dir.path() / "an-assembler",
                        "@echo off\r\n"
                        "set o=%~3\r\n"   // (cmd takes the = of -fo=<object> for a separator: the object is argument 3, the source 4)
                        "findstr /C:\"BADINSN\" \"%~4\" >nul\r\n"
@@ -269,7 +269,7 @@ if grep -qF BADINSN "$src"; then
 fi
 cp "$(dirname "$0")/canned.obj" "$o"
 )SH");
-        tools.linker = testing::write_stand_in(dir.path() / "wlink",
+        tools.linker = testing::write_stand_in(dir.path() / "a-linker",
                        "@echo off\r\n"
                        "set s=%~1\r\n"
                        "set s=%s:~1%\r\n"
