@@ -43,7 +43,7 @@ Assembled assemble(std::string_view source, const std::filesystem::path& work_gi
     // source pulls in by name (`incbin` of a stub) is read from the disk.
     build::x86asm::Request request;
     request.cwd = work.generic_string();
-    request.args = {"-f", "bin", "-w-all", "-o", fs::to_text(image), fs::to_text(asm_file)};
+    request.args = {"-f", "bin", "-w-all", "-w+label-orphan", "-o", fs::to_text(image), fs::to_text(asm_file)};
     request.files[asm_file.generic_string()] = Bytes(text.begin(), text.end());
     request.read = [](const std::string& path) -> std::optional<Bytes> {
         std::error_code ec;
@@ -76,7 +76,10 @@ std::vector<std::size_t> error_lines(std::string_view said) {
         if (said[i] != ':') continue;
         std::size_t j = i + 1;
         while (j < said.size() && said[j] >= '0' && said[j] <= '9') ++j;
-        if (j == i + 1 || !said.substr(j).starts_with(": error")) continue;
+        if (j == i + 1) continue;
+        // (a word NASM does not know, alone on its line, is a label to it: it says so for every one, and calls only a few an error)
+        const std::string_view line = said.substr(j, said.find('\n', j) - j);
+        if (!line.starts_with(": error") && !(line.starts_with(": warning") && line.find("label-orphan") != std::string_view::npos)) continue;
         if (const auto n = text::parse_int<std::size_t>(said.substr(i + 1, j - i - 1))) out.push_back(*n);
         i = j - 1;
     }

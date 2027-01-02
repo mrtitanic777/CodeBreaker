@@ -630,7 +630,7 @@ std::optional<std::string> Image::nasm_text(const xf::Insn& insn, const std::opt
                                             const std::vector<std::uint32_t>& inside) const {
     static const Regex scaled_index(R"(\[(\w\w:)?(e\w\w\*[248]))");
     static const Regex base_and_index(R"([a-z]{2,3}\s*[+-])");
-    const std::string& m = insn.mnemonic;
+    const std::string m = insn.mnemonic == "pushal" ? "pushad" : insn.mnemonic == "popal" ? "popad" : insn.mnemonic;   // (NASM's names)
     if (m == "ljmp" || m == "lcall" || is_service(insn)) return std::nullopt;
     if (xf::is_string_op(m)) {
         for (const std::uint8_t p : insn.prefix) {
