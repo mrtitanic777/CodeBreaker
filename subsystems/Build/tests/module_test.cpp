@@ -247,6 +247,12 @@ CB_TEST("build.module.the_data_segments_are_loaded_as_the_originals", [] {
     CB_CHECK_EQ(internal::data_segment_lines(segs, header).size(), expected.size() - 1);
     header.flags = 0x8301;   // a library's is single without a word
     CB_CHECK_EQ(internal::data_segment_lines(segs, header).size(), expected.size() - 1);
+    segs[2].flags = 0x2C61;   // a 32-bit data segment (DIBENG's stack), in a module made for Windows 3 or later ...
+    header.linker_version = 5;
+    header.expected_windows_version = std::uint16_t{0x0400};
+    CB_CHECK_EQ(internal::data_segment_lines(segs, header)[0], "segment 'CODEBREAKER_SEGMENT_2' preload fixed shared use32");
+    header.linker_version = 4;   // ... in an older one the same bit is part of the discard priority
+    CB_CHECK_EQ(internal::data_segment_lines(segs, header)[0], "segment 'CODEBREAKER_SEGMENT_2' preload fixed shared");
 });
 
 CB_TEST("build.module.pack_holes_aligns_to_a_word_and_says_who_found_no_room", [] {

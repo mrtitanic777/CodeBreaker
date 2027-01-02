@@ -1113,7 +1113,8 @@ std::vector<std::string> internal::data_segment_lines(const Segments& segs, cons
     if (!(header.flags & kLibrary) && (header.flags & kDataMask) == kSingleData) lines.push_back("option oneautodata");
     for (const auto& [n, sg] : segs) {
         if (!sg.is_data()) continue;
-        const std::string how = options(sg.flags);
+        // (DIBENG's own stack is a 32-bit segment: without the mark an interrupt leaves rubbish in the upper half of ESP, which it draws with)
+        const std::string how = options(sg.flags) + (formats::ne::is_32bit(header, sg.flags) ? " use32" : "");
         // The automatic one is a group, and one part that is fixed makes all of it fixed: every class in it is named, CONST too, which is empty.
         if (n == header.autodata_segment)
             for (const char* part : {"BEGDATA", "DATA", "BSS", "CONST", "STACK"}) lines.push_back(std::format("segment class '{}' {}", part, how));

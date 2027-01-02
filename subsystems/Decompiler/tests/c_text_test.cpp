@@ -268,6 +268,18 @@ CB_TEST("decompile.c_text.shared_selector_structs", [] {
     CB_CHECK(!s.renames.contains("f") || !s.renames.at("f").contains("seg_1"));
 });
 
+CB_TEST("decompile.c_text.module_facts16_loads_ds_for_data_reached_through_es", [] {
+    // push bp / mov bp, sp / push ds / test byte ptr [bp + 6], 8 / mov bx, DGROUP / mov es, bx / and word ptr es:[44h], 0FFFEh / pop ds / pop bp / retf 6
+    std::vector<std::uint8_t> code = {0x55, 0x8B, 0xEC, 0x1E, 0xF6, 0x46, 0x06, 0x08, 0xBB, 0x8B, 0x68, 0x8E, 0xC3, 0x26, 0x83, 0x26, 0x44, 0x00, 0xFE, 0x1F, 0x5D, 0xCA, 0x06, 0x00};
+    const auto loads = [&](std::optional<std::int64_t> dgroup) {
+        return ct::module_facts16(cb::ByteView(code), 0, static_cast<std::int64_t>(code.size()), "far", std::nullopt, dgroup, true, 1).loadds;
+    };
+    CB_CHECK(loads(0x688B));
+    CB_CHECK(!loads(0x688C));   // another segment's number
+    code[13] = 0x90;            // the same store through the caller's DS: that one is meant
+    CB_CHECK(!loads(0x688B));
+});
+
 CB_TEST("decompile.c_text.module_facts16_reads_the_instructions", [] {
     // push bp / mov bp,sp / les bx,[bp+6] / mov ax,es:[bx] / mov [bp-2],ss / ret
     const cb::Bytes code = {0x55, 0x8b, 0xec, 0xc4, 0x5e, 0x06, 0x26, 0x8b, 0x07, 0x8c, 0x56, 0xfe, 0xc3};
