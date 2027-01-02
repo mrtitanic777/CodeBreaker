@@ -3,6 +3,7 @@
 #include "decompile/windows_records.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdint>
 #include <format>
@@ -442,6 +443,10 @@ private:
     std::optional<std::pair<std::string, std::int64_t>> throw_info(std::uint64_t at) const;
     TypeP exception_type(const std::string& decorated, std::int64_t size);
     bool wire_try_catch(Fn& f);
+    void write_catches(Fn& f);
+    bool throws(const Node& call);
+    std::set<std::uint64_t> destroying_;          // the pieces that destroy a function's objects, and the destructors they go to
+    std::map<std::string, bool> imports_throw_;   // the imports by the names the engine gives them: whether an exception can come out of a call
     symbols::cpp_eh::Functions eh_;
     std::map<Va, const symbols::cpp_eh::Function*> eh_at_;   // the functions with try blocks, by address
     std::map<std::string, std::int64_t> thrown_;              // the structures thrown or caught that are no class of the program: their sizes
@@ -2490,6 +2495,10 @@ std::optional<std::pair<std::string, std::int64_t>> Recoverer::throw_info(std::u
 TypeP Recoverer::exception_type(const std::string& decorated, std::int64_t size) {
     static const std::map<std::string, const char*> builtin = {{".H", "i32"}, {".I", "u32"}, {".D", "i8"}, {".E", "u8"}, {".F", "i16"}, {".G", "u16"},
                                                                 {".J", "i32"}, {".K", "u32"}, {".M", "f32"}, {".N", "f64"}, {".X", "void"}, {"._N", "bool"}};
+    // a pointer to one of those (`throw "text"`: `.PAD`, or `.PBD` for `const char*`), which has no name to declare a structure by
+    for (const std::string_view pointer : {".PA", ".PB", ".PEA", ".PEB"})
+        if (decorated.starts_with(pointer))
+            if (const std::string to = "." + decorated.substr(pointer.size()); builtin.contains(to)) return ir::pointer_to(exception_type(to, 0));
     if (const auto it = builtin.find(decorated); it != builtin.end()) {
         const std::string t = it->second;
         if (t == "i32") return ir::prim_type(ir::Prim::I32);
@@ -2738,15 +2747,67 @@ bool Recoverer::wire_try_catch(Fn& f) {
     return true;
 }
 
+// Whether an exception can come out of a call: not out of a destructor, the system's functions or what the decompiler writes as a function of its own (CONCAT31).
+bool Recoverer::throws(const Node& call) {
+    const auto* c = ir::get<ir::Call>(&call);
+    const auto* nm = c != nullptr && c->target != nullptr ? ir::get<ir::Name>(strip(c->target)) : nullptr;
+    if (nm == nullptr || !nm->sym) return true;
+    if (destroying_.empty() && imports_throw_.empty() && in_.image != nullptr) {
+        destroying_ = symbols::cpp_eh::x86::cleanups(*in_.image);
+        for (const auto& [piece, destructor] : symbols::cpp_eh::x86::destructors(*in_.image)) destroying_.insert({piece, destructor});
+        for (const formats::pe::Import& i : in_.image->imports()) {
+            if (in_.import_slots == nullptr) break;
+            const auto at = in_.import_slots->find(static_cast<Va>(i.slot_va));
+            if (at == in_.import_slots->end()) continue;
+            const std::string dll = text::upper(i.dll);   // (the class library and the C runtime throw, or call what does; a name of C++ is a library's too)
+            const bool may = i.name.starts_with("?") || i.name.starts_with("#") || dll.starts_with("MFC") || dll.starts_with("MSVC");
+            imports_throw_[at->second] = may && !i.name.starts_with("??1");
+        }
+    }
+    if (const auto to = callee(c->target)) {
+        if (destroying_.contains(static_cast<std::uint64_t>(*to))) return false;
+        if (in_.identified == nullptr) return true;
+        const auto known = in_.identified->find(*to);
+        return known == in_.identified->end() || !known->second.starts_with("??1");
+    }
+    if (const auto it = imports_throw_.find(nm->sym->name); it != imports_throw_.end()) return it->second;
+    return std::ranges::none_of(std::array<std::string_view, 4>{"CONCAT", "SUB", "ZEXT", "SEXT"}, [&](std::string_view n) { return nm->sym->name.starts_with(n); });
+}
+
+// The catches the decompiler was shown as part of their function (catch_frames.hpp), as the statement they were. Where that cannot be told from what it made
+// of them, the function says so: an exception goes through it.
+void Recoverer::write_catches(Fn& f) {
+    if (in_.catches == nullptr) return;
+    const auto shown = in_.catches->frames.find(f.va);
+    if (shown == in_.catches->frames.end()) return;
+    const auto marker = [&](std::uint64_t at) { return at >= static_cast<std::uint64_t>(in_.catches->memory); };
+    for (Node* n : ir::walk(f.tree)) {   // (the addresses of the markers are none of the program's)
+        const auto* at = n->origin ? std::get_if<ir::OriginAddresses>(n->origin.get()) : nullptr;
+        if (at == nullptr || std::ranges::none_of(at->at, marker)) continue;
+        ir::OriginAddresses own = *at;
+        std::erase_if(own.at, marker);
+        n->origin.reset();
+        if (!own.at.empty()) n->origin = std::make_shared<const ir::Origin>(std::move(own));
+    }
+    const catches::Writing with{.arena = *in_.arena,
+                                .type = [&](const symbols::cpp_eh::Handler& h) { return h.type.empty() ? TypeP() : exception_type(h.decorated.empty() ? h.type : h.decorated, 0); },
+                                .throws = [&](const Node& call) { return throws(call); }};
+    const std::string why = catches::write(f.tree, shown->second, with);
+    if (why.empty()) return;
+    ir::get<ir::MethodDecl>(f.tree)->comments.push_back("CodeBreaker: this function catches exceptions, which could not be written: " + why);
+    if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: the catches of %s are not written: %s\n", f.name.c_str(), why.c_str());
+}
+
 Node* Recoverer::function_node(Fn& f) {
     auto* m = ir::get<ir::MethodDecl>(f.tree);
     Ctx ctx;
     ctx.fn = &f;
     strip_seh(f.tree, &f);
+    write_catches(f);
     merge_frame_arrays(f.tree);
     note_tables(f.tree, ctx);
     note_passed_on(f.tree, ctx);
-    wire_try_catch(f);
+    if (in_.catches == nullptr || !in_.catches->frames.contains(f.va)) wire_try_catch(f);
     std::vector<Node*>& body = body_list(*m);
     for (Node* x : ir::walk(f.tree))
         if (const auto* a = ir::get<ir::Assign>(x); a != nullptr && !a->op && a->target != nullptr && a->value != nullptr)
@@ -2918,6 +2979,7 @@ Node* Recoverer::method_node(Fn& f) {
         n->kind = mk_.cast(bytes, n->type ? n->type : nm->sym->type)->kind;
     }
     strip_seh(f.tree);
+    write_catches(f);
     note_tables(f.tree, ctx);
     note_passed_on(f.tree, ctx);
     // (a local given the object at the start: the object by another name; the assignments go)

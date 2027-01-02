@@ -309,6 +309,28 @@ CB_TEST("engine.native_cpp.what_unoptimised_functions_give_back_is_as_it_was", [
     CB_CHECK(m.same);
 });
 
+// The catches of a program of Visual C++ 4.0 (handlers.cpp), optimised and not: each in the function it is a part of, and where the function goes on behind it, which
+// only the address the catch gives the runtime says: round a loop, behind the statement, or to a `return` nothing else of the function goes to.
+CB_TEST("engine.native_cpp.the_code_behind_a_catch_is_where_it_was", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    const fs::ScopedEnv old("CB_CPP_BEFORE_1998", "1");
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    for (const char* build : {"handlers_vc4_O2", "handlers_vc4_Od"}) {
+        std::string text;
+        const Measured m = measure(kit, build, "x86", &text);
+        CB_CHECK_EQ(m.tries, std::size_t{6});
+        CB_CHECK_EQ(m.catches, std::size_t{7});   // count has two
+        CB_CHECK(text.find("catch (...)") != std::string::npos && text.find("catch (Trouble *") != std::string::npos);
+        CB_CHECK(text.find("could not be written") == std::string::npos && text.find("codebreaker_try_keeps") == std::string::npos);
+        CB_CHECK(m.compiled);
+        CB_CHECK(m.same);
+    }
+});
+
 // The C++ library's string and vector: the compiler's own code for their members is identified by signature (the probe program's, built by the same
 // toolset: config/symbols/runtime_signatures.json) and a call of it is written as the library's (config/symbols/std_calls.txt), not decompiled.
 CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that_behave_the_same", [] {

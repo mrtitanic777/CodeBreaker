@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "core/arena.hpp"
+#include "decompile/catch_frames.hpp"
 #include "decompile/describe.hpp"
 #include "formats/pe.hpp"
 #include "symbols/cpp_classes.hpp"
@@ -48,6 +49,7 @@ struct Input {
     describe::Knowledge* knowledge = nullptr;
     const std::map<Va, std::string>* import_slots = nullptr;         // the imports by their slots: the name the engine gives each
     const std::map<Va, std::string>* identified = nullptr;           // the runtime library's functions identified by signature: their decorated names, by address                        // the system's functions' declarations: how many bytes of arguments an import takes
+    const catches::Shown* catches = nullptr;                         // the functions whose catches the decompiler was shown as part of them
 };
 
 struct Stats {

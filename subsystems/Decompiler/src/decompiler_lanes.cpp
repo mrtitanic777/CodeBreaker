@@ -935,19 +935,24 @@ std::map<Va, std::uint32_t> lanes_frame_depths(const formats::pe::Image& image, 
     return out;
 }
 
+// Lines put before a description's own bytes: the first that holds an address is the one read.
+bool lanes_say_first(const describe::PeDescription& description, std::span<const std::string> shown) {
+    const std::string text = fs::read_text(description.path);
+    const std::size_t at = text.find("bytes\t");
+    if (at == std::string::npos) return false;
+    std::string lines;
+    for (const std::string& l : shown) lines += l + "\n";
+    fs::write_text(description.path, text.substr(0, at) + lines + text.substr(at));
+    return true;
+}
+
 // Each `__try` of a module of 32-bit x86 code shown to the decompiler, in its description; the frames, for what is written from it.
 std::map<Va, tries::Frame> lanes_show_tries(const describe::PeDescription& description, const formats::pe::Image& image, std::span<const Va> starts,
                                             const std::filesystem::path& outdir) {
     if (image.header().machine != kMachineX86) return {};
     tries::Shown shown = tries::show(image, starts, outdir);
     for (const auto& [va, why] : shown.refused) log::debug(std::format("{}: the __try of {} is left as it is: {}", fs::to_text(description.path), hex(va), why));
-    if (shown.frames.empty()) return {};
-    const std::string text = fs::read_text(description.path);
-    const std::size_t at = text.find("bytes\t");   // (the first that holds an address is the one read)
-    if (at == std::string::npos) return {};
-    std::string lines;
-    for (const std::string& l : shown.lines) lines += l + "\n";
-    fs::write_text(description.path, text.substr(0, at) + lines + text.substr(at));
+    if (shown.frames.empty() || !lanes_say_first(description, shown.lines)) return {};
     return std::move(shown.frames);
 }
 
@@ -972,6 +977,31 @@ c_text::Decompiled Decompiler::raw_with_tries(const std::filesystem::path& modul
     out.renamed = std::move(description.renamed);
     out.placed = std::move(description.placed);
     out.stubs = std::move(description.stubs);
+    return out;
+}
+
+c_text::Decompiled Decompiler::raw_with_catches(const std::filesystem::path& module, const formats::pe::Image& image, std::vector<Va>& starts, const std::filesystem::path& outdir,
+                                                catches::Shown& shown) {
+    shown = catches::show(image, starts, outdir);
+    for (const auto& [va, why] : shown.refused) log::debug(std::format("{}: the catches of {} are left as they are: {}", fs::to_text(module), hex(va), why));
+    if (shown.frames.empty()) return raw_x86(module, starts, outdir, false);
+    std::erase_if(starts, [&](Va va) { return shown.handlers.contains(va); });
+    describe::PeDescription description = describe_module(module, image, starts, outdir);
+    if (!lanes_say_first(description, shown.lines)) throw Error(std::format("{}: a description with no bytes", fs::to_text(module)));
+    Run r = run(description.path, {}, RunOptions{.l2 = true, .write = false});
+    c_text::Decompiled out;
+    out.arena = trees_home();
+    out.texts = std::move(r.texts);
+    out.order = std::move(r.order);
+    out.by_va = std::move(r.by_va);
+    out.notes = std::move(r.notes);
+    out.numbered = std::move(description.by_number);
+    out.renamed = std::move(description.renamed);
+    out.placed = std::move(description.placed);
+    out.stubs = std::move(description.stubs);
+    std::erase_if(out.by_va, [&](const auto& f) { return f.first >= shown.memory; });   // (tries::kKeeps, which is no function of the program)
+    std::erase(out.order, tries::kKeeps);
+    out.notes.erase(std::string(tries::kKeeps));
     return out;
 }
 
@@ -1314,7 +1344,8 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
         ~Folded() { on = false; }
     };
     std::optional<Folded> folded(std::in_place, fold_pieces_);
-    c_text::Decompiled raw_out = raw(module, carved, scratch_for({"decompiler", stem}));
+    catches::Shown caught;
+    c_text::Decompiled raw_out = raw_with_catches(module, image, carved, scratch_for({"decompiler", stem}), caught);
     folded.reset();
     std::map<std::string, translate::ir::Node*> trees;
     for (const auto& [n, notes] : raw_out.notes)
@@ -1373,7 +1404,7 @@ bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, 
                     const auto named = identified.find(va);
                     names[va] = text::sanitize_identifier(named != identified.end() ? named->second.name : identified.at(va - 2).name);
                 }
-        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true, !by_name, &context_.environment->knowledge(), &slots, &identified_names});
+        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true, !by_name, &context_.environment->knowledge(), &slots, &identified_names, &caught});
     };
     cpp_l2::Recovered l2 = attempt(uses_std, !library_c.empty());
     if (uses_std && l2.stats.std_unwritten > 0) {

@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **C++ of 1990s programs: a `catch` stands where it was, and the function goes on behind it** (2027-01-01). In a 32-bit program of Visual C++ 2 to 6, a catch's code tells only the C++ runtime
+  where its function goes on. The decompiler is now shown the two as one function, so a catch that returns, goes round a loop or falls through is written so, in methods too, with the variables it
+  shares with the `try`. Where that cannot be told, a comment says the function catches exceptions. An inlined piece of code whose return lies in another part of the function goes on at the right place.
+
 - **`build --microsoft` takes a C++ program's functions from its C++** (2027-01-01): the recovered classes are compiled with Visual C++ 4.0 under the settings programs of its day were built with, and
   each function that comes out with the original's code and the original's addresses takes the place of its C or its instructions. The report says how many. Windows 95's CB32 and WB32 link this way.
 - **C++ of 1990s programs: a structure of eight bytes handed on by value is one argument** (2027-01-01), a `POINT` or a `SIZE`, where it was two numbers. With `CB_CPP_BEFORE_1998=1`.
