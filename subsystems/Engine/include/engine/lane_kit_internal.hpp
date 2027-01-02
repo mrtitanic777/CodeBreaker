@@ -20,6 +20,7 @@
 #include "decompile/decompiler.hpp"
 #include "engine/argument_sizes.hpp"
 #include "engine/lane_kit.hpp"
+#include "formats/ne.hpp"
 #include "formats/pe.hpp"
 #include "jobs/workers.hpp"
 #include "emulate/windows16.hpp"
@@ -63,6 +64,10 @@ private:
 
 // The 16-bit runner's surroundings (lane_kit_win16.cpp).
 emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, ArgumentSizes& sizes, emulate::native_trace::Governor& governor);
+
+// Tells the tables which exports of a 16-bit module the SDK declares with a result of four bytes though their C returns two, and which imports it declares so
+// (lane_kit_build.cpp). The gate has the sizes the C was written with, so a size told wrong is wrong on both sides and passed: LZEXPAND's LZSEEK lost its DX so.
+void add_declared_wide16(verify::gate16::IsolatedTables& tables, const formats::ne::Module& module, decompile::describe::Knowledge& known);
 
 // What the decompiler asks of the rest of CodeBreaker, answered from the symbol tables, the analyses and the readers.
 class KitEnvironment final : public decompile::decompiler::Environment {

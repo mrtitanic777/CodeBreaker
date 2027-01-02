@@ -32,6 +32,10 @@ struct CalledAt {
     bool makes_room = false;
 };
 
+// Which instructions of `body` the function comes to from its start; `cases`: the places its tables send to. What lies between its last return and the next name can
+// be another function's.
+std::vector<bool> reached(const std::vector<decompile::describe::Insn>& body, const std::set<std::int64_t>& cases);
+
 class PointerCalls {
 public:
     PointerCalls() = default;

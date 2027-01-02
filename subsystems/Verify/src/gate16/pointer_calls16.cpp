@@ -53,30 +53,6 @@ std::map<std::int64_t, std::size_t> index_of(const std::vector<Insn>& body) {
     return out;
 }
 
-// The instructions the function comes to from its start. What lies between its last return and the next name can be another function's, with a frame of its own.
-std::vector<bool> reached(const std::vector<Insn>& body, const std::map<std::int64_t, std::size_t>& index, const std::set<std::int64_t>& cases) {
-    std::vector<bool> out(body.size(), false);
-    std::vector<std::size_t> open{0};
-    const auto to_place = [&](std::int64_t at) {
-        if (const auto it = index.find(at); it != index.end()) open.push_back(it->second);
-    };
-    while (!open.empty()) {
-        std::size_t k = open.back();
-        open.pop_back();
-        for (; k < body.size() && !out[k]; ++k) {
-            const Insn& i = body[k];
-            out[k] = true;
-            if (is_return(i)) break;
-            if (!i.in_group(dsc::kGroupJump)) continue;
-            if (i.imm_first()) to_place(i.first_imm() & 0xFFFF);
-            else if (cases.empty()) return std::vector<bool>(body.size(), true);   // (a table nobody read)
-            else std::ranges::for_each(cases, to_place);
-            if (i.mn == "jmp" || i.mn == "ljmp") break;
-        }
-    }
-    return out;
-}
-
 // The frame the function's start makes: what it does up to its first jump, or the first call that is not the stack probe.
 Frame frame_of(const std::vector<Insn>& body, const std::vector<bool>& own, const std::function<CalledAt(const Insn&)>& called) {
     Frame out;
@@ -149,10 +125,34 @@ struct End {
 
 }  // namespace
 
+std::vector<bool> reached(const std::vector<Insn>& body, const std::set<std::int64_t>& cases) {
+    const std::map<std::int64_t, std::size_t> index = index_of(body);
+    std::vector<bool> out(body.size(), false);
+    std::vector<std::size_t> open{0};
+    const auto to_place = [&](std::int64_t at) {
+        if (const auto it = index.find(at); it != index.end()) open.push_back(it->second);
+    };
+    while (!open.empty()) {
+        std::size_t k = open.back();
+        open.pop_back();
+        for (; k < body.size() && !out[k]; ++k) {
+            const Insn& i = body[k];
+            out[k] = true;
+            if (is_return(i)) break;
+            if (!i.in_group(dsc::kGroupJump)) continue;
+            if (i.imm_first()) to_place(i.first_imm() & 0xFFFF);
+            else if (cases.empty()) return std::vector<bool>(body.size(), true);   // (a table nobody read)
+            else std::ranges::for_each(cases, to_place);
+            if (i.mn == "jmp" || i.mn == "ljmp") break;
+        }
+    }
+    return out;
+}
+
 PointerCalls::PointerCalls(const std::vector<Insn>& body, const std::function<CalledAt(const Insn&)>& called, const std::set<std::int64_t>& cases) {
     if (std::none_of(body.begin(), body.end(), through_pointer)) return;
     const std::map<std::int64_t, std::size_t> index = index_of(body);
-    const Frame frame = frame_of(body, reached(body, index, cases), called);
+    const Frame frame = frame_of(body, reached(body, cases), called);
     framed_ = frame.framed;
     const auto after_cs = [&](std::size_t k) { return k > 0 && body[k - 1].mn == "push" && body[k - 1].op_str == "cs" && !body[k].bytes.empty() && body[k].mn == "call"; };
     const auto cleaned_after = [&](std::size_t k) { return k + 1 < body.size() && taken_off(body[k + 1]).value_or(0) > 0; };

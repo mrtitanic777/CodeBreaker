@@ -27,6 +27,7 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "engine/argument_sizes.hpp"
+#include "engine/lane_kit_internal.hpp"
 #include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "store/verdicts.hpp"
@@ -160,6 +161,40 @@ CB_TEST("engine.lane_kit.an_import_by_name_has_the_size_its_module_says", [] {
 });
 
 // A module the corpus has not got, by its folder: the size of an export by name and by number, read from its code.
+// The gate compares DX of an export that the SDK gives four bytes, whatever size the decompiler told.
+CB_TEST("engine.lane_kit.an_export_declared_as_four_bytes_is_judged_as_such", [] {
+    struct Sdk final : decompile::describe::Knowledge {
+        std::optional<decompile::describe::Declared> declared16(std::string_view name) override {
+            decompile::describe::Declared d;
+            if (name == "first" || name == "inner" || name == "told" || name == "_llseek") d.returns = "LONG";
+            else if (name == "second") d.returns = "int";
+            else if (name == "third") d.returns = "void NEAR *";
+            else return std::nullopt;
+            return d;
+        }
+        std::optional<std::string> export_name(std::string_view module, std::uint32_t ordinal) override {
+            return module == "KERNEL" && ordinal == 84 ? std::optional<std::string>("_llseek") : std::nullopt;
+        }
+    } sdk;
+    const formats::ne::Module m = formats::ne::Module::open_file(testing::data_path("formats/testdata/lzexpand.dll"));
+    std::vector<formats::ne::Entry> out;
+    for (const formats::ne::Entry& e : m.entries())
+        if (e.kind != formats::ne::Entry::Kind::Unused && (e.flags & 1)) out.push_back(e);
+    CB_CHECK(out.size() >= 3);
+    verify::gate16::IsolatedTables tables;
+    tables.wide = {"told"};
+    tables.place["told"] = {out[0].segment, out[0].offset};
+    const auto place = [&](const std::string& name, const formats::ne::Entry& e, std::uint32_t further) { tables.place[name] = {e.segment, e.offset + further}; };
+    place("first", out[0], 0);
+    place("second", out[1], 0);
+    place("third", out[2], 0);
+    place("inner", out[0], 1);   // (no export, whatever its name)
+    engine::kit_detail::add_declared_wide16(tables, m, sdk);
+    CB_CHECK(tables.wide == (std::vector<std::string>{"told"}));
+    CB_CHECK(tables.declared_wide == (std::vector<std::string>{"first"}));
+    CB_CHECK(tables.wide_imports == (std::vector<std::string>{"KERNEL.@84"}));
+});
+
 CB_TEST("engine.lane_kit.an_import_has_the_size_the_module_beside_says", [] {
     const config::Config config = kit_main_config();
     fs::ScopedTempDir state("cb-lane-kit");

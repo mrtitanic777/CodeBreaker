@@ -52,6 +52,8 @@ struct IsolatedTables {
     };
     OrderedMap<std::string, Function> funcs;
     std::vector<std::string> wide;                       // sorted
+    std::vector<std::string> declared_wide;              // sorted: not in `wide`, as the C returns two bytes, and the SDK declares them with four
+    std::vector<std::string> wide_imports;               // sorted: the imports it declares so, "KERNEL.@84"
     std::map<std::string, core16::SegOff> place;         // name -> (segment, offset) in the original
 
     // The tables as a document (the form the engine hands the gate: {"funcs": {name: [removes, far, byte]}, "wide": [...], "place": {name: [seg, off]}}).
