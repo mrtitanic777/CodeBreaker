@@ -1458,13 +1458,18 @@ bool FlowInfo::testHardInlineRestrictions(Funcdata *inlinefd,PcodeOp *op,Address
 
 {
   if (!inlinefd->getFuncProto().isNoReturn()) {
-    list<PcodeOp *>::iterator iter = op->getInsertIter();
-    ++iter;
-    if (iter == obank.endDead()) {
+    // What follows the CALL in the list is not always what it falls through to: where that was reached by another way before, its ops stand elsewhere,
+    // and the in-lined code would go on at whatever was traced next. (WB32 of Windows 95, 40E378: the end of an object's life went on in a catch.)
+    map<Address,VisitStat>::const_iterator miter = visited.upper_bound(op->getAddr());
+    if (miter != visited.begin()) --miter;
+    if (miter == visited.end() || visited.find((*miter).first + (*miter).second.size) == visited.end()) {
       inline_head->warning("No fallthrough prevents inlining here",op->getAddr());
       return false;
     }
-    PcodeOp *nextop = *iter;
+    const Address fallthru((*miter).first + (*miter).second.size);
+    list<PcodeOp *>::iterator iter = op->getInsertIter();
+    ++iter;
+    PcodeOp *nextop = (iter != obank.endDead() && (*iter)->getAddr() == fallthru) ? *iter : target(fallthru);
     retaddr = nextop->getAddr();
     if (op->getAddr() == retaddr) {
       inline_head->warning("Return address prevents inlining here",op->getAddr());

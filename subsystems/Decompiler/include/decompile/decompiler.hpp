@@ -58,6 +58,7 @@
 #include "core/json_fwd.hpp"
 #include "core/ordered_map.hpp"
 #include "core/core16_types.hpp"
+#include "decompile/catch_frames.hpp"
 #include "decompile/c_text.hpp"
 #include "decompile/held_text.hpp"
 #include "decompile/describe.hpp"
@@ -360,6 +361,9 @@ public:
                          const RunOptions& options = {});
     // raw() of a 32-bit x86 module; `pack`: its trees packed (c_text::Decompiled::packed).
     c_text::Decompiled raw_x86(const std::filesystem::path& module, std::span<const Va> starts, const std::filesystem::path& outdir, bool pack);
+    // The same with each 32-bit `catch` shown as part of its function (catch_frames.hpp): those are in `shown`, and their code is no function of `starts` any more.
+    c_text::Decompiled raw_with_catches(const std::filesystem::path& module, const formats::pe::Image& image, std::vector<Va>& starts, const std::filesystem::path& outdir,
+                                        catches::Shown& shown);
 
     // A document of the L2 library's (JSON) made a node of this decompiler's arena.
     translate::ir::Node* node_of(const Json& l2_document);

@@ -145,12 +145,13 @@ std::map<std::uint64_t, std::uint64_t> destructors(const formats::pe::Image& ima
     const Memory m(image);
     const auto sections = image.sections();
     for (const std::uint64_t piece : cleanups(image)) {
-        // (what puts the object's address in ECX, and the jump: `lea` or `mov ecx, [ebp + n]`, `add ecx, n`, each with a byte or four)
+        // (what puts the object's address in ECX, and the jump: `lea` or `mov ecx, [ebp + n]`, `add ecx, n`, each with a byte or four. Code built without
+        // optimisation calls it and returns: `lea ecx, [ebp-10h] / call ~Words / ret`, as 73 destructors of Windows 95's WB32 are reached)
         for (std::uint64_t at = piece; at < piece + 24;) {
-            const auto code = image.read_rva(at - m.base, 5);
-            if (!code || code->size() < 5) break;
+            const auto code = image.read_rva(at - m.base, 6);
+            if (!code || code->size() < 6) break;
             const std::uint8_t op = (*code)[0], modrm = (*code)[1];
-            if (op == 0xE9) {
+            if (op == 0xE9 || (op == 0xE8 && at != piece && (*code)[5] == 0xC3)) {
                 const std::uint32_t to = static_cast<std::uint32_t>(at) + 5 + ((*code)[1] | (*code)[2] << 8 | (*code)[3] << 16 | static_cast<std::uint32_t>((*code)[4]) << 24);
                 if (std::ranges::any_of(sections, [&](const auto& s) { return s.is_code() && to >= m.base + s.virtual_address && to < m.base + s.virtual_address + s.virtual_size; }))
                     out.emplace(piece, to);
