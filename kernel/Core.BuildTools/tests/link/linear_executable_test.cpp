@@ -91,6 +91,20 @@ CB_TEST("link.le.what_the_drivers_block_says", [] {
     CB_CHECK(is_refused);
 });
 
+// As in SBAWE: a second export, and a 0 behind each entry, so that Windows reads the first only.
+CB_TEST("link.le.a_numbered_second_export", [] {
+    const File f = file("export T_DDB.1 export begin.2 segment class 'ICODE' discardable ", {driver()});
+    CB_CHECK_EQ(f.table(0x5C, 0x68), "01030100" "0308000000" "00" "01030200" "0301000000" "00");
+    CB_CHECK_EQ(f.field(0x80), 0x200u);
+    bool is_refused = false;
+    try {
+        file("export T_DDB.1 export begin ", {driver()});
+    } catch (const linking::Fault&) {
+        is_refused = true;
+    }
+    CB_CHECK(is_refused);
+});
+
 // An address over the end of a page stands with both pages.
 CB_TEST("link.le.a_relocation_over_two_pages", [] {
     Object o("a");

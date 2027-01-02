@@ -295,6 +295,44 @@ std::vector<Export> Module::exports() const {
     return out;
 }
 
+std::vector<Export> Module::exports_behind_the_mark() const {
+    constexpr std::uint64_t kHead = 4, kEntry = 5;   // count, kind, object; then flags and offset of each
+    constexpr std::uint8_t kOffsets32 = 3;
+    const ByteView d = *data_;
+    const auto number = [&](std::uint64_t at, int size) {
+        std::uint32_t n = 0;
+        for (int k = size; k-- > 0;) n = n << 8 | d[at + static_cast<std::uint64_t>(k)];
+        return n;
+    };
+    std::vector<Export> out;
+    const std::vector<EntryPoint> read = entries();
+    if (read.empty() || is_member()) return out;
+    const std::vector<NameOrdinal> named = names().second;
+    std::uint32_t ordinal = read.back().ordinal + 1;
+    const std::uint64_t end = std::min<std::uint64_t>(fixup_page_, d.size());
+    for (std::uint64_t at = entrytab_ + entry_table_size(); at < end;) {
+        const std::uint8_t count = d[at];
+        if (count == 0) {
+            ++at;
+            continue;
+        }
+        if (at + kHead + count * kEntry > end || d[at + 1] != kOffsets32) break;
+        const std::uint32_t object = number(at + 2, 2);
+        at += kHead;
+        for (std::uint8_t k = 0; k < count; ++k, at += kEntry, ++ordinal)
+            for (std::size_t n = 1; n < named.size(); ++n) {
+                if (named[n].ordinal != ordinal) continue;
+                Export x;
+                x.name = named[n].name;
+                x.ordinal = ordinal;
+                x.object = object;
+                x.offset = number(at + 1, 4);
+                out.push_back(std::move(x));
+            }
+    }
+    return out;
+}
+
 // ---- fix-ups ----------------------------------------------------------------------------------------------
 
 std::vector<std::pair<Place, Fixup>> Module::fixups() const {

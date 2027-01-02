@@ -224,6 +224,8 @@ public:
     std::vector<EntryPoint> entries() const;
     std::size_t entry_table_size() const;
     std::vector<Export> exports() const;
+    // Entries that stand behind the table's end mark, which Windows does not read: a linker put a mark behind each entry (SBAWE's second one). Only those with a name.
+    std::vector<Export> exports_behind_the_mark() const;
 
     // ---- fix-ups ----------------------------------------------------------------------------------------------
     // Every patched place and its target (import by ordinal and internal references; by-name and entry

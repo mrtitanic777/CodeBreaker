@@ -185,6 +185,15 @@ Writer::Writer(const le::Module& image, const platforms::Decoder& decoder, Servi
             if (e.name && text::is_identifier(*e.name) && Place{e.object, e.offset} == descriptor_->where) name = *e.name;
         names_[descriptor_->where] = name;
     }
+    // (SBAWE's _vxdPlugAndPlayConfigHandler @2 stands behind the mark that ends the table for Windows; its .def names it all the same)
+    for (const le::Export& e : image.exports_behind_the_mark()) {
+        const Place at{e.object, e.offset};
+        const auto ob = objects_.find(e.object);
+        if (ob == objects_.end() || e.offset >= ob->second.size || !text::is_identifier(*e.name) || (descriptor_ && at == descriptor_->where)) continue;
+        names_[at] = *e.name;
+        ob->second.labels.insert(at.offset);
+        published_.insert(at);
+    }
 
     decode();
     // places inside an instruction, and every name that will be needed, before writing starts
@@ -647,7 +656,7 @@ Writer::Text Writer::source(const std::set<Place>* good) {
                 if (ends.contains(a)) {   // (each function a fragment of its own)
                     out.part(starts.at(Place{i, a}), "function", translate::ir::OriginSegment{name, i, a}, static_cast<std::uint64_t>(ends.at(a) - a));
                 }
-                if (descriptor_ && Place{i, a} == descriptor_->where) out.append("public " + label(i, a));
+                if ((descriptor_ && Place{i, a} == descriptor_->where) || published_.contains(Place{i, a})) out.append("public " + label(i, a));
                 out.append(label(i, a) + ":");
             }
             if (ob.ins.contains(a) && !ob.fix.contains(a)) {   // (bytes the loader patches from their first are an address, not an instruction)
