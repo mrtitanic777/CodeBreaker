@@ -140,8 +140,8 @@ struct Kept {
     std::vector<Va> words;   // where the relocation table's words are, sorted: no instruction begins at one, so no function does
     std::set<Va> read;       // the tables of bytes or words beside the code that `mov dl, [eax + table]` reads: a `switch`'s case numbers
     bool driver = false;     // a program of the kernel's side: its functions read and write ports
-    std::set<Va> slots;      // the import address table's (with_import_slots)
     std::set<Va> pointers;   // the variables among the code that hold an address, where something names them
+    std::set<Va> slots;      // the import address table's (with_import_slots)
 };
 Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> sections) {
     const Va base = static_cast<Va>(image.header().image_base);
