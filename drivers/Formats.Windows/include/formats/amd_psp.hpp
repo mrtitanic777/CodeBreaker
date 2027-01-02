@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,23 @@ struct Directory {
     std::string mark;              // "$PSP", "$PL2", "$BHD", "$BL2"
     std::vector<Entry> entries;
 };
+
+// What a processor-microcode entry (type 0x66) says about itself. The body of the patch -- the microcode words -- is an undocumented AMD
+// format and stays opaque; only this header is readable. A patch carries a BCD date, the patch's own id, and a 16-bit "equivalence id"
+// that stands for the processor's signature (CPUID), from which the family, model and stepping follow.
+struct Microcode {
+    std::string date;                  // "2026-06-20"
+    std::uint32_t patch_id = 0;        // e.g. 0x0B40410E
+    std::uint16_t equivalent = 0;      // e.g. 0xB441
+    std::uint32_t cpuid = 0;           // the processor signature it is built from, e.g. 0x00B40F41
+    std::uint8_t family = 0, model = 0, stepping = 0;
+    std::string codename;              // "Granite Ridge"; empty when the family/model is not known here
+    std::string processor;             // "Granite Ridge (Ryzen 9000 desktop)", or "Family 1Ah, model 44h" when the codename is unknown
+    bool is_signed = false;            // carried inside a $PS1 signing wrapper
+};
+
+// Read a processor-microcode patch's header (`data` is the entry's bytes as stored). Nothing when it does not read as one.
+std::optional<Microcode> microcode(ByteView data);
 
 // Every directory in the image whose checksum is right, in the order they are stored.
 std::vector<Directory> directories(ByteView image);

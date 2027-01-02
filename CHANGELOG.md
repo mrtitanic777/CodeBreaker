@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Each AMD microcode patch in a BIOS says which chip it is for** (2027-01-01). In an AMD flash image, `extract` and `contents.txt` now read the header of every processor-microcode patch: its
+  date, its patch id, and the processor it updates, worked out from the patch's equivalence id — so a patch shows as "Granite Ridge, 2026-06-20, patch 0B40410E" instead of an anonymous blob, and the
+  saved file carries the chip's codename. The body of a patch, the microcode itself, is an undocumented AMD format and stays opaque; only the header is read.
 - **UEFI firmware is read** (2027-01-01). `inspect`, `list` and `extract` take the BIOS image of a PC of today, as the board's maker offers it: every firmware volume through every level, its
   programs as `.efi` files with their own names, pictures and ACPI tables, the settings with their default values, Intel's flash regions, and what AMD's chips hold for the security processor. LZMA
   (with and without its x86 filter), EFI and Tiano compression, gzip and AMD's zlib sections are unpacked; programs with the short TE header get their PE headers back, so every other command reads

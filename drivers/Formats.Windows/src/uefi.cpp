@@ -858,7 +858,11 @@ std::string psp_entry_name(const amd_psp::Directory& d, const amd_psp::Entry& e)
     std::string out = std::format("{:02X}", e.type);
     if (e.subprogram != 0) out += std::format(".{:X}", e.subprogram);
     if (d.mark[1] == 'B' && e.flags != 0) out += std::format("-{:04X}", e.flags);
-    return name.empty() ? out : out + " " + name;
+    if (name.empty()) return out;
+    out += " " + name;
+    if (e.type == 0x66)   // processor microcode: the codename of the chip it is for (the body of the patch stays opaque)
+        if (const auto mc = amd_psp::microcode(e.data); mc && !mc->codename.empty()) out += " " + mc->codename;
+    return out;
 }
 
 }  // namespace
@@ -876,6 +880,9 @@ std::string contents_text(const Image& image) {
                 continue;
             }
             out += std::format("  {:>8} {:>9}  {}", e.present ? std::format("{:08X}", e.offset) : "-", e.size, psp_entry_name(d, e));
+            if (e.type == 0x66)
+                if (const auto mc = amd_psp::microcode(e.data); mc)
+                    out += std::format(", {}, patch {:08X}, CPUID {:06X}{}", mc->date, mc->patch_id, mc->cpuid, mc->is_signed ? ", signed" : "");
             if (!e.version.empty()) out += ", version " + e.version;
             if (e.encrypted) out += ", encrypted";
             if (e.packed) out += std::format(", packed ({} bytes unpacked)", e.data.size());
@@ -1013,7 +1020,10 @@ std::optional<UefiVolume> UefiVolume::try_open(const std::filesystem::path& file
     for (amd_psp::Directory& d : image.psp) {
         const std::string folder = std::format("psp/{:08x}-{}", d.offset, d.mark.substr(1));
         for (amd_psp::Entry& e : d.entries)
-            if (e.present && !is_blank(e.data)) add(names.take(folder, psp_entry_name(d, e), "bin"), std::move(e.data), e.offset);
+            if (e.present && !is_blank(e.data)) {
+                const std::string path = names.take(folder, psp_entry_name(d, e), "bin");   // before the move: the name reads e.data
+                add(path, std::move(e.data), e.offset);
+            }
     }
     return v;
 }

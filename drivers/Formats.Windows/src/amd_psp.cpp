@@ -112,7 +112,58 @@ Directory read_directory(ByteView image, std::uint64_t at, std::string_view mark
     return d;
 }
 
+// Two BCD digits (0x26 -> 26). 0xFF and other non-decimal nibbles give a number over 99, which the caller reads as "not a date".
+std::uint32_t bcd(std::uint8_t byte) { return (byte >> 4) * 10 + (byte & 0x0F); }
+
+// The processor this patch is for, in words; empty when the family/model is not one named here. The market name is in parentheses. The
+// microcode equivalence id packs the processor's CPUID as 0x00<hi>0F<lo>, so family 19h is Zen 4 and 1Ah is Zen 5, and the model says the
+// design: these are the lines an AM5 desktop board such as this one carries (Raphael, Phoenix, Granite Ridge, Krackan).
+std::string_view cpu_codename(std::uint8_t family, std::uint8_t model) {
+    if (family == 0x19) {   // Zen 4
+        if (model >= 0x10 && model <= 0x1F) return "Genoa / Storm Peak";
+        if (model >= 0x60 && model <= 0x6F) return "Raphael (Ryzen 7000 desktop)";
+        if (model >= 0x70 && model <= 0x74) return "Phoenix (Ryzen 7040 / 8000G)";
+        if (model >= 0x75 && model <= 0x77) return "Hawk Point (Ryzen 8040 / 8000G)";
+        if (model >= 0x78 && model <= 0x7F) return "Phoenix 2 (Ryzen 8000 hybrid)";
+    } else if (family == 0x1A) {   // Zen 5
+        if (model <= 0x0F) return "Turin (server)";
+        if (model >= 0x20 && model <= 0x2F) return "Strix Point (Ryzen AI 300)";
+        if (model >= 0x40 && model <= 0x4F) return "Granite Ridge (Ryzen 9000 desktop)";
+        if (model >= 0x60 && model <= 0x6F) return "Krackan Point (Ryzen AI 300)";
+        if (model == 0x70) return "Strix Halo (Ryzen AI Max)";
+    }
+    return {};
+}
+
 }  // namespace
+
+std::optional<Microcode> microcode(ByteView data) {
+    const std::size_t at = starts_with(data, 0x10, "$PS1") ? kEntryHead : 0;
+    if (data.size() < at + 0x20) return std::nullopt;
+    const ByteView h = data.subspan(at);
+    // Date: 0x26 0x20 0x06 0x20 -> year 2026, then month and day (whichever ordering is a real month/day).
+    const std::uint32_t year = bcd(h[1]) * 100 + bcd(h[0]);
+    const std::uint32_t a = bcd(h[2]), b = bcd(h[3]);
+    std::uint32_t month = 0, day = 0;
+    if (a >= 1 && a <= 12 && b >= 1 && b <= 31) { month = a; day = b; }
+    else if (b >= 1 && b <= 12 && a >= 1 && a <= 31) { month = b; day = a; }
+    if (month == 0 || year < 2015 || year > 2035) return std::nullopt;   // not a microcode patch header we understand
+
+    Microcode m;
+    m.is_signed = at != 0;
+    m.date = std::format("{:04}-{:02}-{:02}", year, month, day);
+    m.patch_id = le32(h, 0x04);
+    m.equivalent = le16(h, 0x18);
+    m.cpuid = (static_cast<std::uint32_t>(m.equivalent & 0xFF00) << 8) | 0x0F00 | (m.equivalent & 0x00FF);
+    m.family = static_cast<std::uint8_t>(0x0F + ((m.cpuid >> 20) & 0xFF));
+    m.model = static_cast<std::uint8_t>(((m.cpuid >> 16 & 0x0F) << 4) | (m.cpuid >> 4 & 0x0F));
+    m.stepping = static_cast<std::uint8_t>(m.cpuid & 0x0F);
+    const std::string_view named = cpu_codename(m.family, m.model);
+    m.processor = named.empty() ? std::format("Family {:02X}h, model {:02X}h", m.family, m.model) : std::string(named);
+    const std::size_t paren = named.find(" (");   // the short codename, for a file name: "Granite Ridge"
+    m.codename = named.empty() ? std::string() : std::string(named.substr(0, paren));
+    return m;
+}
 
 std::vector<Directory> directories(ByteView image) {
     std::vector<Directory> out;
