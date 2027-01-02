@@ -190,7 +190,6 @@ CB_TEST("source.readable.a_structure_by_value_is_its_words", [] {
 
 CB_TEST("source.readable.a_quote_as_a_character", [] {
     Machine m;
-    m.needs_parameter_names();
     translate::l2::Made stored("m", "");
     stored.add("f", "void f(void)\n\n{\n  char *pcVar1;\n  char *pcVar2;\n  \n  pcVar1 = (char *)LocalAlloc(0x40,0x10);\n  *pcVar1 = '\\\"';\n"
                     "  pcVar2 = pcVar1;\n  pcVar1[1] = '\\\"';\n  LocalFree(pcVar1);   /* the function's own */\n}\n");
