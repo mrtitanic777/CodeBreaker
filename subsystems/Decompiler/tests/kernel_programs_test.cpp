@@ -122,3 +122,22 @@ CB_TEST("decompile.kernel_programs.a_negative_long_of_16_bit_code_is_written_as_
     // (without its L a 16-bit compiler reads 0x8000 as unsigned, and minus that is 32768)
     CB_CHECK(text.find("-0x8000L") != std::string::npos || text.find("-0x8001L") != std::string::npos);
 });
+
+// TAPI's 9:0082 has `iVar14 - 0x18U >> 2` of a signed long: 18h is an int without a sign there, which becomes a long, and the shift kept the sign.
+CB_TEST("decompile.kernel_programs.an_unsigned_long_of_16_bit_code_is_written_as_a_long", [] {
+    const stdfs::path program = decompiler_program();
+    const stdfs::path languages = stdfs::path(CB_SOURCE_DIR).parent_path() / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(languages)) throw cb::testing::Skipped("needs the checkout's language files");
+    const cb::fs::ScopedTempDir dir("kernel_programs");
+    // push bp / mov bp,sp / les bx,[bp+8] / cmp dword ptr [bp+4],0 / jl out / mov eax,[bp+4] / sub eax,18h / shr eax,2 / mov es:[bx],eax / out: pop bp / ret
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0xC4, 0x5E, 0x08, 0x66, 0x83, 0x7E, 0x04, 0x00, 0x7C, 0x10, 0x66, 0x8B, 0x46, 0x04, 0x66, 0x83, 0xE8, 0x18,
+                            0x66, 0xC1, 0xE8, 0x02, 0x66, 0x26, 0x89, 0x07, 0x5D, 0xC3};
+    cb::fs::write_file(dir.path() / "code.bin", code);
+    cb::fs::write_text(dir.path() / "description.txt", "arch\tx86:LE:16:Protected Mode:default\nbytes\t10000000\t" + cb::fs::to_text(dir.path() / "code.bin") +
+                                                           std::format("\t0\t{:x}\nF\t10000000\tlow\t0\n", code.size()));
+    cb::process::ProcessSpec spec;
+    spec.argv = {cb::fs::to_text(program), cb::fs::to_text(dir.path() / "description.txt"), "--at", "10000000"};
+    spec.env["CB_LANGUAGES"] = cb::fs::to_text(languages);
+    const std::string text(cb::as_text(cb::process::run(spec).out));
+    CB_CHECK(text.find("0x18UL >> 2") != std::string::npos);
+});
