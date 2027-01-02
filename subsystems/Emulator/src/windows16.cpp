@@ -1680,6 +1680,10 @@ private:
             uc_.emu_stop();
             return;
         }
+        if (setup_.interrupts && hit.api == "KERNEL.@102") {   // (told by its registers, as its `int 21h` is: a rebuild's C may take either)
+            hit.interrupt = 0x21;
+            interrupt_registers(hit);
+        }
         hit.args_stack = args_stack;
         hit.own_arguments = own_arguments(spn + 4, args_stack.size());
         hit.n = n;

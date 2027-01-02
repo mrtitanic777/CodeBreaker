@@ -1597,13 +1597,14 @@ void PrintC::push_integer(uintb val,int4 sz,bool sign,tagtype tag,
     t << 'U';			// Force unsignedness explicitly
   // (an unsigned constant wider than an int is sized too: `x - 8U` with a 64-bit signed x is signed in C -- 8U is an unsigned
   // int, converted to long long -- where the code compared unsigned; `8ULL` keeps the operation the 64-bit unsigned one it is)
-  // (8 bytes only for now: the 16-bit lanes' 4-byte unsigned constants are the same case, kept as they are until their gate runs)
+  // (so does one of 4 bytes where an int has 2 and its digits fit one: TAPI's 9:0082 has `iVar14 - 0x18U >> 2`, and the long that 18h became was shifted with
+  // its sign; 0x12345U is a long already)
   // (a negative constant wider than an int whose digits only fit an unsigned int: C reads 0x8001 of a 16-bit compiler as unsigned, so
   // `-0x8001` is 0x7fff there, not -32769)
   const int4 int_size = glb->types->getSizeOfInt();
   const bool wraps_as_int = print_negsign && displayFormat != Symbol::force_dec && displayFormat != Symbol::force_char &&
     sz > int_size && val > (calc_mask(int_size) >> 1) && val <= calc_mask(int_size);
-  if (force_sized_token || wraps_as_int || (force_unsigned_token && sz > 4 && sz > int_size))
+  if (force_sized_token || wraps_as_int || (force_unsigned_token && sz > int_size && (sz > 4 || val <= calc_mask(int_size))))
     t << sizeSuffix;
 
   pushAtom(Atom(t.str(),tag,EmitMarkup::const_color,op,vn,val));

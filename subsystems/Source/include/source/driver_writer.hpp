@@ -168,6 +168,7 @@ private:
     const platforms::Decoder& decoder_;
     ServiceLabel service_label_;
     std::optional<formats::le::Descriptor> descriptor_;
+    std::set<Place> published_;   // what else the linker is to find by its name: exports behind the end mark of the table
     std::map<std::uint32_t, Object> objects_;
     std::map<std::uint32_t, std::unordered_map<Off, std::optional<Step>>> memo_;   // lookup only: what decoding at an offset gave
     std::map<Place, std::string> names_;                                            // lookup only

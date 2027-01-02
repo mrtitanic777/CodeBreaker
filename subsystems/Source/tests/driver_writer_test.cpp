@@ -254,6 +254,23 @@ CB_TEST("source.driver_writer.the_descriptor_block_has_the_name_it_is_exported_u
     CB_CHECK(text.find("public VIOS_DDB\nVIOS_DDB:\n") != std::string::npos);
 });
 
+// SBAWE's second export: its entry stands behind the mark that ends the table, and the .def that names it did not link.
+CB_TEST("source.driver_writer.an_export_behind_the_end_of_the_table_has_its_name", [] {
+    const formats::le::Module image = formats::le::Module::from_buffer(fs::read_file(drw_driver("bios.vxd")));
+    const formats::le::Place where = image.descriptor()->at_control.value();
+    formats::le::Parts parts = image.parts();
+    std::vector<formats::le::NameOrdinal> named = image.names().second;
+    named.push_back({"_behind", 2});
+    parts.nonresident = named;
+    Bytes& table = parts.entry_table;   // (one entry and the mark)
+    table.insert(table.end(), {1, 3, static_cast<std::uint8_t>(where.object), 0, 3, static_cast<std::uint8_t>(where.offset), static_cast<std::uint8_t>(where.offset >> 8), 0, 0, 0});
+    const fs::ScopedTempDir folder("cb_driver_writer_behind");
+    fs::write_file(folder.path() / "behind.vxd", formats::le::write_parts(parts));
+    const std::string text = DrwWritten(folder.path() / "behind.vxd").writer->source(nullptr).text;
+    CB_CHECK(text.find("public _behind\n_behind:\n") != std::string::npos);
+    CB_CHECK_EQ(formats::le::Module::open(folder.path() / "behind.vxd").exports().size(), std::size_t{1});   // (Windows reads to the mark)
+});
+
 CB_TEST("source.driver_writer.a_service_call_is_the_int_and_its_two_words_with_the_service_named_beside", [] {
     DrwWritten d(drw_driver("bios.vxd"));
     const Writer::Text written = d.writer->source(nullptr);

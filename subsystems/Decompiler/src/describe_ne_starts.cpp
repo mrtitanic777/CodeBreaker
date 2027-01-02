@@ -322,6 +322,13 @@ void stack_probe_calls_as_sub(Bytes& code, const std::function<ByteView(std::uin
     }
 }
 
+void dos_call_as_interrupt(Bytes& code, std::int64_t at) {
+    constexpr std::uint8_t kInterrupt[] = {0xCD, 0x21, 0x90, 0x90, 0x90};   // int 21h / nop x 3, as long as the call
+    const std::size_t from = static_cast<std::size_t>(at);
+    if (at < 0 || from + std::size(kInterrupt) > code.size() || code[from] != 0x9A) return;
+    std::copy(std::begin(kInterrupt), std::end(kInterrupt), code.begin() + at);
+}
+
 bool framed_by_windows_prologue(ByteView original, std::int64_t off) {
     const std::int64_t n = static_cast<std::int64_t>(original.size());
     if (off < 0 || off + 5 > n || original[static_cast<std::size_t>(off)] != 0xE8) return false;

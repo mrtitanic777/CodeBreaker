@@ -87,7 +87,10 @@ private:
                 last = std::max(last, exports_.back().ordinal);
             }
         std::ranges::stable_sort(exports_, {}, &Export::ordinal);
-        if (!is_like_link_ && exports_.size() != 1) throw Fault(fault::kNotOneExport, "a driver has one export, the block that describes it, and no other");
+        // (SBAWE has a second, numbered 2 behind the block's 1; nothing less than all of them numbered from 1 on is taken for that)
+        bool are_numbered = !exports_.empty();
+        for (std::size_t i = 0; i < exports_.size(); ++i) are_numbered = are_numbered && exports_[i].what.ordinal == i + 1;
+        if (!is_like_link_ && exports_.size() != 1 && !are_numbered) throw Fault(fault::kNotOneExport, "a driver has one export, the block that describes it, and no other");
     }
 
     void fix(std::size_t module, std::size_t segment, const Fixup& f) {
@@ -195,7 +198,7 @@ private:
     static constexpr std::uint8_t kExported = 1, kSharedData = 2;
     // Runs of ordinals in one object: count, kind, object, and for each its flags and offset. A run of kind 0 stands for numbers that are free.
     Bytes entries() const {
-        if (is_like_link_) return entries_of_link();
+        if (is_like_link_ || exports_.size() > 1) return entries_of_link();        // (SBAWE was linked so, in the place of pages and with the flags of the others)
         Bytes out;
         std::uint32_t last = 0;
         for (std::size_t i = 0; i < exports_.size();) {

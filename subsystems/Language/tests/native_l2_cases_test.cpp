@@ -268,6 +268,18 @@ CB_TEST("translate.native_l2.c_backend.a_record_that_says_its_size_holds_what_li
     CB_CHECK(c.find("  int4 iStack_20;\n    uint1 codebreaker_gap1 [22];\n  int2 iStack_6;\n  int2 iStack_4;\n  } codebreaker_frame;") != std::string::npos);
     CB_CHECK(c.find("codebreaker_frame.iStack_6 = codebreaker_frame.iStack_4;") != std::string::npos);
     CB_CHECK(written(0x40).find("codebreaker_frame.iStack_4") == std::string::npos);   // (more than the frame has: a number like any other)
+    // (a far pointer in it, declared whole, and its second word's own declaration, which nothing names: TAPI's LOPENDIALASST)
+    const cb::Json far = {{"kind", "ptr"}, {"space", "far"}, {"to", word}};
+    written(0x1e);
+    cb::Json& body = args[0]["$v"]["body"];
+    body[1] = local("_piStack_8", far);
+    body[2] = local("iStack_6", word);
+    body[4] = set(name("_piStack_8", far), number(0));
+    body.erase(body.begin() + 6);
+    const auto [status, text] = cb::translate::ctree::call(found->second[0].fn, args.dump());
+    CB_CHECK_EQ(status, 0);
+    const std::string f = status == 0 ? cb::json::parse(text)["$t"][0].get<std::string>() : text;
+    if (f.find("  int4 iStack_20;\n    uint1 codebreaker_gap1 [20];\n  int2 __far *_piStack_8;\n") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, f);
 });
 
 // A near pointer beside a far one is compared with its offset (SETUPX's 2:5CCE: made far, it had DS for its segment and was never equal); and a far pointer

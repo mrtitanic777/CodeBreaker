@@ -134,6 +134,12 @@ static bool to_far_pointer(const ir::Type* t) {
     return inner != nullptr && inner->space == ir::AddressSpace::Far;
 }
 
+static bool of_far_pointers(const ir::Type* t) {
+    const auto* array = t != nullptr ? std::get_if<ir::ArrayType>(&t->body) : nullptr;
+    const auto* elem = array != nullptr && array->elem.get() != nullptr ? std::get_if<ir::PtrType>(&array->elem->body) : nullptr;
+    return elem != nullptr && elem->space == ir::AddressSpace::Far;
+}
+
 // A pointer that is a 32-bit offset (`__near32`), or one to such a pointer, as C declares it but for its last star: `int2 __near32`,
 // `int2 __far * __near32`. Nothing for any other type.
 static Opt near32_base(const ir::Type* t, const std::string& base) {
@@ -164,6 +170,9 @@ void push_type(Stack& st, const ir::Type* t, const Opt& name, bool far, const Op
         shown = wide, ts.mods.resize(1), ts.is_ptr.resize(1);
     else if (now->sixteen && now->has("far_casts") && all_ptr && ts.mods.size() == 2 && to_far_pointer(t))
         shown = (shown_base && !shown_base->empty() ? *shown_base : ts.base) + " __far *" + (word ? *word : std::string()), ts.mods.pop_back(), ts.is_ptr.pop_back();
+    // (an array of far pointers: TAPI's TAPIREQUESTDROP keeps what its allocator gives in one, and as near pointers they lost their segment)
+    else if (now->sixteen && ts.mods.size() == 2 && !ts.is_ptr[0] && ts.is_ptr[1] && of_far_pointers(t))
+        shown = (shown_base && !shown_base->empty() ? *shown_base : ts.base) + " __far";
     else if (word && !word->empty() && !ts.mods.empty() && all_ptr)
         shown = (shown_base && !shown_base->empty() ? *shown_base : ts.base) + *word;
     else
@@ -450,7 +459,6 @@ void operands(const Tok3& tok, std::initializer_list<const X*> kids) {
 
 // ---- the same bits as another type (a Cast's `bitcast`): a float's as a number, a number's as a float, of 4 or 8 bytes
 bool is_bitcast(const X& e) {
-    if (now->sixteen) return false;   // (`&x` of a local is no near pointer DS reaches)
     const X conv = e.get("conv");
     if (!conv.is_str() || conv.str() != "bitcast") return false;
     const std::string base = type_stack(at(e, "type").as_type()).base;
@@ -582,10 +590,11 @@ void push(Stack& st, const X& e, std::optional<bool> paren) {
     }
     Tok3 tok = token(e);
     if (n == "Cast" && is_bitcast(e)) {
-        // the same bits as another type: `*(float8 *)&x` of what has an address, codebreaker_float8(value) of what has none
+        // the same bits as another type: `*(float8 *)&x` of what has an address, codebreaker_float8(value) of what has none; always the latter in 16
+        // bits, where `&x` of a local is no near pointer DS reaches (OLE2DISP's VarI2FromR8 joins its four words to a double)
         const X x = at(e, "x");
         const std::string base = type_stack(at(e, "type").as_type()).base;
-        if (has_an_address(x)) {
+        if (has_an_address(x) && !now->sixteen) {
             push_same_bits(st, x, base, paren);
         } else {
             st.op(&CALL, paren);
@@ -650,7 +659,7 @@ void push(Stack& st, const X& e, std::optional<bool> paren) {
     }
     if (n == "Assign") {
         const X target = at(e, "target"), value = at(e, "value");
-        if (!py::truthy(e.get("op")) && at(value, "node") == "Cast" && is_bitcast(value) && !has_an_address(at(value, "x")) && has_an_address(target)) {
+        if (!now->sixteen && !py::truthy(e.get("op")) && at(value, "node") == "Cast" && is_bitcast(value) && !has_an_address(at(value, "x")) && has_an_address(target)) {
             // (a value of the other kind: the place it goes to is taken as what the value is, `*(float8 *)&x = a / b`)
             const std::string base = type_stack(at(value, "type").as_type()).base;
             const std::string other = base.starts_with("float") ? "uint" + base.substr(5) : "float" + base.substr(base.find_first_of("48"));

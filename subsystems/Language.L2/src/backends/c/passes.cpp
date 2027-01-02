@@ -662,7 +662,12 @@ void p_pieces(Nodes& nodes, const std::set<std::string>&) {
         }
         // (a half that is a near pointer, read through: `*xStack_c._2_2_`, NETDI's 36:1978)
         if (now->sixteen && size == 2 && !p.is_none() && at(p, "node") == "Unary" && at(p, "op") == "*" && !py::truthy(p.get("postfix")) && py::truthy(p.get("type"))) ty = type_text(p.get("type")) + " *";
-        rewrite(e, [off, ty](const X& s) { return "(*(" + ty + " *)((char *)&" + sub(token(s), at(s, "obj"), 0) + " + " + off + "))"; });
+        // (a variable in the function's own code segment is far from its data: TAPI's 20:3DC8 took the segment of a text's address from DS:000E)
+        static const re::Regex RAM("[a-z]+Ram([0-9a-f]{4})[0-9a-f]{4}");
+        const X whole = at(e, "obj");
+        const re::Match ram = now->sixteen && now->f.selector && at(whole, "node") == "Name" && !field_sym(whole) ? RAM.fullmatch(name_of(whole)) : re::Match();
+        const std::string space = ram && py::int_parse(ram.group(1), 16) == *now->f.selector ? " __far" : "";
+        rewrite(e, [off, ty, space](const X& s) { return "(*(" + ty + space + " *)((char" + space + " *)&" + sub(token(s), at(s, "obj"), 0) + " + " + off + "))"; });
     }
 }
 
@@ -2465,6 +2470,7 @@ void p_written_back(Nodes& nodes, const std::set<std::string>& arrays);
 void p_struct_numbers(Nodes& nodes, const std::set<std::string>& arrays);
 void p_flat_steps(Nodes& nodes, const std::set<std::string>& arrays);
 void p_float_arguments(Nodes& nodes, const std::set<std::string>& arrays);
+void p_float_bits(Nodes& nodes, const std::set<std::string>& arrays);
 void p_same_cast(Nodes& nodes, const std::set<std::string>& arrays);
 void p_fit_calls(Nodes& nodes, const std::set<std::string>& arrays);
 void p_offsets_as_numbers(Nodes& nodes, const std::set<std::string>& arrays);
@@ -2559,6 +2565,7 @@ static void compared_bytes(Nodes& nodes) {
 void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
     using P = void (*)(Nodes&, const std::set<std::string>&);
     static const std::vector<std::pair<const char*, P>> passes{
+        {"open_arguments", p_float_bits},
         {"wide_address", p_wide_address},
         {"halves_through_address", p_halves_through_address},
         {"frame_through_ss", p_frame_through_ss},

@@ -322,6 +322,29 @@ CB_TEST("decompile.describe.a_stack_probe_call_is_read_as_the_room_it_makes", []
     CB_CHECK(code == (Bytes{0x55, 0x81, 0xEC, 0x10, 0x01, 0x33, 0xC0, 0x90, 0x90, 0x56, 0xB8, 0x0F, 0x01, 0x9A, 0x02, 0x00, 0x27, 0x01, 0xCB}));
 });
 
+CB_TEST("decompile.describe.a_call_of_dos3call_is_read_as_the_interrupt_it_stands_for", [] {
+    Bytes code = {0xB4, 0x30, 0x9A, 0x50, 0x00, 0x00, 0xF0, 0xCB};   // mov ah, 30h / call far / retf
+    dsc::dos_call_as_interrupt(code, 0);                             // (no call there)
+    CB_CHECK_EQ(static_cast<int>(code[2]), 0x9A);
+    dsc::dos_call_as_interrupt(code, 2);
+    CB_CHECK(code == (Bytes{0xB4, 0x30, 0xCD, 0x21, 0x90, 0x90, 0x90, 0xCB}));
+    Bytes cut = {0x9A, 0x50, 0x00};
+    dsc::dos_call_as_interrupt(cut, 0);
+    CB_CHECK(cut == (Bytes{0x9A, 0x50, 0x00}));
+
+    // LZEXPAND's 11:0029 calls it through the fix-up of KERNEL's 102; the calls of other imports stay
+    cb::fs::ScopedTempDir dir("describe");
+    Recorded knowledge;
+    const auto m = formats::ne::Module::open(data("formats/testdata/lzexpand.dll"));
+    const dsc::NeDescription d = dsc::describe16(m, dir.path(), knowledge, {});
+    const Bytes& image = d.images.at(11);
+    CB_CHECK(Bytes(image.begin() + 0x29, image.begin() + 0x2E) == (Bytes{0xCD, 0x21, 0x90, 0x90, 0x90}));
+    std::size_t calls = 0;
+    for (const auto& [segment, bytes] : d.images)
+        for (std::size_t i = 0; i + 4 < bytes.size(); ++i) calls += bytes[i] == 0x9A && (bytes[i + 3] | bytes[i + 4] << 8) == static_cast<int>(dsc::kExternSelector);
+    CB_CHECK(calls != 0);
+});
+
 CB_TEST("decompile.describe.setjmp_is_told_by_its_instructions", [] {
     const cb::Bytes near_data = {0x90, 0x45, 0x8B, 0xC5, 0x8B, 0xEC, 0x8B, 0x5E, 0x04, 0x89, 0x07, 0x89, 0x7F, 0x02, 0x89, 0x77, 0x04, 0x89, 0x67, 0x06, 0xCB};
     CB_CHECK(dsc::is_setjmp(near_data, 1));

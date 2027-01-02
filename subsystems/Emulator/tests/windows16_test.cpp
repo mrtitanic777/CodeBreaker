@@ -605,6 +605,25 @@ CB_TEST("emulate.windows16.an_interrupt_is_answered_and_recorded_when_asked", []
     CB_CHECK(carried);
 });
 
+// DOS3Call takes its arguments in registers, as the `int 21h` it stands for: where interrupts are answered it is recorded with them. (LZEXPAND's 11:0010, the
+// time of a file: AX = 5700h, BX its handle)
+CB_TEST("emulate.windows16.dos3call_is_recorded_with_its_registers", [] {
+    World w;
+    ProbeOptions o;
+    o.function = CodePoint{11, 0x10};
+    o.args = {0x55, 0x100, 0x102};
+    o.interrupts = true;
+    const Trace16 t = w.runner.probe(module_path("lz"), o);
+    CB_CHECK(!t.imports_hit.empty());
+    if (t.imports_hit.empty()) return;
+    CB_CHECK_EQ(t.imports_hit[0].api, "KERNEL.@102");
+    CB_CHECK_EQ(static_cast<int>(t.imports_hit[0].interrupt.value_or(0)), 0x21);
+    CB_CHECK_EQ(t.imports_hit[0].registers.size(), std::size_t{8});
+    if (t.imports_hit[0].registers.size() != 8) return;
+    CB_CHECK_EQ(t.imports_hit[0].registers[0], 0x5700);
+    CB_CHECK_EQ(t.imports_hit[0].registers[1], 0x55);
+});
+
 // A function that writes over its own return address, and one that does not.
 CB_TEST("emulate.windows16.a_function_that_writes_over_its_return_address_overran", [] {
     World w;

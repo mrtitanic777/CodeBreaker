@@ -77,7 +77,7 @@ using core16::FunctionNotes;
 using Va = std::int64_t;
 
 // Bump when what is fed to / taken from the native program changes: results kept under another revision are not used.
-inline constexpr int kRevision = 44;
+inline constexpr int kRevision = 45;
 // Instructions a function may have, tried again when the first limit stops it.
 inline constexpr std::int64_t kLargeInstructionLimit = 200000;
 // So many of them at once (each may take as much memory as all the rest).

@@ -441,7 +441,8 @@ build::module::Services LaneKit::module_services() {
         // the module's functions as that function, 6 a run again over other bytes below the frame (a local read and never set), 7 the arguments of a call that leaves them to its caller, 8 GetProcAddress answers with a function that can be called, 9-13 runs whose calls answer differently and the arguments of the functions that leave them to their caller; emulators 2 ends a run at a call that never returns, FatalExit, 4 loads any selector value as real mode did,
         // 5 only for real-mode modules; checker 61: a byte written with the value it had counts unless it was read first; checker 60: many values in the registers a function takes its arguments in, a full record judged without its memory; emulators 17: a stand-in at a segment's last byte; checker 51 and emulators 15: DOS3Call's carry, a word counted up from
         // call to call, running on past a segment's code, and places in a frame that are each build's own)
-        std::string text = "gate16 checker 72, emulators 21, explorers; compiler ours";
+        std::string text = "gate16 checker 73, emulators 22, explorers; compiler ours";
+        // (checker 73 and emulators 22: the registers DOS3Call is called with, and not only those of `int 21h`)
         // (checker 71: an import ours alone names, an export declared with four bytes that returns them and whose C does not, a record handed on ends before the saved DS and before ours' own locals)
         // (checker 70: what a call through a pointer is handed, and a text in a code segment whose address is a plain number or moved)
         // (checker 69 and emulators 21: all eight bytes of a double that is stored)
