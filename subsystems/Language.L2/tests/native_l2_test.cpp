@@ -518,6 +518,20 @@ CB_TEST("translate.native_l2.a_float_of_16_bit_code_is_handed_on_as_its_bits", [
     CB_CHECK_EQ(rounded.find("uint4 value;") != std::string::npos && rounded.find("ROUND((*(float4 *)&value))") != std::string::npos ? std::string() : rounded, std::string());
 });
 
+// 16 bits: the same bits as another type, which a cast would make another number of. (OLE2DISP's VarI2FromR8 joins its four words to a double)
+CB_TEST("translate.native_l2.the_bits_of_a_double_in_16_bit_code_go_through_a_helper", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json real = Json{{"kind", "f64"}}, bits = Json{{"kind", "u64"}};
+    const auto text = [&](const Json& from, const Json& to) {
+        const Json given = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "value"}}}, {"type", from}};
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", Json{{"node", "Cast"}, {"conv", "bitcast"}, {"type", to}, {"x", given}}}}}), {{"value", from}});
+    };
+    const std::string made = text(bits, real), cut = text(real, bits);
+    CB_CHECK_EQ(made.find("return codebreaker_float8(value)") != std::string::npos ? std::string() : made, std::string());
+    CB_CHECK_EQ(cut.find("return codebreaker_bits8(value)") != std::string::npos ? std::string() : cut, std::string());
+});
+
 // Locals that share bytes, and a place of the frame no local begins at: each at its own place in `_f`. (Windows NT 4's SKDLL and FASTFAT did not compile.)
 CB_TEST("translate.native_l2.locals_that_share_bytes_keep_their_places_in_the_frame", [] {
     const nl::Library* lib = library();
