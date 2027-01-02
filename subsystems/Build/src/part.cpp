@@ -26,7 +26,7 @@ namespace {
 constexpr CommandDoc kDocs[] = {
     {"build16", "build16 <source folder>", "a 16-bit DLL built with Microsoft C 6 and LINK 5.60, compared by segment"},
     {"flat-thunk", "flat-thunk <module> [--recover DIR] [--build DIR] [--ow-build DIR]", "a 32-to-16-bit thunk DLL (lz32 and its kind): its source recovered, built with the thunk compiler, ML, CL and LINK, and compared"},
-    {"bios-image", "bios-image FOLDER [OUT.rom]", "a Dell BIOS's chip image made again from the folder extract wrote, with changed and added parts"},
+    {"bios-image", "bios-image FOLDER [OUT.rom] [--original BIOS.rom]", "a BIOS's chip image made again from the folder extract wrote, with changed parts (a Dell BIOS, or UEFI firmware with --original)"},
     {"boot-image", "boot-image WIN100.BIN OUTDIR [MODULE ...]", "a Windows 1.x boot image (WIN100.BIN + WIN100.OVL) made again, with rebuilt modules in place of the original's"},
     {"driver-build", "driver-build <folder or .asm>", "assemble and link a driver, check it against the original"},
     {"resources", "resources <module> [--out DIR]", "a module's resources as .rc and files, compiled and compared"},

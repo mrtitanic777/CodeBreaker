@@ -7,6 +7,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **UEFI firmware is made again, with what you changed** (2027-01-02). `bios-image FOLDER OUT.rom --original BIOS.rom` takes the folder `extract` wrote, or one with only the changed files in it, and writes
+  the whole chip image: the changed parts go back into their sections and volumes, which are laid out, packed (LZMA, gzip, AMD's zlib) and given their checksums again, and may grow into the free room
+  there is. Nothing else moves, and the result is read back and every other part compared. Nothing changed gives the original byte for byte. Parts in sections that are signed or packed with Tiano, EFI or
+  filtered LZMA are refused. A change that fits is no promise that a board starts with it: signatures and the board's own checks are not CodeBreaker's to make.
 - **Each AMD microcode patch in a BIOS says which chip it is for** (2027-01-01). In an AMD flash image, `extract` and `contents.txt` now read the header of every processor-microcode patch: its
   date, its patch id, and the processor it updates, worked out from the patch's equivalence id — so a patch shows as "Granite Ridge, 2026-06-20, patch 0B40410E" instead of an anonymous blob, and the
   saved file carries the chip's codename. The body of a patch, the microcode itself, is encrypted and its instruction format is only partly mapped in public research, so it stays opaque here; only the header is read.

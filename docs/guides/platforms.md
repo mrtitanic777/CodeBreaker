@@ -134,8 +134,8 @@ cartridges and discs the tests build.
 - Real programs are checked on 38 of the 45; the other 7 (NES, Atari 7800, Odyssey 2, Channel F, WonderSwan, 3DO, PlayStation 3) are
   tested on cartridges, discs and ELF files the tests build.
 - **Not supported yet:** the 8-bit Atari computers, Commodore 64, Apple II, arcade ROM sets, Android and iOS, firmware (8051, AVR,
-  PIC, Cortex-M, Xtensa) and BIOS / UEFI images. `codebreaker disassemble --list` lists the processors CodeBreaker can read; a
-  processor with no lane is read, but its programs are not rebuilt or judged.
+  PIC, Cortex-M, Xtensa). BIOS and UEFI images are read, taken apart and made again with changed parts, but have no lane.
+  `codebreaker disassemble --list` lists the processors CodeBreaker can read; a processor with no lane is read, but its programs are not rebuilt or judged.
 - **Credits:** C# by CodeBreaker's C++ port of ILSpy; Java by its C++ port of Fernflower; the native decompiler is a fork of Ghidra's
   decompiler core.
 - Results are those in [Tested software](tested-software.md), with their dates.

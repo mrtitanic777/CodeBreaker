@@ -31,6 +31,15 @@ namespace cb::formats::uefi {
 
 enum class Kind { Capsule, Region, Volume, File, Section, Padding, Variables };
 
+// Where some bytes lie. An image is unpacked level by level: `within` has the offsets of the packed sections to go through, the first one
+// in the chip, each next one in what the one before unpacks to; `from` and `to` count in the last of them (in the chip when there is none).
+struct Place {
+    std::vector<std::uint64_t> within;
+    std::uint64_t from = 0, to = 0;
+    bool fixed_size = false;            // a store of variables: as long as it is
+    bool te = false;                    // a program stored with a TE header
+};
+
 // One part of the image, with the parts it is made of. `data` is there only where there are no `children`.
 struct Node {
     Kind kind = Kind::Padding;
@@ -42,6 +51,7 @@ struct Node {
     std::uint64_t size = 0;
     bool unpacked = false;              // `offset` counts in unpacked data
     Bytes data;
+    std::optional<Place> place;         // of `data`, when uefi_write.hpp can put other bytes there
     std::vector<std::string> problems;
     std::vector<Node> children;
 };
@@ -55,6 +65,7 @@ struct Program {
     std::string depends;                // what must be there before it runs, in words; empty when it says nothing
     std::string version;
     Bytes data;                         // a PE file
+    std::optional<Place> place;         // as a Node's; none for a program of an option ROM
 };
 
 struct Variable {
@@ -117,10 +128,15 @@ public:
     const std::vector<media::Entry>& files() override { return entries_; }
     Bytes read(const media::Entry& entry) override;
 
+    // Every place the k-th of files() is stored at; none for a file that cannot be changed.
+    const std::vector<Place>& places(std::size_t k) const { return places_.at(k); }
+    const Bytes& data(std::size_t k) const { return data_.at(k); }
+
 private:
     UefiVolume() = default;
     std::vector<media::Entry> entries_;
     std::vector<Bytes> data_;   // one for each entry
+    std::vector<std::vector<Place>> places_;
 };
 
 }  // namespace cb::formats::uefi

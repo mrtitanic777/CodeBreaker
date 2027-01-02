@@ -12,8 +12,11 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
+#include "core/text.hpp"
 #include "formats/dell_bios.hpp"
 #include "formats/png.hpp"
+#include "formats/uefi.hpp"
+#include "formats/uefi_write.hpp"
 
 namespace cb::build::bios_image {
 
@@ -95,18 +98,72 @@ Made make(const stdfs::path& folder) {
     return out;
 }
 
+Made make(const stdfs::path& folder, const stdfs::path& original) {
+    namespace uefi = formats::uefi;
+    auto volume = uefi::UefiVolume::try_open(original);
+    if (!volume) throw UsageError(std::format("build: '{}' holds no UEFI firmware", fs::to_text(original)));
+    const auto& files = volume->files();
+    std::map<std::string, std::size_t> by_path;
+    for (std::size_t k = 0; k < files.size(); ++k)
+        if (!files[k].is_dir) by_path.emplace(text::lower(files[k].path), k);
+    Made out;
+    std::vector<uefi::Replacement> parts;
+    for (const auto& file : stdfs::recursive_directory_iterator(folder)) {
+        if (!file.is_regular_file()) continue;
+        const stdfs::path relative = file.path().lexically_relative(folder);
+        std::string name = fs::to_text(relative);
+        std::ranges::replace(name, '\\', '/');
+        if (name == "contents.txt") continue;   // (written by `extract`, about the rest)
+        const auto it = by_path.find(text::lower(name));
+        if (it == by_path.end()) {
+            if (!relative.has_parent_path()) continue;   // (an image made before, a note)
+            throw UsageError(std::format("build: {} is no part of '{}'; a part can be changed, not added", name, fs::to_text(original)));
+        }
+        const Bytes& before = volume->data(it->second);
+        Bytes now = fs::read_file(file.path());
+        if (now == before) continue;
+        const auto& places = volume->places(it->second);
+        if (places.empty())
+            throw UsageError(std::format("build: {} was changed, and CodeBreaker cannot put it back: only programs and the files' sections can be (not single variables, what lies outside the volumes, or "
+                                         "what AMD's security processor loads)",
+                                         name));
+        out.changes.push_back(std::format("{}: {} bytes, {} before{}", name, now.size(), before.size(), places.size() > 1 ? std::format(", in {} places", places.size()) : std::string()));
+        for (const uefi::Place& place : places) parts.push_back({place, now});
+    }
+    std::ranges::sort(out.changes);
+    uefi::Rewritten made = uefi::rewrite(fs::read_file(original), std::move(parts));
+    out.rom = std::move(made.image);
+    out.warnings = std::move(made.warnings);
+    return out;
+}
+
 cli::Command command() {
     cli::Command c;
     c.name = "bios-image";
-    c.summary = "a Dell BIOS's chip image made again from the folder extract wrote, with changed and added parts";
+    c.summary = "a BIOS's chip image made again from the folder extract wrote, with changed parts (a Dell BIOS, or UEFI firmware with --original)";
     c.area = "Build";
     c.params = {
-        cli::Positional{"folder", "the folder `extract` wrote: bios.rom, blocks/, pictures/"},
+        cli::Positional{"folder", "the folder `extract` wrote"},
         cli::Positional{"output", "the image to write (default: FOLDER/bios-new.rom)", false},
+        cli::Option{"--original", "", "UEFI firmware: the image the folder was extracted from", cli::Arg::Value, "BIOS.rom"},
     };
     c.handler = [](const cli::Args& a) -> int {
         const stdfs::path folder = fs::from_text(a.required("folder"));
-        if (!is_folder(folder)) throw UsageError(std::format("build: '{}' has no bios.rom and blocks/; `extract` on a Dell BIOS update writes them", fs::to_text(folder)));
+        if (const std::optional<std::string> from = a.value("original")) {
+            const stdfs::path original = fs::from_text(*from);
+            const std::optional<std::string> to = a.value("output");
+            const stdfs::path output = to ? fs::from_text(*to) : folder / "bios-new.rom";
+            std::error_code ec;
+            if (stdfs::equivalent(output, original, ec)) throw UsageError("build: that would write over the original");
+            const Made made = make(folder, original);
+            for (const std::string& line : made.changes) out("  {}\n", line);
+            for (const std::string& line : made.warnings) out("  warning: {}\n", line);
+            fs::write_file(output, made.rom);
+            if (made.changes.empty()) out("  nothing is changed: the image is the original's, byte for byte\n");
+            out("{} ({} bytes)\n", fs::to_text(output), made.rom.size());
+            return kExitOk;
+        }
+        if (!is_folder(folder)) throw UsageError(std::format("build: '{}' has no bios.rom and blocks/; `extract` on a Dell BIOS update writes them (for UEFI firmware, name its image too: --original BIOS.rom)", fs::to_text(folder)));
         const std::optional<std::string> given = a.value("output");
         const stdfs::path output = given ? fs::from_text(*given) : folder / "bios-new.rom";
         std::error_code ec;

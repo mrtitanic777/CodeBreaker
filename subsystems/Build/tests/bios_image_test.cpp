@@ -9,6 +9,8 @@
 #include "formats/dell_bios.hpp"
 #include "formats/dell_test_image.hpp"
 #include "formats/png.hpp"
+#include "formats/uefi.hpp"
+#include "formats/uefi_test_image.hpp"
 
 namespace {
 
@@ -61,4 +63,37 @@ CB_TEST("build.bios_image.files_that_do_not_say_their_place", [] {
     std::filesystem::remove(dir.path() / "blocks/notes.bin");
     fs::write_file(dir.path() / "blocks/04-1b.bin", to_bytes("x"));
     CB_CHECK_THROWS_AS(UsageError, (void)make(dir.path()));
+});
+
+CB_TEST("build.bios_image.uefi_firmware_from_its_folder", [] {
+    const fs::ScopedTempDir dir("cb_uefi_image");
+    const std::filesystem::path rom = dir.path() / "chip.rom", folder = dir.path() / "parts";
+    fs::write_file(rom, uefi_test::image());
+    auto volume = uefi::UefiVolume::try_open(rom);
+    std::string program;
+    for (const auto& e : volume->files()) {
+        if (e.is_dir) {
+            fs::make_dirs(folder / fs::from_text(e.path));
+            continue;
+        }
+        fs::write_file(folder / fs::from_text(e.path), volume->read(e));
+        if (e.path.starts_with("programs/dxe/")) program = e.path;
+    }
+    CB_CHECK(!program.empty());
+    CB_CHECK(make(folder, rom).rom == uefi_test::image() && make(folder, rom).changes.empty());
+
+    Bytes changed = fs::read_file(folder / program);
+    changed[0x200] ^= 1;
+    fs::write_file(folder / program, changed);
+    const build::bios_image::Made made = make(folder, rom);
+    CB_CHECK_EQ(made.changes.size(), 1u);
+    fs::write_file(dir.path() / "new.rom", made.rom);
+    auto again = uefi::UefiVolume::try_open(dir.path() / "new.rom");
+    bool found = false;
+    for (const auto& e : again->files()) found = found || (!e.is_dir && e.path == program && again->read(e) == changed);
+    CB_CHECK(found);
+
+    fs::write_file(folder / "programs" / "mine.efi", changed);   // (not a part of the original)
+    CB_CHECK_THROWS_AS(UsageError, (void)make(folder, rom));
+    CB_CHECK_THROWS_AS(UsageError, (void)make(folder, folder / program));
 });

@@ -15,29 +15,17 @@
 #include "formats/lzma.hpp"
 #include "formats/read.hpp"
 #include "formats/tiano.hpp"
+#include "formats/uefi_parts.hpp"
 
 namespace cb::formats::uefi {
 
+using namespace parts;
+
 namespace {
-
-constexpr std::string_view kReader = "uefi";
-constexpr std::size_t kGuid = 16;
-constexpr std::size_t kVolumeHead = 56;           // without the block map
-constexpr std::size_t kMarkAt = 40;               // "_FVH"
-constexpr std::size_t kFileHead = 24, kLargeFileHead = 32;
-constexpr unsigned kDeepest = 24;                 // sections in volumes in sections ...
-constexpr std::uint64_t kMostUnpacked = std::uint64_t{1} << 30;   // of one image, all packed sections together
-
-// File types.
-constexpr std::uint8_t kRaw = 0x01, kDriver = 0x07, kPad = 0xF0;
-// Section types.
-constexpr std::uint8_t kCompression = 0x01, kGuided = 0x02, kPe32 = 0x10, kPic = 0x11, kTe = 0x12, kDxeDepends = 0x13, kVersion = 0x14, kUserName = 0x15,
-                       kCompatibility16 = 0x16, kVolumeImage = 0x17, kFreeformGuid = 0x18, kRawData = 0x19, kPeiDepends = 0x1B, kMmDepends = 0x1C;
 
 struct Named {
     std::string_view guid, name;
 };
-constexpr std::string_view kFfs2 = "8c8ce578-8a3d-4f1c-9935-896185c32dd3", kFfs3 = "5473c07a-3dcb-4dca-bd6f-1e9689e7349a";
 constexpr Named kFileSystems[] = {
     {"7a9354d9-0468-444a-81ce-0bf617d890df", "FFS1"}, {kFfs2, "FFS2"}, {kFfs3, "FFS3"}, {"fff12b8d-7696-4c8b-a985-2747075b4f50", "variables"}};
 constexpr Named kCapsules[] = {{"3b6686bd-0d76-4030-b70e-b5519e2fc5a0", "EFI capsule"},
@@ -45,10 +33,6 @@ constexpr Named kCapsules[] = {{"3b6686bd-0d76-4030-b70e-b5519e2fc5a0", "EFI cap
                                {"4a3ca68b-7723-48fb-803d-578cc1fec44d", "AMI Aptio capsule, signed"},
                                {"14eebb90-890a-43db-aed1-5d3c4588a418", "AMI Aptio capsule"},
                                {"539182b9-abb5-4391-b69a-e3a943f72fcc", "Intel capsule"}};
-constexpr std::string_view kGuidLzma = "ee4e5898-3914-4259-9d6e-dc7bd79403cf", kGuidLzmaX86 = "d42ae6bd-1352-4bfb-909a-ca72a6eae889",
-                           kGuidTiano = "a31280ad-481e-41b6-95e8-127f4c984779", kGuidGzip = "1d301fe9-be79-4353-91c2-d23bc959ae0c",
-                           kGuidZlibAmd = "ce3233f5-2cd6-4d87-9152-4a238bb6d1c4", kGuidBrotli = "3d532050-5cda-4fd0-879e-0f7f630d5afb",
-                           kGuidCrc32 = "fc1bcdb0-7d31-49aa-936a-a4600d9dd083", kGuidSigned = "a7717414-c616-4977-9420-844712a735bf";
 constexpr Named kMethods[] = {{kGuidLzma, "LZMA"}, {kGuidLzmaX86, "LZMA with the x86 filter"}, {kGuidTiano, "Tiano"}, {kGuidGzip, "gzip"},
                               {kGuidZlibAmd, "zlib (AMD)"}, {kGuidBrotli, "Brotli"}, {kGuidCrc32, "CRC-32"}, {kGuidSigned, "signed (RSA-2048, SHA-256)"}};
 constexpr Named kFiles[] = {{"52c05b14-0b98-496c-bc3b-04b50211d680", "PeiCore"}, {"d6a2cb7f-6a18-4e2f-b43b-9920a733700a", "DxeCore"},
@@ -60,19 +44,6 @@ std::string_view name_in(const Named (&table)[N], std::string_view guid) {
     for (const Named& n : table)
         if (n.guid == guid) return n.name;
     return {};
-}
-
-std::string guid_at(ByteView d, std::uint64_t at) {
-    const ByteView g = slice(d, at, kGuid, kReader);
-    return std::format("{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}", le32(g, 0), le16(g, 4), le16(g, 6), g[8], g[9], g[10], g[11], g[12], g[13],
-                       g[14], g[15]);
-}
-
-std::uint64_t align_up(std::uint64_t v, std::uint64_t a) { return (v + a - 1) / a * a; }
-
-std::uint32_t u24(ByteView d, std::uint64_t at) {
-    const ByteView b = slice(d, at, 3, kReader);
-    return b[0] | b[1] << 8 | static_cast<std::uint32_t>(b[2]) << 16;
 }
 
 bool all_are(ByteView d, std::uint8_t value) {
@@ -112,19 +83,6 @@ std::string wide_text(ByteView d) {
         }
     }
     return out;
-}
-
-// A volume's header at `at`: its mark, a revision there is, and words that add up to 0.
-bool is_volume(ByteView d, std::uint64_t at) {
-    if (at > d.size() || d.size() - at < kVolumeHead || !starts_with(d, at + kMarkAt, "_FVH")) return false;
-    const ByteView v = d.subspan(at);
-    const std::uint64_t length = le64(v, 32);
-    const std::uint16_t head = le16(v, 48);
-    if (v[55] != 1 && v[55] != 2) return false;
-    if (head < kVolumeHead || head % 2 != 0 || head > v.size() || length < head) return false;
-    std::uint16_t sum = 0;
-    for (std::size_t k = 0; k < head; k += 2) sum = static_cast<std::uint16_t>(sum + le16(v, k));
-    return sum == 0;
 }
 
 bool file_head_is_right(ByteView f, std::size_t head) {
@@ -324,12 +282,15 @@ private:
     void sections(Node& parent, ByteView d, std::uint64_t offset, bool unpacked, unsigned depth, FileFacts& facts);
     void packed_section(Node& n, ByteView section, std::size_t head, std::uint64_t offset, bool unpacked, unsigned depth, FileFacts& facts);
     void unpacked_sections(Node& n, Bytes data, unsigned depth, FileFacts& facts);
-    void program(Node& n, ByteView body, FileFacts& facts);
+    void program(Node& n, ByteView body, std::uint64_t offset, FileFacts& facts);
     // Data that may be a store of variables or a volume again; otherwise kept as it is.
     void plain_data(Node& n, ByteView d, std::uint64_t offset, bool unpacked, unsigned depth);
 
+    Place place(std::uint64_t from, std::uint64_t size) const { return {route_, from, from + size, false, false}; }
+
     Image& image_;
-    std::uint64_t total_ = 0;   // unpacked so far
+    std::uint64_t total_ = 0;              // unpacked so far
+    std::vector<std::uint64_t> route_;     // the packed sections that are open
 };
 
 Node Reader::volume(ByteView d, std::uint64_t offset, bool unpacked, unsigned depth) {
@@ -449,6 +410,7 @@ void Reader::sections(Node& parent, ByteView d, std::uint64_t offset, bool unpac
             if (is_blank(rest)) return;   // (room behind the last section)
             if (at == 0 && section_name(type).empty()) {
                 parent.data = copy(d);   // (a vendor's file whose contents are no sections)
+                parent.place = place(offset, d.size());
                 return;
             }
             problem(parent, std::format("a damaged section at {:X}h", offset + at));
@@ -464,7 +426,7 @@ void Reader::sections(Node& parent, ByteView d, std::uint64_t offset, bool unpac
             case kCompression:
             case kGuided: packed_section(n, section, head, offset + at, unpacked, depth, facts); break;
             case kPe32:
-            case kTe: program(n, body, facts); break;
+            case kTe: program(n, body, offset + at + head, facts); break;
             case kDxeDepends:
             case kPeiDepends:
             case kMmDepends:
@@ -499,13 +461,17 @@ void Reader::sections(Node& parent, ByteView d, std::uint64_t offset, bool unpac
                 if (body.size() >= kGuid) {
                     n.guid = guid_at(body, 0);
                     n.data = copy(body.subspan(kGuid));
+                    n.place = place(offset + at + head + kGuid, body.size() - kGuid);
                 } else {
                     problem(n, "too short");
                     n.data = copy(body);
                 }
                 break;
             case kRawData: plain_data(n, body, offset + at + head, unpacked, depth + 1); break;
-            default: n.data = copy(body); break;
+            default:
+                n.data = copy(body);
+                n.place = place(offset + at + head, body.size());
+                break;
         }
         parent.children.push_back(std::move(n));
         at = align_up(at + size, 4);
@@ -514,6 +480,7 @@ void Reader::sections(Node& parent, ByteView d, std::uint64_t offset, bool unpac
 
 void Reader::packed_section(Node& n, ByteView section, std::size_t head, std::uint64_t offset, bool unpacked, unsigned depth, FileFacts& facts) {
     const ByteView body = section.subspan(head);
+    const std::size_t open = route_.size();
     try {
         if (n.type == kCompression) {
             const std::uint32_t size = get<std::uint32_t>(body, 0, kReader);
@@ -564,6 +531,7 @@ void Reader::packed_section(Node& n, ByteView section, std::size_t head, std::ui
             throw UnsupportedError(kReader, offset, method.empty() ? std::string("packed by a method that is not known") : std::format("packed with {}, which is not read", method));
         }
     } catch (const FormatError& e) {
+        route_.resize(open);
         problem(n, e.what());
         n.children.clear();
         n.data = copy(body);
@@ -573,11 +541,15 @@ void Reader::packed_section(Node& n, ByteView section, std::size_t head, std::ui
 void Reader::unpacked_sections(Node& n, Bytes data, unsigned depth, FileFacts& facts) {
     total_ += data.size();
     if (total_ > kMostUnpacked) throw FormatError(kReader, n.offset, "the image unpacks to more than any real one holds");
+    route_.push_back(n.offset);
     sections(n, data, 0, true, depth + 1, facts);
+    route_.pop_back();
 }
 
-void Reader::program(Node& n, ByteView body, FileFacts& facts) {
+void Reader::program(Node& n, ByteView body, std::uint64_t offset, FileFacts& facts) {
     Program p;
+    p.place = place(offset, body.size());
+    p.place->te = n.type == kTe;
     if (n.type == kTe) {
         try {
             p.data = pe_of_te(body);
@@ -611,6 +583,8 @@ void Reader::plain_data(Node& n, ByteView d, std::uint64_t offset, bool unpacked
     if (image_.variables.size() != before) {
         Node store = part(Kind::Variables, std::format("{} variables", image_.variables.size() - before), offset, d.size(), unpacked);
         store.data = copy(d);
+        store.place = place(offset, d.size());
+        store.place->fixed_size = true;
         n.children.push_back(std::move(store));
         return;
     }
@@ -626,8 +600,12 @@ void Reader::plain_data(Node& n, ByteView d, std::uint64_t offset, bool unpacked
     } catch (const FormatError& e) {
         problem(n, e.what());
     }
-    if (is_blank(d)) n.detail += n.detail.empty() ? "blank" : ", blank";
-    else n.data = copy(d);
+    if (is_blank(d)) {
+        n.detail += n.detail.empty() ? "blank" : ", blank";
+    } else {
+        n.data = copy(d);
+        n.place = place(offset, d.size());
+    }
 }
 
 // ---- around the volumes -----------------------------------------------------------------------------------------------------------
@@ -960,7 +938,7 @@ std::optional<UefiVolume> UefiVolume::try_open(const std::filesystem::path& file
                number("variables", image.variables.size()), number("AMD directories", image.psp.size()), number("problems", image.problems)};
     Names names;
     std::set<std::string> folders;
-    const auto add = [&](std::string path, Bytes data, std::uint64_t start) {
+    const auto add = [&](std::string path, Bytes data, std::uint64_t start, const std::optional<Place>& place = std::nullopt) {
         for (std::size_t cut = path.find('/'); cut != std::string::npos; cut = path.find('/', cut + 1)) {
             if (!folders.insert(path.substr(0, cut)).second) continue;
             media::Entry e;
@@ -968,6 +946,7 @@ std::optional<UefiVolume> UefiVolume::try_open(const std::filesystem::path& file
             e.is_dir = true;
             v.entries_.push_back(std::move(e));
             v.data_.emplace_back();
+            v.places_.emplace_back();
         }
         media::Entry e;
         e.path = e.short_name = std::move(path);
@@ -975,6 +954,8 @@ std::optional<UefiVolume> UefiVolume::try_open(const std::filesystem::path& file
         e.start = start;
         v.entries_.push_back(std::move(e));
         v.data_.push_back(std::move(data));
+        v.places_.emplace_back();
+        if (place) v.places_.back().push_back(*place);
     };
     add("contents.txt", to_bytes(contents_text(image)), 0);
 
@@ -983,8 +964,11 @@ std::optional<UefiVolume> UefiVolume::try_open(const std::filesystem::path& file
     for (Program& p : image.programs) {
         const std::string folder = "programs/" + std::string(program_folder(p.file_type)), key = folder + "/" + p.name;
         const auto [from, to] = by_name.equal_range(key);
-        if (std::any_of(from, to, [&](const auto& other) { return v.data_[other.second] == p.data; })) continue;
-        add(names.take(folder, p.name, "efi"), std::move(p.data), 0);
+        if (const auto same = std::find_if(from, to, [&](const auto& other) { return v.data_[other.second] == p.data; }); same != to) {
+            if (p.place) v.places_[same->second].push_back(*p.place);
+            continue;
+        }
+        add(names.take(folder, p.name, "efi"), std::move(p.data), 0, p.place);
         by_name.emplace(key, v.data_.size() - 1);
     }
 
@@ -995,7 +979,7 @@ std::optional<UefiVolume> UefiVolume::try_open(const std::filesystem::path& file
             const std::string type = file_type_name(n.type);
             const std::string own = n.name.size() > type.size() ? n.name.substr(type.size() + 1) : n.guid;
             if (n.children.empty() && !n.data.empty()) {
-                add(names.take("files", own, extension_of(n.data)), std::move(n.data), n.offset);
+                add(names.take("files", own, extension_of(n.data)), std::move(n.data), n.offset, n.place);
                 return;
             }
             inside = "files/" + clean_name(own);
@@ -1004,9 +988,9 @@ std::optional<UefiVolume> UefiVolume::try_open(const std::filesystem::path& file
             const std::string at = std::format("{}{:08x}", n.unpacked ? "unpacked-" : "", n.offset);
             if (n.kind == Kind::Section) {
                 std::string clean = names.take(inside.empty() ? "files" : inside, std::format("{}-{:02x}", at, n.type), extension);
-                add(std::move(clean), std::move(n.data), n.offset);
+                add(std::move(clean), std::move(n.data), n.offset, n.place);
             } else {
-                add(names.take("other", at + "-" + n.name, extension), std::move(n.data), n.offset);
+                add(names.take("other", at + "-" + n.name, extension), std::move(n.data), n.offset, n.place);
             }
         }
         for (Node& c : n.children) self(self, c, inside);

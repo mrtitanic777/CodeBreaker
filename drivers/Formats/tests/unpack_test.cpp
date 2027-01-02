@@ -1,6 +1,7 @@
 // Tests of formats/lzma.hpp and formats/tiano.hpp. The LZMA data was made with Python's lzma (the LZMA SDK's encoder and its x86 filter);
 // the EFI stream is written out by hand from the specification.
 #include <string>
+#include <vector>
 
 #include "core/error.hpp"
 #include "core/testing.hpp"
@@ -35,6 +36,35 @@ CB_TEST("formats.lzma.a_stream_with_its_header", [] {
     more = packed;
     for (std::size_t k = 5; k < 13; ++k) more[k] = 0xFF;
     CB_CHECK_THROWS_AS(FormatError, (void)lzma::decompress_with_header(more));
+});
+
+CB_TEST("formats.lzma.packed_and_unpacked_again", [] {
+    std::uint32_t seed = 12345;
+    const auto random = [&seed] { return seed = seed * 1664525 + 1013904223, seed >> 16; };
+    std::vector<Bytes> cases = {{}, {7}, {7, 7}, {1, 2, 3}, Bytes(70000, 0)};
+    for (const std::uint32_t kinds : {2u, 5u, 256u}) {   // noise of few and of many values
+        Bytes b;
+        for (int k = 0; k < 40000; ++k) b.push_back(static_cast<std::uint8_t>(random() % kinds));
+        cases.push_back(std::move(b));
+    }
+    Bytes mixed;   // pieces that come again, near and far, with a byte changed here and there
+    while (mixed.size() < 400000) {
+        const std::size_t length = 1 + random() % 600;
+        if (mixed.size() < 1000 || random() % 4 == 0) {
+            for (std::size_t k = 0; k < length; ++k) mixed.push_back(static_cast<std::uint8_t>(random() % 40));
+        } else {
+            const std::size_t from = (std::size_t{random()} << 16 | random()) % mixed.size();
+            for (std::size_t k = 0; k < length; ++k) mixed.push_back(mixed[from + k]);
+            mixed.back() = static_cast<std::uint8_t>(random());
+        }
+    }
+    cases.push_back(mixed);
+    for (const Bytes& data : cases)
+        for (const lzma::Properties p : {lzma::Properties{}, lzma::Properties{0, 2, 4}, lzma::Properties{8, 0, 0}})
+            for (const std::uint32_t dictionary : {1u << 12, 1u << 24}) CB_CHECK(lzma::decompress_with_header(lzma::compress_with_header(data, dictionary, p)) == data);
+    CB_CHECK(lzma::compress_with_header(Bytes(70000, 0)).size() < 100);
+    CB_CHECK(lzma::compress_with_header(mixed).size() < mixed.size() / 4);
+    CB_CHECK_THROWS_AS(FormatError, (void)lzma::compress_with_header(mixed, 1u << 16, {9, 0, 0}));
 });
 
 CB_TEST("formats.lzma.the_x86_filter_undone", [] {
