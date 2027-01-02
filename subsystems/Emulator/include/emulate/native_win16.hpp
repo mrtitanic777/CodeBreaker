@@ -51,6 +51,7 @@ struct Options {
     int eip_id = 0;                                              // Unicorn's id of EIP (the record's pc, the limit check)
     bool near_entry = false;                                     // the function is entered by a near call
     bool fill = false;                                           // fill pages mapped on demand with the pattern
+    bool null_faults = false;                                    // nothing is behind selector 0, whose base the engines take as 0: an access there ends the run
     std::int64_t cap = 0;                                        // instructions at most
     std::uint64_t cs_base = 0;
     std::uint64_t near_ret = 0, far_ret = 0;                     // where a return lands: the run has returned
@@ -87,6 +88,7 @@ struct Trace {
     bool truncated = false;
     bool returned = false;                                       // reached the return address
     bool limit_fault = false;                                    // an access ran past the end of a segment
+    bool null_fault = false;                                     // an access went through a null selector (Options::null_faults)
     std::vector<std::uint64_t> path;                             // addresses, in order
     std::vector<native_trace::MemRead> mem_reads;
     std::vector<native_trace::MemWrite> mem_writes;

@@ -1206,6 +1206,7 @@ public:
         o.eip_id = regs().eip;
         o.near_entry = setup_.near_entry;
         o.fill = setup_.fill_pages;
+        o.null_faults = setup_.null_faults && !mod_->real_mode;   // (there every number is a segment, and 0 the first)
         o.cap = setup_.insn_cap;
         o.cs_base = cs_base_;
         o.near_ret = static_cast<std::uint64_t>(cs_base_) + kNearReturn;
@@ -1302,6 +1303,10 @@ public:
             if (rec_.observed.limit_fault) {
                 rec_.ending = Ending::Faulted;
                 rec_.fault_text = "past the end of a segment";
+            }
+            if (rec_.observed.null_fault) {
+                rec_.ending = Ending::Faulted;
+                rec_.fault_text = "through a null selector";
             }
             // (nor is running on to the end of the segment a return: NETDI's 36:3148, its return address written over by a text with no end, went off into
             // the nothing after its segment's code, zeros that do no harm, and came to where a near return goes by the instruction before it)

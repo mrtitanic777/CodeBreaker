@@ -68,6 +68,7 @@ Run::Run(uc_struct* engine, Options options) : impl_(std::make_unique<Impl>()) {
     c.eip_id = o.eip_id;
     c.near_fn = o.near_entry ? 1 : 0;
     c.fill = o.fill ? 1 : 0;
+    c.null_faults = o.null_faults ? 1 : 0;
     c.cap = o.cap;
     c.cs_base = o.cs_base;
     c.near_ret = o.near_ret;
@@ -127,6 +128,7 @@ Trace Run::collect() {
     t.truncated = r.truncated != 0;
     t.returned = r.returned != 0;
     t.limit_fault = r.limit_fault != 0;
+    t.null_fault = r.null_fault != 0;
     if (r.npath > 0) t.path.assign(r.path, r.path + r.npath);
     for (std::int64_t i = 0; i < r.nreads; ++i) {
         const std::uint64_t* w = r.reads + i * CBT_MEM_WORDS;

@@ -33,6 +33,8 @@ void code_step(Run *r, uint64_t address, uint32_t csize) {
         r->stop();
         return;
     }
+    if (left_the_stack(r))
+        return;
     r->insn_count = c + 1;
 
     // A landing in 00-padding (`add [eax], al`): a call through a pointer to nothing.  Stand in
@@ -232,6 +234,8 @@ void hook_block(uc_engine *uc, uint64_t address, uint32_t size, void *user) {
         return;
     if (r->entered)
         r->entered(address);
+    if (never_ends(r, address) || left_the_stack(r))
+        return;
     const uint64_t block_key = address << 32 | size;
     Run::BlockSlot &slot = r->block_slots[(address ^ (address >> 8)) & 255];
     if (slot.key == block_key && slot.info != nullptr && !r->dirty) {   // met before in this run: the same answer as the search below gives

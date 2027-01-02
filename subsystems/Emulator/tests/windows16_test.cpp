@@ -975,6 +975,30 @@ CB_TEST("emulate.windows16.running_on_past_the_code_is_no_return", [] {
     CB_CHECK(ends({0x33, 0xC0, 0xE9, 0xC1, 0xEE}) == Ending::Faulted);   // xor ax, ax / jmp 0F000h
 });
 
+CB_TEST("emulate.windows16.nothing_is_behind_a_null_selector", [] {
+    World w;
+    fs::ScopedTempDir dir("null_selector");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    const auto run = [&](std::initializer_list<std::uint8_t> code) {
+        Bytes bytes = fs::read_file(module_path("lz"));
+        const formats::ne::Module m = formats::ne::Module::open(bytes);
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(m.segments()[3].file_offset + 0x13A));
+        fs::write_file(copy, bytes);
+        ProbeOptions o;
+        o.function = CodePoint{4, 0x13A};
+        o.near_entry = true;
+        o.null_faults = true;
+        return w.runner.probe(copy, o);
+    };
+    // xor ax, ax / mov es, ax, then: mov ax, es / ret; mov ax, es:[6] / ret; mov es:[0F006h], al / ret; les bx, es:[bx + si] / ret
+    CB_CHECK(run({0x33, 0xC0, 0x8E, 0xC0, 0x8C, 0xC0, 0xC3}).ending == Ending::Returned);
+    for (const auto& r : {run({0x33, 0xC0, 0x8E, 0xC0, 0x26, 0xA1, 0x06, 0x00, 0xC3}), run({0x33, 0xC0, 0x8E, 0xC0, 0x26, 0xA2, 0x06, 0xF0, 0xC3}),
+                          run({0x33, 0xC0, 0x8E, 0xC0, 0x26, 0xC4, 0x18, 0xC3})}) {
+        CB_CHECK(r.ending == Ending::Faulted);
+        CB_CHECK(r.observed.null_fault);
+    }
+});
+
 CB_TEST("emulate.windows16.heap_blocks_are_distinct_selectors_over_real_windows", [] {
     fs::ScopedTempDir dir("cb-windows16-heap");
     auto machine = unicorn_uc::open_x86(32);

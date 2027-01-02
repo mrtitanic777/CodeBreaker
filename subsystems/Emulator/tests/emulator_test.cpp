@@ -467,6 +467,67 @@ CB_TEST("emulate.emulator.registers_saved_before_an_import_are_not_given_to_it",
     }
 });
 
+// A segment register pushed on entry is kept for the caller too, like the four before it (GDI32's BFF378E1: push ebx, esi, edi, es / call [GetCurrentProcessId]).
+CB_TEST("emulate.emulator.a_segment_register_saved_on_entry_is_no_argument", [] {
+    const std::vector<Bytes> functions = {
+        {0x53, 0x56, 0x57, 0x06, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x07, 0x5F, 0x5E, 0x5B, 0xC3},   // push ebx, esi, edi, es / call [Sleep slot] / pop es, edi, esi, ebx / ret
+        {0x66, 0x8C, 0xD8, 0x8E, 0xC0, 0x06, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0xC3},               // mov ax,ds / mov es,ax / push es / call [Sleep slot] / ret: one of its own, and given
+    };
+    for (const Bytes& function : functions) {
+        Bytes code(0x200, 0xCC);
+        std::copy(function.begin(), function.end(), code.begin());
+        Modules mods;
+        fs::write_file(mods.main_path, emu_pe(kBase, code, kText, true));
+        Tracer tracer(mods.environment());
+        TraceOptions o;
+        o.stub_externals = true;
+        o.argc = [](const nt::ImportName&) { return std::optional<std::int64_t>(0); };
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{0}}, o);
+        CB_CHECK(t.exit == Exit::Returned);
+        CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
+        CB_CHECK(t.saved_regs == kSavedSentinels);
+    }
+});
+
+// A run that comes back to where it was is ended there, and says what the step limit would have said; one that only seems to goes on.
+CB_TEST("emulate.emulator.a_run_that_never_ends_is_known_by_its_state", [] {
+    struct Case {
+        Bytes code;
+        std::optional<std::uint32_t> returns;   // what it returns, when it does
+        std::size_t calls, writes;   // at least (the writes: 0 is none)
+    };
+    const std::vector<Case> cases = {
+        {{0xB8, 1, 0, 0, 0, 0x85, 0xC0, 0x75, 0xFC, 0xC3}, std::nullopt, 0, 0},                                          // mov eax,1 / test eax,eax / jnz back / ret
+        {{0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x85, 0xC0, 0x75, 0xF6, 0xC3}, std::nullopt, 256, 0},                      // call [Sleep] / test eax,eax / jnz back
+        {{0xC7, 0x05, 0, 0, 0x50, 0, 7, 0, 0, 0, 0xEB, 0xF4}, std::nullopt, 0, 2},                                       // mov dword [500000h],7 / jmp back
+        {{0xFF, 0x05, 0, 0, 0x50, 0, 0x81, 0x3D, 0, 0, 0x50, 0, 0x00, 0x10, 0, 0, 0x75, 0xEE, 0xC3}, 0u, 0, 2}, // inc dword [500000h] / cmp it,1000h / jne back / ret
+        {{0x6A, 0x00, 0xFF, 0x04, 0x24, 0x81, 0x3C, 0x24, 0x00, 0x10, 0, 0, 0x75, 0xF4, 0x58, 0xC3}, 0x1000u, 0, 0}, // push 0 / inc [esp] / cmp [esp],1000h / jne back / pop eax / ret
+        {{0xE8, 0xFB, 0xFF, 0xFF, 0xFF}, std::nullopt, 0, 1},                                                            // call itself
+    };
+    for (const Case& c : cases) {
+        Bytes code(0x200, 0xCC);
+        std::copy(c.code.begin(), c.code.end(), code.begin());
+        Modules mods;
+        fs::write_file(mods.main_path, emu_pe(kBase, code, kText, true));
+        Tracer tracer(mods.environment());
+        for (const bool fast : {false, true}) {   // (one instruction at a time nothing is foreseen, but for the stack)
+            TraceOptions o;
+            o.args = std::vector<std::uint32_t>{};
+            o.stub_externals = o.reuse = o.lean = o.quiet_stack = true;
+            o.fast = fast;
+            o.stub_ret = 1;
+            o.argc = [](const nt::ImportName&) { return std::optional<std::int64_t>(0); };
+            o.insn_cap = 100000;
+            const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{0}}, o);
+            CB_CHECK(t.exit == (c.returns ? Exit::Returned : Exit::Truncated));
+            if (c.returns) CB_CHECK_EQ(t.ret.value_or(1), *c.returns);
+            else CB_CHECK_EQ(t.record.insn_count, std::int64_t{100000});
+            CB_CHECK_EQ(t.record.api_calls ? t.record.api_calls->size() : 0, c.calls);
+            CB_CHECK((t.record.writes_seen.value_or(0) != 0) == (c.writes != 0));
+        }
+    }
+});
+
 // An argument pushed before a call of an import that takes none is the next call's, where that takes more than is pushed after it (COMCTL32's BFEFB574:
 // `CompareStringA(GetThreadLocale(), ...)`).
 CB_TEST("emulate.emulator.what_is_pushed_before_an_import_without_arguments_is_for_the_next_call", [] {

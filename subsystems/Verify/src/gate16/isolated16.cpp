@@ -1662,6 +1662,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         std::set<std::uint32_t> byte_locals;   // (Setup::byte_locals of the original's runs)
         std::uint32_t longer = 1;        // how many times as many instructions the original's runs may take now
         std::uint32_t patience = 1;      // (and what that is at the start of each input)
+        bool null_faults = false;        // (Setup::null_faults of the runs made now)
         bool unmoved = false;            // (our C over the original's data to the byte: its function pointers too)
         std::string ours_fault;          // the instruction our C's last run faulted on, if it did
         std::uint32_t fill_locals = 0;   // (Setup::fill_locals of the runs made now)
@@ -1708,6 +1709,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             else {
                 w16::ProbeOptions options = fill_locals != 0 ? filling(base_orig) : base_orig;
                 options.insn_cap *= longer;
+                options.null_faults = null_faults;
                 options.byte_locals = byte_locals;
                 if (names_locals(v)) {
                     options.outputs = outputs;
@@ -1764,6 +1766,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             side.data_image = unmoved ? (!dimg.empty() ? noisy : data) : !dimg.empty() ? noisy_ours : data_ours;   // (dimg: `noisy`, or nothing)
             w16::ProbeOptions options = fill_locals != 0 ? filling(base_ours) : base_ours;
             options.insn_cap *= longer;
+            options.null_faults = null_faults;
             const emulate::Run r = runner.recorded(s.image, lanes::win16_run_options(options, ours_target, v, side));
             if (diverging) last_ours = r;
             const auto trace = std::any_cast<std::shared_ptr<const w16::Trace16>>(&r.raw);
@@ -2422,10 +2425,37 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
             return std::nullopt;
         };
 
+        // Whether the two do the same up to where the original goes through a null selector: what they do after it, in memory that no processor lets them have, is
+        // nobody's behavior.
+        const auto same_up_to_null = [&](const Vector16& v) {
+            if (v.context) return false;
+            null_faults = true;
+            bool same = false;
+            try {
+                static const Bytes kNone;
+                const Bytes& dimg = v.noisy ? noisy : kNone;
+                const GatePrint theirs = original_run(v, dimg, nullptr).print;
+                if (orig_trace != nullptr && orig_trace->observed.null_fault) {
+                    const GatePrint own = ours_run(v, dimg);
+                    same = ours_trace != nullptr && ours_trace->observed.null_fault && !gate_difference(theirs, own);
+                }
+            } catch (const NotFoundError&) {
+                null_faults = false;
+                throw;
+            } catch (const Error&) {   // (the emulator fell over on it: the difference stands)
+            }
+            null_faults = false;
+            return same;
+        };
+
         // (and an input that has GetProcAddress asked once more with the function found: answered with 0, what is done with it was run by neither side)
         const auto judge_input = [&](const Vector16& v, bool is_seed, std::size_t seed_index) -> std::optional<Isolated16Answer> {
             looked_up = false;
-            if (std::optional<Isolated16Answer> verdict = judge_one(v, is_seed, seed_index)) return verdict;
+            if (std::optional<Isolated16Answer> verdict = judge_one(v, is_seed, seed_index)) {
+                if (verdict->verdict != store::Verdict::Divergent || !same_up_to_null(v)) return verdict;
+                overruns.emplace_back(in_function(last_path), "goes through a null selector: " + verdict->why);
+                return std::nullopt;
+            }
             if (!looked_up || v.vary != 0 || v.stub_ret.value_or(0) != 0) return std::nullopt;
             Vector16 found = v;
             found.guided = true;

@@ -2,6 +2,7 @@
 // hook_mem, hook_write, hook_unmapped, hook_intr, _branch_hook) share through `rec` and their
 // little lists, here as one struct the hooks get as their user data.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -26,6 +27,7 @@ constexpr int64_t MAX_PATH_ = 20000;        // emulator._MAX_PATH
 constexpr int64_t MAX_MAPS = 512;           // emulator._MAX_MAPS
 constexpr int64_t MAX_MEMOPS = 3000000;     // emulator._MAX_MEMOPS
 constexpr int64_t BRANCH_CAP = 4096;        // emulator._BRANCH_CAP
+constexpr int64_t MAX_CALLS = 256;          // imports entered that are written down
 constexpr uint64_t RETSENT_BASE = 0xB1B10000ull;
 constexpr uint64_t OUT_HANDLE = 0x0000A100ull;
 
@@ -79,6 +81,22 @@ struct Compare {                              // the compare in force: (mnemonic
     uint64_t a = 0, b = 0;
     bool has_at_a = false, has_at_b = false;
     uint64_t at_a = 0, at_b = 0;
+};
+
+// The place a run is watched at for coming back to, and everything as it was there (endless.cpp).
+struct Endless {
+    static constexpr size_t REGISTERS = 16, NUMBERS = 16;     // (the coprocessor's and the SSE registers are the numbers, 128 bits each)
+    bool kept = false;
+    uint64_t at = 0;
+    int64_t next = 0;                          // the instruction count the next place is kept at
+    std::array<uint64_t, REGISTERS> registers{};
+    std::array<uint64_t, 2 * NUMBERS> numbers{};
+    std::vector<uint8_t> stack;
+    int rounds = 0;                            // how often it was come back to, all of this the same
+    int64_t round_writes = 0;                  // the writes of the last round
+    int64_t insns = 0, writes = 0, calls = 0, by_call = 0, entered = 0, counted = 0, bogus = 0, by_turn = 0, by_host = 0;
+    size_t mapped = 0;
+    int64_t look_at_stack = 0;                 // the instruction count the stack pointer is looked at next
 };
 
 struct Run {
@@ -155,6 +173,9 @@ struct Run {
     bool truncated = false, governed = false, dirty = false, ran_into_zeros = false;
     int64_t memops = -1, writes_seen = -1, stuck = -1, bogus = -1, stubbed = -1;
     int64_t lean_seen = 0;
+    int64_t counted_calls = 0;                               // calls whose arguments were counted call by call
+    int64_t given_by_turn = 0, given_by_host = 0;            // what stand-ins gave through pointers out of the stack: by which call it was, and always the same
+    Endless endless;
     std::vector<uint64_t> path;
     std::vector<uint64_t> mn_addr;
     std::vector<const std::string *> mn_text;
@@ -239,6 +260,8 @@ bool at_fence(Run *r, uint64_t address, uint32_t size);      // a crawl came to 
 void hook_intr(uc_engine *uc, uint32_t intno, void *user);
 int stand_in(Run *r, uint64_t address, int64_t hit);        // 0 answered, 1 go on, 2 stop
 void hook_branch(uc_engine *uc, uint64_t address, uint32_t size, void *user);
+bool never_ends(Run *r, uint64_t address);                   // the run came back to where it was: ended as at the step limit
+bool left_the_stack(Run *r);                                 // the run went down out of its stack: ended the same way
 int restore(Run *r);
 // The hooks of a run, in trace_function's order (and a fast run gone one instruction at a time); detach takes them off.
 // 0, or Unicorn's error code.

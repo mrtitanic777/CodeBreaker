@@ -204,6 +204,7 @@ typedef struct cbt_w16_config {
     void *uch;                         /* the host's uc handle */
     int32_t eip_id;                    /* Unicorn id of EIP (the record's pc, the limit check) */
     int32_t near_fn, fill;             /* near entry; fill newly mapped pages with the pattern */
+    int32_t null_faults;               /* nothing is behind selector 0 (protected mode) */
     int64_t cap;                       /* insn_cap */
     uint64_t cs_base, near_ret, far_ret, sent_lo, sent_hi, snap_base;
     int64_t gov_n, gov_ceil;           /* emulator._GOV, carried through */
@@ -217,7 +218,7 @@ typedef struct cbt_w16_config {
 } cbt_w16_config;
 
 typedef struct cbt_w16_result {
-    int64_t insn_count, truncated, returned, limit_fault;
+    int64_t insn_count, truncated, returned, limit_fault, null_fault;
     int64_t memops, writes_seen, stuck;    /* -1: never set */
     int64_t gov_n, hook_error, uc_err;
     const uint64_t *path; int64_t npath;

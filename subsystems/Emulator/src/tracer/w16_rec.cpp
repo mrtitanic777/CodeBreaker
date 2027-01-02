@@ -49,7 +49,7 @@ struct W16Run {
     uint64_t step_lo = 1, step_hi = 0;
     bool stopped = false;        // stop() was called at this instruction
     int32_t eip_id = 0;
-    bool near_fn = false, fill = false;
+    bool near_fn = false, fill = false, null_faults = false;
     int64_t cap = 0, gov_n = 0, gov_ceil = 0;
     uint64_t cs_base = 0, near_ret = 0, far_ret = 0, sent_lo = 0, sent_hi = 0, snap_base = 0;
     int64_t *count = nullptr;
@@ -64,7 +64,7 @@ struct W16Run {
 
     // the record
     int64_t insn_count = 0;
-    bool truncated = false, returned = false, limit_fault = false;
+    bool truncated = false, returned = false, limit_fault = false, null_fault = false;
     int64_t memops = -1, writes_seen = -1, stuck = -1;
     int64_t hook_error = 0, uc_err = 0;
     std::vector<uint64_t> path, reads, writes, lazy;
@@ -156,10 +156,20 @@ static void on_intr(uc_engine *, uint32_t intno, void *user) {
     }
 }
 
+// Selector 0 can be loaded and not used: a processor refuses the access. The engines go to its base, 0, where nothing is but the tables of selectors
+// (an access to those is not told from the engine's own, which reads them for every selector loaded).
+static bool through_null(W16Run *r, uint64_t address) {
+    if (!r->null_faults || address > 0xFFFF)
+        return false;
+    r->null_fault = true;
+    r->stop();
+    return true;
+}
+
 // hook_limited + the shared hook_mem (reads=True, fill, no saved/static/quiet; n = insn_count).
 static void on_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user) {
     W16Run *r = static_cast<W16Seat *>(user)->run;
-    if (!r || r->limit_fault)
+    if (!r || r->limit_fault || r->null_fault)
         return;
     uint64_t span = uint64_t(size > 1 ? size : 1);
     if ((address & 0xFFFF) + span > 0x10000 && address < r->snap_base) {   // past the end of a segment
@@ -202,7 +212,7 @@ static void on_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, 
 
 static bool on_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t, void *user) {
     W16Run *r = static_cast<W16Seat *>(user)->run;
-    if (!r)
+    if (!r || through_null(r, address))
         return false;
     uint64_t span = uint64_t(size > 1 ? size : 1);
     uint64_t lo = address & ~(W_PAGE - 1), hi = (address + span - 1) & ~(W_PAGE - 1);
@@ -256,6 +266,7 @@ CBT_API void *cbt_w16_begin(const cbt_w16_config *c) {
     r->eip_id = c->eip_id;
     r->near_fn = c->near_fn != 0;
     r->fill = c->fill != 0;
+    r->null_faults = c->null_faults != 0;
     r->cap = c->cap;
     r->gov_n = c->gov_n;
     r->gov_ceil = c->gov_ceil;
@@ -372,6 +383,7 @@ CBT_API const cbt_w16_result *cbt_w16_result_get(void *run) {
     o.truncated = r->truncated;
     o.returned = r->returned;
     o.limit_fault = r->limit_fault;
+    o.null_fault = r->null_fault;
     o.memops = r->memops;
     o.writes_seen = r->writes_seen;
     o.stuck = r->stuck;

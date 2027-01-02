@@ -292,6 +292,9 @@ struct Setup {
     std::uint32_t fill_salt = 0;   // (other words for the same places)
     enum class Fill { Numbers, FarPointer, Text } fill_with = Fill::Numbers;   // (or, two words long, a far pointer into the scratch segment, or two letters and their zero)
     bool fill_pages = true;                        // pages mapped on demand are filled with the pattern (false: zeros)
+    // An access through selector 0 ends the run, as on a processor. Not so, there is memory behind it like anywhere else: a function given a null handle goes on,
+    // and more of it is seen. (Nothing for a module of real-mode Windows, where every number is a segment.)
+    bool null_faults = false;
     bool argument_places = true;                   // an argument that is the address of one of the function's own: what lies there is recorded (own_arguments)
     // The length of a text (KERNEL's lstrlen) is one the text can have: an answer made up or told that is longer than the room there is for it is not given.
     // "KERNEL.@90#0=" in `answers` is given as it is: what the original was answered, for the rebuild, whose frame may have another room.

@@ -85,6 +85,20 @@ struct Pushes {
 };
 static Pushes callee_pops_at(const uint8_t *before, uint64_t ret);
 
+// What `made` says of `size` bytes of code, and of `with`: worked out once. Each run asks it again of the same calls, one in a loop at every turn, and it takes dozens of decodes.
+template <class Made>
+static auto once_for(const uint8_t *code, size_t size, int64_t with, Made made) -> const decltype(made()) & {
+    constexpr size_t ENOUGH = 20000;
+    thread_local std::unordered_map<std::string, decltype(made())> known;
+    std::string key(reinterpret_cast<const char *>(code), size);
+    key.append(reinterpret_cast<const char *>(&with), sizeof with);
+    if (const auto it = known.find(key); it != known.end())
+        return it->second;
+    if (known.size() >= ENOUGH)
+        known.clear();
+    return known.emplace(std::move(key), made()).first->second;
+}
+
 // Whether the function that called with `pushed` bytes on the stack since it was entered began at `entry`: it is the one the run is of, or its own return
 // address, above those bytes, is behind a call of it.
 static bool entered(const Run *r, uint64_t entry, int64_t pushed) {
@@ -99,13 +113,7 @@ static bool entered(const Run *r, uint64_t entry, int64_t pushed) {
 
 // Whether what follows a call takes `given` bytes off the stack before anything else is done with it: pop ecx for four each, or add esp behind a few
 // instructions that a compiler put between (lea eax,[esp+0Ch] / add esp,0Ch).
-static bool caller_removes(const Run *r, uint64_t ret, int64_t given) {
-    uint8_t after[96];                         // (a compiler may put the stores that follow a call before its add esp)
-    size_t have = sizeof after;
-    while (have >= 24 && ucl().mem_read(r->uc, ret, after, have) != UC_ERR_OK)   // (the end of the code can be near)
-        have /= 2;
-    if (given == 0 || have < 24)
-        return false;
+static bool removes_given(const uint8_t *after, size_t have, uint64_t ret, int64_t given) {
     cs_insn *insn = nullptr;
     const size_t got = csl().disasm(decoder(), after, have, ret, 16, &insn);
     int64_t popped = 0;
@@ -124,6 +132,16 @@ static bool caller_removes(const Run *r, uint64_t ret, int64_t given) {
     if (got)
         csl().free(insn, got);
     return removes;
+}
+
+static bool caller_removes(const Run *r, uint64_t ret, int64_t given) {
+    uint8_t after[96];                         // (a compiler may put the stores that follow a call before its add esp)
+    size_t have = sizeof after;
+    while (have >= 24 && ucl().mem_read(r->uc, ret, after, have) != UC_ERR_OK)   // (the end of the code can be near)
+        have /= 2;
+    if (given == 0 || have < 24)
+        return false;
+    return once_for(after, have, given, [&] { return removes_given(after, have, ret, given); });
 }
 
 // What the pop ecx directly after a call take off, one for four bytes. 0: a return follows, and they may as well give up the function's own variables.
@@ -152,28 +170,16 @@ int64_t callee_pops(const Run *r, uint64_t ret, bool removes_none) {
             return 0;
         std::fill_n(before, size_t(none), uint8_t(0xCC));
     }
-    // Every run asks it again of the same calls, and finding where the instructions before one start takes up to 60 decodes.
-    thread_local std::unordered_map<std::string, Pushes> known;
-    const auto [it, fresh] = known.try_emplace(std::string(reinterpret_cast<const char *>(before), 64), Pushes());
-    if (fresh)
-        it->second = callee_pops_at(before, ret);
-    const Pushes p = it->second;
-    if (known.size() > 20000)
-        known.clear();
+    const Pushes p = once_for(before, sizeof before, 0, [&] { return callee_pops_at(before, ret); });
     const int64_t given = p.saved && entered(r, ret - p.entry, p.all + p.before) ? p.all - p.saved : p.all;
     if (given > 64 || given == popped_at_once(r, ret) || (removes_none && (caller_removes(r, ret, given) || caller_removes(r, ret, p.all - p.replaced))))
         return 0;
     return given;
 }
 
-NextCall next_call(const Run *r, uint64_t from) {
+// A call found through a register has the register's number in `place` (Unicorn's).
+static NextCall call_in(const uint8_t *code, size_t have, uint64_t from) {
     NextCall out;
-    uint8_t code[48];
-    size_t have = sizeof code;
-    while (have >= 12 && ucl().mem_read(r->uc, from, code, have) != UC_ERR_OK)   // (the end of the code can be near)
-        have /= 2;
-    if (have < 12)
-        return out;
     cs_insn *insn = nullptr;
     const size_t got = csl().disasm(decoder(), code, have, from, 10, &insn);
     for (size_t k = 0; k < got; k++) {
@@ -185,7 +191,7 @@ NextCall next_call(const Run *r, uint64_t from) {
                 out.place = uint32_t(little(b + 2, 4));
             } else if (b[0] == 0xFF && (b[1] == 0xD3 || b[1] == 0xD6 || b[1] == 0xD7)) {   // (call ebx, esi, edi: registers a call keeps)
                 out.found = true;
-                out.place = uint32_t(reg(r->uc, b[1] == 0xD3 ? UC_X86_REG_EBX : b[1] == 0xD6 ? UC_X86_REG_ESI : UC_X86_REG_EDI));
+                out.place = uint32_t(b[1] == 0xD3 ? UC_X86_REG_EBX : b[1] == 0xD6 ? UC_X86_REG_ESI : UC_X86_REG_EDI);
             }
             break;
         }
@@ -197,6 +203,25 @@ NextCall next_call(const Run *r, uint64_t from) {
     if (got)
         csl().free(insn, got);
     return out;
+}
+
+NextCall next_call(const Run *r, uint64_t from) {
+    uint8_t code[48];
+    size_t have = sizeof code;
+    while (have >= 12 && ucl().mem_read(r->uc, from, code, have) != UC_ERR_OK)   // (the end of the code can be near)
+        have /= 2;
+    if (have < 12)
+        return {};
+    NextCall out = once_for(code, have, 0, [&] { return call_in(code, have, from); });
+    if (out.found && !out.slot)
+        out.place = uint32_t(reg(r->uc, int(out.place)));
+    return out;
+}
+
+// The operands begin with this register, and not with a longer name (`es` is not `esi`) or an address in its segment.
+static bool begins_with_register(const char *op_str, const char *name) {
+    const size_t n = strlen(name);
+    return strncmp(op_str, name, n) == 0 && (op_str[n] == 0 || op_str[n] == ',');
 }
 
 // What a call that ends at `ret` was given on the stack, by the 64 bytes before that.
@@ -236,13 +261,15 @@ static Pushes callee_pops_at(const uint8_t *before, uint64_t ret) {
                 break;
             }
         }
-        // A register it keeps for its caller, pushed before it has a value of its own there, is saved, not given (LZ32's LZRead saves four).
-        bool own[4] = {false, false, false, false}, kept_here[4] = {false, false, false, false};
-        static const char *const kept[4] = {"ebx", "esi", "edi", "ebp"};
+        // A register it keeps for its caller, pushed before it has a value of its own there, is saved, not given (LZ32's LZRead saves four; a segment
+        // register is one of them, GDI32's BFF378E1 saves ES behind three).
+        constexpr int KEPT = 8;
+        bool own[KEPT] = {}, kept_here[KEPT] = {};
+        static const char *const kept[KEPT] = {"ebx", "esi", "edi", "ebp", "ds", "es", "fs", "gs"};
         for (size_t k = entry < got ? entry : 0; k + 1 < got; k++) {
             const bool push = strcmp(insn[k].mnemonic, "push") == 0;
-            for (int r = 0; r < 4; r++) {
-                if (!starts(insn[k].op_str, kept[r]))
+            for (int r = 0; r < KEPT; r++) {
+                if (r < 4 ? !starts(insn[k].op_str, kept[r]) : !begins_with_register(insn[k].op_str, kept[r]))
                     continue;
                 if (!push) {
                     const bool changes = strcmp(insn[k].mnemonic, "cmp") != 0 && strcmp(insn[k].mnemonic, "test") != 0;

@@ -1475,11 +1475,11 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 252,
-      "lines": 71697,
-      "publicHeaderLines": 8768,
+      "files": 253,
+      "lines": 72017,
+      "publicHeaderLines": 8797,
       "largestFile": "src/windows16.cpp",
-      "largestFileLines": 2262
+      "largestFileLines": 2267
     },
     {
       "binary": "Engine.lib",
@@ -2040,10 +2040,10 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 38762,
+      "lines": 38828,
       "publicHeaderLines": 5546,
       "largestFile": "src/gate16/isolated16.cpp",
-      "largestFileLines": 2917
+      "largestFileLines": 2947
     },
     {
       "binary": "Verify.Coverage.lib",
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1567486,
+    "lines": 1567872,
     "exports": 117
   }
 }

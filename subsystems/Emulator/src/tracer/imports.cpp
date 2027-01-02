@@ -19,6 +19,12 @@ static void log_given(Run *r, uint64_t address, const uint8_t *bytes, size_t n) 
             r->stack_log->add({native_trace::StackLog::Kind::Given, 4, 0, address + i, little(bytes + i, 4)});
 }
 
+// (and what tells that a run never ends sees what is in the stack, not what is given elsewhere)
+static void count_given(const Run *r, uint32_t p, int64_t &counter) {
+    if (p < r->quiet_lo || p >= r->quiet_hi)
+        counter++;
+}
+
 // The coprocessor's stack without the number on its top; an empty one stays as it is.
 static void pop_number(uc_engine *uc) {
     const uint32_t status = uint32_t(reg(uc, UC_X86_REG_FPSW)) & 0xFFFF, tags = uint32_t(reg(uc, UC_X86_REG_FPTAG)) & 0xFFFF;
@@ -68,6 +74,7 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
     int64_t answer[2 + 2 * 64] = {0};
     const bool by_call = callback || (r->pad_count && r->counted_by_call && r->counted_by_call(hit));   // (each call has its own count)
     if (by_call) {
+        r->counted_calls++;
         argc_known = true;
     } else if (r->resolver) {
         const std::vector<int64_t> *const told = answer_of(r, hit);
@@ -110,7 +117,7 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
     set_reg(uc, UC_X86_REG_ESP, (esp_now + 4 + uint64_t(cleanup)) & 0xFFFFFFFFull);
     // every import entered, in order, with the arguments its signature says it takes
     r->api_calls_set = true;
-    if (r->napi_calls < 256) {
+    if (r->napi_calls < MAX_CALLS) {
         std::vector<int64_t> row = {left ? hit - Run::LEFT : hit, argc_known ? argc : -1};
         if (argc_known) {
             for (int64_t i = 0; i < argc; i++) {
@@ -146,6 +153,7 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
                     if (ucl().mem_write(uc, p, b, 4) == UC_ERR_OK && r->shadow)
                         sh_written(r->shadow, p, 4);
                     log_given(r, p, b, 4);
+                    count_given(r, p, r->given_by_host);
                 }
             }
         }
@@ -211,6 +219,7 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
             if (ucl().mem_write(uc, p, b, size_t(4 * words)) == UC_ERR_OK && r->shadow)
                 sh_written(r->shadow, p, 4 * words);
             log_given(r, p, b, size_t(4 * words));
+            count_given(r, p, size_t(words) <= filled.values.size() ? r->given_by_host : r->given_by_turn);
         }
     }
     if (r->shadow)                             // (its result: an input of the run)

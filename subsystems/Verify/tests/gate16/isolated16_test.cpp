@@ -1149,6 +1149,42 @@ CB_TEST("verify.isolated16.a_word_that_is_read_as_a_byte_is_another_place", [] {
     CB_CHECK(judge(module_of("byte", 0x2A)) == store::Verdict::Divergent);
 });
 
+// What a function does with what it read through a null selector is nothing it ever does: a difference there is none, and one before it is.
+CB_TEST("verify.isolated16.what_is_done_after_a_null_selector_is_no_difference", [] {
+    IsoWorld w;
+    const Isolated16 gate(w.spec());
+    const Bytes module = fs::read_file(iso_module());
+    const std::size_t at = formats::ne::Module::open(module).segments()[3].file_offset + 0x13A;
+    const auto module_of = [&](const std::string& label, std::uint8_t first, std::uint8_t then) {
+        // push 5, or 6 / call one / xor bx, bx / mov es, bx / mov ax, es:[6] / add ax, 1, or 2 / push ax / call one / ret ... one: ret 2
+        const Bytes code{0x6A, first, 0xE8, 0x2B, 0, 0x33, 0xDB, 0x8E, 0xC3, 0x26, 0xA1, 6, 0, 0x05, then, 0, 0x50, 0xE8, 0x1C, 0, 0xC3}, called{0xC2, 2, 0};
+        Bytes bytes = module;
+        std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at));
+        std::copy(called.begin(), called.end(), bytes.begin() + static_cast<std::ptrdiff_t>(at + 0x30));
+        const sfs::path file = w.dir.path() / label / "lz.dll";
+        fs::write_file(file, bytes);
+        fs::write_text(w.dir.path() / label / "m.map", "0004:0000013a  _reads\n0004:0000016a  _one\n");
+        return file;
+    };
+    const sfs::path original = module_of("original", 5, 1);
+    const auto judge = [&](const sfs::path& ours) {
+        Isolated16Options options;
+        options.workers = 1;
+        options.image = ours;
+        options.tables.emplace();
+        for (const auto& [name, offset, removes] : {std::tuple{"reads", 0x13Au, 0}, {"one", 0x16Au, 2}}) {
+            options.tables->funcs.insert_or_assign(name, IsolatedTables::Function{removes, false});
+            options.tables->place[name] = {4, offset};
+        }
+        return gate.check(original, ours.parent_path(), {"reads"}, options).at(0);
+    };
+    CB_CHECK(judge(module_of("same", 5, 1)).verdict == store::Verdict::Equivalent);
+    const Isolated16Answer after = judge(module_of("after", 5, 2));
+    CB_CHECK(after.verdict == store::Verdict::Inconclusive);
+    CB_CHECK(after.why.starts_with("not judged: goes through a null selector: "));
+    CB_CHECK(judge(module_of("before", 6, 1)).verdict == store::Verdict::Divergent);
+});
+
 // A call that is the same whatever is in the frame is compared, though a later one is handed a local nothing set: that one alone says nothing (PROGMAN's 2:196A).
 CB_TEST("verify.isolated16.a_call_before_the_first_that_minds_the_frame_is_compared", [] {
     IsoWorld w;
