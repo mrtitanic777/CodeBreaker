@@ -14,6 +14,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **32-bit C: more functions are right, and the check sees more** (2027-01-01). A function that hands its second register argument on untouched takes it itself; two joined bytes are widened
   with their sign where the original does so (and a shift of them compares with 0 as a signed number); a slot of the import address table is never a function. In a run, `_ftol` and `_CIpow` take
   their number off the coprocessor's stack, which begins empty. Of Windows 95's GDI32, 688 functions behave as the original (648 before), and all of them compile.
+- **32-bit C: results that were lost, or never there, come out right** (2027-01-01). A result of 64 bits is one number; a function that gives nothing back and leaves EAX as it was is `void`; what a
+  function has in EAX stays its result over a call that gives EAX back as it was (KERNEL32's own way out of a critical section, in dozens of functions); a comparison with the least number there is keeps
+  its sign; and a shift of 64 bits by nothing leaves the number as it is. More calls through a gate or a register have all their arguments. The check no longer takes an import without arguments for one
+  that takes what was pushed for the next call, nor two addresses for different ones because a run laid them elsewhere.
 - **32-bit: C that calls a slot of the import table no longer stops the build** (2027-01-01): the function that does keeps its own instructions.
 - **16-bit: the check keeps the original's data segments apart** (2027-01-01), and leaves out an input on which the original itself loads something that is no selector.
 
