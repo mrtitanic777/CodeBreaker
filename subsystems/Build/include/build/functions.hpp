@@ -301,6 +301,7 @@ struct Built16 {
     std::map<std::string, SegmentOffset> where;
     Reasons dropped;
     std::map<std::string, std::string> objects;   // {name: digest of its compiled code}, a stand-in's marked as such
+    std::map<std::uint32_t, std::uint32_t> segments;   // the original's segment whose bytes went in (Build16Input::segments) -> the DLL's that holds them
 };
 struct Built32 {
     std::optional<std::filesystem::path> dll;

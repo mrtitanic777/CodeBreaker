@@ -939,6 +939,7 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
             images.emplace_back(seg, "file " + stem + ".obj");
     }
     if (!images.empty()) lines.push_back("option packcode=0");   // (each its own segment, not packed after another)
+    if (!in.segments.empty()) lines.push_back("option packdata=0");   // (and the original's others too: a selector means one of them, an offset begins at its start)
     for (const auto& image : images) lines.push_back(image.second);
     for (const std::string& n : in.order)
         if (stems.contains(n)) lines.push_back("file " + stems.at(n) + ".obj");
@@ -1072,6 +1073,10 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         const auto seg = text::parse_int<std::uint16_t>(m.group(1), 16);
         const auto off = text::parse_int<std::uint32_t>(m.group(2), 16);
         if (const auto n = live_set.find(name); seg && off && n != live_set.end()) built.where.try_emplace(n->second, SegmentOffset{*seg, *off});
+        static constexpr std::string_view kSegment = "codebreaker_segment_";
+        if (name.starts_with(kSegment) && seg && off && *off == 0)
+            if (const auto of = text::parse_int<std::uint32_t>(std::string_view(name).substr(kSegment.size())); of && in.segments.contains(static_cast<int>(*of)))
+                built.segments.try_emplace(*of, *seg);
         return true;
     });
     return built;

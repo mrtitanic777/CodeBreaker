@@ -27,4 +27,10 @@ bool same_result(const GateResult& original, const GateResult& ours) {
     return original.low_word_only && ours.kind == ResultKind::Number && (original.value & 0xFFFF) == (ours.value & 0xFFFF);
 }
 
+bool loads_segment(std::string_view insn) {
+    for (const std::string_view start : {"mov es, ", "mov ds, ", "les ", "lds ", "pop es", "pop ds"})
+        if (insn.starts_with(start)) return true;
+    return false;
+}
+
 }  // namespace cb::verify::gate16

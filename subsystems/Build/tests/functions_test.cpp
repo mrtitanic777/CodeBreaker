@@ -628,7 +628,9 @@ CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
                    "0002:0020+  beta_\r\n"
                    "0002:0030*  alpha\r\n"        // (a second alpha: the first one stays)
                    "0002:0040       _stolen\r\n"  // (not one of the functions)
-                   "0003:00000050   gamma@4\r\n");
+                   "0003:00000050   gamma@4\r\n"
+                   "0004:0000       _codebreaker_segment_2\r\n"
+                   "0005:0000       _codebreaker_segment_6\r\n");   // (not one that was given)
     FunctionBuilder builder({});
     const stdfs::path dir = k.work("out");
     Texts texts = {{"alpha", fn("alpha")}, {"beta", fn("beta")}, {"gamma", fn("gamma")}, {"broken", "int broken(void)\n{ FAIL_WITH_LINE }"}};
@@ -650,6 +652,7 @@ CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
     CB_CHECK((b.where.at("alpha") == SegmentOffset{1, 0x10}));
     CB_CHECK((b.where.at("beta") == SegmentOffset{2, 0x20}));
     CB_CHECK((b.where.at("gamma") == SegmentOffset{3, 0x50}));
+    CB_CHECK((b.segments == std::map<std::uint32_t, std::uint32_t>{{2, 4}}));
     CB_CHECK_EQ(b.dropped.size(), 1u);
     CB_CHECK(b.dropped.contains("broken"));
     // the link: what it was told
@@ -657,7 +660,7 @@ CB_TEST("build.functions.build16_links_and_says_where_each_function_is", [] {
     const auto lnk = text::lines(lnk_text);
     const std::vector<std::string> expected = {
         "format windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok",
-        "option stack=8k, heapsize=1k", "option packcode=0", "file image01.obj",
+        "option stack=8k, heapsize=1k", "option packcode=0", "option packdata=0", "file image01.obj",
         "file f0000.obj", "file f0001.obj", "file f0002.obj", "file f0003.obj",   // (the broken one is stood in for)
         "file code01.obj", "file data.obj", "file interrupts.obj",
         "import _Alloc KERNEL.15", "import _GetVersion KERNEL.3"};

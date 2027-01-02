@@ -1071,13 +1071,6 @@ bool diverge_asked(const std::string& name) {
     return false;
 }
 
-// Whether an instruction loads ES or DS.
-bool loads_segment(std::string_view insn) {
-    for (const std::string_view start : {"mov es, ", "mov ds, ", "les ", "lds ", "pop es", "pop ds"})
-        if (insn.starts_with(start)) return true;
-    return false;
-}
-
 // One side of a run as the divergence report shows it: how it ended (and where, for a fault), its result, its calls, what it left in the data
 // segment, and the last places it ran, by segment and offset.
 std::string diverge_side(std::string_view title, const emulate::Run& r, const GatePrint& p) {

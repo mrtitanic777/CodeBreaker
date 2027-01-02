@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 #include "emulate/windows16.hpp"
 
@@ -25,5 +26,8 @@ GateResult gate_result(const emulate::windows16::Trace16& t, bool wide);
 
 // Whether ours does for the original's: one that sets none is matched by anything, and of a byte the low byte counts.
 bool same_result(const GateResult& original, const GateResult& ours);
+
+// Whether an instruction a run faulted on loads a segment register: a made-up selector is none there.
+bool loads_segment(std::string_view insn);
 
 }  // namespace cb::verify::gate16

@@ -563,6 +563,23 @@ CB_TEST("verify.win16.an_input_on_which_the_original_follows_its_stack_is_left_o
     CB_CHECK(p.judged(half(1), {0xB8, 7, 1, 0xCB}).verdict != Verdict::Divergent);
 });
 
+CB_TEST("verify.win16.an_input_on_which_the_original_loads_no_selector_is_left_out", [] {
+    Patched16 p;
+    // mov al, n / out 21h, al / mov ax, 1234h / mov es, ax / mov ax, 1 / retf, and without the two that load ES
+    const auto loads = [](std::uint8_t sent, bool loaded) {
+        Bytes code{0xB0, sent, 0xE6, 0x21};
+        if (loaded)
+            for (const int b : {0xB8, 0x34, 0x12, 0x8E, 0xC0}) code.push_back(static_cast<std::uint8_t>(b));
+        for (const int b : {0xB8, 1, 0, 0xCB}) code.push_back(static_cast<std::uint8_t>(b));
+        return code;
+    };
+    const Judgement open = p.judged(loads(1, true), loads(1, false));
+    CB_CHECK(open.verdict != Verdict::Divergent && open.verdict != Verdict::Equivalent);   // (no input is left)
+    CB_CHECK(std::ranges::any_of(open.limits, [](const std::string& l) { return l.starts_with(kWin16LeftOutInputs); }));
+    CB_CHECK(p.judged(loads(1, true), loads(2, false)).verdict == Verdict::Divergent);
+    CB_CHECK(p.judged(loads(1, false), loads(1, true)).verdict == Verdict::Divergent);
+});
+
 CB_TEST("verify.win16.the_record_a_call_is_handed_is_compared", [] {
     // enter n, 0 / mov word [bp-n], low / mov word [bp-n+2], high / lea ax, [bp-n] / push ss / push ax / push 0 / jmp on / call KERNEL.85
     // (the module has a call at 19Bh) / mov ax, 0 / leave / retf

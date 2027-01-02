@@ -144,6 +144,7 @@ static void win16(LaneKit& kit, verify::lanes::Win16LaneSpec& spec) {
         r.where = b.where;
         r.dropped = b.dropped;
         r.objects = b.objects;
+        r.segments = b.segments;
         return r;
     };
 }

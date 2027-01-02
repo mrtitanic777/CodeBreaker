@@ -252,6 +252,7 @@ struct Win16LaneSpec {
         std::map<std::string, build::functions::SegmentOffset> where;
         OrderedMap<std::string, std::string> dropped;
         std::map<std::string, std::string> objects;   // {name: digest of its compiled code}
+        std::map<std::uint32_t, std::uint32_t> segments;   // the original's segment whose bytes the DLL has -> the DLL's
     };
     // The functions compiled and linked (build/functions build16): `interrupts`, `code_data` and `code_image` as the module wants them.
     std::function<Rebuilt(const decompile::c_text::Module16& module, const std::filesystem::path& work, const std::map<int, Bytes>& code_images)> build_dll;
@@ -277,7 +278,10 @@ public:
     // removes are those of the module's own Windows, or what its calls push; pointers the original's data holds are no difference when copied byte by byte; an
     // input on which the original does something else as soon as its stack lies elsewhere is left out. (And the cases of `jmp cs:[bx+T]` count as reached:
     // that came with number 67 of the gate, under 27.)
-    static constexpr int kRev = 30;
+    // 29: the records handed to calls are compared (gate16/handed16). 30: no result and a byte of one are told from a number as the gate does (gate16/result16).
+    // 31: each of the original's data segments is one of its own in the build, and known by its number on both sides; an input on which the original faults as
+    // it loads a selector no caller would pass is left out where the rebuild did all the original had done.
+    static constexpr int kRev = 31;
 
     explicit Win16Lane(Win16LaneSpec spec);
 
@@ -315,7 +319,7 @@ public:
     struct Context {
         std::filesystem::path module, dll;
         Bytes data_image;                         // the original's data segment, its pointers the rebuild's (rebuilt_data)
-        std::map<std::uint32_t, std::uint32_t> order;       // rebuilt code segment -> the original's
+        std::map<std::uint32_t, std::uint32_t> order;       // rebuilt segment -> the original's: of code, and of data other than its own data segment
         std::shared_ptr<const std::map<std::string, std::uint32_t>> pushed;   // ProbeOptions::pushed (gate16::pushed_sizes)
         std::shared_ptr<const Places> places;
     };
@@ -328,7 +332,7 @@ public:
     // {function address: (its span, its instruction count)} -- each function runs to the next one in its segment (or the segment's end).
     static std::map<std::uint64_t, std::pair<CodeSpan, std::int64_t>> spans(const formats::ne::Module& module,
                                                                            const std::map<std::uint64_t, core16::SegOff>& where);
-    // {selector: "seg<n>"} for a build's code segments, n the original's number of the segment each holds: the original's own (`order` null;
+    // {selector: "seg<n>"} for a build's segments, n the original's number of the segment each holds: the original's own (`order` null;
     // `original_segments` lists them), or a rebuild's through `order` (its segment -> the original's).
     static std::map<std::uint16_t, std::string> named_segments(const std::vector<std::uint32_t>& original_segments,
                                                                const std::map<std::uint32_t, std::uint32_t>* order = nullptr);

@@ -1216,6 +1216,8 @@ Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         context->order.try_emplace(item.built_segment, item.segment);   // rebuilt code segment -> the original's
         places[core16::SegOff{item.segment, item.offset}] = {static_cast<std::uint16_t>(item.built_segment), item.built_offset};
     }
+    for (const auto& [original, mine] : rebuilt.segments)   // (and its data segments, but the one it runs on: that is known by DS)
+        if (original != nef.header().autodata_segment) context->order.try_emplace(mine, original);
     if (rebuilt.dll && !built.items.empty())
         context->data_image = rebuilt_data(nef, places, context->order, formats::ne::Module::open_file(*rebuilt.dll).header().autodata_segment);
     // (what the module's functions share: the data that is not in any one's object)
@@ -1479,6 +1481,7 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
             Win16Print print;
             std::vector<gate16::HandedRecord> handed;
             std::uint16_t ds = 0;
+            bool faults_on_selector = false;
         };
         std::map<std::string, OriginalRun> runs;
         std::optional<OriginalRun> held;   // the original's last run
@@ -1503,8 +1506,9 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
             auto it = runs.find(k);
             if (it == runs.end()) {   // (a run the explorer made is the original's run of that input: no other is made)
                 std::shared_ptr<const w16::Trace16> record;
-                OriginalRun made{win16_fingerprint(runner, base, original_target, v, original_side, ran, &record), {}, 0};
+                OriginalRun made{win16_fingerprint(runner, base, original_target, v, original_side, ran, &record), {}, 0, false};
                 if (record) {
+                    made.faults_on_selector = record->fault && record->fault->insn && gate16::loads_segment(*record->fault->insn);
                     made.handed = gate16::handed_records(*record, original_use, data_length);
                     made.ds = record->entry_regs.ds;
                 }
@@ -1542,6 +1546,13 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                 const auto both = static_cast<std::ptrdiff_t>(std::min(a.deps.size(), b.deps.size()));
                 return std::equal(b.deps.begin(), b.deps.begin() + both, a.deps.begin());
             };
+            // (a selector no caller would pass, loaded at once: SUWIN's 4:363E, with nothing to copy. Its C loads it only to use it. What the original did before is compared)
+            if (held->faults_on_selector && fp.exit != compare::kExitWildCall && fp.exit != compare::kExitTruncated && fp.exit != first.fp.exit && fp.deps.size() >= first.fp.deps.size() &&
+                same_so_far(first.fp, fp)) {
+                fp.err = kWin16LeftOut;
+                ++left_out;
+                return fp;
+            }
             std::optional<std::int64_t> steps;
             if (cut && fp.exit != compare::kExitWildCall) {   // (the original was still going: it gets as many steps as its C)
                 steps = roomy;
