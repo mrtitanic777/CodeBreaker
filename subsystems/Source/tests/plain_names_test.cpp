@@ -196,24 +196,28 @@ CB_TEST("source.plain_names.a_table_of_an_uneven_length_keeps_its_addresses", []
     put16(file, 0x48a, 0x4030);   // ("0@")
     put32(file, 0x4a0, 0x40208a);
     put16(file, 0x4aa, 0x7766);   // (the next one's)
+    put32(file, 0x484, 0x401190);
+    put_text(file, 0x390, "AE");   // (a name of two letters among the code: T1INSTAL's)
     put32(file, 0x98 + 96 + 5 * 8, 0x1180);
-    put32(file, 0x98 + 96 + 5 * 8 + 4, 12);
+    put32(file, 0x98 + 96 + 5 * 8 + 4, 16);
     put32(file, 0x380, 0x2000);
-    put32(file, 0x384, 12);
+    put32(file, 0x384, 16);
     put16(file, 0x388, 0x3080);
     put16(file, 0x38a, 0x30a0);
+    put16(file, 0x38c, 0x3084);
     f.image = formats::pe::Image::parse(file);
     f.evidence.string_at = [&f](std::uint32_t at) -> std::optional<pn::Text> {
         const auto held = f.image.read_rva(at - 0x400000, 0x20);
         const std::string text(held ? reinterpret_cast<const char*>(held->data()) : "");
-        return text.size() < 2 ? std::nullopt : std::optional<pn::Text>(pn::Text{text, false});
+        return text.size() < 2 || at < 0x402000 ? std::nullopt : std::optional<pn::Text>(pn::Text{text, false});   // (too short to be found among the code)
     };
+    f.evidence.is_code = [](std::uint32_t at) { return at < 0x401180 || at >= 0x401190; };   // (the name is thought to be a function: a table points at it)
     f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402040, "_Table"}, {0x402050, "_Numbers"}, {0x402080, "_Interface"}, {0x4020aa, "_Next"}};
     const std::string data = pn::write(f.program, f.evidence).data_file;
     const std::size_t at = data.find("int4 Interface[11] = {");
     CB_CHECK(at != std::string::npos);
     const std::string table = at == std::string::npos ? data : data.substr(at, data.find("};", at) - at);
-    CB_CHECK(has(table, "(int4)szSize, 0, 0x40300000,"));
+    CB_CHECK(has(table, "(int4)szSize, (int4)\"AE\", 0x40300000,"));
     CB_CHECK(has(table, "((int4)((char *)Interface + 0xa)), 0, 0x77660000"));
 });
 

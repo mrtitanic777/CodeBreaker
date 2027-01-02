@@ -1273,8 +1273,8 @@
       "exports": [],
       "linked": true,
       "files": 136,
-      "lines": 53381,
-      "publicHeaderLines": 4299,
+      "lines": 53499,
+      "publicHeaderLines": 4303,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 7188
     },
@@ -1888,7 +1888,7 @@
       "exports": [],
       "linked": true,
       "files": 284,
-      "lines": 61970,
+      "lines": 61998,
       "publicHeaderLines": 8386,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1689521,
+    "lines": 1689667,
     "exports": 116
   }
 }

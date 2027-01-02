@@ -1660,6 +1660,29 @@ CB_TEST("decompile.decompiler.a_part_of_what_a_call_left_is_stored", [] {
     CB_CHECK_EQ(dt_has(text, "Stack_1c = ") && dt_has(text, "Stack_1a = ") ? string() : text, string());
 });
 
+// A structure is cleared in a loop and a value from before it put into one of its fields: the value does not live in the field meanwhile. The loop's store was
+// passed over where a block with a call lies right in front of it (SCSIPORT of Windows NT 4 cleared the request it had just put there, and NT stopped).
+CB_TEST("decompile.decompiler.a_field_set_after_its_structure_is_cleared", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push ebp / mov ebp, esp / sub esp, 50h / push edi / lea edi, [ebp-50h] / call [10002000h] / mov ecx, [eax+60h] / mov edx, eax / xor eax, eax / rep stosd /
+    // mov [ebp-2Ch], edx / je $+3 / nop / call [10002004h] / pop edi / mov esp, ebp / pop ebp / ret 8
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x50, 0x57, 0x8D, 0x7D, 0xB0, 0xFF, 0x15, 0x00, 0x20, 0x00, 0x10, 0x8B, 0x48, 0x60, 0x8B, 0xD0, 0x33,
+                            0xC0, 0xF3, 0xAB, 0x89, 0x55, 0xD4, 0x74, 0x01, 0x90, 0xFF, 0x15, 0x04, 0x20, 0x00, 0x10, 0x5F, 0x8B, 0xE5, 0x5D, 0xC2, 0x08, 0x00};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t2c\nF\t10000000\tclears\t8\t__stdcall\t4\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    const string& text = texts.at("clears");
+    const std::size_t cleared = text.find(" = 0;"), set = text.find("Stack_30 = ");
+    CB_CHECK_EQ(cleared != string::npos && set != string::npos && cleared < set ? string() : text, string());
+});
+
 // A DOS function reads the table of its switch through CS, which its address does not tell: the segment is the one it was found in (NET.EXE's 1233E lies in the
 // one that begins at 12330; read as the 64K the address is in, its table was other bytes, and the function was lost).
 CB_TEST("decompile.decompiler.a_dos_switch_reads_its_table_in_its_own_segment", [] {

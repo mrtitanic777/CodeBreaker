@@ -376,6 +376,10 @@ bool Cover::intersect(const PcodeOpSet &opSet,Varnode *rep) const
 	opIndex += 1;
       } while(opIndex < opMax);
       if (setBlock >= opSet.blockStart.size()) break;
+      // (the next block of the set: left at the one just done, the walk took the block after it for
+      // the next and never looked at this one. SCSIPORT's IssueInquiry clears a structure in a loop
+      // right behind a block with calls, and the value of a field was kept in the field meanwhile)
+      setIndex = opSet.opList[opIndex]->getParent()->getIndex();
     }
   }
   return false;
