@@ -560,7 +560,7 @@ CB_TEST("naming.names.a_dbg_file_with_its_names_in_a_pdb", [] {
     f.signature = 0x37F6657C;
     std::vector<Public> publics = {{1, 0x10, "_CcFindBcb@16"}, {2, 0x4, "_CcData"}, {7, 0, "_Nowhere"}};
     for (unsigned i = 0; i < 100; ++i) publics.push_back({1, 0x100 + i * 16, "_Filler" + std::to_string(i)});   // (more than a page)
-    const std::vector<LinkedFrom> objects = {{"obj\\i386\\lazyrite.obj", 1, 0x0, 0x18}, {"obj\\i386\\vacbsup.obj", 1, 0x18, 0x20}, {"empty.obj", 1, 0, 0}};
+    const std::vector<LinkedFrom> objects = {{"obj\\i386\\lazyrite.obj", 1, 0x0, 0x18}, {"obj\\i386\\vacbsup.obj", 1, 0x18, 0x20}, {"empty.obj", 1, 0, 0}, {"* Linker *", 1, 0x38, 0x8}};
     const Bytes dbg = dbg_file(f), pdb = pdb_file(f.signature, publics, objects);
     const auto alone = nm::read_dbg(dbg);
     CB_CHECK(alone && alone->symbols.empty() && alone->objects.empty());

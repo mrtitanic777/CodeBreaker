@@ -1925,7 +1925,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17591,
+      "lines": 17592,
       "publicHeaderLines": 2871,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1689667,
+    "lines": 1689668,
     "exports": 116
   }
 }

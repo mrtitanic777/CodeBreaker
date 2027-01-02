@@ -296,7 +296,8 @@ std::optional<ProgramDatabase> program_database(ByteView file, std::uint32_t sig
             else spans.push_back({segment, offset, size});
         }
     }
-    std::erase_if(out.objects, [](const LinkedObject& o) { return o.name.empty() || o.spans.empty(); });
+    // ("* Linker *" is what the linker made itself: no object file)
+    std::erase_if(out.objects, [](const LinkedObject& o) { return o.name.empty() || o.name.front() == '*' || o.spans.empty(); });
     if (map_size >= 4) {   // the segments: twenty bytes each, the last four the size
         const std::uint64_t map = kHeader + modules_size + pieces_size;
         r.seek(map);
