@@ -82,14 +82,14 @@ int PretendJudge(const char* program, const char* handed) {
 }
 
 // Asks the program that is in `folder` in the judge's place, and returns what it said it did; throws as judge_in_program does.
-cb::verify::reconstruct::Outcome Ask(cb::store::FunctionStore& store, const std::filesystem::path& folder) {
+cb::verify::reconstruct::Outcome Ask(cb::store::FunctionStore& store, const std::filesystem::path& folder, bool workers = false) {
     const cb::fs::ScopedEnv place("CB_DECOMPILER_BIN", cb::fs::to_text(folder));
     const cb::verify::reconstruct::Kinds kinds;
     const cb::verify::reconstruct::Services services{
         .kinds = kinds, .store = store, .kind_of_file = {}, .content_sha = {}, .scratch = {}, .decompiler_rev = {}};
     cb::verify::reconstruct::Made made;
     made.source = std::make_shared<const cb::verify::lanes::Prepared>();
-    return cb::engine::judge_in_program(cb::config::Config::load(folder), folder / "m.dll", made, services, false);
+    return cb::engine::judge_in_program(cb::config::Config::load(folder), folder / "m.dll", made, services, workers);
 }
 
 // A judge that crashes: the message names the file that says where, and it is there.
@@ -130,7 +130,7 @@ void TestAskingRecordsNothing(cb::store::FunctionStore& store, const std::filesy
     // A judge that is stopped is asked once more, with the functions in processes of their own; without those it says so.
     std::ofstream(folder / "stops") << "";
     try {
-        EXPECT(cb::engine::judge_in_program(cb::config::Config::load(folder), folder / "m.dll", made, services, true).judged == 1);
+        EXPECT(Ask(store, folder, true).judged == 1);
     } catch (const std::exception& e) {
         std::fprintf(stderr, "%s\n", e.what());
         EXPECT(!"the judge was asked again");
@@ -140,11 +140,12 @@ void TestAskingRecordsNothing(cb::store::FunctionStore& store, const std::filesy
     EXPECT(asked == "01");
     bool said = false;
     try {
-        (void)cb::engine::judge_in_program(cb::config::Config::load(folder), folder / "m.dll", made, services, false);
+        (void)Ask(store, folder);
     } catch (const cb::ToolError&) {
         said = true;
     }
     EXPECT(said);
+    std::filesystem::remove(folder / "stops");
     std::string tried;
     std::ifstream(folder / "tried") >> tried;
     EXPECT(tried == "refused");

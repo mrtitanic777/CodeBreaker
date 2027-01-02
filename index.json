@@ -185,8 +185,8 @@
       "exports": [],
       "linked": true,
       "files": 159,
-      "lines": 27938,
-      "publicHeaderLines": 8715,
+      "lines": 27940,
+      "publicHeaderLines": 8717,
       "largestFile": "include/core/trusted_roots.inc",
       "largestFileLines": 3699
     },
@@ -1089,8 +1089,8 @@
       ],
       "linked": true,
       "files": 85,
-      "lines": 22026,
-      "publicHeaderLines": 2916,
+      "lines": 22229,
+      "publicHeaderLines": 2919,
       "largestFile": "src/pe_functions.cpp",
       "largestFileLines": 1038
     },
@@ -1166,7 +1166,7 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 17118,
+      "lines": 17145,
       "publicHeaderLines": 2483,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1819
@@ -1279,8 +1279,8 @@
       "exports": [],
       "linked": true,
       "files": 150,
-      "lines": 59315,
-      "publicHeaderLines": 4522,
+      "lines": 59400,
+      "publicHeaderLines": 4523,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 8270
     },
@@ -1525,7 +1525,7 @@
       "exports": [],
       "linked": true,
       "files": 205,
-      "lines": 32560,
+      "lines": 32605,
       "publicHeaderLines": 3495,
       "largestFile": "src/analysis/observe.cpp",
       "largestFileLines": 841
@@ -2040,8 +2040,8 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 40263,
-      "publicHeaderLines": 5650,
+      "lines": 40301,
+      "publicHeaderLines": 5652,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 2947
     },
@@ -2414,10 +2414,10 @@
       "usedBy": [],
       "exports": [],
       "files": 4,
-      "lines": 208,
+      "lines": 237,
       "publicHeaderLines": 4,
       "largestFile": "tests/JudgeTest.cpp",
-      "largestFileLines": 163,
+      "largestFileLines": 192,
       "longestFunction": "main",
       "longestFunctionLines": 35
     },
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1577668,
+    "lines": 1578097,
     "exports": 117
   }
 }
