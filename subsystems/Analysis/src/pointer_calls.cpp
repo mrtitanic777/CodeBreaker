@@ -442,6 +442,42 @@ struct Solver {
         return std::nullopt;
     }
 
+    // Whether `need` bytes are pushed for the call at `i` on every way that leads to it, with no call in between: in front of a branch (`push [esi] / push [ebp] /
+    // push 1 / test ... / je L / push 20h / call [edi+12ECh]`), or each way its own, all of them led to one call (`push 6 / jmp L`, ten times, and at L
+    // `call [edi+12F0h] / add esp, 10h`). VSMSW of Windows NT 4 handed Quick View a tab without the numbers that say where it belongs.
+    bool pushed_on_every_way(std::size_t i, std::int64_t need) const {
+        std::multimap<Va, std::size_t> comes;
+        for (std::size_t k = 0; k < fn.insns.size(); ++k)
+            if (fn.insns[k].flow != Flow::Call && fn.insns[k].target) comes.emplace(*fn.insns[k].target, k);
+        for (const JumpTable& t : fn.tables)
+            if (const auto site = index.find(t.site); site != index.end())
+                for (const Va to : std::set<Va>(t.targets.begin(), t.targets.end())) comes.emplace(to, site->second);
+        std::set<std::pair<std::size_t, std::int64_t>> seen;
+        std::vector<std::pair<std::size_t, std::int64_t>> left{{i, need}};   // (an instruction, and what must have been pushed before it)
+        while (!left.empty()) {
+            const auto [at, lacks] = left.back();
+            left.pop_back();
+            if (lacks == 0 || !seen.emplace(at, lacks).second) continue;
+            if (seen.size() > 2000) return false;
+            bool any = false;
+            const auto before = [&](std::size_t k) {
+                any = true;
+                const Instruction& in = fn.insns[k];
+                const std::optional<std::int64_t> d = conventions::stack_delta(in);
+                if (in.flow == Flow::Call || in.flow == Flow::Return || !d || *d < 0 || *d > lacks || (*d > 0 && (in.mnemonic != "push" || in.operands.empty() || saves(k)))) return false;
+                left.emplace_back(k, lacks - *d);
+                return true;
+            };
+            const auto [from, to] = comes.equal_range(fn.insns[at].addr);
+            for (auto it = from; it != to; ++it)
+                if (!before(it->second)) return false;
+            if (at > 0 && fn.insns[at - 1].flow != Flow::Jump && fn.insns[at - 1].flow != Flow::Return && fn.insns[at - 1].addr + fn.insns[at - 1].size == fn.insns[at].addr && !before(at - 1))
+                return false;
+            if (!any) return false;
+        }
+        return true;
+    }
+
     // Whether the call in front of what is pushed for the one at `i` is one nobody knows the arguments of, with something pushed for it: it may have left some.
     bool may_leave(std::size_t i, const std::set<Va>& joined) const {
         for (std::size_t k = i; k > 0 && !joined.contains(fn.insns[k].addr);) {
@@ -591,10 +627,13 @@ struct Solver {
                 const std::optional<std::int64_t> pops = removed(i, plain, pointer);
                 if (plain && pops) join(before, after, -*pops);
                 else if (plain) {
-                    const std::int64_t pushed = pushed_before(i, joined);
+                    std::int64_t pushed = pushed_before(i, joined);
                     bool leaves = false;
-                    const bool cleaned = pushed != 0 && cleaned_after(i, joined, leaves) == pushed && !leaves;
-                    unknown.push_back({i, pushed, cleaned ? 0 : pushed, std::nullopt, true, pushes_halves(i, joined), pointer, pushed_further(i)});
+                    const std::optional<std::int64_t> off = cleaned_after(i, joined, leaves);
+                    const bool all = off && *off > pushed && !leaves && !pushes_halves(i, joined) && pushed_on_every_way(i, *off);
+                    if (all) pushed = *off;
+                    const bool cleaned = pushed != 0 && off == pushed && !leaves;
+                    unknown.push_back({i, pushed, cleaned ? 0 : pushed, std::nullopt, true, pushes_halves(i, joined), pointer, !all && pushed_further(i)});
                 }
             } else if (in.mnemonic == "leave") {
                 if (framed) join(*framed, after, -4);

@@ -93,6 +93,34 @@ CB_TEST("analyze.pointer_calls.calls_that_share_the_removal_of_their_arguments",
     CB_CHECK_EQ(found.at(one).field, 0x1310);
 });
 
+// What is pushed in front of a branch, and one call several ways lead to, each with its own arguments. VSMSW of Windows NT 4.
+CB_TEST("analyze.pointer_calls.arguments_from_before_a_branch_and_from_every_way", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x56, 0x8B, 0x75, 0x08});  // push ebp / mov ebp, esp / push esi / mov esi, [ebp + 8]
+    a.raw({0x85, 0xF6});                                // test esi, esi
+    a.raw({0x74, 0x18});                                // je B
+    a.raw({0xFF, 0x36, 0x6A, 0x01});                    // push [esi] / push 1
+    a.raw({0x83, 0x7E, 0x04, 0x00});                    // cmp [esi + 4], 0
+    a.raw({0x74, 0x0A});                                // je (push 8)
+    a.raw({0x6A, 0x20});                                // push 20h
+    const Va one = a.here();
+    a.raw({0xFF, 0x96, 0xEC, 0x12, 0x00, 0x00});        // call [esi + 12ECh]
+    a.raw({0xEB, 0x10});                                // jmp L
+    a.raw({0x6A, 0x08});                                // push 8
+    a.raw({0xEB, 0x06});                                // jmp S
+    a.raw({0xFF, 0x36, 0x6A, 0x01, 0x6A, 0x06});        // B: push [esi] / push 1 / push 6
+    const Va shared = a.here();
+    a.raw({0xFF, 0x96, 0xF0, 0x12, 0x00, 0x00});        // S: call [esi + 12F0h]
+    a.raw({0x83, 0xC4, 0x0C});                          // L: add esp, 0Ch
+    a.raw({0x33, 0xC0, 0x8D, 0x65, 0xFC, 0x5E, 0x5D});  // xor eax, eax / lea esp, [ebp - 4] / pop esi / pop ebp
+    a.ret();
+    const auto found = calls(a);
+    for (const Va at : {one, shared}) {
+        CB_CHECK_EQ(found.at(at).bytes, 12);
+        CB_CHECK(found.at(at).caller_removes);
+    }
+});
+
 // The sums of a function may say nothing because of one call: the others are C functions all the same. DEBMP of Windows NT 4.
 CB_TEST("analyze.pointer_calls.a_call_cleaned_up_after_is_a_c_function_beside_one_nobody_can_count", [] {
     test::Asm a(kCode);

@@ -927,6 +927,10 @@ std::string with_parts_of_wide_numbers(std::string text) {
                 break;
             }
     }
+    // (four bytes of one: the C library's remainder, in CALC of Windows NT 4)
+    static constexpr std::string_view kFour = "SUB104(";
+    for (std::size_t at = 0; (at = text.find(kFour, at)) != std::string::npos; ++at)
+        if (at == 0 || !variable_word(text[at - 1])) text.replace(at, kFour.size(), "codebreaker_part10(");
     for (std::size_t at = 0; (at = text.find(kBits, at)) != std::string::npos; ++at)
         if (const auto end = end_of(at + kBits.size()))
             text = text.substr(0, at) + "codebreaker_bits8(" + text.substr(at + kBits.size(), *end - at - kBits.size()) + ")" + text.substr(*end);

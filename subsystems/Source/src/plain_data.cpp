@@ -102,6 +102,7 @@ public:
         find_blocks();
         find_functions();
         read_uses();
+        note_steps();
         find_objects();
         if (objects_.empty()) return;
         name_objects();
@@ -267,12 +268,22 @@ private:
         const auto found = string_at(at);
         // (two characters that no compiler put there: they stand where no text begins. EVENTLOG's descriptions of its calls, `30 40 00`, were cut in the middle.)
         if (found && at % 4 != 0 && found->text.size() < 3) return std::nullopt;
+        if (const auto step = steps_.find(at); found && step != steps_.end() && step->second > (found->wide ? 2u : 1u)) return std::nullopt;
         return found;
     }
     // (an address the loader corrects is none, whatever its four bytes spell: `X3Cu` for 75433358, the first word of a table of PJLMON's)
     std::optional<Text> string_at(std::uint32_t at) const { return pointers_.contains(at) ? std::nullopt : evidence_.string_at(at); }
 
     // ---- the objects ----------------------------------------------------------------------------------------------------------------------------
+
+    // An address an index is added to in steps longer than a letter is a table's, whatever text stands at its start: `i * 0x2c + 0x7476e018` is the name in a table of
+    // a number and a name each. VSWORD of Windows NT 4 took every name but the first from behind `"Mac Word 4.0"`, and copied over its own stack what it found there.
+    void note_steps() {
+        for (const auto& [name, text] : program_.texts)
+            for (const Token& t : tokens(text))
+                if (const auto n = t.number ? number_at(text, t) : std::nullopt; n && is_address(n->value))
+                    if (const std::uint32_t step = stride_beside(text, *n); step > 1) steps_[n->value] = std::max(steps_[n->value], step);
+    }
 
     void find_objects() {
         for (const auto& [at, linker] : evidence_.symbols) {
@@ -717,10 +728,11 @@ private:
     // from the table's start up to the next name, all of it is the table. (OIPRT400's szSubKeys, `Software`, `Microsoft`, ... each in 32 bytes.)
     void join_walked_tables() {
         if (symbols_.size() < 2) return;   // (the edges are not the symbol file's)
+        for (const auto& [at, step] : steps_)   // (the table's start, or a place in its first entry)
+            if (const auto after = symbols_.upper_bound(at); after != symbols_.begin() && at - std::prev(after)->first < step) join_entries(std::prev(after)->first, step);
         for (const auto& [name, text] : program_.texts) {
             const std::vector<std::uint32_t> users = objects_in(text);
             for (const Token& t : tokens(text)) {
-                if (const auto n = t.number ? number_at(text, t) : std::nullopt; n && is_address(n->value) && symbols_.contains(n->value)) join_entries(n->value, stride_beside(text, *n));
                 std::uint32_t at = 0;
                 if (const Use* bound = bound_named_by_variable(text, t)) at = bound->address;
                 else if (const auto n = t.number ? number_at(text, t) : std::nullopt; n && is_address(n->value) && beside(text, *n).before == '<') at = n->value;
@@ -997,6 +1009,7 @@ private:
     std::map<std::string, std::uint32_t, std::less<>> function_at_;
     std::vector<Use> uses_;
     std::map<std::string, std::size_t, std::less<>> use_of_;
+    std::map<std::uint32_t, std::uint32_t> steps_;   // {address: the longest step an index added to it takes}
     std::set<std::uint32_t> referred_, used_as_data_;
     std::map<std::uint32_t, std::vector<std::string>> users_;
     std::map<std::uint32_t, std::set<std::string>> passed_;

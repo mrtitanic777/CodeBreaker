@@ -718,6 +718,7 @@ CB_TEST("decompile.c_text.the_parts_of_a_number_of_80_bits", [] {
     const auto with = [](const std::string& text) { return ct::internal::with_parts_of_wide_numbers(text); };
     CB_CHECK_EQ(with("  u = (uint2)((unkuint10)(float10)codebreaker_float8(CONCAT44(a2,a1)) >> 0x40);\n"), std::string("  u = (uint2)(codebreaker_part10((float10)codebreaker_float8(CONCAT44(a2,a1)),8));\n"));
     CB_CHECK_EQ(with("  a = (int4)((unkuint10)_f.in[1] >> 0x20);\n  f(1);\n"), std::string("  a = (int4)(codebreaker_part10(_f.in[1],4));\n  f(1);\n"));
+    CB_CHECK_EQ(with("  a1 = SUB104(fVar3 * 2.0,0);\n"), std::string("  a1 = codebreaker_part10(fVar3 * 2.0,0);\n"));
     CB_CHECK_EQ(with("  (*(uint8 *)&_f.at) = (BADTYPE)fVar10;\n"), std::string("  (*(uint8 *)&_f.at) = codebreaker_bits8(fVar10);\n"));
     CB_CHECK_EQ(with("  (*(uint8 *)((char *)&_f.at + 0)) = -(float8)(*(uint8 *)((char *)&_f.at + 0));\n  d = (float8)(*(uint8 *)p) + 1;\n  (*(uint8 *)p) = q;\n"),
                 std::string("  (*(float8 *)((char *)&_f.at + 0)) = -(*(float8 *)((char *)&_f.at + 0));\n  d = (*(float8 *)p) + 1;\n  (*(uint8 *)p) = q;\n"));

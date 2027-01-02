@@ -111,6 +111,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   Windows NT 4's 19 file viewers told Quick View the wrong kinds of file. In a function that calls both C functions and others through pointers, the C functions are called as such (the same viewers'
   callbacks). Two calls that share what was pushed before the branch to them, and what takes it off again, each get all of it: Notepad's search upward with the case matched called `wcsncmp` with nothing. And a structure given half of a
   wider number compiles (Chat's `scanf`).
+- **32-bit C: texts in tables, and callback arguments from every way to the call** (2027-01-01). A name in a table of numbers and names is
+  read from the table, not from behind the first name: Windows NT 4's Word viewer wrote over its own stack (108 places in 58 programs). A
+  callback gets the arguments that were pushed before a branch, or separately on each way to one shared call. Calculator and the 3D screen
+  saver SS3DFO compile.
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.
