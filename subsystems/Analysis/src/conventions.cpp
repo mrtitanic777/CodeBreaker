@@ -999,7 +999,8 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
             const std::set<std::string> inputs = register_inputs(fn, indexes[start], clobbers, known, &removes);
             if (!inputs.contains("ecx")) return false;
             takers.ecx.insert(start);
-            if (!inputs.contains("edx") || any_edx_does(fn, indexes[start], clobbers)) return false;
+            // (not in a driver: its assembly hands registers over by rules of its own, and EDX is most often only what was left there: DRWATSON's 4:04D1)
+            if (image.kind() == ImageKind::Le || !inputs.contains("edx") || any_edx_does(fn, indexes[start], clobbers)) return false;
             takers.edx.insert(start);
             return true;
         };

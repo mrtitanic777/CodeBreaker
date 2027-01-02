@@ -28,7 +28,7 @@ constexpr std::uint64_t kMaxCodeSpan = std::uint64_t{64} << 20;   // give up joi
 
 // The 32-bit x86 registers a run reads and writes, by Unicorn's ids.
 struct RegisterIds {
-    int esp, eax, eip, ecx, edx, ebx, esi, edi, ebp, st0, fs, gdtr;
+    int esp, eax, eip, ecx, edx, ebx, esi, edi, ebp, st0, fs, gdtr, fptag;
 };
 const RegisterIds& emu_registers() {
     static const RegisterIds ids = [] {
@@ -37,7 +37,7 @@ const RegisterIds& emu_registers() {
             CB_ASSERT(found.has_value(), "an x86 register Unicorn does not name");
             return *found;
         };
-        return RegisterIds{id("ESP"), id("EAX"), id("EIP"), id("ECX"), id("EDX"), id("EBX"), id("ESI"), id("EDI"), id("EBP"), id("ST0"), id("FS"), id("GDTR")};
+        return RegisterIds{id("ESP"), id("EAX"), id("EIP"), id("ECX"), id("EDX"), id("EBX"), id("ESI"), id("EDI"), id("EBP"), id("ST0"), id("FS"), id("GDTR"), id("FPTAG")};
     }();
     return ids;
 }
@@ -481,6 +481,7 @@ std::unique_ptr<Machine> Tracer::Impl::make_machine(const std::shared_ptr<const 
     mach->common.mapped.insert(need.begin(), need.end());
     for (const MemoryInit& item : mem_init) uc.mem_write(item.address, item.data);
     if (mach->landing) native_trace::close_landing(static_cast<uc_struct*>(uc.handle()), mach->landing->lo, mach->landing->hi - mach->landing->lo);
+    uc.reg_write(emu_registers().fptag, 0xFFFF);   // the coprocessor's stack is empty, as Windows gives it to a program (Unicorn opens with every place of it in use)
     mach->context = uc.context_save();
     return mach;
 }

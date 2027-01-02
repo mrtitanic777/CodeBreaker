@@ -1,10 +1,10 @@
 exit: 1
 --- stdout
 splitter     built  objects DIFFERS descriptor DIFFERS services DIFFERS exports same module same
-    objects: 1 of 1 differ; object 1 is 0x67c bytes flags 0x2045, original 0x604 flags 0x2045
+    objects: 1 of 1 differ; object 1 is 0x678 bytes flags 0x2045, original 0x604 flags 0x2045
     descriptor: control starts with different code
     services: 1 of 5 differ, first service 3
-    places the loader patches: 37, original 30
+    places the loader patches: 35, original 30
     -> <work>/out/splitter.vxd
 --- files
 splitter.lnk  (content not compared)

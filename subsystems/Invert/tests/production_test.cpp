@@ -22,8 +22,13 @@ namespace {
 
 std::string data(const char* name) { return fs::to_text(testing::data_path(std::string("invert/testdata/") + name)); }
 
-// A checkout with no settings at all: no compiler is set up.
-config::Config bare_config(const fs::ScopedTempDir& dir) { return config::Config::load(dir.path()); }
+// A checkout with no settings at all: no compiler is set up. What Windows declares comes with every checkout.
+config::Config bare_config(const fs::ScopedTempDir& dir) {
+    const std::filesystem::path lists = std::filesystem::path("config") / "knowledge" / "windows" / "declarations";
+    std::filesystem::create_directories(dir.path() / lists);
+    std::filesystem::copy(testing::data_path("..").lexically_normal() / lists, dir.path() / lists, std::filesystem::copy_options::recursive);
+    return config::Config::load(dir.path());
+}
 
 }  // namespace
 
