@@ -143,6 +143,7 @@ struct Fn {
     bool open_list = false;            // it takes more arguments than its parameters name: `...`
     bool printf = false;               // the program's inline printf (it calls the runtime's vfprintf)
     std::uint64_t eh_info = 0;         // a 32-bit function with exception handling: the address of its FuncInfo (from its frame record)
+    bool cleans_up = false;            // ... and whether it has any, for a method too (whose `eh_info` is not kept: its catches are found by its address)
     std::map<const Node*, std::int32_t> states;   // ... and the unwinding state each node of its tree is in (from the record's state word)
     Node* pristine = nullptr;          // the function's L2 as the engine gave it (a funclet is folded into its parent from this)
     std::int64_t removes = 0;          // (32-bit) the bytes of arguments its return removes, the same at each
@@ -473,6 +474,7 @@ private:
     void write_gotos();
     void compare_with_zero();
     void drop_unread(Fn& f);
+    void drop_results();
     void place_variables();
     void returned_choices();
     void pairs_by_value();
@@ -1740,6 +1742,15 @@ Node* Recoverer::virtual_call(Node* n, Ctx& c) {
                 if (Node* obj = table_of(tbl)) return std::make_pair(obj, *off);
             return std::nullopt;
         }
+        // `((unsigned int *)*obj)[1]`: the table as an array of addresses
+        if (const auto* ix = ir::get<ir::Index>(strip_casts(load)); pointer_ == 4 && ix != nullptr && !ix->sym) {
+            const TypeP held = ix->arr->type;
+            const auto* to = ptr_of(held);
+            const std::vector<Node*> at = ir::statements(ix->index);
+            const auto k = at.size() == 1 ? int_of(at[0]) : std::nullopt;
+            Node* obj = k && to != nullptr && (ptr_of(to->to) != nullptr || scalar_bytes(to->to) == pointer_) ? table_of(ix->arr) : nullptr;
+            return obj != nullptr ? std::optional(std::make_pair(obj, *k * pointer_)) : std::nullopt;
+        }
         const auto* u = ir::get<ir::Unary>(strip_casts(load));
         if (u == nullptr || u->op != "*" || u->postfix) return std::nullopt;
         Node* addr = strip_casts(u->x);
@@ -2080,10 +2091,14 @@ Node* Recoverer::post(Node* n, Ctx& c) {
 }
 
 // A member of the object, now one of bytes, where `op` is not the same for them as for what the program has there: a number with a sign that is compared, divided or
-// shifted to the right (WB32's 419b50, `0 < f_80` by jle), a pointer a number is added to (CMapPtrToPtr's table, by elements).
+// shifted to the right (WB32's 419b50, `0 < f_80` by jle), a pointer a number is added to (CMapPtrToPtr's table, by elements). A variable of the program is
+// declared as bytes too (leaving.cpp's `level < 2`, with level -3: cmp [404000], 2 / jge).
 Node* Recoverer::as_taken(Node* x, const TypeP& was, std::string_view op) const {
     const auto* member = ir::get<ir::Select>(strip(x));
-    if (member == nullptr || member->obj == nullptr || !ir::is<ir::This>(strip(member->obj)) || !was || !x->type || ptr_of(x->type) != nullptr || scalar_bytes(x->type) != (ptr_of(was) != nullptr ? pointer_ : scalar_bytes(was))) return x;
+    const auto* name = ir::get<ir::Name>(strip(x));
+    const bool variable = name != nullptr && name->sym && name->sym->kind == ir::SymKind::Global && global_syms_.contains(name->sym->name);
+    if (!variable && (member == nullptr || member->obj == nullptr || !ir::is<ir::This>(strip(member->obj)))) return x;
+    if (!was || !x->type || ptr_of(x->type) != nullptr || scalar_bytes(x->type) != (ptr_of(was) != nullptr ? pointer_ : scalar_bytes(was))) return x;
     if (op == "<" || op == "<=" || op == ">" || op == ">=" || op == "/" || op == "%" || op == ">>") {
         const auto* of = std::get_if<ir::ClassType>(&was->body);
         const auto* prim = std::get_if<ir::PrimType>(&was->body);
@@ -2128,8 +2143,8 @@ void Recoverer::rewrite(Node*& n, Ctx& c) {
     const TypeP left = sum != nullptr && sum->left != nullptr ? strip(sum->left)->type : TypeP(), right = sum != nullptr && sum->right != nullptr ? strip(sum->right)->type : TypeP();
     ir::visit(*n, [&](auto& k) { k.each_child([&](Node*& child) { rewrite(child, c); }); });
     if (auto* b = ir::get<ir::Binary>(n); b != nullptr && b == sum) {   // (a member is declared as the bytes it has: what the program takes it for here is said here)
-        if (c.this_sym != nullptr && b->left != nullptr) b->left = as_taken(b->left, left, b->op);
-        if (c.this_sym != nullptr && b->right != nullptr) b->right = as_taken(b->right, right, b->op);
+        if (b->left != nullptr) b->left = as_taken(b->left, left, b->op);
+        if (b->right != nullptr) b->right = as_taken(b->right, right, b->op);
     }
     if (Node* r = post(n, c)) n = r;
 }
@@ -2843,6 +2858,7 @@ Node* Recoverer::function_node(Fn& f) {
     Ctx ctx;
     ctx.fn = &f;
     strip_seh(f.tree, &f);
+    f.cleans_up = f.eh_info != 0;
     write_catches(f);
     merge_frame_arrays(f.tree);
     note_tables(f.tree, ctx);
@@ -3018,7 +3034,11 @@ Node* Recoverer::method_node(Fn& f) {
         Node* bytes = mk_.binary(sum->op == "+" ? "+" : "-", mk_.cast(sum->left, word), mk_.lit(*k * static_cast<std::int64_t>(r->size), word), word);
         n->kind = mk_.cast(bytes, n->type ? n->type : nm->sym->type)->kind;
     }
-    strip_seh(f.tree);
+    {
+        Fn seen;
+        strip_seh(f.tree, &seen);
+        f.cleans_up = seen.eh_info != 0;
+    }
     write_catches(f);
     note_tables(f.tree, ctx);
     note_passed_on(f.tree, ctx);
@@ -3479,6 +3499,9 @@ void Recoverer::outline_inlined_constructors() {
         } else if (const auto* ix = ir::get<ir::Index>(target)) {
             const std::vector<Node*> idx = ir::statements(ix->index);
             if (idx.size() == 1 && int_of(idx[0]) == 0) addr = strip(ix->arr);
+        } else if (const auto* sel = ir::get<ir::Select>(target); sel != nullptr && sel->sym && sel->sym->name == "f_0" && sel->obj != nullptr) {   // (`p->f_0`: the object shown as a structure, where more of it is used)
+            const auto* of = ir::get<ir::Unary>(strip(sel->obj));
+            if (of != nullptr && of->op == "*" && !of->postfix) addr = strip(of->x);
         }
         while (const auto* cs = ir::get<ir::Cast>(addr)) addr = strip(cs->x);
         const auto* pn = ir::get<ir::Name>(addr);
@@ -3563,11 +3586,17 @@ void Recoverer::outline_inlined_constructors() {
                         const auto* e2 = ir::get<ir::ExprStmt>(s2);
                         const auto* a2 = e2 != nullptr ? ir::get<ir::Assign>(e2->expr) : nullptr;
                         if (a2 == nullptr || a2->op) return false;
+                        const Node* again = nullptr;   // (`*(int *)&p->f_4 = n`: that address is only the place of the store)
+                        if (const auto* u = ir::get<ir::Unary>(strip(a2->target)); u != nullptr && u->op == "*" && !u->postfix) {
+                            again = strip(u->x);
+                            while (const auto* cs = ir::get<ir::Cast>(again)) again = strip(cs->x);
+                            if (const auto* of = ir::get<ir::Unary>(again); of == nullptr || of->op != "&" || of->postfix) again = nullptr;
+                        }
                         for (const Node* n : ir::walk(const_cast<Node*>(s2))) {   // (reads only, but for the store itself: no call, no other change, no local's place)
                             if (ir::is<ir::Call>(n) || ir::is<ir::New>(n) || ir::is<ir::AddressOf>(n) || (ir::is<ir::Assign>(n) && n != e2->expr)) return false;
-                            if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && (u->op == "++" || u->op == "--" || (u->op == "&" && !is_name(u->x, pname)))) return false;
+                            if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && (u->op == "++" || u->op == "--" || (u->op == "&" && n != again && !is_name(u->x, pname)))) return false;
                         }
-                        const Node* place = strip(a2->target);
+                        const Node* place = again != nullptr ? strip(ir::get<ir::Unary>(again)->x) : strip(a2->target);
                         bool through = false;
                         while (place != nullptr) {
                             if (const auto* cs = ir::get<ir::Cast>(place)) place = strip(cs->x);
@@ -5963,6 +5992,44 @@ void Recoverer::drop_unread(Fn& f) {
     });
 }
 
+// A constructor or destructor gives nothing back: what the last call left in EAX, kept in a variable nothing reads, is no result
+// (`iVar1 = printf("gone\n");` at the end of leaving.cpp's ~Door, WB32's 403cb0).
+void Recoverer::drop_results() {
+    for (Fn& f : fns_) {
+        auto* m = ir::get<ir::MethodDecl>(f.tree);
+        if (m == nullptr || (f.role != Role::Ctor && f.role != Role::Dtor)) continue;
+        std::map<std::string, std::size_t> named;
+        std::map<std::string, std::vector<ir::ExprStmt*>> kept;
+        for (Node* n : ir::walk(f.tree)) {
+            if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym) ++named[nm->sym->name];
+            if (const auto* at = ir::get<ir::AddressOf>(n); at != nullptr && at->sym) ++named[at->sym->name];
+            auto* e = ir::get<ir::ExprStmt>(n);
+            const auto* a = e != nullptr && e->expr != nullptr ? ir::get<ir::Assign>(e->expr) : nullptr;
+            const auto* to = a != nullptr && !a->op ? ir::get<ir::Name>(strip(a->target)) : nullptr;
+            if (to == nullptr || !to->sym) continue;
+            const Node* value = strip(a->value);
+            while (const auto* cs = ir::get<ir::Cast>(value)) value = strip(cs->x);
+            if (ir::is<ir::Call>(value)) kept[to->sym->name].push_back(e);
+        }
+        std::set<std::string> gone;
+        for (const Node* st : body_list(*m)) {
+            const auto* l = ir::get<ir::Local>(st);
+            if (l == nullptr || !l->sym || l->init != nullptr || !kept.contains(l->sym->name) || kept[l->sym->name].size() != named[l->sym->name]) continue;
+            for (ir::ExprStmt* e : kept[l->sym->name]) {
+                Node* value = ir::get<ir::Assign>(e->expr)->value;
+                while (!ir::is<ir::Call>(value)) value = ir::is<ir::Cast>(value) ? ir::get<ir::Cast>(value)->x : const_cast<Node*>(strip(value));
+                e->expr = value;
+            }
+            gone.insert(l->sym->name);
+        }
+        if (!gone.empty())
+            std::erase_if(body_list(*m), [&](const Node* st) {
+                const auto* l = ir::get<ir::Local>(st);
+                return l != nullptr && l->sym && gone.contains(l->sym->name);
+            });
+    }
+}
+
 // A function that sets only the low part of EAX before it returns gives back a char or a short; so does one that gives back what such a function gave it.
 void Recoverer::narrow_results() {
     std::map<Va, TypeP> narrow;
@@ -6235,6 +6302,18 @@ void Recoverer::give_nothing(Fn& f) {
 // What the functions' own instructions say that their trees do not.
 void Recoverer::read_code() {
     if (pointer_ != 4) return;
+    // A function with a catch saves EBX, ESI and EDI whatever it uses, optimised or not, so that does not tell that it was built without optimisation: one that
+    // puts something in EAX on its way out, which nothing there reads, gives that back (handlers.cpp's Door::open: `mov eax, [ebp - 14h]`, the chain restored, ret 4).
+    const auto leaves_a_value = [](const analyze::Function& code) {
+        for (std::size_t r = 0; r < code.insns.size(); ++r) {
+            if (code.insns[r].flow != analyze::Flow::Return) continue;
+            for (std::size_t k = r; k > 0 && code.insns[k - 1].addr + code.insns[k - 1].size == code.insns[k].addr && code.insns[k - 1].flow == analyze::Flow::None; --k) {
+                if (code.insns[k - 1].reads.contains("eax")) break;
+                if (code.insns[k - 1].writes.contains("eax")) return true;
+            }
+        }
+        return false;
+    };
     if (in_.import_slots != nullptr)
         for (const auto& [slot, name] : *in_.import_slots) slot_of_.emplace(name, slot);
     for (const Fn& f : fns_)
@@ -6257,7 +6336,7 @@ void Recoverer::read_code() {
         for (Fn& f : fns_) {
             if (f.synthetic || !image.is_function(static_cast<analyze::Va>(f.va))) continue;
             const analyze::Function& code = image.function(static_cast<analyze::Va>(f.va));
-            f.shows_nothing = analyze::conventions::gives_nothing_back(code);
+            f.shows_nothing = analyze::conventions::gives_nothing_back(code) && !(in_.catches != nullptr && in_.catches->frames.contains(f.va) && leaves_a_value(code));
             f.pushed_after = analyze::conventions::pushes_after_calls(code);
             f.returned = analyze::conventions::returned_variables(code);
             f.kept_after = analyze::conventions::kept_after_calls(code);
@@ -6978,9 +7057,14 @@ void Recoverer::objects_by_value() {
                 Way way{.leaves = r};
                 Node* value = r->expr;
                 if (value != nullptr && is_name(bare(value), place)) {
-                    const auto* e = i > 0 ? ir::get<ir::ExprStmt>(list[i - 1]) : nullptr;
+                    std::size_t at = i;   // (the statement before it: not where the destructor of a variable of the function was)
+                    for (; at > 0; --at) {
+                        const auto* none = ir::get<ir::ExprStmt>(list[at - 1]);
+                        if (!ir::is<ir::Empty>(list[at - 1]) && (none == nullptr || (none->expr != nullptr && !ir::is<ir::Empty>(none->expr)))) break;
+                    }
+                    const auto* e = at > 0 ? ir::get<ir::ExprStmt>(list[at - 1]) : nullptr;
                     value = e != nullptr ? e->expr : nullptr;
-                    way.before = value != nullptr ? list[i - 1] : nullptr;
+                    way.before = value != nullptr ? list[at - 1] : nullptr;
                 }
                 way.value = value != nullptr ? bare(value) : nullptr;
                 const auto made = way.value != nullptr ? makes(way.value) : std::nullopt;
@@ -6998,7 +7082,7 @@ void Recoverer::objects_by_value() {
     };
     const auto place_name = [&](const Fn& f) -> std::string {
         const auto* m = ir::get<ir::MethodDecl>(f.tree);
-        if (m == nullptr || (f.role != Role::Free && f.role != Role::Method) || f.synthetic || f.printf || f.open_list || !f.thunk_to.empty() || f.eh_info == 0 || other.contains(f.va) ||
+        if (m == nullptr || (f.role != Role::Free && f.role != Role::Method) || f.synthetic || f.printf || f.open_list || !f.thunk_to.empty() || !f.cleans_up || other.contains(f.va) ||
             m->params.empty() || library_function(f))
             return {};
         const auto* p = ir::get<ir::Param>(m->params[0]);
@@ -7211,7 +7295,7 @@ void Recoverer::objects_by_value() {
                 temporaries += made.size();
             }
         };
-        if (f.eh_info != 0) {   // (where nothing clears such an object away when an exception comes, the source had none)
+        if (f.cleans_up) {   // (where nothing clears such an object away when an exception comes, the source had none)
             const std::size_t before = temporaries;
             write(body_list(*m));
             std::set<std::string> unused;
@@ -7741,6 +7825,7 @@ Recovered Recoverer::layout_and_unit() {
         pairs_by_value();
         compare_with_zero();
         objects_by_value();
+        drop_results();
         mark_inlined();
         place_variables();
         write_gotos();

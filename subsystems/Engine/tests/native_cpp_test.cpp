@@ -328,7 +328,8 @@ CB_TEST("engine.native_cpp.unoptimised_functions_leave_and_compare_as_they_did",
     CB_CHECK(text.find("pair = ") != std::string::npos);
     CB_CHECK(std::regex_search(text, std::regex(R"(\(\(unsigned int\)\(\w+\)\) > 0)")));   // steps
     CB_CHECK(m.compiled);
-    CB_CHECK(m.same);   // (below, half: a member with a sign)
+    CB_CHECK(text.find("= printf(\"%s gone") == std::string::npos);   // (a destructor keeps nothing of its last call)
+    CB_CHECK(m.same);   // (below, half: a member with a sign; steps: a variable of the program with one)
 });
 
 // The catches of a program of Visual C++ 4.0 (handlers.cpp), optimised and not: each in the function it is a part of, and where the function goes on behind it, which
@@ -348,6 +349,7 @@ CB_TEST("engine.native_cpp.the_code_behind_a_catch_is_where_it_was", [] {
         CB_CHECK_EQ(m.catches, std::size_t{7});   // count has two
         CB_CHECK(text.find("catch (...)") != std::string::npos && text.find("catch (Trouble *") != std::string::npos);
         CB_CHECK(text.find("could not be written") == std::string::npos && text.find("codebreaker_try_keeps") == std::string::npos);
+        CB_CHECK(text.find("->Door::Door()") != std::string::npos);   // (its constructor, inlined where the object is shown as a structure)
         CB_CHECK(m.compiled);
         CB_CHECK(m.same);
     }
@@ -392,7 +394,8 @@ CB_TEST("engine.native_cpp.a_function_that_returns_an_object_is_written_as_retur
             return n;
         };
         CB_CHECK_EQ(count("return Class_001000("), std::size_t{3});   // name, first and number: the object made where it is returned
-        CB_CHECK(count(")->first_word()") >= 6);                      // (the class's `operator const char *`, on an object with no name)
+        // (the class's `operator const char *`, on an object with no name; in _Od only where the end of that inline function is sure to be this one's)
+        CB_CHECK(count(")->first_word()") >= (std::string(build) == "values_vc4_O2" ? 6u : 2u));
         CB_CHECK(m.compiled);
         CB_CHECK(m.same);
     }
