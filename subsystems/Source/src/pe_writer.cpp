@@ -733,7 +733,7 @@ flat_rounds::Source<Va> Image::source(const std::set<Va>& raw, bool mark_all) {
         out.part(s.nasm_name, "section", translate::ir::OriginVa{file_name_, s.va}, s.stored ? std::optional<std::uint64_t>(s.raw_size) : std::nullopt);
         out.append("");
         if (const auto gap = gaps.find(s.nasm_name); gap != gaps.end()) {
-            out.append(std::format("section gap_{} start=0x{:x} vstart=0 align=1", text::trim(s.nasm_name, "."), gap->second.first));
+            out.append(std::format("section gap_{} start=0x{:x} vstart=0 align=1", text::trim(s.nasm_name, "."), mark_all ? round_place(gap->second.first) : gap->second.first));
             for (const std::string& x : build::assembly::data_lines(bytes(gap->second.first, gap->second.second))) out.append(indented(x));
             out.append("");
         }
@@ -742,7 +742,7 @@ flat_rounds::Source<Va> Image::source(const std::set<Va>& raw, bool mark_all) {
             write_nobits(out, s);
             continue;
         }
-        out.append(std::format("section {} progbits start=0x{:x} vstart=0x{:x} align=1", s.nasm_name, s.raw_ptr, s.va));
+        out.append(std::format("section {} progbits start=0x{:x} vstart=0x{:x} align=1", s.nasm_name, mark_all ? round_place(s.raw_ptr) : s.raw_ptr, s.va));
         Va a = s.va;
         const Va end = s.va + s.raw_size;
         std::vector<Va> mine;   // the function starts in this section, ascending
@@ -780,7 +780,7 @@ flat_rounds::Source<Va> Image::source(const std::set<Va>& raw, bool mark_all) {
     if (tail_ != 0) {
         out.part("tail", "after the sections", std::nullopt, tail_);
         out.append("");
-        out.append(std::format("section tail start=0x{:x} vstart=0 align=1", data().size() - tail_));
+        out.append(std::format("section tail start=0x{:x} vstart=0 align=1", mark_all ? round_place(data().size() - tail_) : data().size() - tail_));
         for (const std::string& x : build::assembly::data_lines(bytes(data().size() - tail_, data().size()))) out.append(indented(x));
     }
     out.append("");
@@ -847,6 +847,13 @@ void Image::write_data(l2::Assembly& out, Va from, Va to, bool header) const {
 
 // The instructions the assembler did not give back: compared where each one went, its length (to the next instruction's label) and its
 // bytes, outside the places whose value depends on where things are (relocated addresses, branch distances).
+// A section may grow by 64 KB in a round before it reaches the next one.
+std::size_t Image::round_place(std::size_t offset) const {
+    if (!spread_) return offset;
+    const auto before = std::ranges::count_if(sections_, [&](const Section& s) { return s.stored && s.raw_ptr < offset; });
+    return offset + static_cast<std::size_t>(before) * 0x10000;
+}
+
 std::set<Va> Image::differing(ByteView built, const flat_rounds::LabelMap& labels, const std::set<Va>& raw) {
     std::set<Va> bad;
     const auto label_of = [&](Va a) -> const flat_rounds::Label* {
@@ -872,7 +879,7 @@ std::set<Va> Image::differing(ByteView built, const flat_rounds::LabelMap& label
                 continue;
             }
         }
-        const std::size_t at = static_cast<std::size_t>(s->raw_ptr + (here->address - s->va));
+        const std::size_t at = static_cast<std::size_t>(round_place(s->raw_ptr) + (here->address - s->va));
         const std::optional<std::size_t> original_at = offset(a);
         CB_ASSERT(original_at.has_value(), "an instruction lies in the stored part of a section");
         const ByteView mine = built.subspan(std::min(at, built.size()), std::min<std::size_t>(insn.size, built.size() - std::min(at, built.size())));

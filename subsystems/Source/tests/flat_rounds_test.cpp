@@ -4,6 +4,7 @@
 #include "source/flat_rounds.hpp"
 
 #include <cstdlib>
+#include <utility>
 
 #include "base/config.hpp"
 #include "core/fs.hpp"
@@ -129,6 +130,36 @@ CB_TEST("source.flat_rounds.rounds_write_as_bytes_what_nasm_rejects_or_gives_bac
     CB_CHECK_EQ(said.size(), 3u);
     CB_CHECK(said[0].find("rejects") != std::string::npos);
     CB_CHECK(said[1].find("different") != std::string::npos);
+});
+
+// Two sections with no room between them: `mov eax, ebx` (two bytes) in the first, written so that NASM makes it a byte longer.
+class FullFile final : public FlatImage<int> {
+public:
+    Source<int> write(const std::set<int>& raw, bool final) override {
+        Source<int> out;
+        out.text = "bits 32\nsection a start=0 vstart=0 align=1\ni0:\n" + std::string(raw.contains(0) ? "db 0x89, 0xD8" : "db 0x90, 0x89, 0xD8") +
+                   "\ni1:\nsection b start=" + std::to_string(spread_ && !final ? 64 : 2) + " vstart=2 align=1\nret\n";
+        return out;
+    }
+    std::set<int> differing(ByteView, const LabelMap& labels, const std::set<int>&) override {
+        return labels.at("i1").address == 2 ? std::set<int>{} : std::set<int>{0};
+    }
+    bool spread() override { return !std::exchange(spread_, true); }
+
+private:
+    bool spread_ = false;
+};
+
+CB_TEST("source.flat_rounds.an_instruction_that_runs_a_full_section_into_the_next_one_is_found", [] {
+    fs::ScopedTempDir dir("cb_flat");
+    FullFile file;
+    const Bytes original{0x89, 0xD8, 0xC3};
+    const FlatResult<int> r = flat<int>(original, file, dir.path(), "full", FlatOptions{});
+    CB_CHECK(r.same);
+    CB_CHECK((r.raw == std::set<int>{0}));
+    CB_CHECK_EQ(r.rounds, 3u);   // they overlap, one comes back longer, nothing differs
+    CB_CHECK(sections_overlap("x.asm: fatal: sections .text and .data overlap!\n"));
+    CB_CHECK(!sections_overlap("x.asm:3: error: symbol `overlap' not defined\n"));
 });
 
 // A file with a line the writer cannot blame on any instruction.
