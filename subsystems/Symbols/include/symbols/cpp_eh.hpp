@@ -71,6 +71,7 @@ std::set<std::uint64_t> cleanups(const formats::pe::Image& image);
 
 // The destructor each of those pieces ends in a jump to, by the piece's address: `lea ecx, [ebp-18h] / jmp ~CString`. A program may call a destructor
 // from nowhere else (CB32 of Windows 95 has 248 such jumps to ~CString and no call), and nothing but these jumps says that a function begins there.
+// Or a call and a return, in code built without optimisation.
 std::map<std::uint64_t, std::uint64_t> destructors(const formats::pe::Image& image);
 }  // namespace x86
 

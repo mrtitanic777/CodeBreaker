@@ -52,6 +52,14 @@ CB_TEST("symbols.cpp_eh.a_clean_up_piece_says_which_destructor_it_jumps_to", [] 
     for (const auto& [piece, to] : destructors) CB_CHECK(pieces.contains(piece) && !pieces.contains(to));
 });
 
+CB_TEST("symbols.cpp_eh.a_clean_up_piece_without_optimisation_calls_the_destructor", [] {
+    const cb::formats::pe::Image image = cb::formats::pe::Image::open(cb::testing::data_path("decompile/testdata/native_cpp/values_vc4_Od.exe"));
+    const std::map<std::uint64_t, std::uint64_t> destructors = eh::x86::destructors(image);
+    std::size_t words = 0;
+    for (const auto& [piece, to] : destructors) words += to == 0x40107A;   // (~Words)
+    CB_CHECK_EQ(words, std::size_t{12});
+});
+
 CB_TEST("symbols.cpp_eh.a_program_that_is_not_32_bit_x86_has_none", [] {
     CB_CHECK(eh::x86::cleanups(cb::formats::pe::Image::open(cb::testing::data_path("symbols/testdata/x64_classes/shapes.exe"))).empty());
     CB_CHECK(eh::x86::find(cb::formats::pe::Image::open(cb::testing::data_path("symbols/testdata/x64_classes/shapes.exe"))).functions.empty());
