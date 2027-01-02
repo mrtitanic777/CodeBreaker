@@ -230,7 +230,7 @@ typedef struct cbt_w16_result {
  * (which carry none). `kind` says which event: the code hook's sentinel landing, a callee intercept, an interrupt, a
  * recorded-system context's own code; the return values are those of the plain functions. `has_own`: the handler also
  * answers kind OWN. Set after begin, before attach. */
-enum { CBT_W16_SENTINEL = 0, CBT_W16_INTERCEPT = 1, CBT_W16_INTERRUPT = 2, CBT_W16_OWN = 3 };
+enum { CBT_W16_SENTINEL = 0, CBT_W16_INTERCEPT = 1, CBT_W16_INTERRUPT = 2, CBT_W16_OWN = 3, CBT_W16_WATCHED = 4 };
 typedef int (*cbt_w16_event_ctx)(void *user, int kind, int64_t a, int64_t n);
 CBT_API void cbt_w16_set_context(void *run, void *user, cbt_w16_event_ctx event, int has_own);
 
@@ -238,6 +238,8 @@ CBT_API void *cbt_w16_begin(const cbt_w16_config *cfg);
 /* Called at each instruction in [lo, hi] once the recorder has seen it, unless the recorder stopped the run there: 0, or nonzero to stop the run. */
 typedef int (*cbt_w16_step)(void *user, uint64_t address);
 CBT_API void cbt_w16_set_step(void *run, cbt_w16_step step, uint64_t lo, uint64_t hi);
+/* The context's handler is told (kind WATCHED) of each of these instructions before it runs, once the recorder has seen it. Nothing else of the run changes. */
+CBT_API void cbt_w16_set_watched(void *run, const uint64_t *addresses, int64_t count);
 CBT_API int cbt_w16_attach(void *run);                  /* code, interrupt, memory, unmapped */
 /* The same hooks kept on an engine from run to run, so that the code it translated with them in it stays good: they answer for the run that sits
  * there, and do nothing while none does. The seat goes before its engine. */

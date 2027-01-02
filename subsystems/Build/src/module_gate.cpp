@@ -119,7 +119,7 @@ std::vector<Checked> least_run_first(const std::map<std::string, std::string>& c
     static const Regex counted(R"(ran (\d+) of (\d+) instructions)");
     std::vector<Checked> out;
     for (const auto& [name, said] : checked) {
-        Checked c{name, 0, 0};
+        Checked c{name, 0, 0, said.find("; arguments not known:") != std::string::npos};
         if (const auto m = counted.search(said)) {
             c.ran = text::parse_int<std::uint64_t>(m->group(1)).value_or(0);
             c.instructions = text::parse_int<std::uint64_t>(m->group(2)).value_or(0);

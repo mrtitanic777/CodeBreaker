@@ -93,7 +93,7 @@ struct Isolated16Answer {
     store::Verdict verdict = store::Verdict::Inconclusive;
     std::string why;
     // Of a function that passed: how much of the original its inputs ran -- instructions, calls, and the calls none of them reached, by offset.
-    // What did not run was not compared.
+    // What did not run was not compared. And the calls through a pointer that ran, but whose number of arguments is not known: "; arguments not known: BE93".
     std::string ran;
 };
 

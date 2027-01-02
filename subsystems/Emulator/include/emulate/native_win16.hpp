@@ -43,6 +43,7 @@ struct Handlers {
     Event on_sentinel;                                           // execution reached an import sentinel
     Event on_intercept;                                          // reached a callee the caller intercepts
     Event on_interrupt;                                          // `int n`
+    Event on_watched;                                            // one of Options::watched, before it runs
     std::function<bool(std::int64_t, std::int64_t)> on_own;      // the module's own code in a recorded context: true if redirected
 };
 
@@ -57,6 +58,7 @@ struct Options {
     std::uint64_t snap_base = 0;                                 // addresses from here are not segment-limited
     native_trace::Governor* governor = nullptr;                  // required: carried through the runs of one machine
     std::vector<std::uint64_t> intercept;                        // callee-intercept landing addresses
+    std::vector<std::uint64_t> watched;                          // instructions the caller is told of, and which then run as any other
     tracer::Shadow* shadow = nullptr;                            // the path explorer's symbolic shadow, stepped on ordinary instructions
     std::optional<native_trace::AddressRange> own;               // a recorded-system context: the module's own code
     Handlers handlers;

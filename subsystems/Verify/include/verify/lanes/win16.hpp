@@ -128,7 +128,7 @@ public:
     // How much of a function some runs went through: its instructions as its own jumps lead to them, those through tables among them, how many of them ran, and the calls that did not, by offset. `ran`: the runs' instructions, linear addresses.
     struct Reach {
         std::size_t instructions = 0, ran = 0, calls = 0;
-        std::vector<std::uint32_t> calls_not_run;
+        std::vector<std::uint32_t> calls_not_run, pointer_calls_run;
     };
     Reach reach(CodeSpan span, const std::set<std::uint64_t>& ran);
 

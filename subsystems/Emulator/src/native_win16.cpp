@@ -28,6 +28,7 @@ struct Run::Impl {
                 case CBT_W16_SENTINEL: if (h.on_sentinel) h.on_sentinel(a, n); return 0;
                 case CBT_W16_INTERCEPT: if (h.on_intercept) h.on_intercept(a, n); return 0;
                 case CBT_W16_INTERRUPT: if (h.on_interrupt) h.on_interrupt(a, n); return 0;
+                case CBT_W16_WATCHED: if (h.on_watched) h.on_watched(a, n); return 0;
                 default: return h.on_own && h.on_own(a, n) ? 1 : 0;
             }
         } catch (...) {   // an isolation boundary: carried out of the run, rethrown by the caller
@@ -87,6 +88,7 @@ Run::Run(uc_struct* engine, Options options) : impl_(std::make_unique<Impl>()) {
     s.handle = cbt_w16_begin(&c);
     if (s.handle == nullptr) throw EmulationError("cbtrace: a 16-bit run could not be set up");
     cbt_w16_set_context(s.handle, &s, &Impl::trampoline, o.own && o.handlers.on_own ? 1 : 0);
+    if (!o.watched.empty()) cbt_w16_set_watched(s.handle, o.watched.data(), static_cast<std::int64_t>(o.watched.size()));
     if (o.on_step) cbt_w16_set_step(s.handle, &Impl::step, o.step_lo, o.step_hi);
     if (o.seat != nullptr) {
         cbt_w16_sit(s.handle, o.seat->handle());
