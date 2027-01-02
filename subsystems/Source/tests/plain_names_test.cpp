@@ -274,6 +274,16 @@ CB_TEST("source.plain_names.a_table_of_texts_is_one", [] {
     CB_CHECK(f.says("while (p < ((int4)((char *)szNames + 0x50)))"));
 });
 
+// A table of structures, each a number and a text: the index says how long one is, and the table goes on to the next name. VSMSW of Windows NT 4.
+CB_TEST("source.plain_names.a_table_of_numbers_and_texts_is_one", [] {
+    for (const char* place : {"i * 0x28 + 0x402000", "0x402000 + i * 0x28"}) {
+        Fixture f;
+        f.evidence.symbols = {{0x402000, "_Types"}, {0x402050, "_Before"}, {0x402070, "_Next"}};
+        f.add(0x401140, "Look", std::string("int4 Look(int4 i)\n\n{\n  return *(int2 *)(") + place + ");\n}");
+        CB_CHECK(has(pn::write(f.program, f.evidence).data_file, "Types[20]"));
+    }
+});
+
 // ADVAPI32's key schedule is filled from index 1: `preS + 2fh + j` is the table behind preS, counted from one.
 CB_TEST("source.plain_names.a_table_counted_from_one_is_itself", [] {
     Fixture f;

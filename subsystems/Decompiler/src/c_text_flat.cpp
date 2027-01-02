@@ -178,7 +178,15 @@ void flat_pointees(translate::ir::Node* tree, std::map<std::string, std::set<std
 
 // The calls through a pointer of a function's C, `(*p)(x)`, as calls of C functions: `(*(ccode *)p)(x)`. `code` is a function that removes its own
 // arguments, as Windows' are; called as one, a C function left them on the stack, and what the caller saved there came back wrong.
-std::string flat_as_c_calls(std::string_view text) {
+// (`fields`: only those called from these places of a structure, `p->f_1310`, `*(code **)(p + 0x1310)`)
+std::string flat_as_c_calls(std::string_view text, const std::set<std::int64_t>* fields = nullptr) {
+    static const Regex field(R"((?:->|\.)f_([0-9a-f]+)$)"), place(R"(\+ (?:0x([0-9a-f]+)|([0-9]+))\)$)");
+    const auto from_field = [&](std::string_view callee) {
+        std::optional<std::int64_t> at;
+        if (const auto m = field.search(callee)) at = text::parse_int<std::int64_t>(m->group(1), 16);
+        else if (const auto p = place.search(callee)) at = p->group(1).empty() ? text::parse_int<std::int64_t>(p->group(2), 10) : text::parse_int<std::int64_t>(p->group(1), 16);
+        return at && fields->contains(*at);
+    };
     std::string out;
     std::size_t done = 0;
     for (std::size_t at = text.find("(*"); at != std::string_view::npos; at = text.find("(*", at + 1)) {
@@ -188,10 +196,12 @@ std::string flat_as_c_calls(std::string_view text) {
             if (text[end] == '(') ++depth;
             if (text[end] == ')' && --depth == 0) break;
         }
-        if (end + 1 >= text.size() || text[end + 1] != '(') continue;
+        const std::size_t given = text.find_first_not_of(" \n", end + 1);   // (the arguments of a long call are on the next line)
+        if (end >= text.size() || given == std::string_view::npos || text[given] != '(' || (given != end + 1 && text[end + 1] != '\n')) continue;
         const std::string_view cast = "(code *)";
         const std::size_t callee = at + 2;
         if (text[callee] == ')') continue;   // (a type, `(int4 (*)())`)
+        if (fields != nullptr && !from_field(text.substr(callee, end - callee))) continue;
         out.append(text, done, callee - done);
         out += "(ccode *)";
         done = text.substr(callee).starts_with(cast) ? callee + cast.size() : callee;
@@ -708,14 +718,16 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     if (!planned.empty()) preamble += struct_text::declarations(planned, used_structs);
 
     bool c_calls = false;
-    for (const Va va : services.callers_of_c_pointers(module)) {
+    const auto as_c_calls = [&](Va va, const std::set<std::int64_t>* fields) {
         const auto name = got.by_va.find(va);
-        if (name == got.by_va.end() || !out.contains(name->second)) continue;
-        std::string as_c = flat_as_c_calls(out.at(name->second));
-        if (as_c == out.at(name->second)) continue;
+        if (name == got.by_va.end() || !out.contains(name->second)) return;
+        std::string as_c = flat_as_c_calls(out.at(name->second), fields);
+        if (as_c == out.at(name->second)) return;
         out.insert_or_assign(name->second, std::move(as_c));
         c_calls = true;
-    }
+    };
+    for (const Va va : services.callers_of_c_pointers(module)) as_c_calls(va, nullptr);
+    for (const auto& [va, fields] : services.fields_of_c_pointers(module)) as_c_calls(va, &fields);
     if (c_calls) preamble += "typedef int __cdecl ccode();\n";
 
     for (const std::string& name : order)

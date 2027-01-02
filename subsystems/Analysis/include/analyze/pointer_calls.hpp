@@ -28,6 +28,7 @@ struct Call {
     int registers = 0;           // the arguments that are surely in registers: 1, in ECX; 2, in ECX and EDX (__fastcall). Something is put there right before the call
                                  // that nothing else reads: the HAL's table, `mov edx, [ecx+14h] / mov ecx, [edi] / call [eax+14h]`
     bool guessed = false;        // several share a sum and the function has a frame, so nothing says whether what was pushed before each comes to it
+    std::int64_t field = -1;     // where in what a register points at the pointer is (`call [edi + 1310h]`); -1: somewhere else
 };
 
 // The bytes of arguments an import removes ("USER32!MessageBoxA"): nullopt when not known.

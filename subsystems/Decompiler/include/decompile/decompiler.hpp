@@ -382,6 +382,9 @@ public:
     std::set<Va> callers_of_c_pointers(const std::filesystem::path& module) override {
         return context_.environment->knowledge().conventions(module).callers_of_c_pointers();
     }
+    std::map<Va, std::set<std::int64_t>> fields_of_c_pointers(const std::filesystem::path& module) override {
+        return context_.environment->knowledge().conventions(module).fields_of_c_pointers();
+    }
     std::set<Va> hand_on(const std::filesystem::path& module) override { return context_.environment->knowledge().conventions(module).hand_on; }
     std::optional<std::uint32_t> argument_bytes(std::string_view dll, std::string_view name) override {
         return context_.environment->argument_bytes(dll, name);

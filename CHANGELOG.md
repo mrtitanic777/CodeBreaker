@@ -107,6 +107,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   fewer or sets up its frame late (Quick View crashed). A callback whose arguments are removed some instructions after the call is called as the C function
   it is (the file viewers showed an empty page). A variable whose address a function gave away changes with a write through a pointer: a list's head on the
   stack (SAMLIB freed the wrong entry).
+- **32-bit C: whole tables, callbacks in mixed functions, and arguments pushed before a branch** (2027-01-01). A table whose own name covers only its first numbers goes on as far as the code steps through it: 11 of
+  Windows NT 4's 19 file viewers told Quick View the wrong kinds of file. In a function that calls both C functions and others through pointers, the C functions are called as such (the same viewers'
+  callbacks). Two calls that share what was pushed before the branch to them, and what takes it off again, each get all of it: Notepad's search upward with the case matched called `wcsncmp` with nothing. And a structure given half of a
+  wider number compiles (Chat's `scanf`).
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

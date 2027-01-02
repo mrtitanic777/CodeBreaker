@@ -2467,6 +2467,13 @@ void p_struct_numbers(Nodes& nodes, const std::set<std::string>&) {
         }
         if (at(e, "node") == "Assign" && !py::truthy(e.get("op"))) {   // (`_f.axStack_8 = SUB42(x, 0)`)
             const X target = at(e, "target"), value = at(e, "value"), type = target.get("type");
+            // (given four bytes of a wider number: `*psStack_22dc = xStack_22d8._0_4_` in the C library's _winput, of WINCHAT)
+            static const re::Regex PART("(?s).*\\._\\d+_([124])_");
+            if (const std::string number = place(target) && !in_whole(target) ? held(target) : std::string(); !number.empty())
+                if (const re::Match part = PART.fullmatch(py::strip(raw_now(value))); part && "int" + part.group(1) == number) {
+                    as_number(target, number);
+                    continue;
+                }
             static const re::Regex SET_WHOLE("\\w*?([1248]) *\\[(\\d+)\\]");
             const re::Match m = target.get("node") == "Name" && type.is_dict() && type.get("kind") == "array" ? SET_WHOLE.fullmatch(py::strip(type_text(type, ""))) : re::Match();
             const int bytes = m ? std::stoi(m.group(1)) * std::stoi(m.group(2)) : 0;

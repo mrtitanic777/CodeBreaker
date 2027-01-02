@@ -144,6 +144,7 @@ public:
             bool guessed = false;          // nothing checked the count
             bool method = false;           // what is in ECX is the object the call's table is of
             int registers = 0;             // the arguments that are surely in registers: 1, in ECX; 2, in ECX and EDX
+            std::int64_t field = -1;       // where in what a register points at the pointer is; -1: somewhere else
         };
         std::map<Va, PointerCall> pointer_calls;   // the calls through a pointer whose arguments the stack gives (analyze/pointer_calls.hpp), by address
         // The direct calls that say their own count (pointer_calls::counted_calls), of a C function whose count its own code does not say (one with `...`).
@@ -163,6 +164,21 @@ public:
             }
             std::erase_if(some, [&](Va f) { return others.contains(f); });
             return some;
+        }
+        // And of a function that calls both kinds, the fields its C functions are called from: VSDRW's VwStreamRead calls its own __stdcall `getit` and the viewer's
+        // callbacks, which lie at fixed places of one structure.
+        std::map<Va, std::set<std::int64_t>> fields_of_c_pointers() const {
+            const std::set<Va> all = callers_of_c_pointers();
+            std::map<Va, std::set<std::int64_t>> out, others;
+            for (const auto& [site, call] : pointer_calls) {
+                if (call.field < 0 || all.contains(call.function)) continue;
+                if (!call.object && call.caller_removes) out[call.function].insert(call.field);
+                else if (call.object || (call.bytes > 0 && !call.guessed)) others[call.function].insert(call.field);
+            }
+            for (auto& [function, fields] : out)
+                if (const auto o = others.find(function); o != others.end()) std::erase_if(fields, [&](std::int64_t f) { return o->second.contains(f); });
+            std::erase_if(out, [](const auto& entry) { return entry.second.empty(); });
+            return out;
         }
         std::map<Va, std::int64_t> slot_args;   // every function: how many 4-byte argument slots its code reads (no guess about `...`)
     };

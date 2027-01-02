@@ -127,6 +127,8 @@ public:
     std::map<string, string> import_dlls(const std::filesystem::path&) override { return dlls; }
     std::set<ct::Va> callers_of_c_pointers(const std::filesystem::path&) override { return c_callers; }
     std::set<ct::Va> c_callers;
+    std::map<ct::Va, std::set<std::int64_t>> fields_of_c_pointers(const std::filesystem::path&) override { return c_fields; }
+    std::map<ct::Va, std::set<std::int64_t>> c_fields;
     std::optional<std::uint32_t> argument_bytes(std::string_view, std::string_view name) override {
         const auto it = argument_sizes.find(string(name));
         return it == argument_sizes.end() ? std::nullopt : std::optional<std::uint32_t>(it->second);
@@ -418,6 +420,20 @@ CB_TEST("decompile.c_text.compilable32_calls_c_functions_through_pointers_as_c_f
     CB_CHECK_EQ(m.texts.at("c_caller"), "{\n  (*(ccode *)pcRam00403010)(a1);\n  x = (*(ccode *)a2->f_4)((*(ccode *)p)(1),2);\n  y = (*(ccode *)*(code **)(a1 + 4))();\n  *(int4 *)a1 = (*a3);\n}");
     CB_CHECK_EQ(m.texts.at("other"), text);
     CB_CHECK(has(m.preamble, "typedef int __cdecl ccode();"));
+});
+
+// A function that calls both kinds: those from the fields known to hold C functions are. The arguments of a long call are on the next line. VSMSW and VSDRW of NT 4.
+CB_TEST("decompile.c_text.compilable32_calls_c_functions_from_their_fields_in_a_mixed_function", [] {
+    Stand stand;
+    auto arena = std::make_shared<cb::Arena>();
+    stand.decompiled.arena = arena;
+    stand.decompiled.order = {"mixed"};
+    stand.decompiled.texts.insert_or_assign("mixed", "{\n  (*((struct_1 *)a2)->f_1310)\n            (a1,2);\n  (*getit)(a2);\n  (**(code **)(a2 + 0x1310))(3);\n  (*a2->f_131)(4);\n}");
+    stand.decompiled.notes["mixed"] = notes_of(*arena, "mixed");
+    stand.decompiled.by_va = {{0x401000, "mixed"}};
+    stand.c_fields = {{0x401000, {0x1310}}};
+    CB_CHECK_EQ(ct::compilable32(stand, "demo.dll", {}, "out").texts.at("mixed"),
+                "{\n  (*(ccode *)((struct_1 *)a2)->f_1310)\n            (a1,2);\n  (*getit)(a2);\n  (*(ccode *)*(code **)(a2 + 0x1310))(3);\n  (*a2->f_131)(4);\n}");
 });
 
 CB_TEST("decompile.c_text.compilable32_a_function_the_back_end_declines", [] {

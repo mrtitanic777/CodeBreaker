@@ -69,6 +69,30 @@ CB_TEST("analyze.pointer_calls.a_c_function_whose_arguments_go_a_little_later", 
     CB_CHECK(found.at(one).caller_removes);
 });
 
+// Two calls share what comes after them: `call [esi+1310h] / jmp L`, and at L `add esp, 8`. VSMSW of Windows NT 4.
+CB_TEST("analyze.pointer_calls.calls_that_share_the_removal_of_their_arguments", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x56});                    // push ebp / mov ebp, esp / push esi
+    a.raw({0x8B, 0x75, 0x08, 0x85, 0xF6});              // mov esi, [ebp + 8] / test esi, esi
+    a.raw({0x74, 0x0C});                                // je (the other call)
+    a.raw({0x6A, 0x02, 0x6A, 0x01});                    // push 2 / push 1
+    const Va one = a.here();
+    a.raw({0xFF, 0x96, 0x10, 0x13, 0x00, 0x00});        // call [esi + 1310h]
+    a.raw({0xEB, 0x0A});                                // jmp L
+    a.raw({0x6A, 0x04, 0x6A, 0x03});                    // push 4 / push 3
+    const Va other = a.here();
+    a.raw({0xFF, 0x96, 0x14, 0x13, 0x00, 0x00});        // call [esi + 1314h]
+    a.raw({0x83, 0xC4, 0x08});                          // L: add esp, 8
+    a.raw({0x33, 0xC0, 0x8D, 0x65, 0xFC, 0x5E, 0x5D});  // xor eax, eax / lea esp, [ebp - 4] / pop esi / pop ebp
+    a.ret();
+    const auto found = calls(a);
+    for (const Va at : {one, other}) {
+        CB_CHECK_EQ(found.at(at).bytes, 8);
+        CB_CHECK(found.at(at).caller_removes);
+    }
+    CB_CHECK_EQ(found.at(one).field, 0x1310);
+});
+
 // The sums of a function may say nothing because of one call: the others are C functions all the same. DEBMP of Windows NT 4.
 CB_TEST("analyze.pointer_calls.a_call_cleaned_up_after_is_a_c_function_beside_one_nobody_can_count", [] {
     test::Asm a(kCode);
@@ -122,6 +146,25 @@ static std::map<Va, std::int64_t> counted(const test::Asm& a) {
     Image image(spec);
     return pc::counted_calls(image.function(kCode));
 }
+
+// Two calls share what is pushed before the branch to them: each has all of it. Notepad of Windows NT 4, which searched upward with a wcsncmp given nothing.
+CB_TEST("analyze.pointer_calls.what_is_pushed_before_a_branch_is_both_calls", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x56, 0x57});              // push ebp / mov ebp, esp / push esi / push edi
+    a.raw({0x83, 0x7D, 0x14, 0x00, 0x57, 0x56, 0x53});  // cmp [ebp + 14h], 0 / push edi / push esi / push ebx
+    a.raw({0x74, 0x12});                                // je (the other)
+    const Va one = a.here();
+    a.raw({0xFF, 0x15, 0x00, 0x30, 0x40, 0x00});        // call [403000h]
+    a.raw({0x83, 0xC4, 0x0C});                          // add esp, 0Ch
+    a.raw({0x33, 0xC0, 0x5F, 0x5E, 0x8B, 0xE5, 0x5D});  // xor eax, eax / pop edi / pop esi / mov esp, ebp / pop ebp
+    a.raw({0xC3, 0x90});                                // ret / nop
+    const Va other = a.here();
+    a.raw({0xFF, 0x15, 0x04, 0x30, 0x40, 0x00});        // call [403004h]
+    a.raw({0xEB, 0xEC});                                // jmp (the same add esp, 0Ch)
+    const auto found = counted(a);
+    CB_CHECK_EQ(found.contains(one) ? found.at(one) : 0, 12);
+    CB_CHECK_EQ(found.contains(other) ? found.at(other) : 0, 12);
+});
 
 // ROUTE of Windows NT 4: four pushes, `call PutMsg / add esp, 10h`. What is pushed before another call, or where another way comes in, is not counted.
 CB_TEST("analyze.pointer_calls.a_call_cleaned_up_right_after_says_its_own_count", [] {

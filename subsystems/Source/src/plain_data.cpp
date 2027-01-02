@@ -720,6 +720,7 @@ private:
         for (const auto& [name, text] : program_.texts) {
             const std::vector<std::uint32_t> users = objects_in(text);
             for (const Token& t : tokens(text)) {
+                if (const auto n = t.number ? number_at(text, t) : std::nullopt; n && is_address(n->value) && symbols_.contains(n->value)) join_entries(n->value, stride_beside(text, *n));
                 std::uint32_t at = 0;
                 if (const Use* bound = bound_named_by_variable(text, t)) at = bound->address;
                 else if (const auto n = t.number ? number_at(text, t) : std::nullopt; n && is_address(n->value) && beside(text, *n).before == '<') at = n->value;
@@ -739,6 +740,29 @@ private:
                 }
             }
         }
+    }
+    // How many bytes a step of the index is that is added to an address: `i * 0x2c + 0x747f6010`, `0x747f6010 + i * 0x2c`; 0 where nothing says.
+    static std::uint32_t stride_beside(std::string_view text, const Number& n) {   // (small numbers: `literal` takes only what can be an address)
+        static const Regex before(R"(\* (0x[0-9a-f]+|[0-9]+) \+ (?:\(\w+\))?$)"), after(R"(^ \+ \w+ \* (0x[0-9a-f]+|[0-9]+))");
+        const auto number = [](std::string_view digits) {
+            return (digits.starts_with("0x") ? text::parse_int<std::uint32_t>(digits.substr(2), 16) : text::parse_int<std::uint32_t>(digits, 10)).value_or(0);
+        };
+        const std::size_t from = n.at > 48 ? n.at - 48 : 0;
+        if (const auto m = before.search(text.substr(from, n.at - from))) return number(m->group(1));
+        if (const auto m = after.search(text.substr(std::min(n.at + n.length, text.size()), 64))) return number(m->group(1));
+        return 0;
+    }
+    // A table of structures with a text in each: its first text has something else behind it, which was thought to be an object of its own. What is no whole number of
+    // the steps its index takes is not all of it: that goes to the next name. (The types a viewer of Windows NT 4's Quick View can show, a number and a name in 44 bytes:
+    // three bytes of VSMSW's MswOverlayId were left, and there was no viewer for what came after the first.)
+    void join_entries(std::uint32_t start, std::uint32_t stride) {
+        const auto table = objects_.find(start);
+        if (stride < 2 || table == objects_.end() || (table->second.end - start) % stride == 0) return;
+        std::uint32_t end = table->second.end;
+        for (auto next = std::next(table); next != objects_.end() && next->first == end && !symbols_.contains(end); ++next) end = next->second.end;
+        if (end - start < stride) return;
+        objects_.erase(std::next(table), objects_.lower_bound(end));
+        table->second.end = end;
     }
     // The address the program has that a number is a few bytes off: the next one, or the one before.
     std::optional<std::uint32_t> near_target(std::uint32_t at) const {

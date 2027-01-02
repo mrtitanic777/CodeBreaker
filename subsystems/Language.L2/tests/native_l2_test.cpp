@@ -484,6 +484,26 @@ CB_TEST("translate.native_l2.an_array_of_four_bytes_is_copied_as_a_number", [] {
     CB_CHECK_EQ(text.find("*(int4 *)a1_00 = *(int4 *)axVar1") != std::string::npos ? std::string() : text, std::string());
 });
 
+// A structure of four bytes is given half of a wider number: C has no such assignment. (The C library's _winput, in WINCHAT of Windows NT 4.)
+CB_TEST("translate.native_l2.a_structure_is_given_part_of_a_number", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const std::set<std::string> none;
+    const std::map<std::string, std::int64_t> sizes = {{"s_X", 4}};
+    const Json held = Json{{"kind", "class"}, {"name", "s_X"}}, pointer = ptr(held, "near"), wide = Json{{"kind", "class"}, {"name", "xunknown8"}};
+    const auto named = [&](const char* node, const char* name, const Json& type) { return Json{{"node", node}, {"sym", Json{{"kind", "local"}, {"name", name}}}, {"type", type}}; };
+    const Json place = Json{{"node", "Unary"}, {"op", "*"}, {"x", named("Name", "psVar1", pointer)}, {"type", held}};
+    const Json set = Json{{"node", "ExprStmt"}, {"expr", Json{{"node", "Assign"}, {"target", place}, {"value", named("Name", "xVar2._0_4_", wide)}}}};
+    Json doc = function_doc(Json::array({named("Local", "psVar1", pointer), named("Local", "xVar2", wide), set, Json{{"node", "Return"}, {"expr", lit(0)}}}));
+    doc["origin"] = parse(R"({"module":"","va":4096})");
+    cb::translate::ctree::Given given;
+    given.lane = cb::translate::ctree::Lane::flat32;
+    given.called_through = given.imports = &none;
+    given.struct_sizes = &sizes;
+    const std::string text = lib->function(doc, moved_all(), given, nullptr);
+    CB_CHECK_EQ(text.find("*(int4 *)&*psVar1 = ") != std::string::npos ? std::string() : text, std::string());
+});
+
 // Three bytes of ESP kept with another: an array of 2 GB in the decompiler's words, which the compiler refused. (NTOSKRNL's NtQueryTimer.)
 CB_TEST("translate.native_l2.the_stack_pointer_as_a_number_takes_no_array", [] {
     const nl::Library* lib = library();

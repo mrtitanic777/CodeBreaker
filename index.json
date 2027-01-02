@@ -1160,8 +1160,8 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 16018,
-      "publicHeaderLines": 2437,
+      "lines": 16083,
+      "publicHeaderLines": 2438,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1439
     },
@@ -1273,8 +1273,8 @@
       "exports": [],
       "linked": true,
       "files": 136,
-      "lines": 53647,
-      "publicHeaderLines": 4308,
+      "lines": 53696,
+      "publicHeaderLines": 4329,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 7203
     },
@@ -1718,7 +1718,7 @@
       "exports": [],
       "linked": true,
       "files": 55,
-      "lines": 29407,
+      "lines": 29434,
       "publicHeaderLines": 3946,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
       "largestFileLines": 2962
@@ -1888,7 +1888,7 @@
       "exports": [],
       "linked": true,
       "files": 284,
-      "lines": 62167,
+      "lines": 62201,
       "publicHeaderLines": 8401,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1690199,
+    "lines": 1690374,
     "exports": 116
   }
 }
