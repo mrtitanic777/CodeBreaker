@@ -317,14 +317,18 @@ struct Solver {
         if (const std::string* name = import(to)) return imports(*name);
         if (to.kind == Operand::Kind::Register) {   // (`mov esi, [import]` ... `call esi`)
             const std::string* one = nullptr;
-            bool several = false;
+            bool several = false, own_cleanup = false;
             for (const Instruction& in : fn.insns)
                 if (in.mnemonic == "mov" && in.operands.size() == 2 && is_register(in.operands[0], to.reg))
                     if (const std::string* name = import(in.operands[1])) {
                         several = several || (one != nullptr && *one != *name);
+                        own_cleanup = own_cleanup || imports(*name).value_or(0) != 0;
                         one = name;
                     }
-            if (one != nullptr && !several) return imports(*one);   // (one of two is a pointer like any other: FINDSTR compares with strncmp or _strnicmp, `call ebx`)
+            // (one of two C functions is a pointer like any other: FINDSTR compares with strncmp or _strnicmp, `call ebx`. Where one removes its own arguments the
+            // register holds now this and now that, and the decompiler knows which: RICHED32's DinkieWndProc calls GetWindowLongA through EDI)
+            if (one != nullptr && !several) return imports(*one);
+            if (own_cleanup) return std::nullopt;
         }
         pointer = true;
         return std::nullopt;

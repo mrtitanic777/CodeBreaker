@@ -215,6 +215,46 @@ static bool word(const test::Asm& a) {
     return pc::returns_a_word(image.function(kCode));
 }
 
+// `mov edi, [first]` or `mov edi, [second]`, then a call of EDI: what `removes` says each of the two takes off the stack decides.
+static std::map<Va, pc::Call> one_of_two(std::optional<std::int64_t> removes, Va& site) {
+    constexpr Va kFirst = 0x500000, kSecond = 0x500004;
+    test::Asm a(kCode);
+    a.raw({0x85, 0xC0, 0x74, 0x08});                    // test eax, eax / je +8
+    a.raw({0x8B, 0x3D, 0x00, 0x00, 0x50, 0x00});        // mov edi, [500000h]
+    a.raw({0xEB, 0x06});                                // jmp +6
+    a.raw({0x8B, 0x3D, 0x04, 0x00, 0x50, 0x00});        // mov edi, [500004h]
+    a.raw({0x6A, 0x01, 0x6A, 0x02});                    // push 1 / push 2
+    site = a.here();
+    a.raw({0xFF, 0xD7});                                // call edi
+    a.raw({0x83, 0xC4, 0x08});                          // add esp, 8
+    a.ret();
+    ImageSpec spec;
+    spec.kind = ImageKind::Pe;
+    spec.bits = 32;
+    spec.flat = true;
+    Span code;
+    code.va = kCode;
+    code.data = a.bytes();
+    code.executable = true;
+    code.initialised = static_cast<Va>(a.bytes().size());
+    code.name = ".text";
+    spec.spans.push_back(code);
+    spec.functions.push_back({kCode, a.here()});
+    spec.roots.push_back(kCode);
+    spec.imports = {{kFirst, "MSVCRT!strncmp"}, {kSecond, "MSVCRT!_strnicmp"}};
+    Image image(spec);
+    const conventions::Facts facts = conventions::functions(image, call_graph::build(image));
+    return pc::of_function(image, kCode, facts, [&](const std::string&) { return removes; });
+}
+
+CB_TEST("analyze.pointer_calls.a_register_that_holds_one_of_two_functions", [] {
+    Va site = 0;
+    const auto c = one_of_two(0, site);
+    CB_CHECK(c.contains(site));
+    if (c.contains(site)) CB_CHECK(c.at(site).bytes == 8 && c.at(site).caller_removes);
+    CB_CHECK(!one_of_two(8, site).contains(site));   // (each takes off its own)
+});
+
 // VSW6 of Windows NT 4: mGetByte's caller reads AX through a pointer, and with a byte returned the codes of a Word document came out as others.
 CB_TEST("analyze.pointer_calls.a_byte_widened_to_the_two_bytes_returned", [] {
     test::Asm wide(kCode);

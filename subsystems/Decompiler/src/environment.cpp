@@ -352,13 +352,17 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
             for (const auto& [site, count] : analyze::pointer_calls::counted_calls(fn)) {
                 const auto call = std::ranges::find(fn.insns, site, &analyze::Instruction::addr);
                 if (call == fn.insns.end() || out.pointer_calls.contains(site)) continue;
+                // (an import that removes its own arguments is no C function, and of one known by its number alone that is not known here: RPCLTSCM's setsockopt,
+                // WSOCK32's 19, was given one argument for the local its caller frees behind it)
+                const auto removes_its_own = [&](const std::string& import) { return import.find("!#") != std::string::npos || bytes(import).value_or(0) != 0; };
                 if (call->target) {
                     const auto fact = facts.find(*call->target);
+                    if (fact != facts.end() && fact->second.thunk_of && fact->second.shape == analyze::conventions::Shape::ImportThunk && removes_its_own(*fact->second.thunk_of)) continue;
                     if (fact == facts.end() || (fact->second.convention && !fact->second.convention->empty() && *fact->second.convention != "cdecl")) continue;
                     if (out.cdecl_args.contains(*call->target) || out.floats.contains(*call->target)) continue;
                 } else {
                     const analyze::Va slot = call->operands[0].value;
-                    if (!image.is_import(slot) || bytes(image.import_name(slot)).value_or(0) != 0) continue;
+                    if (!image.is_import(slot) || removes_its_own(image.import_name(slot))) continue;
                 }
                 out.counted_calls[site] = {count, start};
             }
