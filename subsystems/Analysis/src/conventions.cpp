@@ -200,9 +200,13 @@ using Removes = std::unordered_map<Va, std::int64_t>;
 
 // Whether the register pushed at fn.insns[at] is an argument of the next call: so many bytes go off the stack for the call that it is among them, and
 // nothing uses its place before (a local's room is written or its address taken; a float argument's is stored to). WANGIMG's 40E830, `push eax / push 3 /
-// push 11h / push ecx / call SetProperty / add esp, 10h`, hands its object on; its callers gave it none.
+// push 11h / push ecx / call SetProperty / add esp, 10h`, hands its object on; its callers gave it none. How much a call through a register or an import's
+// slot takes off is not known here; a register pushed straight after a constant is given to it all the same, unless it is popped back after the call: nobody
+// saves a register between two arguments (GDI32's BFF461B7, `push 2Ah / push ecx / push eax / call esi`, which copies what ECX points at).
 bool pushed_for_a_call(const Function& fn, std::size_t at, const Removes& removes) {
     std::int64_t above = 0;   // bytes pushed after it
+    const bool after_a_constant = at > 0 && fn.insns[at - 1].addr + fn.insns[at - 1].size == fn.insns[at].addr && fn.insns[at - 1].mnemonic == "push" &&
+                                  !fn.insns[at - 1].operands.empty() && is_immediate(fn.insns[at - 1].operands[0]);
     const auto touches = [&above](const Instruction& ins) {
         return std::ranges::any_of(ins.operands, [&](const Operand& o) {
             if (is_memory(o)) return fam(o.index) == "esp" || (fam(o.base) == "esp" && (!o.index.empty() || ins.mnemonic == "lea" || o.value < above + 4));
@@ -222,6 +226,14 @@ bool pushed_for_a_call(const Function& fn, std::size_t at, const Removes& remove
     }
     if (fn.insns[i].target)
         if (const auto own = removes.find(*fn.insns[i].target); own != removes.end()) return own->second > above;
+    if (after_a_constant && !fn.insns[i].target) {
+        for (std::size_t k = i; follows(k);) {
+            const Instruction& after = fn.insns[++k];
+            if (after.mnemonic == "pop" && !after.operands.empty() && is_register(after.operands[0]) && fam(after.operands[0].reg) == fam(fn.insns[at].operands[0].reg)) return false;
+            if (after.flow != Flow::None || after.mnemonic == "push") break;
+        }
+        return true;
+    }
     for (int n = 0; n < 3 && follows(i); ++n) {
         const Instruction& after = fn.insns[++i];
         if (after.mnemonic == "add" && is_esp_immediate(after)) return sign_extended(after.operands[1].value, after.operands[1].size) > above;
@@ -844,6 +856,94 @@ std::vector<Returned> returned_variables(const Function& fn) {
         any = true;
     }
     return any ? out : std::vector<Returned>{};
+}
+
+namespace {
+
+// Where the value in EAX can come from, before each instruction of a function: 0 stands for the caller's own, a function's start for what a call of it left.
+// Any other value is not told.
+std::vector<std::set<Va>> eax_sources(const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Facts& facts) {
+    std::vector<std::set<Va>> before(fn.insns.size());
+    std::vector<bool> reached(fn.insns.size(), false);
+    std::vector<std::size_t> work;
+    const auto flows = [&](Va to, const std::set<Va>& sources) {
+        const auto at = index.find(to);
+        if (at == index.end()) return;
+        const std::size_t had = before[at->second].size();
+        before[at->second].insert(sources.begin(), sources.end());
+        if (reached[at->second] && before[at->second].size() == had) return;
+        reached[at->second] = true;
+        work.push_back(at->second);
+    };
+    flows(fn.start, {0});
+    while (!work.empty()) {
+        const Instruction& ins = fn.insns[work.back()];
+        std::set<Va> sources = before[work.back()];
+        work.pop_back();
+        if (ins.flow == Flow::Call) {
+            sources.clear();
+            if (ins.target && facts.contains(*ins.target)) sources.insert(*ins.target);
+        } else if (ins.writes.contains("eax") || (ins.mnemonic.starts_with("pop") && (ins.operands.empty() || (is_register(ins.operands[0]) && fam(ins.operands[0].reg) == "eax")))) {
+            sources.clear();
+        }
+        if (ins.flow == Flow::Return) continue;
+        if (ins.target && ins.flow != Flow::Call) flows(*ins.target, sources);
+        if (ins.flow == Flow::Jump && !ins.target)
+            for (const JumpTable& table : fn.tables)
+                if (table.site == ins.addr) {
+                    for (const Va to : table.targets) flows(to, sources);
+                    if (table.default_target) flows(*table.default_target, sources);
+                }
+        if (ins.flow != Flow::Jump) flows(ins.addr + ins.size, sources);
+    }
+    return before;
+}
+
+bool takes_eax(const Fact& fact) { return std::find(fact.reg_args.begin(), fact.reg_args.end(), "eax") != fact.reg_args.end(); }
+
+}  // namespace
+
+std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& kept) {
+    std::set<Va> used = kept, out;
+    // (an address in the file, or in the code: what calls the function there reads what it likes)
+    for (const auto& [at, pointer] : image.pointer_list())
+        if (pointer.target && facts.contains(*pointer.target)) used.insert(*pointer.target);
+    std::map<Va, std::set<Va>> left;   // a function -> what EAX can hold where it returns, or goes on to another
+    for (const auto& [start, fact] : facts) {
+        const Function& fn = image.function(start);
+        const std::unordered_map<Va, std::size_t> index = index_of(fn);
+        const std::vector<std::set<Va>> sources = eax_sources(fn, index, facts);
+        for (std::size_t i = 0; i < fn.insns.size(); ++i) {
+            const Instruction& ins = fn.insns[i];
+            const bool away = (ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && ins.target && !index.contains(*ins.target);
+            const bool unknown = ins.flow == Flow::Jump && !ins.target && std::ranges::none_of(fn.tables, [&](const JumpTable& t) { return t.site == ins.addr; });
+            const auto to = ins.target ? facts.find(*ins.target) : facts.end();
+            const bool given = ins.flow == Flow::Call && to != facts.end() && takes_eax(to->second);
+            if (given || away || unknown || (ins.reads.contains("eax") && !sets_constant(ins)))
+                for (const Va from : sources[i])
+                    if (from != 0) used.insert(from);
+            if (ins.flow == Flow::None)
+                for (const Operand& o : ins.operands)
+                    if (is_immediate(o) && facts.contains(o.value)) used.insert(o.value);
+            if (ins.flow == Flow::Return) left[start].insert(sources[i].begin(), sources[i].end());
+            if (away && to != facts.end()) left[start].insert(*ins.target);
+        }
+    }
+    const auto grow = [&](std::set<Va>& set, const auto& more) {
+        for (std::size_t had = set.size() + 1; had != set.size();) {
+            had = set.size();
+            for (const auto& [start, sources] : left) more(start, sources);
+        }
+    };
+    grow(used, [&](Va start, const std::set<Va>& sources) {
+        if (used.contains(start)) used.insert(sources.begin(), sources.end());
+    });
+    grow(out, [&](Va start, const std::set<Va>& sources) {
+        const Fact& fact = facts.at(start);
+        if (used.contains(start) || fact.result == ResultKind::Float || fact.result == ResultKind::Wide || takes_eax(fact)) return;
+        if (std::ranges::any_of(sources, [&](Va from) { return from == 0 || out.contains(from); })) out.insert(start);
+    });
+    return out;
 }
 
 bool gives_nothing_back(const Function& fn) {

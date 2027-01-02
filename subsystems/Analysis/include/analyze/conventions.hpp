@@ -89,6 +89,11 @@ std::optional<std::int64_t> stack_delta(const Instruction& ins);
 // How every function is called, worked out from the code and the callers the graph knows.
 Facts functions(Image& image, const call_graph::Graph& graph);
 
+// The functions of a 32-bit module that give nothing back: on one of their ways out EAX holds what the caller had in it, or what such a function left, and no
+// code of the module reads their result (`kept`: functions whose result is somebody's, read or not seen). GDI32's BFF497EB gives a value on some ways and
+// leaves EAX alone on another.
+std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& kept);
+
 // Whether a 32-bit function's own code shows that it gives nothing back (false: nothing says so). Visual C++ without optimisation loads EAX just before it
 // jumps to the end, `return x;`, and a function that returns nothing comes there without; one with an exception frame puts the chain of handlers back with EAX.
 bool gives_nothing_back(const Function& fn);

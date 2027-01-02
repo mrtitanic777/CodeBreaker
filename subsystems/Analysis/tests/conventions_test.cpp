@@ -482,6 +482,42 @@ CB_TEST("analyze.conventions.a_second_register_handed_on_untouched_is_taken", []
     CB_CHECK(inputs({0x33, 0xC9, 0xE8, 0x19, 0, 0, 0, 0xC3}).empty());                                          // (xor ecx, ecx: no function takes EDX alone)
 });
 
+// GDI32's BFF461B7: what a call through a register takes off is not known, but nobody saves a register between two arguments.
+CB_TEST("analyze.conventions.a_register_pushed_after_a_constant_for_a_call_through_a_register_is_taken", [] {
+    const auto inputs = [](std::vector<std::uint8_t> code) {
+        test::Asm a(0x401000);
+        a.raw({0x8B, 0x35, 0x40, 0x10, 0x40, 0x00});   // mov esi, [401040h]
+        for (const std::uint8_t b : code) a.raw({b});
+        a.pad_to(0x401020).ret().pad_to(0x401080);
+        Image image = program(a, {0x401000, 0x401020}, 0x401080);
+        image.discover();
+        return cv::functions(image, call_graph::build(image)).at(0x401000).reg_args;
+    };
+    CB_CHECK(inputs({0x6A, 0x2A, 0x51, 0x50, 0xFF, 0xD6, 0xC3}) == std::vector<std::string>{"ecx"});   // push 2Ah / push ecx / push eax / call esi / ret
+    CB_CHECK(inputs({0x51, 0x50, 0xFF, 0xD6, 0xC3}).empty());                                          // (no argument before it: it can be saved)
+    CB_CHECK(inputs({0x6A, 0x2A, 0x51, 0x50, 0xFF, 0xD6, 0x59, 0xC3}).empty());                        // (pop ecx after the call)
+});
+
+// GDI32's BFF497EB gives its callers a value on most ways out and what they had in EAX on another; BFF495C6 ends with a call of it.
+CB_TEST("analyze.conventions.functions_that_leave_eax_as_it_was_give_nothing", [] {
+    const auto nothing = [](bool reads, const std::set<Va>& kept) {
+        test::Asm a(0x401000);
+        a.call(0x401020).call(0x401040).call(0x401060);
+        if (reads) a.raw({0x85, 0xC0}).call(0x401040).raw({0x85, 0xC0});                            // test eax, eax / call 401040 / test eax, eax
+        a.raw({0x33, 0xC0, 0xC3}).pad_to(0x401020);                                                // xor eax, eax / ret
+        a.raw({0x83, 0x7C, 0x24, 0x04, 0, 0x74, 0x05, 0xB8, 1, 0, 0, 0, 0xC3}).pad_to(0x401040);   // cmp [esp + 4], 0 / je the ret / mov eax, 1 / ret
+        a.call(0x401020).raw({0x5A, 0xC3}).pad_to(0x401060);                                       // call 401020 / pop edx / ret
+        a.raw({0xB8, 1, 0, 0, 0, 0xC3}).pad_to(0x401080);                                          // mov eax, 1 / ret
+        Image image = program(a, {0x401000, 0x401020, 0x401040, 0x401060}, 0x401080);
+        image.discover();
+        return cv::give_nothing(image, cv::functions(image, call_graph::build(image)), kept);
+    };
+    CB_CHECK(nothing(false, {}) == (std::set<Va>{0x401020, 0x401040}));
+    CB_CHECK(nothing(false, {0x401020}).empty());    // its result is somebody's
+    CB_CHECK(nothing(false, {0x401040}).empty());    // and so is that of the one that gives it on
+    CB_CHECK(nothing(true, {}).empty());             // a caller reads what the last call left, through the function that ends with it
+});
+
 CB_TEST("analyze.conventions.a_compare_of_a_fixed_number_of_bytes_takes_no_flag_from_the_caller", [] {
     test::Asm a(0x401000);
     a.raw({0xB9, 0x10, 0, 0, 0, 0xF3, 0xA6, 0x0F, 0x94, 0xC0, 0xC3}).pad_to(0x401010);   // mov ecx, 10h / repe cmpsb / sete al / ret

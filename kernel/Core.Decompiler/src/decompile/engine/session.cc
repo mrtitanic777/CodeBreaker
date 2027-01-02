@@ -510,6 +510,7 @@ struct Description {
   std::vector<std::pair<std::string, uint64_t>> regs;
   struct RegAt { uint64_t va; std::string reg; uint64_t value; };
   std::vector<uint64_t> resultsRead;               // functions whose callers read a result in EAX (`resultread <va>`): given back, whatever else its value is used for
+  std::vector<uint64_t> noResults;                 // functions that give nothing back (`noresult <va>`): `void`, whatever EAX holds as they return
   std::vector<RegAt> regsAt;                       // what a register holds on entry to one function (`regat <va> <register> <value>`)
   // `regtype <register> <type> <name>`: what a register holds on entry to every function, typed and
   // named (PowerPC kernel code: r13 is the processor's KPCR, never written)
@@ -762,6 +763,7 @@ void setUp(Analysis& a, const Description& d) {
   }
   m.as_compiled = d.codeOrder;
   const std::set<uint64_t> read(d.resultsRead.begin(), d.resultsRead.end());
+  const std::set<uint64_t> none(d.noResults.begin(), d.noResults.end());
   for (const auto& f : d.funcs) {
     Address addr(code, (uintb)f.va);
     Funcdata* fd = glb->addFunction(addr, f.name)->getFunction();
@@ -769,6 +771,13 @@ void setUp(Analysis& a, const Description& d) {
     applyModel(fd, f);
     auto p = d.protos.find(f.va);
     if (p != d.protos.end() && f.model != "inline") applyProto(m, fd, f.name, p->second);
+    if (none.count(f.va) != 0 && f.model != "inline" && (p == d.protos.end() || !p->second.resultKnown)) {
+      ParameterPieces nothing;
+      nothing.type = m.types->getTypeVoid();
+      nothing.flags = 0;
+      fd->getFuncProto().setOutput(nothing);
+      fd->getFuncProto().setOutputLock(true);
+    }
     // a function the compiler's specification replaces calls of (x86win.cspec: _EH_prolog3 builds the
     // caller's frame, _SEH_epilog4 tears it down): every call of it is that fixup's p-code
     if (const int4 fixup = m.pcodeinjectlib->getCallFixupForTarget(f.name); fixup >= 0)
@@ -3033,6 +3042,8 @@ std::shared_ptr<const Program> read(std::istream& in, const std::string& name, c
         d.regsAt.push_back({strtoull(f[1].c_str(), nullptr, 16), f[2], strtoull(f[3].c_str(), nullptr, 16)});
       } else if (f.size() >= 2 && f[0] == "resultread") {
         d.resultsRead.push_back(strtoull(f[1].c_str(), nullptr, 16));
+      } else if (f.size() >= 2 && f[0] == "noresult") {
+        d.noResults.push_back(strtoull(f[1].c_str(), nullptr, 16));
       } else if (f[0] == "P") {
         Proto p;
         std::string why = "too few fields";

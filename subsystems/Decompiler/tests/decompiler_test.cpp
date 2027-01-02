@@ -1587,6 +1587,34 @@ CB_TEST("decompile.decompiler.a_result_its_callers_read_is_given_back", [] {
     CB_CHECK_EQ(returns_nothing(texts.at("used_before")) ? texts.at("used_before") : string(), string());
 });
 
+// A function that leaves EAX as it was on a way out gives nothing, and the one that ends with a call of it neither (GDI32's BFF497EB and BFF495C6: both gave back
+// an `in_EAX` nobody had set).
+CB_TEST("decompile.decompiler.a_function_said_to_give_nothing_is_void", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // 401000: cmp [esp + 4], 0 / je +9 / mov eax, [esp + 4] / mov [403000h], eax / (4) ret 4;  401020: push [esp + 4] / call 401000 / ret 4
+    cb::Bytes code(0x40, 0xCC);
+    const auto put = [&](std::size_t at, const cb::Bytes& bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    put(0x00, {0x83, 0x7C, 0x24, 0x04, 0x00, 0x74, 0x09, 0x8B, 0x44, 0x24, 0x04, 0xA3, 0x00, 0x30, 0x40, 0x00, 0xC2, 0x04, 0x00});
+    put(0x20, {0xFF, 0x74, 0x24, 0x04, 0xE8, 0xD7, 0xFF, 0xFF, 0xFF, 0xC2, 0x04, 0x00});
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    const string plain = "arch\tx86:LE:32:default:windows\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\t40\nF\t401000\tstores\t4\nF\t401020\thands_on\t4\n";
+    cb::fs::write_text(f.description, plain);
+    CB_CHECK(dt_has(dc::Decompiler(c).run(f.description).texts.at("stores"), "in_EAX"));
+    cb::fs::write_text(f.description, plain + "noresult\t401000\nnoresult\t401020\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    for (const char* const name : {"stores", "hands_on"}) {
+        const string& text = texts.at(name);
+        CB_CHECK_EQ(dt_has(text, string("void ") + name + "(") && !dt_has(text, "EAX") && (!dt_has(text, "return ")) ? string() : text, string());
+    }
+    CB_CHECK(dt_has(texts.at("stores"), "(int4 a1)") && dt_has(texts.at("hands_on"), "stores(a1);"));   // the argument is there still
+});
+
 // `mov eax,[slot] / ret`: the address of another module's variable (MFC's CRuntimeClass), read where the loader put it. It came out as the engine's made-up number.
 CB_TEST("decompile.decompiler.an_import_as_a_value_is_what_its_slot_holds", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
