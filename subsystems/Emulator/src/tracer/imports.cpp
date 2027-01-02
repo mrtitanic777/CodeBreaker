@@ -19,6 +19,16 @@ static void log_given(Run *r, uint64_t address, const uint8_t *bytes, size_t n) 
             r->stack_log->add({native_trace::StackLog::Kind::Given, 4, 0, address + i, little(bytes + i, 4)});
 }
 
+// The coprocessor's stack without the number on its top; an empty one stays as it is.
+static void pop_number(uc_engine *uc) {
+    const uint32_t status = uint32_t(reg(uc, UC_X86_REG_FPSW)) & 0xFFFF, tags = uint32_t(reg(uc, UC_X86_REG_FPTAG)) & 0xFFFF;
+    const uint32_t top = status >> 11 & 7, empty = 3u << (2 * top);
+    if ((tags & empty) == empty)
+        return;
+    set_reg(uc, UC_X86_REG_FPTAG, tags | empty);
+    set_reg(uc, UC_X86_REG_FPSW, (status & ~0x3800u) | ((top + 1) & 7) << 11);
+}
+
 int stand_in(Run *r, uint64_t address, int64_t hit) {
     uc_engine *uc = r->uc;
     bool callback = hit < 0;                   // a landing pad: CALLBACK!k
@@ -132,6 +142,8 @@ int stand_in(Run *r, uint64_t address, int64_t hit) {
             rv = r->in_order[size_t(turn)];
     }
     set_reg(uc, UC_X86_REG_EAX, uint64_t(rv) & 0xFFFFFFFFull);
+    if (!callback && r->pops_a_number && r->pops_a_number(hit))
+        pop_number(uc);
     if (!callback && r->long_number && r->long_number(hit)) {   // (else EDX keeps what the compiler happened to have there)
         set_reg(uc, UC_X86_REG_EDX, (rv & 0x80000000ll) != 0 ? 0xFFFFFFFFull : 0);
         if (r->shadow)

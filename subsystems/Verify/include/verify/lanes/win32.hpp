@@ -105,6 +105,9 @@ public:
     // What the original does otherwise itself is excused and nothing beside it. What a function wrote into a record or text of its own frame is compared
     // where it hands the address to a call (win32_records.cpp). Of what the original reads, one argument, one byte of memory or one answer of an import at a
     // time is tried with its sign turned.
+    // 77: a C function called through a pointer is recorded with the arguments its caller takes off behind it. wsprintfA and the C library's own leave theirs,
+    // wherever that is. Callbacks are counted after the rebuild had its larger limit, and an input on which the original reads its frame's address at 0
+    // (fs:[0], taken for a field) is left out.
     static constexpr int kRev = 77;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)

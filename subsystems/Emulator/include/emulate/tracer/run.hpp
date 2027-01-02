@@ -116,6 +116,7 @@ struct Run {
     int64_t counted = 0;
     std::function<bool(int64_t hit)> uncounted;
     std::function<bool(int64_t hit)> on_number_stack;   // (they take nothing off the stack, whatever was pushed)
+    std::function<bool(int64_t hit)> pops_a_number;     // (one number fewer is on the coprocessor's stack behind them)
     std::function<bool(int64_t hit)> long_number;       // (EDX holds the upper half of what they give)
     std::function<bool(int64_t hit)> leaves_arguments;  // (known to take nothing off the stack: their caller does, wherever)
     std::function<bool(int64_t hit)> counted_by_call;   // (their arguments are counted call by call, by `pad_count`)

@@ -512,6 +512,30 @@ CB_TEST("emulate.emulator.ftol_gives_its_upper_half_in_edx", [] {
     CB_CHECK_EQ(upper(0xFFFFFFF9u), 0xFFFFFFFFu);
 });
 
+// ... and its number is off the coprocessor's stack behind it.
+CB_TEST("emulate.emulator.ftol_takes_its_number_off_the_coprocessor", [] {
+    for (const std::string_view name : {"_CIsqrt", "_CIsin", "Sleep", ""}) CB_CHECK(!nt::takes_a_number_off(name));
+    Modules mods;
+    TraceOptions o;
+    o.stub_externals = true;
+    o.argc = [](const nt::ImportName&) { return std::optional<std::int64_t>(0); };
+    const auto top_behind = [&](const Bytes& numbers) {   // ... / call [the slot] / fnstsw ax / and eax,3800h / ret
+        Bytes code(0x200, 0xCC);
+        Bytes one = numbers;
+        for (const int b : {0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0xDF, 0xE0, 0x25, 0x00, 0x38, 0x00, 0x00, 0xC3}) one.push_back(static_cast<std::uint8_t>(b));
+        std::copy(one.begin(), one.end(), code.begin());
+        Bytes module = emu_pe(kBase, code, kText, true);
+        const char name[] = "_ftol";
+        std::copy(name, name + sizeof name, module.begin() + 0x472);
+        fs::write_file(mods.main_path, module);
+        Tracer tracer(mods.environment());
+        return tracer.trace("main.dll", FuncSelector{std::uint64_t{0}}, o).ret.value_or(1) & 0xFFFFu;
+    };
+    CB_CHECK_EQ(top_behind({0xD9, 0xEE, 0xD9, 0xE8}), 0x3800u);   // (fldz / fld1: one is left)
+    CB_CHECK_EQ(top_behind({0xD9, 0xE8}), 0u);
+    CB_CHECK_EQ(top_behind({}), 0u);
+});
+
 CB_TEST("emulate.emulator.imports_that_leave_their_arguments", [] {
     const auto leaves = [](const char* dll, const char* name) { return nt::leaves_its_arguments(nt::ImportName{dll, name}); };
     CB_CHECK(leaves("USER32", "wsprintfA") && leaves("MSVCRT40", "??3@YAXPAX@Z") && leaves("msvcrt", "strcpy") && leaves("CRTDLL", "sprintf"));

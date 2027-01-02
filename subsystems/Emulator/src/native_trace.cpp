@@ -39,6 +39,10 @@ bool takes_numbers(std::string_view import) {
     return std::ranges::find(kNames, import) != std::end(kNames);
 }
 
+bool takes_a_number_off(std::string_view import) {
+    return import == "_ftol" || import == "_CIpow" || import == "_CIatan2" || import == "_CIfmod";
+}
+
 bool gives_a_long_number(std::string_view import) { return import == "_ftol"; }
 
 bool leaves_its_arguments(const ImportName& import) {
@@ -212,6 +216,7 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
     if (o.fills) r.fills = [this](std::int64_t place, std::int64_t argument) { return impl_->options.fills(impl_->name_at(place), argument); };
     if (o.counted_by_call) r.counted_by_call = [this](std::int64_t place) { return impl_->options.counted_by_call(impl_->name_at(place)); };
     r.on_number_stack = [this](std::int64_t place) { return takes_numbers(impl_->name_at(place).name); };
+    r.pops_a_number = [this](std::int64_t place) { return takes_a_number_off(impl_->name_at(place).name); };
     r.long_number = [this](std::int64_t place) { return gives_a_long_number(impl_->name_at(place).name); };
     r.leaves_arguments = [this](std::int64_t place) { return leaves_its_arguments(impl_->name_at(place)); };
     if (o.uncounted) r.uncounted = [this](std::int64_t place) { return impl_->options.uncounted(impl_->name_at(place)); };

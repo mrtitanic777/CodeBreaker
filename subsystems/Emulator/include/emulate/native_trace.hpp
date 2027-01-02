@@ -154,6 +154,9 @@ public:
 // for another: they take nothing off.
 bool takes_numbers(std::string_view import);
 
+// Does one of them leave a number fewer there than it found (_ftol; _CIpow, two for one)?
+bool takes_a_number_off(std::string_view import);
+
 // Does the import give a whole number of 64 bits, in EDX and EAX (_ftol)?
 bool gives_a_long_number(std::string_view import);
 
