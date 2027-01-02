@@ -103,6 +103,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   no function. Found as well: a function behind a variable among the code that holds an address, and one behind an identifier made on one of Digital's machines (11 methods of OLEAUT32).
 - **32-bit C: a loop over a table ends at the table's own end** (2027-01-01). It was written with the name of the variable behind the table, which is somewhere else once the C is built again
   (PSXSS wrote past its table). A table of texts, each in a place of the same size, is one table where a loop walks it up to the next name (OIPRT400).
+- **32-bit C: arguments, callbacks and lists, found by running Windows NT 4.0.** A function has as many arguments as its callers pass, also where it reads
+  fewer or sets up its frame late (Quick View crashed). A callback whose arguments are removed some instructions after the call is called as the C function
+  it is (the file viewers showed an empty page). A variable whose address a function gave away changes with a write through a pointer: a list's head on the
+  stack (SAMLIB freed the wrong entry).
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

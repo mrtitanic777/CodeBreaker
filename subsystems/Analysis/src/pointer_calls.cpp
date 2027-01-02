@@ -410,6 +410,26 @@ struct Solver {
         return 0;
     }
 
+    // What the `add esp, ...` behind the call at `i` removes: right behind it, or with others in between that leave the stack alone (`call [ecx+78h] / xor ax, ax /
+    // add esp, 12` of VSASC8's VwStreamSection). `leaves`: nothing but pops stand between it and the function's end, so it may be room for variables that goes.
+    std::optional<std::int64_t> cleaned_after(std::size_t i, const std::set<Va>& joined, bool& leaves) const {
+        leaves = false;
+        for (std::size_t k = i + 1; k < fn.insns.size() && k <= i + 8; ++k) {
+            const Instruction& in = fn.insns[k];
+            if (fn.insns[k - 1].addr + fn.insns[k - 1].size != in.addr || in.flow != Flow::None || (k > i + 1 && joined.contains(in.addr))) return std::nullopt;
+            if (!in.writes.contains("esp")) continue;
+            const std::optional<std::int64_t> d = conventions::stack_delta(in);
+            if (in.mnemonic != "add" || !d || *d >= 0) return std::nullopt;
+            if (k > i + 1) {
+                std::size_t e = k + 1;
+                while (e < fn.insns.size() && fn.insns[e].mnemonic == "pop") ++e;
+                leaves = e < fn.insns.size() && fn.insns[e].flow == Flow::Return;
+            }
+            return -*d;
+        }
+        return std::nullopt;
+    }
+
     // Whether the call in front of what is pushed for the one at `i` is one nobody knows the arguments of, with something pushed for it: it may have left some.
     bool may_leave(std::size_t i, const std::set<Va>& joined) const {
         for (std::size_t k = i; k > 0 && !joined.contains(fn.insns[k].addr);) {
@@ -494,15 +514,18 @@ struct Solver {
         return false;
     }
 
-    // The bytes of the function's own arguments its instructions reach by ESP, where the depth is known.
-    std::int64_t reached(const Depths& depths, std::size_t entry) const {
+    // The bytes of the function's own arguments its instructions reach by ESP, where the depth is known, or by EBP once `framed` (`mov ebp, esp`) has run: other
+    // instructions may stand before that one (the VwStreamOpen of Windows NT 4's viewers reads its fourth argument there, and its fifth by EBP).
+    std::int64_t reached(const Depths& depths, std::size_t entry, std::optional<std::size_t> framed) const {
         std::int64_t most = 0;
+        const std::optional<std::int64_t> base = framed ? depths.between(entry, *framed) : std::nullopt;
         for (std::size_t i = 0; i < fn.insns.size(); ++i) {
             const std::optional<std::int64_t> depth = depths.between(entry, i);
-            if (!depth || *depth < 0) continue;
             for (const Operand& o : fn.insns[i].operands) {
-                if (o.kind != Operand::Kind::Memory || o.base != "esp" || !o.index.empty()) continue;
-                const std::int64_t at = static_cast<std::int64_t>(static_cast<std::int32_t>(o.value)) - *depth - 4;   // (past the return address)
+                if (o.kind != Operand::Kind::Memory || !o.index.empty() || (o.base != "esp" && o.base != "ebp")) continue;
+                const std::optional<std::int64_t>& from = o.base == "esp" ? depth : base;
+                if (!from || *from < 0) continue;
+                const std::int64_t at = static_cast<std::int64_t>(static_cast<std::int32_t>(o.value)) - *from - 4;   // (past the return address)
                 if (at >= 0 && at < 0x100) most = std::max(most, at / 4 * 4 + std::max<std::int64_t>(4, o.size == 8 ? 8 : 4));
             }
         }
@@ -557,7 +580,8 @@ struct Solver {
                 if (plain && pops) join(before, after, -*pops);
                 else if (plain) {
                     const std::int64_t pushed = pushed_before(i, joined);
-                    const bool cleaned = pushed != 0 && i + 1 < n && code[i + 1].mnemonic == "add" && conventions::stack_delta(code[i + 1]) == -pushed;
+                    bool leaves = false;
+                    const bool cleaned = pushed != 0 && cleaned_after(i, joined, leaves) == pushed && !leaves;
                     unknown.push_back({i, pushed, cleaned ? 0 : pushed, std::nullopt, true, pushes_halves(i, joined), pointer, pushed_further(i)});
                 }
             } else if (in.mnemonic == "leave") {
@@ -609,10 +633,18 @@ struct Solver {
                 out[at] = {-1, false, false, near || object == SameValues::Object::Yes};
                 out[at].registers = in_registers(u.at);
                 out[at].method = whose == SameValues::Object::Yes;   // (as far as the code before the call says: what follows can say more, below)
+                // what was pushed for it goes right behind it: a C function's, whatever becomes of the sums below (DEBMP's CHUpdateParagraphFunctions makes sixty
+                // such calls of one pointer, and the arguments of its last ones come from several branches)
+                bool leaves = false;
+                if (u.pushed > 0 && !u.halves && !u.more && whose == SameValues::Object::No && !near && cleaned_after(u.at, joined, leaves) == u.pushed && !leaves) {
+                    out[at].bytes = u.pushed;
+                    out[at].caller_removes = true;
+                    out[at].registers = 0;
+                }
             }
         }
         if (!sound) return out;
-        if (arguments != nullptr) *arguments = reached(depths, entry);
+        if (arguments != nullptr) *arguments = reached(depths, entry, framed);
         if (unknown.empty()) return out;
 
         const auto settle = [&] {   // the ones both of whose sides are known by now
@@ -670,22 +702,23 @@ struct Solver {
                 }
         }
 
-        if (arguments != nullptr) *arguments = reached(depths, entry);
+        if (arguments != nullptr) *arguments = reached(depths, entry, framed);
         for (const Unknown& u : unknown) {
             if (!u.ask || !u.removes || u.halves || *u.removes % 4 != 0) continue;
             Call& call = out.at(code[u.at].addr);
             call.alone = u.alone;
             call.guessed = u.guessed;
+            call.bytes = -1;
+            call.caller_removes = false;
             if (*u.removes > 0) {
                 call.bytes = *u.removes;
                 continue;
             }
-            if (u.at + 1 < n && code[u.at + 1].addr == code[u.at].addr + code[u.at].size)   // a C function's: `add esp, 8`
-                if (const Instruction& next = code[u.at + 1]; next.mnemonic == "add")
-                    if (const auto d = conventions::stack_delta(next); d && *d < 0 && -*d <= u.pushed) {
-                        call.bytes = -*d;
-                        call.caller_removes = true;
-                    }
+            bool leaves = false;
+            if (const auto d = cleaned_after(u.at, joined, leaves); d && *d <= u.pushed) {   // a C function's: `add esp, 8`
+                call.bytes = *d;
+                call.caller_removes = true;
+            }
             if (call.bytes < 0 && (u.pushed == 0 || u.none)) call.bytes = 0;
         }
         for (auto& [at, call] : out) {

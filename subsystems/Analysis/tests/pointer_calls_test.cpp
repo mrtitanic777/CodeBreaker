@@ -54,6 +54,57 @@ CB_TEST("analyze.pointer_calls.a_function_that_leaves_with_its_stack_as_it_came_
     CB_CHECK(!found.at(one).caller_removes);
 });
 
+// VSASC8 of Windows NT 4: the compiler put the function's answer between the call and what removes the call's arguments.
+CB_TEST("analyze.pointer_calls.a_c_function_whose_arguments_go_a_little_later", [] {
+    test::Asm a(kCode);
+    a.raw({0x8B, 0x4C, 0x24, 0x08});        // mov ecx, [esp + 8]
+    a.raw({0x50, 0x52, 0x6A, 0x00});        // push eax / push edx / push 0
+    const Va one = a.here();
+    a.raw({0xFF, 0x51, 0x78});              // call [ecx + 78h]
+    a.raw({0x66, 0x33, 0xC0});              // xor ax, ax
+    a.raw({0x83, 0xC4, 0x0C});              // add esp, 12
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 12);
+    CB_CHECK(found.at(one).caller_removes);
+});
+
+// The sums of a function may say nothing because of one call: the others are C functions all the same. DEBMP of Windows NT 4.
+CB_TEST("analyze.pointer_calls.a_call_cleaned_up_after_is_a_c_function_beside_one_nobody_can_count", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x56});        // push ebp / mov ebp, esp / push esi
+    a.raw({0x8B, 0x75, 0x08});              // mov esi, [ebp + 8]
+    a.raw({0x6A, 0x02, 0x6A, 0x01});        // push 2 / push 1
+    const Va one = a.here();
+    a.raw({0xFF, 0xD6});                    // call esi
+    a.raw({0x83, 0xC4, 0x08});              // add esp, 8
+    a.raw({0x85, 0xF6});                    // test esi, esi
+    a.raw({0x50, 0x74, 0x04});              // push eax / je (the other way)
+    a.raw({0x6A, 0x03, 0xEB, 0x02});        // push 3 / jmp (the call)
+    a.raw({0x6A, 0x04});                    // push 4
+    a.raw({0xFF, 0xD6});                    // call esi
+    a.raw({0x8D, 0x65, 0xFC, 0x5E, 0x5D});  // lea esp, [ebp - 4] / pop esi / pop ebp
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 8);
+    CB_CHECK(found.at(one).caller_removes);
+});
+
+// ... and the room of the function's own variables that goes there says nothing of the kind.
+CB_TEST("analyze.pointer_calls.room_for_variables_that_goes_after_a_call_is_no_argument", [] {
+    test::Asm a(kCode);
+    a.raw({0x83, 0xEC, 0x0C});              // sub esp, 12
+    a.raw({0x50, 0x52, 0x6A, 0x00});        // push eax / push edx / push 0
+    const Va one = a.here();
+    a.raw({0xFF, 0x51, 0x78});              // call [ecx + 78h]
+    a.raw({0x66, 0x33, 0xC0});              // xor ax, ax
+    a.raw({0x83, 0xC4, 0x0C});              // add esp, 12
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 12);
+    CB_CHECK(!found.at(one).caller_removes);
+});
+
 static std::map<Va, std::int64_t> counted(const test::Asm& a) {
     ImageSpec spec;
     spec.kind = ImageKind::Pe;

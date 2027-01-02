@@ -1683,6 +1683,29 @@ CB_TEST("decompile.decompiler.a_field_set_after_its_structure_is_cleared", [] {
     CB_CHECK_EQ(cleared != string::npos && set != string::npos && cleared < set ? string() : text, string());
 });
 
+// The first entry of a list whose head is a variable is taken, and then the entry's own pointers write that variable: what was taken is the entry from before
+// (SAMLIB's SamLookupNamesInDomain of Windows NT 4 freed the one after it).
+CB_TEST("decompile.decompiler.an_entry_taken_out_of_a_list_on_the_stack_is_the_one_taken", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push ebp / mov ebp, esp / sub esp, 8 / push esi / lea eax, [ebp-8] / mov [ebp-8], eax / mov [ebp-4], eax / mov ecx, [ebp+8] / mov [ecx], eax /
+    // call [10002000h] / mov esi, [ebp-8] / mov eax, [esi] / mov ecx, [esi+4] / mov [ecx], eax / mov [eax+4], ecx / mov eax, esi / pop esi / mov esp, ebp / pop ebp / ret 4
+    const cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x56, 0x8D, 0x45, 0xF8, 0x89, 0x45, 0xF8, 0x89, 0x45, 0xFC, 0x8B, 0x4D, 0x08, 0x89, 0x01, 0xFF, 0x15, 0x00, 0x20,
+                            0x00, 0x10, 0x8B, 0x75, 0xF8, 0x8B, 0x06, 0x8B, 0x4E, 0x04, 0x89, 0x01, 0x89, 0x48, 0x04, 0x8B, 0xC6, 0x5E, 0x8B, 0xE5, 0x5D, 0xC2, 0x04, 0x00};
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t31\nF\t10000000\ttakes\t4\t__stdcall\t4\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    const string& text = texts.at("takes");
+    const std::size_t given = text.rfind("return ");
+    CB_CHECK_EQ(given != string::npos && text.find("Stack", given) == string::npos ? string() : text, string());
+});
+
 // A loop that begins with its switch enters it with one value: until the cases are followed the jump looks like one through the table's first word, and the
 // whole function was `(*table[0])()` (the C library's __strgtold12, in 14 programs of Windows NT 4.0).
 CB_TEST("decompile.decompiler.a_switch_a_loop_enters_with_one_value_is_one", [] {

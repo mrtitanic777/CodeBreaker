@@ -152,10 +152,15 @@ public:
         // The jumps through a table that no code before them checks the number of, and where the table's places lead: as many as lie in the function.
         std::map<Va, std::vector<Va>> unchecked_tables;
         std::set<Va> hand_on;                      // the functions that hand their call on, each call with its own count of arguments (pointer_calls::hands_on)
-        // The functions all of whose calls through a pointer are of C functions, which leave their arguments to the caller.
+        // The functions whose calls through a pointer are of C functions, which leave their arguments to the caller: as far as they say. One without arguments says
+        // nothing, nor does one nobody could count or check (the last calls of DEBMP's CHUpdateParagraphFunctions get their arguments before a branch).
         std::set<Va> callers_of_c_pointers() const {
             std::set<Va> some, others;
-            for (const auto& [site, call] : pointer_calls) (call.caller_removes && !call.object && call.bytes >= 0 ? some : others).insert(call.function);
+            for (const auto& [site, call] : pointer_calls) {
+                if (call.object) others.insert(call.function);
+                else if (call.caller_removes) some.insert(call.function);
+                else if (call.bytes > 0 && !call.guessed) others.insert(call.function);
+            }
             std::erase_if(some, [&](Va f) { return others.contains(f); });
             return some;
         }
