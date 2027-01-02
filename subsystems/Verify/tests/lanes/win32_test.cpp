@@ -178,6 +178,9 @@ CB_TEST("verify.win32.imports_that_give_out_memory", [] {
     CB_CHECK_EQ(Win32Lane::fills("GetClientRect", 1).dwords, std::int64_t(4));
     CB_CHECK_EQ(Win32Lane::fills("USER32.GETWINDOWRECT", 1).dwords, std::int64_t(4));
     CB_CHECK(Win32Lane::fills("GetClientRect", 0).dwords == 0 && Win32Lane::fills("CloseHandle", 0).dwords == 0);
+    CB_CHECK_EQ(Win32Lane::fills("USER32.UNIONRECT", 0).dwords, std::int64_t(4));
+    CB_CHECK(Win32Lane::fills("USER32.UNIONRECT", 1).dwords == 0 && Win32Lane::fills("IntersectRect", 0).dwords == 4);
+    CB_CHECK(Win32Lane::fills("SetRectEmpty", 0).dwords == 4 && Win32Lane::fills("SetRectEmpty", 0).values.size() == 4 && Win32Lane::fills("SetRectEmpty", 0).values.front() == 0);
     CB_CHECK_EQ(Win32Lane::fills("KERNEL32.GETSTARTUPINFOA", 0).dwords, std::int64_t(17));
     CB_CHECK_EQ(Win32Lane::fills("GetStartupInfoA", 0).values.front(), std::uint32_t(68));
     CB_CHECK(!Win32Lane::gives_memory("GlobalFree") && !Win32Lane::gives_memory("CreateFileA") && !Win32Lane::gives_memory(""));
