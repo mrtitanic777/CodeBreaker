@@ -460,6 +460,19 @@ CB_TEST("analyze.conventions.a_method_that_leaves_by_a_jump_takes_its_object_all
     CB_CHECK(!facts.at(0x401010).convention.has_value());
 });
 
+CB_TEST("analyze.conventions.assembly_that_jumps_to_a_shared_end_with_a_register_of_its_own_is_no_method", [] {
+    test::Asm a(0x401000);
+    a.raw({0x0A, 0xED, 0x78, 0x01, 0xC3});                        // 401000: or ch, ch / js 401005 / ret
+    a.raw({0xE9, 0x16, 0, 0, 0}).pad_to(0x401010);                // 401005: jmp 401020
+    a.raw({0x0A, 0xED});                                          // 401010: or ch, ch
+    a.raw({0xE9, 0x09, 0, 0, 0}).pad_to(0x401020);                // 401012: jmp 401020
+    a.raw({0xC7, 0x07, 0, 0, 0, 0, 0xC3}).pad_to(0x401030);       // 401020: mov dword [edi], 0 / ret
+    Image image = program(a, {0x401000, 0x401010, 0x401020}, 0x401030);
+    image.discover();
+    const cv::Facts facts = cv::functions(image, call_graph::build(image));
+    CB_CHECK(facts.at(0x401010).convention != "thiscall");
+});
+
 CB_TEST("analyze.conventions.a_function_without_a_frame_that_takes_the_address_after_its_last_argument_is_variadic", [] {
     // sprintf: sub esp, 20h; lea ecx, [esp+2Ch]; push ecx; mov edx, [esp+2Ch]; push edx; mov eax, [esp+2Ch]; push eax; call; add esp, 2Ch; ret
     test::Asm a(0x401000);

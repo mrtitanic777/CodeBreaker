@@ -1166,10 +1166,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 16980,
+      "lines": 17045,
       "publicHeaderLines": 2483,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1798
+      "largestFileLines": 1806
     },
     {
       "binary": "Build.lib",
@@ -1202,7 +1202,7 @@
       "exports": [],
       "linked": true,
       "files": 530,
-      "lines": 74630,
+      "lines": 74661,
       "publicHeaderLines": 3133,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1279,7 +1279,7 @@
       "exports": [],
       "linked": true,
       "files": 145,
-      "lines": 57161,
+      "lines": 57165,
       "publicHeaderLines": 4493,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 8270
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1572295,
+    "lines": 1572395,
     "exports": 117
   }
 }

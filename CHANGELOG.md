@@ -176,6 +176,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   back with damaged registers, FINDSTR crashed in a search for two texts). A function of no arguments (`__p__iob`) leaves what was pushed before
   it to the next call: FINDSTR /? shows its help. `movzx ax, byte` at every return gives two bytes back. A method that ends with a jump to another
   function takes its object. A function with the name of an import is not called in its place (DIGSIG's own CreateFileA called itself).
+- **Windows calls keep their own arguments** (2027-01-02). In 32-bit C, a call through a register that holds now one Windows function and now another got the arguments of neither (RICHED32's
+  `GetWindowLongA`), and a function imported by its number alone could get one argument too many or too few (RPCLTSCM's `setsockopt`). Both are called as the original calls them.
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

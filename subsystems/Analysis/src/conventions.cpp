@@ -1419,6 +1419,13 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
                     pop = value;
                 }
         }
+        // (but assembly that shares its ends: KERNEL32's BFFAA733, `or ch, ch / jns / jmp BFFA87CA`, goes on to code that writes through the EDI it was handed)
+        const auto takes_as_c_does = [&](Va to) {
+            const Function& there = code_of(to);
+            std::set<std::string> inputs = register_inputs(there, indexes[to], clobbers);
+            for (const std::string& saved : frame_of(there).saved) inputs.erase(saved);
+            return std::ranges::all_of(inputs, [](const std::string& r) { return r == "ecx" || r == "edx" || r == "ebp" || r == "esp"; });
+        };
         // A method whose last act is to jump to another function leaves with that one's `ret` (DIGSIG's ~CFileStream: `mov [ecx], vftable / call CloseFile /
         // jmp NoteObjectDeath`; with no convention its callers gave it no object)
         if (!pop && image.bits() == 32 && registers.contains("ecx")) {
@@ -1429,6 +1436,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
                 const auto at = leaves_with.find(*ins.target);
                 if (at == leaves_with.end() || (pop && *pop != at->second)) known = false;
                 else pop = at->second;
+                if (known && !takes_as_c_does(*ins.target)) known = false;
             }
             if (!known) pop.reset();
         }
