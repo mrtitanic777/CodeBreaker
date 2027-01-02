@@ -2465,6 +2465,7 @@ void p_written_back(Nodes& nodes, const std::set<std::string>& arrays);
 void p_struct_numbers(Nodes& nodes, const std::set<std::string>& arrays);
 void p_flat_steps(Nodes& nodes, const std::set<std::string>& arrays);
 void p_float_arguments(Nodes& nodes, const std::set<std::string>& arrays);
+void p_float_bits(Nodes& nodes, const std::set<std::string>& arrays);
 void p_same_cast(Nodes& nodes, const std::set<std::string>& arrays);
 void p_fit_calls(Nodes& nodes, const std::set<std::string>& arrays);
 void p_offsets_as_numbers(Nodes& nodes, const std::set<std::string>& arrays);
@@ -2559,6 +2560,7 @@ static void compared_bytes(Nodes& nodes) {
 void run_passes(Nodes& nodes, const std::set<std::string>& arrays) {
     using P = void (*)(Nodes&, const std::set<std::string>&);
     static const std::vector<std::pair<const char*, P>> passes{
+        {"open_arguments", p_float_bits},
         {"wide_address", p_wide_address},
         {"halves_through_address", p_halves_through_address},
         {"frame_through_ss", p_frame_through_ss},

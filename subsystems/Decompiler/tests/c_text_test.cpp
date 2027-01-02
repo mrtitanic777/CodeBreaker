@@ -297,7 +297,10 @@ CB_TEST("decompile.c_text.constants", [] {
     CB_CHECK(ct::header16().starts_with("typedef long long int8;"));
     CB_CHECK(ct::seg_ptr().starts_with("#define SEG_PTR(T, s)"));
     CB_CHECK_EQ(ct::interrupt_registers().size(), std::size_t(8));
-    CB_CHECK_EQ(ct::intrinsics16().size(), std::size_t(8));
+    CB_CHECK_EQ(ct::intrinsics16().size(), std::size_t(21));
+    for (const char* word : {"CONCAT24", "CONCAT26", "CONCAT44", "SUB81", "SUB82", "SUB84", "ROUND", "NAN", "ABS", "codebreaker_float4", "codebreaker_bits4", "codebreaker_float8", "codebreaker_bits8"})
+        CB_CHECK(has(ct::intrinsics16().at(word), string(word) + "("));   // (OLE2DISP's VarDateFromI2 called CONCAT26, which nothing gave a body)
+    CB_CHECK(has(string(ct::header16()), "typedef float float4;"));   // (DIALER's 1:1880 stores a double as one)
     CB_CHECK(has(ct::intrinsics16().at("in"), "0xEC"));
 });
 

@@ -60,7 +60,7 @@ typedef signed char int1; typedef short int2; typedef long int4;
 typedef unsigned char uint1; typedef unsigned short uint2; typedef unsigned long uint4;
 typedef unsigned char xunknown1; typedef unsigned short xunknown2; typedef unsigned long xunknown4;
 typedef unsigned char undefined; typedef unsigned char undefined1; typedef unsigned short undefined2;
-typedef unsigned long undefined4; typedef unsigned char bool; typedef unsigned long float4;
+typedef unsigned long undefined4; typedef unsigned char bool; typedef float float4;
 typedef int2 __cdecl code();                    /* (a convention named: Watcom's own would pass the arguments in registers) */
 typedef int4 __cdecl code4();                   /* a call through a pointer whose DX:AX the caller keeps (a far pointer, a long) */
 typedef int2 __stdcall code_callee_pops();      /* a call through a pointer whose callee removes its arguments */

@@ -502,6 +502,22 @@ CB_TEST("translate.native_l2.a_float_of_an_array_is_handed_on_as_its_bits", [] {
     CB_CHECK_EQ(words.find("glNormal3f(v[1])") != std::string::npos ? std::string() : words, std::string());
 });
 
+// 16 bits: a function defined with its parameters' types behind its heading takes a float as a double. Such a parameter is a uint4, each call gives the bits, and
+// the decompiler's words that work on the number are given the number. (OLE2DISP's VarI2FromR4)
+CB_TEST("translate.native_l2.a_float_of_16_bit_code_is_handed_on_as_its_bits", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json single = Json{{"kind", "class"}, {"name", "float4"}};
+    const auto text = [&](const char* callee) {
+        const Json given = Json{{"node", "Name"}, {"sym", Json{{"kind", "param"}, {"name", "value"}}}, {"type", single}};
+        const Json call = Json{{"node", "Call"}, {"target", Json{{"node", "Name"}, {"sym", Json{{"kind", "function"}, {"name", callee}}}}}, {"args", Json::array({given})}};
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", call}}}), {{"value", single}});
+    };
+    const std::string handed = text("take"), rounded = text("ROUND");
+    CB_CHECK_EQ(handed.find("uint4 value;") != std::string::npos && handed.find("take(value)") != std::string::npos ? std::string() : handed, std::string());
+    CB_CHECK_EQ(rounded.find("uint4 value;") != std::string::npos && rounded.find("ROUND((*(float4 *)&value))") != std::string::npos ? std::string() : rounded, std::string());
+});
+
 // Locals that share bytes, and a place of the frame no local begins at: each at its own place in `_f`. (Windows NT 4's SKDLL and FASTFAT did not compile.)
 CB_TEST("translate.native_l2.locals_that_share_bytes_keep_their_places_in_the_frame", [] {
     const nl::Library* lib = library();

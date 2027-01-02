@@ -2598,6 +2598,50 @@ void p_float_arguments(Nodes& nodes, const std::set<std::string>&) {
     }
 }
 
+// 16 bits: a float of 4 bytes is handed on as its bits. A function defined with its parameters' types behind its heading takes a `float` as a double, and so does
+// one declared without them: 8 bytes where the original has 4. So such a parameter is a uint4, read as the float it holds, and each call gives the bits.
+// (OLE2DISP's VarI2FromR4 and its like.) The decompiler's own words that join and cut bytes are given the bits too, of a double as well; those that work
+// on the number are given the number.
+void p_float_bits(Nodes& nodes, const std::set<std::string>&) {
+    if (!now->sixteen) return;
+    static const re::Regex PARTS("(?:SUB|CONCAT)\\d\\d"), NUMBERS("ROUND|SQRT|ABS|NAN|TRUNC|CEIL|FLOOR|INT2FLOAT|fsin|fcos|fptan|fpatan|f2xm1|fscale|log2|to_bcd|codebreaker_\\w+");
+    std::set<std::string> changed;
+    if (now->old_style)
+        for (const X& p : stmts(now->doc.get("params"))) {
+            const std::string name = param_name(p);
+            if (py::strip(type_text(p.get("type"), "")) != "float4") continue;
+            for (auto& [named, declared] : *now->old_style)
+                if (named == name) {
+                    declared = "uint4 " + name;
+                    changed.insert(name);
+                }
+        }
+    const auto is_changed = [&](const X& x) { return at(x, "node") == "Name" && at(x, "sym").get("kind") == "param" && changed.count(name_of(x)) != 0; };
+    for (auto& np : nodes)
+        if (const X& e = np.e; is_changed(e) && !in_whole(e)) rewrite(e, [](const X& x) { return "(*(float4 *)&" + raw_now(x) + ")"; });
+    for (auto& np : nodes) {
+        const X& e = np.e;
+        if (at(e, "node") != "Call" || in_whole(e)) continue;
+        const X target = e.get("target");
+        const std::string callee = target.is_dict() && target.get("node") == "Name" ? name_of(target) : std::string();
+        const bool parts = static_cast<bool>(PARTS.fullmatch(callee));
+        if (!parts && NUMBERS.fullmatch(callee)) continue;
+        for (const X& a : stmts(e.get("args"))) {
+            const X node = a.get("node"), type = a.get("type");
+            const bool given = is_changed(a);
+            if (!type.is_dict() || (in_whole(a) && !given)) continue;
+            const std::string held = py::strip(type_text(type, ""));
+            if (held != "float4" && !(parts && held == "float8")) continue;
+            const std::string size = held == "float4" ? "4" : "8";
+            const bool place = node == "Name" || node == "Index" || node == "Select" || (node == "Unary" && a.get("op") == "*" && !py::truthy(a.get("postfix")));
+            rewrite(a, [place, given, size](const X& x) {
+                if (given) return raw_now(x);
+                return place ? "*(uint" + size + " *)&" + raw_now(x) : "codebreaker_bits" + size + "(" + raw_now(x) + ")";
+            });
+        }
+    }
+}
+
 void p_same_cast(Nodes& nodes, const std::set<std::string>&) {
     static const re::Regex CASTED("\\(\\s*(\\w+)\\s*\\)(.*)", re::S), INT("u?int\\d"), VAL("[\\w.>\\-]+");
     const std::set<std::string>* pointers = now->f.pointer_globals;

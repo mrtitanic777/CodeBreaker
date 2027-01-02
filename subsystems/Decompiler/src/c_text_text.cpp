@@ -63,6 +63,27 @@ const OrderedMap<std::string, std::string>& intrinsics16() {
         // VERR, VERW: whether the selector's segment can be read, written -- verr ax / mov al, 1 / jz over / dec al
         {"verr", "uint1 verr(uint2 selector);\n#pragma aux verr = 0x0f 0x00 0xe0 0xb0 0x01 0x74 0x02 0xfe 0xc8 parm [ax] value [al] modify exact [ax];"},
         {"verw", "uint1 verw(uint2 selector);\n#pragma aux verw = 0x0f 0x00 0xe8 0xb0 0x01 0x74 0x02 0xfe 0xc8 parm [ax] value [al] modify exact [ax];"},
+        // Bytes joined and cut where the whole has more than four: a union, for a shift of 8 bytes needs a routine of a library.
+        {"CONCAT24", "static uint8 CONCAT24(uint2 high, uint4 low) { union { uint4 part[2]; uint8 whole; } v; v.part[0] = low; v.part[1] = high; return v.whole; }"},
+        {"CONCAT44", "static uint8 CONCAT44(uint4 high, uint4 low) { union { uint4 part[2]; uint8 whole; } v; v.part[0] = low; v.part[1] = high; return v.whole; }"},
+        {"CONCAT26", "static uint8 CONCAT26(uint2 high, uint8 low) { union { uint2 part[4]; uint8 whole; } v; v.whole = low; v.part[3] = high; return v.whole; }"},
+        {"SUB81", "static uint1 SUB81(uint8 x, int2 n) { union { uint1 part[8]; uint8 whole; } v; v.whole = x; return v.part[n]; }"},
+        {"SUB82", "static uint2 SUB82(uint8 x, int2 n) { union { uint1 part[8]; uint8 whole; } v; v.whole = x; return CONCAT11(v.part[n + 1], v.part[n]); }"},
+        {"SUB84",
+         "static uint4 SUB84(uint8 x, int2 n) { union { uint1 part[8]; uint8 whole; } v; v.whole = x; "
+         "return CONCAT22(CONCAT11(v.part[n + 3], v.part[n + 2]), CONCAT11(v.part[n + 1], v.part[n])); }"},
+        // FRNDINT as a program finds the processor set: to the nearest whole number, a half to the even one. A number of 2^63 and more is whole.
+        {"ROUND",
+         "static float10 ROUND(float10 x)\n{\n  float10 y = x < 0 ? -x : x, whole;\n  uint4 low;\n  if (!(y < 9223372036854775808.0) || y == 0) return x;\n"
+         "  whole = (float10)(uint4)(y / 4294967296.0) * 4294967296.0;\n  y = y - whole;\n  low = (uint4)y;\n  y = y - (float10)low;\n  whole = whole + (float10)low;\n"
+         "  if (y > 0.5 || (y == 0.5 && (low & 1) != 0)) whole = whole + 1.0;\n  return x < 0 ? -whole : whole;\n}"},
+        {"NAN", "#define NAN(x) ((x) != (x))"},
+        {"ABS", "#define ABS(x) ((x) < 0 ? -(x) : (x))"},
+        // The same bits as a float and as a number, of a value that has no address. (Of a float as a double: a call without a prototype gives it so.)
+        {"codebreaker_float4", "static float4 codebreaker_float4(uint4 bits) { union { uint4 bits; float4 value; } v; v.bits = bits; return v.value; }"},
+        {"codebreaker_bits4", "static uint4 codebreaker_bits4(float8 value) { union { uint4 bits; float4 value; } v; v.value = (float4)value; return v.bits; }"},
+        {"codebreaker_float8", "static float8 codebreaker_float8(uint8 bits) { union { uint8 bits; float8 value; } v; v.bits = bits; return v.value; }"},
+        {"codebreaker_bits8", "static uint8 codebreaker_bits8(float8 value) { union { uint8 bits; float8 value; } v; v.value = value; return v.bits; }"},
         {"POPCOUNT", "static uint2 POPCOUNT(uint4 x) { uint2 n = 0; while (x) { n += (uint2)(x & 1); x >>= 1; } return n; }"},
     };
     return table;
