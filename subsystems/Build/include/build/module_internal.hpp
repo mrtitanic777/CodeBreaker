@@ -262,6 +262,8 @@ std::optional<Pieces32::Section> section_found_by_name(const formats::pe::Image&
 bool takes_register(std::string_view header, std::string_view name, std::string_view in);
 // The place a C text calls by its address (`func_0x63595914()`) where the module has no function of a name: linked, it would be an empty stand-in.
 std::optional<std::uint64_t> calls_an_unknown_place(std::string_view text, const std::function<bool(std::uint64_t)>& is_function);
+// The slot of the import address table that a C text calls as a function (`sub_001000()`): there is none.
+std::optional<std::uint64_t> calls_an_import_slot(std::string_view text, std::uint64_t image_base, const std::function<bool(std::uint64_t)>& is_slot);
 // Those of an object's names that only an empty stand-in has, `, ` between them.
 std::string missing_of(const std::vector<std::string>& names, const std::vector<std::string>& absent);
 // Whether a C text calls `name` with fewer arguments than `words`.

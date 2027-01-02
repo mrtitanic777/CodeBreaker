@@ -776,6 +776,10 @@ CB_TEST("build.module_asm32.a_call_of_a_place_without_a_function_is_told", [] {
     const auto known = [](std::uint64_t a) { return a == 0x63598144; };
     CB_CHECK(!calls_an_unknown_place("void f(void)\n{\n  func_0x63598144();\n  sub_016880();\n}", known));
     CB_CHECK_EQ(calls_an_unknown_place("void f(void)\n{\n  func_0x63598144();\n  func_0x63595914();\n}", known).value_or(0), std::uint64_t{0x63595914});
+    using cb::build::module::internal::calls_an_import_slot;
+    const auto slot = [](std::uint64_t a) { return a == 0x401000; };
+    CB_CHECK(!calls_an_import_slot("void f(void)\n{\n  sub_001004();\n}", 0x400000, slot));
+    CB_CHECK_EQ(calls_an_import_slot("void f(void)\n{\n  sub_001004();\n  sub_001000();\n}", 0x400000, slot).value_or(0), std::uint64_t{0x401000});
 });
 
 // An object that needs a name only an empty stand-in has is told by it (OLE2DISP's VarDateFromI2 and SUB82).

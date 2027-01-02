@@ -69,9 +69,9 @@ CB_TEST("source.windows_declarations.the_shipped_list_is_whole", [] {
     };
     const std::vector<Expected> lists = {
         {list::list32(shipped()), 11343, 13563, 7056, 0, 47119,
-         "2b2822a178979c8901a7412718e308ca8cbe1bb4eddc176fa12987c99e945d9c"},
+         "9afa22eb33e58e6d877b61b70ad81b181cec77fb17010544577746c7fcb54188"},
         {list::list16(shipped()), 2226, 0, 0, 72, 7483,
-         "905018e250955fa6884be08562cac6270739dd0c8a36a2cc37aadc774d0b2477"}};
+         "57006e44d5cdc7978ffa4bc9fd1e7ced8edfb2b778700358a3897a7355fdff52"}};
     for (const Expected& e : lists) {
         const std::string entries = list::text_of(e.file);   // (without the last line)
         CB_CHECK_EQ(crypto::to_hex(crypto::sha256(as_bytes(entries))), e.checksum);

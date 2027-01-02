@@ -208,10 +208,6 @@ guided::Observation observation_of(const emulate::Run& run);
 std::optional<emulate::Run> logged_run(const Context& context, const std::filesystem::path& module, std::uint64_t func, const Vector& spec, std::optional<std::uint64_t> rebuild_of,
                                        emulate::native_trace::StackLog& log, std::uint32_t& entered);
 
-// Whether the original reads, through a pointer of its own, the word at 0 (any byte of it) where it has put an address of its frame. FS begins at 0 here, so that
-// a field of an object at FFFFFFFD falls on fs:[0], the handler chain: what is read there is where the frame lies, and each compiler lays out its own way.
-bool reads_its_frame_at_0(const Context& context, std::uint64_t func, const Vector& spec);
-
 // ---- what a function hands on in its own frame (win32_records.cpp)
 
 // An input as each side is given it.

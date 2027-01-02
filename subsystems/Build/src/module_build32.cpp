@@ -42,6 +42,17 @@ std::optional<std::uint64_t> internal::calls_an_unknown_place(std::string_view t
     return unknown;
 }
 
+std::optional<std::uint64_t> internal::calls_an_import_slot(std::string_view text, std::uint64_t image_base, const std::function<bool(std::uint64_t)>& is_slot) {
+    static const Regex name(R"(\bsub_([0-9A-Fa-f]{6,8})\()");
+    std::optional<std::uint64_t> slot;
+    name.for_each_match(text, [&](const RegexMatch& m) {
+        const auto offset = text::parse_int<std::uint64_t>(m.group(1), 16);
+        if (offset && is_slot(image_base + *offset)) slot = image_base + *offset;
+        return !slot;
+    });
+    return slot;
+}
+
 std::optional<internal::Pieces32::Section> internal::section_found_by_name(const formats::pe::Image& pe) {
     const std::uint64_t base = pe.header().image_base;
     for (const formats::pe::Section& named : pe.sections()) {
@@ -192,6 +203,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     // thunks to 16-bit code are made of, one with an exception frame, one something points into the middle of; and, below, what the compiler rejects.
     std::map<std::uint64_t, std::string> by_code;
     const std::vector<std::uint64_t> address_words = formats::pe_functions::address_words(pe);
+    std::set<std::uint64_t> imported_at;   // the slots of the import address table
+    for (const formats::pe::Import& i : pe.imports()) imported_at.insert(i.slot_va);
     std::set<std::uint64_t> middles;   // the places inside them the data points at
     std::set<std::uint64_t> past;      // the ends of tables between the functions, which are places in code and yet no code is meant
     std::optional<Pieces32> pieces;
@@ -715,9 +728,9 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         for (const std::string& n : placed)
             if (const stdfs::path given = stdfs::path(*from) / (n + ".c"); stdfs::exists(given)) texts[n] = fs::read_text(given);
     // (there is no such function to call: the instructions go through the slot)
-    if (pieces && !slots.empty())
+    if (pieces)
         for (const std::string& n : placed)
-            if (names_one_of(texts.at(n), slots)) by_code.try_emplace(va.at(n), "its C names a slot of the import address table as a function");
+            if (names_one_of(texts.at(n), slots) || internal::calls_an_import_slot(texts.at(n), image_base, [&](std::uint64_t a) { return imported_at.contains(a); })) by_code.try_emplace(va.at(n), "its C names a slot of the import address table as a function");
     functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
     b.refused = compiled.dropped;
     std::vector<std::string> asm_lines;

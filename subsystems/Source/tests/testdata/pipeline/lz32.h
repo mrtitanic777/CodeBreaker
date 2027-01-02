@@ -203,7 +203,7 @@ int4 __cdecl sub_001424();
 int4 sub_001430(int4 a1);
 int4 sub_001436(int4 a1);
 int4 sub_00143C(int4 a1);
-#define cRambfea2016 (*(uint1 *)0xbfea2016)
+#define cRambfea2016 (*(char *)0xbfea2016)
 #define pcRambfea106d (*(code * *)0xbfea106d)
 /* LOCK() to UNLOCK(): one instruction in the original, which no other processor comes between (XCHG with memory, or a LOCK prefix). Here it may be several. */
 #ifndef LOCK

@@ -71,7 +71,7 @@ CB_TEST("engine.pipeline.decompile_writes_a_modules_functions_as_c", [] {
     CB_CHECK(text.find("sub_00") == std::string::npos);          // every function has a name
     CB_CHECK(text.find("int4 LZInit_part1(int4 a1)") != std::string::npos);
     CB_CHECK(text.find("-0x4015e000") == std::string::npos);     // (its data from 0xbfea2000 on: an address above 2 GB, written as a negative number)
-    CB_CHECK(text.find("uint1 dll_entry_data[") != std::string::npos);
+    CB_CHECK(text.find("char dll_entry_data[") != std::string::npos);
 });
 
 

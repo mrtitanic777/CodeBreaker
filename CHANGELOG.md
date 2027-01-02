@@ -11,6 +11,11 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   each function that comes out with the original's code and the original's addresses takes the place of its C or its instructions. The report says how many. Windows 95's CB32 and WB32 link this way.
 - **C++ of 1990s programs: a structure of eight bytes handed on by value is one argument** (2027-01-01), a `POINT` or a `SIZE`, where it was two numbers. With `CB_CPP_BEFORE_1998=1`.
 - **The source of a Windows 95 driver assembles with Microsoft's MASM 6.13 too** (2027-01-01), to the same object as with CodeBreaker's own assembler: all 208 drivers of the collection.
+- **32-bit C: more functions are right, and the check sees more** (2027-01-01). A function that hands its second register argument on untouched takes it itself; two joined bytes are widened
+  with their sign where the original does so (and a shift of them compares with 0 as a signed number); a slot of the import address table is never a function. In a run, `_ftol` and `_CIpow` take
+  their number off the coprocessor's stack, which begins empty. Of Windows 95's GDI32, 688 functions behave as the original (648 before), and all of them compile.
+- **32-bit: C that calls a slot of the import table no longer stops the build** (2027-01-01): the function that does keeps its own instructions.
+- **16-bit: the check keeps the original's data segments apart** (2027-01-01), and leaves out an input on which the original itself loads something that is no selector.
 
 ## 4.1.0 — 2027-01-01
 

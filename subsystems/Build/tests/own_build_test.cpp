@@ -158,7 +158,7 @@ CB_TEST("own_build.a_32_bit_module_whose_import_slot_was_taken_for_a_function", 
 
     const WholeBuild all = whole_build(at / "flat.dll");
     CB_CHECK_EQ(all.exit, 0);
-    CB_CHECK(says(all, "1 left out, slots of the import address table and no functions: sub_001000"));
+    CB_CHECK(says(all, "functions   6 in the module, 6 with reconstructed C"));   // (the slot is none of them)
     CB_CHECK(says(all, "0 called but not reconstructed (stand-ins), 0 left unresolved"));
     CB_CHECK(says(all, "2 linked as the module's own instructions"));   // (the two jumps through the slots)
     CB_CHECK(says(all, "3 did what the original does"));
@@ -169,7 +169,6 @@ CB_TEST("own_build.a_32_bit_module_whose_import_slot_was_taken_for_a_function", 
     fs::write_text(at / "c" / "ticks.c", "int4 __cdecl ticks(int4 by) { if (by == 77) return sub_001000(); return by + 1; }\n");
     const WholeBuild named = whole_build(at / "flat.dll", at / "c");
     CB_CHECK_EQ(named.exit, 0);
-    CB_CHECK(says(named, "1 left out, slots of the import address table and no functions: sub_001000"));
     CB_CHECK(says(named, "0 called but not reconstructed (stand-ins), 0 left unresolved"));
     CB_CHECK(says(named, "3 linked as the module's own instructions"));
     CB_CHECK(says(named, "0 because the compiler refused their C"));

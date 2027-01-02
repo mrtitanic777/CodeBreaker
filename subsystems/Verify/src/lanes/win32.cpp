@@ -425,7 +425,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                 const compare::Difference d = compare::first_difference(a, b);
                 const bool by_way = d == compare::Difference::Exit || d == compare::Difference::Deps, given_something = v.given_back || !v.answers.empty();
                 const bool left_over = d != compare::Difference::None && (by_way || given_something) && follows_leftovers(original, v, a, b, d, again);
-                if (left_over || (d != compare::Difference::None && win32::reads_its_frame_at_0(context, item.va, shaped(v)))) b.err = kLeftOut;
+                if (left_over) b.err = kLeftOut;
             }
             if (b.err == kLeftOut) ++left_out;
             if (!a.err && !b.err && alike.size() < kLogged && compare::first_difference(a, b) == compare::Difference::None && ways.insert(a.reach).second) {
