@@ -1273,10 +1273,10 @@
       "exports": [],
       "linked": true,
       "files": 136,
-      "lines": 53522,
+      "lines": 53537,
       "publicHeaderLines": 4303,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 7188
+      "largestFileLines": 7203
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -1888,8 +1888,8 @@
       "exports": [],
       "linked": true,
       "files": 284,
-      "lines": 62014,
-      "publicHeaderLines": 8386,
+      "lines": 62071,
+      "publicHeaderLines": 8400,
       "largestFile": "src/vxd/idiom.cpp",
       "largestFileLines": 1274
     },
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1689740,
+    "lines": 1689812,
     "exports": 116
   }
 }

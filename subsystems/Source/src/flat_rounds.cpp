@@ -83,6 +83,11 @@ std::vector<std::size_t> error_lines(std::string_view said) {
     return out;
 }
 
+bool sections_overlap(std::string_view said) {
+    const std::size_t at = said.find("fatal: sections ");
+    return at != std::string_view::npos && said.substr(at, said.find('\n', at) - at).find(" overlap!") != std::string_view::npos;
+}
+
 MasmFile write_masm(std::string_view nasm_text, const std::filesystem::path& work, std::string_view name) {
     const x86_dialect::Printed printed = x86_dialect::to_masm(nasm_text);
     MasmFile out;

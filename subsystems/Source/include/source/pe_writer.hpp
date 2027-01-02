@@ -27,6 +27,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "core/bytes.hpp"
@@ -94,6 +95,7 @@ public:
 
     flat_rounds::Source<Va> write(const std::set<Va>& raw, bool final) override;
     std::set<Va> differing(ByteView built, const flat_rounds::LabelMap& labels, const std::set<Va>& raw) override;
+    bool spread() override { return !std::exchange(spread_, true); }
 
     // The file's text with `raw` written as bytes. `mark_all`: a label on every instruction (the rounds need them to find where each went).
     flat_rounds::Source<Va> source(const std::set<Va>& raw, bool mark_all);
@@ -105,6 +107,7 @@ private:
     std::optional<Va> table_far_behind(Va site, const x86_flat::Insn& insn) const;   // the table a place outside every section stands for
     std::optional<std::size_t> offset(Va va) const;            // the file offset of an address in a section's file part (or the headers)
     std::optional<Va> va_of_offset(std::size_t offset) const;
+    std::size_t round_place(std::size_t offset) const;         // where a round puts what the file holds at `offset` (spread())
     bool in_code(Va va) const;
     std::map<std::size_t, std::uint32_t> import_rva_fields() const;
 
@@ -127,6 +130,7 @@ private:
     void write_nobits(translate::l2::Assembly& out, const Section& s) const;
     void write_data(translate::l2::Assembly& out, Va from, Va to, bool header) const;
 
+    bool spread_ = false;                                       // the rounds place the sections further apart
     formats::pe::Image pe_;
     std::string file_name_;
     Va base_ = 0;

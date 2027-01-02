@@ -58,6 +58,9 @@ LabelMap read_map(const std::filesystem::path& path);
 // The line numbers (1-based) NASM's messages name as errors ("file.asm:123: error: ...").
 std::vector<std::size_t> error_lines(std::string_view said);
 
+// Whether NASM stopped because a section ran into the next one ("sections .text and .data overlap!").
+bool sections_overlap(std::string_view said);
+
 // ---- the rounds -------------------------------------------------------------------------------------------------
 
 template <class Key>
@@ -74,6 +77,9 @@ public:
     virtual Source<Key> write(const std::set<Key>& raw, bool final) = 0;
     // The instructions the assembler did not give back, given what it built and its labels.
     virtual std::set<Key> differing(ByteView built, const LabelMap& labels, const std::set<Key>& raw) = 0;
+    // A section came out longer than its room in the file, and the assembler stopped before it said where: from here on the rounds (not the
+    // final writing) place the sections further apart, so `differing` sees the instruction that grew. False: this writer cannot, or already does.
+    virtual bool spread() { return false; }
 };
 
 struct FlatOptions {
@@ -126,6 +132,10 @@ FlatResult<Key> flat(ByteView original, FlatImage<Key>& image, const std::filesy
         const Assembled built = assemble(src.text, work, name);
         said = built.said;
         if (!built.file) {
+            if (sections_overlap(said) && image.spread()) {
+                say("round " + std::to_string(rounds) + ": a section is longer than its room: placed further apart to find where");
+                continue;
+            }
             std::set<Key> bad;
             for (const std::size_t n : error_lines(said)) {
                 if (n < 2) continue;

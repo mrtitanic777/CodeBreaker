@@ -6031,6 +6031,20 @@ Recovered Recoverer::assemble() {
                                     dtor_families.insert(d.family);
             }
     dtor_family_ = dtor_families;
+    // ---- a function that two bases' tables hold is the override in one of them: the other's slot, when no class has a function of its own for it,
+    // takes that function's signature, and has no source
+    std::set<std::pair<std::size_t, std::size_t>> borrowed;
+    for (const Cls& k : classes_)
+        for (const std::vector<Decl>* decls : {&k.decls, &k.sec_decls})
+            for (const Decl& d : *decls) {
+                const auto f = fn_at_.find(static_cast<Va>(d.function));
+                if (f == fn_at_.end() || fns_[f->second].role != Role::Virtual || sigs.contains(d.family)) continue;
+                if (const auto own = sigs.find(decl_of(fns_[f->second]).family); own != sigs.end()) {
+                    Sig same = own->second;   // (a copy: the map is added to)
+                    sigs.emplace(d.family, std::move(same));
+                    borrowed.insert(d.family);
+                }
+            }
     for (const auto& [fam, sg] : sigs) {
         family_params_[fam] = sg.params.size();
         if (std::holds_alternative<ir::VoidType>(sg.ret->body)) family_void_.insert(fam);
@@ -6115,6 +6129,7 @@ Recovered Recoverer::assemble() {
                 ++stats_.virtuals;
                 continue;
             }
+            if (impl != nullptr && impl->role == Role::Virtual && borrowed.contains(d.family)) impl = nullptr;   // (written in the slot it is the override of)
             const Sig& sg = sigs[d.family];
             std::vector<std::string> mods = {d.overrides ? "override" : "virtual"};
             if (impl != nullptr && impl->role == Role::Virtual) {
