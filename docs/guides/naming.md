@@ -26,7 +26,7 @@ until accepted, records where it came from and how sure it is, and is proven not
 
 Symbol files are looked for by the module's name in the `reference` folder of the settings, folders inside it too. A `.SYM` file is used where the
 module's exports sit at the places it gives them; a `.DBG` file (Windows NT's, on its CDs under `SUPPORT\DEBUG`) where it holds the module's own link
-time. A `.DBG` file also lists the object files the module was linked from, so the C written for it is split into the files its makers had
+time. Windows 2000's `.DBG` files keep their names in a `.PDB` beside them, which is read too when its signature is the one the `.DBG` gives. A `.DBG` file also lists the object files the module was linked from, so the C written for it is split into the files its makers had
 (`subsystems/Symbols/src/names_symbols.cpp`, `read_dbg`).
 
 ### Names made up for the C

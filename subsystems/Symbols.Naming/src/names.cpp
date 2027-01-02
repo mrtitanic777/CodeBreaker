@@ -101,7 +101,7 @@ struct Namer::Impl {
                 if (it->is_directory(ec)) {
                     const std::string upper = text::upper(name);
                     if (upper == "ALPHA" || upper == "MIPS" || upper == "PPC") it.disable_recursion_pending();
-                } else if (const std::string lower = text::lower(name); lower.ends_with(".sym") || lower.ends_with(".dbg")) {
+                } else if (const std::string lower = text::lower(name); lower.ends_with(".sym") || lower.ends_with(".dbg") || lower.ends_with(".pdb")) {
                     found[text::upper(name.substr(0, name.size() - 4))].push_back(it->path());
                 }
             }
@@ -144,8 +144,18 @@ struct Namer::Impl {
             for (const std::filesystem::path& p : sym_files_of(stem)) {
                 std::error_code ec;
                 if (text::lower(fs::to_text(p.extension())) != ".dbg" || !std::filesystem::is_regular_file(p, ec)) continue;
-                const std::optional<symbols::names::SeparateDebug> found = symbols::names::read_dbg(fs::read_file(p));
-                if (!found || found->timestamp != image.header().timestamp || found->machine != image.header().machine || found->symbols.empty()) continue;
+                const Bytes file = fs::read_file(p);
+                std::optional<symbols::names::SeparateDebug> found = symbols::names::read_dbg(file);
+                if (!found || found->timestamp != image.header().timestamp || found->machine != image.header().machine) continue;
+                if (!found->database.empty() && found->symbols.empty()) {   // its names are in a .PDB: the one it was made with, wherever that is kept
+                    const std::string kept = found->database.substr(found->database.find_last_of("\\/") + 1);
+                    for (const std::filesystem::path& d : sym_files_of(text::upper(kept.substr(0, kept.rfind('.'))))) {
+                        if (text::lower(fs::to_text(d.extension())) != ".pdb" || !std::filesystem::is_regular_file(d, ec)) continue;
+                        found = symbols::names::read_dbg(file, fs::read_file(d));
+                        if (found && !found->symbols.empty()) break;
+                    }
+                }
+                if (!found || found->symbols.empty()) continue;
                 const std::string where = fs::to_text(p.filename());
                 for (const auto& [rva, name] : found->symbols) out.names.try_emplace(image_base + rva, symbols::names::NameSource{symbols::demangle::plain(name).name, where});
                 for (const symbols::names::SeparateDebug::Object& object : found->objects) {

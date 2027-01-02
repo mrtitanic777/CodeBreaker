@@ -654,7 +654,7 @@
       "exports": [],
       "linked": true,
       "files": 1268,
-      "lines": 282233,
+      "lines": 282238,
       "publicHeaderLines": 393,
       "largestFile": "src/build/x86cc/front/scan/sjis2unc.h",
       "largestFileLines": 7264
@@ -1196,7 +1196,7 @@
       "exports": [],
       "linked": true,
       "files": 109,
-      "lines": 38075,
+      "lines": 38076,
       "publicHeaderLines": 2915,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1273,7 +1273,7 @@
       "exports": [],
       "linked": true,
       "files": 136,
-      "lines": 53334,
+      "lines": 53381,
       "publicHeaderLines": 4299,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 7188
@@ -1925,8 +1925,8 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17453,
-      "publicHeaderLines": 2869,
+      "lines": 17569,
+      "publicHeaderLines": 2871,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
     },
@@ -1957,10 +1957,10 @@
       "exports": [],
       "linked": true,
       "files": 22,
-      "lines": 5518,
+      "lines": 5638,
       "publicHeaderLines": 660,
       "largestFile": "tests/names_test.cpp",
-      "largestFileLines": 1134
+      "largestFileLines": 1244
     },
     {
       "binary": "Toolchain.lib",
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1689156,
+    "lines": 1689445,
     "exports": 116
   }
 }
