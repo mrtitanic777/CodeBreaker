@@ -11,6 +11,7 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   each function that comes out with the original's code and the original's addresses takes the place of its C or its instructions. The report says how many. Windows 95's CB32 and WB32 link this way.
 - **C++ of 1990s programs: a structure of eight bytes handed on by value is one argument** (2027-01-01), a `POINT` or a `SIZE`, where it was two numbers. With `CB_CPP_BEFORE_1998=1`.
 - **The source of a Windows 95 driver assembles with Microsoft's MASM 6.13 too** (2027-01-01), to the same object as with CodeBreaker's own assembler: all 208 drivers of the collection.
+
 ## 4.1.0 — 2027-01-01
 
 - **Converting no longer crashes now and then between two steps** (2027-01-01). When a step was quiet for a moment, the text of its progress was freed and then read
