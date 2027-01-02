@@ -328,6 +328,7 @@ private:
             }
             objects_.emplace(o.start, std::move(o));
         }
+        join_walked_tables();
         for (const Use& use : uses_)
             if (Object* o = object_at(use.address)) o->wanted = true;
         for (const std::uint32_t at : referred_)
@@ -696,6 +697,49 @@ private:
             if (Object* o = object_at(from); o->end <= at && at - o->end < kPadding + (from - o->start)) return Place{o, static_cast<std::int64_t>(at) - static_cast<std::int64_t>(o->start)};
         return std::nullopt;
     }
+    // The variable whose address a walk ends before: `p < &DefaultBlockList[0]`. nullopt where the name is not one, or stands for what the variable holds.
+    const Use* bound_named_by_variable(std::string_view text, const Token& t) const {
+        if (t.number || t.at == 0 || text[t.at - 1] != '&') return nullptr;
+        const auto use = use_of_.find(t.text);
+        if (use == use_of_.end()) return nullptr;
+        const Use& bound = uses_[use->second];
+        return beside(text, {bound.address, t.at - 1, t.text.size() + 1}).before == '<' ? &bound : nullptr;
+    }
+    // The end of a table is the variable behind it, and the decompiler wrote that one's name (PSXSS's ClientIdHashTable, filled up to DefaultBlockList). Built
+    // again, that variable is somewhere else. -> the place in the table the function walks
+    std::optional<Place> end_named_by_variable(const Use& bound, const std::vector<std::uint32_t>& users) {
+        const std::uint32_t at = bound.address;
+        for (const std::uint32_t from : users)
+            if (Object* o = object_at(from); o->end <= at && at <= o->end + (from - o->start)) return Place{o, static_cast<std::int64_t>(at) - static_cast<std::int64_t>(o->start)};
+        return std::nullopt;
+    }
+    // A table of texts, each in a place of the same size: what follows its first text has no name, and was thought to be something else. Where a function walks
+    // from the table's start up to the next name, all of it is the table. (OIPRT400's szSubKeys, `Software`, `Microsoft`, ... each in 32 bytes.)
+    void join_walked_tables() {
+        if (symbols_.size() < 2) return;   // (the edges are not the symbol file's)
+        for (const auto& [name, text] : program_.texts) {
+            const std::vector<std::uint32_t> users = objects_in(text);
+            for (const Token& t : tokens(text)) {
+                std::uint32_t at = 0;
+                if (const Use* bound = bound_named_by_variable(text, t)) at = bound->address;
+                else if (const auto n = t.number ? number_at(text, t) : std::nullopt; n && is_address(n->value) && beside(text, *n).before == '<') at = n->value;
+                if (!symbols_.contains(at)) continue;
+                for (const std::uint32_t from : users) {
+                    const auto table = objects_.find(from);
+                    if (table == objects_.end() || !symbols_.contains(from) || from >= at) continue;
+                    std::uint32_t end = table->second.end;
+                    while (end < at) {
+                        const auto next = objects_.find(end);
+                        if (next == objects_.end() || symbols_.contains(end)) break;
+                        end = next->second.end;
+                    }
+                    if (end != at || table->second.end == at) continue;
+                    objects_.erase(std::next(table), objects_.lower_bound(at));
+                    table->second.end = at;
+                }
+            }
+        }
+    }
     // The address the program has that a number is a few bytes off: the next one, or the one before.
     std::optional<std::uint32_t> near_target(std::uint32_t at) const {
         const auto after = targets_.lower_bound(at);
@@ -785,7 +829,10 @@ private:
                 const std::string_view last = before;
                 before = t.text;
                 if (!t.number) {
-                    if (const auto to = words.find(t.text); to != words.end()) edits.push_back({t.at, t.text.size(), to->second});
+                    const Use* bound = bound_named_by_variable(text, t);
+                    if (const auto end = bound != nullptr ? end_named_by_variable(*bound, users) : std::nullopt)
+                        edits.push_back({t.at - 1, t.text.size() + 1, std::format("({} *){}", bound->type, from_start(*end->object, end->offset, end->object->start))});
+                    else if (const auto to = words.find(t.text); to != words.end()) edits.push_back({t.at, t.text.size(), to->second});
                     else if (const auto place = end_named_by_function(text, t, users)) edits.push_back({t.at, t.text.size(), from_start(*place->object, place->offset, place->object->start)});
                     continue;
                 }
