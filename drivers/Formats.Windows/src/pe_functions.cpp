@@ -136,6 +136,7 @@ const CodeSection* section_holding(std::span<const CodeSection> sections, Va va)
 // code (a virtual table, a list of commands). Left out: what lies inside a function -- a `switch`'s jump table, and the filters and handlers of a
 // `__try` (triples of the data: the enclosing one's number, the filter or 0, the handler), and where a `__finally` goes back to.
 struct Kept {
+    std::set<Va> slots;   // the import address table's
     std::set<Va> addresses;
     std::vector<Va> words;   // where the relocation table's words are, sorted: no instruction begins at one, so no function does
     std::set<Va> read;       // the tables of bytes or words beside the code that `mov dl, [eax + table]` reads: a `switch`'s case numbers
@@ -604,7 +605,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
     Carved out;
     std::vector<Va> order;
     for (Va s : starts)
-        if (decoded.contains(s)) order.push_back(s);
+        if (decoded.contains(s) && !kept.slots.contains(s)) order.push_back(s);
     if (detail) {
         out.addresses.assign(decoded.begin(), decoded.end());
         std::ranges::sort(out.addresses);
@@ -622,6 +623,19 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         out.functions.push_back(std::move(f));
     }
     return out;
+}
+
+// (the import address table can lie in the code: OPENGL32's 7D281030 is DCIBeginAccess' slot, and holds the address the file was bound to. No function begins there)
+std::set<Va> import_slots(const pe::Image& image) {
+    std::set<Va> out;
+    for (const pe::Import& i : image.imports())
+        if (i.slot_va <= 0xFFFFFFFFull) out.insert(static_cast<Va>(i.slot_va));
+    return out;
+}
+
+Kept with_import_slots(Kept kept, const pe::Image& image) {
+    kept.slots = import_slots(image);
+    return kept;
 }
 
 std::vector<CodeSection> code_sections_of(const pe::Image& image) {
@@ -692,7 +706,7 @@ PeCarve PeCarve::from_image(pe::Image image, const std::set<Va>& also) {
         c.imports_.insert_or_assign(static_cast<Va>(i.slot_va), ImportName{i.dll, i.name});
     }
     c.exports_ = exports_of(img);
-    Carved carved = carve_sections(c.sections_, c.exports_, entry_of(img), true, addresses_kept(img, c.sections_), also);
+    Carved carved = carve_sections(c.sections_, c.exports_, entry_of(img), true, with_import_slots(addresses_kept(img, c.sections_), img), also);
     c.addresses_ = std::move(carved.addresses);
     c.call_targets_ = std::move(carved.targets);
     for (Function& f : carved.functions) {
@@ -863,7 +877,7 @@ std::shared_ptr<const PeCarve> CarveCache::get(const std::filesystem::path& file
 std::vector<Function> function_spans(const pe::Image& image) {
     require_pe32(image);
     const std::vector<CodeSection> sections = code_sections_of(image);
-    return carve_sections(sections, exports_of(image), entry_of(image), false, addresses_kept(image, sections)).functions;
+    return carve_sections(sections, exports_of(image), entry_of(image), false, with_import_slots(addresses_kept(image, sections), image)).functions;
 }
 
 std::vector<std::uint64_t> address_words(const pe::Image& image, bool by_table) {

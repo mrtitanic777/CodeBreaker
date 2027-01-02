@@ -535,6 +535,26 @@ CB_TEST("formats.pe_functions.an_exported_identifier_is_no_function", [] {
     CB_CHECK(!pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(at));
 });
 
+// OPENGL32 has its import address table among its code.
+CB_TEST("formats.pe_functions.a_slot_of_the_import_table_is_no_function", [] {
+    Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+    const pe::Image image = pe::Image::parse(file);
+    const pf::Va slot = static_cast<pf::Va>(image.imports().front().slot_va);
+    const std::uint64_t rva = slot - image.header().image_base;
+    // the section the table is in, made one of code: its header is 40 bytes, its address at 12, its characteristics at 36
+    const std::size_t pe_at = file[0x3C] | file[0x3D] << 8, first = pe_at + 24 + (file[pe_at + 20] | file[pe_at + 21] << 8), count = file[pe_at + 6];
+    const auto dword = [&](std::size_t at) { return static_cast<std::uint32_t>(file[at] | file[at + 1] << 8 | file[at + 2] << 16) | static_cast<std::uint32_t>(file[at + 3]) << 24; };
+    std::size_t holds = 0;
+    for (std::size_t i = 0; i < count; ++i)
+        if (dword(first + 40 * i + 12) <= rva) holds = first + 40 * i;
+    CB_CHECK(holds != 0);
+    file[holds + 36] |= 0x20;
+    file[holds + 39] |= 0x20;
+    const pf::PeCarve carve = pf::PeCarve::from_image(pe::Image::parse(file), {slot});
+    CB_CHECK(carve.section_of(slot) != nullptr);
+    CB_CHECK(!carve.functions().contains(slot));
+});
+
 CB_TEST("formats.pe_functions.errors", [] {
     fs::ScopedTempDir dir("pe-functions-test");
     fs::write_file(dir.path() / "junk.dll", to_bytes("this is not a PE image at all"));
