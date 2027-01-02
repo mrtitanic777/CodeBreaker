@@ -139,6 +139,37 @@ CB_TEST("translate.native_l2.an_expression_nested_deep_is_written_as_cpp", [] {
     CB_CHECK(std::ranges::count(text, '-') >= kDeep);
 });
 
+// A call inside a call inside a call: each argument is written once (written twice at every level, sixty levels never end).
+CB_TEST("translate.native_l2.calls_nested_deep_are_written_as_cpp", [] {
+    namespace ir = cb::translate::ir;
+    cb::Arena arena;
+    const ir::TypeP number = ir::i32_type();
+    const ir::SymP x = ir::make_sym(ir::SymKind::Param, "x", std::nullopt, false, number);
+    const ir::SymP self = ir::make_sym(ir::SymKind::Function, "f", std::nullopt, false, number);
+    constexpr int kDeep = 60;
+    ir::Node* e = ir::make(arena, ir::Name{.sym = x}, number);
+    std::string wanted = "x";
+    for (int i = 0; i < kDeep; ++i) {
+        ir::Call call;
+        call.target = ir::make(arena, ir::Name{.sym = self});
+        call.args = {e};
+        e = ir::make(arena, std::move(call), number);
+        wanted = "f(" + wanted + ")";
+    }
+    ir::MethodDecl f;
+    f.sym = self;
+    f.name = "f";
+    f.kind = "function";
+    f.ret = number;
+    f.params = {ir::make(arena, ir::Param{.sym = x, .type = number})};
+    f.body = ir::make(arena, ir::Block{.stmts = {ir::make(arena, ir::Return{.expr = e})}});
+    ir::Unit unit;
+    unit.lang = "cpp";
+    unit.types = {ir::make(arena, std::move(f))};
+    ir::Node* units[] = {ir::make(arena, std::move(unit))};
+    CB_CHECK(cb::translate::cpp17tree::native::write(units).text.find("return " + wanted + ";") != std::string::npos);
+});
+
 CB_TEST("translate.native_l2.brackets_and_conditions", [] {
     const nl::Library* lib = library();
     if (lib == nullptr) return;

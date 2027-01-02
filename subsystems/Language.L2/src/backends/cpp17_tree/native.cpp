@@ -12,6 +12,8 @@
 #include <optional>
 #include <regex>
 #include <set>
+#include <tuple>
+#include <utility>
 #include <variant>
 
 #include "core/big_stack.hpp"
@@ -369,6 +371,9 @@ private:
     TypeP ret_type_;
     std::string expr_inner(Node* e, int& prec);
     std::string args_text(const std::vector<Node*>& args);
+    // The text (and precedence) of each argument of the calls being written. A call writes its arguments, then again with what its function wants
+    // of them: written anew each time, the work doubled with every call inside a call (txfaux.dll of Windows 2000: more than an hour).
+    std::map<const Node*, std::optional<std::pair<std::string, int>>> argument_text_;
     std::string lit_text(Node* e);
     std::string cast_text(Node* e);
     std::string pointer_sum_assign(const ir::Assign& a, Node* place, Node* bare_value);
@@ -1529,7 +1534,13 @@ std::string Writer::coerced(Node* value, const TypeP& want, int min_prec) {
 
 std::string Writer::expr(Node* e, int min_prec) {
     int prec = kPrimary;
-    std::string text = expr_inner(e, prec);
+    std::string text;
+    if (const auto kept = argument_text_.find(e); kept != argument_text_.end() && kept->second) {
+        std::tie(text, prec) = *kept->second;
+    } else {
+        text = expr_inner(e, prec);
+        if (const auto open = argument_text_.find(e); open != argument_text_.end()) open->second.emplace(text, prec);   // (found again: writing it opened and closed others)
+    }
     return prec < min_prec ? "(" + text + ")" : text;
 }
 
@@ -1982,6 +1993,15 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     }
     if (const auto* c = ir::get<ir::Call>(e)) {
         prec = kPostfix;
+        struct Arguments {   // (kept while this call is written)
+            decltype(argument_text_)& kept;
+            std::vector<const Node*> mine;
+            ~Arguments() {
+                for (const Node* n : mine) kept.erase(n);
+            }
+        } arguments{argument_text_, {}};
+        for (const Node* x : c->args)
+            if (x != nullptr && argument_text_.try_emplace(x).second) arguments.mine.push_back(x);
         std::string a = args_text(c->args);
         if (!c_mode_ && !c->args.empty()) {   // (the engine's joins and cuts of a value take numbers: an address the engine kept there is its number)
             const auto* hn = c->target != nullptr ? ir::get<ir::Name>(c->target) : nullptr;
@@ -2660,6 +2680,9 @@ void Writer::write_support_before_1998() {
         line(std::format("inline {0} cb_num({0} value) {{ return value; }}", type));
     line("// an inline function of the source ended here (what it did stands before)");
     line("inline void cb_inlined() {}");
+    line("// a structure of eight bytes that is handed on by value (a POINT, a SIZE)");
+    line("struct cb_pair { int first, second; };");
+    line("inline cb_pair cb_pair_of(int first, int second) { cb_pair p; p.first = first; p.second = second; return p; }");
     line("// an address given as a number or as a pointer, for the library's functions of memory");
     line("inline void *cb_ptr(const volatile void *pointer) { return (void *)pointer; }");
     for (const char* type : {"int", "unsigned int", "unsigned long", "unsigned __int64"}) line(std::format("inline void *cb_ptr({} number) {{ return (void *)(unsigned int)number; }}", type));

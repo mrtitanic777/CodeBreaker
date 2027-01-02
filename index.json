@@ -1718,10 +1718,10 @@
       "exports": [],
       "linked": true,
       "files": 55,
-      "lines": 29353,
+      "lines": 29407,
       "publicHeaderLines": 3946,
       "largestFile": "src/backends/cpp17_tree/native.cpp",
-      "largestFileLines": 2939
+      "largestFileLines": 2962
     },
     {
       "binary": "Language.Python.lib",
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1690114,
+    "lines": 1690168,
     "exports": 116
   }
 }
