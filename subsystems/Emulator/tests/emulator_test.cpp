@@ -804,6 +804,29 @@ CB_TEST("emulate.emulator.an_overlay_puts_another_module_beside_the_traced_one",
     CB_CHECK_EQ(beside.record.insn_count, 7);   // push, mov, call, then the overlay's mov and ret, then pop, ret
 });
 
+// The address of an import, handed on as a value, is one number in the original's run and in its rebuild's, read from either's slot.
+CB_TEST("emulate.emulator.an_import_has_one_address_in_the_original_and_in_its_rebuild", [] {
+    Modules mods;
+    Bytes original(0x200, 0xCC), rebuilt(0x200, 0xCC);
+    emu_place(original, 0x00, {0xA1, 0x50, 0x20, 0x00, 0x10, 0xC3});   // mov eax,[10002050h] / ret: Sleep's slot
+    emu_place(original, 0x10, {0xA1, 0x54, 0x20, 0x00, 0x10, 0xC3});   // GetACP's
+    emu_place(rebuilt, 0x00, {0xA1, 0x50, 0x20, 0x40, 0x00, 0xC3});    // Sleep's slot of its own
+    emu_place(rebuilt, 0x10, {0xA1, 0x54, 0x20, 0x00, 0x10, 0xC3});    // the original's for GetACP
+    fs::write_file(mods.overlay_path, emu_pe(kOverlayBase, original, kText, true, true));
+    fs::write_file(mods.main_path, emu_pe(kBase, rebuilt, kText, true));
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    TraceOptions beside = o;
+    beside.overlay = "overlay.dll";
+    for (const std::uint32_t function : {0x00u, 0x10u}) {
+        const Trace alone = tracer.trace("overlay.dll", FuncSelector{std::uint64_t{function}}, o);
+        const Trace both = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, beside);
+        CB_CHECK(alone.ret.value_or(0) >= kSentinelBase);
+        CB_CHECK_EQ(both.ret.value_or(0), alone.ret.value_or(1));
+    }
+});
+
 CB_TEST("emulate.emulator.out_params_follow_the_headers_declaration", [] {
     symbols::prototypes::Prototype p;
     p.parameters = {{"HKEY", "key"}, {"LPCSTR", "name"}, {"PHKEY", "result"}, {"LPDWORD", "size"}, {"const PUINT", ""}, {"DWORD", ""}, {"", ""}};

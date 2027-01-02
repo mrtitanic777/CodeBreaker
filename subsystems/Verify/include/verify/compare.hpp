@@ -51,7 +51,8 @@ namespace cb::verify::compare {
 // width the lane says it has (64 bits on x64), with EDX and the float result where a lane records them, and a field only
 // one side recorded is a difference. 27: FPREM and FPREM1 give the remainder the processor gives (Unicorn rounded it).
 // 28: a write of eight bytes is kept whole (its upper half counted as zero). 29: _ftol gives EDX too and takes its number off the
-// coprocessor's stack, as _CIpow takes one of its two; imports known to leave their arguments do; no code runs below 64 KB. 30: what is pushed before an import without arguments stays for the next call.
+// coprocessor's stack, as _CIpow takes one of its two; imports known to leave their arguments do; no code runs below 64 KB. 30: what is pushed before an import without arguments stays for the next call, and
+// an import has one address, read from the original's slot or the rebuild's.
 inline constexpr int kRevision = 30;
 
 // How a run ended, in the words the emulator uses; these are the ones the comparer reads.

@@ -528,9 +528,10 @@ std::pair<std::vector<std::int64_t>, std::vector<std::int64_t>> coverage(const e
 // lane_common::argument writes it -- which input it is, a small constant, or a stack address or an address inside the rebuilt image ("S": those
 // differ by build; a rebuilt body's locals live in its stand-in frame, inside its own image); otherwise the value itself. Reconstructed code
 // refers to the original's data by its literal address, so a pointer into the original image is the same number on both sides and is compared as
-// one: passing the wrong string or the wrong table is a difference.
+// one: passing the wrong string or the wrong table is a difference. `answer`: what every import gave back; a stack address it was added to ("S+") lies as
+// far from the other build's as the address alone.
 std::vector<std::string> call_sequence(const emulate::Run& run, const std::vector<std::int64_t>& inputs,
-                                       const std::optional<std::pair<std::uint64_t, std::uint64_t>>& own) {
+                                       const std::optional<std::pair<std::uint64_t, std::uint64_t>>& own, std::uint32_t answer) {
     lane_common::ArgumentContext arg;
     arg.inputs = inputs;
     arg.small = true;
@@ -543,8 +544,14 @@ std::vector<std::string> call_sequence(const emulate::Run& run, const std::vecto
         const std::string api = Win32Lane::normalise_import(*call.name);
         for (std::size_t i = 0; i < call.args->size(); ++i) (*call.args)[i] = Win32Lane::taken(api, i, (*call.args)[i]);
     }
+    const auto shown = [&](std::int64_t a) {
+        const std::uint32_t value = static_cast<std::uint32_t>(a), base = value - answer;
+        const bool input = std::ranges::find(inputs, std::int64_t{value}) != inputs.end();
+        if (answer >= 0x10000 && !input && base >= Win32Lane::kStackLow && base < Win32Lane::kStackHigh) return std::string("S+");
+        return lane_common::argument(a & 0xFFFFFFFFLL, arg);
+    };
     return lane_common::calls(
-        calls, [&](std::int64_t a) { return lane_common::argument(a & 0xFFFFFFFFLL, arg); },
+        calls, shown,
         [](const std::optional<std::string>& name) { return Win32Lane::normalise_import(name.value_or("?")); },
         [](const std::optional<std::string>& name) { return name && Win32Lane::is_noise(*name); }, Win32Lane::kMaxCalls);
 }
@@ -603,7 +610,9 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
         parts.reach = std::move(reach);
     }
     parts.steps = run.steps ? std::optional<std::int64_t>(static_cast<std::int64_t>(*run.steps)) : std::nullopt;
-    compare::Fingerprint fp = lane_common::fingerprint(run, call_sequence(run, inputs, own), std::move(parts));
+    compare::Fingerprint fp = lane_common::fingerprint(run, call_sequence(run, inputs, own, static_cast<std::uint32_t>(spec.stub_ret.value_or(0))), std::move(parts));
+    // (an address of its own stack given back is one nobody can use, and another in each build)
+    if (fp.ret && *fp.ret >= Win32Lane::kStackLow && *fp.ret < Win32Lane::kStackHigh) fp.ret = Win32Lane::kStackLow;
     if (fp.ret && spec.result == Win32Lane::Result::Pair) {
         if (const emulate::Register* edx = run.results.find("EDX"); edx != nullptr && std::holds_alternative<std::uint64_t>(*edx))
             fp.ret_high = static_cast<std::int64_t>(std::get<std::uint64_t>(*edx));
