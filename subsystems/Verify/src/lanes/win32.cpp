@@ -243,7 +243,11 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
 void Win32Lane::place_originals(Context& context, const std::map<std::string, Item>& items) {
     if (items.empty()) return;
     const std::uint64_t base = context.image_span(items.begin()->second.dll).first;
-    for (const auto& [name, item] : items) context.original_of[item.entry < base ? base + item.entry : item.entry] = item.va;
+    for (const auto& [name, item] : items) {
+        const std::uint64_t at = item.entry < base ? base + item.entry : item.entry;
+        context.original_of[at] = item.va;
+        context.rebuilt_of[item.va] = static_cast<std::uint32_t>(at);
+    }
 }
 
 std::map<std::string, Win32Lane::Item> Win32Lane::read_handed(const std::string& handed, Context& context, std::vector<std::string>& order) {
@@ -420,10 +424,11 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             if (std::optional<compare::Fingerprint> own = without_leftover_arguments(original, v, a, b)) b = std::move(*own);
             // (a call that fills nothing leaves the original with a buffer of its own that nobody wrote, and a count that a call was made to give back can lead
             // it past the end of one: what it finds there each compiler lays out its own way. Of a result alone that is said only in the second case: the
-            // upper half of EAX is often left over, and the rest is right or wrong all the same)
+            // upper half of EAX is often left over, and the rest is right or wrong all the same. Of memory it is said on any input, for it is said place by
+            // place: COMCTL32's BFEEAD15 has UnionRect and DrawText fill rectangles of its callees, a run fills none, and what they held went into its caller's)
             if (!a.err && !b.err) {
                 const compare::Difference d = compare::first_difference(a, b);
-                const bool by_way = d == compare::Difference::Exit || d == compare::Difference::Deps, given_something = v.given_back || !v.answers.empty();
+                const bool by_way = d == compare::Difference::Exit || d == compare::Difference::Deps || d == compare::Difference::Writes, given_something = v.given_back || !v.answers.empty();
                 const bool left_over = d != compare::Difference::None && (by_way || given_something) && follows_leftovers(original, v, a, b, d, again);
                 if (left_over) b.err = kLeftOut;
             }
@@ -454,7 +459,12 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         // (also where the build left the right value there: by chance, and only as this compiler builds it)
         const auto gives = [&](const Vector& v) {
             const compare::Fingerprint a = original(v);
-            return !a.err && a.ret && undefined_ret_bits(original, v, a) == 0;
+            if (a.err || !a.ret) return false;
+            if (undefined_ret_bits(original, v, a) == 0) return true;
+            // (EAX as it was at the call is a result as well where a caller goes on with it, and no C gives that back: KERNEL32's BFF7426D)
+            Vector other = v;
+            other.eax = 0x5A5A1234;
+            return original(other).ret == other.eax;
         };
         if (item.result == Result::Lost && outcome.verdict != store::Verdict::Divergent && (leaves || std::ranges::any_of(fixed, gives)))
             return {store::Verdict::Divergent, "result-lost", limits, "a caller reads the original's result, and its C gives none", false};

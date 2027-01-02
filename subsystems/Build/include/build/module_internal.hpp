@@ -191,7 +191,7 @@ public:
         bool object = false;                      // it calls through a pointer with an object in ECX: a virtual method, which C calls without one
         bool pointer = false;                     // it calls through a pointer that is no import's
         bool frame_chain = false;                 // it uses FS: an exception frame
-        bool segments = false;                    // it loads DS, ES or another segment register: memory a 32-bit pointer does not reach
+        bool segments = false;                    // it loads a segment register, or reads or writes through ES, GS or SS: memory a 32-bit pointer does not reach
         std::map<std::uint64_t, std::uint64_t> ends;   // {a label a loop compares with: the table between the functions that ends there, whatever code is behind it}
         std::set<std::uint64_t> past;                  // those places themselves (a label and a distance)
         std::set<std::uint64_t> hands_eax;        // the functions it goes on into (by a jump, or by running on into the next) right after giving EAX a value
@@ -214,6 +214,7 @@ public:
     };
     Uses uses(std::uint64_t start) const;
     static bool reads_callers_frame(const std::vector<Assembly32::Line>& body);   // `callers_frame`
+    static bool through_segments(const std::vector<Assembly32::Line>& body);      // `segments`
     static void registers_kept(const std::vector<Assembly32::Line>& body, Uses& out);   // `puts` and `keeps`
     static void registers_taken(const std::vector<Assembly32::Line>& body, Uses& out);   // `takes` and `leaves_to`
     void values_read(const std::vector<Assembly32::Line>& body, Uses& out) const;   // `reads` and `leaves`, of a function's lines

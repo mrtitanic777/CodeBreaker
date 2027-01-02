@@ -220,6 +220,7 @@ protected:
   virtual void pushMismatchSymbol(const Symbol *sym,int4 off,int4 sz,
 				  const Varnode *vn,const PcodeOp *op);
   virtual void pushImpliedField(const Varnode *vn,const PcodeOp *op);
+  bool shiftByRest(const OpToken *tok,const PcodeOp *op);	// CodeBreaker: a shift by 32 - n, where n may be 0
   virtual void push_integer(uintb val,int4 sz,bool sign,tagtype tag,
 			    const Varnode *vn,const PcodeOp *op,uint4 displayFormat);
   virtual void push_float(uintb val,int4 sz,tagtype tag,const Varnode *vn,
@@ -305,8 +306,8 @@ public:
   virtual void opIntXor(const PcodeOp *op) { opBinary(&bitwise_xor,op); }
   virtual void opIntAnd(const PcodeOp *op) { opBinary(&bitwise_and,op); }
   virtual void opIntOr(const PcodeOp *op) { opBinary(&bitwise_or,op); }
-  virtual void opIntLeft(const PcodeOp *op) { opBinary(&shift_left,op); }
-  virtual void opIntRight(const PcodeOp *op) { opBinary(&shift_right,op); }
+  virtual void opIntLeft(const PcodeOp *op) { if (!shiftByRest(&shift_left,op)) opBinary(&shift_left,op); }
+  virtual void opIntRight(const PcodeOp *op) { if (!shiftByRest(&shift_right,op)) opBinary(&shift_right,op); }
   virtual void opIntSright(const PcodeOp *op) { opBinary(&shift_sright,op); }
   virtual void opIntMult(const PcodeOp *op) { opBinary(&multiply,op); }
   virtual void opIntDiv(const PcodeOp *op) { opBinary(&divide,op); }

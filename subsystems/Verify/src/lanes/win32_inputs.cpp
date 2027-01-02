@@ -154,13 +154,16 @@ emulate::native_trace::Options::Filled Win32Lane::fills(std::string_view import,
     };
     static const std::map<std::string, Filled, std::less<>> structures = {
         {"getclientrect", {1, 4}},  {"getwindowrect", {1, 4}},  {"getupdaterect", {1, 4}},        {"getclipbox", {1, 4}},           {"getcursorpos", {0, 2}},  {"clienttoscreen", {1, 2}},
-        {"screentoclient", {1, 2}}, {"mapwindowpoints", {2, 2}}, {"gettextextentpointa", {3, 2}}, {"gettextextentpoint32a", {3, 2}}, {"getsystemtime", {0, 4}}, {"getlocaltime", {0, 4}}, {"gettextmetricsa", {1, 14}}};
+        {"screentoclient", {1, 2}}, {"mapwindowpoints", {2, 2}}, {"gettextextentpointa", {3, 2}}, {"gettextextentpoint32a", {3, 2}}, {"getsystemtime", {0, 4}}, {"getlocaltime", {0, 4}}, {"gettextmetricsa", {1, 14}},
+        {"unionrect", {0, 4}},      {"intersectrect", {0, 4}}};   // (COMCTL32 keeps what these two give it in its list's own record)
     // STARTUPINFOA and STARTUPINFOW, as a program that Explorer starts finds it: its size, STARTF_USESHOWWINDOW with SW_SHOWNORMAL, no texts, no files handed on.
     // (values of no meaning in it would be taken for pointers and for a count of files)
     static constexpr std::array<std::uint32_t, 17> kStartupInfo = {68, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0};
     const std::size_t dot = import.find_last_of(".!");
     const std::string name = text::lower(dot == std::string_view::npos ? import : import.substr(dot + 1));
     if ((name == "getstartupinfoa" || name == "getstartupinfow") && argument == 0) return {static_cast<std::int64_t>(kStartupInfo.size()), kStartupInfo};
+    static constexpr std::array<std::uint32_t, 4> kEmpty = {};
+    if (name == "setrectempty" && argument == 0) return {static_cast<std::int64_t>(kEmpty.size()), kEmpty};
     const auto it = structures.find(name);
     return {it != structures.end() && it->second.argument == argument ? it->second.dwords : 0, {}};
 }

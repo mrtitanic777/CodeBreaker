@@ -230,6 +230,25 @@ CB_TEST("analyze.pointer_calls.arguments_in_registers_that_nothing_else_reads_ar
     CB_CHECK_EQ(found.at(pushed).registers + found.at(cleaned).registers + found.at(popped).registers, 0);
 });
 
+// GDI32's BFF40940 looks at the character it takes from a list before it hands it over in EDX; the one it counts up goes there unseen.
+CB_TEST("analyze.pointer_calls.a_call_through_the_same_variable_takes_the_same_registers", [] {
+    const auto second = [](std::uint8_t slot) {
+        test::Asm a(kCode);
+        a.raw({0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08});         // push ebp / mov ebp, esp / sub esp, 8
+        a.raw({0x89, 0x4D, 0xFC});                           // mov [ebp - 4], ecx
+        a.raw({0x57, 0x8B, 0xD6, 0x8B, 0xCB});               // push edi / mov edx, esi / mov ecx, ebx
+        a.raw({0xFF, 0x55, 0xFC});                           // call [ebp - 4]
+        a.raw({0x66, 0x8B, 0x16, 0x66, 0x83, 0xFA, 0xFF});   // mov dx, [esi] / cmp dx, -1
+        a.raw({0x74, 0x06, 0x57, 0x8B, 0xCB});               // je the leave / push edi / mov ecx, ebx
+        const Va at = a.here();
+        a.raw({0xFF, 0x55, slot, 0xC9});                     // call [ebp + slot] / leave
+        a.ret();
+        return calls(a).at(at).registers;
+    };
+    CB_CHECK_EQ(second(0xFC), 2);
+    CB_CHECK_EQ(second(0xF8), 1);   // another variable
+});
+
 // OLEAUT32's 7FEFA2DD: written without the object, the call gave the method an address on the stack, and REGSVR32 crashed.
 CB_TEST("analyze.pointer_calls.an_object_in_ecx_since_the_entry_is_handed_over", [] {
     test::Asm a(kCode);
@@ -317,6 +336,45 @@ CB_TEST("analyze.pointer_calls.each_call_of_a_function_that_hands_on_has_its_own
     CB_CHECK_EQ(found.at(one).bytes, 4);
     CB_CHECK_EQ(found.at(two).bytes, 12);
     CB_CHECK(!found.at(two).caller_removes && !found.at(two).object);
+});
+
+// KERNEL32's BFF74230 pops its argument before anything else and ends with a plain `ret`; QueueUserAPC calls it, and then the gate with four arguments.
+CB_TEST("analyze.pointer_calls.a_function_that_pops_its_argument_first_has_taken_it_off", [] {
+    test::Asm a(kCode);
+    a.raw({0x56, 0x50, 0xE8, 0x18, 0, 0, 0});              // push esi / push eax / call enter
+    a.raw({0x6A, 0x04, 0x6A, 0x03, 0x6A, 0x02, 0x6A, 0x01});   // push 4 / push 3 / push 2 / push 1
+    const Va one = a.here();
+    a.raw({0xE8, 0x10, 0, 0, 0});                          // call gate
+    a.raw({0x5E, 0xC3}).pad_to(kCode + 0x1F);              // pop esi / ret
+    const Va enter = a.here();
+    a.raw({0x59, 0x5A, 0x51, 0xFF, 0x0A, 0xC3});           // enter: pop ecx / pop edx / push ecx / dec [edx] / ret
+    const Va gate = a.here();
+    a.raw({0x8B, 0x44, 0x24, 0x04});                       // gate: mov eax, [esp + 4]
+    a.raw({0x8F, 0x04, 0x24});                             // pop [esp]
+    a.raw({0xFF, 0x1D, 0, 0x20, 0x40, 0});                 // call far [402000h]
+    a.raw({0xC2, 0x08, 0x00});                             // ret 8
+    const auto found = calls(a, nullptr, enter, gate);
+    CB_CHECK_EQ(found.at(one).bytes, 16);
+    CB_CHECK(found.at(one).alone);
+});
+
+// KERNEL32's BFF766CC: two registers wait on the stack while the gate is called with three arguments, and are popped into the structure it filled.
+CB_TEST("analyze.pointer_calls.what_is_popped_into_memory_after_a_call_is_no_argument_of_it", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x40});   // push ebp / mov ebp, esp / sub esp, 40h
+    a.raw({0x50, 0x57, 0x8D, 0x7D, 0xC0});         // push eax / push edi / lea edi, [ebp - 40h]
+    a.raw({0x57, 0x6A, 0x00, 0x6A, 0x14});         // push edi / push 0 / push 14h
+    const Va one = a.here();
+    a.raw({0xE8, 0x08, 0, 0, 0});                  // call gate
+    a.raw({0x8F, 0x47, 0x1C, 0x8F, 0x47, 0x30});   // pop [edi + 1Ch] / pop [edi + 30h]
+    a.raw({0xC9, 0xC3});                           // leave / ret
+    const Va gate = a.here();
+    a.raw({0x8B, 0x44, 0x24, 0x04});               // gate: mov eax, [esp + 4]
+    a.raw({0x8F, 0x04, 0x24});                     // pop [esp]
+    a.raw({0xFF, 0x1D, 0, 0x20, 0x40, 0});         // call far [402000h]
+    a.raw({0xC2, 0x08, 0x00});                     // ret 8
+    const auto found = calls(a, nullptr, gate);
+    CB_CHECK_EQ(found.at(one).bytes, 12);
 });
 
 // The same with the service's number in the function itself (KERNEL32's BFF713E2).

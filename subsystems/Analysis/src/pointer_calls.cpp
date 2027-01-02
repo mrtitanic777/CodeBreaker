@@ -267,6 +267,17 @@ Function with_its_end(Image& image, Va start, bool past_starts = false) {
     return out;
 }
 
+// What a function takes off before its own code runs: it pops its return address and its arguments and pushes the return address back (`pop ecx / pop edx /
+// push ecx`), and its plain `ret` removes nothing more. (KERNEL32's BFF74230, which takes a critical section. With nothing said of its argument the stack of each
+// function that calls it did not come out, no call in them had a count, and QueueUserAPC called the gate with two arguments of four.)
+std::int64_t taken_at_the_start(const Function& fn) {
+    const std::vector<Instruction>& code = fn.insns;
+    const auto moves = [&](std::size_t i, std::string_view how) { return i < code.size() && code[i].mnemonic == how && code[i].operands.size() == 1 && code[i].operands[0].kind == Operand::Kind::Register; };
+    std::size_t n = 0;
+    while (moves(n, "pop") && conventions::stack_delta(code[n]) == std::int64_t{-4}) ++n;
+    return n >= 2 && moves(n, "push") && code[n].operands[0].reg == code[0].operands[0].reg ? static_cast<std::int64_t>(n - 1) * 4 : 0;
+}
+
 struct Solver {
     Image& image;
     const Function& fn;
@@ -307,7 +318,8 @@ struct Solver {
             }
             for (const Instruction& in : image.function(*ins.target).insns)   // (`_chkstk`: it leaves with more stack than it came with)
                 if ((in.mnemonic == "mov" || in.mnemonic == "xchg") && in.writes.contains("esp") && in.operands.size() == 2 && !is_register(in.operands[1], "ebp")) plain = false;
-            return f->second.removes ? f->second.removes : at_its_end(*ins.target);
+            const std::optional<std::int64_t> removes = f->second.removes ? f->second.removes : at_its_end(*ins.target);
+            return removes ? std::optional(*removes + taken_at_the_start(image.function(*ins.target))) : std::nullopt;
         }
         if (ins.operands.empty()) return std::nullopt;
         const Operand& to = ins.operands[0];
@@ -362,6 +374,30 @@ struct Solver {
         return put("edx") ? 2 : put("ecx") ? 1 : 0;
     }
 
+    // Whether the calls at `i` and `j` go through the same variable, a local or a global that the function sets once at most.
+    bool one_variable(std::size_t i, std::size_t j) const {
+        const Instruction &a = fn.insns[i], &b = fn.insns[j];
+        if (a.operands.empty() || b.operands.empty()) return false;
+        const auto same = [&x = a.operands[0]](const Operand& y) { return y.kind == Operand::Kind::Memory && y.base == x.base && y.index == x.index && y.value == x.value; };
+        const Operand& slot = a.operands[0];
+        if (slot.kind != Operand::Kind::Memory || !slot.index.empty() || !(slot.base.empty() || (slot.base == "ebp" && framed())) || !same(b.operands[0])) return false;
+        return std::ranges::count_if(fn.insns, [&](const Instruction& in) { return in.flow == Flow::None && in.operands.size() == 2 && in.mnemonic != "cmp" && in.mnemonic != "test" && same(in.operands[0]); }) <= 1;
+    }
+
+    bool framed() const {
+        return std::ranges::any_of(fn.insns, [](const Instruction& in) { return in.mnemonic == "mov" && in.operands.size() == 2 && is_register(in.operands[0], "ebp") && is_register(in.operands[1], "esp"); });
+    }
+
+    // Whether EDX was given a value since the call before the one at `i`, whatever has read it there.
+    bool sets_edx(std::size_t i) const {
+        for (std::size_t k = i; k > 0;) {
+            const Instruction& in = fn.insns[--k];
+            if ((in.flow != Flow::None && in.flow != Flow::CondJump) || in.addr + in.size != fn.insns[k + 1].addr) return false;
+            if (in.writes.contains("edx")) return in.mnemonic.starts_with("mov");
+        }
+        return false;
+    }
+
     // Whether the push at `k` saves a register for the caller: one of those a function keeps, which nothing before it has set.
     bool saves(std::size_t k) const {
         const Operand& o = fn.insns[k].operands[0];
@@ -378,17 +414,27 @@ struct Solver {
         return false;
     }
 
+    // (What is popped into memory right after the call was pushed before it and is none of its arguments: KERNEL32's BFF766CC keeps EAX and EDI on the stack while it
+    // calls the gate with three, and pops them into the structure the gate has filled. It was given four.)
     std::int64_t pushed_before(std::size_t i, const std::set<Va>& joined) const {
-        std::int64_t n = 0;
+        std::int64_t n = 0, kept = 0;
+        for (std::size_t k = i + 1; k < fn.insns.size() && !joined.contains(fn.insns[k].addr) && fn.insns[k].addr == fn.insns[k - 1].addr + fn.insns[k - 1].size; ++k) {
+            const Instruction& in = fn.insns[k];
+            if (in.mnemonic != "pop" || in.operands.empty() || in.operands[0].kind != Operand::Kind::Memory || conventions::stack_delta(in) != std::int64_t{-4}) break;
+            kept += 4;
+        }
+        std::vector<std::pair<std::int64_t, bool>> pushes;   // the last first: its size, and whether it may be an argument
         for (std::size_t k = i; k > 0;) {
             if (joined.contains(fn.insns[k].addr)) break;
             const Instruction& in = fn.insns[--k];
             if (in.flow != Flow::None || in.addr + in.size != fn.insns[k + 1].addr) break;
             const std::optional<std::int64_t> d = conventions::stack_delta(in);
             if (!d || *d < 0 || (*d > 0 && in.mnemonic != "push")) break;
-            if (in.mnemonic == "push" && !in.operands.empty() && saves(k)) continue;
-            n += *d;
+            if (*d > 0) pushes.emplace_back(*d, in.operands.empty() || !saves(k));
         }
+        for (; kept > 0 && pushes.size() > 1 && pushes.back().first == 4; kept -= 4) pushes.pop_back();
+        for (const auto& [bytes, argument] : pushes)
+            if (argument) n += bytes;
         return n;
     }
 
@@ -688,6 +734,15 @@ struct Solver {
                     }
             if (call.bytes < 0 && (u.pushed == 0 || u.none)) call.bytes = 0;
         }
+        // What one call through a variable takes in registers, another through it takes as well. (GDI32's BFF40940 calls its [ebp - 4] with a character from a count,
+        // `mov edx, esi`, or from a list, `mov dx, [esi] / cmp dx, 0FFFFh / je`: read by the comparison, the second looked like nobody's argument and was not handed over)
+        std::vector<std::size_t> alike;
+        for (const Unknown& one : unknown)
+            for (const Unknown& other : unknown)
+                if (const auto a = out.find(code[one.at].addr), b = out.find(code[other.at].addr); a != out.end() && b != out.end() && a->second.registers == 2 && b->second.registers < 2 &&
+                    one_variable(one.at, other.at) && sets_edx(other.at))
+                    alike.push_back(other.at);
+        for (const std::size_t i : alike) out.at(code[i].addr).registers = 2;
         for (auto& [at, call] : out) {
             if (call.caller_removes) call.registers = 0;   // (a C function takes none)
             if (left_there.contains(at) && call.caller_removes) call.object = false;   // (a C function out of a table: no method leaves its arguments there)

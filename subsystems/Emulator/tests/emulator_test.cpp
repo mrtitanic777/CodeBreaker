@@ -113,8 +113,8 @@ Bytes emu_main_text() {
 }
 
 // A PE32 DLL: a code section at RVA 0x1000 and, when `imports`, an import directory (kernel32.dll!Sleep) at 0x2000. The entry point is
-// `entry` (an RVA in the code).
-Bytes emu_pe(std::uint32_t image_base, const Bytes& text, std::uint32_t entry, bool imports) {
+// `entry` (an RVA in the code). `second`: it imports kernel32.dll!GetACP too, its slot behind Sleep's.
+Bytes emu_pe(std::uint32_t image_base, const Bytes& text, std::uint32_t entry, bool imports, bool second = false) {
     Bytes f(0x600, 0);
     f[0] = 'M';
     f[1] = 'Z';
@@ -170,6 +170,12 @@ Bytes emu_pe(std::uint32_t image_base, const Bytes& text, std::uint32_t entry, b
         std::copy(dll, dll + sizeof dll, f.begin() + static_cast<std::ptrdiff_t>(id + 0x60));
         const char name[] = "Sleep";
         std::copy(name, name + sizeof name, f.begin() + static_cast<std::ptrdiff_t>(id + 0x72));   // (a hint of 0, then the name)
+        if (second) {
+            emu_put32(f, id + 0x44, kIdata + 0x80);
+            emu_put32(f, id + 0x54, kIdata + 0x80);
+            const char other[] = "GetACP";
+            std::copy(other, other + sizeof other, f.begin() + static_cast<std::ptrdiff_t>(id + 0x82));
+        }
     }
     return f;
 }
@@ -458,6 +464,32 @@ CB_TEST("emulate.emulator.registers_saved_before_an_import_are_not_given_to_it",
         CB_CHECK(t.exit == Exit::Returned);
         CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
         CB_CHECK(t.saved_regs == kSavedSentinels);
+    }
+});
+
+// An argument pushed before a call of an import that takes none is the next call's, where that takes more than is pushed after it (COMCTL32's BFEFB574:
+// `CompareStringA(GetThreadLocale(), ...)`).
+CB_TEST("emulate.emulator.what_is_pushed_before_an_import_without_arguments_is_for_the_next_call", [] {
+    constexpr std::uint32_t kBySlot = 0x40, kByRegister = 0x80;
+    Bytes code(0x200, 0xCC);
+    // push ebp / mov ebp,esp / push 5 / call [GetACP slot] / push eax / call [Sleep slot] / pop ebp / ret
+    emu_place(code, kBySlot, {0x55, 0x8B, 0xEC, 0x6A, 0x05, 0xFF, 0x15, 0x54, 0x20, 0x40, 0x00, 0x50, 0xFF, 0x15, 0x50, 0x20, 0x40, 0x00, 0x5D, 0xC3});
+    // push esi / mov esi,[Sleep slot] / push 5 / call [GetACP slot] / push eax / call esi / pop esi / ret
+    emu_place(code, kByRegister, {0x56, 0x8B, 0x35, 0x50, 0x20, 0x40, 0x00, 0x6A, 0x05, 0xFF, 0x15, 0x54, 0x20, 0x40, 0x00, 0x50, 0xFF, 0xD6, 0x5E, 0xC3});
+    Modules mods;
+    fs::write_file(mods.main_path, emu_pe(kBase, code, kText, true, true));
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    o.stub_ret = 7;
+    o.argc = [](const nt::ImportName& n) { return std::optional<std::int64_t>(n.name == "Sleep" ? 2 : 0); };
+    for (const std::uint32_t function : {kBySlot, kByRegister}) {
+        const Trace t = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, o);
+        CB_CHECK(t.exit == Exit::Returned);
+        CB_CHECK_EQ(t.esp_delta.value_or(0), 4u);
+        CB_CHECK(t.saved_regs == kSavedSentinels);
+        CB_CHECK_EQ(t.record.api_calls->size(), std::size_t{2});
+        CB_CHECK(t.record.api_calls->at(1).args.value_or(std::vector<std::int64_t>()) == (std::vector<std::int64_t>{7, 5}));
     }
 });
 
@@ -770,6 +802,29 @@ CB_TEST("emulate.emulator.an_overlay_puts_another_module_beside_the_traced_one",
     CB_CHECK(beside.exit == Exit::Returned);
     CB_CHECK_EQ(beside.ret.value_or(0), 123u);
     CB_CHECK_EQ(beside.record.insn_count, 7);   // push, mov, call, then the overlay's mov and ret, then pop, ret
+});
+
+// The address of an import, handed on as a value, is one number in the original's run and in its rebuild's, read from either's slot.
+CB_TEST("emulate.emulator.an_import_has_one_address_in_the_original_and_in_its_rebuild", [] {
+    Modules mods;
+    Bytes original(0x200, 0xCC), rebuilt(0x200, 0xCC);
+    emu_place(original, 0x00, {0xA1, 0x50, 0x20, 0x00, 0x10, 0xC3});   // mov eax,[10002050h] / ret: Sleep's slot
+    emu_place(original, 0x10, {0xA1, 0x54, 0x20, 0x00, 0x10, 0xC3});   // GetACP's
+    emu_place(rebuilt, 0x00, {0xA1, 0x50, 0x20, 0x40, 0x00, 0xC3});    // Sleep's slot of its own
+    emu_place(rebuilt, 0x10, {0xA1, 0x54, 0x20, 0x00, 0x10, 0xC3});    // the original's for GetACP
+    fs::write_file(mods.overlay_path, emu_pe(kOverlayBase, original, kText, true, true));
+    fs::write_file(mods.main_path, emu_pe(kBase, rebuilt, kText, true));
+    Tracer tracer(mods.environment());
+    TraceOptions o;
+    o.stub_externals = true;
+    TraceOptions beside = o;
+    beside.overlay = "overlay.dll";
+    for (const std::uint32_t function : {0x00u, 0x10u}) {
+        const Trace alone = tracer.trace("overlay.dll", FuncSelector{std::uint64_t{function}}, o);
+        const Trace both = tracer.trace("main.dll", FuncSelector{std::uint64_t{function}}, beside);
+        CB_CHECK(alone.ret.value_or(0) >= kSentinelBase);
+        CB_CHECK_EQ(both.ret.value_or(0), alone.ret.value_or(1));
+    }
 });
 
 CB_TEST("emulate.emulator.out_params_follow_the_headers_declaration", [] {

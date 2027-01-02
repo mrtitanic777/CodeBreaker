@@ -439,17 +439,29 @@ std::unique_ptr<Machine> Tracer::Impl::make_machine(const std::shared_ptr<const 
     if (overlay)
         for (const auto& [at, bytes] : module->data) mem_init.push_back(MemoryInit{at, bytes});
     if (stub && !imports.empty()) {
-        std::uint32_t sent = kSentinelBase;
+        // Each import has one landing address, whichever module's slot holds it, and those of the overlay come first: a rebuild that hands on the address of
+        // DefWindowProcA as a value hands on the number its original does, run alone (COMCTL32's BFEFB812).
+        std::map<std::pair<std::string, std::string>, std::uint32_t> landings;
+        std::uint32_t next = kSentinelBase;
+        const auto landing_of = [&](const formats::pe_functions::ImportName& name) {
+            const auto [at, fresh] = landings.try_emplace({text::lower(name.dll), name.name}, next);
+            if (fresh) {
+                mach->common.add({at->second, {name.dll, name.name}});
+                next += kSentinelStride;
+            }
+            return at->second;
+        };
+        if (overlay)
+            for (const auto& [slot, name] : overlay->imports) landing_of(name);
         for (const auto& [iat_va, name] : imports) {   // ascending slot address: the sentinels are handed out in that order
+            const std::uint32_t sent = landing_of(name);
             const IatSlot slot{iat_va, {static_cast<std::uint8_t>(sent), static_cast<std::uint8_t>(sent >> 8), static_cast<std::uint8_t>(sent >> 16),
                                         static_cast<std::uint8_t>(sent >> 24)}};
             mem_init.push_back(MemoryInit{iat_va, Bytes(slot.sentinel.begin(), slot.sentinel.end())});
             mach->slots[iat_va & kPageMask].push_back(slot);
             if (((iat_va + 3) & kPageMask) != (iat_va & kPageMask)) mach->slots[(iat_va + 3) & kPageMask].push_back(slot);
-            mach->common.add({sent, {name.dll, name.name}});
-            sent += kSentinelStride;
         }
-        const std::uint64_t span = (imports.size() * std::uint64_t{kSentinelStride} + (kPage - 1)) & kPageMask;
+        const std::uint64_t span = (landings.size() * std::uint64_t{kSentinelStride} + (kPage - 1)) & kPageMask;
         mem_init.push_back(MemoryInit{kSentinelBase, Bytes(span, 0)});   // map and zero the sentinel landing region
         mach->landing = native_trace::AddressRange{kSentinelBase, std::uint64_t{kSentinelBase} + span};
     }

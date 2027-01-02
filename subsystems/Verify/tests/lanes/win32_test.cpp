@@ -178,6 +178,9 @@ CB_TEST("verify.win32.imports_that_give_out_memory", [] {
     CB_CHECK_EQ(Win32Lane::fills("GetClientRect", 1).dwords, std::int64_t(4));
     CB_CHECK_EQ(Win32Lane::fills("USER32.GETWINDOWRECT", 1).dwords, std::int64_t(4));
     CB_CHECK(Win32Lane::fills("GetClientRect", 0).dwords == 0 && Win32Lane::fills("CloseHandle", 0).dwords == 0);
+    CB_CHECK_EQ(Win32Lane::fills("USER32.UNIONRECT", 0).dwords, std::int64_t(4));
+    CB_CHECK(Win32Lane::fills("USER32.UNIONRECT", 1).dwords == 0 && Win32Lane::fills("IntersectRect", 0).dwords == 4);
+    CB_CHECK(Win32Lane::fills("SetRectEmpty", 0).dwords == 4 && Win32Lane::fills("SetRectEmpty", 0).values.size() == 4 && Win32Lane::fills("SetRectEmpty", 0).values.front() == 0);
     CB_CHECK_EQ(Win32Lane::fills("KERNEL32.GETSTARTUPINFOA", 0).dwords, std::int64_t(17));
     CB_CHECK_EQ(Win32Lane::fills("GetStartupInfoA", 0).values.front(), std::uint32_t(68));
     CB_CHECK(!Win32Lane::gives_memory("GlobalFree") && !Win32Lane::gives_memory("CreateFileA") && !Win32Lane::gives_memory(""));
@@ -410,6 +413,21 @@ CB_TEST("verify.win32.an_imports_argument_count_is_asked_once", [] {
     CB_CHECK(!context.import_argc("USER32", "CloseHandle").has_value() || asked == 3);   // (the module is part of the question)
 });
 
+// GDI32's BFF493B2 asks which of its own functions it was given: in a rebuild that one is somewhere else.
+CB_TEST("verify.win32.an_input_that_is_a_function_is_the_rebuilds_own_in_its_run", [] {
+    Vector v;
+    v.args = {0x206080, 0xBFF4930E, 7};
+    v.ecx = 0xBFF4930E;
+    v.edx = 0xBFF4930F;   // (inside it)
+    v.mem_init = std::vector<cb::verify::guided::MemInit>{{0x206000, {0x0E, 0x93, 0xF4, 0xBF}}, {0x206010, {0x0E, 0x93, 0xF4, 0xBF, 0}}};
+    const Vector given = cb::verify::lanes::win32::with_functions_of_the_rebuild(v, {{0xBFF4930E, 0x10001234}});
+    CB_CHECK(given.args == (std::vector<std::int64_t>{0x206080, 0x10001234, 7}));
+    CB_CHECK(given.ecx == 0x10001234u && given.edx == 0xBFF4930Fu);
+    CB_CHECK(given.mem_init->at(0).data == (cb::Bytes{0x34, 0x12, 0x00, 0x10}));
+    CB_CHECK(given.mem_init->at(1).data == v.mem_init->at(1).data);
+    CB_CHECK(cb::verify::lanes::win32::with_functions_of_the_rebuild(v, {}).args == v.args);
+});
+
 // The harness's stack is all zeros: what reads a variable nothing gave a value gives back the same as `xor eax, eax` on it, and must not count as the same.
 CB_TEST("verify.win32.c_that_reads_what_nothing_gave_is_not_the_same", [] {
     using cb::formats::pe::Image;
@@ -455,6 +473,14 @@ CB_TEST("verify.win32.c_that_reads_what_nothing_gave_is_not_the_same", [] {
     const cb::store::Judgement lost = judged(with("same.dll", {0x33, 0xC0, 0xC3}), Win32Lane::Result::Lost);
     CB_CHECK(lost.verdict == cb::store::Verdict::Divergent);
     CB_CHECK_EQ(lost.reason, std::string("result-lost"));
+    // EAX as it was at the call, for a caller that goes on with it: no C gives that back (KERNEL32's BFF7426D)
+    const Win32Lane::Context keeps(services, with("keeps.dll", {0x50, 0x31, 0xC0, 0x58, 0xC3}));   // push eax; xor eax, eax; pop eax; ret
+    for (const Win32Lane::Result result : {Win32Lane::Result::Lost, Win32Lane::Result::Nothing}) {
+        Win32Lane::Item item;
+        item.result = result;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = dir.path() / "same.dll", item.entry = at;
+        CB_CHECK_EQ(Win32Lane::judge_function(keeps, item).reason, std::string(result == Win32Lane::Result::Lost ? "result-lost" : ""));
+    }
 });
 
 // A call that is sent to the original's function gets there with nothing of the caller's in EAX (KERNEL32's bff7426d gives back the EAX it was called with).
@@ -1287,6 +1313,25 @@ CB_TEST("verify.win32.an_input_on_which_the_original_follows_the_stack_is_left_o
         const auto run = cb::verify::lanes::win32::fingerprint(context, dir.path() / "writes.dll", at, v);
         CB_CHECK(!run.err && run.writes == std::format("{:x}=07 {:x}=08", to, to + 1));
     }
+    {   // what was on the stack goes into memory: mov eax, [esp-32]; mov ecx, [esp+4]; mov [ecx], eax; xor eax, eax; ret. A rebuild has something else there
+        const auto stores = [&](const char* name, bool own, std::uint8_t place) {
+            cb::Bytes body;
+            if (own) body.insert(body.end(), {0xB8, 0x05, 0x06, 0x07, 0x08});   // (mov eax, 08070605h)
+            else body.insert(body.end(), {0x8B, 0x44, 0x24, 0xE0});
+            body.insert(body.end(), {0x8B, 0x4C, 0x24, 0x04, 0x89, 0x41, place, 0x33, 0xC0, 0xC3});
+            cb::Bytes bytes(image.data().begin(), image.data().end());
+            const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+            for (const cb::formats::pe::Section& s : image.sections())
+                if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(body, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+            cb::fs::write_file(dir.path() / name, bytes);
+            return dir.path() / name;
+        };
+        const auto original = stores("leaves.dll", false, 0);
+        const cb::store::Judgement left = judged(original, stores("leaves2.dll", true, 0));
+        CB_CHECK(left.verdict != cb::store::Verdict::Divergent);
+        CB_CHECK(std::ranges::any_of(left.limits, [](const std::string& s) { return s.starts_with(std::string(Win32Lane::kLeftOutInputs) + "="); }));
+        CB_CHECK(judged(original, stores("beside.dll", true, 8)).verdict == cb::store::Verdict::Divergent);   // another place than the original's
+    }
     const auto silent = with("silent.dll", false, false);
     const cb::store::Judgement left_out = judged(with("asks.dll", true, true), silent);
     CB_CHECK(left_out.verdict == cb::store::Verdict::Inconclusive);
@@ -1389,6 +1434,66 @@ CB_TEST("verify.win32.a_record_handed_on_is_compared_by_what_the_function_wrote"
         // what nothing gave the original
         CB_CHECK(judged(with({0x8B, 0x4C, 0x24, 0xE0, 0x89, 0x4D, 0xFC}, import), seven).verdict == cb::store::Verdict::Equivalent);      // mov ecx, [esp-32]; mov [ebp-4], ecx
     }
+});
+
+// An address of the stack is somewhere else in each build: as the result, and with an import's answer added to it (SHLWAPI's StrFromTimeIntervalA copies to the end
+// of the text that LoadStringA put in a local).
+CB_TEST("verify.win32.a_stack_address_is_one_as_the_result_and_with_an_answer_added", [] {
+    using cb::formats::pe::Image;
+    cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(cb::fs::executable_path().parent_path(), cb::testing::data_path("decompile/engine/languages")));
+    if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) throw cb::testing::Skipped("no x86 lifter");
+    const cb::fs::ScopedTempDir dir("cb_win32_stack");
+    const std::filesystem::path module = cb::testing::data_path("formats/testdata/lz32.dll");
+    const Image image = Image::open(module);
+    const std::vector<std::uint32_t> functions = Win32Lane::functions(module);
+    std::uint32_t at = 0, slot = 0;
+    for (std::size_t i = 0; i + 1 < functions.size() && at == 0; ++i)
+        if (functions[i + 1] - functions[i] >= 0x40) at = functions[i];
+    const auto carve = cb::formats::pe_functions::PeCarve::open(module);
+    for (const auto& import : carve.imports())
+        if (import.second.name == "GlobalFree") slot = import.first;
+    CB_CHECK(at != 0 && slot != 0);
+    if (at == 0 || slot == 0) return;
+    int made = 0;
+    const auto built = [&](const cb::Bytes& body) {
+        cb::Bytes bytes(image.data().begin(), image.data().end());
+        const auto rva = static_cast<std::uint32_t>(at - image.header().image_base);
+        for (const cb::formats::pe::Section& s : image.sections())
+            if (rva >= s.virtual_address && rva < s.virtual_address + s.raw_size) std::ranges::copy(body, bytes.begin() + (s.raw_ptr + (rva - s.virtual_address)));
+        const std::filesystem::path out = dir.path() / std::format("stack{}.dll", made++);
+        cb::fs::write_file(out, bytes);
+        return out;
+    };
+    // push ebp; mov ebp, esp; sub esp, 16; push 0; call [slot]; `lea`; push ecx; call [slot]; xor eax, eax; leave; ret
+    const auto adds = [&](const cb::Bytes& lea) {
+        cb::Bytes body = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x6A, 0x00};
+        const auto call = [&] {
+            body.insert(body.end(), {0xFF, 0x15});
+            for (int k = 0; k < 4; ++k) body.push_back(static_cast<std::uint8_t>(slot >> (8 * k)));
+        };
+        call();
+        body.insert(body.end(), lea.begin(), lea.end());
+        body.push_back(0x51);
+        call();
+        body.insert(body.end(), {0x33, 0xC0, 0xC9, 0xC3});
+        return built(body);
+    };
+    Win32Lane::Services services{.lifters = &lifters};
+    services.tracer.resolve = [](std::string_view name) { return std::filesystem::path(std::string(name)); };
+    services.import_argc = [](std::string_view, std::string_view) -> std::optional<std::int64_t> { return 1; };
+    const auto judged = [&](const std::filesystem::path& original, const std::filesystem::path& rebuilt) {
+        const Win32Lane::Context context(services, original);
+        Win32Lane::Item item;
+        item.key = std::format("{:x}", at), item.va = at, item.dll = rebuilt, item.entry = at;
+        return Win32Lane::judge_function(context, item).verdict;
+    };
+    const auto behind = adds({0x8D, 0x4C, 0x05, 0xF8});                                                       // lea ecx, [ebp+eax-8]
+    CB_CHECK(judged(behind, adds({0x8D, 0x4C, 0x05, 0xF4})) == cb::store::Verdict::Equivalent);               // [ebp+eax-12]
+    CB_CHECK(judged(behind, adds({0x8D, 0x4D, 0xF8})) == cb::store::Verdict::Divergent);                      // [ebp-8]: nothing added
+    CB_CHECK(judged(adds({0x8D, 0x48, 0x08}), adds({0x8D, 0x48, 0x0C})) == cb::store::Verdict::Divergent);    // [eax+8], [eax+12]: no address of the stack
+    const auto gives = built({0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x8D, 0x45, 0xF8, 0xC9, 0xC3});             // ...; lea eax, [ebp-8]; leave; ret
+    CB_CHECK(judged(gives, built({0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x8D, 0x45, 0xF4, 0xC9, 0xC3})) == cb::store::Verdict::Equivalent);
+    CB_CHECK(judged(gives, built({0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x10, 0x33, 0xC0, 0x90, 0xC9, 0xC3})) == cb::store::Verdict::Divergent);   // xor eax, eax
 });
 
 // Only what the original does otherwise at the same place as the rebuild, or before it, says that the rebuild is not to blame.

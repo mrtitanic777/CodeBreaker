@@ -200,9 +200,13 @@ using Removes = std::unordered_map<Va, std::int64_t>;
 
 // Whether the register pushed at fn.insns[at] is an argument of the next call: so many bytes go off the stack for the call that it is among them, and
 // nothing uses its place before (a local's room is written or its address taken; a float argument's is stored to). WANGIMG's 40E830, `push eax / push 3 /
-// push 11h / push ecx / call SetProperty / add esp, 10h`, hands its object on; its callers gave it none.
+// push 11h / push ecx / call SetProperty / add esp, 10h`, hands its object on; its callers gave it none. How much a call through a register or an import's
+// slot takes off is not known here; a register pushed straight after a constant is given to it all the same, unless it is popped back after the call: nobody
+// saves a register between two arguments (GDI32's BFF461B7, `push 2Ah / push ecx / push eax / call esi`, which copies what ECX points at).
 bool pushed_for_a_call(const Function& fn, std::size_t at, const Removes& removes) {
     std::int64_t above = 0;   // bytes pushed after it
+    const bool after_a_constant = at > 0 && fn.insns[at - 1].addr + fn.insns[at - 1].size == fn.insns[at].addr && fn.insns[at - 1].mnemonic == "push" &&
+                                  !fn.insns[at - 1].operands.empty() && is_immediate(fn.insns[at - 1].operands[0]);
     const auto touches = [&above](const Instruction& ins) {
         return std::ranges::any_of(ins.operands, [&](const Operand& o) {
             if (is_memory(o)) return fam(o.index) == "esp" || (fam(o.base) == "esp" && (!o.index.empty() || ins.mnemonic == "lea" || o.value < above + 4));
@@ -222,6 +226,14 @@ bool pushed_for_a_call(const Function& fn, std::size_t at, const Removes& remove
     }
     if (fn.insns[i].target)
         if (const auto own = removes.find(*fn.insns[i].target); own != removes.end()) return own->second > above;
+    if (after_a_constant && !fn.insns[i].target) {
+        for (std::size_t k = i; follows(k);) {
+            const Instruction& after = fn.insns[++k];
+            if (after.mnemonic == "pop" && !after.operands.empty() && is_register(after.operands[0]) && fam(after.operands[0].reg) == fam(fn.insns[at].operands[0].reg)) return false;
+            if (after.flow != Flow::None || after.mnemonic == "push") break;
+        }
+        return true;
+    }
     for (int n = 0; n < 3 && follows(i); ++n) {
         const Instruction& after = fn.insns[++i];
         if (after.mnemonic == "add" && is_esp_immediate(after)) return sign_extended(after.operands[1].value, after.operands[1].size) > above;
@@ -960,6 +972,184 @@ std::vector<Returned> returned_variables(const Function& fn) {
         any = true;
     }
     return any ? out : std::vector<Returned>{};
+}
+
+namespace {
+
+constexpr Va kElsewhere = -1;
+
+// Where the value in a register (EAX or EDX) can come from, before each instruction of a function: 0 stands for the caller's own, a function's start for what a
+// call of it left, kElsewhere for what a call of anything else did. A value the function gave it itself is not told, or, with `own`, as ~the address of the
+// instruction. A call of one in `keeps` changes nothing.
+std::vector<std::set<Va>> sources_of(const std::string& reg, const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Facts& facts, const std::set<Va>& keeps = {},
+                                     bool own = false) {
+    std::vector<std::set<Va>> before(fn.insns.size());
+    std::vector<bool> reached(fn.insns.size(), false);
+    std::vector<std::size_t> work;
+    const auto flows = [&](Va to, const std::set<Va>& sources) {
+        const auto at = index.find(to);
+        if (at == index.end()) return;
+        const std::size_t had = before[at->second].size();
+        before[at->second].insert(sources.begin(), sources.end());
+        if (reached[at->second] && before[at->second].size() == had) return;
+        reached[at->second] = true;
+        work.push_back(at->second);
+    };
+    flows(fn.start, {0});
+    while (!work.empty()) {
+        const Instruction& ins = fn.insns[work.back()];
+        std::set<Va> sources = before[work.back()];
+        work.pop_back();
+        if (ins.flow == Flow::Call) {
+            if (!ins.target || !keeps.contains(*ins.target)) sources = {ins.target && facts.contains(*ins.target) ? *ins.target : kElsewhere};
+        } else if (ins.writes.contains(reg) || (ins.mnemonic.starts_with("pop") && (ins.operands.empty() || (is_register(ins.operands[0]) && fam(ins.operands[0].reg) == reg)))) {
+            sources.clear();
+            if (own) sources.insert(~ins.addr);
+        }
+        if (ins.flow == Flow::Return) continue;
+        if (ins.target && ins.flow != Flow::Call) flows(*ins.target, sources);
+        if (ins.flow == Flow::Jump && !ins.target)
+            for (const JumpTable& table : fn.tables)
+                if (table.site == ins.addr) {
+                    for (const Va to : table.targets) flows(to, sources);
+                    if (table.default_target) flows(*table.default_target, sources);
+                }
+        if (ins.flow != Flow::Jump) flows(ins.addr + ins.size, sources);
+    }
+    return before;
+}
+
+bool has_table(const Function& fn, const Instruction& jump) {
+    return std::ranges::any_of(fn.tables, [&](const JumpTable& t) { return t.site == jump.addr; });
+}
+
+bool takes_eax(const Fact& fact) { return std::find(fact.reg_args.begin(), fact.reg_args.end(), "eax") != fact.reg_args.end(); }
+
+}  // namespace
+
+std::set<Va> keep_eax(Image& image, const Facts& facts) {
+    std::set<Va> out;
+    for (const auto& [start, fact] : facts) {
+        const std::vector<Instruction>& code = image.function(start).insns;
+        std::optional<std::int64_t> saved;   // the depth of the stack with EAX on it
+        std::int64_t depth = 0;
+        for (std::size_t i = 0; i < code.size(); ++i) {
+            const Instruction& ins = code[i];
+            if (ins.flow == Flow::Call) {
+                const auto to = ins.target ? facts.find(*ins.target) : facts.end();
+                if (!saved || to == facts.end() || !to->second.removes) break;
+                depth -= *to->second.removes;
+                continue;
+            }
+            const std::optional<std::int64_t> delta = stack_delta(ins);
+            if (ins.flow != Flow::None || !delta) break;
+            const bool eax = ins.operands.size() == 1 && is_register(ins.operands[0]) && ins.operands[0].reg == "eax";
+            if (!saved && eax && ins.mnemonic == "push") {
+                saved = depth += 4;
+                continue;
+            }
+            if (!saved && (ins.writes.contains("eax") || ins.reads.contains("eax"))) break;
+            if (saved && eax && ins.mnemonic == "pop" && depth == *saved && i + 2 == code.size() && code[i + 1].flow == Flow::Return) {
+                out.insert(start);
+                break;
+            }
+            depth += *delta;
+            if (saved && depth < *saved) break;
+        }
+    }
+    return out;
+}
+
+std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& kept) {
+    const std::set<Va> keeps = keep_eax(image, facts);
+    std::set<Va> used = kept, out;
+    // (an address in the file, or in the code: what calls the function there reads what it likes)
+    for (const auto& [at, pointer] : image.pointer_list())
+        if (pointer.target && facts.contains(*pointer.target)) used.insert(*pointer.target);
+    std::map<Va, std::set<Va>> left;   // a function -> what EAX can hold where it returns, or goes on to another
+    std::set<Va> shows;                // the functions with a value that is there to be given back: nothing else reads it. And those that go on nobody knows where
+    for (const auto& [start, fact] : facts) {
+        const Function& fn = image.function(start);
+        const std::unordered_map<Va, std::size_t> index = index_of(fn);
+        const std::vector<std::set<Va>> sources = sources_of("eax", fn, index, facts, keeps, true);
+        std::set<Va> read;   // its own values its code reads
+        for (std::size_t i = 0; i < fn.insns.size(); ++i) {
+            const Instruction& ins = fn.insns[i];
+            if (ins.reads.contains("eax") && !sets_constant(ins)) read.insert(sources[i].begin(), sources[i].end());
+            const bool away = (ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && ins.target && !index.contains(*ins.target);
+            const bool unknown = ins.flow == Flow::Jump && !ins.target && !has_table(fn, ins);
+            const auto to = ins.target ? facts.find(*ins.target) : facts.end();
+            const bool given = ins.flow == Flow::Call && to != facts.end() && takes_eax(to->second);
+            if (given || away || unknown || (ins.reads.contains("eax") && !sets_constant(ins)))
+                for (const Va from : sources[i])
+                    if (from > 0) used.insert(from);
+            // (and a method's `mov eax, ecx`, which a constructor gives back whoever reads it)
+            const bool object = ins.mnemonic == "mov" && ins.operands.size() == 2 && is_register(ins.operands[0]) && ins.operands[0].reg == "eax" && is_register(ins.operands[1]) &&
+                                std::ranges::find(fact.reg_args, "ecx") != fact.reg_args.end();
+            if (unknown || object || (away && to == facts.end())) shows.insert(start);
+            if (ins.flow == Flow::None)
+                for (const Operand& o : ins.operands)
+                    if (is_immediate(o) && facts.contains(o.value)) used.insert(o.value);
+            if (ins.flow == Flow::Return) left[start].insert(sources[i].begin(), sources[i].end());
+            if (away && to != facts.end()) left[start].insert(*ins.target);
+        }
+        if (const auto at = left.find(start); at != left.end()) {
+            if (std::ranges::any_of(at->second, [&](Va from) { return from < kElsewhere && !read.contains(from); })) shows.insert(start);
+            std::erase_if(at->second, [](Va from) { return from < kElsewhere; });
+        } else {
+            shows.insert(start);   // (it never returns)
+        }
+    }
+    const auto grow = [&](std::set<Va>& set, const auto& more) {
+        for (std::size_t had = set.size() + 1; had != set.size();) {
+            had = set.size();
+            for (const auto& [start, sources] : left) more(start, sources);
+        }
+    };
+    grow(used, [&](Va start, const std::set<Va>& sources) {
+        if (used.contains(start)) used.insert(sources.begin(), sources.end());
+    });
+    grow(out, [&](Va start, const std::set<Va>& sources) {
+        const Fact& fact = facts.at(start);
+        if (used.contains(start) || fact.result == ResultKind::Float || fact.result == ResultKind::Wide || takes_eax(fact)) return;
+        // (COMCTL32's sub_023C61: `mov eax, [esp + 4] / test byte [eax + 2Ch], 2 / jne the ret`, or what a call of ImageList_... left. It gave back its argument)
+        if (!shows.contains(start) || std::ranges::any_of(sources, [&](Va from) { return from == 0 || out.contains(from); })) out.insert(start);
+    });
+    return out;
+}
+
+std::set<Va> wide_results(Image& image, const Facts& facts) {
+    std::set<Va> read, able;
+    std::map<Va, std::set<Va>> left;   // a function -> the calls whose EDX it can return with
+    for (const auto& [start, fact] : facts) {
+        const Function& fn = image.function(start);
+        const std::unordered_map<Va, std::size_t> index = index_of(fn);
+        const std::vector<std::set<Va>> sources = sources_of("edx", fn, index, facts);
+        bool returns = false, known = true;
+        for (std::size_t i = 0; i < fn.insns.size(); ++i) {
+            const Instruction& ins = fn.insns[i];
+            const bool whole = std::ranges::any_of(ins.operands, [](const Operand& o) { return is_memory(o) ? o.base == "edx" || o.index == "edx" : is_register(o) && o.reg == "edx"; });
+            if (whole && ins.reads.contains("edx") && !sets_constant(ins)) read.insert(sources[i].begin(), sources[i].end());
+            if (ins.flow == Flow::Return) {
+                returns = true;
+                left[start].insert(sources[i].begin(), sources[i].end());
+            } else if (ins.flow == Flow::Jump || ins.flow == Flow::CondJump) {
+                known = known && (ins.target ? index.contains(*ins.target) : has_table(fn, ins));
+            }
+        }
+        if (returns && known && fact.result != ResultKind::Float) able.insert(start);
+    }
+    for (std::size_t had = able.size() + 1; had != able.size();) {
+        had = able.size();
+        std::erase_if(able, [&](Va start) { return !std::ranges::all_of(left[start], [&](Va from) { return able.contains(from); }); });
+    }
+    std::set<Va> out;
+    for (std::vector<Va> work(read.begin(), read.end()); !work.empty();) {
+        const Va start = work.back();
+        work.pop_back();
+        if (able.contains(start) && out.insert(start).second) work.insert(work.end(), left[start].begin(), left[start].end());
+    }
+    return out;
 }
 
 bool gives_nothing_back(const Function& fn) {

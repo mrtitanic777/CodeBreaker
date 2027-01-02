@@ -89,6 +89,21 @@ std::optional<std::int64_t> stack_delta(const Instruction& ins);
 // How every function is called, worked out from the code and the callers the graph knows.
 Facts functions(Image& image, const call_graph::Graph& graph);
 
+// The functions of a 32-bit module that give nothing back: on one of their ways out EAX holds what the caller had in it, or what such a function left, and no
+// code of the module reads their result (`kept`: functions whose result is somebody's, read or not seen). GDI32's BFF497EB gives a value on some ways and
+// leaves EAX alone on another. Nor do those nothing of whose code shows a result: wherever they return, EAX has what a call left there or a value they used for
+// something else themselves (COMCTL32's BFEF3C61, BFED90F7).
+std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& kept);
+
+// The functions of a 32-bit module that put EAX on the stack before they touch it and take it from there as the last thing they do, with no branch between: EAX is
+// after a call of one what it was before, and their callers go on with it. (KERNEL32's BFF7426D, which leaves a critical section: `mov eax, result / push [section] /
+// call BFF7426D / ret`. The callers gave back what was in a variable nothing set.)
+std::set<Va> keep_eax(Image& image, const Facts& facts);
+
+// The functions of a 32-bit module that give back 64 bits, in EDX and EAX: a caller reads what the call left in EDX, and the function puts something there on every
+// way out. KERNEL32's BFF76994 adds two such numbers, QUARTZ's 7D1202C0 multiplies them.
+std::set<Va> wide_results(Image& image, const Facts& facts);
+
 // Whether a 32-bit function's own code shows that it gives nothing back (false: nothing says so). Visual C++ without optimisation loads EAX just before it
 // jumps to the end, `return x;`, and a function that returns nothing comes there without; one with an exception frame puts the chain of handlers back with EAX.
 bool gives_nothing_back(const Function& fn);

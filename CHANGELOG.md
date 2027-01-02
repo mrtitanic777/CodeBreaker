@@ -19,6 +19,15 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 - **32-bit C: more functions are right, and the check sees more** (2027-01-01). A function that hands its second register argument on untouched takes it itself; two joined bytes are widened
   with their sign where the original does so (and a shift of them compares with 0 as a signed number); a slot of the import address table is never a function. In a run, `_ftol` and `_CIpow` take
   their number off the coprocessor's stack, which begins empty. Of Windows 95's GDI32, 688 functions behave as the original (648 before), and all of them compile.
+- **32-bit C: results that were lost, or never there, come out right** (2027-01-01). A result of 64 bits is one number; a function that gives nothing back and leaves EAX as it was is `void`; what a
+  function has in EAX stays its result over a call that gives EAX back as it was (KERNEL32's own way out of a critical section, in dozens of functions); a comparison with the least number there is keeps
+  its sign; and a shift of 64 bits by nothing leaves the number as it is. More calls through a gate or a register have all their arguments. The check no longer takes an import without arguments for one
+  that takes what was pushed for the next call, nor two addresses for different ones because a run laid them elsewhere.
+- **32-bit C: a function whose result nobody reads, and whose code shows none, is `void`** (2027-01-01), where it gave back what its last call, or a pointer it had used, happened to leave.
+- **32-bit C: two calls through one variable hand over the same registers** (2027-01-01), also where the code looks at the value in EDX before it hands it over.
+- **The 32-bit check runs more inputs as Windows would** (2027-01-01): `UnionRect`, `IntersectRect` and `SetRectEmpty` fill their rectangle, an input with the address of one of the module's functions gives the
+  rebuild its own, and memory that only takes what an earlier call left on the stack is no difference.
+- **32-bit: a function that reads or writes through a segment register keeps its own instructions** (2027-01-01), also where it is GS or SS, or an ES its caller loaded: C reads plain memory there.
 - **32-bit: C that calls a slot of the import table no longer stops the build** (2027-01-01): the function that does keeps its own instructions.
 - **16-bit: the check keeps the original's data segments apart** (2027-01-01), and leaves out an input on which the original itself loads something that is no selector.
 - **16-bit C: more of a program's calculations come back right** (2027-01-01). A call of MS-DOS through KERNEL's DOS3Call is read as the interrupt it is, with its registers; a shift of an unsigned

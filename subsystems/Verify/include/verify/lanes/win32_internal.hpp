@@ -104,6 +104,7 @@ public:
     std::map<std::uint64_t, std::int64_t> pointer_calls;              // Services::pointer_calls of the original
     // Where each function of the build starts in the rebuilt DLL -> in the original: a function's address handed on or stored is the original's.
     std::map<std::uint64_t, std::uint32_t> original_of;
+    std::map<std::uint32_t, std::uint32_t> rebuilt_of;                // the other way
     lane_common::FingerprintStore fingerprints;
     emulate::pcode::Lifter* lifter = nullptr;                         // the x86-32 lifter; none: the inputs are guessed
     std::function<std::optional<std::int64_t>(std::string_view, std::string_view)> import_argc;
@@ -188,6 +189,8 @@ std::optional<Handlers> handlers(const Context& context, const Win32Lane::Item& 
 // A rebuild's run with each address of a rebuilt function (`original_of`: where it is -> where the original's is), returned, given to a call or stored, the
 // original function's: a window procedure handed to Windows is the same one in both.
 void name_functions_as_the_original(emulate::Run& run, const std::map<std::uint64_t, std::uint32_t>& original_of);
+// An input as a rebuild's run is given it: where it has the address of one of the original's functions (`rebuilt_of`), the rebuilt one's.
+Win32Lane::Vector with_functions_of_the_rebuild(const Win32Lane::Vector& v, const std::map<std::uint32_t, std::uint32_t>& rebuilt_of);
 std::vector<std::pair<std::string, std::int64_t>> pads_called(const compare::Fingerprint& original);
 
 // Fingerprint one run of `func` in `module`. For a REBUILT image `rebuild_of` is the function's address in the original: its own statics are then

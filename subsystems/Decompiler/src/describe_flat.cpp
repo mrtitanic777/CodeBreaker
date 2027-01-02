@@ -381,13 +381,16 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
                 regs_convention += "/" + std::to_string(a != conventions.cdecl_args.end() ? a->second : 0);
             }
         }
-        const char* convention = !regs_convention.empty() ? regs_convention.c_str() : conventions.thiscall.contains(va) && pop ? "\t__thiscall" : conventions.fastcall.contains(va) && pop ? "\t__fastcall" : "";
+        const char* convention = !regs_convention.empty() ? regs_convention.c_str() : conventions.thiscall.contains(va) && pop ? "\t__thiscall" : conventions.fastcall.contains(va) && pop ? "\t__fastcall" : conventions.keeps_eax.contains(va) && pop ? "\t__keepseax" : "";
         // (a float result, `4f` or `8f`: in ST0 -- its callers read the x87 stack after the call, not EAX)
         line_of[va] = lines.size();
         const auto flt = conventions.floats.find(va);
-        const std::string result = flt != conventions.floats.end() && pop ? std::format("{}\t{}f", *convention ? "" : "\t", flt->second) : "";
+        // (`8`: in EDX and EAX)
+        const std::string result = flt != conventions.floats.end() && pop ? std::format("{}\t{}f", *convention ? "" : "\t", flt->second)
+                                   : conventions.wide.contains(va) && pop ? std::format("{}\t8", *convention ? "" : "\t") : "";
         lines.push_back(std::format("F\t{}\t{}\t{}{}{}", hx(va), out.names.at(va), pop ? *pop : -1, convention, result));
-        if (conventions.results_kept.contains(va)) lines.push_back("resultread\t" + hx(va));
+        if (conventions.results_kept.contains(va) && !conventions.keeps_eax.contains(va)) lines.push_back("resultread\t" + hx(va));
+        if (conventions.no_result.contains(va) && !conventions.keeps_eax.contains(va)) lines.push_back("noresult\t" + hx(va));
         // (a register it reads that nobody gives it, where any value does: 0, for this function)
         if (const auto any = conventions.any_value.find(va); any != conventions.any_value.end())
             for (const std::string& reg : any->second) lines.push_back(std::format("regat\t{}\t{}\t0", hx(va), text::upper(reg)));
@@ -396,7 +399,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         if (const auto args = conventions.cdecl_args.find(va); args != conventions.cdecl_args.end() && pop && *pop == 0 && !*convention) {
             std::string sizes;
             for (std::int64_t i = 0; i < args->second; ++i) sizes += i ? ",4" : "4";
-            lines.push_back(std::format("P\t{}\t-\t{}", hx(va), sizes));
+            lines.push_back(std::format("P\t{}\t{}\t{}", hx(va), conventions.wide.contains(va) ? "8i" : "-", sizes));
         }
     }
     // An import by number is called by its real name when the module that exports it (or that module's definition file) gives

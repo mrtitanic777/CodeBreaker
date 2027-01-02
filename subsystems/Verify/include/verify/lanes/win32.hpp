@@ -108,7 +108,10 @@ public:
     // 77: a C function called through a pointer is recorded with the arguments its caller takes off behind it. wsprintfA and the C library's own leave theirs,
     // wherever that is. Callbacks are counted after the rebuild had its larger limit, and an input on which the original reads its frame's address at 0
     // (fs:[0], taken for a field) is left out.
-    static constexpr int kRev = 77;
+    // 78: an address of the stack is one wherever a run gives it: as the result (COMCTL32's BFED6C4D), and with the number every import answers added to it, the
+    // end of a text in a local (`lstrcpyA(text + LoadStringA(..., text, ...), ...)`, SHLWAPI's StrFromTimeIntervalA).
+    // A function that gives EAX back as it was called with, whose callers go on with it, has lost its result in C (KERNEL32's BFF7426D).
+    static constexpr int kRev = 80;
     static constexpr std::size_t kArity = 8;                        // the arguments every function is given
     static constexpr std::size_t kVaried = 4;                       // of them, those given each constant the function tests in turn (the rest: path by path)
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records

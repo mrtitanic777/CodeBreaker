@@ -38,6 +38,14 @@ void straight_run(const uint8_t *p, size_t n, uint64_t address, Straight &out);
 struct Run;
 // `removes_none`: the import is known to remove nothing. Its caller does then, though not always at once.
 int64_t callee_pops(const Run *r, uint64_t ret, bool removes_none = false);
+// The next call in the straight code from `from` on, a few instructions away: what it goes to (the address, or that of the `slot` that holds it) and the bytes
+// pushed before it.
+struct NextCall {
+    bool found = false, slot = false;
+    uint32_t place = 0;
+    int64_t pushed = 0;
+};
+NextCall next_call(const Run *r, uint64_t from);
 
 // _decode_branchy's answer for one instruction.
 enum { OP_NONE = 0, OP_REG, OP_IMM, OP_MEM };

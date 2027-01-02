@@ -166,6 +166,39 @@ int64_t callee_pops(const Run *r, uint64_t ret, bool removes_none) {
     return given;
 }
 
+NextCall next_call(const Run *r, uint64_t from) {
+    NextCall out;
+    uint8_t code[48];
+    size_t have = sizeof code;
+    while (have >= 12 && ucl().mem_read(r->uc, from, code, have) != UC_ERR_OK)   // (the end of the code can be near)
+        have /= 2;
+    if (have < 12)
+        return out;
+    cs_insn *insn = nullptr;
+    const size_t got = csl().disasm(decoder(), code, have, from, 10, &insn);
+    for (size_t k = 0; k < got; k++) {
+        const char *mn = insn[k].mnemonic, *what = insn[k].op_str;
+        if (!strcmp(mn, "call")) {
+            const uint8_t *const b = code + (insn[k].address - from);
+            if (b[0] == 0xFF && b[1] == 0x15) {
+                out.found = out.slot = true;
+                out.place = uint32_t(little(b + 2, 4));
+            } else if (b[0] == 0xFF && (b[1] == 0xD3 || b[1] == 0xD6 || b[1] == 0xD7)) {   // (call ebx, esi, edi: registers a call keeps)
+                out.found = true;
+                out.place = uint32_t(reg(r->uc, b[1] == 0xD3 ? UC_X86_REG_EBX : b[1] == 0xD6 ? UC_X86_REG_ESI : UC_X86_REG_EDI));
+            }
+            break;
+        }
+        if (!strcmp(mn, "push"))
+            out.pushed += 4;
+        else if ((strcmp(mn, "mov") != 0 && strcmp(mn, "lea") != 0) || starts(what, "esp"))
+            break;
+    }
+    if (got)
+        csl().free(insn, got);
+    return out;
+}
+
 // What a call that ends at `ret` was given on the stack, by the 64 bytes before that.
 static Pushes callee_pops_at(const uint8_t *before, uint64_t ret) {
     csh h = decoder();

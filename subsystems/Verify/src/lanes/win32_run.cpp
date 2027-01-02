@@ -528,9 +528,10 @@ std::pair<std::vector<std::int64_t>, std::vector<std::int64_t>> coverage(const e
 // lane_common::argument writes it -- which input it is, a small constant, or a stack address or an address inside the rebuilt image ("S": those
 // differ by build; a rebuilt body's locals live in its stand-in frame, inside its own image); otherwise the value itself. Reconstructed code
 // refers to the original's data by its literal address, so a pointer into the original image is the same number on both sides and is compared as
-// one: passing the wrong string or the wrong table is a difference.
+// one: passing the wrong string or the wrong table is a difference. `answer`: what every import gave back; a stack address it was added to ("S+") lies as
+// far from the other build's as the address alone.
 std::vector<std::string> call_sequence(const emulate::Run& run, const std::vector<std::int64_t>& inputs,
-                                       const std::optional<std::pair<std::uint64_t, std::uint64_t>>& own) {
+                                       const std::optional<std::pair<std::uint64_t, std::uint64_t>>& own, std::uint32_t answer) {
     lane_common::ArgumentContext arg;
     arg.inputs = inputs;
     arg.small = true;
@@ -543,8 +544,14 @@ std::vector<std::string> call_sequence(const emulate::Run& run, const std::vecto
         const std::string api = Win32Lane::normalise_import(*call.name);
         for (std::size_t i = 0; i < call.args->size(); ++i) (*call.args)[i] = Win32Lane::taken(api, i, (*call.args)[i]);
     }
+    const auto shown = [&](std::int64_t a) {
+        const std::uint32_t value = static_cast<std::uint32_t>(a), base = value - answer;
+        const bool input = std::ranges::find(inputs, std::int64_t{value}) != inputs.end();
+        if (answer >= 0x10000 && !input && base >= Win32Lane::kStackLow && base < Win32Lane::kStackHigh) return std::string("S+");
+        return lane_common::argument(a & 0xFFFFFFFFLL, arg);
+    };
     return lane_common::calls(
-        calls, [&](std::int64_t a) { return lane_common::argument(a & 0xFFFFFFFFLL, arg); },
+        calls, shown,
         [](const std::optional<std::string>& name) { return Win32Lane::normalise_import(name.value_or("?")); },
         [](const std::optional<std::string>& name) { return name && Win32Lane::is_noise(*name); }, Win32Lane::kMaxCalls);
 }
@@ -557,7 +564,9 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
     emulate::Run run;
     try {
         auto lease = context.tracers.acquire();
-        run = lease.get().recorded(fs::to_text(module), emu::FuncSelector{func}, trace_options(context, spec, false, nullptr, rebuild_of ? std::optional<stdfs::path>(context.original) : std::nullopt));
+        run = lease.get().recorded(fs::to_text(module), emu::FuncSelector{func},
+                                  rebuild_of ? trace_options(context, with_functions_of_the_rebuild(spec, context.rebuilt_of), false, nullptr, context.original)
+                                             : trace_options(context, spec, false, nullptr, std::nullopt));
     } catch (const NotFoundError&) {
         throw;
     } catch (const Error& e) {   // one run of many: a trace that failed is no observation, and is never kept
@@ -603,7 +612,9 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
         parts.reach = std::move(reach);
     }
     parts.steps = run.steps ? std::optional<std::int64_t>(static_cast<std::int64_t>(*run.steps)) : std::nullopt;
-    compare::Fingerprint fp = lane_common::fingerprint(run, call_sequence(run, inputs, own), std::move(parts));
+    compare::Fingerprint fp = lane_common::fingerprint(run, call_sequence(run, inputs, own, static_cast<std::uint32_t>(spec.stub_ret.value_or(0))), std::move(parts));
+    // (an address of its own stack given back is one nobody can use, and another in each build)
+    if (fp.ret && *fp.ret >= Win32Lane::kStackLow && *fp.ret < Win32Lane::kStackHigh) fp.ret = Win32Lane::kStackLow;
     if (fp.ret && spec.result == Win32Lane::Result::Pair) {
         if (const emulate::Register* edx = run.results.find("EDX"); edx != nullptr && std::holds_alternative<std::uint64_t>(*edx))
             fp.ret_high = static_cast<std::int64_t>(std::get<std::uint64_t>(*edx));
@@ -622,7 +633,8 @@ std::string vector_text(const Vector& v) { return describe_vector(v); }
 std::optional<emulate::Run> logged_run(const Context& context, const stdfs::path& module, std::uint64_t func, const Vector& spec, std::optional<std::uint64_t> rebuild_of,
                                        emulate::native_trace::StackLog& log, std::uint32_t& entered) {
     try {
-        emu::TraceOptions options = trace_options(context, spec, false, nullptr, rebuild_of ? std::optional<stdfs::path>(context.original) : std::nullopt);
+        emu::TraceOptions options = rebuild_of ? trace_options(context, with_functions_of_the_rebuild(spec, context.rebuilt_of), false, nullptr, context.original)
+                                               : trace_options(context, spec, false, nullptr, std::nullopt);
         options.stack_log = &log;
         auto lease = context.tracers.acquire();
         emulate::Run run = lease.get().recorded(fs::to_text(module), emu::FuncSelector{func}, options);
@@ -633,6 +645,27 @@ std::optional<emulate::Run> logged_run(const Context& context, const stdfs::path
     } catch (const Error&) {   // one run of many, as in trace_fingerprint
         return std::nullopt;
     }
+}
+
+// (GDI32's BFF493B2 compares the function it is given with two of its own, `cmp edx, 0BFF4930Eh`, and so an input has that number: the rebuild compares with where
+// its own is. BFF477A3 does it with one in a variable)
+Vector with_functions_of_the_rebuild(const Vector& v, const std::map<std::uint32_t, std::uint32_t>& rebuilt_of) {
+    const auto at = [&](std::uint32_t value) {
+        const auto found = rebuilt_of.find(value);
+        return found == rebuilt_of.end() ? value : found->second;
+    };
+    Vector out = v;
+    for (std::int64_t& a : out.args)
+        if (const auto value = static_cast<std::uint32_t>(a); at(value) != value) a = at(value);
+    if (out.ecx) out.ecx = at(*out.ecx);
+    if (out.edx) out.edx = at(*out.edx);
+    if (out.mem_init)
+        for (guided::MemInit& m : *out.mem_init) {
+            if (m.data.size() != 4) continue;   // (one place with a value of its own: what an input aims at a comparison)
+            const std::uint32_t value = m.data[0] | (m.data[1] << 8) | (m.data[2] << 16) | (static_cast<std::uint32_t>(m.data[3]) << 24);
+            for (std::size_t i = 0; i < 4; ++i) m.data[i] = static_cast<std::uint8_t>(at(value) >> (8 * i));
+        }
+    return out;
 }
 
 void name_functions_as_the_original(emulate::Run& run, const std::map<std::uint64_t, std::uint32_t>& original_of) {
