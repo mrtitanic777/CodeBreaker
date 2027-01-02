@@ -188,6 +188,13 @@ CB_TEST("build.module_asm32.a_library_that_outgrows_its_place_gets_another", [] 
     for (const Room& o : {gdi, imm, ole}) CB_CHECK((*c + 0x68000 <= o.base || o.base + o.size <= *c) && (*a + 0x11000 <= o.base || o.base + o.size <= *a));
 });
 
+// KERNEL32 is the one file of Windows 95 without relocations (characteristics 210Fh); every other library has them (A18Eh, 210Eh).
+CB_TEST("build.module_asm32.a_file_linked_fixed_is_told_by_its_header", [] {
+    using cb::build::module::internal::is_linked_fixed;
+    CB_CHECK(is_linked_fixed(0x210F) && is_linked_fixed(0x0103));
+    CB_CHECK(!is_linked_fixed(0xA18E) && !is_linked_fixed(0x210E));
+});
+
 // MCM exports variables from the middle of its data, which have no symbol there.
 CB_TEST("build.module_asm32.an_export_in_the_middle_of_an_object_is_moved_to_its_place", [] {
     const cb::fs::ScopedTempDir temp("exports");

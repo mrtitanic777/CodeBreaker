@@ -1062,6 +1062,11 @@ std::optional<std::uint64_t> another_place(const Room& original, std::uint64_t b
     return base;
 }
 
+bool is_linked_fixed(std::uint16_t characteristics) {
+    constexpr std::uint16_t kRelocationsStripped = 0x0001;
+    return (characteristics & kRelocationsStripped) != 0;
+}
+
 std::optional<std::uint64_t> another_place(const stdfs::path& original, const formats::pe::Image& pe, std::uint64_t built_size) {
     const std::uint64_t had = pe.optional_header().image_size, base = pe.optional_header().image_base;
     constexpr std::uint64_t kStep = 0x10000;

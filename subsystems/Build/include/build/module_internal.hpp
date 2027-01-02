@@ -285,6 +285,9 @@ struct Room {
 std::optional<std::uint64_t> another_place(const Room& original, std::uint64_t built_size, const std::vector<Room>& others, std::size_t turn);
 // The same with the libraries beside `original` in its folder.
 std::optional<std::uint64_t> another_place(const stdfs::path& original, const formats::pe::Image& pe, std::uint64_t built_size);
+// Was the file linked /FIXED, by what its header says of it? It always lies at one address and has no relocations: of Windows 95's, KERNEL32 alone. What is
+// rebuilt of it is linked the same way.
+bool is_linked_fixed(std::uint16_t characteristics);
 void move_exports(const stdfs::path& built, const std::map<std::uint32_t, std::uint32_t>& further);
 // `source` as <stem>.asm in the folder, assembled into <stem>.obj by CodeBreaker's own assembler. -> "" or what it said.
 std::string assemble32(const stdfs::path& folder, const std::string& stem, const std::string& source);

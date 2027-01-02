@@ -926,6 +926,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       "option quiet, map, caseexact",
                                       std::format("option modname='{}'", iface.name),
                                       std::format("option offset=0x{:X}", image_base)};
+    static const std::string kNoRelocations = "option norelocs";
+    if (is_linked_fixed(pe.header().characteristics)) lines.push_back(kNoRelocations);
     // The original's DOS part, where it is a program of its own and not the usual message: XCOPY32 and REGEDIT are used from DOS as well.
     constexpr std::uint32_t kMessageEnds = 0x200;
     const Bytes program = fs::read_file(original);
@@ -1053,6 +1055,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     std::optional<stdfs::path> image = link();
     if (const auto moved = image ? another_place(original, pe, formats::pe::Image::open(*image).optional_header().image_size) : std::nullopt) {
         std::ranges::replace(lines, std::format("option offset=0x{:X}", image_base), std::format("option offset=0x{:X}", *moved));
+        std::erase(lines, kNoRelocations);   // (its new place may be another's)
         b.absent.clear();
         image = link();
     }
