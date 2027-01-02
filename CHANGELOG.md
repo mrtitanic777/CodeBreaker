@@ -7,6 +7,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+## 4.1.0 — 2027-01-01
+
+- **Converting no longer crashes now and then between two steps** (2027-01-01). When a step was quiet for a moment, the text of its progress was freed and then read
+  again. Windows XP ended the program for it, right after the last function was decompiled. It was so since 4.0.0, on every system.
+- **What CodeBreaker converts goes onto the desktop, each program in a folder of its own** (2027-01-01): `game.exe` becomes the folder `game` there, or `game_2`
+  when there is one already. That holds for the one-file program; on a USB stick it stays on the stick, and the setting "Converted source folder" chooses another
+  place. `tidy-state` never looks at the desktop.
 - **Windows 2000's debug symbols are read** (2027-01-01). Microsoft's symbols for Windows 2000 keep the names in a `.PDB` beside each `.DBG`. With both under the work folder's `reference`,
   functions and variables of the build they belong to get Microsoft's own names, and the C is split into the object files the program was linked from, as with Windows NT 4's `.DBG` files. Programs whose
   code was reordered after linking (the kernel, WIN32K, NTDLL) get them in the right places, and symbols that are off by the same distance everywhere are left alone.
@@ -40,14 +47,6 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   long is one without a sign; numbers of 4 bytes with a fraction are `float`, and the words for joined, cut and rounded numbers have their bodies, so that OLE2DISP's conversions compile.
 - **A Windows 95 driver with a second export behind the end of its table of entries links again** (2027-01-01): SBAWE, the last of the 208 drivers that did not.
 - **A 32-bit program that was linked without relocations is rebuilt without them** (2027-01-01), as KERNEL32 of Windows 95 is.
-
-## 4.1.0 — 2027-01-01
-
-- **Converting no longer crashes now and then between two steps** (2027-01-01). When a step was quiet for a moment, the text of its progress was freed and then read
-  again. Windows XP ended the program for it, right after the last function was decompiled. It was so since 4.0.0, on every system.
-- **What CodeBreaker converts goes onto the desktop, each program in a folder of its own** (2027-01-01): `game.exe` becomes the folder `game` there, or `game_2`
-  when there is one already. That holds for the one-file program; on a USB stick it stays on the stick, and the setting "Converted source folder" chooses another
-  place. `tidy-state` never looks at the desktop.
 - **Linking several programs at once no longer mixes up their calls into Windows** (2027-01-01). When CodeBreaker linked several Windows programs side by side in one
   process, a program could now and then get a jump to the wrong imported function, without an error. Each link keeps its own now. For Alpha and MIPS the address of one
   import also no longer runs into the next one's.
@@ -141,6 +140,10 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   the object's address and run on into the real one: that one was taken for part of them, and the class's table kept the original's address (OLE32, COMDLG32, DIGSIG of Windows NT 4.0).
   A loop that begins with its switch came back as one call through the table's first word: the C library's `__strgtold12`, which reads a number, in 14 programs. An empty text among
   the code is a text (T1INSTAL).
+- **32-bit: a class's table right behind a jump table keeps its methods** (2027-01-01). Such a table among the code was read as more of the jump table before it, and what it points at was
+  no function. Found as well: a function behind a variable among the code that holds an address, and one behind an identifier made on one of Digital's machines (11 methods of OLEAUT32).
+- **32-bit C: a loop over a table ends at the table's own end** (2027-01-01). It was written with the name of the variable behind the table, which is somewhere else once the C is built again
+  (PSXSS wrote past its table). A table of texts, each in a place of the same size, is one table where a loop walks it up to the next name (OIPRT400).
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

@@ -141,6 +141,7 @@ struct Kept {
     std::set<Va> read;       // the tables of bytes or words beside the code that `mov dl, [eax + table]` reads: a `switch`'s case numbers
     bool driver = false;     // a program of the kernel's side: its functions read and write ports
     std::set<Va> slots;      // the import address table's (with_import_slots)
+    std::set<Va> pointers;   // the variables among the code that hold an address, where something names them
 };
 Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> sections) {
     const Va base = static_cast<Va>(image.header().image_base);
@@ -167,13 +168,18 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
                                                                   ((byte_at(at - 3) == 0xFF && byte_at(at - 2) == 0x24 && (byte_at(at - 1) & 0xC7) == 0x85) ||
                                                                    (byte_at(at - 2) == 0xFF && (byte_at(at - 1) & 0xF8) == 0xA0 && (byte_at(at - 1) & 7) != 4)))
             if (const auto table = word(at)) jumps.insert(*table);
+    // (a table the code names for something else than a jump ends the jump table right before it: OLEAUT32 has the methods of its classes there)
+    std::set<Va> named;
+    for (const Va at : places)
+        if (section_holding(sections, at) != nullptr)
+            if (const auto table = word(at); table && !jumps.contains(*table) && std::ranges::binary_search(places, *table)) named.insert(*table);
     const auto a_jump_table = [&](Va at) {   // (its first cases may not be there: the table's address is then some words before it)
         const auto j = jumps.upper_bound(at);
         return j != jumps.begin() && at - *std::prev(j) <= 32;
     };
     const auto handler = [&](std::optional<Va> at) { return at && section_holding(sections, *at) != nullptr && byte_at(*at) == 0x8B && byte_at(*at + 1) == 0x65; };
     const auto outer = [](std::optional<Va> w) { return w && (*w == 0xFFFFFFFF || *w < 64); };
-    std::set<Va> out, read;
+    std::set<Va> out, read, pointers;
     const auto reads_it = [&](Va at) {   // (`mov r8, [reg + table]`, `movzx`, `movsx`; not where the byte before is as well `mov reg, number`)
         const std::uint8_t modrm = byte_at(at - 1);
         if ((modrm & 0xC0) != 0x80 || (modrm & 7) == 4 || modrm >= 0xB8) return false;
@@ -201,7 +207,7 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
         const bool follows = i > 0 && at - places[i - 1] == 4;
         const bool overlaps = (i > 0 && at - places[i - 1] < 4) || (i + 1 < places.size() && places[i + 1] - at < 4);
         const bool in_code = section_holding(sections, at) != nullptr;
-        in_jumps = in_code && (jumps.contains(at) || (follows ? in_jumps : a_jump_table(at)));
+        in_jumps = in_code && (jumps.contains(at) || (!named.contains(at) && (follows ? in_jumps : a_jump_table(at))));
         if (in_jumps || overlaps) continue;
         const auto target = word(at);
         if (!target || section_holding(sections, *target) == nullptr) continue;
@@ -209,7 +215,10 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
             read.insert(*target);
             continue;
         }
-        if (std::ranges::binary_search(places, *target)) continue;   // (a pointer kept there: the ones a thunk calls through)
+        if (std::ranges::binary_search(places, *target)) {   // (a pointer kept there: the ones a thunk calls through)
+            pointers.insert(*target);
+            continue;
+        }
         if (!in_code) {
             if (handler(target)) continue;
             if (handler(word(at + 4)) && outer(word(at - 4))) continue;
@@ -229,7 +238,7 @@ Kept addresses_kept(const pe::Image& image, std::span<const CodeSection> section
     }
     for (const Va table : read) out.erase(table);
     for (const Va back : behind) out.erase(back);
-    return {std::move(out), std::move(places), std::move(read), image.optional_header().subsystem == 1};
+    return {std::move(out), std::move(places), std::move(read), image.optional_header().subsystem == 1, std::move(pointers)};
 }
 
 // Whether a short text lies at `at`: three printable characters or more and a zero, or an empty one before another. `QSUVWh` and a zero is a function
@@ -255,13 +264,14 @@ bool inside_a_text(std::span<const std::uint8_t> data, std::size_t at, std::size
 }
 
 // Whether an identifier of COM's lies at `at`: one of Microsoft's own ({000214E4-0000-0000-C000-000000000046}), or one made from the clock in 1994 to 1998
-// ({..-..-11CF-A7EB-..}), or before that on one of Microsoft's own machines ({9BFBBC02-EFF1-101A-84ED-00AA00341D07}).
+// ({..-..-11CF-A7EB-..}), or before that on one of Microsoft's own machines ({9BFBBC02-EFF1-101A-84ED-00AA00341D07}) or one of Digital's
+// ({1CF2B120-547D-101B-8E65-08002B2BD119}: OLEAUT32's).
 bool identifier(std::span<const std::uint8_t> data, std::size_t at) {
     if (data.size() < 16 || at > data.size() - 16) return false;
     const std::span<const std::uint8_t> b = data.subspan(at, 16);
     static constexpr std::array<std::uint8_t, 12> own{0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
     return std::ranges::equal(b.subspan(4), own) || (b[7] == 0x11 && b[6] >= 0xCD && b[6] <= 0xD2 && (b[8] & 0xC0) == 0x80) ||
-           ((b[7] & 0xF0) == 0x10 && (b[8] & 0xC0) == 0x80 && b[10] == 0 && b[11] == 0xAA && b[12] == 0);
+           ((b[7] & 0xF0) == 0x10 && (b[8] & 0xC0) == 0x80 && ((b[10] == 0 && b[11] == 0xAA && b[12] == 0) || (b[10] == 0x08 && b[11] == 0 && b[12] == 0x2B)));
 }
 
 // The register a name of it belongs to, among those a function keeps for its caller: 0 ebx, 1 esi, 2 edi, 3 ebp; -1 for the others.
@@ -507,6 +517,7 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
         return b(1) == 0xC3 || b(1) == 0xCC || b(1) == 0x90 || b(1) == 0 || (b(2) == 0x66 && b(1) == 0xCB) || (b(5) == 0xE9 && decoded.contains(k - 5)) || (b(2) == 0xEB && decoded.contains(k - 2)) ||
                (b(2) == 0x8B && (b(1) == 0xC0 || b(1) == 0xFF || b(1) == 0xC9)) ||
                (b(2) == 0xFF && ((b(1) & 0xF8) == 0xE0 || (b(1) & 0xF8) == 0x20)) || (b(3) == 0xFF && (b(2) & 0xF8) == 0x60) || (b(6) == 0xFF && (b(5) == 0x25 || (b(5) & 0xF8) == 0xA0)) || section_holding(sections, before) != nullptr ||
+               kept.pointers.contains(k - 4) ||   // (a variable of its own between two functions: where a class of OLEAUT32's finds its texts)
                behind_a_change_of_base(sec, at) || behind_a_table(sec, k);
     };
     std::set<Va> followed;

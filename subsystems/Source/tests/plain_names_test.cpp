@@ -255,6 +255,24 @@ CB_TEST("source.plain_names.a_loop_ends_at_the_end_of_its_own_table", [] {
     CB_CHECK(g.says("while (p < (int4 *)((int4)((char *)Before + 0x2c)))"));
     CB_CHECK(!g.says("Before + 0x34"));
 });
+// The same where the decompiler wrote the name of the variable behind the table: built again, that one is somewhere else. What the variable holds is no end.
+CB_TEST("source.plain_names.a_loop_does_not_end_at_the_next_variables_name", [] {
+    Fixture f;
+    f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402050, "_Before"}, {0x402070, "_Next"}, {0x402080, "_cDone"}};
+    f.add(0x401140, "Look", "int4 Look(int4 a1)\n\n{\n  int4 *p;\n  p = (int4 *)0x402050;\n  do {\n    *p = a1;\n    p = p + 1;\n  } while (p < &iRam00402070);\n  return (int4)p < iRam00402070;\n}");
+    pn::write(f.program, f.evidence);
+    CB_CHECK(f.says("while (p < (int4 *)((int4)((char *)Before + 0x20)))"));
+    CB_CHECK(f.says("return (int4)p < Next"));
+});
+
+// A table of texts, each in a place of the same size: only the first has the name, and a walk up to the next name says that all of it is the table.
+CB_TEST("source.plain_names.a_table_of_texts_is_one", [] {
+    Fixture f;
+    f.evidence.symbols = {{0x402000, "_szNames"}, {0x402050, "_Before"}, {0x402070, "_Next"}};
+    f.add(0x401140, "Look", "int4 Look(int4 a1)\n\n{\n  uint4 p;\n  p = 0x402000;\n  do {\n    sub_001080(p,a1);\n    p = p + 0x20;\n  } while (p < 0x402050);\n  return 0;\n}");
+    pn::write(f.program, f.evidence);
+    CB_CHECK(f.says("while (p < ((int4)((char *)szNames + 0x50)))"));
+});
 
 // ADVAPI32's key schedule is filled from index 1: `preS + 2fh + j` is the table behind preS, counted from one.
 CB_TEST("source.plain_names.a_table_counted_from_one_is_itself", [] {
