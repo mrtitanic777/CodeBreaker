@@ -839,6 +839,28 @@ void PrintC::opIntZext(const PcodeOp *op,const PcodeOp *readOp)
     opFunc(op);
 }
 
+// CodeBreaker: `shrd eax, edx, cl` is `eax >> n | edx << 32 - n`, and with n = 0 the second half is nothing. In C a shift by all the bits of a number is not defined,
+// and the processor shifts by 0 there: KERNEL32's BFF9B860 (a number of 64 bits shifted right) gave `low | high`. Written in two steps, `edx << 1 << 31 - n`, it is
+// nothing for 0 and the same for the others. Only where n is known to be less than the number of bits.
+bool PrintC::shiftByRest(const OpToken *tok,const PcodeOp *op)
+
+{
+  const Varnode *amount = op->getIn(1);
+  const int4 bits = 8 * op->getOut()->getSize();
+  if ((bits != 32 && bits != 64) || !amount->isWritten() || !amount->isImplied()) return false;
+  const PcodeOp *sub = amount->getDef();
+  if (sub->code() != CPUI_INT_SUB || !sub->getIn(0)->isConstant() || sub->getIn(0)->getOffset() != (uintb)bits) return false;
+  if (sub->getIn(1)->isConstant() || sub->getIn(1)->getNZMask() >= (uintb)bits) return false;
+  pushOp(tok,op);
+  pushOp(tok,op);
+  pushVn(op->getIn(0),op,mods);
+  push_integer(1,4,false,syntax,(Varnode *)0,op,0);
+  pushOp(&binary_minus,sub);
+  push_integer(bits - 1,4,false,syntax,(Varnode *)0,sub,0);
+  pushVn(sub->getIn(1),sub,mods);
+  return true;
+}
+
 void PrintC::opIntSext(const PcodeOp *op,const PcodeOp *readOp)
 
 {
