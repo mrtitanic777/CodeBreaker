@@ -81,6 +81,8 @@ namespace {
 class Reordering {
 public:
     void add(std::uint32_t from, std::uint32_t to) { moves_.emplace_back(from, to); }
+    bool empty() const { return moves_.empty(); }
+    std::uint32_t first() const { return moves_.front().first; }   // where the linker put the first of it
     void sort() { std::stable_sort(moves_.begin(), moves_.end(), [](const auto& a, const auto& b) { return a.first < b.first; }); }
 
     // nullopt: what was there is no longer in the image.
@@ -199,6 +201,7 @@ std::vector<LinkedObject> linked_objects(ByteView block) {
 struct ProgramDatabase {
     std::map<core16::SegOff, std::string> publics;
     std::vector<LinkedObject> objects;
+    std::vector<std::uint32_t> segment_sizes;   // as linked, from segment 1
 };
 
 // The streams of a 2.00 .PDB, each put together from its pages; throws for a file that is not one.
@@ -253,7 +256,7 @@ std::optional<ProgramDatabase> program_database(ByteView file, std::uint32_t sig
     r.seek(20);
     const std::uint32_t records = r.u16();
     r.seek(24);
-    const std::uint32_t modules_size = r.u32(), pieces_size = r.u32();
+    const std::uint32_t modules_size = r.u32(), pieces_size = r.u32(), map_size = r.u32();
     constexpr std::uint64_t kHeader = 64;
     ProgramDatabase out;
     if (records >= streams.size()) throw FormatError("PDB", 0, "no stream of names");
@@ -294,6 +297,17 @@ std::optional<ProgramDatabase> program_database(ByteView file, std::uint32_t sig
         }
     }
     std::erase_if(out.objects, [](const LinkedObject& o) { return o.name.empty() || o.spans.empty(); });
+    if (map_size >= 4) {   // the segments: twenty bytes each, the last four the size
+        const std::uint64_t map = kHeader + modules_size + pieces_size;
+        r.seek(map);
+        const std::uint32_t segments = r.u16();
+        for (std::uint32_t i = 0; i < segments && 4 + (i + 1) * 20 <= map_size; ++i) {
+            r.seek(map + 4 + std::uint64_t{i} * 20 + 16);
+            const std::uint32_t size = r.u32();
+            if (size == 0xFFFFFFFFu) break;   // (the one for absolute values)
+            out.segment_sizes.push_back(size);
+        }
+    }
     return out;
 }
 
@@ -309,7 +323,7 @@ std::optional<SeparateDebug> read_dbg(ByteView data, ByteView database) {
         r.u16();
         out.timestamp = r.u32();
         r.skip(12);   // the checksum, the image's base and size
-        const std::uint32_t sections = r.u32(), exported = r.u32(), directory = r.u32();
+        const std::uint32_t sections = r.u32(), exported = r.u32(), directory = r.u32(), alignment = r.u32();
         std::map<std::uint32_t, std::uint32_t> bases;   // segment number -> rva, as linked
         for (std::uint32_t i = 0; i < sections; ++i) {
             r.seek(48 + std::uint64_t{i} * 40 + 12);
@@ -346,6 +360,14 @@ std::optional<SeparateDebug> read_dbg(ByteView data, ByteView database) {
             try {
                 kept = program_database(database, signature).value_or(ProgramDatabase{});
             } catch (const FormatError&) {   // damaged, or a later format: what the .DBG has itself stays
+            }
+        }
+        if (!moved.empty() && !kept.segment_sizes.empty() && alignment != 0) {
+            // The names' places are those before the reordering, and the headers give the sections' after it: each section lay behind the one before.
+            std::uint64_t at = moved.first() != 0 ? moved.first() : bases[1];
+            for (std::size_t i = 0; i < kept.segment_sizes.size() && i < sections; ++i) {
+                bases[static_cast<std::uint32_t>(i + 1)] = static_cast<std::uint32_t>(at);
+                at = (at + kept.segment_sizes[i] + alignment - 1) / alignment * alignment;
             }
         }
         const std::map<core16::SegOff, std::string> publics = codeview_block.empty() ? std::move(kept.publics) : codeview(codeview_block);

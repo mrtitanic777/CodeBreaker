@@ -152,7 +152,7 @@ struct DbgFile {
 };
 
 // A 2.00 .PDB with these names and objects (segments from 1).
-Bytes pdb_file(std::uint32_t signature, const std::vector<Public>& publics, const std::vector<LinkedFrom>& objects) {
+Bytes pdb_file(std::uint32_t signature, const std::vector<Public>& publics, const std::vector<LinkedFrom>& objects, const std::vector<std::uint32_t>& segments = {}) {
     Bytes about, names, modules, pieces;
     for (const std::uint32_t v : {19970604u, signature, 1u}) put32(about, v);
     for (const Public& p : publics) {
@@ -177,13 +177,22 @@ Bytes pdb_file(std::uint32_t signature, const std::vector<Public>& publics, cons
         while (modules.size() % 4) put8(modules, 0);
         for (const std::uint32_t v : {std::uint32_t{objects[i].segment}, objects[i].offset, objects[i].size, 0u, static_cast<std::uint32_t>(i), 0u, 0u}) put32(pieces, v);
     }
+    Bytes map;
+    put16(map, static_cast<unsigned>(segments.size() + 1));
+    put16(map, static_cast<unsigned>(segments.size() + 1));
+    for (std::size_t i = 0; i <= segments.size(); ++i) {
+        map.insert(map.end(), 16, 0);
+        put32(map, i < segments.size() ? segments[i] : 0xFFFFFFFFu);   // (the last is for absolute values)
+    }
     Bytes debug;
     for (const std::uint32_t v : {0xFFFFFFFFu, 19970606u, 1u, 0u, 0u, 4u}) put32(debug, v);   // (the names are stream 4)
     put32(debug, static_cast<std::uint32_t>(modules.size()));
     put32(debug, static_cast<std::uint32_t>(pieces.size()));
+    put32(debug, static_cast<std::uint32_t>(map.size()));
     debug.insert(debug.end(), 64 - debug.size(), 0);
     debug.insert(debug.end(), modules.begin(), modules.end());
     debug.insert(debug.end(), pieces.begin(), pieces.end());
+    debug.insert(debug.end(), map.begin(), map.end());
 
     constexpr std::size_t kPage = 1024;
     Bytes pages, root, numbers;   // (the pages after the first)
@@ -313,7 +322,8 @@ Bytes dbg_file(const DbgFile& f) {
     put32(file, static_cast<std::uint32_t>(f.sections.size()));
     put32(file, 0);
     put32(file, static_cast<std::uint32_t>(parts.size() * 28));
-    file.insert(file.end(), 12, 0);
+    put32(file, 0x1000);   // the sections' alignment
+    file.insert(file.end(), 8, 0);
     for (const std::uint32_t at : f.sections) {
         file.insert(file.end(), 12, 0);
         put32(file, at);
@@ -569,6 +579,20 @@ CB_TEST("naming.names.a_dbg_file_with_its_names_in_a_pdb", [] {
     for (std::size_t n = 0; n < pdb.size(); n += 7) CB_CHECK(nm::read_dbg(dbg, cb::ByteView(pdb).first(n)).has_value());
 });
 
+CB_TEST("naming.names.a_pdb_of_a_reordered_image_gives_the_final_places", [] {
+    // linked with its code at 0x2000 (0x1800 bytes of it) and its data behind that, at 0x4000; then the code moved down and was cut in two
+    DbgFile f;
+    f.sections = {0x1000, 0x3000};   // (the headers have the final places)
+    f.database = "moved.pdb";
+    f.signature = 5;
+    f.moved = {{0x2000, 0x1100}, {0x2100, 0x1000}, {0x2200, 0}, {0x4000, 0x3000}};
+    const auto got = nm::read_dbg(dbg_file(f), pdb_file(5, {{1, 0x8, "_First"}, {1, 0x108, "_Second"}, {1, 0x208, "_Dropped"}, {2, 0x10, "_Data"}}, {{"both.obj", 1, 0x80, 0x100}}, {0x1800, 0x20}));
+    CB_CHECK(got.has_value());
+    CB_CHECK(got->symbols == (std::map<std::uint32_t, std::string>{{0x1108, "_First"}, {0x1008, "_Second"}, {0x3010, "_Data"}}));
+    CB_CHECK_EQ(got->objects.size(), 1U);
+    CB_CHECK(got->objects[0].spans == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{0x1180, 0x80}, {0x1000, 0x80}}));
+});
+
 // ---- the bodies of real modules --------------------------------------------------------------------------------------------------------------
 
 CB_TEST("naming.names.the_bodies_of_a_32_bit_module", [] {
@@ -779,6 +803,18 @@ CB_TEST("naming.names.a_dbg_file_names_only_the_build_with_its_link_time", [] {
     w.put_reference("LZ32.DBG", dbg_file(apart));
     w.put_reference("lzdll.pdb", pdb_file(77, f.publics, f.objects));
     CB_CHECK(cb::naming::names::Namer(w.services()).debug_names(w.lz32).at(base + 0x1057) == (nm::NameSource{"CloseIt", "LZ32.DBG"}));
+    // symbols of the program before something moved all of it: every export they name is as far off, so none is believed
+    DbgFile shifted;
+    shifted.timestamp = f.timestamp;
+    shifted.sections = f.sections;
+    for (const cb::formats::pe::Export& e : image.exports())
+        if (e.name && !e.name->empty()) shifted.coff.push_back({"_" + *e.name, e.rva - 0x30});
+    CB_CHECK(shifted.coff.size() >= 3);
+    w.put_reference("LZ32.DBG", dbg_file(shifted));
+    CB_CHECK(cb::naming::names::Namer(w.services()).debug_names(w.lz32).empty());
+    shifted.coff.front().rva += 0x30;   // (one where they say it is: they are)
+    w.put_reference("LZ32.DBG", dbg_file(shifted));
+    CB_CHECK(!cb::naming::names::Namer(w.services()).debug_names(w.lz32).empty());
     // another build's, or another processor's: nothing
     ++f.timestamp;
     w.put_reference("LZ32.DBG", dbg_file(f));

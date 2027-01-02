@@ -8,7 +8,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 ## Unreleased
 
 - **Windows 2000's debug symbols are read** (2027-01-01). Microsoft's symbols for Windows 2000 keep the names in a `.PDB` beside each `.DBG`. With both under the work folder's `reference`,
-  functions and variables of the build they belong to get Microsoft's own names, and the C is split into the object files the program was linked from, as with Windows NT 4's `.DBG` files.
+  functions and variables of the build they belong to get Microsoft's own names, and the C is split into the object files the program was linked from, as with Windows NT 4's `.DBG` files. Programs whose
+  code was reordered after linking (the kernel, WIN32K, NTDLL) get them in the right places, and symbols that are off by the same distance everywhere are left alone.
 - **Linking several programs at once no longer mixes up their calls into Windows** (2027-01-01). When CodeBreaker linked several Windows programs side by side in one
   process, a program could now and then get a jump to the wrong imported function, without an error. Each link keeps its own now. For Alpha and MIPS the address of one
   import also no longer runs into the next one's.

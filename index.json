@@ -1925,7 +1925,7 @@
       "exports": [],
       "linked": true,
       "files": 71,
-      "lines": 17569,
+      "lines": 17591,
       "publicHeaderLines": 2871,
       "largestFile": "src/flat_thunk.cpp",
       "largestFileLines": 1453
@@ -1957,10 +1957,10 @@
       "exports": [],
       "linked": true,
       "files": 22,
-      "lines": 5638,
+      "lines": 5692,
       "publicHeaderLines": 660,
       "largestFile": "tests/names_test.cpp",
-      "largestFileLines": 1244
+      "largestFileLines": 1280
     },
     {
       "binary": "Toolchain.lib",
@@ -2474,7 +2474,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1689445,
+    "lines": 1689521,
     "exports": 116
   }
 }

@@ -41,6 +41,24 @@ bool is_plain_segment(std::string_view name) {
 
 std::string plain_upper(std::string_view name) { return text::upper(symbols::demangle::plain(name).name); }
 
+// Whether every export these symbols name lies the same distance from where they say it is (three at least): the program was changed after
+// they were made (Windows 2000's RSABASE.DLL, by 48 bytes), and each name would be given to a place beside its own.
+bool all_moved(const std::map<std::uint32_t, std::string>& found, const std::map<std::string, std::uint32_t>& exports) {
+    std::map<std::string, std::uint32_t> places;
+    for (const auto& [rva, name] : found) places.try_emplace(plain_upper(name), rva);
+    std::size_t named = 0;
+    std::uint32_t distance = 0;
+    for (const auto& [name, rva] : exports) {
+        const auto at = places.find(name);
+        if (at == places.end()) continue;
+        const std::uint32_t off = rva - at->second;
+        if (off == 0 || (named != 0 && off != distance)) return false;
+        distance = off;
+        ++named;
+    }
+    return named >= 3;
+}
+
 std::string_view first_part(std::string_view text, std::string_view separator) { return text.substr(0, text.find(separator)); }
 
 bool is_digits(std::string_view s) { return !s.empty() && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; }); }
@@ -155,7 +173,7 @@ struct Namer::Impl {
                         if (found && !found->symbols.empty()) break;
                     }
                 }
-                if (!found || found->symbols.empty()) continue;
+                if (!found || found->symbols.empty() || all_moved(found->symbols, pe_exports)) continue;
                 const std::string where = fs::to_text(p.filename());
                 for (const auto& [rva, name] : found->symbols) out.names.try_emplace(image_base + rva, symbols::names::NameSource{symbols::demangle::plain(name).name, where});
                 for (const symbols::names::SeparateDebug::Object& object : found->objects) {
