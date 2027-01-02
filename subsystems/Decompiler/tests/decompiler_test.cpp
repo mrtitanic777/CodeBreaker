@@ -237,6 +237,12 @@ CB_TEST("decompile.decompiler.split_notes", [] {
     CB_CHECK(!s.notes.l2_exact_json);
     CB_CHECK_EQ(cb::translate::l2::to_json(*s.notes.l2).at("name").get<string>(), "f");
 
+    // a place in the upper half of the 64-bit addresses is no global of the program: the function is kept, and the globals beside it
+    const dc::Split far_away = dc::split_notes(arena, "/*@G 9024848b48fffffc 8 */\n/*@G 401000 4 */\nint h(void)\n{\n}\n");
+    CB_CHECK_EQ(far_away.text, "int h(void)\n{\n}\n");
+    CB_CHECK_EQ(far_away.notes.globals.size(), std::size_t{1});
+    CB_CHECK_EQ(far_away.notes.globals[0].address, 0x401000);
+
     // nothing before the C: the text is as it was; notes are only on the lines before it
     const dc::Split plain = dc::split_notes(arena, "int g(void)\n{\n  /*@G 1 2 3 */\n}\n");
     CB_CHECK_EQ(plain.text, "int g(void)\n{\n  /*@G 1 2 3 */\n}\n");
@@ -1628,6 +1634,30 @@ CB_TEST("decompile.decompiler.a_function_goes_on_after_a_breakpoint", [] {
     CB_CHECK_EQ(dt_has(texts.at("goes_on"), "0x55") ? string() : texts.at("goes_on"), string());
     CB_CHECK_EQ(dt_has(texts.at("stops"), "0x66") ? texts.at("stops") : string(), string());
     CB_CHECK_EQ(dt_has(texts.at("padded"), "0x77") ? texts.at("padded") : string(), string());
+});
+
+// A word of what one call left in a buffer, stored in a local another call is handed the address of: `mov eax, [buffer] / mov [length], ax`. Nobody had set the
+// buffer, so what the call left there counted as nothing, and the stores were cut (the length of the path of Windows NT 4's event log).
+CB_TEST("decompile.decompiler.a_part_of_what_a_call_left_is_stored", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    // push ebp / mov ebp, esp / sub esp, 20h / lea eax, [ebp-10h] / push eax / call fill / mov eax, [ebp-10h] / mov [ebp-18h], ax / mov [ebp-16h], ax /
+    // lea ecx, [ebp-18h] / push ecx / call fill / mov esp, ebp / pop ebp / ret; at 40h, fill: ret 4
+    cb::Bytes code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x20, 0x8D, 0x45, 0xF0, 0x50, 0xE8, 0x31, 0x00, 0x00, 0x00, 0x8B, 0x45, 0xF0, 0x66, 0x89,
+                      0x45, 0xE8, 0x66, 0x89, 0x45, 0xEA, 0x8D, 0x4D, 0xE8, 0x51, 0xE8, 0x1D, 0x00, 0x00, 0x00, 0x8B, 0xE5, 0x5D, 0xC3};
+    code.resize(0x40, 0x90);
+    code.insert(code.end(), {0xC2, 0x04, 0x00});
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\t43\nF\t10000000\tputs\t0\t__stdcall\t4\nF\t10000040\tfill\t4\t__stdcall\t4\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    const string& text = texts.at("puts");
+    CB_CHECK_EQ(dt_has(text, "Stack_1c = ") && dt_has(text, "Stack_1a = ") ? string() : text, string());
 });
 
 // A DOS function reads the table of its switch through CS, which its address does not tell: the segment is the one it was found in (NET.EXE's 1233E lies in the

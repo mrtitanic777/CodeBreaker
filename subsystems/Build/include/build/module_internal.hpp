@@ -260,6 +260,10 @@ private:
 std::optional<Pieces32::Section> section_found_by_name(const formats::pe::Image& pe);
 // Whether the header declares (`#pragma aux name .. parm .. [ecx] [edx] value ..`) that a function takes an argument in that register.
 bool takes_register(std::string_view header, std::string_view name, std::string_view in);
+// The place a C text calls by its address (`func_0x63595914()`) where the module has no function of a name: linked, it would be an empty stand-in.
+std::optional<std::uint64_t> calls_an_unknown_place(std::string_view text, const std::function<bool(std::uint64_t)>& is_function);
+// Those of an object's names that only an empty stand-in has, `, ` between them.
+std::string missing_of(const std::vector<std::string>& names, const std::vector<std::string>& absent);
 // Whether a C text calls `name` with fewer arguments than `words`.
 bool gives_fewer_than(std::string_view text, std::string_view name, std::uint32_t words);
 // Whether a 32-bit function begins as one of Microsoft's 64-bit helpers does (_allmul, _aulldiv ..., with no name in the program): written as assembly, their

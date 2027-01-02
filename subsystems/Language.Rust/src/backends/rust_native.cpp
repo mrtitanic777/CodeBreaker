@@ -195,25 +195,35 @@ public:
         for (std::size_t k = 0;; ++k) {
             const std::string as = k == 0 ? name : name + "_" + std::to_string(k + 1);
             const auto it = records_.find(as);
-            if (it != records_.end() && it->second.first == r) return as;
+            if (it != records_.end() && it->second.type == r) return as;
             if (it != records_.end()) continue;
-            records_.emplace(as, std::pair{r, std::string()});   // (known before its fields are written: one may point to it)
+            records_.emplace(as, Record{r, {}, {}});   // (known before its fields are written: one may point to it)
             std::string text = "#[repr(C, packed)]\n#[derive(Clone, Copy)]\npub struct " + as + " {\n";
             std::uint64_t at = 0;
             for (const ir::RecordField& f : r.fields) {
                 if (f.pad) continue;
                 const TypeP ft = rn_type(f.type);
-                if (f.offset < at) throw Decline("a structure whose fields overlap (" + as + ")");
+                std::string written;
+                try {
+                    written = type(ft);
+                } catch (const Decline&) {   // (only what reads the field is not written)
+                }
+                // (read by its place where it is used: a field over another, one past the structure's end)
+                if (written.empty() || f.offset < at || (r.size != 0 && f.offset + size(ft) > r.size)) {
+                    records_.at(as).apart.insert(f.name);
+                    continue;
+                }
                 if (f.offset > at) text += std::format("    pub gap_{:x}: [u8; {}],\n", at, f.offset - at);
-                text += "    pub " + rust_emit::member_ident(f.name) + ": " + type(ft) + ",\n";
+                text += "    pub " + rust_emit::member_ident(f.name) + ": " + written + ",\n";
                 at = f.offset + size(ft);
             }
-            if (at > r.size && r.size != 0) throw Decline("a structure smaller than its fields (" + as + ")");
             if (at < r.size) text += std::format("    pub gap_{:x}: [u8; {}],\n", at, r.size - at);
-            records_.at(as).second = text + "}\n";
+            records_.at(as).text = text + "}\n";
             return as;
         }
     }
+    // Whether a field of a structure could not be declared as one.
+    bool apart(const ir::RecordType& r, const std::string& field) { return records_.at(record(r)).apart.contains(field); }
 
     // A global's type: as the first function that names it has it.
     TypeP global(const std::string& name, const TypeP& t) {
@@ -233,7 +243,7 @@ public:
         std::string globals, out;
         for (const auto& [name, t] : globals_) globals += "pub static mut " + rust_emit::member_ident(name) + ": " + type(t) + " = " + first_value(name, t) + ";\n";
         for (const auto& [name, r] : records_)
-            if (!r.second.empty()) out += r.second + "\n";
+            if (!r.text.empty()) out += r.text + "\n";
         out += globals + (globals.empty() ? "" : "\n");
         if (!outside_.empty()) {
             out += "extern \"C\" {\n";
@@ -282,7 +292,12 @@ private:
     }
 
     const Options& options_;
-    std::map<std::string, std::pair<ir::RecordType, std::string>> records_;
+    struct Record {
+        ir::RecordType type;
+        std::string text;
+        std::set<std::string> apart;   // the fields its text does not have
+    };
+    std::map<std::string, Record> records_;
     std::map<std::string, TypeP> globals_;
     std::map<std::string, Signature> outside_;
 };
@@ -352,6 +367,7 @@ protected:
         if (const auto* call = ir::get<ir::Call>(x); call != nullptr && !stops_.empty() && call->args.empty() && call->target != nullptr) {
             const ir::Node* at = strip_paren(call->target);
             if (const auto* d = ir::get<ir::Unary>(at); d != nullptr && d->op == "*") at = strip_paren(d->x);
+            while (const auto* c = ir::get<ir::Cast>(at)) at = strip_paren(c->x);
             const auto* n = ir::get<ir::Name>(at);
             const bool same = n != nullptr && n->sym && n->sym->name == stops_;
             stops_.clear();
@@ -459,9 +475,9 @@ protected:
             return Code{"{ " + assign(*a) + "; " + lv.text + " }", lv.type, kLow};
         }
         if (const auto* k = ir::get<ir::Cond>(e)) {
-            const Code a = decay(value(k->then)), b = decay(value(k->orelse));
+            const Code then = value(k->then), orelse = value(k->orelse), a = decay(then), b = decay(orelse);
             const TypeP t = rn_ptr(a.type) != nullptr ? a.type : rn_ptr(b.type) != nullptr ? b.type : s_.type(a.type) == s_.type(b.type) ? a.type : common(a.type, b.type);
-            return Code{"(if " + cond(k->cond).text + " { " + as_type(k->then, t) + " } else { " + as_type(k->orelse, t) + " })", t};
+            return Code{"(if " + cond(k->cond).text + " { " + typed(k->then, t, then).text + " } else { " + typed(k->orelse, t, orelse).text + " })", t};
         }
         throw Decline(std::string("a ") + std::string(ir::kind_name(*e)) + " expression");
     }
@@ -476,8 +492,13 @@ private:
 
     // -- conversions
     static constexpr std::string_view kNull = "std::ptr::null_mut()";
+    // A null pointer that is used where it stands has to say what it points to.
+    Code said(Code p) {
+        if (p.text == kNull && rn_ptr(p.type) != nullptr) p.text = "std::ptr::null_mut::<" + s_.type(rn_ptr(p.type)->to) + ">()";
+        return p;
+    }
     Code truth(const Code& given) {
-        const Code c = decay(given);
+        const Code c = said(decay(given));
         if (rn_bool(c.type)) return c;
         if (rn_ptr(c.type) != nullptr) return Code{"!" + wrap(c, kAtom) + ".is_null()", ir::bool_type(), kUnary};
         if (rn_float(c.type)) return Code{wrap(c, kCmp + 1) + " != 0.0", ir::bool_type(), kCmp};
@@ -539,7 +560,10 @@ private:
 
     // A value where a type is wanted: a number is written as one of that type.
     std::string as_type(const ir::Node* e, const TypeP& to) { return typed(e, to).text; }
-    Code typed(const ir::Node* e, const TypeP& to) {
+    Code typed(const ir::Node* e, const TypeP& to) { return typed(e, to, nullptr); }
+    // (`written`: the value as it was written to learn its type. Written again, each level of an expression would double the work: 30 levels, a billion times)
+    Code typed(const ir::Node* e, const TypeP& to, const Code& written) { return typed(e, to, &written); }
+    Code typed(const ir::Node* e, const TypeP& to, const Code* written) {
         if (const auto v = rn_integer(e)) {
             const auto* l = ir::get<ir::Lit>(strip_paren(e));
             if (rn_bits(to) != 0) return number(*v, to, l);
@@ -550,7 +574,7 @@ private:
             }
             if (rn_float(to)) return *v == 0 ? Code{"0.0", to} : Code{std::to_string(*v) + " as " + s_.type(to), to, kCast};
         }
-        return convert(value(e), to);
+        return convert(written != nullptr ? *written : value(e), to);
     }
 
     // -- leaves
@@ -603,11 +627,11 @@ private:
     }
 
     // -- places
-    std::string address_of(const ir::Node* place) {   // a place's address, as a pointer of whatever type it has
+    std::string address_of(const ir::Node* place, const Code* written = nullptr) {   // a place's address, as a pointer of whatever type it has
         place = strip_paren(place);
-        if (const auto* d = ir::get<ir::Unary>(place); d != nullptr && d->op == "*") return wrap(decay(value(d->x)), kCast);
+        if (const auto* d = ir::get<ir::Unary>(place); d != nullptr && d->op == "*") return wrap(said(decay(value(d->x))), kCast);
         if (!ir::is<ir::Name>(place) && !ir::is<ir::Select>(place) && !ir::is<ir::Index>(place)) throw Decline("the address of a value that has none");
-        return "std::ptr::addr_of_mut!(" + value(place).text + ")";
+        return "std::ptr::addr_of_mut!(" + (written != nullptr ? *written : value(place)).text + ")";
     }
 
     Code field(const ir::Select& s, const TypeP& t) {
@@ -624,31 +648,36 @@ private:
             }
         }
         // `field_0x8`: bytes no field of the structure covers
+        std::optional<Code> written;   // (the object, where it has been written)
         if (name.starts_with("field_0x")) {
             const auto read = std::from_chars(name.data() + 8, name.data() + name.size(), at, 16);
             if (read.ec == std::errc() && read.ptr == name.data() + name.size()) {
-                const Code o = value(object);
+                written = value(object);
                 bool known = false;
-                if (const auto* r = rn_record(o.type))
+                if (const auto* r = rn_record(written->type))
                     for (const ir::RecordField& f : r->fields) known = known || (!f.pad && f.name == name);
                 if (!known) count = rn_void(t) ? 1 : s_.size(t);
             }
         }
         if (count != 0) {
             const TypeP pt = !rn_void(t) && s_.size(t) == count ? t : count == 1 || count == 2 || count == 4 || count == 8 || count == 16 ? rn_holding(count, false) : rn_bytes(count);
-            return Code{"*((" + address_of(object) + " as *mut u8).add(" + std::to_string(at) + ") as *mut " + s_.type(pt) + ")", pt, kUnary};
+            return Code{"*((" + address_of(object, written ? &*written : nullptr) + " as *mut u8).add(" + std::to_string(at) + ") as *mut " + s_.type(pt) + ")", pt, kUnary};
         }
         Code o;
         if (const auto* d = ir::get<ir::Unary>(object); d != nullptr && d->op == "*") {
-            const Code p = decay(value(d->x));
+            const Code p = said(decay(value(d->x)));
             o = Code{"(*" + wrap(p, kUnary) + ")", rn_ptr(p.type) != nullptr ? rn_ptr(p.type)->to : TypeP()};
         } else {
-            o = value(object);
+            o = written ? *written : value(object);
         }
         const auto* r = rn_record(o.type);
         if (r == nullptr) throw Decline("the field " + name + " of a value that is no structure");
         for (const ir::RecordField& f : r->fields)
-            if (!f.pad && f.name == name) return Code{wrap(o, kAtom) + "." + rust_emit::member_ident(name), rn_type(f.type)};
+            if (!f.pad && f.name == name) {
+                const TypeP ft = rn_type(f.type);
+                if (!s_.apart(*r, name)) return Code{wrap(o, kAtom) + "." + rust_emit::member_ident(name), ft};
+                return Code{"*((std::ptr::addr_of_mut!(" + o.text + ") as *mut u8).add(" + std::to_string(f.offset) + ") as *mut " + s_.type(ft) + ")", ft, kUnary};
+            }
         throw Decline("the field " + name + ", which its structure does not have");
     }
 
@@ -666,17 +695,18 @@ private:
             if (rn_void(t) || (rn_bits(from.type) == 0 && !rn_float(from.type))) throw Decline("an index into a number");
             from = convert(from, ir::pointer_to(t));
         }
-        const Code p = moved(from, ix[0], false);
+        const Code p = moved(from, ix[0], std::nullopt, false);
         return Code{"*" + wrap(p, kUnary), rn_ptr(p.type)->to, kUnary};
     }
 
-    Code moved(const Code& p, const ir::Node* count, bool back) {
+    Code moved(const Code& p, const ir::Node* count, const std::optional<Code>& written, bool back) {   // (`written`: the count, where it has been)
+        if (p.text == kNull) return moved(said(p), count, written, back);
         if (const auto v = rn_integer(count)) {
             const std::int64_t n = back ? -*v : *v;
             if (n == 0) return p;
             return Code{wrap(p, kAtom) + (n < 0 ? ".sub(" : ".add(") + rn_digits(static_cast<std::uint64_t>(n < 0 ? -n : n), ir::get<ir::Lit>(strip_paren(count))) + ")", p.type};
         }
-        const Code n = decay(value(count));
+        const Code n = written ? *written : decay(value(count));
         const Code by = rn_ptr(n.type) != nullptr || rn_bits(n.type) != 0 ? n : convert(n, rn_int(64, true));
         return Code{wrap(p, kAtom) + ".offset(" + (back ? "-(" : "") + wrap(by, kCast) + " as isize" + (back ? ")" : "") + ")", p.type};
     }
@@ -693,7 +723,7 @@ private:
     Code prefix(const ir::Unary& u, const TypeP& t) {
         const std::string& op = u.op;
         if (op == "*") {
-            const Code p = decay(value(u.x));
+            const Code p = said(decay(value(u.x)));
             if (rn_ptr(p.type) != nullptr) return Code{"*" + wrap(p, kUnary), rn_ptr(p.type)->to, kUnary};
             if (rn_void(t)) throw Decline("what a number points to");
             return Code{"*(" + convert(p, ir::pointer_to(t)).text + ")", t, kUnary};
@@ -703,7 +733,7 @@ private:
             if (const auto* n = ir::get<ir::Name>(x); n != nullptr && n->sym && !types_.contains(n->sym->name) && (n->sym->kind == ir::SymKind::Function || s_.own.contains(n->sym->name))) return value(x);
             if (const auto* d = ir::get<ir::Unary>(x); d != nullptr && d->op == "*") return decay(value(d->x));
             const Code place = value(x);
-            return Code{address_of(x), ir::pointer_to(place.type)};
+            return Code{address_of(x, &place), ir::pointer_to(place.type)};
         }
         if (op == "!") {
             const Code c = cond(u.x);
@@ -733,7 +763,8 @@ private:
             const int prec = op == "&&" ? kAnd : kOr;
             return Code{wrap(cond(left), prec) + " " + op + " " + wrap(cond(right), prec + 1), ir::bool_type(), prec};
         }
-        Code l = decay(value(left)), r = decay(value(right));
+        const Code left_written = value(left), right_written = value(right);
+        Code l = decay(left_written), r = decay(right_written);
         const auto lv = rn_integer(left), rv = rn_integer(right);
         const bool compares = op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=";
         const bool lp = rn_ptr(l.type) != nullptr, rp = rn_ptr(r.type) != nullptr;
@@ -744,31 +775,31 @@ private:
                 return rn_integer(e) == std::optional<std::int64_t>(0);
             };
             if ((lp || rp) && (op == "==" || op == "!=") && (null(left) || null(right))) {
-                const Code& p = null(left) ? r : l;
+                const Code p = said(null(left) ? r : l);
                 if (rn_ptr(p.type) != nullptr) return Code{(op == "==" ? "" : "!") + wrap(p, kAtom) + ".is_null()", ir::bool_type(), op == "==" ? kAtom : kUnary};
             }
             if (lp || rp) {
                 const TypeP t = lp ? l.type : r.type;
-                l = typed(left, t);
-                r = typed(right, t);
+                l = typed(left, t, left_written);
+                r = typed(right, t, right_written);
             } else if (rn_bool(l.type) && rn_bool(r.type)) {
             } else {
                 // (a number beside a narrow value is compared in the value's own type where it fits)
                 TypeP t = common(l.type, r.type);
                 if (rv && !lv && fits(*rv, l.type)) t = l.type;
                 else if (lv && !rv && fits(*lv, r.type)) t = r.type;
-                l = typed(left, t);
-                r = typed(right, t);
+                l = typed(left, t, left_written);
+                r = typed(right, t, right_written);
             }
             return Code{(op[0] == '<' ? before_angle(l) : wrap(l, kShift)) + " " + op + " " + wrap(r, kShift), ir::bool_type(), kCmp};
         }
         if ((op == "+" || op == "-") && (lp || rp)) {
             if (lp && rp) {
                 if (op == "+") return arithmetic(op, convert(l, rn_int(64, true)), convert(r, rn_int(64, true)), rn_int(64, true), std::nullopt);
-                return Code{wrap(l, kAtom) + ".offset_from(" + convert(r, l.type).text + ") as i64", rn_int(64, true), kCast};
+                return Code{wrap(said(l), kAtom) + ".offset_from(" + convert(r, l.type).text + ") as i64", rn_int(64, true), kCast};
             }
-            if (lp) return moved(l, right, op == "-");
-            if (op == "+") return moved(r, left, false);
+            if (lp) return moved(l, right, r, op == "-");
+            if (op == "+") return moved(r, left, l, false);
         }
         if (rn_record(l.type) != nullptr || rn_record(r.type) != nullptr) throw Decline("arithmetic on a structure");
         if ((op == "&" || op == "|" || op == "^") && rn_bool(l.type) && rn_bool(r.type)) return arithmetic(op, l, r, l.type, std::nullopt);
@@ -776,14 +807,14 @@ private:
         const TypeP lt = lp ? word : l.type, rt = rp ? word : r.type;
         if (op == "<<" || op == ">>") {
             const TypeP t = promoted(lt);
-            return arithmetic(op, typed(left, t), r, t, rv);
+            return arithmetic(op, typed(left, t, left_written), r, t, rv);
         }
         TypeP t = common(lt, rt);
         if (!rn_float(t)) {
             if (rv && !lv && rn_bits(promoted(lt)) >= rn_bits(rt)) t = promoted(lt);
             else if (lv && !rv && rn_bits(promoted(rt)) >= rn_bits(lt)) t = promoted(rt);
         }
-        return arithmetic(op, typed(left, t), typed(right, t), t, rv);
+        return arithmetic(op, typed(left, t, left_written), typed(right, t, right_written), t, rv);
     }
 
     bool fits(std::int64_t v, const TypeP& t) const {
@@ -819,12 +850,13 @@ private:
     Code cast_of(const ir::Cast& c, const TypeP& to) {
         if (rn_void(to)) return value(c.x);
         if (c.conv && *c.conv == ir::ConvKind::Bitcast) {
-            const Code x = decay(value(c.x));
+            const Code written = value(c.x), x = decay(written);
             if (rn_float(x.type) && !rn_float(to)) return convert(bits_of_float(x), to);
             if (rn_float(to) && !rn_float(x.type)) {
                 const TypeP word = rn_int(rn_prim(to, ir::Prim::F32) ? 32 : 64, false);
-                return Code{s_.type(to) + "::from_bits(" + (rn_record(x.type) != nullptr ? bits_as(x, word) : typed(c.x, word)).text + ")", to};
+                return Code{s_.type(to) + "::from_bits(" + (rn_record(x.type) != nullptr ? bits_as(x, word) : typed(c.x, word, written)).text + ")", to};
             }
+            return typed(c.x, to, written);
         }
         return typed(c.x, to);
     }
@@ -917,11 +949,13 @@ private:
             if (const auto made = helper(name, c)) return *made;
         Signature here;
         std::vector<std::string> given;
+        std::vector<Code> written;   // (the arguments, once own_types has written them)
         const TypeP said = rn_known(n.type);
         here.result = used ? (rn_void(said) ? rn_int(64, false) : said) : ir::void_type();
         const auto own_types = [&] {
             for (const ir::Node* a : c.args) {
-                const Code v = decay(value(a));
+                written.push_back(value(a));
+                const Code v = decay(written.back());
                 here.params.push_back(v.type);
                 given.push_back(v.text + noted(a));
             }
@@ -938,7 +972,7 @@ private:
         const Signature& its = it != s_.own.end() ? it->second : s_.outside(name, here);
         if (its.params.size() == c.args.size() && (!used || !rn_void(its.result))) {
             std::vector<std::string> args;
-            for (std::size_t i = 0; i < c.args.size(); ++i) args.push_back(as_type(c.args[i], its.params[i]) + noted(c.args[i]));
+            for (std::size_t i = 0; i < c.args.size(); ++i) args.push_back(typed(c.args[i], its.params[i], written.empty() ? nullptr : &written[i]).text + noted(c.args[i]));
             return Code{p_.function_name(name) + "(" + rust_emit::join(args) + ")", its.result};
         }
         // (called otherwise than it is declared: with the arguments and the result this call has)

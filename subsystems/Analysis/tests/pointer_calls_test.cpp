@@ -54,6 +54,24 @@ CB_TEST("analyze.pointer_calls.a_function_that_leaves_with_its_stack_as_it_came_
     CB_CHECK(!found.at(one).caller_removes);
 });
 
+static std::map<Va, std::int64_t> counted(const test::Asm& a) {
+    ImageSpec spec;
+    spec.kind = ImageKind::Pe;
+    spec.bits = 32;
+    spec.flat = true;
+    Span code;
+    code.va = kCode;
+    code.data = a.bytes();
+    code.executable = true;
+    code.initialised = static_cast<Va>(a.bytes().size());
+    code.name = ".text";
+    spec.spans.push_back(code);
+    spec.functions.push_back({kCode, a.here()});
+    spec.roots.push_back(kCode);
+    Image image(spec);
+    return pc::counted_calls(image.function(kCode));
+}
+
 // ROUTE of Windows NT 4: four pushes, `call PutMsg / add esp, 10h`. What is pushed before another call, or where another way comes in, is not counted.
 CB_TEST("analyze.pointer_calls.a_call_cleaned_up_right_after_says_its_own_count", [] {
     test::Asm a(kCode);
@@ -74,25 +92,28 @@ CB_TEST("analyze.pointer_calls.a_call_cleaned_up_right_after_says_its_own_count"
     a.raw({0xE8, 0x00, 0x00, 0x00, 0x00, 0x83, 0xC4, 0x08});  // call / add esp, 8  (the branch was not taken: both are its)
     a.raw({0x59});
     a.ret();
-    ImageSpec spec;
-    spec.kind = ImageKind::Pe;
-    spec.bits = 32;
-    spec.flat = true;
-    Span code;
-    code.va = kCode;
-    code.data = a.bytes();
-    code.executable = true;
-    code.initialised = static_cast<Va>(a.bytes().size());
-    code.name = ".text";
-    spec.spans.push_back(code);
-    spec.functions.push_back({kCode, a.here()});
-    spec.roots.push_back(kCode);
-    Image image(spec);
-    const auto found = pc::counted_calls(image.function(kCode));
+    const auto found = counted(a);
     CB_CHECK_EQ(found.size(), 3u);
     CB_CHECK_EQ(found.at(last), 8);
     CB_CHECK_EQ(found.at(one), 12);
     CB_CHECK_EQ(found.at(two), 4);
+});
+
+// WKSVIEW's `xbseek(file, -1, 1)`: the file is pushed before a test, the rest where the test jumps to, and nothing else leads there.
+CB_TEST("analyze.pointer_calls.what_was_pushed_before_the_one_jump_that_leads_there_counts", [] {
+    for (const bool joined : {false, true}) {
+        test::Asm a(kCode);
+        a.raw({0x56, 0x85, 0xC0, 0x78, static_cast<std::uint8_t>(joined ? 0x02 : 0x05)});   // push esi / test eax, eax / js there
+        if (joined) a.raw({0x85, 0xD2});                          // test edx, edx       (and the way on leads there as well)
+        else a.raw({0x59, 0xC3, 0x90, 0x90, 0x90});               // pop ecx / ret
+        a.raw({0x6A, 0x01, 0x6A, 0x03});                          // there: push 1 / push 3
+        const Va one = a.here();
+        a.raw({0xE8, 0x00, 0x00, 0x00, 0x00, 0x83, 0xC4, 0x0C});  // call / add esp, 0Ch
+        a.ret();
+        const auto found = counted(a);
+        CB_CHECK_EQ(found.contains(one), !joined);
+        if (!joined) CB_CHECK_EQ(found.at(one), 12);
+    }
 });
 
 CB_TEST("analyze.pointer_calls.two_calls_in_a_row_with_all_pushed_before_the_first_share_a_sum", [] {
@@ -179,6 +200,34 @@ CB_TEST("analyze.pointer_calls.a_c_function_and_a_method_that_takes_its_object_i
     CB_CHECK(!found.at(one).object);
     CB_CHECK(found.at(two).object);
     CB_CHECK(!found.at(one).method && found.at(two).method);
+});
+
+// DISK.SYS of Windows NT 4.0 asks the HAL to look at a disk's first sector, `HalExamineMBR(disk, size, 55h, &found)`, through the HAL's table.
+CB_TEST("analyze.pointer_calls.arguments_in_registers_that_nothing_else_reads_are_the_calls", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC});              // push ebp / mov ebp, esp
+    a.raw({0x50, 0x6A, 0x55});              // push eax / push 55h
+    a.raw({0x8B, 0x51, 0x14, 0x8B, 0x0F});  // mov edx, [ecx + 14h] / mov ecx, [edi]
+    const Va both = a.here();
+    a.raw({0xFF, 0x50, 0x14});              // call [eax + 14h]
+    a.raw({0x8B, 0xCE});                    // mov ecx, esi
+    const Va first = a.here();
+    a.raw({0xFF, 0x96, 0x24, 0x01, 0, 0});  // call [esi + 124h]
+    a.raw({0x8B, 0x17, 0x8B, 0x0E, 0x52, 0x51});   // mov edx, [edi] / mov ecx, [esi] / push edx / push ecx
+    const Va pushed = a.here();
+    a.raw({0xFF, 0xD0});                    // call eax
+    a.raw({0x6A, 0x01, 0x6A, 0x02, 0x8B, 0xCE});   // push 1 / push 2 / mov ecx, esi
+    const Va cleaned = a.here();
+    a.raw({0xFF, 0xD0, 0x83, 0xC4, 0x08});  // call eax / add esp, 8
+    a.raw({0x59});                          // pop ecx
+    const Va popped = a.here();
+    a.raw({0xFF, 0xD0, 0xC9});              // call eax / leave
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(both).registers, 2);
+    CB_CHECK_EQ(found.at(both).bytes, 8);
+    CB_CHECK_EQ(found.at(first).registers, 1);
+    CB_CHECK_EQ(found.at(pushed).registers + found.at(cleaned).registers + found.at(popped).registers, 0);
 });
 
 // OLEAUT32's 7FEFA2DD: written without the object, the call gave the method an address on the stack, and REGSVR32 crashed.

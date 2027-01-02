@@ -54,7 +54,7 @@ std::vector<ToolDecl> declare_builtin() {
          {pos("input", "a .jar, a decompiled game folder or a Java source folder"),
           opt("--platform", "pc (OpenGL/SDL, CMake) or xbox360 (Visual Studio, Content, audio banks, achievements)", "NAME", "pc"),
           opt("--graphics", "the PC's graphics: opengl (the game's own OpenGL), d3d7, d3d8, d3d9, d3d10, d3d11 or d3d12 (the GL layer the Xbox 360 uses, on that Direct3D; 7 and 8 make a 32-bit program)", "API", "opengl"),
-          opt("--out", "the solution folder (default <input's folder>/<input's name>-converted)", "DIR"),
+          opt("--out", "the solution folder (default <input's name>-converted, in the folder of the setting converted or beside the input)", "DIR"),
           flag("--no-build", "convert and write the project, but do not build it (the window's Convert)")},
          {{"platform", {"pc", "xbox360"}}, {"graphics", {"opengl", "d3d7", "d3d8", "d3d9", "d3d10", "d3d11", "d3d12"}}}},
         {"convert", "convert a Java source tree to C++", kTranspile,

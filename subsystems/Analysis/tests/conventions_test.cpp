@@ -205,6 +205,87 @@ CB_TEST("analyze.conventions.the_code_shows_that_a_function_gives_nothing_back",
     const std::vector<std::uint8_t> by_eax = {0x8B, 0x45, 0xF4, 0x64, 0xA3, 0, 0, 0, 0, 0xC9, 0xC3}, by_ecx = {0x8B, 0x4D, 0xF4, 0x64, 0x89, 0x0D, 0, 0, 0, 0, 0xC9, 0xC3};
     CB_CHECK(nothing({0x90}, by_eax));                                                        // mov eax, [ebp-0Ch] / mov fs:[0], eax / leave / ret
     CB_CHECK(!nothing({0x90}, by_ecx));
+    // optimised: mov eax, fs:[0] / push ebp / mov ebp, esp / ... / mov eax, [ebp-0Ch] / pop esi / mov fs:[0], eax / mov esp, ebp / pop ebp / ret
+    const auto optimised = [](std::uint8_t chain) {
+        test::Asm a(0x401000);
+        for (const int b : {0x64, 0xA1, 0, 0, 0, 0, 0x55, 0x8B, 0xEC, 0x56, 0x90}) a.raw({b});
+        if (chain == 0) for (const int b : {0x8B, 0x45, 0xF4, 0x5E, 0x64, 0xA3, 0, 0, 0, 0}) a.raw({b});
+        else for (const int b : {0x8B, 0x4D, 0xF4, 0x5E, 0x64, 0x89, 0x0D, 0, 0, 0, 0}) a.raw({b});
+        for (const int b : {0x8B, 0xE5, 0x5D, 0xC3}) a.raw({b});
+        a.pad_to(0x401080);
+        Image image = program(a, {0x401000}, 0x401080);
+        image.discover();
+        return cv::gives_nothing_back(image.function(0x401000));
+    };
+    CB_CHECK(optimised(0));
+    CB_CHECK(!optimised(1));   // (by ECX: EAX may be the result)
+});
+
+CB_TEST("analyze.conventions.unoptimised_code_shows_the_variable_a_result_was_kept_in", [] {
+    const auto made = [](std::vector<std::uint8_t> body) {   // push ebp / mov ebp, esp / sub esp, 4 / push ebx, esi, edi / body / pop edi, esi, ebx / leave / ret
+        std::vector<std::uint8_t> code = {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x04, 0x53, 0x56, 0x57};
+        code.insert(code.end(), body.begin(), body.end());
+        for (const int b : {0x5F, 0x5E, 0x5B, 0xC9, 0xC3}) code.push_back(static_cast<std::uint8_t>(b));
+        test::Asm a(0x401000);
+        for (const std::uint8_t b : code) a.raw({b});
+        a.pad_to(0x401080);
+        Image image = program(a, {0x401000}, 0x401080);
+        image.discover();
+        return std::pair(cv::returned_variables(image.function(0x401000)), cv::gives_nothing_back(image.function(0x401000)));
+    };
+    // mov eax, [ebp+8] / mov [ebp-4], eax / mov eax, [ebp-4] / jmp the next place: r = a; return r;
+    const auto kept = made({0x8B, 0x45, 0x08, 0x89, 0x45, 0xFC, 0x8B, 0x45, 0xFC, 0xE9, 0, 0, 0, 0});
+    CB_CHECK(!kept.second);
+    CB_CHECK(kept.first.size() == 1 && kept.first[0].kept && kept.first[0].bytes == 4 && !kept.first[0].first);
+    // mov word [ebp-4], 0 / mov eax, [ebp+8] / mov [ebp-4], ax / mov ax, [ebp-4] / jmp: short r = 0; r = a; return r;
+    const auto narrow = made({0x66, 0xC7, 0x45, 0xFC, 0, 0, 0x8B, 0x45, 0x08, 0x66, 0x89, 0x45, 0xFC, 0x66, 0x8B, 0x45, 0xFC, 0xE9, 0, 0, 0, 0});
+    CB_CHECK(!narrow.second);
+    CB_CHECK(narrow.first.size() == 1 && narrow.first[0].kept && narrow.first[0].bytes == 2 && narrow.first[0].first == std::int64_t{0});
+    // (the variable is read before: it is one of the function's own)
+    CB_CHECK(made({0x8B, 0x45, 0xFC, 0x89, 0x45, 0xFC, 0x8B, 0x45, 0xFC, 0xE9, 0, 0, 0, 0}).first.empty());
+    // mov eax, [ebp+8] and into the end: nothing is given back
+    const auto none = made({0x8B, 0x45, 0x08});
+    CB_CHECK(none.first.empty() && none.second);
+    // cmp dword [ebp+8], 0 / je the other / xor eax, eax / jmp over it / the other: mov eax, 1 / jmp the next place: return a ? 0 : 1;
+    CB_CHECK(!made({0x83, 0x7D, 0x08, 0x00, 0x74, 0x07, 0x33, 0xC0, 0xE9, 5, 0, 0, 0, 0xB8, 1, 0, 0, 0, 0xE9, 0, 0, 0, 0}).second);
+    // inc dword [ebp+8] / jmp the next place / jmp the next place: an inline function that gives nothing back, the last thing the function does
+    CB_CHECK(made({0xFF, 0x45, 0x08, 0xE9, 0, 0, 0, 0, 0xE9, 0, 0, 0, 0}).second);
+});
+
+CB_TEST("analyze.conventions.unoptimised_code_shows_where_inline_functions_ended", [] {
+    test::Asm a(0x401000);
+    // push ebp / mov ebp, esp / push ebx, esi, edi / jmp the next place / cmp dword [ebp+8], 0 / je the second jump / inc dword [ebp+8] / jmp the next place /
+    // mov eax, [ebp+8] / jmp the end / pop edi, esi, ebx / leave / ret
+    for (const int b : {0x55, 0x8B, 0xEC, 0x53, 0x56, 0x57, 0xE9, 0, 0, 0, 0, 0x83, 0x7D, 0x08, 0x00, 0x74, 0x03, 0xFF, 0x45, 0x08, 0xE9, 0, 0, 0, 0, 0x8B, 0x45, 0x08, 0xE9, 0, 0, 0, 0, 0x5F, 0x5E, 0x5B, 0xC9, 0xC3}) a.raw({b});
+    a.pad_to(0x401080);
+    Image image = program(a, {0x401000}, 0x401080);
+    image.discover();
+    const auto ends = cv::inlined_ends(image.function(0x401000));
+    CB_CHECK_EQ(ends.size(), std::size_t{2});   // (not the last: `return x;`)
+    CB_CHECK(ends.size() == 2 && ends[0].at == 0x401006 && ends[0].from.empty());
+    CB_CHECK(ends.size() == 2 && ends[1].at == 0x401014 && ends[1].from == std::vector<Va>{0x40100F});
+});
+
+CB_TEST("analyze.conventions.unoptimised_code_shows_its_variables_and_a_returned_condition", [] {
+    test::Asm a(0x401000);
+    // push ebp / mov ebp, esp / sub esp, 8 / push ebx, esi, edi / mov [ebp-8], ecx / call 401060 / mov [ebp-4], eax / cmp dword [ebp-4], 0 / je the xor /
+    // mov eax, 5 / jmp the last jump / xor eax, eax / jmp the end / pop edi, esi, ebx / leave / ret
+    for (const int b : {0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x53, 0x56, 0x57, 0x89, 0x4D, 0xF8, 0xE8, 0x4F, 0, 0, 0, 0x89, 0x45, 0xFC, 0x83, 0x7D, 0xFC, 0x00, 0x74, 0x0A,
+                        0xB8, 5, 0, 0, 0, 0xE9, 2, 0, 0, 0, 0x33, 0xC0, 0xE9, 0, 0, 0, 0, 0x5F, 0x5E, 0x5B, 0xC9, 0xC3})
+        a.raw({static_cast<std::uint8_t>(b)});
+    a.pad_to(0x401060).raw({0xC3}).pad_to(0x401080);
+    Image image = program(a, {0x401000, 0x401060}, 0x401080);
+    image.discover();
+    const auto stores = cv::frame_stores(image.function(0x401000));
+    CB_CHECK_EQ(stores.size(), std::size_t{2});
+    CB_CHECK(stores.size() == 2 && stores[0].place == -8 && stores[0].object && stores[0].at == 0x401009);
+    CB_CHECK(stores.size() == 2 && stores[1].place == -4 && !stores[1].object && stores[1].since == 0x40100C && stores[1].at == 0x401011);   // (from the call on)
+    CB_CHECK(cv::kept_after_calls(image.function(0x401000)) == std::set<Va>{0x401060});
+    CB_CHECK(cv::held_results(image.function(0x401000)).empty());
+    const auto choice = cv::returned_choice(image.function(0x401000));
+    CB_CHECK(choice && choice->first == 5);
+    // (measured with the compiler itself: 600 names)
+    CB_CHECK(cv::frame_group("qk") == 15 && cv::frame_group("w9wj") == 7 && cv::frame_group("Vgu3Oy5Ten") == 7 && cv::frame_group("uP1NEr6L") == 8 && cv::frame_group("this") == 9);
 });
 
 CB_TEST("analyze.conventions.what_a_function_removes_is_the_same_at_each_return", [] {

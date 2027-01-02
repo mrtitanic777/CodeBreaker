@@ -371,14 +371,16 @@ The rest is assembly: some of it was written that way, and some was compiled cod
 > [!TIP]
 > You don't need any other tools to open a program and read its source. Some checks and builds use extra ones, such as Visual C++.
 
-One download for every Windows from XP to 11. CodeBreaker runs in 64-bit or 32-bit mode, whichever the computer needs.
+CodeBreaker is **one file**. There is nothing to unzip or install, and no folder beside it.
 
-1. Get the ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest).
-2. Unzip it.
-3. Open `CodeBreaker.exe`.
+| Your computer | Download |
+|---|---|
+| Windows 10 and 11, 64-bit | [`CodeBreaker.exe`](https://github.com/mrtitanic777/CodeBreaker/releases/latest/download/CodeBreaker.exe) |
+| Windows XP to 8.1, or 32-bit Windows | [`CodeBreaker-32-bit.exe`](https://github.com/mrtitanic777/CodeBreaker/releases/latest/download/CodeBreaker-32-bit.exe) |
+| Linux, 64-bit | [`CodeBreaker-linux-x64`](https://github.com/mrtitanic777/CodeBreaker/releases/latest/download/CodeBreaker-linux-x64) ([how to start it](docs/guides/linux.md#install-it)) |
 
-To take it with you, copy the unzipped files to a [USB stick](docs/guides/usb.md). It works on any of those computers from there.
-For Linux there is a [download](docs/guides/linux.md#install-it) of its own.
+Open it and drop in a program. What it makes goes onto your desktop, each program in a folder of its own. Its settings are kept in Windows' folder
+for program data. To take it with you, copy it to a [USB stick](docs/guides/usb.md).
 
 **Staying up to date.** Once a day CodeBreaker asks GitHub whether a newer version is out. If there is one, a box says what's
 new and you choose: **Update now**, **Later** or **Skip this version**. Updating keeps your settings and converted projects.
@@ -390,11 +392,11 @@ updates**, or run `codebreaker update`.
 
 <br>
 
-Open PowerShell in the unzipped folder:
+Open PowerShell in the folder with the program:
 
 ```powershell
-.\CodeBreaker.com settings
-.\CodeBreaker.com convert C:\path\to\program.exe --out C:\path\to\source
+.\CodeBreaker.exe settings
+.\CodeBreaker.exe convert C:\path\to\program.exe --out C:\path\to\source
 ```
 
 `settings` lists the tools CodeBreaker can use and whether it found them. To use `codebreaker` from any folder, as in the

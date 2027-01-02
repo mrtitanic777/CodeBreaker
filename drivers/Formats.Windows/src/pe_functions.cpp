@@ -386,7 +386,7 @@ bool begins_a_function(Decoder& decoder, std::span<const std::uint8_t> data, std
         if (m == "jmp") return true;
         after_push = m == "push";
     }
-    return false;
+    return starts_with({0x55, 0x8B, 0xEC});   // (that many instructions without a way out: one that makes a frame is a long function, MSHTML's 790)
 }
 
 // KERNEL32 looks at what a program hands over before the function itself does, in assembly: `push handler / push fs:[edx] / mov fs:[edx], esp`, a read of

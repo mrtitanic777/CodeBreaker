@@ -3183,6 +3183,12 @@ std::map<Va, std::int64_t> results(const NeDescription& d) {
             const auto it = size.find(p);
             if (it != size.end() && it->second < 4) read.insert(p);   // (what the callers read after it)
         }
+        // (and what those of other modules may: an export the SDK declares so. SETUPX's SURegSaveKey hands on the DWORD of KERNEL's RegSaveKey, and as two bytes
+        // whoever compared it with 0 had something else in its high word)
+        for (const SegOff& p : d.declared_long) {
+            const auto it = size.find(p);
+            if (it != size.end() && it->second == 2) read.insert(p);
+        }
         for (const auto& e : edges) {
             const auto it = size.find(e.second);
             if (it != size.end() && it->second < 4) handed.insert(e.second);

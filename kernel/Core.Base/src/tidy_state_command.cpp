@@ -1,14 +1,20 @@
 // base/tidy_state_command.cpp -- see tidy_state_command.hpp.
 #include "base/tidy_state_command.hpp"
 
+#include <filesystem>
 #include <memory>
+
+#include "core/sys.hpp"
 
 namespace cb::base::tidy_state {
 
 CommandEnvironment environment_of(const cb::config::Config& configuration) {
     CommandEnvironment e;
     e.layout.state = configuration.state();
-    e.layout.converted = configuration.converted_root();
+    // (never on the desktop, where the one program puts what it converts: the folders beside those are the user's own, and may hold builds of their own)
+    std::error_code ec;
+    const std::filesystem::path converted = configuration.converted_root(), desktop = sys::desktop();
+    if (desktop.empty() || !std::filesystem::equivalent(converted, desktop, ec)) e.layout.converted = converted;
     e.cache.cache = cache::settings_of(configuration);
     return e;
 }

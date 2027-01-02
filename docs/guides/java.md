@@ -59,7 +59,7 @@ codebreaker java port C:\games\myproject --platform xbox360 --out C:\ports\mypro
 A jar of classes must be named after its Minecraft version (such as `a1.2.6.jar`), and decompiling it needs the network. A source jar
 is just unpacked. The game's textures and sounds are copied into `Content`. For Xbox 360 it also writes the platform config and
 solution, makes XACT audio banks when there are sounds and maps the achievements. The result goes to
-`<input folder>\<input name>-converted` unless `--out` says otherwise; `--no-build` stops before the build.
+`<input folder>\<input name>-converted` unless `--out` says otherwise (the one-file program: on the desktop); `--no-build` stops before the build.
 
 | `--graphics` (PC) | Notes |
 |---|---|

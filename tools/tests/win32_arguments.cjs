@@ -15,7 +15,7 @@
 // The table does not say which DLL it means, so names that other DLLs are likely to have as well stay out: the C library's, in whatever library they
 // stand (the kernel's have some too; its functions take off nothing, and a 0 here would say that they have no arguments), those of winsqlite3.dll (stdcall there, cdecl in every sqlite3.dll that a program brings along), and a library's names of one plain
 // word ("Free", "help") where neither our list of Windows' functions nor a library of the system's own DLLs has them. SVRAPI.DLL of Windows 95 has functions by the names of NETAPI32.DLL's and with other arguments: these are
-// netapi32's.
+// netapi32's. OLECLI32.DLL and OLESVR32.DLL, OLE's first edition, have OleCreate, OleDraw and others with other arguments than OLE32.DLL: these are ole32's.
 'use strict';
 require('os').setPriority(19);
 const fs = require('fs');
@@ -38,7 +38,7 @@ const X86 = 0x14c;
 const text = (bytes, at) => bytes.toString('latin1', at, bytes.indexOf(0, at));
 const plain = new Map();   // names without a number -> a file
 const kernels = new Set(); // names of the NT kernel's libraries
-const isOfKernel = (file) => /^(ntoskrnl|ntkrnlpa|hal|ndis|tdi|scsiport|videoprt|ks|portcls|classpnp|wdm)\.lib$/i.test(path.basename(file));
+const isOfKernel = (file) => /^(ntoskrnl|ntkrnlpa|hal|ndis|tdi|scsiport|videoprt|ks|portcls|classpnp|wdm|ntdll)\.lib$/i.test(path.basename(file));
 function symbol(decorated, file) {
     const found = /^_([A-Za-z_]\w*)(?:@(\d+))?$/.exec(decorated);
     if (!found) return;
@@ -73,7 +73,7 @@ function archive(bytes, file) {
         at += 60 + size + (size & 1);
     }
 }
-const isPassedOver = (file) => /^(svrapi|winsqlite3|xapobase.*)\.lib$/i.test(path.basename(file));
+const isPassedOver = (file) => /^(svrapi|olecli32|olesvr32|winsqlite3|xapobase.*)\.lib$/i.test(path.basename(file));
 const isOfC = (file) => /^(ucrt.*|msvc.*|crtdll|vcruntime.*|libc.*)\.lib$/i.test(path.basename(file));
 const namesOfC = new Set();
 const isOfSystem = (file) => /^(kernel32|user32|gdi32|advapi32|ntdll|ntoskrnl|hal|wsock32|ws2_32)\.lib$/i.test(path.basename(file));

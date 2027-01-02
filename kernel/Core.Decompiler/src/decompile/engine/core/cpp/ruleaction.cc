@@ -3908,6 +3908,7 @@ void RulePropagateCopy::getOpList(vector<uint4> &oplist) const
 }
 
 extern bool storesIncomingSegment(Funcdata &data,Varnode *vn,PcodeOp *op);	// CodeBreaker: (coreaction.cc)
+extern Varnode *copiedFrom(Varnode *vn);
 
 int4 RulePropagateCopy::applyOp(PcodeOp *op,Funcdata &data)
 
@@ -3930,6 +3931,12 @@ int4 RulePropagateCopy::applyOp(PcodeOp *op,Funcdata &data)
 	if (vn->isAddrForce()) continue;		// Don't propagate if we are keeping the COPY anyway
 	// CodeBreaker: nor the segment of a far pointer kept in a local, a constant in all but name: its store went with the COPY
 	if (vn->isStackStore() && storesIncomingSegment(data,invn,op)) continue;
+	// CodeBreaker: nor what a call left in another place of the stack, when it came through a register: the same as the next test says of a value that did not
+	if (vn->isStackStore() && otherOp->getOut()->isAddrTied()) {
+	  Varnode *first = copiedFrom(invn);
+	  if (first->isAddrTied() && first->isWritten() && first->getDef()->isMarker() && first->getAddr() != otherOp->getOut()->getAddr())
+	    continue;
+	}
 	if (invn->isAddrTied() && otherOp->getOut()->isAddrTied() &&
 	    (otherOp->getOut()->getAddr() != invn->getAddr()))
 	  continue;		// We must not allow merging of different addrtieds
@@ -6108,6 +6115,13 @@ bool AddTreeState::checkTerm(Varnode *vn,uint8 treeCoeff)
     // address would be gone from the text, and a program that is linked elsewhere would still take the old one away.
     uintb taken = (uintb)(-val) & ptrmask;
     if (ptrsize >= 4 && taken >= 0x10000 && data.getArch()->loader->spans(taken)) {
+      valid = false;
+      return false;
+    }
+    // Nor is one that is added: then the constant is the table and the "pointer" its index (`mov eax, [eax*4 + table]`, the register counted
+    // in bytes before). OLEAUT32's GetInsensitiveCompTbl read `p[0x1ffcd15c]`, the table at the place the original has it.
+    uintb added = val & ptrmask;
+    if (ptrsize >= 4 && added >= 0x10000 && baseType->getMetatype() != TYPE_SPACEBASE && data.getArch()->loader->spans(added)) {
       valid = false;
       return false;
     }

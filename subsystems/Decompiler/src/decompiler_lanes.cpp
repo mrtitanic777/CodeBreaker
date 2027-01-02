@@ -921,6 +921,20 @@ c_text::Decompiled Decompiler::raw_x86(const std::filesystem::path& module, std:
 
 namespace {
 
+// How deep the frame of each of a module's 32-bit x86 functions reaches.
+std::map<Va, std::uint32_t> lanes_frame_depths(const formats::pe::Image& image, std::span<const Va> starts) {
+    std::map<Va, std::uint32_t> out;
+    if (image.header().machine != kMachineX86) return out;
+    const auto base = static_cast<Va>(image.header().image_base);
+    for (const Va start : starts)
+        for (const std::uint64_t length : {std::uint64_t{24}, std::uint64_t{8}})   // (the last function of a section may be short)
+            if (const auto code = start < base ? std::nullopt : image.read_rva(static_cast<std::uint64_t>(start - base), length)) {
+                if (const std::uint32_t depth = c_text::frame_depth(*code); depth != 0) out.emplace(start, depth);
+                break;
+            }
+    return out;
+}
+
 // Each `__try` of a module of 32-bit x86 code shown to the decompiler, in its description; the frames, for what is written from it.
 std::map<Va, tries::Frame> lanes_show_tries(const describe::PeDescription& description, const formats::pe::Image& image, std::span<const Va> starts,
                                             const std::filesystem::path& outdir) {
@@ -946,6 +960,7 @@ c_text::Decompiled Decompiler::raw_with_tries(const std::filesystem::path& modul
     describe::PeDescription description = describe_module(module, image, starts, outdir);
     c_text::Decompiled out;
     out.tries = lanes_show_tries(description, image, starts, outdir);
+    out.depths = lanes_frame_depths(image, starts);
     Run r = run(description.path, {}, RunOptions{.l2 = true, .write = false, .pack_trees = pack});
     out.arena = trees_home();
     out.texts = std::move(r.texts);
@@ -1008,6 +1023,7 @@ c_text::Compilable32 Decompiler::functions32(const std::filesystem::path& module
             const formats::pe::Image image = formats::pe::Image::open(module);
             made->description = describe_module(module, image, starts, folder);
             made->tries = lanes_show_tries(made->description, image, starts, folder);
+            made->depths = lanes_frame_depths(image, starts);
             described = made;
             std::erase_if(described_, [&](const auto& d) { return d->module == key; });
             described_.insert(described_.begin(), std::move(made));
@@ -1026,6 +1042,7 @@ c_text::Compilable32 Decompiler::functions32(const std::filesystem::path& module
     out.placed = described->description.placed;
     out.stubs = described->description.stubs;
     out.tries = described->tries;
+    out.depths = described->depths;
     return c_text::compilable32(*this, module, std::move(out));
 }
 

@@ -4,6 +4,8 @@
 #include "app/convert.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <thread>
 
 #include "base/config.hpp"
 #include "core/fs.hpp"
@@ -186,6 +188,29 @@ CB_TEST("app.convert.a_route_may_stream_lines_of_its_own", [] {
     bool found = false;
     for (const Progress& p : f.seen) found = found || std::find(p.lines.begin(), p.lines.end(), "mov ax, 4C00h") != p.lines.end();
     CB_CHECK(found);
+});
+
+// The progress of a quiet moment repeats the last detail. Its text was freed before it was read (Windows XP: a crash after "97 of 97 functions").
+CB_TEST("app.convert.a_quiet_moment_repeats_the_detail_as_it_was", [] {
+    CvFixture f;
+    const std::string detail = "97 of 97 functions, a text too long to lie inside the string itself";
+    Route route = cv_test_route({State::Decompiling}, [&detail](Reporter& r) {
+        for (int i = 0; i < 60; ++i) r.preview("line " + std::to_string(i));
+        r.count(97, 97, detail);
+        for (int i = 0; i < 3; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(90));
+            r.check();
+        }
+    });
+    const Outcome done = convert(f.request(), cv_test_planner(route), f.listener(), f.cancel);
+    CB_CHECK(done.state == State::Done);
+    int reports = 0;
+    for (const Progress& p : f.seen) {
+        if (p.total != 97) continue;
+        ++reports;
+        CB_CHECK_EQ(p.detail, detail);
+    }
+    CB_CHECK(reports >= 3);   // (the count, and the quiet moments while lines waited)
 });
 
 CB_TEST("app.convert.a_route_may_record_the_functions_of_its_result_and_a_route_that_does_not_leaves_none", [] {

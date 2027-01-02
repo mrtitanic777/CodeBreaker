@@ -187,7 +187,7 @@ struct Built {
     std::vector<KeptNumber> kept_numbers;
     std::vector<std::string> moved_numbers;   // those of them whose function is elsewhere in the image: they go to whatever stands there now
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> mid_entries;   // 16-bit: (segment, offset) entered mid-run -> its label
-    OrderedMap<std::string, std::string> resident_overflow;   // {function: why its C finds no room: below where a segment is cut, or in its 64K}
+    OrderedMap<std::string, std::string> resident_overflow;   // {function: why it cannot be C: no room below where a segment is cut, or in its 64K; or it needs a name that has no body}
     std::vector<FrameFit> frame_fit;
     std::string frame_why;                             // why a frame's pieces did not assemble back
     std::map<std::string, std::string> elsewhere_why;  // {function: why the compiler rejected its far copy}

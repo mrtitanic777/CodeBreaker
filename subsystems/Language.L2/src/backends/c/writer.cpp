@@ -65,7 +65,9 @@ std::string record_text(const ir::RecordType& t) {
 }
 
 // The word for a function that is called through a pointer: one whose object is in ECX (a C++ method) has its own, declared in the program's header.
-const char* function_word(const ir::FnType& fn) { return fn.conv == ir::CallingConvention::Thiscall ? "code_thiscall" : "code"; }
+const char* function_word(const ir::FnType& fn) {
+    return fn.conv == ir::CallingConvention::Thiscall ? "code_thiscall" : fn.conv == ir::CallingConvention::Fastcall ? "code_fastcall" : "code";
+}
 
 }  // namespace
 

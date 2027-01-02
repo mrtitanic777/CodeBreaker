@@ -188,6 +188,35 @@ CB_TEST("source.plain_names.an_address_that_spells_a_text_is_an_address", [] {
     CB_CHECK(has(pn::write(f.program, f.evidence).data_file, "Table[4] = {\n    (int4)szSize, 0, (int4)szSize\n};"));
 });
 
+// Windows NT 4's EVENTLOG: the interface for remote calls is no whole number of addresses long, and two bytes in it look like a text of two characters.
+CB_TEST("source.plain_names.a_table_of_an_uneven_length_keeps_its_addresses", [] {
+    Fixture f;
+    Bytes file = program_file();
+    put32(file, 0x480, 0x402020);
+    put16(file, 0x48a, 0x4030);   // ("0@")
+    put32(file, 0x4a0, 0x40208a);
+    put16(file, 0x4aa, 0x7766);   // (the next one's)
+    put32(file, 0x98 + 96 + 5 * 8, 0x1180);
+    put32(file, 0x98 + 96 + 5 * 8 + 4, 12);
+    put32(file, 0x380, 0x2000);
+    put32(file, 0x384, 12);
+    put16(file, 0x388, 0x3080);
+    put16(file, 0x38a, 0x30a0);
+    f.image = formats::pe::Image::parse(file);
+    f.evidence.string_at = [&f](std::uint32_t at) -> std::optional<pn::Text> {
+        const auto held = f.image.read_rva(at - 0x400000, 0x20);
+        const std::string text(held ? reinterpret_cast<const char*>(held->data()) : "");
+        return text.size() < 2 ? std::nullopt : std::optional<pn::Text>(pn::Text{text, false});
+    };
+    f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402040, "_Table"}, {0x402050, "_Numbers"}, {0x402080, "_Interface"}, {0x4020aa, "_Next"}};
+    const std::string data = pn::write(f.program, f.evidence).data_file;
+    const std::size_t at = data.find("int4 Interface[11] = {");
+    CB_CHECK(at != std::string::npos);
+    const std::string table = at == std::string::npos ? data : data.substr(at, data.find("};", at) - at);
+    CB_CHECK(has(table, "(int4)szSize, 0, 0x40300000,"));
+    CB_CHECK(has(table, "((int4)((char *)Interface + 0xa)), 0, 0x77660000"));
+});
+
 CB_TEST("source.plain_names.a_table_whose_first_index_is_a_character", [] {
     Fixture f;
     f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402030, "_Before"}, {0x402050, "_Lookup"}, {0x402070, "_cDone"}};
@@ -196,6 +225,99 @@ CB_TEST("source.plain_names.a_table_whose_first_index_is_a_character", [] {
     pn::write(f.program, f.evidence);
     CB_CHECK(f.says("(char)c + ((int4)((char *)Lookup - 0x20))"));
     CB_CHECK(f.says("(char)c + (int4)Before"));
+});
+
+// The runtime library's messages lie eight bytes behind the name before them: the loop over them ends where that one ends, not where the next name begins.
+CB_TEST("source.plain_names.a_loop_ends_at_the_end_of_its_own_table", [] {
+    Fixture f;
+    f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402050, "_Before"}, {0x402070, "_Next"}, {0x402080, "_cDone"}};
+    f.add(0x401140, "Look", "int4 Look(int4 a1)\n\n{\n  int4 *p;\n  p = (int4 *)0x402058;\n  do {\n    if (*p == a1) break;\n    p = p + 2;\n  } while (p < (int4 *)0x402070);\n  return *p;\n}");
+    pn::write(f.program, f.evidence);
+    CB_CHECK(f.says("while (p < (int4 *)((int4)((char *)Before + 0x20)))"));
+    Fixture g;   // (from the fifth number on, and past the end by less than that)
+    g.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402050, "_Before"}, {0x402070, "_Next"}, {0x402090, "_cDone"}};
+    g.add(0x401140, "Look", "int4 Look(int4 a1)\n\n{\n  int4 *p;\n  p = (int4 *)0x402060;\n  do {\n    p = p + 5;\n  } while (p < (int4 *)0x40207c);\n  return p < (int4 *)0x402084;\n}");
+    pn::write(g.program, g.evidence);
+    CB_CHECK(g.says("while (p < (int4 *)((int4)((char *)Before + 0x2c)))"));
+    CB_CHECK(!g.says("Before + 0x34"));
+});
+
+// ADVAPI32's key schedule is filled from index 1: `preS + 2fh + j` is the table behind preS, counted from one.
+CB_TEST("source.plain_names.a_table_counted_from_one_is_itself", [] {
+    Fixture f;
+    f.evidence.symbols = {{0x402000, "_szCannot"}, {0x402020, "_szSize"}, {0x402050, "_Before"}, {0x402070, "_Next"}, {0x402080, "_cDone"}};
+    f.add(0x401140, "Fill", "int4 Fill(int4 a1)\n\n{\n  int4 j;\n  j = 0;\n  do {\n    j = j + 1;\n    *(uint1 *)(a1 + 0x40206f + j) = 1;\n  } while (j < 8);\n  return j;\n}");
+    pn::write(f.program, f.evidence);
+    CB_CHECK(f.says("Next - 0x1"));
+    CB_CHECK(!f.says("Before + 0x1f"));
+    Fixture g;   // (the one before is the function's as well: its last byte)
+    g.evidence.symbols = f.evidence.symbols;
+    g.add(0x401140, "Fill", "int4 Fill(int4 a1)\n\n{\n  *(uint1 *)(a1 + 0x402050) = 2;\n  *(uint1 *)(a1 + 0x40206f) = 1;\n  return 0;\n}");
+    pn::write(g.program, g.evidence);
+    CB_CHECK(g.says("Before + 0x1f"));
+});
+
+// SHELL32's c_SpecialDirInfo lies right before a function: the loop over it was written to end at that one's name.
+CB_TEST("source.plain_names.a_loop_does_not_end_at_a_functions_name", [] {
+    Fixture f;
+    Bytes file = program_file();
+    for (std::uint32_t i = 0; i < 4; ++i) put32(file, 0x380 + 4 * i, 0x30 + i);
+    f.image = formats::pe::Image::parse(file);
+    f.evidence.is_code = [](std::uint32_t at) { return at < 0x401180 || at >= 0x401190; };
+    f.evidence.symbols = {{0x401180, "_c_Info"}, {0x402040, "_Table"}, {0x402050, "_Numbers"}};
+    f.add(0x401190, "Check", "int4 Check(void)\n\n{\n  return 1;\n}");
+    f.add(0x401140, "Look", "int4 Look(int4 a1)\n\n{\n  code *p;\n  p = (code *)0x401180;\n  do {\n    if (*(int4 *)p == a1) break;\n    p = (char *)p + 8;\n  } while ((uint4)p < (uint4)Check);\n  return Check();\n}");
+    pn::write(f.program, f.evidence);
+    CB_CHECK(f.says("while ((uint4)p < (uint4)((int4)((char *)c_Info + 0x10)))"));
+    CB_CHECK(f.says("return Check();"));
+});
+
+// A function of Windows that is handed on is its name, not what is at a number.
+CB_TEST("source.plain_names.a_function_of_windows_handed_on", [] {
+    Fixture f;
+    Bytes file = program_file();
+    put32(file, 0x98 + 96 + 8, 0x2100);
+    put32(file, 0x98 + 96 + 12, 40);
+    put32(file, 0x500, 0x2140);
+    put32(file, 0x50c, 0x2160);
+    put32(file, 0x510, 0x2150);
+    put32(file, 0x540, 0x2170);
+    put32(file, 0x550, 0x2170);
+    put_text(file, 0x560, "KERNEL32.dll");
+    put_text(file, 0x572, "CreateFileA");
+    f.image = formats::pe::Image::parse(file);
+    f.program.header += "#define iRam00402150 (*(int4 *)0x00402150)\n";
+    f.add(0x401140, "Give", "int4 Give(void)\n\n{\n  return sub_001080(iRam00402150);\n}");
+    pn::write(f.program, f.evidence);
+    CB_CHECK(has(f.program.header, "#define iRam00402150 ((int4)CreateFileA)\n"));
+    CB_CHECK(has(f.program.header, "int __stdcall CreateFileA(int4"));
+    CB_CHECK(!has(f.program.header, "0x00402150"));
+});
+
+// SHELL32's `c_mem`: one address among the code, and right behind it code nothing is seen to run, with addresses of its own.
+CB_TEST("source.plain_names.a_table_among_the_code_ends_before_code", [] {
+    Fixture f;
+    Bytes file = program_file();
+    put32(file, 0x98 + 28, 0x10000000);
+    const std::uint32_t held[] = {0x10001000, 0x00a1c033, 0x90100010, 0xcccccccc, 0xcccccccc};   // 1180: an address; xor eax,eax; mov eax,[10001000]
+    for (std::size_t i = 0; i < std::size(held); ++i) put32(file, 0x380 + 4 * i, held[i]);
+    put32(file, 0x440, 0x10001180);
+    put32(file, 0x98 + 96 + 5 * 8, 0x11c0);
+    put32(file, 0x98 + 96 + 5 * 8 + 4, 24);
+    put32(file, 0x3c0, 0x1000);
+    put32(file, 0x3c4, 12);
+    put16(file, 0x3c8, 0x3180);
+    put16(file, 0x3ca, 0x3187);
+    put32(file, 0x3cc, 0x2000);
+    put32(file, 0x3d0, 12);
+    put16(file, 0x3d4, 0x3040);
+    f.image = formats::pe::Image::parse(file);
+    f.evidence.string_at = [](std::uint32_t) -> std::optional<pn::Text> { return std::nullopt; };
+    f.evidence.is_code = [](std::uint32_t at) { return at < 0x10001180 || at >= 0x100011a0; };
+    f.evidence.symbols = {{0x10001180, "_c_mem"}, {0x10002040, "_Table"}, {0x10002050, "_Numbers"}};
+    f.add(0x10001000, "Alloc", "int4 Alloc(int4 a1)\n\n{\n  return 0x10001180;\n}");
+    const std::string data = pn::write(f.program, f.evidence).data_file;
+    CB_CHECK(has(data, "int4 c_mem = (int4)Alloc;"));
 });
 
 // Windows NT 4's libraries: tables among the code with breakpoints between them, a place counted from a table, and the runtime library's `p - _iob`.

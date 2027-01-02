@@ -17,6 +17,7 @@ New here? The [main README](../README.md) shows what CodeBreaker does, how to ge
 | [USB stick](guides/usb.md) | One stick for any Windows from XP on |
 | [Linux](guides/linux.md) | Building the experimental Linux version |
 | [Files and tools you add](development/not-in-repo.md) | What isn't in the repository, and how to connect your own |
+| [Writing a driver for Windows 9x](guides/windows-9x-drivers.md) | A VxD and its 16-bit half from your own source, with CodeBreaker's assembler, compiler and linker |
 | [Environment variables](reference/environment.md) | Every variable CodeBreaker reads (generated) |
 | [Tested software](guides/tested-software.md) | Every real program tried, where it came from, and its result |
 

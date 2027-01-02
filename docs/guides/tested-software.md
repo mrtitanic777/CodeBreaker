@@ -611,11 +611,13 @@ kernel have no exception table, and its system volume is HFS Plus behind 9 KB of
 - `convert --asm` rebuilds both byte for byte.
 - Its programs are in a format of its own (OMF 3.0, code for several processors in one file), which CodeBreaker does not read. Taken out by a script and put in
   a PE file each, the 32-bit x86 code of all 35 programs that have it came back as C and as assembly source that rebuilds that PE file byte for byte.
-- The 64-bit code of 39 of its programs came back in the language each was written in: 34 as C with a header and its system calls as assembly, and the tools as816,
-  dis816, ld816, lib816 and omfdump as C++. Of their 5,330 functions, 1,508 are verified, 2,715 weak, 740 unverified, 351 do not compile and 16 have no source. 13 of the 39,
-  the five C++ tools among them, compile whole with Visual C++; in the others, functions that use 128-bit vectors do not.
+- The 64-bit code of 40 of its programs came back in the language each was written in: 34 as C with a header and its system calls as assembly, and the tools as816, c816,
+  dis816, ld816, lib816 and omfdump as C++. Of their 6,610 functions, 1,521 are verified, 3,441 weak, 1,110 unverified, 492 do not compile and 46 have no source. 14 of the 40,
+  the six C++ tools among them, compile whole with Visual C++; in the others, functions that use 128-bit vectors do not.
 - PicassoOffice was written in Rust: 3,619 of its 3,743 functions came back as Rust, in 117 files at the paths its panics name (`crates/calc/src/parser.rs`), which `rustc` takes
-  without an error. That the Rust does what the original does has not been tested.
+  without an error. So was PicassoWeb (16 MB, no exception table): 12,538 of 12,896 functions, in 639 files, which `rustc` takes without an error either. That the Rust does what
+  the original does has not been tested. What is judged is the decompiler's C of each function: of PicassoOffice's 3,771, 189 are verified, 2,184 weak, 681 unverified, 651 do not
+  compile and 66 have no source; of PicassoWeb's 13,745, 172 are verified, 8,296 weak, 1,979 unverified, 2,208 do not compile and 1,090 have no source.
 
 ## Xbox 360 titles
 

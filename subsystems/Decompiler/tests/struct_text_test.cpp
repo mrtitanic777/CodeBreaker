@@ -153,6 +153,10 @@ CB_TEST("decompile.struct_text.plan_requires_two_fields_and_known_functions", []
     // a root of another kind, or an argument root without an index, is ignored
     s.structures = {{"struct_5", {Root{RootKind::Other, 1, 0}, Root{RootKind::Arg, 1, std::nullopt}}}};
     CB_CHECK(st::plan("x", {"f"}, {{1, "f"}}, {}, s.analysis()).empty());
+    // an address of the program beside one field is a table, and the parameter its index: no second field
+    s.structures = {{"struct_3", {arg(1, 0)}}};
+    s.accesses[{"f", "a1"}] = {{"int4", 0, 0}, {"uint1", 0, 0x7CB589C0}};
+    CB_CHECK(st::plan("x", {"f"}, {{1, "f"}}, {}, s.analysis()).empty());
     // no structures at all
     s.structures.clear();
     CB_CHECK(st::plan("x", {"f"}, {{1, "f"}}, {}, s.analysis()).empty());

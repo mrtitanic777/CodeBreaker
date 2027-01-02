@@ -31,6 +31,17 @@
 
 namespace cb::build::module {
 
+std::optional<std::uint64_t> internal::calls_an_unknown_place(std::string_view text, const std::function<bool(std::uint64_t)>& is_function) {
+    static const Regex place(R"(\bfunc_0x([0-9a-f]{8})\b)");
+    std::optional<std::uint64_t> unknown;
+    place.for_each_match(text, [&](const RegexMatch& m) {
+        const auto address = text::parse_int<std::uint64_t>(m.group(1), 16);
+        if (address && !is_function(*address)) unknown = address;
+        return !unknown;
+    });
+    return unknown;
+}
+
 std::optional<internal::Pieces32::Section> internal::section_found_by_name(const formats::pe::Image& pe) {
     const std::uint64_t base = pe.header().image_base;
     for (const formats::pe::Section& named : pe.sections()) {
@@ -249,6 +260,8 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             else if (std::ranges::any_of(uses.imports, [&](const std::string& i) { return thunk_helper(pieces->import_name(i)); })) by_code[start] = "a thunk to 16-bit code";
             else if (says_less_than_the_code(*text)) by_code[start] = "its C reads what nothing gave";
             else if (!decompile::c_text::defined_port(*text).empty()) by_code[start] = "its C would call itself: it is the instruction the C name stands for";
+            else if (const auto place = internal::calls_an_unknown_place(*text, [&](std::uint64_t a) { return at.contains(a); }))
+                by_code[start] = std::format("it calls {:x}, where no function was found", *place);
             else if (gives_what_is_not_taken(*text)) by_code[start] = "it gives arguments to a function that takes none: they are the next call's";
             else if (text->find("((int4 (*)())") != std::string::npos || text->find("((int4 (__cdecl *)())") != std::string::npos)   // (MFC30 calls memset through a stub of no known arguments: such a call leaves them on the stack)
                 by_code[start] = "it gives arguments to a function said to take none, and nothing says who takes them off the stack";

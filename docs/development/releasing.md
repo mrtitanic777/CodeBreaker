@@ -63,36 +63,6 @@ codebreaker regress slow
 ## 3. Package it
 
 ```powershell
-.\Build.cmd msvc Release
-```
-
-```powershell
-.\Build.cmd gcc32 Release codebreaker CodeBreaker.Start.exe cb_window_starter Discovery.exe
-```
-
-```powershell
-tools\Scripts\src\package_release.cmd X.Y.Z
-```
-
-This makes `build\release\CodeBreaker-X.Y.Z.zip`, the one download for Windows. It holds the 64-bit and the 32-bit program and the starter
-that picks one ([USB stick](../guides/usb.md)), and no source code: besides the programs only the files they read, built into
-`Core.dll`. `tools/Scripts/src/package/files.txt` lists them, `licenses.txt` the licenses that become `LICENSES.txt`, and `loose.txt`
-what stays a file of its own; all are taken from the **commit**. When a program starts reading another file of the repository, add it to
-`files.txt`, and read it with `core/fs.hpp`: `std::filesystem` and `ifstream` don't look into `Core.dll`. What a compiler or another
-program must find on the disk goes through `base/shipped.hpp`, which unpacks it. The C++ among them is what gets compiled into converted
-programs. The 64-bit `decompiler.exe` is made again, optimized by a
-profile of itself (about two minutes, [speed](speed.md)). Packaging stops if:
-
-- a program or a listed file is missing
-- a program doesn't start, or is not version X.Y.Z
-- the package contains a `.key` file, or anything but the README in `keys`
-- the optimized `decompiler.exe` answers otherwise than the built one
-
-### As one file
-
-The next release's Windows download is one program instead of the ZIP ([why](../design/kernel.md#two-forms-from-one-source)):
-
-```powershell
 .\Build.cmd msvc Release CodeBreaker.One.exe codebreaker
 ```
 
@@ -104,12 +74,24 @@ The next release's Windows download is one program instead of the ZIP ([why](../
 tools\Scripts\src\package_program.cmd X.Y.Z
 ```
 
-This makes `build\release\CodeBreaker.exe` and `CodeBreaker-32-bit.exe` (Windows XP and later), with the files it reads and every license in it (`CodeBreaker version --licenses`, or Licenses in
-the window's list of commands). It needs no `unicorn.dll`: CodeBreaker's own x86 machine gives the same verdicts (WCOMMDLG.DLL rebuilt
-both ways at the same moment: the same report, in 274 s against 268 with it). It stops if the 32-bit program asks Windows for a function that XP lacks
-(`package/xp_imports.txt`): XP would not start it. **The files' names never change**: a copy people have finds the
-new one by it, downloads it, checks its SHA-256, starts it once as a test, and only then takes its place. If anything fails the old one stays.
-Try that with a server of your own and `CB_UPDATE_FROM` ([environment](../reference/environment.md)) before you publish.
+This makes `build\release\CodeBreaker.exe` and `CodeBreaker-32-bit.exe` (Windows XP and later), each one file
+([why](../design/kernel.md#two-forms-from-one-source)) with the files it reads and every license in it (`CodeBreaker version --licenses`, or Licenses
+in the window's list of commands). `tools/Scripts/src/package/files.txt` lists those files, `licenses.txt` the licenses; all are taken from the
+**commit**. When a program starts reading another file of the repository, add it to `files.txt`, and read it with `core/fs.hpp`: `std::filesystem` and
+`ifstream` don't look into the program. What a compiler or another program must find on the disk goes through `base/shipped.hpp`, which unpacks it.
+Packaging stops if:
+
+- a program or a listed file is missing
+- a program doesn't start, or is not version X.Y.Z
+- the package contains a `.key` file, or anything but the README in `keys`
+- the 32-bit program asks Windows for a function that XP lacks (`package/xp_imports.txt`): XP would not start it
+
+It needs no `unicorn.dll`: CodeBreaker's own x86 machine gives the same verdicts (WCOMMDLG.DLL rebuilt both ways at the same moment: the same report,
+in 274 s against 268 with it).
+
+**The files' names never change**: a copy people have finds the new one by it, downloads it, checks its SHA-256, starts it once as a test, and only then
+takes its place. If anything fails the old one stays. Try that with a server of your own and `CB_UPDATE_FROM`
+([environment](../reference/environment.md)) before you publish.
 
 ### The Linux download
 
@@ -119,19 +101,18 @@ The Linux download is made by GitHub's Linux build of the same commit, once its 
 gh run download RUN-ID --name CodeBreaker-linux-x64 --dir build\release
 ```
 
-`tools/Scripts/src/package_linux.sh X.Y.Z` makes the same on a Linux computer after `build_linux.sh`. It stops if a program needs a C library newer
-than glibc 2.34, or a library that desktops don't have and the package doesn't hold.
+`tools/Scripts/src/package_program.sh X.Y.Z` makes the same on a Linux computer after `build_linux.sh`. It stops if a program needs a C library newer
+than glibc 2.34, or a library that desktops don't have.
 
 Before you publish:
 
-1. Unzip the package somewhere **outside the repository**, then try the app and a conversion.
-2. Search it for private keys, product keys and other files that shouldn't be shared. **Show only file names, never the matching text.** First
+1. Copy each program **alone** to an empty folder **outside the repository**, then try the app and a conversion.
+2. Search what goes into it (`update --write-data` lists it) for private keys, product keys and other files that shouldn't be shared. **Show only file names, never the matching text.** First
    check that the search finds a known example.
-3. Read its README and check that its links work.
-4. Write down each ZIP's SHA-256:
+3. Write down each file's SHA-256:
 
 ```powershell
-Get-FileHash build\release\CodeBreaker-X.Y.Z*.zip
+Get-FileHash build\release\CodeBreaker*
 ```
 
 ## 4. Publish it
@@ -141,12 +122,12 @@ Write a **short** page for the release in `NOTES.md`; don't paste in the changel
 - one sentence about CodeBreaker, a download button and the download size
 - setup steps and important warnings
 - a short summary of what's new, with a link to the full changelog
-- known problems, and the ZIP's SHA-256
+- known problems, and the files' SHA-256
 
 Copies people already have read this page to tell them about the release (`shells/CodeBreaker.App/src/app/update.cpp`), so:
 
 - the summary goes under a heading that says **What's new**, as a table or a list; that part is shown in CodeBreaker's window
-- the ZIPs keep their names, and the tag is `vX.Y.Z`
+- the files keep their names, and the tag is `vX.Y.Z`
 - the release is marked as the latest
 - a release whose files were replaced under the same number is **not** noticed: give fixes a new number
 
@@ -161,14 +142,14 @@ git push origin vX.Y.Z
 ```
 
 ```powershell
-gh release create vX.Y.Z build\release\CodeBreaker-X.Y.Z.zip build\release\CodeBreaker-X.Y.Z-linux-x64.zip --title "CodeBreaker X.Y.Z" --notes-file NOTES.md --latest
+gh release create vX.Y.Z build\release\CodeBreaker.exe build\release\CodeBreaker-32-bit.exe build\release\CodeBreaker-linux-x64 --title "CodeBreaker X.Y.Z" --notes-file NOTES.md --latest
 ```
 
 ## 5. Check it
 
 1. Open the release page and **look at it**, including the sections that open and close. If GitHub shows an old copy, add `?v=2` to the
    address.
-2. Download each ZIP without signing in, and compare its SHA-256.
+2. Download each file without signing in, and compare its SHA-256.
 3. Download GitHub's source ZIP and `.tar.gz`, and search them for private files too.
 4. Check that the README's download link works.
 5. In a copy of the version before, run `codebreaker update` and try the updated program.

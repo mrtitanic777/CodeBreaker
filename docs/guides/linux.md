@@ -12,20 +12,21 @@ The window is the same one as on Windows: every page, light and dark, its own ti
 
 For 64-bit Intel and AMD computers with glibc 2.34 or newer and OpenSSL 3 or 4: Ubuntu 22.04, Debian 12, Fedora 36, or newer.
 
-1. Download `CodeBreaker-X.Y.Z-linux-x64.zip` from the [releases](https://github.com/mrtitanic777/CodeBreaker/releases/latest) and unpack it where
-   it can stay, such as your home folder.
-2. In a terminal in that folder:
+1. Download [`CodeBreaker-linux-x64`](https://github.com/mrtitanic777/CodeBreaker/releases/latest/download/CodeBreaker-linux-x64) to where it can
+   stay, such as your home folder. It is one file.
+2. In a terminal in that folder, allow it to run, then open it:
 
 ```bash
-./install.sh
+chmod +x CodeBreaker-linux-x64
+./CodeBreaker-linux-x64
 ```
 
-CodeBreaker is then in your applications menu, and `codebreaker` is a command. The script copies nothing but its icon and needs no password: the
-program stays in the folder, and nothing outside your home folder changes. `./install.sh --remove` takes both away again. Without it,
-`bin/codebreaker` opens the window just the same.
+With nothing after it the window opens; with a command it is the command line (`./CodeBreaker-linux-x64 convert FILE`). It needs no password and
+installs nothing. Its settings are in `~/.local/share/codebreaker`, and what it makes goes onto the desktop, each program in a folder of its own.
+It doesn't add itself to the applications menu.
 
-`codebreaker update`, or the window when a new version is out, installs the next one. If the window says it can't open, install Cairo and Pango
-(`sudo apt-get install libpangocairo-1.0-0`).
+`update` after the program's name, or the window when a new version is out, gets the next one. If the window says it can't open, install Cairo and
+Pango (`sudo apt-get install libpangocairo-1.0-0`).
 
 ## Build it
 

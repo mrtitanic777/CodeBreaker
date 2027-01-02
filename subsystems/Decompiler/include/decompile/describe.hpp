@@ -92,6 +92,8 @@ public:
     // How the 16-bit SDK's headers declare `name` as a Pascal (WINAPI) function; nullopt for none (or one of another convention). A 16-bit
     // module's calls of its imports are written in that order (calls16).
     virtual std::optional<Declared> declared16(std::string_view name) { (void)name; return std::nullopt; }
+    // The type an export of a 16-bit module returns, as the SDK declares it ("" for none). `name` as the module's table has it: in capitals, mostly.
+    virtual std::string export_returns16(std::string_view name) { (void)name; return {}; }
     // The SDK's name for `value` passed as parameter `index` (of `count`) of the Windows function `function`: one constant or an OR of them
     // ("GMEM_SHARE | GMEM_ZEROINIT"); nullopt for a parameter whose values the SDK does not name, or a value it has no name for.
     virtual std::optional<std::string> constant16(std::string_view function, std::size_t index, std::size_t count, std::int64_t value) {
@@ -143,6 +145,7 @@ public:
             Va function = 0;               // the function that calls
             bool guessed = false;          // nothing checked the count
             bool method = false;           // what is in ECX is the object the call's table is of
+            int registers = 0;             // the arguments that are surely in registers: 1, in ECX; 2, in ECX and EDX
         };
         std::map<Va, PointerCall> pointer_calls;   // the calls through a pointer whose arguments the stack gives (analyze/pointer_calls.hpp), by address
         // The direct calls that say their own count (pointer_calls::counted_calls), of a C function whose count its own code does not say (one with `...`).
@@ -308,6 +311,7 @@ struct NeDescription : Description {
     std::map<std::string, std::string> import_names;     // symbol -> the import's real name
     std::set<std::string> long_undeclared;               // the imports with no SDK declaration whose callers read DX: four bytes returned
     std::set<Va> long_imports;                           // the imports that return four bytes, by the address calls of them have
+    std::set<SegOff> declared_long;                      // the exports the SDK declares with a result of four bytes
     std::set<Va> unread;                                 // the functions whose DX no caller reads (results: 2, see unread_dx)
     std::map<std::string, Declared> import_declared;     // symbol -> how the 16-bit SDK declares it (Pascal functions only)
     // The SDK's name for a number an import is called with (Knowledge::constant16, by the import's symbol), and a constant's value.

@@ -212,6 +212,25 @@ CB_TEST("engine.native_cpp.objects_of_a_function_come_back_as_declarations", [] 
     CB_CHECK(m.same);
 });
 
+// Objects of a class without virtual functions, as MFC's CString is (texts.cpp, Visual C++ 4.0): its destructor is the one the unwinding tables name, its
+// constructors -- three take one argument -- are what is called first on the objects in frames, and each object is one declaration again.
+CB_TEST("engine.native_cpp.objects_of_a_class_without_a_table_come_back_as_declarations", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    std::string text;
+    const Measured m = measure(kit, "texts_vc4_O2", "x86", &text);
+    std::size_t declared = 0;
+    for (std::size_t at = text.find(" object_"); at != std::string::npos; at = text.find(" object_", at + 1)) ++declared;
+    CB_CHECK(declared >= std::size_t{4});   // empty_one's, named's, copied's, numbered's
+    CB_CHECK(text.find("::~Class_") != std::string::npos);
+    CB_CHECK(m.compiled);
+    CB_CHECK(m.same);
+});
+
 // The methods no table holds (methods.cpp, built by Visual C++ 4.0): Door's are methods of the class whose functions call them, the one that calls the function
 // of Windows' with its own name among them; Counter, which has no virtual function, is a class known by its methods. One that gives nothing back is void.
 CB_TEST("engine.native_cpp.methods_no_table_holds_are_methods", [] {
@@ -266,6 +285,26 @@ CB_TEST("engine.native_cpp.destructors_the_compiler_made_are_destructors", [] {
     std::size_t plain = 0;   // (`sub_0011A0(self) { ((Window *)(self))->Window::~Window(); .. }`)
     for (std::size_t at = text.find("->Window::~Window()"); at != std::string::npos; at = text.find("->Window::~Window()", at + 1)) ++plain;
     CB_CHECK_EQ(plain, std::size_t{0});
+    CB_CHECK(m.compiled);
+    CB_CHECK(m.same);
+});
+
+// What a function built without optimisation gives back (results.cpp, Visual C++ 4.0 /Od): the variable it was kept in first, with the value that had before;
+// a short or a char where the code sets only that part of the register; and nothing where the code says so.
+CB_TEST("engine.native_cpp.what_unoptimised_functions_give_back_is_as_it_was", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    const fs::ScopedEnv old("CB_CPP_BEFORE_1998", "1");
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    std::string text;
+    const Measured m = measure(kit, "results_vc4_Od", "x86", &text);
+    CB_CHECK(text.find("unsigned short result = 7;") != std::string::npos);   // halved
+    CB_CHECK(text.find("return result;") != std::string::npos);
+    CB_CHECK(text.find(" && ") != std::string::npos && text.find(" ? ") != std::string::npos);   // inside: one way out for both values
+    CB_CHECK(text.find("CONCAT") == std::string::npos);
     CB_CHECK(m.compiled);
     CB_CHECK(m.same);
 });

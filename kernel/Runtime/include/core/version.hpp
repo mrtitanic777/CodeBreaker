@@ -5,6 +5,6 @@
 
 namespace cb {
 
-inline constexpr std::string_view kVersion = "4.0.3";
+inline constexpr std::string_view kVersion = "4.1.0";
 
 }  // namespace cb

@@ -1447,6 +1447,15 @@ bool storesIncomingSegment(Funcdata &data,Varnode *vn,PcodeOp *op)
   return vn->isInput() && storesSegmentRegister(data,vn,op);
 }
 
+/// CodeBreaker: where a value was first, before any number of COPYs and of taking its low part
+Varnode *copiedFrom(Varnode *vn)
+
+{
+  while(vn->isWritten() && (vn->getDef()->code() == CPUI_COPY || vn->getDef()->code() == CPUI_SUBPIECE))
+    vn = vn->getDef()->getIn(0);
+  return vn;
+}
+
 int4 ActionDirectWrite::apply(Funcdata &data)
 
 {
@@ -1478,14 +1487,12 @@ int4 ActionDirectWrite::apply(Funcdata &data)
 	  vn->setDirectWrite();
 	  worklist.push_back(vn);
 	}
-	else if (op->code() == CPUI_COPY) {	// For most COPYs, do not consider it a direct write
+	else if (op->code() == CPUI_COPY || (op->code() == CPUI_SUBPIECE && vn->isStackStore())) {	// For most COPYs, do not consider it a direct write
 	  if (vn->isStackStore()) {		// But, if the original operation was really a CPUI_STORE
 	    Varnode *invn = op->getIn(0);	// Trace COPY source
-	    if (invn->isWritten()) {		// Through possible multiple COPYs
-	      PcodeOp *curop = invn->getDef();
-	      if (curop->code() == CPUI_COPY)
-		invn = curop->getIn(0);
-	    }
+	    // CodeBreaker: through any number of COPYs, and from the low part of a wider value: Windows NT's Event Log sets a string's length with
+	    // `mov eax,[buffer+12] / mov [length],ax`, and with one COPY followed the store was cut and the log's path had a length of nothing
+	    invn = copiedFrom(invn);
 	    // CodeBreaker: or half of a far pointer (`mov [bp-62h], ds`): DS as it came in is no parameter, and the store was cut
 	    if ((invn->isWritten() && invn->getDef()->isMarker()) || storesIncomingSegment(data,invn,op)) {	// if source is from an INDIRECT
 	      vn->setDirectWrite();					// then treat this as a direct write

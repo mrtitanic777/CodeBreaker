@@ -225,6 +225,38 @@ std::string without_leftover_halves(std::string text) {
     return text;
 }
 
+std::uint32_t frame_depth(ByteView code) {
+    std::uint32_t depth = 0;
+    std::size_t i = 0;
+    const auto pushes = [&] {
+        for (; i < code.size() && code[i] >= 0x50 && code[i] <= 0x57; ++i) depth += 4;
+    };
+    pushes();
+    if (i + 1 < code.size() && ((code[i] == 0x8B && code[i + 1] == 0xEC) || (code[i] == 0x89 && code[i + 1] == 0xE5))) i += 2;
+    pushes();
+    const auto number = [&](std::size_t at) { return std::uint32_t{code[at]} | std::uint32_t{code[at + 1]} << 8 | std::uint32_t{code[at + 2]} << 16 | std::uint32_t{code[at + 3]} << 24; };
+    std::uint32_t room = 0;
+    if (i + 2 < code.size() && code[i] == 0x83 && code[i + 1] == 0xEC) room = code[i + 2];
+    else if (i + 5 < code.size() && code[i] == 0x81 && code[i + 1] == 0xEC) room = number(i + 2);
+    else if (i + 5 < code.size() && code[i] == 0xB8 && code[i + 5] == 0xE8) room = number(i + 1);   // (__chkstk, asked for more than a page)
+    return room == 0 || room >= 0x100000 ? 0 : depth + room;
+}
+
+std::string with_whole_frame(std::string text, std::uint32_t depth) {
+    const std::size_t end = text.find(" } _f;   /* locals at their offsets");
+    if (depth == 0 || end == std::string::npos) return text;
+    const std::size_t line = text.rfind('\n', end) + 1;
+    const std::size_t open = text.find("struct { ", line);
+    if (open == std::string::npos || open > end) return text;
+    const std::size_t at = open + std::string_view("struct { ").size();
+    static const Regex lowest(R"(^[\w *]*?\b\w*Stack\w*?_([0-9a-f]+)(?:\[\d+\])?;)");
+    const auto m = lowest.search(std::string_view(text).substr(at, end - at));
+    const auto place = m ? text::parse_int<std::uint32_t>(m->group(1), 16) : std::nullopt;
+    if (!place || *place >= depth) return text;
+    text.insert(at, std::format("uint1 _below[{}]; ", depth - *place));
+    return text;
+}
+
 std::string with_fs_reads(std::string text) {
     static constexpr std::string_view kBase = "(unaff_FS_OFFSET + ";
     struct Width { std::string_view type, helper; };
@@ -309,6 +341,31 @@ std::string without_impossible_locals(std::string text) {
         if (text.find(name) != first || text.find(name, last) != std::string::npos) continue;
         text.erase(line, end + 1 - line);
         at = line == 0 ? 0 : line - 1;
+    }
+    return text;
+}
+
+std::string with_declared_locals(std::string text) {
+    // (a table with code right behind it: its first byte was declared a function)
+    static const Regex function(R"(\n  code (\w+);)");
+    text = function.replace_all(text, "\n  xunknown1 $1;");
+    // (`_iStackY_24 = CONCAT44(a4,a3)`: eight bytes from iStackY_24 on, and nothing is said of the two halves)
+    static const Regex whole(R"(\n  _(\w*StackY_[0-9a-f]+) = CONCAT44\()");
+    std::set<std::string> names;
+    whole.for_each_match(text, [&](const RegexMatch& m) {
+        names.emplace(m.group(1));
+        return true;
+    });
+    for (const std::string& name : names) {
+        const std::string declared = " " + name + ";\n";
+        const std::size_t at = text.find(declared);
+        if (at == std::string::npos || text.find("  _" + name + ";\n") != std::string::npos) continue;
+        std::size_t alone = 0;
+        for (std::size_t i = text.find(name); i != std::string::npos; i = text.find(name, i + 1)) alone += i == 0 || text[i - 1] != '_';
+        if (alone != 1) continue;
+        const std::size_t line = text.rfind('\n', at) + 1;
+        text.replace(line, at - line, "  int8");
+        text.insert(line + std::string_view("  int8 ").size(), "_");
     }
     return text;
 }
@@ -578,6 +635,11 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         decls.push_back("typedef int4 code_thiscall();");
         decls.push_back("#pragma aux code_thiscall \"_*\" parm routine [ecx] value [eax] modify [eax ecx edx];");
     }
+    // (and of functions with two arguments in registers)
+    if (std::ranges::any_of(out, [](const auto& f) { return internal::has(f.second, "(code_fastcall *"); })) {
+        decls.push_back("typedef int4 code_fastcall();");
+        decls.push_back("#pragma aux code_fastcall \"_*\" parm routine [ecx] [edx] value [eax] modify [eax ecx edx];");
+    }
     // the core's names for values of sizes C has no type for (5 bytes of a 64-bit product, 10 of a floating-point register): each is
     // given the next type that holds it. One left undeclared in a function's heading broke the header, and with it every function of
     // the module.
@@ -664,6 +726,9 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     for (const std::string& name : order)
         if (const std::string* text = out.find(name); text != nullptr && text->find("StackY_") != std::string::npos)
             if (std::string without = without_impossible_locals(*text); without != *text) out.insert_or_assign(name, std::move(without));
+    for (const std::string& name : order)
+        if (const std::string* text = out.find(name); text != nullptr && (text->find("StackY_") != std::string::npos || text->find("\n  code ") != std::string::npos))
+            if (std::string with = with_declared_locals(*text); with != *text) out.insert_or_assign(name, std::move(with));
 
     bool reads_fs = false;
     for (const std::string& name : order)
@@ -703,6 +768,17 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
             opened.emplace(name, std::move(text));
         }
         for (auto& [name, text] : opened) out.insert_or_assign(name, std::move(text));
+        std::map<std::string, std::size_t, std::less<>> parameters;
+        for (const auto& [name, heading] : final_declared) {
+            const std::size_t open = heading.find('(');
+            if (open == std::string::npos || !heading.ends_with(")") || !internal::has(heading, "__cdecl") || !out.contains(name)) continue;
+            const std::string_view inside = std::string_view(heading).substr(open + 1, heading.size() - open - 2);
+            if (inside.empty() || inside == "void" || internal::has(inside, "(") || internal::has(inside, "...")) continue;
+            parameters.emplace(name, static_cast<std::size_t>(std::ranges::count(inside, ',')) + 1);
+        }
+        for (const std::string& name : order)
+            if (const std::string* text = out.find(name); text != nullptr)
+                if (std::string all = internal::with_parts_of_wide_numbers(internal::with_all_arguments(*text, parameters)); all != *text) out.insert_or_assign(name, std::move(all));
         now.clear();
         for (const std::string& name : order)
             if (const std::string* text = out.find(name); text != nullptr) now.push_back(text);
@@ -744,6 +820,11 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
             out.insert_or_assign(name->second, "/* its __try could not be written (" + why + "): an exception in it is not caught */\n" + as_shown);
         }
     }
+
+    for (const auto& [va, depth] : got.depths)
+        if (const auto name = got.by_va.find(va); name != got.by_va.end())
+            if (const std::string* text = out.find(name->second); text != nullptr)
+                if (std::string whole = with_whole_frame(*text, depth); whole != *text) out.insert_or_assign(name->second, std::move(whole));
 
     // (a `__finally` of such a function stays a function of its own, which asks for the same cells: it has its own variable. NTFS's NtfsAllocateBitmapRun)
     if (!uncaught.empty()) {

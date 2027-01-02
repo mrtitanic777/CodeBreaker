@@ -72,6 +72,12 @@ bool named_in(std::string_view name, std::span<const std::string* const> texts);
 // Whether every call of `name` in the texts has `count` arguments (true where nothing calls it).
 bool called_with(std::string_view name, std::size_t count, std::span<const std::string* const> texts);
 std::optional<std::string> open_list(const std::string& name, const std::string& heading, std::string& text, std::span<const std::string* const> texts);
+// Two things of a number of 80 bits that C has no words for: the part of it that is so many bits up (`(uint2)((unkuint10)x >> 0x40)`, its exponent) and its eight
+// bytes stored as a double's (`(BADTYPE)x`). (OLEAUT32's ConvFloatToAscii and its dates)
+std::string with_parts_of_wide_numbers(std::string text);
+// A text whose calls of the functions given, each with how many arguments it has, have them all: those left out are zeros. (A C function that reads the last of its
+// arguments for some values of the first is called without them for the others: `ScsiPortNotification(0,extension,request)`. C takes no such call behind the definition.)
+std::string with_all_arguments(std::string text, const std::map<std::string, std::size_t, std::less<>>& parameters);
 // `_<prefix>Ram<8 hex digits>`: the core's name for the same place read at another width.
 bool is_underscored_ram_name(std::string_view name);
 // The C type of a 32-bit/PowerPC global from the decompiler's name prefix (p = pointer to what follows).

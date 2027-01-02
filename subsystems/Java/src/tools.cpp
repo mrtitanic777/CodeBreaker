@@ -633,8 +633,12 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
         return kUsage;
     }
     const std::optional<std::string> out_arg = opt_value(a, "out");
-    const port::Plan p = port::plan(fs::from_text(a.required("input")), *platform,
+    port::Plan p = port::plan(fs::from_text(a.required("input")), *platform,
                                     out_arg ? std::optional<stdfs::path>(fs::from_text(*out_arg)) : std::nullopt, ctx->projects().port.recogniser);
+    if (const auto converted = ctx->config().path("converted"); converted && !out_arg) {   // (the setting's folder, or the one program's: the desktop)
+        p.root = *converted / p.root.filename();
+        p.project = p.root / p.name;
+    }
     if (!p.problem.empty()) {
         jt_err("ERROR: " + p.problem);
         return kUsage;

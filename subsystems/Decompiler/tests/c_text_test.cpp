@@ -352,6 +352,22 @@ CB_TEST("decompile.c_text.a_global_named_char_has_a_sign", [] {
     CB_CHECK(!stand.seen.at("bytes_a").aliases.contains("cRam00403044"));
 });
 
+// The Scheduler of Windows NT 4 writes the digits of a number backwards, from a local into the room below it.
+CB_TEST("decompile.c_text.the_whole_frame_of_the_original", [] {
+    const auto depth = [](std::initializer_list<std::uint8_t> code) { return ct::frame_depth(cb::Bytes(code)); };
+    CB_CHECK_EQ(depth({0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x28, 0x56}), 0x2Cu);
+    CB_CHECK_EQ(depth({0x56, 0x57, 0x81, 0xEC, 0x00, 0x02, 0x00, 0x00}), 0x208u);
+    CB_CHECK_EQ(depth({0x55, 0x8B, 0xEC, 0xB8, 0x10, 0x20, 0x00, 0x00, 0xE8}), 0x2014u);
+    CB_CHECK_EQ(depth({0x55, 0x8B, 0xEC, 0x56}) + depth({0x83, 0xEC}) + depth({}), 0u);
+
+    const std::string tail = " } _f;   /* locals at their offsets in the original's frame */\n  return 0;\n}\n", head = "int4 f(void)\n\n{\n  ";
+    CB_CHECK_EQ(ct::with_whole_frame(head + "struct { xunknown2 axStack_1e[3]; int4 iStack_18;" + tail, 0x2C),
+                head + "struct { uint1 _below[14]; xunknown2 axStack_1e[3]; int4 iStack_18;" + tail);
+    CB_CHECK_EQ(ct::with_whole_frame(head + "volatile struct { s_f * psStack_c; uint1 _rest[8];" + tail, 0x10), head + "volatile struct { uint1 _below[4]; s_f * psStack_c; uint1 _rest[8];" + tail);
+    for (const std::string& same : {head + "struct { int4 iStack_2c;" + tail, head + "struct { union { struct { int4 iStack_8; }; };" + tail, head + "return 0;\n}\n"})
+        CB_CHECK_EQ(ct::with_whole_frame(same, 0x2C), same);
+});
+
 CB_TEST("decompile.c_text.compilable32", [] {
     Stand stand;
     auto arena = std::make_shared<cb::Arena>();
@@ -701,6 +717,57 @@ CB_TEST("decompile.c_text.the_variables_of_another_module_have_their_names", [] 
     CB_CHECK_EQ(found.placed("#define iRame3a51004 (*(int4 *)0xe3a51004)", places), string("#define iRame3a51004 (*(int4 *)((char *)&KeTickCount + 4))"));
     CB_CHECK_EQ(found.placed("#define iRam00401014 (*(int4 *)0x00401014)", places), string("#define iRam00401014 (*(int4 *)0x00401014)"));
     CB_CHECK_EQ(ct::internal::without_stubs("DbgPrint_thunk(\"DbgPrint_thunk\",a1);", {{"DbgPrint_thunk", "DbgPrint"}}), string("DbgPrint(\"DbgPrint_thunk\",a1);"));
+});
+
+CB_TEST("decompile.c_text.locals_are_declared_as_what_they_hold", [] {
+    CB_CHECK_EQ(ct::with_declared_locals("int4 f(void)\n\n{\n  code cVar1;\n  code cVar2;\n  code *pcVar3;\n  \n  cVar1 = *pcVar3;\n}\n"),
+                std::string("int4 f(void)\n\n{\n  xunknown1 cVar1;\n  xunknown1 cVar2;\n  code *pcVar3;\n  \n  cVar1 = *pcVar3;\n}\n"));
+    CB_CHECK_EQ(ct::with_declared_locals("int4 f(int4 a1,int4 a2)\n\n{\n  int4 iStackY_24;\n  \n  _iStackY_24 = CONCAT44(a2,a1);\n  return (int4)(_iStackY_24 * 100);\n}\n"),
+                std::string("int4 f(int4 a1,int4 a2)\n\n{\n  int8 _iStackY_24;\n  \n  _iStackY_24 = CONCAT44(a2,a1);\n  return (int4)(_iStackY_24 * 100);\n}\n"));
+    const std::string used = "int4 f(int4 a1,int4 a2)\n\n{\n  int4 iStackY_24;\n  \n  _iStackY_24 = CONCAT44(a2,a1);\n  return iStackY_24;\n}\n";
+    CB_CHECK_EQ(ct::with_declared_locals(used), used);
+});
+
+CB_TEST("decompile.c_text.the_parts_of_a_number_of_80_bits", [] {
+    const auto with = [](const std::string& text) { return ct::internal::with_parts_of_wide_numbers(text); };
+    CB_CHECK_EQ(with("  u = (uint2)((unkuint10)(float10)codebreaker_float8(CONCAT44(a2,a1)) >> 0x40);\n"), std::string("  u = (uint2)(codebreaker_part10((float10)codebreaker_float8(CONCAT44(a2,a1)),8));\n"));
+    CB_CHECK_EQ(with("  a = (int4)((unkuint10)_f.in[1] >> 0x20);\n  f(1);\n"), std::string("  a = (int4)(codebreaker_part10(_f.in[1],4));\n  f(1);\n"));
+    CB_CHECK_EQ(with("  (*(uint8 *)&_f.at) = (BADTYPE)fVar10;\n"), std::string("  (*(uint8 *)&_f.at) = codebreaker_bits8(fVar10);\n"));
+    CB_CHECK_EQ(with("  (*(uint8 *)((char *)&_f.at + 0)) = -(float8)(*(uint8 *)((char *)&_f.at + 0));\n  d = (float8)(*(uint8 *)p) + 1;\n  (*(uint8 *)p) = q;\n"),
+                std::string("  (*(float8 *)((char *)&_f.at + 0)) = -(*(float8 *)((char *)&_f.at + 0));\n  d = (*(float8 *)p) + 1;\n  (*(uint8 *)p) = q;\n"));
+    const std::string other = "  fscale((unkuint10)0x8000000000000000,(float10)0.5);\n  a = (unkuint10)b;\n";
+    CB_CHECK_EQ(with(other), other);
+    const std::string uses = "  a = codebreaker_part10(b,8);\n";
+    const std::string* texts[] = {&uses};
+    CB_CHECK(ct::internal::helpers_used(texts).find("static uint4 codebreaker_part10(float8 value, int4 at)") != std::string::npos);
+});
+
+// Windows NT 4's VIDEOPRT.SYS: a cast to a type of three bytes that C only has with four cleared nothing.
+CB_TEST("decompile.c_text.the_low_three_bytes_of_a_number", [] {
+    const auto with = [](const std::string& text) { return ct::internal::with_parts_of_wide_numbers(text); };
+    CB_CHECK_EQ(with("  _f.x = (s_a *)(uint4)(unkuint3)_f.x;\n"), std::string("  _f.x = (s_a *)((uint4)_f.x & 0xffffff);\n"));
+    CB_CHECK_EQ(with("  a = (uint4)\n      (unkuint3)((uint4)b >> 8) | c;\n"), std::string("  a = ((uint4)((uint4)b >> 8) & 0xffffff) | c;\n"));
+    CB_CHECK_EQ(with("  a = f((uint4)(unkuint3)*(int4 *)(p + 1),(uint4)(unkuint3)q->f_4[2]);\n"),
+                std::string("  a = f(((uint4)*(int4 *)(p + 1) & 0xffffff),((uint4)q->f_4[2] & 0xffffff));\n"));
+    const std::string other = "  Var2 = (unkuint3)((uint4)iVar2 >> 8);\n  a = CONCAT13(1,(unkuint3)b);\n";
+    CB_CHECK_EQ(with(other), other);
+});
+
+// Windows NT 4's NTBACKUP copies its arguments from the stack; NTVDM asks how long a segment is.
+CB_TEST("decompile.c_text.the_stack_at_entry_and_the_length_of_a_segment", [] {
+    const auto with = [](const std::string& text) { return ct::internal::with_parts_of_wide_numbers(text); };
+    CB_CHECK_EQ(with("int4 f(int4 a1,s_a *a2)\n\n{\n  p = (xunknown4 *)register0x00000010;\n}\n"), std::string("int4 f(int4 a1,s_a *a2)\n\n{\n  p = (xunknown4 *)((int4)&a1 - 4);\n}\n"));
+    for (const std::string other : {"int4 f(void)\n\n{\n  p = (xunknown4 *)register0x00000010;\n}\n", "int4 f(int4 a1)\n\n{\n  register0x00000010 = a1;\n}\n"}) CB_CHECK_EQ(with(other), other);
+    const std::string asks = "  a = SegmentLimit(b | 7);\n";
+    const std::string* texts[] = {&asks};
+    CB_CHECK(ct::internal::helpers_used(texts).find("#define SegmentLimit(s) codebreaker_segment_limit(s)") != std::string::npos);
+});
+
+CB_TEST("decompile.c_text.a_call_without_its_last_arguments_has_zeros_for_them", [] {
+    const std::string text = "int4 __cdecl notify(int4 what,int4 of,int4 a3)\n\n{\n  notify(0,g(\",)\",notify(1)));\n  notify(1,2,3);\n  notify();\n  h = notify;\n}\n";
+    CB_CHECK_EQ(ct::internal::with_all_arguments(text, {{"notify", 3}}),
+                std::string("int4 __cdecl notify(int4 what,int4 of,int4 a3)\n\n{\n  notify(0,g(\",)\",notify(1,0,0)),0);\n  notify(1,2,3);\n  notify(0,0,0);\n  h = notify;\n}\n"));
+    CB_CHECK_EQ(ct::internal::with_all_arguments(text, {}), text);
 });
 
 // The messages of Windows NT 4's PING: `NlsPutMsg(1,10000)` and `NlsPutMsg(1,0x2711,name)`, and the function takes only its third argument's address.

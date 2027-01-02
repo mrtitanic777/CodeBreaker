@@ -258,7 +258,9 @@ std::optional<std::string> Preproc::read_line() {
             while (*r == ' ' || *r == '\t') r++;
             if (*r != ':' && *r != '=') {
                 istk_->datapos = istk_->data.size();
-                return std::nullopt;
+                // (its operand, the program's start, is the `end' macro's)
+                if (*r == '\0' || *r == '\r' || *r == '\n' || *r == ';') return std::nullopt;
+                return line;
             }
         }
     }

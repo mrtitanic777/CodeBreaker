@@ -284,14 +284,22 @@ private:
                 if (const auto* md = declared_method(ct->name, name, args, depth + 1)) return md;
         return nullptr;
     }
-    // the arguments of a constructor of the class `of` (a qname), each as the constructor of their number takes it
+    // the arguments of a constructor of the class `of` (a qname), each as the constructor of their number takes it (of several, the one of their types)
     std::string ctor_args(const std::string& of, const std::vector<Node*>& args) {
         const auto it = class_by_name_.find(of);
         const auto* cls = it != class_by_name_.end() ? ir::get<ir::ClassDecl>(it->second) : nullptr;
         const ir::MethodDecl* ctor = nullptr;
         if (cls != nullptr)
             for (Node* m : cls->members)
-                if (const auto* md = ir::get<ir::MethodDecl>(m); md != nullptr && md->kind && *md->kind == "ctor" && md->params.size() == args.size()) ctor = md;
+                if (const auto* md = ir::get<ir::MethodDecl>(m); md != nullptr && md->kind && *md->kind == "ctor" && md->params.size() == args.size()) {
+                    bool exact = true;
+                    for (std::size_t i = 0; i < args.size(); ++i) {
+                        const auto* pp = ir::get<ir::Param>(md->params[i]);
+                        exact = exact && pp != nullptr && pp->type && args[i]->type && *pp->type == *args[i]->type;
+                    }
+                    ctor = md;
+                    if (exact) break;
+                }
         std::string out;
         for (std::size_t i = 0; i < args.size(); ++i) {
             const auto* pp = ctor != nullptr ? ir::get<ir::Param>(ctor->params[i]) : nullptr;
@@ -2221,6 +2229,16 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         prec = kUnary;
         const std::string cls = n->sym && n->sym->owner ? "::" + *n->sym->owner : std::string("void");
         const std::string a = n->sym && n->sym->owner && !c_mode_ ? ctor_args(*n->sym->owner, n->args) : args_text(n->args);
+        // (Microsoft's compilers of the time let a constructor be called on a place, and `new (place)` tests the place for null there)
+        if (n->outer != nullptr && old() && n->sym && n->sym->owner && n->sym->owner->find("::") == std::string::npos) {
+            const std::string& own = *n->sym->owner;
+            Node* place = n->outer;
+            while (const auto* cs = ir::get<ir::Cast>(place)) place = cs->x;
+            const std::string call = "((" + own + " *)(" + expr(place) + "))->" + own + "::" + own + "(" + a + ")";
+            if (statement_call_ == e) return call;
+            prec = kUnary;
+            return "&" + call;
+        }
         if (n->outer != nullptr) return "new (" + expr(n->outer) + ") " + cls + (a.empty() ? "" : "(" + a + ")");
         return "new " + cls + (a.empty() ? "" : "(" + a + ")");
     }
@@ -2640,6 +2658,8 @@ void Writer::write_support_before_1998() {
     line("inline unsigned int cb_num(const volatile void *value) { return (unsigned int)value; }");
     for (const char* type : {"char", "signed char", "unsigned char", "short", "unsigned short", "int", "unsigned int", "long", "unsigned long", "__int64", "unsigned __int64", "float", "double"})
         line(std::format("inline {0} cb_num({0} value) {{ return value; }}", type));
+    line("// an inline function of the source ended here (what it did stands before)");
+    line("inline void cb_inlined() {}");
     line("// an address given as a number or as a pointer, for the library's functions of memory");
     line("inline void *cb_ptr(const volatile void *pointer) { return (void *)pointer; }");
     for (const char* type : {"int", "unsigned int", "unsigned long", "unsigned __int64"}) line(std::format("inline void *cb_ptr({} number) {{ return (void *)(unsigned int)number; }}", type));

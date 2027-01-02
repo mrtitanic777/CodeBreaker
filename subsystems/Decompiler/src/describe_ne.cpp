@@ -368,6 +368,8 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
                 d.long_imports.insert(imports.at(symbol));
             }
     }
+    for (const auto& [place, name] : exported)
+        if (returns_long16(knowledge.export_returns16(name))) d.declared_long.insert(place);
     d.results = results(d);
     {
         std::set<SegOff> outside;
@@ -460,7 +462,9 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
 }
 
 bool returns_long16(std::string_view type) {
-    if (type.find('*') != std::string_view::npos || type.starts_with("LP") || type.ends_with("PROC")) return true;   // (what a Windows function returns is far)
+    if (const std::size_t pointer = type.find('*'); pointer != std::string_view::npos)   // (far, but for those that say `near`: LocalLock's, one word)
+        return text::lower(type.substr(0, pointer)).find("near") == std::string::npos;
+    if (type.starts_with("LP") || type.ends_with("PROC")) return true;   // (what a Windows function returns is far)
     return eq_any(type, {"LONG", "DWORD", "ULONG", "LRESULT", "COLORREF", "HHOOK", "long", "unsigned long"});
 }
 

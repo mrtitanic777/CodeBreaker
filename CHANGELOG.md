@@ -8,15 +8,47 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 ## Unreleased
 
 - **The source of a Windows 95 driver assembles with Microsoft's MASM 6.13 too** (2027-01-01), to the same object as with CodeBreaker's own assembler: all 208 drivers of the collection.
+## 4.1.0 — 2027-01-01
+
+- **Converting no longer crashes now and then between two steps** (2027-01-01). When a step was quiet for a moment, the text of its progress was freed and then read
+  again. Windows XP ended the program for it, right after the last function was decompiled. It was so since 4.0.0, on every system.
+- **What CodeBreaker converts goes onto the desktop, each program in a folder of its own** (2027-01-01): `game.exe` becomes the folder `game` there, or `game_2`
+  when there is one already. That holds for the one-file program; on a USB stick it stays on the stick, and the setting "Converted source folder" chooses another
+  place. `tidy-state` never looks at the desktop.
+- **Linking several programs at once no longer mixes up their calls into Windows** (2027-01-01). When CodeBreaker linked several Windows programs side by side in one
+  process, a program could now and then get a jump to the wrong imported function, without an error. Each link keeps its own now. For Alpha and MIPS the address of one
+  import also no longer runs into the next one's.
+- **A driver for Windows 9x, made with CodeBreaker alone** (2027-01-01). The assembler, the C compiler and the linker in CodeBreaker build a virtual device driver and its 16-bit half from source you write, and
+  the new page [Writing a driver for Windows 9x](docs/guides/windows-9x-drivers.md) says how. For MASM source the assembler (`build --nasm --masm -f obj`) now keeps a segment's alignment, kind and
+  class, reads `NAME group A, B`, gives a far procedure's `ret` its far form (it was a near one, without a word), takes the program's start from `end LABEL`, and stores text in a word or a
+  doubleword as MASM does (`dd 'Prev'`). The linker no longer stops with "the tool crashed" on a driver whose group leaves out one of its segments.
+- **C++ of 1990s programs: unoptimised code comes back closer to what was written** (2027-01-01). With `CB_CPP_BEFORE_1998=1`, for code built without optimisation: the end of each inline function of the
+  source is marked (`cb_inlined();`), a variable the decompiler had made of two is two again, the variables get names that put them where the original has them (Visual C++ 4 orders a frame by a sum
+  over the names), and `return a && f() != g();` is one statement. Of Windows 95's WB32, 968 functions compile to the original's bytes under one of the settings its parts were built with (898 before),
+  and of CB32, 626 (624 before); the calls and the addresses in them are compared as well now.
+- **16-bit C: an export returns as many bytes as Windows' SDK declares** (2027-01-01). Where no caller in the module reads DX, a DWORD handed on was taken for an `int`: SETUPX's
+  SURegSaveKey and four more, AVIFILE's AVIFileAddRef and three more. And a near pointer (LocalLock's) is two bytes, not four.
+- **C++ of 1990s programs: objects of classes without virtual functions, and what functions give back** (2027-01-01). With `CB_CPP_BEFORE_1998=1` an object on the stack whose class has no virtual
+  functions is a declaration, `Class_01796a object_14(a1);`, where its constructor and destructor were calls. A function returns a `char` or a `short` where its code sets no more than that, and in
+  code built without optimisation the variable a value was kept in is there again. Of Windows 95's WB32, 898 functions compile to the original's bytes under one of the settings its parts were built
+  with (861 before), and of CB32, 624 as before; the first with an object and its exception frame is among them.
+- **16-bit: C that needs what has no body keeps its original instructions** (2027-01-01). A word of the decompiler's own (`CONCAT26`, `SUB82`, `to_bcd`) or a helper of the compiler's
+  that the link did not find was given an empty stand-in, and the function around it stayed C: 14 of OLE2DISP's, VarDateFromI2 and VarBoolFromR8 among them.
+- **32-bit: a long function behind a table is found, and C never calls an empty stand-in** (2027-01-01). A function of which only calls tell was looked at for 400 instructions, and
+  one that first returned after 790 was none (MSHTML's reading of its settings): two C functions then called an empty one, without a word. A call of a place where no
+  function was found keeps its caller's own instructions now.
 - **More Windows 95 drivers come back from their own source** (2027-01-01): text that had been read as code can hold a jump behind a prefix, which was written longer than it is, and everything
   behind it moved. VFAT, DLC, NWREDIR, VREDIR, PCCARD and eight others; VPASD and CDFS also keep the mark of an object that stays in memory, and LMOUSE its exported name.
 - **16-bit C: a plain number is no longer taken for an import** (2027-01-01). The decompiler gives each import a made-up number while it works, and a program that used the
   same number itself got the import's name there: TAPI compares with D000h, and its C compared with the address of a KERNEL function (31 functions; 2 in SYSDETMG). The numbers
   are now ones the program does not use.
 - **Large 64-bit programs without an exception table start at once** (2027-01-01): the search for their functions read the same code again for every function; 16 MB took over half an hour, and now
-  takes under two minutes. The functions found are the same.
-- **Recovered Rust that the Rust compiler refused** (2027-01-01): a null pointer kept as a number, the address of a value that has no place of its own, and the bits of a number written out. An
-  office suite of 3,743 functions comes back as 117 files that `rustc` takes without an error.
+  takes under two minutes. The functions found are the same. One impossible address in what the decompiler notes no longer throws the whole program's source away.
+- **Recovered Rust of deeply nested expressions is written at once** (2027-01-01): each side of an operation was written twice, so every level of nesting doubled the work, and a large program
+  never finished. The Rust is the same.
+- **Recovered Rust that the Rust compiler refused** (2027-01-01): a null pointer kept as a number, the address of a value that has no place of its own, the bits of a number written out, a
+  structure whose fields lie over each other, and a null pointer used where it stands. An office suite of 3,743 functions comes back as 117 files, and a web browser of 12,896 as 639, that `rustc`
+  takes without an error.
 - **C++ of 1990s programs: the objects made before `main` and Windows' structures come back** (2027-01-01), with `CB_CPP_BEFORE_1998=1`: an object outside the functions is its definition, not the
   functions the compiler made for it, and a `RECT` or `MSG` on the stack is one structure with its fields' names, where it was separate variables of which the compiler could drop some. Values are
   worked out in the original's order, and comparisons keep its constants. Of Windows 95's CB32, 624 functions compile to the original's bytes under one of the settings its parts were built with, and
@@ -54,6 +86,21 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   first index is a character is the right table (Microsoft's `printf` wrote no numbers). A store of what is there already, which asks whether a place can be written, stays. One `case` of a `switch` that
   leaves a `__try` no longer takes the next with it, and a structure read, counted with or written as a number, a field of a place that is two variables, and a variable with a quote as a character before
   it (`'\"'`) are written so that they compile.
+- **32-bit C: room, tables and imports as the original has them** (2027-01-01), found by running Windows NT 4.0 with programs built from their C. A function that writes below its lowest named
+  local has the whole of the original's frame (the Scheduler service wrote a number's digits backwards, over its caller's registers, and stopped). A loop over a table ends at that table's
+  end, not at the name of whatever comes next (the runtime library's error messages, in some 49 programs), a table among the code ends where the code begins, a function of Windows that is handed on
+  as a value is its name, and a piece of a number stored over a structure compiles (`scanf`).
+- **32-bit C: arguments and tables of one's own** (2027-01-01), again found by running Windows NT 4.0 on programs built from their C. A call through a table or a pointer hands over what was
+  put in ECX and EDX for it (DISK.SYS gave the HAL neither the disk nor its sector size, and Windows stopped at the start: 334 such calls with two). A table counted from one is itself,
+  not the last byte of the table before it (ADVAPI32's password functions, 192 places in 74 programs), and a loop over a table among the code ends at the table, not at the name of the
+  function behind it. An argument pushed before a jump belongs to the call it is counted for, one left out is a zero, and 3,748 more functions of Windows have their argument
+  sizes, from the import libraries of the SDK and the DDK (four were wrong, `OleDraw` among them). The parts of an 80-bit number compile (OLEAUT32).
+- **32-bit C: half of a register is stored, and three bytes are three** (2027-01-01), found the same way. Part of what a call left in a buffer is stored where the original stores
+  it (the Event Log service of Windows NT 4.0 did not start: the path of its log had a length of nothing). The low three bytes of a number are cut out of it, where a cast cleared
+  nothing (209 places in 133 programs; the video port driver answered success after a failure). A function that copies its arguments from the stack (NTBACKUP) and one that asks
+  how long a segment is (NTVDM) are C that compiles.
+- **32-bit C: a table keeps its addresses whatever its length** (2027-01-01). One whose length is no multiple of four was written as single bytes, with the original's addresses in it:
+  the services of Windows NT 4.0 ended at the first remote call to the Event Log. Two stray bytes that look like a text no longer cut a table in two.
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.
