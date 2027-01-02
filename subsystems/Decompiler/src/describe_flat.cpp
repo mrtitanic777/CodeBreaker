@@ -467,7 +467,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         if (const auto args = conventions.cdecl_args.find(va); args != conventions.cdecl_args.end() && pop && *pop == 0 && !*convention) {
             std::string sizes;
             for (std::int64_t i = 0; i < args->second; ++i) sizes += i ? ",4" : "4";
-            lines.push_back(std::format("P\t{}\t{}\t{}", hx(va), conventions.wide.contains(va) ? "8i" : conventions.word_results.contains(va) ? "2" : "-", sizes));
+            lines.push_back(std::format("P\t{}\t{}\t{}", hx(va), flt != conventions.floats.end() ? std::to_string(flt->second) + "f" : conventions.wide.contains(va) ? "8i" : conventions.word_results.contains(va) ? "2" : "-", sizes));
         }
     }
     // An import by number is called by its real name when the module that exports it (or that module's definition file) gives
@@ -526,6 +526,8 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         if (registers) pop = *registers > 8 ? *registers - 8 : 0;
         else if (pop) pop_at_slot[static_cast<std::uint32_t>(imp.slot_va)] = *pop;
         lines.push_back(std::format("I\t{}\t{}\t{}{}", slot, c_name, pop ? *pop : -1, !registers ? "" : *registers > 4 ? "\t__fastcall" : "\t__thiscall"));
+        if (x86 && !x64 && pop == 0)   // (floor: its result is on the coprocessor's stack)
+            if (const auto fractions = analyze::conventions::float_library(name)) lines.push_back(std::format("P\t{}\t{}", slot, *fractions));
         if (const std::int64_t bytes = registers ? *registers : pop.value_or(0); x86 && !x64 && bytes > 0 && analyze::conventions::gives_eight_bytes(name)) {   // (in EDX and EAX)
             std::string sizes = "4";
             for (std::int64_t k = 4; k < bytes; k += 4) sizes += ",4";
@@ -542,6 +544,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
             const auto to = at_slot.find((*code)[2] | (*code)[3] << 8 | (*code)[4] << 16 | static_cast<std::uint32_t>((*code)[5]) << 24);
             if (to == at_slot.end()) continue;
             out.stubs[out.names.at(va)] = to->second;
+            if (const auto fractions = x86 && !x64 ? analyze::conventions::float_library(to->second) : std::nullopt) lines.push_back(std::format("P\t{}\t{}", hx(va), *fractions));
             // (`jmp [WSOCK32!#115]` takes off what WSAStartup does: not said, where the stack was after the call was not known, and every call after it
             // whose caller cleans up was written without its arguments -- IPXROUTE's `put_msg();`)
             const auto pop = pop_at_slot.find(to->first);

@@ -1166,10 +1166,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 17254,
-      "publicHeaderLines": 2490,
+      "lines": 17392,
+      "publicHeaderLines": 2494,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1847
+      "largestFileLines": 1959
     },
     {
       "binary": "Build.lib",
@@ -1279,7 +1279,7 @@
       "exports": [],
       "linked": true,
       "files": 153,
-      "lines": 60024,
+      "lines": 60065,
       "publicHeaderLines": 4587,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 8271
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1579805,
+    "lines": 1579984,
     "exports": 117
   }
 }

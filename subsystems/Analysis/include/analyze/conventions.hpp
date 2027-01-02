@@ -105,6 +105,10 @@ std::set<Va> keep_eax(Image& image, const Facts& facts);
 // (gives_eight_bytes), and the stubs of such imports.
 std::set<Va> wide_results(Image& image, const Facts& facts);
 
+// What a function of the C library that works with fractions takes and gives, by its name, as a description's `P` line has it: floor "8f\t8f", pow "8f\t8f,8f",
+// strtod "8f\t4,4"; nullopt for any other. (Its result is on the coprocessor's stack, where nothing in the program's own code says it is.)
+std::optional<std::string_view> float_library(std::string_view name);
+
 // Whether a function of 32-bit Windows gives back 64 bits in EDX and EAX, by its name: a LARGE_INTEGER, a PHYSICAL_ADDRESS, a long long, a div_t. (Windows NT 4's
 // File Manager divides by 1,024 with RtlExtendedLargeIntegerDivide until nothing is left: of 32 bits alone, the upper half never changed, and it never ended.)
 bool gives_eight_bytes(std::string_view name);

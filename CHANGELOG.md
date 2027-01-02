@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **32-bit C: fractions come back where the program left them** (2027-01-02). A `float` or `double` result is found by counting the coprocessor's stack along every path of the function; the C library's
+  `floor`, `atof` and the like are declared with their fractions; and `_CIpow`, `_CIfmod`, `_CIacos` and the others are written `pow(x, y)`. Windows NT 4's Performance Monitor drew flat lines.
 - **32-bit C: what the system gives back in 64 bits is 64 bits** (2027-01-02). `RtlExtendedLargeIntegerDivide`, `KeQueryPerformanceCounter`, `MmGetPhysicalAddress` and their like answer in
   EDX and EAX; the C kept EAX only, and Windows NT 4's File Manager hung as it opened a drive. About 100 of its programs use one.
 - **A 32-bit program's assembly files stay assembly** (2027-01-02). Where the program's symbol file names the sources it was made of, `convert` writes those that were assembly (`trap.asm`, `colorpat.asm`) as

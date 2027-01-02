@@ -465,6 +465,190 @@
   </pcode>
 </callfixup>
 
+<!-- The mathematics the compiler calls with the numbers on the x87 stack (_CIpow and its like, for /Oi): the last one on top, the result in its place. As calls
+     they took nothing and gave EAX, and the numbers were lost (Windows NT 4's Performance Monitor drew each line with a scale of 0). -->
+<callfixup name="CIacos">
+  <target name="_CIacos"/>
+  <target name="__CIacos"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = acos(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIasin">
+  <target name="_CIasin"/>
+  <target name="__CIasin"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = asin(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIatan">
+  <target name="_CIatan"/>
+  <target name="__CIatan"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = atan(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIcosh">
+  <target name="_CIcosh"/>
+  <target name="__CIcosh"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = cosh(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIexp">
+  <target name="_CIexp"/>
+  <target name="__CIexp"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = exp(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIlog">
+  <target name="_CIlog"/>
+  <target name="__CIlog"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = log(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIlog10">
+  <target name="_CIlog10"/>
+  <target name="__CIlog10"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = log10(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIsinh">
+  <target name="_CIsinh"/>
+  <target name="__CIsinh"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = sinh(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CItanh">
+  <target name="_CItanh"/>
+  <target name="__CItanh"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = tanh(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIsin">
+  <target name="_CIsin"/>
+  <target name="__CIsin"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = fsin(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIcos">
+  <target name="_CIcos"/>
+  <target name="__CIcos"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = fcos(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CItan">
+  <target name="_CItan"/>
+  <target name="__CItan"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = fptan(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIsqrt">
+  <target name="_CIsqrt"/>
+  <target name="__CIsqrt"/>
+  <pcode>
+   <body><![CDATA[
+    ST0 = sqrt(ST0);
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIpow">
+  <target name="_CIpow"/>
+  <target name="__CIpow"/>
+  <pcode>
+   <body><![CDATA[
+    citmp:10 = pow(ST1, ST0);
+    ST0 = citmp;
+    ST1 = ST2;
+    ST2 = ST3;
+    ST3 = ST4;
+    ST4 = ST5;
+    ST5 = ST6;
+    ST6 = ST7;
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIfmod">
+  <target name="_CIfmod"/>
+  <target name="__CIfmod"/>
+  <pcode>
+   <body><![CDATA[
+    citmp:10 = fmod(ST1, ST0);
+    ST0 = citmp;
+    ST1 = ST2;
+    ST2 = ST3;
+    ST3 = ST4;
+    ST4 = ST5;
+    ST5 = ST6;
+    ST6 = ST7;
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+<callfixup name="CIatan2">
+  <target name="_CIatan2"/>
+  <target name="__CIatan2"/>
+  <pcode>
+   <body><![CDATA[
+    citmp:10 = fpatan(ST1, ST0);
+    ST0 = citmp;
+    ST1 = ST2;
+    ST2 = ST3;
+    ST3 = ST4;
+    ST4 = ST5;
+    ST5 = ST6;
+    ST6 = ST7;
+    ESP = ESP + 4;
+   ]]></body>
+  </pcode>
+</callfixup>
+
 <!-- The compiler's own helpers for 64-bit numbers in 32-bit code (llmul.asm, lldiv.asm, llshl.asm ...): the operands on the stack, taken off by the
      helper, or in EDX:EAX with the count in CL, and the result in EDX:EAX. As calls they gave back 32 bits, and the upper half was whatever a variable
      held (Task Manager of Windows NT 4.0 showed 143% CPU); as this, the caller reads `a * b`. -->

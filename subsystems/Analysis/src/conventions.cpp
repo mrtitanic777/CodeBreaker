@@ -452,6 +452,31 @@ void leave_out_handlers(const Function& fn, std::vector<std::int64_t>& pops) {
     if (frame) std::erase(pops, 0);
 }
 
+// How many numbers an instruction leaves on the coprocessor's stack more than it found there; nullopt where that cannot be told.
+std::optional<int> x87_delta(const Instruction& ins) {
+    const std::string mn = ins.mnemonic.str();
+    if (mn == "emms" || mn == "femms" || mn == "fxrstor") return std::nullopt;
+    if (!mn.starts_with('f')) return 0;
+    for (const std::string_view none : {"finit", "fninit", "fsave", "fnsave", "frstor", "ffree", "ffreep", "fincstp", "fdecstp", "fldenv"})
+        if (mn == none) return std::nullopt;
+    if (mn == "fldcw") return 0;
+    if (mn.starts_with("fld") || mn == "fild" || mn == "fbld" || mn == "fptan" || mn == "fsincos" || mn == "fxtract") return 1;
+    if (mn == "fcompp" || mn == "fucompp") return -2;
+    for (const std::string_view one : {"fstp", "fistp", "fisttp", "fbstp", "fcomp", "fucomp", "ficomp", "fcomip", "fcompi", "fucomip", "fucompi", "faddp", "fmulp", "fsubp", "fsubrp", "fdivp", "fdivrp",
+                                       "fpatan", "fyl2x", "fyl2xp1"})
+        if (mn == one) return -1;
+    return 0;
+}
+
+// The same of a call of one of the compiler's own helpers, by its name.
+std::optional<int> x87_delta_of_helper(std::string_view name) {
+    while (name.starts_with("__")) name.remove_prefix(1);
+    if (name.starts_with("_ftol")) return -1;
+    if (name.starts_with("_CI")) return name == "_CIpow" || name == "_CIfmod" || name == "_CIatan2" ? -1 : 0;
+    if (name.starts_with("_adj_")) return name == "_adj_fpatan" ? -1 : name == "_adj_fptan" ? 1 : 0;
+    return std::nullopt;
+}
+
 // Where a jump or call goes: its direct target, or the import its `[address]` operand names.
 std::optional<Va> destination(const Image& image, const Instruction& ins) {
     if (ins.target) return ins.target;
@@ -459,6 +484,82 @@ std::optional<Va> destination(const Image& image, const Instruction& ins) {
         image.is_import(ins.operands[0].value))
         return ins.operands[0].value;
     return std::nullopt;
+}
+
+// The functions whose result is on the coprocessor's stack though no single way out shows it: one number more is there at the end than there was at the start,
+// along every path, or along some where the others leave none (Performance Monitor's Counter_Counter_Common forgets a `return`). Its eGetTimeInterval:
+// `fld 0 / jmp end`, `fdiv / end: mov esp, ebp / pop ebp / ret`; its callers took EAX for the seconds gone by, and every line of the chart was flat.
+void give_floats_back(Image& image, Facts& facts) {
+    std::map<Va, int> takes;   // (the functions without a name that take numbers of their caller's from that stack, as _ftol does: how many they leave more)
+    const auto name_at = [&](Va place) -> std::string {
+        const auto fact = facts.find(place);
+        if (fact != facts.end() && !fact->second.thunk_of) return fact->second.name;
+        const std::string whole = fact != facts.end() ? *fact->second.thunk_of : image.import_name(place);
+        return whole.substr(whole.find('!') + 1);
+    };
+    const auto of_call = [&](const Instruction& ins) -> int {
+        const std::optional<Va> place = destination(image, ins);
+        if (!place) return 0;
+        const std::string name = name_at(*place);
+        if (const auto helper = x87_delta_of_helper(name)) return *helper;
+        const auto fact = facts.find(*place);
+        if (fact != facts.end() && fact->second.result == ResultKind::Float) return 1;
+        if (const auto known = takes.find(*place); known != takes.end()) return known->second;
+        return (fact == facts.end() || fact->second.thunk_of) && float_library(name) ? 1 : 0;
+    };
+    // The depths a function can end with, from 0 at its start; nullopt where they cannot be told. (Below 0: numbers of its caller's.)
+    const auto ends_of = [&](const Function& fn, int least) -> std::optional<std::set<int>> {
+        const std::unordered_map<Va, std::size_t> index = index_of(fn);
+        std::vector<std::set<int>> before(fn.insns.size());
+        std::vector<std::pair<std::size_t, int>> work;
+        std::set<int> ends;
+        const auto flows = [&](Va to, int depth) {
+            const auto at = index.find(to);
+            if (at == index.end()) return false;
+            if (before[at->second].insert(depth).second) work.emplace_back(at->second, depth);
+            return true;
+        };
+        flows(fn.start, 0);
+        while (!work.empty()) {
+            auto [at, depth] = work.back();
+            work.pop_back();
+            const Instruction& ins = fn.insns[at];
+            const std::optional<int> change = ins.flow == Flow::Call ? of_call(ins) : x87_delta(ins);
+            if (!change || (depth += *change) < least || depth > 8) return std::nullopt;
+            if (ins.flow == Flow::Return) ends.insert(depth);
+            else if (ins.flow == Flow::Jump) {
+                bool inside = ins.target && flows(*ins.target, depth);
+                if (!ins.target)
+                    for (const JumpTable& t : fn.tables)
+                        if (t.site == ins.addr) {
+                            inside = true;
+                            for (const Va to : t.targets) flows(to, depth);
+                            if (t.default_target) flows(*t.default_target, depth);
+                        }
+                if (!inside) ends.insert(depth + of_call(ins));
+            } else {
+                if (ins.flow == Flow::CondJump && ins.target && !flows(*ins.target, depth)) return std::nullopt;
+                flows(ins.addr + ins.size, depth);
+            }
+        }
+        return ends;
+    };
+    for (const auto& [start, fact] : facts) {
+        const Function& fn = image.function(start);
+        if (fact.result == ResultKind::Float || std::ranges::any_of(fn.insns, [](const Instruction& ins) { return ins.flow == Flow::Call; })) continue;
+        if (const auto ends = ends_of(fn, -2); ends && ends->size() == 1 && *ends->begin() < 0) takes.emplace(start, *ends->begin());
+    }
+    for (bool more = true; more;) {
+        more = false;
+        for (auto& [start, fact] : facts) {
+            if (fact.result == ResultKind::Float || takes.contains(start)) continue;
+            const auto ends = ends_of(image.function(start), 0);
+            if (!ends || !ends->contains(1) || *ends->rbegin() != 1) continue;
+            fact.result = ResultKind::Float;
+            fact.float_bytes = 8;
+            more = true;
+        }
+    }
 }
 
 bool ends_with_icase(std::string_view s, std::string_view suffix) { return text::iends_with(s, suffix); }
@@ -1131,6 +1232,16 @@ std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& 
     return out;
 }
 
+std::optional<std::string_view> float_library(std::string_view name) {
+    static const std::map<std::string_view, std::string_view> kLibrary = {
+        {"acos", "8f\t8f"}, {"asin", "8f\t8f"}, {"atan", "8f\t8f"}, {"atan2", "8f\t8f,8f"}, {"atof", "8f\t4"}, {"ceil", "8f\t8f"}, {"cos", "8f\t8f"}, {"cosh", "8f\t8f"},
+        {"difftime", "8f\t4,4"}, {"exp", "8f\t8f"}, {"fabs", "8f\t8f"}, {"floor", "8f\t8f"}, {"fmod", "8f\t8f,8f"}, {"frexp", "8f\t8f,4"}, {"ldexp", "8f\t8f,4"}, {"log", "8f\t8f"},
+        {"log10", "8f\t8f"}, {"modf", "8f\t8f,4"}, {"pow", "8f\t8f,8f"}, {"sin", "8f\t8f"}, {"sinh", "8f\t8f"}, {"sqrt", "8f\t8f"}, {"strtod", "8f\t4,4"}, {"tan", "8f\t8f"},
+        {"tanh", "8f\t8f"}, {"wcstod", "8f\t4,4"}};
+    const auto found = kLibrary.find(name);
+    return found == kLibrary.end() ? std::nullopt : std::optional(found->second);
+}
+
 bool gives_eight_bytes(std::string_view name) {
     static constexpr std::string_view kNames[] = {
         "ExInterlockedAddLargeInteger", "ExInterlockedCompareExchange64", "ExInterlockedExchangeAddLargeInteger", "ExpInterlockedCompareExchange64", "ExpInterlockedExchangeAddLargeInteger",
@@ -1641,6 +1752,7 @@ Facts functions(Image& image, const call_graph::Graph& graph) {
         else if (const auto by_calls = procedure_by_calls(apis, pop)) fact.procedure = std::string(*by_calls);
         facts.emplace(start, std::move(fact));
     }
+    if (image.bits() == 32) give_floats_back(image, facts);
     return facts;
 }
 

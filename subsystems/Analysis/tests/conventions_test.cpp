@@ -680,6 +680,28 @@ CB_TEST("analyze.conventions.a_result_whose_upper_half_is_read_is_one_of_64_bits
     CB_CHECK(wide(store, {0x90}).empty());                                            // the function leaves EDX alone
 });
 
+// Performance Monitor's eGetTimeInterval: two ways to one end, a number on the coprocessor's stack on both.
+CB_TEST("analyze.conventions.a_number_left_on_the_coprocessors_stack_on_every_path_is_the_result", [] {
+    test::Asm a(0x401000);
+    a.raw({0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x85, 0xC0, 0x75, 0x04});                         // push ebp / mov ebp, esp / mov eax, [ebp + 8] / test eax, eax / jne the other
+    a.raw({0xD9, 0xEE, 0xEB, 0x05, 0xD9, 0xE8, 0x8B, 0x45, 0x08, 0x8B, 0xE5, 0x5D, 0xC3}).pad_to(0x401020);   // fldz / jmp end; fld1 / mov eax, [ebp + 8]; end: mov esp, ebp / pop ebp / ret
+    a.raw({0x6A, 0x01}).call(0x401000).raw({0x83, 0xC4, 0x04, 0xD8, 0xC0, 0x85, 0xC0, 0x74, 0x00, 0x90, 0xC3}).pad_to(0x401040);   // a call of it / fadd st0 / test / je next / nop / ret
+    a.raw({0x6A, 0x01}).call(0x401000).raw({0x83, 0xC4, 0x04, 0xDD, 0xD8, 0x33, 0xC0, 0xC3}).pad_to(0x401060);                   // a call of it / fstp st0 / xor eax, eax / ret
+    a.raw({0x85, 0xC9, 0x74, 0x02, 0xD9, 0xE8, 0x8B, 0xC1, 0xC3}).pad_to(0x401080);                                               // test ecx, ecx / je end / fld1; end: mov eax, ecx / ret: one path leaves none
+    a.raw({0xD9, 0xE8}).call(0x4010A0).raw({0x8B, 0xC8, 0xC3}).pad_to(0x4010A0);                                                  // fld1 / a call of the next / mov ecx, eax / ret
+    a.raw({0x83, 0xEC, 0x08, 0xDF, 0x3C, 0x24, 0x58, 0x5A, 0xC3}).pad_to(0x4010C0);                                               // sub esp, 8 / fistp qword [esp] / pop eax / pop edx / ret: _ftol, without its name
+    Image image = program(a, {0x401000, 0x401020, 0x401040, 0x401060, 0x401080, 0x4010A0}, 0x4010C0);
+    image.discover();
+    const cv::Facts facts = cv::functions(image, call_graph::build(image));
+    CB_CHECK(facts.at(0x401000).result == cv::ResultKind::Float);
+    CB_CHECK(facts.at(0x401020).result == cv::ResultKind::Float);
+    CB_CHECK(facts.at(0x401040).result != cv::ResultKind::Float);
+    CB_CHECK(facts.at(0x401060).result == cv::ResultKind::Float);
+    CB_CHECK(facts.at(0x401080).result != cv::ResultKind::Float);
+    CB_CHECK(facts.at(0x4010A0).result != cv::ResultKind::Float);
+    CB_CHECK(cv::float_library("floor") == "8f\t8f" && cv::float_library("pow") == "8f\t8f,8f" && !cv::float_library("floorf") && !cv::float_library("strtol"));
+});
+
 CB_TEST("analyze.conventions.the_systems_functions_of_64_bits_are_known_by_name", [] {
     for (const char* name : {"RtlExtendedLargeIntegerDivide", "KeQueryPerformanceCounter", "MmGetPhysicalAddress", "ExInterlockedAddLargeInteger", "_atoi64", "ldiv"}) CB_CHECK(cv::gives_eight_bytes(name));
     for (const char* name : {"RtlLargeIntegerToChar", "QueryPerformanceCounter", "RtlEnlargedUnsignedDivide", "", "lstrlenA"}) CB_CHECK(!cv::gives_eight_bytes(name));

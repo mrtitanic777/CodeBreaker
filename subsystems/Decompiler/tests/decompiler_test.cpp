@@ -1210,6 +1210,28 @@ CB_TEST("decompile.decompiler.the_helpers_for_64_bit_numbers_are_operators", [] 
     CB_CHECK_EQ(!dt_has(text, "_allmul(") && !dt_has(text, "_alldiv(") && !dt_has(text, "_allshr(") && dt_has(text, "(int8)(") && dt_has(text, "* 100") && dt_has(text, "/ (int8)CONCAT44(") && dt_has(text, ">> 3") ? string() : text, string());
 });
 
+// Performance Monitor of Windows NT 4.0 drew its lines with a scale of 0: _CIpow has its numbers on the x87 stack, and was called with none.
+CB_TEST("decompile.decompiler.mathematics_on_the_x87_stack_has_its_numbers", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    cb::Bytes code{0xDD, 0x44, 0x24, 0x04, 0xDD, 0x44, 0x24, 0x0C,   // fld qword [esp + 4] / fld qword [esp + 0Ch]
+                   0xE8, 0x73, 0x00, 0x00, 0x00,                     // call _CIpow (1080h)
+                   0xE8, 0x7E, 0x00, 0x00, 0x00,                     // call _CIacos (1090h)
+                   0x8B, 0x44, 0x24, 0x14, 0xD9, 0x18,               // mov eax, [esp + 14h] / fstp dword [eax]
+                   0xC2, 0x14, 0x00};                                // ret 14h
+    code.resize(0xB0, 0xC3);
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    cb::fs::write_text(f.description, "arch\tx86:LE:32:default:windows\nbytes\t10000000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") +
+                                          "\t0\tb0\nF\t10000000\task\t20\t__stdcall\nF\t10000080\t_CIpow\t0\nF\t10000090\t_CIacos\t0\n");
+    const string text = dc::Decompiler(c).run(f.description).texts.at("ask");
+    CB_CHECK_EQ(!dt_has(text, "_CIpow(") && !dt_has(text, "_CIacos(") && !dt_has(text, "extraout") && dt_has(text, "pow(") && dt_has(text, "acos(") ? string() : text, string());
+});
+
 // WINHLP32's 41210C: a word of a record, copied and never counted with, compared with FFFFh. Written as an unsigned number it is never -1, and the C compiler
 // left the test out: Windows 95's first start said it could not open WINDOWS.CNT.
 CB_TEST("decompile.decompiler.a_word_of_no_known_kind_can_be_minus_one", [] {

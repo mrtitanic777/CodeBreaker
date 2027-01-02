@@ -333,6 +333,9 @@ Marked `CodeBreaker` in the source, without a C number.
   time, and the new cache's allocations took more than half of each read. The reader's `keep_context_changes(false)` uses upstream's
   `allowContextSet(false)`: what an instruction sets for the ones after it (ARM's BLX switching its target to Thumb) is not kept, so a
   disassembler reading one instruction at a time (the Capstone API) reads each in the context it started in.
+- **Files:** `fspec.cc` (`FuncCallSpecs::lateRestriction`), `ia.sinc` (the operations `pow`, `fmod`, `acos` ...), `x86win.cspec` (the call fix-ups `CIpow` and its like).
+- **What and why:** a call through an import's slot is known late; where its result is in two registers (EDX:EAX) the analysis starts again, because neither
+  half was among the outputs there were by then. And what Visual C++ works out with its numbers on the x87 stack (`_CIpow`) is that operation, not a call of nothing (2027-01-02).
 
 ## Changes to the language files
 

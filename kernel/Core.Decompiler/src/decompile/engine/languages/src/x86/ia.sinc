@@ -5026,6 +5026,18 @@ define pcodeop xtest;
 # floating point instructions
 #
 define pcodeop f2xm1;
+# What the C library works out with its numbers on the floating-point stack (_CIpow and its like: the call fix-ups of x86win.cspec), by its C name.
+define pcodeop acos;
+define pcodeop asin;
+define pcodeop atan;
+define pcodeop cosh;
+define pcodeop exp;
+define pcodeop log;
+define pcodeop log10;
+define pcodeop sinh;
+define pcodeop tanh;
+define pcodeop pow;
+define pcodeop fmod;
 :F2XM1          is vexMode=0 & byte=0xD9; byte=0xF0 
 { 
     FPUInstructionPointer = inst_start;

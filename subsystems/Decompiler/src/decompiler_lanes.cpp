@@ -544,6 +544,7 @@ void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, Libr
     std::map<std::uint64_t, std::string> ftol_slots;
     for (const formats::pe::Import& i : image.imports())
         if (i.name == "_ftol") ftol_slots.emplace(i.slot_va, "_ftol");
+        else if (i.name.starts_with("_CI") && i.name.size() > 3) ftol_slots.emplace(i.slot_va, i.name);   // (_CIpow: its two numbers, and its result, are there too)
         else if (i.name == "_chkstk" || i.name == "_alloca_probe") ftol_slots.emplace(i.slot_va, "__alloca_probe");
     if (!ftol_slots.empty())
         for (auto& [va, name] : d.names) {

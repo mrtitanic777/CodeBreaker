@@ -598,6 +598,16 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
     used.insert(used.end(), handed.begin(), handed.end());
     std::ranges::sort(used);
     for (std::string& macro : macros) macro = variables.placed(macro, got.placed);
+    // (the C library's mathematics the compiler calls by other names, _CIacos: the header has pow's and fmod's for its own words)
+    static const Regex kMathematics(R"(\b(acos|asin|atan|cosh|exp|log10|sinh|tanh)\()");
+    std::set<std::string> mathematics;
+    for (const std::string* text : texts)
+        kMathematics.for_each_match(*text, [&](const RegexMatch& m) {
+            const std::string n(m.group(1));
+            if (!imports.contains(n) && !out.contains(n)) mathematics.insert(n);
+            return true;
+        });
+    for (const std::string& n : mathematics) decls.push_back("double " + n + "(double);");
     for (const std::string& n : used) {
         if (const auto registers = symbols::api_arguments::register_bytes(imports.at(n), n)) {   // (of the NT kernel: ECX, EDX, then the stack)
             std::string parameters = "int4 self";
@@ -611,6 +621,11 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         if (const auto it = got.numbered.find(n); it != got.numbered.end()) pop = it->second.pop;
         else if (const auto by_c_name = got.renamed.find(n); by_c_name != got.renamed.end()) pop = by_c_name->second;   // (no library knows it by the C name)
         else if (const auto bytes = services.argument_bytes(imports.at(n), n)) pop = *bytes;
+        if (const auto numbers = analyze::conventions::float_library(n); numbers && pop && *pop == 0) {
+            const std::string taken(numbers->substr(numbers->find('\t') + 1));
+            decls.push_back("double __cdecl " + n + "(" + text::replace_all(text::replace_all(taken, "4", "int4"), "8f", "double") + ");");
+            continue;
+        }
         // (its stub, `jmp [import]`, is called by the import's name further on. Not Windows 95's SMapLS_IP_EBP_12 and its like: they take their place from
         // EBP and a value in EAX, and nothing is pushed for them)
         const bool nothing = pop && *pop == 0 && takes_no_arguments(imports.at(n), n, texts) &&
