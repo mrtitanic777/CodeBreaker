@@ -741,6 +741,7 @@ Win16Print win16_fingerprint(w16::Runner& runner, const w16::ProbeOptions& base,
         if (a >= code_base + span.start && a < code_base + span.end) covered.insert(w16_signed(a - code_base - span.start));
 
     lane_common::FingerprintParts parts;
+    gate16::GateResult result;
     if (ex == "ret" && target.wide) {   // nullopt: the function returns nothing
         const auto reg = [&](const char* name) -> std::uint64_t {
             const auto* got = r.results.find(name);
@@ -749,8 +750,9 @@ Win16Print win16_fingerprint(w16::Runner& runner, const w16::ProbeOptions& base,
             return n != nullptr ? *n : 0;
         };
         std::int64_t ret = static_cast<std::int64_t>(*target.wide ? reg("DX:AX") : reg("AX"));
-        // An exported function starts `push ds / pop ax`; one that sets no result returns with that still in AX. Its own data selector is a leftover, not a result.
-        if (t.entry_regs.ds != 0 && (ret & 0xFFFF) == t.entry_regs.ds && !*target.wide) ret = kWin16Leftover;
+        result = gate16::gate_result(t, *target.wide);
+        // An exported function starts `push ds / pop ax`; one that sets no result returns with that still in AX, or with what AX held: a leftover, not a result.
+        if (result.kind == gate16::ResultKind::DataSelector || result.kind == gate16::ResultKind::NoResult) ret = kWin16Leftover;
         parts.ret = ret;
     }
     parts.writes = writes;
@@ -785,6 +787,7 @@ Win16Print win16_fingerprint(w16::Runner& runner, const w16::ProbeOptions& base,
     out.fp = lane_common::fingerprint(r, std::move(deps), std::move(parts));
     out.left = std::move(left);
     out.steps = static_cast<std::int64_t>(r.steps.value_or(0));
+    out.result = result;
     if (target.span && side.jumps != nullptr) out.trail = side.jumps->trail(*target.span, r.path);
     return out;
 }
@@ -1530,10 +1533,10 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
             const bool cut = first.fp.exit == compare::kExitTruncated;
             // (its C was still going: C takes more instructions than the code it was made from. Given RETRY times the steps; one still going then does not end)
             if (fp.exit == compare::kExitTruncated && first.fp.exit != compare::kExitWildCall) ran = run_with(rebuilt_target, v, rebuilt_side, roomy);
-            const auto no_result = [](const Win16Print& a, compare::Fingerprint& b) {   // the original returned no value here
-                if (a.fp.ret == kWin16Leftover && !b.err && b.ret) b.ret = kWin16Leftover;
+            const auto match_result = [](const Win16Print& a, Win16Print& b) {   // the original returned no value here, or a byte
+                if (a.fp.ret && b.fp.ret && !b.fp.err && gate16::same_result(a.result, b.result)) b.fp.ret = a.fp.ret;
             };
-            no_result(first, fp);
+            match_result(first, ran);
             if (fp.err) return fp;
             const auto same_so_far = [](const compare::Fingerprint& a, const compare::Fingerprint& b) {
                 const auto both = static_cast<std::ptrdiff_t>(std::min(a.deps.size(), b.deps.size()));
@@ -1544,7 +1547,7 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                 steps = roomy;
                 first = run_with(original_target, input, original_side, steps);
                 if (first.fp.err) return fp;
-                no_result(first, fp);
+                match_result(first, ran);
                 if (first.fp.exit == compare::kExitTruncated) {
                     // The original does not end. As far as both got, the calls have to be the same.
                     const bool alike = same_so_far(first.fp, fp);
@@ -1616,7 +1619,7 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                 // (a pointer of its data copied byte by byte, or a word off, is not seen to be one -- GDI's 11:0885: with the original's own pointers in its data the
                 // rebuild has to do all the original does)
                 Win16Print so = run_with(rebuilt_target, v, with_plain_data(), roomy);
-                no_result(first, so.fp);
+                match_result(first, so);
                 if (!so.fp.err && first.fp.exit == compare::kExitTruncated && so.fp.exit == compare::kExitTruncated && same_so_far(first.fp, so.fp)) return so.fp;
                 if (!so.fp.err && first.fp.exit != compare::kExitTruncated && compare::first_difference(first.fp, so.fp) == compare::Difference::None) {
                     ran = std::move(so);
@@ -1634,7 +1637,7 @@ store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) c
                 if (leaves_out(first, moved, ran) || (with_plain && leaves_out(first, moved, *with_plain))) return true;
                 if (moved.fp.exit != compare::kExitReturned) return false;
                 Win16Print so = run_with(rebuilt_target, v, rebuilt_side, roomy, stack);
-                no_result(moved, so.fp);
+                match_result(moved, so);
                 return !so.fp.err && compare::first_difference(moved.fp, so.fp) == compare::Difference::None;
             };
             if (different && (by_the_stack(Win16Side::Stack::LowerJunk) || by_the_stack(Win16Side::Stack::LowerZeros))) {

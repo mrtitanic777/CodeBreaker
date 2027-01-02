@@ -50,6 +50,7 @@
 #include "platforms/decoder.hpp"
 #include "verify/compare.hpp"
 #include "verify/concolic.hpp"
+#include "verify/gate16/result16.hpp"
 #include "verify/guided.hpp"
 #include "verify/lane_common.hpp"
 #include "verify/lanes/kind.hpp"
@@ -182,6 +183,7 @@ struct Win16Print {
     concolic::Trail trail;
     lane_common::State left;  // the memory it left changed, place by place (fp.writes is its digest)
     std::int64_t steps = 0;   // the instructions it took (not in `fp`: how many more the C takes says nothing)
+    gate16::GateResult result;   // of a run that came back, as the gate reads it
 };
 
 // The options of a run of `target` on `v` over `base` (the judge's own: ports on; the gate's: the callees answered, the data's end ...).
@@ -275,7 +277,7 @@ public:
     // removes are those of the module's own Windows, or what its calls push; pointers the original's data holds are no difference when copied byte by byte; an
     // input on which the original does something else as soon as its stack lies elsewhere is left out. (And the cases of `jmp cs:[bx+T]` count as reached:
     // that came with number 67 of the gate, under 27.)
-    static constexpr int kRev = 29;
+    static constexpr int kRev = 30;
 
     explicit Win16Lane(Win16LaneSpec spec);
 
