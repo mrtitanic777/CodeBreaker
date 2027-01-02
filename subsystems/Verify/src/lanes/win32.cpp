@@ -185,17 +185,7 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
             stub_addresses.insert(va);
             const std::string stub_name = std::format("stub_{:x}", va);
             ctx->stubs.at[va] = stub_name;
-            for (const formats::pe_functions::CodeSection& section : carve.sections()) {
-                if (va < section.va || va >= section.end()) continue;
-                const std::size_t at = va - section.va;
-                for (const platforms::Insn& ins : ctx->decoder().disasm(section.data.subspan(at, std::min<std::size_t>(512, section.data.size() - at)), va)) {
-                    if (ins.mnemonic != "ret" && ins.mnemonic != "retn") continue;
-                    const std::int64_t n = ins.op_str.empty() ? 0 : std::stoll(ins.op_str, nullptr, 0);
-                    ctx->stubs.argc[stub_name] = n % 4 == 0 && n <= 256 ? std::optional<std::int64_t>(n / 4) : std::nullopt;
-                    break;
-                }
-                break;
-            }
+            ctx->stubs.argc[stub_name] = thunk_arguments(carve, ctx->decoder(), static_cast<std::uint32_t>(va));
         }
     }
 
@@ -387,31 +377,65 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         // The original gives EBX, ESI, EDI and EBP back as they were, or C cannot say what it does. Where it comes back without them, most often one of its calls
         // was given a wrong count of arguments, the same for both builds, which nothing else shows (KERNEL32's BFF86EAE called a driver with one too few).
         bool lost = false;
+        std::size_t left_out = 0;   // inputs on which the original follows what is left on the stack
+        constexpr std::size_t kLogged = 48;
+        std::vector<win32::Logged> alike;                  // the inputs on which both do the same, one for each way through the original
+        std::set<std::vector<std::int64_t>> ways;
+        std::string further;        // where the larger limit told the two apart: how
+        const bool gives_none = item.result == Result::Nothing || item.result == Result::Lost;
         const RunOriginal rebuilt = [&](const Vector& v) {
             // A rebuild may spend many more instructions than the original on the same work -- a C loop where the original filled memory with one
             // `rep stosd` (dnr.exe's memset over 64 KB: 16,418 steps for the original, 229,414 for the loop, the same 16,387 writes) -- and stop at
             // the step limit where the original returned. Such a run is tried again with room before it counts as different -- also where the
-            // original itself stopped at the limit: the rebuild must reach every call the original made by then.
+            // original itself stopped at the limit: the rebuild must reach every call the original made by then. Or where it came to a fault: it is
+            // compared by the place it ends at, and a run that was cut off has none.
             const compare::Fingerprint a = win32::fingerprint(context, context.original, item.va, shaped(v));   // (kept: made once)
             if (!a.err && a.saved && !*a.saved && !v.given_back && v.answers.empty()) lost = true;
             Vector given = shaped(v);
             given.pads = win32::pads_called(a);
             compare::Fingerprint b = win32::fingerprint(context, item.dll, item.entry, given, item.va);
-            if (b.truncated && b.exit != compare::kExitWildCall) {
-                if (a.exit == compare::kExitReturned || a.exit == compare::kExitTruncated) {
-                    Vector roomy = given;
-                    roomy.room = kRoom;
-                    b = win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
+            if (b.truncated && b.exit != compare::kExitWildCall && a.exit != compare::kExitWildCall) {
+                Vector roomy = given;
+                roomy.room = kRoom;
+                b = win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
+            }
+            if (!a.err && !b.err && a.exit == compare::kExitTruncated && b.exit != compare::kExitTruncated) {   // (what the calls take that the original comes to later)
+                Vector roomy = shaped(v);
+                roomy.room = kRoom;
+                const compare::Fingerprint on = win32::fingerprint(context, context.original, item.va, roomy);
+                if (auto pads = win32::pads_called(on); !on.err && pads.size() > given.pads->size()) {
+                    given.pads = std::move(pads);
+                    Vector longer = given;   // (it may have needed the room itself)
+                    longer.room = kRoom;
+                    b = win32::fingerprint(context, item.dll, item.entry, longer, item.va);
                 }
             }
-            // (a count that a call was made to give back can lead the original past the end of its own buffer, into what each compiler lays out its own way)
-            if ((v.given_back || !v.answers.empty()) && !a.err && !b.err)
-                if (const compare::Difference d = compare::first_difference(a, b); d != compare::Difference::None && follows_leftovers(original, v, a, d)) b.err = "reads what nothing gave";
+            const RunOriginal again = [&](const Vector& w) {   // (the same run asked for more: with room, which changes nothing of a run that ended)
+                Vector roomy = shaped(w);
+                roomy.pads = given.pads;
+                roomy.room = kRoom;
+                return win32::fingerprint(context, item.dll, item.entry, roomy, item.va);
+            };
+            if (std::optional<compare::Fingerprint> own = ended_past_the_limit(original, v, a, b, gives_none ? 0xFFFFFFFFu : 0u, again, further.empty() ? &further : nullptr)) b = std::move(*own);
             if (std::optional<compare::Fingerprint> own = without_leftover_arguments(original, v, a, b)) b = std::move(*own);
+            // (a call that fills nothing leaves the original with a buffer of its own that nobody wrote, and a count that a call was made to give back can lead
+            // it past the end of one: what it finds there each compiler lays out its own way. Of a result alone that is said only in the second case: the
+            // upper half of EAX is often left over, and the rest is right or wrong all the same)
+            if (!a.err && !b.err) {
+                const compare::Difference d = compare::first_difference(a, b);
+                const bool by_way = d == compare::Difference::Exit || d == compare::Difference::Deps, given_something = v.given_back || !v.answers.empty();
+                const bool left_over = d != compare::Difference::None && (by_way || given_something) && follows_leftovers(original, v, a, b, d, again);
+                if (left_over || (d != compare::Difference::None && win32::reads_its_frame_at_0(context, item.va, shaped(v)))) b.err = kLeftOut;
+            }
+            if (b.err == kLeftOut) ++left_out;
+            if (!a.err && !b.err && alike.size() < kLogged && compare::first_difference(a, b) == compare::Difference::None && ways.insert(a.reach).second) {
+                Vector roomy = given;
+                roomy.room = kRoom;
+                alike.push_back({shaped(v), std::move(roomy)});
+            }
             return b;
         };
 
-        const bool gives_none = item.result == Result::Nothing || item.result == Result::Lost;
         bool leaves = false;   // (the original came back with a value its C does not give)
         std::shared_ptr<concolic::Stats> found;
         const std::vector<Vector> fixed = vectors();
@@ -426,6 +450,7 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
                 return 0xFFFFFFFFu;
             });
         std::vector<std::string> limits = outcome.limit_codes();
+        if (left_out != 0) limits.push_back(std::format("{}={}", kLeftOutInputs, left_out));
         // (also where the build left the right value there: by chance, and only as this compiler builds it)
         const auto gives = [&](const Vector& v) {
             const compare::Fingerprint a = original(v);
@@ -450,6 +475,8 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             }
         }
         if (outcome.verdict != store::Verdict::Divergent)
+            if (const std::string other = win32::records(context, item, alike); !other.empty()) return {store::Verdict::Divergent, "record-differs", limits, other, false};
+        if (outcome.verdict != store::Verdict::Divergent)
             if (const auto handled = win32::handlers(context, item)) {
                 if (!handled->difference.empty()) return {store::Verdict::Divergent, "exception-handler", limits, handled->difference, false};
                 if (!handled->ran) limits.emplace_back(kNoHandler);
@@ -459,7 +486,8 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
             const std::vector<std::string> paths = lane_common::path_limits(found.get());
             limits.insert(limits.end(), paths.begin(), paths.end());
         }
-        return {outcome.verdict, outcome.reason, limits, outcome.detail, !context.strayed(item.va)};
+        const bool by_further = outcome.verdict == store::Verdict::Divergent && !further.empty() && outcome.detail.starts_with(std::format("exit {} ", compare::kExitTruncated));
+        return {outcome.verdict, outcome.reason, limits, by_further ? std::format("{}; with more steps: {}", outcome.detail, further) : outcome.detail, !context.strayed(item.va)};
     });
     return made;
 }

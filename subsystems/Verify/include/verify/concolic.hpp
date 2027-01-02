@@ -129,6 +129,7 @@ struct Stats {
     bool complete = false;
     bool budget_spent = false;
     int guessed = 0;                        // inputs a lane's guessing added after (lanes/win16)
+    int turned = 0;                         // inputs with the sign of a value turned, added last: for what is made of the value, not for a new path (lanes/win32)
 
     // One line for a verdict's notes: "all 4 paths, 5 runs, 6 questions (2 impossible)" or "4 paths (sampled), ...".
     std::string summary() const;

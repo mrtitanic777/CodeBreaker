@@ -76,6 +76,10 @@ int attach(Run *r) {
         e = add(r, UC_HOOK_MEM_READ, reinterpret_cast<void *>(hook_watch), r->watch_lo, r->watch_hi - 1);
     if (!e && r->branches)
         e = add(r, UC_HOOK_CODE, reinterpret_cast<void *>(hook_branch), r->func_lo, r->func_hi - 1);
+    if (!e && r->stack_log)
+        e = add(r, UC_HOOK_MEM_WRITE, reinterpret_cast<void *>(hook_store), r->stack_log->stack.lo, r->stack_log->stack.hi - 1);
+    if (!e && r->stack_log && !r->stack_log->registers_at.empty())
+        e = add(r, UC_HOOK_CODE, reinterpret_cast<void *>(hook_registers), r->func_lo, r->func_hi - 1);
     return e;
 }
 

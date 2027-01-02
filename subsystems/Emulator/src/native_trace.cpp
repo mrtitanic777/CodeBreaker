@@ -179,6 +179,8 @@ TraceRun::TraceRun(uc_struct* engine, Options options) : impl_(std::make_unique<
     r.unique = o.unique;
     r.branches = o.branches;
     r.shadow = o.shadow;   // the path explorer's symbolic shadow: stepped before each instruction
+    if (o.stack_log != nullptr && (o.fast || host != nullptr)) throw UsageError("native_trace: a stack log needs a run of one instruction at a time, without a host");
+    r.stack_log = o.stack_log;
     r.pads = o.pads.has_value();
     r.saving = o.saved.has_value();
     r.sha_id = r.cache->intern_sha(o.module_hash);

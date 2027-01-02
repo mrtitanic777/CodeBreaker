@@ -121,6 +121,7 @@ struct Run {
     std::function<native_trace::Options::Filled(int64_t hit, int64_t argument)> fills;
     std::function<void(uint64_t address)> entered;          // told of each address code is entered at (native_trace::Options::leftovers), or none
     Shadow *shadow = nullptr;                               // the path explorer's, or none
+    native_trace::StackLog *stack_log = nullptr;            // what happens in the stack, or none
     std::unordered_map<int64_t, std::vector<int64_t>> answers; // the resolver's answer per import, this run
     bool fast = false, lean = false, reads = false, quiet = false, stop_wild = false, stub = false;
     bool unique = false, branches = false, pads = false, saving = false;
@@ -224,6 +225,8 @@ void settle(Run *r);
 void hook_mem(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
 void hook_write(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
 void hook_watch(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
+void hook_store(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
+void hook_registers(uc_engine *uc, uint64_t address, uint32_t size, void *user);
 bool hook_unmapped(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
 bool hook_fetch(uc_engine *uc, uc_mem_type type, uint64_t address, int size, int64_t value, void *user);
 void lift_fence(Run *r);                                     // the page as it was again (Run::fetching)

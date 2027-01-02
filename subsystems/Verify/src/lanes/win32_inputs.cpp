@@ -3,11 +3,15 @@
 // conversions to and from the guided search's inputs, and the values a symbolic exploration sets (see win32.hpp).
 
 #include <algorithm>
+#include <map>
 #include <array>
 #include <cstring>
 #include <format>
+#include <set>
 
 #include "core/text.hpp"
+#include "formats/pe_functions.hpp"
+#include "platforms/decoder.hpp"
 
 #include "verify/lanes/win32_internal.hpp"
 
@@ -225,6 +229,8 @@ std::optional<Vector> Win32Lane::derive(const Vector& v, const concolic::Values&
         if (found == names.end()) continue;
         const concolic::InputVar& var = found->second;
         const std::uint64_t value = raw_value;
+        // (nobody hands a function the address of a local of its own, or answers it with one it did not tell: where that lies is the build's affair)
+        if (var.place != concolic::InputVar::Place::Mem && kStackLow <= (value & kLow32) && (value & kLow32) < kStackHigh) return std::nullopt;
         switch (var.place) {
         case concolic::InputVar::Place::Arg:
             if (var.where >= 0 && static_cast<std::size_t>(var.where) < w.args.size()) {
@@ -303,10 +309,18 @@ std::uint32_t Win32Lane::undefined_ret_bits(const RunOriginal& original, const V
     // the whole upper half follows the caller's registers and the low half moves too: the function returns nothing, and EAX is simply what
     // its last instructions left there
     if ((flips & 0xFFFF0000u) == 0xFFFF0000u && (flips & 0xFFFFu) != 0) return 0xFFFFFFFFu;
-    return 0;
+    // EAX itself, as the caller left it, above a result of one or two bytes: `xor al, al / ret` (the 16-bit check has the same rule for AH). It is zero at
+    // entry, so the upper part is zero here, and all of it must follow what EAX held.
+    if (flips != 0 || (*a.ret & 0xFFFF0000u) != 0) return 0;
+    other = v;
+    other.eax = 0xFFFFFFFFu;
+    const compare::Fingerprint d = original(other);
+    if (d.err || d.exit != "ret" || !d.ret || d.deps != a.deps) return 0;
+    const std::uint32_t follows = static_cast<std::uint32_t>((*a.ret ^ *d.ret) & kLow32);
+    return follows == 0xFFFF0000u || follows == 0xFFFFFF00u ? follows : 0;
 }
 
-Win32Lane::Vector Win32Lane::with_leftovers(const Vector& v) {
+Win32Lane::Vector Win32Lane::with_leftovers(const Vector& v, std::uint8_t byte) {
     constexpr std::uint32_t kBelow = 0x3000, kAbove = 0x800;   // how much of the stack, below the return address and past the arguments
     Vector other = v;
     std::array<std::uint32_t, 4> alt{};
@@ -314,15 +328,9 @@ Win32Lane::Vector Win32Lane::with_leftovers(const Vector& v) {
     other.sentinels = alt;
     if (!other.mem_init) other.mem_init.emplace();
     const std::uint32_t esp = emulate::emulator::kStackTop - 4 * static_cast<std::uint32_t>(v.args.size() + 1);
-    other.mem_init->push_back({esp - kBelow, Bytes(kBelow, 0xA5)});
-    other.mem_init->push_back({emulate::emulator::kStackTop, Bytes(kAbove, 0xA5)});
+    other.mem_init->push_back({esp - kBelow, Bytes(kBelow, byte)});
+    other.mem_init->push_back({emulate::emulator::kStackTop, Bytes(kAbove, byte)});
     return other;
-}
-
-bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, compare::Difference d) {
-    const compare::Fingerprint c = original(with_leftovers(v));
-    const compare::Difference own = c.err ? compare::Difference::Exit : compare::first_difference(a, c);
-    return own != compare::Difference::None && static_cast<int>(own) <= static_cast<int>(d);   // (they are declared in the order they are looked at)
 }
 
 namespace {
@@ -346,7 +354,145 @@ CallText parts_of(std::string_view call) {
     }
 }
 
+// Whether the rebuild does at call `at`, where the original parts from its other run (`own`, with something else left behind), only what the original may do there.
+bool parts_by_leftovers_only(const compare::Fingerprint& original, const compare::Fingerprint& own, const compare::Fingerprint& rebuilt, std::size_t at) {
+    if (original.deps.size() <= at || own.deps.size() <= at) return true;   // (it does not always call there: how it goes on is open)
+    const CallText a = parts_of(original.deps[at]), c = parts_of(own.deps[at]);
+    if (c.name != a.name || c.args.size() != a.args.size()) return true;    // (nor always the same)
+    if (rebuilt.deps.size() <= at) return false;
+    const CallText b = parts_of(rebuilt.deps[at]);
+    if (b.name != a.name || b.args.size() != a.args.size()) return false;
+    for (std::size_t i = 0; i < a.args.size(); ++i)
+        if (b.args[i] != a.args[i] && c.args[i] == a.args[i]) return false;
+    return true;
+}
+
+// The same of a result: every byte the rebuild has otherwise is one the original has otherwise too.
+bool result_by_leftovers_only(const compare::Fingerprint& a, const compare::Fingerprint& c, const compare::Fingerprint& b) {
+    if (c.exit != a.exit || !a.ret || !b.ret || !c.ret) return c.exit != a.exit;
+    const std::int64_t other = *a.ret ^ *b.ret, own = *a.ret ^ *c.ret;
+    for (int byte = 0; byte < 4; ++byte)
+        if ((other >> (8 * byte) & 0xFF) != 0 && (own >> (8 * byte) & 0xFF) == 0) return false;
+    return (a.ret_high == b.ret_high || a.ret_high != c.ret_high) && (a.ret_float == b.ret_float || a.ret_float != c.ret_float);
+}
+
+// The places two runs left otherwise, of runs that were asked for them by place (Vector::places: "address=byte ...").
+std::set<std::string_view> places_apart(std::string_view x, std::string_view y) {
+    const auto read = [](std::string_view text) {
+        std::map<std::string_view, std::string_view> out;
+        while (!text.empty()) {
+            const std::size_t end = std::min(text.find(' '), text.size()), sign = text.find('=');
+            out.emplace(text.substr(0, sign), text.substr(sign + 1, end - sign - 1));
+            text.remove_prefix(std::min(end + 1, text.size()));
+        }
+        return out;
+    };
+    const auto one = read(x), other = read(y);
+    std::set<std::string_view> out;
+    for (const auto& [place, held] : one)
+        if (const auto at = other.find(place); at == other.end() || at->second != held) out.insert(place);
+    for (const auto& [place, held] : other)
+        if (!one.contains(place)) out.insert(place);
+    return out;
+}
+
 }  // namespace
+
+bool Win32Lane::follows_leftovers(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, const compare::Fingerprint& b, compare::Difference d,
+                                  const RunOriginal& rebuilt) {
+    using compare::Difference;
+    // (something else in the stack to begin with, and again below each function called: what its own earlier calls left there is no more its work)
+    const auto stirred = [](const Vector& w) {
+        Vector other = with_leftovers(w);
+        other.marked = true;
+        return other;
+    };
+    const compare::Fingerprint c = original(stirred(v));
+    if (c.err) return false;   // (where it went another way is not known)
+    switch (d) {
+    case Difference::None: return false;
+    case Difference::Exit:
+    case Difference::Deps: break;
+    case Difference::Ret: return result_by_leftovers_only(a, c, b);
+    case Difference::Writes: {
+        if (a.writes == c.writes || !rebuilt) return false;
+        Vector placed = v;
+        placed.places = true;
+        const compare::Fingerprint x = original(placed), y = rebuilt(placed), z = original(stirred(placed));
+        if (x.err || y.err || z.err || !x.writes || !y.writes || !z.writes) return false;
+        return std::ranges::includes(places_apart(*x.writes, *z.writes), places_apart(*x.writes, *y.writes));
+    }
+    case Difference::Stack: return a.pop != c.pop;
+    case Difference::Registers: return a.saved != c.saved;
+    }
+    const Difference own = compare::first_difference(a, c);
+    // the calls both runs made alike: where they part
+    const auto parts = [&a](const compare::Fingerprint& x) { return std::ranges::mismatch(a.deps, x.deps).in1 - a.deps.begin(); };
+    if ((own != Difference::Exit && own != Difference::Deps) || parts(c) > parts(b)) return false;
+    return parts(c) < parts(b) || parts_by_leftovers_only(a, c, b, static_cast<std::size_t>(parts(c)));
+}
+
+std::optional<compare::Fingerprint> Win32Lane::ended_past_the_limit(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a, const compare::Fingerprint& b,
+                                                                     std::uint32_t no_result, const RunOriginal& rebuilt, std::string* further) {
+    using compare::Difference;
+    if (a.err || b.err || a.exit != compare::kExitTruncated || b.exit == compare::kExitTruncated) return std::nullopt;
+    const bool wild = b.exit == compare::kExitWildCall;
+    if (wild ? b.deps.size() < a.deps.size() || !std::equal(a.deps.begin(), a.deps.end(), b.deps.begin()) : b.truncated) return std::nullopt;
+    if (const Difference start = compare::first_difference(a, b); start != Difference::None && start != Difference::Exit) return std::nullopt;   // (other calls: that is said already)
+    Vector roomy = v;
+    roomy.room = kRoom;
+    const compare::Fingerprint on = original(roomy);
+    if (on.err && !wild) return std::nullopt;
+    if (on.err) {   // (it ends where nothing is as well, and how it got there is not seen)
+        compare::Fingerprint out = b;
+        out.err = on.err;
+        return out;
+    }
+    const bool ends = on.exit != compare::kExitTruncated;
+    Difference d = compare::first_difference(on, b, ends ? no_result | undefined_ret_bits(original, roomy, on) : 0);
+    if (!ends && d != Difference::Deps) d = Difference::Exit;   // (a call it made by then and the rebuild did not is a difference, whatever follows)
+    if (d == Difference::None) return a;
+    compare::Fingerprint out = b;
+    if (!ends && d == Difference::Exit && b.steps > emulate::emulator::kMaxInsns) out.err = kNoEnd;
+    else if (follows_leftovers(original, roomy, on, b, d, rebuilt)) out.err = kLeftOut;
+    else {
+        out.steps = a.steps;   // (its end is not the original's, however many steps it took to it)
+        if (further != nullptr) *further = ends ? compare::difference_detail(on, b, nullptr, no_result) : std::format("the original does not end in {} steps", on.steps.value_or(0));
+    }
+    return out;
+}
+
+std::optional<std::int64_t> Win32Lane::thunk_arguments(const formats::pe_functions::PeCarve& module, const platforms::Decoder& decoder, std::uint32_t va) {
+    constexpr std::size_t kWindow = 512, kDword = 4;
+    constexpr int kJumps = 32;
+    constexpr std::int64_t kMost = 256;   // bytes
+    constexpr std::string_view kEnd = "FT_Exit";
+    const auto dwords = [](std::int64_t bytes) { return bytes % 4 == 0 && bytes <= kMost ? std::optional<std::int64_t>(bytes / 4) : std::nullopt; };
+    std::uint32_t at = va;
+    for (int jumps = 0; jumps < kJumps; ++jumps) {
+        const formats::pe_functions::CodeSection* const section = module.section_of(at);
+        if (section == nullptr) return std::nullopt;
+        const ByteView code = section->data.subspan(at - section->va);
+        if (code.size() >= 2 + kDword && code[0] == 0xFF && code[1] == 0x25) {   // jmp [slot]
+            const std::uint32_t slot = code[2] | code[3] << 8 | code[4] << 16 | static_cast<std::uint32_t>(code[5]) << 24;
+            const formats::pe_functions::ImportName* const import = module.imports().find(slot);
+            if (import == nullptr || !import->name.starts_with(kEnd)) return std::nullopt;
+            const std::optional<std::int64_t> bytes = text::parse_int<std::int64_t>(std::string_view(import->name).substr(kEnd.size()));
+            return bytes ? dwords(*bytes) : std::nullopt;
+        }
+        std::optional<std::uint32_t> on;
+        for (const platforms::Insn& ins : decoder.disasm(code.first(std::min(kWindow, code.size())), at)) {
+            if (ins.mnemonic == "ret" || ins.mnemonic == "retn") return dwords(ins.op_str.empty() ? 0 : std::stoll(ins.op_str, nullptr, 0));
+            if (ins.mnemonic != "jmp") continue;
+            if (ins.op_str.starts_with("0x")) on = static_cast<std::uint32_t>(std::stoull(ins.op_str, nullptr, 16));
+            else on = static_cast<std::uint32_t>(ins.address);   // (through a slot: looked at from there)
+            break;
+        }
+        if (!on || *on == at) return std::nullopt;
+        at = *on;
+    }
+    return std::nullopt;
+}
 
 std::optional<compare::Fingerprint> Win32Lane::without_leftover_arguments(const RunOriginal& original, const Vector& v, const compare::Fingerprint& a,
                                                                           const compare::Fingerprint& b) {
@@ -367,6 +513,7 @@ std::optional<compare::Fingerprint> Win32Lane::without_leftover_arguments(const 
     static const std::string kMark = std::format("{0:x}{0:x}{0:x}{0:x}", emulate::emulator::kLeftoverByte);
     for (const auto& [i, k] : others) {
         const CallText x = parts_of(c.deps[i]);
+        if (x.name != parts_of(a.deps[i]).name) return std::nullopt;
         if (k >= x.args.size() || x.args[k] != kMark) return std::nullopt;
     }
     compare::Fingerprint out = b;
@@ -397,6 +544,23 @@ std::string Win32Lane::normalise_import(std::string_view name) {
         start = end + 1;
     }
     return out;
+}
+
+std::int64_t Win32Lane::taken(std::string_view api, std::size_t index, std::int64_t argument) {
+    struct Narrow {
+        std::size_t index;
+        std::int64_t bits;
+    };
+    constexpr std::int64_t kByte = 0xFF, kWord = 0xFFFF;
+    static const std::map<std::string, Narrow, std::less<>> kNarrow = {
+        {"KERNEL32.ISDBCSLEADBYTE", {0, kByte}}, {"KERNEL32.ISDBCSLEADBYTEEX", {1, kByte}}, {"USER32.VKKEYSCANA", {0, kByte}}, {"USER32.VKKEYSCANW", {0, kWord}},
+        {"USER32.ISCHARALPHAA", {0, kByte}}, {"USER32.ISCHARALPHANUMERICA", {0, kByte}}, {"USER32.ISCHARLOWERA", {0, kByte}}, {"USER32.ISCHARUPPERA", {0, kByte}},
+        {"USER32.ISCHARALPHAW", {0, kWord}}, {"USER32.ISCHARALPHANUMERICW", {0, kWord}}, {"USER32.ISCHARLOWERW", {0, kWord}}, {"USER32.ISCHARUPPERW", {0, kWord}},
+        {"KERNEL32.DELETEATOM", {0, kWord}}, {"KERNEL32.GLOBALDELETEATOM", {0, kWord}}, {"KERNEL32.GETATOMNAMEA", {0, kWord}}, {"KERNEL32.GETATOMNAMEW", {0, kWord}},
+        {"KERNEL32.GLOBALGETATOMNAMEA", {0, kWord}}, {"KERNEL32.GLOBALGETATOMNAMEW", {0, kWord}}, {"USER32.SETWINDOWWORD", {2, kWord}}, {"USER32.SETCLASSWORD", {2, kWord}},
+    };
+    const auto at = kNarrow.find(api);
+    return at != kNarrow.end() && at->second.index == index ? argument & at->second.bits : argument;
 }
 
 bool Win32Lane::never_returns(std::string_view api) {

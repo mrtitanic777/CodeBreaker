@@ -361,12 +361,14 @@ CB_TEST("emulate.emulator.imports_are_stood_in_for_and_their_calls_recorded", []
         CB_CHECK_EQ(run.calls[0].name.value_or(""), "kernel32.dll!Sleep");
         CB_CHECK(run.kept());
     }
-    // without a count for the import the stand-in cannot pop its argument: the frame is off by four, the return goes astray
+    // without a count for the import what was pushed is counted, here so near the start of the code that fewer than 64 bytes are before the call
     TraceOptions blind;
     blind.args = std::vector<std::uint32_t>{0};
     blind.stub_externals = true;
-    const Trace lost = tracer.trace("main.dll", FuncSelector{std::uint64_t{kSleepy}}, blind);
-    CB_CHECK(lost.esp_delta.value_or(0) != 8u || lost.exit != Exit::Returned);
+    const Trace counted = tracer.trace("main.dll", FuncSelector{std::uint64_t{kSleepy}}, blind);
+    CB_CHECK(counted.exit == Exit::Returned);
+    CB_CHECK_EQ(counted.esp_delta.value_or(0), 8u);
+    CB_CHECK(counted.saved_regs == kSavedSentinels);
     // the process default applies to a run that does not say
     tracer.set_default_stub(true, emu_argc_of_sleep());
     TraceOptions plain;

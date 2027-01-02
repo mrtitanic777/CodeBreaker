@@ -185,6 +185,43 @@ std::vector<Vector> guided_vectors(const Context& context, std::uint64_t func, c
     return out;
 }
 
+// Inputs that differ from one already run in the sign of one value the run read: an argument, a byte of memory, what an import returned. A number taken as
+// signed where the original takes it as unsigned gives the same for every small value, and no path asks for a large one.
+std::vector<Vector> sign_twins(const Context& context, std::uint64_t func, const std::vector<std::pair<Vector, concolic::Vars>>& read, const Shape& shape) {
+    constexpr std::size_t kMost = 48;
+    const auto is_place = [](std::uint64_t v) {   // (an address of what the inputs point at: turned, it points nowhere)
+        return v >= emu::kScratchBase && v < emu::kScratchBase + emu::kScratchSize;
+    };
+    const auto end_of = [&](const Vector& v) -> std::optional<std::string> {
+        const compare::Fingerprint f = fingerprint(context, context.original, func, v);
+        return f.err ? std::nullopt : std::optional<std::string>(f.exit);
+    };
+    std::vector<Vector> out;
+    std::set<std::tuple<int, std::int64_t, int>> done;
+    for (const auto& [v, vars] : read) {
+        std::optional<std::string> end;
+        for (const auto& [name, var] : vars) {
+            using Place = concolic::InputVar::Place;
+            if (var.place == Place::Carry) continue;
+            const std::uint64_t value = static_cast<std::uint64_t>(var.value) & kLow32;
+            if (value == 0 || is_place(value)) continue;   // (a zero stays: it ends a text)
+            for (const int bit : {31, 15, 7}) {
+                if (var.place == Place::Mem && bit != 7) continue;   // (memory is read byte by byte)
+                if (done.contains({static_cast<int>(var.place), var.where, bit})) continue;
+                const std::optional<Vector> twin = Win32Lane::derive(v, {{name, value ^ (std::uint64_t{1} << bit)}}, vars, shape);
+                if (!twin) continue;
+                if (!end) end = end_of(shape ? shape(v) : v).value_or("");
+                const std::optional<std::string> now = end_of(*twin);
+                if (!now || *now != *end) continue;   // (it only breaks the run off)
+                done.insert({static_cast<int>(var.place), var.where, bit});
+                out.push_back(*twin);
+                if (out.size() == kMost) return out;
+            }
+        }
+    }
+    return out;
+}
+
 std::pair<std::vector<Vector>, std::shared_ptr<concolic::Stats>> explore_vectors(const Context& context, std::uint64_t func, std::vector<Vector> seeds,
                                                                                 const Shape& shape) {
     std::uint64_t lo = 0, hi = 0;
@@ -213,6 +250,7 @@ std::pair<std::vector<Vector>, std::shared_ptr<concolic::Stats>> explore_vectors
         seen.push_back({Win32Lane::to_guided(seeds[i]), *o});
     }
 
+    std::vector<std::pair<Vector, concolic::Vars>> read;   // each run's input and what the run read of it
     std::vector<std::shared_ptr<const emulate::native_shadow::Run>> kept_runs;   // the conditions' nodes live in these until the end
     const std::function<std::optional<concolic::Observation>(Vector&)> run = [&](Vector& v) -> std::optional<concolic::Observation> {
         const Vector w = shape ? shape(v) : v;
@@ -272,6 +310,7 @@ std::pair<std::vector<Vector>, std::shared_ptr<concolic::Stats>> explore_vectors
                 ob.vars[var_name] = {Place::Mem, static_cast<std::int64_t>(std::get<std::uint64_t>(var.where)), var.bits, value};
             }
         }
+        read.emplace_back(v, ob.vars);
         ob.lost = made->lost;
         ob.cut = r->truncated;
         if (r->truncated) ob.lost.insert("truncated");
@@ -302,6 +341,9 @@ std::pair<std::vector<Vector>, std::shared_ptr<concolic::Stats>> explore_vectors
         for (const guided::Input& g : extra) kept.push_back(Win32Lane::from_guided(g));
         got->guessed = static_cast<int>(extra.size());
     }
+    const std::vector<Vector> twins = sign_twins(context, func, read, shape);
+    kept.insert(kept.end(), twins.begin(), twins.end());
+    got->turned = static_cast<int>(twins.size());
     return {std::move(kept), std::static_pointer_cast<concolic::Stats>(got)};
 }
 
