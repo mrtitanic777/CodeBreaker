@@ -466,6 +466,22 @@ CB_TEST("analyze.conventions.an_object_only_pushed_on_to_a_call_is_taken_in_ecx"
     CB_CHECK(facts.at(0x401080).convention == "fastcall");
 });
 
+// GDI32's BFF460ED: it uses ECX, and EDX only reaches the function it calls.
+CB_TEST("analyze.conventions.a_second_register_handed_on_untouched_is_taken", [] {
+    const auto inputs = [](std::vector<std::uint8_t> code) {
+        test::Asm a(0x401000);
+        for (const std::uint8_t b : code) a.raw({b});
+        a.pad_to(0x401020).raw({0x8B, 0xC1, 0x03, 0xC2, 0xC3}).pad_to(0x401080);   // mov eax, ecx / add eax, edx / ret
+        Image image = program(a, {0x401000, 0x401020}, 0x401080);
+        image.discover();
+        return cv::functions(image, call_graph::build(image)).at(0x401000).reg_args;
+    };
+    using Names = std::vector<std::string>;
+    CB_CHECK(inputs({0x8B, 0xC1, 0x8B, 0x08, 0xE8, 0x17, 0, 0, 0, 0xC3}) == Names({"ecx", "edx"}));              // mov eax, ecx / mov ecx, [eax] / call 401020 / ret
+    CB_CHECK(inputs({0x8B, 0xC1, 0x8B, 0x08, 0x33, 0xD2, 0xE8, 0x15, 0, 0, 0, 0xC3}) == Names({"ecx"}));        // (xor edx, edx before the call)
+    CB_CHECK(inputs({0x33, 0xC9, 0xE8, 0x19, 0, 0, 0, 0xC3}).empty());                                          // (xor ecx, ecx: no function takes EDX alone)
+});
+
 CB_TEST("analyze.conventions.a_compare_of_a_fixed_number_of_bytes_takes_no_flag_from_the_caller", [] {
     test::Asm a(0x401000);
     a.raw({0xB9, 0x10, 0, 0, 0, 0xF3, 0xA6, 0x0F, 0x94, 0xC0, 0xC3}).pad_to(0x401010);   // mov ecx, 10h / repe cmpsb / sete al / ret
