@@ -694,6 +694,40 @@ CB_TEST("decompile.data.functions_named_by_number", [] {
     CB_CHECK(found(true) == (std::set<core16::SegOff>{{code.index, f}}));
 });
 
+// One whose number stands each time beside its own segment's selector, as the halves of a far pointer, is named there: it is not kept for the number. One use of
+// the number alone is enough to keep it.
+CB_TEST("decompile.data.functions_named_by_number_beside_their_selector", [] {
+    const Bytes original = fs::read_file(testing::data_path("formats/testdata/lzexpand.dll"));
+    const ne::Segment code = ne::Module::open(original).segments().front();
+    const std::uint32_t start = code.length - 0x30, f = start + 0x20;
+    const auto low = [](std::uint32_t v) { return static_cast<std::uint8_t>(v); };
+    const auto high = [](std::uint32_t v) { return static_cast<std::uint8_t>(v >> 8); };
+    const std::uint8_t l = low(f), h = high(f);
+    // whether f is kept for its number, by `text` with a fix-up of the selector of `segment` at `selector`
+    const auto kept = [&](Bytes text, std::uint32_t selector, std::uint32_t segment) {
+        Bytes file = original;
+        text.resize(0x20, 0x90);
+        text.insert(text.end(), {0x33, 0xC0, 0xC3});
+        std::copy(text.begin(), text.end(), file.begin() + code.file_offset + start);
+        const Bytes fixup = {2, 0, low(start + selector), high(start + selector), low(segment), 0, 0, 0};
+        std::copy(fixup.begin(), fixup.end(), file.begin() + code.file_offset + code.length + 2);
+        const std::set<core16::SegOff> found = cb::decompile::describe::named_by_number(ne::Module::open(file), {{code.index, start}, {code.index, f}});
+        return found.contains(core16::SegOff{code.index, f});
+    };
+    const std::uint32_t own = code.index, other = own + 1;
+    CB_CHECK(!kept({0x68, 0xFF, 0xFF, 0x68, l, h, 0xC3}, 1, own));                                    // push seg / push f (TAPI's 14:0B52)
+    CB_CHECK(!kept({0xC7, 0x46, 0xE2, l, h, 0xC7, 0x46, 0xE4, 0xFF, 0xFF, 0xC3}, 8, own));            // mov [bp-1Eh], f / mov [bp-1Ch], seg (its 9:083D)
+    CB_CHECK(!kept({0xC7, 0x46, 0xE4, 0xFF, 0xFF, 0xC7, 0x46, 0xE2, l, h, 0xC3}, 3, own));            // the selector stored first
+    CB_CHECK(kept({0x68, 0xFF, 0xFF, 0x68, l, h, 0xC3}, 1, other));                                   // another segment's selector
+    CB_CHECK(kept({0x68, l, h, 0x68, 0xFF, 0xFF, 0xC3}, 4, own));                                     // push f / push seg: two arguments
+    CB_CHECK(kept({0xC7, 0x46, 0xE2, l, h, 0xC7, 0x46, 0xE8, 0xFF, 0xFF, 0xC3}, 8, own));             // words that are not side by side
+    CB_CHECK(kept({0x68, 0xFF, 0xFF, 0x90, 0x68, l, h, 0xC3}, 1, own));                               // not one right after the other
+    CB_CHECK(kept({0x68, 0xFF, 0xFF, 0x68, l, h, 0x68, l, h, 0xC3}, 1, own));                         // a far pointer, and the number alone
+    // GDI's 1:971D (push 973Ah / push 4F47h / push 0 / push bp / call near) and MNMSHCO_'s 3:5DD7 (mov [bp-6], 4DD4h / jmp), with a selector elsewhere
+    CB_CHECK(kept({0x68, l, h, 0x68, 0x47, 0x4F, 0x6A, 0x00, 0x55, 0xE8, 0x04, 0x00, 0x68, 0xFF, 0xFF, 0xC3, 0xC3}, 13, own));
+    CB_CHECK(kept({0xC7, 0x46, 0xFA, l, h, 0xEB, 0x00, 0x68, 0xFF, 0xFF, 0xC3}, 8, own));
+});
+
 // A function of another segment named by an offset beside that segment's selector: DEFRAG's sub_3_48DE, `mov ax, 6642h / mov dx, seg 1`.
 CB_TEST("decompile.data.functions_named_by_halves", [] {
     Bytes file = fs::read_file(testing::data_path("formats/testdata/lzexpand.dll"));

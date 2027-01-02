@@ -1057,6 +1057,19 @@ CB_TEST("build.module.loads_own_ds_before_says_the_caller_had_its_own_data_in_ds
     CB_CHECK(!loads_own_ds_before(other, 4, {0}));
 });
 
+// The C of a function that gives another's offset beside its segment: a number left in it is the old place, however it is written.
+CB_TEST("build.module.holds_offset_sees_a_number_in_hexadecimal_and_in_decimal", [] {
+    CB_CHECK(holds_offset("  USER_10(a5,0x1f40,0);", 0x1F40));
+    CB_CHECK(holds_offset("  USER_10(a5,8000,0);", 0x1F40));
+    CB_CHECK(holds_offset("  USER_10(a5,8000U,0);", 0x1F40));
+    CB_CHECK(holds_offset("  x = (int2)0x1f40u;", 0x1F40));
+    CB_CHECK(holds_offset("  x = -30918;", 0x873A));
+    CB_CHECK(holds_offset("  x = -0x78c6;", 0x873A));
+    CB_CHECK(holds_offset("  p = (void __far *)0x68c31f40;", 0x1F40));
+    CB_CHECK(!holds_offset("  p = (void __far *)&sub_20_1F40; y = a8000 + 0x1f4 + 80000 + x0x1f40;", 0x1F40));
+    CB_CHECK(!holds_offset("  x = 0x80000;", 0x1F40));
+});
+
 CB_TEST("build.module.reads_original_frame_sees_a_local_named_by_the_originals_frame_not_an_argument", [] {
     // (SUWIN's sub_2_819E: GetProcAddress's pointer called through the selector at entry_sp - 6 + 2, the original's [bp-2])
     CB_CHECK(reads_original_frame("  (*((code __far *)MK_FP(*(WORD *)(((BYTE *)codebreaker_entry_sp() + (int)0xfffa) + 2), pcVar2)))();"));
