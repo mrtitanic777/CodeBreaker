@@ -497,6 +497,26 @@ JumpTable *Funcdata::installJumpTable(const Address &addr)
   return newjt;
 }
 
+/// \brief Does the instruction of the given BRANCHIND read a table: is its address a multiple of an index (`jmp [ecx*4 + table]`)?
+///
+/// CodeBreaker: a loop that begins with its switch enters it with one value (`xor ecx,ecx`), and until its cases are followed the jump is one through the table's
+/// first word. Such a word is taken for the program's own constant although nothing says so; of any other single word that is not known.
+/// \param op is the BRANCHIND, before any simplification
+/// \return \b true if it does
+static bool readsIndexedTable(PcodeOp *op,list<PcodeOp *>::const_iterator iter,list<PcodeOp *>::const_iterator startiter)
+
+{
+  while(iter != startiter) {
+    --iter;
+    const PcodeOp *before = *iter;
+    if (before->getAddr() != op->getAddr()) break;
+    if (before->code() == CPUI_INT_MULT && before->getIn(1)->isConstant() && !before->getIn(0)->isConstant() &&
+	before->getIn(1)->getOffset() == (uintb)op->getIn(0)->getSize())
+      return true;
+  }
+  return false;
+}
+
 /// \brief Recover a jump-table for a given BRANCHIND using existing flow information
 ///
 /// A partial function (copy) is built using the flow info. Simplification is performed on the
@@ -554,6 +574,10 @@ JumpTable::RecoveryMode Funcdata::stageJumpTable(Funcdata &partial,JumpTable *jt
   try {
     jt->setLoadCollect(flow->doesJumpRecord());
     jt->setIndirectOp(partop);
+    Varnode *place = partop->getIn(0);
+    if (!place->isWritten() && !place->isConstant() && !place->isReadOnly() && place->getSpace() == glb->getDefaultDataSpace() &&
+	readsIndexedTable(op,op->insertiter,beginOpDead()))
+      place->setFlags(Varnode::readonly);
     if (jt->isPartial())
       jt->recoverMultistage(&partial);
     else

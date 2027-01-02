@@ -494,14 +494,20 @@ Carved carve_sections(std::span<const CodeSection> sections, const std::map<Va, 
             if (sec.data[a - sec.va] >= kCases) return false;
         return true;
     };
+    // (or a method of a class with several bases begins there: the one of another base, `sub dword [esp+4], 4` or `sub ecx, 8`, makes its object the whole one and runs
+    // on into it -- OLE32's AddRef and Release. Or an identifier the code compares with lies before it: OLEAUT32, DIGSIG.)
+    const auto behind_a_change_of_base = [](const CodeSection& sec, std::size_t at) {
+        const auto has = [&](std::size_t back, std::initializer_list<std::uint8_t> bytes) { return back <= at && std::equal(bytes.begin(), bytes.end(), sec.data.begin() + static_cast<std::ptrdiff_t>(at - back)); };
+        return has(5, {0x83, 0x6C, 0x24, 0x04}) || has(8, {0x81, 0x6C, 0x24, 0x04}) || has(3, {0x83, 0xE9}) || has(6, {0x81, 0xE9}) || (at >= 16 && identifier(sec.data, at - 16));
+    };
     const auto ended_before = [&](const CodeSection& sec, Va k) {
         const std::size_t at = k - sec.va;
         const auto b = [&](std::size_t back) { return back <= at ? sec.data[at - back] : std::uint8_t{0}; };
         const Va before = b(4) | (b(3) << 8) | (b(2) << 16) | (static_cast<Va>(b(1)) << 24);
         return b(1) == 0xC3 || b(1) == 0xCC || b(1) == 0x90 || b(1) == 0 || (b(2) == 0x66 && b(1) == 0xCB) || (b(5) == 0xE9 && decoded.contains(k - 5)) || (b(2) == 0xEB && decoded.contains(k - 2)) ||
                (b(2) == 0x8B && (b(1) == 0xC0 || b(1) == 0xFF || b(1) == 0xC9)) ||
-               (b(2) == 0xFF && (b(1) & 0xF8) == 0xE0) || (b(3) == 0xFF && (b(2) & 0xF8) == 0x60) || (b(6) == 0xFF && (b(5) == 0x25 || (b(5) & 0xF8) == 0xA0)) || section_holding(sections, before) != nullptr ||
-               behind_a_table(sec, k);
+               (b(2) == 0xFF && ((b(1) & 0xF8) == 0xE0 || (b(1) & 0xF8) == 0x20)) || (b(3) == 0xFF && (b(2) & 0xF8) == 0x60) || (b(6) == 0xFF && (b(5) == 0x25 || (b(5) & 0xF8) == 0xA0)) || section_holding(sections, before) != nullptr ||
+               behind_a_change_of_base(sec, at) || behind_a_table(sec, k);
     };
     std::set<Va> followed;
     for (Va k : kept.addresses) {

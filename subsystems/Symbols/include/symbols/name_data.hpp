@@ -96,9 +96,11 @@ struct SeparateDebug {
         std::vector<std::pair<std::uint32_t, std::uint32_t>> spans;   // (rva, size)
     };
     std::vector<Object> objects;
+    std::string database;   // the .PDB file the names are in instead (as the linker was given it: path and all); empty when the .DBG has them itself
 };
-// nullopt for a file that is not a .DBG file or is damaged.
-std::optional<SeparateDebug> read_dbg(ByteView data);
+// nullopt for a file that is not a .DBG file or is damaged. Windows 2000's .DBG files keep their names in a .PDB beside them (`database`): given that
+// file's bytes, the names and objects are read from it -- if it is the one this .DBG was made with (its signature), else there are none.
+std::optional<SeparateDebug> read_dbg(ByteView data, ByteView database = {});
 
 // One segment of a .SYM file: its number and each public name at its offset.
 struct SymSegment {

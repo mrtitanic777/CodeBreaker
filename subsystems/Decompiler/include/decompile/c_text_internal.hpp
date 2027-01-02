@@ -71,6 +71,10 @@ bool named_in(std::string_view name, std::span<const std::string* const> texts);
 // `int4 __cdecl put(int4 id,xunknown1 a2) { .. = &a2; }` is `put(int4 id,...)`. -> its heading, and `text` with it, or nullopt.
 // Whether every call of `name` in the texts has `count` arguments (true where nothing calls it).
 bool called_with(std::string_view name, std::size_t count, std::span<const std::string* const> texts);
+// What a pointer's variable holds, handed to a parameter that is a fraction of four bytes, is that fraction: `f(*(float4 *)&p)`. {function: which of its parameters are ones}
+std::string with_fractions_kept_in_pointers(std::string text, const std::map<std::string, std::vector<bool>, std::less<>>& fractions);
+// {which of a heading's parameters are `float4`}; empty where none is
+std::vector<bool> fractions_taken(std::string_view heading);
 std::optional<std::string> open_list(const std::string& name, const std::string& heading, std::string& text, std::span<const std::string* const> texts);
 // Two things of a number of 80 bits that C has no words for: the part of it that is so many bits up (`(uint2)((unkuint10)x >> 0x40)`, its exponent) and its eight
 // bytes stored as a double's (`(BADTYPE)x`). (OLEAUT32's ConvFloatToAscii and its dates)

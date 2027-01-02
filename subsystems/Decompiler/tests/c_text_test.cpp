@@ -766,6 +766,22 @@ CB_TEST("decompile.c_text.the_stack_at_entry_and_the_length_of_a_segment", [] {
     CB_CHECK(ct::internal::helpers_used(texts).find("#define SegmentLimit(s) codebreaker_segment_limit(s)") != std::string::npos);
 });
 
+// OPENGL32 of Windows NT 4: a place of the stack that is a pointer first and a fraction later. NTOSKRNL: INVLPG.
+CB_TEST("decompile.c_text.a_fraction_kept_in_a_pointers_variable", [] {
+    CB_CHECK(ct::internal::fractions_taken("float8 __cdecl FindP(s_a *a1,float4 a2,float4 *a3)") == std::vector<bool>({false, true, false}));
+    CB_CHECK(ct::internal::fractions_taken("int4 f(int4 a1)").empty());
+    const std::map<std::string, std::vector<bool>, std::less<>> fractions = {{"FindP", {false, true, true}}};
+    const auto with = [&](const std::string& text) { return ct::internal::with_fractions_kept_in_pointers(text, fractions); };
+    CB_CHECK_EQ(with("int4 g(void)\n\n{\n  struct { s_a * psStack_8; float4 f; } _f;\n  s_b *p;\n  x = FindP(_f.a,_f.psStack_8,p);\n}\n"),
+                std::string("int4 g(void)\n\n{\n  struct { s_a * psStack_8; float4 f; } _f;\n  s_b *p;\n  x = FindP(_f.a,*(float4 *)&_f.psStack_8,*(float4 *)&p);\n}\n"));
+    const std::string other = "int4 g(float4 b)\n\n{\n  float4 c;\n  x = a *c;\n  x = FindP(a,c,b) + FindP(a,1.0);\n}\n";
+    CB_CHECK_EQ(with(other), other);
+    const std::string forgets = "  invlpg(a2);\n  halt_baddata();\n";
+    const std::string* texts[] = {&forgets};
+    CB_CHECK(ct::internal::helpers_used(texts).find("#define invlpg(p) codebreaker_invlpg((uint4)(p))") != std::string::npos);
+    CB_CHECK(ct::internal::helpers_used(texts).find("#define halt_baddata() codebreaker_halt()") != std::string::npos);
+});
+
 CB_TEST("decompile.c_text.a_call_without_its_last_arguments_has_zeros_for_them", [] {
     const std::string text = "int4 __cdecl notify(int4 what,int4 of,int4 a3)\n\n{\n  notify(0,g(\",)\",notify(1)));\n  notify(1,2,3);\n  notify();\n  h = notify;\n}\n";
     CB_CHECK_EQ(ct::internal::with_all_arguments(text, {{"notify", 3}}),

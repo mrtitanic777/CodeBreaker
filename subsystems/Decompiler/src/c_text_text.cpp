@@ -620,12 +620,70 @@ bool called_with(std::string_view name, std::size_t count, std::span<const std::
     return all;
 }
 
+std::vector<bool> fractions_taken(std::string_view heading) {
+    const std::size_t open = heading.find('('), close = heading.rfind(')');
+    if (open == std::string_view::npos || close == std::string_view::npos || close < open || heading.substr(open).find("float4 ") == std::string_view::npos) return {};
+    std::vector<bool> out;
+    for (const std::string_view p : text::split(heading.substr(open + 1, close - open - 1), ',')) {
+        if (p.find('(') != std::string_view::npos) return {};   // (a parameter that is a function's address)
+        const std::string_view one = text::trim(p);
+        out.push_back(one.starts_with("float4 ") && one.find('*') == std::string_view::npos);
+    }
+    return std::ranges::find(out, true) == out.end() ? std::vector<bool>() : out;
+}
+
+std::string with_fractions_kept_in_pointers(std::string text, const std::map<std::string, std::vector<bool>, std::less<>>& fractions) {
+    if (fractions.empty()) return text;
+    // (a variable of the function, by itself or in the structure of its frame)
+    const auto pointer = [&](std::string_view argument) {
+        std::string_view name = argument.starts_with("_f.") ? argument.substr(3) : argument;
+        if (name.empty() || !std::ranges::all_of(name, variable_word)) return false;
+        for (std::size_t at = text.find(name); at != std::string::npos; at = text.find(name, at + 1)) {
+            if (at + name.size() >= text.size() || std::string_view(";,)").find(text[at + name.size()]) == std::string_view::npos) continue;
+            std::size_t star = at;
+            while (star > 0 && text[star - 1] == ' ') --star;
+            if (star == 0 || text[star - 1] != '*') continue;
+            while (star > 0 && (text[star - 1] == '*' || text[star - 1] == ' ')) --star;
+            std::size_t from = star;
+            while (from > 0 && variable_word(text[from - 1])) --from;   // (`type *name;` and nothing but a beginning before it: no product)
+            std::size_t before = from;
+            while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\n')) --before;
+            if (from != star && (before == 0 || std::string_view(";{(,").find(text[before - 1]) != std::string_view::npos)) return true;
+        }
+        return false;
+    };
+    return with_words(text, [&](std::string_view word, std::size_t, std::size_t& end) {
+        const auto takes = fractions.find(word);
+        if (takes == fractions.end() || text.compare(end, 1, "(") != 0) return std::string(word);
+        std::vector<std::string> arguments(1);
+        std::size_t depth = 1, i = end + 1;
+        for (; i < text.size() && depth != 0; ++i) {
+            const char c = text[i];
+            if (c == '"' || c == '\'') return std::string(word);
+            if (c == '(') ++depth;
+            if (c == ')' && --depth == 0) break;
+            if (c == ',' && depth == 1) arguments.emplace_back();
+            else arguments.back() += c;
+        }
+        if (depth != 0 || arguments.size() != takes->second.size()) return std::string(word);
+        bool any = false;
+        for (std::size_t k = 0; k < arguments.size(); ++k)
+            if (takes->second[k] && pointer(text::trim(arguments[k]))) {
+                arguments[k] = "*(float4 *)&" + std::string(text::trim(arguments[k]));
+                any = true;
+            }
+        if (!any) return std::string(word);
+        end = i + 1;
+        return std::string(word) + "(" + text::join(arguments, ",") + ")";
+    });
+}
+
 std::string helpers_used(std::span<const std::string* const> texts) {
     static constexpr std::string_view kPorts[] = {"_inp", "_inpw", "_inpd", "_outp", "_outpw", "_outpd"};
     static constexpr std::string_view kCopies[] = {"builtin_strncpy", "builtin_memcpy", "builtin_wcsncpy"}, kTables[] = {"sgdt", "sidt", "lgdt", "lidt"};
     std::set<std::string, std::less<>> ports, own_ports, copies, interrupts, tables;
     std::set<std::string, std::less<>> leaves;   // (the names the decompiler has for CPUID with one number or another)
-    bool three = false, locked = false, bits = false, wide = false, limit = false, clock = false, reads_msr = false, writes_msr = false;
+    bool three = false, locked = false, bits = false, wide = false, limit = false, forgets = false, ends = false, clock = false, reads_msr = false, writes_msr = false;
     for (const std::string* text : texts)
         with_words(*text, [&](std::string_view word, std::size_t, std::size_t& end) {
             if (text->compare(end, 1, "(") != 0) return std::string(word);
@@ -636,6 +694,8 @@ std::string helpers_used(std::span<const std::string* const> texts) {
             bits = bits || word == "POPCOUNT";
             wide = wide || word == "codebreaker_part10";
             limit = limit || word == "SegmentLimit";
+            forgets = forgets || word == "invlpg";
+            ends = ends || word == "halt_baddata";
             clock = clock || word == "rdtsc";
             reads_msr = reads_msr || word == "rdmsr";
             writes_msr = writes_msr || word == "wrmsr";
@@ -686,6 +746,14 @@ std::string helpers_used(std::span<const std::string* const> texts) {
     if (limit)
         out += "static uint4 codebreaker_segment_limit(uint4 selector)\n{\n  uint4 limit;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__(\"xorl %0, %0\\n\\tlsll %1, %0\" : \"=&r\"(limit) : \"r\"(selector));\n#else\n"
                "  __asm {\n    mov ecx, selector\n    xor eax, eax\n    lsl eax, ecx\n    mov limit, eax\n  }\n#endif\n  return limit;\n}\n#define SegmentLimit(s) codebreaker_segment_limit(s)\n";
+    // (the processor forgets what it kept of a page's address: INVLPG, the 486's, by its bytes)
+    if (forgets)
+        out += "static void codebreaker_invlpg(uint4 place)\n{\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"invlpg (%0)\" : : \"r\"(place) : \"memory\");\n#else\n"
+               "  __asm {\n    mov eax, place\n    _emit 0x0F\n    _emit 0x01\n    _emit 0x38\n  }\n#endif\n}\n#define invlpg(p) codebreaker_invlpg((uint4)(p))\n";
+    // (code that runs into bytes that are no instruction: the processor stops there. NTOSKRNL asks a 386 for its version by such)
+    if (ends)
+        out += "static void codebreaker_halt(void)\n{\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"int3\");\n#else\n  __asm int 3\n#endif\n}\n"
+               "#define halt_baddata() codebreaker_halt()\n";
     // (the Pentium's: their bytes, for a compiler older than the instructions)
     if (clock)
         out += "static uint8 codebreaker_rdtsc(void)\n{\n  uint4 lower, upper;\n#if defined(__GNUC__) && !defined(_MSC_VER)\n  __asm__ __volatile__(\"rdtsc\" : \"=a\"(lower), \"=d\"(upper));\n#else\n"

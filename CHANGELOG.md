@@ -7,6 +7,9 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **Windows 2000's debug symbols are read** (2027-01-01). Microsoft's symbols for Windows 2000 keep the names in a `.PDB` beside each `.DBG`. With both under the work folder's `reference`,
+  functions and variables of the build they belong to get Microsoft's own names, and the C is split into the object files the program was linked from, as with Windows NT 4's `.DBG` files. Programs whose
+  code was reordered after linking (the kernel, WIN32K, NTDLL) get them in the right places, and symbols that are off by the same distance everywhere are left alone.
 - **`build --microsoft` takes a C++ program's functions from its C++** (2027-01-01): the recovered classes are compiled with Visual C++ 4.0 under the settings programs of its day were built with, and
   each function that comes out with the original's code and the original's addresses takes the place of its C or its instructions. The report says how many. Windows 95's CB32 and WB32 link this way.
 - **C++ of 1990s programs: a structure of eight bytes handed on by value is one argument** (2027-01-01), a `POINT` or a `SIZE`, where it was two numbers. With `CB_CPP_BEFORE_1998=1`.
@@ -116,6 +119,13 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   how long a segment is (NTVDM) are C that compiles.
 - **32-bit C: a table keeps its addresses whatever its length** (2027-01-01). One whose length is no multiple of four was written as single bytes, with the original's addresses in it:
   the services of Windows NT 4.0 ended at the first remote call to the Event Log. Two stray bytes that look like a text no longer cut a table in two.
+- **32-bit C: a field set after its structure is cleared is set after it** (2027-01-01). A value waiting in the field while a loop clears the structure was cleared with it: SCSIPORT of Windows NT 4.0
+  stopped the system as it started. The raw bits of a fraction kept in a pointer's variable are handed on as the fraction (OPENGL32), INVLPG is C that compiles (NTOSKRNL), and names
+  of one to three letters among the code are texts (T1INSTAL).
+- **32-bit: methods behind a change of base are found, and a switch a loop enters with one value is a switch** (2027-01-01). A class with several bases has small methods that correct
+  the object's address and run on into the real one: that one was taken for part of them, and the class's table kept the original's address (OLE32, COMDLG32, DIGSIG of Windows NT 4.0).
+  A loop that begins with its switch came back as one call through the table's first word: the C library's `__strgtold12`, which reads a number, in 14 programs. An empty text among
+  the code is a text (T1INSTAL).
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

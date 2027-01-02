@@ -711,19 +711,49 @@ private:
         return std::format("(({})((char *){}{} {} 0x{:x}))", number, o.array ? "" : "&", o.name, offset < 0 ? '-' : '+', offset < 0 ? -offset : offset);
     }
 
+    // A text of one to three characters among the code, which by itself could be anything: at a whole number of four bytes as the linker puts them, and filled up
+    // with zeros to the next one (the names `A` and `AE` of letters in Windows NT 4's T1INSTAL). Three are only one where nothing is run; what a table points at
+    // is thought to be run, but no function begins with a letter or two and then two zeros. Four zeros before another text are an empty one (the letters T1INSTAL has
+    // no name for).
+    std::optional<Text> short_text_among_code(std::uint32_t at) {
+        if (pointers_.contains(at) || at % 4 != 0 || !evidence_.is_code) return std::nullopt;
+        if (std::ranges::none_of(image_.sections(), [&](const formats::pe::Section& s) {
+                return s.is_code() && at >= base_ + s.virtual_address && at - base_ - s.virtual_address < s.raw_size;
+            })) return std::nullopt;
+        const auto held = image_.read_rva(at - base_, 4);
+        if (!held || held->size() < 4) return std::nullopt;
+        if (std::ranges::all_of(*held, [](std::uint8_t b) { return b == 0; })) {
+            const auto next = image_.read_rva(at - base_ + 4, 2);
+            const bool text_follows = next && next->size() == 2 && std::ranges::all_of(*next, [](std::uint8_t b) { return b >= 0x20 && b <= 0x7e; });
+            return text_follows ? std::optional(Text{"", false}) : std::nullopt;
+        }
+        std::string text;
+        for (const std::uint8_t byte : *held) {
+            if (byte == 0) break;
+            if (byte < 0x20 || byte > 0x7e) return std::nullopt;
+            text += static_cast<char>(byte);
+        }
+        if (text.empty() || text.size() > 3 || (text.size() == 3 && evidence_.is_code(at)) || std::any_of(held->begin() + static_cast<std::ptrdiff_t>(text.size()), held->end(), [](std::uint8_t b) { return b != 0; })) return std::nullopt;
+        return Text{text, false};
+    }
+
     // The address of what is at `at`, as a number: `(int4)&g_Window`; nullopt where nothing is known there.
     std::optional<std::string> address_of(std::uint32_t at) {
         const char* number = at > 0x7fffffffu ? "uint4" : "int4";
         if (const auto f = functions_.find(at); f != functions_.end()) return std::format("({}){}", number, f->second);
         if (block_of(at) == nullptr) {   // (a text the linker put among the code)
-            const auto text = pointers_.empty() ? std::nullopt : string_at(at);
-            if (!text || text->text.size() < 3) return std::nullopt;
+            auto text = pointers_.empty() ? std::nullopt : string_at(at);
+            if (!text || text->text.size() < 3) text = short_text_among_code(at);
+            if (!text) return std::nullopt;
             return std::format("({}){}", number, quoted(text->text, text->wide));
         }
         if (is_loaders(at)) return std::nullopt;
         if (const auto text = text_at(at)) return std::format("({}){}", number, quoted(text->text, text->wide));
         const Object* o = object_at(at);
-        if (o == nullptr || !o->wanted) return std::nullopt;
+        if (o == nullptr || !o->wanted) {
+            const auto text = pointers_.empty() ? std::nullopt : short_text_among_code(at);
+            return text ? std::optional(std::format("({}){}", number, quoted(text->text, text->wide))) : std::nullopt;
+        }
         return from_start(*o, static_cast<std::int64_t>(at) - static_cast<std::int64_t>(o->start), at);
     }
 

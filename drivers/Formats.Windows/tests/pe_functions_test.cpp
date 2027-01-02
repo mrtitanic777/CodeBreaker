@@ -521,6 +521,33 @@ CB_TEST("formats.pe_functions.a_called_function_behind_a_table_is_one", [] {
     CB_CHECK(!found(port, false));
 });
 
+// A table of a class's methods holds the address of one that the method of another base runs on into, or that lies behind an identifier.
+CB_TEST("formats.pe_functions.a_method_behind_a_change_of_base_is_one", [] {
+    const auto found = [](std::vector<std::uint8_t> before) {   // `before`, then mov eax, [esp+4] / mov eax, [eax+8] / ret 4, whose address a word of the data holds
+        Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));
+        const pe::Image image = pe::Image::parse(file);
+        const std::uint32_t rva = image.exports().front().rva;
+        const auto base = static_cast<pf::Va>(image.header().image_base);
+        const auto in_code = [&](std::uint64_t r) { return std::ranges::any_of(image.sections(), [&](const pe::Section& s) { return s.is_code() && r >= s.virtual_address && r < s.virtual_address + s.raw_size; }); };
+        const std::vector<std::uint64_t> words = image.base_relocs();
+        const auto word = std::ranges::find_if(words, [&](std::uint64_t r) { return !in_code(r) && image.file_offset(static_cast<std::uint32_t>(r)).has_value(); });
+        CB_CHECK(word != words.end());
+        if (word == words.end()) return false;
+        std::vector<std::uint8_t> code = std::move(before);
+        const pf::Va method = base + rva + static_cast<pf::Va>(code.size());
+        code.insert(code.end(), {0x8B, 0x44, 0x24, 0x04, 0x8B, 0x40, 0x08, 0xC2, 0x04, 0x00});
+        std::ranges::copy(code, file.begin() + static_cast<std::ptrdiff_t>(image.file_offset(rva).value()));
+        const auto at = static_cast<std::ptrdiff_t>(image.file_offset(static_cast<std::uint32_t>(*word)).value());
+        for (std::ptrdiff_t i = 0; i < 4; ++i) file[static_cast<std::size_t>(at + i)] = static_cast<std::uint8_t>(method >> (8 * i));
+        return pf::PeCarve::from_image(pe::Image::parse(file)).functions().contains(method);
+    };
+    CB_CHECK(found({0x83, 0x6C, 0x24, 0x04, 0x04}));   // sub dword [esp+4], 4 (OLE32's CStdIdentity)
+    CB_CHECK(found({0x83, 0xE9, 0x08}));               // sub ecx, 8
+    CB_CHECK(found({0x8B, 0x01, 0xFF, 0x20}));         // mov eax, [ecx] / jmp [eax] (DIGSIG)
+    CB_CHECK(found({0x08, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}));   // IID_IDispatch's like (OLEAUT32)
+    CB_CHECK(!found({0x83, 0xC0, 0x04}));              // add eax, 4: in the middle of a function
+});
+
 // AVIFIL32 exports identifiers that lie among its code.
 CB_TEST("formats.pe_functions.an_exported_identifier_is_no_function", [] {
     Bytes file = cb::fs::read_file(cb::testing::data_path("formats/testdata/lz32.dll"));

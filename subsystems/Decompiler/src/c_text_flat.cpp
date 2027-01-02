@@ -556,6 +556,13 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         else if (written.registers && *written.registers == "edx") in_edx.insert(n);
         written_of[n] = std::move(written);
     }
+    std::map<std::string, std::vector<bool>, std::less<>> fractions;
+    for (const auto& [n, heading] : declared)
+        if (std::vector<bool> taken = internal::fractions_taken(heading); !taken.empty()) fractions.emplace(n, std::move(taken));
+    if (!fractions.empty())
+        for (const std::string& n : order)
+            if (const std::string* text = out.find(n); text != nullptr && !text->empty())
+                if (std::string now = internal::with_fractions_kept_in_pointers(*text, fractions); now != *text) out.insert_or_assign(n, std::move(now));
     std::vector<std::string> used;
     {
         std::vector<std::string> wanted(called.begin(), called.end());   // (sorted)
