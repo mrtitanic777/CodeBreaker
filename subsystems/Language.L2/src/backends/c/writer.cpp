@@ -134,6 +134,12 @@ static bool to_far_pointer(const ir::Type* t) {
     return inner != nullptr && inner->space == ir::AddressSpace::Far;
 }
 
+static bool of_far_pointers(const ir::Type* t) {
+    const auto* array = t != nullptr ? std::get_if<ir::ArrayType>(&t->body) : nullptr;
+    const auto* elem = array != nullptr && array->elem.get() != nullptr ? std::get_if<ir::PtrType>(&array->elem->body) : nullptr;
+    return elem != nullptr && elem->space == ir::AddressSpace::Far;
+}
+
 // A pointer that is a 32-bit offset (`__near32`), or one to such a pointer, as C declares it but for its last star: `int2 __near32`,
 // `int2 __far * __near32`. Nothing for any other type.
 static Opt near32_base(const ir::Type* t, const std::string& base) {
@@ -164,6 +170,9 @@ void push_type(Stack& st, const ir::Type* t, const Opt& name, bool far, const Op
         shown = wide, ts.mods.resize(1), ts.is_ptr.resize(1);
     else if (now->sixteen && now->has("far_casts") && all_ptr && ts.mods.size() == 2 && to_far_pointer(t))
         shown = (shown_base && !shown_base->empty() ? *shown_base : ts.base) + " __far *" + (word ? *word : std::string()), ts.mods.pop_back(), ts.is_ptr.pop_back();
+    // (an array of far pointers: TAPI's TAPIREQUESTDROP keeps what its allocator gives in one, and as near pointers they lost their segment)
+    else if (now->sixteen && ts.mods.size() == 2 && !ts.is_ptr[0] && ts.is_ptr[1] && of_far_pointers(t))
+        shown = (shown_base && !shown_base->empty() ? *shown_base : ts.base) + " __far";
     else if (word && !word->empty() && !ts.mods.empty() && all_ptr)
         shown = (shown_base && !shown_base->empty() ? *shown_base : ts.base) + *word;
     else

@@ -532,6 +532,29 @@ CB_TEST("translate.native_l2.the_bits_of_a_double_in_16_bit_code_go_through_a_he
     CB_CHECK_EQ(cut.find("return codebreaker_bits8(value)") != std::string::npos ? std::string() : cut, std::string());
 });
 
+// An array of far pointers is declared as one, and half of a variable in the function's own code segment is read through a far address: TAPI's TAPIREQUESTDROP
+// stored through DS what belongs in its allocator's segment, and its 20:3DC8 took a text's segment from DS.
+CB_TEST("translate.native_l2.far_pointers_in_an_array_and_halves_beside_the_code_stay_far", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const Json word = Json{{"kind", "i16"}};
+    const auto array_of = [&](const char* space) {
+        const Json elem = ptr(word, space), type = Json{{"kind", "array"}, {"elem", elem}, {"count", 2}}, sym = Json{{"kind", "local"}, {"name", "apiStack_a"}};
+        const Json first = Json{{"node", "Index"}, {"type", elem}, {"arr", Json{{"node", "Name"}, {"sym", sym}, {"type", type}}}, {"index", lit(0)}};
+        return win16_text(lib, Json::array({Json{{"node", "Local"}, {"sym", sym}, {"type", type}}, Json{{"node", "Return"}, {"expr", Json{{"node", "Unary"}, {"op", "*"}, {"type", word}, {"x", first}}}}}), {});
+    };
+    const std::string far = array_of("far"), near = array_of("near");
+    CB_CHECK_EQ(far.find("int2 __far *apiStack_a [2];") != std::string::npos ? std::string() : far, std::string());
+    CB_CHECK_EQ(near.find("int2 *apiStack_a [2];") != std::string::npos ? std::string() : near, std::string());
+    const auto half_of = [&](const char* variable) {
+        const Json whole = Json{{"node", "Name"}, {"sym", Json{{"kind", "global"}, {"name", variable}}}, {"type", Json{{"kind", "class"}, {"name", "xunknown4"}}}};
+        return win16_text(lib, Json::array({Json{{"node", "Return"}, {"expr", Json{{"node", "Select"}, {"obj", whole}, {"sym", Json{{"kind", "field"}, {"name", "_2_2_"}}}, {"type", Json{{"kind", "u16"}}}}}}}), {});
+    };
+    const std::string own = half_of("xRam1018000c"), other = half_of("xRam10b8000c");   // (win16_text's functions are in segment 1018)
+    CB_CHECK_EQ(own.find("(*(uint2 __far *)((char __far *)&") != std::string::npos ? std::string() : own, std::string());
+    CB_CHECK_EQ(other.find("(*(uint2 *)((char *)&") != std::string::npos ? std::string() : other, std::string());
+});
+
 // Locals that share bytes, and a place of the frame no local begins at: each at its own place in `_f`. (Windows NT 4's SKDLL and FASTFAT did not compile.)
 CB_TEST("translate.native_l2.locals_that_share_bytes_keep_their_places_in_the_frame", [] {
     const nl::Library* lib = library();

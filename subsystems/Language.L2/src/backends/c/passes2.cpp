@@ -1659,6 +1659,10 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         for (const auto& nd : decl) {
             const D& d = nd.second;
             if (d.size <= 0 || d.off <= end || d.off - d.size >= place) continue;
+            // (the second word of a far pointer declared whole over it, which nothing names any more: TAPI's LOPENDIALASST, whose two property sheet records were
+            // left apart for it)
+            const auto over = [&](const auto& x) { return x.first != nd.first && x.second.off > d.off && x.second.off - x.second.size < d.off; };
+            if (!d.is_array && lv.occurs(nd.first).empty() && std::any_of(decl.begin(), decl.end(), over)) continue;
             begins |= d.off == place;
             whole &= d.off <= place && d.off - d.size >= end;
             run.push_back(nd);
