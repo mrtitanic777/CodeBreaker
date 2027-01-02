@@ -806,12 +806,16 @@ void Writer::write_records() {
 
 // ---------------------------------------------------------------------------------------------------------------- classes
 
+// Whether this is the last parameter with a name of a function with a variable number of arguments.
+bool open_list(const ir::Param& last) { return std::find(last.mods.begin(), last.mods.end(), "open") != last.mods.end(); }
+
 std::string Writer::params_text(const std::vector<Node*>& params, bool names) {
     std::string out;
     for (std::size_t i = 0; i < params.size(); ++i) {
         const auto* p = ir::get<ir::Param>(params[i]);
         if (i) out += ", ";
         out += names && p->sym ? decl(p->type, p->sym->name) : type_text(p->type);
+        if (open_list(*p)) out += ", ...";
     }
     return out;
 }
@@ -2042,6 +2046,8 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                         adapted += (i ? ", " : "") + one;
                     }
                     for (std::size_t i = c->args.size(); i < params.size(); ++i) adapted += (i ? ", " : "") + std::string("0");   // (an argument the engine saw no register for)
+                    if (!params.empty() && open_list(*ir::get<ir::Param>(params.back())))
+                        for (std::size_t i = params.size(); i < c->args.size(); ++i) adapted += ", " + expr(c->args[i], kAssign + 1);
                     const auto* callee = ir::get<ir::MethodDecl>(fn->second);
                     if (e != statement_call_ && callee->ret && std::holds_alternative<ir::VoidType>(callee->ret->body)) {   // (the engine saw a value in the result's register: the call, then that register's nothing)
                         prec = kPrimary;

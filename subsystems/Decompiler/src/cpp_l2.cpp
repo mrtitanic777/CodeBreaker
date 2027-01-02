@@ -139,6 +139,7 @@ struct Fn {
     std::optional<Va> real_dtor;       // a deleting-destructor wrapper: the destructor it calls
     bool synthetic = false;            // made by outlining: a constructor that was inlined into a function
     bool implicit = false;             // the destructor the compiler made for a class whose source has none
+    bool open_list = false;            // it takes more arguments than its parameters name: `...`
     bool printf = false;               // the program's inline printf (it calls the runtime's vfprintf)
     std::uint64_t eh_info = 0;         // a 32-bit function with exception handling: the address of its FuncInfo (from its frame record)
     std::map<const Node*, std::int32_t> states;   // ... and the unwinding state each node of its tree is in (from the record's state word)
@@ -450,6 +451,7 @@ private:
     symbols::cpp_eh::Functions eh_;
     std::map<Va, const symbols::cpp_eh::Function*> eh_at_;   // the functions with try blocks, by address
     std::map<std::string, std::int64_t> thrown_;              // the structures thrown or caught that are no class of the program: their sizes
+    void open_lists();
     void gather_frame_objects();
     void outline_inlined_constructors();
     void local_objects();
@@ -1903,7 +1905,7 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
         std::size_t params = decl != nullptr ? decl->params.size() : 0;
         if (decl == nullptr)
             if (const auto la = library_arity.find(name); la != library_arity.end()) params = la->second;
-        if ((decl != nullptr || library_arity.contains(name)) && call->args.size() > params) {
+        if ((decl != nullptr || library_arity.contains(name)) && call->args.size() > params && !(decl != nullptr && fns_[it->second].open_list)) {
             std::vector<std::pair<ir::SymP, Node*>> surplus;
             for (std::size_t i = params; i < call->args.size(); ++i) {
                 ir::SymP tmp = ir::make_sym(ir::SymKind::Local, std::format("pushed_{}", c.temps.size()), std::nullopt, false, type_hint(call->args[i]));
@@ -3262,6 +3264,71 @@ void Recoverer::thunk_overrides() {
 // An object in a function's frame whose constructor the compiler copied into it: the engine sees a variable that is given a table, and one variable per
 // member, set and never read (the object's functions read them). They are one piece of the frame again: from the variable with the table to the next one
 // that is something else.
+// A function with a variable number of arguments (`void note(int level, const char *format, ...)`): its callers give it different numbers of them, and of the last
+// it knows only where that is, which is where the list begins: behind the last one with a name. The decompiler made a parameter of the first in the list, as wide as
+// anything said of it, which was one byte: every caller cut what it gave there to that, and the rest was no argument at all (`note` of testdata/native_cpp/lists.cpp).
+void Recoverer::open_lists() {
+    if (pointer_ != 4) return;
+    std::map<Va, std::pair<std::size_t, std::size_t>> given;   // the fewest and the most arguments each function is called with
+    for (const Fn& f : fns_)
+        for (Node* n : ir::walk(f.tree))
+            if (const auto* c = ir::get<ir::Call>(n); c != nullptr && c->target != nullptr)
+                if (const auto to = callee(c->target)) {
+                    const auto [at, fresh] = given.try_emplace(*to, c->args.size(), c->args.size());
+                    if (fresh) continue;
+                    at->second.first = std::min(at->second.first, c->args.size());
+                    at->second.second = std::max(at->second.second, c->args.size());
+                }
+    for (Fn& f : fns_) {
+        auto* m = ir::get<ir::MethodDecl>(f.tree);
+        const auto calls = given.find(f.va);
+        if (m == nullptr || calls == given.end() || f.role != Role::Free || f.printf || f.ecx_object || f.synthetic || !f.thunk_to.empty()) continue;
+        const auto [fewest, most] = calls->second;
+        const auto symbol = [&](std::size_t k) {
+            const auto* p = ir::get<ir::Param>(m->params[k]);
+            return p != nullptr ? p->sym : ir::SymP();
+        };
+        struct Uses {
+            std::size_t all = 0, by_address = 0;
+        };
+        std::map<std::string, Uses> uses;
+        for (Node* n : ir::walk(f.tree)) {
+            if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym) ++uses[nm->sym->name].all;
+            const auto* u = ir::get<ir::Unary>(n);
+            const auto* of = u != nullptr && u->op == "&" && !u->postfix ? ir::get<ir::Name>(strip(u->x)) : nullptr;
+            if (of != nullptr && of->sym) ++uses[of->sym->name].by_address;
+            if (const auto* at = ir::get<ir::AddressOf>(n); at != nullptr && at->sym) ++uses[at->sym->name].all, ++uses[at->sym->name].by_address;
+        }
+        std::size_t named = m->params.size();
+        while (named > 0 && (!symbol(named - 1) || !uses.contains(symbol(named - 1)->name))) --named;
+        if (named < 2 || !symbol(named - 2)) continue;
+        --named;   // (the last that is used is where the list begins)
+        const ir::SymP first = symbol(named), before = symbol(named - 1);
+        const Uses& of_first = uses.at(first->name);
+        // (one read by its name too is the list's first only where a caller gives more than it has parameters)
+        if (fewest == most || fewest < named || of_first.by_address == 0 || (of_first.all != of_first.by_address && most <= m->params.size())) continue;
+        const TypeP word = ir::i32_type(), declared = ir::get<ir::Param>(m->params[named])->type, type = declared ? declared : word;
+        const auto place = [&] {
+            return mk_.binary("+", mk_.cast(mk_.unary("&", mk_.name(before, before->type), ir::pointer_to(before->type ? before->type : word)), word), mk_.lit(4, word), word);
+        };
+        std::vector<Node*> addresses, values;
+        std::set<const Node*> settled;
+        for (Node* n : ir::walk(f.tree)) {
+            const auto* u = ir::get<ir::Unary>(n);
+            const auto* at = ir::get<ir::AddressOf>(n);
+            if (u != nullptr && u->op == "&" && !u->postfix && is_name(u->x, first->name)) addresses.push_back(n), settled.insert(strip(u->x));
+            if (at != nullptr && at->sym && at->sym->name == first->name) addresses.push_back(n);
+        }
+        for (Node* n : ir::walk(f.tree))
+            if (ir::is<ir::Name>(n) && is_name(n, first->name) && !settled.contains(n)) values.push_back(n);
+        for (Node* n : addresses) n->kind = mk_.cast(place(), n->type ? n->type : ir::pointer_to(type))->kind;
+        for (Node* n : values) n->kind = mk_.unary("*", mk_.cast(place(), ir::pointer_to(type)), type)->kind;
+        m->params.resize(named);
+        ir::get<ir::Param>(m->params.back())->mods.emplace_back("open");   // (`...` is written behind it)
+        f.open_list = true;
+    }
+}
+
 void Recoverer::gather_frame_objects() {
     if (pointer_ != 4) return;
     const auto place_of = [](const std::string& name) -> std::optional<std::int64_t> {
@@ -4112,7 +4179,7 @@ void Recoverer::adopt_methods() {
     };
     std::set<Va> not_one;
     for (const Fn& f : fns_)
-        if (f.role != Role::Free || f.printf || f.synthetic || !f.thunk_to.empty() || !f.stores.empty() || object_of(f).empty()) not_one.insert(f.va);
+        if (f.role != Role::Free || f.printf || f.open_list || f.synthetic || !f.thunk_to.empty() || !f.stores.empty() || object_of(f).empty()) not_one.insert(f.va);
     // (one whose address is taken is called by who knows whom: a plain function)
     struct Handed {
         std::size_t by = 0;   // the function that calls, by its place in fns_
@@ -7373,6 +7440,7 @@ Recovered Recoverer::run() {
         std::fprintf(stderr, "cpp_l2: %zu names, %zu decorated, %zu of them by the engine's spelling\n", in_.names->size(), static_cast<std::size_t>(std::count_if(in_.names->begin(), in_.names->end(), [](const auto& e) { return e.second.starts_with("?"); })), sanitized_va_.size());
     slots_and_decls();
     assign_roles();
+    open_lists();
     gather_frame_objects();
     outline_inlined_constructors();
     finish_roles();
