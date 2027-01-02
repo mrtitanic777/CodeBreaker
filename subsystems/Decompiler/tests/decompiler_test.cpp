@@ -1587,6 +1587,32 @@ CB_TEST("decompile.decompiler.a_result_its_callers_read_is_given_back", [] {
     CB_CHECK_EQ(returns_nothing(texts.at("used_before")) ? texts.at("used_before") : string(), string());
 });
 
+// A result of 64 bits is one number (KERNEL32's BFF76994; both halves of QUARTZ's products), and a call of _adj_fdiv_m64 changes no register (QUARTZ's 7D0D773C).
+CB_TEST("decompile.decompiler.nothing_is_read_from_a_register_as_a_call_left_it", [] {
+    const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");
+    if (!stdfs::exists(program)) throw cb::testing::Skipped("needs the decompiler program");
+    Fixture f;
+    dc::Context c = Fixture::context(f.dir.path(), f.cache, f.environment, {}, "");
+    c.settings.program = program;
+    c.settings.languages = c.settings.checkout / "kernel" / "Core.Decompiler" / "src" / "decompile" / "engine" / "languages";
+    if (!stdfs::exists(c.settings.languages)) c.settings.languages = dc::Settings::from_config(cb::config::current()).languages;
+    cb::Bytes code(0x80, 0xCC);
+    const auto put = [&](std::size_t at, const cb::Bytes& bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + static_cast<std::ptrdiff_t>(at)); };
+    // 401000: mov eax, [esp + 4] / add eax, [esp + 0Ch] / mov edx, [esp + 8] / adc edx, [esp + 10h] / ret 10h
+    put(0x00, {0x8B, 0x44, 0x24, 0x04, 0x03, 0x44, 0x24, 0x0C, 0x8B, 0x54, 0x24, 0x08, 0x13, 0x54, 0x24, 0x10, 0xC2, 0x10, 0x00});
+    // 401020: push 0 / push 1 / push 2 / push 3 / call 401000 / mov [403000h], eax / mov [403004h], edx / ret
+    put(0x20, {0x6A, 0, 0x6A, 1, 0x6A, 2, 0x6A, 3, 0xE8, 0xD3, 0xFF, 0xFF, 0xFF, 0xA3, 0, 0x30, 0x40, 0, 0x89, 0x15, 0x04, 0x30, 0x40, 0, 0xC3});
+    // 401050: mov edx, [esp + 4] / push 40000000h / push 0 / call [403010h] / mov dword ptr [edx], 1 / ret 4
+    put(0x50, {0x8B, 0x54, 0x24, 0x04, 0x68, 0, 0, 0, 0x40, 0x6A, 0, 0xFF, 0x15, 0x10, 0x30, 0x40, 0, 0xC7, 0x02, 1, 0, 0, 0, 0xC2, 0x04, 0});
+    cb::fs::write_file(f.dir.path() / "describe.bin", code);
+    const string plain = "arch\tx86:LE:32:default:windows\nI\t403010\t_adj_fdiv_m64\t8\nbytes\t401000\t" + cb::fs::to_text(f.dir.path() / "describe.bin") + "\t0\t80\n";
+    cb::fs::write_text(f.description, plain + "F\t401000\tadds\t16\t\t8\nF\t401020\tcalls\t0\nF\t401050\tdivides\t4\n");
+    const auto texts = dc::Decompiler(c).run(f.description).texts;
+    CB_CHECK_EQ(dt_has(texts.at("adds"), "int8 adds(") ? string() : texts.at("adds"), string());
+    for (const char* const name : {"calls", "divides"}) CB_CHECK_EQ(dt_has(texts.at(name), "extraout") ? texts.at(name) : string(), string());
+    CB_CHECK_EQ(dt_has(texts.at("divides"), "*a1 = 1;") ? string() : texts.at("divides"), string());
+});
+
 // -0x80000000 is an unsigned number in C: a comparison with it has to say that it is an int (COMCTL32's BFEE6B24).
 CB_TEST("decompile.decompiler.the_least_int_is_compared_with_its_sign", [] {
     const stdfs::path program = cb::fs::executable_path().parent_path() / cb::fs::program_file("decompiler");

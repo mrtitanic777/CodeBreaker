@@ -518,6 +518,23 @@ CB_TEST("analyze.conventions.functions_that_leave_eax_as_it_was_give_nothing", [
     CB_CHECK(nothing(true, {}).empty());             // a caller reads what the last call left, through the function that ends with it
 });
 
+// KERNEL32's BFF76994 adds two numbers of 64 bits; who calls it reads the upper half in EDX.
+CB_TEST("analyze.conventions.a_result_whose_upper_half_is_read_is_one_of_64_bits", [] {
+    const auto wide = [](std::initializer_list<int> reads, std::initializer_list<int> sets) {
+        test::Asm a(0x401000);
+        a.call(0x401040).raw(reads).raw({0xC3}).pad_to(0x401020);
+        a.raw({0x8B, 0x44, 0x24, 0x04}).raw(sets).raw({0xC2, 0x08, 0}).pad_to(0x401040);   // mov eax, [esp + 4] / `sets` / ret 8
+        a.raw({0x6A, 0, 0x6A, 1}).call(0x401020).raw({0xC3}).pad_to(0x401060);             // push 0 / push 1 / call 401020 / ret
+        Image image = program(a, {0x401000, 0x401020, 0x401040}, 0x401060);
+        image.discover();
+        return cv::wide_results(image, cv::functions(image, call_graph::build(image)));
+    };
+    const std::initializer_list<int> store = {0x89, 0x15, 0, 0x30, 0x40, 0}, sets = {0x8B, 0x54, 0x24, 0x08};   // mov [403000h], edx;  mov edx, [esp + 8]
+    CB_CHECK(wide(store, sets) == (std::set<Va>{0x401020, 0x401040}));
+    CB_CHECK(wide({0xBA, 1, 0, 0, 0, 0x89, 0x15, 0, 0x30, 0x40, 0}, sets).empty());   // mov edx, 1 first
+    CB_CHECK(wide(store, {0x90}).empty());                                            // the function leaves EDX alone
+});
+
 CB_TEST("analyze.conventions.a_compare_of_a_fixed_number_of_bytes_takes_no_flag_from_the_caller", [] {
     test::Asm a(0x401000);
     a.raw({0xB9, 0x10, 0, 0, 0, 0xF3, 0xA6, 0x0F, 0x94, 0xC0, 0xC3}).pad_to(0x401010);   // mov ecx, 10h / repe cmpsb / sete al / ret

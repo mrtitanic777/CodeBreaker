@@ -860,9 +860,11 @@ std::vector<Returned> returned_variables(const Function& fn) {
 
 namespace {
 
-// Where the value in EAX can come from, before each instruction of a function: 0 stands for the caller's own, a function's start for what a call of it left.
-// Any other value is not told.
-std::vector<std::set<Va>> eax_sources(const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Facts& facts) {
+constexpr Va kElsewhere = -1;
+
+// Where the value in a register (EAX or EDX) can come from, before each instruction of a function: 0 stands for the caller's own, a function's start for what a
+// call of it left, kElsewhere for what a call of anything else did. A value the function gave it itself is not told.
+std::vector<std::set<Va>> sources_of(const std::string& reg, const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Facts& facts) {
     std::vector<std::set<Va>> before(fn.insns.size());
     std::vector<bool> reached(fn.insns.size(), false);
     std::vector<std::size_t> work;
@@ -882,8 +884,8 @@ std::vector<std::set<Va>> eax_sources(const Function& fn, const std::unordered_m
         work.pop_back();
         if (ins.flow == Flow::Call) {
             sources.clear();
-            if (ins.target && facts.contains(*ins.target)) sources.insert(*ins.target);
-        } else if (ins.writes.contains("eax") || (ins.mnemonic.starts_with("pop") && (ins.operands.empty() || (is_register(ins.operands[0]) && fam(ins.operands[0].reg) == "eax")))) {
+            sources.insert(ins.target && facts.contains(*ins.target) ? *ins.target : kElsewhere);
+        } else if (ins.writes.contains(reg) || (ins.mnemonic.starts_with("pop") && (ins.operands.empty() || (is_register(ins.operands[0]) && fam(ins.operands[0].reg) == reg)))) {
             sources.clear();
         }
         if (ins.flow == Flow::Return) continue;
@@ -899,6 +901,10 @@ std::vector<std::set<Va>> eax_sources(const Function& fn, const std::unordered_m
     return before;
 }
 
+bool has_table(const Function& fn, const Instruction& jump) {
+    return std::ranges::any_of(fn.tables, [&](const JumpTable& t) { return t.site == jump.addr; });
+}
+
 bool takes_eax(const Fact& fact) { return std::find(fact.reg_args.begin(), fact.reg_args.end(), "eax") != fact.reg_args.end(); }
 
 }  // namespace
@@ -912,11 +918,11 @@ std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& 
     for (const auto& [start, fact] : facts) {
         const Function& fn = image.function(start);
         const std::unordered_map<Va, std::size_t> index = index_of(fn);
-        const std::vector<std::set<Va>> sources = eax_sources(fn, index, facts);
+        const std::vector<std::set<Va>> sources = sources_of("eax", fn, index, facts);
         for (std::size_t i = 0; i < fn.insns.size(); ++i) {
             const Instruction& ins = fn.insns[i];
             const bool away = (ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && ins.target && !index.contains(*ins.target);
-            const bool unknown = ins.flow == Flow::Jump && !ins.target && std::ranges::none_of(fn.tables, [&](const JumpTable& t) { return t.site == ins.addr; });
+            const bool unknown = ins.flow == Flow::Jump && !ins.target && !has_table(fn, ins);
             const auto to = ins.target ? facts.find(*ins.target) : facts.end();
             const bool given = ins.flow == Flow::Call && to != facts.end() && takes_eax(to->second);
             if (given || away || unknown || (ins.reads.contains("eax") && !sets_constant(ins)))
@@ -943,6 +949,40 @@ std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& 
         if (used.contains(start) || fact.result == ResultKind::Float || fact.result == ResultKind::Wide || takes_eax(fact)) return;
         if (std::ranges::any_of(sources, [&](Va from) { return from == 0 || out.contains(from); })) out.insert(start);
     });
+    return out;
+}
+
+std::set<Va> wide_results(Image& image, const Facts& facts) {
+    std::set<Va> read, able;
+    std::map<Va, std::set<Va>> left;   // a function -> the calls whose EDX it can return with
+    for (const auto& [start, fact] : facts) {
+        const Function& fn = image.function(start);
+        const std::unordered_map<Va, std::size_t> index = index_of(fn);
+        const std::vector<std::set<Va>> sources = sources_of("edx", fn, index, facts);
+        bool returns = false, known = true;
+        for (std::size_t i = 0; i < fn.insns.size(); ++i) {
+            const Instruction& ins = fn.insns[i];
+            const bool whole = std::ranges::any_of(ins.operands, [](const Operand& o) { return is_memory(o) ? o.base == "edx" || o.index == "edx" : is_register(o) && o.reg == "edx"; });
+            if (whole && ins.reads.contains("edx") && !sets_constant(ins)) read.insert(sources[i].begin(), sources[i].end());
+            if (ins.flow == Flow::Return) {
+                returns = true;
+                left[start].insert(sources[i].begin(), sources[i].end());
+            } else if (ins.flow == Flow::Jump || ins.flow == Flow::CondJump) {
+                known = known && (ins.target ? index.contains(*ins.target) : has_table(fn, ins));
+            }
+        }
+        if (returns && known && fact.result != ResultKind::Float) able.insert(start);
+    }
+    for (std::size_t had = able.size() + 1; had != able.size();) {
+        had = able.size();
+        std::erase_if(able, [&](Va start) { return !std::ranges::all_of(left[start], [&](Va from) { return able.contains(from); }); });
+    }
+    std::set<Va> out;
+    for (std::vector<Va> work(read.begin(), read.end()); !work.empty();) {
+        const Va start = work.back();
+        work.pop_back();
+        if (able.contains(start) && out.insert(start).second) work.insert(work.end(), left[start].begin(), left[start].end());
+    }
     return out;
 }
 

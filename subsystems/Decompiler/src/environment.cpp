@@ -363,6 +363,7 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
     if (image.bits() == 32) {
         out.results_read = results_read(image, facts, false);
         out.results_kept = results_read(image, facts, true);
+        out.wide = analyze::conventions::wide_results(image, facts);
         if (image.has_pointers()) out.no_result = analyze::conventions::give_nothing(image, facts, out.results_kept);   // (else nothing says whose address is taken)
     }
     return out;

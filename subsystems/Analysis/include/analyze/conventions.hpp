@@ -94,6 +94,10 @@ Facts functions(Image& image, const call_graph::Graph& graph);
 // leaves EAX alone on another.
 std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& kept);
 
+// The functions of a 32-bit module that give back 64 bits, in EDX and EAX: a caller reads what the call left in EDX, and the function puts something there on every
+// way out. KERNEL32's BFF76994 adds two such numbers, QUARTZ's 7D1202C0 multiplies them.
+std::set<Va> wide_results(Image& image, const Facts& facts);
+
 // Whether a 32-bit function's own code shows that it gives nothing back (false: nothing says so). Visual C++ without optimisation loads EAX just before it
 // jumps to the end, `return x;`, and a function that returns nothing comes there without; one with an exception frame puts the chain of handlers back with EAX.
 bool gives_nothing_back(const Function& fn);

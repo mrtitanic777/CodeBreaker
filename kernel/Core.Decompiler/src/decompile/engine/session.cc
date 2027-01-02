@@ -215,19 +215,27 @@ class Machine : public SleighArchitecture {
 // `float_result` 4 or 8: it returns a float or a double on the x87 stack (ST0) -- its callers read
 // ST0 after the call, and as a four-byte EAX result every such read was an `extraout_ST0` nobody
 // set. (Ten bytes would not fit the model's output: it became a hidden pointer to the result.)
+// `wide`: it returns eight bytes that are no float, in EDX and EAX.
+//
+// The C library's checks for the first Pentiums' division (_adj_fdiv_m64, _adj_fpatan) work on the coprocessor's stack and give EAX, ECX and EDX back as they were:
+// QUARTZ's 7D0D773C stores through the EDX it had before the call.
 void applyX86Proto(Machine& m, Funcdata* fd, const std::string& name, int pop, bool self = false,
-                   bool second = false, int float_result = 0, const std::vector<std::string>& regs = {}, int stack = -1) {
+                   bool second = false, int float_result = 0, const std::vector<std::string>& regs = {}, int stack = -1, bool wide = false) {
   if (pop < 0) return;
+  bool keeps = false;
+  for (const char* const division : {"_adj_fdiv_m", "_adj_fdivr_m", "_adj_fpatan", "_adj_fprem", "_adj_fptan"}) keeps = keeps || name.rfind(division, 0) == 0;
+  keeps = keeps && m.hasModel("__keepsall");
   FuncProto& fp = fd->getFuncProto();
   PrototypePieces pieces;
   // (`second`: and its second in EDX -- the two-register convention)
-  pieces.model = m.getModel(second ? "__fastcall" : self ? "__thiscall" : pop == 0 ? "__cdecl" : "__stdcall");
+  pieces.model = m.getModel(keeps ? "__keepsall" : second ? "__fastcall" : self ? "__thiscall" : pop == 0 ? "__cdecl" : "__stdcall");
   pieces.name = name;
   // Every x86 function leaves a value in EAX and callers are free to use it; declaring the
   // result keeps it. Left to itself the analysis calls a function `void` whenever it does not
   // see the value used, and the function then returns nothing.
-  pieces.outtype = float_result == 4 || float_result == 8 ? m.types->getBase(float_result, TYPE_FLOAT)
-                                                        : m.types->getBase(4, TYPE_INT);
+  pieces.outtype = keeps ? m.types->getTypeVoid()
+                         : float_result == 4 || float_result == 8 ? m.types->getBase(float_result, TYPE_FLOAT)
+                                                                  : m.types->getBase(wide ? 8 : 4, TYPE_INT);
   pieces.firstVarArgSlot = -1;
   if (self) {
     pieces.intypes.push_back(m.types->getBase(4, TYPE_INT));
@@ -601,11 +609,11 @@ void setUp(Analysis& a, const Description& d) {
       std::vector<std::string> regs;
       std::stringstream rs(list);
       for (std::string r; std::getline(rs, r, ',');) if (!r.empty()) regs.push_back(r);
-      applyX86Proto(m, fd, f.name, f.pop, false, false, f.result_float ? f.result : 0, regs, stack);
+      applyX86Proto(m, fd, f.name, f.pop, false, false, f.result_float ? f.result : 0, regs, stack, !f.result_float && f.result == 8);
       return;
     }
     if (x86_32) { applyX86Proto(m, fd, f.name, f.pop, f.model == "__thiscall" || f.model == "__fastcall",
-                                f.model == "__fastcall", f.result_float ? f.result : 0); return; }
+                                f.model == "__fastcall", f.result_float ? f.result : 0, {}, -1, !f.result_float && f.result == 8); return; }
     if (f.model.rfind("__lshift16", 0) == 0 && m.hasModel(f.model)) {
       // a C runtime long shift: (long in DX:AX, count in CL) -> long in DX:AX, and nothing else
       PrototypePieces pieces;
