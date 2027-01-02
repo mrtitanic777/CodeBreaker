@@ -23,7 +23,7 @@ using verify::lanes::Prepared;
 
 namespace {
 
-constexpr std::string_view kLaneCode = "engine.lanes:1";   // the identity of the code these steps are (their versions go with it)
+constexpr std::string_view kLaneCode = "engine.lanes:2";   // the identity of the code these steps are (their versions go with it)
 
 // ---- documents --------------------------------------------------------------------------------------------------------------
 
