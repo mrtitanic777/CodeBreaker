@@ -237,7 +237,14 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   loop went on without end. The address of a local passed with its segment after it takes two words again, not three.
 - **The check of 16-bit functions looks at what a call is handed the address of** (2026-12-31). A record in the frame was compared as "a place in the stack" and a wrong number in it passed.
   Now the bytes the function stored there before the call are compared, in the frame and in the data segment.
+- **The check of 16-bit functions builds tables of far pointers beside the code whole** (2027-01-01). A pointer into the data in such a table got segment 0, for the small module the check
+  builds had the data under another name. SYSDETMG has such tables; the rebuilt modules themselves were right.
+- **The check of 16-bit functions compares the records that calls are handed** (2027-01-01). A record on the stack whose address goes to a call is held against the original's, byte
+  for byte, but for what the original itself left there by chance. An input on which two of the known causes meet is left out, and one on which only the original ends in time is no fault.
 - **The checks of 16-bit functions and of drivers see a whole double** (2026-12-31). Of eight bytes stored at once the emulator's record kept four, and 1.0 and 2.0 were the same.
+- **The check of 16-bit functions knows programs and Windows 1.0 better** (2026-12-31). A program has its stack in its data segment. The original gets as many steps as its C. A function of
+  Windows takes from the stack what it took in the module's own Windows: read from the modules beside it, else from what the module pushes. An input on which the original goes by what
+  happened to lie on its stack is left out, and the verdict says how many.
 - **The check of 16-bit functions goes into every case of a switch** (2026-12-31). Where a function jumps through a table, each case is asked for, and the instructions behind the table count as
   not run until they are. Each word a function reads is given a number above 255 as well, so that C that reads one byte of it is found.
 - **The check of 16-bit functions tries bytes from 80h on** (2026-12-31). A byte that is compared with such a number, or with another byte, is given one: by the calls and interrupts that

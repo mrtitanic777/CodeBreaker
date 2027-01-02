@@ -269,6 +269,7 @@ CB_TEST("formats.ne.flag_2000h_is_32_bit_code_only_from_windows_3_on", [] {
     win95.linker_version = 5;
     win95.expected_windows_version = std::uint16_t{0x0400};
     const ne::Segment priority{.flags = 0xF130}, thunks{.flags = 0x2D50}, plain{.flags = 0x1D50}, data{.flags = 0x2D51};
+    CB_CHECK(ne::before_windows3(win1) && !ne::before_windows3(win95));
     CB_CHECK(!ne::is_32bit_code(win1, priority));
     CB_CHECK(!ne::is_32bit_code(win1, thunks));
     CB_CHECK(ne::is_32bit_code(win95, thunks));

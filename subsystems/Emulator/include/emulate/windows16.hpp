@@ -100,6 +100,7 @@ std::array<std::uint8_t, 8> descriptor(std::uint32_t base, std::uint32_t limit, 
 // structures there: `mov ax, [eax+40h]`), and what is behind it in its window is the module's next segment, another one in a rebuild.
 enum class DataPlace { Window, Stack, Apart };
 inline constexpr std::uint32_t kSharedStackLow = 0x8000;
+inline constexpr std::uint16_t kStackTop = 0xFFF0;
 constexpr std::uint32_t segment_base(unsigned index) { return kSegmentOrigin + index * kSegmentStride; }
 
 // The base the descriptor for `selector` gives, read from the GDT as it is now (0 where the table cannot be read).
@@ -264,6 +265,7 @@ struct Setup {
     std::vector<MemoryInit> mem_init;
     std::optional<OffsetRange> branches;           // offsets in the function's segment: also log each conditional jump there
     bool late_compares = true;                     // of those also a compare that is the first to touch its place, told once the place is mapped
+    std::uint16_t stack_top = kStackTop;           // where SP is before the arguments are pushed: another place shows what follows where the stack lies
     std::optional<std::uint16_t> bp;               // BP as the function is entered (else 0): a helper that works in its caller's frame
     std::optional<std::array<std::uint16_t, 3>> registers;   // AX, DX and BX as the function is entered (else kEntryAx ...): the arguments of one that takes them there
     bool ports = false;                            // `in` and `out` reach the UARTs and interrupt controllers (ports16); else they read 0
@@ -408,6 +410,8 @@ struct Environment {
     ModelLookup models;
     // The bytes of arguments a Windows function removes, by the name a hit gives ("USER.@171"); empty: not known.
     std::function<std::optional<std::uint32_t>(std::string_view api)> argument_bytes;
+    // What the function of that name removes in a later Windows than the module was made for: asked last, after ProbeOptions::pushed. Empty: nothing to ask.
+    std::function<std::optional<std::uint32_t>(std::string_view api)> later_argument_bytes;
     // A new 32-bit x86 engine; empty: core's Unicorn.
     std::function<std::unique_ptr<core16::Uc>()> open_engine;
     // Where the module's segments begin in the GDT (at least kStackSlot + 2); runs recorded with another place are compared at theirs.

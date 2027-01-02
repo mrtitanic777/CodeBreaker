@@ -9,6 +9,7 @@
 // emulators, the judge -- and writes <folder>/<module>.json: {module, seconds, functions: {address: {name, verdict, reason, limits, detail}}},
 // the same shape as the recorded <module>.python.json documents. It is slow
 // (minutes per module), so it is off unless asked for; CB_STATE should name a folder of its own.
+#include "formats/ne.hpp"
 #include "engine/lane_kit.hpp"
 
 #include <chrono>
@@ -158,6 +159,52 @@ CB_TEST("engine.lane_kit.an_import_by_name_has_the_size_its_module_says", [] {
     CB_CHECK_EQ(sizes.win16_bytes("VERX.GETFILEVERSIONINFOSIZE").value_or(99), 8u);
     CB_CHECK_EQ(sizes.win16_bytes("VERX.GetFileVersionInfo").value_or(99), 16u);
     CB_CHECK(!sizes.win16_bytes("VERX.NONESUCH").has_value());
+});
+
+// What a function removes in the caller's own Windows: a module made for Windows 1 or 2 is not told what later ones do; one made for 3.0 or later is told
+// what it always was.
+CB_TEST("engine.lane_kit.an_old_module_has_the_sizes_of_its_own_windows", [] {
+    const config::Config config = kit_main_config();
+    fs::ScopedTempDir state("cb-lane-kit");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config);
+    ArgumentSizes sizes(kit.corpus(), kit.knowledge());
+    constexpr std::uint32_t kWith = 10;
+    const Bytes module = fs::read_file(testing::data_path("formats/testdata/lzexpand.dll"));
+    const formats::ne::Module lz = formats::ne::Module::open(module);
+    const std::vector<formats::ne::Entry> entries = lz.entries();
+    const auto entry = std::ranges::find_if(entries, [](const formats::ne::Entry& e) { return e.ordinal == 1; });
+    CB_CHECK(entry != entries.end());
+    if (entry == entries.end()) return;
+    const std::size_t at = lz.segments()[entry->segment - 1u].file_offset + entry->offset, header = module[0x3C] | module[0x3D] << 8;
+    Bytes old = module;
+    old[header + 2] = 4;   // (the linker's version)
+    const Bytes code{0xB8, 0, 0, 0xCA, kWith, 0};   // mov ax, 0 / retf 10
+    std::copy(code.begin(), code.end(), old.begin() + static_cast<std::ptrdiff_t>(at));
+    const auto put = [&](const char* folder, const char* name, const Bytes& bytes) {
+        const std::filesystem::path file = state.path() / folder / name;
+        fs::write_file(file, bytes);
+        return file;
+    };
+    const std::filesystem::path beside = put("beside", "caller.exe", old), alone = put("alone", "caller.exe", old), later = put("later", "caller.exe", module);
+    put("beside", "lzexpand.dll", old);
+    put("later", "lzexpand.dll", old);
+    CB_CHECK(sizes.before_windows3(beside) && !sizes.before_windows3(later));
+    CB_CHECK_EQ(sizes.win16_bytes_for(beside, "LZEXPAND.@1").value_or(99), kWith);
+    CB_CHECK(!sizes.win16_bytes_for(alone, "KERNEL.@1").has_value());
+    // mov cl, 1 / jmp on / pop bx / pop dx / push 5 / push dx / push bx / jb (the second) / retf 12 / retf 14: it puts a word of its own below its return
+    // address and goes two ways, so its return does not say what its caller pushed. What only saves a register first (push si / pop si / retf 10) says it
+    Bytes moves = old, saves = old;
+    const Bytes moving{0xB1, 1, 0xEB, 0, 0x5B, 0x5A, 0x6A, 5, 0x52, 0x53, 0x72, 3, 0xCA, 12, 0, 0xCA, 14, 0}, saving{0x56, 0x5E, 0xCA, kWith, 0};
+    std::copy(moving.begin(), moving.end(), moves.begin() + static_cast<std::ptrdiff_t>(at));
+    std::copy(saving.begin(), saving.end(), saves.begin() + static_cast<std::ptrdiff_t>(at));
+    const std::filesystem::path moved = put("moves", "caller.exe", old), saved = put("saves", "caller.exe", old);
+    put("moves", "lzexpand.dll", moves);
+    put("saves", "lzexpand.dll", saves);
+    CB_CHECK(!sizes.win16_bytes_for(moved, "LZEXPAND.@1").has_value());
+    CB_CHECK_EQ(sizes.win16_bytes_for(saved, "LZEXPAND.@1").value_or(99), kWith);
+    CB_CHECK(sizes.win16_bytes("KERNEL.@1").has_value());
+    for (const char* api : {"LZEXPAND.@1", "KERNEL.@1", "KERNEL.@15", "KERNEL.@85", "KERNEL.@87", "USER.@1", "GDI.@29", "VERX.GETFILEVERSIONINFO"}) CB_CHECK(sizes.win16_bytes_for(later, api) == sizes.win16_bytes(api));
 });
 
 // A module the corpus has not got, by its folder: the size of an export by name and by number, read from its code.

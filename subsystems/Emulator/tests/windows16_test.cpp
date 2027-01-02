@@ -1254,6 +1254,54 @@ CB_TEST("emulate.windows16.varied_answers_are_fixed_by_the_name_the_call_and_the
     CB_CHECK(one > 40 && pointer > 20 && elsewhere > 20 && other > 80);   // (pointers into two segments)
 });
 
+// How many bytes a Windows function removes: what the module's own Windows says, else what the module's calls push, else what a later Windows says. And SP
+// begins where it is told to.
+CB_TEST("emulate.windows16.a_later_windows_is_asked_last_what_a_function_removes", [] {
+    World w;
+    fs::ScopedTempDir dir("later_sizes");
+    const std::filesystem::path copy = dir.path() / "lz.dll";
+    Bytes bytes = fs::read_file(module_path("lz"));
+    const formats::ne::Module m = formats::ne::Module::open(bytes);
+    // LZEXPAND's own far call of a Windows function: mov si, sp / push 5 / push 6 / (the call) / mov ax, si / sub ax, sp / mov sp, si / retf
+    const formats::ne::Segment& code = m.segments()[3];
+    // (with no other far call in the bytes written over: what is loaded there is filled in)
+    constexpr std::uint32_t kRoom = 0x14;
+    std::vector<std::pair<std::uint32_t, std::string>> calls;
+    for (const auto& [place, to] : w.runner.far_calls(module_path("lz")))
+        if (place.seg == 4) calls.emplace_back(place.off, to.api);
+    std::optional<std::uint32_t> call;
+    for (std::size_t k = 1; k + 1 < calls.size() && !call; ++k)
+        if (calls[k].second.starts_with("KERNEL.") && calls[k].first >= calls[k - 1].first + kRoom && calls[k + 1].first >= calls[k].first + kRoom) call = calls[k].first;
+    CB_CHECK(call.has_value());
+    if (!call) return;
+    const auto put = [&](std::uint32_t off, const Bytes& what) { std::copy(what.begin(), what.end(), bytes.begin() + static_cast<std::ptrdiff_t>(code.file_offset + off)); };
+    put(*call - 6, {0x8B, 0xF4, 0x6A, 5, 0x6A, 6});
+    put(*call + 5, {0x8B, 0xC6, 0x2B, 0xC4, 0x8B, 0xE6, 0xCB});
+    fs::write_file(copy, bytes);
+    const auto left = [&](std::optional<std::uint32_t> own, std::optional<std::uint32_t> pushed, std::optional<std::uint32_t> later) {   // the bytes left pushed
+        native_trace::Governor governor;
+        Environment env;
+        env.governor = &governor;
+        env.argument_bytes = [own](std::string_view) { return own; };
+        if (later) env.later_argument_bytes = [later](std::string_view) { return later; };
+        Runner runner(std::move(env));
+        ProbeOptions o;
+        o.function = CodePoint{4, *call - 6};
+        if (pushed)
+            for (const auto& [place, to] : runner.far_calls(copy))
+                if (place.seg == 4 && place.off == *call) o.pushed = std::make_shared<const std::map<std::string, std::uint32_t>>(std::map<std::string, std::uint32_t>{{to.api, *pushed}});
+        o.stack_top = 0x8800;
+        const Trace16 t = runner.probe(copy, o);
+        CB_CHECK_EQ(t.exit_text(), "ret");
+        CB_CHECK(!t.observed.mem_writes.empty() && t.observed.mem_writes.front().addr < kStackBase + 0x8800ull && t.observed.mem_writes.front().addr > kStackBase + 0x8700ull);
+        return int{t.ax};
+    };
+    CB_CHECK_EQ(left(4, 2, 2), 0);
+    CB_CHECK_EQ(left(std::nullopt, 2, 4), 2);
+    CB_CHECK_EQ(left(std::nullopt, std::nullopt, 4), 0);
+    CB_CHECK_EQ(left(std::nullopt, std::nullopt, std::nullopt), 4);
+});
+
 // A store of eight bytes is recorded with all eight: the low half of 1.0 is 0, as that of 2.0 is.
 CB_TEST("emulate.windows16.a_double_is_recorded_whole", [] {
     World w;

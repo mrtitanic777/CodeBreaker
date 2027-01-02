@@ -63,7 +63,8 @@ private:
 
 
 // The 16-bit runner's surroundings (lane_kit_win16.cpp).
-emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, ArgumentSizes& sizes, emulate::native_trace::Governor& governor);
+emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, ArgumentSizes& sizes, emulate::native_trace::Governor& governor,
+                                                     const std::filesystem::path& original);
 
 // Tells the tables which exports of a 16-bit module the SDK declares with a result of four bytes though their C returns two, and which imports it declares so
 // (lane_kit_build.cpp). The gate has the sizes the C was written with, so a size told wrong is wrong on both sides and passed: LZEXPAND's LZSEEK lost its DX so.

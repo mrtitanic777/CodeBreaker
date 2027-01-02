@@ -923,29 +923,11 @@ std::map<std::string, PushedArguments> pushed_for_imports(w16::Runner& runner, c
     return out;
 }
 
-// ---- the check -----------------------------------------------------------------------------------------------------------------------------------
-
-Isolated16::Isolated16(Isolated16Spec spec) : spec_(std::move(spec)) {}
-
-namespace {
-
-// Everything one share of a check shares: the original's side of each run, kept within the check.
-struct IsoShare {
-    const Isolated16Spec& spec;
-    stdfs::path original, image;
-    const IsolatedTables& tables;
-    const std::map<std::string, core16::SegOff>& ours;
-    const CodeDataPlaces& code_data;
-    const std::optional<std::vector<Vector16>>& given;
-    bool chain = false;
-    std::shared_ptr<const std::map<std::string, std::uint32_t>> pushed;   // ProbeOptions::pushed
-};
-
 // The bytes of arguments of the Windows functions `original` calls whose size nobody knows, as its own calls push them. (Answered as removing none, they
 // left the stack off: PIFMGR's 2:487A, right, "changed" SI and DI by popping what SHELL.166 had not taken.)
-std::shared_ptr<const std::map<std::string, std::uint32_t>> sizes_by_pushes(const Isolated16Spec& spec, const stdfs::path& original, const IsolatedTables& tables) {
+std::shared_ptr<const std::map<std::string, std::uint32_t>> pushed_sizes(const Environments& environment, const stdfs::path& original, const IsolatedTables& tables) {
     emulate::native_trace::Governor governor;
-    w16::Environment env = spec.environment ? spec.environment(governor) : w16::Environment{};
+    w16::Environment env = environment ? environment(governor, original) : w16::Environment{};
     env.governor = &governor;
     const auto known = env.argument_bytes;
     w16::Runner runner(std::move(env));
@@ -963,6 +945,24 @@ std::shared_ptr<const std::map<std::string, std::uint32_t>> sizes_by_pushes(cons
     }
     return out;
 }
+
+// ---- the check -----------------------------------------------------------------------------------------------------------------------------------
+
+Isolated16::Isolated16(Isolated16Spec spec) : spec_(std::move(spec)) {}
+
+namespace {
+
+// Everything one share of a check shares: the original's side of each run, kept within the check.
+struct IsoShare {
+    const Isolated16Spec& spec;
+    stdfs::path original, image;
+    const IsolatedTables& tables;
+    const std::map<std::string, core16::SegOff>& ours;
+    const CodeDataPlaces& code_data;
+    const std::optional<std::vector<Vector16>>& given;
+    bool chain = false;
+    std::shared_ptr<const std::map<std::string, std::uint32_t>> pushed;   // ProbeOptions::pushed
+};
 
 // The calls through a pointer of a run, as far as what each hands its callee is known.
 std::vector<PointedCall> pointed_calls(const w16::Trace16& t, const PointerCalls& sites, const Places& places) {
@@ -1184,7 +1184,7 @@ std::vector<Vector16> register_runs(const w16::Callees& callees, const core16::S
 std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector<std::string>& names) {
     std::vector<Isolated16Answer> answers;
     emulate::native_trace::Governor governor;
-    w16::Environment env = s.spec.environment ? s.spec.environment(governor) : w16::Environment{};
+    w16::Environment env = s.spec.environment ? s.spec.environment(governor, s.original) : w16::Environment{};
     env.governor = &governor;
     w16::Runner runner(env);
     const formats::ne::Module nef = formats::ne::Module::open_file(s.original);
@@ -2921,7 +2921,7 @@ std::vector<Isolated16Answer> Isolated16::check(const stdfs::path& original, con
     }
     CodeDataPlaces code_data = code_data_places(folder, ours);
     if (!code_data.original.empty()) name_data_left(code_data, formats::ne::Module::open_file(original), formats::ne::Module::open_file(image));
-    const IsoShare share{spec_, original, image, tables, ours, code_data, options.inputs, options.chain, sizes_by_pushes(spec_, original, tables)};
+    const IsoShare share{spec_, original, image, tables, ours, code_data, options.inputs, options.chain, pushed_sizes(spec_.environment, original, tables)};
     const int workers = std::max(1, options.workers > 0 ? options.workers : jobs::default_jobs());
     std::map<std::string, Isolated16Answer> by_name;
     if (workers > 1 && names.size() > static_cast<std::size_t>(2 * workers) && !options.inputs && !options.chain) {
