@@ -774,6 +774,14 @@ CB_TEST("decompile.c_text.the_parts_of_a_number_of_80_bits", [] {
     CB_CHECK(ct::internal::helpers_used(texts).find("static uint4 codebreaker_part10(float8 value, int4 at)") != std::string::npos);
 });
 
+// Windows NT 4's SAMSRV: a time, which is a structure of two words, is what SampAddDeltaTime gives back.
+CB_TEST("decompile.c_text.a_number_of_64_bits_given_to_a_structure", [] {
+    const auto with = [](const std::string& text) { return ct::internal::with_numbers_as_structures(text, {"AddDelta"}); };
+    CB_CHECK_EQ(with("  sVar1 = (s_time)\n          AddDelta(a,\n            b);\n  _f.s = (s_time)AddDelta(1,2);\n"), std::string("  *(int8 *)&sVar1 = AddDelta(a,\n            b);\n  *(int8 *)&_f.s = AddDelta(1,2);\n"));
+    const std::string other = "  sVar1 = (s_time)Another(a);\n  p = (s_time *)AddDelta(a,b);\n  x = (s_time)AddDelta;\n";
+    CB_CHECK_EQ(with(other), other);
+});
+
 // Windows NT 4's VIDEOPRT.SYS: a cast to a type of three bytes that C only has with four cleared nothing.
 CB_TEST("decompile.c_text.the_low_three_bytes_of_a_number", [] {
     const auto with = [](const std::string& text) { return ct::internal::with_parts_of_wide_numbers(text); };

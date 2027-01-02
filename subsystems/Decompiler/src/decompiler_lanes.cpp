@@ -18,6 +18,7 @@
 #include "core/parallel.hpp"
 #include "core/text.hpp"
 #include "decompile/cpp_files.hpp"
+#include "decompile/alloca_blocks.hpp"
 #include "decompile/c_text.hpp"
 #include "decompile/c_text_dos.hpp"
 #include "decompile/decompiler.hpp"
@@ -632,6 +633,39 @@ void lanes_x86_frame_helpers(describe::PeDescription& d, const std::map<Va, Libr
     fs::write_text(d.path, text::join(lines, "\n") + "\n");
 }
 
+// Lines put before a description's own bytes: the first that holds an address is the one read.
+bool lanes_say_first(const describe::PeDescription& description, std::span<const std::string> shown) {
+    const std::string text = fs::read_text(description.path);
+    const std::size_t at = text.find("bytes\t");
+    if (at == std::string::npos) return false;
+    std::string lines;
+    for (const std::string& l : shown) lines += l + "\n";
+    fs::write_text(description.path, text.substr(0, at) + lines + text.substr(at));
+    return true;
+}
+
+// Each `_alloca` of a module of 32-bit x86 code shown to the decompiler, in its description.
+void lanes_show_allocas(const describe::PeDescription& description, const formats::pe::Image& image, const std::filesystem::path& outdir) {
+    std::set<Va> probes;
+    for (const auto& [va, name] : description.names) {
+        std::string_view plain = name;
+        while (plain.starts_with('_')) plain.remove_prefix(1);
+        if (plain == "alloca_probe" || plain == "chkstk") probes.insert(va);
+    }
+    const allocas::Shown shown = allocas::show(image, probes, outdir);
+    if (!shown.places.empty()) (void)lanes_say_first(description, shown.lines);
+}
+
+// A function the decompiler was told of that the program does not have: what calls it is written, it is not.
+void lanes_leave_out(c_text::Decompiled& out, std::string_view made_up) {
+    const std::string name(made_up);
+    if (std::erase_if(out.by_va, [&](const auto& f) { return f.second == name; }) == 0) return;
+    std::erase(out.order, name);
+    out.notes.erase(name);
+    out.packed.erase(name);
+    out.texts.erase(name);
+}
+
 // The two functions Microsoft C's start-up code calls around the library's own: its CRT0.ASM is
 //     call _cinit / call _setargv / call _setenvp / ... / call main / ... / call exit
 // so in a program whose start-up calls _setargv and _setenvp, the function it calls just before them is _cinit (the library's,
@@ -855,6 +889,7 @@ describe::PeDescription Decompiler::describe_module(const std::filesystem::path&
         description = describe::describe32(module, image, starts, outdir, context_.environment->knowledge(), nullptr, fold_pieces_);
         if (image.header().machine == kMachineX86) lanes_x86_frame_helpers(description, context_.environment->pe_library(module), context_.environment->knowledge(), image,
                                                                      context_.environment->knowledge().conventions(module));
+        if (image.header().machine == kMachineX86) lanes_show_allocas(description, image, outdir);
         if (image.header().machine == kMachineX86 && env::flag("CB_CPP_BEFORE_1998"))   // (for the compiler of the time, which may make the same code of it again)
             fs::write_text(description.path, fs::read_text(description.path) + "codeorder\n");
         if (const auto keep = env::get("CB_CPP_CHECK_KEEP")) {   // (the description too: each function's convention, as the engine was told it)
@@ -917,6 +952,7 @@ c_text::Decompiled Decompiler::raw_x86(const std::filesystem::path& module, std:
     out.renamed = std::move(r.renamed);
     out.placed = std::move(r.placed);
     out.stubs = std::move(r.stubs);
+    lanes_leave_out(out, allocas::kAlloca);
     return out;
 }
 
@@ -934,17 +970,6 @@ std::map<Va, std::uint32_t> lanes_frame_depths(const formats::pe::Image& image, 
                 break;
             }
     return out;
-}
-
-// Lines put before a description's own bytes: the first that holds an address is the one read.
-bool lanes_say_first(const describe::PeDescription& description, std::span<const std::string> shown) {
-    const std::string text = fs::read_text(description.path);
-    const std::size_t at = text.find("bytes\t");
-    if (at == std::string::npos) return false;
-    std::string lines;
-    for (const std::string& l : shown) lines += l + "\n";
-    fs::write_text(description.path, text.substr(0, at) + lines + text.substr(at));
-    return true;
 }
 
 // Each `__try` of a module of 32-bit x86 code shown to the decompiler, in its description; the frames, for what is written from it.
@@ -978,6 +1003,7 @@ c_text::Decompiled Decompiler::raw_with_tries(const std::filesystem::path& modul
     out.renamed = std::move(description.renamed);
     out.placed = std::move(description.placed);
     out.stubs = std::move(description.stubs);
+    lanes_leave_out(out, allocas::kAlloca);
     return out;
 }
 
@@ -1000,9 +1026,7 @@ c_text::Decompiled Decompiler::raw_with_catches(const std::filesystem::path& mod
     out.renamed = std::move(description.renamed);
     out.placed = std::move(description.placed);
     out.stubs = std::move(description.stubs);
-    std::erase_if(out.by_va, [&](const auto& f) { return f.first >= shown.memory; });   // (tries::kKeeps, which is no function of the program)
-    std::erase(out.order, tries::kKeeps);
-    out.notes.erase(std::string(tries::kKeeps));
+    for (const std::string_view made_up : {tries::kKeeps, allocas::kAlloca}) lanes_leave_out(out, made_up);
     return out;
 }
 
@@ -1074,6 +1098,7 @@ c_text::Compilable32 Decompiler::functions32(const std::filesystem::path& module
     out.stubs = described->description.stubs;
     out.tries = described->tries;
     out.depths = described->depths;
+    lanes_leave_out(out, allocas::kAlloca);
     return c_text::compilable32(*this, module, std::move(out));
 }
 

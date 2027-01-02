@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **32-bit C: stack space a function reserves while it runs is `_alloca`** (2027-01-02). Such a function of Visual C++ had its later calls written as stores to made-up places below its frame; now it
+  reads `text = _alloca(length * 2 + 5U & 0xfffffffc);`. Windows NT 4 does it 568 times in 23 programs. And a structure given a result of 64 bits is C a compiler takes (SAMSRV).
 - **32-bit C: functions with a `__try` keep their arguments and their return** (2027-01-02). A function of Visual C++ 4 that reads the exception chain before its frame was taken for two, and one with
   an `__except` or `__finally` ended at that block instead of at its return; either way its arguments were lost. The start program of Windows NT 4, SMSS, got none of `main`'s four.
 - **64-bit programs: far more of the C does what the original does, and is shown to** (2027-01-02). Functions of Unix's calling convention inside a Windows-format program are recognised and

@@ -795,9 +795,13 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
             if (inside.empty() || inside == "void" || internal::has(inside, "(") || internal::has(inside, "...")) continue;
             parameters.emplace(name, static_cast<std::size_t>(std::ranges::count(inside, ',')) + 1);
         }
+        std::set<std::string, std::less<>> wide;   // the functions that give back 64 bits
+        for (const auto& [name, heading] : final_declared)
+            if (heading.starts_with("int8 ") || heading.starts_with("uint8 ")) wide.insert(name);
         for (const std::string& name : order)
             if (const std::string* text = out.find(name); text != nullptr)
-                if (std::string all = internal::with_parts_of_wide_numbers(internal::with_all_arguments(*text, parameters)); all != *text) out.insert_or_assign(name, std::move(all));
+                if (std::string all = internal::with_numbers_as_structures(internal::with_parts_of_wide_numbers(internal::with_all_arguments(*text, parameters)), wide); all != *text)
+                    out.insert_or_assign(name, std::move(all));
         now.clear();
         for (const std::string& name : order)
             if (const std::string* text = out.find(name); text != nullptr) now.push_back(text);
@@ -806,7 +810,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
 
     // Each `__try` the decompiler was shown, in its own words.
     std::map<Va, std::size_t> uncaught;   // the cells of those that could not be written, each with its place in its function's codebreaker_not_caught
-    std::vector<std::string> finals;
+    std::vector<std::string> finals{std::string(tries::kKeeps)};   // (which a `__try` that could not be written still calls)
     for (const auto& [va, frame] : got.tries) {
         const auto name = got.by_va.find(va);
         if (name == got.by_va.end() || !out.contains(name->second) || out.at(name->second).empty()) continue;

@@ -99,6 +99,8 @@ std::optional<std::string> open_list(const std::string& name, const std::string&
 // Two things of a number of 80 bits that C has no words for: the part of it that is so many bits up (`(uint2)((unkuint10)x >> 0x40)`, its exponent) and its eight
 // bytes stored as a double's (`(BADTYPE)x`). (OLEAUT32's ConvFloatToAscii and its dates)
 std::string with_parts_of_wide_numbers(std::string text);
+// A structure given the 64 bits one of `wide` gives back (`when = (s_time)AddDelta(a,b);`, as C has no such cast): the number stored where it is.
+std::string with_numbers_as_structures(std::string text, const std::set<std::string, std::less<>>& wide);
 // A text whose calls of the functions given, each with how many arguments it has, have them all: those left out are zeros. (A C function that reads the last of its
 // arguments for some values of the first is called without them for the others: `ScsiPortNotification(0,extension,request)`. C takes no such call behind the definition.)
 std::string with_all_arguments(std::string text, const std::map<std::string, std::size_t, std::less<>>& parameters);

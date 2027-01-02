@@ -921,6 +921,25 @@ static std::string with_the_stack_at_entry(std::string text) {
     return text::replace_all(text, kStack, "((int4)&" + first + " - 4)");
 }
 
+std::string with_numbers_as_structures(std::string text, const std::set<std::string, std::less<>>& wide) {
+    static constexpr std::string_view kCast = " = (s_";
+    if (wide.empty()) return text;
+    for (std::size_t at = 0; (at = text.find(kCast, at)) != std::string::npos; ++at) {
+        std::size_t close = at + 4;
+        while (close < text.size() && variable_word(text[close])) ++close;
+        const std::size_t name = text.find_first_not_of(" \n", close + 1);
+        if (close >= text.size() || text[close] != ')' || name == std::string::npos) continue;
+        std::size_t end = name;
+        while (end < text.size() && variable_word(text[end])) ++end;
+        const std::size_t open = text.find_first_not_of(" \n", end);
+        if (open == std::string::npos || text[open] != '(' || !wide.contains(std::string_view(text).substr(name, end - name))) continue;
+        const std::size_t from = text.find_first_not_of(' ', text.rfind('\n', at) + 1);   // (a statement: what it is given to begins the line)
+        if (from >= at || !std::ranges::all_of(text.substr(from, at - from), [](char c) { return variable_word(c) || c == '.'; })) continue;
+        text = text.substr(0, from) + "*(int8 *)&" + text.substr(from, at - from) + " = " + text.substr(name);
+    }
+    return text;
+}
+
 std::string with_parts_of_wide_numbers(std::string text) {
     text = with_the_stack_at_entry(std::move(text));
     static constexpr std::string_view kWide = "(unkuint10)", kBits = "(BADTYPE)";

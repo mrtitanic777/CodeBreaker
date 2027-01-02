@@ -1278,9 +1278,9 @@
       ],
       "exports": [],
       "linked": true,
-      "files": 150,
-      "lines": 59401,
-      "publicHeaderLines": 4523,
+      "files": 153,
+      "lines": 59673,
+      "publicHeaderLines": 4557,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 8271
     },
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1578159,
+    "lines": 1578431,
     "exports": 117
   }
 }
