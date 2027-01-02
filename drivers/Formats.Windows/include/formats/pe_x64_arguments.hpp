@@ -42,6 +42,9 @@ struct Arguments {
     std::uint8_t result = 8;                      // the low bytes of RAX it has set wherever it returns: 1 after a lone `setle al` (the rest is left over), 8 after `xor eax, eax`
     bool zero_above = false;                      // ... and the last it does to RAX, wherever it returns, is to write EAX: what is above is zero, whatever its type
     bool result_read = false;                     // one of its callers reads RAX after it: it has a result, though it only hands on that of what it calls
+    bool no_result = false;                       // it gives nothing back: on some path RAX is at the `ret` what its caller left there, or what such a function did; or many call it and
+                                                  // none reads what it leaves
+    std::uint8_t float_result = 0;                // its callers read XMM0 after it, and never RAX: a floating-point number of so many bytes (4 or 8)
     bool returns = true;                          // false: no path of it comes back to its caller (`abort`): what stands after a call of it is another function's, or padding
     bool calls = false;                           // it calls another function, or goes on to one
     bool handed = false;                          // a system call's stub (`mov r10, rcx ; mov eax, n ; syscall ; ret`), whose code does not say what the kernel reads:

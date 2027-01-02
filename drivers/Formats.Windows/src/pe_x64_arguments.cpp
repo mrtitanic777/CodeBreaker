@@ -118,6 +118,8 @@ struct State {
     bool high = false;                                // RDX was set by an instruction that names it, and not read since, on every path
     std::vector<std::uint32_t> calls;                 // the calls that may have left what RDX holds (while `spent` says one did)
     std::vector<std::uint32_t> gave;                  // ... and those whose result RAX may still hold
+    std::vector<std::uint32_t> gave_float;            // ... and XMM0
+    bool value = false;                               // XMM0 was given something here that was not stored whole since, on some path
     std::optional<std::int64_t> rsp, rbp, rax;        // less the value of RSP at the entry, where known (RAX: `mov rax, rsp` before the prologue)
 
     bool join(const State& o) {
@@ -141,6 +143,8 @@ struct State {
         };
         add(calls, o.calls);
         add(gave, o.gave);
+        add(gave_float, o.gave_float);
+        value = value || o.value;
         if (rsp != o.rsp) rsp.reset();
         if (rbp != o.rbp) rbp.reset();
         if (rax != o.rax) rax.reset();
@@ -163,6 +167,14 @@ struct Site {
     std::uint8_t spent_floating = 0;
 };
 
+// An argument of a Windows function is in one register of two, by its number: where it reads the integer one, what the floating-point one of that number holds
+// is nobody's (a vector register partly set, then worked with whole).
+void one_of_each_number(Arguments& a) {
+    if (a.convention != Convention::Windows) return;
+    for (std::size_t k = 0; k < kWindows; ++k)
+        if (a.integer[k] != 0) a.floating[k] = 0, a.maybe_floating &= static_cast<std::uint8_t>(~(1u << k));
+}
+
 struct Function {
     Arguments own;                // (its `integer` in this file's order until read() gives it out)
     bool system_call = false;
@@ -174,6 +186,13 @@ struct Function {
     std::optional<bool> zero_above;             // RAX was last written as EAX at every return seen so far
     std::set<std::uint32_t> result_read;        // the calls whose result (RAX) it reads
     std::set<std::uint32_t> result_returned;    // ... and those whose result it may return with
+    std::map<std::uint32_t, std::uint8_t> float_read;   // the same of XMM0, with the fewest bytes it reads at once
+    std::set<std::uint32_t> float_returned;
+    std::set<std::uint32_t> left_over;          // the calls whose RAX it may return with, with nothing of its own in XMM0
+    bool bare = false;                          // a `ret` is reached with RAX as the caller left it, and nothing in XMM0
+    bool in_xmm0 = false;                       // ... or with something in XMM0
+    bool floats = false, doubles = false;       // it has instructions that give XMM0 a `float`, a `double`
+    bool x87 = false;                           // it has instructions of the x87, whose results are on its own stack
     bool comes_back = false;                    // it has a `ret` (or a jump nobody can follow) on some path
     bool writes_high = false;                   // it, or something it calls, writes RDX
     bool sets_high = false;                     // RDX is set last, for nothing but the caller, where it returns,
@@ -246,10 +265,14 @@ public:
             const cs_x86& x = i->detail->x86;
             const std::uint64_t next = static_cast<std::uint64_t>(at) + i->size;
             if (name == "syscall") f.system_call = true;
+            if (name.starts_with('f')) f.x87 = true;
 
             const auto reads = [&](const Named& r, std::uint8_t float_bytes, bool home = false) {
                 const auto k = static_cast<std::size_t>(r.index);
                 if (r.floating) {
+                    if (r.index == 0)
+                        for (const std::uint32_t call : s.gave_float)
+                            if (const auto [it, first] = f.float_read.emplace(call, float_bytes); !first) it->second = std::min(it->second, float_bytes);
                     if ((s.floating >> r.index & 1) != 0) f.own.floating[k] = std::max(f.own.floating[k], float_bytes);
                     return;
                 }
@@ -341,7 +364,7 @@ public:
                 f.own.calls = true;
                 f.writes_high = true;
                 f.sites.push_back({to, s.integer, s.floating, s.spent, s.written, s.handed, jump, jump && s.rsp == 0 ? s.stack : std::uint16_t{0}, at, s.spent_floating});
-                if (jump) f.high_returned.insert(at), f.result_returned.insert(at), f.zero_above = false;
+                if (jump) f.high_returned.insert(at), f.result_returned.insert(at), f.float_returned.insert(at), f.left_over.insert(at), f.zero_above = false;
             };
             const auto goes_anywhere = [&] {   // (through a pointer, with these registers as the caller left them)
                 for (std::size_t k = 0; k < kRegisters; ++k)
@@ -365,6 +388,8 @@ public:
                 s.high = false;
                 s.calls.assign(1, at);
                 s.gave.assign(1, at);
+                s.gave_float.assign(1, at);
+                s.value = false;
                 s.rax.reset();
                 if (!starts_.contains(static_cast<std::uint32_t>(next))) reach(next, s);
                 continue;
@@ -387,6 +412,10 @@ public:
                 f.own.result = std::min(f.own.result, s.result);
                 f.zero_above = f.zero_above.value_or(true) && s.zero_above;
                 f.result_returned.insert(s.gave.begin(), s.gave.end());
+                f.float_returned.insert(s.gave_float.begin(), s.gave_float.end());
+                if (s.value) f.in_xmm0 = true;
+                else f.left_over.insert(s.gave.begin(), s.gave.end());
+                if (!s.value && (s.scratch & kRax) != 0) f.bare = true;
                 if (s.high) f.sets_high = true;
                 else if ((s.spent & kRdx) != 0) f.high_returned.insert(s.calls.begin(), s.calls.end());
                 if (!s.high && ((s.spent & kRdx) == 0 || s.integer[1] != 0)) f.leaves_high = true;
@@ -415,12 +444,24 @@ public:
                 else s.result = std::max<std::uint8_t>(s.result, reg == X86_REG_RAX || reg == X86_REG_EAX ? 8 : reg == X86_REG_AX ? 2 : reg == X86_REG_AL ? 1 : 0);   // (EAX: the rest is cleared)
                 if (const Named r = named(reg); r.index >= 0) {
                     const auto k = static_cast<std::size_t>(r.index);
+                    if (r.floating && r.index == 0) {
+                        s.gave_float.clear(), s.value = true;
+                        if (name.ends_with("ss")) f.floats = true;
+                        if (name.ends_with("sd") || name.ends_with("pd")) f.doubles = true;
+                    }
                     if (!r.floating) s.written |= static_cast<std::uint8_t>(1u << r.index);
                     if (!r.floating) s.spent &= static_cast<std::uint8_t>(~(1u << r.index));
+                    if (r.index == 1 && !r.floating) s.calls.clear();   // (what the call left in RDX is gone: where another path joins this one, it is that one's call that is read)
                     if (r.floating) s.floating &= static_cast<std::uint8_t>(~(1u << r.index)), s.spent_floating &= static_cast<std::uint8_t>(~(1u << r.index));
-                    else s.integer[k] = r.bytes >= 0x0F ? 0 : static_cast<std::uint8_t>(s.integer[k] & ~r.bytes);   // (a 32-bit write clears the rest)
+                    // (sixteen bytes from any address are on their way to another: what is in the register at a later call is given to nobody)
+                    if (r.floating && x.op_count == 2 && x.operands[1].type == X86_OP_MEM && (name.ends_with("movups") || name.ends_with("movdqu")))
+                        s.spent_floating |= static_cast<std::uint8_t>(1u << r.index);
+                    if (!r.floating) s.integer[k] = r.bytes >= 0x0F ? 0 : static_cast<std::uint8_t>(s.integer[k] & ~r.bytes);   // (a 32-bit write clears the rest)
                 }
             };
+            // (`movups [rdi], xmm0`: what was in it was being copied)
+            if (x.op_count == 2 && x.operands[0].type == X86_OP_MEM && x.operands[1].type == X86_OP_REG && (name.ends_with("movups") || name.ends_with("movaps") || name.ends_with("movdqu") || name.ends_with("movdqa")))
+                if (const Named r = named(x.operands[1].reg); r.floating && r.index == 0) s.value = false;
             std::optional<std::int64_t> rsp = s.rsp, rbp = s.rbp, rax = s.rax;
             for (std::size_t k = 0; k < x.op_count; ++k) {
                 const cs_x86_op& op = x.operands[k];
@@ -499,6 +540,7 @@ public:
                 f.own.stack.clear();
             }
         }
+        one_of_each_number(f.own);
         return f;
     }
 
@@ -532,7 +574,7 @@ bool take_over(Arguments& own, const Site& site, const Arguments& callee) {
         at_least(own.integer[k], width_of(static_cast<std::uint8_t>(read & site.integer[k])));
     }
     for (std::size_t k = 0; k < kFloating; ++k)
-        if ((site.floating >> k & 1) != 0) at_least(own.floating[k], callee.floating[k]);
+        if ((site.floating >> k & 1) != 0 && !(own.convention == Convention::Windows && k < kWindows && own.integer[k] != 0)) at_least(own.floating[k], callee.floating[k]);
     std::uint8_t integer = own.maybe_integer;
     for (std::size_t k = 0; k < kRegisters; ++k)
         if (site.integer[k] != 0) integer |= static_cast<std::uint8_t>(callee.maybe_integer & 1u << k);
@@ -607,7 +649,19 @@ void drop_what_nobody_gives(std::map<std::uint32_t, Function>& functions) {
     }
     for (auto& [start, f] : functions) {
         if (f.own.convention != Convention::SystemV || !called.contains(start)) continue;
-        const Given g = given.at(start);
+        Given g = given.at(start);
+        // (one in front of an argument every call gives stays one: the numbers of those after it are their registers')
+        const Left& out = left[start];
+        bool kept = false;
+        for (const std::size_t k : {3, 2, 0, 1, 5, 4}) {   // (R9, R8, RCX, RDX, RSI, RDI)
+            if (kept) g.integer |= static_cast<std::uint8_t>(1u << k);
+            if (f.own.integer[k] != 0 && (g.integer >> k & 1) != 0 && out.integer[k] == 0) kept = true;
+        }
+        kept = false;
+        for (std::size_t k = kFloating; k-- > 0;) {
+            if (kept) g.floating |= static_cast<std::uint8_t>(1u << k);
+            if (f.own.floating[k] != 0 && (g.floating >> k & 1) != 0 && out.floating[k] == 0) kept = true;
+        }
         for (std::size_t k = 0; k < kRegisters; ++k) {
             if ((g.integer >> k & 1) != 0) continue;
             f.own.integer[k] = 0;
@@ -747,6 +801,77 @@ void find_results(std::map<std::uint32_t, Function>& functions) {
     }
 }
 
+// Which functions give nothing back. RAX always holds something, so it is what shows that it means nothing: a path that returns with what the caller had in it, or
+// with what a function of this kind left; and callers, several and none of which reads it.
+void find_no_results(std::map<std::uint32_t, Function>& functions) {
+    constexpr int kSeveral = 8;
+    std::set<std::uint32_t> read, work;   // whose XMM0 is read
+    const auto read_after = [&](const Function& f, const std::set<std::uint32_t>& calls) {
+        for (const Site& s : f.sites)
+            if (calls.contains(s.at) && read.insert(s.callee).second) work.insert(s.callee);
+    };
+    std::map<std::uint32_t, int> dropped;   // the calls after which nothing is done with the result
+    for (const auto& [start, f] : functions) {
+        for (const Site& s : f.sites)
+            if (f.float_read.contains(s.at) && read.insert(s.callee).second) work.insert(s.callee);
+        for (const Site& s : f.sites)
+            if (!s.jump && !f.result_read.contains(s.at) && !f.result_returned.contains(s.at)) ++dropped[s.callee];
+    }
+    while (!work.empty()) {
+        const auto f = functions.find(*work.begin());
+        work.erase(work.begin());
+        if (f != functions.end()) read_after(f->second, f->second.float_returned);
+    }
+    std::map<std::uint32_t, std::vector<std::uint32_t>> handing_on;   // the functions that may return with what this one left
+    for (const auto& [start, f] : functions)
+        for (const Site& s : f.sites)
+            if (f.left_over.contains(s.at)) handing_on[s.callee].push_back(start);
+    const auto none = [&](std::uint32_t at) {
+        Function& f = functions.at(at);
+        if (f.own.no_result || f.own.result_read || read.contains(at) || f.system_call || f.x87 || !f.own.returns) return;
+        f.own.no_result = true;
+        f.own.pair = false;
+        work.insert(at);
+    };
+    for (const auto& [start, f] : functions)
+        if ((f.bare && f.own.floating[0] == 0) || (!f.in_xmm0 && dropped[start] >= kSeveral)) none(start);
+    while (!work.empty()) {
+        const std::uint32_t at = *work.begin();
+        work.erase(work.begin());
+        if (const auto to = handing_on.find(at); to != handing_on.end())
+            for (const std::uint32_t f : to->second) none(f);
+    }
+}
+
+// Which results are a floating-point number: where a caller reads what the call left in XMM0, and none what it left in RAX. One that is may hand on that of what
+// it calls. (Callers that only ever copy the register whole do not say which size it is: its own
+// instructions do.)
+void find_floats(std::map<std::uint32_t, Function>& functions) {
+    std::map<std::uint32_t, std::uint8_t> bytes;
+    for (const auto& [start, f] : functions)
+        for (const Site& s : f.sites)
+            if (const auto read = f.float_read.find(s.at); read != f.float_read.end() && read->second != 0)
+                if (const auto [it, first] = bytes.emplace(s.callee, read->second); !first) it->second = std::min(it->second, read->second);
+    std::set<std::uint32_t> work;
+    const auto is_float = [&](std::uint32_t at, std::uint8_t size) {
+        const auto f = functions.find(at);
+        if (f == functions.end() || (size != 4 && size != 8) || f->second.own.float_result != 0 || f->second.own.result_read || f->second.system_call || f->second.x87) return;
+        f->second.own.float_result = size;
+        f->second.own.pair = false;
+        work.insert(at);
+    };
+    for (const auto& [at, size] : bytes) {
+        const auto f = functions.find(at);
+        is_float(at, size != 16 || f == functions.end() || f->second.floats == f->second.doubles ? size : f->second.doubles ? 8 : 4);
+    }
+    while (!work.empty()) {
+        const Function& f = functions.at(*work.begin());
+        work.erase(work.begin());
+        for (const Site& s : f.sites)
+            if (f.float_returned.contains(s.at)) is_float(s.callee, f.own.float_result);
+    }
+}
+
 // Which results are two words: where a caller reads what the call left in RDX, and where a function sets RDX last of all though nothing in it reads that.
 // A function whose own result is two words may hand on that of one it calls.
 void find_pairs(std::map<std::uint32_t, Function>& functions) {
@@ -815,6 +940,9 @@ std::map<std::uint32_t, Arguments> read(const pe::Image& image, const std::set<s
     drop_what_nobody_gives(functions);
     find_results(functions);
     find_pairs(functions);
+    for (auto& [start, f] : functions) one_of_each_number(f.own);
+    find_no_results(functions);
+    find_floats(functions);
     hand_to_system_calls(functions);
     for (auto& [start, f] : functions)   // (what is called and is no function here, as what is called through a pointer)
         for (const Site& s : f.sites)

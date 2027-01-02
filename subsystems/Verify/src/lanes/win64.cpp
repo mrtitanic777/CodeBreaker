@@ -21,6 +21,7 @@
 #include "emulate/unicorn_uc.hpp"
 #include "formats/pe.hpp"
 #include "formats/pe_x64_arguments.hpp"
+#include "formats/pe_x64_flow.hpp"
 #include "jobs/workers.hpp"
 #include "platforms/decoder.hpp"
 
@@ -567,6 +568,11 @@ public:
         uc.mem_write(Win64Lane::kPebBase, peb_bytes(context.original.base));
         uc.mem_map(Win64Lane::kSharedUserData, Win64Lane::kSharedUserDataSize);
         uc.reg_write(reg("GS_BASE"), Win64Lane::kTebBase);
+        Bytes thread(scratch_bytes(v.fill).begin(), scratch_bytes(v.fill).begin() + static_cast<std::ptrdiff_t>(kPage));
+        for (int k = 0; k < 8; ++k) thread[static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(Win64Lane::kThreadBase >> (8 * k));
+        uc.mem_map(Win64Lane::kThreadBase, kPage);
+        uc.mem_write(Win64Lane::kThreadBase, thread);
+        uc.reg_write(reg("FS_BASE"), Win64Lane::kThreadBase);
         uc.mem_map(Win64Lane::kStackBase, Win64Lane::kStackSize);
         // the input's own bytes: over the scratch memory, the original's globals, or where nothing is
         for (const guided::MemInit& m : v.mem) {
@@ -637,8 +643,7 @@ public:
         if (value >= Win64Lane::kStackBase && value < Win64Lane::kStackBase + Win64Lane::kStackSize) return "stack";
         if (rebuilt_ && value >= context_.rebuilt->base && value < context_.rebuilt->end) {   // (a callback handed out)
             if (const auto o = context_.originals.find(value); o != context_.originals.end()) return std::format("{:x}", o->second);
-            return "rebuilt";
-        }
+        }   // (any other: as it is. The original has its own address there, and a number that only looks like one is the original's number too)
         return std::format("{:x}", value);
     }
 
@@ -925,7 +930,16 @@ compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_
             for (const char c : call() + "\n") sum = (sum ^ static_cast<std::uint8_t>(c)) * 0x100000001B3;
         });
         std::vector<bool> covered(own ? static_cast<std::size_t>(own->second - own->first) : 0);
-        if (own) uc->hook_add_code([&](core16::Uc&, std::uint64_t address, std::uint32_t) { covered[static_cast<std::size_t>(address - own->first)] = true; }, own->first, own->second - 1);
+        const std::set<std::uint64_t>* from_table = nullptr;   // the places the switch whose jump was run last has
+        bool past_table = false;
+        if (own)
+            uc->hook_add_code(
+                [&](core16::Uc&, std::uint64_t address, std::uint32_t) {
+                    covered[static_cast<std::size_t>(address - own->first)] = true;
+                    if (from_table != nullptr && !std::exchange(from_table, nullptr)->contains(address)) past_table = true;
+                    if (const auto table = context.tables.find(address); table != context.tables.end()) from_table = &table->second;
+                },
+                own->first, own->second - 1);
         std::string fault;
         const std::string exit = machine.run(most_steps, &fault);
         if (traced != nullptr && !fault.empty())
@@ -938,6 +952,8 @@ compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_
         }
         fp.exit = exit;
         fp.truncated = exit == compare::kExitTruncated;
+        // (a compiler leaves a switch's test out where the value has no other: what the original does with one is no behaviour of the program's)
+        if (past_table || (from_table != nullptr && !fp.truncated)) fp.err = "a switch was given a value its table has nothing for";
         for (std::size_t k = 0; k < covered.size(); ++k)
             if (covered[k]) fp.cov.push_back(static_cast<std::int64_t>(own->first + k));
         if (exit == compare::kExitReturned) {
@@ -998,9 +1014,17 @@ compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_
         std::string more;
         for (const std::uint64_t page : machine.pages()) {
             if (page < kStackBase && page + 0x1000000 >= kStackBase) continue;
-            const Bytes now = uc->mem_read(page, kPage);
+            Bytes now = uc->mem_read(page, kPage);
             const ByteView was = machine.filled(page);
             if (std::ranges::equal(now, was)) continue;
+            // (what it stored behind a pointer that is a small number, as an allocator answers in some runs, is not at multiples of 8: such an address there)
+            for (std::size_t at = 1; at + 8 <= kPage; ++at) {
+                if (at % 8 == 0) continue;
+                std::uint64_t value = 0;
+                std::memcpy(&value, now.data() + at, 8);
+                if (value < kStackBase || value >= 0x100000000) continue;
+                if (const std::uint64_t as = same(value); as != value && std::memcmp(now.data() + at, was.data() + at, 8) != 0) std::memcpy(now.data() + at, &as, 8), at += 7;
+            }
             for (std::size_t at = 0; at < kPage; at += 8) {
                 std::uint64_t value = 0, before = 0;
                 std::memcpy(&value, now.data() + at, 8);
@@ -2015,6 +2039,8 @@ void described(Win64Lane::Context& context, const formats::pe::Image& image) {
                 else if (const auto on_stack = kept.stack.find(static_cast<std::uint32_t>(k)); on_stack != kept.stack.end()) on_stack->second = std::min(on_stack->second, bytes);
             }
     }
+    for (const auto& [jump, places] : formats::pe_x64_flow::tables(image, starts))
+        for (const std::uint32_t to : places) context.tables[context.original.base + jump].insert(context.original.base + to);
     Win64Lane::finish(context, addresses);
 }
 

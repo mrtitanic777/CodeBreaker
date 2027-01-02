@@ -42,9 +42,9 @@ int bytes_of(std::string_view type) {
 const std::set<std::string, std::less<>> kVectorPairs = {
     "packssdw", "packsswb", "packuswb", "pmulhw",  "pmulhuw", "pmullw",  "psubusw", "psubusb", "paddusw", "paddusb", "psubsw",  "psubsb",    "paddsw", "paddsb", "pavgb",
     "pavgw",    "pmaxub",   "pminub",   "pmaxsw",  "pminsw",  "pmuludq", "pshufb",  "pmaddwd", "psadbw",  "pmaddubsw", "addps",  "subps",    "mulps",  "divps",
-    "addpd",    "subpd",    "mulpd",    "divpd",   "minps",   "maxps",   "minpd",   "maxpd"};
+    "addpd",    "subpd",    "mulpd",    "divpd",   "minps",   "maxps",   "minpd",   "maxpd",  "aesenc",  "aesenclast", "aesdec", "aesdeclast"};
 const std::set<std::string, std::less<>> kVectorShifts = {"psraw", "psrad", "psrlw", "psrld", "psrlq", "psllw", "pslld", "psllq"};
-const std::set<std::string, std::less<>> kVectorShuffles = {"pshuflw", "pshufhw", "pshufd"};   // (the register's old value first, which is all written)
+const std::set<std::string, std::less<>> kVectorShuffles = {"pshuflw", "pshufhw", "pshufd", "aeskeygenassist"};   // (the register's old value first, which is all written)
 
 // An expression's C, and what it is: a structure of `size` bytes' worth of value (wide), or a number as C has them.
 struct Value {
@@ -98,7 +98,7 @@ public:
             std::size_t end = k;
             while (end < text.size() && word_char(text[end])) ++end;
             const std::string_view w = text.substr(k, end - k);
-            if (names.arrays.contains(w) || names.pointers.contains(w) || kVectorPairs.contains(w) || kVectorShifts.contains(w) || kVectorShuffles.contains(w)) return true;
+            if (names.arrays.contains(w) || names.pointers.contains(w) || kVectorPairs.contains(w) || kVectorShifts.contains(w) || kVectorShuffles.contains(w) || w == "aesimc") return true;
             if (bytes_of(w) > 8 || wide_field(w)) return true;
             if (w.size() > 3 && w[0] == '_' && w.back() == '_' && k > 0 && text[k - 1] == '.' && piece(w) && piece(w)->second > 8) return true;
             for (const std::string_view f : {"SUB", "ZEXT", "SEXT", "CONCAT"})
@@ -376,9 +376,15 @@ private:
             at_ = past_quoted(s_, at_);
             return {std::string(s_.substr(from, at_ - from)), 0, false};
         }
-        const std::string w(word_here());
+        std::string w(word_here());
         if (w.empty()) throw Unknown{};
         at_ += w.size();
+        // (`3.9e-323`: the sign is the number's)
+        if (w[0] >= '0' && w[0] <= '9' && !w.starts_with("0x")) {
+            if (at_ < s_.size() && s_[at_] == '.') w += s_[at_++], w += word_here(), at_ += word_here().size();
+            if (w.back() == 'e' && at_ + 1 < s_.size() && (s_[at_] == '-' || s_[at_] == '+') && s_[at_ + 1] >= '0' && s_[at_ + 1] <= '9') w += s_[at_++], w += word_here(), at_ += word_here().size();
+            return after({w, 0, false}, w);
+        }
         const bool called = at_ < s_.size() && s_[at_] == '(';
         if (called) return call(w, arguments(bracketed()));
         if (const auto a = names_.arrays.find(w); a != names_.arrays.end()) {
@@ -477,6 +483,7 @@ private:
             const std::string by = args[1].wide ? narrow(args[1], 0, 8) : args[1].c;
             return {std::format("__cb_w_{}({}, (int)({}))", name, widened(args[0]), by), 16, true};
         }
+        if (name == "aesimc" && args.size() == 1) return {std::format("__cb_w_aesimc({})", widened(args[0])), 16, true};
         if (kVectorShuffles.contains(name) && args.size() >= 2 && args.size() <= 3 && !args.back().wide)
             return {std::format("__cb_w_{}({}, (int)({}))", name, widened(args[args.size() - 2]), args.back().c), 16, true};
         std::string list;
@@ -545,6 +552,42 @@ std::optional<std::string> statement(const std::string& s, const Names& names) {
 }
 
 }  // namespace
+
+std::string_view aes_header() {
+    static constexpr std::string_view kText = R"CBR(/* the AES instructions */
+static const uint1 __cb_aes_s[256] = {
+  99,124,119,123,242,107,111,197,48,1,103,43,254,215,171,118,202,130,201,125,250,89,71,240,173,212,162,175,156,164,114,192,
+  183,253,147,38,54,63,247,204,52,165,229,241,113,216,49,21,4,199,35,195,24,150,5,154,7,18,128,226,235,39,178,117,
+  9,131,44,26,27,110,90,160,82,59,214,179,41,227,47,132,83,209,0,237,32,252,177,91,106,203,190,57,74,76,88,207,
+  208,239,170,251,67,77,51,133,69,249,2,127,80,60,159,168,81,163,64,143,146,157,56,245,188,182,218,33,16,255,243,210,
+  205,12,19,236,95,151,68,23,196,167,126,61,100,93,25,115,96,129,79,220,34,42,144,136,70,238,184,20,222,94,11,219,
+  224,50,58,10,73,6,36,92,194,211,172,98,145,149,228,121,231,200,55,109,141,213,78,169,108,86,244,234,101,122,174,8,
+  186,120,37,46,28,166,180,198,232,221,116,31,75,189,139,138,112,62,181,102,72,3,246,14,97,53,87,185,134,193,29,158,
+  225,248,152,17,105,217,142,148,155,30,135,233,206,85,40,223,140,161,137,13,191,230,66,104,65,153,45,15,176,84,187,22
+};
+static const uint1 __cb_aes_back[256] = {
+  82,9,106,213,48,54,165,56,191,64,163,158,129,243,215,251,124,227,57,130,155,47,255,135,52,142,67,68,196,222,233,203,
+  84,123,148,50,166,194,35,61,238,76,149,11,66,250,195,78,8,46,161,102,40,217,36,178,118,91,162,73,109,139,209,37,
+  114,248,246,100,134,104,152,22,212,164,92,204,93,101,182,146,108,112,72,80,253,237,185,218,94,21,70,87,167,141,157,132,
+  144,216,171,0,140,188,211,10,247,228,88,5,184,179,69,6,208,44,30,143,202,63,15,2,193,175,189,3,1,19,138,107,
+  58,145,17,65,79,103,220,234,151,242,207,206,240,180,230,115,150,172,116,34,231,173,53,133,226,249,55,232,28,117,223,110,
+  71,241,26,113,29,41,197,137,111,183,98,14,170,24,190,27,252,86,62,75,198,210,121,32,154,219,192,254,120,205,90,244,
+  31,221,168,51,136,7,199,49,177,18,16,89,39,128,236,95,96,81,127,169,25,181,74,13,45,229,122,159,147,201,156,239,
+  160,224,59,77,174,42,245,176,200,235,187,60,131,83,153,97,23,43,4,126,186,119,214,38,225,105,20,99,85,33,12,125
+};
+static uint1 __cb_aes_mul(uint1 a, int by) { uint1 r = 0; for (; by; by >>= 1) { if (by & 1) r ^= a; a = (uint1)(a << 1 ^ (a >> 7) * 0x1B); } return r; }
+/* the columns of `a` mixed by the numbers of the first row (2 3 1 1, or 14 11 13 9 back) */
+static __cb_w __cb_aes_mix(__cb_w a, int p, int q, int r, int s) { __cb_w o; int c, i; for (c = 0; c < 16; c += 4) for (i = 0; i < 4; ++i) o.b[c + i] = __cb_aes_mul(a.b[c + i], p) ^ __cb_aes_mul(a.b[c + (i + 1) % 4], q) ^ __cb_aes_mul(a.b[c + (i + 2) % 4], r) ^ __cb_aes_mul(a.b[c + (i + 3) % 4], s); return o; }
+static __cb_w __cb_aes_rows(__cb_w a, const uint1 *by, int step) { __cb_w o; int i; for (i = 0; i < 16; ++i) o.b[i] = by[a.b[(i + step * (i % 4) + 16) % 16]]; return o; }
+static __cb_w __cb_w_aesenclast(__cb_w a, __cb_w key) { return __cb_wxor(__cb_aes_rows(a, __cb_aes_s, 4), key); }
+static __cb_w __cb_w_aesenc(__cb_w a, __cb_w key) { return __cb_wxor(__cb_aes_mix(__cb_aes_rows(a, __cb_aes_s, 4), 2, 3, 1, 1), key); }
+static __cb_w __cb_w_aesdeclast(__cb_w a, __cb_w key) { return __cb_wxor(__cb_aes_rows(a, __cb_aes_back, -4), key); }
+static __cb_w __cb_w_aesimc(__cb_w a) { return __cb_aes_mix(a, 14, 11, 13, 9); }
+static __cb_w __cb_w_aesdec(__cb_w a, __cb_w key) { return __cb_wxor(__cb_w_aesimc(__cb_aes_rows(a, __cb_aes_back, -4)), key); }
+static __cb_w __cb_w_aeskeygenassist(__cb_w a, int round) { __cb_w o; int i, k; for (k = 0; k < 2; ++k) for (i = 0; i < 4; ++i) { o.b[8 * k + i] = __cb_aes_s[a.b[8 * k + 4 + i]]; o.b[8 * k + 4 + i] = __cb_aes_s[a.b[8 * k + 4 + (i + 1) % 4]] ^ (i == 0 ? (uint1)round : 0); } return o; }
+)CBR";
+    return kText;
+}
 
 std::string_view wide_header() {
     static constexpr std::string_view kText = R"CBR(/* values of 9 to 16 bytes (a vector register's), which C has no numbers for: sixteen bytes by value, those above the value's own zero */

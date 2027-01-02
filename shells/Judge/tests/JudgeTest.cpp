@@ -2,12 +2,14 @@
 // the judge has nothing in it that makes a build.
 #include "JudgeProgram.hpp"
 
+#include "core/error.hpp"
 #include "core/fs.hpp"
 #include "engine/judge_program.hpp"
 #include "store/function_store.hpp"
 #include "store/judge_seat.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -56,6 +58,14 @@ bool HasMakers(const char* program) {
 // match there, writes down whether it could, and says it judged a function to be right.
 int PretendJudge(const char* program, const char* handed) {
     const std::filesystem::path folder = std::filesystem::path(program).parent_path();
+    // (where a function is to stop the judge: it does, unless the judge runs none of them itself, which is the last thing it is told)
+    if (std::filesystem::exists(folder / "stops")) {
+        std::ifstream job(std::filesystem::path(handed) / "job.txt");
+        std::string word, last;
+        while (job >> word) last = word;
+        std::ofstream(folder / "asked", std::ios::app) << last;
+        if (last != "1") std::_Exit(3);
+    }
     cb::store::FunctionStore store(folder / "functions.sqlite", folder / "db");
     std::ofstream(folder / "tried") << (Records(store, "3000", "equivalent") || Records(store, "3000", "consistent") ? "recorded" : "refused");
     cb::jobs::TokenWriter report;   // (as engine/judge_program.cpp reads it: three texts, three counts, four times, the tally)
@@ -80,6 +90,24 @@ void TestAskingRecordsNothing(cb::store::FunctionStore& store, const std::filesy
         std::fprintf(stderr, "%s\n", e.what());
         EXPECT(!"the judge was asked");
     }
+    // A judge that is stopped is asked once more, with the functions in processes of their own; without those it says so.
+    std::ofstream(folder / "stops") << "";
+    try {
+        EXPECT(cb::engine::judge_in_program(cb::config::Config::load(folder), folder / "m.dll", made, services, true).judged == 1);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+        EXPECT(!"the judge was asked again");
+    }
+    std::string asked;
+    std::ifstream(folder / "asked") >> asked;
+    EXPECT(asked == "01");
+    bool said = false;
+    try {
+        (void)cb::engine::judge_in_program(cb::config::Config::load(folder), folder / "m.dll", made, services, false);
+    } catch (const cb::ToolError&) {
+        said = true;
+    }
+    EXPECT(said);
     std::string tried;
     std::ifstream(folder / "tried") >> tried;
     EXPECT(tried == "refused");

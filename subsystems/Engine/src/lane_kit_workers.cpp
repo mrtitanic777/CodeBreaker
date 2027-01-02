@@ -8,6 +8,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <format>
+#include <fstream>
 #include <optional>
 #include <thread>
 
@@ -30,6 +32,8 @@ namespace {
 
 // A share must be worth a process: starting one and making the module again costs a few seconds.
 constexpr std::size_t kNamesPerShare = 4;
+// How many processes one share may use up, one after the other, where functions stop them.
+constexpr int kTurns = 20;
 
 int kit_judge_share(const jobs::Args& args) {
     jobs::TokenReader in(fs::read_text(fs::from_text(args.at(0))));
@@ -52,14 +56,15 @@ int kit_judge_share(const jobs::Args& args) {
     // quick functions takes more of them and all finish together.
     std::optional<file_lock::Tickets> claims;
     if (args.size() > 2) claims.emplace(fs::from_text(args.at(2)));
-    std::vector<std::string> mine;
-    jobs::TokenWriter body;
+    // Each answer is written as it is reached, after the name alone as it is begun: a function that stops the process costs itself, not the share.
+    std::ofstream answers(fs::from_text(args.at(1)), std::ios::binary);
     std::size_t in_turn = 0;
     const auto next = [&] { return claims ? static_cast<std::size_t>(claims->next()) : in_turn++; };
     for (std::size_t i = next(); i < names.size(); i = next()) {
         const std::string& name = names[i];
-        mine.push_back(name);
-        jobs::TokenWriter& out = body;
+        jobs::TokenWriter begun;
+        begun.text(name);
+        answers << begun.str() << ' ' << std::flush;
         store::Judgement j = store::not_run();
         if (have.contains(name)) {
             try {
@@ -69,13 +74,14 @@ int kit_judge_share(const jobs::Args& args) {
             }
         }
         if (trace) std::fprintf(stderr, "judge share: %s %s at %.2f s\n", name.c_str(), std::string(store::word(j.verdict)).c_str(), since());
-        out.text(name).text(store::word(j.verdict)).text(j.reason).integer(static_cast<std::int64_t>(j.limits.size()));
+        jobs::TokenWriter out;
+        out.text(store::word(j.verdict)).text(j.reason).integer(static_cast<std::int64_t>(j.limits.size()));
         for (const std::string& limit : j.limits) out.text(limit);
         out.text(j.detail).integer(j.within ? 1 : 0);
+        answers << out.str() << ' ' << std::flush;
     }
-    jobs::TokenWriter out;
-    out.integer(static_cast<std::int64_t>(mine.size()));
-    fs::write_text(fs::from_text(args.at(1)), out.str() + " " + body.str());
+    answers.close();
+    if (!answers) throw IoError(fs::from_text(args.at(1)), 0, "the answers could not be written");
     if (trace) std::fprintf(stderr, "judge share: done after %.2f s\n", since());
     return 0;
 }
@@ -127,10 +133,12 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
     // Only the lanes that run Unicorn have a lock to get round; the real-mode and cartridge lanes compare images or run CodeBreaker's own interpreters
     // (cheap, and a worker would assemble the whole program again for nothing).
     const std::string_view kind = batch.kind.name();
-    if (kind != "pe" && kind != "ne" && kind != "le" && kind != "powerpc") return std::nullopt;
+    if (kind != "pe" && kind != "ne" && kind != "le" && kind != "powerpc" && kind != "win64") return std::nullopt;
     const std::size_t workers =static_cast<std::size_t>(parallel::workers(impl_->config.worker_policy()));
-    const std::size_t shares = std::min(workers, batch.names.size() / kNamesPerShare);
-    if (shares < 2) return std::nullopt;   // (too few to share out: the caller's threads judge)
+    // (a judge that was stopped by one of the functions is started again with this: it only hands out, and a process that stops is followed by another)
+    const bool apart = env::flag("CB_JUDGE_APART");
+    const std::size_t shares = std::max<std::size_t>(apart ? 1 : 0, std::min(workers, batch.names.size() / kNamesPerShare));
+    if (shares < 2 && !apart) return std::nullopt;   // (too few to share out: the caller's threads judge)
     // One hand-over for the batch: the names, and the tickets the workers claim them by (see kit_judge_share).
     jobs::Handover hand("judge");
     jobs::TokenWriter in;
@@ -143,14 +151,13 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
     const stdfs::path claims = hand.file("claims");
     file_lock::Tickets::make(claims);
     file_lock::Tickets mine(claims);
-    std::vector<char> ok(shares, 0);
     std::vector<std::thread> running;
+    const auto answers_of = [&](std::size_t share, int turn) { return std::format("out{}_{}.txt", share, turn); };
     for (std::size_t s = 0; s < shares; ++s) {
         running.emplace_back([&, s] {
             try {
-                const jobs::WorkerResult r = impl_->launcher->run("lane-judge", {fs::to_text(hand.file("in.txt")), fs::to_text(hand.file("out" + std::to_string(s) + ".txt")),
-                                                                                  fs::to_text(claims)});
-                ok[s] = r.ok();
+                for (int turn = 0; turn < (apart ? kTurns : 1); ++turn)
+                    if (impl_->launcher->run("lane-judge", {fs::to_text(hand.file("in.txt")), fs::to_text(hand.file(answers_of(s, turn))), fs::to_text(claims)}).ok()) break;
             } catch (const Error& e) {
                 log::warn(std::format("reconstruct: a judging worker did not start: {}", e.what()));
             }
@@ -166,7 +173,7 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
             return batch.names.size();
         }
     };
-    for (std::uint64_t i = next(); i < batch.names.size(); i = next()) {
+    for (std::uint64_t i = apart ? batch.names.size() : next(); i < batch.names.size(); i = next()) {
         try {
             out.emplace(batch.names[i], batch.built.judge(batch.names[i]));
         } catch (const std::exception& e) {   // isolation boundary: one function
@@ -175,24 +182,31 @@ std::optional<std::map<std::string, store::Judgement>> LaneKit::judge_apart(cons
         }
     }
     for (std::thread& t : running) t.join();
-    for (std::size_t s = 0; s < shares; ++s) {
-        if (!ok[s]) continue;   // (the functions it took are given no answer: not run, as a dead worker's were)
-        try {
-            jobs::TokenReader answer(hand.read("out" + std::to_string(s) + ".txt"));
-            for (std::int64_t n = answer.integer(); n > 0; --n) {
-                const std::string name = answer.text();
-                store::Judgement j;
-                j.verdict = store::parse_verdict(answer.text()).value_or(store::Verdict::Inconclusive);
-                j.reason = answer.text();
-                for (std::int64_t k = answer.integer(); k > 0; --k) j.limits.push_back(answer.text());
-                j.detail = answer.text();
-                j.within = answer.integer() != 0;
-                out.emplace(name, std::move(j));
+    for (std::size_t s = 0; s < shares; ++s)
+        for (int turn = 0; turn < kTurns; ++turn) {
+            std::error_code ec;
+            if (!stdfs::exists(hand.file(answers_of(s, turn)), ec)) break;
+            try {
+                jobs::TokenReader answer(hand.read(answers_of(s, turn)));
+                while (answer.remaining() > 0) {
+                    const std::string name = answer.text();
+                    if (answer.remaining() == 0) {
+                        log::warn(std::format("reconstruct: judging {} stopped the process that did it", name));
+                        out.emplace(name, store::not_run());
+                        break;
+                    }
+                    store::Judgement j;
+                    j.verdict = store::parse_verdict(answer.text()).value_or(store::Verdict::Inconclusive);
+                    j.reason = answer.text();
+                    for (std::int64_t k = answer.integer(); k > 0; --k) j.limits.push_back(answer.text());
+                    j.detail = answer.text();
+                    j.within = answer.integer() != 0;
+                    out.emplace(name, std::move(j));
+                }
+            } catch (const Error& e) {
+                log::warn(std::format("reconstruct: a judging worker's answer did not read: {}", e.what()));
             }
-        } catch (const Error& e) {
-            log::warn(std::format("reconstruct: a judging worker's answer did not read: {}", e.what()));
         }
-    }
     return out;
 }
 

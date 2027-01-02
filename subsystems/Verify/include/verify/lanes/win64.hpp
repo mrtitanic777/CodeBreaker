@@ -56,7 +56,7 @@ public:
     // (GS) and the shared user data, a system call answered and recorded (its number and arguments), an import that returns a
     // pointer given one into the scratch memory. 9: memory is there wherever the code reaches, a call to where no code is is answered,
     // runs with every callee answered (Vector::alone), an address in the frame is the same on both sides, a refused callee is the original's.
-    static constexpr int kRev = 34;
+    static constexpr int kRev = 36;
     static constexpr std::size_t kArguments = 6;                              // RCX, RDX, R8, R9 and two on the stack
     static constexpr std::uint64_t kStackBase = 0x10000000, kStackSize = 0x400000;
     static constexpr std::uint64_t kScratchBase = 0x20000000, kScratchSize = 0x10000;   // where pointer arguments are aimed
@@ -72,6 +72,7 @@ public:
     // The thread's environment block (GS's base: itself at 0x30, the process's block at 0x60), the process's, and the page of data the
     // kernel shares with every process (KUSER_SHARED_DATA, whose byte at 0x308 says how a system call is made: 0, `syscall`).
     static constexpr std::uint64_t kTebBase = 0x30000000, kTebSize = 0x2000;
+    static constexpr std::uint64_t kThreadBase = 0x38000000;                  // Unix's: what FS is based on, whose first word is its own address (its variables are below)
     static constexpr std::uint64_t kPebBase = kTebBase + kTebSize, kPebSize = 0x1000;
     static constexpr std::uint64_t kSharedUserData = 0x7FFE0000, kSharedUserDataSize = 0x1000;
     static constexpr std::uint64_t kProcessId = 0x1A4, kThreadId = 0x1A8;
@@ -175,6 +176,7 @@ public:
         // ... and of these only so many bytes, as the C of that function says (its own verdict is on that): {the function: {which integer argument: bytes}}.
         // `mov ebx, esi` hands on a `char` with whatever its caller left above it.
         std::map<std::uint64_t, std::map<std::size_t, std::uint8_t>> narrow;
+        std::map<std::uint64_t, std::set<std::uint64_t>> tables;                  // where each switch of the original goes on to, by its jump
         // ---- made by finish() of the above
         Image running;                                 // the original with such a jump only where a function that never returns starts: a run ends there
         Image alone;                                   // the original with a jump to its landing where each of `callees` starts

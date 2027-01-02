@@ -9,6 +9,7 @@
 
 #include "core/bytes.hpp"
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
@@ -728,6 +729,12 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
         for (const std::string& n : fresh)
             if (in_build.contains(n))
                 to_judge.push_back(n);
+        // (a few of them, to see what a change did to those: nothing is recorded)
+        const std::optional<std::string> only = env::get("CB_JUDGE_ONLY");
+        if (only)
+            for (const auto& [n, why] : built.missing) cb::err("{}: not built: {}\n", n, why);
+        if (only)
+            std::erase_if(to_judge, [&, chosen = text::split(*only, ',')](const std::string& n) { return std::ranges::find(chosen, std::string_view(n)) == chosen.end(); });
         if (stopping())
             throw Stopped();
         tell(Step::Judging, 0, to_judge.size());
@@ -806,7 +813,10 @@ Outcome Reconstructor::judge(const std::filesystem::path& module_path, Made made
                             beside_originals.insert(n);
                         }
         }
-        if (stopped)
+        if (only)
+            for (const auto& [n, j] : judged)
+                cb::err("{}: {} {} {}\n", n, store::word(j.verdict), j.reason, j.detail);
+        if (stopped || only)
             throw Stopped();
         tell(Step::Judging, to_judge.size(), to_judge.size());
         for (const std::string& n : to_judge) {

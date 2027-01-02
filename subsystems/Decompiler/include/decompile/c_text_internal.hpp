@@ -58,6 +58,7 @@ std::string variadic_body(const std::string& text);
 // Where a stack variable is, from its name: `xStack_30` at -0x30 from where the stack was at entry.
 std::optional<std::int64_t> stack_place(std::string_view name);
 std::string_view wide_header();
+std::string_view aes_header();   // (after it, where a text has `__cb_w_aes...`)
 // Each text followed by a line break.
 std::string lines_of(const std::vector<std::string>& v);
 
