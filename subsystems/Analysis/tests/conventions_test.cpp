@@ -518,6 +518,27 @@ CB_TEST("analyze.conventions.functions_that_leave_eax_as_it_was_give_nothing", [
     CB_CHECK(nothing(true, {}).empty());             // a caller reads what the last call left, through the function that ends with it
 });
 
+// COMCTL32's BFEF3C61 uses its argument through EAX and returns with it, or calls something; BFED90F7 ends in a call on both ways. Nobody reads what they leave.
+CB_TEST("analyze.conventions.functions_whose_code_shows_no_result_give_nothing", [] {
+    const auto nothing = [](std::initializer_list<int> body, std::initializer_list<int> behind = {}) {
+        test::Asm a(0x401000);
+        a.raw({0x6A, 0}).call(0x401020).raw(behind).raw({0x33, 0xC0, 0xC3}).pad_to(0x401020);   // push 0 / call 401020 / `behind` / xor eax, eax / ret
+        a.raw({0x8B, 0x44, 0x24, 0x04}).raw(body).raw({0xC2, 0x04, 0}).pad_to(0x401040);        // mov eax, [esp + 4] / `body` / ret 4
+        a.raw({0xB8, 1, 0, 0, 0, 0xC3}).pad_to(0x401060);                                       // mov eax, 1 / ret
+        Image image = program(a, {0x401000, 0x401020, 0x401040}, 0x401060);
+        image.discover();
+        return cv::give_nothing(image, cv::functions(image, call_graph::build(image)), {}).contains(0x401020);
+    };
+    const std::initializer_list<int> uses = {0xF6, 0x40, 0x2C, 0x02, 0x75, 0x05, 0xE8, 0x11, 0, 0, 0};   // test byte [eax + 2Ch], 2 / jne the ret / call 401040
+    CB_CHECK(nothing(uses));
+    CB_CHECK(nothing({0xE8, 0x17, 0, 0, 0}));            // call 401040: what that left
+    CB_CHECK(!nothing(uses, {0x85, 0xC0}));              // test eax, eax behind the call of it
+    CB_CHECK(!nothing({}));                              // the value is loaded to be given back
+    CB_CHECK(!nothing({0x85, 0xC0, 0x75, 0x05, 0xB8, 5, 0, 0, 0}));   // test eax, eax / jne the ret / mov eax, 5
+    CB_CHECK(!nothing({0x40}));                          // inc eax
+    CB_CHECK(!nothing({0x8B, 0xC1, 0xC7, 0x00, 0, 0x30, 0x40, 0}));   // mov eax, ecx / mov dword [eax], 403000h: a constructor
+});
+
 // KERNEL32's BFF7426D leaves a critical section; its callers have their results in EAX as they call it.
 CB_TEST("analyze.conventions.a_function_that_puts_eax_away_and_takes_it_back_keeps_it", [] {
     const auto keeps = [](std::initializer_list<int> body) {

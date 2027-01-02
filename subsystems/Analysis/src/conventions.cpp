@@ -863,8 +863,10 @@ namespace {
 constexpr Va kElsewhere = -1;
 
 // Where the value in a register (EAX or EDX) can come from, before each instruction of a function: 0 stands for the caller's own, a function's start for what a
-// call of it left, kElsewhere for what a call of anything else did. A value the function gave it itself is not told. A call of one in `keeps` changes nothing.
-std::vector<std::set<Va>> sources_of(const std::string& reg, const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Facts& facts, const std::set<Va>& keeps = {}) {
+// call of it left, kElsewhere for what a call of anything else did. A value the function gave it itself is not told, or, with `own`, as ~the address of the
+// instruction. A call of one in `keeps` changes nothing.
+std::vector<std::set<Va>> sources_of(const std::string& reg, const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Facts& facts, const std::set<Va>& keeps = {},
+                                     bool own = false) {
     std::vector<std::set<Va>> before(fn.insns.size());
     std::vector<bool> reached(fn.insns.size(), false);
     std::vector<std::size_t> work;
@@ -886,6 +888,7 @@ std::vector<std::set<Va>> sources_of(const std::string& reg, const Function& fn,
             if (!ins.target || !keeps.contains(*ins.target)) sources = {ins.target && facts.contains(*ins.target) ? *ins.target : kElsewhere};
         } else if (ins.writes.contains(reg) || (ins.mnemonic.starts_with("pop") && (ins.operands.empty() || (is_register(ins.operands[0]) && fam(ins.operands[0].reg) == reg)))) {
             sources.clear();
+            if (own) sources.insert(~ins.addr);
         }
         if (ins.flow == Flow::Return) continue;
         if (ins.target && ins.flow != Flow::Call) flows(*ins.target, sources);
@@ -948,24 +951,37 @@ std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& 
     for (const auto& [at, pointer] : image.pointer_list())
         if (pointer.target && facts.contains(*pointer.target)) used.insert(*pointer.target);
     std::map<Va, std::set<Va>> left;   // a function -> what EAX can hold where it returns, or goes on to another
+    std::set<Va> shows;                // the functions with a value that is there to be given back: nothing else reads it. And those that go on nobody knows where
     for (const auto& [start, fact] : facts) {
         const Function& fn = image.function(start);
         const std::unordered_map<Va, std::size_t> index = index_of(fn);
-        const std::vector<std::set<Va>> sources = sources_of("eax", fn, index, facts, keeps);
+        const std::vector<std::set<Va>> sources = sources_of("eax", fn, index, facts, keeps, true);
+        std::set<Va> read;   // its own values its code reads
         for (std::size_t i = 0; i < fn.insns.size(); ++i) {
             const Instruction& ins = fn.insns[i];
+            if (ins.reads.contains("eax") && !sets_constant(ins)) read.insert(sources[i].begin(), sources[i].end());
             const bool away = (ins.flow == Flow::Jump || ins.flow == Flow::CondJump) && ins.target && !index.contains(*ins.target);
             const bool unknown = ins.flow == Flow::Jump && !ins.target && !has_table(fn, ins);
             const auto to = ins.target ? facts.find(*ins.target) : facts.end();
             const bool given = ins.flow == Flow::Call && to != facts.end() && takes_eax(to->second);
             if (given || away || unknown || (ins.reads.contains("eax") && !sets_constant(ins)))
                 for (const Va from : sources[i])
-                    if (from != 0) used.insert(from);
+                    if (from > 0) used.insert(from);
+            // (and a method's `mov eax, ecx`, which a constructor gives back whoever reads it)
+            const bool object = ins.mnemonic == "mov" && ins.operands.size() == 2 && is_register(ins.operands[0]) && ins.operands[0].reg == "eax" && is_register(ins.operands[1]) &&
+                                std::ranges::find(fact.reg_args, "ecx") != fact.reg_args.end();
+            if (unknown || object || (away && to == facts.end())) shows.insert(start);
             if (ins.flow == Flow::None)
                 for (const Operand& o : ins.operands)
                     if (is_immediate(o) && facts.contains(o.value)) used.insert(o.value);
             if (ins.flow == Flow::Return) left[start].insert(sources[i].begin(), sources[i].end());
             if (away && to != facts.end()) left[start].insert(*ins.target);
+        }
+        if (const auto at = left.find(start); at != left.end()) {
+            if (std::ranges::any_of(at->second, [&](Va from) { return from < kElsewhere && !read.contains(from); })) shows.insert(start);
+            std::erase_if(at->second, [](Va from) { return from < kElsewhere; });
+        } else {
+            shows.insert(start);   // (it never returns)
         }
     }
     const auto grow = [&](std::set<Va>& set, const auto& more) {
@@ -980,7 +996,8 @@ std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& 
     grow(out, [&](Va start, const std::set<Va>& sources) {
         const Fact& fact = facts.at(start);
         if (used.contains(start) || fact.result == ResultKind::Float || fact.result == ResultKind::Wide || takes_eax(fact)) return;
-        if (std::ranges::any_of(sources, [&](Va from) { return from == 0 || out.contains(from); })) out.insert(start);
+        // (COMCTL32's sub_023C61: `mov eax, [esp + 4] / test byte [eax + 2Ch], 2 / jne the ret`, or what a call of ImageList_... left. It gave back its argument)
+        if (!shows.contains(start) || std::ranges::any_of(sources, [&](Va from) { return from == 0 || out.contains(from); })) out.insert(start);
     });
     return out;
 }

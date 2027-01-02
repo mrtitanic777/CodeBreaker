@@ -91,7 +91,8 @@ Facts functions(Image& image, const call_graph::Graph& graph);
 
 // The functions of a 32-bit module that give nothing back: on one of their ways out EAX holds what the caller had in it, or what such a function left, and no
 // code of the module reads their result (`kept`: functions whose result is somebody's, read or not seen). GDI32's BFF497EB gives a value on some ways and
-// leaves EAX alone on another.
+// leaves EAX alone on another. Nor do those nothing of whose code shows a result: wherever they return, EAX has what a call left there or a value they used for
+// something else themselves (COMCTL32's BFEF3C61, BFED90F7).
 std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& kept);
 
 // The functions of a 32-bit module that put EAX on the stack before they touch it and take it from there as the last thing they do, with no branch between: EAX is
