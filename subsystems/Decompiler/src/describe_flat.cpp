@@ -484,6 +484,8 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     // (One that is handed an object in ECX as well has no model here, and is left to the decompiler -- but for the C++ writer, which knows the object by its
     // table and lacks an argument where a call before it was given it. Not a count that is a guess: `printf("%d %d", a->legs(), a->speed())` pushes the
     // speed before it calls `legs`, which takes none)
+    // (A count that is sure is said in C too, whether or not ECX holds the object: without it all that is read by ESP after the call is off by what the call
+    // removed, and Pinball's FlipperRebounderControl1 took its return address for an argument.)
     // (In C a method whose object is surely in ECX is called as one, `(**(code_thiscall **)(*self + 0x18))(self)`: without it the method had whatever was in the
     // register. Task Manager of Windows NT 4.0 stopped at its first page.)
     // (And a call that has its first two arguments in ECX and EDX, `(**(code_fastcall **)(HalDispatchTable + 0x14))(disk,size,0x55,&found)`: the C handed the
@@ -491,7 +493,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     for (const auto& [site, call] : conventions.pointer_calls)
         if ((call.method || call.registers != 0) && !fold_pieces && !x64)
             lines.push_back(std::format("O\t{}\t{}\t{}\t{}", hx(site), hx(call.function), call.guessed ? -1 : call.bytes, call.registers == 2 ? "__fastcall" : "__thiscall"));
-        else if ((!call.object || (fold_pieces && !call.guessed)) && call.bytes >= 0) lines.push_back(std::format("O\t{}\t{}\t{}\t{}", hx(site), hx(call.function), call.bytes, call.caller_removes ? "__cdecl" : "__stdcall"));
+        else if ((!call.object || !call.guessed) && call.bytes >= 0) lines.push_back(std::format("O\t{}\t{}\t{}\t{}", hx(site), hx(call.function), call.bytes, call.caller_removes ? "__cdecl" : "__stdcall"));
     for (const auto& [site, targets] : conventions.unchecked_tables) {
         std::string joined;
         for (const Va to : targets) joined += (joined.empty() ? "" : ",") + hx(to);

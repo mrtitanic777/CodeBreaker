@@ -255,6 +255,35 @@ CB_TEST("analyze.pointer_calls.a_register_that_holds_one_of_two_functions", [] {
     CB_CHECK(!one_of_two(8, site).contains(site));   // (each takes off its own)
 });
 
+// SHELL32 of Windows NT 4, RegItems_AddToShellFolder: ECX only points at where the object is, and the object is pushed. The count was left out, and what the
+// function reads by ESP after the call was four bytes off.
+CB_TEST("analyze.pointer_calls.a_pointer_read_from_where_ecx_points_is_not_the_table_of_an_object_in_ecx", [] {
+    test::Asm pushed(kCode);
+    pushed.raw({0x8B, 0x4C, 0x24, 0x04, 0x8B, 0x01});   // mov ecx, [esp + 4] / mov eax, [ecx]
+    pushed.raw({0x50, 0x8B, 0x00});                     // push eax / mov eax, [eax]
+    const Va one = pushed.here();
+    pushed.raw({0xFF, 0x50, 0x04, 0xC2, 0x04, 0x00});   // call [eax + 4] / ret 4
+    const auto c = calls(pushed);
+    CB_CHECK(c.contains(one));
+    if (c.contains(one)) CB_CHECK(c.at(one).bytes == 4 && !c.at(one).object && !c.at(one).method);
+    test::Asm method(kCode);
+    method.raw({0x8B, 0x4C, 0x24, 0x04, 0x8B, 0x01});   // mov ecx, [esp + 4] / mov eax, [ecx]
+    method.raw({0x8B, 0x40, 0x14});                     // mov eax, [eax + 14h]
+    const Va two = method.here();
+    method.raw({0xFF, 0xD0, 0xC2, 0x04, 0x00});         // call eax / ret 4
+    const auto m = calls(method);
+    CB_CHECK(m.contains(two));
+    if (m.contains(two)) CB_CHECK(m.at(two).bytes == 0 && m.at(two).object);
+    test::Asm global(kCode);   // Pinball's FlipperRebounderControl1: the object is a variable of the program
+    global.raw({0xA1, 0x00, 0x00, 0x50, 0x00, 0x8B, 0x00});         // mov eax, [500000h] / mov eax, [eax]
+    global.raw({0x6A, 0x09, 0x8B, 0x0D, 0x00, 0x00, 0x50, 0x00});   // push 9 / mov ecx, [500000h]
+    const Va three = global.here();
+    global.raw({0xFF, 0x10, 0xC3});                                 // call [eax] / ret
+    const auto g = calls(global);
+    CB_CHECK(g.contains(three));
+    if (g.contains(three)) CB_CHECK(g.at(three).bytes == 4 && g.at(three).method);
+});
+
 // VSW6 of Windows NT 4: mGetByte's caller reads AX through a pointer, and with a byte returned the codes of a Word document came out as others.
 CB_TEST("analyze.pointer_calls.a_byte_widened_to_the_two_bytes_returned", [] {
     test::Asm wide(kCode);
