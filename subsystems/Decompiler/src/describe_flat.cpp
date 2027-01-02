@@ -6,6 +6,7 @@
 #include <array>
 #include <map>
 
+#include "analyze/conventions.hpp"
 #include "core/fs.hpp"
 #include "core/intmath.hpp"
 #include "core/log.hpp"
@@ -525,6 +526,11 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         if (registers) pop = *registers > 8 ? *registers - 8 : 0;
         else if (pop) pop_at_slot[static_cast<std::uint32_t>(imp.slot_va)] = *pop;
         lines.push_back(std::format("I\t{}\t{}\t{}{}", slot, c_name, pop ? *pop : -1, !registers ? "" : *registers > 4 ? "\t__fastcall" : "\t__thiscall"));
+        if (const std::int64_t bytes = registers ? *registers : pop.value_or(0); x86 && !x64 && bytes > 0 && analyze::conventions::gives_eight_bytes(name)) {   // (in EDX and EAX)
+            std::string sizes = "4";
+            for (std::int64_t k = 4; k < bytes; k += 4) sizes += ",4";
+            lines.push_back(std::format("P\t{}\t8i\t{}", slot, sizes));
+        }
         // x64: the arguments are not counted by a `ret N`; the header's declaration gives them, and their types (keyed by the slot)
         if (x64)
             if (const auto prototype = x64_prototype(knowledge.declared(name))) lines.push_back(std::format("P\t{}\t{}", slot, *prototype));

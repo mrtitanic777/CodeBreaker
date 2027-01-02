@@ -680,6 +680,21 @@ CB_TEST("analyze.conventions.a_result_whose_upper_half_is_read_is_one_of_64_bits
     CB_CHECK(wide(store, {0x90}).empty());                                            // the function leaves EDX alone
 });
 
+CB_TEST("analyze.conventions.the_systems_functions_of_64_bits_are_known_by_name", [] {
+    for (const char* name : {"RtlExtendedLargeIntegerDivide", "KeQueryPerformanceCounter", "MmGetPhysicalAddress", "ExInterlockedAddLargeInteger", "_atoi64", "ldiv"}) CB_CHECK(cv::gives_eight_bytes(name));
+    for (const char* name : {"RtlLargeIntegerToChar", "QueryPerformanceCounter", "RtlEnlargedUnsignedDivide", "", "lstrlenA"}) CB_CHECK(!cv::gives_eight_bytes(name));
+    // a function with such a name, and one that hands on what it left to a caller that reads EDX
+    test::Asm a(0x401000);
+    a.call(0x401040).raw({0x89, 0x15, 0, 0x30, 0x40, 0, 0xC3}).pad_to(0x401020);   // call 401040 / mov [403000h], edx / ret
+    a.raw({0x0F, 0x31, 0xC2, 0x08, 0}).pad_to(0x401040);                           // rdtsc / ret 8
+    a.raw({0x6A, 0, 0x6A, 1}).call(0x401020).raw({0xC3}).pad_to(0x401060);
+    Image image = program(a, {0x401000, 0x401020, 0x401040}, 0x401060);
+    image.discover();
+    cv::Facts facts = cv::functions(image, call_graph::build(image));
+    facts.at(0x401020).name = "RtlLargeIntegerNegate";
+    CB_CHECK(cv::wide_results(image, facts) == (std::set<Va>{0x401020, 0x401040}));
+});
+
 CB_TEST("analyze.conventions.a_compare_of_a_fixed_number_of_bytes_takes_no_flag_from_the_caller", [] {
     test::Asm a(0x401000);
     a.raw({0xB9, 0x10, 0, 0, 0, 0xF3, 0xA6, 0x0F, 0x94, 0xC0, 0xC3}).pad_to(0x401010);   // mov ecx, 10h / repe cmpsb / sete al / ret

@@ -5386,6 +5386,11 @@ bool FuncCallSpecs::lateRestriction(const FuncProto &restrictedProto,vector<Varn
       return false;
   }
   if (restrictedProto.isOutputLocked()) {
+    // A result in two registers (EDX:EAX) is none of the outputs there are by now: what the call left in each was taken for something nobody set
+    // (Windows NT 4's File Manager, a loop round RtlExtendedLargeIntegerDivide). The analysis starts again, knowing what is called.
+    const Address &out = restrictedProto.getOutput()->getAddress();
+    if (restrictedProto.getOutput()->getType()->getMetatype() != TYPE_VOID && !out.isInvalid() && out.getSpace()->getType() == IPTR_JOIN)
+      return false;
     if (!transferLockedOutput(newoutput,restrictedProto))	// Redo all the varnode outputs (if possible)
       return false;
   }

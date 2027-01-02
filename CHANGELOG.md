@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **32-bit C: what the system gives back in 64 bits is 64 bits** (2027-01-02). `RtlExtendedLargeIntegerDivide`, `KeQueryPerformanceCounter`, `MmGetPhysicalAddress` and their like answer in
+  EDX and EAX; the C kept EAX only, and Windows NT 4's File Manager hung as it opened a drive. About 100 of its programs use one.
 - **A 32-bit program's assembly files stay assembly** (2027-01-02). Where the program's symbol file names the sources it was made of, `convert` writes those that were assembly (`trap.asm`, `colorpat.asm`) as
   assembly again, cut out of the byte-exact listing with their own names, for `ml /c /coff`; no C is written for them. `SOURCE_FILES.txt` lists them, and those that could not be cut with the reason.
 - **32-bit C: no function is nested too deep for an old compiler** (2027-01-02). More than 32 blocks within one another (AUTOCHK has 43) leave by a label instead.

@@ -992,8 +992,9 @@ constexpr Va kElsewhere = -1;
 // Where the value in a register (EAX or EDX) can come from, before each instruction of a function: 0 stands for the caller's own, a function's start for what a
 // call of it left, kElsewhere for what a call of anything else did. A value the function gave it itself is not told, or, with `own`, as ~the address of the
 // instruction. A call of one in `keeps` changes nothing.
+// `imports`: of these imports the call is told by the address of the import's slot.
 std::vector<std::set<Va>> sources_of(const std::string& reg, const Function& fn, const std::unordered_map<Va, std::size_t>& index, const Facts& facts, const std::set<Va>& keeps = {},
-                                     bool own = false) {
+                                     bool own = false, const std::set<Va>& imports = {}) {
     std::vector<std::set<Va>> before(fn.insns.size());
     std::vector<bool> reached(fn.insns.size(), false);
     std::vector<std::size_t> work;
@@ -1012,7 +1013,8 @@ std::vector<std::set<Va>> sources_of(const std::string& reg, const Function& fn,
         std::set<Va> sources = before[work.back()];
         work.pop_back();
         if (ins.flow == Flow::Call) {
-            if (!ins.target || !keeps.contains(*ins.target)) sources = {ins.target && facts.contains(*ins.target) ? *ins.target : kElsewhere};
+            const Va place = ins.target ? *ins.target : ins.operands.size() == 1 && is_memory(ins.operands[0]) && ins.operands[0].base.empty() && ins.operands[0].index.empty() ? ins.operands[0].value : 0;
+            if (!ins.target || !keeps.contains(*ins.target)) sources = {(ins.target && facts.contains(*ins.target)) || imports.contains(place) ? place : kElsewhere};
         } else if (ins.writes.contains(reg) || (ins.mnemonic.starts_with("pop") && (ins.operands.empty() || (is_register(ins.operands[0]) && fam(ins.operands[0].reg) == reg)))) {
             sources.clear();
             if (own) sources.insert(~ins.addr);
@@ -1129,13 +1131,39 @@ std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& 
     return out;
 }
 
+bool gives_eight_bytes(std::string_view name) {
+    static constexpr std::string_view kNames[] = {
+        "ExInterlockedAddLargeInteger", "ExInterlockedCompareExchange64", "ExInterlockedExchangeAddLargeInteger", "ExpInterlockedCompareExchange64", "ExpInterlockedExchangeAddLargeInteger",
+        "IoMapTransfer", "KeQueryPerformanceCounter", "MmGetPhysicalAddress", "RtlConvertLongToLargeInteger", "RtlConvertUlongToLargeInteger", "RtlEnlargedIntegerMultiply",
+        "RtlEnlargedUnsignedMultiply", "RtlExtendedIntegerMultiply", "RtlExtendedLargeIntegerDivide", "RtlExtendedMagicDivide", "RtlLargeIntegerAdd", "RtlLargeIntegerArithmeticShift",
+        "RtlLargeIntegerDivide", "RtlLargeIntegerNegate", "RtlLargeIntegerShiftLeft", "RtlLargeIntegerShiftRight", "RtlLargeIntegerSubtract", "ScsiPortConvertUlongToPhysicalAddress",
+        "ScsiPortGetPhysicalAddress", "_atoi64", "_filelengthi64", "_lseeki64", "_telli64", "_wtoi64", "div", "ldiv"};
+    return std::ranges::binary_search(kNames, name);
+}
+
 std::set<Va> wide_results(Image& image, const Facts& facts) {
-    std::set<Va> read, able;
+    std::set<Va> read, able, imports, out;
     std::map<Va, std::set<Va>> left;   // a function -> the calls whose EDX it can return with
     for (const auto& [start, fact] : facts) {
         const Function& fn = image.function(start);
+        for (const Instruction& ins : fn.insns) {
+            if (ins.target || (ins.flow != Flow::Call && ins.flow != Flow::Jump)) continue;
+            const std::optional<Va> slot = destination(image, ins);
+            if (!slot) continue;
+            const std::string whole = image.import_name(*slot);
+            if (!gives_eight_bytes(std::string_view(whole).substr(whole.find('!') + 1))) continue;   // (with no `!`, from its start)
+            imports.insert(*slot);
+            if (fn.insns.size() == 1) out.insert(start);   // (its stub: `jmp [import]`)
+        }
+        if (gives_eight_bytes(fact.name)) out.insert(start);
+    }
+    able.insert(imports.begin(), imports.end());
+    able.insert(out.begin(), out.end());
+    const std::set<Va> known_to = able;
+    for (const auto& [start, fact] : facts) {
+        const Function& fn = image.function(start);
         const std::unordered_map<Va, std::size_t> index = index_of(fn);
-        const std::vector<std::set<Va>> sources = sources_of("edx", fn, index, facts);
+        const std::vector<std::set<Va>> sources = sources_of("edx", fn, index, facts, {}, false, imports);
         bool returns = false, known = true;
         for (std::size_t i = 0; i < fn.insns.size(); ++i) {
             const Instruction& ins = fn.insns[i];
@@ -1152,14 +1180,14 @@ std::set<Va> wide_results(Image& image, const Facts& facts) {
     }
     for (std::size_t had = able.size() + 1; had != able.size();) {
         had = able.size();
-        std::erase_if(able, [&](Va start) { return !std::ranges::all_of(left[start], [&](Va from) { return able.contains(from); }); });
+        std::erase_if(able, [&](Va start) { return !known_to.contains(start) && !std::ranges::all_of(left[start], [&](Va from) { return able.contains(from); }); });
     }
-    std::set<Va> out;
     for (std::vector<Va> work(read.begin(), read.end()); !work.empty();) {
         const Va start = work.back();
         work.pop_back();
         if (able.contains(start) && out.insert(start).second) work.insert(work.end(), left[start].begin(), left[start].end());
     }
+    std::erase_if(out, [&](Va start) { return !facts.contains(start); });   // (the imports)
     return out;
 }
 

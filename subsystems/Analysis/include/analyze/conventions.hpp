@@ -101,8 +101,13 @@ std::set<Va> give_nothing(Image& image, const Facts& facts, const std::set<Va>& 
 std::set<Va> keep_eax(Image& image, const Facts& facts);
 
 // The functions of a 32-bit module that give back 64 bits, in EDX and EAX: a caller reads what the call left in EDX, and the function puts something there on every
-// way out. KERNEL32's BFF76994 adds two such numbers, QUARTZ's 7D1202C0 multiplies them.
+// way out. KERNEL32's BFF76994 adds two such numbers, QUARTZ's 7D1202C0 multiplies them. And those that have the name of a system function that does
+// (gives_eight_bytes), and the stubs of such imports.
 std::set<Va> wide_results(Image& image, const Facts& facts);
+
+// Whether a function of 32-bit Windows gives back 64 bits in EDX and EAX, by its name: a LARGE_INTEGER, a PHYSICAL_ADDRESS, a long long, a div_t. (Windows NT 4's
+// File Manager divides by 1,024 with RtlExtendedLargeIntegerDivide until nothing is left: of 32 bits alone, the upper half never changed, and it never ended.)
+bool gives_eight_bytes(std::string_view name);
 
 // Whether a 32-bit function's own code shows that it gives nothing back (false: nothing says so). Visual C++ without optimisation loads EAX just before it
 // jumps to the end, `return x;`, and a function that returns nothing comes there without; one with an exception frame puts the chain of handlers back with EAX.

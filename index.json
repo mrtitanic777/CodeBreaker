@@ -1089,10 +1089,10 @@
       ],
       "linked": true,
       "files": 85,
-      "lines": 22229,
+      "lines": 22389,
       "publicHeaderLines": 2919,
-      "largestFile": "src/pe_functions.cpp",
-      "largestFileLines": 1038
+      "largestFile": "src/pe_x64_arguments.cpp",
+      "largestFileLines": 1083
     },
     {
       "binary": "Formats.Xbox.dll",
@@ -1166,10 +1166,10 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 17206,
-      "publicHeaderLines": 2485,
+      "lines": 17254,
+      "publicHeaderLines": 2490,
       "largestFile": "src/conventions.cpp",
-      "largestFileLines": 1819
+      "largestFileLines": 1847
     },
     {
       "binary": "Build.lib",
@@ -1202,7 +1202,7 @@
       "exports": [],
       "linked": true,
       "files": 530,
-      "lines": 74780,
+      "lines": 74789,
       "publicHeaderLines": 3133,
       "largestFile": "tests/testdata/data_charmap_exe_segments.golden.c",
       "largestFileLines": 2449
@@ -1279,8 +1279,8 @@
       "exports": [],
       "linked": true,
       "files": 153,
-      "lines": 59933,
-      "publicHeaderLines": 4585,
+      "lines": 60024,
+      "publicHeaderLines": 4587,
       "largestFile": "src/cpp_l2.cpp",
       "largestFileLines": 8271
     },
@@ -2040,8 +2040,8 @@
       "exports": [],
       "linked": true,
       "files": 112,
-      "lines": 40301,
-      "publicHeaderLines": 5652,
+      "lines": 40371,
+      "publicHeaderLines": 5653,
       "largestFile": "src/gate16/isolated16.cpp",
       "largestFileLines": 2947
     },
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1579427,
+    "lines": 1579805,
     "exports": 117
   }
 }

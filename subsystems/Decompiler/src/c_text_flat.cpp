@@ -7,6 +7,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 
+#include "analyze/conventions.hpp"
 #include "core/error.hpp"
 #include "core/json.hpp"
 #include "core/regex.hpp"
@@ -601,8 +602,9 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         if (const auto registers = symbols::api_arguments::register_bytes(imports.at(n), n)) {   // (of the NT kernel: ECX, EDX, then the stack)
             std::string parameters = "int4 self";
             for (std::uint32_t at = 4; at < *registers; at += 4) parameters += at == 4 ? ",int4 second" : std::format(",int4 a{}", at / 4 - 1);
-            decls.push_back("int4 " + n + "(" + parameters + ");");
-            decls.push_back("#pragma aux " + n + " \"_*\" parm routine [ecx]" + (*registers > 4 ? " [edx]" : "") + " value [eax] modify [eax ecx edx];");
+            const bool eight = analyze::conventions::gives_eight_bytes(n);
+            decls.push_back((eight ? "int8 " : "int4 ") + n + "(" + parameters + ");");
+            decls.push_back("#pragma aux " + n + " \"_*\" parm routine [ecx]" + (*registers > 4 ? " [edx]" : "") + (eight ? " value [edx eax]" : " value [eax]") + " modify [eax ecx edx];");
             continue;
         }
         std::optional<std::int64_t> pop;
@@ -616,7 +618,7 @@ Compilable32 compilable32(Services& services, const std::filesystem::path& modul
         // (handed on as well as called, `p = HeapFree;`: the linker knows a function that removes its arguments by how many bytes they are, which an open list
         // does not say. OLE32, COMCTL32 and MSACM32 of Windows NT 4 did not link.)
         const bool listed = pop && (handed.contains(n) || (*pop > 0 && internal::handed_on(n, texts) && internal::called_with(n, static_cast<std::size_t>(*pop / 4), texts)));
-        decls.push_back(std::string("int ") + conventions::name_of(pop && *pop == 0 && !nothing ? conventions::Convention::Cdecl : conventions::Convention::Stdcall) + " " + n + "(" +
+        decls.push_back(std::string(analyze::conventions::gives_eight_bytes(n) ? "int8 " : "int ") + conventions::name_of(pop && *pop == 0 && !nothing ? conventions::Convention::Cdecl : conventions::Convention::Stdcall) + " " + n + "(" +
                         (listed ? text::join(std::vector<std::string>(static_cast<std::size_t>(*pop / 4), "int4"), ",") : std::string()) + ");");
     }
     for (const std::string& n : order) {   // each function, declared before any use
