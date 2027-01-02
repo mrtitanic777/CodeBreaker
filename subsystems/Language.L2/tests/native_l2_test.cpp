@@ -201,6 +201,37 @@ CB_TEST("translate.native_l2.an_expression_nested_deep_is_written_as_cpp", [] {
     CB_CHECK(std::ranges::count(text, '-') >= kDeep);
 });
 
+// A call inside a call inside a call: each argument is written once (written twice at every level, sixty levels never end).
+CB_TEST("translate.native_l2.calls_nested_deep_are_written_as_cpp", [] {
+    namespace ir = cb::translate::ir;
+    cb::Arena arena;
+    const ir::TypeP number = ir::i32_type();
+    const ir::SymP x = ir::make_sym(ir::SymKind::Param, "x", std::nullopt, false, number);
+    const ir::SymP self = ir::make_sym(ir::SymKind::Function, "f", std::nullopt, false, number);
+    constexpr int kDeep = 60;
+    ir::Node* e = ir::make(arena, ir::Name{.sym = x}, number);
+    std::string wanted = "x";
+    for (int i = 0; i < kDeep; ++i) {
+        ir::Call call;
+        call.target = ir::make(arena, ir::Name{.sym = self});
+        call.args = {e};
+        e = ir::make(arena, std::move(call), number);
+        wanted = "f(" + wanted + ")";
+    }
+    ir::MethodDecl f;
+    f.sym = self;
+    f.name = "f";
+    f.kind = "function";
+    f.ret = number;
+    f.params = {ir::make(arena, ir::Param{.sym = x, .type = number})};
+    f.body = ir::make(arena, ir::Block{.stmts = {ir::make(arena, ir::Return{.expr = e})}});
+    ir::Unit unit;
+    unit.lang = "cpp";
+    unit.types = {ir::make(arena, std::move(f))};
+    ir::Node* units[] = {ir::make(arena, std::move(unit))};
+    CB_CHECK(cb::translate::cpp17tree::native::write(units).text.find("return " + wanted + ";") != std::string::npos);
+});
+
 CB_TEST("translate.native_l2.brackets_and_conditions", [] {
     const nl::Library* lib = library();
     if (lib == nullptr) return;
@@ -513,6 +544,26 @@ CB_TEST("translate.native_l2.an_array_of_four_bytes_is_copied_as_a_number", [] {
     given.struct_sizes = &sizes;
     const std::string text = lib->function(doc, moved_all(), given, nullptr);
     CB_CHECK_EQ(text.find("*(int4 *)a1_00 = *(int4 *)axVar1") != std::string::npos ? std::string() : text, std::string());
+});
+
+// A structure of four bytes is given half of a wider number: C has no such assignment. (The C library's _winput, in WINCHAT of Windows NT 4.)
+CB_TEST("translate.native_l2.a_structure_is_given_part_of_a_number", [] {
+    const nl::Library* lib = library();
+    if (lib == nullptr) return;
+    const std::set<std::string> none;
+    const std::map<std::string, std::int64_t> sizes = {{"s_X", 4}};
+    const Json held = Json{{"kind", "class"}, {"name", "s_X"}}, pointer = ptr(held, "near"), wide = Json{{"kind", "class"}, {"name", "xunknown8"}};
+    const auto named = [&](const char* node, const char* name, const Json& type) { return Json{{"node", node}, {"sym", Json{{"kind", "local"}, {"name", name}}}, {"type", type}}; };
+    const Json place = Json{{"node", "Unary"}, {"op", "*"}, {"x", named("Name", "psVar1", pointer)}, {"type", held}};
+    const Json set = Json{{"node", "ExprStmt"}, {"expr", Json{{"node", "Assign"}, {"target", place}, {"value", named("Name", "xVar2._0_4_", wide)}}}};
+    Json doc = function_doc(Json::array({named("Local", "psVar1", pointer), named("Local", "xVar2", wide), set, Json{{"node", "Return"}, {"expr", lit(0)}}}));
+    doc["origin"] = parse(R"({"module":"","va":4096})");
+    cb::translate::ctree::Given given;
+    given.lane = cb::translate::ctree::Lane::flat32;
+    given.called_through = given.imports = &none;
+    given.struct_sizes = &sizes;
+    const std::string text = lib->function(doc, moved_all(), given, nullptr);
+    CB_CHECK_EQ(text.find("*(int4 *)&*psVar1 = ") != std::string::npos ? std::string() : text, std::string());
 });
 
 // Three bytes of ESP kept with another: an array of 2 GB in the decompiler's words, which the compiler refused. (NTOSKRNL's NtQueryTimer.)

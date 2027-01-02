@@ -272,13 +272,13 @@ describe::Knowledge::Conventions conventions_of(const analyze::conventions::Fact
         if (!fact.any_value.empty()) out.any_value.emplace(va, fact.any_value);
         if (fact.convention == "fastcall") out.fastcall.insert(va);
         if (fact.result == analyze::conventions::ResultKind::Float) out.floats.emplace(va, fact.float_bytes);
-        // (the arguments a cdecl function reads from its frame -- unless its callers remove more: a `...` function's callers pass
-        // more than it names, each call its own count)
+        // (the arguments a cdecl function reads from its frame, or as many as its callers remove where all of them remove more: the last
+        // one of the runtime library's _expandlocale is never read. A `...` function's callers pass more than it names, each call its own count)
         if ((fact.convention == "cdecl" || fact.convention == "register") && !fact.variadic && !fact.callers_differ && !fact.arg_slots.empty()) {
             const auto& [offset, width] = *fact.arg_slots.rbegin();
             const std::int64_t read = (offset + std::max<std::int64_t>(width, 4) + 3) / 4;
-            const bool more = fact.args && fact.arg_source == std::optional<std::string>("callers") && *fact.args > read;
-            if (read > 0 && read <= 16 && !more) out.cdecl_args.emplace(va, read);
+            const std::int64_t passed = fact.args && fact.arg_source == std::optional<std::string>("callers") ? std::max<std::int64_t>(*fact.args, read) : read;
+            if (read > 0 && passed <= 16) out.cdecl_args.emplace(va, passed);
         }
     }
     return out;
@@ -329,15 +329,17 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
         if (image.bits() == 32 && analyze::pointer_calls::hands_on(image.function(start))) out.hand_on.insert(start);
         std::int64_t arguments = 0;
         for (const auto& [site, call] : analyze::pointer_calls::of_function(image, start, facts, bytes, &arguments))
-            out.pointer_calls[site] = {call.bytes, call.caller_removes, call.object, start, call.guessed, call.method, call.registers};
+            out.pointer_calls[site] = {call.bytes, call.caller_removes, call.object, start, call.guessed, call.method, call.registers, call.field};
         // (an argument a function without a frame reads after its first call: MMSYS's 7C471400 writes the title of a tab to its second, and was one of a
-        // single argument that read the other from nowhere)
+        // single argument that read the other from nowhere. Or one with a frame that reads an argument by ESP before the frame is there: `push ebp /
+        // mov edx, [esp+14h] / ... / mov ebp, esp` of the viewers' VwStreamOpen)
         const auto fact = facts.find(start);
-        if (fact == facts.end() || fact->second.frame || arguments <= 0 || arguments > 64) continue;
+        if (fact == facts.end() || arguments <= 0 || arguments > 64) continue;
         const analyze::conventions::Fact& f = fact->second;
         if ((f.convention != "cdecl" && f.convention != "register") || f.variadic || f.callers_differ) continue;
-        const std::int64_t read = arguments / 4;
-        if (f.args && f.arg_source == std::optional<std::string>("callers") && *f.args > read) continue;
+        std::int64_t read = arguments / 4;
+        if (f.args && f.arg_source == std::optional<std::string>("callers")) read = std::max<std::int64_t>(read, *f.args);
+        if (read > 16) continue;
         std::int64_t& known = out.cdecl_args[start];
         known = std::max(known, read);
     }
@@ -350,6 +352,7 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
                 });
                 if (!checked) out.unchecked_tables.emplace(table.site, std::vector<describe::Va>(table.targets.begin(), table.targets.end()));
             }
+            if (analyze::pointer_calls::returns_a_word(fn)) out.word_results.insert(start);   // (VSW6 of Windows NT 4 reads its codes through a pointer to mGetByte)
             for (const auto& [site, count] : analyze::pointer_calls::counted_calls(fn)) {
                 const auto call = std::ranges::find(fn.insns, site, &analyze::Instruction::addr);
                 if (call == fn.insns.end() || out.pointer_calls.contains(site)) continue;
@@ -363,6 +366,14 @@ describe::Knowledge::Conventions conventions_of(analyze::Image& image, const ana
                 }
                 out.counted_calls[site] = {count, start};
             }
+            // The C library's functions of no arguments: what was pushed before one is a later call's. (FINDSTR's `push 0 / push 3 / call __p__iob / add eax, 20h /
+            // push eax / call printmessage` printed message 0: the 3, its help, had gone to __p__iob)
+            for (const analyze::Instruction& in : fn.insns)
+                if (in.flow == analyze::Flow::Call && !in.target && in.operands.size() == 1 && in.operands[0].base.empty() && in.operands[0].index.empty() && image.is_import(in.operands[0].value)) {
+                    const std::string whole = image.import_name(in.operands[0].value);
+                    const std::string_view name = std::string_view(whole).substr(whole.find('!') == std::string::npos ? 0 : whole.find('!') + 1);
+                    if (analyze::pointer_calls::takes_nothing(name)) out.counted_calls[in.addr] = {0, start};
+                }
         }
     if (image.bits() == 32) {
         out.keeps_eax = analyze::conventions::keep_eax(image, facts);

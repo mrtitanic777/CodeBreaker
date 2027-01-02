@@ -243,6 +243,8 @@ public:
     virtual std::map<std::string, std::string> import_dlls(const std::filesystem::path& module) = 0;
     // The functions of a 32-bit module whose calls through a pointer are all of C functions: the caller removes the arguments (its own code says so).
     virtual std::set<Va> callers_of_c_pointers(const std::filesystem::path& module) { (void)module; return {}; }
+    // Of the functions that call both kinds through pointers: the fields of structures their C functions are called from.
+    virtual std::map<Va, std::set<std::int64_t>> fields_of_c_pointers(const std::filesystem::path& module) { (void)module; return {}; }
     // Those that hand their call on to code that takes off as many arguments as the call has (KERNEL32's way into the drivers).
     virtual std::set<Va> hand_on(const std::filesystem::path& module) { (void)module; return {}; }
     // Bytes of arguments `dll`'s export removes from the stack; nullopt when not known.

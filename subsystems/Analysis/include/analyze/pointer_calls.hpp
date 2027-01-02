@@ -28,6 +28,7 @@ struct Call {
     int registers = 0;           // the arguments that are surely in registers: 1, in ECX; 2, in ECX and EDX (__fastcall). Something is put there right before the call
                                  // that nothing else reads: the HAL's table, `mov edx, [ecx+14h] / mov ecx, [edi] / call [eax+14h]`
     bool guessed = false;        // several share a sum and the function has a frame, so nothing says whether what was pushed before each comes to it
+    std::int64_t field = -1;     // where in what a register points at the pointer is (`call [edi + 1310h]`); -1: somewhere else
 };
 
 // The bytes of arguments an import removes ("USER32!MessageBoxA"): nullopt when not known.
@@ -50,5 +51,11 @@ std::map<Va, Call> of_image(Image& image, const conventions::Facts& facts, const
 // were pushed straight before it, with no other call between and no other way in. By the call's address. (A function with `...` takes another count at every call,
 // and where the stack before the call was not known its arguments were lost: ROUTE's `PutMsg();`, with four pushes before it and `add esp, 10h` behind.)
 std::map<Va, std::int64_t> counted_calls(const Function& function);
+
+// Whether the C library's function of this name takes no arguments: what is pushed in front of it is a later call's.
+bool takes_nothing(std::string_view import);
+
+// Whether a function widens a byte to two at every return (`movzx ax, byte [ecx] / ret`): it returns two bytes, and a caller through a pointer reads both.
+bool returns_a_word(const Function& function);
 
 }  // namespace cb::analyze::pointer_calls

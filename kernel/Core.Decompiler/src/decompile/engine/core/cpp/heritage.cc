@@ -221,6 +221,7 @@ Heritage::Heritage(Funcdata *data)
   fd = data;
   pass = 0;
   maxdepth = -1;
+  handedOutPass = -1;
 }
 
 void Heritage::clearInfoList(void)
@@ -1132,7 +1133,7 @@ void Heritage::reprocessFreeStores(AddrSpace *spc,vector<PcodeOp *> &freeStores)
       if (iopVn->getSpace()->getType()!=IPTR_IOP) break;
       if (op != PcodeOp::getOpFromConst(iopVn->getAddr())) break;
       PcodeOp *nextOp = indOp->previousOp();
-      if (indOp->getOut()->getSpace() == spc) {
+      if (indOp->getOut()->getSpace() == spc && !isHandedOut(indOp->getOut()->getAddr(),indOp->getOut()->getSize())) {
 	fd->totalReplace(indOp->getOut(),indOp->getIn(0));
 	fd->opDestroy(indOp);		// Get rid of the INDIRECT
       }
@@ -1536,6 +1537,78 @@ void Heritage::guardCalls(uint4 fl,const Address &addr,int4 size,vector<Varnode 
   }
 }
 
+/// \brief Collect the places of the stack whose address the function gives to memory
+///
+/// A list head among a function's variables begins with two pointers to itself, and every entry put in the list
+/// points to it: a STORE through the pointer of an entry (`entry->Blink->Flink = entry->Flink`) writes the variable.
+/// Without a guard a value read before such a STORE and the variable after it are taken for one (SAMLIB's
+/// SamLookupNamesInDomain of Windows NT 4.0 lost the entry it had just taken out of its list).
+/// \param spc is the stack space
+void Heritage::collectHandedOut(AddrSpace *spc)
+
+{
+  if (handedOutPass == pass) return;
+  handedOutPass = pass;
+  handedOut.clear();
+  Varnode *base = fd->findSpacebaseInput(spc);
+  if (base == (Varnode *)0) return;
+  vector<pair<Varnode *,uintb> > work;
+  set<Varnode *> seen;
+  work.push_back(make_pair(base,(uintb)0));
+  seen.insert(base);
+  while(!work.empty()) {
+    Varnode *vn = work.back().first;
+    uintb off = work.back().second;
+    work.pop_back();
+    for(list<PcodeOp *>::const_iterator iter=vn->beginDescend();iter!=vn->endDescend();++iter) {
+      PcodeOp *op = *iter;
+      if (op->isDead()) continue;
+      uintb next = off;
+      switch(op->code()) {
+      case CPUI_STORE:
+	if (op->getIn(2) == vn && op->getIn(1) != vn && !op->usesSpacebasePtr())
+	  handedOut.insert(off);
+	continue;
+      case CPUI_INT_ADD:
+      case CPUI_PTRSUB:
+	{
+	  Varnode *other = op->getIn(0) == vn ? op->getIn(1) : op->getIn(0);
+	  if (!other->isConstant()) continue;
+	  next = spc->wrapOffset(off + other->getOffset());
+	}
+	break;
+      case CPUI_COPY:
+	break;
+      default:
+	continue;
+      }
+      Varnode *out = op->getOut();
+      if (out->getSpace() == spc) {		// The variable holds its own address: an empty list
+	if (spc->wrapOffset(out->getOffset() - next) < 2 * (uintb)base->getSize())
+	  handedOut.insert(next);
+	continue;
+      }
+      if (seen.insert(out).second)
+	work.push_back(make_pair(out,next));
+    }
+  }
+}
+
+/// \brief Whether a range of the stack is one of the two pointers at a place whose address is given to memory
+///
+/// \param addr is the first address of the range
+/// \param size is the number of bytes in the range
+bool Heritage::isHandedOut(const Address &addr,int4 size)
+
+{
+  AddrSpace *spc = addr.getSpace();
+  if (spc->getType() != IPTR_SPACEBASE || size > 8) return false;
+  collectHandedOut(spc);
+  for(set<uintb>::const_iterator iter=handedOut.begin();iter!=handedOut.end();++iter)
+    if (spc->wrapOffset(addr.getOffset() - *iter) < 2 * (uintb)spc->getAddrSize()) return true;
+  return false;
+}
+
 /// \brief Guard STORE ops in preparation for the renaming algorithm
 ///
 /// Depending on the pointer, a STORE operation may affect data-flow across the
@@ -1552,17 +1625,20 @@ void Heritage::guardStores(const Address &addr,int4 size,vector<Varnode *> &writ
   PcodeOp *op,*indop;
   AddrSpace *spc = addr.getSpace();
   AddrSpace *container = spc->getContain();
+  bool anyPointer = isHandedOut(addr,size);
 
   iterend = fd->endOp(CPUI_STORE);
   for(iter=fd->beginOp(CPUI_STORE);iter!=iterend;++iter) {
     op = *iter;
     if (op->isDead()) continue;
     AddrSpace *storeSpace = op->getIn(0)->getSpaceFromConst();
-    if ((container == storeSpace && op->usesSpacebasePtr()) ||
+    if ((container == storeSpace && (op->usesSpacebasePtr() || (anyPointer && !op->getIn(1)->isConstant()))) ||
 	(spc == storeSpace)) {
       indop = fd->newIndirectOp(op,addr,size,PcodeOp::indirect_store);
       indop->getIn(0)->setActiveHeritage();
       indop->getOut()->setActiveHeritage();
+      if (anyPointer)
+	indop->getOut()->setAddrForce();	// The variable changes here even if nobody reads it afterward: its value from before is no longer in it
       write.push_back(indop->getOut());
     }
   }
@@ -2877,6 +2953,8 @@ void Heritage::clear(void)
   storeGuard.clear();
   maxdepth = -1;
   pass = 0;
+  handedOut.clear();
+  handedOutPass = -1;
 }
 
 } // End namespace ghidra

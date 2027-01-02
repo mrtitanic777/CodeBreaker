@@ -444,6 +444,22 @@ CB_TEST("analyze.conventions.a_function_that_runs_on_into_the_next_takes_what_th
     CB_CHECK(facts.at(0x401010).reg_args.empty());
 });
 
+CB_TEST("analyze.conventions.a_method_that_leaves_by_a_jump_takes_its_object_all_the_same", [] {
+    test::Asm a(0x401000);
+    a.raw({0xC7, 0x01, 0, 0x20, 0x40, 0});                        // 401000: mov dword [ecx], 402000h
+    a.raw({0xE9, 0x15, 0, 0, 0}).pad_to(0x401010);                // 401006: jmp 401020
+    a.raw({0xC7, 0x01, 0, 0x20, 0x40, 0});                        // 401010: mov dword [ecx], 402000h
+    a.raw({0xE9, 0x15, 0, 0, 0}).pad_to(0x401020);                // 401016: jmp 401030, which has no return
+    a.raw({0x33, 0xC0, 0xC2, 0x08, 0x00}).pad_to(0x401030);       // 401020: xor eax, eax / ret 8
+    a.raw({0xEB, 0xFE}).pad_to(0x401040);                         // 401030: jmp $
+    Image image = program(a, {0x401000, 0x401010, 0x401020, 0x401030}, 0x401040);
+    image.discover();
+    const cv::Facts facts = cv::functions(image, call_graph::build(image));
+    CB_CHECK(facts.at(0x401000).convention == "thiscall");
+    CB_CHECK(facts.at(0x401000).removes == 8);
+    CB_CHECK(!facts.at(0x401010).convention.has_value());
+});
+
 CB_TEST("analyze.conventions.a_function_without_a_frame_that_takes_the_address_after_its_last_argument_is_variadic", [] {
     // sprintf: sub esp, 20h; lea ecx, [esp+2Ch]; push ecx; mov edx, [esp+2Ch]; push edx; mov eax, [esp+2Ch]; push eax; call; add esp, 2Ch; ret
     test::Asm a(0x401000);

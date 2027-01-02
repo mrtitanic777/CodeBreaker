@@ -19,6 +19,9 @@
 #include "platforms/converted.hpp"
 #include "core/env.hpp"
 #include "core/fs.hpp"
+#include "analyze/call_graph.hpp"
+#include "analyze/conventions.hpp"
+#include "analyze/test_image.hpp"
 #include "core/testing.hpp"
 #include "formats/detect.hpp"
 #include "knowledge/store.hpp"
@@ -322,5 +325,82 @@ CB_TEST("decompile.environment.proof_decompile_as_recorded", [] {
     }
 });
 
+// Which functions call C functions through their pointers: one that only might be something else does not say otherwise.
+CB_TEST("decompile.environment.a_call_that_says_nothing_leaves_the_others_c_functions", [] {
+    using Call = cb::decompile::describe::Knowledge::Conventions::PointerCall;
+    cb::decompile::describe::Knowledge::Conventions known;
+    const auto call = [&](cb::analyze::Va site, cb::analyze::Va function, std::int64_t bytes, bool caller_removes, bool guessed = false, bool object = false) {
+        known.pointer_calls[site] = Call{.bytes = bytes, .caller_removes = caller_removes, .object = object, .function = function, .guessed = guessed};
+    };
+    call(0x10, 1, 12, true);
+    call(0x14, 1, 0, false);           // (no arguments)
+    call(0x18, 1, -1, false);          // (nobody could count them)
+    call(0x1C, 1, 8, false, true);     // (nothing checked the count)
+    call(0x20, 2, 12, true);
+    call(0x24, 2, 8, false);           // (this one surely removes its own)
+    call(0x30, 3, 12, true);
+    call(0x34, 3, 4, false, false, true);   // (a method)
+    call(0x40, 4, 0, false);
+    CB_CHECK(known.callers_of_c_pointers() == std::set<cb::analyze::Va>{1});
+});
+
 }  // namespace
+
+// How many arguments is a function said to have whose callers clean up after it? The one asked about begins at kCode; its callers stand behind it.
+static std::int64_t counted_arguments(const cb::analyze::test::Asm& a, cb::analyze::Va callers) {
+    using namespace cb::analyze;
+    ImageSpec spec;
+    spec.kind = ImageKind::Pe;
+    spec.bits = 32;
+    spec.flat = true;
+    Span code;
+    code.va = 0x401000;
+    code.data = a.bytes();
+    code.executable = true;
+    code.initialised = static_cast<Va>(a.bytes().size());
+    code.name = ".text";
+    spec.spans.push_back(code);
+    spec.functions.push_back({0x401000, callers});
+    spec.functions.push_back({callers, a.here()});
+    spec.roots.push_back(callers);
+    Image image(spec);
+    const conventions::Facts facts = conventions::functions(image, call_graph::build(image));
+    cb::decompile::describe::Knowledge nothing;
+    const auto found = cb::decompile::environment::conventions_of(image, facts, nothing);
+    const auto args = found.cdecl_args.find(0x401000);
+    return args == found.cdecl_args.end() ? 0 : args->second;
+}
+
+// A function need not read its last argument, and then its callers say that there is one: the runtime library's _expandlocale had one argument of five.
+CB_TEST("decompile.environment.an_argument_nobody_reads_is_one", [] {
+    cb::analyze::test::Asm a(0x401000);
+    a.raw({0x8B, 0x44, 0x24, 0x04});        // mov eax, [esp + 4]
+    a.raw({0x8B, 0x4C, 0x24, 0x08});        // mov ecx, [esp + 8]
+    a.raw({0x89, 0x08});                    // mov [eax], ecx
+    a.ret();
+    const cb::analyze::Va callers = a.here();
+    for (int i = 0; i < 2; ++i) {
+        a.raw({0x6A, 0x03, 0x6A, 0x02, 0x6A, 0x01});   // push 3 / push 2 / push 1
+        a.call(0x401000);
+        a.raw({0x83, 0xC4, 0x0C});          // add esp, 12
+    }
+    a.ret();
+    CB_CHECK_EQ(counted_arguments(a, callers), 3);
+});
+
+// Visual C++ may read an argument by ESP before the frame is there, and then by EBP: VwStreamOpen of Windows NT 4's viewers.
+CB_TEST("decompile.environment.an_argument_read_before_the_frame_is_there", [] {
+    cb::analyze::test::Asm a(0x401000);
+    a.raw({0x55});                          // push ebp
+    a.raw({0x8B, 0x54, 0x24, 0x10});        // mov edx, [esp + 16]    (the third)
+    a.raw({0x8B, 0xEC});                    // mov ebp, esp
+    a.raw({0x8B, 0x45, 0x14});              // mov eax, [ebp + 20]    (the fourth)
+    a.raw({0x89, 0x02});                    // mov [edx], eax
+    a.raw({0x5D});                          // pop ebp
+    a.ret();
+    const cb::analyze::Va callers = a.here();
+    a.ret();
+    CB_CHECK_EQ(counted_arguments(a, callers), 4);
+});
+
 }  // namespace cb::decompile::environment

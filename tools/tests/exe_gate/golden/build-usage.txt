@@ -16,7 +16,8 @@ options:
   --floppy          the Win95 Setup boot floppy, made from the rebuilt files
   --boot-image      a Windows 1.x boot image (WIN100.BIN + WIN100.OVL) made again, with rebuilt modules in place of
                     the original's
-  --bios            a Dell BIOS's chip image made again from the folder extract wrote, with changed and added parts
+  --bios            a BIOS's chip image made again from the folder extract wrote, with changed parts (a Dell BIOS, or
+                    UEFI firmware with --original)
   --nasm            x86asm, CodeBreaker's own x86 assembler, run on files as NASM is (NASM 3.02 with the MASM mode:
                     --masm)
   --disc            write a CD image (also --list, --extract)

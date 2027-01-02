@@ -54,6 +54,131 @@ CB_TEST("analyze.pointer_calls.a_function_that_leaves_with_its_stack_as_it_came_
     CB_CHECK(!found.at(one).caller_removes);
 });
 
+// VSASC8 of Windows NT 4: the compiler put the function's answer between the call and what removes the call's arguments.
+CB_TEST("analyze.pointer_calls.a_c_function_whose_arguments_go_a_little_later", [] {
+    test::Asm a(kCode);
+    a.raw({0x8B, 0x4C, 0x24, 0x08});        // mov ecx, [esp + 8]
+    a.raw({0x50, 0x52, 0x6A, 0x00});        // push eax / push edx / push 0
+    const Va one = a.here();
+    a.raw({0xFF, 0x51, 0x78});              // call [ecx + 78h]
+    a.raw({0x66, 0x33, 0xC0});              // xor ax, ax
+    a.raw({0x83, 0xC4, 0x0C});              // add esp, 12
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 12);
+    CB_CHECK(found.at(one).caller_removes);
+});
+
+// Two calls share what comes after them: `call [esi+1310h] / jmp L`, and at L `add esp, 8`. VSMSW of Windows NT 4.
+CB_TEST("analyze.pointer_calls.calls_that_share_the_removal_of_their_arguments", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x56});                    // push ebp / mov ebp, esp / push esi
+    a.raw({0x8B, 0x75, 0x08, 0x85, 0xF6});              // mov esi, [ebp + 8] / test esi, esi
+    a.raw({0x74, 0x0C});                                // je (the other call)
+    a.raw({0x6A, 0x02, 0x6A, 0x01});                    // push 2 / push 1
+    const Va one = a.here();
+    a.raw({0xFF, 0x96, 0x10, 0x13, 0x00, 0x00});        // call [esi + 1310h]
+    a.raw({0xEB, 0x0A});                                // jmp L
+    a.raw({0x6A, 0x04, 0x6A, 0x03});                    // push 4 / push 3
+    const Va other = a.here();
+    a.raw({0xFF, 0x96, 0x14, 0x13, 0x00, 0x00});        // call [esi + 1314h]
+    a.raw({0x83, 0xC4, 0x08});                          // L: add esp, 8
+    a.raw({0x33, 0xC0, 0x8D, 0x65, 0xFC, 0x5E, 0x5D});  // xor eax, eax / lea esp, [ebp - 4] / pop esi / pop ebp
+    a.ret();
+    const auto found = calls(a);
+    for (const Va at : {one, other}) {
+        CB_CHECK_EQ(found.at(at).bytes, 8);
+        CB_CHECK(found.at(at).caller_removes);
+    }
+    CB_CHECK_EQ(found.at(one).field, 0x1310);
+});
+
+// What is pushed in front of a branch, and one call several ways lead to, each with its own arguments. VSMSW of Windows NT 4.
+CB_TEST("analyze.pointer_calls.arguments_from_before_a_branch_and_from_every_way", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x56, 0x8B, 0x75, 0x08});  // push ebp / mov ebp, esp / push esi / mov esi, [ebp + 8]
+    a.raw({0x85, 0xF6});                                // test esi, esi
+    a.raw({0x74, 0x18});                                // je B
+    a.raw({0xFF, 0x36, 0x6A, 0x01});                    // push [esi] / push 1
+    a.raw({0x83, 0x7E, 0x04, 0x00});                    // cmp [esi + 4], 0
+    a.raw({0x74, 0x0A});                                // je (push 8)
+    a.raw({0x6A, 0x20});                                // push 20h
+    const Va one = a.here();
+    a.raw({0xFF, 0x96, 0xEC, 0x12, 0x00, 0x00});        // call [esi + 12ECh]
+    a.raw({0xEB, 0x10});                                // jmp L
+    a.raw({0x6A, 0x08});                                // push 8
+    a.raw({0xEB, 0x06});                                // jmp S
+    a.raw({0xFF, 0x36, 0x6A, 0x01, 0x6A, 0x06});        // B: push [esi] / push 1 / push 6
+    const Va shared = a.here();
+    a.raw({0xFF, 0x96, 0xF0, 0x12, 0x00, 0x00});        // S: call [esi + 12F0h]
+    a.raw({0x83, 0xC4, 0x0C});                          // L: add esp, 0Ch
+    a.raw({0x33, 0xC0, 0x8D, 0x65, 0xFC, 0x5E, 0x5D});  // xor eax, eax / lea esp, [ebp - 4] / pop esi / pop ebp
+    a.ret();
+    const auto found = calls(a);
+    for (const Va at : {one, shared}) {
+        CB_CHECK_EQ(found.at(at).bytes, 12);
+        CB_CHECK(found.at(at).caller_removes);
+    }
+});
+
+// A record is cleared between the arguments of a callback: ECX was the counter, nobody's object. VSW6 of Windows NT 4.
+CB_TEST("analyze.pointer_calls.a_counter_is_no_object", [] {
+    test::Asm a(kCode);
+    a.raw({0x56, 0x57});                                // push esi / push edi
+    a.raw({0x8B, 0x7C, 0x24, 0x10});                    // mov edi, [esp + 10h]
+    a.raw({0xB9, 0x43, 0x04, 0x00, 0x00});              // mov ecx, 443h
+    a.raw({0x33, 0xC0});                                // xor eax, eax
+    a.raw({0x6A, 0x00});                                // push 0
+    a.raw({0xF3, 0xAB});                                // rep stosd
+    a.raw({0x8B, 0x44, 0x24, 0x10});                    // mov eax, [esp + 10h]
+    a.raw({0x6A, 0x04, 0x50});                          // push 4 / push eax
+    const Va at = a.here();
+    a.raw({0xFF, 0x50, 0x14});                          // call [eax + 14h]
+    a.raw({0x83, 0xC4, 0x0C});                          // add esp, 0Ch
+    a.raw({0x5F, 0x5E});                                // pop edi / pop esi
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(at).bytes, 12);
+    CB_CHECK(found.at(at).caller_removes);
+    CB_CHECK(!found.at(at).object);
+});
+
+// The sums of a function may say nothing because of one call: the others are C functions all the same. DEBMP of Windows NT 4.
+CB_TEST("analyze.pointer_calls.a_call_cleaned_up_after_is_a_c_function_beside_one_nobody_can_count", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x56});        // push ebp / mov ebp, esp / push esi
+    a.raw({0x8B, 0x75, 0x08});              // mov esi, [ebp + 8]
+    a.raw({0x6A, 0x02, 0x6A, 0x01});        // push 2 / push 1
+    const Va one = a.here();
+    a.raw({0xFF, 0xD6});                    // call esi
+    a.raw({0x83, 0xC4, 0x08});              // add esp, 8
+    a.raw({0x85, 0xF6});                    // test esi, esi
+    a.raw({0x50, 0x74, 0x04});              // push eax / je (the other way)
+    a.raw({0x6A, 0x03, 0xEB, 0x02});        // push 3 / jmp (the call)
+    a.raw({0x6A, 0x04});                    // push 4
+    a.raw({0xFF, 0xD6});                    // call esi
+    a.raw({0x8D, 0x65, 0xFC, 0x5E, 0x5D});  // lea esp, [ebp - 4] / pop esi / pop ebp
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 8);
+    CB_CHECK(found.at(one).caller_removes);
+});
+
+// ... and the room of the function's own variables that goes there says nothing of the kind.
+CB_TEST("analyze.pointer_calls.room_for_variables_that_goes_after_a_call_is_no_argument", [] {
+    test::Asm a(kCode);
+    a.raw({0x83, 0xEC, 0x0C});              // sub esp, 12
+    a.raw({0x50, 0x52, 0x6A, 0x00});        // push eax / push edx / push 0
+    const Va one = a.here();
+    a.raw({0xFF, 0x51, 0x78});              // call [ecx + 78h]
+    a.raw({0x66, 0x33, 0xC0});              // xor ax, ax
+    a.raw({0x83, 0xC4, 0x0C});              // add esp, 12
+    a.ret();
+    const auto found = calls(a);
+    CB_CHECK_EQ(found.at(one).bytes, 12);
+    CB_CHECK(!found.at(one).caller_removes);
+});
+
 static std::map<Va, std::int64_t> counted(const test::Asm& a) {
     ImageSpec spec;
     spec.kind = ImageKind::Pe;
@@ -71,6 +196,93 @@ static std::map<Va, std::int64_t> counted(const test::Asm& a) {
     Image image(spec);
     return pc::counted_calls(image.function(kCode));
 }
+
+static bool word(const test::Asm& a) {
+    ImageSpec spec;
+    spec.kind = ImageKind::Pe;
+    spec.bits = 32;
+    spec.flat = true;
+    Span code;
+    code.va = kCode;
+    code.data = a.bytes();
+    code.executable = true;
+    code.initialised = static_cast<Va>(a.bytes().size());
+    code.name = ".text";
+    spec.spans.push_back(code);
+    spec.functions.push_back({kCode, a.here()});
+    spec.roots.push_back(kCode);
+    Image image(spec);
+    return pc::returns_a_word(image.function(kCode));
+}
+
+// VSW6 of Windows NT 4: mGetByte's caller reads AX through a pointer, and with a byte returned the codes of a Word document came out as others.
+CB_TEST("analyze.pointer_calls.a_byte_widened_to_the_two_bytes_returned", [] {
+    test::Asm wide(kCode);
+    wide.raw({0x66, 0x0F, 0xB6, 0x01});     // movzx ax, byte [ecx]
+    wide.raw({0x5E});                       // pop esi
+    wide.ret();
+    CB_CHECK(word(wide));
+    test::Asm whole(kCode);
+    whole.raw({0x0F, 0xB6, 0x01});          // movzx eax, byte [ecx]
+    whole.ret();
+    CB_CHECK(!word(whole));
+    test::Asm byte(kCode);
+    byte.raw({0x8A, 0x01});                 // mov al, [ecx]
+    byte.ret();
+    CB_CHECK(!word(byte));
+    test::Asm two(kCode);
+    two.raw({0x74, 0x05});                  // je to the second way out
+    two.raw({0x66, 0x0F, 0xB6, 0x01});      // movzx ax, byte [ecx]
+    two.ret();
+    two.raw({0x8A, 0x01});                  // mov al, [ecx]
+    two.ret();
+    CB_CHECK(!word(two));
+});
+
+// The C library is called through a register, with a pointer left in ECX: the caller removes what it pushed, so it is no method. FINDSTR of Windows NT 4.
+CB_TEST("analyze.pointer_calls.a_c_function_whatever_ecx_holds", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x53, 0x56});              // push ebp / mov ebp, esp / push ebx / push esi
+    a.raw({0x8B, 0x5D, 0x08, 0x8B, 0x75, 0x0C});        // mov ebx, [ebp + 8] / mov esi, [ebp + 0Ch]
+    a.raw({0x8B, 0x4D, 0x10, 0x89, 0x01});              // mov ecx, [ebp + 10h] / mov [ecx], eax
+    a.raw({0x6A, 0x01, 0x56});                          // push 1 / push esi
+    const Va one = a.here();
+    a.raw({0xFF, 0xD3, 0x83, 0xC4, 0x08});              // call ebx / add esp, 8
+    a.raw({0x6A, 0x02, 0x8B, 0xCE});                    // push 2 / mov ecx, esi
+    const Va two = a.here();
+    a.raw({0xFF, 0xD3, 0x83, 0xC4, 0x04});              // call ebx / add esp, 4
+    a.raw({0x5E, 0x5B, 0x5D});                          // pop esi / pop ebx / pop ebp
+    a.ret();
+    const auto found = calls(a);
+    for (const auto& [at, bytes] : {std::pair{one, 8}, std::pair{two, 4}}) {
+        CB_CHECK_EQ(found.at(at).bytes, bytes);
+        CB_CHECK(found.at(at).caller_removes && !found.at(at).object && !found.at(at).method);
+    }
+});
+
+CB_TEST("analyze.pointer_calls.functions_of_no_arguments", [] {
+    for (const char* name : {"__p__iob", "__p___argc", "_errno", "__doserrno"}) CB_CHECK(pc::takes_nothing(name));
+    for (const char* name : {"fprintf", "_iob", "strerror", "__getmainargs"}) CB_CHECK(!pc::takes_nothing(name));
+});
+
+// Two calls share what is pushed before the branch to them: each has all of it. Notepad of Windows NT 4, which searched upward with a wcsncmp given nothing.
+CB_TEST("analyze.pointer_calls.what_is_pushed_before_a_branch_is_both_calls", [] {
+    test::Asm a(kCode);
+    a.raw({0x55, 0x8B, 0xEC, 0x56, 0x57});              // push ebp / mov ebp, esp / push esi / push edi
+    a.raw({0x83, 0x7D, 0x14, 0x00, 0x57, 0x56, 0x53});  // cmp [ebp + 14h], 0 / push edi / push esi / push ebx
+    a.raw({0x74, 0x12});                                // je (the other)
+    const Va one = a.here();
+    a.raw({0xFF, 0x15, 0x00, 0x30, 0x40, 0x00});        // call [403000h]
+    a.raw({0x83, 0xC4, 0x0C});                          // add esp, 0Ch
+    a.raw({0x33, 0xC0, 0x5F, 0x5E, 0x8B, 0xE5, 0x5D});  // xor eax, eax / pop edi / pop esi / mov esp, ebp / pop ebp
+    a.raw({0xC3, 0x90});                                // ret / nop
+    const Va other = a.here();
+    a.raw({0xFF, 0x15, 0x04, 0x30, 0x40, 0x00});        // call [403004h]
+    a.raw({0xEB, 0xEC});                                // jmp (the same add esp, 0Ch)
+    const auto found = counted(a);
+    CB_CHECK_EQ(found.contains(one) ? found.at(one) : 0, 12);
+    CB_CHECK_EQ(found.contains(other) ? found.at(other) : 0, 12);
+});
 
 // ROUTE of Windows NT 4: four pushes, `call PutMsg / add esp, 10h`. What is pushed before another call, or where another way comes in, is not counted.
 CB_TEST("analyze.pointer_calls.a_call_cleaned_up_right_after_says_its_own_count", [] {

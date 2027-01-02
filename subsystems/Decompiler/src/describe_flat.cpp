@@ -269,6 +269,10 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         // <Class>__<method> (Widget__Draw): a C name the decompiler can print, which the C++ writer reads back as the class's method.
         std::set<std::string> taken;
         for (const auto& [va, name] : out.names) taken.insert(name);
+        const auto is_stub = [&](Va va) {   // (`jmp [import]`: a call of it is a call of the import)
+            const auto code = image.read_rva(static_cast<std::uint32_t>(va - static_cast<Va>(header.image_base)), 2);
+            return code && (*code)[0] == 0xFF && (*code)[1] == 0x25;
+        };
         for (const auto& [va, given] : knowledge.recovered_names(module)) {
             const auto at = out.names.find(va);
             if (at == out.names.end() || !(at->second.starts_with("sub_") || at->second.find("__vf_") != std::string::npos)) continue;
@@ -278,7 +282,8 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
             std::string name = parts.size() >= 2 ? parts[parts.size() - 2] + "__" + parts.back() : parts.back();
             name = text::sanitize_identifier(name);
             if (name.empty()) continue;
-            if (taken.contains(name)) name += "_" + hx(va - static_cast<Va>(header.image_base));   // (an overload, or the same name twice)
+            // (an overload, or the same name twice; or an import's: DIGSIG of Windows NT 4 has a CreateFileA of its own that calls KERNEL32's, and called itself)
+            if (taken.contains(name) || (imported.contains(name) && !is_stub(va))) name += "_" + hx(va - static_cast<Va>(header.image_base));
             if (taken.contains(name)) continue;
             taken.erase(at->second);
             taken.insert(name);
@@ -399,7 +404,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
         if (const auto args = conventions.cdecl_args.find(va); args != conventions.cdecl_args.end() && pop && *pop == 0 && !*convention) {
             std::string sizes;
             for (std::int64_t i = 0; i < args->second; ++i) sizes += i ? ",4" : "4";
-            lines.push_back(std::format("P\t{}\t{}\t{}", hx(va), conventions.wide.contains(va) ? "8i" : "-", sizes));
+            lines.push_back(std::format("P\t{}\t{}\t{}", hx(va), conventions.wide.contains(va) ? "8i" : conventions.word_results.contains(va) ? "2" : "-", sizes));
         }
     }
     // An import by number is called by its real name when the module that exports it (or that module's definition file) gives

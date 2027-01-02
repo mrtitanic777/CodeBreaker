@@ -132,6 +132,33 @@ CB_TEST("source.flat_rounds.rounds_write_as_bytes_what_nasm_rejects_or_gives_bac
     CB_CHECK(said[1].find("different") != std::string::npos);
 });
 
+// The same word forty times that NASM does not know, an instruction after each: a label to it, and an error only from the second on.
+class UnknownWords final : public FlatImage<int> {
+public:
+    static constexpr int kWords = 40;
+    Source<int> write(const std::set<int>& raw, bool) override {
+        Source<int> out;
+        out.text = "bits 32\n";
+        for (int k = 0; k < kWords; ++k) {
+            out.text += raw.contains(k) ? "db 0x61\nnop\n" : "popal\nnop\n";
+            if (!raw.contains(k)) out.instruction_at_line[2 * static_cast<std::size_t>(k) + 2] = k;
+        }
+        return out;
+    }
+    std::set<int> differing(ByteView, const LabelMap&, const std::set<int>&) override { return {}; }
+};
+
+CB_TEST("source.flat_rounds.every_word_taken_for_a_label_is_found_in_one_round", [] {
+    fs::ScopedTempDir dir("cb_flat");
+    UnknownWords file;
+    Bytes original;
+    for (int k = 0; k < UnknownWords::kWords; ++k) original.insert(original.end(), {0x61, 0x90});
+    const FlatResult<int> r = flat<int>(original, file, dir.path(), "words", FlatOptions{});
+    CB_CHECK(r.same);
+    CB_CHECK_EQ(r.raw.size(), static_cast<std::size_t>(UnknownWords::kWords));
+    CB_CHECK_EQ(r.rounds, 2u);
+});
+
 // Two sections with no room between them: `mov eax, ebx` (two bytes) in the first, written so that NASM makes it a byte longer.
 class FullFile final : public FlatImage<int> {
 public:

@@ -139,6 +139,7 @@ public:
         std::set<Va> keeps_eax;              // functions after which EAX is what it was before: their callers go on with it (conventions::keep_eax)
         std::set<Va> no_result;              // functions whose result nothing reads and whose code shows none (analyze::conventions::give_nothing): `void`
         std::map<Va, std::int64_t> cdecl_args;   // a function its callers clean up after: the 4-byte arguments its own code reads
+        std::set<Va> word_results;               // those of them that widen a byte to the two bytes they return (`movzx ax, byte [ecx] / ret`)
         std::map<Va, std::vector<std::string>> any_value;   // the registers a function reads as it was entered with them, where any value does
         std::map<Va, std::vector<std::string>> registers;   // a function that takes arguments in registers no convention names (eax, edi, ...)
         struct PointerCall {
@@ -149,6 +150,7 @@ public:
             bool guessed = false;          // nothing checked the count
             bool method = false;           // what is in ECX is the object the call's table is of
             int registers = 0;             // the arguments that are surely in registers: 1, in ECX; 2, in ECX and EDX
+            std::int64_t field = -1;       // where in what a register points at the pointer is; -1: somewhere else
         };
         std::map<Va, PointerCall> pointer_calls;   // the calls through a pointer whose arguments the stack gives (analyze/pointer_calls.hpp), by address
         // The direct calls that say their own count (pointer_calls::counted_calls), of a C function whose count its own code does not say (one with `...`).
@@ -157,12 +159,32 @@ public:
         // The jumps through a table that no code before them checks the number of, and where the table's places lead: as many as lie in the function.
         std::map<Va, std::vector<Va>> unchecked_tables;
         std::set<Va> hand_on;                      // the functions that hand their call on, each call with its own count of arguments (pointer_calls::hands_on)
-        // The functions all of whose calls through a pointer are of C functions, which leave their arguments to the caller.
+        // The functions whose calls through a pointer are of C functions, which leave their arguments to the caller: as far as they say. One without arguments says
+        // nothing, nor does one nobody could count or check (the last calls of DEBMP's CHUpdateParagraphFunctions get their arguments before a branch).
         std::set<Va> callers_of_c_pointers() const {
             std::set<Va> some, others;
-            for (const auto& [site, call] : pointer_calls) (call.caller_removes && !call.object && call.bytes >= 0 ? some : others).insert(call.function);
+            for (const auto& [site, call] : pointer_calls) {
+                if (call.object) others.insert(call.function);
+                else if (call.caller_removes) some.insert(call.function);
+                else if (call.bytes > 0 && !call.guessed) others.insert(call.function);
+            }
             std::erase_if(some, [&](Va f) { return others.contains(f); });
             return some;
+        }
+        // And of a function that calls both kinds, the fields its C functions are called from: VSDRW's VwStreamRead calls its own __stdcall `getit` and the viewer's
+        // callbacks, which lie at fixed places of one structure.
+        std::map<Va, std::set<std::int64_t>> fields_of_c_pointers() const {
+            const std::set<Va> all = callers_of_c_pointers();
+            std::map<Va, std::set<std::int64_t>> out, others;
+            for (const auto& [site, call] : pointer_calls) {
+                if (call.field < 0 || all.contains(call.function)) continue;
+                if (!call.object && call.caller_removes) out[call.function].insert(call.field);
+                else if (call.object || (call.bytes > 0 && !call.guessed)) others[call.function].insert(call.field);
+            }
+            for (auto& [function, fields] : out)
+                if (const auto o = others.find(function); o != others.end()) std::erase_if(fields, [&](std::int64_t f) { return o->second.contains(f); });
+            std::erase_if(out, [](const auto& entry) { return entry.second.empty(); });
+            return out;
         }
         std::map<Va, std::int64_t> slot_args;   // every function: how many 4-byte argument slots its code reads (no guess about `...`)
     };

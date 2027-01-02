@@ -9,6 +9,17 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## 4.1.0 — 2027-01-01
 
+- **UEFI firmware is made again, with what you changed** (2027-01-02). `bios-image FOLDER OUT.rom --original BIOS.rom` takes the folder `extract` wrote, or one with only the changed files in it, and writes
+  the whole chip image: the changed parts go back into their sections and volumes, which are laid out, packed (LZMA, gzip, AMD's zlib) and given their checksums again, and may grow into the free room
+  there is. Nothing else moves, and the result is read back and every other part compared. Nothing changed gives the original byte for byte. Parts in sections that are signed or packed with Tiano, EFI or
+  filtered LZMA are refused. A change that fits is no promise that a board starts with it: signatures and the board's own checks are not CodeBreaker's to make.
+- **Each AMD microcode patch in a BIOS says which chip it is for** (2027-01-01). In an AMD flash image, `extract` and `contents.txt` now read the header of every processor-microcode patch: its
+  date, its patch id, and the processor it updates, worked out from the patch's equivalence id — so a patch shows as "Granite Ridge, 2026-06-20, patch 0B40410E" instead of an anonymous blob, and the
+  saved file carries the chip's codename. The body of a patch, the microcode itself, is encrypted and its instruction format is only partly mapped in public research, so it stays opaque here; only the header is read.
+- **UEFI firmware is read** (2027-01-01). `inspect`, `list` and `extract` take the BIOS image of a PC of today, as the board's maker offers it: every firmware volume through every level, its
+  programs as `.efi` files with their own names, pictures and ACPI tables, the settings with their default values, Intel's flash regions, and what AMD's chips hold for the security processor. LZMA
+  (with and without its x86 filter), EFI and Tiano compression, gzip and AMD's zlib sections are unpacked; programs with the short TE header get their PE headers back, so every other command reads
+  them. `contents.txt` lists it all, with what each driver waits for. Sections packed with Brotli are kept as they are, and the menus of the Setup program are not decoded.
 - **CodeBreaker's own x86 machine computes with fractions as the processor does** (2027-01-01). Its coprocessor worked in 64-bit numbers and told of no error but a division by zero. It
   works in all 80 bits now, rounds as the program asked, and tells of overflow, lost digits, empty registers and the rest in the status word. 6.6 million results, and 26 files of Windows 95
   run on both, are the same as an AMD Ryzen's. OLE2DISP's conversions, which ask the status word whether a number fitted, said it did when it had not.
@@ -149,6 +160,22 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
   no function. Found as well: a function behind a variable among the code that holds an address, and one behind an identifier made on one of Digital's machines (11 methods of OLEAUT32).
 - **32-bit C: a loop over a table ends at the table's own end** (2027-01-01). It was written with the name of the variable behind the table, which is somewhere else once the C is built again
   (PSXSS wrote past its table). A table of texts, each in a place of the same size, is one table where a loop walks it up to the next name (OIPRT400).
+- **32-bit C: arguments, callbacks and lists, found by running Windows NT 4.0.** A function has as many arguments as its callers pass, also where it reads
+  fewer or sets up its frame late (Quick View crashed). A callback whose arguments are removed some instructions after the call is called as the C function
+  it is (the file viewers showed an empty page). A variable whose address a function gave away changes with a write through a pointer: a list's head on the
+  stack (SAMLIB freed the wrong entry).
+- **32-bit C: whole tables, callbacks in mixed functions, and arguments pushed before a branch** (2027-01-01). A table whose own name covers only its first numbers goes on as far as the code steps through it: 11 of
+  Windows NT 4's 19 file viewers told Quick View the wrong kinds of file. In a function that calls both C functions and others through pointers, the C functions are called as such (the same viewers'
+  callbacks). Two calls that share what was pushed before the branch to them, and what takes it off again, each get all of it: Notepad's search upward with the case matched called `wcsncmp` with nothing. And a structure given half of a
+  wider number compiles (Chat's `scanf`).
+- **32-bit C: texts in tables, and callback arguments from every way to the call** (2027-01-01). A name in a table of numbers and names is
+  read from the table, not from behind the first name: Windows NT 4's Word viewer wrote over its own stack (108 places in 58 programs). A
+  callback gets the arguments that were pushed before a branch, or separately on each way to one shared call. Calculator and the 3D screen
+  saver SS3DFO compile.
+- 32-bit C: a C callback is no method because ECX counts a `rep`, or holds one of two functions of the C library (Windows NT 4's Word viewer VSW6 came
+  back with damaged registers, FINDSTR crashed in a search for two texts). A function of no arguments (`__p__iob`) leaves what was pushed before
+  it to the next call: FINDSTR /? shows its help. `movzx ax, byte` at every return gives two bytes back. A method that ends with a jump to another
+  function takes its object. A function with the name of an import is not called in its place (DIGSIG's own CreateFileA called itself).
 - **Far more `__try` blocks come back in the C of a 32-bit program** (2027-01-01): a `__try` whose answer is whether it was caught, one in a loop or a condition, ways out that do more work
   behind it, jumps out of it, calls that are tried again, a value the handler needs as it was, the exception code without a filter, and a place that is only read to see whether it can be. One that still cannot
   be written says why in a comment and no longer stops the program: it runs, and an exception in it is not caught.

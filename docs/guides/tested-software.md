@@ -575,6 +575,19 @@ that comes back is `upx -d`'s, byte for byte.
 - `convert` (63 s): unpacked, its 84 functions as C (seven files and a header), and its NASM source, which rebuilds the unpacked program
   identical.
 
+### UEFI firmware
+
+`inspect`, `list` and `extract` (2027-01-01). None of it is in the repository; the tests use firmware made for them.
+
+| Image | What is in it | Result |
+|---|---|---|
+| ASRock B850I Lightning WiFi, version 4.70 (32 MB, AMI Aptio, AMD) | 12 volumes, 1,108 files, 688 programs (531 different), 32 settings, 14 directories of the security processor | All read in 1 second, nothing damaged |
+| QEMU's EDK2 images for x86, x64, ARM, ARM64, RISC-V and LoongArch (12 files) | 1 to 4 volumes, up to 141 programs each | All read, nothing damaged |
+| QEMU's UEFI option ROMs (8 files, EFI compression) | One network driver each | All unpacked |
+
+- 372 programs of the ASRock image were compared with what a separate unpacker written for the check takes out: the same bytes.
+- Intel's flash regions, update capsules, the x86 filter and EDK2's settings store were only tried on data made for the tests.
+
 ### Dell BIOS updates
 
 `inspect`, `extract` and `convert` on a BIOS update as Dell offers it for download (2026-12-31). The file is Dell's own, so it is not in the

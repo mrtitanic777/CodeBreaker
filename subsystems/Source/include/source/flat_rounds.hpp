@@ -55,7 +55,8 @@ Assembled assemble(std::string_view source, const std::filesystem::path& work, s
 // The labels of a map file ("<place> <address> <name>" lines).
 LabelMap read_map(const std::filesystem::path& path);
 
-// The line numbers (1-based) NASM's messages name as errors ("file.asm:123: error: ...").
+// The line numbers (1-based) NASM's messages name as errors ("file.asm:123: error: ..."), and those of a word it took for a label
+// because it is no instruction it knows ("... warning: label `popal' alone on a line ... [-w+label-orphan]").
 std::vector<std::size_t> error_lines(std::string_view said);
 
 // Whether NASM stopped because a section ran into the next one ("sections .text and .data overlap!").

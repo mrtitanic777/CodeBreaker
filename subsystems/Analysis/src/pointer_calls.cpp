@@ -329,13 +329,14 @@ struct Solver {
         if (const std::string* name = import(to)) return imports(*name);
         if (to.kind == Operand::Kind::Register) {   // (`mov esi, [import]` ... `call esi`)
             const std::string* one = nullptr;
+            bool several = false;
             for (const Instruction& in : fn.insns)
                 if (in.mnemonic == "mov" && in.operands.size() == 2 && is_register(in.operands[0], to.reg))
                     if (const std::string* name = import(in.operands[1])) {
-                        if (one != nullptr && *one != *name) return std::nullopt;
+                        several = several || (one != nullptr && *one != *name);
                         one = name;
                     }
-            if (one != nullptr) return imports(*one);
+            if (one != nullptr && !several) return imports(*one);   // (one of two is a pointer like any other: FINDSTR compares with strncmp or _strnicmp, `call ebx`)
         }
         pointer = true;
         return std::nullopt;
@@ -352,6 +353,9 @@ struct Solver {
             const bool table = in.mnemonic == "mov" && in.operands.size() == 2 && in.operands[1].kind == Operand::Kind::Memory && in.operands[1].base == "ecx" &&
                                in.operands[1].index.empty() && in.operands[1].value == 0;
             if (in.reads.contains("ecx") && !in.writes.contains("ecx") && !table) return false;
+            // (`rep stosd` counts ECX down to nothing: VSW6 of Windows NT 4 clears its record between the arguments of its first callback, which was taken for a
+            // method, and came back with three of them in the registers its caller had saved)
+            if (in.mnemonic.starts_with("rep")) return false;
             if (in.writes.contains("ecx")) return true;
         }
         return false;
@@ -456,6 +460,74 @@ struct Solver {
         return 0;
     }
 
+    // What the `add esp, ...` behind the call at `i` removes: right behind it, or with others in between that leave the stack alone (`call [ecx+78h] / xor ax, ax /
+    // add esp, 12` of VSASC8's VwStreamSection). `leaves`: nothing but pops stand between it and the function's end, so it may be room for variables that goes.
+    std::optional<std::int64_t> cleaned_after(std::size_t i, const std::set<Va>& joined, bool& leaves) const {
+        leaves = false;
+        bool jumped = false;
+        for (std::size_t k = i + 1, seen = 0; k < fn.insns.size() && seen < 8; ++k, ++seen) {
+            const Instruction& in = fn.insns[k];
+            if (!jumped && fn.insns[k - 1].addr + fn.insns[k - 1].size != in.addr) return std::nullopt;
+            if (!jumped && k > i + 1 && joined.contains(in.addr)) return std::nullopt;
+            jumped = false;
+            // (several calls share what comes after them: `call [edi+12ECh] / jmp L`, and at L `add esp, 10h`, seven times in VSMSW's VwStreamRead)
+            if (in.flow == Flow::Jump && in.target) {
+                const auto to = std::ranges::find(fn.insns, *in.target, &Instruction::addr);
+                if (to == fn.insns.end()) return std::nullopt;
+                k = static_cast<std::size_t>(to - fn.insns.begin()) - 1;   // (the loop steps on to it)
+                jumped = true;
+                continue;
+            }
+            if (in.flow != Flow::None) return std::nullopt;
+            if (!in.writes.contains("esp")) continue;
+            const std::optional<std::int64_t> d = conventions::stack_delta(in);
+            if (in.mnemonic != "add" || !d || *d >= 0) return std::nullopt;
+            if (k > i + 1) {
+                std::size_t e = k + 1;
+                while (e < fn.insns.size() && fn.insns[e].mnemonic == "pop") ++e;
+                leaves = e < fn.insns.size() && fn.insns[e].flow == Flow::Return;
+            }
+            return -*d;
+        }
+        return std::nullopt;
+    }
+
+    // Whether `need` bytes are pushed for the call at `i` on every way that leads to it, with no call in between: in front of a branch (`push [esi] / push [ebp] /
+    // push 1 / test ... / je L / push 20h / call [edi+12ECh]`), or each way its own, all of them led to one call (`push 6 / jmp L`, ten times, and at L
+    // `call [edi+12F0h] / add esp, 10h`). VSMSW of Windows NT 4 handed Quick View a tab without the numbers that say where it belongs.
+    bool pushed_on_every_way(std::size_t i, std::int64_t need) const {
+        std::multimap<Va, std::size_t> comes;
+        for (std::size_t k = 0; k < fn.insns.size(); ++k)
+            if (fn.insns[k].flow != Flow::Call && fn.insns[k].target) comes.emplace(*fn.insns[k].target, k);
+        for (const JumpTable& t : fn.tables)
+            if (const auto site = index.find(t.site); site != index.end())
+                for (const Va to : std::set<Va>(t.targets.begin(), t.targets.end())) comes.emplace(to, site->second);
+        std::set<std::pair<std::size_t, std::int64_t>> seen;
+        std::vector<std::pair<std::size_t, std::int64_t>> left{{i, need}};   // (an instruction, and what must have been pushed before it)
+        while (!left.empty()) {
+            const auto [at, lacks] = left.back();
+            left.pop_back();
+            if (lacks == 0 || !seen.emplace(at, lacks).second) continue;
+            if (seen.size() > 2000) return false;
+            bool any = false;
+            const auto before = [&](std::size_t k) {
+                any = true;
+                const Instruction& in = fn.insns[k];
+                const std::optional<std::int64_t> d = conventions::stack_delta(in);
+                if (in.flow == Flow::Call || in.flow == Flow::Return || !d || *d < 0 || *d > lacks || (*d > 0 && (in.mnemonic != "push" || in.operands.empty() || saves(k)))) return false;
+                left.emplace_back(k, lacks - *d);
+                return true;
+            };
+            const auto [from, to] = comes.equal_range(fn.insns[at].addr);
+            for (auto it = from; it != to; ++it)
+                if (!before(it->second)) return false;
+            if (at > 0 && fn.insns[at - 1].flow != Flow::Jump && fn.insns[at - 1].flow != Flow::Return && fn.insns[at - 1].addr + fn.insns[at - 1].size == fn.insns[at].addr && !before(at - 1))
+                return false;
+            if (!any) return false;
+        }
+        return true;
+    }
+
     // Whether the call in front of what is pushed for the one at `i` is one nobody knows the arguments of, with something pushed for it: it may have left some.
     bool may_leave(std::size_t i, const std::set<Va>& joined) const {
         for (std::size_t k = i; k > 0 && !joined.contains(fn.insns[k].addr);) {
@@ -540,15 +612,18 @@ struct Solver {
         return false;
     }
 
-    // The bytes of the function's own arguments its instructions reach by ESP, where the depth is known.
-    std::int64_t reached(const Depths& depths, std::size_t entry) const {
+    // The bytes of the function's own arguments its instructions reach by ESP, where the depth is known, or by EBP once `framed` (`mov ebp, esp`) has run: other
+    // instructions may stand before that one (the VwStreamOpen of Windows NT 4's viewers reads its fourth argument there, and its fifth by EBP).
+    std::int64_t reached(const Depths& depths, std::size_t entry, std::optional<std::size_t> framed) const {
         std::int64_t most = 0;
+        const std::optional<std::int64_t> base = framed ? depths.between(entry, *framed) : std::nullopt;
         for (std::size_t i = 0; i < fn.insns.size(); ++i) {
             const std::optional<std::int64_t> depth = depths.between(entry, i);
-            if (!depth || *depth < 0) continue;
             for (const Operand& o : fn.insns[i].operands) {
-                if (o.kind != Operand::Kind::Memory || o.base != "esp" || !o.index.empty()) continue;
-                const std::int64_t at = static_cast<std::int64_t>(static_cast<std::int32_t>(o.value)) - *depth - 4;   // (past the return address)
+                if (o.kind != Operand::Kind::Memory || !o.index.empty() || (o.base != "esp" && o.base != "ebp")) continue;
+                const std::optional<std::int64_t>& from = o.base == "esp" ? depth : base;
+                if (!from || *from < 0) continue;
+                const std::int64_t at = static_cast<std::int64_t>(static_cast<std::int32_t>(o.value)) - *from - 4;   // (past the return address)
                 if (at >= 0 && at < 0x100) most = std::max(most, at / 4 * 4 + std::max<std::int64_t>(4, o.size == 8 ? 8 : 4));
             }
         }
@@ -602,9 +677,13 @@ struct Solver {
                 const std::optional<std::int64_t> pops = removed(i, plain, pointer);
                 if (plain && pops) join(before, after, -*pops);
                 else if (plain) {
-                    const std::int64_t pushed = pushed_before(i, joined);
-                    const bool cleaned = pushed != 0 && i + 1 < n && code[i + 1].mnemonic == "add" && conventions::stack_delta(code[i + 1]) == -pushed;
-                    unknown.push_back({i, pushed, cleaned ? 0 : pushed, std::nullopt, true, pushes_halves(i, joined), pointer, pushed_further(i)});
+                    std::int64_t pushed = pushed_before(i, joined);
+                    bool leaves = false;
+                    const std::optional<std::int64_t> off = cleaned_after(i, joined, leaves);
+                    const bool all = off && *off > pushed && !leaves && !pushes_halves(i, joined) && pushed_on_every_way(i, *off);
+                    if (all) pushed = *off;
+                    const bool cleaned = pushed != 0 && off == pushed && !leaves;
+                    unknown.push_back({i, pushed, cleaned ? 0 : pushed, std::nullopt, true, pushes_halves(i, joined), pointer, !all && pushed_further(i)});
                 }
             } else if (in.mnemonic == "leave") {
                 if (framed) join(*framed, after, -4);
@@ -654,11 +733,23 @@ struct Solver {
                 if (object == SameValues::Object::PushedToo) pushed_too.insert(at);
                 out[at] = {-1, false, false, near || object == SameValues::Object::Yes};
                 out[at].registers = in_registers(u.at);
+                if (const auto& operands = code[u.at].operands; !operands.empty() && operands[0].kind == Operand::Kind::Memory && !operands[0].base.empty() && operands[0].index.empty())
+                    out[at].field = static_cast<std::int64_t>(static_cast<std::int32_t>(operands[0].value));
                 out[at].method = whose == SameValues::Object::Yes;   // (as far as the code before the call says: what follows can say more, below)
+                // what was pushed for it goes right behind it: a C function's, whatever becomes of the sums below (DEBMP's CHUpdateParagraphFunctions makes sixty
+                // such calls of one pointer, and the arguments of its last ones come from several branches)
+                bool leaves = false;
+                // (whatever ECX holds: a method takes its arguments off itself. FINDSTR's `call ebx`, strncmp, with a pointer left in ECX from the call before)
+                if (u.pushed > 0 && !u.halves && !u.more && cleaned_after(u.at, joined, leaves) == u.pushed && !leaves) {
+                    out[at].bytes = u.pushed;
+                    out[at].caller_removes = true;
+                    out[at].registers = 0;
+                    out[at].object = out[at].method = false;
+                }
             }
         }
         if (!sound) return out;
-        if (arguments != nullptr) *arguments = reached(depths, entry);
+        if (arguments != nullptr) *arguments = reached(depths, entry, framed);
         if (unknown.empty()) return out;
 
         const auto settle = [&] {   // the ones both of whose sides are known by now
@@ -716,22 +807,23 @@ struct Solver {
                 }
         }
 
-        if (arguments != nullptr) *arguments = reached(depths, entry);
+        if (arguments != nullptr) *arguments = reached(depths, entry, framed);
         for (const Unknown& u : unknown) {
             if (!u.ask || !u.removes || u.halves || *u.removes % 4 != 0) continue;
             Call& call = out.at(code[u.at].addr);
             call.alone = u.alone;
             call.guessed = u.guessed;
+            call.bytes = -1;
+            call.caller_removes = false;
             if (*u.removes > 0) {
                 call.bytes = *u.removes;
                 continue;
             }
-            if (u.at + 1 < n && code[u.at + 1].addr == code[u.at].addr + code[u.at].size)   // a C function's: `add esp, 8`
-                if (const Instruction& next = code[u.at + 1]; next.mnemonic == "add")
-                    if (const auto d = conventions::stack_delta(next); d && *d < 0 && -*d <= u.pushed) {
-                        call.bytes = -*d;
-                        call.caller_removes = true;
-                    }
+            bool leaves = false;
+            if (const auto d = cleaned_after(u.at, joined, leaves); d && *d <= u.pushed) {   // a C function's: `add esp, 8`
+                call.bytes = *d;
+                call.caller_removes = true;
+            }
             if (call.bytes < 0 && (u.pushed == 0 || u.none)) call.bytes = 0;
         }
         // What one call through a variable takes in registers, another through it takes as well. (GDI32's BFF40940 calls its [ebp - 4] with a character from a count,
@@ -745,7 +837,7 @@ struct Solver {
         for (const std::size_t i : alike) out.at(code[i].addr).registers = 2;
         for (auto& [at, call] : out) {
             if (call.caller_removes) call.registers = 0;   // (a C function takes none)
-            if (left_there.contains(at) && call.caller_removes) call.object = false;   // (a C function out of a table: no method leaves its arguments there)
+            if (call.caller_removes) call.object = false;   // (a C function: no method leaves its arguments there)
             if (pushed_too.contains(at) && call.bytes == 0) call.object = true;         // (what was pushed made room for a local, and is no argument)
             call.method = handed.contains(at) && !call.caller_removes && (call.bytes == 0 || !pushed_last.contains(at));
         }
@@ -784,6 +876,26 @@ std::map<Va, Call> of_function(Image& image, Va start, const conventions::Facts&
     return out;
 }
 
+bool takes_nothing(std::string_view import) { return import.starts_with("__p_") || import == "_errno" || import == "__doserrno"; }
+
+bool returns_a_word(const Function& function) {
+    bool any = false;
+    for (std::size_t k = 0; k < function.insns.size(); ++k) {
+        if (function.insns[k].flow != Flow::Return) continue;
+        bool word = false;
+        for (std::size_t b = k; b-- > 0 && !word;) {
+            const Instruction& in = function.insns[b];
+            if (in.flow != Flow::None) return false;
+            if (!in.writes.contains("eax")) continue;
+            if ((in.mnemonic != "movzx" && in.mnemonic != "movsx") || in.operands.size() != 2 || in.operands[0].size != 2 || in.operands[1].size != 1) return false;
+            word = true;
+        }
+        if (!word) return false;
+        any = true;
+    }
+    return any;
+}
+
 std::map<Va, std::int64_t> counted_calls(const Function& function) {
     std::map<Va, std::int64_t> out;
     const std::vector<Instruction>& code = function.insns;
@@ -808,7 +920,6 @@ std::map<Va, std::int64_t> counted_calls(const Function& function) {
             }
         return from;
     };
-    const auto next_to = [&](std::size_t i) { return i + 1 < code.size() && code[i + 1].addr == code[i].addr + code[i].size && !entered.contains(code[i + 1].addr); };
     for (std::size_t i = 0; i < code.size(); ++i) {
         const Instruction& call = code[i];
         const bool named = call.target || (call.operands.size() == 1 && call.operands[0].kind == Operand::Kind::Memory && call.operands[0].base.empty() && call.operands[0].index.empty());
@@ -816,17 +927,25 @@ std::map<Va, std::int64_t> counted_calls(const Function& function) {
         // what the caller takes off: `add esp, N`, or `pop ecx` once a word, at most a few instructions on
         std::int64_t removed = 0;
         bool number = false;   // (its result is on the x87 stack: a count alone would lose it)
-        for (std::size_t k = i; k < i + 5 && next_to(k); ++k) {
-            const Instruction& after = code[k + 1];
+        // (what runs after the call, whoever else comes there: two calls share one `add esp, 0Ch`, the second with a jump to it -- NOTEPAD's ReverseScan)
+        std::size_t at = i;
+        for (int steps = 0, jumped = 0; steps < 5 && at + 1 < code.size() && code[at + 1].addr == code[at].addr + code[at].size; ++steps, ++at) {
+            if (code[at + 1].flow == Flow::Jump && code[at + 1].target && jumped++ == 0) {
+                const auto to = std::ranges::find(code, *code[at + 1].target, &Instruction::addr);
+                if (to == code.end() || to == code.begin() || (to - 1)->addr + (to - 1)->size != to->addr) break;
+                at = static_cast<std::size_t>(to - code.begin()) - 1;
+            }
+            const Instruction& after = code[at + 1];
             if (after.mnemonic.starts_with("f") && !after.mnemonic.starts_with("fld") && !after.mnemonic.starts_with("fild")) number = true;
             if (after.mnemonic == "pop" && after.operands.size() == 1 && is_register(after.operands[0], "ecx")) {
+                if (jumped != 0 || entered.contains(after.addr)) break;   // (of a place others come to, it may be the room for a local)
                 removed += 4;
                 continue;
             }
             if (removed != 0) break;
             if (after.mnemonic == "add" && after.operands.size() == 2 && is_register(after.operands[0], "esp") && after.operands[1].kind == Operand::Kind::Immediate) {
                 removed = after.operands[1].value;
-                if (next_to(k + 1) && code[k + 2].mnemonic.starts_with("fst")) number = true;
+                if (at + 2 < code.size() && code[at + 2].mnemonic.starts_with("fst")) number = true;
                 break;
             }
             if (after.flow != Flow::None || after.writes.contains("esp") || after.reads.contains("esp") || after.reads.contains("ecx")) break;
@@ -836,7 +955,7 @@ std::map<Va, std::int64_t> counted_calls(const Function& function) {
         int jumps = 0;
         for (std::size_t k = i; pushed < removed && k > 0;) {
             if (entered.contains(code[k].addr) || code[k - 1].addr + code[k - 1].size != code[k].addr) {
-                const std::optional<std::size_t> from = pushed > 0 && ++jumps <= 4 ? only_way_to(k) : std::nullopt;
+                const std::optional<std::size_t> from = ++jumps <= 4 ? only_way_to(k) : std::nullopt;   // (all of it may be before the branch: NOTEPAD's ReverseScan)
                 if (!from) break;
                 k = *from;
                 continue;

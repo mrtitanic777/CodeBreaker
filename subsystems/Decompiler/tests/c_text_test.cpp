@@ -130,6 +130,8 @@ public:
     std::map<string, string> import_dlls(const std::filesystem::path&) override { return dlls; }
     std::set<ct::Va> callers_of_c_pointers(const std::filesystem::path&) override { return c_callers; }
     std::set<ct::Va> c_callers;
+    std::map<ct::Va, std::set<std::int64_t>> fields_of_c_pointers(const std::filesystem::path&) override { return c_fields; }
+    std::map<ct::Va, std::set<std::int64_t>> c_fields;
     std::optional<std::uint32_t> argument_bytes(std::string_view, std::string_view name) override {
         const auto it = argument_sizes.find(string(name));
         return it == argument_sizes.end() ? std::nullopt : std::optional<std::uint32_t>(it->second);
@@ -453,6 +455,20 @@ CB_TEST("decompile.c_text.compilable32_calls_c_functions_through_pointers_as_c_f
     CB_CHECK(has(m.preamble, "typedef int __cdecl ccode();"));
 });
 
+// A function that calls both kinds: those from the fields known to hold C functions are. The arguments of a long call are on the next line. VSMSW and VSDRW of NT 4.
+CB_TEST("decompile.c_text.compilable32_calls_c_functions_from_their_fields_in_a_mixed_function", [] {
+    Stand stand;
+    auto arena = std::make_shared<cb::Arena>();
+    stand.decompiled.arena = arena;
+    stand.decompiled.order = {"mixed"};
+    stand.decompiled.texts.insert_or_assign("mixed", "{\n  (*((struct_1 *)a2)->f_1310)\n            (a1,2);\n  (*getit)(a2);\n  (**(code **)(a2 + 0x1310))(3);\n  (*a2->f_131)(4);\n}");
+    stand.decompiled.notes["mixed"] = notes_of(*arena, "mixed");
+    stand.decompiled.by_va = {{0x401000, "mixed"}};
+    stand.c_fields = {{0x401000, {0x1310}}};
+    CB_CHECK_EQ(ct::compilable32(stand, "demo.dll", {}, "out").texts.at("mixed"),
+                "{\n  (*(ccode *)((struct_1 *)a2)->f_1310)\n            (a1,2);\n  (*getit)(a2);\n  (*(ccode *)*(code **)(a2 + 0x1310))(3);\n  (*a2->f_131)(4);\n}");
+});
+
 CB_TEST("decompile.c_text.compilable32_a_function_the_back_end_declines", [] {
     Stand stand;
     auto arena = std::make_shared<cb::Arena>();
@@ -735,6 +751,7 @@ CB_TEST("decompile.c_text.the_parts_of_a_number_of_80_bits", [] {
     const auto with = [](const std::string& text) { return ct::internal::with_parts_of_wide_numbers(text); };
     CB_CHECK_EQ(with("  u = (uint2)((unkuint10)(float10)codebreaker_float8(CONCAT44(a2,a1)) >> 0x40);\n"), std::string("  u = (uint2)(codebreaker_part10((float10)codebreaker_float8(CONCAT44(a2,a1)),8));\n"));
     CB_CHECK_EQ(with("  a = (int4)((unkuint10)_f.in[1] >> 0x20);\n  f(1);\n"), std::string("  a = (int4)(codebreaker_part10(_f.in[1],4));\n  f(1);\n"));
+    CB_CHECK_EQ(with("  a1 = SUB104(fVar3 * 2.0,0);\n"), std::string("  a1 = codebreaker_part10(fVar3 * 2.0,0);\n"));
     CB_CHECK_EQ(with("  (*(uint8 *)&_f.at) = (BADTYPE)fVar10;\n"), std::string("  (*(uint8 *)&_f.at) = codebreaker_bits8(fVar10);\n"));
     CB_CHECK_EQ(with("  (*(uint8 *)((char *)&_f.at + 0)) = -(float8)(*(uint8 *)((char *)&_f.at + 0));\n  d = (float8)(*(uint8 *)p) + 1;\n  (*(uint8 *)p) = q;\n"),
                 std::string("  (*(float8 *)((char *)&_f.at + 0)) = -(*(float8 *)((char *)&_f.at + 0));\n  d = (*(float8 *)p) + 1;\n  (*(uint8 *)p) = q;\n"));
