@@ -1166,8 +1166,8 @@
       "exports": [],
       "linked": true,
       "files": 47,
-      "lines": 17118,
-      "publicHeaderLines": 2483,
+      "lines": 17206,
+      "publicHeaderLines": 2485,
       "largestFile": "src/conventions.cpp",
       "largestFileLines": 1819
     },
@@ -1279,10 +1279,10 @@
       "exports": [],
       "linked": true,
       "files": 150,
-      "lines": 59400,
+      "lines": 59401,
       "publicHeaderLines": 4523,
       "largestFile": "src/cpp_l2.cpp",
-      "largestFileLines": 8270
+      "largestFileLines": 8271
     },
     {
       "binary": "Decompiler.Arm.lib",
@@ -2480,7 +2480,7 @@
   ],
   "totals": {
     "components": 66,
-    "lines": 1578070,
+    "lines": 1578159,
     "exports": 117
   }
 }

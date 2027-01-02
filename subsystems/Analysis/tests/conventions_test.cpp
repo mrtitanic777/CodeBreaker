@@ -184,6 +184,28 @@ CB_TEST("analyze.conventions.a_function_with_a_catch_goes_on_behind_it", [] {
     CB_CHECK(!fact(0).args.has_value());   // (its facts do not name what comes next: another function, and no return is seen)
 });
 
+// So does a C function behind the question and the block of its `__except`, which its frame's table holds: with its return it has its arguments.
+CB_TEST("analyze.conventions.a_function_with_an_except_goes_on_behind_it", [] {
+    const auto fact = [](std::uint8_t block) {
+        test::Asm a(0x401000);
+        // mov eax, fs:[0] / push ebp / mov ebp, esp / push -1 / push 401080h / push 401070h / push eax / mov eax, [ebp+14h] / jmp 401023h
+        a.raw({0x64, 0xA1, 0, 0, 0, 0, 0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x80, 0x10, 0x40, 0x00, 0x68, 0x70, 0x10, 0x40, 0x00, 0x50, 0x8B, 0x45, 0x14, 0xEB, 0x08});
+        a.raw({0x33, 0xC0, 0x40, 0xC3});                       // 40101Bh, the question: xor eax, eax / inc eax / ret
+        a.raw({0x8B, 0x65, 0xE8, 0x90});                       // 40101Fh, the block: mov esp, [ebp-18h]
+        a.raw({0x8B, 0xE5, 0x5D, 0xC3}).pad_to(0x401030);      // 401023h: mov esp, ebp / pop ebp / ret
+        a.raw({0x6A, 1, 0x6A, 2, 0x6A, 3, 0x6A, 4}).call(0x401000).raw({0x83, 0xC4, 0x10, 0xC3}).pad_to(0x401070);   // a call with four arguments
+        a.raw({0xC3}).pad_to(0x401080);
+        a.raw({0xFF, 0xFF, 0xFF, 0xFF, 0x1B, 0x10, 0x40, 0, block, 0x10, 0x40, 0}).pad_to(0x4010A0);   // one row
+        Image image = program(a, {0x401000, 0x40101B, 0x40101F, 0x401030, 0x401070}, 0x401071);
+        image.discover();
+        return cv::functions(image, call_graph::build(image)).at(0x401000);
+    };
+    const cv::Fact whole = fact(0x1F);
+    CB_CHECK(whole.convention == "cdecl");
+    CB_CHECK(whole.args == 4);
+    CB_CHECK(!fact(0x00).args.has_value());   // (a row whose block is the function itself is none: what comes next is another function)
+});
+
 // Code made without optimisation loads EAX right before it jumps to the end for `return x;`: a function that comes there without gives nothing back.
 CB_TEST("analyze.conventions.the_code_shows_that_a_function_gives_nothing_back", [] {
     const auto nothing = [](std::vector<std::uint8_t> body, std::vector<std::uint8_t> end = {0xC9, 0xC3}) {   // push ebp / mov ebp, esp / body / leave / ret

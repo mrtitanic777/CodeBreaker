@@ -7,6 +7,8 @@ by the paths of their day: `docs/SPEED.md` is now `docs/development/speed.md`, `
 
 ## Unreleased
 
+- **32-bit C: functions with a `__try` keep their arguments and their return** (2027-01-02). A function of Visual C++ 4 that reads the exception chain before its frame was taken for two, and one with
+  an `__except` or `__finally` ended at that block instead of at its return; either way its arguments were lost. The start program of Windows NT 4, SMSS, got none of `main`'s four.
 - **64-bit programs: far more of the C does what the original does, and is shown to** (2027-01-02). Functions of Unix's calling convention inside a Windows-format program are recognised and
   declared as such, each function gets the arguments its own instructions read, `printf`-like functions are written with `...`, a switch keeps the length of its own table, and 128-bit values are C
   that compiles. Loads and stores of globals keep their order. The check of 64-bit functions gives pointers, lists and values the function itself asks for, and no longer counts as a difference what the

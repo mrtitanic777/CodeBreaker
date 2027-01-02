@@ -228,6 +228,8 @@ public:
     std::vector<Va> discover();
     // Each C++ function with an exception frame goes up to the next start that is no part of it (discover() does this at its end).
     void span_cxx_functions();
+    // The same of each C function with a `__try`.
+    void span_try_functions();
 
 private:
     struct Decoder;

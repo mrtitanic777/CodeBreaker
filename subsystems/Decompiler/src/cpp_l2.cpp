@@ -6333,6 +6333,7 @@ void Recoverer::read_code() {
         }
         analyze::Image image(std::move(spec));
         image.span_cxx_functions();
+        image.span_try_functions();
         for (Fn& f : fns_) {
             if (f.synthetic || !image.is_function(static_cast<analyze::Va>(f.va))) continue;
             const analyze::Function& code = image.function(static_cast<analyze::Va>(f.va));

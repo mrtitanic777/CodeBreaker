@@ -69,7 +69,11 @@ CB_TEST("analyze.image.a_pe_module_has_the_functions_the_live_loader_found", [] 
         Image got = image::load_pe(open_pe(module));
         std::set<Va> mine(got.functions().begin(), got.functions().end());
         std::size_t missing = 0;
-        for (Va f : want.functions()) missing += mine.contains(f) ? 0 : 1;
+        // (two places dpwsock.dll's recorded list calls functions are the frames of functions with a __try: each begins six bytes earlier, where the
+        // file's table of pointers points, and nothing goes to the frame itself)
+        const std::set<Va> frames = module == "dpwsock.dll" ? std::set<Va>{0x7EAC2AB6, 0x7EAC2D76} : std::set<Va>{};
+        for (Va f : want.functions()) missing += mine.contains(frames.contains(f) ? f - 6 : f) ? 0 : 1;
+        for (Va f : frames) expect(!mine.contains(f), std::format("{}: {:x} is the middle of a function", module, f));
         // every function the live loader found is found; where the two differ, this one found more
         expect(missing == 0, std::format("{}: {} of {} functions the live loader found are not found here", module, missing, want.functions().size()));
         expect(got.functions().size() >= want.functions().size(), module + ": number of functions");
@@ -206,6 +210,26 @@ CB_TEST("analyze.image.an_le_layout_names_what_the_device_block_gives_away", [] 
 CB_TEST("analyze.image.a_prologue_the_sweep_does_not_reach_is_not_a_function", [] {
     // crtdll.dll holds a 55 8B EC inside a table at 7FD269F2: the sweep never reads an instruction there, so it is no function.
     Image got = image::load_pe(open_pe("crtdll.dll"));
-    CB_CHECK_EQ(got.functions().size(), std::size_t{814});
+    CB_CHECK_EQ(got.functions().size(), std::size_t{811});   // (a function with a __try is one, not two: three of them here)
     CB_CHECK(!std::ranges::binary_search(got.functions(), Va{0x7FD269F2}));
+});
+
+CB_TEST("analyze.image.a_function_with_a_try_begins_before_its_frame", [] {
+    // mov eax, fs:[0] / push ebp / mov ebp, esp / mov eax, [ebp+14h] / pop ebp / ret, at the entry point of a real module
+    const auto starts = [](std::uint8_t segment) {
+        cb::Bytes bytes = cb::fs::read_file(cb::testing::data_path("analyze/testdata/pe/lz32.dll"));
+        const cb::formats::pe::Image before = cb::formats::pe::Image::parse(bytes);
+        const std::uint32_t entry = static_cast<std::uint32_t>(*before.entry_va() - before.header().image_base);
+        for (const auto& s : before.sections())
+            if (entry >= s.virtual_address && entry < s.virtual_address + s.raw_size) {
+                const cb::Bytes code{segment, 0xA1, 0, 0, 0, 0, 0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x14, 0x5D, 0xC3};
+                std::copy(code.begin(), code.end(), bytes.begin() + static_cast<std::ptrdiff_t>(s.raw_ptr + entry - s.virtual_address));
+            }
+        const ImageSpec spec = image::pe_spec(cb::formats::pe::Image::parse(bytes));
+        std::set<Va> out;
+        for (const auto& [start, limit] : spec.functions) out.insert(start - static_cast<Va>(*before.entry_va()));
+        return std::pair{out.contains(0), out.contains(6)};
+    };
+    CB_CHECK(starts(0x64) == std::pair(true, false));
+    CB_CHECK(starts(0x90) == std::pair(true, true));   // (any other bytes before the push: two, as ever)
 });

@@ -540,6 +540,7 @@ std::vector<Va> Image::discover() {
         pending.assign(redo.begin(), redo.end());
     }
     span_cxx_functions();
+    span_try_functions();
     return added;
 }
 
@@ -575,6 +576,38 @@ void Image::span_cxx_functions() {
         Va end = limits_[functions_[next - 1]];
         if (next == i + 1 || end <= *handler) continue;   // (the parts lie elsewhere, or another function comes before the handler)
         limits_[start] = end;
+        decoded_.erase(start);
+    }
+}
+
+// The same of a C function with a `__try`: the question of an `__except`, its block and the block of a `__finally` are held by the table the frame gives the
+// runtime, and the function ended at the first of them. (SMSS's main of Windows NT 4: no return, so none of its four arguments.)
+void Image::span_try_functions() {
+    if (kind_ != ImageKind::Pe || bits_ != 32) return;
+    constexpr Va kFrame = 24, kRow = 12, kMostRows = 256, kOutside = 0xFFFFFFFF;
+    for (std::size_t i = 0; i < functions_.size(); ++i) {
+        const Va start = functions_[i];
+        const Bytes head = read(start, static_cast<int>(kFrame));
+        std::optional<Va> table;   // (`push -1 / push table / push the runtime's handler`, and `fs:[0]` read before or after)
+        bool chain = false;
+        for (std::size_t k = 0; k + 6 <= head.size(); ++k) {
+            if (!table && k + 12 <= head.size() && head[k] == 0x6A && head[k + 1] == 0xFF && head[k + 2] == 0x68 && head[k + 7] == 0x68) table = u32(start + static_cast<Va>(k) + 3);
+            if (head[k] == 0x64 && head[k + 1] == 0xA1 && head[k + 2] == 0 && head[k + 3] == 0 && head[k + 4] == 0 && head[k + 5] == 0) chain = true;
+        }
+        if (!table || !chain) continue;
+        // A row: the row around it, the question (0 for a `__finally`), the block. Nothing says how many there are: a row is one as long as it reads as one.
+        const auto inside = [&](Va at) { return at > start && is_code(at); };
+        std::set<Va> parts;
+        for (Va row = 0; row < kMostRows; ++row) {
+            const auto around = u32(*table + kRow * row), question = u32(*table + kRow * row + 4), block = u32(*table + kRow * row + 8);
+            if (!around || !question || !block || (*around != kOutside && *around >= row) || (*question != 0 && !inside(*question)) || !inside(*block)) break;
+            if (*question != 0) parts.insert(*question);
+            parts.insert(*block);
+        }
+        std::size_t next = i + 1;
+        while (next < functions_.size() && parts.contains(functions_[next])) ++next;
+        if (next == i + 1) continue;
+        limits_[start] = limits_[functions_[next - 1]];
         decoded_.erase(start);
     }
 }
