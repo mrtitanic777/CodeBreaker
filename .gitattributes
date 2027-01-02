@@ -20,5 +20,6 @@ config/knowledge/windows/declarations/** text eol=lf
 /sdk/**/tests/** export-ignore
 /shells/**/tests/** export-ignore
 /subsystems/**/tests/** export-ignore
+/subsystems/Build/src/build/compare/*_test.cpp export-ignore
 /tools/**/tests/** export-ignore
 **/testdata/** export-ignore
